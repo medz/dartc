@@ -86,7 +86,7 @@ final class CoroutineTranslator(
     ], .reference);
     _addClosure(class_, function, 'Starter');
     final frameName = _builder.frameName;
-    _scope.schedule(() {
+    _scope.schedule(function, () {
       final builder = environment.build(function, const [])
         ..frameName = frameName;
       final made = _create(builder, body, .syncStar, type, parameters);
@@ -142,7 +142,7 @@ final class CoroutineTranslator(
         .reference,
     ], .reference);
     _addClosure(class_, function, 'Body');
-    _scope.schedule(() {
+    _scope.schedule(function, () {
       final suspend = HirFunction('suspend', const [.reference], .reference);
       final types = _conversions.types;
       final builder = environment.build(
