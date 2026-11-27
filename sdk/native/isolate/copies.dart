@@ -130,6 +130,9 @@ final class _Encoder {
   /// The objects in the image that are known to be sendable.
   final Set<int> _checked = {};
 
+  /// The bytes that move with the copy, once it is made.
+  final List<_TransferableTypedDataImpl> _transferred = [];
+
   int _buffer = 0, _capacity = 0, _end = 0;
 
   /// The copy of [message], in memory that [_freeCopy] frees.
@@ -149,6 +152,9 @@ final class _Encoder {
     } on Object {
       _free(_buffer);
       rethrow;
+    }
+    for (final bytes in _transferred) {
+      bytes._isGone = true;
     }
     // What is copied is found through addresses only.
     reachabilityFence(message);
@@ -184,6 +190,15 @@ final class _Encoder {
     if (_indexes[value] case final index?) return index << 3 | _tag;
     final object = objectAt(value);
     _check(object);
+    if (object is _TransferableTypedDataImpl) {
+      if (object._isGone) {
+        throw ArgumentError(
+          'Illegal argument in isolate message : (TransferableTypedData has '
+          'been transferred already)\n',
+        );
+      }
+      _transferred.add(object);
+    }
     final index = _objects.length;
     _indexes[value] = index;
     if (_insideCopy(object) case final copy?) {
