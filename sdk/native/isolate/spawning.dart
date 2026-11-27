@@ -4,8 +4,8 @@ import 'dart:_heap/collector.dart' show releaseHeap;
 import 'dart:_heap/objects.dart'
     show endEvents, isolateEntry, newIsolate, runEvents;
 import 'dart:_heap/program.dart' show calledName;
-import 'dart:_heap/machine.dart' show load64, store64;
-import 'dart:_internal' show isFirstIsolate, reportUncaught;
+import 'dart:_heap/machine.dart' show frameAddress, load64, store64;
+import 'dart:_internal' show EventOrder, isFirstIsolate;
 import 'dart:ffi' show Int32, Int64, Native;
 
 @Native<Int32 Function(Int64)>(symbol: 'pthread_attr_init')
@@ -45,6 +45,7 @@ void _spawn(
   Function entryPoint,
   Object? message,
   String? debugName,
+  List<Object?> settings,
 ) {
   final name = debugName ?? calledName(entryPoint);
   final start = _allocate(_startBytes);
@@ -55,7 +56,8 @@ void _spawn(
   store64(start + _readyInbox, ready._inbox);
   store64(start + _readyNumber, ready._number);
   try {
-    store64(start + _startCopy, _encode([entryPoint, message, name]));
+    final copy = _encode([entryPoint, message, name, ...settings]);
+    store64(start + _startCopy, copy);
     final data = newIsolate();
     if (data == 0) throw _unableToSpawn('out of memory');
     store64(start + _startData, data);
@@ -115,13 +117,29 @@ String _isolateName = 'main';
 /// gives back what it has.
 void _runSpawned(int start) {
   isFirstIsolate = false;
+  _spawnedFrame = frameAddress();
   _givenInbox = load64(start + _startInbox);
   var isReady = false;
   try {
     final copy = _decode(load64(start + _startCopy)) as List<Object?>;
-    final [entryPoint as Function, message, name as String] = copy;
+    final [
+      entryPoint as Function,
+      message,
+      name as String,
+      paused as bool,
+      errorsAreFatal as bool,
+      onExit as SendPort?,
+      onError as SendPort?,
+    ] = copy;
     _isolateName = name;
+    _errorsAreFatal = errorsAreFatal;
+    if (onExit != null) _exitListeners.add((onExit, null));
+    if (onError != null) _errorListeners.add(onError);
     final current = Isolate.current;
+    if (paused) {
+      _pauses.add(current.pauseCapability!);
+      EventOrder.isPaused = true;
+    }
     _send(load64(start + _readyInbox), load64(start + _readyNumber), [
       current.controlPort,
       [current.pauseCapability, current.terminateCapability],
@@ -135,9 +153,12 @@ void _runSpawned(int start) {
     };
     port.sendPort.send(null);
     runEvents();
+  } on _Termination {
+    // It was killed or left, and ends like it does otherwise.
+    endEvents();
   } catch (error, trace) {
     if (isReady) {
-      reportUncaught(error, trace);
+      _reportFatal(error, trace);
     } else {
       _send(
         load64(start + _readyInbox),
@@ -147,7 +168,9 @@ void _runSpawned(int start) {
     }
     endEvents();
   }
+  // Those told that it ended find it ended.
   _Inbox.current.close();
+  _tellExit();
   releaseHeap();
 }
 
