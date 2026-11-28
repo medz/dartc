@@ -126,7 +126,7 @@ final class FunctionTable(
         _declarations,
         builder,
         statements,
-      ).initializer(element as ConstructorElement);
+      ).initializer(element as ConstructorElement, node);
     } else if (owner is ExtensionTypeElement &&
         element is ConstructorElement &&
         !element.isFactory) {

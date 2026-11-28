@@ -135,7 +135,7 @@ final class ExpressionTranslator(
       throw _builder.unit.unsupported(node, what);
 
   @override
-  void effect(Expression node) {
+  void effect(Expression node) => _builder.atNode(node, () {
     final inner = node.unParenthesized;
     if (_endsWithin(inner)) return;
     if (_chains.isWhole(inner)) {
@@ -171,7 +171,7 @@ final class ExpressionTranslator(
       default:
         value(inner);
     }
-  }
+  });
 
   HirValue condition(Expression node) =>
       valueTo(node, _conversions.types.boolType);
@@ -212,7 +212,10 @@ final class ExpressionTranslator(
         : _conversions.coerce(result, representation);
   }
 
-  HirValue _value(Expression node, HirType placeholder) {
+  HirValue _value(Expression node, HirType placeholder) =>
+      _builder.atNode(node, () => _valueHere(node, placeholder));
+
+  HirValue _valueHere(Expression node, HirType placeholder) {
     final inner = node.unParenthesized, type = inner.staticType;
     if (_before(inner, placeholder) case final result?) return result;
     switch (inner) {
@@ -446,13 +449,10 @@ final class ExpressionTranslator(
     return result;
   }
 
-  void _throw(Expression expression) {
-    final value = valueAs(expression, .reference);
-    _builder
-      ..stay()
-      ..call(HirCall(_scope.runtime('markThrown'), [value]));
-    _builder.raise(value, _builder.add(_scope.trace));
-  }
+  void _throw(Expression expression) => _builder.throwValue(
+    _scope.runtime('markThrown'),
+    valueAs(expression, .reference),
+  );
 
   HirValue _notNull(Expression operand) =>
       CheckedOperations(_scope, _builder).notNull(value(operand));

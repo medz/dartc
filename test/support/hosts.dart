@@ -100,7 +100,7 @@ final class const Host._(final Target target, final String? _container) {
   }
 
   /// Runs the program at [path], for [limit] at most. The code is negative if a
-  /// signal ends it.
+  /// signal ends it. [stackKiB] limits its stack, when given.
   Future<Run> run(
     String path, {
     List<String> arguments = const [],
@@ -108,24 +108,49 @@ final class const Host._(final Target target, final String? _container) {
     String input = '',
     Map<String, String> environment = const {},
     Duration? limit,
+    int? stackKiB,
   }) async {
+    final missing = 'exec $path: no such file or directory';
+    final (executable, args) = stackKiB == null
+        ? (path, arguments)
+        : (
+            '/bin/sh',
+            [
+              '-c',
+              _limitedStack,
+              'dartc-test',
+              '$stackKiB',
+              missing,
+              path,
+              ...arguments,
+            ],
+          );
     while (true) {
       final result = await _run(
-        path,
-        arguments,
+        executable,
+        args,
         place,
         input,
         environment,
         limit,
       );
       // Files can take some time to get to a container.
-      final isMissing =
-          _container != null &&
-          result.errors.startsWith('exec $path: no such file or directory');
+      final isMissing = _container != null && result.errors.startsWith(missing);
       if (!isMissing) return result;
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
   }
+
+  // Report a missing program the same way as a direct launch, so it is retried.
+  static const _limitedStack = r'''
+if [ ! -e "$3" ]; then
+  printf '%s\n' "$2" >&2
+  exit 127
+fi
+ulimit -s "$1" || exit
+shift 2
+exec "$@"
+''';
 
   Future<Run> _run(
     String path,

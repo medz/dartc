@@ -85,8 +85,10 @@ final class CoroutineTranslator(
       .reference,
     ], .reference);
     _addClosure(class_, function, 'Starter');
+    final frameName = _builder.frameName;
     _scope.schedule(() {
-      final builder = environment.build(function, const []);
+      final builder = environment.build(function, const [])
+        ..frameName = frameName;
       final made = _create(builder, body, .syncStar, type, parameters);
       builder
         ..end(HirReturn(made))
@@ -151,7 +153,9 @@ final class CoroutineTranslator(
           _ => type,
         },
       );
-      builder.coroutine = Coroutine(kind, suspend, builder.inputs[1]);
+      builder
+        ..coroutine = Coroutine(kind, suspend, builder.inputs[1])
+        ..frameName = outer.frameName;
       for (final parameter in own) {
         if (builder.typeOf(parameter) != null) builder.renew(parameter);
       }

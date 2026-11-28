@@ -48,13 +48,14 @@ final class StatementTranslator(
       case BlockFunctionBody(:final block):
         statement(block);
       case ExpressionFunctionBody(:final expression):
-        _return(expression);
+        _builder.atNode(expression, () => _return(expression));
       default:
         _unsupported(body, 'a function without a body');
     }
   }
 
   void statement(Statement node) {
+    _builder.position = node.offset;
     final scope = _builder.scope;
     _statement(node);
     if (node is VariableDeclarationStatement ||
