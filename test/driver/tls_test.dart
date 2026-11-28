@@ -209,6 +209,11 @@ Future<void> main() async {
     () => SecureSocket.connect('localhost', server.port, context: trusting),
   );
   await server.close();
+  try {
+    SecurityContext().setClientAuthorities('${dir}ca.pem');
+  } on TlsException {
+    print('client authorities fail');
+  }
 }
 ''';
 
@@ -285,7 +290,10 @@ void main() {
       final tls13 = host.isLinux
           ? 'TLS 1.3: done'
           : 'TLS 1.3 fails: TlsException';
-      expect(run.output, 'key log fails: TlsException\n$tls13\n');
+      expect(
+        run.output,
+        'key log fails: TlsException\n$tls13\nclient authorities fail\n',
+      );
     }
   });
 }

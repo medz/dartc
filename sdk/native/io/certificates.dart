@@ -223,7 +223,7 @@ Uint8List _sha1(Uint8List data) {
 /// this side, and what it does with protocols and versions.
 final class _Context implements SecurityContext {
   final bool trustsRoots;
-  final List<Uint8List> trusted = [], chain = [], authorities = [];
+  final List<Uint8List> trusted = [], chain = [];
   Uint8List? key;
   Uint8List? serverProtocols, clientProtocols;
   bool allowLegacyUnsafeRenegotiation = false;
@@ -264,7 +264,7 @@ final class _Context implements SecurityContext {
       setClientAuthoritiesBytes(_bytes(file), password: password);
 
   void setClientAuthoritiesBytes(List<int> authCertBytes, {String? password}) =>
-      authorities.addAll(_derBlocks(authCertBytes, _certificateLabels));
+      throw TlsException('Client authorities are not supported yet');
 
   void setAlpnProtocols(List<String> protocols, bool isServer) {
     final encoded = SecurityContext._protocolsToLengthEncoding(protocols);

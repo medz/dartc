@@ -39,6 +39,7 @@ final _readCertificate = _s3('d2i_X509', _crypto);
 final _writeCertificate = _s2('i2d_X509', _crypto);
 final _freeCertificate = _s1('X509_free', _crypto);
 final _readKey = _s3('d2i_AutoPrivateKey', _crypto);
+final _freeKey = _s1('EVP_PKEY_free', _crypto);
 final _useCertificate = _s2('SSL_CTX_use_certificate');
 final _useKey = _s2('SSL_CTX_use_PrivateKey');
 final _setSelect = _s3('SSL_CTX_set_alpn_select_cb');
@@ -169,7 +170,12 @@ final class _Engine {
       _freeCertificate(certificate);
     }
     if (context.chain case [final first, ...final rest]) {
-      _useCertificate(_context, _certificateOf(first));
+      final leaf = _certificateOf(first);
+      final used = _useCertificate(_context, leaf);
+      _freeCertificate(leaf);
+      if (used != 1) {
+        throw TlsException('Failure in using the certificate', _osErrorOf());
+      }
       for (final der in rest) {
         _contextControl(_context, 89, 0, _certificateOf(der));
       }
@@ -180,7 +186,9 @@ final class _Engine {
       final privateKey = _readKey(0, place, key.length);
       _freeBytes(place);
       _freeBytes(bytes);
-      if (privateKey == 0 || _useKey(_context, privateKey) != 1) {
+      final used = privateKey != 0 && _useKey(_context, privateKey) == 1;
+      if (privateKey != 0) _freeKey(privateKey);
+      if (!used) {
         throw TlsException('Failure in using the key', _osErrorOf());
       }
     }
@@ -202,14 +210,17 @@ final class _Engine {
       }
     } else {
       _connectState(_connection);
-      final name = _cString(host);
-      if (InternetAddress.tryParse(host) == null) {
-        _sslControl(_connection, 55, 0, name);
-        _setHost(_parameters(_connection), name, 0);
-      } else {
-        _setIp(_parameters(_connection), name);
-      }
+      // OpenSSL takes no zone of an IPv6 address.
+      final address = InternetAddress.tryParse(host);
+      final name = _cString(address == null ? host : host.split('%').first);
+      final expected = address == null
+          ? _sslControl(_connection, 55, 0, name) &
+                _setHost(_parameters(_connection), name, 0)
+          : _setIp(_parameters(_connection), name);
       _freeBytes(name);
+      if (expected != 1) {
+        throw TlsException('Failure in naming the peer', _osErrorOf());
+      }
       _setVerify(_connection, 0, 0);
       if (wanted != null && wanted.isNotEmpty) {
         final bytes = _copyOut(wanted);
