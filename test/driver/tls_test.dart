@@ -203,6 +203,14 @@ Future<void> main() async {
       keyLog: (_) {},
     ),
   );
+  final renegotiating = SecurityContext()
+    ..setTrustedCertificates('${dir}ca.pem')
+    ..allowLegacyUnsafeRenegotiation = true;
+  await attempt(
+    'renegotiation',
+    () =>
+        SecureSocket.connect('localhost', server.port, context: renegotiating),
+  );
   trusting.minimumTlsProtocolVersion = TlsProtocolVersion.tls1_3;
   await attempt(
     'TLS 1.3',
@@ -272,8 +280,9 @@ void main() {
     return _agrees(_clientCertificates);
   });
 
-  // official: logs no keys though asked to, and a minimum of TLS 1.3 holds on
-  // macOS, where Secure Transport has no TLS 1.3.
+  // official: logs no keys though asked to, renegotiates though a renegotiated
+  // peer is not checked again, and a minimum of TLS 1.3 holds on macOS, where
+  // Secure Transport has no TLS 1.3.
   test('what is not supported fails', () async {
     final directory = writeSources({'main.dart': _unsupported});
     _makeCertificates(directory.path);
@@ -292,7 +301,8 @@ void main() {
           : 'TLS 1.3 fails: TlsException';
       expect(
         run.output,
-        'key log fails: TlsException\n$tls13\nclient authorities fail\n',
+        'key log fails: TlsException\nrenegotiation fails: TlsException\n'
+        '$tls13\nclient authorities fail\n',
       );
     }
   });

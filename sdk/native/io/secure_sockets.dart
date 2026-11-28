@@ -112,6 +112,11 @@ class X509Certificate {
   factory X509Certificate._() => throw UnsupportedError('X509Certificate');
 }
 
+/// How many bytes from the peer an engine holds before it takes no more: one
+/// whole record of TLS, so that the socket stops being read while the
+/// plaintext is not read.
+const _recordLimit = 16384 + 2048 + 5;
+
 /// The filters by the numbers that the IO service is given.
 final Map<int, _SystemFilter> _filters = {};
 int _lastFilter = 0;
@@ -144,12 +149,18 @@ final class _SystemFilter implements _SecureFilter {
     bool requireClientCertificate,
     Uint8List protocols,
   ) {
-    _engine = _Engine(
-      context as _Context,
-      hostName,
+    if ((context as _Context).allowLegacyUnsafeRenegotiation) {
+      throw const TlsException('Renegotiation is not supported yet');
+    }
+    // Kept before it starts, so that [destroy] frees what a failure leaves.
+    final engine = _engine = _Engine(
       isServer: isServer,
-      requestsCertificate: requestClientCertificate,
       requiresCertificate: requireClientCertificate,
+    );
+    engine.start(
+      context,
+      hostName,
+      requestsCertificate: requestClientCertificate,
       protocols: protocols,
     );
   }

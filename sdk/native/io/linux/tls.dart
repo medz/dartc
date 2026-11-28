@@ -45,10 +45,14 @@ final _useKey = _s2('SSL_CTX_use_PrivateKey');
 final _setSelect = _s3('SSL_CTX_set_alpn_select_cb');
 final _newSsl = _s1('SSL_new');
 final _freeSsl = _s1('SSL_free');
+final _setOptions = _s2('SSL_set_options');
+const _noRenegotiation = 1 << 30;
 final _memory = _ssl.lookupFunction<Int64 Function(), int Function()>(
   'BIO_s_mem',
 );
 final _newBio = _s1('BIO_new', _crypto);
+final _bioControl = _s4('BIO_ctrl', _crypto);
+const _bioPending = 10;
 final _setBio = _s3('SSL_set_bio');
 final _connectState = _s1('SSL_set_connect_state');
 final _acceptState = _s1('SSL_set_accept_state');
@@ -137,8 +141,11 @@ final class _Engine {
   static const done = 0, wants = 1, verifies = 2;
 
   final int _number = ++_lastEngine;
-  final bool isServer, _checks, _requiresCertificate;
-  late final int _context, _connection, _input, _output;
+  final bool isServer, _requiresCertificate;
+  late final bool _checks;
+  // Zero until made, which the frees take as nothing.
+  int _context = 0, _connection = 0;
+  late final int _input, _output;
   (int, int)? _serverProtocols;
   bool _isChecked = false;
   bool isTrusted = false;
@@ -146,16 +153,19 @@ final class _Engine {
   Uint8List? peerCertificate;
   String? selectedProtocol;
 
-  _Engine(
+  _Engine({required this.isServer, required bool requiresCertificate})
+    : _requiresCertificate = requiresCertificate {
+    _engines[_number] = this;
+  }
+
+  /// Makes the connection, which [destroy] frees also when this throws.
+  void start(
     _Context context,
     String host, {
-    required this.isServer,
     required bool requestsCertificate,
-    required bool requiresCertificate,
     required Uint8List protocols,
-  }) : _checks = !isServer || requestsCertificate,
-       _requiresCertificate = requiresCertificate {
-    _engines[_number] = this;
+  }) {
+    _checks = !isServer || requestsCertificate;
     _context = _newContext(_method());
     _contextControl(
       _context,
@@ -200,13 +210,15 @@ final class _Engine {
       _setSelect(_context, _selects.address, _number);
     }
     _connection = _newSsl(_context);
+    // A renegotiated peer would not be checked again.
+    _setOptions(_connection, _noRenegotiation);
     _input = _newBio(_memory());
     _output = _newBio(_memory());
     _setBio(_connection, _input, _output);
     if (isServer) {
       _acceptState(_connection);
       if (requestsCertificate) {
-        _setVerify(_connection, requiresCertificate ? 3 : 1, _accepts.address);
+        _setVerify(_connection, _requiresCertificate ? 3 : 1, _accepts.address);
       }
     } else {
       _connectState(_connection);
@@ -255,8 +267,11 @@ final class _Engine {
     return OSError('$text', code);
   }
 
-  int feed(Uint8List data, int at, int count) =>
-      max(0, _bioWrite(_input, dataAddress(data) + at, count));
+  int feed(Uint8List data, int at, int count) {
+    final room = _recordLimit - _bioControl(_input, _bioPending, 0, 0);
+    if (room <= 0) return 0;
+    return max(0, _bioWrite(_input, dataAddress(data) + at, min(count, room)));
+  }
 
   int take(Uint8List data, int at, int count) =>
       max(0, _bioRead(_output, dataAddress(data) + at, count));
@@ -311,7 +326,7 @@ final class _Engine {
     _selected(_connection, place, place + 8);
     final data = load64(place), length = load32(place + 8);
     if (data != 0 && length > 0) {
-      selectedProtocol = latin1.decode(_bytesAt(data, length));
+      selectedProtocol = utf8.decode(_bytesAt(data, length));
     }
     _freeBytes(place);
   }

@@ -182,9 +182,9 @@ final class _Engine {
 
   final int _number = ++_lastEngine;
   final bool isServer, _requiresCertificate;
-  final String _host;
-  final _Context _context;
-  late final int _ssl;
+  late final String _host;
+  late final _Context _context;
+  final int _ssl;
   final List<int> _input = [], _output = [];
   int _read = 0;
   bool isTrusted = false;
@@ -192,18 +192,25 @@ final class _Engine {
   Uint8List? peerCertificate;
   String? selectedProtocol;
 
-  _Engine(
-    this._context,
-    this._host, {
-    required this.isServer,
-    required bool requestsCertificate,
-    required bool requiresCertificate,
-    required Uint8List protocols,
-  }) : _requiresCertificate = requiresCertificate {
+  _Engine({required this.isServer, required bool requiresCertificate})
+    : _requiresCertificate = requiresCertificate,
+      _ssl = _createContext(0, isServer ? 0 : 1, 0) {
     _engines[_number] = this;
-    _ssl = _createContext(0, isServer ? 0 : 1, 0);
+  }
+
+  /// Sets up the connection, which [destroy] releases also when this throws.
+  void start(
+    _Context context,
+    String host, {
+    required bool requestsCertificate,
+    required Uint8List protocols,
+  }) {
+    _context = context;
+    _host = host;
     _setIO(_ssl, _reads.address, _writes.address);
     _setConnection(_ssl, _number);
+    // A renegotiated peer would not be checked again.
+    _setSessionOption(_ssl, 8, 0);
     if (_context.minimumTlsProtocolVersion == .tls1_3) {
       throw const TlsException('A minimum of TLS 1.3 is not supported yet');
     }
@@ -211,7 +218,7 @@ final class _Engine {
     _useIdentity();
     if (isServer) {
       if (requestsCertificate) {
-        _setClientAuthentication(_ssl, requiresCertificate ? 1 : 2);
+        _setClientAuthentication(_ssl, _requiresCertificate ? 1 : 2);
         _setSessionOption(_ssl, 2, 1);
       }
     } else {
@@ -282,8 +289,10 @@ final class _Engine {
       _input.clear();
       _read = 0;
     }
-    _input.addAll(Uint8List.sublistView(data, at, at + count));
-    return count;
+    final given = min(count, _recordLimit - (_input.length - _read));
+    if (given <= 0) return 0;
+    _input.addAll(Uint8List.sublistView(data, at, at + given));
+    return given;
   }
 
   /// Gives bytes for the peer.
