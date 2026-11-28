@@ -35,10 +35,10 @@ class _SuspendState {
   _Body? _body;
   _Starter? _starter;
 
-  /// Where its body waited last, as where that call returns to, and the state
-  /// that waits for what it completes, for traces of the stack.
+  /// Where its body waited last, as where that call returns to, and the
+  /// future it waits for while it waits, for traces of the stack.
   int _awaitedAt = 0;
-  _SuspendState? _awaiter;
+  _Future? _awaited;
 
   @patch
   set _functionData(Object value) {
@@ -69,6 +69,10 @@ class _SuspendState {
     if (_data is _SyncStarIterator) {
       return _body!(this, value, exception, stackTrace);
     }
+    if (_awaited case final awaited?) {
+      if (identical(awaited._waiter, this)) awaited._waiter = null;
+      _awaited = null;
+    }
     final before = _running;
     _running = this;
     tellAwaiters ??= _awaitersOfRunning;
@@ -96,15 +100,41 @@ class _SuspendState {
 _SuspendState? _running;
 
 /// Where the bodies that wait for [_running] waited, innermost first.
-List<int> _awaitersOfRunning() => [
-  for (var state = _running?._awaiter; state != null; state = state._awaiter)
-    state._awaitedAt,
-];
+///
+/// A waiting state waits for one future, and each future has at most one
+/// source, so the walk never comes back to a state: that state would wait for
+/// what only a running state completes.
+List<int> _awaitersOfRunning() {
+  final awaiters = <int>[];
+  for (
+    var state = _waiterOf(_running?._data);
+    state != null;
+    state = _waiterOf(state._data)
+  ) {
+    awaiters.add(state._awaitedAt);
+  }
+  return awaiters;
+}
+
+/// The state that waits for [future], or for a future that it completes.
+_SuspendState? _waiterOf(Object? future) {
+  if (future is! _Future) return null;
+  if (future._waiter case final waiter?) return waiter;
+  if (!future._mayAddListener) return null;
+  for (
+    _FutureListener? listener = future._resultOrListeners;
+    listener != null;
+    listener = listener._nextListener
+  ) {
+    if (_waiterOf(listener.result) case final waiter?) return waiter;
+  }
+  return null;
+}
 
 @patch
 class _Future {
-  /// The state of the `async` function that completes it, if one does.
-  _SuspendState? _completer;
+  /// The state of the `async` function that waits for it, while it waits.
+  _SuspendState? _waiter;
 }
 
 Future<T> _startAsync<T>(_Body body) {
@@ -112,7 +142,6 @@ Future<T> _startAsync<T>(_Body body) {
   final state = _SuspendState()
     .._data = future
     .._body = body;
-  future._completer = state;
   try {
     body(state, null, null, null);
   } catch (error, trace) {
@@ -138,7 +167,9 @@ void _awaitChecked<T>(_SuspendState state, Object? value) {
 /// Notes that [state] waits for [value] at [code], for traces of the stack.
 void _noteAwait(_SuspendState state, Object? value, int code) {
   state._awaitedAt = code - codeStart();
-  if (value is _Future) value._completer?._awaiter = state;
+  if (value is! _Future) return;
+  value._waiter = state;
+  state._awaited = value;
 }
 
 Stream<T> _startAsyncStar<T>(_Body body) {

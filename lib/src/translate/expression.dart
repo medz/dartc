@@ -135,7 +135,7 @@ final class ExpressionTranslator(
       throw _builder.unit.unsupported(node, what);
 
   @override
-  void effect(Expression node) {
+  void effect(Expression node) => _builder.atNode(node, () {
     final inner = node.unParenthesized;
     if (_endsWithin(inner)) return;
     if (_chains.isWhole(inner)) {
@@ -171,7 +171,7 @@ final class ExpressionTranslator(
       default:
         value(inner);
     }
-  }
+  });
 
   HirValue condition(Expression node) =>
       valueTo(node, _conversions.types.boolType);
