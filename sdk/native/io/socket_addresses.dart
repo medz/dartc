@@ -93,6 +93,8 @@ class _InternetAddress {
   @patch
   static dynamic _parseScopedLinkLocalAddress(String address) {
     final name = address.substring(address.indexOf('%') + 1);
+    // A zone is the number of an interface, or its name.
+    if (int.tryParse(name) case final index?) return index;
     final text = _cString(name);
     final index = _interfaceIndex(text);
     _freeBytes(text);

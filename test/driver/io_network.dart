@@ -134,6 +134,10 @@ Future<void> main() async {
   print(InternetAddress('127.0.0.1').rawAddress);
   print(InternetAddress.tryParse('fe80::1')?.type);
   print(InternetAddress.tryParse('nope'));
+  print(InternetAddress.tryParse('fe80::1%1'));
+  final long = InternetAddress('/tmp/${'a' * 120}', type: InternetAddressType.unix);
+  await attempt('long bind', () => ServerSocket.bind(long, 0));
+  await attempt('long connect', () => Socket.connect(long, 0));
   final path = '${Directory.systemTemp.path}/dartc-unix-${pid}.sock';
   final unix = await ServerSocket.bind(InternetAddress(path, type: InternetAddressType.unix), 0);
   unix.listen((c) {

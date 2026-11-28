@@ -108,7 +108,7 @@ base class _NativeSocket {
     final place = _allocateBytes(8);
     final result = _receive(_socket, place, 1, 2 | _noWaitMessage);
     _freeBytes(place);
-    if (result < 0 && _errno == _eAgain) return false;
+    if (result < 0 && _errno == _eWouldBlock) return false;
     // Looking took the error, which is kept to be asked for.
     if (result < 0) _pendingError = _errno;
     _reading = null;

@@ -68,9 +68,14 @@ int get _inProgressErrorCode => _eInProgress;
 
 /// A socket of [family] and [type] that does not wait, or -1.
 int _newSocket(int family, int type) {
-  final socket = _openSocket(family, _socketType(type), 0);
-  if (socket < 0) return socket;
-  _keepFile(socket);
+  final socket = _openSocket(family, type, 0);
+  if (socket >= 0) _prepare(socket);
+  return socket;
+}
+
+/// Makes [socket] not wait, nor be given to programs that are started.
+void _prepare(int socket) {
+  _controlFile(socket, _setDescriptorFlags, _closeOnRun);
   _setNoSignal(socket);
   const getFlags = 3, setFlags = 4;
   _controlFile(
@@ -78,7 +83,6 @@ int _newSocket(int family, int type) {
     setFlags,
     _controlFile(socket, getFlags, 0) | _nonBlocking,
   );
-  return socket;
 }
 
 /// Sets option [name] of [level] of [socket] to the integer [value].
@@ -107,7 +111,8 @@ Uint8List _bytesOf(List<int> data, int offset, int count) =>
     ? data
     : Uint8List.fromList(data.sublist(offset, offset + count));
 
-/// A path of a Unix domain socket as the system has it.
+/// A path of a Unix domain socket as the system has it, which [_tooLong]
+/// allows.
 (int, int) _unixAddress(String path) {
   final bytes = utf8.encode(path);
   final address = _allocateBytes(112);
@@ -115,11 +120,20 @@ Uint8List _bytesOf(List<int> data, int offset, int count) =>
     store32(address + i, 0);
   }
   _setFamily(address, _afUnix, 106);
-  for (var i = 0; i < bytes.length && i < 103; i++) {
+  for (var i = 0; i < bytes.length; i++) {
     store8(address + 2 + i, bytes[i]);
   }
   return (address, _unixLength);
 }
+
+/// What fails if one of [paths] is too long for a Unix domain socket, with the
+/// zero byte that ends it.
+OSError? _tooLong(List<String> paths) =>
+    paths.any((path) => utf8.encode(path).length >= _unixLength - 2)
+    ? const OSError(
+        'The length of path exceeds the limit. Check out man 7 unix page',
+      )
+    : null;
 
 /// The places where sockets of the program listen, and whether they share.
 final Map<String, bool> _listening = {};
@@ -157,7 +171,7 @@ base class _NativeSocket {
     final buffer = Uint8List(len);
     final count = _receive(_socket, dataAddress(buffer), len, 0);
     if (count < 0) {
-      if (_errno == _eAgain) return null;
+      if (_errno == _eWouldBlock) return null;
       throw _failure();
     }
     return count == 0 ? null : buffer.sublist(0, count);
@@ -179,7 +193,7 @@ base class _NativeSocket {
     final from = count < 0 ? null : _addressAt(address);
     _freeBytes(address);
     if (count < 0) {
-      if (_errno == _eAgain) return null;
+      if (_errno == _eWouldBlock) return null;
       throw _failure();
     }
     final (type, text, raw, port) = from!;
@@ -195,7 +209,7 @@ base class _NativeSocket {
     final data = _bytesOf(buffer, offset, bytes);
     final count = _send(_socket, dataAddress(data), bytes, _sendFlags);
     if (count < 0) {
-      if (_errno != _eAgain) throw _failure();
+      if (_errno != _eWouldBlock) throw _failure();
       _watchAgain(isWriting: true);
       return 0;
     }
@@ -219,7 +233,7 @@ base class _NativeSocket {
     final count = _sendTo(_socket, dataAddress(data), bytes, 0, to, length);
     _freeBytes(to);
     if (count < 0) {
-      if (_errno == _eAgain) return 0;
+      if (_errno == _eWouldBlock) return 0;
       throw _failure();
     }
     return count;
@@ -279,19 +293,21 @@ base class _NativeSocket {
 
   @patch
   _nativeCreateUnixDomainConnect(String addr, _Namespace namespace) =>
-      _make(_unixAddress(addr), _afUnix, _streamSocket);
+      _tooLong([addr]) ?? _make(_unixAddress(addr), _afUnix, _streamSocket);
 
   @patch
   _nativeCreateUnixDomainBindConnect(
     String addr,
     String local,
     _Namespace namespace,
-  ) => _make(
-    _unixAddress(addr),
-    _afUnix,
-    _streamSocket,
-    source: _unixAddress(local),
-  );
+  ) =>
+      _tooLong([addr, local]) ??
+      _make(
+        _unixAddress(addr),
+        _afUnix,
+        _streamSocket,
+        source: _unixAddress(local),
+      );
 
   @patch
   bool isBindError(int errorNumber) =>
@@ -382,12 +398,9 @@ base class _NativeSocket {
     bool shared,
     _Namespace namespace,
   ) {
-    final result = _bound(
-      _unixAddress(addr),
-      _afUnix,
-      _streamSocket,
-      backlog: backlog,
-    );
+    final result =
+        _tooLong([addr]) ??
+        _bound(_unixAddress(addr), _afUnix, _streamSocket, backlog: backlog);
     if (result == true) _unixPath = addr;
     return result;
   }
@@ -424,14 +437,7 @@ base class _NativeSocket {
     _watchAgain(isWriting: false);
     final accepted = _accept(_socket, 0, 0);
     if (accepted < 0) return false;
-    _keepFile(accepted);
-    _setNoSignal(accepted);
-    const getFlags = 3, setFlags = 4;
-    _controlFile(
-      accepted,
-      setFlags,
-      _controlFile(accepted, getFlags, 0) | _nonBlocking,
-    );
+    _prepare(accepted);
     socket._socket = accepted;
     return true;
   }
