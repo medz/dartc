@@ -31,3 +31,6 @@ const _sendFlags = 0, _unixLength = 106;
 
 /// Makes writing to [socket] after its peer closed not end the program.
 void _setNoSignal(int socket) => _setInteger(socket, _solSocket, 0x1022, 1);
+
+/// Whether a leading `@` names an abstract Unix domain socket.
+const _abstractUnix = false;

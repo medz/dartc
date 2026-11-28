@@ -111,8 +111,9 @@ Uint8List _bytesOf(List<int> data, int offset, int count) =>
     ? data
     : Uint8List.fromList(data.sublist(offset, offset + count));
 
-/// The places where sockets of the program listen, and whether they share.
-final Map<String, bool> _listening = {};
+/// The places where sockets of the program listen: whether they share, and
+/// how many listen there.
+final Map<String, (bool, int)> _listening = {};
 
 /// The Unix domain sockets of the program that listen, by path: the file,
 /// whether it is shared, and how many sockets use it.
@@ -229,21 +230,22 @@ base class _NativeSocket {
     bool connects = true,
   }) {
     final socket = _newSocket(family, type);
-    if (socket < 0) return _failure();
-    var result = 0;
+    var result = socket;
     if (source != null) {
-      _setInteger(socket, _solSocket, _soReuseAddress, 1);
-      result = _bind(socket, source.$1, source.$2);
+      if (result >= 0) {
+        _setInteger(socket, _solSocket, _soReuseAddress, 1);
+        result = _bind(socket, source.$1, source.$2);
+      }
       _freeBytes(source.$1);
     }
-    if (result == 0 && connects) {
+    if (result >= 0 && connects) {
       result = _connect(socket, address.$1, address.$2);
       if (result < 0 && _errno == _eInProgress) result = 0;
     }
     _freeBytes(address.$1);
     if (result < 0) {
       final error = _failure();
-      _closeFile(socket);
+      if (socket >= 0) _closeFile(socket);
       return error;
     }
     _socket = socket;
@@ -341,7 +343,7 @@ base class _NativeSocket {
   ) {
     // As officially, sockets of the program that listen at one place have to
     // be shared.
-    if (_listening['$addr:$port'] case final other? when port != 0) {
+    if (_listening['$addr:$port'] case (final other, _) when port != 0) {
       if (!shared || !other) {
         return const OSError(
           'The shared flag to bind() needs to be `true` if binding multiple '
@@ -359,7 +361,11 @@ base class _NativeSocket {
     );
     if (result == true) {
       _place = '$addr:${_nativeGetPort()}';
-      _listening[_place!] = shared;
+      _listening.update(
+        _place!,
+        (entry) => (shared, entry.$2 + 1),
+        ifAbsent: () => (shared, 1),
+      );
     }
     return result;
   }

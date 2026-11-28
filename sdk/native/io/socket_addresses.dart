@@ -208,6 +208,9 @@ Object _listInterfaces(int type) {
 /// allows.
 (int, int) _unixAddress(String path) {
   final bytes = utf8.encode(path);
+  // An abstract name starts with a zero byte, and its length is its own.
+  final abstract = _isAbstract(path);
+  if (abstract) bytes[0] = 0;
   final address = _allocateBytes(112);
   for (var i = 0; i < 112; i += 4) {
     store32(address + i, 0);
@@ -216,8 +219,11 @@ Object _listInterfaces(int type) {
   for (var i = 0; i < bytes.length; i++) {
     store8(address + 2 + i, bytes[i]);
   }
-  return (address, _unixLength);
+  return (address, abstract ? 2 + bytes.length : _unixLength);
 }
+
+/// Whether [path] names an abstract Unix domain socket, which has no file.
+bool _isAbstract(String path) => _abstractUnix && path.startsWith('@');
 
 /// What fails if one of [paths] is too long for a Unix domain socket, with the
 /// zero byte that ends it.

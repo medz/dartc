@@ -8,12 +8,12 @@ Future<void> main() async {
   final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
   print(server.port > 0);
   server.listen((client) async {
-    final text = await utf8.decoder.bind(client).first;
+    final text = await utf8.decoder.bind(client).transform(const LineSplitter()).first;
     client.write('echo: $text');
     await client.close();
   });
   final socket = await Socket.connect('127.0.0.1', server.port);
-  socket.write('hello');
+  socket.write('hello\n');
   await socket.flush();
   print(await utf8.decoder.bind(socket).join());
   await socket.close();
@@ -101,6 +101,17 @@ Future<void> main() async {
     await other.close();
     return other.port == server.port;
   });
+  await attempt('still shared', () async {
+    final a = await ServerSocket.bind('127.0.0.1', 0, shared: true);
+    final b = await ServerSocket.bind('127.0.0.1', a.port, shared: true);
+    await a.close();
+    try {
+      await (await ServerSocket.bind('127.0.0.1', a.port)).close();
+      return 'bound';
+    } finally {
+      await b.close();
+    }
+  });
   final done = Completer<String>();
   server.listen((client) {
     client.listen((data) => client.add(data), onDone: () {
@@ -115,19 +126,26 @@ Future<void> main() async {
   print(raw.getRawOption(RawSocketOption.fromBool(RawSocketOption.levelTcp, 1, true)).isNotEmpty);
   raw.writeEventsEnabled = true;
   final events = <RawSocketEvent>[];
+  final echoed = <int>[];
+  // What came until the peer closed, which is when the socket may go.
+  final readClosed = Completer<Set<RawSocketEvent>>();
   final sub = raw.listen((event) {
     events.add(event);
     if (event == RawSocketEvent.write) raw.write(utf8.encode('abc'));
     if (event == RawSocketEvent.read) {
-      print(utf8.decode(raw.read()!));
-      raw.shutdown(SocketDirection.send);
+      echoed.addAll(raw.read()!);
+      if (echoed.length == 3) {
+        print(utf8.decode(echoed));
+        raw.shutdown(SocketDirection.send);
+      }
     }
+    if (event == RawSocketEvent.readClosed) readClosed.complete(events.toSet());
   });
   print(await done.future);
-  await Future.delayed(const Duration(milliseconds: 100));
+  final seen = await readClosed.future;
   await sub.cancel();
   await raw.close();
-  print(events.toSet());
+  print(seen);
   await server.close();
   await attempt('lookup', () async => (await InternetAddress.lookup('localhost', type: InternetAddressType.IPv4)).first.address);
   await attempt('loopback', () async => (await NetworkInterface.list(includeLoopback: true)).any((i) => i.addresses.any((a) => a.isLoopback)));

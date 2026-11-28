@@ -29,3 +29,6 @@ int _familyAt(int address) => load16(address);
 const _sendFlags = 0x4000, _unixLength = 110;
 
 void _setNoSignal(int socket) {}
+
+/// Whether a leading `@` names an abstract Unix domain socket.
+const _abstractUnix = true;

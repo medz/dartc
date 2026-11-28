@@ -38,7 +38,8 @@ base class _NativeSocket {
         _closeFile(_socket);
       }
       _socket = -1;
-      if (_place case final place?) _listening.remove(place);
+      if (_place case final place?) _leave(place);
+      _place = null;
       scheduleMicrotask(() => multiplex(1 << destroyedEvent));
       return;
     }
@@ -51,6 +52,16 @@ base class _NativeSocket {
     }
   }
 
+  /// Stops listening at [place], which is forgotten with the last socket there.
+  void _leave(String place) {
+    final (shared, users) = _listening[place]!;
+    if (users > 1) {
+      _listening[place] = (shared, users - 1);
+    } else {
+      _listening.remove(place);
+    }
+  }
+
   /// Stops listening at [path], which goes with the last socket there.
   void _leaveUnix(String path) {
     final (file, shared, users) = _unixListening[path]!;
@@ -60,7 +71,9 @@ base class _NativeSocket {
     }
     _unixListening.remove(path);
     _closeFile(file);
-    _unlink(dataAddress(FileSystemEntity._toUtf8Array(path)));
+    if (!_isAbstract(path)) {
+      _unlink(dataAddress(FileSystemEntity._toUtf8Array(path)));
+    }
   }
 
   /// Whether it keeps the program going, as a socket that is not destroyed
