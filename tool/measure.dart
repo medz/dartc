@@ -16,7 +16,8 @@ called -<name> are left out. Shows what changed since tool/bench/baseline.json,
 which --update writes instead.
 
 The ratio is the median of rounds that run ours and the official program in
-turn, and ± the spread is where that median lies with a chance of about 95%.
+turn, and ± the spread is half the range where that median lies with a chance
+of about 95%.
 A change of the ratio in parentheses is noise: the ranges of now and of the
 baseline meet.''';
 
@@ -26,18 +27,22 @@ const _baseline = 'tool/bench/baseline.json';
 /// how far that spreads, bytes of the program, and the time and most memory
 /// that compiling it took.
 ///
-/// The spread is a fraction of the ratio, or null if one round was run.
+/// The range is where the ratio lies with a chance of about 95%, or null if
+/// one round was run.
 typedef Measures = ({
   double ratio,
-  double? spread,
+  _Range? range,
   int bytes,
   int compiling,
   int memory,
 });
 
-/// How much longer a program takes than the official one, and how far the
-/// ratios of rounds spread.
-typedef _Timed = ({double ratio, double? spread});
+/// The lowest and highest ratio of a range.
+typedef _Range = ({double low, double high});
+
+/// How much longer a program takes than the official one, and the range of
+/// that.
+typedef _Timed = ({double ratio, _Range? range});
 
 /// A program of ours and the official one to time against each other, with
 /// what is measured of compiling ours, whether their outputs are compared,
@@ -132,10 +137,10 @@ final class _Measuring(final String _directory, final Set<Optimization> _uses) {
     final measured = <String, Measures>{};
     for (final workload in workloads) {
       final name = workload.name;
-      final (:ratio, :spread) = timed[name] ?? _inOneGo(workload);
+      final (:ratio, :range) = timed[name] ?? _inOneGo(workload);
       measured[name] = (
         ratio: ratio,
-        spread: spread,
+        range: range,
         bytes: workload.bytes,
         compiling: workload.compiling,
         memory: workload.memory,
@@ -243,6 +248,12 @@ final class _Measuring(final String _directory, final Set<Optimization> _uses) {
     final ratios = {
       for (final workload in workloads) workload.name: <double>[],
     };
+    bool needsMore(List<double> of) {
+      if (of.length >= _most) return false;
+      final (:ratio, :range) = _timed(of);
+      return of.length < _fewest || _spreadOf(ratio, range)! >= _enough;
+    }
+
     var left = workloads;
     while (left.isNotEmpty) {
       for (final workload in left) {
@@ -251,10 +262,7 @@ final class _Measuring(final String _directory, final Set<Optimization> _uses) {
       }
       left = [
         for (final workload in left)
-          if (ratios[workload.name]! case final of
-              when of.length < _most &&
-                  (of.length < _fewest || _spreadOf(of)! >= _enough))
-            workload,
+          if (needsMore(ratios[workload.name]!)) workload,
       ];
     }
     return {
@@ -283,23 +291,21 @@ final class _Measuring(final String _directory, final Set<Optimization> _uses) {
 
   static _Timed _timed(List<double> ratios) {
     final sorted = [...ratios]..sort();
-    return (ratio: sorted[sorted.length ~/ 2], spread: _spreadOf(sorted));
+    return (ratio: sorted[sorted.length ~/ 2], range: _rangeOf(sorted));
   }
 
-  /// Half the width of the range in which the median of [ratios] lies with
-  /// a chance of about 95%, as a fraction of it, or null if there is one.
+  /// The range in which the median of [sorted] lies with a chance of about
+  /// 95%, or null if there is one.
   ///
   /// That range is between the ratios that have as many below and above as a
-  /// count of [ratios] coins shows heads, give or take twice the deviation of
-  /// that count. It knows nothing of how ratios are distributed, and is wider
-  /// for fewer rounds.
-  static double? _spreadOf(List<double> ratios) {
-    if (ratios.length < 2) return null;
-    final sorted = [...ratios]..sort();
+  /// count of [sorted] coins shows heads, give or take twice the deviation of
+  /// that count. It knows nothing of how ratios are distributed, so the median
+  /// need not be in its middle, and is wider for fewer rounds.
+  static _Range? _rangeOf(List<double> sorted) {
     final n = sorted.length;
+    if (n < 2) return null;
     final outside = max(0, (n - 1.96 * sqrt(n)) ~/ 2);
-    final width = sorted[n - 1 - outside] - sorted[outside];
-    return width / 2 / sorted[n ~/ 2];
+    return (low: sorted[outside], high: sorted[n - 1 - outside]);
   }
 
   /// How long one run of [program] took, in microseconds, and what it printed.
@@ -362,8 +368,8 @@ void _show(Map<String, Measures> measured, Map<String, Measures> baseline) {
 
 /// [now] in columns, with how much it changed since [before] if known.
 ///
-/// A change of the ratio is in parentheses when it is noise: the ranges that
-/// the spreads give meet.
+/// A change of the ratio is in parentheses when it is noise: the ranges
+/// meet.
 String _row(Measures now, Measures? before) {
   String change(num now, num? before) => before == null || before == 0
       ? ''
@@ -375,7 +381,7 @@ String _row(Measures now, Measures? before) {
   if (before != null && _isNoise(now, before)) ratio = '($ratio)';
   return [
     now.ratio.toStringAsFixed(2).padLeft(6),
-    percent(now.spread).padLeft(7),
+    percent(_spreadOf(now.ratio, now.range)).padLeft(7),
     ratio.padLeft(8),
     '${now.bytes}'.padLeft(10),
     change(now.bytes, before?.bytes).padLeft(7),
@@ -386,15 +392,18 @@ String _row(Measures now, Measures? before) {
   ].join(' ');
 }
 
+/// Half the width of [range] as a fraction of [ratio], or null without one.
+double? _spreadOf(double ratio, _Range? range) =>
+    range == null ? null : (range.high - range.low) / 2 / ratio;
+
 /// Whether the ratios of [now] and [before] may well be the same: whether
-/// the ranges that their spreads give meet. Without both spreads, that is not
-/// known.
-bool _isNoise(Measures now, Measures before) {
-  final (spread, other) = (now.spread, before.spread);
-  if (spread == null || other == null) return false;
-  final change = (now.ratio - before.ratio).abs();
-  return change <= spread * now.ratio + other * before.ratio;
-}
+/// their ranges meet. Without both ranges, that is not known.
+bool _isNoise(Measures now, Measures before) =>
+    switch ((now.range, before.range)) {
+      (final range?, final other?) =>
+        range.low <= other.high && other.low <= range.high,
+      _ => false,
+    };
 
 Map<String, Measures> _read() {
   final file = File(_baseline);
@@ -410,8 +419,14 @@ Map<String, Measures> _read() {
       })
         key: (
           ratio: ratio.toDouble(),
-          // Older baselines have none.
-          spread: (value['spread'] as num?)?.toDouble(),
+          range: switch (value) {
+            {'low': final num low, 'high': final num high} => (
+              low: low.toDouble(),
+              high: high.toDouble(),
+            ),
+            // Older baselines have none.
+            _ => null,
+          },
           bytes: bytes,
           compiling: compiling,
           memory: memory,
@@ -419,8 +434,7 @@ Map<String, Measures> _read() {
   };
 }
 
-double? _rounded(double? fraction) =>
-    fraction == null ? null : double.parse(fraction.toStringAsFixed(4));
+double _rounded(double ratio) => double.parse(ratio.toStringAsFixed(4));
 
 void _write(Map<String, Measures> measures) {
   final names = measures.keys.toList()..sort();
@@ -428,7 +442,10 @@ void _write(Map<String, Measures> measures) {
     for (final name in names)
       name: {
         'ratio': double.parse(measures[name]!.ratio.toStringAsFixed(3)),
-        'spread': ?_rounded(measures[name]!.spread),
+        if (measures[name]!.range case final range?) ...{
+          'low': _rounded(range.low),
+          'high': _rounded(range.high),
+        },
         'bytes': measures[name]!.bytes,
         'compiling': measures[name]!.compiling,
         'memory': measures[name]!.memory,
