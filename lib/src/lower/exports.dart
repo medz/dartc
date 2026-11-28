@@ -15,7 +15,7 @@ const _messageSymbol = '.threadMessage';
 
 /// What a library needs to be called.
 List<LirData> exportData() => [
-  LirData(_depthSymbol, List.filled(8, 0), writable: true, isolated: true),
+  LirData(_depthSymbol, List.filled(8, 0), isolated: true),
   LirData(_messageSymbol, _message.codeUnits),
 ];
 

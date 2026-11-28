@@ -173,7 +173,7 @@ final class _Words(int bytes) {
     name,
     data.buffer.asUint8List(),
     references: references,
-    writable: writable || isolated,
+    writable: writable,
     isolated: isolated,
   );
 }

@@ -29,10 +29,11 @@ final class LirExternal(final String name, final LirSignature signature);
 final class LirData(
   final String name,
   List<int> bytes, {
-  final bool writable = false,
+  bool writable = false,
   final bool isolated = false,
 }) {
   final Uint8List bytes = Uint8List.fromList(bytes).asUnmodifiableView();
+  final bool writable = writable || isolated;
 }
 
 /// Symbols that emitted code defines: where it starts, and what is stored
@@ -74,12 +75,13 @@ final class LirStatic(
   final String name,
   List<int> bytes, {
   Map<int, String> references = const {},
-  final bool writable = false,
+  bool writable = false,
 
   /// Whether each isolate has a copy of its own, which is writable.
   final bool isolated = false,
 }) {
   final Uint8List bytes = Uint8List.fromList(bytes).asUnmodifiableView();
+  final bool writable = writable || isolated;
   final Map<int, String> references = .unmodifiable(references);
 }
 
