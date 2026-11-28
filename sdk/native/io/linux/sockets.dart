@@ -3,6 +3,8 @@
 const _afInet6 = 10, _solSocket = 1, _soReuseAddress = 2, _soReusePort = 15;
 const _soError = 4, _soBroadcast = 6, _ipv6Only = 26, _ipTtl = 2;
 const _ipMulticastIf = 32, _ipMulticastTtl = 33, _ipMulticastLoop = 34;
+// An `ip_mreqn`, which has the index of the interface.
+const _ipv4RequestLength = 12;
 const _ipAddMembership = 35, _ipDropMembership = 36, _ipv6MulticastIf = 17;
 const _ipv6MulticastHops = 18, _ipv6MulticastLoop = 19, _ipv6JoinGroup = 20;
 const _ipv6LeaveGroup = 21;

@@ -139,16 +139,23 @@ Future<void> main() async {
   await attempt('long bind', () => ServerSocket.bind(long, 0));
   await attempt('long connect', () => Socket.connect(long, 0));
   final path = '${Directory.systemTemp.path}/dartc-unix-${pid}.sock';
-  final unix = await ServerSocket.bind(InternetAddress(path, type: InternetAddressType.unix), 0);
-  unix.listen((c) {
-    c.write('unix');
+  final address = InternetAddress(path, type: InternetAddressType.unix);
+  final unix = await ServerSocket.bind(address, 0, shared: true);
+  final again = await ServerSocket.bind(address, 0, shared: true);
+  await attempt('unshared', () => ServerSocket.bind(address, 0));
+  void serve(Socket c) {
+    c.write('unix [${c.remoteAddress.address}]');
     // What is not listened to would keep the program going.
     c.destroy();
-  });
-  final u = await Socket.connect(InternetAddress(path, type: InternetAddressType.unix), 0);
+  }
+  unix.listen(serve);
+  again.listen(serve);
+  final u = await Socket.connect(address, 0);
   print(await utf8.decoder.bind(u).join());
   u.destroy();
   await unix.close();
+  print(File(path).existsSync());
+  await again.close();
   print(File(path).existsSync());
 }
 ''',

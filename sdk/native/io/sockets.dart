@@ -111,32 +111,12 @@ Uint8List _bytesOf(List<int> data, int offset, int count) =>
     ? data
     : Uint8List.fromList(data.sublist(offset, offset + count));
 
-/// A path of a Unix domain socket as the system has it, which [_tooLong]
-/// allows.
-(int, int) _unixAddress(String path) {
-  final bytes = utf8.encode(path);
-  final address = _allocateBytes(112);
-  for (var i = 0; i < 112; i += 4) {
-    store32(address + i, 0);
-  }
-  _setFamily(address, _afUnix, 106);
-  for (var i = 0; i < bytes.length; i++) {
-    store8(address + 2 + i, bytes[i]);
-  }
-  return (address, _unixLength);
-}
-
-/// What fails if one of [paths] is too long for a Unix domain socket, with the
-/// zero byte that ends it.
-OSError? _tooLong(List<String> paths) =>
-    paths.any((path) => utf8.encode(path).length >= _unixLength - 2)
-    ? const OSError(
-        'The length of path exceeds the limit. Check out man 7 unix page',
-      )
-    : null;
-
 /// The places where sockets of the program listen, and whether they share.
 final Map<String, bool> _listening = {};
+
+/// The Unix domain sockets of the program that listen, by path: the file,
+/// whether it is shared, and how many sockets use it.
+final Map<String, (int, bool, int)> _unixListening = {};
 
 @patch
 base class _NativeSocket {
@@ -398,11 +378,25 @@ base class _NativeSocket {
     bool shared,
     _Namespace namespace,
   ) {
-    final result =
-        _tooLong([addr]) ??
-        _bound(_unixAddress(addr), _afUnix, _streamSocket, backlog: backlog);
-    if (result == true) _unixPath = addr;
-    return result;
+    // As officially, shared binds of one path listen with one socket.
+    if (_unixListening[addr] case (final file, final other, final users)) {
+      if (!shared || !other) {
+        return const OSError(
+          'The shared flag to bind() needs to be `true` if binding multiple '
+          'times on the same path.',
+        );
+      }
+      _unixListening[addr] = (file, true, users + 1);
+      _socket = file;
+    } else {
+      final result =
+          _tooLong([addr]) ??
+          _bound(_unixAddress(addr), _afUnix, _streamSocket, backlog: backlog);
+      if (result != true) return result;
+      _unixListening[addr] = (_socket, shared, 1);
+    }
+    _unixPath = addr;
+    return true;
   }
 
   @patch
@@ -464,7 +458,7 @@ base class _NativeSocket {
     final told = _addressAt(address);
     final peer = told == null
         ? [
-            [2, _textAt(address + 2)],
+            [2, _unixPathAt(address, load32(address + 120))],
             0,
           ]
         : [
@@ -560,14 +554,15 @@ base class _NativeSocket {
     required bool joins,
   }) {
     final request = _allocateBytes(20), isIPv4 = address.length == 4;
-    for (var i = 0; i < address.length; i++) {
-      store8(request + i, address[i]);
+    // The group, the address of the interface for IPv4, and its index.
+    final bytes = [
+      ...address,
+      if (isIPv4) ...interface ?? [0, 0, 0, 0],
+    ];
+    for (final (i, byte) in bytes.indexed) {
+      store8(request + i, byte);
     }
-    for (var i = 0; i < 4; i++) {
-      final byte = isIPv4 && interface != null ? interface[i] : 0;
-      store8(request + address.length + i, byte);
-    }
-    if (!isIPv4) store32(request + 16, index);
+    store32(request + bytes.length, index);
     final name = isIPv4
         ? joins
               ? _ipAddMembership
@@ -580,7 +575,7 @@ base class _NativeSocket {
       isIPv4 ? 0 : 41,
       name,
       request,
-      isIPv4 ? 8 : 20,
+      isIPv4 ? _ipv4RequestLength : 20,
     );
     _freeBytes(request);
     if (result < 0) throw _failure();

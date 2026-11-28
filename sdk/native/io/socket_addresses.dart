@@ -203,3 +203,35 @@ Object _listInterfaces(int type) {
   _freeInterfaces(first);
   return found;
 }
+
+/// A path of a Unix domain socket as the system has it, which [_tooLong]
+/// allows.
+(int, int) _unixAddress(String path) {
+  final bytes = utf8.encode(path);
+  final address = _allocateBytes(112);
+  for (var i = 0; i < 112; i += 4) {
+    store32(address + i, 0);
+  }
+  _setFamily(address, _afUnix, 106);
+  for (var i = 0; i < bytes.length; i++) {
+    store8(address + 2 + i, bytes[i]);
+  }
+  return (address, _unixLength);
+}
+
+/// What fails if one of [paths] is too long for a Unix domain socket, with the
+/// zero byte that ends it.
+OSError? _tooLong(List<String> paths) =>
+    paths.any((path) => utf8.encode(path).length >= _unixLength - 2)
+    ? const OSError(
+        'The length of path exceeds the limit. Check out man 7 unix page',
+      )
+    : null;
+
+/// The path in the Unix domain [address] of [length] bytes, which has none if
+/// the peer did not bind.
+String _unixPathAt(int address, int length) {
+  final bytes = _bytesAt(address + 2, max(length - 2, 0));
+  final end = bytes.indexOf(0);
+  return utf8.decode(end < 0 ? bytes : bytes.sublist(0, end));
+}

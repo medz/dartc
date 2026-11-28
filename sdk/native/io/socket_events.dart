@@ -32,13 +32,13 @@ base class _NativeSocket {
     const events = 1 << readEvent | 1 << writeEvent;
     if (data & 1 << closeCommand != 0) {
       _stopWatching();
-      if (_socket >= 0) _closeFile(_socket);
+      if (_unixPath case final path?) {
+        _leaveUnix(path);
+      } else if (_socket >= 0) {
+        _closeFile(_socket);
+      }
       _socket = -1;
       if (_place case final place?) _listening.remove(place);
-      if (_unixPath case final path?) {
-        final bytes = FileSystemEntity._toUtf8Array(path);
-        _unlink(dataAddress(bytes));
-      }
       scheduleMicrotask(() => multiplex(1 << destroyedEvent));
       return;
     }
@@ -49,6 +49,18 @@ base class _NativeSocket {
       _watchAgain(isWriting: false);
       _watchAgain(isWriting: true);
     }
+  }
+
+  /// Stops listening at [path], which goes with the last socket there.
+  void _leaveUnix(String path) {
+    final (file, shared, users) = _unixListening[path]!;
+    if (users > 1) {
+      _unixListening[path] = (file, shared, users - 1);
+      return;
+    }
+    _unixListening.remove(path);
+    _closeFile(file);
+    _unlink(dataAddress(FileSystemEntity._toUtf8Array(path)));
   }
 
   /// Whether it keeps the program going, as a socket that is not destroyed
