@@ -156,7 +156,12 @@ final class _Engine {
        _requiresCertificate = requiresCertificate {
     _engines[_number] = this;
     _context = _newContext(_method());
-    _contextControl(_context, 123, 0x0303, 0);
+    _contextControl(
+      _context,
+      123,
+      context.minimumTlsProtocolVersion._version,
+      0,
+    );
     if (context.trustsRoots) _defaultPaths(_context);
     for (final der in context.trusted) {
       final certificate = _certificateOf(der);

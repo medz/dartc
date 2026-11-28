@@ -34,9 +34,6 @@ class _RawSecureSocket {
       _secureHandshakeCompleteHandler,
     );
 
-    // The filter tells the key log itself.
-    if (keyLog case final log?) secureFilter.registerKeyLog(log);
-
     if (onBadCertificate != null) {
       secureFilter.registerBadCertificateCallback(_onBadCertificateWrapper);
     }
@@ -67,6 +64,9 @@ class _RawSecureSocket {
         ..onDone(_doneHandler);
     }
     try {
+      if (keyLog != null) {
+        throw const TlsException('Key logs are not supported yet');
+      }
       var encodedProtocols = SecurityContext._protocolsToLengthEncoding(
         supportedProtocols,
       );
@@ -89,14 +89,6 @@ class _RawSecureSocket {
 class _SecureFilter {
   @patch
   factory _SecureFilter._() => _SystemFilter();
-
-  /// Tells [log] the lines of the key log.
-  void registerKeyLog(void Function(String line) log);
-}
-
-@patch
-base class _SecureFilterImpl {
-  void registerKeyLog(void Function(String line) log) {}
 }
 
 /// What would be the port of the key log, which there never is.
@@ -216,9 +208,8 @@ final class _SystemFilter implements _SecureFilter {
   void registerHandshakeCompleteCallback(Function handshakeCompleteHandler) =>
       _onComplete = handshakeCompleteHandler;
 
-  void registerKeyLogPort(SendPort port) {}
-
-  void registerKeyLog(void Function(String line) log) {}
+  void registerKeyLogPort(SendPort port) =>
+      throw const TlsException('Key logs are not supported yet');
 
   int _pointer() => _number;
 

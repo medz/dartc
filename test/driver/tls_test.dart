@@ -132,8 +132,89 @@ Future<void> main() async {
 }
 ''';
 
+/// Asks clients for certificates, which they give.
+const _clientCertificates = r'''
+import 'dart:convert';
+import 'dart:io';
+
+final dir = Platform.script.resolve('.').toFilePath();
+
+Future<void> main() async {
+  final context = SecurityContext()
+    ..useCertificateChain('${dir}server.pem')
+    ..usePrivateKey('${dir}server_key.pem')
+    ..setTrustedCertificates('${dir}ca.pem');
+  final server = await SecureServerSocket.bind(
+    '127.0.0.1',
+    0,
+    context,
+    requireClientCertificate: true,
+  );
+  server.listen((client) async {
+    client.write('${client.peerCertificate?.subject}');
+    await client.close();
+    client.destroy();
+  });
+  final identified = SecurityContext()
+    ..setTrustedCertificates('${dir}ca.pem')
+    ..useCertificateChain('${dir}client.pem')
+    ..usePrivateKey('${dir}client_key.pem');
+  final socket = await SecureSocket.connect(
+    'localhost',
+    server.port,
+    context: identified,
+  );
+  final told = await utf8.decoder.bind(socket).join();
+  print('${socket.peerCertificate?.subject} $told');
+  socket.destroy();
+  await server.close();
+}
+''';
+
+/// Asks for what dartc does not support, which fails rather than being left
+/// out.
+const _unsupported = r'''
+import 'dart:io';
+
+final dir = Platform.script.resolve('.').toFilePath();
+
+Future<void> attempt(String name, Future<SecureSocket> Function() work) async {
+  try {
+    (await work()).destroy();
+    print('$name: done');
+  } catch (e) {
+    print('$name fails: ${e.runtimeType}');
+  }
+}
+
+Future<void> main() async {
+  final context = SecurityContext()
+    ..useCertificateChain('${dir}server.pem')
+    ..usePrivateKey('${dir}server_key.pem');
+  final server = await SecureServerSocket.bind('127.0.0.1', 0, context);
+  server.listen((client) => client.destroy(), onError: (_) {});
+  final trusting = SecurityContext()..setTrustedCertificates('${dir}ca.pem');
+  await attempt(
+    'key log',
+    () => SecureSocket.connect(
+      'localhost',
+      server.port,
+      context: trusting,
+      keyLog: (_) {},
+    ),
+  );
+  trusting.minimumTlsProtocolVersion = TlsProtocolVersion.tls1_3;
+  await attempt(
+    'TLS 1.3',
+    () => SecureSocket.connect('localhost', server.port, context: trusting),
+  );
+  await server.close();
+}
+''';
+
 /// Makes a test authority, and a certificate for `localhost` that it signs,
-/// in [directory]. They are made each time, so that they never expire.
+/// and one for a client, in [directory]. They are made each time, so that they
+/// never expire.
 void _makeCertificates(String directory) {
   void run(List<String> arguments) {
     final result = Process.runSync(
@@ -144,27 +225,35 @@ void _makeCertificates(String directory) {
     expect(result.exitCode, 0, reason: '${result.stderr}');
   }
 
-  File('$directory/ext.cnf').writeAsStringSync(
-    'subjectAltName=DNS:localhost,IP:127.0.0.1\n'
-    'basicConstraints=CA:FALSE\n'
-    'extendedKeyUsage=serverAuth\n'
-    'keyUsage=digitalSignature,keyEncipherment\n',
-  );
   const days = ['-days', '30'];
   run([
     'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', //
     'ca_key.pem', '-out', 'ca.pem', ...days, '-subj', '/CN=dartc test CA',
   ]);
-  run([
-    'req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'server_key.pem', //
-    '-out', 'server.csr', '-subj', '/CN=localhost',
-  ]);
-  // Systems take certificates of servers for only so long.
-  run([
-    'x509', '-req', '-in', 'server.csr', '-CA', 'ca.pem', '-CAkey', //
-    'ca_key.pem', '-CAcreateserial', '-out', 'server.pem', ...days, //
-    '-extfile', 'ext.cnf',
-  ]);
+  for (final (name, usage) in [
+    ('server', 'serverAuth'),
+    ('client', 'clientAuth'),
+  ]) {
+    File('$directory/$name.cnf').writeAsStringSync(
+      'subjectAltName=DNS:localhost,IP:127.0.0.1\n'
+      'basicConstraints=CA:FALSE\n'
+      'extendedKeyUsage=$usage\n'
+      'keyUsage=digitalSignature,keyEncipherment\n',
+    );
+    run([
+      'req', '-newkey', 'rsa:2048', '-nodes', '-keyout', '${name}_key.pem', //
+      '-out',
+      '$name.csr',
+      '-subj',
+      name == 'server' ? '/CN=localhost' : '/CN=client',
+    ]);
+    // Systems take certificates of servers for only so long.
+    run([
+      'x509', '-req', '-in', '$name.csr', '-CA', 'ca.pem', '-CAkey', //
+      'ca_key.pem', '-CAcreateserial', '-out', '$name.pem', ...days, //
+      '-extfile', '$name.cnf',
+    ]);
+  }
 }
 
 void main() {
@@ -172,6 +261,32 @@ void main() {
 
   test('protocols are chosen as officially', () {
     return _agrees(_protocols, hosts: Host.all.where((host) => host.isLinux));
+  });
+
+  test('clients give certificates as officially', () {
+    return _agrees(_clientCertificates);
+  });
+
+  // official: logs no keys though asked to, and a minimum of TLS 1.3 holds on
+  // macOS, where Secure Transport has no TLS 1.3.
+  test('what is not supported fails', () async {
+    final directory = writeSources({'main.dart': _unsupported});
+    _makeCertificates(directory.path);
+    final program = '${directory.path}/program';
+    for (final host in Host.all) {
+      writeProgram(
+        await compileProgram(
+          '${directory.path}/main.dart',
+          CompileOptions(target: host.target),
+        ),
+        program,
+      );
+      final run = await host.run(program);
+      final tls13 = host.isLinux
+          ? 'TLS 1.3: done'
+          : 'TLS 1.3 fails: TlsException';
+      expect(run.output, 'key log fails: TlsException\n$tls13\n');
+    }
   });
 }
 

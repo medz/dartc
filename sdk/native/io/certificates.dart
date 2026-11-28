@@ -84,8 +84,28 @@ String _nameText(_Der name) => [
   for (final set in name.parts)
     for (final pair in set.parts)
       '/${_attributeNames[_objectId(pair.parts[0].content)] ?? _objectId(pair.parts[0].content)}'
-          '=${utf8.decode(pair.parts[1].content, allowMalformed: true)}',
+          '=${_directoryText(pair.parts[1])}',
 ].join();
+
+/// The text of a value of a name, which its ASN.1 tag tells the encoding of.
+String _directoryText(_Der value) {
+  final bytes = value.content;
+  return switch (value.tag) {
+    // BMPString, in UTF-16.
+    0x1e => String.fromCharCodes([
+      for (var i = 0; i + 1 < bytes.length; i += 2)
+        bytes[i] << 8 | bytes[i + 1],
+    ]),
+    // UniversalString, in UTF-32.
+    0x1c => String.fromCharCodes([
+      for (var i = 0; i + 3 < bytes.length; i += 4)
+        bytes[i] << 24 | bytes[i + 1] << 16 | bytes[i + 2] << 8 | bytes[i + 3],
+    ]),
+    // TeletexString, which certificates use for Latin-1.
+    0x14 => latin1.decode(bytes),
+    _ => utf8.decode(bytes, allowMalformed: true),
+  };
+}
 
 DateTime _time(_Der time) {
   var text = ascii.decode(time.content);
@@ -259,5 +279,5 @@ final class _Context implements SecurityContext {
 /// The protocols in the [encoded] list of lengths and names.
 List<String> _protocolsOf(Uint8List encoded) => [
   for (var at = 0; at < encoded.length; at += 1 + encoded[at])
-    latin1.decode(encoded.sublist(at + 1, at + 1 + encoded[at])),
+    utf8.decode(encoded.sublist(at + 1, at + 1 + encoded[at])),
 ];

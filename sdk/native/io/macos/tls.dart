@@ -153,6 +153,14 @@ int _cfData(Uint8List bytes) =>
 Uint8List _bytesOfData(int data) =>
     _bytesAt(_dataBytes(data), _dataLength(data));
 
+/// The certificate of [der], which the caller releases.
+int _certificateOf(Uint8List der) {
+  final data = _cfData(der);
+  final certificate = _newCertificate(0, data);
+  _release(data);
+  return certificate;
+}
+
 /// A CFArray of [values], which it keeps.
 int _cfArray(List<int> values) {
   final at = _allocateBytes(max(values.length, 1) * 8);
@@ -196,9 +204,12 @@ final class _Engine {
     _ssl = _createContext(0, isServer ? 0 : 1, 0);
     _setIO(_ssl, _reads.address, _writes.address);
     _setConnection(_ssl, _number);
+    if (_context.minimumTlsProtocolVersion == .tls1_3) {
+      throw const TlsException('A minimum of TLS 1.3 is not supported yet');
+    }
     _setMinimumVersion(_ssl, 8);
+    _useIdentity();
     if (isServer) {
-      _useIdentity();
       if (requestsCertificate) {
         _setClientAuthentication(_ssl, requiresCertificate ? 1 : 2);
         _setSessionOption(_ssl, 2, 1);
@@ -252,15 +263,17 @@ final class _Engine {
     _release(keyData);
     _release(attributes);
     if (privateKey == 0) throw const TlsException('Failure in using the key');
-    final certificates = [
-      for (final der in chain) _newCertificate(0, _cfData(der)),
-    ];
+    final certificates = chain.map(_certificateOf).toList();
     final identity = _newIdentity(0, certificates.first, privateKey);
+    _release(privateKey);
     if (identity == 0) {
       throw const TlsException('The key is not of the certificate');
     }
     final array = _cfArray([identity, ...certificates.skip(1)]);
     _setCertificate(_ssl, array);
+    _release(array);
+    _release(identity);
+    certificates.forEach(_release);
   }
 
   /// Takes bytes from the peer.
@@ -319,25 +332,43 @@ final class _Engine {
       trustError = 'no certificate';
       return;
     }
-    final host = isServer ? 0 : _cfText(_host);
-    final policy = _sslPolicy(isServer ? 0 : 1, host);
+    final policy = _policy();
     _setPolicies(trust, policy);
-    final anchors = _cfArray([
-      for (final der in _context.trusted) _newCertificate(0, _cfData(der)),
-    ]);
+    _release(policy);
     if (_context.trusted.isNotEmpty || !_context.trustsRoots) {
+      final certificates = _context.trusted.map(_certificateOf).toList();
+      final anchors = _cfArray(certificates);
       _setAnchors(trust, anchors);
+      _release(anchors);
+      certificates.forEach(_release);
     }
     _setAnchorsOnly(trust, _context.trustsRoots ? 0 : 1);
     store64(place, 0);
     isTrusted = _evaluateTrust(trust, place) != 0;
     final error = load64(place);
-    if (error != 0) trustError = _textOf(_errorDescription(error));
+    _freeBytes(place);
+    if (error != 0) {
+      final description = _errorDescription(error);
+      trustError = _textOf(description);
+      _release(description);
+      _release(error);
+    }
     final certificate = _certificateAt(trust, 0);
     if (certificate != 0) {
-      peerCertificate = _bytesOfData(_certificateData(certificate));
+      final data = _certificateData(certificate);
+      peerCertificate = _bytesOfData(data);
+      _release(data);
     }
-    _freeBytes(place);
+    _release(trust);
+  }
+
+  /// The policy that [_evaluate] checks the peer with, which it releases.
+  int _policy() {
+    if (isServer) return _sslPolicy(0, 0);
+    final host = _cfText(_host);
+    final policy = _sslPolicy(1, host);
+    _release(host);
+    return policy;
   }
 
   void _noteProtocol() {
@@ -346,14 +377,17 @@ final class _Engine {
     _copyProtocols(_ssl, place);
     final array = load64(place);
     _freeBytes(place);
-    if (array != 0 && _arrayCount(array) > 0) {
-      selectedProtocol = _textOf(_arrayAt(array, 0));
-    }
+    if (array == 0) return;
+    if (_arrayCount(array) > 0) selectedProtocol = _textOf(_arrayAt(array, 0));
+    _release(array);
   }
 
   static String _messageOf(int status) {
     final text = _statusText(status, 0);
-    return text == 0 ? 'error $status' : _textOf(text);
+    if (text == 0) return 'error $status';
+    final message = _textOf(text);
+    _release(text);
+    return message;
   }
 
   /// Decrypts into [data]. Gives how many bytes.
