@@ -9,6 +9,10 @@ List<Uint8List> _derBlocks(List<int> text, List<String> labels) {
   final found = <Uint8List>[];
   final block = RegExp(r'-----BEGIN ([A-Z0-9 ]+)-----([^-]*)-----END \1-----');
   for (final match in block.allMatches(string)) {
+    // Its limits of trust would be lost.
+    if (match[1] == 'TRUSTED CERTIFICATE') {
+      throw const TlsException('Trusted certificates are not supported yet');
+    }
     if (!labels.contains(match[1])) continue;
     found.add(base64.decode(match[2]!.replaceAll(RegExp(r'\s'), '')));
   }
@@ -18,7 +22,7 @@ List<Uint8List> _derBlocks(List<int> text, List<String> labels) {
   return found;
 }
 
-const _certificateLabels = ['CERTIFICATE', 'TRUSTED CERTIFICATE'];
+const _certificateLabels = ['CERTIFICATE'];
 const _keyLabels = ['PRIVATE KEY', 'RSA PRIVATE KEY', 'EC PRIVATE KEY'];
 
 /// A part of DER: its tag and where its content is in [bytes].
@@ -67,16 +71,18 @@ const _attributeNames = {
 };
 
 String _objectId(Uint8List bytes) {
-  final numbers = [bytes[0] ~/ 40, bytes[0] % 40];
+  final numbers = <int>[];
   var value = 0;
-  for (final byte in bytes.skip(1)) {
+  for (final byte in bytes) {
     value = value << 7 | byte & 0x7f;
     if (byte & 0x80 == 0) {
       numbers.add(value);
       value = 0;
     }
   }
-  return numbers.join('.');
+  // The first number holds two arcs, of which the first is at most 2.
+  final first = min(numbers[0] ~/ 40, 2);
+  return [first, numbers[0] - first * 40, ...numbers.skip(1)].join('.');
 }
 
 /// A name in the one-line form: `/CN=localhost`.
@@ -158,6 +164,8 @@ Uint8List? _rsaKey(Uint8List key) {
   final parts = _Der.at(key, 0).parts;
   // PKCS #1 starts with a version and the modulus.
   if (parts.length > 3 && parts[1].tag == 0x02) return key;
+  // PKCS #8 has the algorithm next, where SEC 1 has the key.
+  if (parts[1].tag != 0x30) return null;
   const rsa = '1.2.840.113549.1.1.1';
   final algorithm = parts[1].parts[0].content;
   return _objectId(algorithm) == rsa ? parts[2].content : null;
@@ -255,9 +263,10 @@ final class _Context implements SecurityContext {
       useCertificateChainBytes(_bytes(file), password: password);
 
   void useCertificateChainBytes(List<int> chainBytes, {String? password}) {
+    final blocks = _derBlocks(chainBytes, _certificateLabels);
     chain
       ..clear()
-      ..addAll(_derBlocks(chainBytes, _certificateLabels));
+      ..addAll(blocks);
   }
 
   void setClientAuthorities(String file, {String? password}) =>

@@ -112,9 +112,9 @@ class X509Certificate {
   factory X509Certificate._() => throw UnsupportedError('X509Certificate');
 }
 
-/// How many bytes from the peer an engine holds before it takes no more: one
-/// whole record of TLS, so that the socket stops being read while the
-/// plaintext is not read.
+/// How many encrypted bytes an engine holds each way before it takes no more:
+/// one whole record of TLS. Reading the socket then waits for the plaintext to
+/// be read, and taking plaintext waits for the socket to be written.
 const _recordLimit = 16384 + 2048 + 5;
 
 /// The filters by the numbers that the IO service is given.
@@ -276,6 +276,9 @@ Object _processFilter(List data) {
   try {
     filter._process(positions, inHandshake: data[1] as bool);
   } on TlsException catch (e) {
+    // The official socket closes while its filter is active, and so never
+    // destroys the filter.
+    filter.destroy();
     return [0, e.message];
   }
   return positions;

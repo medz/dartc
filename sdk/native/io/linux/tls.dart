@@ -60,6 +60,9 @@ final _sslControl = _s4('SSL_ctrl');
 final _parameters = _s1('SSL_get0_param');
 final _setHost = _s3('X509_VERIFY_PARAM_set1_host', _crypto);
 final _setIp = _s2('X509_VERIFY_PARAM_set1_ip_asc', _crypto);
+final _setFlags = _s2('X509_VERIFY_PARAM_set_flags', _crypto);
+// X509_V_FLAG_PARTIAL_CHAIN and X509_V_FLAG_TRUSTED_FIRST, as officially.
+const _chainFlags = 0x80000 | 0x8000;
 final _setVerify = _ssl
     .lookupFunction<
       Void Function(Int64, Int32, Int64),
@@ -215,6 +218,8 @@ final class _Engine {
     _input = _newBio(_memory());
     _output = _newBio(_memory());
     _setBio(_connection, _input, _output);
+    // A trusted certificate that is not a root ends the chain.
+    _setFlags(_parameters(_connection), _chainFlags);
     if (isServer) {
       _acceptState(_connection);
       if (requestsCertificate) {
@@ -341,6 +346,7 @@ final class _Engine {
   }
 
   int write(Uint8List data, int at, int count) {
+    if (_bioControl(_output, _bioPending, 0, 0) >= _recordLimit) return 0;
     final result = _sslWrite(_connection, dataAddress(data) + at, count);
     if (result > 0) return result;
     final error = _sslError(_connection, result);

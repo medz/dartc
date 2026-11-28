@@ -59,6 +59,19 @@ Future<void> main() async {
     'untrusted',
     () => SecureSocket.connect('localhost', server.port),
   );
+  await attempt('leaf trusted', () async {
+    final leaf = SecurityContext()
+      ..setTrustedCertificates('${dir}server.pem');
+    final s = await SecureSocket.connect(
+      'localhost',
+      server.port,
+      context: leaf,
+    );
+    s.write('x');
+    final r = await utf8.decoder.bind(s).join();
+    await s.close();
+    return r;
+  });
   await attempt('bad accepted', () async {
     final s = await SecureSocket.connect(
       'localhost',
@@ -299,6 +312,7 @@ void main() {
       final tls13 = host.isLinux
           ? 'TLS 1.3: done'
           : 'TLS 1.3 fails: TlsException';
+      expect(run.code, 0, reason: '${host.target}: ${run.errors}');
       expect(
         run.output,
         'key log fails: TlsException\nrenegotiation fails: TlsException\n'

@@ -153,12 +153,20 @@ int _cfData(Uint8List bytes) =>
 Uint8List _bytesOfData(int data) =>
     _bytesAt(_dataBytes(data), _dataLength(data));
 
-/// The certificate of [der], which the caller releases.
-int _certificateOf(Uint8List der) {
-  final data = _cfData(der);
-  final certificate = _newCertificate(0, data);
-  _release(data);
-  return certificate;
+/// The certificates of [ders], which the caller releases.
+List<int> _certificatesOf(List<Uint8List> ders) {
+  final certificates = <int>[];
+  for (final der in ders) {
+    final data = _cfData(der);
+    final certificate = _newCertificate(0, data);
+    _release(data);
+    if (certificate == 0) {
+      certificates.forEach(_release);
+      throw const TlsException('Failure in parsing a certificate');
+    }
+    certificates.add(certificate);
+  }
+  return certificates;
 }
 
 /// A CFArray of [values], which it keeps.
@@ -245,6 +253,7 @@ final class _Engine {
     if (rsa == null) {
       throw const TlsException('Keys that are not RSA are not supported yet');
     }
+    final certificates = _certificatesOf(chain);
     final keys = [_symbol('kSecAttrKeyType'), _symbol('kSecAttrKeyClass')];
     final values = [
       _symbol('kSecAttrKeyTypeRSA'),
@@ -269,11 +278,12 @@ final class _Engine {
     final privateKey = _newKey(keyData, attributes, 0);
     _release(keyData);
     _release(attributes);
-    if (privateKey == 0) throw const TlsException('Failure in using the key');
-    final certificates = chain.map(_certificateOf).toList();
-    final identity = _newIdentity(0, certificates.first, privateKey);
-    _release(privateKey);
+    final identity = privateKey == 0
+        ? 0
+        : _newIdentity(0, certificates.first, privateKey);
+    if (privateKey != 0) _release(privateKey);
     if (identity == 0) {
+      certificates.forEach(_release);
       throw const TlsException('The key is not of the certificate');
     }
     final array = _cfArray([identity, ...certificates.skip(1)]);
@@ -285,10 +295,8 @@ final class _Engine {
 
   /// Takes bytes from the peer.
   int feed(Uint8List data, int at, int count) {
-    if (_read > 0 && _read == _input.length) {
-      _input.clear();
-      _read = 0;
-    }
+    _input.removeRange(0, _read);
+    _read = 0;
     final given = min(count, _recordLimit - (_input.length - _read));
     if (given <= 0) return 0;
     _input.addAll(Uint8List.sublistView(data, at, at + given));
@@ -330,13 +338,25 @@ final class _Engine {
 
   void trust() {}
 
+  /// The certificates that the context trusts, as a CFArray.
+  int _anchors() {
+    final certificates = _certificatesOf(_context.trusted);
+    final array = _cfArray(certificates);
+    certificates.forEach(_release);
+    return array;
+  }
+
   void _evaluate() {
+    final anchors = _context.trusted.isNotEmpty || !_context.trustsRoots
+        ? _anchors()
+        : 0;
     final place = _allocateBytes(8);
     store64(place, 0);
     _copyPeerTrust(_ssl, place);
     final trust = load64(place);
     if (trust == 0) {
       _freeBytes(place);
+      if (anchors != 0) _release(anchors);
       isTrusted = !_requiresCertificate;
       trustError = 'no certificate';
       return;
@@ -344,12 +364,9 @@ final class _Engine {
     final policy = _policy();
     _setPolicies(trust, policy);
     _release(policy);
-    if (_context.trusted.isNotEmpty || !_context.trustsRoots) {
-      final certificates = _context.trusted.map(_certificateOf).toList();
-      final anchors = _cfArray(certificates);
+    if (anchors != 0) {
       _setAnchors(trust, anchors);
       _release(anchors);
-      certificates.forEach(_release);
     }
     _setAnchorsOnly(trust, _context.trustsRoots ? 0 : 1);
     store64(place, 0);
@@ -414,6 +431,7 @@ final class _Engine {
 
   /// Encrypts from [data]. Gives how many bytes it took.
   int write(Uint8List data, int at, int count) {
+    if (_output.length >= _recordLimit) return 0;
     final place = _allocateBytes(8);
     store64(place, 0);
     final status = _sslWrite(_ssl, dataAddress(data) + at, count, place);

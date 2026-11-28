@@ -181,8 +181,8 @@ LIR 解释器会检查这些条件，违反就报内部错误，用来抓 loweri
 | 压缩 | `dart:io` 用 Dart 实现 RFC 1950 的 zlib、RFC 1951 的 DEFLATE 和 RFC 1952 的 gzip（`sdk/native/io/inflate.dart`、`deflate.dart`）。`RawZLibFilter` 在接收时复制输入和字典，分段输出，排空后接收下一段。存储块按连续区间复制，解压在搬动缓冲区和读尾部之前累计校验。gzip 的可选头字段分段校验，每个成员有独立的匹配历史。选项和错误行为以官方 Dart 为准 |
 | 子进程和信号 | `posix_spawn` 启动。Linux 按子进程的 `PATH` 和工作目录查找，`ENOEXEC` 时交给 shell。macOS 用 `posix_spawnp` 查找不带目录的程序。标准输入经事件循环分段写入。退出由 macOS 的 kqueue、Linux 的 pidfd 通知。分离的进程关闭无关描述符，退出后也会回收，父进程可自行退出。信号使用系统编号，监听失败或取消时恢复监听前的状态 |
 | 监视文件 | 复用官方的 `_WatchedPath` 和事件换算，每个订阅按自己的掩码筛选事件。Linux 用 inotify，文件由事件循环等。同一路径的监视合并内核掩码，首次注册失败就关闭描述符。macOS 用 FSEvents，流放在主线程的 run loop 上，有监视时由一个 20 毫秒的定时器驱动。路径解析或流启动失败会报告错误并清理本次注册的资源。根目录的事件保留完整路径 |
-| 网络 | 官方的 `_NativeSocket` 和其上的 `Socket`、`HttpServer`、`HttpClient`、`WebSocket` 不变，只换掉原生函数和它与事件处理器之间的端口：BSD socket 不阻塞，由事件循环用 `poll` 等。读到或写不完时才再等，像官方边沿触发那样；没有销毁的 socket 让程序继续，和官方一样。在同一处监听要 `shared`，官方的这条规则也照做。TLS 还没有 |
-| TLS | 官方的 `_RawSecureSocket` 不变；过滤器在四个缓冲区和系统的 TLS 之间搬字节：Linux 用 OpenSSL 3 的内存 BIO，macOS 用 Secure Transport，读写回调接到程序的队列。证书的信任在握手中途查（macOS 用 SecTrust，Linux 看 OpenSSL 的验证结果），不信任时问 `onBadCertificate`。证书的 DER、主题、有效期、SHA-1 都用 Dart 自己算，两个系统一样 |
+| 网络 | 官方的 `_NativeSocket` 和其上的 `Socket`、`HttpServer`、`HttpClient`、`WebSocket` 不变，只换掉原生函数和它与事件处理器之间的端口：BSD socket 不阻塞，由事件循环用 `poll` 等。读到或写不完时才再等，像官方边沿触发那样；没有销毁的 socket 让程序继续，和官方一样。在同一处监听要 `shared`，官方的这条规则也照做 |
+| TLS | 官方的 `_RawSecureSocket` 不变；过滤器在四个缓冲区和系统的 TLS 之间搬字节：Linux 用 OpenSSL 3 的内存 BIO，macOS 用 Secure Transport，读写回调接到程序的队列。证书的信任在握手中途查（macOS 用 SecTrust，Linux 看 OpenSSL 的验证结果），不信任时问 `onBadCertificate`。Linux 像官方一样让信任的非根证书结束证书链。重新协商被关掉，因为重新协商后的对端不会再查一次。每个引擎每个方向最多存一个完整 TLS 记录的密文，读写都因此受 socket 的背压。证书的 DER、主题、有效期、SHA-1 都用 Dart 自己算，两个系统一样 |
 | 退出码 | 程序设过 `exitCode` 时，事件循环结束后用它退出 |
 | 目标平台 | `native` 的 `Target`。传值规则、系统函数、文件格式按它选；`sdk/native/<库>/<系统>/` 里的补丁只给那个系统 |
 | Linux | 只依赖 libc 和 libm，不带符号版本。`.linuxEntry` 调用 `__libc_start_main`。所有导入在启动时绑定，之后只读 |
