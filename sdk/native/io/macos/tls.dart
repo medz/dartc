@@ -238,6 +238,10 @@ final class _Engine {
         ? protocols
         : (isServer ? _context.serverProtocols : _context.clientProtocols);
     if (wanted != null && wanted.isNotEmpty) {
+      // Secure Transport chooses no protocol as a server.
+      if (isServer) {
+        throw const TlsException('Protocols of servers are not supported yet');
+      }
       final names = [for (final name in _protocolsOf(wanted)) _cfText(name)];
       final array = _cfArray(names);
       _setProtocols(_ssl, array);

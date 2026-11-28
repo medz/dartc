@@ -185,7 +185,7 @@ LIR 解释器会检查这些条件，违反就报内部错误，用来抓 loweri
 | TLS | 官方的 `_RawSecureSocket` 不变；过滤器在四个缓冲区和系统的 TLS 之间搬字节：Linux 用 OpenSSL 3 的内存 BIO，macOS 用 Secure Transport，读写回调接到程序的队列。证书的信任在握手中途查（macOS 用 SecTrust，Linux 看 OpenSSL 的验证结果），不信任时问 `onBadCertificate`。Linux 像官方一样让信任的非根证书结束证书链。重新协商被关掉，因为重新协商后的对端不会再查一次。每个引擎每个方向最多存一个完整 TLS 记录的密文，读写都因此受 socket 的背压。证书的 DER、主题、有效期、SHA-1 都用 Dart 自己算，两个系统一样 |
 | 退出码 | 程序设过 `exitCode` 时，事件循环结束后用它退出 |
 | 目标平台 | `native` 的 `Target`。传值规则、系统函数、文件格式按它选；`sdk/native/<库>/<系统>/` 里的补丁只给那个系统 |
-| Linux | 只依赖 libc 和 libm，不带符号版本。`.linuxEntry` 调用 `__libc_start_main`。所有导入在启动时绑定，之后只读 |
+| Linux | 只依赖 libc 和 libm，不带符号版本；用到 TLS 时才打开系统的 `libssl.so.3` 和 `libcrypto.so.3`。`.linuxEntry` 调用 `__libc_start_main`。所有导入在启动时绑定，之后只读 |
 | x64 | 约定和系统的相同；没有调用后保留的浮点寄存器，所以跨过调用的浮点数都在栈上。栈帧的样子和 ARM64 一样，回收器和异常不用区分 |
 | 栈里有 C | 每次调用 C 时把自己的栈帧连成一串；回收器走到 C 时，从这一串跳到外面那一段。异常不越过 C |
 | `NativeFinalizer` | 回收之后马上调用 C 的函数，没有回收的在程序结束时调用。`externalSize` 算作用掉的内存。没有用到它的程序不带这部分（`afterCollection`） |

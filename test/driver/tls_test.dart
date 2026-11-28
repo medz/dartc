@@ -230,6 +230,17 @@ Future<void> main() async {
     () => SecureSocket.connect('localhost', server.port, context: trusting),
   );
   await server.close();
+  final choosing = SecurityContext()
+    ..useCertificateChain('${dir}server.pem')
+    ..usePrivateKey('${dir}server_key.pem')
+    ..setAlpnProtocols(['h2'], true);
+  final chooser = await SecureServerSocket.bind('127.0.0.1', 0, choosing);
+  chooser.listen((client) => client.destroy(), onError: (_) {});
+  await attempt(
+    'server protocols',
+    () => SecureSocket.connect('localhost', chooser.port, context: trusting),
+  );
+  await chooser.close();
   try {
     SecurityContext().setClientAuthorities('${dir}ca.pem');
   } on TlsException {
@@ -294,8 +305,8 @@ void main() {
   });
 
   // official: logs no keys though asked to, renegotiates though a renegotiated
-  // peer is not checked again, and a minimum of TLS 1.3 holds on macOS, where
-  // Secure Transport has no TLS 1.3.
+  // peer is not checked again, and on macOS, where Secure Transport has neither,
+  // a minimum of TLS 1.3 holds and a server chooses protocols.
   test('what is not supported fails', () async {
     final directory = writeSources({'main.dart': _unsupported});
     _makeCertificates(directory.path);
@@ -309,14 +320,17 @@ void main() {
         program,
       );
       final run = await host.run(program);
-      final tls13 = host.isLinux
-          ? 'TLS 1.3: done'
-          : 'TLS 1.3 fails: TlsException';
+      final (tls13, protocols) = host.isLinux
+          ? ('TLS 1.3: done', 'server protocols: done')
+          : (
+              'TLS 1.3 fails: TlsException',
+              'server protocols fails: TlsException',
+            );
       expect(run.code, 0, reason: '${host.target}: ${run.errors}');
       expect(
         run.output,
         'key log fails: TlsException\nrenegotiation fails: TlsException\n'
-        '$tls13\nclient authorities fail\n',
+        '$tls13\n$protocols\nclient authorities fail\n',
       );
     }
   });
