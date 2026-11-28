@@ -142,11 +142,13 @@ _SuspendState? _running;
 /// first.
 ///
 /// Each step finds the next one through the listeners of a pending future.
+/// Futures that wait for each other end the walk where it comes back.
 List<int> _awaitersOfRunning() {
   final awaiters = <int>[];
+  final seen = Set<Object?>.identity();
   for (
     var next = _awaiterOf(_running?._data);
-    next != null;
+    next != null && seen.add(next.$2);
     next = _awaiterOf(next.$2)
   ) {
     awaiters.add(next.$1);

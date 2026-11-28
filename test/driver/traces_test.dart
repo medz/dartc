@@ -188,6 +188,27 @@ void main() {
 }
 ''';
 
+/// Takes a trace while futures wait for each other.
+const _cycleSource = r'''
+import 'dart:async';
+
+Future<void> worker() async {
+  await Future.delayed(Duration.zero);
+  print(StackTrace.current);
+}
+
+Future<void> second(Completer<Object?> gate) async {
+  await gate.future;
+}
+
+void main() {
+  final gate = Completer<Object?>();
+  final first = worker();
+  final next = second(gate);
+  gate.complete(Future.wait([first, next]));
+}
+''';
+
 /// Makes calls with private runtime names and calls from initializers and casts.
 const _callSitesSource = r'''
 void _markThrown() => throw 'app';
@@ -289,6 +310,11 @@ void main() {
   _testFrames('traces go on through callbacks that zones wrap', _zoneSource, [
     'worker',
     'outer',
+  ]);
+  // official: never ends, walking the cycle until memory runs out.
+  _testFrames('traces end where futures wait for each other', _cycleSource, [
+    'worker',
+    'second',
   ]);
   _testFrames('traces follow long future chains', _longChainSource, [
     'later',
