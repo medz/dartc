@@ -13,7 +13,8 @@ import 'dart:_heap/objects.dart' show isUnsendable, objectAt;
 import 'dart:_heap/types.dart' show objectClassName;
 import 'dart:_internal' show reachabilityFence;
 import 'dart:developer' show UserTag;
-import 'dart:ffi' show DynamicLibrary, Int64, Native, NativeFinalizer;
+import 'dart:ffi'
+    show DynamicLibrary, Finalizable, Int64, Native, NativeFinalizer;
 import 'dart:typed_data';
 
 @Native<Int64 Function(Int64, Int64)>(symbol: 'realloc')
@@ -50,6 +51,9 @@ String? _refusal(Object object) {
   if (object is NativeFinalizer) return a('NativeFinalizer');
   if (object is DynamicLibrary) return a('DynamicLibrary');
   if (object is UserTag) return a('UserTag');
+  if (object is Finalizable) {
+    return '(object implements Finalizable - Class: ${objectClassName(object)})';
+  }
   final kind = load32(_recordOf(addressOf(object)) + 4) & _kindBits;
   if (isUnsendable(object) || kind > _properties) {
     return 'object is unsendable - Class: ${objectClassName(object)} (see '
@@ -57,6 +61,33 @@ String? _refusal(Object object) {
         'information)';
   }
   return null;
+}
+
+/// Throws if [object] cannot be sent.
+void _check(Object object) {
+  // Weak properties are the entries of Expandos, whose tables depend on where
+  // their keys are, which copies change.
+  if (load32(_recordOf(addressOf(object)) + 4) & _kindBits == _properties) {
+    throw UnsupportedError('Expandos with entries cannot be sent yet.');
+  }
+  if (_refusal(object) case final refusal?) {
+    throw ArgumentError('Illegal argument in isolate message: $refusal\n');
+  }
+}
+
+/// Tells [use] the offsets of the strong references of the object at
+/// [address], whose class has [record].
+void _forStrong(int address, int record, void Function(int offset) use) {
+  final count = load32(record);
+  for (var i = 0; i < count; i++) {
+    use(load32(record + 8 + i * 4));
+  }
+  if (load32(record + 4) & _kindBits == _arrays) {
+    final length = load64(address + _length);
+    for (var i = 0; i < length; i++) {
+      use(_elements + i * 8);
+    }
+  }
 }
 
 /// A copy of [data] in the heap, if it is typed data outside of it.
@@ -91,23 +122,29 @@ final class _Encoder {
   /// Where weak references are in the copy, and what they refer to.
   final List<int> _weak = [];
 
+  /// The objects in the image that are known to be sendable.
+  final Set<int> _checked = {};
+
   int _buffer = 0, _capacity = 0, _end = 0;
 
   /// The copy of [message], in memory that [_freeCopy] frees.
   int encode(Object? message) {
-    _reserve(16);
-    final root = message == null ? 0 : _reference(addressOf(message));
-    for (var i = 0; i < _objects.length; i++) {
-      _write(_objects[i]);
+    try {
+      _reserve(16);
+      final root = message == null ? 0 : _reference(addressOf(message));
+      for (var i = 0; i < _objects.length; i++) {
+        _write(_objects[i]);
+      }
+      for (var i = 0; i < _weak.length; i += 2) {
+        final target = _weak[i + 1];
+        store64(_buffer + _weak[i], _isKept(target) ? _reference(target) : 0);
+      }
+      store64(_buffer, _objects.length);
+      store64(_buffer + 8, root);
+    } on Object {
+      _free(_buffer);
+      rethrow;
     }
-    for (var i = 0; i < _weak.length; i += 2) {
-      final target = _weak[i + 1], index = _indexes[target];
-      final isKept = index != null || _isFixed(target);
-      final value = index != null ? index << 3 | _tag : target;
-      store64(_buffer + _weak[i], isKept ? value : 0);
-    }
-    store64(_buffer, _objects.length);
-    store64(_buffer + 8, root);
     // What is copied is found through addresses only.
     reachabilityFence(message);
     return _buffer;
@@ -116,14 +153,32 @@ final class _Encoder {
   static bool _isFixed(int value) =>
       value == 0 || value & 1 != 0 || load32(value + _flags) & _fixed != 0;
 
+  bool _isKept(int value) => _isFixed(value) || _indexes.containsKey(value);
+
+  /// Refuses what cannot be sent among the objects in the image that [value]
+  /// reaches, which are shared rather than copied.
+  void _checkFixed(int value) {
+    final pending = [value];
+    while (pending.isNotEmpty) {
+      final address = pending.removeLast();
+      if (address == 0 || address & 1 != 0 || !_checked.add(address)) continue;
+      _check(objectAt(address));
+      _forStrong(address, _recordOf(address), (offset) {
+        final target = load64(address + offset);
+        if (_isFixed(target)) pending.add(target);
+      });
+    }
+  }
+
   /// What stands for the reference [value] in the copy.
   int _reference(int value) {
-    if (_isFixed(value)) return value;
+    if (_isFixed(value)) {
+      _checkFixed(value);
+      return value;
+    }
     if (_indexes[value] case final index?) return index << 3 | _tag;
     final object = objectAt(value);
-    if (_refusal(object) case final refusal?) {
-      throw ArgumentError('Illegal argument in isolate message: $refusal\n');
-    }
+    _check(object);
     final index = _objects.length;
     _indexes[value] = index;
     if (_insideCopy(object) case final copy?) {
@@ -159,27 +214,16 @@ final class _Encoder {
     for (var offset = 0; offset < size; offset += 8) {
       store64(_buffer + start + offset, load64(address + offset));
     }
-    final count = load32(record), word = load32(record + 4);
-    for (var i = 0; i < count; i++) {
-      final offset = load32(record + 8 + i * 4);
+    _forStrong(address, record, (offset) {
       store64(_buffer + start + offset, _reference(load64(address + offset)));
-    }
-    final kind = word & _kindBits;
-    if (kind == _arrays) {
-      final length = load64(address + _length);
-      for (var i = 0; i < length; i++) {
-        final offset = _elements + i * 8;
-        store64(_buffer + start + offset, _reference(load64(address + offset)));
-      }
-    } else if (kind == _references || kind == _properties) {
-      // Targets, keys and values, then the link that the collector uses.
-      final weak = kind == _references ? 1 : 2;
-      for (var i = 0; i <= weak; i++) {
-        final offset = load32(record + 8 + (count + i) * 4);
-        store64(_buffer + start + offset, 0);
-        if (i < weak) _weak.addAll([start + offset, load64(address + offset)]);
-      }
-    }
+    });
+    if (load32(record + 4) & _kindBits != _references) return;
+    // The target, then the link that the collector uses.
+    final weak = record + 8 + load32(record) * 4;
+    final target = load32(weak), link = load32(weak + 4);
+    store64(_buffer + start + target, 0);
+    store64(_buffer + start + link, 0);
+    _weak.addAll([start + target, load64(address + target)]);
   }
 }
 
@@ -226,13 +270,9 @@ int _make(int from, int size) {
   }
   final record = _recordOf(address);
   final count = load32(record), kind = load32(record + 4) & _kindBits;
-  // Weak ones have their weak references and their link after the others.
-  final other = switch (kind) {
-    _references => 2,
-    _properties => 3,
-    _ => 0,
-  };
-  for (var i = 0; i < count + other; i++) {
+  // Weak references have their target and their link after the others.
+  final weak = kind == _references ? 2 : 0;
+  for (var i = 0; i < count + weak; i++) {
     store64(address + load32(record + 8 + i * 4), 0);
   }
   if (kind == _arrays) {
@@ -261,10 +301,7 @@ void _connect(int address, int from, Object? Function(int) resolve) {
     for (var i = 0; i < length; i++) {
       set(_elements + i * 8);
     }
-  } else if (kind == _references || kind == _properties) {
-    final weak = kind == _references ? 1 : 2;
-    for (var i = 0; i < weak; i++) {
-      set(load32(record + 8 + (count + i) * 4));
-    }
+  } else if (kind == _references) {
+    set(load32(record + 8 + count * 4));
   }
 }

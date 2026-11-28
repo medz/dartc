@@ -87,7 +87,7 @@ final class HirObject(final HirClass target, {int? length}) {
 final class HirMachineState(final HirModule _module) {
   final _output = BytesBuilder(), _errors = BytesBuilder();
   final _memory = <int, int>{};
-  final _addresses = Expando<int>();
+  final _addresses = Map<Object, int>.identity(), _objects = <int, Object>{};
   int _mapped = 1 << 16, _numbered = 0;
 
   String get output => utf8.decode(_output.toBytes());
@@ -102,9 +102,14 @@ final class HirMachineState(final HirModule _module) {
       case .classNumber:
         return _module.classes.indexOf((inputs.single as HirObject).target);
       case .addressOf:
-        return _addresses[inputs.single] ??= ++_numbered * 16;
+        return _addresses.putIfAbsent(inputs.single, () {
+          final address = ++_numbered * 16;
+          _objects[address] = inputs.single;
+          return address;
+        });
       case .objectAt:
-        throw UnsupportedError('Objects at addresses.');
+        return _objects[number(0)] ??
+            (throw StateError('No object at ${number(0)}.'));
       case .mapMemory:
         return (_mapped += number(0) + 4096) - number(0);
       case .outputBuffer:

@@ -123,6 +123,11 @@ class Holder {
   Holder(this.value);
 }
 
+class Resource implements Finalizable {}
+
+@pragma('vm:isolate-unsendable')
+class Unsendable {}
+
 void main() {
   final port = RawReceivePort((message) => print('got $message'));
   final receive = ReceivePort(), raw = RawReceivePort();
@@ -131,7 +136,8 @@ void main() {
     receive, raw, Finalizer<int>((_) {}),
     NativeFinalizer(Pointer.fromAddress(8)), DynamicLibrary.process(),
     future, Completer<int>(), Holder(future), [1, future], {'a': receive},
-    Stream.value(1), Zone.current, Timer(Duration.zero, () {}),
+    Stream.value(1), Timer(Duration.zero, () {}),
+    Resource(), Unsendable(),
   ]) {
     try {
       port.sendPort.send(value);

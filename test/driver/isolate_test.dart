@@ -49,5 +49,54 @@ void main() {
     portPrograms.forEach((name, source) {
       test(name, () => _agrees(source));
     });
+    // official: sends constants, which `SendPort.send` does not except, such
+    // as the root zone, and Expandos with entries, whose copies dartc cannot make yet.
+    test('what dartc does not send', () async {
+      final directory = writeSources({'main.dart': _constants});
+      final program = '${directory.path}/program';
+      for (final host in Host.all) {
+        writeProgram(
+          await compileProgram(
+            '${directory.path}/main.dart',
+            CompileOptions(target: host.target),
+          ),
+          program,
+        );
+        expect(
+          (await host.run(program)).output,
+          'refused\nrefused\nrefused\nnot supported\n',
+        );
+      }
+    });
   }, skip: Host.missing);
 }
+
+const _constants = r'''
+import 'dart:async';
+import 'dart:isolate';
+
+@pragma('vm:isolate-unsendable')
+class Unsendable {
+  const Unsendable();
+}
+
+void main() {
+  final port = RawReceivePort();
+  for (final value in [
+    const Unsendable(),
+    const [Unsendable()],
+    Zone.root,
+    Expando<int>()..[port] = 1,
+  ]) {
+    try {
+      port.sendPort.send(value);
+      print('sent');
+    } on ArgumentError {
+      print('refused');
+    } on UnsupportedError {
+      print('not supported');
+    }
+  }
+  port.close();
+}
+''';

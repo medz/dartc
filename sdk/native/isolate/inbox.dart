@@ -1,4 +1,5 @@
 // Messages between isolates, in memory that all of them can reach.
+import 'dart:collection' show ListQueue;
 import 'dart:_heap/machine.dart' show load64, store32, store64;
 import 'dart:_heap/objects.dart' show randomBits, registerEvents;
 import 'dart:_internal' show EventOrder, EventSource;
@@ -98,7 +99,7 @@ final class _Inbox implements EventSource {
   final int address;
 
   /// The messages that have come, the first ones first.
-  final List<_Arrived> _arrived = [];
+  final ListQueue<_Arrived> _arrived = ListQueue();
 
   /// The ports that are open, by their numbers.
   final Map<int, _RawReceivePortImpl> ports = {};
@@ -133,7 +134,8 @@ final class _Inbox implements EventSource {
     _takeMessages();
     final limit = EventOrder.firstTimer();
     var count = 0;
-    while (count < _arrived.length && _arrived[count].number < limit) {
+    while (count < _arrived.length &&
+        _arrived.elementAt(count).number < limit) {
       count++;
     }
     return count;
@@ -143,7 +145,7 @@ final class _Inbox implements EventSource {
     if (_arrived.isEmpty || _arrived.first.number > EventOrder.firstTimer()) {
       return false;
     }
-    final message = _arrived.removeAt(0);
+    final message = _arrived.removeFirst();
     final port = ports[message.port];
     if (port == null) {
       _freeCopy(message.data);
