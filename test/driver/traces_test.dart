@@ -197,7 +197,7 @@ void _testFrames(
   String source,
   List<String> frames, {
   bool lines = false,
-  bool smallStack = false,
+  int? stackKiB,
 }) {
   test(name, () async {
     final directory = writeSources({'main.dart': source});
@@ -210,17 +210,7 @@ void _testFrames(
         ),
         program,
       );
-      final run = smallStack
-          ? await host.run(
-              '/bin/sh',
-              arguments: [
-                '-c',
-                r'ulimit -s 1024 && exec "$1"',
-                'dartc-test',
-                program,
-              ],
-            )
-          : await host.run(program);
+      final run = await host.run(program, stackKiB: stackKiB);
       final names = RegExp(r'^#\d+\s+(.+?) \(file:.*:(\d+)\)$', multiLine: true)
           .allMatches(run.output)
           .map((match) => lines ? '${match[1]}:${match[2]}' : match[1]!);
@@ -257,7 +247,7 @@ void main() {
   _testFrames('traces follow long future chains', _longChainSource, [
     'later',
     'main',
-  ], smallStack: true);
+  ], stackKiB: 1024);
   // The lines match official AOT with the compiler's constructor names.
   _testFrames('traces keep application call sites', _callSitesSource, [
     '_markThrown:1',
