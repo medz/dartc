@@ -20,13 +20,16 @@ final class ConstructorTranslator(
   final StatementTranslator _statements,
 ) {
   /// Sets fields, then runs the superclass's constructor, then the body.
-  void initializer(ConstructorElement element) {
+  void initializer(ConstructorElement element, AstNode node) {
     final class_ = element.enclosingElement;
     final parts = partsOf(_declarations[element]?.$2);
     final (:initializers, :body) = parts;
     for (final redirect
         in initializers.whereType<RedirectingConstructorInvocation>()) {
-      _run(redirect.element!, redirect.argumentList, element);
+      _builder.atNode(
+        redirect,
+        () => _run(redirect.element!, redirect.argumentList, element),
+      );
       _builder.stay();
       return;
     }
@@ -61,11 +64,14 @@ final class ConstructorTranslator(
     }
     final parent = explicit?.element ?? element.superConstructor;
     if (parent != null && !_isObject(parent)) {
-      _run(
-        parent,
-        explicit?.argumentList,
-        element,
-        before: () => _setMixinFields(level),
+      _builder.atNode(
+        explicit ?? node,
+        () => _run(
+          parent,
+          explicit?.argumentList,
+          element,
+          before: () => _setMixinFields(level),
+        ),
       );
     } else {
       _setMixinFields(level);

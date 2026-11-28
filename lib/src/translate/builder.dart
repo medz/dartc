@@ -204,9 +204,11 @@ final class FunctionBuilder(
   int? position;
 
   /// Does [work] where [node] is in the source.
-  T atNode<T>(Expression node, T Function() work) {
+  T atNode<T>(AstNode node, T Function() work) {
     final before = position;
-    position = positionOf(node.unParenthesized);
+    position = node is Expression
+        ? positionOf(node.unParenthesized)
+        : node.offset;
     try {
       return work();
     } finally {

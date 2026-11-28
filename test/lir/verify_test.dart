@@ -67,6 +67,9 @@ void main() {
         data: [LirData('x', [])],
       );
     });
+    _rejects('Duplicate symbol: $placesSymbol', () {
+      return LirModule(data: [LirData(placesSymbol, [])]);
+    });
     _rejects('no blocks', () => _module([]));
     _rejects('a block is listed twice', () {
       final block = LirBlock()..end(Return());

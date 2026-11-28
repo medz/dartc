@@ -48,7 +48,7 @@ final class StatementTranslator(
       case BlockFunctionBody(:final block):
         statement(block);
       case ExpressionFunctionBody(:final expression):
-        _return(expression);
+        _builder.atNode(expression, () => _return(expression));
       default:
         _unsupported(body, 'a function without a body');
     }

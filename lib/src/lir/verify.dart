@@ -13,7 +13,13 @@ final class LirError(final String message) implements Exception {
 
 /// Throws [LirError] unless [module] satisfies every LIR rule.
 void verifyModule(LirModule module) {
-  final names = <String>{};
+  final names = {
+    textSymbol,
+    stackMapSymbol,
+    handlerSymbol,
+    placesSymbol,
+    callbacksSymbol,
+  };
   for (final name in [
     ...module.functions.map((function) => function.name),
     ...module.externals.map((external) => external.name),
@@ -36,13 +42,6 @@ void verifyModule(LirModule module) {
       }
     });
   }
-  names.addAll(const [
-    textSymbol,
-    stackMapSymbol,
-    handlerSymbol,
-    placesSymbol,
-    callbacksSymbol,
-  ]);
   for (final table in module.tables) {
     for (final function in table.functions) {
       if (module.signatures.containsKey(function)) continue;

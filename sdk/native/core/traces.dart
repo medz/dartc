@@ -70,15 +70,18 @@ String _told(List<int> returns, List<int> awaiters) {
       final uri = text(load32(files + 4 + (where >> 20) * 4));
       final line = where & 0xfffff;
       place = load32(record + 8);
-      if (function == '_resumeAsync') return true;
+      final inAsync = uri.startsWith('dart:async/');
+      if (inAsync && function == '_resumeAsync') return true;
       // The runtime is not told, nor what makes traces and starts and resumes
       // bodies. Nor the functions of the runtime that throw for operations.
-      if (uri.startsWith('dart:_heap') ||
-          function == 'StackTrace.current' ||
-          function == '_startAsync' ||
-          function == '_SuspendState._resume' ||
-          function == '_markThrown' ||
-          uri.startsWith('dart:core') && function.startsWith('_throw')) {
+      if (uri.startsWith('dart:_heap/') ||
+          inAsync &&
+              (function == '_startAsync' ||
+                  function == '_SuspendState._resume') ||
+          uri.startsWith('dart:core/') &&
+              (function == 'StackTrace.current' ||
+                  function == '_markThrown' ||
+                  function.startsWith('_throw'))) {
         continue;
       }
       write(function, '$uri:$line');

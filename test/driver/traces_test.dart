@@ -98,6 +98,138 @@ void main() {
 }
 ''';
 
+/// Writes a trace in a worker whose future is returned by an async wrapper.
+const _flattenedSource = r'''
+Future<void> later() async {
+  await null;
+  throw 'z';
+}
+
+Future<void> immediate() async => later();
+
+Future<void> delayed() async {
+  await null;
+  return later();
+}
+
+Future<void> main() async {
+  try {
+    await immediate();
+  } catch (_, trace) {
+    print(trace);
+  }
+  try {
+    await delayed();
+  } catch (_, trace) {
+    print(trace);
+  }
+}
+''';
+
+/// Takes a trace before a long list of future continuations can run.
+const _longChainSource = r'''
+import 'dart:io';
+
+Future<void> later() async {
+  await null;
+  print(StackTrace.current);
+  exit(0);
+}
+
+Future<void> main() async {
+  final first = later();
+  var pending = first;
+  for (var i = 0; i < 32768; i++) {
+    pending = pending.then((_) {});
+  }
+  first.then((_) {});
+  await pending;
+}
+''';
+
+/// Makes calls with private runtime names and calls from initializers and casts.
+const _callSitesSource = r'''
+void _markThrown() => throw 'app';
+void _startAsync() => _markThrown();
+void _resumeAsync() => _startAsync();
+
+class Parent {
+  Parent() {
+    throw 'parent';
+  }
+}
+
+class Child extends Parent {
+  Child()
+      : super();
+}
+
+class Redirect {
+  Redirect()
+      : this.target();
+
+  Redirect.target() {
+    throw 'redirect';
+  }
+}
+
+int checked(dynamic value) =>
+    value;
+
+void show(void Function() action) {
+  try {
+    action();
+  } catch (_, trace) {
+    print(trace);
+  }
+}
+
+void main() {
+  show(_resumeAsync);
+  show(() => Child());
+  show(() => Redirect());
+  show(() => checked('bad'));
+}
+''';
+
+void _testFrames(
+  String name,
+  String source,
+  List<String> frames, {
+  bool lines = false,
+  bool smallStack = false,
+}) {
+  test(name, () async {
+    final directory = writeSources({'main.dart': source});
+    final program = '${directory.path}/program';
+    for (final host in Host.all) {
+      writeProgram(
+        await compileProgram(
+          '${directory.path}/main.dart',
+          CompileOptions(target: host.target),
+        ),
+        program,
+      );
+      final run = smallStack
+          ? await host.run(
+              '/bin/sh',
+              arguments: [
+                '-c',
+                r'ulimit -s 1024 && exec "$1"',
+                'dartc-test',
+                program,
+              ],
+            )
+          : await host.run(program);
+      final names = RegExp(r'^#\d+\s+(.+?) \(file:.*:(\d+)\)$', multiLine: true)
+          .allMatches(run.output)
+          .map((match) => lines ? '${match[1]}:${match[2]}' : match[1]!);
+      expect(run.code, 0, reason: '${host.target}\n${run.errors}');
+      expect(names, frames, reason: '${host.target}\n${run.output}');
+    }
+  });
+}
+
 void main() {
   // The official runtime tells the files of its libraries differently, and
   // also the callback of `then`, under the name of whatever function its
@@ -114,26 +246,40 @@ void main() {
       ['numbers', 'main'],
     ),
   ]) {
-    test(name, () async {
-      final directory = writeSources({'main.dart': source});
-      final program = '${directory.path}/program';
-      for (final host in Host.all) {
-        writeProgram(
-          await compileProgram(
-            '${directory.path}/main.dart',
-            CompileOptions(target: host.target),
-          ),
-          program,
-        );
-        final run = await host.run(program);
-        final names = RegExp(
-          r'^#\d+\s+(\S+) \(file:',
-          multiLine: true,
-        ).allMatches(run.output).map((match) => match[1]);
-        expect(names, frames, reason: '${host.target}\n${run.output}');
-      }
-    });
+    _testFrames(name, source, frames);
   }
+  _testFrames(
+    'traces follow futures returned by async wrappers',
+    _flattenedSource,
+    ['later:3', 'main:15', 'later:3', 'main:20'],
+    lines: true,
+  );
+  _testFrames('traces follow long future chains', _longChainSource, [
+    'later',
+    'main',
+  ], smallStack: true);
+  // The lines match official AOT with the compiler's constructor names.
+  _testFrames('traces keep application call sites', _callSitesSource, [
+    '_markThrown:1',
+    '_startAsync:2',
+    '_resumeAsync:3',
+    'show:30',
+    'main:37',
+    'Parent.new:7',
+    'Child.new:13',
+    'main.<anonymous closure>:38',
+    'show:30',
+    'main:38',
+    'Redirect.target:21',
+    'Redirect.new:18',
+    'main.<anonymous closure>:39',
+    'show:30',
+    'main:39',
+    'checked:26',
+    'main.<anonymous closure>:40',
+    'show:30',
+    'main:40',
+  ], lines: true);
 
   test('traces tell what the official runtime tells', () async {
     final directory = writeSources({'main.dart': _source});

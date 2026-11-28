@@ -35,10 +35,8 @@ class _SuspendState {
   _Body? _body;
   _Starter? _starter;
 
-  /// Where its body waited last, as where that call returns to, and the
-  /// future it waits for while it waits, for traces of the stack.
+  /// Where its body waited last, as where that call returns to.
   int _awaitedAt = 0;
-  _Future? _awaited;
 
   @patch
   set _functionData(Object value) {
@@ -63,6 +61,35 @@ class _SuspendState {
 
   @patch
   dynamic Function(Object, StackTrace)? get _errorCallback => _onError;
+
+  @patch
+  Object? _await(Object? object) {
+    if (_thenCallback == null) _createAsyncCallbacks();
+    if (object is _Future) {
+      if (object._isComplete) {
+        _awaitCompletedFuture(object);
+      } else {
+        final continuation = object._thenAwait<dynamic>(
+          unsafeCast<dynamic Function(dynamic)>(_thenCallback),
+          unsafeCast<dynamic Function(Object, StackTrace)>(_errorCallback),
+        );
+        if (_awaitedAt != 0) unsafeCast<_Future>(continuation)._waiter = this;
+      }
+    } else if (object is Future) {
+      _awaitUserDefinedFuture(object);
+    } else {
+      _awaitNotFuture(object);
+    }
+    return _functionData;
+  }
+
+  @patch
+  Object? _awaitWithTypeCheck<T>(Object? object) {
+    if (object is Future<T>) return _await(object);
+    if (_thenCallback == null) _createAsyncCallbacks();
+    _awaitNotFuture(object);
+    return _functionData;
+  }
 
   @patch
   Object? _resume(Object? value, Object? exception, StackTrace? stackTrace) {
@@ -91,10 +118,6 @@ Object? _resumeAsync(
   Object? exception,
   StackTrace? stackTrace,
 ) {
-  if (state._awaited case final awaited?) {
-    if (identical(awaited._waiter, state)) awaited._waiter = null;
-    state._awaited = null;
-  }
   final before = _running;
   _running = state;
   tellAwaiters ??= _awaitersOfRunning;
@@ -112,9 +135,7 @@ _SuspendState? _running;
 
 /// Where the bodies that wait for [_running] waited, innermost first.
 ///
-/// A waiting state waits for one future, and each future has at most one
-/// source, so the walk never comes back to a state: that state would wait for
-/// what only a running state completes.
+/// Each step finds the next state through the listeners of a pending future.
 List<int> _awaitersOfRunning() {
   final awaiters = <int>[];
   for (
@@ -130,21 +151,25 @@ List<int> _awaitersOfRunning() {
 /// The state that waits for [future], or for a future that it completes.
 _SuspendState? _waiterOf(Object? future) {
   if (future is! _Future) return null;
-  if (future._waiter case final waiter?) return waiter;
-  if (!future._mayAddListener) return null;
-  for (
-    _FutureListener? listener = future._resultOrListeners;
-    listener != null;
-    listener = listener._nextListener
-  ) {
-    if (_waiterOf(listener.result) case final waiter?) return waiter;
+  var current = future;
+  List<_FutureListener>? pending;
+  while (true) {
+    if (current._waiter case final waiter?) return waiter;
+    _FutureListener? listener = current._mayAddListener
+        ? current._resultOrListeners
+        : null;
+    if (listener == null) {
+      if (pending == null || pending.isEmpty) return null;
+      listener = pending.removeLast();
+    }
+    if (listener._nextListener case final next?) (pending ??= []).add(next);
+    current = listener.result;
   }
-  return null;
 }
 
 @patch
 class _Future {
-  /// The state of the `async` function that waits for it, while it waits.
+  /// The state resumed by the await listener that owns this result future.
   _SuspendState? _waiter;
 }
 
@@ -166,21 +191,17 @@ void _finishAsync(_SuspendState state, Object? value) {
 }
 
 void _await(_SuspendState state, Object? value) {
-  if (sourcePlaces() != 0) _noteAwait(state, value, load64(frameAddress() + 8));
+  if (sourcePlaces() != 0) {
+    state._awaitedAt = load64(frameAddress() + 8) - codeStart();
+  }
   state._await(value);
 }
 
 void _awaitChecked<T>(_SuspendState state, Object? value) {
-  if (sourcePlaces() != 0) _noteAwait(state, value, load64(frameAddress() + 8));
+  if (sourcePlaces() != 0) {
+    state._awaitedAt = load64(frameAddress() + 8) - codeStart();
+  }
   state._awaitWithTypeCheck<T>(value);
-}
-
-/// Notes that [state] waits for [value] at [code], for traces of the stack.
-void _noteAwait(_SuspendState state, Object? value, int code) {
-  state._awaitedAt = code - codeStart();
-  if (value is! _Future) return;
-  value._waiter = state;
-  state._awaited = value;
 }
 
 Stream<T> _startAsyncStar<T>(_Body body) {
