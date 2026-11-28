@@ -88,8 +88,7 @@ external int _access(int path, int mode);
 
 const _noHang = 1, _setDescriptorFlags = 2, _closeOnRun = 1;
 const _executePermission = 1, _executeBits = 0x49;
-const _eNoEntry = 2, _eExecFormat = 8;
-const _eAccess = 13;
+const _eExecFormat = 8;
 
 /// The bytes of [text] that a 0 ends, outside the heap.
 int _cString(String text) {
@@ -174,7 +173,7 @@ final class _Start {
   int _launch(int pid, int actions, int attributes, int envp) {
     const shell = '/bin/sh';
     final program = runInShell ? shell : executable;
-    if (program.isEmpty) return _eNoEntry;
+    if (program.isEmpty) return _eNoEnt;
     final args = [
       program,
       ...(runInShell ? _shellArguments(executable, arguments) : arguments),
@@ -236,13 +235,13 @@ final class _Start {
       switch (launchLinux(inDirectory(candidate))) {
         case _eAccess:
           denied = true;
-        case _eNoEntry || _eNotDirectory:
+        case _eNoEnt || _eNotDirectory:
           break;
         case final result:
           return result;
       }
     }
-    return denied ? _eAccess : _eNoEntry;
+    return denied ? _eAccess : _eNoEnt;
   }
 
   /// Starts the program with [files] as its standard ones, unless null, and
