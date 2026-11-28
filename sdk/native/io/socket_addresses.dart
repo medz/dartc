@@ -235,9 +235,12 @@ OSError? _tooLong(List<String> paths) =>
     : null;
 
 /// The path in the Unix domain [address] of [length] bytes, which has none if
-/// the peer did not bind.
+/// the peer did not bind, and starts with `@` if it is abstract.
 String _unixPathAt(int address, int length) {
   final bytes = _bytesAt(address + 2, max(length - 2, 0));
+  if (_abstractUnix && bytes.isNotEmpty && bytes[0] == 0) {
+    return '@${utf8.decode(bytes.sublist(1))}';
+  }
   final end = bytes.indexOf(0);
   return utf8.decode(end < 0 ? bytes : bytes.sublist(0, end));
 }
