@@ -42,6 +42,9 @@ final class Environment._(
     },
   );
 
+  /// The variables that it keeps.
+  Iterable<Element> get variables => _variables.keys;
+
   List<HirField> get fields => [
     ?_receiver,
     ..._variables.values,

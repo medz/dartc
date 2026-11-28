@@ -11,8 +11,8 @@ import 'package:test/test.dart';
 import '../support/compiler.dart';
 import '../support/hosts.dart';
 
-/// Throws in functions, methods, closures and `async` functions, and ends with
-/// what nothing catches.
+/// Throws in functions, methods, closures, `async` functions and what
+/// `Future.wait` waits for, and ends with what nothing catches.
 const _source = r'''
 int f(int n) => n == 0 ? throw StateError('x') : f(n - 1);
 
@@ -49,6 +49,11 @@ void main() async {
   print(StackTrace.current);
   try {
     await deeper();
+  } catch (e, s) {
+    print(s);
+  }
+  try {
+    await Future.wait([later()]);
   } catch (e, s) {
     print(s);
   }

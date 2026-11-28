@@ -133,8 +133,27 @@ final class ClosureTranslator(
           _unsupported(node, 'a function of type ${element.type}');
       _builder.add(HirStore(type, object, value));
     }
+    // Traces go on from what waits for the closure to what waits for this.
+    if (environment.variables.where(_isAwaiterLink).firstOrNull
+        case final link?) {
+      final unit = _builder.unit;
+      _builder.call(
+        HirCall(_scope.runtime('linkAwaiter'), [
+          object,
+          _conversions.coerce(_builder.read(link), .reference),
+        ])..place = HirPlace(frameName, unit.uri, unit.lineAt(node.offset)),
+      );
+    }
     return object;
   }
+
+  /// Whether [variable] has what waits for the closures that keep it.
+  static bool _isAwaiterLink(Element variable) =>
+      variable.metadata.annotations.any((annotation) {
+        final value = annotation.computeConstantValue();
+        return value?.type?.element?.name == 'pragma' &&
+            value?.getField('name')?.toStringValue() == 'vm:awaiter-link';
+      });
 
   /// What the function around [node] is called.
   static String outerName(AstNode node) {

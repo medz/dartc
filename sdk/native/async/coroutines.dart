@@ -69,11 +69,10 @@ class _SuspendState {
       if (object._isComplete) {
         _awaitCompletedFuture(object);
       } else {
-        final continuation = object._thenAwait<dynamic>(
+        object._thenAwait<dynamic>(
           unsafeCast<dynamic Function(dynamic)>(_thenCallback),
           unsafeCast<dynamic Function(Object, StackTrace)>(_errorCallback),
         );
-        if (_awaitedAt != 0) unsafeCast<_Future>(continuation)._waiter = this;
       }
     } else if (object is Future) {
       _awaitUserDefinedFuture(object);
@@ -133,28 +132,39 @@ Object? _resumeAsync(
 /// The state whose body goes on after it waited, if one does.
 _SuspendState? _running;
 
-/// Where the bodies that wait for [_running] waited, innermost first.
+/// Where the bodies and closures that wait for [_running] are, innermost
+/// first.
 ///
-/// Each step finds the next state through the listeners of a pending future.
+/// Each step finds the next one through the listeners of a pending future.
 List<int> _awaitersOfRunning() {
   final awaiters = <int>[];
   for (
-    var state = _waiterOf(_running?._data);
-    state != null;
-    state = _waiterOf(state._data)
+    var next = _awaiterOf(_running?._data);
+    next != null;
+    next = _awaiterOf(next.$2)
   ) {
-    awaiters.add(state._awaitedAt);
+    awaiters.add(next.$1);
   }
   return awaiters;
 }
 
-/// The state that waits for [future], or for a future that it completes.
-_SuspendState? _waiterOf(Object? future) {
+/// Where the body waited or the closure was made that waits for [value], and
+/// what waits for that in turn.
+///
+/// The [value] is a closure, the state of a body, or a future or its completer,
+/// which the body or closure waits for or completes. The closures that resume
+/// bodies are not told.
+(int, Object?)? _awaiterOf(Object? value) {
+  if (value is _SuspendState) return (value._awaitedAt, value._data);
+  if (value is Function) {
+    final link = _links[value];
+    return link?.$2 is _SuspendState ? _awaiterOf(link!.$2) : link;
+  }
+  final future = value is Completer ? value.future : value;
   if (future is! _Future) return null;
   var current = future;
   List<_FutureListener>? pending;
   while (true) {
-    if (current._waiter case final waiter?) return waiter;
     _FutureListener? listener = current._mayAddListener
         ? current._resultOrListeners
         : null;
@@ -162,15 +172,19 @@ _SuspendState? _waiterOf(Object? future) {
       if (pending == null || pending.isEmpty) return null;
       listener = pending.removeLast();
     }
+    if (_awaiterOf(listener.callback) case final link?) return link;
     if (listener._nextListener case final next?) (pending ??= []).add(next);
     current = listener.result;
   }
 }
 
-@patch
-class _Future {
-  /// The state resumed by the await listener that owns this result future.
-  _SuspendState? _waiter;
+/// Where closures were made that keep what waits for what they give, and that.
+final _links = Expando<(int, Object?)>();
+
+/// Keeps for traces that [closure], made where this is called, has [link].
+void _linkAwaiter(Function closure, Object? link) {
+  if (sourcePlaces() == 0) return;
+  _links[closure] = (load64(frameAddress() + 8) - codeStart(), link);
 }
 
 Future<T> _startAsync<T>(_Body body) {
