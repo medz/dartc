@@ -175,8 +175,10 @@ List<int> _awaitersOfRunning() {
   if (future is! _Future) return null;
   var current = future;
   List<_FutureListener>? pending;
+  // A future can come back among the results of its listeners.
+  final seen = Set<_Future>.identity();
   while (true) {
-    _FutureListener? listener = current._mayAddListener
+    _FutureListener? listener = current._mayAddListener && seen.add(current)
         ? current._resultOrListeners
         : null;
     if (listener == null) {

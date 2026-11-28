@@ -209,6 +209,26 @@ void main() {
 }
 ''';
 
+/// Takes a trace while a future waits for itself.
+const _selfSource = r'''
+import 'dart:async';
+
+Future<void> worker() async {
+  await Future.delayed(Duration.zero);
+  print(StackTrace.current);
+}
+
+void main() {
+  final first = worker();
+  final gate = Completer<Object?>();
+  final cycle = gate.future.then((value) => value);
+  gate.complete(cycle);
+  @pragma('vm:awaiter-link')
+  final target = cycle;
+  first.then((_) => print(target));
+}
+''';
+
 /// Makes calls with private runtime names and calls from initializers and casts.
 const _callSitesSource = r'''
 void _markThrown() => throw 'app';
@@ -316,6 +336,10 @@ void main() {
     'worker',
     'second',
   ]);
+  _testFrames('traces end where a future waits for itself', _selfSource, [
+    'worker',
+    'main.<anonymous closure>',
+  ]);
   _testFrames('traces follow long future chains', _longChainSource, [
     'later',
     'main',
@@ -343,6 +367,11 @@ void main() {
     'main:40',
   ], lines: true);
 
+  _testOfficial();
+}
+
+/// Checks that [_source] tells what the official runtime tells.
+void _testOfficial() {
   test('traces tell what the official runtime tells', () async {
     final directory = writeSources({'main.dart': _source});
     final path = '${directory.path}/main.dart';
