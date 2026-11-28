@@ -64,7 +64,7 @@ class _SuspendState {
 
   @patch
   Object? _await(Object? object) {
-    if (_thenCallback == null) _createAsyncCallbacks();
+    if (_thenCallback == null) _createCallbacks();
     if (object is _Future) {
       if (object._isComplete) {
         _awaitCompletedFuture(object);
@@ -85,9 +85,15 @@ class _SuspendState {
   @patch
   Object? _awaitWithTypeCheck<T>(Object? object) {
     if (object is Future<T>) return _await(object);
-    if (_thenCallback == null) _createAsyncCallbacks();
+    if (_thenCallback == null) _createCallbacks();
     _awaitNotFuture(object);
     return _functionData;
+  }
+
+  void _createCallbacks() {
+    _createAsyncCallbacks();
+    // Zones may wrap the callback, which traces still find this through.
+    if (sourcePlaces() != 0) _links[_thenCallback!] ??= (0, this);
   }
 
   @patch
@@ -151,11 +157,14 @@ List<int> _awaitersOfRunning() {
 /// Where the body waited or the closure was made that waits for [value], and
 /// what waits for that in turn.
 ///
-/// The [value] is a closure, the state of a body, or a future or its completer,
-/// which the body or closure waits for or completes. The closures that resume
-/// bodies are not told.
+/// The [value] is a closure, the state of a body, the controller of an `async*`
+/// body, or a future or its completer, which the body or closure waits for or
+/// completes. The closures that resume bodies are not told.
 (int, Object?)? _awaiterOf(Object? value) {
   if (value is _SuspendState) return (value._awaitedAt, value._data);
+  if (value is _AsyncStarStreamController) {
+    return _awaiterOf(_consumerOf(value));
+  }
   if (value is Function) {
     final link = _links[value];
     return link?.$2 is _SuspendState ? _awaiterOf(link!.$2) : link;
@@ -178,8 +187,23 @@ List<int> _awaitersOfRunning() {
   }
 }
 
+/// What takes the events of the stream of [controller], if it is listened to:
+/// the future that an `await for` waits for, or the closure given the data.
+Object? _consumerOf(_AsyncStarStreamController controller) {
+  final inner = unsafeCast<_StreamController>(controller.controller);
+  if (!inner.hasListener) return null;
+  // Its handler takes the events of the stream, of any type.
+  final subscription = unsafeCast<_ControllerSubscription<Never>>(
+    inner._subscription,
+  );
+  return _iterators[subscription]?._stateData ?? subscription._onData;
+}
+
 /// Where closures were made that keep what waits for what they give, and that.
 final _links = Expando<(int, Object?)>();
+
+/// The iterators of `await for` by their subscriptions, which only they call.
+final _iterators = Expando<_StreamIterator>();
 
 /// Keeps for traces that [closure], made where this is called, has [link].
 void _linkAwaiter(Function closure, Object? link) {
@@ -261,7 +285,15 @@ void _yieldAllSyncStar(_SuspendState state, Object? iterable) {
 _StreamIterator<T> _iterateStream<T>(Stream<T> stream) =>
     _StreamIterator<T>(stream);
 
-Object _moveStream(_StreamIterator iterator) => iterator.moveNext();
+Object _moveStream(_StreamIterator iterator) {
+  final moved = iterator.moveNext();
+  if (sourcePlaces() != 0) {
+    if (iterator._subscription case final subscription?) {
+      _iterators[subscription] = iterator;
+    }
+  }
+  return moved;
+}
 
 Object? _currentOfStream(_StreamIterator iterator) => iterator.current;
 

@@ -133,18 +133,27 @@ final class ClosureTranslator(
           _unsupported(node, 'a function of type ${element.type}');
       _builder.add(HirStore(type, object, value));
     }
-    // Traces go on from what waits for the closure to what waits for this.
-    if (environment.variables.where(_isAwaiterLink).firstOrNull
-        case final link?) {
-      final unit = _builder.unit;
-      _builder.call(
-        HirCall(_scope.runtime('linkAwaiter'), [
-          object,
-          _conversions.coerce(_builder.read(link), .reference),
-        ])..place = HirPlace(frameName, unit.uri, unit.lineAt(node.offset)),
-      );
-    }
+    _linkAwaiter(node, frameName, environment, object);
     return object;
+  }
+
+  /// Lets traces go on from what waits for [closure] to what waits for the
+  /// variable that it keeps for that, if it keeps one.
+  void _linkAwaiter(
+    FunctionExpression node,
+    String frameName,
+    Environment environment,
+    HirValue closure,
+  ) {
+    final link = environment.variables.where(_isAwaiterLink).firstOrNull;
+    if (link == null) return;
+    final unit = _builder.unit;
+    _builder.call(
+      HirCall(_scope.runtime('linkAwaiter'), [
+        closure,
+        _conversions.coerce(_builder.read(link), .reference),
+      ])..place = HirPlace(frameName, unit.uri, unit.lineAt(node.offset)),
+    );
   }
 
   /// Whether [variable] has what waits for the closures that keep it.

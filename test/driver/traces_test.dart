@@ -11,8 +11,9 @@ import 'package:test/test.dart';
 import '../support/compiler.dart';
 import '../support/hosts.dart';
 
-/// Throws in functions, methods, closures, `async` functions and what
-/// `Future.wait` waits for, and ends with what nothing catches.
+/// Throws in functions, methods, closures, `async` functions, what
+/// `Future.wait` waits for and `async*` generators, and ends with what nothing
+/// catches.
 const _source = r'''
 int f(int n) => n == 0 ? throw StateError('x') : f(n - 1);
 
@@ -28,6 +29,12 @@ Future<void> later() async {
 
 Future<void> deeper() async {
   await later();
+}
+
+Stream<int> numbers() async* {
+  yield 1;
+  await null;
+  throw 'n';
 }
 
 void leaf() => throw 'leaf';
@@ -54,6 +61,11 @@ void main() async {
   }
   try {
     await Future.wait([later()]);
+  } catch (e, s) {
+    print(s);
+  }
+  try {
+    await for (final _ in numbers()) {}
   } catch (e, s) {
     print(s);
   }
@@ -149,6 +161,30 @@ Future<void> main() async {
   }
   first.then((_) {});
   await pending;
+}
+''';
+
+/// Takes a trace in a zone that wraps callbacks.
+const _zoneSource = r'''
+import 'dart:async';
+
+Future<void> worker() async {
+  await null;
+  print(StackTrace.current);
+}
+
+Future<void> outer() async {
+  await worker();
+}
+
+void main() {
+  runZoned(
+    () => outer(),
+    zoneSpecification: ZoneSpecification(
+      registerUnaryCallback: <R, T>(self, parent, zone, f) =>
+          parent.registerUnaryCallback(zone, (T x) => f(x)),
+    ),
+  );
 }
 ''';
 
@@ -249,6 +285,11 @@ void main() {
     ['later:3', 'main:15', 'later:3', 'main:20'],
     lines: true,
   );
+  // official: stops at the callback that the zone wraps, though `outer` waits.
+  _testFrames('traces go on through callbacks that zones wrap', _zoneSource, [
+    'worker',
+    'outer',
+  ]);
   _testFrames('traces follow long future chains', _longChainSource, [
     'later',
     'main',
