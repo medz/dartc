@@ -82,28 +82,58 @@ void main() async {
 }
 ''';
 
+/// Takes the trace in a `sync*` generator, which goes on synchronously.
+const _generatorSource = r'''
+Iterable<int> numbers() sync* {
+  yield 1;
+  throw 'n';
+}
+
 void main() {
-  // The official runtime also tells the callback of `then`, under the name
-  // of whatever function its compiler folded that code into.
-  test('traces go on through futures that `then` makes', () async {
-    final directory = writeSources({'main.dart': _chainedSource});
-    final program = '${directory.path}/program';
-    for (final host in Host.all) {
-      writeProgram(
-        await compileProgram(
-          '${directory.path}/main.dart',
-          CompileOptions(target: host.target),
-        ),
-        program,
-      );
-      final run = await host.run(program);
-      final names = RegExp(
-        r'^#\d+\s+(\w+)',
-        multiLine: true,
-      ).allMatches(run.output).map((match) => match[1]);
-      expect(names, ['later', 'chained', 'main'], reason: '${host.target}');
-    }
-  });
+  try {
+    numbers().toList();
+  } catch (e, s) {
+    print(s);
+  }
+}
+''';
+
+void main() {
+  // The official runtime tells the files of its libraries differently, and
+  // also the callback of `then`, under the name of whatever function its
+  // compiler folded that code into. So only the frames of the program count.
+  for (final (name, source, frames) in [
+    (
+      'traces go on through futures that `then` makes',
+      _chainedSource,
+      ['later', 'chained', 'main'],
+    ),
+    (
+      'traces go on through `sync*` generators',
+      _generatorSource,
+      ['numbers', 'main'],
+    ),
+  ]) {
+    test(name, () async {
+      final directory = writeSources({'main.dart': source});
+      final program = '${directory.path}/program';
+      for (final host in Host.all) {
+        writeProgram(
+          await compileProgram(
+            '${directory.path}/main.dart',
+            CompileOptions(target: host.target),
+          ),
+          program,
+        );
+        final run = await host.run(program);
+        final names = RegExp(
+          r'^#\d+\s+(\S+) \(file:',
+          multiLine: true,
+        ).allMatches(run.output).map((match) => match[1]);
+        expect(names, frames, reason: '${host.target}\n${run.output}');
+      }
+    });
+  }
 
   test('traces tell what the official runtime tells', () async {
     final directory = writeSources({'main.dart': _source});

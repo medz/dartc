@@ -69,20 +69,7 @@ class _SuspendState {
     if (_data is _SyncStarIterator) {
       return _body!(this, value, exception, stackTrace);
     }
-    if (_awaited case final awaited?) {
-      if (identical(awaited._waiter, this)) awaited._waiter = null;
-      _awaited = null;
-    }
-    final before = _running;
-    _running = this;
-    tellAwaiters ??= _awaitersOfRunning;
-    try {
-      return _body!(this, value, exception, stackTrace);
-    } catch (error, trace) {
-      return _handleException(this, error, trace);
-    } finally {
-      _running = before;
-    }
+    return _resumeAsync(this, value, exception, stackTrace);
   }
 
   @patch
@@ -94,6 +81,30 @@ class _SuspendState {
     Future future,
   ) =>
       (dynamic value) => closure<dynamic>(value);
+}
+
+/// Goes on with the body of [state] after it waited. Traces of the stack end
+/// here.
+Object? _resumeAsync(
+  _SuspendState state,
+  Object? value,
+  Object? exception,
+  StackTrace? stackTrace,
+) {
+  if (state._awaited case final awaited?) {
+    if (identical(awaited._waiter, state)) awaited._waiter = null;
+    state._awaited = null;
+  }
+  final before = _running;
+  _running = state;
+  tellAwaiters ??= _awaitersOfRunning;
+  try {
+    return state._body!(state, value, exception, stackTrace);
+  } catch (error, trace) {
+    return _SuspendState._handleException(state, error, trace);
+  } finally {
+    _running = before;
+  }
 }
 
 /// The state whose body goes on after it waited, if one does.

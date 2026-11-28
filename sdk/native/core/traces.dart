@@ -70,12 +70,13 @@ String _told(List<int> returns, List<int> awaiters) {
       final uri = text(load32(files + 4 + (where >> 20) * 4));
       final line = where & 0xfffff;
       place = load32(record + 8);
-      if (function == '_SuspendState._resume') return true;
-      // The runtime is not told, nor what makes traces and starts bodies.
-      // Nor the functions of the runtime that throw for operations.
+      if (function == '_resumeAsync') return true;
+      // The runtime is not told, nor what makes traces and starts and resumes
+      // bodies. Nor the functions of the runtime that throw for operations.
       if (uri.startsWith('dart:_heap') ||
           function == 'StackTrace.current' ||
           function == '_startAsync' ||
+          function == '_SuspendState._resume' ||
           function == '_markThrown' ||
           uri.startsWith('dart:core') && function.startsWith('_throw')) {
         continue;
