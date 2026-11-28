@@ -96,6 +96,15 @@ void main() {
     expect(_machine.mapped - before, lessThan(1 << 19));
   });
 
+  test('blocks of other sizes are given back when memory runs out', () {
+    _start();
+    _create(0);
+    _machine.available = _machine.mapped;
+    // Only the dead block of 16 bytes holds the memory for one of 32.
+    expect(_create(2), isNot(0));
+    expect((program as SimulatedProgram).exhaustions, 0);
+  });
+
   test('what is kept is counted once, swept or not', () {
     _start();
     final array = _root(200000);

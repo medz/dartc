@@ -93,11 +93,11 @@ int _found(int bytes) {
   }
   final cell = _cellFor(bytes), size = heap + _sizeOf(cell) * 8;
   var found = _take(size, cell, bytes);
-  if (found == 0 && !_addBlock(size, cell)) {
+  if (found == 0 && !_grow(size, cell)) {
     collect();
     // A collection may free cells, or the memory for a block.
     found = _take(size, cell, bytes);
-    if (found == 0 && !_addBlock(size, cell)) return 0;
+    if (found == 0 && !_grow(size, cell)) return 0;
   }
   if (found == 0) found = _take(size, cell, bytes);
   store32(found + _flags, _allocated | (cell > _largestCell ? 0 : cell << 4));
@@ -207,6 +207,12 @@ bool _addBlock(int size, int cell) {
   if (isLarge) _give(size, 0);
   return true;
 }
+
+/// Maps more cells of a size, after sweeping all blocks to give back those
+/// where nothing was kept, if the memory for them is needed. The free cells of
+/// the others wait for the next collection.
+bool _grow(int size, int cell) =>
+    _addBlock(size, cell) || _finishSweeping() && _addBlock(size, cell);
 
 /// Counts [bytes] outside that an object stands for, which can be negative.
 void countOutside(int bytes) {
@@ -513,15 +519,18 @@ int _sweepLater() {
 
 /// Before marking, sweeps the blocks not swept since the last collection, so
 /// that only what this one marks is marked. What was not reachable then never
-/// is again, so their free cells stay free.
-void _finishSweeping() {
+/// is again, so their free cells stay free. Returns whether a block was given
+/// back.
+bool _finishSweeping() {
+  var isAny = false;
   for (var size = heap; size < heap + _given - _partial; size += 8) {
     while (load64(size + _partial) != 0) {
       final block = load64(size + _partial);
       store64(size + _partial, load64(block + _nextPartial));
-      _isSwept(block);
+      if (!_isSwept(block)) isAny = true;
     }
   }
+  return isAny;
 }
 
 /// Fills the cells of [block] that are not marked with garbage.
