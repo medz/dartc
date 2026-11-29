@@ -111,16 +111,18 @@ void printToConsole(String line) => writeText(1, line, true);
 /// Reports what ends an isolate, and where it was thrown.
 void reportUncaught(Object error, Object trace) {
   writeText(2, 'Unhandled exception:', true);
-  writeText(2, _describe(error), true);
-  writeText(2, trace.toString(), false);
+  writeText(2, _describe(error, 'exception'), true);
+  // Unless it is empty, it ends with one newline, as officially.
+  final text = _describe(trace, 'stack trace');
+  writeText(2, text, text.isNotEmpty && !text.endsWith('\n'));
 }
 
-/// The text of [error], also when its `toString` throws.
-String _describe(Object error) {
+/// The text of [value], a [what], also when its `toString` throws.
+String _describe(Object value, String what) {
   try {
-    return error.toString();
+    return value.toString();
   } catch (_) {
-    return '<Received error while converting exception to string>';
+    return '<Received error while converting $what to string>';
   }
 }
 
