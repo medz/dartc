@@ -116,6 +116,7 @@ void main() async {
   'what is not sent': r'''
 import 'dart:async';
 import 'dart:ffi';
+import 'dart:io';
 import 'dart:isolate';
 
 class Holder {
@@ -137,7 +138,7 @@ void main() {
     NativeFinalizer(Pointer.fromAddress(8)), DynamicLibrary.process(),
     future, Completer<int>(), Holder(future), [1, future], {'a': receive},
     Stream.value(1), Timer(Duration.zero, () {}),
-    Resource(), Unsendable(),
+    Resource(), Unsendable(), File('/dev/null').openSync(),
   ]) {
     try {
       port.sendPort.send(value);
@@ -153,6 +154,28 @@ void main() {
   raw.close();
   port.sendPort.send('after all');
   Timer.run(port.close);
+}
+''',
+  // Timers that are due before a message is sent run before it.
+  'due timers among messages': r'''
+import 'dart:async';
+import 'dart:isolate';
+
+void main() {
+  final port = RawReceivePort();
+  port.handler = (message) {
+    print('message $message');
+    if (message == 0) {
+      port.sendPort.send(2);
+      Timer.run(() => print('immediate'));
+    } else {
+      Timer.run(port.close);
+    }
+  };
+  port.sendPort.send(0);
+  Timer(const Duration(milliseconds: 1), () => print('due'));
+  final watch = Stopwatch()..start();
+  while (watch.elapsedMilliseconds < 20) {}
 }
 ''',
   'receive ports as streams': r'''

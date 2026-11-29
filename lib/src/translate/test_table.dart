@@ -59,7 +59,13 @@ final class TestTable(final ClassTable _classes) {
   static bool _isMarked(Element element) =>
       element.metadata.annotations.any((annotation) {
         final value = annotation.computeConstantValue();
-        return value?.type?.element?.name == 'pragma' &&
-            value?.getField('name')?.toStringValue() == 'vm:isolate-unsendable';
+        return switch (value?.type?.element) {
+          InterfaceElement(
+            name: 'pragma',
+            library: LibraryElement(isDartCore: true),
+          ) =>
+            value!.getField('name')?.toStringValue() == 'vm:isolate-unsendable',
+          _ => false,
+        };
       });
 }

@@ -143,13 +143,24 @@ abstract final class EventOrder {
   /// The number that the next one takes.
   static int next = 0;
 
-  /// The number of the first timer that waits for no time, or of none.
+  /// Gives timers whose time has come their place, before what happens now.
+  static void Function() placeDue = _nothing;
+
+  /// The number of what happens now, after what came before.
+  static int take() {
+    placeDue();
+    return next++;
+  }
+
+  /// The number of the first timer that is ready, or of none.
   static int Function() firstTimer = _none;
 
   /// The number of the first message that has come, or of none.
   static int Function() firstMessage = _none;
 
   static int _none() => 0x7fffffffffffffff;
+
+  static void _nothing() {}
 }
 
 /// Where the bodies of `async` functions waited that wait for the one that

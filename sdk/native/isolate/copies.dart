@@ -15,6 +15,7 @@ import 'dart:_internal' show reachabilityFence;
 import 'dart:developer' show UserTag;
 import 'dart:ffi'
     show DynamicLibrary, Finalizable, Int64, Native, NativeFinalizer;
+import 'dart:nativewrappers' show NativeFieldWrapperClass1;
 import 'dart:typed_data';
 
 @Native<Int64 Function(Int64, Int64)>(symbol: 'realloc')
@@ -51,6 +52,9 @@ String? _refusal(Object object) {
   if (object is NativeFinalizer) return a('NativeFinalizer');
   if (object is DynamicLibrary) return a('DynamicLibrary');
   if (object is UserTag) return a('UserTag');
+  if (object is NativeFieldWrapperClass1) {
+    return '(object extends NativeWrapper - Class: ${objectClassName(object)})';
+  }
   if (object is Finalizable) {
     return '(object implements Finalizable - Class: ${objectClassName(object)})';
   }
@@ -119,8 +123,9 @@ final class _Encoder {
   /// The copies made in the heap, until they are copied out.
   final List<Object> _kept = [];
 
-  /// Where weak references are in the copy, and what they refer to.
-  final List<int> _weak = [];
+  /// Where weak references are in the copy, and what they refer to, which is
+  /// kept until the copy is done so that its address stays valid.
+  final List<(int, Object?)> _weak = [];
 
   /// The objects in the image that are known to be sendable.
   final Set<int> _checked = {};
@@ -135,9 +140,9 @@ final class _Encoder {
       for (var i = 0; i < _objects.length; i++) {
         _write(_objects[i]);
       }
-      for (var i = 0; i < _weak.length; i += 2) {
-        final target = _weak[i + 1];
-        store64(_buffer + _weak[i], _isKept(target) ? _reference(target) : 0);
+      for (final (at, target) in _weak) {
+        final address = target == null ? 0 : addressOf(target);
+        store64(_buffer + at, _isKept(address) ? _reference(address) : 0);
       }
       store64(_buffer, _objects.length);
       store64(_buffer + 8, root);
@@ -223,7 +228,8 @@ final class _Encoder {
     final target = load32(weak), link = load32(weak + 4);
     store64(_buffer + start + target, 0);
     store64(_buffer + start + link, 0);
-    _weak.addAll([start + target, load64(address + target)]);
+    final value = load64(address + target);
+    _weak.add((start + target, value == 0 ? null : objectAt(value)));
   }
 }
 

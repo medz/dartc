@@ -126,7 +126,7 @@ final class _Inbox implements EventSource {
 
   /// Gives [data] to the port [port] of this isolate, after what came before.
   void postHere(int port, int data) =>
-      _arrived.add(_Arrived(EventOrder.next++, port, data));
+      _arrived.add(_Arrived(EventOrder.take(), port, data));
 
   bool get keepsAlive => keepers > 0;
 
@@ -146,13 +146,13 @@ final class _Inbox implements EventSource {
       return false;
     }
     final message = _arrived.removeFirst();
-    final port = ports[message.port];
-    if (port == null) {
+    if (!ports.containsKey(message.port)) {
       _freeCopy(message.data);
       return true;
     }
     final value = _decode(message.data);
-    final handler = port._handler;
+    // Making the copy runs code, such as hashCode, which can close the port.
+    final handler = ports[message.port]?._handler;
     if (handler != null) handler(value);
     return true;
   }

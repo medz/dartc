@@ -129,11 +129,13 @@ class _EventTimer implements Timer {
 
   void _enqueue() {
     if (_milliseconds == 0) {
-      _number = EventOrder.next++;
+      _number = EventOrder.take();
       _immediate.add(this);
       EventOrder.firstTimer = _firstNumber;
       return;
     }
+    EventOrder.firstTimer = _firstNumber;
+    EventOrder.placeDue = _placeDue;
     var at = _waiting.length;
     while (at > 0 && _isBefore(_waiting[at - 1])) {
       at--;
@@ -145,10 +147,20 @@ class _EventTimer implements Timer {
   /// found out, or else -1.
   static int _dueNumber = -1;
 
+  /// Gives the timers whose time has come a number, if they have none.
+  static void _placeDue() {
+    if (_dueNumber < 0 &&
+        _waiting.isNotEmpty &&
+        _waiting.first._wakeup <= _now) {
+      _dueNumber = EventOrder.next++;
+    }
+  }
+
+  /// What [_firstNumber] gives when no timer is ready.
+  static const _none = 0x7fffffffffffffff;
+
   static int _firstNumber() {
-    final immediate = _immediate.isEmpty
-        ? 0x7fffffffffffffff
-        : _immediate.first._number;
+    final immediate = _immediate.isEmpty ? _none : _immediate.first._number;
     return _dueNumber >= 0 && _dueNumber < immediate ? _dueNumber : immediate;
   }
 
@@ -164,38 +176,32 @@ class _EventTimer implements Timer {
   /// Runs the timers that come next, or waits for the first one. Returns
   /// whether there were any.
   static bool _runNext({bool waits = true}) {
-    final pending = <_EventTimer>[];
-    if (_immediate.isNotEmpty) {
-      // Those due that come first are handled with it.
-      _dueNumber = -1;
-      // Messages that came before it are handled first.
-      if (EventOrder.firstMessage() < _immediate.first._number) return true;
-      final first = _immediate.removeAt(0);
-      while (_waiting.isNotEmpty && _waiting.first._isBefore(first)) {
-        pending.add(_waiting.removeAt(0));
-      }
-      pending.add(first);
-    } else {
-      final rest = _waiting.isEmpty ? 1 : _waiting.first._wakeup - _now;
-      // What was due can be canceled.
-      if (rest > 0) _dueNumber = -1;
+    _placeDue();
+    final now = _now;
+    final first = _firstNumber();
+    if (first == _none) {
       if (_waiting.isEmpty) return false;
-      if (rest > 0) {
-        // What happens outside comes first.
-        if (waits) _wait(rest > 1000 ? 1000000 : rest * 1000);
-        return true;
-      }
-      // Messages that came before they were found due are handled first.
-      if (_dueNumber < 0) {
-        _dueNumber = EventOrder.next++;
-        EventOrder.firstTimer = _firstNumber;
-      }
-      if (EventOrder.firstMessage() < _dueNumber) return true;
+      // What happens outside comes first.
+      final rest = _waiting.first._wakeup - now;
+      if (waits) _wait(rest > 1000 ? 1000000 : rest * 1000);
+      return true;
+    }
+    // Messages that came before are handled first.
+    if (EventOrder.firstMessage() < first) return true;
+    final pending = <_EventTimer>[];
+    if (first == _dueNumber) {
+      // Those that were due can be canceled since.
       _dueNumber = -1;
-      final now = _now;
       while (_waiting.isNotEmpty && _waiting.first._wakeup <= now) {
         pending.add(_waiting.removeAt(0));
       }
+    } else {
+      // Those due that come first are handled with it.
+      final immediate = _immediate.removeAt(0);
+      while (_waiting.isNotEmpty && _waiting.first._isBefore(immediate)) {
+        pending.add(_waiting.removeAt(0));
+      }
+      pending.add(immediate);
     }
     for (var i = 0; i < pending.length; i++) {
       pending[i]._run();
