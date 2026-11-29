@@ -406,6 +406,8 @@ final class _EndTask extends _Task {
   }
 }
 
+/// A process that it waits for, which only one copy can.
+@pragma('vm:isolate-unsendable')
 final class _ChildProcess implements Process {
   final int pid;
   final IOSink? _in;

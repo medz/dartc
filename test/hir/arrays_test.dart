@@ -194,6 +194,25 @@ void main() {
     );
   });
 
+  test('objects are found at their places', () {
+    expect(
+      _holds((block) {
+        final object = block.add(HirNew(_plain));
+        final address = block.add(HirMachine(.addressOf, [object]));
+        final found = block.add(HirMachine(.objectAt, [address]));
+        return block.add(HirMachine(.isSame, [object, found]));
+      }),
+      isTrue,
+    );
+    expect(
+      () => _run((block) {
+        block.add(HirMachine(.objectAt, [number(block, 16)]));
+        return number(block, 0);
+      }),
+      throwsStateError,
+    );
+  });
+
   test('doubles have bits and roots', () {
     expect(
       _holds((block) {

@@ -93,3 +93,17 @@ final class _ConstMap<K, V> {
 @patch
 _ConstMap<K, V> createConstMapFromMapOfDeeplyImmutables<K, V>(Map<K, V> map) =>
     _ConstMap._of(map);
+
+/// Makes [object], copied from another isolate, work here if it is a map or a
+/// set, whose index depends on where its keys are.
+void adoptCopy(Object object) {
+  if (object is _LinkedHashImmutableBase) {
+    // Constants are shared rather than copied, so this has its own index,
+    // which the first lookup makes again.
+    object._ownIndex = null;
+  } else if (object is _HashBase) {
+    final _HashBase map = object;
+    map._hashMask = 0;
+    map._regenerateIndex();
+  }
+}

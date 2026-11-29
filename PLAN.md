@@ -71,7 +71,11 @@ void main() { exit(1 + 2 * 3); }
 | SIMD 类型（`Float32x4` 等）用普通的 Dart 算，不用机器的向量指令 | 需要时再做 |
 | 函数类型的文字里，命名参数按字母排序；官方按声明的顺序 | 需要时再做 |
 | macOS 上 TLS 的客户端和服务端都只到 TLS 1.2，服务端不协商 ALPN（Secure Transport 没有这两个功能）；带密码的私钥、macOS 上不是 RSA 的私钥、`keyLog`、`setClientAuthorities`、`TRUSTED CERTIFICATE` 格式的证书、`allowLegacyUnsafeRenegotiation` 还不支持，用到时报错 | 需要时再做 |
-| `dart:isolate` | 第 13 步之后 |
+| `dart:isolate`：一个 isolate 里的端口和消息已经有了；`Isolate.spawn` 等还没有 | [#13](https://github.com/medz/dartc/issues/13) |
+| 不能发送的对象，错误的文字里没有官方的库名、私有名字的后缀和引用的路径；`(object is a …)` 那几种和官方相同 | 不改 |
+| 闭包只捕获用到的变量，所以官方因为闭包带着整个上下文而拒绝发送的，dartc 可能发得出去 | 不改，官方的文档说这是 VM 的实现选择 |
+| `Isolate.packageConfig`、`resolvePackageUri`、`spawnUri` 抛 `UnsupportedError` | 需要时再做 |
+| 有条目的 `Expando` 还不能发送，抛 `UnsupportedError`：它的表按键的地址排，复制后的键地址不同，而 `dart:core` 的重排在 `dart:isolate` 里用不到 | 需要时再做 |
 | 文件对象失去引用后，未显式关闭的文件仍保持打开 | 见 [#30](https://github.com/medz/dartc/issues/30) |
 | `Platform.version` 写的是 dartc，不是官方的编译日期 | 不改 |
 | analyzer 和官方的差别，见 [specs](specs/README.md) | 需要时再做 |

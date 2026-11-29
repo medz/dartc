@@ -1,6 +1,6 @@
 // What is done after `main`.
 import 'dart:_heap/objects.dart' show pause, steadyTime;
-import 'dart:_internal' show EventSource;
+import 'dart:_internal' show EventOrder, EventSource;
 
 @patch
 void _beforeScheduleMicrotaskCallback() {}
@@ -112,6 +112,9 @@ class _EventTimer implements Timer {
   int _id;
   int _tick = 0;
 
+  /// Where it is among messages, if it waits for no time.
+  int _number = 0;
+
   _EventTimer(int milliseconds, this._callback, this._repeats)
     : _milliseconds = milliseconds < 0 ? 0 : milliseconds,
       _id = _count++,
@@ -126,14 +129,39 @@ class _EventTimer implements Timer {
 
   void _enqueue() {
     if (_milliseconds == 0) {
+      _number = EventOrder.take();
       _immediate.add(this);
+      EventOrder.firstTimer = _firstNumber;
       return;
     }
+    EventOrder.firstTimer = _firstNumber;
+    EventOrder.placeDue = _placeDue;
     var at = _waiting.length;
     while (at > 0 && _isBefore(_waiting[at - 1])) {
       at--;
     }
     _waiting.insert(at, this);
+  }
+
+  /// Where the timers whose time has come are among messages, once that is
+  /// found out, or else -1.
+  static int _dueNumber = -1;
+
+  /// Gives the timers whose time has come a number, if they have none.
+  static void _placeDue() {
+    if (_dueNumber < 0 &&
+        _waiting.isNotEmpty &&
+        _waiting.first._wakeup <= _now) {
+      _dueNumber = EventOrder.next++;
+    }
+  }
+
+  /// What [_firstNumber] gives when no timer is ready.
+  static const _none = 0x7fffffffffffffff;
+
+  static int _firstNumber() {
+    final immediate = _immediate.isEmpty ? _none : _immediate.first._number;
+    return _dueNumber >= 0 && _dueNumber < immediate ? _dueNumber : immediate;
   }
 
   bool get isActive => _callback != null;
@@ -148,25 +176,37 @@ class _EventTimer implements Timer {
   /// Runs the timers that come next, or waits for the first one. Returns
   /// whether there were any.
   static bool _runNext({bool waits = true}) {
-    final pending = <_EventTimer>[];
-    if (_immediate.isNotEmpty) {
-      final first = _immediate.removeAt(0);
-      while (_waiting.isNotEmpty && _waiting.first._isBefore(first)) {
-        pending.add(_waiting.removeAt(0));
-      }
-      pending.add(first);
-    } else {
+    _placeDue();
+    final now = _now;
+    final first = _firstNumber();
+    if (first == _none) {
       if (_waiting.isEmpty) return false;
-      final rest = _waiting.first._wakeup - _now;
-      if (rest > 0) {
-        // What happens outside comes first.
-        if (waits) _wait(rest > 1000 ? 1000000 : rest * 1000);
-        return true;
-      }
-      final now = _now;
-      while (_waiting.isNotEmpty && _waiting.first._wakeup <= now) {
+      // What happens outside comes first.
+      final rest = _waiting.first._wakeup - now;
+      if (waits) _wait(rest > 1000 ? 1000000 : rest * 1000);
+      return true;
+    }
+    // Messages that came before are handled first.
+    if (EventOrder.firstMessage() < first) return true;
+    final pending = <_EventTimer>[];
+    if (first == _dueNumber) {
+      // Those that were due can be canceled since, and those after the first
+      // immediate one wait for it.
+      _dueNumber = -1;
+      final immediate = _immediate.firstOrNull;
+      while (_waiting.isNotEmpty &&
+          (immediate == null
+              ? _waiting.first._wakeup <= now
+              : _waiting.first._isBefore(immediate))) {
         pending.add(_waiting.removeAt(0));
       }
+    } else {
+      // Those due that come first are handled with it.
+      final immediate = _immediate.removeAt(0);
+      while (_waiting.isNotEmpty && _waiting.first._isBefore(immediate)) {
+        pending.add(_waiting.removeAt(0));
+      }
+      pending.add(immediate);
     }
     for (var i = 0; i < pending.length; i++) {
       pending[i]._run();

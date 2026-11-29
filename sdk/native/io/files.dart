@@ -172,7 +172,8 @@ class _RandomAccessFileOps {
   factory _RandomAccessFileOps._(int pointer) => _SystemFile(pointer);
 }
 
-/// A file that the system knows as [fd].
+/// A file that the system knows as [fd], which a copy would close twice.
+@pragma('vm:isolate-unsendable')
 class _SystemFile implements _RandomAccessFileOps {
   int fd;
 
