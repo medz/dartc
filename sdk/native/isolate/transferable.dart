@@ -9,14 +9,16 @@ external void _copyBytes(int to, int from, int count);
 abstract final class TransferableTypedData {
   @patch
   factory TransferableTypedData.fromList(List<TypedData> list) {
+    // A list of its own, whose chunks stay the same in both passes.
+    final chunks = List.of(list, growable: false);
     var length = 0;
-    for (final data in list) {
+    for (final data in chunks) {
       length += data.lengthInBytes;
     }
     final address = _allocate(length == 0 ? 1 : length);
     if (address == 0) throw OutOfMemoryError();
     var at = address;
-    for (final data in list) {
+    for (final data in chunks) {
       _copyBytes(at, dataAddress(data), data.lengthInBytes);
       at += data.lengthInBytes;
     }
