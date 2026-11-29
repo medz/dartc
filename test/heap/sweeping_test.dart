@@ -40,6 +40,12 @@ int get _limit => _machine.load64(heap + 16);
 const _cells = (262144 - 48) ~/ 16;
 
 void main() {
+  _cellsOfTheDead();
+  _blocksAndCounts();
+}
+
+/// What sweeping gives out.
+void _cellsOfTheDead() {
   test(
     'a block gives out the cells of the dead once allocation needs them',
     () {
@@ -84,6 +90,26 @@ void main() {
     expect(_machine.load64(objects[49] + 8), 0);
   });
 
+  test('sweeping keeps cells of every size apart', () {
+    _start(collectsAlways: true);
+    final array = _root(300), kept = <int>[];
+    for (var i = 0; i < 300; i++) {
+      kept.add(_create(i % sizes.length));
+      _store(array, i, kept.last);
+    }
+    for (var i = 0; i < 300; i++) {
+      _create(i % sizes.length);
+    }
+    final made = {for (var i = 0; i < 300; i++) _create(i % sizes.length)};
+    expect(made.intersection(kept.toSet()), isEmpty);
+    for (final (i, object) in kept.indexed) {
+      expect(_machine.load32(object), i % sizes.length);
+    }
+  });
+}
+
+/// Blocks given back to the system, and what collections count.
+void _blocksAndCounts() {
   test('blocks where nothing was kept are given back before sweeping', () {
     _start();
     final before = _machine.mapped;
@@ -121,22 +147,5 @@ void main() {
     _store(array, 0, _create(2));
     collect();
     expect(_limit, limit);
-  });
-
-  test('sweeping keeps cells of every size apart', () {
-    _start(collectsAlways: true);
-    final array = _root(300), kept = <int>[];
-    for (var i = 0; i < 300; i++) {
-      kept.add(_create(i % sizes.length));
-      _store(array, i, kept.last);
-    }
-    for (var i = 0; i < 300; i++) {
-      _create(i % sizes.length);
-    }
-    final made = {for (var i = 0; i < 300; i++) _create(i % sizes.length)};
-    expect(made.intersection(kept.toSet()), isEmpty);
-    for (final (i, object) in kept.indexed) {
-      expect(_machine.load32(object), i % sizes.length);
-    }
   });
 }
