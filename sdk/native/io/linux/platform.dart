@@ -1,3 +1,5 @@
+import 'dart:_internal' show isFirstIsolate;
+
 @Native<Int32 Function(Int64)>(symbol: 'uname')
 external int _systemNames(int result);
 
@@ -89,6 +91,12 @@ void _signalSet(int signal) {
 /// A file that is ready when [signal] comes, which then does nothing else.
 _SignalRegistration? _signalFile(int signal) {
   const block = 0, unblock = 1, closeOnExec = 0x80000;
+  // Other threads block all signals, and that of the first isolate would not.
+  if (!isFirstIsolate) {
+    throw UnsupportedError(
+      'Watching signals in isolates other than the first is not supported yet.',
+    );
+  }
   final previous = _buffer + 128;
   _signalSet(signal);
   if (_maskSignals(block, _buffer, previous) < 0) return null;

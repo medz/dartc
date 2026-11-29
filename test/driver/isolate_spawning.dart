@@ -187,4 +187,23 @@ void main() async {
   }
 }
 ''',
+  'signals while other isolates wait': r'''
+import 'dart:io';
+import 'dart:isolate';
+
+void work(SendPort ready) {
+  ready.send(null);
+  // It waits for good, with all signals blocked.
+  ReceivePort();
+}
+
+void main() async {
+  final ready = ReceivePort();
+  await Isolate.spawn(work, ready.sendPort);
+  await ready.first;
+  final signal = ProcessSignal.sigusr1.watch().first;
+  Process.killPid(pid, ProcessSignal.sigusr1);
+  print(await signal);
+}
+''',
 };
