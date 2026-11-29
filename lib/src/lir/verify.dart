@@ -30,10 +30,16 @@ void verifyModule(LirModule module) {
     if (!names.add(name)) throw LirError('Duplicate symbol: $name');
   }
   final objects = {for (final object in module.statics) object.name};
+  // Each isolate has its own copy of what is isolated, so no address of one
+  // copy can be stored.
+  final shared = {
+    for (final object in module.statics)
+      if (!object.isolated) object.name,
+  };
   for (final LirStatic(:name, :bytes, :references) in module.statics) {
     references.forEach((offset, target) {
       Never fail(String message) => throw LirError('$name: $message');
-      if (!objects.contains(target)) fail('unknown object $target');
+      if (!shared.contains(target)) fail('unknown shared object $target');
       if (offset < 0 || offset % 8 != 0 || offset + 8 > bytes.length) {
         fail('no reference fits at $offset');
       }

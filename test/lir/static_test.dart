@@ -128,7 +128,7 @@ void main() {
         ],
       );
     });
-    rejects('a: unknown object b', () {
+    rejects('a: unknown shared object b', () {
       return _module(
         nothing,
         statics: [
@@ -136,13 +136,22 @@ void main() {
         ],
       );
     });
-    rejects('a: unknown object d', () {
+    rejects('a: unknown shared object d', () {
       return _module(
         nothing,
         statics: [
           LirStatic('a', _words([0, 0]), references: {8: 'd'}),
         ],
         data: [LirData('d', [])],
+      );
+    });
+    rejects('a: unknown shared object i', () {
+      return _module(
+        nothing,
+        statics: [
+          LirStatic('a', _words([0, 0]), references: {8: 'i'}),
+          LirStatic('i', _words([0]), isolated: true),
+        ],
       );
     });
     for (final offset in [4, 9, 16, -8]) {
