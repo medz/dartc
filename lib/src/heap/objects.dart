@@ -85,6 +85,10 @@ external int isolateEntry();
 /// Runs what is left to do of the isolate, until there is nothing to wait for.
 external void runEvents();
 
+/// Ends what the isolate waits for, as when nothing is left, also after an
+/// error.
+external void endEvents();
+
 /// Has functions of C called after collections.
 external void usesNativeFinalizers();
 

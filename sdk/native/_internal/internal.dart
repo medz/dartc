@@ -108,6 +108,22 @@ void writeText(int file, String text, bool isLine) {
 @patch
 void printToConsole(String line) => writeText(1, line, true);
 
+/// Reports what ends an isolate, and where it was thrown.
+void reportUncaught(Object error, Object trace) {
+  writeText(2, 'Unhandled exception:', true);
+  writeText(2, _describe(error), true);
+  writeText(2, trace.toString(), false);
+}
+
+/// The text of [error], also when its `toString` throws.
+String _describe(Object error) {
+  try {
+    return error.toString();
+  } catch (_) {
+    return '<Received error while converting exception to string>';
+  }
+}
+
 void Function(String)? _zonePrint;
 
 @patch

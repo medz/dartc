@@ -86,7 +86,7 @@ final class OperationTranslator(
       case 'usesNativeFinalizers':
         _scope.addNativeFinalizers();
         return null;
-      case 'currentUri':
+      case 'currentUri' || 'endEvents':
         return _builder.call(HirCall(_scope.runtime(name), const []));
       case 'exit':
         _builder.end(HirExit(argument(0, .integer)));

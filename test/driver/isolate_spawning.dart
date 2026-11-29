@@ -108,15 +108,14 @@ void main() async {
 }
 ''',
   'the code that the process ends with': r'''
-import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 
 void work(SendPort done) {
   exitCode = 42;
   done.send(null);
-  // The process ends with the first isolate.
-  Timer(const Duration(milliseconds: 200), () => print('late'));
+  // The process ends with the first isolate, though this one waits.
+  ReceivePort();
 }
 
 void main() async {
@@ -161,6 +160,31 @@ void main() async {
   }, [port.sendPort, map]);
   print(await messages.first);
   port.close();
+}
+''',
+  'isolates that cannot start': r'''
+import 'dart:isolate';
+
+var isMain = false;
+
+class Key {
+  int get hashCode => isMain ? 1 : throw 'not here';
+  bool operator ==(Object other) => other is Key;
+}
+
+void main() async {
+  isMain = true;
+  final port = ReceivePort();
+  final parent = Isolate.current;
+  await Isolate.spawn((List message) {
+    (message[0] as SendPort).send((message[1] as Isolate).debugName);
+  }, [port.sendPort, parent]);
+  print(await port.first);
+  try {
+    await Isolate.spawn((Map map) => print(map.length), {Key(): 1});
+  } on IsolateSpawnException catch (error) {
+    print(error);
+  }
 }
 ''',
 };

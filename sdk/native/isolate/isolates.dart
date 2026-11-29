@@ -50,7 +50,7 @@ final class Isolate {
     }
     final ready = RawReceivePort(null, 'Isolate.spawn ready');
     try {
-      _spawn(ready.sendPort, entryPoint, message, debugName);
+      _spawn(ready.sendPort as _SendPortImpl, entryPoint, message, debugName);
       return await _spawnCommon(ready);
     } catch (error) {
       ready.close();

@@ -2,7 +2,7 @@
 import 'dart:_heap/objects.dart' show isSubclassOfError, throwWith;
 import 'dart:_heap/type_objects.dart' show RuntimeType, TypeList;
 import 'dart:_heap/types.dart' show isSubtype, objectTypeName, typeName;
-import 'dart:_internal' show LateError, writeText;
+import 'dart:_internal' show LateError, reportUncaught;
 
 Never _throwDivisionByZero() => throw const IntegerDivisionByZeroException();
 
@@ -145,8 +145,5 @@ class Error {
 }
 
 /// Reports what ends the program, and where it was thrown.
-void _reportUncaught(Object error, Object trace) {
-  writeText(2, 'Unhandled exception:', true);
-  writeText(2, error.toString(), true);
-  writeText(2, trace.toString(), false);
-}
+void _reportUncaught(Object error, Object trace) =>
+    reportUncaught(error, trace);

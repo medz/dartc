@@ -53,10 +53,15 @@ const _messageBytes = 24;
 /// happened.
 const _pollBytes = 8, _pollIn = 1;
 
-/// Makes an inbox that is open, whose isolate is woken through a pipe.
-int _newInbox() {
-  final inbox = _allocate(_inboxBytes);
-  if (inbox == 0 || _pipe(inbox + _reading) != 0) throw OutOfMemoryError();
+/// Makes an inbox that is open, for the isolate [name], which is woken through
+/// a pipe.
+int _newInbox(String name) {
+  final copy = _encode(name), inbox = _allocate(_inboxBytes);
+  if (inbox == 0 || _pipe(inbox + _reading) != 0) {
+    _freeCopy(copy);
+    _free(inbox);
+    throw OutOfMemoryError();
+  }
   // The pipe gives two 32-bit numbers.
   final files = load64(inbox + _reading);
   store64(inbox + _reading, files & 0xffffffff);
@@ -64,7 +69,7 @@ int _newInbox() {
   store64(inbox + _first, 0);
   store64(inbox + _last, 0);
   store64(inbox + _state, _isOpen);
-  store64(inbox + _name, 0);
+  store64(inbox + _name, copy);
   _initLock(inbox, 0);
   return inbox;
 }
@@ -75,11 +80,13 @@ int _givenInbox = 0;
 /// The name of the isolate of [inbox], while it is running.
 String? _nameOf(int inbox) {
   _lock(inbox);
-  final name = load64(inbox + _name);
-  final isOpen = load64(inbox + _state) & _isOpen != 0;
-  final result = isOpen && name != 0 ? _decode(name, frees: false) : null;
-  _unlock(inbox);
-  return result as String?;
+  try {
+    final name = load64(inbox + _name);
+    final isOpen = load64(inbox + _state) & _isOpen != 0;
+    return isOpen && name != 0 ? _decode(name, frees: false) as String : null;
+  } finally {
+    _unlock(inbox);
+  }
 }
 
 /// Lets [inbox] take no more messages, and frees those it has. Its memory is
@@ -134,7 +141,7 @@ final class _Arrived(final int number, final int port, final int data);
 /// The messages of this isolate, and its ports.
 final class _Inbox implements EventSource {
   static final _Inbox current = _Inbox(
-    _givenInbox != 0 ? _givenInbox : _newInbox(),
+    _givenInbox != 0 ? _givenInbox : _newInbox(_isolateName),
   );
 
   /// Where its messages come in.
