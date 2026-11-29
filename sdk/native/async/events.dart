@@ -190,9 +190,14 @@ class _EventTimer implements Timer {
     if (EventOrder.firstMessage() < first) return true;
     final pending = <_EventTimer>[];
     if (first == _dueNumber) {
-      // Those that were due can be canceled since.
+      // Those that were due can be canceled since, and those after the first
+      // immediate one wait for it.
       _dueNumber = -1;
-      while (_waiting.isNotEmpty && _waiting.first._wakeup <= now) {
+      final immediate = _immediate.firstOrNull;
+      while (_waiting.isNotEmpty &&
+          (immediate == null
+              ? _waiting.first._wakeup <= now
+              : _waiting.first._isBefore(immediate))) {
         pending.add(_waiting.removeAt(0));
       }
     } else {

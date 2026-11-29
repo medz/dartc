@@ -178,6 +178,26 @@ void main() {
   while (watch.elapsedMilliseconds < 20) {}
 }
 ''',
+  'timers due before an immediate one': r'''
+import 'dart:async';
+
+void wait(int milliseconds) {
+  final watch = Stopwatch()..start();
+  while (watch.elapsedMilliseconds < milliseconds) {}
+}
+
+void main() {
+  Timer(const Duration(milliseconds: 1), () => print('first'));
+  wait(5);
+  late final Timer last;
+  Timer.run(() {
+    print('immediate');
+    last.cancel();
+  });
+  last = Timer(const Duration(milliseconds: 1), () => print('last'));
+  wait(5);
+}
+''',
   'receive ports as streams': r'''
 import 'dart:async';
 import 'dart:isolate';
