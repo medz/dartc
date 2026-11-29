@@ -114,9 +114,9 @@ final class HirMachineState(final HirModule _module) {
         return (_mapped += number(0) + 4096) - number(0);
       case .outputBuffer:
         return 4096;
-      case .arguments:
-        // Nothing is stored there, so there are none.
-        return 16;
+      case .processData:
+        // No arguments are stored there, so there are none.
+        return 32;
       case .nativeFrame:
         return 24;
       case .sourcePlaces:
@@ -127,7 +127,9 @@ final class HirMachineState(final HirModule _module) {
           .callbacks ||
           .callbackInfo ||
           .takePosted ||
-          .waitPosted:
+          .waitPosted ||
+          .newIsolate ||
+          .isolateEntry:
         throw UnsupportedError('Calls of C functions.');
       case .write:
         (number(0) == 1 ? _output : _errors).add(_read(number(1), number(2)));

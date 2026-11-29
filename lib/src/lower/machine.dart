@@ -3,6 +3,7 @@ import 'package:dartc/lir.dart';
 
 import 'dispatch.dart';
 import 'callbacks.dart';
+import 'isolates.dart';
 import 'output.dart';
 import 'statics.dart';
 import 'system.dart';
@@ -17,8 +18,8 @@ final class MachineLowering(
   /// Whether the program writes to files.
   bool writesOutput = false;
 
-  /// Whether it uses the arguments at [argumentsSymbol].
-  bool usesArguments = false;
+  /// Whether it uses what the process has at [processSymbol].
+  bool usesProcess = false;
 
   /// Whether it uses the word at [nativeFrameSymbol].
   bool keepsNativeFrame = false;
@@ -99,6 +100,10 @@ final class MachineLowering(
       return null;
     }
     switch (op) {
+      case .newIsolate:
+        return block.add(Call(newIsolateSymbol, LirSignature([], .i64), []));
+      case .isolateEntry:
+        return symbol(isolateEntrySymbol);
       case .takePosted || .waitPosted || .callBlock || .callNative:
         return _callC(block, op, arguments);
       case .mapMemory:
@@ -123,9 +128,9 @@ final class MachineLowering(
       case .parseDouble:
         final none = block.add(Convert(.intToPtr, number(0)));
         return block.add(callSystem('strtod', [address(), none]));
-      case .arguments:
-        usesArguments = true;
-        return symbol(argumentsSymbol);
+      case .processData:
+        usesProcess = true;
+        return symbol(processSymbol);
       case .realTime || .steadyTime || .localTime || .randomBits || .pause:
         return _system(block, op, arguments);
       case .classNumber:

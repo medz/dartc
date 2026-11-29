@@ -109,8 +109,11 @@ const _eInvalid = 22;
 
 const _bufferBytes = 4096;
 
-/// Memory for what is needed only until the next call.
-final int _buffer = _allocateBytes(_bufferBytes);
+/// Memory for what is needed only until the next call, in the heap of the
+/// isolate so that it goes with it.
+final Uint8List _scratch = Uint8List(_bufferBytes);
+
+int get _buffer => dataAddress(_scratch);
 
 int get _errno => load32(_errorAddress());
 

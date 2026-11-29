@@ -39,6 +39,11 @@ void _registerEvents(EventSource source) => _outside.add(source);
 void _runEventLoop() {
   _runImmediate();
   while (_runOutside() || _EventTimer._runNext() || _waitOutside()) {}
+  _endEvents();
+}
+
+/// Lets each source end what it has, such as native finalizers.
+void _endEvents() {
   for (final source in _outside) {
     source.end();
   }

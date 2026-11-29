@@ -1,9 +1,9 @@
 import 'dart:_heap/machine.dart' show load64, load8;
-import 'dart:_heap/objects.dart' show arguments;
+import 'dart:_heap/objects.dart' show processData;
 
 /// The arguments of the program.
 List<String> _mainArguments() {
-  final at = arguments();
+  final at = processData();
   final count = load64(at) - 1;
   // The first one is the name of the program.
   final first = load64(at + 8) + 8;

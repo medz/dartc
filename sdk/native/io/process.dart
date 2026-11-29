@@ -1,12 +1,15 @@
-import 'dart:_heap/objects.dart' as heap show exit, pause;
+import 'dart:_heap/machine.dart' show load64, store64;
+import 'dart:_heap/objects.dart' as heap show exit, pause, processData;
+import 'dart:_internal' show isFirstIsolate;
 
 @Native<Int32 Function()>(symbol: 'getpid')
 external int _processNumber();
 
-int _codeAtEnd = 0;
+/// Where the code that the program ends with is, which all isolates share.
+int get _codeAtEnd => heap.processData() + 16;
 
 /// The code that the program ends with.
-int _exitCode() => _codeAtEnd;
+int _exitCode() => load64(_codeAtEnd);
 
 /// The directory that paths start at.
 Uri _currentUri() => _uriBaseClosure();
@@ -18,11 +21,11 @@ class _ProcessUtils {
 
   @patch
   static void _setExitCode(int status) {
-    _codeAtEnd = status;
+    store64(_codeAtEnd, status);
   }
 
   @patch
-  static int _getExitCode() => _codeAtEnd;
+  static int _getExitCode() => load64(_codeAtEnd);
 
   @patch
   static void _sleep(int millis) {
@@ -48,6 +51,13 @@ class _ProcessUtils {
     ];
     if (!watched.contains(signal)) {
       throw SignalException('Listening for signal $signal is not supported');
+    }
+    // Signals come to the thread of the first isolate only, and what was there
+    // before watching is restored for the whole process.
+    if (!isFirstIsolate) {
+      throw UnsupportedError(
+        'Watching signals in isolates other than the first is not supported yet.',
+      );
     }
     return (_watches[signal.signalNumber] ??= _SignalWatch(signal)).stream;
   }

@@ -108,6 +108,24 @@ void writeText(int file, String text, bool isLine) {
 @patch
 void printToConsole(String line) => writeText(1, line, true);
 
+/// Reports what ends an isolate, and where it was thrown.
+void reportUncaught(Object error, Object trace) {
+  writeText(2, 'Unhandled exception:', true);
+  writeText(2, _describe(error, 'exception'), true);
+  // Unless it is empty, it ends with one newline, as officially.
+  final text = _describe(trace, 'stack trace');
+  writeText(2, text, text.isNotEmpty && !text.endsWith('\n'));
+}
+
+/// The text of [value], a [what], also when its `toString` throws.
+String _describe(Object value, String what) {
+  try {
+    return value.toString();
+  } catch (_) {
+    return '<Received error while converting $what to string>';
+  }
+}
+
 void Function(String)? _zonePrint;
 
 @patch
@@ -136,6 +154,9 @@ abstract interface class EventSource {
   /// Does what is done when the program ends.
   void end();
 }
+
+/// Whether the isolate that runs is the first one, which runs `main`.
+bool isFirstIsolate = true;
 
 /// Numbers timers that wait for no time and messages to ports of the isolate,
 /// which the official runtime handles in the order in which they come.
