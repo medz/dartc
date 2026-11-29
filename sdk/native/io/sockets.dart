@@ -1,6 +1,7 @@
 // Sockets: what the official `_NativeSocket` asks of the system, and the event
 // handler that tells it what happens, on the program's event loop.
 import 'dart:_heap/machine.dart' show load16, load32, store16, store32, store8;
+import 'dart:_internal' show isFirstIsolate;
 import 'dart:ffi' show Int32, Int64, Native;
 
 @Native<Int32 Function(Int32, Int32, Int32)>(symbol: 'socket')
@@ -384,6 +385,13 @@ base class _NativeSocket {
     bool shared,
     _Namespace namespace,
   ) {
+    // Only this isolate knows where it listens.
+    if (shared && !isFirstIsolate) {
+      throw UnsupportedError(
+        'Shared Unix domain sockets in isolates other than the first are not '
+        'supported yet.',
+      );
+    }
     // As officially, shared binds of one path listen with one socket.
     if (_unixListening[addr] case (final file, final other, final users)) {
       if (!shared || !other) {
