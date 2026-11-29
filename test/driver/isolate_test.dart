@@ -151,9 +151,12 @@ import 'dart:async';
 import 'dart:isolate';
 
 void ticker(SendPort port) {
+  // Ticks can be missed, which callbacks are not.
+  var calls = 0;
   Timer.periodic(Duration(milliseconds: 10), (timer) {
-    if (timer.tick < 3) throw StateError('tick ${timer.tick}');
-    port.send('tick ${timer.tick}');
+    calls++;
+    if (calls < 3) throw StateError('tick $calls');
+    port.send('tick $calls');
     timer.cancel();
   });
 }
