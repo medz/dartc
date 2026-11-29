@@ -123,8 +123,8 @@ List<LirData> _data(
     LirData(nativeFrameSymbol, List.filled(8, 0), isolated: true),
   if (machine.callsNative)
     LirData(callBlockSymbol, List.filled(CallBlock.size, 0), isolated: true),
-  if (machine.usesArguments)
-    LirData(argumentsSymbol, List.filled(argumentsBytes, 0), writable: true),
+  if (machine.usesProcess)
+    LirData(processSymbol, List.filled(processBytes, 0), writable: true),
   if (module.allocate != null) statics.classTable(),
 ];
 
@@ -157,13 +157,13 @@ LirFunction _startFunction(
   SystemCalls system,
 ) {
   final start = LirBlock([
-    if (machine.usesArguments) ...const [LirType.i64, LirType.ptr],
+    if (machine.usesProcess) ...const [LirType.i64, LirType.ptr],
   ]);
   final done = LirBlock();
   final blocks = [start, done];
-  if (machine.usesArguments) {
+  if (machine.usesProcess) {
     final [count, address] = start.parameters;
-    final place = start.add(SymbolAddress(argumentsSymbol));
+    final place = start.add(SymbolAddress(processSymbol));
     start
       ..add(Store(.i64, place, count))
       ..add(Store(.ptr, place, address, offset: 8));

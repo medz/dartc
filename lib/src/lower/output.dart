@@ -17,9 +17,10 @@ const bufferBytes = 4096;
 const callBlockSymbol = '.callBlock';
 final callNativeSignature = LirSignature([.ptr]);
 
-/// Where the number of the program's arguments is, then their address.
-const argumentsSymbol = '.arguments';
-const argumentsBytes = 16;
+/// What the process has once: the number of its arguments, their address, and
+/// the code that it ends with.
+const processSymbol = '.process';
+const processBytes = 24;
 
 /// Prepares output at the start of the program.
 ///

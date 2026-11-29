@@ -46,8 +46,9 @@ enum HirMachineOp(final List<HirType> parameters, final HirType? result) {
   nativeFrame([], .integer),
   outputBuffer([], .integer),
 
-  /// Where the number of the program's arguments is, then the address of those.
-  arguments([], .integer),
+  /// Where what the process has once is: the number of its arguments, their
+  /// address, and the code that it ends with.
+  processData([], .integer),
   write([.integer, .integer, .integer], null),
   formatDouble([.float, .integer, .integer], null),
   parseDouble([.integer], .float),

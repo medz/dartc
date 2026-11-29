@@ -114,9 +114,9 @@ final class HirMachineState(final HirModule _module) {
         return (_mapped += number(0) + 4096) - number(0);
       case .outputBuffer:
         return 4096;
-      case .arguments:
-        // Nothing is stored there, so there are none.
-        return 16;
+      case .processData:
+        // No arguments are stored there, so there are none.
+        return 32;
       case .nativeFrame:
         return 24;
       case .sourcePlaces:

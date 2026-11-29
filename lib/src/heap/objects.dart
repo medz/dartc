@@ -112,9 +112,10 @@ external void localTime(int address);
 /// 32 random bits.
 external int randomBits();
 
-/// Where the number of the program's arguments is, then the address of those,
-/// which are addresses of bytes that a 0 ends.
-external int arguments();
+/// Where what the process has once is, which all its isolates share: the
+/// number of its arguments, the address of those, which are addresses of bytes
+/// that a 0 ends, and the code that it ends with.
+external int processData();
 
 /// Waits for [microseconds].
 external void pause(int microseconds);

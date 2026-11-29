@@ -1,4 +1,4 @@
-import 'dart:_heap/objects.dart' show arguments;
+import 'dart:_heap/objects.dart' show processData;
 
 @Native<Int64 Function(Int32)>(symbol: 'sysconf')
 external int _systemNumber(int name);
@@ -25,7 +25,7 @@ class _Platform {
       _hostName(_buffer, _bufferBytes) < 0 ? _failure() : _textAt(_buffer);
 
   @patch
-  static _executable() => _textAt(load64(load64(arguments() + 8)));
+  static _executable() => _textAt(load64(load64(processData() + 8)));
 
   @patch
   static _resolvedExecutable() {

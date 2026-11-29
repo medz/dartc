@@ -1,7 +1,7 @@
 // Functions of C that programs make.
 import 'dart:_heap/machine.dart' show load64, store64;
 import 'dart:_heap/objects.dart'
-    show callbackInfo, callbacks, registerEvents, takePosted, waitPosted;
+    show callbackInfo, callbacks, pause, registerEvents, takePosted, waitPosted;
 import 'dart:_internal' show EventSource, isFirstIsolate;
 
 /// Does what such a function does, given where the block of the call is, and
@@ -94,9 +94,19 @@ class _Posted implements EventSource {
 final _Posted _posted = _registerPosted();
 
 _Posted _registerPosted() {
-  final source = _Posted();
+  final source = isFirstIsolate ? _Posted() : _Elsewhere();
   registerEvents(source);
   return source;
+}
+
+/// What other isolates have of [_Posted]: calls from C reach the first isolate
+/// only, so they neither take nor wait for those.
+final class _Elsewhere extends _Posted {
+  @override
+  int get happened => 0;
+
+  @override
+  void wait(int microseconds) => pause(microseconds);
 }
 
 /// The function [callback] of C, for `Pointer.fromFunction`.
@@ -107,23 +117,22 @@ NativeCallable<T> _localCallable<T extends Function>(
   _Callback callback,
   int stackBytes,
 ) {
+  final address = _makeCallback(callback, stackBytes, false);
   _posted.open++;
-  return _NativeCallableIsolateLocal<T>(
-    Pointer<Never>._(_makeCallback(callback, stackBytes, false)),
-  );
+  return _NativeCallableIsolateLocal<T>(Pointer<Never>._(address));
 }
 
 NativeCallable<T> _listeningCallable<T extends Function>(
   _Callback callback,
   int stackBytes,
 ) {
-  _posted.open++;
   final guarded = Zone.current.bindBinaryCallbackGuarded(callback);
   final address = _makeCallback(
     (block, stack) => guarded(block, stack),
     stackBytes,
     true,
   );
+  _posted.open++;
   return _Listener<T>(Pointer<Never>._(address));
 }
 

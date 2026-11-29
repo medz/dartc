@@ -107,6 +107,25 @@ void main() async {
   print(await port.first);
 }
 ''',
+  'the code that the process ends with': r'''
+import 'dart:async';
+import 'dart:io';
+import 'dart:isolate';
+
+void work(SendPort done) {
+  exitCode = 42;
+  done.send(null);
+  // The process ends with the first isolate.
+  Timer(const Duration(milliseconds: 200), () => print('late'));
+}
+
+void main() async {
+  final done = ReceivePort();
+  await Isolate.spawn(work, done.sendPort);
+  await done.first;
+  print('code $exitCode');
+}
+''',
   'what isolates are given': r'''
 import 'dart:isolate';
 
