@@ -123,7 +123,10 @@ abstract base class Worklist() {
   void local(HirFunction function);
 
   /// Notes what declares functions, and why the rest of [module] is there.
-  void finish(HirModule module, Iterable<(Element, HirFunction?)> declared);
+  void finish(
+    HirModule module,
+    Iterable<(Element, HirFunction?)> Function() declared,
+  );
 }
 
 final class _Silent() extends Worklist {
@@ -151,7 +154,10 @@ final class _Silent() extends Worklist {
   void local(HirFunction function) {}
 
   @override
-  void finish(HirModule module, Iterable<(Element, HirFunction?)> declared) {}
+  void finish(
+    HirModule module,
+    Iterable<(Element, HirFunction?)> Function() declared,
+  ) {}
 }
 
 final class _Recording(
@@ -241,8 +247,11 @@ final class _Recording(
   void local(HirFunction function) => _reasons._locals.add(function);
 
   @override
-  void finish(HirModule module, Iterable<(Element, HirFunction?)> declared) {
-    for (final (element, function) in declared) {
+  void finish(
+    HirModule module,
+    Iterable<(Element, HirFunction?)> Function() declared,
+  ) {
+    for (final (element, function) in declared()) {
       if (function != null) _reasons._owners[function] = element;
     }
     final reasons = _reasons._reasons;

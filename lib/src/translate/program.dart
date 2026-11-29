@@ -197,11 +197,10 @@ final class ProgramTranslator(
       exports: exports,
       eventLoop: _needs.eventLoop,
     );
-    _work.finish(module, [
-      ..._functions.declared,
-      ..._fields.declared,
-      ..._globals.declared,
-    ]);
+    _work.finish(
+      module,
+      () => [..._functions.declared, ..._fields.declared, ..._globals.declared],
+    );
     return module;
   }
 

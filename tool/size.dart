@@ -18,12 +18,21 @@ Future<void> main(List<String> arguments) async {
       if (!argument.startsWith('--top=')) argument,
   ];
   final count = top.isEmpty ? 30 : int.tryParse(top.last.substring(6));
-  if (rest.isEmpty || rest.length > 2 || count == null) {
+  final target = hostTarget;
+  if (rest.isEmpty || rest.length > 2 || count == null || count < 0) {
     stderr.writeln(_usage);
     exitCode = 64;
     return;
   }
-  final sizes = await measureProgram(rest.first);
+  if (target == null) {
+    stderr.writeln('This machine is not one that dartc compiles for.');
+    exitCode = 64;
+    return;
+  }
+  final sizes = await measureProgram(
+    rest.first,
+    CompileOptions(target: target),
+  );
   if (rest case [_, final name]) {
     _why(sizes, name);
   } else {
