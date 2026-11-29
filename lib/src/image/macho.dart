@@ -167,31 +167,7 @@ Uint8List _link(
     layout.dataConstOffset,
   );
   final base = kind is MachoExecutable ? _base : 0;
-  final exported = {
-    for (final MapEntry(key: name, value: function) in code.exports.entries)
-      '_$name': symbols[function]!,
-  };
-  final local = [
-    if (namesFunctions)
-      for (final name in code.functionNames)
-        (
-          name: name,
-          section: 1,
-          address: base + symbols[name]!,
-          isExternal: false,
-        ),
-  ];
-  final links = LinkTables(
-    contents.table,
-    exportTable(exported),
-    encodeSymbols([
-      ...local,
-      for (final MapEntry(key: name, value: address) in exported.entries)
-        (name: name, section: 1, address: base + address, isExternal: true),
-    ]),
-    local.length + exported.length,
-    localCount: local.length,
-  );
+  final links = _linkTables(contents, code, base, namesFunctions);
   final signatureOffset = layout.linkOffset + align16(links.bytes.length);
   final body = ByteWriter(.little)
     ..bytes(contents.text)
@@ -235,4 +211,40 @@ Uint8List _link(
     isMain: kind is MachoExecutable,
   );
   return Uint8List.fromList([...file, ...signature]);
+}
+
+/// The tables that the dynamic linker and other tools read: what is exported,
+/// and the names of functions [namesFunctions] if so.
+LinkTables _linkTables(
+  _Contents contents,
+  EmittedCode code,
+  int base,
+  bool namesFunctions,
+) {
+  final symbols = contents.symbols;
+  final exported = {
+    for (final MapEntry(key: name, value: function) in code.exports.entries)
+      '_$name': symbols[function]!,
+  };
+  final local = [
+    if (namesFunctions)
+      for (final name in code.functionNames)
+        (
+          name: name,
+          section: 1,
+          address: base + symbols[name]!,
+          isExternal: false,
+        ),
+  ];
+  return LinkTables(
+    contents.table,
+    exportTable(exported),
+    encodeSymbols([
+      ...local,
+      for (final MapEntry(key: name, value: address) in exported.entries)
+        (name: name, section: 1, address: base + address, isExternal: true),
+    ]),
+    local.length + exported.length,
+    localCount: local.length,
+  );
 }
