@@ -70,8 +70,13 @@ bool _runOutside() {
   }
   var isAny = false;
   for (var i = 0; i < _outside.length; i++) {
-    // What happens meanwhile comes after the timers.
-    for (var rest = _outside[i].happened; rest > 0; rest--) {
+    // What happens meanwhile comes after the timers, and nothing but control
+    // messages once a control message pauses the isolate.
+    for (
+      var rest = _outside[i].happened;
+      rest > 0 && !EventOrder.isPaused;
+      rest--
+    ) {
       if (!_outside[i].runOne()) break;
       isAny = true;
       _runImmediate();

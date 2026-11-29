@@ -18,8 +18,9 @@ final List<(SendPort, Object?)> _exitListeners = [];
 /// Those that are told of errors that nothing catches here.
 final List<SendPort> _errorListeners = [];
 
-/// The capabilities that resume this isolate, while it is paused.
-final List<Capability> _pauses = [];
+/// The capabilities that resume this isolate, while it is paused. Pausing
+/// again with one of them needs no more resuming.
+final Set<Capability> _pauses = {};
 
 /// The frame of the function that runs this isolate, if it is not the first.
 int _spawnedFrame = 0;
@@ -50,9 +51,14 @@ void _handleControl(Object? message) {
       } else {
         _Inbox.current.beforeNext(() => port.send(answer));
       }
-    case [_killMessage, final terminate, _]
+    case [_killMessage, final terminate, final int priority]
         when terminate == current.terminateCapability:
-      _terminate('Isolate.kill');
+      if (priority == Isolate.immediate) {
+        _terminate('Isolate.kill');
+      } else {
+        // What was to be done before the next message is done first.
+        _Inbox.current.beforeNext(() => _terminate('Isolate.kill'));
+      }
     case [_addExitMessage, final SendPort port, final response]:
       _exitListeners
         ..removeWhere((listener) => listener.$1 == port)

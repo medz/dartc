@@ -148,6 +148,37 @@ void main() async {
   print('after kill');
 }
 ''',
+  'pausing twice, and killing after a ping': r'''
+import 'dart:isolate';
+
+void work(Object? _) => ReceivePort();
+
+void main() async {
+  final events = ReceivePort();
+  final isolate = await Isolate.spawn(
+    work,
+    null,
+    paused: true,
+    onExit: events.sendPort,
+  );
+  // A capability that pauses it twice needs one resume.
+  final again = Capability();
+  isolate.pause(again);
+  isolate.pause(again);
+  isolate.resume(isolate.pauseCapability!);
+  isolate.ping(events.sendPort, response: 'pinged', priority: Isolate.beforeNextEvent);
+  isolate.kill();
+  final waiting = Future.delayed(const Duration(milliseconds: 300), () {
+    print('still paused');
+    isolate.resume(again);
+  });
+  await waiting;
+  await for (final event in events) {
+    print(event ?? 'exited');
+    if (event == null) events.close();
+  }
+}
+''',
 };
 
 /// A program whose isolate ends with an error that nothing listens for.
