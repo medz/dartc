@@ -252,17 +252,19 @@ final class _ElfImage(
     for (final name in _sections) {
       sectionNames[name];
     }
+    // Tables that are not loaded, each with the alignment of its entries.
     final unloaded = {
       if (namesFunctions) ...{
-        '.symtab': _toolSymbols.symbols,
-        '.strtab': _toolSymbols.names,
+        '.symtab': (_toolSymbols.symbols, 8),
+        '.strtab': (_toolSymbols.names, 1),
       },
-      '.shstrtab': sectionNames.finish(),
+      '.shstrtab': (sectionNames.finish(), 1),
     };
     final parts = <String, ElfPart>{};
     var at = layout['data'].end;
-    unloaded.forEach((name, bytes) {
-      at = (at + 7) ~/ 8 * 8;
+    unloaded.forEach((name, table) {
+      final (bytes, alignment) = table;
+      at = (at + alignment - 1) ~/ alignment * alignment;
       parts[name] = ElfPart(at, 0, bytes.length);
       at += bytes.length;
     });
@@ -286,10 +288,10 @@ final class _ElfImage(
         ..zeros(layout[name].offset - out.length)
         ..bytes(bytes);
     });
-    unloaded.forEach((name, bytes) {
+    unloaded.forEach((name, table) {
       out
         ..zeros(parts[name]!.offset - out.length)
-        ..bytes(bytes);
+        ..bytes(table.$1);
     });
     out.align(8);
     _writeSections(out, sectionNames, parts);
