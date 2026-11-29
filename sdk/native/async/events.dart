@@ -37,8 +37,18 @@ void _registerEvents(EventSource source) => _outside.add(source);
 
 /// Runs all that is left, until there is nothing to wait for.
 void _runEventLoop() {
-  _runImmediate();
-  while (_runOutside() || _EventTimer._runNext() || _waitOutside()) {}
+  while (true) {
+    try {
+      _runImmediate();
+      while (EventOrder.isPaused
+          ? _runPaused()
+          : _runOutside() || _EventTimer._runNext() || _waitOutside()) {}
+      break;
+    } catch (error, trace) {
+      // Errors may not end the isolate.
+      if (!(EventOrder.uncaught?.call(error, trace) ?? false)) rethrow;
+    }
+  }
   _endEvents();
 }
 
@@ -50,19 +60,38 @@ void _endEvents() {
 }
 
 /// Handles what has happened outside, then the timers whose time has come.
-/// Returns whether there was anything outside.
+/// Returns whether there was anything outside, or the isolate is paused.
 bool _runOutside() {
   var isAny = false;
   for (var i = 0; i < _outside.length; i++) {
-    // What happens meanwhile comes after the timers.
-    for (var rest = _outside[i].happened; rest > 0; rest--) {
+    // What happens meanwhile comes after the timers, and nothing but control
+    // messages once a control message pauses the isolate.
+    for (
+      var rest = _outside[i].happened;
+      rest > 0 && !EventOrder.isPaused;
+      rest--
+    ) {
       if (!_outside[i].runOne()) break;
       isAny = true;
       _runImmediate();
     }
   }
+  // A control message that paused it is something too.
+  if (EventOrder.isPaused) return true;
   if (isAny) _EventTimer._runNext(waits: false);
   return isAny;
+}
+
+/// Handles messages to the control port while the isolate is paused, and waits
+/// for them while anything else keeps it alive. Returns whether it goes on.
+bool _runPaused() {
+  final control = EventOrder.control!;
+  control.happened;
+  if (!EventOrder.isPaused) return true;
+  final isAlive =
+      !_EventTimer._isEmpty || _outside.any((source) => source.keepsAlive);
+  if (isAlive) control.wait(-1);
+  return isAlive;
 }
 
 /// Waits for something outside, if that has to be. Returns whether it did.
@@ -169,6 +198,8 @@ class _EventTimer implements Timer {
     return _dueNumber >= 0 && _dueNumber < immediate ? _dueNumber : immediate;
   }
 
+  static bool get _isEmpty => _immediate.isEmpty && _waiting.isEmpty;
+
   bool get isActive => _callback != null;
 
   int get tick => _tick;
@@ -213,8 +244,16 @@ class _EventTimer implements Timer {
       }
       pending.add(immediate);
     }
-    for (var i = 0; i < pending.length; i++) {
-      pending[i]._run();
+    var i = 0;
+    try {
+      for (; i < pending.length; i++) {
+        pending[i]._run();
+      }
+    } finally {
+      // Those after one that threw come again.
+      for (i++; i < pending.length; i++) {
+        pending[i]._enqueue();
+      }
     }
     return true;
   }
@@ -233,11 +272,15 @@ class _EventTimer implements Timer {
       }
     }
     _tick++;
-    callback(this);
-    if (_repeats && _callback != null) {
-      _id = _count++;
-      _wakeup = _milliseconds > 0 ? _wakeup + _milliseconds : _now;
-      _enqueue();
+    try {
+      callback(this);
+    } finally {
+      // It comes again also after an error that does not end the isolate.
+      if (_repeats && _callback != null) {
+        _id = _count++;
+        _wakeup = _milliseconds > 0 ? _wakeup + _milliseconds : _now;
+        _enqueue();
+      }
     }
     _runImmediate();
   }

@@ -8,6 +8,7 @@ import 'package:test/test.dart';
 
 import '../support/compiler.dart';
 import '../support/hosts.dart';
+import 'isolate_control.dart';
 import 'isolate_ports.dart';
 import 'isolate_spawning.dart';
 
@@ -47,7 +48,10 @@ Future<void> _agrees(String source) async {
 
 void main() {
   group('dart:isolate', () {
-    ({...portPrograms, ...spawningPrograms}).forEach((name, source) {
+    ({...portPrograms, ...spawningPrograms, ...controlPrograms}).forEach((
+      name,
+      source,
+    ) {
       test(name, () => _agrees(source));
     });
     // official: sends constants, which `SendPort.send` does not except, such
@@ -66,6 +70,46 @@ void main() {
         expect(
           (await host.run(program)).output,
           'refused\nrefused\nrefused\nnot supported\n',
+        );
+      }
+    });
+
+    test('an error that nothing listens for', () async {
+      final directory = writeSources({'main.dart': uncaughtProgram});
+      final path = '${directory.path}/main.dart';
+      final program = '${directory.path}/program';
+      for (final host in Host.all) {
+        writeProgram(
+          await compileProgram(path, CompileOptions(target: host.target)),
+          program,
+        );
+        final run = await host.run(program);
+        expect(run.output, 'failing\nnull\nmain goes on\n');
+        expect(run.code, 0);
+        // The trace follows, whose text differs.
+        expect(
+          run.errors,
+          startsWith('Unhandled exception:\nBad state: boom\n#0 '),
+        );
+      }
+    });
+
+    // official: a periodic timer that throws comes no more, though it is
+    // active, where errors do not end the isolate.
+    test('a periodic timer that throws', () async {
+      final directory = writeSources({'main.dart': _periodic});
+      final program = '${directory.path}/program';
+      for (final host in Host.all) {
+        writeProgram(
+          await compileProgram(
+            '${directory.path}/main.dart',
+            CompileOptions(target: host.target),
+          ),
+          program,
+        );
+        expect(
+          (await host.run(program)).output,
+          'Bad state: tick 1\nBad state: tick 2\ntick 3\nexit null\n',
         );
       }
     });
@@ -98,6 +142,40 @@ void main() {
       print('not supported');
     }
   }
+  port.close();
+}
+''';
+
+const _periodic = r'''
+import 'dart:async';
+import 'dart:isolate';
+
+void ticker(SendPort port) {
+  // Ticks can be missed, which callbacks are not.
+  var calls = 0;
+  Timer.periodic(Duration(milliseconds: 10), (timer) {
+    calls++;
+    if (calls < 3) throw StateError('tick $calls');
+    port.send('tick $calls');
+    timer.cancel();
+  });
+}
+
+void main() async {
+  final port = ReceivePort();
+  final messages = port.asBroadcastStream();
+  await Isolate.spawn(
+    ticker,
+    port.sendPort,
+    onError: port.sendPort,
+    onExit: port.sendPort,
+    errorsAreFatal: false,
+  );
+  for (var i = 0; i < 3; i++) {
+    final message = await messages.first;
+    print(message is List ? message[0] : message);
+  }
+  print('exit ${await messages.first}');
   port.close();
 }
 ''';
