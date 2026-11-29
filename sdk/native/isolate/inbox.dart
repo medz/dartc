@@ -166,6 +166,7 @@ final class _Inbox implements EventSource {
 
   _Inbox(this.address) {
     registerEvents(this);
+    EventOrder.control = this;
     EventOrder.uncaught = _handleUncaught;
     EventOrder.firstMessage = () =>
         _arrived.isEmpty ? 0x7fffffffffffffff : _arrived.first.number;

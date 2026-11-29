@@ -182,6 +182,9 @@ abstract final class EventOrder {
   /// Whether the isolate handles nothing but messages to its control port.
   static bool isPaused = false;
 
+  /// What brings messages to the control port, once there is one.
+  static EventSource? control;
+
   /// Tells about an error that nothing caught, and returns whether the isolate
   /// goes on. `dart:isolate` sets it.
   static bool Function(Object error, StackTrace trace)? uncaught;

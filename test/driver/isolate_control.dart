@@ -179,6 +179,36 @@ void main() async {
   }
 }
 ''',
+  'an error whose text throws': r'''
+import 'dart:async';
+import 'dart:isolate';
+
+class Unprintable {
+  @override
+  String toString() => throw 'no text';
+}
+
+void thrower(SendPort port) {
+  Timer.run(() => throw Unprintable());
+  Timer(Duration(milliseconds: 20), () => port.send('survived'));
+}
+
+void main() async {
+  final port = ReceivePort();
+  final messages = port.asBroadcastStream();
+  await Isolate.spawn(
+    thrower,
+    port.sendPort,
+    onError: port.sendPort,
+    onExit: port.sendPort,
+    errorsAreFatal: false,
+  );
+  print((await messages.first as List)[0]);
+  print(await messages.first);
+  print('exit ${await messages.first}');
+  port.close();
+}
+''',
 };
 
 /// A program whose isolate ends with an error that nothing listens for.

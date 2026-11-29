@@ -38,11 +38,11 @@ void _handleControl(Object? message) {
   final current = Isolate.current;
   switch (message) {
     case [_pauseMessage, final pause, final Capability resume]
-        when pause == current.pauseCapability:
+        when current.pauseCapability == pause:
       _pauses.add(resume);
       EventOrder.isPaused = true;
     case [_resumeMessage, final pause, final Capability resume]
-        when pause == current.pauseCapability:
+        when current.pauseCapability == pause:
       _pauses.remove(resume);
       EventOrder.isPaused = _pauses.isNotEmpty;
     case [_pingMessage, final SendPort port, final int priority, final answer]:
@@ -52,7 +52,7 @@ void _handleControl(Object? message) {
         _Inbox.current.beforeNext(() => port.send(answer));
       }
     case [_killMessage, final terminate, final int priority]
-        when terminate == current.terminateCapability:
+        when current.terminateCapability == terminate:
       if (priority == Isolate.immediate) {
         _terminate('Isolate.kill');
       } else {
@@ -70,7 +70,7 @@ void _handleControl(Object? message) {
     case [_removeErrorMessage, final SendPort port]:
       _errorListeners.remove(port);
     case [_fatalMessage, final terminate, final bool isFatal]
-        when terminate == current.terminateCapability:
+        when current.terminateCapability == terminate:
       _errorsAreFatal = isFatal;
   }
 }
@@ -89,7 +89,7 @@ Never _terminate(String how) {
 /// goes on.
 bool _handleUncaught(Object error, StackTrace trace) {
   if (_errorListeners.isNotEmpty) {
-    final message = [error.toString(), trace.toString()];
+    final message = [_text(error), _text(trace)];
     for (final port in _errorListeners) {
       port.send(message);
     }
@@ -98,6 +98,15 @@ bool _handleUncaught(Object error, StackTrace trace) {
   // The official runtime ends then without telling more.
   if (isFirstIsolate && _errorListeners.isNotEmpty) exit(0);
   return false;
+}
+
+/// The text of [value], also when its `toString` throws, as officially.
+String _text(Object value) {
+  try {
+    return value.toString();
+  } catch (_) {
+    return Error.safeToString(value);
+  }
 }
 
 /// Tells about [error], which ends this isolate, unless listeners were told.

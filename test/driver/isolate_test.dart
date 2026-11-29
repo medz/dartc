@@ -93,6 +93,26 @@ void main() {
         );
       }
     });
+
+    // official: a periodic timer that throws comes no more, though it is
+    // active, where errors do not end the isolate.
+    test('a periodic timer that throws', () async {
+      final directory = writeSources({'main.dart': _periodic});
+      final program = '${directory.path}/program';
+      for (final host in Host.all) {
+        writeProgram(
+          await compileProgram(
+            '${directory.path}/main.dart',
+            CompileOptions(target: host.target),
+          ),
+          program,
+        );
+        expect(
+          (await host.run(program)).output,
+          'Bad state: tick 1\nBad state: tick 2\ntick 3\nexit null\n',
+        );
+      }
+    });
   }, skip: Host.missing);
 }
 
@@ -122,6 +142,37 @@ void main() {
       print('not supported');
     }
   }
+  port.close();
+}
+''';
+
+const _periodic = r'''
+import 'dart:async';
+import 'dart:isolate';
+
+void ticker(SendPort port) {
+  Timer.periodic(Duration(milliseconds: 10), (timer) {
+    if (timer.tick < 3) throw StateError('tick ${timer.tick}');
+    port.send('tick ${timer.tick}');
+    timer.cancel();
+  });
+}
+
+void main() async {
+  final port = ReceivePort();
+  final messages = port.asBroadcastStream();
+  await Isolate.spawn(
+    ticker,
+    port.sendPort,
+    onError: port.sendPort,
+    onExit: port.sendPort,
+    errorsAreFatal: false,
+  );
+  for (var i = 0; i < 3; i++) {
+    final message = await messages.first;
+    print(message is List ? message[0] : message);
+  }
+  print('exit ${await messages.first}');
   port.close();
 }
 ''';
