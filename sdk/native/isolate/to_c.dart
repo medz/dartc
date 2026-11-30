@@ -22,15 +22,9 @@ const _nativeInbox = 1;
 const _copySize = 72, _copiesBytes = 16;
 
 /// Gives [data], copies of a message that [_ToC] made, to the handler of the
-/// native port [port], whose inbox is [inbox], if C can still post to it.
-/// Gives whether it did.
-bool _sendToNative(int port, int inbox, int data) {
-  // Made before the locks are held, so that failing leaves them free.
-  final entry = _allocate(_messageBytes);
-  if (entry == 0) {
-    _freeCopiesForC(data);
-    throw OutOfMemoryError();
-  }
+/// native port [port], whose inbox is [inbox], if C can still post to it, in
+/// [entry], which was made before the locks are held. Gives whether it did.
+bool _sendToNative(int port, int inbox, int data, int entry) {
   final ports = nativePorts();
   _lock(ports);
   if (_inboxOf(port) != inbox) {

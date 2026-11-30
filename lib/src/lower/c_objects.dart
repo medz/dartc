@@ -286,7 +286,9 @@ LirFunction _checkCObject() {
     );
   });
   code.leaveIf(code.compare(.eq, kind, code.number(_array)), (code) {
-    code.block.end(Return(_hasLength(code, object, 8)));
+    // As many elements as the official runtime takes, of 8 bytes each.
+    final most = code.number(_smiMax >> 3);
+    code.block.end(Return(_hasLength(code, object, 8, most)));
   });
   final isData = code.binary(
     .or,
@@ -305,7 +307,11 @@ LirFunction _checkCObject() {
       code.compare(.le, type, code.number(14)),
     );
     code.returnIf(code.compare(.eq, isType, zero), zero);
-    code.block.end(Return(_hasLength(code, object, 16)));
+    final shift = code.add(
+      Load(.u8, code.add(SymbolAddress(_shiftsSymbol)), index: type),
+    );
+    final most = code.binary(.shr, code.number(_smiMax), shift);
+    code.block.end(Return(_hasLength(code, object, 16, most)));
   });
   // Send ports, capabilities and native pointers.
   final isOther = code.binary(
@@ -317,16 +323,25 @@ LirFunction _checkCObject() {
   return code.function(_check, LirSignature([.ptr], .i64));
 }
 
-/// Whether the length at [offset] in [object] is not negative, and the address
-/// after it is not 0 unless the length is.
-LirValue _hasLength(Code code, LirValue object, int offset) {
+/// The largest small integer of the official runtime, without compressed
+/// pointers, by which it bounds the lengths of arrays and typed data.
+const _smiMax = (1 << 62) - 1;
+
+/// Whether the length at [offset] in [object] is from 0 to [most], and the
+/// address after it is not 0 unless the length is. So the bytes of the
+/// elements cannot be more than a word holds.
+LirValue _hasLength(Code code, LirValue object, int offset, LirValue most) {
   final zero = code.number(0);
   final length = code.load(.i64, object, offset);
   final values = code.load(.i64, object, offset + 8);
   final isEmpty = code.compare(.eq, length, zero);
   return code.binary(
     .and,
-    code.compare(.ge, length, zero),
+    code.binary(
+      .and,
+      code.compare(.ge, length, zero),
+      code.compare(.le, length, most),
+    ),
     code.binary(.or, isEmpty, code.compare(.ne, values, zero)),
   );
 }

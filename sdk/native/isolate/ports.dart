@@ -120,7 +120,8 @@ final class _RawReceivePortImpl implements RawReceivePort {
   bool operator ==(Object other) =>
       other is _RawReceivePortImpl && other._number == _number;
 
-  int get hashCode => sendPort.hashCode;
+  // That of its send port, without making one, which would share the port.
+  int get hashCode => _SendPortImpl._hashOf(_number);
 }
 
 final class _SendPortImpl implements SendPort, NativePortHolder {
@@ -158,8 +159,10 @@ final class _SendPortImpl implements SendPort, NativePortHolder {
       other is _SendPortImpl && other._number == _number;
 
   // As the official runtime has it.
-  int get hashCode =>
-      ((_number >> 32).toSigned(32) ^ _number.toSigned(32)) & (1 << 62) - 1;
+  int get hashCode => _hashOf(_number);
+
+  static int _hashOf(int number) =>
+      ((number >> 32).toSigned(32) ^ number.toSigned(32)) & (1 << 62) - 1;
 }
 
 /// The origin of the ports of isolates: what tells the group of isolates of

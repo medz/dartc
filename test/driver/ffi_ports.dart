@@ -83,8 +83,11 @@ int postBad(int64_t port) {
   CObject* values[] = {&unsupported};
   CObject array = {.type = 6, .value.as_array = {1, values}};
   CObject data = {.type = 7, .value.as_typed_data = {0, 1, (const uint8_t*)""}};
+  // Longer than the official runtime takes, whose bytes would not fit.
+  CObject huge = {.type = 7, .value.as_typed_data = {11, (intptr_t)1 << 61, (const uint8_t*)""}};
+  CObject many = {.type = 6, .value.as_array = {(intptr_t)1 << 61, values}};
   return post(port, &bad) + post(port, &array) + post(port, &data) +
-         postInt(port + 1, 1);
+         post(port, &huge) + post(port, &many) + postInt(port + 1, 1);
 }
 
 static void* run(void* argument) {
@@ -288,7 +291,7 @@ void main() async {
   final both = [TransferableTypedData.fromList([Uint8List(5)]), TransferableTypedData.fromList([Uint8List(6)])];
   echo.send(both);
   await messages.moveNext(); print(messages.current);
-  try { both.last.materialize(); } catch (e) { print(e.runtimeType); }
+  for (final each in both) { try { each.materialize(); } catch (e) { print(e.runtimeType); } }
   // A native port is given text that is not UTF-16 as unsupported, which it
   // cannot post on.
   echo.send('a\u{d800}b');
