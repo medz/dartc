@@ -49,6 +49,9 @@ const handlerSymbol = '.handlers';
 /// Where calls are in the source, for traces of the stack.
 const placesSymbol = '.places';
 
+/// 16 bytes that identify the program, which emitting adds.
+const buildIdSymbol = '.buildId';
+
 /// The data that each isolate has a copy of, for the first isolate.
 const isolateSymbol = '.isolate';
 

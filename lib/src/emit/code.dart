@@ -1,7 +1,10 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
+
 import 'package:dartc/lir.dart'
-    show handlerSymbol, placesSymbol, stackMapSymbol, textSymbol;
+    show buildIdSymbol, handlerSymbol, placesSymbol, stackMapSymbol, textSymbol;
 import 'package:dartc/native.dart';
 
 import 'stack_maps.dart';
@@ -71,7 +74,21 @@ final class EmittedCode(
 
   /// What runs it.
   final Architecture architecture = .arm64,
+
+  /// 16 bytes that identify the program, which tools also find in the image;
+  /// by default those that [identify] gives.
+  List<int>? buildId,
 }) {
+  final Uint8List buildId = Uint8List.fromList(
+    buildId ??
+        identify(
+          text,
+          relocations,
+          data: data,
+          tables: tables,
+          objects: objects,
+        ),
+  ).asUnmodifiableView();
   final Map<String, String> exports = .unmodifiable(exports);
   final List<ThrowTarget> throwTargets = .unmodifiable(throwTargets);
   final Map<String, EmittedObject> objects = .unmodifiable(objects);
@@ -81,6 +98,62 @@ final class EmittedCode(
   final List<String> externals = .unmodifiable(externals);
   final Map<String, int> functions = .unmodifiable(functions);
   final List<Relocation> relocations = .unmodifiable(relocations);
+
+  /// 16 bytes that identify a program by its code and data.
+  ///
+  /// Builds of the same program agree, whether or not they name functions for
+  /// tools, like the build IDs of the official compiler.
+  static Uint8List identify(
+    Uint8List text,
+    Iterable<Relocation> relocations, {
+    required Map<String, Uint8List> data,
+    required Map<String, List<String>> tables,
+    required Map<String, EmittedObject> objects,
+  }) {
+    final out = BytesBuilder(copy: false);
+    void number(int value) =>
+        out.add((ByteData(8)..setUint64(0, value)).buffer.asUint8List());
+    void bytes(List<int> value) {
+      number(value.length);
+      out.add(value);
+    }
+
+    void name(String value) => bytes(utf8.encode(value));
+
+    // Each collection starts with its count, so that no two programs give the
+    // same bytes.
+    bytes(text);
+    number(relocations.length);
+    for (final Relocation(:offset, :kind, :symbol) in relocations) {
+      number(offset);
+      number(kind.index);
+      name(symbol);
+    }
+    number(data.length);
+    data.forEach((key, value) {
+      name(key);
+      bytes(value);
+    });
+    number(tables.length);
+    tables.forEach((key, functions) {
+      name(key);
+      number(functions.length);
+      functions.forEach(name);
+    });
+    number(objects.length);
+    objects.forEach((key, object) {
+      name(key);
+      bytes(object.bytes);
+      number(object.writable ? 1 : 0);
+      number(object.references.length);
+      object.references.forEach((offset, target) {
+        number(offset);
+        name(target);
+      });
+    });
+    final digest = sha256.convert(out.takeBytes()).bytes;
+    return Uint8List.fromList(digest.sublist(0, 16));
+  }
 
   /// The functions in [functions], without the name of where code starts.
   Iterable<String> get functionNames =>
@@ -92,4 +165,5 @@ const emittedData = {
   stackMapSymbol: 'stack maps',
   handlerSymbol: 'where throws continue',
   placesSymbol: 'places in the source',
+  buildIdSymbol: 'what identifies the program',
 };

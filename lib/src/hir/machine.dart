@@ -57,6 +57,9 @@ enum HirMachineOp(final List<HirType> parameters, final HirType? result) {
   codeStart([], .integer),
   stackMaps([], .integer),
   sourcePlaces([], .integer),
+
+  /// Where the 16 bytes that identify the program are, or 0.
+  buildIdentity([], .integer),
   handlers([], .integer),
   classTable([], .integer),
   globalRoots([], .integer),

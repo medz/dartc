@@ -43,6 +43,7 @@ final class MachineLowering(
     .codeStart: textSymbol,
     .stackMaps: stackMapSymbol,
     .sourcePlaces: placesSymbol,
+    .buildIdentity: buildIdSymbol,
     .classTable: classTableSymbol,
     .nativeFrame: nativeFrameSymbol,
     .callbacks: callbacksSymbol,

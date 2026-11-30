@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:dartc/lir.dart';
 import 'package:dartc/native.dart';
 
@@ -62,25 +64,55 @@ EmittedCode emitCode(
     functions[callNativeSymbol] = machine.offset;
     backend.emitNativeCall();
   }
+  final text = backend.finish();
+  final data = {
+    ..._constants(module),
+    if (_uses(module, stackMapSymbol)) stackMapSymbol: encodeStackMaps(maps),
+    if (_uses(module, handlerSymbol))
+      handlerSymbol: encodeThrowTargets(targets),
+    if (_uses(module, placesSymbol)) placesSymbol: encodePlaces(places),
+  };
+  final tables = {
+    for (final table in module.tables) table.name: table.functions,
+  };
+  final objects = _objects(module, isolate.object);
+  final buildId = EmittedCode.identify(
+    text,
+    backend.relocations,
+    data: data,
+    tables: tables,
+    objects: objects,
+  );
   return EmittedCode(
-    backend.finish(),
+    text,
     functions,
     backend.relocations,
     externals: externals,
-    data: {
-      for (final data in module.data)
-        if (!data.writable) data.name: data.bytes,
-      if (_uses(module, stackMapSymbol)) stackMapSymbol: encodeStackMaps(maps),
-      if (_uses(module, handlerSymbol))
-        handlerSymbol: encodeThrowTargets(targets),
-      if (_uses(module, placesSymbol)) placesSymbol: encodePlaces(places),
-    },
-    tables: {for (final table in module.tables) table.name: table.functions},
-    objects: {
+    data: {...data, if (_uses(module, buildIdSymbol)) buildIdSymbol: buildId},
+    tables: tables,
+    objects: objects,
+    buildId: buildId,
+    stackMaps: maps,
+    throwTargets: targets,
+    exports: {for (final name in module.exports.keys) name: _exported(name)},
+    architecture: target.architecture,
+  );
+}
+
+/// The bytes of [module] that never change.
+Map<String, Uint8List> _constants(LirModule module) => {
+  for (final data in module.data)
+    if (!data.writable) data.name: data.bytes,
+};
+
+/// The objects of [module] that exist from the start, with [isolate], the data
+/// of the first isolate, if there is any.
+Map<String, EmittedObject> _objects(LirModule module, EmittedObject? isolate) =>
+    {
       for (final data in module.data)
         if (data.writable && !data.isolated)
           data.name: EmittedObject(data.bytes, const {}, writable: true),
-      isolateSymbol: ?isolate.object,
+      isolateSymbol: ?isolate,
       for (final object in module.statics)
         if (!object.isolated)
           object.name: EmittedObject(
@@ -88,13 +120,7 @@ EmittedCode emitCode(
             object.references,
             writable: object.writable,
           ),
-    },
-    stackMaps: maps,
-    throwTargets: targets,
-    exports: {for (final name in module.exports.keys) name: _exported(name)},
-    architecture: target.architecture,
-  );
-}
+    };
 
 /// The function that C calls for what is called [name].
 String _exported(String name) => '.exported.$name';

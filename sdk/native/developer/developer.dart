@@ -1,5 +1,6 @@
 // What programs do without a debugger or service, as with the official
 // compiler in product mode.
+import 'dart:_heap/machine.dart' show buildIdentity, load8;
 
 @patch
 bool debugger({bool when = true, String? message}) => when;
@@ -12,8 +13,17 @@ int get reachabilityBarrier => 0;
 
 @patch
 abstract final class NativeRuntime {
+  /// The bytes that identify the program, in hexadecimal, or null where it is
+  /// not compiled.
   @patch
-  static String? get buildId => null;
+  static String? get buildId {
+    final at = buildIdentity();
+    if (at == 0) return null;
+    return [
+      for (var i = 0; i < 16; i++)
+        load8(at + i).toRadixString(16).padLeft(2, '0'),
+    ].join();
+  }
 
   @patch
   static void writeHeapSnapshotToFile(String filepath) =>

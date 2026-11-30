@@ -119,8 +119,8 @@ final class HirMachineState(final HirModule _module) {
         return 32;
       case .nativeFrame:
         return 24;
-      case .sourcePlaces:
-        // There are no frames to tell.
+      case .sourcePlaces || .buildIdentity:
+        // There are no frames to tell, and no program to identify.
         return 0;
       case .callBlock ||
           .callNative ||

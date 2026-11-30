@@ -57,6 +57,7 @@ final class _ElfImage(
   /// The sections that the file tells about, in order.
   late final _sections = [
     if (entry != null) '.interp',
+    '.note.gnu.build-id',
     '.hash',
     '.dynsym',
     '.dynstr',
@@ -119,12 +120,23 @@ final class _ElfImage(
 
   late final hash = elfHashTable([..._imported, ..._exported]);
 
+  /// What tools find the build ID of the program in, as the one it tells.
+  late final Uint8List _note =
+      (ByteWriter(.little)
+            ..u32(4)
+            ..u32(code.buildId.length)
+            ..u32(3) // NT_GNU_BUILD_ID.
+            ..text('GNU', 4)
+            ..bytes(code.buildId))
+          .finish();
+
   late final layout = ElfLayout(
     pageBytes: machine.pageBytes,
     stubBytes: machine.stubBytes,
     headerBytes: ElfHeaders.fileBytes + _segmentCount * ElfHeaders.segmentBytes,
     tables: {
       if (entry != null) 'interp': _interpreter.length,
+      'note': _note.length,
       'hash': hash.length,
       'dynsym': (_imported.length + _exported.length + 1) * elfSymbolBytes,
       'dynstr': _nameBytes.length,
@@ -140,7 +152,7 @@ final class _ElfImage(
 
   bool get _hasData => data.bytes.isNotEmpty;
 
-  int get _segmentCount => (entry == null ? 6 : 8) + (_hasData ? 1 : 0);
+  int get _segmentCount => (entry == null ? 7 : 9) + (_hasData ? 1 : 0);
 
   late final Map<String, int> addresses = {
     for (final (i, name) in _imported.indexed)
@@ -231,6 +243,7 @@ final class _ElfImage(
   Uint8List build() {
     final contents = {
       if (entry != null) 'interp': _interpreter,
+      'note': _note,
       'hash': hash,
       'dynsym': encodeElfSymbols(_symbols(addresses), names),
       'dynstr': _nameBytes,
@@ -299,7 +312,7 @@ final class _ElfImage(
   }
 
   void _writeSegments(ByteWriter out) {
-    const load = 1, dynamic = 2, interpreter = 3, headers = 6;
+    const load = 1, dynamic = 2, interpreter = 3, note = 4, headers = 6;
     const stack = 0x6474e551, constantAfter = 0x6474e552;
     const execute = 1, write = 2, read = 4;
     void segment(int type, int flags, ElfPart part, {int? memory, int? align}) {
@@ -323,6 +336,7 @@ final class _ElfImage(
       segment(interpreter, read, layout['interp'], align: 1);
     }
     segment(load, read, layout.headers);
+    segment(note, read, layout['note'], align: 4);
     segment(load, read | execute, layout.code);
     segment(load, read | write, layout.constant, memory: constantBytes);
     // Nothing loads a segment without bytes.
@@ -344,6 +358,7 @@ final class _ElfImage(
     Map<String, ElfPart> unloaded,
   ) {
     const program = 1, strings = 3, relocations = 4, hash = 5, dynamic = 6;
+    const note = 7;
     const symbols = 11, write = 1, allocate = 2, execute = 4;
     out.zeros(ElfHeaders.sectionBytes);
     void section(
@@ -373,6 +388,8 @@ final class _ElfImage(
     if (entry != null) {
       section('.interp', program, allocate, layout['interp'], alignment: 1);
     }
+    final buildId = layout['note'];
+    section('.note.gnu.build-id', note, allocate, buildId, alignment: 4);
     section('.hash', hash, allocate, layout['hash'], link: dynamicSymbols);
     section(
       '.dynsym',
