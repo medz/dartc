@@ -6,7 +6,7 @@
 
 语言和标准库是 Dart SDK 3.14.0，标准库固定在 [fa8c1270](https://github.com/dart-lang/sdk/tree/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib)。3.14 没有新增语法，变化见 [3.14 语言变化](https://dart.dev/resources/language/evolution#dart-3-14)。
 
-行为以官方 `dart` 运行的结果为准，见 [ARCHITECTURE](../ARCHITECTURE.md)。规范用来理解原因。
+语言规范是标准，官方 `dart` 是最主要的参照，见 [ARCHITECTURE](../ARCHITECTURE.md)。两者不同时逐条判断：官方遗漏了规范的意思，或官方错了，就按规范做；规范落后于后来的特性，定义缺失或没有更新，就按规范的本意和后来的特性补上。判断写在下面“按语言规范而不按官方的地方”，测试程序有 `// official: …` 一行。
 
 ## 目标范围
 
@@ -23,7 +23,6 @@ Wasm 是以后的目标。
 
 - `extension type E<T>(T value) { T get() => value; }` 时，`B extends E<int>` 的值可以调用 `get()`。
 - 结构体里可以不写 `this` 就用自己的字段的 `.address`。
-- `receiver?.method<int>`，不调用，是错误。
 - 延迟导入的 `prefix.Type<int>`，当作值，是错误。
 - 明确写出泛型扩展的运算符 `E<int>(box) + 7`：参数和结果的类型按给出的类型参数算。analyzer 算成 `T`，所以接受它对参数和赋值的报错，前提是按 `int` 算是对的。
 
@@ -46,9 +45,10 @@ Wasm 是以后的目标。
 
 ## 按语言规范而不按官方的地方
 
-下面几条官方 3.14.0 和语言规范不同，dartc 按规范做。这些测试程序有 `// official: …` 一行，期望是手写的：
+下面几条官方 3.14.0 和语言规范或它的本意不同，dartc 按规范做。这些测试程序有 `// official: …` 一行，期望是手写的：
 
 - 抽象声明给了别的默认值时，用实现的默认值（#61，dart-lang/sdk#52557）。
 - 隐式协变的 `late final` 字段，写入错类型的值时检查（#63）。
 - 可空的类型别名和界：`C<NullableInt, Null>` 可以，`E<NullableInt>`（界是 `Object`）不行（#64，dart-lang/sdk#64958）。
 - 命名参数只是顺序不同的函数类型相等，散列也相同（#60）。
+- 空短路延伸过显式类型参数：`receiver?.m<int>` 不调用也合法，类型是 `int Function(int)?`，接收者是 `null` 时得 `null`；括号仍结束空短路，`(receiver?.m)<int>` 是错误（#57，dart-lang/language#4817）。Dart 2.15 让类型参数成为选择器时，空短路的规则没有跟着更新；analyzer 已经这样推断类型，官方编译器拒绝。
