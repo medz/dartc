@@ -18,6 +18,7 @@ void verifyModule(LirModule module) {
     stackMapSymbol,
     handlerSymbol,
     placesSymbol,
+    buildIdSymbol,
     callbacksSymbol,
   };
   for (final name in [

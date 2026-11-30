@@ -170,8 +170,8 @@ final class LirInterpreter(
         return null;
       case SymbolAddress(:final symbol):
         return _addresses[symbol] ??
-            // There are no frames to tell.
-            (symbol == placesSymbol
+            // There are no frames to tell, and no program to identify.
+            (symbol == placesSymbol || symbol == buildIdSymbol
                 ? 0
                 : throw LirFault('$symbol has no address here.'));
       case StaticObject(:final symbol):

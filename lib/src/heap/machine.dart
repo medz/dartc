@@ -48,6 +48,10 @@ abstract interface class Machine() {
   /// there are no frames.
   int get sourcePlaces;
 
+  /// Where the 16 bytes that identify the program are, or 0 where there is
+  /// none, as when it is not compiled.
+  int get buildIdentity;
+
   /// The encoded places where calls that throw continue.
   int get handlers;
 
@@ -101,6 +105,7 @@ int frameAddress() => machine.frameAddress;
 int codeStart() => machine.codeStart;
 int stackMaps() => machine.stackMaps;
 int sourcePlaces() => machine.sourcePlaces;
+int buildIdentity() => machine.buildIdentity;
 int handlers() => machine.handlers;
 int classTable() => machine.classTable;
 int globalRoots() => machine.globalRoots;

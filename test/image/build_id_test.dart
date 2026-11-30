@@ -1,0 +1,83 @@
+import 'dart:typed_data';
+
+import 'package:dartc/emit.dart';
+import 'package:dartc/image.dart';
+import 'package:dartc/lir.dart';
+import 'package:test/test.dart';
+
+/// A program that reads what identifies it.
+LirModule _module(int value) {
+  final block = LirBlock();
+  block
+    ..add(SymbolAddress(buildIdSymbol))
+    ..end(Return(block.add(ConstInt(value))));
+  return LirModule(
+    functions: [
+      LirFunction('main', LirSignature([], .i64), [block]),
+    ],
+  );
+}
+
+/// The 16 bytes after the first place where [bytes] has [header].
+List<int> _after(Uint8List bytes, List<int> header) {
+  for (var i = 0; i + header.length + 16 <= bytes.length; i++) {
+    var found = true;
+    for (var j = 0; j < header.length && found; j++) {
+      found = bytes[i + j] == header[j];
+    }
+    if (found) return bytes.sublist(i + header.length, i + header.length + 16);
+  }
+  throw StateError('No $header.');
+}
+
+/// The build ID in the note that tools read.
+List<int> _note(Uint8List elf) =>
+    _after(elf, [4, 0, 0, 0, 16, 0, 0, 0, 3, 0, 0, 0, 0x47, 0x4e, 0x55, 0]);
+
+/// What LC_UUID has.
+List<int> _uuid(Uint8List macho) => _after(macho, [0x1b, 0, 0, 0, 24, 0, 0, 0]);
+
+void main() {
+  test('builds of the same program agree, and others differ', () {
+    final code = emitCode(_module(1));
+    expect(code.buildId, hasLength(16));
+    expect(emitCode(_module(1)).buildId, code.buildId);
+    expect(emitCode(_module(2)).buildId, isNot(code.buildId));
+    expect(
+      emitCode(_module(1), target: .linuxX64).buildId,
+      isNot(code.buildId),
+    );
+  });
+
+  test('the program finds what tools find', () {
+    final code = emitCode(_module(1));
+    expect(code.data[buildIdSymbol], code.buildId);
+    for (final namesFunctions in [false, true]) {
+      final elf = linkElf(code, entry: 'main', namesFunctions: namesFunctions);
+      expect(_note(elf), code.buildId);
+      final macho = linkMacho(
+        code,
+        entry: 'main',
+        identifier: 'x',
+        namesFunctions: namesFunctions,
+      );
+      expect(_uuid(macho), code.buildId);
+    }
+    expect(_note(linkElfLibrary(code, name: 'libx.so')), code.buildId);
+    final library = linkMachoLibrary(code, name: 'x', identifier: 'x');
+    expect(_uuid(library), code.buildId);
+  });
+
+  test('programs that do not ask have no bytes for it', () {
+    final block = LirBlock()..end(Return(null));
+    final code = emitCode(
+      LirModule(
+        functions: [
+          LirFunction('main', LirSignature([], null), [block]),
+        ],
+      ),
+    );
+    expect(code.data.containsKey(buildIdSymbol), isFalse);
+    expect(_note(linkElf(code, entry: 'main')), code.buildId);
+  });
+}

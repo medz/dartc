@@ -75,7 +75,7 @@ void main() {
             expect(
               const {
                 'analyzer': {'source', 'translate'},
-                'crypto': {'image'},
+                'crypto': {'emit', 'image'},
               }[uri.pathSegments.first],
               contains(owner),
               reason: file.path,

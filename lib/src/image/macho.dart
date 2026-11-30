@@ -1,6 +1,5 @@
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart';
 import 'package:dartc/emit.dart';
 
 import 'bytes.dart';
@@ -197,8 +196,8 @@ Uint8List _link(
     },
     signatureOffset: signatureOffset,
     signatureBytes: codeSignatureSize(signatureOffset, identifier),
-    // The identity depends on the program alone, so builds are reproducible.
-    uuid: sha256.convert(bytes).bytes.sublist(0, 16),
+    // What the program tells as its build ID, so that it and tools agree.
+    uuid: code.buildId,
   );
   out
     ..align(16)

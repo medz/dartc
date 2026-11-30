@@ -11,6 +11,11 @@ void attempt(String name, Object? Function() work) {
 void main() {
   attempt('inspect', () => inspect('x')); // expect: inspect: x
   attempt('debugger', () => debugger(when: false)); // expect: debugger: false
+  // Compiled programs tell their build ID, and others none.
+  attempt(
+    'build',
+    () => RegExp(r'^[0-9a-f]{32}$').hasMatch(NativeRuntime.buildId ?? '0' * 32),
+  ); // expect: build: true
   attempt(
     'snapshot',
     () => NativeRuntime.stopStreamingTimeline(),
