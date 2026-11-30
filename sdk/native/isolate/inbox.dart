@@ -36,11 +36,13 @@ external int _closeFile(int file);
 external int _poll(int files, int count, int milliseconds);
 
 // An inbox: a lock, the first and the last message, the ends of a pipe that
-// wakes its isolate, its state, a copy of the name of its isolate, and where
-// the ports that C can post to are, once C can post to one of it. The lock
-// guards all but the reading end. `Dart_PostCObject` has the same layout.
+// wakes its isolate, its state, a copy of the name of its isolate, where the
+// ports that C can post to are, once C can post to one of it, and the open
+// ports that other isolates may know, each with the next one and its number.
+// The lock guards all but the reading end. `Dart_PostCObject` has the same
+// layout.
 const _first = 64, _last = 72, _reading = 80, _writing = 88, _state = 96;
-const _name = 104, _nativePorts = 112, _inboxBytes = 120;
+const _name = 104, _nativePorts = 112, _shared = 120, _inboxBytes = 128;
 
 // Its states: whether its isolate takes messages, and whether there is a byte
 // in the pipe.
@@ -72,6 +74,7 @@ int _newInbox(String name) {
   store64(inbox + _state, _isOpen);
   store64(inbox + _name, copy);
   store64(inbox + _nativePorts, 0);
+  store64(inbox + _shared, 0);
   _initLock(inbox, 0);
   return inbox;
 }
@@ -91,12 +94,64 @@ String? _nameOf(int inbox) {
   }
 }
 
+/// Lets other isolates find that the port [number] of [inbox] is open, until
+/// [_unshare] is called.
+void _share(int inbox, int number) {
+  final node = _allocate(16);
+  if (node == 0) throw OutOfMemoryError();
+  store64(node + 8, number);
+  _lock(inbox);
+  store64(node, load64(inbox + _shared));
+  store64(inbox + _shared, node);
+  _unlock(inbox);
+}
+
+void _unshare(int inbox, int number) {
+  _lock(inbox);
+  var link = inbox + _shared;
+  for (var node = load64(link); node != 0; node = load64(link)) {
+    if (load64(node + 8) == number) {
+      store64(link, load64(node));
+      _free(node);
+      break;
+    }
+    link = node;
+  }
+  _unlock(inbox);
+}
+
+/// Whether the port [number] of [inbox] is open and shared. The lock of the
+/// inbox is held.
+bool _isShared(int inbox, int number) {
+  for (var node = load64(inbox + _shared); node != 0; node = load64(node)) {
+    if (load64(node + 8) == number) return true;
+  }
+  return false;
+}
+
+/// Lets C post to no port of [inbox], and other isolates make none of them
+/// postable again.
+void _closeToC(int inbox) {
+  _lock(inbox);
+  var shared = load64(inbox + _shared);
+  store64(inbox + _shared, 0);
+  _unlock(inbox);
+  while (shared != 0) {
+    final next = load64(shared);
+    _free(shared);
+    shared = next;
+  }
+  _removeNativePorts(inbox);
+}
+
 /// Lets [inbox] take no more messages, and frees those it has. Its memory is
 /// kept for the ports of other isolates that refer to it.
 void _closeInbox(int inbox) {
   _lock(inbox);
   var message = load64(inbox + _first);
   final name = load64(inbox + _name);
+  var shared = load64(inbox + _shared);
+  store64(inbox + _shared, 0);
   store64(inbox + _first, 0);
   store64(inbox + _last, 0);
   store64(inbox + _state, 0);
@@ -107,6 +162,11 @@ void _closeInbox(int inbox) {
   _closeFile(load64(inbox + _reading));
   _closeFile(load64(inbox + _writing));
   if (name != 0) _freeCopy(name);
+  while (shared != 0) {
+    final next = load64(shared);
+    _free(shared);
+    shared = next;
+  }
   while (message != 0) {
     final next = load64(message + _nextMessage);
     _freeCopy(load64(message + _messageData));

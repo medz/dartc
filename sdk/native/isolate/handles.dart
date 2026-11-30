@@ -98,15 +98,21 @@ final class _UnhandledError extends _Error {
 int _handleCount() => _locals.length;
 
 /// Starts a call of C with handles, before which there were [count] local
-/// handles.
-void _enterHandles(int count) {
+/// handles. Gives how many such calls ran before.
+int _enterHandles(int count) {
   final at = _callCount * _callWords;
   if (at == _calls.length) {
     _calls = Int64List(at * 2)..setAll(0, _calls);
   }
   _calls[at] = count;
   _calls[at + 1] = _scopes.length;
-  _callCount++;
+  return _callCount++;
+}
+
+/// Ends the call of C with handles that started when [depth] such calls ran,
+/// unless it ended already.
+void _leaveHandlesTo(int depth) {
+  if (_callCount > depth) _leaveHandles();
 }
 
 /// Calls C as [block] tells, which may throw where this is called. Nothing is

@@ -272,6 +272,27 @@ final class FunctionBuilder(
     _handlers.removeLast();
   }
 
+  /// What [body] gives. If it throws, [cleanUp] is done before that goes on.
+  HirValue? cleaningUp(HirValue? Function() body, void Function() cleanUp) {
+    final caught = handler();
+    late final Join exit;
+    within(caught, () {
+      final value = body();
+      exit = Join._(
+        HirBlock([?value?.type]),
+        value == null ? 0 : 1,
+        const [],
+        Map.of(_values),
+      );
+      jumpWith(exit, [?value]);
+    });
+    enter(caught);
+    final [exception, trace] = resultsOf(caught);
+    cleanUp();
+    raise(exception, trace);
+    return enter(exit);
+  }
+
   /// What one of two parts gives, depending on [condition].
   HirValue choose(
     HirValue condition,

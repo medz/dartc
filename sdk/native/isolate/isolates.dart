@@ -7,6 +7,7 @@ final class Isolate {
   static Isolate _makeCurrent() {
     final inbox = _Inbox.current;
     inbox.control = inbox.newPort();
+    _share(inbox.address, inbox.control);
     return Isolate(
       _SendPortImpl(inbox.control, inbox.address),
       pauseCapability: Capability(),
@@ -134,6 +135,9 @@ final class Isolate {
 
   @patch
   static Never exit([SendPort? finalMessagePort, Object? message]) {
+    // As officially, its ports are gone before the message goes, so C cannot
+    // post to them once it is there.
+    if (finalMessagePort != null) _closeToC(_Inbox.current.address);
     finalMessagePort?.send(message);
     _terminate('Isolate.exit');
   }

@@ -51,7 +51,49 @@ final class NativeCalls(
     final resultMemory = result is ByAddress
         ? _values.newMemory(signature.result)
         : null;
-    if (handles != null) _call('enterHandles', [handles]);
+    if (handles == null) {
+      return _callBlock(
+        address,
+        signature,
+        arguments,
+        resultType,
+        ready,
+        resultMemory,
+      );
+    }
+    // The handles of the call go once it returns, or once what it is given or
+    // gives throws, unless the call is thrown out of, which ends it.
+    final depth = _call('enterHandles', [handles])!;
+    final value = _builder.cleaningUp(() {
+      final value = _callBlock(
+        address,
+        signature,
+        arguments,
+        resultType,
+        ready,
+        resultMemory,
+      );
+      _call('leaveHandles', const []);
+      return value;
+    }, () => _call('leaveHandlesTo', [depth]));
+    // An error that C gives is thrown.
+    return signature.result is NativeHandle
+        ? _call('checkHandle', [value!])
+        : value;
+  }
+
+  /// Fills in the block of the call and makes it, giving its result.
+  HirValue? _callBlock(
+    HirValue address,
+    NativeSignature signature,
+    List<HirValue> arguments,
+    DartType resultType,
+    List<HirValue> ready,
+    HirValue? resultMemory,
+  ) {
+    final passing = _scope.natives.types.passing(signature);
+    final result = passing.result;
+    final hasHandles = signature.hasHandles;
     final block = _builder.add(HirMachine(.callBlock, const []));
     void store(int place, HirValue value) =>
         _builder.add(HirMachine(.store64, [_at(block, place), value]));
@@ -63,7 +105,7 @@ final class NativeCalls(
     }
     store(CallBlock.target, address);
     store(CallBlock.stackBytes, _number(passing.stackBytes));
-    if (handles != null) {
+    if (hasHandles) {
       _call('callWithHandles', [block]);
     } else {
       _builder.add(HirMachine(.callNative, [block]));
@@ -78,12 +120,7 @@ final class NativeCalls(
       _ when resultMemory != null => _values.wrap(resultMemory, resultType),
       final type => _values.load(block, result, type, resultType),
     };
-    if (!hasHandles) return value;
-    _call('leaveHandles', const []);
-    // An error that C gives is thrown.
-    return signature.result is NativeHandle
-        ? _call('checkHandle', [value!])
-        : value;
+    return value;
   }
 
   /// Does what a function that is declared as [declared], and calls the one of

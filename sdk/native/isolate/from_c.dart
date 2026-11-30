@@ -15,15 +15,18 @@ import 'dart:ffi'
 const _firstPort = 64, _nextPort = 0, _portNumber = 8, _portInbox = 16;
 const _portBytes = 24;
 
-/// Lets C post to the port [number] of [inbox] while that is open.
-void _addNativePort(int number, int inbox) {
+/// Lets C post to the port [number] of [inbox] while that is open. A port of
+/// another isolate must still be shared: one that was closed stays closed.
+void _addNativePort(int number, int inbox, {bool isHere = true}) {
   final ports = nativePorts();
   // Made before the locks are held, so that failing leaves them free.
   var entry = _allocate(_portBytes);
   if (entry == 0) throw OutOfMemoryError();
   _lock(ports);
   _lock(inbox);
-  if (load64(inbox + _state) & _isOpen != 0 && _inboxOf(number) == 0) {
+  if (load64(inbox + _state) & _isOpen != 0 &&
+      (isHere || _isShared(inbox, number)) &&
+      _inboxOf(number) == 0) {
     store64(entry + _nextPort, load64(ports + _firstPort));
     store64(entry + _portNumber, number);
     store64(entry + _portInbox, inbox);
@@ -274,9 +277,9 @@ void _freeFromC(int data, {bool delivered = false}) {
 int _nativePortOf(int number, int inbox) {
   if (inbox == 0 || inbox & _nativeInbox != 0) return number;
   final here = _Inbox.current;
-  if (inbox != here.address ||
-      number == here.control ||
-      here.ports.containsKey(number)) {
+  if (inbox != here.address) {
+    _addNativePort(number, inbox, isHere: false);
+  } else if (number == here.control || here.ports.containsKey(number)) {
     _addNativePort(number, inbox);
   }
   return number;

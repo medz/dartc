@@ -76,6 +76,9 @@ final class _RawReceivePortImpl implements RawReceivePort {
   Function? _handler;
   bool _isOpen = true, _keepsAlive = true;
 
+  /// Whether other isolates may know it, by its send port.
+  bool _isShared = false;
+
   _RawReceivePortImpl() : _number = _Inbox.current.newPort() {
     final inbox = _Inbox.current;
     inbox.ports[_number] = this;
@@ -86,13 +89,21 @@ final class _RawReceivePortImpl implements RawReceivePort {
     _handler = value;
   }
 
-  SendPort get sendPort => _SendPortImpl(_number, _Inbox.current.address);
+  SendPort get sendPort {
+    final inbox = _Inbox.current.address;
+    if (_isOpen && !_isShared) {
+      _share(inbox, _number);
+      _isShared = true;
+    }
+    return _SendPortImpl(_number, inbox);
+  }
 
   void close() {
     if (!_isOpen) return;
     _isOpen = false;
     final inbox = _Inbox.current;
     inbox.ports.remove(_number);
+    if (_isShared) _unshare(inbox.address, _number);
     _removeNativePorts(inbox.address, number: _number);
     if (_keepsAlive) inbox.keepers--;
   }
