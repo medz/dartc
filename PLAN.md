@@ -76,7 +76,7 @@ void main() { exit(1 + 2 * 3); }
 | 第一个 isolate 的错误：`setErrorsFatal(false)` 只对事件循环里的错误有用，`main` 同步抛出的错误照样结束程序 | [#131](https://github.com/medz/dartc/issues/131) |
 | isolate 结束后，它的收件箱（一百多字节）不释放，因为别处的 `SendPort` 可能还指着它 | [#138](https://github.com/medz/dartc/issues/138) |
 | 第一个以外的 isolate 不能做给 C 调用的函数（`Pointer.fromFunction`、`NativeCallable`） | [#139](https://github.com/medz/dartc/issues/139) |
-| `NativeCallable.isolateGroupBound` 编译时拒绝：官方稳定版也不能用（[#127](https://github.com/medz/dartc/issues/127)） | 官方能用时再做 |
+| `NativeCallable.isolateGroupBound` 和官方稳定版一样，算完参数后报 `Encountered shared data api when functionality is disabled. Pass --experimental-shared-data` 并 abort；错误前面不带官方 VM 源文件的位置，也没有官方的崩溃堆栈（地址每次都不同） | 官方能用时再做（[#127](https://github.com/medz/dartc/issues/127)） |
 | C 发来的不可修改的外部 typed data（`kUnmodifiableExternalTypedData`）在 Dart 里改不了；官方 3.14 建了不可修改的视图却把底下的数据交出去，还标成深度不可变，所以能改 | 不改，官方的错（`message_snapshot.cc` 的 `TypedDataViewMessageDeserializationCluster`） |
 | 原生端口的处理函数拿到的外部 typed data 都是 `kTypedData`；官方把不可修改的给成 `kUnmodifiableExternalTypedData`，但只填了 `as_typed_data`，处理函数把它再发出去时会读到没初始化的 `peer` 和 `callback` | 不改，官方的错 |
 | C 发给原生端口的 `kNativePointer` 原样交给处理函数；官方在这里 `UNREACHABLE()` 结束进程 | 不改，官方的错 |

@@ -509,7 +509,8 @@ void _scanMarked() {
 /// now, as it has one cell. Where collecting always, freed memory is filled
 /// with garbage now.
 int _sweepLater() {
-  _fill(heap + _free, _stateBytes - _free, 0);
+  // The tables of each size, but not the entries being drained, which go on.
+  _fill(heap + _free, _draining - _free, 0);
   var link = heap + _blocks, large = 0;
   while (load64(link) != 0) {
     final block = load64(link), cell = load64(block + _cellBytes);

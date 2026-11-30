@@ -1,5 +1,5 @@
 // Functions of C that programs make.
-import 'dart:_heap/machine.dart' show load64, store64;
+import 'dart:_heap/machine.dart' show load64, store64, store8;
 import 'dart:_heap/objects.dart'
     show callbackInfo, callbacks, pause, registerEvents, takePosted, waitPosted;
 import 'dart:_internal' show EventSource, isFirstIsolate;
@@ -227,4 +227,29 @@ void _updateNativeCallableKeepIsolateAliveCounter<NS extends NativeFunction>(
   int delta,
 ) {
   _posted.open += delta;
+}
+
+@Native<Int64 Function(Int32, Int64, Int64)>(symbol: 'write')
+external int _writeError(int file, int address, int count);
+
+@Native<Int64 Function(Int64)>(symbol: 'malloc')
+external int _allocateText(int bytes);
+
+@Native<Void Function()>(symbol: 'abort')
+external void _abortProgram();
+
+/// What `NativeCallable.isolateGroupBound` does, once its arguments are
+/// there. The official stable runtime has it only as an experiment, and ends
+/// the program with this error, as here.
+Never _groupBoundCallable() {
+  const message =
+      'Encountered shared data api when functionality is disabled. '
+      'Pass --experimental-shared-data\n';
+  final text = _allocateText(message.length);
+  for (var i = 0; i < message.length; i++) {
+    store8(text + i, message.codeUnitAt(i));
+  }
+  _writeError(2, text, message.length);
+  _abortProgram();
+  throw StateError('aborted');
 }

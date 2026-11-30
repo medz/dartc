@@ -27,6 +27,7 @@ Future<void> _agrees(
   String c, {
   bool isLong = false,
   bool comparesErrors = false,
+  bool comparesFirstError = false,
   Map<String, String> deviations = const {},
 }) async {
   final directory = writeSources({});
@@ -35,7 +36,9 @@ Future<void> _agrees(
   File(path).writeAsStringSync(source.replaceAll('LIBRARY', library));
   Host.local!.buildLibrary(c, library);
   final official = await Process.run('$hostSdk/bin/dart', ['run', path]);
-  expect(official.stdout, isNotEmpty, reason: '${official.stderr}');
+  if (!comparesFirstError) {
+    expect(official.stdout, isNotEmpty, reason: '${official.stderr}');
+  }
   var expected = official.stdout as String;
   for (final MapEntry(key: printed, value: instead) in deviations.entries) {
     expect(expected, contains(printed));
@@ -67,6 +70,16 @@ Future<void> _agrees(
       expect(compiled.code, official.exitCode, reason: reason);
       if (comparesErrors) {
         expect(compiled.errors, official.stderr, reason: reason);
+      }
+      if (comparesFirstError) {
+        // Officially the error is told with where in the source of the VM it
+        // is, and a dump of the stack, whose addresses differ each time.
+        final first = (official.stderr as String).split('\n').first;
+        expect(
+          compiled.errors,
+          '${first.replaceFirst(RegExp(r'^\S+: \d+: error: '), '')}\n',
+          reason: reason,
+        );
       }
     }
   }
@@ -141,6 +154,11 @@ void main() {
       await _agrees(returned, handlesC, isLong: true, comparesErrors: true);
     });
 
+    test('callables bound to the isolate group', () async {
+      // The official stable runtime ends the program.
+      await _agrees(groupBoundDart, '', comparesFirstError: true);
+    });
+
     for (var seed = 0; seed < 4; seed++) {
       test('random functions, seed $seed', () async {
         final (:c, :dart) = RandomNative(seed).generate('LIBRARY');
@@ -149,3 +167,20 @@ void main() {
     }
   }, skip: Host.missing);
 }
+
+/// The program of #35, which the official stable runtime ends.
+const groupBoundDart = '''
+import 'dart:ffi';
+
+int next(int x) => x + 1;
+
+void main() {
+  final callable = NativeCallable<Int32 Function(Int32)>.isolateGroupBound(
+    next,
+    exceptionalReturn: 0,
+  );
+  print(callable.nativeFunction.asFunction<int Function(int)>()(1));
+  callable.close();
+  print(NativeApi.postCObject != nullptr);
+}
+''';

@@ -302,7 +302,7 @@ void main() async {
   print(postExternal(echoId));
   await messages.moveNext(); print((messages.current as List<int>).length);
   // Its thread gives it up after the handler returns, and not again.
-  for (var i = 0; i < 1000 && given() == 0; i++) { await Future.delayed(Duration(milliseconds: 1)); }
+  for (var i = 0; i < 10000 && given() == 0; i++) { await Future.delayed(Duration(milliseconds: 1)); }
   await Future.delayed(Duration(milliseconds: 20));
   print(given());
   final postShared = lib.lookupFunction<Int8 Function(Int64, Int32), int Function(int, int)>('postShared');

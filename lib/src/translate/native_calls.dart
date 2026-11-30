@@ -33,46 +33,15 @@ final class NativeCalls(
     List<DartType> types,
     DartType resultType,
   ) {
-    final passing = _scope.natives.types.passing(signature);
-    final hasHandles = signature.hasHandles;
-    // The handles made for the call are there until it returns. The call is
-    // entered once they are made, so that failing to make them leaves none.
-    final handles = hasHandles ? _call('handleCount', const []) : null;
-    // Nothing is created once the block is being filled in.
-    final ready = [
-      for (final (i, type) in signature.parameters.indexed)
-        _values.prepare(
-          arguments[i],
-          type,
-          isByAddress: passing.parameters[i] is ByAddress,
-        ),
-    ];
-    final result = passing.result;
-    final resultMemory = result is ByAddress
-        ? _values.newMemory(signature.result)
-        : null;
-    if (handles == null) {
-      return _callBlock(
-        address,
-        signature,
-        arguments,
-        resultType,
-        ready,
-        resultMemory,
-      );
-    }
-    // The handles of the call go once it returns, or once what it is given or
-    // gives throws, unless the call is thrown out of, which ends it.
-    final depth = _call('enterHandles', [handles])!;
+    HirValue? callBlock() =>
+        _callBlock(address, signature, arguments, resultType);
+    if (!signature.hasHandles) return callBlock();
+    // The handles made for the call, also those made for what it is given,
+    // are there until it returns, or until what it is given or gives throws,
+    // unless the call is thrown out of, which ends it.
+    final depth = _call('enterHandles', [_call('handleCount', const [])!])!;
     final value = _builder.cleaningUp(() {
-      final value = _callBlock(
-        address,
-        signature,
-        arguments,
-        resultType,
-        ready,
-        resultMemory,
-      );
+      final value = callBlock();
       _call('leaveHandles', const []);
       return value;
     }, () => _call('leaveHandlesTo', [depth]));
@@ -82,17 +51,28 @@ final class NativeCalls(
         : value;
   }
 
-  /// Fills in the block of the call and makes it, giving its result.
+  /// Makes what the call is given, fills in its block and makes it, giving its
+  /// result.
   HirValue? _callBlock(
     HirValue address,
     NativeSignature signature,
     List<HirValue> arguments,
     DartType resultType,
-    List<HirValue> ready,
-    HirValue? resultMemory,
   ) {
     final passing = _scope.natives.types.passing(signature);
     final result = passing.result;
+    // Nothing is created once the block is being filled in.
+    final ready = [
+      for (final (i, type) in signature.parameters.indexed)
+        _values.prepare(
+          arguments[i],
+          type,
+          isByAddress: passing.parameters[i] is ByAddress,
+        ),
+    ];
+    final resultMemory = result is ByAddress
+        ? _values.newMemory(signature.result)
+        : null;
     final hasHandles = signature.hasHandles;
     final block = _builder.add(HirMachine(.callBlock, const []));
     void store(int place, HirValue value) =>

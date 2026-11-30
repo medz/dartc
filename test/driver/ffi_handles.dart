@@ -357,6 +357,23 @@ int64_t plainPropagateInt(int64_t x) {
 
 // A function that is called later, given a handle.
 void callLater(void (*f)(Handle), Handle h) { f(h); }
+
+// Finalizers, the first of which deletes a handle, which can make the
+// collector run before the second is called.
+static Handle toDrop;
+static void finalizeNow(void* data, void* peer) {
+  printf("finalized %s\n", (char*)peer);
+  fflush(stdout);
+}
+static void dropping(void* data, void* peer) {
+  Dart_DeletePersistentHandle(toDrop);
+  finalizeNow(data, peer);
+}
+void dropLater(Handle keep, Handle first, Handle second) {
+  toDrop = Dart_NewPersistentHandle(keep);
+  Dart_NewFinalizableHandle(first, "dropping", 0, dropping);
+  Dart_NewFinalizableHandle(second, "after dropping", 0, finalizeNow);
+}
 ''';
 
 const handlesDart = r'''
@@ -409,6 +426,7 @@ int back(int i) { seen.add(List.filled(1000, i)); return seen.length * i; }
 int deep(int n) => n == 0 ? 0 : 1 + deep(n - 1);
 final plainPropagate = lib.lookupFunction<Void Function(), void Function()>('plainPropagate');
 final plainPropagateInt = lib.lookupFunction<Int64 Function(Int64), int Function(int)>('plainPropagateInt');
+final dropLater = lib.lookupFunction<Void Function(Handle, Handle, Handle), void Function(Object, Object, Object)>('dropLater');
 final callLater = lib.lookupFunction<Void Function(Pointer<NativeFunction<Void Function(Handle)>>, Handle), void Function(Pointer<NativeFunction<Void Function(Handle)>>, Object)>('callLater');
 @Native<Pointer<Uint8> Function(Size)>() external Pointer<Uint8> malloc(int n);
 Pointer<Uint8> text(String s) { final p = malloc(s.length + 1); for (var i = 0; i < s.length; i++) { p[i] = s.codeUnitAt(i); } p[s.length] = 0; return p; }
@@ -483,6 +501,12 @@ void main() async {
   list.add(2);
   await Future.delayed(Duration(milliseconds: 50));
   later.close();
+  // Each finalizer is called once the one before it has returned, also when
+  // that one makes the collector run.
+  dropLater(Box(0), Box(1), Box(2));
+  var garbage = <Object>[];
+  for (var i = 0; i < 200000; i++) { garbage.add(Box(i)); if (garbage.length > 1000) garbage = []; }
+  print('dropped ${garbage.length}');
   print(await Isolate.run(() {
     init(NativeApi.initializeApiDLData);
     keep('in another isolate');

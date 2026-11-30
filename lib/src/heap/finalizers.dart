@@ -18,6 +18,11 @@ void finalizeAll() {
   if (heap != 0) _finalize(isEnd: true);
 }
 
+/// Whether the functions of C of entries are being called. A collection that
+/// one of them causes only adds the entries it finds done after the others,
+/// so that each is called once the one before it has returned.
+int _isDraining = 0;
+
 void _finalize({required bool isEnd}) {
   final block = callBlock(), results = block + _results;
   // A collection can come while the results of a call are being taken. They
@@ -48,6 +53,19 @@ void _finalize({required bool isEnd}) {
     end = entryNext(load64(end));
   }
   store64(end, done);
+  if (_isDraining == 0) _drain(block, draining);
+  store64(results, a);
+  store64(results + 8, b);
+  store64(results + 16, c);
+  store64(results + 24, d);
+  store64(results + 32, e);
+  store64(results + 40, f);
+}
+
+/// Calls the functions of C of the entries of [draining], the first first,
+/// taking each from there before its function is called.
+void _drain(int block, int draining) {
+  _isDraining = 1;
   for (var entry = load64(draining); entry != 0; entry = load64(draining)) {
     final next = entryNext(entry), place = entryFunction(entry);
     store64(draining, load64(next));
@@ -60,10 +78,5 @@ void _finalize({required bool isEnd}) {
     store64(block + _stackBytes, 0);
     callNative(block);
   }
-  store64(results, a);
-  store64(results + 8, b);
-  store64(results + 16, c);
-  store64(results + 24, d);
-  store64(results + 32, e);
-  store64(results + 40, f);
+  _isDraining = 0;
 }
