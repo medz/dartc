@@ -9,16 +9,32 @@ const _word = 0, _target = 136, _stackBytes = 144;
 // Where the results of a call are, which one that was made can still have.
 const _results = 160;
 
-/// Calls the functions of C of the entries whose values are gone.
-void finalizeNative() {
+/// Calls the functions of C of the entries whose values are gone, and forgets
+/// those and the detached ones.
+void finalizeNative() => _finalize(isEnd: false);
+
+/// Calls the functions of C of all entries, as the isolate ends.
+void finalizeAll() {
+  if (heap != 0) _finalize(isEnd: true);
+}
+
+void _finalize({required bool isEnd}) {
   final block = callBlock(), results = block + _results;
   // A collection can come while the results of a call are being taken. They
   // are kept without allocating.
   final a = load64(results), b = load64(results + 8);
   final c = load64(results + 16), d = load64(results + 24);
   final e = load64(results + 32), f = load64(results + 40);
-  for (var entry = firstEntry(); entry != 0; entry = nextEntry(entry)) {
-    final place = entryFunction(entry), function = load64(place);
+  var before = nativeEntries();
+  for (var entry = load64(before); entry != 0; entry = load64(before)) {
+    final next = entryNext(entry), place = entryFunction(entry);
+    final function = load64(place);
+    if (function != 0 && !isEnd && load64(entryValue(entry)) != 0) {
+      before = next;
+      continue;
+    }
+    store64(before, load64(next));
+    store64(next, 0);
     if (function == 0) continue;
     store64(place, 0);
     store64(block + _word, load64(entryArgument(entry)));

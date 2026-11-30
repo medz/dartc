@@ -463,3 +463,24 @@ Future<void> main() async {
 }
 ''',
 };
+
+/// Opens files that nothing keeps, and counts what is open after collecting.
+const unreferencedFilesProgram = r'''
+import 'dart:io';
+
+int open() => Directory('/dev/fd').listSync().length;
+
+@pragma('vm:never-inline')
+void openSome() {
+  for (var i = 0; i < 10; i++) File('main.dart').openSync();
+}
+
+void main() {
+  final before = open();
+  openSome();
+  print(open() - before);
+  var total = 0;
+  for (var i = 0; i < 400; i++) total += List.filled(200000, i).length;
+  print(open() - before + total * 0);
+}
+''';

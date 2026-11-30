@@ -278,6 +278,9 @@ final class SimulatedProgram() implements Program {
   void afterCollection() {}
 
   @override
+  void beforeEnd() {}
+
+  @override
   void outOfMemory() => exhaustions++;
 
   @override

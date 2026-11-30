@@ -1,5 +1,6 @@
 // Finalizers, which the collector tells what is gone.
-import 'dart:_heap/collector.dart' show countOutside;
+import 'dart:_heap/collector.dart' show countOutside, keepNative;
+import 'dart:_heap/machine.dart' show addressOf;
 import 'dart:_heap/objects.dart' show registerEvents;
 
 @patch
@@ -30,13 +31,6 @@ class FinalizerBase {
 
   /// Does what is done for those.
   void handleCollected() {}
-
-  /// Uses every entry of every finalizer.
-  static void eachEntry(void Function(FinalizerEntry entry) use) {
-    for (final weak in _isolateFinalizers ?? const []) {
-      weak.target?._allEntries.forEach(use);
-    }
-  }
 }
 
 @patch
@@ -57,6 +51,21 @@ class FinalizerEntry {
   FinalizerEntry? _next;
 
   FinalizerEntry._(this._value, this._token, this._detach, this.finalizer);
+
+  /// An entry without a finalizer that has [function] of C called with
+  /// [argument] once [value] is gone, or at the end. The runtime keeps it.
+  static FinalizerEntry native(
+    Object value,
+    Object? detach,
+    int function,
+    int argument,
+  ) {
+    final entry = FinalizerEntry._(value, null, detach, null)
+      ..function = function
+      ..argument = argument;
+    keepNative(addressOf(entry));
+    return entry;
+  }
 
   @patch
   static FinalizerEntry allocate(
@@ -81,12 +90,8 @@ class FinalizerEntry {
   @patch
   Object? get token => _token;
 
-  /// Is set where it is detached.
   @patch
-  set token(Object? value) {
-    _token = value;
-    function = 0;
-  }
+  set token(Object? value) => _token = value;
 
   @patch
   void setExternalSize(int size) {

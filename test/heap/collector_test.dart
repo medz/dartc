@@ -75,7 +75,7 @@ void _weakTests() {
     expect(_load(_machine.global(0), 16), 0);
   });
 
-  test('entries are queued when their values are gone', () {
+  test('entries of finalizers are queued when their values are gone', () {
     final kept = _create(0), dropped = _create(0), token = _create(0);
     final finalizer = _create(0), queue = _createWeak(3, {});
     int entry(int value) => _createWeak(2, {
@@ -83,8 +83,6 @@ void _weakTests() {
       24: value,
       32: value,
       40: finalizer,
-      48: 123,
-      56: 456,
       64: 1000,
     });
     final entries = [entry(kept), entry(dropped), entry(dropped)];
@@ -95,25 +93,41 @@ void _weakTests() {
     expect(_load(entries[0], 24), kept);
     expect(_load(entries[0], 64), 1000);
     final queued = <int>[];
-    for (var at = firstEntry(); at != 0; at = nextEntry(at)) {
+    for (var at = _load(queue, 8); at != 0; at = _load(at, 16)) {
       queued.add(at);
       expect(_load(at, 8), token);
       expect(_load(at, 24), 0);
       expect(_load(at, 32), 0);
       expect(_load(at, 40), finalizer);
       expect(_load(at, 64), 0);
-      expect(_machine.load64(entryFunction(at)), 123);
-      expect(_machine.load64(entryArgument(at)), 456);
     }
     expect(queued, unorderedEquals([entries[1], entries[2]]));
-    // They are not queued again.
-    collect();
-    expect(firstEntry(), queued[0]);
-    expect(nextEntry(queued[0]), queued[1]);
-    expect(nextEntry(queued[1]), 0);
     _machine.setGlobal(0, 0);
     collect();
     expect(_load(entries[0], 40), 0);
+  });
+
+  test('entries with functions of C are kept, but not queued', () {
+    final kept = _create(0), queue = _createWeak(3, {});
+    int entry(int value) {
+      final entry = _createWeak(2, {24: value, 48: 123, 56: 456});
+      keepNative(entry);
+      return entry;
+    }
+
+    final entries = [entry(kept), entry(_create(0))];
+    _machine.frames.add([queue, kept]);
+    collect();
+    expect(_load(queue, 8), 0);
+    final found = <int>[];
+    for (var at = _load(nativeEntries(), 0); at != 0; at = _load(at, 16)) {
+      found.add(at);
+      expect(_machine.load64(entryFunction(at)), 123);
+      expect(_machine.load64(entryArgument(at)), 456);
+    }
+    expect(found, entries.reversed);
+    expect(_load(entryValue(entries[0]), 0), kept);
+    expect(_load(entryValue(entries[1]), 0), 0);
   });
 
   test('what objects stand for outside starts collections', () {

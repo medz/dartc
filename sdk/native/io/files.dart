@@ -1,3 +1,12 @@
+import 'dart:ffi'
+    show
+        Finalizable,
+        Native,
+        NativeFinalizer,
+        NativeFinalizerFunction,
+        Pointer,
+        Void;
+
 const _readOnly = 0, _writeOnly = 1, _readWrite = 2;
 const _fromStart = 0, _fromCurrent = 1, _fromEnd = 2;
 
@@ -172,9 +181,35 @@ class _RandomAccessFileOps {
   factory _RandomAccessFileOps._(int pointer) => _SystemFile(pointer);
 }
 
-/// A file that the system knows as [fd], which a copy would close twice.
+@Native<Void Function(Pointer<Void>)>(symbol: 'close')
+external void _closeAtEnd(Pointer<Void> file);
+
+/// Closes the files that nothing refers to any more.
+final _closer = NativeFinalizer(
+  Native.addressOf<NativeFinalizerFunction>(_closeAtEnd),
+);
+
+@patch
+class _FileResourceInfo {
+  // There is no service that lists open files, so nothing keeps them. The
+  // standard files stay for the program.
+  @patch
+  static fileOpened(_FileResourceInfo info) {
+    final ops = (info.file as _RandomAccessFile)._ops as _SystemFile;
+    if (ops.fd > 2) {
+      _closer.attach(ops, Pointer.fromAddress(ops.fd), detach: ops);
+    }
+  }
+
+  @patch
+  static fileClosed(_FileResourceInfo info) =>
+      _closer.detach((info.file as _RandomAccessFile)._ops);
+}
+
+/// A file that the system knows as [fd], which a copy would close twice. It is
+/// kept while its methods use [fd].
 @pragma('vm:isolate-unsendable')
-class _SystemFile implements _RandomAccessFileOps {
+class _SystemFile implements _RandomAccessFileOps, Finalizable {
   int fd;
 
   /// The file that is called [pointer], which is never 0.

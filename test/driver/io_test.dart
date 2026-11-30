@@ -205,6 +205,27 @@ void main() {
       }
     });
 
+    // The official JIT keeps such files open, as its AOT closes them.
+    test('files that nothing refers to are closed', () async {
+      final directory = writeSources({'main.dart': unreferencedFilesProgram});
+      final program = '${directory.path}/program';
+      for (final host in Host.all) {
+        writeProgram(
+          await compileProgram(
+            '${directory.path}/main.dart',
+            CompileOptions(target: host.target),
+          ),
+          program,
+        );
+        final run = await host.run(program, place: directory.path);
+        expect(run, (
+          code: 0,
+          output: '10\n0\n',
+          errors: '',
+        ), reason: '${host.target}');
+      }
+    });
+
     test('compression', () {
       final data = [
         ...utf8.encode('the quick brown fox ' * 200),

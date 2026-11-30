@@ -88,7 +88,7 @@ class _Posted implements EventSource {
 
   void wait(int microseconds) => waitPosted(microseconds);
 
-  void end() => FinalizerBase.eachEntry(_finalize);
+  void end() {}
 }
 
 final _Posted _posted = _registerPosted();
