@@ -53,8 +53,10 @@ final class _Finalization {
 }
 
 final _finalizer = Finalizer<_Finalization>((finalization) {
-  // The official runtime deletes the handle as well.
-  _forget(finalization.handle);
+  // The official runtime deletes finalizable handles as well. Weak ones are
+  // there until C deletes them, and then refer to null.
+  final handle = finalization.handle;
+  if (handle & 7 == _finalizableKind) _forget(handle);
   _finalize(finalization.callback, finalization.peer);
 });
 
@@ -255,8 +257,13 @@ final _byName = <String, int Function(int block)>{
       _newHandle(_ApiError(_textFromC(_word(block, 0)))),
   'Dart_NewCompilationError': (block) =>
       _newHandle(_CompilationError(_textFromC(_word(block, 0)))),
-  'Dart_NewUnhandledExceptionError': (block) =>
-      _newHandle(_UnhandledError(_argument(block, 0) as Object, null)),
+  'Dart_NewUnhandledExceptionError': (block) => _newHandle(
+    _UnhandledError(switch (_argument(block, 0)) {
+      // Errors without exceptions become their messages.
+      _ApiError(:final message) || _CompilationError(:final message) => message,
+      final exception => exception as Object,
+    }, null),
+  ),
   'Dart_PropagateError': (block) => _propagate(_argument(block, 0)),
   'Dart_HandleFromPersistent': (block) =>
       _newHandle(_lasting[_word(block, 0) >> 3]),

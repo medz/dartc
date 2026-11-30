@@ -363,7 +363,8 @@ LirFunction _nativePortWorker() {
     final first = code.load(.ptr, inbox, _nativeFirst);
     code.whileNotZero(first, (message) {
       final next = code.load(.ptr, message);
-      freeCopies(code, code.load(.ptr, message, _messageData));
+      final copies = code.load(.ptr, message, _messageData);
+      freeCopies(code, copies, wasPosted: true);
       code.add(callSystem('free', [message]));
       return next;
     });
@@ -385,10 +386,12 @@ LirFunction _nativePortWorker() {
   final handler = code.load(.i64, inbox, _handler);
   final port = code.load(.i64, inbox, _number);
   final root = code.load(.ptr, copies, messageRoot);
+  hideExternal(code, copies, hide: true);
   code.add(
     CallIndirect(code.at(handler), LirSignature([.i64, .ptr]), [port, root]),
   );
-  freeCopies(code, copies);
+  hideExternal(code, copies, hide: false);
+  freeCopies(code, copies, wasPosted: true, delivered: true);
   code.add(callSystem('free', [message]));
   code.block.end(Jump(LirEdge(head)));
   return code.function(_worker, LirSignature([.ptr], .ptr));

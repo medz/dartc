@@ -111,6 +111,9 @@ Handle inspected(Handle e) {
   inspect(e);
   inspect(Dart_NewApiError("api"));
   inspect(Dart_NewCompilationError("compilation"));
+  // An error without an exception is its message.
+  Handle api = Dart_NewUnhandledExceptionError(Dart_NewApiError("as text"));
+  printf("%d\n", Dart_IsError(Dart_ErrorGetException(api)));
   return Dart_ErrorGetException(u);
 }
 Handle traceOf(Handle e) {

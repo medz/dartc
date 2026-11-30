@@ -66,6 +66,13 @@ final class _ToC {
   int encode(Object? message) {
     if (_data == 0) throw OutOfMemoryError();
     store64(_data, 0);
+    // Nothing is consumed unless all of it can be given.
+    try {
+      _checkForC(message, Set.identity());
+    } catch (_) {
+      _free(_data);
+      rethrow;
+    }
     try {
       store64(_data + _rootCopy, _object(message));
     } catch (_) {

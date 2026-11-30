@@ -3,11 +3,12 @@ import 'package:dartc/lir.dart';
 import 'code.dart';
 import 'system.dart';
 
+/// The bytes of a `Dart_CObject`.
+const cObjectBytes = 48;
+
 // Copies of `Dart_CObject`s, which `dart:isolate` reads and native ports give
 // to their handlers: the bytes of each, the copy of what it points to, where
 // it was and the copy made before.
-/// The bytes of a `Dart_CObject`.
-const cObjectBytes = 48;
 
 const _objectBytes = cObjectBytes, _copied = 48, _source = 56, _before = 64;
 const _copySize = 72;
@@ -83,15 +84,90 @@ void restoreCopied(Code code, LirValue copies) {
 }
 
 /// Frees [copies], and the copies it has.
-void freeCopies(Code code, LirValue copies) {
+///
+/// Those that were posted are given up: the functions of C that external
+/// typed data has are called, as the official runtime does once it has no use
+/// for them, and those of native pointers too unless the copies were
+/// [delivered].
+void freeCopies(
+  Code code,
+  LirValue copies, {
+  bool wasPosted = false,
+  bool delivered = false,
+}) {
   final last = code.load(.ptr, copies, _messageCopies);
   code.whileNotZero(last, (copy) {
+    if (wasPosted) _finalize(code, copy, delivered: delivered);
     code.add(callSystem('free', [code.load(.ptr, copy, _copied)]));
     final before = code.load(.ptr, copy, _before);
     code.add(callSystem('free', [copy]));
     return before;
   });
   code.add(callSystem('free', [copies]));
+}
+
+/// Lets the external typed data of [copies] look like typed data while a
+/// handler has them, if [hide], keeping their kind where they were, or lets
+/// them be what they were again. So a handler that posts them on does not
+/// give them up twice.
+void hideExternal(Code code, LirValue copies, {required bool hide}) {
+  final last = code.load(.ptr, copies, _messageCopies);
+  code.whileNotZero(last, (copy) {
+    LirValue isExternal(LirValue kind) => code.binary(
+      .or,
+      code.compare(.eq, kind, code.number(_externalTypedData)),
+      code.compare(.eq, kind, code.number(_unmodifiableExternal)),
+    );
+    final kind = code.load(.i32, copy);
+    if (hide) {
+      code.when(isExternal(kind), () {
+        code
+          ..store(.i64, copy, kind, _source)
+          ..store(.i32, copy, code.number(_typedData));
+      });
+    } else {
+      final was = code.load(.i64, copy, _source);
+      final isHidden = code.binary(
+        .and,
+        code.compare(.eq, kind, code.number(_typedData)),
+        isExternal(was),
+      );
+      code.when(isHidden, () => code.store(.i32, copy, was));
+    }
+    return code.load(.ptr, copy, _before);
+  });
+}
+
+/// Calls the function of C that [copy] has for what it points to, if it has
+/// one.
+void _finalize(Code code, LirValue copy, {required bool delivered}) {
+  final kind = code.load(.i32, copy);
+  void call(LirValue isKind, int function, int argument) {
+    code.when(isKind, () {
+      final callback = code.load(.i64, copy, function);
+      code.when(callback, () {
+        final none = code.add(Convert(.intToPtr, code.number(0)));
+        code.add(
+          CallIndirect(code.at(callback), LirSignature([.ptr, .ptr]), [
+            none,
+            code.load(.ptr, copy, argument),
+          ]),
+        );
+      });
+    });
+  }
+
+  final isExternal = code.binary(
+    .or,
+    code.compare(.eq, kind, code.number(_externalTypedData)),
+    code.compare(.eq, kind, code.number(_unmodifiableExternal)),
+  );
+  // The callback and the peer.
+  call(isExternal, 40, 32);
+  if (!delivered) {
+    // The callback and the pointer.
+    call(code.compare(.eq, kind, code.number(_nativePointer)), 24, 8);
+  }
 }
 
 /// Copies an object and what it refers to, once each, adding the copies to

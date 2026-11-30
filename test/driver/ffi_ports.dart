@@ -188,6 +188,9 @@ void main() async {
   try { echo.send(Object()); } catch (e) { print(e); }
   print(postText(echoId, text('to native')));
   await messages.moveNext(); print(messages.current);
+  // External data that a native port posts on is given up once.
+  print(postExternal(echoId));
+  await messages.moveNext(); print((messages.current as List<int>).length);
   final close = NativeApi.closeNativePort.asFunction<int Function(int)>();
   print('${close(echoId)} ${close(echoId)} ${postText(echoId, text('closed'))}');
   echo.send('dropped');
