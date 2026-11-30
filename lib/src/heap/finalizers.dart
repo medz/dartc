@@ -27,6 +27,9 @@ void _finalize({required bool isEnd}) {
   final e = load64(results + 32), f = load64(results + 40);
   // The entries are kept the last first. Those that are done are taken in
   // the order in which they were made, as the official runtime has them.
+  // Those that are done are kept until their functions are called, as those
+  // can allocate, so that the collector runs, and this again.
+  final draining = drainingEntries();
   var before = nativeEntries(), done = 0;
   for (var entry = load64(before); entry != 0; entry = load64(before)) {
     final next = entryNext(entry);
@@ -39,9 +42,15 @@ void _finalize({required bool isEnd}) {
     store64(next, done);
     done = entry;
   }
-  while (done != 0) {
-    final entry = done, next = entryNext(entry), place = entryFunction(entry);
-    done = load64(next);
+  // After those that a run that this interrupted has left.
+  var end = draining;
+  while (load64(end) != 0) {
+    end = entryNext(load64(end));
+  }
+  store64(end, done);
+  for (var entry = load64(draining); entry != 0; entry = load64(draining)) {
+    final next = entryNext(entry), place = entryFunction(entry);
+    store64(draining, load64(next));
     store64(next, 0);
     final function = load64(place);
     if (function == 0) continue;

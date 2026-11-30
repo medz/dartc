@@ -103,6 +103,7 @@ Object? _insideCopy(Object data) {
   return switch (data) {
     Int8List() => Int8List.fromList(data),
     Uint8List() => Uint8List.fromList(data),
+    Uint8ClampedList() => Uint8ClampedList.fromList(data),
     Int16List() => Int16List.fromList(data),
     Uint16List() => Uint16List.fromList(data),
     Int32List() => Int32List.fromList(data),
@@ -111,6 +112,9 @@ Object? _insideCopy(Object data) {
     Uint64List() => Uint64List.fromList(data),
     Float32List() => Float32List.fromList(data),
     Float64List() => Float64List.fromList(data),
+    Int32x4List() => Int32x4List.fromList(data),
+    Float32x4List() => Float32x4List.fromList(data),
+    Float64x2List() => Float64x2List.fromList(data),
     _ => null,
   };
 }

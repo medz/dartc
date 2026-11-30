@@ -30,7 +30,7 @@ const _pending = 24, _pendingBytes = 32, _pendingEnd = 40;
 const _missed = 48, _outside = 56, _queue = 64, _weak = 56, _kept = 96;
 const _natives = 104;
 const _free = 112, _unused = 568, _unusedEnd = 1024;
-const _partial = 1480, _given = 1936, _stateBytes = 2392;
+const _partial = 1480, _given = 1936, _draining = 2392, _stateBytes = 2400;
 
 // Kinds of classes, in their records. What is weak is told by the offsets after
 // those of other references. References have a target and a link; properties a
@@ -237,6 +237,7 @@ void collect() {
     _mark(load64(roots + i * 8));
   }
   _mark(load64(heap + _natives));
+  _mark(load64(heap + _draining));
   _scanAll();
   while (_markValues()) {
     _scanAll();
@@ -459,6 +460,10 @@ void keepNative(int entry) {
   store64(entryNext(entry), load64(heap + _natives));
   store64(heap + _natives, entry);
 }
+
+/// Where the first entry whose function of C is about to be called is, which
+/// is kept until then; each has the next.
+int drainingEntries() => heap + _draining;
 
 /// Where the first entry kept for its function of C is; each has the next.
 int nativeEntries() => heap + _natives;

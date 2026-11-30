@@ -438,6 +438,10 @@ void main() async {
   print(post(bytes.sendPort.nativePort, [TransferableTypedData.fromList([Uint8List.fromList([1, 2])])]));
   print(((await bytes.first) as List).single.materialize().asUint8List());
   final raw = RawReceivePort();
+  // C can post to a port whose number it was given through the API.
+  final given = ReceivePort();
+  print(post(idOf(given.sendPort), 'given'));
+  print(await given.first);
   print(newSendPort(raw.sendPort.nativePort) == raw.sendPort);
   print(newSendPortEx(raw.sendPort.nativePort) == raw.sendPort);
   print('${idOf(raw.sendPort) == raw.sendPort.nativePort} ${idOf('no')}');

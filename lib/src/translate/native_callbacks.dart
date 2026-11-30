@@ -183,9 +183,18 @@ final class NativeCallbackTable(
 
   /// A function of the runtime that keeps the handles that a call of a
   /// function of C of [signature], which is done later, takes, in place of
-  /// the handles themselves, given the block of the call and its stack.
-  HirValue keeper(FunctionBuilder builder, NativeSignature signature) {
-    final class_ = HirClass('handle keeper', null, const []);
+  /// the handles themselves, given the block of the call and its stack; or,
+  /// unless it [keeps], gives those kept handles up.
+  HirValue keeper(
+    FunctionBuilder builder,
+    NativeSignature signature, {
+    required bool keeps,
+  }) {
+    final class_ = HirClass(
+      keeps ? 'handle keeper' : 'handle forgetter',
+      null,
+      const [],
+    );
     final body = HirFunction(class_.name, const [
       .reference,
       .integer,
@@ -209,12 +218,13 @@ final class NativeCallbackTable(
     final passing = _scope.natives.types.passing(signature);
     for (final place in _handlePlaces(signature, passing)) {
       final word = values.placeIn(block, place, stack: stack);
-      final kept = own.call(
-        HirCall(_scope.runtime('keepHandle'), [
-          own.add(HirMachine(.load64, [word])),
-        ]),
-      )!;
-      own.add(HirMachine(.store64, [word, kept]));
+      final handle = own.add(HirMachine(.load64, [word]));
+      if (keeps) {
+        final kept = own.call(HirCall(_scope.runtime('keepHandle'), [handle]))!;
+        own.add(HirMachine(.store64, [word, kept]));
+      } else {
+        own.call(HirCall(_scope.runtime('forgetHandle'), [handle]));
+      }
     }
     own
       ..end(HirReturn(own.add(HirNull())))

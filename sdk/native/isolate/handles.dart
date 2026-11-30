@@ -314,7 +314,7 @@ Object? _idOf(String function, Object? value, int address, {bool ex = false}) {
   if (address == 0) {
     return _ApiError("$function expects argument 'port_id' to be non-null.");
   }
-  store64(address, value._number);
+  store64(address, value.nativePort);
   if (ex) store64(address + 8, value._origin);
   return null;
 }

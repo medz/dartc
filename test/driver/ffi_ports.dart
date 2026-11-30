@@ -153,6 +153,25 @@ int8_t postOwned(int64_t port) {
   return post(port, &external);
 }
 
+// External data of other kinds, which Dart can send on.
+static float floats[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+static uint8_t clamped[2] = {7, 255};
+static void nothing(void* data, void* peer) {}
+int8_t postKinds(int64_t port) {
+  CObject a = {.type = 8}, b = {.type = 8};
+  a.value.as_external_typed_data.type = 13;
+  a.value.as_external_typed_data.length = 2;
+  a.value.as_external_typed_data.data = (uint8_t*)floats;
+  a.value.as_external_typed_data.callback = nothing;
+  b.value.as_external_typed_data.type = 3;
+  b.value.as_external_typed_data.length = 2;
+  b.value.as_external_typed_data.data = clamped;
+  b.value.as_external_typed_data.callback = nothing;
+  CObject* values[] = {&a, &b};
+  CObject array = {.type = 6, .value.as_array = {2, values}};
+  return post(port, &array);
+}
+
 // How many of those that postExternal posts were given up.
 static int givenUpCount;
 static void giveUp(void* data, void* peer) {
@@ -283,6 +302,11 @@ void main() async {
   try { unmodifiable[0] = 1; } catch (e) { print(e.runtimeType); }
   print('${unmodifiable is Uint8List} $unmodifiable');
   keep.addAll([shared, unmodifiable]);
+  print(lib.lookupFunction<Int8 Function(Int64), int Function(int)>('postKinds')(id));
+  await messages.moveNext();
+  final kinds = messages.current as List;
+  final sent = await Isolate.run(() => kinds);
+  print('${sent.map((list) => list.runtimeType)} $sent');
   final close = NativeApi.closeNativePort.asFunction<int Function(int)>();
   print('${close(echoId)} ${close(echoId)} ${postText(echoId, text('closed'))}');
   echo.send('dropped');

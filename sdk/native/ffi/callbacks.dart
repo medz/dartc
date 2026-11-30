@@ -20,6 +20,12 @@ final List<_Callback?> _made = [];
 /// it gives up once it is done.
 final List<_Callback?> _keepers = [];
 
+/// What gives those handles up, for a call that is not done.
+final List<_Callback?> _forgetters = [];
+
+/// Those of the calls that have come, by where they are.
+final Map<int, _Callback> _forgets = {};
+
 /// The numbers of those that were there before, the first ones first.
 final List<int> _free = [];
 int _count = 0;
@@ -31,6 +37,7 @@ int _makeCallback(
   int stackBytes,
   bool isLater, [
   _Callback? keeper,
+  _Callback? forgetter,
 ]) {
   // Their table is shared, and calls from C reach the first isolate only.
   if (!isFirstIsolate) {
@@ -43,10 +50,12 @@ int _makeCallback(
     slot = _made.length;
     _made.add(callback);
     _keepers.add(keeper);
+    _forgetters.add(forgetter);
   } else if (_free.isNotEmpty) {
     slot = _free.removeAt(0);
     _made[slot] = callback;
     _keepers[slot] = keeper;
+    _forgetters[slot] = forgetter;
   } else {
     throw OutOfMemoryError();
   }
@@ -62,6 +71,7 @@ void _forgetCallback(int address) {
   final slot = (address - callbacks()) ~/ _entryBytes;
   _made[slot] = null;
   _keepers[slot] = null;
+  _forgetters[slot] = null;
   _free.add(slot);
 }
 
@@ -88,6 +98,7 @@ void _postKeeping(int slot, int block, int stack) {
   _copyBytes(copy, block, _blockBytes);
   _copyBytes(copy + _blockBytes, stack, stackBytes);
   _keepers[slot]!(copy, copy + _blockBytes);
+  _forgets[posted] = _forgetters[slot]!;
   _posted.keep(posted);
 }
 
@@ -120,9 +131,13 @@ class _Posted implements EventSource {
     final slot = load64(posted + _postedSlot);
     // It could be another one by now.
     final info = load64(callbackInfo() + slot * _infoBytes);
-    if (info == load64(posted + _postedInfo)) {
-      final block = posted + _postedBlock;
+    final block = posted + _postedBlock;
+    // The handles kept for it go also when it is not done.
+    final forget = _forgets.remove(posted);
+    if (info == load64(posted + _postedInfo) && _made[slot] != null) {
       _runCallback(slot, block, block + _blockBytes);
+    } else if (forget != null) {
+      forget(block, block + _blockBytes);
     }
     _freeBytes(Pointer<Never>._(posted));
     return true;
@@ -168,6 +183,7 @@ NativeCallable<T> _listeningCallable<T extends Function>(
   _Callback callback,
   int stackBytes,
   _Callback? keeper,
+  _Callback? forgetter,
 ) {
   final guarded = Zone.current.bindBinaryCallbackGuarded(callback);
   final address = _makeCallback(
@@ -175,6 +191,7 @@ NativeCallable<T> _listeningCallable<T extends Function>(
     stackBytes,
     true,
     keeper,
+    forgetter,
   );
   _posted.open++;
   return _Listener<T>(Pointer<Never>._(address));
