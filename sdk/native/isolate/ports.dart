@@ -1,4 +1,5 @@
 // Ports, which take messages for the isolate that has them.
+import 'dart:_internal' show NativePortHolder;
 
 @patch
 class ReceivePort {
@@ -23,6 +24,8 @@ final class _CapabilityImpl implements Capability {
 
   bool operator ==(Object other) =>
       other is _CapabilityImpl && other._number == _number;
+
+  String toString() => 'Capability';
 
   int get hashCode => _number.hashCode;
 }
@@ -90,6 +93,7 @@ final class _RawReceivePortImpl implements RawReceivePort {
     _isOpen = false;
     final inbox = _Inbox.current;
     inbox.ports.remove(_number);
+    _removeNativePorts(inbox.address, number: _number);
     if (_keepsAlive) inbox.keepers--;
   }
 
@@ -108,7 +112,7 @@ final class _RawReceivePortImpl implements RawReceivePort {
   int get hashCode => sendPort.hashCode;
 }
 
-final class _SendPortImpl implements SendPort {
+final class _SendPortImpl implements SendPort, NativePortHolder {
   final int _number;
 
   /// The inbox of the isolate that has the port.
@@ -117,6 +121,10 @@ final class _SendPortImpl implements SendPort {
   _SendPortImpl(this._number, this._inbox);
 
   void send(Object? message) => _send(_inbox, _number, message);
+
+  int get nativePort => _nativePortOf(_number, _inbox);
+
+  String toString() => 'SendPort';
 
   bool operator ==(Object other) =>
       other is _SendPortImpl &&

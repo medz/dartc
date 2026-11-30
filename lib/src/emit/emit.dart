@@ -51,6 +51,10 @@ EmittedCode emitCode(
     functions[callbacksSymbol] = machine.offset;
     backend.emitCallbacks();
   }
+  if (functions.containsKey(postCObjectEntrySymbol)) {
+    functions[postCObjectSymbol] = machine.offset;
+    backend.emitExport(postCObjectEntrySymbol);
+  }
   for (final MapEntry(key: name, value: target) in module.exports.entries) {
     functions[_exported(name)] = machine.offset;
     backend.emitExport(target);

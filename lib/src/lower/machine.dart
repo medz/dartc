@@ -4,6 +4,7 @@ import 'package:dartc/lir.dart';
 import 'dispatch.dart';
 import 'callbacks.dart';
 import 'isolates.dart';
+import 'native_ports.dart';
 import 'output.dart';
 import 'statics.dart';
 import 'system.dart';
@@ -34,6 +35,9 @@ final class MachineLowering(
     return block.add(Convert(.ptrToInt, block.add(SymbolAddress(name))));
   }
 
+  /// Whether C can post to its ports.
+  bool postsFromC = false;
+
   /// Whether it uses the buffer at [bufferSymbol].
   bool usesBuffer = false;
 
@@ -48,6 +52,8 @@ final class MachineLowering(
     .nativeFrame: nativeFrameSymbol,
     .callbacks: callbacksSymbol,
     .callbackInfo: callbackInfoSymbol,
+    .nativePorts: nativePortsSymbol,
+    .postCObject: postCObjectSymbol,
   };
 
   /// How some read and write memory.
@@ -91,6 +97,7 @@ final class MachineLowering(
     LirValue symbol(String name) =>
         block.add(Convert(.ptrToInt, block.add(SymbolAddress(name))));
     if (op == .nativeFrame || op == .callNative) keepsNativeFrame = true;
+    if (op == .nativePorts || op == .postCObject) postsFromC = true;
     if (_symbols[op] case final name?) return symbol(name);
     if (_functions[op] case final name?) {
       return block.add(callSystem(name, arguments));

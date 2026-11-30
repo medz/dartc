@@ -36,6 +36,10 @@ enum HirMachineOp(final List<HirType> parameters, final HirType? result) {
   takePosted([], .integer),
   waitPosted([.integer], null),
 
+  /// Where the ports that C can post to are kept, and `Dart_PostCObject`.
+  nativePorts([], .integer),
+  postCObject([], .integer),
+
   /// A copy of the data that each isolate has, as it is at the start, in
   /// memory that `malloc` gave, or 0; and the function of C that runs an
   /// isolate, given the address of a word that has where that is.

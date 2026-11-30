@@ -73,6 +73,9 @@ final systemFunctions = {
   /// memcpy(to, from, bytes).
   'memcpy': LirSignature([.ptr, .ptr, .i64]),
 
+  /// The bytes before the first 0 at an address.
+  'strlen': LirSignature([.ptr], .i64),
+
   'pthread_mutex_lock': LirSignature([.ptr]),
   'pthread_mutex_unlock': LirSignature([.ptr]),
   'pthread_cond_signal': LirSignature([.ptr]),

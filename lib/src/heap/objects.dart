@@ -74,6 +74,10 @@ external int takePosted();
 /// Waits for such a call, for some microseconds at most unless that is negative.
 external void waitPosted(int microseconds);
 
+/// Where the ports that C can post to are kept, and `Dart_PostCObject`.
+external int nativePorts();
+external int postCObject();
+
 /// A copy of the data that each isolate has, as it is at the start, in memory
 /// that `malloc` gave, or 0.
 external int newIsolate();

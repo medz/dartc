@@ -8,6 +8,7 @@ import 'exports.dart';
 import 'function.dart';
 import 'isolates.dart';
 import 'machine.dart';
+import 'native_ports.dart';
 import 'output.dart';
 import 'runtime.dart';
 import 'statics.dart';
@@ -65,6 +66,7 @@ LirModule lowerProgram(
     if (machine.writesOutput) writeFunction(calls),
     if (module.callback case final callback?)
       ...callbackFunctions(symbols[callback]!, signatureOf(callback), calls),
+    if (machine.postsFromC) ...nativePortFunctions(),
     if (module.spawned case final spawned?)
       isolateEntry(
         symbols[spawned]!,
@@ -125,6 +127,7 @@ List<LirData> _data(
   if (isLibrary) ...exportData(),
   ...calls.data,
   if (module.callback != null) ...[...callbackData(calls), callbackMessage],
+  if (machine.postsFromC) ...nativePortData(calls),
   if (machine.keepsNativeFrame)
     LirData(nativeFrameSymbol, List.filled(8, 0), isolated: true),
   if (machine.callsNative)

@@ -36,10 +36,11 @@ external int _closeFile(int file);
 external int _poll(int files, int count, int milliseconds);
 
 // An inbox: a lock, the first and the last message, the ends of a pipe that
-// wakes its isolate, its state, and a copy of the name of its isolate. The
-// lock guards all but the reading end.
+// wakes its isolate, its state, a copy of the name of its isolate, and where
+// the ports that C can post to are, once C can post to one of it. The lock
+// guards all but the reading end. `Dart_PostCObject` has the same layout.
 const _first = 64, _last = 72, _reading = 80, _writing = 88, _state = 96;
-const _name = 104, _inboxBytes = 112;
+const _name = 104, _nativePorts = 112, _inboxBytes = 120;
 
 // Its states: whether its isolate takes messages, and whether there is a byte
 // in the pipe.
@@ -70,6 +71,7 @@ int _newInbox(String name) {
   store64(inbox + _last, 0);
   store64(inbox + _state, _isOpen);
   store64(inbox + _name, copy);
+  store64(inbox + _nativePorts, 0);
   _initLock(inbox, 0);
   return inbox;
 }
@@ -100,6 +102,8 @@ void _closeInbox(int inbox) {
   store64(inbox + _state, 0);
   store64(inbox + _name, 0);
   _unlock(inbox);
+  // C may find the ports until then, but posts nothing to a closed inbox.
+  _removeNativePorts(inbox);
   _closeFile(load64(inbox + _reading));
   _closeFile(load64(inbox + _writing));
   if (name != 0) _freeCopy(name);
@@ -280,7 +284,10 @@ final class _Inbox implements EventSource {
 void _send(int inbox, int port, Object? message) {
   final data = _encode(message);
   final here = _Inbox.current;
-  if (inbox == here.address) {
+  if (inbox == 0) {
+    // A port that C knew of no isolate for.
+    _freeCopy(data);
+  } else if (inbox == here.address) {
     here.postHere(port, data);
   } else {
     _post(inbox, port, data);

@@ -250,10 +250,13 @@ final class _Encoder {
 
 int _encode(Object? message) => _Encoder().encode(message);
 
-void _freeCopy(int data) => _free(data);
+void _freeCopy(int data) =>
+    data & _fromC != 0 ? _freeFromC(data - _fromC) : _free(data);
 
 /// Makes objects of the copy [data], and frees it if it [frees].
 Object? _decode(int data, {bool frees = true}) {
+  // Only messages come from C.
+  if (data & _fromC != 0) return _decodeFromC(data - _fromC);
   final count = load64(data);
   final objects = List<Object?>.filled(count, null);
   final starts = List<int>.filled(count, 0);

@@ -20,6 +20,7 @@ void verifyModule(LirModule module) {
     placesSymbol,
     buildIdSymbol,
     callbacksSymbol,
+    postCObjectSymbol,
   };
   for (final name in [
     ...module.functions.map((function) => function.name),

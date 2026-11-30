@@ -72,6 +72,12 @@ const callNativeSymbol = '.callNative';
 /// there is such a function.
 const callbacksSymbol = '.callbacks', callbackEntrySymbol = '.callbackEntry';
 
+/// `Dart_PostCObject`, a function of C that calls [postCObjectEntrySymbol]
+/// with the address of the block of the call. It is part of emitted code where
+/// there is such a function.
+const postCObjectSymbol = '.postCObject';
+const postCObjectEntrySymbol = '.postCObjectEntry';
+
 /// Data that emitted code keeps the frame of the innermost such call in.
 const nativeFrameSymbol = '.nativeFrame';
 
