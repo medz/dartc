@@ -19,40 +19,6 @@ final class _Missed() extends RecursiveAstVisitor<void> {
   final errors = <(int, String)>[];
 
   @override
-  void visitFunctionReference(FunctionReference node) {
-    if (node.typeArguments != null && _canBeShortened(node.function)) {
-      errors.add((node.offset, 'What gets type arguments here can be null.'));
-    }
-    super.visitFunctionReference(node);
-  }
-
-  /// Whether [node] is in a chain that a `?.` can cut short. The official
-  /// compiler ignores `this?.`, which is never null.
-  static bool _canBeShortened(Expression node) {
-    bool isShort(bool isNullAware, Expression? target) =>
-        isNullAware && target is! ThisExpression ||
-        target != null && _canBeShortened(target);
-    return switch (node) {
-      PropertyAccess(:final isNullAware, :final target) => isShort(
-        isNullAware,
-        target,
-      ),
-      MethodInvocation(:final isNullAware, :final target) => isShort(
-        isNullAware,
-        target,
-      ),
-      IndexExpression(:final isNullAware, :final target) => isShort(
-        isNullAware,
-        target,
-      ),
-      FunctionExpressionInvocation(:final function) => _canBeShortened(
-        function,
-      ),
-      _ => false,
-    };
-  }
-
-  @override
   void visitTypeLiteral(TypeLiteral node) {
     if (node.type
         case NamedType(

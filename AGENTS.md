@@ -34,7 +34,7 @@ Format files one by one. Never format `sdk/std`, which is the unmodified officia
 
 ## Rules of the design
 
-- **The official `dart` is the oracle.** What programs of the tests do is told by comments in them, which `tool/expect.dart` writes and checks with the official `dart`. They are not written from memory. Where an issue decides to follow the language specification instead, the program says so with `// official: …`.
+- **The language specification is the authority; the official `dart` is the oracle.** What programs of the tests do is told by comments in them, which `tool/expect.dart` writes and checks with the official `dart`. They are not written from memory. Where the official `dart` misses or contradicts what the specification means, or the specification lags behind later features, an issue decides case by case, `specs/README.md` records it, and the program says so with `// official: …`.
 - **Correctness does not depend on optimization.** Without any optimization, programs compile and run right. Nothing may need facts about the whole program's heap, and every stage ends for a stated reason, not by a budget or timeout.
 - **What is not supported is refused** with its position (`Not supported yet: …`). Never guess or generate code that may be wrong. A static error must stop compilation whatever comments or `analysis_options.yaml` say.
 - Later stages never ask earlier ones to start again.
