@@ -11,6 +11,7 @@ import 'package:test/test.dart';
 import '../support/hosts.dart';
 import '../support/compiler.dart';
 import 'ffi_addresses.dart';
+import 'ffi_ports.dart';
 import 'ffi_programs.dart';
 import 'ffi_variables.dart';
 import 'finalizers.dart';
@@ -101,6 +102,10 @@ void main() {
 
     test('callbacks from other threads', () async {
       await _agrees(listeningDart, callbacksC);
+    });
+
+    test('ports that C posts to, and native ports', () async {
+      await _agrees(portsDart, portsC);
     });
 
     for (var seed = 0; seed < 4; seed++) {

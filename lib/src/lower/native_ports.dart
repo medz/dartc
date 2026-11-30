@@ -1,21 +1,28 @@
 import 'package:dartc/lir.dart';
 import 'package:dartc/native.dart';
 
+import 'c_objects.dart';
 import 'code.dart';
 import 'system.dart';
 import 'system_calls.dart';
 
-/// The ports that C can post to: a lock and the first of them, each with the
-/// next one, its number and the inbox of its isolate. `dart:isolate` keeps
-/// them, and has the same layout.
+/// The ports that C can post to: a lock, the first of them and how many native
+/// ports were made, each with the next one, its number and its inbox. `dart:isolate` keeps those of isolates,
+/// and has the same layout. The inbox of a native port is tagged with 1.
 const nativePortsSymbol = '.nativePorts';
-const _portsBytes = 72, _firstPort = 64;
-const _nextPort = 0, _portNumber = 8, _portInbox = 16;
+const _portsBytes = 80, _firstPort = 64, _portsMade = 72;
+const _nextPort = 0, _portNumber = 8, _portInbox = 16, _portBytes = 24;
+const _native = 1;
 
 // An inbox of `dart:isolate`: its lock, its first and last message, the end of
 // the pipe that wakes its isolate, and its state.
 const _first = 64, _last = 72, _writing = 88, _state = 96;
 const _isOpen = 1, _isWoken = 2;
+
+// The inbox of a native port: a lock, what waits for it to be signaled, its
+// first and last message, its handler, its number and whether it is closed.
+const _condition = 64, _nativeFirst = 128, _nativeLast = 136, _handler = 144;
+const _number = 152, _closed = 160, _thread = 168, _nativeBytes = 176;
 
 // A message in an inbox: the next one, the number of its port and its data.
 const _messageBytes = 24, _messagePort = 8, _messageData = 16;
@@ -23,68 +30,77 @@ const _messageBytes = 24, _messagePort = 8, _messageData = 16;
 /// What tells data of messages from C apart from copies of objects.
 const _fromC = 1;
 
-// A copy of a `Dart_CObject`, which `dart:isolate` reads: its bytes, the copy
-// of what it points to, where it was and the copy made before.
-const _objectBytes = 48, _copied = 48, _source = 56, _before = 64;
-const _copySize = 72;
+/// The functions of C for ports, by their symbols, which `dart:ffi` gives out,
+/// and the functions that do their work.
+const nativePortEntries = {
+  postCObjectSymbol: '.postCObjectWork',
+  postIntegerSymbol: '.postIntegerWork',
+  newNativePortSymbol: '.newNativePortWork',
+  closeNativePortSymbol: '.closeNativePortWork',
+};
+const postCObjectSymbol = '.Dart_PostCObject';
+const postIntegerSymbol = '.Dart_PostInteger';
+const newNativePortSymbol = '.Dart_NewNativePort';
+const closeNativePortSymbol = '.Dart_CloseNativePort';
 
-// The copies of a message: the last one made, and that of the object posted.
-const _messageCopies = 0, _root = 8, _copiesBytes = 16;
+const _post = '.postToPort', _worker = '.nativePortWorker';
+final _postSignature = LirSignature([.i64, .ptr], .i64);
+final _entrySignature = LirSignature([.ptr, .ptr]);
 
-// Kinds of `Dart_CObject`, and what they are while they are copied, which no
-// kind is.
-const _string = 5, _array = 6, _typedData = 7, _externalTypedData = 8;
-const _nativePointer = 11, _unmodifiableExternal = 13, _visited = 0x40000000;
-
-/// How far the lengths of each kind of typed data are shifted to be bytes.
-const _shiftsSymbol = '.elementShifts';
-const _shifts = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 2, 3, 4, 4, 4, 0];
-
-/// The least code point that UTF-8 encodes with that many bytes after the
-/// first.
-const _leastSymbol = '.utf8Least';
-const _least = [0, 0x80, 0x800, 0x10000];
-
-const _post = '.postToPort', _copy = '.copyCObject', _isText = '.isUtf8';
-const _check = '.checkCObject';
-
-/// The data that posting from C needs.
+/// The data for ports that C can post to.
 List<LirData> nativePortData(SystemCalls system) => [
   LirData(nativePortsSymbol, [
     for (var i = 0; i < _portsBytes; i++)
       i < 4 ? system.mutexSignature >> i * 8 & 255 : 0,
   ], writable: true),
-  LirData(_shiftsSymbol, _shifts),
-  LirData(_leastSymbol, [
-    for (final least in _least)
-      for (var i = 0; i < 8; i++) least >> i * 8 & 255,
-  ]),
+  ...cObjectData(),
 ];
 
-/// The functions for `Dart_PostCObject`, which [postCObjectEntrySymbol] is.
+/// The functions for ports that C can post to.
 List<LirFunction> nativePortFunctions() => [
-  _entry(),
+  _postCObject(),
+  _postInteger(),
+  _newNativePort(),
+  _closeNativePort(),
   _postToPort(),
-  _copyCObject(),
-  _checkCObject(),
-  _isUtf8(),
+  _makeNativePort(),
+  _forgetNativePort(),
+  _nativePortWorker(),
+  ...cObjectFunctions(),
 ];
 
-final _postSignature = LirSignature([.i64, .ptr], .i64);
-final _copySignature = LirSignature([.ptr, .ptr], .ptr);
-
-/// Takes the port and the object from the block of the call, and gives
-/// whether the object was posted.
-LirFunction _entry() {
-  final code = Code([.ptr, .ptr]);
+/// Calls of the functions of C, given the block of the call: [work] is given
+/// the arguments in registers and gives the result.
+LirFunction _entry(
+  String symbol,
+  LirValue Function(Code code, List<LirValue> words) work,
+) {
+  final code = Code(_entrySignature.parameters);
   final block = code.parameters.first;
-  final port = code.load(.i64, block, CallBlock.words);
-  final object = code.load(.ptr, block, CallBlock.words + 8);
-  final posted = code.add(Call(_post, _postSignature, [port, object]));
-  code.store(.i64, block, posted, CallBlock.resultWords);
+  final words = [
+    for (var i = 0; i < 3; i++) code.load(.i64, block, CallBlock.words + i * 8),
+  ];
+  final result = work(code, words);
+  code.store(.i64, block, result, CallBlock.resultWords);
   code.block.end(Return());
-  return code.function(postCObjectEntrySymbol, LirSignature([.ptr, .ptr]));
+  return code.function(nativePortEntries[symbol]!, _entrySignature);
 }
+
+LirFunction _postCObject() => _entry(postCObjectSymbol, (code, words) {
+  final object = code.at(words[1]);
+  return code.add(Call(_post, _postSignature, [words[0], object]));
+});
+
+/// Posts an integer, as `Dart_PostInteger` does.
+LirFunction _postInteger() => _entry(postIntegerSymbol, (code, words) {
+  final object = code.add(callSystem('malloc', [code.number(16)]));
+  code
+    ..store(.i64, object, code.number(3))
+    ..store(.i64, object, words[1], 8);
+  final posted = code.add(Call(_post, _postSignature, [words[0], object]));
+  code.add(callSystem('free', [object]));
+  return posted;
+});
 
 /// Gives a copy of an object to the inbox that has a port, if there is such a
 /// port and the object can be posted. Gives whether it did.
@@ -103,32 +119,72 @@ LirFunction _postToPort() {
     code.block.end(Return(zero));
   }
 
-  final inbox = _inboxOf(code, ports, port);
-  code.leaveIf(code.compare(.eq, inbox, zero), fail);
+  final found = _inboxOf(code, ports, port);
+  code.leaveIf(code.compare(.eq, found, zero), fail);
+  final isNative = code.binary(.and, found, code.number(_native));
+  final inbox = code.binary(.sub, found, isNative);
   code.add(callSystem('pthread_mutex_lock', [code.at(inbox)]));
+  void unlock(Code code) {
+    code.add(callSystem('pthread_mutex_unlock', [code.at(inbox)]));
+  }
+
+  // A native port is open while C can post to it.
   final state = code.load(.i64, inbox, _state);
-  final isOpen = code.binary(.and, state, code.number(_isOpen));
+  final isOpen = code.binary(
+    .or,
+    isNative,
+    code.binary(.and, state, code.number(_isOpen)),
+  );
   code.leaveIf(code.compare(.eq, isOpen, zero), (code) {
-    code.add(callSystem('pthread_mutex_unlock', [code.at(inbox)]));
+    unlock(code);
     fail(code);
   });
-  final copies = code.add(callSystem('malloc', [code.number(_copiesBytes)]));
-  code.store(.i64, copies, zero, _messageCopies);
-  final root = code.add(Call(_copy, _copySignature, [object, copies]));
-  _restore(code, copies);
+  final copies = code.add(callSystem('malloc', [code.number(copiesBytes)]));
+  code.store(.i64, copies, zero, messageCopies);
+  final root = code.add(
+    Call(copyCObjectSymbol, copyCObjectSignature, [object, copies]),
+  );
+  restoreCopied(code, copies);
   code.leaveIf(code.compare(.eq, code.integer(root), zero), (code) {
-    _free(code, copies);
-    code.add(callSystem('pthread_mutex_unlock', [code.at(inbox)]));
+    freeCopies(code, copies);
+    unlock(code);
     fail(code);
   });
-  code.store(.ptr, copies, root, _root);
-  final data = code.binary(.or, code.integer(copies), code.number(_fromC));
-  _give(code, inbox, state, port, data);
-  code.add(callSystem('pthread_mutex_unlock', [code.at(inbox)]));
+  code.store(.ptr, copies, root, messageRoot);
+  code.when(isNative, () {
+    pointToCopies(code, copies);
+    _add(code, inbox, _nativeFirst, _nativeLast, port, code.integer(copies));
+    code.add(callSystem('pthread_cond_signal', [code.at(inbox, _condition)]));
+  });
+  code.when(code.compare(.eq, isNative, zero), () {
+    final data = code.binary(.or, code.integer(copies), code.number(_fromC));
+    _add(code, inbox, _first, _last, port, data);
+    _wake(code, inbox, state);
+  });
+  unlock(code);
   code.add(callSystem('pthread_mutex_unlock', [ports]));
   code.block.end(Return(code.number(1)));
   return code.function(_post, _postSignature);
 }
+
+/// Makes a native port, as `Dart_NewNativePort` does, whose messages a thread
+/// of its own gives to its handler one after the other. Gives its number, or 0
+/// if there is no handler.
+LirFunction _newNativePort() => _entry(newNativePortSymbol, (code, words) {
+  final handler = words[1];
+  return code.add(
+    Call('.makeNativePort', LirSignature([.i64], .i64), [handler]),
+  );
+});
+
+/// Closes a native port, as `Dart_CloseNativePort` does: C no longer posts to
+/// it, and its thread ends once it has given the message it gives. Gives
+/// whether there was such a port.
+LirFunction _closeNativePort() => _entry(closeNativePortSymbol, (code, words) {
+  return code.add(
+    Call('.forgetNativePort', LirSignature([.i64], .i64), [words[0]]),
+  );
+});
 
 /// The inbox that has [port], or 0.
 LirValue _inboxOf(Code code, LirValue ports, LirValue port) {
@@ -148,34 +204,13 @@ LirValue _inboxOf(Code code, LirValue ports, LirValue port) {
   return found.parameters.single;
 }
 
-/// Puts back what copying changed in the objects that were copied.
-void _restore(Code code, LirValue copies) {
-  final last = code.load(.ptr, copies, _messageCopies);
-  code.whileNotZero(last, (copy) {
-    final source = code.load(.ptr, copy, _source);
-    code.add(callSystem('memcpy', [source, copy, code.number(_objectBytes)]));
-    return code.load(.ptr, copy, _before);
-  });
-}
-
-/// Frees [copies], and the copies it has.
-void _free(Code code, LirValue copies) {
-  final last = code.load(.ptr, copies, _messageCopies);
-  code.whileNotZero(last, (copy) {
-    code.add(callSystem('free', [code.load(.ptr, copy, _copied)]));
-    final before = code.load(.ptr, copy, _before);
-    code.add(callSystem('free', [copy]));
-    return before;
-  });
-  code.add(callSystem('free', [copies]));
-}
-
-/// Adds a message with [data] for [port] to [inbox], whose lock is held and
-/// which has [state], and wakes its isolate.
-void _give(
+/// Adds a message with [data] for [port] to [inbox], whose lock is held, at
+/// the end of those whose first and last are at [first] and [last].
+void _add(
   Code code,
   LirValue inbox,
-  LirValue state,
+  int first,
+  int last,
   LirValue port,
   LirValue data,
 ) {
@@ -184,14 +219,17 @@ void _give(
     ..store(.i64, message, code.number(0))
     ..store(.i64, message, port, _messagePort)
     ..store(.i64, message, data, _messageData);
-  final last = code.load(.i64, inbox, _last);
-  final none = code.compare(.eq, last, code.number(0));
-  final first = code.integer(code.at(inbox, _first));
-  // The first message of the inbox if there is none, else after the last.
-  final change = code.binary(.mul, code.binary(.sub, first, last), none);
-  final link = code.at(code.binary(.add, last, change));
-  code.store(.ptr, link, message);
-  code.store(.ptr, inbox, message, _last);
+  final end = code.load(.i64, inbox, last);
+  final none = code.compare(.eq, end, code.number(0));
+  final start = code.integer(code.at(inbox, first));
+  // The first message if there is none, else after the last.
+  final change = code.binary(.mul, code.binary(.sub, start, end), none);
+  code.store(.ptr, code.binary(.add, end, change), message);
+  code.store(.ptr, inbox, message, last);
+}
+
+/// Wakes the isolate of [inbox], which has [state], unless it was woken.
+void _wake(Code code, LirValue inbox, LirValue state) {
   final isWoken = code.binary(.and, state, code.number(_isWoken));
   code.when(code.compare(.eq, isWoken, code.number(0)), () {
     final woken = code.binary(.or, state, code.number(_isWoken));
@@ -202,227 +240,155 @@ void _give(
   });
 }
 
-/// Copies an object and what it refers to, once each, adding the copies to
-/// those of a message. Gives 0 if it cannot be posted.
-///
-/// Like the official runtime, it marks each object that it copies as visited,
-/// keeping where its copy is in it. The copy has the bytes it had.
-LirFunction _copyCObject() {
-  final code = Code(_copySignature.parameters);
-  final [object, copies] = code.parameters;
-  final zero = code.number(0);
-  final none = code.add(Convert(.intToPtr, zero));
-  code.returnIf(code.compare(.eq, code.integer(object), zero), none);
-  final kind = code.load(.i32, object);
-  code.returnIf(
-    code.compare(.eq, kind, code.number(_visited)),
-    code.load(.ptr, object, 8),
-  );
-  final isGood = code.add(Call(_check, LirSignature([.ptr], .i64), [object]));
-  code.returnIf(code.compare(.eq, isGood, zero), none);
-  final copy = code.add(callSystem('malloc', [code.number(_copySize)]));
-  code.add(callSystem('memcpy', [copy, object, code.number(_objectBytes)]));
+/// The function `.makeNativePort`, which makes the inbox of a native port for
+/// a handler, lets C post to it and starts its thread. Gives its number.
+LirFunction _makeNativePort() {
+  final code = Code([.i64]);
+  final handler = code.parameters.single, zero = code.number(0);
+  code.returnIf(code.compare(.eq, handler, zero), zero);
+  final inbox = code.add(callSystem('malloc', [code.number(_nativeBytes)]));
+  final none = code.at(zero);
   code
-    ..store(.i64, copy, zero, _copied)
-    ..store(.ptr, copy, object, _source)
-    ..store(.ptr, copy, code.load(.ptr, copies, _messageCopies), _before)
-    ..store(.ptr, copies, copy, _messageCopies)
-    ..store(.i32, object, code.number(_visited))
-    ..store(.ptr, object, copy, 8);
-  _copyString(code, kind, copy);
-  _copyData(code, kind, copy);
-  _copyArray(code, kind, copy, copies, none);
-  code.block.end(Return(copy));
-  return code.function(_copy, _copySignature);
-}
-
-void _copyString(Code code, LirValue kind, LirValue copy) {
-  code.when(code.compare(.eq, kind, code.number(_string)), () {
-    final text = code.load(.ptr, copy, 8);
-    final length = code.add(callSystem('strlen', [text]));
-    final bytes = code.binary(.add, length, code.number(1));
-    final copied = code.add(callSystem('malloc', [bytes]));
-    code.add(callSystem('memcpy', [copied, text, bytes]));
-    code.store(.ptr, copy, copied, _copied);
-  });
-}
-
-void _copyData(Code code, LirValue kind, LirValue copy) {
-  code.when(code.compare(.eq, kind, code.number(_typedData)), () {
-    final shift = code.add(
-      Load(
-        .u8,
-        code.add(SymbolAddress(_shiftsSymbol)),
-        index: code.load(.i32, copy, 8),
-      ),
-    );
-    final length = code.load(.i64, copy, 16);
-    final bytes = code.binary(.shl, length, shift);
-    // At least one, so that there is something to free.
-    final size = code.binary(.or, bytes, code.number(1));
-    final copied = code.add(callSystem('malloc', [size]));
-    code.add(callSystem('memcpy', [copied, code.load(.ptr, copy, 24), bytes]));
-    code.store(.ptr, copy, copied, _copied);
-  });
-}
-
-void _copyArray(
-  Code code,
-  LirValue kind,
-  LirValue copy,
-  LirValue copies,
-  LirValue none,
-) {
-  code.when(code.compare(.eq, kind, code.number(_array)), () {
-    final length = code.load(.i64, copy, 8);
-    final elements = code.load(.ptr, copy, 16);
-    final eight = code.number(8);
-    final size = code.binary(.or, code.binary(.mul, length, eight), eight);
-    final copied = code.add(callSystem('malloc', [size]));
-    code.store(.ptr, copy, copied, _copied);
-    code.forEach(length, (index) {
-      final offset = code.binary(.mul, index, eight);
-      final element = code.add(Load(.ptr, elements, index: offset));
-      final made = code.add(Call(_copy, _copySignature, [element, copies]));
-      code.returnIf(
-        code.compare(.eq, code.integer(made), code.number(0)),
-        none,
-      );
-      code.add(Store(.ptr, copied, made, index: offset));
-    });
-  });
-}
-
-/// Whether an object can be posted, apart from what it refers to.
-LirFunction _checkCObject() {
-  final code = Code([.ptr]);
-  final object = code.parameters.single;
-  final zero = code.number(0), one = code.number(1);
-  final kind = code.load(.i32, object);
-  // Null, booleans, integers and doubles.
-  code.returnIf(code.compare(.ule, kind, code.number(4)), one);
-  code.leaveIf(code.compare(.eq, kind, code.number(_string)), (code) {
-    final text = code.load(.ptr, object, 8);
-    code.returnIf(code.compare(.eq, code.integer(text), zero), zero);
-    code.block.end(
-      Return(code.add(Call(_isText, LirSignature([.ptr], .i64), [text]))),
-    );
-  });
-  code.leaveIf(code.compare(.eq, kind, code.number(_array)), (code) {
-    code.block.end(Return(_hasLength(code, object, 8)));
-  });
-  final isData = code.binary(
+    ..add(callSystem('pthread_mutex_init', [inbox, none]))
+    ..add(callSystem('pthread_cond_init', [code.at(inbox, _condition), none]))
+    ..store(.i64, inbox, zero, _nativeFirst)
+    ..store(.i64, inbox, zero, _nativeLast)
+    ..store(.i64, inbox, handler, _handler)
+    ..store(.i64, inbox, zero, _closed);
+  final ports = code.add(SymbolAddress(nativePortsSymbol));
+  code.add(callSystem('pthread_mutex_lock', [ports]));
+  // Numbers of native ports differ while they are open, and differ from those
+  // of isolates, which are random, but for chance. The count tells apart those
+  // made at the same address.
+  final made = code.load(.i64, ports, _portsMade);
+  code.store(.i64, ports, code.binary(.add, made, code.number(1)), _portsMade);
+  final count = code.binary(.and, made, code.number(0x3fff));
+  final number = code.binary(
     .or,
-    code.compare(.eq, kind, code.number(_typedData)),
-    code.binary(
-      .or,
-      code.compare(.eq, kind, code.number(_externalTypedData)),
-      code.compare(.eq, kind, code.number(_unmodifiableExternal)),
-    ),
+    code.binary(.shl, count, code.number(48)),
+    code.integer(inbox),
   );
-  code.leaveIf(isData, (code) {
-    final type = code.load(.i32, object, 8);
-    final isType = code.binary(
+  code.store(.i64, inbox, number, _number);
+  final entry = code.add(callSystem('malloc', [code.number(_portBytes)]));
+  final tagged = code.binary(.or, code.integer(inbox), code.number(_native));
+  code
+    ..store(.ptr, entry, code.load(.ptr, ports, _firstPort), _nextPort)
+    ..store(.i64, entry, number, _portNumber)
+    ..store(.i64, entry, tagged, _portInbox)
+    ..store(.ptr, ports, entry, _firstPort)
+    ..add(callSystem('pthread_mutex_unlock', [ports]));
+  final thread = code.at(inbox, _thread);
+  final worker = code.add(SymbolAddress(_worker));
+  code
+    ..add(callSystem('pthread_create', [thread, none, worker, inbox]))
+    ..add(callSystem('pthread_detach', [code.load(.i64, thread)]));
+  code.block.end(Return(number));
+  return code.function('.makeNativePort', LirSignature([.i64], .i64));
+}
+
+/// The function `.forgetNativePort`, which lets C no longer post to a native
+/// port and tells its thread to end. Gives whether there was such a port.
+LirFunction _forgetNativePort() {
+  final code = Code([.i64]);
+  final number = code.parameters.single, zero = code.number(0);
+  final ports = code.add(SymbolAddress(nativePortsSymbol));
+  code.add(callSystem('pthread_mutex_lock', [ports]));
+  final found = LirBlock([.ptr, .ptr]);
+  // Where the entry is linked from, and the entry.
+  code.whileNotZero(code.at(ports, _firstPort), (link) {
+    final entry = code.load(.ptr, link);
+    code.leaveIf(code.compare(.eq, code.integer(entry), zero), (code) {
+      code.add(callSystem('pthread_mutex_unlock', [ports]));
+      code.block.end(Return(zero));
+    });
+    final inbox = code.load(.i64, entry, _portInbox);
+    final isIt = code.binary(
       .and,
-      code.compare(.ge, type, one),
-      code.compare(.le, type, code.number(14)),
+      code.compare(.eq, code.load(.i64, entry, _portNumber), number),
+      code.binary(.and, inbox, code.number(_native)),
     );
-    code.returnIf(code.compare(.eq, isType, zero), zero);
-    code.block.end(Return(_hasLength(code, object, 16)));
+    code.leaveIf(isIt, (code) {
+      code.block.end(Jump(LirEdge(found, [link, entry])));
+    });
+    return code.at(entry, _nextPort);
   });
-  // Send ports, capabilities and native pointers.
-  final isOther = code.binary(
-    .and,
-    code.compare(.ge, kind, code.number(9)),
-    code.compare(.le, kind, code.number(_nativePointer)),
-  );
-  code.block.end(Return(isOther));
-  return code.function(_check, LirSignature([.ptr], .i64));
-}
-
-/// Whether the length at [offset] in [object] is not negative, and the address
-/// after it is not 0 unless the length is.
-LirValue _hasLength(Code code, LirValue object, int offset) {
-  final zero = code.number(0);
-  final length = code.load(.i64, object, offset);
-  final values = code.load(.i64, object, offset + 8);
-  final isEmpty = code.compare(.eq, length, zero);
-  return code.binary(
-    .and,
-    code.compare(.ge, length, zero),
-    code.binary(.or, isEmpty, code.compare(.ne, values, zero)),
-  );
-}
-
-/// Whether the bytes up to the first 0 at an address are UTF-8 that the
-/// official runtime takes: with no more bytes than needed, and code points up
-/// to U+10FFFF, surrogates included.
-LirFunction _isUtf8() {
-  final code = Code([.ptr]);
-  final zero = code.number(0), one = code.number(1);
-  final start = code.integer(code.parameters.single);
-  code.whileNotZero(start, (at) {
-    final byte = code.load(.u8, at);
-    code.returnIf(code.compare(.eq, byte, zero), one);
-    LirValue atLeast(int value) => code.compare(.uge, byte, code.number(value));
-    // Bytes after the first, which is 0x80 to 0xbf only after another.
-    final count = code.binary(
-      .add,
-      atLeast(0xc0),
-      code.binary(.add, atLeast(0xe0), atLeast(0xf0)),
-    );
-    final isBad = code.binary(
-      .or,
-      atLeast(0xf8),
-      code.binary(.and, atLeast(0x80), code.compare(.eq, count, zero)),
-    );
-    code.returnIf(isBad, zero);
-    final mask = code.binary(.shr, code.number(0x7f), count);
-    final first = code.binary(.and, byte, mask);
-    final point = _following(code, at, count, first);
-    code.returnIf(code.compare(.lt, point, zero), zero);
-    final least = code.add(
-      Load(
-        .i64,
-        code.add(SymbolAddress(_leastSymbol)),
-        index: code.binary(.shl, count, code.number(3)),
-      ),
-    );
-    final isOut = code.binary(
-      .or,
-      code.compare(.lt, point, least),
-      code.compare(.gt, point, code.number(0x10ffff)),
-    );
-    code.returnIf(isOut, zero);
-    return code.binary(.add, at, code.binary(.add, count, one));
-  });
-  // Addresses are not 0.
   code.block.end(Unreachable());
-  return code.function(_isText, LirSignature([.ptr], .i64));
+  code.blocks.add(found);
+  code.block = found;
+  final [link, entry] = found.parameters;
+  code.store(.ptr, link, code.load(.ptr, entry, _nextPort));
+  final inbox = code.at(
+    code.binary(.sub, code.load(.i64, entry, _portInbox), code.number(_native)),
+  );
+  code
+    ..add(callSystem('free', [entry]))
+    ..add(callSystem('pthread_mutex_lock', [inbox]))
+    ..store(.i64, inbox, code.number(1), _closed)
+    ..add(callSystem('pthread_cond_signal', [code.at(inbox, _condition)]))
+    ..add(callSystem('pthread_mutex_unlock', [inbox]))
+    ..add(callSystem('pthread_mutex_unlock', [ports]));
+  code.block.end(Return(code.number(1)));
+  return code.function('.forgetNativePort', LirSignature([.i64], .i64));
 }
 
-/// The code point of [first], the bits of the first byte at [at], and the
-/// [count] bytes after it, or -1 if those are not 0x80 to 0xbf.
-LirValue _following(Code code, LirValue at, LirValue count, LirValue first) {
-  final done = LirBlock([.i64]);
-  final head = LirBlock([.i64, .i64]), inside = LirBlock();
-  code.block.end(Jump(LirEdge(head, [code.number(0), first])));
-  code.blocks.addAll([head, inside]);
+/// The thread of a native port, given its inbox: it gives each message to the
+/// handler until the port is closed, then frees the inbox and what is left.
+LirFunction _nativePortWorker() {
+  final code = Code([.ptr]);
+  final inbox = code.parameters.single, zero = code.number(0);
+  final head = LirBlock();
+  code.block.end(Jump(LirEdge(head)));
+  code.blocks.add(head);
   code.block = head;
-  final [index, point] = head.parameters;
-  final more = code.compare(.lt, index, count);
-  head.end(Branch(more, LirEdge(inside), LirEdge(done, [point])));
-  code.block = inside;
-  final next = code.binary(.add, index, code.number(1));
-  final byte = code.load(.u8, code.binary(.add, at, next));
-  final top = code.binary(.and, byte, code.number(0xc0));
-  code.leaveIf(code.compare(.ne, top, code.number(0x80)), (code) {
-    code.block.end(Jump(LirEdge(done, [code.number(-1)])));
+  code.add(callSystem('pthread_mutex_lock', [inbox]));
+  final wait = LirBlock(), check = LirBlock();
+  code.block.end(Jump(LirEdge(wait)));
+  code.blocks.add(wait);
+  code.block = wait;
+  final idle = code.binary(
+    .and,
+    code.compare(.eq, code.load(.i64, inbox, _nativeFirst), zero),
+    code.compare(.eq, code.load(.i64, inbox, _closed), zero),
+  );
+  code.when(idle, () {
+    code.add(
+      callSystem('pthread_cond_wait', [code.at(inbox, _condition), inbox]),
+    );
   });
-  final bits = code.binary(.and, byte, code.number(0x3f));
-  final shifted = code.binary(.shl, point, code.number(6));
-  code.block.end(Jump(LirEdge(head, [next, code.binary(.or, shifted, bits)])));
-  code.blocks.add(done);
-  code.block = done;
-  return done.parameters.single;
+  code.block.end(Branch(idle, LirEdge(wait), LirEdge(check)));
+  code.blocks.add(check);
+  code.block = check;
+  code.leaveIf(code.load(.i64, inbox, _closed), (code) {
+    final first = code.load(.ptr, inbox, _nativeFirst);
+    code.whileNotZero(first, (message) {
+      final next = code.load(.ptr, message);
+      freeCopies(code, code.load(.ptr, message, _messageData));
+      code.add(callSystem('free', [message]));
+      return next;
+    });
+    code
+      ..add(callSystem('pthread_mutex_unlock', [inbox]))
+      ..add(callSystem('pthread_mutex_destroy', [inbox]))
+      ..add(callSystem('pthread_cond_destroy', [code.at(inbox, _condition)]))
+      ..add(callSystem('free', [inbox]));
+    code.block.end(Return(code.at(zero)));
+  });
+  final message = code.load(.ptr, inbox, _nativeFirst);
+  final next = code.load(.i64, message);
+  code.store(.i64, inbox, next, _nativeFirst);
+  code.when(code.compare(.eq, next, zero), () {
+    code.store(.i64, inbox, zero, _nativeLast);
+  });
+  code.add(callSystem('pthread_mutex_unlock', [inbox]));
+  final copies = code.load(.ptr, message, _messageData);
+  final handler = code.load(.i64, inbox, _handler);
+  final port = code.load(.i64, inbox, _number);
+  final root = code.load(.ptr, copies, messageRoot);
+  code.add(
+    CallIndirect(code.at(handler), LirSignature([.i64, .ptr]), [port, root]),
+  );
+  freeCopies(code, copies);
+  code.add(callSystem('free', [message]));
+  code.block.end(Jump(LirEdge(head)));
+  return code.function(_worker, LirSignature([.ptr], .ptr));
 }

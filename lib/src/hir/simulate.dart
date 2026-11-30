@@ -130,6 +130,9 @@ final class HirMachineState(final HirModule _module) {
           .waitPosted ||
           .nativePorts ||
           .postCObject ||
+          .postInteger ||
+          .newNativePort ||
+          .closeNativePort ||
           .newIsolate ||
           .isolateEntry:
         throw UnsupportedError('Calls of C functions.');

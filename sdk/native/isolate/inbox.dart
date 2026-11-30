@@ -282,6 +282,10 @@ final class _Inbox implements EventSource {
 
 /// Sends [message] to the port [port] of [inbox].
 void _send(int inbox, int port, Object? message) {
+  if (inbox & _nativeInbox != 0) {
+    _sendToNative(port, inbox, message);
+    return;
+  }
   final data = _encode(message);
   final here = _Inbox.current;
   if (inbox == 0) {

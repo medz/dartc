@@ -54,6 +54,18 @@ final class MachineLowering(
     .callbackInfo: callbackInfoSymbol,
     .nativePorts: nativePortsSymbol,
     .postCObject: postCObjectSymbol,
+    .postInteger: postIntegerSymbol,
+    .newNativePort: newNativePortSymbol,
+    .closeNativePort: closeNativePortSymbol,
+  };
+
+  /// What C posting to ports needs.
+  static const _forPorts = <HirMachineOp>{
+    .nativePorts,
+    .postCObject,
+    .postInteger,
+    .newNativePort,
+    .closeNativePort,
   };
 
   /// How some read and write memory.
@@ -97,7 +109,7 @@ final class MachineLowering(
     LirValue symbol(String name) =>
         block.add(Convert(.ptrToInt, block.add(SymbolAddress(name))));
     if (op == .nativeFrame || op == .callNative) keepsNativeFrame = true;
-    if (op == .nativePorts || op == .postCObject) postsFromC = true;
+    if (_forPorts.contains(op)) postsFromC = true;
     if (_symbols[op] case final name?) return symbol(name);
     if (_functions[op] case final name?) {
       return block.add(callSystem(name, arguments));

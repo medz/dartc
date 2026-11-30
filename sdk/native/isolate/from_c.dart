@@ -221,6 +221,6 @@ void _freeFromC(int data, {bool delivered = false}) {
 
 /// What C knows a send port as.
 int _nativePortOf(int number, int inbox) {
-  if (inbox != 0) _addNativePort(number, inbox);
+  if (inbox != 0 && inbox & _nativeInbox == 0) _addNativePort(number, inbox);
   return number;
 }

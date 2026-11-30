@@ -109,6 +109,7 @@ LirModule lowerProgram(
     tables: layout.tables,
     statics: objects,
     exports: exports?.names ?? const {},
+    entries: machine.postsFromC ? nativePortEntries : const {},
   );
 }
 

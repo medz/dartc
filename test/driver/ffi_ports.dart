@@ -99,6 +99,20 @@ void postInThread(int64_t port) {
   pthread_detach(thread);
 }
 
+// A native port that posts what it is given to another port.
+static int64_t reply;
+static void echo(int64_t port, CObject* message) { post(reply, message); }
+typedef int64_t (*NewPort)(const char*, void (*)(int64_t, CObject*), int8_t);
+int64_t makeEcho(NewPort make, int64_t to) {
+  reply = to;
+  return make("echo", echo, 0);
+}
+
+int8_t postPort(int64_t to, int64_t port) {
+  CObject object = {.type = 9, .value.as_send_port = {port, 0}};
+  return post(to, &object);
+}
+
 // Posts what is not delivered, whose finalizer is called anyway.
 int8_t postExternal(int64_t port) {
   CObject external = {.type = 8};
@@ -155,6 +169,24 @@ void main() async {
   print(postExternal(closedId)); closed.close();
   await Future.delayed(Duration(milliseconds: 50));
   print(postText(closedId, text('closed')));
+  // Native ports.
+  final makeEcho = lib.lookupFunction<Int64 Function(Pointer, Int64), int Function(Pointer, int)>('makeEcho');
+  final echoId = makeEcho(NativeApi.newNativePort, id);
+  print(lib.lookupFunction<Int8 Function(Int64, Int64), int Function(int, int)>('postPort')(id, echoId));
+  await messages.moveNext();
+  final echo = messages.current as SendPort;
+  print(echo.nativePort == echoId);
+  for (final m in [null, true, 5, 1 << 40, -1 << 33, 2.5, 'héllo 😀', [1, 'a', [2.5]], Uint8List.fromList([1, 2]), Int16List.fromList([3, -4]), Float64List(1), port.sendPort, ['x', 'x'], TransferableTypedData.fromList([Uint8List(2)])]) {
+    echo.send(m);
+    await messages.moveNext(); final back = messages.current;
+    print(back is SendPort ? 'SendPort ${back == port.sendPort}' : '${back.runtimeType} $back');
+  }
+  try { echo.send(Object()); } catch (e) { print(e); }
+  print(postText(echoId, text('to native')));
+  await messages.moveNext(); print(messages.current);
+  final close = NativeApi.closeNativePort.asFunction<int Function(int)>();
+  print('${close(echoId)} ${close(echoId)} ${postText(echoId, text('closed'))}');
+  echo.send('dropped');
   messages.cancel(); other.close();
   print(postText(id, text('after')));
 }

@@ -72,12 +72,6 @@ const callNativeSymbol = '.callNative';
 /// there is such a function.
 const callbacksSymbol = '.callbacks', callbackEntrySymbol = '.callbackEntry';
 
-/// `Dart_PostCObject`, a function of C that calls [postCObjectEntrySymbol]
-/// with the address of the block of the call. It is part of emitted code where
-/// there is such a function.
-const postCObjectSymbol = '.postCObject';
-const postCObjectEntrySymbol = '.postCObjectEntry';
-
 /// Data that emitted code keeps the frame of the innermost such call in.
 const nativeFrameSymbol = '.nativeFrame';
 
@@ -115,6 +109,10 @@ final class LirModule({
   /// Functions of C by their names, and what does their work, which takes the
   /// addresses of the block of the call and of what is passed on the stack.
   final Map<String, String> exports = const {},
+
+  /// Functions of C that only the program gives out, by their symbols, and
+  /// what does their work, as for [exports].
+  final Map<String, String> entries = const {},
 }) {
   final List<LirStatic> statics = .unmodifiable(statics);
   final List<LirTable> tables = .unmodifiable(tables);

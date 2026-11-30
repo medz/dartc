@@ -77,6 +77,15 @@ final systemFunctions = {
   'strlen': LirSignature([.ptr], .i64),
 
   'pthread_mutex_lock': LirSignature([.ptr]),
+  'pthread_mutex_init': LirSignature([.ptr, .ptr], .i64),
+  'pthread_mutex_destroy': LirSignature([.ptr], .i64),
+  'pthread_cond_init': LirSignature([.ptr, .ptr], .i64),
+  'pthread_cond_destroy': LirSignature([.ptr], .i64),
+
+  /// pthread_create(thread, attributes, start, argument), and letting it end
+  /// by itself.
+  'pthread_create': LirSignature([.ptr, .ptr, .ptr, .ptr], .i64),
+  'pthread_detach': LirSignature([.i64], .i64),
   'pthread_mutex_unlock': LirSignature([.ptr]),
   'pthread_cond_signal': LirSignature([.ptr]),
 
