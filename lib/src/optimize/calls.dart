@@ -68,6 +68,7 @@ final class Calls(
     ?_module.stackOverflow,
     ?_module.uncaught,
     ?_module.callback,
+    ?_module.api,
     ?_module.spawned,
     ?_module.eventLoop,
     ?_module.isInstance,

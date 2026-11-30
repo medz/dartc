@@ -139,6 +139,9 @@ abstract interface class ProgramScope() {
   /// Says that the program starts isolates.
   void addSpawning();
 
+  /// Says that C can call the functions of the Dart API.
+  void addApi();
+
   /// Says that collections have C do something.
   void addNativeFinalizers();
 

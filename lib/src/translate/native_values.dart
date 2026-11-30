@@ -38,6 +38,9 @@ final class NativeValues(
     NativeType type, {
     required bool isByAddress,
   }) => switch (type) {
+    NativeHandle() => _call('newHandle', [
+      _conversions.coerce(value, .reference),
+    ]),
     NativePointer() => _call('pointerAddress', [
       _conversions.coerce(value, .reference),
     ]),
@@ -173,6 +176,10 @@ final class NativeValues(
       case NativeBoolean():
         final value = _machine(.load8, [address]);
         return _builder.add(HirCompare(.notEqual, value, _number(0)));
+      case NativeHandle():
+        return _call('objectOfHandle', [
+          _machine(.load64, [address]),
+        ]);
       case NativePointer():
         return pointer(_machine(.load64, [address]), dartType);
       case NativeInteger(:final size):

@@ -76,6 +76,9 @@ void main() { exit(1 + 2 * 3); }
 | 第一个 isolate 的错误：`setErrorsFatal(false)` 只对事件循环里的错误有用，`main` 同步抛出的错误照样结束程序 | 需要时再做 |
 | isolate 结束后，它的收件箱（一百多字节）不释放，因为别处的 `SendPort` 可能还指着它 | 需要时再做 |
 | 第一个以外的 isolate 不能做给 C 调用的函数（`Pointer.fromFunction`、`NativeCallable`） | 需要时再做 |
+| `NativeCallable.isolateGroupBound` 编译时拒绝：官方稳定版也不能用（[#127](https://github.com/medz/dartc/issues/127)） | 官方能用时再做 |
+| C 发来的外部 typed data 拷成堆里的，C 的终结函数当场调用；原生端口的处理函数总是一个接一个地调用；`Dart_CObject` 里 `SendPort` 的 `origin_id` 是 0 | 需要时再做 |
+| 弱句柄和可终结句柄的终结函数由事件循环调用，不在回收时；数字、字符串、布尔值没有这两种句柄（给 `NULL`）；`NativeCallable.listener` 不能带 `Handle` | 需要时再做 |
 | 不能发送的对象，错误的文字里没有官方的库名、私有名字的后缀和引用的路径；`(object is a …)` 那几种和官方相同 | 不改 |
 | 闭包只捕获用到的变量，所以官方因为闭包带着整个上下文而拒绝发送的，dartc 可能发得出去 | 不改，官方的文档说这是 VM 的实现选择 |
 | `Isolate.packageConfig`、`resolvePackageUri`、`spawnUri` 抛 `UnsupportedError` | 需要时再做 |

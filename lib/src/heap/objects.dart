@@ -82,6 +82,11 @@ external int postInteger();
 external int newNativePort();
 external int closeNativePort();
 
+/// Where the functions of the Dart API are, as a table of 32-bit distances from
+/// it, and their names, each ending with a 0, with a 0 after the last.
+external int apiTable();
+external int apiNames();
+
 /// A copy of the data that each isolate has, as it is at the start, in memory
 /// that `malloc` gave, or 0.
 external int newIsolate();

@@ -21,6 +21,9 @@ final class NativeCalls(
   HirValue _at(HirValue address, int offset) =>
       _builder.add(HirIntBinary(.add, address, _number(offset)));
 
+  HirValue? _call(String name, List<HirValue> arguments) =>
+      _builder.call(HirCall(_scope.runtime(name), arguments));
+
   /// Calls the function at [address], which is of [signature], with values of
   /// [types], giving a result of [resultType].
   HirValue? call(
@@ -31,6 +34,9 @@ final class NativeCalls(
     DartType resultType,
   ) {
     final passing = _scope.natives.types.passing(signature);
+    final hasHandles = signature.hasHandles;
+    // The handles made for the call are there until it returns.
+    if (hasHandles) _call('enterHandles', const []);
     // Nothing is created once the block is being filled in.
     final ready = [
       for (final (i, type) in signature.parameters.indexed)
@@ -55,16 +61,27 @@ final class NativeCalls(
     }
     store(CallBlock.target, address);
     store(CallBlock.stackBytes, _number(passing.stackBytes));
-    _builder.add(HirMachine(.callNative, [block]));
+    if (hasHandles) {
+      _call('callWithHandles', [block]);
+    } else {
+      _builder.add(HirMachine(.callNative, [block]));
+    }
     // What the function was given stays until here.
     for (final value in [...arguments, ...ready, ?resultMemory]) {
       if (value.type != .reference) continue;
       _builder.add(HirMachine(.addressOf, [value]));
     }
-    if (signature.result is NativeVoid) return null;
-    return resultMemory != null
-        ? _values.wrap(resultMemory, resultType)
-        : _values.load(block, result, signature.result, resultType);
+    final value = switch (signature.result) {
+      NativeVoid() => null,
+      _ when resultMemory != null => _values.wrap(resultMemory, resultType),
+      final type => _values.load(block, result, type, resultType),
+    };
+    if (!hasHandles) return value;
+    _call('leaveHandles', const []);
+    // An error that C gives is thrown.
+    return signature.result is NativeHandle
+        ? _call('checkHandle', [value!])
+        : value;
   }
 
   /// Does what a function that is declared as [declared], and calls the one of

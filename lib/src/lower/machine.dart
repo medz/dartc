@@ -4,6 +4,7 @@ import 'package:dartc/lir.dart';
 import 'dispatch.dart';
 import 'callbacks.dart';
 import 'isolates.dart';
+import 'native_api.dart';
 import 'native_ports.dart';
 import 'output.dart';
 import 'statics.dart';
@@ -38,6 +39,9 @@ final class MachineLowering(
   /// Whether C can post to its ports.
   bool postsFromC = false;
 
+  /// Whether C can call the functions of the Dart API.
+  bool usesApi = false;
+
   /// Whether it uses the buffer at [bufferSymbol].
   bool usesBuffer = false;
 
@@ -57,6 +61,8 @@ final class MachineLowering(
     .postInteger: postIntegerSymbol,
     .newNativePort: newNativePortSymbol,
     .closeNativePort: closeNativePortSymbol,
+    .apiTable: apiTableSymbol,
+    .apiNames: apiNamesSymbol,
   };
 
   /// What C posting to ports needs.
@@ -109,6 +115,7 @@ final class MachineLowering(
     LirValue symbol(String name) =>
         block.add(Convert(.ptrToInt, block.add(SymbolAddress(name))));
     if (op == .nativeFrame || op == .callNative) keepsNativeFrame = true;
+    if (op == .apiTable || op == .apiNames) usesApi = postsFromC = true;
     if (_forPorts.contains(op)) postsFromC = true;
     if (_symbols[op] case final name?) return symbol(name);
     if (_functions[op] case final name?) {

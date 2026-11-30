@@ -82,6 +82,11 @@ final systemFunctions = {
   'pthread_cond_init': LirSignature([.ptr, .ptr], .i64),
   'pthread_cond_destroy': LirSignature([.ptr], .i64),
 
+  /// What each thread has of its own.
+  'pthread_key_create': LirSignature([.ptr, .ptr], .i64),
+  'pthread_getspecific': LirSignature([.i64], .ptr),
+  'pthread_setspecific': LirSignature([.i64, .ptr], .i64),
+
   /// pthread_create(thread, attributes, start, argument), and letting it end
   /// by itself.
   'pthread_create': LirSignature([.ptr, .ptr, .ptr, .ptr], .i64),

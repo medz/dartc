@@ -57,6 +57,8 @@ final class HirFunction(
 /// [uncaught] reports an exception that ends the program. [callback] does what
 /// a function of C that the program made does, given its number, the address
 /// of the block of the call, and that of what is passed on the stack.
+/// [api] does what a function of the Dart API that C calls does, given its
+/// number and the address of the block of the call.
 /// [spawned] runs an isolate other than the first on a thread of its own, given
 /// the address of a word that has where the data of the isolate is.
 /// [isInstance] tells whether an object is of a type that the program made;
@@ -76,6 +78,7 @@ final class HirModule(
   final HirFunction? stackOverflow,
   final HirFunction? uncaught,
   final HirFunction? callback,
+  final HirFunction? api,
   final HirFunction? spawned,
   Map<String, HirFunction> exports = const {},
   final HirFunction? eventLoop,

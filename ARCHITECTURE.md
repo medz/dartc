@@ -184,6 +184,8 @@ LIR 解释器会检查这些条件，违反就报内部错误，用来抓 loweri
 | 延迟导入 | 库一开始就在程序里。每个前缀有一个对象，记着是否加载过；每次使用前检查，`loadLibrary` 之后才可用（`translate/deferred.dart`） |
 | 调用 C 函数 | 先把参数写进一个块（`CallBlock`），再由一小段汇编装进寄存器和栈、调用、存回结果。哪个值在哪里由 `native` 按签名算好 |
 | C 调用 Dart | 有 2048 个现成的小函数，各带自己的编号，把寄存器写进块，再调用 `_runCallback`。别的线程来的调用先排队，由事件循环处理 |
+| C 的端口 | `NativeApi.postCObject` 等是 LIR 写的 C 函数（`lower/native_ports.dart`），哪个线程都能调用。C 能发往的端口记在一张有锁的表里，用到 `nativePort` 时才登记；`Dart_PostCObject` 在锁里把 `Dart_CObject` 拷进 C 的内存，排进收件箱，收的一方再建出对象。原生端口也是一个收件箱，带一个线程，逐个把消息交给 C 的处理函数 |
+| `Handle` 和 Dart API | 句柄是带种类的编号，对象放在 isolate 自己的表里（`sdk/native/isolate/handles.dart`），回收器移动对象也不影响。带句柄的调用先记下句柄和作用域的数目、自己的帧和外层的 C 调用，返回时丢掉其间的句柄。`initializeApiDLData` 给的函数都是 LIR 写的 C 函数（`lower/native_api.dart`）：端口的直接做，其余的按线程数据找到当前 isolate，再交给 `_runApi`。`Dart_PropagateError` 不经过 C 的栈帧，直接从记下的帧往外抛 |
 | 导出函数 | 每个 `@Export` 一个 C 函数，把寄存器写进块再调用 Dart。最外层的调用准备好栈的界限，返回前运行事件循环；没有捕获的异常结束进程 |
 | `dart:io` | 官方源码，`sdk/native/io` 用 C 函数补上系统的部分。异步的文件操作当场做完，结果由事件循环交出；管道和标准输入由事件循环用 `poll` 等到就绪后再读写 |
 | 压缩 | `dart:io` 用 Dart 实现 RFC 1950 的 zlib、RFC 1951 的 DEFLATE 和 RFC 1952 的 gzip（`sdk/native/io/inflate.dart`、`deflate.dart`）。`RawZLibFilter` 在接收时复制输入和字典，分段输出，排空后接收下一段。存储块按连续区间复制，解压在搬动缓冲区和读尾部之前累计校验。gzip 的可选头字段分段校验，每个成员有独立的匹配历史。选项和错误行为以官方 Dart 为准 |

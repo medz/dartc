@@ -227,15 +227,23 @@ final class NativeTypes(final Target target) {
         }
         continue;
       }
-      final found = of(own);
+      final found = _ofParameter(own);
       if (found == null) return null;
       parameters.add(found);
     }
-    final result = of(type.returnType);
+    final result = _ofParameter(type.returnType);
     return result == null
         ? null
         : NativeSignature(parameters, result, fixedCount: fixedCount);
   }
+
+  /// What [type] is as a parameter or result, which may be an object of Dart.
+  NativeType? _ofParameter(DartType type) =>
+      type is InterfaceType &&
+          isFfi(type.element) &&
+          type.element.name == 'Handle'
+      ? const NativeHandle()
+      : of(type);
 }
 
 /// What `@Native` says about [element]: the function of C, and what it is in.

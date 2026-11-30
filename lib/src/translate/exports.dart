@@ -115,6 +115,7 @@ final class ExportTable(final ProgramScope _scope) {
 
   /// Whether a value of [native] is one of [type] in Dart.
   static bool _fits(NativeType native, DartType type) => switch (native) {
+    NativeHandle() => false,
     NativeInteger() => type.isDartCoreInt,
     NativeBoolean() => type.isDartCoreBool,
     NativeFloating() => type.isDartCoreDouble,

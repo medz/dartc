@@ -20,6 +20,7 @@ void verifyModule(LirModule module) {
     placesSymbol,
     buildIdSymbol,
     callbacksSymbol,
+    isolateSymbol,
     ...module.entries.keys,
   };
   for (final name in [
@@ -53,6 +54,7 @@ void verifyModule(LirModule module) {
   for (final table in module.tables) {
     for (final function in table.functions) {
       if (module.signatures.containsKey(function)) continue;
+      if (module.entries.containsKey(function)) continue;
       throw LirError('${table.name}: unknown function $function');
     }
   }

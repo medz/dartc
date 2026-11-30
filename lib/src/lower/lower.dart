@@ -8,6 +8,7 @@ import 'exports.dart';
 import 'function.dart';
 import 'isolates.dart';
 import 'machine.dart';
+import 'native_api.dart';
 import 'native_ports.dart';
 import 'output.dart';
 import 'runtime.dart';
@@ -58,7 +59,7 @@ LirModule lowerProgram(
   ];
   final exports = module.exports.isEmpty
       ? null
-      : _exports(module, symbols, calls);
+      : _exports(module, symbols, calls, startsApi: machine.usesApi);
   final functions = [
     ...bodies,
     ...layout.functions,
@@ -73,6 +74,7 @@ LirModule lowerProgram(
         signatureOf(spawned),
         checksStack: module.stackOverflow != null,
         system: calls,
+        setsIsolate: machine.usesApi,
       ),
     if (exports == null)
       _startFunction(module, symbols, machine, calls)
@@ -84,6 +86,18 @@ LirModule lowerProgram(
     ...statics.objects,
     if (module.stackOverflow != null) stackLimit(),
   ];
+  if (machine.usesApi) {
+    final api = module.api!;
+    functions.addAll(
+      apiFunctions(
+        symbols[api]!,
+        signatureOf(api),
+        hasIsolated:
+            data.any((data) => data.isolated) ||
+            objects.any((object) => object.isolated),
+      ),
+    );
+  }
   if (module.spawned != null) {
     final (:template, :function) = isolateTemplate(data, objects);
     functions.add(function);
@@ -106,10 +120,14 @@ LirModule lowerProgram(
         LirExternal(callNativeSymbol, callNativeSignature),
     ],
     data: data,
-    tables: layout.tables,
+    tables: [...layout.tables, if (machine.usesApi) apiTable()],
     statics: objects,
     exports: exports?.names ?? const {},
-    entries: machine.postsFromC ? nativePortEntries : const {},
+    entries: machine.usesApi
+        ? apiEntries()
+        : machine.postsFromC
+        ? nativePortEntries
+        : const {},
   );
 }
 
@@ -129,6 +147,7 @@ List<LirData> _data(
   ...calls.data,
   if (module.callback != null) ...[...callbackData(calls), callbackMessage],
   if (machine.postsFromC) ...nativePortData(calls),
+  if (machine.usesApi) ...apiData(),
   if (machine.keepsNativeFrame)
     LirData(nativeFrameSymbol, List.filled(8, 0), isolated: true),
   if (machine.callsNative)
@@ -141,8 +160,9 @@ List<LirData> _data(
 ({List<LirFunction> functions, Map<String, String> names}) _exports(
   HirModule module,
   Map<HirCallable, String> symbols,
-  SystemCalls system,
-) {
+  SystemCalls system, {
+  required bool startsApi,
+}) {
   ({String symbol, LirSignature signature})? find(HirFunction? function) =>
       function == null
       ? null
@@ -156,6 +176,7 @@ List<LirData> _data(
     eventLoop: find(module.eventLoop),
     checksStack: module.stackOverflow != null,
     system: system,
+    startsApi: startsApi,
   );
 }
 
@@ -179,6 +200,7 @@ LirFunction _startFunction(
       ..add(Store(.ptr, place, address, offset: 8));
   }
   if (module.callback != null) setMainThread(start);
+  if (machine.usesApi) start.add(Call(startApiSymbol, LirSignature([]), []));
   if (machine.writesOutput) ignoreBrokenPipes(start);
   if (module.stackOverflow != null) setStackLimit(start, system);
   final main = Call(symbols[module.main]!, signatureOf(module.main), const []);

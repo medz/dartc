@@ -11,6 +11,7 @@ import 'package:test/test.dart';
 import '../support/hosts.dart';
 import '../support/compiler.dart';
 import 'ffi_addresses.dart';
+import 'ffi_handles.dart';
 import 'ffi_ports.dart';
 import 'ffi_programs.dart';
 import 'ffi_variables.dart';
@@ -106,6 +107,16 @@ void main() {
 
     test('ports that C posts to, and native ports', () async {
       await _agrees(portsDart, portsC);
+    });
+
+    test('handles of the Dart API', () async {
+      await _agrees(handlesDart, handlesC);
+    });
+
+    test('errors of the Dart API that end the program', () async {
+      await _agrees(fatalDart, handlesC, isLong: true);
+      final returned = fatalDart.replaceAll('compilation()', 'print(api())');
+      await _agrees(returned, handlesC, isLong: true);
     });
 
     for (var seed = 0; seed < 4; seed++) {

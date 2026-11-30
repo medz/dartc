@@ -146,27 +146,7 @@ final class _ToC {
   }
 
   int _text(String text) {
-    final bytes = <int>[];
-    for (final point in text.runes) {
-      if (point < 0x80) {
-        bytes.add(point);
-      } else if (point < 0x800) {
-        bytes.addAll([0xc0 | point >> 6, 0x80 | point & 0x3f]);
-      } else if (point < 0x10000) {
-        bytes.addAll([
-          0xe0 | point >> 12,
-          0x80 | point >> 6 & 0x3f,
-          0x80 | point & 0x3f,
-        ]);
-      } else {
-        bytes.addAll([
-          0xf0 | point >> 18,
-          0x80 | point >> 12 & 0x3f,
-          0x80 | point >> 6 & 0x3f,
-          0x80 | point & 0x3f,
-        ]);
-      }
-    }
+    final bytes = _utf8(text);
     final copy = _new(_string);
     final address = _bytes(copy, bytes.length + 1, 8);
     for (var i = 0; i < bytes.length; i++) {
@@ -200,6 +180,32 @@ final class _ToC {
     }
     return copy;
   }
+}
+
+/// The UTF-8 of [text].
+List<int> _utf8(String text) {
+  final bytes = <int>[];
+  for (final point in text.runes) {
+    if (point < 0x80) {
+      bytes.add(point);
+    } else if (point < 0x800) {
+      bytes.addAll([0xc0 | point >> 6, 0x80 | point & 0x3f]);
+    } else if (point < 0x10000) {
+      bytes.addAll([
+        0xe0 | point >> 12,
+        0x80 | point >> 6 & 0x3f,
+        0x80 | point & 0x3f,
+      ]);
+    } else {
+      bytes.addAll([
+        0xf0 | point >> 18,
+        0x80 | point >> 12 & 0x3f,
+        0x80 | point >> 6 & 0x3f,
+        0x80 | point & 0x3f,
+      ]);
+    }
+  }
+  return bytes;
 }
 
 /// The kind of [data] among typed data of `Dart_CObject`.

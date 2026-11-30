@@ -1,5 +1,6 @@
 import 'package:dartc/lir.dart';
 
+import 'native_api.dart';
 import 'runtime.dart';
 import 'system.dart';
 import 'system_calls.dart';
@@ -21,13 +22,16 @@ LirFunction isolateEntry(
   LirSignature signature, {
   required bool checksStack,
   required SystemCalls system,
+  bool setsIsolate = false,
 }) {
   final entry = LirBlock([.ptr]), done = LirBlock([?signature.result]);
   final failed = LirBlock([.ref, .ref]);
   final start = entry.parameters.single;
   if (checksStack) setStackLimit(entry, system);
+  if (setsIsolate) setIsolate(entry, start);
   final call = Call(spawned, signature, [entry.add(Convert(.ptrToInt, start))]);
   entry.end(Invoke(call, LirEdge(done), LirEdge(failed)));
+  if (setsIsolate) setIsolate(done, null);
   final data = done.add(Load(.ptr, start));
   done
     ..add(callSystem('free', [start]))

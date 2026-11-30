@@ -137,7 +137,15 @@ final class NativeCallbackTable(
       builder
         ..within(caught, work)
         ..enter(caught);
-      final value = exceptional?.call();
+      // C is given what was thrown as an error, as the official runtime does.
+      final value = result is NativeHandle && exceptional == null
+          ? builder.call(
+              HirCall(
+                _scope.runtime('unhandledError'),
+                builder.resultsOf(caught),
+              ),
+            )
+          : exceptional?.call();
       finish(
         value == null
             ? null

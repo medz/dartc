@@ -15,9 +15,10 @@ final class RuntimeNeeds(
   HirFunction? get eventLoop => _eventLoop;
   HirFunction? get callback => _callback;
   HirFunction? get spawned => _spawned;
+  HirFunction? get api => _api;
   HirFunction? _allocate, _raise, _stackOverflow, _uncaught;
   HirFunction? get exitCode => _exitCode;
-  HirFunction? _eventLoop, _callback, _exitCode, _spawned;
+  HirFunction? _eventLoop, _callback, _exitCode, _spawned, _api;
 
   HirFunction? get isInstance => _isInstance;
   HirFunction? _isInstance;
@@ -41,6 +42,9 @@ final class RuntimeNeeds(
 
   /// Says that C calls it.
   void addCallbacks() => _callback ??= _runtime('runCallback');
+
+  /// Says that C can call the functions of the Dart API.
+  void addApi() => _api ??= _runtime('runApi');
 
   /// Says that it starts isolates.
   void addSpawning() => _spawned ??= _runtime('runSpawned');
