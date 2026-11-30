@@ -219,8 +219,15 @@ void _freeFromC(int data, {bool delivered = false}) {
   _free(data);
 }
 
-/// What C knows a send port as.
+/// What C knows a send port as. A port of this isolate that was closed stays
+/// closed to C.
 int _nativePortOf(int number, int inbox) {
-  if (inbox != 0 && inbox & _nativeInbox == 0) _addNativePort(number, inbox);
+  if (inbox == 0 || inbox & _nativeInbox != 0) return number;
+  final here = _Inbox.current;
+  if (inbox != here.address ||
+      number == here.control ||
+      here.ports.containsKey(number)) {
+    _addNativePort(number, inbox);
+  }
   return number;
 }

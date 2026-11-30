@@ -228,6 +228,8 @@ final class _Inbox implements EventSource {
     final message = _arrived.removeFirst();
     if (!ports.containsKey(message.port)) {
       _freeCopy(message.data);
+      // Another isolate may have let C post to it after it was closed.
+      _removeNativePorts(address, number: message.port);
       return true;
     }
     final value = _decode(message.data);

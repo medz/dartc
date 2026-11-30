@@ -294,7 +294,11 @@ final _byName = <String, int Function(int block)>{
     _ => _notSendPort('Dart_SendPortGetId'),
   }),
   'Dart_SendPortGetIdEx': (block) => _newHandle(switch (_argument(block, 0)) {
-    final _SendPortImpl port => _storing(_word(block, 1), port.nativePort),
+    final _SendPortImpl port => _storing(
+      _word(block, 1),
+      port.nativePort,
+      origin: 0,
+    ),
     _ => _notSendPort('Dart_SendPortGetIdEx'),
   }),
   'Dart_EnterScope': (block) {
@@ -331,18 +335,21 @@ int _forgetting(int handle) {
   return 0;
 }
 
-/// Stores [number] at [address], giving no error.
-Object? _storing(int address, int number) {
+/// Stores [number] at [address], and [origin] after it if given, giving no
+/// error.
+Object? _storing(int address, int number, {int? origin}) {
   store64(address, number);
+  if (origin != null) store64(address + 8, origin);
   return null;
 }
 
 /// Posts [object] to [port], as `Dart_Post` does, if there is that port.
 bool _postObject(int port, Object? object) {
+  // The official runtime refuses what C could not be given either, also for
+  // ports that are not there.
+  _checkForC(object, Set.identity());
   final send = _portOf(port) as _SendPortImpl;
   if (send._inbox == 0) return false;
-  // The official runtime refuses what C could not be given either.
-  _freeCopiesForC(_ToC().encode(object));
   send.send(object);
   return true;
 }

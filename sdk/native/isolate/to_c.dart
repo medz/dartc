@@ -182,6 +182,28 @@ final class _ToC {
   }
 }
 
+/// Throws what [_ToC] throws for [object], without consuming any of it.
+/// [seen] has the lists that are being checked.
+void _checkForC(Object? object, Set<Object> seen) {
+  switch (object) {
+    case null || bool() || num() || String() || TypedData():
+    case TransferableTypedData() || _SendPortImpl() || _CapabilityImpl():
+      return;
+    case List() when seen.add(object):
+      for (final element in object) {
+        _checkForC(element, seen);
+      }
+    case List():
+      return;
+    default:
+      throw ArgumentError.value(
+        object,
+        null,
+        'is a regular instance reachable via ',
+      );
+  }
+}
+
 /// The UTF-8 of [text].
 List<int> _utf8(String text) {
   final bytes = <int>[];

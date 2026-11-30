@@ -6,7 +6,10 @@ import 'system.dart';
 // Copies of `Dart_CObject`s, which `dart:isolate` reads and native ports give
 // to their handlers: the bytes of each, the copy of what it points to, where
 // it was and the copy made before.
-const _objectBytes = 48, _copied = 48, _source = 56, _before = 64;
+/// The bytes of a `Dart_CObject`.
+const cObjectBytes = 48;
+
+const _objectBytes = cObjectBytes, _copied = 48, _source = 56, _before = 64;
 const _copySize = 72;
 
 /// The copies of a message: the last one made, and that of the object posted.

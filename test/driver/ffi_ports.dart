@@ -165,6 +165,10 @@ void main() async {
   print(await Isolate.run(() => send.nativePort) == id);
   final theirs = await Isolate.run(() => RawReceivePort().sendPort.nativePort);
   print(postText(theirs, text('gone')));
+  // What was closed stays closed.
+  final shut = RawReceivePort(), kept = shut.sendPort;
+  shut.close();
+  print(postText(kept.nativePort, text('shut')));
   final closed = ReceivePort(), closedId = closed.sendPort.nativePort;
   print(postExternal(closedId)); closed.close();
   await Future.delayed(Duration(milliseconds: 50));

@@ -93,7 +93,8 @@ LirFunction _postCObject() => _entry(postCObjectSymbol, (code, words) {
 
 /// Posts an integer, as `Dart_PostInteger` does.
 LirFunction _postInteger() => _entry(postIntegerSymbol, (code, words) {
-  final object = code.add(callSystem('malloc', [code.number(16)]));
+  // It is copied and restored as a whole.
+  final object = code.add(callSystem('malloc', [code.number(cObjectBytes)]));
   code
     ..store(.i64, object, code.number(3))
     ..store(.i64, object, words[1], 8);

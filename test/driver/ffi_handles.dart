@@ -178,6 +178,7 @@ Handle call(Handle (*f)(Handle), Handle h) {
 const handlesDart = r'''
 import 'dart:ffi';
 import 'dart:isolate';
+import 'dart:typed_data';
 final lib = DynamicLibrary.open('LIBRARY');
 final init = lib.lookupFunction<IntPtr Function(Pointer<Void>), int Function(Pointer<Void>)>('init');
 final same = lib.lookupFunction<Handle Function(Handle), Object Function(Object)>('same');
@@ -230,6 +231,9 @@ void main() async {
   print('${post(port.sendPort.nativePort, [1, 'two', [3.5]])} ${post(99, 1)}');
   print(await port.first);
   try { post(port.sendPort.nativePort, box); } catch (e) { print(e.runtimeType); }
+  final bytes = ReceivePort();
+  print(post(bytes.sendPort.nativePort, [TransferableTypedData.fromList([Uint8List.fromList([1, 2])])]));
+  print(((await bytes.first) as List).single.materialize().asUint8List());
   final raw = RawReceivePort();
   print(newSendPort(raw.sendPort.nativePort) == raw.sendPort);
   print(newSendPortEx(raw.sendPort.nativePort) == raw.sendPort);
