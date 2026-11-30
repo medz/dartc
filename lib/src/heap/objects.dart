@@ -132,6 +132,16 @@ external bool isSubclassOfError(Object object);
 /// one of its supertypes is marked `@pragma('vm:isolate-unsendable')`.
 external bool isUnsendable(Object object);
 
+/// Whether [object] is a closure that keeps what waits for what it gives, in a
+/// variable marked `@pragma('vm:awaiter-link')`.
+external bool isAwaiterLinked(Object object);
+
+/// Where the code is that made [closure], of those that [isAwaiterLinked].
+external int awaiterPlaceOf(Object closure);
+
+/// What waits for what [closure] gives, of those that [isAwaiterLinked].
+external Object? awaiterLinkOf(Object closure);
+
 /// Calls [function] with [arguments], of which the first is itself and the last
 /// have [names].
 external Object? applyFunction(

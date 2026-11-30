@@ -62,8 +62,16 @@ final class OperationTranslator(
         );
       case 'isUnsendable':
         return _builder.add(
-          HirIsInstance(_scope.unsendableTest, argument(0, .reference)),
+          HirIsInstance(_scope.tests.unsendable, argument(0, .reference)),
         );
+      case 'isAwaiterLinked':
+        return _builder.add(
+          HirIsInstance(_scope.tests.linked, argument(0, .reference)),
+        );
+      case 'awaiterPlaceOf' || 'awaiterLinkOf':
+        final [place, link] = _scope.tests.awaiterLinked.ownFields;
+        final field = name == 'awaiterPlaceOf' ? place : link;
+        return _builder.add(HirLoad(field, argument(0, .reference)));
       case 'applyFunction':
         return _builder.call(
           HirVirtualCall(_scope.applySelector, argument(0, .reference), [

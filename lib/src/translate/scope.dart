@@ -14,6 +14,7 @@ import 'dynamic_shape.dart';
 import 'levels.dart';
 import 'members.dart';
 import 'native_scope.dart';
+import 'test_table.dart';
 
 /// Reports that something is not supported yet.
 typedef Reject = Never Function(String what);
@@ -230,8 +231,8 @@ abstract interface class ProgramScope() {
   /// Whether objects are of classes that extend `Error`.
   HirTypeTest get errorTest;
 
-  /// Whether objects are of classes that are not sent to other isolates.
-  HirTypeTest get unsendableTest;
+  /// The tests for classes that the program does.
+  TestTable get tests;
 
   /// An instance member's own body at [level], taking the receiver first.
   HirFunction memberOf(Level level, ExecutableElement element);

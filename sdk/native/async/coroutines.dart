@@ -1,6 +1,8 @@
 // What `async` functions and generators are compiled to use.
 import 'dart:_heap/machine.dart'
     show codeStart, frameAddress, load64, sourcePlaces;
+import 'dart:_heap/objects.dart'
+    show awaiterLinkOf, awaiterPlaceOf, isAwaiterLinked;
 import 'dart:_internal' show tellAwaiters;
 
 /// What a function does until it is left or ends, given what it waited for or
@@ -93,7 +95,10 @@ class _SuspendState {
   void _createCallbacks() {
     _createAsyncCallbacks();
     // Zones may wrap the callback, which traces still find this through.
-    if (sourcePlaces() != 0) _links[_thenCallback!] ??= (0, this);
+    final callback = _thenCallback!;
+    if (sourcePlaces() != 0 && !isAwaiterLinked(callback)) {
+      _links[callback] ??= (0, this);
+    }
   }
 
   @patch
@@ -168,7 +173,9 @@ List<int> _awaitersOfRunning() {
     return _awaiterOf(_consumerOf(value));
   }
   if (value is Function) {
-    final link = _links[value];
+    final link = isAwaiterLinked(value)
+        ? (awaiterPlaceOf(value), awaiterLinkOf(value))
+        : _links[value];
     return link?.$2 is _SuspendState ? _awaiterOf(link!.$2) : link;
   }
   final future = value is Completer ? value.future : value;
@@ -203,17 +210,15 @@ Object? _consumerOf(_AsyncStarStreamController controller) {
   return _iterators[subscription]?._stateData ?? subscription._onData;
 }
 
-/// Where closures were made that keep what waits for what they give, and that.
+/// What waits for the callbacks that zones wrap, which do not keep it.
 final _links = Expando<(int, Object?)>();
 
 /// The iterators of `await for` by their subscriptions, which only they call.
 final _iterators = Expando<_StreamIterator>();
 
-/// Keeps for traces that [closure], made where this is called, has [link].
-void _linkAwaiter(Function closure, Object? link) {
-  if (sourcePlaces() == 0) return;
-  _links[closure] = (load64(frameAddress() + 8) - codeStart(), link);
-}
+/// Where the code is that calls this, for traces, if they have places.
+int _placeHere() =>
+    sourcePlaces() == 0 ? 0 : load64(frameAddress() + 8) - codeStart();
 
 Future<T> _startAsync<T>(_Body body) {
   final future = _Future<T>();
