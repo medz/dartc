@@ -407,16 +407,16 @@ LirFunction _makeNativePort() {
     );
   final ports = code.add(SymbolAddress(nativePortsSymbol));
   code.add(callSystem('pthread_mutex_lock', [ports]));
-  // Numbers of native ports differ while they are open, and differ from those
-  // of isolates, which are random, but for chance. The count tells apart those
-  // made at the same address.
+  // Numbers of native ports have bit 62 set, which numbers of ports of
+  // isolates, at most 62 bits, never have; below it they count the native ports
+  // made, so that no number comes again while there are fewer than 2^62.
   final made = code.load(.i64, ports, _portsMade);
-  code.store(.i64, ports, code.binary(.add, made, code.number(1)), _portsMade);
-  final count = code.binary(.and, made, code.number(0x3fff));
+  final next = code.binary(.add, made, code.number(1));
+  code.store(.i64, ports, next, _portsMade);
   final number = code.binary(
     .or,
-    code.binary(.shl, count, code.number(48)),
-    code.integer(inbox),
+    code.binary(.and, next, code.number((1 << 62) - 1)),
+    code.number(1 << 62),
   );
   code.store(.i64, inbox, number, nativeNumber);
   final tagged = code.binary(.or, code.integer(inbox), code.number(_native));

@@ -63,7 +63,13 @@ FinalizerEntry _finalizeWith(Object? object, int callback, int peer, int size) {
   store64(token + 8, peer);
   // Null is never collected, as the official runtime has it.
   final value = object ?? _nullValue;
-  final entry = FinalizerEntry.native(value, null, _handleFinalizer, token);
+  final FinalizerEntry entry;
+  try {
+    entry = FinalizerEntry.native(value, null, _handleFinalizer, token);
+  } catch (_) {
+    _free(token);
+    rethrow;
+  }
   if (size > 0) entry.setExternalSize(size);
   return entry;
 }

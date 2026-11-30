@@ -135,10 +135,17 @@ final class Isolate {
 
   @patch
   static Never exit([SendPort? finalMessagePort, Object? message]) {
-    // As officially, its ports are gone before the message goes, so C cannot
-    // post to them once it is there.
-    if (finalMessagePort != null) _closeToC(_Inbox.current.address);
-    finalMessagePort?.send(message);
+    if (finalMessagePort != null) {
+      // A message that cannot be sent throws before anything changes, and the
+      // isolate goes on, as officially.
+      final send = finalMessagePort is _SendPortImpl
+          ? finalMessagePort._prepare(message)
+          : () => finalMessagePort.send(message);
+      // As officially, its ports are gone before the message goes, so C
+      // cannot post to them once it is there.
+      _closeToC(_Inbox.current.address);
+      send();
+    }
     _terminate('Isolate.exit');
   }
 }

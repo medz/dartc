@@ -21,10 +21,10 @@ const _nativeInbox = 1;
 // ports, and the size of the copies of a message.
 const _copySize = 72, _copiesBytes = 16;
 
-/// Gives [message] to the handler of the native port [port], whose inbox is
-/// [inbox], if C can still post to it. Gives whether it did.
-bool _sendToNative(int port, int inbox, Object? message) {
-  final data = _ToC().encode(message);
+/// Gives [data], copies of a message that [_ToC] made, to the handler of the
+/// native port [port], whose inbox is [inbox], if C can still post to it.
+/// Gives whether it did.
+bool _sendToNative(int port, int inbox, int data) {
   // Made before the locks are held, so that failing leaves them free.
   final entry = _allocate(_messageBytes);
   if (entry == 0) {
@@ -108,8 +108,16 @@ final class _ToC {
       _freeCopiesForC(_data);
       rethrow;
     }
+    // Only once all of it has been copied are the transferables consumed.
+    for (final transferable in _transferred) {
+      transferable._isGone = true;
+      _free(transferable._address);
+    }
     return _data;
   }
+
+  /// The transferables of the message, which are consumed once it is copied.
+  final List<_TransferableTypedDataImpl> _transferred = [];
 
   /// A new `Dart_CObject` of [kind], one of the copies.
   int _new(int kind) {
@@ -163,8 +171,9 @@ final class _ToC {
         return _made[object] = _text(object);
       case TypedData():
         return _made[object] = _typed(object, _typedKind(object));
-      case TransferableTypedData():
-        return _made[object] = _typed(object.materialize().asUint8List(), 2);
+      case _TransferableTypedDataImpl():
+        _transferred.add(object);
+        return _made[object] = _uint8s(object._address, object._length);
       case List():
         return _list(object);
       case _SendPortImpl():
@@ -206,6 +215,15 @@ final class _ToC {
     for (var i = 0; i < bytes; i++) {
       store8(address + i, from[i]);
     }
+    return copy;
+  }
+
+  /// A copy of the [length] bytes at [from], as a list of `Uint8`.
+  int _uint8s(int from, int length) {
+    final copy = _new(_typedData);
+    store32(copy + 8, 2);
+    store64(copy + 16, length);
+    _copyBytes(_bytes(copy, length, 24), from, length);
     return copy;
   }
 

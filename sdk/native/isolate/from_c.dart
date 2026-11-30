@@ -204,10 +204,11 @@ TypedData _externalFromC(int copy) {
     length,
   );
   final callback = load64(copy + 40);
-  // It is no longer the message's to finalize.
-  store64(copy + 40, 0);
   if (callback != 0) {
     _finalizeWith(data, callback, load64(copy + 32), data.lengthInBytes);
+    // Only now is it no longer the message's to finalize: if the above
+    // throws, the message still gives it up.
+    store64(copy + 40, 0);
   }
   if (load32Signed(copy) == _external) return data;
   return switch (data) {

@@ -171,7 +171,8 @@ void _finalize(Code code, LirValue copy, {required bool delivered}) {
 }
 
 /// Copies an object and what it refers to, once each, adding the copies to
-/// those of a message. Gives 0 if it cannot be posted.
+/// those of a message. Gives 0 if it cannot be posted, or if there is no
+/// memory to copy it.
 ///
 /// Like the official runtime, it marks each object that it copies as visited,
 /// keeping where its copy is in it. The copy has the bytes it had.
@@ -188,7 +189,7 @@ LirFunction _copyCObject() {
   );
   final isGood = code.add(Call(_check, LirSignature([.ptr], .i64), [object]));
   code.returnIf(code.compare(.eq, isGood, zero), none);
-  final copy = code.add(callSystem('malloc', [code.number(_copySize)]));
+  final copy = _allocate(code, code.number(_copySize), none);
   code.add(callSystem('memcpy', [copy, object, code.number(_objectBytes)]));
   code
     ..store(.i64, copy, zero, _copied)
@@ -197,25 +198,33 @@ LirFunction _copyCObject() {
     ..store(.ptr, copies, copy, _messageCopies)
     ..store(.i32, object, code.number(_visited))
     ..store(.ptr, object, copy, 8);
-  _copyString(code, kind, copy);
-  _copyData(code, kind, copy);
+  _copyString(code, kind, copy, none);
+  _copyData(code, kind, copy, none);
   _copyArray(code, kind, copy, copies, none);
   code.block.end(Return(copy));
   return code.function(_copy, _copySignature);
 }
 
-void _copyString(Code code, LirValue kind, LirValue copy) {
+/// Memory for [bytes], or else gives [none]: a message that there is no memory
+/// to copy cannot be posted, and what was copied of it is put back and freed.
+LirValue _allocate(Code code, LirValue bytes, LirValue none) {
+  final address = code.add(callSystem('malloc', [bytes]));
+  code.returnIf(code.compare(.eq, code.integer(address), code.number(0)), none);
+  return address;
+}
+
+void _copyString(Code code, LirValue kind, LirValue copy, LirValue none) {
   code.when(code.compare(.eq, kind, code.number(_string)), () {
     final text = code.load(.ptr, copy, 8);
     final length = code.add(callSystem('strlen', [text]));
     final bytes = code.binary(.add, length, code.number(1));
-    final copied = code.add(callSystem('malloc', [bytes]));
+    final copied = _allocate(code, bytes, none);
     code.add(callSystem('memcpy', [copied, text, bytes]));
     code.store(.ptr, copy, copied, _copied);
   });
 }
 
-void _copyData(Code code, LirValue kind, LirValue copy) {
+void _copyData(Code code, LirValue kind, LirValue copy, LirValue none) {
   code.when(code.compare(.eq, kind, code.number(_typedData)), () {
     final shift = code.add(
       Load(
@@ -228,7 +237,7 @@ void _copyData(Code code, LirValue kind, LirValue copy) {
     final bytes = code.binary(.shl, length, shift);
     // At least one, so that there is something to free.
     final size = code.binary(.or, bytes, code.number(1));
-    final copied = code.add(callSystem('malloc', [size]));
+    final copied = _allocate(code, size, none);
     code.add(callSystem('memcpy', [copied, code.load(.ptr, copy, 24), bytes]));
     code.store(.ptr, copy, copied, _copied);
   });
@@ -246,7 +255,7 @@ void _copyArray(
     final elements = code.load(.ptr, copy, 16);
     final eight = code.number(8);
     final size = code.binary(.or, code.binary(.mul, length, eight), eight);
-    final copied = code.add(callSystem('malloc', [size]));
+    final copied = _allocate(code, size, none);
     code.store(.ptr, copy, copied, _copied);
     code.forEach(length, (index) {
       final offset = code.binary(.mul, index, eight);

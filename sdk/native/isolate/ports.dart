@@ -140,11 +140,14 @@ final class _SendPortImpl implements SendPort, NativePortHolder {
           origin ??
           (_inbox == 0 || _inbox & _nativeInbox != 0 ? 0 : _groupOrigin);
 
-  void send(Object? message) {
+  void send(Object? message) => _prepare(message)();
+
+  /// What sends [message], once it has been checked and copied.
+  bool Function() _prepare(Object? message) {
     if (_origin != _groupOrigin && _inbox & _nativeInbox == 0) {
       _checkForC(message, Set.identity());
     }
-    _send(_inbox, _number, message);
+    return _sending(_inbox, _number, message);
   }
 
   int get nativePort => _nativePortOf(_number, _inbox);

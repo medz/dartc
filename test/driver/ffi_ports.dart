@@ -247,6 +247,16 @@ void main() async {
   print(postText(openId, text('open there')));
   openThere.close();
   print(postText(openId, text('closed there')));
+  // An exit whose message cannot be sent changes nothing, and the isolate
+  // goes on.
+  print(await Isolate.run(() {
+    final stays = RawReceivePort((_) {}), stayId = stays.sendPort.nativePort;
+    var caught = false;
+    try { Isolate.exit(stays.sendPort, RawReceivePort()); } on ArgumentError { caught = true; }
+    final posted = postText(stayId, text('stays'));
+    stays.close();
+    return '$caught $posted';
+  }));
   final closed = ReceivePort(), closedId = closed.sendPort.nativePort;
   print(postOwned(closedId)); closed.close();
   await Future.delayed(Duration(milliseconds: 50));
@@ -272,6 +282,13 @@ void main() async {
   final fresh = TransferableTypedData.fromList([Uint8List(3)]);
   try { echo.send([fresh, Object()]); } catch (e) { print(e.runtimeType); }
   print(fresh.materialize().lengthInBytes);
+  final before = TransferableTypedData.fromList([Uint8List(4)]);
+  try { echo.send([before, used]); } catch (e) { print(e.runtimeType); }
+  print(before.materialize().lengthInBytes);
+  final both = [TransferableTypedData.fromList([Uint8List(5)]), TransferableTypedData.fromList([Uint8List(6)])];
+  echo.send(both);
+  await messages.moveNext(); print(messages.current);
+  try { both.last.materialize(); } catch (e) { print(e.runtimeType); }
   // A native port is given text that is not UTF-16 as unsupported, which it
   // cannot post on.
   echo.send('a\u{d800}b');

@@ -369,18 +369,29 @@ final class _Inbox implements EventSource {
 }
 
 /// Sends [message] to the port [port] of [inbox].
-bool _send(int inbox, int port, Object? message) {
-  if (inbox & _nativeInbox != 0) return _sendToNative(port, inbox, message);
-  final data = _encode(message);
-  final here = _Inbox.current;
-  if (inbox == 0) {
-    // A port that C knew of no isolate for.
-    _freeCopy(data);
-    return false;
+bool _send(int inbox, int port, Object? message) =>
+    _sending(inbox, port, message)();
+
+/// Copies [message] for the port [port] of [inbox], and gives what sends the
+/// copy, which gives whether it was taken. A message that cannot be sent
+/// throws here, before anything is sent.
+bool Function() _sending(int inbox, int port, Object? message) {
+  if (inbox & _nativeInbox != 0) {
+    final data = _ToC().encode(message);
+    return () => _sendToNative(port, inbox, data);
   }
-  if (inbox != here.address) return _post(inbox, port, data);
-  here.postHere(port, data);
-  return true;
+  final data = _encode(message);
+  return () {
+    final here = _Inbox.current;
+    if (inbox == 0) {
+      // A port that C knew of no isolate for.
+      _freeCopy(data);
+      return false;
+    }
+    if (inbox != here.address) return _post(inbox, port, data);
+    here.postHere(port, data);
+    return true;
+  };
 }
 
 /// A number that no other capability is likely to have.
