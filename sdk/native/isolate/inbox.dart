@@ -377,18 +377,21 @@ bool _send(int inbox, int port, Object? message) =>
 /// throws here, before anything is sent.
 bool Function() _sending(int inbox, int port, Object? message) {
   if (inbox & _nativeInbox != 0) {
-    // Made before the message is copied, which consumes its transferables, so
-    // that failing to make it consumes nothing.
+    // The entry and what sends it are made before the message is copied,
+    // which consumes its transferables, so that failing to make them consumes
+    // nothing.
     final entry = _allocate(_messageBytes);
     if (entry == 0) throw OutOfMemoryError();
-    final int data;
+    var data = 0;
+    final bool Function() send;
     try {
+      send = () => _sendToNative(port, inbox, data, entry);
       data = _ToC().encode(message);
     } catch (_) {
       _free(entry);
       rethrow;
     }
-    return () => _sendToNative(port, inbox, data, entry);
+    return send;
   }
   final data = _encode(message);
   return () {
