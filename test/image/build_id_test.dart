@@ -49,6 +49,33 @@ void main() {
     );
   });
 
+  test('what is in one part is not taken for what is in another', () {
+    Uint8List id({
+      Map<String, Uint8List> data = const {},
+      Map<String, List<String>> tables = const {},
+    }) => EmittedCode.identify(
+      Uint8List(4),
+      const [],
+      data: data,
+      tables: tables,
+      objects: const {},
+    );
+    expect(
+      id(
+        data: {
+          'a': Uint8List.fromList([0x62]),
+        },
+      ),
+      isNot(
+        id(
+          tables: {
+            'a': ['b'],
+          },
+        ),
+      ),
+    );
+  });
+
   test('the program finds what tools find', () {
     final code = emitCode(_module(1));
     expect(code.data[buildIdSymbol], code.buildId);

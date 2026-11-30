@@ -120,24 +120,32 @@ final class EmittedCode(
 
     void name(String value) => bytes(utf8.encode(value));
 
+    // Each collection starts with its count, so that no two programs give the
+    // same bytes.
     bytes(text);
+    number(relocations.length);
     for (final Relocation(:offset, :kind, :symbol) in relocations) {
       number(offset);
       number(kind.index);
       name(symbol);
     }
+    number(data.length);
     data.forEach((key, value) {
       name(key);
       bytes(value);
     });
+    number(tables.length);
     tables.forEach((key, functions) {
       name(key);
+      number(functions.length);
       functions.forEach(name);
     });
+    number(objects.length);
     objects.forEach((key, object) {
       name(key);
       bytes(object.bytes);
       number(object.writable ? 1 : 0);
+      number(object.references.length);
       object.references.forEach((offset, target) {
         number(offset);
         name(target);
