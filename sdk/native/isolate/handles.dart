@@ -5,6 +5,7 @@ import 'dart:_heap/machine.dart'
 import 'dart:_heap/objects.dart' as heap show apiNames, exit;
 import 'dart:_internal' show FinalizerEntry;
 import 'dart:ffi' show Pointer, Struct, Union;
+import 'dart:_heap/finalizers.dart' show isFinalizerCall;
 import 'dart:_heap/unwind.dart' show raiseFrom;
 import 'dart:typed_data' show Int64List;
 
@@ -187,6 +188,8 @@ Never _throwToCall(Object exception, StackTrace trace) {
   final frame = load64(nativeFrame());
   if (frame == 0) _fail('$exception', 255);
   final outer = load64(frame - 8);
+  // A function of C that finalizes has no Dart that called it.
+  if (isFinalizerCall(outer)) _fail('$exception', 255);
   if (_callCount > 0 && _calls[(_callCount - 1) * _callWords + 3] == outer) {
     _leaveHandles();
   }

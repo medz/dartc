@@ -198,6 +198,7 @@ int8_t postExternal(int64_t port) {
 
 const portsDart = r'''
 import 'dart:async';
+import 'dart:collection';
 import 'dart:ffi';
 import 'dart:isolate';
 import 'dart:typed_data';
@@ -210,6 +211,16 @@ final postExternal = lib.lookupFunction<Int8 Function(Int64), int Function(int)>
 final postOwned = lib.lookupFunction<Int8 Function(Int64), int Function(int)>('postOwned');
 @Native<Pointer<Uint8> Function(Size)>() external Pointer<Uint8> malloc(int n);
 final keep = <Object>[];
+// A list of its own, whose members would change what they give.
+class Mine extends ListBase<Object?> {
+  static var runs = 0;
+  final TransferableTypedData inner;
+  Mine(this.inner);
+  int get length { runs++; return 1; }
+  set length(int n) {}
+  Object? operator [](int i) { runs++; return inner; }
+  void operator []=(int i, Object? v) {}
+}
 Pointer<Uint8> text(String s) { final p = malloc(s.length + 1); for (var i = 0; i < s.length; i++) { p[i] = s.codeUnitAt(i); } p[s.length] = 0; return p; }
 void main() async {
   lib.lookupFunction<Void Function(Pointer<NativeFunction<Int8 Function(Int64, Pointer<Dart_CObject>)>>), void Function(Pointer<NativeFunction<Int8 Function(Int64, Pointer<Dart_CObject>)>>)>('setPost')(NativeApi.postCObject);
@@ -285,6 +296,10 @@ void main() async {
   final fresh = TransferableTypedData.fromList([Uint8List(3)]);
   try { echo.send([fresh, Object()]); } catch (e) { print(e.runtimeType); }
   print(fresh.materialize().lengthInBytes);
+  // Lists other than those of the core library are refused without being run.
+  final inside = TransferableTypedData.fromList([Uint8List(7)]);
+  try { echo.send([Mine(inside)]); } catch (e) { print(e.runtimeType); }
+  print('${Mine.runs} ${inside.materialize().lengthInBytes}');
   final before = TransferableTypedData.fromList([Uint8List(4)]);
   try { echo.send([before, used]); } catch (e) { print(e.runtimeType); }
   print(before.materialize().lengthInBytes);

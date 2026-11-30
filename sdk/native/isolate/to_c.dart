@@ -2,6 +2,7 @@
 // `Dart_CObject`s.
 import 'dart:_heap/machine.dart' show store8, store32, store64;
 import 'dart:_heap/objects.dart' show storeDouble;
+import 'dart:_internal' show ClassID;
 
 @Native<Int32 Function(Int64)>(symbol: 'pthread_cond_signal')
 external int _signal(int condition);
@@ -168,7 +169,7 @@ final class _ToC {
       case _TransferableTypedDataImpl():
         _transferred.add(object);
         return _made[object] = _uint8s(object._address, object._length);
-      case List():
+      case List() when _isArray(object):
         return _list(object);
       case _SendPortImpl():
         final copy = _new(_sendPort);
@@ -234,6 +235,15 @@ final class _ToC {
   }
 }
 
+/// Whether [list] is one of the lists of the core library, which are all that
+/// the official runtime gives C as arrays.
+bool _isArray(List<Object?> list) {
+  final id = ClassID.getID(list);
+  return id == ClassID.cidArray ||
+      id == ClassID.cidGrowableObjectArray ||
+      id == ClassID.cidImmutableArray;
+}
+
 /// The kind of `Dart_CObject` that the official runtime gives for objects
 /// that C cannot take.
 const _unsupportedKind = 12;
@@ -263,9 +273,17 @@ void _checkForC(Object? object, Set<Object> seen) {
     case null || bool() || num() || String() || TypedData():
     case TransferableTypedData() || _SendPortImpl() || _CapabilityImpl():
       return;
+    case List() when !_isArray(object):
+      // The official runtime takes no other lists, so their members are not
+      // run.
+      throw ArgumentError.value(
+        object,
+        null,
+        'is a regular instance reachable via ',
+      );
     case List() when seen.add(object):
-      for (final element in object) {
-        _checkForC(element, seen);
+      for (var i = 0; i < object.length; i++) {
+        _checkForC(object[i], seen);
       }
     case List():
       return;

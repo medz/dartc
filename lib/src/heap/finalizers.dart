@@ -23,6 +23,16 @@ void finalizeAll() {
 /// so that each is called once the one before it has returned.
 int _isDraining = 0;
 
+/// What the frame of the innermost call of C was as that run started. Calls
+/// of C that a function of an entry makes have its call there instead.
+int _drainingFrom = 0;
+
+/// Whether the call of C that was made with [outer] as the frame of the call
+/// before it is that of the function of an entry. The official runtime calls
+/// those outside the isolate, where nothing can be thrown to Dart.
+bool isFinalizerCall(int outer) =>
+    _isDraining != 0 && outer == _drainingFrom;
+
 void _finalize({required bool isEnd}) {
   final block = callBlock(), results = block + _results;
   // A collection can come while the results of a call are being taken. They
@@ -66,6 +76,7 @@ void _finalize({required bool isEnd}) {
 /// taking each from there before its function is called.
 void _drain(int block, int draining) {
   _isDraining = 1;
+  _drainingFrom = load64(nativeFrame());
   for (var entry = load64(draining); entry != 0; entry = load64(draining)) {
     final next = entryNext(entry), place = entryFunction(entry);
     store64(draining, load64(next));
