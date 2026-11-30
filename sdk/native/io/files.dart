@@ -173,6 +173,19 @@ class _RandomAccessFile {
   // There is no debugger to tell about it.
   @patch
   void _maybeConnectHandler() {}
+
+  @patch
+  Future<void> close() {
+    final done = _dispatch(_IOService.fileClose, [null], markClosed: true);
+    // The service closes the descriptor before the future completes, and the
+    // isolate may end in between.
+    if (closed) _closer.detach(_ops);
+    return done.then((result) {
+      if (result == -1) throw FileSystemException('Cannot close file', path);
+      closed = closed || (result == 0);
+      _maybePerformCleanup();
+    });
+  }
 }
 
 @patch

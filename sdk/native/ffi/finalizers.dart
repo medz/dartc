@@ -9,7 +9,7 @@ final class _NativeFinalizer {
   late Pointer<NativeFinalizerFunction> _callback;
 
   /// The entries that each object detaches.
-  Expando<List<FinalizerEntry>>? _entriesOf;
+  Expando<_Detachable>? _entriesOf;
 
   @patch
   _NativeFinalizer(Pointer<NativeFinalizerFunction> callback) {
@@ -31,19 +31,34 @@ final class _NativeFinalizer {
     }
     checkValidWeakTarget(detach, 'detach');
     final entries = _entriesOf ??= Expando();
-    (entries[detach] ??= []).add(
+    (entries[detach] ??= _Detachable()).add(
       _attachNative(value, _callback, token, externalSize, detach),
     );
   }
 
   @patch
   void detach(Object detach) {
-    for (final entry in _entriesOf?[detach] ?? const <FinalizerEntry>[]) {
+    for (final entry in _entriesOf?[detach]?.entries ?? const []) {
       entry
         ..function = 0
         ..setExternalSize(0);
     }
     _entriesOf?[detach] = null;
+  }
+}
+
+/// The entries that one object detaches. Those whose functions were called go
+/// as others come, so that there are at most twice as many as are waiting.
+final class _Detachable {
+  final entries = <FinalizerEntry>[];
+  var _sweepAt = 1;
+
+  void add(FinalizerEntry entry) {
+    if (entries.length >= _sweepAt) {
+      entries.removeWhere((entry) => entry.function == 0);
+      _sweepAt = 2 * entries.length;
+    }
+    entries.add(entry);
   }
 }
 

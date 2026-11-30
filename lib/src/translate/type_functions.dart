@@ -70,7 +70,13 @@ final class TypeFunctions(
 
   /// What calls functions of C after collections, and as the isolate ends, if
   /// anything does.
-  ({HirFunction collected, HirFunction all})? finalizers;
+  HirFunction? _finalizeNative, finalizeAll;
+
+  /// Has functions of C called after collections and as the isolate ends.
+  void addNativeFinalizers(HirFunction Function(String) runtime) {
+    _finalizeNative ??= runtime('finalizeNative');
+    finalizeAll ??= runtime('finalizeAll');
+  }
 
   /// The function that the runtime calls [name].
   HirFunction named(String name) => _named.putIfAbsent(name, () {
@@ -229,10 +235,10 @@ final class TypeFunctions(
           });
         case 'afterCollection' || 'beforeEnd':
           _define(function, (builder) {
-            if (finalizers case (:final collected, :final all)) {
-              final finalize = name == 'beforeEnd' ? all : collected;
-              builder.call(HirCall(finalize, const []));
-            }
+            final finalize = name == 'beforeEnd'
+                ? finalizeAll
+                : _finalizeNative;
+            if (finalize != null) builder.call(HirCall(finalize, const []));
             builder.end(HirReturn());
           });
         case 'className':

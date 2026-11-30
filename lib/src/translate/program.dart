@@ -108,11 +108,7 @@ final class ProgramTranslator(
       () => EntryTranslator(this, _unit, entry, _functions.of(entry))..begin(),
     );
     _translateAll();
-    start.finish(
-      _needs.eventLoop,
-      _typeFunctions.finalizers?.all,
-      _needs.exitCode,
-    );
+    start.finish(_needs.eventLoop, _typeFunctions.finalizeAll, _needs.exitCode);
     return _module(start.function, const {});
   }
 
@@ -314,10 +310,7 @@ final class ProgramTranslator(
   void addSpawning() => _needs.addSpawning();
 
   @override
-  void addNativeFinalizers() => _typeFunctions.finalizers ??= (
-    collected: runtime('finalizeNative'),
-    all: runtime('finalizeAll'),
-  );
+  void addNativeFinalizers() => _typeFunctions.addNativeFinalizers(runtime);
 
   @override
   late final NativeTable natives = NativeTable(this, _unit);
