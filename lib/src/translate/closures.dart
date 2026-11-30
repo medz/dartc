@@ -71,10 +71,12 @@ final class ClosureTranslator(
     final type = isOpen(element.type)
         ? HirField('type', .reference, isFinal: true)
         : null;
-    final class_ = HirClass(_describe(element), null, [
-      ...environment.fields,
-      ?type,
-    ]);
+    final link = environment.variables.where(_isAwaiterLink).firstOrNull;
+    final class_ = HirClass(
+      _describe(element),
+      link == null ? null : _scope.tests.awaiterLinked,
+      [...environment.fields, ?type],
+    );
     final function = HirFunction(
       '${_builder.function.name}.${name?.displayName ?? 'closure'}',
       [
@@ -133,27 +135,27 @@ final class ClosureTranslator(
           _unsupported(node, 'a function of type ${element.type}');
       _builder.add(HirStore(type, object, value));
     }
-    _linkAwaiter(node, frameName, environment, object);
+    if (link != null) _linkAwaiter(node, frameName, link, object);
     return object;
   }
 
-  /// Lets traces go on from what waits for [closure] to what waits for the
-  /// variable that it keeps for that, if it keeps one.
+  /// Keeps in [closure] where it is made and [link], which has what waits for
+  /// what it gives, so that traces go on from there.
   void _linkAwaiter(
     FunctionExpression node,
     String frameName,
-    Environment environment,
+    Element link,
     HirValue closure,
   ) {
-    final link = environment.variables.where(_isAwaiterLink).firstOrNull;
-    if (link == null) return;
+    final [place, linked] = _scope.tests.awaiterLinked.ownFields;
     final unit = _builder.unit;
-    _builder.call(
-      HirCall(_scope.runtime('linkAwaiter'), [
-        closure,
-        _conversions.coerce(_builder.read(link), .reference),
-      ])..place = HirPlace(frameName, unit.uri, unit.lineAt(node.offset)),
-    );
+    final here = _builder.call(
+      HirCall(_scope.runtime('placeHere'), [])
+        ..place = HirPlace(frameName, unit.uri, unit.lineAt(node.offset)),
+    )!;
+    _builder.add(HirStore(place, closure, here));
+    final value = _conversions.coerce(_builder.read(link), .reference);
+    _builder.add(HirStore(linked, closure, value));
   }
 
   /// Whether [variable] has what waits for the closures that keep it.

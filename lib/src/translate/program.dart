@@ -473,7 +473,7 @@ final class ProgramTranslator(
   HirTypeTest get errorTest => _tests.extendsOf(_core.getClass('Error')!);
 
   @override
-  HirTypeTest get unsendableTest => _tests.unsendable;
+  TestTable get tests => _tests;
 
   @override
   HirTypeTest testOf(InterfaceElement class_) => _tests.testOf(class_);

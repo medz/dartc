@@ -25,6 +25,18 @@ final class TestTable(final ClassTable _classes) {
   /// to other isolates, as they or their supertypes are marked so.
   HirTypeTest get unsendable => _unsendable ??= HirTypeTest('unsendable');
 
+  /// What closures extend that keep what waits for what they give: where they
+  /// were made, and that.
+  late final awaiterLinked = HirClass('awaiter linked', null, [
+    HirField('place', .integer, isFinal: true),
+    HirField('link', .reference, isFinal: true),
+  ]);
+
+  HirTypeTest? _linked;
+
+  /// Whether objects are closures that extend [awaiterLinked].
+  HirTypeTest get linked => _linked ??= HirTypeTest('awaiter linked');
+
   /// The classes that pass each test, of [classes] and of those that functions
   /// are, which are like [functionClass].
   Map<HirTypeTest, Set<HirClass>> results(
@@ -48,6 +60,10 @@ final class TestTable(final ClassTable _classes) {
     ?_unsendable: {
       for (final class_ in classes)
         if (_isUnsendable(class_)) _classes.classOf(class_),
+    },
+    ?_linked: {
+      for (final Closure(:class_) in closures)
+        if (class_.superclass == awaiterLinked) class_,
     },
   };
 
