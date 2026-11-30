@@ -174,11 +174,12 @@ class _RandomAccessFile {
   @patch
   void _maybeConnectHandler() {}
 
+  // A close that fails may have freed the number as well, so the finalizer is
+  // detached once a close is tried. The service closes the descriptor before
+  // the future completes, and the isolate may end in between.
   @patch
   Future<void> close() {
     final done = _dispatch(_IOService.fileClose, [null], markClosed: true);
-    // The service closes the descriptor before the future completes, and the
-    // isolate may end in between.
     if (closed) _closer.detach(_ops);
     return done.then((result) {
       if (result == -1) throw FileSystemException('Cannot close file', path);
@@ -215,8 +216,7 @@ class _FileResourceInfo {
   }
 
   @patch
-  static fileClosed(_FileResourceInfo info) =>
-      _closer.detach((info.file as _RandomAccessFile)._ops);
+  static fileClosed(_FileResourceInfo info) {}
 }
 
 /// A file that the system knows as [fd], which a copy would close twice. It is
@@ -239,6 +239,7 @@ class _SystemFile implements _RandomAccessFileOps, Finalizable {
       _closeFile(nothing);
       return 0;
     }
+    _closer.detach(this);
     final result = _closeFile(fd);
     if (result < 0) return -1;
     fd = -1;
