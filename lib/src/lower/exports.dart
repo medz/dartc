@@ -1,6 +1,7 @@
 import 'package:dartc/lir.dart';
 
 import 'callbacks.dart';
+import 'native_api.dart';
 import 'runtime.dart';
 import 'system.dart';
 import 'system_calls.dart';
@@ -30,10 +31,11 @@ typedef Uncaught = ({String symbol, LirSignature signature});
   required ({String symbol, LirSignature signature})? eventLoop,
   required bool checksStack,
   required SystemCalls system,
+  bool startsApi = false,
 }) {
   final names = <String, String>{};
   final functions = [
-    _enter(system, checksStack: checksStack),
+    _enter(system, checksStack: checksStack, startsApi: startsApi),
     _leave(eventLoop, uncaught),
   ];
   for (final MapEntry(key: name, value: handler) in handlers.entries) {
@@ -91,7 +93,11 @@ List<LirBlock> _guard(
 
 /// Prepares what depends on the thread, at the first of the calls that are
 /// running. The others have to be on the same one.
-LirFunction _enter(SystemCalls system, {required bool checksStack}) {
+LirFunction _enter(
+  SystemCalls system, {
+  required bool checksStack,
+  required bool startsApi,
+}) {
   final entry = LirBlock(), first = LirBlock(), other = LirBlock();
   final done = LirBlock(), wrong = LirBlock();
   final place = entry.add(SymbolAddress(_depthSymbol));
@@ -102,6 +108,7 @@ LirFunction _enter(SystemCalls system, {required bool checksStack}) {
     ..end(Branch(depth, LirEdge(other), LirEdge(first)));
   setMainThread(first);
   if (checksStack) setStackLimit(first, system);
+  if (startsApi) first.add(Call(startApiSymbol, LirSignature([]), const []));
   first.end(Jump(LirEdge(done)));
   final thread = other.add(callSystem('pthread_self', []));
   final main = other.add(

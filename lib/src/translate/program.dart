@@ -188,6 +188,7 @@ final class ProgramTranslator(
       stackOverflow: _needs.stackOverflow,
       uncaught: _needs.uncaught,
       callback: _needs.callback,
+      api: _needs.api,
       spawned: _needs.spawned,
       exports: exports,
       eventLoop: _needs.eventLoop,
@@ -308,6 +309,9 @@ final class ProgramTranslator(
 
   @override
   void addSpawning() => _needs.addSpawning();
+
+  @override
+  void addApi() => _needs.addApi();
 
   @override
   void addNativeFinalizers() => _typeFunctions.addNativeFinalizers(runtime);

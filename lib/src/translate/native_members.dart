@@ -129,6 +129,7 @@ final class NativeMembers(
     ArgumentList arguments,
     HirValue Function(Expression argument) valueOf,
   ) {
+    if (name == 'isolateGroupBound') return _groupBound(arguments, valueOf);
     final isLater = name == 'listener';
     if (!isLater && name != 'isolateLocal') _unsupported(node, 'this callable');
     final native = _function(node, _argument(node.staticType!));
@@ -149,6 +150,20 @@ final class NativeMembers(
           isLater: isLater,
         ) ??
         _unsupported(node, 'a C function of type $native');
+  }
+
+  /// What `NativeCallable.isolateGroupBound` does: the official stable runtime
+  /// ends the program once its arguments are there, as this does.
+  HirValue _groupBound(
+    ArgumentList arguments,
+    HirValue Function(Expression argument) valueOf,
+  ) {
+    for (final argument in arguments.arguments) {
+      valueOf(argument.argumentExpression);
+    }
+    _call('groupBoundCallable', const []);
+    _builder.endNever();
+    return _builder.add(HirNull());
   }
 
   HirValue _create(

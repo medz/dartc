@@ -1,4 +1,5 @@
 // Ports, which take messages for the isolate that has them.
+import 'dart:_internal' show NativePortHolder;
 
 @patch
 class ReceivePort {
@@ -23,6 +24,8 @@ final class _CapabilityImpl implements Capability {
 
   bool operator ==(Object other) =>
       other is _CapabilityImpl && other._number == _number;
+
+  String toString() => 'Capability';
 
   int get hashCode => _number.hashCode;
 }
@@ -73,6 +76,9 @@ final class _RawReceivePortImpl implements RawReceivePort {
   Function? _handler;
   bool _isOpen = true, _keepsAlive = true;
 
+  /// Whether other isolates may know it, by its send port.
+  bool _isShared = false;
+
   _RawReceivePortImpl() : _number = _Inbox.current.newPort() {
     final inbox = _Inbox.current;
     inbox.ports[_number] = this;
@@ -83,13 +89,22 @@ final class _RawReceivePortImpl implements RawReceivePort {
     _handler = value;
   }
 
-  SendPort get sendPort => _SendPortImpl(_number, _Inbox.current.address);
+  SendPort get sendPort {
+    final inbox = _Inbox.current.address;
+    if (_isOpen && !_isShared) {
+      _share(inbox, _number);
+      _isShared = true;
+    }
+    return _SendPortImpl(_number, inbox);
+  }
 
   void close() {
     if (!_isOpen) return;
     _isOpen = false;
     final inbox = _Inbox.current;
     inbox.ports.remove(_number);
+    if (_isShared) _unshare(inbox.address, _number);
+    _removeNativePorts(inbox.address, number: _number);
     if (_keepsAlive) inbox.keepers--;
   }
 
@@ -105,23 +120,51 @@ final class _RawReceivePortImpl implements RawReceivePort {
   bool operator ==(Object other) =>
       other is _RawReceivePortImpl && other._number == _number;
 
-  int get hashCode => sendPort.hashCode;
+  // That of its send port, without making one, which would share the port.
+  int get hashCode => _SendPortImpl._hashOf(_number);
 }
 
-final class _SendPortImpl implements SendPort {
+final class _SendPortImpl implements SendPort, NativePortHolder {
   final int _number;
 
   /// The inbox of the isolate that has the port.
   final int _inbox;
 
-  _SendPortImpl(this._number, this._inbox);
+  /// What the official runtime calls the origin of the port: the group of
+  /// isolates that has it, or 0 for native ports and those that are not
+  /// there. Messages to ports of other origins are limited to what C can be
+  /// given.
+  final int _origin;
 
-  void send(Object? message) => _send(_inbox, _number, message);
+  _SendPortImpl(this._number, this._inbox, [int? origin])
+    : _origin =
+          origin ??
+          (_inbox == 0 || _inbox & _nativeInbox != 0 ? 0 : _groupOrigin);
+
+  void send(Object? message) => _prepare(message)();
+
+  /// What sends [message], once it has been checked and copied.
+  bool Function() _prepare(Object? message) {
+    if (_origin != _groupOrigin && _inbox & _nativeInbox == 0) {
+      _checkForC(message, Set.identity());
+    }
+    return _sending(_inbox, _number, message);
+  }
+
+  int get nativePort => _nativePortOf(_number, _inbox);
+
+  String toString() => 'SendPort';
 
   bool operator ==(Object other) =>
-      other is _SendPortImpl &&
-      other._number == _number &&
-      other._inbox == _inbox;
+      other is _SendPortImpl && other._number == _number;
 
-  int get hashCode => _number.hashCode;
+  // As the official runtime has it.
+  int get hashCode => _hashOf(_number);
+
+  static int _hashOf(int number) =>
+      ((number >> 32).toSigned(32) ^ number.toSigned(32)) & (1 << 62) - 1;
 }
+
+/// The origin of the ports of isolates: what tells the group of isolates of
+/// the program apart, which all isolates have.
+final int _groupOrigin = nativePorts();

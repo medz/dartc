@@ -4,8 +4,12 @@ import 'machine.dart';
 import 'returns.dart';
 
 /// Throws [exception] with [trace].
-Never raise(Object exception, Object trace) {
-  var frame = frameAddress();
+Never raise(Object exception, Object trace) =>
+    raiseFrom(frameAddress(), exception, trace);
+
+/// Throws [exception] with [trace] from the function with [frame], to those
+/// that called it.
+Never raiseFrom(int frame, Object exception, Object trace) {
   while (frame != 0) {
     // A frame starts with the caller's, then where it returns to.
     final target = findReturn(handlers(), load64(frame + 8) - codeStart());

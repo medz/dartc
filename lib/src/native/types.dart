@@ -39,6 +39,9 @@ final class const NativePointer() extends NativeType {
   int get alignment => 8;
 }
 
+/// A `Dart_Handle`: what C has for an object of Dart while a call of it runs.
+final class const NativeHandle() extends NativePointer;
+
 final class const NativeArray(final NativeType element, final int count)
     extends NativeType {
   @override
@@ -115,6 +118,10 @@ final class NativeSignature(
   final int? fixedCount,
 }) {
   final List<NativeType> parameters = .unmodifiable(parameters);
+
+  /// Whether it takes or gives objects of Dart.
+  bool get hasHandles =>
+      result is NativeHandle || parameters.any((type) => type is NativeHandle);
 
   bool isVariable(int index) => switch (fixedCount) {
     null => false,

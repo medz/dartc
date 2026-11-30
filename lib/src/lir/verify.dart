@@ -20,6 +20,8 @@ void verifyModule(LirModule module) {
     placesSymbol,
     buildIdSymbol,
     callbacksSymbol,
+    isolateSymbol,
+    ...module.entries.keys,
   };
   for (final name in [
     ...module.functions.map((function) => function.name),
@@ -52,13 +54,17 @@ void verifyModule(LirModule module) {
   for (final table in module.tables) {
     for (final function in table.functions) {
       if (module.signatures.containsKey(function)) continue;
+      if (module.entries.containsKey(function)) continue;
       throw LirError('${table.name}: unknown function $function');
     }
   }
-  module.exports.forEach((name, function) {
-    if (module.signatures[function] == LirSignature([.ptr, .ptr])) return;
+  for (final MapEntry(key: name, value: function) in [
+    ...module.exports.entries,
+    ...module.entries.entries,
+  ]) {
+    if (module.signatures[function] == LirSignature([.ptr, .ptr])) continue;
     throw LirError('$name: no function $function');
-  });
+  }
   final hasStackLimit = module.statics.any(
     (object) =>
         object.name == stackLimitSymbol &&

@@ -4,6 +4,8 @@ import 'package:dartc/lir.dart';
 import 'dispatch.dart';
 import 'callbacks.dart';
 import 'isolates.dart';
+import 'native_api.dart';
+import 'native_ports.dart';
 import 'output.dart';
 import 'statics.dart';
 import 'system.dart';
@@ -34,6 +36,12 @@ final class MachineLowering(
     return block.add(Convert(.ptrToInt, block.add(SymbolAddress(name))));
   }
 
+  /// Whether C can post to its ports.
+  bool postsFromC = false;
+
+  /// Whether C can call the functions of the Dart API.
+  bool usesApi = false;
+
   /// Whether it uses the buffer at [bufferSymbol].
   bool usesBuffer = false;
 
@@ -48,7 +56,30 @@ final class MachineLowering(
     .nativeFrame: nativeFrameSymbol,
     .callbacks: callbacksSymbol,
     .callbackInfo: callbackInfoSymbol,
+    .nativePorts: nativePortsSymbol,
+    .postCObject: postCObjectSymbol,
+    .postInteger: postIntegerSymbol,
+    .newNativePort: newNativePortSymbol,
+    .closeNativePort: closeNativePortSymbol,
+    .apiTable: apiTableSymbol,
+    .apiNames: apiNamesSymbol,
   };
+
+  /// What C posting to ports needs.
+  static const _forPorts = <HirMachineOp>{
+    .nativePorts,
+    .postCObject,
+    .postInteger,
+    .newNativePort,
+    .closeNativePort,
+  };
+
+  /// Remembers what [op] needs.
+  void _note(HirMachineOp op) {
+    if (op == .nativeFrame || op == .callNative) keepsNativeFrame = true;
+    if (op == .apiTable || op == .apiNames) usesApi = postsFromC = true;
+    if (_forPorts.contains(op)) postsFromC = true;
+  }
 
   /// How some read and write memory.
   static const _loads = <HirMachineOp, Width>{
@@ -90,7 +121,7 @@ final class MachineLowering(
     LirValue load(Width width) => block.add(Load(width, address()));
     LirValue symbol(String name) =>
         block.add(Convert(.ptrToInt, block.add(SymbolAddress(name))));
-    if (op == .nativeFrame || op == .callNative) keepsNativeFrame = true;
+    _note(op);
     if (_symbols[op] case final name?) return symbol(name);
     if (_functions[op] case final name?) {
       return block.add(callSystem(name, arguments));

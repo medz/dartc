@@ -142,6 +142,18 @@ final class NativeTable(final ProgramScope _scope, final SourceUnit _unit)
         list,
         callback,
         builder.add(HirConst(this.types.passing(signature).stackBytes)),
+        // Handles are there only while C is called, so a call that is done
+        // later has them kept.
+        // What gives them up is kept with each call, for when it is not
+        // done.
+        if (isLater) ...[
+          signature.hasHandles
+              ? _callbacks.keeper(builder, signature, keeps: true)
+              : builder.add(HirNull()),
+          signature.hasHandles
+              ? _callbacks.keeper(builder, signature, keeps: false)
+              : builder.add(HirNull()),
+        ],
       ]),
     );
   }

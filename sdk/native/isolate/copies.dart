@@ -103,6 +103,7 @@ Object? _insideCopy(Object data) {
   return switch (data) {
     Int8List() => Int8List.fromList(data),
     Uint8List() => Uint8List.fromList(data),
+    Uint8ClampedList() => Uint8ClampedList.fromList(data),
     Int16List() => Int16List.fromList(data),
     Uint16List() => Uint16List.fromList(data),
     Int32List() => Int32List.fromList(data),
@@ -111,6 +112,9 @@ Object? _insideCopy(Object data) {
     Uint64List() => Uint64List.fromList(data),
     Float32List() => Float32List.fromList(data),
     Float64List() => Float64List.fromList(data),
+    Int32x4List() => Int32x4List.fromList(data),
+    Float32x4List() => Float32x4List.fromList(data),
+    Float64x2List() => Float64x2List.fromList(data),
     _ => null,
   };
 }
@@ -250,10 +254,13 @@ final class _Encoder {
 
 int _encode(Object? message) => _Encoder().encode(message);
 
-void _freeCopy(int data) => _free(data);
+void _freeCopy(int data) =>
+    data & _fromC != 0 ? _freeFromC(data - _fromC) : _free(data);
 
 /// Makes objects of the copy [data], and frees it if it [frees].
 Object? _decode(int data, {bool frees = true}) {
+  // Only messages come from C.
+  if (data & _fromC != 0) return _decodeFromC(data - _fromC);
   final count = load64(data);
   final objects = List<Object?>.filled(count, null);
   final starts = List<int>.filled(count, 0);

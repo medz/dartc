@@ -9,6 +9,10 @@ abstract final class Callbacks() {
   /// tells which of those that were made one after the other it is.
   static const infoBytes = 8, listenerBit = 32, numberShift = 33;
 
+  /// Set for a function that is called later and takes handles, which have
+  /// to be kept before the call returns.
+  static const handlesBit = 31;
+
   /// A call that is done later: the next one, what its function was, the word
   /// for that, then its block, without what is on the stack, and that.
   static const postedNext = 0, postedSlot = 8, postedInfo = 16;

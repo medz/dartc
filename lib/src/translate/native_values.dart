@@ -38,6 +38,9 @@ final class NativeValues(
     NativeType type, {
     required bool isByAddress,
   }) => switch (type) {
+    NativeHandle() => _call('newHandle', [
+      _conversions.coerce(value, .reference),
+    ]),
     NativePointer() => _call('pointerAddress', [
       _conversions.coerce(value, .reference),
     ]),
@@ -144,9 +147,7 @@ final class NativeValues(
     DartType dartType, {
     HirValue? stack,
   }) {
-    HirValue at(int place) => stack == null || place < CallBlock.stack
-        ? _at(block, place)
-        : _at(stack, place - CallBlock.stack);
+    HirValue at(int place) => placeIn(block, place, stack: stack);
     switch (passing) {
       case ByAddress(:final place):
         final from = _machine(.load64, [at(place)]);
@@ -165,6 +166,13 @@ final class NativeValues(
     }
   }
 
+  /// Where [place] of a call is, in [block], or at [stack] for what is passed
+  /// on the stack, if that is not part of the block.
+  HirValue placeIn(HirValue block, int place, {HirValue? stack}) =>
+      stack == null || place < CallBlock.stack
+      ? _at(block, place)
+      : _at(stack, place - CallBlock.stack);
+
   /// The number at [address], as a value that has [dartType].
   HirValue loadScalar(HirValue address, NativeType type, DartType dartType) {
     switch (type) {
@@ -173,6 +181,10 @@ final class NativeValues(
       case NativeBoolean():
         final value = _machine(.load8, [address]);
         return _builder.add(HirCompare(.notEqual, value, _number(0)));
+      case NativeHandle():
+        return _call('objectOfHandle', [
+          _machine(.load64, [address]),
+        ]);
       case NativePointer():
         return pointer(_machine(.load64, [address]), dartType);
       case NativeInteger(:final size):

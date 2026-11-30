@@ -155,6 +155,11 @@ abstract interface class EventSource {
   void end();
 }
 
+/// A send port of `dart:isolate`, and what C knows it as, for `dart:ffi`.
+abstract interface class NativePortHolder {
+  int get nativePort;
+}
+
 /// Whether the isolate that runs is the first one, which runs `main`.
 bool isFirstIsolate = true;
 

@@ -111,6 +111,7 @@ void _checkRuntime(HirModule module, Set<HirFunction> functions) {
   check('stackOverflow', module.stackOverflow, []);
   final callback = module.callback;
   check('callback', callback, [.integer, .integer, .integer], callback?.result);
+  check('api', module.api, [.integer, .integer], module.api?.result);
   final spawned = module.spawned;
   check('spawned', spawned, [.integer], spawned?.result);
   module.exports.forEach((name, function) {

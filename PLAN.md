@@ -68,20 +68,25 @@ void main() { exit(1 + 2 * 3); }
 | 限制 | 何时解决 |
 | --- | --- |
 | 堆栈里标准库的帧，名字和行号是 dartc 自己的标准库的，不是官方补丁的 | 不改 |
-| SIMD 类型（`Float32x4` 等）用普通的 Dart 算，不用机器的向量指令 | 需要时再做 |
-| 函数类型的文字里，命名参数按字母排序；官方按声明的顺序 | 需要时再做 |
-| macOS 上 TLS 的客户端和服务端都只到 TLS 1.2，服务端不协商 ALPN（Secure Transport 没有这两个功能）；带密码的私钥、macOS 上不是 RSA 的私钥、`keyLog`、`setClientAuthorities`、`TRUSTED CERTIFICATE` 格式的证书、`allowLegacyUnsafeRenegotiation` 还不支持，用到时报错 | 需要时再做 |
-| 没有 `materialize` 的 `TransferableTypedData`，以及发给已关闭端口的，它们的字节不释放 | 需要时再做 |
-| `kill(priority: Isolate.immediate)` 也要等 isolate 回到事件循环，不打断正在运行的代码 | 需要时再做 |
-| 第一个 isolate 的错误：`setErrorsFatal(false)` 只对事件循环里的错误有用，`main` 同步抛出的错误照样结束程序 | 需要时再做 |
-| isolate 结束后，它的收件箱（一百多字节）不释放，因为别处的 `SendPort` 可能还指着它 | 需要时再做 |
-| 第一个以外的 isolate 不能做给 C 调用的函数（`Pointer.fromFunction`、`NativeCallable`） | 需要时再做 |
+| SIMD 类型（`Float32x4` 等）用普通的 Dart 算，不用机器的向量指令 | [#135](https://github.com/medz/dartc/issues/135) |
+| 函数类型的文字里，命名参数按字母排序；官方按声明的顺序 | [#130](https://github.com/medz/dartc/issues/130) |
+| macOS 上 TLS 的客户端和服务端都只到 TLS 1.2，服务端不协商 ALPN（Secure Transport 没有这两个功能）；带密码的私钥、macOS 上不是 RSA 的私钥、`keyLog`、`setClientAuthorities`、`TRUSTED CERTIFICATE` 格式的证书、`allowLegacyUnsafeRenegotiation` 还不支持，用到时报错 | [#136](https://github.com/medz/dartc/issues/136) |
+| 没有 `materialize` 的 `TransferableTypedData`，以及发给已关闭端口的，它们的字节不释放 | [#137](https://github.com/medz/dartc/issues/137) |
+| `kill(priority: Isolate.immediate)` 也要等 isolate 回到事件循环，不打断正在运行的代码 | [#134](https://github.com/medz/dartc/issues/134) |
+| 第一个 isolate 的错误：`setErrorsFatal(false)` 只对事件循环里的错误有用，`main` 同步抛出的错误照样结束程序 | [#131](https://github.com/medz/dartc/issues/131) |
+| isolate 结束后，它的收件箱（一百多字节）不释放，因为别处的 `SendPort` 可能还指着它 | [#138](https://github.com/medz/dartc/issues/138) |
+| 第一个以外的 isolate 不能做给 C 调用的函数（`Pointer.fromFunction`、`NativeCallable`） | [#139](https://github.com/medz/dartc/issues/139) |
+| `NativeCallable.isolateGroupBound` 和官方稳定版一样，算完参数后报 `Encountered shared data api when functionality is disabled. Pass --experimental-shared-data` 并 abort；错误前面不带官方 VM 源文件的位置，也没有官方的崩溃堆栈（地址每次都不同） | 官方能用时再做（[#127](https://github.com/medz/dartc/issues/127)） |
+| C 发来的不可修改的外部 typed data（`kUnmodifiableExternalTypedData`）在 Dart 里改不了；官方 3.14 建了不可修改的视图却把底下的数据交出去，还标成深度不可变，所以能改 | 不改，官方的错（`message_snapshot.cc` 的 `TypedDataViewMessageDeserializationCluster`） |
+| 原生端口的处理函数拿到的外部 typed data 都是 `kTypedData`；官方把不可修改的给成 `kUnmodifiableExternalTypedData`，但只填了 `as_typed_data`，处理函数把它再发出去时会读到没初始化的 `peer` 和 `callback` | 不改，官方的错 |
+| C 发给原生端口的 `kNativePointer` 原样交给处理函数；官方在这里 `UNREACHABLE()` 结束进程 | 不改，官方的错 |
+| 终结器（`NativeFinalizer`、`Dart_NewFinalizableHandle` 等）的 C 函数在 isolate 里运行，调用 Dart API 也能用；官方在 isolate 外运行，除 `Dart_DeletePersistentHandle`、`Dart_DeleteWeakPersistentHandle` 外调用 API 会报 `expects there to be a current isolate` / `expects to find a current scope` 或崩溃。抛给终结器调用的错误（如 `Dart_PropagateError`）结束程序，不抛进 Dart | 不改，官方文档（`NativeFinalizer` 的说明）说其他 API 是未定义行为 |
 | 不能发送的对象，错误的文字里没有官方的库名、私有名字的后缀和引用的路径；`(object is a …)` 那几种和官方相同 | 不改 |
 | 闭包只捕获用到的变量，所以官方因为闭包带着整个上下文而拒绝发送的，dartc 可能发得出去 | 不改，官方的文档说这是 VM 的实现选择 |
-| `Isolate.packageConfig`、`resolvePackageUri`、`spawnUri` 抛 `UnsupportedError` | 需要时再做 |
-| 有条目的 `Expando` 还不能发送，抛 `UnsupportedError`：它的表按键的地址排，复制后的键地址不同，而 `dart:core` 的重排在 `dart:isolate` 里用不到 | 需要时再做 |
+| `Isolate.packageConfig`、`resolvePackageUri`、`spawnUri` 抛 `UnsupportedError` | [#132](https://github.com/medz/dartc/issues/132) |
+| 有条目的 `Expando` 还不能发送，抛 `UnsupportedError`：它的表按键的地址排，复制后的键地址不同，而 `dart:core` 的重排在 `dart:isolate` 里用不到 | [#133](https://github.com/medz/dartc/issues/133) |
 | `Platform.version` 写的是 dartc，不是官方的编译日期 | 不改 |
-| analyzer 和官方的差别，见 [specs](specs/README.md) | 需要时再做 |
+| analyzer 和官方的差别，见 [specs](specs/README.md) | 已按官方处理 |
 
 **11 其余的语法。** 分小步，每小步单独完成和提交：
 
