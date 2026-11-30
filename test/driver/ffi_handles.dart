@@ -1,24 +1,29 @@
 /// The handles of the Dart API, which C has for objects of Dart.
 const handlesC = r'''
+#include <pthread.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
+#include <unistd.h>
 
 typedef void* Handle;
 typedef struct { const char* name; void* function; } Entry;
 typedef struct { int major; int minor; const Entry* functions; } Api;
 typedef struct { int64_t id; int64_t origin; } PortEx;
 typedef void (*Finalizer)(void*, void*);
+typedef void (*Handler)(int64_t, void*);
 
-// What dart_api_dl.c looks up, as it does.
+// What dart_api_dl.c looks up, as it does, of the types of dart_api.h.
 #define FUNCTIONS(F)                                                    \
-  F(Dart_IsError, int8_t, (Handle))                                     \
-  F(Dart_IsApiError, int8_t, (Handle))                                  \
-  F(Dart_IsUnhandledExceptionError, int8_t, (Handle))                   \
-  F(Dart_IsCompilationError, int8_t, (Handle))                          \
-  F(Dart_IsFatalError, int8_t, (Handle))                                \
+  F(Dart_IsError, bool, (Handle))                                     \
+  F(Dart_IsApiError, bool, (Handle))                                  \
+  F(Dart_IsUnhandledExceptionError, bool, (Handle))                   \
+  F(Dart_IsCompilationError, bool, (Handle))                          \
+  F(Dart_IsFatalError, bool, (Handle))                                \
   F(Dart_GetError, const char*, (Handle))                               \
-  F(Dart_ErrorHasException, int8_t, (Handle))                           \
+  F(Dart_ErrorHasException, bool, (Handle))                           \
   F(Dart_ErrorGetException, Handle, (Handle))                           \
   F(Dart_ErrorGetStackTrace, Handle, (Handle))                          \
   F(Dart_NewApiError, Handle, (const char*))                            \
@@ -38,16 +43,20 @@ typedef void (*Finalizer)(void*, void*);
   F(Dart_ExitIsolate, void, (void))                                     \
   F(Dart_EnterIsolate, void, (void*))                                   \
   F(Dart_GetMainPortId, int64_t, (void))                                \
-  F(Dart_Post, int8_t, (int64_t, Handle))                               \
+  F(Dart_Post, bool, (int64_t, Handle))                               \
   F(Dart_NewSendPort, Handle, (int64_t))                                \
   F(Dart_NewSendPortEx, Handle, (PortEx))                               \
   F(Dart_SendPortGetId, Handle, (Handle, int64_t*))                     \
   F(Dart_SendPortGetIdEx, Handle, (Handle, PortEx*))                    \
-  F(Dart_GetCurrentThreadOwnsIsolate, int8_t, (int64_t))                \
+  F(Dart_GetCurrentThreadOwnsIsolate, bool, (int64_t))                \
   F(Dart_EnterScope, void, (void))                                      \
   F(Dart_ExitScope, void, (void))                                       \
-  F(Dart_IsNull, int8_t, (Handle))                                      \
-  F(Dart_Null, Handle, (void))
+  F(Dart_IsNull, bool, (Handle))                                      \
+  F(Dart_Null, Handle, (void))                                          \
+  F(Dart_PostInteger, bool, (int64_t, int64_t))                       \
+  F(Dart_NewNativePort, int64_t, (const char*, Handler, int8_t))        \
+  F(Dart_NewConcurrentNativePort, int64_t, (const char*, Handler, intptr_t)) \
+  F(Dart_CloseNativePort, bool, (int64_t))
 
 #define DECLARE(name, R, A) static R(*name) A;
 FUNCTIONS(DECLARE)
@@ -176,6 +185,178 @@ Handle call(Handle (*f)(Handle), Handle h) {
   printf("error from the callback %d\n", Dart_IsError(r));
   return r;
 }
+
+// Which objects get weak and finalizable handles, whose finalizers run at the
+// end, the first made first.
+void handlesFor(Handle h, const char* what) {
+  Handle w = Dart_NewWeakPersistentHandle(h, (void*)what, 100, finalize);
+  Handle f = Dart_NewFinalizableHandle(h, (void*)what, 0, finalize);
+  printf("%s %d %d\n", what, w != NULL, f != NULL);
+}
+void nullHandles(void) { handlesFor(Dart_Null(), "null"); }
+void sizes(Handle h) {
+  printf("%d %d\n", Dart_NewWeakPersistentHandle(h, "", -1, finalize) == NULL,
+         Dart_NewFinalizableHandle(h, "", 0, NULL) == NULL);
+}
+
+static void error(const char* what, Handle h) {
+  printf("%s %d %d [%s]\n", what, Dart_IsError(h), Dart_IsApiError(h),
+         Dart_GetError(h));
+}
+void misuse(Handle port) {
+  error("text", Dart_NewApiError("retry\n"));
+  error("texts", Dart_NewApiError("two\n\n"));
+  error("port 0", Dart_NewSendPort(0));
+  PortEx zero = {0, 5};
+  error("port ex 0", Dart_NewSendPortEx(zero));
+  error("null exception", Dart_NewUnhandledExceptionError(Dart_Null()));
+  Handle api = Dart_NewApiError("api");
+  printf("same %d\n", Dart_NewUnhandledExceptionError(
+                          Dart_NewUnhandledExceptionError(api)) != api);
+  error("exception of api", Dart_ErrorGetException(api));
+  error("exception of null", Dart_ErrorGetException(Dart_Null()));
+  error("trace of api", Dart_ErrorGetStackTrace(api));
+  error("trace of null", Dart_ErrorGetStackTrace(Dart_Null()));
+  error("id to null", Dart_SendPortGetId(port, NULL));
+  error("id ex to null", Dart_SendPortGetIdEx(port, NULL));
+  int64_t id;
+  error("id of null", Dart_SendPortGetId(Dart_Null(), &id));
+  error("id of error", Dart_SendPortGetId(api, &id));
+  printf("post to 0 %d\n", Dart_Post(0, port));
+}
+
+static void ignore(int64_t port, void* message) {}
+
+// What tells the group of isolates apart, which is not the same each time.
+void origins(Handle port) {
+  int64_t native = Dart_NewNativePort("n", ignore, 0);
+  PortEx ex = {0, 0}, main = {0, 0}, unknown = {0, 0}, back = {0, 0};
+  Dart_SendPortGetIdEx(port, &ex);
+  Dart_SendPortGetIdEx(Dart_NewSendPort(Dart_GetMainPortId()), &main);
+  Dart_SendPortGetIdEx(Dart_NewSendPort(99), &unknown);
+  PortEx foreign = {ex.id, 1234};
+  Dart_SendPortGetIdEx(Dart_NewSendPortEx(foreign), &back);
+  PortEx nativeEx = {0, 0};
+  Dart_SendPortGetIdEx(Dart_NewSendPort(native), &nativeEx);
+  printf("%d %d %ld %ld %ld\n", ex.origin != 0, main.origin == ex.origin,
+         (long)unknown.origin, (long)back.origin, (long)nativeEx.origin);
+  Dart_CloseNativePort(native);
+}
+
+// Native ports whose handler is given a message while it has another, if
+// they may.
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
+static int handled, overlapped;
+static void slow(int64_t port, void* message) {
+  pthread_mutex_lock(&lock);
+  int first = ++handled == 1;
+  pthread_cond_broadcast(&changed);
+  struct timespec until;
+  clock_gettime(CLOCK_REALTIME, &until);
+  until.tv_sec += 1;
+  // The first waits for the second for a while.
+  while (first && handled < 2) {
+    if (pthread_cond_timedwait(&changed, &lock, &until) != 0) break;
+  }
+  if (first && handled >= 2) overlapped = 1;
+  pthread_mutex_unlock(&lock);
+}
+static int overlaps(int64_t port) {
+  handled = overlapped = 0;
+  Dart_PostInteger(port, 1);
+  Dart_PostInteger(port, 2);
+  for (;;) {
+    pthread_mutex_lock(&lock);
+    int done = handled >= 2;
+    pthread_mutex_unlock(&lock);
+    if (done) break;
+    usleep(1000);
+  }
+  usleep(20000);
+  Dart_CloseNativePort(port);
+  return overlapped;
+}
+void concurrency(void) {
+  int one = overlaps(Dart_NewNativePort("one", slow, 1));
+  int two = overlaps(Dart_NewConcurrentNativePort("two", slow, 2));
+  printf("%d %d %ld\n", one, two, (long)Dart_NewNativePort("none", NULL, 0));
+}
+Handle foreignPort(Handle port) {
+  PortEx ex = {0, 0};
+  Dart_SendPortGetIdEx(port, &ex);
+  ex.origin = 1234;
+  return Dart_NewSendPortEx(ex);
+}
+
+// Another thread enters the isolate, which this one leaves, and uses the
+// API, also for what has to be collected.
+static Handle shared;
+static int64_t sharedPort;
+static int postedThere;
+static void* there(void* isolate) {
+  Dart_EnterIsolate(isolate);
+  Dart_EnterScope();
+  Handle object = Dart_HandleFromPersistent(shared);
+  for (int i = 0; i < 200; i++) postedThere += Dart_Post(sharedPort, object);
+  int64_t id = 0;
+  Dart_SendPortGetId(Dart_NewSendPort(sharedPort), &id);
+  postedThere += id == sharedPort;
+  Dart_ExitScope();
+  Dart_ExitIsolate();
+  return NULL;
+}
+int elsewhere(Handle object, int64_t port) {
+  shared = Dart_NewPersistentHandle(object);
+  sharedPort = port;
+  void* isolate = Dart_CurrentIsolate();
+  Dart_ExitIsolate();
+  pthread_t thread;
+  if (pthread_create(&thread, NULL, there, isolate) != 0) return -1;
+  pthread_join(thread, NULL);
+  Dart_EnterIsolate(isolate);
+  Dart_DeletePersistentHandle(shared);
+  return postedThere;
+}
+
+// A thread that has entered the isolate calls back into it.
+typedef int64_t (*Back)(int64_t);
+static Back back;
+static int64_t backSum;
+static void* callThere(void* isolate) {
+  Dart_EnterIsolate(isolate);
+  for (int i = 0; i < 100; i++) backSum += back(i);
+  Dart_ExitIsolate();
+  return NULL;
+}
+int64_t callElsewhere(Back function) {
+  back = function;
+  backSum = 0;
+  void* isolate = Dart_CurrentIsolate();
+  Dart_ExitIsolate();
+  pthread_t thread;
+  if (pthread_create(&thread, NULL, callThere, isolate) != 0) return -1;
+  pthread_join(thread, NULL);
+  Dart_EnterIsolate(isolate);
+  return backSum;
+}
+
+// Calls without handles can use the API too.
+void plain(void) {
+  Handle e = Dart_NewApiError("plain");
+  printf("plain %d [%s]\n", Dart_IsError(e), Dart_GetError(e));
+}
+void plainPropagate(void) {
+  Dart_PropagateError(Dart_NewUnhandledExceptionError(Dart_Null()));
+  printf("not reached\n");
+}
+int64_t plainPropagateInt(int64_t x) {
+  Dart_PropagateError(Dart_NewUnhandledExceptionError(Dart_Null()));
+  return x;
+}
+
+// A function that is called later, given a handle.
+void callLater(void (*f)(Handle), Handle h) { f(h); }
 ''';
 
 const handlesDart = r'''
@@ -212,6 +393,25 @@ final call = lib.lookupFunction<Handle Function(Pointer<NativeFunction<Handle Fu
 Object twice(Object o) => [o, o];
 Object fail(Object o) => throw StateError('failed with $o');
 class Box { final int v; Box(this.v); toString() => 'Box($v)'; }
+final kinds = <(Object, String)>[(5, 'small'), ((1 << 62) - 1, 'largest small'), (1 << 62, 'large'), (-(1 << 62), 'least small'), (2.5, 'double'), ('text', 'string'), (true, 'bool'), (Box(0), 'box'), (Pointer<Void>.fromAddress(8), 'pointer'), ((1, 2), 'record'), ([0], 'list')];
+final handlesFor = lib.lookupFunction<Void Function(Handle, Pointer<Uint8>), void Function(Object, Pointer<Uint8>)>('handlesFor');
+final nullHandles = lib.lookupFunction<Void Function(), void Function()>('nullHandles');
+final sizes = lib.lookupFunction<Void Function(Handle), void Function(Object)>('sizes');
+final misuse = lib.lookupFunction<Void Function(Handle), void Function(Object)>('misuse');
+final origins = lib.lookupFunction<Void Function(Handle), void Function(Object)>('origins');
+final concurrency = lib.lookupFunction<Void Function(), void Function()>('concurrency');
+final foreignPort = lib.lookupFunction<Handle Function(Handle), Object Function(Object)>('foreignPort');
+final plain = lib.lookupFunction<Void Function(), void Function()>('plain');
+final elsewhere = lib.lookupFunction<Int Function(Handle, Int64), int Function(Object, int)>('elsewhere');
+final callElsewhere = lib.lookupFunction<Int64 Function(Pointer<NativeFunction<Int64 Function(Int64)>>), int Function(Pointer<NativeFunction<Int64 Function(Int64)>>)>('callElsewhere');
+final seen = <List<int>>[];
+int back(int i) { seen.add(List.filled(1000, i)); return seen.length * i; }
+int deep(int n) => n == 0 ? 0 : 1 + deep(n - 1);
+final plainPropagate = lib.lookupFunction<Void Function(), void Function()>('plainPropagate');
+final plainPropagateInt = lib.lookupFunction<Int64 Function(Int64), int Function(int)>('plainPropagateInt');
+final callLater = lib.lookupFunction<Void Function(Pointer<NativeFunction<Void Function(Handle)>>, Handle), void Function(Pointer<NativeFunction<Void Function(Handle)>>, Object)>('callLater');
+@Native<Pointer<Uint8> Function(Size)>() external Pointer<Uint8> malloc(int n);
+Pointer<Uint8> text(String s) { final p = malloc(s.length + 1); for (var i = 0; i < s.length; i++) { p[i] = s.codeUnitAt(i); } p[s.length] = 0; return p; }
 void main() async {
   print(init(NativeApi.initializeApiDLData));
   print(NativeApi.initializeApiDLData == NativeApi.initializeApiDLData);
@@ -247,6 +447,38 @@ void main() async {
   print(scoped(box));
   print(call(Pointer.fromFunction<Handle Function(Handle)>(twice), 7));
   try { call(Pointer.fromFunction<Handle Function(Handle)>(fail), 8); } catch (e) { print('caught $e'); }
+  // They stay until the end, when their finalizers run.
+  for (final (object, what) in kinds) {
+    handlesFor(object, text(what));
+  }
+  nullHandles();
+  sizes(box);
+  final open = RawReceivePort();
+  misuse(open.sendPort);
+  origins(open.sendPort);
+  concurrency();
+  final foreign = foreignPort(open.sendPort) as SendPort;
+  print(foreign == open.sendPort);
+  try { foreign.send(Box(2)); } catch (e) { print(e.runtimeType); }
+  open.close();
+  final there = ReceivePort();
+  print(elsewhere(['from', 'there', 1.5], there.sendPort.nativePort));
+  print(await there.take(200).length);
+  there.close();
+  print(callElsewhere(Pointer.fromFunction<Int64 Function(Int64)>(back, 0)));
+  final local = NativeCallable<Int64 Function(Int64)>.isolateLocal(back, exceptionalReturn: 0);
+  print('${callElsewhere(local.nativeFunction)} ${seen.length} ${deep(10000)}');
+  local.close();
+  plain();
+  try { plainPropagate(); } catch (e) { print('caught $e'); }
+  try { print(plainPropagateInt(3)); } catch (e) { print('caught $e'); }
+  final later = NativeCallable<Void Function(Handle)>.listener((Object o) => print('later ${identical(o, box)} $o'));
+  final list = [1];
+  callLater(later.nativeFunction, box);
+  callLater(later.nativeFunction, list);
+  list.add(2);
+  await Future.delayed(Duration(milliseconds: 50));
+  later.close();
   print(await Isolate.run(() {
     init(NativeApi.initializeApiDLData);
     keep('in another isolate');

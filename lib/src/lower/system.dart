@@ -93,6 +93,7 @@ final systemFunctions = {
   'pthread_detach': LirSignature([.i64], .i64),
   'pthread_mutex_unlock': LirSignature([.ptr]),
   'pthread_cond_signal': LirSignature([.ptr]),
+  'pthread_cond_broadcast': LirSignature([.ptr]),
 
   /// pthread_cond_wait(condition, mutex), and with a time.
   'pthread_cond_wait': LirSignature([.ptr, .ptr]),

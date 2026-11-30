@@ -28,6 +28,10 @@ class Object {
     if (obj is _ImmutableList) return '_ImmutableList len:${obj.length}';
     if (obj is LinkedHashMap) return '_Map len:${obj.length}';
     if (obj is Type) return obj.toString();
+    // The official runtime names it so, as it has no class of Dart.
+    if (objectTypeName(obj) == '_TransferableTypedDataImpl') {
+      return 'TransferableTypedData';
+    }
     if (obj is Function) {
       return 'Closure: ${objectTypeName(obj)}${functionName(obj)}';
     }

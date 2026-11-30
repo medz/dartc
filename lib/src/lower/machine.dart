@@ -74,6 +74,13 @@ final class MachineLowering(
     .closeNativePort,
   };
 
+  /// Remembers what [op] needs.
+  void _note(HirMachineOp op) {
+    if (op == .nativeFrame || op == .callNative) keepsNativeFrame = true;
+    if (op == .apiTable || op == .apiNames) usesApi = postsFromC = true;
+    if (_forPorts.contains(op)) postsFromC = true;
+  }
+
   /// How some read and write memory.
   static const _loads = <HirMachineOp, Width>{
     .load8: .u8,
@@ -114,9 +121,7 @@ final class MachineLowering(
     LirValue load(Width width) => block.add(Load(width, address()));
     LirValue symbol(String name) =>
         block.add(Convert(.ptrToInt, block.add(SymbolAddress(name))));
-    if (op == .nativeFrame || op == .callNative) keepsNativeFrame = true;
-    if (op == .apiTable || op == .apiNames) usesApi = postsFromC = true;
-    if (_forPorts.contains(op)) postsFromC = true;
+    _note(op);
     if (_symbols[op] case final name?) return symbol(name);
     if (_functions[op] case final name?) {
       return block.add(callSystem(name, arguments));

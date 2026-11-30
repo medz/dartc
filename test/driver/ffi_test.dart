@@ -20,8 +20,15 @@ import 'random_native.dart';
 
 /// Checks that the program [source] does what it does officially.
 ///
-/// It may create too much to collect always.
-Future<void> _agrees(String source, String c, {bool isLong = false}) async {
+/// It may create too much to collect always. Where the official runtime is
+/// wrong, what it prints is replaced as [deviations] has it.
+Future<void> _agrees(
+  String source,
+  String c, {
+  bool isLong = false,
+  bool comparesErrors = false,
+  Map<String, String> deviations = const {},
+}) async {
   final directory = writeSources({});
   final library = '${directory.path}/library.so';
   final path = '${directory.path}/main.dart';
@@ -29,6 +36,11 @@ Future<void> _agrees(String source, String c, {bool isLong = false}) async {
   Host.local!.buildLibrary(c, library);
   final official = await Process.run('$hostSdk/bin/dart', ['run', path]);
   expect(official.stdout, isNotEmpty, reason: '${official.stderr}');
+  var expected = official.stdout as String;
+  for (final MapEntry(key: printed, value: instead) in deviations.entries) {
+    expect(expected, contains(printed));
+    expected = expected.replaceFirst(printed, instead);
+  }
   for (final host in Host.all) {
     if (host.isLinux) host.buildLibrary(c, library);
     for (final collectsAlways in [false, if (!isLong) true]) {
@@ -49,10 +61,13 @@ Future<void> _agrees(String source, String c, {bool isLong = false}) async {
             .replaceAll(host.target.label, 'macos_arm64')
             // What stands for all libraries.
             .replaceAll('handle=0x0\n', 'handle=0xfffffffffffffffe\n'),
-        official.stdout,
+        expected,
         reason: reason,
       );
       expect(compiled.code, official.exitCode, reason: reason);
+      if (comparesErrors) {
+        expect(compiled.errors, official.stderr, reason: reason);
+      }
     }
   }
 }
@@ -106,7 +121,14 @@ void main() {
     });
 
     test('ports that C posts to, and native ports', () async {
-      await _agrees(portsDart, portsC);
+      // Unmodifiable external data from C can be changed officially.
+      await _agrees(
+        portsDart,
+        portsC,
+        deviations: {
+          'true [1, 2, 3, 4]\n': 'UnsupportedError\ntrue [9, 2, 3, 4]\n',
+        },
+      );
     });
 
     test('handles of the Dart API', () async {
@@ -114,9 +136,9 @@ void main() {
     });
 
     test('errors of the Dart API that end the program', () async {
-      await _agrees(fatalDart, handlesC, isLong: true);
+      await _agrees(fatalDart, handlesC, isLong: true, comparesErrors: true);
       final returned = fatalDart.replaceAll('compilation()', 'print(api())');
-      await _agrees(returned, handlesC, isLong: true);
+      await _agrees(returned, handlesC, isLong: true, comparesErrors: true);
     });
 
     for (var seed = 0; seed < 4; seed++) {

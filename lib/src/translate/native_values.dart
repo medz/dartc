@@ -147,9 +147,7 @@ final class NativeValues(
     DartType dartType, {
     HirValue? stack,
   }) {
-    HirValue at(int place) => stack == null || place < CallBlock.stack
-        ? _at(block, place)
-        : _at(stack, place - CallBlock.stack);
+    HirValue at(int place) => placeIn(block, place, stack: stack);
     switch (passing) {
       case ByAddress(:final place):
         final from = _machine(.load64, [at(place)]);
@@ -167,6 +165,13 @@ final class NativeValues(
         return loadScalar(at(pieces.single.place), type, dartType);
     }
   }
+
+  /// Where [place] of a call is, in [block], or at [stack] for what is passed
+  /// on the stack, if that is not part of the block.
+  HirValue placeIn(HirValue block, int place, {HirValue? stack}) =>
+      stack == null || place < CallBlock.stack
+      ? _at(block, place)
+      : _at(stack, place - CallBlock.stack);
 
   /// The number at [address], as a value that has [dartType].
   HirValue loadScalar(HirValue address, NativeType type, DartType dartType) {

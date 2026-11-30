@@ -2,6 +2,7 @@
 const portsC = r'''
 #include <pthread.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -93,15 +94,23 @@ static void* run(void* argument) {
   return NULL;
 }
 
-void postInThread(int64_t port) {
+int postInThread(int64_t port) {
   pthread_t thread;
-  pthread_create(&thread, NULL, run, (void*)(intptr_t)port);
-  pthread_detach(thread);
+  int failed = pthread_create(&thread, NULL, run, (void*)(intptr_t)port);
+  if (failed == 0) pthread_detach(thread);
+  return failed;
 }
 
 // A native port that posts what it is given to another port.
 static int64_t reply;
-static void echo(int64_t port, CObject* message) { post(reply, message); }
+static int32_t lastType;
+static int8_t lastPosted;
+static void echo(int64_t port, CObject* message) {
+  lastType = message->type;
+  lastPosted = post(reply, message);
+}
+// What the native port was last given, and whether it could post it on.
+int32_t echoed(void) { return lastType * 10 + lastPosted; }
 typedef int64_t (*NewPort)(const char*, void (*)(int64_t, CObject*), int8_t);
 int64_t makeEcho(NewPort make, int64_t to) {
   reply = to;
@@ -113,6 +122,45 @@ int8_t postPort(int64_t to, int64_t port) {
   return post(to, &object);
 }
 
+// External data that Dart sees as C changes it, until it is collected, or
+// the end.
+static uint8_t shared[4] = {1, 2, 3, 4};
+static void report(void* data, void* peer) {
+  printf("finalized %s\n", (char*)peer);
+  fflush(stdout);
+}
+int8_t postShared(int64_t port, int32_t type) {
+  CObject external = {.type = type};
+  external.value.as_external_typed_data.type = 2;
+  external.value.as_external_typed_data.length = 4;
+  external.value.as_external_typed_data.data = shared;
+  external.value.as_external_typed_data.peer =
+      type == 8 ? "shared" : "unmodifiable";
+  external.value.as_external_typed_data.callback = report;
+  return post(port, &external);
+}
+void changeShared(void) { shared[0] = 9; }
+
+// Posts external data that is freed once it is given up.
+int8_t postOwned(int64_t port) {
+  uint8_t* owned = malloc(1);
+  CObject external = {.type = 8};
+  external.value.as_external_typed_data.type = 2;
+  external.value.as_external_typed_data.length = 1;
+  external.value.as_external_typed_data.data = owned;
+  external.value.as_external_typed_data.peer = owned;
+  external.value.as_external_typed_data.callback = finalize;
+  return post(port, &external);
+}
+
+// How many of those that postExternal posts were given up.
+static int givenUpCount;
+static void giveUp(void* data, void* peer) {
+  free(peer);
+  givenUpCount++;
+}
+int givenUp(void) { return givenUpCount; }
+
 // Posts what is not delivered, whose finalizer is called anyway.
 int8_t postExternal(int64_t port) {
   CObject external = {.type = 8};
@@ -121,7 +169,7 @@ int8_t postExternal(int64_t port) {
   external.value.as_external_typed_data.data = malloc(1);
   external.value.as_external_typed_data.peer =
       external.value.as_external_typed_data.data;
-  external.value.as_external_typed_data.callback = finalize;
+  external.value.as_external_typed_data.callback = giveUp;
   return post(port, &external);
 }
 ''';
@@ -135,9 +183,11 @@ final lib = DynamicLibrary.open('LIBRARY');
 final postText = lib.lookupFunction<Int8 Function(Int64, Pointer<Uint8>), int Function(int, Pointer<Uint8>)>('postText');
 final postMany = lib.lookupFunction<Int8 Function(Int64, Int64), int Function(int, int)>('postMany');
 final postBad = lib.lookupFunction<Int Function(Int64), int Function(int)>('postBad');
-final postInThread = lib.lookupFunction<Void Function(Int64), void Function(int)>('postInThread');
+final postInThread = lib.lookupFunction<Int Function(Int64), int Function(int)>('postInThread');
 final postExternal = lib.lookupFunction<Int8 Function(Int64), int Function(int)>('postExternal');
+final postOwned = lib.lookupFunction<Int8 Function(Int64), int Function(int)>('postOwned');
 @Native<Pointer<Uint8> Function(Size)>() external Pointer<Uint8> malloc(int n);
+final keep = <Object>[];
 Pointer<Uint8> text(String s) { final p = malloc(s.length + 1); for (var i = 0; i < s.length; i++) { p[i] = s.codeUnitAt(i); } p[s.length] = 0; return p; }
 void main() async {
   lib.lookupFunction<Void Function(Pointer<NativeFunction<Int8 Function(Int64, Pointer<Dart_CObject>)>>), void Function(Pointer<NativeFunction<Int8 Function(Int64, Pointer<Dart_CObject>)>>)>('setPost')(NativeApi.postCObject);
@@ -156,7 +206,7 @@ void main() async {
   print('${many[8] == other.sendPort} ${many[9] is Capability}');
   (many[8] as SendPort).send('through C'); print(await other.first);
   print(postBad(id));
-  postInThread(id);
+  if (postInThread(id) != 0) throw StateError('no thread');
   var sum = 0;
   while (await messages.moveNext() && messages.current != 'done') { sum += messages.current as int; }
   print(sum);
@@ -170,7 +220,7 @@ void main() async {
   shut.close();
   print(postText(kept.nativePort, text('shut')));
   final closed = ReceivePort(), closedId = closed.sendPort.nativePort;
-  print(postExternal(closedId)); closed.close();
+  print(postOwned(closedId)); closed.close();
   await Future.delayed(Duration(milliseconds: 50));
   print(postText(closedId, text('closed')));
   // Native ports.
@@ -186,11 +236,42 @@ void main() async {
     print(back is SendPort ? 'SendPort ${back == port.sendPort}' : '${back.runtimeType} $back');
   }
   try { echo.send(Object()); } catch (e) { print(e); }
+  final echoed = lib.lookupFunction<Int32 Function(), int Function()>('echoed');
+  // What has been given already, or comes with what cannot be given, is
+  // refused and not consumed.
+  final used = TransferableTypedData.fromList([Uint8List(1)])..materialize();
+  try { echo.send(used); } catch (e) { print(e); }
+  final fresh = TransferableTypedData.fromList([Uint8List(3)]);
+  try { echo.send([fresh, Object()]); } catch (e) { print(e.runtimeType); }
+  print(fresh.materialize().lengthInBytes);
+  // A native port is given text that is not UTF-16 as unsupported, which it
+  // cannot post on.
+  echo.send('a\u{d800}b');
+  await Future.delayed(Duration(milliseconds: 50));
+  print(echoed());
   print(postText(echoId, text('to native')));
   await messages.moveNext(); print(messages.current);
-  // External data that a native port posts on is given up once.
+  // External data that a native port is given is given up once its handler
+  // returns, also when it posts it on, which copies it.
+  final given = lib.lookupFunction<Int Function(), int Function()>('givenUp');
   print(postExternal(echoId));
   await messages.moveNext(); print((messages.current as List<int>).length);
+  await Future.delayed(Duration(milliseconds: 50));
+  print(given());
+  final postShared = lib.lookupFunction<Int8 Function(Int64, Int32), int Function(int, int)>('postShared');
+  print(postShared(id, 8));
+  await messages.moveNext();
+  final shared = messages.current as Uint8List;
+  lib.lookupFunction<Void Function(), void Function()>('changeShared')();
+  print('${shared.runtimeType} $shared');
+  print(postShared(id, 13));
+  await messages.moveNext();
+  final unmodifiable = messages.current as Uint8List;
+  // official: the list can be changed, though the view that would stop that
+  // is made and dropped, and the data is marked deeply immutable.
+  try { unmodifiable[0] = 1; } catch (e) { print(e.runtimeType); }
+  print('${unmodifiable is Uint8List} $unmodifiable');
+  keep.addAll([shared, unmodifiable]);
   final close = NativeApi.closeNativePort.asFunction<int Function(int)>();
   print('${close(echoId)} ${close(echoId)} ${postText(echoId, text('closed'))}');
   echo.send('dropped');

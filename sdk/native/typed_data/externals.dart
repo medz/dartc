@@ -37,7 +37,11 @@ Object _listAt(int kind, int address, int length) => switch (kind) {
   6 => _ExternalInt64Array._(address, length),
   7 => _ExternalUint64Array._(address, length),
   8 => _ExternalFloat32Array._(address, length),
-  _ => _ExternalFloat64Array._(address, length),
+  9 => _ExternalFloat64Array._(address, length),
+  10 => _ExternalUint8ClampedArray._(address, length),
+  11 => _ExternalInt32x4Array._(address, length),
+  12 => _ExternalFloat32x4Array._(address, length),
+  _ => _ExternalFloat64x2Array._(address, length),
 };
 
 @patch

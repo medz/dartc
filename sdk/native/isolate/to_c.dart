@@ -6,9 +6,13 @@ import 'dart:_heap/objects.dart' show storeDouble;
 @Native<Int32 Function(Int64)>(symbol: 'pthread_cond_signal')
 external int _signal(int condition);
 
-// The inbox of a native port: its lock, what waits for it to be signaled, and
-// its first and last message, as `Dart_NewNativePort` makes it.
+// The inbox of a native port, as `Dart_NewNativePort` makes it: its lock, what
+// its threads wait on, its first and last message, a place for a new thread,
+// how many threads it has, how many of those wait, how many it may have, and
+// the function of its threads.
 const _nativeCondition = 64, _nativeFirst = 128, _nativeLast = 136;
+const _nativeThread = 168, _nativeWorkers = 176, _nativeIdle = 184;
+const _nativeMaxWorkers = 192, _nativeWorkerFunction = 200;
 
 /// What tells inboxes of native ports apart.
 const _nativeInbox = 1;
@@ -18,29 +22,54 @@ const _nativeInbox = 1;
 const _copySize = 72, _copiesBytes = 16;
 
 /// Gives [message] to the handler of the native port [port], whose inbox is
-/// [inbox], if C can still post to it.
-void _sendToNative(int port, int inbox, Object? message) {
+/// [inbox], if C can still post to it. Gives whether it did.
+bool _sendToNative(int port, int inbox, Object? message) {
   final data = _ToC().encode(message);
+  // Made before the locks are held, so that failing leaves them free.
+  final entry = _allocate(_messageBytes);
+  if (entry == 0) {
+    _freeCopiesForC(data);
+    throw OutOfMemoryError();
+  }
   final ports = nativePorts();
   _lock(ports);
   if (_inboxOf(port) != inbox) {
     _unlock(ports);
+    _free(entry);
     _freeCopiesForC(data);
-    return;
+    return false;
   }
   final native = inbox - _nativeInbox;
   _lock(native);
-  final entry = _allocate(_messageBytes);
-  if (entry == 0) throw OutOfMemoryError();
   store64(entry + _nextMessage, 0);
   store64(entry + _messagePort, port);
   store64(entry + _messageData, data);
   final last = load64(native + _nativeLast);
   store64(last == 0 ? native + _nativeFirst : last + _nextMessage, entry);
   store64(native + _nativeLast, entry);
-  _signal(native + _nativeCondition);
+  _startWorker(native);
   _unlock(native);
   _unlock(ports);
+  return true;
+}
+
+/// Starts a thread for the native port of [native], whose lock is held and
+/// which has a message, unless one of its threads waits, or it has as many
+/// as it may. If none can start, the next message tries again.
+void _startWorker(int native) {
+  final idle = load64(native + _nativeIdle);
+  if (idle != 0) {
+    _signal(native + _nativeCondition);
+    return;
+  }
+  final workers = load64(native + _nativeWorkers);
+  final most = load64(native + _nativeMaxWorkers);
+  if (most > 0 && workers >= most) return;
+  final thread = native + _nativeThread;
+  final function = load64(native + _nativeWorkerFunction);
+  if (_createThread(thread, 0, function, native) != 0) return;
+  store64(native + _nativeWorkers, workers + 1);
+  _detachThread(load64(thread));
 }
 
 /// Frees the copies [data] of a message that was not given to C.
@@ -127,6 +156,9 @@ final class _ToC {
         final copy = _new(_double);
         storeDouble(copy + 8, object);
         return copy;
+      // The official runtime gives what is not UTF-16 as unsupported.
+      case String() when _hasLoneSurrogate(object):
+        return _made[object] = _new(_unsupportedKind);
       case String():
         return _made[object] = _text(object);
       case TypedData():
@@ -138,6 +170,7 @@ final class _ToC {
       case _SendPortImpl():
         final copy = _new(_sendPort);
         store64(copy + 8, object._number);
+        store64(copy + 16, object._origin);
         object.nativePort;
         return _made[object] = copy;
       case _CapabilityImpl():
@@ -189,10 +222,32 @@ final class _ToC {
   }
 }
 
+/// The kind of `Dart_CObject` that the official runtime gives for objects
+/// that C cannot take.
+const _unsupportedKind = 12;
+
+/// Whether [text] has a surrogate that is not in a pair.
+bool _hasLoneSurrogate(String text) {
+  for (var i = 0; i < text.length; i++) {
+    final unit = text.codeUnitAt(i);
+    if (unit & 0xf800 != 0xd800) continue;
+    if (unit >= 0xdc00 || i + 1 == text.length) return true;
+    if (text.codeUnitAt(i + 1) & 0xfc00 != 0xdc00) return true;
+    i++;
+  }
+  return false;
+}
+
 /// Throws what [_ToC] throws for [object], without consuming any of it.
 /// [seen] has the lists that are being checked.
 void _checkForC(Object? object, Set<Object> seen) {
   switch (object) {
+    case _TransferableTypedDataImpl(_isGone: true):
+      throw ArgumentError.value(
+        object,
+        null,
+        'TransferableTypedData has been transferred already',
+      );
     case null || bool() || num() || String() || TypedData():
     case TransferableTypedData() || _SendPortImpl() || _CapabilityImpl():
       return;

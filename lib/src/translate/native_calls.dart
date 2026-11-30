@@ -35,8 +35,9 @@ final class NativeCalls(
   ) {
     final passing = _scope.natives.types.passing(signature);
     final hasHandles = signature.hasHandles;
-    // The handles made for the call are there until it returns.
-    if (hasHandles) _call('enterHandles', const []);
+    // The handles made for the call are there until it returns. The call is
+    // entered once they are made, so that failing to make them leaves none.
+    final handles = hasHandles ? _call('handleCount', const []) : null;
     // Nothing is created once the block is being filled in.
     final ready = [
       for (final (i, type) in signature.parameters.indexed)
@@ -50,6 +51,7 @@ final class NativeCalls(
     final resultMemory = result is ByAddress
         ? _values.newMemory(signature.result)
         : null;
+    if (handles != null) _call('enterHandles', [handles]);
     final block = _builder.add(HirMachine(.callBlock, const []));
     void store(int place, HirValue value) =>
         _builder.add(HirMachine(.store64, [_at(block, place), value]));
@@ -61,7 +63,7 @@ final class NativeCalls(
     }
     store(CallBlock.target, address);
     store(CallBlock.stackBytes, _number(passing.stackBytes));
-    if (hasHandles) {
+    if (handles != null) {
       _call('callWithHandles', [block]);
     } else {
       _builder.add(HirMachine(.callNative, [block]));

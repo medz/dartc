@@ -131,8 +131,6 @@ final class NativeTable(final ProgramScope _scope, final SourceUnit _unit)
     final signature = this.types.signature(native);
     final list = _scope.typeList(builder, [native]);
     if (signature == null || list == null) return null;
-    // Handles are there only while C is called.
-    if (isLater && signature.hasHandles) return null;
     final callback = _callbacks.create(builder, signature, type, (
       function: function,
       exceptional: exceptional,
@@ -144,6 +142,12 @@ final class NativeTable(final ProgramScope _scope, final SourceUnit _unit)
         list,
         callback,
         builder.add(HirConst(this.types.passing(signature).stackBytes)),
+        // Handles are there only while C is called, so a call that is done
+        // later has them kept.
+        if (isLater)
+          signature.hasHandles
+              ? _callbacks.keeper(builder, signature)
+              : builder.add(HirNull()),
       ]),
     );
   }

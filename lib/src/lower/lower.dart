@@ -66,8 +66,13 @@ LirModule lowerProgram(
     ...runtimeFunctions(module, symbols),
     if (machine.writesOutput) writeFunction(calls),
     if (module.callback case final callback?)
-      ...callbackFunctions(symbols[callback]!, signatureOf(callback), calls),
-    if (machine.postsFromC) ...nativePortFunctions(),
+      ...callbackFunctions(
+        symbols[callback]!,
+        signatureOf(callback),
+        calls,
+        usesApi: machine.usesApi,
+      ),
+    if (machine.postsFromC) ...nativePortFunctions(calls),
     if (module.spawned case final spawned?)
       isolateEntry(
         symbols[spawned]!,
@@ -87,48 +92,67 @@ LirModule lowerProgram(
     if (module.stackOverflow != null) stackLimit(),
   ];
   if (machine.usesApi) {
-    final api = module.api!;
-    functions.addAll(
-      apiFunctions(
-        symbols[api]!,
-        signatureOf(api),
-        hasIsolated:
-            data.any((data) => data.isolated) ||
-            objects.any((object) => object.isolated),
-      ),
-    );
+    functions.addAll(_api(module, symbols, calls, data, objects));
   }
   if (module.spawned != null) {
     final (:template, :function) = isolateTemplate(data, objects);
     functions.add(function);
     objects.add(template);
   }
+  return LirModule(
+    functions: functions,
+    externals: _externals(functions, machine),
+    data: data,
+    tables: [...layout.tables, if (machine.usesApi) apiTable()],
+    statics: objects,
+    exports: exports?.names ?? const {},
+    entries: _entries(machine),
+  );
+}
+
+/// The functions of the API of C.
+List<LirFunction> _api(
+  HirModule module,
+  Map<HirCallable, String> symbols,
+  SystemCalls calls,
+  List<LirData> data,
+  List<LirStatic> objects,
+) {
+  final api = module.api!;
+  return apiFunctions(
+    symbols[api]!,
+    signatureOf(api),
+    hasIsolated:
+        data.any((data) => data.isolated) ||
+        objects.any((object) => object.isolated),
+    stackOf: module.stackOverflow == null ? null : calls,
+  );
+}
+
+/// The functions that C is given, by what does their work.
+Map<String, String> _entries(MachineLowering machine) => machine.usesApi
+    ? apiEntries()
+    : machine.postsFromC
+    ? nativePortEntries
+    : const {};
+
+/// The functions of the system and of C that [functions] call.
+List<LirExternal> _externals(
+  List<LirFunction> functions,
+  MachineLowering machine,
+) {
   final called = {
     for (final function in functions)
       for (final block in function.blocks)
         for (final call in block.instructions.whereType<Call>()) call.symbol,
   };
-  return LirModule(
-    functions: functions,
-    externals: [
-      for (final MapEntry(key: name, value: signature)
-          in systemFunctions.entries)
-        if (called.contains(name)) LirExternal(name, signature),
-      for (final name in machine.nativeFunctions)
-        if (!called.contains(name)) LirExternal(name, LirSignature([])),
-      if (machine.callsNative)
-        LirExternal(callNativeSymbol, callNativeSignature),
-    ],
-    data: data,
-    tables: [...layout.tables, if (machine.usesApi) apiTable()],
-    statics: objects,
-    exports: exports?.names ?? const {},
-    entries: machine.usesApi
-        ? apiEntries()
-        : machine.postsFromC
-        ? nativePortEntries
-        : const {},
-  );
+  return [
+    for (final MapEntry(key: name, value: signature) in systemFunctions.entries)
+      if (called.contains(name)) LirExternal(name, signature),
+    for (final name in machine.nativeFunctions)
+      if (!called.contains(name)) LirExternal(name, LirSignature([])),
+    if (machine.callsNative) LirExternal(callNativeSymbol, callNativeSignature),
+  ];
 }
 
 /// The data that the program needs, once its functions are lowered.

@@ -1,6 +1,6 @@
 // Messages that C posts with `Dart_PostCObject`, and the ports it can post to.
 import 'dart:_heap/machine.dart' show load8, load32Signed, load64, store64;
-import 'dart:_heap/objects.dart' show loadDouble, nativePorts;
+import 'dart:_heap/objects.dart' show listAt, loadDouble, nativePorts;
 import 'dart:ffi'
     show
         NativeFunction,
@@ -18,11 +18,12 @@ const _portBytes = 24;
 /// Lets C post to the port [number] of [inbox] while that is open.
 void _addNativePort(int number, int inbox) {
   final ports = nativePorts();
+  // Made before the locks are held, so that failing leaves them free.
+  var entry = _allocate(_portBytes);
+  if (entry == 0) throw OutOfMemoryError();
   _lock(ports);
   _lock(inbox);
   if (load64(inbox + _state) & _isOpen != 0 && _inboxOf(number) == 0) {
-    final entry = _allocate(_portBytes);
-    if (entry == 0) throw OutOfMemoryError();
     store64(entry + _nextPort, load64(ports + _firstPort));
     store64(entry + _portNumber, number);
     store64(entry + _portInbox, inbox);
@@ -30,9 +31,11 @@ void _addNativePort(int number, int inbox) {
     // So that the isolate of the inbox finds them, at the address that it
     // could not otherwise know.
     store64(inbox + _nativePorts, ports);
+    entry = 0;
   }
   _unlock(inbox);
   _unlock(ports);
+  if (entry != 0) _free(entry);
 }
 
 /// The inbox of the port [number] that C can post to, or 0. The lock of the
@@ -71,13 +74,13 @@ void _removeNativePorts(int inbox, {int? number}) {
   _unlock(ports);
 }
 
-/// The send port that C knows as [number].
-SendPort _portOf(int number) {
+/// The send port that C knows as [number], of [origin] if that is given.
+_SendPortImpl _portOf(int number, [int? origin]) {
   final ports = nativePorts();
   _lock(ports);
   final inbox = _inboxOf(number);
   _unlock(ports);
-  return _SendPortImpl(number, inbox);
+  return _SendPortImpl(number, inbox, origin);
 }
 
 /// What tells data of messages from C apart from copies of objects.
@@ -98,6 +101,14 @@ Object? _decodeFromC(int data) {
   final made = <int, Object?>{};
   try {
     return _makeFromC(load64(data + _rootCopy), made);
+  } catch (_) {
+    // The external data not yet made is given up.
+    for (var copy = load64(data); copy != 0; copy = load64(copy + _before)) {
+      if (load32Signed(copy) case _external || _unmodifiable) {
+        _finalizeExternal(copy);
+      }
+    }
+    rethrow;
   } finally {
     _freeFromC(data, delivered: true);
   }
@@ -114,7 +125,7 @@ Object? _makeFromC(int copy, Map<int, Object?> made) {
     _string => _textFromC(load64(copy + _copied)),
     _typedData => _bytesFromC(copy, load64(copy + _copied)),
     _external || _unmodifiable => _externalFromC(copy),
-    _sendPort => _portOf(load64(copy + 8)),
+    _sendPort => _portOf(load64(copy + 8), load64(copy + 16)),
     _capability => _CapabilityImpl(load64(copy + 8)),
     _nativePointer => load64(copy + 8),
     _ => null,
@@ -179,12 +190,51 @@ TypedData _bytesFromC(int copy, int address) {
   return data;
 }
 
-/// A copy of the external typed data of [copy], whose function of C is then
-/// called, as it would be once the official runtime collected it.
+/// The external typed data of [copy]: a list of the bytes that C has, whose
+/// finalizer of C is called once the list is collected, or at the end, as
+/// the official runtime has it.
 TypedData _externalFromC(int copy) {
-  final data = _bytesFromC(copy, load64(copy + 24));
-  _finalize(load64(copy + 40), load64(copy + 32));
-  return data;
+  final kind = load32Signed(copy + 8), length = load64(copy + 16);
+  final TypedData data = listAt(
+    _externalKinds[kind],
+    load64(copy + 24),
+    length,
+  );
+  final callback = load64(copy + 40);
+  // It is no longer the message's to finalize.
+  store64(copy + 40, 0);
+  if (callback != 0) {
+    _finalizeWith(data, callback, load64(copy + 32), data.lengthInBytes);
+  }
+  if (load32Signed(copy) == _external) return data;
+  return switch (data) {
+    Int8List() => data.asUnmodifiableView(),
+    Uint8ClampedList() => data.asUnmodifiableView(),
+    Uint8List() => data.asUnmodifiableView(),
+    Int16List() => data.asUnmodifiableView(),
+    Uint16List() => data.asUnmodifiableView(),
+    Int32List() => data.asUnmodifiableView(),
+    Uint32List() => data.asUnmodifiableView(),
+    Int64List() => data.asUnmodifiableView(),
+    Uint64List() => data.asUnmodifiableView(),
+    Float32List() => data.asUnmodifiableView(),
+    Float64List() => data.asUnmodifiableView(),
+    Int32x4List() => data.asUnmodifiableView(),
+    Float32x4List() => data.asUnmodifiableView(),
+    Float64x2List() => data.asUnmodifiableView(),
+    _ => data,
+  };
+}
+
+/// The kinds of lists that `listAt` makes, by the kinds of typed data of
+/// `Dart_CObject`.
+const _externalKinds = [0, 0, 1, 10, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13];
+
+/// Calls the finalizer of C of the external typed data of [copy], once.
+void _finalizeExternal(int copy) {
+  final function = load64(copy + 40);
+  store64(copy + 40, 0);
+  _finalize(function, load64(copy + 32));
 }
 
 /// Calls the finalizer at [function] of C, if there is one, for [peer].
@@ -206,7 +256,7 @@ void _freeFromC(int data, {bool delivered = false}) {
     if (!delivered) {
       switch (load32Signed(copy)) {
         case _external || _unmodifiable:
-          _finalize(load64(copy + 40), load64(copy + 32));
+          _finalizeExternal(copy);
         case _nativePointer:
           _finalize(load64(copy + 24), load64(copy + 8));
       }

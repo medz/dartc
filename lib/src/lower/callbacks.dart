@@ -1,6 +1,7 @@
 import 'package:dartc/lir.dart';
 import 'package:dartc/native.dart';
 
+import 'native_api.dart';
 import 'system.dart';
 import 'system_calls.dart';
 
@@ -47,21 +48,59 @@ void setMainThread(LirBlock block) {
 }
 
 /// The functions for calls from C, which the function [symbol] of [signature]
-/// handles.
+/// handles. If [usesApi], threads can enter the isolate.
 List<LirFunction> callbackFunctions(
   String symbol,
   LirSignature signature,
-  SystemCalls system,
-) => [_enter(symbol, signature), _post(), _take(), _wait(system)];
+  SystemCalls system, {
+  required bool usesApi,
+}) => [
+  _enter(symbol, signature, usesApi: usesApi),
+  _post(),
+  _take(),
+  _wait(system),
+];
 
 const _message = 'Cannot invoke native callback outside an isolate.\n';
 
-/// Calls [symbol], which is of [handler], or has that done later.
-LirFunction _enter(String symbol, LirSignature handler) {
+/// Ends the program in [block], from a thread that may not call back.
+void _refuse(LirBlock block) {
+  final text = block.add(SymbolAddress(callbackMessageSymbol));
+  block
+    ..add(
+      callSystem('write', [
+        block.add(ConstInt(2)),
+        text,
+        block.add(ConstInt(_message.length)),
+      ]),
+    )
+    ..add(callSystem('abort', []))
+    ..end(Unreachable());
+}
+
+/// Whether [block] runs on the thread that started the program.
+LirValue _isMainThread(LirBlock block) {
+  final thread = block.add(callSystem('pthread_self', []));
+  final main = block.add(
+    Load(.i64, block.add(SymbolAddress(mainThreadSymbol))),
+  );
+  return block.add(Compare(.eq, thread, main));
+}
+
+/// Calls [symbol], which is of [handler], or has that done later. Only the
+/// thread that runs the isolate calls it: if [usesApi], that is one that has
+/// entered it, else the one that started the program.
+LirFunction _enter(
+  String symbol,
+  LirSignature handler, {
+  required bool usesApi,
+}) {
   final signature = LirSignature([.i64, .ptr, .ptr]);
   final entry = LirBlock(signature.parameters);
   final [slot, block, stack] = entry.parameters;
-  final later = LirBlock(), now = LirBlock(), here = LirBlock();
+  // Whether the handles of a call that is done later are kept.
+  final now = LirBlock([.i64]), here = LirBlock([.i64]);
+  final later = LirBlock(), handles = LirBlock();
   final elsewhere = LirBlock();
   final done = LirBlock([?handler.result]);
   final failed = LirBlock([.ref, .ref]);
@@ -72,7 +111,18 @@ LirFunction _enter(String symbol, LirSignature handler) {
   final shift = entry.add(ConstInt(Callbacks.listenerBit));
   final bit = entry.add(IntBinary(.shr, info, shift));
   final isLater = entry.add(IntBinary(.and, bit, entry.add(ConstInt(1))));
-  entry.end(Branch(isLater, LirEdge(later), LirEdge(now)));
+  entry.end(
+    Branch(isLater, LirEdge(handles), LirEdge(now, [entry.add(ConstInt(0))])),
+  );
+  // The handles of a call that is done later are kept by the isolate, on its
+  // thread, which then has the call done.
+  final kept = handles.add(
+    IntBinary(.shr, info, handles.add(ConstInt(Callbacks.handlesBit))),
+  );
+  final hasHandles = handles.add(
+    IntBinary(.and, kept, handles.add(ConstInt(1))),
+  );
+  handles.end(Branch(hasHandles, LirEdge(now, [hasHandles]), LirEdge(later)));
   later
     ..add(
       Call(postSymbol, LirSignature([.i64, .i64, .ptr, .ptr]), [
@@ -83,31 +133,26 @@ LirFunction _enter(String symbol, LirSignature handler) {
       ]),
     )
     ..end(Return());
-  final thread = now.add(callSystem('pthread_self', []));
-  final main = now.add(Load(.i64, now.add(SymbolAddress(mainThreadSymbol))));
-  final isMain = now.add(Compare(.eq, thread, main));
-  now.end(Branch(isMain, LirEdge(here), LirEdge(elsewhere)));
+  final isMain = usesApi ? runsFirstIsolate(now) : _isMainThread(now);
+  now.end(Branch(isMain, LirEdge(here, now.parameters), LirEdge(elsewhere)));
   LirValue address(LirValue pointer) => here.add(Convert(.ptrToInt, pointer));
-  final call = Call(symbol, handler, [slot, address(block), address(stack)]);
+  // A call whose handles are kept is told by the slot -1 - slot.
+  final keeping = here.parameters.single;
+  final twice = here.add(IntBinary(.add, slot, slot));
+  final step = here.add(IntBinary(.add, twice, here.add(ConstInt(1))));
+  final change = here.add(IntBinary(.mul, keeping, step));
+  final told = here.add(IntBinary(.sub, slot, change));
+  final call = Call(symbol, handler, [told, address(block), address(stack)]);
   here.end(Invoke(call, LirEdge(done), LirEdge(failed)));
   done.end(Return());
   // It catches everything itself.
   failed
     ..add(callSystem('abort', []))
     ..end(Unreachable());
-  final text = elsewhere.add(SymbolAddress(callbackMessageSymbol));
-  elsewhere
-    ..add(
-      callSystem('write', [
-        elsewhere.add(ConstInt(2)),
-        text,
-        elsewhere.add(ConstInt(_message.length)),
-      ]),
-    )
-    ..add(callSystem('abort', []))
-    ..end(Unreachable());
+  _refuse(elsewhere);
   return LirFunction(callbackEntrySymbol, signature, [
     entry,
+    handles,
     later,
     now,
     here,
@@ -135,7 +180,7 @@ void _lock(LirBlock block, {bool isOver = false}) => block.add(
 LirFunction _post() {
   final entry = LirBlock([.i64, .i64, .ptr, .ptr]);
   final [slot, info, block, stack] = entry.parameters;
-  final low = entry.add(ConstInt(0xffffffff));
+  final low = entry.add(ConstInt((1 << Callbacks.handlesBit) - 1));
   final stackBytes = entry.add(IntBinary(.and, info, low));
   const own = Callbacks.postedBlock + CallBlock.stack;
   final size = entry.add(IntBinary(.add, stackBytes, entry.add(ConstInt(own))));

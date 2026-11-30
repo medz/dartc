@@ -9,11 +9,16 @@ import 'dart:_internal' show EventSource, isFirstIsolate;
 typedef _Callback = void Function(int block, int stack);
 
 const _entryBytes = 8, _infoBytes = 8, _listenerBit = 32, _numberShift = 33;
+const _handlesBit = 31;
 const _mostCallbacks = 2048;
 const _postedSlot = 8, _postedInfo = 16, _postedBlock = 24, _blockBytes = 208;
 
 /// What each of them does, if it is there.
 final List<_Callback?> _made = [];
+
+/// What keeps the handles of each that is done later and takes handles, which
+/// it gives up once it is done.
+final List<_Callback?> _keepers = [];
 
 /// The numbers of those that were there before, the first ones first.
 final List<int> _free = [];
@@ -21,7 +26,12 @@ int _count = 0;
 
 /// Makes a function that does what [callback] does, for which [stackBytes] are
 /// on the stack, perhaps later. Gives its address.
-int _makeCallback(_Callback callback, int stackBytes, bool isLater) {
+int _makeCallback(
+  _Callback callback,
+  int stackBytes,
+  bool isLater, [
+  _Callback? keeper,
+]) {
   // Their table is shared, and calls from C reach the first isolate only.
   if (!isFirstIsolate) {
     throw UnsupportedError(
@@ -32,13 +42,17 @@ int _makeCallback(_Callback callback, int stackBytes, bool isLater) {
   if (_made.length < _mostCallbacks) {
     slot = _made.length;
     _made.add(callback);
+    _keepers.add(keeper);
   } else if (_free.isNotEmpty) {
     slot = _free.removeAt(0);
     _made[slot] = callback;
+    _keepers[slot] = keeper;
   } else {
     throw OutOfMemoryError();
   }
-  final bit = isLater ? 1 << _listenerBit : 0;
+  final bit =
+      (isLater ? 1 << _listenerBit : 0) |
+      (keeper != null ? 1 << _handlesBit : 0);
   final number = _count++ << _numberShift;
   store64(callbackInfo() + slot * _infoBytes, number | bit | stackBytes);
   return callbacks() + slot * _entryBytes;
@@ -47,12 +61,34 @@ int _makeCallback(_Callback callback, int stackBytes, bool isLater) {
 void _forgetCallback(int address) {
   final slot = (address - callbacks()) ~/ _entryBytes;
   _made[slot] = null;
+  _keepers[slot] = null;
   _free.add(slot);
 }
 
+/// Does what the function in [slot] does, given the block of the call and
+/// what is on the stack. A slot below 0 tells of `-1 - slot`, which is done
+/// later and whose handles are kept now.
 void _runCallback(int slot, int block, int stack) {
+  if (slot < 0) return _postKeeping(-1 - slot, block, stack);
   final callback = _made[slot];
   if (callback != null) callback(block, stack);
+}
+
+/// Has the call of the function in [slot], which is done later, done once the
+/// handles that it takes are kept, as `Dart_PostCObject` would for its other
+/// arguments. The layout is that of calls that C has done later.
+void _postKeeping(int slot, int block, int stack) {
+  final info = load64(callbackInfo() + slot * _infoBytes);
+  final stackBytes = info & (1 << _handlesBit) - 1;
+  final posted = _mallocBytes(_postedBlock + _blockBytes + stackBytes).address;
+  if (posted == 0) throw OutOfMemoryError();
+  store64(posted + _postedSlot, slot);
+  store64(posted + _postedInfo, info);
+  final copy = posted + _postedBlock;
+  _copyBytes(copy, block, _blockBytes);
+  _copyBytes(copy + _blockBytes, stack, stackBytes);
+  _keepers[slot]!(copy, copy + _blockBytes);
+  _posted.keep(posted);
 }
 
 /// Calls from C that are done later.
@@ -64,6 +100,12 @@ class _Posted implements EventSource {
 
   /// The addresses of those that have come, the first ones first.
   final List<int> _come = [];
+
+  /// Has the call at [posted], which this isolate made, done.
+  void keep(int posted) {
+    happened;
+    _come.add(posted);
+  }
 
   int get happened {
     for (var next = takePosted(); next != 0; next = takePosted()) {
@@ -125,12 +167,14 @@ NativeCallable<T> _localCallable<T extends Function>(
 NativeCallable<T> _listeningCallable<T extends Function>(
   _Callback callback,
   int stackBytes,
+  _Callback? keeper,
 ) {
   final guarded = Zone.current.bindBinaryCallbackGuarded(callback);
   final address = _makeCallback(
     (block, stack) => guarded(block, stack),
     stackBytes,
     true,
+    keeper,
   );
   _posted.open++;
   return _Listener<T>(Pointer<Never>._(address));

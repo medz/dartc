@@ -118,18 +118,36 @@ final class _SendPortImpl implements SendPort, NativePortHolder {
   /// The inbox of the isolate that has the port.
   final int _inbox;
 
-  _SendPortImpl(this._number, this._inbox);
+  /// What the official runtime calls the origin of the port: the group of
+  /// isolates that has it, or 0 for native ports and those that are not
+  /// there. Messages to ports of other origins are limited to what C can be
+  /// given.
+  final int _origin;
 
-  void send(Object? message) => _send(_inbox, _number, message);
+  _SendPortImpl(this._number, this._inbox, [int? origin])
+    : _origin =
+          origin ??
+          (_inbox == 0 || _inbox & _nativeInbox != 0 ? 0 : _groupOrigin);
+
+  void send(Object? message) {
+    if (_origin != _groupOrigin && _inbox & _nativeInbox == 0) {
+      _checkForC(message, Set.identity());
+    }
+    _send(_inbox, _number, message);
+  }
 
   int get nativePort => _nativePortOf(_number, _inbox);
 
   String toString() => 'SendPort';
 
   bool operator ==(Object other) =>
-      other is _SendPortImpl &&
-      other._number == _number &&
-      other._inbox == _inbox;
+      other is _SendPortImpl && other._number == _number;
 
-  int get hashCode => _number.hashCode;
+  // As the official runtime has it.
+  int get hashCode =>
+      ((_number >> 32).toSigned(32) ^ _number.toSigned(32)) & (1 << 62) - 1;
 }
+
+/// The origin of the ports of isolates: what tells the group of isolates of
+/// the program apart, which all isolates have.
+final int _groupOrigin = nativePorts();
