@@ -147,6 +147,9 @@ final class _Program(final List<analyzer.InterfaceElement> classes)
   String className(int number) => classes[number].displayName;
   @override
   void afterCollection() {}
+
+  @override
+  void beforeEnd() {}
 }
 
 /// Types that differ little.

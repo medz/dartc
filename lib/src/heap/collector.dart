@@ -28,6 +28,7 @@ const _flags = 4, _allocated = 1, _marked = 2, _fixed = 4;
 const _blocks = 0, _grown = 8, _limit = 16;
 const _pending = 24, _pendingBytes = 32, _pendingEnd = 40;
 const _missed = 48, _outside = 56, _queue = 64, _weak = 56, _kept = 96;
+const _natives = 104;
 const _free = 112, _unused = 568, _unusedEnd = 1024;
 const _partial = 1480, _given = 1936, _stateBytes = 2392;
 
@@ -214,11 +215,14 @@ bool _addBlock(int size, int cell) {
 bool _grow(int size, int cell) =>
     _addBlock(size, cell) || _finishSweeping() && _addBlock(size, cell);
 
-/// Counts [bytes] outside that an object stands for, which can be negative.
+/// Counts [bytes] outside that an object stands for, which can be negative,
+/// and collects when more are than the heap may grow by.
 void countOutside(int bytes) {
   if (heap == 0 && !_start()) return;
   store64(heap + _outside, load64(heap + _outside) + bytes);
-  if (bytes > 0) store64(heap + _grown, load64(heap + _grown) + bytes);
+  if (bytes <= 0) return;
+  store64(heap + _grown, load64(heap + _grown) + bytes);
+  if (load64(heap + _grown) >= load64(heap + _limit)) collect();
 }
 
 /// Frees every object that the program cannot reach.
@@ -232,6 +236,7 @@ void collect() {
   for (var i = 0; i < count; i++) {
     _mark(load64(roots + i * 8));
   }
+  _mark(load64(heap + _natives));
   _scanAll();
   while (_markValues()) {
     _scanAll();
@@ -424,7 +429,7 @@ void _clearProperties() {
   }
 }
 
-/// Puts the entries whose values are not alive into the queue.
+/// Puts the entries of finalizers whose values are not alive into the queue.
 void _clearEntries() {
   var entry = _takeWeak(_entries);
   while (entry != 0) {
@@ -439,11 +444,8 @@ void _clearEntries() {
       store64(heap + _outside, load64(heap + _outside) - load64(bytes));
       store64(bytes, 0);
       final queue = load64(heap + _queue);
-      if (queue != 0) {
-        // The second of its other references is the next one.
-        final table = classTable();
-        final record = table + load32(table + load32(entry) * 4);
-        store64(entry + load32(record + 12), load64(queue));
+      if (queue != 0 && load64(entry + _offsetOf(entry, 2)) != 0) {
+        store64(entryNext(entry), load64(queue));
         store64(queue, entry);
       }
     }
@@ -451,18 +453,26 @@ void _clearEntries() {
   }
 }
 
-/// The first entry of the queue, or 0.
-int firstEntry() {
-  final queue = load64(heap + _queue);
-  return queue == 0 ? 0 : load64(queue);
+/// Keeps the [entry] that has a function of C and no finalizer, until
+/// [nativeEntries] no longer has it.
+void keepNative(int entry) {
+  store64(entryNext(entry), load64(heap + _natives));
+  store64(heap + _natives, entry);
 }
 
-/// The entry after [entry], or 0.
-int nextEntry(int entry) {
+/// Where the first entry kept for its function of C is; each has the next.
+int nativeEntries() => heap + _natives;
+
+/// Where [entry] has the next one, in the queue or among those that are kept.
+/// The second of its other references is that.
+int entryNext(int entry) {
   final table = classTable();
   final record = table + load32(table + load32(entry) * 4);
-  return load64(entry + load32(record + 12));
+  return entry + load32(record + 12);
 }
+
+/// Where [entry] has its value, which is 0 once that is gone.
+int entryValue(int entry) => entry + _offsetOf(entry, 0);
 
 /// Where [entry] has the function of C to call.
 int entryFunction(int entry) => entry + _offsetOf(entry, 3);

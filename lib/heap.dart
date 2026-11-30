@@ -11,9 +11,10 @@ export 'src/heap/collector.dart'
         countOutside,
         entryArgument,
         entryFunction,
-        firstEntry,
+        entryValue,
         heap,
-        nextEntry;
+        keepNative,
+        nativeEntries;
 export 'src/heap/machine.dart' show Machine, machine;
 export 'src/heap/numbers.dart';
 export 'src/heap/program.dart' show Program, program;

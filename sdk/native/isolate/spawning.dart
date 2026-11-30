@@ -3,7 +3,7 @@
 import 'dart:_heap/collector.dart' show releaseHeap;
 import 'dart:_heap/objects.dart'
     show endEvents, isolateEntry, newIsolate, runEvents;
-import 'dart:_heap/program.dart' show calledName;
+import 'dart:_heap/program.dart' show beforeEnd, calledName;
 import 'dart:_heap/machine.dart' show frameAddress, load64, store64;
 import 'dart:_internal' show EventOrder, isFirstIsolate;
 import 'dart:ffi' show Int32, Int64, Native;
@@ -168,6 +168,7 @@ void _runSpawned(int start) {
     }
     endEvents();
   }
+  beforeEnd();
   // Those told that it ended find it ended.
   _Inbox.current.close();
   _tellExit();
