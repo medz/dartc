@@ -285,8 +285,8 @@ final class _Decimal {
     // At normal powers of two the preceding double is only half as far away.
     final narrow = field > 1 && fraction == 0;
     final decimal = (exponent * 315653 - (narrow ? 131007 : 0)) >> 20;
-    final shift = exponent + _DecimalPower.binary(-decimal) + 2;
-    final power = _DecimalPower.all[-decimal - _DecimalPower.first];
+    final shift = exponent + _DecimalPower.binaryExponent(-decimal) + 2;
+    final power = _DecimalPower.at(-decimal);
     final middle = mantissa * 4, odd = mantissa & 1;
     final center = power.scale(middle << shift);
     final lower = power.scale((middle - (narrow ? 1 : 2)) << shift) + odd;

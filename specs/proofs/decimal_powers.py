@@ -22,6 +22,9 @@ def check_powers():
             approximation = 1 << 159
         assert (approximation >> 34) == normalized(value, 125), exponent
         assert (exponent * 1741647 >> 19) == floor_log2(value), exponent
+        if 0 <= exponent <= 27:
+            high = 5**exponent << (62 + exponent - floor_log2(value))
+            assert (high << 63) + 1 == normalized(value, 125) + 1, exponent
         shift = floor_log2(value * 10) - floor_log2(value) - 1
         approximation = (approximation * 5) >> shift
 
