@@ -136,6 +136,9 @@ Future<void> _used(
   }
   final failed = await host.run('${directory.path}/main', arguments: ['x']);
   expect(failed.errors, contains('Bad state: bad'));
+  final line =
+      _library.split('\n').indexWhere((s) => s.contains('void fails()')) + 1;
+  expect(failed.errors, contains('fails (${File(path).uri}:$line)'));
   expect(failed.code, -ProcessSignal.sigabrt.signalNumber);
 }
 
