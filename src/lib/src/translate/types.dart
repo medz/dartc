@@ -115,12 +115,6 @@ bool boundsMention(List<TypeParameterElement> parameters, Element? owner) =>
       },
     );
 
-/// Whether [type] is [parameter].
-bool isParameter(DartType type, TypeParameterElement parameter) =>
-    type is TypeParameterType &&
-    type.element == parameter &&
-    type.nullabilitySuffix == .none;
-
 /// The types of the fields of [type].
 Iterable<DartType> fieldsOf(RecordType type) => [
   for (final field in type.positionalFields) field.type,
@@ -284,45 +278,6 @@ bool isFinalizable(DartType? type) {
 }
 
 final _finalizable = Expando<bool>();
-
-/// The type arguments that make the generic [element] a function of [type].
-List<DartType> typeArgumentsOf(ExecutableElement element, FunctionType type) {
-  final owner = element.enclosingElement;
-  final parameters = element.typeParameters.isNotEmpty
-      ? element.typeParameters
-      : owner is InterfaceElement
-      ? owner.typeParameters
-      : const <TypeParameterElement>[];
-  final found = <TypeParameterElement, DartType>{};
-  void match(DartType declared, DartType actual) {
-    switch ((declared, actual)) {
-      case (TypeParameterType(:final element), _):
-        found.putIfAbsent(element, () => actual);
-      case (InterfaceType a, InterfaceType b):
-        for (final (i, argument) in a.typeArguments.indexed) {
-          if (i < b.typeArguments.length) match(argument, b.typeArguments[i]);
-        }
-      case (FunctionType a, FunctionType b):
-        match(a.returnType, b.returnType);
-        for (final (i, parameter) in a.formalParameters.indexed) {
-          if (i < b.formalParameters.length) {
-            match(parameter.type, b.formalParameters[i].type);
-          }
-        }
-      case (RecordType a, RecordType b):
-        final found = fieldsOf(b).toList();
-        for (final (i, field) in fieldsOf(a).indexed) {
-          if (i < found.length) match(field, found[i]);
-        }
-    }
-  }
-
-  match(element.type, type);
-  return [
-    for (final parameter in parameters)
-      found[parameter] ?? element.library.typeProvider.dynamicType,
-  ];
-}
 
 /// What [parameters] of generic functions are where a call does not tell.
 List<DartType> defaultTypesOf(

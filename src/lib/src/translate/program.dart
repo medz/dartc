@@ -67,7 +67,7 @@ final class ProgramTranslator(
     _core,
     boxElement,
     (uri) => _links.library(uri),
-    (element, type, given) => _objects.constant(element, type, given),
+    (object) => _objects.constant(object),
     (types) => _types.list(types),
     typeObject,
     (class_) => _dispatch.instantiate(_work.creates(class_)),

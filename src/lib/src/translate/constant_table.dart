@@ -3,10 +3,6 @@ import 'dart:typed_data';
 import 'package:analyzer/dart/constant/value.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
-// Only this tells the type arguments of functions.
-// ignore: implementation_imports
-import 'package:analyzer/src/dart/constant/value.dart'
-    show DartObjectImpl, FunctionState;
 import 'package:dartc_compiler/hir.dart';
 
 import 'classes.dart';
@@ -33,14 +29,8 @@ final class ConstantTable(
   /// A library of the SDK.
   final LibraryElement Function(String uri) _library,
 
-  /// The object that a function is as one of a type, given its type arguments
-  /// if they are known.
-  final HirConstObject? Function(
-    ExecutableElement element,
-    DartType type,
-    List<DartType>? types,
-  )
-  _functionObject,
+  /// The object for a constant function.
+  final HirConstObject? Function(DartObject object) _functionObject,
 
   /// The object for a list of types.
   final Constant? Function(List<DartType> types) _listOf,
@@ -68,7 +58,7 @@ final class ConstantTable(
                   _text(object) ??
                   _type(object) ??
                   _symbol(object) ??
-                  _function(object) ??
+                  _functionObject(object) ??
                   _list(object) ??
                   _map(object) ??
                   _set(object) ??
@@ -105,24 +95,6 @@ final class ConstantTable(
       found.enclosingElement!,
       'a default of type ${found.type}',
     );
-  }
-
-  HirConstObject? _function(DartObject object) {
-    final element = object.toFunctionValue();
-    if (element == null) return null;
-    final state = (object as DartObjectImpl).state as FunctionState;
-    final given = state.typeArguments;
-    // A constructor of an alias that is not a rename, given type arguments, is
-    // not one of the class. The state only tells that by being unequal.
-    final isGeneric = (object.type as FunctionType).typeParameters.isNotEmpty;
-    if (given != null &&
-        !isGeneric &&
-        state != FunctionState(state.element, typeArguments: given)) {
-      return null;
-    }
-    // For constructors they can be those of an alias.
-    final types = element is ConstructorElement ? null : given;
-    return _functionObject(element.baseElement, object.type, types);
   }
 
   HirConstObject? _text(DartObject object) {

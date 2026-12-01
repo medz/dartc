@@ -1,12 +1,15 @@
+import 'package:analyzer/dart/constant/value.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
+// Only the analyzer's function state retains the generic tear-off.
+// ignore: implementation_imports
+import 'package:analyzer/src/dart/constant/value.dart'
+    show DartObjectImpl, FunctionState;
 import 'package:dartc_compiler/hir.dart';
 
 import 'builder.dart';
 import 'closure_table.dart';
-import 'members.dart';
 import 'type_table.dart';
-import 'types.dart';
 
 /// The objects that functions and constructors of libraries and classes are.
 final class FunctionObjects(
@@ -18,28 +21,30 @@ final class FunctionObjects(
 ) {
   /// The object that [element], as a function of [type], is, if the program
   /// declares it.
-  HirConstObject? of(ExecutableElement element, FunctionType type) {
-    if (!_declares(element)) return null;
-    return type.typeParameters.isEmpty
-        ? _closures.constant(element, null)
-        : _closures.generic(element, type);
+  HirConstObject? of(ExecutableElement element, FunctionType type) =>
+      _declares(element) ? _closures.function(element, type) : null;
+
+  /// The function represented by [object], including its type arguments.
+  HirConstObject? constant(DartObject object) {
+    final element = object.toFunctionValue()?.baseElement;
+    if (element == null || !_declares(element)) return null;
+    final state = (object as DartObjectImpl).state as FunctionState;
+    final type = object.type as FunctionType;
+    if (type.typeParameters.isNotEmpty) {
+      return _closures.function(element, type);
+    }
+    return _constant(
+      _closures.function(element, state.genericAliasType),
+      state.typeArguments ?? const [],
+    );
   }
 
-  /// [element] as a constant of [type], given its type arguments if they are
-  /// known.
-  HirConstObject? constant(
-    ExecutableElement element,
-    DartType type,
-    List<DartType>? given,
-  ) {
-    if (!_declares(element) || type is! FunctionType) return null;
-    if (takesTypes(element) == null || type.typeParameters.isNotEmpty) {
-      return of(element, type);
-    }
-    final types = _types.list(given ?? typeArgumentsOf(element, type));
-    return types == null
-        ? null
-        : _closures.constant(element, types.value as HirConstObject?);
+  HirConstObject? _constant(HirConstObject function, List<DartType> types) {
+    if (types.isEmpty) return function;
+    final list = _types.list(types)?.value;
+    return list is HirConstObject
+        ? _closures.constantPartial(function, list, types.length)
+        : null;
   }
 
   /// [element] with the type arguments [types].
@@ -49,16 +54,16 @@ final class FunctionObjects(
     List<DartType> types,
   ) {
     if (!_declares(element)) return null;
-    if (_types.list(types) case final found?) {
-      return builder.add(
-        HirStatic(_closures.constant(element, found.value as HirConstObject?)),
-      );
+    final function = _closures.function(element);
+    if (_constant(function, types) case final constant?) {
+      return builder.add(HirStatic(constant));
     }
     final list = _types.listValue(builder, types);
-    if (list == null) return null;
-    final class_ = _closures.static(element).class_;
-    final object = builder.create(class_);
-    builder.add(HirStore(class_.fields.single, object, list));
-    return object;
+    return list == null
+        ? null
+        : _closures.partial(builder, builder.add(HirStatic(function)), (
+            list,
+            types.length,
+          ));
   }
 }

@@ -1,8 +1,12 @@
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
-// Only this renames type parameters.
+// Only the analyzer knows whether a typedef denotes the class constructor.
 // ignore: implementation_imports
-import 'package:analyzer/src/dart/element/type_algebra.dart' show Substitution;
+import 'package:analyzer/src/dart/element/element.dart'
+    show InternalConstructorElement, TypeAliasElementImpl;
+// ignore: implementation_imports
+import 'package:analyzer/src/dart/resolver/invocation_inference_helper.dart'
+    show ConstructorElementToInfer;
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/source.dart';
 
@@ -32,7 +36,6 @@ final class ClosureTable(
   final _shapes = <HirSelector, _Shape>{};
   final _selectors = <String, HirSelector>{};
   final _entries = <HirSelector, Map<HirClass, HirFunction>>{};
-  final _static = <ExecutableElement, Closure>{};
   final _tearOffs = <(Implementation, InterfaceElement?), Closure>{};
 
   /// Functions made here.
@@ -154,88 +157,26 @@ final class ClosureTable(
     return function;
   }
 
-  /// The class of the function or constructor [element], which needs no other
-  /// object, as a value.
-  ///
-  /// One that is generic has a field for its type arguments.
-  Closure static(ExecutableElement element) => _static[element] ??= () {
-    final owner = takesTypes(element);
-    final types = owner == null
-        ? null
-        : HirField('types', .reference, isFinal: true);
-    final made = Closure(
-      HirClass(element.displayName, null, [?types]),
-      element.formalParameters,
-      () => element is ConstructorElement
-          ? _creatorOf(element)
-          : _scope.functionOf(element)!,
-      (builder, self) => [if (types != null) builder.add(HirLoad(types, self))],
-      bind: (builder, self) {
-        if (owner != null) {
-          builder.bindTypes(owner, builder.add(HirLoad(types!, self)));
-        }
-      },
-      typeValue: (builder) {
-        if (owner != null) {
-          builder.bindTypes(
-            owner,
-            builder.add(HirLoad(types!, builder.inputs.single)),
-          );
-        }
-        return _scope.tearOffType(
-          builder,
-          element,
-          asType: _withoutParameters(element.type),
-        )!;
-      },
-      types: types,
-      name: _qualified(element),
-      text: " from Function '${_nameOf(element)}': static.",
-    );
-    add(made);
-    return made;
-  }();
-
-  /// The object that [element] is with the type arguments [types].
-  HirConstObject constant(ExecutableElement element, HirConstObject? types) {
-    final class_ = static(element).class_;
-    return _constants[(class_, types)] ??= HirConstObject(class_, {
-      for (final field in class_.fields) field: types,
-    });
-  }
-
-  /// Whether the type parameters of [type], which an alias of [class_] has,
-  /// have the bounds of those of [class_], so that the alias is a rename.
-  static bool _hasBounds(InterfaceElement class_, FunctionType type) {
-    final own = class_.typeParameters, other = type.typeParameters;
-    final renamed = Substitution.fromPairs2(own, [
-      for (final parameter in other)
-        parameter.instantiate(nullabilitySuffix: .none),
-    ]);
-    final anything = class_.library.typeProvider.objectQuestionType;
-    for (final (i, parameter) in own.indexed) {
-      final bound = renamed.substituteType(parameter.bound ?? anything);
-      if (bound != (other[i].bound ?? anything)) return false;
-    }
-    return true;
-  }
-
-  /// The object that the generic function or constructor [element] is.
-  ///
-  /// As what an alias names, a constructor can be of another [type].
-  HirConstObject generic(ExecutableElement element, FunctionType type) {
-    final given = element is ConstructorElement
-        ? typeArgumentsOf(element, type)
+  /// The function or constructor before instantiation, shared by proper renames.
+  HirConstObject function(ExecutableElement element, [FunctionType? view]) {
+    final owner = view?.typeParameters.firstOrNull?.enclosingElement;
+    final alias =
+        element is ConstructorElement &&
+            owner is TypeAliasElementImpl &&
+            !owner.isProperRename
+        ? owner
         : null;
-    final takesOwn =
-        given == null ||
-        type.typeParameters.length == given.length &&
-            type.typeParameters.indexed.every(
-              (e) => isParameter(given[e.$1], e.$2),
-            ) &&
-            _hasBounds(element.enclosingElement as InterfaceElement, type);
-    final key = (element, takesOwn ? null : describeType(type));
+    final given = (alias?.aliasedType as InterfaceType?)?.typeArguments;
+    final key = (element, alias);
     return _constants[key] ??= () {
+      final type = alias != null
+          ? view!
+          : element is InternalConstructorElement
+          ? ConstructorElementToInfer(
+              element.enclosingElement.typeParameters,
+              element,
+            ).asType
+          : element.type;
       final made = Closure(
         HirClass(element.displayName, null, []),
         type.formalParameters,
@@ -244,7 +185,7 @@ final class ClosureTable(
             : _scope.functionOf(element)!,
         (_, _) => const [],
         typeParameters: type.typeParameters,
-        convert: takesOwn
+        convert: given == null
             ? null
             : (builder, _) =>
                   given.isEmpty ? null : _scope.typeList(builder, given)!,
@@ -321,7 +262,7 @@ final class ClosureTable(
     (HirValue, int) types,
   ) {
     final (typeList, count) = types;
-    final closure = _partials[count] ??= _partial(count);
+    final closure = _partial(count);
     final [inner, list] = closure.class_.fields;
     final object = builder.create(closure.class_);
     builder
@@ -330,7 +271,21 @@ final class ClosureTable(
     return object;
   }
 
-  Closure _partial(int count) {
+  /// The canonical instantiation of [function] with the given [types].
+  HirConstObject constantPartial(
+    HirConstObject function,
+    HirConstObject types,
+    int count,
+  ) {
+    final class_ = _partial(count).class_;
+    final [inner, list] = class_.fields;
+    return _constants[(function, types)] ??= HirConstObject(class_, {
+      inner: function,
+      list: types,
+    });
+  }
+
+  Closure _partial(int count) => _partials[count] ??= () {
     final inner = HirField('function', .reference, isFinal: true);
     final list = HirField('types', .reference, isFinal: true);
     final made = Closure(
@@ -352,7 +307,7 @@ final class ClosureTable(
     );
     add(made);
     return made;
-  }
+  }();
 
   static String _qualified(ExecutableElement element) {
     if (element is ConstructorElement) {
@@ -372,15 +327,6 @@ final class ClosureTable(
   }
 
   final _constants = <(Object, Object?), HirConstObject>{};
-
-  /// [type] with the parameters it takes itself left free.
-  static FunctionType _withoutParameters(FunctionType type) =>
-      type.typeParameters.isEmpty
-      ? type
-      : type.instantiate([
-          for (final parameter in type.typeParameters)
-            parameter.instantiate(nullabilitySuffix: .none),
-        ]);
 
   /// Gives the method [found] of [receiver], however it is overridden.
   HirValue tearOff(

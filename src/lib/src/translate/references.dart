@@ -7,7 +7,6 @@ import 'builder.dart';
 import 'describe.dart';
 import 'members.dart';
 import 'scope.dart';
-import 'types.dart';
 
 /// Translates functions, constructors and types that are values.
 final class ReferenceTranslator(
@@ -46,14 +45,15 @@ final class ReferenceTranslator(
             element is! PropertyAccessorElement &&
             _builder.typeOf(element) == null &&
             !isInstanceMember(element);
+    final types = node.typeArgumentTypes!;
     if (isKnown) {
-      element as ExecutableElement;
-      final known = element is ConstructorElement
-          ? null
-          : node.typeArgumentTypes;
-      return _instantiate(node, element.baseElement, node.staticType!, known);
+      return _instantiate(
+        node,
+        (element as ExecutableElement).baseElement,
+        node.staticType!,
+        types,
+      );
     }
-    final types = node.typeArgumentTypes ?? const [];
     return withTypes(node, valueOf(name), types, node.staticType!);
   }
 
@@ -77,7 +77,7 @@ final class ReferenceTranslator(
     Expression node,
     ExecutableElement element,
     DartType type, [
-    List<DartType>? known,
+    List<DartType> arguments = const [],
   ]) {
     if (type is! FunctionType) _unsupported(node, describe(node));
     if (type.typeParameters.isNotEmpty) {
@@ -86,9 +86,9 @@ final class ReferenceTranslator(
           _unsupported(node, describe(node));
       return _builder.add(HirStatic(object));
     }
-    final types = takesTypes(element) == null
-        ? const <DartType>[]
-        : known ?? typeArgumentsOf(element, type);
+    final types = element is ConstructorElement
+        ? (type.returnType as InterfaceType).typeArguments
+        : arguments;
     return _scope.instantiate(_builder, element, types) ??
         _unsupported(node, describe(node));
   }
