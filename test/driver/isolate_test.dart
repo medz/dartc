@@ -3,6 +3,8 @@
 @Timeout.factor(8)
 library;
 
+import 'dart:io';
+
 import 'package:dartc_compiler/driver.dart';
 import 'package:test/test.dart';
 
@@ -14,13 +16,24 @@ import 'isolate_spawning.dart';
 
 /// Checks that the program [source] does what it does officially, also where
 /// memory is collected always.
-Future<void> _agrees(String source) async {
+Future<void> _agrees(String source, {bool aot = false}) async {
   final directory = writeSources({'main.dart': source});
   final path = '${directory.path}/main.dart';
-  final official = await Host.local!.run(
-    '$hostSdk/bin/dart',
-    arguments: ['run', path],
-  );
+  final local = Host.local!, dart = '$hostSdk/bin/dart';
+  final snapshot = '${directory.path}/official';
+  if (aot) {
+    final build = await Process.run(dart, [
+      'compile',
+      'exe',
+      path,
+      '-o',
+      snapshot,
+    ]);
+    expect(build.exitCode, 0, reason: '${build.stderr}');
+  }
+  final official = aot
+      ? await local.run(snapshot)
+      : await local.run(dart, arguments: ['run', path]);
   expect(official.output, isNotEmpty, reason: official.errors);
   final program = '${directory.path}/program';
   for (final host in Host.all) {
@@ -48,6 +61,10 @@ Future<void> _agrees(String source) async {
 
 void main() {
   group('dart:isolate', () {
+    test(
+      'package URIs and spawning by URI in AOT',
+      () => _agrees(packageUriProgram, aot: true),
+    );
     ({...portPrograms, ...spawningPrograms, ...controlPrograms}).forEach((
       name,
       source,
