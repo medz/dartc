@@ -186,20 +186,7 @@ Uint8List _link(
   final base = kind is MachoExecutable ? _base : 0;
   final links = _linkTables(contents, code, base, namesFunctions);
   final signatureOffset = layout.linkOffset + align16(links.bytes.length);
-  final body = ByteWriter(.little)
-    ..bytes(contents.text)
-    ..bytes(stubs)
-    ..zeros(layout.constantsOffset - layout.textEnd)
-    ..bytes(constants)
-    ..zeros(layout.dataConstOffset - layout.constantsEnd);
-  for (final segment in contents.fixed) {
-    body.bytes(segment.bytes);
-  }
-  body
-    ..bytes(links.bytes)
-    ..zeros(signatureOffset - layout.linkOffset - links.bytes.length);
-  final bytes = body.finish();
-
+  final signatureBytes = codeSignatureSize(signatureOffset, identifier);
   final out = ByteWriter(.little);
   writeCommands(
     out,
@@ -213,22 +200,28 @@ Uint8List _link(
       MachoLibrary() => 0,
     },
     signatureOffset: signatureOffset,
-    signatureBytes: codeSignatureSize(signatureOffset, identifier),
+    signatureBytes: signatureBytes,
     // What the program tells as its build ID, so that it and tools agree.
     uuid: code.buildId,
     libraries: contents.libraries,
   );
-  out
-    ..zeros(layout.textOffset - out.length)
-    ..bytes(bytes);
-  final file = out.finish();
+  final file = Uint8List(signatureOffset + signatureBytes)
+    ..setAll(0, out.finish())
+    ..setAll(layout.textOffset, contents.text)
+    ..setAll(layout.stubsOffset, stubs)
+    ..setAll(layout.constantsOffset, constants)
+    ..setAll(layout.linkOffset, links.bytes);
+  for (final segment in contents.fixed) {
+    file.setAll(segment.offset, segment.bytes);
+  }
   final signature = codeSignature(
-    file,
+    Uint8List.sublistView(file, 0, signatureOffset),
     identifier: identifier,
     textBytes: layout.dataConstOffset,
     isMain: kind is MachoExecutable,
   );
-  return Uint8List.fromList([...file, ...signature]);
+  file.setAll(signatureOffset, signature);
+  return file;
 }
 
 /// The tables that the dynamic linker and other tools read: what is exported,
