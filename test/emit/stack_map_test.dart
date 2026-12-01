@@ -275,9 +275,8 @@ void main() {
       StackMap(100, []),
       StackMap(104, [-16, -40]),
     ];
-    // Equal records are stored once: the pages, two starts, an index and two
-    // records.
-    expect(encodeStackMaps(maps), hasLength((1 + 2 + 4 + 1 + 2) * 4));
+    // Three header words, seven index bytes padded to eight, two root records.
+    expect(encodeStackMaps(maps), hasLength(12 + 8 + 12));
     expect(encodeStackMaps([]), hasLength(8));
     _expectFound(maps);
     _expectFound([]);
@@ -298,12 +297,13 @@ void main() {
     }
   });
 
-  test('too many records are refused', () {
-    final maps = [
-      for (var i = 0; i < 300000; i++)
-        StackMap(i * 4, [i * 8 << 8, i * 8 << 8, 8, 16]),
-    ];
-    expect(() => encodeStackMaps(maps), throwsA(isA<EmitUnsupported>()));
+  test('wide indexes still name the same roots on either side of a page', () {
+    final many = [for (var i = 0; i < 0x7fff; i++) i * 8];
+    _expectFound([
+      for (var i = 0; i < 5; i++) StackMap(251 + i, [-8 * i, ...many.skip(1)]),
+      StackMap(256, []),
+      StackMap(257, [-32, ...many.skip(1)]),
+    ]);
   });
 
   test('too many values in a record are refused', () {

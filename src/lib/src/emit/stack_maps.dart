@@ -33,37 +33,63 @@ Uint8List encodeThrowTargets(List<ThrowTarget> targets) {
 
 /// Encodes [maps], which are sorted, for the runtime to search.
 ///
-/// All words have 32 bits. The number of pages of the code, of 4096 bytes each,
-/// is followed by the number of the first map for each page and for the end.
-/// Then comes a word for each map: 12 bits for where its call returns to in the
-/// page, and 20 for the word where its record is in what follows.
+/// A word for the number of 256-byte code pages is followed by the byte
+/// offset of each page in the index and one past its end. Each call gives
+/// the distance from the previous call (from the page start for its first).
+/// The low six bits hold the distance, or 63 if it follows as a whole byte.
+/// The high two bits give the width of the record's word offset: 0 (the
+/// empty record), 1, 2 or 4 bytes, least significant first.
 ///
-/// A record is a count and that many offsets of 8 bytes, in 16 bits each, the
-/// lower half of a word first. If one does not fit, the highest bit of the count
-/// is set, and the offsets have a word each, after that of the count.
+/// After padding to four bytes come the shared root records. Each holds a
+/// count and that many signed frame offsets in units of eight bytes. They
+/// take 16 bits each, or a word each when the count's high bit is set.
 Uint8List encodeStackMaps(List<StackMap> maps) {
-  final pages = maps.isEmpty ? 0 : (maps.last.returnOffset >> 12) + 1;
-  final starts = <int>[], index = <int>[], records = <int>[];
+  final starts = <int>[],
+      index = <int>[],
+      records = <int>[if (maps.isNotEmpty) 0];
   final places = <String, int>{};
+  var previous = 0;
   for (final StackMap(:returnOffset, :offsets) in maps) {
-    while (starts.length <= returnOffset >> 12) {
-      starts.add(index.length);
+    final page = returnOffset >> 8;
+    if (page >= starts.length) {
+      while (starts.length <= page) {
+        starts.add(index.length);
+      }
+      previous = page << 8;
     }
-    final at = places.putIfAbsent('$offsets', () {
-      final at = records.length;
-      records.addAll(_recordOf(offsets));
-      return at;
-    });
-    if (at >= 1 << 20) throw EmitUnsupported(stackMapSymbol, 'so many calls');
-    index.add((returnOffset & 0xfff) << 20 | at);
+    final at = offsets.isEmpty
+        ? 0
+        : places.putIfAbsent('$offsets', () {
+            final at = records.length;
+            records.addAll(_recordOf(offsets));
+            return at;
+          });
+    final width = switch (at) {
+      0 => 0,
+      < 256 => 1,
+      < 65536 => 2,
+      _ => 3,
+    };
+    final delta = returnOffset - previous;
+    index.add(width << 6 | (delta < 63 ? delta : 63));
+    if (delta >= 63) index.add(delta);
+    for (var i = 0; i < (width == 3 ? 4 : width); i++) {
+      index.add(at >> (8 * i) & 0xff);
+    }
+    previous = returnOffset;
   }
-  starts.add(index.length);
-  final words = [pages, ...starts, ...index, ...records];
-  final data = ByteData(words.length * 4);
-  for (final (i, word) in words.indexed) {
-    data.setUint32(i * 4, word & 0xffffffff, .little);
+  final header = [starts.length, ...starts, index.length];
+  final recordStart = (header.length * 4 + index.length + 3) & ~3;
+  final data = ByteData(recordStart + records.length * 4);
+  for (final (i, word) in header.indexed) {
+    data.setUint32(i * 4, word, .little);
   }
-  return data.buffer.asUint8List();
+  final bytes = data.buffer.asUint8List();
+  bytes.setAll(header.length * 4, index);
+  for (final (i, word) in records.indexed) {
+    data.setUint32(recordStart + i * 4, word, .little);
+  }
+  return bytes;
 }
 
 List<int> _recordOf(List<int> offsets) {

@@ -8,12 +8,12 @@
     "memory": 222674944
   },
   "calls": {
-    "ratio": 1.0,
-    "low": 0.978,
-    "high": 1.0105,
+    "ratio": 0.965,
+    "low": 0.9136,
+    "high": 0.982,
     "bytes": 462759,
-    "compiling": 1101,
-    "memory": 220037120
+    "compiling": 1613,
+    "memory": 230686720
   },
   "dartc": {
     "ratio": 3.433,
@@ -94,12 +94,12 @@
     "memory": 249823232
   },
   "trees": {
-    "ratio": 2.695,
-    "low": 2.691,
-    "high": 2.7337,
+    "ratio": 2.316,
+    "low": 2.2059,
+    "high": 2.5161,
     "bytes": 462759,
-    "compiling": 1119,
-    "memory": 221741056
+    "compiling": 1622,
+    "memory": 224542720
   },
   "waiting": {
     "ratio": 1.317,
