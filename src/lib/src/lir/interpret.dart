@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'block.dart';
+import 'evaluate.dart';
 import 'instruction.dart';
 import 'memory.dart';
 import 'module.dart';
@@ -179,16 +180,16 @@ final class LirInterpreter(
       case FrameAddress() || Resume():
         throw LirFault('Frames are not simulated.');
       case IntBinary(:final op, :final left, :final right):
-        return _integer(op, integer(left), integer(right));
+        return evaluateInt(op, integer(left), integer(right));
       case FloatBinary(:final op, :final left, :final right):
-        return _float(op, float(left), float(right));
+        return evaluateFloat(op, float(left), float(right));
       case FloatUnary(:final op, :final operand):
         return switch (op) {
           .neg => -float(operand),
           .sqrt => math.sqrt(float(operand)),
         };
       case Compare(:final relation, :final left, :final right):
-        return _compare(relation, values[left], values[right]) ? 1 : 0;
+        return compareValues(relation, values[left], values[right]) ? 1 : 0;
       case Convert(:final op, :final operand):
         return _convert(op, values[operand]);
       case PtrAdd(:final base, :final offset):
@@ -219,55 +220,6 @@ final class LirInterpreter(
         if (bytes < 0) throw LirFault('Allocation of $bytes bytes.');
         return LirObject(bytes);
     }
-  }
-
-  int _integer(IntOp op, int left, int right) {
-    if ((op == .div || op == .rem) && right == 0) {
-      throw LirFault('Division by zero.');
-    }
-    if ((op == .shl || op == .sar || op == .shr) && (right < 0 || right > 63)) {
-      throw LirFault('Shift by $right.');
-    }
-    return switch (op) {
-      .add => left + right,
-      .sub => left - right,
-      .mul => left * right,
-      .div => left ~/ right,
-      .rem => left.remainder(right),
-      .and => left & right,
-      .or => left | right,
-      .xor => left ^ right,
-      .shl => left << right,
-      .sar => left >> right,
-      .shr => left >>> right,
-    };
-  }
-
-  double _float(FloatOp op, double left, double right) => switch (op) {
-    .add => left + right,
-    .sub => left - right,
-    .mul => left * right,
-    .div => left / right,
-  };
-
-  bool _compare(Relation relation, Object? left, Object? right) {
-    if (left is! num || right is! num) {
-      final same = left == right;
-      return relation == .eq ? same : !same;
-    }
-    const sign = 1 << 63;
-    if (relation.isUnsigned) {
-      left = (left as int) ^ sign;
-      right = (right as int) ^ sign;
-    }
-    return switch (relation) {
-      .eq => left == right,
-      .ne => left != right,
-      .lt || .ult => left < right,
-      .le || .ule => left <= right,
-      .gt || .ugt => left > right,
-      .ge || .uge => left >= right,
-    };
   }
 
   Object _convert(Conversion op, Object? value) {

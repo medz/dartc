@@ -1,4 +1,4 @@
-import 'package:dartc/compiler_api.dart' show CompileOptions;
+import 'package:dartc/compiler_api.dart' show CompileOptions, Optimization;
 import 'package:dartc_compiler/emit.dart';
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/lower.dart';
@@ -68,6 +68,7 @@ Future<ProgramSizes> measureSizes(
       system: options.target.system,
       collectsAlways: options.collectsAlways,
       onSymbols: (names) => symbols = names,
+      foldsLir: options.optimizations.contains(Optimization.foldLir),
     ),
     target: options.target,
     entry: entrySymbol,

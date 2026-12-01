@@ -8,4 +8,7 @@ enum Optimization() {
 
   /// Tests of types that the classes of objects decide are answered.
   decideTypes,
+
+  /// Constants, repeated loads and jumps are simplified after lowering.
+  foldLir,
 }

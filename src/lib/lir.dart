@@ -2,6 +2,7 @@
 library;
 
 export 'src/lir/block.dart';
+export 'src/lir/fold.dart' show foldFunction;
 export 'src/lir/instruction.dart';
 export 'src/lir/interpret.dart'
     show LirExternalBody, LirInterpreter, LirException;
