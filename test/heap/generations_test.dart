@@ -131,7 +131,8 @@ final class _Graph() {
     int any(List<int> from) => from[random.nextInt(from.length)];
     for (var step = 0; step < steps; step++) {
       final alive = [0, ...reachable()];
-      switch (random.nextInt(8)) {
+      final action = random.nextInt(8);
+      switch (action) {
         case 0 when _machine.frames.length < 20:
           if (random.nextInt(4) == 0) {
             _machine.calledFromC.add(_machine.frames.length);
@@ -153,8 +154,14 @@ final class _Graph() {
           final fields = model[object]?.fields;
           if (fields == null || fields.isEmpty) break;
           final offset = any(fields.keys.toList());
-          fields[offset] = any(alive);
-          _machine.storeReference(object, offset, fields[offset]!);
+          if (action == 3) {
+            fields[offset] = any(alive);
+            _machine.storeReference(object, offset, fields[offset]!);
+          } else {
+            final source = any(fields.keys.toList());
+            fields[offset] = fields[source]!;
+            _machine.store64(object + offset, _machine.load64(object + source));
+          }
         case 5 when step % 50 == 0:
           if ((step ~/ 50).isEven) {
             collectYoung();

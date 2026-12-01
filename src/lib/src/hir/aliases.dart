@@ -1,12 +1,10 @@
-import 'package:dartc_compiler/hir.dart';
+import 'block.dart';
+import 'value.dart';
 
 /// The parameters of [blocks] that always have the same value, and those.
 ///
-/// [entry] is the first of the blocks, which all can be reached.
-Map<HirParameter, HirValue> findAliases(
-  HirBlock entry,
-  Iterable<HirBlock> blocks,
-) {
+/// All [blocks] are reachable.
+Map<HirParameter, HirValue> findAliases(Iterable<HirBlock> blocks) {
   final given = <HirParameter, List<HirValue>>{};
   final mixed = <HirParameter>{};
   for (final block in blocks) {

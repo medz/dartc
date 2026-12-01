@@ -1,6 +1,7 @@
 /// The Dart-level program representation, with its checker and interpreter.
 library;
 
+export 'src/hir/aliases.dart';
 export 'src/hir/block.dart';
 export 'src/hir/class.dart';
 export 'src/hir/copy.dart';

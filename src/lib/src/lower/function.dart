@@ -236,12 +236,34 @@ final class FunctionLowering(
       case HirStoreElement(:final element):
         final [index, value] = rest;
         layout.storeElement(block, element, array, index, value);
-        if (element == .reference) _remember(array, value);
+        if (element == .reference && !_movesWithin(instruction)) {
+          _remember(array, value);
+        }
         return null;
       default:
         return layout.length(block, array);
     }
   }
+
+  late final _aliases = findAliases(function.blocks);
+
+  HirValue _origin(HirValue value) {
+    if (value is HirRefine) return _origin(value.value);
+    if (value is HirParameter && !function.entry.parameters.contains(value)) {
+      if (_aliases[value] case final source?) return _origin(source);
+    }
+    return value;
+  }
+
+  /// A reference moved within one array was already a strong edge from it.
+  /// Any collection between the read and write promotes the live referent.
+  bool _movesWithin(HirStoreElement store) => switch (_origin(store.value)) {
+    HirLoadElement(:final array, element: .reference) => identical(
+      _origin(array),
+      _origin(store.array),
+    ),
+    _ => false,
+  };
 
   /// A changed old object is scanned once at the next young collection.
   void _remember(LirValue owner, LirValue stored) {

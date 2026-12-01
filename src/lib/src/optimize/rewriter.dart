@@ -1,7 +1,6 @@
 import 'package:dartc_compiler/graph.dart';
 import 'package:dartc_compiler/hir.dart';
 
-import 'aliases.dart';
 import 'cold.dart';
 import 'emitter.dart';
 import 'facts.dart';
@@ -89,7 +88,7 @@ final class _BodyCopy(
   required final void Function(HirValue? value) onReturn,
 }) {
   late final _dominators = Dominators(_function.entry, _successors);
-  late final _aliases = findAliases(_function.entry, _dominators.order);
+  late final _aliases = findAliases(_dominators.order);
   final _values = <HirValue, HirValue>{};
 
   /// How many edges enter each block.
