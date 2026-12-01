@@ -98,9 +98,6 @@ void main() {
         'n=12',
         '$path/main.dart',
         '--define=yes=true',
-        '-Dnone.library.js_interop=true',
-        '-Dnone.library.js_interop0=true',
-        '-Dnone.library.js_util=123',
         '-D',
         r"odd='$x\é🙂",
         '-o',
@@ -117,7 +114,9 @@ void main() {
             print(const String.fromEnvironment('none', defaultValue: 'x'));
             print(const bool.hasEnvironment('a'));
             print(const bool.fromEnvironment('dart.library.io'));
-            print(const bool.fromEnvironment('dart.library.js_interop'));
+            const web = 'dart.library.js_interop';
+            print(const bool.fromEnvironment(web));
+            print(const bool.fromEnvironment('dart.library.js_util', defaultValue: true));
             print(bool.fromEnvironment('dart.library.js_interop'));
             print(const String.fromEnvironment(
               /* availability */ 'dart.library.js_util', defaultValue: 'native',
@@ -154,6 +153,7 @@ x
 true
 true
 false
+true
 false
 native
 42
