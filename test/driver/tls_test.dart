@@ -268,6 +268,13 @@ void _makeCertificates(String directory) {
     'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', //
     'ca_key.pem', '-out', 'ca.pem', ...days, '-subj', '/CN=dartc test CA',
   ]);
+  run([
+    'ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', 'ec.pem', //
+  ]);
+  run([
+    'pkcs8', '-topk8', '-in', 'ec.pem', '-v2', 'aes-256-cbc', //
+    '-passout', 'pass:test-pass', '-out', 'client_key.pem',
+  ]);
   for (final (name, usage) in [
     ('server', 'serverAuth'),
     ('client', 'clientAuth'),
@@ -279,29 +286,6 @@ void _makeCertificates(String directory) {
       'keyUsage=digitalSignature,keyEncipherment\n',
     );
     final key = '${name}_key.pem';
-    if (name == 'client') {
-      run([
-        'ecparam',
-        '-name',
-        'prime256v1',
-        '-genkey',
-        '-noout',
-        '-out',
-        'ec.pem',
-      ]);
-      run([
-        'pkcs8',
-        '-topk8',
-        '-in',
-        'ec.pem',
-        '-v2',
-        'aes-256-cbc',
-        '-passout',
-        'pass:test-pass',
-        '-out',
-        key,
-      ]);
-    }
     run([
       'req',
       '-new',
@@ -330,19 +314,13 @@ void _makeCertificates(String directory) {
     ]);
   }
   run([
-    'req',
-    '-x509',
-    '-newkey',
-    'rsa:2048',
-    '-nodes',
-    '-keyout',
-    'names.key',
-    '-out',
-    'names.pem',
-    ...days,
-    '-subj',
-    '/CN=dartc advertised CA',
+    'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'names.key', //
+    '-out', 'names.pem', ...days, '-subj', '/CN=dartc advertised CA',
   ]);
+  _makeCertificateFormats(run);
+}
+
+void _makeCertificateFormats(void Function(List<String>) run) {
   run([
     'pkcs12',
     '-export',
