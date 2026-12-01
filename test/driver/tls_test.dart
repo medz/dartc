@@ -10,6 +10,7 @@ import 'package:test/test.dart';
 
 import '../support/compiler.dart';
 import '../support/hosts.dart';
+import 'tls_contexts.dart';
 
 /// A server and clients over TLS, with certificates of a test authority next
 /// to it, and HTTPS.
@@ -106,7 +107,7 @@ Future<void> main() async {
 }
 ''';
 
-/// Chooses protocols, which Secure Transport of macOS cannot do as a server.
+/// Negotiates TLS 1.3 and the first protocol that both peers support.
 const _protocols = r'''
 import 'dart:convert';
 import 'dart:io';
@@ -115,7 +116,8 @@ final dir = Platform.script.resolve('.').toFilePath();
 
 Future<void> main() async {
   final context = SecurityContext()
-    ..useCertificateChain('${dir}server.pem')
+    ..minimumTlsProtocolVersion = TlsProtocolVersion.tls1_3
+    ..useCertificateChain('${dir}trusted.pem')
     ..usePrivateKey('${dir}server_key.pem')
     ..setAlpnProtocols(['h2', 'http/1.1'], true);
   final server = await SecureServerSocket.bind('127.0.0.1', 0, context);
@@ -125,12 +127,23 @@ Future<void> main() async {
     // What is not listened to would keep the program going.
     client.destroy();
   }, onError: (_) {});
-  final trusting = SecurityContext()..setTrustedCertificates('${dir}ca.pem');
-  for (final offered in [
-    ['http/1.1'],
-    ['h2', 'http/1.1'],
-    ['spdy/3'],
-  ]) {
+  final trusting = SecurityContext()
+    ..minimumTlsProtocolVersion = TlsProtocolVersion.tls1_3
+    ..setTrustedCertificates('${dir}ca.pem');
+  Iterable<List<String>> offers(List<String> offered, List<String> left) sync* {
+    yield offered;
+    for (final next in left)
+      yield* offers(
+        [...offered, next],
+        [
+          for (final item in left)
+            if (item != next) item,
+        ],
+      );
+  }
+
+  var count = 0;
+  for (final offered in offers([], ['h2', 'http/1.1', 'spdy/3'])) {
     final socket = await SecureSocket.connect(
       'localhost',
       server.port,
@@ -138,9 +151,13 @@ Future<void> main() async {
       supportedProtocols: offered,
     );
     final told = await utf8.decoder.bind(socket).join();
-    print('$offered ${socket.selectedProtocol} $told');
+    final expected = ['h2', 'http/1.1'].where(offered.contains).firstOrNull;
+    if (socket.selectedProtocol != expected || told != '$expected')
+      throw StateError('offered $offered');
+    count++;
     socket.destroy();
   }
+  print('$count ALPN offers');
   await server.close();
 }
 ''';
@@ -156,7 +173,9 @@ Future<void> main() async {
   final context = SecurityContext()
     ..useCertificateChain('${dir}server.pem')
     ..usePrivateKey('${dir}server_key.pem')
-    ..setTrustedCertificates('${dir}ca.pem');
+    ..setTrustedCertificates('${dir}ca.pem')
+    ..setClientAuthorities('${dir}ca.pem')
+    ..setClientAuthorities('${dir}names.pem');
   final server = await SecureServerSocket.bind(
     '127.0.0.1',
     0,
@@ -171,7 +190,7 @@ Future<void> main() async {
   final identified = SecurityContext()
     ..setTrustedCertificates('${dir}ca.pem')
     ..useCertificateChain('${dir}client.pem')
-    ..usePrivateKey('${dir}client_key.pem');
+    ..usePrivateKey('${dir}client_key.pem', password: 'test-pass');
   final socket = await SecureSocket.connect(
     'localhost',
     server.port,
@@ -180,71 +199,53 @@ Future<void> main() async {
   final told = await utf8.decoder.bind(socket).join();
   print('${socket.peerCertificate?.subject} $told');
   socket.destroy();
+  final observer = await Process.start('openssl', [
+    's_client',
+    '-tls1_2',
+    '-prexit',
+    '-connect',
+    '127.0.0.1:${server.port}',
+    '-cert',
+    '${dir}client.pem',
+    '-key',
+    '${dir}client_key.pem',
+    '-pass',
+    'pass:test-pass',
+    '-CAfile',
+    '${dir}ca.pem',
+  ]);
+  final output = utf8.decoder.bind(observer.stdout).join();
+  final errors = observer.stderr.drain<void>();
+  await observer.stdin.close();
+  final names = (await output)
+      .split('Acceptable client certificate CA names')
+      .skip(1)
+      .first;
+  final advertised = names
+      .split(RegExp(r'(?:Requested|Shared|Peer|Client Certificate Types|---)'))
+      .first;
+  print(
+    advertised.contains('dartc test CA') &&
+        advertised.contains('dartc advertised CA'),
+  );
+  await errors;
+  await observer.exitCode;
   await server.close();
-}
-''';
-
-/// Asks for what dartc does not support, which fails rather than being left
-/// out.
-const _unsupported = r'''
-import 'dart:io';
-
-final dir = Platform.script.resolve('.').toFilePath();
-
-Future<void> attempt(String name, Future<SecureSocket> Function() work) async {
-  try {
-    (await work()).destroy();
-    print('$name: done');
-  } catch (e) {
-    print('$name fails: ${e.runtimeType}');
+  final invalid = SecurityContext();
+  for (final read in [
+    invalid.setTrustedCertificates,
+    invalid.setClientAuthorities,
+  ]) {
+    try {
+      read('${dir}trusted.pem');
+    } on TlsException {
+      print('refused auxiliary trust');
+    }
   }
-}
-
-Future<void> main() async {
-  final context = SecurityContext()
-    ..useCertificateChain('${dir}server.pem')
-    ..usePrivateKey('${dir}server_key.pem');
-  final server = await SecureServerSocket.bind('127.0.0.1', 0, context);
-  server.listen((client) => client.destroy(), onError: (_) {});
-  final trusting = SecurityContext()..setTrustedCertificates('${dir}ca.pem');
-  await attempt(
-    'key log',
-    () => SecureSocket.connect(
-      'localhost',
-      server.port,
-      context: trusting,
-      keyLog: (_) {},
-    ),
-  );
-  final renegotiating = SecurityContext()
-    ..setTrustedCertificates('${dir}ca.pem')
-    ..allowLegacyUnsafeRenegotiation = true;
-  await attempt(
-    'renegotiation',
-    () =>
-        SecureSocket.connect('localhost', server.port, context: renegotiating),
-  );
-  trusting.minimumTlsProtocolVersion = TlsProtocolVersion.tls1_3;
-  await attempt(
-    'TLS 1.3',
-    () => SecureSocket.connect('localhost', server.port, context: trusting),
-  );
-  await server.close();
-  final choosing = SecurityContext()
-    ..useCertificateChain('${dir}server.pem')
-    ..usePrivateKey('${dir}server_key.pem')
-    ..setAlpnProtocols(['h2'], true);
-  final chooser = await SecureServerSocket.bind('127.0.0.1', 0, choosing);
-  chooser.listen((client) => client.destroy(), onError: (_) {});
-  await attempt(
-    'server protocols',
-    () => SecureSocket.connect('localhost', chooser.port, context: trusting),
-  );
-  await chooser.close();
   try {
-    SecurityContext().setClientAuthorities('${dir}ca.pem');
-  } on TlsException {
-    print('client authorities fail');
+    invalid.usePrivateKey('${dir}client_key.pem', password: 'wrong');
+  } on ArgumentError {
+    print('refused wrong password');
   }
 }
 ''';
@@ -277,8 +278,45 @@ void _makeCertificates(String directory) {
       'extendedKeyUsage=$usage\n'
       'keyUsage=digitalSignature,keyEncipherment\n',
     );
+    final key = '${name}_key.pem';
+    if (name == 'client') {
+      run([
+        'ecparam',
+        '-name',
+        'prime256v1',
+        '-genkey',
+        '-noout',
+        '-out',
+        'ec.pem',
+      ]);
+      run([
+        'pkcs8',
+        '-topk8',
+        '-in',
+        'ec.pem',
+        '-v2',
+        'aes-256-cbc',
+        '-passout',
+        'pass:test-pass',
+        '-out',
+        key,
+      ]);
+    }
     run([
-      'req', '-newkey', 'rsa:2048', '-nodes', '-keyout', '${name}_key.pem', //
+      'req',
+      '-new',
+      if (name == 'client') ...[
+        '-key',
+        key,
+        '-passin',
+        'pass:test-pass',
+      ] else ...[
+        '-newkey',
+        'rsa:2048',
+        '-nodes',
+        '-keyout',
+        key,
+      ],
       '-out',
       '$name.csr',
       '-subj',
@@ -291,60 +329,110 @@ void _makeCertificates(String directory) {
       '-extfile', '$name.cnf',
     ]);
   }
+  run([
+    'req',
+    '-x509',
+    '-newkey',
+    'rsa:2048',
+    '-nodes',
+    '-keyout',
+    'names.key',
+    '-out',
+    'names.pem',
+    ...days,
+    '-subj',
+    '/CN=dartc advertised CA',
+  ]);
+  run([
+    'pkcs12',
+    '-export',
+    '-inkey',
+    'client_key.pem',
+    '-passin',
+    'pass:test-pass',
+    '-in',
+    'client.pem',
+    '-certfile',
+    'ca.pem',
+    '-certpbe',
+    'AES-256-CBC',
+    '-keypbe',
+    'AES-256-CBC',
+    '-passout',
+    'pass:test-pass',
+    '-out',
+    'client.p12',
+  ]);
+  run([
+    'x509',
+    '-in',
+    'server.pem',
+    '-addtrust',
+    'serverAuth',
+    '-trustout',
+    '-out',
+    'trusted.pem',
+  ]);
 }
 
 void main() {
   test('secure sockets do what they do officially', () => _agrees(_source));
 
   test('protocols are chosen as officially', () {
-    return _agrees(_protocols, hosts: Host.all.where((host) => host.isLinux));
+    return _agrees(_protocols);
   });
 
   test('clients give certificates as officially', () {
     return _agrees(_clientCertificates);
   });
 
-  // official: logs no keys though asked to, renegotiates though a renegotiated
-  // peer is not checked again, and on macOS, where Secure Transport has neither,
-  // a minimum of TLS 1.3 holds and a server chooses protocols.
-  test('what is not supported fails', () async {
-    final directory = writeSources({'main.dart': _unsupported});
+  test('negotiated secrets and client renegotiation', () async {
+    final directory = writeSources({'main.dart': tlsContexts});
     _makeCertificates(directory.path);
-    final program = '${directory.path}/program';
+    final program = '${directory.path}/program',
+        path = '${directory.path}/main.dart';
+    final peer = '${directory.path}/peer';
+    File('test/driver/tls_peer.c').copySync('$peer.c');
     for (final host in Host.all) {
+      final built = host.compileC([
+        '$peer.c',
+        '-o',
+        peer,
+        '-ldl',
+      ], directory.path);
+      expect(built.exitCode, 0, reason: '${built.stderr}');
       writeProgram(
-        await compileProgram(
-          '${directory.path}/main.dart',
-          CompileOptions(target: host.target),
-        ),
+        await compileProgram(path, CompileOptions(target: host.target)),
         program,
       );
-      final run = await host.run(program);
-      final (tls13, protocols) = host.isLinux
-          ? ('TLS 1.3: done', 'server protocols: done')
-          : (
-              'TLS 1.3 fails: TlsException',
-              'server protocols fails: TlsException',
-            );
-      expect(run.code, 0, reason: '${host.target}: ${run.errors}');
+      final run = await host.run(program, arguments: [peer]);
+      expect(run.code, 0, reason: run.errors);
       expect(
         run.output,
-        'key log fails: TlsException\nrenegotiation fails: TlsException\n'
-        '$tls13\n$protocols\nclient authorities fail\n',
+        [
+          '771: matching keys, renegotiation false',
+          host.isLinux
+              ? '772: matching keys, renegotiation false'
+              : 'TLS 1.3 system key logging unavailable',
+          '771: refused',
+          '771: matching keys, renegotiation true',
+          '',
+        ].join('\n'),
+        reason: run.errors,
       );
     }
   });
 }
 
-/// Checks that [source] does on [hosts] what it does officially.
-Future<void> _agrees(String source, {Iterable<Host>? hosts}) async {
+/// Checks that [source] does on the native targets what it does officially.
+Future<void> _agrees(String source) async {
   final directory = writeSources({'main.dart': source});
   final path = '${directory.path}/main.dart';
   _makeCertificates(directory.path);
   final expected = Process.runSync('$hostSdk/bin/dart', ['run', path]);
   expect(expected.exitCode, 0, reason: '${expected.stderr}');
   final program = '${directory.path}/program';
-  for (final host in hosts ?? Host.all) {
+  for (final host in Host.all) {
     writeProgram(
       await compileProgram(path, CompileOptions(target: host.target)),
       program,

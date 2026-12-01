@@ -2,98 +2,9 @@
 // official `_RawSecureSocket` through the TLS of the system (`_Engine`).
 
 @patch
-class _RawSecureSocket {
-  @patch
-  _NoPort? keyLogPort;
-
-  @patch
-  _RawSecureSocket(
-    this.address,
-    int requestedPort,
-    this.isServer,
-    this.context,
-    this._socket,
-    StreamSubscription<RawSocketEvent>? subscription,
-    this._bufferedData,
-    this.requestClientCertificate,
-    this.requireClientCertificate,
-    this.onBadCertificate,
-    this.keyLog,
-    List<String>? supportedProtocols,
-  ) {
-    _controller
-      ..onListen = _onSubscriptionStateChange
-      ..onPause = _onPauseStateChange
-      ..onResume = _onPauseStateChange
-      ..onCancel = _onSubscriptionStateChange;
-    // Throw an ArgumentError if any field is invalid.  After this, all
-    // errors will be reported through the future or the stream.
-    final secureFilter = _secureFilter!;
-    secureFilter.init();
-    secureFilter.registerHandshakeCompleteCallback(
-      _secureHandshakeCompleteHandler,
-    );
-
-    if (onBadCertificate != null) {
-      secureFilter.registerBadCertificateCallback(_onBadCertificateWrapper);
-    }
-    _socket.readEventsEnabled = true;
-    _socket.writeEventsEnabled = false;
-    if (subscription == null) {
-      // If a current subscription is provided use this otherwise
-      // create a new one.
-      _socketSubscription = _socket.listen(
-        _eventDispatcher,
-        onError: _reportError,
-        onDone: _doneHandler,
-      );
-    } else {
-      _socketSubscription = subscription;
-      if (_socketSubscription.isPaused) {
-        _socket.close();
-        throw ArgumentError("Subscription passed to TLS upgrade is paused");
-      }
-      // If we are upgrading a socket that is already closed for read,
-      // report an error as if we received readClosed during the handshake.
-      if (_closedReadEventSent) {
-        _eventDispatcher(RawSocketEvent.readClosed);
-      }
-      _socketSubscription
-        ..onData(_eventDispatcher)
-        ..onError(_reportError)
-        ..onDone(_doneHandler);
-    }
-    try {
-      if (keyLog != null) {
-        throw const TlsException('Key logs are not supported yet');
-      }
-      var encodedProtocols = SecurityContext._protocolsToLengthEncoding(
-        supportedProtocols,
-      );
-      secureFilter.connect(
-        address.host,
-        context,
-        isServer,
-        requestClientCertificate || requireClientCertificate,
-        requireClientCertificate,
-        encodedProtocols,
-      );
-      _secureHandshake();
-    } catch (e, s) {
-      _reportError(e, s);
-    }
-  }
-}
-
-@patch
 class _SecureFilter {
   @patch
   factory _SecureFilter._() => _SystemFilter();
-}
-
-/// What would be the port of the key log, which there never is.
-final class _NoPort {
-  void close() {}
 }
 
 @patch
@@ -128,6 +39,7 @@ final class _SystemFilter implements _SecureFilter {
       _ExternalBuffer(_RawSecureSocket._isBufferEncrypted(i) ? 10240 : 8192),
   ];
   _Engine? _engine;
+  SendPort? _keyLog;
   Function? _onComplete;
   bool Function(X509Certificate)? _onBadCertificate;
   bool _isComplete = false;
@@ -149,16 +61,14 @@ final class _SystemFilter implements _SecureFilter {
     bool requireClientCertificate,
     Uint8List protocols,
   ) {
-    if ((context as _Context).allowLegacyUnsafeRenegotiation) {
-      throw const TlsException('Renegotiation is not supported yet');
-    }
     // Kept before it starts, so that [destroy] frees what a failure leaves.
     final engine = _engine = _Engine(
       isServer: isServer,
+      keyLog: _keyLog,
       requiresCertificate: requireClientCertificate,
     );
     engine.start(
-      context,
+      context as _Context,
       hostName,
       requestsCertificate: requestClientCertificate,
       protocols: protocols,
@@ -219,8 +129,7 @@ final class _SystemFilter implements _SecureFilter {
   void registerHandshakeCompleteCallback(Function handshakeCompleteHandler) =>
       _onComplete = handshakeCompleteHandler;
 
-  void registerKeyLogPort(SendPort port) =>
-      throw const TlsException('Key logs are not supported yet');
+  void registerKeyLogPort(SendPort port) => _keyLog = port;
 
   int _pointer() => _number;
 
