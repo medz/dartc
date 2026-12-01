@@ -11,6 +11,9 @@ final class HirFunction(
   Iterable<HirType> parameters, [
   @override final HirType? result,
   final bool checksStack = true,
+
+  /// Shared by the applications of one mixin member.
+  final Object? mixinMember,
 ]) extends HirCallable {
   @override
   final List<HirType> parameters = .unmodifiable(parameters);

@@ -9,6 +9,7 @@ import 'function.dart';
 import 'isolates.dart';
 import 'lookup.dart';
 import 'machine.dart';
+import 'mixins.dart';
 import 'native_api.dart';
 import 'native_ports.dart';
 import 'output.dart';
@@ -22,15 +23,26 @@ import 'system_calls.dart';
 /// It may take the number of arguments and their address.
 const entrySymbol = '.start';
 
-/// The symbol of each function of [module]. Allocations call that of the
-/// runtime directly.
-Map<HirFunction, String> functionSymbols(HirModule module) => {
-  // Numbers keep functions apart, and apart from system functions.
-  for (final (i, function) in module.functions.indexed)
-    function: function == module.allocate
-        ? allocateSymbol
-        : 'dart.$i.${function.name}',
-};
+/// The symbol of each function of [module], including shared mixin bodies.
+Map<HirFunction, String> functionSymbols(HirModule module) =>
+    _symbols(module, sharedMixinBodies(module, ObjectLayout(module)));
+
+Map<HirFunction, String> _symbols(
+  HirModule module,
+  Map<HirFunction, HirFunction> shared,
+) {
+  final names = {
+    for (final (i, function) in module.functions.indexed)
+      if (!shared.containsKey(function))
+        function: function == module.allocate
+            ? allocateSymbol
+            : 'dart.$i.${function.name}',
+  };
+  for (final MapEntry(:key, :value) in shared.entries) {
+    names[key] = names[value]!;
+  }
+  return names;
+}
 
 /// The exit code of a program that throws what nothing catches.
 const _uncaughtCode = 255;
@@ -39,14 +51,17 @@ const _uncaughtCode = 255;
 /// machine-level module for [system].
 ///
 /// If [collectsAlways], its collector runs before every allocation.
+/// [onSymbols] receives the names used by calls and dispatch tables.
 LirModule lowerProgram(
   HirModule module, {
   bool collectsAlways = false,
   OperatingSystem system = .macos,
+  void Function(Map<HirFunction, String>)? onSymbols,
 }) {
   verifyHir(module);
-  final Map<HirCallable, String> symbols = functionSymbols(module);
-  final layout = ObjectLayout(module, symbols);
+  final layout = ObjectLayout(module);
+  final shared = sharedMixinBodies(module, layout);
+  final symbols = _symbols(module, shared);
   final statics = StaticData(module, layout);
   final calls = SystemCalls.of(system);
   final machine = MachineLowering(
@@ -56,7 +71,8 @@ LirModule lowerProgram(
   );
   final bodies = [
     for (final function in module.functions)
-      FunctionLowering(function, symbols, layout, statics, machine).lower(),
+      if (!shared.containsKey(function))
+        FunctionLowering(function, symbols, layout, statics, machine).lower(),
   ];
   final usesThread = machine.usesApi || module.callback != null;
   final exports = module.exports.isEmpty
@@ -117,15 +133,17 @@ LirModule lowerProgram(
     functions.add(function);
     objects.add(template);
   }
-  return LirModule(
+  final lowered = LirModule(
     functions: functions,
     externals: _externals(functions, machine),
     data: data,
-    tables: [...layout.tables, if (machine.usesApi) apiTable()],
+    tables: [...layout.tables(symbols), if (machine.usesApi) apiTable()],
     statics: objects,
     exports: exports?.names ?? const {},
     entries: _entries(machine),
   );
+  onSymbols?.call(symbols);
+  return lowered;
 }
 
 /// The functions that C is given, by what does their work.

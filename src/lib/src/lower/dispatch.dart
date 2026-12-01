@@ -71,14 +71,11 @@ const _holeSymbol = '.hole';
 typedef TestBit = ({String table, int bit});
 
 /// How objects are laid out and where calls on them go.
-final class ObjectLayout(
-  final HirModule module,
-  Map<HirCallable, String> symbols,
-) {
+final class ObjectLayout(final HirModule module) {
   final _classNumbers = <HirClass, int>{};
   final _fieldOffsets = <HirField, int>{};
   final _selectorOffsets = <HirSelector, int>{};
-  late final List<String> _entries;
+  late final List<HirFunction?> _entries;
 
   this {
     for (final (number, class_) in module.classes.indexed) {
@@ -93,23 +90,27 @@ final class ObjectLayout(
         {
           for (final MapEntry(key: class_, value: function)
               in module.dispatch[selector]!.entries)
-            _classNumbers[class_]!: symbols[function]!,
+            _classNumbers[class_]!: function,
         },
     ]);
     for (final (i, selector) in selectors.indexed) {
       _selectorOffsets[selector] = offsets[i];
     }
-    _entries = [for (final entry in entries) entry ?? _holeSymbol];
+    _entries = entries;
   }
 
   /// The tables the program needs.
-  List<LirTable> get tables => [
-    if (module.dispatch.isNotEmpty) LirTable(dispatchSymbol, _entries),
+  List<LirTable> tables(Map<HirCallable, String> symbols) => [
+    if (module.dispatch.isNotEmpty)
+      LirTable(dispatchSymbol, [
+        for (final function in _entries)
+          function == null ? _holeSymbol : symbols[function]!,
+      ]),
   ];
 
   /// The functions that [tables] need beyond the program's own.
   List<LirFunction> get functions => [
-    if (_entries.contains(_holeSymbol))
+    if (_entries.contains(null))
       LirFunction(_holeSymbol, LirSignature([]), [
         LirBlock()..end(Unreachable()),
       ]),

@@ -61,11 +61,13 @@ Future<ProgramSizes> measureSizes(
     ),
     enabled: options.optimizations,
   );
+  late Map<HirFunction, String> symbols;
   final code = emitCode(
     lowerProgram(
       module,
       system: options.target.system,
       collectsAlways: options.collectsAlways,
+      onSymbols: (names) => symbols = names,
     ),
     target: options.target,
     entry: entrySymbol,
@@ -74,7 +76,7 @@ Future<ProgramSizes> measureSizes(
   final parts = _partsOf(code);
   final rest = parts.values.fold(0, (sum, bytes) => sum + bytes);
   parts['headers, padding and tables of the loader'] = file.length - rest;
-  return ProgramSizes(file.length, parts, _functionsOf(code, module, reasons));
+  return ProgramSizes(file.length, parts, _functionsOf(code, symbols, reasons));
 }
 
 /// The bytes of what [code] has, apart from what linking adds.
@@ -108,13 +110,13 @@ Map<String, int> _partsOf(EmittedCode code) {
 
 List<FunctionSize> _functionsOf(
   EmittedCode code,
-  HirModule module,
+  Map<HirFunction, String> symbols,
   Reasons reasons,
 ) {
-  final symbols = functionSymbols(module);
-  final functions = {
-    for (final MapEntry(:key, :value) in symbols.entries) value: key,
-  };
+  final functions = <String, HirFunction>{};
+  for (final MapEntry(:key, :value) in symbols.entries) {
+    functions.putIfAbsent(value, () => key);
+  }
   String nameOf(HirFunction function) =>
       symbols[function] ?? '${function.name} (left out by optimizing)';
   FunctionSize sizeOf(String name, int bytes) {
