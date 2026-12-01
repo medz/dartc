@@ -21,12 +21,8 @@ final class FunctionObjects(
 ) {
   /// The object that [element], as a function of [type], is, if the program
   /// declares it.
-  HirConstObject? of(ExecutableElement element, FunctionType type) {
-    if (!_declares(element)) return null;
-    return type.typeParameters.isEmpty
-        ? _closures.constant(element, null)
-        : _closures.generic(element, type);
-  }
+  HirConstObject? of(ExecutableElement element, FunctionType type) =>
+      _declares(element) ? _closures.function(element, type) : null;
 
   /// The function represented by [object], including its type arguments.
   HirConstObject? constant(DartObject object) {
@@ -34,19 +30,21 @@ final class FunctionObjects(
     if (element == null || !_declares(element)) return null;
     final state = (object as DartObjectImpl).state as FunctionState;
     final type = object.type as FunctionType;
-    if (type.typeParameters.isNotEmpty) return _closures.generic(element, type);
-    final given = state.typeArguments ?? const <DartType>[];
-    final types = _types.list(given);
-    if (types == null) return null;
-    final list = types.value as HirConstObject?;
-    if (state.genericAliasType case final original?) {
-      return _closures.constantPartial(
-        _closures.generic(element, original),
-        list!,
-        given.length,
-      );
+    if (type.typeParameters.isNotEmpty) {
+      return _closures.function(element, type);
     }
-    return _closures.constant(element, list);
+    return _constant(
+      _closures.function(element, state.genericAliasType),
+      state.typeArguments ?? const [],
+    );
+  }
+
+  HirConstObject? _constant(HirConstObject function, List<DartType> types) {
+    if (types.isEmpty) return function;
+    final list = _types.list(types)?.value;
+    return list is HirConstObject
+        ? _closures.constantPartial(function, list, types.length)
+        : null;
   }
 
   /// [element] with the type arguments [types].
@@ -56,16 +54,16 @@ final class FunctionObjects(
     List<DartType> types,
   ) {
     if (!_declares(element)) return null;
-    if (_types.list(types) case final found?) {
-      return builder.add(
-        HirStatic(_closures.constant(element, found.value as HirConstObject?)),
-      );
+    final function = _closures.function(element);
+    if (_constant(function, types) case final constant?) {
+      return builder.add(HirStatic(constant));
     }
     final list = _types.listValue(builder, types);
-    if (list == null) return null;
-    final class_ = _closures.static(element).class_;
-    final object = builder.create(class_);
-    builder.add(HirStore(class_.fields.single, object, list));
-    return object;
+    return list == null
+        ? null
+        : _closures.partial(builder, builder.add(HirStatic(function)), (
+            list,
+            types.length,
+          ));
   }
 }

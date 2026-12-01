@@ -36,7 +36,6 @@ final class ClosureTable(
   final _shapes = <HirSelector, _Shape>{};
   final _selectors = <String, HirSelector>{};
   final _entries = <HirSelector, Map<HirClass, HirFunction>>{};
-  final _static = <ExecutableElement, Closure>{};
   final _tearOffs = <(Implementation, InterfaceElement?), Closure>{};
 
   /// Functions made here.
@@ -158,74 +157,26 @@ final class ClosureTable(
     return function;
   }
 
-  /// The class of the function or constructor [element], which needs no other
-  /// object, as a value.
-  ///
-  /// One that is generic has a field for its type arguments.
-  Closure static(ExecutableElement element) => _static[element] ??= () {
-    final owner = takesTypes(element);
-    final types = owner == null
-        ? null
-        : HirField('types', .reference, isFinal: true);
-    final made = Closure(
-      HirClass(element.displayName, null, [?types]),
-      element.formalParameters,
-      () => element is ConstructorElement
-          ? _creatorOf(element)
-          : _scope.functionOf(element)!,
-      (builder, self) => [if (types != null) builder.add(HirLoad(types, self))],
-      bind: (builder, self) {
-        if (owner != null) {
-          builder.bindTypes(owner, builder.add(HirLoad(types!, self)));
-        }
-      },
-      typeValue: (builder) {
-        if (owner != null) {
-          builder.bindTypes(
-            owner,
-            builder.add(HirLoad(types!, builder.inputs.single)),
-          );
-        }
-        return _scope.tearOffType(
-          builder,
-          element,
-          asType: _withoutParameters(element.type),
-        )!;
-      },
-      types: types,
-      name: _qualified(element),
-      text: " from Function '${_nameOf(element)}': static.",
-    );
-    add(made);
-    return made;
-  }();
-
-  /// The object that [element] is with the type arguments [types].
-  HirConstObject constant(ExecutableElement element, HirConstObject? types) {
-    final class_ = static(element).class_;
-    return _constants[(class_, types)] ??= HirConstObject(class_, {
-      for (final field in class_.fields) field: types,
-    });
-  }
-
-  /// The generic function or constructor, shared only by proper renames.
-  HirConstObject generic(ExecutableElement element, FunctionType type) {
-    final owner = type.typeParameters.first.enclosingElement;
-    TypeAliasElementImpl? alias;
-    if (element is InternalConstructorElement &&
-        owner is TypeAliasElementImpl) {
-      if (owner.isProperRename) {
-        type = ConstructorElementToInfer(
-          element.enclosingElement.typeParameters,
-          element,
-        ).asType;
-      } else {
-        alias = owner;
-      }
-    }
+  /// The function or constructor before instantiation, shared by proper renames.
+  HirConstObject function(ExecutableElement element, [FunctionType? view]) {
+    final owner = view?.typeParameters.firstOrNull?.enclosingElement;
+    final alias =
+        element is ConstructorElement &&
+            owner is TypeAliasElementImpl &&
+            !owner.isProperRename
+        ? owner
+        : null;
     final given = (alias?.aliasedType as InterfaceType?)?.typeArguments;
     final key = (element, alias);
     return _constants[key] ??= () {
+      final type = alias != null
+          ? view!
+          : element is InternalConstructorElement
+          ? ConstructorElementToInfer(
+              element.enclosingElement.typeParameters,
+              element,
+            ).asType
+          : element.type;
       final made = Closure(
         HirClass(element.displayName, null, []),
         type.formalParameters,
@@ -376,15 +327,6 @@ final class ClosureTable(
   }
 
   final _constants = <(Object, Object?), HirConstObject>{};
-
-  /// [type] with the parameters it takes itself left free.
-  static FunctionType _withoutParameters(FunctionType type) =>
-      type.typeParameters.isEmpty
-      ? type
-      : type.instantiate([
-          for (final parameter in type.typeParameters)
-            parameter.instantiate(nullabilitySuffix: .none),
-        ]);
 
   /// Gives the method [found] of [receiver], however it is overridden.
   HirValue tearOff(

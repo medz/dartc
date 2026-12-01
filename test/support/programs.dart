@@ -36,7 +36,7 @@ void programs(String area) {
       final expected = Expectations.of(sources['main.dart']!);
       expect(expected.isTold, isTrue, reason: 'nothing is expected');
       // Outside the package, as users have them.
-      await _check('${writeSources(sources).path}/main.dart', expected);
+      await checkProgram('${writeSources(sources).path}/main.dart', expected);
     }, timeout: const Timeout.factor(6));
   }
 }
@@ -49,10 +49,11 @@ Future<void> compareGenerated(String source) async {
   expect(official.exitCode, 0, reason: '${official.stderr}');
   expect(official.stdout, isNotEmpty);
   final output = Expectations.linesOf('${official.stdout}');
-  await _check(path, Expectations(output: output));
+  await checkProgram(path, Expectations(output: output));
 }
 
-Future<void> _check(String path, Expectations expected) async {
+/// Checks a program against [expected] at every compilation level.
+Future<void> checkProgram(String path, Expectations expected) async {
   if (expected.isRefused) {
     final elsewhere = expected.elsewhere;
     final fails = elsewhere == null
