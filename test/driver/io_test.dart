@@ -12,6 +12,7 @@ import 'package:test/test.dart';
 import '../support/hosts.dart';
 import '../support/compiler.dart';
 import 'io_compression.dart';
+import 'io_dns.dart';
 import 'io_files.dart';
 import 'io_network.dart';
 import 'io_processes.dart';
@@ -153,6 +154,8 @@ void main() {
     }).forEach((name, source) {
       test(name, () => _agrees(source));
     });
+
+    test('pending DNS lookups leave the event loop runnable', checkDns);
 
     test('the environment', () => _agrees(environmentProgram));
 

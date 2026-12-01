@@ -54,6 +54,7 @@ enum HirMachineOp(final List<HirType> parameters, final HirType? result) {
   /// isolate, given the address of a word that has where that is.
   newIsolate([], .integer),
   isolateEntry([], .integer),
+  lookupEntry([], .integer),
 
   /// Where the frame of the innermost call of a C function is.
   nativeFrame([], .integer),

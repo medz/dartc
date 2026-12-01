@@ -2,7 +2,7 @@
 // `Dart_CObject`s.
 import 'dart:_heap/machine.dart' show store8, store32, store64;
 import 'dart:_heap/objects.dart' show storeDouble;
-import 'dart:_internal' show ClassID;
+import 'dart:_internal' show ClassID, startDetachedThread;
 
 @Native<Int32 Function(Int64)>(symbol: 'pthread_cond_signal')
 external int _signal(int condition);
@@ -62,9 +62,8 @@ void _startWorker(int native) {
   if (most > 0 && workers >= most) return;
   final thread = native + _nativeThread;
   final function = load64(native + _nativeWorkerFunction);
-  if (_createThread(thread, 0, function, native) != 0) return;
+  if (startDetachedThread(thread, 0, function, native) != 0) return;
   store64(native + _nativeWorkers, workers + 1);
-  _detachThread(load64(thread));
 }
 
 /// Frees the copies [data] of a message that was not given to C.

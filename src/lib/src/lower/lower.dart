@@ -7,6 +7,7 @@ import 'dispatch.dart';
 import 'exports.dart';
 import 'function.dart';
 import 'isolates.dart';
+import 'lookup.dart';
 import 'machine.dart';
 import 'native_api.dart';
 import 'native_ports.dart';
@@ -65,6 +66,7 @@ LirModule lowerProgram(
     ...layout.functions,
     ...runtimeFunctions(module, symbols),
     if (machine.writesOutput) writeFunction(calls),
+    if (machine.resolvesHosts) lookupEntry(system),
     if (module.callback case final callback?)
       ...callbackFunctions(
         symbols[callback]!,
