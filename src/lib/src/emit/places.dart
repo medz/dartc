@@ -8,7 +8,7 @@ import 'unsupported.dart';
 /// Encodes where calls are in the source, for the runtime to search by where
 /// they return to.
 ///
-/// All words have 32 bits. As for stack maps, the number of pages of the code,
+/// All words have 32 bits. The number of pages of the code,
 /// of 4096 bytes each, is followed by the number of the first call for each
 /// page and for the end, then a word for each call: 12 bits for where it
 /// returns to in the page, and 20 for its place. The number of places follows,

@@ -246,7 +246,11 @@ final class SimulatedMachine({
   @override
   int get outputBuffer => throw UnimplementedError();
   @override
-  int load8(int address) => throw UnimplementedError();
+  int load8(int address) {
+    final (region, at) = _find(address, 1);
+    return region.getUint8(at);
+  }
+
   @override
   void store8(int address, int value) => throw UnimplementedError();
   @override
