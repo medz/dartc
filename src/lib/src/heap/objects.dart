@@ -66,7 +66,8 @@ external void storeDouble(int address, double value);
 /// Where the functions of C that the program can make are, and the words that
 /// tell about them.
 external int callbacks();
-external int callbackInfo();
+external int registerCallback(int info);
+external void releaseCallback(int slot);
 
 /// The first call from C to be done later, or 0.
 external int takePosted();

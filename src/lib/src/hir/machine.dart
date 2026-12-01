@@ -27,10 +27,10 @@ enum HirMachineOp(final List<HirType> parameters, final HirType? result) {
   callBlock([], .integer),
   callNative([.integer], null),
 
-  /// Where the functions of C that programs can make are, and the words that
-  /// tell about them.
+  /// Native callback entries and registration of their owning isolate.
   callbacks([], .integer),
-  callbackInfo([], .integer),
+  registerCallback([.integer], .integer),
+  releaseCallback([.integer], null),
 
   /// The first call from C to be done later, or 0, and waiting for one.
   takePosted([], .integer),

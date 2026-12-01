@@ -135,7 +135,8 @@ final class OperationTranslator(
   /// What makes or waits for calls from C.
   static const _forCallbacks = <HirMachineOp>{
     .callbacks,
-    .callbackInfo,
+    .registerCallback,
+    .releaseCallback,
     .takePosted,
     .waitPosted,
   };
