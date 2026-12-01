@@ -1,7 +1,7 @@
 import 'imports.dart';
 
 /// The unit of memory protection.
-const pageBytes = 0x4000;
+const pageBits = 14, pageBytes = 1 << pageBits;
 
 int pageAlign(int value) => (value + pageBytes - 1) & ~(pageBytes - 1);
 int aligned(int value, int alignment) => (value + alignment - 1) & -alignment;

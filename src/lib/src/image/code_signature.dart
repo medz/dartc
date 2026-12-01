@@ -4,11 +4,12 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 
 import 'bytes.dart';
+import 'layout.dart';
 
-const _pageBits = 12, _hashBytes = 32;
+const _hashBytes = 32;
 const _superBlobBytes = 20, _directoryBytes = 88;
 
-int _pages(int length) => (length + (1 << _pageBits) - 1) >> _pageBits;
+int _pages(int length) => pageAlign(length) >> pageBits;
 
 int _identifierBytes(String identifier) => utf8.encode(identifier).length + 1;
 
@@ -51,15 +52,15 @@ Uint8List codeSignature(
     ..u8(_hashBytes)
     ..u8(2) // SHA-256.
     ..u8(0) // Platform.
-    ..u8(_pageBits)
+    ..u8(pageBits)
     ..zeros(4 + 4 + 4 + 4) // Spare, scatter, team and spare.
     ..u64(0) // 64-bit code limit, unused.
     ..u64(0) // Executable segment start.
     ..u64(textBytes)
     ..u64(isMain ? 1 : 0)
     ..text(identifier, _identifierBytes(identifier));
-  for (var at = 0; at < file.length; at += 1 << _pageBits) {
-    final end = at + (1 << _pageBits);
+  for (var at = 0; at < file.length; at += pageBytes) {
+    final end = at + pageBytes;
     final page = Uint8List.sublistView(
       file,
       at,
