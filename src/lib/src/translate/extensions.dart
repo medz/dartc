@@ -45,32 +45,19 @@ final class ExtensionTranslator(
       }
       return (found as InterfaceType).asInstanceOf(owner)!.typeArguments;
     }
-    final override = _override(node, element);
-    // Applicability uses fresh type parameters so that inference can also use
-    // the extension's own type parameters from the receiver.
-    final given = switch (override) {
-      ExtensionOverride(typeArguments: null, :final argumentList)
-          when _builder.typesOf(owner) != null =>
-        argumentList.arguments.single.argumentExpression.staticType!,
-      _ => null,
-    };
-    final resolved = override?.typeArgumentTypes;
-    if (given == null && resolved != null) return resolved;
+    if (_override(node, element)?.typeArgumentTypes case final types?) {
+      return types;
+    }
+    // An implicit extension may have type arguments absent from the member.
     final substitution = switch (element) {
-      SubstitutedElementImpl(:final substitution) when given == null =>
-        substitution,
+      SubstitutedElementImpl(:final substitution) => substitution,
       _ =>
         [owner as ExtensionElement]
-            .applicableTo(
-              targetLibrary: _builder.library,
-              targetType: given ?? type,
-            )
+            .applicableTo(targetLibrary: _builder.library, targetType: type)
             .singleOrNull
             ?.substitution,
     };
-    if (substitution == null) {
-      return resolved ?? _unsupported(node, 'these type arguments');
-    }
+    if (substitution == null) _unsupported(node, 'these type arguments');
     return [
       for (final parameter in owner.typeParameters)
         substitution.map[parameter]!,
