@@ -105,12 +105,14 @@ typedef DifferentRequired = void Function({int a, String b, bool c});
     source.writeln('typedef F$i = void Function({$names});');
     body.writeln('''
   print(f$i.runtimeType);
+  print(F$i);
   print((f$i.runtimeType == F$i, F$i == Canonical,
     {Canonical: true}[f$i.runtimeType], f$i.runtimeType.hashCode == (F$i).hashCode,
     f$i.runtimeType == DifferentType, f$i.runtimeType == DifferentRequired));
 ''');
     output.addAll([
       '({$names}) => void',
+      '({int a, required String b, bool c}) => void',
       '(true, true, true, true, false, false)',
     ]);
   }
