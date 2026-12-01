@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -7,7 +8,6 @@ import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/source.dart';
 
 import 'compile.dart';
-import 'sdk.dart';
 
 const _usage = '''
 Usage: dartc <source.dart> -o <output> [options]
@@ -31,7 +31,7 @@ Future<int> runCommand(
   List<String> arguments, {
   required StringSink output,
   required StringSink errors,
-  required Future<SdkFiles> Function() sdk,
+  required FutureOr<SdkSources> Function(CompileOptions) sdk,
 }) async {
   if (arguments.contains('-h') || arguments.contains('--help')) {
     output.writeln(_usage);
@@ -54,7 +54,7 @@ Future<int> runCommand(
 
 final class _Command(
   List<String> arguments,
-  final Future<SdkFiles> Function() _sdk,
+  final FutureOr<SdkSources> Function(CompileOptions) _sdk,
 ) {
   late final String _source, _output;
   String? _header, _installName;
@@ -160,12 +160,7 @@ final class _Command(
       checksAssertions: _checksAssertions,
       namesFunctions: _namesFunctions,
     );
-    final sdk = sdkFor(
-      target,
-      await _sdk(),
-      tlsProvider: _tlsProvider,
-      environment: _environment,
-    );
+    final sdk = await _sdk(options);
     final Uint8List bytes;
     final kind = _kind, header = _header;
     if (kind == null) {

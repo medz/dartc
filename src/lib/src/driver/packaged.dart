@@ -39,15 +39,12 @@ Future<SdkSources> packagedSdk([
   (files) => sdkFor(target, files, tlsProvider: tlsProvider),
 );
 
-Future<SdkSources> _sdkOf(CompileOptions options) async =>
-    options.environment.isEmpty
-    ? packagedSdk(options.target, options.tlsProvider)
-    : sdkFor(
-        options.target,
-        await _files,
-        tlsProvider: options.tlsProvider,
-        environment: options.environment,
-      );
+/// The SDK from this checkout with the program's declarations.
+Future<SdkSources> packagedSdkFor(CompileOptions options) async =>
+    (await packagedSdk(
+      options.target,
+      options.tlsProvider,
+    )).withEnvironment(options.environment);
 
 /// Compiles the program at [path] to an executable.
 ///
@@ -56,7 +53,7 @@ Future<SdkSources> _sdkOf(CompileOptions options) async =>
 Future<Uint8List> compileProgram(
   String path, [
   CompileOptions options = const CompileOptions(),
-]) async => buildProgram(path, await _sdkOf(options), options);
+]) async => buildProgram(path, await packagedSdkFor(options), options);
 
 /// Compiles the library at [path]. Also gives a header of C for the functions
 /// that it exports.
@@ -73,7 +70,7 @@ Future<({Uint8List bytes, String header})> compileLibrary(
 }) async => buildLibrary(
   path,
   kind,
-  await _sdkOf(options),
+  await packagedSdkFor(options),
   name: name,
   options: options,
 );
@@ -86,4 +83,4 @@ Future<({Uint8List bytes, String header})> compileLibrary(
 Future<ProgramSizes> measureProgram(
   String path, [
   CompileOptions options = const CompileOptions(),
-]) async => measureSizes(path, await _sdkOf(options), options);
+]) async => measureSizes(path, await packagedSdkFor(options), options);

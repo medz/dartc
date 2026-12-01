@@ -345,7 +345,7 @@ Future<void> main(List<String> arguments) async {
         if (names.contains(optimization.name)) optimization,
     },
   );
-  final sdk = sdkFor(options.target, sdkFiles);
+  final sdk = embeddedSdk(options);
   writeProgram(await buildProgram(source, sdk, options), output);
   print('\${watch.elapsedMilliseconds} \${ProcessInfo.maxRss}');
 }

@@ -4,6 +4,7 @@ import 'package:dartc_compiler/native.dart';
 import 'package:test/test.dart';
 
 import '../support/compiler.dart';
+import '../support/hosts.dart';
 
 /// Whether to let the compiler compile itself, which takes many minutes and
 /// gigabytes of memory.
@@ -31,22 +32,43 @@ void main() {
     expect(using, ['src/lib/src/driver/packaged.dart']);
   });
 
-  test('the compiler is one program that needs no other files', () {
+  test('the compiler is one program that needs no other files', () async {
     final directory = writeSources({
-      'main.dart': "void main(List<String> names) => print('hello \$names');",
+      'main.dart': r'''
+        import 'dart:io';
+        String read(String key) => String.fromEnvironment(key);
+        void main(List<String> args) {
+          print(Platform.operatingSystem);
+          print(const String.fromEnvironment('setting'));
+          print(read(args.single));
+        }
+      ''',
     });
     final path = directory.path;
     _build('$path/bin/dartc');
-    final compiled = Process.runSync(
-      '$path/bin/dartc',
-      const ['main.dart', '-o', 'main'],
-      workingDirectory: path,
-      environment: const {'PATH': '/usr/bin:/bin'},
-      includeParentEnvironment: false,
-    );
-    expect((compiled.exitCode, compiled.stderr), (0, ''));
-    final program = Process.runSync('$path/main', const ['a', 'b']);
-    expect((program.exitCode, program.stdout), (0, 'hello [a, b]\n'));
+    const value = r"雪🙂'$\=";
+    for (final host in Host.all) {
+      final compiled = Process.runSync(
+        '$path/bin/dartc',
+        [
+          '--target=${host.target.label}',
+          '-Dsetting=$value',
+          'main.dart',
+          '-o',
+          'main',
+        ],
+        workingDirectory: path,
+        environment: const {'PATH': '/usr/bin:/bin'},
+        includeParentEnvironment: false,
+      );
+      expect((compiled.exitCode, compiled.stderr), (0, ''));
+      final result = await host.run('$path/main', arguments: ['setting']);
+      expect(result, (
+        code: 0,
+        output: '${host.target.system.name}\n$value\n$value\n',
+        errors: '',
+      ));
+    }
   }, timeout: const Timeout.factor(6));
 
   test(

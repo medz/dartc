@@ -9,8 +9,8 @@ SdkSources sdkFor(
   SdkFiles files, {
   TlsProvider tlsProvider = .system,
   Map<String, String> environment = const {},
-}) => SdkSources(
-  files,
-  systems: [target.system.name, target.label, '${tlsProvider.name}Tls'],
-  declared: environment,
-);
+}) => SdkLayers(files, [
+  target.system.name,
+  target.label,
+  '${tlsProvider.name}Tls',
+]).merge().withEnvironment(environment);

@@ -38,7 +38,7 @@ Future<void> main(List<String> arguments) async {
     arguments,
     output: stdout,
     errors: stderr,
-    sdk: () async => sdkFiles,
+    sdk: embeddedSdk,
   );
 }
 ''',

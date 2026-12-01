@@ -16,7 +16,7 @@ Future<({int code, String output, String errors, Directory directory})> run(
     arguments(directory.path),
     output: output,
     errors: errors,
-    sdk: packagedSdkFiles,
+    sdk: packagedSdkFor,
   );
   return (
     code: code,
@@ -73,7 +73,7 @@ void main() {
             [source, '--target=$target', ...options, '-o', product.path],
             output: StringBuffer(),
             errors: errors,
-            sdk: packagedSdkFiles,
+            sdk: packagedSdkFor,
           );
           expect(status, 0, reason: '$errors');
           return product.readAsBytesSync();

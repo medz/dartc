@@ -90,11 +90,29 @@ void main() {
     }
   });
 
-  test('the files can be packed as one text', () async {
+  test('an archive preserves the installed SDK of every target', () async {
     final files = await packagedSdkFiles();
-    final again = unpackSdkFiles(packSdkFiles(files));
-    expect(again, files);
-    expect(packSdkFiles(again), packSdkFiles(files));
+    final sdks = [
+      for (final target in Target.values)
+        for (final provider in TlsProvider.values)
+          sdkFor(target, files, tlsProvider: provider),
+    ];
+    // A part can be absent, empty or differ inside a surrogate pair.
+    const parts = ['', 'x🙂x', 'x🙃x'];
+    for (final (index, sdk) in sdks.indexed) {
+      for (var mask = 1; mask < 1 << sdks.length; mask++) {
+        if (mask & (1 << index) != 0) {
+          sdk.files['optional/$mask'] = parts[index % parts.length];
+        }
+      }
+    }
+    final archive = SdkArchive(SdkArchive.pack(sdks), sdks.first.assets);
+    for (final (index, sdk) in sdks.indexed) {
+      final installed = archive.view(index);
+      expect(installed.files, sdk.files);
+      expect(installed.libraries, sdk.libraries);
+      expect(installed.assets, sdk.assets);
+    }
   });
 
   test('the official sources are as they were', () async {

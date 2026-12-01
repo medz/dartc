@@ -1,10 +1,6 @@
-import 'dart:convert';
 import 'dart:io';
 
-import 'inflate.dart';
-
-/// The sources of the SDK by their paths, where `std` has the official ones,
-/// `native` those patching them and `heap` the runtime.
+/// SDK files by their paths.
 typedef SdkFiles = Map<String, String>;
 
 /// Official sources that are for other systems only.
@@ -25,7 +21,7 @@ SdkFiles readSdkFiles({
     for (final file in directory.listSync(recursive: true).whereType<File>()) {
       final path = '$name/${file.uri.path.substring(from.length)}';
       if (name == 'native' && path.endsWith('.asset')) {
-        files[path] = base64.encode(file.readAsBytesSync());
+        files[path] = String.fromCharCodes(file.readAsBytesSync());
         continue;
       }
       final isSource = path.endsWith('.dart') || path.endsWith('.json');
@@ -41,17 +37,3 @@ SdkFiles readSdkFiles({
   read('heap', heap);
   return {for (final path in files.keys.toList()..sort()) path: files[path]!};
 }
-
-/// [files] as one text.
-String packSdkFiles(SdkFiles files) =>
-    base64.encode(_deflate.encode(utf8.encode(jsonEncode(files))));
-
-final _deflate = ZLibCodec(raw: true);
-
-/// Decodes a base64-encoded, deflated JSON asset from the SDK.
-Object? unpackSdkData(String text) =>
-    jsonDecode(utf8.decode(inflate(base64.decode(text))));
-
-/// The files that [packSdkFiles] made [text] of.
-SdkFiles unpackSdkFiles(String text) =>
-    (unpackSdkData(text) as Map<String, Object?>).cast();
