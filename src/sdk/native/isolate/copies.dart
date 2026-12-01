@@ -278,14 +278,14 @@ void _freeCopy(int data) {
   _free(data);
 }
 
-/// Makes objects of the copy [data], and frees it if it [frees].
-Object? _decode(int data, {bool frees = true}) {
+/// Makes objects of the copy [data] and releases its native storage.
+Object? _decode(int data) {
   // Only messages come from C.
   if (data & _fromC != 0) return _decodeFromC(data - _fromC);
   try {
     return _decodeObjects(data);
   } finally {
-    if (frees) _freeCopy(data);
+    _freeCopy(data);
   }
 }
 

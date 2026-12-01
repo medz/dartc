@@ -43,7 +43,7 @@ external int _poll(int files, int count, int milliseconds);
 // The lock guards all but the reading end. `Dart_PostCObject` has the same
 // layout.
 const _first = 64, _last = 72, _reading = 80, _writing = 88, _state = 96;
-const _name = 104, _inboxBytes = 112;
+const _name = 104, _nameBytes = 112, _inboxBytes = 120;
 
 // Its states: whether its isolate takes messages, and whether there is a byte
 // in the pipe.
@@ -60,7 +60,8 @@ const _pollBytes = 8, _pollIn = 1;
 /// Makes an inbox that is open, for the isolate [name], which is woken through
 /// a pipe.
 int _newInbox(String name) {
-  final copy = _encode(name), inbox = _allocate(_inboxBytes);
+  final encoder = _Encoder(), copy = encoder.encode(name);
+  final inbox = _allocate(_inboxBytes);
   if (inbox == 0 || _pipe(inbox + _reading) != 0) {
     _freeCopy(copy);
     _free(inbox);
@@ -74,6 +75,7 @@ int _newInbox(String name) {
   store64(inbox + _last, 0);
   store64(inbox + _state, _isOpen);
   store64(inbox + _name, copy);
+  store64(inbox + _nameBytes, encoder._end);
   _initLock(inbox, 0);
   return inbox;
 }
@@ -81,17 +83,21 @@ int _newInbox(String name) {
 /// The inbox that the isolate is given when it starts, or 0 for the first one.
 int _givenInbox = 0;
 
-/// Reads a live isolate name while the registry pins its inbox.
+/// Copies the encoded name while the registry pins it. Decoding can run
+/// native finalizers that post to ports, so it runs after releasing the lock.
 String? _nameOf(int controlPort) {
   final ports = nativePorts();
   _lock(ports);
-  try {
-    final inbox = _inboxOf(controlPort);
-    if (inbox == 0 || inbox & _nativeInbox != 0) return null;
-    return _decode(load64(inbox + _name), frees: false) as String;
-  } finally {
+  final inbox = _inboxOf(controlPort);
+  if (inbox == 0 || inbox & _nativeInbox != 0) {
     _unlock(ports);
+    return null;
   }
+  final size = load64(inbox + _nameBytes), copy = _allocate(size);
+  if (copy != 0) _copyBytes(copy, load64(inbox + _name), size);
+  _unlock(ports);
+  if (copy == 0) throw OutOfMemoryError();
+  return _decode(copy) as String;
 }
 
 /// A sender holds the registry lock until it holds the inbox lock. Once its
