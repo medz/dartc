@@ -293,7 +293,11 @@ final class SimulatedMachine({
   }
 
   @override
-  void store8(int address, int value) => throw UnimplementedError();
+  void store8(int address, int value) {
+    final (region, at) = _find(address, 1);
+    region.setUint8(at, value);
+  }
+
   @override
   void write(int file, int address, int count) => throw UnimplementedError();
   @override
