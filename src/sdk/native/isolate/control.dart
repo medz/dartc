@@ -88,6 +88,7 @@ Never _terminate(String how) {
 /// Tells the error listeners about [error], and returns whether the isolate
 /// goes on.
 bool _handleUncaught(Object error, StackTrace trace) {
+  _Inbox.current._runControls();
   if (_errorListeners.isNotEmpty) {
     final message = [_text(error), _text(trace)];
     for (final port in _errorListeners) {
