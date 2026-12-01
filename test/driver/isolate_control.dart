@@ -248,3 +248,81 @@ void main() async {
   print('main goes on');
 }
 ''';
+
+/// Different syntactic homes of a loop must all poll for the same request.
+const _loops = [
+  'while (true) {}',
+  'for (;;) { continue; }',
+  'void local() { do {} while (true); } local();',
+  'top();',
+  'Holder().field();',
+];
+
+/// The same kill must interrupt each control-flow shape and skip its finally.
+final interruptProgram =
+    '''
+import 'dart:isolate';
+
+final top = () { while (true) {} };
+class Holder { late final field = () { while (true) {} }; }
+
+void loop(int form) {
+  switch (form) {
+    ${_loops.indexed.map((entry) => 'case ${entry.$1}: ${entry.$2}').join('\n')}
+  }
+}
+
+void spin((int, SendPort) args) {
+  args.\$2.send(null);
+  try {
+    loop(args.\$1);
+  } finally {
+    print('ran finally');
+  }
+}
+
+int finite(int n) {
+  var sum = 0;
+  for (var i = 0; i < n; i++) { sum += i; }
+  return sum;
+}
+
+void killSelf(SendPort log) {
+  final me = Isolate.current;
+  me.addOnExitListener(log, response: 'self');
+  me.kill(priority: Isolate.immediate);
+  me.removeOnExitListener(log);
+  while (true) {}
+}
+
+void priorities(SendPort log) {
+  final me = Isolate.current;
+  Isolate(me.controlPort, terminateCapability: Capability())
+      .kill(priority: Isolate.immediate);
+  log.send(finite(4));
+  me.kill();
+  log.send(finite(5));
+}
+
+Future<void> main() async {
+  for (var form = 0; form < ${_loops.length}; form++) {
+    final ready = ReceivePort(), exit = ReceivePort();
+    final worker = await Isolate.spawn(spin, (form, ready.sendPort));
+    await ready.first;
+    worker.addOnExitListener(exit.sendPort);
+    worker.kill(priority: Isolate.immediate);
+    await exit.first;
+    print('killed \$form');
+  }
+  final log = ReceivePort();
+  final self = ReceivePort();
+  await Isolate.spawn(killSelf, self.sendPort);
+  print(await self.first);
+  await Isolate.spawn(priorities, log.sendPort, onExit: log.sendPort);
+  await for (final value in log) {
+    if (value == null) break;
+    print(value);
+  }
+  log.close();
+}
+''';

@@ -91,6 +91,7 @@ final class FieldTable(
       function,
       const [],
       ownLevel: level,
+      userBody: !element.library.isInSdk,
       returnType: element.type,
       captures: _scope.capturesOf(declarationOf(node)),
       cellClass: _scope.cellClass,

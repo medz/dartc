@@ -45,9 +45,9 @@ external int _poll(int files, int count, int milliseconds);
 const _first = 64, _last = 72, _reading = 80, _writing = 88, _state = 96;
 const _name = 104, _nameBytes = 112, _inboxBytes = 120;
 
-// Its states: whether its isolate takes messages, and whether there is a byte
-// in the pipe.
-const _isOpen = 1, _isWoken = 2;
+// Whether the inbox takes messages, has a byte in the pipe, or has a pending
+// interrupt that running Dart must service.
+const _isOpen = 1, _isWoken = 2, _hasInterrupt = 4;
 
 // A message: the next one, the number of its port and where it is copied.
 const _nextMessage = 0, _messagePort = 8, _messageData = 16;
@@ -80,7 +80,7 @@ int _newInbox(String name) {
   return inbox;
 }
 
-/// The inbox that the isolate is given when it starts, or 0 for the first one.
+/// This isolate’s inbox, or zero before the first one opens or after close.
 int _givenInbox = 0;
 
 /// Copies the encoded name while the registry pins it. Decoding can run
@@ -125,7 +125,7 @@ int get _lastError => load32(_errorAddress());
 const _interrupted = 4;
 
 /// Resolves the number anew after encoding, even when a port outlives its owner.
-bool _post(int port, int data) {
+bool _post(int port, int data, bool interrupt) {
   // Made before the lock is held, so that failing leaves it free.
   final message = _allocate(_messageBytes);
   if (message == 0) {
@@ -143,13 +143,17 @@ bool _post(int port, int data) {
   }
   _lock(inbox);
   _unlock(ports);
-  final state = load64(inbox + _state);
   store64(message + _nextMessage, 0);
   store64(message + _messagePort, port);
   store64(message + _messageData, data);
   final last = load64(inbox + _last);
   store64(last == 0 ? inbox + _first : last + _nextMessage, message);
   store64(inbox + _last, message);
+  var state = load64(inbox + _state);
+  if (interrupt) {
+    state |= _hasInterrupt;
+    store64(inbox + _state, state);
+  }
   if (state & _isWoken == 0) {
     store64(inbox + _state, state | _isWoken);
     // A write that a signal interrupts is made again; if it fails otherwise,
@@ -195,6 +199,7 @@ final class _Inbox implements EventSource {
   final int _waiting = _allocate(_pollBytes);
 
   _Inbox(this.address) {
+    _givenInbox = address;
     registerEvents(this);
     EventOrder.control = this;
     EventOrder.uncaught = _handleUncaught;
@@ -299,6 +304,7 @@ final class _Inbox implements EventSource {
     _controls.forEach(_freeCopy);
     _arrived.clear();
     _controls.clear();
+    _givenInbox = 0;
     _closeInbox(address);
     _free(_waiting);
   }
@@ -311,8 +317,8 @@ final class _Inbox implements EventSource {
     store64(address + _first, 0);
     store64(address + _last, 0);
     final state = load64(address + _state);
+    store64(address + _state, state & ~(_isWoken | _hasInterrupt));
     if (state & _isWoken != 0) {
-      store64(address + _state, state & ~_isWoken);
       _readPipe(load64(address + _reading), _waiting, 1);
     }
     _unlock(address);
@@ -327,7 +333,12 @@ final class _Inbox implements EventSource {
 
 /// Copies [message] for [port] and gives what sends it. Validation happens
 /// before Isolate.exit closes any of the sender's ports.
-bool Function() _sending(int port, Object? message, {bool native = false}) {
+bool Function() _sending(
+  int port,
+  Object? message, {
+  bool native = false,
+  bool interrupt = false,
+}) {
   if (native) {
     // The entry and what sends it are made before the message is copied,
     // which consumes its transferables, so that failing to make them consumes
@@ -348,13 +359,22 @@ bool Function() _sending(int port, Object? message, {bool native = false}) {
   final data = _encode(message);
   return () {
     final here = _Inbox.current;
-    if (port == here.control || here.ports.containsKey(port)) {
+    // Every control, including one sent to ourselves, has one FIFO order.
+    if (port != here.control && here.ports.containsKey(port)) {
       here.postHere(port, data);
       return true;
     }
-    return _post(port, data);
+    return _post(port, data, interrupt);
   };
 }
 
 /// A number that no other capability is likely to have.
 int _newCapability() => (randomBits() << 32 | randomBits()) & ~(1 << 63);
+
+/// A concurrent writer only sets the hint. Taking the inbox lock then consumes
+/// the messages in order, including listeners registered before the kill.
+void _pollImmediateKill() {
+  if (_givenInbox != 0 && load64(_givenInbox + _state) & _hasInterrupt != 0) {
+    _Inbox.current._runControls();
+  }
+}

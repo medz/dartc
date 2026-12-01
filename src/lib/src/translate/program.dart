@@ -195,6 +195,7 @@ final class ProgramTranslator(
       isInstance: _needs.isInstance,
       sealedTypes: _needs.sealedTypes,
     );
+    _needs.addInterruptChecks(module.functions);
     _work.finish(
       module,
       () => [..._functions.declared, ..._fields.declared, ..._globals.declared],
@@ -224,13 +225,8 @@ final class ProgramTranslator(
   /// Adds what the functions found so far need of the runtime.
   void _addRuntime() {
     if (_closures.closures.isNotEmpty) createdClass(_functionClass);
-    if (_links.schedulers.any(_functions.contains)) _needs.addEvents();
     _needs.addInstanceTests(_functions.contains, _values.sealedTypes);
-    if (_links.setExitCode case final setter?
-        when _functions.contains(setter)) {
-      _needs.addExitCode();
-    }
-    _needs.update(_allFunctions);
+    _needs.update(_allFunctions, _functions.contains);
   }
 
   @override
