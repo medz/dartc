@@ -17,7 +17,13 @@ import 'isolate_spawning.dart';
 
 /// Checks that the program [source] does what it does officially, also where
 /// memory is collected always.
-Future<void> _agrees(String source, {bool aot = false}) async {
+Future<void> _agrees(
+  String source, {
+  bool aot = false,
+  bool checkUnoptimized = false,
+  Duration? limit,
+  String? expected,
+}) async {
   final directory = writeSources({'main.dart': source});
   final path = '${directory.path}/main.dart';
   final local = Host.local!, dart = '$hostSdk/bin/dart';
@@ -33,20 +39,27 @@ Future<void> _agrees(String source, {bool aot = false}) async {
     expect(build.exitCode, 0, reason: '${build.stderr}');
   }
   final official = aot
-      ? await local.run(snapshot)
-      : await local.run(dart, arguments: ['run', path]);
+      ? await local.run(snapshot, limit: limit)
+      : await local.run(dart, arguments: ['run', path], limit: limit);
   expect(official.output, isNotEmpty, reason: official.errors);
+  if (expected != null) expect((official.code, official.output), (0, expected));
   final program = '${directory.path}/program';
   for (final host in Host.all) {
     for (final collectsAlways in [false, true]) {
       writeProgram(
         await compileProgram(
           path,
-          CompileOptions(target: host.target, collectsAlways: collectsAlways),
+          CompileOptions(
+            target: host.target,
+            collectsAlways: collectsAlways,
+            optimizations: checkUnoptimized && !collectsAlways
+                ? const {}
+                : const CompileOptions().optimizations,
+          ),
         ),
         program,
       );
-      final compiled = await host.run(program);
+      final compiled = await host.run(program, limit: limit);
       final reason =
           '${host.target}, collecting always: $collectsAlways\n'
           '${compiled.errors}';
@@ -63,6 +76,16 @@ Future<void> _agrees(String source, {bool aot = false}) async {
 void main() {
   group('dart:isolate', () {
     test('exited isolates release their inboxes', checkInboxMemory);
+    test(
+      'immediate kill interrupts running Dart',
+      () => _agrees(
+        interruptProgram,
+        checkUnoptimized: true,
+        limit: const Duration(seconds: 10),
+        expected:
+            'killed 0\nkilled 1\nkilled 2\nkilled 3\nkilled 4\nself\n6\n10\n',
+      ),
+    );
     test(
       'package URIs and spawning by URI in AOT',
       () => _agrees(packageUriProgram, aot: true),

@@ -35,7 +35,7 @@ final class FunctionTable(
 
   /// Whether [element] is part of the program.
   bool contains(ExecutableElement element) =>
-      _functions.containsKey((element, null));
+      _functions.containsKey((element, _ownLevel(element)));
 
   /// The function of [element], which can be a member of a level.
   ///
@@ -111,6 +111,7 @@ final class FunctionTable(
       unit,
       _functions[(element, level)]!,
       element.formalParameters,
+      userBody: !element.library.isInSdk,
       ownLevel: level,
       returnType: element.returnType,
       thisType: switch (owner) {
