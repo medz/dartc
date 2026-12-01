@@ -25,32 +25,23 @@ const _nativePointer = 11, _unmodifiableExternal = 13, _visited = 0x40000000;
 const _shiftsSymbol = '.elementShifts';
 const _shifts = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 2, 3, 4, 4, 4, 0];
 
-/// The least code point that UTF-8 encodes with that many bytes after the
-/// first.
-const _leastSymbol = '.utf8Least';
-const _least = [0, 0x80, 0x800, 0x10000];
-
 /// Copies an object and what it refers to, given the copies of a message.
 const copyCObjectSymbol = '.copyCObject';
 final copyCObjectSignature = LirSignature([.ptr, .ptr], .ptr);
-const _copy = copyCObjectSymbol, _isText = '.isUtf8', _check = '.checkCObject';
+const _copy = copyCObjectSymbol,
+    _textSize = '.utf8Size',
+    _check = '.checkCObject';
 final _copySignature = copyCObjectSignature;
 const _messageCopies = messageCopies;
 
 /// The data that copying needs.
-List<LirData> cObjectData() => [
-  LirData(_shiftsSymbol, _shifts),
-  LirData(_leastSymbol, [
-    for (final least in _least)
-      for (var i = 0; i < 8; i++) least >> i * 8 & 255,
-  ]),
-];
+List<LirData> cObjectData() => [LirData(_shiftsSymbol, _shifts)];
 
 /// The functions that copy.
 List<LirFunction> cObjectFunctions() => [
   _copyCObject(),
   _checkCObject(),
-  _isUtf8(),
+  _utf8Size(),
 ];
 
 /// Lets the copies of [copies] point to the copies of what they point to, so
@@ -187,8 +178,8 @@ LirFunction _copyCObject() {
     code.compare(.eq, kind, code.number(_visited)),
     code.load(.ptr, object, 8),
   );
-  final isGood = code.add(Call(_check, LirSignature([.ptr], .i64), [object]));
-  code.returnIf(code.compare(.eq, isGood, zero), none);
+  final checked = code.add(Call(_check, LirSignature([.ptr], .i64), [object]));
+  code.returnIf(code.compare(.eq, checked, zero), none);
   final copy = _allocate(code, code.number(_copySize), none);
   code.add(callSystem('memcpy', [copy, object, code.number(_objectBytes)]));
   code
@@ -198,7 +189,11 @@ LirFunction _copyCObject() {
     ..store(.ptr, copies, copy, _messageCopies)
     ..store(.i32, object, code.number(_visited))
     ..store(.ptr, object, copy, 8);
-  _copyString(code, kind, copy, none);
+  code.when(code.compare(.eq, kind, code.number(_string)), () {
+    final copied = _allocate(code, checked, none);
+    code.add(callSystem('memcpy', [copied, code.load(.ptr, copy, 8), checked]));
+    code.store(.ptr, copy, copied, _copied);
+  });
   _copyData(code, kind, copy, none);
   _copyArray(code, kind, copy, copies, none);
   code.block.end(Return(copy));
@@ -211,17 +206,6 @@ LirValue _allocate(Code code, LirValue bytes, LirValue none) {
   final address = code.add(callSystem('malloc', [bytes]));
   code.returnIf(code.compare(.eq, code.integer(address), code.number(0)), none);
   return address;
-}
-
-void _copyString(Code code, LirValue kind, LirValue copy, LirValue none) {
-  code.when(code.compare(.eq, kind, code.number(_string)), () {
-    final text = code.load(.ptr, copy, 8);
-    final length = code.add(callSystem('strlen', [text]));
-    final bytes = code.binary(.add, length, code.number(1));
-    final copied = _allocate(code, bytes, none);
-    code.add(callSystem('memcpy', [copied, text, bytes]));
-    code.store(.ptr, copy, copied, _copied);
-  });
 }
 
 void _copyData(Code code, LirValue kind, LirValue copy, LirValue none) {
@@ -270,7 +254,7 @@ void _copyArray(
   });
 }
 
-/// Whether an object can be posted, apart from what it refers to.
+/// Zero for an invalid object, the byte count for a string, or one otherwise.
 LirFunction _checkCObject() {
   final code = Code([.ptr]);
   final object = code.parameters.single;
@@ -282,7 +266,7 @@ LirFunction _checkCObject() {
     final text = code.load(.ptr, object, 8);
     code.returnIf(code.compare(.eq, code.integer(text), zero), zero);
     code.block.end(
-      Return(code.add(Call(_isText, LirSignature([.ptr], .i64), [text]))),
+      Return(code.add(Call(_textSize, LirSignature([.ptr], .i64), [text]))),
     );
   });
   code.leaveIf(code.compare(.eq, kind, code.number(_array)), (code) {
@@ -346,75 +330,55 @@ LirValue _hasLength(Code code, LirValue object, int offset, LirValue most) {
   );
 }
 
-/// Whether the bytes up to the first 0 at an address are UTF-8 that the
-/// official runtime takes: with no more bytes than needed, and code points up
-/// to U+10FFFF, surrogates included.
-LirFunction _isUtf8() {
+/// The size including the terminating zero, or zero for an invalid string.
+/// Native ports accept minimally encoded code points through U+10FFFF, including surrogates.
+LirFunction _utf8Size() {
   final code = Code([.ptr]);
   final zero = code.number(0), one = code.number(1);
-  final start = code.integer(code.parameters.single);
-  code.whileNotZero(start, (at) {
-    final byte = code.load(.u8, at);
-    code.returnIf(code.compare(.eq, byte, zero), one);
-    LirValue atLeast(int value) => code.compare(.uge, byte, code.number(value));
-    // Bytes after the first, which is 0x80 to 0xbf only after another.
-    final count = code.binary(
-      .add,
-      atLeast(0xc0),
-      code.binary(.add, atLeast(0xe0), atLeast(0xf0)),
-    );
-    final isBad = code.binary(
-      .or,
-      atLeast(0xf8),
-      code.binary(.and, atLeast(0x80), code.compare(.eq, count, zero)),
-    );
-    code.returnIf(isBad, zero);
-    final mask = code.binary(.shr, code.number(0x7f), count);
-    final first = code.binary(.and, byte, mask);
-    final point = _following(code, at, count, first);
-    code.returnIf(code.compare(.lt, point, zero), zero);
-    final least = code.add(
-      Load(
-        .i64,
-        code.add(SymbolAddress(_leastSymbol)),
-        index: code.binary(.shl, count, code.number(3)),
-      ),
-    );
-    final isOut = code.binary(
-      .or,
-      code.compare(.lt, point, least),
-      code.compare(.gt, point, code.number(0x10ffff)),
-    );
-    code.returnIf(isOut, zero);
-    return code.binary(.add, at, code.binary(.add, count, one));
-  });
-  // Addresses are not 0.
-  code.block.end(Unreachable());
-  return code.function(_isText, LirSignature([.ptr], .i64));
-}
-
-/// The code point of [first], the bits of the first byte at [at], and the
-/// [count] bytes after it, or -1 if those are not 0x80 to 0xbf.
-LirValue _following(Code code, LirValue at, LirValue count, LirValue first) {
-  final done = LirBlock([.i64]);
-  final head = LirBlock([.i64, .i64]), inside = LirBlock();
-  code.block.end(Jump(LirEdge(head, [code.number(0), first])));
-  code.blocks.addAll([head, inside]);
+  final head = LirBlock([.ptr]);
+  code.block.end(Jump(LirEdge(head, code.parameters)));
+  code.blocks.add(head);
   code.block = head;
-  final [index, point] = head.parameters;
-  final more = code.compare(.lt, index, count);
-  head.end(Branch(more, LirEdge(inside), LirEdge(done, [point])));
-  code.block = inside;
-  final next = code.binary(.add, index, code.number(1));
-  final byte = code.load(.u8, code.binary(.add, at, next));
-  final top = code.binary(.and, byte, code.number(0xc0));
-  code.leaveIf(code.compare(.ne, top, code.number(0x80)), (code) {
-    code.block.end(Jump(LirEdge(done, [code.number(-1)])));
+  final at = head.parameters.single;
+  void advance(int width) =>
+      code.block.end(Jump(LirEdge(head, [code.at(at, width)])));
+  void continuation(int offset) {
+    final top = code.binary(
+      .and,
+      code.load(.u8, at, offset),
+      code.number(0xc0),
+    );
+    code.returnIf(code.compare(.ne, top, code.number(0x80)), zero);
+  }
+
+  final byte = code.load(.u8, at);
+  code.leaveIf(code.compare(.eq, byte, zero), (code) {
+    final size = code.binary(
+      .sub,
+      code.integer(at),
+      code.integer(code.parameters.single),
+    );
+    code.block.end(Return(code.binary(.add, size, one)));
   });
-  final bits = code.binary(.and, byte, code.number(0x3f));
-  final shifted = code.binary(.shl, point, code.number(6));
-  code.block.end(Jump(LirEdge(head, [next, code.binary(.or, shifted, bits)])));
-  code.blocks.add(done);
-  code.block = done;
-  return done.parameters.single;
+  code.leaveIf(code.compare(.ult, byte, code.number(0x80)), (_) => advance(1));
+  code.returnIf(code.compare(.ult, byte, code.number(0xc2)), zero);
+  final second = code.load(.u8, at, 1);
+  final tag = code.binary(.and, second, code.number(0xc0));
+  code.returnIf(code.compare(.ne, tag, code.number(0x80)), zero);
+  code.leaveIf(code.compare(.ult, byte, code.number(0xe0)), (_) => advance(2));
+  final prefix = code.binary(
+    .or,
+    code.binary(.shl, byte, code.number(8)),
+    second,
+  );
+  // E0 A0 starts the first code point requiring three bytes.
+  code.returnIf(code.compare(.ult, prefix, code.number(0xe0a0)), zero);
+  continuation(2);
+  code.leaveIf(code.compare(.ult, byte, code.number(0xf0)), (_) => advance(3));
+  // U+10000 and U+10FFFF start with F0 90 and F4 8F respectively.
+  final offset = code.binary(.sub, prefix, code.number(0xf090));
+  code.returnIf(code.compare(.ugt, offset, code.number(0xf48f - 0xf090)), zero);
+  continuation(3);
+  advance(4);
+  return code.function(_textSize, LirSignature([.ptr], .i64));
 }

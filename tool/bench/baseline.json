@@ -69,6 +69,14 @@
     "compiling": 1079,
     "memory": 210583552
   },
+  "native_port_strings": {
+    "ratio": 1.352,
+    "low": 1.3223,
+    "high": 1.4132,
+    "bytes": 1041157,
+    "compiling": 1626,
+    "memory": 233668608
+  },
   "norm": {
     "ratio": 2.232,
     "low": 2.1584,
