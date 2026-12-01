@@ -86,9 +86,11 @@ final class OperationTranslator(
         final function = _scope.runtime(name);
         return _builder.call(HirCall(function, [argument(0, .reference)]));
       case 'listAt':
+        final type = node.typeArgumentTypes!.single as InterfaceType;
         return _builder.call(
-          HirCall(_scope.runtime(name), [
-            for (var i = 0; i < 3; i++) argument(i, .integer),
+          HirCall(_scope.runtime('external${type.element.displayName}'), [
+            argument(0, .integer),
+            argument(1, .integer),
           ]),
         );
       case 'usesNativeFinalizers':

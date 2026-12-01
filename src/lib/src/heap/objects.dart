@@ -115,7 +115,7 @@ external int dataAddress(Object typedData);
 external Object objectAt(int address);
 
 /// Typed data of [length] elements at [address].
-external T listAt<T>(int kind, int address, int length);
+external T listAt<T>(int address, int length);
 
 /// Nanoseconds since 1970, or since some time that never changes.
 external int realTime();

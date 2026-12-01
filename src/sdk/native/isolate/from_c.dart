@@ -198,11 +198,23 @@ TypedData _bytesFromC(int copy, int address) {
 /// the official runtime has it.
 TypedData _externalFromC(int copy) {
   final kind = load32Signed(copy + 8), length = load64(copy + 16);
-  final TypedData data = listAt(
-    _externalKinds[kind],
-    load64(copy + 24),
-    length,
-  );
+  final address = load64(copy + 24);
+  final TypedData data = switch (kind) {
+    1 => listAt<Int8List>(address, length),
+    2 => listAt<Uint8List>(address, length),
+    3 => listAt<Uint8ClampedList>(address, length),
+    4 => listAt<Int16List>(address, length),
+    5 => listAt<Uint16List>(address, length),
+    6 => listAt<Int32List>(address, length),
+    7 => listAt<Uint32List>(address, length),
+    8 => listAt<Int64List>(address, length),
+    9 => listAt<Uint64List>(address, length),
+    10 => listAt<Float32List>(address, length),
+    11 => listAt<Float64List>(address, length),
+    12 => listAt<Int32x4List>(address, length),
+    13 => listAt<Float32x4List>(address, length),
+    _ => listAt<Float64x2List>(address, length),
+  };
   final callback = load64(copy + 40);
   if (callback != 0) {
     _finalizeWith(data, callback, load64(copy + 32), data.lengthInBytes);
@@ -229,10 +241,6 @@ TypedData _externalFromC(int copy) {
     _ => data,
   };
 }
-
-/// The kinds of lists that `listAt` makes, by the kinds of typed data of
-/// `Dart_CObject`.
-const _externalKinds = [0, 0, 1, 10, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13];
 
 /// Calls the finalizer of C of the external typed data of [copy], once.
 void _finalizeExternal(int copy) {

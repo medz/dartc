@@ -11,6 +11,21 @@ Map<String, String> patch(
 }, added: 'added');
 
 void main() {
+  test('mixins from successive patches follow the original mixins', () {
+    final files = patch(
+      {'lib.dart': 'class A<T> implements I {} class B extends A with M {}'},
+      [
+        '@patch class A with First<T> {} @patch class B with First<int> {}',
+        '@patch class A with Second {} @patch class B with Second {}',
+      ],
+    );
+    expect(
+      files['lib.dart'],
+      'class A<T> with First<T>, Second implements I {} '
+      'class B extends A with M, First<int>, Second {}',
+    );
+  });
+
   test('members replace those they patch', () {
     final files = patch(
       {

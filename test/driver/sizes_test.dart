@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:dartc_compiler/driver.dart';
 import 'package:test/test.dart';
 
@@ -72,6 +74,50 @@ void main() {
     expect(named('.total').owner, isNull);
     expect(named('.print').library, Uri.parse('dart:core'));
   });
+
+  test(
+    'pointer views reach exactly their generated set of array kinds',
+    () async {
+      const kinds = {
+        'Int8': 'Int8',
+        'Uint8': 'Uint8',
+        'Int16': 'Int16',
+        'Uint16': 'Uint16',
+        'Int32': 'Int32',
+        'Uint32': 'Uint32',
+        'Int64': 'Int64',
+        'Uint64': 'Uint64',
+        'Float': 'Float32',
+        'Double': 'Float64',
+      };
+      final random = Random(116);
+      for (final count in [1, 4]) {
+        final chosen = (kinds.keys.toList()..shuffle(random)).take(count);
+        final source = [
+          "import 'dart:ffi';",
+          'void main() {',
+          for (final kind in chosen)
+            '  print(Pointer<$kind>.fromAddress(0).asTypedList(0));',
+          '}',
+        ].join('\n');
+        final directory = writeSources({'main.dart': source});
+        final sizes = await measureProgram(
+          '${directory.path}/main.dart',
+          const CompileOptions(optimizations: {}),
+        );
+        final actual = {
+          for (final f in sizes.functions)
+            if (f.owner case final owner?
+                when owner.startsWith('_External') && owner.endsWith('Array'))
+              owner,
+        };
+        final expected = {
+          for (final kind in chosen) '_External${kinds[kind]}Array',
+        };
+        expect(actual, expected, reason: 'pointer types: $chosen');
+      }
+    },
+  );
 
   test('a call on objects tells where it is and where they are made', () {
     final steps = named('.Square.area').why;
