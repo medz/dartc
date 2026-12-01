@@ -73,15 +73,16 @@ final class const Memory(
 });
 
 /// Encodes 64-bit x64 instructions, with registers given by number.
-final class X64Assembler() {
+final class X64Assembler() extends Assembler {
   static const rax = 0, rcx = 1, rdx = 2, rbx = 3, rsp = 4, rbp = 5;
   static const rsi = 6, rdi = 7, r8 = 8, r9 = 9, r10 = 10, r11 = 11;
 
   final _bytes = <int>[];
-  final relocations = <Relocation>[];
 
+  @override
   int get offset => _bytes.length;
 
+  @override
   Uint8List finish() => Uint8List.fromList(_bytes);
 
   void _byte(int value) => _bytes.add(value & 0xff);
@@ -417,9 +418,6 @@ final class X64Assembler() {
     _byte(0xe8);
     _symbol(.call32, symbol);
   }
-
-  /// Where symbols of the data of the isolate are in it, which r15 has.
-  Map<String, int> isolated = const {};
 
   /// Emits an instruction of [opcode] with [reg] and the memory at [symbol].
   void _atSymbol(int opcode, int reg, String symbol) {

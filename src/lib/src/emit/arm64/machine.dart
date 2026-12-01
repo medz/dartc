@@ -1,4 +1,5 @@
 import 'package:dartc_compiler/lir.dart';
+import 'package:dartc_compiler/native.dart';
 
 import '../allocate.dart';
 import '../machine.dart';
@@ -8,15 +9,16 @@ import 'registers.dart';
 
 const _frame = Arm64Assembler.frame, _stack = Arm64Assembler.stack;
 
-/// What ARM64 processors do for functions.
-final class Arm64Machine(final Arm64Assembler _assembler) implements Machine {
-  late final _operations = Arm64Operations(_assembler);
+/// A register that calls keep, for the block.
+const _block = 19;
 
+const _scratch = 9, _from = 10, _to = 11, _word = 12, _function = 16;
+const _saved = 16;
+
+/// What ARM64 processors do for functions.
+final class Arm64Machine(super.assembler) extends Arm64Operations {
   @override
   MachineRegisters get registers => arm64Registers;
-
-  @override
-  int get offset => _assembler.offset;
 
   @override
   void enter(
@@ -24,7 +26,7 @@ final class Arm64Machine(final Arm64Assembler _assembler) implements Machine {
     required bool checksStack,
     required void Function() onCheck,
   }) {
-    _assembler
+    assembler
       ..pushFrame()
       ..addImmediate(_frame, _stack, 0);
     if (checksStack) _checkStack(bytes, onCheck);
@@ -39,19 +41,19 @@ final class Arm64Machine(final Arm64Assembler _assembler) implements Machine {
       lowest = rightScratch;
       _frameBottom(lowest, bytes);
     }
-    _assembler
+    assembler
       ..loadSymbol(farScratch, stackLimitSymbol)
       ..cmp(lowest, farScratch)
       ..jumpIf(.lo, enough, holds: false)
       ..call(stackOverflowSymbol);
     onCheck();
-    _assembler
+    assembler
       ..breakpoint()
       ..bind(enough);
   }
 
   @override
-  void leave() => _assembler
+  void leave() => assembler
     ..addImmediate(_stack, _frame, 0)
     ..popFrame()
     ..ret();
@@ -61,9 +63,9 @@ final class Arm64Machine(final Arm64Assembler _assembler) implements Machine {
 
   void _frameBottom(int register, int bytes) {
     if (Arm64Assembler.isAddable(-bytes)) {
-      _assembler.addSigned(register, _frame, -bytes);
+      assembler.addSigned(register, _frame, -bytes);
     } else {
-      _assembler
+      assembler
         ..constant(rightScratch, bytes)
         ..subExtended(register, _frame, rightScratch);
     }
@@ -71,12 +73,11 @@ final class Arm64Machine(final Arm64Assembler _assembler) implements Machine {
 
   @override
   void copy(InRegister from, InRegister to) => from.bank == .word
-      ? _assembler.mov(to.number, from.number)
-      : _assembler.fmov(to.number, from.number);
+      ? assembler.mov(to.number, from.number)
+      : assembler.fmov(to.number, from.number);
 
   @override
-  void constant(int register, int value) =>
-      _assembler.constant(register, value);
+  void constant(int register, int value) => assembler.constant(register, value);
 
   @override
   bool takesImmediate(IntOp op, int value) => switch (op) {
@@ -101,14 +102,14 @@ final class Arm64Machine(final Arm64Assembler _assembler) implements Machine {
     final number = register.number, float = register.bank == .float;
     if (offset <= Arm64Assembler.maxOffset) {
       store
-          ? _assembler.store(number, base, offset, float: float)
-          : _assembler.load(number, base, offset, float: float);
+          ? assembler.store(number, base, offset, float: float)
+          : assembler.load(number, base, offset, float: float);
       return;
     }
-    _assembler.constant(farScratch, offset);
+    assembler.constant(farScratch, offset);
     store
-        ? _assembler.storeIndexed(number, base, farScratch, float: float)
-        : _assembler.loadIndexed(number, base, farScratch, float: float);
+        ? assembler.storeIndexed(number, base, farScratch, float: float)
+        : assembler.loadIndexed(number, base, farScratch, float: float);
   }
 
   @override
@@ -127,30 +128,30 @@ final class Arm64Machine(final Arm64Assembler _assembler) implements Machine {
       }
       final other = next!.number, float = bank == .float;
       store
-          ? _assembler.storePair(number, other, _stack, at, float: float)
-          : _assembler.loadPair(number, other, _stack, at, float: float);
+          ? assembler.storePair(number, other, _stack, at, float: float)
+          : assembler.loadPair(number, other, _stack, at, float: float);
       i++;
     }
   }
 
   @override
-  void call(String symbol, LirSignature signature) => _assembler.call(symbol);
+  void call(String symbol, LirSignature signature) => assembler.call(symbol);
 
   @override
-  void callRegister(int register) => _assembler.callRegister(register);
+  void callRegister(int register) => assembler.callRegister(register);
 
   @override
   void enterIsolate({bool fromArgument = false}) {
-    if (_assembler.isolated.isEmpty) return;
+    if (assembler.isolated.isEmpty) return;
     if (fromArgument) {
-      _assembler.load(arm64Registers.isolate, 0, 0);
+      assembler.load(arm64Registers.isolate, 0, 0);
     } else {
-      _assembler.address(arm64Registers.isolate, isolateSymbol);
+      assembler.address(arm64Registers.isolate, isolateSymbol);
     }
   }
 
   @override
-  void resume() => _assembler
+  void resume() => assembler
     ..mov(_frame, arm64Registers.resumedFrame)
     ..jumpRegister(arm64Registers.callee);
 
@@ -158,17 +159,17 @@ final class Arm64Machine(final Arm64Assembler _assembler) implements Machine {
   Label label() => Label();
 
   @override
-  void bind(covariant Label label) => _assembler.bind(label);
+  void bind(covariant Label label) => assembler.bind(label);
 
   @override
-  void jump(covariant Label label) => _assembler.jump(label);
+  void jump(covariant Label label) => assembler.jump(label);
 
   @override
   void jumpIfZero(
     int register,
     covariant Label label, {
     required bool isZero,
-  }) => _assembler.jumpIfZero(register, label, isZero: isZero);
+  }) => assembler.jumpIfZero(register, label, isZero: isZero);
 
   @override
   void jumpIf(
@@ -178,42 +179,160 @@ final class Arm64Machine(final Arm64Assembler _assembler) implements Machine {
     required bool holds,
     int? immediate,
   }) {
-    final condition = _operations.compare(comparison, operands, immediate);
-    _assembler.jumpIf(condition, label, holds: holds);
+    final condition = compare(comparison, operands, immediate);
+    assembler.jumpIf(condition, label, holds: holds);
   }
 
   @override
-  void breakpoint() => _assembler.breakpoint();
+  void breakpoint() => assembler.breakpoint();
 
+  /// Emits the function that makes the call which a block describes.
+  ///
+  /// It keeps the frame of the call before 8 bytes below its own, where the
+  /// collector finds it.
   @override
-  void operation(
-    LirInstruction instruction,
-    int result,
-    List<int> operands, {
-    int? immediate,
-    bool isScaled = false,
-  }) => switch (instruction) {
-    IntBinary(:final op) when immediate != null => _operations.immediate(
-      op,
-      result,
-      operands.single,
-      immediate,
-    ),
-    Compare() => _operations.setComparison(
-      instruction,
-      result,
-      operands,
-      immediate,
-    ),
-    _ => _operations.emit(instruction, result, operands, isScaled: isScaled),
-  };
+  void emitNativeCall() {
+    const frame = Arm64Assembler.frame, stack = Arm64Assembler.stack;
+    assembler
+      ..pushFrame()
+      ..addImmediate(frame, stack, 0)
+      ..addSigned(stack, frame, -_saved)
+      ..store(_block, stack, 0)
+      ..mov(_block, 0)
+      ..address(_scratch, nativeFrameSymbol)
+      ..load(_word, _scratch, 0)
+      ..store(_word, stack, 8)
+      ..store(frame, _scratch, 0);
+    _copyStack();
+    for (var i = 0; i < 8; i++) {
+      assembler
+        ..load(i, _block, CallBlock.words + i * 8)
+        ..load(i, _block, CallBlock.floats + i * 8, float: true);
+    }
+    assembler
+      ..load(8, _block, CallBlock.resultAddress)
+      ..load(_function, _block, CallBlock.target)
+      ..callRegister(_function);
+    for (var i = 0; i < 2; i++) {
+      assembler.store(i, _block, CallBlock.resultWords + i * 8);
+    }
+    for (var i = 0; i < 4; i++) {
+      assembler.store(i, _block, CallBlock.resultFloats + i * 8, float: true);
+    }
+    assembler
+      // Back below the frame, where that of the call before is.
+      ..addSigned(stack, frame, -_saved)
+      ..load(_word, stack, 8)
+      ..address(_scratch, nativeFrameSymbol)
+      ..store(_word, _scratch, 0)
+      ..load(_block, stack, 0)
+      ..addImmediate(stack, frame, 0)
+      ..popFrame()
+      ..ret();
+  }
 
+  /// Copies what is passed on the stack.
+  void _copyStack() {
+    const stack = Arm64Assembler.stack, bytes = 13;
+    final loop = Label(), done = Label();
+    assembler
+      ..load(bytes, _block, CallBlock.stackBytes)
+      ..subExtended(stack, stack, bytes)
+      ..addImmediate(_to, stack, 0)
+      ..addImmediate(_from, _block, CallBlock.stack)
+      ..constant(_scratch, 8)
+      ..bind(loop)
+      ..jumpIfZero(bytes, done)
+      ..load(_word, _from, 0)
+      ..store(_word, _to, 0)
+      ..addImmediate(_from, _from, 8)
+      ..addImmediate(_to, _to, 8)
+      ..sub(bytes, bytes, _scratch)
+      ..jump(loop)
+      ..bind(done);
+  }
+
+  /// Emits the functions of C that programs can make.
   @override
-  void store(
-    Store store,
-    int base,
-    int? index,
-    int value, {
-    bool isScaled = false,
-  }) => _operations.store(store, base, index, value, isScaled: isScaled);
+  void emitCallbacks() {
+    const frame = Arm64Assembler.frame, stack = Arm64Assembler.stack;
+    const number = 16;
+    final common = Label();
+    for (var i = 0; i < Callbacks.count; i++) {
+      assembler
+        ..movz(number, i, 0)
+        ..jump(common);
+    }
+    assembler.bind(common);
+    _enterBlock();
+    assembler
+      ..mov(0, number)
+      ..addImmediate(1, stack, 0)
+      // Above the saved frame and return addresses.
+      ..addImmediate(2, frame, 16)
+      ..call(callbackEntrySymbol);
+    _leaveBlock();
+  }
+
+  /// Emits a function of C whose work [target] does.
+  @override
+  void emitExport(String target) {
+    const frame = Arm64Assembler.frame, stack = Arm64Assembler.stack;
+    _enterBlock();
+    assembler
+      ..addImmediate(0, stack, 0)
+      ..addImmediate(1, frame, 16)
+      ..call(target);
+    _leaveBlock();
+  }
+
+  /// Makes a frame with the block of a call, which has what is in registers.
+  void _enterBlock() {
+    const frame = Arm64Assembler.frame, stack = Arm64Assembler.stack;
+    assembler
+      ..pushFrame()
+      ..addImmediate(frame, stack, 0)
+      ..addSigned(stack, frame, -CallBlock.stack);
+    for (var i = 0; i < 8; i++) {
+      assembler
+        ..store(i, stack, CallBlock.words + i * 8)
+        ..store(i, stack, CallBlock.floats + i * 8, float: true);
+    }
+    assembler.store(8, stack, CallBlock.resultAddress);
+  }
+
+  /// Returns with the results that the block has.
+  void _leaveBlock() {
+    const frame = Arm64Assembler.frame, stack = Arm64Assembler.stack;
+    for (var i = 0; i < 2; i++) {
+      assembler.load(i, stack, CallBlock.resultWords + i * 8);
+    }
+    for (var i = 0; i < 4; i++) {
+      assembler.load(i, stack, CallBlock.resultFloats + i * 8, float: true);
+    }
+    assembler
+      ..addImmediate(stack, frame, 0)
+      ..popFrame()
+      ..ret();
+  }
+
+  /// Emits what Linux starts, where the stack has the program's arguments. It
+  /// runs [main].
+  @override
+  void emitLinuxEntry(String main) {
+    const frame = Arm64Assembler.frame, stack = Arm64Assembler.stack;
+    const atEnd = 5, stackEnd = 6;
+    assembler
+      ..constant(frame, 0)
+      ..constant(30, 0)
+      ..mov(atEnd, 0)
+      ..address(0, main)
+      ..load(1, stack, 0)
+      ..addImmediate(2, stack, 8)
+      ..constant(3, 0)
+      ..constant(4, 0)
+      ..addImmediate(stackEnd, stack, 0)
+      ..call(linuxMainSymbol)
+      ..breakpoint();
+  }
 }

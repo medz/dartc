@@ -1,7 +1,24 @@
+import 'dart:typed_data';
+
 import 'package:dartc_compiler/lir.dart';
 
 import 'allocate.dart';
+import 'code.dart';
 import 'selection.dart';
+
+/// What runs a program on Linux, given its function and what it starts with.
+const linuxMainSymbol = '__libc_start_main';
+
+/// Machine instructions and the symbols whose addresses they use.
+abstract class Assembler() {
+  final relocations = <Relocation>[];
+
+  /// Offsets from the isolate register (x28 on ARM64, r15 on x64).
+  Map<String, int> isolated = const {};
+
+  int get offset;
+  Uint8List finish();
+}
 
 /// A branch destination inside the code being assembled.
 abstract interface class CodeLabel();
@@ -84,11 +101,25 @@ const littleFrame = 4096;
 ///
 /// From the stack pointer up, a frame holds outgoing arguments, spilled values,
 /// preserved registers and the saved frame and return addresses.
-abstract interface class Machine() implements Abilities {
+abstract class Machine() implements Abilities {
+  Assembler get assembler;
+
   MachineRegisters get registers;
 
   /// Where the next instruction will be.
-  int get offset;
+  int get offset => assembler.offset;
+
+  /// The function that makes the call which a block describes.
+  void emitNativeCall();
+
+  /// The functions of C that programs can make.
+  void emitCallbacks();
+
+  /// A function of C whose work [target] does.
+  void emitExport(String target);
+
+  /// What Linux starts, which runs [main].
+  void emitLinuxEntry(String main);
 
   /// Makes a frame of [bytes], after calling a function that throws unless the
   /// stack has so many left if it [checksStack], or a little less. Calls

@@ -1,4 +1,5 @@
 import 'package:dartc_compiler/lir.dart';
+import 'package:dartc_compiler/native.dart';
 
 import '../allocate.dart';
 import '../machine.dart';
@@ -6,21 +7,27 @@ import 'assembler.dart';
 import 'operations.dart';
 import 'registers.dart';
 
-const _rax = X64Assembler.rax, _rsp = X64Assembler.rsp;
-const _rbp = X64Assembler.rbp;
+const _rax = X64Assembler.rax, _rcx = X64Assembler.rcx;
+const _rdx = X64Assembler.rdx, _rsp = X64Assembler.rsp;
+const _rbp = X64Assembler.rbp, _rdi = X64Assembler.rdi;
+const _rsi = X64Assembler.rsi, _r9 = X64Assembler.r9;
+const _r10 = X64Assembler.r10, _r11 = X64Assembler.r11;
+
+/// A register that calls keep, for the block.
+const _block = X64Assembler.rbx;
+
+final List<int> _words = x64Registers.arguments[RegisterBank.word]!;
+final List<int> _floats = x64Registers.arguments[RegisterBank.float]!;
+const _resultWords = [_rax, _rdx], _resultFloats = [0, 1];
+
+Memory _inBlock(int base, int place, int index) =>
+    Memory(base, offset: place + index * 8);
 
 /// What x64 processors do for functions, some of which are [_externals].
-final class X64Machine(
-  final X64Assembler _assembler,
-  final Set<String> _externals,
-) implements Machine {
-  late final _operations = X64Operations(_assembler);
-
+final class X64Machine(super.assembler, final Set<String> _externals)
+    extends X64Operations {
   @override
   MachineRegisters get registers => x64Registers;
-
-  @override
-  int get offset => _assembler.offset;
 
   @override
   void enter(
@@ -28,41 +35,40 @@ final class X64Machine(
     required bool checksStack,
     required void Function() onCheck,
   }) {
-    _assembler
+    assembler
       ..push(_rbp)
       ..mov(_rbp, _rsp);
     if (checksStack) {
       final enough = Label();
-      _assembler
+      assembler
         ..lea(rightScratch, Memory(_rbp, offset: -bytes))
         ..cmpSymbol(rightScratch, stackLimitSymbol)
         ..jumpIf(.aboveOrEqual, enough)
         ..call(stackOverflowSymbol);
       onCheck();
-      _assembler
+      assembler
         ..breakpoint()
         ..bind(enough);
     }
-    if (bytes > 0) _assembler.subStack(bytes);
+    if (bytes > 0) assembler.subStack(bytes);
   }
 
   @override
-  void leave() => _assembler
+  void leave() => assembler
     ..leave()
     ..ret();
 
   @override
   void restoreStack(int bytes) =>
-      _assembler.lea(_rsp, Memory(_rbp, offset: -bytes));
+      assembler.lea(_rsp, Memory(_rbp, offset: -bytes));
 
   @override
   void copy(InRegister from, InRegister to) => from.bank == .word
-      ? _assembler.mov(to.number, from.number)
-      : _assembler.fmov(to.number, from.number);
+      ? assembler.mov(to.number, from.number)
+      : assembler.fmov(to.number, from.number);
 
   @override
-  void constant(int register, int value) =>
-      _assembler.constant(register, value);
+  void constant(int register, int value) => assembler.constant(register, value);
 
   @override
   bool takesImmediate(IntOp op, int value) => switch (op) {
@@ -89,8 +95,8 @@ final class X64Machine(
     final at = Memory(fromFrame ? _rbp : _rsp, offset: offset);
     final float = register.bank == .float;
     store
-        ? _assembler.store(register.number, at, float: float)
-        : _assembler.load(register.number, at, float: float);
+        ? assembler.store(register.number, at, float: float)
+        : assembler.load(register.number, at, float: float);
   }
 
   @override
@@ -109,26 +115,26 @@ final class X64Machine(
     // Functions with variable arguments are told how many are doubles.
     if (_externals.contains(symbol)) {
       final floats = signature.parameters.where((type) => type == .f64).length;
-      _assembler.constant(_rax, floats);
+      assembler.constant(_rax, floats);
     }
-    _assembler.call(symbol);
+    assembler.call(symbol);
   }
 
   @override
-  void callRegister(int register) => _assembler.unary(.call, register);
+  void callRegister(int register) => assembler.unary(.call, register);
 
   @override
   void enterIsolate({bool fromArgument = false}) {
-    if (_assembler.isolated.isEmpty) return;
+    if (assembler.isolated.isEmpty) return;
     if (fromArgument) {
-      _assembler.load(x64Registers.isolate, Memory(X64Assembler.rdi));
+      assembler.load(x64Registers.isolate, Memory(X64Assembler.rdi));
     } else {
-      _assembler.address(x64Registers.isolate, isolateSymbol);
+      assembler.address(x64Registers.isolate, isolateSymbol);
     }
   }
 
   @override
-  void resume() => _assembler
+  void resume() => assembler
     ..mov(_rbp, x64Registers.resumedFrame)
     ..unary(.jmp, x64Registers.callee);
 
@@ -136,64 +142,172 @@ final class X64Machine(
   Label label() => Label();
 
   @override
-  void bind(covariant Label label) => _assembler.bind(label);
+  void bind(covariant Label label) => assembler.bind(label);
 
   @override
-  void jump(covariant Label label) => _assembler.jump(label);
+  void jump(covariant Label label) => assembler.jump(label);
 
   @override
   void jumpIfZero(
     int register,
     covariant Label label, {
     required bool isZero,
-  }) => _assembler
+  }) => assembler
     ..binary(.test, register, register)
     ..jumpIf(isZero ? .equal : .notEqual, label);
 
   @override
-  void jumpIf(
-    Compare comparison,
-    List<int> operands,
-    covariant Label label, {
-    required bool holds,
-    int? immediate,
-  }) => _operations.jumpIf(
-    comparison,
-    operands,
-    label,
-    holds: holds,
-    immediate: immediate,
-  );
+  void breakpoint() => assembler.breakpoint();
 
+  /// Emits the function that makes the call which a block describes.
+  ///
+  /// It keeps the frame of the call before 8 bytes below its own, where the
+  /// collector finds it.
   @override
-  void breakpoint() => _assembler.breakpoint();
+  void emitNativeCall() {
+    const kept = Memory(_rbp, offset: -16), before = Memory(_rbp, offset: -8);
+    assembler
+      ..push(_rbp)
+      ..mov(_rbp, _rsp)
+      ..subStack(16)
+      ..store(_block, kept)
+      ..mov(_block, _rdi)
+      ..loadSymbol(_r10, nativeFrameSymbol)
+      ..store(_r10, before)
+      ..storeSymbol(_rbp, nativeFrameSymbol);
+    _copyStack();
+    for (final (i, register) in _words.indexed) {
+      assembler.load(register, _inBlock(_block, CallBlock.words, i));
+    }
+    for (final (i, register) in _floats.indexed) {
+      final from = _inBlock(_block, CallBlock.floats, i);
+      assembler.load(register, from, float: true);
+    }
+    assembler
+      ..load(_r11, const Memory(_block, offset: CallBlock.target))
+      // How many doubles there may be, for variable arguments.
+      ..constant(_rax, _floats.length)
+      ..unary(.call, _r11);
+    for (final (i, register) in _resultWords.indexed) {
+      assembler.store(register, _inBlock(_block, CallBlock.resultWords, i));
+    }
+    for (final (i, register) in _resultFloats.indexed) {
+      final to = _inBlock(_block, CallBlock.resultFloats, i);
+      assembler.store(register, to, float: true);
+    }
+    assembler
+      ..load(_r10, before)
+      ..storeSymbol(_r10, nativeFrameSymbol)
+      ..load(_block, kept)
+      ..leave()
+      ..ret();
+  }
 
-  @override
-  void operation(
-    LirInstruction instruction,
-    int result,
-    List<int> operands, {
-    int? immediate,
-    bool isScaled = false,
-  }) => switch (instruction) {
-    IntBinary(:final op) when immediate != null => _operations.immediate(
-      op,
-      result,
-      operands.single,
-      immediate,
-    ),
-    Compare(left: LirValue(type: .i64), :final relation)
-        when immediate != null =>
-      _operations.setComparison(relation, result, operands.single, immediate),
-    _ => _operations.emit(instruction, result, operands, isScaled: isScaled),
-  };
+  /// Copies what is passed on the stack.
+  void _copyStack() {
+    const bytes = _rcx, word = _r10;
+    final loop = Label(), done = Label();
+    assembler
+      ..load(bytes, const Memory(_block, offset: CallBlock.stackBytes))
+      ..binary(.sub, _rsp, bytes)
+      ..bind(loop)
+      ..binary(.test, bytes, bytes)
+      ..jumpIf(.equal, done)
+      ..load(
+        word,
+        const Memory(_block, offset: CallBlock.stack - 8, index: bytes),
+      )
+      ..store(word, const Memory(_rsp, offset: -8, index: bytes))
+      ..lea(bytes, const Memory(bytes, offset: -8))
+      ..jump(loop)
+      ..bind(done);
+  }
 
+  /// Emits the functions of C that programs can make.
   @override
-  void store(
-    Store store,
-    int base,
-    int? index,
-    int value, {
-    bool isScaled = false,
-  }) => _operations.store(store, base, index, value, isScaled: isScaled);
+  void emitCallbacks() {
+    const number = _rax;
+    final common = Label();
+    for (var i = 0; i < Callbacks.count; i++) {
+      final start = assembler.offset;
+      assembler.callLabel(common);
+      while (assembler.offset < start + Callbacks.entryBytes) {
+        assembler.nop();
+      }
+    }
+    // Where the call would return to tells which one it is.
+    assembler
+      ..bind(common)
+      ..pop(number)
+      ..address(_r11, callbacksSymbol)
+      ..binary(.sub, number, _r11)
+      ..shiftImmediate(.shr, number, 3);
+    _enterBlock();
+    assembler
+      ..mov(_rdi, number)
+      ..mov(_rsi, _rsp)
+      // Above the saved frame and return addresses.
+      ..lea(_rdx, const Memory(_rbp, offset: 16))
+      ..call(callbackEntrySymbol);
+    _leaveBlock();
+  }
+
+  /// Emits a function of C whose work [target] does.
+  @override
+  void emitExport(String target) {
+    _enterBlock();
+    assembler
+      ..mov(_rdi, _rsp)
+      ..lea(_rsi, const Memory(_rbp, offset: 16))
+      ..call(target);
+    _leaveBlock();
+  }
+
+  /// Makes a frame with the block of a call, which has what is in registers.
+  void _enterBlock() {
+    assembler
+      ..push(_rbp)
+      ..mov(_rbp, _rsp)
+      ..subStack(CallBlock.stack);
+    for (final (i, register) in _words.indexed) {
+      assembler.store(register, _inBlock(_rsp, CallBlock.words, i));
+    }
+    for (final (i, register) in _floats.indexed) {
+      final to = _inBlock(_rsp, CallBlock.floats, i);
+      assembler.store(register, to, float: true);
+    }
+  }
+
+  /// Returns with the results that the block has.
+  void _leaveBlock() {
+    for (final (i, register) in _resultWords.indexed) {
+      assembler.load(register, _inBlock(_rsp, CallBlock.resultWords, i));
+    }
+    for (final (i, register) in _resultFloats.indexed) {
+      final from = _inBlock(_rsp, CallBlock.resultFloats, i);
+      assembler.load(register, from, float: true);
+    }
+    assembler
+      ..leave()
+      ..ret();
+  }
+
+  /// Emits what Linux starts, where the stack has the program's arguments. It
+  /// runs [main].
+  @override
+  void emitLinuxEntry(String main) => assembler
+    ..constant(_rbp, 0)
+    ..mov(_r9, _rdx)
+    ..load(_rsi, const Memory(_rsp))
+    ..lea(_rdx, const Memory(_rsp, offset: 8))
+    ..mov(_rax, _rsp)
+    ..alignStack()
+    ..push(_rax)
+    // The last argument, where the stack ends.
+    ..push(_rax)
+    ..address(_rdi, main)
+    ..constant(_rcx, 0)
+    ..constant(X64Assembler.r8, 0)
+    ..call(linuxMainSymbol)
+    ..breakpoint();
 }

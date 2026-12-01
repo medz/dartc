@@ -3,14 +3,16 @@ import 'dart:typed_data';
 import 'package:dartc_compiler/lir.dart';
 import 'package:dartc_compiler/native.dart';
 
-import 'arm64/backend.dart';
-import 'backend.dart';
+import 'arm64/assembler.dart';
+import 'arm64/machine.dart';
 import 'code.dart';
 import 'function.dart';
+import 'machine.dart';
 import 'places.dart';
 import 'stack_maps.dart';
 import 'support.dart';
-import 'x64/backend.dart';
+import 'x64/assembler.dart';
+import 'x64/machine.dart';
 
 /// What Linux starts in programs.
 const linuxEntrySymbol = '.linuxEntry';
@@ -30,13 +32,12 @@ EmittedCode emitCode(
   verifyModule(module);
   checkSupported(module);
   final externals = {for (final external in module.externals) external.name};
-  final backend = switch (target.architecture) {
-    .arm64 => Arm64Backend(),
-    .x64 => X64Backend(Set.of(externals)),
+  final machine = switch (target.architecture) {
+    .arm64 => Arm64Machine(Arm64Assembler()),
+    .x64 => X64Machine(X64Assembler(), Set.of(externals)),
   };
   final isolate = _isolateData(module);
-  backend.isolated = isolate.offsets;
-  final machine = backend.machine;
+  machine.assembler.isolated = isolate.offsets;
   final functions = <String, int>{textSymbol: 0};
   final maps = <StackMap>[], targets = <ThrowTarget>[];
   final places = <(int, LirPlace)>[];
@@ -49,26 +50,26 @@ EmittedCode emitCode(
   }
   if (functions.containsKey(callbackEntrySymbol)) {
     functions[callbacksSymbol] = machine.offset;
-    backend.emitCallbacks();
+    machine.emitCallbacks();
   }
   for (final MapEntry(key: symbol, value: target) in module.entries.entries) {
     functions[symbol] = machine.offset;
-    backend.emitExport(target);
+    machine.emitExport(target);
   }
   for (final MapEntry(key: name, value: target) in module.exports.entries) {
     functions[_exported(name)] = machine.offset;
-    backend.emitExport(target);
+    machine.emitExport(target);
   }
   if (entry != null && target.system == .linux) {
     functions[linuxEntrySymbol] = machine.offset;
-    backend.emitLinuxEntry(entry);
+    machine.emitLinuxEntry(entry);
     externals.add(linuxMainSymbol);
   }
   if (externals.remove(callNativeSymbol)) {
     functions[callNativeSymbol] = machine.offset;
-    backend.emitNativeCall();
+    machine.emitNativeCall();
   }
-  final text = backend.finish();
+  final text = machine.assembler.finish();
   final data = {
     ..._constants(module),
     if (_uses(module, stackMapSymbol)) stackMapSymbol: encodeStackMaps(maps),
@@ -83,7 +84,7 @@ EmittedCode emitCode(
   return EmittedCode(
     text,
     functions,
-    backend.relocations,
+    machine.assembler.relocations,
     externals: externals,
     data: data,
     tables: tables,
