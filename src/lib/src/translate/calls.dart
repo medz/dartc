@@ -189,7 +189,7 @@ final class CallTranslator(
         element is TopLevelFunctionElement || element is MethodElement;
     if (!isFunction) _unsupported(node, describe(node));
     element as ExecutableElement;
-    if (_scope.operationOf(element) case final name?) {
+    if (OperationTranslator.nameOf(element, node) case final name?) {
       return _operations.call(node, name);
     }
     if (NativeTypes.isFfi(element)) {

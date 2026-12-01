@@ -22,17 +22,6 @@ final class RuntimeLinks(
   static bool isRuntime(LibraryElement library) =>
       '${library.uri}'.startsWith('dart:_heap');
 
-  /// What the runtime calls the operation that calling [element] stands for.
-  static String? operationOf(ExecutableElement element) =>
-      switch ('${element.library.uri}') {
-        'dart:_heap/machine.dart' ||
-        'dart:_heap/objects.dart' => element.displayName,
-        // The official sources use this for what they know.
-        'dart:_internal' when element.displayName == 'unsafeCast' =>
-          element.displayName,
-        _ => null,
-      };
-
   /// What the runtime calls what [element] does, if it asks the environment.
   static String? environmentFunction(ConstructorElement element) {
     final name = element.name!, owner = element.enclosingElement;

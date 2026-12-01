@@ -36,10 +36,6 @@ abstract interface class ProgramScope() {
   /// A top-level or static function, or null if the SDK declares it.
   HirFunction? functionOf(ExecutableElement element);
 
-  /// What the runtime's source calls the operation that calling [element]
-  /// stands for, if it is one.
-  String? operationOf(ExecutableElement element);
-
   /// Whether the program checks assertions.
   bool get checksAssertions;
 
