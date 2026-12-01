@@ -151,14 +151,15 @@ final class _Encoder {
         final address = target == null ? 0 : addressOf(target);
         store64(_buffer + at, _isKept(address) ? _reference(address) : 0);
       }
-      store64(_buffer, _objects.length);
+      final count = _objects.length;
+      store64(_buffer, _transferred.isEmpty ? count : ~count);
       store64(_buffer + 8, root);
     } on Object {
       _free(_buffer);
       rethrow;
     }
     for (final bytes in _transferred) {
-      bytes._isGone = true;
+      bytes._take();
     }
     // What is copied is found through addresses only.
     reachabilityFence(message);
@@ -232,6 +233,13 @@ final class _Encoder {
   }
 
   void _write(int address) {
+    if (objectAt(address) case _TransferableTypedDataImpl bytes) {
+      final at = _reserve(24);
+      store64(_buffer + at, -16);
+      store64(_buffer + at + 8, bytes._address);
+      store64(_buffer + at + 16, bytes._length);
+      return;
+    }
     final record = _recordOf(address), size = _sizeOf(address, record);
     final start = _reserve(8 + (size + 7 & ~7)) + 8;
     store64(_buffer + start - 8, size);
@@ -254,22 +262,50 @@ final class _Encoder {
 
 int _encode(Object? message) => _Encoder().encode(message);
 
-void _freeCopy(int data) =>
-    data & _fromC != 0 ? _freeFromC(data - _fromC) : _free(data);
+/// A negative count marks a message with native buffers. A record with a
+/// negative size owns its buffer until the receiving isolate takes it.
+void _freeCopy(int data) {
+  if (data & _fromC != 0) return _freeFromC(data - _fromC);
+  final count = load64(data);
+  if (count < 0) {
+    var at = data + 16;
+    for (var i = 0; i < ~count; i++) {
+      final size = load64(at);
+      if (size < 0) _free(load64(at + 8));
+      at += 8 + (size.abs() + 7 & ~7);
+    }
+  }
+  _free(data);
+}
 
 /// Makes objects of the copy [data], and frees it if it [frees].
 Object? _decode(int data, {bool frees = true}) {
   // Only messages come from C.
   if (data & _fromC != 0) return _decodeFromC(data - _fromC);
-  final count = load64(data);
+  try {
+    return _decodeObjects(data);
+  } finally {
+    if (frees) _freeCopy(data);
+  }
+}
+
+Object? _decodeObjects(int data) {
+  final header = load64(data), count = header < 0 ? ~header : header;
   final objects = List<Object?>.filled(count, null);
   final starts = List<int>.filled(count, 0);
   var at = data + 16;
   for (var i = 0; i < count; i++) {
     final size = load64(at);
-    starts[i] = at + 8;
-    objects[i] = objectAt(_make(at + 8, size));
-    at += 8 + (size + 7 & ~7);
+    if (size < 0) {
+      final bytes = _TransferableTypedDataImpl(load64(at + 8), load64(at + 16));
+      store64(at + 8, 0);
+      objects[i] = bytes;
+      bytes._countBytes();
+    } else {
+      starts[i] = at + 8;
+      objects[i] = objectAt(_make(at + 8, size));
+    }
+    at += 8 + (size.abs() + 7 & ~7);
   }
   Object? resolve(int value) => value & _tagBits == _tag
       ? objects[value >> 3]
@@ -277,10 +313,9 @@ Object? _decode(int data, {bool frees = true}) {
       ? null
       : objectAt(value);
   for (var i = 0; i < count; i++) {
-    _connect(addressOf(objects[i]!), starts[i], resolve);
+    if (starts[i] != 0) _connect(addressOf(objects[i]!), starts[i], resolve);
   }
   final root = resolve(load64(data + 8));
-  if (frees) _freeCopy(data);
   for (var i = 0; i < count; i++) {
     adoptCopy(objects[i]!);
   }

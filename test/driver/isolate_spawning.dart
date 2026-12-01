@@ -235,6 +235,45 @@ void main() async {
   try { TransferableTypedData.fromList([null as dynamic]); } catch (e) { print(e.runtimeType); }
 }
 ''',
+  'transferring bytes commits every alias together': r'''
+import 'dart:isolate';
+import 'dart:typed_data';
+
+bool refused(void Function() action) {
+  try {
+    action();
+    return false;
+  } on ArgumentError {
+    return true;
+  }
+}
+
+Future<void> main() async {
+  for (var depth = 0; depth < 3; depth++) {
+    for (final invalidFirst in [false, true]) {
+      final port = ReceivePort();
+      final owner = TransferableTypedData.fromList([Uint8List(1)..[0] = depth]);
+      var graph = <Object?>[owner, owner];
+      for (var i = 0; i < depth; i++) {
+        graph = [graph];
+      }
+      final invalid = invalidFirst ? [port, graph] : [graph, port];
+      if (!refused(() => port.sendPort.send(invalid))) throw StateError('accepted');
+      port.sendPort.send(graph);
+      if (!refused(owner.materialize)) throw StateError('sender kept bytes');
+      var received = await port.first as List;
+      for (var i = 0; i < depth; i++) {
+        received = received.single as List;
+      }
+      final first = received.first as TransferableTypedData;
+      final last = received.last as TransferableTypedData;
+      if (!identical(first, last) || first.materialize().asUint8List().single != depth ||
+          !refused(last.materialize)) throw StateError('ownership changed in transit');
+    }
+  }
+  print('ok');
+}
+''',
   'transferring bytes between isolates': r'''
 import 'dart:isolate';
 import 'dart:typed_data';
