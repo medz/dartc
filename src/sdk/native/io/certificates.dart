@@ -1,29 +1,42 @@
 // Certificates and keys: PEM, the parts of DER that are told, and SHA-1, the
 // same on all systems.
 
-/// The DER of each block of [label]s in the PEM [text], or of [text] itself
-/// if it is not PEM.
-List<Uint8List> _derBlocks(List<int> text, List<String> labels) {
+/// The certificates in PEM, PKCS #12 or DER. Only the first certificate of a
+/// local identity can have the OpenSSL TRUSTED CERTIFICATE label.
+List<Uint8List> _derBlocks(
+  List<int> text,
+  String? password, {
+  bool identity = false,
+}) {
   final string = latin1.decode(text, allowInvalid: true);
-  if (!string.contains('-----BEGIN ')) return [Uint8List.fromList(text)];
+  if (!string.contains('-----BEGIN ')) {
+    final bytes = Uint8List.fromList(text);
+    return _pkcs12(bytes, password)?.certificates ??
+        [_certificateBytes(bytes, false)];
+  }
   final found = <Uint8List>[];
   final block = RegExp(r'-----BEGIN ([A-Z0-9 ]+)-----([^-]*)-----END \1-----');
   for (final match in block.allMatches(string)) {
-    // Its limits of trust would be lost.
-    if (match[1] == 'TRUSTED CERTIFICATE') {
-      throw const TlsException('Trusted certificates are not supported yet');
-    }
-    if (!labels.contains(match[1])) continue;
-    found.add(base64.decode(match[2]!.replaceAll(RegExp(r'\s'), '')));
+    final auxiliary =
+        identity && found.isEmpty && match[1] == 'TRUSTED CERTIFICATE';
+    if (!auxiliary && match[1] != 'CERTIFICATE') continue;
+    final bytes = base64.decode(match[2]!.replaceAll(RegExp(r'\s'), ''));
+    found.add(_certificateBytes(bytes, auxiliary));
   }
-  if (found.isEmpty) {
-    throw const TlsException('Failure in parsing a certificate or key');
-  }
+  if (found.isEmpty)
+    throw const TlsException('Failure in parsing a certificate');
   return found;
 }
 
-const _certificateLabels = ['CERTIFICATE'];
-const _keyLabels = ['PRIVATE KEY', 'RSA PRIVATE KEY', 'EC PRIVATE KEY'];
+Uint8List _certificateBytes(Uint8List der, bool auxiliary) {
+  final certificate = _Engine._certificateOf(der, auxiliary: auxiliary);
+  // The certificate sent to the peer never includes local auxiliary data.
+  final bytes = auxiliary
+      ? _Engine._derOf(certificate, _writeCertificate)
+      : der;
+  _freeCertificate(certificate);
+  return bytes;
+}
 
 /// A part of DER: its tag and where its content is in [bytes].
 final class _Der {
@@ -158,19 +171,6 @@ final class _Certificate implements X509Certificate {
   DateTime get endValidity => _time(_fields[3].parts[1]);
 }
 
-/// The RSA key in [key], which can be PKCS #8, as PKCS #1, or null if it is
-/// of another kind.
-Uint8List? _rsaKey(Uint8List key) {
-  final parts = _Der.at(key, 0).parts;
-  // PKCS #1 starts with a version and the modulus.
-  if (parts.length > 3 && parts[1].tag == 0x02) return key;
-  // PKCS #8 has the algorithm next, where SEC 1 has the key.
-  if (parts[1].tag != 0x30) return null;
-  const rsa = '1.2.840.113549.1.1.1';
-  final algorithm = parts[1].parts[0].content;
-  return _objectId(algorithm) == rsa ? parts[2].content : null;
-}
-
 Uint8List _sha1(Uint8List data) {
   final length = data.length, padded = ((length + 8) ~/ 64 + 1) * 64;
   final message = Uint8List(padded)
@@ -231,7 +231,7 @@ Uint8List _sha1(Uint8List data) {
 /// this side, and what it does with protocols and versions.
 final class _Context implements SecurityContext {
   final bool trustsRoots;
-  final List<Uint8List> trusted = [], chain = [];
+  final List<Uint8List> trusted = [], chain = [], authorities = [];
   Uint8List? key;
   Uint8List? serverProtocols, clientProtocols;
   bool allowLegacyUnsafeRenegotiation = false;
@@ -247,23 +247,20 @@ final class _Context implements SecurityContext {
       usePrivateKeyBytes(_bytes(file), password: password);
 
   void usePrivateKeyBytes(List<int> keyBytes, {String? password}) {
-    if (password != null) {
-      throw const TlsException('Keys with passwords are not supported yet');
-    }
-    key = _derBlocks(keyBytes, _keyLabels).first;
+    key = _privateKeyBytes(Uint8List.fromList(keyBytes), password);
   }
 
   void setTrustedCertificates(String file, {String? password}) =>
       setTrustedCertificatesBytes(_bytes(file), password: password);
 
   void setTrustedCertificatesBytes(List<int> certBytes, {String? password}) =>
-      trusted.addAll(_derBlocks(certBytes, _certificateLabels));
+      trusted.addAll(_derBlocks(certBytes, password));
 
   void useCertificateChain(String file, {String? password}) =>
       useCertificateChainBytes(_bytes(file), password: password);
 
   void useCertificateChainBytes(List<int> chainBytes, {String? password}) {
-    final blocks = _derBlocks(chainBytes, _certificateLabels);
+    final blocks = _derBlocks(chainBytes, password, identity: true);
     chain
       ..clear()
       ..addAll(blocks);
@@ -273,7 +270,7 @@ final class _Context implements SecurityContext {
       setClientAuthoritiesBytes(_bytes(file), password: password);
 
   void setClientAuthoritiesBytes(List<int> authCertBytes, {String? password}) =>
-      throw TlsException('Client authorities are not supported yet');
+      authorities.addAll(_derBlocks(authCertBytes, password));
 
   void setAlpnProtocols(List<String> protocols, bool isServer) {
     final encoded = SecurityContext._protocolsToLengthEncoding(protocols);
@@ -284,9 +281,3 @@ final class _Context implements SecurityContext {
     }
   }
 }
-
-/// The protocols in the [encoded] list of lengths and names.
-List<String> _protocolsOf(Uint8List encoded) => [
-  for (var at = 0; at < encoded.length; at += 1 + encoded[at])
-    utf8.decode(encoded.sublist(at + 1, at + 1 + encoded[at])),
-];
