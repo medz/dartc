@@ -39,12 +39,50 @@ void main() {
   });
 
   for (final replaces in [true, false]) {
+    final enabled = {...Optimization.values};
+    if (!replaces) enabled.remove(Optimization.scalarReplace);
+    test(
+      'finalizable and borrowed owners survive C calls (scalar replacement $replaces)',
+      () async {
+        final module = optimizeProgram(
+          await translate(_borrowed),
+          enabled: enabled,
+        );
+        final function = module.functions.singleWhere(
+          (f) => f.name == 'length',
+        );
+        final all = _operations(function);
+        final owner = all.whereType<HirNew>().singleWhere(
+          (op) => op.target.name == 'Owner',
+        );
+        final call = all.whereType<HirCall>().singleWhere(
+          (op) => op.target.name == 'strlen',
+        );
+        final pointer = call.arguments.single;
+        expect(
+          all.whereType<HirStore>().any(
+            (op) =>
+                op.object == pointer &&
+                op.field.name == '_owner' &&
+                op.value is HirNewArray,
+          ),
+          isTrue,
+        );
+        expect(_keepsAfter(function, call, owner), isTrue);
+        final wrapper = call.target as HirFunction;
+        final native = _operations(wrapper)
+            .whereType<HirMachine>()
+            .singleWhere((op) => op.op == .callNative);
+        expect(
+          _keepsAfter(wrapper, native, wrapper.entry.parameters.single),
+          isTrue,
+        );
+      },
+    );
     test(
       'scalar replacement $replaces preserves identity and side effects',
       () async {
         final source = File(_fixture).readAsStringSync();
-        final enabled = {...Optimization.values};
-        if (!replaces) enabled.remove(Optimization.scalarReplace);
         final module = optimizeProgram(
           await translate(source),
           enabled: enabled,
@@ -108,3 +146,34 @@ void _expectIterators(HirFunction function, bool replaced) {
       );
   expect(remaining, isEmpty, reason: function.name);
 }
+
+bool _keepsAfter(HirFunction function, HirInstruction call, HirValue owner) {
+  final block = function.blocks.singleWhere(
+    (b) => b.instructions.contains(call),
+  );
+  return block.instructions
+      .skip(block.instructions.indexOf(call) + 1)
+      .whereType<HirMachine>()
+      .any((op) => op.op == .addressOf && op.arguments.single == owner);
+}
+
+const _borrowed = '''
+import 'dart:ffi';
+import 'dart:typed_data';
+
+@Native<Size Function(Pointer<Uint8>)>(isLeaf: true)
+external int strlen(Pointer<Uint8> value);
+
+class Owner implements Finalizable {
+  final Uint8List bytes;
+  Owner(this.bytes);
+}
+
+int length(int seed) {
+  final owner = Owner(Uint8List(2));
+  owner.bytes[0] = seed;
+  return strlen(owner.bytes.address);
+}
+
+void main() => print(length(65));
+''';
