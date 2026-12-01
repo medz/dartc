@@ -314,6 +314,39 @@ index d55f3b77c41e9fcedebd3306d71b1d9ca48ed772..e3c46e4762c7f96bf87e874b7f8afccd
                )
                .at(node.operator),
          );
+diff --git a/lib/src/dart/resolver/extension_member_resolver.dart b/lib/src/dart/resolver/extension_member_resolver.dart
+index 0d58c1319041a02c2e56655bb042f110c9fb5471..dceb37a78dd1b5b69c1fc8102f0f22d0980cb8da 100644
+--- a/lib/src/dart/resolver/extension_member_resolver.dart
++++ b/lib/src/dart/resolver/extension_member_resolver.dart
+@@ -458,13 +458,16 @@ class ExtensionMemberResolver {
+         return _listOfDynamic(typeParameters);
+       }
+     } else {
++      // The receiver can mention the enclosing extension's own parameters.
++      var fresh = getFreshTypeParameters(typeParameters);
++      var extendedType = fresh.substitute(element.extendedType);
+       inferenceLogWriter?.enterGenericInference(
+-        typeParameters,
+-        element.extendedType,
++        fresh.freshTypeParameters,
++        extendedType,
+       );
+       var inferrer = GenericInferrer(
+         _typeSystem,
+-        typeParameters,
++        fresh.freshTypeParameters,
+         diagnosticReporter: _diagnosticReporter,
+         errorEntity: node.name,
+         genericMetadataIsEnabled: _genericMetadataIsEnabled,
+@@ -475,7 +478,7 @@ class ExtensionMemberResolver {
+       );
+       inferrer.constrainArgument(
+         receiverType,
+-        element.extendedType,
++        extendedType,
+         'extendedType',
+         nodeForTesting: nodeForTesting,
+       );
 diff --git a/lib/src/dart/resolver/scope_analyzer.dart b/lib/src/dart/resolver/scope_analyzer.dart
 index 4a21d0aa42d2f52b062c265da9bd5183a7838535..030b1de205d7c472d6afe9543b3286ef5e275496 100644
 --- a/lib/src/dart/resolver/scope_analyzer.dart
