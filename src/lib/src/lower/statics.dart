@@ -31,7 +31,8 @@ const _bytesFlag = 128, _sizeShift = 8;
 final class StaticData(final HirModule module, final ObjectLayout _layout) {
   final _constants = <HirConstObject, String>{};
   final _objects = <LirStatic>[];
-  final _tests = <HirTypeTest, TestBit>{};
+  final _tests = <HirTypeTest, ClassTest>{};
+  int _sparseTests = 0;
   final _testBytes = <Uint8List>[];
   final _offsets = <HirGlobal, int>{};
 
@@ -54,15 +55,25 @@ final class StaticData(final HirModule module, final ObjectLayout _layout) {
   }
 
   /// Where it is found which classes pass [test].
-  TestBit test(HirTypeTest test) => _tests.putIfAbsent(test, () {
+  ClassTest test(HirTypeTest test) => _tests.putIfAbsent(test, () {
     final passing = module.tests[test]!;
-    final number = _tests.length, bit = number % 8;
-    if (bit == 0) _testBytes.add(Uint8List(module.classes.length));
-    final bytes = _testBytes.last;
-    for (final (i, class_) in module.classes.indexed) {
-      if (passing.contains(class_)) bytes[i] |= 1 << bit;
+    if (passing.isEmpty) return ClassRange(0, 0);
+    var first = module.classes.length, last = -1;
+    for (final class_ in passing) {
+      final number = _layout.numberOf(class_)!;
+      if (number < first) first = number;
+      if (number > last) last = number;
     }
-    return (table: _testSymbol(number ~/ 8), bit: bit);
+    if (last - first + 1 == passing.length) {
+      return ClassRange(first, passing.length);
+    }
+    final index = _sparseTests++, bit = index % 8;
+    if (bit == 0) _testBytes.add(Uint8List(module.classes.length));
+    final bytes = _testBytes.last, mask = 1 << bit;
+    for (final class_ in passing) {
+      bytes[_layout.numberOf(class_)!] |= mask;
+    }
+    return TestBit(_testSymbol(index ~/ 8), bit);
   });
 
   static String _testSymbol(int number) => '$typeTestsPrefix$number';
@@ -88,8 +99,8 @@ final class StaticData(final HirModule module, final ObjectLayout _layout) {
     words.data.setUint32(classOffset + 4, _fixedFlag, .little);
     module.sealedTypes.forEach((type, test) {
       final passing = module.tests[test]!, symbol = constant(type);
-      for (final (i, class_) in module.classes.indexed) {
-        if (passing.contains(class_)) words.references[8 + i * 8] = symbol;
+      for (final class_ in passing) {
+        words.references[8 + _layout.numberOf(class_)! * 8] = symbol;
       }
     });
     _objects.add(words.build(_sealedSymbol));

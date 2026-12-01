@@ -191,7 +191,7 @@ final class FunctionLowering(
         return _block.add(Compare(.eq, number, wanted));
       case HirIsInstance(:final test, :final object):
         final number = _classNumber(_value(object));
-        return layout.isInstance(_block, statics.test(test), number);
+        return statics.test(test).check(_block, number);
     }
   }
 
