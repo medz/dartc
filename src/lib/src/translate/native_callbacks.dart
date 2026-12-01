@@ -41,25 +41,8 @@ final class NativeCallbackTable(
       target,
       other,
     ]);
-    final body = HirFunction(class_.name, const [
-      .reference,
-      .integer,
-      .integer,
-    ], .reference);
-    final declared = _scope.runtimeFunctionType('Callback');
-    _scope
-      ..addLocalFunction(body)
-      ..addClosure(
-        Closure(
-          class_,
-          declared.formalParameters,
-          () => body,
-          (_, self) => [self],
-          typeValue: (builder) => _scope.typeValue(builder, declared)!,
-        ),
-      );
-    final own = FunctionBuilder(_unit, body, const []);
-    final [self, ..._] = own.inputs;
+    final own = _callbackBody(class_);
+    final self = own.inputs.first;
     _define(
       own,
       signature,
@@ -83,26 +66,6 @@ final class NativeCallbackTable(
         ),
       );
     return object;
-  }
-
-  /// Gives up the handles that [block] and [stack] have for a call of
-  /// [signature].
-  void _forgetHandles(
-    FunctionBuilder builder,
-    NativeSignature signature,
-    HirValue block,
-    HirValue stack,
-  ) {
-    final passing = _scope.natives.types.passing(signature);
-    final values = NativeValues(_scope, builder);
-    for (final place in _handlePlaces(signature, passing)) {
-      final word = values.placeIn(block, place, stack: stack);
-      builder.call(
-        HirCall(_scope.runtime('forgetHandle'), [
-          builder.add(HirMachine(.load64, [word])),
-        ]),
-      );
-    }
   }
 
   void _define(
@@ -141,7 +104,7 @@ final class NativeCallbackTable(
       ];
       // The handles that were kept for a call that is done later are given
       // up once their objects are taken.
-      if (isLater) _forgetHandles(builder, signature, block, stack);
+      if (isLater) _handles(builder, signature, passing, keeps: false);
       final selector = _scope.callSelector(0, arguments.length, const []);
       final given = builder.call(
         HirVirtualCall(selector, function, arguments),
@@ -195,6 +158,21 @@ final class NativeCallbackTable(
       null,
       const [],
     );
+    final own = _callbackBody(class_);
+    _handles(
+      own,
+      signature,
+      _scope.natives.types.passing(signature),
+      keeps: keeps,
+    );
+    own
+      ..end(HirReturn(own.add(HirNull())))
+      ..finish();
+    return builder.create(class_);
+  }
+
+  /// Registers a callback with the runtime's (self, block, stack) signature.
+  FunctionBuilder _callbackBody(HirClass class_) {
     final body = HirFunction(class_.name, const [
       .reference,
       .integer,
@@ -212,11 +190,25 @@ final class NativeCallbackTable(
           typeValue: (builder) => _scope.typeValue(builder, declared)!,
         ),
       );
-    final own = FunctionBuilder(_unit, body, const []);
+    return FunctionBuilder(_unit, body, const []);
+  }
+
+  /// Replaces the handles in a callback's arguments with persistent ones, or
+  /// releases those handles after the arguments have been read.
+  void _handles(
+    FunctionBuilder own,
+    NativeSignature signature,
+    CallPassing passing, {
+    required bool keeps,
+  }) {
     final [_, block, stack] = own.inputs;
     final values = NativeValues(_scope, own);
-    final passing = _scope.natives.types.passing(signature);
-    for (final place in _handlePlaces(signature, passing)) {
+    for (final (i, type) in signature.parameters.indexed) {
+      if (type is! NativeHandle) continue;
+      final place = switch (passing.parameters[i]) {
+        InPieces(:final pieces) => pieces.single.place,
+        ByAddress(:final place) => place,
+      };
       final word = values.placeIn(block, place, stack: stack);
       final handle = own.add(HirMachine(.load64, [word]));
       if (keeps) {
@@ -226,20 +218,5 @@ final class NativeCallbackTable(
         own.call(HirCall(_scope.runtime('forgetHandle'), [handle]));
       }
     }
-    own
-      ..end(HirReturn(own.add(HirNull())))
-      ..finish();
-    return builder.create(class_);
   }
 }
-
-/// Where the handles that a call of [signature], passed as [passing] tells,
-/// takes are.
-Iterable<int> _handlePlaces(NativeSignature signature, CallPassing passing) => [
-  for (final (i, type) in signature.parameters.indexed)
-    if (type is NativeHandle)
-      switch (passing.parameters[i]) {
-        InPieces(:final pieces) => pieces.single.place,
-        ByAddress(:final place) => place,
-      },
-];
