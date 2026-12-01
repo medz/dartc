@@ -1,0 +1,30 @@
+; A dispatch-table entry has one class and one selector. At each step one is
+; reported (possibly again). Pending entries are consumed when their class is
+; first reported. Active means this entry has reached its function.
+(set-logic QF_UF)
+(declare-const class Bool)
+(declare-const selector Bool)
+(declare-const waiting Bool)
+(declare-const active Bool)
+(declare-const reportClass Bool)
+(define-fun invariant ((c Bool) (s Bool) (w Bool) (a Bool)) Bool
+  (and (= w (and s (not c))) (= a (and c s))))
+(push)
+(assert (not (invariant false false false false)))
+(check-sat)
+(pop)
+(assert (invariant class selector waiting active))
+(define-fun newClass () Bool (and reportClass (not class)))
+(define-fun newSelector () Bool (and (not reportClass) (not selector)))
+(define-fun nextWaiting () Bool (and (not newClass) (or waiting (and newSelector (not class)))))
+(define-fun nextActive () Bool (or active (and newClass waiting) (and newSelector class)))
+(define-fun c () Bool (or class newClass))
+(define-fun s () Bool (or selector newSelector))
+(push)
+(assert (not (invariant c s nextWaiting nextActive)))
+(check-sat)
+(pop)
+; A walk that checks the row only on its first virtual call loses this entry.
+(assert newClass)
+(assert (not (= (or active (and newSelector class)) (and c s))))
+(check-sat)
