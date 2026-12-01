@@ -133,9 +133,16 @@ final class EmittedCode(
     Set<String> weakExternals = const {},
     int alignment = 16,
   }) {
-    final out = BytesBuilder(copy: false);
-    void number(int value) =>
-        out.add((ByteData(8)..setUint64(0, value)).buffer.asUint8List());
+    late Digest id;
+    final out = sha256.startChunkedConversion(
+      ChunkedConversionSink.withCallback((values) => id = values.single),
+    );
+    final word = ByteData(8), encoded = word.buffer.asUint8List();
+    void number(int value) {
+      word.setUint64(0, value);
+      out.add(encoded);
+    }
+
     void bytes(List<int> value) {
       number(value.length);
       out.add(value);
@@ -143,8 +150,7 @@ final class EmittedCode(
 
     void name(String value) => bytes(utf8.encode(value));
 
-    // Each collection starts with its count, so that no two programs give the
-    // same bytes.
+    // Counts separate the collections, including empty ones.
     bytes(text);
     number(relocations.length);
     for (final Relocation(:offset, :kind, :symbol, addend: within)
@@ -193,8 +199,8 @@ final class EmittedCode(
       number(weakExternals.length);
       weakExternals.forEach(name);
     }
-    final digest = sha256.convert(out.takeBytes()).bytes;
-    return Uint8List.fromList(digest.sublist(0, 16));
+    out.close();
+    return Uint8List.fromList(id.bytes.sublist(0, 16));
   }
 
   /// The functions in [functions], without the name of where code starts.

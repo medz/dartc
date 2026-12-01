@@ -49,6 +49,38 @@ void main() {
     );
   });
 
+  test('the recorded build ID covers every serialized field in order', () {
+    String id({bool extended = false}) {
+      final bytes = EmittedCode.identify(
+        Uint8List.fromList(List.generate(68, (i) => i)),
+        [Relocation(4, .call26, 'f', -4), Relocation(12, .pageOffset12, 'λ')],
+        data: {
+          'a': Uint8List.fromList([0, 255]),
+          'β': Uint8List.fromList([17]),
+        },
+        tables: {
+          't': ['λ', 'f'],
+        },
+        objects: {
+          'o': EmittedObject(
+            Uint8List(24)..setAll(16, [65, 0, 255]),
+            {0: 'f', 8: 'λ'},
+            writable: true,
+            addends: {8: -7},
+          ),
+          'empty': EmittedObject(Uint8List(0), {}, writable: false),
+        },
+        libraries: extended ? {'f': 'system.β', 'λ': 'other'} : {},
+        weakExternals: extended ? {'λ', 'weak'} : {},
+        alignment: extended ? 4096 : 16,
+      );
+      return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    }
+
+    expect(id(), 'a96190d22d95183b5abef2a5e15389a6');
+    expect(id(extended: true), '668075697b0d5207acbe2c26f44c2c09');
+  });
+
   test('what is in one part is not taken for what is in another', () {
     Uint8List id({
       Map<String, Uint8List> data = const {},
