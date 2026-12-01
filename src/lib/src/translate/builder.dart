@@ -90,6 +90,9 @@ final class FunctionBuilder(
   late HirBlock _block = _entry;
   final _types = <Object, HirType>{};
 
+  AstNode? _lastConstruct;
+  Set<VariableElement> _lastAssignments = const {};
+
   /// The values of variables, or the cells holding them.
   final _values = <Object, HirValue>{};
 
@@ -466,12 +469,12 @@ final class FunctionBuilder(
     List<HirType> results, [
     List<Object> others = const [],
   ]) {
-    final variables = {
-      for (final variable in <Object>[
-        ...assignedIn(construct),
-      ].followedBy(others.map(_same)))
-        if (_types.containsKey(variable)) variable,
-    }.toList();
+    if (!identical(construct, _lastConstruct)) {
+      _lastAssignments = assignedIn(construct);
+      _lastConstruct = construct;
+    }
+    final candidates = <Object>{..._lastAssignments, ...others.map(_same)};
+    final variables = candidates.where(_types.containsKey).toList();
     final block = HirBlock([
       ...results,
       for (final variable in variables) rawTypeOf(variable)!,
