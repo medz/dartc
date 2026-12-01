@@ -47,6 +47,17 @@ int8_t postText(int64_t port, const char* text) {
   return post(port, &object);
 }
 
+// Which prefixes ending after the first, second, third or fourth byte can be posted.
+int postPrefixes(int64_t port, uint8_t lead, uint8_t second) {
+  uint8_t bytes[5] = {lead, second, 0x80, 0x80, 0};
+  int accepted = 0;
+  for (int length = 4; length > 0; length--) {
+    accepted |= (postText(port, (const char*)bytes) != 0) << (length - 1);
+    bytes[length - 1] = 0;
+  }
+  return accepted;
+}
+
 // An array with the same text twice, numbers, bytes, itself, and others.
 int8_t postMany(int64_t port, int64_t other) {
   CObject text = {.type = 5, .value.as_string = "h\xc3\xa9 \xf0\x9f\x98\x80"};
@@ -204,6 +215,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 final lib = DynamicLibrary.open('LIBRARY');
 final postText = lib.lookupFunction<Int8 Function(Int64, Pointer<Uint8>), int Function(int, Pointer<Uint8>)>('postText');
+final postPrefixes = lib.lookupFunction<Int Function(Int64, Uint8, Uint8), int Function(int, int, int)>('postPrefixes');
 final postMany = lib.lookupFunction<Int8 Function(Int64, Int64), int Function(int, int)>('postMany');
 final postBad = lib.lookupFunction<Int Function(Int64), int Function(int)>('postBad');
 final postInThread = lib.lookupFunction<Int Function(Int64), int Function(int)>('postInThread');
@@ -239,6 +251,13 @@ void main() async {
   print('${many[8] == other.sendPort} ${many[9] is Capability}');
   (many[8] as SendPort).send('through C'); print(await other.first);
   print(postBad(id));
+  final strings = ReceivePort();
+  final stringPort = strings.sendPort.nativePort;
+  for (final first in [0, 0x61, 0x80, 0xc0, 0xc1, 0xc2, 0xdf, 0xe0, 0xe1, 0xed, 0xef, 0xf0, 0xf1, 0xf4, 0xf5, 0xff]) {
+    print([for (final second in [0, 0x7f, 0x80, 0x8f, 0x90, 0x9f, 0xa0, 0xbf, 0xc0, 0xff])
+      postPrefixes(stringPort, first, second)].join(','));
+  }
+  strings.close();
   if (postInThread(id) != 0) throw StateError('no thread');
   var sum = 0;
   while (await messages.moveNext() && messages.current != 'done') { sum += messages.current as int; }
