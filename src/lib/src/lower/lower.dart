@@ -55,6 +55,7 @@ const _uncaughtCode = 255;
 LirModule lowerProgram(
   HirModule module, {
   bool collectsAlways = false,
+  bool foldsLir = false,
   OperatingSystem system = .macos,
   void Function(Map<HirFunction, String>)? onSymbols,
 }) {
@@ -133,8 +134,16 @@ LirModule lowerProgram(
     functions.add(function);
     objects.add(template);
   }
+  final stable = {
+    for (final object in objects)
+      if (!object.writable || object.isolated) object.name,
+    for (final bytes in data)
+      if (!bytes.writable || bytes.isolated) bytes.name,
+  };
   final lowered = LirModule(
-    functions: functions,
+    functions: foldsLir
+        ? functions.map((f) => foldFunction(f, stable))
+        : functions,
     externals: _externals(functions, machine),
     data: data,
     tables: [...layout.tables(symbols), if (machine.usesApi) apiTable()],

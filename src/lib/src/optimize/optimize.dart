@@ -16,7 +16,7 @@ HirModule optimizeProgram(
   HirModule module, {
   Set<Optimization> enabled = const {...Optimization.values},
 }) {
-  if (enabled.isEmpty) return module;
+  if (!enabled.any((option) => option != Optimization.foldLir)) return module;
   final calls = Calls(
     module,
     devirtualizes: enabled.contains(Optimization.devirtualize),

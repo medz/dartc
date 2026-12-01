@@ -221,7 +221,7 @@ final class Arm64Operations(final Arm64Assembler _assembler) {
         _assembler.floatToBits(d, n);
       case .intToPtr || .ptrToInt || .intToRef || .refToInt:
         // Integers, addresses and references share one form.
-        _assembler.mov(d, n);
+        if (d != n) _assembler.mov(d, n);
     }
   }
 
