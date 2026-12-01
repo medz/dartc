@@ -17,6 +17,11 @@ Future<void> main(List<String> arguments) async {
   }
   final own = withOption.firstOrNull?.substring('--with='.length);
   final output = File(rest.firstOrNull ?? 'build/dartc');
+  await buildCompiler(output, withCompiler: own);
+}
+
+/// Builds the standalone driver from this checkout.
+Future<void> buildCompiler(File output, {String? withCompiler}) async {
   output.parent.createSync(recursive: true);
   final main = await writeEmbedded(
     'main',
@@ -24,7 +29,7 @@ Future<void> main(List<String> arguments) async {
 import 'dart:io';
 
 // The rest of the driver is for where the libraries are files.
-import 'package:dartc/src/driver/command.dart';
+import 'package:dartc_compiler/src/driver/command.dart';
 ''',
     '''
 Future<void> main(List<String> arguments) async {
@@ -37,7 +42,7 @@ Future<void> main(List<String> arguments) async {
 }
 ''',
   );
-  final result = own == null
+  final result = withCompiler == null
       ? Process.runSync(Platform.resolvedExecutable, [
           'compile',
           'exe',
@@ -45,7 +50,7 @@ Future<void> main(List<String> arguments) async {
           '-o',
           output.path,
         ])
-      : Process.runSync(own, [main.path, '-o', output.path]);
+      : Process.runSync(withCompiler, [main.path, '-o', output.path]);
   if (result.exitCode != 0) {
     stderr.write('${result.stdout}${result.stderr}');
     exit(1);

@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
-import 'package:dartc/heap.dart';
-import 'package:dartc/src/emit/stack_maps.dart';
+import 'package:dartc_compiler/heap.dart';
+import 'package:dartc_compiler/src/emit/stack_maps.dart';
 
 /// Classes as the collector sees them: the offsets of their references.
 const classes = <List<int>>[

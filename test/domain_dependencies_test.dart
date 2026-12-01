@@ -29,14 +29,11 @@ void main() {
         'native',
         'hir',
       },
-      // What other packages use.
-      'compiler': {'driver', 'native', 'optimize', 'source'},
-      'interop': {},
     };
     final entries = {
       for (final domain in dependencies.keys) '$domain.dart': domain,
     };
-    final lib = Directory('lib').absolute.uri;
+    final lib = Directory('src/lib').absolute.uri;
     String domain(Uri uri) {
       final segments = uri.pathSegments
           .skip(lib.pathSegments.length - 1)
@@ -71,9 +68,11 @@ void main() {
         ]) {
           final uri = Uri.parse(literal.stringValue!);
           if (uri.scheme == 'dart') continue;
-          if (uri.scheme == 'package' && uri.pathSegments.first != 'dartc') {
+          if (uri.scheme == 'package' &&
+              uri.pathSegments.first != 'dartc_compiler') {
             expect(
               const {
+                'dartc': {'native', 'source', 'driver', 'optimize'},
                 'analyzer': {'source', 'translate'},
                 'crypto': {'emit', 'image'},
               }[uri.pathSegments.first],
@@ -93,11 +92,7 @@ void main() {
           links.add(target);
           final dependency = domain(target);
           if (dependency != owner) {
-            expect(
-              directive is ImportDirective,
-              owner != 'compiler',
-              reason: file.path,
-            );
+            expect(directive is ImportDirective, isTrue, reason: file.path);
             expect(
               dependencies[owner],
               contains(dependency),

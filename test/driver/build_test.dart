@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:dartc/native.dart';
+import 'package:dartc_compiler/native.dart';
 import 'package:test/test.dart';
 
 import '../support/compiler.dart';
@@ -22,13 +22,13 @@ void _build(String output, {String? compiler}) {
 void main() {
   test('only what finds the package uses isolates', () {
     final using = [
-      for (final file in Directory('lib').listSync(recursive: true))
+      for (final file in Directory('src/lib').listSync(recursive: true))
         if (file is File &&
             file.path.endsWith('.dart') &&
             file.readAsStringSync().contains("import 'dart:isolate'"))
           file.path,
     ];
-    expect(using, ['lib/src/driver/packaged.dart']);
+    expect(using, ['src/lib/src/driver/packaged.dart']);
   });
 
   test('the compiler is one program that needs no other files', () {

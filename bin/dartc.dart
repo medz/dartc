@@ -1,12 +1,7 @@
 import 'dart:io';
 
-import 'package:dartc/driver.dart';
+import 'package:dartc/src/native_bindings.dart';
 
-Future<void> main(List<String> arguments) async {
-  exitCode = await runCommand(
-    arguments,
-    output: stdout,
-    errors: stderr,
-    sdk: packagedSdkFiles,
-  );
+void main(List<String> arguments) {
+  exitCode = runCompilerCommand(arguments);
 }

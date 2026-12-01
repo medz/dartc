@@ -5,10 +5,10 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:dartc/emit.dart';
-import 'package:dartc/image.dart';
-import 'package:dartc/lir.dart';
-import 'package:dartc/src/image/imports.dart';
+import 'package:dartc_compiler/emit.dart';
+import 'package:dartc_compiler/image.dart';
+import 'package:dartc_compiler/lir.dart';
+import 'package:dartc_compiler/src/image/imports.dart';
 import 'package:test/test.dart';
 
 import '../lir/support.dart';

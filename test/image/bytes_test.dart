@@ -1,4 +1,4 @@
-import 'package:dartc/src/image/bytes.dart';
+import 'package:dartc_compiler/src/image/bytes.dart';
 import 'package:test/test.dart';
 
 void main() {

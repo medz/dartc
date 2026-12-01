@@ -1,0 +1,12 @@
+name: dartc_compiler
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  analyzer: 14.7.0
+  crypto: ^3.0.8
+  dartc:
+    path: ..

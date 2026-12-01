@@ -7,8 +7,8 @@ dartc is an ahead-of-time compiler for Dart, written in Dart. It makes executabl
 After cloning or changing dependencies, run `dart pub get` and then `dart run patchwork apply analyzer` before analysis, tests, or builds.
 
 ```sh
-dart run bin/dartc.dart hello.dart -o hello     # compile; see --help
-dart run tool/build.dart                        # build/dartc, one program with the SDK inside
+dart run tool/build.dart                        # standalone compiler for source development
+./build/dartc hello.dart -o hello               # compile; see --help
 dart run tool/build.dart --with=build/dartc x   # the same, compiled by that dartc
 dart analyze --fatal-infos                      # has to be clean
 dart test                                       # everything; about 4 minutes
@@ -16,6 +16,7 @@ dart test test/translate/closures_test.dart     # one file
 dart test test/translate -N 'part of a name'    # by name; -n takes a regular expression
 dart run tool/expect.dart [--update] [files]     # checks or writes what programs of the tests do
 dart run tool/measure.dart [names] [-inline] [--self] [--update]  # against tool/bench/baseline.json
+dart run tool/release.dart                      # native libraries and standalone pub archive under build/
 dart run tool/size.dart <program> [function]   # what the bytes are; why a function is there
 ```
 
@@ -32,7 +33,7 @@ DARTC_TARGETS=linuxArm64,linuxX64 DARTC_LINUX_ARM64=<container> DARTC_LINUX_X64=
   dart test test/driver test/translate
 ```
 
-Format files one by one. Never format `sdk/std`, which is the unmodified official source.
+Format files one by one. Never format `src/sdk/std`, which is the unmodified official source.
 
 ## Rules of the design
 
@@ -49,16 +50,16 @@ source ─▶ translate (with world) ─▶ HIR ─▶ optimize ─▶ lower ─
 analyzer   AST → HIR, on demand         optional     once per function  machine code  files
 ```
 
-Each directory `lib/src/<domain>` has one public entry `lib/<domain>.dart`. Domains import only these entries, along the edges that `test/domain_dependencies_test.dart` lists; there are no import cycles and no `part` files. `driver` runs the stages and has the command (`command.dart`). `lib/compiler.dart` and `lib/interop.dart` are what other packages use.
+The compiler workspace member in `src/` implements each domain in `src/lib/src/<domain>` with its entry in `src/lib/<domain>.dart`. Domains import only these entries, along the edges that `test/domain_dependencies_test.dart` lists; there are no import cycles and no `part` files. `driver` runs the stages and has the command (`command.dart`). `lib/compiler.dart` and `lib/interop.dart` are what other packages use.
 
-- **`source`** merges three layers of the standard libraries in memory: `sdk/std` (official), the official patches for native programs, and `sdk/native/<library>/` (ours, with subdirectories for one system or target). It then resolves everything with the analyzer, from overlays only. `corrections.dart` gives the analyzer other text where it evaluates constants differently from the official compiler; positions are mapped back.
+- **`source`** merges three layers of the standard libraries in memory: `src/sdk/std` (official), the official patches for native programs, and `src/sdk/native/<library>/` (ours, with subdirectories for one system or target). It then resolves everything with the analyzer, from overlays only. `corrections.dart` gives the analyzer other text where it evaluates constants differently from the official compiler; positions are mapped back.
 - **`translate`** translates what `main` (or the `@Export`s) reach. `ProgramTranslator` repeats until no new functions, dispatch entries, closures or classes appear. `ProgramScope` is what the parts see of the program; `FunctionBuilder` builds one function; `Conversions` is the only place that changes representations and tests types. A value is always represented by its static type: `int`, `double` and `bool` unboxed, everything else a reference.
 - **HIR** knows Dart classes, fields, selectors and exceptions. **LIR** has four types (`i64`, `f64`, `ref`, `ptr`), SSA with block parameters, and no hidden checks. Both have a verifier, a printer and an interpreter.
 - **`optimize`** rewrites each function a fixed number of times. Each optimization can be turned off.
 - **`heap`** is the runtime (collector, unwinding, types, numbers). It is plain Dart, compiled with the program as `dart:_heap`; the functions in its `machine.dart` and `objects.dart` each become one operation. The collector never moves objects. Roots come from stack maps at calls.
 - **`emit`** selects instructions and allocates registers; only `arm64/` and `x64/` know the machine. **`native`** has C layouts and calling conventions, chosen by `Target`. **`image`** writes Mach-O and ELF.
 
-The runtime finds functions of the libraries by their private names: `_scope.runtime('throwCast')` is `_throwCast`, somewhere in `sdk/native` or `lib/src/heap`. Such names have to be unique across libraries.
+The runtime finds functions of the libraries by their private names: `_scope.runtime('throwCast')` is `_throwCast`, somewhere in `src/sdk/native` or `src/lib/src/heap`. Such names have to be unique across libraries.
 
 ## Tests
 

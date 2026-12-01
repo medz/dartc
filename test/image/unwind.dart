@@ -1,4 +1,4 @@
-import 'package:dartc/lir.dart';
+import 'package:dartc_compiler/lir.dart';
 
 final _pair = LirSignature([.ref, .ref]);
 

@@ -1,0 +1,134 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:dartc/compiler_api.dart' show CompileOptions, LibraryKind;
+import 'package:dartc_compiler/emit.dart';
+import 'package:dartc_compiler/hir.dart';
+import 'package:dartc_compiler/image.dart';
+import 'package:dartc_compiler/lower.dart';
+import 'package:dartc_compiler/optimize.dart';
+import 'package:dartc_compiler/source.dart';
+import 'package:dartc_compiler/translate.dart';
+
+/// Compiles the program at [path], which uses [sdk], to an executable.
+///
+/// Throws [CompileFailure] if the program has an error or is not supported
+/// yet.
+Future<Uint8List> buildProgram(
+  String path,
+  SdkSources sdk,
+  CompileOptions options,
+) async {
+  final target = options.target;
+  final module = translateProgram(
+    await loadProgram(path, sdk: sdk),
+    target: target,
+    checksAssertions: options.checksAssertions,
+  );
+  return linkProgram(_emit(module, options, entry: entrySymbol), path, options);
+}
+
+/// The executable of the program at [path], whose code is [code].
+Uint8List linkProgram(EmittedCode code, String path, CompileOptions options) =>
+    switch (options.target.system) {
+      .macos => linkMacho(
+        code,
+        entry: entrySymbol,
+        identifier: Uri.file(path).pathSegments.last,
+        namesFunctions: options.namesFunctions,
+      ),
+      .linux => linkElf(
+        code,
+        entry: linuxEntrySymbol,
+        namesFunctions: options.namesFunctions,
+      ),
+    };
+
+/// Compiles the library at [path], which uses [sdk]. Also gives a header of C
+/// for the functions that it exports.
+///
+/// [name] is what the file will be called. On macOS, programs load a shared
+/// library from where that is, unless [installName] specifies its install name.
+///
+/// Throws [CompileFailure] if the library has an error or is not supported yet.
+Future<({Uint8List bytes, String header})> buildLibrary(
+  String path,
+  LibraryKind kind,
+  SdkSources sdk, {
+  required String name,
+  String? installName,
+  required CompileOptions options,
+}) async {
+  final (:module, :header) = translateLibrary(
+    await loadProgram(path, sdk: sdk),
+    target: options.target,
+    checksAssertions: options.checksAssertions,
+  );
+  final code = _emit(module, options);
+  final bytes = switch (options.target.system) {
+    .macos => _macosLibrary(
+      code,
+      kind,
+      name,
+      options.namesFunctions,
+      installName,
+    ),
+    .linux => _linuxLibrary(
+      code,
+      kind,
+      Uri.file(name).pathSegments.last,
+      options.namesFunctions,
+    ),
+  };
+  return (bytes: bytes, header: header);
+}
+
+EmittedCode _emit(HirModule module, CompileOptions options, {String? entry}) =>
+    emitCode(
+      lowerProgram(
+        optimizeProgram(module, enabled: options.optimizations),
+        system: options.target.system,
+        collectsAlways: options.collectsAlways,
+      ),
+      target: options.target,
+      entry: entry,
+    );
+
+Uint8List _macosLibrary(
+  EmittedCode code,
+  LibraryKind kind,
+  String name,
+  bool namesFunctions,
+  String? installName,
+) {
+  final file = Uri.file(name).pathSegments.last;
+  return switch (kind) {
+    .object => writeMachoObject(code),
+    .static => writeArchive(
+      writeMachoObject(code),
+      '$file.o',
+      code.exports.keys,
+    ),
+    .shared => linkMachoLibrary(
+      code,
+      name: installName ?? File(name).absolute.path,
+      identifier: file,
+      namesFunctions: namesFunctions,
+    ),
+  };
+}
+
+Uint8List _linuxLibrary(
+  EmittedCode code,
+  LibraryKind kind,
+  String name,
+  bool namesFunctions,
+) => switch (kind) {
+  .object => writeElfObject(code),
+  .static => writeElfArchive(
+    writeElfObject(code),
+    '$name.o',
+    code.exports.keys,
+  ),
+  .shared => linkElfLibrary(code, name: name, namesFunctions: namesFunctions),
+};

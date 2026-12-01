@@ -19,7 +19,7 @@ Wasm 是以后的目标。
 
 ## analyzer 和官方编译器的差别
 
-静态检查和常量求值用 analyzer 14.7，它和官方编译器有时不同。下面几条已在 3.14.0 上试过，都已经按官方处理，见 `lib/src/source/differences.dart`：
+静态检查和常量求值用 analyzer 14.7，它和官方编译器有时不同。下面几条已在 3.14.0 上试过，都已经按官方处理，见 `src/lib/src/source/differences.dart`：
 
 - `extension type E<T>(T value) { T get() => value; }` 时，`B extends E<int>` 的值可以调用 `get()`。
 - 结构体里可以不写 `this` 就用自己的字段的 `.address`。

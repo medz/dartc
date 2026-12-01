@@ -70,12 +70,12 @@
     "memory": 221331456
   },
   "sieve": {
-    "ratio": 0.914,
-    "low": 0.9063,
-    "high": 0.9308,
+    "ratio": 0.924,
+    "low": 0.9009,
+    "high": 0.9312,
     "bytes": 479271,
-    "compiling": 1125,
-    "memory": 215433216
+    "compiling": 1174,
+    "memory": 226377728
   },
   "sorting": {
     "ratio": 1.587,

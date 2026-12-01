@@ -1,15 +1,15 @@
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:dartc/emit.dart';
-import 'package:dartc/heap.dart' show machine;
-import 'package:dartc/lir.dart';
-import 'package:dartc/src/emit/allocate.dart';
-import 'package:dartc/src/emit/arm64/registers.dart';
-import 'package:dartc/src/emit/selection.dart';
-import 'package:dartc/src/emit/stack_maps.dart';
-import 'package:dartc/src/emit/support.dart';
-import 'package:dartc/src/heap/returns.dart';
+import 'package:dartc_compiler/emit.dart';
+import 'package:dartc_compiler/heap.dart' show machine;
+import 'package:dartc_compiler/lir.dart';
+import 'package:dartc_compiler/src/emit/allocate.dart';
+import 'package:dartc_compiler/src/emit/arm64/registers.dart';
+import 'package:dartc_compiler/src/emit/selection.dart';
+import 'package:dartc_compiler/src/emit/stack_maps.dart';
+import 'package:dartc_compiler/src/emit/support.dart';
+import 'package:dartc_compiler/src/heap/returns.dart';
 import 'package:test/test.dart';
 
 import '../heap/simulated.dart';

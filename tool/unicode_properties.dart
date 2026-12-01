@@ -5,8 +5,8 @@ library;
 
 import 'dart:io';
 
-const _propertiesTarget = 'sdk/native/core/unicode_properties.dart';
-const _scriptsTarget = 'sdk/native/core/unicode_scripts.dart';
+const _propertiesTarget = 'src/sdk/native/core/unicode_properties.dart';
+const _scriptsTarget = 'src/sdk/native/core/unicode_scripts.dart';
 
 /// The general categories, by their short and long names. Those that are made
 /// of others tell these.

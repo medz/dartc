@@ -1,6 +1,6 @@
 import 'dart:math';
 
-import 'package:dartc/src/lower/dispatch.dart';
+import 'package:dartc_compiler/src/lower/dispatch.dart';
 import 'package:test/test.dart';
 
 void main() {

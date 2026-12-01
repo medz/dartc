@@ -1,5 +1,6 @@
-## Unreleased
+## 0.6.0
 
+- The pub package ships self-hosted compiler libraries for macOS ARM64, Linux ARM64 and Linux x64. Both the Dart compilation API and the package CLI use the bundled compiler.
 - The compiler is written anew; [ARCHITECTURE.md](ARCHITECTURE.md) tells how it works. Correct programs no longer depend on what an optimizer can prove, and each is checked against the official runtime.
 - The language is supported but for deferred imports, variables of type `Never` and `external` variables. Of the libraries, `dart:isolate` and parts of `dart:io` are missing. [README.md](README.md#know-what-to-expect) has the list.
 - Programs read files, and standard input and output, with the official `dart:io`.

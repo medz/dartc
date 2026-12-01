@@ -1,6 +1,6 @@
 import 'dart:math';
 
-import 'package:dartc/world.dart';
+import 'package:dartc_compiler/world.dart';
 import 'package:test/test.dart';
 
 /// Classes are numbers; each has its divisors as superclasses.

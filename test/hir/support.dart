@@ -1,7 +1,7 @@
 import 'dart:convert';
 
-import 'package:dartc/graph.dart';
-import 'package:dartc/hir.dart';
+import 'package:dartc_compiler/graph.dart';
+import 'package:dartc_compiler/hir.dart';
 
 const integers = [0, 1, -1, 2, 7, -7, 63, 64, 100, _max, _min];
 const _max = 0x7fffffffffffffff, _min = -0x8000000000000000;

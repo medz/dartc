@@ -44,7 +44,7 @@
 
 ## 3. 目录
 
-每个目录是一个领域：`lib/src/<名字>/` 是实现，`lib/<名字>.dart` 是公开入口。
+编译器实现是 workspace 里的私有包 `src/`。`src/lib/src/<名字>/` 实现一个领域，`src/lib/<名字>.dart` 是它在编译器里的入口。
 只能 import 别的领域的公开入口。`test/domain_dependencies_test.dart` 检查。
 
 | 领域 | 职责 | 可以依赖 |
@@ -63,7 +63,7 @@
 | `image` | 机器码 → 可执行文件、目标文件、静态库、动态库（Mach-O 和 ELF） | `emit` `native` |
 | `driver` | 把阶段串起来：API、命令行（`command.dart`）、包里的标准库（`packaged.dart`，独立的编译器不用） | 全部 |
 
-`lib/compiler.dart` 和 `lib/interop.dart` 是给别的包用的入口：前者只转出 `driver` 等的公开名字，后者只有 `Export`。
+根包发布 Dart API、CLI 入口和各平台预编译的共享库。`lib/interop.dart` 定义编译器识别的 `Export`。`lib/compiler_api.dart` 定义调用者和编译器共享的类型。`lib/compiler.dart` 通过包内的原生接口传递编译选项、字节、头文件和带位置的诊断。
 
 ## 4. LIR
 
@@ -147,7 +147,7 @@ LIR 解释器会检查这些条件，违反就报内部错误，用来抓 loweri
 | 对象 | 8 字节的头：4 字节类编号，4 字节标志；然后每个字段 8 字节，父类的在前 |
 | GC | 精确、不移动的标记清除；根来自栈表和全局变量。不创建对象的程序没有回收器 |
 | isolate 的数据 | 每个 isolate 要有一份的可写数据（全局变量和静态字段、输出缓冲、调用 C 的块、栈界限等）在 LIR 里标成 `isolated`，发码时排进一个 `.isolate` 对象。代码通过一个专用寄存器（arm64 的 x28、x64 的 r15，调用 C 时都会保存）找到它；C 调进来的函数先存下这个寄存器，再指到第一个 isolate 的数据 |
-| 启动 isolate | `Isolate.spawn` 用 `malloc` 拷一份 `.isolate` 的初始字节（lower 时另存一份只读的 `.isolateTemplate`，布局和发码用同一个函数 `isolateData`），再用 pthread 开一个 8 MB 栈的线程。线程从 `.isolateEntry` 开始：它的参数指着一个字，里面是这份数据的地址，函数先把它放进 isolate 的寄存器，设好栈界限，再调用 `sdk/native/isolate` 的 `_runSpawned`。回收器的状态是一个全局变量，所以每个 isolate 有自己的堆，结束时全部还回去。新 isolate 先把控制端口和能力发给父亲，再像官方那样给自己发一条消息来调用入口函数。就绪端口放在拷贝之外，拷贝还原失败时照官方的话把原因发给父亲，`Isolate.spawn` 抛 `IsolateSpawnException`；入口出错时先报错，再像正常结束那样收尾（如 native finalizer），然后还堆。名字默认是入口函数带类名的全名。参数和退出码放在所有 isolate 共用的 `.process` 里。进程跟着第一个 isolate 结束，和官方一样。别的 isolate 的线程屏蔽所有信号，信号只进第一个 isolate 的线程，Linux 的 `signalfd` 因此只需在这条线程屏蔽；别的 isolate 监听信号会被拒绝（macOS 取消监听时恢复的是整个进程的处理方式）；监听 Unix 域套接字的登记也是每个 isolate 一份，所以别的 isolate 共享绑定 Unix 域套接字会被拒绝。C 来的回调只能进第一个 isolate，别的 isolate 做回调时抛 `UnsupportedError`，也不取、不等这些调用 |
+| 启动 isolate | `Isolate.spawn` 用 `malloc` 拷一份 `.isolate` 的初始字节（lower 时另存一份只读的 `.isolateTemplate`，布局和发码用同一个函数 `isolateData`），再用 pthread 开一个 8 MB 栈的线程。线程从 `.isolateEntry` 开始：它的参数指着一个字，里面是这份数据的地址，函数先把它放进 isolate 的寄存器，设好栈界限，再调用 `src/sdk/native/isolate` 的 `_runSpawned`。回收器的状态是一个全局变量，所以每个 isolate 有自己的堆，结束时全部还回去。新 isolate 先把控制端口和能力发给父亲，再像官方那样给自己发一条消息来调用入口函数。就绪端口放在拷贝之外，拷贝还原失败时照官方的话把原因发给父亲，`Isolate.spawn` 抛 `IsolateSpawnException`；入口出错时先报错，再像正常结束那样收尾（如 native finalizer），然后还堆。名字默认是入口函数带类名的全名。参数和退出码放在所有 isolate 共用的 `.process` 里。进程跟着第一个 isolate 结束，和官方一样。别的 isolate 的线程屏蔽所有信号，信号只进第一个 isolate 的线程，Linux 的 `signalfd` 因此只需在这条线程屏蔽；别的 isolate 监听信号会被拒绝（macOS 取消监听时恢复的是整个进程的处理方式）；监听 Unix 域套接字的登记也是每个 isolate 一份，所以别的 isolate 共享绑定 Unix 域套接字会被拒绝。C 来的回调只能进第一个 isolate，别的 isolate 做回调时抛 `UnsupportedError`，也不取、不等这些调用 |
 | 控制 isolate | 发到控制端口的消息（暂停、继续、ping、kill、监听退出和错误、错误是否致命）不排队，事件循环每次取消息时先处理，暂停时也处理。暂停时（`EventOrder.isPaused`）不处理别的消息、定时器和其他来源。`kill` 在下一次取消息时、`Isolate.exit` 当场用 `raiseTo` 直接跳回 `_runSpawned` 的 `catch`，中间函数的 `catch` 和 `finally` 都不运行，和官方的不可捕获一样；第一个 isolate 照官方写一行 `isolate terminated by …`，退出码 255。没有捕获的错误先由事件循环交给 `EventOrder.uncaught`：发给错误的监听者，不致命时继续循环；致命时结束 isolate，没有监听者才把错误写到 stderr。结束时先关收件箱，再告诉退出的监听者 |
 | 堆栈 | HIR 的调用记着源码的位置（函数、文件、行），内联时连成一串。发码时和栈表一起记下返回地址到位置的表（`.places`）。`throw` 和 `StackTrace.current` 只沿帧指针收下返回地址，要文字时才查表，格式照官方 AOT（只有行号）。按库和函数名识别运行时帧。`async` 的函数体在恢复后沿 Future 的监听器迭代查找等待者，接上 `<asynchronous suspension>`。和官方一样认 `@pragma('vm:awaiter-link')`：闭包捕获了这样的变量，它的类就继承一个有两个字段的基类，建闭包时存下它和闭包的位置，监听器的回调是这样的闭包就顺着它走（`Future.wait` 等）；放在闭包里而不是 `Expando` 里，是因为每次挂起的 `async` 调用都会建两个这样的闭包，`Expando` 的哈希、记录和弱项让 `waiting` 慢了六成。恢复函数体的回调链向其状态，不单独成帧；zone 包装过的回调没有这些字段，只有它记在 `Expando` 里（官方在这里就断了）。`async*` 函数体从流的订阅找消费者：`await for` 的迭代器（`_moveStream` 记下订阅对应的迭代器）跟它等着的 future，其他的跟 `onData` 闭包的链接；官方对没有链接的 `onData` 也印一帧再找兄弟处理函数的链接，这些还没有做。互相等着的 future 成环时，走回见过的值就停（官方会一直走到内存用完）。帧走到不是程序的调用为止 |
 | 分配 | 调用处只有一次调用：`heap` 的 `allocate` 本身就叫 `.allocate`，空闲链表有格子就直接给，否则走慢路径（收集、加块）。慢路径没有内存时调用程序的钩子 `outOfMemory`，编译出的程序在那里抛预先做好的 `OutOfMemoryError`，所以调用处不检查 0，也没有中间的包装函数；栈表还是那次调用的。`collectsAlways` 时总走慢路径。不把快路径复制到每个调用处：texts 有约 2,300 处，每处约 60 字节，程序会大很多。也不省掉构造函数里存 0 的指令：构造函数变小后被内联到更多地方，dartc 反而多 82 KB（代码和栈表），速度在噪声内 |
@@ -158,7 +158,7 @@ LIR 解释器会检查这些条件，违反就报内部错误，用来抓 loweri
 | 栈溢出、内存不够 | 抛出编译时建好的对象，因为那时不能再创建对象 |
 | 捕获的类型 | 和 `is` 一样查表 |
 | `finally` | 只有一份代码。进入时带一个编号，说明之后要去哪里 |
-| 未捕获 | `.start` 捕获后调用 `sdk/native` 的 `_reportUncaught`，它把 `toString` 的文字写到 stderr，退出码 255 |
+| 未捕获 | `.start` 捕获后调用 `src/sdk/native` 的 `_reportUncaught`，它把 `toString` 的文字写到 stderr，退出码 255 |
 | 机器操作 | `heap/machine.dart` 里的函数在编译时各变成一条 HIR 指令，别处不用 |
 | 全局变量 | 放在一个静态对象里，引用在前。初值是常量的直接放好；其他的第一次读时才求值，另有一个"已赋值"标志 |
 | `const` 对象 | 编译时建好，相等的只有一份，放在只读段，标志说明回收器不用管 |
@@ -174,10 +174,10 @@ LIR 解释器会检查这些条件，违反就报内部错误，用来抓 loweri
 | 类型参数的上限 | 静态知道的不检查；`dynamic` 调用、上限含类的 `T` 的方法，调用时检查 |
 | 独立的编译器 | `tool/build.dart` 生成一个入口，里面有压缩的标准库文字，再用官方编译，或者用 `--with` 给的 dartc。标准库总是从内存里的文件读，不管在不在磁盘上。它只用 dartc 支持的东西：解压自己写（`source/inflate.dart`），改文件的权限直接调用 C，不用 `dart:isolate` |
 | `async`、生成器 | 函数体是另一个函数，在等待处拆开：等待之后还要用的值放在一个帧对象里，再进入时按编号跳到原处（`hir/coroutine.dart`）。运行时用官方的 `_SuspendState` 等类，所以微任务的次序相同 |
-| 事件循环 | `main` 返回后，`sdk/native/async/events.dart` 运行微任务和定时器，直到没有要等的 |
-| 端口 | `dart:isolate` 不用官方的补丁（它靠 VM 的端口），`sdk/native/isolate` 自己写。每个 isolate 有一个收件箱，在 C 的内存里：锁、消息的链、一个叫醒它的管道，别的 isolate 也能往里放。`SendPort` 记着端口的编号（随机）和收件箱的地址；发给自己 isolate 的消息直接排进本地的队列。收件箱是事件循环的一个来源，消息交给端口的处理函数 |
+| 事件循环 | `main` 返回后，`src/sdk/native/async/events.dart` 运行微任务和定时器，直到没有要等的 |
+| 端口 | `dart:isolate` 不用官方的补丁（它靠 VM 的端口），`src/sdk/native/isolate` 自己写。每个 isolate 有一个收件箱，在 C 的内存里：锁、消息的链、一个叫醒它的管道，别的 isolate 也能往里放。`SendPort` 记着端口的编号（随机）和收件箱的地址；发给自己 isolate 的消息直接排进本地的队列。收件箱是事件循环的一个来源，消息交给端口的处理函数 |
 | 消息和定时器的顺序 | 官方的零时定时器、到时的定时器也是消息，和端口的消息按来的先后处理。`dart:_internal` 的 `EventOrder` 给零时定时器、刚发现到时的定时器和来的消息编号，事件循环按编号先后处理 |
-| 消息的复制 | 发送时把对象图拷到 C 的内存（`sdk/native/isolate/copies.dart`），收的一方在自己的堆里建出来，同一个 isolate 里也拷。大小和引用按类的表：种类那个字的第 7 位说明是字节数组，第 8 位以上是字段的字节数。映像里的对象（常量）大家共享，不拷。同一性的哈希是地址，所以收到的 `LinkedHashMap`、`LinkedHashSet` 重建索引；`HashMap` 和官方一样不重建。弱引用的目标只在消息里另有强引用时留下。外面的 typed data 拷成堆里的。`TransferableTypedData` 创建时把字节拷到 `malloc` 的内存，对象只记地址和长度，所以复制对象就是转交；发出去或 `materialize` 以后原来的对象作废。不能发的：`RawReceivePort`、`Finalizer`、`NativeFinalizer`、`DynamicLibrary`、`UserTag`，和自己或父类型标着 `@pragma('vm:isolate-unsendable')` 的类，后者编译时算成一个类型测试 |
+| 消息的复制 | 发送时把对象图拷到 C 的内存（`src/sdk/native/isolate/copies.dart`），收的一方在自己的堆里建出来，同一个 isolate 里也拷。大小和引用按类的表：种类那个字的第 7 位说明是字节数组，第 8 位以上是字段的字节数。映像里的对象（常量）大家共享，不拷。同一性的哈希是地址，所以收到的 `LinkedHashMap`、`LinkedHashSet` 重建索引；`HashMap` 和官方一样不重建。弱引用的目标只在消息里另有强引用时留下。外面的 typed data 拷成堆里的。`TransferableTypedData` 创建时把字节拷到 `malloc` 的内存，对象只记地址和长度，所以复制对象就是转交；发出去或 `materialize` 以后原来的对象作废。不能发的：`RawReceivePort`、`Finalizer`、`NativeFinalizer`、`DynamicLibrary`、`UserTag`，和自己或父类型标着 `@pragma('vm:isolate-unsendable')` 的类，后者编译时算成一个类型测试 |
 | `void` | 函数仍然返回值，因为调用者可能不知道它是 `void` |
 | `Never` | 和别的类型一样用引用表示。确定表达式的类型或操作数的上限链为不可空的 `Never` 时，求值后结束当前块。上限链可空时仍可得到 `null`。不可达路径需要占位值时，按该位置所需的表示生成 |
 | `external` | 有 `@Native` 的是 C 的函数或变量；标准库的 C 函数在链接时就有，C 变量和程序的一样，第一次用时在进程里找；`external` 变量只是 getter 和 setter。没有实现的抛 `NoSuchMethodError`。静态分派到这类变量的 setter 时，显式或继承的 `covariant` 仍会检查参数；无需检查的参数也无需拆箱。标准库里没有实现的声明在编译时拒绝 |
@@ -185,16 +185,18 @@ LIR 解释器会检查这些条件，违反就报内部错误，用来抓 loweri
 | 调用 C 函数 | 先把参数写进一个块（`CallBlock`），再由一小段汇编装进寄存器和栈、调用、存回结果。哪个值在哪里由 `native` 按签名算好 |
 | C 调用 Dart | 有 2048 个现成的小函数，各带自己的编号，把寄存器写进块，再调用 `_runCallback`。别的线程来的调用先排队，由事件循环处理 |
 | C 的端口 | `NativeApi.postCObject` 等是 LIR 写的 C 函数（`lower/native_ports.dart`），哪个线程都能调用。C 能发往的端口记在一张有锁的表里，用到 `nativePort` 时才登记；`Dart_PostCObject` 在锁里把 `Dart_CObject` 拷进 C 的内存，排进收件箱，收的一方再建出对象。原生端口也是一个收件箱，有消息时才开线程，最多开 `Dart_NewConcurrentNativePort` 给的数目，空闲的线程等在条件变量上；外部 typed data 交给处理函数时是 `kTypedData`，处理函数返回后调用它的终结函数。发给 Dart 的外部 typed data 不拷贝，直接指着 C 的内存，C 的终结函数由回收器在它死去或 isolate 结束时调用；端口关了才到的消息也照样建出对象再丢掉。`SendPort` 带着 `origin_id`，即 isolate 组的编号，原生端口和不认识的端口是 0。发给 C 的消息只收 `dart:core` 自己的列表（按 `ClassID`），别的 `List` 实现和官方一样直接拒绝，不调用它的成员 |
-| `Handle` 和 Dart API | 句柄是带种类的编号，对象放在 isolate 自己的表里（`sdk/native/isolate/handles.dart`），回收器移动对象也不影响。带句柄的调用先记下句柄和作用域的数目、自己的帧和外层的 C 调用，返回时丢掉其间的句柄。`initializeApiDLData` 给的函数都是 LIR 写的 C 函数（`lower/native_api.dart`）：端口的直接做，isolate 的几个（`Dart_CurrentIsolate`、`Dart_EnterIsolate` 等）只改线程数据，其余的按线程数据找到当前 isolate，再交给 `_runApi`。没带 `Handle` 的 C 调用里也能用 API，`Dart_PropagateError` 不经过 C 的栈帧，直接从记下的 C 调用的帧往外抛给调用它的 Dart。弱句柄和可终结句柄是回收器的原生终结项，对象死去或 isolate 结束时按建立的顺序调用 C 的函数，这些函数里抛出的错误结束程序，不抛进引起回收的 Dart；小整数、`Pointer` 和结构体没有这两种句柄。`NativeCallable.listener` 带 `Handle` 时只能在 isolate 的线程上调用（句柄要有 isolate 才建得出来），调用先把句柄换成 isolate 保住的，再排进事件循环，处理完放掉 |
-| 导出函数 | 每个 `@Export` 一个 C 函数，把寄存器写进块再调用 Dart。最外层的调用准备好栈的界限，返回前运行事件循环；没有捕获的异常结束进程 |
-| `dart:io` | 官方源码，`sdk/native/io` 用 C 函数补上系统的部分。异步的文件操作当场做完，结果由事件循环交出；管道和标准输入由事件循环用 `poll` 等到就绪后再读写 |
-| 压缩 | `dart:io` 用 Dart 实现 RFC 1950 的 zlib、RFC 1951 的 DEFLATE 和 RFC 1952 的 gzip（`sdk/native/io/inflate.dart`、`deflate.dart`）。`RawZLibFilter` 在接收时复制输入和字典，分段输出，排空后接收下一段。存储块按连续区间复制，解压在搬动缓冲区和读尾部之前累计校验。gzip 的可选头字段分段校验，每个成员有独立的匹配历史。选项和错误行为以官方 Dart 为准 |
+| `Handle` 和 Dart API | 句柄是带种类的编号，对象放在 isolate 自己的表里（`src/sdk/native/isolate/handles.dart`），回收器移动对象也不影响。带句柄的调用先记下句柄和作用域的数目、自己的帧和外层的 C 调用，返回时丢掉其间的句柄。`initializeApiDLData` 给的函数都是 LIR 写的 C 函数（`lower/native_api.dart`）：端口的直接做，isolate 的几个（`Dart_CurrentIsolate`、`Dart_EnterIsolate` 等）只改线程数据，其余的按线程数据找到当前 isolate，再交给 `_runApi`。没带 `Handle` 的 C 调用里也能用 API，`Dart_PropagateError` 不经过 C 的栈帧，直接从记下的 C 调用的帧往外抛给调用它的 Dart。弱句柄和可终结句柄是回收器的原生终结项，对象死去或 isolate 结束时按建立的顺序调用 C 的函数，这些函数里抛出的错误结束程序，不抛进引起回收的 Dart；小整数、`Pointer` 和结构体没有这两种句柄。`NativeCallable.listener` 带 `Handle` 时只能在 isolate 的线程上调用（句柄要有 isolate 才建得出来），调用先把句柄换成 isolate 保住的，再排进事件循环，处理完放掉 |
+| 导出函数 | 每个 `@Export` 一个 C 函数，把寄存器写进块再调用 Dart。同一库的导出函数用递归互斥锁串行执行，同一线程可以重入。最外层的调用准备好栈的界限，返回前运行事件循环；没有捕获的异常结束进程 |
+| `dart:io` | 官方源码，`src/sdk/native/io` 用 C 函数补上系统的部分。异步的文件操作当场做完，结果由事件循环交出；管道和标准输入由事件循环用 `poll` 等到就绪后再读写 |
+| 压缩 | `dart:io` 用 Dart 实现 RFC 1950 的 zlib、RFC 1951 的 DEFLATE 和 RFC 1952 的 gzip（`src/sdk/native/io/inflate.dart`、`deflate.dart`）。`RawZLibFilter` 在接收时复制输入和字典，分段输出，排空后接收下一段。存储块按连续区间复制，解压在搬动缓冲区和读尾部之前累计校验。gzip 的可选头字段分段校验，每个成员有独立的匹配历史。选项和错误行为以官方 Dart 为准 |
 | 子进程和信号 | `posix_spawn` 启动。Linux 按子进程的 `PATH` 和工作目录查找，`ENOEXEC` 时交给 shell。macOS 用 `posix_spawnp` 查找不带目录的程序。标准输入经事件循环分段写入。退出由 macOS 的 kqueue、Linux 的 pidfd 通知。分离的进程关闭无关描述符，退出后也会回收，父进程可自行退出。信号使用系统编号，监听失败或取消时恢复监听前的状态 |
 | 监视文件 | 复用官方的 `_WatchedPath` 和事件换算，每个订阅按自己的掩码筛选事件。Linux 用 inotify，文件由事件循环等。同一路径的监视合并内核掩码，首次注册失败就关闭描述符。macOS 用 FSEvents，流放在主线程的 run loop 上，有监视时由一个 20 毫秒的定时器驱动。路径解析或流启动失败会报告错误并清理本次注册的资源。根目录的事件保留完整路径 |
 | 网络 | 官方的 `_NativeSocket` 和其上的 `Socket`、`HttpServer`、`HttpClient`、`WebSocket` 不变，只换掉原生函数和它与事件处理器之间的端口：BSD socket 不阻塞，由事件循环用 `poll` 等。读到或写不完时才再等，像官方边沿触发那样；没有销毁的 socket 让程序继续，和官方一样。在同一处监听要 `shared`，官方的这条规则也照做 |
 | TLS | 官方的 `_RawSecureSocket` 不变；过滤器在四个缓冲区和系统的 TLS 之间搬字节：Linux 用 OpenSSL 3 的内存 BIO，macOS 用 Secure Transport，读写回调接到程序的队列。证书的信任在握手中途查（macOS 用 SecTrust，Linux 看 OpenSSL 的验证结果），不信任时问 `onBadCertificate`。Linux 像官方一样让信任的非根证书结束证书链。重新协商被关掉，因为重新协商后的对端不会再查一次。每个引擎每个方向最多存一个完整 TLS 记录的密文，读写都因此受 socket 的背压。证书的 DER、主题、有效期、SHA-1 都用 Dart 自己算，两个系统一样 |
 | 退出码 | 程序设过 `exitCode` 时，事件循环结束后用它退出 |
-| 目标平台 | `native` 的 `Target`。传值规则、系统函数、文件格式按它选；`sdk/native/<库>/<系统>/` 里的补丁只给那个系统 |
+| macOS 动态库 | 在加载命令和代码之间预留一个系统路径的长度，使打包工具可以改写动态库的安装名 |
+| 编译器分发 | 同版本 dartc 为每个宿主生成内置标准库的共享库。根包的 build hook 为运行调用者的平台登记库；编译用户程序的目标由编译选项决定。独立可执行文件、pub 命令和编译 API 使用相同的驱动。`tool/release.dart` 从 workspace 根包生成 `build/package` 和发布归档，发布清单只带调用原生库所需的依赖 |
+| 目标平台 | `native` 的 `Target`。传值规则、系统函数、文件格式按它选；`src/sdk/native/<库>/<系统>/` 里的补丁只给那个系统 |
 | Linux | 只依赖 libc 和 libm，不带符号版本；用到 TLS 时才打开系统的 `libssl.so.3` 和 `libcrypto.so.3`。`.linuxEntry` 调用 `__libc_start_main`。所有导入在启动时绑定，之后只读 |
 | 函数的名字 | 默认不写，产物最小。`--symbols` 时，可执行文件和动态库给每个函数一个局部符号，名字和 `EmittedCode.functions` 的相同，分析器和调试器据此显示函数名。Mach-O 放在导出的符号之前；ELF 放在不加载的 `.symtab` 和 `.strtab` 里，后面跟着加载器的符号。目标文件和静态库里的局部名字以 `l` 开头，链接时丢掉 |
 | 构建 ID | 发码时取代码、常量、表、对象和重定位的 SHA-256 的前 16 字节（`EmittedCode.identify`），同一个程序每次相同，`--symbols` 也不改它。可执行文件和动态库里，ELF 写进 `.note.gnu.build-id`（自己一个 `PT_NOTE` 段），Mach-O 写进 `LC_UUID`，工具和程序看到的是同一个。程序用到 `NativeRuntime.buildId` 时另有一份常量 `.buildId`，运行时读它，给出小写十六进制，和官方 AOT 一样；解释器没有映像，给 `null`，和官方 JIT 一样。目标文件和静态库只有那份常量，最后链接出来的文件的 ID 由系统的链接器定 |
@@ -217,9 +219,9 @@ LIR 解释器会检查这些条件，违反就报内部错误，用来抓 loweri
 | 运行时类型 | `heap/types.dart` 里的对象。已知的在编译时建好；含 `T` 的运行时建。顶层函数、方法和构造函数的提取保留命名参数的声明顺序，局部函数和函数类型标注按名字排序。普通方法提取考虑接收者类和超类型中同名声明的参数协变，私有方法的名字按库区分。函数形状在编译时共享，记录打印顺序。命名参数的类型按名字排列。函数类型判等时，位置参数按位置比较，命名参数按名字比较，参数的类型、必填性以及返回类型都要一致。判断子类型时按命名参数的名字顺序扫描一次 |
 | 泛型的检查 | 参数的类型含类的 `T` 时，由适配函数检查；结果里函数的参数含 `T` 时，由调用处检查 |
 | 运行时实现 | 用 Dart 写，走同一条流水线 |
-| 标准库 | `sdk/std` 是官方源码；先合上官方给 VM 的补丁（`dart:developer` 除外，它会带来 `dart:io`；`dart:isolate` 也除外，它靠 VM 的端口），再合上 `sdk/native` 的补丁。`dart:collection` 和 `dart:_http` 只用官方的补丁。合并只在内存里，按文字替换声明 |
+| 标准库 | `src/sdk/std` 是官方源码；先合上官方给 VM 的补丁（`dart:developer` 除外，它会带来 `dart:io`；`dart:isolate` 也除外，它靠 VM 的端口），再合上 `src/sdk/native` 的补丁。`dart:collection` 和 `dart:_http` 只用官方的补丁。合并只在内存里，按文字替换声明 |
 | `UserTag` | 按标签名复用对象。达到 256 个（含 `Default`）后，创建新标签会抛出 `UnsupportedError`。公开常量 `UserTag.maxUserTags` 的值为 64。两者都与官方 Dart 3.14 一致 |
-| 运行时的库 | `lib/src/heap` 就是 `dart:_heap`。`machine.dart` 和 `objects.dart` 里的函数各是一条操作 |
+| 运行时的库 | `src/lib/src/heap` 就是 `dart:_heap`。`machine.dart` 和 `objects.dart` 里的函数各是一条操作 |
 | 数组 | 有元素的类：头、一个字段、元素个数、元素。元素是引用或字节。由 `@pragma('dartc:elements')` 标出 |
 | SIMD | 用普通 Dart 实现。`Float32x4` 每个分量保存原始 32 位，按数值运算时转为 `double`，结果舍入为单精度。按位转换、换位和列表视图读写原样保留浮点位模式 |
 | 字符串 | `_OneByteString` `_TwoByteString` 本身就是字节数组，另有一个字段存哈希值 |

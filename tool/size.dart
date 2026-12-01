@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:dartc/driver.dart';
+import 'package:dartc_compiler/driver.dart';
 
 const _usage = '''
 Usage: dart run tool/size.dart <program> [function] [--top=<n>]

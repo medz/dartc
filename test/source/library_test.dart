@@ -1,8 +1,8 @@
 import 'dart:io';
 
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:dartc/driver.dart';
-import 'package:dartc/source.dart';
+import 'package:dartc_compiler/driver.dart';
+import 'package:dartc_compiler/source.dart';
 import 'package:test/test.dart';
 
 import '../support/compiler.dart';

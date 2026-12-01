@@ -1,7 +1,7 @@
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:dartc/hir.dart';
+import 'package:dartc_compiler/hir.dart';
 import 'package:test/test.dart';
 
 import '../hir/support.dart';

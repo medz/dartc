@@ -2,8 +2,8 @@ import 'dart:math';
 
 import 'package:analyzer/dart/element/element.dart' as analyzer;
 import 'package:analyzer/dart/element/type.dart' as analyzer;
-import 'package:dartc/heap.dart';
-import 'package:dartc/src/translate/types.dart'
+import 'package:dartc_compiler/heap.dart';
+import 'package:dartc_compiler/src/translate/types.dart'
     show describeType, functionTypePrefixes;
 import 'package:test/test.dart';
 

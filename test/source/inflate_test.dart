@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:dartc/src/source/inflate.dart';
+import 'package:dartc_compiler/src/source/inflate.dart';
 import 'package:test/test.dart';
 
 Uint8List _deflate(List<int> data, {int level = 6, int strategy = 0}) =>

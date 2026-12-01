@@ -6,8 +6,8 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:dartc/driver.dart';
-import 'package:dartc/source.dart';
+import 'package:dartc_compiler/driver.dart';
+import 'package:dartc_compiler/source.dart';
 import 'package:test/test.dart';
 
 import '../image/support.dart' show skipExecution;

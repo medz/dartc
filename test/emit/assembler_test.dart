@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
-import 'package:dartc/lir.dart';
-import 'package:dartc/src/emit/arm64/assembler.dart';
+import 'package:dartc_compiler/lir.dart';
+import 'package:dartc_compiler/src/emit/arm64/assembler.dart';
 import 'package:test/test.dart';
 
 /// Words produced by the system assembler for the same instructions.

@@ -1,4 +1,4 @@
-import 'package:dartc/lir.dart';
+import 'package:dartc_compiler/lir.dart';
 
 /// A function with a single block, whose parameters match [parameters].
 LirFunction function(

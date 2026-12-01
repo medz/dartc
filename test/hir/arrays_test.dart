@@ -1,6 +1,6 @@
 import 'dart:math';
 
-import 'package:dartc/hir.dart';
+import 'package:dartc_compiler/hir.dart';
 import 'package:test/test.dart';
 
 import 'support.dart';

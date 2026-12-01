@@ -41,6 +41,29 @@ dartc --help
 
 The native compiler is self-contained. Neither it nor the executables it produces require an installed Dart SDK. Project dependencies must already be available locally; dartc does not download packages for you.
 
+### Run dartc from pub
+
+Run the latest release once, or use the version resolved by your project:
+
+```sh
+dart run dartc@ hello.dart -o hello
+dart pub add dartc
+dart run dartc hello.dart -o hello
+```
+
+The package includes a compiler library built by dartc for each supported host. The Dart SDK prepares the launcher and loads the host library. The compiler includes its standard libraries and can produce output for any supported target.
+
+To compile from an application running on the Dart SDK:
+
+```dart
+import 'package:dartc/compiler.dart';
+
+Future<void> main() async {
+  final bytes = await compileProgram('hello.dart', CompileOptions(target: hostTarget!));
+  writeProgram(bytes, 'hello');
+}
+```
+
 ## Your first program
 
 Choose a standalone program or a function you can use from native code.
@@ -235,10 +258,10 @@ The exit code is 0 if the output was written, 1 if the program cannot be compile
 
 ## Documentation
 
-- [Compiler API](lib/compiler.dart): compile from Dart.
-- [Architecture](ARCHITECTURE.md) and [plan](PLAN.md), in Chinese: how the compiler works, and what is next.
-- [Testing guide](test/README.md).
-- [SDK sources](sdk/README.md).
+- [Compiler API](https://github.com/medz/dartc/blob/main/lib/compiler.dart): compile from Dart.
+- [Architecture](https://github.com/medz/dartc/blob/main/ARCHITECTURE.md) and [plan](https://github.com/medz/dartc/blob/main/PLAN.md), in Chinese: how the compiler works, and what is next.
+- [Testing guide](https://github.com/medz/dartc/blob/main/test/README.md).
+- [SDK sources](https://github.com/medz/dartc/blob/main/src/sdk/README.md).
 
 ## Contributing
 
@@ -257,7 +280,6 @@ dart run patchwork apply analyzer
 ```sh
 dart analyze --fatal-infos
 dart test
-dart run bin/dartc.dart hello.dart -o hello
 ```
 
 Build the compiler as one program that needs no other files:
@@ -266,6 +288,16 @@ Build the compiler as one program that needs no other files:
 dart run tool/build.dart
 ./build/dartc --help
 ```
+
+Build the three compiler libraries and the pub archive in `build/`, then exercise the public CLI and API:
+
+```sh
+dart run tool/release.dart
+DARTC_DISTRIBUTION=1 dart test test/distribution_test.dart
+dart pub -C build/package publish --dry-run
+```
+
+When releasing, publish the staged package with `dart pub -C build/package publish`. Its manifest contains the runtime dependencies. The workspace manifest also configures the private compiler for development.
 
 ---
 

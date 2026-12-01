@@ -3,7 +3,7 @@
 @Timeout.factor(8)
 library;
 
-import 'package:dartc/driver.dart';
+import 'package:dartc_compiler/driver.dart';
 import 'package:test/test.dart';
 
 import '../support/compiler.dart';

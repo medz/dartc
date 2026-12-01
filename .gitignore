@@ -3,6 +3,7 @@
 /.patchwork/
 
 build
+/native/
 
 pubspec.lock
 /pubspec_overrides.yaml

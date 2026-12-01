@@ -1,7 +1,7 @@
-import 'package:dartc/lir.dart';
-import 'package:dartc/src/emit/allocate.dart';
-import 'package:dartc/src/emit/arm64/registers.dart';
-import 'package:dartc/src/emit/moves.dart';
+import 'package:dartc_compiler/lir.dart';
+import 'package:dartc_compiler/src/emit/allocate.dart';
+import 'package:dartc_compiler/src/emit/arm64/registers.dart';
+import 'package:dartc_compiler/src/emit/moves.dart';
 import 'package:test/test.dart';
 
 import '../lir/support.dart';

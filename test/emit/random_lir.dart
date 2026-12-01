@@ -1,6 +1,6 @@
 import 'dart:math';
 
-import 'package:dartc/lir.dart';
+import 'package:dartc_compiler/lir.dart';
 
 /// Reproducible random functions within the LIR that machine code supports.
 ///

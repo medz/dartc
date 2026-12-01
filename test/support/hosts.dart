@@ -2,11 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dartc/driver.dart';
-import 'package:dartc/emit.dart';
-import 'package:dartc/image.dart';
-import 'package:dartc/lir.dart';
-import 'package:dartc/native.dart';
+import 'package:dartc_compiler/driver.dart';
+import 'package:dartc_compiler/emit.dart';
+import 'package:dartc_compiler/image.dart';
+import 'package:dartc_compiler/lir.dart';
+import 'package:dartc_compiler/native.dart';
 
 /// What a program did.
 typedef Run = ({int code, String output, String errors});

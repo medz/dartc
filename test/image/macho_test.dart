@@ -5,9 +5,9 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:dartc/emit.dart';
-import 'package:dartc/image.dart';
-import 'package:dartc/lir.dart';
+import 'package:dartc_compiler/emit.dart';
+import 'package:dartc_compiler/image.dart';
+import 'package:dartc_compiler/lir.dart';
 import 'package:test/test.dart';
 
 import 'support.dart';
@@ -139,9 +139,9 @@ void main() {
       namesFunctions: namesFunctions,
     );
     final named = symbols(link(namesFunctions: true), ['-n']);
-    expect(named, contains('0000000000000210 t f\n'));
-    expect(named, contains('0000000000000218 t g\n'));
-    expect(named, contains('0000000000000218 T _e\n'));
+    expect(named, contains('0000000000000610 t f\n'));
+    expect(named, contains('0000000000000618 t g\n'));
+    expect(named, contains('0000000000000618 T _e\n'));
     expect(named, isNot(contains('.text')));
     // Loaders see only the exported functions.
     expect(symbols(link(namesFunctions: true), ['-g']), endsWith('T _e\n'));

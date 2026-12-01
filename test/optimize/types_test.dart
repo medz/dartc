@@ -1,5 +1,5 @@
-import 'package:dartc/hir.dart';
-import 'package:dartc/optimize.dart';
+import 'package:dartc_compiler/hir.dart';
+import 'package:dartc_compiler/optimize.dart';
 import 'package:test/test.dart';
 
 final _value = HirField('value', .integer);

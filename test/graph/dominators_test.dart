@@ -1,6 +1,6 @@
 import 'dart:math';
 
-import 'package:dartc/graph.dart';
+import 'package:dartc_compiler/graph.dart';
 import 'package:test/test.dart';
 
 void main() {

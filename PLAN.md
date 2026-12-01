@@ -57,7 +57,7 @@ void main() { exit(1 + 2 * 3); }
 **10 标准库。** 官方源码用到的语言功能先补上。分小步，每小步单独完成和提交：
 
 - 10a（完成）：官方源码要用的语言功能：mixin、级联、`?.` 链、`late`、重定向工厂。
-- 10b（完成）：读 `sdk/std` 的官方源码，加补丁后一起分析和编译；数组、字符串、`print`；错误用官方的类。
+- 10b（完成）：读 `src/sdk/std` 的官方源码，加补丁后一起分析和编译；数组、字符串、`print`；错误用官方的类。
 - 10c（完成）：列表、集合、映射、`for-in`、字面量。`hello`、`print_integers`、`map_sum`、`persistent_cell` 四个程序通过。
 - 10d（完成）：其余的 `dart:core`、`dart:math`、`dart:convert`、`dart:collection`、`dart:typed_data`，`noSuchMethod`，正则表达式，`Type` 的值，泛型函数当作值，简单的模式。第 8、9 步的限制都取消了，只有堆栈的文字还是空的。
 
@@ -182,3 +182,7 @@ Linux 的程序要 glibc 2.34 以上。测试在 Docker 容器里运行，见 `t
 | 尺寸 | 22 MB | 31 MB |
 | 编译 `hello` | 1.0 秒，208 MB | 3.6 秒，364 MB |
 | 编译自己 | 30 秒，2.3 GB | 165 秒，5.4 GB |
+
+**17 分发。** 0.6.0 的 pub 包随附 dartc 生成的三种宿主共享库。CLI 和 Dart API 通过同一份本机库编译，`tool/release.dart` 同时生成公开包目录和归档。
+
+在 macOS ARM64、Dart 3.14.0 上，通过本机 pub 镜像对比迁移前的源码包（`496c89be`）和预编译包。`dart run dartc@<版本> --help` 三次清空包缓存和运行器缓存，启动中位数从 15.23 秒变为 2.75 秒。九次命中缓存时从 54 毫秒变为 46 毫秒。包括依赖在内，镜像传输量从 5.89 MB 增至 32.86 MB，公网耗时取决于带宽。`tool/measure.dart sieve` 的产物大小均为 479,271 字节，运行时间相对官方 AOT 的区间重叠。

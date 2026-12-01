@@ -1,0 +1,2 @@
+# pub reads ignore rules above the staging directory. The staged package is
+# already restricted to the files selected by the release tool.

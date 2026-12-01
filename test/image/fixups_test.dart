@@ -1,7 +1,7 @@
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:dartc/src/image/fixups.dart';
+import 'package:dartc_compiler/src/image/fixups.dart';
 import 'package:test/test.dart';
 
 /// Follows the chains as the loader does, giving each fixup by its offset.

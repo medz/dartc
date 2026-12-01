@@ -7,8 +7,8 @@ analyzer:
     - tool/bench/**
     - test/programs/**
     # Checked within the libraries they patch, by test/source/sdk_test.dart.
-    - sdk/std/**
-    - sdk/native/**
+    - src/sdk/std/**
+    - src/sdk/native/**
 
 linter:
   rules:

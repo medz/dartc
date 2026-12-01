@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:dartc/optimize.dart';
+import 'package:dartc_compiler/optimize.dart';
 
 import 'src/embedded.dart';
 
@@ -330,8 +330,8 @@ Future<File> _writeCompiler() => writeEmbedded(
 import 'dart:io';
 import 'dart:math';
 
-import 'package:dartc/driver.dart';
-import 'package:dartc/optimize.dart';
+import 'package:dartc_compiler/driver.dart';
+import 'package:dartc_compiler/optimize.dart';
 ''',
   '''
 Future<void> main(List<String> arguments) async {

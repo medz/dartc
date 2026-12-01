@@ -1,6 +1,6 @@
 import 'dart:math';
 
-import 'package:dartc/heap.dart';
+import 'package:dartc_compiler/heap.dart';
 import 'package:test/test.dart';
 
 import 'simulated.dart';

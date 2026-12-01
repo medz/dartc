@@ -3,9 +3,9 @@ import 'package:analyzer/dart/analysis/results.dart';
 import 'package:analyzer/diagnostic/diagnostic.dart';
 import 'package:analyzer/file_system/overlay_file_system.dart';
 import 'package:analyzer/file_system/physical_file_system.dart';
-import 'package:dartc/driver.dart';
-import 'package:dartc/native.dart';
-import 'package:dartc/source.dart';
+import 'package:dartc_compiler/driver.dart';
+import 'package:dartc_compiler/native.dart';
+import 'package:dartc_compiler/source.dart';
 import 'package:test/test.dart';
 
 import '../support/compiler.dart';

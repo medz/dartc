@@ -4,7 +4,7 @@ library;
 
 import 'dart:io';
 
-import 'package:dartc/lir.dart';
+import 'package:dartc_compiler/lir.dart';
 import 'package:test/test.dart';
 
 import '../lir/support.dart';

@@ -1,7 +1,11 @@
 name: dartc
 description: A native Dart compiler written in Dart, producing standalone executables.
-version: 0.5.0
+version: 0.6.0
 repository: https://github.com/medz/dartc
+
+platforms:
+  linux:
+  macos:
 
 executables:
   dartc:
@@ -9,12 +13,20 @@ executables:
 environment:
   sdk: ^3.14.0
 
+publish_to: none
+workspace:
+  - src
+
 dependencies:
-  analyzer: 14.7.0
-  crypto: ^3.0.8
+  code_assets: ^2.2.0
+  hooks: ^2.2.0
 
 dev_dependencies:
+  analyzer: 14.7.0
+  dartc_compiler:
+    path: src
   lints: ^6.1.0
   patchwork: 0.7.0
   skills: ^1.0.4
   test: ^1.33.0
+  yaml_edit: ^2.2.4

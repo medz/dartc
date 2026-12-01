@@ -1,11 +1,11 @@
 import 'dart:io';
 
-import 'package:dartc/driver.dart';
-import 'package:dartc/hir.dart';
-import 'package:dartc/lower.dart';
-import 'package:dartc/optimize.dart';
-import 'package:dartc/source.dart';
-import 'package:dartc/translate.dart';
+import 'package:dartc_compiler/driver.dart';
+import 'package:dartc_compiler/hir.dart';
+import 'package:dartc_compiler/lower.dart';
+import 'package:dartc_compiler/optimize.dart';
+import 'package:dartc_compiler/source.dart';
+import 'package:dartc_compiler/translate.dart';
 import 'package:test/test.dart';
 
 import '../lower/support.dart';

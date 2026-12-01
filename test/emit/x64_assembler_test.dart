@@ -1,4 +1,4 @@
-import 'package:dartc/src/emit/x64/assembler.dart';
+import 'package:dartc_compiler/src/emit/x64/assembler.dart';
 import 'package:test/test.dart';
 
 /// Bytes produced by the system assembler for the same instructions.

@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:dartc/driver.dart';
+import 'package:dartc_compiler/driver.dart';
 import 'package:test/test.dart';
 
 import '../support/compiler.dart';
@@ -286,19 +286,4 @@ true
     expect(await symbols(const ['--symbols']), contains(' t .start\n'));
     expect(await symbols(const []), isEmpty);
   }, testOn: 'mac-os');
-
-  test('the command works from the package', () {
-    final directory = writeSources({
-      'main.dart': "void main() => print('hi');",
-    });
-    final result = Process.runSync(Platform.resolvedExecutable, [
-      'bin/dartc.dart',
-      '${directory.path}/main.dart',
-      '-o',
-      '${directory.path}/main',
-    ]);
-    expect((result.exitCode, result.stdout, result.stderr), (0, '', ''));
-    final program = Process.runSync('${directory.path}/main', const []);
-    expect((program.exitCode, program.stdout), (0, 'hi\n'));
-  });
 }

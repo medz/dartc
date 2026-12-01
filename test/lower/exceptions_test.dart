@@ -1,6 +1,6 @@
-import 'package:dartc/hir.dart';
-import 'package:dartc/lir.dart';
-import 'package:dartc/lower.dart';
+import 'package:dartc_compiler/hir.dart';
+import 'package:dartc_compiler/lir.dart';
+import 'package:dartc_compiler/lower.dart';
 import 'package:test/test.dart';
 
 import '../hir/support.dart';

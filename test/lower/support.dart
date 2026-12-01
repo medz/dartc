@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:dartc/hir.dart';
-import 'package:dartc/lir.dart';
-import 'package:dartc/lower.dart';
+import 'package:dartc_compiler/hir.dart';
+import 'package:dartc_compiler/lir.dart';
+import 'package:dartc_compiler/lower.dart';
 
 /// Lowered code running with a simulated operating system.
 final class LoweredRun(

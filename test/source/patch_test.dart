@@ -1,4 +1,4 @@
-import 'package:dartc/src/source/patch.dart';
+import 'package:dartc_compiler/src/source/patch.dart';
 import 'package:test/test.dart';
 
 /// The texts of a library after patching it.

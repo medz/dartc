@@ -1,8 +1,8 @@
 import 'dart:typed_data';
 
-import 'package:dartc/emit.dart';
-import 'package:dartc/image.dart';
-import 'package:dartc/lir.dart';
+import 'package:dartc_compiler/emit.dart';
+import 'package:dartc_compiler/image.dart';
+import 'package:dartc_compiler/lir.dart';
 import 'package:test/test.dart';
 
 /// A program that reads what identifies it.
