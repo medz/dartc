@@ -1,15 +1,39 @@
-import 'package:dartc_compiler/graph.dart';
-
 import 'instruction.dart';
 import 'value.dart';
 
-/// A basic block with parameters of the given types.
-final class LirBlock([Iterable<LirType> parameters = const []])
-    extends BasicBlock<LirParameter, LirInstruction, LirTerminator> {
-  this : super(parameters.map(LirParameter.new));
+/// A straight run of instructions with one entry and one terminator.
+final class LirBlock([Iterable<LirType> parameters = const []]) {
+  final List<LirParameter> parameters = .unmodifiable(
+    parameters.map(LirParameter.new),
+  );
+  final List<LirInstruction> instructions = [];
+
+  /// The final transfer; set once by [end].
+  LirTerminator? terminator;
+
+  /// Appends [instruction] and returns it.
+  T add<T extends LirInstruction>(T instruction) {
+    if (terminator != null) throw StateError('The block has already ended.');
+    instructions.add(instruction);
+    return instruction;
+  }
+
+  /// Finishes this block.
+  void end(LirTerminator terminator) {
+    if (this.terminator != null) {
+      throw StateError('The block has already ended.');
+    }
+    this.terminator = terminator;
+  }
 }
 
-typedef LirEdge = BlockEdge<LirBlock, LirValue>;
+/// A transfer to [target], supplying its trailing parameters.
+final class LirEdge(
+  final LirBlock target, [
+  Iterable<LirValue> arguments = const [],
+]) {
+  final List<LirValue> arguments = .unmodifiable(arguments);
+}
 
 /// The operation ending a block.
 sealed class LirTerminator() {
