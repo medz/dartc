@@ -52,6 +52,12 @@ Future<void> compareGenerated(String source) async {
   await _check(path, Expectations(output: output));
 }
 
+/// Runs a generated program against an independent oracle for its output.
+Future<void> checkGenerated(String source, List<String> output) => _check(
+  '${writeSources({'main.dart': source}).path}/main.dart',
+  Expectations(output: output),
+);
+
 Future<void> _check(String path, Expectations expected) async {
   if (expected.isRefused) {
     final elsewhere = expected.elsewhere;
