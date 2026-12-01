@@ -1,5 +1,8 @@
 # Testing
 
+Follow the [contributor setup](../README.md#contributing) to apply the analyzer
+patch before running the tests.
+
 ```sh
 dart test                                # everything, on this machine
 dart test test/translate -N 'closures'   # some

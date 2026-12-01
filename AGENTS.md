@@ -4,6 +4,8 @@ dartc is an ahead-of-time compiler for Dart, written in Dart. It makes executabl
 
 ## Commands
 
+After cloning or changing dependencies, run `dart pub get` and then `dart run patchwork apply analyzer` before analysis, tests, or builds.
+
 ```sh
 dart run bin/dartc.dart hello.dart -o hello     # compile; see --help
 dart run tool/build.dart                        # build/dartc, one program with the SDK inside

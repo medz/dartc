@@ -169,7 +169,7 @@ LIR 解释器会检查这些条件，违反就报内部错误，用来抓 loweri
 | 记录 | 是引用的数组，另有一个字段存命名字段的名字；运行时类型由各个值的类型组成 |
 | 模式 | 一个 `switch` 里，同一个值的同一个 getter 只计算一次 |
 | `assert` | 默认不检查。`--enable-asserts` 时，标准库以外的都检查（`translate/assertions.dart`） |
-| 常量里比较数字 | analyzer 分开 `0.0` 和 `-0.0`，也算错 `identical` 的 NaN。有这种比较时，把文件改写成等价的写法再分析一次；位置仍按原文件报（`source/corrections.dart`） |
+| 常量里比较数字 | `patches/analyzer@14.7.0.patch` 让 analyzer 直接比较两种数字的精确值，也让 `==` 和 `!=` 按数值处理正负零与 NaN。数值 `identical` 仍在分析前改写，位置按原文件报（`source/corrections.dart`） |
 | `fromEnvironment` | 常量由 analyzer 求值。原生目标上的 Web 库可用性布尔常量查询使用一个未定义的键。运行时调用查编译时写进 `dart:core` 的一张表 |
 | 类型参数的上限 | 静态知道的不检查；`dynamic` 调用、上限含类的 `T` 的方法，调用时检查 |
 | 独立的编译器 | `tool/build.dart` 生成一个入口，里面有压缩的标准库文字，再用官方编译，或者用 `--with` 给的 dartc。标准库总是从内存里的文件读，不管在不在磁盘上。它只用 dartc 支持的东西：解压自己写（`source/inflate.dart`），改文件的权限直接调用 C，不用 `dart:isolate` |

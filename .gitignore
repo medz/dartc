@@ -1,6 +1,8 @@
 .DS_Store
 .dart_tool
+/.patchwork/
 
 build
 
 pubspec.lock
+/pubspec_overrides.yaml

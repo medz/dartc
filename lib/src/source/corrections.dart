@@ -58,12 +58,33 @@ final class _Constants(
   final edits = <Edit>[];
 
   @override
-  void visitBinaryExpression(BinaryExpression node) =>
-      _replace(node, () => super.visitBinaryExpression(node));
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) =>
-      _replace(node, () => super.visitMethodInvocation(node));
+  void visitMethodInvocation(MethodInvocation node) {
+    if (node
+        case MethodInvocation(
+          methodName: SimpleIdentifier(
+            name: 'identical',
+            element: Element(library: LibraryElement(isDartCore: true)),
+          ),
+          argumentList: ArgumentList(arguments: [final left, final right]),
+        )
+        when _isConstant(node) &&
+            (_mayBeDouble(left.argumentExpression) ||
+                _mayBeDouble(right.argumentExpression))) {
+      final a = _part(left.argumentExpression);
+      final b = _part(right.argumentExpression);
+      edits.add((
+        offset: node.offset,
+        end: node.end,
+        text:
+            '($a is int && $b is double || $a is double && $b is int '
+            '? false : identical($a, $b) || $a is double && $b is double '
+            '&& ($a as double) != ($a as double) '
+            '&& ($b as double) != ($b as double))',
+      ));
+    } else {
+      super.visitMethodInvocation(node);
+    }
+  }
 
   @override
   void visitInstanceCreationExpression(InstanceCreationExpression node) {
@@ -102,33 +123,6 @@ final class _Constants(
     }
   }
 
-  void _replace(Expression node, void Function() orElse) {
-    if (!_isCompared(node) || !_isConstant(node)) return orElse();
-    edits.add((offset: node.offset, end: node.end, text: _text(node)));
-  }
-
-  static bool _isCompared(Expression node) => switch (node) {
-    BinaryExpression(
-      :final operator,
-      :final leftOperand,
-      :final rightOperand,
-    ) =>
-      (operator.lexeme == '==' || operator.lexeme == '!=') &&
-          _mayBeDouble(leftOperand) &&
-          (_mayBeDouble(rightOperand) ||
-              (rightOperand.staticType?.isDartCoreInt ?? false)),
-    MethodInvocation(
-      methodName: SimpleIdentifier(
-        name: 'identical',
-        element: Element(library: LibraryElement(isDartCore: true)),
-      ),
-      argumentList: ArgumentList(arguments: [final left, final right]),
-    ) =>
-      _mayBeDouble(left.argumentExpression) ||
-          _mayBeDouble(right.argumentExpression),
-    _ => false,
-  };
-
   static bool _mayBeDouble(Expression node) {
     if (node is NullLiteral) return false;
     final type = node.staticType?.extensionTypeErasure;
@@ -140,35 +134,6 @@ final class _Constants(
                 type.isDartCoreObject ||
                 type.isDartAsyncFutureOr ||
                 type.element.name == 'Comparable');
-  }
-
-  static bool _isNumber(Expression node) {
-    final type = node.staticType?.extensionTypeErasure;
-    return type != null &&
-        type.nullabilitySuffix == .none &&
-        (type.isDartCoreDouble || type.isDartCoreNum || type.isDartCoreInt);
-  }
-
-  /// [node] as it is, but for what is in it.
-  String _text(Expression node) {
-    if (node is MethodInvocation) {
-      final [left, right] = node.argumentList.arguments;
-      final a = _part(left.argumentExpression);
-      final b = _part(right.argumentExpression);
-      return '($a is int && $b is double || $a is double && $b is int '
-          '? false : identical($a, $b) || $a is double && $b is double '
-          '&& ($a as double) != ($a as double) '
-          '&& ($b as double) != ($b as double))';
-    }
-    node as BinaryExpression;
-    final BinaryExpression(:leftOperand, :rightOperand) = node;
-    final a = _part(leftOperand), b = _part(rightOperand);
-    final isEqual = _isNumber(leftOperand) && _isNumber(rightOperand)
-        ? '($a <= $b && $a >= $b)'
-        : '($a is num && $b is num '
-              '? ($a as num) <= ($b as num) && ($a as num) >= ($b as num) '
-              ': $a == $b)';
-    return node.operator.lexeme == '==' ? isEqual : '!$isEqual';
   }
 
   String _part(Expression node) {
