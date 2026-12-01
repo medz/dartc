@@ -206,6 +206,7 @@ void main() {
     });
 
     instruction('unknown symbol', (_, _, _, _) => SymbolAddress('missing'));
+    instruction('SIMD object', (i, _, r, _) => Packed(.addI32, r, i, r, 8));
     instruction('integer operand', (i, f, _, _) => IntBinary(.add, i, f));
     instruction('integer operand', (i, f, _, _) => IntBinary(.add, f, i));
     instruction('float operand', (i, f, _, _) => FloatBinary(.add, f, i));

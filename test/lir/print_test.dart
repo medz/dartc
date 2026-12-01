@@ -21,6 +21,7 @@ void main() {
       ..add(PtrAdd(p, i))
       ..add(Load(.u8, p, offset: 4, index: i))
       ..add(Store(.ref, r, r, offset: 8))
+      ..add(Packed(.addF64, r, r, r, 8))
       ..add(Call('g', unary, [i]))
       ..add(CallIndirect(p, unary, [i]))
       ..add(Alloc(i))
@@ -66,6 +67,7 @@ b0(v0: i64, v1: f64, v2: ref, v3: ptr):
   v13 = ptr.add v3, v0
   v14 = load.u8 [v3 + v0 + 4]
   store.ref [v2 + 8], v2
+  simd.addF64 v2 v2 -> v2
   v15 = call g(v0)
   v16 = call v3 (i64) -> i64(v0)
   v17 = alloc v0

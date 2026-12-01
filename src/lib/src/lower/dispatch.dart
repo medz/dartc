@@ -3,7 +3,7 @@ import 'package:dartc_compiler/lir.dart';
 
 /// Where objects store their class, as a 32-bit number.
 const classOffset = 0;
-const _headerBytes = 8, _fieldBytes = 8;
+const objectHeaderBytes = 8, _fieldBytes = 8;
 
 /// Where arrays have the number of their elements, after their only field, and
 /// where those are.
@@ -81,7 +81,7 @@ final class ObjectLayout(final HirModule module) {
     for (final (number, class_) in module.classes.indexed) {
       _classNumbers[class_] = number;
       for (final (i, field) in class_.fields.indexed) {
-        _fieldOffsets[field] = _headerBytes + i * _fieldBytes;
+        _fieldOffsets[field] = objectHeaderBytes + i * _fieldBytes;
       }
     }
     final selectors = module.dispatch.keys.toList();
@@ -118,7 +118,7 @@ final class ObjectLayout(final HirModule module) {
 
   /// The bytes of an object of [class_], without its elements.
   int sizeOf(HirClass class_) => class_.elements == null
-      ? _headerBytes + class_.fields.length * _fieldBytes
+      ? objectHeaderBytes + class_.fields.length * _fieldBytes
       : elementsOffset;
 
   int? numberOf(HirClass class_) => _classNumbers[class_];
@@ -214,7 +214,7 @@ final class ObjectLayout(final HirModule module) {
   );
 
   /// A field of a class without objects is only used by code that never runs.
-  int offsetOf(HirField field) => _fieldOffsets[field] ?? _headerBytes;
+  int offsetOf(HirField field) => _fieldOffsets[field] ?? objectHeaderBytes;
 
   /// Whether integers without an object can receive calls of [selector].
   bool canReceive(HirSelector selector) =>

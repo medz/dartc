@@ -139,6 +139,7 @@ Object? _operand(HirInstruction op, ObjectLayout layout) => switch (op) {
   HirUnary(:final operator) => operator,
   HirIsInstance(:final test) => test,
   HirVirtualCall(:final selector) => selector,
+  HirPacked(:final op) => op,
   HirMachine(:final op) => op,
   HirCompare(:final relation) => relation,
 };

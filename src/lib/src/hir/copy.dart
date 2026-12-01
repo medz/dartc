@@ -26,6 +26,12 @@ HirInstruction copyInstruction(
   ),
   HirStoreElement(:final element, :final array, :final index, :final value) =>
     HirStoreElement(element, of(array), of(index), of(value)),
+  HirPacked(:final op, :final output, :final left, :final right) => HirPacked(
+    op,
+    of(output),
+    of(left),
+    of(right),
+  ),
   HirMachine(:final op, :final arguments) => HirMachine(op, arguments.map(of)),
   HirLoad(:final field, :final object) => HirLoad(field, of(object)),
   HirUnbox(:final field, :final object) => HirUnbox(field, of(object)),

@@ -26,6 +26,13 @@ final class Arm64Operations(final Arm64Assembler _assembler) {
         _assembler.address(d, symbol);
       case IntBinary(:final op):
         _integer(op, d, operands[0], operands[1]);
+      case final Packed vector:
+        _assembler.packed(
+          vector,
+          operands,
+          leftFloatScratch,
+          rightFloatScratch,
+        );
       case FloatBinary(:final op):
         _float(op, d, operands[0], operands[1]);
       case FloatUnary(op: .neg):

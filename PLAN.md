@@ -68,7 +68,6 @@ void main() { exit(1 + 2 * 3); }
 | 限制 | 何时解决 |
 | --- | --- |
 | 堆栈里标准库的帧，名字和行号是 dartc 自己的标准库的，不是官方补丁的 | 不改 |
-| SIMD 类型（`Float32x4` 等）用普通的 Dart 算，不用机器的向量指令 | [#135](https://github.com/medz/dartc/issues/135) |
 | macOS 上 TLS 的客户端和服务端都只到 TLS 1.2，服务端不协商 ALPN（Secure Transport 没有这两个功能）；带密码的私钥、macOS 上不是 RSA 的私钥、`keyLog`、`setClientAuthorities`、`TRUSTED CERTIFICATE` 格式的证书、`allowLegacyUnsafeRenegotiation` 还不支持，用到时报错 | [#136](https://github.com/medz/dartc/issues/136) |
 | `NativeCallable.isolateGroupBound` 和官方稳定版一样，算完参数后报 `Encountered shared data api when functionality is disabled. Pass --experimental-shared-data` 并 abort；错误前面不带官方 VM 源文件的位置，也没有官方的崩溃堆栈（地址每次都不同） | 官方能用时再做（[#127](https://github.com/medz/dartc/issues/127)） |
 | C 发来的不可修改的外部 typed data（`kUnmodifiableExternalTypedData`）在 Dart 里改不了；官方 3.14 建了不可修改的视图却把底下的数据交出去，还标成深度不可变，所以能改 | 不改，官方的错（`message_snapshot.cc` 的 `TypedDataViewMessageDeserializationCluster`） |

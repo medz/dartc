@@ -75,6 +75,8 @@ final class _Printer(final LirFunction function) {
       '${left.type?.name}.${relation.name} ${_list(inputs)}',
     Convert(:final op, :final inputs) => '${op.name} ${_list(inputs)}',
     PtrAdd(:final inputs) => 'ptr.add ${_list(inputs)}',
+    Packed(:final op, :final left, :final right, :final output) =>
+      'simd.${op.name} ${_name(left)} ${_name(right)} -> ${_name(output)}',
     Load(:final width, :final base, :final offset, :final index) =>
       'load.${width.name} ${_place(base, offset, index)}',
     Store(

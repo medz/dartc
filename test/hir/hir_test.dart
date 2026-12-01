@@ -22,6 +22,13 @@ void main() {
     return HirModule(main, [main]);
   }
 
+  rejects('SIMD object', () {
+    final block = HirBlock(), ref = block.add(HirNull());
+    block.add(HirPacked(.xorI32, ref, ref, block.add(HirConst(1))));
+    block.end(HirReturn());
+    return blocks([block]);
+  });
+
   group('structure', () {
     rejects('a function is listed twice', () {
       final main = HirFunction('main', const [])

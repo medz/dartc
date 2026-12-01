@@ -171,6 +171,20 @@ final class HirInterpreter(
       case HirStoreGlobal(:final global):
         _globals[global] = inputs.single;
         return null;
+      case HirPacked(:final op):
+        (int, int) words(Object value) {
+          final object = value as HirObject, fields = object.target.fields;
+          return (
+            object.fields[fields[0]] as int,
+            object.fields[fields[1]] as int,
+          );
+        }
+        final output = inputs[0] as HirObject;
+        final (lo, hi) = op.apply(words(inputs[1]), words(inputs[2]));
+        output.checkWritable();
+        output.fields[output.target.fields[0]] = lo;
+        output.fields[output.target.fields[1]] = hi;
+        return null;
       case HirMachine(:final op):
         return _machine.run(op, inputs);
       case HirIsInstance(:final test):
