@@ -449,10 +449,6 @@ final class ProgramTranslator(
   }
 
   @override
-  String? operationOf(ExecutableElement element) =>
-      RuntimeLinks.operationOf(element);
-
-  @override
   bool declares(InstanceElement class_) =>
       _declarations[class_.baseElement] != null;
 

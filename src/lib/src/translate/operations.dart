@@ -21,11 +21,42 @@ final class OperationTranslator(
       element.name[0].toUpperCase() + element.name.substring(1): element,
   };
 
+  /// The operation that a direct call of [element] stands for at [node].
+  static String? nameOf(ExecutableElement element, InvocationExpression node) =>
+      switch ('${element.library.uri}') {
+        'dart:_heap/machine.dart' ||
+        'dart:_heap/objects.dart' => element.displayName,
+        // The official sources use this for what they know.
+        'dart:_internal' when element.displayName == 'unsafeCast' =>
+          element.displayName,
+        'dart:math'
+            when element is TopLevelFunctionElement &&
+                (element.name == 'min' || element.name == 'max') &&
+                node.argumentList.arguments.every(
+                  (a) =>
+                      valueType(a.argumentExpression.staticType!) == .integer,
+                ) =>
+          element.name,
+        _ => null,
+      };
+
   /// The result of [node], which calls the operation [name], if it has one.
   HirValue? call(InvocationExpression node, String name) {
     final arguments = node.argumentList.arguments;
     HirValue argument(int index, HirType type) =>
         _evaluator.valueAs(arguments[index].argumentExpression, type);
+    if (name == 'min' || name == 'max') {
+      final a = argument(0, .integer), b = argument(1, .integer);
+      final relation = name == 'min'
+          ? HirRelation.lessOrEqual
+          : HirRelation.greaterOrEqual;
+      return _builder.choose(
+        _builder.add(HirCompare(relation, a, b)),
+        .integer,
+        () => a,
+        () => b,
+      );
+    }
     for (final operator in HirUnaryOperator.values) {
       if (operator.name != name) continue;
       return _builder.add(HirUnary(operator, argument(0, operator.operand)));
