@@ -109,7 +109,7 @@ Linux 的程序要 glibc 2.34 以上。测试在 Docker 容器里运行，见 `t
 
 **14 优化。** 每个优化能单独关闭；关和开结果相同；没有可量的收益就不留。
 
-`tool/bench/programs` 有 12 个程序，`dart run tool/measure.dart` 和官方 AOT 比较。开始时的时间是官方的 1.3 到 115 倍，现在是 1.0 到 3.5 倍。加 `-devirtualize` 或 `-inline` 就不做那种优化：少了任一种，五个程序慢 1.4 到 3.6 倍。
+`dart run tool/measure.dart` 对照官方 AOT 运行 `tool/bench/programs`。早期基准耗时从官方的 1.3 到 115 倍降到 1.0 到 3.5 倍。当时用 `-devirtualize` 或 `-inline` 关闭其中一项，五个程序慢了 1.4 到 3.6 倍。发行库、自举编译器和各个程序的前后实测见[2026-12-01 的对照](tool/bench/results.md)。
 
 - 14a（完成）：基准程序和量的工具。
 - 14b（完成）：小整数放在引用里，不分配内存。
