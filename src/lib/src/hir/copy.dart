@@ -26,6 +26,12 @@ HirInstruction copyInstruction(
   ),
   HirStoreElement(:final element, :final array, :final index, :final value) =>
     HirStoreElement(element, of(array), of(index), of(value)),
+  HirPacked(:final op, :final output, :final left, :final right) => HirPacked(
+    op,
+    of(output),
+    of(left),
+    of(right),
+  ),
   HirMachine(:final op, :final arguments) => HirMachine(op, arguments.map(of)),
   HirLoad(:final field, :final object) => HirLoad(field, of(object)),
   HirUnbox(:final field, :final object) => HirUnbox(field, of(object)),
@@ -94,10 +100,17 @@ HirCalling _copyCallingOnly(
 HirTerminator copyTerminator(
   HirTerminator given,
   HirValue Function(HirValue value) of,
-  HirBlock Function(HirBlock block) to,
-) {
-  HirEdge edge(HirEdge edge) =>
-      HirEdge(to(edge.target), edge.arguments.map(of));
+  HirBlock Function(HirBlock block) to, {
+  Iterable<HirValue> Function(HirEdge edge)? trailing,
+}) {
+  HirEdge edge(HirEdge edge) {
+    final arguments = edge.arguments.map(of);
+    return HirEdge(
+      to(edge.target),
+      trailing == null ? arguments : arguments.followedBy(trailing(edge)),
+    );
+  }
+
   return switch (given) {
     HirJump(edge: final target) => HirJump(edge(target)),
     HirBranch(:final condition, :final ifTrue, :final ifFalse) => HirBranch(

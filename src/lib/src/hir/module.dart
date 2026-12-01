@@ -19,15 +19,20 @@ final class HirFunction(
   final List<HirType> parameters = .unmodifiable(parameters);
   List<HirBlock>? _blocks;
 
+  /// Whether asynchronous isolate control may interrupt this Dart frame.
+  bool get canInterrupt => _canInterrupt;
+  var _canInterrupt = false;
+
   /// The body, whose first block is its entry.
   List<HirBlock> get blocks =>
       _blocks ?? (throw StateError('$name has no body.'));
   HirBlock get entry => blocks.first;
 
   /// Supplies the body, once.
-  void define(Iterable<HirBlock> blocks) {
+  void define(Iterable<HirBlock> blocks, {bool canInterrupt = false}) {
     if (_blocks != null) throw StateError('$name already has a body.');
     _blocks = .unmodifiable(blocks);
+    _canInterrupt = canInterrupt;
   }
 
   /// Replaces the body by one that does the same.

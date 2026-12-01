@@ -7,12 +7,13 @@ import 'package:test/test.dart';
 void main() {
   test('domains use public entries and have acyclic dependencies', () {
     const dependencies = <String, Set<String>>{
+      'simd': {},
       'graph': {},
       'world': {},
-      'lir': {'graph'},
-      'hir': {'graph'},
+      'lir': {'graph', 'simd'},
+      'hir': {'graph', 'simd'},
       'source': {},
-      'translate': {'source', 'hir', 'graph', 'world', 'native'},
+      'translate': {'source', 'hir', 'graph', 'world', 'native', 'simd'},
       'optimize': {'hir', 'graph'},
       'lower': {'hir', 'lir', 'graph', 'native'},
       'emit': {'lir', 'graph', 'native'},

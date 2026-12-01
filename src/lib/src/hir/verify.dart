@@ -288,6 +288,10 @@ final class _FunctionVerifier(
       case HirStoreGlobal(:final global, :final value):
         _checkGlobal(global);
         _expect(value, global.type, 'global ${global.name}');
+      case HirPacked(:final inputs):
+        for (final value in inputs) {
+          _expect(value, .reference, 'SIMD object');
+        }
       case HirMachine(:final op, :final arguments):
         _checkTypes(op.parameters, arguments, op.name);
       case HirIsInstance(:final test, :final object):

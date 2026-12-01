@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:dartc_compiler/lir.dart' show Width;
+import 'package:dartc_compiler/lir.dart' show Packed, Width;
 
 import '../code.dart';
 import '../machine.dart';
@@ -302,6 +302,64 @@ final class X64Assembler() {
     _byte(0x0f);
     _byte(code);
     _registers(d, m);
+  }
+
+  /// MOVUPS permits the payload to start eight bytes after an aligned object.
+  void packed(Packed vector, List<int> operands, int a, int b) {
+    final [result, left, right] = operands;
+    void load(int register, int base) => _access(
+      [0x0f, 0x10],
+      register,
+      Memory(base, offset: vector.offset),
+      wide: false,
+    );
+    load(a, left);
+    if (vector.op.unary) {
+      _float(vector.op == .sqrtF32 ? 0 : 0x66, 0x51, a, a);
+    } else {
+      load(b, right);
+      final (prefix, opcode) = switch (vector.op) {
+        .addF32 => (0, 0x58),
+        .subF32 => (0, 0x5c),
+        .mulF32 => (0, 0x59),
+        .divF32 => (0, 0x5e),
+        .addF64 => (0x66, 0x58),
+        .subF64 => (0x66, 0x5c),
+        .mulF64 => (0x66, 0x59),
+        .divF64 => (0x66, 0x5e),
+        .addI32 => (0x66, 0xfe),
+        .subI32 => (0x66, 0xfa),
+        .andI32 => (0x66, 0xdb),
+        .orI32 => (0x66, 0xeb),
+        .xorI32 => (0x66, 0xef),
+        .eqF32 || .neF32 || .ltF32 || .leF32 => (0, 0xc2),
+        .eqI32 => (0x66, 0x76),
+        .gtI32 => (0x66, 0x66),
+        .shlI32 => (0x66, 0xf2),
+        .sarI32 => (0x66, 0xe2),
+        .shrI32 => (0x66, 0xd2),
+        .minF32 => (0, 0x5d),
+        .maxF32 => (0, 0x5f),
+        .minF64 => (0x66, 0x5d),
+        .maxF64 => (0x66, 0x5f),
+        .sqrtF32 || .sqrtF64 => throw StateError('Unary operation.'),
+      };
+      _float(prefix, opcode, a, b);
+      if (opcode == 0xc2) {
+        _byte(switch (vector.op) {
+          .eqF32 => 0,
+          .ltF32 => 1,
+          .leF32 => 2,
+          _ => 4,
+        });
+      }
+    }
+    _access(
+      [0x0f, 0x11],
+      a,
+      Memory(result, offset: vector.offset),
+      wide: false,
+    );
   }
 
   /// d = d op m, for doubles, or the root of m.

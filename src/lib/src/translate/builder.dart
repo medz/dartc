@@ -64,6 +64,9 @@ final class FunctionBuilder(
   /// Whether the function first takes its own closure.
   final bool isClosure = false,
 
+  /// Whether this comes from Dart outside the SDK. The runtime can hold locks.
+  final bool userBody = false,
+
   /// What the lists of type arguments that the function takes next are for.
   final List<Element> typeOwners = const [],
 
@@ -176,7 +179,7 @@ final class FunctionBuilder(
     });
     if (how != null) {
       final split = splitCoroutine(_entry, how, function.name);
-      function.define(split.blocks);
+      function.define(split.blocks, canInterrupt: userBody);
       return split.frame;
     }
     function.define(
@@ -184,6 +187,7 @@ final class FunctionBuilder(
         _entry,
         (block) => block.terminator!.edges.map((edge) => edge.target),
       ),
+      canInterrupt: userBody,
     );
     return null;
   }

@@ -149,6 +149,17 @@ final class FunctionLowering(
           ),
         );
         return null;
+      case HirPacked(:final op, :final output, :final left, :final right):
+        block.add(
+          Packed(
+            op,
+            _value(output),
+            _value(left),
+            _value(right),
+            objectHeaderBytes,
+          ),
+        );
+        return null;
       case HirMachine(op: .classNumber, :final arguments):
         return _classNumber(_value(arguments.single));
       case HirMachine(:final op, :final arguments):

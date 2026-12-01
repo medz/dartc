@@ -12,6 +12,9 @@ abstract interface class CallPolicy() {
   /// known, or of any class.
   Targets targetsOf(HirVirtualCall call, Set<HirClass>? classes);
 
+  /// The proven class of every result from [callee], if known.
+  HirClass? resultClassOf(HirFunction callee);
+
   /// Whether integers without an object can receive calls of [selector].
   bool mayBeInteger(HirSelector selector);
 
@@ -27,7 +30,9 @@ abstract interface class CallPolicy() {
     HirFunction callee,
     List<HirFunction> around,
     bool Function(int parameter) isKnown,
-  );
+    bool Function(int parameter) isFresh, {
+    required bool cold,
+  });
 }
 
 /// What a call calls for objects of some classes, and for all others, if that
@@ -208,10 +213,24 @@ final class _BodyCopy(
     List<HirValue> arguments,
     Handler? ending,
     HirPlace? place,
-  ) =>
-      !_isCold && _policy.inlines(target, around, (i) => _isKnown(arguments[i]))
-      ? _inline(target, arguments, ending, place)
-      : _make(HirCall(target, arguments)..place = place, ending);
+  ) {
+    if (_policy.inlines(
+      target,
+      around,
+      (i) => _isKnown(arguments[i]),
+      (i) => arguments[i] is HirNew,
+      cold: _isCold,
+    )) {
+      return _inline(target, arguments, ending, place);
+    }
+    final result = _make(HirCall(target, arguments)..place = place, ending);
+    if (result?.type == HirType.reference) {
+      if (_policy.resultClassOf(target) case final made?) {
+        return _emitter.add(HirRefine(result!, {made}));
+      }
+    }
+    return result;
+  }
 
   /// Whether code for [value] may be simpler than for others.
   bool _isKnown(HirValue value) =>

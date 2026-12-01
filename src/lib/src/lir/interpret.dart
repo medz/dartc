@@ -194,6 +194,21 @@ final class LirInterpreter(
         return _convert(op, values[operand]);
       case PtrAdd(:final base, :final offset):
         return integer(base) + integer(offset);
+      case Packed(
+        :final op,
+        :final output,
+        :final left,
+        :final right,
+        :final offset,
+      ):
+        (int, int) words(LirValue input) => (
+          memory.load(.i64, values[input], offset) as int,
+          memory.load(.i64, values[input], offset + 8) as int,
+        );
+        final (lo, hi) = op.apply(words(left), words(right));
+        memory.store(.i64, values[output], offset, lo);
+        memory.store(.i64, values[output], offset + 8, hi);
+        return null;
       case Load(:final width, :final base, :final offset, :final index):
         return memory.load(width, values[base], place(offset, index));
       case Store(

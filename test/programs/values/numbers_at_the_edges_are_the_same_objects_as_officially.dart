@@ -1,7 +1,34 @@
 import 'dart:typed_data';
 
-double fromBits(int bits) => (ByteData(8)..setUint64(0, bits)).getFloat64(0);
-int toBits(double value) => (ByteData(8)..setFloat64(0, value)).getUint64(0);
+bool sameBoxed(Object a, Object b) => identical(a, b);
+
+int checkIdentity() {
+  final word = ByteData(8);
+  double fromBits(int bits) => (word..setInt64(0, bits)).getFloat64(0);
+  var count = 0;
+  for (final sign in [0, 1 << 63]) {
+    for (final exponent in [0, 1, 1023, 1075, 1085, 1086, 2046, 2047]) {
+      for (final fraction in [0, 1, 1 << 51, (1 << 52) - 1]) {
+        final bits = sign | (exponent << 52) | fraction;
+        final a = fromBits(bits);
+        for (final other in [bits, bits ^ 1, bits ^ (1 << 63)]) {
+          final b = fromBits(other), same = bits == other;
+          if (identical(a, b) != same || sameBoxed(a, b) != same) {
+            throw StateError('identity at $bits and $other');
+          }
+          count++;
+        }
+        if (a >= -9223372036854775808.0 && a < 9223372036854775808.0) {
+          final i = a.toInt();
+          if (sameBoxed(a, i) || (a == i && a.hashCode != i.hashCode)) {
+            throw StateError('identity or hash at $bits and $i');
+          }
+        }
+      }
+    }
+  }
+  return count;
+}
 
 void main() {
   for (final d in [
@@ -37,12 +64,5 @@ void main() {
   // expect: 4611686018427387904 2900
   // expect: -9223372036854775808 5800
   // expect: 9223372036854775807 15352
-  final x = fromBits(0x7ff8000000000001),
-      y = fromBits(0x7ff8000000000002),
-      z = fromBits(0x7ff8000000000001);
-  print('${toBits(x).toRadixString(16)} ${toBits(y).toRadixString(16)}'); // expect: 7ff8000000000001 7ff8000000000002
-  print('${identical(x, y)} ${identical(x, z)} ${identical(x, x)}'); // expect: false true true
-  print('${identical(0.0, -0.0)} ${identical(double.nan, double.nan)}'); // expect: false true
-  Object o1 = x, o2 = y;
-  print(identical(o1, o2)); // expect: false
+  print(checkIdentity()); // expect: 192
 }

@@ -4,6 +4,7 @@ import 'package:dartc_compiler/hir.dart';
 import 'calls.dart';
 import 'dead.dart';
 import 'rewriter.dart';
+import 'scalar.dart';
 import 'threading.dart';
 
 /// How often each function is made anew.
@@ -22,11 +23,17 @@ HirModule optimizeProgram(
     devirtualizes: enabled.contains(Optimization.devirtualize),
     inlinesSmall: enabled.contains(Optimization.inline),
     decidesTypes: enabled.contains(Optimization.decideTypes),
+    exposesFields: enabled.contains(Optimization.scalarReplace),
   );
   for (var round = 0; round < _rounds; round++) {
     for (final function in calleesFirst(module)) {
       threadJumps(function.blocks);
-      function.redefine(removeDead(rewrite(function, module, calls).first));
+      final blocks = removeDead(rewrite(function, module, calls).first);
+      function.redefine(
+        enabled.contains(Optimization.scalarReplace)
+            ? replaceLocalObjects(blocks)
+            : blocks,
+      );
       calls.changed(function);
     }
   }

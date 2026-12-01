@@ -8,7 +8,7 @@ List<HirBlock> removeDead(HirBlock entry) {
     (block) => block.terminator!.edges.map((edge) => edge.target),
   );
   final needed = Set<HirValue>.identity();
-  final stores = <HirValue, List<HirStore>>{};
+  final stores = <HirValue, List<HirInstruction>>{};
   final pending = <HirValue>[];
   void need(HirValue value) {
     if (needed.add(value)) pending.add(value);
@@ -16,8 +16,12 @@ List<HirBlock> removeDead(HirBlock entry) {
 
   for (final block in blocks) {
     for (final instruction in block.instructions) {
-      if (instruction is HirStore && _isFresh(instruction.object)) {
-        (stores[instruction.object] ??= []).add(instruction);
+      final target = switch (instruction) {
+        HirStore(:final object) || HirPacked(output: final object) => object,
+        _ => null,
+      };
+      if (target is HirNew) {
+        (stores[target] ??= []).add(instruction);
       } else if (_hasEffect(instruction)) {
         need(instruction);
       }
@@ -40,11 +44,13 @@ List<HirBlock> removeDead(HirBlock entry) {
   return blocks;
 }
 
-/// Whether nothing else has [object] unless it is told.
-bool _isFresh(HirValue object) => object is HirNew;
-
+/// Whether this instruction still matters when no code uses its result.
 bool _hasEffect(HirInstruction instruction) => switch (instruction) {
-  HirStore() || HirStoreElement() || HirStoreGlobal() || HirMachine() => true,
+  HirPacked() ||
+  HirStore() ||
+  HirStoreElement() ||
+  HirStoreGlobal() ||
+  HirMachine() => true,
   HirCall() || HirVirtualCall() => true,
   _ => false,
 };

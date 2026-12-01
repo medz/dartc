@@ -85,6 +85,7 @@ final class Environment._(
       ownLevel: _outer.level,
       thisType: _outer.thisType,
       isClosure: true,
+      userBody: _outer.userBody,
       typeOwners: typeOwners,
       returnType: returnType,
       captures: _captures,

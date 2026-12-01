@@ -19,7 +19,7 @@ final class RuntimeNeeds(
   HirFunction? get api => _api;
   HirFunction? _allocate, _remember, _raise, _stackOverflow, _uncaught;
   HirFunction? get exitCode => _exitCode;
-  HirFunction? _eventLoop, _callback, _exitCode, _spawned, _api;
+  HirFunction? _eventLoop, _callback, _exitCode, _spawned, _api, _pollKill;
 
   HirFunction? get isInstance => _isInstance;
   HirFunction? _isInstance;
@@ -53,14 +53,18 @@ final class RuntimeNeeds(
   /// Says that it starts isolates.
   void addSpawning() => _spawned ??= _runtime('runSpawned');
 
-  /// Says that it lets work be done later.
-  void addEvents() => _eventLoop ??= _runtime('runEventLoop');
-
-  /// Says that it sets the code that it ends with.
-  void addExitCode() => _exitCode ??= _runtime('exitCode');
-
   /// Adds what [functions], which are those known so far, need.
-  void update(Iterable<HirFunction> functions) {
+  void update(
+    Iterable<HirFunction> functions,
+    bool Function(ExecutableElement) has,
+  ) {
+    if (_links.schedulers.any(has)) _eventLoop ??= _runtime('runEventLoop');
+    if (_links.setExitCode case final setter? when has(setter)) {
+      _exitCode ??= _runtime('exitCode');
+    }
+    if (_links.kill case final kill? when has(kill)) {
+      _pollKill ??= _runtime('pollImmediateKill');
+    }
     if (!functions.any(_canThrow)) return;
     _stackOverflow ??= _links.exhaustion('StackOverflowError');
     _raise ??= _runtime('raise');
@@ -74,4 +78,25 @@ final class RuntimeNeeds(
         block.terminator is HirThrow ||
         block.instructions.any((instruction) => instruction is HirCalling),
   );
+
+  /// Each cycle contains an edge to a block already seen in any total order.
+  /// Function entries cover recursion. Insert calls before optimization so a
+  /// poll in an inlined body remains at its original interruption point.
+  void addInterruptChecks(Iterable<HirFunction> functions) {
+    final poll = _pollKill;
+    if (poll == null) return;
+    for (final function in functions) {
+      if (!function.canInterrupt) continue;
+      final seen = <HirBlock>{}, checks = {function.entry};
+      for (final block in function.blocks) {
+        seen.add(block);
+        for (final edge in block.terminator!.edges) {
+          if (seen.contains(edge.target)) checks.add(edge.target);
+        }
+      }
+      for (final block in checks) {
+        block.instructions.insert(0, HirCall(poll, const []));
+      }
+    }
+  }
 }

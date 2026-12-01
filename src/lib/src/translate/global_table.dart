@@ -119,6 +119,7 @@ final class GlobalTable(
       unit,
       getter,
       const [],
+      userBody: !element.library.isInSdk,
       returnType: element.type,
       captures: _scope.capturesOf(declarationOf(node)),
       cellClass: _scope.cellClass,

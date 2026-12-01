@@ -112,6 +112,75 @@ final class Arm64Assembler() {
   void msub(int d, int n, int m, int a) =>
       _three(0x9b008000 | a << 10, d, n, m);
 
+  /// Loads the two packed operands, computes all lanes and stores one result.
+  void packed(Packed vector, List<int> operands, int a, int b) {
+    final [result, left, right] = operands;
+    void access(int opcode, int register, int base) {
+      final offset = vector.offset;
+      if (offset >= -256 && offset < 256) {
+        _emit(opcode | (offset & 511) << 12 | base << 5 | register);
+      } else {
+        constant(farScratch, offset);
+        add(farScratch, base, farScratch);
+        _emit(opcode | farScratch << 5 | register);
+      }
+    }
+
+    access(0x3cc00000, a, left); // LDUR Q
+    if (vector.op.unary) {
+      final opcode = vector.op == .sqrtF32 ? 0x6ea1f800 : 0x6ee1f800;
+      _emit(opcode | a << 5 | a);
+    } else {
+      access(0x3cc00000, b, right);
+      if (vector.op.shift) {
+        _emit(0x4e040400 | b << 5 | b); // DUP the low count into each lane.
+        if (vector.op != .shlI32) _emit(0x6ea0b800 | b << 5 | b); // NEG
+      }
+      final opcode = switch (vector.op) {
+        .addF32 => 0x4e20d400,
+        .subF32 => 0x4ea0d400,
+        .mulF32 => 0x6e20dc00,
+        .divF32 => 0x6e20fc00,
+        .addF64 => 0x4e60d400,
+        .subF64 => 0x4ee0d400,
+        .mulF64 => 0x6e60dc00,
+        .divF64 => 0x6e60fc00,
+        .addI32 => 0x4ea08400,
+        .subI32 => 0x6ea08400,
+        .andI32 => 0x4e201c00,
+        .orI32 => 0x4ea01c00,
+        .xorI32 => 0x6e201c00,
+        .eqF32 || .neF32 => 0x4e20e400,
+        .ltF32 => 0x6ea0e400,
+        .leF32 => 0x6e20e400,
+        .eqI32 => 0x6ea08c00,
+        .gtI32 => 0x4ea03400,
+        .shlI32 || .sarI32 => 0x4ea04400,
+        .shrI32 => 0x6ea04400,
+        .minF32 || .maxF32 => 0x6ea0e400,
+        .minF64 || .maxF64 => 0x6ee0e400,
+        .sqrtF32 || .sqrtF64 => throw StateError('Unary operation.'),
+      };
+      final swap =
+          vector.op == .ltF32 ||
+          vector.op == .leF32 ||
+          vector.op == .minF32 ||
+          vector.op == .minF64;
+      _three(opcode, a, swap ? b : a, swap ? a : b);
+      if (vector.op.minMax) {
+        // Keep the right operand on unordered or equal lanes, as MINPS does.
+        _three(0x4e601c00, b, b, a); // BIC right, mask
+        _emit(0x3c9f0fe0 | b); // STR Q, [SP, #-16]!
+        access(0x3cc00000, b, left);
+        _three(0x4e201c00, a, a, b); // AND mask, left
+        _emit(0x3cc107e0 | b); // LDR Q, [SP], #16
+        _three(0x4ea01c00, a, a, b); // ORR
+      }
+      if (vector.op == .neF32) _emit(0x6e205800 | a << 5 | a); // MVN
+    }
+    access(0x3c800000, a, result); // STUR Q
+  }
+
   // Doubles, with registers of the other bank.
   void fadd(int d, int n, int m) => _three(0x1e602800, d, n, m);
   void fsub(int d, int n, int m) => _three(0x1e603800, d, n, m);

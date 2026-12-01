@@ -60,6 +60,11 @@ final class RuntimeLinks(
     async.getTopLevelFunction('_registerEvents')!,
   ];
 
+  /// The method that can request an immediate kill, if isolates are reached.
+  late final ExecutableElement? kill = _libraryIfReached('dart:isolate')
+      ?.getClass('Isolate')
+      ?.getMethod('kill');
+
   /// What sets the code that the program ends with, if it can.
   ExecutableElement? get setExitCode =>
       _libraryIfReached('dart:io')

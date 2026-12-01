@@ -129,8 +129,15 @@ final class Isolate {
   ]);
 
   @patch
-  void kill({int priority = beforeNextEvent}) =>
-      _sendControl(controlPort, [_killMessage, terminateCapability, priority]);
+  void kill({int priority = beforeNextEvent}) {
+    final message = [_killMessage, terminateCapability, priority];
+    final port = controlPort;
+    if (priority == immediate && port is _SendPortImpl) {
+      port._prepare(message, interrupt: true)();
+    } else {
+      port.send(message);
+    }
+  }
 
   @patch
   void ping(

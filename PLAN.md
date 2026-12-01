@@ -68,9 +68,7 @@ void main() { exit(1 + 2 * 3); }
 | 限制 | 何时解决 |
 | --- | --- |
 | 堆栈里标准库的帧，名字和行号是 dartc 自己的标准库的，不是官方补丁的 | 不改 |
-| SIMD 类型（`Float32x4` 等）用普通的 Dart 算，不用机器的向量指令 | [#135](https://github.com/medz/dartc/issues/135) |
 | macOS 上 TLS 的客户端和服务端都只到 TLS 1.2，服务端不协商 ALPN（Secure Transport 没有这两个功能）；带密码的私钥、macOS 上不是 RSA 的私钥、`keyLog`、`setClientAuthorities`、`TRUSTED CERTIFICATE` 格式的证书、`allowLegacyUnsafeRenegotiation` 还不支持，用到时报错 | [#136](https://github.com/medz/dartc/issues/136) |
-| `kill(priority: Isolate.immediate)` 也要等 isolate 回到事件循环，不打断正在运行的代码 | [#134](https://github.com/medz/dartc/issues/134) |
 | `NativeCallable.isolateGroupBound` 和官方稳定版一样，算完参数后报 `Encountered shared data api when functionality is disabled. Pass --experimental-shared-data` 并 abort；错误前面不带官方 VM 源文件的位置，也没有官方的崩溃堆栈（地址每次都不同） | 官方能用时再做（[#127](https://github.com/medz/dartc/issues/127)） |
 | C 发来的不可修改的外部 typed data（`kUnmodifiableExternalTypedData`）在 Dart 里改不了；官方 3.14 建了不可修改的视图却把底下的数据交出去，还标成深度不可变，所以能改 | 不改，官方的错（`message_snapshot.cc` 的 `TypedDataViewMessageDeserializationCluster`） |
 | 原生端口的处理函数拿到的外部 typed data 都是 `kTypedData`；官方把不可修改的给成 `kUnmodifiableExternalTypedData`，但只填了 `as_typed_data`，处理函数把它再发出去时会读到没初始化的 `peer` 和 `callback` | 不改，官方的错 |
@@ -144,7 +142,9 @@ Linux 的程序要 glibc 2.34 以上。测试在 Docker 容器里运行，见 `t
 - 14r（完成）：优化时，对象不是 null、类已知、类型是密封的，`isInstance` 的调用直接得出真假（`decideTypes`）。拆箱再装箱折叠成原来的对象时换成 `HirRefine`，不生成代码，下一遍还知道它是盒子；拆箱只记在作用域里，问类型时才查，编译不变慢。2026-11-28：flips 2.11→1.24 倍，sieve 1.06→0.88 倍，其他在噪声内；代码只少不多（flips 303,664→302,704），dartc 30,714,009→30,697,497 字节；编译 dartc 31.9 秒，和之前一样。
 - 14s（完成）：分配在调用处只调用一次：`heap` 的 `allocate` 直接叫 `.allocate`，没有内存时由它调用钩子 `outOfMemory` 抛 `OutOfMemoryError`，去掉了检查 0 的包装函数和它的栈帧。没有把快路径复制到调用处（texts 约 2,300 处，每处约 60 字节），也没有省掉存 0（构造函数被内联得更多，dartc 多 82 KB）。2026-11-28：代码少 40 字节（trees 298,200→298,160，texts 595,276→595,236，sorting 383,032→382,992），文件字节不变；trees、texts、sorting 的速度在噪声内（三次测量各在 ±7% 内来回）。
 
-没有做：循环不变量外提；对象的逃逸分析。
+- 函数内逃逸分析（完成）：内联后把仅用于普通字段访问的对象换成局部值，分支、循环和异常合流传递各自的值。`for-in` 和已内联的 `where` / `map` 无需分配迭代器。
+
+没有做：循环不变量外提。
 
 **15 换掉旧编译器。** 分小步：
 
