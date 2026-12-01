@@ -21,11 +21,14 @@ final class TypeTable(
   final _numbers = <InterfaceElement, int>{};
 
   /// The classes that have numbers, in their order.
-  List<InterfaceElement> get classes => _numbers.keys.toList();
+  final classes = <InterfaceElement>[];
 
   /// The number of [class_] in types.
-  int numberOf(InterfaceElement class_) =>
-      _numbers.putIfAbsent(class_, () => _numbers.length);
+  int numberOf(InterfaceElement class_) => _numbers.putIfAbsent(class_, () {
+    final number = classes.length;
+    classes.add(class_);
+    return number;
+  });
 
   HirConstObject _object(String name, List<Object?> values) {
     final class_ = _scope.runtimeClass(name);
