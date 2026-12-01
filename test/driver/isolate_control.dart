@@ -1,5 +1,23 @@
 /// Programs that control isolates.
 const controlPrograms = {
+  'a nonfatal error from main': r'''
+import 'dart:async';
+import 'dart:isolate';
+
+void main() {
+  final port = RawReceivePort();
+  port.handler = (message) {
+    print(message[0]);
+    port.close();
+  };
+  Isolate.current
+    ..addErrorListener(port.sendPort)
+    ..setErrorsFatal(false);
+  scheduleMicrotask(() => print('microtask'));
+  Timer.run(() => print('timer'));
+  throw 'sync';
+}
+''',
   'errors and ends': r'''
 import 'dart:async';
 import 'dart:isolate';

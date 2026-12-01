@@ -279,11 +279,15 @@ final class _Inbox implements EventSource {
 
   bool get keepsAlive => keepers > 0;
 
-  int get happened {
+  void _runControls() {
     _takeMessages();
     while (_controls.isNotEmpty) {
       _handleControl(_decode(_controls.removeAt(0)));
     }
+  }
+
+  int get happened {
+    _runControls();
     if (EventOrder.isPaused) return 0;
     final limit = EventOrder.firstTimer();
     var count = 0;
