@@ -98,6 +98,34 @@ void main() {
     }, 2);
   });
 
+  test(
+    'file libraries inside the SDK directory keep their diagnostics',
+    () async {
+      final sdk = await packagedSdk();
+      final dependency = '${sdk.root}/lib/user_code/extra.dart';
+      final directory = writeSources({
+        'main.dart':
+            "import '${Uri.file(dependency)}';\nvoid main() => take();",
+      });
+      final files = {...sdk.files, dependency: 'void take({int n: 4}) {}'};
+      await expectLater(
+        loadProgram(
+          '${directory.path}/main.dart',
+          sdk: SdkSources(files, sdk.names, assets: sdk.assets),
+        ),
+        throwsA(
+          isA<CompileFailure>().having(
+            (failure) => [
+              for (final p in failure.problems) (p.path, p.line, p.column),
+            ],
+            'default-value separator',
+            [(dependency, 1, 17)],
+          ),
+        ),
+      );
+    },
+  );
+
   test('warnings do not stop compilation', () async {
     await load('void main() { var unused = 1; }');
   });
