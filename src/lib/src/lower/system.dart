@@ -7,6 +7,10 @@ final systemFunctions = {
 
   /// write(descriptor, address, count).
   'write': LirSignature([.i64, .ptr, .i64], .i64),
+  'send': LirSignature([.i64, .ptr, .i64, .i64], .i64),
+  'close': LirSignature([.i64], .i64),
+  'getaddrinfo': LirSignature([.ptr, .ptr, .ptr, .ptr], .i64),
+  'freeaddrinfo': LirSignature([.ptr]),
 
   /// gcvt(value, digits, address), the address.
   'gcvt': LirSignature([.f64, .i64, .ptr], .ptr),

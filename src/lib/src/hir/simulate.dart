@@ -136,7 +136,8 @@ final class HirMachineState(final HirModule _module) {
           .apiTable ||
           .apiNames ||
           .newIsolate ||
-          .isolateEntry:
+          .isolateEntry ||
+          .lookupEntry:
         throw UnsupportedError('Calls of C functions.');
       case .write:
         (number(0) == 1 ? _output : _errors).add(_read(number(1), number(2)));

@@ -257,6 +257,27 @@ void main() {
       expect(lowerProgram(module).statics, isEmpty);
     });
 
+    test('user globals cannot move the stack limit', () {
+      int limitAt(int count) {
+        final module = lowerProgram(
+          _module(
+            (_) => HirCall(overflow, []),
+            [],
+            stackOverflow: overflow,
+            globals: [
+              for (var i = 0; i < count; i++) HirGlobal('g$i', .integer, 0),
+            ],
+          ),
+        );
+        return isolateData(
+          module.data,
+          module.statics,
+        ).offsets[stackLimitSymbol]!;
+      }
+
+      expect(limitAt(5000), limitAt(0));
+    });
+
     test('has a limit a part of it above its end', () {
       final module = lowerProgram(recursing(checksStack: true));
       final start = module.functions.firstWhere((f) => f.name == entrySymbol);

@@ -6,8 +6,6 @@ library;
 import 'package:test/test.dart';
 
 import '../image/support.dart' show skipExecution;
-import '../support/compiler.dart';
-import '../support/expectations.dart';
 import '../support/programs.dart';
 
 void main() {
@@ -22,8 +20,7 @@ void main() {
     'named parameter order affects display and preserves the type',
     () async {
       final (source, output) = _functionTypes();
-      final path = '${writeSources({'main.dart': source}).path}/main.dart';
-      await checkProgram(path, Expectations(output: output));
+      await checkGenerated(source, output);
     },
     skip: skipExecution,
   );

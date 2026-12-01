@@ -1,0 +1,20 @@
+; Look for a disagreement between intDoubleDifference and exact ordering.
+; Binary128 represents every signed 64-bit integer and every binary64 exactly.
+(set-logic QF_FPBV)
+(declare-const i (_ BitVec 64))
+(declare-const d (_ FloatingPoint 11 53))
+(define-fun hi () (_ BitVec 64)
+  (bvand (bvadd i (bvand (bvashr i (_ bv63 64)) (_ bv2047 64)))
+         (bvneg (_ bv2048 64))))
+(define-fun doubleOf ((x (_ BitVec 64))) (_ FloatingPoint 11 53)
+  ((_ to_fp 11 53) RNE x))
+(define-fun difference () (_ FloatingPoint 11 53)
+  (fp.sub RNE (doubleOf (bvsub i hi)) (fp.sub RNE d (doubleOf hi))))
+(define-fun integerExact () (_ FloatingPoint 15 113) ((_ to_fp 15 113) RNE i))
+(define-fun doubleExact () (_ FloatingPoint 15 113) ((_ to_fp 15 113) RNE d))
+(define-fun zero () (_ FloatingPoint 11 53) (_ +zero 11 53))
+(assert (not
+  (and (= (fp.lt difference zero) (fp.lt integerExact doubleExact))
+       (= (fp.eq difference zero) (fp.eq integerExact doubleExact))
+       (= (fp.gt difference zero) (fp.gt integerExact doubleExact)))))
+(check-sat)

@@ -51,7 +51,7 @@ Wasm 是以后的目标。
 - 隐式协变的 `late final` 字段，写入错类型的值时检查（#63）。
 - 可空的类型别名和界：`C<NullableInt, Null>` 可以，`E<NullableInt>`（界是 `Object`）不行（#64，dart-lang/sdk#64958）。
 - 命名参数只是顺序不同的函数类型相等，散列也相同（#60）。
-- `int` 和 `double` 在常量和运行时都按精确值比较（#58、#141，[dart-lang/sdk#64728](https://github.com/dart-lang/sdk/issues/64728)）。如 `9007199254740993 == 9007199254740992.0` 为 `false`。
+- `int` 和 `double` 在常量和运行时都按精确值比较（#58、#141，[dart-lang/sdk#64728](https://github.com/dart-lang/sdk/issues/64728)）。如 `9007199254740993 == 9007199254740992.0` 为 `false`。[运行时比较公式的证明和反例](proofs/README.md)
 - 空短路延伸过显式类型参数：`receiver?.m<int>` 不调用也合法，类型是 `int Function(int)?`，接收者是 `null` 时得 `null`；括号仍结束空短路，`(receiver?.m)<int>` 是错误（#57，dart-lang/language#4817）。Dart 2.15 让类型参数成为选择器时，空短路的规则没有跟着更新；analyzer 已经这样推断类型，官方编译器拒绝。
 
 ## 函数身份的不变量

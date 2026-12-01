@@ -4,6 +4,7 @@ import 'package:dartc_compiler/lir.dart';
 import 'dispatch.dart';
 import 'callbacks.dart';
 import 'isolates.dart';
+import 'lookup.dart';
 import 'native_api.dart';
 import 'native_ports.dart';
 import 'output.dart';
@@ -19,6 +20,8 @@ final class MachineLowering(
 }) {
   /// Whether the program writes to files.
   bool writesOutput = false;
+
+  bool resolvesHosts = false;
 
   /// Whether it uses what the process has at [processSymbol].
   bool usesProcess = false;
@@ -134,6 +137,9 @@ final class MachineLowering(
     switch (op) {
       case .newIsolate:
         return block.add(Call(newIsolateSymbol, LirSignature([], .i64), []));
+      case .lookupEntry:
+        resolvesHosts = true;
+        return symbol(lookupEntrySymbol);
       case .isolateEntry:
         return symbol(isolateEntrySymbol);
       case .takePosted || .waitPosted || .callBlock || .callNative:

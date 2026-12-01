@@ -7,6 +7,7 @@ import 'dispatch.dart';
 import 'exports.dart';
 import 'function.dart';
 import 'isolates.dart';
+import 'lookup.dart';
 import 'machine.dart';
 import 'native_api.dart';
 import 'native_ports.dart';
@@ -65,6 +66,7 @@ LirModule lowerProgram(
     ...layout.functions,
     ...runtimeFunctions(module, symbols),
     if (machine.writesOutput) writeFunction(calls),
+    if (machine.resolvesHosts) lookupEntry(system),
     if (module.callback case final callback?)
       ...callbackFunctions(
         symbols[callback]!,
@@ -88,8 +90,9 @@ LirModule lowerProgram(
   ];
   final data = _data(module, statics, machine, calls, exports != null);
   final objects = [
-    ...statics.objects,
+    // Keep the stack limit within one load even when there are many globals.
     if (module.stackOverflow != null) stackLimit(),
+    ...statics.objects,
   ];
   if (machine.usesApi) {
     functions.addAll(_api(module, symbols, calls, data, objects));
