@@ -8,12 +8,12 @@
     "memory": 222674944
   },
   "calls": {
-    "ratio": 0.965,
-    "low": 0.9136,
-    "high": 0.982,
-    "bytes": 462759,
-    "compiling": 1613,
-    "memory": 230686720
+    "ratio": 0.993,
+    "low": 0.9335,
+    "high": 0.9984,
+    "bytes": 446247,
+    "compiling": 1192,
+    "memory": 224182272
   },
   "dartc": {
     "ratio": 3.433,

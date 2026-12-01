@@ -19,8 +19,7 @@ void emitNativeCall(Arm64Assembler assembler) {
   assembler
     ..pushFrame()
     ..addImmediate(frame, stack, 0)
-    ..constant(_scratch, _saved)
-    ..subStack(_scratch)
+    ..addSigned(stack, frame, -_saved)
     ..store(_block, stack, 0)
     ..mov(_block, 0)
     ..address(_scratch, nativeFrameSymbol)
@@ -45,9 +44,7 @@ void emitNativeCall(Arm64Assembler assembler) {
   }
   assembler
     // Back below the frame, where that of the call before is.
-    ..constant(_scratch, _saved)
-    ..sub(_scratch, frame, _scratch)
-    ..addImmediate(stack, _scratch, 0)
+    ..addSigned(stack, frame, -_saved)
     ..load(_word, stack, 8)
     ..address(_scratch, nativeFrameSymbol)
     ..store(_word, _scratch, 0)
@@ -63,7 +60,7 @@ void _copyStack(Arm64Assembler assembler) {
   final loop = Label(), done = Label();
   assembler
     ..load(bytes, _block, CallBlock.stackBytes)
-    ..subStack(bytes)
+    ..subExtended(stack, stack, bytes)
     ..addImmediate(_to, stack, 0)
     ..addImmediate(_from, _block, CallBlock.stack)
     ..constant(_scratch, 8)
@@ -116,8 +113,7 @@ void _enterBlock(Arm64Assembler assembler) {
   assembler
     ..pushFrame()
     ..addImmediate(frame, stack, 0)
-    ..constant(_scratch, CallBlock.stack)
-    ..subStack(_scratch);
+    ..addSigned(stack, frame, -CallBlock.stack);
   for (var i = 0; i < 8; i++) {
     assembler
       ..store(i, stack, CallBlock.words + i * 8)

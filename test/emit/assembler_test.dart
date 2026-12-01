@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:dartc_compiler/lir.dart';
 import 'package:dartc_compiler/src/emit/arm64/assembler.dart';
+import 'package:dartc_compiler/src/emit/arm64/machine.dart';
 import 'package:test/test.dart';
 
 /// Words produced by the system assembler for the same instructions.
@@ -21,9 +22,9 @@ List<int> _words(Arm64Assembler assembler) {
 }
 
 /// The value the emitted constant sequence leaves in its register.
-int _run(Arm64Assembler assembler) {
+int _constant(Iterable<int> words) {
   var value = 0;
-  for (final word in _words(assembler)) {
+  for (final word in words) {
     final half = (word >> 21 & 3) * 16, bits = word >> 5 & 0xffff;
     switch (word & 0xff800000) {
       case 0xd2800000:
@@ -37,6 +38,26 @@ int _run(Arm64Assembler assembler) {
     }
   }
   return value;
+}
+
+/// The distance below x29 of the value assigned to sp by these instructions.
+int _frameSize(List<int> words) {
+  if (words.last == 0xcb3063bf) {
+    // sub sp, x29, x16, uxtx
+    final constant = words.take(words.length - 1);
+    if (constant.any((word) => word & 31 != 16)) fail('Expected x16.');
+    return _constant(constant);
+  }
+  if (words.length == 1 && words.first == 0x910003bf) return 0;
+  var distance = 0;
+  for (final (i, word) in words.indexed) {
+    final base = i == 0 ? 29 : 31;
+    if ((word & 0xff8003ff) != (0xd100001f | base << 5)) {
+      fail('Expected sub sp, x$base, #imm, got ${word.toRadixString(16)}.');
+    }
+    distance += (word >> 10 & 0xfff) << ((word >> 22 & 1) * 12);
+  }
+  return distance;
 }
 
 void main() {
@@ -225,10 +246,44 @@ void main() {
     _encodes(0xa8c17bfd, (a) => a.popFrame());
     _encodes(0x910003fd, (a) => a.addImmediate(29, 31, 0));
     _encodes(0x910003bf, (a) => a.addImmediate(31, 29, 0));
-    _encodes(0xcb3063ff, (a) => a.subStack(16));
+    _encodes(0xcb3063ff, (a) => a.subExtended(31, 31, 16));
     _encodes(0xd63f0100, (a) => a.callRegister(8));
     _encodes(0xd65f03c0, (a) => a.ret());
     _encodes(0xd4200020, (a) => a.breakpoint());
+  });
+
+  test('setting sp subtracts the frame size from fp', () {
+    void check(int size) {
+      final a = Arm64Assembler();
+      Arm64Machine(a).restoreStack(size);
+      final distance = _frameSize(_words(a));
+      if (distance != size) fail('Frame size $size subtracts $distance.');
+    }
+
+    // Every aligned size the immediate form can use, including zero.
+    for (var size = 0; size < 1 << 24; size += 16) {
+      check(size);
+    }
+    for (var bit = 24; bit < 63; bit++) {
+      check(1 << bit);
+      check((1 << bit) - 16);
+      check(1 << bit | 0x12345670);
+    }
+  });
+
+  test('a symbol load reaches the isolate directly or forms its address', () {
+    for (var at = 0; at <= 32760; at += 8) {
+      final a = Arm64Assembler()..isolated = {'slot': at};
+      a.loadSymbol(2, 'slot');
+      // ldr x2, [x28, #imm] scales its 12-bit immediate by eight.
+      final word = _words(a).single;
+      if (word != (0xf9400382 | (at ~/ 8) << 10)) fail('Offset $at.');
+    }
+    final a = Arm64Assembler()..isolated = {'far': 32768};
+    a.loadSymbol(2, 'far');
+    expect(_words(a), [0x91402382, 0xf9400042]);
+    a.loadSymbol(2, 'global');
+    expect(a.relocations.map((r) => r.symbol), ['global', 'global']);
   });
 
   test('loads of every width', () {
@@ -304,7 +359,7 @@ void main() {
       0x0000ffff0000,
     ]) {
       final assembler = Arm64Assembler()..constant(9, value);
-      expect(_run(assembler), value);
+      expect(_constant(_words(assembler)), value);
     }
     expect(_words(Arm64Assembler()..constant(0, 0)).length, 1);
     expect(_words(Arm64Assembler()..constant(0, -1)).length, 1);
