@@ -10,7 +10,7 @@ final class Isolate {
     inbox.control = inbox.newPort();
     _share(inbox.address, inbox.control);
     return Isolate(
-      _SendPortImpl(inbox.control, inbox.address),
+      _SendPortImpl(inbox.control, _groupOrigin),
       pauseCapability: Capability(),
       terminateCapability: Capability(),
     );
@@ -22,7 +22,7 @@ final class Isolate {
   @patch
   String? get debugName => controlPort == _current.controlPort
       ? _isolateName
-      : _nameOf((controlPort as _SendPortImpl)._inbox);
+      : _nameOf((controlPort as _SendPortImpl)._number);
 
   @patch
   static Future<Uri?> get packageConfig => Future.value(packageConfigSync);
@@ -162,7 +162,7 @@ final class Isolate {
           : () => finalMessagePort.send(message);
       // As officially, its ports are gone before the message goes, so C
       // cannot post to them once it is there.
-      _closeToC(_Inbox.current.address);
+      _unshare(_Inbox.current.address);
       send();
     }
     _terminate('Isolate.exit');

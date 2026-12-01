@@ -11,7 +11,8 @@ import 'system_calls.dart';
 /// ports were made, each with the next one, its number and its inbox. `dart:isolate` keeps those of isolates,
 /// and has the same layout. The inbox of a native port is tagged with 1.
 const nativePortsSymbol = '.nativePorts';
-const _portsBytes = 88, _firstPort = 64, _portsMade = 72;
+// The last word is the last ordinary port number, shared by all isolates.
+const _portsBytes = 96, _firstPort = 64, _portsMade = 72;
 
 /// Where the ports have the function of C that the collector calls for
 /// objects that C gave with a finalizer: external typed data and weak and

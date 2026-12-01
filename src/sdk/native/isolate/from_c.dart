@@ -13,32 +13,20 @@ import 'dart:ffi'
 // The ports that C can post to, as `Dart_PostCObject` reads them: a lock and
 // the first of them, each with the next one, its number and its inbox.
 const _firstPort = 64, _nextPort = 0, _portNumber = 8, _portInbox = 16;
-const _portBytes = 24;
+const _portBytes = 24, _lastIsolatePort = 88;
 
-/// Lets C post to the port [number] of [inbox] while that is open. A port of
-/// another isolate must still be shared: one that was closed stays closed.
-void _addNativePort(int number, int inbox, {bool isHere = true}) {
-  final ports = nativePorts();
-  // Made before the locks are held, so that failing leaves them free.
-  var entry = _allocate(_portBytes);
+/// Publishes a port while its owner is open. The owning isolate calls this
+/// exactly once for every port it shares.
+void _share(int inbox, int number) {
+  final entry = _allocate(_portBytes);
   if (entry == 0) throw OutOfMemoryError();
+  final ports = nativePorts();
   _lock(ports);
-  _lock(inbox);
-  if (load64(inbox + _state) & _isOpen != 0 &&
-      (isHere || _isShared(inbox, number)) &&
-      _inboxOf(number) == 0) {
-    store64(entry + _nextPort, load64(ports + _firstPort));
-    store64(entry + _portNumber, number);
-    store64(entry + _portInbox, inbox);
-    store64(ports + _firstPort, entry);
-    // So that the isolate of the inbox finds them, at the address that it
-    // could not otherwise know.
-    store64(inbox + _nativePorts, ports);
-    entry = 0;
-  }
-  _unlock(inbox);
+  store64(entry + _nextPort, load64(ports + _firstPort));
+  store64(entry + _portNumber, number);
+  store64(entry + _portInbox, inbox);
+  store64(ports + _firstPort, entry);
   _unlock(ports);
-  if (entry != 0) _free(entry);
 }
 
 /// The inbox of the port [number] that C can post to, or 0. The lock of the
@@ -57,11 +45,9 @@ int _inboxOf(int number) {
   return 0;
 }
 
-/// Lets C no longer post to the port [number] of [inbox], or to any port of it
-/// if [number] is null, given where those ports are, if C could post to any.
-void _removeNativePorts(int inbox, {int? number}) {
-  final ports = load64(inbox + _nativePorts);
-  if (ports == 0) return;
+/// Withdraws one port, or every port of an inbox before the inbox is freed.
+void _unshare(int inbox, {int? number}) {
+  final ports = nativePorts();
   _lock(ports);
   var link = ports + _firstPort;
   for (var entry = load64(link); entry != 0; entry = load64(link)) {
@@ -83,7 +69,12 @@ _SendPortImpl _portOf(int number, [int? origin]) {
   _lock(ports);
   final inbox = _inboxOf(number);
   _unlock(ports);
-  return _SendPortImpl(number, inbox, origin);
+  final native = inbox & _nativeInbox != 0;
+  return _SendPortImpl(
+    number,
+    origin ?? (inbox == 0 || native ? 0 : _groupOrigin),
+    native,
+  );
 }
 
 /// What tells data of messages from C apart from copies of objects.
@@ -279,17 +270,4 @@ void _freeFromC(int data, {bool delivered = false}) {
     copy = before;
   }
   _free(data);
-}
-
-/// What C knows a send port as. A port of this isolate that was closed stays
-/// closed to C.
-int _nativePortOf(int number, int inbox) {
-  if (inbox == 0 || inbox & _nativeInbox != 0) return number;
-  final here = _Inbox.current;
-  if (inbox != here.address) {
-    _addNativePort(number, inbox, isHere: false);
-  } else if (number == here.control || here.ports.containsKey(number)) {
-    _addNativePort(number, inbox);
-  }
-  return number;
 }

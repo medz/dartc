@@ -23,12 +23,13 @@ const _nativeInbox = 1;
 const _copySize = 72, _copiesBytes = 16;
 
 /// Gives [data], copies of a message that [_ToC] made, to the handler of the
-/// native port [port], whose inbox is [inbox], if C can still post to it, in
+/// native port [port], if it is still open, in
 /// [entry], which was made before the locks are held. Gives whether it did.
-bool _sendToNative(int port, int inbox, int data, int entry) {
+bool _sendToNative(int port, int data, int entry) {
   final ports = nativePorts();
   _lock(ports);
-  if (_inboxOf(port) != inbox) {
+  final inbox = _inboxOf(port);
+  if (inbox & _nativeInbox == 0) {
     _unlock(ports);
     _free(entry);
     _freeCopiesForC(data);
@@ -173,7 +174,6 @@ final class _ToC {
         final copy = _new(_sendPort);
         store64(copy + 8, object._number);
         store64(copy + 16, object._origin);
-        object.nativePort;
         return _made[object] = copy;
       case _CapabilityImpl():
         final copy = _new(_capability);

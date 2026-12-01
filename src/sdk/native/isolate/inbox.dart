@@ -14,6 +14,9 @@ external void _free(int address);
 @Native<Int32 Function(Int64, Int64)>(symbol: 'pthread_mutex_init')
 external int _initLock(int lock, int attributes);
 
+@Native<Int32 Function(Int64)>(symbol: 'pthread_mutex_destroy')
+external int _destroyLock(int lock);
+
 @Native<Int32 Function(Int64)>(symbol: 'pthread_mutex_lock')
 external int _lock(int lock);
 
@@ -36,13 +39,11 @@ external int _closeFile(int file);
 external int _poll(int files, int count, int milliseconds);
 
 // An inbox: a lock, the first and the last message, the ends of a pipe that
-// wakes its isolate, its state, a copy of the name of its isolate, where the
-// ports that C can post to are, once C can post to one of it, and the open
-// ports that other isolates may know, each with the next one and its number.
+// wakes its isolate, its state and a copy of the isolate name.
 // The lock guards all but the reading end. `Dart_PostCObject` has the same
 // layout.
 const _first = 64, _last = 72, _reading = 80, _writing = 88, _state = 96;
-const _name = 104, _nativePorts = 112, _shared = 120, _inboxBytes = 128;
+const _name = 104, _inboxBytes = 112;
 
 // Its states: whether its isolate takes messages, and whether there is a byte
 // in the pipe.
@@ -73,8 +74,6 @@ int _newInbox(String name) {
   store64(inbox + _last, 0);
   store64(inbox + _state, _isOpen);
   store64(inbox + _name, copy);
-  store64(inbox + _nativePorts, 0);
-  store64(inbox + _shared, 0);
   _initLock(inbox, 0);
   return inbox;
 }
@@ -82,91 +81,31 @@ int _newInbox(String name) {
 /// The inbox that the isolate is given when it starts, or 0 for the first one.
 int _givenInbox = 0;
 
-/// The name of the isolate of [inbox], while it is running.
-String? _nameOf(int inbox) {
-  _lock(inbox);
+/// Reads a live isolate name while the registry pins its inbox.
+String? _nameOf(int controlPort) {
+  final ports = nativePorts();
+  _lock(ports);
   try {
-    final name = load64(inbox + _name);
-    final isOpen = load64(inbox + _state) & _isOpen != 0;
-    return isOpen && name != 0 ? _decode(name, frees: false) as String : null;
+    final inbox = _inboxOf(controlPort);
+    if (inbox == 0 || inbox & _nativeInbox != 0) return null;
+    return _decode(load64(inbox + _name), frees: false) as String;
   } finally {
-    _unlock(inbox);
+    _unlock(ports);
   }
 }
 
-/// Lets other isolates find that the port [number] of [inbox] is open, until
-/// [_unshare] is called.
-void _share(int inbox, int number) {
-  final node = _allocate(16);
-  if (node == 0) throw OutOfMemoryError();
-  store64(node + 8, number);
-  _lock(inbox);
-  store64(node, load64(inbox + _shared));
-  store64(inbox + _shared, node);
-  _unlock(inbox);
-}
-
-void _unshare(int inbox, int number) {
-  _lock(inbox);
-  var link = inbox + _shared;
-  for (var node = load64(link); node != 0; node = load64(link)) {
-    if (load64(node + 8) == number) {
-      store64(link, load64(node));
-      _free(node);
-      break;
-    }
-    link = node;
-  }
-  _unlock(inbox);
-}
-
-/// Whether the port [number] of [inbox] is open and shared. The lock of the
-/// inbox is held.
-bool _isShared(int inbox, int number) {
-  for (var node = load64(inbox + _shared); node != 0; node = load64(node)) {
-    if (load64(node + 8) == number) return true;
-  }
-  return false;
-}
-
-/// Lets C post to no port of [inbox], and other isolates make none of them
-/// postable again.
-void _closeToC(int inbox) {
-  _lock(inbox);
-  var shared = load64(inbox + _shared);
-  store64(inbox + _shared, 0);
-  _unlock(inbox);
-  while (shared != 0) {
-    final next = load64(shared);
-    _free(shared);
-    shared = next;
-  }
-  _removeNativePorts(inbox);
-}
-
-/// Lets [inbox] take no more messages, and frees those it has. Its memory is
-/// kept for the ports of other isolates that refer to it.
+/// A sender holds the registry lock until it holds the inbox lock. Once its
+/// ports are withdrawn, taking the inbox lock drains every admitted sender.
 void _closeInbox(int inbox) {
+  _unshare(inbox);
   _lock(inbox);
   var message = load64(inbox + _first);
-  final name = load64(inbox + _name);
-  var shared = load64(inbox + _shared);
-  store64(inbox + _shared, 0);
-  store64(inbox + _first, 0);
-  store64(inbox + _last, 0);
-  store64(inbox + _state, 0);
-  store64(inbox + _name, 0);
   _unlock(inbox);
-  // C may find the ports until then, but posts nothing to a closed inbox.
-  _removeNativePorts(inbox);
   _closeFile(load64(inbox + _reading));
   _closeFile(load64(inbox + _writing));
-  if (name != 0) _freeCopy(name);
-  while (shared != 0) {
-    final next = load64(shared);
-    _free(shared);
-    shared = next;
-  }
+  _freeCopy(load64(inbox + _name));
+  _destroyLock(inbox);
+  _free(inbox);
   while (message != 0) {
     final next = load64(message + _nextMessage);
     _freeCopy(load64(message + _messageData));
@@ -175,27 +114,30 @@ void _closeInbox(int inbox) {
   }
 }
 
-/// Gives [data], a message for the port [port], to [inbox] to handle. It is
-/// freed if the inbox no longer takes any.
 /// The error of the last call of the system, which a signal makes 4.
 int get _lastError => load32(_errorAddress());
 const _interrupted = 4;
 
-bool _post(int inbox, int port, int data) {
+/// Resolves the number anew after encoding, even when a port outlives its owner.
+bool _post(int port, int data) {
   // Made before the lock is held, so that failing leaves it free.
   final message = _allocate(_messageBytes);
   if (message == 0) {
     _freeCopy(data);
     throw OutOfMemoryError();
   }
-  _lock(inbox);
-  final state = load64(inbox + _state);
-  if (state & _isOpen == 0) {
-    _unlock(inbox);
+  final ports = nativePorts();
+  _lock(ports);
+  final inbox = _inboxOf(port);
+  if (inbox == 0 || inbox & _nativeInbox != 0) {
+    _unlock(ports);
     _free(message);
     _freeCopy(data);
     return false;
   }
+  _lock(inbox);
+  _unlock(ports);
+  final state = load64(inbox + _state);
   store64(message + _nextMessage, 0);
   store64(message + _messagePort, port);
   store64(message + _messageData, data);
@@ -254,12 +196,19 @@ final class _Inbox implements EventSource {
         _arrived.isEmpty ? 0x7fffffffffffffff : _arrived.first.number;
   }
 
-  /// A number for a new port, which no other port has.
+  /// Port IDs start at a random process-wide point and do not repeat before
+  /// cycling through all 62-bit positive values. C native ports have bit 62 set.
   int newPort() {
-    while (true) {
-      final number = (randomBits() << 31 ^ randomBits()) & 0x3fffffffffffffff;
-      if (number != 0 && !ports.containsKey(number)) return number;
-    }
+    final ports = nativePorts();
+    _lock(ports);
+    final previous = load64(ports + _lastIsolatePort);
+    final next = previous == 0
+        ? (randomBits() << 31 ^ randomBits()) & 0x3fffffffffffffff
+        : (previous + 1) & 0x3fffffffffffffff;
+    final number = next == 0 ? 1 : next;
+    store64(ports + _lastIsolatePort, number);
+    _unlock(ports);
+    return number;
   }
 
   /// Gives [data] to the port [port] of this isolate, after what came before.
@@ -318,8 +267,6 @@ final class _Inbox implements EventSource {
       } else {
         _freeCopy(message.data);
       }
-      // Another isolate may have let C post to it after it was closed.
-      _removeNativePorts(address, number: message.port);
       return true;
     }
     final value = _decode(message.data);
@@ -372,15 +319,10 @@ final class _Inbox implements EventSource {
   }
 }
 
-/// Sends [message] to the port [port] of [inbox].
-bool _send(int inbox, int port, Object? message) =>
-    _sending(inbox, port, message)();
-
-/// Copies [message] for the port [port] of [inbox], and gives what sends the
-/// copy, which gives whether it was taken. A message that cannot be sent
-/// throws here, before anything is sent.
-bool Function() _sending(int inbox, int port, Object? message) {
-  if (inbox & _nativeInbox != 0) {
+/// Copies [message] for [port] and gives what sends it. Validation happens
+/// before Isolate.exit closes any of the sender's ports.
+bool Function() _sending(int port, Object? message, {bool native = false}) {
+  if (native) {
     // The entry and what sends it are made before the message is copied,
     // which consumes its transferables, so that failing to make them consumes
     // nothing.
@@ -389,7 +331,7 @@ bool Function() _sending(int inbox, int port, Object? message) {
     var data = 0;
     final bool Function() send;
     try {
-      send = () => _sendToNative(port, inbox, data, entry);
+      send = () => _sendToNative(port, data, entry);
       data = _ToC().encode(message);
     } catch (_) {
       _free(entry);
@@ -400,14 +342,11 @@ bool Function() _sending(int inbox, int port, Object? message) {
   final data = _encode(message);
   return () {
     final here = _Inbox.current;
-    if (inbox == 0) {
-      // A port that C knew of no isolate for.
-      _freeCopy(data);
-      return false;
+    if (port == here.control || here.ports.containsKey(port)) {
+      here.postHere(port, data);
+      return true;
     }
-    if (inbox != here.address) return _post(inbox, port, data);
-    here.postHere(port, data);
-    return true;
+    return _post(port, data);
   };
 }
 
