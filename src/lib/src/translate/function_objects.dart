@@ -1,12 +1,15 @@
+import 'package:analyzer/dart/constant/value.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
+// Only the analyzer's function state retains the generic tear-off.
+// ignore: implementation_imports
+import 'package:analyzer/src/dart/constant/value.dart'
+    show DartObjectImpl, FunctionState;
 import 'package:dartc_compiler/hir.dart';
 
 import 'builder.dart';
 import 'closure_table.dart';
-import 'members.dart';
 import 'type_table.dart';
-import 'types.dart';
 
 /// The objects that functions and constructors of libraries and classes are.
 final class FunctionObjects(
@@ -25,21 +28,25 @@ final class FunctionObjects(
         : _closures.generic(element, type);
   }
 
-  /// [element] as a constant of [type], given its type arguments if they are
-  /// known.
-  HirConstObject? constant(
-    ExecutableElement element,
-    DartType type,
-    List<DartType>? given,
-  ) {
-    if (!_declares(element) || type is! FunctionType) return null;
-    if (takesTypes(element) == null || type.typeParameters.isNotEmpty) {
-      return of(element, type);
+  /// The function represented by [object], including its type arguments.
+  HirConstObject? constant(DartObject object) {
+    final element = object.toFunctionValue()?.baseElement;
+    if (element == null || !_declares(element)) return null;
+    final state = (object as DartObjectImpl).state as FunctionState;
+    final type = object.type as FunctionType;
+    if (type.typeParameters.isNotEmpty) return _closures.generic(element, type);
+    final given = state.typeArguments ?? const <DartType>[];
+    final types = _types.list(given);
+    if (types == null) return null;
+    final list = types.value as HirConstObject?;
+    if (state.genericAliasType case final original?) {
+      return _closures.constantPartial(
+        _closures.generic(element, original),
+        list!,
+        given.length,
+      );
     }
-    final types = _types.list(given ?? typeArgumentsOf(element, type));
-    return types == null
-        ? null
-        : _closures.constant(element, types.value as HirConstObject?);
+    return _closures.constant(element, list);
   }
 
   /// [element] with the type arguments [types].

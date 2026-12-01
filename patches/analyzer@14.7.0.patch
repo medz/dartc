@@ -1,8 +1,37 @@
+diff --git a/lib/src/dart/constant/evaluation.dart b/lib/src/dart/constant/evaluation.dart
+index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..832ca1a6bd4b1295c7dcbe80a929a2759a1ca31a 100644
+--- a/lib/src/dart/constant/evaluation.dart
++++ b/lib/src/dart/constant/evaluation.dart
+@@ -848,6 +848,7 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
+     TypeAliasElementImpl? viaTypeAlias;
+     if (typeElement is TypeAliasElementImpl) {
+       if (constructorFunctionType.typeParameters.isNotEmpty &&
++          node.parent2 is! ImplicitFunctionInstantiation &&
+           !typeElement.isProperRename) {
+         // The type alias is not a proper rename of the aliased class, so
+         // the constructor tear-off is distinct from the associated
 diff --git a/lib/src/dart/constant/value.dart b/lib/src/dart/constant/value.dart
-index 8761b8429b9baf34820dc74add17c10c121c53f2..ce34584dd647bade258a482f4ae0ff9e20a1270f 100644
+index 8761b8429b9baf34820dc74add17c10c121c53f2..dd744ea34eb3340f4ceb3a00f39519993aca43f3 100644
 --- a/lib/src/dart/constant/value.dart
 +++ b/lib/src/dart/constant/value.dart
-@@ -1076,6 +1076,7 @@ class DoubleState extends NumState {
+@@ -1037,8 +1037,15 @@ class DartObjectImpl implements DartObject, Constant {
+       type,
+       FunctionState(
+         functionState.element,
+-        typeArguments: typeArguments,
++        typeArguments:
++            functionState.element is ConstructorElement &&
++                functionState._viaTypeAlias == null
++            ? (type.returnType as InterfaceTypeImpl).typeArguments
++            : typeArguments,
+         viaTypeAlias: functionState._viaTypeAlias,
++        genericAliasType: functionState._viaTypeAlias == null
++            ? null
++            : this.type as FunctionTypeImpl,
+       ),
+     );
+   }
+@@ -1076,6 +1083,7 @@ class DoubleState extends NumState {
    static DoubleState UNKNOWN_VALUE = DoubleState(null);
  
    /// The value of this instance.
@@ -10,7 +39,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..ce34584dd647bade258a482f4ae0ff9e
    final double? value;
  
    /// Initialize a newly created state to represent a double with the given
-@@ -1147,50 +1148,6 @@ class DoubleState extends NumState {
+@@ -1147,50 +1155,6 @@ class DoubleState extends NumState {
      throw EvaluationException(diag.constEvalThrowsException);
    }
  
@@ -61,7 +90,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..ce34584dd647bade258a482f4ae0ff9e
    @override
    IntState integerDivide(InstanceState rightOperand) {
      assertNumOrNull(rightOperand);
-@@ -1247,50 +1204,6 @@ class DoubleState extends NumState {
+@@ -1247,50 +1211,6 @@ class DoubleState extends NumState {
      return BoolState.FALSE_STATE;
    }
  
@@ -112,7 +141,24 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..ce34584dd647bade258a482f4ae0ff9e
    @override
    NumState minus(InstanceState rightOperand) {
      assertNumOrNull(rightOperand);
-@@ -2012,6 +1925,7 @@ class IntState extends NumState {
+@@ -1401,7 +1321,15 @@ class FunctionState extends InstanceState {
+ 
+   /// Initialize a newly created state to represent the function with the given
+   /// [element].
+-  new(this.element, {this.typeArguments, this._viaTypeAlias});
++  new(
++    this.element, {
++    this.typeArguments,
++    this._viaTypeAlias,
++    this.genericAliasType,
++  });
++
++  /// The generic alias constructor function before type instantiation.
++  final FunctionTypeImpl? genericAliasType;
+ 
+   @override
+   int get hashCode => element.hashCode;
+@@ -2012,6 +1940,7 @@ class IntState extends NumState {
    static IntState UNKNOWN_VALUE = IntState(null);
  
    /// The value of this instance.
@@ -120,7 +166,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..ce34584dd647bade258a482f4ae0ff9e
    final int? value;
  
    /// Initialize a newly created state to represent an int with the given
-@@ -2145,50 +2059,6 @@ class IntState extends NumState {
+@@ -2145,50 +2074,6 @@ class IntState extends NumState {
      throw EvaluationException(diag.constEvalThrowsException);
    }
  
@@ -171,7 +217,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..ce34584dd647bade258a482f4ae0ff9e
    @override
    bool hasPrimitiveEquality(FeatureSet featureSet) => true;
  
-@@ -2243,50 +2113,6 @@ class IntState extends NumState {
+@@ -2243,50 +2128,6 @@ class IntState extends NumState {
      return BoolState.FALSE_STATE;
    }
  
@@ -222,7 +268,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..ce34584dd647bade258a482f4ae0ff9e
    @override
    IntState logicalShiftRight(InstanceState rightOperand) {
      assertIntOrNull(rightOperand);
-@@ -2838,9 +2664,63 @@ abstract class NumState extends InstanceState {
+@@ -2838,9 +2679,63 @@ abstract class NumState extends InstanceState {
    @override
    bool get isBoolNumStringOrNull => true;
  
@@ -287,3 +333,40 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..ce34584dd647bade258a482f4ae0ff9e
    }
  }
  
+diff --git a/lib/src/dart/element/element.dart b/lib/src/dart/element/element.dart
+index 6bc249928a00ee4a0ef15d985176fc1d429e0fad..b8d1f22910281d5812e72983b79bbdb6725b041c 100644
+--- a/lib/src/dart/element/element.dart
++++ b/lib/src/dart/element/element.dart
+@@ -11336,18 +11336,23 @@ class TypeAliasElementImpl extends ElementImpl
+     if (typeParameterCount != aliasedClass.typeParameters.length) {
+       return false;
+     }
++    var renamed = Substitution.fromPairs2(
++      aliasedClass.typeParameters,
++      typeArguments,
++    );
+     for (var i = 0; i < typeParameterCount; i++) {
+-      var bound = typeParameters[i].bound ?? DynamicTypeImpl.instance;
+-      var aliasedBound =
+-          aliasedClass.typeParameters[i].bound ??
+-          library.typeProvider.dynamicType;
+-      if (!library.typeSystem.isSubtypeOf(bound, aliasedBound) ||
+-          !library.typeSystem.isSubtypeOf(aliasedBound, bound)) {
++      var parameter = typeParameters[i];
++      if (typeArguments[i] !=
++          parameter.instantiate(nullabilitySuffix: NullabilitySuffix.none)) {
+         return false;
+       }
+-      var typeArgument = typeArguments[i];
+-      if (typeArgument is TypeParameterType &&
+-          typeParameters[i] != typeArgument.element) {
++      var bound = parameter.bound ?? library.typeProvider.objectQuestionType;
++      var aliasedBound = renamed.substituteType(
++        aliasedClass.typeParameters[i].bound ??
++            library.typeProvider.objectQuestionType,
++      );
++      if (!library.typeSystem.isSubtypeOf(bound, aliasedBound) ||
++          !library.typeSystem.isSubtypeOf(aliasedBound, bound)) {
+         return false;
+       }
+     }
