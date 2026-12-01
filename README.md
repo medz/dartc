@@ -246,7 +246,13 @@ A small reproducer is one of the most useful contributions you can make.
 
 When [reporting a compiler issue](https://github.com/medz/dartc/issues), include the source, compiler release or commit, target platform, command and expected result.
 
-With Dart SDK 3.14.0:
+With Dart SDK 3.14.0, resolve dependencies and apply the checked-in analyzer
+patch after cloning or changing dependencies.
+
+```sh
+dart pub get
+dart run patchwork apply analyzer
+```
 
 ```sh
 dart analyze --fatal-infos
