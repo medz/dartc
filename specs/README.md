@@ -71,3 +71,9 @@ Wasm 是以后的目标。
 可发送的映射在接收方重建索引时，键的 `hashCode` 可以读取同一条消息中的 `Expando`。dartc 先恢复所有 `Expando` 的索引，再执行用户的哈希函数。官方 3.14.0 在 `hashCode` 读取 `expando[this]!` 的实例上可能抛出 `IsolateSpawnException`。此处由 dartc 的复制契约决定接收方查到原值。[#133](https://github.com/medz/dartc/issues/133)
 
 可达性规则和反例见[证明记录](proofs/README.md#expando-的消息可达性133)。
+
+## 系统 TLS 能力（#136）
+
+在 Dart 3.14.0 的 macOS JIT 和 AOT 上，`useCertificateChain` 接受 OpenSSL 的 `TRUSTED CERTIFICATE` 作为首张身份链证书。仅含这种标签的输入传给 `setTrustedCertificates` 或 `setClientAuthorities` 会抛出 `TlsException`。dartc 在相同入口接受和拒绝这些格式，附加的本地信任属性不会成为新的信任锚。两个入口均接受普通 PEM 证书和有密码的 PKCS #12。[SDK 凭据实现](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/runtime/bin/security_context.cc)
+
+官方 SDK 的 TLS 1.3 `keyLog` 会给出双向握手和应用流量密钥以及 `EXPORTER_SECRET`。macOS 系统 LibreSSL 无法导出这些密钥，dartc 在协商到 TLS 1.3 且请求日志时报告 `TlsException`。要求日志不会改变协商的算法或版本。[SecureSocket.connect](https://api.dart.dev/dart-io/SecureSocket/connect.html) · [#175](https://github.com/medz/dartc/issues/175)
