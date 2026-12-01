@@ -7,7 +7,6 @@ import 'dispatch.dart';
 import 'instance_tests.dart';
 import 'machine.dart';
 import 'operators.dart';
-import 'runtime.dart';
 import 'statics.dart';
 import 'system.dart';
 
@@ -246,13 +245,28 @@ final class FunctionLowering(
 
   /// A changed old object is scanned once at the next young collection.
   void _remember(LirValue owner, LirValue stored) {
-    if (layout.module.remember == null ||
+    final remember = layout.module.remember;
+    if (remember == null ||
         owner == _covered ||
         stored is ConstNull ||
         stored is StaticObject) {
       return;
     }
-    _block.add(Call(rememberSymbol, rememberSignature, [owner]));
+    // The old and dirty bits match the collector's object flags.
+    const old = 8, dirty = 16;
+    final save = LirBlock(), done = LirBlock();
+    final flags = _block.add(Load(.u8, owner, offset: 4));
+    final bits = _block.add(
+      IntBinary(.and, flags, _block.add(ConstInt(old | dirty))),
+    );
+    final cleanOld = _block.add(Compare(.eq, bits, _block.add(ConstInt(old))));
+    _block.end(Branch(cleanOld, LirEdge(save), LirEdge(done)));
+    final address = save.add(Convert(.refToInt, owner));
+    save
+      ..add(Call(symbols[remember]!, LirSignature([.i64]), [address]))
+      ..end(Jump(LirEdge(done)));
+    _added.addAll([save, done]);
+    _block = done;
     _covered = owner;
   }
 
