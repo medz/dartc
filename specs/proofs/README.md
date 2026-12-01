@@ -36,6 +36,12 @@
 
 运行 `z3 specs/proofs/integral_double_hash.smt2`。第一项查询寻找违反上述条件的输入；第二项将下界改为严格比较，并检查两条分支计算的哈希。反例是整数和浮点数都等于 $-2^{63}$。[数值属性程序](../../test/programs/values/numbers_at_the_edges_are_the_same_objects_as_officially.dart) 在实际编译器中覆盖有符号零、指数边界和不同的 NaN 位型。
 
+## 继承的协变方法的默认值（#61）
+
+对有具体实现的实例方法，从接收者的实际类沿父类查找，第一个具体声明记为 `D`。抽象重声明约束接口，查找继续向父类走。因此在继承链中插入抽象重声明不改变 `D`，加入一个新的具体覆盖则从该实现取值。对每个可选参数，调用给出实参时使用其值（包括 `null`），省略时使用 `D` 对应形参的默认值。实例方法提取保留同一组默认值。这里考察实参满足调用类型检查的情形。[抽象成员查找](https://github.com/dart-lang/language/blob/main/specification/dartLangSpec.tex#L3602-L3611) · [实例方法提取](https://github.com/dart-lang/language/blob/main/specification/dartLangSpec.tex#L14051-L14087)
+
+[生成测试](../../test/driver/inherited_defaults_test.dart) 从两个具体实现和四种接收者视图构造调用。每个形参可省略、显式传入 `null` 或传入整数，还枚举两个命名实参的先后次序。每组同时观察直接调用与方法提取，共 320 次。两个默认值为 `1` 和 `2` 的实现将实参编码为十进制数，省略时应得 `12`。抽象覆盖把默认值写为隐式 `null` 和 `6` 后，官方 Dart 3.14.0 JIT 和 AOT 均在这一组返回 `6`，两者在 160 组中有 32 组与裁决不同。[上游反例](https://github.com/dart-lang/sdk/issues/52557)
+
 ## 函数内的对象字段（#103）
 
 选定一个分配点的本次执行及一个字段。在每个可能读取该字段的位置，替换后的 SSA 值等于原对象该字段的值。新对象的引用字段初值为 null；数值字段必须沿每条读取路径先写入。只读写字段的对象可以替换，身份可见、带弱引用语义或传给其他调用的对象保留。分支合流、循环回边和异常边分别传递该边离开时的字段值。
