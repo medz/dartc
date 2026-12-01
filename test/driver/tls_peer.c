@@ -67,7 +67,12 @@ int main(int argc, char **argv) {
   else
     SSL_CTX_ctrl(context, 32, 0x10000, NULL);
   int version = atoi(argv[1]), renegotiate = atoi(argv[2]);
-  assert(SSL_CTX_ctrl(context, 123, version, NULL) == 1);
+  long minimum = SSL_CTX_ctrl(context, 123, version, NULL);
+  if (!minimum && version == 0x304) {
+    puts("TLS 1.3 unavailable");
+    return 0;
+  }
+  assert(minimum == 1);
   assert(SSL_CTX_ctrl(context, 124, version, NULL) == 1);
   assert(SSL_CTX_use_certificate_chain_file(context, "server.pem") == 1);
   assert(SSL_CTX_use_PrivateKey_file(context, "server_key.pem", 1) == 1);
@@ -117,6 +122,7 @@ int main(int argc, char **argv) {
                    NULL); // Request and require a fresh client certificate.
     if (SSL_renegotiate(ssl) != 1 || SSL_do_handshake(ssl) != 1)
       return 1;
+    puts("RENEGOTIATING");
     // Consume handshake records before writing any further application data.
     int flags = fcntl(fd, F_GETFL);
     assert(fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0);

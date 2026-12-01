@@ -231,7 +231,8 @@ Uint8List _sha1(Uint8List data) {
 /// this side, and what it does with protocols and versions.
 final class _Context implements SecurityContext {
   final bool trustsRoots;
-  final List<Uint8List> trusted = [], chain = [], authorities = [];
+  final List<Uint8List> trusted = [], authorities = [];
+  List<Uint8List> chain = const [];
   Uint8List? key;
   Uint8List? serverProtocols, clientProtocols;
   bool allowLegacyUnsafeRenegotiation = false;
@@ -261,9 +262,9 @@ final class _Context implements SecurityContext {
 
   void useCertificateChainBytes(List<int> chainBytes, {String? password}) {
     final blocks = _derBlocks(chainBytes, password, identity: true);
-    chain
-      ..clear()
-      ..addAll(blocks);
+    if (blocks.isEmpty)
+      throw const TlsException('Missing identity certificate');
+    chain = blocks;
   }
 
   void setClientAuthorities(String file, {String? password}) =>

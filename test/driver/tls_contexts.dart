@@ -49,25 +49,35 @@ Future<void> main(List<String> args) async {
       renegotiates ? '1' : '0',
     ], workingDirectory: dir);
     final logs = <String>{}, peerLogs = <String>{};
-    final port = Completer<int>();
-    final readLogs = peer.stdout
-        .transform(utf8.decoder)
-        .transform(const LineSplitter())
-        .forEach((line) {
-          if (!port.isCompleted) {
-            port.complete(int.parse(line));
-          } else {
-            peerLogs.add(line.trim().toUpperCase());
-          }
-        });
+    final lines = StreamIterator(
+      peer.stdout.transform(utf8.decoder).transform(const LineSplitter()),
+    );
     final errors = peer.stderr.drain<void>();
+    if (!await lines.moveNext())
+      throw StateError(
+        'TLS peer exited before its port: ${await peer.exitCode}',
+      );
+    if (lines.current == 'TLS 1.3 unavailable') {
+      if (version != 0x304 || await peer.exitCode != 0)
+        throw StateError('unexpected TLS peer capability');
+      print(lines.current);
+      await lines.cancel();
+      await errors;
+      continue;
+    }
+    final port = int.parse(lines.current);
+    final readLogs = () async {
+      while (await lines.moveNext()) {
+        peerLogs.add(lines.current.trim().toUpperCase());
+      }
+    }();
     client.allowLegacyUnsafeRenegotiation = enabled;
     bool success = false, unavailable = false;
     SecureSocket? socket;
     try {
       socket = await SecureSocket.connect(
         'localhost',
-        await port.future,
+        port,
         context: client,
         keyLog: (line) => logs.add(line.trim().toUpperCase()),
       );
@@ -96,6 +106,8 @@ Future<void> main(List<String> args) async {
       print('TLS 1.3 system key logging unavailable');
       continue;
     }
+    if (peerLogs.remove('RENEGOTIATING') != renegotiates)
+      throw StateError('peer failed before requesting renegotiation');
     if (success && exit == 0) {
       if (version == 0x303) {
         if (peerLogs.length != 1 || !logs.contains(peerLogs.single))
@@ -115,6 +127,7 @@ Future<void> main(List<String> args) async {
       }
       print('$version: matching keys, renegotiation $renegotiates');
     } else {
+      if (!renegotiates || enabled) throw StateError('connection failed');
       print('$version: refused');
     }
   }
