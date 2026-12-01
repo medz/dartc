@@ -370,3 +370,150 @@ index 6bc249928a00ee4a0ef15d985176fc1d429e0fad..b8d1f22910281d5812e72983b79bbdb6
          return false;
        }
      }
+diff --git a/lib/src/dart/resolver/binary_expression_resolver.dart b/lib/src/dart/resolver/binary_expression_resolver.dart
+index d55f3b77c41e9fcedebd3306d71b1d9ca48ed772..e3c46e4762c7f96bf87e874b7f8afccddb093c88 100644
+--- a/lib/src/dart/resolver/binary_expression_resolver.dart
++++ b/lib/src/dart/resolver/binary_expression_resolver.dart
+@@ -417,8 +417,11 @@ class BinaryExpressionResolver {
+     var leftOperand = node.leftOperand;
+ 
+     if (leftOperand is ExtensionOverride2Impl) {
+-      var extension = leftOperand.element;
+-      var member = extension.getMethod(methodName);
++      var result = _typeAnalyzer.extensionResolver.getOverrideMember(
++        leftOperand,
++        methodName,
++      );
++      var member = result.getter2 as InternalMethodElement?;
+       if (member == null) {
+         // Extension overrides can only be used with named extensions so it is
+         // safe to assume `extension.name` is non-`null`.
+@@ -426,7 +429,7 @@ class BinaryExpressionResolver {
+           diag.undefinedExtensionOperator
+               .withArguments(
+                 operator: methodName,
+-                extensionName: extension.name!,
++                extensionName: leftOperand.element.name!,
+               )
+               .at(node.operator),
+         );
+diff --git a/lib/src/dart/resolver/extension_member_resolver.dart b/lib/src/dart/resolver/extension_member_resolver.dart
+index 0d58c1319041a02c2e56655bb042f110c9fb5471..dceb37a78dd1b5b69c1fc8102f0f22d0980cb8da 100644
+--- a/lib/src/dart/resolver/extension_member_resolver.dart
++++ b/lib/src/dart/resolver/extension_member_resolver.dart
+@@ -458,13 +458,16 @@ class ExtensionMemberResolver {
+         return _listOfDynamic(typeParameters);
+       }
+     } else {
++      // The receiver can mention the enclosing extension's own parameters.
++      var fresh = getFreshTypeParameters(typeParameters);
++      var extendedType = fresh.substitute(element.extendedType);
+       inferenceLogWriter?.enterGenericInference(
+-        typeParameters,
+-        element.extendedType,
++        fresh.freshTypeParameters,
++        extendedType,
+       );
+       var inferrer = GenericInferrer(
+         _typeSystem,
+-        typeParameters,
++        fresh.freshTypeParameters,
+         diagnosticReporter: _diagnosticReporter,
+         errorEntity: node.name,
+         genericMetadataIsEnabled: _genericMetadataIsEnabled,
+@@ -475,7 +478,7 @@ class ExtensionMemberResolver {
+       );
+       inferrer.constrainArgument(
+         receiverType,
+-        element.extendedType,
++        extendedType,
+         'extendedType',
+         nodeForTesting: nodeForTesting,
+       );
+diff --git a/lib/src/dart/resolver/scope_analyzer.dart b/lib/src/dart/resolver/scope_analyzer.dart
+index 4a21d0aa42d2f52b062c265da9bd5183a7838535..030b1de205d7c472d6afe9543b3286ef5e275496 100644
+--- a/lib/src/dart/resolver/scope_analyzer.dart
++++ b/lib/src/dart/resolver/scope_analyzer.dart
+@@ -1525,7 +1525,8 @@ class ScopeAnalyzer extends RecursiveAstVisitor2<void> {
+   ExpressionImpl _lowerTypeArguments(ParsedTypeArgumentsImpl node) {
+     if (_lookupInstantiatedName(node)
+         case (:var importPrefix, :var name, :var element)
+-        when element.isTypeDefining) {
++        when element.isTypeDefining &&
++            (importPrefix?.element as PrefixElementImpl?)?.isDeferred != true) {
+       return TypeLiteralImpl(
+         type: NamedTypeImpl(
+           importPrefix: importPrefix,
+diff --git a/lib/src/dart/resolver/type_property_resolver.dart b/lib/src/dart/resolver/type_property_resolver.dart
+index 72aec11ee3c3e13371aaa260a759689e1052d2a2..6799197d9dee68a8b45a2ddf5c97e9ba77c24a7d 100644
+--- a/lib/src/dart/resolver/type_property_resolver.dart
++++ b/lib/src/dart/resolver/type_property_resolver.dart
+@@ -135,9 +135,11 @@ class TypePropertyResolver {
+       return _toResult();
+     }
+ 
++    var receiverTypeResolved = _typeSystem.resolveToBound(receiverType);
+     bool isNullable;
+-    if (receiverType.isExtensionType) {
+-      isNullable = receiverType.nullabilitySuffix == NullabilitySuffix.question;
++    if (receiverTypeResolved.isExtensionType) {
++      isNullable =
++          receiverTypeResolved.nullabilitySuffix == NullabilitySuffix.question;
+     } else {
+       isNullable = _typeSystem.isPotentiallyNullable(receiverType);
+     }
+@@ -225,15 +227,12 @@ class TypePropertyResolver {
+       _reportedOutcome = LookupOutcome.nullableReceiver;
+ 
+       // Recovery, get some resolution.
+-      receiverType = _typeSystem.resolveToBound(receiverType);
+-      if (receiverType is InterfaceTypeImpl) {
+-        _lookupInterfaceType(receiverType);
++      if (receiverTypeResolved is InterfaceTypeImpl) {
++        _lookupInterfaceType(receiverTypeResolved);
+       }
+ 
+       return _toResult();
+     } else {
+-      var receiverTypeResolved = _typeSystem.resolveToBound(receiverType);
+-
+       if (receiverTypeResolved is InterfaceTypeImpl) {
+         _lookupInterfaceType(receiverTypeResolved);
+         if (_hasGetterOrSetter) {
+diff --git a/lib/src/generated/ffi_verifier.dart b/lib/src/generated/ffi_verifier.dart
+index 9d0eaf326c07c622c50dc5687d8c5fb3facf9009..b2e91315ce07cf0a1a1e2a11085f265cc82e36ab 100644
+--- a/lib/src/generated/ffi_verifier.dart
++++ b/lib/src/generated/ffi_verifier.dart
+@@ -1346,7 +1346,7 @@ class FfiVerifier extends RecursiveAstVisitor2<void> {
+     if (receiver == null) {
+       return;
+     }
+-    switch (receiver) {
++    switch (receiver.unParenthesized2) {
+       case ReceiverIndexExpression(receiver: Expression indexedReceiver):
+         // Array or TypedData element.
+         var type = indexedReceiver.staticType;
+@@ -1356,11 +1356,18 @@ class FfiVerifier extends RecursiveAstVisitor2<void> {
+         if (type?.isTypedData ?? false) {
+           return;
+         }
+-      case ReceiverPropertyExtraction(receiver: Expression compound):
+-        // Struct or Union field.
+-        if (compound.staticType?.isCompoundSubtype ?? false) {
+-          return;
+-        }
++      case NameExpression(
++        resolution: GetterInvocationResolution(
++          element: GetterElement(
++            variable: FieldElement(
++              isExternal: true,
++              isStatic: false,
++              :var enclosingElement,
++            ),
++          ),
++        ),
++      ) when enclosingElement.thisType.isCompoundSubtype:
++        return;
+       default:
+     }
+     _diagnosticReporter.report(diag.addressReceiver.at(errorNode));

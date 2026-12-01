@@ -257,12 +257,11 @@ final class FunctionBuilder(
   }
 
   /// A block where throws can go.
-  Join handler() => Join._(
-    HirBlock(const [.reference, .reference]),
-    2,
-    const [],
-    Map.of(_values),
-  );
+  Join handler() => continuation(const [.reference, .reference]);
+
+  /// A block reached with [results] and the current variable values.
+  Join continuation([List<HirType> results = const []]) =>
+      Join._(HirBlock(results), results.length, const [], Map.of(_values));
 
   /// Does [body], where throws go to [handler], which receives the exception
   /// and its trace.
@@ -278,12 +277,7 @@ final class FunctionBuilder(
     late final Join exit;
     within(caught, () {
       final value = body();
-      exit = Join._(
-        HirBlock([?value?.type]),
-        value == null ? 0 : 1,
-        const [],
-        Map.of(_values),
-      );
+      exit = continuation([?value?.type]);
       jumpWith(exit, [?value]);
     });
     enter(caught);
@@ -300,14 +294,14 @@ final class FunctionBuilder(
     HirValue Function() ifTrue,
     HirValue Function() ifFalse,
   ) {
-    final exit = Join._(HirBlock([type]), 1, const [], Map.of(_values));
+    final exit = continuation([type]);
     branch(condition, () => jump(exit, ifTrue()), () => jump(exit, ifFalse()));
     return enter(exit)!;
   }
 
   /// Does [work], which throws, unless [condition] holds.
   void unless(HirValue condition, void Function() work) {
-    final exit = Join._(HirBlock(), 0, const [], Map.of(_values));
+    final exit = continuation();
     branch(condition, () => jump(exit), () {
       work();
       end(HirUnreachable());

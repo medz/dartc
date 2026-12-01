@@ -8,5 +8,5 @@ extension E<T> on Box<T> {
 }
 
 void main() {
-  print(E<int>(Box<int>(1)) + 'x'); // error 31: The argument type 'String' can't be assigned to the parameter type 'T'. 
+  print(E<int>(Box<int>(1)) + 'x'); // error 31: The argument type 'String' can't be assigned to the parameter type 'int'. 
 }

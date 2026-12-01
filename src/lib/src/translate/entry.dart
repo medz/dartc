@@ -17,8 +17,9 @@ final class EntryTranslator(
 ) {
   final function = HirFunction('start', const []);
   late final _builder = FunctionBuilder(_unit, function, const []);
+  late final HirCall _callMain;
 
-  /// Adds the call of `main`.
+  /// Prepares the arguments of `main`.
   void begin() {
     final conversions = Conversions(_scope, _builder);
     final typeParameters = _element.typeParameters;
@@ -43,12 +44,10 @@ final class EntryTranslator(
     }
 
     final types = defaultTypesOf(typeParameters, _element.library);
-    _builder.call(
-      HirCall(_main, [
-        if (isGeneric) _scope.typeList(_builder, types)!,
-        ..._element.formalParameters.map(argument),
-      ]),
-    );
+    _callMain = HirCall(_main, [
+      if (isGeneric) _scope.typeList(_builder, types)!,
+      ..._element.formalParameters.map(argument),
+    ]);
   }
 
   /// Does what `main` left to be done later with [eventLoop], then calls the
@@ -59,9 +58,21 @@ final class EntryTranslator(
     HirFunction? finalize,
     HirFunction? exitCode,
   ) {
-    for (final function in [?eventLoop, ?finalize]) {
-      _builder.call(HirCall(function, const []));
+    if (eventLoop == null) {
+      _builder.call(_callMain);
+    } else {
+      final caught = _builder.handler(), next = _builder.continuation();
+      _builder.within(caught, () => _builder.call(_callMain));
+      _builder.jump(next);
+      _builder.enter(caught);
+      _builder.call(
+        HirCall(_scope.runtime('handleEventError'), _builder.resultsOf(caught)),
+      );
+      _builder.jump(next);
+      _builder.enter(next);
+      _builder.call(HirCall(eventLoop, const []));
     }
+    if (finalize != null) _builder.call(HirCall(finalize, const []));
     if (exitCode != null) {
       _builder.end(HirExit(_builder.call(HirCall(exitCode, const []))!));
     }

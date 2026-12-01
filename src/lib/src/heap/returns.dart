@@ -22,22 +22,23 @@ int findReturn(int table, int offset) {
 /// Where the record is for the call returning to [offset] in the stack maps
 /// [table], or 0 if it has none. The compiler tells how they are encoded.
 int findStackMap(int table, int offset) {
-  final pages = load32(table), page = offset >> 12, starts = table + 4;
+  final pages = load32(table), page = offset >> 8;
   if (offset < 0 || page >= pages) return 0;
-  final index = starts + pages * 4 + 4, wanted = offset & 0xfff;
-  var low = load32(starts + page * 4), high = load32(starts + page * 4 + 4);
-  while (low < high) {
-    final middle = (low + high) >> 1, word = load32(index + middle * 4);
-    final found = word >> 20;
-    if (found == wanted) {
-      final records = index + load32(starts + pages * 4) * 4;
-      return records + (word & 0xfffff) * 4;
+  final starts = table + 4, index = starts + (pages + 1) * 4;
+  var at = index + load32(starts + page * 4), pc = page << 8;
+  final end = index + load32(starts + (page + 1) * 4);
+  while (at < end) {
+    final head = load8(at++), delta = head & 63, width = head >> 6;
+    pc += delta == 63 ? load8(at++) : delta;
+    if (pc > offset) return 0;
+    final bytes = width == 3 ? 4 : width;
+    if (pc == offset) {
+      final length = load32(starts + pages * 4);
+      final records = index + ((length + 3) & ~3);
+      final word = bytes == 0 ? 0 : load32(at) & ((1 << (8 * bytes)) - 1);
+      return records + word * 4;
     }
-    if (found < wanted) {
-      low = middle + 1;
-    } else {
-      high = middle;
-    }
+    at += bytes;
   }
   return 0;
 }

@@ -45,11 +45,17 @@ void _runEventLoop() {
           : _runOutside() || _EventTimer._runNext() || _waitOutside()) {}
       break;
     } catch (error, trace) {
-      // Errors may not end the isolate.
-      if (!(EventOrder.uncaught?.call(error, trace) ?? false)) rethrow;
+      _handleEventError(error, trace);
     }
   }
   _endEvents();
+}
+
+/// A synchronous error from main or a later event obeys the isolate's policy.
+void _handleEventError(Object error, StackTrace trace) {
+  if (!(EventOrder.uncaught?.call(error, trace) ?? false)) {
+    Error.throwWithStackTrace(error, trace);
+  }
 }
 
 /// Lets each source end what it has, such as native finalizers.
