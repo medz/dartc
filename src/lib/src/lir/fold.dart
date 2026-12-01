@@ -217,10 +217,13 @@ void _removeUnused(List<LirBlock> blocks) {
   final pending = <LirValue>[];
   for (final block in blocks) {
     for (final instruction in block.instructions) {
-      if (instruction is Store ||
-          instruction is LirCall ||
-          instruction is Resume ||
-          instruction is Load) {
+      // Taking an address also keeps the reference live across safepoints.
+      if (instruction
+          case Store() ||
+              LirCall() ||
+              Resume() ||
+              Load() ||
+              Convert(op: .refToInt)) {
         pending.add(instruction);
       }
     }

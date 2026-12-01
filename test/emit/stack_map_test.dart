@@ -221,6 +221,31 @@ void main() {
     expect(first.offsets, containsAll(second.offsets));
   });
 
+  test('folding preserves which references cross each call', () {
+    final signature = LirSignature([]);
+    for (var mask = 0; mask < 8; mask++) {
+      final body = function('f', [.ref, .ref, .ref], null, (block, refs) {
+        for (final afterCall in [false, true]) {
+          for (final (i, ref) in refs.indexed) {
+            if ((mask & (1 << i) != 0) == afterCall) {
+              block.add(Convert(.refToInt, ref));
+            }
+          }
+          block.add(Call('g', signature, []));
+        }
+        return null;
+      });
+      final folded = foldFunction(body, {});
+      final calls = folded.entry.instructions.whereType<Call>().toList();
+      final refs = folded.entry.parameters;
+      expect(_liveAfter(folded, calls.first), {
+        for (final (i, ref) in refs.indexed)
+          if (mask & (1 << i) != 0) ref,
+      });
+      expect(_liveAfter(folded, calls.last), isEmpty);
+    }
+  });
+
   test('return addresses are those of the calls', () {
     final code = emitCode(
       _module([.ref], (block, p) {
