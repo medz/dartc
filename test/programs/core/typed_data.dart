@@ -1,7 +1,35 @@
 import 'dart:typed_data';
 
 import_() => 1;
+
+void checkClampedRanges() {
+  const values = [255, 1, 128, 3, 252, 5, 250, 7, 9];
+  for (var from = 0; from < 4; from++) {
+    for (var to = 0; to < 4; to++) {
+      for (var mask = 0; mask < 4; mask++) {
+        final skip = mask >> 1, start = mask & 1;
+        final bytes = Uint8List.fromList(values), expected = [...values];
+        final input = Int8List.view(bytes.buffer, from);
+        final target = Uint8ClampedList.view(bytes.buffer, to);
+        target.setRange(start, start + 4, input, skip);
+        for (var i = 0; i < 4; i++) {
+          final x = expected[from + skip + i];
+          expected[to + start + i] = x >= 128 ? 0 : x;
+        }
+        for (var i = 0; i < bytes.length; i++) {
+          if (bytes[i] != expected[i]) {
+            throw StateError(
+              'from $from, to $to, skip $skip, start $start, byte $i',
+            );
+          }
+        }
+      }
+    }
+  }
+}
+
 void main() {
+  checkClampedRanges();
   final b = Uint8List(4);
   b[0] = 300;
   b[1] = -1;

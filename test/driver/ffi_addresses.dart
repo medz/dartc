@@ -64,6 +64,58 @@ int index(int i) {
   return i;
 }
 
+void checkIntegerStores(ByteBuffer buffer) {
+  for (final (width, signed, unsigned) in <(int, List<int>, List<int>)>[
+    (8, buffer.asInt8List(), buffer.asUint8List()),
+    (16, buffer.asInt16List(), buffer.asUint16List()),
+    (32, buffer.asInt32List(), buffer.asUint32List()),
+    (64, buffer.asInt64List(), buffer.asUint64List()),
+  ]) {
+    for (final n in [-1, 0, 1, 0x8000000080008080, 0x7fffffff7fff7f7f]) {
+      signed[0] = n;
+      if (unsigned[0] != n.toUnsigned(width)) throw StateError('unsigned $width');
+      unsigned[0] = ~n;
+      if (signed[0] != (~n).toSigned(width)) throw StateError('signed $width');
+    }
+  }
+}
+
+void checkOverlappingAddresses(Pointer<Uint8> pointer) {
+  final bytes = pointer.asTypedList(24);
+  final owned = Uint8List.fromList([for (var i = 0; i < 24; i++) 255 - i]);
+  bytes.setRange(0, owned.length, owned);
+  owned.setRange(1, owned.length, bytes);
+  for (var i = 0; i < owned.length; i++) {
+    if (bytes[i] != 255 - i || owned[i] != (i == 0 ? 255 : 256 - i)) {
+      throw StateError('mixed storage, byte $i');
+    }
+  }
+  checkIntegerStores(bytes.buffer);
+  checkIntegerStores(owned.buffer);
+  for (var from = 0; from < 3; from++) {
+    for (var to = 0; to < 3; to++) {
+      for (var skip = 0; skip <= 1; skip++) {
+        final start = 1 - skip;
+        for (final count in [0, 1, 7, 8, 9, 16]) {
+          for (var i = 0; i < bytes.length; i++) {
+            bytes[i] = i;
+          }
+          final source = (pointer + from).asTypedList(bytes.length - from);
+          final target = (pointer + to).asTypedList(bytes.length - to);
+          target.setRange(start, start + count, source, skip);
+          for (var i = 0; i < bytes.length; i++) {
+            final j = i - to - start;
+            final expected = j >= 0 && j < count ? from + skip + j : i;
+            if (bytes[i] != expected) {
+              throw StateError('from $from, to $to, skip $skip, count $count, byte $i');
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
 void main() {
   final bytes = Uint8List.fromList([65, 66, 67, 0, 68, 0]);
   for (var i = 0; i < 5; i++) {
@@ -130,5 +182,6 @@ void main() {
   fill(s.inner.address.cast(), 0, 2);
   fill(s.bytes.address.cast(), 0, 4);
   print((s.inner.a, s.bytes[2]));
+  checkOverlappingAddresses(p.cast<Uint8>());
 }
 ''';

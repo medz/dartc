@@ -20,29 +20,20 @@ mixin _ExternalStorage on _TypedList {
 
   int _getInt8(int offsetInBytes) =>
       (load8(_start + offsetInBytes) ^ 0x80) - 0x80;
-  void _setInt8(int offsetInBytes, int value) =>
-      store8(_start + offsetInBytes, value);
   int _getUint8(int offsetInBytes) => load8(_start + offsetInBytes);
   void _setUint8(int offsetInBytes, int value) =>
       store8(_start + offsetInBytes, value);
   int _getInt16(int offsetInBytes) =>
       (load16(_start + offsetInBytes) ^ 0x8000) - 0x8000;
-  void _setInt16(int offsetInBytes, int value) =>
-      store16(_start + offsetInBytes, value);
   int _getUint16(int offsetInBytes) => load16(_start + offsetInBytes);
   void _setUint16(int offsetInBytes, int value) =>
       store16(_start + offsetInBytes, value);
   int _getInt32(int offsetInBytes) => load32Signed(_start + offsetInBytes);
-  void _setInt32(int offsetInBytes, int value) =>
-      store32(_start + offsetInBytes, value);
   int _getUint32(int offsetInBytes) => load32(_start + offsetInBytes);
   void _setUint32(int offsetInBytes, int value) =>
       store32(_start + offsetInBytes, value);
   int _getInt64(int offsetInBytes) => load64(_start + offsetInBytes);
   void _setInt64(int offsetInBytes, int value) =>
-      store64(_start + offsetInBytes, value);
-  int _getUint64(int offsetInBytes) => load64(_start + offsetInBytes);
-  void _setUint64(int offsetInBytes, int value) =>
       store64(_start + offsetInBytes, value);
   double _getFloat32(int offsetInBytes) => loadSingle(_start + offsetInBytes);
   void _setFloat32(int offsetInBytes, double value) =>
@@ -62,10 +53,7 @@ class _ExternalInt8Array with _ExternalStorage {
   _ExternalInt8Array._(this._start, this.length);
 
   @patch
-  int operator [](int index) {
-    _checkRead(index, length);
-    return _getInt8(index);
-  }
+  int operator [](int index) => _getInt8(_validIndex(index, length));
 }
 
 Uint8List _externalUint8List(int address, int length) =>
@@ -78,10 +66,7 @@ class _ExternalUint8Array with _ExternalStorage {
   _ExternalUint8Array._(this._start, this.length);
 
   @patch
-  int operator [](int index) {
-    _checkRead(index, length);
-    return _getUint8(index);
-  }
+  int operator [](int index) => _getUint8(_validIndex(index, length));
 }
 
 Int16List _externalInt16List(int address, int length) =>
@@ -94,10 +79,7 @@ class _ExternalInt16Array with _ExternalStorage {
   _ExternalInt16Array._(this._start, this.length);
 
   @patch
-  int operator [](int index) {
-    _checkRead(index, length);
-    return _getInt16(index << 1);
-  }
+  int operator [](int index) => _getInt16(_validIndex(index, length) << 1);
 }
 
 Uint16List _externalUint16List(int address, int length) =>
@@ -110,10 +92,7 @@ class _ExternalUint16Array with _ExternalStorage {
   _ExternalUint16Array._(this._start, this.length);
 
   @patch
-  int operator [](int index) {
-    _checkRead(index, length);
-    return _getUint16(index << 1);
-  }
+  int operator [](int index) => _getUint16(_validIndex(index, length) << 1);
 }
 
 Int32List _externalInt32List(int address, int length) =>
@@ -126,10 +105,7 @@ class _ExternalInt32Array with _ExternalStorage {
   _ExternalInt32Array._(this._start, this.length);
 
   @patch
-  int operator [](int index) {
-    _checkRead(index, length);
-    return _getInt32(index << 2);
-  }
+  int operator [](int index) => _getInt32(_validIndex(index, length) << 2);
 }
 
 Uint32List _externalUint32List(int address, int length) =>
@@ -142,10 +118,7 @@ class _ExternalUint32Array with _ExternalStorage {
   _ExternalUint32Array._(this._start, this.length);
 
   @patch
-  int operator [](int index) {
-    _checkRead(index, length);
-    return _getUint32(index << 2);
-  }
+  int operator [](int index) => _getUint32(_validIndex(index, length) << 2);
 }
 
 Int64List _externalInt64List(int address, int length) =>
@@ -158,10 +131,7 @@ class _ExternalInt64Array with _ExternalStorage {
   _ExternalInt64Array._(this._start, this.length);
 
   @patch
-  int operator [](int index) {
-    _checkRead(index, length);
-    return _getInt64(index << 3);
-  }
+  int operator [](int index) => _getInt64(_validIndex(index, length) << 3);
 }
 
 Uint64List _externalUint64List(int address, int length) =>
@@ -174,10 +144,7 @@ class _ExternalUint64Array with _ExternalStorage {
   _ExternalUint64Array._(this._start, this.length);
 
   @patch
-  int operator [](int index) {
-    _checkRead(index, length);
-    return _getUint64(index << 3);
-  }
+  int operator [](int index) => _getUint64(_validIndex(index, length) << 3);
 }
 
 Float32List _externalFloat32List(int address, int length) =>
@@ -190,10 +157,7 @@ class _ExternalFloat32Array with _ExternalStorage {
   _ExternalFloat32Array._(this._start, this.length);
 
   @patch
-  double operator [](int index) {
-    _checkRead(index, length);
-    return _getFloat32(index << 2);
-  }
+  double operator [](int index) => _getFloat32(_validIndex(index, length) << 2);
 }
 
 Float64List _externalFloat64List(int address, int length) =>
@@ -206,10 +170,7 @@ class _ExternalFloat64Array with _ExternalStorage {
   _ExternalFloat64Array._(this._start, this.length);
 
   @patch
-  double operator [](int index) {
-    _checkRead(index, length);
-    return _getFloat64(index << 3);
-  }
+  double operator [](int index) => _getFloat64(_validIndex(index, length) << 3);
 }
 
 Uint8ClampedList _externalUint8ClampedList(int address, int length) =>
@@ -222,10 +183,7 @@ class _ExternalUint8ClampedArray with _ExternalStorage {
   _ExternalUint8ClampedArray._(this._start, this.length);
 
   @patch
-  int operator [](int index) {
-    _checkRead(index, length);
-    return _getUint8(index);
-  }
+  int operator [](int index) => _getUint8(_validIndex(index, length));
 }
 
 Int32x4List _externalInt32x4List(int address, int length) =>
@@ -238,10 +196,8 @@ class _ExternalInt32x4Array with _ExternalStorage {
   _ExternalInt32x4Array._(this._start, this.length);
 
   @patch
-  Int32x4 operator [](int index) {
-    _checkRead(index, length);
-    return _getInt32x4(index << 4);
-  }
+  Int32x4 operator [](int index) =>
+      _getInt32x4(_validIndex(index, length) << 4);
 }
 
 Float32x4List _externalFloat32x4List(int address, int length) =>
@@ -254,10 +210,8 @@ class _ExternalFloat32x4Array with _ExternalStorage {
   _ExternalFloat32x4Array._(this._start, this.length);
 
   @patch
-  Float32x4 operator [](int index) {
-    _checkRead(index, length);
-    return _getFloat32x4(index << 4);
-  }
+  Float32x4 operator [](int index) =>
+      _getFloat32x4(_validIndex(index, length) << 4);
 }
 
 Float64x2List _externalFloat64x2List(int address, int length) =>
@@ -270,8 +224,6 @@ class _ExternalFloat64x2Array with _ExternalStorage {
   _ExternalFloat64x2Array._(this._start, this.length);
 
   @patch
-  Float64x2 operator [](int index) {
-    _checkRead(index, length);
-    return _getFloat64x2(index << 4);
-  }
+  Float64x2 operator [](int index) =>
+      _getFloat64x2(_validIndex(index, length) << 4);
 }
