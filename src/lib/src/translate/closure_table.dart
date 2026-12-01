@@ -166,9 +166,13 @@ final class ClosureTable(
             !owner.isProperRename
         ? owner
         : null;
-    final given = (alias?.aliasedType as InterfaceType?)?.typeArguments;
+    final aliased = alias?.aliasedType as InterfaceType?;
+    final given = aliased?.typeArguments;
     final key = (element, alias);
     return _constants[key] ??= () {
+      final declaration = aliased == null
+          ? element
+          : aliased.lookUpConstructor(element.name, element.library)!;
       final type = alias != null
           ? view!
           : element is InternalConstructorElement
@@ -179,7 +183,7 @@ final class ClosureTable(
           : element.type;
       final made = Closure(
         HirClass(element.displayName, null, []),
-        element.formalParameters,
+        declaration.formalParameters,
         () => element is ConstructorElement
             ? _creatorOf(element)
             : _scope.functionOf(element)!,
