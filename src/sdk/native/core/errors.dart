@@ -135,6 +135,37 @@ StackTrace _markThrown(Object error) {
 @patch
 class Error {
   @patch
+  static String _stringToSafeString(String string) {
+    final quoted = StringBuffer('"');
+    for (final rune in string.runes) {
+      switch (rune) {
+        case 8:
+          quoted.write(r'\b');
+        case 9:
+          quoted.write(r'\t');
+        case 10:
+          quoted.write(r'\n');
+        case 12:
+          quoted.write(r'\f');
+        case 13:
+          quoted.write(r'\r');
+        case 0x22 || 0x5c:
+          quoted.writeCharCode(0x5c);
+          quoted.writeCharCode(rune);
+        case < 0x20 || >= 0xd800 && <= 0xdfff:
+          quoted.write(r'\u');
+          for (var shift = 12; shift >= 0; shift -= 4) {
+            final digit = (rune >> shift) & 15;
+            quoted.writeCharCode(digit < 10 ? 48 + digit : 87 + digit);
+          }
+        default:
+          quoted.writeCharCode(rune);
+      }
+    }
+    return (quoted..write('"')).toString();
+  }
+
+  @patch
   static Never _throw(Object error, StackTrace stackTrace) {
     if (isSubclassOfError(error)) {
       final own = unsafeCast<Error>(error);

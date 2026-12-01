@@ -67,6 +67,17 @@ void main() {
     }, hasLength(functions.length));
   });
 
+  test('printing a result leaves out JSON and missing-method dispatch', () {
+    expect(
+      sizes.functions.map((f) => f.library),
+      isNot(contains(Uri.parse('dart:convert'))),
+    );
+    expect(
+      sizes.functions.map((f) => f.owner),
+      isNot(contains('NoSuchMethodError')),
+    );
+  });
+
   test('a function tells what declares it', () {
     final area = named('.Square.area');
     expect(area.library, source);
