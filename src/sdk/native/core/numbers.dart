@@ -273,13 +273,45 @@ final class _Decimal {
 
   /// The fewest digits that only [value] is read from.
   factory _Decimal._shortest(double value) {
-    var count = 0;
-    final positive = value < 0.0 ? -value : value;
-    do {
-      count++;
-      formatDouble(positive, count, outputBuffer());
-    } while (count < 17 && parseDouble(outputBuffer()) != positive);
-    return _Decimal._read();
+    final bits = floatBits(value), field = (bits >>> 52) & 2047;
+    final fraction = bits & 0xfffffffffffff;
+    final mantissa = field == 0 ? fraction : fraction | (1 << 52);
+    if (mantissa == 0) return _Decimal('0', 1);
+    final exponent = (field == 0 ? 1 : field) - 1075;
+    if (exponent <= 0 && exponent >= -52) {
+      final whole = mantissa >> -exponent;
+      if (whole << -exponent == mantissa) return _Decimal._fromDigits(whole, 0);
+    }
+    // At normal powers of two the preceding double is only half as far away.
+    final narrow = field > 1 && fraction == 0;
+    final decimal = (exponent * 315653 - (narrow ? 131007 : 0)) >> 20;
+    final shift = exponent + _DecimalPower.binary(-decimal) + 2;
+    final power = _DecimalPower.all[-decimal - _DecimalPower.first];
+    final middle = mantissa * 4, odd = mantissa & 1;
+    final center = power.scale(middle << shift);
+    final lower = power.scale((middle - (narrow ? 1 : 2)) << shift) + odd;
+    final upper = power.scale((middle + 2) << shift) - odd;
+    final below = center >> 2;
+    // Try the coarser decimal grid first. Its nonzero points are 40 apart
+    // in these units, farther than the interval is wide.
+    final ten = below ~/ 10 * 10;
+    if (ten != 0 && ten * 4 >= lower) return _Decimal._fromDigits(ten, decimal);
+    if ((ten + 10) * 4 <= upper) return _Decimal._fromDigits(ten + 10, decimal);
+    final halfway = below * 4 + 2;
+    final up =
+        below * 4 < lower ||
+        ((below + 1) * 4 <= upper &&
+            (center > halfway || center == halfway && below.isOdd));
+    return _Decimal._fromDigits(up ? below + 1 : below, decimal);
+  }
+
+  factory _Decimal._fromDigits(int value, int exponent) {
+    while (value % 10 == 0) {
+      value ~/= 10;
+      exponent++;
+    }
+    final digits = value.toString();
+    return _Decimal(digits, digits.length + exponent);
   }
 
   /// So many digits of [value] that the rest tells only whether it is larger.
