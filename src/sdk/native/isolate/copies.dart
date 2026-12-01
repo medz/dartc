@@ -261,6 +261,7 @@ final class _Encoder {
       store64(_buffer + start + load32(offsets + 8), 0);
       // A shared image key has no entry in the copied graph.
       if (_isFixed(target)) return;
+      final object = objectAt(target);
       final property = (
         keyAt: start + key,
         valueAt: start + second,
@@ -270,7 +271,7 @@ final class _Encoder {
         _activate(index, property);
       } else {
         final waiting = _waiting ??= Map.identity();
-        (waiting[objectAt(target)] ??= []).add(property);
+        (waiting[object] ??= []).add(property);
       }
     }
   }
@@ -338,15 +339,11 @@ Object? _decodeObjects(int data) {
     if (starts[i] != 0) _connect(addressOf(objects[i]!), starts[i], resolve);
   }
   final root = resolve(load64(data + 8));
-  for (var i = 0; i < count; i++) {
-    final object = objects[i]!;
-    // Repair uses the class alone; its value type is irrelevant.
-    if (object is Expando<dynamic>) {
-      rehashExpando(object);
-    } else {
-      adoptCopy(object);
-    }
+  // A map or set key may use an Expando from this copy in its hashCode.
+  for (final object in objects) {
+    if (object is Expando<dynamic>) rehashExpando(object);
   }
+  for (final object in objects) adoptCopy(object!);
   return root;
 }
 

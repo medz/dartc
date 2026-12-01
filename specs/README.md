@@ -68,4 +68,6 @@ Wasm 是以后的目标。
 
 `SendPort.send` 规定同组 isolate 可以共享不可变对象，其他可发送对象按传递对象图复制。`Expando` 的约定规定键的生命周期。两者都没有规定共享常量键在新表中的项。dartc 的选择是只有进入消息复制索引的键才能激活对应的键值对。官方 3.14.0 的 JIT 和 AOT 也都清除只靠弱边可达的项，以及键随消息共享的常量项。[SendPort.send](https://api.dart.dev/dart-isolate/SendPort/send.html) · [Expando](https://api.dart.dev/dart-core/Expando-class.html)
 
+可发送的映射在接收方重建索引时，键的 `hashCode` 可以读取同一条消息中的 `Expando`。dartc 先恢复所有 `Expando` 的索引，再执行用户的哈希函数。官方 3.14.0 在 `hashCode` 读取 `expando[this]!` 的实例上可能抛出 `IsolateSpawnException`。此处由 dartc 的复制契约决定接收方查到原值。[#133](https://github.com/medz/dartc/issues/133)
+
 可达性规则和反例见[证明记录](proofs/README.md#expando-的消息可达性133)。

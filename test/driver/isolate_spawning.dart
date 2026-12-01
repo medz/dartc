@@ -419,3 +419,26 @@ Future<void> main() async {
   }
 }
 ''';
+
+/// The hash of a copied map key reads its copied Expando.
+const expandoHashedKeys = r'''
+import 'dart:isolate';
+
+class Hashed {
+  final Expando<int> hashes;
+  Hashed(this.hashes, int hash) { hashes[this] = hash; }
+  @override
+  int get hashCode => hashes[this]!;
+}
+
+Future<void> main() async {
+  final hashes = Expando<int>();
+  final index = {for (var i = 0; i < 20; i++) Hashed(hashes, i): i};
+  final indexed = await Isolate.run(() => index);
+  for (final key in indexed.keys) {
+    if (indexed[key] != key.hashCode) throw StateError('copied hash');
+  }
+
+  print(indexed.length);
+}
+''';
