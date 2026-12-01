@@ -173,40 +173,40 @@ void _memCopy(
 
 @patch
 Int8List _asExternalTypedDataInt8(Pointer<Int8> ptr, int length) =>
-    listAt<Int8List>(0, ptr._address, length);
+    listAt<Int8List>(ptr._address, length);
 
 @patch
 Uint8List _asExternalTypedDataUint8(Pointer<Uint8> ptr, int length) =>
-    listAt<Uint8List>(1, ptr._address, length);
+    listAt<Uint8List>(ptr._address, length);
 
 @patch
 Int16List _asExternalTypedDataInt16(Pointer<Int16> ptr, int length) =>
-    listAt<Int16List>(2, ptr._address, length);
+    listAt<Int16List>(ptr._address, length);
 
 @patch
 Uint16List _asExternalTypedDataUint16(Pointer<Uint16> ptr, int length) =>
-    listAt<Uint16List>(3, ptr._address, length);
+    listAt<Uint16List>(ptr._address, length);
 
 @patch
 Int32List _asExternalTypedDataInt32(Pointer<Int32> ptr, int length) =>
-    listAt<Int32List>(4, ptr._address, length);
+    listAt<Int32List>(ptr._address, length);
 
 @patch
 Uint32List _asExternalTypedDataUint32(Pointer<Uint32> ptr, int length) =>
-    listAt<Uint32List>(5, ptr._address, length);
+    listAt<Uint32List>(ptr._address, length);
 
 @patch
 Int64List _asExternalTypedDataInt64(Pointer<Int64> ptr, int length) =>
-    listAt<Int64List>(6, ptr._address, length);
+    listAt<Int64List>(ptr._address, length);
 
 @patch
 Uint64List _asExternalTypedDataUint64(Pointer<Uint64> ptr, int length) =>
-    listAt<Uint64List>(7, ptr._address, length);
+    listAt<Uint64List>(ptr._address, length);
 
 @patch
 Float32List _asExternalTypedDataFloat(Pointer<Float> ptr, int length) =>
-    listAt<Float32List>(8, ptr._address, length);
+    listAt<Float32List>(ptr._address, length);
 
 @patch
 Float64List _asExternalTypedDataDouble(Pointer<Double> ptr, int length) =>
-    listAt<Float64List>(9, ptr._address, length);
+    listAt<Float64List>(ptr._address, length);

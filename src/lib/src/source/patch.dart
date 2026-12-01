@@ -7,7 +7,7 @@ import 'package:analyzer/dart/ast/token.dart';
 /// texts by their paths. Returns the library's new files.
 ///
 /// Declarations and members with the annotation `@patch` replace those of the
-/// same name, or add their members and annotations to them. All others are
+/// same name, or add their members, annotations and mixins to them. All others are
 /// added to the library, in parts whose names start with [added].
 ///
 /// Patches can be of what other patches add.
@@ -58,6 +58,7 @@ final class _Patcher(final Map<String, String> _files) {
   /// The members of each declaration.
   final _members = <String, Map<String, (String, ClassMember)>>{};
   final _edits = <String, List<(int, int, String)>>{};
+  final _newWithClauses = <String>{};
   final _units = <String, CompilationUnit>{};
   final _imports = <String>[], _added = <String>[];
 
@@ -117,6 +118,14 @@ final class _Patcher(final Map<String, String> _files) {
   void _applyMembers(String text, CompilationUnitMember declaration) {
     final name = _keysOf(declaration).single;
     final target = _declarations[name]!;
+    if (declaration case ClassDeclaration(withClause: final added?)) {
+      final original = target.$2 as ClassDeclaration;
+      final previous = original.withClause;
+      final at = (previous ?? original.extendsClause ?? original.namePart).end;
+      final types = text.substring(added.mixinTypes.first.offset, added.end);
+      final first = previous == null && _newWithClauses.add(name);
+      _edit(target.$1, at, at, first ? ' with $types' : ', $types');
+    }
     final annotations = _annotationsOf(text, declaration);
     if (annotations.isNotEmpty) {
       final at = target.$2.firstTokenAfterCommentAndMetadata.offset;

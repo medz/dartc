@@ -184,6 +184,7 @@ LIR 解释器会检查这些条件，违反就报内部错误，用来抓 loweri
 | `external` | 有 `@Native` 的是 C 的函数或变量；标准库的 C 函数在链接时就有，C 变量和程序的一样，第一次用时在进程里找；`external` 变量只是 getter 和 setter。没有实现的抛 `NoSuchMethodError`。静态分派到这类变量的 setter 时，显式或继承的 `covariant` 仍会检查参数；无需检查的参数也无需拆箱。标准库里没有实现的声明在编译时拒绝 |
 | 延迟导入 | 库一开始就在程序里。每个前缀有一个对象，记着是否加载过；每次使用前检查，`loadLibrary` 之后才可用。analyzer 把作为值的延迟类型名解析为 `Type`，无法给这个值传类型实参（`translate/deferred.dart`） |
 | 调用 C 函数 | 先把参数写进一个块（`CallBlock`），再由一小段汇编装进寄存器和栈、调用、存回结果。哪个值在哪里由 `native` 按签名算好 |
+| FFI 的数组视图 | `listAt<T>` 从静态类型 `T` 选择对应的外部数组构造函数。原生端口收到 `Dart_CObject` 时才按消息中的类型选择。各类外部数组用同一个 mixin 读写 C 内存 |
 | C 调用 Dart | 有 2048 个现成的小函数，各带自己的编号，把寄存器写进块，再调用 `_runCallback`。别的线程来的调用先排队，由事件循环处理 |
 | C 的端口 | `NativeApi.postCObject` 等是 LIR 写的 C 函数（`lower/native_ports.dart`），哪个线程都能调用。C 能发往的端口记在一张有锁的表里，用到 `nativePort` 时才登记；`Dart_PostCObject` 在锁里把 `Dart_CObject` 拷进 C 的内存，排进收件箱，收的一方再建出对象。原生端口也是一个收件箱，有消息时才开线程，最多开 `Dart_NewConcurrentNativePort` 给的数目，空闲的线程等在条件变量上；外部 typed data 交给处理函数时是 `kTypedData`，处理函数返回后调用它的终结函数。发给 Dart 的外部 typed data 不拷贝，直接指着 C 的内存，C 的终结函数由回收器在它死去或 isolate 结束时调用；端口关了才到的消息也照样建出对象再丢掉。`SendPort` 带着 `origin_id`，即 isolate 组的编号，原生端口和不认识的端口是 0。发给 C 的消息只收 `dart:core` 自己的列表（按 `ClassID`），别的 `List` 实现和官方一样直接拒绝，不调用它的成员 |
 | `Handle` 和 Dart API | 句柄是带种类的编号，对象放在 isolate 自己的表里（`src/sdk/native/isolate/handles.dart`），回收器移动对象也不影响。带句柄的调用先记下句柄和作用域的数目、自己的帧和外层的 C 调用，返回时丢掉其间的句柄。`initializeApiDLData` 给的函数都是 LIR 写的 C 函数（`lower/native_api.dart`）：端口的直接做，isolate 的几个（`Dart_CurrentIsolate`、`Dart_EnterIsolate` 等）只改线程数据，其余的按线程数据找到当前 isolate，再交给 `_runApi`。没带 `Handle` 的 C 调用里也能用 API，`Dart_PropagateError` 不经过 C 的栈帧，直接从记下的 C 调用的帧往外抛给调用它的 Dart。弱句柄和可终结句柄是回收器的原生终结项，对象死去或 isolate 结束时按建立的顺序调用 C 的函数，这些函数里抛出的错误结束程序，不抛进引起回收的 Dart；小整数、`Pointer` 和结构体没有这两种句柄。`NativeCallable.listener` 带 `Handle` 时只能在 isolate 的线程上调用（句柄要有 isolate 才建得出来），调用先把句柄换成 isolate 保住的，再排进事件循环，处理完放掉 |
@@ -220,7 +221,7 @@ LIR 解释器会检查这些条件，违反就报内部错误，用来抓 loweri
 | 运行时类型 | `heap/types.dart` 里的对象。已知的在编译时建好；含 `T` 的运行时建。顶层函数、方法和构造函数的提取保留命名参数的声明顺序，局部函数和函数类型标注按名字排序。普通方法提取考虑接收者类和超类型中同名声明的参数协变，私有方法的名字按库区分。函数形状在编译时共享，记录打印顺序。命名参数的类型按名字排列。函数类型判等时，位置参数按位置比较，命名参数按名字比较，参数的类型、必填性以及返回类型都要一致。判断子类型时按命名参数的名字顺序扫描一次 |
 | 泛型的检查 | 参数的类型含类的 `T` 时，由适配函数检查；结果里函数的参数含 `T` 时，由调用处检查 |
 | 运行时实现 | 用 Dart 写，走同一条流水线 |
-| 标准库 | `src/sdk/std` 是官方源码；先合上官方给 VM 的补丁（`dart:developer` 除外，它会带来 `dart:io`；`dart:isolate` 也除外，它靠 VM 的端口），再合上 `src/sdk/native` 的补丁。`dart:collection` 和 `dart:_http` 只用官方的补丁。合并只在内存里，按文字替换声明 |
+| 标准库 | `src/sdk/std` 是官方源码；先合上官方给 VM 的补丁（`dart:developer` 除外，它会带来 `dart:io`；`dart:isolate` 也除外，它靠 VM 的端口），再合上 `src/sdk/native` 的补丁。`dart:collection` 和 `dart:_http` 只用官方的补丁。合并只在内存里，按文字替换声明；类补丁的 mixin 接在原有 mixin 之后 |
 | `UserTag` | 按标签名复用对象。达到 256 个（含 `Default`）后，创建新标签会抛出 `UnsupportedError`。公开常量 `UserTag.maxUserTags` 的值为 64。两者都与官方 Dart 3.14 一致 |
 | 运行时的库 | `src/lib/src/heap` 就是 `dart:_heap`。`machine.dart` 和 `objects.dart` 里的函数各是一条操作 |
 | 数组 | 有元素的类：头、一个字段、元素个数、元素。元素是引用或字节。由 `@pragma('dartc:elements')` 标出 |
