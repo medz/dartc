@@ -51,7 +51,7 @@ final class InstanceTests(
     final LirValue passes;
     if (type case HirStatic(object: final known)) {
       final test = _statics.test(_module.sealedTypes[known]!);
-      passes = _layout.isInstance(next, test, number);
+      passes = test.check(next, number);
     } else {
       // The type that the class decides, if any, at its number.
       final table = next.add(StaticObject(_statics.sealedTypes));

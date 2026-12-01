@@ -66,9 +66,38 @@ const _holeSymbol = '.hole';
   return (offsets: offsets, entries: entries);
 }
 
-/// Which bit tells whether a class passes a test. A table has a byte for each
-/// class, and so holds eight tests.
-typedef TestBit = ({String table, int bit});
+/// Whether the non-null object with a given class number passes a type test.
+sealed class ClassTest() {
+  LirValue check(LirBlock block, LirValue number);
+}
+
+/// [count] consecutive class numbers starting at [first].
+final class ClassRange(final int first, final int count) extends ClassTest {
+  @override
+  LirValue check(LirBlock block, LirValue number) {
+    if (count == 0) return block.add(ConstInt(0));
+    if (count == 1) {
+      return block.add(Compare(.eq, number, block.add(ConstInt(first))));
+    }
+    final offset = first == 0
+        ? number
+        : block.add(IntBinary(.sub, number, block.add(ConstInt(first))));
+    return block.add(Compare(.ult, offset, block.add(ConstInt(count))));
+  }
+}
+
+/// One bit per class. Each byte holds the answers to eight sparse tests.
+final class TestBit(final String table, final int bit) extends ClassTest {
+  @override
+  LirValue check(LirBlock block, LirValue number) {
+    final address = block.add(SymbolAddress(table));
+    final byte = block.add(Load(.u8, address, index: number));
+    final shifted = bit == 0
+        ? byte
+        : block.add(IntBinary(.shr, byte, block.add(ConstInt(bit))));
+    return block.add(IntBinary(.and, shifted, block.add(ConstInt(1))));
+  }
+}
 
 /// How objects are laid out and where calls on them go.
 final class ObjectLayout(final HirModule module) {
@@ -219,16 +248,6 @@ final class ObjectLayout(final HirModule module) {
   /// Whether integers without an object can receive calls of [selector].
   bool canReceive(HirSelector selector) =>
       module.dispatch[selector]!.containsKey(module.integers);
-
-  /// Reads whether the class with [number] passes [test].
-  LirValue isInstance(LirBlock block, TestBit test, LirValue number) {
-    final table = block.add(SymbolAddress(test.table));
-    final byte = block.add(Load(.u8, table, index: number));
-    final shifted = test.bit == 0
-        ? byte
-        : block.add(IntBinary(.shr, byte, block.add(ConstInt(test.bit))));
-    return block.add(IntBinary(.and, shifted, block.add(ConstInt(1))));
-  }
 
   /// The address of what the class with [number] has for [selector].
   LirValue lookUp(LirBlock block, HirSelector selector, LirValue number) {

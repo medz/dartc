@@ -110,6 +110,10 @@
 
 [生成的 HIR](../../test/optimize/dispatch_reachability_test.dart) 将类打乱组成两个环，通过全局常量数组让其中一个可达。它核对异常边分配、动态方法、选择子提示和两种解释结果。真实的字符串打印与 Runes 打印验证优化消除唯一构造后不再携带 Iterable 格式化，同时需要它的程序仍保留它。
 
+## 连续类编号的类型测试
+
+32 位类编号在 LIR 中扩展为 64 位。若一个集合包含 `length` 个不同编号，最大编号减最小编号加一等于 `length`，它恰好是这一段。`id` 落在这段内等价于无符号比较 `(id - first) < length`。[Z3 模型](class_test_range.smt2) 对任意合法边界和类编号排除了反例（`unsat`），也验证有符号比较会错误接受区间起点之前的编号（`sat`）。[降级测试](../../test/lower/objects_test.dart) 对五个类的全部 32 个子集逐一比较 HIR 和 LIR 解释结果，并核对只有不连续集合才占位表。
+
 ## macOS 可执行文件的页对齐下界（#109）
 
 [原生文件尺寸实测](../../tool/bench/results.md#文件大小的下界)中的布局约束由 `z3 specs/proofs/macho_minimum.smt2` 检查。
