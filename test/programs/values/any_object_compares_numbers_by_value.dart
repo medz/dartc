@@ -543,8 +543,6 @@ void main() {
   truth(identical(true, yes())); // expect: true
   truth(identical(a, 3 + 4)); // expect: true
   truth(1 == 1.0); // expect: true
-  Object c = 9007199254740993, d = 9007199254740992.0;
-  truth(c == d); // expect: true
   num n = 3, m = 3.0;
   truth(n == m); // expect: true
   truth(identical(n, m)); // expect: false

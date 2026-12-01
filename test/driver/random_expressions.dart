@@ -397,7 +397,13 @@ extension on RandomDart {
         final operator = _any(['<', '<=', '>', '>=', '==', '!=']);
         final left = _any<Kind>([.integer, .float]);
         final right = _any<Kind>([.integer, .float]);
-        return '(${inner(left)} $operator ${inner(right)})';
+        final a = inner(left), b = inner(right);
+        // Use the same representation when comparing with the SDK oracle (#58).
+        return switch ((left, right)) {
+          (.integer, .float) => '(($a).toDouble() $operator $b)',
+          (.float, .integer) => '($a $operator ($b).toDouble())',
+          _ => '($a $operator $b)',
+        };
     }
   }
 

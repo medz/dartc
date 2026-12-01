@@ -54,12 +54,12 @@
     "memory": 223379456
   },
   "norm": {
-    "ratio": 2.193,
-    "low": 2.1773,
-    "high": 2.2367,
+    "ratio": 2.187,
+    "low": 2.154,
+    "high": 2.194,
     "bytes": 479270,
-    "compiling": 1114,
-    "memory": 221937664
+    "compiling": 1165,
+    "memory": 228278272
   },
   "shapes": {
     "ratio": 1.04,
@@ -78,12 +78,12 @@
     "memory": 215433216
   },
   "sorting": {
-    "ratio": 1.551,
-    "low": 1.5399,
-    "high": 1.5638,
+    "ratio": 1.587,
+    "low": 1.5738,
+    "high": 1.6016,
     "bytes": 578345,
-    "compiling": 1313,
-    "memory": 227147776
+    "compiling": 1244,
+    "memory": 230670336
   },
   "texts": {
     "ratio": 2.364,

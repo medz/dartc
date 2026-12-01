@@ -30,6 +30,9 @@ class _IntegerImplementation {
   @patch
   bool _greaterThanFromInteger(int other) => other > this;
   @patch
+  bool operator <(num other) =>
+      other is int ? this < other : this < (other as double);
+  @patch
   bool _equalToInteger(int other) => this == other;
 }
 
@@ -87,8 +90,6 @@ class _Double {
 
   @patch
   int get hashCode {
-    // The official runtime converts it to the largest int, which is as near.
-    if (this == 9223372036854775808.0) return 9223372036854775807.hashCode;
     if (this >= -9223372036854775808.0 && this < 9223372036854775808.0) {
       final whole = floatToInt(this);
       if (intToFloat(whole) == this) return whole.hashCode;
@@ -113,16 +114,25 @@ class _Double {
   @patch
   double operator -() => -this;
   @patch
+  bool operator ==(Object other) => switch (other) {
+    int() => _equalToInteger(other),
+    double() => _equal(other),
+    _ => false,
+  };
+  @patch
+  bool operator >(num other) =>
+      other is int ? this > other : _greaterThan(other as double);
+  @patch
   bool _equal(double other) => this == other;
   @patch
-  bool _equalToInteger(int other) => this == intToFloat(other);
+  bool _equalToInteger(int other) => this == other;
   @patch
   bool _greaterThan(double other) => this > other;
   @patch
-  bool _greaterThanFromInteger(int other) => intToFloat(other) > this;
+  bool _greaterThanFromInteger(int other) => other > this;
 
   @patch
-  bool get isNegative => this < 0 || this == 0 && floatBits(this) < 0;
+  bool get isNegative => this < 0.0 || this == 0.0 && floatBits(this) < 0;
   @patch
   bool get isInfinite => this == double.infinity || this == -double.infinity;
   @patch
@@ -135,7 +145,7 @@ class _Double {
   double truncateToDouble() {
     if (_isWhole) return this;
     final result = intToFloat(floatToInt(this));
-    return result == 0 && isNegative ? -0.0 : result;
+    return result == 0.0 && isNegative ? -0.0 : result;
   }
 
   @patch
@@ -171,10 +181,10 @@ class _Double {
   @patch
   String _toString() {
     if (isNaN) return 'NaN';
-    if (isInfinite) return this < 0 ? '-Infinity' : 'Infinity';
+    if (isInfinite) return this < 0.0 ? '-Infinity' : 'Infinity';
     final text = _Decimal._shortest(this);
     final sign = isNegative ? '-' : '';
-    if (this == 0) return '${sign}0.0';
+    if (this == 0.0) return '${sign}0.0';
     return '$sign${text._plain()}';
   }
 
@@ -196,14 +206,14 @@ class _Double {
     var text = fractionDigits < 0
         ? _Decimal._shortest(this)
         : _Decimal._exact(this)._rounded(fractionDigits + 1);
-    if (this == 0) text = _Decimal('0', 1);
+    if (this == 0.0) text = _Decimal('0', 1);
     return '$_sign${text._scientific(fractionDigits + 1)}';
   }
 
   @patch
   String _toStringAsPrecision(int fractionDigits) {
     final precision = fractionDigits;
-    final text = this == 0
+    final text = this == 0.0
         ? _Decimal('0', 1)
         : _Decimal._exact(this)._rounded(precision);
     final point = text._point;
@@ -264,7 +274,7 @@ final class _Decimal {
   /// The fewest digits that only [value] is read from.
   factory _Decimal._shortest(double value) {
     var count = 0;
-    final positive = value < 0 ? -value : value;
+    final positive = value < 0.0 ? -value : value;
     do {
       count++;
       formatDouble(positive, count, outputBuffer());
@@ -274,8 +284,8 @@ final class _Decimal {
 
   /// So many digits of [value] that the rest tells only whether it is larger.
   factory _Decimal._exact(double value) {
-    if (value == 0) return _Decimal('0', 1);
-    formatDouble(value < 0 ? -value : value, 80, outputBuffer());
+    if (value == 0.0) return _Decimal('0', 1);
+    formatDouble(value < 0.0 ? -value : value, 80, outputBuffer());
     return _Decimal._read();
   }
 
