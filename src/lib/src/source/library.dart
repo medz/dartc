@@ -8,22 +8,18 @@ import 'package:analyzer/diagnostic/diagnostic.dart';
 import 'package:analyzer/source/line_info.dart';
 
 import 'analysis.dart';
-import 'corrected_text.dart';
-import 'corrections.dart';
 import 'sdk.dart';
 
 /// One resolved file.
 final class SourceUnit(
   final String path,
   final CompilationUnit ast,
-  final CorrectedText _content,
+  final String _content,
+  final LineInfo _lines,
 ) {
-  late final _lines = LineInfo.fromContent(_content.original);
-
   /// The line that [offset] characters into the text that was resolved are
   /// on, from 1.
-  int lineAt(int offset) =>
-      _lines.getLocation(_content.originalOffset(offset)).lineNumber;
+  int lineAt(int offset) => _lines.getLocation(offset).lineNumber;
 
   /// What traces of the stack call the file.
   late final String uri = path.startsWith('/dartc-sdk/')
@@ -31,18 +27,11 @@ final class SourceUnit(
       : Uri.file(path).toString();
 
   /// The text of [node] in the file.
-  String textOf(AstNode node) => _content.original.substring(
-    _content.originalOffset(node.offset),
-    _content.originalOffset(node.end),
-  );
-
-  /// The field that preserves the value of [element]'s own `_name` field.
-  String? enumNameField(EnumElement element) =>
-      _content.enumNameFields[element.name];
+  String textOf(AstNode node) => _content.substring(node.offset, node.end);
 
   /// A problem at [offset] characters into the text that was resolved.
   SourceProblem problemAt(int offset, String message) {
-    final at = _lines.getLocation(_content.originalOffset(offset));
+    final at = _lines.getLocation(offset);
     return SourceProblem(path, at.lineNumber, at.columnNumber, message);
   }
 
@@ -88,27 +77,14 @@ Future<SourceProgram> loadProgram(
   final resolved = file.resolveSymbolicLinksSync();
   var analysis = Analysis.of(resolved, sdk);
   var isRight = false;
-  Future<ResolvedLibraries> resolveAlone([
-    Map<String, String> replaced = const {},
-  ]) async {
-    await analysis.close();
-    analysis = Analysis(resolved, sdk, replaced: replaced);
-    return (await analysis.resolve(resolved))!;
-  }
-
   try {
-    var libraries = await analysis.resolve(resolved) ?? await resolveAlone();
-    // Some constants have to be analyzed as other text.
-    final corrected = {
-      for (final library in libraries.own)
-        ...correctionsOf(library.units, sdk.environment),
-    };
-    if (corrected.isNotEmpty) {
-      libraries = await resolveAlone({
-        for (final MapEntry(:key, :value) in corrected.entries) key: value.text,
-      });
+    var libraries = await analysis.resolve(resolved);
+    if (libraries == null) {
+      await analysis.close();
+      analysis = Analysis(resolved, sdk);
+      libraries = (await analysis.resolve(resolved))!;
     }
-    final program = _checked(libraries, corrected);
+    final program = _checked(libraries);
     isRight = true;
     return program;
   } finally {
@@ -116,17 +92,10 @@ Future<SourceProgram> loadProgram(
   }
 }
 
-/// The program that [libraries] are, some of whose texts were [corrected], if
-/// they have no errors.
-SourceProgram _checked(
-  ResolvedLibraries libraries,
-  Map<String, CorrectedText> corrected,
-) {
-  SourceUnit unitOf(ResolvedUnitResult result) => SourceUnit(
-    result.path,
-    result.unit,
-    corrected[result.path] ?? CorrectedText(result.content, const []),
-  );
+/// The program that [libraries] are, if they have no errors.
+SourceProgram _checked(ResolvedLibraries libraries) {
+  SourceUnit unitOf(ResolvedUnitResult result) =>
+      SourceUnit(result.path, result.unit, result.content, result.lineInfo);
   final problems = [
     for (final library in libraries.own)
       for (final unit in library.units)

@@ -52,12 +52,14 @@ void main() {
   const i = [
     identical(0.0, -0.0),
     identical(double.nan, double.nan),
+    identical(double.nan, -double.nan),
+    identical(-double.nan, -double.nan),
     identical(1, 1.0),
     identical(n1, n2),
     identical(1.0, 1),
     identical(z, -0.0),
   ];
-  print(i); // expect: [false, true, false, false, false, true]
+  print(i); // expect: [false, true, false, true, false, false, false, true]
   def(); // expect: (true, 1)
   print(switch (-0.0) {
     0.0 => 'zero',

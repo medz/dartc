@@ -1,5 +1,68 @@
+diff --git a/lib/dart/analysis/declared_variables.dart b/lib/dart/analysis/declared_variables.dart
+index d371388d5a2c95857a86217af1c98ece481d6f48..b9e23778f5a787ccf3815845fd38a99f59c4fbd4 100644
+--- a/lib/dart/analysis/declared_variables.dart
++++ b/lib/dart/analysis/declared_variables.dart
+@@ -7,17 +7,20 @@
+ ///
+ /// Clients may not extend, implement or mix-in this class.
+ class DeclaredVariables {
++  /// Whether the analysis targets a native Dart runtime.
++  final bool nativeTarget;
++
+   /// A table mapping the names of declared variables to their values.
+   final Map<String, String> _declaredVariables = <String, String>{};
+ 
+   /// Initialize a newly created set of declared variables in which there are no
+   /// variables.
+-  new();
++  new({this.nativeTarget = false});
+ 
+   /// Initialize a newly created set of declared variables to define variables
+   /// whose names are the keys in the give [variableMap] and whose values are
+   /// the corresponding values from the map.
+-  new fromMap(Map<String, String> variableMap) {
++  new fromMap(Map<String, String> variableMap, {this.nativeTarget = false}) {
+     _declaredVariables.addAll(variableMap);
+   }
+ 
+diff --git a/lib/src/dart/analysis/analysis_context_collection.dart b/lib/src/dart/analysis/analysis_context_collection.dart
+index 392783e9649ed242643b3d329e8a153d91f01be4..03a77278b4aada40bc6b0349d4ca588030d6193c 100644
+--- a/lib/src/dart/analysis/analysis_context_collection.dart
++++ b/lib/src/dart/analysis/analysis_context_collection.dart
+@@ -39,6 +39,7 @@ class AnalysisContextCollectionImpl implements AnalysisContextCollection {
+   new({
+     ByteStore? byteStore,
+     Map<String, String>? declaredVariables,
++    bool nativeTarget = false,
+     bool drainStreams = true,
+     bool enableIndex = false,
+     required List<String> includedPaths,
+@@ -98,7 +99,10 @@ class AnalysisContextCollectionImpl implements AnalysisContextCollection {
+         byteStore: byteStore,
+         contextRoot: root,
+         definedOptionsFile: optionsFile != null,
+-        declaredVariables: DeclaredVariables.fromMap(declaredVariables ?? {}),
++        declaredVariables: DeclaredVariables.fromMap(
++          declaredVariables ?? {},
++          nativeTarget: nativeTarget,
++        ),
+         drainStreams: drainStreams,
+         enableIndex: enableIndex,
+         languageVersionOverride: languageVersionOverride,
+diff --git a/lib/src/dart/analysis/driver.dart b/lib/src/dart/analysis/driver.dart
+index 56d6aa7ffc90ccffcfb6cce651c3128e5c809b5c..6655df4c5e7dddcce7707c688650c12f97bb1c2f 100644
+--- a/lib/src/dart/analysis/driver.dart
++++ b/lib/src/dart/analysis/driver.dart
+@@ -2521,6 +2521,7 @@ class AnalysisDriver {
+     ApiSignature buffer,
+     DeclaredVariables declaredVariables,
+   ) {
++    buffer.addBool(declaredVariables.nativeTarget);
+     buffer.addInt(declaredVariables.variableNames.length);
+ 
+     for (var name in declaredVariables.variableNames) {
 diff --git a/lib/src/dart/constant/evaluation.dart b/lib/src/dart/constant/evaluation.dart
-index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..832ca1a6bd4b1295c7dcbe80a929a2759a1ca31a 100644
+index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..a5536a7ebe32686c223c3b309b2cf30cb38fab28 100644
 --- a/lib/src/dart/constant/evaluation.dart
 +++ b/lib/src/dart/constant/evaluation.dart
 @@ -848,6 +848,7 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
@@ -10,11 +73,54 @@ index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..832ca1a6bd4b1295c7dcbe80a929a275
            !typeElement.isProperRename) {
          // The type alias is not a proper rename of the aliased class, so
          // the constructor tear-off is distinct from the associated
+@@ -2335,6 +2336,17 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
+       if (rightArgument is! DartObjectImpl) {
+         return rightArgument;
+       }
++      if ((leftArgument.state, rightArgument.state)
++          case (NumState(value: var left), NumState(value: var right))
++          when _evaluationEngine._declaredVariables.nativeTarget) {
++        var identity = switch ((left, right)) {
++          _ when leftArgument.isInt != rightArgument.isInt =>
++            BoolState.FALSE_STATE,
++          (var a?, var b?) => BoolState.from(identical(a, b)),
++          _ => BoolState.UNKNOWN_VALUE,
++        };
++        return DartObjectImpl(typeSystem, _typeProvider.boolType, identity);
++      }
+       return _dartObjectComputer.isIdentical(node, leftArgument, rightArgument);
+     }
+     return _invalidConstantForMethodInvocation(node);
+@@ -2939,8 +2951,9 @@ class _ConstructorInvocationEvaluator {
+ 
+       if (definingClass == typeProvider.boolElement) {
+         // Special cases: https://github.com/dart-lang/sdk/issues/50045
+-        if (name == 'dart.library.js_util' ||
+-            name == 'dart.library.js_interop') {
++        if (!_declaredVariables.nativeTarget &&
++            (name == 'dart.library.js_util' ||
++                name == 'dart.library.js_interop')) {
+           return DartObjectImpl(
+             typeSystem,
+             typeProvider.boolType,
 diff --git a/lib/src/dart/constant/value.dart b/lib/src/dart/constant/value.dart
-index 8761b8429b9baf34820dc74add17c10c121c53f2..dd744ea34eb3340f4ceb3a00f39519993aca43f3 100644
+index 8761b8429b9baf34820dc74add17c10c121c53f2..19f243cb97d5ac1fcd2b49be6e163ae46b40351e 100644
 --- a/lib/src/dart/constant/value.dart
 +++ b/lib/src/dart/constant/value.dart
-@@ -1037,8 +1037,15 @@ class DartObjectImpl implements DartObject, Constant {
+@@ -551,7 +551,11 @@ class DartObjectImpl implements DartObject, Constant {
+   DartObject? getField(String name) {
+     var state = this.state;
+     if (state is GenericState) {
+-      return state.fields[name];
++      var value = state.fields[name];
++      if (value == null && type.element is EnumElementImpl) {
++        return state.fields[GenericState.SUPERCLASS_FIELD]?.getField(name);
++      }
++      return value;
+     } else if (state is RecordState) {
+       return state.getField(name);
+     }
+@@ -1037,8 +1041,15 @@ class DartObjectImpl implements DartObject, Constant {
        type,
        FunctionState(
          functionState.element,
@@ -31,7 +137,35 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..dd744ea34eb3340f4ceb3a00f3951999
        ),
      );
    }
-@@ -1076,6 +1083,7 @@ class DoubleState extends NumState {
+@@ -1048,16 +1059,18 @@ class DartObjectImpl implements DartObject, Constant {
+     var state = this.state as GenericState;
+     state._hashCode = null;
+ 
+-    var fields = state.fields;
+-    fields['index'] = DartObjectImpl(
+-      _typeSystem,
+-      _typeSystem.typeProvider.intType,
+-      IntState(index),
+-    );
+-    fields['_name'] = DartObjectImpl(
++    var provider = _typeSystem.typeProvider;
++    state.fields[GenericState.SUPERCLASS_FIELD] = DartObjectImpl(
+       _typeSystem,
+-      _typeSystem.typeProvider.stringType,
+-      StringState(name),
++      provider.enumType!,
++      GenericState({
++        'index': DartObjectImpl(_typeSystem, provider.intType, IntState(index)),
++        '_name': DartObjectImpl(
++          _typeSystem,
++          provider.stringType,
++          StringState(name),
++        ),
++      }),
+     );
+   }
+ 
+@@ -1076,6 +1089,7 @@ class DoubleState extends NumState {
    static DoubleState UNKNOWN_VALUE = DoubleState(null);
  
    /// The value of this instance.
@@ -39,7 +173,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..dd744ea34eb3340f4ceb3a00f3951999
    final double? value;
  
    /// Initialize a newly created state to represent a double with the given
-@@ -1147,50 +1155,6 @@ class DoubleState extends NumState {
+@@ -1147,50 +1161,6 @@ class DoubleState extends NumState {
      throw EvaluationException(diag.constEvalThrowsException);
    }
  
@@ -90,7 +224,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..dd744ea34eb3340f4ceb3a00f3951999
    @override
    IntState integerDivide(InstanceState rightOperand) {
      assertNumOrNull(rightOperand);
-@@ -1247,50 +1211,6 @@ class DoubleState extends NumState {
+@@ -1247,50 +1217,6 @@ class DoubleState extends NumState {
      return BoolState.FALSE_STATE;
    }
  
@@ -141,7 +275,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..dd744ea34eb3340f4ceb3a00f3951999
    @override
    NumState minus(InstanceState rightOperand) {
      assertNumOrNull(rightOperand);
-@@ -1401,7 +1321,15 @@ class FunctionState extends InstanceState {
+@@ -1401,7 +1327,15 @@ class FunctionState extends InstanceState {
  
    /// Initialize a newly created state to represent the function with the given
    /// [element].
@@ -158,7 +292,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..dd744ea34eb3340f4ceb3a00f3951999
  
    @override
    int get hashCode => element.hashCode;
-@@ -2012,6 +1940,7 @@ class IntState extends NumState {
+@@ -2012,6 +1946,7 @@ class IntState extends NumState {
    static IntState UNKNOWN_VALUE = IntState(null);
  
    /// The value of this instance.
@@ -166,7 +300,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..dd744ea34eb3340f4ceb3a00f3951999
    final int? value;
  
    /// Initialize a newly created state to represent an int with the given
-@@ -2145,50 +2074,6 @@ class IntState extends NumState {
+@@ -2145,50 +2080,6 @@ class IntState extends NumState {
      throw EvaluationException(diag.constEvalThrowsException);
    }
  
@@ -217,7 +351,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..dd744ea34eb3340f4ceb3a00f3951999
    @override
    bool hasPrimitiveEquality(FeatureSet featureSet) => true;
  
-@@ -2243,50 +2128,6 @@ class IntState extends NumState {
+@@ -2243,50 +2134,6 @@ class IntState extends NumState {
      return BoolState.FALSE_STATE;
    }
  
@@ -268,7 +402,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..dd744ea34eb3340f4ceb3a00f3951999
    @override
    IntState logicalShiftRight(InstanceState rightOperand) {
      assertIntOrNull(rightOperand);
-@@ -2838,9 +2679,63 @@ abstract class NumState extends InstanceState {
+@@ -2838,9 +2685,63 @@ abstract class NumState extends InstanceState {
    @override
    bool get isBoolNumStringOrNull => true;
  

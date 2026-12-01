@@ -292,8 +292,7 @@ final class ConstantTable(
   HirConstObject? _object(DartObject object) {
     final type = object.type, class_ = classOf(type);
     if (class_ == null) return null;
-    final declaration = _declarations[class_];
-    if (declaration == null) return null;
+    if (_declarations[class_] == null) return null;
     // The analyzer does not know every value.
     if (plainType(class_) != null) return null;
     final target = _classes.classOf(class_);
@@ -303,10 +302,10 @@ final class ConstantTable(
     for (final level in _classes.levels.of(class_).chain) {
       final element = level.element;
       if (class_ is EnumElement && element.name == '_Enum') {
-        // The analyzer does not know that enums extend it.
+        // The runtime uses _Enum for the superclass fields of an enum.
         for (final field in ClassTable.instanceFields(element)) {
           final place = _classes.fieldOf(level, field).value;
-          fields[place] = of(place.type, object.getField(field.name!))!.value;
+          fields[place] = of(place.type, part!.getField(field.name!))!.value;
         }
         break;
       }
@@ -324,9 +323,7 @@ final class ConstantTable(
       for (final field in ClassTable.instanceFields(element)) {
         // Mixins cannot declare fields for constants.
         if (level.isMixin) return null;
-        final name = element is EnumElement && field.name == '_name'
-            ? declaration.$1.enumNameField(element)
-            : field.name;
+        final name = field.name;
         if (name == null) return null;
         final place = _classes.fieldOf(level, field).value;
         final value = of(place.type, part?.getField(name));

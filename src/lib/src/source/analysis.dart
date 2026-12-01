@@ -31,13 +31,7 @@ typedef ResolvedLibraries = ({
 /// Programs outside packages share one, so that the SDK is resolved only once.
 /// It does not see when files change, and so is for programs whose files it has
 /// not read before, and is kept only after programs without errors.
-final class Analysis(
-  final String _root,
-  final SdkSources _sdk, {
-
-  /// The texts of files that are analyzed as others, by their paths.
-  final Map<String, String> replaced = const {},
-}) {
+final class Analysis(final String _root, final SdkSources _sdk) {
   /// The one to be shared. Only one is kept, as each has an SDK.
   static Analysis? _kept;
 
@@ -52,7 +46,7 @@ final class Analysis(
     return kept;
   }
 
-  late final bool _isShareable = replaced.isEmpty && _isOutsidePackages(_root);
+  late final bool _isShareable = _isOutsidePackages(_root);
 
   static bool _isOutsidePackages(String path) {
     final roots = locateContextRoots(
@@ -75,18 +69,20 @@ final class Analysis(
 
   AnalysisContextCollectionImpl _start() {
     _sdk.install(_files);
-    void add(String path, String text) =>
-        _files.setOverlay(path, content: text, modificationStamp: 0);
-    replaced.forEach(add);
     // Neither comments nor the options of a project hide errors.
     final options = '${io.File(_root).parent.path}/.dartc_options.yaml';
-    add(options, 'analyzer:\n  cannot-ignore: [error]\n');
+    _files.setOverlay(
+      options,
+      content: 'analyzer:\n  cannot-ignore: [error]\n',
+      modificationStamp: 0,
+    );
     return AnalysisContextCollectionImpl(
       includedPaths: [_root],
       sdkPath: _sdk.root,
       resourceProvider: _files,
       optionsFile: options,
       declaredVariables: _sdk.environment,
+      nativeTarget: true,
     );
   }
 
