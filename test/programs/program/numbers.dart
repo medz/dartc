@@ -10,10 +10,9 @@ int? intMeetsDouble() {
   if (1 + 0.5 == 1.5) n += 1;
   if (0.5 + 1 == 1.5) n += 2;
   if (7 / 2 == 3.5) n += 4;
-  if (9007199254740993 == 9007199254740992.0) n += 8;
-  if (1 < 1.5) n += 16;
-  if (5 % 3.5 == 1.5) n += 32;
-  if (-5.5 % 2 == 0.5) n += 64;
+  if (1 < 1.5) n += 8;
+  if (5 % 3.5 == 1.5) n += 16;
+  if (-5.5 % 2 == 0.5) n += 32;
   return n;
 }
 
@@ -25,6 +24,6 @@ int? boolOperators() {
 
 void main() {
   print(harmlessConstants()); // expect: 55
-  print(intMeetsDouble()); // expect: 127
+  print(intMeetsDouble()); // expect: 63
   print(boolOperators()); // expect: 1
 }

@@ -146,14 +146,14 @@ final class OperatorTranslator(
     if (left.type == .boolean || right.type == .boolean) {
       _unsupported(node, 'operator $operator on these types');
     }
-    final bothInt = left.type == .integer && right.type == .integer;
-    if (bothInt && operator != '/') {
-      return _compare(operator, left, right) ??
-          _integer(node, operator, left, right);
+    for (final relation in HirRelation.values) {
+      if (relation.symbol == operator) return _compare(relation, left, right);
+    }
+    if (left.type == .integer && right.type == .integer && operator != '/') {
+      return _integer(node, operator, left, right);
     }
     // An int meeting a double, or divided by an int, is converted.
-    final a = _toFloat(left), b = _toFloat(right);
-    return _compare(operator, a, b) ?? _float(node, operator, a, b);
+    return _float(node, operator, _toFloat(left), _toFloat(right));
   }
 
   /// Applies an operator to numbers of which one can be of any kind.
@@ -221,25 +221,43 @@ final class OperatorTranslator(
   }
 
   HirValue _equalPlain(HirValue left, HirValue right) {
-    if (left.type == right.type) {
-      return _builder.add(HirCompare(.equal, left, right));
-    }
-    if (left.type == .boolean || right.type == .boolean) {
+    if (left.type != right.type &&
+        (left.type == .boolean || right.type == .boolean)) {
       return _builder.add(HirConst(false));
     }
-    return _builder.add(HirCompare(.equal, _toFloat(left), _toFloat(right)));
+    return _compare(.equal, left, right);
   }
 
   HirValue _toFloat(HirValue value) =>
       value.type == .float ? value : _builder.add(HirUnary(.intToFloat, value));
 
-  HirValue? _compare(String operator, HirValue left, HirValue right) {
-    for (final relation in HirRelation.values) {
-      if (relation.symbol == operator) {
-        return _builder.add(HirCompare(relation, left, right));
+  HirValue _compare(HirRelation relation, HirValue left, HirValue right) {
+    if (left.type == right.type) {
+      return _builder.add(HirCompare(relation, left, right));
+    }
+    final intFirst = left.type == .integer;
+    final (integer, floating) = intFirst ? (left, right) : (right, left);
+    if (integer case HirConst(value: final int value)) {
+      final converted = value.toDouble();
+      // Converting 2^63 back to int saturates at the largest integer.
+      if (converted < 9223372036854775808.0 && converted.toInt() == value) {
+        final exact = _builder.add(HirConst(converted));
+        return _builder.add(
+          intFirst
+              ? HirCompare(relation, exact, floating)
+              : HirCompare(relation, floating, exact),
+        );
       }
     }
-    return null;
+    final difference = _builder.call(
+      HirCall(_scope.runtime('intDoubleDifference'), [integer, floating]),
+    )!;
+    final zero = _builder.add(HirConst(0.0));
+    return _builder.add(
+      intFirst
+          ? HirCompare(relation, difference, zero)
+          : HirCompare(relation, zero, difference),
+    );
   }
 
   HirValue _boolean(
@@ -253,8 +271,7 @@ final class OperatorTranslator(
         return _builder.add(HirBoolBinary(known, left, right));
       }
     }
-    return _compare(operator, left, right) ??
-        _unsupported(node, 'operator $operator');
+    _unsupported(node, 'operator $operator');
   }
 
   HirValue _integer(
