@@ -70,7 +70,6 @@ void main() { exit(1 + 2 * 3); }
 | 堆栈里标准库的帧，名字和行号是 dartc 自己的标准库的，不是官方补丁的 | 不改 |
 | SIMD 类型（`Float32x4` 等）用普通的 Dart 算，不用机器的向量指令 | [#135](https://github.com/medz/dartc/issues/135) |
 | macOS 上 TLS 的客户端和服务端都只到 TLS 1.2，服务端不协商 ALPN（Secure Transport 没有这两个功能）；带密码的私钥、macOS 上不是 RSA 的私钥、`keyLog`、`setClientAuthorities`、`TRUSTED CERTIFICATE` 格式的证书、`allowLegacyUnsafeRenegotiation` 还不支持，用到时报错 | [#136](https://github.com/medz/dartc/issues/136) |
-| 没有 `materialize` 的 `TransferableTypedData`，以及发给已关闭端口的，它们的字节不释放 | [#137](https://github.com/medz/dartc/issues/137) |
 | `kill(priority: Isolate.immediate)` 也要等 isolate 回到事件循环，不打断正在运行的代码 | [#134](https://github.com/medz/dartc/issues/134) |
 | isolate 结束后，它的收件箱（一百多字节）不释放，因为别处的 `SendPort` 可能还指着它 | [#138](https://github.com/medz/dartc/issues/138) |
 | 第一个以外的 isolate 不能做给 C 调用的函数（`Pointer.fromFunction`、`NativeCallable`） | [#139](https://github.com/medz/dartc/issues/139) |

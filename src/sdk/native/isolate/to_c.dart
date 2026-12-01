@@ -104,8 +104,7 @@ final class _ToC {
     }
     // Only once all of it has been copied are the transferables consumed.
     for (final transferable in _transferred) {
-      transferable._isGone = true;
-      _free(transferable._address);
+      _free(transferable._take());
     }
     return _data;
   }

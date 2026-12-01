@@ -86,6 +86,28 @@ void main() {
         expect(await _run(source), lessThan(megabytes * _megabyte));
       }, skip: skipExecution);
 
+  // 256 MB of transferable data over the life of the program.
+  limited('abandoned and undelivered transferables release their bytes', 64, '''
+    import 'dart:isolate';
+    import 'dart:typed_data';
+
+    Future<void> main() async {
+      final input = Uint8List(1 << 20);
+      final port = RawReceivePort();
+      final closed = port.sendPort;
+      port.close();
+      for (var batch = 0; batch < 32; batch++) {
+        for (var i = 0; i < 4; i++) {
+          input[0] = batch + i;
+          TransferableTypedData.fromList([input]);
+          closed.send(TransferableTypedData.fromList([input]));
+        }
+        await Future<void>.delayed(Duration.zero);
+      }
+      print('ok');
+    }
+  ''');
+
   // 320 MB of objects.
   limited('objects that are dropped are used again', 12, '''
     class P { int a = 1, b = 2, c = 3; }
