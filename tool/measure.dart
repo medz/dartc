@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:dartc_compiler/optimize.dart';
 
 import 'src/embedded.dart';
+import 'src/size.dart';
 
 const _usage = '''
 Usage: dart run tool/measure.dart [names] [-<optimization>] [--self] [--update]
@@ -352,8 +353,8 @@ Future<void> main(List<String> arguments) async {
 );
 
 const _header =
-    'workload      ratio  spread   change      bytes  change  compiling  change'
-    '  memory  change';
+    'workload      ratio  spread   change       size  change  compiling  change'
+    '     memory  change';
 
 void _report(String name, Measures measures) =>
     stdout.writeln('${name.padRight(12)} ${_row(measures, null)}');
@@ -383,11 +384,11 @@ String _row(Measures now, Measures? before) {
     now.ratio.toStringAsFixed(2).padLeft(6),
     percent(_spreadOf(now.ratio, now.range)).padLeft(7),
     ratio.padLeft(8),
-    '${now.bytes}'.padLeft(10),
+    formatSize(now.bytes).padLeft(10),
     change(now.bytes, before?.bytes).padLeft(7),
     '${now.compiling} ms'.padLeft(10),
     change(now.compiling, before?.compiling).padLeft(7),
-    '${now.memory >> 20} MB'.padLeft(7),
+    formatSize(now.memory).padLeft(10),
     change(now.memory, before?.memory).padLeft(7),
   ].join(' ');
 }

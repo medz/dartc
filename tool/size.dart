@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:dartc_compiler/driver.dart';
 
+import 'src/size.dart';
+
 const _usage = '''
 Usage: dart run tool/size.dart <program> [function] [--top=<n>]
 
@@ -42,7 +44,7 @@ Future<void> main(List<String> arguments) async {
 
 void _summary(String path, ProgramSizes sizes, int count) {
   final total = sizes.fileBytes;
-  print('$path: ${_bytes(total)} bytes\n');
+  print('$path: ${formatSize(total)}\n');
   _table(
     'part',
     [
@@ -94,13 +96,13 @@ List<(String, int, int?)> _sum(
 void _table(String what, Iterable<(String, int, int?)> rows, int total) {
   final hasCounts = rows.any((row) => row.$3 != null);
   print(
-    '${what.padRight(60)}      bytes      %${hasCounts ? '  functions' : ''}',
+    '${what.padRight(60)}       size      %${hasCounts ? '  functions' : ''}',
   );
   for (final (name, bytes, count) in rows) {
     final share = (100 * bytes / total).toStringAsFixed(1);
     final shown = name.length > 60 ? '${name.substring(0, 57)}...' : name;
     print(
-      '${shown.padRight(60)} ${_bytes(bytes).padLeft(10)} ${share.padLeft(6)}'
+      '${shown.padRight(60)} ${formatSize(bytes).padLeft(10)} ${share.padLeft(6)}'
       '${count == null ? '' : '$count'.padLeft(11)}',
     );
   }
@@ -120,7 +122,7 @@ void _why(ProgramSizes sizes, String name) {
   }
   for (final function in found) {
     final from = function.library ?? 'the compiler';
-    print('${function.name}: ${_bytes(function.bytes)} bytes, from $from');
+    print('${function.name}: ${formatSize(function.bytes)}, from $from');
     if (function.why.isEmpty) {
       print('  made while lowering, for what the program needs of the machine');
     }
@@ -132,7 +134,3 @@ void _why(ProgramSizes sizes, String name) {
     print('');
   }
 }
-
-/// [value] with commas between thousands.
-String _bytes(int value) =>
-    '$value'.replaceAllMapped(RegExp(r'\B(?=(\d{3})+$)'), (_) => ',');
