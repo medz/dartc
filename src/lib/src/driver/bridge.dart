@@ -9,13 +9,9 @@ import 'package:dartc_compiler/source.dart';
 
 import 'command.dart';
 import 'compile.dart';
-import 'sdk.dart';
 
 @Native<Pointer<Uint8> Function(Size)>(symbol: 'malloc')
 external Pointer<Uint8> _allocate(int length);
-
-SdkFiles? _files;
-final _sources = <(Target, TlsProvider), SdkSources>{};
 
 /// Starts one call. The outer native export drains events before returning to C.
 /// The caller owns the four words in [out] and frees both returned buffers.
@@ -23,23 +19,23 @@ void invokeCompiler(
   Pointer<Uint8> request,
   int length,
   Pointer<UintPtr> out,
-  SdkFiles Function() embedded,
+  SdkSources Function(CompileOptions) sdk,
 ) {
-  unawaited(_invoke(request, length, out, embedded));
+  unawaited(_invoke(request, length, out, sdk));
 }
 
 Future<void> _invoke(
   Pointer<Uint8> request,
   int length,
   Pointer<UintPtr> out,
-  SdkFiles Function() embedded,
+  SdkSources Function(CompileOptions) sdk,
 ) async {
   Map<String, Object?> metadata;
   try {
     final text = utf8.decode(request.asTypedList(length));
     final (result, bytes) = await _run(
       jsonDecode(text) as Map<String, Object?>,
-      () => _files ??= embedded(),
+      sdk,
     );
     if (bytes != null && !_copy(bytes, out + 2)) return;
     metadata = result;
@@ -87,7 +83,7 @@ bool _copy(Uint8List bytes, Pointer<UintPtr> out) {
 
 Future<(Map<String, Object?>, Uint8List?)> _run(
   Map<String, Object?> request,
-  SdkFiles Function() files,
+  SdkSources Function(CompileOptions) sdkOf,
 ) async {
   if (request['command'] == 'cli') {
     final output = StringBuffer(), errors = StringBuffer();
@@ -95,7 +91,7 @@ Future<(Map<String, Object?>, Uint8List?)> _run(
       (request['arguments'] as List<Object?>).cast<String>(),
       output: output,
       errors: errors,
-      sdk: () async => files(),
+      sdk: sdkOf,
     );
     return (
       {
@@ -121,16 +117,7 @@ Future<(Map<String, Object?>, Uint8List?)> _run(
     collectsAlways: request['collectsAlways'] as bool,
     namesFunctions: request['namesFunctions'] as bool,
   );
-  final target = options.target, tlsProvider = options.tlsProvider;
-  SdkSources sources() => sdkFor(
-    target,
-    files(),
-    tlsProvider: tlsProvider,
-    environment: options.environment,
-  );
-  final sdk = options.environment.isEmpty
-      ? _sources[(target, tlsProvider)] ??= sources()
-      : sources();
+  final sdk = sdkOf(options);
   final path = request['path'] as String;
   if (request['command'] == 'program') {
     return ({'ok': true}, await buildProgram(path, sdk, options));

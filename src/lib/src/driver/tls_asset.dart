@@ -14,7 +14,7 @@ const _text = '.boringssl.text',
 EmittedCode withTlsAsset(EmittedCode code, SdkSources sdk, Target target) {
   if (!code.externals.contains(_entry)) return code;
   final path = 'native/io/boringSslTls/${target.label}.asset';
-  final packed = sdk.files[path] ?? (throw StateError('Missing $path.'));
+  final packed = sdk.assets[path] ?? (throw StateError('Missing $path.'));
   final asset = unpackSdkData(packed) as Map;
   if (asset['target'] != target.label) {
     throw FormatException('Wrong target in $path.');

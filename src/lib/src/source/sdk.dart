@@ -8,22 +8,66 @@ import 'package:analyzer/file_system/overlay_file_system.dart';
 import 'patch.dart';
 import 'sdk_files.dart';
 
-/// The standard libraries that programs are compiled with.
-///
-/// They are the official sources among [files] with the official patches for
-/// native programs, then those that are ours. Of these each directory holds the
-/// files patching the library it is named after, and directories with those for
-/// some [systems] only. The runtime is the library `dart:_heap`.
+/// The files the analyzer sees, with the libraries that can be compiled.
 final class SdkSources(
-  final SdkFiles files, {
-
-  /// What the directories are called that are for the system compiled for.
-  final List<String> systems = const [],
-
-  /// What programs are told about where they are compiled, besides what they
-  /// can import.
+  final SdkFiles files,
+  final List<String> names, {
+  final SdkFiles assets = const {},
   final Map<String, String> declared = const {},
 }) {
+  static const _place = '/dartc-sdk';
+  String get root => '$_place/std';
+
+  /// Shares the SDK's files with a compilation that has these declarations.
+  SdkSources withEnvironment(Map<String, String> declared) =>
+      declared.isEmpty && this.declared.isEmpty
+      ? this
+      : SdkSources(files, names, assets: assets, declared: declared);
+
+  /// What `fromEnvironment` knows.
+  late final Map<String, String> environment = {
+    for (final name in names)
+      if (!name.startsWith('_')) 'dart.library.$name': 'true',
+    'dart.vm.product': 'true',
+    ...declared,
+  };
+
+  /// Makes [to] show the libraries as they are compiled.
+  void install(OverlayResourceProvider to) {
+    files.forEach((path, text) {
+      to.setOverlay(
+        path,
+        content: path == '$root/lib/core/core.dart' ? '$text\n$_values' : text,
+        modificationStamp: 0,
+      );
+    });
+  }
+
+  String get _values {
+    // Only code units enter the string literal, including for an unpaired surrogate.
+    String quote(String text) =>
+        "'${[for (final unit in text.codeUnits) '\\u${unit.toRadixString(16).padLeft(4, '0')}'].join()}'";
+    return [
+      'const _environment = <String, String>{',
+      for (final MapEntry(:key, :value) in environment.entries)
+        '  ${quote(key)}: ${quote(value)},',
+      '};\n',
+    ].join('\n');
+  }
+
+  /// The libraries that can be compiled, by their URIs.
+  List<String> get libraries => [
+    for (final name in names) 'dart:$name',
+    for (final path in files.keys)
+      if (path.contains('/_heap/')) 'dart:_heap/${path.split('/').last}',
+  ];
+
+  /// Whether the library at [uri], one of [libraries], is part of the runtime.
+  bool isRuntime(String uri) => uri.startsWith('dart:_heap/');
+}
+
+/// The official SDK, its native patches and our patches for [systems].
+final class SdkLayers(final SdkFiles files, final List<String> systems) {
   /// The libraries that official code for native programs uses inside.
   static const _hidden = ['_compact_hash', '_vm'];
 
@@ -34,33 +78,8 @@ final class SdkSources(
   /// reach `dart:io`, for what is not supported, or use ports of the VM.
   static const _unpatched = ['developer', 'isolate'];
 
-  /// Where [install] makes the files be found. The analyzer takes them from
-  /// there.
-  static const _place = '/dartc-sdk';
-  String get root => '$_place/std';
-
-  late final Map<String, String> _overlays = _build();
-
-  /// Makes [to] show the libraries as they are compiled.
-  void install(OverlayResourceProvider to) =>
-      {
-        for (final MapEntry(key: path, value: text) in files.entries)
-          if (path.startsWith('std/')) '$_place/$path': text,
-        ..._overlays,
-      }.forEach(
-        (path, text) =>
-            to.setOverlay(path, content: text, modificationStamp: 0),
-      );
-
-  /// The libraries that can be compiled, by their URIs.
-  List<String> get libraries => [
-    for (final name in _names) 'dart:$name',
-    for (final path in _overlays.keys)
-      if (path.contains('/_heap/')) 'dart:_heap/${path.split('/').last}',
-  ];
-
-  /// Whether the library at [uri], one of [libraries], is part of the runtime.
-  bool isRuntime(String uri) => uri.startsWith('dart:_heap/');
+  static const _place = SdkSources._place;
+  static const _lib = '$_place/std/lib';
 
   late final Set<String> _names = {
     ..._whole,
@@ -68,36 +87,32 @@ final class SdkSources(
       if (path.startsWith('native/')) path.split('/')[1],
   };
 
-  /// What `fromEnvironment` knows.
-  late final Map<String, String> environment = {
-    for (final name in _names)
-      if (!name.startsWith('_')) 'dart.library.$name': 'true',
-    'dart.vm.product': 'true',
-    ...declared,
-  };
-
-  String get _lib => '$root/lib';
-
   String _read(String path) => files[path.substring(_place.length + 1)]!;
 
-  Map<String, String> _build() {
+  /// Applies the patches and lays out the files at the paths the analyzer uses.
+  SdkSources merge() {
     final manifest = jsonDecode(_read('$_lib/libraries.json')) as Map;
     final libraries =
         (manifest['vm_common'] as Map)['libraries'] as Map<String, Object?>;
-    final result = <String, String>{};
+    final result = {
+      for (final MapEntry(key: path, value: text) in files.entries)
+        if (path.startsWith('std/')) '$_place/$path': text,
+    };
     for (final MapEntry(key: name, value: library) in libraries.entries) {
       if (!_names.contains(name)) continue;
       library as Map<String, Object?>;
+      final patches = _unpatched.contains(name)
+          ? const <String>[]
+          : _official(library['patches']);
+      // Install the declarations from these files in their patched libraries.
+      for (final path in patches) {
+        result.remove(path);
+      }
       result.addAll(
-        _library(
-          '$_lib/${library['uri']}',
-          [if (!_unpatched.contains(name)) ..._official(library['patches'])],
-          {
-            for (final path in files.keys)
-              if (_isOwn(path, name)) '$_place/$path': files[path]!,
-            if (name == 'core') ..._environmentFile,
-          },
-        ),
+        _library('$_lib/${library['uri']}', patches, {
+          for (final path in files.keys)
+            if (_isOwn(path, name)) '$_place/$path': files[path]!,
+        }),
       );
     }
     for (final MapEntry(key: path, value: text) in files.entries) {
@@ -110,7 +125,14 @@ final class SdkSources(
       for (final path in names) "export '${path.split('/').last}';\n",
     ].join();
     result.addAll(_register(libraries));
-    return result;
+    return SdkSources(
+      result,
+      _names.toList(),
+      assets: {
+        for (final MapEntry(:key, :value) in files.entries)
+          if (key.endsWith('.asset')) key: value,
+      },
+    );
   }
 
   /// Whether the file at [path] patches the library [name] for [systems].
@@ -122,20 +144,6 @@ final class SdkSources(
           library == name && systems.contains(system),
         _ => false,
       };
-
-  Map<String, String> get _environmentFile {
-    // What has no other meaning in strings.
-    String text(String value) =>
-        "'${[for (final unit in value.codeUnits) '\\u${unit.toRadixString(16).padLeft(4, '0')}'].join()}'";
-    return {
-      '$_place/native/core/environment_values.dart': [
-        'const _environment = <String, String>{',
-        for (final MapEntry(:key, :value) in environment.entries)
-          '  ${text(key)}: ${text(value)},',
-        '};\n',
-      ].join('\n'),
-    };
-  }
 
   /// The official patches given as one path or as a list, and their parts.
   List<String> _official(Object? given) {

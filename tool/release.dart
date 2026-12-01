@@ -28,7 +28,7 @@ import 'package:dartc_compiler/src/driver/bridge.dart';
   symbol: 'dartc_invoke',
 )
 void invoke(Pointer<Uint8> request, int length, Pointer<UintPtr> out) =>
-    invokeCompiler(request, length, out, () => sdkFiles);
+    invokeCompiler(request, length, out, embeddedSdk);
 ''',
   );
 
