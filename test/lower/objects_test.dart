@@ -46,13 +46,13 @@ HirModule _module(HirTerminator Function(HirBlock block) build) {
 }
 
 void main() {
-  test('eight tests of classes share a table', () {
+  test('only noncontiguous sets of classes need bits in a table', () {
     final classes = [
       for (var i = 0; i < 5; i++) HirClass('C$i', null, const []),
     ];
     // No other test is passed by the same classes, so none can take its place.
     final tests = <HirTypeTest, Set<HirClass>>{
-      for (var i = 0; i < 20; i++)
+      for (var i = 0; i < 32; i++)
         HirTypeTest('t$i'): {
           for (final (j, class_) in classes.indexed)
             if (i >> j & 1 != 0) class_,
@@ -87,7 +87,9 @@ void main() {
     expect(runLowered(module), 7);
     final tables = lowerProgram(module).data
         .where((data) => data.bytes.length == classes.length);
-    expect(tables, hasLength(3));
+    // Of the 32 subsets, 16 are empty or contiguous. Eight sparse sets
+    // share one byte at each class number.
+    expect(tables, hasLength(2));
   });
 
   /// Runs at both levels, which must agree.
