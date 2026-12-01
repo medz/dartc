@@ -317,6 +317,9 @@ void lists() {
   final l = makeMemory(10).asTypedList(10, finalizer: freeMemoryPtr.cast());
   l[3] = 7;
   print(l);
+  final copy = Uint8List(8);
+  copy.setRange(0, 8, Uint8List.sublistView(l, 1));
+  if (copy[2] != 7) throw StateError('finalizable subview');
 }
 
 /// Memory that only finalizers free.

@@ -1,4 +1,14 @@
-import 'dart:_heap/objects.dart' show bitsFloat, floatBits, simd;
+import 'dart:_heap/objects.dart'
+    show
+        bitsFloat,
+        floatBits,
+        lengthOf,
+        loadFloat32,
+        loadInt32,
+        newArray,
+        simd,
+        storeFloat32,
+        storeInt32;
 
 // Each SIMD object stores 128 payload bits in two consecutive words.
 int _pair(int lo, int hi) => lo.toUnsigned(32) | hi << 32;
@@ -334,10 +344,8 @@ final class _Float64x2 {
 @patch
 class Float32x4List {
   @patch
-  factory Float32x4List(int length) {
-    _checkLength(length, 16);
-    return newArray<_Float32x4List>(length << 4);
-  }
+  factory Float32x4List(int length) =>
+      newArray<_Float32x4List>(_allocationBytes(length, 4));
 }
 
 @patch
@@ -346,19 +354,15 @@ class _Float32x4List {
   int get length => lengthOf(this) >> 4;
 
   @patch
-  Float32x4 operator [](int index) {
-    _checkRead(index, length);
-    return _getFloat32x4(index << 4);
-  }
+  Float32x4 operator [](int index) =>
+      _getFloat32x4(_validIndex(index, lengthOf(this) >> 4) << 4);
 }
 
 @patch
 class Int32x4List {
   @patch
-  factory Int32x4List(int length) {
-    _checkLength(length, 16);
-    return newArray<_Int32x4List>(length << 4);
-  }
+  factory Int32x4List(int length) =>
+      newArray<_Int32x4List>(_allocationBytes(length, 4));
 }
 
 @patch
@@ -367,19 +371,15 @@ class _Int32x4List {
   int get length => lengthOf(this) >> 4;
 
   @patch
-  Int32x4 operator [](int index) {
-    _checkRead(index, length);
-    return _getInt32x4(index << 4);
-  }
+  Int32x4 operator [](int index) =>
+      _getInt32x4(_validIndex(index, lengthOf(this) >> 4) << 4);
 }
 
 @patch
 class Float64x2List {
   @patch
-  factory Float64x2List(int length) {
-    _checkLength(length, 16);
-    return newArray<_Float64x2List>(length << 4);
-  }
+  factory Float64x2List(int length) =>
+      newArray<_Float64x2List>(_allocationBytes(length, 4));
 }
 
 @patch
@@ -388,79 +388,61 @@ class _Float64x2List {
   int get length => lengthOf(this) >> 4;
 
   @patch
-  Float64x2 operator [](int index) {
-    _checkRead(index, length);
-    return _getFloat64x2(index << 4);
-  }
+  Float64x2 operator [](int index) =>
+      _getFloat64x2(_validIndex(index, lengthOf(this) >> 4) << 4);
 }
 
 @patch
 class _Float32x4ArrayView {
   @patch
-  _Float32x4ArrayView._(_TypedList buffer, int offsetInBytes, int length)
-    : super._view(buffer, offsetInBytes, length);
+  _Float32x4ArrayView._(super.data, super.offset, super.length) : super._view();
 
   @patch
-  Float32x4 operator [](int index) {
-    _checkRead(index, length);
-    return _typedData._getFloat32x4(offsetInBytes + (index << 4));
-  }
+  Float32x4 operator [](int index) => _typedData._getFloat32x4(
+    offsetInBytes + (_validIndex(index, length) << 4),
+  );
 }
 
 @patch
 class _Int32x4ArrayView {
   @patch
-  _Int32x4ArrayView._(_TypedList buffer, int offsetInBytes, int length)
-    : super._view(buffer, offsetInBytes, length);
+  _Int32x4ArrayView._(super.data, super.offset, super.length) : super._view();
 
   @patch
-  Int32x4 operator [](int index) {
-    _checkRead(index, length);
-    return _typedData._getInt32x4(offsetInBytes + (index << 4));
-  }
+  Int32x4 operator [](int index) =>
+      _typedData._getInt32x4(offsetInBytes + (_validIndex(index, length) << 4));
 }
 
 @patch
 class _Float64x2ArrayView {
   @patch
-  _Float64x2ArrayView._(_TypedList buffer, int offsetInBytes, int length)
-    : super._view(buffer, offsetInBytes, length);
+  _Float64x2ArrayView._(super.data, super.offset, super.length) : super._view();
 
   @patch
-  Float64x2 operator [](int index) {
-    _checkRead(index, length);
-    return _typedData._getFloat64x2(offsetInBytes + (index << 4));
-  }
+  Float64x2 operator [](int index) => _typedData._getFloat64x2(
+    offsetInBytes + (_validIndex(index, length) << 4),
+  );
 }
 
 @patch
 class _UnmodifiableFloat32x4ArrayView {
   @patch
-  _UnmodifiableFloat32x4ArrayView._(
-    _TypedList buffer,
-    int offsetInBytes,
-    int length,
-  ) : super._(buffer, offsetInBytes, length);
+  _UnmodifiableFloat32x4ArrayView._(super.data, super.offset, super.length)
+    : super._();
 }
 
 @patch
 class _UnmodifiableInt32x4ArrayView {
   @patch
-  _UnmodifiableInt32x4ArrayView._(
-    _TypedList buffer,
-    int offsetInBytes,
-    int length,
-  ) : super._(buffer, offsetInBytes, length);
+  _UnmodifiableInt32x4ArrayView._(super.data, super.offset, super.length)
+    : super._();
 }
 
 @patch
 class _UnmodifiableFloat64x2ArrayView {
   @patch
-  _UnmodifiableFloat64x2ArrayView._(
-    _TypedList buffer,
-    int offsetInBytes,
-    int length,
-  ) : super._(buffer, offsetInBytes, length);
+  _UnmodifiableFloat64x2ArrayView._(super.data, super.offset, super.length)
+    : super._();
 }
 
 @patch

@@ -45,6 +45,14 @@
     "compiling": 1082,
     "memory": 216465408
   },
+  "external_copy": {
+    "ratio": 0.524,
+    "low": 0.5042,
+    "high": 0.5359,
+    "bytes": 347231,
+    "compiling": 1102,
+    "memory": 218775552
+  },
   "flips": {
     "ratio": 2.672,
     "low": 2.6264,
