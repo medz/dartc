@@ -179,7 +179,7 @@ final class ClosureTable(
           : element.type;
       final made = Closure(
         HirClass(element.displayName, null, []),
-        type.formalParameters,
+        element.formalParameters,
         () => element is ConstructorElement
             ? _creatorOf(element)
             : _scope.functionOf(element)!,
