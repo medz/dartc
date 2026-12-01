@@ -5,16 +5,26 @@
 // have a block each. The sizes are the multiples of 16 up to some size, and
 // then four up to each power of two. This file uses only what the compiler
 // supports.
+import 'heap_state.dart';
 import 'machine.dart';
 import 'program.dart' show afterCollection, outOfMemory;
 import 'returns.dart';
+import 'weak.dart';
 
-/// Where the collector's own state is, or 0 before the first allocation.
-int heap = 0;
+export 'heap_state.dart' show heap;
+export 'weak.dart'
+    show
+        drainingEntries,
+        entryArgument,
+        entryFunction,
+        entryNext,
+        entryValue,
+        keepNative,
+        nativeEntries;
 
 // Flags of an object. Fixed ones exist from the start of the program. Above
 // bit 8 is the size of the cell over 16, or 0 for those with a block each.
-const _flags = 4, _allocated = 1, _marked = 2, _fixed = 4;
+const _allocated = 1, _marked = 2, _old = 8, _dirty = 16;
 
 // The state: the blocks, the bytes used up since the last collection and how
 // many start the next, the stack of objects to scan, whether any did not fit
@@ -27,20 +37,12 @@ const _flags = 4, _allocated = 1, _marked = 2, _fixed = 4;
 // have a block each.
 const _blocks = 0, _grown = 8, _limit = 16;
 const _pending = 24, _pendingBytes = 32, _pendingEnd = 40;
-const _missed = 48, _outside = 56, _queue = 64, _weak = 56, _kept = 96;
-const _natives = 104;
+const _missed = 48, _kept = 96;
 const _free = 112, _unused = 568, _unusedEnd = 1024;
-const _partial = 1480, _given = 1936, _draining = 2392, _stateBytes = 2400;
+const _partial = 1480, _given = 1936;
+const _majorBytesLeft = 2408, _forceMajor = 2416, _stateBytes = 2424;
 
-// Kinds of classes, in their records. What is weak is told by the offsets after
-// those of other references. References have a target and a link; properties a
-// key, its value and a link; entries a value, what detaches them, a finalizer,
-// the function of C and what it takes, bytes outside and a link. The queue has
-// only the first entry.
-const _arrays = 1, _references = 2, _properties = 3, _entries = 4, _queues = 5;
-
-/// The bits of the kind in its word, above which there is more about the class.
-const _kindBits = 127;
+const _arrays = 1;
 
 // A block: the next one swept, the size of its cells, its own size, its free
 // cells and their bytes, as long as they are not taken, and the next block of
@@ -54,7 +56,8 @@ const _length = 16, _elements = 24;
 // A free cell holds the next one after its header.
 const _nextFree = 8;
 
-const _sharedBlock = 262144, _smallCell = 512, _largestCell = 32768;
+const _sharedBlock = 262144, _stressBlock = 16384;
+const _smallCell = 512, _largestCell = 32768;
 const _smallestLimit = 4194304;
 const _firstPendingBytes = 65536, _garbage = 0x5bad5bad5bad5bad;
 
@@ -90,7 +93,7 @@ int _allocateSlowly(int bytes) {
 int _found(int bytes) {
   if (heap == 0 && !_start()) return 0;
   if (collectsAlways() || load64(heap + _grown) >= load64(heap + _limit)) {
-    collect();
+    _collectOnGrowth();
   }
   final cell = _cellFor(bytes), size = heap + _sizeOf(cell) * 8;
   var found = _take(size, cell, bytes);
@@ -101,7 +104,10 @@ int _found(int bytes) {
     if (found == 0 && !_grow(size, cell)) return 0;
   }
   if (found == 0) found = _take(size, cell, bytes);
-  store32(found + _flags, _allocated | (cell > _largestCell ? 0 : cell << 4));
+  store32(
+    found + flagsOffset,
+    _allocated | (cell > _largestCell ? 0 : cell << 4),
+  );
   return found;
 }
 
@@ -193,7 +199,11 @@ void _give(int size, int bytes) {
 /// Maps more cells of a size, if there is memory for them.
 bool _addBlock(int size, int cell) {
   final isLarge = cell > _largestCell;
-  final bytes = isLarge ? cell + _firstCell : _sharedBlock;
+  // Under stress only one cell can be allocated before the next sweep.
+  var bytes = isLarge ? cell + _firstCell : _sharedBlock;
+  if (collectsAlways() && !isLarge) {
+    bytes = cell + _firstCell > _stressBlock ? cell + _firstCell : _stressBlock;
+  }
   final block = mapMemory(bytes);
   if (block == 0) return false;
   store64(block + _cellBytes, cell);
@@ -219,36 +229,75 @@ bool _grow(int size, int cell) =>
 /// and collects when more are than the heap may grow by.
 void countOutside(int bytes) {
   if (heap == 0 && !_start()) return;
-  store64(heap + _outside, load64(heap + _outside) + bytes);
+  store64(heap + outsideOffset, load64(heap + outsideOffset) + bytes);
   if (bytes <= 0) return;
   store64(heap + _grown, load64(heap + _grown) + bytes);
-  if (load64(heap + _grown) >= load64(heap + _limit)) collect();
+  if (load64(heap + _grown) >= load64(heap + _limit)) _collectOnGrowth();
 }
 
-/// Frees every object that the program cannot reach.
-void collect() {
+void _collectOnGrowth() {
+  final left = load64(heap + _majorBytesLeft) - load64(heap + _grown);
+  store64(heap + _majorBytesLeft, left);
+  final wasMinor = load64(heap + sweepMaskOffset) == _marked | _old;
+  if (left <= 0 || collectsAlways() && wasMinor) {
+    collect();
+  } else {
+    collectYoung();
+  }
+}
+
+/// Traces all generations and reclaims unreachable old objects.
+void collect() => _collect(false);
+
+/// Traces young objects from roots and from old objects that changed.
+void collectYoung() => _collect(heap != 0 && load64(heap + _forceMajor) == 0);
+
+void _collect(bool minor) {
   if (heap == 0) return;
   _finishSweeping();
-  store64(heap + _queue, 0);
-  store64(heap + _kept, 0);
+  store64(heap + sweepMaskOffset, minor ? _marked | _old : _marked);
+  final remembered = load64(heap + _pending),
+      bytes = load64(heap + _pendingEnd);
+  for (var at = 0; at < bytes; at += 8) {
+    final flags = load64(remembered + at) + flagsOffset;
+    store32(flags, load32(flags) & ~_dirty);
+  }
+  if (!minor) {
+    store64(heap + _pendingEnd, 0);
+    store64(heap + _forceMajor, 0);
+    store64(heap + queueOffset, 0);
+    store64(heap + _kept, 0);
+  }
   _markStack();
   final roots = globalRoots(), count = globalRootCount();
   for (var i = 0; i < count; i++) {
     _mark(load64(roots + i * 8));
   }
-  _mark(load64(heap + _natives));
-  _mark(load64(heap + _draining));
+  _markNativeList(nativesOffset, minor);
+  _markNativeList(drainingOffset, minor);
   _scanAll();
   while (_markValues()) {
     _scanAll();
   }
-  _clearReferences();
-  _clearProperties();
-  _clearEntries();
-  final kept = _sweepLater() + load64(heap + _outside);
+  clearReferences();
+  clearProperties();
+  clearEntries();
+  final kept = _sweepLater() + load64(heap + outsideOffset);
   store64(heap + _grown, 0);
-  store64(heap + _limit, kept > _smallestLimit ? kept : _smallestLimit);
+  final limit = kept > _smallestLimit ? kept : _smallestLimit;
+  store64(heap + _limit, limit);
+  if (!minor) store64(heap + _majorBytesLeft, limit * 4);
   afterCollection();
+}
+
+// Native finalization also relinks entries by raw address during callbacks.
+void _markNativeList(int slot, bool minor) {
+  var entry = load64(heap + slot);
+  if (!minor) return _mark(entry);
+  while (entry != 0) {
+    _mark(entry);
+    entry = load64(entryNext(entry));
+  }
 }
 
 void _scanAll() {
@@ -298,18 +347,30 @@ void _markFrame(int frame, int record) {
 void _mark(int object) {
   // Odd ones are numbers.
   if (object == 0 || object & 1 != 0) return;
-  final flags = load32(object + _flags);
-  if (flags & (_marked | _fixed) != 0) return;
-  store32(object + _flags, flags | _marked);
+  final flags = load32(object + flagsOffset);
+  if (flags & (load64(heap + sweepMaskOffset) | fixedBit) != 0) return;
+  store32(object + flagsOffset, flags | _marked | _old);
   store64(heap + _kept, load64(heap + _kept) + (flags >> 8 << 4));
-  final end = load64(heap + _pendingEnd);
-  if (end == load64(heap + _pendingBytes) && !_growPending()) {
-    // Scanning what is marked again finds it.
-    store64(heap + _missed, 1);
-    return;
+  if (!_push(object)) store64(heap + _missed, 1);
+}
+
+/// Remembers an old object whose reference fields have changed.
+void remember(int object) {
+  final flags = load32(object + flagsOffset);
+  if (flags & (_old | _dirty) != _old) return;
+  if (_push(object)) {
+    store32(object + flagsOffset, flags | _dirty);
+  } else {
+    store64(heap + _forceMajor, 1);
   }
+}
+
+bool _push(int object) {
+  final end = load64(heap + _pendingEnd);
+  if (end == load64(heap + _pendingBytes) && !_growPending()) return false;
   store64(load64(heap + _pending) + end, object);
   store64(heap + _pendingEnd, end + 8);
+  return true;
 }
 
 bool _growPending() {
@@ -341,61 +402,27 @@ void _markFields(int object) {
   for (var i = 0; i < count; i++) {
     _mark(load64(object + load32(record + 8 + i * 4)));
   }
-  final kind = load32(record + 4) & _kindBits;
+  final kind = load32(record + 4) & kindBits;
   if (kind == 0) return;
-  if (kind != _arrays) return _noteWeak(object, record, kind);
+  if (kind != _arrays) return noteWeak(object, record, kind);
   final length = load64(object + _length);
   for (var i = 0; i < length; i++) {
     _mark(load64(object + _elements + i * 8));
   }
 }
 
-/// Notes the marked [object], which is of a weak [kind].
-void _noteWeak(int object, int record, int kind) {
-  if (kind == _queues) {
-    store64(heap + _queue, object + load32(record + 8));
-    return;
-  }
-  final link = object + _offsetOf(object, kind == _entries ? 6 : kind - 1);
-  // It can be scanned again.
-  if (load64(link) != 0) return;
-  final list = heap + _weak + kind * 8, first = load64(list);
-  store64(link, first == 0 ? 1 : first);
-  store64(list, object);
-}
-
-/// Where the weak [object] has a field, of which [index] tells the place among
-/// those that are not marked.
-int _offsetOf(int object, int index) {
-  final table = classTable();
-  final record = table + load32(table + load32(object) * 4);
-  return load32(record + 8 + (load32(record) + index) * 4);
-}
-
-/// What was noted before the object that has [link], or 0.
-int _unlink(int link) {
-  final next = load64(link);
-  store64(link, 0);
-  return next == 1 ? 0 : next;
-}
-
-bool _isAlive(int object) =>
-    object == 0 ||
-    object & 1 != 0 ||
-    load32(object + _flags) & (_marked | _fixed) != 0;
-
 /// Marks the values of the properties whose keys are alive. Returns whether
 /// there were any.
 bool _markValues() {
-  var isAny = false, before = heap + _weak + _properties * 8;
+  var isAny = false, before = propertiesHead();
   var property = load64(before);
   while (property > 1) {
-    final link = property + _offsetOf(property, 2), next = load64(link);
-    if (_isAlive(load64(property + _offsetOf(property, 0)))) {
+    final link = property + weakField(property, 2), next = load64(link);
+    if (isAlive(load64(property + weakField(property, 0)))) {
       isAny = true;
       store64(before, next);
       store64(link, 0);
-      _mark(load64(property + _offsetOf(property, 1)));
+      _mark(load64(property + weakField(property, 1)));
     } else {
       before = link;
     }
@@ -404,87 +431,6 @@ bool _markValues() {
   return isAny;
 }
 
-/// The objects of [kind] that are noted, which are no longer.
-int _takeWeak(int kind) {
-  final list = heap + _weak + kind * 8, first = load64(list);
-  store64(list, 0);
-  return first == 1 ? 0 : first;
-}
-
-void _clearReferences() {
-  var reference = _takeWeak(_references);
-  while (reference != 0) {
-    final target = reference + _offsetOf(reference, 0);
-    if (!_isAlive(load64(target))) store64(target, 0);
-    reference = _unlink(reference + _offsetOf(reference, 1));
-  }
-}
-
-/// Clears the properties that are left, as their keys are not alive.
-void _clearProperties() {
-  var property = _takeWeak(_properties);
-  while (property != 0) {
-    store64(property + _offsetOf(property, 0), 0);
-    store64(property + _offsetOf(property, 1), 0);
-    property = _unlink(property + _offsetOf(property, 2));
-  }
-}
-
-/// Puts the entries of finalizers whose values are not alive into the queue.
-void _clearEntries() {
-  var entry = _takeWeak(_entries);
-  while (entry != 0) {
-    for (var i = 1; i <= 2; i++) {
-      final field = entry + _offsetOf(entry, i);
-      if (!_isAlive(load64(field))) store64(field, 0);
-    }
-    final value = entry + _offsetOf(entry, 0);
-    if (!_isAlive(load64(value))) {
-      store64(value, 0);
-      final bytes = entry + _offsetOf(entry, 5);
-      store64(heap + _outside, load64(heap + _outside) - load64(bytes));
-      store64(bytes, 0);
-      final queue = load64(heap + _queue);
-      if (queue != 0 && load64(entry + _offsetOf(entry, 2)) != 0) {
-        store64(entryNext(entry), load64(queue));
-        store64(queue, entry);
-      }
-    }
-    entry = _unlink(entry + _offsetOf(entry, 6));
-  }
-}
-
-/// Keeps the [entry] that has a function of C and no finalizer, until
-/// [nativeEntries] no longer has it.
-void keepNative(int entry) {
-  store64(entryNext(entry), load64(heap + _natives));
-  store64(heap + _natives, entry);
-}
-
-/// Where the first entry whose function of C is about to be called is, which
-/// is kept until then; each has the next.
-int drainingEntries() => heap + _draining;
-
-/// Where the first entry kept for its function of C is; each has the next.
-int nativeEntries() => heap + _natives;
-
-/// Where [entry] has the next one, in the queue or among those that are kept.
-/// The second of its other references is that.
-int entryNext(int entry) {
-  final table = classTable();
-  final record = table + load32(table + load32(entry) * 4);
-  return entry + load32(record + 12);
-}
-
-/// Where [entry] has its value, which is 0 once that is gone.
-int entryValue(int entry) => entry + _offsetOf(entry, 0);
-
-/// Where [entry] has the function of C to call.
-int entryFunction(int entry) => entry + _offsetOf(entry, 3);
-
-/// Where [entry] has what that takes.
-int entryArgument(int entry) => entry + _offsetOf(entry, 4);
-
 /// Marks everything that any marked object refers to.
 void _scanMarked() {
   var block = load64(heap + _blocks);
@@ -492,7 +438,7 @@ void _scanMarked() {
     final cell = load64(block + _cellBytes);
     final end = block + load64(block + _blockBytes);
     for (var at = block + _firstCell; at + cell <= end; at += cell) {
-      if (load32(at + _flags) & _marked != 0) {
+      if (load32(at + flagsOffset) & _marked != 0) {
         _markFields(at);
         _scan();
       }
@@ -510,19 +456,20 @@ void _scanMarked() {
 /// with garbage now.
 int _sweepLater() {
   // The tables of each size, but not the entries being drained, which go on.
-  _fill(heap + _free, _draining - _free, 0);
+  _fill(heap + _free, drainingOffset - _free, 0);
+  final mask = load64(heap + sweepMaskOffset);
   var link = heap + _blocks, large = 0;
   while (load64(link) != 0) {
     final block = load64(link), cell = load64(block + _cellBytes);
-    final first = block + _firstCell, flags = load32(first + _flags);
+    final first = block + _firstCell, flags = load32(first + flagsOffset);
     if (cell <= _largestCell) {
       if (collectsAlways()) _spoil(block);
       final size = heap + _sizeOf(cell) * 8;
       store64(link, load64(block + _next));
       store64(block + _nextPartial, load64(size + _partial));
       store64(size + _partial, block);
-    } else if (flags & _marked != 0) {
-      store32(first + _flags, flags ^ _marked);
+    } else if (flags & mask != 0) {
+      store32(first + flagsOffset, flags & ~_marked);
       large += cell;
       link = block + _next;
     } else {
@@ -551,10 +498,12 @@ bool _finishSweeping() {
 
 /// Fills the cells of [block] that are not marked with garbage.
 void _spoil(int block) {
+  final mask = load64(heap + sweepMaskOffset);
   final cell = load64(block + _cellBytes);
   final end = block + load64(block + _blockBytes);
   for (var at = block + _firstCell; at + cell <= end; at += cell) {
-    if (load32(at + _flags) & _marked == 0) {
+    final flags = load32(at + flagsOffset);
+    if (flags & _allocated != 0 && flags & mask == 0) {
       _fill(at, cell, _garbage);
       store64(at, 0);
     }
@@ -564,13 +513,14 @@ void _spoil(int block) {
 /// Sweeps [block] and puts it on the list of those swept, or gives it back if
 /// nothing in it was marked, returning whether it is kept.
 bool _isSwept(int block) {
+  final mask = load64(heap + sweepMaskOffset);
   final cell = load64(block + _cellBytes);
   final end = block + load64(block + _blockBytes);
   var free = 0, freeBytes = 0, isUsed = false;
   for (var at = block + _firstCell; at + cell <= end; at += cell) {
-    final flags = load32(at + _flags);
-    if (flags & _marked != 0) {
-      store32(at + _flags, flags ^ _marked);
+    final flags = load32(at + flagsOffset);
+    if (flags & mask != 0) {
+      store32(at + flagsOffset, flags & ~_marked);
       isUsed = true;
     } else {
       store64(at, 0);

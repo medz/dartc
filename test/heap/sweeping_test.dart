@@ -6,17 +6,7 @@ import 'simulated.dart';
 late SimulatedMachine _machine;
 
 void _start({bool collectsAlways = false}) {
-  _machine = SimulatedMachine(collectsAlways: collectsAlways);
-  machine = _machine;
-  program = SimulatedProgram();
-  heap = 0;
-}
-
-/// A new object of a class, as compiled code creates it.
-int _create(int class_) {
-  final object = allocate(sizes[class_]);
-  _machine.store32(object, class_);
-  return object;
+  _machine = startHeap(collectsAlways: collectsAlways);
 }
 
 /// An array of [length] references that a global keeps, filled by [_store].
@@ -31,7 +21,7 @@ int _root(int length) {
 
 /// Keeps [object] as the [index]th element of [array].
 void _store(int array, int index, int object) =>
-    _machine.store64(array + 24 + index * 8, object);
+    _machine.storeReference(array, 24 + index * 8, object);
 
 /// The limit of allocation before the next collection.
 int get _limit => _machine.load64(heap + 16);
@@ -51,7 +41,7 @@ void _cellsOfTheDead() {
     () {
       _start();
       final array = _root(500);
-      final objects = [for (var i = 0; i < 1000; i++) _create(0)];
+      final objects = [for (var i = 0; i < 1000; i++) _machine.create(0)];
       final kept = [for (var i = 0; i < 1000; i += 2) objects[i]];
       for (final (i, object) in kept.indexed) {
         _store(array, i, object);
@@ -61,7 +51,7 @@ void _cellsOfTheDead() {
       expect(_machine.load32(objects[1]), 0);
       expect(_machine.load32(objects[1] + 4) & 3, 1);
       // Sweeping gives the dead and the cells never used, all but the kept.
-      final found = {for (var i = 0; i < _cells; i++) _create(0)};
+      final found = {for (var i = 0; i < _cells; i++) _machine.create(0)};
       expect(
         found.containsAll(objects.toSet().difference(kept.toSet())),
         isTrue,
@@ -75,7 +65,7 @@ void _cellsOfTheDead() {
 
   test('a collection before sweeping unmarks what it keeps', () {
     _start();
-    final objects = [for (var i = 0; i < 100; i++) _create(1)];
+    final objects = [for (var i = 0; i < 100; i++) _machine.create(1)];
     for (var i = 0; i < 99; i++) {
       _machine.store64(objects[i] + 8, objects[i + 1]);
     }
@@ -84,7 +74,7 @@ void _cellsOfTheDead() {
     // The chain now ends halfway, and nothing was swept.
     _machine.store64(objects[49] + 8, 0);
     collect();
-    final found = {for (var i = 0; i < _cells; i++) _create(1)};
+    final found = {for (var i = 0; i < _cells; i++) _machine.create(1)};
     expect(found.containsAll(objects.skip(50)), isTrue);
     expect(found.intersection(objects.take(50).toSet()), isEmpty);
     expect(_machine.load64(objects[49] + 8), 0);
@@ -94,13 +84,15 @@ void _cellsOfTheDead() {
     _start(collectsAlways: true);
     final array = _root(300), kept = <int>[];
     for (var i = 0; i < 300; i++) {
-      kept.add(_create(i % sizes.length));
+      kept.add(_machine.create(i % sizes.length));
       _store(array, i, kept.last);
     }
     for (var i = 0; i < 300; i++) {
-      _create(i % sizes.length);
+      _machine.create(i % sizes.length);
     }
-    final made = {for (var i = 0; i < 300; i++) _create(i % sizes.length)};
+    final made = {
+      for (var i = 0; i < 300; i++) _machine.create(i % sizes.length),
+    };
     expect(made.intersection(kept.toSet()), isEmpty);
     for (final (i, object) in kept.indexed) {
       expect(_machine.load32(object), i % sizes.length);
@@ -114,7 +106,7 @@ void _blocksAndCounts() {
     _start();
     final before = _machine.mapped;
     for (var i = 0; i < 40000; i++) {
-      _create(2);
+      _machine.create(2);
     }
     expect(_machine.mapped - before, greaterThan(1 << 20));
     collect();
@@ -124,10 +116,10 @@ void _blocksAndCounts() {
 
   test('blocks of other sizes are given back when memory runs out', () {
     _start();
-    _create(0);
+    _machine.create(0);
     _machine.available = _machine.mapped;
     // Only the dead block of 16 bytes holds the memory for one of 32.
-    expect(_create(2), isNot(0));
+    expect(_machine.create(2), isNot(0));
     expect((program as SimulatedProgram).exhaustions, 0);
   });
 
@@ -135,7 +127,7 @@ void _blocksAndCounts() {
     _start();
     final array = _root(200000);
     for (var i = 0; i < 200000; i++) {
-      _store(array, i, _create(2));
+      _store(array, i, _machine.create(2));
     }
     collect();
     final limit = _limit;
@@ -144,7 +136,7 @@ void _blocksAndCounts() {
     collect();
     expect(_limit, limit);
     // Allocating sweeps the full blocks; one more is kept in place of one.
-    _store(array, 0, _create(2));
+    _store(array, 0, _machine.create(2));
     collect();
     expect(_limit, limit);
   });

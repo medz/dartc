@@ -9,6 +9,7 @@ final class RuntimeNeeds(
   final HirFunction Function(String name) _runtime,
 ) {
   HirFunction? get allocate => _allocate;
+  HirFunction? get remember => _remember;
   HirFunction? get raise => _raise;
   HirFunction? get stackOverflow => _stackOverflow;
   HirFunction? get uncaught => _uncaught;
@@ -16,7 +17,7 @@ final class RuntimeNeeds(
   HirFunction? get callback => _callback;
   HirFunction? get spawned => _spawned;
   HirFunction? get api => _api;
-  HirFunction? _allocate, _raise, _stackOverflow, _uncaught;
+  HirFunction? _allocate, _remember, _raise, _stackOverflow, _uncaught;
   HirFunction? get exitCode => _exitCode;
   HirFunction? _eventLoop, _callback, _exitCode, _spawned, _api;
 
@@ -38,7 +39,10 @@ final class RuntimeNeeds(
   }
 
   /// Says that it creates objects.
-  void addAllocation() => _allocate ??= _runtime('allocate');
+  void addAllocation() {
+    _allocate ??= _runtime('allocate');
+    _remember ??= _runtime('remember');
+  }
 
   /// Says that C calls it.
   void addCallbacks() => _callback ??= _runtime('runCallback');

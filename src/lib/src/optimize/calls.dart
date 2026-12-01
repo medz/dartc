@@ -64,6 +64,7 @@ final class Calls(
   late final _special = {
     _module.main,
     ?_module.allocate,
+    ?_module.remember,
     ?_module.raise,
     ?_module.stackOverflow,
     ?_module.uncaught,

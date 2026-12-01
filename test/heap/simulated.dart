@@ -30,6 +30,21 @@ const weakClasses = <(int, List<int>, List<int>)>[
 /// Ends a simulated throw.
 final class const Resumed() implements Exception;
 
+/// Starts an independent heap for this simulated isolate.
+SimulatedMachine startHeap({
+  bool collectsAlways = false,
+  int available = 1 << 40,
+}) {
+  final host = SimulatedMachine(
+    collectsAlways: collectsAlways,
+    available: available,
+  );
+  machine = host;
+  program = SimulatedProgram();
+  heap = 0;
+  return host;
+}
+
 /// Memory with a stack, globals and tables, where wrong accesses throw.
 final class SimulatedMachine({
   @override final bool collectsAlways = false,
@@ -38,6 +53,7 @@ final class SimulatedMachine({
   final _regions = <int, ByteData>{};
   int _next = 0x100000, mapped = 0, mostMapped = 0, mappings = 0;
   int collections = 0;
+  int watchedAddress = -1, watchedReads = 0;
   late final int _frames, _maps, _classes, _globals, _handlers, _native;
 
   /// References held by functions that are running, innermost last.
@@ -53,6 +69,30 @@ final class SimulatedMachine({
   static const _wide = 3, _far = -8 * 40000;
   static const globalCount = 4, _frameBytes = 1 << 23;
   static const _code = 0x5000;
+
+  /// Allocates an object and gives it its class as generated code does.
+  int create(int class_) {
+    final object = allocate(sizes[class_]);
+    store32(object, class_);
+    return object;
+  }
+
+  /// Whether the cell at [address] is in use right after a collection, where it
+  /// is still mapped. Until its block is swept, a small one is marked.
+  bool isAllocated(int address) {
+    try {
+      final flags = load32(address + 4);
+      return flags & 1 != 0 && (flags & 2 != 0 || flags >> 8 == 0);
+    } on StateError {
+      return false;
+    }
+  }
+
+  /// Stores a managed reference with the collector's write barrier.
+  void storeReference(int owner, int offset, int value) {
+    store64(owner + offset, value);
+    remember(owner);
+  }
 
   /// What the machine maps for itself.
   static int get ownBytes => SimulatedMachine().mapped;
@@ -199,6 +239,7 @@ final class SimulatedMachine({
 
   @override
   int load64(int address) {
+    if (address == watchedAddress) watchedReads++;
     final (region, at) = _find(address, 8);
     return region.getInt64(at, .little);
   }

@@ -6,7 +6,7 @@
 // shares, stay as they are; those to others become their indexes, shifted by 3
 // and tagged with 2.
 import 'dart:_compact_hash' show adoptCopy;
-import 'dart:_heap/collector.dart' show allocate;
+import 'dart:_heap/collector.dart' show allocate, remember;
 import 'dart:_heap/machine.dart'
     show addressOf, classTable, load32, load64, store32, store64;
 import 'dart:_heap/objects.dart' show isUnsendable, objectAt, rehashExpando;
@@ -383,6 +383,7 @@ void _connect(int address, int from, Object? Function(int) resolve) {
   void set(int offset) {
     final value = resolve(load64(from + offset));
     store64(address + offset, value == null ? 0 : addressOf(value));
+    remember(address);
   }
 
   for (var i = 0; i < count; i++) {
