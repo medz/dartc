@@ -267,31 +267,50 @@ void main() async {
 ''',
 };
 
-/// A standalone AOT image has no package configuration or source loader.
+/// Without a package map, only the scheme decides URI resolution. Every other
+/// URI component can vary without changing whether the original is returned.
+/// The spawn checks cover the product of the four binary options.
 const packageUriProgram = r'''
 import 'dart:io';
 import 'dart:isolate';
 
 Future<void> main() async {
   print((Isolate.packageConfigSync, await Isolate.packageConfig));
-  for (final text in ['package:foo/foo.dart', 'file:///foo', 'relative.dart']) {
-    final uri = Uri.parse(text);
-    final resolved = await Isolate.resolvePackageUri(uri);
-    print((Isolate.resolvePackageUriSync(uri), resolved, identical(resolved, uri)));
+  for (final text in ['package:foo/a', 'file:///a', 'https://example.org/a', 'a']) {
+    final base = Uri.parse(text);
+    for (final path in [base.path, '${base.path}/other']) {
+      for (final suffix in [false, true]) {
+        final uri = base.replace(path: path, query: suffix ? 'v=1' : null,
+            fragment: suffix ? 'section' : null);
+        final expected = base.scheme == 'package' ? null : uri;
+        if (!identical(Isolate.resolvePackageUriSync(uri), expected) ||
+            !identical(await Isolate.resolvePackageUri(uri), expected)) {
+          throw StateError('Unexpected package resolution for $uri');
+        }
+      }
+    }
   }
+  print('resolved every URI');
   final child = Uri.parse('missing-child.dart');
+  final options = [
+    for (final env in [null, const <String, String>{}])
+      for (final automatic in [false, true])
+        for (final root in [null, child])
+          for (final config in [null, child]) (env, automatic, root, config),
+  ];
   final target = Platform.script.resolveUri(child).toString();
-  for (final start in [
-    () => Isolate.spawnUri(child, [], null),
-    () => Isolate.spawnUri(child, [], null, environment: {}),
-    () => Isolate.spawnUri(child, [], null, packageConfig: child, automaticPackageResolution: true),
-  ]) {
-    final result = start();
+  for (final (env, automatic, root, config) in options) {
+    final result = Isolate.spawnUri(child, [], null,
+        environment: env, automaticPackageResolution: automatic,
+        packageRoot: root, packageConfig: config);
     try {
       await result;
+      throw StateError('Unexpected external isolate');
     } on IsolateSpawnException catch (error) {
       print((error.runtimeType, error.message.contains(target)));
-    } catch (error) {
+    } on UnimplementedError catch (error) {
+      print(error);
+    } on ArgumentError catch (error) {
       print(error);
     }
   }
