@@ -82,7 +82,7 @@ final class OperationTranslator(
         );
       case 'runEvents':
         return _builder.call(HirCall(_scope.runtime('runEventLoop'), const []));
-      case 'dataAddress' || 'registerEvents':
+      case 'dataAddress' || 'registerEvents' || 'rehashExpando':
         final function = _scope.runtime(name);
         return _builder.call(HirCall(function, [argument(0, .reference)]));
       case 'listAt':

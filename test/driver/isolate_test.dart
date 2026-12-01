@@ -73,8 +73,32 @@ void main() {
     ) {
       test(name, () => _agrees(source));
     });
+    // official: deserialization can invoke hashCode before the Expando works
+    // on the receiver. See #133.
+    test('map keys hash through copied Expandos', () async {
+      final directory = writeSources({'main.dart': expandoHashedKeys});
+      final path = '${directory.path}/main.dart',
+          program = '${directory.path}/program';
+      for (final host in Host.all) {
+        for (final collectsAlways in [false, true]) {
+          writeProgram(
+            await compileProgram(
+              path,
+              CompileOptions(
+                target: host.target,
+                collectsAlways: collectsAlways,
+              ),
+            ),
+            program,
+          );
+          final run = await host.run(program);
+          expect(run.code, 0, reason: run.errors);
+          expect(run.output, '20\n');
+        }
+      }
+    });
     // official: sends constants, which `SendPort.send` does not except, such
-    // as the root zone, and Expandos with entries, whose copies dartc cannot make yet.
+    // as the root zone.
     test('what dartc does not send', () async {
       final directory = writeSources({'main.dart': _constants});
       final program = '${directory.path}/program';
@@ -86,10 +110,7 @@ void main() {
           ),
           program,
         );
-        expect(
-          (await host.run(program)).output,
-          'refused\nrefused\nrefused\nnot supported\n',
-        );
+        expect((await host.run(program)).output, 'refused\nrefused\nrefused\n');
       }
     });
 
@@ -150,15 +171,12 @@ void main() {
     const Unsendable(),
     const [Unsendable()],
     Zone.root,
-    Expando<int>()..[port] = 1,
   ]) {
     try {
       port.sendPort.send(value);
       print('sent');
     } on ArgumentError {
       print('refused');
-    } on UnsupportedError {
-      print('not supported');
     }
   }
   port.close();
