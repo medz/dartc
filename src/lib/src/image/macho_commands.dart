@@ -21,6 +21,7 @@ int _libraryBytes(String name) => 24 + (utf8.encode(name).length + 8) ~/ 8 * 8;
 
 int _commandBytes(
   MachoKind kind, {
+  Iterable<String> libraries = const [],
   required bool hasConstants,
   required bool hasImports,
   required bool hasConstObjects,
@@ -51,12 +52,14 @@ int _commandBytes(
       24 +
       24 +
       _systemBytes +
+      libraries.fold<int>(0, (total, name) => total + _libraryBytes(name)) +
       _linkedData;
 }
 
 /// The file position after the header and its load commands.
 int commandsEnd(
   MachoKind kind, {
+  Iterable<String> libraries = const [],
   required bool hasConstants,
   required bool hasImports,
   required bool hasConstObjects,
@@ -66,6 +69,7 @@ int commandsEnd(
     _headerBytes +
     _commandBytes(
       kind,
+      libraries: libraries,
       hasConstants: hasConstants,
       hasImports: hasImports,
       hasConstObjects: hasConstObjects,
@@ -84,9 +88,11 @@ void writeCommands(
   required int signatureOffset,
   required int signatureBytes,
   required List<int> uuid,
+  List<String> libraries = const [],
 }) {
   final end = commandsEnd(
     kind,
+    libraries: libraries,
     hasConstants: layout.hasConstants,
     hasImports: layout.importCount > 0,
     hasConstObjects: layout.constObjectBytes > 0,
@@ -100,7 +106,7 @@ void writeCommands(
     ..u32(0x0100000c) // ARM64.
     ..u32(0)
     ..u32(isLibrary ? 6 : 2)
-    ..u32(layout.segments + 8 + (layout.hasFixups ? 1 : 0))
+    ..u32(layout.segments + 8 + libraries.length + (layout.hasFixups ? 1 : 0))
     ..u32(end - _headerBytes)
     // No undefined symbols, dyld, two-level, and position-independent or
     // without libraries of its own to offer.
@@ -130,6 +136,9 @@ void writeCommands(
   }
   _writeSymbolTable(out, links, at);
   _writeLoaderCommands(out, kind, entryOffset, uuid);
+  for (final name in libraries) {
+    _writeLibrary(out, 0xc, name);
+  }
   _writeLinkedData(out, 0x1d, signatureOffset, signatureBytes);
   if (out.length != end) {
     throw StateError('Load commands end at ${out.length}.');

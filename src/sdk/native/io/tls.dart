@@ -1,10 +1,11 @@
-// TLS with the OpenSSL of the system, through buffers in memory.
+// TLS with the selected provider through memory BIOs.
 import 'dart:ffi'
     show
         DynamicLibrary,
         DynamicLibraryExtension,
         Int32,
         Int64,
+        NativeFunction,
         NativeFunctionPointer,
         Pointer,
         Void;
@@ -14,91 +15,108 @@ typedef _II = int Function(int, int);
 typedef _III = int Function(int, int, int);
 typedef _IIII = int Function(int, int, int, int);
 
-_I _s1(String name, [DynamicLibrary? from]) =>
-    (from ?? _ssl).lookupFunction<Int64 Function(Int64), _I>(name);
-_II _s2(String name, [DynamicLibrary? from]) =>
-    (from ?? _ssl).lookupFunction<Int64 Function(Int64, Int64), _II>(name);
-_III _s3(String name, [DynamicLibrary? from]) => (from ?? _ssl)
-    .lookupFunction<Int64 Function(Int64, Int64, Int64), _III>(name);
-_IIII _s4(String name, [DynamicLibrary? from]) => (from ?? _ssl)
-    .lookupFunction<Int64 Function(Int64, Int64, Int64, Int64), _IIII>(name);
+enum _TlsLibrary { ssl, crypto }
 
-final _method = _ssl.lookupFunction<Int64 Function(), int Function()>(
-  'TLS_method',
-);
+Pointer<NativeFunction<T>> _tls<T extends Function>(
+  String name, [
+  _TlsLibrary library = .ssl,
+]) => Pointer.fromAddress(_tlsAddress(name, library));
+
+_I _s1(String name, [_TlsLibrary library = .ssl]) =>
+    _tls<Int64 Function(Int64)>(name, library).asFunction<_I>();
+_II _s2(String name, [_TlsLibrary library = .ssl]) =>
+    _tls<Int64 Function(Int64, Int64)>(name, library).asFunction<_II>();
+_III _s3(String name, [_TlsLibrary library = .ssl]) =>
+    _tls<Int64 Function(Int64, Int64, Int64)>(name, library).asFunction<_III>();
+_IIII _s4(String name, [_TlsLibrary library = .ssl]) =>
+    _tls<Int64 Function(Int64, Int64, Int64, Int64)>(
+      name,
+      library,
+    ).asFunction<_IIII>();
+
+final _method = _tls<Int64 Function()>('TLS_method')
+    .asFunction<int Function()>();
 final _newContext = _s1('SSL_CTX_new');
+final _sslControl = _s4('SSL_ctrl');
 final _freeContext = _s1('SSL_CTX_free');
-final _contextControl = _s4('SSL_CTX_ctrl');
 final _defaultPaths = _s1('SSL_CTX_set_default_verify_paths');
 final _store = _s1('SSL_CTX_get_cert_store');
-final _addToStore = _s2('X509_STORE_add_cert', _crypto);
-final _readCertificate = _s3('d2i_X509', _crypto);
-final _readTrustedCertificate = _s3('d2i_X509_AUX', _crypto);
+final _addToStore = _s2('X509_STORE_add_cert', .crypto);
+final _readCertificate = _s3('d2i_X509', .crypto);
+final _readTrustedCertificate = _s3('d2i_X509_AUX', .crypto);
 final _addAuthority = _s2('SSL_CTX_add_client_CA');
-final _writeCertificate = _s2('i2d_X509', _crypto);
-final _freeCertificate = _s1('X509_free', _crypto);
-final _readKey = _s3('d2i_AutoPrivateKey', _crypto);
-final _freeKey = _s1('EVP_PKEY_free', _crypto);
+final _writeCertificate = _s2('i2d_X509', .crypto);
+final _freeCertificate = _s1('X509_free', .crypto);
+final _readKey = _s3('d2i_AutoPrivateKey', .crypto);
+final _freeKey = _s1('EVP_PKEY_free', .crypto);
 final _useCertificate = _s2('SSL_CTX_use_certificate');
 final _useKey = _s2('SSL_CTX_use_PrivateKey');
 final _setSelect = _s3('SSL_CTX_set_alpn_select_cb');
 final _newSsl = _s1('SSL_new');
 final _freeSsl = _s1('SSL_free');
-final _memory = _ssl.lookupFunction<Int64 Function(), int Function()>(
-  'BIO_s_mem',
-);
-final _newBio = _s1('BIO_new', _crypto);
-final _bioControl = _s4('BIO_ctrl', _crypto);
+final _memory = _tls<Int64 Function()>('BIO_s_mem')
+    .asFunction<int Function()>();
+final _newBio = _s1('BIO_new', .crypto);
+final _bioControl = _s4('BIO_ctrl', .crypto);
 const _bioPending = 10;
 final _setBio = _s3('SSL_set_bio');
 final _connectState = _s1('SSL_set_connect_state');
 final _acceptState = _s1('SSL_set_accept_state');
-final _sslControl = _s4('SSL_ctrl');
 final _parameters = _s1('SSL_get0_param');
-final _setHost = _s3('X509_VERIFY_PARAM_set1_host', _crypto);
-final _setIp = _s2('X509_VERIFY_PARAM_set1_ip_asc', _crypto);
-final _setFlags = _s2('X509_VERIFY_PARAM_set_flags', _crypto);
+final _setHost = _s3('X509_VERIFY_PARAM_set1_host', .crypto);
+final _setIp = _s2('X509_VERIFY_PARAM_set1_ip_asc', .crypto);
+final _setFlags = _s2('X509_VERIFY_PARAM_set_flags', .crypto);
 // X509_V_FLAG_PARTIAL_CHAIN and X509_V_FLAG_TRUSTED_FIRST, as officially.
 const _chainFlags = 0x80000 | 0x8000;
-final _setVerify = _ssl
-    .lookupFunction<
-      Void Function(Int64, Int32, Int64),
-      void Function(int, int, int)
-    >('SSL_set_verify');
-final _doHandshake = _ssl.lookupFunction<Int32 Function(Int64), _I>(
-  'SSL_do_handshake',
-);
-final _sslError = _ssl.lookupFunction<Int32 Function(Int64, Int32), _II>(
-  'SSL_get_error',
-);
-final _nextError = _crypto.lookupFunction<Int64 Function(), int Function()>(
+final _setVerify = _tls<Void Function(Int64, Int32, Int64)>('SSL_set_verify')
+    .asFunction<void Function(int, int, int)>();
+final _doHandshake = _tls<Int32 Function(Int64)>('SSL_do_handshake')
+    .asFunction<_I>();
+final _sslError = _tls<Int32 Function(Int64, Int32)>('SSL_get_error')
+    .asFunction<_II>();
+final _nextError = _tls<Int64 Function()>(
   'ERR_get_error',
-);
-final _errorString = _crypto
-    .lookupFunction<
-      Void Function(Int64, Int64, Int64),
-      void Function(int, int, int)
-    >('ERR_error_string_n');
-final _bioWrite = _crypto
-    .lookupFunction<Int32 Function(Int64, Int64, Int32), _III>('BIO_write');
-final _bioRead = _crypto
-    .lookupFunction<Int32 Function(Int64, Int64, Int32), _III>('BIO_read');
-final _sslRead = _ssl.lookupFunction<Int32 Function(Int64, Int64, Int32), _III>(
-  'SSL_read',
-);
-final _sslWrite = _ssl
-    .lookupFunction<Int32 Function(Int64, Int64, Int32), _III>('SSL_write');
-final _verifyText = _s1('X509_verify_cert_error_string', _crypto);
+  .crypto,
+).asFunction<int Function()>();
+final _errorString = _tls<Void Function(Int64, Int64, Int64)>(
+  'ERR_error_string_n',
+  .crypto,
+).asFunction<void Function(int, int, int)>();
+final _bioWrite = _tls<Int32 Function(Int64, Int64, Int32)>(
+  'BIO_write',
+  .crypto,
+).asFunction<_III>();
+final _bioRead = _tls<Int32 Function(Int64, Int64, Int32)>(
+  'BIO_read',
+  .crypto,
+).asFunction<_III>();
+final _sslRead = _tls<Int32 Function(Int64, Int64, Int32)>('SSL_read')
+    .asFunction<_III>();
+final _sslWrite = _tls<Int32 Function(Int64, Int64, Int32)>('SSL_write')
+    .asFunction<_III>();
+final _verifyText = _s1('X509_verify_cert_error_string', .crypto);
 final _selected = _s3('SSL_get0_alpn_selected');
-final _setProtocols = _ssl
-    .lookupFunction<Int32 Function(Int64, Int64, Int32), _III>(
-      'SSL_set_alpn_protos',
-    );
-final _selectNext = _ssl
-    .lookupFunction<
-      Int32 Function(Int64, Int64, Int64, Int32, Int64, Int32),
-      int Function(int, int, int, int, int, int)
-    >('SSL_select_next_proto');
+final _setProtocols = _tls<Int32 Function(Int64, Int64, Int32)>(
+  'SSL_set_alpn_protos',
+).asFunction<_III>();
+final _selectNext =
+    _tls<Int32 Function(Int64, Int64, Int64, Int32, Int64, Int32)>(
+      'SSL_select_next_proto',
+    ).asFunction<int Function(int, int, int, int, int, int)>();
+
+final _stackSize = _s1('${_stackPrefix}num', .crypto);
+final _stackAt = _s2('${_stackPrefix}value', .crypto);
+final _freeStack = _s1('${_stackPrefix}free', .crypto);
+
+final _setLogger = _tls<Void Function(Int64, Int64)>(
+  'SSL_CTX_set_keylog_callback',
+).asFunction<void Function(int, int)>();
+final _logger = Pointer.fromFunction<Void Function(Int64, Int64)>(_logLine);
+void _configureKeyLogCallback(int context) {
+  _setLogger(context, _logger.address);
+}
+
+void _logLine(int ssl, int line) => _engines[ssl]!.keyLog!.send(_textAt(line));
 
 /// The engine for each live native SSL connection.
 final Map<int, _Engine> _engines = {};
@@ -171,12 +189,7 @@ final class _Engine {
   }) {
     _checks = !isServer || requestsCertificate;
     _context = _newContext(_method());
-    if (_contextControl(
-          _context,
-          123,
-          context.minimumTlsProtocolVersion._version,
-          0,
-        ) !=
+    if (_setMinimum(_context, context.minimumTlsProtocolVersion._version) !=
         1) {
       throw TlsException(
         'Failure setting the minimum TLS version',
@@ -198,7 +211,7 @@ final class _Engine {
     if (keyLog != null) _configureLogs(_context);
     _connection = _newSsl(_context);
     _engines[_connection] = this;
-    if (!_renegotiates) _setOptions(_connection, _noRenegotiation);
+    _configureRenegotiation(_connection, _renegotiates);
     _input = _newBio(_memory());
     _output = _newBio(_memory());
     _setBio(_connection, _input, _output);
@@ -213,10 +226,11 @@ final class _Engine {
       _connectState(_connection);
       // OpenSSL takes no zone of an IPv6 address.
       final address = InternetAddress.tryParse(host);
-      final name = _cString(address == null ? host : host.split('%').first);
+      final bytes = utf8.encode(address == null ? host : host.split('%').first);
+      final name = _cStringBytes(bytes);
       final expected = address == null
-          ? _sslControl(_connection, 55, 0, name) &
-                _setHost(_parameters(_connection), name, 0)
+          ? _setServerName(_connection, name) &
+                _setHost(_parameters(_connection), name, bytes.length)
           : _setIp(_parameters(_connection), name);
       _freeBytes(name);
       if (expected != 1) {
@@ -257,7 +271,7 @@ final class _Engine {
       }
       for (final der in rest) {
         final issuer = _certificateOf(der);
-        if (_contextControl(_context, 89, 0, issuer) != 1) {
+        if (_addChainCertificate(_context, issuer) != 1) {
           _freeCertificate(issuer);
           throw TlsException(
             'Failure adding a certificate to the chain',

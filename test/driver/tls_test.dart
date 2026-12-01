@@ -61,6 +61,10 @@ Future<void> main() async {
     'untrusted',
     () => SecureSocket.connect('localhost', server.port),
   );
+  await attempt('wrong hostname', () async {
+    final raw = await Socket.connect('127.0.0.1', server.port);
+    return SecureSocket.secure(raw, host: 'other.invalid', context: trusting);
+  });
   await attempt('leaf trusted', () async {
     final leaf = SecurityContext()..setTrustedCertificates('${dir}server.pem');
     final s = await SecureSocket.connect(
@@ -385,6 +389,8 @@ void main() {
         path = '${directory.path}/main.dart';
     final peer = '${directory.path}/peer';
     File('test/driver/tls_peer.c').copySync('$peer.c');
+    File('test/driver/tls_peer_exporter.h')
+        .copySync('${directory.path}/tls_peer_exporter.h');
     for (final host in Host.all) {
       final built = host.compileC([
         '$peer.c',
@@ -393,27 +399,36 @@ void main() {
         '-ldl',
       ], directory.path);
       expect(built.exitCode, 0, reason: '${built.stderr}');
-      writeProgram(
-        await compileProgram(path, CompileOptions(target: host.target)),
-        program,
-      );
-      final run = await host.run(program, arguments: [peer]);
-      expect(run.code, 0, reason: run.errors);
-      expect(
-        run.output,
-        [
-          '771: matching keys, renegotiation false',
-          host.isLinux
-              ? '772: matching keys, renegotiation false'
-              : _macHasTls13
-              ? 'TLS 1.3 system key logging unavailable'
-              : 'TLS 1.3 unavailable',
-          '771: refused',
-          '771: matching keys, renegotiation true',
-          '',
-        ].join('\n'),
-        reason: run.errors,
-      );
+      for (final provider in TlsProvider.values) {
+        writeProgram(
+          await compileProgram(
+            path,
+            CompileOptions(target: host.target, tlsProvider: provider),
+          ),
+          program,
+        );
+        final run = await host.run(program, arguments: [peer]);
+        expect(
+          run.code,
+          0,
+          reason: '${host.target} $provider\n${run.output}${run.errors}',
+        );
+        expect(
+          run.output,
+          [
+            '771: matching keys, renegotiation false',
+            host.isLinux || (provider == .boringSsl && _macHasTls13)
+                ? '772: matching keys, renegotiation false'
+                : _macHasTls13
+                ? 'TLS 1.3 system key logging unavailable'
+                : 'TLS 1.3 unavailable',
+            '771: refused',
+            '771: matching keys, renegotiation true',
+            '',
+          ].join('\n'),
+          reason: run.errors,
+        );
+      }
     }
   });
 }
@@ -436,15 +451,26 @@ Future<void> _agrees(String source, {bool needsTls13 = false}) async {
   expect(expected.exitCode, 0, reason: '${expected.stderr}');
   final program = '${directory.path}/program';
   for (final host in Host.all) {
-    writeProgram(
-      await compileProgram(path, CompileOptions(target: host.target)),
-      program,
-    );
-    final run = await host.run(
-      program,
-      arguments: [if (needsTls13 && !host.isLinux && !_macHasTls13) 'tls1.2'],
-    );
-    expect(run.output, expected.stdout, reason: '${host.target}');
-    expect(run.code, 0, reason: '${host.target}\n${run.errors}');
+    for (final provider in TlsProvider.values) {
+      writeProgram(
+        await compileProgram(
+          path,
+          CompileOptions(target: host.target, tlsProvider: provider),
+        ),
+        program,
+      );
+      final run = await host.run(
+        program,
+        arguments: [
+          if (needsTls13 &&
+              provider == .system &&
+              !host.isLinux &&
+              !_macHasTls13)
+            'tls1.2',
+        ],
+      );
+      expect(run.output, expected.stdout, reason: '${host.target}');
+      expect(run.code, 0, reason: '${host.target}\n${run.errors}');
+    }
   }
 }

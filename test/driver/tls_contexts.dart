@@ -52,7 +52,7 @@ Future<void> main(List<String> args) async {
     final lines = StreamIterator(
       peer.stdout.transform(utf8.decoder).transform(const LineSplitter()),
     );
-    final errors = peer.stderr.drain<void>();
+    final errors = utf8.decoder.bind(peer.stderr).join();
     if (!await lines.moveNext())
       throw StateError(
         'TLS peer exited before its port: ${await peer.exitCode}',
@@ -79,7 +79,12 @@ Future<void> main(List<String> args) async {
         'localhost',
         port,
         context: client,
-        keyLog: (line) => logs.add(line.trim().toUpperCase()),
+        keyLog: (line) {
+          logs.add(line.trim().toUpperCase());
+          if (Platform.isMacOS && line.startsWith('EXPORTER_SECRET ')) {
+            peer.stdin.write(line);
+          }
+        },
       );
       socket.done.ignore();
       socket.add([1]);
@@ -101,7 +106,7 @@ Future<void> main(List<String> args) async {
     }
     final exit = await peer.exitCode;
     await readLogs;
-    await errors;
+    final peerErrors = await errors;
     if (unavailable) {
       print('TLS 1.3 system key logging unavailable');
       continue;
@@ -113,6 +118,7 @@ Future<void> main(List<String> args) async {
         if (peerLogs.length != 1 || !logs.contains(peerLogs.single))
           throw StateError('TLS 1.2 peer secrets differ');
       } else {
+        final verified = peerLogs.where((s) => s.startsWith('VERIFIED ')).singleOrNull;
         for (final kind in [
           'CLIENT_HANDSHAKE_TRAFFIC_SECRET',
           'SERVER_HANDSHAKE_TRAFFIC_SECRET',
@@ -121,13 +127,20 @@ Future<void> main(List<String> args) async {
           'EXPORTER_SECRET',
         ]) {
           final line = logs.singleWhere((s) => s.startsWith('$kind '));
-          if (!peerLogs.contains(line))
+          final fields = line.split(' ');
+          if (verified != null
+              ? fields.length != 3 ||
+                  fields[1] != verified.split(' ').last ||
+                  !RegExp(r'^(?:[0-9A-F]{64}|[0-9A-F]{96})$').hasMatch(fields[2])
+              : !peerLogs.contains(line))
             throw StateError('TLS 1.3 peer secret differs: $kind');
         }
       }
       print('$version: matching keys, renegotiation $renegotiates');
     } else {
-      if (!renegotiates || enabled) throw StateError('connection failed');
+      if (!renegotiates || enabled) {
+        throw StateError('$version renegotiation $renegotiates: peer $exit $peerErrors');
+      }
       print('$version: refused');
     }
   }

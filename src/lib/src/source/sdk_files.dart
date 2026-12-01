@@ -24,6 +24,10 @@ SdkFiles readSdkFiles({
     final from = directory.uri.path;
     for (final file in directory.listSync(recursive: true).whereType<File>()) {
       final path = '$name/${file.uri.path.substring(from.length)}';
+      if (name == 'native' && path.endsWith('.asset')) {
+        files[path] = base64.encode(file.readAsBytesSync());
+        continue;
+      }
       final isSource = path.endsWith('.dart') || path.endsWith('.json');
       if (!isSource && path != 'std/version' || _unused.hasMatch(path)) {
         continue;
@@ -44,7 +48,10 @@ String packSdkFiles(SdkFiles files) =>
 
 final _deflate = ZLibCodec(raw: true);
 
+/// Decodes a base64-encoded, deflated JSON asset from the SDK.
+Object? unpackSdkData(String text) =>
+    jsonDecode(utf8.decode(inflate(base64.decode(text))));
+
 /// The files that [packSdkFiles] made [text] of.
-SdkFiles unpackSdkFiles(String text) => (jsonDecode(
-  utf8.decode(inflate(base64.decode(text))),
-) as Map<String, Object?>).cast();
+SdkFiles unpackSdkFiles(String text) =>
+    (unpackSdkData(text) as Map<String, Object?>).cast();

@@ -68,7 +68,7 @@ void main() { exit(1 + 2 * 3); }
 | 限制 | 何时解决 |
 | --- | --- |
 | 堆栈里标准库的帧，名字和行号是 dartc 自己的标准库的，不是官方补丁的 | 不改 |
-| macOS 系统 LibreSSL 不提供 TLS 1.3 的流量密钥，要求 `keyLog` 的连接协商到 TLS 1.3 时会报错。只有旧版 `libssl.46.dylib` 的系统最高支持 TLS 1.2。可选嵌入 BoringSSL 的交付方式另行跟踪 | [#136](https://github.com/medz/dartc/issues/136) · [#175](https://github.com/medz/dartc/issues/175) |
+| macOS 系统 LibreSSL 不提供 TLS 1.3 的流量密钥，要求 `keyLog` 的连接协商到 TLS 1.3 时会报错。只有旧版 `libssl.46.dylib` 的系统最高支持 TLS 1.2。选用随 dartc 交付的 BoringSSL 可获得 TLS 1.3 密钥日志 | [#136](https://github.com/medz/dartc/issues/136) · [#175](https://github.com/medz/dartc/issues/175) |
 | `NativeCallable.isolateGroupBound` 和官方稳定版一样，算完参数后报 `Encountered shared data api when functionality is disabled. Pass --experimental-shared-data` 并 abort；错误前面不带官方 VM 源文件的位置，也没有官方的崩溃堆栈（地址每次都不同） | 官方能用时再做（[#127](https://github.com/medz/dartc/issues/127)） |
 | C 发来的不可修改的外部 typed data（`kUnmodifiableExternalTypedData`）在 Dart 里改不了；官方 3.14 建了不可修改的视图却把底下的数据交出去，还标成深度不可变，所以能改 | 不改，官方的错（`message_snapshot.cc` 的 `TypedDataViewMessageDeserializationCluster`） |
 | 原生端口的处理函数拿到的外部 typed data 都是 `kTypedData`；官方把不可修改的给成 `kUnmodifiableExternalTypedData`，但只填了 `as_typed_data`，处理函数把它再发出去时会读到没初始化的 `peer` 和 `callback` | 不改，官方的错 |

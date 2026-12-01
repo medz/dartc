@@ -18,18 +18,26 @@ void relocate(
   Map<String, int> symbols,
 ) {
   final words = ByteData.sublistView(text);
-  for (final Relocation(:offset, :kind, :symbol) in relocations) {
-    final target = symbols[symbol] ?? (throw ImageError('No symbol $symbol.'));
+  for (final Relocation(:offset, :kind, :symbol, :addend) in relocations) {
+    final base = symbols[symbol] ?? (throw ImageError('No symbol $symbol.'));
+    final target = base + addend;
     final at = address + offset;
+    final word = words.getUint32(offset, .little);
     final bits = switch (kind) {
       .call26 => _signed((target - at) >> 2, 26, symbol),
       .page21 => pageField(at, target, symbol),
-      .pageOffset12 => (target & 0xfff) << 10,
+      .pageOffset12 => ((target & 0xfff) >> (arm64LoadScale(word) ?? 0)) << 10,
       .call32 || .relative32 => _signed(target - (at + 4), 32, symbol),
     };
-    final word = words.getUint32(offset, .little);
     words.setUint32(offset, word | bits, .little);
   }
+}
+
+/// The scale of the unsigned immediate in an ARM64 load or store.
+int? arm64LoadScale(int instruction) {
+  if (instruction & 0x3b000000 != 0x39000000) return null;
+  // A SIMD load or store of 128 bits scales the field by sixteen.
+  return instruction & 0x04800000 == 0x04800000 ? 4 : instruction >>> 30;
 }
 
 /// Writes the distance from table [name] to each function, at [offset].

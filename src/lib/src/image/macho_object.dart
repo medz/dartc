@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dartc_compiler/emit.dart';
@@ -9,7 +10,12 @@ import 'relocate.dart';
 import 'symbols.dart';
 
 // Kinds of relocations.
-const _unsigned = 0, _subtractor = 1, _branch = 2, _page = 3, _pageOffset = 4;
+const _unsigned = 0,
+    _subtractor = 1,
+    _branch = 2,
+    _page = 3,
+    _pageOffset = 4,
+    _addend = 10;
 
 /// A section of an object file.
 final class _Section(
@@ -29,10 +35,15 @@ final class _Section(
     int kind, {
     required int length,
     bool isRelative = false,
+    bool isExternal = true,
   }) => relocations
     ..u32(at)
     ..u32(
-      symbol | (isRelative ? 1 : 0) << 24 | length << 25 | 1 << 27 | kind << 28,
+      symbol |
+          (isRelative ? 1 : 0) << 24 |
+          length << 25 |
+          (isExternal ? 1 : 0) << 27 |
+          kind << 28,
     );
 }
 
@@ -121,7 +132,7 @@ final class _ObjectWriter(final EmittedCode code) {
   void _place(int headerBytes) {
     var address = 0;
     for (final section in _sections) {
-      address = align16(address);
+      address = aligned(address, code.alignment);
       section
         ..address = address
         ..offset = headerBytes + address;
@@ -131,10 +142,24 @@ final class _ObjectWriter(final EmittedCode code) {
 
   void _addRelocations() {
     // Linkers expect what comes last first.
-    for (final Relocation(:offset, :kind, :symbol)
+    for (final Relocation(:offset, :kind, :symbol, :addend)
         in code.relocations.reversed) {
       final isTaken = kind != RelocationKind.call26 && _taken.contains(symbol);
       final number = isTaken ? _numbers[_stub(symbol)]! : _number(symbol);
+      if (addend != 0) {
+        if (addend < -0x800000 || addend > 0x7fffff) {
+          throw ImageError(
+            'Mach-O relocation addend is out of range: $addend.',
+          );
+        }
+        _text.relocate(
+          offset,
+          addend & 0xffffff,
+          _addend,
+          length: 2,
+          isExternal: false,
+        );
+      }
       _text.relocate(
         offset,
         number,
@@ -167,7 +192,10 @@ final class _ObjectWriter(final EmittedCode code) {
       (_sections[3], data.offsets),
     ]) {
       offsets.forEach((name, start) {
-        code.objects[name]!.references.forEach((word, target) {
+        final object = code.objects[name]!;
+        final words = ByteData.sublistView(section.bytes);
+        object.references.forEach((word, target) {
+          words.setInt64(start + word, object.addends[word] ?? 0, .little);
           section.relocate(start + word, _number(target), _unsigned, length: 3);
         });
       });
@@ -175,8 +203,15 @@ final class _ObjectWriter(final EmittedCode code) {
   }
 
   Uint8List write() {
-    final commandBytes = 72 + 80 * _sections.length + 24 + 24 + 80;
-    _place(align16(32 + commandBytes));
+    final libraries = code.libraries.values.toSet().map(_linkOption).toList();
+    final commandBytes =
+        72 +
+        80 * _sections.length +
+        24 +
+        24 +
+        80 +
+        libraries.fold<int>(0, (sum, bytes) => sum + bytes.length);
+    _place(aligned(32 + commandBytes, code.alignment));
     _addRelocations();
     final last = _sections.last;
     final contentBytes = last.address + last.bytes.length;
@@ -191,12 +226,13 @@ final class _ObjectWriter(final EmittedCode code) {
       ..u32(0x0100000c) // ARM64.
       ..u32(0)
       ..u32(1) // An object.
-      ..u32(4)
+      ..u32(4 + libraries.length)
       ..u32(commandBytes)
       ..u32(0)
       ..u32(0);
     _writeSegment(out, contentBytes);
     _writeTables(out, symbolOffset: at, namesBytes: names.length);
+    libraries.forEach(out.bytes);
     for (final section in _sections) {
       out
         ..zeros(section.offset - out.length)
@@ -210,6 +246,21 @@ final class _ObjectWriter(final EmittedCode code) {
       ..bytes(symbols)
       ..bytes(names);
     return out.finish();
+  }
+
+  /// Links a system dylib when a C linker consumes the object or archive.
+  static Uint8List _linkOption(String library) {
+    final file = library.split('/').last;
+    final option = '-l${file.substring(3, file.length - '.dylib'.length)}';
+    final bytes = utf8.encode(option);
+    final size = aligned(12 + bytes.length + 1, 8);
+    return (ByteWriter(.little)
+          ..u32(0x2d) // LC_LINKER_OPTION.
+          ..u32(size)
+          ..u32(1)
+          ..bytes(bytes)
+          ..zeros(size - 12 - bytes.length))
+        .finish();
   }
 
   void _writeSegment(ByteWriter out, int bytes) {
@@ -232,7 +283,7 @@ final class _ObjectWriter(final EmittedCode code) {
         ..u64(section.address)
         ..u64(section.bytes.length)
         ..u32(section.offset)
-        ..u32(4)
+        ..u32(code.alignment.bitLength - 1)
         ..u32(section.relocationCount == 0 ? 0 : section.relocationOffset)
         ..u32(section.relocationCount)
         ..u32(section.flags)

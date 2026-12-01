@@ -10,13 +10,18 @@ sealed class const Fixup() {
 }
 
 /// The address of an import, by its number.
-final class const Bind(final int import) extends Fixup {
+final class const Bind(final int import, [final int addend = 0]) extends Fixup {
   @override
-  int get _bits => 1 << 63 | import;
+  int get _bits {
+    RangeError.checkValueInInterval(addend, 0, 255, 'addend');
+    return 1 << 63 | addend << 24 | import;
+  }
+
   @override
-  bool operator ==(Object other) => other is Bind && other.import == import;
+  bool operator ==(Object other) =>
+      other is Bind && other.import == import && other.addend == addend;
   @override
-  int get hashCode => import;
+  int get hashCode => Object.hash(import, addend);
 }
 
 /// An address inside the image, by its distance from the start.
@@ -52,25 +57,29 @@ final class FixedSegment({
   }
 
   /// Where each page's first fixup is, or 0xffff for none.
-  List<int> _starts(int pageBytes) => [
-    for (var page = 0; page * pageBytes < bytes.length; page++)
-      _positions
-              .where((at) => at ~/ pageBytes == page)
-              .map((at) => at % pageBytes)
-              .firstOrNull ??
-          0xffff,
-  ];
+  List<int> _starts(int pageBytes) {
+    final starts = List.filled(
+      (bytes.length + pageBytes - 1) ~/ pageBytes,
+      0xffff,
+    );
+    for (final at in _positions) {
+      final page = at ~/ pageBytes;
+      if (starts[page] == 0xffff) starts[page] = at % pageBytes;
+    }
+    return starts;
+  }
 }
 
 /// Tells the loader where the fixups of [fixed] are and what [imports] name.
 ///
-/// Every import comes from the first loaded library. [segments] counts those
+/// [ordinals] names the supplying library for imports beyond the first. [segments] counts those
 /// without fixups too.
 Uint8List fixupTable(
   List<String> imports,
   List<FixedSegment> fixed, {
   required int segments,
   required int pageBytes,
+  Map<String, int> ordinals = const {},
 }) {
   const header = 28, startsHeader = 22;
   final startsOffset = (header + 7) & ~7;
@@ -100,7 +109,7 @@ Uint8List fixupTable(
   infos.forEach(out.bytes);
   var name = 1;
   for (final text in imports) {
-    out.u32(1 | name << 9);
+    out.u32((ordinals[text] ?? 1) | name << 9);
     name += utf8.encode(text).length + 2;
   }
   out.u8(0);

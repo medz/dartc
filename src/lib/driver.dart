@@ -2,7 +2,13 @@
 library;
 
 export 'package:dartc/compiler_api.dart'
-    show CompileOptions, LibraryKind, hostTarget, writeOutput, writeProgram;
+    show
+        CompileOptions,
+        LibraryKind,
+        TlsProvider,
+        hostTarget,
+        writeOutput,
+        writeProgram;
 
 export 'src/driver/command.dart';
 export 'src/driver/compile.dart';

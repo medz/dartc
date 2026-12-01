@@ -15,7 +15,7 @@ import 'sdk.dart';
 external Pointer<Uint8> _allocate(int length);
 
 SdkFiles? _files;
-final _sources = <Target, SdkSources>{};
+final _sources = <(Target, TlsProvider), SdkSources>{};
 
 /// Starts one call. The outer native export drains events before returning to C.
 /// The caller owns the four words in [out] and frees both returned buffers.
@@ -109,6 +109,9 @@ Future<(Map<String, Object?>, Uint8List?)> _run(
   }
   final options = CompileOptions(
     target: Target.values.byName(request['target'] as String),
+    tlsProvider: TlsProvider.values.byName(
+      request['tlsProvider'] as String? ?? 'system',
+    ),
     optimizations: {
       for (final name in request['optimizations'] as List<Object?>)
         Optimization.values.byName(name as String),
@@ -118,10 +121,16 @@ Future<(Map<String, Object?>, Uint8List?)> _run(
     collectsAlways: request['collectsAlways'] as bool,
     namesFunctions: request['namesFunctions'] as bool,
   );
-  final target = options.target;
+  final target = options.target, tlsProvider = options.tlsProvider;
+  SdkSources sources() => sdkFor(
+    target,
+    files(),
+    tlsProvider: tlsProvider,
+    environment: options.environment,
+  );
   final sdk = options.environment.isEmpty
-      ? _sources[target] ??= sdkFor(target, files())
-      : sdkFor(target, files(), environment: options.environment);
+      ? _sources[(target, tlsProvider)] ??= sources()
+      : sources();
   final path = request['path'] as String;
   if (request['command'] == 'program') {
     return ({'ok': true}, await buildProgram(path, sdk, options));

@@ -18,6 +18,10 @@ const _base = 0x100000000;
 
 /// The contents of an image, before addresses are filled in.
 final class _Contents(final EmittedCode code, final MachoKind kind) {
+  late final libraries = code.libraries.values.toSet().toList();
+  late final imports = {
+    for (final (index, name) in code.externals.indexed) name: index,
+  };
   late final constants = packParts({
     ...code.data,
     for (final MapEntry(key: name, value: entries) in code.tables.entries)
@@ -33,6 +37,7 @@ final class _Contents(final EmittedCode code, final MachoKind kind) {
         code.objects.values.any((object) => object.references.isNotEmpty);
     final end = commandsEnd(
       kind,
+      libraries: libraries,
       hasConstants: constants.bytes.isNotEmpty,
       hasImports: hasImports,
       hasConstObjects: constObjects.bytes.isNotEmpty,
@@ -41,7 +46,11 @@ final class _Contents(final EmittedCode code, final MachoKind kind) {
     );
     return MachoLayout(
       // Bundlers rewrite LC_ID_DYLIB with an install path up to MAXPATHLEN.
-      textOffset: align16(end + (kind is MachoLibrary ? 1024 : 0)),
+      textOffset: aligned(
+        end + (kind is MachoLibrary ? 1024 : 0),
+        code.alignment,
+      ),
+      alignment: code.alignment,
       codeBytes: code.text.length,
       importCount: code.externals.length,
       constantBytes: constants.bytes.length,
@@ -70,7 +79,11 @@ final class _Contents(final EmittedCode code, final MachoKind kind) {
     for (final MapEntry(key: name, value: at) in offsets.entries)
       for (final MapEntry(key: word, value: target)
           in code.objects[name]!.references.entries)
-        start + at + word: Rebase(symbols[target]!),
+        start + at + word: imports.containsKey(target)
+            ? Bind(imports[target]!, code.objects[name]!.addends[word] ?? 0)
+            : Rebase(
+                symbols[target]! + (code.objects[name]!.addends[word] ?? 0),
+              ),
   };
 
   /// The segments with fixups, linked.
@@ -114,6 +127,10 @@ final class _Contents(final EmittedCode code, final MachoKind kind) {
             for (final segment in fixed)
               if (segment.fixups.isNotEmpty) segment,
           ],
+          ordinals: {
+            for (final MapEntry(:key, :value) in code.libraries.entries)
+              key: libraries.indexOf(value) + 2,
+          },
           segments: layout.segments,
           pageBytes: pageBytes,
         )
@@ -199,6 +216,7 @@ Uint8List _link(
     signatureBytes: codeSignatureSize(signatureOffset, identifier),
     // What the program tells as its build ID, so that it and tools agree.
     uuid: code.buildId,
+    libraries: contents.libraries,
   );
   out
     ..zeros(layout.textOffset - out.length)

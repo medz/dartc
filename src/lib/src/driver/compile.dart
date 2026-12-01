@@ -11,6 +11,8 @@ import 'package:dartc_compiler/optimize.dart';
 import 'package:dartc_compiler/source.dart';
 import 'package:dartc_compiler/translate.dart';
 
+import 'tls_asset.dart';
+
 /// Compiles the program at [path], which uses [sdk], to an executable.
 ///
 /// Throws [CompileFailure] if the program has an error or is not supported
@@ -26,7 +28,15 @@ Future<Uint8List> buildProgram(
     target: target,
     checksAssertions: options.checksAssertions,
   );
-  return linkProgram(_emit(module, options, entry: entrySymbol), path, options);
+  return linkProgram(
+    withTlsAsset(
+      _emit(module, options, entry: entrySymbol),
+      sdk,
+      options.target,
+    ),
+    path,
+    options,
+  );
 }
 
 /// The executable of the program at [path], whose code is [code].
@@ -65,7 +75,7 @@ Future<({Uint8List bytes, String header})> buildLibrary(
     target: options.target,
     checksAssertions: options.checksAssertions,
   );
-  final code = _emit(module, options);
+  final code = withTlsAsset(_emit(module, options), sdk, options.target);
   final bytes = switch (options.target.system) {
     .macos => _macosLibrary(
       code,

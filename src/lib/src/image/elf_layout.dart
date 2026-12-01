@@ -1,4 +1,4 @@
-import 'layout.dart' show align16;
+import 'layout.dart' show aligned;
 
 /// Where a part of a file is, and where it is loaded.
 final class ElfPart(final int offset, final int address, final int bytes) {
@@ -15,6 +15,7 @@ final class ElfPart(final int offset, final int address, final int bytes) {
 final class ElfLayout({
   /// The unit of memory protection.
   required final int pageBytes,
+  final int alignment = 16,
   required final int stubBytes,
   required final int headerBytes,
 
@@ -45,8 +46,8 @@ final class ElfLayout({
   Map<String, ElfPart> _place() {
     final result = <String, ElfPart>{};
     var offset = headerBytes, segment = 0;
-    void part(String name, int bytes) {
-      offset = align16(offset);
+    void part(String name, int bytes, [int boundary = 16]) {
+      offset = aligned(offset, boundary);
       result[name] = ElfPart(offset, offset + segment * pageBytes, bytes);
       offset += bytes;
     }
@@ -54,14 +55,14 @@ final class ElfLayout({
     tables.forEach(part);
     part('constants', constantBytes);
     segment++;
-    part('text', codeBytes);
+    part('text', codeBytes, alignment);
     part('stubs', importCount * stubBytes);
     segment++;
     part('dynamic', dynamicBytes);
     part('slots', importCount * 8);
-    part('constObjects', constObjectBytes);
+    part('constObjects', constObjectBytes, alignment);
     segment++;
-    part('data', dataBytes);
+    part('data', dataBytes, alignment);
     return result;
   }
 

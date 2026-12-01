@@ -140,6 +140,72 @@ Future<void> _used(
 }
 
 void main() {
+  test('C can use embedded TLS in every library format', () async {
+    final directory = _sources({
+      'lib.dart': '''
+        import 'dart:ffi';
+        import 'dart:io';
+        import 'package:dartc/interop.dart';
+        @Export<Int32 Function()>()
+        int readKey() {
+          final context = SecurityContext()..usePrivateKey('key.pem', password: 'pw');
+          try {
+            context.usePrivateKey('key.pem', password: 'wrong');
+            return 0;
+          } on ArgumentError {
+            return 1;
+          }
+        }
+      ''',
+      'main.c':
+          '#include "lib.h"\nint main(void) { return readKey() == 1 ? 0 : 1; }',
+    });
+    final key = Process.runSync('openssl', [
+      'genpkey',
+      '-algorithm',
+      'EC',
+      '-pkeyopt',
+      'ec_paramgen_curve:P-256',
+      '-aes-256-cbc',
+      '-pass',
+      'pass:pw',
+      '-out',
+      'key.pem',
+    ], workingDirectory: directory.path);
+    expect(key.exitCode, 0, reason: '${key.stderr}');
+    for (final host in Host.all) {
+      for (final kind in LibraryKind.values) {
+        final suffix = switch (kind) {
+          .object => 'o',
+          .static => 'a',
+          .shared => host.isLinux ? 'so' : 'dylib',
+        };
+        final lib = '${directory.path}/lib.$suffix';
+        final made = await compileLibrary(
+          '${directory.path}/lib.dart',
+          kind,
+          name: lib,
+          options: CompileOptions(target: host.target, tlsProvider: .boringSsl),
+        );
+        writeOutput(made.bytes, lib, isExecutable: false);
+        File('${directory.path}/lib.h').writeAsStringSync(made.header);
+        final built = host.compileC([
+          'main.c',
+          lib,
+          '-o',
+          'main',
+          if (host.isLinux) ...['-lm', '-Wl,-rpath,\$ORIGIN'],
+        ], directory.path);
+        expect(built.exitCode, 0, reason: '${built.stderr}');
+        final run = await host.run(
+          '${directory.path}/main',
+          place: directory.path,
+        );
+        expect(run.code, 0, reason: '${host.target} $kind\n${run.errors}');
+      }
+    }
+  });
+
   for (final kind in LibraryKind.values) {
     for (final collectsAlways in [false, true]) {
       for (final host in Host.all) {

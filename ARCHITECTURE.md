@@ -198,12 +198,13 @@ LIR 解释器会检查这些条件，违反就报内部错误，用来抓 loweri
 | 子进程和信号 | `posix_spawn` 启动。Linux 按子进程的 `PATH` 和工作目录查找，`ENOEXEC` 时交给 shell。macOS 用 `posix_spawnp` 查找不带目录的程序。标准输入经事件循环分段写入。退出由 macOS 的 kqueue、Linux 的 pidfd 通知。分离的进程关闭无关描述符，退出后也会回收，父进程可自行退出。信号使用系统编号，监听失败或取消时恢复监听前的状态 |
 | 监视文件 | 复用官方的 `_WatchedPath` 和事件换算，每个订阅按自己的掩码筛选事件。Linux 用 inotify，文件由事件循环等。同一路径的监视合并内核掩码，首次注册失败就关闭描述符。macOS 用 FSEvents，流放在主线程的 run loop 上，有监视时由一个 20 毫秒的定时器驱动。路径解析或流启动失败会报告错误并清理本次注册的资源。根目录的事件保留完整路径 |
 | 网络 | 官方的 `_NativeSocket` 和其上的 `Socket`、`HttpServer`、`HttpClient`、`WebSocket` 不变，只换掉原生函数和它与事件处理器之间的端口：BSD socket 不阻塞，由事件循环用 `poll` 等。每次主机名查询由独立的 pthread 调用系统的 `getaddrinfo`，按系统顺序把地址和最终状态发给事件循环监听的 Unix 数据报套接字。工作线程只访问它拥有的 C 数据；isolate 提前退出时关闭接收端。读到或写不完时才再等，像官方边沿触发那样；没有销毁的 socket 让程序继续，和官方一样。在同一处监听要 `shared`，官方的这条规则也照做 |
-| TLS | 官方 `_RawSecureSocket` 的四个缓冲区共用一个内存 BIO 引擎。Linux 加载 OpenSSL 3，macOS 加载系统 LibreSSL 并用 SecTrust 检查证书链、主机名及钥匙串信任设置。收到对端证书后，BIO 中的握手字节要等证书验证或 `onBadCertificate` 通过才能发出。TLS 1.2 客户端显式允许重新协商时，每张对端证书都必须与第一次握手相同。TLS 的协议版本、ALPN、私钥解密和客户端 CA 名单交给所选库。密钥日志只来自实际握手。Linux 使用原生回调，macOS 系统库能给出 TLS 1.2 的 `CLIENT_RANDOM`。明文读写受 socket 背压约束 |
+| TLS | 官方 `_RawSecureSocket` 的四个缓冲区共用一个内存 BIO 引擎。默认用目标系统加载器打开 Linux OpenSSL 3 或 macOS LibreSSL；选择 `--tls-provider=boringssl` 会在程序中嵌入 BoringSSL。两种实现都在 macOS 使用 SecTrust 检查证书链、主机名及钥匙串信任设置。收到对端证书后，BIO 中的握手字节要等证书验证或 `onBadCertificate` 通过才能发出。TLS 1.2 客户端显式允许重新协商时，每张对端证书都必须与第一次握手相同。TLS 的协议版本、ALPN、私钥解密和客户端 CA 名单交给所选库。密钥日志只来自实际握手。BoringSSL 和 Linux OpenSSL 使用原生回调，macOS 系统库能给出 TLS 1.2 的 `CLIENT_RANDOM`。明文读写受 socket 背压约束 |
 | 退出码 | 程序设过 `exitCode` 时，事件循环结束后用它退出 |
 | macOS 动态库 | 在加载命令和代码之间预留一个系统路径的长度，使打包工具可以改写动态库的安装名 |
 | 编译器分发 | 同版本 dartc 为每个宿主生成内置标准库的共享库。根包的 build hook 为运行调用者的平台登记库；编译用户程序的目标由编译选项决定。独立可执行文件、pub 命令和编译 API 使用相同的驱动。`tool/release.dart` 从 workspace 根包生成 `build/package` 和发布归档，发布清单只带调用原生库所需的依赖 |
 | 目标平台 | `native` 的 `Target`。传值规则、系统函数、文件格式按它选；`src/sdk/native/<库>/<系统>/` 里的补丁只给那个系统 |
-| Linux | 只依赖 libc 和 libm，不带符号版本；用到 TLS 时才打开系统的 `libssl.so.3` 和 `libcrypto.so.3`。`.linuxEntry` 调用 `__libc_start_main`。所有导入在启动时绑定，之后只读 |
+| Linux | 只依赖 libc 和 libm，不带符号版本；默认用到 TLS 时才打开系统的 `libssl.so.3` 和 `libcrypto.so.3`。`.linuxEntry` 调用 `__libc_start_main`。所有导入在启动时绑定，之后只读 |
+| 嵌入 TLS | SDK 中按目标交付经审核的固定版本机器码、数据和重定位。只有当可达的 SDK 绑定引用 BoringSSL 入口时，驱动才解压相应资产。映像写入器将代码、常量和可写数据分别放置，并解析符号及加数。对象和静态库保留系统链接所需重定位。Mach-O 按符号选择 libSystem 或 libc++，ELF 直接使用 libc 和 libm |
 | 函数的名字 | 默认不写，产物最小。`--symbols` 时，可执行文件和动态库给每个函数一个局部符号，名字和 `EmittedCode.functions` 的相同，分析器和调试器据此显示函数名。Mach-O 放在导出的符号之前；ELF 放在不加载的 `.symtab` 和 `.strtab` 里，后面跟着加载器的符号。目标文件和静态库里的局部名字以 `l` 开头，链接时丢掉 |
 | 构建 ID | 发码时取代码、常量、表、对象和重定位的 SHA-256 的前 16 字节（`EmittedCode.identify`），同一个程序每次相同，`--symbols` 也不改它。可执行文件和动态库里，ELF 写进 `.note.gnu.build-id`（自己一个 `PT_NOTE` 段），Mach-O 写进 `LC_UUID`，工具和程序看到的是同一个。程序用到 `NativeRuntime.buildId` 时另有一份常量 `.buildId`，运行时读它，给出小写十六进制，和官方 AOT 一样；解释器没有映像，给 `null`，和官方 JIT 一样。目标文件和静态库只有那份常量，最后链接出来的文件的 ID 由系统的链接器定 |
 | 函数为什么在程序里 | 要时才记，不记的时候什么都不多做（`translate/reasons.dart`）。排队的工作说明它定义哪个函数，做的时候新出现的函数算它要的；分派表的一项算第一个在那个类或它的父类上调用这个选择子的函数要的，并记下第一个创建那个类的函数；其余的按 `ProgramTranslator` 的哪一步加进来的说。`tool/size.dart` 用它说明每个函数为什么在，以及文件、各部分和各个函数、类、库的字节 |

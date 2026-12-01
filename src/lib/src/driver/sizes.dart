@@ -7,6 +7,7 @@ import 'package:dartc_compiler/source.dart';
 import 'package:dartc_compiler/translate.dart';
 
 import 'compile.dart';
+import 'tls_asset.dart';
 
 /// One step of why a function is part of a program: `name` is there because
 /// of `how`, which happened in the next step if there is one. `createdBy`
@@ -62,7 +63,7 @@ Future<ProgramSizes> measureSizes(
     enabled: options.optimizations,
   );
   late Map<HirFunction, String> symbols;
-  final code = emitCode(
+  final emitted = emitCode(
     lowerProgram(
       module,
       system: options.target.system,
@@ -73,6 +74,7 @@ Future<ProgramSizes> measureSizes(
     target: options.target,
     entry: entrySymbol,
   );
+  final code = withTlsAsset(emitted, sdk, options.target);
   final file = linkProgram(code, path, options);
   final parts = _partsOf(code);
   final rest = parts.values.fold(0, (sum, bytes) => sum + bytes);

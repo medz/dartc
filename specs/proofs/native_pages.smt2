@@ -1,0 +1,11 @@
+; Page-relative ARM64 references resolved inside the native TLS asset.
+(set-logic QF_LIA)
+(declare-const pages Int)
+(declare-const source Int)
+(declare-const target Int)
+(define-fun base () Int (* 4096 pages))
+(define-fun delta ((s Int) (t Int)) Int (- (div t 4096) (div s 4096)))
+(assert (or (distinct (delta source target)
+                      (delta (+ source base) (+ target base)))
+            (distinct (mod target 4096) (mod (+ target base) 4096))))
+(check-sat)
