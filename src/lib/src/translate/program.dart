@@ -51,9 +51,10 @@ final class ProgramTranslator(
 
   /// Where to record why functions are part of the program, if anywhere.
   final Reasons? reasons,
-}) implements ProgramScope {
+}) with TypeValues {
   SourceUnit get _unit => program.main.units.first;
-  LibraryElement get _core =>
+  @override
+  LibraryElement get core =>
       program.main.element.typeProvider.objectElement.library;
   late final _declarations = Declarations([
     ...program.libraries,
@@ -61,20 +62,22 @@ final class ProgramTranslator(
   ]);
   late final _classes = ClassTable(_declarations);
   late final _dispatch = DispatchBuilder(this, _declarations, _unit);
-  late final ConstantTable _constants = ConstantTable(
+  @override
+  late final ConstantTable constants = ConstantTable(
     _declarations,
     _classes,
-    _core,
+    core,
     boxElement,
     (uri) => _links.library(uri),
     (object) => _objects.constant(object),
-    (types) => _types.list(types),
+    (types) => typeTable.list(types),
     typeObject,
     (class_) => _dispatch.instantiate(_work.creates(class_)),
   );
 
-  late final TypeTable _types = TypeTable(this, _classes, _constants);
-  late final _typeFunctions = TypeFunctions(this, _unit, _classes, _types);
+  @override
+  late final TypeTable typeTable = TypeTable(this, _classes, constants);
+  late final _typeFunctions = TypeFunctions(this, _unit, _classes, typeTable);
   late final _closures = ClosureTable(
     this,
     _unit,
@@ -85,8 +88,8 @@ final class ProgramTranslator(
   late final _tests = TestTable(_classes);
   late final _applications = ApplyTable(this, _unit);
   late final _forwarders = ForwarderTable(this, _declarations, _unit);
-  late final _links = RuntimeLinks(program, _core, createdClass, _constants);
-  late final _globals = GlobalTable(this, _declarations, _constants, schedule);
+  late final _links = RuntimeLinks(program, core, createdClass, constants);
+  late final _globals = GlobalTable(this, _declarations, constants, schedule);
   late final _functions = FunctionTable(this, _declarations);
   late final _work = Worklist.of(reasons, () => _functionSources);
   final _captures = <AstNode, Captures>{};
@@ -226,7 +229,7 @@ final class ProgramTranslator(
   /// Adds what the functions found so far need of the runtime.
   void _addRuntime() {
     if (_closures.closures.isNotEmpty) createdClass(_functionClass);
-    _needs.addInstanceTests(_functions.contains, _values.sealedTypes);
+    _needs.addInstanceTests(_functions.contains, sealedTypes);
     _needs.update(_allFunctions, _functions.contains);
   }
 
@@ -274,7 +277,7 @@ final class ProgramTranslator(
           : element] !=
       null;
 
-  late final _objects = FunctionObjects(_closures, _types, _declares);
+  late final _objects = FunctionObjects(_closures, typeTable, _declares);
 
   @override
   HirConstObject? functionObject(
@@ -296,10 +299,10 @@ final class ProgramTranslator(
   ClassElement runtimeClass(String name) => _links.heapClass(name);
 
   @override
-  ClassElement get functionClass => _core.getClass('Function')!;
+  ClassElement get functionClass => core.getClass('Function')!;
 
   /// The class of objects that are functions.
-  ClassElement get _functionClass => _core.getClass('_Closure')!;
+  ClassElement get _functionClass => core.getClass('_Closure')!;
 
   @override
   void addCallbacks() => _needs.addCallbacks();
@@ -320,58 +323,13 @@ final class ProgramTranslator(
   late final DeferredTable deferred = DeferredTable(this, _unit);
 
   @override
-  ClassElement get futureClass => _core.typeProvider.futureElement;
+  ClassElement get futureClass => core.typeProvider.futureElement;
 
   @override
   FunctionType runtimeFunctionType(String name) => _links.functionType(name);
 
   @override
-  ClassElement get recordClass => _core.getClass('_Record')!;
-
-  late final _values = TypeValues(this, _types, _constants, _core);
-
-  @override
-  HirValue record(
-    FunctionBuilder builder,
-    List<String> names,
-    List<HirValue> values,
-  ) => _values.record(builder, names, values);
-
-  @override
-  HirInstruction names(List<String> names) => _values.names(names);
-
-  @override
-  HirValue? typeValue(FunctionBuilder builder, DartType type) =>
-      _values.value(builder, type);
-
-  @override
-  HirConstObject? typeObject(DartType type) => _values.object(type);
-
-  @override
-  HirValue? tearOffType(
-    FunctionBuilder builder,
-    ExecutableElement element, {
-    FunctionType? asType,
-    bool instanceMethod = false,
-    Set<FormalParameterElement> unchecked = const {},
-  }) => _values.tearOffType(
-    builder,
-    element,
-    asType: asType,
-    instanceMethod: instanceMethod,
-    unchecked: unchecked,
-  );
-
-  @override
-  HirValue? typeList(FunctionBuilder builder, List<DartType> types) =>
-      _values.typeList(builder, types);
-
-  @override
-  HirValue list(
-    FunctionBuilder builder,
-    DartType type,
-    List<HirValue> values,
-  ) => _values.list(builder, type, values);
+  ClassElement get recordClass => core.getClass('_Record')!;
 
   @override
   HirField? argumentsOf(Level level) => _classes.argumentsOf(level);
@@ -448,10 +406,10 @@ final class ProgramTranslator(
 
   @override
   HirFunction dynamicNull(HirSelector selector) =>
-      _dynamics.forNull(selector, _core.getClass('Null')!);
+      _dynamics.forNull(selector, core.getClass('Null')!);
 
   @override
-  HirInstruction text(String value) => HirStatic(_constants.text(value));
+  HirInstruction text(String value) => HirStatic(constants.text(value));
 
   @override
   void schedule(HirFunction function, void Function() work) =>
@@ -461,16 +419,16 @@ final class ProgramTranslator(
   HirClass boxClass(HirType type) => createdClass(boxElement(type));
 
   @override
-  ClassElement boxElement(HirType type) => _core.getClass(boxName(type))!;
+  ClassElement boxElement(HirType type) => core.getClass(boxName(type))!;
 
   @override
-  HirConstObject boxOf(Object value) => _constants.box(value);
+  HirConstObject boxOf(Object value) => constants.box(value);
 
   @override
   HirInstruction get trace => _links.trace;
 
   @override
-  HirTypeTest get errorTest => _tests.extendsOf(_core.getClass('Error')!);
+  HirTypeTest get errorTest => _tests.extendsOf(core.getClass('Error')!);
 
   @override
   TestTable get tests => _tests;
@@ -506,11 +464,11 @@ final class ProgramTranslator(
 
   @override
   HirInstruction? constantOf(HirType? type, DartObject? object) =>
-      _constants.of(type, object)?.instruction;
+      constants.of(type, object)?.instruction;
 
   @override
   HirInstruction defaultOf(FormalParameterElement parameter) =>
-      _constants.defaultOf(parameter);
+      constants.defaultOf(parameter);
 
   @override
   HirFunction memberOf(Level level, ExecutableElement element) =>
