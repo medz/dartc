@@ -45,9 +45,13 @@ HirFunction _exiting(HirValue Function(HirBlock block) build) {
   return HirFunction('main', const [])..define([block]);
 }
 
-HirModule _optimized(HirModule module, int? expected) {
+HirModule _optimized(
+  HirModule module,
+  int? expected, {
+  Set<Optimization> enabled = const {...Optimization.values},
+}) {
   expect(HirInterpreter(module).run(), expected);
-  final result = optimizeProgram(module);
+  final result = optimizeProgram(module, enabled: enabled);
   verifyHir(result);
   expect(HirInterpreter(result).run(), expected);
   return result;
@@ -145,10 +149,6 @@ void main() {
     test('fields may change through other names and calls', () {
       final change = _function('change', [.reference], null, (block, p) {
         block.add(HirStore(_x, p.single, block.add(HirConst(9))));
-        // It is not small.
-        for (var i = 0; i < 20; i++) {
-          block.add(HirMachine(.steadyTime, const []));
-        }
         return null;
       });
       final main = _exiting((block) {
@@ -162,7 +162,13 @@ void main() {
         final sum = block.add(HirIntBinary(.add, before, after));
         return block.add(HirIntBinary(.add, sum, fixed));
       });
-      final text = _main(_optimized(_module(main, others: [change]), 62));
+      final text = _main(
+        _optimized(
+          _module(main, others: [change]),
+          62,
+          enabled: {...Optimization.values}..remove(Optimization.inline),
+        ),
+      );
       expect(text, contains('.x\n'));
       expect(text, isNot(contains('.fixed\n')));
     });

@@ -38,13 +38,20 @@ Iterable<HirFunction> _targets(HirFunction function) =>
         .whereType<HirFunction>();
 
 /// How much a function does, and the parameters that it branches on.
-typedef _Shape = ({int size, bool hasCalls, List<int> tested});
+typedef _Shape = ({
+  int size,
+  bool hasCalls,
+  List<int> tested,
+  List<int> fields,
+  HirClass? made,
+});
 
 /// Replaces calls where only one function can be called, and small functions.
 final class Calls(
   final HirModule _module, {
   required final bool devirtualizes,
   required final bool inlinesSmall,
+  required final bool exposesFields,
   @override required final bool decidesTypes,
 }) implements CallPolicy {
   /// The largest functions whose bodies replace calls, and the most functions
@@ -124,17 +131,31 @@ final class Calls(
     HirFunction callee,
     List<HirFunction> around,
     bool Function(int parameter) isKnown,
-  ) {
-    if (!inlinesSmall || around.length > _depth) return false;
+    bool Function(int parameter) isFresh, {
+    required bool cold,
+  }) {
+    if (!inlinesSmall || around.length > _depth || cold && !exposesFields) {
+      return false;
+    }
     if (around.contains(callee) || _special.contains(callee)) return false;
-    final (:size, :hasCalls, :tested) = _shapeOf(callee);
+    final (:size, :hasCalls, :tested, :fields, made: _) = _shapeOf(callee);
     // Functions without checks of the stack may have no calls of others.
     if (hasCalls && callee.checksStack && !around.first.checksStack) {
       return false;
     }
-    if (size <= _small) return true;
-    return size <= _simpler && tested.any(isKnown);
+    if (cold) {
+      return exposesFields &&
+          !hasCalls &&
+          size <= _small &&
+          fields.any(isFresh);
+    }
+    if (size <= _small || size <= _simpler && tested.any(isKnown)) return true;
+    return exposesFields && fields.any(isFresh);
   }
+
+  @override
+  HirClass? resultClassOf(HirFunction callee) =>
+      exposesFields && devirtualizes ? _shapeOf(callee).made : null;
 
   final _shapes = <HirFunction, _Shape>{};
 
@@ -142,7 +163,13 @@ final class Calls(
     final known = _shapes[function];
     if (known != null) return known;
     // Calls around of it tell nothing.
-    _shapes[function] = (size: 1 << 20, hasCalls: true, tested: const []);
+    _shapes[function] = (
+      size: 1 << 20,
+      hasCalls: true,
+      tested: const [],
+      fields: const [],
+      made: null,
+    );
     return _shapes[function] = _measure(function);
   }
 
@@ -153,24 +180,62 @@ final class Calls(
     const tooMuch = 1 << 20;
     final cold = coldBlocks(function.blocks);
     var size = 0;
+    final fields = <HirValue, int>{
+      for (final p in function.entry.parameters) p: 0,
+    };
+    final results = <HirClass?>{};
     for (final block in function.blocks) {
+      if (block.terminator case HirReturn(:final value)
+          when exposesFields && function.result == .reference) {
+        results.add(switch (value) {
+          HirNew(:final target) || HirNewArray(:final target) => target,
+          HirRefine(:final classes) when classes.length == 1 => classes.single,
+          _ => null,
+        });
+      }
+      final hot = !cold.contains(block);
       var own = block.terminator is HirJump ? 0 : 1;
       if (block.terminator case HirInvoke(:final call)) own += _costOf(call);
       for (final instruction in block.instructions) {
+        if (instruction case HirLoad(:final object) || HirStore(:final object)
+            when exposesFields && hot && fields.containsKey(object)) {
+          fields[object] = fields[object]! + 1;
+        }
         own += _needsFrame(instruction) ? tooMuch : _costOf(instruction);
       }
       // What leads to throws is not worth calls, and takes only space.
-      size += cold.contains(block) ? (own + 2) ~/ 3 : own;
+      size += hot ? own : (own + 2) ~/ 3;
     }
+    final made = results.length == 1 ? results.single : null;
+    final tested = _testedValues(function);
+    final testedFields = {
+      for (final op in tested.whereType<HirLoad>()) op.object,
+    };
+    final parameters = function.entry.parameters.indexed;
     return (
       size: size,
       hasCalls: callsOf(function).isNotEmpty,
-      tested: _testedBy(function),
+      tested: [
+        for (final (i, p) in parameters)
+          if (tested.contains(p)) i,
+      ],
+      made: made,
+      // Field access and allocation disappear for a local object. A test of
+      // its field also has the same budget as a test of a direct argument.
+      fields: [
+        for (final (i, p) in parameters)
+          if (fields[p]! > 0 &&
+              size - fields[p]! - _allocationCost <=
+                  (made != null || testedFields.contains(p)
+                      ? _simpler
+                      : _small))
+            i,
+      ],
     );
   }
 
-  /// The parameters of [function] whose values or classes it branches on.
-  List<int> _testedBy(HirFunction function) {
+  /// The values of [function] whose values or classes it branches on.
+  Set<HirValue> _testedValues(HirFunction function) {
     final tested = <HirValue>{};
     for (final block in function.blocks) {
       for (final instruction in block.instructions) {
@@ -178,7 +243,8 @@ final class Calls(
           case HirIsInstance() || HirHasClass() || HirVirtualCall():
             tested.add(instruction.inputs.first);
           case HirCall(:final HirFunction target, :final arguments):
-            final (:size, hasCalls: _, tested: inner) = _shapeOf(target);
+            final (:size, tested: inner, fields: _, hasCalls: _, made: _) =
+                _shapeOf(target);
             if (size > _simpler) continue;
             tested.addAll(inner.map((i) => arguments[i]));
           default:
@@ -189,18 +255,17 @@ final class Calls(
         tested.add(condition);
       }
     }
-    return [
-      for (final (i, parameter) in function.entry.parameters.indexed)
-        if (tested.contains(parameter)) i,
-    ];
+    return tested;
   }
+
+  static const _allocationCost = 2;
 
   static int _costOf(HirInstruction instruction) => switch (instruction) {
     HirConst() || HirNull() || HirStatic() || HirClassNumber() => 0,
     HirRefine() => 0,
     HirCall(:final arguments) => 1 + arguments.length ~/ 2,
     HirVirtualCall() => 3,
-    HirNew() || HirNewArray() || HirBox() => 2,
+    HirNew() || HirNewArray() || HirBox() => _allocationCost,
     _ => 1,
   };
 

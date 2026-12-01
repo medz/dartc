@@ -11,4 +11,7 @@ enum Optimization() {
 
   /// Constants, repeated loads and jumps are simplified after lowering.
   foldLir,
+
+  /// Fields of objects whose identity stays in their function become locals.
+  scalarReplace,
 }

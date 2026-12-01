@@ -100,10 +100,17 @@ HirCalling _copyCallingOnly(
 HirTerminator copyTerminator(
   HirTerminator given,
   HirValue Function(HirValue value) of,
-  HirBlock Function(HirBlock block) to,
-) {
-  HirEdge edge(HirEdge edge) =>
-      HirEdge(to(edge.target), edge.arguments.map(of));
+  HirBlock Function(HirBlock block) to, {
+  Iterable<HirValue> Function(HirEdge edge)? trailing,
+}) {
+  HirEdge edge(HirEdge edge) {
+    final arguments = edge.arguments.map(of);
+    return HirEdge(
+      to(edge.target),
+      trailing == null ? arguments : arguments.followedBy(trailing(edge)),
+    );
+  }
+
   return switch (given) {
     HirJump(edge: final target) => HirJump(edge(target)),
     HirBranch(:final condition, :final ifTrue, :final ifFalse) => HirBranch(
