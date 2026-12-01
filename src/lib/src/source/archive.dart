@@ -15,7 +15,7 @@ final class SdkArchive(
   final String _bytes, [
   final SdkFiles _assets = const {},
 ]) {
-  /// Packs the SDKs in target order. A one-byte string holds DEFLATE's bytes.
+  /// Packs the SDKs in selection order. A one-byte string holds DEFLATE's bytes.
   static String pack(List<SdkSources> targets) {
     final paths = {for (final sdk in targets) ...sdk.files.keys};
     final data = [
@@ -30,7 +30,8 @@ final class SdkArchive(
     );
   }
 
-  /// A shared text, or each version as a change to an earlier one.
+  /// A shared text, or each version as a change to an earlier one. The common
+  /// ends never overlap, so replacing their middle preserves all UTF-16 units.
   static Object _file(List<String?> versions) {
     final first = versions.first;
     if (first != null && versions.every((text) => text == first)) return first;
