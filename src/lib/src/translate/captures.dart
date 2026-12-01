@@ -17,14 +17,18 @@ final class Captures._(
   factory of(AstNode declaration) {
     final visitor = _Captures();
     declaration.accept(visitor);
-    final used = {
-      for (final MapEntry(:key, :value) in visitor.captured.entries)
-        // What is left in the middle has its own variables.
-        if (key is! FunctionBody) ...value,
-    };
+    // A delayed initializer has no resolved function body of its own.
+    late final assigned = assignedIn(declaration);
     return Captures._(visitor.captured, {
-      for (final variable in assignedIn(declaration))
-        if (!variable.isLate && used.contains(variable)) variable,
+      for (final MapEntry(:key, :value) in visitor.captured.entries)
+        if (key is! FunctionBody)
+          for (final variable in value)
+            if (variable is VariableElement &&
+                !variable.isLate &&
+                (key is FunctionExpression
+                    ? key.body.isPotentiallyMutatedInScope(variable)
+                    : assigned.contains(variable)))
+              variable,
     });
   }
 
@@ -39,7 +43,7 @@ final class _Captures() extends RecursiveAstVisitor<void> {
   final captured = <AstNode, Set<Element>>{};
 
   /// The closures around, and where each element is declared among them.
-  final _closures = <AstNode>[];
+  final _closures = <Set<Element>>[];
   final _depths = <Element, int>{};
 
   void _declare(Element? element) {
@@ -50,11 +54,11 @@ final class _Captures() extends RecursiveAstVisitor<void> {
   }
 
   void _use(Element? element) {
-    if (element == null) return;
+    if (element == null || _closures.isEmpty) return;
     final variable = variableOf(element), depth = _depths[variable];
     if (depth == null) return;
-    for (final closure in _closures.skip(depth)) {
-      captured[closure]!.add(variable);
+    for (var i = depth; i < _closures.length; i++) {
+      _closures[i].add(variable);
     }
   }
 
@@ -81,8 +85,7 @@ final class _Captures() extends RecursiveAstVisitor<void> {
       node.isAsynchronous || node.isGenerator ? _within(node, visit) : visit();
 
   void _within(AstNode closure, void Function() visit) {
-    captured[closure] = {};
-    _closures.add(closure);
+    _closures.add(captured[closure] = {});
     visit();
     _closures.removeLast();
   }
