@@ -83,6 +83,9 @@ final class Analysis(final String _root, final SdkSources _sdk) {
       optionsFile: options,
       declaredVariables: _sdk.environment,
       nativeTarget: true,
+      configureAnalysisOptionsBuilder: ({required analysisOptionsBuilder}) {
+        analysisOptionsBuilder.sdkWarnings = false;
+      },
     );
   }
 

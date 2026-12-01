@@ -229,7 +229,7 @@ LIR 解释器会检查这些条件，违反就报内部错误，用来抓 loweri
 | 接口类型的编号 | 每个接口声明首次进入运行时类型时，取得连续且固定的编号。先登记运行时使用的内建接口，再按编号遍历已发现的声明，直到所有超类型都有编号。类名和超类型链表存入按编号索引的只读引用数组 |
 | 泛型的检查 | 参数的类型含类的 `T` 时，由适配函数检查；结果里函数的参数含 `T` 时，由调用处检查 |
 | 运行时实现 | 用 Dart 写，走同一条流水线 |
-| 标准库 | `src/sdk/std` 保留原样的官方源码。检出省去 `readSdkFiles` 在所有原生目标上都排除的 JS、Web 和 Wasm 文件。先合上官方给 VM 的补丁（`dart:developer` 除外，它会带来 `dart:io`；`dart:isolate` 也除外，它靠 VM 的端口），再合上 `src/sdk/native` 的补丁。`dart:collection` 和 `dart:_http` 只用官方的补丁。合并在内存里按文字替换声明，类补丁的 mixin 接在原有 mixin 之后。发布时预合并每种目标与 TLS 提供方的组合，归档共享相同文件和不同文件的公共首尾。三个目标的 BoringSSL 原生资产按压缩字节分别嵌入，只在链接需要其入口的程序时展开。合并已消费的官方补丁只留在源码检出。编译时按照目标还原文件，并把本次声明的环境写入 `dart:core` |
+| 标准库 | `src/sdk/std` 保留原样的官方源码。解析 SDK 的 `dart:` 库时跳过 analyzer 的警告检查；其他库保留完整诊断，含位于 SDK 目录内的 `file:` 库。检出省去 `readSdkFiles` 在所有原生目标上都排除的 JS、Web 和 Wasm 文件。先合上官方给 VM 的补丁（`dart:developer` 除外，它会带来 `dart:io`；`dart:isolate` 也除外，它靠 VM 的端口），再合上 `src/sdk/native` 的补丁。`dart:collection` 和 `dart:_http` 只用官方的补丁。合并在内存里按文字替换声明，类补丁的 mixin 接在原有 mixin 之后。发布时预合并每种目标与 TLS 提供方的组合，归档共享相同文件和不同文件的公共首尾。三个目标的 BoringSSL 原生资产按压缩字节分别嵌入，只在链接需要其入口的程序时展开。合并已消费的官方补丁只留在源码检出。编译时按照目标还原文件，并把本次声明的环境写入 `dart:core` |
 | `UserTag` | 按标签名复用对象。达到 256 个（含 `Default`）后，创建新标签会抛出 `UnsupportedError`。公开常量 `UserTag.maxUserTags` 的值为 64。两者都与官方 Dart 3.14 一致 |
 | 运行时的库 | `src/lib/src/heap` 就是 `dart:_heap`。`machine.dart` 和 `objects.dart` 里的函数各是一条操作 |
 | 数组 | 有元素的类：头、一个字段、元素个数、元素。元素是引用或字节。由 `@pragma('dartc:elements')` 标出 |
