@@ -1,4 +1,5 @@
 import 'dart:_heap/objects.dart' show processData;
+import 'dart:_internal' show programFile;
 
 @Native<Int64 Function(Int32)>(symbol: 'sysconf')
 external int _systemNumber(int name);
@@ -29,7 +30,7 @@ class _Platform {
 
   @patch
   static _resolvedExecutable() {
-    final path = _programFile();
+    final path = programFile();
     if (path == null) return _executable();
     final bytes = FileSystemEntity._toUtf8Array(path);
     return _realPath(dataAddress(bytes), _buffer) == 0
@@ -54,7 +55,7 @@ class _Platform {
 
   @patch
   static Uri _script() {
-    final path = _programFile();
+    final path = programFile();
     if (path == null) return Uri();
     return Uri.file(File(path).absolute.path).normalizePath();
   }

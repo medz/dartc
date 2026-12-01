@@ -8,9 +8,6 @@ external int _environmentAddress();
 )
 external int _systemValue(int name, int buffer, int size, int set, int count);
 
-@Native<Int32 Function(Int64, Int64)>(symbol: '_NSGetExecutablePath')
-external int _programPath(int buffer, int size);
-
 const _systemName = 'macos', _processorsName = 58;
 
 /// What the system calls [name].
@@ -24,12 +21,6 @@ String _systemText(String name) {
 String _systemVersion() =>
     'Version ${_systemText('kern.osproductversion')} '
     '(Build ${_systemText('kern.osversion')})';
-
-/// Where the program is, if that is known.
-String? _programFile() {
-  store32(_buffer, _bufferBytes - 8);
-  return _programPath(_buffer + 8, _buffer) < 0 ? null : _textAt(_buffer + 8);
-}
 
 int _environmentStart() => load64(_environmentAddress());
 

@@ -14,15 +14,6 @@ String _systemVersion() {
   return '${name(system)} ${name(release)} ${name(version)}';
 }
 
-/// Where the program is, if that is known.
-String? _programFile() {
-  final link = FileSystemEntity._toUtf8Array('/proc/self/exe');
-  final length = _readLink(dataAddress(link), _buffer, _bufferBytes);
-  return length < 0
-      ? null
-      : utf8.decode(_bytesAt(_buffer, length), allowMalformed: true);
-}
-
 int _environmentStart() {
   final name = FileSystemEntity._toUtf8Array('environ');
   return load64(_symbolAddress(0, dataAddress(name)));

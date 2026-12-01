@@ -266,3 +266,34 @@ void main() async {
 }
 ''',
 };
+
+/// A standalone AOT image has no package configuration or source loader.
+const packageUriProgram = r'''
+import 'dart:io';
+import 'dart:isolate';
+
+Future<void> main() async {
+  print((Isolate.packageConfigSync, await Isolate.packageConfig));
+  for (final text in ['package:foo/foo.dart', 'file:///foo', 'relative.dart']) {
+    final uri = Uri.parse(text);
+    final resolved = await Isolate.resolvePackageUri(uri);
+    print((Isolate.resolvePackageUriSync(uri), resolved, identical(resolved, uri)));
+  }
+  final child = Uri.parse('missing-child.dart');
+  final target = Platform.script.resolveUri(child).toString();
+  for (final start in [
+    () => Isolate.spawnUri(child, [], null),
+    () => Isolate.spawnUri(child, [], null, environment: {}),
+    () => Isolate.spawnUri(child, [], null, packageConfig: child, automaticPackageResolution: true),
+  ]) {
+    final result = start();
+    try {
+      await result;
+    } on IsolateSpawnException catch (error) {
+      print((error.runtimeType, error.message.contains(target)));
+    } catch (error) {
+      print(error);
+    }
+  }
+}
+''';

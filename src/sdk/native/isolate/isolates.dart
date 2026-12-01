@@ -1,4 +1,5 @@
 // What a program knows of isolates.
+import 'dart:_internal' show programFile;
 
 @patch
 final class Isolate {
@@ -24,18 +25,18 @@ final class Isolate {
       : _nameOf((controlPort as _SendPortImpl)._inbox);
 
   @patch
-  static Future<Uri?> get packageConfig => throw _unsupported('packageConfig');
+  static Future<Uri?> get packageConfig => Future.value(packageConfigSync);
 
   @patch
-  static Uri? get packageConfigSync => throw _unsupported('packageConfig');
+  static Uri? get packageConfigSync => null;
 
   @patch
   static Future<Uri?> resolvePackageUri(Uri packageUri) =>
-      throw _unsupported('resolvePackageUri');
+      Future.value(resolvePackageUriSync(packageUri));
 
   @patch
   static Uri? resolvePackageUriSync(Uri packageUri) =>
-      throw _unsupported('resolvePackageUriSync');
+      packageUri.isScheme('package') ? null : packageUri;
 
   @patch
   static Future<Isolate> spawn<T>(
@@ -78,7 +79,25 @@ final class Isolate {
     Uri? packageConfig,
     bool automaticPackageResolution = false,
     String? debugName,
-  }) => throw _unsupported('spawnUri');
+  }) async {
+    if (environment != null) throw UnimplementedError('environment');
+    if (automaticPackageResolution &&
+        (packageRoot != null || packageConfig != null)) {
+      final option = packageRoot != null ? 'packageRoot' : 'packageConfig';
+      throw ArgumentError(
+        'Cannot simultaneously request automaticPackageResolution and specify a $option.',
+      );
+    }
+    if (packageRoot != null && packageConfig != null) {
+      throw ArgumentError(
+        'Cannot simultaneously specify a packageRoot and a packageConfig.',
+      );
+    }
+    final target = Uri.file(programFile() ?? '').resolveUri(uri);
+    throw _unableToSpawn(
+      'dartc cannot start an isolate from the external URI $target.',
+    );
+  }
 
   @patch
   void _pause(Capability resumeCapability) => _sendControl(controlPort, [
@@ -149,6 +168,3 @@ final class Isolate {
     _terminate('Isolate.exit');
   }
 }
-
-UnsupportedError _unsupported(String what) =>
-    UnsupportedError('Isolate.$what is not supported yet.');
