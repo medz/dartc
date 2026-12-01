@@ -240,3 +240,62 @@ Object? kept;
 class Big2 implements Finalizable {}
 extension<T> on T { R let<R>(R Function(T) f) => f(this); }
 ''';
+
+/// A listener's address can cross isolates. Only its owner handles the event.
+const isolateCallbacksDart = r'''
+import 'dart:ffi';
+import 'dart:isolate';
+
+typedef Number = Int32 Function(Int32);
+typedef Event = Void Function(Int32);
+int offset = 0;
+int next(int n) => n + offset;
+
+void child((int, SendPort) message) {
+  final (id, parent) = message;
+  offset = id + 1;
+  final fixed = Pointer.fromFunction<Number>(next, -1);
+  final local = NativeCallable<Number>.isolateLocal(
+      (int n) => fixed.asFunction<int Function(int)>()(n) + id,
+      exceptionalReturn: -1);
+  final value = local.nativeFunction.asFunction<int Function(int)>()(1);
+  local.close();
+  var closedDeliveries = 0;
+  final closed = NativeCallable<Event>.listener((int _) => closedDeliveries++);
+  closed.nativeFunction.asFunction<void Function(int)>()(0);
+  closed.close();
+  late final NativeCallable<Event> listener;
+  listener = NativeCallable<Event>.listener((int token) {
+    listener.close();
+    parent.send([id, value, next(token) + closedDeliveries]);
+  });
+  parent.send([id, listener.nativeFunction.address]);
+}
+
+Future<void> main() async {
+  const count = 3;
+  final port = ReceivePort();
+  final addresses = <int, int>{};
+  final results = <int, List<int>>{};
+  for (var i = 0; i < count; i++) {
+    await Isolate.spawn(child, (i, port.sendPort), onError: port.sendPort);
+  }
+  await for (final message in port) {
+    if (message case [int id, int address]) {
+      addresses[id] = address;
+      if (addresses.length == count) {
+        for (var i = count - 1; i >= 0; i--) {
+          Pointer<NativeFunction<Event>>.fromAddress(addresses[i]!)
+              .asFunction<void Function(int)>()(i * 10);
+        }
+      }
+    } else if (message case [int id, int local, int received]) {
+      results[id] = [local, received];
+      if (results.length == count) port.close();
+    } else {
+      throw StateError(message.toString());
+    }
+  }
+  print([for (var i = 0; i < count; i++) results[i]]);
+}
+''';

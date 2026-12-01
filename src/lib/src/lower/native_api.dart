@@ -66,23 +66,15 @@ const _keySymbol = '.isolateKey';
 /// Such a word for the first isolate.
 const _firstIsolateSymbol = '.firstIsolate';
 
-/// Whether the thread that runs [block] has entered the first isolate.
-LirValue runsFirstIsolate(LirBlock block) {
+/// The isolate word for this thread, or a null pointer outside an isolate.
+LirValue currentIsolateWord(LirBlock block) {
   final key = block.add(Load(.i64, block.add(SymbolAddress(_keySymbol))));
-  final word = block.add(callSystem('pthread_getspecific', [key]));
-  final first = block.add(SymbolAddress(_firstIsolateSymbol));
-  return block.add(
-    Compare(
-      .eq,
-      block.add(Convert(.ptrToInt, word)),
-      block.add(Convert(.ptrToInt, first)),
-    ),
-  );
+  return block.add(callSystem('pthread_getspecific', [key]));
 }
 
 /// Prepares that key, if it was not, and that the thread runs the first
 /// isolate.
-const startApiSymbol = '.startApi';
+const startThreadSymbol = '.startIsolateThread';
 
 const _enterApi = '.enterApi';
 final _enterSignature = LirSignature([.ptr, .i64, .ptr]);
@@ -121,9 +113,13 @@ List<LirData> apiData() => [
     for (final name in apiNames) ...[...name.codeUnits, 0],
     0,
   ]),
+  LirData(_messageSymbol, _message.codeUnits),
+];
+
+/// Thread-local isolate identity shared by callbacks and the Dart API.
+List<LirData> isolateThreadData() => [
   LirData(_keySymbol, List.filled(16, 0), writable: true),
   LirData(_firstIsolateSymbol, List.filled(8, 0), writable: true),
-  LirData(_messageSymbol, _message.codeUnits),
   LirData(_keyMessageSymbol, _keyMessage.codeUnits),
 ];
 
@@ -131,13 +127,12 @@ LirTable apiTable() =>
     LirTable(apiTableSymbol, [for (final name in apiNames) '.$name']);
 
 /// The functions for the API, of which [api], of [signature], is done by the
-/// runtime. [hasIsolated] tells whether there is data of the first isolate.
+/// runtime.
 /// If [stackOf] is given, isolates check their stack, which a thread that
 /// enters one makes its own through it.
 List<LirFunction> apiFunctions(
   String api,
   LirSignature signature, {
-  required bool hasIsolated,
   SystemCalls? stackOf,
 }) => [
   for (final (i, name) in apiNames.indexed)
@@ -163,7 +158,6 @@ List<LirFunction> apiFunctions(
   }),
   // No thread owns an isolate as the official runtime has it.
   _isolateWork('.ownsIsolateWork', (code, key, words) => code.number(0)),
-  _start(hasIsolated: hasIsolated),
 ];
 
 const _takeStackSymbol = '.takeStack';
@@ -254,8 +248,11 @@ LirFunction _enter(String api, LirSignature signature) {
   );
 }
 
-/// The function at [startApiSymbol].
-LirFunction _start({required bool hasIsolated}) {
+/// The function at [startThreadSymbol].
+LirFunction startIsolateThread({
+  required bool hasIsolated,
+  required bool usesApi,
+}) {
   final code = Code();
   final key = code.add(SymbolAddress(_keySymbol));
   final made = code.load(.i64, key, 8);
@@ -268,7 +265,7 @@ LirFunction _start({required bool hasIsolated}) {
     });
     code.store(.i64, key, code.number(1), 8);
   });
-  storeHandleFinalizer(code);
+  if (usesApi) storeHandleFinalizer(code);
   final first = code.add(SymbolAddress(_firstIsolateSymbol));
   if (hasIsolated) {
     code.store(.ptr, first, code.add(SymbolAddress(isolateSymbol)));
@@ -276,7 +273,7 @@ LirFunction _start({required bool hasIsolated}) {
   code
     ..add(callSystem('pthread_setspecific', [_key(code), first]))
     ..block.end(Return());
-  return code.function(startApiSymbol, LirSignature([]));
+  return code.function(startThreadSymbol, LirSignature([]));
 }
 
 /// Says that the thread runs the isolate that [word] has, or none if that is

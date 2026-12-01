@@ -133,6 +133,10 @@ void main() {
       await _agrees(listeningDart, callbacksC);
     });
 
+    test('callbacks belong to the isolate that made them', () async {
+      await _agrees(isolateCallbacksDart, '');
+    });
+
     test('ports that C posts to, and native ports', () async {
       // Unmodifiable external data from C can be changed officially.
       await _agrees(

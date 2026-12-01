@@ -1,5 +1,6 @@
 import 'package:dartc_compiler/lir.dart';
 
+import 'callbacks.dart';
 import 'native_api.dart';
 import 'runtime.dart';
 import 'system.dart';
@@ -23,6 +24,7 @@ LirFunction isolateEntry(
   required bool checksStack,
   required SystemCalls system,
   bool setsIsolate = false,
+  bool hasCallbacks = false,
 }) {
   final entry = LirBlock([.ptr]), done = LirBlock([?signature.result]);
   final failed = LirBlock([.ref, .ref]);
@@ -31,6 +33,7 @@ LirFunction isolateEntry(
   if (setsIsolate) setIsolate(entry, start);
   final call = Call(spawned, signature, [entry.add(Convert(.ptrToInt, start))]);
   entry.end(Invoke(call, LirEdge(done), LirEdge(failed)));
+  if (hasCallbacks) endCallbackQueue(done);
   if (setsIsolate) setIsolate(done, null);
   final data = done.add(Load(.ptr, start));
   done

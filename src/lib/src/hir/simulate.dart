@@ -125,7 +125,8 @@ final class HirMachineState(final HirModule _module) {
       case .callBlock ||
           .callNative ||
           .callbacks ||
-          .callbackInfo ||
+          .registerCallback ||
+          .releaseCallback ||
           .takePosted ||
           .waitPosted ||
           .nativePorts ||

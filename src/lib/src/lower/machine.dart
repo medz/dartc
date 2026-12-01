@@ -58,7 +58,6 @@ final class MachineLowering(
     .classTable: classTableSymbol,
     .nativeFrame: nativeFrameSymbol,
     .callbacks: callbacksSymbol,
-    .callbackInfo: callbackInfoSymbol,
     .nativePorts: nativePortsSymbol,
     .postCObject: postCObjectSymbol,
     .postInteger: postIntegerSymbol,
@@ -142,7 +141,12 @@ final class MachineLowering(
         return symbol(lookupEntrySymbol);
       case .isolateEntry:
         return symbol(isolateEntrySymbol);
-      case .takePosted || .waitPosted || .callBlock || .callNative:
+      case .registerCallback ||
+          .releaseCallback ||
+          .takePosted ||
+          .waitPosted ||
+          .callBlock ||
+          .callNative:
         return _callC(block, op, arguments);
       case .mapMemory:
         return _map(block, arguments.single);
@@ -204,6 +208,13 @@ final class MachineLowering(
   /// Calls functions of C, or handles calls from there.
   LirValue? _callC(LirBlock block, HirMachineOp op, List<LirValue> arguments) {
     switch (op) {
+      case .registerCallback:
+        return block.add(
+          Call(registerCallbackSymbol, LirSignature([.i64], .i64), arguments),
+        );
+      case .releaseCallback:
+        block.add(Call(releaseCallbackSymbol, LirSignature([.i64]), arguments));
+        return null;
       case .takePosted:
         return block.add(Call(takePostedSymbol, LirSignature([], .i64), []));
       case .waitPosted:

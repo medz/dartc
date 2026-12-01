@@ -58,9 +58,10 @@ LirModule lowerProgram(
     for (final function in module.functions)
       FunctionLowering(function, symbols, layout, statics, machine).lower(),
   ];
+  final usesThread = machine.usesApi || module.callback != null;
   final exports = module.exports.isEmpty
       ? null
-      : _exports(module, symbols, calls, startsApi: machine.usesApi);
+      : _exports(module, symbols, calls, startsThread: usesThread);
   final functions = [
     ...bodies,
     ...layout.functions,
@@ -68,12 +69,7 @@ LirModule lowerProgram(
     if (machine.writesOutput) writeFunction(calls),
     if (machine.resolvesHosts) lookupEntry(system),
     if (module.callback case final callback?)
-      ...callbackFunctions(
-        symbols[callback]!,
-        signatureOf(callback),
-        calls,
-        usesApi: machine.usesApi,
-      ),
+      ...callbackFunctions(symbols[callback]!, signatureOf(callback), calls),
     if (machine.postsFromC) ...nativePortFunctions(calls),
     if (module.spawned case final spawned?)
       isolateEntry(
@@ -81,7 +77,8 @@ LirModule lowerProgram(
         signatureOf(spawned),
         checksStack: module.stackOverflow != null,
         system: calls,
-        setsIsolate: machine.usesApi,
+        setsIsolate: usesThread,
+        hasCallbacks: module.callback != null,
       ),
     if (exports == null)
       _startFunction(module, symbols, machine, calls)
@@ -95,7 +92,25 @@ LirModule lowerProgram(
     ...statics.objects,
   ];
   if (machine.usesApi) {
-    functions.addAll(_api(module, symbols, calls, data, objects));
+    final api = module.api!;
+    functions.addAll(
+      apiFunctions(
+        symbols[api]!,
+        signatureOf(api),
+        stackOf: module.stackOverflow == null ? null : calls,
+      ),
+    );
+  }
+  if (usesThread) {
+    data.addAll(isolateThreadData());
+    functions.add(
+      startIsolateThread(
+        hasIsolated:
+            data.any((data) => data.isolated) ||
+            objects.any((object) => object.isolated),
+        usesApi: machine.usesApi,
+      ),
+    );
   }
   if (module.spawned != null) {
     final (:template, :function) = isolateTemplate(data, objects);
@@ -110,25 +125,6 @@ LirModule lowerProgram(
     statics: objects,
     exports: exports?.names ?? const {},
     entries: _entries(machine),
-  );
-}
-
-/// The functions of the API of C.
-List<LirFunction> _api(
-  HirModule module,
-  Map<HirCallable, String> symbols,
-  SystemCalls calls,
-  List<LirData> data,
-  List<LirStatic> objects,
-) {
-  final api = module.api!;
-  return apiFunctions(
-    symbols[api]!,
-    signatureOf(api),
-    hasIsolated:
-        data.any((data) => data.isolated) ||
-        objects.any((object) => object.isolated),
-    stackOf: module.stackOverflow == null ? null : calls,
   );
 }
 
@@ -169,7 +165,6 @@ List<LirData> _data(
   ...statics.tables,
   if (machine.usesBuffer)
     LirData(bufferSymbol, List.filled(bufferBytes, 0), isolated: true),
-  if (module.callback != null || isLibrary) mainThread(),
   if (isLibrary) ...exportData(calls),
   ...calls.data,
   if (module.callback != null) ...[...callbackData(calls), callbackMessage],
@@ -188,7 +183,7 @@ List<LirData> _data(
   HirModule module,
   Map<HirCallable, String> symbols,
   SystemCalls system, {
-  required bool startsApi,
+  required bool startsThread,
 }) {
   ({String symbol, LirSignature signature})? find(HirFunction? function) =>
       function == null
@@ -203,7 +198,7 @@ List<LirData> _data(
     eventLoop: find(module.eventLoop),
     checksStack: module.stackOverflow != null,
     system: system,
-    startsApi: startsApi,
+    startsThread: startsThread,
   );
 }
 
@@ -226,8 +221,9 @@ LirFunction _startFunction(
       ..add(Store(.i64, place, count))
       ..add(Store(.ptr, place, address, offset: 8));
   }
-  if (module.callback != null) setMainThread(start);
-  if (machine.usesApi) start.add(Call(startApiSymbol, LirSignature([]), []));
+  if (module.callback != null || machine.usesApi) {
+    start.add(Call(startThreadSymbol, LirSignature([]), []));
+  }
   if (machine.writesOutput) ignoreBrokenPipes(start);
   if (module.stackOverflow != null) setStackLimit(start, system);
   final main = Call(symbols[module.main]!, signatureOf(module.main), const []);

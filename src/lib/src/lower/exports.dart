@@ -1,6 +1,5 @@
 import 'package:dartc_compiler/lir.dart';
 
-import 'callbacks.dart';
 import 'native_api.dart';
 import 'runtime.dart';
 import 'system.dart';
@@ -30,11 +29,11 @@ typedef Uncaught = ({String symbol, LirSignature signature});
   required ({String symbol, LirSignature signature})? eventLoop,
   required bool checksStack,
   required SystemCalls system,
-  bool startsApi = false,
+  bool startsThread = false,
 }) {
   final names = <String, String>{};
   final functions = [
-    _enter(system, checksStack: checksStack, startsApi: startsApi),
+    _enter(system, checksStack: checksStack, startsThread: startsThread),
     _leave(eventLoop, uncaught),
   ];
   for (final MapEntry(key: name, value: handler) in handlers.entries) {
@@ -94,7 +93,7 @@ List<LirBlock> _guard(
 LirFunction _enter(
   SystemCalls system, {
   required bool checksStack,
-  required bool startsApi,
+  required bool startsThread,
 }) {
   final entry = LirBlock(), first = LirBlock(), done = LirBlock();
   final mutex = entry.add(SymbolAddress(_lockSymbol));
@@ -105,9 +104,10 @@ LirFunction _enter(
   entry
     ..add(Store(.i64, place, entry.add(IntBinary(.add, depth, one))))
     ..end(Branch(depth, LirEdge(done), LirEdge(first)));
-  setMainThread(first);
   if (checksStack) setStackLimit(first, system);
-  if (startsApi) first.add(Call(startApiSymbol, LirSignature([]), const []));
+  if (startsThread) {
+    first.add(Call(startThreadSymbol, LirSignature([]), const []));
+  }
   first.end(Jump(LirEdge(done)));
   done.end(Return());
   return LirFunction(_enterSymbol, LirSignature([]), [entry, first, done]);

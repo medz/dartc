@@ -71,6 +71,7 @@ final systemFunctions = {
 
   'pthread_self': LirSignature([], .i64),
   'abort': LirSignature([]),
+  'calloc': LirSignature([.i64, .i64], .ptr),
   'malloc': LirSignature([.i64], .ptr),
   'free': LirSignature([.ptr]),
 
