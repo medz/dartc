@@ -1,14 +1,9 @@
-import 'dart:math' as math;
+import 'dart:_heap/objects.dart' show bitsFloat, floatBits, simd;
 
-// Values of several numbers, in plain Dart.
+// Each SIMD object stores 128 payload bits in two consecutive words.
+int _pair(int lo, int hi) => lo.toUnsigned(32) | hi << 32;
 
 final _single = Float32List(1);
-final _doubleBits = Float64List(2).buffer.asByteData();
-
-double _toSingle(double value) {
-  storeFloat32(_single, 0, value);
-  return loadFloat32(_single, 0);
-}
 
 int _bitsOfSingle(double value) {
   storeFloat32(_single, 0, value);
@@ -20,14 +15,12 @@ double _singleOfBits(int bits) {
   return loadFloat32(_single, 0);
 }
 
-const _singleSignBit = -0x80000000;
+final _allBits = _Int32x4._packed(-1, -1);
+final _noBits = _Int32x4._packed(0, 0);
+final _singleSign = _Int32x4._packed(0x8000000080000000, 0x8000000080000000);
+final _doubleSign = _Int32x4._packed(1 << 63, 1 << 63);
 
 int _signOfSingle(int bits) => bits >> 31 & 1;
-
-int _signOf(double value) {
-  _doubleBits.setFloat64(0, value);
-  return _doubleBits.getUint8(0) >> 7;
-}
 
 void _checkMask(int mask) {
   if (mask < 0 || mask > 255) throw RangeError.range(mask, 0, 255, 'mask');
@@ -58,8 +51,10 @@ class Float32x4 {
   factory Float32x4.zero() => _Float32x4._(0, 0, 0, 0);
 
   @patch
-  factory Float32x4.fromInt32x4Bits(Int32x4 x) =>
-      _Float32x4._(x.x, x.y, x.z, x.w);
+  factory Float32x4.fromInt32x4Bits(Int32x4 x) {
+    final bits = x as _Int32x4;
+    return _Float32x4._packed(bits._lo, bits._hi);
+  }
 
   @patch
   factory Float32x4.fromFloat64x2(Float64x2 xy) =>
@@ -68,60 +63,52 @@ class Float32x4 {
 
 @patch
 final class _Float32x4 {
-  // The signed 32-bit words that store the exact bits of each lane.
-  final int _xBits, _yBits, _zBits, _wBits;
-  _Float32x4._(this._xBits, this._yBits, this._zBits, this._wBits);
-
-  /// Each lane of this and [other] through [f], rounded.
-  Float32x4 _each(Float32x4 other, double Function(double, double) f) =>
-      Float32x4(f(x, other.x), f(y, other.y), f(z, other.z), f(w, other.w));
-
-  Float32x4 _map(double Function(double) f) =>
-      Float32x4(f(x), f(y), f(z), f(w));
-
-  Int32x4 _test(Float32x4 other, bool Function(double, double) f) =>
-      Int32x4.bool(f(x, other.x), f(y, other.y), f(z, other.z), f(w, other.w));
+  // Two signed, little-endian 64-bit words preserve all lane bit patterns.
+  final int _lo, _hi;
+  _Float32x4._packed(this._lo, this._hi);
+  _Float32x4._(int x, int y, int z, int w)
+    : _lo = _pair(x, y),
+      _hi = _pair(z, w);
+  int get _xBits => _lo.toSigned(32);
+  int get _yBits => _lo >> 32;
+  int get _zBits => _hi.toSigned(32);
+  int get _wBits => _hi >> 32;
 
   @patch
-  Float32x4 operator +(Float32x4 other) => _each(other, (a, b) => a + b);
+  Float32x4 operator +(Float32x4 other) =>
+      simd<_Float32x4>('addF32', this, other);
   @patch
-  Float32x4 operator -() => _Float32x4._(
-    _xBits ^ _singleSignBit,
-    _yBits ^ _singleSignBit,
-    _zBits ^ _singleSignBit,
-    _wBits ^ _singleSignBit,
-  );
+  Float32x4 operator -() => simd<_Float32x4>('xorI32', this, _singleSign);
   @patch
-  Float32x4 operator -(Float32x4 other) => _each(other, (a, b) => a - b);
+  Float32x4 operator -(Float32x4 other) =>
+      simd<_Float32x4>('subF32', this, other);
   @patch
-  Float32x4 operator *(Float32x4 other) => _each(other, (a, b) => a * b);
+  Float32x4 operator *(Float32x4 other) =>
+      simd<_Float32x4>('mulF32', this, other);
   @patch
-  Float32x4 operator /(Float32x4 other) => _each(other, (a, b) => a / b);
+  Float32x4 operator /(Float32x4 other) =>
+      simd<_Float32x4>('divF32', this, other);
   @patch
-  Int32x4 lessThan(Float32x4 other) => _test(other, (a, b) => a < b);
+  Int32x4 lessThan(Float32x4 other) => simd<_Int32x4>('ltF32', this, other);
   @patch
-  Int32x4 lessThanOrEqual(Float32x4 other) => _test(other, (a, b) => a <= b);
+  Int32x4 lessThanOrEqual(Float32x4 other) =>
+      simd<_Int32x4>('leF32', this, other);
   @patch
-  Int32x4 greaterThan(Float32x4 other) => _test(other, (a, b) => a > b);
+  Int32x4 greaterThan(Float32x4 other) => simd<_Int32x4>('ltF32', other, this);
   @patch
-  Int32x4 greaterThanOrEqual(Float32x4 other) => _test(other, (a, b) => a >= b);
+  Int32x4 greaterThanOrEqual(Float32x4 other) =>
+      simd<_Int32x4>('leF32', other, this);
   @patch
-  Int32x4 equal(Float32x4 other) => _test(other, (a, b) => a == b);
+  Int32x4 equal(Float32x4 other) => simd<_Int32x4>('eqF32', this, other);
   @patch
-  Int32x4 notEqual(Float32x4 other) => _test(other, (a, b) => a != b);
+  Int32x4 notEqual(Float32x4 other) => simd<_Int32x4>('neF32', this, other);
   @patch
   Float32x4 scale(double scale) {
-    final factor = _toSingle(scale);
-    return _map((a) => a * factor);
+    return this * Float32x4.splat(scale);
   }
 
   @patch
-  Float32x4 abs() => _Float32x4._(
-    _xBits & ~_singleSignBit,
-    _yBits & ~_singleSignBit,
-    _zBits & ~_singleSignBit,
-    _wBits & ~_singleSignBit,
-  );
+  Float32x4 abs() => simd<_Float32x4>('andI32', this, ~_singleSign);
   @patch
   Float32x4 clamp(Float32x4 lowerLimit, Float32x4 upperLimit) =>
       max(lowerLimit).min(upperLimit);
@@ -183,59 +170,100 @@ final class _Float32x4 {
   Float32x4 _withW(double w) =>
       _Float32x4._(_xBits, _yBits, _zBits, _bitsOfSingle(w));
   @patch
-  Float32x4 min(Float32x4 other) => _each(other, (a, b) => a < b ? a : b);
+  Float32x4 min(Float32x4 other) => simd<_Float32x4>('minF32', this, other);
   @patch
-  Float32x4 max(Float32x4 other) => _each(other, (a, b) => a > b ? a : b);
+  Float32x4 max(Float32x4 other) => simd<_Float32x4>('maxF32', this, other);
   @patch
-  Float32x4 sqrt() => _map(math.sqrt);
+  Float32x4 sqrt() => simd<_Float32x4>('sqrtF32', this, this);
   @patch
-  Float32x4 reciprocal() => _map((a) => 1 / a);
+  Float32x4 reciprocal() => Float32x4.splat(1) / this;
   @patch
-  Float32x4 reciprocalSqrt() => _map((a) => 1 / math.sqrt(a));
+  Float32x4 reciprocalSqrt() => sqrt().reciprocal();
 }
 
 @patch
 class Int32x4 {
   @patch
-  factory Int32x4(int x, int y, int z, int w) => _Int32x4._(
-    x.toSigned(32),
-    y.toSigned(32),
-    z.toSigned(32),
-    w.toSigned(32),
-  );
+  factory Int32x4(int x, int y, int z, int w) => _Int32x4._(x, y, z, w);
 
   @patch
   factory Int32x4.fromFloat32x4Bits(Float32x4 x) {
     final value = x as _Float32x4;
-    return _Int32x4._(value._xBits, value._yBits, value._zBits, value._wBits);
+    return _Int32x4._packed(value._lo, value._hi);
   }
 }
 
 @patch
 final class _Int32x4 {
-  final int _x, _y, _z, _w;
-  _Int32x4._(this._x, this._y, this._z, this._w);
+  final int _lo, _hi;
+  _Int32x4._packed(this._lo, this._hi);
+  _Int32x4._(int x, int y, int z, int w) : _lo = _pair(x, y), _hi = _pair(z, w);
 
   @patch
-  int get x => _x;
+  int get x => _lo.toSigned(32);
   @patch
-  int get y => _y;
+  int get y => _lo >> 32;
   @patch
-  int get z => _z;
+  int get z => _hi.toSigned(32);
   @patch
-  int get w => _w;
+  int get w => _hi >> 32;
+
+  @patch
+  Int32x4 operator +(Int32x4 other) => simd<_Int32x4>('addI32', this, other);
+  @patch
+  Int32x4 operator -(Int32x4 other) => simd<_Int32x4>('subI32', this, other);
+  @patch
+  Int32x4 operator &(Int32x4 other) => simd<_Int32x4>('andI32', this, other);
+  @patch
+  Int32x4 operator |(Int32x4 other) => simd<_Int32x4>('orI32', this, other);
+  @patch
+  Int32x4 operator ^(Int32x4 other) => simd<_Int32x4>('xorI32', this, other);
+  @patch
+  Int32x4 equal(Int32x4 other) => simd<_Int32x4>('eqI32', this, other);
+  @patch
+  Int32x4 greaterThan(Int32x4 other) => simd<_Int32x4>('gtI32', this, other);
+  @patch
+  Int32x4 lessThan(Int32x4 other) => simd<_Int32x4>('gtI32', other, this);
+
+  @patch
+  Int32x4 operator ~() => simd<_Int32x4>('xorI32', this, _allBits);
+  @patch
+  Int32x4 andNot(Int32x4 other) => this & ~other;
+  @patch
+  Int32x4 operator -() => _noBits - this;
+  @patch
+  Int32x4 operator <<(int amount) =>
+      simd<_Int32x4>('shlI32', this, _Int32x4._packed(amount & 31, 0));
+  @patch
+  Int32x4 operator >>(int amount) =>
+      simd<_Int32x4>('sarI32', this, _Int32x4._packed(amount & 31, 0));
+  @patch
+  Int32x4 operator >>>(int amount) =>
+      simd<_Int32x4>('shrI32', this, _Int32x4._packed(amount & 31, 0));
+  @patch
+  Int32x4 notEqual(Int32x4 other) => ~equal(other);
+  @patch
+  Int32x4 lessThanOrEqual(Int32x4 other) => ~greaterThan(other);
+  @patch
+  Int32x4 greaterThanOrEqual(Int32x4 other) => ~lessThan(other);
+  @patch
+  Int32x4 abs() {
+    final sign = this >> 31;
+    return (this ^ sign) - sign;
+  }
+
+  @patch
+  Int32x4 min(Int32x4 other) => this ^ ((this ^ other) & greaterThan(other));
+  @patch
+  Int32x4 max(Int32x4 other) => this ^ ((this ^ other) & lessThan(other));
 
   @patch
   Float32x4 select(Float32x4 trueValue, Float32x4 falseValue) {
     final whenTrue = trueValue as _Float32x4;
     final whenFalse = falseValue as _Float32x4;
-    int one(int mask, int ifTrue, int ifFalse) =>
-        ifTrue & mask | ifFalse & ~mask;
-    return _Float32x4._(
-      one(_x, whenTrue._xBits, whenFalse._xBits),
-      one(_y, whenTrue._yBits, whenFalse._yBits),
-      one(_z, whenTrue._zBits, whenFalse._zBits),
-      one(_w, whenTrue._wBits, whenFalse._wBits),
+    return _Float32x4._packed(
+      (whenTrue._lo & _lo) | (whenFalse._lo & ~_lo),
+      (whenTrue._hi & _hi) | (whenFalse._hi & ~_hi),
     );
   }
 }
@@ -258,28 +286,30 @@ class Float64x2 {
 
 @patch
 final class _Float64x2 {
-  final double _x, _y;
-  _Float64x2._(this._x, this._y);
-
-  Float64x2 _each(Float64x2 other, double Function(double, double) f) =>
-      _Float64x2._(f(_x, other.x), f(_y, other.y));
-
-  Float64x2 _map(double Function(double) f) => _Float64x2._(f(_x), f(_y));
+  final int _lo, _hi;
+  _Float64x2._packed(this._lo, this._hi);
+  _Float64x2._(double x, double y) : _lo = floatBits(x), _hi = floatBits(y);
+  double get _x => bitsFloat(_lo);
+  double get _y => bitsFloat(_hi);
 
   @patch
-  Float64x2 operator +(Float64x2 other) => _each(other, (a, b) => a + b);
+  Float64x2 operator +(Float64x2 other) =>
+      simd<_Float64x2>('addF64', this, other);
   @patch
-  Float64x2 operator -() => _map((a) => -a);
+  Float64x2 operator -() => simd<_Float64x2>('xorI32', this, _doubleSign);
   @patch
-  Float64x2 operator -(Float64x2 other) => _each(other, (a, b) => a - b);
+  Float64x2 operator -(Float64x2 other) =>
+      simd<_Float64x2>('subF64', this, other);
   @patch
-  Float64x2 operator *(Float64x2 other) => _each(other, (a, b) => a * b);
+  Float64x2 operator *(Float64x2 other) =>
+      simd<_Float64x2>('mulF64', this, other);
   @patch
-  Float64x2 operator /(Float64x2 other) => _each(other, (a, b) => a / b);
+  Float64x2 operator /(Float64x2 other) =>
+      simd<_Float64x2>('divF64', this, other);
   @patch
-  Float64x2 scale(double s) => _map((a) => a * s);
+  Float64x2 scale(double s) => this * Float64x2.splat(s);
   @patch
-  Float64x2 abs() => _map((a) => a.abs());
+  Float64x2 abs() => simd<_Float64x2>('andI32', this, ~_doubleSign);
   @patch
   Float64x2 clamp(Float64x2 lowerLimit, Float64x2 upperLimit) =>
       max(lowerLimit).min(upperLimit);
@@ -288,17 +318,17 @@ final class _Float64x2 {
   @patch
   double get y => _y;
   @patch
-  int get signMask => _signOf(_x) | _signOf(_y) << 1;
+  int get signMask => (_lo >>> 63) | (_hi >>> 63) << 1;
   @patch
   Float64x2 _withX(double x) => _Float64x2._(x, _y);
   @patch
   Float64x2 _withY(double y) => _Float64x2._(_x, y);
   @patch
-  Float64x2 min(Float64x2 other) => _each(other, (a, b) => a < b ? a : b);
+  Float64x2 min(Float64x2 other) => simd<_Float64x2>('minF64', this, other);
   @patch
-  Float64x2 max(Float64x2 other) => _each(other, (a, b) => a > b ? a : b);
+  Float64x2 max(Float64x2 other) => simd<_Float64x2>('maxF64', this, other);
   @patch
-  Float64x2 sqrt() => _map(math.sqrt);
+  Float64x2 sqrt() => simd<_Float64x2>('sqrtF64', this, this);
 }
 
 @patch
@@ -436,42 +466,36 @@ class _UnmodifiableFloat64x2ArrayView {
 @patch
 class _TypedList {
   @patch
-  Float32x4 _getFloat32x4(int offsetInBytes) => _Float32x4._(
-    _getInt32(offsetInBytes),
-    _getInt32(offsetInBytes + 4),
-    _getInt32(offsetInBytes + 8),
-    _getInt32(offsetInBytes + 12),
+  Float32x4 _getFloat32x4(int offsetInBytes) => _Float32x4._packed(
+    _getInt64(offsetInBytes),
+    _getInt64(offsetInBytes + 8),
   );
   @patch
   void _setFloat32x4(int offsetInBytes, Float32x4 value) {
     final lanes = value as _Float32x4;
-    _setInt32(offsetInBytes, lanes._xBits);
-    _setInt32(offsetInBytes + 4, lanes._yBits);
-    _setInt32(offsetInBytes + 8, lanes._zBits);
-    _setInt32(offsetInBytes + 12, lanes._wBits);
+    _setInt64(offsetInBytes, lanes._lo);
+    _setInt64(offsetInBytes + 8, lanes._hi);
   }
 
   @patch
-  Int32x4 _getInt32x4(int offsetInBytes) => Int32x4(
-    _getInt32(offsetInBytes),
-    _getInt32(offsetInBytes + 4),
-    _getInt32(offsetInBytes + 8),
-    _getInt32(offsetInBytes + 12),
-  );
+  Int32x4 _getInt32x4(int offsetInBytes) =>
+      _Int32x4._packed(_getInt64(offsetInBytes), _getInt64(offsetInBytes + 8));
   @patch
   void _setInt32x4(int offsetInBytes, Int32x4 value) {
-    _setInt32(offsetInBytes, value.x);
-    _setInt32(offsetInBytes + 4, value.y);
-    _setInt32(offsetInBytes + 8, value.z);
-    _setInt32(offsetInBytes + 12, value.w);
+    final lanes = value as _Int32x4;
+    _setInt64(offsetInBytes, lanes._lo);
+    _setInt64(offsetInBytes + 8, lanes._hi);
   }
 
   @patch
-  Float64x2 _getFloat64x2(int offsetInBytes) =>
-      Float64x2(_getFloat64(offsetInBytes), _getFloat64(offsetInBytes + 8));
+  Float64x2 _getFloat64x2(int offsetInBytes) => _Float64x2._packed(
+    _getInt64(offsetInBytes),
+    _getInt64(offsetInBytes + 8),
+  );
   @patch
   void _setFloat64x2(int offsetInBytes, Float64x2 value) {
-    _setFloat64(offsetInBytes, value.x);
-    _setFloat64(offsetInBytes + 8, value.y);
+    final lanes = value as _Float64x2;
+    _setInt64(offsetInBytes, lanes._lo);
+    _setInt64(offsetInBytes + 8, lanes._hi);
   }
 }

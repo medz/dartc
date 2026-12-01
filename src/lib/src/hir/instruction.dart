@@ -1,3 +1,5 @@
+import 'package:dartc_compiler/simd.dart';
+
 import 'class.dart';
 import 'global.dart';
 import 'machine.dart';
@@ -7,6 +9,19 @@ import 'value.dart';
 sealed class HirInstruction() extends HirValue {
   /// The operands, in evaluation order.
   List<HirValue> get inputs;
+}
+
+/// Writes the two words of a newly allocated SIMD value.
+final class HirPacked(
+  final SimdOp op,
+  final HirValue output,
+  final HirValue left,
+  final HirValue right,
+) extends HirInstruction {
+  @override
+  HirType? get type => null;
+  @override
+  List<HirValue> get inputs => [output, left, right];
 }
 
 /// A literal or other constant: an `int`, a `double` or a `bool`.

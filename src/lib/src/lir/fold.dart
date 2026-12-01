@@ -48,7 +48,7 @@ LirFunction foldFunction(LirFunction function, Set<String> stable) {
           }
           available[key] = folded;
         }
-      } else if (folded is LirCall || folded is Store) {
+      } else if (folded is LirCall || folded is Store || folded is Packed) {
         available.clear();
       }
       if (!identical(folded, old)) renamed[old] = folded;
@@ -151,6 +151,14 @@ LirInstruction _operands(
       index: optional(index),
       offset: offset,
     ),
+    Packed(
+      :final op,
+      :final output,
+      :final left,
+      :final right,
+      :final offset,
+    ) =>
+      Packed(op, use(output), use(left), use(right), offset),
     Store(
       :final width,
       :final base,
@@ -217,7 +225,8 @@ void _removeUnused(List<LirBlock> blocks) {
   final pending = <LirValue>[];
   for (final block in blocks) {
     for (final instruction in block.instructions) {
-      if (instruction is Store ||
+      if (instruction is Packed ||
+          instruction is Store ||
           instruction is LirCall ||
           instruction is Resume ||
           instruction is Load) {

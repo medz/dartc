@@ -102,6 +102,8 @@ final class _Printer(final HirFunction function) {
     HirLoadGlobal(:final global) => global.name,
     HirStoreGlobal(:final global, :final value) =>
       '${global.name} = ${_name(value)}',
+    HirPacked(:final op, :final inputs) =>
+      'simd.${op.name} ${inputs.map(_name).join(', ')}',
     HirMachine(:final op, :final arguments) =>
       '${op.name}(${_list(arguments)})',
     HirLoad(:final field, :final object) => '${_name(object)}.${field.name}',

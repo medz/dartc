@@ -3,6 +3,8 @@ import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:dartc_compiler/hir.dart';
 
+import 'package:dartc_compiler/simd.dart';
+
 import 'builder.dart';
 import 'conversions.dart';
 import 'scope.dart';
@@ -42,7 +44,18 @@ final class OperationTranslator(
         return null;
       }
     }
+    return _special(node, name, argument);
+  }
+
+  HirValue? _special(
+    InvocationExpression node,
+    String name,
+    HirValue Function(int index, HirType type) argument,
+  ) {
+    final arguments = node.argumentList.arguments;
     switch (name) {
+      case 'simd':
+        return _packed(node, argument(1, .reference), argument(2, .reference));
       case 'lengthOf':
         return _builder.add(HirLength(argument(0, .reference)));
       case 'newArray':
@@ -113,6 +126,16 @@ final class OperationTranslator(
         return _newArray(node, class_, argument(1, .integer));
     }
     return _machine(name, argument);
+  }
+
+  HirValue _packed(InvocationExpression node, HirValue left, HirValue right) {
+    final type = node.typeArgumentTypes!.single as InterfaceType;
+    final literal =
+        node.argumentList.arguments.first.argumentExpression as StringLiteral;
+    final op = SimdOp.values.byName(literal.stringValue!);
+    final result = _builder.create(_scope.createdClass(type.element));
+    _builder.add(HirPacked(op, result, left, right));
+    return result;
   }
 
   HirValue? _machine(

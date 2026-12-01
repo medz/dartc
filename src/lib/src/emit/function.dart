@@ -224,6 +224,8 @@ final class FunctionEmitter(
           _between(_place(code), _callee, .i64),
         ]);
         _machine.resume();
+      case Packed():
+        _machine.operation(instruction, 0, _operands(instruction.inputs));
       case Store(:final value):
         final [base, ...rest] = _selection.inputsOf(instruction);
         final at = _use(base, 0);

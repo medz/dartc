@@ -30,6 +30,9 @@ external void storeFloat32(Object array, int index, double value);
 external double loadFloat64(Object array, int index);
 external void storeFloat64(Object array, int index, double value);
 
+/// A packed operation on two SIMD objects, returned as an object of class [T].
+external T simd<T>(String operation, Object left, Object right);
+
 /// [value], which is a [T].
 external T unsafeCast<T>(Object? value);
 

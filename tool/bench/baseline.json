@@ -85,6 +85,14 @@
     "compiling": 1055,
     "memory": 212041728
   },
+  "simd": {
+    "ratio": 0.49,
+    "low": 0.482,
+    "high": 0.5196,
+    "bytes": 264614,
+    "compiling": 1207,
+    "memory": 216006656
+  },
   "sorting": {
     "ratio": 1.563,
     "low": 1.551,

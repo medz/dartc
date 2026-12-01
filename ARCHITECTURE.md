@@ -227,7 +227,7 @@ LIR 解释器会检查这些条件，违反就报内部错误，用来抓 loweri
 | `UserTag` | 按标签名复用对象。达到 256 个（含 `Default`）后，创建新标签会抛出 `UnsupportedError`。公开常量 `UserTag.maxUserTags` 的值为 64。两者都与官方 Dart 3.14 一致 |
 | 运行时的库 | `src/lib/src/heap` 就是 `dart:_heap`。`machine.dart` 和 `objects.dart` 里的函数各是一条操作 |
 | 数组 | 有元素的类：头、一个字段、元素个数、元素。元素是引用或字节。由 `@pragma('dartc:elements')` 标出 |
-| SIMD | 用普通 Dart 实现。`Float32x4` 每个分量保存原始 32 位，按数值运算时转为 `double`，结果舍入为单精度。按位转换、换位和列表视图读写原样保留浮点位模式 |
+| SIMD | 三种值均以两个连续的 64 位字保存原始位。编译器用一次 128 位 NEON 或 SSE2 运算同时处理四个单精度或整数通道，或两个双精度通道。结果仍由 GC 管理，向量寄存器只在一条 LIR 操作内使用。读取通道、换位和列表视图保留原始位 |
 | 字符串 | `_OneByteString` `_TwoByteString` 本身就是字节数组，另有一个字段存哈希值 |
 | 数字的类 | `int` 的对象是 `_Mint`，`double` 的是 `_Double`；它们的方法里 `this` 不装箱。运行时的 `identical` 按 `double` 的位模式比较。混合比较把整数拆成两段可精确表示的浮点数，通过差的符号得出顺序（`heap/numbers.dart`）。表示同一数值的 `int` 和 `double` 使用同一个哈希值 |
 | `const` 的映射和集合 | 编译时建好，查找用的索引第一次用时才建，放在别处，因为 `const` 对象不能改。运行时创建的不可变映射把索引存于自身，随映射回收 |

@@ -206,6 +206,10 @@ final class _FunctionVerifier(
       case PtrAdd(:final base, :final offset):
         _expect(base, .ptr, 'address');
         _expect(offset, .i64, 'address offset');
+      case Packed(:final inputs):
+        for (final value in inputs) {
+          _expect(value, .ref, 'SIMD object');
+        }
       case Load(:final width, :final base, :final index):
         _checkAddress(width, base, index);
       case Store(:final width, :final base, :final index, :final value):

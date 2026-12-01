@@ -1,3 +1,5 @@
+import 'package:dartc_compiler/simd.dart';
+
 import 'value.dart';
 
 /// An operation executed in order inside a block.
@@ -66,6 +68,20 @@ final class Resume(
   LirType? get type => null;
   @override
   List<LirValue> get inputs => [frame, code, exception, trace];
+}
+
+/// Writes the 128-bit result into the two words of a fresh SIMD object.
+final class Packed(
+  final SimdOp op,
+  final LirValue output,
+  final LirValue left,
+  final LirValue right,
+  final int offset,
+) extends LirInstruction {
+  @override
+  LirType? get type => null;
+  @override
+  List<LirValue> get inputs => [output, left, right];
 }
 
 /// Integer arithmetic on 64-bit words; add, sub and mul wrap.
