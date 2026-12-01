@@ -80,22 +80,15 @@ EmittedCode emitCode(
     for (final table in module.tables) table.name: table.functions,
   };
   final objects = _objects(module, isolate.object);
-  final buildId = EmittedCode.identify(
-    text,
-    backend.relocations,
-    data: data,
-    tables: tables,
-    objects: objects,
-  );
   return EmittedCode(
     text,
     functions,
     backend.relocations,
     externals: externals,
-    data: {...data, if (_uses(module, buildIdSymbol)) buildIdSymbol: buildId},
+    data: data,
     tables: tables,
     objects: objects,
-    buildId: buildId,
+    includesBuildId: _uses(module, buildIdSymbol),
     stackMaps: maps,
     throwTargets: targets,
     exports: {for (final name in module.exports.keys) name: _exported(name)},
