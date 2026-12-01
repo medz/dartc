@@ -78,6 +78,25 @@ void main() {
     );
   });
 
+  test(
+    'formatting an iterable is reachable when its receiver is built',
+    () async {
+      for (final runes in [false, true]) {
+        final value = runes ? "'hello'.runes" : "'hello'";
+        final directory = writeSources({
+          'main.dart': 'void main() => print($value);',
+        });
+        final sizes = await measureProgram('${directory.path}/main.dart');
+        expect(
+          sizes.functions.any(
+            (f) => f.name.endsWith('._iterablePartsToStrings'),
+          ),
+          runes,
+        );
+      }
+    },
+  );
+
   test('a function tells what declares it', () {
     final area = named('.Square.area');
     expect(area.library, source);
