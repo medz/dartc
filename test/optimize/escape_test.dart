@@ -38,6 +38,34 @@ void main() {
     expect(_operations(optimized.main).whereType<HirNew>(), hasLength(1));
   });
 
+  test('a known list factory keeps indexed access direct', () async {
+    final source =
+        '''
+${_countFlags('fixed', false)}
+${_countFlags('growable', true)}
+void main() {
+  for (var n = 0; n < 10; n++) {
+    print(fixed(n));
+    print(growable(n));
+  }
+}
+''';
+    final module = optimizeProgram(await translate(source));
+    final interpreter = HirInterpreter(module)..run();
+    expect(Expectations.linesOf(interpreter.output), [
+      for (var n = 0; n < 10; n++) ...['${(n + 1) ~/ 2}', '${(n + 1) ~/ 2}'],
+    ]);
+    for (final name in ['fixed', 'growable']) {
+      final f = module.functions.singleWhere((f) => f.name == name);
+      final calls = _operations(f).whereType<HirVirtualCall>();
+      expect(
+        calls.where((c) => c.selector.name == '[]' || c.selector.name == '[]='),
+        isEmpty,
+        reason: f.name,
+      );
+    }
+  });
+
   for (final replaces in [true, false]) {
     final enabled = {...Optimization.values};
     if (!replaces) enabled.remove(Optimization.scalarReplace);
@@ -114,6 +142,21 @@ void main() {
     );
   }
 }
+
+String _countFlags(String name, bool growable) =>
+    '''
+int $name(int n) {
+  final flags = List<bool>.filled(n, false, growable: $growable);
+  for (var i = 0; i < n; i += 2) {
+    flags[i] = true;
+  }
+  var count = 0;
+  for (var i = 0; i < n; i++) {
+    if (flags[i]) count++;
+  }
+  return count;
+}
+''';
 
 void _expectIterators(HirFunction function, bool replaced) {
   final body = _operations(function);

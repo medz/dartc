@@ -208,6 +208,7 @@ final class Calls(
       size += hot ? own : (own + 2) ~/ 3;
     }
     final made = results.length == 1 ? results.single : null;
+    late final constructs = made != null && _hasOnlyForwardEdges(function);
     final tested = _testedValues(function);
     final testedFields = {
       for (final op in tested.whereType<HirLoad>()) op.object,
@@ -227,12 +228,22 @@ final class Calls(
         for (final (i, p) in parameters)
           if (fields[p]! > 0 &&
               size - fields[p]! - _allocationCost <=
-                  (made != null || testedFields.contains(p)
-                      ? _simpler
-                      : _small))
+                  (constructs || testedFields.contains(p) ? _simpler : _small))
             i,
       ],
     );
+  }
+
+  /// A factory with only forward edges visits each block at most once.
+  static bool _hasOnlyForwardEdges(HirFunction function) {
+    final seen = <HirBlock>{};
+    for (final block in function.blocks) {
+      seen.add(block);
+      if (block.terminator!.edges.any((e) => seen.contains(e.target))) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /// The values of [function] whose values or classes it branches on.
