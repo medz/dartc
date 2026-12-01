@@ -4,6 +4,8 @@ import 'dart:isolate';
 
 import 'package:yaml_edit/yaml_edit.dart';
 
+import 'size.dart';
+
 /// Makes the standalone package directory and the archive of the same files.
 Future<void> packRelease() async {
   await _writeNotices();
@@ -51,8 +53,7 @@ Future<void> packRelease() async {
       published.renameSync('${scratch.path}/previous');
     }
     stage.renameSync(published.path);
-    archive.renameSync('build/$name');
-    stdout.writeln('Built build/$name.');
+    reportBuilt(archive.renameSync('build/$name'));
   } finally {
     scratch.deleteSync(recursive: true);
   }

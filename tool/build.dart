@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'src/embedded.dart';
+import 'src/size.dart';
 
 const _usage = 'Usage: dart run tool/build.dart [--with=<dartc>] [output]';
 
@@ -55,5 +56,5 @@ Future<void> main(List<String> arguments) async {
     stderr.write('${result.stdout}${result.stderr}');
     exit(1);
   }
-  stdout.writeln('Built ${output.path}.');
+  reportBuilt(output);
 }

@@ -5,6 +5,7 @@ import 'package:dartc/compiler_api.dart';
 import 'build.dart' show buildCompiler;
 import 'src/embedded.dart';
 import 'src/package.dart';
+import 'src/size.dart';
 
 /// Builds the compiler libraries shipped in the pub package.
 Future<void> main(List<String> arguments) async {
@@ -50,6 +51,7 @@ void invoke(Pointer<Uint8> request, int length, Pointer<UintPtr> out) =>
       exitCode = status;
       return;
     }
+    reportBuilt(output);
   }
   await packRelease();
 }
