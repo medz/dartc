@@ -95,6 +95,9 @@ external int newIsolate();
 /// word that has where the data of the isolate is.
 external int isolateEntry();
 
+/// The native worker that resolves a host and sends its socket addresses.
+external int lookupEntry();
+
 /// Runs what is left to do of the isolate, until there is nothing to wait for.
 external void runEvents();
 

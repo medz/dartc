@@ -1,6 +1,9 @@
 // Addresses of sockets: as text, as the system has them, and looked up.
-import 'dart:_heap/machine.dart' show load16, load32, load64, load8;
+import 'dart:_heap/machine.dart'
+    show load16, load32, load32Signed, load64, load8;
 import 'dart:_heap/machine.dart' show store16, store32, store64, store8;
+import 'dart:_heap/objects.dart' show lookupEntry;
+import 'dart:_internal' show startNativeThread;
 import 'dart:ffi' show Int32, Int64, Native, Uint32, Void;
 
 @Native<Int32 Function(Int32, Int64, Int64)>(symbol: 'inet_pton')
@@ -9,11 +12,8 @@ external int _textToAddress(int family, int text, int address);
 @Native<Int64 Function(Int32, Int64, Int64, Uint32)>(symbol: 'inet_ntop')
 external int _addressToText(int family, int address, int text, int size);
 
-@Native<Int32 Function(Int64, Int64, Int64, Int64)>(symbol: 'getaddrinfo')
-external int _lookUp(int host, int service, int hints, int result);
-
-@Native<Void Function(Int64)>(symbol: 'freeaddrinfo')
-external void _freeLookUp(int result);
+@Native<Int32 Function(Int32, Int32, Int32, Int64)>(symbol: 'socketpair')
+external int _lookupSockets(int family, int type, int protocol, int pair);
 
 @Native<Int64 Function(Int32)>(symbol: 'gai_strerror')
 external int _lookUpErrorText(int code);
@@ -123,10 +123,24 @@ class RawSocketOption {
       [_solSocket, 0, _ipMulticastIf, 41, _ipv6MulticastIf, 6, 17][key];
 }
 
-/// The addresses of [host] of [type], as the IO service answers.
-Object _lookUpHost(String host, int type) {
-  const any = 0;
-  final hints = _allocateBytes(48), result = _allocateBytes(8);
+/// Resolves [host] on a native thread. Each datagram is a sockaddr except the
+/// last, which holds the four-byte getaddrinfo status.
+Future<Object?> _lookUpHost(String host, int type) {
+  if (_lookupSockets(_afUnix, _datagramSocket, 0, _buffer) < 0) {
+    return Future.value(_response(_failure()));
+  }
+  final reader = load32(_buffer), writer = load32(_buffer + 4);
+  if (_controlFile(reader, _setDescriptorFlags, _closeOnRun) < 0 ||
+      _controlFile(writer, _setDescriptorFlags, _closeOnRun) < 0) {
+    final error = _failure();
+    _closeFile(reader);
+    _closeFile(writer);
+    return Future.value(_response(error));
+  }
+  final request = _allocateBytes(80), hints = request + 24;
+  final name = _cString(host);
+  store64(request, writer);
+  store64(request + 8, name);
   for (var i = 0; i < 48; i += 8) {
     store64(hints + i, 0);
   }
@@ -134,29 +148,52 @@ Object _lookUpHost(String host, int type) {
   store32(hints + 4, switch (type) {
     0 => _afInet,
     1 => _afInet6,
-    _ => any,
+    _ => 0,
   });
   store32(hints + 8, _streamSocket);
   store32(hints + 12, 6);
-  final name = _cString(host);
-  final code = _lookUp(name, 0, hints, result);
-  _freeBytes(name);
-  _freeBytes(hints);
-  if (code != 0) {
-    _freeBytes(result);
-    return [_osErrorResponse, code, _textAt(_lookUpErrorText(code))];
+  final error = startNativeThread(_buffer, lookupEntry(), request);
+  if (error != 0) {
+    _freeBytes(name);
+    _freeBytes(request);
+    _closeFile(reader);
+    _closeFile(writer);
+    return Future.value(_response(_failure(error)));
   }
-  final first = load64(result), found = <Object>[_successResponse];
-  _freeBytes(result);
-  for (var info = first; info != 0; info = load64(info + _infoNext)) {
-    final address = load64(info + _infoAddress);
-    if (_addressAt(address) case (final type, final text, final raw, _)?) {
-      final scope = type == 1 ? load32(address + 24) : 0;
-      found.add([type, text, raw, scope]);
+  final task = _LookupTask(reader);
+  _Tasks._instance.add(task);
+  return task.completer.future;
+}
+
+final class _LookupTask extends _Task {
+  final int file;
+  final completer = Completer<Object?>();
+  final _found = <Object>[_successResponse];
+  _LookupTask(this.file);
+
+  bool advance() {
+    final count = _receive(file, _buffer, _bufferBytes, 0);
+    if (count < 0) {
+      completer.complete(_response(_failure()));
+    } else if (count == 4) {
+      final code = load32Signed(_buffer);
+      completer.complete(
+        code == 0
+            ? _found
+            : [_osErrorResponse, code, _textAt(_lookUpErrorText(code))],
+      );
+    } else {
+      final scope = count == 28 ? load32(_buffer + 24) : 0;
+      if (_addressAt(_buffer) case (final type, final text, final raw, _)?) {
+        _found.add([type, text, raw, scope]);
+      }
+      return false;
     }
+    end();
+    return true;
   }
-  _freeLookUp(first);
-  return found;
+
+  void end() => _closeFile(file);
 }
 
 /// The name of the host at [raw], as the IO service answers.

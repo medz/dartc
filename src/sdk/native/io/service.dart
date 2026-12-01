@@ -14,6 +14,9 @@ abstract class _Task {
 
   /// Does some of it. Returns whether that was all.
   bool advance();
+
+  /// Releases resources when the isolate ends before this work completes.
+  void end() {}
 }
 
 /// What has been done at once.
@@ -126,7 +129,12 @@ class _Tasks implements EventSource {
     );
   }
 
-  void end() {}
+  void end() {
+    for (final task in _waiting) {
+      task.end();
+    }
+    _waiting.clear();
+  }
 
   /// The first task that can run, or -1 if no descriptor is ready.
   int _lookAt(int microseconds) {
@@ -180,6 +188,7 @@ class _ListerOps implements _AsyncDirectoryListerOps {
 class _IOService {
   @patch
   static Future<Object?> _dispatch(int request, List data) {
+    if (request == socketLookup) return _lookUpHost(data[0], data[1]);
     final completer = Completer<Object?>();
     _Tasks._instance.add(
       _withOpenFile(completer, request, data) ??
@@ -230,7 +239,6 @@ class _IOService {
           : _answerPath(request, data),
     fileLock => _SystemFile(data[0]).lock(data[1], data[2], data[3]),
     fileCreatePipe => _File._createPipe(_Namespace._namespace),
-    socketLookup => _lookUpHost(data[0], data[1]),
     socketListInterfaces => _listInterfaces(data[0]),
     socketReverseLookup => _lookUpName(data[0]),
     sslProcessFilter => _processFilter(data),

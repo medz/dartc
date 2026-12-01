@@ -15,9 +15,6 @@ const _eAddressNotAvailable = 49;
 /// What host lookups ask for, and that names have to be found.
 const _lookUpFlags = 0x400, _nameRequired = 4;
 
-/// Where `struct addrinfo` has the address and the next one.
-const _infoAddress = 32, _infoNext = 40;
-
 /// Starts a socket address of [family] at [address], of [length] bytes.
 void _setFamily(int address, int family, int length) {
   store8(address, length);
