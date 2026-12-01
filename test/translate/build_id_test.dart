@@ -1,6 +1,7 @@
 @Timeout.factor(4)
 library;
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -13,8 +14,14 @@ import '../support/hosts.dart';
 /// Tells the build ID, which the official `dart run` does not know.
 const _source = r'''
 import 'dart:developer';
+import 'dart:io';
 
 void main() {
+  if (const bool.fromEnvironment('readTls')) {
+    try {
+      SecurityContext().usePrivateKeyBytes([]);
+    } on ArgumentError {}
+  }
   print(NativeRuntime.buildId);
 }
 ''';
@@ -47,16 +54,24 @@ void main() {
     expect(official.stdout, 'null\n', reason: '${official.stderr}');
     for (final host in Host.all) {
       final told = <String>{};
-      for (final collectsAlways in [false, true]) {
+      for (final (collectsAlways, embedded) in [
+        (false, false),
+        (true, false),
+        (false, true),
+      ]) {
         final options = CompileOptions(
           target: host.target,
           collectsAlways: collectsAlways,
+          tlsProvider: embedded ? .boringSsl : .system,
+          environment: {if (embedded) 'readTls': 'true'},
         );
         final image = await compileProgram(path, options);
+        expect(latin1.decode(image).contains('BoringSSL, revision '), embedded);
         final program = '${directory.path}/program';
         writeProgram(image, program);
         final run = await host.run(program);
-        final reason = '${host.target}, collecting always: $collectsAlways';
+        final reason =
+            '${host.target}, collecting always: $collectsAlways, embedded TLS: $embedded';
         expect(run.code, 0, reason: '$reason\n${run.errors}');
         final id = _toldToTools(image, isLinux: host.isLinux);
         expect(run.output, '$id\n', reason: reason);
@@ -64,8 +79,9 @@ void main() {
       }
       expect(
         told,
-        hasLength(2),
-        reason: 'Collecting always makes another program.',
+        hasLength(3),
+        reason:
+            'Collecting always and linking TLS each produce a different image.',
       );
     }
   }, skip: Host.missing);

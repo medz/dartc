@@ -88,29 +88,31 @@ final class EmittedCode(
   /// The required alignment of the code and object sections.
   final int alignment = 16,
 
-  /// 16 bytes that identify the program, which tools also find in the image;
-  /// by default those that [identify] gives.
-  List<int>? buildId,
+  /// Whether the program reads its build ID as a constant.
+  final bool includesBuildId = false,
 }) {
-  final Uint8List buildId = Uint8List.fromList(
-    buildId ??
-        identify(
-          text,
-          relocations,
-          data: data,
-          tables: tables,
-          objects: objects,
-          libraries: libraries,
-          weakExternals: weakExternals,
-          alignment: alignment,
-        ),
+  /// 16 bytes identifying the program in image headers and at runtime.
+  late final Uint8List buildId = identify(
+    text,
+    relocations,
+    data: constants,
+    tables: tables,
+    objects: objects,
+    libraries: libraries,
+    weakExternals: weakExternals,
+    alignment: alignment,
   ).asUnmodifiableView();
+
+  /// The constants used to compute the ID, excluding the ID itself.
+  final Map<String, Uint8List> constants = .unmodifiable(data);
+  late final Map<String, Uint8List> data = includesBuildId
+      ? Map.unmodifiable({...constants, buildIdSymbol: buildId})
+      : constants;
   final Map<String, String> exports = .unmodifiable(exports);
   final List<ThrowTarget> throwTargets = .unmodifiable(throwTargets);
   final Map<String, EmittedObject> objects = .unmodifiable(objects);
   final List<StackMap> stackMaps = .unmodifiable(stackMaps);
   final Map<String, List<String>> tables = .unmodifiable(tables);
-  final Map<String, Uint8List> data = .unmodifiable(data);
   final List<String> externals = .unmodifiable(externals);
   final Map<String, String> libraries = .unmodifiable(libraries);
   final Set<String> weakExternals = .unmodifiable(weakExternals);

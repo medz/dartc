@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dartc_compiler/emit.dart';
-import 'package:dartc_compiler/lir.dart' show buildIdSymbol;
 import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/source.dart';
 
@@ -70,35 +69,20 @@ final class _TlsImage(final EmittedCode code, final Map asset) {
     final text = Uint8List(start + payload.length)
       ..setRange(0, code.text.length, code.text)
       ..setRange(start, start + payload.length, payload);
-    final data = {...code.data}..remove(buildIdSymbol);
-    final linked = relocations, statics = objects;
     final libraries = (asset['libraries'] as Map).cast<String, String>();
     final weak = (asset['weak'] as List).cast<String>().toSet();
-    final buildId = EmittedCode.identify(
-      text,
-      linked,
-      data: data,
-      tables: code.tables,
-      objects: statics,
-      libraries: libraries,
-      weakExternals: weak,
-      alignment: alignment,
-    );
     return EmittedCode(
       text,
       functions,
-      linked,
+      relocations,
       externals: {
         for (final name in code.externals)
           if (name != _entry) name,
         ...imported,
       },
-      data: {
-        ...data,
-        if (code.data.containsKey(buildIdSymbol)) buildIdSymbol: buildId,
-      },
+      data: code.constants,
       tables: code.tables,
-      objects: statics,
+      objects: objects,
       stackMaps: code.stackMaps,
       throwTargets: code.throwTargets,
       exports: code.exports,
@@ -106,7 +90,7 @@ final class _TlsImage(final EmittedCode code, final Map asset) {
       alignment: alignment,
       libraries: libraries,
       weakExternals: weak,
-      buildId: buildId,
+      includesBuildId: code.includesBuildId,
     );
   }
 }
