@@ -76,4 +76,4 @@ Wasm 是以后的目标。
 
 在 Dart 3.14.0 的 macOS JIT 和 AOT 上，`useCertificateChain` 接受 OpenSSL 的 `TRUSTED CERTIFICATE` 作为首张身份链证书。仅含这种标签的输入传给 `setTrustedCertificates` 或 `setClientAuthorities` 会抛出 `TlsException`。dartc 在相同入口接受和拒绝这些格式，附加的本地信任属性不会成为新的信任锚。两个入口均接受普通 PEM 证书和有密码的 PKCS #12。仅含私钥的 PKCS #12 可用于设置私钥，添加根证书或客户端 CA 的结果为空。替换身份链会抛出 `TlsException`，已安装的身份链仍可完成握手。[SDK 凭据实现](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/runtime/bin/security_context.cc)
 
-官方 SDK 的 TLS 1.3 `keyLog` 会给出双向握手和应用流量密钥以及 `EXPORTER_SECRET`。macOS 系统 LibreSSL 无法导出这些密钥，dartc 在协商到 TLS 1.3 且请求日志时报告 `TlsException`。要求日志不会改变协商的算法或版本。[SecureSocket.connect](https://api.dart.dev/dart-io/SecureSocket/connect.html) · [#175](https://github.com/medz/dartc/issues/175)
+官方 SDK 的 TLS 1.3 `keyLog` 会给出双向握手和应用流量密钥以及 `EXPORTER_SECRET`。macOS 系统 LibreSSL 无法导出这些密钥，dartc 在协商到 TLS 1.3 且请求日志时报告 `TlsException`。显式选择 `--tls-provider=boringssl` 后，三种目标均支持 TLS 1.3 的密钥日志。两种选择遵守相同的证书与主机名验证规则，要求日志不会改变协商的算法或版本。[SecureSocket.connect](https://api.dart.dev/dart-io/SecureSocket/connect.html) · [#175](https://github.com/medz/dartc/issues/175)

@@ -11,6 +11,9 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include "tls_peer_exporter.h"
+#endif
 
 typedef void *Ptr;
 #define BIND(type, name, args)                                                 \
@@ -94,6 +97,13 @@ int main(int argc, char **argv) {
   fflush(stdout);
   int fd = accept(listener, NULL, NULL);
   close(listener);
+#ifdef __APPLE__
+  unsigned char hello[43];  // Record, handshake header, legacy version and random.
+  if (version == 0x304) {
+    assert(recv(fd, hello, sizeof(hello), MSG_PEEK | MSG_WAITALL) == sizeof(hello));
+    assert(hello[0] == 22 && hello[5] == 1);
+  }
+#endif
   Ptr ssl = SSL_new(context);
   assert(SSL_set_fd(ssl, fd) == 1);
   if (renegotiate == 2) {
@@ -149,6 +159,10 @@ int main(int argc, char **argv) {
   }
   if (SSL_write(ssl, &byte, 1) != 1)
     return 1;
+#ifdef __APPLE__
+  if (version == 0x304 && !dlsym(lib, "SSL_CTX_set_keylog_callback"))
+    check_exporter(lib, ssl, hello + 11);
+#endif
   SSL_shutdown(ssl);
   close(fd);
   return 0;

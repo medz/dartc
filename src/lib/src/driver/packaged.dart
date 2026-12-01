@@ -2,7 +2,8 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:dartc/compiler_api.dart' show CompileOptions, LibraryKind;
+import 'package:dartc/compiler_api.dart'
+    show CompileOptions, LibraryKind, TlsProvider;
 import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/source.dart';
 
@@ -14,7 +15,7 @@ import 'sizes.dart';
 // has them inside and uses none of this.
 
 final Future<SdkFiles> _files = _readFiles();
-final _sources = <Target, Future<SdkSources>>{};
+final _sources = <(Target, TlsProvider), Future<SdkSources>>{};
 
 Future<SdkFiles> _readFiles() async {
   final package = Uri.parse('package:dartc_compiler/heap.dart');
@@ -31,13 +32,22 @@ Future<SdkFiles> _readFiles() async {
 Future<SdkFiles> packagedSdkFiles() => _files;
 
 /// The standard libraries that come with the compiler, for [target].
-Future<SdkSources> packagedSdk([Target target = .macosArm64]) =>
-    _sources[target] ??= _files.then((files) => sdkFor(target, files));
+Future<SdkSources> packagedSdk([
+  Target target = .macosArm64,
+  TlsProvider tlsProvider = .system,
+]) => _sources[(target, tlsProvider)] ??= _files.then(
+  (files) => sdkFor(target, files, tlsProvider: tlsProvider),
+);
 
 Future<SdkSources> _sdkOf(CompileOptions options) async =>
     options.environment.isEmpty
-    ? packagedSdk(options.target)
-    : sdkFor(options.target, await _files, environment: options.environment);
+    ? packagedSdk(options.target, options.tlsProvider)
+    : sdkFor(
+        options.target,
+        await _files,
+        tlsProvider: options.tlsProvider,
+        environment: options.environment,
+      );
 
 /// Compiles the program at [path] to an executable.
 ///

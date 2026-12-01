@@ -29,8 +29,9 @@ enum RelocationKind({final bool isCall = false}) {
 final class Relocation(
   final int offset,
   final RelocationKind kind,
-  final String symbol,
-);
+  final String symbol, [
+  final int addend = 0,
+]);
 
 /// An object that exists from the start.
 ///
@@ -39,7 +40,10 @@ final class EmittedObject(
   final Uint8List bytes,
   Map<int, String> references, {
   required final bool writable,
+  Map<int, int> addends = const {},
 }) {
+  /// Byte offsets within the referred symbols, where nonzero.
+  final Map<int, int> addends = .unmodifiable(addends);
   final Map<int, String> references = .unmodifiable(references);
 }
 
@@ -53,6 +57,12 @@ final class EmittedCode(
 
   /// Functions the system supplies, by their C names.
   Iterable<String> externals = const [],
+
+  /// External symbols supplied by an additional system library.
+  Map<String, String> libraries = const {},
+
+  /// External symbols which may have no definition on the target.
+  Set<String> weakExternals = const {},
 
   /// Constant bytes, each aligned to 16.
   Map<String, Uint8List> data = const {},
@@ -75,6 +85,9 @@ final class EmittedCode(
   /// What runs it.
   final Architecture architecture = .arm64,
 
+  /// The required alignment of the code and object sections.
+  final int alignment = 16,
+
   /// 16 bytes that identify the program, which tools also find in the image;
   /// by default those that [identify] gives.
   List<int>? buildId,
@@ -87,6 +100,9 @@ final class EmittedCode(
           data: data,
           tables: tables,
           objects: objects,
+          libraries: libraries,
+          weakExternals: weakExternals,
+          alignment: alignment,
         ),
   ).asUnmodifiableView();
   final Map<String, String> exports = .unmodifiable(exports);
@@ -96,6 +112,8 @@ final class EmittedCode(
   final Map<String, List<String>> tables = .unmodifiable(tables);
   final Map<String, Uint8List> data = .unmodifiable(data);
   final List<String> externals = .unmodifiable(externals);
+  final Map<String, String> libraries = .unmodifiable(libraries);
+  final Set<String> weakExternals = .unmodifiable(weakExternals);
   final Map<String, int> functions = .unmodifiable(functions);
   final List<Relocation> relocations = .unmodifiable(relocations);
 
@@ -109,6 +127,9 @@ final class EmittedCode(
     required Map<String, Uint8List> data,
     required Map<String, List<String>> tables,
     required Map<String, EmittedObject> objects,
+    Map<String, String> libraries = const {},
+    Set<String> weakExternals = const {},
+    int alignment = 16,
   }) {
     final out = BytesBuilder(copy: false);
     void number(int value) =>
@@ -124,10 +145,12 @@ final class EmittedCode(
     // same bytes.
     bytes(text);
     number(relocations.length);
-    for (final Relocation(:offset, :kind, :symbol) in relocations) {
+    for (final Relocation(:offset, :kind, :symbol, addend: within)
+        in relocations) {
       number(offset);
-      number(kind.index);
+      number(kind.index | (within == 0 ? 0 : 0x80));
       name(symbol);
+      if (within != 0) number(within);
     }
     number(data.length);
     data.forEach((key, value) {
@@ -144,13 +167,30 @@ final class EmittedCode(
     objects.forEach((key, object) {
       name(key);
       bytes(object.bytes);
-      number(object.writable ? 1 : 0);
+      number((object.writable ? 1 : 0) | (object.addends.isEmpty ? 0 : 2));
       number(object.references.length);
       object.references.forEach((offset, target) {
         number(offset);
         name(target);
       });
+      if (object.addends.isNotEmpty) {
+        number(object.addends.length);
+        object.addends.forEach((offset, within) {
+          number(offset);
+          number(within);
+        });
+      }
     });
+    if (alignment != 16 || libraries.isNotEmpty || weakExternals.isNotEmpty) {
+      number(alignment);
+      number(libraries.length);
+      libraries.forEach((symbol, library) {
+        name(symbol);
+        name(library);
+      });
+      number(weakExternals.length);
+      weakExternals.forEach(name);
+    }
     final digest = sha256.convert(out.takeBytes()).bytes;
     return Uint8List.fromList(digest.sublist(0, 16));
   }

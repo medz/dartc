@@ -16,9 +16,7 @@ DynamicLibrary _systemSsl() {
 const _noRenegotiation = 0x40000;
 int _setOptions(int ssl, int options) => _sslControl(ssl, 32, options, 0);
 void _useSystemRoots(int context) {}
-final _stackSize = _s1('sk_num');
-final _stackAt = _s2('sk_value');
-final _freeStack = _s1('sk_free');
+const _systemStackPrefix = 'sk_';
 final _security = DynamicLibrary.open(
   '/System/Library/Frameworks/Security.framework/Security',
 );
@@ -154,10 +152,8 @@ int _cfCertificates(List<Uint8List> chain) {
   return (false, message);
 }
 
-final _setInfo = _ssl
-    .lookupFunction<Void Function(Int64, Int64), void Function(int, int)>(
-      'SSL_CTX_set_info_callback',
-    );
+final _setInfo = _tls<Void Function(Int64, Int64)>('SSL_CTX_set_info_callback')
+    .asFunction<void Function(int, int)>();
 final _session = _s1('SSL_get_session');
 final _version = _s1('SSL_version');
 final _random = _s3('SSL_get_client_random');
@@ -165,7 +161,7 @@ final _masterKey = _s3('SSL_SESSION_get_master_key');
 final _info = Pointer.fromFunction<Void Function(Int64, Int32, Int32)>(
   _logHandshake,
 );
-void _configureLogs(int context) {
+void _configureSystemLogs(int context) {
   _setInfo(context, _info.address);
 }
 

@@ -4,7 +4,8 @@ import 'imports.dart';
 const pageBytes = 0x4000;
 
 int pageAlign(int value) => (value + pageBytes - 1) & ~(pageBytes - 1);
-int align16(int value) => (value + 15) & ~15;
+int aligned(int value, int alignment) => (value + alignment - 1) & -alignment;
+int align16(int value) => aligned(value, 16);
 
 /// Where each part of an image is, in the file and from its base address.
 ///
@@ -14,6 +15,7 @@ int align16(int value) => (value + 15) & ~15;
 /// signature follow.
 final class MachoLayout({
   required final int textOffset,
+  final int alignment = 16,
   required final int codeBytes,
   required final int importCount,
   required final int constantBytes,
@@ -37,7 +39,8 @@ final class MachoLayout({
   /// The second segment.
   int get dataConstOffset => pageAlign(constantsEnd);
   int get slotsBytes => importCount * 8;
-  int get constObjectsOffset => align16(dataConstOffset + slotsBytes);
+  int get constObjectsOffset =>
+      aligned(dataConstOffset + slotsBytes, alignment);
   int get dataConstBytes => hasDataConst
       ? constObjectsOffset + constObjectBytes - dataConstOffset
       : 0;

@@ -90,6 +90,9 @@ Future<void> _writeNotices() async {
   names.remove('dartc_compiler');
   final notices = StringBuffer('Dart SDK\n\n')
     ..writeln(File('src/sdk/std/LICENSE').readAsStringSync());
+  for (final name in ['LICENSE-BoringSSL', 'LICENSE-GCC']) {
+    notices.writeln(File('tool/boringssl/$name').readAsStringSync());
+  }
   for (final name in names.toList()..sort()) {
     final lib = await Isolate.resolvePackageUri(Uri.parse('package:$name/'));
     final license = File.fromUri(lib!.resolve('../LICENSE'));

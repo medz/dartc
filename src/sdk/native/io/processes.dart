@@ -91,8 +91,9 @@ const _executePermission = 1, _executeBits = 0x49;
 const _eExecFormat = 8;
 
 /// The bytes of [text] that a 0 ends, outside the heap.
-int _cString(String text) {
-  final bytes = utf8.encode(text);
+int _cString(String text) => _cStringBytes(utf8.encode(text));
+
+int _cStringBytes(Uint8List bytes) {
   final address = _allocateBytes(bytes.length + 1);
   for (var i = 0; i < bytes.length; i++) {
     store8(address + i, bytes[i]);

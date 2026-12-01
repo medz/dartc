@@ -11,7 +11,6 @@ import 'pack.dart';
 import 'relocate.dart';
 
 /// What programs can find functions of C in, like with the official runtime.
-const _libraries = ['libc.so.6', 'libm.so.6'];
 
 /// Builds a Linux executable.
 ///
@@ -48,7 +47,11 @@ final class _ElfImage(
   late final constObjects = packObjects(code, writable: false);
   late final data = packObjects(code, writable: true);
 
+  static const _libraries = ['libc.so.6', 'libm.so.6'];
   late final _imported = code.externals;
+  late final _importNumbers = {
+    for (final (i, name) in _imported.indexed) name: i + 1,
+  };
   late final _exported = code.exports.keys.toList();
   late final _references = [
     for (final object in code.objects.values) ...object.references.keys,
@@ -132,6 +135,7 @@ final class _ElfImage(
 
   late final layout = ElfLayout(
     pageBytes: machine.pageBytes,
+    alignment: code.alignment,
     stubBytes: machine.stubBytes,
     headerBytes: ElfHeaders.fileBytes + _segmentCount * ElfHeaders.segmentBytes,
     tables: {
@@ -215,12 +219,14 @@ final class _ElfImage(
     }
     code.objects.forEach((name, object) {
       object.references.forEach((word, target) {
-        add(
-          addresses[name]! + word,
-          machine.baseRelocation,
-          0,
-          addresses[target] ?? (throw ImageError('No symbol $target.')),
-        );
+        final at = addresses[name]! + word, within = object.addends[word] ?? 0;
+        if (_importNumbers[target] case final number?) {
+          add(at, machine.absoluteRelocation, number, within);
+        } else {
+          final base =
+              addresses[target] ?? (throw ImageError('No symbol $target.'));
+          add(at, machine.baseRelocation, 0, base + within);
+        }
       });
     });
     return out.finish();
@@ -245,7 +251,11 @@ final class _ElfImage(
       if (entry != null) 'interp': _interpreter,
       'note': _note,
       'hash': hash,
-      'dynsym': encodeElfSymbols(_symbols(addresses), names),
+      'dynsym': encodeElfSymbols(
+        _symbols(addresses),
+        names,
+        weak: code.weakExternals,
+      ),
       'dynstr': _nameBytes,
       'rela': _relocations(),
       'constants': _constants(),

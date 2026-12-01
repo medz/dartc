@@ -99,17 +99,24 @@ final class _ElfObject(final EmittedCode code) {
 
   void _relocate() {
     final [text, rodata, constant, data] = _sections;
+    final words = ByteData.sublistView(text.bytes);
     int jumpAt(String name) =>
         code.text.length + _taken.indexOf(name) * machine.jump.length;
-    for (final Relocation(:offset, :kind, :symbol) in code.relocations) {
+    for (final Relocation(:offset, :kind, :symbol, addend: within)
+        in code.relocations) {
       final isTaken = !kind.isCall && _taken.contains(symbol);
       final (number, addend) = isTaken ? (1, jumpAt(symbol)) : _target(symbol);
-      text.relocate(
-        offset,
-        machine.relocations[kind]!,
-        number,
-        addend + machine.addend,
-      );
+      final type = switch (kind) {
+        .pageOffset12 => switch (arm64LoadScale(
+          words.getUint32(offset, .little),
+        )) {
+          null => 277,
+          final scale => const [278, 284, 285, 286, 299][scale],
+        },
+        .call26 when words.getUint32(offset, .little) >>> 26 == 5 => 282,
+        _ => machine.relocations[kind]!,
+      };
+      text.relocate(offset, type, number, addend + within + machine.addend);
     }
     for (final name in _taken) {
       text.relocate(
@@ -133,7 +140,12 @@ final class _ElfObject(final EmittedCode code) {
       object.references.forEach((word, target) {
         final (number, addend) = _target(target);
         final type = machine.absoluteRelocation;
-        section.relocate(start + word, type, number, addend);
+        section.relocate(
+          start + word,
+          type,
+          number,
+          addend + (object.addends[word] ?? 0),
+        );
       });
     });
   }
@@ -148,7 +160,13 @@ final class _ElfObject(final EmittedCode code) {
         ..u16(i + 1)
         ..zeros(16);
     }
-    symbols.bytes(encodeElfSymbols(_symbols, names).sublist(elfSymbolBytes));
+    symbols.bytes(
+      encodeElfSymbols(
+        _symbols,
+        names,
+        weak: code.weakExternals,
+      ).sublist(elfSymbolBytes),
+    );
     return symbols.finish();
   }
 
@@ -167,7 +185,8 @@ final class _ElfObject(final EmittedCode code) {
       int info = 0,
       int entryBytes = 0,
     }) {
-      out.align(16);
+      final boundary = flags & _allocate == 0 ? 16 : code.alignment;
+      out.align(boundary);
       writeElfSection(
         headers,
         name: sectionNames[name],
@@ -176,7 +195,7 @@ final class _ElfObject(final EmittedCode code) {
         address: 0,
         offset: out.length,
         bytes: bytes.length,
-        alignment: bytes.isEmpty ? 1 : 16,
+        alignment: bytes.isEmpty ? 1 : boundary,
         link: link,
         info: info,
         entryBytes: entryBytes,
