@@ -31,14 +31,15 @@ final class Label() implements CodeLabel {
 ///
 /// Number 31 is the stack pointer or the zero register, as the instruction
 /// defines.
-final class Arm64Assembler() {
+final class Arm64Assembler() extends Assembler {
   static const frame = 29, stack = 31, zero = 31;
 
   final _words = <int>[];
-  final relocations = <Relocation>[];
 
+  @override
   int get offset => _words.length * 4;
 
+  @override
   Uint8List finish() {
     final data = ByteData(offset);
     for (final (i, word) in _words.indexed) {
@@ -400,9 +401,6 @@ final class Arm64Assembler() {
     relocations.add(Relocation(offset, .call26, symbol));
     _emit(0x94000000);
   }
-
-  /// Where symbols of the data of the isolate are in it, which x28 has.
-  Map<String, int> isolated = const {};
 
   void address(int d, String symbol) {
     if (isolated[symbol] case final at?) {
