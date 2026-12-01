@@ -11,6 +11,7 @@ import 'package:test/test.dart';
 import '../support/compiler.dart';
 import '../support/hosts.dart';
 import 'isolate_control.dart';
+import 'isolate_inbox.dart';
 import 'isolate_ports.dart';
 import 'isolate_spawning.dart';
 
@@ -61,6 +62,7 @@ Future<void> _agrees(String source, {bool aot = false}) async {
 
 void main() {
   group('dart:isolate', () {
+    test('exited isolates release their inboxes', checkInboxMemory);
     test(
       'package URIs and spawning by URI in AOT',
       () => _agrees(packageUriProgram, aot: true),

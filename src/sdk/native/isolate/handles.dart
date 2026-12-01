@@ -482,8 +482,8 @@ bool _postObject(int port, Object? object) {
   // ports that are not there.
   _checkForC(object, Set.identity());
   final send = _portOf(port);
-  if (send._inbox == 0) return false;
-  return _send(send._inbox, send._number, object);
+  if (send._origin == 0 && !send._native) return false;
+  return send._prepare(object)();
 }
 
 /// Does the function of the API with [number] for C, given the block of the

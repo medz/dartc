@@ -95,7 +95,7 @@ final class _RawReceivePortImpl implements RawReceivePort {
       _share(inbox, _number);
       _isShared = true;
     }
-    return _SendPortImpl(_number, inbox);
+    return _SendPortImpl(_number, _groupOrigin);
   }
 
   void close() {
@@ -103,8 +103,7 @@ final class _RawReceivePortImpl implements RawReceivePort {
     _isOpen = false;
     final inbox = _Inbox.current;
     inbox.ports.remove(_number);
-    if (_isShared) _unshare(inbox.address, _number);
-    _removeNativePorts(inbox.address, number: _number);
+    if (_isShared) _unshare(inbox.address, number: _number);
     if (_keepsAlive) inbox.keepers--;
   }
 
@@ -127,8 +126,7 @@ final class _RawReceivePortImpl implements RawReceivePort {
 final class _SendPortImpl implements SendPort, NativePortHolder {
   final int _number;
 
-  /// The inbox of the isolate that has the port.
-  final int _inbox;
+  final bool _native;
 
   /// What the official runtime calls the origin of the port: the group of
   /// isolates that has it, or 0 for native ports and those that are not
@@ -136,22 +134,19 @@ final class _SendPortImpl implements SendPort, NativePortHolder {
   /// given.
   final int _origin;
 
-  _SendPortImpl(this._number, this._inbox, [int? origin])
-    : _origin =
-          origin ??
-          (_inbox == 0 || _inbox & _nativeInbox != 0 ? 0 : _groupOrigin);
+  _SendPortImpl(this._number, this._origin, [this._native = false]);
 
   void send(Object? message) => _prepare(message)();
 
   /// What sends [message], once it has been checked and copied.
   bool Function() _prepare(Object? message) {
-    if (_origin != _groupOrigin && _inbox & _nativeInbox == 0) {
+    if (_origin != _groupOrigin && !_native) {
       _checkForC(message, Set.identity());
     }
-    return _sending(_inbox, _number, message);
+    return _sending(_number, message, native: _native);
   }
 
-  int get nativePort => _nativePortOf(_number, _inbox);
+  int get nativePort => _number;
 
   String toString() => 'SendPort';
 

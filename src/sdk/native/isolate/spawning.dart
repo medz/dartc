@@ -11,7 +11,7 @@ import 'dart:_internal'
 // What an isolate starts with: where its data is, the copy of what it is to do,
 // its inbox, and the inbox and number of the port that it tells it is ready.
 const _startData = 0, _startCopy = 8, _startInbox = 16;
-const _readyInbox = 24, _readyNumber = 32, _startBytes = 40;
+const _readyNumber = 24, _startBytes = 32;
 
 /// Starts an isolate that sends [ready] its control port and capabilities, then
 /// calls [entryPoint] with [message].
@@ -28,7 +28,6 @@ void _spawn(
   for (var at = 0; at < _startBytes; at += 8) {
     store64(start + at, 0);
   }
-  store64(start + _readyInbox, ready._inbox);
   store64(start + _readyNumber, ready._number);
   try {
     final copy = _encode([entryPoint, message, name, ...settings]);
@@ -52,10 +51,7 @@ void _spawn(
 void _forgetStart(int start) {
   final copy = load64(start + _startCopy), inbox = load64(start + _startInbox);
   if (copy != 0) _freeCopy(copy);
-  if (inbox != 0) {
-    _closeInbox(inbox);
-    _free(inbox);
-  }
+  if (inbox != 0) _closeInbox(inbox);
   _free(load64(start + _startData));
   _free(start);
 }
@@ -98,10 +94,10 @@ void _runSpawned(int start) {
       _pauses.add(current.pauseCapability!);
       EventOrder.isPaused = true;
     }
-    _send(load64(start + _readyInbox), load64(start + _readyNumber), [
+    _sending(load64(start + _readyNumber), [
       current.controlPort,
       [current.pauseCapability, current.terminateCapability],
-    ]);
+    ])();
     isReady = true;
     // Like the official runtime, it starts with a message to itself.
     final port = RawReceivePort();
@@ -118,11 +114,7 @@ void _runSpawned(int start) {
     if (isReady) {
       _reportFatal(error, trace);
     } else {
-      _send(
-        load64(start + _readyInbox),
-        load64(start + _readyNumber),
-        _undecoded,
-      );
+      _sending(load64(start + _readyNumber), _undecoded)();
     }
     endEvents();
   }
