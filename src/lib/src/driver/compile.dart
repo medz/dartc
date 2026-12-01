@@ -1,7 +1,8 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:dartc/compiler_api.dart' show CompileOptions, LibraryKind;
+import 'package:dartc/compiler_api.dart'
+    show CompileOptions, LibraryKind, Optimization;
 import 'package:dartc_compiler/emit.dart';
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/image.dart';
@@ -89,6 +90,7 @@ EmittedCode _emit(HirModule module, CompileOptions options, {String? entry}) =>
         optimizeProgram(module, enabled: options.optimizations),
         system: options.target.system,
         collectsAlways: options.collectsAlways,
+        foldsLir: options.optimizations.contains(Optimization.foldLir),
       ),
       target: options.target,
       entry: entry,

@@ -101,6 +101,7 @@ Future<void> _check(String path, Expectations expected) async {
         optimized,
         system: host.target.system,
         collectsAlways: collectsAlways,
+        foldsLir: true,
       );
       host.write(lowered, program, entry: entrySymbol);
       final (:code, :output, :errors) = await host.run(program);

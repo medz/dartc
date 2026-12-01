@@ -27,6 +27,7 @@ final class FunctionTable(
 ) {
   final _functions = <(ExecutableElement, Level?), HirFunction>{};
   final _origins = Origins();
+  final _mixinMembers = <ExecutableElement, Object>{};
 
   /// The functions, in the order they were made.
   List<HirFunction> get all => _all;
@@ -77,6 +78,7 @@ final class FunctionTable(
                     'a result of type $result',
                   )),
         !RuntimeLinks.isRuntime(element.library),
+        level?.isMixin == true ? _mixinMembers[element] ??= Object() : null,
       );
       _scope.schedule(function, () => _translate(element, level, by));
       _all.add(function);
