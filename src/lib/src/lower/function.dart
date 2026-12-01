@@ -49,6 +49,9 @@ final class FunctionLowering(
   /// The block that code is added to.
   late LirBlock _block;
 
+  // A fresh or already remembered object, until the next possible collection.
+  LirValue? _covered;
+
   LirFunction lower() {
     for (final block in function.blocks) {
       final lowered = LirBlock(block.parameters.map((p) => _typeOf(p.type)));
@@ -64,8 +67,15 @@ final class FunctionLowering(
     );
     for (final block in order) {
       _block = _blocks[block]!;
+      _covered = null;
       for (final instruction in block.instructions) {
+        if (instruction is HirCalling || instruction is HirMachine) {
+          _covered = null;
+        }
         final value = _instruction(instruction);
+        if (instruction is HirNew || instruction is HirNewArray) {
+          _covered = value;
+        }
         if (value != null) _values[instruction] = value;
       }
       _terminate(block.terminator!);
@@ -156,7 +166,9 @@ final class FunctionLowering(
       case HirLoad(:final field, :final object):
         return layout.load(block, field, _value(object));
       case HirStore(:final field, :final object, :final value):
-        layout.store(block, field, _value(object), _value(value));
+        final owner = _value(object), stored = _value(value);
+        layout.store(block, field, owner, stored);
+        if (field.type == .reference) _remember(owner, stored);
         return null;
       case HirBox(:final target, :final value):
         return _continue(
@@ -224,10 +236,38 @@ final class FunctionLowering(
       case HirStoreElement(:final element):
         final [index, value] = rest;
         layout.storeElement(block, element, array, index, value);
+        if (element == .reference) _remember(array, value);
         return null;
       default:
         return layout.length(block, array);
     }
+  }
+
+  /// A changed old object is scanned once at the next young collection.
+  void _remember(LirValue owner, LirValue stored) {
+    final remember = layout.module.remember;
+    if (remember == null ||
+        owner == _covered ||
+        stored is ConstNull ||
+        stored is StaticObject) {
+      return;
+    }
+    // The old and dirty bits match the collector's object flags.
+    const old = 8, dirty = 16;
+    final save = LirBlock(), done = LirBlock();
+    final flags = _block.add(Load(.u8, owner, offset: 4));
+    final bits = _block.add(
+      IntBinary(.and, flags, _block.add(ConstInt(old | dirty))),
+    );
+    final cleanOld = _block.add(Compare(.eq, bits, _block.add(ConstInt(old))));
+    _block.end(Branch(cleanOld, LirEdge(save), LirEdge(done)));
+    final address = save.add(Convert(.refToInt, owner));
+    save
+      ..add(Call(symbols[remember]!, LirSignature([.i64]), [address]))
+      ..end(Jump(LirEdge(done)));
+    _added.addAll([save, done]);
+    _block = done;
+    _covered = owner;
   }
 
   LirValue _classNumber(LirValue object, {bool mayBeInteger = true}) =>

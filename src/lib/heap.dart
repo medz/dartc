@@ -8,13 +8,15 @@ export 'src/heap/collector.dart'
     show
         allocate,
         collect,
+        collectYoung,
         countOutside,
         entryArgument,
         entryFunction,
         entryValue,
         heap,
         keepNative,
-        nativeEntries;
+        nativeEntries,
+        remember;
 export 'src/heap/machine.dart' show Machine, machine;
 export 'src/heap/numbers.dart';
 export 'src/heap/program.dart' show Program, program;

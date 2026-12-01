@@ -107,6 +107,7 @@ void _checkRuntime(HirModule module, Set<HirFunction> functions) {
   }
 
   check('allocate', module.allocate, [.integer], .integer);
+  check('remember', module.remember, [.integer]);
   check('raise', module.raise, [.reference, .reference]);
   check('stackOverflow', module.stackOverflow, []);
   final callback = module.callback;

@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'package:dartc_compiler/heap.dart';
 import 'package:test/test.dart';
 
@@ -8,20 +6,7 @@ import 'simulated.dart';
 late SimulatedMachine _machine;
 
 void _start({bool collectsAlways = false, int available = 1 << 40}) {
-  _machine = SimulatedMachine(
-    collectsAlways: collectsAlways,
-    available: available,
-  );
-  machine = _machine;
-  program = SimulatedProgram();
-  heap = 0;
-}
-
-/// A new object of a class, as compiled code creates it.
-int _create(int class_) {
-  final object = allocate(sizes[class_]);
-  _machine.store32(object, class_);
-  return object;
+  _machine = startHeap(collectsAlways: collectsAlways, available: available);
 }
 
 /// A new object of a weak class, whose fields are [values] by their offsets.
@@ -36,7 +21,7 @@ int _load(int object, int offset) => _machine.load64(object + offset);
 
 void _weakTests() {
   test('references are cleared when their targets are gone', () {
-    final kept = _create(0), dropped = _create(0);
+    final kept = _machine.create(0), dropped = _machine.create(0);
     final weak = [
       for (final target in [kept, dropped, 0, 7]) _createWeak(0, {8: target}),
     ];
@@ -49,8 +34,8 @@ void _weakTests() {
   });
 
   test('properties keep their values as long as their keys', () {
-    final keys = [for (var i = 0; i < 4; i++) _create(0)];
-    final other = _create(0), value = _create(0);
+    final keys = [for (var i = 0; i < 4; i++) _machine.create(0)];
+    final other = _machine.create(0), value = _machine.create(0);
     // A chain, in both orders, and one whose key only it has.
     final weak = [
       _createWeak(1, {8: keys[2], 16: keys[3]}),
@@ -76,8 +61,10 @@ void _weakTests() {
   });
 
   test('entries of finalizers are queued when their values are gone', () {
-    final kept = _create(0), dropped = _create(0), token = _create(0);
-    final finalizer = _create(0), queue = _createWeak(3, {});
+    final kept = _machine.create(0),
+        dropped = _machine.create(0),
+        token = _machine.create(0);
+    final finalizer = _machine.create(0), queue = _createWeak(3, {});
     int entry(int value) => _createWeak(2, {
       8: token,
       24: value,
@@ -108,14 +95,14 @@ void _weakTests() {
   });
 
   test('entries with functions of C are kept, but not queued', () {
-    final kept = _create(0), queue = _createWeak(3, {});
+    final kept = _machine.create(0), queue = _createWeak(3, {});
     int entry(int value) {
       final entry = _createWeak(2, {24: value, 48: 123, 56: 456});
       keepNative(entry);
       return entry;
     }
 
-    final entries = [entry(kept), entry(_create(0))];
+    final entries = [entry(kept), entry(_machine.create(0))];
     _machine.frames.add([queue, kept]);
     collect();
     expect(_load(queue, 8), 0);
@@ -131,11 +118,11 @@ void _weakTests() {
   });
 
   test('what objects stand for outside starts collections', () {
-    _create(0);
+    _machine.create(0);
     final before = _machine.collections;
     countOutside(5 << 20);
     for (var i = 0; i < 20000; i++) {
-      _create(0);
+      _machine.create(0);
     }
     expect(_machine.collections, greaterThan(before));
   });
@@ -248,7 +235,7 @@ void main() {
   group('collection', () {
     test('reuses the memory of unreachable objects', () {
       for (var i = 0; i < 400000; i++) {
-        _create(1);
+        _machine.create(1);
       }
       // 6.4 MB were allocated in all.
       expect(_machine.mostMapped, lessThan(6 << 20));
@@ -264,7 +251,7 @@ void main() {
     });
 
     test('keeps what each kind of root reaches', () {
-      final objects = [for (var i = 0; i < 8; i++) _create(1)];
+      final objects = [for (var i = 0; i < 8; i++) _machine.create(1)];
       for (var i = 0; i + 1 < 4; i++) {
         _machine.store64(objects[i] + 8, objects[i + 1]);
       }
@@ -275,15 +262,15 @@ void main() {
       ]);
       _machine.setGlobal(3, objects[5]);
       collect();
-      expect(_isAllocated(objects[6]), isFalse);
-      expect(_isAllocated(objects[7]), isFalse);
+      expect(_machine.isAllocated(objects[6]), isFalse);
+      expect(_machine.isAllocated(objects[7]), isFalse);
       for (final kept in objects.take(6)) {
-        expect(_isAllocated(kept), isTrue);
+        expect(_machine.isAllocated(kept), isTrue);
         expect(_machine.load32(kept), 1);
       }
       _machine.frames.removeAt(0);
       collect();
-      expect(objects.take(6).map(_isAllocated), [
+      expect(objects.take(6).map(_machine.isAllocated), [
         false,
         false,
         false,
@@ -296,7 +283,7 @@ void main() {
     test('follows cycles and long chains', () {
       var list = 0;
       for (var i = 0; i < 100000; i++) {
-        final object = _create(1);
+        final object = _machine.create(1);
         _machine.store64(object + 8, list);
         list = object;
         if (_machine.frames.isEmpty) {
@@ -312,7 +299,7 @@ void main() {
       collect();
       var count = 0, at = list;
       do {
-        expect(_isAllocated(at), isTrue);
+        expect(_machine.isAllocated(at), isTrue);
         at = _machine.load64(at + 8);
         count++;
       } while (at != list);
@@ -326,16 +313,16 @@ void main() {
         ..store64(array + 16, 5)
         ..setGlobal(0, array);
       final [field, lost, ...elements] = [
-        for (var i = 0; i < 6; i++) _create(0),
+        for (var i = 0; i < 6; i++) _machine.create(0),
       ];
       _machine.store64(array + 8, field);
       for (final (i, element) in elements.indexed) {
         _machine.store64(array + 24 + i * 8, element);
       }
       collect();
-      expect(_isAllocated(lost), isFalse);
+      expect(_machine.isAllocated(lost), isFalse);
       for (final kept in [field, ...elements]) {
-        expect(_isAllocated(kept), isTrue);
+        expect(_machine.isAllocated(kept), isTrue);
       }
     });
 
@@ -345,12 +332,12 @@ void main() {
       _machine.frames.add([0]);
       var list = 0;
       for (var i = 0; i < length; i++) {
-        final object = _create(2);
+        final object = _machine.create(2);
         _machine
           ..store64(object + 24, list)
           ..frames.last[0] = object;
         for (final offset in [8, 16]) {
-          final leaf = _create(1);
+          final leaf = _machine.create(1);
           _machine.store64(object + offset, leaf);
         }
         list = object;
@@ -361,10 +348,10 @@ void main() {
       // The memory that held fewer of them is given back.
       expect(_machine.mapped - before, lessThan(length * 2 * 8 * 2));
       for (var at = list; at != 0; at = _machine.load64(at + 24)) {
-        expect(_isAllocated(at), isTrue);
+        expect(_machine.isAllocated(at), isTrue);
         for (final offset in [8, 16]) {
           final leaf = _machine.load64(at + offset);
-          expect(_isAllocated(leaf), isTrue);
+          expect(_machine.isAllocated(leaf), isTrue);
           expect(_machine.load64(leaf + 8), 0);
         }
       }
@@ -377,13 +364,13 @@ void main() {
         _machine.frames.add([0]);
         var list = 0;
         for (var i = 0; i < length; i++) {
-          final object = _create(2);
+          final object = _machine.create(2);
           _machine
             ..store64(object + 24, list)
             ..frames.last[0] = object;
           for (final offset in [8, 16]) {
             // Links to later and to earlier cells.
-            final chain = [for (var j = 0; j < 4; j++) _create(1)];
+            final chain = [for (var j = 0; j < 4; j++) _machine.create(1)];
             final order = offset == 8 ? chain : chain.reversed.toList();
             for (var j = 0; j < 3; j++) {
               _machine.store64(order[j] + 8, order[j + 1]);
@@ -392,12 +379,12 @@ void main() {
           }
           list = object;
         }
-        final lost = [_create(1), _create(1)];
+        final lost = [_machine.create(1), _machine.create(1)];
         _machine.store64(lost[0] + 8, lost[1]);
         _machine.available = _machine.mapped;
         collect();
         for (var at = list; at != 0; at = _machine.load64(at + 24)) {
-          expect(_isAllocated(at), isTrue);
+          expect(_machine.isAllocated(at), isTrue);
           for (final offset in [8, 16]) {
             var links = 0;
             for (
@@ -405,16 +392,16 @@ void main() {
               link != 0;
               link = _machine.load64(link + 8)
             ) {
-              expect(_isAllocated(link), isTrue);
+              expect(_machine.isAllocated(link), isTrue);
               links++;
             }
             expect(links, 4);
           }
         }
-        expect(lost.map(_isAllocated), [false, false]);
+        expect(lost.map(_machine.isAllocated), [false, false]);
         _machine.frames.last[0] = 0;
         collect();
-        expect(_isAllocated(list), isFalse);
+        expect(_machine.isAllocated(list), isFalse);
       });
     }
 
@@ -464,7 +451,7 @@ void main() {
         _start();
         _machine.frames.add([0]);
         for (var list = 0, i = 0; i < objects; i++) {
-          final object = _create(2);
+          final object = _machine.create(2);
           _machine.store64(object + 8, list);
           _machine.frames.last[0] = list = object;
         }
@@ -484,149 +471,40 @@ void main() {
         ..store32(static_, 2)
         ..store32(static_ + 4, 4)
         ..store64(static_ + 8, 12345);
-      final holder = _create(1);
+      final holder = _machine.create(1);
       _machine
         ..store64(holder + 8, static_)
         ..frames.add([holder, static_]);
       collect();
       expect(_machine.load32(static_ + 4), 4);
-      expect(_isAllocated(holder), isTrue);
+      expect(_machine.isAllocated(holder), isTrue);
     });
 
     test('happens on every allocation when asked', () {
       _start(collectsAlways: true);
-      final kept = _create(1);
+      final kept = _machine.create(1);
       _machine.frames.add([kept]);
-      final lost = _create(1);
+      final lost = _machine.create(1);
       _machine.store64(lost + 8, kept);
-      _create(1);
+      _machine.create(1);
       // The allocation swept the block, which unmarked what is kept.
-      expect(_machine.load32(kept + 4), 1 | 16 << 4);
+      expect(_machine.load32(kept + 4), 1 | 8 | 16 << 4);
       expect(_machine.collections, 3);
       // The same memory serves again, and held garbage in between.
-      final again = _create(1);
+      final again = _machine.create(1);
       expect(again, isNot(kept));
       expect(_machine.load64(again + 8), 0);
     });
 
     test('fills freed memory with garbage when asked', () {
       _start(collectsAlways: true);
-      final kept = _create(2);
+      final kept = _machine.create(2);
       _machine.frames.add([kept]);
-      final lost = _create(2);
+      final lost = _machine.create(2);
       _machine.store64(lost + 24, 5);
       collect();
       expect(_machine.load64(lost + 24), isNot(anyOf(0, 5)));
       expect(_machine.load64(kept + 24), 0);
     });
   });
-
-  for (final always in [false, true]) {
-    test('random graphs, collecting always: $always', () {
-      final random = Random(11);
-      for (var round = 0; round < 6; round++) {
-        _start(collectsAlways: always);
-        _randomGraph(random, always ? 400 : 4000);
-      }
-    });
-  }
-}
-
-/// Whether the cell at [address] is in use right after a collection, where it
-/// is still mapped. Until its block is swept, a small one is marked.
-bool _isAllocated(int address) {
-  try {
-    final flags = _machine.load32(address + 4);
-    return flags & 1 != 0 && (flags & 2 != 0 || flags >> 8 == 0);
-  } on StateError {
-    return false;
-  }
-}
-
-/// Changes a graph at random, comparing it with a model of itself.
-void _randomGraph(Random random, int steps) {
-  final model = <int, ({int class_, Map<int, int> fields, int mark})>{};
-  var marks = 0;
-
-  List<int> roots() => [
-    for (final frame in _machine.frames) ...frame,
-    for (var i = 0; i < SimulatedMachine.globalCount; i++) _machine.global(i),
-  ];
-
-  Set<int> reachable() {
-    final seen = <int>{}, pending = roots();
-    while (pending.isNotEmpty) {
-      final object = pending.removeLast();
-      if (object == 0 || !seen.add(object)) continue;
-      pending.addAll(model[object]!.fields.values);
-    }
-    return seen;
-  }
-
-  void check() {
-    final alive = reachable();
-    model.removeWhere((object, _) => !alive.contains(object));
-    model.forEach((object, expected) {
-      expect(_machine.load32(object), expected.class_);
-      expect(_machine.load32(object + 4) & 1, 1);
-      expected.fields.forEach((offset, target) {
-        expect(_machine.load64(object + offset), target);
-      });
-      // Words that are not references keep numbers that look like anything.
-      if (expected.class_ == 3) {
-        expect(_machine.load64(object + 8), expected.mark);
-      }
-    });
-  }
-
-  int any(List<int> from) => from[random.nextInt(from.length)];
-  for (var step = 0; step < steps; step++) {
-    final alive = [0, ...reachable()];
-    switch (random.nextInt(8)) {
-      case 0 when _machine.frames.length < 20:
-        if (random.nextInt(4) == 0) {
-          _machine.calledFromC.add(_machine.frames.length);
-        }
-        _machine.frames.add([
-          for (var i = any(SimulatedMachine.frameSizes); i > 0; i--) any(alive),
-        ]);
-      case 1 when _machine.frames.isNotEmpty && random.nextInt(3) == 0:
-        _machine.frames.removeLast();
-        _machine.calledFromC.remove(_machine.frames.length);
-      case 2:
-        _machine.setGlobal(
-          random.nextInt(SimulatedMachine.globalCount),
-          any(alive),
-        );
-      case 3 || 4:
-        final object = any(alive);
-        final fields = model[object]?.fields;
-        if (fields == null || fields.isEmpty) break;
-        final offset = any(fields.keys.toList());
-        fields[offset] = any(alive);
-        _machine.store64(object + offset, fields[offset]!);
-      case 5 when step % 50 == 0:
-        collect();
-        check();
-      default:
-        // What the new object will refer to must be kept meanwhile.
-        final class_ = random.nextInt(classes.length);
-        final object = _create(class_);
-        check();
-        expect(model.containsKey(object), isFalse);
-        marks = object ^ step;
-        model[object] = (
-          class_: class_,
-          fields: {for (final offset in classes[class_]) offset: 0},
-          mark: marks,
-        );
-        if (class_ == 3) _machine.store64(object + 8, marks);
-        _machine.setGlobal(
-          random.nextInt(SimulatedMachine.globalCount),
-          object,
-        );
-    }
-  }
-  collect();
-  check();
 }

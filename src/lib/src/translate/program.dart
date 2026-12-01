@@ -184,6 +184,7 @@ final class ProgramTranslator(
       likely: _dispatch.likely(_classes.classOf),
       integers: _dispatch.created(boxElement(.integer), _classes.classOf),
       allocate: _needs.allocate,
+      remember: _needs.remember,
       raise: _needs.raise,
       stackOverflow: _needs.stackOverflow,
       uncaught: _needs.uncaught,

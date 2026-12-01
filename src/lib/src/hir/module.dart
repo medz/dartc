@@ -60,7 +60,8 @@ final class HirFunction(
 ///
 /// The remaining functions do the work of the runtime. [allocate] gives the
 /// address of memory for an object, of the size it takes, and throws where
-/// none is left. [raise] throws an exception with its trace. [stackOverflow]
+/// none is left. [remember] records an old object after a reference store.
+/// [raise] throws an exception with its trace. [stackOverflow]
 /// throws its error.
 /// [uncaught] reports an exception that ends the program. [callback] does what
 /// a function of C that the program made does, given its number, the address
@@ -82,6 +83,7 @@ final class HirModule(
   final Map<HirSelector, List<HirClass>> likely = const {},
   final HirClass? integers,
   final HirFunction? allocate,
+  final HirFunction? remember,
   final HirFunction? raise,
   final HirFunction? stackOverflow,
   final HirFunction? uncaught,

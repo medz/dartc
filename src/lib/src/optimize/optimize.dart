@@ -51,6 +51,7 @@ HirModule _withoutUnused(HirModule module) {
   [
     module.main,
     module.allocate,
+    module.remember,
     module.raise,
     module.stackOverflow,
     module.uncaught,
@@ -86,6 +87,7 @@ HirModule _withoutUnused(HirModule module) {
     likely: module.likely,
     integers: module.integers,
     allocate: module.allocate,
+    remember: module.remember,
     raise: module.raise,
     stackOverflow: module.stackOverflow,
     uncaught: module.uncaught,
