@@ -27,7 +27,13 @@ void main() {
 }
 
 String _constructors() {
-  final source = StringBuffer('class Pair<A extends num, B extends num> {}\n');
+  final source = StringBuffer('''
+class Pair<A extends num, B extends num> {
+  final A? first;
+  final B? last;
+  Pair({this.last, this.first});
+}
+''');
   var count = 0;
   for (final left in ['X', 'Y']) {
     for (final right in ['X', 'Y']) {
@@ -52,6 +58,9 @@ String _alias(int i, String left, String right, String bound, bool extra) {
   final expansion = 'Pair<$left, $right>';
   final created = expansion.replaceAll('X', 'int').replaceAll('Y', 'double');
   final proper = left == 'X' && right == 'Y' && bound == 'num' && !extra;
+  final first = left == 'X' ? '1' : '1.5';
+  final last = right == 'X' ? '2' : '2.5';
+  final wrong = left == 'X' ? '1.5' : '1';
   String renamed(String text) =>
       text.replaceAll('X', 'S').replaceAll('Y', 'T').replaceAll('Z', 'U');
   return '''
@@ -61,6 +70,13 @@ void case$i() {
   const generic = A$i.new;
   const specialized = generic<$actual>;
   final runtime = generic;
+  final dynamic call = generic;
+  final pair = call<$actual>(first: $first, last: $last);
+  if (pair.first != $first || pair.last != $last) throw StateError('slots of A$i');
+  try {
+    call<$actual>(first: $wrong);
+    throw StateError('A$i accepted the wrong first argument');
+  } on TypeError {}
   final observed = (
     generic == Pair.new, identical(generic, B$i.new),
     identical(A$i<$actual>.new, $created.new),
