@@ -211,7 +211,7 @@ abstract interface class ProgramScope() {
   HirFunction dynamicNull(HirSelector selector);
 
   /// The constant string [value].
-  HirInstruction text(String value);
+  HirStatic text(String value);
 
   /// Has [work], which defines [function], done later.
   void schedule(HirFunction function, void Function() work);

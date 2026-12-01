@@ -170,6 +170,7 @@ final class ProgramTranslator(
         for (final closure in _closures.closures) closure.class_,
         ..._localClasses,
         ..._cells.values,
+        ?_typeFunctions.tableClass,
       ],
       dispatch: {
         ..._dispatch.result(_classes.classOf, _closures, _functionClass),
@@ -409,7 +410,7 @@ final class ProgramTranslator(
       _dynamics.forNull(selector, core.getClass('Null')!);
 
   @override
-  HirInstruction text(String value) => HirStatic(constants.text(value));
+  HirStatic text(String value) => HirStatic(constants.text(value));
 
   @override
   void schedule(HirFunction function, void Function() work) =>

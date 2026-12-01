@@ -31,6 +31,9 @@ final class TypeFunctions(
   final _typeOf = <HirClass, HirFunction>{};
   final _named = <String, HirFunction>{};
 
+  /// The immutable arrays indexed by the class number of an interface type.
+  HirClass? tableClass;
+
   /// What tells something about functions that are values.
   late final _ofFunctions = [
     _ClosureTable('receiverOf', _receiverOf),
@@ -204,26 +207,8 @@ final class TypeFunctions(
 
   /// Makes the functions left, now that all classes in types are known.
   void finish() {
-    final supers = <int, HirConstObject?>{};
-    // Supertypes can be of classes not seen before.
-    if (_named.containsKey('superTypesOf')) {
-      for (var i = 0; i < _types.classes.length; i++) {
-        supers[i] = _types.supertypesOf(_types.classes[i]);
-      }
-    }
     for (final MapEntry(key: name, value: function) in _named.entries) {
       switch (name) {
-        case 'superTypesOf':
-          _define(function, (builder) {
-            _choose(builder, 0, supers.length, (builder, i) {
-              final found = supers[i];
-              builder.end(
-                HirReturn(
-                  builder.add(found == null ? HirNull() : HirStatic(found)),
-                ),
-              );
-            });
-          });
         case 'functionNumber' || 'recordNumber' || 'futureNumber':
           _define(function, (builder) {
             final number = _types.numberOf(switch (name) {
@@ -241,17 +226,42 @@ final class TypeFunctions(
             if (finalize != null) builder.call(HirCall(finalize, const []));
             builder.end(HirReturn());
           });
-        case 'className':
-          _names(function, _types.classes.map(_nameOf).toList());
       }
+    }
+    final classes = _types.classes;
+    if (_named['superTypesOf'] case final function?) {
+      // Discovering a supertype can append another class to the same list.
+      _lookup(function, [
+        for (var i = 0; i < classes.length; i++)
+          _types.supertypesOf(classes[i]),
+      ]);
+    }
+    if (_named['className'] case final function?) {
+      _lookup(function, [
+        for (final class_ in classes) _scope.text(_nameOf(class_)).object,
+      ]);
     }
   }
 
-  void _names(HirFunction function, List<String> names) =>
+  void _lookup(HirFunction function, List<HirConstObject?> entries) =>
       _define(function, (builder) {
-        _choose(builder, 0, names.length, (builder, i) {
-          builder.end(HirReturn(builder.add(_scope.text(names[i]))));
-        });
+        final HirInstruction value;
+        if (entries.length < 2) {
+          final entry = entries.firstOrNull;
+          value = entry == null ? HirNull() : HirStatic(entry);
+        } else {
+          final target = tableClass ??= HirClass(
+            'type metadata',
+            null,
+            const [],
+            .references,
+          );
+          final table = builder.add(
+            HirStatic(HirConstObject(target, const {}, entries)),
+          );
+          value = HirLoadElement(.reference, table, builder.inputs.single);
+        }
+        builder.end(HirReturn(builder.add(value)));
       });
 
   /// What [class_] is called, as those that implement a class of the SDK are
@@ -280,24 +290,4 @@ final class TypeFunctions(
     r'^_(?:((?:Int|Uint|Float)[0-9x]+(?:Clamped)?)List'
     r'|External((?:Int|Uint|Float)[0-9x]+(?:Clamped)?)Array)$',
   );
-
-  /// Does [work] for the number that the function is given.
-  void _choose(
-    FunctionBuilder builder,
-    int from,
-    int to,
-    void Function(FunctionBuilder builder, int number) work,
-  ) {
-    if (from >= to) return;
-    if (from + 1 == to) return work(builder, from);
-    final middle = (from + to) ~/ 2;
-    final isLow = builder.add(
-      HirCompare(.less, builder.inputs.single, builder.add(HirConst(middle))),
-    );
-    builder.branch(
-      isLow,
-      () => _choose(builder, from, middle, work),
-      () => _choose(builder, middle, to, work),
-    );
-  }
 }
