@@ -112,6 +112,9 @@ external void usesNativeFinalizers();
 /// Lets the program wait for what [source], an `EventSource`, tells.
 external void registerEvents(Object source);
 
+/// Rebuilds a copied Expando for its new key identities.
+external void rehashExpando(Expando<dynamic> expando);
+
 /// Where the bytes of [typedData] are.
 external int dataAddress(Object typedData);
 

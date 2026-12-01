@@ -39,3 +39,6 @@ class StackTrace {
   @patch
   static StackTrace get current => _traceHere();
 }
+
+/// Rebuilds the table after an isolate copied its keys to new addresses.
+void _rehashExpando(Expando<dynamic> expando) => expando._rehash();

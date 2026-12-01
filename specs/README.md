@@ -63,3 +63,9 @@ Wasm 是以后的目标。
 **命名形参（#60、#130）。** 固定位置形参、返回类型及泛型上界，把每个命名形参映射为 `名字 → (类型, 是否必填)`。置换声明顺序保持此映射。按名字排序后两边得到相同的列表，判等和散列都读取这个列表，故结果在置换下保持。函数提取的显示则由各名字的声明位置决定。改动同名形参的类型或必填性会破坏类型等价；仅交换两个名字的位置就能使等价类型显示出不同的文字。
 
 `test/driver/function_identity_properties_test.dart` 穷举双参数类的 16 种别名组合和三个不同命名形参的全部六种排列。它同时检查了上述反例。构造器身份与官方 Dart 对照，命名参数的等价性使用 #60 的规范结论。
+
+## 在 isolate 间复制 Expando（#133）
+
+`SendPort.send` 规定同组 isolate 可以共享不可变对象，其他可发送对象按传递对象图复制。`Expando` 的约定规定键的生命周期。两者都没有规定共享常量键在新表中的项。dartc 的选择是只有进入消息复制索引的键才能激活对应的键值对。官方 3.14.0 的 JIT 和 AOT 也都清除只靠弱边可达的项，以及键随消息共享的常量项。[SendPort.send](https://api.dart.dev/dart-isolate/SendPort/send.html) · [Expando](https://api.dart.dev/dart-core/Expando-class.html)
+
+可达性规则和反例见[证明记录](proofs/README.md#expando-的消息可达性133)。

@@ -9,7 +9,7 @@ import 'dart:_compact_hash' show adoptCopy;
 import 'dart:_heap/collector.dart' show allocate;
 import 'dart:_heap/machine.dart'
     show addressOf, classTable, load32, load64, store32, store64;
-import 'dart:_heap/objects.dart' show isUnsendable, objectAt;
+import 'dart:_heap/objects.dart' show isUnsendable, objectAt, rehashExpando;
 import 'dart:_heap/types.dart' show objectClassName;
 import 'dart:_internal' show reachabilityFence;
 import 'dart:developer' show UserTag;
@@ -69,11 +69,6 @@ String? _refusal(Object object) {
 
 /// Throws if [object] cannot be sent.
 void _check(Object object) {
-  // Weak properties are the entries of Expandos, whose tables depend on where
-  // their keys are, which copies change.
-  if (load32(_recordOf(addressOf(object)) + 4) & _kindBits == _properties) {
-    throw UnsupportedError('Expandos with entries cannot be sent yet.');
-  }
   if (_refusal(object) case final refusal?) {
     throw ArgumentError('Illegal argument in isolate message: $refusal\n');
   }
@@ -119,17 +114,20 @@ Object? _insideCopy(Object data) {
   };
 }
 
+/// The offsets in a copied weak property and its original value.
+typedef _Property = ({int keyAt, int valueAt, Object value});
+
 /// Copies an object graph outside the heap.
 final class _Encoder {
   final Map<int, int> _indexes = {};
-  final List<int> _objects = [];
-
-  /// The copies made in the heap, until they are copied out.
-  final List<Object> _kept = [];
+  final List<Object> _objects = [];
 
   /// Where weak references are in the copy, and what they refer to, which is
   /// kept until the copy is done so that its address stays valid.
   final List<(int, Object?)> _weak = [];
+
+  /// A property's value becomes reachable when its key first enters the copy.
+  Map<Object, List<_Property>>? _waiting;
 
   /// The objects in the image that are known to be sendable.
   final Set<int> _checked = {};
@@ -145,7 +143,15 @@ final class _Encoder {
       _reserve(16);
       final root = message == null ? 0 : _reference(addressOf(message));
       for (var i = 0; i < _objects.length; i++) {
-        _write(_objects[i]);
+        final original = _objects[i];
+        if (_waiting?.remove(original) case final entries?) {
+          for (final entry in entries) {
+            _activate(i, entry);
+          }
+        }
+        final object = _insideCopy(original) ?? original;
+        _write(addressOf(object));
+        reachabilityFence(object);
       }
       for (final (at, target) in _weak) {
         final address = target == null ? 0 : addressOf(target);
@@ -161,8 +167,6 @@ final class _Encoder {
     for (final bytes in _transferred) {
       bytes._take();
     }
-    // What is copied is found through addresses only.
-    reachabilityFence(message);
     return _buffer;
   }
 
@@ -206,12 +210,7 @@ final class _Encoder {
     }
     final index = _objects.length;
     _indexes[value] = index;
-    if (_insideCopy(object) case final copy?) {
-      _kept.add(copy);
-      _objects.add(addressOf(copy));
-    } else {
-      _objects.add(value);
-    }
+    _objects.add(object);
     return index << 3 | _tag;
   }
 
@@ -249,14 +248,37 @@ final class _Encoder {
     _forStrong(address, record, (offset) {
       store64(_buffer + start + offset, _reference(load64(address + offset)));
     });
-    if (load32(record + 4) & _kindBits != _references) return;
-    // The target, then the link that the collector uses.
-    final weak = record + 8 + load32(record) * 4;
-    final target = load32(weak), link = load32(weak + 4);
-    store64(_buffer + start + target, 0);
-    store64(_buffer + start + link, 0);
-    final value = load64(address + target);
-    _weak.add((start + target, value == 0 ? null : objectAt(value)));
+    final kind = load32(record + 4) & _kindBits;
+    if (kind != _references && kind != _properties) return;
+    final offsets = record + 8 + load32(record) * 4;
+    final key = load32(offsets), second = load32(offsets + 4);
+    store64(_buffer + start + key, 0);
+    store64(_buffer + start + second, 0);
+    final target = load64(address + key);
+    if (kind == _references) {
+      _weak.add((start + key, target == 0 ? null : objectAt(target)));
+    } else {
+      store64(_buffer + start + load32(offsets + 8), 0);
+      // A shared image key has no entry in the copied graph.
+      if (_isFixed(target)) return;
+      final property = (
+        keyAt: start + key,
+        valueAt: start + second,
+        value: objectAt(load64(address + second)),
+      );
+      if (_indexes[target] case final index?) {
+        _activate(index, property);
+      } else {
+        final waiting = _waiting ??= Map.identity();
+        (waiting[objectAt(target)] ??= []).add(property);
+      }
+    }
+  }
+
+  /// Both slots stay empty until the copied graph reaches this key.
+  void _activate(int key, _Property entry) {
+    store64(_buffer + entry.keyAt, key << 3 | _tag);
+    store64(_buffer + entry.valueAt, _reference(addressOf(entry.value)));
   }
 }
 
@@ -317,7 +339,13 @@ Object? _decodeObjects(int data) {
   }
   final root = resolve(load64(data + 8));
   for (var i = 0; i < count; i++) {
-    adoptCopy(objects[i]!);
+    final object = objects[i]!;
+    // Repair uses the class alone; its value type is irrelevant.
+    if (object is Expando<dynamic>) {
+      rehashExpando(object);
+    } else {
+      adoptCopy(object);
+    }
   }
   return root;
 }
@@ -333,8 +361,12 @@ int _make(int from, int size) {
   }
   final record = _recordOf(address);
   final count = load32(record), kind = load32(record + 4) & _kindBits;
-  // Weak references have their target and their link after the others.
-  final weak = kind == _references ? 2 : 0;
+  // Weak payloads and the collector link must start clear across allocations.
+  final weak = switch (kind) {
+    _references => 2,
+    _properties => 3,
+    _ => 0,
+  };
   for (var i = 0; i < count + weak; i++) {
     store64(address + load32(record + 8 + i * 4), 0);
   }
@@ -364,7 +396,9 @@ void _connect(int address, int from, Object? Function(int) resolve) {
     for (var i = 0; i < length; i++) {
       set(_elements + i * 8);
     }
-  } else if (kind == _references) {
-    set(load32(record + 8 + count * 4));
+  } else if (kind == _references || kind == _properties) {
+    final weak = record + 8 + count * 4;
+    set(load32(weak));
+    if (kind == _properties) set(load32(weak + 4));
   }
 }

@@ -1,5 +1,69 @@
 /// Programs that start isolates.
 const spawningPrograms = {
+  'Expandos retain entries for reachable copied keys': r'''
+import 'dart:isolate';
+
+class Key {
+  final int id;
+  const Key(this.id);
+  // Different keys compare equal; Expando still uses their identities.
+  @override
+  bool operator ==(Object other) => other is Key;
+  @override
+  int get hashCode => 0;
+}
+
+Future<List<Object?>> roundTrip(List<Object?> graph) => Isolate.run(() => graph);
+
+Future<void> main() async {
+  final k = Key(0), e = Expando<int>()..[k] = 1;
+  final back = await Isolate.run(() => [k, e]);
+  print((back[1] as Expando<int>)[back[0] as Key]);
+
+  // For every root set, compute the least set closed under the two Expandos.
+  for (final next in [[1, 2, 0], [1, 0, 2]]) {
+    for (var mask = 0; mask < 8; mask++) {
+      final keys = List.generate(3, Key.new);
+      final edges = [Expando<Key>(), Expando<Key>()];
+      for (var i = 2; i >= 0; i--) edges[i % 2][keys[i]] = keys[next[i]];
+      final roots = {for (var i = 0; i < 3; i++) if (mask & (1 << i) != 0) i};
+      final graph = await roundTrip([
+        edges, [for (final i in roots) [keys[i]]],
+        [for (final key in keys) WeakReference(key)],
+      ]);
+      final reachable = {...roots};
+      for (final i in roots) {
+        var j = next[i];
+        while (reachable.add(j)) j = next[j];
+      }
+      final copies = graph[0] as List<Expando<Key>>;
+      final refs = graph[2] as List<WeakReference<Key>>;
+      for (var i = 0; i < keys.length; i++) {
+        final key = refs[i].target;
+        if (reachable.contains(i)
+            ? key == null || copies[i % 2][key]?.id != next[i]
+            : key != null) throw StateError('edges $next, roots $mask, key $i');
+      }
+    }
+  }
+  print('all root sets');
+
+  const fixed = Key(42);
+  final shared = await roundTrip([fixed, Expando<int>()..[fixed] = 1]);
+  print((shared.last as Expando<int>)[fixed]);
+
+  final port = RawReceivePort();
+  final dead = Expando<int>()..[port] = 2;
+  final value = Expando<RawReceivePort>()..[k] = port;
+  await roundTrip([dead, value]);
+  try {
+    await roundTrip([k, value]);
+  } on ArgumentError {
+    print('refused reachable value');
+  }
+  port.close();
+}
+''',
   'talking to isolates': r'''
 import 'dart:isolate';
 
