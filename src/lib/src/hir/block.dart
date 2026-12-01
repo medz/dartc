@@ -1,15 +1,39 @@
-import 'package:dartc_compiler/graph.dart';
-
 import 'instruction.dart';
 import 'value.dart';
 
-/// A basic block with parameters of the given types.
-final class HirBlock([Iterable<HirType> parameters = const []])
-    extends BasicBlock<HirParameter, HirInstruction, HirTerminator> {
-  this : super(parameters.map(HirParameter.new));
+/// A straight run of instructions with one entry and one terminator.
+final class HirBlock([Iterable<HirType> parameters = const []]) {
+  final List<HirParameter> parameters = .unmodifiable(
+    parameters.map(HirParameter.new),
+  );
+  final List<HirInstruction> instructions = [];
+
+  /// The final transfer; set once by [end].
+  HirTerminator? terminator;
+
+  /// Appends [instruction] and returns it.
+  T add<T extends HirInstruction>(T instruction) {
+    if (terminator != null) throw StateError('The block has already ended.');
+    instructions.add(instruction);
+    return instruction;
+  }
+
+  /// Finishes this block.
+  void end(HirTerminator terminator) {
+    if (this.terminator != null) {
+      throw StateError('The block has already ended.');
+    }
+    this.terminator = terminator;
+  }
 }
 
-typedef HirEdge = BlockEdge<HirBlock, HirValue>;
+/// A transfer to [target], supplying its trailing parameters.
+final class HirEdge(
+  final HirBlock target, [
+  Iterable<HirValue> arguments = const [],
+]) {
+  final List<HirValue> arguments = .unmodifiable(arguments);
+}
 
 /// The operation ending a block.
 sealed class HirTerminator() {
