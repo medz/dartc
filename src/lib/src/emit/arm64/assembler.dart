@@ -4,6 +4,7 @@ import 'package:dartc_compiler/lir.dart';
 
 import '../code.dart';
 import '../machine.dart';
+import 'registers.dart';
 
 /// ARM64 condition codes, by encoding.
 enum Condition(final int code) {
@@ -221,8 +222,8 @@ final class Arm64Assembler() {
     0x91000000 | _field(immediate, 12, 'add immediate') << 10 | n << 5 | d,
   );
 
-  /// Lowers the stack pointer by register [m].
-  void subStack(int m) => _three(0xcb206000, stack, stack, m);
+  /// d = n - m, where [d] and [n] may be the stack pointer.
+  void subExtended(int d, int n, int m) => _three(0xcb206000, d, n, m);
 
   /// The largest byte offset [load] and [store] accept.
   static const maxOffset = 4095 * 8;
@@ -336,20 +337,26 @@ final class Arm64Assembler() {
 
   void address(int d, String symbol) {
     if (isolated[symbol] case final at?) {
-      const isolate = 28;
-      if (at >= 1 << 24) throw StateError('The data of isolates is too large.');
-      if (at >= 1 << 12) {
-        _emit(0x91400000 | (at >> 12) << 10 | isolate << 5 | d);
-        addImmediate(d, d, at & 0xfff);
-      } else {
-        addImmediate(d, isolate, at);
+      if (!isAddable(at)) {
+        throw StateError('The data of isolates is too large.');
       }
+      addSigned(d, arm64Registers.isolate, at);
       return;
     }
     relocations.add(Relocation(offset, .page21, symbol));
     _emit(0x90000000 | d);
     relocations.add(Relocation(offset, .pageOffset12, symbol));
     addImmediate(d, d, 0);
+  }
+
+  /// Loads the word at [symbol], directly from the isolate when in reach.
+  void loadSymbol(int d, String symbol) {
+    if (isolated[symbol] case final at? when reaches(.i64, at)) {
+      load(d, arm64Registers.isolate, at);
+    } else {
+      address(d, symbol);
+      load(d, d, 0);
+    }
   }
 
   void jump(Label label) => _branch(0x14000000, label, conditional: false);

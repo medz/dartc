@@ -88,8 +88,9 @@ LirModule lowerProgram(
   ];
   final data = _data(module, statics, machine, calls, exports != null);
   final objects = [
-    ...statics.objects,
+    // Keep the stack limit within one load even when there are many globals.
     if (module.stackOverflow != null) stackLimit(),
+    ...statics.objects,
   ];
   if (machine.usesApi) {
     functions.addAll(_api(module, symbols, calls, data, objects));

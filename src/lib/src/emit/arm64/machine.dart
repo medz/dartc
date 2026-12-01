@@ -28,11 +28,7 @@ final class Arm64Machine(final Arm64Assembler _assembler) implements Machine {
       ..pushFrame()
       ..addImmediate(_frame, _stack, 0);
     if (checksStack) _checkStack(bytes, onCheck);
-    if (bytes > 0) {
-      _assembler
-        ..constant(rightScratch, bytes)
-        ..subStack(rightScratch);
-    }
+    if (bytes > 0) restoreStack(bytes);
   }
 
   void _checkStack(int bytes, void Function() onCheck) {
@@ -40,14 +36,11 @@ final class Arm64Machine(final Arm64Assembler _assembler) implements Machine {
     var lowest = _frame;
     // There is more below the limit than little frames take.
     if (bytes > littleFrame) {
-      _assembler
-        ..constant(rightScratch, bytes)
-        ..sub(rightScratch, _frame, rightScratch);
       lowest = rightScratch;
+      _frameBottom(lowest, bytes);
     }
     _assembler
-      ..address(farScratch, stackLimitSymbol)
-      ..load(farScratch, farScratch, 0)
+      ..loadSymbol(farScratch, stackLimitSymbol)
       ..cmp(lowest, farScratch)
       ..jumpIf(.lo, enough, holds: false)
       ..call(stackOverflowSymbol);
@@ -64,10 +57,17 @@ final class Arm64Machine(final Arm64Assembler _assembler) implements Machine {
     ..ret();
 
   @override
-  void restoreStack(int bytes) => _assembler
-    ..constant(rightScratch, bytes)
-    ..sub(rightScratch, _frame, rightScratch)
-    ..addImmediate(_stack, rightScratch, 0);
+  void restoreStack(int bytes) => _frameBottom(_stack, bytes);
+
+  void _frameBottom(int register, int bytes) {
+    if (Arm64Assembler.isAddable(-bytes)) {
+      _assembler.addSigned(register, _frame, -bytes);
+    } else {
+      _assembler
+        ..constant(rightScratch, bytes)
+        ..subExtended(register, _frame, rightScratch);
+    }
+  }
 
   @override
   void copy(InRegister from, InRegister to) => from.bank == .word
