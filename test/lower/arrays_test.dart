@@ -2,6 +2,8 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:dartc_compiler/hir.dart';
+import 'package:dartc_compiler/lir.dart' show Call;
+import 'package:dartc_compiler/lower.dart' show lowerProgram;
 import 'package:test/test.dart';
 
 import '../hir/support.dart';
@@ -81,6 +83,55 @@ void main() {
       );
     });
   }
+
+  test('only transfers between possibly different arrays need a barrier', () {
+    final main = body((_) => HirReturn()).main;
+    final remember = HirFunction('remember', [.integer])
+      ..define([
+        HirBlock([.integer])..end(HirReturn()),
+      ]);
+    for (final sameArray in [false, true]) {
+      final entry = HirBlock([.reference, .reference]);
+      final [source, other] = entry.parameters;
+      final target = entry.add(HirRefine(sameArray ? source : other, {_list}));
+      final first = _number(entry, 0), second = _number(entry, 1);
+      final loaded = entry.add(HirLoadElement(.reference, source, first));
+      final store = HirBlock([.reference, .reference]);
+      entry.end(HirJump(HirEdge(store, [target, loaded])));
+      store
+        ..add(
+          HirStoreElement(
+            .reference,
+            store.parameters.first,
+            second,
+            store.parameters.last,
+          ),
+        )
+        ..end(HirReturn());
+      final move = HirFunction('move', [.reference, .reference])
+        ..define([entry, store]);
+      late Map<HirFunction, String> names;
+      final lowered = lowerProgram(
+        HirModule(
+          main,
+          [main, move, remember],
+          classes: [_list],
+          remember: remember,
+        ),
+        onSymbols: (symbols) => names = symbols,
+      );
+      final function = lowered.functions.singleWhere(
+        (f) => f.name == names[move],
+      );
+      final calls = function.blocks
+          .expand((b) => b.instructions)
+          .whereType<Call>();
+      expect(
+        calls.where((call) => call.symbol == names[remember]),
+        hasLength(sameArray ? 0 : 1),
+      );
+    }
+  });
 
   test('constant arrays hold their elements', () {
     final inner = HirConstObject(_bytes, const {}, [1, 2, 250]);
