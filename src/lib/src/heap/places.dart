@@ -2,9 +2,11 @@ import 'machine.dart';
 
 /// The source frames indexed by the return addresses of compiled calls.
 final class SourcePlaces {
-  final int _table, _pairs, _blocks, _frames, _texts;
+  final int _table, _runs, _deltas, _pairs, _blocks, _frames, _texts;
   const SourcePlaces._(
     this._table,
+    this._runs,
+    this._deltas,
     this._pairs,
     this._blocks,
     this._frames,
@@ -12,31 +14,58 @@ final class SourcePlaces {
   );
 
   factory SourcePlaces(int table) {
-    final calls = table + 8 + load32(table) * 4;
-    final pairs = calls + load32(calls - 4) * 4;
+    final runs = table + 8 + load32(table) * 4;
+    final deltas = runs + (load32(runs - 4) + 1) * 8;
+    final pairs = deltas + ((load32(deltas - 4) + 3) & ~3);
     final blocks = pairs + 4 + load32(pairs) * 8;
     final frames = blocks + 8 + load32(blocks) * 4;
     final texts = frames + load32(frames - 4);
-    return SourcePlaces._(table, pairs + 4, blocks + 4, frames, texts);
+    return SourcePlaces._(
+      table,
+      runs,
+      deltas,
+      pairs + 4,
+      blocks + 4,
+      frames,
+      texts,
+    );
   }
 
   /// The one-based number of the frame that returns to [offset], or zero.
   int find(int offset) {
     final pages = load32(_table), page = offset >> 12, starts = _table + 4;
     if (offset < 0 || page >= pages) return 0;
-    final index = starts + pages * 4 + 4, wanted = offset & 0xfff;
-    var low = load32(starts + page * 4), high = load32(starts + page * 4 + 4);
+    final wanted = offset & 0xfff, first = load32(starts + page * 4);
+    var low = first, high = load32(starts + page * 4 + 4);
     while (low < high) {
-      final middle = (low + high) >> 1, word = load32(index + middle * 4);
-      final found = word >> 20;
-      if (found == wanted) return (word & 0xfffff) + 1;
-      if (found < wanted) {
+      final middle = (low + high) >> 1;
+      if (load32(_runs + middle * 8) >> 20 <= wanted) {
         low = middle + 1;
       } else {
         high = middle;
       }
     }
-    return 0;
+    if (low == first) return 0;
+    final run = _runs + (low - 1) * 8, head = load32(run);
+    var pc = head >> 20, frame = head & 0xfffff;
+    var at = _deltas + load32(run + 4);
+    final end = _deltas + load32(run + 12);
+    while (pc < wanted && at < end) {
+      final item = _integer(at), code = item >> 3;
+      at += item & 7;
+      pc += code >> 2;
+      switch (code & 3) {
+        case 0:
+          frame++;
+        case 2:
+          frame--;
+        case 3:
+          final delta = _integer(at);
+          at += delta & 7;
+          frame += _signed(delta >> 3);
+      }
+    }
+    return pc == wanted ? frame + 1 : 0;
   }
 
   /// The name pair, source line and one-based outer frame in 20 bits each.
