@@ -20,6 +20,7 @@ final class DynamicTable(final ProgramScope _scope, final SourceUnit _unit) {
   final _selectors = <String, HirSelector>{};
   final _shapes = <HirSelector, DynamicShape>{};
   final _entries = <HirSelector, Map<HirClass, HirFunction>>{};
+  final _members = <(HirSelector, Implementation), HirFunction>{};
 
   /// Functions made here.
   final List<HirFunction> made = [];
@@ -250,27 +251,23 @@ final class DynamicTable(final ProgramScope _scope, final SourceUnit _unit) {
     final method = shape.use == .set
         ? null
         : memberNamed(own, shape.name, shape.library);
-    final accessor = memberNamed(
-      own,
-      shape.use == .set ? '${shape.name}=' : shape.name,
-      shape.library,
-      isSetter: shape.use == .set,
-      isGetter: shape.use != .set,
-    );
-    final isField = class_ == _scope.recordClass && shape.use != .set;
-    if (method == null && accessor == null && isField) {
-      return _recordField(selector, shape);
-    }
-    if (method == null && accessor == null) {
+    final found =
+        method ??
+        memberNamed(
+          own,
+          shape.use == .set ? '${shape.name}=' : shape.name,
+          shape.library,
+          isSetter: shape.use == .set,
+          isGetter: shape.use != .set,
+        );
+    if (found == null) {
+      if (class_ == _scope.recordClass && shape.use != .set) {
+        return _recordField(selector, shape);
+      }
       return _forward(class_, own, selector, shape) ??
           _missing(selector, shape);
     }
-    if (method == null) {
-      return _make(selector.name, selector, (builder, conversions) {
-        return _useAccessor(builder, conversions, accessor!, shape);
-      });
-    }
-    if (shape.use == .get) {
+    if (method != null && shape.use == .get) {
       return _make(selector.name, selector, (builder, _) {
         return _scope.tearOff(
           builder,
@@ -280,7 +277,26 @@ final class DynamicTable(final ProgramScope _scope, final SourceUnit _unit) {
         );
       });
     }
-    final (:element, :level) = method;
+    return _members[(selector, found)] ??= _implementation(
+      found,
+      selector,
+      shape,
+    );
+  }
+
+  /// The same declaration at the same level takes the same arguments from
+  /// every class that inherits it.
+  HirFunction _implementation(
+    Implementation found,
+    HirSelector selector,
+    DynamicShape shape,
+  ) {
+    final (:element, :level) = found;
+    if (element is PropertyAccessorElement) {
+      return _make(selector.name, selector, (builder, conversions) {
+        return _useAccessor(builder, conversions, found, shape);
+      });
+    }
     final count = element.typeParameters.length;
     if (shape.types > 0 && shape.types != count ||
         !accepts(element.formalParameters, shape.positional, shape.named)) {
