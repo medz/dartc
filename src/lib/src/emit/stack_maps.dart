@@ -8,8 +8,11 @@ import 'unsupported.dart';
 ///
 /// [returnOffset] is where the call returns to, from the start of the code;
 /// [offsets] are from the caller's frame address.
-final class StackMap(final int returnOffset, Iterable<int> offsets) {
-  final List<int> offsets = .unmodifiable(offsets);
+final class StackMap._(final int returnOffset, final List<int> offsets) {
+  new(int returnOffset, Iterable<int> offsets)
+    : this._(returnOffset, .unmodifiable(offsets));
+
+  StackMap at(int pc) => StackMap._(pc, offsets);
 }
 
 /// Where the call returning to [returnOffset] continues if it throws.

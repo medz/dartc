@@ -70,6 +70,9 @@ EmittedCode emitCode(
     machine.emitNativeCall();
   }
   final text = machine.assembler.finish();
+  if (machine.assembler case X64Assembler assembler) {
+    _relocate(assembler.finalOffset, functions, maps, targets, places);
+  }
   final data = {
     ..._constants(module),
     if (_uses(module, stackMapSymbol)) stackMapSymbol: encodeStackMaps(maps),
@@ -95,6 +98,31 @@ EmittedCode emitCode(
     exports: {for (final name in module.exports.keys) name: _exported(name)},
     architecture: target.architecture,
   );
+}
+
+/// Updates code addresses after the assembler has chosen branch widths.
+void _relocate(
+  int Function(int) offset,
+  Map<String, int> functions,
+  List<StackMap> maps,
+  List<ThrowTarget> targets,
+  List<(int, LirPlace)> places,
+) {
+  functions.updateAll((_, pc) => offset(pc));
+  for (var i = 0; i < maps.length; i++) {
+    maps[i] = maps[i].at(offset(maps[i].returnOffset));
+  }
+  for (var i = 0; i < targets.length; i++) {
+    final handler = targets[i];
+    targets[i] = ThrowTarget(
+      offset(handler.returnOffset),
+      offset(handler.target),
+    );
+  }
+  for (var i = 0; i < places.length; i++) {
+    final (pc, place) = places[i];
+    places[i] = (offset(pc), place);
+  }
 }
 
 /// The bytes of [module] that never change.

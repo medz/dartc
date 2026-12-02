@@ -4,6 +4,9 @@ import 'package:dartc_compiler/lir.dart' show Packed, Width;
 
 import '../code.dart';
 import '../machine.dart';
+import 'branches.dart';
+
+export 'branches.dart' show Label;
 
 /// x64 condition codes, by encoding.
 enum Condition(final int code) {
@@ -56,12 +59,6 @@ enum DoubleOp(final int code) {
   div(0x5e),
 }
 
-/// A branch destination inside the code being assembled.
-final class Label() implements CodeLabel {
-  int? _offset;
-  final _uses = <int>[];
-}
-
 /// Memory at a base register plus an offset, and perhaps an index register.
 final class const Memory(
   final int base, {
@@ -78,12 +75,30 @@ final class X64Assembler() extends Assembler {
   static const rsi = 6, rdi = 7, r8 = 8, r9 = 9, r10 = 10, r11 = 11;
 
   final _bytes = <int>[];
+  final _branches = X64Branches();
+  int _relocated = 0;
 
   @override
   int get offset => _bytes.length;
 
   @override
-  Uint8List finish() => Uint8List.fromList(_bytes);
+  Uint8List finish() {
+    final code = _branches.finish(_bytes);
+    for (var i = _relocated; i < relocations.length; i++) {
+      final r = relocations[i];
+      relocations[i] = Relocation(
+        finalOffset(r.offset),
+        r.kind,
+        r.symbol,
+        r.addend,
+      );
+    }
+    _relocated = relocations.length;
+    return code;
+  }
+
+  /// The final position of a code offset recorded during assembly.
+  int finalOffset(int pc) => _branches.offset(pc);
 
   void _byte(int value) => _bytes.add(value & 0xff);
 
@@ -443,46 +458,22 @@ final class X64Assembler() extends Assembler {
   void cmpSymbol(int d, String symbol) => _atSymbol(0x3b, d, symbol);
 
   void callLabel(Label label) {
+    _branches.add(offset, 0xe8, label);
     _byte(0xe8);
-    _label(label);
+    _word32(0);
   }
 
-  void jump(Label label) {
-    _byte(0xe9);
-    _label(label);
-  }
+  void jump(Label label) => _jump(0xeb, label);
 
   /// Jumps when [condition] [holds], or only if it does not.
-  void jumpIf(Condition condition, Label label, {bool holds = true}) {
-    _byte(0x0f);
-    _byte(0x80 | condition.code ^ (holds ? 0 : 1));
-    _label(label);
+  void jumpIf(Condition condition, Label label, {bool holds = true}) =>
+      _jump(0x70 | condition.code ^ (holds ? 0 : 1), label);
+
+  void _jump(int opcode, Label label) {
+    _branches.add(offset, opcode, label);
+    _byte(opcode);
+    _byte(0);
   }
 
-  /// Emits the distance from the next instruction to [label].
-  void _label(Label label) {
-    final at = offset;
-    _word32(0);
-    if (label._offset case final target?) {
-      _patch(at, target);
-    } else {
-      label._uses.add(at);
-    }
-  }
-
-  /// Places [label] here and completes the branches waiting for it.
-  void bind(Label label) {
-    if (label._offset != null) throw StateError('The label is already bound.');
-    label._offset = offset;
-    for (final at in label._uses) {
-      _patch(at, offset);
-    }
-  }
-
-  void _patch(int at, int target) {
-    final distance = target - (at + 4);
-    for (var i = 0; i < 4; i++) {
-      _bytes[at + i] = distance >> i * 8 & 0xff;
-    }
-  }
+  void bind(Label label) => label.bind(offset);
 }

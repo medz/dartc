@@ -429,11 +429,55 @@ void main() {
       ..callLabel(end)
       ..bind(end);
     expect(assembler.finish(), [
-      0xe9, 11, 0, 0, 0, //
-      0x0f, 0x8d, 0xf5, 0xff, 0xff, 0xff, //
+      0xeb, 7, //
+      0x7d, 0xfc, //
       0xe8, 0, 0, 0, 0,
     ]);
     expect(() => assembler.bind(end), throwsStateError);
+  });
+
+  test('short jumps reach exactly the signed byte range', () {
+    for (final (gap, forward, backward) in [
+      (125, [0xeb, 125], [0x74, 0x81]),
+      (126, [0xeb, 126], [0x74, 0x80]),
+      (127, [0xeb, 127], [0x0f, 0x84, 0x7b, 0xff, 0xff, 0xff]),
+      (128, [0xe9, 128, 0, 0, 0], [0x0f, 0x84, 0x7a, 0xff, 0xff, 0xff]),
+    ]) {
+      final a = X64Assembler(), start = Label(), end = Label();
+      a
+        ..jump(end)
+        ..bind(start);
+      for (var i = 0; i < gap; i++) {
+        a.nop();
+      }
+      a
+        ..bind(end)
+        ..jumpIf(.equal, start);
+      expect(a.finish(), [...forward, ...List.filled(gap, 0x90), ...backward]);
+    }
+  });
+
+  test('widening one jump can push another out of range', () {
+    final a = X64Assembler(), start = Label(), near = Label(), far = Label();
+    a
+      ..bind(start)
+      ..jump(near)
+      ..jumpIf(.equal, far);
+    for (var i = 0; i < 125; i++) {
+      a.nop();
+    }
+    a
+      ..bind(near)
+      ..call('f')
+      ..bind(far);
+    final code = a.finish();
+    expect(code.take(11), [0xe9, 131, 0, 0, 0, 0x0f, 0x84, 130, 0, 0, 0]);
+    expect(a.relocations.single.offset, 137);
+    expect(code[a.relocations.single.offset - 1], 0xe8);
+    // A local call across both wider jumps still has a four-byte distance.
+    a.callLabel(start);
+    expect(a.finish(), [...code, 0xe8, 0x6e, 0xff, 0xff, 0xff]);
+    expect(a.relocations.single.offset, 137);
   });
 
   test('symbols', () {
