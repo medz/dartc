@@ -104,7 +104,7 @@ Future<_Build> _plan(
   required bool command,
 }) async {
   final sdk = await _sdk(target), options = CompileOptions(target: target);
-  final compiler = await lowerCompiler(
+  final lowered = await lowerCompiler(
     entry.path,
     sdk,
     options,
@@ -112,13 +112,13 @@ Future<_Build> _plan(
   );
   // Branch veneers, entry adapters and the library loader also occupy .text.
   const adapters = 40600;
-  final native = nativeFor(
-    compiler,
+  final (:compiler, :native) = placeCompiler(
+    lowered,
     target,
     profiles,
-    textBudget: _textBudget,
-    packagingBytes: 24576,
-    adapterBytes: adapters,
+    budget: _textBudget,
+    reserved:
+        adapters + (target.architecture == Architecture.x64 ? 28672 : 24576),
   );
   final cold = {
     for (final f in compiler.module.functions)

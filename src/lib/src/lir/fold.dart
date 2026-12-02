@@ -5,6 +5,7 @@ import 'evaluate.dart';
 import 'instruction.dart';
 import 'memory.dart';
 import 'module.dart';
+import 'rewrite.dart';
 import 'value.dart';
 
 /// Simplifies the freshly lowered [function]. [stable] contains the symbols
@@ -27,7 +28,7 @@ LirFunction foldFunction(LirFunction function, Set<String> stable) {
         : <(String, Width, int, LirValue?), Load>{};
     final result = <LirInstruction>[];
     for (final old in block.instructions) {
-      final next = _operands(old, use, renamed);
+      final next = rewriteOperands(old, use, renamed);
       final folded = _constant(next);
       if (folded case Load(
         :final base,
@@ -58,7 +59,16 @@ LirFunction foldFunction(LirFunction function, Set<String> stable) {
     LirEdge edge(LirEdge edge) => edge.arguments.any(renamed.containsKey)
         ? LirEdge(edge.target, edge.arguments.map(use))
         : edge;
-    block.terminator = _end(block.terminator!, edge, use, renamed);
+    final end = rewriteEnd(block.terminator!, edge, use, renamed);
+    block.terminator = switch (end) {
+      Branch(
+        condition: ConstInt(:final value),
+        :final ifTrue,
+        :final ifFalse,
+      ) =>
+        Jump(value == 0 ? ifFalse : ifTrue),
+      _ => end,
+    };
     if (block.terminator is! Invoke && available.isNotEmpty) {
       loads[block] = available;
     }
@@ -116,109 +126,6 @@ LirInstruction _constant(LirInstruction instruction) {
   }
   return instruction;
 }
-
-/// Substitutes only where an operand has changed. Call sites retain their
-/// source locations, including an outer inlined call.
-LirInstruction _operands(
-  LirInstruction old,
-  LirValue Function(LirValue) use,
-  Map<LirValue, LirValue> renamed,
-) {
-  if (renamed.isEmpty || !old.inputs.any(renamed.containsKey)) return old;
-  LirValue? optional(LirValue? value) => value == null ? null : use(value);
-  return switch (old) {
-    IntBinary(:final op, :final left, :final right) => IntBinary(
-      op,
-      use(left),
-      use(right),
-    ),
-    FloatBinary(:final op, :final left, :final right) => FloatBinary(
-      op,
-      use(left),
-      use(right),
-    ),
-    FloatUnary(:final op, :final operand) => FloatUnary(op, use(operand)),
-    Compare(:final relation, :final left, :final right) => Compare(
-      relation,
-      use(left),
-      use(right),
-    ),
-    Convert(:final op, :final operand) => Convert(op, use(operand)),
-    PtrAdd(:final base, :final offset) => PtrAdd(use(base), use(offset)),
-    Load(:final width, :final base, :final index, :final offset) => Load(
-      width,
-      use(base),
-      index: optional(index),
-      offset: offset,
-    ),
-    Packed(
-      :final op,
-      :final output,
-      :final left,
-      :final right,
-      :final offset,
-    ) =>
-      Packed(op, use(output), use(left), use(right), offset),
-    Store(
-      :final width,
-      :final base,
-      :final index,
-      :final offset,
-      :final value,
-    ) =>
-      Store(
-        width,
-        use(base),
-        use(value),
-        index: optional(index),
-        offset: offset,
-      ),
-    Resume(:final frame, :final code, :final exception, :final trace) => Resume(
-      use(frame),
-      use(code),
-      use(exception),
-      use(trace),
-    ),
-    Call(:final symbol, :final signature, :final arguments) => Call(
-      symbol,
-      signature,
-      arguments.map(use),
-    )..place = old.place,
-    CallIndirect(:final address, :final signature, :final arguments) =>
-      CallIndirect(use(address), signature, arguments.map(use))
-        ..place = old.place,
-    Alloc(:final size) => Alloc(use(size))..place = old.place,
-    ConstInt() ||
-    ConstFloat() ||
-    ConstNull() ||
-    SymbolAddress() ||
-    StaticObject() ||
-    FrameAddress() => old,
-  };
-}
-
-LirTerminator _end(
-  LirTerminator end,
-  LirEdge Function(LirEdge) edge,
-  LirValue Function(LirValue) use,
-  Map<LirValue, LirValue> renamed,
-) => switch (end) {
-  Jump(edge: final old) => Jump(edge(old)),
-  Branch(:final condition, :final ifTrue, :final ifFalse) => switch (use(
-    condition,
-  )) {
-    ConstInt(:final value) => Jump(edge(value == 0 ? ifFalse : ifTrue)),
-    final value => Branch(value, edge(ifTrue), edge(ifFalse)),
-  },
-  Return(:final value?) => Return(use(value)),
-  Throw(:final exception, :final trace) => Throw(use(exception), use(trace)),
-  Invoke(:final call, :final onReturn, :final onThrow) => Invoke(
-    _operands(call, use, renamed) as LirCall,
-    edge(onReturn),
-    edge(onThrow),
-  ),
-  _ => end,
-};
 
 void _removeUnused(List<LirBlock> blocks) {
   final needed = <LirValue>{};

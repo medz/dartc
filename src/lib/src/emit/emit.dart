@@ -29,6 +29,7 @@ EmittedCode emitCode(
   LirModule module, {
   Target target = .macosArm64,
   String? entry,
+  Map<LirBlock, int>? blockBytes,
   EntryLayout? compact,
   Iterable<LirPlace> sharedFrames = const [],
 }) {
@@ -45,10 +46,12 @@ EmittedCode emitCode(
   final functions = <String, int>{textSymbol: 0};
   final maps = <StackMap>[], targets = <ThrowTarget>[];
   final places = <(int, LirPlace)>[];
+  final ranges = blockBytes == null ? null : <LirBlock, (int, int)>{};
+
   for (final function in module.functions) {
     if (compact?.contains(function.name) ?? false) continue;
     functions[function.name] = machine.offset;
-    final emitter = FunctionEmitter(function, machine)..emit();
+    final emitter = FunctionEmitter(function, machine)..emit(ranges);
     maps.addAll(emitter.stackMaps);
     places.addAll(emitter.places);
     targets.addAll(emitter.throwTargets);
@@ -59,6 +62,7 @@ EmittedCode emitCode(
   if (machine.assembler case X64Assembler assembler) {
     _relocate(assembler.finalOffset, functions, maps, targets, places);
   }
+  if (ranges != null) _blockSizes(ranges, blockBytes!, machine.assembler);
   final text = compact?.appendEntries(native, functions, target) ?? native;
   final data = {
     ..._constants(module),
@@ -86,6 +90,19 @@ EmittedCode emitCode(
     exports: {for (final name in module.exports.keys) name: _exported(name)},
     architecture: target.architecture,
   );
+}
+
+/// Measured block sizes exclude bytes removed by branch relaxation.
+void _blockSizes(
+  Map<LirBlock, (int, int)> ranges,
+  Map<LirBlock, int> sizes,
+  Assembler assembler,
+) {
+  for (final MapEntry(key: block, value: (start, end)) in ranges.entries) {
+    sizes[block] = assembler is X64Assembler
+        ? assembler.finalOffset(end) - assembler.finalOffset(start)
+        : end - start;
+  }
 }
 
 /// Updates code addresses after the assembler has chosen branch widths.

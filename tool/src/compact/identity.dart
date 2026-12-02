@@ -267,6 +267,13 @@ final class PortableProfile._(final Map<String, _Sample> rows) {
     return PortableProfile._(rows);
   }
 
+  /// Only exact training graphs can prove a region was unexecuted. A changed
+  /// graph gets unknown coverage even when its matched blocks receive counts.
+  bool knows(ProfileFunction f) => rows.containsKey(f.exact);
+  bool hasDifferentLayout(ProfileFunction f) =>
+      !knows(f) && members.contains(f.member);
+  late final members = {for (final row in rows.values) row.member};
+
   ({BlockProfile profile, int matchedVisits, int unmatchedVisits}) project(
     ProfileLayout layout,
   ) {
