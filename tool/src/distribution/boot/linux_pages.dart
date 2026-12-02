@@ -7,9 +7,7 @@ import 'page_format.dart';
 import 'page_restore.dart';
 
 const _state = '.page.linux.state';
-const _handler = '.page.linux.fault',
-    _copy = '.page.copy',
-    _move = '.page.move';
+const _handler = '.page.linux.fault', _move = '.page.move';
 const _lockOffset = 32, _loadedOffset = 36;
 const _action = 48, _previous = 200, _scratch = 352;
 const linuxPageInstall = '.page.install';
@@ -21,7 +19,6 @@ final _calls = {
   'getpagesize': LirSignature([], word),
   'mprotect': LirSignature([ptr, word, word], word),
   'mremap': LirSignature([ptr, word, word, word, ptr], ptr),
-  'memcpy': copySignature,
   'syscall': LirSignature([word, ptr, word, word, ptr, ptr, word], word),
   'raise': LirSignature([word], word),
   '_exit': LirSignature([word]),
@@ -37,8 +34,7 @@ LirModule linuxPageLoader(Target target) {
       _Installation(target).build(),
       _seal(),
       _fault(target),
-      _publish(_move),
-      _publish(_copy),
+      _publish(),
     ],
     externals: [
       ...codec.externals,
@@ -60,7 +56,7 @@ extension on LirBlock {
   LirValue get nil => add(Convert(.intToPtr, c(0)));
   LirValue invoke(String name, List<LirValue> arguments) =>
       add(Call(name, _calls[name]!, arguments));
-  LirValue restore(int group, String publish) {
+  LirValue restore(int group, [String? publish]) {
     final s = state;
     return add(
       Call(restorePageGroup, pageRestoreSignature, [
@@ -68,7 +64,7 @@ extension on LirBlock {
         get(.ptr, s),
         get(.ptr, s, 16),
         get(.ptr, s, 24),
-        symbol(publish),
+        publish == null ? nil : symbol(publish),
         at(s, _scratch),
       ]),
     );
@@ -88,18 +84,13 @@ extension on LirBlock {
       invoke('sigaction', [c(11), at(state, _previous), nil]);
 }
 
-LirFunction _publish(String name) {
+LirFunction _publish() {
   final b = LirBlock(pagePublishSignature.parameters);
   final [dst, src, size] = b.parameters;
-  if (name == _copy) {
-    b.invoke('memcpy', [dst, src, size]);
-    b.end(Return(b.c(1)));
-  } else {
-    // A fixed mremap publishes a fully patched read-only anonymous page.
-    final moved = b.invoke('mremap', [src, size, size, b.c(3), dst]);
-    b.end(Return(b.add(Compare(.eq, b.num(moved), b.num(dst)))));
-  }
-  return LirFunction(name, pagePublishSignature, [b]);
+  // A fixed mremap publishes a fully patched read-only anonymous page.
+  final moved = b.invoke('mremap', [src, size, size, b.c(3), dst]);
+  b.end(Return(b.add(Compare(.eq, b.num(moved), b.num(dst)))));
+  return LirFunction(_move, pagePublishSignature, [b]);
 }
 
 final _sealSig = LirSignature([ptr, ptr, word], word);
@@ -147,8 +138,8 @@ final class _Installation(final Target target) {
     b.put(.ptr, state, b.plus(base, length), 8);
     b.put(.ptr, state, b.parameters[2], 16);
     b.put(.ptr, state, b.parameters[3], 24);
-    b.choose(b.restore(2, _copy), hot, fail);
-    hot.choose(hot.restore(0, _copy), probe, fail);
+    b.choose(b.restore(2), hot, fail);
+    hot.choose(hot.restore(0), probe, fail);
     probe.choose(
       probe.add(Compare(.ule, page, probe.c(packedPageBytes))),
       check,
@@ -167,7 +158,7 @@ final class _Installation(final Target target) {
     );
     old.choose(old.get(.i64, state, _previous), eager, lock);
     installHandler();
-    eager.choose(eager.restore(1, _copy), seal, fail);
+    eager.choose(eager.restore(1), seal, fail);
     seal.end(Return(seal.add(Call('.page.seal', _sealSig, [base, end, page]))));
     fail.end(Return(fail.c(0)));
     return LirFunction(linuxPageInstall, linuxPageInstallSignature, [

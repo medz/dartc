@@ -29,6 +29,7 @@ LirModule pageRestoration(Target target, {bool nativeLzma = false}) =>
     LirModule(
       functions: [
         _restore(target, nativeLzma),
+        _publishGroup(target),
         _installPages(),
         _protectGaps(),
       ],
@@ -65,15 +66,15 @@ extension on LirBlock {
     LirValue source,
     LirValue length,
     LirValue dest,
-    LirValue capacity,
+    LirValue end,
     LirValue scratch,
   ) => add(
     Call('.page.expand', _decode, [
-      num(source),
-      num(plus(source, length)),
-      num(dest),
-      num(plus(dest, capacity)),
-      num(scratch),
+      this.num(source),
+      this.num(plus(source, length)),
+      this.num(dest),
+      this.num(end),
+      this.num(scratch),
     ]),
   );
 }
@@ -132,49 +133,88 @@ LirFunction _installPages() {
 }
 
 LirFunction _restore(Target target, bool nativeLzma) {
-  final e = LirBlock(pageRestoreSignature.parameters),
-      allocated = LirBlock(),
-      nonempty = LirBlock(),
-      empty = LirBlock(),
-      expand = LirBlock(),
-      seal = LirBlock(),
-      publish = LirBlock();
-  final cleanFlat = LirBlock([word]),
-      clean = LirBlock([word]),
-      flatFailed = LirBlock(),
-      failed = LirBlock(),
-      mappingFailed = LirBlock();
-  final [group, base, text, wire, callback, scratch] = e.parameters;
+  final e = LirBlock(pageRestoreSignature.parameters), mapped = LirBlock();
+  final scatter = LirBlock(), stage = LirBlock(), failed = LirBlock();
+  final clean = LirBlock([word]), noMemory = LirBlock();
+  final [group, base, text, wire, publish, scratch] = e.parameters;
   final stream = _decodePayload(
     e,
     target,
     nativeLzma,
     group,
     wire,
-    mapped: allocated,
+    mapped: mapped,
     fail: failed,
-    noMemory: mappingFailed,
+    noMemory: noMemory,
   );
   final (:decoded, :bytes, :length, :blocks) = stream;
-  final count = allocated.get(.u32, decoded);
-  allocated.choose(count, nonempty, empty);
-  empty.go(clean, [empty.c(1)]);
-  final flatBytes = nonempty.value(.shl, count, packedPageShift),
-      flat = nonempty.memory(target, flatBytes);
-  nonempty.choose(nonempty.mapFailed(flat), failed, expand);
-  expand.put(.ptr, scratch, text);
-  expand.put(.ptr, scratch, base, 8);
+  mapped.put(.ptr, scratch, text);
+  mapped.put(.ptr, scratch, base, 8);
+  mapped.choose(mapped.num(publish), stage, scatter);
+  final noLimit = scatter.add(Convert(.intToPtr, scatter.c(0)));
+  scatter.go(clean, [
+    scatter.expandPages(decoded, length, base, noLimit, scratch),
+  ]);
+  stage.go(clean, [
+    stage.add(
+      Call('.page.publishGroup', _group, [
+        base,
+        decoded,
+        length,
+        publish,
+        scratch,
+      ]),
+    ),
+  ]);
+  failed.go(clean, [failed.c(0)]);
+  clean.release(decoded, bytes);
+  clean.end(Return(clean.parameters.single));
+  noMemory.end(Return(noMemory.c(0)));
+  return LirFunction(restorePageGroup, pageRestoreSignature, [
+    e,
+    ...blocks,
+    mapped,
+    scatter,
+    stage,
+    failed,
+    clean,
+    noMemory,
+  ]);
+}
+
+final _group = LirSignature([ptr, ptr, word, ptr, ptr], word);
+
+/// A fault can arrive on several threads. Publish only complete read-only pages.
+LirFunction _publishGroup(Target target) {
+  final e = LirBlock(_group.parameters),
+      nonempty = LirBlock(),
+      empty = LirBlock();
+  final expand = LirBlock(), seal = LirBlock(), publish = LirBlock();
+  final clean = LirBlock([word]), failed = LirBlock(), noMemory = LirBlock();
+  final [base, decoded, length, callback, scratch] = e.parameters;
+  final count = e.get(.u32, decoded);
+  e.choose(count, nonempty, empty);
+  empty.end(Return(empty.c(1)));
+  final bytes = nonempty.value(.shl, count, packedPageShift);
+  final flat = nonempty.memory(target, bytes);
+  nonempty.choose(nonempty.mapFailed(flat), noMemory, expand);
   expand.choose(
-    expand.expandPages(decoded, length, flat, flatBytes, scratch),
+    expand.expandPages(
+      decoded,
+      length,
+      flat,
+      expand.plus(flat, bytes),
+      scratch,
+    ),
     seal,
-    flatFailed,
+    failed,
   );
   seal.choose(
-    seal.add(Call('mprotect', _protect, [flat, flatBytes, seal.c(1)])),
-    flatFailed,
+    seal.add(Call('mprotect', _protect, [flat, bytes, seal.c(1)])),
+    failed,
     publish,
   );
-  publish.go(cleanFlat, [
+  publish.go(clean, [
     publish.add(
       Call('.page.installPages', _install, [
         base,
@@ -185,27 +225,20 @@ LirFunction _restore(Target target, bool nativeLzma) {
       ]),
     ),
   ]);
-  flatFailed.go(cleanFlat, [flatFailed.c(0)]);
-  cleanFlat.release(flat, flatBytes);
-  cleanFlat.go(clean, cleanFlat.parameters);
   failed.go(clean, [failed.c(0)]);
-  clean.release(decoded, bytes);
+  clean.release(flat, bytes);
   clean.end(Return(clean.parameters.single));
-  mappingFailed.end(Return(mappingFailed.c(0)));
-  return LirFunction(restorePageGroup, pageRestoreSignature, [
+  noMemory.end(Return(noMemory.c(0)));
+  return LirFunction('.page.publishGroup', _group, [
     e,
-    ...blocks,
-    allocated,
     nonempty,
     empty,
     expand,
     seal,
     publish,
-    cleanFlat,
     clean,
-    flatFailed,
     failed,
-    mappingFailed,
+    noMemory,
   ]);
 }
 

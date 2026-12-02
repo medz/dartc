@@ -91,10 +91,11 @@ bool _patch(int state, int page) {
   return m.load64(cursor) == end;
 }
 
-/// Restores a group of independently addressed 16-KiB pages before an isolate starts.
+/// A zero end restores pages at their recorded offsets during startup. For a
+/// live process, build a contiguous mapping before publishing any of its pages.
 int lzDecode(int input, int inputEnd, int output, int outEnd, int state) {
   final count = m.load32(input), lengths = input + 4 + 2 * count;
-  if (outEnd - output != count << 14) return 0;
+  if (outEnd != 0 && outEnd - output != count << 14) return 0;
   var start = inputEnd;
   for (var column = 5; column >= 0; column--) {
     start -= m.load32(lengths + 4 * column);
@@ -106,10 +107,11 @@ int lzDecode(int input, int inputEnd, int output, int outEnd, int state) {
       final at = m.load64(state + _streams + 8 * column);
       m.store64(state + _ends + 8 * column, at + _unsigned(state + _lengths));
     }
-    if (_restore(state, output) != output + 16384 || !_patch(state, output)) {
+    final id = outEnd == 0 ? m.load16(input + 4 + 2 * page) : page;
+    final dest = output + (id << 14);
+    if (_restore(state, dest) != dest + 16384 || !_patch(state, dest)) {
       return 0;
     }
-    output += 16384;
   }
   return m.load64(state + _lengths) == start ? 1 : 0;
 }

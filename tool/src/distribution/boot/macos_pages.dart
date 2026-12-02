@@ -9,7 +9,6 @@ const pageInstallName = '.page.install', _state = '.page.state';
 final pageInstallSignature = LirSignature([ptr, ptr, ptr, ptr], word);
 final _signal = LirSignature([word, ptr, ptr]);
 final _calls = <String, LirSignature>{
-  'memcpy': copySignature,
   'mprotect': LirSignature([ptr, word, word], word),
   'getpagesize': LirSignature([], word),
   'mach_task_self': LirSignature([], word),
@@ -36,14 +35,7 @@ final _calls = <String, LirSignature>{
 /// Pages zero and two in the wire are the startup and mutable groups. Any
 /// reference into group one can activate it after program startup.
 LirModule macosPageLoader(Target target) => LirModule(
-  functions: [
-    _start(),
-    _prepare(),
-    _disposition(),
-    _fault(),
-    _remap(),
-    _copy(),
-  ],
+  functions: [_start(), _prepare(), _disposition(), _fault(), _remap()],
   externals: [
     for (final e in _calls.entries) LirExternal(e.key, e.value),
     LirExternal(restorePageGroup, pageRestoreSignature),
@@ -60,7 +52,7 @@ extension on LirBlock {
       add(Call(name, _calls[name]!, args));
   LirValue equals(LirValue a, int n) => add(Compare(.eq, a, c(n)));
   LirValue zero() => add(Convert(.intToPtr, c(0)));
-  LirValue restore(int group, String publish) {
+  LirValue restore(int group, [String? publish]) {
     final state = abs(_state);
     return add(
       Call(restorePageGroup, pageRestoreSignature, [
@@ -68,7 +60,7 @@ extension on LirBlock {
         get(.ptr, state, 8),
         get(.ptr, state, 24),
         get(.ptr, state, 32),
-        abs(publish),
+        publish == null ? zero() : abs(publish),
         off(state, 128),
       ]),
     );
@@ -89,8 +81,8 @@ LirFunction _start() {
   e.put(.ptr, state, text, 24);
   e.put(.ptr, state, wire, 32);
   e.choose(e.equals(e.get(.u32, wire), packedPageMagic), warm, bad);
-  warm.choose(warm.restore(0, '.page.copy'), write, bad);
-  write.choose(write.restore(2, '.page.copy'), setup, bad);
+  warm.choose(warm.restore(0), write, bad);
+  write.choose(write.restore(2), setup, bad);
   setup.end(Return(setup.add(Call('.page.prepare', _plain, []))));
   bad.end(Return(bad.c(0)));
   return LirFunction(pageInstallName, pageInstallSignature, [
@@ -134,7 +126,7 @@ LirFunction _prepare() {
       ),
     ),
   );
-  eager.choose(eager.restore(1, '.page.copy'), protect, bad);
+  eager.choose(eager.restore(1), protect, bad);
   // A larger host page can contain bytes from several logical groups.
   final from = protect.op(
     .and,
@@ -326,11 +318,4 @@ LirFunction _remap() {
   ]);
   b.end(Return(b.equals(published, 0)));
   return LirFunction('.page.remap', pagePublishSignature, [b]);
-}
-
-LirFunction _copy() {
-  final b = LirBlock(pagePublishSignature.parameters);
-  b.callC('memcpy', b.parameters);
-  b.end(Return(b.c(1)));
-  return LirFunction('.page.copy', pagePublishSignature, [b]);
 }
