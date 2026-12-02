@@ -1,3 +1,4 @@
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -9,8 +10,11 @@ import 'package:dartc_compiler/lir.dart' show textSymbol;
 import 'package:test/test.dart';
 
 import '../../hook/src/host.dart';
+import '../../hook/src/memory.dart';
 import '../../hook/src/prelink.dart';
 import '../../hook/src/unpack.dart';
+import '../../tool/src/distribution/boot/sha.dart';
+import '../../tool/src/distribution/boot/sha_arm64.dart';
 import '../../tool/src/distribution/decoder.dart';
 import '../../tool/src/distribution/install_recipe.dart';
 import '../../tool/src/distribution/release_image.dart';
@@ -46,12 +50,71 @@ EmittedCode _program(Target target) {
   );
 }
 
+/// Apple Silicon also implements the ARMv8 SHA2 instructions. Exercise the
+/// native kernel on the default test host, including the two-block padding.
+void _checkArmDigest(Directory work) {
+  final code = EmittedCode(
+    armSha256(),
+    {textSymbol: 0, sha2: 0},
+    [],
+    exports: {'digest': sha2},
+  );
+  final file = File.fromUri(work.uri.resolve('sha.dylib'))
+    ..writeAsBytesSync(
+      linkMachoLibrary(code, name: 'sha.dylib', identifier: 'sha.dylib'),
+    );
+  _checkDigest(file, 'digest');
+}
+
+typedef _Verify = Int64 Function(IntPtr, IntPtr, IntPtr, IntPtr);
+
+void _checkDigest(File file, String symbol) {
+  final library = DynamicLibrary.open(file.absolute.path);
+  final memory = allocateBytes(4096);
+  try {
+    final verify = library
+        .lookupFunction<_Verify, int Function(int, int, int, int)>(symbol);
+    final keys = memory + 2048, expected = keys + 288;
+    keys.asTypedList(288).setAll(0, leWords([...k, ...iv]));
+    for (final size in [0, 39, 40, 512]) {
+      final input = ResourceWire.raw(
+        Uint8List.fromList(List.generate(size, (i) => i & 255)),
+      );
+      memory.asTypedList(input.bytes.length).setAll(0, input.bytes);
+      expected.asTypedList(32).setAll(0, digestWords(input.digest.bytes));
+      expect(
+        verify(
+          memory.address,
+          memory.address + input.bytes.length,
+          keys.address,
+          expected.address,
+        ),
+        1,
+      );
+      expected.value ^= 1;
+      expect(
+        verify(
+          memory.address,
+          memory.address + input.bytes.length,
+          keys.address,
+          expected.address,
+        ),
+        0,
+      );
+    }
+  } finally {
+    freeBytes(memory);
+    library.close();
+  }
+}
+
 void main() {
   test(
     'installation reproduces the signed and relocated library on each host',
     () async {
       final work = await Directory('.dart_tool').createTemp('dartc-install-');
       addTearDown(() => work.delete(recursive: true));
+      if (hostTarget == Target.macosArm64) _checkArmDigest(work);
       final decoder = await File('hook/src/lzma2.dart').readAsString();
       for (final target in Target.values) {
         final native = _program(target);
@@ -81,6 +144,11 @@ void main() {
           raw,
           packed,
         ).sharedLibrary(native, target, machine);
+        if (target == hostTarget && target.system == OperatingSystem.linux) {
+          final library = File.fromUri(work.uri.resolve('libdartc.so'))
+            ..writeAsBytesSync(core);
+          _checkDigest(library, 'dartc_install_verify');
+        }
         final reference = target.system == OperatingSystem.macos
             ? linkMachoLibrary(
                 native,

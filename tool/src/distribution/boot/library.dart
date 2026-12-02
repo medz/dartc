@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dartc_compiler/lir.dart';
+import 'package:dartc_compiler/native.dart' show Architecture;
 
 import 'kernel.dart';
 import 'sha.dart';
@@ -42,6 +43,7 @@ LirFunction gateway(String original) {
 
 LirModule boot({
   required bool mac,
+  required Architecture? shaCpu,
   required String original,
   required int payload,
   required int packed,
@@ -58,12 +60,14 @@ LirModule boot({
     functions: [
       ...body.functions,
       sha(),
+      if (shaCpu != null) selectDigest(shaCpu),
       ...decoder.functions,
       unpack(
         decoder.functions.singleWhere((f) => f.name.endsWith('.lzDecode')),
         rawWire,
         packed,
         wire,
+        shaCpu != null ? selectedDigest : shaName,
       ),
       install(payload, refsLength, refsOffset),
       readPool(wire),
@@ -72,6 +76,13 @@ LirModule boot({
     ],
     externals: [
       ...body.externals,
+      if (shaCpu != null) ...[
+        if (shaCpu == Architecture.arm64)
+          LirExternal(hwcap, hwcapSignature)
+        else
+          LirExternal(probeSha, probeSignature),
+        LirExternal(sha2, shaSignature),
+      ],
       for (final e in sigs.entries) LirExternal(e.key, e.value),
       LirExternal(original, rawCall),
     ],
@@ -80,7 +91,19 @@ LirModule boot({
       LirData('.auto.dlInfo', List.filled(32, 0), writable: true),
       LirData('.auto.rawSuffix', str(suffix)),
       LirData('.auto.fileMode', str('rb')),
-      LirData('.auto.shaK', leWords(k)),
+      LirData(
+        '.auto.shaK',
+        leWords([
+          ...k,
+          if (shaCpu != null) ...iv,
+          if (shaCpu == Architecture.x64) ...[
+            0x00010203,
+            0x04050607,
+            0x08090a0b,
+            0x0c0d0e0f,
+          ],
+        ]),
+      ),
       LirData('.auto.packedDigest', digestWords(packedDigest)),
       LirData(
         '.auto.once',

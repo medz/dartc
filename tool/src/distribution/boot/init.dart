@@ -18,6 +18,7 @@ LirFunction unpack(
   int rawWire,
   int packed,
   int packedWire,
+  String digest,
 ) {
   final a = LirBlock(unpackSig.parameters),
       query = LirBlock(),
@@ -36,7 +37,7 @@ LirFunction unpack(
     fail,
   );
   final sum = hash.add(
-    Call(shaName, shaSignature, [
+    Call(digest, shaSignature, [
       input,
       hash.plus(input, n),
       scratch,

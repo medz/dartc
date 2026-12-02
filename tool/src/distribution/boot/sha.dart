@@ -1,10 +1,15 @@
 import 'dart:typed_data';
 
 import 'package:dartc_compiler/lir.dart';
+import 'package:dartc_compiler/native.dart' show Architecture;
 
 import 'kernel.dart';
 
-const shaName = '.auto.digest';
+const shaName = '.auto.digest', selectedDigest = '.auto.digest.selected';
+const sha2 = '.auto.digest.sha2', probeSha = '.auto.digest.probe';
+const hwcap = 'getauxval';
+final hwcapSignature = LirSignature([word], word);
+final probeSignature = LirSignature([], word);
 final shaSignature = LirSignature([ptr, ptr, ptr, ptr], word);
 const iv = [
   0x6a09e667,
@@ -239,3 +244,38 @@ final class _Digest() {
 }
 
 LirFunction sha() => _Digest().build();
+
+/// The loader uses AT_HWCAP on ARM64 and CPUID leaf 7 on x64.
+LirFunction selectDigest(Architecture architecture) {
+  final entry = LirBlock(shaSignature.parameters);
+  final hardware = LirBlock(), software = LirBlock();
+  final supported = architecture == Architecture.arm64
+      ? entry.op(
+          .and,
+          entry.add(Call(hwcap, hwcapSignature, [entry.c(16)])),
+          entry.c(1 << 6),
+        )
+      : entry.add(Call(probeSha, probeSignature, []));
+  entry.choose(
+    entry.add(Compare(.ne, supported, entry.c(0))),
+    hardware,
+    software,
+  );
+  final [begin, end, _, expected] = entry.parameters;
+  hardware.end(
+    Return(
+      hardware.add(
+        Call(sha2, shaSignature, [
+          begin,
+          end,
+          hardware.add(SymbolAddress('.auto.shaK')),
+          expected,
+        ]),
+      ),
+    ),
+  );
+  software.end(
+    Return(software.add(Call(shaName, shaSignature, entry.parameters))),
+  );
+  return LirFunction(selectedDigest, shaSignature, [entry, hardware, software]);
+}

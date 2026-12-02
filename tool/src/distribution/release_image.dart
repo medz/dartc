@@ -7,7 +7,9 @@ import 'package:dartc_compiler/native.dart';
 
 import 'boot/kernel.dart' show addresses, roEnd, roStart;
 import 'boot/library.dart' as bootstrap;
-import 'boot/sha.dart' show shaName;
+import 'boot/sha.dart' show shaName, selectedDigest, sha2, probeSha;
+import 'boot/sha_arm64.dart';
+import 'boot/sha_x64.dart';
 import 'resource.dart';
 import 'wire.dart';
 
@@ -24,7 +26,11 @@ final class ReleaseImage(
   ) {
     final host = resource.hosts[target]!;
     final source = native.exports['dartc_invoke']!;
+    final shaCpu = target.system == OperatingSystem.linux
+        ? target.architecture
+        : null;
     final boot = bootstrap.boot(
+      shaCpu: shaCpu,
       mac: target.system == OperatingSystem.macos,
       original: source,
       payload: resource.pool.length,
@@ -44,11 +50,12 @@ final class ReleaseImage(
       native,
       emitCode(boot, target: target),
       host,
+      shaCpu: shaCpu,
       exports: {
         ...native.exports,
         'dartc_invoke': bootstrap.invoke,
         'dartc_install_decode': '.resource.decoder.$decode',
-        'dartc_install_verify': shaName,
+        'dartc_install_verify': shaCpu != null ? selectedDigest : shaName,
       },
     );
     return _library(code, target, 'libdartc');
@@ -90,16 +97,28 @@ EmittedCode _append(
   EmittedCode program,
   EmittedCode boot,
   ResourceHost host, {
+  required Architecture? shaCpu,
   Map<String, String> exports = const {},
 }) {
   final at = (program.text.length + 15) & ~15;
-  final text = Uint8List(at + boot.text.length)
+  final start = at + boot.text.length;
+  final hardware = switch (shaCpu) {
+    Architecture.arm64 => armSha256(),
+    Architecture.x64 => x64Sha256(),
+    null => Uint8List(0),
+  };
+  final probe = shaCpu == Architecture.x64 ? x64ShaProbe : Uint8List(0);
+  final text = Uint8List(start + hardware.length + probe.length)
     ..setAll(0, program.text)
-    ..setAll(at, boot.text);
+    ..setAll(at, boot.text)
+    ..setAll(start, hardware)
+    ..setAll(start + hardware.length, probe);
   String bootSymbol(String symbol) =>
       symbol.startsWith('dart.') ? '.resource.decoder.$symbol' : symbol;
   final functions = {
     ...program.functions,
+    if (shaCpu != null) sha2: start,
+    if (shaCpu == Architecture.x64) probeSha: start + hardware.length,
     for (final MapEntry(:key, :value) in boot.functions.entries)
       if (key != textSymbol) bootSymbol(key): at + value,
   };
@@ -125,9 +144,7 @@ EmittedCode _append(
     },
     externals: {
       ...program.externals,
-      ...boot.externals.where(
-        (symbol) => !program.functions.containsKey(symbol),
-      ),
+      ...boot.externals.where((symbol) => !functions.containsKey(symbol)),
     },
     libraries: program.libraries,
     weakExternals: program.weakExternals,
