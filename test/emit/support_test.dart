@@ -60,4 +60,19 @@ void main() {
     );
     expect(() => emitCode(module), throwsA(isA<LirError>()));
   });
+
+  test('an unchecked register-only leaf returns without a stack frame', () {
+    final module = LirModule(
+      functions: [
+        function('leaf', [], null, (_, _) => null),
+        function('frame', [], .i64, (block, _) => block.add(FrameAddress())),
+      ],
+    );
+    final arm = emitCode(module);
+    final x64 = emitCode(module, target: .linuxX64);
+    expect(arm.text.take(arm.functions['frame']!), [0xc0, 0x03, 0x5f, 0xd6]);
+    expect(x64.text.take(x64.functions['frame']!), [0xc3]);
+    expect(arm.text.length - arm.functions['frame']!, greaterThan(8));
+    expect(x64.text.length - x64.functions['frame']!, greaterThan(4));
+  });
 }

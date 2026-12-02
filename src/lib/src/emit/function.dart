@@ -80,13 +80,27 @@ final class FunctionEmitter(
       (_outgoing + _allocation.spillCount + index) * 8;
 
   late final int _frameBytes = (_savedOffset(_saved.length) + 15) & ~15;
+  late final bool _hasFrame =
+      function.checksStack ||
+      _frameBytes != 0 ||
+      _registers.stackWords(function.signature) != 0 ||
+      _liveness.order.any(
+        (block) =>
+            block.terminator is Invoke ||
+            block.terminator is Throw ||
+            block.instructions.any(
+              (op) => op is LirCall || op is FrameAddress || op is Resume,
+            ),
+      );
 
   void _prologue() {
-    _machine.enter(
-      _frameBytes,
-      checksStack: function.checksStack,
-      onCheck: () => stackMaps.add(StackMap(_machine.offset, const [])),
-    );
+    if (_hasFrame) {
+      _machine.enter(
+        _frameBytes,
+        checksStack: function.checksStack,
+        onCheck: () => stackMaps.add(StackMap(_machine.offset, const [])),
+      );
+    }
     _accessSaved(store: true);
     if (function.isEntered) {
       _machine.enterIsolate(fromArgument: function.takesIsolate);
@@ -103,7 +117,7 @@ final class FunctionEmitter(
 
   void _epilogue() {
     _accessSaved(store: false);
-    _machine.leave();
+    _machine.leave(hasFrame: _hasFrame);
   }
 
   void _accessSaved({required bool store}) =>

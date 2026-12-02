@@ -130,8 +130,8 @@ abstract class Machine() implements Abilities {
     required void Function() onCheck,
   });
 
-  /// Leaves the frame and returns.
-  void leave();
+  /// Restores the caller's frame if this function made one, and returns.
+  void leave({required bool hasFrame});
 
   /// Finds the stack again in a frame of [bytes].
   void restoreStack(int bytes);

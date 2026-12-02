@@ -53,10 +53,14 @@ final class Arm64Machine(super.assembler) extends Arm64Operations {
   }
 
   @override
-  void leave() => assembler
-    ..addImmediate(_stack, _frame, 0)
-    ..popFrame()
-    ..ret();
+  void leave({required bool hasFrame}) {
+    if (hasFrame) {
+      assembler
+        ..addImmediate(_stack, _frame, 0)
+        ..popFrame();
+    }
+    assembler.ret();
+  }
 
   @override
   void restoreStack(int bytes) => _frameBottom(_stack, bytes);

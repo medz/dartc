@@ -54,9 +54,10 @@ final class X64Machine(super.assembler, final Set<String> _externals)
   }
 
   @override
-  void leave() => assembler
-    ..leave()
-    ..ret();
+  void leave({required bool hasFrame}) {
+    if (hasFrame) assembler.leave();
+    assembler.ret();
+  }
 
   @override
   void restoreStack(int bytes) =>
