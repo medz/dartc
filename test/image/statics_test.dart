@@ -3,11 +3,13 @@
 library;
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dartc_compiler/lir.dart';
 import 'package:test/test.dart';
 
 import '../lir/support.dart';
+import '../support/hosts.dart';
 import 'support.dart';
 
 List<int> _words(List<int> values) => [
@@ -81,6 +83,41 @@ void main() {
       }
     }, skip: skipExecution);
   }
+
+  test('zero-filled pages follow relocated writable data', () async {
+    const bytes = 1 << 20, pointer = 65536 + 8, last = bytes - 8;
+    final main = function('main', [], .i64, (block, _) {
+      final area = block.add(StaticObject('area'));
+      final link = block.add(Load(.ref, area, offset: pointer));
+      final value = block.add(Load(.i64, link, offset: 8));
+      final zero = block.add(Load(.i64, area, offset: last));
+      block.add(Store(.i64, area, value, offset: last));
+      final stored = block.add(Load(.i64, area, offset: last));
+      return block.add(IntBinary(.add, stored, zero));
+    });
+    final module = LirModule(
+      functions: [main],
+      statics: [
+        LirStatic('value', _words([0, 43])),
+        LirStatic(
+          'area',
+          Uint8List(bytes),
+          references: {pointer: 'value'},
+          writable: true,
+        ),
+      ],
+    );
+    final directory = Directory.systemTemp.createTempSync('dartc-bss-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    for (final host in Host.all) {
+      final path =
+          '${directory.resolveSymbolicLinksSync()}/${host.target.name}';
+      host.write(module, path, entry: 'main');
+      expect(File(path).lengthSync(), lessThan(bytes));
+      final result = await host.run(path);
+      expect(result.code, 43, reason: result.errors);
+    }
+  }, skip: Host.missing);
 
   test('the system tools read the segments', () {
     final directory = Directory.systemTemp.createTempSync('dartc-image-');

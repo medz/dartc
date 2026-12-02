@@ -157,19 +157,17 @@ void main() {
     final directory = Directory.systemTemp.createTempSync('dartc-image-');
     addTearDown(() => directory.deleteSync(recursive: true));
     final path = '${directory.path}/program';
-    final block = LirBlock();
-    block.end(Return(block.add(ConstInt(0))));
-    build(
-      LirModule(
-        functions: [
-          LirFunction('main', LirSignature([], .i64), [block]),
-        ],
-        data: [
-          LirData('a', [1]),
-          LirData('b', [2, 3]),
-        ],
-      ),
-      path,
+    final code = EmittedCode(
+      Uint8List(24),
+      {'main': 0},
+      [],
+      data: {
+        'a': Uint8List.fromList([1]),
+        'b': Uint8List.fromList([2, 3]),
+      },
+    );
+    File(path).writeAsBytesSync(
+      linkMacho(code, entry: 'main', identifier: 'dartc-test'),
     );
     final commands = '${Process.runSync('/usr/bin/otool', ['-l', path]).stdout}'
         .replaceAll(RegExp(' +'), ' ');

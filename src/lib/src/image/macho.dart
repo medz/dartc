@@ -29,6 +29,7 @@ final class _Contents(final EmittedCode code, final MachoKind kind) {
   });
   late final constObjects = packObjects(code, writable: false);
   late final data = packObjects(code, writable: true);
+  late final backedBytes = backedDataBytes(code, data, pageBytes);
 
   late final layout = () {
     final hasImports = code.externals.isNotEmpty;
@@ -42,6 +43,7 @@ final class _Contents(final EmittedCode code, final MachoKind kind) {
       hasImports: hasImports,
       hasConstObjects: constObjects.bytes.isNotEmpty,
       hasData: data.bytes.isNotEmpty,
+      hasBss: backedBytes < data.bytes.length,
       hasFixups: hasFixups,
     );
     return MachoLayout(
@@ -56,6 +58,7 @@ final class _Contents(final EmittedCode code, final MachoKind kind) {
       constantBytes: constants.bytes.length,
       constObjectBytes: constObjects.bytes.length,
       dataBytes: data.bytes.length,
+      dataFileBytes: backedBytes,
       hasFixups: hasFixups,
       hasZeroPage: kind is MachoExecutable,
     );
@@ -112,7 +115,7 @@ final class _Contents(final EmittedCode code, final MachoKind kind) {
         offset: layout.dataOffset,
         bytes:
             (ByteWriter(.little)
-                  ..bytes(data.bytes)
+                  ..bytes(Uint8List.sublistView(data.bytes, 0, backedBytes))
                   ..align(pageBytes))
                 .finish(),
         fixups: references(data.offsets, 0),

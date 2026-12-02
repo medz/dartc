@@ -26,6 +26,7 @@ int _commandBytes(
   required bool hasImports,
   required bool hasConstObjects,
   required bool hasData,
+  required bool hasBss,
   required bool hasFixups,
 }) {
   final hasDataConst = hasImports || hasConstObjects;
@@ -39,6 +40,7 @@ int _commandBytes(
     hasImports,
     hasConstObjects,
     hasData,
+    hasBss,
   ].where((exists) => exists).length;
   return segments * _segment +
       sections * _section +
@@ -64,6 +66,7 @@ int commandsEnd(
   required bool hasImports,
   required bool hasConstObjects,
   required bool hasData,
+  required bool hasBss,
   required bool hasFixups,
 }) =>
     _headerBytes +
@@ -74,6 +77,7 @@ int commandsEnd(
       hasImports: hasImports,
       hasConstObjects: hasConstObjects,
       hasData: hasData,
+      hasBss: hasBss,
       hasFixups: hasFixups,
     );
 
@@ -97,6 +101,7 @@ void writeCommands(
     hasImports: layout.importCount > 0,
     hasConstObjects: layout.constObjectBytes > 0,
     hasData: layout.hasData,
+    hasBss: layout.hasBss,
     hasFixups: layout.hasFixups,
   );
   final linkBytes = signatureOffset + signatureBytes - layout.linkOffset;
@@ -119,7 +124,7 @@ void writeCommands(
   _writeSegment(
     out,
     '__LINKEDIT',
-    address: base + layout.linkOffset,
+    address: base + layout.linkAddress,
     memoryBytes: pageAlign(linkBytes),
     fileOffset: layout.linkOffset,
     fileBytes: linkBytes,
@@ -260,9 +265,9 @@ void _writeData(ByteWriter out, MachoLayout layout, int base) {
     address: base + layout.dataOffset,
     memoryBytes: pageAlign(layout.dataBytes),
     fileOffset: layout.dataOffset,
-    fileBytes: pageAlign(layout.dataBytes),
+    fileBytes: pageAlign(layout.dataFileBytes),
     protection: 3,
-    sections: 1,
+    sections: layout.hasBss ? 2 : 1,
   );
   _writeSection(
     out,
@@ -270,9 +275,22 @@ void _writeData(ByteWriter out, MachoLayout layout, int base) {
     '__DATA',
     base: base,
     offset: layout.dataOffset,
-    bytes: layout.dataBytes,
+    bytes: layout.dataFileBytes,
     alignment: 4,
   );
+  if (layout.hasBss) {
+    _writeSection(
+      out,
+      '__bss',
+      '__DATA',
+      base: base,
+      offset: layout.dataOffset + layout.dataFileBytes,
+      fileOffset: 0,
+      bytes: layout.dataBytes - layout.dataFileBytes,
+      alignment: 4,
+      flags: 1, // S_ZEROFILL.
+    );
+  }
 }
 
 void _writeLoaderCommands(
@@ -346,13 +364,14 @@ void _writeSection(
   required int offset,
   required int bytes,
   required int alignment,
+  int? fileOffset,
   int flags = 0,
 }) => out
   ..text(name, 16)
   ..text(segment, 16)
   ..u64(base + offset)
   ..u64(bytes)
-  ..u32(offset)
+  ..u32(fileOffset ?? offset)
   ..u32(alignment)
   ..zeros(8)
   ..u32(flags)

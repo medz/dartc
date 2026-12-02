@@ -21,6 +21,7 @@ final class MachoLayout({
   required final int constantBytes,
   required final int constObjectBytes,
   required final int dataBytes,
+  required final int dataFileBytes,
   required final bool hasFixups,
 
   /// Whether the first segment is an unmapped one.
@@ -48,8 +49,11 @@ final class MachoLayout({
   /// The third segment.
   int get dataOffset => dataConstOffset + pageAlign(dataConstBytes);
 
-  /// The last segment.
-  int get linkOffset => dataOffset + pageAlign(dataBytes);
+  bool get hasBss => dataFileBytes < dataBytes;
+
+  /// The file offset and virtual offset of the link-edit segment.
+  int get linkOffset => dataOffset + pageAlign(dataFileBytes);
+  int get linkAddress => dataOffset + pageAlign(dataBytes);
 
   /// The number of the first segment after that with the code.
   int get firstData => hasZeroPage ? 2 : 1;

@@ -46,6 +46,8 @@ final class _ElfImage(
   });
   late final constObjects = packObjects(code, writable: false);
   late final data = packObjects(code, writable: true);
+  late final backedBytes = backedDataBytes(code, data, machine.pageBytes);
+  bool get _hasBss => backedBytes < data.bytes.length;
 
   static const _libraries = ['libc.so.6', 'libm.so.6'];
   late final _imported = code.externals;
@@ -71,6 +73,7 @@ final class _ElfImage(
     '.got',
     '.data.rel.ro',
     '.data',
+    if (_hasBss) '.bss',
     if (namesFunctions) ...['.symtab', '.strtab'],
     '.shstrtab',
   ];
@@ -151,7 +154,7 @@ final class _ElfImage(
     importCount: _imported.length,
     dynamicBytes: _dynamicEntries(null).length * 16,
     constObjectBytes: constObjects.bytes.length,
-    dataBytes: data.bytes.length,
+    dataBytes: backedBytes,
   );
 
   bool get _hasData => data.bytes.isNotEmpty;
@@ -268,7 +271,7 @@ final class _ElfImage(
       'dynamic': _dynamic(),
       'slots': Uint8List(_imported.length * 8),
       'constObjects': constObjects.bytes,
-      'data': data.bytes,
+      'data': Uint8List.sublistView(data.bytes, 0, backedBytes),
     };
     final out = ByteWriter(.little);
     final sectionNames = ElfNames();
@@ -350,7 +353,9 @@ final class _ElfImage(
     segment(load, read | execute, layout.code);
     segment(load, read | write, layout.constant, memory: constantBytes);
     // Nothing loads a segment without bytes.
-    if (_hasData) segment(load, read | write, layout.data);
+    if (_hasData) {
+      segment(load, read | write, layout.data, memory: data.bytes.length);
+    }
     segment(dynamic, read | write, layout['dynamic'], align: 8);
     segment(stack, read | write, ElfPart(0, 0, 0), align: 16);
     segment(
@@ -368,7 +373,7 @@ final class _ElfImage(
     Map<String, ElfPart> unloaded,
   ) {
     const program = 1, strings = 3, relocations = 4, hash = 5, dynamic = 6;
-    const note = 7;
+    const note = 7, noBits = 8;
     const symbols = 11, write = 1, allocate = 2, execute = 4;
     out.zeros(ElfHeaders.sectionBytes);
     void section(
@@ -433,6 +438,15 @@ final class _ElfImage(
     final objects = layout['constObjects'];
     section('.data.rel.ro', program, allocate | write, objects);
     section('.data', program, allocate | write, layout.data);
+    if (_hasBss) {
+      final end = layout.data;
+      section(
+        '.bss',
+        noBits,
+        allocate | write,
+        ElfPart(end.end, end.addressEnd, data.bytes.length - end.bytes),
+      );
+    }
     _writeUnloadedSections(out, names, unloaded);
   }
 
