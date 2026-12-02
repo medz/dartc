@@ -110,3 +110,46 @@ final class SourcePlaces {
   int function(int frame) => _texts + load32(_pairs + (frame & 0xfffff) * 8);
   int file(int frame) => _texts + load32(_pairs + (frame & 0xfffff) * 8 + 4);
 }
+
+/// Traverses the disjoint pieces of a single name from last to first.
+/// Every eighth name is complete, so a lookup reads at most eight records.
+final class SourceName {
+  int _previousRecord = 0;
+  int widthShift = 0, startByte = 0, endByte = 0, bytesAddress = 0;
+
+  /// Starts with the suffix, recording the code-unit width and total size in bytes.
+  void read(int address) {
+    final tag = _back(address);
+    widthShift = (tag >> 3) & 1;
+    endByte = (tag >> 4) << widthShift;
+    _suffix(address - (tag & 7), endByte);
+  }
+
+  /// Inherited bytes before [startByte] can span multiple preceding suffixes.
+  bool previous() {
+    final wanted = startByte;
+    if (wanted == 0) return false;
+    do {
+      final address = _previousRecord, tag = _back(address);
+      _suffix(address - (tag & 7), (tag >> 4) << widthShift);
+    } while (startByte >= wanted);
+    endByte = wanted;
+    return true;
+  }
+
+  void _suffix(int address, int size) {
+    final prefix = _back(address);
+    startByte = (prefix >> 3) << widthShift;
+    bytesAddress = _previousRecord =
+        address - (prefix & 7) - (size - startByte);
+  }
+
+  static int _back(int address) {
+    var value = 0;
+    for (var n = 1; ; n++) {
+      final byte = load8(--address);
+      value |= (byte & 127) << ((n - 1) * 7);
+      if (byte < 128) return (value << 3) | n;
+    }
+  }
+}

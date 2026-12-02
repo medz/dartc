@@ -1,15 +1,9 @@
 // Traces of the stack: where the calls of the frames return to, which are
 // told as places in the source only when the text is asked for.
 import 'dart:_heap/machine.dart'
-    show
-        codeStart,
-        frameAddress,
-        load32,
-        load64,
-        load8,
-        sourcePlaces,
-        stackMaps;
-import 'dart:_heap/places.dart' show SourcePlaces;
+    show codeStart, frameAddress, load64, load8, sourcePlaces, stackMaps;
+import 'dart:_heap/objects.dart' show storeInt64, storeUint8;
+import 'dart:_heap/places.dart' show SourceName, SourcePlaces;
 import 'dart:_heap/returns.dart' show findStackMap;
 import 'dart:_internal' show tellAwaiters;
 
@@ -56,7 +50,8 @@ void _appendTraceFrames(List<int> returns, int frame, int start) {
 /// writes it in programs compiled ahead of time.
 String _told(List<int> returns, List<int> awaiters) {
   final table = SourcePlaces(sourcePlaces());
-  String text(int address) => _textAt(address + 4, load32(address));
+  final name = SourceName();
+  String text(int end) => _readSourceName(name, end);
   final result = StringBuffer();
   var count = 0;
   var last = '';
@@ -116,23 +111,26 @@ String _told(List<int> returns, List<int> awaiters) {
   return result.toString();
 }
 
-/// The text of the [length] bytes of UTF-8 at [address].
-String _textAt(int address, int length) {
-  final units = <int>[];
-  for (var i = 0; i < length;) {
-    final first = load8(address + i++);
-    final extra = first < 0x80
-        ? 0
-        : first < 0xe0
-        ? 1
-        : first < 0xf0
-        ? 2
-        : 3;
-    var code = extra == 0 ? first : first & (0x3f >> extra);
-    for (var k = 0; k < extra; k++) {
-      code = code << 6 | load8(address + i++) & 0x3f;
+/// Copies each piece directly to its final position in a single string.
+String _readSourceName(SourceName name, int end) {
+  name.read(end);
+  final length = name.endByte >> name.widthShift;
+  final String result = name.widthShift == 0
+      ? _OneByteString._allocate(length)
+      : _TwoByteString._allocate(length);
+  do {
+    final start = name.startByte,
+        stop = name.endByte,
+        source = name.bytesAddress;
+    var at = start;
+    while (at + 8 <= stop) {
+      storeInt64(result, at, load64(source + at - start));
+      at += 8;
     }
-    units.add(code);
-  }
-  return String.fromCharCodes(units);
+    while (at < stop) {
+      storeUint8(result, at, load8(source + at - start));
+      at++;
+    }
+  } while (name.previous());
+  return result;
 }

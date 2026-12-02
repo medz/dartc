@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dartc_compiler/lir.dart';
@@ -11,24 +10,14 @@ import 'unsupported.dart';
 /// Each 4096-byte page indexes runs of at most 16 calls. The first call
 /// stores its offset and frame; the rest store their deltas. Frames share pairs of
 /// function and file names. A directory gives the byte offset of each
-/// 16-frame block and the end. The texts follow the blocks, each its byte
-/// length and its UTF-8 bytes.
+/// 16-frame block and the end. Names follow in groups of eight. Each record
+/// ends in the prefix length and the tagged total length, readable backwards.
 Uint8List encodePlaces(
   List<(int, LirPlace)> calls, [
   Iterable<LirPlace> cold = const [],
 ]) {
   final records = _Frames(), numbers = Map<LirPlace, int>.identity();
   final known = <(int, int, int), int>{}, pairs = <(String, String), int>{};
-  final texts = BytesBuilder(), textPlaces = <String, int>{};
-  int text(String value) => textPlaces.putIfAbsent(value, () {
-    final at = texts.length, bytes = utf8.encode(value);
-    texts
-      ..add(
-        (ByteData(4)..setUint32(0, bytes.length, .little)).buffer.asUint8List(),
-      )
-      ..add(bytes);
-    return at;
-  });
   int number(LirPlace place) {
     if (numbers[place] case final found?) return found;
     final outer = place.outer == null ? 0 : number(place.outer!) + 1;
@@ -58,9 +47,16 @@ Uint8List encodePlaces(
     }
   }
   final index = _indexCalls(calls, number);
+  final names = {
+    for (final (function, file) in pairs.keys) ...[function, file],
+  };
+  final (texts, offsets) = _names(names);
   final words = [
     pairs.length,
-    for (final (function, file) in pairs.keys) ...[text(function), text(file)],
+    for (final (function, file) in pairs.keys) ...[
+      offsets[function]!,
+      offsets[file]!,
+    ],
     records.blocks.length,
     ...records.blocks,
     records.bytes.length,
@@ -70,6 +66,57 @@ Uint8List encodePlaces(
         ..add(records.bytes)
         ..add(texts.takeBytes()))
       .takeBytes();
+}
+
+/// Stores either Latin-1 or little-endian UTF-16 code units per group. A
+/// backwards record can copy the requested tail before visiting its prefix.
+(BytesBuilder, Map<String, int>) _names(Set<String> names) {
+  final groups = [<String>[], <String>[]];
+  for (final name in names) {
+    final wide = name.codeUnits.any((u) => u > 255);
+    groups[wide ? 1 : 0].add(name);
+  }
+  final bytes = BytesBuilder(copy: false), offsets = <String, int>{};
+  for (final (width, group) in groups.indexed) {
+    group.sort();
+    var previous = '';
+    for (final (i, name) in group.indexed) {
+      var prefix = 0;
+      if ((i & 7) != 0) {
+        while (prefix < previous.length &&
+            prefix < name.length &&
+            previous.codeUnitAt(prefix) == name.codeUnitAt(prefix)) {
+          prefix++;
+        }
+      }
+      final tag = (name.length << 1) | width;
+      final record = Uint8List(
+        ((name.length - prefix) << width) + _length(prefix) + _length(tag),
+      );
+      var at = 0;
+      for (var j = prefix; j < name.length; j++) {
+        final unit = name.codeUnitAt(j);
+        record[at++] = unit;
+        if (width != 0) record[at++] = unit >> 8;
+      }
+      _backwards(record, _backwards(record, record.length, tag), prefix);
+      bytes.add(record);
+      offsets[name] = bytes.length;
+      previous = name;
+    }
+  }
+  return (bytes, offsets);
+}
+
+int _length(int value) => value == 0 ? 1 : (value.bitLength + 6) ~/ 7;
+
+int _backwards(Uint8List into, int end, int value) {
+  while (value >= 128) {
+    into[--end] = 128 | (value & 127);
+    value >>= 7;
+  }
+  into[--end] = value;
+  return end;
 }
 
 BytesBuilder _indexCalls(
