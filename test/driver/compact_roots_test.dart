@@ -9,7 +9,7 @@ import '../../tool/src/compact/sdk.dart';
 import '../support/compiler.dart';
 
 void main() {
-  test('compact calls transfer precise roots on return and throw', () async {
+  test('compact calls preserve live references and source frames', () async {
     final directory = writeSources({'main.dart': _source});
     final source = '${directory.path}/main.dart';
     final target = hostTarget!;
@@ -28,7 +28,7 @@ void main() {
       options,
       standalone: true,
     );
-    const names = {'#forward', '#consume', '#discard'};
+    const names = {'#forward', '#consume', '#discard', '#first', '#second'};
     final cold = {
       for (final entry in compiler.members.entries)
         if (names.contains(entry.value)) entry.key,
@@ -36,14 +36,32 @@ void main() {
     expect(cold, hasLength(names.length));
     final archive = CompactArchive();
     final host = archive.add(compiler.module, cold);
+    final twins = [
+      for (final name in ['#first', '#second'])
+        host.functions[compiler.members.entries
+            .singleWhere((e) => e.value == name)
+            .key]!,
+    ];
+    expect(twins.first.$1, twins.last.$1);
+    expect(twins.first.$3, isNot(twins.last.$3));
     final code = compiler.emit(archive, host, archive.bodyPool(), sdk, target);
     final program = '${directory.path}/program';
     writeProgram(linkProgram(code, source, options), program);
     final result = Process.runSync(program, []);
-    expect(
-      (result.exitCode, result.stderr, result.stdout),
-      (0, '', '114\n94\n104\n'),
-    );
+    expect((result.exitCode, result.stderr), (0, ''));
+    final lines = (result.stdout as String).trim().split('\n');
+    expect(lines.take(3), ['114', '94', '104']);
+    for (final (i, name) in ['first', 'second'].indexed) {
+      final line =
+          _source
+              .split('\n')
+              .indexWhere((s) => s.startsWith('StackTrace $name(')) +
+          1;
+      expect(
+        lines[3 + i],
+        matches(RegExp('^#0\\s+$name \\(file:.*:$line\\)\$')),
+      );
+    }
   }, skip: hostTarget == null);
 }
 
@@ -97,9 +115,14 @@ int discard(int n) {
   }
 }
 
+StackTrace first() => StackTrace.current;
+StackTrace second() => StackTrace.current;
+
 void main() {
   print(forward(7));
   print(forward(-3));
   print(discard(4));
+  print(first().toString().split('\\n').first);
+  print(second().toString().split('\\n').first);
 }
 ''';

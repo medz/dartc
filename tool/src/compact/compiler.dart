@@ -33,6 +33,7 @@ Future<CompactCompiler> lowerCompiler(
   const names = [
     'coldExecuteEntry',
     'coldActiveFrame',
+    'coldFramePlace',
     'coldImageAddress',
     'coldSymbol',
     'coldHost',

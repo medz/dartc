@@ -43,6 +43,7 @@ final class _Frame {
     int newBody,
     int newImage,
     int newBindings,
+    int sourceBase,
     int gate,
     int roots,
   ) {
@@ -67,7 +68,7 @@ final class _Frame {
     sigs = image + m.load32(image + 8);
     _put(header, 0, parent == null ? 0 : parent.header);
     _put(header, 1, gate);
-    _put(header, 2, 0);
+    _put(header, 2, sourceBase << 32);
     _put(header, 3, 0);
   }
 
@@ -152,7 +153,7 @@ final class _Frame {
   }
 
   void safepoint() {
-    _put(header, 2, u());
+    m.store32(header + 16, u());
     final count = u();
     var id = 0;
     for (var i = 0; i < count; i++) {
@@ -282,6 +283,14 @@ final class _Frame {
 
 _Frame? _active, _first;
 int coldActiveFrame() => _active?.header ?? 0;
+
+/// Resolves the relative source position only when a trace needs it.
+int coldFramePlace(int frame) {
+  final source = m.load32(frame + 16) - 1;
+  if (source < 0) return 0;
+  return m.load32(frame + 20) + ((source >>> 1) ^ -(source & 1));
+}
+
 int coldExecuteEntry(int id, int wordsAddress, int gate, int rootStart) {
   final img = coldImageAddress(),
       body = img + _n32(img + 16, id),
@@ -294,6 +303,7 @@ int coldExecuteEntry(int id, int wordsAddress, int gate, int rootStart) {
     body,
     img,
     img + _n32(img + m.load32(img + 12), id),
+    _n32(img + 16, m.load32(img + 4) + id),
     gate,
     rootStart,
   );

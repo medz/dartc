@@ -38,7 +38,7 @@ typedef CompactSite = (int function, int uri, int line, int caller);
 final class HostCode() {
   final symbols = Numbers<String>();
   final bindings = SequencePool<List<int>>();
-  final Map<String, (int body, int bindings)> functions = {};
+  final Map<String, (int body, int bindings, int sourceBase)> functions = {};
 }
 
 final class CompactArchive() {
@@ -92,6 +92,7 @@ final class CompactArchive() {
       host.functions[f.name] = (
         bodies.number(encoder.encode()),
         host.bindings.number(local.values.toList()),
+        encoder.sourceBase,
       );
     }
     return host;
@@ -124,8 +125,9 @@ final class CompactArchive() {
   }
 
   Uint8List header(HostCode host, List<int> bodyOffsets) {
-    final entries = host.functions.values.toList(),
-        sigBase = 16 + 4 * entries.length;
+    final entries = host.functions.values.toList();
+    final sources = 16 + 4 * entries.length,
+        sigBase = sources + 4 * entries.length;
     final sink = BytesBuilder(copy: false);
     final initial = ByteData(sigBase + signatures.indices.length * 4);
     sink.add(initial.buffer.asUint8List());
@@ -150,7 +152,8 @@ final class CompactArchive() {
     initial.setUint32(4, entries.length, Endian.little);
     initial.setUint32(8, sigBase, Endian.little);
     initial.setUint32(12, bindBase, Endian.little);
-    for (final (i, (body, table)) in entries.indexed) {
+    for (final (i, (body, table, sourceBase)) in entries.indexed) {
+      initial.setUint32(sources + i * 4, sourceBase, Endian.little);
       initial.setUint32(
         16 + i * 4,
         sink.length + bodyOffsets[body],

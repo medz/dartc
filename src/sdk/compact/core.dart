@@ -1,4 +1,4 @@
-import 'dart:_heap/cold.dart' show coldActiveFrame;
+import 'dart:_heap/cold.dart' show coldActiveFrame, coldFramePlace;
 
 @patch
 void _appendTraceFrames(List<int> returns, int frame, int start) {
@@ -9,7 +9,7 @@ void _appendTraceFrames(List<int> returns, int frame, int start) {
     if (active != 0 && parent == load64(active + 24)) {
       final entry = load64(active + 8);
       do {
-        final place = load64(active + 16);
+        final place = coldFramePlace(active);
         if (place != 0) returns.add(-place);
         active = load64(active);
       } while (active != 0 && load64(active + 8) == entry);

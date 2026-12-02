@@ -21,6 +21,7 @@ final class BodyEncoder(
   late final roots = rootsAt(function, slots, labels);
   final sink = BytesBuilder(copy: false);
   int cursor = 0, maxArgs = 0, maxRoots = 0;
+  int sourceBase = 0;
 
   void unsigned(int v) {
     while ((v & ~127) != 0) {
@@ -32,6 +33,18 @@ final class BodyEncoder(
 
   void signed(int v) => unsigned((v << 1) ^ (v >> 63));
   void arg(LirValue v) => signed(cursor - slots[v]!);
+
+  void _source(LirPlace? at) {
+    final frame = place(at);
+    if (frame == 0) {
+      unsigned(0);
+      return;
+    }
+    if (sourceBase == 0) sourceBase = frame;
+    final delta = frame - sourceBase;
+    unsigned(1 + ((delta << 1) ^ (delta >> 63)));
+  }
+
   void _op(LirInstruction ins) {
     final op = switch (ins) {
       ConstInt() => 0,
@@ -85,7 +98,7 @@ final class BodyEncoder(
       arg(v);
     }
     if (ins is LirCall) {
-      unsigned(place(ins.place));
+      _source(ins.place);
       final live = roots[ins]!;
       unsigned(live.length);
       var last = 0;
