@@ -148,10 +148,10 @@ index 483b99ab4c1d8df7ed080f8066d6edc8eeae6c06..d82f08372a8517a8710df23956738a38
        externalSummaries: summaryData,
        retainDataForTesting: retainDataForTesting,
 diff --git a/lib/src/dart/analysis/driver.dart b/lib/src/dart/analysis/driver.dart
-index 56d6aa7ffc90ccffcfb6cce651c3128e5c809b5c..f3f045cb4ccc817bc524b9b7ac6d872148c622e0 100644
+index 56d6aa7ffc90ccffcfb6cce651c3128e5c809b5c..1fd63062fe0054beb36a6f14bbe9d7ad43389057 100644
 --- a/lib/src/dart/analysis/driver.dart
 +++ b/lib/src/dart/analysis/driver.dart
-@@ -135,6 +135,7 @@
+@@ -135,6 +135,7 @@ class AnalysisDriver {
    /// The scheduler that schedules analysis work in this, and possibly other
    /// analysis drivers.
    final AnalysisDriverScheduler _scheduler;
@@ -159,7 +159,7 @@ index 56d6aa7ffc90ccffcfb6cce651c3128e5c809b5c..f3f045cb4ccc817bc524b9b7ac6d8721
 
    /// The logger to write performed operations and performance to.
    final PerformanceLog _logger;
-@@ -316,6 +317,7 @@
+@@ -316,6 +317,7 @@ class AnalysisDriver {
    /// reference to an [AnalysisContext] in which it could have been used.
    new({
      required this._scheduler,
@@ -167,7 +167,7 @@ index 56d6aa7ffc90ccffcfb6cce651c3128e5c809b5c..f3f045cb4ccc817bc524b9b7ac6d8721
      required this._logger,
      required ResourceProvider resourceProvider,
      required this._byteStore,
-@@ -411,6 +413,7 @@
+@@ -411,6 +413,7 @@ class AnalysisDriver {
    /// Return the context in which libraries should be analyzed.
    LibraryContext get libraryContext {
      return _libraryContext ??= LibraryContext(
@@ -175,7 +175,15 @@ index 56d6aa7ffc90ccffcfb6cce651c3128e5c809b5c..f3f045cb4ccc817bc524b9b7ac6d8721
        testData: testView?.libraryContext,
        analysisSession: AnalysisSessionImpl(this),
        logger: _logger,
-@@ -2521,6 +2524,7 @@
+@@ -1716,6 +1719,7 @@ class AnalysisDriver {
+       languageVersionOverride: _languageVersionOverride,
+       fileContentStrategy: _fileContentStrategy,
+       unlinkedUnitStore: _unlinkedUnitStore,
++      loadUnit: _loadLibraryCycle.loadUnit,
+       prefetchFiles: null,
+       isGenerated: (_) => false,
+       onNewFile: _onNewFile,
+@@ -2521,6 +2525,7 @@ class AnalysisDriver {
      ApiSignature buffer,
      DeclaredVariables declaredVariables,
    ) {
@@ -183,6 +191,178 @@ index 56d6aa7ffc90ccffcfb6cce651c3128e5c809b5c..f3f045cb4ccc817bc524b9b7ac6d8721
      buffer.addInt(declaredVariables.variableNames.length);
 
      for (var name in declaredVariables.variableNames) {
+diff --git a/lib/src/dart/analysis/file_state.dart b/lib/src/dart/analysis/file_state.dart
+index edcad4f0732c8f87e54cfbedcfc1033e749645df..bb40a734929cea1fa6300184cfdd069608db063d 100644
+--- a/lib/src/dart/analysis/file_state.dart
++++ b/lib/src/dart/analysis/file_state.dart
+@@ -464,6 +464,13 @@ abstract class FileKind {
+   }
+ }
+
++/// Produces the unlinked representation of one source file.
++typedef UnitLoader = AnalysisDriverUnlinkedUnit Function(
++  FileState file,
++  String? previousKey,
++  OperationPerformanceImpl performance,
++);
++
+ /// Information about a file being analyzed, explicitly or implicitly.
+ ///
+ /// It provides a consistent view on its properties.
+@@ -689,10 +696,9 @@ class FileState {
+
+     // Prepare the unlinked unit.
+     performance.run('getUnlinkedUnit', (performance) {
+-      _driverUnlinkedUnit = _getUnlinkedUnit(
+-        previousUnlinkedKey,
+-        performance: performance,
+-      );
++      _driverUnlinkedUnit = previousUnlinkedKey == _unlinkedKey
++          ? _driverUnlinkedUnit!
++          : _fsState.loadUnit(this, previousUnlinkedKey, performance);
+     });
+     _unlinked2 = _driverUnlinkedUnit!.unit;
+     _lineInfo = LineInfo(_unlinked2!.lineStarts);
+@@ -821,19 +827,18 @@ class FileState {
+     return _fsState.getFileForUri(absoluteUri);
+   }
+
+-  /// Return the unlinked unit, freshly deserialized from bytes,
+-  /// previously deserialized from bytes, or new.
+-  AnalysisDriverUnlinkedUnit _getUnlinkedUnit(
+-    String? previousUnlinkedKey, {
+-    required OperationPerformanceImpl performance,
+-  }) {
+-    if (previousUnlinkedKey != null) {
+-      if (previousUnlinkedKey != _unlinkedKey) {
+-        _fsState.unlinkedUnitStore.release(previousUnlinkedKey);
+-      } else {
+-        return _driverUnlinkedUnit!;
+-      }
+-    }
++  /// Reads a unit used by a byte-backed analysis context.
++  static AnalysisDriverUnlinkedUnit cachedUnit(
++    FileState file,
++    String? previous,
++    OperationPerformanceImpl performance,
++  ) => file._getCachedUnit(previous, performance);
++
++  AnalysisDriverUnlinkedUnit _getCachedUnit(
++    String? previous,
++    OperationPerformanceImpl performance,
++  ) {
++    if (previous != null) _fsState.unlinkedUnitStore.release(previous);
+
+     var testData = _fsState.testData?.forFile(resource, uri);
+     var fromStore = _fsState.unlinkedUnitStore.get(_unlinkedKey!);
+@@ -850,6 +855,24 @@ class FileState {
+       return result;
+     }
+
++    final result = _readUnit(performance);
++    _fsState._byteStore.putGet(_unlinkedKey!, result.toBytes());
++    testData?.unlinkedKeyPut.add(unlinkedKey);
++    _fsState.unlinkedUnitStore.put(_unlinkedKey!, result);
++    return result;
++  }
++
++  /// Reads the source for a compiler that links the current contents directly.
++  static AnalysisDriverUnlinkedUnit sourceUnit(
++    FileState file,
++    String? previous,
++    OperationPerformanceImpl performance,
++  ) => file._readUnit(performance, contentSignature: file._unlinkedSignature);
++
++  AnalysisDriverUnlinkedUnit _readUnit(
++    OperationPerformanceImpl performance, {
++    Uint8List? contentSignature,
++  }) {
+     var unit = parse(performance: performance);
+     _fsState._unlinkedUnitsForLinking?[this] = unit;
+
+@@ -862,6 +885,7 @@ class FileState {
+           exists: exists,
+           isDartCore: uriStr == 'dart:core',
+           performance: performance,
++          contentSignature: contentSignature,
+         );
+       });
+       var definedNames = computeDefinedNames(unit);
+@@ -871,18 +895,13 @@ class FileState {
+             canContainAnalyzerDiagnosticExpectations(uriStr),
+       );
+       var subtypedNames = computeSubtypedNames(unit);
+-      var driverUnlinkedUnit = AnalysisDriverUnlinkedUnit(
++      return AnalysisDriverUnlinkedUnit(
+         definedTopLevelNames: definedNames.topLevelNames,
+         definedClassMemberNames: definedNames.classMemberNames,
+         referencedNames: referencedNames,
+         subtypedNames: subtypedNames,
+         unit: unlinkedUnit,
+       );
+-      var bytes = driverUnlinkedUnit.toBytes();
+-      _fsState._byteStore.putGet(_unlinkedKey!, bytes);
+-      testData?.unlinkedKeyPut.add(unlinkedKey);
+-      _fsState.unlinkedUnitStore.put(_unlinkedKey!, driverUnlinkedUnit);
+-      return driverUnlinkedUnit;
+     });
+   }
+
+@@ -972,6 +991,7 @@ class FileState {
+     required bool exists,
+     required bool isDartCore,
+     required OperationPerformanceImpl performance,
++    Uint8List? contentSignature,
+   }) {
+     List<UnlinkedLibraryImportDirective> buildDocImports(Directive directive) {
+       var comment = directive.documentationComment;
+@@ -1075,19 +1095,23 @@ class FileState {
+       return UnlinkedDartdocTemplate(name: entry.key, value: entry.value);
+     }).toList();
+
+-    var apiSignature = performance.run('apiSignature', (performance) {
+-      var signatureBuilder = ApiSignature();
+-      signatureBuilder.addBytes(computeUnlinkedApiSignature(unit));
+-      signatureBuilder.addBool(exists);
+-      return signatureBuilder.toByteList();
+-    });
++    var apiSignature =
++        contentSignature ??
++        performance.run<Uint8List>('apiSignature', (performance) {
++          var signatureBuilder = ApiSignature();
++          signatureBuilder.addBytes(computeUnlinkedApiSignature(unit));
++          signatureBuilder.addBool(exists);
++          return signatureBuilder.toByteList();
++        });
+
+     return UnlinkedUnit(
+       apiSignature: apiSignature,
+       exports: exports.toFixedList(),
+       hasDartCoreImport: hasDartCoreImport,
+       imports: imports.toFixedList(),
+-      informativeBytes: writeUnitInformative(unit),
++      informativeBytes: contentSignature == null
++          ? writeUnitInformative(unit)
++          : Uint8List(0),
+       isDartCore: isDartCore,
+       libraryDirective: libraryDirective,
+       lineStarts: Uint32List.fromList(unit.lineInfo.lineStarts),
+@@ -1278,6 +1302,7 @@ class FileSystemState {
+
+   final FileContentStrategy fileContentStrategy;
+   final UnlinkedUnitStore unlinkedUnitStore;
++  final UnitLoader loadUnit;
+
+   /// The dartdoc directives in this context.
+   final DartdocDirectiveInfo dartdocDirectiveInfo = DartdocDirectiveInfo();
+@@ -1331,6 +1356,7 @@ class FileSystemState {
+     this.languageVersionOverride,
+     required this.fileContentStrategy,
+     required this.unlinkedUnitStore,
++    this.loadUnit = FileState.cachedUnit,
+     required this.prefetchFiles,
+     required this.isGenerated,
+     required this.onNewFile,
 diff --git a/lib/src/dart/analysis/library_analyzer.dart b/lib/src/dart/analysis/library_analyzer.dart
 index f2e446fd9660303038722f5a01d4c8d08fccb0f1..0a37227ec54dae16d2059b5b3b5315c9d8da73eb 100644
 --- a/lib/src/dart/analysis/library_analyzer.dart
@@ -198,10 +378,18 @@ index f2e446fd9660303038722f5a01d4c8d08fccb0f1..0a37227ec54dae16d2059b5b3b5315c9
        for (var fileAnalysis in _libraryFiles.values) {
          {
 diff --git a/lib/src/dart/analysis/library_context.dart b/lib/src/dart/analysis/library_context.dart
-index 54cf4b489cb03ecb265ea8dcef70b76195d52303..a71e1c8bd0aa866d890cf658e68b32ed5a2a83d2 100644
+index 54cf4b489cb03ecb265ea8dcef70b76195d52303..3d41065ced623f7cf4efb766beab90f0614d1aca 100644
 --- a/lib/src/dart/analysis/library_context.dart
 +++ b/lib/src/dart/analysis/library_context.dart
-@@ -37,6 +37,17 @@
+@@ -30,6 +30,7 @@ import 'package:analyzer/src/fine/requirements.dart';
+ import 'package:analyzer/src/generated/source.dart';
+ import 'package:analyzer/src/summary/package_bundle_reader.dart';
+ import 'package:analyzer/src/summary2/bundle_reader.dart';
++import 'package:analyzer/src/summary2/library_builder.dart' show LinkingUnit;
+ import 'package:analyzer/src/summary2/link.dart';
+ import 'package:analyzer/src/summary2/linked_element_factory.dart';
+ import 'package:analyzer/src/summary2/reference.dart';
+@@ -37,6 +38,18 @@ import 'package:analyzer/src/util/performance/operation_performance.dart';
  import 'package:analyzer/src/utilities/extensions/collection.dart';
  import 'package:collection/collection.dart';
 
@@ -214,12 +402,13 @@ index 54cf4b489cb03ecb265ea8dcef70b76195d52303..a71e1c8bd0aa866d890cf658e68b32ed
 +  )
 +  load,
 +  bool storesBytes,
++  UnitLoader loadUnit,
 +});
 +
  /// Context information necessary to analyze one or more libraries within an
  /// [AnalysisDriver].
  ///
-@@ -49,6 +60,7 @@
+@@ -49,6 +62,7 @@ class LibraryContext {
    final FileSystemState fileSystemState;
    final File? packagesFile;
    final bool withFineDependencies;
@@ -227,7 +416,7 @@ index 54cf4b489cb03ecb265ea8dcef70b76195d52303..a71e1c8bd0aa866d890cf658e68b32ed
 
    late final AnalysisContextImpl analysisContext;
    late final LinkedElementFactory elementFactory;
-@@ -67,6 +79,7 @@
+@@ -67,6 +81,7 @@ class LibraryContext {
      required SourceFactory sourceFactory,
      required this.packagesFile,
      required this.withFineDependencies,
@@ -235,7 +424,7 @@ index 54cf4b489cb03ecb265ea8dcef70b76195d52303..a71e1c8bd0aa866d890cf658e68b32ed
      required SummaryDataStore? externalSummaries,
    }) {
      testData?.instance = this;
-@@ -145,7 +158,9 @@
+@@ -145,7 +160,9 @@ class LibraryContext {
        performance.run('loadBundle', (performance) {
          var cyclesToLoad = _collectCyclesToLoad(libraryCycle);
          for (var cycle in cyclesToLoad) {
@@ -246,7 +435,7 @@ index 54cf4b489cb03ecb265ea8dcef70b76195d52303..a71e1c8bd0aa866d890cf658e68b32ed
          }
        });
 
-@@ -188,7 +203,9 @@
+@@ -188,7 +205,9 @@ class LibraryContext {
          .where(loadedBundles.contains)
          .toSet();
      loadedBundles.removeAll(removedCycles);
@@ -257,7 +446,7 @@ index 54cf4b489cb03ecb265ea8dcef70b76195d52303..a71e1c8bd0aa866d890cf658e68b32ed
    }
 
    /// Unloads all loaded bundles.
-@@ -199,7 +216,7 @@
+@@ -199,7 +218,7 @@ class LibraryContext {
      var uriSet = <Uri>{};
 
      for (var cycle in loadedBundles) {
@@ -266,19 +455,21 @@ index 54cf4b489cb03ecb265ea8dcef70b76195d52303..a71e1c8bd0aa866d890cf658e68b32ed
        uriSet.addAll(cycle.libraries.map((e) => e.file.uri));
      }
 
-@@ -261,6 +278,35 @@
+@@ -261,6 +280,38 @@ class LibraryContext {
      }
    }
 
 +  /// Links source elements directly into a context that keeps them in memory.
 +  static const LibraryCycleLoader sourceCycles = (
 +    load: _linkSourceCycle,
++    loadUnit: FileState.sourceUnit,
 +    storesBytes: false,
 +  );
 +
 +  /// Reuses linked summaries through the byte store.
 +  static const LibraryCycleLoader cachedCycles = (
 +    load: _loadCachedCycle,
++    loadUnit: FileState.cachedUnit,
 +    storesBytes: true,
 +  );
 +
@@ -290,6 +481,7 @@ index 54cf4b489cb03ecb265ea8dcef70b76195d52303..a71e1c8bd0aa866d890cf658e68b32ed
 +    Linker(
 +      elementFactory: context.elementFactory,
 +      apiSignature: cycle.nonTransitiveApiSignature,
++      applyUnitOffsets: LinkingUnit.applySourceOffsets,
 +    ).linkElements(performance: performance, inputLibraries: cycle.libraries);
 +  }
 +
@@ -302,7 +494,7 @@ index 54cf4b489cb03ecb265ea8dcef70b76195d52303..a71e1c8bd0aa866d890cf658e68b32ed
    /// Load the linked bundle for [cycle], or link it if not available.
    ///
    /// Direct dependencies must already be loaded.
-@@ -268,7 +314,6 @@
+@@ -268,7 +319,6 @@ class LibraryContext {
      required LibraryCycle cycle,
      required OperationPerformanceImpl performance,
    }) {
@@ -900,11 +1092,71 @@ index 9d0eaf326c07c622c50dc5687d8c5fb3facf9009..b2e91315ce07cf0a1a1e2a11085f265c
        default:
      }
      _diagnosticReporter.report(diag.addressReceiver.at(errorNode));
+diff --git a/lib/src/summary2/informative_data.dart b/lib/src/summary2/informative_data.dart
+index a1e1a8d61925ba0f2518c7156c4a50bb09760dbc..827d694574fd4eb1c1b8345dbda0c426bbb6a0a3 100644
+--- a/lib/src/summary2/informative_data.dart
++++ b/lib/src/summary2/informative_data.dart
+@@ -30,6 +30,11 @@ Uint8List writeUnitInformative(CompilationUnit unit) {
+ class InformativeDataApplier {
+   bool _shouldDeferApplyMembersOffsets = true;
+
++  void applyFromUnit(LibraryFragmentImpl fragment, CompilationUnit unit) {
++    _shouldDeferApplyMembersOffsets = false;
++    _applyFromInfo(fragment, _InfoBuilder().build(unit));
++  }
++
+   void applyFromBytes(
+     LibraryFragmentImpl fragment,
+     Uint8List informativeBytes,
+diff --git a/lib/src/summary2/library_builder.dart b/lib/src/summary2/library_builder.dart
+index f07e00b7a93c7ea614d4450c0137d24722408437..d4ccffe39a706f79d1f67b3b803613f686cefa77 100644
+--- a/lib/src/summary2/library_builder.dart
++++ b/lib/src/summary2/library_builder.dart
+@@ -290,10 +290,7 @@ class LibraryBuilder {
+     );
+
+     for (var linkingUnit in units) {
+-      InformativeDataApplier().applyFromBytes(
+-        linkingUnit.fragment,
+-        linkingUnit.informativeBytes,
+-      );
++      linker.applyUnitOffsets(linkingUnit);
+     }
+
+     _declareDartCoreDynamicNever();
+@@ -803,6 +800,12 @@ class LinkingUnit {
+     required this.fragment,
+     required this.informativeBytes,
+   });
++
++  static void applyCachedOffsets(LinkingUnit unit) => InformativeDataApplier()
++      .applyFromBytes(unit.fragment, unit.informativeBytes);
++
++  static void applySourceOffsets(LinkingUnit unit) =>
++      InformativeDataApplier().applyFromUnit(unit.fragment, unit.node);
+ }
+
+ /// This class examines all the [InterfaceElementImpl]s in a library and
 diff --git a/lib/src/summary2/link.dart b/lib/src/summary2/link.dart
-index 058459b866336f97b578ce41f613f62aaf733ec8..31cc1c8b26c5e7c8ab80a9397c7fd11d772fb4ea 100644
+index 058459b866336f97b578ce41f613f62aaf733ec8..c6cf99e51e356274cdc381fd708ce642f86202c2 100644
 --- a/lib/src/summary2/link.dart
 +++ b/lib/src/summary2/link.dart
-@@ -108,6 +108,17 @@
+@@ -74,7 +74,13 @@ class Linker {
+   Map<Uri, LibraryManifest> newLibraryManifests = {};
+   late Uint8List resolutionBytes;
+
+-  new({required this.elementFactory, required this.apiSignature});
++  final void Function(LinkingUnit unit) applyUnitOffsets;
++
++  new({
++    required this.elementFactory,
++    required this.apiSignature,
++    this.applyUnitOffsets = LinkingUnit.applyCachedOffsets,
++  });
+
+   AnalysisContextImpl get analysisContext {
+     return elementFactory.analysisContext;
+@@ -108,6 +114,17 @@ class Linker {
    void link({
      required OperationPerformanceImpl performance,
      required List<LibraryFileKind> inputLibraries,
@@ -922,7 +1174,7 @@ index 058459b866336f97b578ce41f613f62aaf733ec8..31cc1c8b26c5e7c8ab80a9397c7fd11d
    }) {
      performance.run('LibraryBuilder.build', (performance) {
        for (var inputLibrary in inputLibraries) {
-@@ -122,10 +133,6 @@
+@@ -122,10 +139,6 @@ class Linker {
      performance.run('buildOutlines', (performance) {
        _buildOutlines(performance: performance);
      });
