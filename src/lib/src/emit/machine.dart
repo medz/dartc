@@ -130,6 +130,34 @@ abstract class Machine() implements Abilities {
     required void Function() onCheck,
   });
 
+  /// Tests the same limit as [enter] before changing the stack pointer.
+  void checkFrameSpace(int bytes, CodeLabel overflow);
+
+  CodeLabel? _overflow;
+  int _overflowPC = 0;
+
+  /// A failed stack check has an ordinary frame, no live roots and no handler.
+  void overflowIfBelow(int reach, void Function() onCheck) {
+    final last = _overflow;
+    if (last != null && offset - _overflowPC <= reach) {
+      jumpIfBelow(last, holds: true);
+      return;
+    }
+    final enough = label();
+    jumpIfBelow(enough, holds: false);
+    final failed = label();
+    bind(failed);
+    _overflow = failed;
+    _overflowPC = offset;
+    call(stackOverflowSymbol, LirSignature(const []));
+    onCheck();
+    breakpoint();
+    bind(enough);
+  }
+
+  /// Branches on the unsigned comparison just emitted.
+  void jumpIfBelow(CodeLabel target, {required bool holds});
+
   /// Restores the caller's frame if this function made one, and returns.
   void leave({required bool hasFrame});
 

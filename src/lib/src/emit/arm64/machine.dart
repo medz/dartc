@@ -34,7 +34,6 @@ final class Arm64Machine(super.assembler) extends Arm64Operations {
   }
 
   void _checkStack(int bytes, void Function() onCheck) {
-    final enough = Label();
     var lowest = _frame;
     // There is more below the limit than little frames take.
     if (bytes > littleFrame) {
@@ -43,14 +42,24 @@ final class Arm64Machine(super.assembler) extends Arm64Operations {
     }
     assembler
       ..loadSymbol(farScratch, stackLimitSymbol)
-      ..cmp(lowest, farScratch)
-      ..jumpIf(.lo, enough, holds: false)
-      ..call(stackOverflowSymbol);
-    onCheck();
-    assembler
-      ..breakpoint()
-      ..bind(enough);
+      ..cmp(lowest, farScratch);
+    // B.cond has a signed 19-bit displacement in words.
+    overflowIfBelow(1 << 20, onCheck);
   }
+
+  @override
+  void checkFrameSpace(int bytes, covariant Label overflow) {
+    final distance = 16 + (bytes > littleFrame ? bytes : 0);
+    _frameBottom(rightScratch, distance, from: _stack);
+    assembler
+      ..loadSymbol(farScratch, stackLimitSymbol)
+      ..cmp(rightScratch, farScratch)
+      ..jumpIf(.lo, overflow, holds: true);
+  }
+
+  @override
+  void jumpIfBelow(covariant Label target, {required bool holds}) =>
+      assembler.jumpIf(.lo, target, holds: holds);
 
   @override
   void leave({required bool hasFrame}) {
@@ -65,13 +74,13 @@ final class Arm64Machine(super.assembler) extends Arm64Operations {
   @override
   void restoreStack(int bytes) => _frameBottom(_stack, bytes);
 
-  void _frameBottom(int register, int bytes) {
+  void _frameBottom(int register, int bytes, {int from = _frame}) {
     if (Arm64Assembler.isAddable(-bytes)) {
-      assembler.addSigned(register, _frame, -bytes);
+      assembler.addSigned(register, from, -bytes);
     } else {
       assembler
         ..constant(rightScratch, bytes)
-        ..subExtended(register, _frame, rightScratch);
+        ..subExtended(register, from, rightScratch);
     }
   }
 

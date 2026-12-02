@@ -75,4 +75,36 @@ void main() {
     expect(arm.text.length - arm.functions['frame']!, greaterThan(8));
     expect(x64.text.length - x64.functions['frame']!, greaterThan(4));
   });
+  test('checked early returns share overflow handling and defer the frame', () {
+    final entry = LirBlock([.i64]), quick = LirBlock(), slow = LirBlock();
+    final value = entry.parameters.single, noArgs = LirSignature([]);
+    entry.end(Branch(value, LirEdge(quick), LirEdge(slow)));
+    quick.end(Return(value));
+    slow.add(Call('work', noArgs, []));
+    slow.end(Return(value));
+    final module = LirModule(
+      functions: [
+        LirFunction('f', LirSignature([.i64], .i64), [
+          entry,
+          quick,
+          slow,
+        ], checksStack: true),
+        LirFunction('work', noArgs, [
+          LirBlock()..end(Return()),
+        ], checksStack: true),
+        function(stackOverflowSymbol, [], null, (_, _) => null),
+      ],
+      statics: [LirStatic(stackLimitSymbol, List.filled(8, 0), writable: true)],
+    );
+    final arm = emitCode(module), x64 = emitCode(module, target: .linuxX64);
+    for (final code in [arm, x64]) {
+      expect(
+        code.relocations.where((r) => r.symbol == stackOverflowSymbol),
+        hasLength(1),
+      );
+    }
+    // Neither entry pushes its caller's frame pointer.
+    expect(arm.text.take(4), isNot([0xfd, 0x7b, 0xbf, 0xa9]));
+    expect(x64.text.first, isNot(0x55));
+  });
 }

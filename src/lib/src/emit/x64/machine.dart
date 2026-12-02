@@ -39,19 +39,26 @@ final class X64Machine(super.assembler, final Set<String> _externals)
       ..push(_rbp)
       ..mov(_rbp, _rsp);
     if (checksStack) {
-      final enough = Label();
       assembler
         ..lea(rightScratch, Memory(_rbp, offset: -bytes))
-        ..cmpSymbol(rightScratch, stackLimitSymbol)
-        ..jumpIf(.aboveOrEqual, enough)
-        ..call(stackOverflowSymbol);
-      onCheck();
-      assembler
-        ..breakpoint()
-        ..bind(enough);
+        ..cmpSymbol(rightScratch, stackLimitSymbol);
+      // Each two-byte local branch can grow to at most six bytes.
+      overflowIfBelow(1 << 29, onCheck);
     }
     if (bytes > 0) assembler.subStack(bytes);
   }
+
+  @override
+  void checkFrameSpace(int bytes, covariant Label overflow) {
+    assembler
+      ..lea(rightScratch, Memory(_rsp, offset: -8 - bytes))
+      ..cmpSymbol(rightScratch, stackLimitSymbol)
+      ..jumpIf(.below, overflow);
+  }
+
+  @override
+  void jumpIfBelow(covariant Label target, {required bool holds}) =>
+      assembler.jumpIf(holds ? .below : .aboveOrEqual, target);
 
   @override
   void leave({required bool hasFrame}) {

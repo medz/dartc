@@ -1,6 +1,7 @@
 import 'package:dartc_compiler/lir.dart';
 
 import 'allocate.dart';
+import 'frame_region.dart';
 import 'liveness.dart';
 import 'machine.dart';
 import 'moves.dart';
@@ -28,21 +29,47 @@ final class FunctionEmitter(
   late final int _outgoing = _outgoingWords();
   late final List<InRegister> _saved = _savedRegisters();
 
+  late final _region = _isLong
+      ? null
+      : FrameRegion.of(function, _liveness, _allocation, _registers);
+  bool _beforeFrame = false;
+  Location _temporary(Location allocated) =>
+      _region!.temporary[allocated] ?? allocated;
+
   /// Adds the code.
   void emit() {
     for (final block in _liveness.order) {
       _labels[block] = _machine.label();
     }
+    final region = _region;
+    _beforeFrame = region != null;
+    // A checked call must fail before any observable work, even on a bare return.
+    if (region != null && function.checksStack) {
+      _machine.checkFrameSpace(_frameBytes, _labels[region.entry]!);
+    }
     _prologue();
     final order = _liveness.order;
     for (final (i, block) in order.indexed) {
       _next = order.elementAtOrNull(i + 1);
+      _beforeFrame = region != null && region.bare.contains(block);
       _machine.bind(_labels[block]!);
+      if (region != null && block == region.entry) _startFrame(block);
       for (final instruction in block.instructions) {
         if (!_selection.isFolded(instruction)) _instruction(instruction);
       }
       _terminator(block.terminator!);
     }
+  }
+
+  /// The caller's registers are still untouched. Save them before installing
+  /// this region's registers and stack roots.
+  void _startFrame(LirBlock block) {
+    _enterFrame();
+    _move([
+      for (final v in [..._liveness.liveIn(block), ...block.parameters])
+        if (_allocation.locations[v] case final place?)
+          ..._into(v, _temporary(place)),
+    ]);
   }
 
   /// The block whose code comes next.
@@ -94,14 +121,7 @@ final class FunctionEmitter(
       );
 
   void _prologue() {
-    if (_hasFrame) {
-      _machine.enter(
-        _frameBytes,
-        checksStack: function.checksStack,
-        onCheck: () => stackMaps.add(StackMap(_machine.offset, const [])),
-      );
-    }
-    _accessSaved(store: true);
+    if (!_beforeFrame && _hasFrame) _enterFrame();
     if (function.isEntered) {
       _machine.enterIsolate(fromArgument: function.takesIsolate);
     }
@@ -115,9 +135,18 @@ final class FunctionEmitter(
     ]);
   }
 
+  void _enterFrame() {
+    _machine.enter(
+      _frameBytes,
+      checksStack: function.checksStack,
+      onCheck: () => stackMaps.add(StackMap(_machine.offset, const [])),
+    );
+    _accessSaved(store: true);
+  }
+
   void _epilogue() {
-    _accessSaved(store: false);
-    _machine.leave(hasFrame: _hasFrame);
+    if (!_beforeFrame) _accessSaved(store: false);
+    _machine.leave(hasFrame: !_beforeFrame && _hasFrame);
   }
 
   void _accessSaved({required bool store}) =>
@@ -135,18 +164,23 @@ final class FunctionEmitter(
 
   /// Where [value] is.
   Location _place(LirValue value) =>
-      _allocation.locations[value] ??
+      _location(value) ??
       switch (Selection.constantOf(value)) {
         final constant? => IsConstant(constant),
         null => throw StateError('A value has no place.'),
       };
 
+  Location? _location(LirValue value) {
+    final location = _allocation.locations[value];
+    return _beforeFrame && location != null ? _temporary(location) : location;
+  }
+
   /// What copies [value] from [source] to where it is.
   List<Move> _into(LirValue value, Location source) => [
     // Parameters that nothing uses are nowhere.
-    if (_allocation.locations[value] case final place?)
+    if (_location(value) case final place?)
       _between(source, place, value.type!),
-    if (_allocation.homes[value] case final home?)
+    if (_allocation.homes[value] case final home? when !_beforeFrame)
       _between(source, home, value.type!),
   ];
 
@@ -175,7 +209,7 @@ final class FunctionEmitter(
     switch (_place(value)) {
       case final InRegister register:
         compute(register.number);
-        if (_allocation.homes[value] case final home?) {
+        if (_allocation.homes[value] case final home? when !_beforeFrame) {
           _accessStack(register, home, store: true);
         }
       case IsConstant():

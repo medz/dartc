@@ -56,6 +56,9 @@ final class Liveness(final LirFunction function, final Selection selection) {
     }
   }
 
+  /// The values from earlier blocks that are used on paths from [block].
+  Set<LirValue> liveIn(LirBlock block) => _liveIn[block]!;
+
   /// The values that exist before [call] and are used after it.
   Set<LirValue> liveAfter(LirCall call) => _liveAfter[call]!;
 
