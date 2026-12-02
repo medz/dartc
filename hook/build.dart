@@ -1,8 +1,10 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:code_assets/code_assets.dart';
 import 'package:hooks/hooks.dart';
 
+import 'src/host.dart';
 import 'src/prelink.dart';
 import 'src/recipes.dart';
 import 'src/unpack.dart';
@@ -37,10 +39,11 @@ Future<void> main(List<String> arguments) => build(arguments, (
       resource.readAsBytes(),
       recipe.readAsBytes(),
     ]);
-    final image = withResource(files[2], (plans) {
-      final plan = targetRecipe(plans, '${os}_$arch');
-      return withResource(files[1], (pool) => prelink(files[0], pool, plan));
-    });
+    final hostPath = InstallHost.libraryAt(base);
+    if (hostPath != null && hostPath != core.path) {
+      output.dependencies.add(File(hostPath).uri);
+    }
+    final image = await _restore(files, '${os}_$arch', InstallHost(hostPath));
     final work = await library.parent.createTemp('dartc-image-');
     try {
       final temp = File.fromUri(work.uri.resolve(name));
@@ -62,3 +65,25 @@ Future<void> main(List<String> arguments) => build(arguments, (
     ),
   );
 });
+
+Future<Uint8List> _restore(
+  List<Uint8List> files,
+  String target,
+  InstallHost host,
+) async {
+  try {
+    return await withPool(
+      files[1],
+      host,
+      () => withResource(
+        files[2],
+        (plans) => Uint8List.fromList(targetRecipe(plans, target)),
+        decode: host.decode,
+      ),
+      (pool, recipe) =>
+          prelink(files[0], pool, recipe, verifies: host.verifies),
+    );
+  } finally {
+    host.close();
+  }
+}

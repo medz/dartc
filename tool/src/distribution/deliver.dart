@@ -25,7 +25,10 @@ Future<void> writeLibraries(
 }) async {
   final resources = CompilerResource.pack(hosts, bodies);
   final raw = ResourceWire.raw(resources.pool);
-  final packed = ResourceWire.packed(await _compress(raw.bytes, work), raw);
+  final packed = ResourceWire.packed(
+    await _compress(raw.bytes, work, streams: 3),
+    raw,
+  );
   final image = ReleaseImage(resources, raw, packed);
   await output.create(recursive: true);
   await File.fromUri(output.uri.resolve('dartc.resource'))
@@ -76,8 +79,33 @@ Future<void> writeLibraries(
 }
 
 /// The decoder also uses its output window as its dictionary.
-Future<Uint8List> _compress(Uint8List input, Directory work) async {
-  final source = File.fromUri(work.uri.resolve('resource.raw'));
+Future<Uint8List> _compress(
+  Uint8List input,
+  Directory work, {
+  int streams = 1,
+}) async {
+  final parts = await Future.wait([
+    for (var i = 0; i < streams; i++)
+      _encode(
+        Uint8List.sublistView(
+          input,
+          input.length * i ~/ streams,
+          input.length * (i + 1) ~/ streams,
+        ),
+        File.fromUri(work.uri.resolve('resource-$i.raw')),
+      ),
+  ]);
+  if (streams == 1) return parts.single;
+  // Each new stream resets its dictionary. A single end marker lets both
+  // sequential and parallel decoders consume exactly the same resource.
+  final joined = BytesBuilder(copy: false);
+  for (final part in parts) {
+    joined.add(Uint8List.sublistView(part, 0, part.length - 1));
+  }
+  return (joined..addByte(0)).takeBytes();
+}
+
+Future<Uint8List> _encode(Uint8List input, File source) async {
   await source.writeAsBytes(input);
   final encoded = await Process.run('xz', [
     '--format=raw',

@@ -8,6 +8,7 @@ import 'package:dartc_compiler/image.dart';
 import 'package:dartc_compiler/lir.dart' show textSymbol;
 import 'package:test/test.dart';
 
+import '../../hook/src/host.dart';
 import '../../hook/src/prelink.dart';
 import '../../hook/src/unpack.dart';
 import '../../tool/src/distribution/decoder.dart';
@@ -61,10 +62,10 @@ void main() {
         // The writable zero pages intentionally extend beyond the file-backed
         // data region. They are allocated by the loader on both Mach-O and ELF.
         final encoded = BytesBuilder();
-        for (var at = 0; at < raw.bytes.length; at += 65536) {
-          final end = (at + 65536).clamp(0, raw.bytes.length);
+        for (var i = 0; i < 3; i++) {
+          final at = raw.bytes.length * i ~/ 3;
+          final end = raw.bytes.length * (i + 1) ~/ 3;
           final chunk = _stored(Uint8List.sublistView(raw.bytes, at, end));
-          chunk[0] = at == 0 ? 1 : 2;
           encoded.add(Uint8List.sublistView(chunk, 0, chunk.length - 1));
         }
         encoded.addByte(0);
@@ -94,10 +95,19 @@ void main() {
           rawLibrary: core,
           linkedLibrary: reference,
         );
-        final restored = withResource(
-          packed.bytes,
-          (pool) => prelink(core, pool, recipe),
-        );
+        final install = InstallHost(null);
+        final restored = await withPool(packed.bytes, install, () => recipe, (
+          pool,
+          plan,
+        ) {
+          final result = prelink(core, pool, plan, verifies: install.verifies);
+          plan[5] ^= 1;
+          expect(
+            () => prelink(core, pool, plan, verifies: install.verifies),
+            throwsFormatException,
+          );
+          return result;
+        });
         expect(restored, orderedEquals(reference), reason: target.label);
       }
     },

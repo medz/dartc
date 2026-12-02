@@ -7,6 +7,7 @@ import 'package:dartc_compiler/native.dart';
 
 import 'boot/kernel.dart' show addresses, roEnd, roStart;
 import 'boot/library.dart' as bootstrap;
+import 'boot/sha.dart' show shaName;
 import 'resource.dart';
 import 'wire.dart';
 
@@ -36,11 +37,19 @@ final class ReleaseImage(
       refsLength: host.refsLength,
       entries: resource.records,
     );
+    final decode = decoder.functions
+        .singleWhere((f) => f.name.endsWith('.lzDecode'))
+        .name;
     final code = _append(
       native,
       emitCode(boot, target: target),
       host,
-      exports: {...native.exports, 'dartc_invoke': bootstrap.invoke},
+      exports: {
+        ...native.exports,
+        'dartc_invoke': bootstrap.invoke,
+        'dartc_install_decode': '.resource.decoder.$decode',
+        'dartc_install_verify': shaName,
+      },
     );
     return _library(code, target, 'libdartc');
   }
@@ -116,7 +125,9 @@ EmittedCode _append(
     },
     externals: {
       ...program.externals,
-      ...boot.externals.where((symbol) => !program.functions.containsKey(symbol)),
+      ...boot.externals.where(
+        (symbol) => !program.functions.containsKey(symbol),
+      ),
     },
     libraries: program.libraries,
     weakExternals: program.weakExternals,

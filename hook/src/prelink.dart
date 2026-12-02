@@ -4,7 +4,12 @@ import 'package:crypto/crypto.dart';
 
 /// Restores the signed, prelinked file produced by the release linker. All
 /// pointer words remain in the native loader's format, including ASLR fixups.
-Uint8List prelink(Uint8List core, Uint8List pool, Uint8List recipe) {
+Uint8List prelink(
+  Uint8List core,
+  Uint8List pool,
+  Uint8List recipe, {
+  required bool Function(Uint8List, Digest) verifies,
+}) {
   final input = _Input(recipe);
   if (input.data.getUint32(0, .big) != 0x44504c49 || recipe[4] != 2) {
     throw const FormatException('Unknown dartc installation format.');
@@ -13,7 +18,7 @@ Uint8List prelink(Uint8List core, Uint8List pool, Uint8List recipe) {
   final digest = Digest(input.take(32));
   final image = _Image(input);
   image.restore(core, pool, input);
-  if (sha256.convert(image.file) != digest) {
+  if (!verifies(image.file, digest)) {
     throw const FormatException(
       'The linked dartc library has the wrong digest.',
     );

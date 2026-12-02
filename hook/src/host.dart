@@ -1,0 +1,165 @@
+import 'dart:ffi';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+
+import 'lzma2.dart';
+import 'memory.dart';
+
+typedef Decoder = int Function(int, int, int, int, int);
+typedef _Decode = Int64 Function(Int64, Int64, Int64, Int64, Int64);
+typedef _Verify = Int64 Function(Int64, Int64, Int64, Int64);
+typedef _Raw = Uint32 Function(
+  Pointer<Uint8>,
+  Pointer<Void>,
+  Pointer<Uint8>,
+  Pointer<Size>,
+  Size,
+  Pointer<Uint8>,
+  Pointer<Size>,
+  Size,
+);
+typedef _RawDart = int Function(
+  Pointer<Uint8>,
+  Pointer<Void>,
+  Pointer<Uint8>,
+  Pointer<Size>,
+  int,
+  Pointer<Uint8>,
+  Pointer<Size>,
+  int,
+);
+typedef _Properties = Uint32 Function(
+  Pointer<Uint8>,
+  Pointer<Void>,
+  Pointer<Uint8>,
+  Size,
+);
+typedef _FreeFilters = Void Function(Pointer<Uint8>, Pointer<Void>);
+typedef _Sha = Pointer<Uint8> Function(Pointer<Uint8>, Uint32, Pointer<Uint8>);
+
+/// Uses operations already present on the build host. A different target can
+/// still be installed by the Dart implementation on a host without a compiler.
+final class InstallHost(final String? libraryPath) {
+  static String? libraryAt(Uri native) => switch (Abi.current()) {
+    .macosArm64 => native.resolve('macos_arm64/libdartc.dylib').toFilePath(),
+    .linuxArm64 => native.resolve('linux_arm64/libdartc.so').toFilePath(),
+    .linuxX64 => native.resolve('linux_x64/libdartc.so').toFilePath(),
+    _ => null,
+  };
+
+  static final _process = DynamicLibrary.process();
+  static final _hasDecoder =
+      sizeOf<IntPtr>() == 8 &&
+      _process.providesSymbol('lzma_raw_buffer_decode') &&
+      _process.providesSymbol('lzma_properties_decode') &&
+      _process.providesSymbol('lzma_filters_free');
+  static final _raw = _process.lookupFunction<_Raw, _RawDart>(
+    'lzma_raw_buffer_decode',
+  );
+  static final _properties = _process
+      .lookupFunction<
+        _Properties,
+        int Function(Pointer<Uint8>, Pointer<Void>, Pointer<Uint8>, int)
+      >('lzma_properties_decode');
+  static final _freeFilters = _process
+      .lookupFunction<
+        _FreeFilters,
+        void Function(Pointer<Uint8>, Pointer<Void>)
+      >('lzma_filters_free');
+  static final _sha = _process
+      .lookupFunction<
+        _Sha,
+        Pointer<Uint8> Function(Pointer<Uint8>, int, Pointer<Uint8>)
+      >('CC_SHA256');
+
+  DynamicLibrary? _opened;
+  DynamicLibrary? _compiler(String symbol) {
+    final path = libraryPath;
+    if (path == null) return null;
+    try {
+      final library = _opened ??= DynamicLibrary.open(path);
+      return library.providesSymbol(symbol) ? library : null;
+    } on ArgumentError {
+      // Cross builds can run on a host incompatible with its packaged library.
+      return null;
+    }
+  }
+
+  late final Decoder decode = _hasDecoder
+      ? _systemDecode
+      : _compiler('dartc_install_decode')
+                ?.lookupFunction<_Decode, Decoder>('dartc_install_decode') ??
+            lzDecode;
+
+  static int _systemDecode(int src, int end, int dst, int limit, int work) {
+    final p = Pointer<Uint8>.fromAddress(work), filter = p.cast<Uint64>();
+    // One LZMA2 filter and the end marker. liblzma owns its decoded options.
+    filter[0] = 0x21;
+    filter[1] = 0;
+    filter[2] = -1;
+    filter[3] = 0;
+    (p + 32).value = 28; // A 64 MiB dictionary.
+    if (_properties(p, nullptr, p + 32, 1) != 0) return 0;
+    final used = (p + 40).cast<Size>()..value = 0;
+    final written = (p + 48).cast<Size>()..value = 0;
+    try {
+      final status = _raw(
+        p,
+        nullptr,
+        Pointer.fromAddress(src),
+        used,
+        end - src,
+        Pointer.fromAddress(dst),
+        written,
+        limit - dst,
+      );
+      return status == 0 &&
+              used.value == end - src &&
+              written.value == limit - dst
+          ? 1
+          : 0;
+    } finally {
+      _freeFilters(p, nullptr);
+    }
+  }
+
+  bool verifies(Uint8List file, Digest digest) {
+    final system =
+        file.length <= 0xffffffff && _process.providesSymbol('CC_SHA256');
+    final library = system ? null : _compiler('dartc_install_verify');
+    if (!system && library == null) return sha256.convert(file) == digest;
+    final length = (file.length + 9 + 63) & ~63;
+    final p = allocateBytes(length + 288);
+    if (p == nullptr) throw OutOfMemoryError();
+    try {
+      final bytes = p.asTypedList(length)..setRange(0, file.length, file);
+      if (system) {
+        return Digest(_sha(p, file.length, p + length).asTypedList(32)) ==
+            digest;
+      }
+      bytes.fillRange(file.length, length, 0);
+      bytes[file.length] = 0x80;
+      ByteData.sublistView(bytes).setUint64(length - 8, file.length * 8);
+      final expected = (p + length + 256).asTypedList(32);
+      for (var i = 0; i < 32; i++) {
+        expected[i] = digest.bytes[(i & ~3) + 3 - i % 4];
+      }
+      final verify = library!
+          .lookupFunction<_Verify, int Function(int, int, int, int)>(
+            'dartc_install_verify',
+          );
+      return verify(
+            p.address,
+            p.address + length,
+            p.address + length,
+            p.address + length + 256,
+          ) ==
+          1;
+    } finally {
+      freeBytes(p);
+    }
+  }
+
+  void close() => _opened?.close();
+}
