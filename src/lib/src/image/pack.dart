@@ -23,11 +23,18 @@ Packed packObjects(EmittedCode code, {required bool writable}) => packParts({
     if (object.writable == writable) name: object.bytes,
 });
 
-/// The page-aligned prefix of writable data that the loader must read.
-/// Chained fixups in Mach-O also store their links in those bytes.
-int backedDataBytes(EmittedCode code, Packed data, int pageBytes) {
+/// The initialized prefix of the last load segment. ELF stores relocation
+/// addends in RELA. Mach-O reads the links for its chained fixups from the file.
+int backedDataBytes(
+  EmittedCode code,
+  Packed data,
+  int alignment, {
+  bool rela = false,
+}) {
   final (:bytes, :offsets) = data;
-  if (bytes.length < pageBytes * 2) return bytes.length;
+  // One ELF section header and its name account for up to 72 bytes.
+  final minimumSaving = rela ? 72 : alignment;
+  if (bytes.length < alignment + minimumSaving) return bytes.length;
   var end = bytes.length;
   final words = bytes.buffer.asUint64List(bytes.offsetInBytes, end ~/ 8);
   while ((end & 7) != 0 && bytes[end - 1] == 0) {
@@ -38,14 +45,15 @@ int backedDataBytes(EmittedCode code, Packed data, int pageBytes) {
       end -= 8;
     }
   }
-  if (bytes.length - end < pageBytes) return bytes.length;
-  for (final MapEntry(key: name, value: at) in offsets.entries) {
-    for (final offset in code.objects[name]!.references.keys) {
-      final after = at + offset + 8;
-      if (end < after) end = after;
+  if (bytes.length - end < minimumSaving) return bytes.length;
+  if (!rela) {
+    for (final MapEntry(key: name, value: at) in offsets.entries) {
+      for (final offset in code.objects[name]!.references.keys) {
+        final after = at + offset + 8;
+        if (end < after) end = after;
+      }
     }
   }
-  // The last load segment retains a file-backed page on all three hosts.
-  final fileBytes = end == 0 ? pageBytes : (end + pageBytes - 1) & -pageBytes;
-  return bytes.length - fileBytes >= pageBytes ? fileBytes : bytes.length;
+  final fileBytes = end == 0 ? alignment : (end + alignment - 1) & -alignment;
+  return bytes.length - fileBytes >= minimumSaving ? fileBytes : bytes.length;
 }

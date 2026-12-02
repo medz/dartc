@@ -113,7 +113,9 @@ void main() {
       final path =
           '${directory.resolveSymbolicLinksSync()}/${host.target.name}';
       host.write(module, path, entry: 'main');
-      expect(File(path).lengthSync(), lessThan(bytes));
+      // The ELF loader writes the relocated pointer into zero-filled memory.
+      final limit = host.target.system == .linux ? pointer : bytes;
+      expect(File(path).lengthSync(), lessThan(limit));
       final result = await host.run(path);
       expect(result.code, 43, reason: result.errors);
     }

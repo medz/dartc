@@ -46,7 +46,7 @@ final class _ElfImage(
   });
   late final constObjects = packObjects(code, writable: false);
   late final data = packObjects(code, writable: true);
-  late final backedBytes = backedDataBytes(code, data, machine.pageBytes);
+  late final backedBytes = backedDataBytes(code, data, 16, rela: true);
   bool get _hasBss => backedBytes < data.bytes.length;
 
   static const _libraries = ['libc.so.6', 'libm.so.6'];
