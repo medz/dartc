@@ -26,3 +26,41 @@ SdkSources embeddedSdk(CompileOptions options) =>
 
 $body''');
 }
+
+/// Writes the standalone compiler entry point.
+Future<File> writeCommandEntry() => writeEmbedded(
+  'main',
+  '''
+import 'dart:io';
+
+// The rest of the driver is for where the libraries are files.
+import 'package:dartc_compiler/src/driver/command.dart';
+''',
+  '''
+Future<void> main(List<String> arguments) async {
+  exitCode = await runCommand(
+    arguments,
+    output: stdout,
+    errors: stderr,
+    sdk: embeddedSdk,
+  );
+}
+''',
+);
+
+/// Writes the native compiler entry point shared by the public interfaces.
+Future<File> writeLibraryEntry() => writeEmbedded(
+  'library',
+  '''
+import 'dart:ffi';
+import 'package:dartc/interop.dart';
+import 'package:dartc_compiler/src/driver/bridge.dart';
+''',
+  '''
+@Export<Void Function(Pointer<Uint8>, IntPtr, Pointer<UintPtr>)>(
+  symbol: 'dartc_invoke',
+)
+void invoke(Pointer<Uint8> request, int length, Pointer<UintPtr> out) =>
+    invokeCompiler(request, length, out, embeddedSdk);
+''',
+);

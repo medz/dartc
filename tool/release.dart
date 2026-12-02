@@ -2,56 +2,47 @@ import 'dart:io';
 
 import 'package:dartc/compiler_api.dart';
 
-import 'build.dart' show buildCompiler;
+import 'src/distribution/build.dart';
 import 'src/embedded.dart';
 import 'src/package.dart';
-import 'src/size.dart';
 
-/// Builds the compiler libraries shipped in the pub package.
+/// Builds the offline pub package and the native compiler for every host.
 Future<void> main(List<String> arguments) async {
   if (arguments.isNotEmpty) {
     stderr.writeln('Usage: dart run tool/release.dart');
     exitCode = 64;
     return;
   }
-  final compiler = File('build/dartc');
-  await buildCompiler(compiler);
-  final entry = await writeEmbedded(
-    'library',
-    '''
-import 'dart:ffi';
-import 'package:dartc/interop.dart';
-import 'package:dartc_compiler/src/driver/bridge.dart';
-''',
-    '''
-@Export<Void Function(Pointer<Uint8>, IntPtr, Pointer<UintPtr>)>(
-  symbol: 'dartc_invoke',
-)
-void invoke(Pointer<Uint8> request, int length, Pointer<UintPtr> out) =>
-    invokeCompiler(request, length, out, embeddedSdk);
-''',
-  );
-
-  for (final target in Target.values) {
-    final mac = target.system == OperatingSystem.macos;
-    final name = mac ? 'libdartc.dylib' : 'libdartc.so';
-    final output = File('native/${target.label}/$name');
-    output.parent.createSync(recursive: true);
-    stdout.writeln('Building ${output.path} with dartc.');
-    final process = await Process.start(compiler.path, [
-      entry.path,
-      '--kind=shared',
-      '--target=${target.label}',
-      if (mac) '--install-name=@rpath/$name',
-      '-o',
-      output.path,
-    ], mode: ProcessStartMode.inheritStdio);
-    final status = await process.exitCode;
-    if (status != 0) {
-      exitCode = status;
-      return;
-    }
-    reportBuilt(output);
+  final command = await writeCommandEntry(),
+      library = await writeLibraryEntry();
+  final work = await command.parent.createTemp('release-');
+  try {
+    final assets = Directory.fromUri(work.uri.resolve('native/'));
+    final downloads = Directory.fromUri(work.uri.resolve('standalone/'));
+    await buildDistribution(library, command, work, assets, downloads);
+    await packRelease(assets);
+    await _install(assets, Directory('native'), work);
+    await _install(downloads, Directory('build/standalone'), work);
+    final executable = File('build/standalone/${hostTarget!.label}/dartc');
+    await executable.copy('build/dartc');
+  } finally {
+    await work.delete(recursive: true);
   }
-  await packRelease();
+}
+
+/// A failed build leaves the previous distribution available for development.
+Future<void> _install(
+  Directory staged,
+  Directory output,
+  Directory work,
+) async {
+  final old = await work.createTemp('previous-');
+  final backup = Directory.fromUri(old.uri.resolve('distribution/'));
+  if (await output.exists()) await output.rename(backup.path);
+  try {
+    await staged.rename(output.path);
+  } catch (_) {
+    if (await backup.exists()) await backup.rename(output.path);
+    rethrow;
+  }
 }

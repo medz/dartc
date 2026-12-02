@@ -24,25 +24,7 @@ Future<void> main(List<String> arguments) async {
 /// Builds the standalone driver from this checkout.
 Future<void> buildCompiler(File output, {String? withCompiler}) async {
   output.parent.createSync(recursive: true);
-  final main = await writeEmbedded(
-    'main',
-    '''
-import 'dart:io';
-
-// The rest of the driver is for where the libraries are files.
-import 'package:dartc_compiler/src/driver/command.dart';
-''',
-    '''
-Future<void> main(List<String> arguments) async {
-  exitCode = await runCommand(
-    arguments,
-    output: stdout,
-    errors: stderr,
-    sdk: embeddedSdk,
-  );
-}
-''',
-  );
+  final main = await writeCommandEntry();
   final result = withCompiler == null
       ? Process.runSync(Platform.resolvedExecutable, [
           'compile',

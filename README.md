@@ -294,7 +294,7 @@ dart run tool/build.dart
 ./build/dartc --help
 ```
 
-Build the three compiler libraries and the pub archive in `build/`, then exercise the public CLI and API:
+Building a release requires the Dart SDK and the `xz` command. The release tool trains code placement by compiling the project's utilities and dartc itself. It writes the native compilers and their download archives under `build/standalone/` and the pub package under `build/package/`.
 
 ```sh
 dart run tool/release.dart

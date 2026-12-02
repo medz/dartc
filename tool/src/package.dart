@@ -7,21 +7,28 @@ import 'package:yaml_edit/yaml_edit.dart';
 import 'size.dart';
 
 /// Makes the standalone package directory and the archive of the same files.
-Future<void> packRelease() async {
-  await _writeNotices();
+Future<void> packRelease(Directory native) async {
+  await _writeNotices(native);
   final scratch = Directory('build').createTempSync('release-');
   try {
     final stage = Directory.fromUri(scratch.uri.resolve('package/'))
       ..createSync();
     final files = {'pubspec.yaml'};
-    for (final file in [
+    final packageFiles = [
       for (final name in ['README.md', 'CHANGELOG.md', 'LICENSE']) File(name),
-      for (final name in ['lib', 'bin', 'hook', 'native'])
+      for (final name in ['lib', 'bin', 'hook'])
         ...Directory(name).listSync(recursive: true).whereType<File>(),
-    ]) {
-      if (file.path.split('/').any((part) => part.startsWith('.'))) continue;
-      files.add(file.path);
-      final copy = File.fromUri(stage.uri.resolveUri(Uri.file(file.path)));
+    ];
+    final base = native.absolute.uri.toFilePath();
+    final sources = {
+      for (final file in packageFiles) file.path: file,
+      for (final file in native.listSync(recursive: true).whereType<File>())
+        'native/${file.absolute.path.substring(base.length)}': file,
+    };
+    for (final MapEntry(key: name, value: file) in sources.entries) {
+      if (name.split('/').any((part) => part.startsWith('.'))) continue;
+      files.add(name);
+      final copy = File.fromUri(stage.uri.resolveUri(Uri.file(name)));
       copy.parent.createSync(recursive: true);
       file.copySync(copy.path);
     }
@@ -73,7 +80,7 @@ Future<String> _run(String executable, List<String> arguments) async {
 }
 
 /// Includes the notices for the SDK and the compiler's transitive packages.
-Future<void> _writeNotices() async {
+Future<void> _writeNotices(Directory native) async {
   final graph = jsonDecode(
     File('.dart_tool/package_graph.json').readAsStringSync(),
   );
@@ -101,5 +108,6 @@ Future<void> _writeNotices() async {
       ..writeln('\n$name\n')
       ..writeln(license.readAsStringSync());
   }
-  File('native/NOTICES').writeAsStringSync(notices.toString());
+  File.fromUri(native.uri.resolve('NOTICES'))
+      .writeAsStringSync(notices.toString());
 }
