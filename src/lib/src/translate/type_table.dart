@@ -369,9 +369,33 @@ final class TypeTable(
     return builder.add(HirLoad(_field('TypeList', 'head'), rest));
   }
 
+  /// Reuses the receiver's complete type argument list in declaration order.
+  HirValue? _receiverArguments(FunctionBuilder builder, List<DartType> types) {
+    final receiver = builder.receiver, level = builder.level;
+    if (receiver == null || level == null || level.isMixin) return null;
+    final owner = level.class_, parameters = owner.typeParameters;
+    // A constructor can receive its arguments before storing them on the object.
+    if (parameters.length != types.length || builder.typesOf(owner) != null) {
+      return null;
+    }
+    for (var i = 0; i < types.length; i++) {
+      final type = types[i];
+      if (type is! TypeParameterType ||
+          type.element != parameters[i] ||
+          type.nullabilitySuffix != .none) {
+        return null;
+      }
+    }
+    final field = _classes.argumentsOf(level);
+    return field == null ? null : builder.add(HirLoad(field, receiver));
+  }
+
   /// The list of [types], or null if one of them is generic.
   HirValue? listValue(FunctionBuilder builder, List<DartType> types) {
     if (list(types) case final found?) return builder.add(found.instruction);
+    if (_receiverArguments(builder, types) case final arguments?) {
+      return arguments;
+    }
     HirValue result = builder.add(HirNull());
     for (final type in types.reversed) {
       final own = value(builder, type);

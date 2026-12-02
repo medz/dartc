@@ -44,6 +44,7 @@ class Pair<X, Y> {
   final Y second;
   const Pair(this.first, this.second);
   Pair<Y, X> swap() => Pair(second, first);
+  List<Type> argumentOrders() => [Pair<X, Y>, Pair<Y, X>, Pair<X?, Y>];
 }
 
 class Node<T> {
@@ -96,6 +97,7 @@ class Deep<T> extends Pair<T, Box<T>> implements Get<Get<T>> {
 }
 
 void main() {
+  print(const Pair(1, 'x').argumentOrders()); // expect: [Pair<int, String>, Pair<String, int>, Pair<int?, String>]
   t(Box(1));
   // expect: true
   // expect: true
