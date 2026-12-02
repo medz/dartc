@@ -20,14 +20,19 @@ final HirFunction _isInstance = () {
     ..define([block]);
 }();
 
-/// Gives its argument; it is not small, so that it is not inlined.
+/// Returns its argument at run time, but has two possible result classes.
 final HirFunction _opaque = () {
   final block = HirBlock([.reference]);
-  for (var i = 0; i < 20; i++) {
-    block.add(HirMachine(.steadyTime, const []));
-  }
-  block.end(HirReturn(block.parameters.single));
-  return HirFunction('opaque', const [.reference], .reference)..define([block]);
+  final given = HirBlock(), other = HirBlock();
+  final time = block.add(HirMachine(.steadyTime, const []));
+  final positive = block.add(
+    HirCompare(.greater, time, block.add(HirConst(-1))),
+  );
+  block.end(HirBranch(positive, HirEdge(given), HirEdge(other)));
+  given.end(HirReturn(block.parameters.single));
+  other.end(HirReturn(other.add(HirNew(_a))));
+  return HirFunction('opaque', const [.reference], .reference)
+    ..define([block, given, other]);
 }();
 
 /// A program that exits with 1 if `isInstance` of what [object] gives and

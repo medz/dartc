@@ -1,6 +1,8 @@
 import 'package:dartc_compiler/hir.dart';
 
 import 'cold.dart';
+import 'facts.dart';
+import 'return_classes.dart';
 import 'rewriter.dart';
 
 /// What a function calls, and others use.
@@ -37,12 +39,77 @@ Iterable<HirFunction> _targets(HirFunction function) =>
         .map((call) => call.target)
         .whereType<HirFunction>();
 
+/// The entry points that can be called from outside the program's HIR.
+Set<HirFunction> entryPoints(HirModule module) => {
+  module.main,
+  ?module.allocate,
+  ?module.remember,
+  ?module.raise,
+  ?module.stackOverflow,
+  ?module.uncaught,
+  ?module.callback,
+  ?module.api,
+  ?module.spawned,
+  ?module.eventLoop,
+  ?module.isInstance,
+  ...module.exports.values,
+};
+
+/// The class of the first argument when every call supplies the same class.
+Map<HirFunction, HirClass?> receiverClasses(HirModule module) {
+  final receivers = <HirFunction, HirClass?>{};
+  final forwarded = <HirFunction, Set<HirFunction>>{},
+      pending = <HirFunction>[];
+  void add(HirFunction target, HirClass? receiver) {
+    if (target.parameters.firstOrNull != HirType.reference) return;
+    if (receivers.containsKey(target)) {
+      final old = receivers[target];
+      if (old == null || old == receiver) return;
+      receiver = null;
+    }
+    receivers[target] = receiver;
+    pending.add(target);
+  }
+
+  for (final function in entryPoints(module)) {
+    add(function, null);
+  }
+  for (final row in module.dispatch.values) {
+    row.forEach((receiver, target) => add(target, receiver));
+  }
+  for (final caller in module.functions) {
+    for (final call in callsOf(caller).whereType<HirCall>()) {
+      final target = call.target;
+      if (target is! HirFunction ||
+          target.parameters.firstOrNull != HirType.reference) {
+        continue;
+      }
+      final first = call.arguments.first;
+      if (first == caller.entry.parameters.firstOrNull) {
+        (forwarded[caller] ??= {}).add(target);
+      } else {
+        final classes = classesOfMade(first);
+        add(target, classes?.length == 1 ? classes!.single : null);
+      }
+    }
+  }
+  // An unseen receiver can become one known class and then unknown.
+  while (pending.isNotEmpty) {
+    final caller = pending.removeLast();
+    for (final target in forwarded[caller] ?? const <HirFunction>{}) {
+      add(target, receivers[caller]);
+    }
+  }
+  return receivers;
+}
+
 /// How much a function does, and the parameters that it branches on.
 typedef _Shape = ({
   int size,
   bool hasCalls,
   List<int> tested,
   List<int> fields,
+  List<int> lengths,
   HirClass? made,
 });
 
@@ -68,20 +135,7 @@ final class Calls(
   /// How many classes are told apart before calls, and how many of many.
   static const _mostClasses = 3, _mostLikely = 2;
 
-  late final _special = {
-    _module.main,
-    ?_module.allocate,
-    ?_module.remember,
-    ?_module.raise,
-    ?_module.stackOverflow,
-    ?_module.uncaught,
-    ?_module.callback,
-    ?_module.api,
-    ?_module.spawned,
-    ?_module.eventLoop,
-    ?_module.isInstance,
-    ..._module.exports.values,
-  };
+  late final _special = entryPoints(_module);
 
   static const Targets _unknown = (first: [], rest: null, isAll: false);
 
@@ -132,14 +186,22 @@ final class Calls(
     HirFunction callee,
     List<HirFunction> around,
     bool Function(int parameter) isKnown,
-    bool Function(int parameter) isFresh, {
+    List<HirValue> arguments, {
     required bool cold,
   }) {
     if (!inlinesSmall || around.length > _depth || cold && !exposesFields) {
       return false;
     }
     if (around.contains(callee) || _special.contains(callee)) return false;
-    final (:size, :hasCalls, :tested, :fields, made: _) = _shapeOf(callee);
+    final shape = _shapeOf(callee);
+    final size = shape.size, hasCalls = shape.hasCalls;
+    bool isFresh(int i) => arguments[i] is HirNew;
+    bool hasLength(int i) {
+      final value = arguments[i];
+      return value is HirNewArray ||
+          value is HirStatic && value.object.elements != null;
+    }
+
     // Functions without checks of the stack may have no calls of others.
     if (hasCalls && callee.checksStack && !around.first.checksStack) {
       return false;
@@ -148,15 +210,22 @@ final class Calls(
       return exposesFields &&
           !hasCalls &&
           size <= _small &&
-          fields.any(isFresh);
+          shape.fields.any(isFresh);
     }
-    if (size <= _small || size <= _simpler && tested.any(isKnown)) return true;
-    return exposesFields && fields.any(isFresh);
+    if (size <= _small || size <= _simpler && shape.tested.any(isKnown)) {
+      return true;
+    }
+    return exposesFields &&
+        (shape.fields.any(isFresh) || shape.lengths.any(hasLength));
   }
 
   @override
-  HirClass? resultClassOf(HirFunction callee) =>
-      exposesFields && devirtualizes ? _shapeOf(callee).made : null;
+  HirClass? resultClassOf(HirFunction callee, List<HirValue> arguments) =>
+      exposesFields && devirtualizes
+      ? _shapeOf(callee).made ?? _returns.of(callee, arguments)
+      : null;
+
+  final _returns = ReturnClasses();
 
   final _shapes = <HirFunction, _Shape>{};
 
@@ -169,13 +238,17 @@ final class Calls(
       hasCalls: true,
       tested: const [],
       fields: const [],
+      lengths: const [],
       made: null,
     );
     return _shapes[function] = _measure(function);
   }
 
   /// Forgets what [function] was before.
-  void changed(HirFunction function) => _shapes.remove(function);
+  void changed(HirFunction function) {
+    _shapes.remove(function);
+    _returns.changed(function);
+  }
 
   _Shape _measure(HirFunction function) {
     const tooMuch = 1 << 20;
@@ -184,6 +257,7 @@ final class Calls(
     final fields = <HirValue, int>{
       for (final p in function.entry.parameters) p: 0,
     };
+    Map<HirValue, int>? lengths;
     final results = <HirClass?>{};
     for (final block in function.blocks) {
       if (block.terminator case HirReturn(:final value)
@@ -201,6 +275,10 @@ final class Calls(
         if (instruction case HirLoad(:final object) || HirStore(:final object)
             when exposesFields && hot && fields.containsKey(object)) {
           fields[object] = fields[object]! + 1;
+        }
+        if (instruction case HirLength(:final array)
+            when exposesFields && hot && fields.containsKey(array)) {
+          (lengths ??= {})[array] = (lengths[array] ?? 0) + 1;
         }
         own += _needsFrame(instruction) ? tooMuch : _costOf(instruction);
       }
@@ -221,6 +299,13 @@ final class Calls(
         for (final (i, p) in parameters)
           if (tested.contains(p)) i,
       ],
+      // Each length of an array made at the call site folds to its input.
+      lengths: lengths == null
+          ? const []
+          : [
+              for (final (i, p) in parameters)
+                if (lengths[p] case final count? when size - count <= _small) i,
+            ],
       made: made,
       // Field access and allocation disappear for a local object. A test of
       // its field also has the same budget as a test of a direct argument.
@@ -255,10 +340,9 @@ final class Calls(
           case HirIsInstance() || HirHasClass() || HirVirtualCall():
             tested.add(instruction.inputs.first);
           case HirCall(:final HirFunction target, :final arguments):
-            final (:size, tested: inner, fields: _, hasCalls: _, made: _) =
-                _shapeOf(target);
-            if (size > _simpler) continue;
-            tested.addAll(inner.map((i) => arguments[i]));
+            final shape = _shapeOf(target);
+            if (shape.size > _simpler) continue;
+            tested.addAll(shape.tested.map((i) => arguments[i]));
           default:
             break;
         }

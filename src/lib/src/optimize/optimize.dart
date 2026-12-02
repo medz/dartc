@@ -27,9 +27,14 @@ HirModule optimizeProgram(
     exposesFields: enabled.contains(Optimization.scalarReplace),
   );
   for (var round = 0; round < _rounds; round++) {
+    final receivers = round > 0 && calls.devirtualizes
+        ? receiverClasses(module)
+        : const <HirFunction, HirClass?>{};
     for (final function in calleesFirst(module)) {
       threadJumps(function.blocks);
-      final blocks = removeDead(rewrite(function, module, calls).first);
+      final blocks = removeDead(
+        rewrite(function, module, calls, receivers[function]).first,
+      );
       function.redefine(
         enabled.contains(Optimization.scalarReplace)
             ? replaceLocalObjects(blocks)
@@ -49,20 +54,7 @@ HirModule _withoutUnused(HirModule module) {
     if (function != null && found.add(function)) pending.add(function);
   }
 
-  [
-    module.main,
-    module.allocate,
-    module.remember,
-    module.raise,
-    module.stackOverflow,
-    module.uncaught,
-    module.callback,
-    module.api,
-    module.spawned,
-    module.eventLoop,
-    module.isInstance,
-    ...module.exports.values,
-  ].forEach(need);
+  entryPoints(module).forEach(need);
   final live = _Dispatch(module, need);
   if (module.integers case final integers?) live.instantiate(integers);
   module.sealedTypes.keys.forEach(live.constant);

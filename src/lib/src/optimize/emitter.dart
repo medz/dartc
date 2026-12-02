@@ -21,6 +21,16 @@ final class Emitter(final HirModule _module) {
     return block;
   }
 
+  /// Removes a path that has not been connected to its caller.
+  void discardFrom(int first) {
+    for (var i = first; i < blocks.length; i++) {
+      final block = blocks[i];
+      _placed.removeAll(block.instructions);
+      if (block.terminator case HirInvoke(:final call)) _placed.remove(call);
+    }
+    blocks.removeRange(first, blocks.length);
+  }
+
   /// Adds [instruction], unless its value is known.
   HirValue add(HirInstruction instruction) {
     final known = _known(instruction);
@@ -33,6 +43,12 @@ final class Emitter(final HirModule _module) {
 
   final _placed = Set<HirValue>.identity();
   bool _isPlaced(HirValue value) => _placed.contains(value);
+
+  /// Whether [test] already has an answer, without emitting a guard.
+  bool? holds(HirHasClass test) => switch (_answer(test) ?? _known(test)) {
+    HirConst(value: final bool value) => value,
+    _ => null,
+  };
 
   HirValue? _known(HirInstruction instruction) {
     final Place(:scope, :memory) = place!;

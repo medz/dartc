@@ -63,6 +63,14 @@ void main() {
         isEmpty,
         reason: f.name,
       );
+      if (name == 'fixed') {
+        expect(
+          _operations(f)
+              .whereType<HirCall>()
+              .where((c) => c.target.name.endsWith('.[]=')),
+          isEmpty,
+        );
+      }
     }
   });
 
@@ -134,6 +142,7 @@ void main() {
         );
         for (final name in ['listSum', 'chains']) {
           _expectIterators(
+            module,
             module.functions.singleWhere((f) => f.name == name),
             replaces,
           );
@@ -158,14 +167,25 @@ int $name(int n) {
 }
 ''';
 
-void _expectIterators(HirFunction function, bool replaced) {
+void _expectIterators(HirModule module, HirFunction function, bool replaced) {
   final body = _operations(function);
-  expect(
-    body.whereType<HirNew>().any((op) => op.target.name.endsWith('Iterator')),
-    !replaced,
-    reason: function.name,
-  );
-  if (!replaced) return;
+  bool allocates(Iterable<HirInstruction> ops) =>
+      ops.whereType<HirNew>().any((op) => op.target.name.endsWith('Iterator'));
+  if (!replaced) {
+    final getters = {
+      for (final call in body.whereType<HirVirtualCall>())
+        if (call.selector.name == 'get iterator')
+          ...module.dispatch[call.selector]!.values,
+    };
+    expect(
+      allocates(body) ||
+          getters.isNotEmpty && getters.every((f) => allocates(_operations(f))),
+      isTrue,
+      reason: function.name,
+    );
+    return;
+  }
+  expect(allocates(body), isFalse, reason: function.name);
   const protocol = {
     'get iterator',
     'iterator',

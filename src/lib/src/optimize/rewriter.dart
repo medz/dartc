@@ -12,7 +12,7 @@ abstract interface class CallPolicy() {
   Targets targetsOf(HirVirtualCall call, Set<HirClass>? classes);
 
   /// The proven class of every result from [callee], if known.
-  HirClass? resultClassOf(HirFunction callee);
+  HirClass? resultClassOf(HirFunction callee, List<HirValue> arguments);
 
   /// Whether integers without an object can receive calls of [selector].
   bool mayBeInteger(HirSelector selector);
@@ -29,7 +29,7 @@ abstract interface class CallPolicy() {
     HirFunction callee,
     List<HirFunction> around,
     bool Function(int parameter) isKnown,
-    bool Function(int parameter) isFresh, {
+    List<HirValue> arguments, {
     required bool cold,
   });
 }
@@ -56,10 +56,13 @@ List<HirBlock> rewrite(
   HirFunction function,
   HirModule module,
   CallPolicy policy,
+  HirClass? receiver,
 ) {
   final emitter = Emitter(module);
   final entry = emitter.newBlock(function.parameters);
-  emitter.place = (block: entry, scope: Scope(), memory: Memory());
+  final scope = Scope();
+  if (receiver != null) scope.setClasses(entry.parameters.first, {receiver});
+  emitter.place = (block: entry, scope: scope, memory: Memory());
   _BodyCopy(
     function,
     emitter,
@@ -217,14 +220,14 @@ final class _BodyCopy(
       target,
       around,
       (i) => _isKnown(arguments[i]),
-      (i) => arguments[i] is HirNew,
+      arguments,
       cold: _isCold,
     )) {
       return _inline(target, arguments, ending, place);
     }
     final result = _make(HirCall(target, arguments)..place = place, ending);
     if (result?.type == HirType.reference) {
-      if (_policy.resultClassOf(target) case final made?) {
+      if (_policy.resultClassOf(target, arguments) case final made?) {
         return _emitter.add(HirRefine(result!, {made}));
       }
     }
@@ -245,29 +248,37 @@ final class _BodyCopy(
     }
 
     for (final (class_, target) in targets.first) {
-      final condition = _emitter.add(
-        HirHasClass(
-          class_,
-          call.receiver,
-          mayBeInteger: _policy.mayBeInteger(call.selector),
-        ),
+      final test = HirHasClass(
+        class_,
+        call.receiver,
+        mayBeInteger: _policy.mayBeInteger(call.selector),
       );
-      if (condition is HirConst) {
-        if (condition.value == false) continue;
+      if (_emitter.holds(test) case final holds?) {
+        if (!holds) continue;
         collect(_callDirectly(target, call.inputs, ending, call.place));
-        break;
+        return _merge(results, call.type, scope);
       }
-      final here = _emitter.newBlock(), elsewhere = _emitter.newBlock();
-      final Place(scope: before, :memory, block: _) = _emitter.place!;
-      _emitter.end(HirBranch(condition, HirEdge(here), HirEdge(elsewhere)));
+      final before = _emitter.place!;
       Place placeOf(HirBlock block, {required bool holds}) => (
         block: block,
-        scope: _scopeAfter(before, block, condition, holds: holds),
-        memory: memory.copy(),
+        scope: _scopeAfter(before.scope, block, test, holds: holds),
+        memory: before.memory.copy(),
       );
-
+      final first = _emitter.blocks.length;
+      final here = _emitter.newBlock(), elsewhere = _emitter.newBlock();
       _emitter.place = placeOf(here, holds: true);
-      collect(_callDirectly(target, call.inputs, ending, call.place));
+      final result = _callDirectly(target, call.inputs, ending, call.place);
+      // The fallback still needs the virtual call. Pay for a speculative
+      // branch only when its specialized body removes the call outright.
+      if (!targets.isAll && !_straightLine(here)) {
+        _emitter.discardFrom(first);
+        _emitter.place = before;
+        continue;
+      }
+      collect(result);
+      _emitter.place = before;
+      final condition = _emitter.add(test);
+      _emitter.end(HirBranch(condition, HirEdge(here), HirEdge(elsewhere)));
       _emitter.place = placeOf(elsewhere, holds: false);
     }
     if (_emitter.isReachable) {
@@ -279,6 +290,17 @@ final class _BodyCopy(
     }
     return _merge(results, call.type, scope);
   }
+
+  bool _straightLine(HirBlock start) =>
+      _emitter.place?.block == start &&
+      start.instructions.every(
+        (instruction) => switch (instruction) {
+          HirCalling() || HirMachine() => false,
+          HirStore(:final field) => field.type != .reference,
+          HirStoreElement(:final element) => element != .reference,
+          _ => true,
+        },
+      );
 
   /// Makes [made], which is not replaced.
   HirValue? _make(HirCalling made, Handler? ending) {

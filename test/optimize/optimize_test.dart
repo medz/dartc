@@ -239,11 +239,110 @@ void main() {
       }
     });
 
+    test('dispatch on the result of a conditional factory stays exact', () {
+      final entry = HirBlock([.reference, .boolean]);
+      final [tag, flag] = entry.parameters;
+      final choose = HirBlock(), left = HirBlock(), right = HirBlock();
+      final loop = HirBlock();
+      final missing = entry.add(HirCompare(.equal, tag, entry.add(HirNull())));
+      entry.end(HirBranch(missing, HirEdge(choose), HirEdge(loop)));
+      choose.end(HirBranch(flag, HirEdge(left), HirEdge(right)));
+      loop.end(HirBranch(flag, HirEdge(right), HirEdge(loop)));
+      final a = left.add(HirNew(_a));
+      left.add(HirStore(_x, a, left.add(HirConst(1))));
+      left.end(HirReturn(a));
+      right.end(HirReturn(right.add(HirNew(_b))));
+      final factory = HirFunction('factory', [.reference, .boolean], .reference)
+        ..define([entry, choose, loop, left, right]);
+      final wrap = _function('wrap', [.boolean], .reference, (b, p) {
+        return b.add(HirCall(factory, [b.add(HirNull()), p.single]));
+      });
+      HirValue read(HirBlock b, HirValue flag) {
+        final receiver = b.add(HirCall(wrap, [flag]));
+        return b.add(HirVirtualCall(_get, receiver, const []));
+      }
+
+      final unknown = _function('unknown', [.reference, .boolean], .integer, (
+        b,
+        p,
+      ) {
+        final receiver = b.add(HirCall(factory, p));
+        return b.add(HirVirtualCall(_get, receiver, const []));
+      });
+      final main = _exiting((b) {
+        final yes = read(b, b.add(HirConst(true)));
+        final no = read(b, b.add(HirConst(false)));
+        final time = b.add(HirMachine(.steadyTime, const []));
+        final flag = b.add(HirCompare(.greater, time, b.add(HirConst(-1))));
+        final observed = b.add(HirCall(unknown, [b.add(HirNull()), flag]));
+        return b.add(
+          HirIntBinary(.add, b.add(HirIntBinary(.add, yes, no)), observed),
+        );
+      });
+      final module = _optimized(
+        HirModule(
+          main,
+          [main, factory, wrap, unknown, own, two],
+          classes: [_a, _b],
+          dispatch: {
+            _get: {_a: own, _b: two},
+          },
+        ),
+        4,
+        enabled: {.devirtualize, .scalarReplace},
+      );
+      expect(_main(module), isNot(contains('->get')));
+      expect(
+        unknown.blocks
+            .expand((b) => b.instructions)
+            .whereType<HirVirtualCall>(),
+        hasLength(1),
+      );
+      expect(_main(module), contains('wrap('));
+    });
+
+    test('a shared function learns which receivers can reach it', () {
+      final select = HirSelector('select', const [], .integer);
+      HirFunction lookup(String name, HirSelector selector) =>
+          _function(name, [.reference], .integer, (b, p) {
+            return b.add(HirVirtualCall(selector, p.single, const []));
+          });
+      final inner = lookup('inner', _get), route = lookup('route', select);
+      final relay = _function('relay', [.reference], .integer, (b, p) {
+        return b.add(HirCall(inner, p));
+      });
+      final main = _exiting((b) {
+        final a = b.add(HirNew(_a)), other = b.add(HirNew(_b));
+        b.add(HirStore(_x, a, b.add(HirConst(1))));
+        final first = b.add(HirCall(route, [a]));
+        final second = b.add(HirCall(route, [other]));
+        return b.add(HirIntBinary(.add, first, second));
+      });
+      _optimized(
+        _module(
+          main,
+          others: [route, relay, inner, own, two],
+          dispatch: {
+            select: {_a: relay, _b: two},
+            _get: {_a: own, _b: two},
+          },
+        ),
+        3,
+        enabled: {.devirtualize},
+      );
+      Iterable<HirInstruction> body(HirFunction f) =>
+          f.blocks.expand((block) => block.instructions);
+      expect(body(route).whereType<HirVirtualCall>().single.selector, select);
+      expect(body(inner).whereType<HirCall>().single.target, own);
+    });
+
     /// A program that gets objects of [classes] from a list.
     HirModule choosing(
       List<HirClass> classes, {
       HirTypeTest? bound,
       List<HirClass> likely = const [],
+      HirFunction? onAAndB,
+      List<HirFunction> others = const [],
     }) {
       final array = HirClass('Array', null, const [], .references);
       final length = classes.length;
@@ -268,14 +367,14 @@ void main() {
       });
       return HirModule(
         main,
-        [main, two, own],
+        [main, onAAndB ?? two, own, ...others],
         classes: [array, _a, _b, _c],
         tests: {
           _isA: {_a, _b, _c},
           _isB: {_b},
         },
         dispatch: {
-          _get: {_a: own, _b: two, _c: own},
+          _get: {_a: onAAndB ?? own, _b: onAAndB ?? two, _c: own},
         },
         likely: {_get: likely},
       );
@@ -292,6 +391,37 @@ void main() {
       final module = choosing([_a, _b, _c], likely: [_b]);
       final text = _main(_optimized(module, 42));
       expect(text, contains('is exactly B'));
+      expect(text, contains('->get'));
+    });
+
+    test('guard a field load but keep a call behind virtual dispatch', () {
+      final work = _function('work', [.reference], .integer, (block, p) {
+        HirValue value = block.add(HirLoad(_x, p.single));
+        final one = block.add(HirConst(1));
+        for (var i = 0; i < 16; i++) {
+          value = block.add(HirIntBinary(.add, value, one));
+        }
+        return value;
+      });
+      final entry = HirBlock([.reference]),
+          slow = HirBlock(),
+          fast = HirBlock();
+      final receiver = entry.parameters.single;
+      final test = entry.add(HirHasClass(_b, receiver, mayBeInteger: false));
+      entry.end(HirBranch(test, HirEdge(slow), HirEdge(fast)));
+      slow.end(HirReturn(slow.add(HirCall(work, [receiver]))));
+      fast.end(HirReturn(fast.add(HirLoad(_x, receiver))));
+      final read = HirFunction('read', [.reference], .integer)
+        ..define([entry, slow, fast]);
+      final module = choosing(
+        [_a, _b, _c],
+        likely: [_b, _a],
+        onAAndB: read,
+        others: [work],
+      );
+      final text = _main(_optimized(module, 76));
+      expect(text, isNot(contains('is exactly B')));
+      expect(text, contains('is exactly A'));
       expect(text, contains('->get'));
     });
 
