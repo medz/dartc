@@ -78,6 +78,7 @@ final class Allocation(
 
   /// Where values in registers are on the stack, too.
   final homes = <LirValue, OnStack>{};
+  static const _firstSlot = OnStack(.spill, 0);
   int spillCount = 0;
 
   this {
@@ -126,6 +127,38 @@ final class Allocation(
       active[victim] = current;
       _take(current, bank, victim);
     }
+    if (spillCount > 1) _assignSlots(intervals);
+  }
+
+  /// Reuses a spill or root slot once its interval ends. Parallel edge moves
+  /// run one register bank at a time, so each bank owns its slots.
+  void _assignSlots(List<Interval> intervals) {
+    final stacked = [
+      for (final interval in intervals)
+        if (homes.containsKey(interval.value) ||
+            locations[interval.value] is OnStack)
+          interval,
+    ];
+    final ending = [...stacked]..sort((a, b) => a.end.compareTo(b.end));
+    final words = <OnStack>[], floats = <OnStack>[];
+    List<OnStack> free(LirValue value) => value.type == .f64 ? floats : words;
+    var expired = 0;
+    spillCount = 0;
+    for (final current in stacked) {
+      while (ending[expired].end < current.start) {
+        final old = ending[expired++].value;
+        free(old).add(homes[old] ?? locations[old]! as OnStack);
+      }
+      final value = current.value, available = free(value);
+      final slot = available.isEmpty
+          ? OnStack(.spill, spillCount++)
+          : available.removeLast();
+      if (locations[value] is OnStack) {
+        locations[value] = slot;
+      } else {
+        homes[value] = slot;
+      }
+    }
   }
 
   /// A register for [interval] of those that are [usable], if one is free. It is
@@ -150,12 +183,13 @@ final class Allocation(
     // The collector looks for references only on the stack. It does not move
     // objects, so they are in registers as well.
     if (interval.crossesCall && interval.value.type == .ref) {
-      homes[interval.value] = OnStack(.spill, spillCount++);
+      homes[interval.value] = _firstSlot;
+      spillCount++;
     }
   }
 
   void _spill(Interval interval) {
-    final home = homes.remove(interval.value);
-    locations[interval.value] = home ?? OnStack(.spill, spillCount++);
+    if (homes.remove(interval.value) == null) spillCount++;
+    locations[interval.value] = _firstSlot;
   }
 }

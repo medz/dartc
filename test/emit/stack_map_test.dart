@@ -146,6 +146,31 @@ void main() {
     expect(found, greaterThan(100));
   });
 
+  test('disjoint roots reuse a word while float moves have their own', () {
+    final block = LirBlock();
+    LirValue acrossCall(LirType type) {
+      final value = block.add(
+        Call('make${type.name}', LirSignature([], type), []),
+      );
+      block.add(Call('tick', LirSignature([]), []));
+      block.add(Call('use${type.name}', LirSignature([type]), [value]));
+      return value;
+    }
+
+    final first = acrossCall(.ref), number = acrossCall(.f64);
+    final second = acrossCall(.ref);
+    block.end(Return());
+    final body = LirFunction('f', LirSignature([]), [block]);
+    final allocation = Allocation(livenessOf(body), const {
+      .word: RegisterSet(volatile: [], preserved: [19]),
+      .float: RegisterSet(volatile: [], preserved: []),
+    });
+    final home = allocation.homes[first]!;
+    expect(allocation.homes[second], home);
+    expect(allocation.locations[number], isNot(home));
+    expect(allocation.spillCount, 2);
+  });
+
   test('what a handler needs is on the stack', () {
     var found = 0;
     for (var seed = 0; seed < 60; seed++) {
