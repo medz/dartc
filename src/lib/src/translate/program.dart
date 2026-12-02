@@ -208,23 +208,22 @@ final class ProgramTranslator(
     return module;
   }
 
-  Iterable<HirFunction> get _allFunctions =>
-      _functionSources.expand((source) => source.$1);
+  Iterable<HirFunction> get _allFunctions => _functionSources.expand((s) => s);
 
   /// What [_allFunctions] are of.
-  List<FunctionSource> get _functionSources => [
-    (_functions.all, atEnd: true),
-    (_globals.getters, atEnd: true),
-    (_fields.functions, atEnd: true),
-    (_dispatch.made, atEnd: true),
-    (_closures.made, atEnd: true),
-    (_dynamics.made, atEnd: true),
-    (_bodies, atEnd: true),
-    (_creators.functions, atEnd: true),
-    (_typeFunctions.functions, atEnd: false),
-    (_links.functions, atEnd: true),
-    (_applications.functions, atEnd: true),
-    (_forwarders.functions, atEnd: true),
+  List<Iterable<HirFunction>> get _functionSources => [
+    _functions.all,
+    _globals.getters,
+    _fields.functions,
+    _dispatch.made,
+    _closures.made,
+    _dynamics.made,
+    _bodies,
+    _creators.functions,
+    _typeFunctions.functions,
+    _links.functions,
+    _applications.functions,
+    _forwarders.functions,
   ];
 
   /// Adds what the functions found so far need of the runtime.

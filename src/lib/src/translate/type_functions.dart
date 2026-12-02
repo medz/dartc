@@ -30,6 +30,7 @@ final class TypeFunctions(
   final HirSelector typeOf = HirSelector('typeOf', const [], .reference);
   final _typeOf = <HirClass, HirFunction>{};
   final _named = <String, HirFunction>{};
+  var _typedClasses = 0, _typedClosures = 0;
 
   /// The immutable arrays indexed by the class number of an interface type.
   HirClass? tableClass;
@@ -56,20 +57,14 @@ final class TypeFunctions(
 
   /// What the selectors call, by class.
   Map<HirSelector, Map<HirClass, HirFunction>> get dispatch => {
-    if (isUsed) typeOf: _typeOf,
-    if (isUsed)
-      for (final table in _ofFunctions) table.selector: table.entries,
+    if (_named.containsKey(typeOf.name)) typeOf: _typeOf,
+    for (final table in _ofFunctions)
+      if (_named.containsKey(table.name)) table.selector: table.entries,
   };
 
-  bool get isUsed => _named.isNotEmpty;
-
-  Iterable<HirFunction> get functions => [
-    ..._typeOf.values,
-    for (final table in _ofFunctions) ...table.entries.values,
-    for (final function in _named.values)
-      if (_isDefined.contains(function)) function,
-  ];
-  final _isDefined = <HirFunction>{};
+  final functions = <HirFunction>[];
+  final _constants = <HirConstObject?, HirFunction>{};
+  HirFunction? _identity;
 
   /// What calls functions of C after collections, and as the isolate ends, if
   /// anything does.
@@ -114,45 +109,50 @@ final class TypeFunctions(
     final builder = FunctionBuilder(_unit, function, const []);
     build(builder);
     builder.finish();
-    _isDefined.add(function);
+    functions.add(function);
   }
 
   /// Adds entries for new classes. Returns whether there were any.
-  bool update(Iterable<InterfaceElement> classes, Iterable<Closure> closures) {
-    if (!isUsed) return false;
-    final before = _typeOf.length;
-    for (final class_ in classes) {
-      _typeOf.putIfAbsent(
-        _classes.classOf(class_),
-        () => _entry(class_.displayName, (builder) {
+  bool update(List<InterfaceElement> classes, List<Closure> closures) {
+    var changed = false;
+    if (_named.containsKey(typeOf.name)) {
+      while (_typedClasses < classes.length) {
+        final class_ = classes[_typedClasses++];
+        _typeOf[_classes.classOf(class_)] = _entry(class_.displayName, (
+          builder,
+        ) {
           if (class_ == _scope.recordClass) {
             final type = HirCall(_scope.runtime('recordType'), builder.inputs);
             return builder.call(type)!;
           }
-          final parameters = class_.typeParameters;
-          if (parameters.isNotEmpty) {
+          if (class_.typeParameters.isNotEmpty) {
             builder.setReceiver(builder.inputs.single, _scope.levelOf(class_));
           }
           return _types.value(builder, _toldType(class_))!;
-        }),
-      );
-    }
-    for (final closure in closures) {
-      _typeOf.putIfAbsent(
-        closure.class_,
-        () => _entry(closure.class_.name, (builder) {
-          return closure.typeValue(builder);
-        }),
-      );
-      for (final table in _ofFunctions) {
-        table.entries.putIfAbsent(closure.class_, () {
-          return _entry('${table.name} ${closure.class_.name}', (builder) {
-            return table.build(builder, closure);
-          });
         });
+        changed = true;
+      }
+      while (_typedClosures < closures.length) {
+        final closure = closures[_typedClosures++];
+        _typeOf[closure.class_] = _entry(
+          closure.class_.name,
+          closure.typeValue,
+        );
+        changed = true;
       }
     }
-    return _typeOf.length > before;
+    for (final table in _ofFunctions) {
+      if (!_named.containsKey(table.name)) continue;
+      for (var i = table.entries.length; i < closures.length; i++) {
+        final closure = closures[i];
+        table.entries[closure.class_] = _entry(
+          '${table.name} ${closure.class_.name}',
+          (builder) => table.build(builder, closure),
+        );
+        changed = true;
+      }
+    }
+    return changed;
   }
 
   HirValue _receiverOf(FunctionBuilder builder, Closure closure) {
@@ -202,6 +202,19 @@ final class TypeFunctions(
     builder
       ..end(HirReturn(result))
       ..finish();
+    if (function.blocks.length == 1) {
+      switch (function.entry.instructions) {
+        case [] when result == builder.inputs.single:
+          if (_identity case final previous?) return previous;
+          _identity = function;
+        case [final value]
+            when value == result && (value is HirStatic || value is HirNull):
+          final key = value is HirStatic ? value.object : null;
+          if (_constants[key] case final previous?) return previous;
+          _constants[key] = function;
+      }
+    }
+    functions.add(function);
     return function;
   }
 

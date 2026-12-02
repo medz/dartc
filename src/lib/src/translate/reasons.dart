@@ -66,15 +66,15 @@ final class Reasons() {
   }
 }
 
-/// Functions of the program that only grow, only at their end if `atEnd`.
-typedef FunctionSource = (Iterable<HirFunction>, {bool atEnd});
+/// The groups to which the translator appends functions as it finds them.
+typedef FunctionSources = List<Iterable<HirFunction>> Function();
 
 /// The work that translating has left, which can record why functions become
 /// part of the program.
 ///
 /// The one that records nothing costs nothing more.
 abstract base class Worklist() {
-  factory of(Reasons? reasons, List<FunctionSource> Function() sources) =>
+  factory of(Reasons? reasons, FunctionSources sources) =>
       reasons == null ? _Silent() : _Recording(reasons, sources);
 
   final _pending = <(HirFunction, void Function())>[];
@@ -160,10 +160,8 @@ final class _Silent() extends Worklist {
   ) {}
 }
 
-final class _Recording(
-  final Reasons _reasons,
-  final List<FunctionSource> Function() _sources,
-) extends Worklist {
+final class _Recording(final Reasons _reasons, final FunctionSources _sources)
+    extends Worklist {
   final _seen = <HirFunction>{};
 
   /// How many functions each of [_sources] had when last looked at.
@@ -220,12 +218,12 @@ final class _Recording(
 
   /// Gives [reason] to the functions that are new.
   void _collect(Reason reason) {
-    for (final (i, (functions, :atEnd)) in _sources().indexed) {
+    for (final (i, functions) in _sources().indexed) {
       if (i == _lengths.length) _lengths.add(0);
       final length = functions.length, before = _lengths[i];
       if (length == before) continue;
       _lengths[i] = length;
-      for (final function in atEnd ? functions.skip(before) : functions) {
+      for (final function in functions.skip(before)) {
         if (_seen.add(function)) _reasons._reasons[function] = reason;
       }
     }
