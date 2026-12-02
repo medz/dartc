@@ -19,6 +19,7 @@ workspace:
 
 dependencies:
   code_assets: ^2.2.0
+  crypto: ^3.0.8
   hooks: ^2.2.0
 
 dev_dependencies:

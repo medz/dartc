@@ -13,7 +13,10 @@ import 'unsupported.dart';
 /// function and file names. A directory gives the byte offset of each
 /// 16-frame block and the end. The texts follow the blocks, each its byte
 /// length and its UTF-8 bytes.
-Uint8List encodePlaces(List<(int, LirPlace)> calls) {
+Uint8List encodePlaces(
+  List<(int, LirPlace)> calls, [
+  Iterable<LirPlace> cold = const [],
+]) {
   final records = _Frames(), numbers = Map<LirPlace, int>.identity();
   final known = <(int, int, int), int>{}, pairs = <(String, String), int>{};
   final texts = BytesBuilder(), textPlaces = <String, int>{};
@@ -46,6 +49,14 @@ Uint8List encodePlaces(List<(int, LirPlace)> calls) {
     });
   }
 
+  var ordinal = 0;
+  for (final place in cold) {
+    if (number(place) != ordinal++) {
+      throw StateError(
+        'Cold frames must be unique and follow their inline parent.',
+      );
+    }
+  }
   final index = _indexCalls(calls, number);
   final words = [
     pairs.length,

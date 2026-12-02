@@ -120,6 +120,7 @@ final class Calls(
   required final bool inlinesSmall,
   required final bool exposesFields,
   @override required final bool decidesTypes,
+  final Iterable<HirFunction> additionalRoots = const [],
 }) implements CallPolicy {
   /// The largest functions whose bodies replace calls, and the most functions
   /// one in the other.
@@ -135,7 +136,7 @@ final class Calls(
   /// How many classes are told apart before calls, and how many of many.
   static const _mostClasses = 3, _mostLikely = 2;
 
-  late final _special = entryPoints(_module);
+  late final _special = {...entryPoints(_module), ...additionalRoots};
 
   static const Targets _unknown = (first: [], rest: null, isAll: false);
 

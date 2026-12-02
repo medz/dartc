@@ -33,16 +33,22 @@ StackTrace _traceHere() {
     final returns = <int>[];
     // A frame starts with the caller's, then where it returns to. Frames of C
     // need not tell their callers' frames, so they end the trace.
-    final maps = stackMaps();
-    for (var frame = frameAddress(); frame != 0; frame = load64(frame)) {
-      final at = load64(frame + 8) - start;
-      if (findStackMap(maps, at) == 0) break;
-      returns.add(at);
-    }
+    _appendTraceFrames(returns, frameAddress(), start);
     return _Trace(returns, tellAwaiters?.call() ?? const []);
   } on OutOfMemoryError {
     // What is thrown is thrown all the same.
     return StackTrace.empty;
+  }
+}
+
+/// Collects return addresses up to the first external frame.
+void _appendTraceFrames(List<int> returns, int frame, int start) {
+  final maps = stackMaps();
+  while (frame != 0) {
+    final at = load64(frame + 8) - start;
+    if (findStackMap(maps, at) == 0) break;
+    returns.add(at);
+    frame = load64(frame);
   }
 }
 
@@ -62,7 +68,7 @@ String _told(List<int> returns, List<int> awaiters) {
   /// Tells the frames of the call returning to [at]. Gives whether that is
   /// where a body goes on after it waited.
   bool tell(int at) {
-    for (var place = table.find(at); place != 0;) {
+    for (var place = at < 0 ? -at : table.find(at); place != 0;) {
       final frame = table.frame(place);
       final function = text(table.function(frame)),
           uri = text(table.file(frame));

@@ -6,6 +6,7 @@ import 'package:dartc_compiler/native.dart';
 import 'arm64/assembler.dart';
 import 'arm64/machine.dart';
 import 'code.dart';
+import 'entry_layout.dart';
 import 'function.dart';
 import 'machine.dart';
 import 'places.dart';
@@ -28,7 +29,10 @@ EmittedCode emitCode(
   LirModule module, {
   Target target = .macosArm64,
   String? entry,
+  EntryLayout? compact,
+  Iterable<LirPlace> sharedFrames = const [],
 }) {
+  if (compact != null) module = compact.module(target);
   verifyModule(module);
   checkSupported(module);
   final externals = {for (final external in module.externals) external.name};
@@ -42,43 +46,27 @@ EmittedCode emitCode(
   final maps = <StackMap>[], targets = <ThrowTarget>[];
   final places = <(int, LirPlace)>[];
   for (final function in module.functions) {
+    if (compact?.contains(function.name) ?? false) continue;
     functions[function.name] = machine.offset;
     final emitter = FunctionEmitter(function, machine)..emit();
     maps.addAll(emitter.stackMaps);
     places.addAll(emitter.places);
     targets.addAll(emitter.throwTargets);
   }
-  if (functions.containsKey(callbackEntrySymbol)) {
-    functions[callbacksSymbol] = machine.offset;
-    machine.emitCallbacks();
-  }
-  for (final MapEntry(key: symbol, value: target) in module.entries.entries) {
-    functions[symbol] = machine.offset;
-    machine.emitExport(target);
-  }
-  for (final MapEntry(key: name, value: target) in module.exports.entries) {
-    functions[_exported(name)] = machine.offset;
-    machine.emitExport(target);
-  }
-  if (entry != null && target.system == .linux) {
-    functions[linuxEntrySymbol] = machine.offset;
-    machine.emitLinuxEntry(entry);
-    externals.add(linuxMainSymbol);
-  }
-  if (externals.remove(callNativeSymbol)) {
-    functions[callNativeSymbol] = machine.offset;
-    machine.emitNativeCall();
-  }
-  final text = machine.assembler.finish();
+  compact?.emitGateway(machine, maps, functions);
+  _nativeEntries(module, target, entry, functions, machine, externals);
+  final native = machine.assembler.finish();
   if (machine.assembler case X64Assembler assembler) {
     _relocate(assembler.finalOffset, functions, maps, targets, places);
   }
+  final text = compact?.appendEntries(native, functions, target) ?? native;
   final data = {
     ..._constants(module),
     if (_uses(module, stackMapSymbol)) stackMapSymbol: encodeStackMaps(maps),
     if (_uses(module, handlerSymbol))
       handlerSymbol: encodeThrowTargets(targets),
-    if (_uses(module, placesSymbol)) placesSymbol: encodePlaces(places),
+    if (_uses(module, placesSymbol))
+      placesSymbol: encodePlaces(places, sharedFrames),
   };
   final tables = {
     for (final table in module.tables) table.name: table.functions,
@@ -175,4 +163,35 @@ bool _uses(LirModule module, String symbol) => module.functions.any(
         ? null
         : EmittedObject(bytes, references, writable: true),
   );
+}
+
+void _nativeEntries(
+  LirModule module,
+  Target target,
+  String? entry,
+  Map<String, int> functions,
+  Machine machine,
+  Set<String> externals,
+) {
+  if (functions.containsKey(callbackEntrySymbol)) {
+    functions[callbacksSymbol] = machine.offset;
+    machine.emitCallbacks();
+  }
+  for (final MapEntry(key: symbol, value: target) in module.entries.entries) {
+    functions[symbol] = machine.offset;
+    machine.emitExport(target);
+  }
+  for (final MapEntry(key: name, value: target) in module.exports.entries) {
+    functions[_exported(name)] = machine.offset;
+    machine.emitExport(target);
+  }
+  if (entry != null && target.system == .linux) {
+    functions[linuxEntrySymbol] = machine.offset;
+    machine.emitLinuxEntry(entry);
+    externals.add(linuxMainSymbol);
+  }
+  if (externals.remove(callNativeSymbol)) {
+    functions[callNativeSymbol] = machine.offset;
+    machine.emitNativeCall();
+  }
 }

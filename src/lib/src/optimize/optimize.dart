@@ -16,11 +16,13 @@ const _rounds = 2;
 /// Its functions change; what is not needed any more is not in the result.
 HirModule optimizeProgram(
   HirModule module, {
+  Iterable<HirFunction> additionalRoots = const [],
   Set<Optimization> enabled = const {...Optimization.values},
 }) {
   if (!enabled.any((option) => option != Optimization.foldLir)) return module;
   final calls = Calls(
     module,
+    additionalRoots: additionalRoots,
     devirtualizes: enabled.contains(Optimization.devirtualize),
     inlinesSmall: enabled.contains(Optimization.inline),
     decidesTypes: enabled.contains(Optimization.decideTypes),
@@ -43,11 +45,14 @@ HirModule optimizeProgram(
       calls.changed(function);
     }
   }
-  return _withoutUnused(module);
+  return _withoutUnused(module, additionalRoots);
 }
 
 /// [module] with only the functions that can be called.
-HirModule _withoutUnused(HirModule module) {
+HirModule _withoutUnused(
+  HirModule module,
+  Iterable<HirFunction> additionalRoots,
+) {
   final found = <HirFunction>{};
   final pending = <HirFunction>[];
   void need(HirFunction? function) {
@@ -55,6 +60,7 @@ HirModule _withoutUnused(HirModule module) {
   }
 
   entryPoints(module).forEach(need);
+  additionalRoots.forEach(need);
   final live = _Dispatch(module, need);
   if (module.integers case final integers?) live.instantiate(integers);
   module.sealedTypes.keys.forEach(live.constant);
