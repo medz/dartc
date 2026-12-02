@@ -15,6 +15,8 @@ import 'package:analyzer/src/dart/analysis/analysis_context_collection.dart'
     show AnalysisContextCollectionImpl;
 import 'package:analyzer/src/dart/analysis/context_locator.dart'
     show locateContextRoots;
+import 'package:analyzer/src/dart/analysis/library_context.dart'
+    show LibraryContext;
 import 'package:analyzer/src/workspace/basic.dart' show BasicWorkspace;
 
 import 'sdk.dart';
@@ -83,6 +85,7 @@ final class Analysis(final String _root, final SdkSources _sdk) {
       optionsFile: options,
       declaredVariables: _sdk.environment,
       nativeTarget: true,
+      loadLibraryCycle: LibraryContext.sourceCycles,
       configureAnalysisOptionsBuilder: ({required analysisOptionsBuilder}) {
         analysisOptionsBuilder.sdkWarnings = false;
       },

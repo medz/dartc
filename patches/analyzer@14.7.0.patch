@@ -82,18 +82,29 @@ index 71e4f461191d31d14214e44200a4010cd956c599..273d6b5f8c8513196a1c70011e4217cf
        buffer.addBool(strictRawTypes);
 
 diff --git a/lib/src/dart/analysis/analysis_context_collection.dart b/lib/src/dart/analysis/analysis_context_collection.dart
-index 392783e9649ed242643b3d329e8a153d91f01be4..03a77278b4aada40bc6b0349d4ca588030d6193c 100644
+index 392783e9649ed242643b3d329e8a153d91f01be4..7db800181120fd0fa0cf507347fe452273ce61b3 100644
 --- a/lib/src/dart/analysis/analysis_context_collection.dart
 +++ b/lib/src/dart/analysis/analysis_context_collection.dart
-@@ -39,6 +39,7 @@ class AnalysisContextCollectionImpl implements AnalysisContextCollection {
+@@ -15,6 +15,7 @@
+ import 'package:analyzer/src/dart/analysis/driver.dart';
+ import 'package:analyzer/src/dart/analysis/driver_based_analysis_context.dart';
+ import 'package:analyzer/src/dart/analysis/file_content_cache.dart';
++import 'package:analyzer/src/dart/analysis/library_context.dart';
+ import 'package:analyzer/src/dart/analysis/performance_logger.dart';
+ import 'package:analyzer/src/dart/analysis/unlinked_unit_store.dart';
+ import 'package:analyzer/src/util/sdk.dart';
+@@ -39,8 +40,10 @@
    new({
      ByteStore? byteStore,
      Map<String, String>? declaredVariables,
 +    bool nativeTarget = false,
      bool drainStreams = true,
      bool enableIndex = false,
++    LibraryCycleLoader loadLibraryCycle = LibraryContext.cachedCycles,
      required List<String> includedPaths,
-@@ -98,7 +99,10 @@ class AnalysisContextCollectionImpl implements AnalysisContextCollection {
+     List<String> excludedPaths = const [],
+     Version? languageVersionOverride,
+@@ -98,9 +101,13 @@
          byteStore: byteStore,
          contextRoot: root,
          definedOptionsFile: optionsFile != null,
@@ -104,18 +115,73 @@ index 392783e9649ed242643b3d329e8a153d91f01be4..03a77278b4aada40bc6b0349d4ca5880
 +        ),
          drainStreams: drainStreams,
          enableIndex: enableIndex,
++        loadLibraryCycle: loadLibraryCycle,
          languageVersionOverride: languageVersionOverride,
+         librarySummaryPaths: librarySummaryPaths,
+         performanceLog: performanceLog,
+diff --git a/lib/src/dart/analysis/context_builder.dart b/lib/src/dart/analysis/context_builder.dart
+index 483b99ab4c1d8df7ed080f8066d6edc8eeae6c06..d82f08372a8517a8710df23956738a387a1f9aed 100644
+--- a/lib/src/dart/analysis/context_builder.dart
++++ b/lib/src/dart/analysis/context_builder.dart
+@@ -24,6 +24,7 @@
+         OwnedFiles;
+ import 'package:analyzer/src/dart/analysis/driver_based_analysis_context.dart';
+ import 'package:analyzer/src/dart/analysis/file_content_cache.dart';
++import 'package:analyzer/src/dart/analysis/library_context.dart';
+ import 'package:analyzer/src/dart/analysis/performance_logger.dart'
+     show PerformanceLog;
+ import 'package:analyzer/src/dart/analysis/unlinked_unit_store.dart';
+@@ -77,6 +78,7 @@
+     DeclaredVariables? declaredVariables,
+     bool drainStreams = true,
+     bool enableIndex = false,
++    LibraryCycleLoader loadLibraryCycle = LibraryContext.cachedCycles,
+     Version? languageVersionOverride,
+     List<String>? librarySummaryPaths,
+     PerformanceLog? performanceLog,
+@@ -193,6 +195,7 @@
+       packages: _createPackageMap(contextRoot: contextRoot),
+       analysisContext: analysisContext,
+       enableIndex: enableIndex,
++      loadLibraryCycle: loadLibraryCycle,
+       languageVersionOverride: languageVersionOverride,
+       externalSummaries: summaryData,
+       retainDataForTesting: retainDataForTesting,
 diff --git a/lib/src/dart/analysis/driver.dart b/lib/src/dart/analysis/driver.dart
-index 56d6aa7ffc90ccffcfb6cce651c3128e5c809b5c..6655df4c5e7dddcce7707c688650c12f97bb1c2f 100644
+index 56d6aa7ffc90ccffcfb6cce651c3128e5c809b5c..f3f045cb4ccc817bc524b9b7ac6d872148c622e0 100644
 --- a/lib/src/dart/analysis/driver.dart
 +++ b/lib/src/dart/analysis/driver.dart
-@@ -2521,6 +2521,7 @@ class AnalysisDriver {
+@@ -135,6 +135,7 @@
+   /// The scheduler that schedules analysis work in this, and possibly other
+   /// analysis drivers.
+   final AnalysisDriverScheduler _scheduler;
++  final LibraryCycleLoader _loadLibraryCycle;
+
+   /// The logger to write performed operations and performance to.
+   final PerformanceLog _logger;
+@@ -316,6 +317,7 @@
+   /// reference to an [AnalysisContext] in which it could have been used.
+   new({
+     required this._scheduler,
++    this._loadLibraryCycle = LibraryContext.cachedCycles,
+     required this._logger,
+     required ResourceProvider resourceProvider,
+     required this._byteStore,
+@@ -411,6 +413,7 @@
+   /// Return the context in which libraries should be analyzed.
+   LibraryContext get libraryContext {
+     return _libraryContext ??= LibraryContext(
++      loadLibraryCycle: _loadLibraryCycle,
+       testData: testView?.libraryContext,
+       analysisSession: AnalysisSessionImpl(this),
+       logger: _logger,
+@@ -2521,6 +2524,7 @@
      ApiSignature buffer,
      DeclaredVariables declaredVariables,
    ) {
 +    buffer.addBool(declaredVariables.nativeTarget);
      buffer.addInt(declaredVariables.variableNames.length);
- 
+
      for (var name in declaredVariables.variableNames) {
 diff --git a/lib/src/dart/analysis/library_analyzer.dart b/lib/src/dart/analysis/library_analyzer.dart
 index f2e446fd9660303038722f5a01d4c8d08fccb0f1..0a37227ec54dae16d2059b5b3b5315c9d8da73eb 100644
@@ -131,6 +197,119 @@ index f2e446fd9660303038722f5a01d4c8d08fccb0f1..0a37227ec54dae16d2059b5b3b5315c9
        var usedLocalElements = <UsedLocalElements>[];
        for (var fileAnalysis in _libraryFiles.values) {
          {
+diff --git a/lib/src/dart/analysis/library_context.dart b/lib/src/dart/analysis/library_context.dart
+index 54cf4b489cb03ecb265ea8dcef70b76195d52303..a71e1c8bd0aa866d890cf658e68b32ed5a2a83d2 100644
+--- a/lib/src/dart/analysis/library_context.dart
++++ b/lib/src/dart/analysis/library_context.dart
+@@ -37,6 +37,17 @@
+ import 'package:analyzer/src/utilities/extensions/collection.dart';
+ import 'package:collection/collection.dart';
+
++/// How a cycle is loaded once its dependencies have been linked.
++typedef LibraryCycleLoader = ({
++  void Function(
++    LibraryContext context,
++    LibraryCycle cycle,
++    OperationPerformanceImpl performance,
++  )
++  load,
++  bool storesBytes,
++});
++
+ /// Context information necessary to analyze one or more libraries within an
+ /// [AnalysisDriver].
+ ///
+@@ -49,6 +60,7 @@
+   final FileSystemState fileSystemState;
+   final File? packagesFile;
+   final bool withFineDependencies;
++  final LibraryCycleLoader loadLibraryCycle;
+
+   late final AnalysisContextImpl analysisContext;
+   late final LinkedElementFactory elementFactory;
+@@ -67,6 +79,7 @@
+     required SourceFactory sourceFactory,
+     required this.packagesFile,
+     required this.withFineDependencies,
++    this.loadLibraryCycle = cachedCycles,
+     required SummaryDataStore? externalSummaries,
+   }) {
+     testData?.instance = this;
+@@ -145,7 +158,9 @@
+       performance.run('loadBundle', (performance) {
+         var cyclesToLoad = _collectCyclesToLoad(libraryCycle);
+         for (var cycle in cyclesToLoad) {
+-          _loadBundle(cycle: cycle, performance: performance);
++          if (loadedBundles.add(cycle)) {
++            loadLibraryCycle.load(this, cycle, performance);
++          }
+         }
+       });
+
+@@ -188,7 +203,9 @@
+         .where(loadedBundles.contains)
+         .toSet();
+     loadedBundles.removeAll(removedCycles);
+-    removedKeys.addAll(removedCycles.map((cycle) => cycle.linkedKey));
++    if (loadLibraryCycle.storesBytes) {
++      removedKeys.addAll(removedCycles.map((cycle) => cycle.linkedKey));
++    }
+   }
+
+   /// Unloads all loaded bundles.
+@@ -199,7 +216,7 @@
+     var uriSet = <Uri>{};
+
+     for (var cycle in loadedBundles) {
+-      keySet.add(cycle.linkedKey);
++      if (loadLibraryCycle.storesBytes) keySet.add(cycle.linkedKey);
+       uriSet.addAll(cycle.libraries.map((e) => e.file.uri));
+     }
+
+@@ -261,6 +278,35 @@
+     }
+   }
+
++  /// Links source elements directly into a context that keeps them in memory.
++  static const LibraryCycleLoader sourceCycles = (
++    load: _linkSourceCycle,
++    storesBytes: false,
++  );
++
++  /// Reuses linked summaries through the byte store.
++  static const LibraryCycleLoader cachedCycles = (
++    load: _loadCachedCycle,
++    storesBytes: true,
++  );
++
++  static void _linkSourceCycle(
++    LibraryContext context,
++    LibraryCycle cycle,
++    OperationPerformanceImpl performance,
++  ) {
++    Linker(
++      elementFactory: context.elementFactory,
++      apiSignature: cycle.nonTransitiveApiSignature,
++    ).linkElements(performance: performance, inputLibraries: cycle.libraries);
++  }
++
++  static void _loadCachedCycle(
++    LibraryContext context,
++    LibraryCycle cycle,
++    OperationPerformanceImpl performance,
++  ) => context._loadBundle(cycle: cycle, performance: performance);
++
+   /// Load the linked bundle for [cycle], or link it if not available.
+   ///
+   /// Direct dependencies must already be loaded.
+@@ -268,7 +314,6 @@
+     required LibraryCycle cycle,
+     required OperationPerformanceImpl performance,
+   }) {
+-    if (!loadedBundles.add(cycle)) return;
+     addToLogRing('[load][cycle: $cycle]');
+
+     performance.getDataInt('cycleCount').increment();
 diff --git a/lib/src/dart/constant/evaluation.dart b/lib/src/dart/constant/evaluation.dart
 index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..a5536a7ebe32686c223c3b309b2cf30cb38fab28 100644
 --- a/lib/src/dart/constant/evaluation.dart
@@ -721,3 +900,36 @@ index 9d0eaf326c07c622c50dc5687d8c5fb3facf9009..b2e91315ce07cf0a1a1e2a11085f265c
        default:
      }
      _diagnosticReporter.report(diag.addressReceiver.at(errorNode));
+diff --git a/lib/src/summary2/link.dart b/lib/src/summary2/link.dart
+index 058459b866336f97b578ce41f613f62aaf733ec8..31cc1c8b26c5e7c8ab80a9397c7fd11d772fb4ea 100644
+--- a/lib/src/summary2/link.dart
++++ b/lib/src/summary2/link.dart
+@@ -108,6 +108,17 @@
+   void link({
+     required OperationPerformanceImpl performance,
+     required List<LibraryFileKind> inputLibraries,
++  }) {
++    linkElements(performance: performance, inputLibraries: inputLibraries);
++    performance.run('writeLibraries', (performance) {
++      _writeLibraries(performance: performance);
++    });
++  }
++
++  /// Populates the element factory with the fully linked outlines.
++  void linkElements({
++    required OperationPerformanceImpl performance,
++    required List<LibraryFileKind> inputLibraries,
+   }) {
+     performance.run('LibraryBuilder.build', (performance) {
+       for (var inputLibrary in inputLibraries) {
+@@ -122,10 +133,6 @@
+     performance.run('buildOutlines', (performance) {
+       _buildOutlines(performance: performance);
+     });
+-
+-    performance.run('writeLibraries', (performance) {
+-      _writeLibraries(performance: performance);
+-    });
+   }
+
+   void setFragmentNode(FragmentImpl fragment, ast.AstNode node) {
