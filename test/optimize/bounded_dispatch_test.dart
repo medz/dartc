@@ -39,7 +39,7 @@ void main() {
       final module = HirModule(
         main,
         [main, ...methods.values],
-        classes: [array, ...classes],
+        classes: [classes.first, array, ...classes.skip(1)],
         globals: [roots],
         dispatch: {selector: methods},
         likely: {selector: classes},
@@ -54,6 +54,8 @@ void main() {
       final expected = unbounded ? classes : classes.take(3);
       expect(result.dispatch[selector]!.keys, orderedEquals(expected));
       expect(result.likely[selector], orderedEquals(expected));
+      final numbers = expected.map(result.classes.indexOf).toList()..sort();
+      expect(numbers.last - numbers.first + 1, expected.length);
       expect(
         result.functions,
         orderedEquals([main, for (final c in expected) methods[c]]),

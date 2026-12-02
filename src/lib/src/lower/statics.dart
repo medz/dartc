@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:typed_data';
 
 import 'package:dartc_compiler/hir.dart';
@@ -169,12 +170,21 @@ final class StaticData(final HirModule module, final ObjectLayout _layout) {
   /// of the fields above bit 8, for copying objects.
   LirData classTable() {
     final words = <int>[], starts = <int>[];
+    final offsets = HashMap<List<int>, int>(
+      hashCode: Object.hashAll,
+      equals: (a, b) {
+        if (a.length != b.length) return false;
+        for (var i = 0; i < a.length; i++) {
+          if (a[i] != b[i]) return false;
+        }
+        return true;
+      },
+    );
     for (final class_ in module.classes) {
       final kept = [
         for (final field in class_.fields)
           if (field.type == .reference && !field.isWeak) field,
       ];
-      starts.add((module.classes.length + words.length) * 4);
       final weakness = class_.weakness;
       final fields = [
         ...kept,
@@ -188,11 +198,18 @@ final class StaticData(final HirModule module, final ObjectLayout _layout) {
           ? 1
           : 0;
       final bytes = class_.elements == .bytes ? _bytesFlag : 0;
-      words.addAll([
+      final record = [
         kept.length,
         kind | bytes | _layout.sizeOf(class_) << _sizeShift,
         for (final field in fields) _layout.offsetOf(field),
-      ]);
+      ];
+      starts.add(
+        offsets.putIfAbsent(record, () {
+          final start = (module.classes.length + words.length) * 4;
+          words.addAll(record);
+          return start;
+        }),
+      );
     }
     return LirData(
       classTableSymbol,

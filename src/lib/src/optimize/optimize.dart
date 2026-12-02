@@ -86,7 +86,7 @@ HirModule _withoutUnused(
   return HirModule(
     module.main,
     module.functions.where(found.contains),
-    classes: module.classes,
+    classes: _orderClasses(module.classes, dispatch.values),
     dispatch: dispatch,
     globals: module.globals,
     tests: module.tests,
@@ -109,6 +109,40 @@ HirModule _withoutUnused(
     isInstance: module.isInstance,
     sealedTypes: module.sealedTypes,
   );
+}
+
+/// Neighboring class numbers share the largest dispatch rows first. This
+/// keeps row displacement compact without adding a load at a virtual call.
+Iterable<HirClass> _orderClasses(
+  List<HirClass> classes,
+  Iterable<Map<HirClass, HirFunction>> dispatch,
+) {
+  final rows =
+      [
+        for (final (index, row) in dispatch.indexed)
+          if (row.length > 1 && row.length < classes.length) (index, row),
+      ]..sort((a, b) {
+        final size = b.$2.length.compareTo(a.$2.length);
+        return size == 0 ? a.$1.compareTo(b.$1) : size;
+      });
+  if (rows.isEmpty) return classes;
+  final index = {for (final (i, c) in classes.indexed) c: i};
+  final selectors = [for (final _ in classes) <int>[]];
+  for (final (rank, (_, row)) in rows.indexed) {
+    for (final c in row.keys) {
+      selectors[index[c]!].add(rank);
+    }
+  }
+  final order = List.generate(classes.length, (i) => i)
+    ..sort((a, b) {
+      final x = selectors[a], y = selectors[b];
+      for (var i = 0; i < x.length && i < y.length; i++) {
+        if (x[i] != y[i]) return x[i].compareTo(y[i]);
+      }
+      final size = y.length.compareTo(x.length);
+      return size == 0 ? a.compareTo(b) : size;
+    });
+  return order.map((i) => classes[i]);
 }
 
 /// A dispatch entry needs an instantiated class and a call that may receive it.
