@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dartc/compiler_api.dart';
 import 'package:dartc_compiler/driver.dart';
@@ -10,6 +11,14 @@ import '../compact/identity.dart';
 import '../compact/plan.dart';
 import '../compact/sdk.dart';
 import '../compact/train_host.dart';
+import '../embedded.dart';
+import 'command_layout.dart';
+import 'lz4_pack.dart';
+import 'page_command.dart';
+import 'page_image.dart';
+import 'page_pack.dart';
+import 'startup_methods.dart';
+import 'startup_pages.dart';
 import 'deliver.dart';
 import 'image_sections.dart';
 import 'resource.dart';
@@ -68,9 +77,14 @@ Future<void> buildDistribution(
     output: assets,
     textBudget: _textBudget,
   );
-  for (final target in Target.values) {
-    await _writeCommand(command, target, profiles, downloads);
-  }
+  final paged = await writeCommandEntry(paged: true);
+  final training = await _train(
+    host,
+    await writeLibraryEntry(paged: true),
+    paged,
+    work,
+  );
+  await writePagedCommands(paged, host, training, work, downloads);
 }
 
 Future<List<PortableProfile>> _train(
@@ -127,22 +141,108 @@ Future<_Build> _plan(
   return _Build(target, sdk, compiler, archive.add(compiler.module, cold));
 }
 
-Future<void> _writeCommand(
+/// Builds one physical executable per host using first accesses from the host
+/// running the release builder.
+Future<void> writePagedCommands(
   File entry,
-  Target target,
+  Target host,
   List<PortableProfile> profiles,
+  Directory work,
   Directory downloads,
 ) async {
-  final archive = CompactArchive();
-  final build = await _plan(entry, target, profiles, archive, command: true);
-  final code = build.compiler.emit(
+  late StartupMethods training;
+  late StartupPages firstPages;
+  for (final target in {host, ...Target.values}) {
+    final archive = CompactArchive();
+    final build = await _plan(entry, target, profiles, archive, command: true);
+    final methods = build.methods, compiler = build.compiler;
+    if (target == host) {
+      training = await _trainCommand(build, archive, work);
+    }
+    final visits = target == host
+        ? training.workloads
+        : startupMethodsFor(compiler, methods, training);
+    final names = methods.functions.keys.toList();
+    final layout = layoutCommand(
+      compiler,
+      methods,
+      archive,
+      build.sdk,
+      target,
+      _firstAccessOrder(names, visits),
+    );
+    final image = makePageImage(layout.code);
+    if (target == host) {
+      firstPages = await trainStartupPages(
+        layout.code,
+        target,
+        build.sdk,
+        work,
+        image,
+      );
+    }
+    final ordered = {
+      for (final (i, n) in layout.methods.functions.keys.indexed) n: i,
+    };
+    final calls = {
+      for (final r in visits.take(visits.length - 1))
+        for (final i in r) ordered[names[i]]!,
+    };
+    final hot = target == host
+        ? firstPages.pages
+        : projectStartupPages(image, layout.methods, calls, firstPages);
+    final wire = await encodePages(
+      image,
+      hot,
+      fast: (b) async => packStartup(b),
+      slow: (b) => encodeReleaseStream(
+        b,
+        File.fromUri(work.uri.resolve('command-data')),
+        xz: target.system == OperatingSystem.macos,
+      ),
+    );
+    final bytes = await linkPagedCommand(
+      layout.code,
+      target,
+      build.sdk,
+      work,
+      wire,
+    );
+    await _writeCommand(bytes, target, downloads);
+  }
+}
+
+Future<StartupMethods> _trainCommand(
+  _Build build,
+  CompactArchive archive,
+  Directory work,
+) {
+  final _Build(:compiler, :methods, :target, :sdk) = build;
+  final original = compiler.emit(
     archive,
-    build.methods,
+    methods,
     archive.bodyPool(),
-    build.sdk,
+    sdk,
     target,
   );
-  final bytes = linkProgram(code, 'dartc', CompileOptions(target: target));
+  return trainStartupMethods(original, compiler, methods, target, work);
+}
+
+Set<String> _firstAccessOrder(List<String> names, List<List<int>> visits) {
+  final order = <String>{};
+  for (var i = 0; visits.any((r) => r.length > i); i++) {
+    for (final run in visits) {
+      if (i < run.length) order.add(names[run[i]]);
+    }
+  }
+  return order;
+}
+
+Future<void> _writeCommand(
+  Uint8List bytes,
+  Target target,
+  Directory downloads,
+) async {
   final text = imageSections(
     bytes,
   )[target.system == OperatingSystem.macos ? '__TEXT,__text' : '.text']!.size;

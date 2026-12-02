@@ -86,7 +86,7 @@ Future<Uint8List> _compress(
 }) async {
   final parts = await Future.wait([
     for (var i = 0; i < streams; i++)
-      _encode(
+      encodeReleaseStream(
         Uint8List.sublistView(
           input,
           input.length * i ~/ streams,
@@ -105,10 +105,15 @@ Future<Uint8List> _compress(
   return (joined..addByte(0)).takeBytes();
 }
 
-Future<Uint8List> _encode(Uint8List input, File source) async {
+/// Writes one LZMA2 stream. Apple's native decoder reads its XZ envelope.
+Future<Uint8List> encodeReleaseStream(
+  Uint8List input,
+  File source, {
+  bool xz = false,
+}) async {
   await source.writeAsBytes(input);
   final encoded = await Process.run('xz', [
-    '--format=raw',
+    if (xz) '--check=crc32' else '--format=raw',
     '--threads=1',
     '--lzma2=preset=8e,lc=3,lp=0,pb=2',
     '--stdout',
