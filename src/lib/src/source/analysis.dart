@@ -17,15 +17,27 @@ import 'package:analyzer/src/dart/analysis/context_locator.dart'
     show locateContextRoots;
 import 'package:analyzer/src/dart/analysis/library_context.dart'
     show LibraryContext;
+import 'package:analyzer/src/dart/analysis/library_analyzer.dart'
+    show LibraryAnalyzer;
+import 'package:analyzer/src/dart/analysis/results.dart'
+    show ResolvedUnitResultImpl;
+import 'package:analyzer/src/util/performance/operation_performance.dart'
+    show OperationPerformanceImpl;
 import 'package:analyzer/src/workspace/basic.dart' show BasicWorkspace;
 
 import 'sdk.dart';
+
+/// An SDK library with the resolution of its bodies captured in this session.
+typedef SdkLibrary = ({
+  LibraryElement element,
+  List<ResolvedUnitResult> Function() read,
+});
 
 /// The libraries of a program, of which the first has its `main`, and those of
 /// the SDK that it needs.
 typedef ResolvedLibraries = ({
   List<ResolvedLibraryResult> own,
-  List<ResolvedLibraryResult> sdk,
+  List<SdkLibrary> sdk,
 });
 
 /// An analyzer, with what it has resolved.
@@ -67,7 +79,7 @@ final class Analysis(final String _root, final SdkSources _sdk) {
       .currentSession;
 
   /// What it has resolved of the SDK, by URIs.
-  final _ofSdk = <String, ResolvedLibraryResult>{};
+  final _ofSdk = <String, SdkLibrary>{};
 
   AnalysisContextCollectionImpl _start() {
     _sdk.install(_files);
@@ -164,11 +176,40 @@ final class Analysis(final String _root, final SdkSources _sdk) {
     }
   }
 
-  Future<ResolvedLibraryResult> _resolveOfSdk(String uri) async {
+  /// Freezes the linked elements, source files, and environment before this
+  /// analysis context can be reused or closed.
+  Future<SdkLibrary> _resolveOfSdk(String uri) async {
     final found = await _session.getLibraryByUri(uri);
-    return found is LibraryElementResult
-        ? _resolve(found.element)
-        : throw StateError('No library $uri.');
+    if (found is! LibraryElementResult) throw StateError('No library $uri.');
+    final driver = _contexts.contextFor(_root).driver;
+    final source = found.element.firstFragment.source;
+    final file = driver.fsState.getFileForPath(source.fullName);
+    final kind = file.kind.library!;
+    final performance = OperationPerformanceImpl('SDK library');
+    driver.libraryContext.loadForResolution(
+      targetLibrary: kind,
+      performance: performance,
+    );
+    final element = driver.libraryContext.getLibraryElement(file.uri);
+    final session = driver.currentSession;
+    final analyzer = LibraryAnalyzer(
+      file.analysisOptions,
+      driver.declaredVariables,
+      element,
+      session.inheritanceManager,
+      kind,
+      performance: performance,
+    );
+    late final units = [
+      for (final result in analyzer.analyze())
+        ResolvedUnitResultImpl(
+          session: session,
+          fileState: result.file,
+          unit: result.unit,
+          diagnostics: result.diagnostics,
+        ),
+    ];
+    return (element: element, read: () => units);
   }
 
   Future<ResolvedLibraryResult> _resolve(LibraryElement library) async {

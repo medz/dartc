@@ -11,46 +11,48 @@ import 'types.dart';
 final class Declarations(Iterable<SourceLibrary> libraries) {
   final _nodes = <Element, (SourceUnit, AstNode)>{};
 
-  this {
-    for (final library in libraries) {
-      for (final unit in library.units) {
-        for (final declaration in unit.ast.declarations) {
-          _addPrimary(unit, declaration);
-          switch (declaration) {
-            case FunctionDeclaration(:final declaredFragment?):
-              _nodes[declaredFragment.element] = (unit, declaration);
-            case TopLevelVariableDeclaration(:final variables):
-              _addVariables(unit, variables);
-            case ClassDeclaration(:final declaredFragment?):
-              _nodes[declaredFragment.element] = (unit, declaration);
-              for (final member in declaration.body.members) {
-                _addMember(unit, member);
-              }
-            case MixinDeclaration(:final declaredFragment?):
-              _nodes[declaredFragment.element] = (unit, declaration);
-              for (final member in declaration.body.members) {
-                _addMember(unit, member);
-              }
-            case EnumDeclaration(:final declaredFragment?):
-              _nodes[declaredFragment.element] = (unit, declaration);
-              for (final member in declaration.body.members) {
-                _addMember(unit, member);
-              }
-            case ExtensionDeclaration(:final declaredFragment?):
-              _nodes[declaredFragment.element] = (unit, declaration);
-              for (final member in declaration.body.members) {
-                _addMember(unit, member);
-              }
-            case ExtensionTypeDeclaration(:final declaredFragment?):
-              _nodes[declaredFragment.element] = (unit, declaration);
-              for (final member in declaration.body.members) {
-                _addMember(unit, member);
-              }
-            case ClassTypeAlias(:final declaredFragment?):
-              _nodes[declaredFragment.element] = (unit, declaration);
-            default:
-              break;
-          }
+  final _unindexed = {
+    for (final library in libraries) library.element: library,
+  };
+
+  void _index(SourceLibrary library) {
+    for (final unit in library.units) {
+      for (final declaration in unit.ast.declarations) {
+        _addPrimary(unit, declaration);
+        switch (declaration) {
+          case FunctionDeclaration(:final declaredFragment?):
+            _nodes[declaredFragment.element] = (unit, declaration);
+          case TopLevelVariableDeclaration(:final variables):
+            _addVariables(unit, variables);
+          case ClassDeclaration(:final declaredFragment?):
+            _nodes[declaredFragment.element] = (unit, declaration);
+            for (final member in declaration.body.members) {
+              _addMember(unit, member);
+            }
+          case MixinDeclaration(:final declaredFragment?):
+            _nodes[declaredFragment.element] = (unit, declaration);
+            for (final member in declaration.body.members) {
+              _addMember(unit, member);
+            }
+          case EnumDeclaration(:final declaredFragment?):
+            _nodes[declaredFragment.element] = (unit, declaration);
+            for (final member in declaration.body.members) {
+              _addMember(unit, member);
+            }
+          case ExtensionDeclaration(:final declaredFragment?):
+            _nodes[declaredFragment.element] = (unit, declaration);
+            for (final member in declaration.body.members) {
+              _addMember(unit, member);
+            }
+          case ExtensionTypeDeclaration(:final declaredFragment?):
+            _nodes[declaredFragment.element] = (unit, declaration);
+            for (final member in declaration.body.members) {
+              _addMember(unit, member);
+            }
+          case ClassTypeAlias(:final declaredFragment?):
+            _nodes[declaredFragment.element] = (unit, declaration);
+          default:
+            break;
         }
       }
     }
@@ -95,7 +97,14 @@ final class Declarations(Iterable<SourceLibrary> libraries) {
     }
   }
 
-  (SourceUnit, AstNode)? operator [](Element element) => _nodes[element];
+  (SourceUnit, AstNode)? operator [](Element element) {
+    final node = _nodes[element];
+    if (node != null) return node;
+    final library = _unindexed.remove(element.library);
+    if (library == null) return null;
+    _index(library);
+    return _nodes[element];
+  }
 
   /// What the objects of [class_] hold besides fields.
   HirElements? elementsOf(InterfaceElement class_) =>
@@ -113,7 +122,8 @@ final class Declarations(Iterable<SourceLibrary> libraries) {
 
   /// What the annotation `@pragma` of [element] says about [name].
   String? pragmaOf(Element element, String name) {
-    final node = switch (_nodes[element]?.$2) {
+    if (element.metadata.annotations.isEmpty) return null;
+    final node = switch (this[element]?.$2) {
       VariableDeclaration(parent: VariableDeclarationList(:final parent)) =>
         parent,
       final node => node,
@@ -142,8 +152,8 @@ final class Declarations(Iterable<SourceLibrary> libraries) {
   CompileFailure unsupported(Element element, String what) {
     // What is inside of functions has no place of its own here.
     Element? found = element;
-    while (!_nodes.containsKey(found)) {
-      found = found!.enclosingElement;
+    while (this[found!] == null) {
+      found = found.enclosingElement;
     }
     final (unit, node) = _nodes[found]!;
     final offset = switch (node) {

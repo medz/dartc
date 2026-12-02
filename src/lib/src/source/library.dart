@@ -48,6 +48,15 @@ final class SourceLibrary(
   final List<SourceUnit> units = .unmodifiable(units);
 }
 
+/// Translation may never need declarations from an imported SDK library.
+final class _SdkLibrary(
+  @override final LibraryElement element,
+  final List<SourceUnit> Function() _read,
+) implements SourceLibrary {
+  @override
+  late final List<SourceUnit> units = _read();
+}
+
 /// A program free of static errors.
 ///
 /// [libraries] starts with the one holding `main` and includes every library
@@ -106,5 +115,8 @@ SourceProgram _checked(ResolvedLibraries libraries) {
   if (problems.isNotEmpty) throw CompileFailure(problems);
   SourceLibrary library(ResolvedLibraryResult result) =>
       SourceLibrary(result.element, result.units.map(unitOf));
-  return SourceProgram(libraries.own.map(library), libraries.sdk.map(library));
+  return SourceProgram(libraries.own.map(library), [
+    for (final sdk in libraries.sdk)
+      _SdkLibrary(sdk.element, () => List.unmodifiable(sdk.read().map(unitOf))),
+  ]);
 }
