@@ -118,10 +118,19 @@ bool _isSubclass(InterfaceType a, InterfaceType b) {
   if (a.number == b.number) return _areSubtypes(a.arguments, b.arguments);
   for (var at = superTypesOf(a.number); at != null; at = at.tail) {
     if (at.number == b.number) {
-      return _areSubtypes(
-        _substituteAll(at.arguments, a.arguments, -1),
-        b.arguments,
-      );
+      var template = at.arguments, wanted = b.arguments;
+      while (template != null && wanted != null) {
+        if (!_isTop(wanted.head) &&
+            !isSubtype(
+              _substitute(template.head, a.arguments, -1),
+              wanted.head,
+            )) {
+          return false;
+        }
+        template = template.tail;
+        wanted = wanted.tail;
+      }
+      return true;
     }
   }
   return false;

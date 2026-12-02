@@ -174,6 +174,8 @@ const _functions = [
   'P<Object?, Object Function(int)>',
   'P<num?, num Function(int)>',
   'P<int?, int Function(int)>',
+  'P<dynamic, num Function(int)>',
+  'P<dynamic, double Function(int)>',
   'L<int>',
   'L<num>',
   'Function',
