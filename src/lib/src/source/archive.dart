@@ -1,14 +1,18 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'inflate.dart';
 import 'sdk.dart';
 import 'sdk_files.dart';
 
+/// The bytes stored in a compressed one-byte string.
+Uint8List unpackSdkBytes(String text) => inflate(latin1.encode(text));
+
 /// Decodes a JSON asset held as DEFLATE bytes in a one-byte string.
 Object? unpackSdkData(String text) =>
-    jsonDecode(utf8.decode(inflate(latin1.encode(text))));
+    jsonDecode(utf8.decode(unpackSdkBytes(text)));
 
 /// The installed SDKs of the targets in a standalone compiler.
 final class SdkArchive(

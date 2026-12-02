@@ -1,6 +1,5 @@
 """Normalize the pinned provider object for dartc's image writers."""
 import argparse
-import base64
 import json
 from pathlib import Path
 import struct
@@ -12,6 +11,48 @@ from macho import read_macho
 
 def align(value, boundary):
     return (value + boundary - 1) & -boundary
+
+
+def _uint(value):
+    data = bytearray()
+    while value >= 128:
+        data.append((value & 127) | 128)
+        value >>= 7
+    data.append(value)
+    return data
+
+
+def _signed(value):
+    return value * 2 if value >= 0 else -value * 2 - 1
+
+
+def _references(rows, code):
+    kinds = ("call26", "page21", "pageOffset12", "call32", "relative32")
+    result = bytearray()
+    offset = 0
+    addends = {}
+    for at, *kind, symbol, addend in sorted(rows):
+        advance = at - offset
+        key = advance << 3 | kinds.index(kind[0]) if code else _signed(advance)
+        result.extend(_uint(key))
+        result.extend(_uint(symbol))
+        result.extend(_uint(_signed(addend - addends.get(symbol, 0))))
+        offset = at
+        addends[symbol] = addend
+    return result
+
+
+def pack_sections(header, sections, relocations, references):
+    # Lengths delimit raw sections and the byte offsets refer to uncompressed code.
+    chunks = [json.dumps(header, separators=(",", ":")).encode(), *sections,
+              _references(relocations, True),
+              *(_references(table, False) for table in references)]
+    packed = bytearray()
+    for chunk in chunks:
+        packed.extend(_uint(len(chunk)))
+        packed.extend(chunk)
+    stream = zlib.compressobj(9, wbits=-15)
+    return stream.compress(packed) + stream.flush()
 
 
 class Image:
@@ -100,11 +141,6 @@ class Image:
     def pack(self):
         if self.entry is None:
             raise ValueError("Missing TLS entry")
-        def encoded(section):
-            return base64.b64encode(section).decode("ascii")
-
-        objects = [{"bytes": encoded(section), "references": sorted(refs)}
-                   for section, refs in zip(self.sections[1:], self.references)]
         libraries = {}
         for symbol in self.imports:
             if self.target == "macos_arm64" and symbol.startswith(("_Z", "__cxa_", "__gxx_")):
@@ -116,12 +152,11 @@ class Image:
             notices += b"\n" + (Path(__file__).parent / "LICENSE-GCC").read_bytes()
         text = self.sections[0] + b"\0" + notices + b"\0"
         text.extend(bytes(-len(text) % 16))
-        result = dict(target=self.target, alignment=4096, entry=self.entry,
-                      text=encoded(text), imports=list(self.imports),
-                      objects=objects, relocations=sorted(self.relocations),
-                      libraries=libraries, weak=sorted(self.weak))
-        deflate = zlib.compressobj(9, wbits=-15)
-        return deflate.compress(json.dumps(result, separators=(",", ":")).encode()) + deflate.flush()
+        header = dict(target=self.target, alignment=4096, entry=self.entry,
+                      imports=list(self.imports), libraries=libraries,
+                      weak=sorted(self.weak))
+        return pack_sections(header, [text, *self.sections[1:]],
+                             self.relocations, self.references)
 
 
 if __name__ == "__main__":
