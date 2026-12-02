@@ -3,6 +3,7 @@ import 'package:dartc_compiler/hir.dart';
 
 import 'calls.dart';
 import 'dead.dart';
+import 'facts.dart' show classesOfMade;
 import 'rewriter.dart';
 import 'scalar.dart';
 import 'threading.dart';
@@ -74,24 +75,27 @@ HirModule _withoutUnused(HirModule module) {
       if (block.terminator case HirInvoke(:final call)) live.visit(call);
     }
   }
+  final dispatch = {
+    for (final MapEntry(:key, :value) in module.dispatch.entries)
+      if (live.rows[key] case final selected?)
+        key: {
+          for (final entry in value.entries)
+            if (live.classes.contains(entry.key) &&
+                selected.containsKey(entry.key))
+              entry.key: entry.value,
+        },
+  };
   return HirModule(
     module.main,
     module.functions.where(found.contains),
     classes: module.classes,
-    dispatch: {
-      for (final MapEntry(:key, :value) in module.dispatch.entries)
-        if (live.selectors.contains(key))
-          key: {
-            for (final entry in value.entries)
-              if (live.classes.contains(entry.key)) entry.key: entry.value,
-          },
-    },
+    dispatch: dispatch,
     globals: module.globals,
     tests: module.tests,
     likely: {
       for (final MapEntry(:key, :value) in module.likely.entries)
-        if (live.selectors.contains(key))
-          key: value.where(live.classes.contains).toList(),
+        if (dispatch[key] case final row?)
+          key: value.where(row.containsKey).toList(),
     },
     integers: module.integers,
     allocate: module.allocate,
@@ -109,13 +113,14 @@ HirModule _withoutUnused(HirModule module) {
   );
 }
 
-/// A dispatch entry becomes callable when both its selector and receiver class
-/// have appeared. The search scans each row once, in either discovery order.
+/// A dispatch entry needs an instantiated class and a call that may receive it.
 final class _Dispatch(
   final HirModule module,
   final void Function(HirFunction) need,
 ) {
-  final classes = <HirClass>{}, selectors = <HirSelector>{};
+  final classes = <HirClass>{};
+  final rows = <HirSelector, Map<HirClass, HirFunction>>{};
+  final _bounds = <(HirSelector, HirTypeTest)>{};
   final _constants = <HirConstObject>{};
   final _waiting = <HirClass, List<HirFunction>>{};
 
@@ -130,6 +135,42 @@ final class _Dispatch(
     if (value.target.elements == .references) value.elements?.forEach(constant);
   }
 
+  void _call(HirVirtualCall call) {
+    final HirVirtualCall(:selector, :receiver, :bound) = call;
+    final row = module.dispatch[selector]!, previous = rows[selector];
+    if (identical(previous, row)) return;
+    var possible = classesOfMade(receiver);
+    if (possible == null && bound != null) {
+      if (!_bounds.add((selector, bound))) return;
+      possible = module.tests[bound]!;
+    }
+    if (possible == null) {
+      rows[selector] = row;
+      row.forEach((class_, function) {
+        if (previous?.containsKey(class_) != true) _entry(class_, function);
+      });
+      return;
+    }
+    final selected = rows[selector] ??= {};
+    final candidates = possible.length < row.length
+        ? possible
+        : row.keys.where(possible.contains);
+    for (final class_ in candidates) {
+      if (row[class_] case final function? when !selected.containsKey(class_)) {
+        selected[class_] = function;
+        _entry(class_, function);
+      }
+    }
+  }
+
+  void _entry(HirClass class_, HirFunction function) {
+    if (classes.contains(class_)) {
+      need(function);
+    } else {
+      (_waiting[class_] ??= []).add(function);
+    }
+  }
+
   void visit(HirInstruction instruction) {
     switch (instruction) {
       case HirNew(:final target) ||
@@ -141,14 +182,8 @@ final class _Dispatch(
         constant(object);
       case HirCall(target: final HirFunction target):
         need(target);
-      case HirVirtualCall(:final selector) when selectors.add(selector):
-        module.dispatch[selector]!.forEach((target, function) {
-          if (classes.contains(target)) {
-            need(function);
-          } else {
-            (_waiting[target] ??= []).add(function);
-          }
-        });
+      case HirVirtualCall():
+        _call(instruction);
       default:
         break;
     }
