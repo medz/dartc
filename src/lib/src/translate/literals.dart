@@ -43,7 +43,8 @@ final class LiteralTranslator(
         for (final part in node.elements)
           _evaluator.valueAsObject(part as Expression, type),
     ];
-    final list = _call('listOf', [types, _array(first)])!;
+    final data = first.isEmpty ? _builder.add(HirNull()) : _array(first);
+    final list = _call('listOf', [types, data])!;
     if (isPlain) return list;
     for (final element in node.elements) {
       _element(

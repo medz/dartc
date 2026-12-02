@@ -41,7 +41,9 @@ void main() {
   ]); // expect: [05, 14, 23]
   final fs = [for (var i = 0; i < 3; i++) () => i];
   print([for (final f in fs) f()]); // expect: [0, 1, 2]
-  print(<int>[]); // expect: []
+  final empty = <int>[], other = <int>[if (!yes) 1];
+  empty.add(3);
+  print([empty, other, identical(empty, other)]); // expect: [[3], [], false]
   print(<String, int>{}); // expect: {}
   print(<int>{}); // expect: {}
   print(const [

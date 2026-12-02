@@ -113,9 +113,9 @@ class _GrowableList<T> {
   static _List get _emptyList => _noElements;
 }
 
-/// A list with the elements of [data], which it uses itself.
-List<T> _listOf<T>(_List data) {
-  if (data.length == 0) return _GrowableList<T>(0);
+/// A growable list backed by [data], or an empty one if no elements were given.
+List<T> _listOf<T>(_List? data) {
+  if (data == null) return _GrowableList<T>.empty();
   return _GrowableList<T>._withData(data).._setLength(data.length);
 }
 
