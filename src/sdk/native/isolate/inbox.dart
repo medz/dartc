@@ -1,7 +1,8 @@
 // Messages between isolates, in memory that all of them can reach.
 import 'dart:collection' show ListQueue;
 import 'dart:_heap/machine.dart' show load32, load64, store32, store64;
-import 'dart:_heap/objects.dart' show randomBits, registerEvents;
+import 'dart:_heap/objects.dart'
+    show canReceiveNativeMessages, randomBits, registerEvents;
 import 'dart:_internal' show EventOrder, EventSource;
 import 'dart:ffi' show Int32, Int64, Native, Void;
 
@@ -271,7 +272,7 @@ final class _Inbox implements EventSource {
     if (!ports.containsKey(message.port)) {
       // As officially, what C posted is made before it is dropped, so that
       // its external data is given up once that is collected.
-      if (message.data & _fromC != 0) {
+      if (canReceiveNativeMessages() && message.data & _fromC != 0) {
         try {
           _decode(message.data);
         } catch (_) {}
@@ -339,7 +340,7 @@ bool Function() _sending(
   bool native = false,
   bool interrupt = false,
 }) {
-  if (native) {
+  if (canReceiveNativeMessages() && native) {
     // The entry and what sends it are made before the message is copied,
     // which consumes its transferables, so that failing to make them consumes
     // nothing.

@@ -4,6 +4,7 @@ import 'package:dartc_compiler/hir.dart';
 import 'calls.dart';
 import 'dead.dart';
 import 'facts.dart' show classesOfMade;
+import 'literals.dart';
 import 'rewriter.dart';
 import 'scalar.dart';
 import 'threading.dart';
@@ -28,6 +29,9 @@ HirModule optimizeProgram(
     decidesTypes: enabled.contains(Optimization.decideTypes),
     exposesFields: enabled.contains(Optimization.scalarReplace),
   );
+  final literals = enabled.contains(Optimization.devirtualize)
+      ? foldStrings(module, additionalRoots)
+      : const <HirVirtualCall, Object>{};
   for (var round = 0; round < _rounds; round++) {
     final receivers = round > 0 && calls.devirtualizes
         ? receiverClasses(module)
@@ -35,7 +39,13 @@ HirModule optimizeProgram(
     for (final function in calleesFirst(module)) {
       threadJumps(function.blocks);
       final blocks = removeDead(
-        rewrite(function, module, calls, receivers[function]).first,
+        rewrite(
+          function,
+          module,
+          calls,
+          receivers[function],
+          round == 0 ? literals : const {},
+        ).first,
       );
       function.redefine(
         enabled.contains(Optimization.scalarReplace)
@@ -108,6 +118,8 @@ HirModule _withoutUnused(
     eventLoop: module.eventLoop,
     isInstance: module.isInstance,
     sealedTypes: module.sealedTypes,
+    hasStringOperations: module.hasStringOperations,
+    hasNativeMessageEntry: module.hasNativeMessageEntry,
   );
 }
 

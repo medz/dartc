@@ -400,10 +400,10 @@ final class CallTranslator(
     );
     final bound = _isObject(class_) ? null : _scope.testOf(class_);
     HirValue? call() => _builder.call(
-      HirVirtualCall(selector, receiver, [
+      _scope.virtualCall(base, selector, receiver, [
         for (final (i, value) in arguments.indexed)
           _conversions.coerce(value, selector.parameters[i]),
-      ], bound: bound),
+      ], bound),
     );
     final mayBeNull = !isSome && _mayBeNull(receiver, base);
     if (mayBeNull && selector.result != null) {

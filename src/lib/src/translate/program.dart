@@ -101,6 +101,43 @@ final class ProgramTranslator(
 
   /// The classes of local functions and variables that are no values.
   final _localClasses = <HirClass>[];
+  var _hasStringOperations = false;
+  var _hasNativeMessageEntry = false;
+
+  @override
+  HirVirtualCall virtualCall(
+    ExecutableElement member,
+    HirSelector selector,
+    HirValue receiver,
+    Iterable<HirValue> arguments,
+    HirTypeTest? bound,
+  ) {
+    final operation = switch (selector.name) {
+      'toLowerCase' => HirStringOperation.lowerCase,
+      'endsWith' => HirStringOperation.endsWith,
+      _ => null,
+    };
+    final stringOperation =
+        operation != null &&
+            member.library.isDartCore &&
+            const {
+              'String',
+              '_StringBase',
+              '_OneByteString',
+              '_TwoByteString',
+            }.contains(member.enclosingElement?.displayName)
+        ? operation
+        : null;
+    if (stringOperation != null) _hasStringOperations = true;
+    return HirVirtualCall(
+      selector,
+      receiver,
+      arguments,
+      bound: bound,
+      stringOperation: stringOperation,
+    );
+  }
+
   late final _needs = RuntimeNeeds(_links, runtime);
 
   HirModule translate() {
@@ -199,6 +236,8 @@ final class ProgramTranslator(
       eventLoop: _needs.eventLoop,
       isInstance: _needs.isInstance,
       sealedTypes: _needs.sealedTypes,
+      hasStringOperations: _hasStringOperations,
+      hasNativeMessageEntry: _hasNativeMessageEntry,
     );
     _needs.addInterruptChecks(module.functions);
     _work.finish(
@@ -312,6 +351,9 @@ final class ProgramTranslator(
 
   @override
   void addApi() => _needs.addApi();
+
+  @override
+  void addNativeMessageEntry() => _hasNativeMessageEntry = true;
 
   @override
   void addNativeFinalizers() => _typeFunctions.addNativeFinalizers(runtime);

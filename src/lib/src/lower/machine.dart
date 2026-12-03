@@ -17,6 +17,7 @@ final class MachineLowering(
   final StaticData _statics,
   final SystemCalls _calls, {
   required final bool collectsAlways,
+  required final bool hasNativeMessageEntry,
 }) {
   /// Whether the program writes to files.
   bool writesOutput = false;
@@ -39,8 +40,11 @@ final class MachineLowering(
     return block.add(Convert(.ptrToInt, block.add(SymbolAddress(name))));
   }
 
-  /// Whether C can post to its ports.
-  bool postsFromC = false;
+  /// Whether the program uses the registry shared by isolates.
+  bool usesPortRegistry = false;
+
+  /// Whether the program can give C any native port entries.
+  bool usesNativePorts = false;
 
   /// Whether C can call the functions of the Dart API.
   bool usesApi = false;
@@ -67,20 +71,16 @@ final class MachineLowering(
     .apiNames: apiNamesSymbol,
   };
 
-  /// What C posting to ports needs.
-  static const _forPorts = <HirMachineOp>{
-    .nativePorts,
-    .postCObject,
-    .postInteger,
-    .newNativePort,
-    .closeNativePort,
-  };
-
   /// Remembers what [op] needs.
   void _note(HirMachineOp op) {
     if (op == .nativeFrame || op == .callNative) keepsNativeFrame = true;
-    if (op == .apiTable || op == .apiNames) usesApi = postsFromC = true;
-    if (_forPorts.contains(op)) postsFromC = true;
+    if (op.providesNativeApi) usesApi = true;
+    if (op.providesNativeMessageEntry ||
+        op == .newNativePort ||
+        op == .closeNativePort) {
+      usesNativePorts = true;
+    }
+    if (op == .nativePorts) usesPortRegistry = true;
   }
 
   /// How some read and write memory.
@@ -200,6 +200,8 @@ final class MachineLowering(
         return number(_statics.rootCount);
       case .collectsAlways:
         return number(collectsAlways ? 1 : 0);
+      case .canReceiveNativeMessages:
+        return number(hasNativeMessageEntry ? 1 : 0);
       default:
         throw StateError('No code for ${op.name}.');
     }

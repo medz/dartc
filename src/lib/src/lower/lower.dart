@@ -69,6 +69,7 @@ LirModule lowerProgram(
     statics,
     calls,
     collectsAlways: collectsAlways,
+    hasNativeMessageEntry: module.hasNativeMessageEntry,
   );
   final bodies = [
     for (final function in module.functions)
@@ -83,20 +84,7 @@ LirModule lowerProgram(
     ...bodies,
     ...layout.functions,
     ...runtimeFunctions(module, symbols),
-    if (machine.writesOutput) writeFunction(calls),
-    if (machine.resolvesHosts) lookupEntry(system),
-    if (module.callback case final callback?)
-      ...callbackFunctions(symbols[callback]!, signatureOf(callback), calls),
-    if (machine.postsFromC) ...nativePortFunctions(calls),
-    if (module.spawned case final spawned?)
-      isolateEntry(
-        symbols[spawned]!,
-        signatureOf(spawned),
-        checksStack: module.stackOverflow != null,
-        system: calls,
-        setsIsolate: usesThread,
-        hasCallbacks: module.callback != null,
-      ),
+    ..._machineFunctions(module, symbols, machine, calls, system, usesThread),
     if (exports == null)
       _startFunction(module, symbols, machine, calls)
     else
@@ -108,32 +96,7 @@ LirModule lowerProgram(
     if (module.stackOverflow != null) stackLimit(),
     ...statics.objects,
   ];
-  if (machine.usesApi) {
-    final api = module.api!;
-    functions.addAll(
-      apiFunctions(
-        symbols[api]!,
-        signatureOf(api),
-        stackOf: module.stackOverflow == null ? null : calls,
-      ),
-    );
-  }
-  if (usesThread) {
-    data.addAll(isolateThreadData());
-    functions.add(
-      startIsolateThread(
-        hasIsolated:
-            data.any((data) => data.isolated) ||
-            objects.any((object) => object.isolated),
-        usesApi: machine.usesApi,
-      ),
-    );
-  }
-  if (module.spawned != null) {
-    final (:template, :function) = isolateTemplate(data, objects);
-    functions.add(function);
-    objects.add(template);
-  }
+  _finishIsolates(module, symbols, machine, calls, functions, data, objects);
   final stable = {
     for (final object in objects)
       if (!object.writable || object.isolated) object.name,
@@ -155,10 +118,73 @@ LirModule lowerProgram(
   return lowered;
 }
 
+/// Native support requested while lowering the Dart bodies.
+List<LirFunction> _machineFunctions(
+  HirModule module,
+  Map<HirFunction, String> symbols,
+  MachineLowering machine,
+  SystemCalls calls,
+  OperatingSystem system,
+  bool usesThread,
+) => [
+  if (machine.writesOutput) writeFunction(calls),
+  if (machine.resolvesHosts) lookupEntry(system),
+  if (module.callback case final callback?)
+    ...callbackFunctions(symbols[callback]!, signatureOf(callback), calls),
+  if (machine.usesNativePorts) ...nativePortFunctions(calls),
+  if (module.spawned case final spawned?)
+    isolateEntry(
+      symbols[spawned]!,
+      signatureOf(spawned),
+      checksStack: module.stackOverflow != null,
+      system: calls,
+      setsIsolate: usesThread,
+      hasCallbacks: module.callback != null,
+    ),
+];
+
+/// Installs isolate startup using the complete set of writable objects.
+void _finishIsolates(
+  HirModule module,
+  Map<HirFunction, String> symbols,
+  MachineLowering machine,
+  SystemCalls calls,
+  List<LirFunction> functions,
+  List<LirData> data,
+  List<LirStatic> objects,
+) {
+  if (machine.usesApi) {
+    final api = module.api!;
+    functions.addAll(
+      apiFunctions(
+        symbols[api]!,
+        signatureOf(api),
+        stackOf: module.stackOverflow == null ? null : calls,
+      ),
+    );
+  }
+  if (machine.usesApi || module.callback != null) {
+    data.addAll(isolateThreadData());
+    functions.add(
+      startIsolateThread(
+        hasIsolated:
+            data.any((data) => data.isolated) ||
+            objects.any((object) => object.isolated),
+        usesApi: machine.usesApi,
+      ),
+    );
+  }
+  if (module.spawned != null) {
+    final (:template, :function) = isolateTemplate(data, objects);
+    functions.add(function);
+    objects.add(template);
+  }
+}
+
 /// The functions that C is given, by what does their work.
 Map<String, String> _entries(MachineLowering machine) => machine.usesApi
     ? apiEntries()
-    : machine.postsFromC
+    : machine.usesNativePorts
     ? nativePortEntries
     : const {};
 
@@ -195,7 +221,8 @@ List<LirData> _data(
   if (isLibrary) ...exportData(calls),
   ...calls.data,
   if (module.callback != null) ...[...callbackData(calls), callbackMessage],
-  if (machine.postsFromC) ...nativePortData(calls),
+  if (machine.usesPortRegistry || machine.usesNativePorts) portRegistry(calls),
+  if (machine.usesNativePorts) ...nativePortData(),
   if (machine.usesApi) ...apiData(),
   if (machine.keepsNativeFrame)
     LirData(nativeFrameSymbol, List.filled(8, 0), isolated: true),

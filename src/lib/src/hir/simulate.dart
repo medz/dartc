@@ -122,6 +122,8 @@ final class HirMachineState(final HirModule _module) {
       case .sourcePlaces || .buildIdentity:
         // There are no frames to tell, and no program to identify.
         return 0;
+      case .canReceiveNativeMessages:
+        return _module.hasNativeMessageEntry;
       case .callBlock ||
           .callNative ||
           .callbacks ||

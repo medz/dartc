@@ -176,7 +176,8 @@ final class OperationTranslator(
     final op = HirMachineOp.values.byName(name);
     if (_forCallbacks.contains(op)) _scope.addCallbacks();
     if (op == .isolateEntry) _scope.addSpawning();
-    if (op == .apiTable) _scope.addApi();
+    if (op.providesNativeApi) _scope.addApi();
+    if (op.providesNativeMessageEntry) _scope.addNativeMessageEntry();
     final call = _builder.add(
       HirMachine(op, [
         for (final (i, type) in op.parameters.indexed) argument(i, type),

@@ -56,9 +56,10 @@ List<HirBlock> rewrite(
   HirFunction function,
   HirModule module,
   CallPolicy policy,
-  HirClass? receiver,
-) {
-  final emitter = Emitter(module);
+  HirClass? receiver, [
+  Map<HirVirtualCall, Object> literalCalls = const {},
+]) {
+  final emitter = Emitter(module, literalCalls);
   final entry = emitter.newBlock(function.parameters);
   final scope = Scope();
   if (receiver != null) scope.setClasses(entry.parameters.first, {receiver});
@@ -174,7 +175,14 @@ final class _BodyCopy(
 
   HirValue? _add(HirInstruction instruction) {
     final copy = copyInstruction(instruction, _of);
-    if (copy is HirCalling) return _call(copy..place = _within(copy.place));
+    if (copy is HirCalling) {
+      if (instruction is HirVirtualCall) {
+        if (_emitter.literalResult(instruction) case final result?) {
+          return result;
+        }
+      }
+      return _call(copy..place = _within(copy.place));
+    }
     return _emitter.add(copy);
   }
 
@@ -457,6 +465,12 @@ final class _BodyCopy(
           ),
         });
       case HirInvoke(:final call, :final onReturn, :final onThrow):
+        if (call is HirVirtualCall) {
+          if (_emitter.literalResult(call) case final result?) {
+            _goTo(onReturn.target, [result, ...onReturn.arguments.map(_of)]);
+            return;
+          }
+        }
         final caught = _handler(onThrow);
         // A nonreturning call can keep objects alive in its normal successor.
         _isCold |= onReturn.target.terminator is HirUnreachable;

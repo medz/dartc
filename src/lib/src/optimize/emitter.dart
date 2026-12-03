@@ -7,13 +7,23 @@ import 'reduce.dart';
 typedef Place = ({HirBlock block, Scope scope, Memory memory});
 
 /// Adds the code of a function, without what is not needed.
-final class Emitter(final HirModule _module) {
+final class Emitter(
+  final HirModule _module,
+  final Map<HirVirtualCall, Object> _literalCalls,
+) {
   final List<HirBlock> blocks = [];
 
   /// Where code is added, or null where it never comes.
   Place? place;
 
   bool get isReachable => place != null;
+
+  /// The result of a core String call proved from literals in the program.
+  HirValue? literalResult(HirVirtualCall call) => switch (_literalCalls[call]) {
+    HirConstObject object => add(HirStatic(object)),
+    bool value => add(HirConst(value)),
+    _ => null,
+  };
 
   HirBlock newBlock([Iterable<HirType> parameters = const []]) {
     final block = HirBlock(parameters);
@@ -60,10 +70,12 @@ final class Emitter(final HirModule _module) {
     };
   }
 
-  /// What [instruction] asks about the class of an object, if that is known.
+  /// What [instruction] asks about the program or the class of an object.
   HirValue? _answer(HirInstruction instruction) {
     final Set<HirClass> passing;
     switch (instruction) {
+      case HirMachine(op: .canReceiveNativeMessages):
+        return HirConst(_module.hasNativeMessageEntry);
       case HirIsInstance(:final test):
         passing = _module.tests[test]!;
       case HirHasClass(:final target):

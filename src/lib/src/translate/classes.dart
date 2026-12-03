@@ -219,6 +219,19 @@ final class ClassTable(final Declarations _declarations) {
       ],
       level.isMixin ? null : _declarations.elementsOf(class_),
       level.isMixin ? null : _declarations.weaknessOf(class_),
+      switch (element) {
+        ClassElement(
+          library: LibraryElement(isDartCore: true),
+          name: '_OneByteString',
+        ) =>
+          .latin1,
+        ClassElement(
+          library: LibraryElement(isDartCore: true),
+          name: '_TwoByteString',
+        ) =>
+          .utf16,
+        _ => null,
+      },
     );
   }
 
@@ -262,6 +275,7 @@ final class ClassTable(final Declarations _declarations) {
       type,
       isFinal: element.isFinal && !element.isLate,
       isWeak: _declarations.pragmaOf(element, 'dartc:weak') != null,
+      hasKnownStores: type == .reference && !element.library.isInSdk,
     );
     final isSet = element.isLate ? HirField('$name is set', .boolean) : null;
     _fields[(level, element)] = (value: value, isSet: isSet);

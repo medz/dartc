@@ -10,6 +10,9 @@ final class HirField(
 
   /// Whether objects do not keep what it refers to.
   final bool isWeak = false,
+
+  /// Whether Dart stores describe all changes to this field.
+  final bool hasKnownStores = false,
 });
 
 /// What the collector does with objects that do not keep all that they refer
@@ -48,6 +51,9 @@ enum HirElements() {
   bytes,
 }
 
+/// How a Dart string constant stores its code units.
+enum HirStringEncoding() { latin1, utf16 }
+
 /// A class whose objects hold its superclass's fields and [ownFields].
 ///
 /// If it has [elements], its objects are arrays. It then has no subclasses and
@@ -58,6 +64,7 @@ final class HirClass(
   Iterable<HirField> ownFields, [
   final HirElements? elements,
   final HirWeakness? weakness,
+  final HirStringEncoding? stringEncoding,
 ]) {
   final List<HirField> ownFields = .unmodifiable(ownFields);
 

@@ -87,8 +87,15 @@ HirCalling _copyCallingOnly(
     :final receiver,
     :final arguments,
     :final bound,
+    :final stringOperation,
   ) =>
-    HirVirtualCall(selector, of(receiver), arguments.map(of), bound: bound),
+    HirVirtualCall(
+      selector,
+      of(receiver),
+      arguments.map(of),
+      bound: bound,
+      stringOperation: stringOperation,
+    ),
   HirCall(:final target, :final arguments) => HirCall(
     target,
     arguments.map(of),

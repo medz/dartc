@@ -81,6 +81,10 @@ external void waitPosted(int microseconds);
 /// Where the ports that C can post to are kept, and the functions of C for
 /// those ports.
 external int nativePorts();
+
+/// Whether the program gives C an entry for sending messages.
+external bool canReceiveNativeMessages();
+
 external int postCObject();
 external int postInteger();
 external int newNativePort();

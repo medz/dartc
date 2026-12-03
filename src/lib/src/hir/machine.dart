@@ -39,6 +39,7 @@ enum HirMachineOp(final List<HirType> parameters, final HirType? result) {
   /// Where the ports that C can post to are kept, and the functions of C for
   /// those ports.
   nativePorts([], .integer),
+  canReceiveNativeMessages([], .boolean),
   postCObject([], .integer),
   postInteger([], .integer),
   newNativePort([], .integer),
@@ -101,5 +102,12 @@ enum HirMachineOp(final List<HirType> parameters, final HirType? result) {
   randomBits([], .integer),
 
   /// Waits for microseconds.
-  pause([.integer], null),
+  pause([.integer], null);
+
+  /// Gives access to the entries of the Dart API.
+  bool get providesNativeApi => this == .apiTable || this == .apiNames;
+
+  /// Makes an entry that tags and queues C messages available.
+  bool get providesNativeMessageEntry =>
+      providesNativeApi || this == .postCObject || this == .postInteger;
 }

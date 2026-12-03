@@ -68,6 +68,15 @@ abstract interface class ProgramScope() {
   /// Adds the class of objects that are no values of the program.
   void addLocalClass(HirClass class_);
 
+  /// Records what a resolved virtual call is known to do.
+  HirVirtualCall virtualCall(
+    ExecutableElement member,
+    HirSelector selector,
+    HirValue receiver,
+    Iterable<HirValue> arguments,
+    HirTypeTest? bound,
+  );
+
   /// The selector of calls of functions that are values.
   ///
   /// They give [types] type arguments first, if there are any.
@@ -137,6 +146,9 @@ abstract interface class ProgramScope() {
 
   /// Says that C can call the functions of the Dart API.
   void addApi();
+
+  /// Says that C can put a C object into a Dart isolate's queue.
+  void addNativeMessageEntry();
 
   /// Says that collections have C do something.
   void addNativeFinalizers();

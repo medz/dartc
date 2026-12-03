@@ -8,34 +8,34 @@
     "memory": 229146624
   },
   "calls": {
-    "ratio": 0.866,
-    "low": 0.8553,
-    "high": 0.8707,
+    "ratio": 0.856,
+    "low": 0.8235,
+    "high": 0.8678,
     "bytes": 115303,
-    "compiling": 606,
-    "memory": 178798592
+    "compiling": 618,
+    "memory": 178405376
   },
   "dartc": {
-    "ratio": 2.131,
-    "low": 2.1188,
-    "high": 2.1726,
-    "bytes": 21276505,
-    "compiling": 25070,
-    "memory": 1683210240
+    "ratio": 2.168,
+    "low": 2.1041,
+    "high": 2.1839,
+    "bytes": 21325753,
+    "compiling": 25422,
+    "memory": 1622130688
   },
   "dartc-self": {
-    "ratio": 2.877,
-    "bytes": 21276505,
-    "compiling": 25070,
-    "memory": 1683210240
+    "ratio": 2.902,
+    "bytes": 21325753,
+    "compiling": 25422,
+    "memory": 1622130688
   },
   "encoding": {
-    "ratio": 1.499,
-    "low": 1.4767,
-    "high": 1.5014,
+    "ratio": 1.527,
+    "low": 1.5081,
+    "high": 1.5317,
     "bytes": 394394,
-    "compiling": 913,
-    "memory": 193167360
+    "compiling": 884,
+    "memory": 192790528
   },
   "external_bytes": {
     "ratio": 0.829,
@@ -70,12 +70,12 @@
     "memory": 182452224
   },
   "native_port_strings": {
-    "ratio": 1.455,
-    "low": 1.4066,
-    "high": 1.4791,
-    "bytes": 936581,
-    "compiling": 1425,
-    "memory": 238108672
+    "ratio": 1.479,
+    "low": 1.4424,
+    "high": 1.4867,
+    "bytes": 870917,
+    "compiling": 1439,
+    "memory": 236781568
   },
   "norm": {
     "ratio": 1.992,
@@ -86,12 +86,12 @@
     "memory": 178077696
   },
   "shapes": {
-    "ratio": 0.852,
-    "low": 0.8371,
-    "high": 0.8735,
+    "ratio": 0.843,
+    "low": 0.8393,
+    "high": 0.8618,
     "bytes": 148136,
-    "compiling": 618,
-    "memory": 176537600
+    "compiling": 621,
+    "memory": 174407680
   },
   "sieve": {
     "ratio": 0.948,
@@ -118,12 +118,12 @@
     "memory": 177356800
   },
   "texts": {
-    "ratio": 2.135,
-    "low": 2.1089,
-    "high": 2.1395,
+    "ratio": 2.133,
+    "low": 2.1197,
+    "high": 2.1385,
     "bytes": 574967,
-    "compiling": 985,
-    "memory": 190709760
+    "compiling": 973,
+    "memory": 194510848
   },
   "trees": {
     "ratio": 1.684,

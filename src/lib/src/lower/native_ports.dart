@@ -55,12 +55,14 @@ const _post = '.postToPort';
 final _postSignature = LirSignature([.i64, .ptr], .i64);
 final _entrySignature = LirSignature([.ptr, .ptr]);
 
+/// The port registry shared by isolates.
+LirData portRegistry(SystemCalls system) => LirData(nativePortsSymbol, [
+  for (var i = 0; i < _portsBytes; i++)
+    i < 4 ? system.mutexSignature >> i * 8 & 255 : 0,
+], writable: true);
+
 /// The data for ports that C can post to.
-List<LirData> nativePortData(SystemCalls system) => [
-  LirData(nativePortsSymbol, [
-    for (var i = 0; i < _portsBytes; i++)
-      i < 4 ? system.mutexSignature >> i * 8 & 255 : 0,
-  ], writable: true),
+List<LirData> nativePortData() => [
   LirData(_noHandlerSymbol, _noHandler.codeUnits),
   ...cObjectData(),
 ];

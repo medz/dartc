@@ -30,6 +30,7 @@ final class Environment._(
             used.displayName,
             outer.rawTypeOf(used)!,
             isFinal: true,
+            hasKnownStores: true,
           ),
     },
     {
@@ -38,7 +39,12 @@ final class Environment._(
     },
     switch (outer.receiver) {
       null => null,
-      HirValue(:final type) => HirField('this', type!, isFinal: true),
+      HirValue(:final type) => HirField(
+        'this',
+        type!,
+        isFinal: true,
+        hasKnownStores: true,
+      ),
     },
   );
 

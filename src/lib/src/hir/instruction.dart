@@ -219,6 +219,12 @@ final class HirStore(
   List<HirValue> get inputs => [object, value];
 }
 
+/// Operations from dart:core whose results can follow from literal strings.
+enum HirStringOperation() {
+  lowerCase,
+  endsWith,
+}
+
 /// Calls what the class of [receiver], which is never null, has for [selector].
 ///
 /// The class passes the test [bound], if there is one.
@@ -227,6 +233,7 @@ final class HirVirtualCall(
   final HirValue receiver,
   Iterable<HirValue> arguments, {
   final HirTypeTest? bound,
+  final HirStringOperation? stringOperation,
 }) extends HirCalling {
   final List<HirValue> arguments = .unmodifiable(arguments);
   @override

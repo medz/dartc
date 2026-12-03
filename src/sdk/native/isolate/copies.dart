@@ -9,7 +9,8 @@ import 'dart:_compact_hash' show adoptCopy;
 import 'dart:_heap/collector.dart' show allocate, remember;
 import 'dart:_heap/machine.dart'
     show addressOf, classTable, load32, load64, store32, store64;
-import 'dart:_heap/objects.dart' show isUnsendable, objectAt, rehashExpando;
+import 'dart:_heap/objects.dart'
+    show canReceiveNativeMessages, isUnsendable, objectAt, rehashExpando;
 import 'dart:_heap/types.dart' show objectClassName;
 import 'dart:_internal' show reachabilityFence;
 import 'dart:developer' show UserTag;
@@ -288,7 +289,9 @@ int _encode(Object? message) => _Encoder().encode(message);
 /// A negative count marks a message with native buffers. A record with a
 /// negative size owns its buffer until the receiving isolate takes it.
 void _freeCopy(int data) {
-  if (data & _fromC != 0) return _freeFromC(data - _fromC);
+  if (canReceiveNativeMessages() && data & _fromC != 0) {
+    return _freeFromC(data - _fromC);
+  }
   final count = load64(data);
   if (count < 0) {
     var at = data + 16;
@@ -304,7 +307,9 @@ void _freeCopy(int data) {
 /// Makes objects of the copy [data] and releases its native storage.
 Object? _decode(int data) {
   // Only messages come from C.
-  if (data & _fromC != 0) return _decodeFromC(data - _fromC);
+  if (canReceiveNativeMessages() && data & _fromC != 0) {
+    return _decodeFromC(data - _fromC);
+  }
   try {
     return _decodeObjects(data);
   } finally {

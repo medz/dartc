@@ -94,6 +94,10 @@ final class HirModule(
   final HirFunction? eventLoop,
   final HirFunction? isInstance,
   Map<HirConstObject, HirTypeTest> sealedTypes = const {},
+  final bool hasStringOperations = false,
+
+  /// Whether C has an entry that can queue messages for this program.
+  final bool hasNativeMessageEntry = true,
 }) {
   final Map<HirConstObject, HirTypeTest> sealedTypes = .unmodifiable(
     sealedTypes,
