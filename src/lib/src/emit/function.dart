@@ -297,7 +297,12 @@ final class FunctionEmitter(
       default:
         // What nothing uses has no place.
         if (!_allocation.locations.containsKey(instruction)) return;
-        final operands = _operands(_selection.inputsOf(instruction));
+        final displacement = instruction is Load
+            ? _selection.isolateDisplacementOf(instruction)
+            : null;
+        final operands = displacement == null
+            ? _operands(_selection.inputsOf(instruction))
+            : [_registers.isolate];
         _define(
           instruction,
           (result) => _machine.operation(
@@ -305,6 +310,7 @@ final class FunctionEmitter(
             result,
             operands,
             immediate: _selection.immediateOf(instruction),
+            displacement: displacement,
             isScaled: _selection.isScaled(instruction),
           ),
         );

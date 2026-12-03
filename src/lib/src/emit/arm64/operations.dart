@@ -9,6 +9,10 @@ import 'registers.dart';
 /// Emits operations whose operands and result are in registers.
 abstract class Arm64Operations(@override final Arm64Assembler assembler)
     extends Machine {
+  @override
+  bool takesDisplacement(Width width, int offset) =>
+      Arm64Assembler.reaches(width, offset);
+
   /// Computes [instruction] into [d]; [d] may equal any operand.
   @override
   void operation(
@@ -16,6 +20,7 @@ abstract class Arm64Operations(@override final Arm64Assembler assembler)
     int d,
     List<int> operands, {
     int? immediate,
+    int? displacement,
     bool isScaled = false,
   }) {
     switch (instruction) {
@@ -45,7 +50,13 @@ abstract class Arm64Operations(@override final Arm64Assembler assembler)
       case PtrAdd():
         assembler.add(d, operands[0], operands[1]);
       case Load():
-        _load(instruction, d, operands, isScaled: isScaled);
+        _load(
+          instruction,
+          d,
+          operands,
+          displacement ?? instruction.offset,
+          isScaled: isScaled,
+        );
       case FrameAddress():
         assembler.mov(d, Arm64Assembler.frame);
       case ConstNull():
@@ -96,9 +107,15 @@ abstract class Arm64Operations(@override final Arm64Assembler assembler)
     }
   }
 
-  void _load(Load load, int d, List<int> operands, {required bool isScaled}) {
+  void _load(
+    Load load,
+    int d,
+    List<int> operands,
+    int displacement, {
+    required bool isScaled,
+  }) {
     final index = load.index == null ? null : operands[1];
-    if (index != null && load.offset == 0) {
+    if (index != null && displacement == 0) {
       assembler.loadWidthAt(
         load.width,
         d,
@@ -112,7 +129,7 @@ abstract class Arm64Operations(@override final Arm64Assembler assembler)
       load.width,
       operands[0],
       index,
-      load.offset,
+      displacement,
       isScaled: isScaled,
     );
     assembler.loadWidth(load.width, d, base, offset);

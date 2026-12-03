@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:dartc_compiler/emit.dart';
 import 'package:dartc_compiler/lir.dart';
 import 'package:test/test.dart';
@@ -61,6 +63,11 @@ void main() {
     expect(() => emitCode(module), throwsA(isA<LirError>()));
   });
 
+  test(
+    'isolate loads can fold while other uses keep the address',
+    _isolateLoads,
+  );
+
   test('an unchecked register-only leaf returns without a stack frame', () {
     final module = LirModule(
       functions: [
@@ -107,4 +114,33 @@ void main() {
     expect(arm.text.take(4), isNot([0xfd, 0x7b, 0xbf, 0xa9]));
     expect(x64.text.first, isNot(0x55));
   });
+}
+
+void _isolateLoads() {
+  final module = LirModule(
+    functions: [
+      function('read', [], .i64, (block, _) {
+        final slot = block.add(SymbolAddress('slot'));
+        final word = block.add(Load(.i64, slot, offset: 8));
+        block.add(Store(.i64, slot, block.add(ConstInt(0)), offset: 16));
+        return word;
+      }),
+    ],
+    data: [LirData('slot', List.filled(24, 0), isolated: true)],
+  );
+  final arm = ByteData.sublistView(emitCode(module).text);
+  const mask = 0xffffffe0;
+  expect([
+    for (var i = 0; i < arm.lengthInBytes; i += 4)
+      if (arm.getUint32(i, .little) & mask == 0xf9400780) i,
+  ], hasLength(1));
+  final x64 = emitCode(module, target: .linuxX64).text;
+  expect([
+    for (var i = 0; i + 3 < x64.length; i++)
+      if (x64[i] & 0xfb == 0x49 &&
+          x64[i + 1] == 0x8b &&
+          x64[i + 2] & 0xc7 == 0x47 &&
+          x64[i + 3] == 8)
+        i,
+  ], hasLength(1));
 }

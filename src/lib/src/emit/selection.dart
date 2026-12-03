@@ -7,6 +7,9 @@ abstract interface class Abilities() {
 
   /// Whether integers can be compared with [value] in the instruction.
   bool comparesImmediate(int value);
+
+  /// The displacement for a direct access to a symbol within an isolate.
+  int? isolateDisplacement(String symbol, Width width, int offset);
 }
 
 /// Which values of [_function] are computed within the instructions that use
@@ -20,6 +23,7 @@ final class Selection(final LirFunction _function, final Abilities _abilities) {
 
   /// The numbers of what they access that loads and stores have as their index.
   final _scaled = <LirInstruction, LirValue>{};
+  final _isolated = <LirInstruction, int>{};
 
   /// What instructions have on their right.
   final _immediates = <LirInstruction, int>{};
@@ -43,7 +47,10 @@ final class Selection(final LirFunction _function, final Abilities _abilities) {
     // Other constants are there for those that cannot have them.
     for (final MapEntry(key: value, value: count) in _uses.entries) {
       final isRemade = constantOf(value) != null;
-      if (isRemade || value is ConstInt && count == 0) _folded.add(value);
+      if (isRemade ||
+          count == 0 && (value is ConstInt || value is SymbolAddress)) {
+        _folded.add(value);
+      }
     }
   }
 
@@ -70,6 +77,17 @@ final class Selection(final LirFunction _function, final Abilities _abilities) {
           when _abilities.comparesImmediate(right.value):
         _immediates[instruction] = right.value;
         _uses[right] = _uses[right]! - 1;
+      case Load(
+        base: final SymbolAddress base,
+        index: null,
+        :final offset,
+        :final width,
+      ):
+        final at = _abilities.isolateDisplacement(base.symbol, width, offset);
+        if (at != null) {
+          _isolated[instruction] = at;
+          _uses[base] = _uses[base]! - 1;
+        }
       case Load(:final index?, :final width) ||
           Store(:final index?, :final width):
         if (index
@@ -99,6 +117,9 @@ final class Selection(final LirFunction _function, final Abilities _abilities) {
   /// Whether the index of [instruction] is a number of what it accesses.
   bool isScaled(LirInstruction instruction) => _scaled.containsKey(instruction);
 
+  int? isolateDisplacementOf(LirInstruction instruction) =>
+      _isolated[instruction];
+
   /// The comparison that [branch] does.
   Compare? comparisonOf(Branch branch) => _branches[branch];
 
@@ -107,6 +128,7 @@ final class Selection(final LirFunction _function, final Abilities _abilities) {
     if (_immediates.containsKey(instruction)) {
       return [instruction.inputs.first];
     }
+    if (_isolated.containsKey(instruction)) return const [];
     final scaled = _scaled[instruction];
     if (scaled == null) return instruction.inputs;
     return [

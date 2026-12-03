@@ -2,7 +2,13 @@
 import 'dart:collection' show ListQueue;
 import 'dart:_heap/machine.dart' show load32, load64, store32, store64;
 import 'dart:_heap/objects.dart'
-    show canReceiveNativeMessages, randomBits, registerEvents;
+    show
+        canReceiveNativeMessages,
+        immediateKillAddress,
+        immediateKillPending,
+        pollsImmediateKill,
+        randomBits,
+        registerEvents;
 import 'dart:_internal' show EventOrder, EventSource;
 import 'dart:ffi' show Int32, Int64, Native, Void;
 
@@ -45,10 +51,10 @@ external int _poll(int files, int count, int milliseconds);
 // layout.
 const _first = 64, _last = 72, _reading = 80, _writing = 88, _state = 96;
 const _name = 104, _nameBytes = 112, _inboxBytes = 120;
+const _interruptAddress = _inboxBytes;
 
-// Whether the inbox takes messages, has a byte in the pipe, or has a pending
-// interrupt that running Dart must service.
-const _isOpen = 1, _isWoken = 2, _hasInterrupt = 4;
+// Whether the inbox takes messages and has a byte in the pipe.
+const _isOpen = 1, _isWoken = 2;
 
 // A message: the next one, the number of its port and where it is copied.
 const _nextMessage = 0, _messagePort = 8, _messageData = 16;
@@ -62,7 +68,8 @@ const _pollBytes = 8, _pollIn = 1;
 /// a pipe.
 int _newInbox(String name) {
   final encoder = _Encoder(), copy = encoder.encode(name);
-  final inbox = _allocate(_inboxBytes);
+  final bytes = pollsImmediateKill() ? _inboxBytes + 8 : _inboxBytes;
+  final inbox = _allocate(bytes);
   if (inbox == 0 || _pipe(inbox + _reading) != 0) {
     _freeCopy(copy);
     _free(inbox);
@@ -77,6 +84,7 @@ int _newInbox(String name) {
   store64(inbox + _state, _isOpen);
   store64(inbox + _name, copy);
   store64(inbox + _nameBytes, encoder._end);
+  if (pollsImmediateKill()) store64(inbox + _interruptAddress, 0);
   _initLock(inbox, 0);
   return inbox;
 }
@@ -107,6 +115,11 @@ void _closeInbox(int inbox) {
   _unshare(inbox);
   _lock(inbox);
   var message = load64(inbox + _first);
+  if (pollsImmediateKill()) {
+    // A failed spawn may close an inbox before an isolate binds its hint.
+    final hint = load64(inbox + _interruptAddress);
+    if (hint != 0) store64(hint, 0);
+  }
   _unlock(inbox);
   _closeFile(load64(inbox + _reading));
   _closeFile(load64(inbox + _writing));
@@ -150,11 +163,10 @@ bool _post(int port, int data, bool interrupt) {
   final last = load64(inbox + _last);
   store64(last == 0 ? inbox + _first : last + _nextMessage, message);
   store64(inbox + _last, message);
-  var state = load64(inbox + _state);
-  if (interrupt) {
-    state |= _hasInterrupt;
-    store64(inbox + _state, state);
+  if (pollsImmediateKill() && interrupt) {
+    store64(load64(inbox + _interruptAddress), 1);
   }
+  final state = load64(inbox + _state);
   if (state & _isWoken == 0) {
     store64(inbox + _state, state | _isWoken);
     // A write that a signal interrupts is made again; if it fails otherwise,
@@ -200,6 +212,9 @@ final class _Inbox implements EventSource {
   final int _waiting = _allocate(_pollBytes);
 
   _Inbox(this.address) {
+    if (pollsImmediateKill()) {
+      store64(address + _interruptAddress, immediateKillAddress());
+    }
     _givenInbox = address;
     registerEvents(this);
     EventOrder.control = this;
@@ -312,13 +327,17 @@ final class _Inbox implements EventSource {
 
   /// Moves what other isolates gave to [_arrived].
   void _takeMessages() {
-    if (load64(address + _first) == 0) return;
+    if ((!pollsImmediateKill() || !immediateKillPending()) &&
+        load64(address + _first) == 0) {
+      return;
+    }
     _lock(address);
     var message = load64(address + _first);
     store64(address + _first, 0);
     store64(address + _last, 0);
     final state = load64(address + _state);
-    store64(address + _state, state & ~(_isWoken | _hasInterrupt));
+    store64(address + _state, state & ~_isWoken);
+    if (pollsImmediateKill()) store64(immediateKillAddress(), 0);
     if (state & _isWoken != 0) {
       _readPipe(load64(address + _reading), _waiting, 1);
     }
@@ -375,7 +394,7 @@ int _newCapability() => (randomBits() << 32 | randomBits()) & ~(1 << 63);
 /// A concurrent writer only sets the hint. Taking the inbox lock then consumes
 /// the messages in order, including listeners registered before the kill.
 void _pollImmediateKill() {
-  if (_givenInbox != 0 && load64(_givenInbox + _state) & _hasInterrupt != 0) {
-    _Inbox.current._runControls();
-  }
+  if (immediateKillPending()) _handleImmediateKill();
 }
+
+void _handleImmediateKill() => _Inbox.current._runControls();

@@ -19,6 +19,8 @@ final class RuntimeNeeds(
   HirFunction? get api => _api;
   HirFunction? _allocate, _remember, _raise, _stackOverflow, _uncaught;
   HirFunction? get exitCode => _exitCode;
+  HirFunction? get handleImmediateKill => _handleKill;
+  HirFunction? _handleKill;
   HirFunction? _eventLoop, _callback, _exitCode, _spawned, _api, _pollKill;
 
   HirFunction? get isInstance => _isInstance;
@@ -64,6 +66,7 @@ final class RuntimeNeeds(
     }
     if (_links.kill case final kill? when has(kill)) {
       _pollKill ??= _runtime('pollImmediateKill');
+      _handleKill ??= _runtime('handleImmediateKill');
     }
     if (!functions.any(_canThrow)) return;
     _stackOverflow ??= _links.exhaustion('StackOverflowError');

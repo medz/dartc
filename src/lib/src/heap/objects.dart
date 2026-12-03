@@ -85,6 +85,15 @@ external int nativePorts();
 /// Whether the program gives C an entry for sending messages.
 external bool canReceiveNativeMessages();
 
+/// Whether this program polls for immediate isolate control.
+external bool pollsImmediateKill();
+
+/// The isolate-owned word shared with senders admitted by its inbox.
+external int immediateKillAddress();
+
+/// Reads the current isolate's interrupt word afresh.
+external bool immediateKillPending();
+
 external int postCObject();
 external int postInteger();
 external int newNativePort();

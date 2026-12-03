@@ -90,6 +90,9 @@ final class HirModule(
   final HirFunction? callback,
   final HirFunction? api,
   final HirFunction? spawned,
+
+  /// The shared slow path for pending immediate isolate control.
+  final HirFunction? handleImmediateKill,
   Map<String, HirFunction> exports = const {},
   final HirFunction? eventLoop,
   final HirFunction? isInstance,

@@ -232,6 +232,7 @@ final class ProgramTranslator(
       callback: _needs.callback,
       api: _needs.api,
       spawned: _needs.spawned,
+      handleImmediateKill: _needs.handleImmediateKill,
       exports: exports,
       eventLoop: _needs.eventLoop,
       isInstance: _needs.isInstance,

@@ -110,6 +110,7 @@ void _checkRuntime(HirModule module, Set<HirFunction> functions) {
   check('remember', module.remember, [.integer]);
   check('raise', module.raise, [.reference, .reference]);
   check('stackOverflow', module.stackOverflow, []);
+  check('handleImmediateKill', module.handleImmediateKill, [], .reference);
   final callback = module.callback;
   check('callback', callback, [.integer, .integer, .integer], callback?.result);
   check('api', module.api, [.integer, .integer], module.api?.result);

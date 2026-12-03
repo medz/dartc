@@ -12,12 +12,16 @@ import 'statics.dart';
 import 'system.dart';
 import 'system_calls.dart';
 
+/// The isolated word read by polls and written by admitted senders.
+const immediateKillSymbol = '.immediateKill';
+
 /// Lowers the operations of the runtime.
 final class MachineLowering(
   final StaticData _statics,
   final SystemCalls _calls, {
   required final bool collectsAlways,
   required final bool hasNativeMessageEntry,
+  required final bool pollsImmediateKill,
 }) {
   /// Whether the program writes to files.
   bool writesOutput = false;
@@ -202,6 +206,15 @@ final class MachineLowering(
         return number(collectsAlways ? 1 : 0);
       case .canReceiveNativeMessages:
         return number(hasNativeMessageEntry ? 1 : 0);
+      case .pollsImmediateKill:
+        return number(pollsImmediateKill ? 1 : 0);
+      case .immediateKillAddress:
+        return pollsImmediateKill ? symbol(immediateKillSymbol) : number(0);
+      case .immediateKillPending:
+        if (!pollsImmediateKill) return number(0);
+        return block.add(
+          Load(.i64, block.add(SymbolAddress(immediateKillSymbol))),
+        );
       default:
         throw StateError('No code for ${op.name}.');
     }

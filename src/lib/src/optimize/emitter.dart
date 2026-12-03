@@ -76,6 +76,8 @@ final class Emitter(
     switch (instruction) {
       case HirMachine(op: .canReceiveNativeMessages):
         return HirConst(_module.hasNativeMessageEntry);
+      case HirMachine(op: .pollsImmediateKill):
+        return HirConst(_module.handleImmediateKill != null);
       case HirIsInstance(:final test):
         passing = _module.tests[test]!;
       case HirHasClass(:final target):

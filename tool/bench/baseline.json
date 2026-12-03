@@ -16,18 +16,18 @@
     "memory": 179044352
   },
   "dartc": {
-    "ratio": 2.147,
-    "low": 2.1242,
-    "high": 2.1584,
+    "ratio": 2.137,
+    "low": 2.1119,
+    "high": 2.1875,
     "bytes": 21325753,
-    "compiling": 25458,
-    "memory": 1642758144
+    "compiling": 25465,
+    "memory": 1625112576
   },
   "dartc-self": {
-    "ratio": 2.896,
+    "ratio": 2.905,
     "bytes": 21325753,
-    "compiling": 25458,
-    "memory": 1642758144
+    "compiling": 25465,
+    "memory": 1625112576
   },
   "encoding": {
     "ratio": 1.527,
@@ -70,12 +70,12 @@
     "memory": 182992896
   },
   "native_port_strings": {
-    "ratio": 1.419,
-    "low": 1.3813,
-    "high": 1.4257,
+    "ratio": 1.331,
+    "low": 1.2956,
+    "high": 1.3626,
     "bytes": 870917,
-    "compiling": 1442,
-    "memory": 235159552
+    "compiling": 1455,
+    "memory": 237518848
   },
   "norm": {
     "ratio": 1.992,

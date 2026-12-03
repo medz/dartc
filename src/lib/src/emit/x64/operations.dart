@@ -15,6 +15,10 @@ const _rdx = X64Assembler.rdx;
 /// scratch registers.
 abstract class X64Operations(@override final X64Assembler assembler)
     extends Machine {
+  @override
+  bool takesDisplacement(Width width, int offset) =>
+      X64Assembler.isImmediate(offset);
+
   /// Computes [instruction] into [d]; [d] may equal any operand.
   @override
   void operation(
@@ -22,6 +26,7 @@ abstract class X64Operations(@override final X64Assembler assembler)
     int d,
     List<int> operands, {
     int? immediate,
+    int? displacement,
     bool isScaled = false,
   }) {
     switch (instruction) {
@@ -66,7 +71,7 @@ abstract class X64Operations(@override final X64Assembler assembler)
       case Load(:final width, :final offset, :final index):
         final at = Memory(
           operands[0],
-          offset: offset,
+          offset: displacement ?? offset,
           index: index == null ? null : operands[1],
           shift: isScaled ? width.shift : 0,
         );

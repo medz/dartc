@@ -114,6 +114,7 @@ HirModule _withoutUnused(
     callback: module.callback,
     api: module.api,
     spawned: module.spawned,
+    handleImmediateKill: module.handleImmediateKill,
     exports: module.exports,
     eventLoop: module.eventLoop,
     isInstance: module.isInstance,

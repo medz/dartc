@@ -90,6 +90,8 @@ final class HirMachineState(final HirModule _module) {
   final _addresses = Map<Object, int>.identity(), _objects = <int, Object>{};
   int _mapped = 1 << 16, _numbered = 0;
 
+  static const _interrupt = 64;
+
   String get output => utf8.decode(_output.toBytes());
   String get errors => utf8.decode(_errors.toBytes());
 
@@ -124,6 +126,12 @@ final class HirMachineState(final HirModule _module) {
         return 0;
       case .canReceiveNativeMessages:
         return _module.hasNativeMessageEntry;
+      case .pollsImmediateKill:
+        return _module.handleImmediateKill != null;
+      case .immediateKillAddress:
+        return _module.handleImmediateKill == null ? 0 : _interrupt;
+      case .immediateKillPending:
+        return _load(.load64, _interrupt) != 0;
       case .callBlock ||
           .callNative ||
           .callbacks ||

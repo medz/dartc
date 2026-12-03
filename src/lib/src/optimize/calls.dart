@@ -50,6 +50,7 @@ Set<HirFunction> entryPoints(HirModule module) => {
   ?module.callback,
   ?module.api,
   ?module.spawned,
+  ?module.handleImmediateKill,
   ?module.eventLoop,
   ?module.isInstance,
   ...module.exports.values,

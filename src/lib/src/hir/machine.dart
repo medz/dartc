@@ -40,6 +40,11 @@ enum HirMachineOp(final List<HirType> parameters, final HirType? result) {
   /// those ports.
   nativePorts([], .integer),
   canReceiveNativeMessages([], .boolean),
+
+  /// The isolated word that admitted senders set under the inbox lock.
+  pollsImmediateKill([], .boolean),
+  immediateKillAddress([], .integer),
+  immediateKillPending([], .boolean),
   postCObject([], .integer),
   postInteger([], .integer),
   newNativePort([], .integer),

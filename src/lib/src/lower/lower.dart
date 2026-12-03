@@ -70,6 +70,7 @@ LirModule lowerProgram(
     calls,
     collectsAlways: collectsAlways,
     hasNativeMessageEntry: module.hasNativeMessageEntry,
+    pollsImmediateKill: module.handleImmediateKill != null,
   );
   final bodies = [
     for (final function in module.functions)
@@ -101,7 +102,9 @@ LirModule lowerProgram(
     for (final object in objects)
       if (!object.writable || object.isolated) object.name,
     for (final bytes in data)
-      if (!bytes.writable || bytes.isolated) bytes.name,
+      if ((!bytes.writable || bytes.isolated) &&
+          bytes.name != immediateKillSymbol)
+        bytes.name,
   };
   final lowered = LirModule(
     functions: foldsLir
@@ -216,6 +219,8 @@ List<LirData> _data(
   bool isLibrary,
 ) => [
   ...statics.tables,
+  if (machine.pollsImmediateKill)
+    LirData(immediateKillSymbol, List.filled(8, 0), isolated: true),
   if (machine.usesBuffer)
     LirData(bufferSymbol, List.filled(bufferBytes, 0), isolated: true),
   if (isLibrary) ...exportData(calls),

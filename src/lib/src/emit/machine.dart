@@ -106,6 +106,17 @@ abstract class Machine() implements Abilities {
 
   MachineRegisters get registers;
 
+  @override
+  int? isolateDisplacement(String symbol, Width width, int offset) {
+    final base = assembler.isolated[symbol];
+    if (base == null) return null;
+    final at = base + offset;
+    return takesDisplacement(width, at) ? at : null;
+  }
+
+  /// Whether one memory instruction can encode [offset] after its base.
+  bool takesDisplacement(Width width, int offset);
+
   /// Where the next instruction will be.
   int get offset => assembler.offset;
 
@@ -219,6 +230,7 @@ abstract class Machine() implements Abilities {
     int result,
     List<int> operands, {
     int? immediate,
+    int? displacement,
     bool isScaled = false,
   });
 
