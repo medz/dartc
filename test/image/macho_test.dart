@@ -187,6 +187,39 @@ void main() {
     expect(verified.exitCode, 0, reason: '${verified.stderr}');
   }, skip: skipExecution);
 
+  test('immutable Dart objects pack with a minimum 16-byte stride', () async {
+    final block = LirBlock();
+    LirValue address(String name) =>
+        block.add(Convert(.ptrToInt, block.add(SymbolAddress(name))));
+    LirValue offset(String first, String second) =>
+        block.add(IntBinary(.sub, address(second), address(first)));
+    LirValue different(LirValue value, int expected) =>
+        block.add(IntBinary(.xor, value, block.add(ConstInt(expected))));
+    final compact = different(offset('first', 'second'), 24);
+    final stride = different(offset('second', 'third'), 16);
+    final nativeAlignment = block.add(
+      IntBinary(.and, address('native'), block.add(ConstInt(15))),
+    );
+    final mismatch = block.add(IntBinary(.or, compact, stride));
+    block.end(Return(block.add(IntBinary(.or, mismatch, nativeAlignment))));
+    final module = LirModule(
+      functions: [
+        LirFunction('main', LirSignature([], .i64), [block]),
+      ],
+      statics: [
+        LirStatic('first', Uint8List(24), isDartConstant: true),
+        LirStatic('second', Uint8List(8), isDartConstant: true),
+        LirStatic('third', Uint8List(8), isDartConstant: true),
+        LirStatic('native', Uint8List(8)),
+      ],
+    );
+    final directory = Directory.systemTemp.createTempSync('dartc-image-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final path = '${directory.path}/program';
+    build(module, path);
+    expect((await Process.run(path, [])).exitCode, 0);
+  }, skip: skipExecution);
+
   test('data without bytes needs no section', () {
     Uint8List link(EmittedCode code) =>
         linkMacho(code, entry: 'f', identifier: 'x');

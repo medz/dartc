@@ -78,7 +78,7 @@ EmittedCode emitCode(
   final tables = {
     for (final table in module.tables) table.name: table.functions,
   };
-  final objects = _objects(module, isolate.object);
+  final objects = _objects(module, isolate.object, target.system);
   return EmittedCode(
     text,
     functions,
@@ -141,20 +141,24 @@ Map<String, Uint8List> _constants(LirModule module) => {
 
 /// The objects of [module] that exist from the start, with [isolate], the data
 /// of the first isolate, if there is any.
-Map<String, EmittedObject> _objects(LirModule module, EmittedObject? isolate) =>
-    {
-      for (final data in module.data)
-        if (data.writable && !data.isolated)
-          data.name: EmittedObject(data.bytes, const {}, writable: true),
-      isolateSymbol: ?isolate,
-      for (final object in module.statics)
-        if (!object.isolated)
-          object.name: EmittedObject(
-            object.bytes,
-            object.references,
-            writable: object.writable,
-          ),
-    };
+Map<String, EmittedObject> _objects(
+  LirModule module,
+  EmittedObject? isolate,
+  OperatingSystem system,
+) => {
+  for (final data in module.data)
+    if (data.writable && !data.isolated)
+      data.name: EmittedObject(data.bytes, const {}, writable: true),
+  isolateSymbol: ?isolate,
+  for (final object in module.statics)
+    if (!object.isolated)
+      object.name: EmittedObject(
+        object.bytes,
+        object.references,
+        writable: object.writable,
+        packDartConstant: system == .macos && object.isDartConstant,
+      ),
+};
 
 /// The function that C calls for what is called [name].
 String _exported(String name) => '.exported.$name';

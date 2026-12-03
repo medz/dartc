@@ -84,6 +84,9 @@ final class LirStatic(
   Map<int, String> references = const {},
   bool writable = false,
 
+  /// Whether this is an immutable instance of a Dart class.
+  final bool isDartConstant = false,
+
   /// Whether each isolate has a copy of its own, which is writable.
   final bool isolated = false,
 }) {

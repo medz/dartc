@@ -27,7 +27,11 @@ final class _Contents(final EmittedCode code, final MachoKind kind) {
     for (final MapEntry(key: name, value: entries) in code.tables.entries)
       name: Uint8List(entries.length * 4),
   });
-  late final constObjects = packObjects(code, writable: false);
+  late final constObjects = packObjects(
+    code,
+    writable: false,
+    packDartConstants: true,
+  );
   late final data = packObjects(code, writable: true);
   late final backedBytes = backedDataBytes(code, data, pageBytes);
 

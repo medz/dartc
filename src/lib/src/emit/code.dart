@@ -41,6 +41,9 @@ final class EmittedObject(
   Map<int, String> references, {
   required final bool writable,
   Map<int, int> addends = const {},
+
+  /// Whether a final Mach-O image can align this Dart constant to eight bytes.
+  final bool packDartConstant = false,
 }) {
   /// Byte offsets within the referred symbols, where nonzero.
   final Map<int, int> addends = .unmodifiable(addends);
@@ -70,7 +73,7 @@ final class EmittedCode(
   /// Tables of 32-bit distances from the table to each function.
   Map<String, List<String>> tables = const {},
 
-  /// Objects and writable bytes that exist from the start, each aligned to 16.
+  /// Objects and writable bytes that exist from the start.
   Map<String, EmittedObject> objects = const {},
 
   /// What each call keeps alive, sorted by where it returns to.
@@ -175,7 +178,11 @@ final class EmittedCode(
     objects.forEach((key, object) {
       name(key);
       bytes(object.bytes);
-      number((object.writable ? 1 : 0) | (object.addends.isEmpty ? 0 : 2));
+      number(
+        (object.writable ? 1 : 0) |
+            (object.addends.isEmpty ? 0 : 2) |
+            (object.packDartConstant ? 4 : 0),
+      );
       number(object.references.length);
       object.references.forEach((offset, target) {
         number(offset);

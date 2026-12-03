@@ -139,7 +139,7 @@ final class StaticData(final HirModule module, final ObjectLayout _layout) {
     }
     final symbol = '.const.${_constants.length}';
     // Those it refers to took their numbers already.
-    _objects.add(words.build(symbol, writable: false));
+    _objects.add(words.build(symbol, isDartConstant: true));
     return symbol;
   });
 
@@ -224,13 +224,13 @@ final class _Words(int bytes) {
 
   LirStatic build(
     String name, {
-    bool writable = false,
+    bool isDartConstant = false,
     bool isolated = false,
   }) => LirStatic(
     name,
     data.buffer.asUint8List(),
     references: references,
-    writable: writable,
+    isDartConstant: isDartConstant,
     isolated: isolated,
   );
 }

@@ -4,7 +4,7 @@ import 'package:dartc_compiler/emit.dart';
 
 import 'bytes.dart';
 
-/// Parts one after the other, each aligned to 16, with the offset of each.
+/// Parts one after the other, with the offset of each.
 typedef Packed = ({Uint8List bytes, Map<String, int> offsets});
 
 Packed packParts(Map<String, Uint8List> parts) {
@@ -18,10 +18,25 @@ Packed packParts(Map<String, Uint8List> parts) {
 }
 
 /// The objects of [code] that are writable, or those that are not.
-Packed packObjects(EmittedCode code, {required bool writable}) => packParts({
-  for (final MapEntry(key: name, value: object) in code.objects.entries)
-    if (object.writable == writable) name: object.bytes,
-});
+Packed packObjects(
+  EmittedCode code, {
+  required bool writable,
+  bool packDartConstants = false,
+}) {
+  final out = ByteWriter(.little), offsets = <String, int>{};
+  var nextObject = 0;
+  for (final MapEntry(key: name, value: object) in code.objects.entries) {
+    if (object.writable != writable) continue;
+    if (out.length < nextObject) out.zeros(nextObject - out.length);
+    final compact = packDartConstants && object.packDartConstant;
+    out.align(compact ? 8 : 16);
+    offsets[name] = out.length;
+    // Consecutive Dart objects keep distinct address-based identity hashes.
+    nextObject = compact ? out.length + 16 : 0;
+    out.bytes(object.bytes);
+  }
+  return (bytes: out.finish(), offsets: offsets);
+}
 
 /// The initialized prefix of the last load segment. ELF stores relocation
 /// addends in RELA. Mach-O reads the links for its chained fixups from the file.
