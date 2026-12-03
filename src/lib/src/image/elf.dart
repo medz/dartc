@@ -320,7 +320,8 @@ final class _ElfImage(
         ..bytes(table.$1);
     });
     out.align(8);
-    _writeSections(out, sectionNames, parts);
+    _writeLoadedSections(out, sectionNames);
+    _writeUnloadedSections(out, sectionNames, parts);
     return out.finish();
   }
 
@@ -367,11 +368,7 @@ final class _ElfImage(
     );
   }
 
-  void _writeSections(
-    ByteWriter out,
-    ElfNames names,
-    Map<String, ElfPart> unloaded,
-  ) {
+  void _writeLoadedSections(ByteWriter out, ElfNames names) {
     const program = 1, strings = 3, relocations = 4, hash = 5, dynamic = 6;
     const note = 7, noBits = 8;
     const symbols = 11, write = 1, allocate = 2, execute = 4;
@@ -447,7 +444,6 @@ final class _ElfImage(
         ElfPart(end.end, end.addressEnd, data.bytes.length - end.bytes),
       );
     }
-    _writeUnloadedSections(out, names, unloaded);
   }
 
   /// The sections that only tools read: symbols and names.

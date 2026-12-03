@@ -19,6 +19,18 @@ const errors = {
   'alloc': 'Cannot allocate memory to restore dartc constants.',
 };
 List<int> str(String s) => [...utf8.encode(s), 0];
+
+List<int> _shaConstants(Architecture? cpu) => leWords([
+  ...k,
+  if (cpu != null) ...iv,
+  if (cpu == Architecture.x64) ...[
+    0x00010203,
+    0x04050607,
+    0x08090a0b,
+    0x0c0d0e0f,
+  ],
+]);
+
 LirFunction gateway(String original) {
   final start = LirBlock(rawCall.parameters),
       go = LirBlock(),
@@ -91,19 +103,7 @@ LirModule boot({
       LirData('.auto.dlInfo', List.filled(32, 0), writable: true),
       LirData('.auto.rawSuffix', str(suffix)),
       LirData('.auto.fileMode', str('rb')),
-      LirData(
-        '.auto.shaK',
-        leWords([
-          ...k,
-          if (shaCpu != null) ...iv,
-          if (shaCpu == Architecture.x64) ...[
-            0x00010203,
-            0x04050607,
-            0x08090a0b,
-            0x0c0d0e0f,
-          ],
-        ]),
-      ),
+      LirData('.auto.shaK', _shaConstants(shaCpu)),
       LirData('.auto.packedDigest', digestWords(packedDigest)),
       LirData(
         '.auto.once',

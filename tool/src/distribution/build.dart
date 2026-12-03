@@ -195,16 +195,14 @@ Future<void> writePagedCommands(
         image,
       );
     }
-    final ordered = {
-      for (final (i, n) in layout.methods.functions.keys.indexed) n: i,
-    };
-    final calls = {
-      for (final r in visits.take(visits.length - 1))
-        for (final i in r) ordered[names[i]]!,
-    };
     final hot = target == host
         ? firstPages.pages
-        : projectStartupPages(image, layout.methods, calls, firstPages);
+        : projectStartupPages(
+            image,
+            layout.methods,
+            _shortCalls(layout.methods, names, visits),
+            firstPages,
+          );
     final wire = await encodePages(
       image,
       hot,
@@ -224,6 +222,20 @@ Future<void> writePagedCommands(
     );
     await _writeCommand(bytes, target, downloads);
   }
+}
+
+Set<int> _shortCalls(
+  HostCode methods,
+  List<String> names,
+  List<List<int>> visits,
+) {
+  final ordered = {
+    for (final (i, name) in methods.functions.keys.indexed) name: i,
+  };
+  return {
+    for (final run in visits.take(visits.length - 1))
+      for (final ordinal in run) ordered[names[ordinal]]!,
+  };
 }
 
 Set<String> _firstAccessOrder(List<String> names, List<List<int>> visits) {

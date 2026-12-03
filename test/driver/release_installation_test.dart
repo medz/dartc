@@ -109,28 +109,100 @@ void _checkDigest(File file, String symbol) {
   }
 }
 
-void main() {
-  test('Linux uses the host LZMA2 decoder for a cross install', () {
-    final host = InstallHost(null);
-    addTearDown(host.close);
-    bool provides(DynamicLibrary library) =>
-        library.providesSymbol('lzma_raw_buffer_decode') &&
-        library.providesSymbol('lzma_properties_decode') &&
-        library.providesSymbol('lzma_filters_free');
-    var available = provides(DynamicLibrary.process());
-    if (!available &&
-        (Abi.current() == Abi.linuxArm64 || Abi.current() == Abi.linuxX64)) {
-      try {
-        final library = DynamicLibrary.open('liblzma.so.5');
-        available = provides(library);
-        library.close();
-      } on ArgumentError {
-        // Hosts without liblzma use the Dart decoder.
-      }
+void _checkLinuxDecoder() {
+  final host = InstallHost(null);
+  addTearDown(host.close);
+  bool provides(DynamicLibrary library) =>
+      library.providesSymbol('lzma_raw_buffer_decode') &&
+      library.providesSymbol('lzma_properties_decode') &&
+      library.providesSymbol('lzma_filters_free');
+  var available = provides(DynamicLibrary.process());
+  if (!available &&
+      (Abi.current() == Abi.linuxArm64 || Abi.current() == Abi.linuxX64)) {
+    try {
+      final library = DynamicLibrary.open('liblzma.so.5');
+      available = provides(library);
+      library.close();
+    } on ArgumentError {
+      // Hosts without liblzma use the Dart decoder.
     }
-    expect(host.decode == lzDecode, !(sizeOf<IntPtr>() == 8 && available));
-  }, testOn: 'linux');
+  }
+  expect(host.decode == lzDecode, !(sizeOf<IntPtr>() == 8 && available));
+}
 
+Future<void> _checkInstallation(
+  Target target,
+  Directory work,
+  String decoder,
+) async {
+  final native = _program(target);
+  final resources = CompilerResource.pack([
+    ShareableImage(target, native, Uint8List(0)),
+  ], MethodBodies(Uint8List(0), []));
+  final raw = ResourceWire.raw(resources.pool);
+  // The writable zero pages intentionally extend beyond the file-backed
+  // data region. They are allocated by the loader on both Mach-O and ELF.
+  final encoded = BytesBuilder();
+  for (var i = 0; i < 3; i++) {
+    final at = raw.bytes.length * i ~/ 3;
+    final end = raw.bytes.length * (i + 1) ~/ 3;
+    final chunk = _stored(Uint8List.sublistView(raw.bytes, at, end));
+    encoded.add(Uint8List.sublistView(chunk, 0, chunk.length - 1));
+  }
+  encoded.addByte(0);
+  final packed = ResourceWire.packed(encoded.takeBytes(), raw);
+  final machine = await compileResourceDecoder(
+    target,
+    await packagedSdk(target),
+    decoder,
+    work,
+  );
+  final core = ReleaseImage(
+    resources,
+    raw,
+    packed,
+  ).sharedLibrary(native, target, machine);
+  if (target == hostTarget && target.system == OperatingSystem.linux) {
+    final library = File.fromUri(work.uri.resolve('libdartc.so'))
+      ..writeAsBytesSync(core);
+    _checkDigest(library, 'dartc_install_verify');
+  }
+  final reference = target.system == OperatingSystem.macos
+      ? linkMachoLibrary(
+          native,
+          name: '@rpath/libdartc.dylib',
+          identifier: 'libdartc.dylib',
+        )
+      : linkElfLibrary(native, name: 'libdartc.so');
+  final recipe = installationRecipe(
+    target,
+    native,
+    resources.hosts[target]!,
+    rawLibrary: core,
+    linkedLibrary: reference,
+  );
+  final install = InstallHost(null);
+  final restored = await withPool(packed.bytes, install, () => recipe, (
+    pool,
+    plan,
+  ) {
+    final result = prelink(core, pool, plan, verifies: install.verifies);
+    plan[5] ^= 1;
+    expect(
+      () => prelink(core, pool, plan, verifies: install.verifies),
+      throwsFormatException,
+    );
+    return result;
+  });
+  expect(restored, orderedEquals(reference), reason: target.label);
+}
+
+void main() {
+  test(
+    'Linux uses the host LZMA2 decoder for a cross install',
+    _checkLinuxDecoder,
+    testOn: 'linux',
+  );
   test(
     'installation reproduces the signed and relocated library on each host',
     () async {
@@ -139,66 +211,7 @@ void main() {
       if (hostTarget == Target.macosArm64) _checkArmDigest(work);
       final decoder = await File('hook/src/lzma2.dart').readAsString();
       for (final target in Target.values) {
-        final native = _program(target);
-        final resources = CompilerResource.pack([
-          ShareableImage(target, native, Uint8List(0)),
-        ], MethodBodies(Uint8List(0), []));
-        final raw = ResourceWire.raw(resources.pool);
-        // The writable zero pages intentionally extend beyond the file-backed
-        // data region. They are allocated by the loader on both Mach-O and ELF.
-        final encoded = BytesBuilder();
-        for (var i = 0; i < 3; i++) {
-          final at = raw.bytes.length * i ~/ 3;
-          final end = raw.bytes.length * (i + 1) ~/ 3;
-          final chunk = _stored(Uint8List.sublistView(raw.bytes, at, end));
-          encoded.add(Uint8List.sublistView(chunk, 0, chunk.length - 1));
-        }
-        encoded.addByte(0);
-        final packed = ResourceWire.packed(encoded.takeBytes(), raw);
-        final machine = await compileResourceDecoder(
-          target,
-          await packagedSdk(target),
-          decoder,
-          work,
-        );
-        final core = ReleaseImage(
-          resources,
-          raw,
-          packed,
-        ).sharedLibrary(native, target, machine);
-        if (target == hostTarget && target.system == OperatingSystem.linux) {
-          final library = File.fromUri(work.uri.resolve('libdartc.so'))
-            ..writeAsBytesSync(core);
-          _checkDigest(library, 'dartc_install_verify');
-        }
-        final reference = target.system == OperatingSystem.macos
-            ? linkMachoLibrary(
-                native,
-                name: '@rpath/libdartc.dylib',
-                identifier: 'libdartc.dylib',
-              )
-            : linkElfLibrary(native, name: 'libdartc.so');
-        final recipe = installationRecipe(
-          target,
-          native,
-          resources.hosts[target]!,
-          rawLibrary: core,
-          linkedLibrary: reference,
-        );
-        final install = InstallHost(null);
-        final restored = await withPool(packed.bytes, install, () => recipe, (
-          pool,
-          plan,
-        ) {
-          final result = prelink(core, pool, plan, verifies: install.verifies);
-          plan[5] ^= 1;
-          expect(
-            () => prelink(core, pool, plan, verifies: install.verifies),
-            throwsFormatException,
-          );
-          return result;
-        });
-        expect(restored, orderedEquals(reference), reason: target.label);
+        await _checkInstallation(target, work, decoder);
       }
     },
     timeout: const Timeout(Duration(minutes: 2)),
