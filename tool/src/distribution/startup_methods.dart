@@ -3,9 +3,9 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dartc_compiler/driver.dart';
-import 'package:dartc_compiler/emit.dart';
 import 'package:dartc_compiler/lir.dart';
 import 'package:dartc_compiler/native.dart';
+import 'package:dartc_compiler/source.dart';
 
 import '../compact/archive.dart';
 import '../compact/compiler.dart';
@@ -14,14 +14,15 @@ import 'startup_runs.dart';
 
 typedef StartupMethod = ({String member, String exact, int occurrence});
 
-/// Cold methods in the order each training process entered them.
+/// Each training process supplies all entered methods and its cold ordinals.
 final class StartupMethods(
   final List<String> names,
   final List<List<int>> workloads,
   final List<List<StartupMethod>> identities,
+  final List<List<String>> enteredNames,
 );
 
-List<StartupMethod> _identities(CompactCompiler compiler, HostCode methods) {
+Map<String, StartupMethod> _identities(CompactCompiler compiler) {
   final layout = compiler.layout.functions;
   final byName = <String, StartupMethod>{}, counts = <String, int>{};
   for (final (i, f) in compiler.module.functions.indexed) {
@@ -36,33 +37,51 @@ List<StartupMethod> _identities(CompactCompiler compiler, HostCode methods) {
       occurrence: occurrence,
     );
   }
-  return [for (final name in methods.functions.keys) byName[name]!];
+  return byName;
 }
 
 /// Takes turns between workloads so a long compilation cannot displace the
 /// first accesses of shorter requests in the file layout.
 Future<StartupMethods> trainStartupMethods(
-  EmittedCode native,
   CompactCompiler compiler,
   HostCode methods,
+  CompactArchive archive,
+  SdkSources sdk,
   Target target,
   Directory work,
 ) async {
-  final names = methods.functions.keys.toList(),
-      keys = _identities(compiler, methods);
-  final entry = compiler.bindings['coldExecuteEntry']!;
-  final sig = compiler.module.functions
-      .singleWhere((f) => f.name == entry)
-      .signature;
+  final names = methods.functions.keys.toList();
+  final cold = {for (final (i, name) in names.indexed) name: i};
+  final functions = compiler.module.functions;
+  final keys = _identities(compiler);
   final exe = File.fromUri(work.uri.resolve('startup-methods'));
   final trace = File.fromUri(work.uri.resolve('startup-methods.bin'));
-  final counted = _instrument(native, target, entry, sig, names.length, trace);
+  final module = _instrument(compiler, methods, target, trace);
+  final traced = CompactCompiler(
+    module,
+    compiler.members,
+    compiler.bindings,
+    compiler.standalone,
+  );
+  final counted = traced.emit(
+    archive,
+    methods,
+    archive.bodyPool(),
+    sdk,
+    target,
+  );
   writeOutput(
     linkProgram(counted, exe.path, CompileOptions(target: target)),
     exe.path,
     isExecutable: true,
   );
-  final workloads = await startupRuns(exe, trace, work);
+  final visits = await startupRuns(exe, trace, work);
+  final entered = [
+    for (final run in visits) [for (final id in run) functions[id].name],
+  ];
+  final workloads = [
+    for (final run in entered) [for (final n in run) ?cold[n]],
+  ];
   final order = <String>{};
   for (var i = 0; workloads.any((run) => i < run.length); i++) {
     for (final run in workloads) {
@@ -70,8 +89,8 @@ Future<StartupMethods> trainStartupMethods(
     }
   }
   return StartupMethods(order.toList(), workloads, [
-    for (final run in workloads) [for (final id in run) keys[id]],
-  ]);
+    for (final run in entered) [for (final n in run) keys[n]!],
+  ], entered);
 }
 
 /// A target can have different cold ordinals or a platform-specific body of
@@ -82,7 +101,9 @@ List<List<int>> startupMethodsFor(
   StartupMethods training,
 ) {
   final exact = <StartupMethod, int>{}, members = <String, List<int>>{};
-  for (final (i, key) in _identities(compiler, methods).indexed) {
+  final keys = _identities(compiler), available = keys.values.toSet();
+  for (final (i, name) in methods.functions.keys.indexed) {
+    final key = keys[name]!;
     exact[key] = i;
     (members[key.member] ??= []).add(i);
   }
@@ -90,26 +111,25 @@ List<List<int>> startupMethodsFor(
     for (final run in training.identities)
       <int>{
         for (final key in run)
-          if (exact[key] case final id?) id else ...?members[key.member],
+          if (exact[key] case final id?)
+            id
+          else if (!available.contains(key))
+            ...?members[key.member],
       }.toList(),
   ];
 }
 
 const _seen = '.startup.seen',
     _path = '.startup.path',
-    _original = '.startup.original';
+    _record = '.startup.record',
+    _cold = '.startup.cold';
+final _note = LirSignature([word]);
 final _open = LirSignature([ptr, word], word),
     _write = LirSignature([word, ptr, word], word),
     _close = LirSignature([word], word);
 
-LirModule _methodTrace(
-  String name,
-  LirSignature sig,
-  Target target,
-  File trace,
-  int count,
-) {
-  final entry = LirBlock(sig.parameters),
+LirFunction _methodTrace(Target target) {
+  final entry = LirBlock(_note.parameters),
       record = LirBlock(),
       done = LirBlock(),
       error = LirBlock();
@@ -123,86 +143,87 @@ LirModule _methodTrace(
   // as seen while the low word is the exact four-byte entry in the trace.
   record.put(.i64, slot, record.op(.or, id, record.c(1 << 32)));
   final append = target.system == OperatingSystem.macos ? 8 : 0x400;
-  final fd = record.add(
-    Call('open', _open, [
-      record.add(SymbolAddress(_path)),
-      record.c(1 | append),
-    ]),
-  );
-  final n = record.add(Call('write', _write, [fd, slot, record.c(4)]));
-  record.add(Call('close', _close, [fd]));
+  LirValue call(
+    LirBlock b,
+    String name,
+    LirSignature signature,
+    List<LirValue> args,
+  ) => b.add(CallIndirect(b.add(SymbolAddress(name)), signature, args));
+  final fd = call(record, 'open', _open, [
+    record.add(SymbolAddress(_path)),
+    record.c(1 | append),
+  ]);
+  final n = call(record, 'write', _write, [fd, slot, record.c(4)]);
+  call(record, 'close', _close, [fd]);
   record.choose(record.add(Compare(.eq, n, record.c(4))), done, error);
-  error.add(Call('_exit', LirSignature([word]), [error.c(1)]));
+  call(error, '_exit', LirSignature([word]), [error.c(1)]);
   error.end(Unreachable());
-  done.end(Return(done.add(Call(_original, sig, entry.parameters))));
-  return LirModule(
-    functions: [
-      LirFunction(name, sig, [entry, record, done, error]),
-    ],
-    externals: [
-      LirExternal(_original, sig),
-      LirExternal('open', _open),
-      LirExternal('write', _write),
-      LirExternal('close', _close),
-      LirExternal('_exit', LirSignature([word])),
-    ],
-    data: [
-      LirData(_seen, Uint8List(count * 8), writable: true),
-      LirData(_path, [...utf8.encode(trace.absolute.path), 0]),
-    ],
-  );
+  done.end(Return());
+  return LirFunction(_record, _note, [entry, record, done, error]);
 }
 
-EmittedCode _instrument(
-  EmittedCode native,
+LirModule _instrument(
+  CompactCompiler compiler,
+  HostCode methods,
   Target target,
-  String name,
-  LirSignature sig,
-  int count,
   File trace,
 ) {
-  final probe = emitCode(
-    _methodTrace(name, sig, target, trace, count),
-    target: target,
-  );
-  final at = (native.text.length + 15) & -16;
-  // The collector must visit the original managed caller past this new frame.
-  final maps = [
-    ...native.stackMaps,
-    for (final s in probe.stackMaps) s.at(at + s.returnOffset),
-  ];
-  return EmittedCode(
-    Uint8List(at + probe.text.length)
-      ..setAll(0, native.text)
-      ..setAll(at, probe.text),
-    {
-      ...native.functions,
-      _original: native.functions[name]!,
-      name: at + probe.functions[name]!,
-    },
-    [
-      ...native.relocations,
-      for (final r in probe.relocations)
-        Relocation(at + r.offset, r.kind, r.symbol, r.addend),
+  final original = compiler.module, cold = methods.functions;
+  final index = {for (final (i, f) in original.functions.indexed) f.name: i};
+  final gate = compiler.bindings['coldExecuteEntry'];
+  LirFunction enter(LirFunction f) {
+    if (cold.containsKey(f.name)) return f;
+    final entry = LirBlock(f.signature.parameters);
+    entry.add(Call(_record, _note, [entry.c(index[f.name]!)]));
+    if (f.name == gate && cold.isNotEmpty) {
+      final id = entry.add(
+        Load(
+          .u32,
+          entry.add(SymbolAddress(_cold)),
+          index: entry.op(.shl, entry.parameters.first, entry.c(2)),
+        ),
+      );
+      entry.add(Call(_record, _note, [id]));
+    }
+    entry.go(f.entry, entry.parameters);
+    return LirFunction(
+      f.name,
+      f.signature,
+      [entry, ...f.blocks],
+      checksStack: f.checksStack,
+      isEntered: f.isEntered,
+      takesIsolate: f.takesIsolate,
+    );
+  }
+
+  final foreign = {for (final e in original.externals) e.name: e};
+  for (final (name, sig) in [
+    ('open', _open),
+    ('write', _write),
+    ('close', _close),
+    ('_exit', LirSignature([word])),
+  ]) {
+    foreign.putIfAbsent(name, () => LirExternal(name, sig));
+  }
+  return LirModule(
+    functions: [
+      for (final f in original.functions) enter(f),
+      _methodTrace(target),
     ],
-    objects: {...native.objects, _seen: probe.objects[_seen]!},
-    data: {
-      ...native.constants,
-      stackMapSymbol: encodeStackMaps(maps),
-      _path: probe.constants[_path]!,
-    },
-    tables: native.tables,
-    externals: {
-      ...native.externals,
-      ...probe.externals.where((s) => s != _original),
-    },
-    stackMaps: maps,
-    throwTargets: native.throwTargets,
-    exports: native.exports,
-    libraries: native.libraries,
-    weakExternals: native.weakExternals,
-    alignment: native.alignment,
-    architecture: native.architecture,
-    includesBuildId: native.includesBuildId,
+    externals: foreign.values,
+    data: [
+      ...original.data,
+      LirData(_seen, Uint8List(index.length * 8), writable: true),
+      LirData(_path, [...utf8.encode(trace.absolute.path), 0]),
+      LirData(
+        _cold,
+        Uint32List.fromList([for (final name in cold.keys) index[name]!]).buffer
+            .asUint8List(),
+      ),
+    ],
+    statics: original.statics,
+    tables: original.tables,
+    exports: original.exports,
+    entries: original.entries,
   );
 }

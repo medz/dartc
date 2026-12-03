@@ -18,6 +18,7 @@ import 'page_command.dart';
 import 'page_image.dart';
 import 'page_pack.dart';
 import 'startup_methods.dart';
+import 'startup_inlines.dart';
 import 'startup_pages.dart';
 import 'deliver.dart';
 import 'image_sections.dart';
@@ -151,17 +152,30 @@ Future<void> writePagedCommands(
   Directory downloads,
 ) async {
   late StartupMethods training;
+  late StartupInlines inlines;
   late StartupPages firstPages;
   for (final target in {host, ...Target.values}) {
     final archive = CompactArchive();
     final build = await _plan(entry, target, profiles, archive, command: true);
     final methods = build.methods, compiler = build.compiler;
     if (target == host) {
-      training = await _trainCommand(build, archive, work);
+      training = await trainStartupMethods(
+        compiler,
+        methods,
+        archive,
+        build.sdk,
+        target,
+        work,
+      );
+      inlines = StartupInlines(compiler, training.enteredNames);
     }
     final visits = target == host
         ? training.workloads
-        : startupMethodsFor(compiler, methods, training);
+        : inlines.project(
+            compiler,
+            methods,
+            startupMethodsFor(compiler, methods, training),
+          );
     final names = methods.functions.keys.toList();
     final layout = layoutCommand(
       compiler,
@@ -210,22 +224,6 @@ Future<void> writePagedCommands(
     );
     await _writeCommand(bytes, target, downloads);
   }
-}
-
-Future<StartupMethods> _trainCommand(
-  _Build build,
-  CompactArchive archive,
-  Directory work,
-) {
-  final _Build(:compiler, :methods, :target, :sdk) = build;
-  final original = compiler.emit(
-    archive,
-    methods,
-    archive.bodyPool(),
-    sdk,
-    target,
-  );
-  return trainStartupMethods(original, compiler, methods, target, work);
 }
 
 Set<String> _firstAccessOrder(List<String> names, List<List<int>> visits) {
