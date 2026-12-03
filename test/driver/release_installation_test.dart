@@ -10,6 +10,7 @@ import 'package:dartc_compiler/lir.dart' show textSymbol;
 import 'package:test/test.dart';
 
 import '../../hook/src/host.dart';
+import '../../hook/src/lzma2.dart';
 import '../../hook/src/memory.dart';
 import '../../hook/src/prelink.dart';
 import '../../hook/src/unpack.dart';
@@ -109,6 +110,27 @@ void _checkDigest(File file, String symbol) {
 }
 
 void main() {
+  test('Linux uses the host LZMA2 decoder for a cross install', () {
+    final host = InstallHost(null);
+    addTearDown(host.close);
+    bool provides(DynamicLibrary library) =>
+        library.providesSymbol('lzma_raw_buffer_decode') &&
+        library.providesSymbol('lzma_properties_decode') &&
+        library.providesSymbol('lzma_filters_free');
+    var available = provides(DynamicLibrary.process());
+    if (!available &&
+        (Abi.current() == Abi.linuxArm64 || Abi.current() == Abi.linuxX64)) {
+      try {
+        final library = DynamicLibrary.open('liblzma.so.5');
+        available = provides(library);
+        library.close();
+      } on ArgumentError {
+        // Hosts without liblzma use the Dart decoder.
+      }
+    }
+    expect(host.decode == lzDecode, !(sizeOf<IntPtr>() == 8 && available));
+  }, testOn: 'linux');
+
   test(
     'installation reproduces the signed and relocated library on each host',
     () async {

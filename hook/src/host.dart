@@ -38,8 +38,8 @@ typedef _Properties = Uint32 Function(
 typedef _FreeFilters = Void Function(Pointer<Uint8>, Pointer<Void>);
 typedef _Sha = Pointer<Uint8> Function(Pointer<Uint8>, Uint32, Pointer<Uint8>);
 
-/// Uses operations already present on the build host. A different target can
-/// still be installed by the Dart implementation on a host without a compiler.
+/// Uses the decoder in the build process, then liblzma on Linux ARM64 and x64.
+/// The packaged host library and the Dart implementation also work for cross builds.
 final class InstallHost(final String? libraryPath) {
   static String? libraryAt(Uri native) => switch (Abi.current()) {
     .macosArm64 => native.resolve('macos_arm64/libdartc.dylib').toFilePath(),
@@ -49,20 +49,39 @@ final class InstallHost(final String? libraryPath) {
   };
 
   static final _process = DynamicLibrary.process();
-  static final _hasDecoder =
-      sizeOf<IntPtr>() == 8 &&
-      _process.providesSymbol('lzma_raw_buffer_decode') &&
-      _process.providesSymbol('lzma_properties_decode') &&
-      _process.providesSymbol('lzma_filters_free');
-  static final _raw = _process.lookupFunction<_Raw, _RawDart>(
+  static bool _hasDecoder(DynamicLibrary library) =>
+      library.providesSymbol('lzma_raw_buffer_decode') &&
+      library.providesSymbol('lzma_properties_decode') &&
+      library.providesSymbol('lzma_filters_free');
+
+  DynamicLibrary? _openedLzma;
+  DynamicLibrary? _findDecoder() {
+    if (sizeOf<IntPtr>() != 8) return null;
+    if (_hasDecoder(_process)) return _process;
+    if (Abi.current() != Abi.linuxArm64 && Abi.current() != Abi.linuxX64) {
+      return null;
+    }
+    final DynamicLibrary library;
+    try {
+      library = DynamicLibrary.open('liblzma.so.5');
+    } on ArgumentError {
+      return null;
+    }
+    if (_hasDecoder(library)) return _openedLzma = library;
+    library.close();
+    return null;
+  }
+
+  late final _provider = _findDecoder();
+  late final _raw = _provider!.lookupFunction<_Raw, _RawDart>(
     'lzma_raw_buffer_decode',
   );
-  static final _properties = _process
+  late final _properties = _provider!
       .lookupFunction<
         _Properties,
         int Function(Pointer<Uint8>, Pointer<Void>, Pointer<Uint8>, int)
       >('lzma_properties_decode');
-  static final _freeFilters = _process
+  late final _freeFilters = _provider!
       .lookupFunction<
         _FreeFilters,
         void Function(Pointer<Uint8>, Pointer<Void>)
@@ -86,13 +105,13 @@ final class InstallHost(final String? libraryPath) {
     }
   }
 
-  late final Decoder decode = _hasDecoder
+  late final Decoder decode = _provider != null
       ? _systemDecode
       : _compiler('dartc_install_decode')
                 ?.lookupFunction<_Decode, Decoder>('dartc_install_decode') ??
             lzDecode;
 
-  static int _systemDecode(int src, int end, int dst, int limit, int work) {
+  int _systemDecode(int src, int end, int dst, int limit, int work) {
     final p = Pointer<Uint8>.fromAddress(work), filter = p.cast<Uint64>();
     // One LZMA2 filter and the end marker. liblzma owns its decoded options.
     filter[0] = 0x21;
@@ -161,5 +180,8 @@ final class InstallHost(final String? libraryPath) {
     }
   }
 
-  void close() => _opened?.close();
+  void close() {
+    _openedLzma?.close();
+    _opened?.close();
+  }
 }
