@@ -44,11 +44,12 @@ const _majorBytesLeft = 2408, _forceMajor = 2416, _stateBytes = 2424;
 
 const _arrays = 1;
 
-// A block: the next one swept, the size of its cells, its own size, its free
-// cells and their bytes, as long as they are not taken, and the next block of
-// the size not swept.
+// A block: the next in its list, the size of its cells, its own size, its
+// free cells and their bytes, and where cells that were never used begin.
+// While that tail is offered, its cursor is in the table for the size and
+// the block holds the end of its cells.
 const _next = 0, _cellBytes = 8, _blockBytes = 16;
-const _ownFree = 24, _freeBytes = 32, _nextPartial = 40, _firstCell = 48;
+const _ownFree = 24, _freeBytes = 32, _usedEnd = 40, _firstCell = 48;
 
 // Where arrays have their number of elements, and where those are.
 const _length = 16, _elements = 24;
@@ -157,12 +158,16 @@ void _fill(int address, int bytes, int value) {
 
 /// A zeroed cell of a size, or 0 if none is left. Only [bytes] of it are used.
 int _take(int size, int cell, int bytes) {
-  final unused = load64(size + _unused);
-  if (unused != load64(size + _unusedEnd)) {
+  var unused = load64(size + _unused), end = load64(size + _unusedEnd);
+  if (unused == end && load64(size + _free) == 0) {
+    _takePartial(size, cell);
+    unused = load64(size + _unused);
+    end = load64(size + _unusedEnd);
+  }
+  if (unused != end) {
     store64(size + _unused, unused + cell);
     return unused;
   }
-  if (load64(size + _free) == 0) _takePartial(size);
   final found = load64(size + _free);
   if (found == 0) return 0;
   store64(size + _free, load64(found + _nextFree));
@@ -170,18 +175,38 @@ int _take(int size, int cell, int bytes) {
   return found;
 }
 
-/// Sweeps blocks not swept since the last collection until one has free cells,
-/// and takes them, after all others of the size were used. A block where
-/// nothing was marked is given back, as new memory comes zeroed.
-void _takePartial(int size) {
-  while (load64(size + _free) == 0) {
+/// Sweeps blocks of this size until one can supply free or unused cells.
+/// A block with no surviving cells is given back to the system.
+/// New mappings come zeroed.
+void _takePartial(int size, int cell) {
+  while (true) {
     final block = load64(size + _partial);
     if (block == 0) return;
-    store64(size + _partial, load64(block + _nextPartial));
+    store64(size + _partial, load64(block + _next));
     if (!_isSwept(block)) continue;
-    store64(size + _free, load64(block + _ownFree));
-    _give(size, load64(block + _freeBytes));
+    final free = load64(block + _ownFree),
+        unused = load64(block + _usedEnd),
+        end = _cellsEnd(block, load64(block + _blockBytes), cell);
+    _give(size, load64(block + _freeBytes) + end - unused);
+    if (free == 0 && unused == end) continue;
+    store64(size + _free, free);
+    _offerUnused(block, size, unused, end);
+    return;
   }
+}
+
+int _cellsEnd(int block, int bytes, int cell) =>
+    block + _firstCell + (bytes - _firstCell) ~/ cell * cell;
+
+void _offerUnused(int block, int size, int unused, int end) {
+  store64(block + _usedEnd, end);
+  store64(size + _unused, unused);
+  store64(size + _unusedEnd, end);
+}
+
+int _usedCellsEnd(int block, int size) {
+  final end = load64(block + _usedEnd);
+  return end == load64(size + _unusedEnd) ? load64(size + _unused) : end;
 }
 
 /// Puts [block] on the list of those swept.
@@ -210,10 +235,9 @@ bool _addBlock(int size, int cell) {
   store64(block + _blockBytes, bytes);
   _link(block);
   final first = block + _firstCell;
-  final cells = isLarge ? cell : (bytes - _firstCell) ~/ cell * cell;
-  store64(size + _unused, first);
-  store64(size + _unusedEnd, first + cells);
-  _give(size, cells);
+  final end = isLarge ? first + cell : _cellsEnd(block, bytes, cell);
+  _offerUnused(block, size, first, end);
+  _give(size, end - first);
   // A large one is used up at once.
   if (isLarge) _give(size, 0);
   return true;
@@ -442,8 +466,8 @@ void _scanMarked() {
   var block = load64(heap + _blocks);
   while (block != 0) {
     final cell = load64(block + _cellBytes);
-    final end = block + load64(block + _blockBytes);
-    for (var at = block + _firstCell; at + cell <= end; at += cell) {
+    final end = _usedCellsEnd(block, heap + _sizeOf(cell) * 8);
+    for (var at = block + _firstCell; at < end; at += cell) {
       if (load32(at + flagsOffset) & _marked != 0) {
         _markFields(at);
         _scan();
@@ -461,20 +485,21 @@ void _scanMarked() {
 /// now, as it has one cell. Where collecting always, freed memory is filled
 /// with garbage now.
 int _sweepLater() {
-  // The tables of each size, but not the entries being drained, which go on.
-  _fill(heap + _free, drainingOffset - _free, 0);
   final mask = load64(heap + sweepMaskOffset);
   var link = heap + _blocks, large = 0;
   while (load64(link) != 0) {
     final block = load64(link), cell = load64(block + _cellBytes);
-    final first = block + _firstCell, flags = load32(first + flagsOffset);
     if (cell <= _largestCell) {
-      if (collectsAlways()) _spoil(block);
       final size = heap + _sizeOf(cell) * 8;
+      store64(block + _usedEnd, _usedCellsEnd(block, size));
+      if (collectsAlways()) _spoil(block);
       store64(link, load64(block + _next));
-      store64(block + _nextPartial, load64(size + _partial));
+      store64(block + _next, load64(size + _partial));
       store64(size + _partial, block);
-    } else if (flags & mask != 0) {
+      continue;
+    }
+    final first = block + _firstCell, flags = load32(first + flagsOffset);
+    if (flags & mask != 0) {
       store32(first + flagsOffset, flags & ~_marked);
       large += cell;
       link = block + _next;
@@ -483,6 +508,9 @@ int _sweepLater() {
       unmapMemory(block, load64(block + _blockBytes));
     }
   }
+  // Drop the offered cells once their blocks hold the unused cursors.
+  _fill(heap + _free, _partial - _free, 0);
+  _fill(heap + _given, drainingOffset - _given, 0);
   return load64(heap + _kept) + large;
 }
 
@@ -495,7 +523,7 @@ bool _finishSweeping() {
   for (var size = heap; size < heap + _given - _partial; size += 8) {
     while (load64(size + _partial) != 0) {
       final block = load64(size + _partial);
-      store64(size + _partial, load64(block + _nextPartial));
+      store64(size + _partial, load64(block + _next));
       if (!_isSwept(block)) isAny = true;
     }
   }
@@ -506,8 +534,8 @@ bool _finishSweeping() {
 void _spoil(int block) {
   final mask = load64(heap + sweepMaskOffset);
   final cell = load64(block + _cellBytes);
-  final end = block + load64(block + _blockBytes);
-  for (var at = block + _firstCell; at + cell <= end; at += cell) {
+  final end = load64(block + _usedEnd);
+  for (var at = block + _firstCell; at < end; at += cell) {
     final flags = load32(at + flagsOffset);
     if (flags & _allocated != 0 && flags & mask == 0) {
       _fill(at, cell, _garbage);
@@ -521,9 +549,9 @@ void _spoil(int block) {
 bool _isSwept(int block) {
   final mask = load64(heap + sweepMaskOffset);
   final cell = load64(block + _cellBytes);
-  final end = block + load64(block + _blockBytes);
+  final end = load64(block + _usedEnd);
   var free = 0, freeBytes = 0, isUsed = false;
-  for (var at = block + _firstCell; at + cell <= end; at += cell) {
+  for (var at = block + _firstCell; at < end; at += cell) {
     final flags = load32(at + flagsOffset);
     if (flags & mask != 0) {
       store32(at + flagsOffset, flags & ~_marked);
@@ -536,7 +564,7 @@ bool _isSwept(int block) {
     }
   }
   if (!isUsed) {
-    unmapMemory(block, end - block);
+    unmapMemory(block, load64(block + _blockBytes));
     return false;
   }
   store64(block + _ownFree, free);
