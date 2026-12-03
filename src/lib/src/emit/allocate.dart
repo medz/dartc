@@ -154,8 +154,9 @@ final class _Occupants() {
 /// One location for each value's whole life.
 final class Allocation(
   final Liveness liveness,
-  final Map<RegisterBank, RegisterSet> registers,
-) {
+  final Map<RegisterBank, RegisterSet> registers, [
+  final Set<LirValue> _nonHeap = const {},
+]) {
   final locations = <LirValue, Location>{};
 
   /// Where values in registers are on the stack, too.
@@ -276,7 +277,9 @@ final class Allocation(
     locations[interval.value] = InRegister(bank, register);
     // The collector looks for references only on the stack. It does not move
     // objects, so they are in registers as well.
-    if (interval.crossesCall && interval.value.type == .ref) {
+    if (interval.crossesCall &&
+        interval.value.type == .ref &&
+        !_nonHeap.contains(interval.value)) {
       homes[interval.value] = _firstSlot;
       spillCount++;
     }

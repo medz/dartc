@@ -9,6 +9,7 @@ import 'code.dart';
 import 'entry_layout.dart';
 import 'function.dart';
 import 'machine.dart';
+import 'roots.dart';
 import 'places.dart';
 import 'stack_maps.dart';
 import 'support.dart';
@@ -47,11 +48,12 @@ EmittedCode emitCode(
   final maps = <StackMap>[], targets = <ThrowTarget>[];
   final places = <(int, LirPlace)>[];
   final ranges = blockBytes == null ? null : <LirBlock, (int, int)>{};
+  final fixed = fixedRoots(module);
 
   for (final function in module.functions) {
     if (compact?.contains(function.name) ?? false) continue;
     functions[function.name] = machine.offset;
-    final emitter = FunctionEmitter(function, machine)..emit(ranges);
+    final emitter = FunctionEmitter(function, machine, fixed)..emit(ranges);
     maps.addAll(emitter.stackMaps);
     places.addAll(emitter.places);
     targets.addAll(emitter.throwTargets);
@@ -66,7 +68,8 @@ EmittedCode emitCode(
   final text = compact?.appendEntries(native, functions, target) ?? native;
   final data = {
     ..._constants(module),
-    if (_uses(module, stackMapSymbol)) stackMapSymbol: encodeStackMaps(maps),
+    if (_uses(module, stackMapSymbol))
+      stackMapSymbol: encodeStackMaps(maps, arm: target.architecture == .arm64),
     if (_uses(module, handlerSymbol))
       handlerSymbol: encodeThrowTargets(targets),
     if (_uses(module, placesSymbol))

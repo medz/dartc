@@ -110,6 +110,12 @@ final class Liveness(final LirFunction function, final Selection selection) {
   /// The values from earlier blocks that are used on paths from [block].
   Set<LirValue> liveIn(LirBlock block) => _liveIn[block]!;
 
+  /// References that have to survive at least one call.
+  Iterable<LirValue> get referencesAcrossCalls => [
+    for (final interval in intervals.values)
+      if (interval.crossesCall && interval.value.type == .ref) interval.value,
+  ];
+
   /// The values that exist before [call] and are used after it.
   Set<LirValue> liveAfter(LirCall call) => _liveAfter[call]!;
 

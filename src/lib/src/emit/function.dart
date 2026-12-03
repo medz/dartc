@@ -5,6 +5,7 @@ import 'frame_region.dart';
 import 'liveness.dart';
 import 'machine.dart';
 import 'moves.dart';
+import 'roots.dart';
 import 'selection.dart';
 import 'stack_maps.dart';
 import 'support.dart';
@@ -13,6 +14,7 @@ import 'support.dart';
 final class FunctionEmitter(
   final LirFunction function,
   final Machine _machine,
+  final Set<String> _fixedRoots,
 ) {
   final _labels = <LirBlock, CodeLabel>{};
   late final _registers = _machine.registers;
@@ -25,7 +27,12 @@ final class FunctionEmitter(
   final List<ThrowTarget> throwTargets = [];
   late final _selection = Selection(function, _machine);
   late final _liveness = Liveness(function, _selection);
-  late final _allocation = Allocation(_liveness, _registers.values);
+  late final _nonHeap = nonHeapRoots(
+    function,
+    _liveness.referencesAcrossCalls,
+    _fixedRoots,
+  );
+  late final _allocation = Allocation(_liveness, _registers.values, _nonHeap);
   late final int _outgoing = _outgoingWords();
   late final List<InRegister> _saved = _savedRegisters();
 
@@ -343,7 +350,7 @@ final class FunctionEmitter(
   /// Where references alive across [call] are, from the frame address.
   List<int> _references(LirCall call) => [
     for (final value in _liveness.liveAfter(call))
-      if (value.type == .ref)
+      if (value.type == .ref && !_nonHeap.contains(value))
         if (_allocation.homes[value] ?? _place(value) case OnStack(
           :final index,
         ))

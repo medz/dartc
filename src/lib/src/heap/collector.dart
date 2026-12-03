@@ -330,6 +330,12 @@ void _markStack() {
 void _markFrame(int frame, int record) {
   final first = load32(record), count = first & 0x7fff;
   if (first & 0x8000 != 0) {
+    if (first >> 16 != 0) {
+      for (var i = 0; i < count; i++) {
+        _mark(load64(frame - load8(record + 2 + i) * 8));
+      }
+      return;
+    }
     for (var i = 1; i <= count; i++) {
       _mark(load64(frame + load32Signed(record + i * 4) * 8));
     }

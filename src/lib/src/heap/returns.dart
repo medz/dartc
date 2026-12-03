@@ -22,17 +22,19 @@ int findReturn(int table, int offset) {
 /// Where the record is for the call returning to [offset] in the stack maps
 /// [table], or 0 if it has none. The compiler tells how they are encoded.
 int findStackMap(int table, int offset) {
-  final pages = load32(table), page = offset >> 8;
+  final header = load32(table), scale = header & 3;
+  final pageBits = 8 + (header >> 2 & 1);
+  final site = offset << scale, page = offset >> pageBits, pages = header >> 3;
   if (offset < 0 || page >= pages) return 0;
   final starts = table + 4, index = starts + (pages + 1) * 4;
-  var at = index + load32(starts + page * 4), pc = page << 8;
+  var at = index + load32(starts + page * 4), pc = page << (pageBits + scale);
   final end = index + load32(starts + (page + 1) * 4);
   while (at < end) {
-    final head = load8(at++), delta = head & 63, width = head >> 6;
-    pc += delta == 63 ? load8(at++) : delta;
-    if (pc > offset) return 0;
+    final head = load8(at++), delta = head & 252, width = head & 3;
+    pc += delta == 252 ? load8(at++) << 2 : delta;
+    if (pc > site) return 0;
     final bytes = width == 3 ? 4 : width;
-    if (pc == offset) {
+    if (pc == site) {
       final length = load32(starts + pages * 4);
       final records = index + ((length + 3) & ~3);
       final word = bytes == 0 ? 0 : load32(at) & ((1 << (8 * bytes)) - 1);

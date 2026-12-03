@@ -35,8 +35,8 @@ Set<LirValue> _liveAfter(LirFunction function, LirCall call) =>
     livenessOf(function).liveAfter(call);
 
 /// Checks that the runtime finds [maps], and nothing between them.
-void _expectFound(List<StackMap> maps) {
-  final memory = SimulatedMachine(), data = encodeStackMaps(maps);
+void _expectFound(List<StackMap> maps, {bool arm = false}) {
+  final memory = SimulatedMachine(), data = encodeStackMaps(maps, arm: arm);
   machine = memory;
   final table = memory.mapMemory(data.length);
   final words = ByteData.sublistView(data);
@@ -58,6 +58,9 @@ void _expectFound(List<StackMap> maps) {
 
 List<int> _offsetsAt(SimulatedMachine memory, int record) {
   final first = memory.load32(record), count = first & 0x7fff;
+  if (first & 0x8000 != 0 && first >> 16 != 0) {
+    return [for (var i = 0; i < count; i++) -8 * memory.load8(record + 2 + i)];
+  }
   int half(int i) =>
       (memory.load32(record + (i >> 1) * 4) >> (i & 1) * 16 & 0xffff).toSigned(
         16,
@@ -222,6 +225,68 @@ void main() {
     expect(code.data, isEmpty);
   });
 
+  test('only static objects that can reach writable storage need roots', () {
+    final noArgs = LirSignature([]);
+    final fixed = function('fixed', [], .ref, (block, _) {
+      final value = block.add(StaticObject('immutable'));
+      block.add(Call('callee', noArgs, []));
+      return value;
+    });
+    final shared = function('shared', [], .ref, (block, _) {
+      final value = block.add(StaticObject('alias'));
+      block.add(Call('callee', noArgs, []));
+      return value;
+    });
+    final module = LirModule(
+      functions: [fixed, shared, function('callee', [], null, (_, _) => null)],
+      statics: [
+        LirStatic('immutable', List.filled(8, 0)),
+        LirStatic('alias', List.filled(8, 0), references: {0: 'mutable'}),
+        LirStatic('mutable', List.filled(8, 0), writable: true),
+      ],
+    );
+    final [a, b] = emitCode(module).stackMaps;
+    expect(a.offsets, isEmpty);
+    expect(b.offsets, hasLength(1));
+  });
+
+  test('an edge keeps a phi rooted if any input may refer to the heap', () {
+    final signature = LirSignature([]);
+    final result = LirSignature([.i64, .ref], .ref);
+    LirFunction merge(String name, {required bool mayPointToHeap}) {
+      final entry = LirBlock(result.parameters);
+      final tagged = LirBlock(), empty = LirBlock(), join = LirBlock([.ref]);
+      entry.end(
+        Branch(entry.parameters.first, LirEdge(tagged), LirEdge(empty)),
+      );
+      final bits = tagged.add(ConstInt(3));
+      final value = tagged.add(Convert(.intToRef, bits));
+      tagged.end(Jump(LirEdge(join, [value])));
+      empty.end(
+        Jump(
+          LirEdge(join, [
+            mayPointToHeap ? entry.parameters.last : empty.add(ConstNull()),
+          ]),
+        ),
+      );
+      join
+        ..add(Call('callee', signature, []))
+        ..end(Return(join.parameters.single));
+      return LirFunction(name, result, [entry, tagged, empty, join]);
+    }
+
+    final module = LirModule(
+      functions: [
+        merge('constant', mayPointToHeap: false),
+        merge('mixed', mayPointToHeap: true),
+        function('callee', [], null, (_, _) => null),
+      ],
+    );
+    final [constant, mixed] = emitCode(module).stackMaps;
+    expect(constant.offsets, isEmpty);
+    expect(mixed.offsets, hasLength(1));
+  });
+
   test('each call lists the stack words of its live references', () {
     final module = _module([.ref, .ref, .i64], (block, p) {
       final first = block.add(Call('g', _pair, [p[0], p[1]]));
@@ -326,10 +391,21 @@ void main() {
       StackMap(104, [-16, -40]),
     ];
     // Three header words, seven index bytes padded to eight, two root records.
-    expect(encodeStackMaps(maps), hasLength(12 + 8 + 12));
+    expect(encodeStackMaps(maps), hasLength(12 + 8 + 8));
     expect(encodeStackMaps([]), hasLength(8));
     _expectFound(maps);
     _expectFound([]);
+  });
+
+  test('ARM64 returns are found at page and delta boundaries', () {
+    _expectFound([
+      StackMap(0, []),
+      StackMap(252, [-8, -40]),
+      StackMap(508, [-2040, -16]),
+      StackMap(512, [-2048]),
+      StackMap(764, []),
+      StackMap(1024, [-262152, 8]),
+    ], arm: true);
   });
 
   test('random tables can be searched', () {
@@ -380,7 +456,10 @@ void main() {
       ),
     );
     expect(code.functions[textSymbol], 0);
-    expect(code.data[stackMapSymbol], encodeStackMaps(code.stackMaps));
+    expect(
+      code.data[stackMapSymbol],
+      encodeStackMaps(code.stackMaps, arm: true),
+    );
     // Programs without a collector do not carry them.
     expect(emitCode(_module([.ref], (_, p) => p[0])).data, isEmpty);
   });

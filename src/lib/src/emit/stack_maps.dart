@@ -36,29 +36,31 @@ Uint8List encodeThrowTargets(List<ThrowTarget> targets) {
 
 /// Encodes [maps], which are sorted, for the runtime to search.
 ///
-/// A word for the number of 256-byte code pages is followed by the byte
-/// offset of each page in the index and one past its end. Each call gives
-/// the distance from the previous call (from the page start for its first).
-/// The low six bits hold the distance, or 63 if it follows as a whole byte.
-/// The high two bits give the width of the record's word offset: 0 (the
-/// empty record), 1, 2 or 4 bytes, least significant first.
+/// The header gives the page count, page size and PC scale. After the header
+/// is the byte offset for each page and one past the end. The low two bits of
+/// an index byte give the width of its record's word offset: 0 (the empty
+/// record), 1, 2 or 4 bytes. The other bits give the scaled PC distance,
+/// or 252 if the next byte holds the distance in units of four.
 ///
-/// After padding to four bytes come the shared root records. Each holds a
-/// count and that many signed frame offsets in units of eight bytes. They
-/// take 16 bits each, or a word each when the count's high bit is set.
-Uint8List encodeStackMaps(List<StackMap> maps) {
+/// The aligned records start with the root count. A clear high bit in the
+/// count selects signed 16-bit stack word offsets. If set, offsets are either
+/// one-byte distances below the frame (in the same word as the count) or
+/// signed 32-bit offsets in the following words.
+Uint8List encodeStackMaps(List<StackMap> maps, {bool arm = false}) {
+  final scale = arm ? 0 : 2;
+  final pageBits = arm ? 9 : 8;
   final starts = <int>[],
       index = <int>[],
       records = <int>[if (maps.isNotEmpty) 0];
   final places = <String, int>{};
   var previous = 0;
   for (final StackMap(:returnOffset, :offsets) in maps) {
-    final page = returnOffset >> 8;
+    final site = returnOffset << scale, page = returnOffset >> pageBits;
     if (page >= starts.length) {
       while (starts.length <= page) {
         starts.add(index.length);
       }
-      previous = page << 8;
+      previous = page << (pageBits + scale);
     }
     final at = offsets.isEmpty
         ? 0
@@ -73,15 +75,19 @@ Uint8List encodeStackMaps(List<StackMap> maps) {
       < 65536 => 2,
       _ => 3,
     };
-    final delta = returnOffset - previous;
-    index.add(width << 6 | (delta < 63 ? delta : 63));
-    if (delta >= 63) index.add(delta);
+    final delta = site - previous;
+    index.add((delta < 252 ? delta : 252) | width);
+    if (delta >= 252) index.add(delta >> 2);
     for (var i = 0; i < (width == 3 ? 4 : width); i++) {
       index.add(at >> (8 * i) & 0xff);
     }
-    previous = returnOffset;
+    previous = site;
   }
-  final header = [starts.length, ...starts, index.length];
+  final header = [
+    starts.length << 3 | (pageBits - 8) << 2 | scale,
+    ...starts,
+    index.length,
+  ];
   final recordStart = (header.length * 4 + index.length + 3) & ~3;
   final data = ByteData(recordStart + records.length * 4);
   for (final (i, word) in header.indexed) {
@@ -100,6 +106,20 @@ List<int> _recordOf(List<int> offsets) {
   // The count has 15 bits.
   if (words.length >= 0x8000) {
     throw EmitUnsupported(stackMapSymbol, 'so many values in a call');
+  }
+  if (words.every((word) => word >= -255 && word < 0)) {
+    final bytes = [
+      words.length & 0xff,
+      0x80 | words.length >> 8,
+      for (final word in words) -word,
+      0,
+      0,
+      0,
+    ];
+    return [
+      for (var i = 0; i + 3 < bytes.length; i += 4)
+        bytes[i] | bytes[i + 1] << 8 | bytes[i + 2] << 16 | bytes[i + 3] << 24,
+    ];
   }
   final isShort = words.every((word) => word >= -0x8000 && word < 0x8000);
   if (!isShort) return [0x8000 | words.length, ...words];
