@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:dartc_compiler/emit.dart';
 
 import 'bytes.dart';
+import 'elf_base_fixups.dart';
 import 'elf_headers.dart';
 import 'elf_layout.dart';
 import 'elf_machine.dart';
@@ -55,9 +56,53 @@ final class _ElfImage(
     for (final (i, name) in _imported.indexed) name: i + 1,
   };
   late final _exported = code.exports.keys.toList();
-  late final _references = [
-    for (final object in code.objects.values) ...object.references.keys,
-  ].length;
+  late final _fixups = [
+    for (final MapEntry(key: name, value: object) in code.objects.entries)
+      for (final MapEntry(key: word, value: target)
+          in object.references.entries)
+        (
+          writable: object.writable,
+          offset: (object.writable ? data : constObjects).offsets[name]! + word,
+          target: target,
+          addend: object.addends[word] ?? 0,
+        ),
+  ];
+  ElfBaseFixups? _packRelativeFixups(int imageEnd) {
+    if (entry != linuxEntrySymbol) return null;
+    return ElfBaseFixups.pack(
+      _fixups,
+      imports: _importNumbers,
+      backedBytes: backedBytes,
+      // Only addends that fit even in the larger RELA image go in the table.
+      addendLimit: 0xffffffff - imageEnd,
+      stubBytes: machine.resolverBytes,
+      alignment: code.alignment,
+    );
+  }
+
+  late final ({ElfLayout layout, ElfBaseFixups? packed}) _image = () {
+    final fallback = _layout(null);
+    final packed = _packRelativeFixups(
+      fallback.data.address + data.bytes.length,
+    );
+    if (packed == null) {
+      return (layout: fallback, packed: null);
+    }
+    final proposed = _layout(
+      packed,
+      pageResidues: machine == ElfMachine.x64 ? fallback : null,
+    );
+    // The resolver uses signed RIP displacements or ADRP. All its addresses
+    // lie between the image base and the end of the file-backed load segments.
+    if (proposed.data.addressEnd >= machine.resolverReach ||
+        proposed.data.end >= fallback.data.end) {
+      return (layout: fallback, packed: null);
+    }
+    return (layout: proposed, packed: packed);
+  }();
+
+  ElfLayout get layout => _image.layout;
+  ElfBaseFixups? get _packed => _image.packed;
 
   /// The sections that the file tells about, in order.
   late final _sections = [
@@ -136,26 +181,37 @@ final class _ElfImage(
             ..bytes(code.buildId))
           .finish();
 
-  late final layout = ElfLayout(
-    pageBytes: machine.pageBytes,
-    alignment: code.alignment,
-    stubBytes: machine.stubBytes,
-    headerBytes: ElfHeaders.fileBytes + _segmentCount * ElfHeaders.segmentBytes,
-    tables: {
-      if (entry != null) 'interp': _interpreter.length,
-      'note': _note.length,
-      'hash': hash.length,
-      'dynsym': (_imported.length + _exported.length + 1) * elfSymbolBytes,
-      'dynstr': _nameBytes.length,
-      'rela': (_imported.length + _references) * ElfHeaders.relocationBytes,
-    },
-    constantBytes: constants.bytes.length,
-    codeBytes: code.text.length,
-    importCount: _imported.length,
-    dynamicBytes: _dynamicEntries(null).length * 16,
-    constObjectBytes: constObjects.bytes.length,
-    dataBytes: backedBytes,
-  );
+  ElfLayout _layout(ElfBaseFixups? packed, {ElfLayout? pageResidues}) {
+    final packedCount = packed?.sites.length ?? 0;
+    return ElfLayout(
+      pageBytes: machine.pageBytes,
+      alignment: code.alignment,
+      stubBytes: machine.stubBytes,
+      headerBytes:
+          ElfHeaders.fileBytes + _segmentCount * ElfHeaders.segmentBytes,
+      tables: {
+        if (entry != null) 'interp': _interpreter.length,
+        'note': _note.length,
+        'hash': hash.length,
+        'dynsym': (_imported.length + _exported.length + 1) * elfSymbolBytes,
+        'dynstr': _nameBytes.length,
+        'rela':
+            (_imported.length +
+                _fixups.length -
+                packedCount +
+                (packedCount == 0 ? 0 : 1)) *
+            ElfHeaders.relocationBytes,
+      },
+      constantBytes: constants.bytes.length + (packed?.tapeBytes ?? 0),
+      codeBytes: code.text.length,
+      importCount: _imported.length,
+      fixupBytes: packed == null ? 0 : machine.resolverBytes,
+      dynamicBytes: _dynamicEntries(null).length * 16,
+      constObjectBytes: constObjects.bytes.length,
+      dataBytes: backedBytes,
+      pageResidues: pageResidues,
+    );
+  }
 
   bool get _hasData => data.bytes.isNotEmpty;
 
@@ -220,19 +276,42 @@ final class _ElfImage(
     for (var i = 0; i < _imported.length; i++) {
       add(layout['slots'].address + i * 8, machine.slotRelocation, i + 1, 0);
     }
-    code.objects.forEach((name, object) {
-      object.references.forEach((word, target) {
-        final at = addresses[name]! + word, within = object.addends[word] ?? 0;
-        if (_importNumbers[target] case final number?) {
-          add(at, machine.absoluteRelocation, number, within);
-        } else {
-          final base =
-              addresses[target] ?? (throw ImageError('No symbol $target.'));
-          add(at, machine.baseRelocation, 0, base + within);
-        }
-      });
-    });
+    for (final fixup in _fixups) {
+      final (:target, :addend, writable: _, offset: _) = fixup;
+      if (_packed?.sites.contains(fixup) ?? false) continue;
+      final at = _fixupAddress(fixup);
+      if (_importNumbers[target] case final number?) {
+        add(at, machine.absoluteRelocation, number, addend);
+      } else {
+        add(at, machine.baseRelocation, 0, _fixupValue(fixup));
+      }
+    }
+    if (_packed case final packed?) {
+      add(
+        _fixupAddress(packed.first),
+        machine.indirectRelocation,
+        0,
+        layout['fixupCode'].address,
+      );
+    }
     return out.finish();
+  }
+
+  int _fixupAddress(ElfObjectRelocation fixup) =>
+      layout[fixup.writable ? 'data' : 'constObjects'].address + fixup.offset;
+
+  int _fixupValue(ElfObjectRelocation fixup) =>
+      (addresses[fixup.target] ??
+          (throw ImageError('No symbol ${fixup.target}.'))) +
+      fixup.addend;
+
+  Uint8List _fixupCode() {
+    if (_packed != null) {
+      final at = layout['fixupCode'].address;
+      final tape = layout['constants'].address + constants.bytes.length;
+      return machine.resolveBases(at, tape);
+    }
+    return Uint8List(0);
   }
 
   Uint8List _text() {
@@ -246,6 +325,12 @@ final class _ElfImage(
     code.tables.forEach((name, entries) {
       fillTable(bytes, constants.offsets[name]!, name, entries, addresses);
     });
+    if (_packed case final packed?) {
+      return (BytesBuilder(copy: false)
+            ..add(bytes)
+            ..add(packed.tape(_fixupAddress, _fixupValue)))
+          .takeBytes();
+    }
     return bytes;
   }
 
@@ -268,6 +353,7 @@ final class _ElfImage(
         layout['stubs'].address,
         layout['slots'].address,
       ),
+      'fixupCode': _fixupCode(),
       'dynamic': _dynamic(),
       'slots': Uint8List(_imported.length * 8),
       'constObjects': constObjects.bytes,

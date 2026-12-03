@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:dartc_compiler/emit.dart';
 import 'package:dartc_compiler/native.dart';
 
+import 'elf_base_fixups.dart';
 import 'imports.dart';
 
 /// What ELF files have of a kind of processor.
@@ -16,6 +17,10 @@ final class const ElfMachine._({
   /// The relocations of import slots, and of addresses in the file itself.
   required final int slotRelocation,
   required final int baseRelocation,
+  required final int indirectRelocation,
+  required final int resolverBytes,
+  required final int resolverReach,
+  required final Uint8List Function(int, int) resolveBases,
 
   /// Those of object files.
   required final Map<RelocationKind, int> relocations,
@@ -44,6 +49,10 @@ final class const ElfMachine._({
     pageBytes: 0x10000,
     slotRelocation: 1025,
     baseRelocation: 1027,
+    indirectRelocation: 1032,
+    resolverBytes: 48,
+    resolverReach: 1 << 32,
+    resolveBases: ElfBaseFixups.arm64,
     relocations: {.call26: 283, .page21: 275, .pageOffset12: 277},
     absoluteRelocation: 257,
     distanceRelocation: 261,
@@ -61,6 +70,10 @@ final class const ElfMachine._({
     pageBytes: 0x1000,
     slotRelocation: 6,
     baseRelocation: 8,
+    indirectRelocation: 37,
+    resolverBytes: 53,
+    resolverReach: 1 << 31,
+    resolveBases: ElfBaseFixups.x64,
     relocations: {.call32: 4, .relative32: 2},
     absoluteRelocation: 1,
     distanceRelocation: 2,

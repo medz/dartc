@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:dartc_compiler/emit.dart';
 import 'package:dartc_compiler/image.dart';
+import 'package:dartc_compiler/native.dart';
 import 'package:test/test.dart';
 
 /// A file as loaders read it.
@@ -221,6 +222,65 @@ void main() {
     expect(elf.u64(at + 3 * 24), toA + 8);
     expect(elf.u64(at + 4 * 24), toB + 16);
   });
+
+  test(
+    'packs backed references and keeps external and zero-fill relocations',
+    () {
+      const slots = 1024;
+      for (final (architecture, kinds) in [
+        (Architecture.arm64, [1025, 257, 1027, 1032]),
+        (Architecture.x64, [6, 1, 8, 37]),
+      ]) {
+        final code = EmittedCode(
+          Uint8List(8),
+          const {linuxEntrySymbol: 0},
+          const [],
+          externals: const ['puts'],
+          objects: {
+            'pointers': EmittedObject(Uint8List(slots * 8), {
+              for (var i = 0; i < slots; i++) i * 8: linuxEntrySymbol,
+            }, writable: false),
+            'external': EmittedObject(Uint8List(8), const {
+              0: 'puts',
+            }, writable: false),
+            'zero': EmittedObject(Uint8List(256), const {
+              248: linuxEntrySymbol,
+            }, writable: true),
+          },
+          architecture: architecture,
+        );
+        final elf = _Elf(linkElf(code, entry: linuxEntrySymbol));
+        final at = elf.at(elf.dynamic[7]!.single);
+        expect(elf.dynamic[8]!.single, kinds.length * 24);
+        expect([
+          for (var i = 0; i < kinds.length; i++) elf.u32(at + i * 24 + 8),
+        ], kinds);
+        final slotsAt = elf.u64(at + 72);
+        final resolver = elf.u64(at + 88);
+        final relro = elf.segments.singleWhere((s) => s.type == 0x6474e552);
+        final text = elf.loaded.singleWhere((s) => s.flags == 5);
+        expect(
+          slotsAt,
+          inInclusiveRange(relro.address, relro.address + relro.fileBytes - 8),
+        );
+        expect(
+          resolver,
+          inInclusiveRange(text.address, text.address + text.fileBytes - 1),
+        );
+        final sections = elf.sections;
+        final tape =
+            sections[sections.indexWhere((s) => s.type == 4) + 1].offset;
+        expect((elf.u32(tape), elf.u32(tape + 4)), (elf.entry, slots - 1));
+        expect(
+          [
+            for (var i = 1; i < slots; i++)
+              (elf.u32(tape + i * 8), elf.u32(tape + i * 8 + 4)),
+          ],
+          [for (var i = 1; i < slots; i++) (slotsAt + i * 8, elf.entry)],
+        );
+      }
+    },
+  );
 
   test('tools find the names of functions unless they are left out', () {
     final code = EmittedCode(

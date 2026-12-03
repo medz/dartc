@@ -24,15 +24,17 @@ final class ElfLayout({
   required final int constantBytes,
   required final int codeBytes,
   required final int importCount,
+  required final int fixupBytes,
   required final int dynamicBytes,
   required final int constObjectBytes,
   required final int dataBytes,
+  final ElfLayout? pageResidues,
 }) {
   late final parts = _place();
 
   /// The first and the last part of each segment.
   late final ElfPart headers = ElfPart(0, 0, parts['constants']!.end);
-  late final ElfPart code = _segment('text', 'stubs');
+  late final ElfPart code = _segment('text', 'fixupCode');
   late final ElfPart constant = _segment('dynamic', 'constObjects');
   late final ElfPart data = parts['data']!;
 
@@ -48,6 +50,11 @@ final class ElfLayout({
     var offset = headerBytes, segment = 0;
     void part(String name, int bytes, [int boundary = 16]) {
       offset = aligned(offset, boundary);
+      if (pageResidues case final stock?) {
+        if (name == 'constants' || name == 'text' || name == 'dynamic') {
+          offset += (stock[name].offset - offset) % pageBytes;
+        }
+      }
       result[name] = ElfPart(offset, offset + segment * pageBytes, bytes);
       offset += bytes;
     }
@@ -57,6 +64,7 @@ final class ElfLayout({
     segment++;
     part('text', codeBytes, alignment);
     part('stubs', importCount * stubBytes);
+    part('fixupCode', fixupBytes, 1);
     segment++;
     part('dynamic', dynamicBytes);
     part('slots', importCount * 8);
