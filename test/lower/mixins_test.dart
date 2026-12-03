@@ -29,6 +29,29 @@ void main() { for (final m in <M>[A(), B()]) print(m.add(1)); }
     expect(table.functions.where((target) => target == name), hasLength(2));
   });
 
+  test('dispatch adapters share only when their mixin targets agree', () async {
+    final module = await translate('''
+class Base { int value() => 3; }
+class Other extends Base { @override int value() => 7; }
+mixin M on Base { int add([int x = 1]) => super.value() + x; }
+class A extends Base with M {}
+class B extends Base with M {}
+class C extends Other with M {}
+void main() { for (final m in <M>[A(), B(), C()]) print(m.add()); }
+''');
+    final names = functionSymbols(module);
+    final entries = module.dispatch.values.singleWhere(
+      (row) => row.values.any((target) => target.name == 'adapt M.add'),
+    );
+    String body(String receiver) {
+      final class_ = entries.keys.singleWhere((c) => c.name == receiver);
+      return names[entries[class_]]!;
+    }
+
+    expect(body('B'), body('A'));
+    expect(body('C'), isNot(body('A')));
+  });
+
   test(
     'recursive applications share exactly when every field slot agrees',
     _recursiveApplications,

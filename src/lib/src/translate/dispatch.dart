@@ -355,7 +355,7 @@ final class DispatchBuilder(
                 ))
           : builder.placeholder(type);
       return builder.call(HirCall(target, [receiver, value]));
-    });
+    }, mixinMember: target.mixinMember);
   }
 
   /// The places of parameters that calls may give values of other types, as
@@ -516,7 +516,7 @@ final class DispatchBuilder(
         for (final parameter in parameters)
           argument(builder, conversions, parameter),
       ]);
-    });
+    }, mixinMember: target.mixinMember);
   }
 
   /// A function for [selector] giving what [build] does, if it gives anything.
@@ -524,12 +524,16 @@ final class DispatchBuilder(
     String name,
     HirSelector selector,
     Level level,
-    HirValue? Function(FunctionBuilder builder, Conversions conversions) build,
-  ) {
-    final function = HirFunction(name, [
-      .reference,
-      ...selector.parameters,
-    ], selector.result);
+    HirValue? Function(FunctionBuilder, Conversions) build, {
+    Object? mixinMember,
+  }) {
+    final function = HirFunction(
+      name,
+      [.reference, ...selector.parameters],
+      selector.result,
+      true,
+      mixinMember == null ? null : (mixinMember, selector),
+    );
     final builder = FunctionBuilder(_unit, function, const []);
     final conversions = Conversions(_scope, builder);
     builder.setReceiver(builder.inputs.first, level);
