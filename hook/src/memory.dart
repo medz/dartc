@@ -19,5 +19,8 @@ void store64(int address, int value) =>
 @Native<Pointer<Uint8> Function(Size)>(symbol: 'malloc')
 external Pointer<Uint8> allocateBytes(int length);
 
+@Native<Pointer<Uint8> Function(Size, Size)>(symbol: 'calloc')
+external Pointer<Uint8> allocateZeroBytes(int count, int size);
+
 @Native<Void Function(Pointer<Uint8>)>(symbol: 'free')
 external void freeBytes(Pointer<Uint8> block);

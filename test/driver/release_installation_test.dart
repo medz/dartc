@@ -162,10 +162,11 @@ Future<void> _checkInstallation(
     raw,
     packed,
   ).sharedLibrary(native, target, machine);
+  File? hostLibrary;
   if (target == hostTarget && target.system == OperatingSystem.linux) {
-    final library = File.fromUri(work.uri.resolve('libdartc.so'))
+    hostLibrary = File.fromUri(work.uri.resolve('libdartc.so'))
       ..writeAsBytesSync(core);
-    _checkDigest(library, 'dartc_install_verify');
+    _checkDigest(hostLibrary, 'dartc_install_verify');
   }
   final reference = target.system == OperatingSystem.macos
       ? linkMachoLibrary(
@@ -181,20 +182,20 @@ Future<void> _checkInstallation(
     rawLibrary: core,
     linkedLibrary: reference,
   );
-  final install = InstallHost(null);
-  final restored = await withPool(packed.bytes, install, () => recipe, (
-    pool,
-    plan,
-  ) {
-    final result = prelink(core, pool, plan, verifies: install.verifies);
+  final install = InstallHost(hostLibrary?.absolute.path);
+  addTearDown(install.close);
+  final output = File.fromUri(work.uri.resolve('restored-${target.name}'));
+  await withPool(packed.bytes, install, () => recipe, (pool, plan) {
+    void restore() => prelink(core, pool, plan, host: install, output: output);
+    restore();
     plan[5] ^= 1;
-    expect(
-      () => prelink(core, pool, plan, verifies: install.verifies),
-      throwsFormatException,
-    );
-    return result;
+    expect(restore, throwsFormatException);
   });
-  expect(restored, orderedEquals(reference), reason: target.label);
+  expect(
+    output.readAsBytesSync(),
+    orderedEquals(reference),
+    reason: target.label,
+  );
 }
 
 void main() {

@@ -1,4 +1,5 @@
 import 'dart:ffi';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -143,41 +144,55 @@ final class InstallHost(final String? libraryPath) {
     }
   }
 
-  bool verifies(Uint8List file, Digest digest) {
-    final system =
-        file.length <= 0xffffffff && _process.providesSymbol('CC_SHA256');
-    final library = system ? null : _compiler('dartc_install_verify');
-    if (!system && library == null) return sha256.convert(file) == digest;
-    final length = (file.length + 9 + 63) & ~63;
-    final p = allocateBytes(length + 288);
+  /// Restores and verifies the file in one zeroed allocation. The file view
+  /// excludes SHA padding and scratch so dart:io can write it directly.
+  void writeVerified(
+    File target,
+    int size,
+    Digest digest,
+    void Function(Uint8List) fill,
+  ) {
+    final padded = (size + 9 + 63) & ~63;
+    final p = allocateZeroBytes(1, padded + 288);
     if (p == nullptr) throw OutOfMemoryError();
     try {
-      final bytes = p.asTypedList(length)..setRange(0, file.length, file);
-      if (system) {
-        return Digest(_sha(p, file.length, p + length).asTypedList(32)) ==
-            digest;
+      final file = p.asTypedList(size);
+      fill(file);
+      if (!_verifies(p, file, padded, digest)) {
+        throw const FormatException(
+          'The linked dartc library has the wrong digest.',
+        );
       }
-      bytes.fillRange(file.length, length, 0);
-      bytes[file.length] = 0x80;
-      ByteData.sublistView(bytes).setUint64(length - 8, file.length * 8);
-      final expected = (p + length + 256).asTypedList(32);
-      for (var i = 0; i < 32; i++) {
-        expected[i] = digest.bytes[(i & ~3) + 3 - i % 4];
-      }
-      final verify = library!
-          .lookupFunction<_Verify, int Function(int, int, int, int)>(
-            'dartc_install_verify',
-          );
-      return verify(
-            p.address,
-            p.address + length,
-            p.address + length,
-            p.address + length + 256,
-          ) ==
-          1;
+      target.writeAsBytesSync(file);
     } finally {
       freeBytes(p);
     }
+  }
+
+  bool _verifies(Pointer<Uint8> p, Uint8List file, int padded, Digest digest) {
+    if (file.length <= 0xffffffff && _process.providesSymbol('CC_SHA256')) {
+      return Digest(_sha(p, file.length, p + padded).asTypedList(32)) == digest;
+    }
+    final library = _compiler('dartc_install_verify');
+    if (library == null) return sha256.convert(file) == digest;
+    final bytes = p.asTypedList(padded);
+    bytes[file.length] = 0x80;
+    ByteData.sublistView(bytes).setUint64(padded - 8, file.length * 8);
+    final expected = (p + padded + 256).asTypedList(32);
+    for (var i = 0; i < 32; i++) {
+      expected[i] = digest.bytes[(i & ~3) + 3 - i % 4];
+    }
+    final verify = library
+        .lookupFunction<_Verify, int Function(int, int, int, int)>(
+          'dartc_install_verify',
+        );
+    return verify(
+          p.address,
+          p.address + padded,
+          p.address + padded,
+          p.address + padded + 256,
+        ) ==
+        1;
   }
 
   void close() {

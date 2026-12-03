@@ -1,14 +1,18 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
+import 'host.dart';
+
 /// Restores the signed, prelinked file produced by the release linker. All
 /// pointer words remain in the native loader's format, including ASLR fixups.
-Uint8List prelink(
+void prelink(
   Uint8List core,
   Uint8List pool,
   Uint8List recipe, {
-  required bool Function(Uint8List, Digest) verifies,
+  required InstallHost host,
+  required File output,
 }) {
   final input = _Input(recipe);
   if (input.data.getUint32(0, .big) != 0x44504c49 || recipe[4] != 2) {
@@ -16,14 +20,9 @@ Uint8List prelink(
   }
   input.position = 5;
   final digest = Digest(input.take(32));
-  final image = _Image(input);
-  image.restore(core, pool, input);
-  if (!verifies(image.file, digest)) {
-    throw const FormatException(
-      'The linked dartc library has the wrong digest.',
-    );
-  }
-  return image.file;
+  host.writeVerified(output, input.unsigned(), digest, (file) {
+    _Image(file, input).restore(core, pool, input);
+  });
 }
 
 final class _Input(final Uint8List bytes) {
@@ -66,8 +65,7 @@ final class _Deltas(final _Input input) {
   int next() => previous += input.signed();
 }
 
-final class _Image(_Input header) {
-  final Uint8List file;
+final class _Image(final Uint8List file, _Input header) {
   late final data = ByteData.sublistView(file);
   final bool mac;
   final Int64List symbols;
@@ -84,8 +82,7 @@ final class _Image(_Input header) {
   final _savedTables = <(int, Int32List)>[];
 
   this
-    : file = Uint8List(header.unsigned()),
-      mac = header.unsigned() != 0,
+    : mac = header.unsigned() != 0,
       symbols = Int64List(header.unsigned()),
       sourceText = header.unsigned(),
       sourceTextAddress = header.unsigned(),

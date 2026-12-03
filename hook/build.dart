@@ -43,11 +43,10 @@ Future<void> main(List<String> arguments) => build(arguments, (
     if (hostPath != null && hostPath != core.path) {
       output.dependencies.add(File(hostPath).uri);
     }
-    final image = await _restore(files, '${os}_$arch', InstallHost(hostPath));
     final work = await library.parent.createTemp('dartc-image-');
     try {
       final temp = File.fromUri(work.uri.resolve(name));
-      await temp.writeAsBytes(image);
+      await _restore(temp, files, '${os}_$arch', InstallHost(hostPath));
       await temp.rename(library.path);
     } finally {
       await work.delete(recursive: true);
@@ -66,13 +65,14 @@ Future<void> main(List<String> arguments) => build(arguments, (
   );
 });
 
-Future<Uint8List> _restore(
+Future<void> _restore(
+  File temp,
   List<Uint8List> files,
   String target,
   InstallHost host,
 ) async {
   try {
-    return await withPool(
+    await withPool(
       files[1],
       host,
       () => withResource(
@@ -81,7 +81,7 @@ Future<Uint8List> _restore(
         decode: host.decode,
       ),
       (pool, recipe) =>
-          prelink(files[0], pool, recipe, verifies: host.verifies),
+          prelink(files[0], pool, recipe, host: host, output: temp),
     );
   } finally {
     host.close();
