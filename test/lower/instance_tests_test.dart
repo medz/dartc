@@ -1,4 +1,6 @@
 import 'package:dartc_compiler/hir.dart';
+import 'package:dartc_compiler/lir.dart' show StaticObject;
+import 'package:dartc_compiler/lower.dart' show functionSymbols, lowerProgram;
 import 'package:test/test.dart';
 
 import 'support.dart';
@@ -42,9 +44,11 @@ HirModule _testing(
   HirConstObject type, {
   bool isKnown = false,
   bool hasSealed = true,
+  HirValue Function(HirBlock)? makeType,
 }) {
   final entry = HirBlock(), blocks = [entry];
-  final value = object(entry), given = entry.add(HirStatic(type));
+  final value = object(entry);
+  final given = makeType?.call(entry) ?? entry.add(HirStatic(type));
   if (isKnown) {
     final yes = HirBlock(), no = HirBlock();
     final isOf = entry.add(HirCall(_isInstance, [value, given]));
@@ -102,11 +106,37 @@ void main() {
       });
     }
 
+    test('a newly made type goes directly to the runtime', () {
+      final module = _testing(
+        _newA,
+        _aType,
+        isKnown: true,
+        makeType: (block) {
+          final copy = block.add(HirNew(_types));
+          block.add(HirStore(_kind, copy, block.add(HirConst(2))));
+          return copy;
+        },
+      );
+      final main = functionSymbols(module)[module.main];
+      final caller = lowerProgram(module).functions
+          .singleWhere((function) => function.name == main);
+      final objects = caller.blocks
+          .expand((block) => block.instructions)
+          .whereType<StaticObject>()
+          .map((load) => load.symbol);
+      expect(objects, isNot(contains('.sealed')));
+      expect(runLowered(module), 9);
+    });
+
     test('only for the types it is told', () {
       expect(runLowered(_testing(_newA, _aType, hasSealed: false)), 9);
     });
   });
 
+  _rejectsInvalidModules();
+}
+
+void _rejectsInvalidModules() {
   group('rejects', () {
     void rejects(String message, HirModule Function() build) =>
         test(message, () {

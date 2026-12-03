@@ -26,6 +26,7 @@ final class InstanceTests(
       target == _module.isInstance &&
       switch (type) {
         HirStatic(:final object) => _module.sealedTypes.containsKey(object),
+        HirNew() => false,
         _ => _module.sealedTypes.isNotEmpty,
       };
 
