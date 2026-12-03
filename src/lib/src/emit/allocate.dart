@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:dartc_compiler/lir.dart';
 
 import 'liveness.dart';
@@ -69,6 +71,86 @@ final class const RegisterSet({
   required final List<int> preserved,
 });
 
+/// Nonoverlapping segments of values assigned to the same register.
+final class _Occupants() {
+  Interval? _only;
+  SplayTreeMap<int, (int, Interval)>? _ranges;
+
+  /// Whether an interval whose envelope is still active uses the register.
+  bool covers(int start) {
+    final ranges = _ranges;
+    if (ranges == null) return (_only?.end ?? -1) >= start;
+    final last = ranges.lastKey();
+    if (last != null && ranges[last]!.$1 >= start) return true;
+    _ranges = null;
+    return false;
+  }
+
+  /// A candidate conflicts with zero, one, or more assigned values.
+  ({Interval? one, bool many}) conflict(Interval current) {
+    final ranges = _ranges;
+    if (ranges == null) {
+      final old = _only;
+      return (
+        one: old != null && old.overlaps(current) ? old : null,
+        many: false,
+      );
+    }
+    for (
+      var first = ranges.firstKey();
+      first != null;
+      first = ranges.firstKey()
+    ) {
+      if (ranges[first]!.$1 >= current.start) break;
+      ranges.remove(first);
+    }
+    Interval? one;
+    for (final (start, end) in current.segments) {
+      var position = ranges.lastKeyBefore(start + 1);
+      if (position == null || ranges[position]!.$1 < start) {
+        position = ranges.firstKeyAfter(start);
+      }
+      while (position != null && position <= end) {
+        final value = ranges[position]!.$2;
+        if (one != null && one != value) return (one: null, many: true);
+        one = value;
+        position = ranges.firstKeyAfter(position);
+      }
+    }
+    return (one: one, many: false);
+  }
+
+  void add(Interval value) {
+    final old = _only;
+    if (_ranges == null && (old == null || old.end < value.start)) {
+      _only = value;
+      return;
+    }
+    final ranges = _ranges ??= SplayTreeMap<int, (int, Interval)>();
+    if (old != null) {
+      _put(ranges, old);
+      _only = null;
+    }
+    _put(ranges, value);
+  }
+
+  static void _put(SplayTreeMap<int, (int, Interval)> ranges, Interval value) {
+    for (final (first, last) in value.segments) {
+      ranges[first] = (last, value);
+    }
+  }
+
+  void remove(Interval value) {
+    if (_ranges case final ranges?) {
+      for (final (first, _) in value.segments) {
+        ranges.remove(first);
+      }
+    } else {
+      _only = null;
+    }
+  }
+}
+
 /// One location for each value's whole life.
 final class Allocation(
   final Liveness liveness,
@@ -89,45 +171,74 @@ final class Allocation(
   void _scan() {
     final intervals = liveness.intervals.values.toList()
       ..sort((a, b) => a.start.compareTo(b.start));
+    final available = {
+      for (final MapEntry(key: bank, value: set) in registers.entries)
+        bank: [...set.volatile, ...set.preserved],
+    };
     final inUse = {
-      for (final bank in RegisterBank.values) bank: <int, Interval>{},
+      for (final MapEntry(:key, :value) in available.entries)
+        key: List<_Occupants?>.filled(
+          1 + value.fold(0, (largest, r) => r > largest ? r : largest),
+          null,
+        ),
     };
     for (final current in intervals) {
-      final bank = RegisterBank.of(current.value.type!);
-      final active = inUse[bank]!, set = registers[bank]!;
-      active.removeWhere((_, interval) => interval.end < current.start);
-      // A throw restores no registers.
       if (current.crossesThrow) {
         _spill(current);
         continue;
       }
-      final usable = [
-        if (!current.crossesCall) ...set.volatile,
-        ...set.preserved,
-      ];
-      final free = _preferred(current, usable, active);
-      if (free != null) {
-        active[free] = current;
-        _take(current, bank, free);
-        continue;
-      }
-      if (usable.isEmpty) {
+      final bank = RegisterBank.of(current.value.type!);
+      final active = inUse[bank]!, set = registers[bank]!;
+      final usable = current.crossesCall ? set.preserved : available[bank]!;
+      final register = _pick(current, usable, active);
+      if (register == null) {
         _spill(current);
-        continue;
+      } else {
+        (active[register] ??= _Occupants()).add(current);
+        _take(current, bank, register);
       }
-      final victim = usable.reduce(
-        (a, b) => active[a]!.end >= active[b]!.end ? a : b,
-      );
-      final evicted = active[victim]!;
-      if (evicted.end <= current.end) {
-        _spill(current);
-        continue;
-      }
-      _spill(evicted);
-      active[victim] = current;
-      _take(current, bank, victim);
     }
     if (spillCount > 1) _assignSlots(intervals);
+  }
+
+  int? _pick(Interval current, List<int> usable, List<_Occupants?> active) {
+    final related = liveness.related[current.value] ?? const <LirValue>[];
+    // Keep the ordinary linear-scan choice when there is a free register.
+    // Inspect lifetime gaps only to avoid spilling at this position.
+    for (final value in related) {
+      if (locations[value] case InRegister(:final number)
+          when usable.contains(number) &&
+              active[number]?.covers(current.start) != true) {
+        return number;
+      }
+    }
+    for (final number in usable) {
+      if (active[number]?.covers(current.start) != true) return number;
+    }
+
+    final none = (one: null as Interval?, many: false);
+    for (final value in related) {
+      if (locations[value] case InRegister(:final number)
+          when usable.contains(number) &&
+              (active[number]?.conflict(current) ?? none) == none) {
+        return number;
+      }
+    }
+    Interval? victim;
+    int? register;
+    for (final number in usable) {
+      final (:one, :many) = active[number]?.conflict(current) ?? none;
+      if (many) continue;
+      if (one == null) return number;
+      if (one.end <= (victim?.end ?? current.end)) continue;
+      victim = one;
+      register = number;
+    }
+    if (victim != null) {
+      active[register!]!.remove(victim);
+      _spill(victim);
+    }
+    return register;
   }
 
   /// Reuses a spill or root slot once its interval ends. Parallel edge moves
@@ -159,23 +270,6 @@ final class Allocation(
         homes[value] = slot;
       }
     }
-  }
-
-  /// A register for [interval] of those that are [usable], if one is free. It is
-  /// one that saves copying, if there is such.
-  int? _preferred(
-    Interval interval,
-    List<int> usable,
-    Map<int, Interval> active,
-  ) {
-    for (final other
-        in liveness.related[interval.value] ?? const <LirValue>[]) {
-      if (locations[other] case InRegister(:final number)
-          when usable.contains(number) && !active.containsKey(number)) {
-        return number;
-      }
-    }
-    return usable.where((r) => !active.containsKey(r)).firstOrNull;
   }
 
   void _take(Interval interval, RegisterBank bank, int register) {

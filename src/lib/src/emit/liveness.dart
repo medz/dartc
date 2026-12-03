@@ -3,9 +3,12 @@ import 'package:dartc_compiler/lir.dart';
 
 import 'selection.dart';
 
-/// The closed range of positions where a value needs a location.
+/// The positions where a value needs a location.
 final class Interval(final LirValue value, final int start) {
   int end = start;
+
+  int _lastBlock = -1;
+  List<(int, int)>? _gaps;
 
   /// Whether the value must survive a call inside its range.
   bool crossesCall = false;
@@ -14,7 +17,55 @@ final class Interval(final LirValue value, final int start) {
   bool crossesThrow = false;
 
   /// Extends the range to [position], which is never before the current end.
-  void extend(int position) => end = position;
+  void extend(int position, int block) {
+    if (block != _lastBlock) {
+      if (_lastBlock >= 0 && block > _lastBlock + 1) {
+        (_gaps ??= []).add((end, position));
+      }
+      _lastBlock = block;
+    }
+    end = position;
+  }
+
+  /// The parts of the live range, in position order.
+  Iterable<(int, int)> get segments sync* {
+    var first = start;
+    for (final (before, after) in _gaps ?? const <(int, int)>[]) {
+      yield (first, before);
+      first = after;
+    }
+    yield (first, end);
+  }
+
+  /// Whether these values need their locations at a common position.
+  bool overlaps(Interval other) {
+    if (end < other.start || other.end < start) return false;
+    final a = _gaps?.length ?? 0, b = other._gaps?.length ?? 0;
+    if (a == 0) return other._touches(start, end);
+    if (b == 0) return _touches(other.start, other.end);
+    final fewer = a <= b ? this : other, more = a <= b ? other : this;
+    for (final (first, last) in fewer.segments) {
+      if (more._touches(first, last)) return true;
+    }
+    return false;
+  }
+
+  /// Whether any segment intersects the inclusive range [first] to [last].
+  bool _touches(int first, int last) {
+    if (end < first || start > last) return false;
+    final gaps = _gaps;
+    if (gaps == null) return true;
+    var low = 0, high = gaps.length;
+    while (low < high) {
+      final mid = (low + high) >> 1;
+      if (gaps[mid].$1 < first) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    return low == 0 || gaps[low - 1].$2 <= last;
+  }
 }
 
 /// Blocks in the order of their code and the live range of every value.
@@ -185,12 +236,17 @@ final class Liveness(final LirFunction function, final Selection selection) {
     }
   }
 
-  void _include(LirValue value, int position) =>
-      (intervals[value] ??= Interval(value, position)).extend(position);
+  int _blockNumber = 0;
+
+  void _include(LirValue value, int position) => (intervals[value] ??= Interval(
+    value,
+    position,
+  )).extend(position, _blockNumber);
 
   void _buildIntervals() {
     var position = 0;
-    for (final block in order) {
+    for (final (number, block) in order.indexed) {
+      _blockNumber = number;
       for (final value in [..._liveIn[block]!, ...block.parameters]) {
         _include(value, position);
       }

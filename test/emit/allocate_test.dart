@@ -78,6 +78,25 @@ void main() {
     expect(allocation.locations.values.toSet(), hasLength(2));
   });
 
+  test('exclusive arms can use the same register', () {
+    final entry = LirBlock([.i64]), truth = LirBlock(), other = LirBlock();
+    final value = entry.parameters.single;
+    final alternative = other.add(ConstInt(_large));
+    entry.end(Branch(value, LirEdge(truth), LirEdge(other)));
+    truth.end(Return(value));
+    other.end(Return(alternative));
+    final function = LirFunction('f', LirSignature([.i64], .i64), [
+      entry,
+      other,
+      truth,
+    ]);
+    final allocation = Allocation(livenessOf(function), const {
+      .word: RegisterSet(volatile: [0], preserved: []),
+    });
+    expect(allocation.spillCount, 0);
+    expect(allocation.locations[value], allocation.locations[alternative]);
+  });
+
   test('under pressure the value needed last is spilled', () {
     late LirValue longest;
     final made = function('f', [.i64], .i64, (block, p) {
@@ -207,8 +226,12 @@ void main() {
             }
           }
           for (final b in intervals.skip(i + 1)) {
-            if (a.start > b.end || b.start > a.end) continue;
-            expect(allocation.locations[b.value], isNot(place));
+            if (allocation.locations[b.value] != place) continue;
+            for (final (first, last) in a.segments) {
+              for (final (from, to) in b.segments) {
+                expect(last < from || to < first, isTrue);
+              }
+            }
           }
         }
       }
