@@ -42,7 +42,7 @@ final class _Contents(final EmittedCode code, final MachoKind kind) {
       hasConstants: constants.bytes.isNotEmpty,
       hasImports: hasImports,
       hasConstObjects: constObjects.bytes.isNotEmpty,
-      hasData: data.bytes.isNotEmpty,
+      hasInitializedData: backedBytes != 0,
       hasBss: backedBytes < data.bytes.length,
       hasFixups: hasFixups,
     );
@@ -109,7 +109,7 @@ final class _Contents(final EmittedCode code, final MachoKind kind) {
           ),
         },
       )..link(pageBytes),
-    if (layout.hasData)
+    if (backedBytes != 0)
       FixedSegment(
         number: layout.firstData + (layout.hasDataConst ? 1 : 0),
         offset: layout.dataOffset,

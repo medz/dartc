@@ -34,7 +34,7 @@ int backedDataBytes(
   final (:bytes, :offsets) = data;
   // One ELF section header and its name account for up to 72 bytes.
   final minimumSaving = rela ? 72 : alignment;
-  if (bytes.length < alignment + minimumSaving) return bytes.length;
+  if (rela && bytes.length < alignment + minimumSaving) return bytes.length;
   var end = bytes.length;
   final words = bytes.buffer.asUint64List(bytes.offsetInBytes, end ~/ 8);
   while ((end & 7) != 0 && bytes[end - 1] == 0) {
@@ -45,7 +45,6 @@ int backedDataBytes(
       end -= 8;
     }
   }
-  if (bytes.length - end < minimumSaving) return bytes.length;
   if (!rela) {
     for (final MapEntry(key: name, value: at) in offsets.entries) {
       for (final offset in code.objects[name]!.references.keys) {
@@ -54,6 +53,11 @@ int backedDataBytes(
       }
     }
   }
-  final fileBytes = end == 0 ? alignment : (end + alignment - 1) & -alignment;
-  return bytes.length - fileBytes >= minimumSaving ? fileBytes : bytes.length;
+  final fileBytes = end == 0 && rela
+      ? alignment
+      : (end + alignment - 1) & -alignment;
+  final originalBytes = rela
+      ? bytes.length
+      : (bytes.length + alignment - 1) & -alignment;
+  return originalBytes - fileBytes >= minimumSaving ? fileBytes : bytes.length;
 }

@@ -84,6 +84,27 @@ void main() {
     }, skip: skipExecution);
   }
 
+  test('a writable segment of zeros occupies no file page', () {
+    final main = function('main', [], .i64, (block, _) {
+      final area = block.add(StaticObject('area'));
+      final initial = block.add(Load(.i64, area));
+      block.add(Store(.i64, area, block.add(ConstInt(43))));
+      final stored = block.add(Load(.i64, area));
+      return block.add(IntBinary(.add, initial, stored));
+    });
+    final module = LirModule(
+      functions: [main],
+      statics: [LirStatic('area', Uint8List(8), writable: true)],
+    );
+    final directory = Directory.systemTemp.createTempSync('dartc-zero-fill-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final path = '${directory.path}/program';
+    build(module, path);
+    expect(File(path).lengthSync(), lessThan(2 * 16384));
+    final result = Process.runSync(path, []);
+    expect(result.exitCode, 43, reason: '${result.stderr}');
+  }, skip: skipExecution);
+
   test('zero-filled pages follow relocated writable data', () async {
     const bytes = 1 << 20, pointer = 65536 + 8, last = bytes - 8;
     final main = function('main', [], .i64, (block, _) {

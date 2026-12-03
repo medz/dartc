@@ -25,7 +25,7 @@ int _commandBytes(
   required bool hasConstants,
   required bool hasImports,
   required bool hasConstObjects,
-  required bool hasData,
+  required bool hasInitializedData,
   required bool hasBss,
   required bool hasFixups,
 }) {
@@ -33,13 +33,13 @@ int _commandBytes(
   final segments =
       (kind is MachoExecutable ? 3 : 2) +
       (hasDataConst ? 1 : 0) +
-      (hasData ? 1 : 0);
+      (hasInitializedData || hasBss ? 1 : 0);
   final sections = [
     true,
     hasConstants,
     hasImports,
     hasConstObjects,
-    hasData,
+    hasInitializedData,
     hasBss,
   ].where((exists) => exists).length;
   return segments * _segment +
@@ -65,7 +65,7 @@ int commandsEnd(
   required bool hasConstants,
   required bool hasImports,
   required bool hasConstObjects,
-  required bool hasData,
+  required bool hasInitializedData,
   required bool hasBss,
   required bool hasFixups,
 }) =>
@@ -76,7 +76,7 @@ int commandsEnd(
       hasConstants: hasConstants,
       hasImports: hasImports,
       hasConstObjects: hasConstObjects,
-      hasData: hasData,
+      hasInitializedData: hasInitializedData,
       hasBss: hasBss,
       hasFixups: hasFixups,
     );
@@ -100,7 +100,7 @@ void writeCommands(
     hasConstants: layout.hasConstants,
     hasImports: layout.importCount > 0,
     hasConstObjects: layout.constObjectBytes > 0,
-    hasData: layout.hasData,
+    hasInitializedData: layout.dataFileBytes != 0,
     hasBss: layout.hasBss,
     hasFixups: layout.hasFixups,
   );
@@ -259,25 +259,28 @@ void _writeDataConst(ByteWriter out, MachoLayout layout, int base) {
 }
 
 void _writeData(ByteWriter out, MachoLayout layout, int base) {
+  final backed = layout.dataFileBytes != 0;
   _writeSegment(
     out,
     '__DATA',
     address: base + layout.dataOffset,
     memoryBytes: pageAlign(layout.dataBytes),
-    fileOffset: layout.dataOffset,
+    fileOffset: backed ? layout.dataOffset : 0,
     fileBytes: pageAlign(layout.dataFileBytes),
     protection: 3,
-    sections: layout.hasBss ? 2 : 1,
+    sections: (backed ? 1 : 0) + (layout.hasBss ? 1 : 0),
   );
-  _writeSection(
-    out,
-    '__data',
-    '__DATA',
-    base: base,
-    offset: layout.dataOffset,
-    bytes: layout.dataFileBytes,
-    alignment: 4,
-  );
+  if (backed) {
+    _writeSection(
+      out,
+      '__data',
+      '__DATA',
+      base: base,
+      offset: layout.dataOffset,
+      bytes: layout.dataFileBytes,
+      alignment: 4,
+    );
+  }
   if (layout.hasBss) {
     _writeSection(
       out,
