@@ -16,18 +16,18 @@
     "memory": 177258496
   },
   "dartc": {
-    "ratio": 2.202,
-    "low": 2.1596,
-    "high": 2.3311,
+    "ratio": 2.162,
+    "low": 2.1386,
+    "high": 2.2479,
     "bytes": 22474905,
-    "compiling": 25228,
-    "memory": 1593147392
+    "compiling": 26851,
+    "memory": 1672544256
   },
   "dartc-self": {
-    "ratio": 2.938,
+    "ratio": 3.014,
     "bytes": 22474905,
-    "compiling": 25228,
-    "memory": 1593147392
+    "compiling": 26851,
+    "memory": 1672544256
   },
   "encoding": {
     "ratio": 1.652,
