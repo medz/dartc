@@ -440,8 +440,102 @@ class _TwoByteString {
   }
 }
 
+/// Copies what is written at once into one string that grows, and is wider
+/// once a wider code unit comes, so that nothing needs joining at the end.
 @patch
 class StringBuffer {
+  /// The code units so far, in a string that only this buffer changes.
+  _StringBase _units = _OneByteString._allocate(16);
+  int _count = 0;
+
+  @patch
+  int get length => _count;
+
+  @patch
+  void write(Object? obj) =>
+      _append(unsafeCast<_StringBase>(obj is String ? obj : obj.toString()));
+
+  /// Adds [text]. Callers share this, as it is large.
+  void _append(_StringBase text) {
+    final count = text.length;
+    if (count == 0) return;
+    _reserve(count, text is! _OneByteString);
+    text._copyTo(_units, _count);
+    _count += count;
+  }
+
+  @patch
+  void writeCharCode(int charCode) {
+    if (charCode < 0 || charCode > 0x10ffff) {
+      throw RangeError.range(charCode, 0, 0x10ffff);
+    }
+    if (charCode <= 0xffff) return _writeUnit(charCode);
+    final bits = charCode - 0x10000;
+    _writeUnit(0xd800 | bits >> 10);
+    _writeUnit(0xdc00 | bits & 0x3ff);
+  }
+
+  void _writeUnit(int unit) {
+    _reserve(1, unit > 0xff);
+    final units = _units;
+    units is _OneByteString
+        ? storeUint8(units, _count, unit)
+        : storeUint16(units, _count * 2, unit);
+    _count++;
+  }
+
+  /// Makes room for [more] code units, which are wider than a byte if
+  /// [isWide].
+  void _reserve(int more, bool isWide) {
+    if (isWide && _units is _OneByteString) _widen();
+    if (_count + more > _units.length) _grow(_count + more);
+  }
+
+  /// Moves the units to a string of twice the length, or more if [needed].
+  @pragma('vm:never-inline')
+  void _grow(int needed) {
+    final units = _units;
+    var capacity = units.length * 2;
+    while (capacity < needed) {
+      capacity *= 2;
+    }
+    final _StringBase grown = units is _OneByteString
+        ? _OneByteString._allocate(capacity)
+        : _TwoByteString._allocate(capacity);
+    units._copyRange(grown, 0, 0, _count);
+    _units = grown;
+  }
+
+  /// Moves the units to a string of two bytes for each.
+  @pragma('vm:never-inline')
+  void _widen() {
+    final units = _units, wide = _TwoByteString._allocate(units.length);
+    units._copyRange(wide, 0, 0, _count);
+    _units = wide;
+  }
+
+  @patch
+  void writeln([Object? obj = ""]) {
+    write(obj);
+    _writeUnit(10);
+  }
+
+  @patch
+  void clear() {
+    _count = 0;
+  }
+
+  @patch
+  String toString() {
+    if (_count == 0) return '';
+    final units = _units;
+    final _StringBase result = units is _OneByteString
+        ? _OneByteString._allocate(_count)
+        : _TwoByteString._allocate(_count);
+    units._copyRange(result, 0, 0, _count);
+    return result;
+  }
+
   @patch
   static String _create(Uint16List buffer, int length, bool isLatin1) =>
       isLatin1
