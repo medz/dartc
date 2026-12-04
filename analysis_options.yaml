@@ -9,7 +9,6 @@ analyzer:
     # Checked within the libraries they patch, by test/source/sdk_test.dart.
     - src/sdk/std/**
     - src/sdk/native/**
-    - src/sdk/compact/**
 
 linter:
   rules:

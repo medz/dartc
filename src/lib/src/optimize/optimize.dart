@@ -18,24 +18,20 @@ const _rounds = 2;
 /// Its functions change; what is not needed any more is not in the result.
 HirModule optimizeProgram(
   HirModule module, {
-  Iterable<HirFunction> additionalRoots = const [],
   Set<Optimization> enabled = const {...Optimization.values},
 }) {
   if (!enabled.any((option) => option != Optimization.foldLir)) return module;
   final calls = Calls(
     module,
-    additionalRoots: additionalRoots,
     devirtualizes: enabled.contains(Optimization.devirtualize),
     inlinesSmall: enabled.contains(Optimization.inline),
     decidesTypes: enabled.contains(Optimization.decideTypes),
     exposesFields: enabled.contains(Optimization.scalarReplace),
   );
-  final literals = calls.devirtualizes
-      ? proveLiterals(module, additionalRoots)
-      : null;
+  final literals = calls.devirtualizes ? proveLiterals(module) : null;
   for (var round = 0; round < _rounds; round++) {
     final receivers = round > 0 && calls.devirtualizes
-        ? receiverClasses(module, additionalRoots)
+        ? receiverClasses(module)
         : const <HirFunction, HirClass?>{};
     for (final function in calleesFirst(module)) {
       threadJumps(function.blocks);
@@ -57,17 +53,12 @@ HirModule optimizeProgram(
       calls.changed(function);
     }
   }
-  final reachable = _withoutUnused(module, additionalRoots);
-  return calls.devirtualizes
-      ? flowClasses(reachable, additionalRoots)
-      : reachable;
+  final reachable = _withoutUnused(module);
+  return calls.devirtualizes ? flowClasses(reachable) : reachable;
 }
 
 /// [module] with only the functions that can be called.
-HirModule _withoutUnused(
-  HirModule module,
-  Iterable<HirFunction> additionalRoots,
-) {
+HirModule _withoutUnused(HirModule module) {
   final found = <HirFunction>{};
   final pending = <HirFunction>[];
   void need(HirFunction? function) {
@@ -75,7 +66,6 @@ HirModule _withoutUnused(
   }
 
   entryPoints(module).forEach(need);
-  additionalRoots.forEach(need);
   final live = _Dispatch(module, need);
   if (module.integers case final integers?) live.instantiate(integers);
   module.sealedTypes.keys.forEach(live.constant);

@@ -31,54 +31,48 @@ Future<void> main(List<String> args) async {
 ''';
 
 void main() {
-  test(
-    'entry literals follow each function and preserve external arguments',
-    () {
-      final entry = HirBlock(const [.boolean]);
-      final yes = HirBlock(), no = HirBlock();
-      entry.end(HirBranch(entry.parameters.single, HirEdge(yes), HirEdge(no)));
-      yes.end(HirReturn(yes.add(HirConst(3))));
-      no.end(HirReturn(no.add(HirConst(2))));
+  test('entry literals follow each function and preserve mixed arguments', () {
+    final entry = HirBlock(const [.boolean]);
+    final yes = HirBlock(), no = HirBlock();
+    entry.end(HirBranch(entry.parameters.single, HirEdge(yes), HirEdge(no)));
+    yes.end(HirReturn(yes.add(HirConst(3))));
+    no.end(HirReturn(no.add(HirConst(2))));
 
-      HirFunction choice(String name) =>
-          HirFunction(name, const [.boolean], .integer)
-            ..define([entry, yes, no]);
+    HirFunction choice(String name) =>
+        HirFunction(name, const [.boolean], .integer)..define([entry, yes, no]);
 
-      final knownFalse = choice('knownFalse'), knownTrue = choice('knownTrue');
-      final external = choice('external');
-      final code = HirBlock();
-      final off = code.add(HirConst(false)), on = code.add(HirConst(true));
-      final left = code.add(HirCall(knownFalse, [off]));
-      final right = code.add(HirCall(knownTrue, [on]));
-      final other = code.add(HirCall(external, [on]));
-      final subtotal = code.add(HirIntBinary(.add, left, right));
-      code.end(HirExit(code.add(HirIntBinary(.add, subtotal, other))));
-      final main = HirFunction('main', const [])..define([code]);
-      final module = HirModule(main, [main, knownFalse, knownTrue, external]);
-      verifyHir(module);
-      expect(HirInterpreter(module).run(), 8);
+    final knownFalse = choice('knownFalse'), knownTrue = choice('knownTrue');
+    final mixed = choice('mixed');
+    final code = HirBlock();
+    final off = code.add(HirConst(false)), on = code.add(HirConst(true));
+    final left = code.add(HirCall(knownFalse, [off]));
+    final right = code.add(HirCall(knownTrue, [on]));
+    final eitherOn = code.add(HirCall(mixed, [on]));
+    final eitherOff = code.add(HirCall(mixed, [off]));
+    final subtotal = code.add(HirIntBinary(.add, left, right));
+    final either = code.add(HirIntBinary(.add, eitherOn, eitherOff));
+    code.end(HirExit(code.add(HirIntBinary(.add, subtotal, either))));
+    final main = HirFunction('main', const [])..define([code]);
+    final module = HirModule(main, [main, knownFalse, knownTrue, mixed]);
+    verifyHir(module);
+    expect(HirInterpreter(module).run(), 10);
 
-      final optimized = optimizeProgram(
-        module,
-        additionalRoots: [external],
-        enabled: const {Optimization.devirtualize},
-      );
-      verifyHir(optimized);
-      expect(HirInterpreter(optimized).run(), 8);
-      expect(
-        knownFalse.blocks.any((block) => block.terminator is HirBranch),
-        isFalse,
-      );
-      expect(
-        knownTrue.blocks.any((block) => block.terminator is HirBranch),
-        isFalse,
-      );
-      expect(
-        external.blocks.any((block) => block.terminator is HirBranch),
-        isTrue,
-      );
-    },
-  );
+    final optimized = optimizeProgram(
+      module,
+      enabled: const {Optimization.devirtualize},
+    );
+    verifyHir(optimized);
+    expect(HirInterpreter(optimized).run(), 10);
+    expect(
+      knownFalse.blocks.any((block) => block.terminator is HirBranch),
+      isFalse,
+    );
+    expect(
+      knownTrue.blocks.any((block) => block.terminator is HirBranch),
+      isFalse,
+    );
+    expect(mixed.blocks.any((block) => block.terminator is HirBranch), isTrue);
+  });
 
   test(
     'prunes a suffix branch through a copied command and async frame',

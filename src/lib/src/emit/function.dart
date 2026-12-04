@@ -44,7 +44,7 @@ final class FunctionEmitter(
       _region!.temporary[allocated] ?? allocated;
 
   /// Adds the code.
-  void emit([Map<LirBlock, (int, int)>? ranges]) {
+  void emit() {
     for (final block in _liveness.order) {
       _labels[block] = _machine.label();
     }
@@ -57,7 +57,6 @@ final class FunctionEmitter(
     _prologue();
     final order = _liveness.order;
     for (final (i, block) in order.indexed) {
-      final start = _machine.offset;
       _next = order.elementAtOrNull(i + 1);
       _beforeFrame = region != null && region.bare.contains(block);
       _machine.bind(_labels[block]!);
@@ -66,7 +65,6 @@ final class FunctionEmitter(
         if (!_selection.isFolded(instruction)) _instruction(instruction);
       }
       _terminator(block.terminator!);
-      if (ranges != null) ranges[block] = (start, _machine.offset);
     }
   }
 

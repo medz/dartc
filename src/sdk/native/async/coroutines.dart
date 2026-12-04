@@ -217,7 +217,8 @@ final _links = Expando<(int, Object?)>();
 final _iterators = Expando<_StreamIterator>();
 
 /// Where the code is that calls this, for traces, if they have places.
-int _placeHere() => sourcePlaces() == 0 ? 0 : _awaitCallerPlace(frameAddress());
+int _placeHere() =>
+    sourcePlaces() == 0 ? 0 : load64(frameAddress() + 8) - codeStart();
 
 Future<T> _startAsync<T>(_Body body) {
   final future = _Future<T>();
@@ -238,14 +239,14 @@ void _finishAsync(_SuspendState state, Object? value) {
 
 void _await(_SuspendState state, Object? value) {
   if (sourcePlaces() != 0) {
-    state._awaitedAt = _awaitCallerPlace(frameAddress());
+    state._awaitedAt = load64(frameAddress() + 8) - codeStart();
   }
   state._await(value);
 }
 
 void _awaitChecked<T>(_SuspendState state, Object? value) {
   if (sourcePlaces() != 0) {
-    state._awaitedAt = _awaitCallerPlace(frameAddress());
+    state._awaitedAt = load64(frameAddress() + 8) - codeStart();
   }
   state._awaitWithTypeCheck<T>(value);
 }
@@ -308,6 +309,3 @@ Object? _currentOfStream(_StreamIterator iterator) => iterator.current;
 bool _isStreamOpen(_StreamIterator iterator) => iterator._subscription != null;
 
 Object _cancelStream(_StreamIterator iterator) => iterator.cancel();
-
-/// The caller where this suspension or resumption occurred.
-int _awaitCallerPlace(int frame) => load64(frame + 8) - codeStart();

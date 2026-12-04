@@ -6,11 +6,10 @@ import 'package:dartc_compiler/native.dart';
 import 'arm64/assembler.dart';
 import 'arm64/machine.dart';
 import 'code.dart';
-import 'entry_layout.dart';
 import 'function.dart';
 import 'machine.dart';
-import 'roots.dart';
 import 'places.dart';
+import 'roots.dart';
 import 'stack_maps.dart';
 import 'support.dart';
 import 'x64/assembler.dart';
@@ -30,11 +29,7 @@ EmittedCode emitCode(
   LirModule module, {
   Target target = .macosArm64,
   String? entry,
-  Map<LirBlock, int>? blockBytes,
-  EntryLayout? compact,
-  Iterable<LirPlace> sharedFrames = const [],
 }) {
-  if (compact != null) module = compact.module(target);
   verifyModule(module);
   checkSupported(module);
   final externals = {for (final external in module.externals) external.name};
@@ -48,44 +43,36 @@ EmittedCode emitCode(
   final functions = <String, int>{textSymbol: 0};
   final maps = <StackMap>[], targets = <ThrowTarget>[];
   final places = <(int, LirPlace)>[];
-  final ranges = blockBytes == null ? null : <LirBlock, (int, int)>{};
   final fixed = fixedRoots(module);
 
   if (machine is Arm64Machine) {
-    _emitArm64DispatchStubs(module, machine, compact, armStubs);
+    _emitArm64DispatchStubs(module, machine, armStubs);
     functions.addAll(armStubs);
   }
   for (final function in module.functions) {
-    if (armStubs.containsKey(function.name) ||
-        (compact?.contains(function.name) ?? false)) {
-      continue;
-    }
+    if (armStubs.containsKey(function.name)) continue;
     functions[function.name] = machine.offset;
     if (function.dispatchStub case final dispatch?) {
       machine.emitDispatchStub(dispatch);
       continue;
     }
-    final emitter = FunctionEmitter(function, machine, fixed)..emit(ranges);
+    final emitter = FunctionEmitter(function, machine, fixed)..emit();
     maps.addAll(emitter.stackMaps);
     places.addAll(emitter.places);
     targets.addAll(emitter.throwTargets);
   }
-  compact?.emitGateway(machine, maps, functions);
   _nativeEntries(module, target, entry, functions, machine, externals);
-  final native = machine.assembler.finish();
+  final text = machine.assembler.finish();
   if (machine.assembler case X64Assembler assembler) {
     _relocate(assembler.finalOffset, functions, maps, targets, places);
   }
-  if (ranges != null) _blockSizes(ranges, blockBytes!, machine.assembler);
-  final text = compact?.appendEntries(native, functions, target) ?? native;
   final data = {
     ..._constants(module),
     if (_uses(module, stackMapSymbol))
       stackMapSymbol: encodeStackMaps(maps, arm: target.architecture == .arm64),
     if (_uses(module, handlerSymbol))
       handlerSymbol: encodeThrowTargets(targets),
-    if (_uses(module, placesSymbol))
-      placesSymbol: encodePlaces(places, sharedFrames),
+    if (_uses(module, placesSymbol)) placesSymbol: encodePlaces(places),
   };
   final tables = {
     for (final table in module.tables) table.name: table.functions,
@@ -111,28 +98,13 @@ EmittedCode emitCode(
 void _emitArm64DispatchStubs(
   LirModule module,
   Arm64Machine machine,
-  EntryLayout? compact,
   Map<String, int> stubs,
 ) {
   for (final function in module.functions) {
-    if (function.dispatchStub case final stub?
-        when !(compact?.contains(function.name) ?? false)) {
+    if (function.dispatchStub case final stub?) {
       stubs[function.name] = machine.offset;
       machine.emitDispatchStub(stub);
     }
-  }
-}
-
-/// Measured block sizes exclude bytes removed by branch relaxation.
-void _blockSizes(
-  Map<LirBlock, (int, int)> ranges,
-  Map<LirBlock, int> sizes,
-  Assembler assembler,
-) {
-  for (final MapEntry(key: block, value: (start, end)) in ranges.entries) {
-    sizes[block] = assembler is X64Assembler
-        ? assembler.finalOffset(end) - assembler.finalOffset(start)
-        : end - start;
   }
 }
 

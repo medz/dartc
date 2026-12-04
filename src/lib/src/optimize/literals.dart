@@ -17,21 +17,15 @@ typedef LiteralFacts = ({
 });
 
 /// Proves literal inputs where they can simplify calls or branches.
-LiteralFacts proveLiterals(
-  HirModule module,
-  Iterable<HirFunction> additionalRoots,
-) {
-  final proof = _LiteralProof(module, additionalRoots);
+LiteralFacts proveLiterals(HirModule module) {
+  final proof = _LiteralProof(module);
   return (
     calls: module.hasStringOperations ? proof.foldStrings() : const {},
     booleans: proof.entryBooleans(),
   );
 }
 
-final class _LiteralProof(
-  final HirModule module,
-  final Iterable<HirFunction> _additionalRoots,
-) {
+final class _LiteralProof(final HirModule module) {
   final _folded = <HirVirtualCall, Object>{};
   final _facts = <_Query, Object?>{};
   final _incoming = <HirFunction, List<_Incoming>>{};
@@ -42,7 +36,7 @@ final class _LiteralProof(
   final _writes = <HirField, List<_Query>>{};
   final _constructors = <HirFunction, Set<HirField>>{};
   final _initializedByBlock = <HirBlock, Map<int, Set<HirField>>>{};
-  late final _entries = {...entryPoints(module), ..._additionalRoots};
+  late final _entries = entryPoints(module);
   late final _functions = module.functions.toSet();
   late final _classesByField = {
     for (final c in module.classes)

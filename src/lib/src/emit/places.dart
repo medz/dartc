@@ -12,10 +12,7 @@ import 'unsupported.dart';
 /// function and file names. A directory gives the byte offset of each
 /// 16-frame block and the end. Names follow in groups of eight. Each record
 /// ends in the prefix length and the tagged total length, readable backwards.
-Uint8List encodePlaces(
-  List<(int, LirPlace)> calls, [
-  Iterable<LirPlace> cold = const [],
-]) {
+Uint8List encodePlaces(List<(int, LirPlace)> calls) {
   final records = _Frames(), numbers = Map<LirPlace, int>.identity();
   final known = <(int, int, int), int>{}, pairs = <(String, String), int>{};
   int number(LirPlace place) {
@@ -38,14 +35,6 @@ Uint8List encodePlaces(
     });
   }
 
-  var ordinal = 0;
-  for (final place in cold) {
-    if (number(place) != ordinal++) {
-      throw StateError(
-        'Cold frames must be unique and follow their inline parent.',
-      );
-    }
-  }
   final index = _indexCalls(calls, number);
   final names = {
     for (final (function, file) in pairs.keys) ...[function, file],

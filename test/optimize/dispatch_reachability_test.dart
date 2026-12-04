@@ -97,20 +97,20 @@ void main() {
     ]);
   });
 
-  test('an additional root can receive an object from outside the program', () {
+  test('a runtime entry can receive an object from outside the program', () {
     final first = HirClass('First', null, []);
     final second = HirClass('Second', null, []);
     final one = _returnsNumber(first, 1), two = _returnsNumber(second, 2);
     final selector = HirSelector('value', [], .integer);
-    final body = HirBlock([.reference]);
+    final body = HirBlock([.reference, .reference]);
     body.end(
-      HirReturn(body.add(HirVirtualCall(selector, body.parameters.single, []))),
+      HirReturn(body.add(HirVirtualCall(selector, body.parameters.first, []))),
     );
-    final external = HirFunction('external', [.reference], .integer)
+    final external = HirFunction('external', [.reference, .reference], .integer)
       ..define([body]);
     final start = HirBlock();
     final argument = start.add(HirStatic(HirConstObject(first, {})));
-    start.end(HirExit(start.add(HirCall(external, [argument]))));
+    start.end(HirExit(start.add(HirCall(external, [argument, argument]))));
     final main = HirFunction('main', [])..define([start]);
     final result = optimizeProgram(
       HirModule(
@@ -118,12 +118,12 @@ void main() {
         [main, external, one, two],
         classes: [first, second],
         globals: [HirGlobal('other', .reference, HirConstObject(second, {}))],
+        uncaught: external,
         dispatch: {
           selector: {first: one, second: two},
         },
       ),
       enabled: {.devirtualize},
-      additionalRoots: [external],
     );
     verifyHir(result);
     expect(result.dispatch[selector], {first: one, second: two});

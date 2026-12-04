@@ -57,10 +57,7 @@ Set<HirFunction> entryPoints(HirModule module) => {
 };
 
 /// The class of the first argument when every call supplies the same class.
-Map<HirFunction, HirClass?> receiverClasses(
-  HirModule module,
-  Iterable<HirFunction> additionalRoots,
-) {
+Map<HirFunction, HirClass?> receiverClasses(HirModule module) {
   final receivers = <HirFunction, HirClass?>{};
   final forwarded = <HirFunction, Set<HirFunction>>{},
       pending = <HirFunction>[];
@@ -75,7 +72,7 @@ Map<HirFunction, HirClass?> receiverClasses(
     pending.add(target);
   }
 
-  for (final function in {...entryPoints(module), ...additionalRoots}) {
+  for (final function in entryPoints(module)) {
     add(function, null);
   }
   for (final row in module.dispatch.values) {
@@ -124,7 +121,6 @@ final class Calls(
   required final bool inlinesSmall,
   required final bool exposesFields,
   @override required final bool decidesTypes,
-  final Iterable<HirFunction> additionalRoots = const [],
 }) implements CallPolicy {
   /// The largest functions whose bodies replace calls, and the most functions
   /// one in the other.
@@ -140,7 +136,7 @@ final class Calls(
   /// How many classes are told apart before calls, and how many of many.
   static const _mostClasses = 3, _mostLikely = 2;
 
-  late final _special = {...entryPoints(_module), ...additionalRoots};
+  late final _special = entryPoints(_module);
 
   static const Targets _unknown = (first: [], rest: null, isAll: false);
 
