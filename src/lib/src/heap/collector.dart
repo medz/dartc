@@ -545,24 +545,26 @@ bool _isSwept(int block) {
     _link(block);
     return true;
   }
-  final cell = load64(block + _cellBytes);
-  final end = load64(block + _usedEnd);
-  var free = 0, freeBytes = 0, isUsed = false;
+  final cell = load64(block + _cellBytes), end = load64(block + _usedEnd);
+  // Nothing is written before a cell that was kept is found.
+  var kept = block + _firstCell, free = 0, freeBytes = 0;
+  while (kept < end && load32(kept + Objects.flagsOffset) & mask == 0) {
+    kept += cell;
+  }
+  if (kept == end) {
+    _drop(block);
+    return false;
+  }
   for (var at = block + _firstCell; at < end; at += cell) {
     final flags = load32(at + Objects.flagsOffset);
     if (flags & mask != 0) {
       store32(at + Objects.flagsOffset, flags & ~_marked);
-      isUsed = true;
     } else {
       store64(at, 0);
       store64(at + _nextFree, free);
       free = at;
       freeBytes += cell;
     }
-  }
-  if (!isUsed) {
-    _drop(block);
-    return false;
   }
   store64(block + _ownFree, free);
   store64(block + _freeBytes, freeBytes);
