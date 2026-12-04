@@ -103,8 +103,8 @@ final class Emitter(
   static bool _isKnownAs(HirValue value, Set<HirClass> classes) =>
       isObject(value) && classesOfMade(value)!.every(classes.contains);
 
-  /// What [call] of the runtime's test of types gives, if the class of the
-  /// object decides it, or null for a cast that it passes.
+  /// What [call] of the runtime's test of types gives, if the type or the
+  /// class of the object decides it, or null for a cast that it passes.
   ///
   /// Where the type is a sealed type of the module, no class is of it but
   /// those that pass its test, so classes that are known tell both ways.
@@ -115,6 +115,9 @@ final class Emitter(
           arguments: [final object, HirStatic(object: final type), ...],
         )
         when target == _module.isInstance || target == _module.castTo) {
+      if (_module.topTypes.contains(type)) {
+        return add(target == _module.castTo ? HirNull() : HirConst(true));
+      }
       final test = _module.sealedTypes[type];
       if (test == null) return null;
       final classes = classesOf(object);

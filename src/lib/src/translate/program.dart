@@ -239,6 +239,7 @@ final class ProgramTranslator(
       isInstance: _needs.isInstance,
       castTo: _needs.castTo,
       sealedTypes: _needs.sealedTypes,
+      topTypes: _needs.topTypes,
       hasStringOperations: _hasStringOperations,
       hasNativeMessageEntry: _hasNativeMessageEntry,
     );
@@ -271,7 +272,7 @@ final class ProgramTranslator(
   /// Adds what the functions found so far need of the runtime.
   void _addRuntime() {
     if (_closures.closures.isNotEmpty) createdClass(_functionClass);
-    _needs.addInstanceTests(_functions.contains, sealedTypes);
+    _needs.addInstanceTests(_functions.contains, sealedTypes, topTypes);
     _needs.update(_allFunctions, _functions.contains);
   }
 

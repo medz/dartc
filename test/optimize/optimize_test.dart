@@ -162,6 +162,38 @@ void main() {
     expect('branch'.allMatches(text), hasLength(1));
   });
 
+  test('casts to types that every value is of are gone', () {
+    final passing = HirBlock([.reference, .reference, .reference, .boolean]);
+    passing.end(HirReturn());
+    final castTo = HirFunction(
+      'castTo',
+      [.reference, .reference, .reference, .boolean],
+      null,
+      true,
+      null,
+      true,
+    )..define([passing]);
+    final top = HirConstObject(_c, {_x: 0, _fixed: 0});
+    final main = _exiting((block) {
+      final value = block.add(
+        HirStatic(HirConstObject(_b, {_x: 1, _fixed: 2})),
+      );
+      final type = block.add(HirStatic(top));
+      block.add(
+        HirCall(castTo, [value, type, value, block.add(HirConst(false))]),
+      );
+      return block.add(HirConst(4));
+    });
+    final module = HirModule(
+      main,
+      [main, castTo],
+      classes: [_a, _b, _c],
+      castTo: castTo,
+      topTypes: {top},
+    );
+    expect(_main(_optimized(module, 4)), isNot(contains('castTo')));
+  });
+
   group('calls stay', () {
     HirModule calling(HirFunction callee, {required bool taken}) {
       final entry = HirBlock(), call = HirBlock(), done = HirBlock();

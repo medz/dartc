@@ -29,13 +29,16 @@ final class RuntimeNeeds(
   HirFunction? _castTo;
   Map<HirConstObject, HirTypeTest> get sealedTypes => _sealedTypes;
   var _sealedTypes = const <HirConstObject, HirTypeTest>{};
+  Set<HirConstObject> get topTypes => _topTypes;
+  var _topTypes = const <HirConstObject>{};
 
   /// Says that it tests objects against types that it makes, if [has] the
   /// runtime function for that, where those of [sealed] are decided by the
-  /// classes of the objects.
+  /// classes of the objects, and every value is of those of [top].
   void addInstanceTests(
     bool Function(ExecutableElement) has,
     Map<HirConstObject, HirTypeTest> Function() sealed,
+    Set<HirConstObject> Function() top,
   ) {
     if (_castTo == null && has(_links.function('castTo'))) {
       _castTo = _runtime('castTo');
@@ -43,6 +46,7 @@ final class RuntimeNeeds(
     if (_isInstance != null || !has(_links.function('isInstance'))) return;
     _isInstance = _runtime('isInstance');
     _sealedTypes = sealed();
+    _topTypes = top();
   }
 
   /// Says that it creates objects.

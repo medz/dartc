@@ -44,6 +44,20 @@ mixin TypeValues implements ProgramScope {
     };
   }
 
+  /// The objects of the types that every value is of.
+  Set<HirConstObject> topTypes() {
+    _prepare();
+    final types = core.typeProvider;
+    return {
+      for (final type in [
+        types.dynamicType,
+        types.voidType,
+        types.objectQuestionType,
+      ])
+        typeTable.constant(type)!,
+    };
+  }
+
   @override
   HirValue? typeValue(FunctionBuilder builder, DartType type) {
     _prepare();

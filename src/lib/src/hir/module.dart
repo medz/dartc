@@ -77,7 +77,8 @@ final class HirFunction(
 /// [isInstance] tells whether an object is of a type that the program made;
 /// where that type is a key of [sealedTypes], no class is of it but those
 /// that pass the test it gives. [castTo] throws unless an object is of such a
-/// type, which it is if its class passes that test.
+/// type, which it is if its class passes that test. Every value, null too, is
+/// of each of [topTypes].
 final class HirModule(
   final HirFunction main,
   Iterable<HirFunction> functions, {
@@ -103,6 +104,7 @@ final class HirModule(
   final HirFunction? isInstance,
   final HirFunction? castTo,
   Map<HirConstObject, HirTypeTest> sealedTypes = const {},
+  Set<HirConstObject> topTypes = const {},
   final bool hasStringOperations = false,
 
   /// Whether C has an entry that can queue messages for this program.
@@ -111,6 +113,7 @@ final class HirModule(
   final Map<HirConstObject, HirTypeTest> sealedTypes = .unmodifiable(
     sealedTypes,
   );
+  final Set<HirConstObject> topTypes = .unmodifiable(topTypes);
   final Map<String, HirFunction> exports = .unmodifiable(exports);
   final Map<HirTypeTest, Set<HirClass>> tests = .unmodifiable(tests);
   final List<HirGlobal> globals = .unmodifiable(globals);
@@ -153,6 +156,7 @@ final class HirModule(
     isInstance: isInstance,
     castTo: castTo,
     sealedTypes: sealedTypes,
+    topTypes: topTypes,
     hasStringOperations: hasStringOperations,
     hasNativeMessageEntry: hasNativeMessageEntry,
   );
