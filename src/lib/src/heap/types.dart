@@ -1,6 +1,7 @@
 // What types say about each other and about objects.
 import 'machine.dart';
-import 'objects.dart' show unsafeCast;
+import 'objects.dart'
+    show loadReference, newCoreArray, storeReference, unsafeCast;
 import 'program.dart';
 import 'type_objects.dart';
 
@@ -41,6 +42,25 @@ bool _isInstance(Object value, RuntimeType type) {
   final result = isSubtype(typeOf(value), type);
   if (result && _found != 0) store64(at, key);
   return result;
+}
+
+/// Types of generic objects made lately, so that the same type is not made
+/// again for each test of such an object. The array keeps them, and so their
+/// arguments, alive: an argument list found here is the same object.
+Object? _madeTypes;
+const _madeCount = 512;
+
+/// The type of class [number] with [arguments].
+InterfaceType interfaceType(int number, TypeArguments arguments) {
+  final made = _madeTypes ??= newCoreArray<Object>('_List', _madeCount);
+  final index = (number * 31 + (addressOf(arguments) >> 3)) & (_madeCount - 1);
+  if (loadReference(made, index) case final InterfaceType found
+      when found.number == number && isSame(found.arguments, arguments)) {
+    return found;
+  }
+  final type = InterfaceType(number, arguments);
+  storeReference(made, index, type);
+  return type;
 }
 
 /// [type] or null.

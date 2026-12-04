@@ -144,10 +144,18 @@ final class TypeFunctions(
             final type = HirCall(_scope.runtime('recordType'), builder.inputs);
             return builder.call(type)!;
           }
-          if (class_.typeParameters.isNotEmpty) {
-            builder.setReceiver(builder.inputs.single, _scope.levelOf(class_));
+          if (class_.typeParameters.isEmpty) {
+            return _types.value(builder, _toldType(class_))!;
           }
-          return _types.value(builder, _toldType(class_))!;
+          // Tests of generic objects ask often, so the type is made once.
+          builder.setReceiver(builder.inputs.single, _scope.levelOf(class_));
+          final arguments = class_.thisType.typeArguments;
+          return builder.call(
+            HirCall(_scope.runtime('interfaceType'), [
+              builder.add(HirConst(_types.numberOf(class_))),
+              _types.listValue(builder, arguments)!,
+            ]),
+          )!;
         });
         changed = true;
       }
