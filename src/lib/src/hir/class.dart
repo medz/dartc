@@ -69,8 +69,9 @@ final class HirClass(
   final HirWeakness? weakness,
   final HirStringEncoding? stringEncoding,
 
-  /// Whether this class implements TypedData.
-  final bool isTypedData = false,
+  /// Whether objects of this class keep their bytes outside the heap, so that
+  /// their copies for other isolates are of another class.
+  final bool isOutsideTypedData = false,
 ]) {
   final List<HirField> ownFields = .unmodifiable(ownFields);
 

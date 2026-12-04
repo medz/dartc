@@ -234,7 +234,7 @@ final class ClassTable(final Declarations _declarations) {
       },
       class_.allSupertypes.any(
         (type) =>
-            type.element.name == 'TypedData' &&
+            type.element.name == '_ExternalStorage' &&
             type.element.library.uri.toString() == 'dart:typed_data',
       ),
     );

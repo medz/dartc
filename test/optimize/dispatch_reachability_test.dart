@@ -97,6 +97,46 @@ void main() {
     ]);
   });
 
+  test('virtual calls use classes that globals hold', () {
+    final first = HirClass('First', null, []);
+    final second = HirClass('Second', null, []);
+    final selector = HirSelector('value', [], .integer);
+    final one = _returnsNumber(first, 1), two = _returnsNumber(second, 2);
+    final global = HirGlobal('current', .reference, HirConstObject(first, {}));
+
+    final store = HirBlock();
+    store.add(
+      HirStoreGlobal(global, store.add(HirStatic(HirConstObject(first, {})))),
+    );
+    store.end(HirReturn());
+    final reset = HirFunction('reset', [])..define([store]);
+
+    final start = HirBlock();
+    start.add(HirCall(reset, []));
+    final loaded = start.add(HirLoadGlobal(global));
+    start.end(HirExit(start.add(HirVirtualCall(selector, loaded, []))));
+    final main = HirFunction('main', [])..define([start]);
+    final module = HirModule(
+      main,
+      [main, reset, one, two],
+      classes: [first, second],
+      globals: [
+        global,
+        HirGlobal('other', .reference, HirConstObject(second, {})),
+      ],
+      dispatch: {
+        selector: {first: one, second: two},
+      },
+    );
+
+    expect(HirInterpreter(module).run(), 1);
+    final result = optimizeProgram(module, enabled: {.devirtualize});
+    verifyHir(result);
+    expect(HirInterpreter(result).run(), 1);
+    expect(result.dispatch, isEmpty);
+    expect(result.functions, isNot(contains(two)));
+  });
+
   test('a runtime entry can receive an object from outside the program', () {
     final first = HirClass('First', null, []);
     final second = HirClass('Second', null, []);

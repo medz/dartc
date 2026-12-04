@@ -15,6 +15,7 @@ final class _ClassFlow(final HirModule input) {
   final _pending = <_Body>[];
   final _queue = <_Value>[];
   final _fields = <HirField, _Value>{};
+  final _globals = <HirGlobal, _Value>{};
   final _constants = <HirConstObject>{};
   final _sites = <HirVirtualCall, List<_Site>>{};
   final _unknownCalls = <(HirSelector, HirTypeTest?), _UnknownCalls>{};
@@ -76,6 +77,15 @@ final class _ClassFlow(final HirModule input) {
 
   _Value _field(HirField field) =>
       _fields.putIfAbsent(field, () => _Value(_queue));
+
+  /// What a global holds: its first value and what code stores.
+  _Value _global(HirGlobal global) => _globals.putIfAbsent(global, () {
+    final value = _Value(_queue);
+    if (global.initial case final HirConstObject object) {
+      value.addClass(object.target);
+    }
+    return value;
+  });
 
   static bool _tracks(HirField field) =>
       field.type == .reference && field.hasKnownStores && !field.isWeak;
@@ -156,13 +166,18 @@ final class _ClassFlow(final HirModule input) {
           // Isolate serialization may replace external typed storage with
           // an ordinary typed list, then place it in this field on decoding.
           slot.add(
-            classes?.any((class_) => class_.isTypedData) == true
+            classes?.any((class_) => class_.isOutsideTypedData) == true
                 ? null
                 : classes,
           );
         });
       case HirLoad(:final field) when _tracks(field):
         _field(field).copyInto(body.value(instruction));
+      case HirStoreGlobal(:final global, :final value)
+          when global.type == .reference:
+        body.value(value).copyInto(_global(global));
+      case HirLoadGlobal(:final global) when global.type == .reference:
+        _global(global).copyInto(body.value(instruction));
       case HirNull():
         break;
       case _ when instruction.type == .reference:
