@@ -71,7 +71,7 @@ int allocate(int bytes) {
     if (found != 0) {
       store64(size + _free, load64(found + _nextFree));
       store64(found, (_allocated | cell << 4) << 32);
-      _fill(found + 8, cell - 8, 0);
+      fillWords(found + 8, bytes - 8, 0);
       return found;
     }
     final unused = load64(size + _unused);
@@ -128,12 +128,6 @@ bool _start() {
   return true;
 }
 
-void _fill(int address, int bytes, int value) {
-  for (var at = address; at < address + bytes; at += 8) {
-    store64(at, value);
-  }
-}
-
 /// A zeroed cell of a size, or 0 if none is left. Only [bytes] of it are used.
 int _take(int size, int cell, int bytes) {
   var unused = load64(size + _unused), end = load64(size + _unusedEnd);
@@ -149,7 +143,7 @@ int _take(int size, int cell, int bytes) {
   final found = load64(size + _free);
   if (found == 0) return 0;
   store64(size + _free, load64(found + _nextFree));
-  _fill(found, bytes, 0);
+  fillWords(found, bytes, 0);
   return found;
 }
 
@@ -500,8 +494,8 @@ int _sweepLater() {
     }
   }
   // Drop the offered cells once their blocks hold the unused cursors.
-  _fill(heap + _free, _partial - _free, 0);
-  _fill(heap + _given, drainingOffset - _given, 0);
+  fillWords(heap + _free, _partial - _free, 0);
+  fillWords(heap + _given, drainingOffset - _given, 0);
   return load64(heap + _kept) + large;
 }
 
@@ -529,7 +523,7 @@ void _spoil(int block) {
   for (var at = block + _firstCell; at < end; at += cell) {
     final flags = load32(at + Objects.flagsOffset);
     if (flags & _allocated != 0 && flags & mask == 0) {
-      _fill(at, cell, _garbage);
+      fillWords(at, cell, _garbage);
       store64(at, 0);
     }
   }

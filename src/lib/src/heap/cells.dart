@@ -1,6 +1,21 @@
 // The sizes of cells: the multiples of 16 up to [smallCell], then four up to
 // each power of two, up to [largestCell]. Larger objects have a block each.
 
+import 'machine.dart';
+
+/// Writes [value] into each word of [bytes] at [address], two at a time.
+///
+/// It writes no word that does not begin within them.
+void fillWords(int address, int bytes, int value) {
+  final end = address + bytes;
+  var at = address;
+  for (; at < end - 8; at += 16) {
+    store64(at, value);
+    store64(at + 8, value);
+  }
+  if (at < end) store64(at, value);
+}
+
 /// The largest cells that allocation takes from a list without a call.
 const smallCell = 512;
 
