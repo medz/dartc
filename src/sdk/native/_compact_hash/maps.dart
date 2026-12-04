@@ -162,6 +162,24 @@ mixin _LinkedHashMapMixin<K, V> {
   }
 
   @patch
+  void _set(K key, V value, int fullHash) {
+    final int size = _index.length;
+    final int hashPattern = _HashBase._hashPattern(fullHash, _hashMask, size);
+    final int d = _findValueOrInsertPoint(
+      key,
+      fullHash,
+      hashPattern,
+      size,
+      _index,
+    );
+    if (d > 0) {
+      storeReference(_data, d, value);
+    } else {
+      _insert(key, value, fullHash, hashPattern, -d);
+    }
+  }
+
+  @patch
   void _insert(K key, V value, int fullHash, int hashPattern, int i) {
     if (_usedData == _data.length) {
       _rehash();
