@@ -11,10 +11,15 @@ double intDoubleDifference(int integer, double floating) {
 }
 
 /// Whether [a] and [b] are the same object; numbers are by their bits.
-bool sameObjects(Object? a, Object? b) {
+///
+/// The same reference is the same object, and only numbers can be the same
+/// without it, so most calls need nothing more than the comparison.
+bool sameObjects(Object? a, Object? b) =>
+    isSame(a, b) || a is num && _sameNumbers(a, b);
+
+bool _sameNumbers(num a, Object? b) {
   if (a is int) return b is int && a == b;
-  if (a is double) return b is double && _sameDoubles(a, b);
-  return isSame(a, b);
+  return b is double && _sameDoubles(a as double, b);
 }
 
 bool _sameDoubles(double a, double b) => floatBits(a) == floatBits(b);
