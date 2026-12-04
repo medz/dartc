@@ -386,6 +386,18 @@ class _OneByteString {
     return _hash;
   }
 
+  /// Equal strings have equal hashes, so known hashes that differ tell
+  /// strings apart without reading their bytes.
+  @patch
+  bool operator ==(Object other) {
+    if (other is! _OneByteString) return super == other;
+    if (isSame(this, other)) return true;
+    final length = lengthOf(this), hash = _hash, otherHash = other._hash;
+    if (lengthOf(other) != length) return false;
+    if (hash != otherHash && hash != 0 && otherHash != 0) return false;
+    return _StringBase._haveSameBytes(this, other, length);
+  }
+
   int get length => lengthOf(this);
   int codeUnitAt(int index) =>
       loadUint8(this, _checkIndex(index, lengthOf(this), 'length'));
