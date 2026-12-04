@@ -44,11 +44,13 @@ const _partial = 1480, _given = 1936;
 const _majorBytesLeft = 2408, _forceMajor = 2416, _stateBytes = 2424;
 
 // A block: the next in its list, the size of its cells, its own size, its
-// free cells and their bytes, and where cells that were never used begin.
-// While that tail is offered, its cursor is in the table for the size and
-// the block holds the end of its cells.
+// free cells and their bytes, where cells that were never used begin, and
+// whether allocation was offered its cells since it was swept. While that
+// tail is offered, its cursor is in the table for the size and the block holds
+// the end of its cells.
 const _next = 0, _cellBytes = 8, _blockBytes = 16;
-const _ownFree = 24, _freeBytes = 32, _usedEnd = 40, _firstCell = 48;
+const _ownFree = 24, _freeBytes = 32, _usedEnd = 40, _offered = 48;
+const _firstCell = 64;
 
 // A free cell holds the next one after its header.
 const _nextFree = 8;
@@ -185,6 +187,7 @@ void _takePartial(int size, int cell) {
         end = _cellsEnd(block, load64(block + _blockBytes), cell);
     _give(size, load64(block + _freeBytes) + end - unused);
     if (free == 0 && unused == end) continue;
+    store64(block + _offered, 1);
     store64(size + _free, free);
     _offerUnused(block, size, unused, end);
     return;
@@ -229,6 +232,7 @@ bool _addBlock(int size, int cell) {
   if (block == 0) return false;
   store64(block + _cellBytes, cell);
   store64(block + _blockBytes, bytes);
+  store64(block + _offered, 1);
   _link(block);
   final first = block + _firstCell;
   final end = isLarge ? first + cell : _cellsEnd(block, bytes, cell);
@@ -545,6 +549,12 @@ void _spoil(int block) {
 /// nothing in it was marked, returning whether it is kept.
 bool _isSwept(int block) {
   final mask = load64(heap + sweepMaskOffset);
+  // What a sweep keeps is old, and young collections mark nothing old, so a
+  // block that allocation did not use since then is as that sweep left it.
+  if (mask == _marked | _old && load64(block + _offered) == 0) {
+    _link(block);
+    return true;
+  }
   final cell = load64(block + _cellBytes);
   final end = load64(block + _usedEnd);
   var free = 0, freeBytes = 0, isUsed = false;
@@ -566,6 +576,7 @@ bool _isSwept(int block) {
   }
   store64(block + _ownFree, free);
   store64(block + _freeBytes, freeBytes);
+  store64(block + _offered, 0);
   _link(block);
   return true;
 }
