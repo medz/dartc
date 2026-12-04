@@ -1,5 +1,5 @@
+import 'package:dartc_compiler/heap.dart' show CallBlock, Callbacks;
 import 'package:dartc_compiler/lir.dart';
-import 'package:dartc_compiler/native.dart';
 
 import '../allocate.dart';
 import '../machine.dart';

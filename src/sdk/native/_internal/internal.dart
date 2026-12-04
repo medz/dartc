@@ -1,3 +1,4 @@
+import 'dart:_heap/layout.dart' show outputBufferBytes;
 import 'dart:_heap/machine.dart'
     show addressOf, classNumber, outputBuffer, store8, write;
 import 'dart:_heap/objects.dart' as objects;
@@ -61,8 +62,6 @@ class ClassID {
   static int get cidTwoByteString => objects.coreClassNumber('_TwoByteString');
 }
 
-const _bufferBytes = 4096;
-
 /// Writes [text] to [file] as UTF-8, with a newline if [isLine].
 ///
 /// It creates no objects, as there may be no memory left.
@@ -96,7 +95,7 @@ void writeText(int file, String text, bool isLine) {
       }
       store8(buffer + count++, 0x80 | point & 0x3f);
     }
-    if (count > _bufferBytes - 8) {
+    if (count > outputBufferBytes - 8) {
       write(file, buffer, count);
       count = 0;
     }

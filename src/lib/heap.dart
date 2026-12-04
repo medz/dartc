@@ -17,6 +17,7 @@ export 'src/heap/collector.dart'
         keepNative,
         nativeEntries,
         remember;
+export 'src/heap/layout.dart';
 export 'src/heap/machine.dart' show Machine, machine;
 export 'src/heap/numbers.dart';
 export 'src/heap/program.dart' show Program, program;

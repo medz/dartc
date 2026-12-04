@@ -1,13 +1,8 @@
+import 'package:dartc_compiler/heap.dart' show Objects;
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/lir.dart';
 
-/// Where objects store their class, as a 32-bit number.
-const classOffset = 0;
-const objectHeaderBytes = 8, _fieldBytes = 8;
-
-/// Where arrays have the number of their elements, after their only field, and
-/// where those are.
-const lengthOffset = 16, elementsOffset = 24;
+const _fieldBytes = 8;
 
 /// The table of functions that calls on objects find theirs in.
 const dispatchSymbol = '.dispatch';
@@ -110,7 +105,7 @@ final class ObjectLayout(final HirModule module) {
     for (final (number, class_) in module.classes.indexed) {
       _classNumbers[class_] = number;
       for (final (i, field) in class_.fields.indexed) {
-        _fieldOffsets[field] = objectHeaderBytes + i * _fieldBytes;
+        _fieldOffsets[field] = Objects.headerBytes + i * _fieldBytes;
       }
     }
     final selectors = module.dispatch.keys.toList();
@@ -147,8 +142,8 @@ final class ObjectLayout(final HirModule module) {
 
   /// The bytes of an object of [class_], without its elements.
   int sizeOf(HirClass class_) => class_.elements == null
-      ? objectHeaderBytes + class_.fields.length * _fieldBytes
-      : elementsOffset;
+      ? Objects.headerBytes + class_.fields.length * _fieldBytes
+      : Objects.elementsOffset;
 
   int? numberOf(HirClass class_) => _classNumbers[class_];
 
@@ -170,9 +165,9 @@ final class ObjectLayout(final HirModule module) {
     LirValue? length,
   ]) {
     final number = block.add(ConstInt(numberOf(class_)!));
-    block.add(Store(.u32, object, number, offset: classOffset));
+    block.add(Store(.u32, object, number, offset: Objects.classOffset));
     if (length != null) {
-      block.add(Store(.i64, object, length, offset: lengthOffset));
+      block.add(Store(.i64, object, length, offset: Objects.lengthOffset));
     }
     return object;
   }
@@ -210,7 +205,7 @@ final class ObjectLayout(final HirModule module) {
       : index;
 
   LirValue length(LirBlock block, LirValue array) =>
-      block.add(Load(.i64, array, offset: lengthOffset));
+      block.add(Load(.i64, array, offset: Objects.lengthOffset));
 
   LirValue loadElement(
     LirBlock block,
@@ -221,7 +216,7 @@ final class ObjectLayout(final HirModule module) {
     Load(
       _elementWidth(element),
       array,
-      offset: elementsOffset,
+      offset: Objects.elementsOffset,
       index: _scaled(block, element, index),
     ),
   );
@@ -237,13 +232,13 @@ final class ObjectLayout(final HirModule module) {
       _elementWidth(element),
       array,
       value,
-      offset: elementsOffset,
+      offset: Objects.elementsOffset,
       index: _scaled(block, element, index),
     ),
   );
 
   /// A field of a class without objects is only used by code that never runs.
-  int offsetOf(HirField field) => _fieldOffsets[field] ?? objectHeaderBytes;
+  int offsetOf(HirField field) => _fieldOffsets[field] ?? Objects.headerBytes;
 
   /// Whether integers without an object can receive calls of [selector].
   bool canReceive(HirSelector selector) =>

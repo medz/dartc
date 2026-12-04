@@ -11,7 +11,6 @@ const _interrupted = 4, _brokenPipe = 13, _ignore = 1;
 
 /// Where bytes are before they are written.
 const bufferSymbol = '.buffer';
-const bufferBytes = 4096;
 
 /// Where calls of C functions are prepared.
 const callBlockSymbol = '.callBlock';

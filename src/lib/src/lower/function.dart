@@ -1,3 +1,4 @@
+import 'package:dartc_compiler/heap.dart' show Objects;
 import 'package:dartc_compiler/graph.dart';
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/lir.dart';
@@ -161,7 +162,7 @@ final class FunctionLowering(
             _value(output),
             _value(left),
             _value(right),
-            objectHeaderBytes,
+            Objects.headerBytes,
           ),
         );
         return null;

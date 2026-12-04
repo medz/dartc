@@ -1,5 +1,13 @@
+import 'package:dartc_compiler/heap.dart' show CallBlock;
+import 'package:dartc_compiler/heap.dart'
+    show
+        Inbox,
+        InboxMessage,
+        MessageCopies,
+        NativeInbox,
+        NativePorts,
+        PortEntry;
 import 'package:dartc_compiler/lir.dart';
-import 'package:dartc_compiler/native.dart';
 
 import 'c_objects.dart';
 import 'code.dart';
@@ -7,32 +15,14 @@ import 'native_workers.dart';
 import 'system.dart';
 import 'system_calls.dart';
 
-/// The ports that C can post to: a lock, the first of them and how many native
-/// ports were made, each with the next one, its number and its inbox. `dart:isolate` keeps those of isolates,
-/// and has the same layout. The inbox of a native port is tagged with 1.
+/// The ports that C can post to, laid out as [NativePorts] says. `dart:isolate`
+/// keeps those of isolates there too.
 const nativePortsSymbol = '.nativePorts';
-// The last word is the last ordinary port number, shared by all isolates.
-const _portsBytes = 96, _firstPort = 64, _portsMade = 72;
 
-/// Where the ports have the function of C that the collector calls for
-/// objects that C gave with a finalizer: external typed data and weak and
-/// finalizable handles. It is given what has the finalizer and its peer, and
-/// frees that.
-const _handleFinalizerPlace = 80;
+/// The function of C that the collector calls for objects that C gave with a
+/// finalizer: external typed data and weak and finalizable handles. It is
+/// given what has the finalizer and its peer, and frees that.
 const _handleFinalizer = '.dartcHandleFinalizer';
-const _nextPort = 0, _portNumber = 8, _portInbox = 16, _portBytes = 24;
-const _native = 1;
-
-// An inbox of `dart:isolate`: its lock, its first and last message, the end of
-// the pipe that wakes its isolate, and its state.
-const _first = 64, _last = 72, _writing = 88, _state = 96;
-const _isOpen = 1, _isWoken = 2;
-
-// A message in an inbox: the next one, the number of its port and its data.
-const _messageBytes = 24, _messagePort = 8;
-
-/// What tells data of messages from C apart from copies of objects.
-const _fromC = 1;
 
 /// The functions of C for ports, by their symbols, which `dart:ffi` gives out,
 /// and the functions that do their work.
@@ -57,7 +47,7 @@ final _entrySignature = LirSignature([.ptr, .ptr]);
 
 /// The port registry shared by isolates.
 LirData portRegistry(SystemCalls system) => LirData(nativePortsSymbol, [
-  for (var i = 0; i < _portsBytes; i++)
+  for (var i = 0; i < NativePorts.bytes; i++)
     i < 4 ? system.mutexSignature >> i * 8 & 255 : 0,
 ], writable: true);
 
@@ -103,7 +93,7 @@ LirFunction _entry(
 void storeHandleFinalizer(Code code) {
   final ports = code.add(SymbolAddress(nativePortsSymbol));
   final function = code.add(SymbolAddress(_handleFinalizer));
-  code.store(.ptr, ports, function, _handleFinalizerPlace);
+  code.store(.ptr, ports, function, NativePorts.handleFinalizer);
 }
 
 /// Calls the finalizer of C that the block at the first argument has, with
@@ -167,7 +157,7 @@ LirFunction _postToPort(SystemCalls system) {
 
   final found = _inboxOf(code, ports, port);
   code.leaveIf(code.compare(.eq, found, zero), fail);
-  final isNative = code.binary(.and, found, code.number(_native));
+  final isNative = code.binary(.and, found, code.number(NativeInbox.tag));
   final inbox = code.binary(.sub, found, isNative);
   code.add(callSystem('pthread_mutex_lock', [code.at(inbox)]));
   void unlock(Code code) {
@@ -175,27 +165,31 @@ LirFunction _postToPort(SystemCalls system) {
   }
 
   // A native port is open while C can post to it.
-  final state = code.load(.i64, inbox, _state);
+  final state = code.load(.i64, inbox, Inbox.state);
   final isOpen = code.binary(
     .or,
     isNative,
-    code.binary(.and, state, code.number(_isOpen)),
+    code.binary(.and, state, code.number(Inbox.isOpen)),
   );
   code.leaveIf(code.compare(.eq, isOpen, zero), (code) {
     unlock(code);
     fail(code);
   });
-  final copies = code.add(callSystem('malloc', [code.number(copiesBytes)]));
+  final copies = code.add(
+    callSystem('malloc', [code.number(MessageCopies.bytes)]),
+  );
   code.leaveIf(code.compare(.eq, code.integer(copies), zero), (code) {
     unlock(code);
     fail(code);
   });
-  code.store(.i64, copies, zero, messageCopies);
+  code.store(.i64, copies, zero, MessageCopies.last);
   final root = code.add(
     Call(copyCObjectSymbol, copyCObjectSignature, [object, copies]),
   );
   restoreCopied(code, copies);
-  final message = code.add(callSystem('malloc', [code.number(_messageBytes)]));
+  final message = code.add(
+    callSystem('malloc', [code.number(InboxMessage.bytes)]),
+  );
   final failed = code.binary(
     .or,
     code.compare(.eq, code.integer(root), zero),
@@ -207,16 +201,20 @@ LirFunction _postToPort(SystemCalls system) {
     unlock(code);
     fail(code);
   });
-  code.store(.ptr, copies, root, messageRoot);
+  code.store(.ptr, copies, root, MessageCopies.root);
   code.when(isNative, () {
     pointToCopies(code, copies);
     final data = code.integer(copies);
-    _add(code, inbox, nativeFirst, nativeLast, message, port, data);
+    _add(code, inbox, NativeInbox.first, NativeInbox.last, message, port, data);
     startWorker(code, inbox);
   });
   code.when(code.compare(.eq, isNative, zero), () {
-    final data = code.binary(.or, code.integer(copies), code.number(_fromC));
-    _add(code, inbox, _first, _last, message, port, data);
+    final data = code.binary(
+      .or,
+      code.integer(copies),
+      code.number(InboxMessage.fromC),
+    );
+    _add(code, inbox, Inbox.first, Inbox.last, message, port, data);
     _wake(code, inbox, state, system);
   });
   unlock(code);
@@ -275,14 +273,14 @@ LirFunction _closeNativePort() => _entry(closeNativePortSymbol, (code, words) {
 /// The inbox that has [port], or 0.
 LirValue _inboxOf(Code code, LirValue ports, LirValue port) {
   final found = LirBlock([.i64]);
-  final first = code.load(.ptr, ports, _firstPort);
+  final first = code.load(.ptr, ports, NativePorts.first);
   code.whileNotZero(first, (entry) {
-    final number = code.load(.i64, entry, _portNumber);
+    final number = code.load(.i64, entry, PortEntry.number);
     code.leaveIf(code.compare(.eq, number, port), (code) {
-      final inbox = code.load(.i64, entry, _portInbox);
+      final inbox = code.load(.i64, entry, PortEntry.inbox);
       code.block.end(Jump(LirEdge(found, [inbox])));
     });
-    return code.load(.ptr, entry, _nextPort);
+    return code.load(.ptr, entry, PortEntry.next);
   });
   code.block.end(Jump(LirEdge(found, [code.number(0)])));
   code.blocks.add(found);
@@ -303,8 +301,8 @@ void _add(
 ) {
   code
     ..store(.i64, message, code.number(0))
-    ..store(.i64, message, port, _messagePort)
-    ..store(.i64, message, data, messageData);
+    ..store(.i64, message, port, InboxMessage.port)
+    ..store(.i64, message, data, InboxMessage.data);
   final end = code.load(.i64, inbox, last);
   final none = code.compare(.eq, end, code.number(0));
   final start = code.integer(code.at(inbox, first));
@@ -318,12 +316,12 @@ void _add(
 /// write that a signal interrupts is made again; if it fails otherwise, the
 /// next message tries again.
 void _wake(Code code, LirValue inbox, LirValue state, SystemCalls system) {
-  final isWoken = code.binary(.and, state, code.number(_isWoken));
+  final isWoken = code.binary(.and, state, code.number(Inbox.isWoken));
   code.when(code.compare(.eq, isWoken, code.number(0)), () {
-    final woken = code.binary(.or, state, code.number(_isWoken));
-    code.store(.i64, inbox, woken, _state);
-    final file = code.load(.i64, inbox, _writing);
-    final byte = code.at(inbox, _state);
+    final woken = code.binary(.or, state, code.number(Inbox.isWoken));
+    code.store(.i64, inbox, woken, Inbox.state);
+    final file = code.load(.i64, inbox, Inbox.writing);
+    final byte = code.at(inbox, Inbox.state);
     final retry = LirBlock(), failed = LirBlock(), done = LirBlock();
     code.block.end(Jump(LirEdge(retry)));
     code.blocks.addAll([retry, failed]);
@@ -348,7 +346,7 @@ void _wake(Code code, LirValue inbox, LirValue state, SystemCalls system) {
       ),
     );
     code.block = giveUp;
-    code.store(.i64, inbox, state, _state);
+    code.store(.i64, inbox, state, Inbox.state);
     code.block.end(Jump(LirEdge(done)));
     code.blocks.add(done);
     code.block = done;
@@ -366,11 +364,13 @@ LirFunction _makeNativePort() {
   final [handler, most] = code.parameters;
   final zero = code.number(0);
   code.returnIf(code.compare(.eq, handler, zero), zero);
-  final inbox = code.add(callSystem('malloc', [code.number(nativeInboxBytes)]));
+  final inbox = code.add(
+    callSystem('malloc', [code.number(NativeInbox.bytes)]),
+  );
   code.returnIf(code.compare(.eq, code.integer(inbox), zero), zero);
   final none = code.at(zero);
   final lock = code.add(callSystem('pthread_mutex_init', [inbox, none]));
-  final condition = code.at(inbox, nativeCondition);
+  final condition = code.at(inbox, NativeInbox.condition);
   code.leaveIf(_failed(code, lock), (code) {
     code.add(callSystem('free', [inbox]));
     code.block.end(Return(zero));
@@ -382,7 +382,7 @@ LirFunction _makeNativePort() {
       ..add(callSystem('free', [inbox]))
       ..block.end(Return(zero));
   });
-  final entry = code.add(callSystem('malloc', [code.number(_portBytes)]));
+  final entry = code.add(callSystem('malloc', [code.number(PortEntry.bytes)]));
   code.leaveIf(code.compare(.eq, code.integer(entry), zero), (code) {
     code
       ..add(callSystem('pthread_cond_destroy', [condition]))
@@ -391,43 +391,52 @@ LirFunction _makeNativePort() {
       ..block.end(Return(zero));
   });
   for (final place in [
-    nativeFirst,
-    nativeLast,
-    nativeClosed,
-    nativeWorkers,
-    nativeIdle,
+    NativeInbox.first,
+    NativeInbox.last,
+    NativeInbox.closed,
+    NativeInbox.workers,
+    NativeInbox.idle,
   ]) {
     code.store(.i64, inbox, zero, place);
   }
   code
-    ..store(.i64, inbox, handler, nativeHandler)
-    ..store(.i64, inbox, most, nativeMaxWorkers)
+    ..store(.i64, inbox, handler, NativeInbox.handler)
+    ..store(.i64, inbox, most, NativeInbox.maxWorkers)
     ..store(
       .ptr,
       inbox,
       code.add(SymbolAddress(nativePortWorkerSymbol)),
-      nativeWorkerFunction,
+      NativeInbox.workerFunction,
     );
   final ports = code.add(SymbolAddress(nativePortsSymbol));
   code.add(callSystem('pthread_mutex_lock', [ports]));
   // Numbers of native ports have bit 62 set, which numbers of ports of
   // isolates, at most 62 bits, never have; below it they count the native ports
   // made, so that no number comes again while there are fewer than 2^62.
-  final made = code.load(.i64, ports, _portsMade);
+  final made = code.load(.i64, ports, NativePorts.made);
   final next = code.binary(.add, made, code.number(1));
-  code.store(.i64, ports, next, _portsMade);
+  code.store(.i64, ports, next, NativePorts.made);
   final number = code.binary(
     .or,
     code.binary(.and, next, code.number((1 << 62) - 1)),
     code.number(1 << 62),
   );
-  code.store(.i64, inbox, number, nativeNumber);
-  final tagged = code.binary(.or, code.integer(inbox), code.number(_native));
+  code.store(.i64, inbox, number, NativeInbox.number);
+  final tagged = code.binary(
+    .or,
+    code.integer(inbox),
+    code.number(NativeInbox.tag),
+  );
   code
-    ..store(.ptr, entry, code.load(.ptr, ports, _firstPort), _nextPort)
-    ..store(.i64, entry, number, _portNumber)
-    ..store(.i64, entry, tagged, _portInbox)
-    ..store(.ptr, ports, entry, _firstPort)
+    ..store(
+      .ptr,
+      entry,
+      code.load(.ptr, ports, NativePorts.first),
+      PortEntry.next,
+    )
+    ..store(.i64, entry, number, PortEntry.number)
+    ..store(.i64, entry, tagged, PortEntry.inbox)
+    ..store(.ptr, ports, entry, NativePorts.first)
     ..add(callSystem('pthread_mutex_unlock', [ports]));
   code.block.end(Return(number));
   return code.function('.makeNativePort', LirSignature([.i64, .i64], .i64));
@@ -449,41 +458,47 @@ LirFunction _forgetNativePort() {
   code.add(callSystem('pthread_mutex_lock', [ports]));
   final found = LirBlock([.ptr, .ptr]);
   // Where the entry is linked from, and the entry.
-  code.whileNotZero(code.at(ports, _firstPort), (link) {
+  code.whileNotZero(code.at(ports, NativePorts.first), (link) {
     final entry = code.load(.ptr, link);
     code.leaveIf(code.compare(.eq, code.integer(entry), zero), (code) {
       code.add(callSystem('pthread_mutex_unlock', [ports]));
       code.block.end(Return(zero));
     });
-    final inbox = code.load(.i64, entry, _portInbox);
+    final inbox = code.load(.i64, entry, PortEntry.inbox);
     final isIt = code.binary(
       .and,
-      code.compare(.eq, code.load(.i64, entry, _portNumber), number),
-      code.binary(.and, inbox, code.number(_native)),
+      code.compare(.eq, code.load(.i64, entry, PortEntry.number), number),
+      code.binary(.and, inbox, code.number(NativeInbox.tag)),
     );
     code.leaveIf(isIt, (code) {
       code.block.end(Jump(LirEdge(found, [link, entry])));
     });
-    return code.at(entry, _nextPort);
+    return code.at(entry, PortEntry.next);
   });
   code.block.end(Unreachable());
   code.blocks.add(found);
   code.block = found;
   final [link, entry] = found.parameters;
-  code.store(.ptr, link, code.load(.ptr, entry, _nextPort));
+  code.store(.ptr, link, code.load(.ptr, entry, PortEntry.next));
   final inbox = code.at(
-    code.binary(.sub, code.load(.i64, entry, _portInbox), code.number(_native)),
+    code.binary(
+      .sub,
+      code.load(.i64, entry, PortEntry.inbox),
+      code.number(NativeInbox.tag),
+    ),
   );
   code
     ..add(callSystem('free', [entry]))
     ..add(callSystem('pthread_mutex_lock', [inbox]))
-    ..store(.i64, inbox, code.number(1), nativeClosed)
+    ..store(.i64, inbox, code.number(1), NativeInbox.closed)
     ..add(
-      callSystem('pthread_cond_broadcast', [code.at(inbox, nativeCondition)]),
+      callSystem('pthread_cond_broadcast', [
+        code.at(inbox, NativeInbox.condition),
+      ]),
     )
     ..add(callSystem('pthread_mutex_unlock', [ports]));
   // Without threads, nothing else frees it.
-  final workers = code.load(.i64, inbox, nativeWorkers);
+  final workers = code.load(.i64, inbox, NativeInbox.workers);
   code.leaveIf(code.compare(.eq, workers, zero), (code) {
     freeInbox(code, inbox);
     code.block.end(Return(code.number(1)));

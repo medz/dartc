@@ -1,4 +1,6 @@
 // Messages that C posts with `Dart_PostCObject`, and the ports it can post to.
+import 'dart:_heap/layout.dart'
+    show CObjectCopy, MessageCopies, NativeInbox, NativePorts, PortEntry;
 import 'dart:_heap/machine.dart' show load8, load32Signed, load64, store64;
 import 'dart:_heap/objects.dart' show listAt, loadDouble, nativePorts;
 import 'dart:_internal'
@@ -16,22 +18,17 @@ import 'dart:ffi'
         Uint8Pointer,
         Void;
 
-// The ports that C can post to, as `Dart_PostCObject` reads them: a lock and
-// the first of them, each with the next one, its number and its inbox.
-const _firstPort = 64, _nextPort = 0, _portNumber = 8, _portInbox = 16;
-const _portBytes = 24, _lastIsolatePort = 88;
-
 /// Publishes a port while its owner is open. The owning isolate calls this
 /// exactly once for every port it shares.
 void _share(int inbox, int number) {
-  final entry = _allocate(_portBytes);
+  final entry = _allocate(PortEntry.bytes);
   if (entry == 0) throw OutOfMemoryError();
   final ports = nativePorts();
   _lock(ports);
-  store64(entry + _nextPort, load64(ports + _firstPort));
-  store64(entry + _portNumber, number);
-  store64(entry + _portInbox, inbox);
-  store64(ports + _firstPort, entry);
+  store64(entry + PortEntry.next, load64(ports + NativePorts.first));
+  store64(entry + PortEntry.number, number);
+  store64(entry + PortEntry.inbox, inbox);
+  store64(ports + NativePorts.first, entry);
   _unlock(ports);
 }
 
@@ -40,12 +37,12 @@ void _share(int inbox, int number) {
 int _inboxOf(int number) {
   final ports = nativePorts();
   for (
-    var entry = load64(ports + _firstPort);
+    var entry = load64(ports + NativePorts.first);
     entry != 0;
-    entry = load64(entry + _nextPort)
+    entry = load64(entry + PortEntry.next)
   ) {
-    if (load64(entry + _portNumber) == number) {
-      return load64(entry + _portInbox);
+    if (load64(entry + PortEntry.number) == number) {
+      return load64(entry + PortEntry.inbox);
     }
   }
   return 0;
@@ -55,15 +52,15 @@ int _inboxOf(int number) {
 void _unshare(int inbox, {int? number}) {
   final ports = nativePorts();
   _lock(ports);
-  var link = ports + _firstPort;
+  var link = ports + NativePorts.first;
   for (var entry = load64(link); entry != 0; entry = load64(link)) {
-    final found = load64(entry + _portNumber);
-    if (load64(entry + _portInbox) == inbox &&
+    final found = load64(entry + PortEntry.number);
+    if (load64(entry + PortEntry.inbox) == inbox &&
         (number == null || number == found)) {
-      store64(link, load64(entry + _nextPort));
+      store64(link, load64(entry + PortEntry.next));
       _free(entry);
     } else {
-      link = entry + _nextPort;
+      link = entry + PortEntry.next;
     }
   }
   _unlock(ports);
@@ -75,21 +72,13 @@ _SendPortImpl _portOf(int number, [int? origin]) {
   _lock(ports);
   final inbox = _inboxOf(number);
   _unlock(ports);
-  final native = inbox & _nativeInbox != 0;
+  final native = inbox & NativeInbox.tag != 0;
   return _SendPortImpl(
     number,
     origin ?? (inbox == 0 || native ? 0 : _groupOrigin),
     native,
   );
 }
-
-/// What tells data of messages from C apart from copies of objects.
-const _fromC = 1;
-
-// A copy of a `Dart_CObject`: its bytes, the copy of what it points to, where
-// it was and the copy made before. The copies of a message have the last copy
-// made and that of the object posted.
-const _copied = 48, _before = 64, _rootCopy = 8;
 
 // Kinds of `Dart_CObject`.
 const _null = 0, _bool = 1, _int32 = 2, _int64 = 3, _double = 4, _string = 5;
@@ -100,10 +89,14 @@ const _capability = 10, _nativePointer = 11, _unmodifiable = 13;
 Object? _decodeFromC(int data) {
   final made = <int, Object?>{};
   try {
-    return _makeFromC(load64(data + _rootCopy), made);
+    return _makeFromC(load64(data + MessageCopies.root), made);
   } catch (_) {
     // The external data not yet made is given up.
-    for (var copy = load64(data); copy != 0; copy = load64(copy + _before)) {
+    for (
+      var copy = load64(data);
+      copy != 0;
+      copy = load64(copy + CObjectCopy.before)
+    ) {
       if (load32Signed(copy) case _external || _unmodifiable) {
         _finalizeExternal(copy);
       }
@@ -122,8 +115,8 @@ Object? _makeFromC(int copy, Map<int, Object?> made) {
     _int32 => load32Signed(copy + 8),
     _int64 => load64(copy + 8),
     _double => loadDouble(copy + 8),
-    _string => _postedTextFromC(load64(copy + _copied)),
-    _typedData => _bytesFromC(copy, load64(copy + _copied)),
+    _string => _postedTextFromC(load64(copy + CObjectCopy.copied)),
+    _typedData => _bytesFromC(copy, load64(copy + CObjectCopy.copied)),
     _external || _unmodifiable => _externalFromC(copy),
     _sendPort => _portOf(load64(copy + 8), load64(copy + 16)),
     _capability => _CapabilityImpl(load64(copy + 8)),
@@ -132,7 +125,8 @@ Object? _makeFromC(int copy, Map<int, Object?> made) {
   };
   made[copy] = object;
   if (load32Signed(copy) == _array) {
-    final length = load64(copy + 8), elements = load64(copy + _copied);
+    final length = load64(copy + 8),
+        elements = load64(copy + CObjectCopy.copied);
     final list = List<dynamic>.filled(length, null);
     made[copy] = list;
     for (var i = 0; i < length; i++) {
@@ -315,8 +309,8 @@ void _freeFromC(int data, {bool delivered = false}) {
           _finalize(load64(copy + 24), load64(copy + 8));
       }
     }
-    final before = load64(copy + _before);
-    _free(load64(copy + _copied));
+    final before = load64(copy + CObjectCopy.before);
+    _free(load64(copy + CObjectCopy.copied));
     _free(copy);
     copy = before;
   }

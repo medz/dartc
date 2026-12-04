@@ -1,3 +1,4 @@
+import 'package:dartc_compiler/heap.dart' show CallBlock;
 import 'package:analyzer/dart/element/type.dart';
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/native.dart';

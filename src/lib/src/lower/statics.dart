@@ -1,6 +1,7 @@
 import 'dart:collection';
 import 'dart:typed_data';
 
+import 'package:dartc_compiler/heap.dart' show ClassKinds, Objects;
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/lir.dart';
 
@@ -21,12 +22,6 @@ const typeTestsPrefix = '.is.';
 
 /// Where the first global variable is. References come before all others.
 const firstGlobal = 8;
-
-/// Marks objects that the collector leaves alone, after their class number.
-const _fixedFlag = 4;
-
-/// What the word of the kind of a class has besides that.
-const _bytesFlag = 128, _sizeShift = 8;
 
 /// Objects that exist from the start of the program.
 final class StaticData(final HirModule module, final ObjectLayout _layout) {
@@ -97,7 +92,7 @@ final class StaticData(final HirModule module, final ObjectLayout _layout) {
   /// of [HirModule.sealedTypes] that its objects are of, or null.
   late final String sealedTypes = () {
     final words = _Words(8 + module.classes.length * 8);
-    words.data.setUint32(classOffset + 4, _fixedFlag, .little);
+    words.data.setUint32(Objects.flagsOffset, Objects.fixedFlag, .little);
     module.sealedTypes.forEach((type, test) {
       final passing = module.tests[test]!, symbol = constant(type);
       for (final class_ in passing) {
@@ -122,19 +117,19 @@ final class StaticData(final HirModule module, final ObjectLayout _layout) {
       _layout.sizeOf(target) + (elements?.length ?? 0) * elementBytes,
     );
     words.data
-      ..setUint32(classOffset, _layout.numberOf(target)!, .little)
-      ..setUint32(classOffset + 4, _fixedFlag, .little);
+      ..setUint32(Objects.classOffset, _layout.numberOf(target)!, .little)
+      ..setUint32(Objects.flagsOffset, Objects.fixedFlag, .little);
     fields.forEach((field, value) {
       _set(words, _layout.offsetOf(field), value);
     });
     if (elements != null) {
-      words.data.setInt64(lengthOffset, elements.length, .little);
+      words.data.setInt64(Objects.lengthOffset, elements.length, .little);
     }
     for (final (i, element) in (elements ?? const []).indexed) {
       if (target.elements == .references) {
-        _set(words, elementsOffset + i * 8, element);
+        _set(words, Objects.elementsOffset + i * 8, element);
       } else {
-        words.data.setUint8(elementsOffset + i, element as int);
+        words.data.setUint8(Objects.elementsOffset + i, element as int);
       }
     }
     final symbol = '.const.${_constants.length}';
@@ -192,15 +187,18 @@ final class StaticData(final HirModule module, final ObjectLayout _layout) {
           for (final field in class_.fields)
             if (!kept.contains(field)) field,
       ];
-      final kind = weakness != null
-          ? 2 + weakness.index
-          : class_.elements == .references
-          ? 1
-          : 0;
-      final bytes = class_.elements == .bytes ? _bytesFlag : 0;
+      final kind = switch (weakness) {
+        .references => ClassKinds.references,
+        .properties => ClassKinds.properties,
+        .entries => ClassKinds.entries,
+        .queues => ClassKinds.queues,
+        null when class_.elements == .references => ClassKinds.arrays,
+        null => ClassKinds.plain,
+      };
+      final bytes = class_.elements == .bytes ? ClassKinds.bytesFlag : 0;
       final record = [
         kept.length,
-        kind | bytes | _layout.sizeOf(class_) << _sizeShift,
+        kind | bytes | _layout.sizeOf(class_) << ClassKinds.sizeShift,
         for (final field in fields) _layout.offsetOf(field),
       ];
       starts.add(

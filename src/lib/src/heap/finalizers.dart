@@ -1,13 +1,7 @@
 // What C does after objects of the program are gone.
 import 'collector.dart';
+import 'layout.dart';
 import 'machine.dart';
-
-// Where a call of C has its first word, its function and the bytes of the
-// stack.
-const _word = 0, _target = 136, _stackBytes = 144;
-
-// Where the results of a call are, which one that was made can still have.
-const _results = 160;
 
 /// Calls the functions of C of the entries whose values are gone, and forgets
 /// those and the detached ones.
@@ -30,11 +24,10 @@ int _drainingFrom = 0;
 /// Whether the call of C that was made with [outer] as the frame of the call
 /// before it is that of the function of an entry. The official runtime calls
 /// those outside the isolate, where nothing can be thrown to Dart.
-bool isFinalizerCall(int outer) =>
-    _isDraining != 0 && outer == _drainingFrom;
+bool isFinalizerCall(int outer) => _isDraining != 0 && outer == _drainingFrom;
 
 void _finalize({required bool isEnd}) {
-  final block = callBlock(), results = block + _results;
+  final block = callBlock(), results = block + CallBlock.resultWords;
   // A collection can come while the results of a call are being taken. They
   // are kept without allocating.
   final a = load64(results), b = load64(results + 8);
@@ -84,9 +77,9 @@ void _drain(int block, int draining) {
     final function = load64(place);
     if (function == 0) continue;
     store64(place, 0);
-    store64(block + _word, load64(entryArgument(entry)));
-    store64(block + _target, function);
-    store64(block + _stackBytes, 0);
+    store64(block + CallBlock.words, load64(entryArgument(entry)));
+    store64(block + CallBlock.target, function);
+    store64(block + CallBlock.stackBytes, 0);
     callNative(block);
   }
   _isDraining = 0;

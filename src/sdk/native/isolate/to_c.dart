@@ -1,26 +1,13 @@
 // Messages to native ports, which are given to their handlers as
 // `Dart_CObject`s.
+import 'dart:_heap/layout.dart'
+    show CObjectCopy, InboxMessage, MessageCopies, NativeInbox;
 import 'dart:_heap/machine.dart' show store8, store32, store64;
 import 'dart:_heap/objects.dart' show storeDouble;
 import 'dart:_internal' show ClassID, startDetachedThread;
 
 @Native<Int32 Function(Int64)>(symbol: 'pthread_cond_signal')
 external int _signal(int condition);
-
-// The inbox of a native port, as `Dart_NewNativePort` makes it: its lock, what
-// its threads wait on, its first and last message, a place for a new thread,
-// how many threads it has, how many of those wait, how many it may have, and
-// the function of its threads.
-const _nativeCondition = 64, _nativeFirst = 128, _nativeLast = 136;
-const _nativeThread = 168, _nativeWorkers = 176, _nativeIdle = 184;
-const _nativeMaxWorkers = 192, _nativeWorkerFunction = 200;
-
-/// What tells inboxes of native ports apart.
-const _nativeInbox = 1;
-
-// A copy of a `Dart_CObject`, as `Dart_PostCObject` makes them for native
-// ports, and the size of the copies of a message.
-const _copySize = 72, _copiesBytes = 16;
 
 /// Gives [data], copies of a message that [_ToC] made, to the handler of the
 /// native port [port], if it is still open, in
@@ -29,20 +16,23 @@ bool _sendToNative(int port, int data, int entry) {
   final ports = nativePorts();
   _lock(ports);
   final inbox = _inboxOf(port);
-  if (inbox & _nativeInbox == 0) {
+  if (inbox & NativeInbox.tag == 0) {
     _unlock(ports);
     _free(entry);
     _freeCopiesForC(data);
     return false;
   }
-  final native = inbox - _nativeInbox;
+  final native = inbox - NativeInbox.tag;
   _lock(native);
-  store64(entry + _nextMessage, 0);
-  store64(entry + _messagePort, port);
-  store64(entry + _messageData, data);
-  final last = load64(native + _nativeLast);
-  store64(last == 0 ? native + _nativeFirst : last + _nextMessage, entry);
-  store64(native + _nativeLast, entry);
+  store64(entry + InboxMessage.next, 0);
+  store64(entry + InboxMessage.port, port);
+  store64(entry + InboxMessage.data, data);
+  final last = load64(native + NativeInbox.last);
+  store64(
+    last == 0 ? native + NativeInbox.first : last + InboxMessage.next,
+    entry,
+  );
+  store64(native + NativeInbox.last, entry);
   _startWorker(native);
   _unlock(native);
   _unlock(ports);
@@ -53,25 +43,25 @@ bool _sendToNative(int port, int data, int entry) {
 /// which has a message, unless one of its threads waits, or it has as many
 /// as it may. If none can start, the next message tries again.
 void _startWorker(int native) {
-  final idle = load64(native + _nativeIdle);
+  final idle = load64(native + NativeInbox.idle);
   if (idle != 0) {
-    _signal(native + _nativeCondition);
+    _signal(native + NativeInbox.condition);
     return;
   }
-  final workers = load64(native + _nativeWorkers);
-  final most = load64(native + _nativeMaxWorkers);
+  final workers = load64(native + NativeInbox.workers);
+  final most = load64(native + NativeInbox.maxWorkers);
   if (most > 0 && workers >= most) return;
-  final thread = native + _nativeThread;
-  final function = load64(native + _nativeWorkerFunction);
+  final thread = native + NativeInbox.thread;
+  final function = load64(native + NativeInbox.workerFunction);
   if (startDetachedThread(thread, 0, function, native) != 0) return;
-  store64(native + _nativeWorkers, workers + 1);
+  store64(native + NativeInbox.workers, workers + 1);
 }
 
 /// Frees the copies [data] of a message that was not given to C.
 void _freeCopiesForC(int data) {
   for (var copy = load64(data); copy != 0;) {
-    final before = load64(copy + _before);
-    _free(load64(copy + _copied));
+    final before = load64(copy + CObjectCopy.before);
+    _free(load64(copy + CObjectCopy.copied));
     _free(copy);
     copy = before;
   }
@@ -85,7 +75,7 @@ final class _ToC {
   final Map<Object, int> _made = Map.identity();
 
   /// The copies of the message, as `Dart_PostCObject` has them.
-  final int _data = _allocate(_copiesBytes);
+  final int _data = _allocate(MessageCopies.bytes);
 
   int encode(Object? message) {
     if (_data == 0) throw OutOfMemoryError();
@@ -98,7 +88,7 @@ final class _ToC {
       rethrow;
     }
     try {
-      store64(_data + _rootCopy, _object(message));
+      store64(_data + MessageCopies.root, _object(message));
     } catch (_) {
       _freeCopiesForC(_data);
       rethrow;
@@ -115,13 +105,13 @@ final class _ToC {
 
   /// A new `Dart_CObject` of [kind], one of the copies.
   int _new(int kind) {
-    final copy = _allocate(_copySize);
+    final copy = _allocate(CObjectCopy.bytes);
     if (copy == 0) throw OutOfMemoryError();
-    for (var offset = 0; offset < _copySize; offset += 8) {
+    for (var offset = 0; offset < CObjectCopy.bytes; offset += 8) {
       store64(copy + offset, 0);
     }
     store32(copy, kind);
-    store64(copy + _before, load64(_data));
+    store64(copy + CObjectCopy.before, load64(_data));
     store64(_data, copy);
     return copy;
   }
@@ -130,7 +120,7 @@ final class _ToC {
   int _bytes(int copy, int bytes, int offset) {
     final address = _allocate(bytes == 0 ? 1 : bytes);
     if (address == 0) throw OutOfMemoryError();
-    store64(copy + _copied, address);
+    store64(copy + CObjectCopy.copied, address);
     store64(copy + offset, address);
     return address;
   }

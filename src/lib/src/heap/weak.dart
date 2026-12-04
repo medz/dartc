@@ -1,23 +1,24 @@
 import 'heap_state.dart';
+import 'layout.dart';
 import 'machine.dart';
 
-// Kinds of classes, in their records. What is weak is told by the offsets after
-// those of other references. References have a target and a link; properties a
-// key, its value and a link; entries a value, what detaches them, a finalizer,
-// the function of C and what it takes, bytes outside and a link. The queue has
-// only the first entry.
-const _references = 2, _properties = 3, _entries = 4, _queues = 5;
-
-/// The bits of the kind in its word, above which there is more about the class.
-const kindBits = 127;
+// What is weak is told by the offsets after those of other references.
+// References have a target and a link; properties a key, its value and a link;
+// entries a value, what detaches them, a finalizer, the function of C and what
+// it takes, bytes outside and a link. The queue has only the first entry.
 
 /// Notes the marked [object], which is of a weak [kind].
 void noteWeak(int object, int record, int kind) {
-  if (kind == _queues) {
-    store64(heap + queueOffset, object + load32(record + 8));
+  if (kind == ClassKinds.queues) {
+    store64(heap + queueOffset, object + load32(record + ClassRecord.offsets));
     return;
   }
-  final link = object + weakField(object, kind == _entries ? 6 : kind - 1);
+  final linkIndex = kind == ClassKinds.references
+      ? 1
+      : kind == ClassKinds.properties
+      ? 2
+      : 6;
+  final link = object + weakField(object, linkIndex);
   // It can be scanned again.
   if (load64(link) != 0) return;
   final list = heap + weakOffset + kind * 8, first = load64(list);
@@ -30,7 +31,7 @@ void noteWeak(int object, int record, int kind) {
 int weakField(int object, int index) {
   final table = classTable();
   final record = table + load32(table + load32(object) * 4);
-  return load32(record + 8 + (load32(record) + index) * 4);
+  return load32(record + ClassRecord.offsets + (load32(record) + index) * 4);
 }
 
 /// What was noted before the object that has [link], or 0.
@@ -43,8 +44,8 @@ int _unlink(int link) {
 bool isAlive(int object) =>
     object == 0 ||
     object & 1 != 0 ||
-    load32(object + flagsOffset) &
-            (load64(heap + sweepMaskOffset) | fixedBit) !=
+    load32(object + Objects.flagsOffset) &
+            (load64(heap + sweepMaskOffset) | Objects.fixedFlag) !=
         0;
 
 /// Detaches the list of live objects of this weak kind.
@@ -55,7 +56,7 @@ int _takeWeak(int kind) {
 }
 
 void clearReferences() {
-  var reference = _takeWeak(_references);
+  var reference = _takeWeak(ClassKinds.references);
   while (reference != 0) {
     final target = reference + weakField(reference, 0);
     if (!isAlive(load64(target))) store64(target, 0);
@@ -65,7 +66,7 @@ void clearReferences() {
 
 /// Clears the properties that are left, as their keys are not alive.
 void clearProperties() {
-  var property = _takeWeak(_properties);
+  var property = _takeWeak(ClassKinds.properties);
   while (property != 0) {
     store64(property + weakField(property, 0), 0);
     store64(property + weakField(property, 1), 0);
@@ -75,7 +76,7 @@ void clearProperties() {
 
 /// Puts the entries of finalizers whose values are not alive into the queue.
 void clearEntries() {
-  var entry = _takeWeak(_entries);
+  var entry = _takeWeak(ClassKinds.entries);
   while (entry != 0) {
     for (var i = 1; i <= 2; i++) {
       final field = entry + weakField(entry, i);
@@ -119,7 +120,7 @@ int nativeEntries() => heap + nativesOffset;
 int entryNext(int entry) {
   final table = classTable();
   final record = table + load32(table + load32(entry) * 4);
-  return entry + load32(record + 12);
+  return entry + load32(record + ClassRecord.offsets + 4);
 }
 
 /// Where [entry] has its value, which is 0 once that is gone.
@@ -132,4 +133,4 @@ int entryFunction(int entry) => entry + weakField(entry, 3);
 int entryArgument(int entry) => entry + weakField(entry, 4);
 
 /// Where the list of ephemerons to process begins.
-int propertiesHead() => heap + weakOffset + _properties * 8;
+int propertiesHead() => heap + weakOffset + ClassKinds.properties * 8;

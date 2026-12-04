@@ -7,6 +7,8 @@
 // and tagged with 2.
 import 'dart:_compact_hash' show adoptCopy;
 import 'dart:_heap/collector.dart' show allocate, remember;
+import 'dart:_heap/layout.dart'
+    show ClassKinds, ClassRecord, InboxMessage, Objects;
 import 'dart:_heap/machine.dart'
     show addressOf, classTable, load32, load64, store32, store64;
 import 'dart:_heap/objects.dart'
@@ -22,13 +24,6 @@ import 'dart:typed_data';
 @Native<Int64 Function(Int64, Int64)>(symbol: 'realloc')
 external int _reallocate(int address, int bytes);
 
-// Objects: their flags, and where arrays have their length and elements.
-const _flags = 4, _fixed = 4, _length = 16, _elements = 24;
-
-// The word of the kind of a class in its record, and the kinds.
-const _kindBits = 127, _bytesFlag = 128, _sizeShift = 8;
-const _arrays = 1, _references = 2, _properties = 3;
-
 const _tag = 2, _tagBits = 7;
 
 /// Where the record of the class of the object at [address] is.
@@ -39,9 +34,12 @@ int _recordOf(int address) {
 
 /// The bytes of the object at [address] whose class has [record].
 int _sizeOf(int address, int record) {
-  final word = load32(record + 4), fixed = word >> _sizeShift;
-  if (word & _kindBits == _arrays) return fixed + load64(address + _length) * 8;
-  if (word & _bytesFlag != 0) return fixed + load64(address + _length);
+  final word = load32(record + ClassRecord.kind),
+      fixed = word >> ClassKinds.sizeShift;
+  if (word & ClassKinds.kindBits == ClassKinds.arrays)
+    return fixed + load64(address + Objects.lengthOffset) * 8;
+  if (word & ClassKinds.bytesFlag != 0)
+    return fixed + load64(address + Objects.lengthOffset);
   return fixed;
 }
 
@@ -59,8 +57,8 @@ String? _refusal(Object object) {
   if (object is Finalizable) {
     return '(object implements Finalizable - Class: ${objectClassName(object)})';
   }
-  final kind = load32(_recordOf(addressOf(object)) + 4) & _kindBits;
-  if (isUnsendable(object) || kind > _properties) {
+  final kind = load32(_recordOf(addressOf(object)) + 4) & ClassKinds.kindBits;
+  if (isUnsendable(object) || kind > ClassKinds.properties) {
     return 'object is unsendable - Class: ${objectClassName(object)} (see '
         'restrictions listed at `SendPort.send()` documentation for more '
         'information)';
@@ -80,12 +78,13 @@ void _check(Object object) {
 void _forStrong(int address, int record, void Function(int offset) use) {
   final count = load32(record);
   for (var i = 0; i < count; i++) {
-    use(load32(record + 8 + i * 4));
+    use(load32(record + ClassRecord.offsets + i * 4));
   }
-  if (load32(record + 4) & _kindBits == _arrays) {
-    final length = load64(address + _length);
+  if (load32(record + ClassRecord.kind) & ClassKinds.kindBits ==
+      ClassKinds.arrays) {
+    final length = load64(address + Objects.lengthOffset);
     for (var i = 0; i < length; i++) {
-      use(_elements + i * 8);
+      use(Objects.elementsOffset + i * 8);
     }
   }
 }
@@ -95,7 +94,9 @@ Object? _insideCopy(Object data) {
   if (data is! TypedData) return null;
   final record = _recordOf(addressOf(data));
   // Those in the heap are arrays, and views refer to them.
-  if (load32(record) != 0 || load32(record + 4) & _bytesFlag != 0) return null;
+  if (load32(record) != 0 ||
+      load32(record + ClassRecord.kind) & ClassKinds.bytesFlag != 0)
+    return null;
   return switch (data) {
     Int8List() => Int8List.fromList(data),
     Uint8List() => Uint8List.fromList(data),
@@ -172,7 +173,9 @@ final class _Encoder {
   }
 
   static bool _isFixed(int value) =>
-      value == 0 || value & 1 != 0 || load32(value + _flags) & _fixed != 0;
+      value == 0 ||
+      value & 1 != 0 ||
+      load32(value + Objects.flagsOffset) & Objects.fixedFlag != 0;
 
   bool _isKept(int value) => _isFixed(value) || _indexes.containsKey(value);
 
@@ -249,14 +252,14 @@ final class _Encoder {
     _forStrong(address, record, (offset) {
       store64(_buffer + start + offset, _reference(load64(address + offset)));
     });
-    final kind = load32(record + 4) & _kindBits;
-    if (kind != _references && kind != _properties) return;
-    final offsets = record + 8 + load32(record) * 4;
+    final kind = load32(record + ClassRecord.kind) & ClassKinds.kindBits;
+    if (kind != ClassKinds.references && kind != ClassKinds.properties) return;
+    final offsets = record + ClassRecord.offsets + load32(record) * 4;
     final key = load32(offsets), second = load32(offsets + 4);
     store64(_buffer + start + key, 0);
     store64(_buffer + start + second, 0);
     final target = load64(address + key);
-    if (kind == _references) {
+    if (kind == ClassKinds.references) {
       _weak.add((start + key, target == 0 ? null : objectAt(target)));
     } else {
       store64(_buffer + start + load32(offsets + 8), 0);
@@ -289,8 +292,8 @@ int _encode(Object? message) => _Encoder().encode(message);
 /// A negative count marks a message with native buffers. A record with a
 /// negative size owns its buffer until the receiving isolate takes it.
 void _freeCopy(int data) {
-  if (canReceiveNativeMessages() && data & _fromC != 0) {
-    return _freeFromC(data - _fromC);
+  if (canReceiveNativeMessages() && data & InboxMessage.fromC != 0) {
+    return _freeFromC(data - InboxMessage.fromC);
   }
   final count = load64(data);
   if (count < 0) {
@@ -307,8 +310,8 @@ void _freeCopy(int data) {
 /// Makes objects of the copy [data] and releases its native storage.
 Object? _decode(int data) {
   // Only messages come from C.
-  if (canReceiveNativeMessages() && data & _fromC != 0) {
-    return _decodeFromC(data - _fromC);
+  if (canReceiveNativeMessages() && data & InboxMessage.fromC != 0) {
+    return _decodeFromC(data - InboxMessage.fromC);
   }
   try {
     return _decodeObjects(data);
@@ -362,20 +365,21 @@ int _make(int from, int size) {
     store64(address + offset, load64(from + offset));
   }
   final record = _recordOf(address);
-  final count = load32(record), kind = load32(record + 4) & _kindBits;
+  final count = load32(record),
+      kind = load32(record + ClassRecord.kind) & ClassKinds.kindBits;
   // Weak payloads and the collector link must start clear across allocations.
   final weak = switch (kind) {
-    _references => 2,
-    _properties => 3,
+    ClassKinds.references => 2,
+    ClassKinds.properties => 3,
     _ => 0,
   };
   for (var i = 0; i < count + weak; i++) {
-    store64(address + load32(record + 8 + i * 4), 0);
+    store64(address + load32(record + ClassRecord.offsets + i * 4), 0);
   }
-  if (kind == _arrays) {
-    final length = load64(address + _length);
+  if (kind == ClassKinds.arrays) {
+    final length = load64(address + Objects.lengthOffset);
     for (var i = 0; i < length; i++) {
-      store64(address + _elements + i * 8, 0);
+      store64(address + Objects.elementsOffset + i * 8, 0);
     }
   }
   return address;
@@ -384,7 +388,8 @@ int _make(int from, int size) {
 /// Sets the references of the object at [address] as the copy at [from] tells.
 void _connect(int address, int from, Object? Function(int) resolve) {
   final record = _recordOf(address);
-  final count = load32(record), kind = load32(record + 4) & _kindBits;
+  final count = load32(record),
+      kind = load32(record + ClassRecord.kind) & ClassKinds.kindBits;
   void set(int offset) {
     final value = resolve(load64(from + offset));
     store64(address + offset, value == null ? 0 : addressOf(value));
@@ -392,16 +397,16 @@ void _connect(int address, int from, Object? Function(int) resolve) {
   }
 
   for (var i = 0; i < count; i++) {
-    set(load32(record + 8 + i * 4));
+    set(load32(record + ClassRecord.offsets + i * 4));
   }
-  if (kind == _arrays) {
-    final length = load64(address + _length);
+  if (kind == ClassKinds.arrays) {
+    final length = load64(address + Objects.lengthOffset);
     for (var i = 0; i < length; i++) {
-      set(_elements + i * 8);
+      set(Objects.elementsOffset + i * 8);
     }
-  } else if (kind == _references || kind == _properties) {
-    final weak = record + 8 + count * 4;
+  } else if (kind == ClassKinds.references || kind == ClassKinds.properties) {
+    final weak = record + ClassRecord.offsets + count * 4;
     set(load32(weak));
-    if (kind == _properties) set(load32(weak + 4));
+    if (kind == ClassKinds.properties) set(load32(weak + 4));
   }
 }

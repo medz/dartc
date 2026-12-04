@@ -1,4 +1,6 @@
 // Messages between isolates, in memory that all of them can reach.
+import 'dart:_heap/layout.dart'
+    show Inbox, InboxMessage, NativeInbox, NativePorts;
 import 'dart:collection' show ListQueue;
 import 'dart:_heap/machine.dart' show load32, load64, store32, store64;
 import 'dart:_heap/objects.dart'
@@ -45,20 +47,9 @@ external int _closeFile(int file);
 @Native<Int32 Function(Int64, Int64, Int32)>(symbol: 'poll')
 external int _poll(int files, int count, int milliseconds);
 
-// An inbox: a lock, the first and the last message, the ends of a pipe that
-// wakes its isolate, its state and a copy of the isolate name.
-// The lock guards all but the reading end. `Dart_PostCObject` has the same
-// layout.
-const _first = 64, _last = 72, _reading = 80, _writing = 88, _state = 96;
-const _name = 104, _nameBytes = 112, _inboxBytes = 120;
-const _interruptAddress = _inboxBytes;
-
-// Whether the inbox takes messages and has a byte in the pipe.
-const _isOpen = 1, _isWoken = 2;
-
-// A message: the next one, the number of its port and where it is copied.
-const _nextMessage = 0, _messagePort = 8, _messageData = 16;
-const _messageBytes = 24;
+// The lock of an inbox guards all but the reading end of its pipe. When the
+// program polls for being killed, the inbox has where to note that after it.
+const _interruptAddress = Inbox.bytes;
 
 /// What `poll` reads and writes: a file and what it waits for, then what
 /// happened.
@@ -68,22 +59,22 @@ const _pollBytes = 8, _pollIn = 1;
 /// a pipe.
 int _newInbox(String name) {
   final encoder = _Encoder(), copy = encoder.encode(name);
-  final bytes = pollsImmediateKill() ? _inboxBytes + 8 : _inboxBytes;
+  final bytes = pollsImmediateKill() ? Inbox.bytes + 8 : Inbox.bytes;
   final inbox = _allocate(bytes);
-  if (inbox == 0 || _pipe(inbox + _reading) != 0) {
+  if (inbox == 0 || _pipe(inbox + Inbox.reading) != 0) {
     _freeCopy(copy);
     _free(inbox);
     throw OutOfMemoryError();
   }
   // The pipe gives two 32-bit numbers.
-  final files = load64(inbox + _reading);
-  store64(inbox + _reading, files & 0xffffffff);
-  store64(inbox + _writing, files >> 32);
-  store64(inbox + _first, 0);
-  store64(inbox + _last, 0);
-  store64(inbox + _state, _isOpen);
-  store64(inbox + _name, copy);
-  store64(inbox + _nameBytes, encoder._end);
+  final files = load64(inbox + Inbox.reading);
+  store64(inbox + Inbox.reading, files & 0xffffffff);
+  store64(inbox + Inbox.writing, files >> 32);
+  store64(inbox + Inbox.first, 0);
+  store64(inbox + Inbox.last, 0);
+  store64(inbox + Inbox.state, Inbox.isOpen);
+  store64(inbox + Inbox.name, copy);
+  store64(inbox + Inbox.nameBytes, encoder._end);
   if (pollsImmediateKill()) store64(inbox + _interruptAddress, 0);
   _initLock(inbox, 0);
   return inbox;
@@ -98,12 +89,12 @@ String? _nameOf(int controlPort) {
   final ports = nativePorts();
   _lock(ports);
   final inbox = _inboxOf(controlPort);
-  if (inbox == 0 || inbox & _nativeInbox != 0) {
+  if (inbox == 0 || inbox & NativeInbox.tag != 0) {
     _unlock(ports);
     return null;
   }
-  final size = load64(inbox + _nameBytes), copy = _allocate(size);
-  if (copy != 0) _copyBytes(copy, load64(inbox + _name), size);
+  final size = load64(inbox + Inbox.nameBytes), copy = _allocate(size);
+  if (copy != 0) _copyBytes(copy, load64(inbox + Inbox.name), size);
   _unlock(ports);
   if (copy == 0) throw OutOfMemoryError();
   return _decode(copy) as String;
@@ -114,21 +105,21 @@ String? _nameOf(int controlPort) {
 void _closeInbox(int inbox) {
   _unshare(inbox);
   _lock(inbox);
-  var message = load64(inbox + _first);
+  var message = load64(inbox + Inbox.first);
   if (pollsImmediateKill()) {
     // A failed spawn may close an inbox before an isolate binds its hint.
     final hint = load64(inbox + _interruptAddress);
     if (hint != 0) store64(hint, 0);
   }
   _unlock(inbox);
-  _closeFile(load64(inbox + _reading));
-  _closeFile(load64(inbox + _writing));
-  _freeCopy(load64(inbox + _name));
+  _closeFile(load64(inbox + Inbox.reading));
+  _closeFile(load64(inbox + Inbox.writing));
+  _freeCopy(load64(inbox + Inbox.name));
   _destroyLock(inbox);
   _free(inbox);
   while (message != 0) {
-    final next = load64(message + _nextMessage);
-    _freeCopy(load64(message + _messageData));
+    final next = load64(message + InboxMessage.next);
+    _freeCopy(load64(message + InboxMessage.data));
     _free(message);
     message = next;
   }
@@ -141,7 +132,7 @@ const _interrupted = 4;
 /// Resolves the number anew after encoding, even when a port outlives its owner.
 bool _post(int port, int data, bool interrupt) {
   // Made before the lock is held, so that failing leaves it free.
-  final message = _allocate(_messageBytes);
+  final message = _allocate(InboxMessage.bytes);
   if (message == 0) {
     _freeCopy(data);
     throw OutOfMemoryError();
@@ -149,7 +140,7 @@ bool _post(int port, int data, bool interrupt) {
   final ports = nativePorts();
   _lock(ports);
   final inbox = _inboxOf(port);
-  if (inbox == 0 || inbox & _nativeInbox != 0) {
+  if (inbox == 0 || inbox & NativeInbox.tag != 0) {
     _unlock(ports);
     _free(message);
     _freeCopy(data);
@@ -157,23 +148,24 @@ bool _post(int port, int data, bool interrupt) {
   }
   _lock(inbox);
   _unlock(ports);
-  store64(message + _nextMessage, 0);
-  store64(message + _messagePort, port);
-  store64(message + _messageData, data);
-  final last = load64(inbox + _last);
-  store64(last == 0 ? inbox + _first : last + _nextMessage, message);
-  store64(inbox + _last, message);
+  store64(message + InboxMessage.next, 0);
+  store64(message + InboxMessage.port, port);
+  store64(message + InboxMessage.data, data);
+  final last = load64(inbox + Inbox.last);
+  store64(last == 0 ? inbox + Inbox.first : last + InboxMessage.next, message);
+  store64(inbox + Inbox.last, message);
   if (pollsImmediateKill() && interrupt) {
     store64(load64(inbox + _interruptAddress), 1);
   }
-  final state = load64(inbox + _state);
-  if (state & _isWoken == 0) {
-    store64(inbox + _state, state | _isWoken);
+  final state = load64(inbox + Inbox.state);
+  if (state & Inbox.isWoken == 0) {
+    store64(inbox + Inbox.state, state | Inbox.isWoken);
     // A write that a signal interrupts is made again; if it fails otherwise,
     // the next message tries again.
-    while (_writePipe(load64(inbox + _writing), inbox + _state, 1) < 0) {
+    while (_writePipe(load64(inbox + Inbox.writing), inbox + Inbox.state, 1) <
+        0) {
       if (_lastError != _interrupted) {
-        store64(inbox + _state, state);
+        store64(inbox + Inbox.state, state);
         break;
       }
     }
@@ -228,12 +220,12 @@ final class _Inbox implements EventSource {
   int newPort() {
     final ports = nativePorts();
     _lock(ports);
-    final previous = load64(ports + _lastIsolatePort);
+    final previous = load64(ports + NativePorts.lastIsolate);
     final next = previous == 0
         ? (randomBits() << 31 ^ randomBits()) & 0x3fffffffffffffff
         : (previous + 1) & 0x3fffffffffffffff;
     final number = next == 0 ? 1 : next;
-    store64(ports + _lastIsolatePort, number);
+    store64(ports + NativePorts.lastIsolate, number);
     _unlock(ports);
     return number;
   }
@@ -287,7 +279,8 @@ final class _Inbox implements EventSource {
     if (!ports.containsKey(message.port)) {
       // As officially, what C posted is made before it is dropped, so that
       // its external data is given up once that is collected.
-      if (canReceiveNativeMessages() && message.data & _fromC != 0) {
+      if (canReceiveNativeMessages() &&
+          message.data & InboxMessage.fromC != 0) {
         try {
           _decode(message.data);
         } catch (_) {}
@@ -304,7 +297,7 @@ final class _Inbox implements EventSource {
   }
 
   void wait(int microseconds) {
-    store32(_waiting, load64(address + _reading));
+    store32(_waiting, load64(address + Inbox.reading));
     store32(_waiting + 4, _pollIn);
     final milliseconds = microseconds < 0 ? -1 : (microseconds + 999) ~/ 1000;
     _poll(_waiting, 1, milliseconds);
@@ -328,23 +321,26 @@ final class _Inbox implements EventSource {
   /// Moves what other isolates gave to [_arrived].
   void _takeMessages() {
     if ((!pollsImmediateKill() || !immediateKillPending()) &&
-        load64(address + _first) == 0) {
+        load64(address + Inbox.first) == 0) {
       return;
     }
     _lock(address);
-    var message = load64(address + _first);
-    store64(address + _first, 0);
-    store64(address + _last, 0);
-    final state = load64(address + _state);
-    store64(address + _state, state & ~_isWoken);
+    var message = load64(address + Inbox.first);
+    store64(address + Inbox.first, 0);
+    store64(address + Inbox.last, 0);
+    final state = load64(address + Inbox.state);
+    store64(address + Inbox.state, state & ~Inbox.isWoken);
     if (pollsImmediateKill()) store64(immediateKillAddress(), 0);
-    if (state & _isWoken != 0) {
-      _readPipe(load64(address + _reading), _waiting, 1);
+    if (state & Inbox.isWoken != 0) {
+      _readPipe(load64(address + Inbox.reading), _waiting, 1);
     }
     _unlock(address);
     while (message != 0) {
-      final next = load64(message + _nextMessage);
-      postHere(load64(message + _messagePort), load64(message + _messageData));
+      final next = load64(message + InboxMessage.next);
+      postHere(
+        load64(message + InboxMessage.port),
+        load64(message + InboxMessage.data),
+      );
       _free(message);
       message = next;
     }
@@ -363,7 +359,7 @@ bool Function() _sending(
     // The entry and what sends it are made before the message is copied,
     // which consumes its transferables, so that failing to make them consumes
     // nothing.
-    final entry = _allocate(_messageBytes);
+    final entry = _allocate(InboxMessage.bytes);
     if (entry == 0) throw OutOfMemoryError();
     var data = 0;
     final bool Function() send;

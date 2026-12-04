@@ -1,7 +1,7 @@
+import 'package:dartc_compiler/heap.dart' show Objects, outputBufferBytes;
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/lir.dart';
 
-import 'dispatch.dart';
 import 'callbacks.dart';
 import 'isolates.dart';
 import 'lookup.dart';
@@ -169,7 +169,7 @@ final class MachineLowering(
       case .formatDouble:
         final [value, digits, to] = arguments;
         final start = block.add(Convert(.intToPtr, to));
-        _calls.formatDouble(block, value, digits, start, bufferBytes);
+        _calls.formatDouble(block, value, digits, start, outputBufferBytes);
         return null;
       case .parseDouble:
         final none = block.add(Convert(.intToPtr, number(0)));
@@ -180,7 +180,9 @@ final class MachineLowering(
       case .realTime || .steadyTime || .localTime || .randomBits || .pause:
         return _system(block, op, arguments);
       case .classNumber:
-        return block.add(Load(.u32, arguments.single, offset: classOffset));
+        return block.add(
+          Load(.u32, arguments.single, offset: Objects.classOffset),
+        );
       case .addressOf:
         return block.add(Convert(.refToInt, arguments.single));
       case .objectAt:

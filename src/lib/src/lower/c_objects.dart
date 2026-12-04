@@ -1,3 +1,4 @@
+import 'package:dartc_compiler/heap.dart' show CObjectCopy, MessageCopies;
 import 'package:dartc_compiler/lir.dart';
 
 import 'code.dart';
@@ -7,14 +8,8 @@ import 'system.dart';
 const cObjectBytes = 48;
 
 // Copies of `Dart_CObject`s, which `dart:isolate` reads and native ports give
-// to their handlers: the bytes of each, the copy of what it points to, where
-// it was and the copy made before.
-
-const _objectBytes = cObjectBytes, _copied = 48, _source = 56, _before = 64;
-const _copySize = 72;
-
-/// The copies of a message: the last one made, and that of the object posted.
-const messageCopies = 0, messageRoot = 8, copiesBytes = 16;
+// to their handlers, are laid out as [CObjectCopy] and [MessageCopies] say.
+const _objectBytes = cObjectBytes;
 
 // Kinds of `Dart_CObject`, and what they are while they are copied, which no
 // kind is.
@@ -32,7 +27,6 @@ const _copy = copyCObjectSymbol,
     _textSize = '.utf8Size',
     _check = '.checkCObject';
 final _copySignature = copyCObjectSignature;
-const _messageCopies = messageCopies;
 
 /// The data that copying needs.
 List<LirData> cObjectData() => [LirData(_shiftsSymbol, _shifts)];
@@ -47,10 +41,10 @@ List<LirFunction> cObjectFunctions() => [
 /// Lets the copies of [copies] point to the copies of what they point to, so
 /// that they are `Dart_CObject`s that handlers of native ports can read.
 void pointToCopies(Code code, LirValue copies) {
-  final last = code.load(.ptr, copies, _messageCopies);
+  final last = code.load(.ptr, copies, MessageCopies.last);
   code.whileNotZero(last, (copy) {
     final kind = code.load(.i32, copy);
-    final copied = code.load(.ptr, copy, _copied);
+    final copied = code.load(.ptr, copy, CObjectCopy.copied);
     for (final (what, offset) in [
       (_string, 8),
       (_array, 16),
@@ -60,17 +54,17 @@ void pointToCopies(Code code, LirValue copies) {
         code.store(.ptr, copy, copied, offset);
       });
     }
-    return code.load(.ptr, copy, _before);
+    return code.load(.ptr, copy, CObjectCopy.before);
   });
 }
 
 /// Puts back what copying changed in the objects that were copied.
 void restoreCopied(Code code, LirValue copies) {
-  final last = code.load(.ptr, copies, _messageCopies);
+  final last = code.load(.ptr, copies, MessageCopies.last);
   code.whileNotZero(last, (copy) {
-    final source = code.load(.ptr, copy, _source);
+    final source = code.load(.ptr, copy, CObjectCopy.source);
     code.add(callSystem('memcpy', [source, copy, code.number(_objectBytes)]));
-    return code.load(.ptr, copy, _before);
+    return code.load(.ptr, copy, CObjectCopy.before);
   });
 }
 
@@ -86,11 +80,11 @@ void freeCopies(
   bool wasPosted = false,
   bool delivered = false,
 }) {
-  final last = code.load(.ptr, copies, _messageCopies);
+  final last = code.load(.ptr, copies, MessageCopies.last);
   code.whileNotZero(last, (copy) {
     if (wasPosted) _finalize(code, copy, delivered: delivered);
-    code.add(callSystem('free', [code.load(.ptr, copy, _copied)]));
-    final before = code.load(.ptr, copy, _before);
+    code.add(callSystem('free', [code.load(.ptr, copy, CObjectCopy.copied)]));
+    final before = code.load(.ptr, copy, CObjectCopy.before);
     code.add(callSystem('free', [copy]));
     return before;
   });
@@ -102,7 +96,7 @@ void freeCopies(
 /// them be what they were again. So a handler that posts them on does not
 /// give them up twice.
 void hideExternal(Code code, LirValue copies, {required bool hide}) {
-  final last = code.load(.ptr, copies, _messageCopies);
+  final last = code.load(.ptr, copies, MessageCopies.last);
   code.whileNotZero(last, (copy) {
     LirValue isExternal(LirValue kind) => code.binary(
       .or,
@@ -113,11 +107,11 @@ void hideExternal(Code code, LirValue copies, {required bool hide}) {
     if (hide) {
       code.when(isExternal(kind), () {
         code
-          ..store(.i64, copy, kind, _source)
+          ..store(.i64, copy, kind, CObjectCopy.source)
           ..store(.i32, copy, code.number(_typedData));
       });
     } else {
-      final was = code.load(.i64, copy, _source);
+      final was = code.load(.i64, copy, CObjectCopy.source);
       final isHidden = code.binary(
         .and,
         code.compare(.eq, kind, code.number(_typedData)),
@@ -125,7 +119,7 @@ void hideExternal(Code code, LirValue copies, {required bool hide}) {
       );
       code.when(isHidden, () => code.store(.i32, copy, was));
     }
-    return code.load(.ptr, copy, _before);
+    return code.load(.ptr, copy, CObjectCopy.before);
   });
 }
 
@@ -180,19 +174,24 @@ LirFunction _copyCObject() {
   );
   final checked = code.add(Call(_check, LirSignature([.ptr], .i64), [object]));
   code.returnIf(code.compare(.eq, checked, zero), none);
-  final copy = _allocate(code, code.number(_copySize), none);
+  final copy = _allocate(code, code.number(CObjectCopy.bytes), none);
   code.add(callSystem('memcpy', [copy, object, code.number(_objectBytes)]));
   code
-    ..store(.i64, copy, zero, _copied)
-    ..store(.ptr, copy, object, _source)
-    ..store(.ptr, copy, code.load(.ptr, copies, _messageCopies), _before)
-    ..store(.ptr, copies, copy, _messageCopies)
+    ..store(.i64, copy, zero, CObjectCopy.copied)
+    ..store(.ptr, copy, object, CObjectCopy.source)
+    ..store(
+      .ptr,
+      copy,
+      code.load(.ptr, copies, MessageCopies.last),
+      CObjectCopy.before,
+    )
+    ..store(.ptr, copies, copy, MessageCopies.last)
     ..store(.i32, object, code.number(_visited))
     ..store(.ptr, object, copy, 8);
   code.when(code.compare(.eq, kind, code.number(_string)), () {
     final copied = _allocate(code, checked, none);
     code.add(callSystem('memcpy', [copied, code.load(.ptr, copy, 8), checked]));
-    code.store(.ptr, copy, copied, _copied);
+    code.store(.ptr, copy, copied, CObjectCopy.copied);
   });
   _copyData(code, kind, copy, none);
   _copyArray(code, kind, copy, copies, none);
@@ -223,7 +222,7 @@ void _copyData(Code code, LirValue kind, LirValue copy, LirValue none) {
     final size = code.binary(.or, bytes, code.number(1));
     final copied = _allocate(code, size, none);
     code.add(callSystem('memcpy', [copied, code.load(.ptr, copy, 24), bytes]));
-    code.store(.ptr, copy, copied, _copied);
+    code.store(.ptr, copy, copied, CObjectCopy.copied);
   });
 }
 
@@ -240,7 +239,7 @@ void _copyArray(
     final eight = code.number(8);
     final size = code.binary(.or, code.binary(.mul, length, eight), eight);
     final copied = _allocate(code, size, none);
-    code.store(.ptr, copy, copied, _copied);
+    code.store(.ptr, copy, copied, CObjectCopy.copied);
     code.forEach(length, (index) {
       final offset = code.binary(.mul, index, eight);
       final element = code.add(Load(.ptr, elements, index: offset));

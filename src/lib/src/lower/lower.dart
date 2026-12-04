@@ -1,3 +1,4 @@
+import 'package:dartc_compiler/heap.dart' show CallBlock, outputBufferBytes;
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/lir.dart';
 import 'package:dartc_compiler/native.dart';
@@ -241,7 +242,7 @@ List<LirData> _data(
   if (machine.pollsImmediateKill)
     LirData(immediateKillSymbol, List.filled(8, 0), isolated: true),
   if (machine.usesBuffer)
-    LirData(bufferSymbol, List.filled(bufferBytes, 0), isolated: true),
+    LirData(bufferSymbol, List.filled(outputBufferBytes, 0), isolated: true),
   if (isLibrary) ...exportData(calls),
   ...calls.data,
   if (module.callback != null) ...[...callbackData(calls), callbackMessage],

@@ -1,3 +1,4 @@
+import 'package:dartc_compiler/heap.dart' show Objects;
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/lir.dart';
 
@@ -83,7 +84,7 @@ final class BoxLowering(
     required bool mayBeInteger,
   }) {
     LirValue load(LirBlock block) =>
-        block.add(Load(.u32, object, offset: classOffset));
+        block.add(Load(.u32, object, offset: Objects.classOffset));
     final integers = _integers;
     if (!mayBeInteger || integers == null) return (block, load(block));
     return _choose(

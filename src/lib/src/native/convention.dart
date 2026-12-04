@@ -1,4 +1,5 @@
-import 'call_block.dart';
+import 'package:dartc_compiler/heap.dart' show CallBlock;
+
 import 'types.dart';
 
 /// Some bytes of a value, from an offset on, which are at a place in the block

@@ -7,9 +7,9 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:dartc_compiler/emit.dart';
+import 'package:dartc_compiler/heap.dart' show CallBlock;
 import 'package:dartc_compiler/image.dart';
 import 'package:dartc_compiler/lir.dart';
-import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/src/image/exports.dart';
 import 'package:test/test.dart';
 

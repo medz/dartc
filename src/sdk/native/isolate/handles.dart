@@ -1,5 +1,6 @@
 // Handles of the Dart API, which C has for objects while calls of it run, and
 // the functions of that API that the runtime does.
+import 'dart:_heap/layout.dart' show CallBlock, NativePorts;
 import 'dart:_heap/machine.dart'
     show callNative, frameAddress, load8, load64, nativeFrame, store8, store64;
 import 'dart:_heap/objects.dart' as heap show apiNames, exit;
@@ -51,8 +52,7 @@ final class _Weak {
 
 /// The function of C that the collector calls for objects that C gave with a
 /// finalizer, given what has the finalizer and its peer, which it frees.
-int get _handleFinalizer => load64(nativePorts() + _handleFinalizerPlace);
-const _handleFinalizerPlace = 80;
+int get _handleFinalizer => load64(nativePorts() + NativePorts.handleFinalizer);
 
 /// Has the finalizer [callback] of C called with [peer] once [object] is
 /// collected, or at the end, as for handles of the official runtime, and
@@ -491,14 +491,11 @@ bool _postObject(int port, Object? object) {
 void _runApi(int number, int block) {
   try {
     final result = _byNumber[number]!(block);
-    store64(block + _resultWords, result);
+    store64(block + CallBlock.resultWords, result);
   } catch (exception, trace) {
     _throwToCall(exception, trace);
   }
 }
-
-/// Where results that are words go in the block of a call.
-const _resultWords = 160;
 
 /// The UTF-8 of [text], with a 0 after it, in memory that `malloc` gave.
 int _utf8Of(String text) {

@@ -1,4 +1,5 @@
-import 'call_block.dart';
+import 'package:dartc_compiler/heap.dart' show CallBlock;
+
 import 'convention.dart';
 import 'types.dart';
 

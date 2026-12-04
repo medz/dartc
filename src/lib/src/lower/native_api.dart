@@ -1,5 +1,5 @@
+import 'package:dartc_compiler/heap.dart' show CallBlock;
 import 'package:dartc_compiler/lir.dart';
-import 'package:dartc_compiler/native.dart';
 
 import 'code.dart';
 import 'native_ports.dart';

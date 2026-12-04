@@ -1,4 +1,5 @@
 // Functions of C that programs make.
+import 'dart:_heap/layout.dart' show CallBlock, Callbacks;
 import 'dart:collection' show Queue;
 import 'dart:_heap/machine.dart' show load64, store64, store8;
 import 'dart:_heap/objects.dart'
@@ -14,10 +15,6 @@ import 'dart:_internal' show EventSource, isFirstIsolate;
 /// Does what such a function does, given where the block of the call is, and
 /// what is passed on the stack.
 typedef _Callback = void Function(int block, int stack);
-
-const _entryBytes = 8, _listenerBit = 32;
-const _handlesBit = 31;
-const _postedSlot = 8, _postedBlock = 16, _blockBytes = 208;
 
 /// Only this isolate holds the Dart closures for its native entries.
 final class _Entry(
@@ -40,8 +37,8 @@ int _makeCallback(
   _Callback? forgetter,
 ]) {
   final info =
-      (isLater ? 1 << _listenerBit : 0) |
-      (keeper != null ? 1 << _handlesBit : 0) |
+      (isLater ? 1 << Callbacks.listenerBit : 0) |
+      (keeper != null ? 1 << Callbacks.handlesBit : 0) |
       stackBytes;
   final slot = registerCallback(info);
   if (slot < 0) throw OutOfMemoryError();
@@ -52,11 +49,11 @@ int _makeCallback(
     stackBytes,
     isLater,
   );
-  return callbacks() + slot * _entryBytes;
+  return callbacks() + slot * Callbacks.entryBytes;
 }
 
 void _forgetCallback(int address) {
-  final slot = (address - callbacks()) ~/ _entryBytes;
+  final slot = (address - callbacks()) ~/ Callbacks.entryBytes;
   final entry = _posted.entries[slot]!;
   releaseCallback(slot);
   // Calls posted before the close retain this entry even if the slot is reused.
@@ -79,13 +76,15 @@ void _runCallback(int slot, int block, int stack) {
 void _postKeeping(int slot, int block, int stack) {
   final entry = _posted.entries[slot]!;
   final stackBytes = entry.stackBytes;
-  final posted = _mallocBytes(_postedBlock + _blockBytes + stackBytes).address;
+  final posted = _mallocBytes(
+    Callbacks.postedBlock + CallBlock.stack + stackBytes,
+  ).address;
   if (posted == 0) throw OutOfMemoryError();
-  store64(posted + _postedSlot, slot);
-  final copy = posted + _postedBlock;
-  _copyBytes(copy, block, _blockBytes);
-  _copyBytes(copy + _blockBytes, stack, stackBytes);
-  entry.keep!(copy, copy + _blockBytes);
+  store64(posted + Callbacks.postedSlot, slot);
+  final copy = posted + Callbacks.postedBlock;
+  _copyBytes(copy, block, CallBlock.stack);
+  _copyBytes(copy + CallBlock.stack, stack, stackBytes);
+  entry.keep!(copy, copy + CallBlock.stack);
   _posted.keep(posted);
 }
 
@@ -102,7 +101,7 @@ final class _Posted implements EventSource {
   final Queue<(int, _Entry)> _come = Queue();
 
   void _add(int posted) =>
-      _come.add((posted, entries[load64(posted + _postedSlot)]!));
+      _come.add((posted, entries[load64(posted + Callbacks.postedSlot)]!));
 
   /// Has the call at [posted], which this isolate made, done.
   void keep(int posted) {
@@ -120,10 +119,10 @@ final class _Posted implements EventSource {
   bool runOne() {
     if (_come.isEmpty) return false;
     final (posted, entry) = _come.removeFirst();
-    final block = posted + _postedBlock;
+    final block = posted + Callbacks.postedBlock;
     // Handles kept for a closed listener are still released.
     final run = entry.closed ? entry.forget : entry.call;
-    run?.call(block, block + _blockBytes);
+    run?.call(block, block + CallBlock.stack);
     _freeBytes(Pointer<Never>._(posted));
     return true;
   }

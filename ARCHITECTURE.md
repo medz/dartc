@@ -54,12 +54,12 @@
 | `hir` | Dart 层 IR：数据、验证、打印、解释 | `graph` |
 | `source` | 读标准库（`sdk_files.dart`），把补丁合进去，调用 analyzer。同一进程里，不在包里的程序共用标准库的分析结果（`analysis.dart`）；读到以前读过的文件时重新分析 | analyzer |
 | `world` | 哪些类和调用会相遇 | 无 |
-| `translate` | AST → HIR，按需翻译可达的声明 | `source` `world` `hir` `graph` `native` analyzer |
+| `translate` | AST → HIR，按需翻译可达的声明 | `source` `world` `hir` `graph` `native` `heap` analyzer |
 | `optimize` | HIR → HIR，做同样的事但更快；每种优化可以关掉，全关时原样返回 | `hir` `graph` |
-| `lower` | HIR → LIR | `hir` `lir` `graph` `native` |
-| `native` | C 的类型、布局、函数怎么传值 | 无 |
-| `heap` | 运行时的 Dart 源码：回收器、异常展开、数字、类型，随程序一起编译 | 无 |
-| `emit` | LIR → 机器码：`function.dart` 和 `allocate.dart` 与机器无关，`arm64/`、`x64/` 是机器的部分 | `lir` `graph` `native` |
+| `lower` | HIR → LIR | `hir` `lir` `graph` `native` `heap` |
+| `native` | C 的类型、布局、函数怎么传值 | `heap` |
+| `heap` | 运行时的 Dart 源码：回收器、异常展开、数字、类型，随程序一起编译。编译出的代码、运行时和标准库共用的内存布局（对象、类记录、调用块、回调、端口、收件箱、消息、`Dart_CObject` 的拷贝）只在 `layout.dart` 写一次，编译器经入口使用，标准库用 `dart:_heap/layout.dart` | 无 |
+| `emit` | LIR → 机器码：`function.dart` 和 `allocate.dart` 与机器无关，`arm64/`、`x64/` 是机器的部分 | `lir` `graph` `native` `heap` |
 | `image` | 机器码 → 可执行文件、目标文件、静态库、动态库（Mach-O 和 ELF） | `emit` `native` |
 | `driver` | 把阶段串起来：API、命令行（`command.dart`）、包里的标准库（`packaged.dart`，独立的编译器不用） | 全部 |
 

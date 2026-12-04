@@ -6,6 +6,7 @@
 // then four up to each power of two. This file uses only what the compiler
 // supports.
 import 'heap_state.dart';
+import 'layout.dart';
 import 'machine.dart';
 import 'program.dart' show afterCollection, outOfMemory;
 import 'returns.dart';
@@ -42,17 +43,12 @@ const _free = 112, _unused = 568, _unusedEnd = 1024;
 const _partial = 1480, _given = 1936;
 const _majorBytesLeft = 2408, _forceMajor = 2416, _stateBytes = 2424;
 
-const _arrays = 1;
-
 // A block: the next in its list, the size of its cells, its own size, its
 // free cells and their bytes, and where cells that were never used begin.
 // While that tail is offered, its cursor is in the table for the size and
 // the block holds the end of its cells.
 const _next = 0, _cellBytes = 8, _blockBytes = 16;
 const _ownFree = 24, _freeBytes = 32, _usedEnd = 40, _firstCell = 48;
-
-// Where arrays have their number of elements, and where those are.
-const _length = 16, _elements = 24;
 
 // A free cell holds the next one after its header.
 const _nextFree = 8;
@@ -106,7 +102,7 @@ int _found(int bytes) {
   }
   if (found == 0) found = _take(size, cell, bytes);
   store32(
-    found + flagsOffset,
+    found + Objects.flagsOffset,
     _allocated | (cell > _largestCell ? 0 : cell << 4),
   );
   return found;
@@ -283,7 +279,7 @@ void _collect(bool minor) {
   final remembered = load64(heap + _pending),
       bytes = load64(heap + _pendingEnd);
   for (var at = 0; at < bytes; at += 8) {
-    final flags = load64(remembered + at) + flagsOffset;
+    final flags = load64(remembered + at) + Objects.flagsOffset;
     store32(flags, load32(flags) & ~_dirty);
   }
   if (!minor) {
@@ -377,19 +373,19 @@ void _markFrame(int frame, int record) {
 void _mark(int object) {
   // Odd ones are numbers.
   if (object == 0 || object & 1 != 0) return;
-  final flags = load32(object + flagsOffset);
-  if (flags & (load64(heap + sweepMaskOffset) | fixedBit) != 0) return;
-  store32(object + flagsOffset, flags | _marked | _old);
+  final flags = load32(object + Objects.flagsOffset);
+  if (flags & (load64(heap + sweepMaskOffset) | Objects.fixedFlag) != 0) return;
+  store32(object + Objects.flagsOffset, flags | _marked | _old);
   store64(heap + _kept, load64(heap + _kept) + (flags >> 8 << 4));
   if (!_push(object)) store64(heap + _missed, 1);
 }
 
 /// Remembers an old object whose reference fields have changed.
 void remember(int object) {
-  final flags = load32(object + flagsOffset);
+  final flags = load32(object + Objects.flagsOffset);
   if (flags & (_old | _dirty) != _old) return;
   if (_push(object)) {
-    store32(object + flagsOffset, flags | _dirty);
+    store32(object + Objects.flagsOffset, flags | _dirty);
   } else {
     store64(heap + _forceMajor, 1);
   }
@@ -430,14 +426,14 @@ void _markFields(int object) {
   final record = table + load32(table + load32(object) * 4);
   final count = load32(record);
   for (var i = 0; i < count; i++) {
-    _mark(load64(object + load32(record + 8 + i * 4)));
+    _mark(load64(object + load32(record + ClassRecord.offsets + i * 4)));
   }
-  final kind = load32(record + 4) & kindBits;
+  final kind = load32(record + ClassRecord.kind) & ClassKinds.kindBits;
   if (kind == 0) return;
-  if (kind != _arrays) return noteWeak(object, record, kind);
-  final length = load64(object + _length);
+  if (kind != ClassKinds.arrays) return noteWeak(object, record, kind);
+  final length = load64(object + Objects.lengthOffset);
   for (var i = 0; i < length; i++) {
-    _mark(load64(object + _elements + i * 8));
+    _mark(load64(object + Objects.elementsOffset + i * 8));
   }
 }
 
@@ -468,7 +464,7 @@ void _scanMarked() {
     final cell = load64(block + _cellBytes);
     final end = _usedCellsEnd(block, heap + _sizeOf(cell) * 8);
     for (var at = block + _firstCell; at < end; at += cell) {
-      if (load32(at + flagsOffset) & _marked != 0) {
+      if (load32(at + Objects.flagsOffset) & _marked != 0) {
         _markFields(at);
         _scan();
       }
@@ -498,9 +494,10 @@ int _sweepLater() {
       store64(size + _partial, block);
       continue;
     }
-    final first = block + _firstCell, flags = load32(first + flagsOffset);
+    final first = block + _firstCell,
+        flags = load32(first + Objects.flagsOffset);
     if (flags & mask != 0) {
-      store32(first + flagsOffset, flags & ~_marked);
+      store32(first + Objects.flagsOffset, flags & ~_marked);
       large += cell;
       link = block + _next;
     } else {
@@ -536,7 +533,7 @@ void _spoil(int block) {
   final cell = load64(block + _cellBytes);
   final end = load64(block + _usedEnd);
   for (var at = block + _firstCell; at < end; at += cell) {
-    final flags = load32(at + flagsOffset);
+    final flags = load32(at + Objects.flagsOffset);
     if (flags & _allocated != 0 && flags & mask == 0) {
       _fill(at, cell, _garbage);
       store64(at, 0);
@@ -552,9 +549,9 @@ bool _isSwept(int block) {
   final end = load64(block + _usedEnd);
   var free = 0, freeBytes = 0, isUsed = false;
   for (var at = block + _firstCell; at < end; at += cell) {
-    final flags = load32(at + flagsOffset);
+    final flags = load32(at + Objects.flagsOffset);
     if (flags & mask != 0) {
-      store32(at + flagsOffset, flags & ~_marked);
+      store32(at + Objects.flagsOffset, flags & ~_marked);
       isUsed = true;
     } else {
       store64(at, 0);
