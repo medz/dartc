@@ -70,7 +70,7 @@ final class FunctionEmitter(
       for (final instruction in block.instructions) {
         if (!_selection.isFolded(instruction)) _instruction(instruction);
       }
-      _terminator(block.terminator!);
+      _terminator(block);
     }
   }
 
@@ -377,8 +377,14 @@ final class FunctionEmitter(
           throw StateError('A reference is not on the stack.'),
   ]..sort();
 
-  void _terminator(LirTerminator end) {
-    switch (end) {
+  /// Whether [block] ends in a call that never returns, and another block of
+  /// this function follows: the address it would return to is then in this
+  /// function, and nothing needs to stop a return that never comes.
+  bool _returnsInside(LirBlock block) =>
+      _next != null && block.instructions.lastOrNull is LirCall;
+
+  void _terminator(LirBlock block) {
+    switch (block.terminator!) {
       case Return(:final value):
         if (value != null) {
           final type = value.type!;
@@ -392,7 +398,7 @@ final class FunctionEmitter(
       case final Branch branch:
         _branch(branch);
       case Unreachable():
-        _machine.breakpoint();
+        if (!_returnsInside(block)) _machine.breakpoint();
       case Throw(:final exception, :final trace):
         final [first, second] = _caught;
         _move([
@@ -401,7 +407,7 @@ final class FunctionEmitter(
         ]);
         _machine.call(throwSymbol, LirSignature([.ref, .ref]));
         stackMaps.add(StackMap(_machine.offset, const []));
-        _machine.breakpoint();
+        if (_next == null) _machine.breakpoint();
       case final Invoke invoke:
         _invoke(invoke);
     }

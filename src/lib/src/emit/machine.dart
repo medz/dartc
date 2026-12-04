@@ -165,7 +165,6 @@ abstract class Machine() implements Abilities {
     _overflowPC = offset;
     call(stackOverflowSymbol, LirSignature(const []));
     onCheck();
-    breakpoint();
     bind(enough);
   }
 
