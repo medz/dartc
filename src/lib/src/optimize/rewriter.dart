@@ -35,11 +35,13 @@ abstract interface class CallPolicy() {
 }
 
 /// What a call calls for objects of some classes, and for all others, if that
-/// is known. Nothing else can be called if that is all.
+/// is known. Nothing else can be called if that is all. Where guarded, a
+/// class is told apart only if that removes the call, as when it is not all.
 typedef Targets = ({
   List<(HirClass, HirFunction)> first,
   HirFunction? rest,
   bool isAll,
+  bool guarded,
 });
 
 /// Where calls that throw continue, with what is given after the exception and
@@ -265,6 +267,7 @@ final class _BodyCopy(
       if (_emitter.place case final place?) results.add((place, value));
     }
 
+    var dropped = false;
     for (final (class_, target) in targets.first) {
       final test = HirHasClass(
         class_,
@@ -288,9 +291,10 @@ final class _BodyCopy(
       final result = _callDirectly(target, call.inputs, ending, call.place);
       // The fallback still needs the virtual call. Pay for a speculative
       // branch only when its specialized body removes the call outright.
-      if (!targets.isAll && !_straightLine(here)) {
+      if ((!targets.isAll || targets.guarded) && !_straightLine(here)) {
         _emitter.discardFrom(first);
         _emitter.place = before;
+        dropped = true;
         continue;
       }
       collect(result);
@@ -300,7 +304,7 @@ final class _BodyCopy(
       _emitter.place = placeOf(elsewhere, holds: false);
     }
     if (_emitter.isReachable) {
-      if (targets.rest == null && targets.isAll) {
+      if (targets.rest == null && targets.isAll && !dropped) {
         _emitter.end(HirUnreachable());
       } else {
         collect(_callRest(call, targets, ending));

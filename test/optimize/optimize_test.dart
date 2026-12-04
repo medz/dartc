@@ -115,6 +115,41 @@ void main() {
     expect(text, isNot(contains('(v')));
   });
 
+  group('calls stay', () {
+    HirModule calling(HirFunction callee, {required bool taken}) {
+      final entry = HirBlock(), call = HirBlock(), done = HirBlock();
+      final time = entry.add(HirMachine(.steadyTime, const []));
+      final zero = entry.add(HirConst(taken ? -1 : 0));
+      final condition = entry.add(
+        HirCompare(taken ? .greater : .less, time, zero),
+      );
+      entry.end(HirBranch(condition, HirEdge(call), HirEdge(done)));
+      call.add(HirCall(callee, const []));
+      call.end(HirExit(call.add(HirConst(1))));
+      done.end(HirExit(done.add(HirConst(2))));
+      final main = HirFunction('main', const [])..define([entry, call, done]);
+      return _module(main, others: [callee]);
+    }
+
+    test('of functions marked to stay called', () {
+      final block = HirBlock();
+      block.end(HirReturn());
+      final marked = HirFunction('marked', const [], null, true, null, true)
+        ..define([block]);
+      final module = calling(marked, taken: true);
+      expect(_main(_optimized(module, 1)), contains('marked('));
+    });
+
+    test('of functions that only throw', () {
+      final block = HirBlock();
+      final error = block.add(HirNew(_a));
+      block.end(HirThrow(error, block.add(HirNull())));
+      final throwing = HirFunction('throwing', const [])..define([block]);
+      final module = calling(throwing, taken: false);
+      expect(_main(_optimized(module, 2)), contains('throwing('));
+    });
+  });
+
   group('objects', () {
     test('that nothing sees are gone', () {
       final module = _module(
@@ -385,6 +420,22 @@ void main() {
       final text = _main(_optimized(module, 44));
       expect(text, contains('is exactly'));
       expect(text, isNot(contains('->')));
+    });
+
+    test('of classes only of the bound keep the call for others', () {
+      final work = _function('work', [.reference], .integer, (block, p) {
+        final time = block.add(HirMachine(.steadyTime, const []));
+        final zero = block.add(
+          HirIntBinary(.and, time, block.add(HirConst(0))),
+        );
+        return block.add(
+          HirIntBinary(.add, block.add(HirLoad(_x, p.single)), zero),
+        );
+      });
+      final module = choosing([_a, _b, _c], bound: _isA, onAAndB: work);
+      final text = _main(_optimized(module, 60));
+      expect(text, contains('is exactly C'));
+      expect(text, contains('->get'));
     });
 
     test('of likely classes ask for those first', () {

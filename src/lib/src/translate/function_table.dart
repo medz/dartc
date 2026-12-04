@@ -79,6 +79,7 @@ final class FunctionTable(
                   )),
         !RuntimeLinks.isRuntime(element.library),
         level?.isMixin == true ? _mixinMembers[element] ??= Object() : null,
+        _declarations.pragmaOf(element, 'vm:never-inline') != null,
       );
       _scope.schedule(function, () => _translate(element, level, by));
       _all.add(function);

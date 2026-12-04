@@ -112,6 +112,7 @@ typedef _Shape = ({
   List<int> fields,
   List<int> lengths,
   HirClass? made,
+  bool returns,
 });
 
 /// Replaces calls where only one function can be called, and small functions.
@@ -138,7 +139,12 @@ final class Calls(
 
   late final _special = entryPoints(_module);
 
-  static const Targets _unknown = (first: [], rest: null, isAll: false);
+  static const Targets _unknown = (
+    first: [],
+    rest: null,
+    isAll: false,
+    guarded: false,
+  );
 
   @override
   bool mayBeInteger(HirSelector selector) =>
@@ -149,24 +155,49 @@ final class Calls(
     if (!devirtualizes) return _unknown;
     final HirVirtualCall(:selector, :bound) = call;
     if (_onlyTargets[selector] case final only?) {
-      return (first: const [], rest: only, isAll: true);
+      return (first: const [], rest: only, isAll: true, guarded: false);
     }
     final functions = _module.dispatch[selector]!;
     final possible = classes ?? (bound == null ? null : _module.tests[bound]!);
     if (possible != null) {
       final found = {for (final class_ in possible) class_: ?functions[class_]};
       if (found.values.toSet().length <= 1) {
-        return (first: const [], rest: found.values.firstOrNull, isAll: true);
+        return (
+          first: const [],
+          rest: found.values.firstOrNull,
+          isAll: true,
+          guarded: false,
+        );
+      }
+      // Classes that only implement the bound come and go with the rest of the
+      // program: each is told apart only where that removes the call.
+      if (classes == null && found.length <= _mostClasses) {
+        return (
+          first: [
+            for (final MapEntry(:key, :value) in found.entries) (key, value),
+          ],
+          rest: null,
+          isAll: true,
+          guarded: true,
+        );
       }
       if (found.length <= _mostClasses) {
-        final MapEntry(:key, :value) = found.entries.last;
+        // The function of the most classes needs no test of them.
+        final counts = <HirFunction, int>{};
+        for (final function in found.values) {
+          counts[function] = (counts[function] ?? 0) + 1;
+        }
+        final rest = counts.keys.reduce(
+          (a, b) => counts[b]! >= counts[a]! ? b : a,
+        );
         return (
           first: [
             for (final MapEntry(key: class_, value: function) in found.entries)
-              if (class_ != key) (class_, function),
+              if (function != rest) (class_, function),
           ],
-          rest: value,
+          rest: rest,
           isAll: true,
+          guarded: false,
         );
       }
     }
@@ -179,6 +210,7 @@ final class Calls(
       ],
       rest: null,
       isAll: false,
+      guarded: false,
     );
   }
 
@@ -193,7 +225,11 @@ final class Calls(
     if (!inlinesSmall || around.length > _depth || cold && !exposesFields) {
       return false;
     }
-    if (around.contains(callee) || _special.contains(callee)) return false;
+    if (around.contains(callee) ||
+        _special.contains(callee) ||
+        callee.staysCalled) {
+      return false;
+    }
     final shape = _shapeOf(callee);
     final size = shape.size, hasCalls = shape.hasCalls;
     bool isFresh(int i) => arguments[i] is HirNew;
@@ -207,7 +243,8 @@ final class Calls(
     if (hasCalls && callee.checksStack && !around.first.checksStack) {
       return false;
     }
-    if (cold) {
+    // A body that only throws is as cold as the paths that lead to throws.
+    if (cold || !shape.returns) {
       return exposesFields &&
           !hasCalls &&
           size <= _small &&
@@ -241,6 +278,7 @@ final class Calls(
       fields: const [],
       lengths: const [],
       made: null,
+      returns: true,
     );
     return _shapes[function] = _measure(function);
   }
@@ -253,7 +291,17 @@ final class Calls(
 
   _Shape _measure(HirFunction function) {
     const tooMuch = 1 << 20;
-    final cold = coldBlocks(function.blocks);
+    final cold = coldBlocks(
+      function.blocks,
+      (block) => block.instructions.any(
+        (i) => switch (i) {
+          HirCall(target: final HirFunction target) => !_shapeOf(
+            target,
+          ).returns,
+          _ => false,
+        },
+      ),
+    );
     var size = 0;
     final fields = <HirValue, int>{
       for (final p in function.entry.parameters) p: 0,
@@ -323,6 +371,8 @@ final class Calls(
                 if (lengths[p] case final count? when size - count <= _small) i,
             ],
       made: made,
+      // Whether the body may return at all, or only throws.
+      returns: !cold.contains(function.entry),
       // Field access and allocation disappear for a local object. A test of
       // its field also has the same budget as a test of a direct argument.
       fields: [
@@ -354,8 +404,12 @@ final class Calls(
     for (final block in function.blocks) {
       for (final instruction in block.instructions) {
         switch (instruction) {
-          case HirIsInstance() || HirHasClass() || HirVirtualCall():
+          case HirIsInstance() || HirHasClass():
             tested.add(instruction.inputs.first);
+          // Knowing the class gains nothing where only one function is called.
+          case HirVirtualCall(:final selector, :final inputs)
+              when !_onlyTargets.containsKey(selector):
+            tested.add(inputs.first);
           case HirCall(:final HirFunction target, :final arguments):
             final shape = _shapeOf(target);
             if (shape.size > _simpler) continue;

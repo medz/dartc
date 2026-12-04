@@ -14,6 +14,10 @@ final class HirFunction(
 
   /// Shared by the applications of one mixin member.
   final Object? mixinMember,
+
+  /// Whether calls stay calls, as `@pragma('vm:never-inline')` asks: for paths
+  /// that are rarely taken.
+  final bool staysCalled = false,
 ]) extends HirCallable {
   @override
   final List<HirType> parameters = .unmodifiable(parameters);
