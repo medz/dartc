@@ -9,6 +9,7 @@ import 'calls.dart';
 import 'conversions.dart';
 import 'coroutine_body.dart';
 import 'late_locals.dart';
+import 'members.dart';
 import 'scope.dart';
 import 'types.dart';
 
@@ -52,6 +53,12 @@ final class LoopTranslator(
           : _evaluator.valueTo(initializer, variable.type);
       _builder.declare(variable, type);
       if (value != null) _builder.assign(variable, value);
+      if (variable.isFinal &&
+          initializer != null &&
+          initializer.staticType == variable.type &&
+          makesExact(initializer, _builder.exact)) {
+        _builder.exact.add(variable);
+      }
     }
   }
 

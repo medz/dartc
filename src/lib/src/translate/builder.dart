@@ -126,6 +126,10 @@ final class FunctionBuilder(
   /// The values that the function is given.
   List<HirValue> get inputs => _entry.parameters;
 
+  /// Final variables whose objects have exactly the type arguments of their
+  /// static type.
+  final exact = <Element>{};
+
   /// The object that `this` is, where there is one.
   HirValue? get receiver => _receiver;
   HirValue? _receiver;

@@ -396,7 +396,7 @@ final class CallTranslator(
       positional.length,
       names,
       reject,
-      isOwn: receiver == _builder.receiver,
+      isOwn: receiver == _builder.receiver || callsExact(node, _builder.exact),
     );
     final bound = _isObject(class_) ? null : _scope.testOf(class_);
     HirValue? call() => _builder.call(

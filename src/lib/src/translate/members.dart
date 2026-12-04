@@ -261,3 +261,26 @@ bool isExactThis(AstNode node, Expression? target) {
       body is EnumDeclaration ||
       body is MixinDeclaration;
 }
+
+/// Whether [expression] gives an object whose type arguments are exactly those
+/// of its static type, as a literal or a generative constructor makes. Calls on
+/// it need not check what code of the object itself would not.
+///
+/// A factory may make an object of a subtype with other type arguments.
+bool makesExact(Expression expression, Set<Element> exact) =>
+    switch (expression.unParenthesized) {
+      TypedLiteral() => true,
+      InstanceCreationExpression(:final constructorName) =>
+        constructorName.element?.isFactory == false,
+      SimpleIdentifier(:final element?) => exact.contains(element),
+      _ => false,
+    };
+
+/// Whether the object that [node] is a call on is one that [makesExact].
+bool callsExact(AstNode node, Set<Element> exact) => switch (node) {
+  MethodInvocation(realTarget: final target?) ||
+  IndexExpression(realTarget: final target) ||
+  PropertyAccess(realTarget: final target) => makesExact(target, exact),
+  PrefixedIdentifier(:final prefix) => makesExact(prefix, exact),
+  _ => false,
+};
