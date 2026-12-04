@@ -34,7 +34,7 @@ external void storeFloat64(Object array, int index, double value);
 external T simd<T>(String operation, Object left, Object right);
 
 /// [value], which is a [T].
-external T unsafeCast<T>(Object? value);
+T unsafeCast<T>(Object? value) => value as T;
 
 /// The number of a class of `dart:core`, and an array of one.
 external int coreClassNumber(String name);

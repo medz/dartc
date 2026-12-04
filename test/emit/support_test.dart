@@ -68,6 +68,31 @@ void main() {
     _isolateLoads,
   );
 
+  test('branches directly on equality with zero', () {
+    final entry = LirBlock([.i64]), zero = LirBlock(), other = LirBlock();
+    final condition = entry.add(
+      Compare(.eq, entry.parameters.single, entry.add(ConstInt(0))),
+    );
+    entry.end(Branch(condition, LirEdge(zero), LirEdge(other)));
+    zero.end(Return(zero.add(ConstInt(1))));
+    other.end(Return(other.add(ConstInt(2))));
+    final module = LirModule(
+      functions: [
+        LirFunction('f', LirSignature([.i64], .i64), [entry, zero, other]),
+      ],
+    );
+    final arm = ByteData.sublistView(emitCode(module).text);
+    expect([
+      for (var i = 0; i < arm.lengthInBytes; i += 4)
+        if (arm.getUint32(i, .little) & 0xfe000000 == 0xb4000000) i,
+    ], hasLength(1));
+    final x64 = emitCode(module, target: .linuxX64).text;
+    expect([
+      for (var i = 0; i + 2 < x64.length; i++)
+        if (x64[i] & 0xf8 == 0x48 && x64[i + 1] == 0x85) i,
+    ], hasLength(1));
+  });
+
   test('an unchecked register-only leaf returns without a stack frame', () {
     final module = LirModule(
       functions: [

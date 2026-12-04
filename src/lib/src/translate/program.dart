@@ -208,6 +208,7 @@ final class ProgramTranslator(
         ..._localClasses,
         ..._cells.values,
         ?_typeFunctions.tableClass,
+        ?_typeFunctions.supertypeIndexClass,
       ],
       dispatch: {
         ..._dispatch.result(_classes.classOf, _closures, _functionClass),

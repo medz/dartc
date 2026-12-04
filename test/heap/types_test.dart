@@ -22,19 +22,23 @@ void main() {}
 /// Says what the program of [_classes] is.
 final class _Program(final List<analyzer.InterfaceElement> classes)
     implements Program {
+  late final _superTypes = [
+    for (final (owner, declaration) in classes.indexed)
+      for (final type in declaration.allSupertypes.reversed)
+        if (!type.isDartCoreObject) (owner, type),
+  ];
+
   @override
-  SuperList? superTypesOf(int number) {
-    SuperList? found;
-    final owner = classes[number];
-    for (final type in owner.allSupertypes) {
-      if (type.isDartCoreObject) continue;
-      found = SuperList(
-        classes.indexOf(type.element),
-        list(type.typeArguments, owner),
-        found,
-      );
-    }
-    return found;
+  int findSupertype(int owner, int wanted) =>
+      _superTypes.indexWhere(
+        (row) => row.$1 == owner && classes.indexOf(row.$2.element) == wanted,
+      ) +
+      1;
+
+  @override
+  TypeArguments? supertypeArguments(int row) {
+    final (owner, type) = _superTypes[row - 1];
+    return list(type.typeArguments, classes[owner]);
   }
 
   @override
@@ -73,12 +77,17 @@ final class _Program(final List<analyzer.InterfaceElement> classes)
     );
   }
 
-  TypeList? list(
+  TypeArguments? list(
     List<analyzer.DartType> types, [
     analyzer.InterfaceElement? owner,
-  ]) => types.isEmpty
-      ? null
-      : TypeList(of(types.first, owner), list(types.sublist(1), owner));
+  ]) {
+    TypeArguments? result;
+    for (final type in types.reversed) {
+      final head = of(type, owner);
+      result = result == null ? head : TypeList(head, result);
+    }
+    return result;
+  }
 
   /// The runtime's form of [type].
   RuntimeType of(analyzer.DartType type, [analyzer.InterfaceElement? owner]) {
@@ -138,7 +147,7 @@ final class _Program(final List<analyzer.InterfaceElement> classes)
   Object? receiverOf(Object function) => throw UnimplementedError();
 
   @override
-  TypeList? typesOf(Object function) => throw UnimplementedError();
+  TypeArguments? typesOf(Object function) => throw UnimplementedError();
   @override
   String functionName(Object function) => throw UnimplementedError();
   @override

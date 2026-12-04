@@ -47,6 +47,14 @@ int8_t postText(int64_t port, const char* text) {
   return post(port, &object);
 }
 
+int postTextWidths(int64_t port) {
+  int posted = postText(port, "");
+  posted += postText(port, "a\xc3\xbf");
+  posted += postText(port, "b\xc4\x80");
+  return posted + postText(port, "\xed\xa0\x80" "c" "\xed\xb0\x80"
+                                 "\xf0\x90\x80\x80\xf4\x8f\xbf\xbf");
+}
+
 // Which prefixes ending after the first, second, third or fourth byte can be posted.
 int postPrefixes(int64_t port, uint8_t lead, uint8_t second) {
   uint8_t bytes[5] = {lead, second, 0x80, 0x80, 0};
@@ -215,6 +223,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 final lib = DynamicLibrary.open('LIBRARY');
 final postText = lib.lookupFunction<Int8 Function(Int64, Pointer<Uint8>), int Function(int, Pointer<Uint8>)>('postText');
+final postTextWidths = lib.lookupFunction<Int Function(Int64), int Function(int)>('postTextWidths');
 final postPrefixes = lib.lookupFunction<Int Function(Int64, Uint8, Uint8), int Function(int, int, int)>('postPrefixes');
 final postMany = lib.lookupFunction<Int8 Function(Int64, Int64), int Function(int, int)>('postMany');
 final postBad = lib.lookupFunction<Int Function(Int64), int Function(int)>('postBad');
@@ -243,6 +252,12 @@ void main() async {
   final messages = StreamIterator(port);
   print(postText(id, text('first')));
   await messages.moveNext(); print(messages.current);
+  final widths = postTextWidths(id);
+  print(widths);
+  for (var i = 0; i < widths; i++) {
+    await messages.moveNext();
+    print((messages.current as String).codeUnits);
+  }
   print(postMany(id, other.sendPort.nativePort));
   await messages.moveNext();
   final many = messages.current as List;

@@ -1,6 +1,11 @@
 // Types where they are known only when the program runs.
 
-abstract class RuntimeType {
+/// A nonempty sequence of types. Its last element is the type itself.
+sealed class TypeArguments {
+  const TypeArguments();
+}
+
+abstract class RuntimeType extends TypeArguments {
   const RuntimeType();
 }
 
@@ -16,7 +21,7 @@ const objectKind = 3, nullKind = 4, neverKind = 5;
 /// A class, by its number, with type arguments.
 final class InterfaceType extends RuntimeType {
   final int number;
-  final TypeList? arguments;
+  final TypeArguments? arguments;
   const InterfaceType(this.number, this.arguments);
 }
 
@@ -30,7 +35,7 @@ final class FunctionType extends RuntimeType {
   final RuntimeType result;
 
   /// Positional types followed by named types in alphabetical order.
-  final TypeList? parameters;
+  final TypeArguments? parameters;
   final FunctionShape shape;
   const FunctionType(this.result, this.parameters, this.shape);
 }
@@ -54,7 +59,7 @@ final class FunctionShape {
 ///
 /// Equal lists of names are the same.
 final class RecordType extends RuntimeType {
-  final TypeList? fields;
+  final TypeArguments? fields;
   final List<String> names;
   const RecordType(this.fields, this.names);
 }
@@ -68,7 +73,7 @@ final class FutureOrType extends RuntimeType {
 
 /// A function type with type parameters, which have [bounds].
 final class GenericType extends RuntimeType {
-  final TypeList bounds;
+  final TypeArguments bounds;
   final FunctionType inner;
   const GenericType(this.bounds, this.inner);
 }
@@ -86,9 +91,9 @@ final class VariableType extends RuntimeType {
   const VariableType(this.index);
 }
 
-final class TypeList {
+final class TypeList extends TypeArguments {
   final RuntimeType head;
-  final TypeList? tail;
+  final TypeArguments tail;
   const TypeList(this.head, this.tail);
 }
 
@@ -100,12 +105,4 @@ final class NamedParameter {
   final bool isRequired;
   final NamedParameter? tail;
   const NamedParameter(this.name, this.position, this.isRequired, this.tail);
-}
-
-/// The supertypes of a class, in terms of its parameters.
-final class SuperList {
-  final int number;
-  final TypeList? arguments;
-  final SuperList? tail;
-  const SuperList(this.number, this.arguments, this.tail);
 }

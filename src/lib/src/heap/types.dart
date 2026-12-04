@@ -1,5 +1,6 @@
 // What types say about each other and about objects.
 import 'machine.dart';
+import 'objects.dart' show unsafeCast;
 import 'program.dart';
 import 'type_objects.dart';
 
@@ -59,13 +60,14 @@ RuntimeType futureOr(RuntimeType inner) {
 }
 
 RuntimeType _futureOf(RuntimeType inner) =>
-    InterfaceType(futureNumber(), TypeList(inner, null));
+    InterfaceType(futureNumber(), inner);
 
-bool _areTop(TypeList? types) {
-  for (var at = types; at != null; at = at.tail) {
-    if (!_isTop(at.head)) return false;
+bool _areTop(TypeArguments? types) {
+  while (types is TypeList) {
+    if (!_isTop(types.head)) return false;
+    types = types.tail;
   }
-  return true;
+  return types == null || _isTop(_terminal(types));
 }
 
 bool _isTop(RuntimeType type) => type is BasicType && type.kind <= anyKind;
@@ -116,43 +118,76 @@ bool isSubtype(RuntimeType a, RuntimeType b) {
 
 bool _isSubclass(InterfaceType a, InterfaceType b) {
   if (a.number == b.number) return _areSubtypes(a.arguments, b.arguments);
-  for (var at = superTypesOf(a.number); at != null; at = at.tail) {
-    if (at.number == b.number) {
-      var template = at.arguments, wanted = b.arguments;
-      while (template != null && wanted != null) {
-        if (!_isTop(wanted.head) &&
-            !isSubtype(
-              _substitute(template.head, a.arguments, -1),
-              wanted.head,
-            )) {
-          return false;
-        }
-        template = template.tail;
-        wanted = wanted.tail;
-      }
-      return true;
+  final row = findSupertype(a.number, b.number);
+  if (row == 0) return false;
+  var wanted = b.arguments;
+  if (wanted == null) return true;
+  var template = supertypeArguments(row);
+  while (template != null && wanted != null) {
+    final RuntimeType expected;
+    if (wanted case TypeList(:final head, :final tail)) {
+      expected = head;
+      wanted = tail;
+    } else {
+      expected = _terminal(wanted);
+      wanted = null;
+    }
+    final RuntimeType actual;
+    if (template case TypeList(:final head, :final tail)) {
+      actual = head;
+      template = tail;
+    } else {
+      actual = _terminal(template);
+      template = null;
+    }
+    if (!_isTop(expected) &&
+        !isSubtype(_substitute(actual, a.arguments, -1), expected)) {
+      return false;
     }
   }
-  return false;
+  return true;
 }
 
 bool _haveSameShape(RecordType a, RecordType b) {
   if (!isSame(a.names, b.names)) return false;
   var left = a.fields, right = b.fields;
-  while (left != null && right != null) {
+  while (left is TypeList && right is TypeList) {
     left = left.tail;
     right = right.tail;
   }
-  return left == null && right == null;
+  if (left == null) return right == null;
+  return right != null && left is! TypeList && right is! TypeList;
 }
 
-bool _areSubtypes(TypeList? a, TypeList? b) {
-  while (a != null && b != null) {
+bool _areSubtypes(TypeArguments? a, TypeArguments? b) {
+  while (a is TypeList && b is TypeList) {
     if (!isSubtype(a.head, b.head)) return false;
     a = a.tail;
     b = b.tail;
   }
-  return true;
+  return a == null || b == null || isSubtype(_firstType(a), _firstType(b));
+}
+
+/// A nonempty sequence that is not a TypeList is its last type.
+RuntimeType _terminal(TypeArguments types) => unsafeCast<RuntimeType>(types);
+
+RuntimeType _firstType(TypeArguments types) => switch (types) {
+  TypeList(:final head) => head,
+  _ => _terminal(types),
+};
+
+TypeArguments? _restTypes(TypeArguments types) => switch (types) {
+  TypeList(:final tail) => tail,
+  _ => null,
+};
+
+int _typeCount(TypeArguments? types) {
+  var count = 0;
+  while (types is TypeList) {
+    count++;
+    types = types.tail;
+  }
+  return types == null ? count : count + 1;
 }
 
 bool _isSubfunction(FunctionType a, FunctionType b) {
@@ -164,47 +199,82 @@ bool _isSubfunction(FunctionType a, FunctionType b) {
       source.positional < target.positional) {
     return false;
   }
-  for (var i = 0; i < source.positional; i++) {
-    if (i < target.positional) {
-      if (!isSubtype(to!.head, from!.head)) return false;
-      to = to.tail;
+  for (var i = 0; i < target.positional; i++) {
+    final RuntimeType sourceType, targetType;
+    if (from! case TypeList(:final head, :final tail)) {
+      sourceType = head;
+      from = tail;
+    } else {
+      sourceType = _terminal(from);
+      from = null;
     }
-    from = from!.tail;
+    if (to! case TypeList(:final head, :final tail)) {
+      targetType = head;
+      to = tail;
+    } else {
+      targetType = _terminal(to);
+      to = null;
+    }
+    if (!isSubtype(targetType, sourceType)) return false;
   }
+  // A shape with named parameters has no extra optional positional parameters.
   var wanted = target.names;
   for (var p = source.names; p != null; p = p.tail) {
     if (wanted != null && isSame(p.name, wanted.name)) {
-      if (p.isRequired && !wanted.isRequired ||
-          !isSubtype(to!.head, from!.head)) {
-        return false;
+      if (p.isRequired && !wanted.isRequired) return false;
+      final RuntimeType sourceType, targetType;
+      if (to! case TypeList(:final head, :final tail)) {
+        targetType = head;
+        to = tail;
+      } else {
+        targetType = _terminal(to);
+        to = null;
       }
+      if (from! case TypeList(:final head, :final tail)) {
+        sourceType = head;
+        from = tail;
+      } else {
+        sourceType = _terminal(from);
+        from = null;
+      }
+      if (!isSubtype(targetType, sourceType)) return false;
       wanted = wanted.tail;
-      to = to.tail;
     } else if (p.isRequired) {
       return false;
+    } else {
+      from = _restTypes(from!);
     }
-    from = from!.tail;
   }
   return wanted == null;
 }
 
 /// The signature of [function] after it takes its type arguments.
-RuntimeType instantiatedFunctionType(Object function, TypeList arguments) {
+RuntimeType instantiatedFunctionType(Object function, TypeArguments arguments) {
   final generic = typeOf(function) as GenericType;
   return _substitute(generic.inner, arguments, 0);
 }
 
-TypeList? _substituteAll(TypeList? list, TypeList? own, int depth) =>
-    list == null
-    ? null
-    : TypeList(
-        _substitute(list.head, own, depth),
-        _substituteAll(list.tail, own, depth),
-      );
+TypeArguments? _substituteAll(
+  TypeArguments? list,
+  TypeArguments? own,
+  int depth,
+) => list == null ? null : _substituteArguments(list, own, depth);
+
+TypeArguments _substituteArguments(
+  TypeArguments list,
+  TypeArguments? own,
+  int depth,
+) => switch (list) {
+  TypeList(:final head, :final tail) => TypeList(
+    _substitute(head, own, depth),
+    _substituteArguments(tail, own, depth),
+  ),
+  _ => _substitute(_terminal(list), own, depth),
+};
 
 /// Replaces class parameters when [depth] is negative, or function parameters
 /// outside [depth] nested binders otherwise.
-RuntimeType _substitute(RuntimeType type, TypeList? own, int depth) {
+RuntimeType _substitute(RuntimeType type, TypeArguments? own, int depth) {
   if (type is VariableType && depth < 0) return _argument(own, type.index);
   if (type is BoundType && depth >= 0 && type.index >= depth) {
     return _argument(own, type.index - depth);
@@ -225,16 +295,10 @@ RuntimeType _substitute(RuntimeType type, TypeList? own, int depth) {
     return RecordType(_substituteAll(type.fields, own, depth), type.names);
   }
   if (type is GenericType) {
-    if (depth >= 0) {
-      for (TypeList? at = type.bounds; at != null; at = at.tail) {
-        depth++;
-      }
-    }
+    if (depth >= 0) depth += _typeCount(type.bounds);
     final inner = _substitute(type.inner, own, depth);
-    final bounds = _substituteAll(type.bounds, own, depth);
-    return inner is FunctionType && bounds != null
-        ? GenericType(bounds, inner)
-        : type;
+    final bounds = _substituteArguments(type.bounds, own, depth);
+    return inner is FunctionType ? GenericType(bounds, inner) : type;
   }
   if (type is FunctionType) {
     return FunctionType(
@@ -246,11 +310,12 @@ RuntimeType _substitute(RuntimeType type, TypeList? own, int depth) {
   return type;
 }
 
-RuntimeType _argument(TypeList? at, int index) {
-  for (var i = index; i > 0 && at != null; i--) {
+RuntimeType _argument(TypeArguments? at, int index) {
+  for (var i = index; i > 0; i--) {
+    if (at is! TypeList) return const BasicType(dynamicKind);
     at = at.tail;
   }
-  return at == null ? const BasicType(dynamicKind) : at.head;
+  return at == null ? const BasicType(dynamicKind) : _firstType(at);
 }
 
 /// Whether [a] and [b] are the same type.
@@ -311,13 +376,16 @@ int _hashOfParameters(FunctionShape shape) {
 }
 
 /// Whether [a] and [b] are equal, one by one.
-bool areSameTypes(TypeList? a, TypeList? b) {
-  while (a != null && b != null) {
+bool areSameTypes(TypeArguments? a, TypeArguments? b) {
+  while (a is TypeList && b is TypeList) {
     if (!isSameType(a.head, b.head)) return false;
     a = a.tail;
     b = b.tail;
   }
-  return a == null && b == null;
+  if (a == null || b == null) return a == b;
+  return a is! TypeList &&
+      b is! TypeList &&
+      isSameType(_terminal(a), _terminal(b));
 }
 
 /// A number that is equal for equal types.
@@ -344,12 +412,15 @@ int hashOfType(RuntimeType type) {
 }
 
 /// A number that is equal for lists of equal types.
-int hashOfTypes(TypeList? list) {
+int hashOfTypes(TypeArguments? list) {
   var hash = 0;
-  for (var at = list; at != null; at = at.tail) {
-    hash = (hash * 31 + hashOfType(at.head)) & 0x3fffffff;
+  while (list is TypeList) {
+    hash = (hash * 31 + hashOfType(list.head)) & 0x3fffffff;
+    list = list.tail;
   }
-  return hash;
+  return list == null
+      ? hash
+      : (hash * 31 + hashOfType(_terminal(list))) & 0x3fffffff;
 }
 
 /// What the type of [object] is called.
@@ -402,15 +473,20 @@ String _boundName(int index, _Binders? binders) {
 }
 
 String _genericName(GenericType type, _Binders? outer) {
-  var count = 0;
-  for (TypeList? at = type.bounds; at != null; at = at.tail) {
-    count++;
-  }
   final before = outer == null ? 0 : outer.before + outer.count;
-  final binders = _Binders(count, before, outer);
+  final binders = _Binders(_typeCount(type.bounds), before, outer);
   var parameters = '', index = before;
-  for (TypeList? at = type.bounds; at != null; at = at.tail) {
-    final bound = _typeName(at.head, binders);
+  TypeArguments? at = type.bounds;
+  while (at != null) {
+    final RuntimeType argument;
+    if (at case TypeList(:final head, :final tail)) {
+      argument = head;
+      at = tail;
+    } else {
+      argument = _terminal(at);
+      at = null;
+    }
+    final bound = _typeName(argument, binders);
     final isTop = bound == 'Object?' || bound == 'dynamic';
     final comma = index == before ? '' : ', ';
     parameters = '$parameters${comma}Y$index${isTop ? '' : ' extends $bound'}';
@@ -427,25 +503,31 @@ String _basicName(int kind) {
   return kind == nullKind ? 'Null' : 'Never';
 }
 
-String _listName(TypeList list, _Binders? binders) {
-  var name = _typeName(list.head, binders);
-  for (var at = list.tail; at != null; at = at.tail) {
-    name = '$name, ${_typeName(at.head, binders)}';
+String _listName(TypeArguments types, _Binders? binders) {
+  var name = _typeName(_firstType(types), binders);
+  while (types is TypeList) {
+    types = types.tail;
+    name = '$name, ${_typeName(_firstType(types), binders)}';
   }
   return name;
 }
 
 String _recordName(RecordType type, _Binders? binders) {
-  var count = 0;
-  for (var at = type.fields; at != null; at = at.tail) {
-    count++;
-  }
-  final first = count - type.names.length;
+  final first = _typeCount(type.fields) - type.names.length;
   var text = '', index = 0;
-  for (var at = type.fields; at != null; at = at.tail) {
+  var at = type.fields;
+  while (at != null) {
+    final RuntimeType argument;
+    if (at case TypeList(:final head, :final tail)) {
+      argument = head;
+      at = tail;
+    } else {
+      argument = _terminal(at);
+      at = null;
+    }
     if (index > 0) text = '$text, ';
     if (index == first) text = '$text{';
-    text = '$text${_typeName(at.head, binders)}';
+    text = '$text${_typeName(argument, binders)}';
     if (index >= first) text = '$text ${type.names[index - first]}';
     index++;
   }
@@ -460,21 +542,31 @@ String _functionName(FunctionType type, _Binders? binders) {
       prefixes = shape.prefixes,
       firstNamed = shape.positional;
   final text = StringBuffer();
-  for (var i = 0; i < firstNamed; i++) {
-    text.write(prefixes[i]);
-    text.write(_typeName(at!.head, binders));
-    at = at.tail;
+  var parameter = shape.names;
+  final named = parameter == null
+      ? const <String>[]
+      : List<String>.filled(prefixes.length - firstNamed - 1, '');
+  for (var i = 0; at != null; i++) {
+    final RuntimeType argument;
+    if (at case TypeList(:final head, :final tail)) {
+      argument = head;
+      at = tail;
+    } else {
+      argument = _terminal(at);
+      at = null;
+    }
+    final name = _typeName(argument, binders);
+    if (i < firstNamed) {
+      text.write(prefixes[i]);
+      text.write(name);
+    } else {
+      named[parameter!.position - firstNamed] = name;
+      parameter = parameter.tail;
+    }
   }
-  if (shape.names != null) {
-    final named = List<String>.filled(prefixes.length - firstNamed - 1, '');
-    for (var p = shape.names; p != null; p = p.tail) {
-      named[p.position - firstNamed] = _typeName(at!.head, binders);
-      at = at.tail;
-    }
-    for (var i = 0; i < named.length; i++) {
-      text.write(prefixes[firstNamed + i]);
-      text.write(named[i]);
-    }
+  for (var i = 0; i < named.length; i++) {
+    text.write(prefixes[firstNamed + i]);
+    text.write(named[i]);
   }
   text.write(prefixes.last);
   text.write(result);

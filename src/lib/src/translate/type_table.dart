@@ -11,6 +11,7 @@ import 'scope.dart';
 import 'types.dart';
 
 typedef _Parameters = ({List<DartType> types, HirConstObject shape});
+typedef SupertypeRow = ({int number, HirConstObject? arguments, int tail});
 
 /// The types that a program needs when it runs, as objects of the runtime.
 final class TypeTable(
@@ -112,10 +113,7 @@ final class TypeTable(
     if (kind is int && kind <= 3) return own;
     if (kind == null) return _object('FutureOrType', [own]);
     final future = _scope.futureClass;
-    final plain = _object('InterfaceType', [
-      numberOf(future),
-      _object('TypeList', [own, null]),
-    ]);
+    final plain = _object('InterfaceType', [numberOf(future), own]);
     return kind == 4 ? _nullable(plain) : plain;
   }
 
@@ -211,25 +209,28 @@ final class TypeTable(
     for (final type in types.reversed) {
       final own = constant(type, owner: owner);
       if (own == null) return null;
-      found = _object('TypeList', [own, found]);
+      found = found == null ? own : _object('TypeList', [own, found]);
     }
     return Constant(found);
   }
 
-  /// The supertypes of [class_], other than `Object`.
-  HirConstObject? supertypesOf(InterfaceElement class_) {
-    HirConstObject? found;
+  /// The head of the supertypes of [class_], other than `Object`.
+  int supertypeHead(
+    InterfaceElement class_,
+    int Function(SupertypeRow) indexOf,
+  ) {
+    var head = 0;
     for (final type in class_.allSupertypes) {
       if (type.isDartCoreObject) continue;
       final arguments = list(type.typeArguments, owner: class_);
       if (arguments == null) continue;
-      found = _object('SuperList', [
-        numberOf(type.element),
-        arguments.value,
-        found,
-      ]);
+      head = indexOf((
+        number: numberOf(type.element),
+        arguments: arguments.value as HirConstObject?,
+        tail: head,
+      ));
     }
-    return found;
+    return head;
   }
 
   // Types made of the parameters of the function that uses them.
@@ -334,8 +335,9 @@ final class TypeTable(
   }
 
   HirValue? _parameter(FunctionBuilder builder, TypeParameterElement element) {
-    if (builder.typePlaces[element] case (final list, final index)?) {
-      return _elementOf(builder, list, index);
+    if (builder.typePlaces[element]
+        case (:final arguments, :final index, :final arity)?) {
+      return _elementOf(builder, arguments, index, arity);
     }
     final owner = element.enclosingElement;
     final parameters = switch (owner) {
@@ -358,15 +360,27 @@ final class TypeTable(
     }
     return list == null
         ? null
-        : _elementOf(builder, list, parameters.indexOf(element));
+        : _elementOf(
+            builder,
+            list,
+            parameters.indexOf(element),
+            parameters.length,
+          );
   }
 
-  HirValue _elementOf(FunctionBuilder builder, HirValue list, int index) {
+  HirValue _elementOf(
+    FunctionBuilder builder,
+    HirValue list,
+    int index,
+    int arity,
+  ) {
     var rest = list;
     for (var i = 0; i < index; i++) {
       rest = builder.add(HirLoad(_field('TypeList', 'tail'), rest));
     }
-    return builder.add(HirLoad(_field('TypeList', 'head'), rest));
+    return index == arity - 1
+        ? rest
+        : builder.add(HirLoad(_field('TypeList', 'head'), rest));
   }
 
   /// Reuses the receiver's complete type argument list in declaration order.
@@ -396,12 +410,14 @@ final class TypeTable(
     if (_receiverArguments(builder, types) case final arguments?) {
       return arguments;
     }
-    HirValue result = builder.add(HirNull());
+    HirValue? result;
     for (final type in types.reversed) {
       final own = value(builder, type);
       if (own == null) return null;
-      result = _create(builder, 'TypeList', [own, result]);
+      result = result == null
+          ? own
+          : _create(builder, 'TypeList', [own, result]);
     }
-    return result;
+    return result ?? builder.add(HirNull());
   }
 }

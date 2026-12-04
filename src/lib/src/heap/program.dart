@@ -13,7 +13,7 @@ abstract interface class Program() {
   Object? receiverOf(Object function);
 
   /// The types that [function] has been given, if it is generic.
-  TypeList? typesOf(Object function);
+  TypeArguments? typesOf(Object function);
 
   /// What else the text of [function] says.
   String functionName(Object function);
@@ -21,8 +21,11 @@ abstract interface class Program() {
   /// What [function] is called where it is not given what it needs.
   String calledName(Object function);
 
-  /// The supertypes of a class, other than `Object`.
-  SuperList? superTypesOf(int number);
+  /// The row for [wanted] in the supertypes of [owner], or zero.
+  int findSupertype(int owner, int wanted);
+
+  /// The type arguments of the supertype at [row].
+  TypeArguments? supertypeArguments(int row);
 
   /// The number of the class `Function`.
   int get functionNumber;
@@ -51,10 +54,12 @@ late Program program;
 
 RuntimeType typeOf(Object object) => program.typeOf(object);
 Object? receiverOf(Object function) => program.receiverOf(function);
-TypeList? typesOf(Object function) => program.typesOf(function);
+TypeArguments? typesOf(Object function) => program.typesOf(function);
 String functionName(Object function) => program.functionName(function);
 String calledName(Object function) => program.calledName(function);
-SuperList? superTypesOf(int number) => program.superTypesOf(number);
+int findSupertype(int owner, int wanted) =>
+    program.findSupertype(owner, wanted);
+TypeArguments? supertypeArguments(int row) => program.supertypeArguments(row);
 int functionNumber() => program.functionNumber;
 int futureNumber() => program.futureNumber;
 int recordNumber() => program.recordNumber;

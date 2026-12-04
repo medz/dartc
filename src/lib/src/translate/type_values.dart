@@ -96,7 +96,7 @@ mixin TypeValues implements ProgramScope {
 
   /// Makes the classes that describe types part of the program.
   void _prepare() {
-    for (final name in const ['BasicType', 'SuperList', 'VariableType']) {
+    for (final name in const ['BasicType', 'VariableType']) {
       createdClass(runtimeClass(name));
     }
   }

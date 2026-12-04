@@ -1,6 +1,6 @@
 // What the language itself throws.
 import 'dart:_heap/objects.dart' show isSubclassOfError, throwWith;
-import 'dart:_heap/type_objects.dart' show RuntimeType, TypeList;
+import 'dart:_heap/type_objects.dart' show RuntimeType, TypeArguments, TypeList;
 import 'dart:_heap/types.dart' show isSubtype, objectTypeName, typeName;
 import 'dart:_internal' show LateError, reportUncaught;
 
@@ -49,7 +49,7 @@ Object? _missing(
   Object? receiver,
   int kind,
   String name,
-  TypeList? types,
+  TypeArguments? types,
   List arguments,
   List names,
   String? found,
@@ -60,8 +60,15 @@ Object? _missing(
     named[internal.Symbol.unvalidated(names[i])] = arguments[count + i];
   }
   final given = <Type>[];
-  for (var at = types; at != null; at = at.tail) {
-    given.add(_newType(at.head));
+  while (types != null) {
+    switch (types) {
+      case TypeList(:final head, :final tail):
+        given.add(_newType(head));
+        types = tail;
+      case final RuntimeType head:
+        given.add(_newType(head));
+        types = null;
+    }
   }
   final invocation = _InvocationMirror._withType(
     internal.Symbol.unvalidated(name),

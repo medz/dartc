@@ -19,6 +19,17 @@ final class _ClosureTable(
   final entries = <HirClass, HirFunction>{};
 }
 
+final class _IndexColumn(final HirElement element, final HirConstObject data) {
+  HirValue load(FunctionBuilder builder, HirValue array, HirValue index) {
+    final offset = element.size == 1
+        ? index
+        : builder.add(
+            HirIntBinary(.multiply, index, builder.add(HirConst(element.size))),
+          );
+    return builder.add(HirLoadElement(element, array, offset));
+  }
+}
+
 /// Makes the functions that tell the runtime about the program's types.
 final class TypeFunctions(
   final ProgramScope _scope,
@@ -32,8 +43,11 @@ final class TypeFunctions(
   final _named = <String, HirFunction>{};
   var _typedClasses = 0, _typedClosures = 0;
 
-  /// The immutable arrays indexed by the class number of an interface type.
+  /// The immutable arrays of class names and supertype argument descriptors.
   HirClass? tableClass;
+
+  /// The immutable integer columns of the supertype table.
+  HirClass? supertypeIndexClass;
 
   /// What tells something about functions that are values.
   late final _ofFunctions = [
@@ -86,7 +100,12 @@ final class TypeFunctions(
         .reference,
         false,
       ),
-      'superTypesOf' => HirFunction(name, const [.integer], .reference, false),
+      'findSupertype' => HirFunction(
+        name,
+        const [.integer, .integer],
+        .integer,
+        false,
+      ),
       'afterCollection' ||
       'beforeEnd' => HirFunction(name, const [], null, false),
       'functionNumber' ||
@@ -242,12 +261,8 @@ final class TypeFunctions(
       }
     }
     final classes = _types.classes;
-    if (_named['superTypesOf'] case final function?) {
-      // Discovering a supertype can append another class to the same list.
-      _lookup(function, [
-        for (var i = 0; i < classes.length; i++)
-          _types.supertypesOf(classes[i]),
-      ]);
+    if (_named['findSupertype'] case final function?) {
+      _supertypes(function, classes);
     }
     if (_named['className'] case final function?) {
       _lookup(function, [
@@ -256,25 +271,131 @@ final class TypeFunctions(
     }
   }
 
+  void _supertypes(HirFunction search, List<InterfaceElement> classes) {
+    final rows = <SupertypeRow, int>{};
+    int indexOf(SupertypeRow row) =>
+        rows.putIfAbsent(row, () => rows.length + 1);
+    final heads = [
+      // Discovering a supertype can append another class to the same list.
+      for (var i = 0; i < classes.length; i++)
+        _types.supertypeHead(classes[i], indexOf),
+    ];
+    _findSupertype(search, heads, rows.keys);
+    if (_named['supertypeArguments'] case final lookup?) {
+      final pool = <HirConstObject, int>{};
+      final indexes = [
+        0,
+        for (final row in rows.keys)
+          switch (row.arguments) {
+            final object? => pool.putIfAbsent(object, () => pool.length + 1),
+            null => 0,
+          },
+      ];
+      _define(lookup, (builder) {
+        if (pool.isEmpty) {
+          builder.end(HirReturn(builder.add(HirNull())));
+          return;
+        }
+        final column = _supertypeIndex(indexes);
+        final row = builder.inputs.single;
+        final index = column.load(
+          builder,
+          builder.add(HirStatic(column.data)),
+          row,
+        );
+        final arguments = _referenceAt(builder, [null, ...pool.keys], index);
+        builder.end(HirReturn(arguments));
+      });
+    }
+  }
+
+  void _findSupertype(
+    HirFunction function,
+    List<int> heads,
+    Iterable<SupertypeRow> rows,
+  ) => _define(function, (builder) {
+    final zero = builder.add(HirConst(0));
+    if (rows.isEmpty) {
+      builder.end(HirReturn(zero));
+      return;
+    }
+    final [owner, wanted] = builder.inputs;
+    final headColumn = _supertypeIndex(heads);
+    final numberColumn = _supertypeIndex([
+      0,
+      for (final row in rows) row.number,
+    ]);
+    final tailColumn = _supertypeIndex([0, for (final row in rows) row.tail]);
+    final head = headColumn.load(
+      builder,
+      builder.add(HirStatic(headColumn.data)),
+      owner,
+    );
+    final numbers = builder.add(HirStatic(numberColumn.data));
+    final tails = builder.add(HirStatic(tailColumn.data));
+    final loop = builder.continuation(const [.integer]);
+    builder.jump(loop, head);
+    final row = builder.enter(loop)!;
+    builder.branch(
+      builder.add(HirCompare(.equal, row, zero)),
+      () => builder.end(HirReturn(zero)),
+      () {
+        final number = numberColumn.load(builder, numbers, row);
+        builder.branch(
+          builder.add(HirCompare(.equal, number, wanted)),
+          () => builder.end(HirReturn(row)),
+          () => builder.jump(loop, tailColumn.load(builder, tails, row)),
+        );
+      },
+    );
+  });
+
+  _IndexColumn _supertypeIndex(List<int> values) {
+    final class_ = supertypeIndexClass ??= HirClass(
+      'supertype indexes',
+      null,
+      const [],
+      .bytes,
+    );
+    final bits = values.reduce((a, b) => a > b ? a : b).bitLength;
+    final element = switch (bits) {
+      <= 8 => HirElement.uint8,
+      <= 16 => HirElement.uint16,
+      <= 32 => HirElement.uint32,
+      _ => HirElement.int64,
+    };
+    final bytes = [
+      for (final value in values)
+        for (var shift = 0; shift < element.size * 8; shift += 8)
+          (value >>> shift) & 255,
+    ];
+    return _IndexColumn(element, HirConstObject(class_, const {}, bytes));
+  }
+
+  HirValue _referenceAt(
+    FunctionBuilder builder,
+    List<HirConstObject?> entries,
+    HirValue index,
+  ) {
+    final target = tableClass ??= HirClass(
+      'type metadata',
+      null,
+      const [],
+      .references,
+    );
+    final table = builder.add(
+      HirStatic(HirConstObject(target, const {}, entries)),
+    );
+    return builder.add(HirLoadElement(.reference, table, index));
+  }
+
   void _lookup(HirFunction function, List<HirConstObject?> entries) =>
       _define(function, (builder) {
-        final HirInstruction value;
-        if (entries.length < 2) {
-          final entry = entries.firstOrNull;
-          value = entry == null ? HirNull() : HirStatic(entry);
-        } else {
-          final target = tableClass ??= HirClass(
-            'type metadata',
-            null,
-            const [],
-            .references,
-          );
-          final table = builder.add(
-            HirStatic(HirConstObject(target, const {}, entries)),
-          );
-          value = HirLoadElement(.reference, table, builder.inputs.single);
-        }
-        builder.end(HirReturn(builder.add(value)));
+        final entry = entries.firstOrNull;
+        final value = entries.length < 2
+            ? builder.add(entry == null ? HirNull() : HirStatic(entry))
+            : _referenceAt(builder, entries, builder.inputs.single);
+        builder.end(HirReturn(value));
       });
 
   /// What [class_] is called, as those that implement a class of the SDK are

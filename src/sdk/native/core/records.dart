@@ -24,11 +24,11 @@ final class _Record {
 
 /// The type of [record].
 RuntimeType _recordType(_Record record) {
-  TypeList? fields;
+  TypeArguments? fields;
   for (var i = lengthOf(record) - 1; i >= 0; i--) {
     final value = loadReference(record, i);
     final type = value == null ? const BasicType(nullKind) : typeOf(value);
-    fields = TypeList(type, fields);
+    fields = fields == null ? type : TypeList(type, fields);
   }
   return RecordType(fields, record._names!);
 }
@@ -52,7 +52,6 @@ int _recordIndex(_Record record, String name) {
   return -1;
 }
 
-Object? _recordField(_Record record, int index) =>
-    loadReference(record, index);
+Object? _recordField(_Record record, int index) => loadReference(record, index);
 
 Never _throwNoMatch() => throw StateError('Pattern matching error');

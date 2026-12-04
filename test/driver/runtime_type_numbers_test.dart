@@ -44,4 +44,30 @@ void show<T>(List<Object> objects) {
     },
     skip: skipExecution,
   );
+
+  test(
+    'wide supertype rows distinguish a hit without arguments from a miss',
+    () async {
+      const count = 260;
+      final source = StringBuffer('''
+class Box<T> {}
+abstract interface class Missing {}
+''');
+      for (var i = 0; i < count; i++) {
+        source.writeln('abstract interface class Marker$i {}');
+        source.writeln('class Leaf$i implements Marker$i {}');
+      }
+      source.writeln('void main() { final values = <Object>[');
+      for (var i = 0; i < count; i++) {
+        source.writeln('Box<Leaf$i>(),');
+      }
+      source.writeln(']; var matches = 0;');
+      for (var i = 0; i < count; i++) {
+        source.writeln('if (values[$i] is Box<Marker$i>) matches++;');
+      }
+      source.writeln('print(matches); print(values.last is Box<Missing>); }');
+      await compareGenerated(source.toString());
+    },
+    skip: skipExecution,
+  );
 }

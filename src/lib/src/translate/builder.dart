@@ -158,11 +158,16 @@ final class FunctionBuilder(
 
   /// The lists that tell the type parameters of function types, which belong to
   /// nothing, and their places there.
-  final typePlaces = <TypeParameterElement, (HirValue, int)>{};
+  final typePlaces =
+      <TypeParameterElement, ({HirValue arguments, int index, int arity})>{};
 
   void bindParameters(List<TypeParameterElement> parameters, HirValue list) {
     for (final (i, parameter) in parameters.indexed) {
-      typePlaces[parameter] = (list, i);
+      typePlaces[parameter] = (
+        arguments: list,
+        index: i,
+        arity: parameters.length,
+      );
     }
   }
 

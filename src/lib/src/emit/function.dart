@@ -422,15 +422,29 @@ final class FunctionEmitter(
     final Branch(:ifTrue, :ifFalse) = branch;
     final comparison = _selection.comparisonOf(branch);
     final operands = _operands(_selection.endInputsOf(branch));
-    void jump(CodeLabel label, {required bool holds}) => comparison == null
-        ? _machine.jumpIfZero(operands.single, label, isZero: !holds)
-        : _machine.jumpIf(
-            comparison,
-            operands,
-            label,
-            holds: holds,
-            immediate: _selection.immediateOf(comparison),
-          );
+    final immediate = comparison == null
+        ? null
+        : _selection.immediateOf(comparison);
+    void jump(CodeLabel label, {required bool holds}) {
+      if (comparison == null ||
+          immediate == 0 &&
+              (comparison.relation == .eq || comparison.relation == .ne)) {
+        _machine.jumpIfZero(
+          operands.single,
+          label,
+          isZero: holds == (comparison?.relation == .eq),
+        );
+      } else {
+        _machine.jumpIf(
+          comparison,
+          operands,
+          label,
+          holds: holds,
+          immediate: immediate,
+        );
+      }
+    }
+
     final trueMoves = _movesFor(ifTrue), falseMoves = _movesFor(ifFalse);
     final canJumpIfTrue = trueMoves.isEmpty,
         canJumpIfFalse = falseMoves.isEmpty;
