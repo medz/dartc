@@ -233,9 +233,6 @@ abstract interface class ProgramScope() {
   /// The function called [name] in the runtime.
   HirFunction runtime(String name);
 
-  /// The stack trace of what is thrown.
-  HirInstruction get trace;
-
   /// Whether objects are of [class_].
   HirTypeTest testOf(InterfaceElement class_);
 

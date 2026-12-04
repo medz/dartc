@@ -13,7 +13,7 @@ final class RuntimeLinks(
   final ConstantTable _constants,
 ) {
   final _exhaustions = <String, HirFunction>{};
-  HirConstObject? _trace;
+  HirConstObject? _emptyTrace;
 
   /// Functions made here.
   Iterable<HirFunction> get functions => _exhaustions.values;
@@ -95,15 +95,15 @@ final class RuntimeLinks(
         }),
       ),
     );
-    block.end(HirThrow(object, block.add(trace)));
+    block.end(HirThrow(object, block.add(_trace)));
     return HirFunction('throw $name', const [], null, false)..define([block]);
   }();
 
   /// The stack trace of what is thrown, which is empty yet.
-  HirInstruction get trace {
+  HirInstruction get _trace {
     final class_ = _createdClass(_core.getClass('_StringStackTrace')!);
     return HirStatic(
-      _trace ??= HirConstObject(class_, {
+      _emptyTrace ??= HirConstObject(class_, {
         class_.fields.single: _constants.text(''),
       }),
     );

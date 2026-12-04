@@ -469,9 +469,6 @@ final class ProgramTranslator(
   HirConstObject boxOf(Object value) => constants.box(value);
 
   @override
-  HirInstruction get trace => _links.trace;
-
-  @override
   HirTypeTest get errorTest => _tests.extendsOf(core.getClass('Error')!);
 
   @override

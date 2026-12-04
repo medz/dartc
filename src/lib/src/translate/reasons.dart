@@ -23,9 +23,6 @@ final class Reasons() {
   final _owners = <HirFunction, Element>{};
   final _locals = <HirFunction>{};
 
-  /// Why [function] is part of the program, if it is.
-  Reason? of(HirFunction function) => _reasons[function];
-
   /// The reasons from [function] back to where the program starts.
   List<(HirFunction, Reason)> chainTo(HirFunction function) {
     final chain = <(HirFunction, Reason)>[];
