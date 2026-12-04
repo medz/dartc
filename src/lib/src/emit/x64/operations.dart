@@ -51,7 +51,7 @@ abstract class X64Operations(@override final X64Assembler assembler)
         _negate(d, operands[0]);
       case FloatUnary(op: .sqrt):
         assembler.floatBinary(.sqrt, d, operands[0]);
-      case Compare(left: LirValue(type: .i64), :final relation)
+      case Compare(left: LirValue(type: .i64 || .ref), :final relation)
           when immediate != null:
         assembler
           ..binaryImmediate(.cmp, operands.single, immediate)
