@@ -168,7 +168,7 @@ final class Allocation(
     _scan();
   }
 
-  /// Visits intervals by start, evicting the one that ends last.
+  /// Visits intervals by start, evicting the one that saves least.
   void _scan() {
     final intervals = liveness.intervals.values.toList()
       ..sort((a, b) => a.start.compareTo(b.start));
@@ -231,7 +231,7 @@ final class Allocation(
       final (:one, :many) = active[number]?.conflict(current) ?? none;
       if (many) continue;
       if (one == null) return number;
-      if (one.end <= (victim?.end ?? current.end)) continue;
+      if (one.density >= (victim ?? current).density) continue;
       victim = one;
       register = number;
     }

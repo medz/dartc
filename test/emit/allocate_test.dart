@@ -116,17 +116,18 @@ void main() {
     expect(allocation.locations[longest], const OnStack(.spill, 0));
   });
 
-  test('a newcomer needed last is spilled itself', () {
+  test('a newcomer used least for its length is spilled itself', () {
     late LirValue newest;
     final made = function('f', [.i64], .i64, (block, p) {
       final values = [
-        p[0],
-        for (var i = 0; i < 22; i++) block.add(ConstInt(_large + i)),
+        for (var i = 0; i < 23; i++) block.add(ConstInt(_large + i)),
       ];
       newest = block.add(ConstInt(_large + 99));
       LirValue sum = values.first;
       for (final value in values.skip(1)) {
-        sum = block.add(IntBinary(.add, sum, value));
+        // Each value is written once and read twice, the newest only once.
+        final square = block.add(IntBinary(.mul, value, value));
+        sum = block.add(IntBinary(.add, sum, square));
       }
       return block.add(IntBinary(.add, sum, newest));
     });

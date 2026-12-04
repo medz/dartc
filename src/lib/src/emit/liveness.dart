@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:dartc_compiler/graph.dart';
 import 'package:dartc_compiler/lir.dart';
 
@@ -15,6 +17,12 @@ final class Interval(final LirValue value, final int start) {
 
   /// Whether the value is used after a throw is caught.
   bool crossesThrow = false;
+
+  /// How often the value is used, uses in loops counting more.
+  int weight = 0;
+
+  /// What keeping the value in a register saves for each position it holds.
+  double get density => weight / (end - start + 1);
 
   /// Extends the range to [position], which is never before the current end.
   void extend(int position, int block) {
@@ -77,6 +85,7 @@ final class Interval(final LirValue value, final int start) {
 /// Block parameters are written at their block's first position.
 final class Liveness(final LirFunction function, final Selection selection) {
   final List<LirBlock> order = _orderOf(function);
+  late final Map<LirBlock, int> _depths = _depthsOf(function);
 
   /// The values that should be where a value is.
   final related = <LirValue, List<LirValue>>{};
@@ -242,17 +251,44 @@ final class Liveness(final LirFunction function, final Selection selection) {
     }
   }
 
-  int _blockNumber = 0;
+  /// How many loops each block is in. A loop runs from the target of an edge
+  /// back in reverse postorder to its source.
+  static Map<LirBlock, int> _depthsOf(LirFunction function) {
+    final all = reversePostorder(
+      function.entry,
+      (block) => block.terminator!.edges.map((edge) => edge.target),
+    );
+    final numbers = {for (final (i, block) in all.indexed) block: i};
+    final changes = List.filled(all.length + 1, 0);
+    for (final (i, block) in all.indexed) {
+      for (final edge in block.terminator!.edges) {
+        final target = numbers[edge.target]!;
+        if (target > i) continue;
+        changes[target]++;
+        changes[i + 1]--;
+      }
+    }
+    var depth = 0;
+    return {for (final (i, block) in all.indexed) block: depth += changes[i]};
+  }
 
-  void _include(LirValue value, int position) => (intervals[value] ??= Interval(
-    value,
-    position,
-  )).extend(position, _blockNumber);
+  int _blockNumber = 0;
+  int _useWeight = 1;
+
+  Interval _include(LirValue value, int position) =>
+      (intervals[value] ??= Interval(value, position))
+        ..extend(position, _blockNumber);
+
+  /// Includes [value] where an instruction reads or writes it.
+  void _use(LirValue value, int position) =>
+      _include(value, position).weight += _useWeight;
 
   void _buildIntervals() {
     var position = 0;
     for (final (number, block) in order.indexed) {
       _blockNumber = number;
+      // Each loop around a use makes it count eight times as much.
+      _useWeight = 1 << 3 * min(_depths[block]!, 6);
       for (final value in [..._liveIn[block]!, ...block.parameters]) {
         _include(value, position);
       }
@@ -260,18 +296,21 @@ final class Liveness(final LirFunction function, final Selection selection) {
         position += 2;
         if (selection.isFolded(instruction)) continue;
         for (final input in _inputsOf(instruction)) {
-          _include(input, position);
+          _use(input, position);
         }
-        if (instruction.type != null) _include(instruction, position + 1);
+        if (instruction.type != null) _use(instruction, position + 1);
       }
       position += 2;
       if (_endCall(block) case final call?) {
         for (final input in _inputsOf(call)) {
-          _include(input, position);
+          _use(input, position);
         }
         position += 2;
       }
-      for (final value in [..._endUses(block), ..._liveOut(block)]) {
+      for (final value in _endUses(block)) {
+        _use(value, position);
+      }
+      for (final value in _liveOut(block)) {
         _include(value, position);
       }
       position += 2;
