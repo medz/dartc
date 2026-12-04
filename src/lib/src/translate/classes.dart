@@ -280,7 +280,7 @@ final class ClassTable(final Declarations _declarations) {
       type,
       isFinal: element.isFinal && !element.isLate,
       isWeak: _declarations.pragmaOf(element, 'dartc:weak') != null,
-      hasKnownStores: type == .reference && !element.library.isInSdk,
+      hasKnownStores: type == .reference,
     );
     final isSet = element.isLate ? HirField('$name is set', .boolean) : null;
     _fields[(level, element)] = (value: value, isSet: isSet);
