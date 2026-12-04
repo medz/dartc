@@ -204,6 +204,9 @@ LirInstruction _addressed(
   };
 }
 
+/// The operations whose operands can change places and be grouped anyhow.
+const _associative = {IntOp.add, IntOp.mul, IntOp.and, IntOp.or, IntOp.xor};
+
 /// [instruction] with constant operands folded, adding to [result] what it
 /// needs.
 LirInstruction _constant(
@@ -221,6 +224,10 @@ LirInstruction _constant(
       } on LirFault {
         return instruction;
       }
+    // Constants go on the right, where instructions can have them.
+    case IntBinary(:final op, left: final ConstInt left, :final right)
+        when right is! ConstInt && _associative.contains(op):
+      return _constant(IntBinary(op, right, left), result);
     // Two constants of the same operation in a row are one.
     case IntBinary(
           :final op,
@@ -231,8 +238,7 @@ LirInstruction _constant(
           ),
           right: ConstInt(value: final b),
         )
-        when inner == op &&
-            (op == .add || op == .mul || op == .and || op == .or || op == .xor):
+        when inner == op && _associative.contains(op):
       final both = ConstInt(evaluateInt(op, a, b));
       result.add(both);
       return IntBinary(op, left, both);
