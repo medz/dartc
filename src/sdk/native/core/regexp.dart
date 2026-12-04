@@ -41,7 +41,7 @@ class _RegExp {
       pattern,
       multiLine,
       !caseSensitive,
-      unicode,
+      unicode ? _unicodeRegExpProperties : null,
       dotAll,
     );
     final matcher = parser.parse();

@@ -6,25 +6,34 @@ typedef _Incoming = (HirFunction, HirCalling);
 typedef _Query = (Object, HirFunction?);
 typedef _Allocation = (HirBlock, int);
 
-final class _Pending(final Object key, final Iterator<_Query> inputs) {
-  HirConstObject? value;
-  Object? child;
+final class _Pending(final _Query key, final Iterator<_Query> inputs) {
+  Object? value;
+  _Query? child;
 }
 
-/// Proves known String calls without propagating every value in the program.
-Map<HirVirtualCall, Object> foldStrings(
+typedef LiteralFacts = ({
+  Map<HirVirtualCall, Object> calls,
+  Map<HirFunction, Map<HirParameter, bool>> booleans,
+});
+
+/// Proves literal inputs where they can simplify calls or branches.
+LiteralFacts proveLiterals(
   HirModule module,
   Iterable<HirFunction> additionalRoots,
-) => !module.hasStringOperations
-    ? const {}
-    : _LiteralProof(module, additionalRoots).fold();
+) {
+  final proof = _LiteralProof(module, additionalRoots);
+  return (
+    calls: module.hasStringOperations ? proof.foldStrings() : const {},
+    booleans: proof.entryBooleans(),
+  );
+}
 
 final class _LiteralProof(
   final HirModule module,
   final Iterable<HirFunction> _additionalRoots,
 ) {
   final _folded = <HirVirtualCall, Object>{};
-  final _facts = <Object, HirConstObject?>{};
+  final _facts = <_Query, Object?>{};
   final _incoming = <HirFunction, List<_Incoming>>{};
   final _ambiguous = <HirFunction>{};
   final _ambiguousCalls = <(HirSelector, HirTypeTest?)>{};
@@ -54,7 +63,7 @@ final class _LiteralProof(
     (unit) => unit < 0x80 && (unit < 0x41 || unit > 0x5A),
   );
 
-  Map<HirVirtualCall, Object> fold() {
+  Map<HirVirtualCall, Object> foldStrings() {
     for (final (owner, call, work) in _candidates()) {
       final found = _literal(call.receiver);
       if (work == HirStringOperation.lowerCase) {
@@ -71,6 +80,27 @@ final class _LiteralProof(
       if (text != null) _folded[call] = text.endsWith(suffix);
     }
     return _folded;
+  }
+
+  /// Finds known entry parameters that a function branches on.
+  Map<HirFunction, Map<HirParameter, bool>> entryBooleans() {
+    final found = <HirFunction, Map<HirParameter, bool>>{};
+    for (final function in module.functions) {
+      if (!function.parameters.contains(HirType.boolean) ||
+          _entries.contains(function)) {
+        continue;
+      }
+      final parameters = function.entry.parameters;
+      for (final block in function.blocks) {
+        if (block.terminator case HirBranch(condition: final HirParameter value)
+            when parameters.contains(value)) {
+          if (_prove((value, function)) case final bool literal) {
+            (found[function] ??= {})[value] = literal;
+          }
+        }
+      }
+    }
+    return found;
   }
 
   /// Visits calls still present after translation has split coroutines.
@@ -92,10 +122,11 @@ final class _LiteralProof(
     }
   }
 
-  static String? _text(HirConstObject? object) {
-    final bytes = object?.elements?.cast<int>();
+  static String? _text(Object? value) {
+    if (value is! HirConstObject) return null;
+    final bytes = value.elements?.cast<int>();
     if (bytes == null) return null;
-    return switch (object!.target.stringEncoding) {
+    return switch (value.target.stringEncoding) {
       .latin1 => String.fromCharCodes(bytes),
       .utf16 => String.fromCharCodes([
         for (var i = 0; i < bytes.length; i += 2) bytes[i] | bytes[i + 1] << 8,
@@ -151,16 +182,18 @@ final class _LiteralProof(
   }
 
   /// A pending dependency is unknown if encountered again before it finishes.
-  HirConstObject? _prove(_Query query) {
+  Object? _prove(_Query query) {
     final pending = <_Pending>[];
     void visit(_Query input) {
-      final (key, _) = input;
-      if (_facts.containsKey(key)) return;
-      if (key case HirStatic(:final object)) {
-        _facts[key] = object;
+      final (subject, _) = input;
+      if (_facts.containsKey(input)) return;
+      if (subject case HirStatic(:final object)) {
+        _facts[input] = object;
+      } else if (subject case HirConst(value: final bool value)) {
+        _facts[input] = value;
       } else {
-        _facts[key] = null;
-        pending.add(_Pending(key, _sources(input).iterator));
+        _facts[input] = null;
+        pending.add(_Pending(input, _sources(input).iterator));
       }
     }
 
@@ -178,16 +211,16 @@ final class _LiteralProof(
       }
       if (frame.inputs.moveNext()) {
         final input = frame.inputs.current;
-        frame.child = input.$1;
+        frame.child = input;
         visit(input);
       } else {
         if (frame.value case final value?) {
-          _facts[frame.key] = _finish(frame.key, value);
+          _facts[frame.key] = _finish(frame.key.$1, value);
         }
         pending.removeLast();
       }
     }
-    return _facts[query.$1];
+    return _facts[query];
   }
 
   Iterable<_Query> _sources(_Query query) {
@@ -211,9 +244,13 @@ final class _LiteralProof(
     };
   }
 
-  HirConstObject? _finish(Object key, HirConstObject value) {
-    if (key is HirField && !_agreesWithInstances(key, value)) return null;
+  Object? _finish(Object key, Object value) {
+    if (key is HirField &&
+        (value is! HirConstObject || !_agreesWithInstances(key, value))) {
+      return null;
+    }
     if (key case HirVirtualCall(stringOperation: .lowerCase)) {
+      if (value is! HirConstObject) return null;
       final text = _text(value);
       if (text == null || !_lowerIdentity(text)) return null;
       _folded[key] = value;

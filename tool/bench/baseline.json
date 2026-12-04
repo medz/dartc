@@ -16,18 +16,18 @@
     "memory": 179863552
   },
   "dartc": {
-    "ratio": 1.877,
-    "low": 1.8716,
-    "high": 1.8854,
-    "bytes": 20488521,
-    "compiling": 25714,
-    "memory": 1563312128
+    "ratio": 1.875,
+    "low": 1.852,
+    "high": 1.8821,
+    "bytes": 20422857,
+    "compiling": 25658,
+    "memory": 1546960896
   },
   "dartc-self": {
-    "ratio": 2.55,
-    "bytes": 20488521,
-    "compiling": 25714,
-    "memory": 1563312128
+    "ratio": 2.542,
+    "bytes": 20422857,
+    "compiling": 25658,
+    "memory": 1546960896
   },
   "encoding": {
     "ratio": 1.527,
@@ -118,12 +118,12 @@
     "memory": 177356800
   },
   "texts": {
-    "ratio": 2.133,
-    "low": 2.1197,
-    "high": 2.1385,
-    "bytes": 574967,
-    "compiling": 973,
-    "memory": 194510848
+    "ratio": 2.086,
+    "low": 2.0582,
+    "high": 2.0946,
+    "bytes": 476455,
+    "compiling": 999,
+    "memory": 193314816
   },
   "trees": {
     "ratio": 1.649,

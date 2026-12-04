@@ -29,9 +29,9 @@ HirModule optimizeProgram(
     decidesTypes: enabled.contains(Optimization.decideTypes),
     exposesFields: enabled.contains(Optimization.scalarReplace),
   );
-  final literals = enabled.contains(Optimization.devirtualize)
-      ? foldStrings(module, additionalRoots)
-      : const <HirVirtualCall, Object>{};
+  final literals = calls.devirtualizes
+      ? proveLiterals(module, additionalRoots)
+      : null;
   for (var round = 0; round < _rounds; round++) {
     final receivers = round > 0 && calls.devirtualizes
         ? receiverClasses(module)
@@ -44,7 +44,8 @@ HirModule optimizeProgram(
           module,
           calls,
           receivers[function],
-          round == 0 ? literals : const {},
+          round == 0 ? literals?.calls ?? const {} : const {},
+          round == 0 ? literals?.booleans[function] ?? const {} : const {},
         ).first,
       );
       function.redefine(

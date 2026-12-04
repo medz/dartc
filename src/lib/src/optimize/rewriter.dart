@@ -58,12 +58,22 @@ List<HirBlock> rewrite(
   CallPolicy policy,
   HirClass? receiver, [
   Map<HirVirtualCall, Object> literalCalls = const {},
+  Map<HirParameter, bool> entryBooleans = const {},
 ]) {
   final emitter = Emitter(module, literalCalls);
   final entry = emitter.newBlock(function.parameters);
   final scope = Scope();
   if (receiver != null) scope.setClasses(entry.parameters.first, {receiver});
   emitter.place = (block: entry, scope: scope, memory: Memory());
+  final arguments = entryBooleans.isEmpty
+      ? entry.parameters
+      : [
+          for (final (index, parameter) in function.entry.parameters.indexed)
+            if (entryBooleans[parameter] case final value?)
+              emitter.add(HirConst(value))
+            else
+              entry.parameters[index],
+        ];
   _BodyCopy(
     function,
     emitter,
@@ -71,7 +81,7 @@ List<HirBlock> rewrite(
     around: [function],
     handler: null,
     onReturn: (value) => emitter.end(HirReturn(value)),
-  ).copy(entry.parameters);
+  ).copy(arguments);
   return emitter.blocks;
 }
 

@@ -156,38 +156,68 @@ void _eachFold(
   }
 }
 
-/// The characters that the property [text] holds for, if there is such a one.
-List<int>? _propertyRanges(String text) {
-  final equals = text.indexOf('=');
-  if (equals < 0) {
-    return _categoryRanges(text) ??
-        _namedRanges(text, _propertyNames, _propertySets);
-  }
-  final value = text.substring(equals + 1);
-  switch (text.substring(0, equals)) {
-    case 'General_Category' || 'gc':
-      return _categoryRanges(value);
-    case 'Script' || 'sc':
-      return _namedRanges(value, _scriptNames, _scriptSets);
-    case 'Script_Extensions' || 'scx':
-      final index = _indexOfName(value, _scriptNames);
-      if (index < 0) return null;
-      final more = _scriptExtensionSets[index];
-      return _rangesIn(more.isEmpty ? _scriptSets[index] : more);
-  }
-  return null;
-}
+const _unicodeRegExpProperties = _RegExpProperties(
+  _categoryGroups,
+  _categoryNames,
+  _categorySets,
+  _propertyNames,
+  _propertySets,
+  _scriptNames,
+  _scriptSets,
+  _scriptExtensionSets,
+);
 
-List<int>? _categoryRanges(String name) {
-  for (final group in _categoryGroups) {
-    final equals = group.indexOf('=');
-    if (!_isOneOf(name, group.substring(0, equals))) continue;
-    return _orderedRanges([
-      for (final part in group.substring(equals + 1).split('+'))
-        ...?_namedRanges(part, _categoryNames, _categorySets),
-    ]);
+/// The property data used when parsing a Unicode regular expression.
+final class _RegExpProperties {
+  final List<String> _groups;
+  final List<String> _categoryNames, _categorySets;
+  final List<String> _propertyNames, _propertySets;
+  final List<String> _scriptNames, _scriptSets, _scriptExtensionSets;
+
+  const _RegExpProperties(
+    this._groups,
+    this._categoryNames,
+    this._categorySets,
+    this._propertyNames,
+    this._propertySets,
+    this._scriptNames,
+    this._scriptSets,
+    this._scriptExtensionSets,
+  );
+
+  /// The characters that the property [text] holds for, if there is such a one.
+  List<int>? _rangesFor(String text) {
+    final equals = text.indexOf('=');
+    if (equals < 0) {
+      return _categoryRanges(text) ??
+          _namedRanges(text, _propertyNames, _propertySets);
+    }
+    final value = text.substring(equals + 1);
+    switch (text.substring(0, equals)) {
+      case 'General_Category' || 'gc':
+        return _categoryRanges(value);
+      case 'Script' || 'sc':
+        return _namedRanges(value, _scriptNames, _scriptSets);
+      case 'Script_Extensions' || 'scx':
+        final index = _indexOfName(value, _scriptNames);
+        if (index < 0) return null;
+        final more = _scriptExtensionSets[index];
+        return _rangesIn(more.isEmpty ? _scriptSets[index] : more);
+    }
+    return null;
   }
-  return _namedRanges(name, _categoryNames, _categorySets);
+
+  List<int>? _categoryRanges(String name) {
+    for (final group in _groups) {
+      final equals = group.indexOf('=');
+      if (!_isOneOf(name, group.substring(0, equals))) continue;
+      return _orderedRanges([
+        for (final part in group.substring(equals + 1).split('+'))
+          ...?_namedRanges(part, _categoryNames, _categorySets),
+      ]);
+    }
+    return _namedRanges(name, _categoryNames, _categorySets);
+  }
 }
 
 List<int>? _namedRanges(String name, List<String> names, List<String> sets) {

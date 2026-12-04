@@ -3,7 +3,7 @@
 /// Reads a regular expression.
 final class _RegExpParser {
   final String _source;
-  final bool _isUnicode;
+  final _RegExpProperties? _properties;
   bool _isMultiLine, _isFolded, _isDotAll;
   int _at = 0;
 
@@ -19,7 +19,7 @@ final class _RegExpParser {
     this._source,
     this._isMultiLine,
     this._isFolded,
-    this._isUnicode,
+    this._properties,
     this._isDotAll,
   );
 
@@ -40,6 +40,7 @@ final class _RegExpParser {
 
   Never _fail(String message) => throw FormatException(message, _source);
 
+  bool get _isUnicode => _properties != null;
   bool get _isDone => _at >= _source.length;
   int get _here => _isDone ? -1 : _source.codeUnitAt(_at);
 
@@ -329,8 +330,9 @@ final class _RegExpParser {
     } else if (letter == 115) {
       ranges = _spaces;
     } else {
-      if (!_isUnicode || letter != 112) return null;
-      return _property(isInClass: isInClass);
+      final properties = _properties;
+      if (properties == null || letter != 112) return null;
+      return _property(properties, isInClass: isInClass);
     }
     final isNegated = _here < 97;
     _at++;
@@ -338,13 +340,13 @@ final class _RegExpParser {
   }
 
   /// The ranges of `\p{…}` or `\P{…}`.
-  List<int> _property({required bool isInClass}) {
+  List<int> _property(_RegExpProperties properties, {required bool isInClass}) {
     final isNegated = _here == 80;
     _at++;
     final end = _takes('{') ? _source.indexOf('}', _at) : -1;
     final ranges = end < 0
         ? null
-        : _propertyRanges(_source.substring(_at, end));
+        : properties._rangesFor(_source.substring(_at, end));
     if (ranges == null) {
       const message = 'Invalid property name';
       _fail(isInClass ? '$message in character class' : message);
