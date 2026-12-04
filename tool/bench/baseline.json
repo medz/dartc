@@ -1,27 +1,27 @@
 {
   "bodies": {
-    "ratio": 0.914,
-    "low": 0.9078,
-    "high": 0.9159,
+    "ratio": 0.915,
+    "low": 0.9088,
+    "high": 0.9168,
     "bytes": 131736,
-    "compiling": 565,
-    "memory": 173588480
+    "compiling": 598,
+    "memory": 171048960
   },
   "calls": {
-    "ratio": 0.81,
-    "low": 0.7965,
-    "high": 0.8229,
+    "ratio": 0.796,
+    "low": 0.7936,
+    "high": 0.8129,
     "bytes": 98887,
-    "compiling": 552,
-    "memory": 172933120
+    "compiling": 535,
+    "memory": 172228608
   },
   "dartc": {
-    "ratio": 1.28,
-    "low": 1.2766,
-    "high": 1.2887,
-    "bytes": 15317305,
-    "compiling": 26319,
-    "memory": 1648705536
+    "ratio": 1.279,
+    "low": 1.2681,
+    "high": 1.2861,
+    "bytes": 15251641,
+    "compiling": 26158,
+    "memory": 1638498304
   },
   "dartc-self": {
     "ratio": 1.52,
@@ -30,115 +30,115 @@
     "memory": 1648705536
   },
   "encoding": {
-    "ratio": 0.83,
-    "low": 0.8199,
-    "high": 0.8489,
+    "ratio": 0.851,
+    "low": 0.8062,
+    "high": 0.8625,
     "bytes": 295914,
-    "compiling": 877,
-    "memory": 192020480
+    "compiling": 878,
+    "memory": 192315392
   },
   "external_bytes": {
-    "ratio": 0.476,
-    "low": 0.43,
-    "high": 0.487,
+    "ratio": 0.454,
+    "low": 0.4401,
+    "high": 0.4961,
     "bytes": 164640,
-    "compiling": 733,
-    "memory": 185761792
+    "compiling": 716,
+    "memory": 185909248
   },
   "external_copy": {
-    "ratio": 0.52,
-    "low": 0.5164,
-    "high": 0.5219,
+    "ratio": 0.516,
+    "low": 0.5116,
+    "high": 0.5196,
     "bytes": 148223,
     "compiling": 709,
-    "memory": 185499648
+    "memory": 185171968
   },
   "flips": {
-    "ratio": 0.986,
-    "low": 0.9764,
-    "high": 0.9941,
+    "ratio": 0.992,
+    "low": 0.9792,
+    "high": 0.9984,
     "bytes": 98887,
-    "compiling": 546,
-    "memory": 179257344
+    "compiling": 541,
+    "memory": 178700288
   },
   "maps": {
-    "ratio": 1.048,
-    "low": 1.0305,
-    "high": 1.0635,
+    "ratio": 1.052,
+    "low": 1.0421,
+    "high": 1.0556,
     "bytes": 115302,
-    "compiling": 704,
-    "memory": 178470912
+    "compiling": 703,
+    "memory": 178339840
   },
   "native_port_strings": {
-    "ratio": 0.542,
-    "low": 0.5322,
-    "high": 0.5565,
-    "bytes": 608277,
-    "compiling": 1407,
-    "memory": 235159552
+    "ratio": 0.543,
+    "low": 0.5388,
+    "high": 0.5599,
+    "bytes": 559029,
+    "compiling": 1381,
+    "memory": 237551616
   },
   "norm": {
-    "ratio": 0.951,
-    "low": 0.9483,
-    "high": 0.9548,
+    "ratio": 0.95,
+    "low": 0.9395,
+    "high": 0.9561,
     "bytes": 115318,
-    "compiling": 553,
-    "memory": 173719552
+    "compiling": 555,
+    "memory": 178176000
   },
   "shapes": {
-    "ratio": 0.631,
-    "low": 0.6138,
-    "high": 0.6476,
+    "ratio": 0.623,
+    "low": 0.614,
+    "high": 0.6354,
     "bytes": 98888,
-    "compiling": 553,
-    "memory": 173785088
+    "compiling": 558,
+    "memory": 174161920
   },
   "sieve": {
-    "ratio": 0.859,
-    "low": 0.8527,
-    "high": 0.8689,
+    "ratio": 0.858,
+    "low": 0.8519,
+    "high": 0.8636,
     "bytes": 98887,
-    "compiling": 593,
-    "memory": 174473216
+    "compiling": 607,
+    "memory": 170934272
   },
   "simd": {
-    "ratio": 0.34,
-    "low": 0.3246,
-    "high": 0.3759,
+    "ratio": 0.352,
+    "low": 0.3306,
+    "high": 0.3809,
     "bytes": 115318,
-    "compiling": 597,
-    "memory": 169410560
+    "compiling": 592,
+    "memory": 169607168
   },
   "sorting": {
-    "ratio": 0.926,
-    "low": 0.9172,
-    "high": 0.9278,
+    "ratio": 0.914,
+    "low": 0.9123,
+    "high": 0.9242,
     "bytes": 148153,
     "compiling": 594,
-    "memory": 172589056
+    "memory": 173522944
   },
   "texts": {
-    "ratio": 0.912,
-    "low": 0.9062,
-    "high": 0.9236,
+    "ratio": 0.928,
+    "low": 0.9158,
+    "high": 0.9302,
     "bytes": 361559,
-    "compiling": 953,
-    "memory": 188071936
+    "compiling": 961,
+    "memory": 192102400
   },
   "trees": {
-    "ratio": 1.077,
-    "low": 1.0697,
-    "high": 1.0936,
+    "ratio": 1.078,
+    "low": 1.0643,
+    "high": 1.1168,
     "bytes": 98887,
-    "compiling": 536,
-    "memory": 176537600
+    "compiling": 535,
+    "memory": 172343296
   },
   "waiting": {
-    "ratio": 0.661,
-    "low": 0.6572,
-    "high": 0.6631,
+    "ratio": 0.662,
+    "low": 0.6539,
+    "high": 0.6653,
     "bytes": 295961,
-    "compiling": 877,
-    "memory": 201539584
+    "compiling": 879,
+    "memory": 196608000
   }
 }
