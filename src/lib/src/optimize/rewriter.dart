@@ -4,6 +4,7 @@ import 'package:dartc_compiler/hir.dart';
 import 'cold.dart';
 import 'emitter.dart';
 import 'facts.dart';
+import 'threading.dart';
 
 /// What replaces calls.
 abstract interface class CallPolicy() {
@@ -107,16 +108,59 @@ final class _BodyCopy(
   late final _aliases = findAliases(_dominators.order);
   final _values = <HirValue, HirValue>{};
 
+  /// Blocks that edges go past.
+  late final _decided = decidedBranches(_dominators);
+
+  /// The blocks that edges go past, by the way out after which their
+  /// parameters are used.
+  late final _passed = {
+    for (final MapEntry(key: block, value: (:using, branch: _))
+        in _decided.entries)
+      ?using: block,
+  };
+
   /// How many edges enter each block.
   late final _entering = () {
     final result = <HirBlock, int>{};
     for (final block in _dominators.order) {
-      for (final next in _successors(block)) {
+      if (_decided.containsKey(block)) continue;
+      for (final edge in block.terminator!.edges) {
+        final next = _past(edge).target;
         result[next] = (result[next] ?? 0) + 1;
       }
     }
     return result;
   }();
+
+  /// [edge], or where it goes on past a block that it decides, which gives
+  /// that block's parameters first.
+  HirEdge _past(HirEdge edge) {
+    final passed = edge.target;
+    final (:branch, :using) = _decided[passed] ?? (branch: null, using: null);
+    if (branch == null) return edge;
+    final index = passed.parameters.indexOf(branch.condition as HirParameter);
+    final way = (edge.arguments[index] as HirConst).value == true
+        ? branch.ifTrue
+        : branch.ifFalse;
+    HirValue of(HirValue value) {
+      final index = value is HirParameter
+          ? passed.parameters.indexOf(value)
+          : -1;
+      return index < 0 ? value : edge.arguments[index];
+    }
+
+    return HirEdge(way.target, [
+      if (way.target == using) ...edge.arguments,
+      ...way.arguments.map(of),
+    ]);
+  }
+
+  /// The parameters of [block], after those of a block that edges go past to
+  /// it.
+  List<HirParameter> _parametersOf(HirBlock block) => [
+    ...?_passed[block]?.parameters,
+    ...block.parameters,
+  ];
 
   /// The new blocks of those that several edges enter.
   final _merges = <HirBlock, HirBlock>{};
@@ -169,7 +213,7 @@ final class _BodyCopy(
     final scope = Scope(_ends[above]);
     _emitter.place = (block: merge, scope: scope, memory: Memory());
     var next = 0;
-    for (final parameter in block.parameters) {
+    for (final parameter in _parametersOf(block)) {
       if (_aliases.containsKey(parameter)) continue;
       _values[parameter] = merge.parameters[next++];
     }
@@ -388,21 +432,28 @@ final class _BodyCopy(
 
   /// The new block of [target], which several edges enter.
   HirBlock _mergeOf(HirBlock target) => _merges[target] ??= _emitter.newBlock([
-    for (final parameter in target.parameters)
+    for (final parameter in _parametersOf(target))
       if (!_aliases.containsKey(parameter)) parameter.type,
   ]);
 
   List<HirValue> _mergeArguments(HirBlock target, List<HirValue> arguments) => [
-    for (final (i, parameter) in target.parameters.indexed)
+    for (final (i, parameter) in _parametersOf(target).indexed)
       if (!_aliases.containsKey(parameter)) arguments[i],
   ];
 
   bool _hasOneEntry(HirBlock block) => _entering[block] == 1;
 
   void _bind(HirBlock target, Iterable<HirValue> arguments) {
+    final parameters = _parametersOf(target);
     for (final (i, argument) in arguments.indexed) {
-      _values[target.parameters[i]] = argument;
+      _values[parameters[i]] = argument;
     }
+  }
+
+  /// Goes on along [edge] from here.
+  void _jump(HirEdge edge) {
+    final past = _past(edge);
+    _goTo(past.target, past.arguments.map(_of).toList());
   }
 
   /// Goes on at [target] from here.
@@ -417,10 +468,10 @@ final class _BodyCopy(
     _emitter.end(HirJump(HirEdge(merge, _mergeArguments(target, arguments))));
   }
 
-  /// The edge to where code goes on for [edge], which is one of several of the
+  /// The edge to where code goes on for [given], which is one of several of the
   /// block that ends here.
-  HirEdge _edge(HirEdge edge, {HirValue? condition, bool holds = true}) {
-    final target = edge.target;
+  HirEdge _edge(HirEdge given, {HirValue? condition, bool holds = true}) {
+    final edge = _past(given), target = edge.target;
     final arguments = edge.arguments.map(_of).toList();
     if (!_hasOneEntry(target)) {
       return HirEdge(_mergeOf(target), _mergeArguments(target, arguments));
@@ -465,7 +516,7 @@ final class _BodyCopy(
   void _terminate(HirTerminator end) {
     switch (end) {
       case HirJump(:final edge):
-        _goTo(edge.target, edge.arguments.map(_of).toList());
+        _jump(edge);
       case HirBranch():
         _branch(end);
       case HirReturn(:final value):
@@ -509,8 +560,7 @@ final class _BodyCopy(
     final HirBranch(:condition, :ifTrue, :ifFalse) = branch;
     final value = _of(condition);
     if (value is HirConst) {
-      final edge = value.value == true ? ifTrue : ifFalse;
-      _goTo(edge.target, edge.arguments.map(_of).toList());
+      _jump(value.value == true ? ifTrue : ifFalse);
       return;
     }
     _emitter.end(

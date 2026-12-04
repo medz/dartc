@@ -28,6 +28,13 @@ HirModule optimizeProgram(
     decidesTypes: enabled.contains(Optimization.decideTypes),
     exposesFields: enabled.contains(Optimization.scalarReplace),
   );
+  final local = Calls(
+    module,
+    devirtualizes: false,
+    inlinesSmall: false,
+    exposesFields: false,
+    decidesTypes: calls.decidesTypes,
+  );
   final literals = calls.devirtualizes ? proveLiterals(module) : null;
   for (var round = 0; round < _rounds; round++) {
     final receivers = round > 0 && calls.devirtualizes
@@ -45,11 +52,20 @@ HirModule optimizeProgram(
           round == 0 ? literals?.booleans[function] ?? const {} : const {},
         ).first,
       );
-      function.redefine(
-        enabled.contains(Optimization.scalarReplace)
-            ? replaceLocalObjects(blocks)
-            : blocks,
-      );
+      final replaced = enabled.contains(Optimization.scalarReplace)
+          ? replaceLocalObjects(blocks)
+          : blocks;
+      function.redefine(replaced);
+      // What fields of objects that are gone held is known now, and nothing
+      // after the last round would use it.
+      if (round == _rounds - 1 && !identical(replaced, blocks)) {
+        threadJumps(function.blocks);
+        function.redefine(
+          removeDead(
+            rewrite(function, module, local, receivers[function]).first,
+          ),
+        );
+      }
       calls.changed(function);
     }
   }

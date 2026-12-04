@@ -115,6 +115,35 @@ void main() {
     expect(text, isNot(contains('(v')));
   });
 
+  test('joins that give values with known branches are gone', () {
+    final get = _function('input', const [], .boolean, (block, _) {
+      final value = block.add(HirMachine(.steadyTime, const []));
+      final zero = block.add(HirConst(-1));
+      return block.add(HirCompare(.greater, value, zero));
+    });
+    final entry = HirBlock(), left = HirBlock(), right = HirBlock();
+    final join = HirBlock(const [.boolean, .integer]);
+    final yes = HirBlock(), no = HirBlock();
+    final condition = entry.add(HirCall(get, const []));
+    entry.end(HirBranch(condition, HirEdge(left), HirEdge(right)));
+    left.end(
+      HirJump(HirEdge(join, [left.add(HirConst(true)), left.add(HirConst(7))])),
+    );
+    right.end(
+      HirJump(
+        HirEdge(join, [right.add(HirConst(false)), right.add(HirConst(8))]),
+      ),
+    );
+    final [decided, given] = join.parameters;
+    join.end(HirBranch(decided, HirEdge(yes), HirEdge(no)));
+    yes.end(HirExit(given));
+    no.end(HirExit(no.add(HirConst(2))));
+    final main = HirFunction('main', const [])
+      ..define([entry, left, right, join, yes, no]);
+    final text = _main(_optimized(_module(main, others: [get]), 7));
+    expect('branch'.allMatches(text), hasLength(1));
+  });
+
   group('calls stay', () {
     HirModule calling(HirFunction callee, {required bool taken}) {
       final entry = HirBlock(), call = HirBlock(), done = HirBlock();

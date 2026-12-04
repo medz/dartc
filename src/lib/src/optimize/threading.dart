@@ -1,3 +1,4 @@
+import 'package:dartc_compiler/graph.dart';
 import 'package:dartc_compiler/hir.dart';
 
 /// Lets jumps in [blocks] go past blocks that only branch, where it is known
@@ -62,4 +63,70 @@ HirEdge _thread(HirEdge edge, bool Function(HirBlock block) canPass) {
     current = HirEdge(next.target, next.arguments.map(of).toList());
   }
   return current;
+}
+
+/// A block that edges go past: how it branches, and the way out after which
+/// its parameters are used, if they are.
+typedef Decided = ({HirBranch branch, HirBlock? using});
+
+/// The blocks among those of [dominators] that only branch on a parameter that
+/// every edge into them gives as a constant, so that each edge can go on past
+/// them.
+///
+/// Each way out is the only edge into its block, and only blocks after one of
+/// those use the parameters, so that the parameters can be given to it alone.
+Map<HirBlock, Decided> decidedBranches(Dominators<HirBlock> dominators) {
+  final order = dominators.order;
+  final rank = {for (final (i, block) in order.indexed) block: i};
+  final entering = <HirBlock, List<(HirBlock, HirEdge)>>{};
+  final users = <HirParameter, Set<HirBlock>>{};
+  for (final block in order) {
+    final end = block.terminator!;
+    for (final edge in end.edges) {
+      (entering[edge.target] ??= []).add((block, edge));
+    }
+    for (final value in [
+      for (final instruction in block.instructions) ...instruction.inputs,
+      ...end.inputs,
+      for (final edge in end.edges) ...edge.arguments,
+    ]) {
+      if (value is HirParameter) (users[value] ??= {}).add(block);
+    }
+  }
+  final decided = <HirBlock, Decided>{};
+  bool isPassed(HirBlock block) => switch (entering[block]!) {
+    [(final before, _)] => decided.containsKey(before),
+    _ => false,
+  };
+  for (final block in order.skip(1)) {
+    if (block.instructions.isNotEmpty || isPassed(block)) continue;
+    if (block.terminator case final HirBranch branch
+        when branch.condition is HirParameter) {
+      final index = block.parameters.indexOf(branch.condition as HirParameter);
+      final ways = [branch.ifTrue.target, branch.ifFalse.target];
+      bool isConstant((HirBlock, HirEdge) entry) => switch (entry) {
+        (HirBlock(terminator: HirJump() || HirBranch()) && final before, _) =>
+          rank[before]! < rank[block]! && entry.$2.arguments[index] is HirConst,
+        _ => false,
+      };
+      if (index < 0 ||
+          ways[0] == ways[1] ||
+          ways.any((way) => entering[way]!.length != 1) ||
+          !entering[block]!.every(isConstant)) {
+        continue;
+      }
+      final outside = {
+        for (final parameter in block.parameters) ...?users[parameter],
+      }..remove(block);
+      final using = ways.where(
+        (way) => outside.every((user) => dominators.dominates(way, user)),
+      );
+      if (outside.isEmpty) {
+        decided[block] = (branch: branch, using: null);
+      } else if (using.isNotEmpty) {
+        decided[block] = (branch: branch, using: using.first);
+      }
+    }
+  }
+  return decided;
 }
