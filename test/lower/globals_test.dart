@@ -282,6 +282,27 @@ void main() {
       expect(calls, [
         [0x5000, 64],
       ]);
+      final zeroed = <List<Object?>>[];
+      run(
+        (b, a) {
+          b.add(
+            HirMachine(.zeroMemory, [
+              b.add(HirConst(0x5000)),
+              b.add(HirConst(64)),
+            ]),
+          );
+          return a;
+        },
+        externals: {
+          'bzero': (_, arguments) {
+            zeroed.add(arguments);
+            return null;
+          },
+        },
+      );
+      expect(zeroed, [
+        [0x5000, 64],
+      ]);
     });
 
     test('tables and roots', () {

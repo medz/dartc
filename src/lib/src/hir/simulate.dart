@@ -182,6 +182,11 @@ final class HirMachineState(final HirModule _module) {
       case .store8 || .store16 || .store64 || .storeSingle || .storeDouble:
         _store(op, number(0), inputs[1]);
         return null;
+      case .zeroMemory:
+        for (var at = number(0); at < number(0) + number(1); at++) {
+          _memory[at] = 0;
+        }
+        return null;
       default:
         return _function(op, [
           for (final input in inputs)

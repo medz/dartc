@@ -12,6 +12,9 @@ abstract interface class Machine() {
   /// Zeroed memory, or 0 if there is none.
   int mapMemory(int bytes);
   void unmapMemory(int address, int bytes);
+
+  /// Sets [bytes] from [address] to zero.
+  void zeroMemory(int address, int bytes);
   Never trap();
 
   int load8(int address);
@@ -90,6 +93,7 @@ int load32Signed(int address) => machine.load32Signed(address);
 void store32(int address, int value) => machine.store32(address, value);
 int mapMemory(int bytes) => machine.mapMemory(bytes);
 void unmapMemory(int address, int bytes) => machine.unmapMemory(address, bytes);
+void zeroMemory(int address, int bytes) => machine.zeroMemory(address, bytes);
 Never trap() => machine.trap();
 int load8(int address) => machine.load8(address);
 void store8(int address, int value) => machine.store8(address, value);

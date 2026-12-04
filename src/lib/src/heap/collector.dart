@@ -5,6 +5,7 @@
 // have a block each. The sizes are the multiples of 16 up to some size, and
 // then four up to each power of two. This file uses only what the compiler
 // supports.
+import 'cells.dart';
 import 'heap_state.dart';
 import 'layout.dart';
 import 'machine.dart';
@@ -35,13 +36,15 @@ const _allocated = 1, _marked = 2, _old = 8, _dirty = 16;
 // somewhere to the end of a block, lists of blocks not swept since the last
 // collection, and the bytes that the free or unused cells were. The last five
 // are for each size, of which there are 57. The first stands for those that
-// have a block each.
+// have a block each. Then shared blocks where nothing was kept, which wait for
+// more cells until the next collection.
 const _blocks = 0, _grown = 8, _limit = 16;
 const _pending = 24, _pendingBytes = 32, _pendingEnd = 40;
 const _missed = 48, _kept = 96;
 const _free = 112, _unused = 568, _unusedEnd = 1024;
 const _partial = 1480, _given = 1936;
-const _majorBytesLeft = 2408, _forceMajor = 2416, _stateBytes = 2424;
+const _majorBytesLeft = 2408, _forceMajor = 2416, _empty = 2424;
+const _stateBytes = 2432;
 
 // A block: the next in its list, the size of its cells, its own size, its
 // free cells and their bytes, where cells that were never used begin, and
@@ -56,7 +59,6 @@ const _firstCell = 64;
 const _nextFree = 8;
 
 const _sharedBlock = 262144, _stressBlock = 16384;
-const _smallCell = 512, _largestCell = 32768;
 const _smallestLimit = 4194304;
 const _firstPendingBytes = 65536, _garbage = 0x5bad5bad5bad5bad;
 
@@ -64,7 +66,7 @@ const _firstPendingBytes = 65536, _garbage = 0x5bad5bad5bad5bad;
 /// is left, it tells [outOfMemory], and gives 0 if that returns.
 int allocate(int bytes) {
   final cell = (bytes + 15) & ~15;
-  if (cell <= _smallCell && heap != 0 && !collectsAlways()) {
+  if (cell <= smallCell && heap != 0 && !collectsAlways()) {
     final size = heap + (cell >> 4) * 8, found = load64(size + _free);
     if (found != 0) {
       store64(size + _free, load64(found + _nextFree));
@@ -94,7 +96,7 @@ int _found(int bytes) {
   if (collectsAlways() || load64(heap + _grown) >= load64(heap + _limit)) {
     _collectOnGrowth();
   }
-  final cell = _cellFor(bytes), size = heap + _sizeOf(cell) * 8;
+  final cell = cellFor(bytes), size = heap + sizeOf(cell) * 8;
   var found = _take(size, cell, bytes);
   if (found == 0 && !_grow(size, cell)) {
     collect();
@@ -105,31 +107,9 @@ int _found(int bytes) {
   if (found == 0) found = _take(size, cell, bytes);
   store32(
     found + Objects.flagsOffset,
-    _allocated | (cell > _largestCell ? 0 : cell << 4),
+    _allocated | (cell > largestCell ? 0 : cell << 4),
   );
   return found;
-}
-
-/// The size of the cell that [bytes] need, which are a multiple of 16.
-int _cellFor(int bytes) {
-  if (bytes <= _smallCell || bytes > _largestCell) return bytes;
-  var step = _smallCell ~/ 4;
-  while (bytes > step * 8) {
-    step *= 2;
-  }
-  return (bytes + step - 1) & -step;
-}
-
-/// Which of the sizes [cell] is. The large ones are one.
-int _sizeOf(int cell) {
-  if (cell <= _smallCell) return cell >> 4;
-  if (cell > _largestCell) return 0;
-  var shift = 7, first = _smallCell ~/ 16;
-  while (cell >> shift > 8) {
-    shift++;
-    first += 4;
-  }
-  return first + (cell >> shift) - 4;
 }
 
 /// Creates the state, if there is memory for it.
@@ -222,13 +202,13 @@ void _give(int size, int bytes) {
 
 /// Maps more cells of a size, if there is memory for them.
 bool _addBlock(int size, int cell) {
-  final isLarge = cell > _largestCell;
+  final isLarge = cell > largestCell;
   // Under stress only one cell can be allocated before the next sweep.
   var bytes = isLarge ? cell + _firstCell : _sharedBlock;
   if (collectsAlways() && !isLarge) {
     bytes = cell + _firstCell > _stressBlock ? cell + _firstCell : _stressBlock;
   }
-  final block = mapMemory(bytes);
+  final block = bytes == _sharedBlock ? _reused() : mapMemory(bytes);
   if (block == 0) return false;
   store64(block + _cellBytes, cell);
   store64(block + _blockBytes, bytes);
@@ -243,11 +223,36 @@ bool _addBlock(int size, int cell) {
   return true;
 }
 
-/// Maps more cells of a size, after sweeping all blocks to give back those
-/// where nothing was kept, if the memory for them is needed. The free cells of
-/// the others wait for the next collection.
-bool _grow(int size, int cell) =>
-    _addBlock(size, cell) || _finishSweeping() && _addBlock(size, cell);
+/// A shared block where nothing was kept, zeroed, or a new one.
+int _reused() {
+  final block = load64(heap + _empty);
+  if (block == 0) return mapMemory(_sharedBlock);
+  store64(heap + _empty, load64(block + _next));
+  zeroMemory(block + _ownFree, load64(block + _usedEnd) - block - _ownFree);
+  return block;
+}
+
+/// Gives back the blocks where nothing was kept that no size needed since.
+void _releaseEmpty() {
+  var block = load64(heap + _empty);
+  store64(heap + _empty, 0);
+  while (block != 0) {
+    final next = load64(block + _next);
+    unmapMemory(block, _sharedBlock);
+    block = next;
+  }
+}
+
+/// Maps more cells of a size, after sweeping all blocks to find those where
+/// nothing was kept, and then giving those back, if the memory for them is
+/// needed. The free cells of the others wait for the next collection.
+bool _grow(int size, int cell) {
+  if (_addBlock(size, cell)) return true;
+  if (_finishSweeping() && _addBlock(size, cell)) return true;
+  if (load64(heap + _empty) == 0) return false;
+  _releaseEmpty();
+  return _addBlock(size, cell);
+}
 
 /// Counts [bytes] outside that an object stands for, which can be negative,
 /// and collects when more are than the heap may grow by.
@@ -278,6 +283,7 @@ void collectYoung() => _collect(heap != 0 && load64(heap + _forceMajor) == 0);
 
 void _collect(bool minor) {
   if (heap == 0) return;
+  _releaseEmpty();
   _finishSweeping();
   store64(heap + sweepMaskOffset, minor ? _marked | _old : _marked);
   final remembered = load64(heap + _pending),
@@ -352,24 +358,8 @@ void _markStack() {
 
 /// Marks what [record] tells of the function with [frame].
 void _markFrame(int frame, int record) {
-  final first = load32(record), count = first & 0x7fff;
-  if (first & 0x8000 != 0) {
-    if (first >> 16 != 0) {
-      for (var i = 0; i < count; i++) {
-        _mark(load64(frame - load8(record + 2 + i) * 8));
-      }
-      return;
-    }
-    for (var i = 1; i <= count; i++) {
-      _mark(load64(frame + load32Signed(record + i * 4) * 8));
-    }
-    return;
-  }
-  for (var i = 1; i <= count; i++) {
-    final word = load32Signed(record + (i >> 1) * 4);
-    // The lower half keeps its sign where it is moved up and down.
-    final offset = i & 1 != 0 ? word >> 16 : word << 48 >> 48;
-    _mark(load64(frame + offset * 8));
+  for (var i = 0, count = slotCount(record); i < count; i++) {
+    _mark(load64(frame + slotOffset(record, i) * 8));
   }
 }
 
@@ -466,7 +456,7 @@ void _scanMarked() {
   var block = load64(heap + _blocks);
   while (block != 0) {
     final cell = load64(block + _cellBytes);
-    final end = _usedCellsEnd(block, heap + _sizeOf(cell) * 8);
+    final end = _usedCellsEnd(block, heap + sizeOf(cell) * 8);
     for (var at = block + _firstCell; at < end; at += cell) {
       if (load32(at + Objects.flagsOffset) & _marked != 0) {
         _markFields(at);
@@ -489,8 +479,8 @@ int _sweepLater() {
   var link = heap + _blocks, large = 0;
   while (load64(link) != 0) {
     final block = load64(link), cell = load64(block + _cellBytes);
-    if (cell <= _largestCell) {
-      final size = heap + _sizeOf(cell) * 8;
+    if (cell <= largestCell) {
+      final size = heap + sizeOf(cell) * 8;
       store64(block + _usedEnd, _usedCellsEnd(block, size));
       if (collectsAlways()) _spoil(block);
       store64(link, load64(block + _next));
@@ -571,7 +561,7 @@ bool _isSwept(int block) {
     }
   }
   if (!isUsed) {
-    unmapMemory(block, load64(block + _blockBytes));
+    _drop(block);
     return false;
   }
   store64(block + _ownFree, free);
@@ -581,11 +571,21 @@ bool _isSwept(int block) {
   return true;
 }
 
+/// Keeps a shared [block] where nothing was kept for more cells, or gives back
+/// one of another size.
+void _drop(int block) {
+  final bytes = load64(block + _blockBytes);
+  if (bytes != _sharedBlock) return unmapMemory(block, bytes);
+  store64(block + _next, load64(heap + _empty));
+  store64(heap + _empty, block);
+}
+
 /// Gives back all the memory of the heap, when its isolate ends. Nothing may be
 /// allocated after this.
 void releaseHeap() {
   if (heap == 0) return;
   _finishSweeping();
+  _releaseEmpty();
   var block = load64(heap + _blocks);
   while (block != 0) {
     final next = load64(block + _next);

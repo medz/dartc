@@ -44,3 +44,22 @@ int findStackMap(int table, int offset) {
   }
   return 0;
 }
+
+/// How many slots of a frame hold references at the call of [record].
+int slotCount(int record) => load32(record) & 0x7fff;
+
+/// Where slot [i] of the frame of [record] is, in words from the frame.
+///
+/// Records with bit 15 hold bytes below the frame where bits 16 and above are
+/// set, and otherwise one 32-bit offset each. Others hold two 16-bit offsets
+/// in each word, the first in the upper half of the first word.
+int slotOffset(int record, int i) {
+  final first = load32(record);
+  if (first & 0x8000 != 0) {
+    if (first >> 16 != 0) return -load8(record + 2 + i);
+    return load32Signed(record + (i + 1) * 4);
+  }
+  final word = load32Signed(record + ((i + 1) >> 1) * 4);
+  // The lower half keeps its sign where it is moved up and down.
+  return i & 1 == 0 ? word >> 16 : word << 48 >> 48;
+}

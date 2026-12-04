@@ -102,13 +102,22 @@ void _cellsOfTheDead() {
 
 /// Blocks given back to the system, and what collections count.
 void _blocksAndCounts() {
-  test('blocks where nothing was kept are given back before sweeping', () {
+  test('blocks where nothing was kept serve the next cycle, then go', () {
     _start();
     final before = _machine.mapped;
     for (var i = 0; i < 40000; i++) {
       _machine.create(2);
     }
-    expect(_machine.mapped - before, greaterThan(1 << 20));
+    final grown = _machine.mapped - before, mappings = _machine.mappings;
+    expect(grown, greaterThan(1 << 20));
+    collect();
+    collect();
+    // The blocks are kept for cells of any size, without mapping them again.
+    for (var i = 0; i < 20000; i++) {
+      _machine.create(4);
+    }
+    expect(_machine.mappings, mappings);
+    collect();
     collect();
     collect();
     expect(_machine.mapped - before, lessThan(1 << 19));

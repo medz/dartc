@@ -11,6 +11,7 @@ enum HirMachineOp(final List<HirType> parameters, final HirType? result) {
   store32([.integer, .integer], null),
   mapMemory([.integer], .integer),
   unmapMemory([.integer, .integer], null),
+  zeroMemory([.integer, .integer], null),
   trap([], null),
   load8([.integer], .integer),
   store8([.integer, .integer], null),

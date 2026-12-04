@@ -238,6 +238,14 @@ final class SimulatedMachine({
   }
 
   @override
+  void zeroMemory(int address, int bytes) {
+    final (region, at) = _find(address, bytes);
+    region.buffer
+        .asUint8List(region.offsetInBytes + at, bytes)
+        .fillRange(0, bytes, 0);
+  }
+
+  @override
   int load64(int address) {
     if (address == watchedAddress) watchedReads++;
     final (region, at) = _find(address, 8);

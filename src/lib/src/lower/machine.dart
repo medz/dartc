@@ -157,6 +157,9 @@ final class MachineLowering(
       case .unmapMemory:
         block.add(callSystem('munmap', arguments));
         return null;
+      case .zeroMemory:
+        block.add(callSystem('bzero', arguments));
+        return null;
       case .outputBuffer:
         usesBuffer = true;
         return symbol(bufferSymbol);

@@ -69,6 +69,9 @@ final systemFunctions = {
   /// munmap(address, bytes).
   'munmap': LirSignature([.i64, .i64], .i64),
 
+  /// bzero(address, bytes).
+  'bzero': LirSignature([.i64, .i64]),
+
   'pthread_self': LirSignature([], .i64),
   'abort': LirSignature([]),
   'calloc': LirSignature([.i64, .i64], .ptr),
