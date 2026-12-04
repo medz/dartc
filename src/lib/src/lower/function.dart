@@ -58,6 +58,15 @@ final class FunctionLowering(
   // A fresh or already remembered object, until the next possible collection.
   LirValue? _covered;
 
+  late final _dominators = Dominators(
+    function.entry,
+    (block) => block.terminator!.edges.map((edge) => edge.target),
+  );
+
+  /// The class numbers of objects, by whether they may be integers, with the
+  /// block where they were found. Objects never change their class.
+  final _classNumbers = <(HirValue, bool), (HirBlock, LirValue)>{};
+
   LirFunction lower() {
     for (final block in function.blocks) {
       final lowered = LirBlock(block.parameters.map((p) => _typeOf(p.type)));
@@ -67,11 +76,7 @@ final class FunctionLowering(
       }
     }
     // In this order, definitions come before the uses they dominate.
-    final order = reversePostorder(
-      function.entry,
-      (block) => block.terminator!.edges.map((edge) => edge.target),
-    );
-    for (final block in order) {
+    for (final block in _dominators.order) {
       _hirBlock = block;
       _block = _blocks[block]!;
       _covered = null;
@@ -167,7 +172,7 @@ final class FunctionLowering(
         );
         return null;
       case HirMachine(op: .classNumber, :final arguments):
-        return _classNumber(_value(arguments.single));
+        return _classNumberOf(arguments.single);
       case HirMachine(:final op, :final arguments):
         return machine.lower(block, op, arguments.map(_value).toList());
       case HirLoad(:final field, :final object):
@@ -193,11 +198,11 @@ final class FunctionLowering(
         final call = _call(instruction as HirCalling);
         return _block.add(call);
       case HirHasClass(:final target, :final object, :final mayBeInteger):
-        final number = _classNumber(_value(object), mayBeInteger: mayBeInteger);
+        final number = _classNumberOf(object, mayBeInteger: mayBeInteger);
         final wanted = _block.add(ConstInt(layout.numberOf(target)!));
         return _block.add(Compare(.eq, number, wanted));
       case HirIsInstance(:final test, :final object, :final mayBeInteger):
-        final number = _classNumber(_value(object), mayBeInteger: mayBeInteger);
+        final number = _classNumberOf(object, mayBeInteger: mayBeInteger);
         return statics.test(test).check(_block, number);
     }
   }
@@ -301,6 +306,20 @@ final class FunctionLowering(
 
   LirValue _classNumber(LirValue object, {bool mayBeInteger = true}) =>
       _continue(_boxes.classNumber(_block, object, mayBeInteger: mayBeInteger));
+
+  /// The class number of [object], found again only where no block that found
+  /// it before dominates.
+  LirValue _classNumberOf(HirValue object, {bool mayBeInteger = true}) {
+    for (final key in [(object, true), if (!mayBeInteger) (object, false)]) {
+      if (_classNumbers[key] case (final block, final number)
+          when _dominators.dominates(block, _hirBlock)) {
+        return number;
+      }
+    }
+    final number = _classNumber(_value(object), mayBeInteger: mayBeInteger);
+    _classNumbers[(object, mayBeInteger)] = (_hirBlock, number);
+    return number;
+  }
 
   /// The call that [calling] makes, not yet part of a block.
   LirCall _call(HirCalling calling) =>
