@@ -20,6 +20,9 @@ abstract interface class Machine() {
   int load8(int address);
   void store8(int address, int value);
 
+  /// [dividend] ~/ [divisor], where [divisor] is not 0, which cannot throw.
+  int divide(int dividend, int divisor);
+
   /// 4096 bytes that are there even when no memory is left.
   int get outputBuffer;
 
@@ -97,6 +100,7 @@ void zeroMemory(int address, int bytes) => machine.zeroMemory(address, bytes);
 Never trap() => machine.trap();
 int load8(int address) => machine.load8(address);
 void store8(int address, int value) => machine.store8(address, value);
+int divide(int dividend, int divisor) => machine.divide(dividend, divisor);
 int outputBuffer() => machine.outputBuffer;
 void write(int file, int address, int count) =>
     machine.write(file, address, count);

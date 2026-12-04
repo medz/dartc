@@ -265,6 +265,9 @@ final class SimulatedMachine({
   }
 
   @override
+  int divide(int dividend, int divisor) => dividend ~/ divisor;
+
+  @override
   int load32Signed(int address) {
     final (region, at) = _find(address, 4);
     return region.getInt32(at, .little);

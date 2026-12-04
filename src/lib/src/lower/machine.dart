@@ -194,6 +194,8 @@ final class MachineLowering(
         final [frame, code, exception, trace] = arguments;
         block.add(Resume(frame, code, exception, trace));
         return null;
+      case .divide:
+        return block.add(IntBinary(.div, arguments[0], arguments[1]));
       case .isSame:
         return block.add(Compare(.eq, arguments[0], arguments[1]));
       case .trap:

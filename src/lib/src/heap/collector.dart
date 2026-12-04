@@ -169,7 +169,7 @@ void _takePartial(int size, int cell) {
 }
 
 int _cellsEnd(int block, int bytes, int cell) =>
-    block + _firstCell + (bytes - _firstCell) ~/ cell * cell;
+    block + _firstCell + divide(bytes - _firstCell, cell) * cell;
 
 void _offerUnused(int block, int size, int unused, int end) {
   store64(block + _usedEnd, end);

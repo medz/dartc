@@ -36,10 +36,10 @@ int cellFor(int bytes) {
 int sizeOf(int cell) {
   if (cell <= smallCell) return cell >> 4;
   if (cell > largestCell) return 0;
-  var shift = 7, first = smallCell ~/ 16;
-  while (cell >> shift > 8) {
-    shift++;
+  var rest = cell >> 7, first = smallCell ~/ 16;
+  while (rest > 8) {
+    rest >>= 1;
     first += 4;
   }
-  return first + (cell >> shift) - 4;
+  return first + rest - 4;
 }

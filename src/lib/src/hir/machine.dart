@@ -18,6 +18,9 @@ enum HirMachineOp(final List<HirType> parameters, final HirType? result) {
   load16([.integer], .integer),
   store16([.integer, .integer], null),
 
+  /// Truncating division by a divisor that is not 0.
+  divide([.integer, .integer], .integer),
+
   /// Numbers of 32 and of 64 bits.
   loadSingle([.integer], .float),
   storeSingle([.integer, .float], null),
