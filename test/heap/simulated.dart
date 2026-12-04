@@ -224,8 +224,20 @@ final class SimulatedMachine({
 
   @override
   void unmapMemory(int address, int bytes) {
-    final region = _regions.remove(address);
-    if (region?.lengthInBytes != bytes) throw StateError('Wrong unmapping.');
+    // As systems do, it gives back the start or the end of a mapping too.
+    final MapEntry(key: start, value: region) = _regions.entries.firstWhere(
+      (e) =>
+          e.key <= address && address + bytes <= e.key + e.value.lengthInBytes,
+      orElse: () => throw StateError('Wrong unmapping.'),
+    );
+    final length = region.lengthInBytes, at = address - start;
+    _regions.remove(start);
+    if (at > 0) {
+      if (at + bytes != length) throw StateError('Wrong unmapping.');
+      _regions[start] = ByteData.sublistView(region, 0, at);
+    } else if (bytes < length) {
+      _regions[address + bytes] = ByteData.sublistView(region, bytes);
+    }
     mapped -= bytes;
   }
 

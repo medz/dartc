@@ -5,6 +5,7 @@
 // have a block each. The sizes are the multiples of 16 up to some size, and
 // then four up to each power of two. This file uses only what the compiler
 // supports.
+import 'blocks.dart';
 import 'cells.dart';
 import 'heap_state.dart';
 import 'layout.dart';
@@ -50,7 +51,7 @@ const _stateBytes = 2432;
 // free cells and their bytes, where cells that were never used begin, and
 // whether allocation was offered its cells since it was swept. While that
 // tail is offered, its cursor is in the table for the size and the block holds
-// the end of its cells.
+// the end of its cells. Then whether it may keep a cell (`keepsOffset`).
 const _next = 0, _cellBytes = 8, _blockBytes = 16;
 const _ownFree = 24, _freeBytes = 32, _usedEnd = 40, _offered = 48;
 const _firstCell = 64;
@@ -58,7 +59,7 @@ const _firstCell = 64;
 // A free cell holds the next one after its header.
 const _nextFree = 8;
 
-const _sharedBlock = 262144, _stressBlock = 16384;
+const _stressBlock = 16384;
 const _smallestLimit = 4194304;
 const _firstPendingBytes = 65536, _garbage = 0x5bad5bad5bad5bad;
 
@@ -198,11 +199,11 @@ void _give(int size, int bytes) {
 bool _addBlock(int size, int cell) {
   final isLarge = cell > largestCell;
   // Under stress only one cell can be allocated before the next sweep.
-  var bytes = isLarge ? cell + _firstCell : _sharedBlock;
+  var bytes = isLarge ? cell + _firstCell : sharedBlock;
   if (collectsAlways() && !isLarge) {
     bytes = cell + _firstCell > _stressBlock ? cell + _firstCell : _stressBlock;
   }
-  final block = bytes == _sharedBlock ? _reused() : mapMemory(bytes);
+  final block = bytes == sharedBlock ? _reused() : mapBlock(bytes);
   if (block == 0) return false;
   store64(block + _cellBytes, cell);
   store64(block + _blockBytes, bytes);
@@ -220,7 +221,7 @@ bool _addBlock(int size, int cell) {
 /// A shared block where nothing was kept, zeroed, or a new one.
 int _reused() {
   final block = load64(heap + _empty);
-  if (block == 0) return mapMemory(_sharedBlock);
+  if (block == 0) return mapBlock(sharedBlock);
   store64(heap + _empty, load64(block + _next));
   zeroMemory(block + _ownFree, load64(block + _usedEnd) - block - _ownFree);
   return block;
@@ -232,7 +233,7 @@ void _releaseEmpty() {
   store64(heap + _empty, 0);
   while (block != 0) {
     final next = load64(block + _next);
-    unmapMemory(block, _sharedBlock);
+    unmapBlock(block, sharedBlock);
     block = next;
   }
 }
@@ -291,6 +292,10 @@ void _collect(bool minor) {
     store64(heap + _forceMajor, 0);
     store64(heap + queueOffset, 0);
     store64(heap + _kept, 0);
+    // Old cells are kept only if marked again.
+    for (var b = load64(heap + _blocks); b != 0; b = load64(b + _next)) {
+      store64(b + keepsOffset, 0);
+    }
   }
   _markStack();
   final roots = globalRoots(), count = globalRootCount();
@@ -364,6 +369,7 @@ void _mark(int object) {
   final flags = load32(object + Objects.flagsOffset);
   if (flags & (load64(heap + sweepMaskOffset) | Objects.fixedFlag) != 0) return;
   store32(object + Objects.flagsOffset, flags | _marked | _old);
+  store64(blockOf(object) + keepsOffset, 1);
   store64(heap + _kept, load64(heap + _kept) + (flags >> 8 << 4));
   // Pushes without a call while there is room.
   final end = load64(heap + pendingEndOffset);
@@ -477,7 +483,7 @@ int _sweepLater() {
       link = block + _next;
     } else {
       store64(link, load64(block + _next));
-      unmapMemory(block, load64(block + _blockBytes));
+      unmapBlock(block, load64(block + _blockBytes));
     }
   }
   // Drop the offered cells once their blocks hold the unused cursors.
@@ -526,16 +532,12 @@ bool _isSwept(int block) {
     _link(block);
     return true;
   }
-  final cell = load64(block + _cellBytes), end = load64(block + _usedEnd);
-  // Nothing is written before a cell that was kept is found.
-  var kept = block + _firstCell, free = 0, freeBytes = 0;
-  while (kept < end && load32(kept + Objects.flagsOffset) & mask == 0) {
-    kept += cell;
-  }
-  if (kept == end) {
+  if (load64(block + keepsOffset) == 0) {
     _drop(block);
     return false;
   }
+  final cell = load64(block + _cellBytes), end = load64(block + _usedEnd);
+  var free = 0, freeBytes = 0;
   for (var at = block + _firstCell; at < end; at += cell) {
     final flags = load32(at + Objects.flagsOffset);
     if (flags & mask != 0) {
@@ -558,7 +560,7 @@ bool _isSwept(int block) {
 /// one of another size.
 void _drop(int block) {
   final bytes = load64(block + _blockBytes);
-  if (bytes != _sharedBlock) return unmapMemory(block, bytes);
+  if (bytes != sharedBlock) return unmapBlock(block, bytes);
   store64(block + _next, load64(heap + _empty));
   store64(heap + _empty, block);
 }
@@ -572,7 +574,7 @@ void releaseHeap() {
   var block = load64(heap + _blocks);
   while (block != 0) {
     final next = load64(block + _next);
-    unmapMemory(block, load64(block + _blockBytes));
+    unmapBlock(block, load64(block + _blockBytes));
     block = next;
   }
   unmapMemory(load64(heap + pendingOffset), load64(heap + pendingBytesOffset));

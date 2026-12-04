@@ -41,15 +41,14 @@ LirFunction _limitedMap(int limit) {
   ]);
 }
 
-/// Takes memory back without freeing it, so that it can be given again.
+/// Takes memory back without freeing it, so that it can be given again. Like
+/// the system's, it can take back part of what was given.
 final LirFunction _limitedUnmap = () {
   final block = LirBlock([.i64, .i64]);
   final given = block.add(StaticObject(_given));
   final old = block.add(Load(.i64, given));
   final rest = block.add(IntBinary(.sub, old, block.parameters[1]));
-  block
-    ..add(Store(.i64, given, rest))
-    ..add(Call('free', LirSignature([.i64]), [block.parameters[0]]));
+  block.add(Store(.i64, given, rest));
   block.end(Return(block.add(ConstInt(0))));
   return LirFunction('munmap', LirSignature([.i64, .i64], .i64), [block]);
 }();
@@ -68,7 +67,6 @@ Future<ProcessResult> _runLimited(String source, int limit) async {
         (external) => external.name != 'mmap' && external.name != 'munmap',
       ),
       LirExternal('calloc', LirSignature([.i64, .i64], .i64)),
-      LirExternal('free', LirSignature([.i64])),
     ],
     data: lowered.data,
     tables: lowered.tables,
