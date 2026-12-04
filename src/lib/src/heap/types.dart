@@ -14,23 +14,15 @@ bool isInstance(Object? value, RuntimeType type) {
   if (value == null) return isSubtype(const BasicType(nullKind), type);
   // What is not null has a nullable type if it has that type without null.
   if (type is NullableType) type = type.inner;
+  if (type is InterfaceType) return _isInstance(value, type);
   // Of the basic types, only the top types and Object have such objects.
   if (type is BasicType) return type.kind <= objectKind;
-  // The types of these are the same objects, and mostly known.
-  if (value is int) {
-    if (isSame(typeOf(value), type)) return true;
-  } else if (value is String) {
-    if (isSame(typeOf(value), type)) return true;
-  } else if (value is double) {
-    if (isSame(typeOf(value), type)) return true;
-  } else if (value is bool) {
-    if (isSame(typeOf(value), type)) return true;
-  }
-  return _isInstance(value, type);
+  return isSubtype(typeOf(value), type);
 }
 
-bool _isInstance(Object value, RuntimeType type) {
-  if (type is! InterfaceType || !_areTop(type.arguments)) {
+bool _isInstance(Object value, InterfaceType type) {
+  final arguments = type.arguments;
+  if (arguments != null && !_areTop(arguments)) {
     return isSubtype(typeOf(value), type);
   }
   // Only the class of the object matters then.
