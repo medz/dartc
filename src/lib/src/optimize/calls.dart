@@ -259,6 +259,8 @@ final class Calls(
       for (final p in function.entry.parameters) p: 0,
     };
     Map<HirValue, int>? lengths;
+    // An object that hot code only reads and writes gains from being local.
+    final escaping = <HirValue>{};
     final results = <HirClass?>{};
     for (final block in function.blocks) {
       if (block.terminator case HirReturn(:final value)
@@ -270,6 +272,12 @@ final class Calls(
         });
       }
       final hot = !cold.contains(block);
+      final end = block.terminator!;
+      if (hot) {
+        escaping
+          ..addAll(end.inputs)
+          ..addAll([for (final edge in end.edges) ...edge.arguments]);
+      }
       var own = block.terminator is HirJump ? 0 : 1;
       if (block.terminator case HirInvoke(:final call)) own += _costOf(call);
       for (final instruction in block.instructions) {
@@ -280,6 +288,13 @@ final class Calls(
         if (instruction case HirLength(:final array)
             when exposesFields && hot && fields.containsKey(array)) {
           (lengths ??= {})[array] = (lengths[array] ?? 0) + 1;
+        }
+        if (hot) {
+          escaping.addAll(switch (instruction) {
+            HirLoad() => const [],
+            HirStore(:final value) => [value],
+            _ => instruction.inputs,
+          });
         }
         own += _needsFrame(instruction) ? tooMuch : _costOf(instruction);
       }
@@ -313,6 +328,7 @@ final class Calls(
       fields: [
         for (final (i, p) in parameters)
           if (fields[p]! > 0 &&
+              !escaping.contains(p) &&
               size - fields[p]! - _allocationCost <=
                   (constructs || testedFields.contains(p) ? _simpler : _small))
             i,
