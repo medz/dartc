@@ -18,6 +18,7 @@ LirFunction foldFunction(LirFunction function, Set<String> stable) {
       (before[child] ??= []).add(block);
     }
   }
+  final once = _usedOnce(order);
   final loads = <LirBlock, Map<(String, Width, int, LirValue?), Load>>{};
   final renamed = <LirValue, LirValue>{};
   LirValue use(LirValue value) => renamed[value] ?? value;
@@ -29,7 +30,7 @@ LirFunction foldFunction(LirFunction function, Set<String> stable) {
     final result = <LirInstruction>[];
     for (final old in block.instructions) {
       final next = rewriteOperands(old, use, renamed);
-      final folded = _addressed(_constant(next), result);
+      final folded = _addressed(_constant(next, result), result, once);
       if (folded case Load(
         :final base,
         :final width,
@@ -49,7 +50,9 @@ LirFunction foldFunction(LirFunction function, Set<String> stable) {
           }
           available[key] = folded;
         }
-      } else if (folded is LirCall || folded is Store || folded is Packed) {
+      } else if (folded case Store(:final base)) {
+        _forget(available, base);
+      } else if (folded is LirCall || folded is Packed) {
         available.clear();
       }
       if (!identical(folded, old)) renamed[old] = folded;
@@ -87,53 +90,126 @@ LirFunction foldFunction(LirFunction function, Set<String> stable) {
   );
 }
 
+/// The values that only one instruction or edge of [blocks] uses.
+Set<LirValue> _usedOnce(List<LirBlock> blocks) {
+  final uses = <LirValue, int>{};
+  void use(LirValue value) => uses[value] = (uses[value] ?? 0) + 1;
+  for (final block in blocks) {
+    for (final instruction in block.instructions) {
+      instruction.inputs.forEach(use);
+    }
+    final end = block.terminator!;
+    end.inputs.forEach(use);
+    if (end case Invoke(:final call)) call.inputs.forEach(use);
+    for (final edge in end.edges) {
+      edge.arguments.forEach(use);
+    }
+  }
+  return {
+    for (final MapEntry(:key, :value) in uses.entries)
+      if (value == 1) key,
+  };
+}
+
+/// Forgets the loads in [available] that a store at [base] may change.
+///
+/// Objects of the heap hold none of the data of symbols, and the data of
+/// different symbols never overlaps. Other addresses may be anywhere.
+void _forget(
+  Map<(String, Width, int, LirValue?), Load> available,
+  LirValue base,
+) {
+  switch (base) {
+    case StaticObject(:final symbol) || SymbolAddress(:final symbol):
+      available.removeWhere((key, _) => key.$1 == symbol);
+    case LirValue(type: .ref):
+      break;
+    default:
+      available.clear();
+  }
+}
+
 Iterable<LirBlock> _successors(LirBlock block) =>
     block.terminator!.edges.map((e) => e.target);
 
-/// [instruction] with a constant part of the address it accesses moved into
-/// its offset, adding to [result] what the rest of the address needs.
+/// [instruction] with the parts of the address it accesses that are added to
+/// its base moved into its offset and index, adding to [result] what the rest
+/// of the address needs.
+///
+/// A register is added as the index only where the sum is not used again, as
+/// both parts would then stay alive instead of the sum.
 LirInstruction _addressed(
   LirInstruction instruction,
   List<LirInstruction> result,
+  Set<LirValue> once,
 ) {
-  final base = switch (instruction) {
-    Load(:final base) || Store(:final base) => base,
-    _ => null,
+  final (base, index) = switch (instruction) {
+    Load(:final base, :final index) ||
+    Store(:final base, :final index) => (base, index),
+    _ => (null, null),
   };
-  final LirValue rest;
-  final int more;
-  switch (base) {
-    case PtrAdd(:final base, offset: ConstInt(:final value)):
-      (rest, more) = (base, value);
-    case Convert(
+  if (base == null) return instruction;
+  final (LirValue rest, LirValue? added) = switch (base) {
+    PtrAdd(:final base, :final offset) => (base, offset),
+    Convert(
       op: .intToPtr,
-      operand: IntBinary(op: .add, :final left, right: ConstInt(:final value)),
-    ):
-      final address = Convert(.intToPtr, left);
-      result.add(address);
-      (rest, more) = (address, value);
-    default:
-      return instruction;
+      operand: IntBinary(op: .add, :final left, :final right),
+    ) =>
+      (left, right),
+    _ => (base, null),
+  };
+  if (added == null) return instruction;
+  var (from, by, more) = (rest, index, 0);
+  if (added case ConstInt(:final value)) {
+    more = value;
+  } else if (index != null ||
+      !once.contains(base) ||
+      base is Convert && !once.contains(base.operand)) {
+    return instruction;
+  } else {
+    // The index is what is shifted, to be scaled where it is used.
+    final isShifted = rest is IntBinary && rest.op == .shl;
+    (from, by) = isShifted ? (added, rest) : (rest, added);
+    if (from case IntBinary(
+      op: .add,
+      :final left,
+      right: ConstInt(:final value),
+    )) {
+      (from, more) = (left, value);
+    }
+  }
+  final LirValue address;
+  if (from.type != .i64) {
+    address = from;
+  } else {
+    final converted = Convert(.intToPtr, from);
+    result.add(converted);
+    address = converted;
   }
   return switch (instruction) {
-    Load(:final width, :final offset, :final index) => Load(
+    Load(:final width, :final offset) => Load(
       width,
-      rest,
+      address,
       offset: offset + more,
-      index: index,
+      index: by,
     ),
-    Store(:final width, :final value, :final offset, :final index) => Store(
+    Store(:final width, :final value, :final offset) => Store(
       width,
-      rest,
+      address,
       value,
       offset: offset + more,
-      index: index,
+      index: by,
     ),
     _ => instruction,
   };
 }
 
-LirInstruction _constant(LirInstruction instruction) {
+/// [instruction] with constant operands folded, adding to [result] what it
+/// needs.
+LirInstruction _constant(
+  LirInstruction instruction,
+  List<LirInstruction> result,
+) {
   switch (instruction) {
     case IntBinary(
       :final op,
@@ -145,6 +221,21 @@ LirInstruction _constant(LirInstruction instruction) {
       } on LirFault {
         return instruction;
       }
+    // Two constants of the same operation in a row are one.
+    case IntBinary(
+          :final op,
+          left: IntBinary(
+            op: final inner,
+            :final left,
+            right: ConstInt(value: final a),
+          ),
+          right: ConstInt(value: final b),
+        )
+        when inner == op &&
+            (op == .add || op == .mul || op == .and || op == .or || op == .xor):
+      final both = ConstInt(evaluateInt(op, a, b));
+      result.add(both);
+      return IntBinary(op, left, both);
     case Compare(
       :final relation,
       left: ConstInt(value: final a),

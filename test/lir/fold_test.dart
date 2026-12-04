@@ -116,4 +116,36 @@ void main() {
       [false, false, false],
     );
   });
+
+  test('stores to objects keep what was read of symbols', () {
+    final block = LirBlock([.ref, .ptr]);
+    final [object, raw] = block.parameters;
+    LirValue read() => block.add(Load(.i64, block.add(StaticObject('cell'))));
+    final first = read();
+    block.add(Store(.i64, object, first, offset: 8));
+    final second = read();
+    block.add(Store(.i64, block.add(StaticObject('other')), second));
+    final third = read();
+    block.add(Store(.i64, raw, third));
+    final fourth = read();
+    block.end(Return(block.add(IntBinary(.add, third, fourth))));
+    final f = LirFunction('f', LirSignature([.ref, .ptr], .i64), [block]);
+    final folded = foldFunction(f, const {'cell', 'other'});
+    final loads = folded.blocks.single.instructions.whereType<Load>();
+    expect(loads, hasLength(2));
+  });
+
+  test('constants of the same operation in a row are one', () {
+    final block = LirBlock([.i64]);
+    final once = block.add(
+      IntBinary(.or, block.parameters.single, block.add(ConstInt(2))),
+    );
+    block.end(Return(block.add(IntBinary(.or, once, block.add(ConstInt(8))))));
+    final f = LirFunction('f', LirSignature([.i64], .i64), [block]);
+    final end = foldFunction(f, const {}).blocks.single.terminator! as Return;
+    expect(end.value, isA<IntBinary>());
+    final IntBinary(:left, :right) = end.value! as IntBinary;
+    expect(left, f.entry.parameters.single);
+    expect((right as ConstInt).value, 10);
+  });
 }

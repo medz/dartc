@@ -9,6 +9,7 @@ import 'cells.dart';
 import 'heap_state.dart';
 import 'layout.dart';
 import 'machine.dart';
+import 'pending.dart';
 import 'program.dart' show afterCollection, outOfMemory;
 import 'returns.dart';
 import 'weak.dart';
@@ -39,7 +40,6 @@ const _allocated = 1, _marked = 2, _old = 8, _dirty = 16;
 // have a block each. Then shared blocks where nothing was kept, which wait for
 // more cells until the next collection.
 const _blocks = 0, _grown = 8, _limit = 16;
-const _pending = 24, _pendingBytes = 32, _pendingEnd = 40;
 const _missed = 48, _kept = 96;
 const _free = 112, _unused = 568, _unusedEnd = 1024;
 const _partial = 1480, _given = 1936;
@@ -123,8 +123,8 @@ bool _start() {
   }
   heap = state;
   store64(heap + _limit, _smallestLimit);
-  store64(heap + _pending, pending);
-  store64(heap + _pendingBytes, _firstPendingBytes);
+  store64(heap + pendingOffset, pending);
+  store64(heap + pendingBytesOffset, _firstPendingBytes);
   return true;
 }
 
@@ -280,14 +280,14 @@ void _collect(bool minor) {
   _releaseEmpty();
   _finishSweeping();
   store64(heap + sweepMaskOffset, minor ? _marked | _old : _marked);
-  final remembered = load64(heap + _pending),
-      bytes = load64(heap + _pendingEnd);
+  final remembered = load64(heap + pendingOffset),
+      bytes = load64(heap + pendingEndOffset);
   for (var at = 0; at < bytes; at += 8) {
     final flags = load64(remembered + at) + Objects.flagsOffset;
     store32(flags, load32(flags) & ~_dirty);
   }
   if (!minor) {
-    store64(heap + _pendingEnd, 0);
+    store64(heap + pendingEndOffset, 0);
     store64(heap + _forceMajor, 0);
     store64(heap + queueOffset, 0);
     store64(heap + _kept, 0);
@@ -365,47 +365,34 @@ void _mark(int object) {
   if (flags & (load64(heap + sweepMaskOffset) | Objects.fixedFlag) != 0) return;
   store32(object + Objects.flagsOffset, flags | _marked | _old);
   store64(heap + _kept, load64(heap + _kept) + (flags >> 8 << 4));
-  if (!_push(object)) store64(heap + _missed, 1);
+  // Pushes without a call while there is room.
+  final end = load64(heap + pendingEndOffset);
+  if (end == load64(heap + pendingBytesOffset)) return _markGrowing(object);
+  store64(load64(heap + pendingOffset) + end, object);
+  store64(heap + pendingEndOffset, end + 8);
+}
+
+void _markGrowing(int object) {
+  if (!pushPending(object)) store64(heap + _missed, 1);
 }
 
 /// Remembers an old object whose reference fields have changed.
 void remember(int object) {
   final flags = load32(object + Objects.flagsOffset);
   if (flags & (_old | _dirty) != _old) return;
-  if (_push(object)) {
+  if (pushPending(object)) {
     store32(object + Objects.flagsOffset, flags | _dirty);
   } else {
     store64(heap + _forceMajor, 1);
   }
 }
 
-bool _push(int object) {
-  final end = load64(heap + _pendingEnd);
-  if (end == load64(heap + _pendingBytes) && !_growPending()) return false;
-  store64(load64(heap + _pending) + end, object);
-  store64(heap + _pendingEnd, end + 8);
-  return true;
-}
-
-bool _growPending() {
-  final old = load64(heap + _pending), bytes = load64(heap + _pendingBytes);
-  final grown = mapMemory(bytes * 2);
-  if (grown == 0) return false;
-  for (var at = 0; at < bytes; at += 8) {
-    store64(grown + at, load64(old + at));
-  }
-  unmapMemory(old, bytes);
-  store64(heap + _pending, grown);
-  store64(heap + _pendingBytes, bytes * 2);
-  return true;
-}
-
 /// Marks everything that marked objects refer to.
 void _scan() {
-  while (load64(heap + _pendingEnd) > 0) {
-    final end = load64(heap + _pendingEnd) - 8;
-    store64(heap + _pendingEnd, end);
-    _markFields(load64(load64(heap + _pending) + end));
+  while (load64(heap + pendingEndOffset) > 0) {
+    final end = load64(heap + pendingEndOffset) - 8;
+    store64(heap + pendingEndOffset, end);
+    _markFields(load64(load64(heap + pendingOffset) + end));
   }
 }
 
@@ -588,7 +575,7 @@ void releaseHeap() {
     unmapMemory(block, load64(block + _blockBytes));
     block = next;
   }
-  unmapMemory(load64(heap + _pending), load64(heap + _pendingBytes));
+  unmapMemory(load64(heap + pendingOffset), load64(heap + pendingBytesOffset));
   unmapMemory(heap, _stateBytes);
   heap = 0;
 }
