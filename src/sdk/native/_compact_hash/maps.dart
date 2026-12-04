@@ -357,3 +357,11 @@ class _CompactIterator<E> {
     return false;
   }
 }
+
+@patch
+mixin _OperatorEqualsAndHashCode {
+  /// Integers, the most common keys, compare without a dynamic call.
+  @patch
+  bool _equals(Object? e1, Object? e2) =>
+      e1 is int && e2 is int ? e1 == e2 : e1 == e2;
+}
