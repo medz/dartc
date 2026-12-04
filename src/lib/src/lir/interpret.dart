@@ -35,6 +35,10 @@ final class LirInterpreter(
   final _functions = <String, LirFunction>{};
   final _addresses = <String, int>{};
   final _statics = <String, LirObject>{};
+  late final _staticObjects = Set<LirObject>.identity()
+    ..addAll(_statics.values);
+  bool _isStatic(Object? object) =>
+      object is LirObject && _staticObjects.contains(object);
   final _callables = <int, String>{};
   final _places = Expando<int>();
   int _steps = 0, _depth = 0, _placed = 0;
@@ -219,7 +223,14 @@ final class LirInterpreter(
         :final value,
       ):
         final at = place(offset, index);
-        memory.store(width, values[base], at, values[value]);
+        final target = values[base];
+        // Folding keeps what was read of symbols across stores to objects.
+        if (base is! StaticObject && _isStatic(target)) {
+          throw LirFault(
+            'A store reaches the data of a symbol by a reference.',
+          );
+        }
+        memory.store(width, target, at, values[value]);
         return null;
       case Call(:final symbol, :final arguments):
         return call(symbol, [for (final value in arguments) values[value]]);

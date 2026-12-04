@@ -221,4 +221,23 @@ b0(v0: i64):
   return
 }''');
   });
+
+  test('are written only through their symbols', () {
+    final f = function('f', [], .i64, (block, _) {
+      final a = block.add(StaticObject('a'));
+      final b = block.add(Load(.ref, a, offset: 16));
+      block.add(Store(.i64, b, block.add(ConstInt(7)), offset: 8));
+      return block.add(ConstInt(0));
+    });
+    final interpreter = LirInterpreter(
+      _module(
+        f,
+        statics: [
+          LirStatic('a', _words([0, 0, 0]), references: {16: 'b'}),
+          LirStatic('b', _words([0, 0]), writable: true),
+        ],
+      ),
+    );
+    expect(() => interpreter.call('f'), fault);
+  });
 }
