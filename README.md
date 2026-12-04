@@ -31,8 +31,8 @@ Most of the language and of the core libraries work; [what does not](#know-what-
 
 Download the compiler for your machine from [Releases](https://github.com/medz/dartc/releases/latest).
 
-1. Extract the archive.
-2. Add its `bin` directory to your `PATH`, or move `bin/dartc` to a directory already on your `PATH`.
+1. Extract `dartc-<target>.tar.xz`; it holds one file, `dartc`.
+2. Move `dartc` to a directory on your `PATH`.
 3. Check the installation:
 
 ```sh

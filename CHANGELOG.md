@@ -1,4 +1,4 @@
-## 0.6.0
+## [0.6.0](https://github.com/medz/dartc/compare/v0.5.0...v0.6.0) — 2026-12-04
 
 - The pub package ships self-hosted compiler libraries for macOS ARM64, Linux ARM64 and Linux x64. Both the Dart compilation API and the package CLI use the bundled compiler.
 - The compiler is written anew; [ARCHITECTURE.md](ARCHITECTURE.md) tells how it works. Correct programs no longer depend on what an optimizer can prove, and each is checked against the official runtime.
