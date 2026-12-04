@@ -24,6 +24,111 @@ HirFunction _next(HirClass from, HirClass to, bool catches) {
 }
 
 void main() {
+  test('virtual calls use classes stored through other functions', () {
+    final item = HirField('item', .reference, hasKnownStores: true);
+    final box = HirClass('Box', null, [item]);
+    final first = HirClass('First', null, []);
+    final second = HirClass('Second', null, []);
+    final selector = HirSelector('value', [], .integer);
+    final one = _returnsNumber(first, 1), two = _returnsNumber(second, 2);
+
+    final store = HirBlock([.reference, .reference]);
+    store.add(HirStore(item, store.parameters.first, store.parameters.last));
+    store.end(HirReturn());
+    final save = HirFunction('save', [.reference, .reference])..define([store]);
+
+    final start = HirBlock();
+    final holder = start.add(HirNew(box));
+    final value = start.add(HirStatic(HirConstObject(first, {})));
+    start.add(HirCall(save, [holder, value]));
+    final loaded = start.add(HirLoad(item, holder));
+    final offset = start.add(HirConst(6));
+    final place = HirPlace(
+      'value',
+      'example.dart',
+      2,
+      HirPlace('main', 'example.dart', 5),
+    );
+    final resultBlock = HirBlock([.integer, .integer]);
+    final handler = HirBlock([.reference, .reference, .integer]);
+    start.end(
+      HirInvoke(
+        HirVirtualCall(selector, loaded, [])..place = place,
+        HirEdge(resultBlock, [offset]),
+        HirEdge(handler, [offset]),
+      ),
+    );
+    resultBlock.end(
+      HirExit(
+        resultBlock.add(
+          HirIntBinary(
+            .add,
+            resultBlock.parameters.first,
+            resultBlock.parameters.last,
+          ),
+        ),
+      ),
+    );
+    handler.end(HirExit(handler.parameters.last));
+    final main = HirFunction('main', [])..define([start, resultBlock, handler]);
+    final module = HirModule(
+      main,
+      [main, save, one, two],
+      classes: [box, first, second],
+      globals: [HirGlobal('other', .reference, HirConstObject(second, {}))],
+      dispatch: {
+        selector: {first: one, second: two},
+      },
+    );
+
+    expect(HirInterpreter(module).run(), 7);
+    final result = optimizeProgram(module, enabled: {.devirtualize});
+    verifyHir(result);
+    expect(HirInterpreter(result).run(), 7);
+    expect(result.dispatch, isEmpty);
+    expect(result.functions, isNot(contains(two)));
+    final invoke = main.entry.terminator! as HirInvoke;
+    expect((invoke.call as HirCall).target, one);
+    expect(invoke.call.place, same(place));
+    expect(invoke.implicit(invoke.onReturn), [HirType.integer]);
+    expect(invoke.implicit(invoke.onThrow), [
+      HirType.reference,
+      HirType.reference,
+    ]);
+  });
+
+  test('an additional root can receive an object from outside the program', () {
+    final first = HirClass('First', null, []);
+    final second = HirClass('Second', null, []);
+    final one = _returnsNumber(first, 1), two = _returnsNumber(second, 2);
+    final selector = HirSelector('value', [], .integer);
+    final body = HirBlock([.reference]);
+    body.end(
+      HirReturn(body.add(HirVirtualCall(selector, body.parameters.single, []))),
+    );
+    final external = HirFunction('external', [.reference], .integer)
+      ..define([body]);
+    final start = HirBlock();
+    final argument = start.add(HirStatic(HirConstObject(first, {})));
+    start.end(HirExit(start.add(HirCall(external, [argument]))));
+    final main = HirFunction('main', [])..define([start]);
+    final result = optimizeProgram(
+      HirModule(
+        main,
+        [main, external, one, two],
+        classes: [first, second],
+        globals: [HirGlobal('other', .reference, HirConstObject(second, {}))],
+        dispatch: {
+          selector: {first: one, second: two},
+        },
+      ),
+      enabled: {.devirtualize},
+      additionalRoots: [external],
+    );
+    verifyHir(result);
+    expect(result.dispatch[selector], {first: one, second: two});
+  });
+
   test('only a rooted ring of receiving classes reaches its methods', () {
     final random = Random(106);
     for (final count in [1, 2, 5, 8]) {
@@ -81,4 +186,11 @@ void main() {
       expect(result.functions, hasLength(1 + count * 2));
     }
   });
+}
+
+HirFunction _returnsNumber(HirClass owner, int value) {
+  final block = HirBlock([.reference]);
+  block.end(HirReturn(block.add(HirConst(value))));
+  return HirFunction('${owner.name}.value', [.reference], .integer)
+    ..define([block]);
 }

@@ -2,6 +2,7 @@ import 'package:dartc/compiler_api.dart' show Optimization;
 import 'package:dartc_compiler/hir.dart';
 
 import 'calls.dart';
+import 'class_flow.dart';
 import 'dead.dart';
 import 'facts.dart' show classesOfMade;
 import 'literals.dart';
@@ -34,7 +35,7 @@ HirModule optimizeProgram(
       : null;
   for (var round = 0; round < _rounds; round++) {
     final receivers = round > 0 && calls.devirtualizes
-        ? receiverClasses(module)
+        ? receiverClasses(module, additionalRoots)
         : const <HirFunction, HirClass?>{};
     for (final function in calleesFirst(module)) {
       threadJumps(function.blocks);
@@ -56,7 +57,10 @@ HirModule optimizeProgram(
       calls.changed(function);
     }
   }
-  return _withoutUnused(module, additionalRoots);
+  final reachable = _withoutUnused(module, additionalRoots);
+  return calls.devirtualizes
+      ? flowClasses(reachable, additionalRoots)
+      : reachable;
 }
 
 /// [module] with only the functions that can be called.
@@ -94,34 +98,10 @@ HirModule _withoutUnused(
               entry.key: entry.value,
         },
   };
-  return HirModule(
-    module.main,
+  return module.withReachability(
     module.functions.where(found.contains),
+    dispatch,
     classes: _orderClasses(module.classes, dispatch.values),
-    dispatch: dispatch,
-    globals: module.globals,
-    tests: module.tests,
-    likely: {
-      for (final MapEntry(:key, :value) in module.likely.entries)
-        if (dispatch[key] case final row?)
-          key: value.where(row.containsKey).toList(),
-    },
-    integers: module.integers,
-    allocate: module.allocate,
-    remember: module.remember,
-    raise: module.raise,
-    stackOverflow: module.stackOverflow,
-    uncaught: module.uncaught,
-    callback: module.callback,
-    api: module.api,
-    spawned: module.spawned,
-    handleImmediateKill: module.handleImmediateKill,
-    exports: module.exports,
-    eventLoop: module.eventLoop,
-    isInstance: module.isInstance,
-    sealedTypes: module.sealedTypes,
-    hasStringOperations: module.hasStringOperations,
-    hasNativeMessageEntry: module.hasNativeMessageEntry,
   );
 }
 

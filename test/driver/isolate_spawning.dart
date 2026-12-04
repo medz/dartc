@@ -1,5 +1,37 @@
 /// Programs that start isolates.
 const spawningPrograms = {
+  'typed storage can change class inside a copied field': r'''
+import 'dart:ffi';
+import 'dart:isolate';
+import 'dart:typed_data';
+
+@Native<Pointer<Uint8> Function(IntPtr)>(symbol: 'malloc')
+external Pointer<Uint8> allocate(int length);
+
+@Native<Void Function(Pointer<Uint8>)>(symbol: 'free')
+external void release(Pointer<Uint8> address);
+
+final class Buffer(final Uint8List bytes);
+
+void read((SendPort, Buffer) request) {
+  final (reply, buffer) = request;
+  reply.send(buffer.bytes[0]);
+}
+
+Future<void> main() async {
+  final port = ReceivePort(), address = allocate(1);
+  try {
+    address.value = 41;
+    final bytes = address.asTypedList(1);
+    await Isolate.spawn(read, (port.sendPort, Buffer(bytes)));
+    address.value = 99;
+    print(await port.first);
+  } finally {
+    port.close();
+    release(address);
+  }
+}
+''',
   'Expandos retain entries for reachable copied keys': r'''
 import 'dart:isolate';
 

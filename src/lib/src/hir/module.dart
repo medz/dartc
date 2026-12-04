@@ -114,4 +114,39 @@ final class HirModule(
       key: Map<HirClass, HirFunction>.unmodifiable(value),
   });
   final List<HirFunction> functions = .unmodifiable(functions);
+
+  /// Keeps these functions and virtual rows, with optional new class numbers.
+  HirModule withReachability(
+    Iterable<HirFunction> functions,
+    Map<HirSelector, Map<HirClass, HirFunction>> dispatch, {
+    Iterable<HirClass>? classes,
+  }) => HirModule(
+    main,
+    functions,
+    classes: classes ?? this.classes,
+    dispatch: dispatch,
+    globals: globals,
+    tests: tests,
+    likely: {
+      for (final MapEntry(:key, :value) in likely.entries)
+        if (dispatch[key] case final row?)
+          key: value.where(row.containsKey).toList(),
+    },
+    integers: integers,
+    allocate: allocate,
+    remember: remember,
+    raise: raise,
+    stackOverflow: stackOverflow,
+    uncaught: uncaught,
+    callback: callback,
+    api: api,
+    spawned: spawned,
+    handleImmediateKill: handleImmediateKill,
+    exports: exports,
+    eventLoop: eventLoop,
+    isInstance: isInstance,
+    sealedTypes: sealedTypes,
+    hasStringOperations: hasStringOperations,
+    hasNativeMessageEntry: hasNativeMessageEntry,
+  );
 }

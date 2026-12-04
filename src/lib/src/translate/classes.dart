@@ -232,6 +232,11 @@ final class ClassTable(final Declarations _declarations) {
           .utf16,
         _ => null,
       },
+      class_.allSupertypes.any(
+        (type) =>
+            type.element.name == 'TypedData' &&
+            type.element.library.uri.toString() == 'dart:typed_data',
+      ),
     );
   }
 

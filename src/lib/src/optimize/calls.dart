@@ -57,7 +57,10 @@ Set<HirFunction> entryPoints(HirModule module) => {
 };
 
 /// The class of the first argument when every call supplies the same class.
-Map<HirFunction, HirClass?> receiverClasses(HirModule module) {
+Map<HirFunction, HirClass?> receiverClasses(
+  HirModule module,
+  Iterable<HirFunction> additionalRoots,
+) {
   final receivers = <HirFunction, HirClass?>{};
   final forwarded = <HirFunction, Set<HirFunction>>{},
       pending = <HirFunction>[];
@@ -72,7 +75,7 @@ Map<HirFunction, HirClass?> receiverClasses(HirModule module) {
     pending.add(target);
   }
 
-  for (final function in entryPoints(module)) {
+  for (final function in {...entryPoints(module), ...additionalRoots}) {
     add(function, null);
   }
   for (final row in module.dispatch.values) {

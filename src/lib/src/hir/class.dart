@@ -52,7 +52,10 @@ enum HirElements() {
 }
 
 /// How a Dart string constant stores its code units.
-enum HirStringEncoding() { latin1, utf16 }
+enum HirStringEncoding() {
+  latin1,
+  utf16,
+}
 
 /// A class whose objects hold its superclass's fields and [ownFields].
 ///
@@ -65,6 +68,9 @@ final class HirClass(
   final HirElements? elements,
   final HirWeakness? weakness,
   final HirStringEncoding? stringEncoding,
+
+  /// Whether this class implements TypedData.
+  final bool isTypedData = false,
 ]) {
   final List<HirField> ownFields = .unmodifiable(ownFields);
 

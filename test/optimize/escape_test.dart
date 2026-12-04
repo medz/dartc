@@ -176,6 +176,13 @@ void _expectIterators(HirModule module, HirFunction function, bool replaced) {
       for (final call in body.whereType<HirVirtualCall>())
         if (call.selector.name == 'get iterator')
           ...module.dispatch[call.selector]!.values,
+      for (final call in body.whereType<HirCall>())
+        if (call.target case final HirFunction target
+            when const {
+              'get iterator',
+              'iterator',
+            }.contains(target.name.split('.').last))
+          target,
     };
     expect(
       allocates(body) ||
