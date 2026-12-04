@@ -4,7 +4,7 @@
 - The compiler is written anew; [ARCHITECTURE.md](ARCHITECTURE.md) tells how it works. Correct programs no longer depend on what an optimizer can prove, and each is checked against the official runtime.
 - The language is supported but for deferred imports, variables of type `Never` and `external` variables. Of the libraries, `dart:isolate` and parts of `dart:io` are missing. [README.md](README.md#know-what-to-expect) has the list.
 - Programs read files, and standard input and output, with the official `dart:io`.
-- `dart:ffi` calls C, is called by C, and has structs, unions and arrays. C posts to ports and has native ports, concurrent ones too, through `NativeApi`, and `Handle` and the functions of `dart_api_dl.h` (version 2.7) work, as do weak and finalizable handles, external typed data from C, and `NativeCallable.listener` with `Handle`. [PLAN.md](PLAN.md) lists where they differ from the official runtime, and why.
+- `dart:ffi` calls C, is called by C, and has structs, unions and arrays. C posts to ports and has native ports, concurrent ones too, through `NativeApi`, and `Handle` and the functions of `dart_api_dl.h` (version 2.7) work, as do weak and finalizable handles, external typed data from C, and `NativeCallable.listener` with `Handle`. [LIMITS.md](LIMITS.md) lists where they differ from the official runtime, and why.
 - Targets are macOS ARM64, Linux ARM64 and Linux x64. Intel Macs are no longer supported.
 - `--kind` is `exe` unless told otherwise; it was `object`.
 - `package:dartc/compiler.dart` has `compileProgram` and `compileLibrary` in place of `Compiler`. The libraries for parts of the old compiler are gone. `package:dartc/interop.dart` has only `Export`.

@@ -1,6 +1,6 @@
 # Dart 语言规范
 
-这里只列规范在哪里、dartc 的目标是什么。现在支持到哪里，见 [README](../README.md#know-what-to-expect) 和 [PLAN](../PLAN.md)。
+这里只列规范在哪里、dartc 的目标是什么。现在支持到哪里，见 [README](../README.md#know-what-to-expect) 和 [LIMITS](../LIMITS.md)。
 
 ## 基线
 
@@ -47,11 +47,11 @@ Wasm 是以后的目标。
 
 下面几条官方 3.14.0 和语言规范或它的本意不同，dartc 按规范做。这些测试程序有 `// official: …` 一行，期望是手写的：
 
-- 抽象声明给了别的默认值时，用实现的默认值（#61，dart-lang/sdk#52557）。[继承与省略实参的性质](proofs/README.md)
+- 抽象声明给了别的默认值时，用实现的默认值（#61，dart-lang/sdk#52557）。
 - 隐式协变的 `late final` 字段，写入错类型的值时检查（#63）。
 - 可空的类型别名和界：`C<NullableInt, Null>` 可以，`E<NullableInt>`（界是 `Object`）不行（#64，dart-lang/sdk#64958）。
 - 命名参数只是顺序不同的函数类型相等，散列也相同（#60）。
-- `int` 和 `double` 在常量和运行时都按精确值比较（#58、#141，[dart-lang/sdk#64728](https://github.com/dart-lang/sdk/issues/64728)）。如 `9007199254740993 == 9007199254740992.0` 为 `false`。[运行时比较公式的证明和反例](proofs/README.md)
+- `int` 和 `double` 在常量和运行时都按精确值比较（#58、#141，[dart-lang/sdk#64728](https://github.com/dart-lang/sdk/issues/64728)）。如 `9007199254740993 == 9007199254740992.0` 为 `false`。
 - 空短路延伸过显式类型参数：`receiver?.m<int>` 不调用也合法，类型是 `int Function(int)?`，接收者是 `null` 时得 `null`；括号仍结束空短路，`(receiver?.m)<int>` 是错误（#57，dart-lang/language#4817）。Dart 2.15 让类型参数成为选择器时，空短路的规则没有跟着更新；analyzer 已经这样推断类型，官方编译器拒绝。
 
 ## 函数身份的不变量
@@ -69,8 +69,6 @@ Wasm 是以后的目标。
 `SendPort.send` 规定同组 isolate 可以共享不可变对象，其他可发送对象按传递对象图复制。`Expando` 的约定规定键的生命周期。两者都没有规定共享常量键在新表中的项。dartc 的选择是只有进入消息复制索引的键才能激活对应的键值对。官方 3.14.0 的 JIT 和 AOT 也都清除只靠弱边可达的项，以及键随消息共享的常量项。[SendPort.send](https://api.dart.dev/dart-isolate/SendPort/send.html) · [Expando](https://api.dart.dev/dart-core/Expando-class.html)
 
 可发送的映射在接收方重建索引时，键的 `hashCode` 可以读取同一条消息中的 `Expando`。dartc 先恢复所有 `Expando` 的索引，再执行用户的哈希函数。官方 3.14.0 在 `hashCode` 读取 `expando[this]!` 的实例上可能抛出 `IsolateSpawnException`。此处由 dartc 的复制契约决定接收方查到原值。[#133](https://github.com/medz/dartc/issues/133)
-
-可达性规则和反例见[证明记录](proofs/README.md#expando-的消息可达性133)。
 
 ## 系统 TLS 能力（#136）
 

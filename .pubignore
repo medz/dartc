@@ -1,2 +1,11 @@
-# pub reads ignore rules above the staging directory. The staged package is
-# already restricted to the files selected by the release tool.
+# Published: pubspec.yaml, README.md, CHANGELOG.md, LICENSE, bin, hook, lib, native.
+.*
+/*
+!/pubspec.yaml
+!/README.md
+!/CHANGELOG.md
+!/LICENSE
+!/bin/
+!/hook/
+!/lib/
+!/native/

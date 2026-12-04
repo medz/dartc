@@ -4,9 +4,9 @@ import 'package:dartc/compiler_api.dart';
 
 import 'build.dart' show buildCompiler;
 import 'src/embedded.dart';
-import 'src/package.dart';
 
-/// Builds the offline pub package and the native compiler for every host.
+/// Builds the compiler libraries of the pub package and the native compiler
+/// for every host.
 Future<void> main(List<String> arguments) async {
   if (arguments.isNotEmpty) {
     stderr.writeln('Usage: dart run tool/release.dart');
@@ -54,7 +54,6 @@ Future<void> main(List<String> arguments) async {
         'dartc',
       ]);
     }
-    await packRelease(assets);
     await _install(assets, Directory('native'), work);
     await _install(downloads, Directory('build/standalone'), work);
     final executable = File('build/standalone/${hostTarget!.label}/dartc');

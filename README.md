@@ -261,7 +261,7 @@ The exit code is 0 if the output was written, 1 if the program cannot be compile
 ## Documentation
 
 - [Compiler API](https://github.com/medz/dartc/blob/main/lib/compiler.dart): compile from Dart.
-- [Architecture](https://github.com/medz/dartc/blob/main/ARCHITECTURE.md) and [plan](https://github.com/medz/dartc/blob/main/PLAN.md), in Chinese: how the compiler works, and what is next.
+- [Architecture](https://github.com/medz/dartc/blob/main/ARCHITECTURE.md) and [known limits](https://github.com/medz/dartc/blob/main/LIMITS.md), in Chinese: how the compiler works, and where it differs from the official runtime.
 - [Testing guide](https://github.com/medz/dartc/blob/main/test/README.md).
 - [SDK sources](https://github.com/medz/dartc/blob/main/src/sdk/README.md).
 
@@ -291,15 +291,13 @@ dart run tool/build.dart
 ./build/dartc --help
 ```
 
-The release tool bootstraps dartc with the Dart SDK, then uses dartc to compile itself as a shared library and an executable for each host. It stages the shared libraries in the pub package under `build/package/` and uses `tar` with xz support to archive the native executables under `build/standalone/`.
+The release tool bootstraps dartc with the Dart SDK, then uses dartc to compile itself as a shared library and an executable for each host. It writes the shared libraries to `native/` and uses `tar` with xz support to archive the native executables under `build/standalone/`. The repository root is the pub package; `.pubignore` selects what it publishes.
 
 ```sh
 dart run tool/release.dart
 DARTC_DISTRIBUTION=1 dart test test/distribution_test.dart
-dart pub -C build/package publish --dry-run
+dart pub publish --dry-run
 ```
-
-When releasing, publish the staged package with `dart pub -C build/package publish`. Its manifest contains the runtime dependencies. The workspace manifest also configures the private compiler for development.
 
 ---
 

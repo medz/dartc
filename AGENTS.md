@@ -1,6 +1,6 @@
 dartc is an ahead-of-time compiler for Dart, written in Dart. It makes executables, object files, static and shared libraries for macOS ARM64, Linux ARM64 and Linux x64, without a C compiler or linker. Use Dart SDK 3.14.0.
 
-`ARCHITECTURE.md` (in Chinese) has the design and the decisions behind it; `PLAN.md` (in Chinese) has the progress and known limits. What is not done is in the GitHub issues. Read the matching rows of ARCHITECTURE §5 before changing how something works, and update them when it changes.
+`ARCHITECTURE.md` (in Chinese) has the design and the decisions behind it; `LIMITS.md` (in Chinese) has the known limits. What is not done is in the GitHub issues. Read the matching rows of ARCHITECTURE §5 before changing how something works, and update them when it changes.
 
 ## Commands
 
@@ -23,8 +23,6 @@ dart run tool/size.dart <program> [function]   # what the bytes are; why a funct
 With `DARTC_SELF_HOSTING=1`, `test/driver/build_test.dart` also lets the compiler compile itself, which takes many minutes and gigabytes of memory.
 
 A change for speed, size or compiling shows what `tool/measure.dart` gives before and after: run time against the official AOT, bytes, and the time and memory of compiling. It then updates the baseline with `--update`, and with `--self` when it changes the compiler's own speed.
-
-[The optimization workflow](tool/bench/WORKFLOW.md) describes how to select a bottleneck, compare alternatives, and validate a change on real workloads.
 
 A ratio is the median of rounds that run ours and the official program in turn, spread over the whole run; ± is where that median lies with a chance of about 95%. A change in parentheses is noise, as the ranges of now and of the baseline meet. Runs of the same build on an idle machine give ratios within about ±2.5% of each other, so a change outside parentheses but smaller than that needs another run before it counts.
 
