@@ -217,7 +217,7 @@ LirFunction _post() {
   const own = Callbacks.postedBlock + CallBlock.stack;
   final size = code.binary(.add, stackBytes, code.number(own));
   final made = code.add(callSystem('malloc', [size]));
-  code.store(.i64, made, code.number(0));
+  code.store(.i64, made, code.number(0), Callbacks.postedNext);
   code.store(.i64, made, slot, Callbacks.postedSlot);
   code.add(
     callSystem('memcpy', [
@@ -234,7 +234,7 @@ LirFunction _post() {
   code.block.end(
     Branch(
       code.integer(last),
-      LirEdge(append, [last]),
+      LirEdge(append, [code.at(last, Callbacks.postedNext)]),
       LirEdge(append, [code.at(queue, _first)]),
     ),
   );
@@ -260,7 +260,7 @@ LirFunction _take() {
   _lock(code.block);
   final first = code.load(.i64, queue, _first);
   code.when(first, () {
-    final next = code.load(.i64, first);
+    final next = code.load(.i64, first, Callbacks.postedNext);
     code.store(.i64, queue, next, _first);
     code.when(code.compare(.eq, next, code.number(0)), () {
       code.store(.i64, queue, next, _last);
