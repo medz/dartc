@@ -1,9 +1,53 @@
 import 'dart:_heap/machine.dart' show isSame;
 import 'dart:_heap/objects.dart'
-    show lengthOf, loadInt64, loadUint16, loadUint8, storeUint16, storeUint8;
+    show
+        lengthOf,
+        loadInt64,
+        loadReference,
+        loadUint16,
+        loadUint8,
+        storeInt64,
+        storeReference,
+        storeUint16,
+        storeUint8;
 
-/// What string interpolations with several parts do.
-String _interpolate(List values) => _StringBase._interpolate(values);
+/// What string interpolations with several parts do. Their parts are in an
+/// array of their own, where each becomes its text before they are joined.
+String _interpolate(List values) {
+  final count = lengthOf(values);
+  var length = 0, isNarrow = true;
+  for (var i = 0; i < count; i++) {
+    final part = loadReference(values, i);
+    // Integers are written where they go.
+    if (part is int) {
+      length += _decimalLength(part);
+      continue;
+    }
+    final text = unsafeCast<_StringBase>(
+      part is String ? part : part.toString(),
+    );
+    storeReference(values, i, text);
+    length += text.length;
+    if (text is! _OneByteString && text.length > 0) isNarrow = false;
+  }
+  final _StringBase result = isNarrow
+      ? _OneByteString._allocate(length)
+      : _TwoByteString._allocate(length);
+  var at = 0;
+  for (var i = 0; i < count; i++) {
+    final part = loadReference(values, i);
+    if (part is int) {
+      final digits = _decimalLength(part);
+      _writeDecimal(result, at, part, digits);
+      at += digits;
+      continue;
+    }
+    final text = unsafeCast<_StringBase>(part);
+    text._copyTo(result, at);
+    at += text.length;
+  }
+  return result;
+}
 
 /// What string interpolations with one part do.
 String _interpolateSingle(Object? value) =>
@@ -134,17 +178,65 @@ class _StringBase {
     return true;
   }
 
-  /// Copies all code units into [to], from [at].
-  void _copyTo(_StringBase to, int at) {
+  @patch
+  int indexOf(Pattern pattern, [int start = 0]) {
     final length = this.length;
+    if (start < 0 || start > length) {
+      throw RangeError.range(start, 0, length, 'start');
+    }
+    if (pattern is! String) {
+      for (var i = start; i <= length; i++) {
+        if (pattern.matchAsPrefix(this, i) != null) return i;
+      }
+      return -1;
+    }
+    final other = unsafeCast<_StringBase>(pattern), count = other.length;
+    if (count == 0) return start;
+    // Only where the first code unit is found is the rest compared.
+    final first = other._unitAt(0);
+    for (var i = start; i <= length - count; i++) {
+      if (_unitAt(i) == first && _hasAt(i, other, count)) return i;
+    }
+    return -1;
+  }
+
+  /// Whether the code units of [other] after its first, of which it has
+  /// [count], follow [at].
+  bool _hasAt(int at, _StringBase other, int count) {
+    for (var i = 1; i < count; i++) {
+      if (_unitAt(at + i) != other._unitAt(i)) return false;
+    }
+    return true;
+  }
+
+  /// Copies all code units into [to], from [at].
+  void _copyTo(_StringBase to, int at) => _copyRange(to, at, 0, length);
+
+  /// Copies the code units from [start] to [end] into [to], from [at].
+  void _copyRange(_StringBase to, int at, int start, int end) {
+    // Strings of the same width are copied eight bytes at a time.
     if (to is _OneByteString) {
-      for (var i = 0; i < length; i++) {
-        storeUint8(to, at + i, _unitAt(i));
+      if (this is _OneByteString) return _copyBytes(to, at, start, end - start);
+      for (var i = start; i < end; i++) {
+        storeUint8(to, at + i - start, _unitAt(i));
       }
+    } else if (this is _TwoByteString) {
+      _copyBytes(to, at * 2, start * 2, (end - start) * 2);
     } else {
-      for (var i = 0; i < length; i++) {
-        storeUint16(to, (at + i) * 2, _unitAt(i));
+      for (var i = start; i < end; i++) {
+        storeUint16(to, (at + i - start) * 2, _unitAt(i));
       }
+    }
+  }
+
+  /// Copies [bytes] of this from the byte [from] into [to], from the byte [at].
+  void _copyBytes(_StringBase to, int at, int from, int bytes) {
+    var i = 0;
+    for (; i + 8 <= bytes; i += 8) {
+      storeInt64(to, at + i, loadInt64(this, from + i));
+    }
+    for (; i < bytes; i++) {
+      storeUint8(to, at + i, loadUint8(this, from + i));
     }
   }
 
@@ -219,17 +311,32 @@ class _StringBase {
   }
 
   @patch
+  static String _joinReplaceAllOneByteResult(
+    String base,
+    List matches,
+    int length,
+  ) => _joinReplaceAllResult(base, matches, length, true);
+
+  @patch
   static String _joinReplaceAllResult(
     String base,
     List matches,
     int length,
     bool replacementStringsAreOneByte,
   ) {
-    final parts = [];
+    final from = unsafeCast<_StringBase>(base);
+    // Which width the result has is not seen, so it is wide if anything is.
+    final _StringBase result =
+        replacementStringsAreOneByte && from is _OneByteString
+        ? _OneByteString._allocate(length)
+        : _TwoByteString._allocate(length);
+    var at = 0;
     for (var i = 0; i < matches.length; i++) {
       final part = matches[i];
       if (part is String) {
-        parts.add(part);
+        final text = unsafeCast<_StringBase>(part);
+        text._copyTo(result, at);
+        at += text.length;
         continue;
       }
       // Slices are a negative number, or where they start and end.
@@ -241,9 +348,10 @@ class _StringBase {
       } else {
         end = matches[++i];
       }
-      parts.add(base.substring(start, end));
+      from._copyRange(result, at, start, end);
+      at += end - start;
     }
-    return _concatRangeNative(parts, 0, parts.length);
+    return result;
   }
 }
 

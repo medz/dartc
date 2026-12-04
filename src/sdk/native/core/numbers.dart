@@ -1,7 +1,7 @@
-import 'dart:_heap/machine.dart' 
+import 'dart:_heap/machine.dart'
     show formatDouble, load8, outputBuffer, parseDouble, store8;
 import 'dart:_heap/objects.dart'
-    show floatBits, floatToInt, intToFloat, storeUint8;
+    show floatBits, floatToInt, intToFloat, storeUint16, storeUint8;
 
 @patch
 class _IntegerImplementation {
@@ -64,20 +64,9 @@ class _Mint {
   }
 
   String toString() {
-    // Of numbers, the smallest has no positive counterpart.
-    var rest = this < 0 ? this : -this;
-    var digits = 1;
-    for (var left = rest ~/ 10; left != 0; left ~/= 10) {
-      digits++;
-    }
-    final length = this < 0 ? digits + 1 : digits;
+    final length = _decimalLength(this);
     final result = _OneByteString._allocate(length);
-    if (this < 0) storeUint8(result, 0, 45);
-    for (var at = length - 1; at >= length - digits; at--) {
-      final next = rest ~/ 10;
-      storeUint8(result, at, 48 + next * 10 - rest);
-      rest = next;
-    }
+    _writeDecimal(result, 0, this, length);
     return result;
   }
 }
@@ -139,7 +128,8 @@ class _Double {
   bool get isNaN => this != this;
 
   /// Whether every value as large is an integer, or none.
-  bool get _isWhole => !(this > -4503599627370496.0 && this < 4503599627370496.0);
+  bool get _isWhole =>
+      !(this > -4503599627370496.0 && this < 4503599627370496.0);
 
   @patch
   double truncateToDouble() {
@@ -220,7 +210,8 @@ class _Double {
     if (point < -5 || point > precision) {
       return '$_sign${text._scientific(precision)}';
     }
-    final digits = text._digits + _Decimal._zeros(precision - text._digits.length);
+    final digits =
+        text._digits + _Decimal._zeros(precision - text._digits.length);
     if (point <= 0) return '${_sign}0.${_Decimal._zeros(-point)}$digits';
     if (point == precision) return '$_sign$digits';
     return '$_sign${digits.substring(0, point)}.${digits.substring(point)}';
@@ -414,4 +405,26 @@ final class _Decimal {
 class _BigIntImpl {
   @patch
   static final bool _isIntrinsified = false;
+}
+
+/// How many code units [value] has in decimal.
+int _decimalLength(int value) {
+  // Of numbers, the smallest has no positive counterpart.
+  var digits = 1;
+  for (var left = (value < 0 ? value : -value) ~/ 10; left != 0; left ~/= 10) {
+    digits++;
+  }
+  return value < 0 ? digits + 1 : digits;
+}
+
+/// Writes [value] in decimal, [length] code units, into [to] from [at].
+void _writeDecimal(_StringBase to, int at, int value, int length) {
+  final isNarrow = to is _OneByteString;
+  var rest = value < 0 ? value : -value;
+  for (var i = at + length - 1; i >= at; i--) {
+    final next = rest ~/ 10;
+    final unit = i == at && value < 0 ? 45 : 48 + next * 10 - rest;
+    isNarrow ? storeUint8(to, i, unit) : storeUint16(to, i * 2, unit);
+    rest = next;
+  }
 }
