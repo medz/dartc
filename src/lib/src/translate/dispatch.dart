@@ -369,11 +369,11 @@ final class DispatchBuilder(
   }) {
     final system = found.library.typeSystem;
     final parameters = found.formalParameters;
-    final own = _parametersAt(class_, found) ?? parameters;
+    final own = _parametersAt(class_, found, found) ?? parameters;
     final checked = <int>{};
     for (final other in overriddenBy(class_, found)) {
       final original = other.formalParameters;
-      final others = _parametersAt(class_, other) ?? original;
+      final others = _parametersAt(class_, other, found) ?? original;
       for (final (index, declared) in others.indexed) {
         final place = declared.isNamed
             ? parameters.indexWhere((p) => p.isNamed && p.name == declared.name)
@@ -406,8 +406,8 @@ final class DispatchBuilder(
     ExecutableElement member,
     int place,
   ) {
-    final own = _parametersAt(class_, found);
-    final given = _parametersAt(class_, member);
+    final own = _parametersAt(class_, found, found);
+    final given = _parametersAt(class_, member, found);
     if (own == null || given == null) return false;
     final parameter = own[place];
     final source = parameter.isNamed
@@ -417,19 +417,38 @@ final class DispatchBuilder(
         found.library.typeSystem.isSubtypeOf(source.type, parameter.type);
   }
 
-  /// The parameters of [element] with the types they have for objects of
-  /// [class_], in terms of its type parameters.
+  /// The parameters of [element] for objects of [class_], in terms of the
+  /// type parameters of [class_] and of [found], whose type parameters stand
+  /// for those of [element].
   static List<FormalParameterElement>? _parametersAt(
+    InterfaceElement class_,
+    ExecutableElement element,
+    ExecutableElement found,
+  ) {
+    final member = _memberAt(class_, element), own = _memberAt(class_, found);
+    if (member == null || own == null) return null;
+    final types = [
+      for (final parameter in own.typeParameters)
+        parameter.instantiate(nullabilitySuffix: .none),
+    ];
+    if (member.typeParameters.length != types.length) {
+      return member.formalParameters;
+    }
+    return member.type.instantiate(types).formalParameters;
+  }
+
+  /// [element] as a member of [class_].
+  static ExecutableElement? _memberAt(
     InterfaceElement class_,
     ExecutableElement element,
   ) {
     final owner = element.enclosingElement;
     if (owner is! InterfaceElement) return null;
     final type = class_.thisType.asInstanceOf(owner);
-    return <ExecutableElement>[...?type?.methods, ...?type?.setters]
-        .where((own) => own.baseElement == element.baseElement)
-        .firstOrNull
-        ?.formalParameters;
+    return <ExecutableElement>[
+      ...?type?.methods,
+      ...?type?.setters,
+    ].where((own) => own.baseElement == element.baseElement).firstOrNull;
   }
 
   /// A function called as [selector] says that does the work of
