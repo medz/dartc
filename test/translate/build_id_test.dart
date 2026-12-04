@@ -1,7 +1,6 @@
 @Timeout.factor(4)
 library;
 
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -54,7 +53,7 @@ void main() {
     expect(official.stdout, 'null\n', reason: '${official.stderr}');
     for (final host in Host.all) {
       final told = <String>{};
-      for (final (collectsAlways, embedded) in [
+      for (final (collectsAlways, readsTls) in [
         (false, false),
         (true, false),
         (false, true),
@@ -62,16 +61,14 @@ void main() {
         final options = CompileOptions(
           target: host.target,
           collectsAlways: collectsAlways,
-          tlsProvider: embedded ? .boringSsl : .system,
-          environment: {if (embedded) 'readTls': 'true'},
+          environment: {if (readsTls) 'readTls': 'true'},
         );
         final image = await compileProgram(path, options);
-        expect(latin1.decode(image).contains('BoringSSL, revision '), embedded);
         final program = '${directory.path}/program';
         writeProgram(image, program);
         final run = await host.run(program);
         final reason =
-            '${host.target}, collecting always: $collectsAlways, embedded TLS: $embedded';
+            '${host.target}, collecting always: $collectsAlways, reaches TLS: $readsTls';
         expect(run.code, 0, reason: '$reason\n${run.errors}');
         final id = _toldToTools(image, isLinux: host.isLinux);
         expect(run.output, '$id\n', reason: reason);
@@ -80,8 +77,7 @@ void main() {
       expect(
         told,
         hasLength(3),
-        reason:
-            'Collecting always and linking TLS each produce a different image.',
+        reason: 'Collecting always and reaching TLS each produce a different image.',
       );
     }
   }, skip: Host.missing);

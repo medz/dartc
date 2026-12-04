@@ -399,36 +399,27 @@ void main() {
         '-ldl',
       ], directory.path);
       expect(built.exitCode, 0, reason: '${built.stderr}');
-      for (final provider in TlsProvider.values) {
-        writeProgram(
-          await compileProgram(
-            path,
-            CompileOptions(target: host.target, tlsProvider: provider),
-          ),
-          program,
-        );
-        final run = await host.run(program, arguments: [peer]);
-        expect(
-          run.code,
-          0,
-          reason: '${host.target} $provider\n${run.output}${run.errors}',
-        );
-        expect(
-          run.output,
-          [
-            '771: matching keys, renegotiation false',
-            host.isLinux || (provider == .boringSsl && _macHasTls13)
-                ? '772: matching keys, renegotiation false'
-                : _macHasTls13
-                ? 'TLS 1.3 system key logging unavailable'
-                : 'TLS 1.3 unavailable',
-            '771: refused',
-            '771: matching keys, renegotiation true',
-            '',
-          ].join('\n'),
-          reason: run.errors,
-        );
-      }
+      writeProgram(
+        await compileProgram(path, CompileOptions(target: host.target)),
+        program,
+      );
+      final run = await host.run(program, arguments: [peer]);
+      expect(run.code, 0, reason: '${host.target}\n${run.output}${run.errors}');
+      expect(
+        run.output,
+        [
+          '771: matching keys, renegotiation false',
+          host.isLinux
+              ? '772: matching keys, renegotiation false'
+              : _macHasTls13
+              ? 'TLS 1.3 system key logging unavailable'
+              : 'TLS 1.3 unavailable',
+          '771: refused',
+          '771: matching keys, renegotiation true',
+          '',
+        ].join('\n'),
+        reason: run.errors,
+      );
     }
   });
 }
@@ -451,26 +442,15 @@ Future<void> _agrees(String source, {bool needsTls13 = false}) async {
   expect(expected.exitCode, 0, reason: '${expected.stderr}');
   final program = '${directory.path}/program';
   for (final host in Host.all) {
-    for (final provider in TlsProvider.values) {
-      writeProgram(
-        await compileProgram(
-          path,
-          CompileOptions(target: host.target, tlsProvider: provider),
-        ),
-        program,
-      );
-      final run = await host.run(
-        program,
-        arguments: [
-          if (needsTls13 &&
-              provider == .system &&
-              !host.isLinux &&
-              !_macHasTls13)
-            'tls1.2',
-        ],
-      );
-      expect(run.output, expected.stdout, reason: '${host.target}');
-      expect(run.code, 0, reason: '${host.target}\n${run.errors}');
-    }
+    writeProgram(
+      await compileProgram(path, CompileOptions(target: host.target)),
+      program,
+    );
+    final run = await host.run(
+      program,
+      arguments: [if (needsTls13 && !host.isLinux && !_macHasTls13) 'tls1.2'],
+    );
+    expect(run.output, expected.stdout, reason: '${host.target}');
+    expect(run.code, 0, reason: '${host.target}\n${run.errors}');
   }
 }

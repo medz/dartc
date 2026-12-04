@@ -20,10 +20,6 @@ SdkFiles readSdkFiles({
     final from = directory.uri.path;
     for (final file in directory.listSync(recursive: true).whereType<File>()) {
       final path = '$name/${file.uri.path.substring(from.length)}';
-      if (name == 'native' && path.endsWith('.asset')) {
-        files[path] = String.fromCharCodes(file.readAsBytesSync());
-        continue;
-      }
       final isSource = path.endsWith('.dart') || path.endsWith('.json');
       if (!isSource && path != 'std/version' || _unused.hasMatch(path)) {
         continue;

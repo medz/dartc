@@ -92,11 +92,7 @@ void main() {
 
   test('an archive preserves the installed SDK of every target', () async {
     final files = await packagedSdkFiles();
-    final sdks = [
-      for (final target in Target.values)
-        for (final provider in TlsProvider.values)
-          sdkFor(target, files, tlsProvider: provider),
-    ];
+    final sdks = [for (final target in Target.values) sdkFor(target, files)];
     // A part can be absent, empty or differ inside a surrogate pair.
     const parts = ['', 'x🙂x', 'x🙃x'];
     for (final (index, sdk) in sdks.indexed) {
@@ -106,12 +102,11 @@ void main() {
         }
       }
     }
-    final archive = SdkArchive(SdkArchive.pack(sdks), sdks.first.assets);
+    final archive = SdkArchive(SdkArchive.pack(sdks));
     for (final (index, sdk) in sdks.indexed) {
       final installed = archive.view(index);
       expect(installed.files, sdk.files);
       expect(installed.libraries, sdk.libraries);
-      expect(installed.assets, sdk.assets);
     }
   });
 

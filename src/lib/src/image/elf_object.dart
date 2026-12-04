@@ -160,13 +160,7 @@ final class _ElfObject(final EmittedCode code) {
         ..u16(i + 1)
         ..zeros(16);
     }
-    symbols.bytes(
-      encodeElfSymbols(
-        _symbols,
-        names,
-        weak: code.weakExternals,
-      ).sublist(elfSymbolBytes),
-    );
+    symbols.bytes(encodeElfSymbols(_symbols, names).sublist(elfSymbolBytes));
     return symbols.finish();
   }
 

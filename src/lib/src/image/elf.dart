@@ -339,11 +339,7 @@ final class _ElfImage(
       if (entry != null) 'interp': _interpreter,
       'note': _note,
       'hash': hash,
-      'dynsym': encodeElfSymbols(
-        _symbols(addresses),
-        names,
-        weak: code.weakExternals,
-      ),
+      'dynsym': encodeElfSymbols(_symbols(addresses), names),
       'dynstr': _nameBytes,
       'rela': _relocations(),
       'constants': _constants(),

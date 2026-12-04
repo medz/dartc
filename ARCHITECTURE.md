@@ -205,14 +205,13 @@ LIR 解释器会检查这些条件，违反就报内部错误，用来抓 loweri
 | 子进程和信号 | `posix_spawn` 启动。Linux 按子进程的 `PATH` 和工作目录查找，`ENOEXEC` 时交给 shell。macOS 用 `posix_spawnp` 查找不带目录的程序。标准输入经事件循环分段写入。退出由 macOS 的 kqueue、Linux 的 pidfd 通知。分离的进程关闭无关描述符，退出后也会回收，父进程可自行退出。信号使用系统编号，监听失败或取消时恢复监听前的状态 |
 | 监视文件 | 复用官方的 `_WatchedPath` 和事件换算，每个订阅按自己的掩码筛选事件。Linux 用 inotify，文件由事件循环等。同一路径的监视合并内核掩码，首次注册失败就关闭描述符。macOS 用 FSEvents，流放在主线程的 run loop 上，有监视时由一个 20 毫秒的定时器驱动。路径解析或流启动失败会报告错误并清理本次注册的资源。根目录的事件保留完整路径 |
 | 网络 | 官方的 `_NativeSocket` 和其上的 `Socket`、`HttpServer`、`HttpClient`、`WebSocket` 不变，只换掉原生函数和它与事件处理器之间的端口：BSD socket 不阻塞，由事件循环用 `poll` 等。每次主机名查询由独立的 pthread 调用系统的 `getaddrinfo`，按系统顺序把地址和最终状态发给事件循环监听的 Unix 数据报套接字。工作线程只访问它拥有的 C 数据；isolate 提前退出时关闭接收端。读到或写不完时才再等，像官方边沿触发那样；没有销毁的 socket 让程序继续，和官方一样。在同一处监听要 `shared`，官方的这条规则也照做 |
-| TLS | 官方 `_RawSecureSocket` 的四个缓冲区共用一个内存 BIO 引擎。默认用目标系统加载器打开 Linux OpenSSL 3 或 macOS LibreSSL；选择 `--tls-provider=boringssl` 会在程序中嵌入 BoringSSL。两种实现都在 macOS 使用 SecTrust 检查证书链、主机名及钥匙串信任设置。收到对端证书后，BIO 中的握手字节要等证书验证或 `onBadCertificate` 通过才能发出。TLS 1.2 客户端显式允许重新协商时，每张对端证书都必须与第一次握手相同。TLS 的协议版本、ALPN、私钥解密和客户端 CA 名单交给所选库。密钥日志只来自实际握手。BoringSSL 和 Linux OpenSSL 使用原生回调，macOS 系统库能给出 TLS 1.2 的 `CLIENT_RANDOM`。明文读写受 socket 背压约束 |
+| TLS | 官方 `_RawSecureSocket` 的四个缓冲区共用一个内存 BIO 引擎。程序通过目标系统加载器打开 Linux OpenSSL 3 或 macOS LibreSSL。macOS 使用 SecTrust 检查证书链、主机名及钥匙串信任设置。收到对端证书后，BIO 中的握手字节要等证书验证或 `onBadCertificate` 通过才能发出。TLS 1.2 客户端显式允许重新协商时，每张对端证书都必须与第一次握手相同。TLS 的协议版本、ALPN、私钥解密和客户端 CA 名单交给系统 TLS 库。密钥日志只来自实际握手。Linux OpenSSL 使用原生回调，macOS 系统库能给出 TLS 1.2 的 `CLIENT_RANDOM`。明文读写受 socket 背压约束 |
 | 退出码 | 程序设过 `exitCode` 时，事件循环结束后用它退出 |
 | macOS 动态库 | 在加载命令和代码之间预留一个系统路径的长度，使打包工具可以改写动态库的安装名 |
 | 编译器分发 | pub 包随附标准 `dartc --kind=shared` 为各宿主编译的库。构建钩子按宿主系统和架构注册包内的动态库，包的 CLI 和 Dart API 都调用该库。用户程序的目标和优化选项由编译请求决定 |
 | 目标平台 | `native` 的 `Target`。传值规则、系统函数、文件格式按它选；`src/sdk/native/<库>/<系统>/` 里的补丁只给那个系统 |
-| Linux | 只依赖 libc 和 libm，不带符号版本；默认用到 TLS 时才打开系统的 `libssl.so.3` 和 `libcrypto.so.3`。`.linuxEntry` 调用 `__libc_start_main`。所有导入在启动时绑定，之后只读 |
+| Linux | 只依赖 libc 和 libm，不带符号版本。用到 TLS 时才打开系统的 `libssl.so.3` 和 `libcrypto.so.3`。`.linuxEntry` 调用 `__libc_start_main`。所有导入在启动时绑定，之后只读 |
 | ELF 基址重定位 | 普通可执行文件将有文件字节的内部指针位置和指针值各用 32 位的映像相对地址记录。加载器在保护只读段前通过一项 IRELATIVE 调用叶函数，叶函数从表直接填好这批指针。符号绑定、零填充页和超出编码范围的修正仍使用 RELA。x64 保持常量、代码和数据的页内位置。计入填充后仍能缩小文件时才使用这套编码，并保留 glibc 2.34 兼容性 |
-| 嵌入 TLS | SDK 中按目标交付经审核的固定版本机器码、数据和重定位。归档直接存放段字节，以相邻位置和同一符号的加数差编码重定位。只有当可达的 SDK 绑定引用 BoringSSL 入口时，驱动才解压相应资产。映像写入器将代码、常量和可写数据分别放置，并解析符号及加数。对象和静态库保留系统链接所需重定位。Mach-O 按符号选择 libSystem 或 libc++，ELF 直接使用 libc 和 libm |
 | Mach-O 文件布局 | 可执行文件和动态库用布局给出的偏移，把命令、代码、桩、常量、带修正的段和链接表写入一块零初始化的最终缓冲。代码签名为签名区前的每个 16 KiB 映像页保存一个 SHA-256 哈希，末页只覆盖实际文件字节 |
 | Mach-O Dart 常量 | 可执行文件和动态库中的不可变 Dart 实例按 8 字节对齐，相邻实例起点至少相隔 16 字节，以保留按地址计算的身份哈希区分。降级时标记这些实例，标记参与构建 ID。原生数据和交给系统链接器的目标文件仍使用 16 字节对齐 |
 | 可写零数据 | 加载器补零并保留可写对象的虚拟地址。Mach-O 的链式修正从文件读取指针，因此在最后一个非零字节或待修正指针之后按页划出 `__bss`。整段只有零且无修正时，`__DATA` 只含 `__bss`，没有文件页。ELF 的 RELA 表另存加数，可以直接修正 `.bss` 中的指针；保留的初始化前缀按 16 字节对齐 |
@@ -239,7 +238,7 @@ LIR 解释器会检查这些条件，违反就报内部错误，用来抓 loweri
 | 泛型的检查 | 参数的类型含类的 `T` 时，由适配函数检查；结果里函数的参数含 `T` 时，由调用处检查。检查超类型的实参时，沿模板逐项替换并比较，目标实参是顶类型时直接跳过该项 |
 | 运行时实现 | 用 Dart 写，走同一条流水线 |
 | 源码库链接 | dartc 按依赖顺序链接各组互相导入的库。analyzer 在内存中建立声明、类型和常量，直接从语法树读取源码位置。文件内容、语言版本和特性共同标识本次输入。SDK 的 `dart:` 库先链接声明、类型和常量，翻译首次访问一个库的函数体时才解析该库。用户库在编译前完成解析和诊断，包括未被调用的函数。增量分析器仍可通过字节存储复用文件与库摘要 |
-| 标准库 | `src/sdk/std` 保留原样的官方源码。解析 SDK 的 `dart:` 库时跳过 analyzer 的警告检查；其他库保留完整诊断，含位于 SDK 目录内的 `file:` 库。检出省去 `readSdkFiles` 在所有原生目标上都排除的 JS、Web 和 Wasm 文件。先合上官方给 VM 的补丁（`dart:developer` 除外，它会带来 `dart:io`；`dart:isolate` 也除外，它靠 VM 的端口），再合上 `src/sdk/native` 的补丁。`dart:collection` 和 `dart:_http` 只用官方的补丁。合并在内存里按文字替换声明，类补丁的 mixin 接在原有 mixin 之后。发布时预合并每种目标与 TLS 提供方的组合，归档共享相同文件和不同文件的公共首尾。三个目标的 BoringSSL 原生资产按压缩字节分别嵌入，只在链接需要其入口的程序时展开。合并已消费的官方补丁只留在源码检出。编译时按照目标还原文件，并把本次声明的环境写入 `dart:core` |
+| 标准库 | `src/sdk/std` 保留原样的官方源码。解析 SDK 的 `dart:` 库时跳过 analyzer 的警告检查；其他库保留完整诊断，含位于 SDK 目录内的 `file:` 库。检出省去 `readSdkFiles` 在所有原生目标上都排除的 JS、Web 和 Wasm 文件。先合上官方给 VM 的补丁（`dart:developer` 除外，它会带来 `dart:io`；`dart:isolate` 也除外，它靠 VM 的端口），再合上 `src/sdk/native` 的补丁。`dart:collection` 和 `dart:_http` 只用官方的补丁。合并在内存里按文字替换声明，类补丁的 mixin 接在原有 mixin 之后。发布时预合并各目标的标准库，归档共享相同文件和不同文件的公共首尾。合并已消费的官方补丁只留在源码检出。编译时按照目标还原文件，并把本次声明的环境写入 `dart:core` |
 | `UserTag` | 按标签名复用对象。达到 256 个（含 `Default`）后，创建新标签会抛出 `UnsupportedError`。公开常量 `UserTag.maxUserTags` 的值为 64。两者都与官方 Dart 3.14 一致 |
 | 运行时的库 | `src/lib/src/heap` 就是 `dart:_heap`。`machine.dart` 和 `objects.dart` 里的函数各是一条操作 |
 | 数组 | 有元素的类：头、一个字段、元素个数、元素。元素是引用或字节。由 `@pragma('dartc:elements')` 标出。没有初始元素的可增长列表共用空存储，每次创建独立的列表对象，首次增长时取得自己的存储 |

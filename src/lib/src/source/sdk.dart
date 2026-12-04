@@ -12,7 +12,6 @@ import 'sdk_files.dart';
 final class SdkSources(
   final SdkFiles files,
   final List<String> names, {
-  final SdkFiles assets = const {},
   final Map<String, String> declared = const {},
 }) {
   static const _place = '/dartc-sdk';
@@ -22,7 +21,7 @@ final class SdkSources(
   SdkSources withEnvironment(Map<String, String> declared) =>
       declared.isEmpty && this.declared.isEmpty
       ? this
-      : SdkSources(files, names, assets: assets, declared: declared);
+      : SdkSources(files, names, declared: declared);
 
   /// What `fromEnvironment` knows.
   late final Map<String, String> environment = {
@@ -125,14 +124,7 @@ final class SdkLayers(final SdkFiles files, final List<String> systems) {
       for (final path in names) "export '${path.split('/').last}';\n",
     ].join();
     result.addAll(_register(libraries));
-    return SdkSources(
-      result,
-      _names.toList(),
-      assets: {
-        for (final MapEntry(:key, :value) in files.entries)
-          if (key.endsWith('.asset')) key: value,
-      },
-    );
+    return SdkSources(result, _names.toList());
   }
 
   /// Whether the file at [path] patches the library [name] for [systems].

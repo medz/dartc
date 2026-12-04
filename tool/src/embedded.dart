@@ -7,18 +7,13 @@ import 'package:dartc_compiler/source.dart';
 
 /// Writes an entry point that carries the patched SDK for every target.
 Future<File> writeEmbedded(String name, String imports, String body) async {
-  final sdks = [
-    for (final target in Target.values)
-      for (final provider in TlsProvider.values)
-        await packagedSdk(target, provider),
-  ];
+  final sdks = [for (final target in Target.values) await packagedSdk(target)];
   String literal(Object value) => jsonEncode(value).replaceAll(r'$', r'\$');
   final declaration =
       '''
-final _sdk = SdkArchive(${literal(SdkArchive.pack(sdks))}, const ${literal(sdks.first.assets)});
+final _sdk = SdkArchive(${literal(SdkArchive.pack(sdks))});
 SdkSources embeddedSdk(CompileOptions options) =>
-    _sdk.view(options.target.index * TlsProvider.values.length + options.tlsProvider.index)
-        .withEnvironment(options.environment);''';
+    _sdk.view(options.target.index).withEnvironment(options.environment);''';
   final directory = Directory('.dart_tool/dartc')..createSync(recursive: true);
   return File('${directory.path}/$name.dart')..writeAsStringSync('''
 import 'package:dartc/compiler_api.dart';

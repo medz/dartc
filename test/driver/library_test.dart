@@ -143,7 +143,7 @@ Future<void> _used(
 }
 
 void main() {
-  test('C can use embedded TLS in every library format', () async {
+  test('C can use TLS in every library format', () async {
     final directory = _sources({
       'lib.dart': '''
         import 'dart:ffi';
@@ -188,7 +188,7 @@ void main() {
           '${directory.path}/lib.dart',
           kind,
           name: lib,
-          options: CompileOptions(target: host.target, tlsProvider: .boringSsl),
+          options: CompileOptions(target: host.target),
         );
         writeOutput(made.bytes, lib, isExecutable: false);
         File('${directory.path}/lib.h').writeAsStringSync(made.header);

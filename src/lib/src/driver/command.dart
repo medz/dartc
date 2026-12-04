@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dartc/compiler_api.dart'
-    show CompileOptions, LibraryKind, TlsProvider, hostTarget, writeOutput;
+    show CompileOptions, LibraryKind, hostTarget, writeOutput;
 import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/source.dart';
 
@@ -14,7 +14,6 @@ Usage: dartc <source.dart> -o <output> [options]
 
   --kind <kind>        exe, which is the default, object, static or shared
   --target <target>    macos-arm64, linux-arm64 or linux-x64
-  --tls-provider <id>  system (default) or boringssl
   --install-name <id>  name used to load a macOS shared library
   --header <file.h>    where to write declarations for C
   -D<name>=<value>     what fromEnvironment knows; also --define <name>=<value>
@@ -60,7 +59,6 @@ final class _Command(
   String? _header, _installName;
   LibraryKind? _kind;
   Target? _target = hostTarget;
-  TlsProvider _tlsProvider = .system;
   bool _checksAssertions = false;
   bool _namesFunctions = false;
   final _environment = <String, String>{};
@@ -89,13 +87,6 @@ final class _Command(
           _header = value('--header');
         case '--kind':
           _kind = _kindOf(value('--kind'));
-        case '--tls-provider':
-          final name = value('--tls-provider');
-          _tlsProvider =
-              TlsProvider.values
-                  .where((provider) => provider.option == name)
-                  .firstOrNull ??
-              (throw _UsageError('Unknown TLS provider: $name'));
         case '--target':
           _target = _targetOf(value('--target'));
         case '--define':
@@ -155,7 +146,6 @@ final class _Command(
         (throw _UsageError('Tell a --target; this machine is none.'));
     final options = CompileOptions(
       target: target,
-      tlsProvider: _tlsProvider,
       environment: _environment,
       checksAssertions: _checksAssertions,
       namesFunctions: _namesFunctions,

@@ -50,37 +50,6 @@ void main() {
   refuses('an unknown target', const [
     '--target=amiga',
   ], 'Unknown target: amiga\n');
-  refuses('an unknown TLS provider', const [
-    '--tls-provider=unknown',
-  ], 'Unknown TLS provider: unknown\n');
-
-  for (final target in ['macos-arm64', 'linux-arm64', 'linux-x64']) {
-    test('unreachable TLS leaves identical $target executables', () async {
-      final directory = writeSources({
-        'main.dart': '''
-      import 'dart:io';
-      SecurityContext unused() => SecurityContext()..usePrivateKey('unreachable');
-      void main() => print(42);
-    ''',
-      });
-      final source = '${directory.path}/main.dart';
-      final product = File('${directory.path}/main');
-      Future<List<int>> compile(List<String> options) async {
-        final errors = StringBuffer();
-        final status = await runCommand(
-          [source, '--target=$target', ...options, '-o', product.path],
-          output: StringBuffer(),
-          errors: errors,
-          sdk: packagedSdkFor,
-        );
-        expect(status, 0, reason: '$errors');
-        return product.readAsBytesSync();
-      }
-
-      final system = await compile([]);
-      expect(await compile(['--tls-provider', 'boringssl']), system);
-    });
-  }
   refuses('a definition without a value', const [
     '-Dname',
   ], 'Expected name=value: name\n');

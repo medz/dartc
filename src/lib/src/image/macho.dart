@@ -18,7 +18,6 @@ const _base = 0x100000000;
 
 /// The contents of an image, before addresses are filled in.
 final class _Contents(final EmittedCode code, final MachoKind kind) {
-  late final libraries = code.libraries.values.toSet().toList();
   late final imports = {
     for (final (index, name) in code.externals.indexed) name: index,
   };
@@ -42,7 +41,6 @@ final class _Contents(final EmittedCode code, final MachoKind kind) {
         code.objects.values.any((object) => object.references.isNotEmpty);
     final end = commandsEnd(
       kind,
-      libraries: libraries,
       hasConstants: constants.bytes.isNotEmpty,
       hasImports: hasImports,
       hasConstObjects: constObjects.bytes.isNotEmpty,
@@ -134,10 +132,6 @@ final class _Contents(final EmittedCode code, final MachoKind kind) {
             for (final segment in fixed)
               if (segment.fixups.isNotEmpty) segment,
           ],
-          ordinals: {
-            for (final MapEntry(:key, :value) in code.libraries.entries)
-              key: libraries.indexOf(value) + 2,
-          },
           segments: layout.segments,
           pageBytes: pageBytes,
         )
@@ -210,7 +204,6 @@ Uint8List _link(
     signatureBytes: signatureBytes,
     // What the program tells as its build ID, so that it and tools agree.
     uuid: code.buildId,
-    libraries: contents.libraries,
   );
   final file = Uint8List(signatureOffset + signatureBytes)
     ..setAll(0, out.finish())

@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dartc_compiler/emit.dart';
@@ -203,14 +202,7 @@ final class _ObjectWriter(final EmittedCode code) {
   }
 
   Uint8List write() {
-    final libraries = code.libraries.values.toSet().map(_linkOption).toList();
-    final commandBytes =
-        72 +
-        80 * _sections.length +
-        24 +
-        24 +
-        80 +
-        libraries.fold<int>(0, (sum, bytes) => sum + bytes.length);
+    final commandBytes = 72 + 80 * _sections.length + 24 + 24 + 80;
     _place(aligned(32 + commandBytes, code.alignment));
     _addRelocations();
     final last = _sections.last;
@@ -226,13 +218,12 @@ final class _ObjectWriter(final EmittedCode code) {
       ..u32(0x0100000c) // ARM64.
       ..u32(0)
       ..u32(1) // An object.
-      ..u32(4 + libraries.length)
+      ..u32(4)
       ..u32(commandBytes)
       ..u32(0)
       ..u32(0);
     _writeSegment(out, contentBytes);
     _writeTables(out, symbolOffset: at, namesBytes: names.length);
-    libraries.forEach(out.bytes);
     for (final section in _sections) {
       out
         ..zeros(section.offset - out.length)
@@ -246,21 +237,6 @@ final class _ObjectWriter(final EmittedCode code) {
       ..bytes(symbols)
       ..bytes(names);
     return out.finish();
-  }
-
-  /// Links a system dylib when a C linker consumes the object or archive.
-  static Uint8List _linkOption(String library) {
-    final file = library.split('/').last;
-    final option = '-l${file.substring(3, file.length - '.dylib'.length)}';
-    final bytes = utf8.encode(option);
-    final size = aligned(12 + bytes.length + 1, 8);
-    return (ByteWriter(.little)
-          ..u32(0x2d) // LC_LINKER_OPTION.
-          ..u32(size)
-          ..u32(1)
-          ..bytes(bytes)
-          ..zeros(size - 12 - bytes.length))
-        .finish();
   }
 
   void _writeSegment(ByteWriter out, int bytes) {

@@ -105,9 +105,6 @@ Future<(Map<String, Object?>, Uint8List?)> _run(
   }
   final options = CompileOptions(
     target: Target.values.byName(request['target'] as String),
-    tlsProvider: TlsProvider.values.byName(
-      request['tlsProvider'] as String? ?? 'system',
-    ),
     optimizations: {
       for (final name in request['optimizations'] as List<Object?>)
         Optimization.values.byName(name as String),

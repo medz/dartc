@@ -3,11 +3,11 @@
 final _setCertVerify = _tls<Void Function(Int64, Int64, Int64)>(
   'SSL_CTX_set_cert_verify_callback',
 ).asFunction<void Function(int, int, int)>();
-final _verifyChain = _s1('X509_verify_cert', .crypto);
-final _storeError = _s1('X509_STORE_CTX_get_error', .crypto);
-final _getLeaf = _s1('X509_STORE_CTX_get0_cert', .crypto);
-final _untrusted = _s1('X509_STORE_CTX_get0_untrusted', .crypto);
-final _exData = _s2('X509_STORE_CTX_get_ex_data', .crypto);
+final _verifyChain = _s1('X509_verify_cert', _crypto);
+final _storeError = _s1('X509_STORE_CTX_get_error', _crypto);
+final _getLeaf = _s1('X509_STORE_CTX_get0_cert', _crypto);
+final _untrusted = _s1('X509_STORE_CTX_get0_untrusted', _crypto);
+final _exData = _s2('X509_STORE_CTX_get_ex_data', _crypto);
 final _sslSlot = _tls<Int32 Function()>('SSL_get_ex_data_X509_STORE_CTX_idx')
     .asFunction<int Function()>()();
 final _verifiers = Pointer.fromFunction<Int32 Function(Int64, Int64)>(

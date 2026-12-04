@@ -251,11 +251,8 @@ dartc <source.dart> -o <output> [options]
 | `--enable-asserts` | Check assertions. |
 | `--symbols` | Keep the names of functions, which profilers and debuggers show. |
 | `--target <target>` | Select an output platform. Defaults to the host. |
-| `--tls-provider <id>` | Select `system` (default) or `boringssl` for secure sockets in any output format. |
 
-The default loads OpenSSL 3 on Linux or system LibreSSL on macOS when a program uses TLS. The target loader finds the library. Both support ALPN. On macOS, LibreSSL 48 supports TLS 1.3 and LibreSSL 46 supports TLS 1.2. System LibreSSL can log TLS 1.2 keys and reports a TLS exception if the connection requests TLS 1.3 key logging.
-
-Use `--tls-provider=boringssl` or `CompileOptions(tlsProvider: TlsProvider.boringSsl)` to include BoringSSL when the program reaches TLS. The compiler ships the licensed assets for all three targets and can compile offline. BoringSSL supports TLS 1.2 and 1.3, ALPN and key logging. Both providers honor system trust, application-provided roots and client authorities, and verify the peer hostname.
+Programs that use TLS load system OpenSSL 3 on Linux and system LibreSSL on macOS. Both support ALPN, honor system trust, application-provided roots and client authorities, and verify the peer hostname. On macOS, LibreSSL 48 supports TLS 1.3 and LibreSSL 46 supports TLS 1.2. System LibreSSL can log TLS 1.2 keys and reports a TLS exception if the connection requests TLS 1.3 key logging.
 
 The exit code is 0 if the output was written, 1 if the program cannot be compiled, and 64 if the command is wrong.
 

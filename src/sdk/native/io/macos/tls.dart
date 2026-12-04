@@ -16,7 +16,7 @@ DynamicLibrary _systemSsl() {
 const _noRenegotiation = 0x40000;
 int _setOptions(int ssl, int options) => _sslControl(ssl, 32, options, 0);
 void _useSystemRoots(int context) {}
-const _systemStackPrefix = 'sk_';
+const _stackPrefix = 'sk_';
 final _security = DynamicLibrary.open(
   '/System/Library/Frameworks/Security.framework/Security',
 );
@@ -161,7 +161,7 @@ final _masterKey = _s3('SSL_SESSION_get_master_key');
 final _info = Pointer.fromFunction<Void Function(Int64, Int32, Int32)>(
   _logHandshake,
 );
-void _configureSystemLogs(int context) {
+void _configureLogs(int context) {
   _setInfo(context, _info.address);
 }
 

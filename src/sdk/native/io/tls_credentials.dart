@@ -1,19 +1,19 @@
-// The selected crypto library reads encrypted PEM and PKCS #12. Contexts keep
+// The system crypto library reads encrypted PEM and PKCS #12. Contexts keep
 // the resulting DER, so they need no native resources between connections.
-final _inputBio = _s2('BIO_new_mem_buf', .crypto);
-final _freeBio = _s1('BIO_free', .crypto);
-final _pemKey = _s4('PEM_read_bio_PrivateKey', .crypto);
-final _encryptedKey = _s4('d2i_PKCS8PrivateKey_bio', .crypto);
-final _writeKey = _s2('i2d_PrivateKey', .crypto);
-final _readPkcs12 = _s3('d2i_PKCS12', .crypto);
-final _freePkcs12 = _s1('PKCS12_free', .crypto);
+final _inputBio = _s2('BIO_new_mem_buf', _crypto);
+final _freeBio = _s1('BIO_free', _crypto);
+final _pemKey = _s4('PEM_read_bio_PrivateKey', _crypto);
+final _encryptedKey = _s4('d2i_PKCS8PrivateKey_bio', _crypto);
+final _writeKey = _s2('i2d_PrivateKey', _crypto);
+final _readPkcs12 = _s3('d2i_PKCS12', _crypto);
+final _freePkcs12 = _s1('PKCS12_free', _crypto);
 final _unpackPkcs12 = _tls<Int32 Function(Int64, Int64, Int64, Int64, Int64)>(
   'PKCS12_parse',
-  .crypto,
+  _crypto,
 ).asFunction<int Function(int, int, int, int, int)>();
 final _clearTlsErrors = _tls<Void Function()>(
   'ERR_clear_error',
-  .crypto,
+  _crypto,
 ).asFunction<void Function()>();
 
 bool _isPem(List<int> bytes) =>

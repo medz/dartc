@@ -72,14 +72,12 @@ final class FixedSegment({
 
 /// Tells the loader where the fixups of [fixed] are and what [imports] name.
 ///
-/// [ordinals] names the supplying library for imports beyond the first. [segments] counts those
-/// without fixups too.
+/// [segments] counts segments without fixups too.
 Uint8List fixupTable(
   List<String> imports,
   List<FixedSegment> fixed, {
   required int segments,
   required int pageBytes,
-  Map<String, int> ordinals = const {},
 }) {
   const header = 28, startsHeader = 22;
   final startsOffset = (header + 7) & ~7;
@@ -109,7 +107,7 @@ Uint8List fixupTable(
   infos.forEach(out.bytes);
   var name = 1;
   for (final text in imports) {
-    out.u32((ordinals[text] ?? 1) | name << 9);
+    out.u32(1 | name << 9);
     name += utf8.encode(text).length + 2;
   }
   out.u8(0);

@@ -111,7 +111,7 @@ void main() {
       await expectLater(
         loadProgram(
           '${directory.path}/main.dart',
-          sdk: SdkSources(files, sdk.names, assets: sdk.assets),
+          sdk: SdkSources(files, sdk.names),
         ),
         throwsA(
           isA<CompileFailure>().having(

@@ -61,12 +61,6 @@ final class EmittedCode(
   /// Functions the system supplies, by their C names.
   Iterable<String> externals = const [],
 
-  /// External symbols supplied by an additional system library.
-  Map<String, String> libraries = const {},
-
-  /// External symbols which may have no definition on the target.
-  Set<String> weakExternals = const {},
-
   /// Constant bytes, each aligned to 16.
   Map<String, Uint8List> data = const {},
 
@@ -101,8 +95,6 @@ final class EmittedCode(
     data: constants,
     tables: tables,
     objects: objects,
-    libraries: libraries,
-    weakExternals: weakExternals,
     alignment: alignment,
   ).asUnmodifiableView();
 
@@ -117,8 +109,6 @@ final class EmittedCode(
   final List<StackMap> stackMaps = .unmodifiable(stackMaps);
   final Map<String, List<String>> tables = .unmodifiable(tables);
   final List<String> externals = .unmodifiable(externals);
-  final Map<String, String> libraries = .unmodifiable(libraries);
-  final Set<String> weakExternals = .unmodifiable(weakExternals);
   final Map<String, int> functions = .unmodifiable(functions);
   final List<Relocation> relocations = .unmodifiable(relocations);
 
@@ -132,8 +122,6 @@ final class EmittedCode(
     required Map<String, Uint8List> data,
     required Map<String, List<String>> tables,
     required Map<String, EmittedObject> objects,
-    Map<String, String> libraries = const {},
-    Set<String> weakExternals = const {},
     int alignment = 16,
   }) {
     late Digest id;
@@ -196,16 +184,7 @@ final class EmittedCode(
         });
       }
     });
-    if (alignment != 16 || libraries.isNotEmpty || weakExternals.isNotEmpty) {
-      number(alignment);
-      number(libraries.length);
-      libraries.forEach((symbol, library) {
-        name(symbol);
-        name(library);
-      });
-      number(weakExternals.length);
-      weakExternals.forEach(name);
-    }
+    if (alignment != 16) number(alignment);
     out.close();
     return Uint8List.fromList(id.bytes.sublist(0, 16));
   }

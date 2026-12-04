@@ -48,7 +48,6 @@ Map<String, Object?> _request(
   'command': command,
   'path': File(path).absolute.path,
   'target': options.target.name,
-  'tlsProvider': options.tlsProvider.name,
   'optimizations': [for (final pass in options.optimizations) pass.name],
   'environment': {...options.environment},
   'checksAssertions': options.checksAssertions,

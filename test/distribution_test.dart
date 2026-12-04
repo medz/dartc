@@ -19,7 +19,6 @@ void main() {
       final source = await _source(directory);
       final options = CompileOptions(
         target: hostTarget!,
-        tlsProvider: .boringSsl,
         environment: _Environment({'COLOR': 'green'}),
       );
       // The two independent requests can reach the library from different isolates.
@@ -33,7 +32,6 @@ void main() {
         ),
       ).wait;
       expect(library.bytes, isNotEmpty);
-      expect(latin1.decode(library.bytes), contains('BoringSSL, revision '));
       expect(library.header, contains('int32_t answer(void)'));
       final executable = File.fromUri(directory.uri.resolve('hello'));
       final cli = await Process.run(Platform.resolvedExecutable, [
@@ -41,7 +39,6 @@ void main() {
         'dartc',
         source.path,
         '-DCOLOR=green',
-        '--tls-provider=boringssl',
         '-o',
         executable.path,
       ]);

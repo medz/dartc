@@ -1,24 +1,16 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'inflate.dart';
 import 'sdk.dart';
-import 'sdk_files.dart';
-
-/// The bytes stored in a compressed one-byte string.
-Uint8List unpackSdkBytes(String text) => inflate(latin1.encode(text));
 
 /// Decodes a JSON asset held as DEFLATE bytes in a one-byte string.
 Object? unpackSdkData(String text) =>
-    jsonDecode(utf8.decode(unpackSdkBytes(text)));
+    jsonDecode(utf8.decode(inflate(latin1.encode(text))));
 
 /// The installed SDKs of the targets in a standalone compiler.
-final class SdkArchive(
-  final String _bytes, [
-  final SdkFiles _assets = const {},
-]) {
+final class SdkArchive(final String _bytes) {
   /// Packs the SDKs in selection order. A one-byte string holds DEFLATE's bytes.
   static String pack(List<SdkSources> targets) {
     final paths = {for (final sdk in targets) ...sdk.files.keys};
@@ -93,15 +85,11 @@ final class SdkArchive(
 
   SdkSources _unpack(int index) {
     final [names as List<Object?>, files as Map<String, Object?>] = _data;
-    return SdkSources(
-      {
-        for (final MapEntry(:key, :value) in files.entries)
-          key: ?(value is String
-              ? value
-              : _content(value as List<Object?>, index)),
-      },
-      (names[index] as List<Object?>).cast(),
-      assets: _assets,
-    );
+    return SdkSources({
+      for (final MapEntry(:key, :value) in files.entries)
+        key: ?(value is String
+            ? value
+            : _content(value as List<Object?>, index)),
+    }, (names[index] as List<Object?>).cast());
   }
 }

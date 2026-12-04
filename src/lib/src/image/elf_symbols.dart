@@ -41,24 +41,12 @@ typedef ElfSymbol = ({
 const elfSymbolBytes = 24;
 
 /// The table of [symbols], after the first one that all tables have.
-Uint8List encodeElfSymbols(
-  Iterable<ElfSymbol> symbols,
-  ElfNames names, {
-  Set<String> weak = const {},
-}) {
+Uint8List encodeElfSymbols(Iterable<ElfSymbol> symbols, ElfNames names) {
   final out = ByteWriter(.little)..zeros(elfSymbolBytes);
   for (final (:name, :type, :section, :value, :isGlobal) in symbols) {
     out
       ..u32(names[name])
-      ..u8(
-        (weak.contains(name)
-                    ? 2
-                    : isGlobal
-                    ? 1
-                    : 0) <<
-                4 |
-            type.code,
-      )
+      ..u8((isGlobal ? 1 : 0) << 4 | type.code)
       ..u8(0)
       ..u16(section)
       ..u64(value)

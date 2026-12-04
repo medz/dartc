@@ -1,4 +1,3 @@
-import 'package:dartc/compiler_api.dart' show TlsProvider;
 import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/source.dart';
 
@@ -7,10 +6,8 @@ import 'package:dartc_compiler/source.dart';
 SdkSources sdkFor(
   Target target,
   SdkFiles files, {
-  TlsProvider tlsProvider = .system,
   Map<String, String> environment = const {},
 }) => SdkLayers(files, [
   target.system.name,
   target.label,
-  '${tlsProvider.name}Tls',
 ]).merge().withEnvironment(environment);
