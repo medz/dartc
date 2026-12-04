@@ -82,7 +82,10 @@ final class Conversions(
   HirValue _not(HirValue value) => _builder.add(HirUnary(.not, value));
 
   /// Whether [value] is of [declared], or null if that cannot be tested yet.
-  HirValue? isInstance(HirValue value, DartType declared) {
+  ///
+  /// The static type of [value], if it is given, can spare the tests for null
+  /// and for integers without an object.
+  HirValue? isInstance(HirValue value, DartType declared, {DartType? from}) {
     final type = declared.extensionTypeErasure;
     HirValue constant(bool value) => _builder.add(HirConst(value));
     if (isTop(type)) return constant(true);
@@ -114,11 +117,19 @@ final class Conversions(
     }
     if (type.isDartCoreObject) return _not(isNull(value));
     final test = _scope.testOf(classOf(type)!);
+    final system = _builder.library.typeSystem;
+    final known = from is DynamicType ? null : from?.extensionTypeErasure;
+    // Only a type that int is of, or one that is not of a class, holds integers.
+    final mayBeInteger =
+        known is! InterfaceType || system.isSubtypeOf(types.intType, known);
+    HirValue present() =>
+        _builder.add(HirIsInstance(test, value, mayBeInteger: mayBeInteger));
+    if (known != null && system.isNonNullable(known)) return present();
     return _builder.choose(
       isNull(value),
       .boolean,
       () => constant(type.nullabilitySuffix == .question),
-      () => _builder.add(HirIsInstance(test, value)),
+      present,
     );
   }
 
@@ -181,7 +192,7 @@ final class Conversions(
     final fits =
         isStatic && system.isSubtypeOf(system.promoteToNonNull(source), target)
         ? _isInstanceIfNull(value, to)
-        : isInstance(value, to);
+        : isInstance(value, to, from: from);
     if (fits == null) return null;
     _builder.unless(fits, () {
       // The name of an open type is known only when the program runs.

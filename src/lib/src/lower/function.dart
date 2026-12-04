@@ -196,8 +196,8 @@ final class FunctionLowering(
         final number = _classNumber(_value(object), mayBeInteger: mayBeInteger);
         final wanted = _block.add(ConstInt(layout.numberOf(target)!));
         return _block.add(Compare(.eq, number, wanted));
-      case HirIsInstance(:final test, :final object):
-        final number = _classNumber(_value(object));
+      case HirIsInstance(:final test, :final object, :final mayBeInteger):
+        final number = _classNumber(_value(object), mayBeInteger: mayBeInteger);
         return statics.test(test).check(_block, number);
     }
   }

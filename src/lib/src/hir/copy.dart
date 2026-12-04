@@ -62,7 +62,8 @@ HirInstruction copyInstruction(
     of(left),
     of(right),
   ),
-  HirIsInstance(:final test, :final object) => HirIsInstance(test, of(object)),
+  HirIsInstance(:final test, :final object, :final mayBeInteger) =>
+    HirIsInstance(test, of(object), mayBeInteger: mayBeInteger),
   HirHasClass(:final target, :final object, :final mayBeInteger) => HirHasClass(
     target,
     of(object),

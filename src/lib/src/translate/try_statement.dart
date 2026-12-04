@@ -148,7 +148,12 @@ final class TryTranslator(
     final annotation = clause.exceptionType, type = annotation?.type;
     if (annotation == null || type is DynamicType) return null;
     if (type!.isDartCoreObject) return null;
-    return Conversions(_scope, _builder).isInstance(exception, type) ??
+    final conversions = Conversions(_scope, _builder);
+    return conversions.isInstance(
+          exception,
+          type,
+          from: conversions.types.objectType,
+        ) ??
         (throw _builder.unit.unsupported(annotation, 'catching $type'));
   }
 

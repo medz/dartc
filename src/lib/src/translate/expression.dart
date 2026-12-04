@@ -460,7 +460,11 @@ final class ExpressionTranslator(
   HirValue _isExpression(IsExpression node) {
     final type = node.type.type!;
     final result =
-        _conversions.isInstance(value(node.expression), type) ??
+        _conversions.isInstance(
+          value(node.expression),
+          type,
+          from: node.expression.staticType,
+        ) ??
         _unsupported(node.type, 'testing for $type');
     return node.notOperator == null
         ? result

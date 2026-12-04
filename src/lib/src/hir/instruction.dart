@@ -370,8 +370,13 @@ final class HirCompare(
 }
 
 /// Whether the class of [object], which is never null, passes [test].
-final class HirIsInstance(final HirTypeTest test, final HirValue object)
-    extends HirInstruction {
+///
+/// It can be an integer without an object only if it [mayBeInteger].
+final class HirIsInstance(
+  final HirTypeTest test,
+  final HirValue object, {
+  final bool mayBeInteger = true,
+}) extends HirInstruction {
   @override
   HirType get type => .boolean;
   @override

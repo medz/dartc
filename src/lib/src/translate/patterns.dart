@@ -278,7 +278,7 @@ final class PatternTranslator(
         );
     if (!isSure) {
       final test =
-          _conversions.isInstance(value, wanted) ??
+          _conversions.isInstance(value, wanted, from: type) ??
           _unsupported(node, 'testing for $wanted');
       _unless(test, fail);
     }
