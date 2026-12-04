@@ -327,8 +327,10 @@ final class Calls(
       final hot = !cold.contains(block);
       final end = block.terminator!;
       if (hot) {
+        // A box is an allocation, which the caller may unbox again.
         callsWhenHot |=
-            end is HirInvoke || block.instructions.any((i) => i is HirCalling);
+            end is HirInvoke ||
+            block.instructions.any((i) => i is HirCalling && i is! HirBox);
         escaping
           ..addAll(end.inputs)
           ..addAll([for (final edge in end.edges) ...edge.arguments]);
