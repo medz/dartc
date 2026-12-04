@@ -195,6 +195,9 @@ abstract class Machine() implements Abilities {
   void call(String symbol, LirSignature signature);
   void callRegister(int register);
 
+  /// Tail-dispatches with the original arguments and call return address.
+  void emitDispatchStub(LirDispatchStub stub);
+
   /// Makes the register of the isolate have where the data of the program's
   /// first isolate is, or else what the word at the first argument has.
   void enterIsolate({bool fromArgument = false});

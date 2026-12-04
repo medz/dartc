@@ -63,13 +63,17 @@ Future<ProgramSizes> measureSizes(
     enabled: options.optimizations,
   );
   late Map<HirFunction, String> symbols;
+  final optimizesLowering = options.optimizations.contains(
+    Optimization.foldLir,
+  );
   final emitted = emitCode(
     lowerProgram(
       module,
       system: options.target.system,
       collectsAlways: options.collectsAlways,
       onSymbols: (names) => symbols = names,
-      foldsLir: options.optimizations.contains(Optimization.foldLir),
+      foldsLir: optimizesLowering,
+      sharesDispatch: optimizesLowering,
     ),
     target: options.target,
     entry: entrySymbol,

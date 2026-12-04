@@ -9,7 +9,7 @@ enum Optimization() {
   /// Tests of types that the classes of objects decide are answered.
   decideTypes,
 
-  /// Constants, repeated loads and jumps are simplified after lowering.
+  /// Simplifies lowered code and shares repeated native dispatch lookups.
   foldLir,
 
   /// Fields of objects whose identity stays in their function become locals.

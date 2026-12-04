@@ -249,9 +249,12 @@ final class ObjectLayout(final HirModule module) {
   bool canReceive(HirSelector selector) =>
       module.dispatch[selector]!.containsKey(module.integers);
 
+  /// Where the selector's row starts relative to the dispatch table.
+  int rowOf(HirSelector selector) => _selectorOffsets[selector]!;
+
   /// The address of what the class with [number] has for [selector].
   LirValue lookUp(LirBlock block, HirSelector selector, LirValue number) {
-    final row = block.add(ConstInt(_selectorOffsets[selector]!));
+    final row = block.add(ConstInt(rowOf(selector)));
     final entry = block.add(IntBinary(.add, number, row));
     final index = block.add(IntBinary(.shl, entry, block.add(ConstInt(2))));
     final table = block.add(SymbolAddress(dispatchSymbol));

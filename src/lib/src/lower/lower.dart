@@ -14,6 +14,7 @@ import 'native_api.dart';
 import 'native_ports.dart';
 import 'output.dart';
 import 'runtime.dart';
+import 'shared_dispatch.dart';
 import 'statics.dart';
 import 'system.dart';
 import 'system_calls.dart';
@@ -51,11 +52,13 @@ const _uncaughtCode = 255;
 /// machine-level module for [system].
 ///
 /// If [collectsAlways], its collector runs before every allocation.
+/// [sharesDispatch] shares repeated virtual calls for native emission.
 /// [onSymbols] receives the names used by calls and dispatch tables.
 LirModule lowerProgram(
   HirModule module, {
   bool collectsAlways = false,
   bool foldsLir = false,
+  bool sharesDispatch = false,
   OperatingSystem system = .macos,
   void Function(Map<HirFunction, String>)? onSymbols,
 }) {
@@ -72,10 +75,20 @@ LirModule lowerProgram(
     hasNativeMessageEntry: module.hasNativeMessageEntry,
     pollsImmediateKill: module.handleImmediateKill != null,
   );
+  final physical = module.functions.where((f) => !shared.containsKey(f));
+  final dispatch = sharesDispatch
+      ? SharedDispatch(layout, physical, shared)
+      : null;
   final bodies = [
-    for (final function in module.functions)
-      if (!shared.containsKey(function))
-        FunctionLowering(function, symbols, layout, statics, machine).lower(),
+    for (final function in physical)
+      FunctionLowering(
+        function,
+        symbols,
+        layout,
+        statics,
+        machine,
+        dispatch,
+      ).lower(),
   ];
   final usesThread = machine.usesApi || module.callback != null;
   final exports = module.exports.isEmpty
@@ -84,6 +97,7 @@ LirModule lowerProgram(
   final functions = [
     ...bodies,
     ...layout.functions,
+    ...?dispatch?.functions,
     ...runtimeFunctions(module, symbols),
     ..._machineFunctions(module, symbols, machine, calls, system, usesThread),
     if (exports == null)
@@ -98,17 +112,12 @@ LirModule lowerProgram(
     ...statics.objects,
   ];
   _finishIsolates(module, symbols, machine, calls, functions, data, objects);
-  final stable = {
-    for (final object in objects)
-      if (!object.writable || object.isolated) object.name,
-    for (final bytes in data)
-      if ((!bytes.writable || bytes.isolated) &&
-          bytes.name != immediateKillSymbol)
-        bytes.name,
-  };
+  final stable = _stableSymbols(objects, data);
   final lowered = LirModule(
     functions: foldsLir
-        ? functions.map((f) => foldFunction(f, stable))
+        ? functions.map(
+            (f) => f.dispatchStub == null ? foldFunction(f, stable) : f,
+          )
         : functions,
     externals: _externals(functions, machine),
     data: data,
@@ -120,6 +129,16 @@ LirModule lowerProgram(
   onSymbols?.call(symbols);
   return lowered;
 }
+
+/// Symbols with stable loads during one pass through a block.
+Set<String> _stableSymbols(List<LirStatic> objects, List<LirData> data) => {
+  for (final object in objects)
+    if (!object.writable || object.isolated) object.name,
+  for (final bytes in data)
+    if ((!bytes.writable || bytes.isolated) &&
+        bytes.name != immediateKillSymbol)
+      bytes.name,
+};
 
 /// Native support requested while lowering the Dart bodies.
 List<LirFunction> _machineFunctions(

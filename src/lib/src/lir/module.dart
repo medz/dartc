@@ -3,6 +3,9 @@ import 'dart:typed_data';
 import 'block.dart';
 import 'value.dart';
 
+/// A native transfer that looks up the target of a virtual call.
+typedef LirDispatchStub = ({String table, int row, int? smallIntegerClass});
+
 /// A function body; the first block is its entry.
 ///
 /// One that [checksStack] calls `.stackOverflow`, which throws, instead of
@@ -19,6 +22,9 @@ final class LirFunction(
   /// Whether, if it [isEntered], its first argument is the address of a word
   /// that has where the data of the isolate is, rather than the first one's.
   final bool takesIsolate = false,
+
+  /// An internal entry performing this exact relative-table lookup.
+  final LirDispatchStub? dispatchStub,
 }) {
   final List<LirBlock> blocks = .unmodifiable(blocks);
   LirBlock get entry => blocks.first;

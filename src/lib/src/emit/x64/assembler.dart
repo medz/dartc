@@ -392,6 +392,14 @@ final class X64Assembler() extends Assembler {
   void bitsToFloat(int d, int m) => _float(0x66, 0x6e, d, m, wide: true);
   void floatToBits(int d, int m) => _float(0x66, 0x7e, m, d, wide: true);
 
+  /// Tests the low byte of [register] against the immediate [mask].
+  void testByteImmediate(int register, int mask) {
+    _rex(0, register, wide: false, always: _hasPrefixedByte(register));
+    _byte(0xf6);
+    _registers(0, register);
+    _byte(mask);
+  }
+
   /// Sets the low byte of [d] to 1 if [condition] holds, else to 0.
   void setByte(int d, Condition condition) {
     _rex(0, d, wide: false, always: _hasPrefixedByte(d));

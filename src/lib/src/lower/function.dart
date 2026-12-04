@@ -7,6 +7,7 @@ import 'dispatch.dart';
 import 'instance_tests.dart';
 import 'machine.dart';
 import 'operators.dart';
+import 'shared_dispatch.dart';
 import 'statics.dart';
 import 'system.dart';
 
@@ -34,6 +35,7 @@ final class FunctionLowering(
   final ObjectLayout layout,
   final StaticData statics,
   final MachineLowering machine,
+  final SharedDispatch? sharedDispatch,
 ) {
   final _values = <HirValue, LirValue>{};
   final _blocks = <HirBlock, LirBlock>{};
@@ -48,6 +50,9 @@ final class FunctionLowering(
 
   /// The block that code is added to.
   late LirBlock _block;
+
+  // Which HIR block owns the current call, even if lowering splits the block.
+  late HirBlock _hirBlock;
 
   // A fresh or already remembered object, until the next possible collection.
   LirValue? _covered;
@@ -66,6 +71,7 @@ final class FunctionLowering(
       (block) => block.terminator!.edges.map((edge) => edge.target),
     );
     for (final block in order) {
+      _hirBlock = block;
       _block = _blocks[block]!;
       _covered = null;
       for (final instruction in block.instructions) {
@@ -310,14 +316,20 @@ final class FunctionLowering(
         return layout.allocation(block, target, _value(length));
       case HirVirtualCall(:final selector, :final receiver, :final arguments):
         final object = _value(receiver);
+        final signature = _selectorSignature(selector);
+        final values = [object, ...arguments.map(_value)];
+        if (sharedDispatch?.call(_hirBlock, selector, signature, values)
+            case final call?) {
+          return call;
+        }
         final number = _classNumber(
           object,
           mayBeInteger: layout.canReceive(selector),
         );
         return CallIndirect(
           layout.lookUp(_block, selector, number),
-          _selectorSignature(selector),
-          [object, ...arguments.map(_value)],
+          signature,
+          values,
         );
       case HirCall(:final target, :final arguments):
         return Call(

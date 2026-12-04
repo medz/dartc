@@ -94,17 +94,22 @@ Future<({Uint8List bytes, String header})> buildLibrary(
   return (bytes: bytes, header: header);
 }
 
-EmittedCode _emit(HirModule module, CompileOptions options, {String? entry}) =>
-    emitCode(
-      lowerProgram(
-        optimizeProgram(module, enabled: options.optimizations),
-        system: options.target.system,
-        collectsAlways: options.collectsAlways,
-        foldsLir: options.optimizations.contains(Optimization.foldLir),
-      ),
-      target: options.target,
-      entry: entry,
-    );
+EmittedCode _emit(HirModule module, CompileOptions options, {String? entry}) {
+  final optimizesLowering = options.optimizations.contains(
+    Optimization.foldLir,
+  );
+  return emitCode(
+    lowerProgram(
+      optimizeProgram(module, enabled: options.optimizations),
+      system: options.target.system,
+      collectsAlways: options.collectsAlways,
+      foldsLir: optimizesLowering,
+      sharesDispatch: optimizesLowering,
+    ),
+    target: options.target,
+    entry: entry,
+  );
+}
 
 Uint8List _macosLibrary(
   EmittedCode code,

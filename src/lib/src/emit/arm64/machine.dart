@@ -16,7 +16,10 @@ const _scratch = 9, _from = 10, _to = 11, _word = 12, _function = 16;
 const _saved = 16;
 
 /// What ARM64 processors do for functions.
-final class Arm64Machine(super.assembler) extends Arm64Operations {
+final class Arm64Machine(
+  super.assembler, [
+  final Map<String, int> _dispatchStubs = const {},
+]) extends Arm64Operations {
   @override
   MachineRegisters get registers => arm64Registers;
 
@@ -148,7 +151,49 @@ final class Arm64Machine(super.assembler) extends Arm64Operations {
   }
 
   @override
-  void call(String symbol, LirSignature signature) => assembler.call(symbol);
+  void emitDispatchStub(LirDispatchStub stub) {
+    final (table: tableSymbol, :row, :smallIntegerClass) = stub;
+    const number = leftScratch, table = farScratch, target = calleeScratch;
+    if (smallIntegerClass == null) {
+      assembler.loadWidth(.u32, number, 0, 0);
+    } else {
+      final small = label(), haveNumber = label();
+      assembler
+        ..andMask(rightScratch, 0, Arm64Assembler.maskOf(1)!)
+        ..jumpIfZero(rightScratch, small, isZero: false)
+        ..loadWidth(.u32, number, 0, 0)
+        ..jump(haveNumber)
+        ..bind(small)
+        ..constant(number, smallIntegerClass)
+        ..bind(haveNumber);
+    }
+    if (row != 0) {
+      if (Arm64Assembler.isAddable(row)) {
+        assembler.addSigned(number, number, row);
+      } else {
+        assembler
+          ..constant(rightScratch, row)
+          ..add(number, number, rightScratch);
+      }
+    }
+    assembler
+      ..address(table, tableSymbol)
+      ..loadWidthAt(.i32, target, table, number, isScaled: true)
+      ..add(target, table, target)
+      ..jumpRegister(target);
+  }
+
+  @override
+  void call(String symbol, LirSignature signature) {
+    // Dispatch stubs precede their calls. BL reaches back 2^25 words.
+    if (_dispatchStubs[symbol] case final at? when offset - at > (1 << 27)) {
+      assembler
+        ..address(calleeScratch, symbol)
+        ..callRegister(calleeScratch);
+    } else {
+      assembler.call(symbol);
+    }
+  }
 
   @override
   void callRegister(int register) => assembler.callRegister(register);

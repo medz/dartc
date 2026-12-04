@@ -8,26 +8,26 @@
     "memory": 229146624
   },
   "calls": {
-    "ratio": 0.864,
-    "low": 0.8506,
-    "high": 0.8723,
+    "ratio": 0.867,
+    "low": 0.8581,
+    "high": 0.8779,
     "bytes": 115303,
-    "compiling": 601,
-    "memory": 178536448
+    "compiling": 632,
+    "memory": 179863552
   },
   "dartc": {
-    "ratio": 1.887,
-    "low": 1.8789,
-    "high": 1.9246,
-    "bytes": 21046665,
-    "compiling": 25518,
-    "memory": 1598406656
+    "ratio": 1.877,
+    "low": 1.8716,
+    "high": 1.8854,
+    "bytes": 20488521,
+    "compiling": 25714,
+    "memory": 1563312128
   },
   "dartc-self": {
-    "ratio": 2.565,
-    "bytes": 21046665,
-    "compiling": 25518,
-    "memory": 1598406656
+    "ratio": 2.55,
+    "bytes": 20488521,
+    "compiling": 25714,
+    "memory": 1563312128
   },
   "encoding": {
     "ratio": 1.527,
@@ -63,19 +63,19 @@
   },
   "maps": {
     "ratio": 1.855,
-    "low": 1.8411,
-    "high": 1.8875,
-    "bytes": 263046,
-    "compiling": 767,
-    "memory": 183533568
+    "low": 1.8422,
+    "high": 1.875,
+    "bytes": 246630,
+    "compiling": 748,
+    "memory": 183992320
   },
   "native_port_strings": {
-    "ratio": 0.634,
-    "low": 0.6203,
-    "high": 0.6391,
-    "bytes": 821669,
-    "compiling": 1450,
-    "memory": 237338624
+    "ratio": 0.646,
+    "low": 0.6399,
+    "high": 0.6544,
+    "bytes": 805253,
+    "compiling": 1454,
+    "memory": 245989376
   },
   "norm": {
     "ratio": 1.992,
@@ -86,12 +86,12 @@
     "memory": 178077696
   },
   "shapes": {
-    "ratio": 0.842,
-    "low": 0.8344,
-    "high": 0.8583,
+    "ratio": 0.859,
+    "low": 0.8392,
+    "high": 0.8655,
     "bytes": 115304,
-    "compiling": 597,
-    "memory": 175816704
+    "compiling": 596,
+    "memory": 174866432
   },
   "sieve": {
     "ratio": 0.948,
@@ -126,12 +126,12 @@
     "memory": 194510848
   },
   "trees": {
-    "ratio": 1.667,
-    "low": 1.6474,
-    "high": 1.6832,
+    "ratio": 1.649,
+    "low": 1.626,
+    "high": 1.6702,
     "bytes": 115303,
-    "compiling": 616,
-    "memory": 177094656
+    "compiling": 605,
+    "memory": 179208192
   },
   "waiting": {
     "ratio": 1.17,

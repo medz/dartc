@@ -38,8 +38,9 @@ EmittedCode emitCode(
   verifyModule(module);
   checkSupported(module);
   final externals = {for (final external in module.externals) external.name};
+  final armStubs = <String, int>{};
   final machine = switch (target.architecture) {
-    .arm64 => Arm64Machine(Arm64Assembler()),
+    .arm64 => Arm64Machine(Arm64Assembler(), armStubs),
     .x64 => X64Machine(X64Assembler(), Set.of(externals)),
   };
   final isolate = _isolateData(module);
@@ -50,9 +51,20 @@ EmittedCode emitCode(
   final ranges = blockBytes == null ? null : <LirBlock, (int, int)>{};
   final fixed = fixedRoots(module);
 
+  if (machine is Arm64Machine) {
+    _emitArm64DispatchStubs(module, machine, compact, armStubs);
+    functions.addAll(armStubs);
+  }
   for (final function in module.functions) {
-    if (compact?.contains(function.name) ?? false) continue;
+    if (armStubs.containsKey(function.name) ||
+        (compact?.contains(function.name) ?? false)) {
+      continue;
+    }
     functions[function.name] = machine.offset;
+    if (function.dispatchStub case final dispatch?) {
+      machine.emitDispatchStub(dispatch);
+      continue;
+    }
     final emitter = FunctionEmitter(function, machine, fixed)..emit(ranges);
     maps.addAll(emitter.stackMaps);
     places.addAll(emitter.places);
@@ -93,6 +105,22 @@ EmittedCode emitCode(
     exports: {for (final name in module.exports.keys) name: _exported(name)},
     architecture: target.architecture,
   );
+}
+
+/// Gives ARM64 calls their dispatch targets before choosing a call form.
+void _emitArm64DispatchStubs(
+  LirModule module,
+  Arm64Machine machine,
+  EntryLayout? compact,
+  Map<String, int> stubs,
+) {
+  for (final function in module.functions) {
+    if (function.dispatchStub case final stub?
+        when !(compact?.contains(function.name) ?? false)) {
+      stubs[function.name] = machine.offset;
+      machine.emitDispatchStub(stub);
+    }
+  }
 }
 
 /// Measured block sizes exclude bytes removed by branch relaxation.

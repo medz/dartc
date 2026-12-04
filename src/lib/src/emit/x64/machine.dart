@@ -119,6 +119,40 @@ final class X64Machine(super.assembler, final Set<String> _externals)
   }
 
   @override
+  void emitDispatchStub(LirDispatchStub stub) {
+    final (table: tableSymbol, :row, :smallIntegerClass) = stub;
+    const table = _r11, number = _rax;
+    if (smallIntegerClass case final integer?) {
+      final haveNumber = label();
+      assembler
+        ..constant(number, integer)
+        ..testByteImmediate(_rdi, 1)
+        ..jumpIf(.notEqual, haveNumber)
+        ..loadWidth(.u32, number, const Memory(_rdi))
+        ..bind(haveNumber);
+    } else {
+      assembler.loadWidth(.u32, number, const Memory(_rdi));
+    }
+    var displacement = row * 4;
+    if (!X64Assembler.isImmediate(displacement)) {
+      // The indexed load takes a signed 32-bit displacement.
+      assembler
+        ..constant(_r10, row)
+        ..binary(.add, number, _r10);
+      displacement = 0;
+    }
+    assembler
+      ..address(table, tableSymbol)
+      ..loadWidth(
+        .i32,
+        _rax,
+        Memory(table, offset: displacement, index: number, shift: 2),
+      )
+      ..binary(.add, _rax, table)
+      ..unary(.jmp, _rax);
+  }
+
+  @override
   void call(String symbol, LirSignature signature) {
     // Functions with variable arguments are told how many are doubles.
     if (_externals.contains(symbol)) {
