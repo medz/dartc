@@ -10,6 +10,8 @@ const _foundCount = 1024;
 
 /// Whether [value] is of [type].
 bool isInstance(Object? value, RuntimeType type) {
+  // What is not null has a nullable type if it has that type without null.
+  if (value != null && type is NullableType) type = type.inner;
   // The types of these are the same objects, and mostly known.
   if (value is int) {
     if (isSame(typeOf(value), type)) return true;
