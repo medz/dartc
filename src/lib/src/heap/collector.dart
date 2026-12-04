@@ -13,6 +13,7 @@ import 'machine.dart';
 import 'pending.dart';
 import 'program.dart' show afterCollection, outOfMemory;
 import 'returns.dart';
+import 'sweep.dart';
 import 'weak.dart';
 
 export 'heap_state.dart' show heap;
@@ -26,10 +27,6 @@ export 'weak.dart'
         keepNative,
         nativeEntries;
 
-// Flags of an object. Fixed ones exist from the start of the program. Above
-// bit 8 is the size of the cell over 16, or 0 for those with a block each.
-const _allocated = 1, _marked = 2, _old = 8, _dirty = 16;
-
 // The state: the blocks, the bytes used up since the last collection and how
 // many start the next, the stack of objects to scan, whether any did not fit
 // there, the bytes outside that objects stand for, where the queue of collected
@@ -40,28 +37,16 @@ const _allocated = 1, _marked = 2, _old = 8, _dirty = 16;
 // are for each size, of which there are 57. The first stands for those that
 // have a block each. Then shared blocks where nothing was kept, which wait for
 // more cells until the next collection.
-const _blocks = 0, _grown = 8, _limit = 16;
+const _grown = 8, _limit = 16;
 const _missed = 48, _kept = 96;
 const _free = 112, _unused = 568, _unusedEnd = 1024;
 const _partial = 1480, _given = 1936;
-const _majorBytesLeft = 2408, _forceMajor = 2416, _empty = 2424;
+const _majorBytesLeft = 2408, _forceMajor = 2416;
 const _stateBytes = 2432;
-
-// A block: the next in its list, the size of its cells, its own size, its
-// free cells and their bytes, where cells that were never used begin, and
-// whether allocation was offered its cells since it was swept. While that
-// tail is offered, its cursor is in the table for the size and the block holds
-// the end of its cells. Then whether it may keep a cell (`keepsOffset`).
-const _next = 0, _cellBytes = 8, _blockBytes = 16;
-const _ownFree = 24, _freeBytes = 32, _usedEnd = 40, _offered = 48;
-const _firstCell = 64;
-
-// A free cell holds the next one after its header.
-const _nextFree = 8;
 
 const _stressBlock = 16384;
 const _smallestLimit = 4194304;
-const _firstPendingBytes = 65536, _garbage = 0x5bad5bad5bad5bad;
+const _firstPendingBytes = 65536;
 
 /// Zeroed memory for an object of [bytes] bytes, marked as in use. Where none
 /// is left, it tells [outOfMemory], and gives 0 if that returns.
@@ -70,15 +55,15 @@ int allocate(int bytes) {
   if (cell <= smallCell && heap != 0 && !collectsAlways()) {
     final size = heap + (cell >> 4) * 8, found = load64(size + _free);
     if (found != 0) {
-      store64(size + _free, load64(found + _nextFree));
-      store64(found, (_allocated | cell << 4) << 32);
+      store64(size + _free, load64(found + nextFreeOffset));
+      store64(found, (allocatedFlag | cell << 4) << 32);
       fillWords(found + 8, bytes - 8, 0);
       return found;
     }
     final unused = load64(size + _unused);
     if (unused != load64(size + _unusedEnd)) {
       store64(size + _unused, unused + cell);
-      store64(unused, (_allocated | cell << 4) << 32);
+      store64(unused, (allocatedFlag | cell << 4) << 32);
       return unused;
     }
   }
@@ -108,7 +93,7 @@ int _found(int bytes) {
   if (found == 0) found = _take(size, cell, bytes);
   store32(
     found + Objects.flagsOffset,
-    _allocated | (cell > largestCell ? 0 : cell << 4),
+    allocatedFlag | (cell > largestCell ? 0 : cell << 4),
   );
   return found;
 }
@@ -143,7 +128,7 @@ int _take(int size, int cell, int bytes) {
   }
   final found = load64(size + _free);
   if (found == 0) return 0;
-  store64(size + _free, load64(found + _nextFree));
+  store64(size + _free, load64(found + nextFreeOffset));
   fillWords(found, bytes, 0);
   return found;
 }
@@ -155,38 +140,29 @@ void _takePartial(int size, int cell) {
   while (true) {
     final block = load64(size + _partial);
     if (block == 0) return;
-    store64(size + _partial, load64(block + _next));
-    if (!_isSwept(block)) continue;
-    final free = load64(block + _ownFree),
-        unused = load64(block + _usedEnd),
-        end = _cellsEnd(block, load64(block + _blockBytes), cell);
-    _give(size, load64(block + _freeBytes) + end - unused);
+    store64(size + _partial, load64(block + nextBlockOffset));
+    if (!isSwept(block)) continue;
+    final free = load64(block + ownFreeOffset),
+        unused = load64(block + usedEndOffset),
+        end = cellsEnd(block, load64(block + blockBytesOffset), cell);
+    _give(size, load64(block + freeBytesOffset) + end - unused);
     if (free == 0 && unused == end) continue;
-    store64(block + _offered, 1);
+    store64(block + offeredOffset, 1);
     store64(size + _free, free);
     _offerUnused(block, size, unused, end);
     return;
   }
 }
 
-int _cellsEnd(int block, int bytes, int cell) =>
-    block + _firstCell + divide(bytes - _firstCell, cell) * cell;
-
 void _offerUnused(int block, int size, int unused, int end) {
-  store64(block + _usedEnd, end);
+  store64(block + usedEndOffset, end);
   store64(size + _unused, unused);
   store64(size + _unusedEnd, end);
 }
 
 int _usedCellsEnd(int block, int size) {
-  final end = load64(block + _usedEnd);
+  final end = load64(block + usedEndOffset);
   return end == load64(size + _unusedEnd) ? load64(size + _unused) : end;
-}
-
-/// Puts [block] on the list of those swept.
-void _link(int block) {
-  store64(block + _next, load64(heap + _blocks));
-  store64(heap + _blocks, block);
 }
 
 /// Counts what was given before, as that is used up.
@@ -199,18 +175,20 @@ void _give(int size, int bytes) {
 bool _addBlock(int size, int cell) {
   final isLarge = cell > largestCell;
   // Under stress only one cell can be allocated before the next sweep.
-  var bytes = isLarge ? cell + _firstCell : sharedBlock;
+  var bytes = isLarge ? cell + firstCellOffset : sharedBlock;
   if (collectsAlways() && !isLarge) {
-    bytes = cell + _firstCell > _stressBlock ? cell + _firstCell : _stressBlock;
+    bytes = cell + firstCellOffset > _stressBlock
+        ? cell + firstCellOffset
+        : _stressBlock;
   }
   final block = bytes == sharedBlock ? _reused() : mapBlock(bytes);
   if (block == 0) return false;
-  store64(block + _cellBytes, cell);
-  store64(block + _blockBytes, bytes);
-  store64(block + _offered, 1);
-  _link(block);
-  final first = block + _firstCell;
-  final end = isLarge ? first + cell : _cellsEnd(block, bytes, cell);
+  store64(block + cellBytesOffset, cell);
+  store64(block + blockBytesOffset, bytes);
+  store64(block + offeredOffset, 1);
+  linkSwept(block);
+  final first = block + firstCellOffset;
+  final end = isLarge ? first + cell : cellsEnd(block, bytes, cell);
   _offerUnused(block, size, first, end);
   _give(size, end - first);
   // A large one is used up at once.
@@ -220,19 +198,22 @@ bool _addBlock(int size, int cell) {
 
 /// A shared block where nothing was kept, zeroed, or a new one.
 int _reused() {
-  final block = load64(heap + _empty);
+  final block = load64(heap + emptyOffset);
   if (block == 0) return mapBlock(sharedBlock);
-  store64(heap + _empty, load64(block + _next));
-  zeroMemory(block + _ownFree, load64(block + _usedEnd) - block - _ownFree);
+  store64(heap + emptyOffset, load64(block + nextBlockOffset));
+  zeroMemory(
+    block + ownFreeOffset,
+    load64(block + usedEndOffset) - block - ownFreeOffset,
+  );
   return block;
 }
 
 /// Gives back the blocks where nothing was kept that no size needed since.
 void _releaseEmpty() {
-  var block = load64(heap + _empty);
-  store64(heap + _empty, 0);
+  var block = load64(heap + emptyOffset);
+  store64(heap + emptyOffset, 0);
   while (block != 0) {
-    final next = load64(block + _next);
+    final next = load64(block + nextBlockOffset);
     unmapBlock(block, sharedBlock);
     block = next;
   }
@@ -244,7 +225,7 @@ void _releaseEmpty() {
 bool _grow(int size, int cell) {
   if (_addBlock(size, cell)) return true;
   if (_finishSweeping() && _addBlock(size, cell)) return true;
-  if (load64(heap + _empty) == 0) return false;
+  if (load64(heap + emptyOffset) == 0) return false;
   _releaseEmpty();
   return _addBlock(size, cell);
 }
@@ -262,7 +243,7 @@ void countOutside(int bytes) {
 void _collectOnGrowth() {
   final left = load64(heap + _majorBytesLeft) - load64(heap + _grown);
   store64(heap + _majorBytesLeft, left);
-  final wasMinor = load64(heap + sweepMaskOffset) == _marked | _old;
+  final wasMinor = load64(heap + sweepMaskOffset) == markedFlag | oldFlag;
   if (left <= 0 || collectsAlways() && wasMinor) {
     collect();
   } else {
@@ -280,12 +261,12 @@ void _collect(bool minor) {
   if (heap == 0) return;
   _releaseEmpty();
   _finishSweeping();
-  store64(heap + sweepMaskOffset, minor ? _marked | _old : _marked);
+  store64(heap + sweepMaskOffset, minor ? markedFlag | oldFlag : markedFlag);
   final remembered = load64(heap + pendingOffset),
       bytes = load64(heap + pendingEndOffset);
   for (var at = 0; at < bytes; at += 8) {
     final flags = load64(remembered + at) + Objects.flagsOffset;
-    store32(flags, load32(flags) & ~_dirty);
+    store32(flags, load32(flags) & ~dirtyFlag);
   }
   if (!minor) {
     store64(heap + pendingEndOffset, 0);
@@ -293,7 +274,11 @@ void _collect(bool minor) {
     store64(heap + queueOffset, 0);
     store64(heap + _kept, 0);
     // Old cells are kept only if marked again.
-    for (var b = load64(heap + _blocks); b != 0; b = load64(b + _next)) {
+    for (
+      var b = load64(heap + blocksOffset);
+      b != 0;
+      b = load64(b + nextBlockOffset)
+    ) {
       store64(b + keepsOffset, 0);
     }
   }
@@ -368,7 +353,7 @@ void _mark(int object) {
   if (object == 0 || object & 1 != 0) return;
   final flags = load32(object + Objects.flagsOffset);
   if (flags & (load64(heap + sweepMaskOffset) | Objects.fixedFlag) != 0) return;
-  store32(object + Objects.flagsOffset, flags | _marked | _old);
+  store32(object + Objects.flagsOffset, flags | markedFlag | oldFlag);
   store64(blockOf(object) + keepsOffset, 1);
   store64(heap + _kept, load64(heap + _kept) + (flags >> 8 << 4));
   // Pushes without a call while there is room.
@@ -385,9 +370,9 @@ void _markGrowing(int object) {
 /// Remembers an old object whose reference fields have changed.
 void remember(int object) {
   final flags = load32(object + Objects.flagsOffset);
-  if (flags & (_old | _dirty) != _old) return;
+  if (flags & (oldFlag | dirtyFlag) != oldFlag) return;
   if (pushPending(object)) {
-    store32(object + Objects.flagsOffset, flags | _dirty);
+    store32(object + Objects.flagsOffset, flags | dirtyFlag);
   } else {
     store64(heap + _forceMajor, 1);
   }
@@ -440,17 +425,17 @@ bool _markValues() {
 
 /// Marks everything that any marked object refers to.
 void _scanMarked() {
-  var block = load64(heap + _blocks);
+  var block = load64(heap + blocksOffset);
   while (block != 0) {
-    final cell = load64(block + _cellBytes);
+    final cell = load64(block + cellBytesOffset);
     final end = _usedCellsEnd(block, heap + sizeOf(cell) * 8);
-    for (var at = block + _firstCell; at < end; at += cell) {
-      if (load32(at + Objects.flagsOffset) & _marked != 0) {
+    for (var at = block + firstCellOffset; at < end; at += cell) {
+      if (load32(at + Objects.flagsOffset) & markedFlag != 0) {
         _markFields(at);
         _scan();
       }
     }
-    block = load64(block + _next);
+    block = load64(block + nextBlockOffset);
   }
 }
 
@@ -463,27 +448,27 @@ void _scanMarked() {
 /// with garbage now.
 int _sweepLater() {
   final mask = load64(heap + sweepMaskOffset);
-  var link = heap + _blocks, large = 0;
+  var link = heap + blocksOffset, large = 0;
   while (load64(link) != 0) {
-    final block = load64(link), cell = load64(block + _cellBytes);
+    final block = load64(link), cell = load64(block + cellBytesOffset);
     if (cell <= largestCell) {
       final size = heap + sizeOf(cell) * 8;
-      store64(block + _usedEnd, _usedCellsEnd(block, size));
-      if (collectsAlways()) _spoil(block);
-      store64(link, load64(block + _next));
-      store64(block + _next, load64(size + _partial));
+      store64(block + usedEndOffset, _usedCellsEnd(block, size));
+      if (collectsAlways()) spoilBlock(block);
+      store64(link, load64(block + nextBlockOffset));
+      store64(block + nextBlockOffset, load64(size + _partial));
       store64(size + _partial, block);
       continue;
     }
-    final first = block + _firstCell,
+    final first = block + firstCellOffset,
         flags = load32(first + Objects.flagsOffset);
     if (flags & mask != 0) {
-      store32(first + Objects.flagsOffset, flags & ~_marked);
+      store32(first + Objects.flagsOffset, flags & ~markedFlag);
       large += cell;
-      link = block + _next;
+      link = block + nextBlockOffset;
     } else {
-      store64(link, load64(block + _next));
-      unmapBlock(block, load64(block + _blockBytes));
+      store64(link, load64(block + nextBlockOffset));
+      unmapBlock(block, load64(block + blockBytesOffset));
     }
   }
   // Drop the offered cells once their blocks hold the unused cursors.
@@ -501,68 +486,11 @@ bool _finishSweeping() {
   for (var size = heap; size < heap + _given - _partial; size += 8) {
     while (load64(size + _partial) != 0) {
       final block = load64(size + _partial);
-      store64(size + _partial, load64(block + _next));
-      if (!_isSwept(block)) isAny = true;
+      store64(size + _partial, load64(block + nextBlockOffset));
+      if (!isSwept(block)) isAny = true;
     }
   }
   return isAny;
-}
-
-/// Fills the cells of [block] that are not marked with garbage.
-void _spoil(int block) {
-  final mask = load64(heap + sweepMaskOffset);
-  final cell = load64(block + _cellBytes);
-  final end = load64(block + _usedEnd);
-  for (var at = block + _firstCell; at < end; at += cell) {
-    final flags = load32(at + Objects.flagsOffset);
-    if (flags & _allocated != 0 && flags & mask == 0) {
-      fillWords(at, cell, _garbage);
-      store64(at, 0);
-    }
-  }
-}
-
-/// Sweeps [block] and puts it on the list of those swept, or gives it back if
-/// nothing in it was marked, returning whether it is kept.
-bool _isSwept(int block) {
-  final mask = load64(heap + sweepMaskOffset);
-  // What a sweep keeps is old, and young collections mark nothing old, so a
-  // block that allocation did not use since then is as that sweep left it.
-  if (mask == _marked | _old && load64(block + _offered) == 0) {
-    _link(block);
-    return true;
-  }
-  if (load64(block + keepsOffset) == 0) {
-    _drop(block);
-    return false;
-  }
-  final cell = load64(block + _cellBytes), end = load64(block + _usedEnd);
-  var free = 0, freeBytes = 0;
-  for (var at = block + _firstCell; at < end; at += cell) {
-    final flags = load32(at + Objects.flagsOffset);
-    if (flags & mask != 0) {
-      store32(at + Objects.flagsOffset, flags & ~_marked);
-    } else {
-      store64(at, 0);
-      store64(at + _nextFree, free);
-      free = at;
-      freeBytes += cell;
-    }
-  }
-  store64(block + _ownFree, free);
-  store64(block + _freeBytes, freeBytes);
-  store64(block + _offered, 0);
-  _link(block);
-  return true;
-}
-
-/// Keeps a shared [block] where nothing was kept for more cells, or gives back
-/// one of another size.
-void _drop(int block) {
-  final bytes = load64(block + _blockBytes);
-  if (bytes != sharedBlock) return unmapBlock(block, bytes);
-  store64(block + _next, load64(heap + _empty));
-  store64(heap + _empty, block);
 }
 
 /// Gives back all the memory of the heap, when its isolate ends. Nothing may be
@@ -571,10 +499,10 @@ void releaseHeap() {
   if (heap == 0) return;
   _finishSweeping();
   _releaseEmpty();
-  var block = load64(heap + _blocks);
+  var block = load64(heap + blocksOffset);
   while (block != 0) {
-    final next = load64(block + _next);
-    unmapBlock(block, load64(block + _blockBytes));
+    final next = load64(block + nextBlockOffset);
+    unmapBlock(block, load64(block + blockBytesOffset));
     block = next;
   }
   unmapMemory(load64(heap + pendingOffset), load64(heap + pendingBytesOffset));
