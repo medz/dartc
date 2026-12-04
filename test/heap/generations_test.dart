@@ -78,6 +78,40 @@ void main() {
     },
   );
 
+  test('young collections free only the cells that allocation took', () {
+    // What is kept is a chain through the reference at 16, from the frame.
+    final random = Random(5), frame = [0], kept = <int>[];
+    _machine.frames.add(frame);
+    void create() {
+      final object = _machine.create(3);
+      expect(kept, isNot(contains(object)));
+      _machine.store64(object + 8, object);
+      if (random.nextInt(3) != 0) return;
+      _machine.store64(object + 16, frame[0]);
+      frame[0] = object;
+      kept.insert(0, object);
+    }
+
+    for (var i = 0; i < 20000; i++) {
+      create();
+    }
+    for (var round = 0; round < 60; round++) {
+      round % 15 == 0 ? collect() : collectYoung();
+      for (final object in kept) {
+        expect(_machine.load64(object + 8), object);
+      }
+      for (var i = random.nextInt(3000); i > 0; i--) {
+        create();
+      }
+      for (var i = random.nextInt(200); i > 0 && kept.length > 1; i--) {
+        final at = 1 + random.nextInt(kept.length - 1);
+        final next = at + 1 < kept.length ? kept[at + 1] : 0;
+        _machine.storeReference(kept[at - 1], 16, next);
+        kept.removeAt(at);
+      }
+    }
+  });
+
   for (final always in [false, true]) {
     test('random graphs, collecting always: $always', () {
       final random = Random(11);
