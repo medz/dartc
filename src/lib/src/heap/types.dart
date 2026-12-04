@@ -10,8 +10,11 @@ const _foundCount = 1024;
 
 /// Whether [value] is of [type].
 bool isInstance(Object? value, RuntimeType type) {
+  if (value == null) return isSubtype(const BasicType(nullKind), type);
   // What is not null has a nullable type if it has that type without null.
-  if (value != null && type is NullableType) type = type.inner;
+  if (type is NullableType) type = type.inner;
+  // Of the basic types, only the top types and Object have such objects.
+  if (type is BasicType) return type.kind <= objectKind;
   // The types of these are the same objects, and mostly known.
   if (value is int) {
     if (isSame(typeOf(value), type)) return true;
@@ -25,9 +28,7 @@ bool isInstance(Object? value, RuntimeType type) {
   return _isInstance(value, type);
 }
 
-bool _isInstance(Object? value, RuntimeType type) {
-  if (value == null) return isSubtype(const BasicType(nullKind), type);
-  if (type is BasicType && type.kind <= objectKind) return true;
+bool _isInstance(Object value, RuntimeType type) {
   if (type is! InterfaceType || !_areTop(type.arguments)) {
     return isSubtype(typeOf(value), type);
   }

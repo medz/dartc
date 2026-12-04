@@ -32,7 +32,7 @@ final class DispatchBuilder(
 ) {
   final _tearOffs = <HirSelector>{};
   final _world = World<InterfaceElement, HirSelector>(isSubclass);
-  final _selectors = <String, HirSelector>{};
+  final _selectors = <Object, HirSelector>{};
   final _shapes = <HirSelector, _Shape>{};
   final _entries = <HirSelector, Map<InterfaceElement, HirFunction>>{};
   final _adapters = <(Implementation, HirSelector, String), HirFunction>{};
@@ -94,9 +94,10 @@ final class DispatchBuilder(
       isGeneric,
       types,
       result,
-      isOwn,
     ].join('|');
-    return _selectors.putIfAbsent(key, () {
+    // What own calls give is known from the member they call.
+    final at = isOwn ? (key, member.baseElement) : key;
+    return _selectors.putIfAbsent(at, () {
       final made = HirSelector(name, types, result);
       _shapes[made] = (
         member: member,
@@ -368,15 +369,20 @@ final class DispatchBuilder(
   }) {
     final system = found.library.typeSystem;
     final parameters = found.formalParameters;
+    final own = _parametersAt(class_, found) ?? parameters;
     final checked = <int>{};
     for (final other in overriddenBy(class_, found)) {
-      for (final declared in other.formalParameters) {
+      final original = other.formalParameters;
+      final others = _parametersAt(class_, other) ?? original;
+      for (final (index, declared) in others.indexed) {
         final place = declared.isNamed
             ? parameters.indexWhere((p) => p.isNamed && p.name == declared.name)
-            : other.formalParameters.indexOf(declared);
-        // What overrides [found] may take more.
+            : index;
+        // What overrides [found] may take more, also where calls rely on other
+        // type arguments of its class.
         if (place < 0 || place >= parameters.length) continue;
-        if (!system.isSubtypeOf(declared.type, parameters[place].type)) {
+        if (mentions(original[index].type, other.enclosingElement) ||
+            !system.isSubtypeOf(declared.type, own[place].type)) {
           checked.add(place);
         }
       }
@@ -400,17 +406,8 @@ final class DispatchBuilder(
     ExecutableElement member,
     int place,
   ) {
-    List<FormalParameterElement>? of(ExecutableElement element) {
-      final owner = element.enclosingElement;
-      if (owner is! InterfaceElement) return null;
-      final type = class_.thisType.asInstanceOf(owner);
-      return <ExecutableElement>[...?type?.methods, ...?type?.setters]
-          .where((own) => own.baseElement == element)
-          .firstOrNull
-          ?.formalParameters;
-    }
-
-    final own = of(found), given = of(member);
+    final own = _parametersAt(class_, found);
+    final given = _parametersAt(class_, member);
     if (own == null || given == null) return false;
     final parameter = own[place];
     final source = parameter.isNamed
@@ -418,6 +415,21 @@ final class DispatchBuilder(
         : given.elementAtOrNull(place);
     return source == null ||
         found.library.typeSystem.isSubtypeOf(source.type, parameter.type);
+  }
+
+  /// The parameters of [element] with the types they have for objects of
+  /// [class_], in terms of its type parameters.
+  static List<FormalParameterElement>? _parametersAt(
+    InterfaceElement class_,
+    ExecutableElement element,
+  ) {
+    final owner = element.enclosingElement;
+    if (owner is! InterfaceElement) return null;
+    final type = class_.thisType.asInstanceOf(owner);
+    return <ExecutableElement>[...?type?.methods, ...?type?.setters]
+        .where((own) => own.baseElement == element.baseElement)
+        .firstOrNull
+        ?.formalParameters;
   }
 
   /// A function called as [selector] says that does the work of

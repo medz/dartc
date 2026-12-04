@@ -1,3 +1,4 @@
+import 'dart:_heap/machine.dart' show isSame;
 import 'dart:_internal' show patch;
 
 @patch
@@ -105,5 +106,81 @@ void adoptCopy(Object object) {
     final _HashBase map = object;
     map._hashMask = 0;
     map._regenerateIndex();
+  }
+}
+
+@patch
+mixin _HashBase {
+  // The data is a list, which is identical to nothing else.
+  @patch
+  static bool _isDeleted(List data, Object? keyOrValue) =>
+      isSame(keyOrValue, data);
+
+  /// Gives the entry [entry], whose key has [fullHash], a place in an index
+  /// that has no key equal to that one.
+  void _placeNew(int fullHash, int entry) {
+    final index = _index;
+    final size = index.length, sizeMask = size - 1;
+    var i = _HashBase._firstProbe(fullHash, sizeMask);
+    while (index[i] != _HashBase._UNUSED_PAIR) {
+      i = _HashBase._nextProbe(i, sizeMask);
+    }
+    index[i] = _HashBase._hashPattern(fullHash, _hashMask, size) | entry;
+  }
+}
+
+// The keys of the old data are different, and already of the type of the keys,
+// as their values are of that of values. They only need places.
+
+@patch
+mixin _LinkedHashMapMixin<K, V> {
+  @patch
+  void _init(int size, int hashMask, List? oldData, int oldUsed) {
+    if (size < _HashBase._INITIAL_INDEX_SIZE) {
+      size = _HashBase._INITIAL_INDEX_SIZE;
+      hashMask = _HashBase._indexSizeToHashMask(size);
+    }
+    _index = Uint32List(size);
+    _hashMask = hashMask;
+    final data = List<Object?>.filled(size, null);
+    _data = data;
+    _deletedKeys = 0;
+    var used = 0;
+    if (oldData != null) {
+      for (var i = 0; i < oldUsed; i += 2) {
+        final key = oldData[i];
+        if (_HashBase._isDeleted(oldData, key)) continue;
+        _placeNew(_hashCode(key), used >> 1);
+        data[used++] = key;
+        data[used++] = oldData[i + 1];
+      }
+    }
+    _usedData = used;
+  }
+}
+
+@patch
+mixin _LinkedHashSetMixin<E> {
+  @patch
+  void _init(int size, int hashMask, List? oldData, int oldUsed) {
+    if (size < _HashBase._INITIAL_INDEX_SIZE) {
+      size = _HashBase._INITIAL_INDEX_SIZE;
+      hashMask = _HashBase._indexSizeToHashMask(size);
+    }
+    _index = Uint32List(size);
+    _hashMask = hashMask;
+    final data = List<Object?>.filled(size >> 1, null);
+    _data = data;
+    _deletedKeys = 0;
+    var used = 0;
+    if (oldData != null) {
+      for (var i = 0; i < oldUsed; i++) {
+        final key = oldData[i];
+        if (_HashBase._isDeleted(oldData, key)) continue;
+        _placeNew(_hashCode(key), used);
+        data[used++] = key;
+      }
+    }
+    _usedData = used;
   }
 }
