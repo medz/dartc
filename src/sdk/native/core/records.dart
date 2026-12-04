@@ -1,6 +1,7 @@
 import 'dart:_heap/machine.dart' show addressOf, isSame;
 import 'dart:_heap/objects.dart' show lengthOf, loadReference;
 import 'dart:_heap/program.dart' show typeOf;
+import 'dart:_heap/types.dart' show isInstance;
 import 'dart:_heap/type_objects.dart';
 
 @patch
@@ -31,6 +32,28 @@ RuntimeType _recordType(_Record record) {
     fields = fields == null ? type : TypeList(type, fields);
   }
   return RecordType(fields, record._names!);
+}
+
+/// Whether [value] is a record of [type], without making the type of the
+/// record: it has the shape of [type], and each field is of its type there.
+bool _isRecordOf(Object? value, RecordType type) {
+  if (value is! _Record || !isSame(value._names!, type.names)) return false;
+  var types = type.fields;
+  for (var i = 0; i < lengthOf(value); i++) {
+    final RuntimeType expected;
+    switch (types) {
+      case null:
+        return false;
+      case TypeList(:final head, :final tail):
+        expected = head;
+        types = tail;
+      default:
+        expected = unsafeCast<RuntimeType>(types);
+        types = null;
+    }
+    if (!isInstance(loadReference(value, i), expected)) return false;
+  }
+  return types == null;
 }
 
 /// Whether [value] is a record of [count] fields, of which the last have

@@ -1,6 +1,7 @@
 // What the language itself throws.
 import 'dart:_heap/objects.dart' show isSubclassOfError, throwWith;
-import 'dart:_heap/type_objects.dart' show RuntimeType, TypeArguments, TypeList;
+import 'dart:_heap/type_objects.dart'
+    show RecordType, RuntimeType, TypeArguments, TypeList;
 import 'dart:_heap/types.dart'
     show isInstance, isSubtype, nullable, objectTypeName, typeName;
 import 'dart:_internal' show LateError, reportUncaught;
@@ -30,7 +31,12 @@ Never _throwCastTo(Object? value, RuntimeType type, String ending) =>
 /// Casts call it, so that each needs no more code than a call.
 @pragma('vm:never-inline')
 void _castTo(Object? value, RuntimeType type, String ending, bool orNull) {
-  if (value == null && orNull || isInstance(value, type)) return;
+  if (value == null && orNull ||
+      (type is RecordType
+          ? _isRecordOf(value, type)
+          : isInstance(value, type))) {
+    return;
+  }
   _throwCastTo(value, orNull ? nullable(type) : type, ending);
 }
 
