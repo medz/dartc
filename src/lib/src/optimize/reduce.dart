@@ -157,6 +157,28 @@ HirRelation _opposite(HirRelation relation) => switch (relation) {
   .greaterOrEqual => .less,
 };
 
+/// The comparisons whose answers follow from [compare] giving [holds], with
+/// those answers.
+Iterable<(HirCompare, bool)> impliedBy(
+  HirCompare compare, {
+  required bool holds,
+}) sync* {
+  final HirCompare(:relation, :left, :right) = compare;
+  final HirRelation swapped = switch (relation) {
+    .less => .greater,
+    .lessOrEqual => .greaterOrEqual,
+    .greater => .less,
+    .greaterOrEqual => .lessOrEqual,
+    _ => relation,
+  };
+  yield (HirCompare(swapped, right, left), holds);
+  // Comparisons of doubles may all be false.
+  if (relation.isEquality || left.type == .integer) {
+    yield (HirCompare(_opposite(relation), left, right), !holds);
+    yield (HirCompare(_opposite(swapped), right, left), !holds);
+  }
+}
+
 HirValue _compare(HirCompare compare) {
   final HirCompare(:relation, :left, :right) = compare;
   if (left is HirConst && right is HirConst) {

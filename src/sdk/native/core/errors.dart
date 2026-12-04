@@ -1,7 +1,8 @@
 // What the language itself throws.
 import 'dart:_heap/objects.dart' show isSubclassOfError, throwWith;
 import 'dart:_heap/type_objects.dart' show RuntimeType, TypeArguments, TypeList;
-import 'dart:_heap/types.dart' show isSubtype, objectTypeName, typeName;
+import 'dart:_heap/types.dart'
+    show isInstance, isSubtype, nullable, objectTypeName, typeName;
 import 'dart:_internal' show LateError, reportUncaught;
 
 Never _throwDivisionByZero() => throw const IntegerDivisionByZeroException();
@@ -22,6 +23,16 @@ Never _throwCast(Object? value, String type, String ending) => throw _typeError(
 
 Never _throwCastTo(Object? value, RuntimeType type, String ending) =>
     _throwCast(value, typeName(type), ending);
+
+/// Throws unless [value] is of [type], which only the running program knows,
+/// or null if [orNull]: what is not null is of `T?` if it is of `T`.
+///
+/// Casts call it, so that each needs no more code than a call.
+@pragma('vm:never-inline')
+void _castTo(Object? value, RuntimeType type, String ending, bool orNull) {
+  if (value == null && orNull || isInstance(value, type)) return;
+  _throwCastTo(value, orNull ? nullable(type) : type, ending);
+}
 
 /// Throws unless [type], which is given for the type parameter [name], is
 /// within [bound].

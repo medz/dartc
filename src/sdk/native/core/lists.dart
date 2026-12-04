@@ -100,6 +100,15 @@ class _GrowableList<T> {
     return unsafeCast<T>(loadReference(_data, index));
   }
 
+  /// The data has room for the new element once it has grown.
+  @patch
+  void add(T value) {
+    final length = _length;
+    if (length == lengthOf(_data)) _growToNextCapacity();
+    _length = length + 1;
+    storeReference(_data, length, value);
+  }
+
   @patch
   void _setIndexed(int index, Object? value) {
     if (index < 0 || index >= _length) {
@@ -125,7 +134,7 @@ void _addElement(_GrowableList list, Object? value) {
   final length = list.length;
   if (length == list._capacity) list._growToNextCapacity();
   list._setLength(length + 1);
-  list._setIndexed(length, value);
+  storeReference(list._data, length, value);
 }
 
 void _addAllToList(List list, Iterable values) {

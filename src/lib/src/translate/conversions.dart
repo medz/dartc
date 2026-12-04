@@ -189,8 +189,27 @@ final class Conversions(
     if (isStatic && system.isSubtypeOf(source, target)) {
       return coerce(value, representation);
     }
-    final fits =
-        isStatic && system.isSubtypeOf(system.promoteToNonNull(source), target)
+    final onlyNull =
+        isStatic && system.isSubtypeOf(system.promoteToNonNull(source), target);
+    if (!onlyNull && value.type == .reference && isOpen(to)) {
+      final orNull = to.nullabilitySuffix == .question;
+      final wanted = _scope.typeValue(
+        _builder,
+        orNull ? system.promoteToNonNull(to) : to,
+      );
+      if (wanted == null) return null;
+      // Only the running program knows the type, so the runtime does it all.
+      _builder.call(
+        HirCall(_scope.runtime('castTo'), [
+          value,
+          wanted,
+          _builder.add(_scope.text(ending)),
+          _builder.add(HirConst(orNull)),
+        ]),
+      );
+      return narrow(value, representation);
+    }
+    final fits = onlyNull
         ? _isInstanceIfNull(value, to)
         : isInstance(value, to, from: from);
     if (fits == null) return null;

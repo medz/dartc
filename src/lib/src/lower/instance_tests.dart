@@ -5,7 +5,8 @@ import 'boxes.dart';
 import 'dispatch.dart';
 import 'statics.dart';
 
-/// Lowers calls of the runtime function that tests objects against types.
+/// Lowers calls of the runtime functions that test objects against types, and
+/// throw unless they are of them.
 ///
 /// Type arguments are often types that no class is of but their own, such as
 /// `int`. For these, the class of the object tells: the object is of such a
@@ -23,7 +24,7 @@ final class InstanceTests(
 
   /// Whether a call of [target] with [type] is lowered here.
   bool lowers(HirCallable target, HirValue type) =>
-      target == _module.isInstance &&
+      (target == _module.isInstance || target == _module.castTo) &&
       switch (type) {
         HirStatic(:final object) => _module.sealedTypes.containsKey(object),
         HirNew() => false,
@@ -32,18 +33,23 @@ final class InstanceTests(
 
   /// Whether [object] is of [type], which [lowers] allowed, where [call] asks
   /// the runtime. Ends [block], and returns the block that continues and the
-  /// answer.
+  /// answer, or [call] if it throws instead and gives nothing. Null passes
+  /// without the call if [nullPasses].
   (LirBlock, LirValue) lower(
     LirBlock block,
     LirValue object,
     HirValue type,
     LirValue typeObject,
-    LirCall call,
-  ) {
+    LirCall call, {
+    required bool answers,
+    bool nullPasses = false,
+  }) {
     final asked = _newBlock(), yes = _newBlock(), present = _newBlock();
-    final done = _newBlock([.i64]);
+    final done = _newBlock([if (answers) .i64]);
     final isNull = block.add(Compare(.eq, object, block.add(ConstNull())));
-    block.end(Branch(isNull, LirEdge(asked), LirEdge(present)));
+    block.end(
+      Branch(isNull, LirEdge(nullPasses ? yes : asked), LirEdge(present)),
+    );
     final (next, number) = _boxes.classNumber(
       present,
       object,
@@ -61,6 +67,12 @@ final class InstanceTests(
       passes = next.add(Compare(.eq, decided, typeObject));
     }
     next.end(Branch(passes, LirEdge(yes), LirEdge(asked)));
+    if (!answers) {
+      yes.end(Jump(LirEdge(done)));
+      asked.add(call);
+      asked.end(Jump(LirEdge(done)));
+      return (done, call);
+    }
     yes.end(Jump(LirEdge(done, [yes.add(ConstInt(1))])));
     asked.end(Jump(LirEdge(done, [asked.add(call)])));
     return (done, done.parameters.single);

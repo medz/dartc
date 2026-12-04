@@ -211,11 +211,25 @@ final class FunctionLowering(
   /// of the object may tell.
   LirValue? _testsInstance(HirInstruction instruction) {
     if (instruction
-        case HirCall(:final target, arguments: [final object, final type])
+        case HirCall(
+          :final target,
+          arguments: [final object, final type, ...final rest],
+        )
         when _instanceTests.lowers(target, type)) {
       final call = _call(instruction);
       return _continue(
-        _instanceTests.lower(_block, _value(object), type, _value(type), call),
+        _instanceTests.lower(
+          _block,
+          _value(object),
+          type,
+          _value(type),
+          call,
+          answers: target == layout.module.isInstance,
+          nullPasses: switch (rest) {
+            [_, HirConst(value: true)] => true,
+            _ => false,
+          },
+        ),
       );
     }
     return null;

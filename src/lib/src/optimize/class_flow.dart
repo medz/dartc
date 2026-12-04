@@ -7,7 +7,19 @@ import 'flow_rewrite.dart';
 typedef _Classes = Set<HirClass>?;
 
 /// Tracks reachable call targets through arguments, results, and Dart fields.
-HirModule flowClasses(HirModule module) => _ClassFlow(module).solve();
+HirModule flowClasses(HirModule module) =>
+    (_ClassFlow(module).._solve())._resolved();
+
+/// The classes of the objects that fields of [module] can hold, where they
+/// are known and not only null.
+Map<HirField, Set<HirClass>> classesOfFields(HirModule module) {
+  final flow = _ClassFlow(module).._solve();
+  return {
+    for (final MapEntry(:key, :value) in flow._fields.entries)
+      if (value._classes case final classes? when classes.isNotEmpty)
+        key: classes,
+  };
+}
 
 /// Virtual call receivers are non-null. The facts track their possible classes.
 final class _ClassFlow(final HirModule input) {
@@ -20,7 +32,7 @@ final class _ClassFlow(final HirModule input) {
   final _sites = <HirVirtualCall, List<_Site>>{};
   final _unknownCalls = <(HirSelector, HirTypeTest?), _UnknownCalls>{};
 
-  HirModule solve() {
+  void _solve() {
     for (final root in entryPoints(input)) {
       final body = _body(root);
       for (final parameter in root.entry.parameters) {
@@ -39,7 +51,6 @@ final class _ClassFlow(final HirModule input) {
         _queue.removeLast().publish();
       }
     }
-    return _resolved();
   }
 
   HirModule _resolved() {

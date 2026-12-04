@@ -76,7 +76,8 @@ final class HirFunction(
 /// the address of a word that has where the data of the isolate is.
 /// [isInstance] tells whether an object is of a type that the program made;
 /// where that type is a key of [sealedTypes], no class is of it but those
-/// that pass the test it gives.
+/// that pass the test it gives. [castTo] throws unless an object is of such a
+/// type, which it is if its class passes that test.
 final class HirModule(
   final HirFunction main,
   Iterable<HirFunction> functions, {
@@ -100,6 +101,7 @@ final class HirModule(
   Map<String, HirFunction> exports = const {},
   final HirFunction? eventLoop,
   final HirFunction? isInstance,
+  final HirFunction? castTo,
   Map<HirConstObject, HirTypeTest> sealedTypes = const {},
   final bool hasStringOperations = false,
 
@@ -149,6 +151,7 @@ final class HirModule(
     exports: exports,
     eventLoop: eventLoop,
     isInstance: isInstance,
+    castTo: castTo,
     sealedTypes: sealedTypes,
     hasStringOperations: hasStringOperations,
     hasNativeMessageEntry: hasNativeMessageEntry,

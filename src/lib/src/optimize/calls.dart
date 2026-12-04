@@ -53,6 +53,7 @@ Set<HirFunction> entryPoints(HirModule module) => {
   ?module.handleImmediateKill,
   ?module.eventLoop,
   ?module.isInstance,
+  ?module.castTo,
   ...module.exports.values,
 };
 
@@ -108,6 +109,7 @@ Map<HirFunction, HirClass?> receiverClasses(HirModule module) {
 typedef _Shape = ({
   int size,
   bool hasCalls,
+  bool callsWhenHot,
   List<int> tested,
   List<int> fields,
   List<int> lengths,
@@ -221,6 +223,7 @@ final class Calls(
     bool Function(int parameter) isKnown,
     List<HirValue> arguments, {
     required bool cold,
+    bool onlyLeaves = false,
   }) {
     if (!inlinesSmall || around.length > _depth || cold && !exposesFields) {
       return false;
@@ -232,6 +235,7 @@ final class Calls(
     }
     final shape = _shapeOf(callee);
     final size = shape.size, hasCalls = shape.hasCalls;
+    if (onlyLeaves && shape.callsWhenHot) return false;
     bool isFresh(int i) => arguments[i] is HirNew;
     bool hasLength(int i) {
       final value = arguments[i];
@@ -274,6 +278,7 @@ final class Calls(
     _shapes[function] = (
       size: 1 << 20,
       hasCalls: true,
+      callsWhenHot: true,
       tested: const [],
       fields: const [],
       lengths: const [],
@@ -302,7 +307,7 @@ final class Calls(
         },
       ),
     );
-    var size = 0;
+    var size = 0, callsWhenHot = false;
     final fields = <HirValue, int>{
       for (final p in function.entry.parameters) p: 0,
     };
@@ -322,6 +327,8 @@ final class Calls(
       final hot = !cold.contains(block);
       final end = block.terminator!;
       if (hot) {
+        callsWhenHot |=
+            end is HirInvoke || block.instructions.any((i) => i is HirCalling);
         escaping
           ..addAll(end.inputs)
           ..addAll([for (final edge in end.edges) ...edge.arguments]);
@@ -359,6 +366,7 @@ final class Calls(
     return (
       size: size,
       hasCalls: callsOf(function).isNotEmpty,
+      callsWhenHot: callsWhenHot,
       tested: [
         for (final (i, p) in parameters)
           if (tested.contains(p)) i,

@@ -144,6 +144,24 @@ void main() {
     expect('branch'.allMatches(text), hasLength(1));
   });
 
+  test('what a comparison tells is known after its branch', () {
+    final entry = HirBlock(), yes = HirBlock(), no = HirBlock();
+    final low = HirBlock(), high = HirBlock();
+    final time = entry.add(HirMachine(.steadyTime, const []));
+    final zero = entry.add(HirConst(0));
+    final positive = entry.add(HirCompare(.greater, time, zero));
+    entry.end(HirBranch(positive, HirEdge(yes), HirEdge(no)));
+    final none = yes.add(HirCompare(.greaterOrEqual, zero, time));
+    yes.end(HirBranch(none, HirEdge(low), HirEdge(high)));
+    low.end(HirExit(low.add(HirConst(1))));
+    high.end(HirExit(high.add(HirConst(2))));
+    no.end(HirExit(no.add(HirConst(3))));
+    final main = HirFunction('main', const [])
+      ..define([entry, yes, no, low, high]);
+    final text = _main(_optimized(_module(main), 2));
+    expect('branch'.allMatches(text), hasLength(1));
+  });
+
   group('calls stay', () {
     HirModule calling(HirFunction callee, {required bool taken}) {
       final entry = HirBlock(), call = HirBlock(), done = HirBlock();

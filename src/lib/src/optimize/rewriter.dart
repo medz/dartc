@@ -32,6 +32,7 @@ abstract interface class CallPolicy() {
     bool Function(int parameter) isKnown,
     List<HirValue> arguments, {
     required bool cold,
+    bool onlyLeaves,
   });
 }
 
@@ -62,8 +63,9 @@ List<HirBlock> rewrite(
   HirClass? receiver, [
   Map<HirVirtualCall, Object> literalCalls = const {},
   Map<HirParameter, bool> entryBooleans = const {},
+  Map<HirField, Set<HirClass>> fieldClasses = const {},
 ]) {
-  final emitter = Emitter(module, literalCalls);
+  final emitter = Emitter(module, literalCalls, fieldClasses);
   final entry = emitter.newBlock(function.parameters);
   final scope = Scope();
   if (receiver != null) scope.setClasses(entry.parameters.first, {receiver});
@@ -272,20 +274,34 @@ final class _BodyCopy(
   HirValue? _callRest(HirVirtualCall call, Targets targets, Handler? ending) =>
       targets.rest == null
       ? _make(call, ending)
-      : _callDirectly(targets.rest!, call.inputs, ending, call.place);
+      : _callFor(call, targets.rest!, ending);
+
+  /// Calls [target] for [call]. Where only what fields hold in the whole
+  /// program tells it, only leaves are inlined: what is known here is worth
+  /// more code.
+  HirValue? _callFor(HirVirtualCall call, HirFunction target, Handler? end) =>
+      _callDirectly(
+        target,
+        call.inputs,
+        end,
+        call.place,
+        onlyLeaves: _emitter.knowsOnlyFromFields(call.receiver),
+      );
 
   HirValue? _callDirectly(
     HirFunction target,
     List<HirValue> arguments,
     Handler? ending,
-    HirPlace? place,
-  ) {
+    HirPlace? place, {
+    bool onlyLeaves = false,
+  }) {
     if (_policy.inlines(
       target,
       around,
       (i) => _isKnown(arguments[i]),
       arguments,
       cold: _isCold,
+      onlyLeaves: onlyLeaves,
     )) {
       return _inline(target, arguments, ending, place);
     }
@@ -306,6 +322,11 @@ final class _BodyCopy(
   /// Makes [call] for each of the classes of [targets] apart.
   HirValue? _choose(HirVirtualCall call, Targets targets, Handler? ending) {
     final scope = _emitter.place!.scope;
+    // Classes that only fields tell are told apart like those of a bound.
+    final speculates =
+        !targets.isAll ||
+        targets.guarded ||
+        _emitter.knowsOnlyFromFields(call.receiver);
     final results = <(Place, HirValue?)>[];
     void collect(HirValue? value) {
       if (_emitter.place case final place?) results.add((place, value));
@@ -320,22 +341,22 @@ final class _BodyCopy(
       );
       if (_emitter.holds(test) case final holds?) {
         if (!holds) continue;
-        collect(_callDirectly(target, call.inputs, ending, call.place));
+        collect(_callFor(call, target, ending));
         return _merge(results, call.type, scope);
       }
       final before = _emitter.place!;
       Place placeOf(HirBlock block, {required bool holds}) => (
         block: block,
-        scope: _scopeAfter(before.scope, block, test, holds: holds),
+        scope: _emitter.scopeAfter(before.scope, block, test, holds: holds),
         memory: before.memory.copy(),
       );
       final first = _emitter.blocks.length;
       final here = _emitter.newBlock(), elsewhere = _emitter.newBlock();
       _emitter.place = placeOf(here, holds: true);
-      final result = _callDirectly(target, call.inputs, ending, call.place);
+      final result = _callFor(call, target, ending);
       // The fallback still needs the virtual call. Pay for a speculative
       // branch only when its specialized body removes the call outright.
-      if ((!targets.isAll || targets.guarded) && !_straightLine(here)) {
+      if (speculates && !_straightLine(here)) {
         _emitter.discardFrom(first);
         _emitter.place = before;
         dropped = true;
@@ -351,7 +372,10 @@ final class _BodyCopy(
       if (targets.rest == null && targets.isAll && !dropped) {
         _emitter.end(HirUnreachable());
       } else {
-        collect(_callRest(call, targets, ending));
+        // A class left out may have another function than the rest.
+        collect(
+          dropped ? _make(call, ending) : _callRest(call, targets, ending),
+        );
       }
     }
     return _merge(results, call.type, scope);
@@ -479,38 +503,9 @@ final class _BodyCopy(
     final Place(:scope, :memory, block: _) = _emitter.place!;
     final next = _emitter.newBlock();
     _bind(target, arguments);
-    final inner = _scopeAfter(scope, next, condition, holds: holds);
+    final inner = _emitter.scopeAfter(scope, next, condition, holds: holds);
     _places[target] = (block: next, scope: inner, memory: memory.copy());
     return HirEdge(next);
-  }
-
-  /// What is known in [block], which is after [scope], if it is because
-  /// [condition] [holds] or not.
-  Scope _scopeAfter(
-    Scope scope,
-    HirBlock block,
-    HirValue? condition, {
-    required bool holds,
-  }) {
-    final inner = Scope(scope);
-    if (condition is! HirInstruction) return inner;
-    _emitter.assume(inner, condition, holds: holds);
-    if (keyOf(condition) case final key?) inner[key] = _constant(block, holds);
-    if (condition is HirCompare && condition.relation.isEquality) {
-      final opposite = HirCompare(
-        condition.relation == .equal ? .notEqual : .equal,
-        condition.left,
-        condition.right,
-      );
-      inner[keyOf(opposite)!] = _constant(block, !holds);
-    }
-    return inner;
-  }
-
-  HirConst _constant(HirBlock block, bool value) {
-    final constant = block.add(HirConst(value));
-    _emitter.addOutside(constant);
-    return constant;
   }
 
   void _terminate(HirTerminator end) {

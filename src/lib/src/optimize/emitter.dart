@@ -9,8 +9,11 @@ typedef Place = ({HirBlock block, Scope scope, Memory memory});
 /// Adds the code of a function, without what is not needed.
 final class Emitter(
   final HirModule _module,
-  final Map<HirVirtualCall, Object> _literalCalls,
-) {
+  final Map<HirVirtualCall, Object> _literalCalls, [
+
+  /// The classes of what fields hold, where the whole program tells them.
+  final Map<HirField, Set<HirClass>> _fieldClasses = const {},
+]) {
   final List<HirBlock> blocks = [];
 
   /// Where code is added, or null where it never comes.
@@ -101,7 +104,7 @@ final class Emitter(
       isObject(value) && classesOfMade(value)!.every(classes.contains);
 
   /// What [call] of the runtime's test of types gives, if the class of the
-  /// object decides it.
+  /// object decides it, or null for a cast that it passes.
   ///
   /// Where the type is a sealed type of the module, no class is of it but
   /// those that pass its test, so classes that are known tell both ways.
@@ -109,9 +112,9 @@ final class Emitter(
     if (call
         case HirCall(
           :final target,
-          arguments: [final object, HirStatic(object: final type)],
+          arguments: [final object, HirStatic(object: final type), ...],
         )
-        when target == _module.isInstance) {
+        when target == _module.isInstance || target == _module.castTo) {
       final test = _module.sealedTypes[type];
       if (test == null) return null;
       final classes = classesOf(object);
@@ -119,7 +122,9 @@ final class Emitter(
         return null;
       }
       final passing = _module.tests[test]!;
-      if (classes.every(passing.contains)) return add(HirConst(true));
+      final passes = classes.every(passing.contains);
+      if (target == _module.castTo) return passes ? add(HirNull()) : null;
+      if (passes) return add(HirConst(true));
       if (!classes.any(passing.contains)) return add(HirConst(false));
     }
     return null;
@@ -152,14 +157,51 @@ final class Emitter(
   /// in [scope], or where code is.
   Set<HirClass>? classesOf(HirValue value, [Scope? scope]) {
     scope ??= place!.scope;
-    final known = scope.classesOf(value), boxes = _unboxedAs(value, scope);
+    final known =
+            scope.classesOf(value) ??
+            (value is HirLoad ? _fieldClasses[value.field] : null),
+        boxes = _unboxedAs(value, scope);
     if (boxes == null || known == null) return known ?? boxes;
     return known.every(boxes.contains) ? known : known.intersection(boxes);
   }
 
+  /// Whether only what fields hold in the whole program tells the classes of
+  /// [value].
+  bool knowsOnlyFromFields(HirValue value) =>
+      value is HirLoad &&
+      place!.scope.classesOf(value) == null &&
+      _unboxedAs(value, place!.scope) == null &&
+      _fieldClasses.containsKey(value.field);
+
+  /// What is known in [block], which is after [scope], if it is because
+  /// [condition] [holds] or not.
+  Scope scopeAfter(
+    Scope scope,
+    HirBlock block,
+    HirValue? condition, {
+    required bool holds,
+  }) {
+    final inner = Scope(scope);
+    if (condition is! HirInstruction) return inner;
+    _assume(inner, condition, holds: holds);
+    if (keyOf(condition) case final key?) inner[key] = _constant(block, holds);
+    if (condition is HirCompare) {
+      for (final (implied, value) in impliedBy(condition, holds: holds)) {
+        inner[keyOf(implied)!] = _constant(block, value);
+      }
+    }
+    return inner;
+  }
+
+  HirConst _constant(HirBlock block, bool value) {
+    final constant = block.add(HirConst(value));
+    addOutside(constant);
+    return constant;
+  }
+
   /// Says in [scope] what it means that [condition], on which code depends,
   /// [holds].
-  void assume(Scope scope, HirValue condition, {required bool holds}) {
+  void _assume(Scope scope, HirValue condition, {required bool holds}) {
     final Set<HirClass> passing;
     switch (condition) {
       case HirIsInstance(:final test):

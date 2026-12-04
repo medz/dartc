@@ -40,6 +40,10 @@ HirModule optimizeProgram(
     final receivers = round > 0 && calls.devirtualizes
         ? receiverClasses(module)
         : const <HirFunction, HirClass?>{};
+    // What fields hold in the whole program stays true as functions change.
+    final fields = round > 0 && calls.devirtualizes
+        ? classesOfFields(module)
+        : const <HirField, Set<HirClass>>{};
     for (final function in calleesFirst(module)) {
       threadJumps(function.blocks);
       final blocks = removeDead(
@@ -50,6 +54,7 @@ HirModule optimizeProgram(
           receivers[function],
           round == 0 ? literals?.calls ?? const {} : const {},
           round == 0 ? literals?.booleans[function] ?? const {} : const {},
+          fields,
         ).first,
       );
       final replaced = enabled.contains(Optimization.scalarReplace)
@@ -62,7 +67,15 @@ HirModule optimizeProgram(
         threadJumps(function.blocks);
         function.redefine(
           removeDead(
-            rewrite(function, module, local, receivers[function]).first,
+            rewrite(
+              function,
+              module,
+              local,
+              receivers[function],
+              const {},
+              const {},
+              fields,
+            ).first,
           ),
         );
       }

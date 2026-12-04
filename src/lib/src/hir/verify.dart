@@ -120,6 +120,13 @@ void _checkRuntime(HirModule module, Set<HirFunction> functions) {
     check('export $name', function, [.integer, .integer], function.result);
   });
   check('isInstance', module.isInstance, [.reference, .reference], .boolean);
+  final castTo = module.castTo;
+  check('castTo', castTo, [
+    .reference,
+    .reference,
+    .reference,
+    .boolean,
+  ], castTo?.result);
   final loop = module.eventLoop;
   check('eventLoop', loop, const [], loop?.result);
   // What it gives, if anything, is not used.

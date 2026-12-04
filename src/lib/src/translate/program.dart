@@ -237,6 +237,7 @@ final class ProgramTranslator(
       exports: exports,
       eventLoop: _needs.eventLoop,
       isInstance: _needs.isInstance,
+      castTo: _needs.castTo,
       sealedTypes: _needs.sealedTypes,
       hasStringOperations: _hasStringOperations,
       hasNativeMessageEntry: _hasNativeMessageEntry,

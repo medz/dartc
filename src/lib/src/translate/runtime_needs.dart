@@ -25,6 +25,8 @@ final class RuntimeNeeds(
 
   HirFunction? get isInstance => _isInstance;
   HirFunction? _isInstance;
+  HirFunction? get castTo => _castTo;
+  HirFunction? _castTo;
   Map<HirConstObject, HirTypeTest> get sealedTypes => _sealedTypes;
   var _sealedTypes = const <HirConstObject, HirTypeTest>{};
 
@@ -35,6 +37,9 @@ final class RuntimeNeeds(
     bool Function(ExecutableElement) has,
     Map<HirConstObject, HirTypeTest> Function() sealed,
   ) {
+    if (_castTo == null && has(_links.function('castTo'))) {
+      _castTo = _runtime('castTo');
+    }
     if (_isInstance != null || !has(_links.function('isInstance'))) return;
     _isInstance = _runtime('isInstance');
     _sealedTypes = sealed();

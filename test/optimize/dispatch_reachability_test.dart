@@ -97,6 +97,73 @@ void main() {
     ]);
   });
 
+  test('calls that only fields tell inline only bodies without calls', () {
+    final item = HirField('item', .reference, hasKnownStores: true);
+    final box = HirClass('Box', null, [item]);
+    final first = HirClass('First', null, []);
+    final second = HirClass('Second', null, []);
+    final value = HirSelector('value', [], .integer);
+    final twice = HirSelector('twice', [], .integer);
+    final one = _returnsNumber(first, 1), two = _returnsNumber(second, 2);
+    final constant = HirBlock();
+    constant.end(HirReturn(constant.add(HirConst(3))));
+    final three = HirFunction('three', [], .integer, true, null, true)
+      ..define([constant]);
+    final calling = HirBlock([.reference]);
+    calling.end(HirReturn(calling.add(HirCall(three, []))));
+    final firstTwice = HirFunction('First.twice', [.reference], .integer)
+      ..define([calling]);
+
+    final store = HirBlock([.reference, .reference]);
+    store.add(HirStore(item, store.parameters.first, store.parameters.last));
+    store.end(HirReturn());
+    final save = HirFunction(
+      'save',
+      [.reference, .reference],
+      null,
+      true,
+      null,
+      true,
+    )..define([store]);
+
+    final start = HirBlock();
+    final holder = start.add(HirNew(box));
+    final made = start.add(HirStatic(HirConstObject(first, {})));
+    start.add(HirCall(save, [holder, made]));
+    final loaded = start.add(HirLoad(item, holder));
+    final sum = start.add(
+      HirIntBinary(
+        .add,
+        start.add(HirVirtualCall(value, loaded, [])),
+        start.add(HirVirtualCall(twice, loaded, [])),
+      ),
+    );
+    start.end(HirExit(sum));
+    final main = HirFunction('main', [])..define([start]);
+    final module = HirModule(
+      main,
+      [main, save, one, two, three, firstTwice],
+      classes: [box, first, second],
+      globals: [HirGlobal('other', .reference, HirConstObject(second, {}))],
+      dispatch: {
+        value: {first: one, second: two},
+        twice: {first: firstTwice, second: two},
+      },
+    );
+
+    expect(HirInterpreter(module).run(), 4);
+    final result = optimizeProgram(module, enabled: {.devirtualize, .inline});
+    verifyHir(result);
+    expect(HirInterpreter(result).run(), 4);
+    final called = {
+      for (final block in result.main.blocks)
+        for (final instruction in block.instructions)
+          if (instruction case HirCall(:final HirFunction target)) target,
+    };
+    expect(called, contains(firstTwice));
+    expect(called, isNot(contains(one)));
+  });
+
   test('virtual calls use classes that globals hold', () {
     final first = HirClass('First', null, []);
     final second = HirClass('Second', null, []);
