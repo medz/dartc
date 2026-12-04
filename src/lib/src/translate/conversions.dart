@@ -122,6 +122,18 @@ final class Conversions(
     );
   }
 
+  /// Whether [value], which is null or of [type] as its static type says, is
+  /// of [type]. Only null is tested, as [type] may include it or not.
+  HirValue? _isInstanceIfNull(HirValue value, DartType type) {
+    var isTested = true;
+    final fits = _builder.choose(isNull(value), .boolean, () {
+      final test = isInstance(value, type);
+      isTested = test != null;
+      return test ?? _builder.add(HirConst(false));
+    }, () => _builder.add(HirConst(true)));
+    return isTested ? fits : null;
+  }
+
   /// Whether the class of an object tells if it is of [type].
   static bool _isPlain(DartType type) =>
       type is InterfaceType &&
@@ -161,14 +173,15 @@ final class Conversions(
     final representation = valueType(to);
     if (representation == null) return null;
     final system = _builder.library.typeSystem;
-    if (system.isSubtypeOf(
-          from.extensionTypeErasure,
-          to.extensionTypeErasure,
-        ) &&
-        from is! DynamicType) {
+    final source = from.extensionTypeErasure, target = to.extensionTypeErasure;
+    final isStatic = from is! DynamicType;
+    if (isStatic && system.isSubtypeOf(source, target)) {
       return coerce(value, representation);
     }
-    final fits = isInstance(value, to);
+    final fits =
+        isStatic && system.isSubtypeOf(system.promoteToNonNull(source), target)
+        ? _isInstanceIfNull(value, to)
+        : isInstance(value, to);
     if (fits == null) return null;
     _builder.unless(fits, () {
       // The name of an open type is known only when the program runs.
