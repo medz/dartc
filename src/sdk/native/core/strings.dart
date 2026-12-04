@@ -166,6 +166,26 @@ class _StringBase {
     return true;
   }
 
+  @patch
+  int compareTo(String other) {
+    final that = unsafeCast<_StringBase>(other);
+    final length = this.length, otherLength = that.length;
+    final count = length < otherLength ? length : otherLength;
+    // Two one-byte strings compare their bytes.
+    if (this is _OneByteString && that is _OneByteString) {
+      for (var i = 0; i < count; i++) {
+        final unit = loadUint8(this, i), otherUnit = loadUint8(that, i);
+        if (unit != otherUnit) return unit < otherUnit ? -1 : 1;
+      }
+    } else {
+      for (var i = 0; i < count; i++) {
+        final unit = _unitAt(i), otherUnit = that._unitAt(i);
+        if (unit != otherUnit) return unit < otherUnit ? -1 : 1;
+      }
+    }
+    return length < otherLength ? -1 : (length > otherLength ? 1 : 0);
+  }
+
   /// Whether the first [bytes] of [a] and [b] are the same, eight at a time.
   static bool _haveSameBytes(_StringBase a, _StringBase b, int bytes) {
     var i = 0;

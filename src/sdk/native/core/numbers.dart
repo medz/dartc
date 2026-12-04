@@ -34,6 +34,21 @@ class _IntegerImplementation {
       other is int ? this < other : this < (other as double);
   @patch
   bool _equalToInteger(int other) => this == other;
+  @patch
+  int compareTo(num other) {
+    // Two integers compare without the steps for doubles.
+    if (other is int) return this < other ? -1 : (this > other ? 1 : 0);
+    other as double;
+    if (other < -9223372036854775808.0) return 1;
+    if (other >= 9223372036854775808.0 || other.isNaN) return -1;
+    // Integers up to 2^53 are exact as doubles, which handle -0.0.
+    if (-9007199254740992 <= this && this <= 9007199254740992) {
+      return -other.compareTo(toDouble());
+    }
+    // Beyond 2^53 the double has no fraction.
+    final value = other.toInt();
+    return this < value ? -1 : (this > value ? 1 : 0);
+  }
 }
 
 @patch
