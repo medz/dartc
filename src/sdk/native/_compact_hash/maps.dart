@@ -1,5 +1,6 @@
 import 'dart:_heap/machine.dart' show isSame;
-import 'dart:_internal' show patch;
+import 'dart:_heap/objects.dart' show loadReference, storeReference;
+import 'dart:_internal' show patch, unsafeCast;
 
 @patch
 abstract class _LinkedHashBase {
@@ -135,6 +136,79 @@ mixin _HashBase {
 @patch
 mixin _LinkedHashMapMixin<K, V> {
   @patch
+  Object? _getValueOrData(Object? key) {
+    final index = _index, data = _data;
+    final int size = index.length;
+    final int sizeMask = size - 1;
+    final int maxEntries = size >> 1;
+    final int fullHash = _hashCode(key);
+    final int hashPattern = _HashBase._hashPattern(fullHash, _hashMask, size);
+    int i = _HashBase._firstProbe(fullHash, sizeMask);
+    int pair = index[i];
+    while (pair != _HashBase._UNUSED_PAIR) {
+      if (pair != _HashBase._DELETED_PAIR) {
+        final int entry = hashPattern ^ pair;
+        if (entry < maxEntries) {
+          final int d = entry << 1;
+          if (_equals(loadReference(data, d), key)) {
+            return loadReference(data, d + 1);
+          }
+        }
+      }
+      i = _HashBase._nextProbe(i, sizeMask);
+      pair = index[i];
+    }
+    return data;
+  }
+
+  @patch
+  void _insert(K key, V value, int fullHash, int hashPattern, int i) {
+    if (_usedData == _data.length) {
+      _rehash();
+      _set(key, value, fullHash);
+    } else {
+      final int index = _usedData >> 1;
+      _index[i] = hashPattern | index;
+      storeReference(_data, _usedData++, key);
+      storeReference(_data, _usedData++, value);
+    }
+  }
+
+  @patch
+  int _findValueOrInsertPoint(
+    K key,
+    int fullHash,
+    int hashPattern,
+    int size,
+    Uint32List index,
+  ) {
+    final data = _data;
+    final int sizeMask = size - 1;
+    final int maxEntries = size >> 1;
+    int i = _HashBase._firstProbe(fullHash, sizeMask);
+    int firstDeleted = -1;
+    int pair = index[i];
+    while (pair != _HashBase._UNUSED_PAIR) {
+      if (pair == _HashBase._DELETED_PAIR) {
+        if (firstDeleted < 0) {
+          firstDeleted = i;
+        }
+      } else {
+        final int entry = hashPattern ^ pair;
+        if (entry < maxEntries) {
+          final int d = entry << 1;
+          if (_equals(loadReference(data, d), key)) {
+            return d + 1;
+          }
+        }
+      }
+      i = _HashBase._nextProbe(i, sizeMask);
+      pair = index[i];
+    }
+    return firstDeleted >= 0 ? -firstDeleted : -i;
+  }
+
+  @patch
   void _init(int size, int hashMask, List? oldData, int oldUsed) {
     if (size < _HashBase._INITIAL_INDEX_SIZE) {
       size = _HashBase._INITIAL_INDEX_SIZE;
@@ -162,6 +236,66 @@ mixin _LinkedHashMapMixin<K, V> {
 @patch
 mixin _LinkedHashSetMixin<E> {
   @patch
+  bool _add(E key, int fullHash) {
+    final data = _data, index = _index;
+    final int size = index.length;
+    final int sizeMask = size - 1;
+    final int maxEntries = size >> 1;
+    final int hashPattern = _HashBase._hashPattern(fullHash, _hashMask, size);
+    int i = _HashBase._firstProbe(fullHash, sizeMask);
+    int firstDeleted = -1;
+    int pair = index[i];
+    while (pair != _HashBase._UNUSED_PAIR) {
+      if (pair == _HashBase._DELETED_PAIR) {
+        if (firstDeleted < 0) {
+          firstDeleted = i;
+        }
+      } else {
+        final int d = hashPattern ^ pair;
+        if (d < maxEntries && _equals(loadReference(data, d), key)) {
+          return false;
+        }
+      }
+      i = _HashBase._nextProbe(i, sizeMask);
+      pair = index[i];
+    }
+    if (_usedData == data.length) {
+      _rehash();
+      _add(key, fullHash);
+    } else {
+      final int insertionPoint = (firstDeleted >= 0) ? firstDeleted : i;
+      index[insertionPoint] = hashPattern | _usedData;
+      storeReference(data, _usedData++, key);
+    }
+    return true;
+  }
+
+  @patch
+  Object? _getKeyOrData(Object? key) {
+    final data = _data, index = _index;
+    final int size = index.length;
+    final int sizeMask = size - 1;
+    final int maxEntries = size >> 1;
+    final int fullHash = _hashCode(key);
+    final int hashPattern = _HashBase._hashPattern(fullHash, _hashMask, size);
+    int i = _HashBase._firstProbe(fullHash, sizeMask);
+    int pair = index[i];
+    while (pair != _HashBase._UNUSED_PAIR) {
+      if (pair != _HashBase._DELETED_PAIR) {
+        final int d = hashPattern ^ pair;
+        if (d < maxEntries) {
+          final existing = loadReference(data, d);
+          // The existing key, not the one asked for.
+          if (_equals(existing, key)) return existing;
+        }
+      }
+      i = _HashBase._nextProbe(i, sizeMask);
+      pair = index[i];
+    }
+    return data;
+  }
+
+  @patch
   void _init(int size, int hashMask, List? oldData, int oldUsed) {
     if (size < _HashBase._INITIAL_INDEX_SIZE) {
       size = _HashBase._INITIAL_INDEX_SIZE;
@@ -182,5 +316,26 @@ mixin _LinkedHashSetMixin<E> {
       }
     }
     _usedData = used;
+  }
+}
+
+@patch
+class _CompactIterator<E> {
+  @patch
+  bool moveNext() {
+    final data = _data;
+    if (_table._isModifiedSince(data, _checkSum)) {
+      throw ConcurrentModificationError(_table);
+    }
+    do {
+      _offset += _step;
+    } while (_offset < _len &&
+        _HashBase._isDeleted(data, loadReference(data, _offset)));
+    if (_offset < _len) {
+      _current = unsafeCast<E>(loadReference(data, _offset));
+      return true;
+    }
+    _current = null;
+    return false;
   }
 }
