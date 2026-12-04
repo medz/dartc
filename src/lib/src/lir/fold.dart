@@ -5,6 +5,7 @@ import 'evaluate.dart';
 import 'instruction.dart';
 import 'memory.dart';
 import 'module.dart';
+import 'ranges.dart';
 import 'rewrite.dart';
 import 'value.dart';
 
@@ -22,15 +23,24 @@ LirFunction foldFunction(LirFunction function, Set<String> stable) {
   final loads = <LirBlock, Map<(String, Width, int, LirValue?), Load>>{};
   final renamed = <LirValue, LirValue>{};
   LirValue use(LirValue value) => renamed[value] ?? value;
+  final ranges = Ranges(), passed = <LirBlock>{};
   for (final block in order) {
     final prior = before[block];
+    if (prior != null && prior.every(passed.contains)) {
+      ranges.enter(block, [
+        for (final from in prior)
+          for (final edge in from.terminator!.edges)
+            if (edge.target == block) edge,
+      ]);
+    }
     final available = prior != null && prior.length == 1
         ? {...?loads[prior.single]}
         : <(String, Width, int, LirValue?), Load>{};
     final result = <LirInstruction>[];
     for (final old in block.instructions) {
       final next = rewriteOperands(old, use, renamed);
-      final folded = _addressed(_constant(next, result), result, once);
+      final folded = _addressed(_constant(next, result, ranges), result, once);
+      ranges.note(folded);
       if (folded case Load(
         :final base,
         :final width,
@@ -72,6 +82,7 @@ LirFunction foldFunction(LirFunction function, Set<String> stable) {
         Jump(value == 0 ? ifFalse : ifTrue),
       _ => end,
     };
+    passed.add(block);
     if (block.terminator is! Invoke && available.isNotEmpty) {
       loads[block] = available;
     }
@@ -212,6 +223,7 @@ const _associative = {IntOp.add, IntOp.mul, IntOp.and, IntOp.or, IntOp.xor};
 LirInstruction _constant(
   LirInstruction instruction,
   List<LirInstruction> result,
+  Ranges ranges,
 ) {
   switch (instruction) {
     case IntBinary(
@@ -227,7 +239,7 @@ LirInstruction _constant(
     // Constants go on the right, where instructions can have them.
     case IntBinary(:final op, left: final ConstInt left, :final right)
         when right is! ConstInt && _associative.contains(op):
-      return _constant(IntBinary(op, right, left), result);
+      return _constant(IntBinary(op, right, left), result, ranges);
     // Two constants of the same operation in a row are one.
     case IntBinary(
           :final op,
@@ -248,6 +260,9 @@ LirInstruction _constant(
       right: ConstInt(value: final b),
     ):
       return ConstInt(compareValues(relation, a, b) ? 1 : 0);
+    case Compare(:final relation, :final left, right: ConstInt(:final value))
+        when ranges.decides(relation, left, value) != null:
+      return ConstInt(ranges.decides(relation, left, value)! ? 1 : 0);
     case Compare(
       :final relation,
       left: ConstFloat(value: final a),

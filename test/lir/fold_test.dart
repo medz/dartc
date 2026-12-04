@@ -148,4 +148,20 @@ void main() {
     expect(left, f.entry.parameters.single);
     expect((right as ConstInt).value, 10);
   });
+
+  test('comparisons that ranges decide are constants', () {
+    final entry = LirBlock([.i64]), join = LirBlock([.i64]);
+    final x = entry.parameters.single;
+    final low = entry.add(IntBinary(.and, x, entry.add(ConstInt(3))));
+    entry.end(
+      Branch(x, LirEdge(join, [low]), LirEdge(join, [entry.add(ConstInt(8))])),
+    );
+    final value = join.parameters.single;
+    final negative = join.add(Compare(.lt, value, join.add(ConstInt(0))));
+    final small = join.add(Compare(.ult, value, join.add(ConstInt(9))));
+    join.end(Return(join.add(IntBinary(.sub, small, negative))));
+    final f = LirFunction('f', LirSignature([.i64], .i64), [entry, join]);
+    final end = foldFunction(f, const {}).blocks.last.terminator! as Return;
+    expect((end.value! as ConstInt).value, 1);
+  });
 }
