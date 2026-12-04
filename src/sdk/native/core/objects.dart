@@ -6,7 +6,12 @@ import 'dart:_heap/types.dart'
 
 @patch
 bool identical(Object? a, Object? b) =>
-    sameObjects(a, b) || a is _Type && a == b;
+    isSame(a, b) || (a is num || a is _Type) && _isSameValue(a, b);
+
+/// Whether the number or type [a] is identical to [b], which is another
+/// object: numbers with the same bits and equal types are.
+bool _isSameValue(Object? a, Object? b) =>
+    a is _Type ? a == b : sameObjects(a, b);
 
 @patch
 int _getHash(obj) => addressOf(obj) >> 4;
