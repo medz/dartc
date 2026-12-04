@@ -57,7 +57,7 @@ final class FunctionEmitter(
     final region = _region;
     _beforeFrame = region != null;
     // A checked call must fail before any observable work, even on a bare return.
-    if (region != null && function.checksStack) {
+    if (region != null && _checksStack) {
       _machine.checkFrameSpace(_frameBytes, _labels[region.entry]!);
     }
     _prologue();
@@ -120,8 +120,19 @@ final class FunctionEmitter(
       (_outgoing + _allocation.spillCount + index) * 8;
 
   late final int _frameBytes = (_savedOffset(_saved.length) + 15) & ~15;
+
+  /// Whether the frame is checked against the limit of the stack. One that
+  /// calls nothing and is little needs no check: there is more below the
+  /// limit than its caller's frame and its own.
+  late final bool _checksStack =
+      function.checksStack &&
+      (_frameBytes > littleFrame ||
+          function.blocks.any(
+            (block) => callsOf(block).isNotEmpty || block.terminator is Throw,
+          ));
+
   late final bool _hasFrame =
-      function.checksStack ||
+      _checksStack ||
       _frameBytes != 0 ||
       _registers.stackWords(function.signature) != 0 ||
       _liveness.order.any(
@@ -151,7 +162,7 @@ final class FunctionEmitter(
   void _enterFrame() {
     _machine.enter(
       _frameBytes,
-      checksStack: function.checksStack,
+      checksStack: _checksStack,
       onCheck: () => stackMaps.add(StackMap(_machine.offset, const [])),
     );
     _accessSaved(store: true);
