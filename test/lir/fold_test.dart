@@ -1,7 +1,12 @@
 import 'package:dartc_compiler/lir.dart';
 import 'package:test/test.dart';
 
-enum _Between() { nothing, store, call, allocate }
+enum _Between() {
+  nothing,
+  store,
+  call,
+  allocate,
+}
 
 void main() {
   test('a repeated load is valid only for the same available memory', () {
@@ -78,5 +83,37 @@ void main() {
         }
       }
     }
+  });
+
+  test('constant parts of addresses go into loads and stores', () {
+    final block = LirBlock([.ptr, .i64]);
+    final [pointer, number] = block.parameters;
+    final field = block.add(PtrAdd(pointer, block.add(ConstInt(16))));
+    final first = block.add(Load(.i64, field, offset: 8));
+    final sum = block.add(IntBinary(.add, number, block.add(ConstInt(24))));
+    final second = block.add(Load(.i64, block.add(Convert(.intToPtr, sum))));
+    block.add(Store(.i64, field, first));
+    block.end(Return(block.add(IntBinary(.add, first, second))));
+    final f = LirFunction('f', LirSignature([.ptr, .i64], .i64), [block]);
+    final folded = foldFunction(f, const {});
+    final instructions = folded.blocks.single.instructions;
+    expect(
+      [
+        for (final access in instructions)
+          if (access case Load(:final offset) || Store(:final offset)) offset,
+      ],
+      [24, 24, 16],
+    );
+    expect(
+      [
+        for (final access in instructions)
+          if (access case Load(:final base) || Store(:final base))
+            switch (base) {
+              PtrAdd() || Convert(operand: IntBinary()) => true,
+              _ => false,
+            },
+      ],
+      [false, false, false],
+    );
   });
 }

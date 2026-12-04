@@ -29,7 +29,7 @@ LirFunction foldFunction(LirFunction function, Set<String> stable) {
     final result = <LirInstruction>[];
     for (final old in block.instructions) {
       final next = rewriteOperands(old, use, renamed);
-      final folded = _constant(next);
+      final folded = _addressed(_constant(next), result);
       if (folded case Load(
         :final base,
         :final width,
@@ -89,6 +89,49 @@ LirFunction foldFunction(LirFunction function, Set<String> stable) {
 
 Iterable<LirBlock> _successors(LirBlock block) =>
     block.terminator!.edges.map((e) => e.target);
+
+/// [instruction] with a constant part of the address it accesses moved into
+/// its offset, adding to [result] what the rest of the address needs.
+LirInstruction _addressed(
+  LirInstruction instruction,
+  List<LirInstruction> result,
+) {
+  final base = switch (instruction) {
+    Load(:final base) || Store(:final base) => base,
+    _ => null,
+  };
+  final LirValue rest;
+  final int more;
+  switch (base) {
+    case PtrAdd(:final base, offset: ConstInt(:final value)):
+      (rest, more) = (base, value);
+    case Convert(
+      op: .intToPtr,
+      operand: IntBinary(op: .add, :final left, right: ConstInt(:final value)),
+    ):
+      final address = Convert(.intToPtr, left);
+      result.add(address);
+      (rest, more) = (address, value);
+    default:
+      return instruction;
+  }
+  return switch (instruction) {
+    Load(:final width, :final offset, :final index) => Load(
+      width,
+      rest,
+      offset: offset + more,
+      index: index,
+    ),
+    Store(:final width, :final value, :final offset, :final index) => Store(
+      width,
+      rest,
+      value,
+      offset: offset + more,
+      index: index,
+    ),
+    _ => instruction,
+  };
+}
 
 LirInstruction _constant(LirInstruction instruction) {
   switch (instruction) {

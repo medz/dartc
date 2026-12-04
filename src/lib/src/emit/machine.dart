@@ -54,6 +54,9 @@ final class const MachineRegisters({
   /// The one that has where the data of the isolate is, which calls of C keep
   /// and values never occupy.
   required final int isolate,
+
+  /// The one that stores read as zero, if there is one.
+  final int? zero,
 }) {
   /// Where a call's arguments are passed, in order.
   ///

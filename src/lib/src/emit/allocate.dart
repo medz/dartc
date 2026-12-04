@@ -156,6 +156,9 @@ final class Allocation(
   final Liveness liveness,
   final Map<RegisterBank, RegisterSet> registers, [
   final Set<LirValue> _nonHeap = const {},
+
+  /// The registers where calls and returns want or leave values.
+  final Map<LirValue, List<int>> _wanted = const {},
 ]) {
   final locations = <LirValue, Location>{};
 
@@ -206,6 +209,12 @@ final class Allocation(
     final related = liveness.related[current.value] ?? const <LirValue>[];
     // Keep the ordinary linear-scan choice when there is a free register.
     // Inspect lifetime gaps only to avoid spilling at this position.
+    for (final number in _wanted[current.value] ?? const <int>[]) {
+      if (usable.contains(number) &&
+          active[number]?.covers(current.start) != true) {
+        return number;
+      }
+    }
     for (final value in related) {
       if (locations[value] case InRegister(:final number)
           when usable.contains(number) &&

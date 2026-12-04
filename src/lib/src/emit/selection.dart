@@ -21,8 +21,11 @@ final class Selection(final LirFunction _function, final Abilities _abilities) {
   /// The comparisons that branches do themselves.
   final _branches = <Branch, Compare>{};
 
-  /// The numbers of what they access that loads and stores have as their index.
-  final _scaled = <LirInstruction, LirValue>{};
+  /// The loads and stores whose index is a number of what they access.
+  final _scaled = <LirInstruction>{};
+
+  /// What instructions need instead of their inputs.
+  final _inputs = <LirInstruction, List<LirValue>>{};
   final _isolated = <LirInstruction, int>{};
 
   /// What instructions have on their right.
@@ -48,7 +51,11 @@ final class Selection(final LirFunction _function, final Abilities _abilities) {
     for (final MapEntry(key: value, value: count) in _uses.entries) {
       final isRemade = constantOf(value) != null;
       if (isRemade ||
-          count == 0 && (value is ConstInt || value is SymbolAddress)) {
+          count == 0 &&
+              (value is ConstInt ||
+                  value is SymbolAddress ||
+                  value is StaticObject ||
+                  value is Convert)) {
         _folded.add(value);
       }
     }
@@ -73,32 +80,58 @@ final class Selection(final LirFunction _function, final Abilities _abilities) {
           when _abilities.takesImmediate(op, right.value):
         _immediates[instruction] = right.value;
         _uses[right] = _uses[right]! - 1;
-      case Compare(left: LirValue(type: .i64), right: final ConstInt right)
-          when _abilities.comparesImmediate(right.value):
-        _immediates[instruction] = right.value;
-        _uses[right] = _uses[right]! - 1;
+      case Compare(left: LirValue(type: .i64 || .ref), :final right):
+        final value = switch (right) {
+          ConstInt(:final value) => value,
+          ConstNull() => 0,
+          _ => null,
+        };
+        if (value != null && _abilities.comparesImmediate(value)) {
+          _immediates[instruction] = value;
+          _uses[right] = _uses[right]! - 1;
+        }
       case Load(
-        base: final SymbolAddress base,
+        base: final base &&
+            (SymbolAddress(:final symbol) || StaticObject(:final symbol)),
         index: null,
         :final offset,
         :final width,
       ):
-        final at = _abilities.isolateDisplacement(base.symbol, width, offset);
+        final at = _abilities.isolateDisplacement(symbol, width, offset);
         if (at != null) {
           _isolated[instruction] = at;
           _uses[base] = _uses[base]! - 1;
         }
-      case Load(:final index?, :final width) ||
-          Store(:final index?, :final width):
-        if (index
-            case IntBinary(op: .shl, :final left, right: ConstInt(:final value))
-            when value == width.shift && value > 0 && _uses[index] == 1) {
-          _scaled[instruction] = left;
-          _folded.add(index);
-        }
+      case Load(:final base, :final index, :final width) ||
+          Store(:final base, :final index, :final width):
+        _address(instruction, base, index, width);
       default:
         break;
     }
+  }
+
+  /// Lets [access] use what its [base] is made of if it is only an address,
+  /// and what its [index] is made of if it is a number of [width]s.
+  void _address(
+    LirInstruction access,
+    LirValue base,
+    LirValue? index,
+    Width width,
+  ) {
+    final inputs = [...access.inputs];
+    if (base case Convert(op: .intToPtr, :final operand)) {
+      inputs[0] = operand;
+      _use(operand);
+      _uses[base] = _uses[base]! - 1;
+    }
+    if (index
+        case IntBinary(op: .shl, :final left, right: ConstInt(:final value))
+        when value == width.shift && value > 0 && _uses[index] == 1) {
+      inputs[1] = left;
+      _scaled.add(access);
+      _folded.add(index);
+    }
+    if (inputs[0] != base || _scaled.contains(access)) _inputs[access] = inputs;
   }
 
   /// What [value] is if it is made anew for each use, as that takes little.
@@ -108,6 +141,9 @@ final class Selection(final LirFunction _function, final Abilities _abilities) {
     _ => null,
   };
 
+  /// Whether anything needs [value].
+  bool isUsed(LirValue value) => (_uses[value] ?? 0) > 0;
+
   /// Whether [value] is computed where it is used only.
   bool isFolded(LirValue value) => _folded.contains(value);
 
@@ -115,7 +151,7 @@ final class Selection(final LirFunction _function, final Abilities _abilities) {
   int? immediateOf(LirInstruction instruction) => _immediates[instruction];
 
   /// Whether the index of [instruction] is a number of what it accesses.
-  bool isScaled(LirInstruction instruction) => _scaled.containsKey(instruction);
+  bool isScaled(LirInstruction instruction) => _scaled.contains(instruction);
 
   int? isolateDisplacementOf(LirInstruction instruction) =>
       _isolated[instruction];
@@ -129,12 +165,7 @@ final class Selection(final LirFunction _function, final Abilities _abilities) {
       return [instruction.inputs.first];
     }
     if (_isolated.containsKey(instruction)) return const [];
-    final scaled = _scaled[instruction];
-    if (scaled == null) return instruction.inputs;
-    return [
-      for (final (i, input) in instruction.inputs.indexed)
-        if (i == 1) scaled else input,
-    ];
+    return _inputs[instruction] ?? instruction.inputs;
   }
 
   /// The values that [terminator] needs, apart from edges and calls.

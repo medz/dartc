@@ -1,6 +1,7 @@
 import 'package:dartc_compiler/lir.dart';
 
 import 'allocate.dart';
+import 'conventions.dart';
 import 'frame_region.dart';
 import 'liveness.dart';
 import 'machine.dart';
@@ -32,7 +33,12 @@ final class FunctionEmitter(
     _liveness.referencesAcrossCalls,
     _fixedRoots,
   );
-  late final _allocation = Allocation(_liveness, _registers.values, _nonHeap);
+  late final _allocation = Allocation(
+    _liveness,
+    _registers.values,
+    _nonHeap,
+    conventionalRegisters(function, _registers),
+  );
   late final int _outgoing = _outgoingWords();
   late final List<InRegister> _saved = _savedRegisters();
 
@@ -285,13 +291,10 @@ final class FunctionEmitter(
         final [base, ...rest] = _selection.inputsOf(instruction);
         final at = _use(base, 0);
         final by = rest.length == 1 ? null : _use(rest.first, 1);
-        _machine.store(
-          instruction,
-          at,
-          by,
-          _use(value, 2),
-          isScaled: _selection.isScaled(instruction),
-        );
+        _machine.store(instruction, at, by, switch (_place(value)) {
+          IsConstant(value: 0) when _registers.zero != null => _registers.zero!,
+          _ => _use(value, 2),
+        }, isScaled: _selection.isScaled(instruction));
       default:
         // What nothing uses has no place.
         if (!_allocation.locations.containsKey(instruction)) return;

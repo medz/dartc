@@ -1,6 +1,7 @@
 import 'package:dartc_compiler/lir.dart';
 import 'package:dartc_compiler/src/emit/allocate.dart';
 import 'package:dartc_compiler/src/emit/arm64/registers.dart';
+import 'package:dartc_compiler/src/emit/conventions.dart';
 import 'package:dartc_compiler/src/emit/moves.dart';
 import 'package:test/test.dart';
 
@@ -210,12 +211,36 @@ void main() {
     ]);
   });
 
+  test('values are already where calls want them', () {
+    final block = LirBlock([.i64]);
+    final [first] = block.parameters;
+    final third = block.add(IntBinary(.add, first, first));
+    final signature = LirSignature([.i64, .i64, .i64], .i64);
+    final result = block.add(Call('g', signature, [first, first, third]));
+    block.end(Return(result));
+    final made = LirFunction('f', LirSignature([.i64], .i64), [block]);
+    final allocation = Allocation(
+      livenessOf(made),
+      arm64Registers.values,
+      const {},
+      conventionalRegisters(made, arm64Registers),
+    );
+    expect(allocation.locations[first], const InRegister(.word, 0));
+    expect(allocation.locations[third], const InRegister(.word, 2));
+    expect(allocation.locations[result], const InRegister(.word, 0));
+  });
+
   test('values alive together never share a location', () {
     var spills = 0, crossings = 0;
     for (var seed = 0; seed < 60; seed++) {
       for (final function in RandomLir(seed).functions()) {
         final liveness = livenessOf(function);
-        final allocation = Allocation(liveness, arm64Registers.values);
+        final allocation = Allocation(
+          liveness,
+          arm64Registers.values,
+          const {},
+          conventionalRegisters(function, arm64Registers),
+        );
         spills += allocation.spillCount;
         final intervals = liveness.intervals.values.toList();
         for (final (i, a) in intervals.indexed) {

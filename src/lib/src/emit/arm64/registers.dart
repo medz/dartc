@@ -39,4 +39,5 @@ const arm64Registers = MachineRegisters(
   resumedFrame: 9,
   caught: [0, 1],
   isolate: 28,
+  zero: 31,
 );

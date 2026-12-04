@@ -289,7 +289,10 @@ final class Liveness(final LirFunction function, final Selection selection) {
       _blockNumber = number;
       // Each loop around a use makes it count eight times as much.
       _useWeight = 1 << 3 * min(_depths[block]!, 6);
-      for (final value in [..._liveIn[block]!, ...block.parameters]) {
+      for (final value in [
+        ..._liveIn[block]!,
+        ...block.parameters.where(selection.isUsed),
+      ]) {
         _include(value, position);
       }
       for (final instruction in block.instructions) {
@@ -298,7 +301,7 @@ final class Liveness(final LirFunction function, final Selection selection) {
         for (final input in _inputsOf(instruction)) {
           _use(input, position);
         }
-        if (instruction.type != null) _use(instruction, position + 1);
+        if (selection.isUsed(instruction)) _use(instruction, position + 1);
       }
       position += 2;
       if (_endCall(block) case final call?) {
