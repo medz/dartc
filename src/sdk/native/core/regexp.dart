@@ -95,7 +95,7 @@ class _RegExp {
       } else if (from > start_index && _isInside(str, from)) {
         continue;
       }
-      at = _outside(str, from);
+      at = _unitStart(str, from);
       if (start != null && start.step(run, at) < 0) continue;
       if (_matcher.match(run, at, found)) return groups;
       groups.fillRange(2, groups.length, -1);
@@ -108,7 +108,7 @@ class _RegExp {
 
   /// Where a match that is to start at [at] starts, outside a character that
   /// takes two units.
-  int _outside(String str, int at) => _isInside(str, at) ? at - 1 : at;
+  int _unitStart(String str, int at) => _isInside(str, at) ? at - 1 : at;
 
   /// Whether a character that takes two units continues at [at].
   bool _isInside(String str, int at) =>
@@ -120,7 +120,7 @@ class _RegExp {
 
   @patch
   Int32List? _ExecuteMatchSticky(String str, int start_index) {
-    final start = _outside(str, start_index), groups = _newGroups();
+    final start = _unitStart(str, start_index), groups = _newGroups();
     final run = _RegExpRun(str, groups);
     final isFound = _matcher.match(run, start, (end) {
       groups[0] = start;

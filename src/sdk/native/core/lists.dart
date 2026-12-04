@@ -1,15 +1,16 @@
 import 'dart:_heap/objects.dart'
     show lengthOf, loadReference, newArray, storeReference;
 
-RangeError _outside(int index, int length) =>
-    RangeError.range(index, 0, length - 1, 'length');
+/// Throws for an [index] that is negative or not below [length].
+Never _throwOutside(int index, int length, String name) =>
+    throw RangeError.range(index, 0, length - 1, name);
 
 @patch
 class _Array<E> {
   @patch
   E operator [](int index) {
     if (index < 0 || index >= lengthOf(this)) {
-      throw _outside(index, lengthOf(this));
+      _throwOutside(index, lengthOf(this), 'length');
     }
     return unsafeCast<E>(loadReference(this, index));
   }
@@ -28,7 +29,7 @@ class _Array<E> {
 
   void _set(int index, Object? value) {
     if (index < 0 || index >= lengthOf(this)) {
-      throw RangeError.range(index, 0, lengthOf(this) - 1, 'index');
+      _throwOutside(index, lengthOf(this), 'index');
     }
     storeReference(this, index, value);
   }
@@ -95,14 +96,14 @@ class _GrowableList<T> {
 
   @patch
   T operator [](int index) {
-    if (index < 0 || index >= _length) throw _outside(index, _length);
+    if (index < 0 || index >= _length) _throwOutside(index, _length, 'length');
     return unsafeCast<T>(loadReference(_data, index));
   }
 
   @patch
   void _setIndexed(int index, Object? value) {
     if (index < 0 || index >= _length) {
-      throw RangeError.range(index, 0, _length - 1, 'index');
+      _throwOutside(index, _length, 'index');
     }
     storeReference(_data, index, value);
   }

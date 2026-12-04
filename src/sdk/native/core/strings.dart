@@ -9,9 +9,7 @@ String _interpolateSingle(Object? value) =>
     _StringBase._interpolateSingle(value);
 
 int _checkIndex(int index, int length, String name) {
-  if (index < 0 || index >= length) {
-    throw RangeError.range(index, 0, length - 1, name);
-  }
+  if (index < 0 || index >= length) _throwOutside(index, length, name);
   return index;
 }
 

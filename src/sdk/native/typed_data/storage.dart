@@ -154,11 +154,13 @@ class _TypedList {
 }
 
 int _validIndex(int index, int length) {
-  if (index < 0 || index >= length) {
-    throw RangeError.range(index, 0, length - 1, 'length');
-  }
+  if (index < 0 || index >= length) _throwIndexOutside(index, length);
   return index;
 }
+
+/// Throws for an [index] that is negative or not below [length].
+Never _throwIndexOutside(int index, int length) =>
+    throw RangeError.range(index, 0, length - 1, 'length');
 
 int _allocationBytes(int length, int shift) {
   final most = 0x3fffffffffffffff >> shift;
