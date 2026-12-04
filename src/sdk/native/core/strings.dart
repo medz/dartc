@@ -1,5 +1,6 @@
+import 'dart:_heap/machine.dart' show isSame;
 import 'dart:_heap/objects.dart'
-    show lengthOf, loadUint16, loadUint8, storeUint16, storeUint8;
+    show lengthOf, loadInt64, loadUint16, loadUint8, storeUint16, storeUint8;
 
 /// What string interpolations with several parts do.
 String _interpolate(List values) => _StringBase._interpolate(values);
@@ -105,6 +106,32 @@ class _StringBase {
     _copyTo(result, 0);
     unsafeCast<_StringBase>(other)._copyTo(result, length);
     return result;
+  }
+
+  @patch
+  bool operator ==(Object other) {
+    if (isSame(this, other)) return true;
+    if (other is! _StringBase || length != other.length) return false;
+    // Strings of the same width are equal if their bytes are.
+    if ((this is _OneByteString) == (other is _OneByteString)) {
+      return _haveSameBytes(this, other, lengthOf(this));
+    }
+    for (var i = 0; i < length; i++) {
+      if (_unitAt(i) != other._unitAt(i)) return false;
+    }
+    return true;
+  }
+
+  /// Whether the first [bytes] of [a] and [b] are the same, eight at a time.
+  static bool _haveSameBytes(_StringBase a, _StringBase b, int bytes) {
+    var i = 0;
+    for (; i + 8 <= bytes; i += 8) {
+      if (loadInt64(a, i) != loadInt64(b, i)) return false;
+    }
+    for (; i < bytes; i++) {
+      if (loadUint8(a, i) != loadUint8(b, i)) return false;
+    }
+    return true;
   }
 
   /// Copies all code units into [to], from [at].
