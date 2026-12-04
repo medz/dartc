@@ -18,6 +18,9 @@ class _RegExp {
   final List? _groupNameList;
   final _Matcher _matcher;
 
+  /// What every match starts with, if that is one character.
+  final _SingleMatcher? _start;
+
   _RegExp._of(
     this.pattern,
     this.isMultiLine,
@@ -27,7 +30,7 @@ class _RegExp {
     this._groupCount,
     this._groupNameList,
     this._matcher,
-  );
+  ) : _start = _matcher.start;
 
   @patch
   factory _RegExp(
@@ -76,13 +79,36 @@ class _RegExp {
 
   @patch
   Int32List? _ExecuteMatch(String str, int start_index) {
-    for (var at = start_index; at <= str.length; at++) {
-      if (at > start_index && _isInside(str, at)) continue;
-      final found = _ExecuteMatchSticky(str, at);
-      if (found != null) return found;
+    final groups = _newGroups(), run = _RegExpRun(str, groups);
+    final start = _start;
+    var at = 0;
+    bool found(int end) {
+      groups[0] = at;
+      groups[1] = end;
+      return true;
+    }
+
+    for (var from = start_index; from <= str.length; from++) {
+      if (start != null && !isUnicode) {
+        from = start.find(str, from);
+        if (from < 0) return null;
+      } else if (from > start_index && _isInside(str, from)) {
+        continue;
+      }
+      at = _outside(str, from);
+      if (start != null && start.step(run, at) < 0) continue;
+      if (_matcher.match(run, at, found)) return groups;
+      groups.fillRange(2, groups.length, -1);
     }
     return null;
   }
+
+  Int32List _newGroups() =>
+      Int32List(_groupCount * 2 + 2)..fillRange(0, _groupCount * 2 + 2, -1);
+
+  /// Where a match that is to start at [at] starts, outside a character that
+  /// takes two units.
+  int _outside(String str, int at) => _isInside(str, at) ? at - 1 : at;
 
   /// Whether a character that takes two units continues at [at].
   bool _isInside(String str, int at) =>
@@ -94,9 +120,7 @@ class _RegExp {
 
   @patch
   Int32List? _ExecuteMatchSticky(String str, int start_index) {
-    final start = _isInside(str, start_index) ? start_index - 1 : start_index;
-    final groups = Int32List(_groupCount * 2 + 2);
-    groups.fillRange(0, groups.length, -1);
+    final start = _outside(str, start_index), groups = _newGroups();
     final run = _RegExpRun(str, groups);
     final isFound = _matcher.match(run, start, (end) {
       groups[0] = start;
@@ -121,6 +145,13 @@ final class _RegExpRun {
 abstract class _Matcher {
   const _Matcher();
   bool match(_RegExpRun run, int at, bool Function(int at) then);
+
+  /// The part that matches the first character of every match, if there is
+  /// one.
+  _SingleMatcher? get start => null;
+
+  /// Whether it matches no characters, only tests where it is.
+  bool get isEmpty => false;
 }
 
 /// A part that matches one character.
@@ -129,6 +160,17 @@ abstract class _SingleMatcher extends _Matcher {
   const _SingleMatcher(this.isUnicode, this.isBackward);
 
   bool accepts(int character);
+
+  _SingleMatcher? get start => isBackward ? null : this;
+
+  /// The first place from [from] on where it accepts a code unit of [input],
+  /// or -1.
+  int find(String input, int from) {
+    for (; from < input.length; from++) {
+      if (accepts(input.codeUnitAt(from))) return from;
+    }
+    return -1;
+  }
 
   /// Where it goes on after matching at [at], or -1.
   int step(_RegExpRun run, int at) {
@@ -167,6 +209,13 @@ final class _CharacterMatcher extends _SingleMatcher {
   final int character;
   const _CharacterMatcher(this.character, super.isUnicode, super.isBackward);
   bool accepts(int other) => other == character;
+
+  int find(String input, int from) {
+    for (; from < input.length; from++) {
+      if (input.codeUnitAt(from) == character) return from;
+    }
+    return -1;
+  }
 }
 
 /// Matches what has the same upper case.
@@ -209,6 +258,13 @@ final class _SequenceMatcher extends _Matcher {
 
   bool match(_RegExpRun run, int at, bool Function(int at) then) =>
       _from(0, run, at, then);
+
+  _SingleMatcher? get start {
+    for (final part in parts) {
+      if (!part.isEmpty) return part.start;
+    }
+    return null;
+  }
 
   bool _from(int index, _RegExpRun run, int at, bool Function(int at) then) {
     // Single characters need no way back.
@@ -263,6 +319,8 @@ final class _RepeatMatcher extends _Matcher {
         ? _matchSingle(part, run, at, then)
         : _more(run, at, 0, then);
   }
+
+  _SingleMatcher? get start => least > 0 ? part.start : null;
 
   bool _matchSingle(
     _SingleMatcher part,
@@ -346,6 +404,8 @@ final class _GroupMatcher extends _Matcher {
   final bool isBackward;
   const _GroupMatcher(this.part, this.index, this.isBackward);
 
+  _SingleMatcher? get start => isBackward ? null : part.start;
+
   bool match(_RegExpRun run, int at, bool Function(int at) then) =>
       part.match(run, at, (end) {
         final groups = run.groups;
@@ -409,6 +469,8 @@ final class _LookMatcher extends _Matcher {
   final bool isNegative;
   const _LookMatcher(this.part, this.isNegative);
 
+  bool get isEmpty => true;
+
   bool match(_RegExpRun run, int at, bool Function(int at) then) {
     final kept = run.groups.sublist(0);
     final isFound = part.match(run, at, (_) => true);
@@ -422,6 +484,8 @@ final class _LookMatcher extends _Matcher {
 final class _EdgeMatcher extends _Matcher {
   final bool isEnd, isMultiLine;
   const _EdgeMatcher(this.isEnd, this.isMultiLine);
+
+  bool get isEmpty => true;
 
   bool match(_RegExpRun run, int at, bool Function(int at) then) {
     final input = run.input, edge = isEnd ? input.length : 0;
@@ -439,6 +503,8 @@ final class _WordMatcher extends _Matcher {
   /// All that words have.
   final List<int> words;
   const _WordMatcher(this.isNegated, this.words);
+
+  bool get isEmpty => true;
 
   bool match(_RegExpRun run, int at, bool Function(int at) then) {
     final input = run.input;
