@@ -5,14 +5,14 @@ library;
 
 import 'package:test/test.dart';
 
-import '../image/support.dart' show skipExecution;
 import '../support/programs.dart';
+import '../support/hosts.dart';
 
 void main() {
   test(
     'instantiating through a narrower type preserves argument forwarding',
     () => compareGenerated(_program()),
-    skip: skipExecution,
+    skip: Host.missing,
   );
 }
 

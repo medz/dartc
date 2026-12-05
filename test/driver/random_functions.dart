@@ -1,8 +1,8 @@
 import 'package:test/test.dart';
 
-import '../image/support.dart' show skipExecution;
 import '../support/programs.dart';
 import 'random_dart.dart';
+import '../support/hosts.dart';
 
 /// Runs [body], telling what it throws.
 String _caught(String body) =>
@@ -28,6 +28,6 @@ void compareFunctions(Iterable<int> seeds) {
   for (final seed in seeds) {
     test('random functions, seed $seed', () async {
       await compareGenerated(_randomFunctions(seed));
-    }, skip: skipExecution);
+    }, skip: Host.missing);
   }
 }

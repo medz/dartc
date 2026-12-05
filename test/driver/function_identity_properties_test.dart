@@ -5,8 +5,8 @@ library;
 
 import 'package:test/test.dart';
 
-import '../image/support.dart' show skipExecution;
 import '../support/programs.dart';
+import '../support/hosts.dart';
 
 void main() {
   test(
@@ -14,7 +14,7 @@ void main() {
     () async {
       await compareGenerated(_constructors());
     },
-    skip: skipExecution,
+    skip: Host.missing,
   );
   test(
     'named parameter order affects display and preserves the type',
@@ -22,7 +22,7 @@ void main() {
       final (source, output) = _functionTypes();
       await checkGenerated(source, output);
     },
-    skip: skipExecution,
+    skip: Host.missing,
   );
 }
 

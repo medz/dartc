@@ -5,8 +5,8 @@ library;
 
 import 'package:test/test.dart';
 
-import '../image/support.dart' show skipExecution;
 import '../support/programs.dart';
+import '../support/hosts.dart';
 
 void main() {
   test(
@@ -15,7 +15,7 @@ void main() {
       final (source, output) = _program();
       await checkGenerated(source, output);
     },
-    skip: skipExecution,
+    skip: Host.missing,
   );
 }
 

@@ -1,5 +1,10 @@
 import 'instruction.dart';
-import 'memory.dart';
+
+/// A broken LIR precondition: always a compiler bug, never a Dart exception.
+final class LirFault(final String message) implements Exception {
+  @override
+  String toString() => 'LirFault: $message';
+}
 
 /// How many low bits of [word], which is not 0, are zero.
 int trailingZeros(int word) {

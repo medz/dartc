@@ -4,7 +4,6 @@ import 'block.dart';
 import 'evaluate.dart';
 import 'instruction.dart';
 import 'integer_facts.dart';
-import 'memory.dart';
 import 'module.dart';
 import 'rewrite.dart';
 import 'value.dart';

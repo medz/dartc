@@ -1,45 +1,155 @@
+import 'dart:convert';
 import 'dart:io';
 
-import 'src/embedded.dart';
-import 'src/size.dart';
+import 'package:dartc/compiler_api.dart';
+import 'package:dartc_compiler/driver.dart';
+import 'package:dartc_compiler/native.dart';
+import 'package:dartc_compiler/source.dart';
 
-const _usage = 'Usage: dart run tool/build.dart [--with=<dartc>] [output]';
+const _usage = '''
+Usage: dart run tool/build.dart [--with=<dartc>] [--release] [output]
 
-/// Builds the compiler as one program that needs no other files, with the
-/// official compiler or with one that was built here.
+Builds dartc with dartc, as one program that needs no other files, at output
+(build/dartc). Without --with, the compiler that builds it runs from its source
+on the Dart VM.
+
+With --release, it then builds for every target the compiler, its archive and
+its shared library: build/standalone/<target>/dartc,
+build/standalone/dartc-<target>.tar.xz and native/<target>/libdartc.''';
+
 Future<void> main(List<String> arguments) async {
-  final withOption = arguments.where((a) => a.startsWith('--with='));
-  final rest = arguments.where((a) => !a.startsWith('-'));
+  final withOption = [
+    for (final a in arguments)
+      if (a.startsWith('--with=')) a.substring('--with='.length),
+  ];
+  final release = arguments.contains('--release');
+  final rest = [
+    for (final a in arguments)
+      if (!a.startsWith('--')) a,
+  ];
   if (withOption.length > 1 ||
       rest.length > 1 ||
-      withOption.length + rest.length != arguments.length) {
+      withOption.length + rest.length + (release ? 1 : 0) != arguments.length) {
     stderr.writeln(_usage);
     exit(64);
   }
-  final own = withOption.firstOrNull?.substring('--with='.length);
-  final output = File(rest.firstOrNull ?? 'build/dartc');
-  await buildCompiler(await writeCommandEntry(), output, withCompiler: own);
+  final output = rest.firstOrNull ?? 'build/dartc';
+  File(output).parent.createSync(recursive: true);
+  final command = await _writeCommandEntry();
+  final source = withOption.isEmpty
+      ? [Platform.resolvedExecutable, command.path]
+      : [withOption.single];
+  await _compile(source, [command.path, '-o', output]);
+  if (!release) return;
+  final library = await _writeLibraryEntry();
+  for (final target in Target.values) {
+    final label = target.label;
+    final mac = target.system == OperatingSystem.macos;
+    final name = mac ? 'libdartc.dylib' : 'libdartc.so';
+    final shared = 'native/$label/$name';
+    final executable = 'build/standalone/$label/dartc';
+    for (final path in [shared, executable]) {
+      File(path).parent.createSync(recursive: true);
+    }
+    await _compile(
+      [output],
+      [
+        library.path,
+        '--kind=shared',
+        '--target=$label',
+        if (mac) '--install-name=@rpath/$name',
+        '-o',
+        shared,
+      ],
+    );
+    await _compile(
+      [output],
+      [command.path, '--target=$label', '-o', executable],
+    );
+    await _run('tar', [
+      '-cJf',
+      'build/standalone/dartc-$label.tar.xz',
+      '-C',
+      File(executable).parent.path,
+      'dartc',
+    ]);
+  }
 }
 
-/// Builds the standalone driver from this checkout.
-Future<void> buildCompiler(
-  File entry,
-  File output, {
-  String? withCompiler,
-}) async {
-  output.parent.createSync(recursive: true);
-  final result = withCompiler == null
-      ? Process.runSync(Platform.resolvedExecutable, [
-          'compile',
-          'exe',
-          entry.path,
-          '-o',
-          output.path,
-        ])
-      : Process.runSync(withCompiler, [entry.path, '-o', output.path]);
-  if (result.exitCode != 0) {
-    stderr.write('${result.stdout}${result.stderr}');
+/// Runs the compiler [compiler] with [arguments] and tells how long it took
+/// and how large the output is.
+Future<void> _compile(List<String> compiler, List<String> arguments) async {
+  final watch = Stopwatch()..start();
+  await _run(compiler.first, [...compiler.skip(1), ...arguments]);
+  final output = File(arguments[arguments.indexOf('-o') + 1]);
+  final seconds = (watch.elapsedMilliseconds / 1000).toStringAsFixed(1);
+  final mib = (output.lengthSync() / (1 << 20)).toStringAsFixed(1);
+  stdout.writeln('Built ${output.path}: $mib MiB in $seconds s.');
+}
+
+Future<void> _run(String executable, List<String> arguments) async {
+  final process = await Process.start(
+    executable,
+    arguments,
+    mode: ProcessStartMode.inheritStdio,
+  );
+  final status = await process.exitCode;
+  if (status != 0) {
+    stderr.writeln('Failed: $executable ${arguments.join(' ')}');
     exit(1);
   }
-  reportBuilt(output);
 }
+
+/// Writes an entry point that carries the libraries for every target.
+Future<File> _writeEmbedded(String name, String imports, String body) async {
+  final sdks = [for (final target in Target.values) await packagedSdk(target)];
+  String literal(Object value) => jsonEncode(value).replaceAll(r'$', r'\$');
+  final directory = Directory('.dart_tool/dartc')..createSync(recursive: true);
+  return File('${directory.path}/$name.dart')..writeAsStringSync('''
+import 'package:dartc/compiler_api.dart';
+import 'package:dartc_compiler/source.dart';
+$imports
+final _sdk = SdkArchive(${literal(SdkArchive.pack(sdks))});
+SdkSources embeddedSdk(CompileOptions options) =>
+    _sdk.view(options.target.index).withEnvironment(options.environment);
+
+$body''');
+}
+
+/// Writes the entry point of the standalone compiler.
+Future<File> _writeCommandEntry() => _writeEmbedded(
+  'main',
+  '''
+import 'dart:io';
+
+// The rest of the driver is for where the libraries are files.
+import 'package:dartc_compiler/src/driver/command.dart';
+''',
+  '''
+Future<void> main(List<String> arguments) async {
+  exitCode = await runCommand(
+    arguments,
+    output: stdout,
+    errors: stderr,
+    sdk: embeddedSdk,
+  );
+}
+''',
+);
+
+/// Writes the entry point of the shared library behind the public interfaces.
+Future<File> _writeLibraryEntry() => _writeEmbedded(
+  'library',
+  '''
+import 'dart:ffi';
+import 'package:dartc/interop.dart';
+import 'package:dartc_compiler/src/driver/bridge.dart';
+''',
+  '''
+@Export<Void Function(Pointer<Uint8>, IntPtr, Pointer<UintPtr>)>(
+  symbol: 'dartc_invoke',
+)
+void invoke(Pointer<Uint8> request, int length, Pointer<UintPtr> out) =>
+    invokeCompiler(request, length, out, embeddedSdk);
+''',
+);

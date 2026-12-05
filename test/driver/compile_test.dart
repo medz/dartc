@@ -10,8 +10,8 @@ import 'package:dartc_compiler/driver.dart';
 import 'package:dartc_compiler/source.dart';
 import 'package:test/test.dart';
 
-import '../image/support.dart' show skipExecution;
 import '../support/compiler.dart';
+import '../support/hosts.dart';
 
 void main() {
   test('a program outlives the reader of its output', () async {
@@ -34,7 +34,7 @@ void main() {
       final closed = await Process.run('/bin/bash', ['-c', '$command >&-']);
       expect(closed.exitCode, 7);
     }
-  }, skip: skipExecution);
+  }, skip: Host.missing);
 
   test('the same source gives the same bytes', () async {
     final directory = writeSources({

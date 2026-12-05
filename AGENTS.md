@@ -5,12 +5,10 @@ dartc compiles the Dart language ahead of time to executables, object files and 
 After cloning or changing dependencies, run `dart pub get` and then `dart run patchwork apply analyzer`.
 
 ```sh
-dart test                                     # everything, also analysis, formatting and sizes; about 5 minutes
-dart test test/translate -N 'part of a name'  # some
+dart test                                     # everything, also analysis and formatting
+dart test test/language -N 'part of a name'   # some
 dart run tool/expect.dart --update <files>    # writes what test programs do, as the official dart does it
-dart run tool/build.dart                      # the standalone compiler, build/dartc; see its --help
-dart run tool/measure.dart --help             # speed, size and compiling against the official AOT
-dart run tool/size.dart <program> [function]  # what the bytes are; why a function is there
+dart run tool/build.dart                      # dartc built by dartc, build/dartc; --release for every target
 ```
 
 `test/support/hosts.dart` tells which targets the tests run on. Each domain is `src/lib/src/<domain>` with its entry `src/lib/<domain>.dart`. The standard libraries are `src/sdk/std`, the official sources, patched by `src/sdk/native`.
@@ -22,11 +20,11 @@ dart run tool/size.dart <program> [function]  # what the bytes are; why a functi
 - Correctness never depends on optimization or on facts about the whole program's heap. Every stage ends for a stated reason, not by a budget or timeout. Later stages never ask earlier ones to start again.
 - What is not supported is refused with its position (`Not supported yet: …`). Never generate code that may be wrong.
 - No code for features that are not there yet.
-- A change for speed, size or compiling shows what `tool/measure.dart` gives before and after, then updates its baseline.
+- A change for speed, size or compiling shows what `tool/build.dart` tells before and after: the time dartc takes to build itself and the bytes it makes.
 
 ## Tests
 
-The programs in `test/programs/<area>` are the main tests. Write the program, run `tool/expect.dart --update` on it and look at what the official `dart` did; only `// error` comments are written by hand. When the levels of `programs()` disagree, the first that differs has the bug. New IR instructions get tests that the verifier accepts and refuses.
+The programs in `test/programs/<area>` are the main tests; each runs compiled, optimized and not. Write the program, run `tool/expect.dart --update` on it and look at what the official `dart` did; only `// error` comments are written by hand. Other tests are for what users see besides the language: the command, the compiler API, libraries used from C, `dart:ffi`, `dart:io` and isolates, in `test/driver`. The compiler's insides have no tests of their own.
 
 ## Style
 

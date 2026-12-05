@@ -283,17 +283,17 @@ dart analyze --fatal-infos
 dart test
 ```
 
-Build the compiler as one program that needs no other files:
+Build dartc with dartc, as one program that needs no other files. Without `--with=<dartc>`, the compiler that builds it runs from its source on the Dart VM:
 
 ```sh
 dart run tool/build.dart
 ./build/dartc --help
 ```
 
-The release tool bootstraps dartc with the Dart SDK, then uses dartc to compile itself as a shared library and an executable for each host. It writes the shared libraries to `native/` and uses `tar` with xz support to archive the native executables under `build/standalone/`. The repository root is the pub package; `.pubignore` selects what it publishes.
+`--release` then builds the compiler and its shared library for every target, writing the shared libraries to `native/` and the executables, archived with `tar` and xz, under `build/standalone/`. The repository root is the pub package; `.pubignore` selects what it publishes.
 
 ```sh
-dart run tool/release.dart
+dart run tool/build.dart --release
 DARTC_DISTRIBUTION=1 dart test test/distribution_test.dart
 dart pub publish --dry-run
 ```

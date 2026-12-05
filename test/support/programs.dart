@@ -10,16 +10,12 @@ import 'package:dartc_compiler/source.dart';
 import 'package:dartc_compiler/translate.dart';
 import 'package:test/test.dart';
 
-import '../lower/support.dart';
 import 'compiler.dart';
 import 'expectations.dart';
 import 'hosts.dart';
 
-/// The official runtime has shown that programs end.
-const _steps = 1 << 40;
-
 /// Runs the programs in `test/programs` under [area], which do what their
-/// comments tell at every level, and when collecting always.
+/// comments tell, optimized and not, and when collecting always.
 ///
 /// They are files, or directories with a `main.dart` and others.
 void programs(String area) {
@@ -44,7 +40,7 @@ void programs(String area) {
 }
 
 /// Checks that [source], which is generated, does what the official Dart says,
-/// at every level, and when collecting always.
+/// optimized and not, and when collecting always.
 Future<void> compareGenerated(String source) async {
   final path = '${writeSources({'main.dart': source}).path}/main.dart';
   final official = await Process.run('$hostSdk/bin/dart', ['run', path]);
@@ -85,30 +81,28 @@ Future<void> _check(String path, Expectations expected) async {
     expect(code, expected.exitCode, reason: level);
   }
 
-  void interpret(String level, HirModule module) {
-    final interpreter = HirInterpreter(module, maxSteps: _steps);
-    final code = interpreter.run();
-    agrees(level, _told(code), interpreter.output, interpreter.errors);
-  }
-
-  interpret('HIR', module);
-  final lowered = LoweredRun(module, maxSteps: _steps);
-  agrees('LIR', _told(lowered.code), lowered.output, lowered.errors);
   final optimized = optimizeProgram(module);
-  interpret('optimized', optimized);
   for (final host in Host.all) {
-    for (final collectsAlways in [false, if (!expected.isLong) true]) {
-      final program = '$path-$collectsAlways';
+    for (final (program, optimizes, collectsAlways) in [
+      (module, false, false),
+      (optimized, true, false),
+      if (!expected.isLong) (optimized, true, true),
+    ]) {
+      final file = '$path-$optimizes-$collectsAlways';
       final lowered = lowerProgram(
-        optimized,
+        program,
         system: host.target.system,
         collectsAlways: collectsAlways,
-        foldsLir: true,
+        foldsLir: optimizes,
       );
-      host.write(lowered, program, entry: entrySymbol);
-      final (:code, :output, :errors) = await host.run(program);
-      final collecting = collectsAlways ? ', collecting always' : '';
-      agrees('${host.target}$collecting', code, output, errors);
+      host.write(lowered, file, entry: entrySymbol);
+      final (:code, :output, :errors) = await host.run(file);
+      final level = [
+        '${host.target}',
+        if (!optimizes) 'not optimized',
+        if (collectsAlways) 'collecting always',
+      ].join(', ');
+      agrees(level, code, output, errors);
     }
   }
   // Code for the targets that no host runs is still made.
@@ -122,9 +116,6 @@ Future<void> _check(String path, Expectations expected) async {
     emitCode(lowered, target: target, entry: entrySymbol);
   }
 }
-
-/// What the system tells of the code that a program ends with.
-int _told(int? code) => (code ?? 0) & 0xff;
 
 Future<HirModule> _translate(String path) async =>
     translateProgram(await loadProgram(path, sdk: await packagedSdk()));

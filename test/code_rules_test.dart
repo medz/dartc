@@ -9,12 +9,8 @@ import 'package:test/test.dart';
 /// their lengths then. They may shrink but not grow.
 const _longer = {
   'src/lib/src/translate/expression.dart': 603,
-  'test/optimize/optimize_test.dart': 626,
-  'src/lib/src/hir/interpret.dart _evaluate': 93,
-  'src/lib/src/hir/simulate.dart run': 99,
   'src/lib/src/hir/verify.dart _checkInstruction': 84,
   'src/lib/src/lir/fold.dart foldFunction': 91,
-  'src/lib/src/lir/interpret.dart _evaluate': 88,
   'src/lib/src/lower/function.dart _instruction': 96,
   'src/lib/src/lower/lower.dart lowerProgram': 81,
   'src/lib/src/lower/machine.dart lower': 108,
@@ -23,8 +19,6 @@ const _longer = {
   'src/lib/src/optimize/calls.dart _measure': 101,
   'src/lib/src/translate/closures.dart _create': 84,
   'src/lib/src/translate/dispatch.dart _adapt': 98,
-  'test/heap/collector_test.dart _weakTests': 108,
-  'test/hir/coroutine_test.dart _body': 116,
 };
 
 /// The Dart files of this repository, without the official sources.
@@ -44,8 +38,7 @@ List<String> _sources() {
 
 /// Whether [path] is a program that tests compile, whose comments the
 /// formatter would move away from their statements.
-bool _isProgram(String path) =>
-    path.startsWith('test/programs/') || path.startsWith('tool/bench/');
+bool _isProgram(String path) => path.startsWith('test/programs/');
 
 void main() {
   test('analysis finds nothing', () {

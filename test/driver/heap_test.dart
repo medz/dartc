@@ -9,8 +9,8 @@ import 'dart:typed_data';
 import 'package:dartc_compiler/driver.dart';
 import 'package:test/test.dart';
 
-import '../image/support.dart' show skipExecution;
 import '../support/compiler.dart';
+import '../support/hosts.dart';
 
 /// Runs [source], which must print `ok`, giving the most memory that it used in
 /// bytes.
@@ -84,7 +84,7 @@ void main() {
   void limited(String name, int megabytes, String source) =>
       test(name, () async {
         expect(await _run(source), lessThan(megabytes * _megabyte));
-      }, skip: skipExecution);
+      }, skip: Host.missing);
 
   // 256 MB of transferable data over the life of the program.
   limited('abandoned and undelivered transferables release their bytes', 64, '''
@@ -200,7 +200,7 @@ void main() {
     for (final always in [true, false]) {
       await _run(weakSource(always ? 20 : 20000), collectsAlways: always);
     }
-  }, skip: skipExecution);
+  }, skip: Host.missing);
 
   limited('variables, fields and arguments keep their objects', 12, '''
     class P { int n; P? next; P(this.n, [this.next]); int get sum => n; }
@@ -268,5 +268,5 @@ void main() {
       }
     ''';
     expect(await _run(source, collectsAlways: true), lessThan(12 * _megabyte));
-  }, skip: skipExecution);
+  }, skip: Host.missing);
 }

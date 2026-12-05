@@ -81,7 +81,7 @@ void main() {
       _build(first);
       _build(second, compiler: first);
       // Programs are the same for all systems.
-      final programs = Directory('tool/bench/programs').listSync();
+      final programs = Directory('test/programs/syntax').listSync();
       for (final program in programs.whereType<File>()) {
         for (final target in Target.values) {
           List<int> compile(String compiler) {

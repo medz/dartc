@@ -8,8 +8,8 @@ import 'dart:io';
 import 'package:dartc_compiler/driver.dart';
 import 'package:test/test.dart';
 
-import '../image/support.dart' show skipExecution;
 import '../support/compiler.dart';
+import '../support/hosts.dart';
 
 /// Checks that [source] prints for each of [commands] what it does officially.
 void _agrees(String name, String source, List<List<String>> commands) =>
@@ -28,7 +28,7 @@ void _agrees(String name, String source, List<List<String>> commands) =>
         expect(compiled.stdout, official.stdout, reason: '$arguments');
         expect(compiled.exitCode, official.exitCode, reason: '$arguments');
       }
-    }, skip: skipExecution);
+    }, skip: Host.missing);
 
 const _some = [
   <String>[],

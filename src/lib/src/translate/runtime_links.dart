@@ -68,17 +68,22 @@ final class RuntimeLinks(
           as FunctionType;
 
   /// The only function called [name], or privately so in one of some libraries.
+  /// What the program gives the runtime is `external` there.
   TopLevelFunctionElement function(String name) {
     final found = [
       _core.getTopLevelFunction('_$name'),
       for (final uri in const ['async', 'typed_data', 'ffi', 'io', 'isolate'])
         _libraryIfReached('dart:$uri')?.getTopLevelFunction('_$name'),
       for (final library in _heap) library.getTopLevelFunction(name),
-    ].nonNulls.where((function) => !function.isExternal).toList();
+    ].nonNulls.where(_isDefined).toList();
     return found.length == 1
         ? found.single
         : throw StateError('The runtime has $name ${found.length} times.');
   }
+
+  static bool _isDefined(TopLevelFunctionElement function) =>
+      !function.isExternal ||
+      '${function.library.uri}' == 'dart:_heap/program.dart';
 
   ClassElement heapClass(String name) =>
       _heap.map((library) => library.getClass(name)).nonNulls.first;

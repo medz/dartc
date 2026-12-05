@@ -5,8 +5,8 @@ library;
 
 import 'package:test/test.dart';
 
-import '../image/support.dart' show skipExecution;
 import '../support/programs.dart';
+import '../support/hosts.dart';
 
 void main() {
   test(
@@ -42,7 +42,7 @@ void show<T>(List<Object> objects) {
       );
       await compareGenerated(source.toString());
     },
-    skip: skipExecution,
+    skip: Host.missing,
   );
 
   test(
@@ -68,6 +68,6 @@ abstract interface class Missing {}
       source.writeln('print(matches); print(values.last is Box<Missing>); }');
       await compareGenerated(source.toString());
     },
-    skip: skipExecution,
+    skip: Host.missing,
   );
 }

@@ -14,8 +14,8 @@ import 'package:dartc_compiler/source.dart';
 import 'package:dartc_compiler/translate.dart';
 import 'package:test/test.dart';
 
-import '../image/support.dart' show skipExecution;
 import '../support/compiler.dart';
+import '../support/hosts.dart';
 
 const _given = '.given';
 
@@ -117,7 +117,7 @@ void main() {
     expect(result.stdout, 'full\nfull\nsame\none\n');
     expect(result.stderr, '');
     expect(result.exitCode, 0);
-  }, skip: skipExecution);
+  }, skip: Host.missing);
 
   test('nothing catches that memory is used up', () async {
     for (final limit in [0, 2000, 8 << 20]) {
@@ -132,7 +132,7 @@ void main() {
       expect(result.stderr, 'Unhandled exception:\nOut of Memory\n');
       expect(result.exitCode, 255);
     }
-  }, skip: skipExecution);
+  }, skip: Host.missing);
 
   test('errors need memory, too', () async {
     final result = await _runLimited('''
@@ -149,7 +149,7 @@ void main() {
         if (list != null) print('e');
       }''', 8 << 20);
     expect(result.stdout, 'a\nb\nc\nd\ne\n');
-  }, skip: skipExecution);
+  }, skip: Host.missing);
 
   test('the stack overflows wherever its end is', () async {
     const source =
@@ -172,7 +172,7 @@ void main() {
       expect(result.stderr, 'Unhandled exception:\nStack Overflow\n');
       expect(result.exitCode, 255);
     }
-  }, skip: skipExecution);
+  }, skip: Host.missing);
 
   test('output fits where the stack ends', () async {
     final result = await _runAfter('true', '''
@@ -183,7 +183,7 @@ void main() {
     expect(result.stdout, 'a\nb\n');
     expect(result.stderr, '');
     expect(result.exitCode, 0);
-  }, skip: skipExecution);
+  }, skip: Host.missing);
 
   test('collections where the stack is deep', () async {
     final result = await _runAfter('true', '''
@@ -201,5 +201,5 @@ void main() {
       }
       void main() { if (f(20000) == 20001) print('ok'); }''');
     expect(result.stdout, 'ok\n');
-  }, skip: skipExecution);
+  }, skip: Host.missing);
 }

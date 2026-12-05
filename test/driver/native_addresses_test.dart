@@ -6,8 +6,7 @@ import 'package:test/test.dart';
 import '../support/compiler.dart';
 import '../support/hosts.dart';
 
-/// Passes the address of an element and of a field to C, which the interpreters
-/// cannot call.
+/// Passes the address of an element and of a field to C.
 const _source = r'''
 import 'dart:ffi';
 import 'dart:typed_data';
