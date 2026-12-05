@@ -10,11 +10,11 @@ import 'src/size.dart';
 const _usage = '''
 Usage: dart run tool/measure.dart [names] [-<optimization>] [--self] [--update]
 
-Measures the programs in tool/bench/programs, or those that are named, and
-dartc itself: the dartc that dartc built compiling hello, and with --self or
-the name dartc-self compiling itself, which takes minutes. Optimizations
-called -<name> are left out. Shows what changed since tool/bench/baseline.json,
-which --update writes instead.
+Measures the programs in tool/bench/programs and tool/bench/packages, or those
+that are named, and dartc itself: the dartc that dartc built compiling hello,
+and with --self or the name dartc-self compiling itself, which takes minutes.
+Optimizations called -<name> are left out. Shows what changed since
+tool/bench/baseline.json, which --update writes instead.
 
 The ratio is the median of rounds that run ours and the official program in
 turn, and ± the spread is half the range where that median lies with a chance
@@ -23,6 +23,12 @@ A change of the ratio in parentheses is noise: the ranges of now and of the
 baseline meet.''';
 
 const _baseline = 'tool/bench/baseline.json';
+
+/// Small programs that each test one thing, and programs built on published
+/// packages, which are more like what people compile.
+const _programs = ['tool/bench/programs', 'tool/bench/packages'];
+
+String _nameOf(String path) => path.split('/').last.split('.').first;
 
 /// What is measured of a workload: run time against the official compiler and
 /// how far that spreads, bytes of the program, and the time and most memory
@@ -116,16 +122,18 @@ final class _Measuring(final String _directory, final Set<Optimization> _uses) {
     Set<String> names, {
     required bool self,
   }) async {
-    final files = Directory('tool/bench/programs').listSync().whereType<File>();
-    final paths = [for (final file in files) file.path]..sort();
+    final paths = [
+      for (final directory in _programs)
+        for (final file in Directory(directory).listSync().whereType<File>())
+          if (file.path.endsWith('.dart')) file.path,
+    ]..sort((a, b) => _nameOf(a).compareTo(_nameOf(b)));
     stdout.writeln('Building the compiler with the official compiler.');
     _source = await _writeCompiler();
     _officially(_source.path, _compiler);
     final only = names.isNotEmpty;
     final workloads = [
       for (final path in paths)
-        if (path.split('/').last.split('.').first case final name
-            when !only || names.contains(name))
+        if (_nameOf(path) case final name when !only || names.contains(name))
           _workload(path, name),
       if (!only || names.contains('dartc') || self) ..._itself(self: self),
     ];

@@ -1,0 +1,12 @@
+name: dartc_bench
+description: Programs built on packages that people publish, to measure dartc by.
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  dart_style: 3.1.14
+  markdown: 7.3.1
+  sass: 1.101.0

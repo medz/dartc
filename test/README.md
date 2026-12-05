@@ -36,4 +36,4 @@ DARTC_LINUX_ARM64=<container> DARTC_LINUX_X64=<container> \
   dart test test/driver test/translate
 ```
 
-`tool/measure.dart` compares the time of the programs in `tool/bench/programs` with the official AOT compiler.
+`tool/measure.dart` compares the time of the programs in `tool/bench/programs` and `tool/bench/packages` with the official AOT compiler.

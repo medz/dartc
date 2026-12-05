@@ -15,6 +15,7 @@ environment:
 
 workspace:
   - src
+  - tool/bench/packages
 
 dependencies:
   code_assets: ^2.2.0
