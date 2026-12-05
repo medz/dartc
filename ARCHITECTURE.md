@@ -45,23 +45,23 @@
 ## 3. 目录
 
 编译器实现是 workspace 里的私有包 `src/`。`src/lib/src/<名字>/` 实现一个领域，`src/lib/<名字>.dart` 是它在编译器里的入口。
-只能 import 别的领域的公开入口。`test/domain_dependencies_test.dart` 检查。
+只能 import 别的领域的公开入口，哪些领域可以依赖哪些由 `test/domain_dependencies_test.dart` 规定并检查。
 
-| 领域 | 职责 | 可以依赖 |
-| --- | --- | --- |
-| `graph` | 控制流图的顺序和支配关系 | 无 |
-| `lir` | 机器层 IR：数据、验证、打印、解释 | `graph` |
-| `hir` | Dart 层 IR：数据、验证、打印、解释 | `graph` |
-| `source` | 读标准库（`sdk_files.dart`），把补丁合进去，调用 analyzer。同一进程里，不在包里的程序共用标准库的分析结果（`analysis.dart`）；读到以前读过的文件时重新分析 | analyzer |
-| `world` | 哪些类和调用会相遇 | 无 |
-| `translate` | AST → HIR，按需翻译可达的声明 | `source` `world` `hir` `graph` `native` `heap` analyzer |
-| `optimize` | HIR → HIR，做同样的事但更快；每种优化可以关掉，全关时原样返回 | `hir` `graph` |
-| `lower` | HIR → LIR | `hir` `lir` `graph` `native` `heap` |
-| `native` | C 的类型、布局、函数怎么传值 | `heap` |
-| `heap` | 运行时的 Dart 源码：回收器、异常展开、数字、类型，随程序一起编译。编译出的代码、运行时和标准库共用的内存布局（对象、类记录、调用块、回调、端口、收件箱、消息、`Dart_CObject` 的拷贝）只在 `layout.dart` 写一次，编译器经入口使用，标准库用 `dart:_heap/layout.dart` | 无 |
-| `emit` | LIR → 机器码：`function.dart` 和 `allocate.dart` 与机器无关，`arm64/`、`x64/` 是机器的部分 | `lir` `graph` `native` `heap` |
-| `image` | 机器码 → 可执行文件、目标文件、静态库、动态库（Mach-O 和 ELF） | `emit` `native` |
-| `driver` | 把阶段串起来：API、命令行（`command.dart`）、包里的标准库（`packaged.dart`，独立的编译器不用） | 全部 |
+| 领域 | 职责 |
+| --- | --- |
+| `graph` | 控制流图的顺序和支配关系 |
+| `lir` | 机器层 IR：数据、验证、打印、解释 |
+| `hir` | Dart 层 IR：数据、验证、打印、解释 |
+| `source` | 读标准库（`sdk_files.dart`），把补丁合进去，调用 analyzer。同一进程里，不在包里的程序共用标准库的分析结果（`analysis.dart`）；读到以前读过的文件时重新分析 |
+| `world` | 哪些类和调用会相遇 |
+| `translate` | AST → HIR，按需翻译可达的声明 |
+| `optimize` | HIR → HIR，做同样的事但更快；每种优化可以关掉，全关时原样返回 |
+| `lower` | HIR → LIR |
+| `native` | C 的类型、布局、函数怎么传值 |
+| `heap` | 运行时的 Dart 源码：回收器、异常展开、数字、类型，随程序一起编译。编译出的代码、运行时和标准库共用的内存布局（对象、类记录、调用块、回调、端口、收件箱、消息、`Dart_CObject` 的拷贝）只在 `layout.dart` 写一次，编译器经入口使用，标准库用 `dart:_heap/layout.dart` |
+| `emit` | LIR → 机器码：`function.dart` 和 `allocate.dart` 与机器无关，`arm64/`、`x64/` 是机器的部分 |
+| `image` | 机器码 → 可执行文件、目标文件、静态库、动态库（Mach-O 和 ELF） |
+| `driver` | 把阶段串起来：API、命令行（`command.dart`）、包里的标准库（`packaged.dart`，独立的编译器不用） |
 
 根包发布 Dart API、CLI 入口和各平台预编译的共享库。`lib/interop.dart` 定义编译器识别的 `Export`。`lib/compiler_api.dart` 定义调用者和编译器共享的类型。`lib/compiler.dart` 通过包内的原生接口传递编译选项、字节、头文件和带位置的诊断。
 
@@ -264,11 +264,10 @@ LIR 解释器会检查这些条件，违反就报内部错误，用来抓 loweri
 
 未捕获异常：比较退出码和异常文字，堆栈格式不比较。
 
-Linux 的程序在 Docker 容器里运行：`DARTC_TARGETS=linuxArm64,linuxX64 DARTC_LINUX_ARM64=<容器名> DARTC_LINUX_X64=<容器名> dart test`。容器里临时目录的路径要和本机相同，FFI 和库的测试要有 gcc。
-
 ## 7. 代码规则
 
-- 一个文件不超过 600 行，一个函数不超过 80 行（测试程序的 `main` 除外）。
-- 一个文件只讲一件事；公开 API 写一句话说明。
-- 每个 IR 指令都有：打印、验证、解释、正例测试、反例测试。
+文件和函数的长度、格式和分析由 `test/code_rules_test.dart` 检查。
+
+- 一个文件只讲一件事。
+- 每个 IR 指令都有验证器接受和拒绝的测试。
 - 不为将来的功能提前写代码。
