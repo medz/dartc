@@ -46,10 +46,11 @@ void _cellsOfTheDead() {
       for (final (i, object) in kept.indexed) {
         _store(array, i, object);
       }
+      _machine.store64(objects[1] + 8, 77);
       collect();
       // Sweeping frees the dead without touching their memory.
       expect(_machine.isAllocated(objects[1]), isFalse);
-      expect(_machine.load32(objects[1] + 4), isNot(0));
+      expect(_machine.load64(objects[1] + 8), 77);
       // Sweeping gives the dead and the cells never used, all but the kept.
       final found = {for (var i = 0; i < _cells; i++) _machine.create(0)};
       expect(

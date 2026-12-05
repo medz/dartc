@@ -92,6 +92,10 @@ final class HirMachineState(final HirModule _module) {
 
   static const _interrupt = 64;
 
+  /// Where objects seem to be, apart from mapped memory, so that the headers
+  /// that the runtime writes there change nothing else.
+  static const _objectSpace = 1 << 40;
+
   String get output => utf8.decode(_output.toBytes());
   String get errors => utf8.decode(_errors.toBytes());
 
@@ -105,7 +109,7 @@ final class HirMachineState(final HirModule _module) {
         return _module.classes.indexOf((inputs.single as HirObject).target);
       case .addressOf:
         return _addresses.putIfAbsent(inputs.single, () {
-          final address = ++_numbered * 16;
+          final address = _objectSpace + ++_numbered * 16;
           _objects[address] = inputs.single;
           return address;
         });
@@ -177,9 +181,28 @@ final class HirMachineState(final HirModule _module) {
       case .localTime:
         _localTime(number(0));
         return null;
-      case .load8 || .load16 || .load64 || .loadSingle || .loadDouble:
+      default:
+        return _access(op, inputs);
+    }
+  }
+
+  /// Performs [op] where it reads or writes memory, or computes a function.
+  Object? _access(HirMachineOp op, List<Object> inputs) {
+    int number(int index) => inputs[index] as int;
+    switch (op) {
+      case .load8 ||
+          .load16 ||
+          .load32 ||
+          .load64 ||
+          .loadSingle ||
+          .loadDouble:
         return _load(op, number(0));
-      case .store8 || .store16 || .store64 || .storeSingle || .storeDouble:
+      case .store8 ||
+          .store16 ||
+          .store32 ||
+          .store64 ||
+          .storeSingle ||
+          .storeDouble:
         _store(op, number(0), inputs[1]);
         return null;
       case .zeroMemory:
@@ -236,6 +259,7 @@ final class HirMachineState(final HirModule _module) {
     return switch (op) {
       .load8 => bytes.getUint8(0),
       .load16 => bytes.getUint16(0, .little),
+      .load32 => bytes.getUint32(0, .little),
       .loadSingle => bytes.getFloat32(0, .little),
       .loadDouble => bytes.getFloat64(0, .little),
       _ => bytes.getInt64(0, .little),
@@ -246,7 +270,7 @@ final class HirMachineState(final HirModule _module) {
     final size = switch (op) {
       .store8 => 1,
       .store16 => 2,
-      .storeSingle => 4,
+      .store32 || .storeSingle => 4,
       _ => 8,
     };
     final bytes = ByteData(8);

@@ -65,14 +65,12 @@ int allocate(int bytes) {
     if (bits != 0) {
       final at = load64(size + _next) + trailingZeros(bits) * cell;
       store64(size + _bits, bits & bits - 1);
-      store64(at, cell << 36);
-      fillWords(at + 8, bytes - 8, 0);
+      fillWords(at, bytes, 0);
       return at;
     }
     final unused = load64(size + _unused);
     if (unused != load64(size + _unusedEnd)) {
       store64(size + _unused, unused + cell);
-      store64(unused, cell << 36);
       return unused;
     }
   }
@@ -100,8 +98,6 @@ int _found(int bytes) {
     if (found == 0 && !_grow(size, cell)) return 0;
   }
   if (found == 0) found = _take(size, cell, bytes);
-  // The flags of a large one are 0, as its block came zeroed.
-  if (cell <= largestCell) store32(found + Objects.flagsOffset, cell << 4);
   return found;
 }
 
@@ -262,6 +258,24 @@ void _collectOnGrowth() {
   } else {
     collectYoung();
   }
+}
+
+/// The state of the generator of identity hashes.
+int _hashes = 0;
+
+/// The identity hash of [object], which the upper bits of its flags keep from
+/// the first time it is asked for, so that it stays when the object moves.
+/// Objects of the image never move, and use where they are.
+int identityHash(int object) {
+  if (object & 1 != 0) return object >> 4;
+  final flags = load32(object + Objects.flagsOffset);
+  if (flags & Objects.fixedFlag != 0) return object >> 4;
+  if (flags >> 8 != 0) return flags >> 8;
+  _hashes = _hashes * 6364136223846793005 + 1442695040888963407;
+  final hash = _hashes >> 40 & 0xffffff;
+  final kept = hash == 0 ? 1 : hash;
+  store32(object + Objects.flagsOffset, flags | kept << 8);
+  return kept;
 }
 
 /// Traces all generations and reclaims unreachable old objects.

@@ -41,7 +41,7 @@ final class LirInterpreter(
       object is LirObject && _staticObjects.contains(object);
   final _callables = <int, String>{};
   final _places = Expando<int>();
-  int _steps = 0, _depth = 0, _placed = 0;
+  int _steps = 0, _depth = 0;
 
   this {
     verifyModule(module);
@@ -275,7 +275,13 @@ final class LirInterpreter(
         return switch (value) {
           null => 0,
           LirNumber(:final value) => value,
-          _ => _places[value] ??= ++_placed * 16,
+          // The object's plain bytes are also at its address, where the runtime
+          // reads and writes its header.
+          LirObject() => _places[value] ??= memory.map(
+            value.bytes,
+            writable: value.writable,
+          ),
+          _ => throw LirFault('$value is not a reference.'),
         };
       case .intToPtr || .ptrToInt:
         return value as int;

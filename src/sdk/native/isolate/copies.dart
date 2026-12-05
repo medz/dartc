@@ -14,7 +14,6 @@ import 'dart:_heap/machine.dart'
 import 'dart:_heap/objects.dart'
     show canReceiveNativeMessages, isUnsendable, objectAt, rehashExpando;
 import 'dart:_heap/types.dart' show objectClassName;
-import 'dart:_internal' show reachabilityFence;
 import 'dart:developer' show UserTag;
 import 'dart:ffi'
     show DynamicLibrary, Finalizable, Int64, Native, NativeFinalizer;
@@ -120,8 +119,12 @@ Object? _insideCopy(Object data) {
 typedef _Property = ({int keyAt, int valueAt, Object value});
 
 /// Copies an object graph outside the heap.
+///
+/// The collector may move objects whenever something is allocated, so it keeps
+/// objects rather than where they are, and reads an address only to use it
+/// before the next allocation.
 final class _Encoder {
-  final Map<int, int> _indexes = {};
+  final Map<Object, int> _indexes = Map.identity();
   final List<Object> _objects = [];
 
   /// Where weak references are in the copy, and what they refer to, which is
@@ -151,13 +154,11 @@ final class _Encoder {
             _activate(i, entry);
           }
         }
-        final object = _insideCopy(original) ?? original;
-        _write(addressOf(object));
-        reachabilityFence(object);
+        _write(_insideCopy(original) ?? original);
       }
       for (final (at, target) in _weak) {
-        final address = target == null ? 0 : addressOf(target);
-        store64(_buffer + at, _isKept(address) ? _reference(address) : 0);
+        final kept = target == null || _isKept(target);
+        store64(_buffer + at, kept ? _reference(_addressOf(target)) : 0);
       }
       final count = _objects.length;
       store64(_buffer, _transferred.isEmpty ? count : ~count);
@@ -177,7 +178,10 @@ final class _Encoder {
       value & 1 != 0 ||
       load32(value + Objects.flagsOffset) & Objects.fixedFlag != 0;
 
-  bool _isKept(int value) => _isFixed(value) || _indexes.containsKey(value);
+  bool _isKept(Object value) =>
+      _isFixed(addressOf(value)) || _indexes.containsKey(value);
+
+  static int _addressOf(Object? value) => value == null ? 0 : addressOf(value);
 
   /// Refuses what cannot be sent among the objects in the image that [value]
   /// reaches, which are shared rather than copied.
@@ -200,8 +204,8 @@ final class _Encoder {
       _checkFixed(value);
       return value;
     }
-    if (_indexes[value] case final index?) return index << 3 | _tag;
     final object = objectAt(value);
+    if (_indexes[object] case final index?) return index << 3 | _tag;
     _check(object);
     if (object is _TransferableTypedDataImpl) {
       if (object._isGone) {
@@ -213,7 +217,7 @@ final class _Encoder {
       _transferred.add(object);
     }
     final index = _objects.length;
-    _indexes[value] = index;
+    _indexes[object] = index;
     _objects.add(object);
     return index << 3 | _tag;
   }
@@ -235,47 +239,51 @@ final class _Encoder {
     return at;
   }
 
-  void _write(int address) {
-    if (objectAt(address) case _TransferableTypedDataImpl bytes) {
+  void _write(Object object) {
+    if (object case _TransferableTypedDataImpl bytes) {
       final at = _reserve(24);
       store64(_buffer + at, -16);
       store64(_buffer + at + 8, bytes._address);
       store64(_buffer + at + 16, bytes._length);
       return;
     }
-    final record = _recordOf(address), size = _sizeOf(address, record);
+    final record = _recordOf(addressOf(object));
+    final size = _sizeOf(addressOf(object), record);
     final start = _reserve(8 + (size + 7 & ~7)) + 8;
     store64(_buffer + start - 8, size);
+    final address = addressOf(object);
     for (var offset = 0; offset < size; offset += 8) {
       store64(_buffer + start + offset, load64(address + offset));
     }
-    _forStrong(address, record, (offset) {
-      store64(_buffer + start + offset, _reference(load64(address + offset)));
+    // Each reference may allocate, so the address is read again for each.
+    _forStrong(addressOf(object), record, (offset) {
+      final value = load64(addressOf(object) + offset);
+      store64(_buffer + start + offset, _reference(value));
     });
     final kind = load32(record + ClassRecord.kind) & ClassKinds.kindBits;
     if (kind != ClassKinds.references && kind != ClassKinds.properties) return;
     final offsets = record + ClassRecord.offsets + load32(record) * 4;
-    final key = load32(offsets), second = load32(offsets + 4);
-    store64(_buffer + start + key, 0);
+    final first = load32(offsets), second = load32(offsets + 4);
+    store64(_buffer + start + first, 0);
     store64(_buffer + start + second, 0);
-    final target = load64(address + key);
+    final target = load64(addressOf(object) + first);
     if (kind == ClassKinds.references) {
-      _weak.add((start + key, target == 0 ? null : objectAt(target)));
+      _weak.add((start + first, target == 0 ? null : objectAt(target)));
     } else {
       store64(_buffer + start + load32(offsets + 8), 0);
       // A shared image key has no entry in the copied graph.
       if (_isFixed(target)) return;
-      final object = objectAt(target);
+      final key = objectAt(target);
       final property = (
-        keyAt: start + key,
+        keyAt: start + first,
         valueAt: start + second,
-        value: objectAt(load64(address + second)),
+        value: objectAt(load64(addressOf(object) + second)),
       );
-      if (_indexes[target] case final index?) {
+      if (_indexes[key] case final index?) {
         _activate(index, property);
       } else {
         final waiting = _waiting ??= Map.identity();
-        (waiting[object] ??= []).add(property);
+        (waiting[key] ??= []).add(property);
       }
     }
   }
@@ -344,7 +352,7 @@ Object? _decodeObjects(int data) {
       ? null
       : objectAt(value);
   for (var i = 0; i < count; i++) {
-    if (starts[i] != 0) _connect(addressOf(objects[i]!), starts[i], resolve);
+    if (starts[i] != 0) _connect(objects[i]!, starts[i], resolve);
   }
   final root = resolve(load64(data + 8));
   // A map or set key may use an Expando from this copy in its hashCode.
@@ -385,13 +393,15 @@ int _make(int from, int size) {
   return address;
 }
 
-/// Sets the references of the object at [address] as the copy at [from] tells.
-void _connect(int address, int from, Object? Function(int) resolve) {
-  final record = _recordOf(address);
+/// Sets the references of [object] as the copy at [from] tells. It finds where
+/// [object] is for each, as making the function that sets them may move it.
+void _connect(Object object, int from, Object? Function(int) resolve) {
+  final record = _recordOf(addressOf(object));
   final count = load32(record),
       kind = load32(record + ClassRecord.kind) & ClassKinds.kindBits;
   void set(int offset) {
     final value = resolve(load64(from + offset));
+    final address = addressOf(object);
     store64(address + offset, value == null ? 0 : addressOf(value));
     remember(address);
   }
@@ -400,7 +410,7 @@ void _connect(int address, int from, Object? Function(int) resolve) {
     set(load32(record + ClassRecord.offsets + i * 4));
   }
   if (kind == ClassKinds.arrays) {
-    final length = load64(address + Objects.lengthOffset);
+    final length = load64(addressOf(object) + Objects.lengthOffset);
     for (var i = 0; i < length; i++) {
       set(Objects.elementsOffset + i * 8);
     }

@@ -488,7 +488,7 @@ void main() {
       _machine.store64(lost + 8, kept);
       _machine.create(1);
       // What the collections kept is old.
-      expect(_machine.load32(kept + 4), 8 | 16 << 4);
+      expect(_machine.load32(kept + 4), 8);
       expect(_machine.collections, 3);
       // The same memory serves again, and held garbage in between.
       final again = _machine.create(1);

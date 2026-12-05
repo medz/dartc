@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:dartc_compiler/heap.dart';
 import 'package:dartc_compiler/src/heap/blocks.dart';
+import 'package:dartc_compiler/src/heap/cells.dart' show largestCell;
 import 'package:dartc_compiler/src/emit/stack_maps.dart';
 
 /// Classes as the collector sees them: the offsets of their references.
@@ -87,9 +88,9 @@ final class SimulatedMachine({
   bool isAllocated(int address) {
     if (_created.contains(address)) return true;
     try {
-      // A large object has a block of its own while it lives.
-      if (load32(address + 4) >> 8 == 0) return true;
       final block = blockOf(address);
+      // A large object has a block of its own while it lives.
+      if (load64(block + cellBytesOffset) > largestCell) return true;
       return hasBit(block + inUseOffset, cellIndex(block, address));
     } on StateError {
       return false;
