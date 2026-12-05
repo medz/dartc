@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:dartc_compiler/lir.dart';
 import 'package:dartc_compiler/native.dart';
 
+import 'allocate.dart' show RegisterBank;
 import 'arm64/assembler.dart';
 import 'arm64/machine.dart';
 import 'code.dart';
@@ -69,7 +70,12 @@ EmittedCode emitCode(
   final data = {
     ..._constants(module),
     if (_uses(module, stackMapSymbol))
-      stackMapSymbol: encodeStackMaps(maps, arm: target.architecture == .arm64),
+      stackMapSymbol: encodeStackMaps(
+        maps,
+        arm: target.architecture == .arm64,
+        preserved:
+            machine.registers.values[RegisterBank.word]!.preserved.length,
+      ),
     if (_uses(module, handlerSymbol))
       handlerSymbol: encodeThrowTargets(targets),
     if (_uses(module, placesSymbol)) placesSymbol: encodePlaces(places),

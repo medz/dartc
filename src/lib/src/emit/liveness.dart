@@ -15,6 +15,10 @@ final class Interval(final LirValue value, final int start) {
   /// Whether the value must survive a call inside its range.
   bool crossesCall = false;
 
+  /// Whether the value must survive a call of C, which may save registers
+  /// where the collector cannot find them.
+  bool crossesNative = false;
+
   /// Whether the value is used after a throw is caught.
   bool crossesThrow = false;
 
@@ -98,9 +102,12 @@ final class Liveness(final LirFunction function, final Selection selection) {
     _solve();
     _recordCalls();
     _buildIntervals();
-    for (final live in _liveAfter.values) {
+    for (final MapEntry(key: call, value: live) in _liveAfter.entries) {
+      final isNative = call is Call && call.symbol == callNativeSymbol;
       for (final value in live) {
-        intervals[value]!.crossesCall = true;
+        intervals[value]!
+          ..crossesCall = true
+          ..crossesNative |= isNative;
       }
     }
     _relate();

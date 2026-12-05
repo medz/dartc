@@ -31,6 +31,15 @@ LirModule _module(
   ],
 );
 
+/// How many references [map] tells of, on the stack and in registers.
+int _roots(StackMap map) {
+  var count = map.offsets.length;
+  for (var bits = map.registers; bits != 0; bits >>= 1) {
+    count += bits & 1;
+  }
+  return count;
+}
+
 Set<LirValue> _liveAfter(LirFunction function, LirCall call) =>
     livenessOf(function).liveAfter(call);
 
@@ -43,7 +52,7 @@ void _expectFound(List<StackMap> maps, {bool arm = false}) {
   for (var at = 0; at < data.length; at += 4) {
     memory.store32(table + at, words.getUint32(at, .little));
   }
-  final found = {for (final map in maps) map.returnOffset: map.offsets};
+  final found = {for (final map in maps) map.returnOffset: map};
   final end = maps.lastOrNull?.returnOffset ?? 0;
   for (var at = -2; at < end + 9000; at++) {
     final record = findStackMap(table, at);
@@ -52,23 +61,14 @@ void _expectFound(List<StackMap> maps, {bool arm = false}) {
       if (record != 0) fail('$at has none');
       continue;
     }
-    expect(_offsetsAt(memory, record), expected);
+    expect([
+      for (var i = 0; i < slotCount(record); i++) slotOffset(record, i) * 8,
+    ], expected.offsets);
+    expect(
+      (registerMask(record), savedMask(record)),
+      (expected.registers, expected.saved),
+    );
   }
-}
-
-List<int> _offsetsAt(SimulatedMachine memory, int record) {
-  final first = memory.load32(record), count = first & 0x7fff;
-  if (first & 0x8000 != 0 && first >> 16 != 0) {
-    return [for (var i = 0; i < count; i++) -8 * memory.load8(record + 2 + i)];
-  }
-  int half(int i) =>
-      (memory.load32(record + (i >> 1) * 4) >> (i & 1) * 16 & 0xffff).toSigned(
-        16,
-      );
-  return [
-    for (var i = 1; i <= count; i++)
-      8 * (first & 0x8000 != 0 ? memory.load32Signed(record + i * 4) : half(i)),
-  ];
 }
 
 void main() {
@@ -127,7 +127,7 @@ void main() {
     expect(_liveAfter(function, call), {object, loop.parameters[0]});
   });
 
-  test('references alive across calls are on the stack', () {
+  test('references alive across calls are where the collector finds them', () {
     var found = 0;
     for (var seed = 0; seed < 60; seed++) {
       for (final made in RandomLir(seed).functions()) {
@@ -139,8 +139,18 @@ void main() {
               expect(liveness.intervals[value]!.crossesCall, isTrue);
               if (value.type != .ref) continue;
               found++;
-              final home = allocation.homes[value];
-              expect(home ?? allocation.locations[value], isA<OnStack>());
+              final preserved = arm64Registers.values[RegisterBank.word]!;
+              expect(
+                allocation.locations[value],
+                anyOf(
+                  isA<OnStack>(),
+                  isA<InRegister>().having(
+                    (place) => preserved.preserved.contains(place.number),
+                    'preserved',
+                    isTrue,
+                  ),
+                ),
+              );
             }
           }
         }
@@ -165,12 +175,12 @@ void main() {
     block.end(Return());
     final body = LirFunction('f', LirSignature([]), [block]);
     final allocation = Allocation(livenessOf(body), const {
-      .word: RegisterSet(volatile: [], preserved: [19]),
+      .word: RegisterSet(volatile: [], preserved: []),
       .float: RegisterSet(volatile: [], preserved: []),
     });
-    final home = allocation.homes[first]!;
-    expect(allocation.homes[second], home);
-    expect(allocation.locations[number], isNot(home));
+    final slot = allocation.locations[first]!;
+    expect(allocation.locations[second], slot);
+    expect(allocation.locations[number], isNot(slot));
     expect(allocation.spillCount, 2);
   });
 
@@ -246,8 +256,8 @@ void main() {
       ],
     );
     final [a, b] = emitCode(module).stackMaps;
-    expect(a.offsets, isEmpty);
-    expect(b.offsets, hasLength(1));
+    expect(_roots(a), 0);
+    expect(_roots(b), 1);
   });
 
   test('an edge keeps a phi rooted if any input may refer to the heap', () {
@@ -283,11 +293,11 @@ void main() {
       ],
     );
     final [constant, mixed] = emitCode(module).stackMaps;
-    expect(constant.offsets, isEmpty);
-    expect(mixed.offsets, hasLength(1));
+    expect(_roots(constant), 0);
+    expect(_roots(mixed), 1);
   });
 
-  test('each call lists the stack words of its live references', () {
+  test('each call lists where its live references are', () {
     final module = _module([.ref, .ref, .i64], (block, p) {
       final first = block.add(Call('g', _pair, [p[0], p[1]]));
       final second = block.add(Call('g', _pair, [first, p[1]]));
@@ -306,9 +316,10 @@ void main() {
       );
       expect(map.offsets.toSet(), hasLength(map.offsets.length));
     }
-    expect(first.offsets, hasLength(2));
-    expect(second.offsets, hasLength(1));
+    expect(_roots(first), 2);
+    expect(_roots(second), 1);
     expect(first.offsets, containsAll(second.offsets));
+    expect(second.registers & ~first.registers, 0);
   });
 
   test('folding preserves which references cross each call', () {
@@ -364,7 +375,7 @@ void main() {
         }),
       ],
     );
-    expect(emitCode(module).stackMaps.single.offsets, hasLength(1));
+    expect(_roots(emitCode(module).stackMaps.single), 1);
   });
 
   test('allocation needs its function', () {
@@ -390,8 +401,9 @@ void main() {
       StackMap(100, []),
       StackMap(104, [-16, -40]),
     ];
-    // Three header words, seven index bytes padded to eight, two root records.
-    expect(encodeStackMaps(maps), hasLength(12 + 8 + 8));
+    // Three header words, seven index bytes padded to eight, the empty record
+    // of two words, and one of masks and roots.
+    expect(encodeStackMaps(maps), hasLength(12 + 8 + 8 + 8));
     expect(encodeStackMaps([]), hasLength(8));
     _expectFound(maps);
     _expectFound([]);
@@ -414,11 +426,16 @@ void main() {
       var at = random.nextInt(9000);
       _expectFound([
         for (var i = random.nextInt(120); i > 0; i--)
-          StackMap(at += 1 + random.nextInt(round < 30 ? 12 : 9000), [
-            for (var j = random.nextInt(8); j > 0; j--)
-              (random.nextInt(70000) - 35000) *
-                  (random.nextInt(9) == 0 ? 80 : 8),
-          ]),
+          StackMap(
+            at += 1 + random.nextInt(round < 30 ? 12 : 9000),
+            [
+              for (var j = random.nextInt(8); j > 0; j--)
+                (random.nextInt(70000) - 35000) *
+                    (random.nextInt(9) == 0 ? 80 : 8),
+            ],
+            registers: random.nextInt(4) == 0 ? random.nextInt(512) : 0,
+            saved: random.nextInt(2) == 0 ? random.nextInt(512) : 0,
+          ),
       ]);
     }
   });
@@ -458,7 +475,7 @@ void main() {
     expect(code.functions[textSymbol], 0);
     expect(
       code.data[stackMapSymbol],
-      encodeStackMaps(code.stackMaps, arm: true),
+      encodeStackMaps(code.stackMaps, arm: true, preserved: 9),
     );
     // Programs without a collector do not carry them.
     expect(emitCode(_module([.ref], (_, p) => p[0])).data, isEmpty);

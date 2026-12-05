@@ -43,7 +43,8 @@ const _missed = 48;
 const _bits = 112, _next = 568, _word = 1024;
 const _ready = 1480, _given = 1936;
 const _majorKept = 2408, _forceMajor = 2416, _wordEnd = 2432;
-const _unused = 2888, _unusedEnd = 3344, _stateBytes = 3800;
+const _unused = 2888, _unusedEnd = 3344, _saves = 3800;
+const _stateBytes = 3928;
 
 const _stressBlock = 16384;
 const _smallestLimit = 4194304;
@@ -331,10 +332,18 @@ void _scanAll() {
 }
 
 /// Marks what the functions that are running refer to.
+///
+/// It notes where each preserved register of the function it comes to was
+/// saved: this function saves all of them, and each function those that it
+/// changes, for the one that called it.
 void _markStack() {
   var frame = frameAddress(), native = load64(nativeFrame());
+  final maps = stackMaps(), count = preservedCount(maps);
+  for (var i = 0; i < count; i++) {
+    store64(heap + _saves + i * 8, frame - (count - i) * 8);
+  }
   while (true) {
-    final record = findStackMap(stackMaps(), load64(frame + 8) - codeStart());
+    final record = findStackMap(maps, load64(frame + 8) - codeStart());
     if (record == 0) {
       // C called this. What called C is further out, if there is anything.
       if (native == 0) return;
@@ -348,10 +357,24 @@ void _markStack() {
   }
 }
 
-/// Marks what [record] tells of the function with [frame].
+/// Marks what [record] tells of the function with [frame], and notes where
+/// it saved the registers of the function that called it.
 void _markFrame(int frame, int record) {
   for (var i = 0, count = slotCount(record); i < count; i++) {
     _mark(load64(frame + slotOffset(record, i) * 8));
+  }
+  var registers = registerMask(record), saved = savedMask(record), at = frame;
+  for (var bits = saved; bits != 0; bits >>= 1) {
+    at -= (bits & 1) * 8;
+  }
+  for (var slot = heap + _saves; registers | saved != 0; slot += 8) {
+    if (registers & 1 != 0) _mark(load64(load64(slot)));
+    if (saved & 1 != 0) {
+      store64(slot, at);
+      at += 8;
+    }
+    registers >>= 1;
+    saved >>= 1;
   }
 }
 

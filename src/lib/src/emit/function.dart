@@ -88,20 +88,35 @@ final class FunctionEmitter(
   /// The block whose code comes next.
   LirBlock? _next;
 
-  /// The registers that callers rely on and this function changes.
+  /// The registers that callers rely on and this function changes, the word
+  /// registers last, nearest the frame address, where the collector finds
+  /// them.
   ///
-  /// A throw caught here skips the functions that would restore the others.
+  /// It saves them all if a throw caught here skips the functions that would
+  /// restore the others, if it calls C, which may save them where the
+  /// collector cannot find them, or if it walks the stack.
   List<InRegister> _savedRegisters() {
     final used = _allocation.locations.values.toSet();
-    final catches = function.blocks.any((block) => block.terminator is Invoke);
+    final savesAll = function.blocks.any(
+      (block) =>
+          block.terminator is Invoke ||
+          block.instructions.any(
+            (instruction) =>
+                instruction is FrameAddress ||
+                instruction is Call && instruction.symbol == callNativeSymbol,
+          ),
+    );
+    List<InRegister> saved(RegisterBank bank) => [
+      for (final number in _registers.values[bank]!.preserved)
+        if (InRegister(bank, number) case final register
+            when savesAll || used.contains(register))
+          register,
+    ];
     return [
-      for (final MapEntry(key: bank, value: set) in _registers.values.entries)
-        for (final number in set.preserved)
-          if (InRegister(bank, number) case final register
-              when catches || used.contains(register))
-            register,
       // What calls it from C has a value of its own there.
       if (function.isEntered) InRegister(.word, _registers.isolate),
+      ...saved(.float),
+      ...saved(.word),
     ];
   }
 
@@ -116,10 +131,10 @@ final class FunctionEmitter(
     return words;
   }
 
-  int _savedOffset(int index) =>
-      (_outgoing + _allocation.spillCount + index) * 8;
+  int _savedOffset(int index) => _frameBytes - (_saved.length - index) * 8;
 
-  late final int _frameBytes = (_savedOffset(_saved.length) + 15) & ~15;
+  late final int _frameBytes =
+      ((_outgoing + _allocation.spillCount + _saved.length) * 8 + 15) & ~15;
 
   /// Whether the frame is checked against the limit of the stack. One that
   /// calls nothing and is little needs no check: there is more below the
@@ -163,6 +178,7 @@ final class FunctionEmitter(
     _machine.enter(
       _frameBytes,
       checksStack: _checksStack,
+      // Nothing is saved yet when the frame is checked.
       onCheck: () => stackMaps.add(StackMap(_machine.offset, const [])),
     );
     _accessSaved(store: true);
@@ -204,8 +220,6 @@ final class FunctionEmitter(
     // Parameters that nothing uses are nowhere.
     if (_location(value) case final place?)
       _between(source, place, value.type!),
-    if (_allocation.homes[value] case final home? when !_beforeFrame)
-      _between(source, home, value.type!),
   ];
 
   static Move _between(Location source, Location destination, LirType type) =>
@@ -233,9 +247,6 @@ final class FunctionEmitter(
     switch (_place(value)) {
       case final InRegister register:
         compute(register.number);
-        if (_allocation.homes[value] case final home? when !_beforeFrame) {
-          _accessStack(register, home, store: true);
-        }
       case IsConstant():
         throw StateError('A constant is computed.');
       case final OnStack word:
@@ -361,21 +372,51 @@ final class FunctionEmitter(
       case Alloc():
         _machine.call(allocateSymbol, call.signature);
     }
-    stackMaps.add(StackMap(_machine.offset, _references(call)));
+    stackMaps.add(
+      StackMap(
+        _machine.offset,
+        _references(call),
+        registers: _registerReferences(call),
+        saved: _savedMask,
+      ),
+    );
     if (call.place case final place?) places.add((_machine.offset, place));
   }
 
-  /// Where references alive across [call] are, from the frame address.
-  List<int> _references(LirCall call) => [
+  /// The references alive across [call] that the collector follows.
+  Iterable<Location> _managedAfter(LirCall call) => [
     for (final value in _liveness.liveAfter(call))
-      if (value.type == .ref && !_nonHeap.contains(value))
-        if (_allocation.homes[value] ?? _place(value) case OnStack(
-          :final index,
-        ))
-          (_outgoing + index) * 8 - _frameBytes
-        else
-          throw StateError('A reference is not on the stack.'),
+      if (value.type == .ref && !_nonHeap.contains(value)) _place(value),
+  ];
+
+  /// Where references alive across [call] are on the stack, from the frame
+  /// address.
+  List<int> _references(LirCall call) => [
+    for (final place in _managedAfter(call))
+      if (place case OnStack(:final index))
+        (_outgoing + index) * 8 - _frameBytes,
   ]..sort();
+
+  /// The preserved word registers that hold references alive across [call],
+  /// as bits in the order of [RegisterSet.preserved].
+  int _registerReferences(LirCall call) => _maskOf([
+    for (final place in _managedAfter(call))
+      if (place case InRegister register) register,
+  ]);
+
+  int _maskOf(Iterable<InRegister> registers) {
+    final preserved = _registers.values[RegisterBank.word]!.preserved;
+    var mask = 0;
+    for (final InRegister(:bank, :number) in registers) {
+      if (bank == .word && preserved.contains(number)) {
+        mask |= 1 << preserved.indexOf(number);
+      }
+    }
+    return mask;
+  }
+
+  /// The preserved word registers that this function saves.
+  late final int _savedMask = _maskOf(_saved);
 
   /// Whether [block] ends in a call that never returns, and another block of
   /// this function follows: the address it would return to is then in this
@@ -406,7 +447,7 @@ final class FunctionEmitter(
           _between(_place(trace), second, .ref),
         ]);
         _machine.call(throwSymbol, LirSignature([.ref, .ref]));
-        stackMaps.add(StackMap(_machine.offset, const []));
+        stackMaps.add(StackMap(_machine.offset, const [], saved: _savedMask));
         if (_next == null) _machine.breakpoint();
       case final Invoke invoke:
         _invoke(invoke);

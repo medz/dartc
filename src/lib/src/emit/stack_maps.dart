@@ -4,15 +4,27 @@ import 'package:dartc_compiler/lir.dart';
 
 import 'unsupported.dart';
 
-/// The stack words holding references while a call is made.
+/// Where references are while a call is made.
 ///
 /// [returnOffset] is where the call returns to, from the start of the code;
-/// [offsets] are from the caller's frame address.
-final class StackMap._(final int returnOffset, final List<int> offsets) {
-  new(int returnOffset, Iterable<int> offsets)
-    : this._(returnOffset, .unmodifiable(offsets));
+/// [offsets] are of stack words, from the caller's frame address. [registers]
+/// has a bit for each preserved word register that holds a reference, and
+/// [saved] one for each that the caller saved, in the order of the preserved
+/// registers.
+final class StackMap._(
+  final int returnOffset,
+  final List<int> offsets,
+  final int registers,
+  final int saved,
+) {
+  new(
+    int returnOffset,
+    Iterable<int> offsets, {
+    int registers = 0,
+    int saved = 0,
+  }) : this._(returnOffset, .unmodifiable(offsets), registers, saved);
 
-  StackMap at(int pc) => StackMap._(pc, offsets);
+  StackMap at(int pc) => StackMap._(pc, offsets, registers, saved);
 }
 
 /// Where the call returning to [returnOffset] continues if it throws.
@@ -36,25 +48,33 @@ Uint8List encodeThrowTargets(List<ThrowTarget> targets) {
 
 /// Encodes [maps], which are sorted, for the runtime to search.
 ///
-/// The header gives the page count, page size and PC scale. After the header
+/// The header gives the page count, the number of preserved word registers,
+/// the page size and PC scale. After the header
 /// is the byte offset for each page and one past the end. The low two bits of
 /// an index byte give the width of its record's word offset: 0 (the empty
 /// record), 1, 2 or 4 bytes. The other bits give the scaled PC distance,
 /// or 252 if the next byte holds the distance in units of four.
 ///
-/// The aligned records start with the root count. A clear high bit in the
+/// The aligned records start with a word of the two register masks, the saved
+/// registers in the lower half, then the root count. A clear high bit in the
 /// count selects signed 16-bit stack word offsets. If set, offsets are either
 /// one-byte distances below the frame (in the same word as the count) or
 /// signed 32-bit offsets in the following words.
-Uint8List encodeStackMaps(List<StackMap> maps, {bool arm = false}) {
+Uint8List encodeStackMaps(
+  List<StackMap> maps, {
+  bool arm = false,
+  int preserved = 0,
+}) {
   final scale = arm ? 0 : 2;
   final pageBits = arm ? 9 : 8;
   final starts = <int>[],
       index = <int>[],
-      records = <int>[if (maps.isNotEmpty) 0];
+      records = <int>[
+        if (maps.isNotEmpty) ...[0, 0],
+      ];
   final places = <String, int>{};
   var previous = 0;
-  for (final StackMap(:returnOffset, :offsets) in maps) {
+  for (final StackMap(:returnOffset, :offsets, :registers, :saved) in maps) {
     final site = returnOffset << scale, page = returnOffset >> pageBits;
     if (page >= starts.length) {
       while (starts.length <= page) {
@@ -62,11 +82,12 @@ Uint8List encodeStackMaps(List<StackMap> maps, {bool arm = false}) {
       }
       previous = page << (pageBits + scale);
     }
-    final at = offsets.isEmpty
+    final masks = registers << 16 | saved;
+    final at = offsets.isEmpty && masks == 0
         ? 0
-        : places.putIfAbsent('$offsets', () {
+        : places.putIfAbsent('$masks $offsets', () {
             final at = records.length;
-            records.addAll(_recordOf(offsets));
+            records.addAll([masks, ..._recordOf(offsets)]);
             return at;
           });
     final width = switch (at) {
@@ -84,7 +105,7 @@ Uint8List encodeStackMaps(List<StackMap> maps, {bool arm = false}) {
     previous = site;
   }
   final header = [
-    starts.length << 3 | (pageBits - 8) << 2 | scale,
+    starts.length << 7 | preserved << 3 | (pageBits - 8) << 2 | scale,
     ...starts,
     index.length,
   ];

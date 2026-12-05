@@ -24,7 +24,7 @@ int findReturn(int table, int offset) {
 int findStackMap(int table, int offset) {
   final header = load32(table), scale = header & 3;
   final pageBits = 8 + (header >> 2 & 1);
-  final site = offset << scale, page = offset >> pageBits, pages = header >> 3;
+  final site = offset << scale, page = offset >> pageBits, pages = header >> 7;
   if (offset < 0 || page >= pages) return 0;
   final starts = table + 4, index = starts + (pages + 1) * 4;
   var at = index + load32(starts + page * 4), pc = page << (pageBits + scale);
@@ -45,8 +45,19 @@ int findStackMap(int table, int offset) {
   return 0;
 }
 
+/// How many preserved word registers the functions of [table] may save.
+int preservedCount(int table) => load32(table) >> 3 & 15;
+
+/// The preserved word registers that hold references at the call of
+/// [record], a bit each in the order that the compiler gives them.
+int registerMask(int record) => load32(record) >> 16;
+
+/// The preserved word registers that the function of [record] saved below
+/// its frame address, the last of them nearest.
+int savedMask(int record) => load32(record) & 0xffff;
+
 /// How many slots of a frame hold references at the call of [record].
-int slotCount(int record) => load32(record) & 0x7fff;
+int slotCount(int record) => load32(record + 4) & 0x7fff;
 
 /// Where slot [i] of the frame of [record] is, in words from the frame.
 ///
@@ -54,12 +65,12 @@ int slotCount(int record) => load32(record) & 0x7fff;
 /// set, and otherwise one 32-bit offset each. Others hold two 16-bit offsets
 /// in each word, the first in the upper half of the first word.
 int slotOffset(int record, int i) {
-  final first = load32(record);
+  final slots = record + 4, first = load32(slots);
   if (first & 0x8000 != 0) {
-    if (first >> 16 != 0) return -load8(record + 2 + i);
-    return load32Signed(record + (i + 1) * 4);
+    if (first >> 16 != 0) return -load8(slots + 2 + i);
+    return load32Signed(slots + (i + 1) * 4);
   }
-  final word = load32Signed(record + ((i + 1) >> 1) * 4);
+  final word = load32Signed(slots + ((i + 1) >> 1) * 4);
   // The lower half keeps its sign where it is moved up and down.
   return i & 1 == 0 ? word >> 16 : word << 48 >> 48;
 }

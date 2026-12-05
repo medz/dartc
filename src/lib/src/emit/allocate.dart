@@ -161,9 +161,6 @@ final class Allocation(
   final Map<LirValue, List<int>> _wanted = const {},
 ]) {
   final locations = <LirValue, Location>{};
-
-  /// Where values in registers are on the stack, too.
-  final homes = <LirValue, OnStack>{};
   static const _firstSlot = OnStack(.spill, 0);
   int spillCount = 0;
 
@@ -187,7 +184,8 @@ final class Allocation(
         ),
     };
     for (final current in intervals) {
-      if (current.crossesThrow) {
+      if (current.crossesThrow ||
+          current.crossesNative && _isManaged(current)) {
         _spill(current);
         continue;
       }
@@ -256,9 +254,7 @@ final class Allocation(
   void _assignSlots(List<Interval> intervals) {
     final stacked = [
       for (final interval in intervals)
-        if (homes.containsKey(interval.value) ||
-            locations[interval.value] is OnStack)
-          interval,
+        if (locations[interval.value] is OnStack) interval,
     ];
     final ending = [...stacked]..sort((a, b) => a.end.compareTo(b.end));
     final words = <OnStack>[], floats = <OnStack>[];
@@ -268,34 +264,25 @@ final class Allocation(
     for (final current in stacked) {
       while (ending[expired].end < current.start) {
         final old = ending[expired++].value;
-        free(old).add(homes[old] ?? locations[old]! as OnStack);
+        free(old).add(locations[old]! as OnStack);
       }
       final value = current.value, available = free(value);
-      final slot = available.isEmpty
+      locations[value] = available.isEmpty
           ? OnStack(.spill, spillCount++)
           : available.removeLast();
-      if (locations[value] is OnStack) {
-        locations[value] = slot;
-      } else {
-        homes[value] = slot;
-      }
     }
   }
+
+  /// Whether [interval] refers to what the collector may move.
+  bool _isManaged(Interval interval) =>
+      interval.value.type == .ref && !_nonHeap.contains(interval.value);
 
   void _take(Interval interval, RegisterBank bank, int register) {
     locations[interval.value] = InRegister(bank, register);
-    // The collector looks for references only on the stack. It does not move
-    // objects, so they are in registers as well.
-    if (interval.crossesCall &&
-        interval.value.type == .ref &&
-        !_nonHeap.contains(interval.value)) {
-      homes[interval.value] = _firstSlot;
-      spillCount++;
-    }
   }
 
   void _spill(Interval interval) {
-    if (homes.remove(interval.value) == null) spillCount++;
+    spillCount++;
     locations[interval.value] = _firstSlot;
   }
 }
