@@ -26,6 +26,12 @@ Future<void> main(List<String> arguments) async {
     stderr.writeln(_usage);
     exit(64);
   }
+  // The comments tell what the Dart of the standard library sources does.
+  final version = File('src/sdk/std/version').readAsStringSync().trim();
+  if (!Platform.version.startsWith('$version ')) {
+    stderr.writeln('Run this with Dart $version, not ${Platform.version}.');
+    exit(1);
+  }
   final files = [
     for (final path in paths.isEmpty ? ['test/programs'] : paths)
       ..._programsIn(path),

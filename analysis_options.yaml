@@ -17,3 +17,5 @@ linter:
     - unnecessary_type_name_in_constructor
     - use_declaring_parameters
     - use_primary_constructors
+    - use_null_aware_elements
+    - use_super_parameters

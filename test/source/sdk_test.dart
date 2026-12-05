@@ -1,14 +1,22 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:analyzer/dart/analysis/analysis_context_collection.dart';
 import 'package:analyzer/dart/analysis/results.dart';
 import 'package:analyzer/diagnostic/diagnostic.dart';
 import 'package:analyzer/file_system/overlay_file_system.dart';
 import 'package:analyzer/file_system/physical_file_system.dart';
+import 'package:crypto/crypto.dart';
 import 'package:dartc_compiler/driver.dart';
 import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/source.dart';
 import 'package:test/test.dart';
 
 import '../support/compiler.dart';
+
+/// The SHA-256 of the paths and bytes of `src/sdk/std`.
+const _stdDigest =
+    '3a471525b9c3fdf9f962654d6615ec566e75cb7c9bbd4f739244b911d3aac0a9';
 
 void main() {
   for (final target in Target.values) {
@@ -113,5 +121,20 @@ void main() {
   test('the official sources are as they were', () async {
     final files = await packagedSdkFiles();
     expect(files['std/version']!.trim(), '3.14.0');
+    // Changes only with a new upstream snapshot, never by formatting or edits.
+    final std = Directory('src/sdk/std');
+    final paths = [
+      for (final file in std.listSync(recursive: true).whereType<File>())
+        // Not what Finder leaves, such as .DS_Store.
+        if (!file.uri.pathSegments.last.startsWith('.'))
+          file.path.substring(std.path.length + 1),
+    ]..sort();
+    final digest = sha256.convert([
+      for (final path in paths) ...[
+        ...utf8.encode('$path\n'),
+        ...File('${std.path}/$path').readAsBytesSync(),
+      ],
+    ]);
+    expect('$digest', _stdDigest);
   });
 }
