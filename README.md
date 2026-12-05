@@ -223,7 +223,7 @@ Cross-compilation does not require a matching host. Running or loading the resul
 
 ## Know what to expect
 
-Programs are compared with the official Dart SDK, whose behavior is what dartc aims at. Programs typically take 1 to 3.5 times as long as those that the official AOT compiler makes.
+dartc follows the Dart language specification and the documented behavior of the core libraries; programs are checked against the official Dart SDK where those define what happens. Programs typically take 1 to 3.5 times as long as those that the official AOT compiler makes.
 
 Not supported yet:
 
@@ -261,7 +261,6 @@ The exit code is 0 if the output was written, 1 if the program cannot be compile
 ## Documentation
 
 - [Compiler API](https://github.com/medz/dartc/blob/main/lib/compiler.dart): compile from Dart.
-- [Architecture](https://github.com/medz/dartc/blob/main/ARCHITECTURE.md) and [known limits](https://github.com/medz/dartc/blob/main/LIMITS.md), in Chinese: how the compiler works, and where it differs from the official runtime.
 - [Testing guide](https://github.com/medz/dartc/blob/main/test/README.md).
 - [SDK sources](https://github.com/medz/dartc/blob/main/src/sdk/README.md).
 

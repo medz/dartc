@@ -8,7 +8,7 @@ dart test                                # everything, on this machine
 dart test test/translate -N 'closures'   # some
 ```
 
-The official `dart` is the oracle. What the programs in `programs` do is told by comments next to their code, which a tool writes and checks with the official `dart`:
+The language specification says what programs do; the official `dart` gives the expected output. What the programs in `programs` do is told by comments next to their code, which a tool writes and checks with the official `dart`:
 
 ```sh
 dart run tool/expect.dart                # checks all
