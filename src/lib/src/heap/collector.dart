@@ -29,7 +29,8 @@ export 'weak.dart'
 
 // The state: the blocks, the bytes used up since the last collection and how
 // many start the next, the stack of objects to scan, whether any did not fit
-// there, the bytes outside that objects stand for, where the queue of collected
+// there, the bytes outside that objects stand for, the bytes in use at which
+// the next collection traces everything, where the queue of collected
 // entries is, lists of the marked objects of each weak kind, and for each size, of which there are 57: the free cells left
 // of a word of the bitmap of cells in use, as set bits, the first cell of that
 // word, the next word and the end of the bitmap, lists of blocks with free
@@ -41,11 +42,16 @@ const _grown = 8, _limit = 16;
 const _missed = 48;
 const _bits = 112, _next = 568, _word = 1024;
 const _ready = 1480, _given = 1936;
-const _majorBytesLeft = 2408, _forceMajor = 2416, _wordEnd = 2432;
+const _majorKept = 2408, _forceMajor = 2416, _wordEnd = 2432;
 const _unused = 2888, _unusedEnd = 3344, _stateBytes = 3800;
 
 const _stressBlock = 16384;
 const _smallestLimit = 4194304;
+
+/// The most bytes allocated between collections. The cost of a young
+/// collection follows what survives, not the size of the heap, so the young
+/// generation stays this size however large the heap grows.
+const _largestLimit = 33554432;
 const _firstPendingBytes = 65536;
 
 /// Zeroed memory for an object of [bytes] bytes, marked as in use. Where none
@@ -249,10 +255,8 @@ void countOutside(int bytes) {
 }
 
 void _collectOnGrowth() {
-  final left = load64(heap + _majorBytesLeft) - load64(heap + _grown);
-  store64(heap + _majorBytesLeft, left);
   final wasMinor = load64(heap + sweepMaskOffset) != 0;
-  if (left <= 0 || collectsAlways() && wasMinor) {
+  if (collectsAlways() && wasMinor) {
     collect();
   } else {
     collectYoung();
@@ -296,9 +300,15 @@ void _collect(bool minor) {
   clearEntries();
   final kept = _sweep() + load64(heap + outsideOffset);
   store64(heap + _grown, 0);
-  final limit = kept > _smallestLimit ? kept : _smallestLimit;
-  store64(heap + _limit, limit);
-  if (!minor) store64(heap + _majorBytesLeft, limit * 4);
+  final grown = kept > _smallestLimit ? kept : _smallestLimit;
+  store64(heap + _limit, grown < _largestLimit ? grown : _largestLimit);
+  // Old objects may double before they are traced again, so tracing them
+  // costs at most once more for each byte that young collections kept.
+  if (!minor) {
+    store64(heap + _majorKept, kept + grown);
+  } else if (kept >= load64(heap + _majorKept)) {
+    store64(heap + _forceMajor, 1);
+  }
   afterCollection();
 }
 
