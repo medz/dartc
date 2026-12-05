@@ -1,7 +1,12 @@
 # Benchmarks
 
-Compare the executables that dartc and the Dart SDK build from the same Dart program. Run both on the same machine with the same input and check that each produces the expected result.
+We compare executable size, peak memory use and elapsed time for the same Dart program compiled by dartc and the Dart SDK.
 
-- **Size** — executable file size in bytes.
-- **Memory** — peak resident set size (RSS) of the running program in bytes.
-- **Time** — elapsed time from process launch to exit in milliseconds.
+## Results
+
+On macOS ARM64, both builds of `dart_style` produced identical output formatting the 245 Dart files in `src/lib`. Memory and time are medians of six runs. [Input files](../src/lib)
+
+| Compiler | Executable size | Peak RSS | Elapsed time |
+| --- | ---: | ---: | ---: |
+| dartc | 3.84 MiB | 26.0 MiB | 367 ms |
+| Dart SDK | 9.57 MiB | 54.0 MiB | 274 ms |
