@@ -5,7 +5,7 @@ dartc compiles Dart ahead of time to executables, object files and libraries for
 After cloning or changing dependencies, run `dart pub get` and then `dart run patchwork apply analyzer`.
 
 ```sh
-dart test                                     # everything, also analysis, formatting and sizes; about 4 minutes
+dart test                                     # everything, also analysis, formatting and sizes; about 5 minutes
 dart test test/translate -N 'part of a name'  # some
 dart run tool/expect.dart --update <files>    # writes what test programs do, as the official dart does it
 dart run tool/build.dart                      # the standalone compiler, build/dartc; see its --help

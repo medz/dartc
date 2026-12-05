@@ -1,8 +1,10 @@
 import 'dart:io';
 
 import 'package:dartc_compiler/driver.dart';
+import 'package:dartc_compiler/emit.dart';
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/lower.dart';
+import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/optimize.dart';
 import 'package:dartc_compiler/source.dart';
 import 'package:dartc_compiler/translate.dart';
@@ -108,6 +110,16 @@ Future<void> _check(String path, Expectations expected) async {
       final collecting = collectsAlways ? ', collecting always' : '';
       agrees('${host.target}$collecting', code, output, errors);
     }
+  }
+  // Code for the targets that no host runs is still made.
+  final run = {for (final host in Host.all) host.target};
+  for (final target in Target.values.where((t) => !run.contains(t))) {
+    final lowered = lowerProgram(
+      optimized,
+      system: target.system,
+      foldsLir: true,
+    );
+    emitCode(lowered, target: target, entry: entrySymbol);
   }
 }
 
