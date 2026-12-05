@@ -1,15 +1,19 @@
 import 'block.dart';
 import 'instruction.dart';
+import 'low_bits.dart';
 import 'value.dart';
 
 const _maxInt = 0x7fffffffffffffff;
 
-/// The integers of a function known to lie from 0 to a largest value, found
-/// in one pass over its blocks in reverse postorder.
+/// Integer facts for one function. Nonnegative upper bounds are found in one
+/// pass over its blocks in reverse postorder.
 ///
 /// A block parameter is known only where every edge to it comes from a block
 /// already passed, so a loop leaves what it carries unknown.
-final class Ranges() {
+final class IntegerFacts() {
+  /// The low bits needed to simplify division by two.
+  late final lowBits = LowBits();
+
   final _largest = <LirValue, int>{};
 
   /// The largest value of [value] if it is never negative, or null.

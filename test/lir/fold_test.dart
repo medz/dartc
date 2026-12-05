@@ -164,4 +164,56 @@ void main() {
     final end = foldFunction(f, const {}).blocks.last.terminator! as Return;
     expect((end.value! as ConstInt).value, 1);
   });
+
+  test('signed division by two uses a shift when the low bit is zero', () {
+    final entry = LirBlock([.i64, .i64]);
+    final [x, y] = entry.parameters;
+    LirValue number(int n) => entry.add(ConstInt(n));
+    LirValue op(IntOp op, LirValue a, LirValue b) =>
+        entry.add(IntBinary(op, a, b));
+    final two = number(2), three = number(3);
+    final sum = op(.add, x, y), flipped = op(.xor, sum, three);
+    final examples = [
+      (op(.and, x, number(-2)), two, IntOp.sar),
+      (op(.shl, x, three), two, IntOp.sar),
+      (op(.add, sum, sum), two, IntOp.sar),
+      (op(.mul, sum, op(.sub, sum, three)), two, IntOp.sar),
+      (op(.and, flipped, sum), two, IntOp.sar),
+      (op(.xor, op(.or, flipped, sum), three), two, IntOp.sar),
+      (op(.mul, x, op(.add, y, three)), two, IntOp.div),
+      (op(.or, x, three), two, IntOp.div),
+      (op(.shl, x, number(0)), two, IntOp.div),
+      (op(.mul, x, two), three, IntOp.div),
+      (x, two, IntOp.div),
+    ];
+    final quotients = [
+      for (final (value, divisor, _) in examples) op(.div, value, divisor),
+    ];
+    entry.end(Return(quotients.reduce((a, b) => op(.xor, a, b))));
+    final f = LirFunction('f', LirSignature([.i64, .i64], .i64), [entry]);
+    final module = LirModule(functions: [f]);
+    final inputs = [
+      [-3, 0],
+      [0xffffffff, 0],
+      [0x7fffffffffffffff, 1],
+      [-0x8000000000000000, -1],
+      [16, -7],
+    ];
+    final original = LirInterpreter(module);
+    final expected = [for (final args in inputs) original.call('f', args)];
+    final folded = LirModule(functions: [foldFunction(f, const {})]);
+    verifyModule(folded);
+    expect(
+      [
+        for (final i in entry.instructions.whereType<IntBinary>())
+          if (i.op == .sar || i.op == .div) (i.op, (i.right as ConstInt).value),
+      ],
+      [
+        for (final (_, divisor, op) in examples)
+          (op, op == .sar ? 1 : (divisor as ConstInt).value),
+      ],
+    );
+    final interpreter = LirInterpreter(folded);
+    expect([for (final args in inputs) interpreter.call('f', args)], expected);
+  });
 }
