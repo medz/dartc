@@ -212,6 +212,7 @@ void main() {
     instruction('float operand', (i, f, _, _) => FloatBinary(.add, f, i));
     instruction('float operand', (i, f, _, _) => FloatBinary(.add, i, f));
     instruction('float operand', (i, _, _, _) => FloatUnary(.neg, i));
+    instruction('integer operand', (_, f, _, _) => TrailingZeros(f));
     instruction('compared value', (i, f, _, _) => Compare(.eq, i, f));
     instruction('f64 has no ult', (_, f, _, _) => Compare(.ult, f, f));
     instruction('ref has no lt', (_, _, r, _) => Compare(.lt, r, r));

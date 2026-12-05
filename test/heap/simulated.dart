@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:dartc_compiler/heap.dart';
+import 'package:dartc_compiler/src/heap/blocks.dart';
 import 'package:dartc_compiler/src/emit/stack_maps.dart';
 
 /// Classes as the collector sees them: the offsets of their references.
@@ -74,15 +75,22 @@ final class SimulatedMachine({
   int create(int class_) {
     final object = allocate(sizes[class_]);
     store32(object, class_);
+    _created.add(object);
     return object;
   }
 
-  /// Whether the cell at [address] is in use right after a collection, where it
-  /// is still mapped. Until its block is swept, a small one is marked.
+  /// What [create] made since the last collection began.
+  final Set<int> _created = {};
+
+  /// Whether the cell at [address] is in use: whether it was made since the
+  /// last collection, or that collection kept it.
   bool isAllocated(int address) {
+    if (_created.contains(address)) return true;
     try {
-      final flags = load32(address + 4);
-      return flags & 1 != 0 && (flags & 2 != 0 || flags >> 8 == 0);
+      // A large object has a block of its own while it lives.
+      if (load32(address + 4) >> 8 == 0) return true;
+      final block = blockOf(address);
+      return hasBit(block + inUseOffset, cellIndex(block, address));
     } on StateError {
       return false;
     }
@@ -158,6 +166,7 @@ final class SimulatedMachine({
   @override
   int get frameAddress {
     collections++;
+    _created.clear();
     var address = _frames + _frameBytes - 16;
     store64(address, 0);
     store64(address + 8, 0x77777777);
@@ -278,6 +287,11 @@ final class SimulatedMachine({
 
   @override
   int divide(int dividend, int divisor) => dividend ~/ divisor;
+  @override
+  int trailingZeros(int word) {
+    final lowest = word & -word;
+    return lowest < 0 ? 63 : lowest.bitLength - 1;
+  }
 
   @override
   int load32Signed(int address) {

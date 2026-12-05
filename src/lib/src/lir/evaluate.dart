@@ -1,6 +1,13 @@
 import 'instruction.dart';
 import 'memory.dart';
 
+/// How many low bits of [word], which is not 0, are zero.
+int trailingZeros(int word) {
+  if (word == 0) throw LirFault('Trailing zeros of 0.');
+  final lowest = word & -word;
+  return lowest < 0 ? 63 : lowest.bitLength - 1;
+}
+
 int evaluateInt(IntOp op, int left, int right) {
   if ((op == .div || op == .rem) && right == 0) {
     throw LirFault('Division by zero.');

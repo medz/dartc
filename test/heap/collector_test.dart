@@ -487,8 +487,8 @@ void main() {
       final lost = _machine.create(1);
       _machine.store64(lost + 8, kept);
       _machine.create(1);
-      // The allocation swept the block, which unmarked what is kept.
-      expect(_machine.load32(kept + 4), 1 | 8 | 16 << 4);
+      // What the collections kept is old.
+      expect(_machine.load32(kept + 4), 8 | 16 << 4);
       expect(_machine.collections, 3);
       // The same memory serves again, and held garbage in between.
       final again = _machine.create(1);

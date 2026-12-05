@@ -41,6 +41,8 @@ abstract class Arm64Operations(@override final Arm64Assembler assembler)
         assembler.packed(vector, operands, leftFloatScratch, rightFloatScratch);
       case FloatBinary(:final op):
         _float(op, d, operands[0], operands[1]);
+      case TrailingZeros():
+        assembler.trailingZeros(d, operands[0]);
       case FloatUnary(op: .neg):
         assembler.fneg(d, operands[0]);
       case FloatUnary(op: .sqrt):

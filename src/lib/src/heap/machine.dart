@@ -23,6 +23,9 @@ abstract interface class Machine() {
   /// [dividend] ~/ [divisor], where [divisor] is not 0, which cannot throw.
   int divide(int dividend, int divisor);
 
+  /// How many low bits of [word], which is not 0, are zero.
+  int trailingZeros(int word);
+
   /// 4096 bytes that are there even when no memory is left.
   int get outputBuffer;
 
@@ -101,6 +104,7 @@ Never trap() => machine.trap();
 int load8(int address) => machine.load8(address);
 void store8(int address, int value) => machine.store8(address, value);
 int divide(int dividend, int divisor) => machine.divide(dividend, divisor);
+int trailingZeros(int word) => machine.trailingZeros(word);
 int outputBuffer() => machine.outputBuffer;
 void write(int file, int address, int count) =>
     machine.write(file, address, count);

@@ -131,6 +131,14 @@ final class FloatBinary(
   List<LirValue> get inputs => [left, right];
 }
 
+/// How many low bits of [operand], which is not 0, are zero.
+final class TrailingZeros(final LirValue operand) extends LirInstruction {
+  @override
+  LirType get type => .i64;
+  @override
+  List<LirValue> get inputs => [operand];
+}
+
 enum FloatUnaryOp() {
   neg,
   sqrt,

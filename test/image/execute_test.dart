@@ -54,6 +54,11 @@ void main() {
         };
       });
     }
+    operation(
+      'trailingZeros',
+      (a, _) => TrailingZeros(a),
+      (a, b) => a != 0 && b == 0,
+    );
     for (final relation in Relation.values) {
       operation(
         'is.${relation.name}',

@@ -182,6 +182,12 @@ final class Arm64Assembler() extends Assembler {
     access(0x3c800000, a, result); // STUR Q
   }
 
+  /// d = how many low bits of n are zero: RBIT, then CLZ.
+  void trailingZeros(int d, int n) {
+    _emit(0xdac00000 | n << 5 | d);
+    _emit(0xdac01000 | d << 5 | d);
+  }
+
   // Doubles, with registers of the other bank.
   void fadd(int d, int n, int m) => _three(0x1e602800, d, n, m);
   void fsub(int d, int n, int m) => _three(0x1e603800, d, n, m);

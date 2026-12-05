@@ -31,6 +31,16 @@ void main() {
       expect(run(.shr, -1, 1), _max);
     });
 
+    test('trailing zeros', () {
+      int zeros(int word) =>
+          evaluate([.i64], .i64, (p) => TrailingZeros(p[0]), [word]) as int;
+      expect(zeros(1), 0);
+      expect(zeros(12), 2);
+      expect(zeros(_min), 63);
+      expect(zeros(-1), 0);
+      expect(() => zeros(0), fault);
+    });
+
     test('broken preconditions fault', () {
       expect(() => run(.div, 1, 0), fault);
       expect(() => run(.rem, 1, 0), fault);

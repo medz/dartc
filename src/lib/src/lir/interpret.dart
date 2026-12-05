@@ -187,6 +187,8 @@ final class LirInterpreter(
         return evaluateInt(op, integer(left), integer(right));
       case FloatBinary(:final op, :final left, :final right):
         return evaluateFloat(op, float(left), float(right));
+      case TrailingZeros(:final operand):
+        return trailingZeros(integer(operand));
       case FloatUnary(:final op, :final operand):
         return switch (op) {
           .neg => -float(operand),

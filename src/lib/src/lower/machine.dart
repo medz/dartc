@@ -196,6 +196,8 @@ final class MachineLowering(
         return null;
       case .divide:
         return block.add(IntBinary(.div, arguments[0], arguments[1]));
+      case .trailingZeros:
+        return block.add(TrailingZeros(arguments.single));
       case .isSame:
         return block.add(Compare(.eq, arguments[0], arguments[1]));
       case .trap:

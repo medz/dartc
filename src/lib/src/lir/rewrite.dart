@@ -22,6 +22,7 @@ LirInstruction rewriteOperands(
       use(left),
       use(right),
     ),
+    TrailingZeros(:final operand) => TrailingZeros(use(operand)),
     FloatUnary(:final op, :final operand) => FloatUnary(op, use(operand)),
     Compare(:final relation, :final left, :final right) => Compare(
       relation,

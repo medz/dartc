@@ -201,6 +201,15 @@ final class X64Assembler() extends Assembler {
     _registers(d, m);
   }
 
+  /// d = how many low bits of m are zero; BSF where there is no TZCNT, which
+  /// gives the same for an m that is not 0.
+  void tzcnt(int d, int m) {
+    _rex(d, m, prefix: 0xf3);
+    _byte(0x0f);
+    _byte(0xbc);
+    _registers(d, m);
+  }
+
   /// d = m * [value], which fits 32 bits.
   void imulImmediate(int d, int m, int value) {
     _rex(d, m);

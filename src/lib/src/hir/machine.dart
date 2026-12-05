@@ -21,6 +21,9 @@ enum HirMachineOp(final List<HirType> parameters, final HirType? result) {
   /// Truncating division by a divisor that is not 0.
   divide([.integer, .integer], .integer),
 
+  /// How many low bits of a word that is not 0 are zero.
+  trailingZeros([.integer], .integer),
+
   /// Numbers of 32 and of 64 bits.
   loadSingle([.integer], .float),
   storeSingle([.integer, .float], null),

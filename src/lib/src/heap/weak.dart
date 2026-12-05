@@ -1,3 +1,4 @@
+import 'blocks.dart';
 import 'heap_state.dart';
 import 'layout.dart';
 import 'machine.dart';
@@ -41,12 +42,15 @@ int _unlink(int link) {
   return next == 1 ? 0 : next;
 }
 
-bool isAlive(int object) =>
-    object == 0 ||
-    object & 1 != 0 ||
-    load32(object + Objects.flagsOffset) &
-            (load64(heap + sweepMaskOffset) | Objects.fixedFlag) !=
-        0;
+bool isAlive(int object) {
+  if (object == 0 || object & 1 != 0) return true;
+  final flags = load32(object + Objects.flagsOffset);
+  if (flags & (load64(heap + sweepMaskOffset) | Objects.fixedFlag) != 0) {
+    return true;
+  }
+  final block = blockOf(object);
+  return hasBit(block + marksOffset, cellIndex(block, object));
+}
 
 /// Detaches the list of live objects of this weak kind.
 int _takeWeak(int kind) {

@@ -47,6 +47,8 @@ abstract class X64Operations(@override final X64Assembler assembler)
         assembler.packed(vector, operands, leftFloatScratch, rightFloatScratch);
       case FloatBinary(:final op):
         _float(op, d, operands[0], operands[1]);
+      case TrailingZeros():
+        assembler.tzcnt(d, operands[0]);
       case FloatUnary(op: .neg):
         _negate(d, operands[0]);
       case FloatUnary(op: .sqrt):

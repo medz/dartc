@@ -47,9 +47,9 @@ void _cellsOfTheDead() {
         _store(array, i, object);
       }
       collect();
-      // The dead keep their memory until their block is swept.
-      expect(_machine.load32(objects[1]), 0);
-      expect(_machine.load32(objects[1] + 4) & 3, 1);
+      // Sweeping frees the dead without touching their memory.
+      expect(_machine.isAllocated(objects[1]), isFalse);
+      expect(_machine.load32(objects[1] + 4), isNot(0));
       // Sweeping gives the dead and the cells never used, all but the kept.
       final found = {for (var i = 0; i < _cells; i++) _machine.create(0)};
       expect(
@@ -58,7 +58,7 @@ void _cellsOfTheDead() {
       );
       expect(found.intersection(kept.toSet()), isEmpty);
       for (var i = 0; i < 1000; i += 2) {
-        expect(_machine.load32(objects[i] + 4) & 3, 1);
+        expect(_machine.isAllocated(objects[i]), isTrue);
       }
     },
   );
@@ -111,7 +111,6 @@ void _blocksAndCounts() {
     final grown = _machine.mapped - before, mappings = _machine.mappings;
     expect(grown, greaterThan(1 << 20));
     collect();
-    collect();
     // The blocks are kept for cells of any size, without mapping them again.
     for (var i = 0; i < 20000; i++) {
       _machine.create(4);
@@ -144,7 +143,7 @@ void _blocksAndCounts() {
     expect(limit, 200000 * 32 + 1600032);
     collect();
     expect(_limit, limit);
-    // Allocating sweeps the full blocks; one more is kept in place of one.
+    // One more is kept in place of one.
     _store(array, 0, _machine.create(2));
     collect();
     expect(_limit, limit);

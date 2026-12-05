@@ -197,6 +197,8 @@ final class _FunctionVerifier(
       case FloatBinary(:final left, :final right):
         _expect(left, .f64, 'float operand');
         _expect(right, .f64, 'float operand');
+      case TrailingZeros(:final operand):
+        _expect(operand, .i64, 'integer operand');
       case FloatUnary(:final operand):
         _expect(operand, .f64, 'float operand');
       case Compare():

@@ -70,6 +70,7 @@ final class _Printer(final LirFunction function) {
     IntBinary(:final op, :final inputs) => 'int.${op.name} ${_list(inputs)}',
     FloatBinary(:final op, :final inputs) =>
       'float.${op.name} ${_list(inputs)}',
+    TrailingZeros(:final inputs) => 'trailingZeros ${_list(inputs)}',
     FloatUnary(:final op, :final inputs) => 'float.${op.name} ${_list(inputs)}',
     Compare(:final relation, :final left, :final inputs) =>
       '${left.type?.name}.${relation.name} ${_list(inputs)}',

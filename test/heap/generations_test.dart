@@ -26,7 +26,7 @@ void main() {
     expect(_machine.isAllocated(child), isTrue);
     expect(_machine.isAllocated(leaf), isTrue);
     for (final object in [parent, discarded]) {
-      expect(_machine.load32(object + 4) & 1, 1);
+      expect(_machine.isAllocated(object), isTrue);
     }
     expect(_machine.load64(_machine.load64(parent + 8) + 8), leaf);
     collect();
@@ -149,7 +149,7 @@ final class _Graph() {
     model.removeWhere((object, _) => !alive.contains(object));
     model.forEach((object, expected) {
       expect(_machine.load32(object), expected.class_);
-      expect(_machine.load32(object + 4) & 1, 1);
+      expect(_machine.isAllocated(object), isTrue);
       expected.fields.forEach((offset, target) {
         expect(_machine.load64(object + offset), target);
       });
