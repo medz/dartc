@@ -270,6 +270,8 @@ A small reproducer is one of the most useful contributions you can make.
 
 When [reporting a compiler issue](https://github.com/medz/dartc/issues), include the source, compiler release or commit, target platform, command and expected result.
 
+To consult the pinned Dart language specification and adopted feature specifications, run `git submodule update --init third_party/language`. They are under `specification/` and `accepted/` in that checkout.
+
 With Dart SDK 3.14.0, resolve dependencies and apply the checked-in analyzer
 patch after cloning or changing dependencies.
 

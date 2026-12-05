@@ -1,4 +1,4 @@
-dartc compiles the Dart language ahead of time to executables, object files and libraries, with no C compiler or linker. The language is Dart 3.14 as its specification defines it ([dart-lang/language@6a254a68](https://github.com/dart-lang/language/tree/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b): `specification/dartLangSpec.tex`, and `accepted/` for what it does not cover yet), with the core libraries as their API documentation defines them. JavaScript interop and `dart:mirrors` are out of scope. What is not done is in the GitHub issues.
+dartc compiles the Dart language ahead of time to executables, object files and libraries, with no C compiler or linker. The `third_party/language` Git submodule pins the language sources for Dart 3.14. Use `specification/dartLangSpec.tex` and the applicable feature specifications in `accepted/` inside that checkout. Initialize it with `git submodule update --init third_party/language`. JavaScript interop and `dart:mirrors` are out of scope. What is not done is in the GitHub issues.
 
 ## Commands
 
@@ -15,7 +15,7 @@ dart run tool/build.dart                      # dartc built by dartc, build/dart
 
 ## Rules
 
-- dartc implements the Dart language, not a copy of the official SDK. The specification, the library documentation and the C API for FFI (`dart_api_dl.h`) say what a program does; the official `dart` only gives the expected output of that behavior. What the official VM does beyond them, such as the text of its errors, stack traces and internal names, is not a goal. Where the official `dart` differs from the specification, an issue decides and the test program tells why with `// official: …`.
+- Ground a language requirement in a normative clause of the pinned specification or an adopted feature for the target version. Keep its conditions, including any freedom it gives implementations. For a public library or FFI guarantee, identify the applicable API documentation or C ABI (`dart_api_dl.h`). SDK examples, implementation notes and output from the official `dart` describe that implementation. Where the official `dart` differs from the specification, an issue decides and the test program tells why with `// official: …`.
 - The compiler in `src/` has no users outside this repository: its design may change freely, as long as the programs behave as the language says.
 - Correctness never depends on optimization or on facts about the whole program's heap. Every stage ends for a stated reason, not by a budget or timeout. Later stages never ask earlier ones to start again.
 - What is not supported is refused with its position (`Not supported yet: …`). Never generate code that may be wrong.

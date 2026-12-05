@@ -3,6 +3,8 @@ include: package:lints/recommended.yaml
 analyzer:
   exclude:
     - build/**
+    # The language specification includes upstream prototype packages.
+    - third_party/language/**
     # Programs that are only compiled.
     - tool/bench/**
     - test/programs/**
