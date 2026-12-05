@@ -1,0 +1,3 @@
+[submodule "language"]
+	path = third_party/language
+	url = https://github.com/dart-lang/language.git
