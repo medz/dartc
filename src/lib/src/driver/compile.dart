@@ -10,6 +10,7 @@ import 'package:dartc_compiler/lower.dart';
 import 'package:dartc_compiler/optimize.dart';
 import 'package:dartc_compiler/source.dart';
 import 'package:dartc_compiler/translate.dart';
+import 'package:dartc_driver/dartc_driver.dart' show ObjectPlan;
 
 /// Compiles the program at [path], which uses [sdk], to an executable.
 ///
@@ -60,12 +61,18 @@ Future<({Uint8List bytes, String header})> buildLibrary(
   String? installName,
   required CompileOptions options,
 }) async {
+  final program = await loadProgram(path, sdk: sdk);
+  if (options.experimentalSsa &&
+      kind == .object &&
+      options.target == .macosArm64) {
+    return _ssaObject(program, options);
+  }
   final (:module, :header) = translateLibrary(
-    await loadProgram(path, sdk: sdk),
+    program,
     target: options.target,
     checksAssertions: options.checksAssertions,
   );
-  final code = _emit(module, options);
+  final code = _emit(module!, options);
   final bytes = switch (options.target.system) {
     .macos => _macosLibrary(
       code,
@@ -82,6 +89,46 @@ Future<({Uint8List bytes, String header})> buildLibrary(
     ),
   };
   return (bytes: bytes, header: header);
+}
+
+/// A macOS ARM64 object of [program], in which the SSA compiler builds the
+/// functions it supports and this compiler the rest, which may call them.
+Future<({Uint8List bytes, String header})> _ssaObject(
+  SourceProgram program,
+  CompileOptions options,
+) async {
+  final plan = ObjectPlan([
+    for (final library in program.libraries)
+      if (!library.element.isInSdk)
+        for (final unit in library.units) unit.ast,
+  ]);
+  final simplifies = options.optimizations.contains(Optimization.simplifyMir);
+  final (:module, :header) = translateLibrary(
+    program,
+    target: options.target,
+    checksAssertions: options.checksAssertions,
+    leaves: plan.symbols,
+  );
+  if (module == null) {
+    final fragments = await plan.compile(simplifies: simplifies);
+    return (bytes: plan.writeObject(fragments), header: header);
+  }
+  final code = _emit(module, options);
+  final declarations = {
+    for (final MapEntry(:key, :value) in plan.symbols.entries) value: key,
+  };
+  final fragments = await plan.compile(
+    roots: [for (final name in code.externals) ?declarations[name]],
+    simplifies: simplifies,
+  );
+  final exported = {
+    for (final MapEntry(:key, :value) in plan.exports.entries)
+      value: plan.symbols[key]!,
+  };
+  return (
+    bytes: writeMachoObject(code.including(fragments, exported)),
+    header: header,
+  );
 }
 
 EmittedCode _emit(HirModule module, CompileOptions options, {String? entry}) {

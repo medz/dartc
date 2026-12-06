@@ -3,6 +3,17 @@ import 'class.dart';
 import 'global.dart';
 import 'value.dart';
 
+/// A function compiled elsewhere, called by its symbol with the platform's C
+/// convention. It neither collects, throws nor calls back into this module.
+final class HirLeafFunction(
+  @override final String name,
+  Iterable<HirType> parameters,
+  @override final HirType? result,
+) extends HirCallable {
+  @override
+  final List<HirType> parameters = .unmodifiable(parameters);
+}
+
 /// A function, which may be called before its body is known.
 ///
 /// One that [checksStack] throws instead of running where the stack is used up.

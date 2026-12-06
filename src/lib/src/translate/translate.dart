@@ -1,6 +1,7 @@
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/source.dart';
+import 'package:dartc_driver/dartc_driver.dart' as ssa;
 
 import 'program.dart';
 import 'reasons.dart';
@@ -23,13 +24,17 @@ HirModule translateProgram(
 ).translate();
 
 /// Translates everything that the functions which the program exports can
-/// reach, and writes a header of C for those.
-({HirModule module, String header}) translateLibrary(
+/// reach, and writes a header of C for those. Calls of the functions in
+/// [leaves] go to their symbols. There is no module where every export is one
+/// of them.
+({HirModule? module, String header}) translateLibrary(
   SourceProgram program, {
   Target target = .macosArm64,
   bool checksAssertions = false,
+  Map<ssa.Declaration, String> leaves = const {},
 }) => ProgramTranslator(
   program,
   target,
   checksAssertions: checksAssertions,
+  leaves: leaves,
 ).translateLibrary();

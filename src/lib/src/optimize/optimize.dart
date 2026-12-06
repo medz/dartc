@@ -13,6 +13,9 @@ import 'threading.dart';
 /// How often each function is made anew.
 const _rounds = 2;
 
+/// What is done before or after this stage.
+const _otherStages = {Optimization.foldLir, Optimization.simplifyMir};
+
 /// Makes [module] do the same with less, by what is [enabled].
 ///
 /// Its functions change; what is not needed any more is not in the result.
@@ -20,7 +23,7 @@ HirModule optimizeProgram(
   HirModule module, {
   Set<Optimization> enabled = const {...Optimization.values},
 }) {
-  if (!enabled.any((option) => option != Optimization.foldLir)) return module;
+  if (enabled.difference(_otherStages).isEmpty) return module;
   final calls = Calls(
     module,
     devirtualizes: enabled.contains(Optimization.devirtualize),

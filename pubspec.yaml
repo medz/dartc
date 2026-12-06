@@ -15,6 +15,7 @@ environment:
 
 workspace:
   - bench
+  - pub/*
   - src
 
 dependencies:

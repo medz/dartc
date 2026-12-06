@@ -19,6 +19,7 @@ Usage: dartc <source.dart> -o <output> [options]
   -D<name>=<value>     what fromEnvironment knows; also --define <name>=<value>
   --enable-asserts     check assertions
   --symbols            keep the names of functions for profilers and debuggers
+  --experimental-ssa   use the integer SSA path in macOS ARM64 object files
   -h, --help           show this''';
 
 /// A command that cannot be understood.
@@ -61,6 +62,7 @@ final class _Command(
   Target? _target = hostTarget;
   bool _checksAssertions = false;
   bool _namesFunctions = false;
+  bool _experimentalSsa = false;
   final _environment = <String, String>{};
 
   this {
@@ -97,6 +99,8 @@ final class _Command(
           _checksAssertions = true;
         case '--symbols':
           _namesFunctions = true;
+        case '--experimental-ssa':
+          _experimentalSsa = true;
         case final name when name.startsWith('-D'):
           _define(argument.substring(2));
         case final name when name.startsWith('-'):
@@ -149,6 +153,7 @@ final class _Command(
       environment: _environment,
       checksAssertions: _checksAssertions,
       namesFunctions: _namesFunctions,
+      experimentalSsa: _experimentalSsa,
     );
     final sdk = await _sdk(options);
     final Uint8List bytes;

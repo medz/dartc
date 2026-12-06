@@ -120,7 +120,7 @@ LirModule lowerProgram(
             (f) => f.dispatchStub == null ? foldFunction(f, stable) : f,
           )
         : functions,
-    externals: _externals(functions, machine),
+    externals: _externals(module, functions, machine),
     data: data,
     tables: [...layout.tables(symbols), if (machine.usesApi) apiTable()],
     statics: objects,
@@ -213,6 +213,7 @@ Map<String, String> _entries(MachineLowering machine) => machine.usesApi
 
 /// The functions of the system and of C that [functions] call.
 List<LirExternal> _externals(
+  HirModule module,
   List<LirFunction> functions,
   MachineLowering machine,
 ) {
@@ -221,9 +222,22 @@ List<LirExternal> _externals(
       for (final block in function.blocks)
         for (final call in block.instructions.whereType<Call>()) call.symbol,
   };
+  final leaves = {
+    for (final function in module.functions)
+      for (final block in function.blocks) ...[
+        for (final instruction in block.instructions)
+          if (instruction case HirCall(:final HirLeafFunction target)) target,
+        if (block.terminator case HirInvoke(
+          call: HirCall(:final HirLeafFunction target),
+        ))
+          target,
+      ],
+  };
   return [
     for (final MapEntry(key: name, value: signature) in systemFunctions.entries)
       if (called.contains(name)) LirExternal(name, signature),
+    for (final leaf in leaves)
+      if (called.contains(leaf.name)) LirExternal(leaf.name, signatureOf(leaf)),
     for (final name in machine.nativeFunctions)
       if (!called.contains(name)) LirExternal(name, LirSignature([])),
     if (machine.callsNative) LirExternal(callNativeSymbol, callNativeSignature),

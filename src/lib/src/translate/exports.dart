@@ -5,6 +5,7 @@ import 'package:analyzer/dart/element/type.dart';
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/source.dart';
+import 'package:dartc_driver/dartc_driver.dart' as ssa;
 
 import 'builder.dart';
 import 'conversions.dart';
@@ -81,9 +82,10 @@ final class ExportTable(final ProgramScope _scope) {
 
   NativeScope get _natives => _scope.natives;
 
-  /// Adds [export].
+  /// Adds [export], unless it is compiled elsewhere.
   void add(Export export) {
     final (:name, :element, :native, :unit, :node) = export;
+    if (_scope.leaves.containsKey(ssa.declarationOf(element))) return;
     Never reject(String what) => throw unit.unsupported(node, what);
     final signature = _natives.types.signature(native);
     if (signature == null || signature.fixedCount != null) {

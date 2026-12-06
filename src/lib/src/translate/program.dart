@@ -5,6 +5,7 @@ import 'package:analyzer/dart/element/type.dart';
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/source.dart';
+import 'package:dartc_driver/dartc_driver.dart' as ssa;
 
 import 'apply_table.dart';
 import 'builder.dart';
@@ -48,6 +49,7 @@ final class ProgramTranslator(
   final SourceProgram program,
   @override final Target target, {
   @override required final bool checksAssertions,
+  @override final Map<ssa.Declaration, String> leaves = const {},
 
   /// Where to record why functions are part of the program, if anywhere.
   final Reasons? reasons,
@@ -152,18 +154,17 @@ final class ProgramTranslator(
     return _module(start.function, const {});
   }
 
-  /// The program as a library, and a header for it.
-  ({HirModule module, String header}) translateLibrary() {
+  /// The library with its own exports, if it has any, and a header for all.
+  ({HirModule? module, String header}) translateLibrary() {
     final exports = exportsOf(program), table = ExportTable(this);
     if (exports.isEmpty) _fail('The library exports no functions.');
+    final header = HeaderWriter(natives.types).write(exports);
     _work.root('exported', () => exports.forEach(table.add));
+    if (table.functions.isEmpty) return (module: null, header: header);
     _translateAll();
     final start = HirFunction('start', const [])
       ..define([HirBlock()..end(HirReturn())]);
-    return (
-      module: _module(start, table.functions),
-      header: HeaderWriter(natives.types).write(exports),
-    );
+    return (module: _module(start, table.functions), header: header);
   }
 
   /// Stops with [message] about the whole program.

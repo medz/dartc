@@ -14,4 +14,7 @@ enum Optimization() {
 
   /// Fields of objects whose identity stays in their function become locals.
   scalarReplace,
+
+  /// Simplifies functions compiled through SSA MIR before they are lowered.
+  simplifyMir,
 }

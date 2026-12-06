@@ -1,0 +1,106 @@
+/// Encodings of the A64 instructions this backend selects, on 64-bit
+/// registers. [Arm A64 instruction set](https://developer.arm.com/documentation/ddi0602/latest)
+library;
+
+/// Register 31 is the stack pointer or zero, depending on the instruction.
+const sp = 31, zero = 31, frame = 29, link = 30;
+
+/// Conditions of `b.cond` and `csel` by their numbers.
+enum Condition(final int bits) {
+  eq(0),
+  ne(1),
+  ge(10),
+  lt(11),
+  gt(12),
+  le(13);
+
+  /// The condition that holds where this one does not.
+  Condition get inverse => switch (this) {
+    eq => ne,
+    ne => eq,
+    ge => lt,
+    lt => ge,
+    gt => le,
+    le => gt,
+  };
+}
+
+int addRegisters(int d, int n, int m) => 0x8b000000 | m << 16 | n << 5 | d;
+
+/// `add` of an unsigned 12-bit [value], which may be shifted by 12.
+int addImmediate(int d, int n, int value, {bool shifted = false}) =>
+    0x91000000 | (shifted ? 1 << 22 : 0) | value << 10 | n << 5 | d;
+
+int subImmediate(int d, int n, int value, {bool shifted = false}) =>
+    0xd1000000 | (shifted ? 1 << 22 : 0) | value << 10 | n << 5 | d;
+
+int compareRegisters(int n, int m) => 0xeb000000 | m << 16 | n << 5 | zero;
+
+int compareImmediate(int n, int value) =>
+    0xf1000000 | value << 10 | n << 5 | zero;
+
+int select(int d, int n, int m, Condition condition) =>
+    0x9a800000 | m << 16 | condition.bits << 12 | n << 5 | d;
+
+/// One where [condition] holds, and otherwise zero.
+int setIf(int d, Condition condition) =>
+    0x9a800400 | zero << 16 | condition.inverse.bits << 12 | zero << 5 | d;
+
+int move(int d, int m) => 0xaa0003e0 | m << 16 | d;
+
+int moveWide(int d, int value, int shift) =>
+    0xd2800000 | shift ~/ 16 << 21 | value << 5 | d;
+
+int moveInverted(int d, int value, int shift) =>
+    0x92800000 | shift ~/ 16 << 21 | value << 5 | d;
+
+int moveKeep(int d, int value, int shift) =>
+    0xf2800000 | shift ~/ 16 << 21 | value << 5 | d;
+
+/// Loads the word at [n] plus eight times [index].
+int load(int t, int n, int index) => 0xf9400000 | index << 10 | n << 5 | t;
+
+int store(int t, int n, int index) => 0xf9000000 | index << 10 | n << 5 | t;
+
+/// `stp x29, x30, [sp, #-16]!`
+const pushFrame = 0xa9bf7bfd;
+
+/// `ldp x29, x30, [sp], #16`
+const popFrame = 0xa8c17bfd;
+
+const returnToLink = 0xd65f03c0;
+
+/// A branch, a call or a conditional branch to [distance] words ahead.
+int branch(int distance) => 0x14000000 | distance & 0x3ffffff;
+
+int call(int distance) => 0x94000000 | distance & 0x3ffffff;
+
+int branchIf(Condition condition, int distance) =>
+    0x54000000 | (distance & 0x7ffff) << 5 | condition.bits;
+
+/// `cbnz`, or `cbz` where not [ifNonzero].
+int branchIfZero(int t, int distance, {required bool ifNonzero}) =>
+    (ifNonzero ? 0xb5000000 : 0xb4000000) | (distance & 0x7ffff) << 5 | t;
+
+/// The instructions that make [value] in register [d].
+List<int> materialize(int d, int value) {
+  final parts = [
+    for (var shift = 0; shift < 64; shift += 16) value >> shift & 0xffff,
+  ];
+  final inverted =
+      parts.where((part) => part == 0xffff).length >
+      parts.where((part) => part == 0).length;
+  final skipped = inverted ? 0xffff : 0;
+  final words = <int>[];
+  for (final (i, part) in parts.indexed) {
+    if (part == skipped) continue;
+    words.add(switch (words.isEmpty) {
+      true when inverted => moveInverted(d, part ^ 0xffff, i * 16),
+      true => moveWide(d, part, i * 16),
+      false => moveKeep(d, part, i * 16),
+    });
+  }
+  return words.isEmpty
+      ? [inverted ? moveInverted(d, 0, 0) : moveWide(d, 0, 0)]
+      : words;
+}

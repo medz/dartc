@@ -1,0 +1,21 @@
+name: dartc_driver
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  analyzer: 14.7.0
+  dartc_aarch64:
+    path: ../dartc_aarch64
+  dartc_frontend:
+    path: ../dartc_frontend
+  dartc_ir:
+    path: ../dartc_ir
+  dartc_lowering:
+    path: ../dartc_lowering
+  dartc_object:
+    path: ../dartc_object
+  dartc_optimize:
+    path: ../dartc_optimize

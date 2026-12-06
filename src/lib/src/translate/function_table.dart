@@ -2,6 +2,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:dartc_compiler/hir.dart';
+import 'package:dartc_driver/dartc_driver.dart' as ssa;
 
 import 'builder.dart';
 import 'captures.dart';
@@ -108,9 +109,14 @@ final class FunctionTable(
     final declared = _declarations[element];
     final owner = element.enclosingElement;
     final (unit, node) = declared ?? _declarations[owner as InterfaceElement]!;
+    final function = _functions[(element, level)]!;
+    final leaf = element is TopLevelFunctionElement
+        ? _scope.leaves[ssa.declarationOf(element)]
+        : null;
+    if (leaf != null) return _forward(function, leaf);
     final builder = FunctionBuilder(
       unit,
-      _functions[(element, level)]!,
+      function,
       element.formalParameters,
       userBody: !element.library.isInSdk,
       ownLevel: level,
@@ -168,5 +174,13 @@ final class FunctionTable(
       }
     }
     builder.finish();
+  }
+
+  /// Makes [function] call the function compiled elsewhere as [symbol].
+  void _forward(HirFunction function, String symbol) {
+    final leaf = HirLeafFunction(symbol, function.parameters, function.result);
+    final entry = HirBlock(function.parameters);
+    entry.end(HirReturn(entry.add(HirCall(leaf, entry.parameters))));
+    function.define([entry]);
   }
 }

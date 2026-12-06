@@ -113,6 +113,7 @@ Future<(Map<String, Object?>, Uint8List?)> _run(
     checksAssertions: request['checksAssertions'] as bool,
     collectsAlways: request['collectsAlways'] as bool,
     namesFunctions: request['namesFunctions'] as bool,
+    experimentalSsa: request['experimentalSsa'] == true,
   );
   final sdk = sdkOf(options);
   final path = request['path'] as String;

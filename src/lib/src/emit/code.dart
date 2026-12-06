@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:dartc_driver/dartc_driver.dart' show Fragment;
 
 import 'package:dartc_compiler/lir.dart'
     show buildIdSymbol, handlerSymbol, placesSymbol, stackMapSymbol, textSymbol;
@@ -111,6 +112,40 @@ final class EmittedCode(
   final List<String> externals = .unmodifiable(externals);
   final Map<String, int> functions = .unmodifiable(functions);
   final List<Relocation> relocations = .unmodifiable(relocations);
+
+  /// This code followed by [fragments], whose calls become relocations. C
+  /// calls the functions of [exported] by their names.
+  EmittedCode including(
+    Iterable<Fragment> fragments,
+    Map<String, String> exported,
+  ) {
+    final text = BytesBuilder(copy: false)..add(this.text);
+    final functions = {...this.functions};
+    final relocations = [...this.relocations];
+    for (final fragment in fragments) {
+      final start = text.length;
+      functions[fragment.symbol] = start;
+      text.add(fragment.code);
+      for (final (:offset, :symbol) in fragment.calls) {
+        relocations.add(Relocation(start + offset, .call26, symbol));
+      }
+    }
+    return EmittedCode(
+      text.takeBytes(),
+      functions,
+      relocations,
+      externals: externals.where((name) => !functions.containsKey(name)),
+      data: constants,
+      tables: tables,
+      objects: objects,
+      stackMaps: stackMaps,
+      throwTargets: throwTargets,
+      exports: {...exports, ...exported},
+      architecture: architecture,
+      alignment: alignment,
+      includesBuildId: includesBuildId,
+    );
+  }
 
   /// 16 bytes that identify a program by its code and data.
   ///
