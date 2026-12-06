@@ -260,6 +260,7 @@ The exit code is 0 if the output was written, 1 if the program cannot be compile
 
 ## Documentation
 
+- [Compiler architecture](https://github.com/medz/dartc/blob/main/ARCHITECTURE.md).
 - [Compiler API](https://github.com/medz/dartc/blob/main/lib/compiler.dart): compile from Dart.
 - [Testing guide](https://github.com/medz/dartc/blob/main/test/README.md).
 - [SDK sources](https://github.com/medz/dartc/blob/main/src/sdk/README.md).
