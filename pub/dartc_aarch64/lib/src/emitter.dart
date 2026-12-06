@@ -15,11 +15,15 @@ typedef _Move = ({Location? from, int? bits, Location to});
 
 /// Emits [function] as the code of [symbol], which follows the AArch64
 /// procedure call standard. Calls are made to the symbols [symbolOf] gives.
+///
+/// Where [far], a conditional branch skips over a branch to its target, which
+/// reaches 128 MiB instead of 1 MiB.
 final class FunctionEmitter(
   final LirFunction function,
   final String symbol,
-  final String Function(Declaration) symbolOf,
-) {
+  final String Function(Declaration) symbolOf, {
+  final bool far = false,
+}) {
   late final _allocation = Allocation(function);
   late final _framed =
       _allocation.calls ||
@@ -27,12 +31,17 @@ final class FunctionEmitter(
       _allocation.slots > 0;
   late final _extra =
       (8 * (_allocation.saved.length + _allocation.slots) + 15) & -16;
+  late final _parameters = {
+    for (final block in function.blocks) block.id: block.parameters,
+  };
   final _words = <int>[];
   final _labels = <Object, int>{};
-  final _fixups = <(int, Object, int Function(int))>[];
+  final _fixups = <(int, Object, int, int Function(int))>[];
   final _calls = <CallSite>[];
 
-  Fragment emit() {
+  /// The code, or null where a conditional branch does not reach its target
+  /// and the function needs to be [far].
+  Fragment? emit() {
     final blocks = function.blocks;
     for (final (i, block) in blocks.indexed) {
       _labels[block.id] = _words.length;
@@ -42,8 +51,13 @@ final class FunctionEmitter(
       }
       _transfer(block.end, blocks.elementAtOrNull(i + 1)?.id);
     }
-    for (final (at, label, encode) in _fixups) {
-      _words[at] = encode(_labels[label]! - at);
+    for (final (at, label, bits, encode) in _fixups) {
+      final distance = _labels[label]! - at;
+      if (distance.bitLength >= bits) {
+        if (far) throw RangeError('A branch of $symbol reaches past 128 MiB.');
+        return null;
+      }
+      _words[at] = encode(distance);
     }
     final code = ByteData(_words.length * 4);
     for (final (i, word) in _words.indexed) {
@@ -197,9 +211,7 @@ final class FunctionEmitter(
   );
 
   List<_Move> _edgeMoves(Edge edge) {
-    final parameters = function.blocks
-        .firstWhere((block) => block.id == edge.block)
-        .parameters;
+    final parameters = _parameters[edge.block]!;
     return [
       for (final (i, argument) in edge.arguments.indexed)
         if (_allocation.locations[parameters[i]] case final to?)
@@ -226,12 +238,18 @@ final class FunctionEmitter(
         ? _condition(condition)
         : null;
     final tested = holds == null ? _read(condition, _left) : 0;
-    void jumpIf(bool expected, Object label) => _fixup(
-      label,
-      (distance) => holds == null
-          ? branchIfZero(tested, distance, ifNonzero: expected)
-          : branchIf(expected ? holds : holds.inverse, distance),
-    );
+    int branchOn(bool expected, int distance) => holds == null
+        ? branchIfZero(tested, distance, ifNonzero: expected)
+        : branchIf(expected ? holds : holds.inverse, distance);
+    void jumpIf(bool expected, Object label) {
+      if (far) {
+        _words.add(branchOn(!expected, 2));
+        _jump(label);
+      } else {
+        _fixup(label, 19, (distance) => branchOn(expected, distance));
+      }
+    }
+
     if (yesMoves.isEmpty && noMoves.isEmpty && yes.block == next) {
       jumpIf(false, no.block);
       return;
@@ -246,10 +264,11 @@ final class FunctionEmitter(
     if (yes.block != next) _jump(yes.block);
   }
 
-  void _jump(Object label) => _fixup(label, branch);
+  void _jump(Object label) => _fixup(label, 26, branch);
 
-  void _fixup(Object label, int Function(int) encode) {
-    _fixups.add((_words.length, label, encode));
+  /// Leaves a word for a branch to [label], whose distance is signed [bits].
+  void _fixup(Object label, int bits, int Function(int) encode) {
+    _fixups.add((_words.length, label, bits, encode));
     _words.add(0);
   }
 

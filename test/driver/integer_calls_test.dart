@@ -30,10 +30,13 @@ const _cases = [
 final _programs = {
   // The SSA compiler builds all of it.
   'integer_steps': [for (final (x, _, step) in _cases) '$x $step $step'],
-  // The existing compiler builds what writes a variable, and calls the rest.
+  // The existing compiler builds what writes a variable, converts 32-bit
+  // values and catches, and calls the rest.
   'integer_calls': [
-    for (final (_, _, step) in _cases) '$step $step',
+    for (final (_, _, step) in _cases) '$step $step $step',
     'calls=${_cases.length}',
+    // The sum 2147483648 does not fit 32 bits.
+    'narrow=-2147483648 2',
   ],
 };
 

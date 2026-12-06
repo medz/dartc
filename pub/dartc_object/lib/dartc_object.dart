@@ -21,7 +21,7 @@ Uint8List writeMachoObject(
   Map<String, String> exports,
 ) {
   final offsets = <String, int>{};
-  final text = BytesBuilder(copy: false);
+  final text = BytesBuilder();
   for (final fragment in fragments) {
     offsets[fragment.symbol] = text.length;
     text.add(fragment.code);
@@ -32,6 +32,9 @@ Uint8List writeMachoObject(
     for (final (:offset, :symbol) in fragment.calls) {
       final at = offsets[fragment.symbol]! + offset;
       final distance = (offsets[symbol]! - at) >> 2;
+      if (distance.bitLength >= 26) {
+        throw RangeError('A call of $symbol reaches past 128 MiB.');
+      }
       words.setUint32(at, 0x94000000 | distance & 0x3ffffff, .little);
     }
   }

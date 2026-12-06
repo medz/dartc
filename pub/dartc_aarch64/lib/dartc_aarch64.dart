@@ -20,4 +20,6 @@ Fragment compileFunction(
   LirFunction function,
   String symbol,
   String Function(Declaration) symbolOf,
-) => FunctionEmitter(function, symbol, symbolOf).emit();
+) =>
+    FunctionEmitter(function, symbol, symbolOf).emit() ??
+    FunctionEmitter(function, symbol, symbolOf, far: true).emit()!;

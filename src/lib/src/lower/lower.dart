@@ -236,8 +236,7 @@ List<LirExternal> _externals(
   return [
     for (final MapEntry(key: name, value: signature) in systemFunctions.entries)
       if (called.contains(name)) LirExternal(name, signature),
-    for (final leaf in leaves)
-      if (called.contains(leaf.name)) LirExternal(leaf.name, signatureOf(leaf)),
+    for (final leaf in leaves) LirExternal(leaf.name, signatureOf(leaf)),
     for (final name in machine.nativeFunctions)
       if (!called.contains(name)) LirExternal(name, LirSignature([])),
     if (machine.callsNative) LirExternal(callNativeSymbol, callNativeSignature),

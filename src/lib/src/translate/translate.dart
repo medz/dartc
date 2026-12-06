@@ -25,16 +25,18 @@ HirModule translateProgram(
 
 /// Translates everything that the functions which the program exports can
 /// reach, and writes a header of C for those. Calls of the functions in
-/// [leaves] go to their symbols. There is no module where every export is one
-/// of them.
+/// [leaves] go to their symbols, and C calls those in [leafExports] directly.
+/// There is no module where every export is one of those.
 ({HirModule? module, String header}) translateLibrary(
   SourceProgram program, {
   Target target = .macosArm64,
   bool checksAssertions = false,
   Map<ssa.Declaration, String> leaves = const {},
+  Set<ssa.Declaration> leafExports = const {},
 }) => ProgramTranslator(
   program,
   target,
   checksAssertions: checksAssertions,
   leaves: leaves,
+  leafExports: leafExports,
 ).translateLibrary();

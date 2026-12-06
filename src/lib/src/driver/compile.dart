@@ -108,6 +108,7 @@ Future<({Uint8List bytes, String header})> _ssaObject(
     target: options.target,
     checksAssertions: options.checksAssertions,
     leaves: plan.symbols,
+    leafExports: plan.exports.keys.toSet(),
   );
   if (module == null) {
     final fragments = await plan.compile(simplifies: simplifies);
