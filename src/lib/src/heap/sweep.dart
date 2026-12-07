@@ -68,11 +68,11 @@ int sweptBytes(int block) {
 }
 
 /// Keeps [block], where nothing was kept, for more cells until the next
-/// collection.
+/// collection, unless it is larger than [largestReused].
 void dropBlock(int block) {
-  final list = load64(block + blockBytesOffset) == sharedBlock
-      ? emptyOffset
-      : largeOffset;
+  final bytes = load64(block + blockBytesOffset);
+  if (bytes > largestReused) return unmapBlock(block, bytes);
+  final list = bytes == sharedBlock ? emptyOffset : largeOffset;
   store64(block + nextBlockOffset, load64(heap + list));
   store64(heap + list, block);
 }

@@ -227,6 +227,7 @@ int _reused() {
 /// It saves the system calls that map and give back memory for each one.
 // ponytail: a linear search, of the large blocks that one collection freed.
 int _reusedLarge(int bytes) {
+  if (bytes > largestReused) return mapBlock(bytes);
   var link = heap + largeOffset;
   while (load64(link) != 0) {
     final block = load64(link);

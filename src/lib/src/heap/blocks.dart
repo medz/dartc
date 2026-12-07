@@ -5,6 +5,10 @@ import 'machine.dart';
 
 const sharedBlock = 262144;
 
+/// The largest block of a large object that waits to be reused. Larger ones
+/// are given back, as new memory from the system needs no zeroing.
+const largestReused = 1048576;
+
 // A block: the next in its list, the size of its cells, its own size, what
 // multiplies the distance of a cell from the first to give its index, how
 // many cells it has and the bytes of those that were free when it was swept.
