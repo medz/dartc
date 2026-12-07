@@ -40,10 +40,13 @@ final class Allocation(final LirFunction function) {
   final comparisons = <int, SignedLessI64>{};
   final locations = <int, Location>{};
 
+  /// Calls whose result is returned directly from the same block.
+  final tailCalls = <int>{};
+
   /// The preserved registers that the function uses.
   final saved = <int>[];
   var slots = 0;
-  var calls = false;
+  bool get calls => _callPositions.isNotEmpty;
 
   final _uses = <int, int>{};
   final _start = <int, int>{}, _end = <int, int>{};
@@ -73,9 +76,12 @@ final class Allocation(final LirFunction function) {
   void _count() {
     void use(int value) => _uses[value] = uses(value) + 1;
     for (final block in function.blocks) {
+      if ((block.definitions.lastOrNull, block.end)
+          case ((final id, CallI64()), Return(:final value)) when id == value) {
+        tailCalls.add(id);
+      }
       for (final (_, operation) in block.definitions) {
         operandsOf(operation).forEach(use);
-        calls |= operation is CallI64;
       }
       switch (block.end) {
         case Return(:final value):
@@ -127,7 +133,9 @@ final class Allocation(final LirFunction function) {
       }
       for (final (id, operation) in block.definitions) {
         writes.add(id);
-        if (operation is CallI64) _callPositions.add(position);
+        if (operation is CallI64 && !tailCalls.contains(id)) {
+          _callPositions.add(position);
+        }
         if (!comparisons.containsKey(id)) {
           for (final value in operandsOf(operation).expand(_read)) {
             reads.add(value);

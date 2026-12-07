@@ -9,6 +9,8 @@ const sp = 31, zero = 31, frame = 29, link = 30;
 enum Condition(final int bits) {
   eq(0),
   ne(1),
+  mi(4),
+  pl(5),
   ge(10),
   lt(11),
   gt(12),
@@ -18,6 +20,8 @@ enum Condition(final int bits) {
   Condition get inverse => switch (this) {
     eq => ne,
     ne => eq,
+    mi => pl,
+    pl => mi,
     ge => lt,
     lt => ge,
     gt => le,
@@ -26,6 +30,9 @@ enum Condition(final int bits) {
 }
 
 int addRegisters(int d, int n, int m) => 0x8b000000 | m << 16 | n << 5 | d;
+
+/// Sets the S bit of a register or immediate ADD, recording NZCV.
+int settingAddFlags(int add) => add | 1 << 29;
 
 /// `add` of an unsigned 12-bit [value], which may be shifted by 12.
 int addImmediate(int d, int n, int value, {bool shifted = false}) =>
