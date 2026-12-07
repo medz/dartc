@@ -54,5 +54,5 @@ Map<String, Object?> _request(
   'collectsAlways': options.collectsAlways,
   'namesFunctions': options.namesFunctions,
   if (options.experimentalSsa) 'experimentalSsa': true,
-  if (options.workers case final count?) 'workers': count,
+  'workers': ?options.workers,
 };
