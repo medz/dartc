@@ -309,5 +309,7 @@ names in the fixture, not in the driver's ownership plan.
 [Native object tests](test/driver/integer_calls_test.dart)
 
 One new capability can replace code in several old modules. Delete that code
-in place once its last caller is gone. Retire `src/` when the compiler refactor
-is complete and the upstream standard-library copy has moved to `std/`. [Migration roadmap](https://github.com/medz/dartc/issues/244)
+in place once its last caller is gone. `test/code_rules_test.dart` records the
+files and lines of `src/`: wiring to `pub/` raises the record and deletion
+lowers it. Retire `src/` when the compiler refactor is complete and the
+upstream standard-library copy has moved to `std/`. [Migration roadmap](https://github.com/medz/dartc/issues/244)

@@ -21,6 +21,10 @@ const _longer = {
   'src/lib/src/translate/dispatch.dart _adapt': 98,
 };
 
+/// The Dart files and lines of the existing compiler in `src/`. Wiring to
+/// `pub/` raises them and deleting what `pub/` replaces lowers them.
+const _legacy = (files: 345, lines: 58975);
+
 /// The Dart files of this repository, without the official sources.
 List<String> _sources() {
   final listed = Process.runSync('git', [
@@ -88,6 +92,22 @@ void main() {
       }
     }
     expect(failures, isEmpty);
+  });
+
+  test('src/ has the files and lines recorded for it', () {
+    final legacy = [
+      for (final path in _sources())
+        if (path.startsWith('src/')) path,
+    ];
+    final lines = legacy.fold(
+      0,
+      (sum, path) => sum + File(path).readAsLinesSync().length,
+    );
+    expect(
+      (files: legacy.length, lines: lines),
+      _legacy,
+      reason: 'New capability goes into pub/. Record the new size in _legacy.',
+    );
   });
 
   test('files have at most 600 lines and functions at most 80', () {

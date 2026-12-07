@@ -26,12 +26,15 @@ const _cases = [
   (_min, -1, _max),
 ];
 
-/// Which bodies the new backend must emit, and what the C caller prints.
+/// Which bodies the new backend must emit, what the C caller prints, and the
+/// bytes of an object the new backend writes alone. A mixed object carries the
+/// existing compiler's runtime, so its bytes are not recorded.
 final _programs = {
   'integer_steps': (
     allowsLegacy: false,
     bodies: const {'identity', 'step', 'callStep'},
     output: [for (final (x, _, step) in _cases) '$x $step $step'],
+    bytes: (plain: 472, optimized: 464),
   ),
   'integer_calls': (
     allowsLegacy: true,
@@ -43,6 +46,7 @@ final _programs = {
       // The sum 2147483648 does not fit 32 bits.
       'narrow=-2147483648 2',
     ],
+    bytes: null,
   ),
 };
 
@@ -130,6 +134,12 @@ void main() {
               allowsLegacy: fixture.allowsLegacy,
             ),
           );
+          if (fixture.bytes case final bytes?) {
+            expect(
+              made.bytes.length,
+              optimized ? bytes.optimized : bytes.plain,
+            );
+          }
           File('${work.path}/$name.o').writeAsBytesSync(made.bytes);
           File('${work.path}/$name.h').writeAsStringSync(made.header);
           final built = host.compileC([
