@@ -11,12 +11,16 @@ dart run tool/expect.dart --update <files>    # writes what test programs do, as
 dart run tool/build.dart                      # dartc built by dartc, build/dartc; --release for every target
 ```
 
-`test/support/hosts.dart` tells which targets the tests run on. Each domain is `src/lib/src/<domain>` with its entry `src/lib/<domain>.dart`. The standard libraries are `src/sdk/std`, the official sources, patched by `src/sdk/native`.
+`test/support/hosts.dart` tells which targets the tests run on. The standard libraries are `src/sdk/std`, the official sources, patched by `src/sdk/native`.
+
+## Where code goes
+
+The compiler is being rebuilt as the packages in `pub/`, as `ARCHITECTURE.md` describes and issue #244 orders. New capability goes into `pub/`. `src/` is the existing compiler, built after the official VM and AOT compiler: it takes only the wiring that calls `pub/` through `dartc_driver` and deletions of what `pub/` replaces. `test/code_rules_test.dart` records how many files and lines `src/` has, so a change that grows it shows that in its diff.
 
 ## Rules
 
 - Ground a language requirement in a normative clause of the pinned specification or an adopted feature for the target version. Keep its conditions, including any freedom it gives implementations. For a public library guarantee, use its declaration and documentation comment in `src/sdk/std`, not notes there on how a platform implements it. For FFI, use the C ABI (`dart_api_dl.h`). The official documentation site, SDK examples, implementation notes and output from the official `dart` describe that implementation. Where the official `dart` differs from the specification, an issue decides and the test program tells why with `// official: …`.
-- The compiler in `src/` has no users outside this repository: its design may change freely, as long as the programs behave as the language says.
+- Design from the language, never from `src/`. How `src/` represents values, calls, errors and the runtime follows the official implementation and is no reference. Code in `pub/` pays only for what the language requires of the program it compiles.
 - Correctness never depends on optimization or on facts about the whole program's heap. Every stage ends for a stated reason, not by a budget or timeout. Later stages never ask earlier ones to start again.
 - What is not supported is refused with its position (`Not supported yet: …`). Never generate code that may be wrong.
 - No code for features that are not there yet.
@@ -25,6 +29,8 @@ dart run tool/build.dart                      # dartc built by dartc, build/dart
 ## Tests
 
 The programs in `test/programs/<area>` are the main tests; each runs compiled, optimized and not. Write the program, run `tool/expect.dart --update` on it and look at what the official `dart` did; only `// error` comments are written by hand. Other tests are for what users see besides the language: the command, the compiler API, libraries used from C, `dart:ffi`, `dart:io` and isolates, in `test/driver`. The compiler's insides have no tests of their own.
+
+A program passes whichever compiler builds it, so a passing program does not show that `pub/` built it. A test of an object built with `--experimental-ssa` names the functions `pub/` must build, and records the bytes of an object that `pub/` builds alone. A change to those bytes says why.
 
 ## Style
 

@@ -1,5 +1,33 @@
 inheritance: true
 
+reviews:
+  path_instructions:
+    - path: "src/**"
+      instructions: >-
+        src/ is the existing compiler, which the packages in pub/ replace.
+        Request changes when this pull request adds a capability here instead
+        of in pub/. Accept wiring that calls pub/ through dartc_driver and the
+        deletion of what pub/ replaces. When the recorded file or line count
+        of src/ in test/code_rules_test.dart rises, check that the added lines
+        are such wiring.
+    - path: "pub/**"
+      instructions: >-
+        Request changes when a design follows the official Dart VM or AOT
+        compiler, such as its object layout, integer boxing, stack checks,
+        embedding or runtime startup, without a clause of the pinned
+        specification in third_party/language that requires it. Check that
+        each cited specification link names the commit the submodule pins and
+        a line that says what is claimed. A library guarantee rests on its
+        declaration and documentation comment in src/sdk/std, never on the
+        documentation site. Code here never imports src/ or the
+        dartc_compiler package.
+    - path: "test/driver/**"
+      instructions: >-
+        When a recorded object size changes, check that the pull request
+        explains why and shows the bytes before and after. A test of an object
+        built with experimentalSsa names the functions pub/ must build; flag a
+        name removed from that set or allowsLegacy turned on without a reason.
+
 issue_enrichment:
   auto_enrich:
     enabled: true
