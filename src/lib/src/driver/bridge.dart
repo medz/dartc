@@ -114,6 +114,7 @@ Future<(Map<String, Object?>, Uint8List?)> _run(
     collectsAlways: request['collectsAlways'] as bool,
     namesFunctions: request['namesFunctions'] as bool,
     experimentalSsa: request['experimentalSsa'] == true,
+    workers: request['workers'] as int?,
   );
   final sdk = sdkOf(options);
   final path = request['path'] as String;

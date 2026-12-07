@@ -161,12 +161,20 @@ the packages in `pub/`. They own a function from source to machine code when
 it takes and returns `int`, uses only what MIR has so far and calls only such
 functions. Such a function never allocates, throws or reaches the isolate, so
 it follows the plain AAPCS64 convention and runs out of stack at the platform's
-guard page, which the specification lets end the isolate. One worker isolate
-builds MIR, simplifies it with `Optimization.simplifyMir`, lowers it to LIR,
-allocates registers and encodes the code. Where every export is owned, `pub/`
+guard page, which the specification lets end the isolate. The front-end isolate
+builds MIR from the resolved ASTs and follows the calls that survive library
+optimization. By default the host CPU count limits parallelism, and the
+amount of reachable MIR decides how many nonempty batches to start.
+`--workers N` (or `CompileOptions.workers`) explicitly requests up to N.
+The driver distributes reachable functions round-robin in declaration order
+so neighboring functions from one library can run on different workers.
+Each worker receives its MIR and symbol bindings,
+runs the optional local MIR passes, lowers to LIR, allocates registers and
+encodes its functions. The driver interleaves the returned batches in original
+declaration order. Where every export is owned, `pub/`
 writes the whole object. Otherwise the existing compiler builds the rest and
 calls owned functions by symbol, and their code joins its object. The C header
-still comes from the existing compiler. [C callers](test/driver/integer_calls_test.dart)
+still comes from the existing compiler. [C callers](test/driver/integer_calls_test.dart) · [Worker measurements](bench/compiler/README.md)
 
 An optimization example is `(f(), g()).$1`. If `f()` returns, `g()` runs.
 If either call throws, the exception propagates. If both return, the result is

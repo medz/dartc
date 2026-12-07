@@ -37,6 +37,11 @@ void main() {
       });
 
   refuses('no output', const [], startsWith('Usage: '));
+  refuses('no compiler workers', const [
+    '--workers=0',
+    '-o',
+    'x',
+  ], '--workers requires a positive integer.\n');
   refuses('a second source', const ['a.dart', '-o', 'x'], startsWith('Usage'));
   refuses('an unknown option', const [
     '--fast',
