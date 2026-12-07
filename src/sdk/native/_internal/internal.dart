@@ -1,4 +1,4 @@
-import 'dart:_heap/layout.dart' show outputBufferBytes;
+import 'dart:_heap/layout.dart' show Objects, outputBufferBytes;
 import 'dart:_heap/machine.dart'
     show addressOf, classNumber, outputBuffer, store8, write;
 import 'dart:_heap/objects.dart' as objects;
@@ -22,6 +22,36 @@ String allocateOneByteString(int length) =>
 @patch
 void writeIntoOneByteString(String string, int index, int codePoint) =>
     objects.storeUint8(string, index, codePoint);
+
+@Native<IntPtr Function(IntPtr, IntPtr, IntPtr)>(
+  symbol: 'memmove',
+  isLeaf: true,
+)
+external int _moveBytes(int target, int source, int length);
+
+/// Copies [length] bytes from the address [source] to [target], which may
+/// overlap.
+void moveMemory(int target, int source, int length) {
+  _moveBytes(target, source, length);
+}
+
+@patch
+void copyRangeFromUint8ListToOneByteString(
+  Uint8List from,
+  String to,
+  int fromStart,
+  int toStart,
+  int length,
+) {
+  if (length <= 0) return;
+  moveMemory(
+    addressOf(to) + Objects.elementsOffset + toStart,
+    objects.dataAddress(from) + fromStart,
+    length,
+  );
+  reachabilityFence(from);
+  reachabilityFence(to);
+}
 
 @patch
 String allocateTwoByteString(int length) =>
