@@ -1,4 +1,6 @@
-import 'dart:_heap/machine.dart' show isSame;
+import 'dart:_heap/layout.dart' show Objects;
+import 'dart:_heap/machine.dart' show addressOf, isSame;
+import 'dart:_internal' show moveMemory, reachabilityFence;
 import 'dart:_heap/objects.dart'
     show
         lengthOf,
@@ -251,6 +253,17 @@ class _StringBase {
 
   /// Copies [bytes] of this from the byte [from] into [to], from the byte [at].
   void _copyBytes(_StringBase to, int at, int from, int bytes) {
+    // Longer copies go to the C library, which moves wider words.
+    if (bytes >= 64) {
+      moveMemory(
+        addressOf(to) + Objects.elementsOffset + at,
+        addressOf(this) + Objects.elementsOffset + from,
+        bytes,
+      );
+      reachabilityFence(this);
+      reachabilityFence(to);
+      return;
+    }
     var i = 0;
     for (; i + 8 <= bytes; i += 8) {
       storeInt64(to, at + i, loadInt64(this, from + i));
