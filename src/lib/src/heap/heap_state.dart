@@ -5,6 +5,7 @@ int heap = 0;
 const outsideOffset = 56, queueOffset = 64, weakOffset = 56;
 const nativesOffset = 104, drainingOffset = 2392, sweepMaskOffset = 2400;
 
-// The blocks swept since the last collection, and the shared blocks where
-// nothing was kept, which wait for more cells.
-const blocksOffset = 0, emptyOffset = 2424;
+// The blocks swept since the last collection, the shared blocks where nothing
+// was kept, which wait for more cells, and the blocks of large objects that
+// nothing kept, which wait for large objects of as many pages.
+const blocksOffset = 0, emptyOffset = 2424, largeOffset = 3928;

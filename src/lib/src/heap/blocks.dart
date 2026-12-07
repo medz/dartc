@@ -61,4 +61,7 @@ int mapBlock(int bytes) {
 /// Gives back [block] of [bytes] bytes.
 void unmapBlock(int block, int bytes) => unmapMemory(block, _mapped(bytes));
 
+/// Whether blocks of [bytes] and of [other] bytes map as many pages.
+bool mapsAlike(int bytes, int other) => _mapped(bytes) == _mapped(other);
+
 int _mapped(int bytes) => (bytes + _page - 1) & -_page;
