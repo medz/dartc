@@ -7,6 +7,8 @@ const _write = (library: 'libSystem', name: 'write');
 const _writev = (library: 'libSystem', name: 'writev');
 const _copy = (library: 'libSystem', name: 'memcpy');
 const _errno = (library: 'libSystem', name: '__error');
+const _poll = (library: 'libSystem', name: 'poll');
+const _errc = (library: 'libSystem', name: 'errc');
 
 /// A short line fits in one contiguous write, even when it contains zeroes.
 /// Longer lines borrow the string bytes for a vectored write without copying.
@@ -51,44 +53,31 @@ LirFunction writeConsoleLine(int? maximum) {
     progress.edge([vectors, two, skipped]),
     retry.edge([vectors, two]),
   );
-  _drain(f, retry, progress, done, zero, one);
+  _drain(f, retry, progress, done, one);
   done.end = Return(zero);
   return f.finish();
 }
 
-/// Advances the iovecs past bytes already accepted. EINTR retries the same
-/// remaining bytes. Darwin's write and writev return -1 before setting errno.
+/// Advances the iovecs past bytes already accepted.
 void _drain(
   WordBuilder f,
   WordBlock retry,
   WordBlock progress,
   WordBlock done,
-  int zero,
   int one,
 ) {
-  final failed = f.block(), nonnegative = f.block(), advance = f.block(3);
+  final stalled = f.block(), advance = f.block(3);
   final consume = f.block(), next = f.block(), partial = f.block();
   final [vec, count] = retry.parameters;
   final bytes = retry.add(CallI64(_writev, [one, vec, count]));
   retry.end = Jump(progress.edge([vec, count, bytes]));
   final [head, n, completed] = progress.parameters;
   progress.end = Branch(
-    progress.add(SignedLessI64(completed, zero)),
-    failed.edge(),
-    nonnegative.edge(),
-  );
-  final error = failed.add(LoadWord(failed.add(CallI64(_errno, [])), .word32));
-  // Darwin EINTR is 4.
-  failed.end = Branch(
-    failed.add(IsZeroI64(failed.offset(error, -4))),
-    retry.edge([head, n]),
-    done.edge(),
-  );
-  nonnegative.end = Branch(
-    completed,
+    progress.add(SignedLessI64(completed, one)),
+    stalled.edge(),
     advance.edge([head, n, completed]),
-    done.edge(),
   );
+  _resumeWrite(f, stalled, completed, retry.edge([head, n]));
 
   final [current, remaining, written] = advance.parameters;
   final length = advance.add(LoadWord(advance.offset(current, 8), .word));
@@ -124,8 +113,8 @@ const _pipeBuffer = 512;
 LirFunction _boundedLine(int maximum) {
   final f = WordBuilder(consoleLine);
   final start = f.block(1), copy = f.block(2), append = f.block();
-  final send = f.block(2), incomplete = f.block(), failed = f.block();
-  final progress = f.block(), done = f.block();
+  final send = f.block(2), incomplete = f.block(), stalled = f.block();
+  final done = f.block();
   final text = start.parameters.single,
       length = start.add(LoadWord(text, .word));
   final first = start.offset(text, 8),
@@ -148,21 +137,48 @@ LirFunction _boundedLine(int maximum) {
   final remainder = send.add(SubI64(left, wrote));
   send.end = Branch(remainder, incomplete.edge(), done.edge());
   incomplete.end = Branch(
-    incomplete.add(SignedLessI64(wrote, zero)),
-    failed.edge(),
-    progress.edge(),
+    incomplete.add(SignedLessI64(wrote, one)),
+    stalled.edge(),
+    send.edge([incomplete.add(AddI64(at, wrote)), remainder]),
   );
-  final error = failed.add(LoadWord(failed.add(CallI64(_errno, [])), .word32));
-  failed.end = Branch(
-    failed.add(IsZeroI64(failed.offset(error, -4))),
-    send.edge([at, left]),
-    done.edge(),
-  );
-  progress.end = Branch(
-    wrote,
-    send.edge([progress.add(AddI64(at, wrote)), remainder]),
-    done.edge(),
-  );
+  _resumeWrite(f, stalled, wrote, send.edge([at, left]));
   done.end = Return(zero);
   return f.finish();
+}
+
+/// Resumes the same remaining bytes after an interruption or when stdout
+/// becomes writable. A permanent error terminates with a diagnostic.
+void _resumeWrite(WordBuilder f, WordBlock stalled, int written, Edge retry) {
+  const eintr = 4, eio = 5, eagain = 35, pollout = 4;
+  final readError = f.block(), check = f.block(), wait = f.block();
+  final fail = f.block(1);
+  stalled.end = Branch(
+    written,
+    readError.edge(),
+    fail.edge([stalled.number(eio)]),
+  );
+  final error = readError.add(
+    LoadWord(readError.add(CallI64(_errno, [])), .word32),
+  );
+  readError.end = Branch(readError.offset(error, -eintr), check.edge(), retry);
+  check.end = Branch(
+    check.offset(error, -eagain),
+    fail.edge([error]),
+    wait.edge(),
+  );
+
+  // Darwin pollfd holds a 32-bit fd, 16-bit events and 16-bit revents.
+  final fd = wait.add(StackSpace(8));
+  wait.add(StoreWord(fd, wait.number(1 | (pollout << 32)), .word));
+  final ready = wait.add(CallI64(_poll, [fd, wait.number(1), wait.number(-1)]));
+  wait.end = Branch(
+    wait.offset(wait.add(ZeroExtendI32(ready)), -1),
+    readError.edge(),
+    retry,
+  );
+  fail.end = Return(
+    fail.add(
+      CallI64(_errc, [fail.number(1), fail.parameters.single, fail.number(0)]),
+    ),
+  );
 }

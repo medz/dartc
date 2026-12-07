@@ -12,6 +12,15 @@ import 'package:test/test.dart';
 import '../support/compiler.dart';
 import '../support/hosts.dart';
 
+Future<ProcessResult> _withFullPipe(
+  String executable, [
+  List<String> args = const [],
+]) => Process.run('/usr/bin/python3', [
+  'test/support/full_stdout.py',
+  executable,
+  ...args,
+]);
+
 void main() {
   for (final host in Host.all.where((host) => host.target == .macosArm64)) {
     for (final simplifies in [false, true]) {
@@ -114,12 +123,16 @@ void main() => print(read());
             expect((run.code, run.output, run.errors), (0, output, ''));
           }
 
+          if (simplifies) {
+            final full = await _withFullPipe(out, ['one', 'two', 'three']);
+            expect((full.exitCode, full.stdout, full.stderr), (0, '2\n', ''));
+          }
           // Includes import stubs, as in the final stripped executable.
           final sizes = await Process.run('/usr/bin/size', ['-m', out]);
           expect(sizes.exitCode, 0, reason: '${sizes.stderr}');
           expect(
             sizes.stdout,
-            contains('Section __text: ${simplifies ? 504 : 768}\n'),
+            contains('Section __text: ${simplifies ? 604 : 884}\n'),
           );
           // The same library also exports identity and callStep to C.
           final disassembly = await Process.run('/usr/bin/otool', [
@@ -179,7 +192,7 @@ void main() => print(read());
         expect(names.stdout, isNot(contains('\ndart.')));
       },
     );
-    test('stdout preserves UTF-8 at either side of a 512-byte line', () async {
+    test('a nonblocking stdout preserves short and long UTF-8 lines', () async {
       final prefix = '树' * 170;
       final lines = ['${prefix}a', '${prefix}ab', '${prefix}abc', prefix * 144];
       final dir = writeSources({
@@ -195,11 +208,39 @@ void main() => print(read());
         ),
         out,
       );
-      final run = await host.run(out);
+      final run = await _withFullPipe(out);
       expect(
-        (run.code, run.output, run.errors),
+        (run.exitCode, run.stdout, run.stderr),
         (0, '${lines.join('\n')}\n', ''),
       );
+    });
+    test('a nullable callback setter receives each assigned value', () async {
+      final dir = writeSources({
+        'main.dart': r'''
+set hook(void Function(String)? callback) { print('$callback'); }
+void greet(String arg) {}
+void main() { hook = null; hook = greet; }
+''',
+        'direct.dart': """
+import 'main.dart' show greet;
+void main() { print(null); print(greet); }
+""",
+      });
+      Future<Run> run(String entry) async {
+        final out = '${dir.path}/$entry';
+        writeProgram(
+          await compileProgram(
+            '${dir.path}/$entry.dart',
+            CompileOptions(target: host.target, experimentalSsa: true),
+          ),
+          out,
+        );
+        return host.run(out);
+      }
+
+      final direct = await run('direct');
+      expect((direct.code, direct.errors), (0, ''));
+      expect(await run('main'), direct);
     });
     test(
       'the executable compiles the resolved Dart body of core.print',

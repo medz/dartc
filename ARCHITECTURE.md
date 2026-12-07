@@ -269,7 +269,9 @@ The standard-library body selects a callback or the default console sink.
 `dartc_runtime` supplies integer conversion and the nullable callback slot.
 When no reachable setter can change that slot, the optimizer can substitute its
 initial null value and eliminate the unused branch. The Darwin sink sends short
-lines with one `write` and borrows long strings for `writev`. When the callers
+lines with one `write` and borrows long strings for `writev`. If stdout would
+block, the sink waits for it to become writable and resumes at the first
+unwritten byte. When the callers
 establish a small upper bound on the UTF-8 length, only that many bytes plus
 the newline need stack storage. `dartc_linker` resolves local
 calls and `dartc_macos` writes and signs the executable from its native sections.

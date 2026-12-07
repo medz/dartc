@@ -4,7 +4,7 @@ The self-built CLI compiles the complete Dart program into a signed executable. 
 
 ## What the program retains
 
-The existing CLI loads the SDK and resolves the source with the analyzer. From the resolved AST onwards `pub/` compiles `main`, `step` and the pinned Dart body of `core.print`. A closed MIR use check establishes that the only observation of the argument list is its length. The Darwin entry can supply that count. The public `print` function interpolates the integer and selects its output callback. With no reachable callback setter, MIR can remove the unused arm. The optimized image imports `write` and `__error` from libSystem. The unoptimized image also imports `memcpy` and `writev` for the general output path. [Driver](../../pub/dartc_driver/lib/dartc_driver.dart) · [Darwin entry](../../pub/dartc_macos/lib/dartc_macos.dart) · [Console sink](../../pub/dartc_macos/lib/src/console.dart)
+The existing CLI loads the SDK and resolves the source with the analyzer. From the resolved AST onwards `pub/` compiles `main`, `step` and the pinned Dart body of `core.print`. A closed MIR use check establishes that the only observation of the argument list is its length. The Darwin entry can supply that count. The public `print` function interpolates the integer and selects its output callback. With no reachable callback setter, MIR can remove the unused arm. The optimized image imports `write`, `__error`, `poll` and `errc` from libSystem. On a full nonblocking stdout it waits for writability and resumes at the first unwritten byte. A permanent error reports the OS diagnostic and exits unsuccessfully. The unoptimized image also imports `memcpy` and `writev` for the general output path. [Driver](../../pub/dartc_driver/lib/dartc_driver.dart) · [Darwin entry](../../pub/dartc_macos/lib/dartc_macos.dart) · [Console sink](../../pub/dartc_macos/lib/src/console.dart)
 
 The linker resolves `main`'s call to `step` at `0x100000334` to the local definition at `0x10000034c`. The resulting ARM64 word is `0x94000006`. The following instruction calls the ordinary Dart `print` function. The optimized `step` is 12 bytes (`adds`, `csel`, `ret`), down from 20 bytes with MIR off. The two other C exports in `integer_steps.dart` are unreachable. Making entry into the old translator, lowering, emitter and Mach-O writer throw produced byte-identical executables to the self-built CLI. In a separate test, changing only the resolved SDK body to install a Dart callback changed the output to `changed\n2\n`. [Linker](../../pub/dartc_linker/lib/dartc_linker.dart) · [Native tests](../../test/driver/linked_step_test.dart)
 
@@ -15,16 +15,16 @@ Apple M3 Max, macOS 27.2.1. Each column uses the same source, target, signing id
 | File bytes | #246 | Parent | `pub/` MIR off | `pub/` MIR on |
 | --- | ---: | ---: | ---: | ---: |
 | Mach-O header and load commands | 1,088 | 1,088 | 776 | 776 |
-| Instructions, excluding import stubs | 65,976 | 67,580 | 720 | 480 |
-| Import stubs | 120 | 132 | 48 | 24 |
+| Instructions, excluding import stubs | 65,976 | 67,580 | 812 | 556 |
+| Import stubs | 120 | 132 | 72 | 48 |
 | Constant tables and read-only objects | 27,572 | 27,540 | 0 | 0 |
-| Import slots | 80 | 88 | 32 | 16 |
-| dyld chained fixups | 240 | 256 | 136 | 112 |
+| Import slots | 80 | 88 | 48 | 32 |
+| dyld chained fixups | 240 | 256 | 152 | 128 |
 | Code signature | 349 | 381 | 221 | 221 |
-| Alignment and page padding | 3,468 | 18,260 | 31,200 | 31,472 |
-| **Whole executable** | **98,893** | **115,325** | **33,133** | **33,101** |
+| Alignment and page padding | 3,468 | 18,260 | 31,068 | 31,356 |
+| **Whole executable** | **98,893** | **115,325** | **33,149** | **33,117** |
 
-The optimized file is 32.33 KiB. Its `__TEXT` and `__DATA_CONST` each occupy one 16 KiB file page, followed by `__LINKEDIT`. Removing the old startup, heap and dispatch tables saves 82,224 B against the parent. The equivalent Apple Clang `-O2` build with chained fixups is 33,432 B with 60 B of application instructions and a 12 B import stub. C delegates decimal formatting to `printf`. Using the same deployment target with Clang's default binding layout gives 49,928 B. [C source](linked_step.c)
+The optimized file is 32.34 KiB. Handling stdout backpressure and permanent errors added 100 B of text including two import stubs, and 16 B to the complete optimized file. Its `__TEXT` and `__DATA_CONST` each occupy one 16 KiB file page, followed by `__LINKEDIT`. Removing the old startup, heap and dispatch tables saves 82,208 B against the parent. The equivalent Apple Clang `-O2` build with chained fixups is 33,432 B with 60 B of application instructions and a 12 B import stub. C delegates decimal formatting to `printf`. Using the same deployment target with Clang's default binding layout gives 49,928 B. [C source](linked_step.c)
 
 ## Execution and compiler cost
 
@@ -32,16 +32,16 @@ Each row uses 40 interleaved rounds. A/B is the median of each paired elapsed-ti
 
 | Workload | Before | MIR on | Paired A/B | A/A | Peak RSS before → after |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Original, zero args | 2.190 ms | 2.129 ms | −2.3% | 5.5% | 1.72 → 1.58 MiB |
-| Original, three args | 2.203 ms | 2.186 ms | +0.2% | 7.2% | 1.77 → 1.58 MiB |
-| 8,192 integer lines, 17 args | 9.081 ms | 8.866 ms | −2.1% | 1.6% | 2.06 → 1.58 MiB |
-| 512 UTF-8 lines, 1,034 bytes each before LF | 3.454 ms | 2.644 ms | −22.3% | 3.9% | 1.77 → 1.58 MiB |
+| Original, zero args | 2.163 ms | 2.104 ms | −3.1% | 7.0% | 1.72 → 1.58 MiB |
+| Original, three args | 2.207 ms | 2.125 ms | −4.9% | 5.7% | 1.77 → 1.58 MiB |
+| 8,192 integer lines, 17 args | 9.132 ms | 8.995 ms | −1.0% | 2.7% | 2.06 → 1.58 MiB |
+| 512 UTF-8 lines, 1,034 bytes each before LF | 3.448 ms | 2.673 ms | −22.5% | 4.0% | 1.77 → 1.58 MiB |
 
-Single-line startup differences fall within the repeat noise. In the integer stream, the new executable was faster in 32 of 40 pairs. A separate profile of the same source at greater depth recorded 647 of 662 samples in `write`. The long-line control repeats `树🌲abc` 103 times and appends ` END` per line. The output service can send the existing UTF-8 view and newline with one `writev` without copying the long string. [Integer stream](linked_step_stream.dart)
+Both single-line startup and the integer stream fall within the repeat noise. The long-line workload improved in all 40 pairs. A separate profile of the same source at greater depth recorded 634 of 851 samples in `write`. The long-line control repeats `树🌲abc` 103 times and appends ` END` per line. The output service can send the existing UTF-8 view and newline with one `writev` without copying the long string. [Integer stream](linked_step_stream.dart)
 
-Compiling the original program through the standalone CLI took a median 782 ms and 220.8 MiB peak RSS before print integration, versus 422 ms and 171.4 MiB afterwards (nine paired rounds). A single self-build of the entire compiler on the parent took 52.5 s and produced 15,448,950 B. The updated compiler took 54.6 s and produced 15,563,862 B.
+Compiling the original program through the standalone CLI took a median 768 ms and 220.8 MiB peak RSS before print integration, versus 414 ms and 171.4 MiB afterwards (nine paired rounds). A single self-build of the entire compiler on the parent took 52.5 s and produced 15,448,950 B. The updated compiler took 52.9 s and produced 15,563,862 B.
 
-The `pub/` measurement starts after the application and the required `dart:core` ASTs are resolved. It includes MIR construction through the final signed bytes. Twelve fresh Dart SDK AOT processes per mode produced identical files to the CLI. Median generation took **1.15 ms with MIR off** and **1.33 ms with MIR on**. Observed process RSS during generation peaked at 163.92 / 164.67 MiB, including the resident analyzer. Growth over phase entry was 80 / 352 KiB. The sampler uses a new OS high-water mark when available and samples the short interval otherwise. Leaving the core AST load inside the timer measured about 91 ms in either mode. [Sampling method](../compiler/measure_workers.py)
+The `pub/` measurement starts after the application and the required `dart:core` ASTs are resolved. It includes MIR construction through the final signed bytes. Twelve fresh Dart SDK AOT processes per mode produced identical files to the CLI. Median generation took **1.14 ms with MIR off** and **1.37 ms with MIR on**. Observed process RSS during generation peaked at 167.09 / 167.42 MiB, including the resident analyzer. Growth over phase entry was 64 / 336 KiB. The sampler uses a new OS high-water mark when available and samples the short interval otherwise. An earlier control that included lazy core AST loading measured about 91 ms in either mode. [Sampling method](../compiler/measure_workers.py)
 
 ## Reproduce
 

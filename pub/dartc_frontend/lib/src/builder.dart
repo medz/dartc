@@ -316,12 +316,16 @@ final class _Builder(
     return join.parameters.single;
   }
 
-  int _assign(SetterElement setter, Expression expression) {
-    final formal = _valueType(setter.formalParameters.single.type);
-    final kind = _kind(expression);
-    if (formal == null || kind == null || !_accepts(formal, kind)) {
+  _Value _argumentKind(FormalParameterElement parameter, Expression argument) {
+    final formal = _valueType(parameter.type), actual = _kind(argument);
+    if (formal == null || actual == null || !_accepts(formal, actual)) {
       throw const _OutsideSlice();
     }
+    return formal == _Value.object ? actual : formal;
+  }
+
+  int _assign(SetterElement setter, Expression expression) {
+    final kind = _argumentKind(setter.formalParameters.single, expression);
     final val = _expression(expression);
     _define(StaticCall(request(setter, [kind]), [val]));
     return val;
@@ -331,13 +335,8 @@ final class _Builder(
     final arguments = <int>[], types = <_Value>[];
     for (final (i, argument) in list.arguments.indexed) {
       if (argument is! Expression) throw const _OutsideSlice();
-      final actual = _kind(argument),
-          formal = _valueType(target.formalParameters[i].type);
-      if (formal == null || actual == null || !_accepts(formal, actual)) {
-        throw const _OutsideSlice();
-      }
+      types.add(_argumentKind(target.formalParameters[i], argument));
       arguments.add(_expression(argument));
-      types.add(formal == _Value.object ? actual : formal);
     }
     return _define(StaticCall(request(target, types), arguments));
   }
