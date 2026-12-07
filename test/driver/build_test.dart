@@ -21,12 +21,12 @@ void _build(String output, {String? compiler}) {
 }
 
 void main() {
-  test('only what finds the package uses isolates', () {
+  test('only the checkout SDK loader resolves a package URI', () {
     final using = [
       for (final file in Directory('src/lib').listSync(recursive: true))
         if (file is File &&
             file.path.endsWith('.dart') &&
-            file.readAsStringSync().contains("import 'dart:isolate'"))
+            file.readAsStringSync().contains('Isolate.resolvePackageUri('))
           file.path,
     ];
     expect(using, ['src/lib/src/driver/packaged.dart']);

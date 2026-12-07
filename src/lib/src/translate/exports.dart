@@ -5,6 +5,7 @@ import 'package:analyzer/dart/element/type.dart';
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/source.dart';
+import 'package:dartc_driver/dartc_driver.dart' as ssa;
 
 import 'builder.dart';
 import 'conversions.dart';
@@ -75,13 +76,15 @@ Export? _exportOf(SourceUnit unit, FunctionDeclaration node) {
 /// Makes what does the work of exported functions.
 final class ExportTable(final ProgramScope _scope) {
   final _functions = <String, HirFunction>{};
+  final _exported = <String>{};
 
   /// What does their work, by their names.
   Map<String, HirFunction> get functions => _functions;
 
   NativeScope get _natives => _scope.natives;
 
-  /// Adds [export].
+  /// Checks [export] and adds what does its work, unless the function is
+  /// compiled elsewhere and C calls it as it is.
   void add(Export export) {
     final (:name, :element, :native, :unit, :node) = export;
     Never reject(String what) => throw unit.unsupported(node, what);
@@ -105,7 +108,8 @@ final class ExportTable(final ProgramScope _scope) {
       reject('exporting a result of type ${element.returnType}');
     }
     if (!_isName(name)) reject("exporting what is called '$name'");
-    if (_functions.containsKey(name)) reject("exporting '$name' twice");
+    if (!_exported.add(name)) reject("exporting '$name' twice");
+    if (_scope.leafExports.contains(ssa.declarationOf(element))) return;
     _functions[name] = _make(export, signature);
   }
 

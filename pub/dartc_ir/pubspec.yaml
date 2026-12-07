@@ -1,0 +1,6 @@
+name: dartc_ir
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0

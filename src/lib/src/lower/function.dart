@@ -367,7 +367,7 @@ final class FunctionLowering(
         );
       case HirCall(:final target, :final arguments):
         return Call(
-          symbols[target]!,
+          target is HirLeafFunction ? target.name : symbols[target]!,
           signatureOf(target),
           arguments.map(_value),
         );

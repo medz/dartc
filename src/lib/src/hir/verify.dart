@@ -345,7 +345,7 @@ final class _FunctionVerifier(
           HirCompare():
         _checkOperator(instruction);
       case HirCall(:final target, :final arguments):
-        if (!functions.contains(target)) {
+        if (target is! HirLeafFunction && !functions.contains(target)) {
           _fail('unlisted callee ${target.name}');
         }
         _checkTypes(target.parameters, arguments, 'call to ${target.name}');

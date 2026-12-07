@@ -22,6 +22,9 @@ final class const CompileOptions({
   /// Whether executables and shared libraries name their functions for tools
   /// like profilers.
   final bool namesFunctions = false,
+
+  /// Enables the experimental integer SSA path for macOS ARM64 object files.
+  final bool experimentalSsa = false,
 });
 
 /// What this machine runs, if it is supported.

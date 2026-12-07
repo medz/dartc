@@ -156,6 +156,18 @@ An AArch64 backend can then select a branch or a conditional select. Exercise
 both branches, zero and the target's integer bounds through an ordinary Dart
 caller with MIR optimization enabled and disabled. [First native compilation slice](https://github.com/medz/dartc/issues/247)
 
+For macOS ARM64 object files, `--experimental-ssa` enables this path through
+the packages in `pub/`. They own a function from source to machine code when
+it takes and returns `int`, uses only what MIR has so far and calls only such
+functions. Such a function never allocates, throws or reaches the isolate, so
+it follows the plain AAPCS64 convention and runs out of stack at the platform's
+guard page, which the specification lets end the isolate. One worker isolate
+builds MIR, simplifies it with `Optimization.simplifyMir`, lowers it to LIR,
+allocates registers and encodes the code. Where every export is owned, `pub/`
+writes the whole object. Otherwise the existing compiler builds the rest and
+calls owned functions by symbol, and their code joins its object. The C header
+still comes from the existing compiler. [C callers](test/driver/integer_calls_test.dart)
+
 An optimization example is `(f(), g()).$1`. If `f()` returns, `g()` runs.
 If either call throws, the exception propagates. If both return, the result is
 the value from `f()`. Keeping record construction and projection in MIR lets

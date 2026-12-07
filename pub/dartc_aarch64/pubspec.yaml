@@ -1,0 +1,12 @@
+name: dartc_aarch64
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  dartc_ir:
+    path: ../dartc_ir
+  dartc_object:
+    path: ../dartc_object
