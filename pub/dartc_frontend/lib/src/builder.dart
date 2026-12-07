@@ -180,15 +180,23 @@ final class _Builder(
       _binary(node),
     ConditionalExpression() when _int(node.staticType) => _conditional(node),
     MethodInvocation(
-      realTarget: null || SimpleIdentifier(element: PrefixElement()),
+      :final realTarget,
       typeArguments: null,
       methodName: SimpleIdentifier(
         element: final TopLevelFunctionElement target,
       ),
     )
-        when _signature(target, executable) =>
+        when _directReceiver(realTarget) && _signature(target, executable) =>
       _call(target, node.argumentList),
     _ => executable ? _libraryExpression(node) : throw const _OutsideSlice(),
+  };
+
+  // A deferred prefix needs a load check before argument evaluation.
+  bool _directReceiver(Expression? receiver) => switch (receiver) {
+    null => true,
+    SimpleIdentifier(element: PrefixElement(:final fragments)) =>
+      !fragments.any((f) => f.isDeferred),
+    _ => false,
   };
 
   int _negatedLiteral(IntegerLiteral literal) {

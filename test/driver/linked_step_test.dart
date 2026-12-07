@@ -16,6 +16,39 @@ void main() {
   for (final host in Host.all.where((host) => host.target == .macosArm64)) {
     for (final simplifies in [false, true]) {
       test(
+        'an unloaded prefix fails before its arguments, MIR $simplifies',
+        () async {
+          final dir = writeSources({
+            'deferred.dart': 'int value(int n) => n;',
+            'main.dart': '''
+import 'deferred.dart' deferred as later;
+int argument() { print(7); return 37; }
+int read() => later.value(argument());
+void main() => print(read());
+''',
+          });
+          final out = '${dir.path}/program';
+          final errors = StringBuffer();
+          final status = await runCommand(
+            [
+              '${dir.path}/main.dart',
+              '--target=macos-arm64',
+              '--experimental-ssa',
+              if (!simplifies) '--no-simplify-mir',
+              '-o',
+              out,
+            ],
+            output: StringBuffer(),
+            errors: errors,
+            sdk: packagedSdkFor,
+          );
+          expect(status, 0, reason: '$errors');
+          final run = await host.run(out);
+          expect(run.code, isPositive);
+          expect(run.output, isEmpty);
+        },
+      );
+      test(
         'a closed argument-list program links without legacy code, MIR $simplifies',
         () async {
           final out = '${writeSources({}).path}/program';

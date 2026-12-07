@@ -1,6 +1,6 @@
 # Linking `print(step(args.length, -1))` on macOS ARM64
 
-The self-built CLI compiles the complete Dart program into a signed executable. With MIR optimization off and on, it prints `-1\n` with no arguments and `2\n` with three. All four executions return 0 with empty stderr. The language specifies the argument to `main`. The public library specifies string conversion, the final line feed and native stdout. [Program](../../test/driver/linked_step.dart) · [Language entry point](../../third_party/language/specification/dartLangSpec.tex#L20974-L20979) · [Public `print` declaration](../../src/sdk/std/lib/core/print.dart)
+The self-built CLI compiles the complete Dart program into a signed executable. With MIR optimization off and on, it prints `-1\n` with no arguments and `2\n` with three. All four executions return 0 with empty stderr. The language specifies the argument to `main`. The public library specifies string conversion, the final line feed and native stdout. [Program](../../test/driver/linked_step.dart) · [Language entry point](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L20974-L20979) · [Public `print` declaration](../../src/sdk/std/lib/core/print.dart)
 
 ## What the program retains
 
