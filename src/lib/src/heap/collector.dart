@@ -44,7 +44,7 @@ const _bits = 112, _next = 568, _word = 1024;
 const _ready = 1480, _given = 1936;
 const _majorKept = 2408, _forceMajor = 2416, _wordEnd = 2432;
 const _unused = 2888, _unusedEnd = 3344, _saves = 3800;
-const _stateBytes = 3936;
+const _stateBytes = 3944;
 
 const _stressBlock = 16384;
 const _smallestLimit = 4194304;
@@ -231,8 +231,10 @@ int _reusedLarge(int bytes) {
   var link = heap + largeOffset;
   while (load64(link) != 0) {
     final block = load64(link);
-    if (mapsAlike(load64(block + blockBytesOffset), bytes)) {
+    final kept = load64(block + blockBytesOffset);
+    if (mapsAlike(kept, bytes)) {
       store64(link, load64(block + nextBlockOffset));
+      store64(heap + roomOffset, load64(heap + roomOffset) + kept);
       zeroMemory(block + reciprocalOffset, bytes - reciprocalOffset);
       return block;
     }
@@ -245,6 +247,8 @@ int _reusedLarge(int bytes) {
 void _releaseEmpty() {
   _release(emptyOffset);
   _release(largeOffset);
+  // Blocks take more than the bytes of their objects, which the limit counts.
+  store64(heap + roomOffset, load64(heap + _limit) * 2);
 }
 
 /// Gives back the blocks of the list at [list] in the state.
