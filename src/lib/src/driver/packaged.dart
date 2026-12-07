@@ -58,10 +58,12 @@ Future<({Uint8List bytes, String header})> compileLibrary(
   LibraryKind kind, {
   required String name,
   CompileOptions options = const CompileOptions(),
+  SsaObjectContract? ssaContract,
 }) async => buildLibrary(
   path,
   kind,
   await packagedSdkFor(options),
   name: name,
   options: options,
+  ssaContract: ssaContract,
 );

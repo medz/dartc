@@ -301,6 +301,13 @@ compilation path. For the first native slice, run an ordinary call between
 migrated code and code built by the existing compiler,
 then link the object into its native host. [First native slice](https://github.com/medz/dartc/issues/247)
 
+An object migration test names the Dart bodies the new worker must emit.
+The normal library driver checks their fragments, not just the selected mode.
+A pure object rejects legacy machine-code generation. A mixed object may
+keep a legacy C adapter even when its Dart body is new. Keep the expected
+names in the fixture, not in the driver's ownership plan.
+[Native object tests](test/driver/integer_calls_test.dart)
+
 One new capability can replace code in several old modules. Delete that code
 in place once its last caller is gone. Retire `src/` when the compiler refactor
 is complete and the upstream standard-library copy has moved to `std/`. [Migration roadmap](https://github.com/medz/dartc/issues/244)
