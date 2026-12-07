@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'bytes.dart';
+import 'package:dartc_object/bytes.dart';
 
 /// What the last segment has for loaders and linkers, one after the other.
 final class LinkTables(

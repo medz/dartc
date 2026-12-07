@@ -3,16 +3,27 @@ import 'dart:typed_data';
 import 'package:dartc_compiler/emit.dart';
 
 import 'bytes.dart';
-import 'code_signature.dart';
+
+import 'package:dartc_driver/dartc_driver.dart'
+    show
+        Bind,
+        Rebase,
+        FixedSegment,
+        Fixup,
+        fixupTable,
+        LinkTables,
+        MachoKind,
+        MachoExecutable,
+        MachoLibrary,
+        commandsEnd,
+        writeMachoImage,
+        encodeSymbols;
+
 import 'exports.dart';
-import 'fixups.dart';
 import 'imports.dart';
 import 'layout.dart';
-import 'link_tables.dart';
-import 'macho_commands.dart';
 import 'pack.dart';
 import 'relocate.dart';
-import 'symbols.dart';
 
 const _base = 0x100000000;
 
@@ -186,42 +197,23 @@ Uint8List _link(
   );
   final base = kind is MachoExecutable ? _base : 0;
   final links = _linkTables(contents, code, base, namesFunctions);
-  final signatureOffset = layout.linkOffset + align16(links.bytes.length);
-  final signatureBytes = codeSignatureSize(signatureOffset, identifier);
-  final out = ByteWriter(.little);
-  writeCommands(
-    out,
-    kind,
-    layout,
-    links,
+  return writeMachoImage(
+    kind: kind,
+    layout: layout,
+    links: links,
     base: base,
     entryOffset: switch (kind) {
       MachoExecutable(:final entry) =>
         symbols[entry] ?? (throw ImageError('No entry function $entry.')),
       MachoLibrary() => 0,
     },
-    signatureOffset: signatureOffset,
-    signatureBytes: signatureBytes,
-    // What the program tells as its build ID, so that it and tools agree.
     uuid: code.buildId,
-  );
-  final file = Uint8List(signatureOffset + signatureBytes)
-    ..setAll(0, out.finish())
-    ..setAll(layout.textOffset, contents.text)
-    ..setAll(layout.stubsOffset, stubs)
-    ..setAll(layout.constantsOffset, constants)
-    ..setAll(layout.linkOffset, links.bytes);
-  for (final segment in contents.fixed) {
-    file.setAll(segment.offset, segment.bytes);
-  }
-  final signature = codeSignature(
-    Uint8List.sublistView(file, 0, signatureOffset),
     identifier: identifier,
-    textBytes: layout.dataConstOffset,
-    isMain: kind is MachoExecutable,
+    text: contents.text,
+    stubs: stubs,
+    constants: constants,
+    segments: contents.fixed,
   );
-  file.setAll(signatureOffset, signature);
-  return file;
 }
 
 /// The tables that the dynamic linker and other tools read: what is exported,

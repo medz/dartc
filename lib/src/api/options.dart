@@ -23,10 +23,10 @@ final class const CompileOptions({
   /// like profilers.
   final bool namesFunctions = false,
 
-  /// Enables the experimental integer SSA path for macOS ARM64 object files.
+  /// Enables the SSA compiler for macOS ARM64 object files and executables.
   final bool experimentalSsa = false,
 
-  /// Maximum compiler workers for an SSA object. By default the driver
+  /// Maximum compiler workers for an SSA build. By default the driver
   /// chooses batches for the available work up to the host CPU count.
   final int? workers,
 });

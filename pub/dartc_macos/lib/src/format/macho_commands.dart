@@ -1,6 +1,7 @@
 import 'dart:convert';
 
-import 'bytes.dart';
+import 'package:dartc_object/bytes.dart';
+
 import 'layout.dart';
 import 'link_tables.dart';
 

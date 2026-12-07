@@ -156,10 +156,10 @@ An AArch64 backend can then select a branch or a conditional select. Exercise
 both branches, zero and the target's integer bounds through an ordinary Dart
 caller with MIR optimization enabled and disabled. [First native compilation slice](https://github.com/medz/dartc/issues/247)
 
-For macOS ARM64 object files, `--experimental-ssa` enables this path through
-the packages in `pub/`. They own a function from source to machine code when
-it takes and returns `int`, uses only what MIR has so far and calls only such
-functions. Such a function never allocates, throws or reaches the isolate, so
+For macOS ARM64 objects and executables, `--experimental-ssa` enables this
+path through the packages in `pub/`. A mixed program can call a function
+they own when it takes and returns `int`, uses only what MIR has so far and
+calls only such functions. Such a function never allocates, throws or reaches the isolate, so
 it follows the plain AAPCS64 convention and runs out of stack at the platform's
 guard page, which the specification lets end the isolate. The front-end isolate
 builds MIR from the resolved ASTs and follows the calls that survive library
@@ -248,6 +248,36 @@ For an executable or shared library, `dartc_linker` consumes the same in-memory
 objects directly. An AArch64 call to a locally bound function can be resolved
 once both addresses are known. For a dynamic import, the platform writer emits
 the information its loader needs to bind the call. [First linked executable](https://github.com/medz/dartc/issues/279)
+
+For an executable the driver starts from the resolved `main`. When it owns
+every reachable body, it can compile a synchronous `void` entry, ordinary
+helpers and argument-list length reads across calls. A use check on MIR must
+establish that the list is unused or observed only by its length throughout
+that closed group. `dartc_macos` adapts the native process argument count
+when needed. `dartc_linker` binds internal branches and the Mach-O writer
+places and signs the finished text.
+
+In `print(step(args.length, -1))`, an ordinary resolved call reaches the pinned
+Dart body of `dart:core.print(Object?)`. The front end builds a body for the
+argument representation supplied by the caller, including when a user function
+forwards an `Object?`. Its interpolation converts an integer into a counted UTF-8
+view in the caller's frame. This representation is available to calls that
+borrow the view for their duration. The native slice accepts integer and
+synchronous void returns; escaping string results need a different lifetime.
+
+The standard-library body selects a callback or the default console sink.
+`dartc_runtime` supplies integer conversion and the nullable callback slot.
+When no reachable setter can change that slot, the optimizer can substitute its
+initial null value and eliminate the unused branch. The Darwin sink sends short
+lines with one `write` and borrows long strings for `writev`. If stdout would
+block, the sink waits for it to become writable and resumes at the first
+unwritten byte. When the callers
+establish a small upper bound on the UTF-8 length, only that many bytes plus
+the newline need stack storage. `dartc_linker` resolves local
+calls and `dartc_macos` writes and signs the executable from its native sections.
+Neither the unrelated C exports nor the existing compiler's startup and heap
+are reachable. [Public library declaration](src/sdk/std/lib/core/print.dart) ·
+[Native runs and image sizes](bench/native/linked_step.md)
 
 For the Dart function exported as `math_add`, the front end resolves the
 `@Export<Int64 Function(Int64, Int64)>` annotation from `package:dartc/interop.dart`.

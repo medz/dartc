@@ -6,7 +6,9 @@ import 'bytes.dart';
 import 'layout.dart';
 import 'pack.dart';
 import 'relocate.dart';
-import 'symbols.dart';
+
+import 'package:dartc_driver/dartc_driver.dart'
+    show MachoSymbol, symbolBytes, encodeSymbols;
 
 // Kinds of relocations.
 const _unsigned = 0,

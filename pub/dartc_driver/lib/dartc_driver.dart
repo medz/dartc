@@ -3,17 +3,27 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:analyzer/dart/ast/ast.dart' show CompilationUnit;
+import 'package:analyzer/dart/element/element.dart'
+    show LibraryElement, TopLevelFunctionElement;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_frontend/dartc_frontend.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_lowering/dartc_lowering.dart';
+import 'package:dartc_macos/dartc_macos.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
+import 'package:dartc_runtime/dartc_runtime.dart';
 
+export 'package:dartc_aarch64/dartc_aarch64.dart'
+    show arm64Stubs, arm64StubBytes;
+export 'package:dartc_object/bytes.dart' show ByteWriter;
+export 'package:dartc_macos/format.dart';
 export 'package:dartc_frontend/dartc_frontend.dart' show declarationOf;
 export 'package:dartc_ir/ssa.dart' show Declaration;
-export 'package:dartc_object/dartc_object.dart' show CallSite, Fragment;
+export 'package:dartc_linker/dartc_linker.dart' show linkArm64Text;
+export 'package:dartc_object/dartc_object.dart'
+    show CallSite, Fragment, TextSection;
 
 // Lowering adds at most one selection per block parameter.
 final _maxMirValues = maxValues ~/ 2;
@@ -21,11 +31,16 @@ final _maxMirValues = maxValues ~/ 2;
 // Minimum original MIR values per automatic worker, measured in bench/compiler.
 const _valuesPerWorker = 128;
 
-/// The functions this compiler can build from the resolved libraries of one
-/// macOS ARM64 object. Their bodies call only other supported bodies and need
-/// no runtime. The front-end isolate builds their MIR.
-final class ObjectPlan(Iterable<CompilationUnit> units) {
+/// The closed groups of native functions the front-end isolate can build from
+/// the resolved libraries. Mixed callers can enter through the integer ABI.
+final class ObjectPlan(
+  Iterable<CompilationUnit> units, {
+  TopLevelFunctionElement? entry,
+  Iterable<CompilationUnit> Function(LibraryElement)? sdkUnits,
+}) {
   final _functions = <Declaration, MirFunction>{};
+  final _literals = <String, String>{};
+  ({Declaration root, bool needsCount})? _command;
 
   /// The symbol of each function, by which code compiled elsewhere calls it.
   final symbols = <Declaration, String>{};
@@ -34,36 +49,144 @@ final class ObjectPlan(Iterable<CompilationUnit> units) {
   final exports = <Declaration, String>{};
 
   this {
-    final (:functions, :exports) = buildLibraryMir(units);
-    _functions.addAll({
-      for (final function in functions)
-        if (function.parameters.length <= maxParameters &&
-            function.valueLimit <= _maxMirValues)
-          function.declaration: function,
-    });
-    // Each round leaves out a function, or ends.
-    for (var count = -1; count != _functions.length;) {
-      count = _functions.length;
-      _functions.removeWhere(
-        (_, function) =>
-            function.callees.any((c) => !_functions.containsKey(c)),
-      );
+    final mir = buildLibraryMir(
+      units,
+      entry: entry,
+      sdkUnits: sdkUnits,
+      services: entry == null ? const {} : libraryServices,
+    );
+    var needsCount = false;
+    for (final body in mir.functions) {
+      if (body.parameters.length > maxParameters ||
+          body.valueLimit > _maxMirValues) {
+        continue;
+      }
+      if (entry != null) {
+        final use = listUse(body, mir.listParameters);
+        if (use == .other) continue;
+        if (body.declaration == mir.command) needsCount = use == .length;
+      }
+      _functions[body.declaration] = body;
+    }
+    _closeCalls();
+    if (mir.command case final root? when _functions.containsKey(root)) {
+      _command = (root: root, needsCount: needsCount);
+    } else if (entry != null) {
+      // Mixed callers use the existing object representation.
+      _functions.removeWhere((key, _) => !mir.integerAbi.contains(key));
+      _closeCalls(allowServices: false);
+    }
+    for (final body in _functions.values) {
+      for (final block in body.blocks) {
+        for (final (_, op) in block.definitions) {
+          if (op is StringLiteral) {
+            _literals.putIfAbsent(
+              op.text,
+              () => 'dartc.string.${_literals.length}',
+            );
+          }
+        }
+      }
     }
     for (final (i, declaration) in _functions.keys.indexed) {
       symbols[declaration] = 'ssa.$i.${declaration.name}';
-      if (exports[declaration] case final name?) {
-        this.exports[declaration] = name;
+      if (mir.exports[declaration] case final name?) {
+        exports[declaration] = name;
       }
     }
   }
 
-  /// Compiles the functions that the exports and [roots] reach, using at most
-  /// [workers] isolates. By default, MIR size and the host CPU count determine
-  /// the batch count. [onBatch] observes a worker's finished fragments.
+  void _closeCalls({bool allowServices = true}) {
+    // Each round leaves out a function, or ends.
+    for (var count = -1; count != _functions.length;) {
+      count = _functions.length;
+      _functions.removeWhere(
+        (_, body) => body.callees.any(
+          (c) =>
+              !_functions.containsKey(c) &&
+              (!allowServices || !libraryServices.contains(c)),
+        ),
+      );
+    }
+  }
+
+  /// An executable whose reachable Dart bodies can all be compiled here.
+  Future<Uint8List?> command({
+    required String identifier,
+    required bool namesFunctions,
+    required bool simplifies,
+    int? workers,
+  }) async {
+    final command = _command;
+    if (command == null) return null;
+    final (:root, :needsCount) = command;
+    final reached = _references([root]);
+    final lineBytes = simplifies && reached.contains(consoleLine)
+        ? maxUtf8Argument(
+            reached.map((d) => _functions[d]).nonNulls,
+            consoleLine,
+            0,
+          )
+        : null;
+    final functions = await _compile(
+      [root],
+      constantResults: simplifies ? constantServiceResults(reached) : const {},
+      simplifies: simplifies,
+      workers: workers,
+    );
+    return linkCommand(
+      functions,
+      root,
+      (declaration) => symbols[declaration] ?? serviceSymbol(declaration),
+      needsCount: needsCount,
+      lineBytes: lineBytes,
+      identifier: identifier,
+      namesFunctions: namesFunctions,
+      literals: _literals,
+    );
+  }
+
+  Set<Declaration> _references(Iterable<Declaration> roots) {
+    final visited = <Declaration>{}, pending = roots.toList();
+    while (pending.isNotEmpty) {
+      final next = pending.removeLast();
+      if (visited.add(next)) {
+        pending.addAll(_functions[next]?.callees ?? const []);
+      }
+    }
+    return visited;
+  }
+
+  /// Declarations referenced by symbols in a separately compiled caller.
+  Iterable<Declaration> referencedBy(Iterable<String> names) {
+    final needed = names.toSet();
+    return [
+      for (final MapEntry(:key, :value) in symbols.entries)
+        if (needed.contains(value)) key,
+    ];
+  }
+
+  /// Compiles the functions that [roots] and any requested exports reach, using
+  /// at most [workers] isolates. By default, MIR size and the host CPU count
+  /// determine the batch count. [onBatch] observes a worker's finished fragments.
   /// The returned fragments follow the order of the declarations.
   Future<List<Fragment>> compile({
     Iterable<Declaration> roots = const [],
+    bool includeExports = true,
     required bool simplifies,
+    int? workers,
+    void Function(String?, List<Fragment>)? onBatch,
+  }) => _compile(
+    [if (includeExports) ...exports.keys, ...roots],
+    simplifies: simplifies,
+    workers: workers,
+    onBatch: onBatch,
+  );
+
+  Future<List<Fragment>> _compile(
+    List<Declaration> pending, {
+    required bool simplifies,
+    Map<Declaration, MirOp> constantResults = const {},
     int? workers,
     void Function(String?, List<Fragment>)? onBatch,
   }) async {
@@ -72,16 +195,16 @@ final class ObjectPlan(Iterable<CompilationUnit> units) {
     }
     final leaves = simplifies ? LeafInliner(_functions) : null;
     final reached = <Declaration, MirFunction>{};
-    final pending = [...exports.keys, ...roots];
     var values = 0;
     while (pending.isNotEmpty) {
       final declaration = pending.removeLast();
       if (reached.containsKey(declaration)) continue;
       final body = _functions[declaration]!;
       values += body.valueLimit;
-      final next = leaves?.inline(body, maxValues: _maxMirValues) ?? body;
+      final next = (leaves?.inline(body, maxValues: _maxMirValues) ?? body)
+          .foldCalls(constantResults);
       reached[declaration] = next;
-      pending.addAll(next.callees);
+      pending.addAll(next.callees.where(_functions.containsKey));
     }
     final ordered = [
       for (final declaration in _functions.keys) ?reached[declaration],
@@ -101,9 +224,9 @@ final class ObjectPlan(Iterable<CompilationUnit> units) {
               for (final body in bodies)
                 body.declaration: symbols[body.declaration]!,
               for (final body in bodies)
-                for (final callee in body.callees) callee: symbols[callee]!,
+                for (final callee in body.callees) callee: ?symbols[callee],
             };
-      final batch = _Batch(bodies, names, simplifies);
+      final batch = _Batch(bodies, names, _literals, simplifies);
       final (worker, fragments) = await Isolate.run(
         batch.compileMacosArm64,
         debugName: 'dartc-worker-${index + 1}',
@@ -131,16 +254,23 @@ final class ObjectPlan(Iterable<CompilationUnit> units) {
 final class _Batch(
   final List<MirFunction> bodies,
   final Map<Declaration, String> symbols,
+  final Map<String, String> literals,
   final bool simplifies,
 ) {
+  String symbol(Declaration declaration) =>
+      symbols[declaration] ?? serviceSymbol(declaration);
+
   (String?, List<Fragment>) compileMacosArm64() => (
     Isolate.current.debugName,
     [
       for (final body in bodies)
         compileFunction(
-          (simplifies ? body.optimize() : body).lower(),
+          (simplifies ? body.optimize() : body).lower(
+            literal: (s) => literals[s]!,
+            symbol: symbol,
+          ),
           symbols[body.declaration]!,
-          (callee) => symbols[callee]!,
+          symbol,
         ),
     ],
   );

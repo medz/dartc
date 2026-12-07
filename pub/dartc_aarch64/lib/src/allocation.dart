@@ -21,9 +21,18 @@ const preserved = [19, 20, 21, 22, 23, 24, 25, 26, 27];
 
 /// The operands of [operation], in order.
 List<int> operandsOf(WordOp operation) => switch (operation) {
-  ConstI64() => const [],
+  ConstI64() || StackSpace() || DataAddress() => const [],
+  CopyI64(:final value) ||
+  ZeroExtendI32(:final value) ||
+  IsZeroI64(:final value) => [value],
   AddI64(:final left, :final right) ||
+  SubI64(:final left, :final right) ||
+  UnsignedDivideI64(:final left, :final right) ||
   SignedLessI64(:final left, :final right) => [left, right],
+  SubProductI64(:final from, :final left, :final right) => [from, left, right],
+  LoadWord(:final address) => [address],
+  StoreWord(:final address, :final value) => [address, value],
+  CallAddress(:final address, :final arguments) => [address, ...arguments],
   SelectI64(:final condition, :final ifTrue, :final ifFalse) => [
     condition,
     ifTrue,
@@ -46,6 +55,8 @@ final class Allocation(final LirFunction function) {
   /// The preserved registers that the function uses.
   final saved = <int>[];
   var slots = 0;
+  final buffers = <int, int>{};
+  var bufferBytes = 0;
   bool get calls => _callPositions.isNotEmpty;
 
   final _uses = <int, int>{};
@@ -56,6 +67,16 @@ final class Allocation(final LirFunction function) {
 
   this {
     _count();
+    for (final block in function.blocks) {
+      for (final (id, op) in block.definitions) {
+        if (op is StackSpace && uses(id) != 0) {
+          buffers[id] = bufferBytes;
+          bufferBytes += (op.bytes + 7) & -8;
+        }
+      }
+    }
+    // A callee can read storage borrowed from this frame until it returns.
+    if (buffers.isNotEmpty) tailCalls.clear();
     _live();
     _hint();
     _scan();
@@ -133,7 +154,8 @@ final class Allocation(final LirFunction function) {
       }
       for (final (id, operation) in block.definitions) {
         writes.add(id);
-        if (operation is CallI64 && !tailCalls.contains(id)) {
+        if ((operation is CallI64 || operation is CallAddress) &&
+            !tailCalls.contains(id)) {
           _callPositions.add(position);
         }
         if (!comparisons.containsKey(id)) {

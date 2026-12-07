@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'bytes.dart';
+import 'package:dartc_object/bytes.dart';
 
 /// A symbol of a file: its name, the number of the section it is in, or 0 if it
 /// is in none, and its address.

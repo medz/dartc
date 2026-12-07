@@ -1,64 +1,15 @@
 """Measure the macOS ARM64 compiler on the same resolved Dart input."""
 
 import argparse
-import ctypes
 import hashlib
 import json
 import os
-import select
 import statistics
 import subprocess
 import tempfile
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
-
-
-class Usage(ctypes.Structure):
-    # Darwin's rusage_info_v0 in sys/resource.h. Memory fields are bytes.
-    _fields_ = [("uuid", ctypes.c_ubyte * 16)] + [
-        (name, ctypes.c_uint64) for name in (
-            "user_time", "system_time", "idle_wakeups", "interrupt_wakeups",
-            "pageins", "wired_size", "resident_size", "phys_footprint",
-            "start_abstime", "exit_abstime",
-        )
-    ]
-
-
-def sample(binary, sdk, copies, workers, output, read_usage):
-    args = [binary, sdk, str(copies), str(workers), output]
-    with subprocess.Popen(args, cwd=REPO, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          text=True) as child:
-        if child.stdout.readline().strip() != "ready":
-            raise RuntimeError("The compiler did not finish resolving the ASTs")
-        usage = Usage()
-        peak = samples = 0
-        child.stdin.write("run\n")
-        child.stdin.flush()
-        while True:
-            if read_usage(child.pid, 0, ctypes.byref(usage)) != 0:
-                raise OSError(ctypes.get_errno(), "proc_pid_rusage")
-            peak = max(peak, usage.resident_size)
-            samples += 1
-            if select.select([child.stdout], [], [], 0.00025)[0]:
-                break
-        row = json.loads(child.stdout.readline())
-        child.stdin.write("done\n")
-        child.stdin.flush()
-        if child.wait() != 0:
-            raise RuntimeError("Object generation failed")
-    # A new OS high-water mark was necessarily reached inside this interval.
-    exact = row["endPeak"] > row["previousPeak"]
-    row.update(workers=workers, copies=copies, samples=samples, exactPeak=exact,
-               peakRss=row["endPeak"] if exact else max(peak, row["startRss"], row["endRss"]))
-    row["sha256"] = hashlib.sha256(output.read_bytes()).hexdigest()
-    return row
-
-
-def quantity(value, units):
-    for scale, suffix in reversed(units):
-        if abs(value) >= scale or scale == units[0][0]:
-            return f"{value / scale:.3g} {suffix}"
+from phase import REPO, quantity, sample_phase
 
 
 def report(copies, rounds):
@@ -93,7 +44,6 @@ def main():
         parser.error("copies and rounds must be positive")
     sdk = args.sdk.resolve()
     settings = list(dict.fromkeys([1, 2, 4, 8, os.cpu_count() or 1, "auto"])) + [1]
-    read_usage = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True).proc_pid_rusage
     samples = []
     with tempfile.TemporaryDirectory() as directory:
         binary, output = (Path(directory) / name for name in ("workers", "workers.o"))
@@ -111,7 +61,9 @@ def main():
                 for pos in range(len(settings)):
                     slot = (n + direction * pos) % len(settings)
                     workers = settings[slot]
-                    result = sample(binary, sdk, copies, workers, output, read_usage)
+                    result = sample_phase([binary, sdk, str(copies), str(workers), output])
+                    result.update(workers=workers, copies=copies,
+                                  sha256=hashlib.sha256(output.read_bytes()).hexdigest())
                     reference = reference or result["sha256"]
                     if result["sha256"] != reference:
                         raise RuntimeError(f"Different object with {workers} workers")

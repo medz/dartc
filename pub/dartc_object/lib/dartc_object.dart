@@ -4,13 +4,61 @@ import 'dart:typed_data';
 /// A `b` or `bl` at an offset in a fragment, awaiting the address of a function.
 typedef CallSite = ({int offset, String symbol});
 
+/// An ADRP and its following ADD that take the address of a symbol.
+typedef AddressSite = ({int offset, String symbol});
+
 /// The machine code of one function, with calls of others by their symbols.
 final class Fragment(
   final String symbol,
   final Uint8List code,
-  Iterable<CallSite> calls,
-) {
+  Iterable<CallSite> calls, [
+  final List<AddressSite> addresses = const [],
+]) {
   final List<CallSite> calls = .unmodifiable(calls);
+}
+
+/// A native text section before its final image address is known. Symbol and
+/// branch offsets are in bytes from the beginning of the section.
+final class TextSection(
+  final Uint8List bytes,
+  final Map<String, int> symbols,
+  final List<CallSite> calls, [
+  final List<AddressSite> addresses = const [],
+]) {
+  /// Lays out [fragments] after this section, keeping every branch symbolic.
+  TextSection followedBy(Iterable<Fragment> fragments) {
+    final text = BytesBuilder(copy: false)..add(bytes);
+    final definitions = {...symbols},
+        branches = [...calls],
+        refs = [...addresses];
+    for (final fragment in fragments) {
+      if (definitions.containsKey(fragment.symbol)) {
+        throw StateError('Duplicate text symbol ${fragment.symbol}.');
+      }
+      final at = text.length;
+      definitions[fragment.symbol] = at;
+      text.add(fragment.code);
+      for (final (:offset, :symbol) in fragment.calls) {
+        branches.add((offset: at + offset, symbol: symbol));
+      }
+      for (final (:offset, :symbol) in fragment.addresses) {
+        refs.add((offset: at + offset, symbol: symbol));
+      }
+    }
+    return TextSection(text.toBytes(), definitions, branches, refs);
+  }
+}
+
+/// Writes the signed word displacement of an AArch64 B or BL instruction.
+void bindArm64Branch(ByteData words, int at, int target, String symbol) {
+  final distance = target - at;
+  if (distance & 3 != 0 || (distance >> 2).bitLength >= 26) {
+    throw RangeError(
+      'Cannot encode an ARM64 branch to $symbol at byte displacement $distance.',
+    );
+  }
+  final opcode = words.getUint32(at, .little) & 0xfc000000;
+  words.setUint32(at, opcode | (distance >> 2) & 0x3ffffff, .little);
 }
 
 /// A relocatable macOS ARM64 object with [fragments] in order. [exports]
@@ -31,12 +79,7 @@ Uint8List writeMachoObject(
   for (final fragment in fragments) {
     for (final (:offset, :symbol) in fragment.calls) {
       final at = offsets[fragment.symbol]! + offset;
-      final distance = (offsets[symbol]! - at) >> 2;
-      if (distance.bitLength >= 26) {
-        throw RangeError('A call of $symbol reaches past 128 MiB.');
-      }
-      final opcode = words.getUint32(at, .little) & 0xfc000000;
-      words.setUint32(at, opcode | distance & 0x3ffffff, .little);
+      bindArm64Branch(words, at, offsets[symbol]!, symbol);
     }
   }
   final names = exports.keys.toList()..sort();

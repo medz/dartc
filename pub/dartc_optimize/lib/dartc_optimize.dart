@@ -4,6 +4,37 @@ import 'package:dartc_ir/ssa.dart';
 part 'src/leaf_calls.dart';
 
 extension MirOptimization on MirFunction {
+  /// Substitutes effect-free constant results known for this closed program.
+  /// Argument definitions stay in order. A known test visits only its live arm.
+  MirFunction foldCalls(Map<Declaration, MirOp> results) {
+    if (results.isEmpty || !callees.any(results.containsKey)) return this;
+    final constants = <int, MirOp>{};
+    final folded = <BasicBlock<MirOp>>[];
+    for (final b in blocks) {
+      final defs = <(int, MirOp)>[];
+      for (final (v, op) in b.definitions) {
+        final replacement = switch (op) {
+          StaticCall(:final target) => results[target] ?? op,
+          IsNull(:final value) when constants[value] is NullLiteral =>
+            IntLiteral(1),
+          _ => op,
+        };
+        if (replacement is NullLiteral || replacement is IntLiteral) {
+          constants[v] = replacement;
+        }
+        defs.add((v, replacement));
+      }
+      var end = b.end;
+      if (end case Branch(:final condition, :final yes, :final no)) {
+        if (constants[condition] case IntLiteral(:final value)) {
+          end = Jump(value == 0 ? no : yes);
+        }
+      }
+      folded.add(BasicBlock(b.id, b.parameters, defs, end));
+    }
+    return MirFunction(declaration, _reachable(folded));
+  }
+
   /// This function with empty arms of conditionals bypassed, preserving the
   /// values sent to joins.
   MirFunction optimize() {
@@ -32,23 +63,16 @@ extension MirOptimization on MirFunction {
         end,
       );
     }
-    final live = <int>{};
-    final pending = [blocks.first.id];
-    while (pending.isNotEmpty) {
-      final id = pending.removeLast();
-      if (!live.add(id)) continue;
-      switch (forwarded[id]!.end) {
-        case Branch(:final yes, :final no):
-          pending.addAll([yes.block, no.block]);
-        case Jump(:final edge):
-          pending.add(edge.block);
-        case Return():
-          break;
-      }
-    }
-    return MirFunction(declaration, [
-      for (final block in forwarded.values)
-        if (live.contains(block.id)) block,
-    ]);
+    return MirFunction(declaration, _reachable(forwarded.values));
   }
+}
+
+Iterable<BasicBlock<MirOp>> _reachable(Iterable<BasicBlock<MirOp>> blocks) {
+  final byId = {for (final b in blocks) b.id: b};
+  final live = <int>{}, pending = [blocks.first.id];
+  while (pending.isNotEmpty) {
+    final id = pending.removeLast();
+    if (live.add(id)) pending.addAll(byId[id]!.end.edges.map((e) => e.block));
+  }
+  return blocks.where((b) => live.contains(b.id));
 }

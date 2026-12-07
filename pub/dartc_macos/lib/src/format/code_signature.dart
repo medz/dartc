@@ -3,7 +3,8 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
-import 'bytes.dart';
+import 'package:dartc_object/bytes.dart';
+
 import 'layout.dart';
 
 const _hashBytes = 32;

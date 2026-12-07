@@ -1,0 +1,343 @@
+part of '../dartc_frontend.dart';
+
+final class _Block(final int id, final List<int> parameters) {
+  final definitions = <(int, MirOp)>[];
+  late Transfer end;
+}
+
+final class _Builder(
+  final ExecutableElement element,
+  final bool executable,
+  final Declaration Function(ExecutableElement, List<_Value>) request,
+) {
+  bool get _void => element.returnType is VoidType;
+  final _locals = <Element, int>{};
+  final _kinds = <Element, _Value>{};
+  final _blocks = <_Block>[];
+  late _Block _current;
+  var _nextValue = 0;
+
+  _Block _block([int parameters = 0]) {
+    final block = _Block(_blocks.length, [
+      for (var i = 0; i < parameters; i++) _nextValue++,
+    ]);
+    _blocks.add(block);
+    return block;
+  }
+
+  MirFunction build(
+    FunctionBody body,
+    Declaration declaration,
+    List<_Value> types,
+  ) {
+    final parameters = element.formalParameters;
+    _current = _block(parameters.length);
+    for (final (i, parameter) in parameters.indexed) {
+      _locals[parameter] = _current.parameters[i];
+      _kinds[parameter] = types[i];
+    }
+    switch (body) {
+      case ExpressionFunctionBody(:final expression):
+        if (_void) {
+          _expression(expression);
+          _finishVoid();
+        } else {
+          _return(expression);
+        }
+      case BlockFunctionBody(:final block):
+        if (!_statement(block)) {
+          if (!_void) throw const _OutsideSlice();
+          _finishVoid();
+        }
+      default:
+        throw const _OutsideSlice();
+    }
+    return MirFunction(declaration, [
+      for (final block in _blocks)
+        BasicBlock(block.id, block.parameters, block.definitions, block.end),
+    ]);
+  }
+
+  void _return(Expression expression) {
+    if (!_int(expression.staticType)) throw const _OutsideSlice();
+    final value = _expression(expression);
+    _current.end = Return(value);
+  }
+
+  void _finishVoid() => _current.end = Return(_define(NullLiteral()));
+
+  /// Whether every path through [statement] returned.
+  bool _statement(Statement statement) {
+    switch (statement) {
+      case Block(:final statements):
+        return statements.any(_statement);
+      case VariableDeclarationStatement(:final variables)
+          when !variables.isLate:
+        for (final variable in variables.variables) {
+          final element = variable.declaredFragment!.element;
+          final init = variable.initializer;
+          final type = _valueType(element.type);
+          if (init == null || type == null) throw const _OutsideSlice();
+          final kind = _kind(init);
+          if (kind == null || !_accepts(type, kind)) {
+            throw const _OutsideSlice();
+          }
+          _locals[element] = _expression(init);
+          _kinds[element] = kind;
+        }
+        return false;
+      case ReturnStatement(expression: final value?):
+        if (_void) throw const _OutsideSlice();
+        _return(value);
+        return true;
+      case ReturnStatement() when _void:
+        _finishVoid();
+        return true;
+      case ExpressionStatement(:final expression) when executable:
+        _expression(expression);
+        return false;
+      case IfStatement(
+        caseClause: null,
+        :final expression,
+        :final thenStatement,
+        :final elseStatement,
+      ):
+        return _if(expression, thenStatement, elseStatement);
+      default:
+        throw const _OutsideSlice();
+    }
+  }
+
+  bool _if(Expression condition, Statement then, Statement? otherwise) {
+    final test = _condition(condition);
+    final yes = _block(), no = _block();
+    _current.end = Branch(test, Edge(yes.id), Edge(no.id));
+    _current = yes;
+    final yesReturns = _statement(then), yesExit = _current;
+    _current = no;
+    final noReturns = otherwise != null && _statement(otherwise);
+    if (yesReturns) return noReturns;
+    if (noReturns) {
+      _current = yesExit;
+    } else {
+      final join = _block();
+      yesExit.end = Jump(Edge(join.id));
+      _current.end = Jump(Edge(join.id));
+      _current = join;
+    }
+    return false;
+  }
+
+  int _define(MirOp operation) {
+    final id = _nextValue++;
+    _current.definitions.add((id, operation));
+    return id;
+  }
+
+  int _condition(Expression node) {
+    if (_valueType(node.staticType) != .boolean) throw const _OutsideSlice();
+    return _expression(node);
+  }
+
+  _Value? _kind(Expression node) => switch (node) {
+    SimpleIdentifier(:final element) when _kinds.containsKey(element) =>
+      _kinds[element],
+    ParenthesizedExpression(:final expression) => _kind(expression),
+    _ => _valueType(node.staticType),
+  };
+
+  bool _accepts(_Value formal, _Value actual) =>
+      formal == actual ||
+      formal == _Value.object &&
+          {
+            _Value.integer,
+            _Value.string,
+            _Value.boolean,
+            _Value.nullValue,
+          }.contains(actual) ||
+      formal == _Value.callback && actual == _Value.nullValue;
+
+  int _expression(Expression node) => switch (node) {
+    PrefixedIdentifier(:final prefix, :final identifier)
+        when _listLength(prefix, identifier) =>
+      _define(ListLength(_expression(prefix))),
+    PropertyAccess(target: final target?, :final propertyName)
+        when _listLength(target, propertyName) =>
+      _define(ListLength(_expression(target))),
+    SimpleIdentifier(:final element) when _locals.containsKey(element) =>
+      _locals[element]!,
+    IntegerLiteral(value: final value?) when _int(node.staticType) => _define(
+      IntLiteral(value),
+    ),
+    PrefixExpression(:final operator, operand: final IntegerLiteral literal)
+        when operator.lexeme == '-' && _int(node.staticType) =>
+      _negatedLiteral(literal),
+    ParenthesizedExpression(:final expression) => _expression(expression),
+    BinaryExpression(:final leftOperand, :final rightOperand)
+        when _int(leftOperand.staticType) &&
+            _int(rightOperand.staticType) &&
+            node.element?.library.isDartCore == true =>
+      _binary(node),
+    ConditionalExpression() when _int(node.staticType) => _conditional(node),
+    MethodInvocation(
+      :final realTarget,
+      typeArguments: null,
+      methodName: SimpleIdentifier(
+        element: final TopLevelFunctionElement target,
+      ),
+    )
+        when _directReceiver(realTarget) && _signature(target, executable) =>
+      _call(target, node.argumentList),
+    _ => executable ? _libraryExpression(node) : throw const _OutsideSlice(),
+  };
+
+  // A deferred prefix needs a load check before argument evaluation.
+  bool _directReceiver(Expression? receiver) => switch (receiver) {
+    null => true,
+    SimpleIdentifier(element: PrefixElement(:final fragments)) =>
+      !fragments.any((f) => f.isDeferred),
+    _ => false,
+  };
+
+  int _negatedLiteral(IntegerLiteral literal) {
+    if (literal.value case final magnitude?) {
+      return _define(IntLiteral(-magnitude));
+    }
+    // The signed spelling can fit even when its positive magnitude cannot.
+    final digits = literal.literal.lexeme.replaceAll('_', '');
+    final signed = int.tryParse('-$digits');
+    if (signed == null) throw const _OutsideSlice();
+    return _define(IntLiteral(signed));
+  }
+
+  int _libraryExpression(Expression node) => switch (node) {
+    SimpleStringLiteral(:final value) => _define(StringLiteral(value)),
+    ast.NullLiteral() => _define(NullLiteral()),
+    BooleanLiteral(:final value) => _define(IntLiteral(value ? 1 : 0)),
+    StringInterpolation(:final elements) => _interpolation(elements),
+    SimpleIdentifier(element: final GetterElement get)
+        when get.enclosingElement is LibraryElement =>
+      _define(StaticCall(request(get, []), [])),
+    SimpleIdentifier(element: final TopLevelFunctionElement target)
+        when _valueType(node.staticType) == .callback &&
+            _signature(target, true) =>
+      _define(FunctionReference(request(target, [_Value.string]))),
+    AssignmentExpression(
+      leftHandSide: SimpleIdentifier(),
+      :final rightHandSide,
+      operator: final operator,
+      writeElement: final SetterElement setter,
+    )
+        when setter.enclosingElement is LibraryElement &&
+            operator.lexeme == '=' =>
+      _assign(setter, rightHandSide),
+    FunctionExpressionInvocation(:final function, :final argumentList)
+        when _kind(function) == .callback =>
+      _define(
+        Invoke(
+          _expression(function),
+          argumentList.arguments
+              .map((e) => _expression(e as Expression))
+              .toList(),
+        ),
+      ),
+    BinaryExpression(
+      :final leftOperand,
+      rightOperand: ast.NullLiteral(),
+      :final operator,
+    )
+        when operator.lexeme == '==' && _kind(leftOperand) == .callback =>
+      _define(IsNull(_expression(leftOperand))),
+    _ => throw const _OutsideSlice(),
+  };
+
+  bool _listLength(Expression receiver, SimpleIdentifier member) {
+    final type = receiver.staticType;
+    if (!executable ||
+        type is! InterfaceType ||
+        _valueType(type) != .stringList) {
+      return false;
+    }
+    return member.element is GetterElement &&
+        member.element!.baseElement == type.element.getGetter('length');
+  }
+
+  int _binary(BinaryExpression node) {
+    final left = _expression(node.leftOperand);
+    final right = _expression(node.rightOperand);
+    return _define(switch (node.operator.lexeme) {
+      '+' => IntAdd(left, right),
+      '<' => IntLess(left, right),
+      _ => throw const _OutsideSlice(),
+    });
+  }
+
+  int _conditional(ConditionalExpression node) {
+    final test = _condition(node.condition), yes = _block(), no = _block();
+    _current.end = Branch(test, Edge(yes.id), Edge(no.id));
+    _current = yes;
+    final a = _expression(node.thenExpression), yesExit = _current;
+    _current = no;
+    final b = _expression(node.elseExpression), join = _block(1);
+    yesExit.end = Jump(Edge(join.id, [a]));
+    _current.end = Jump(Edge(join.id, [b]));
+    _current = join;
+    return join.parameters.single;
+  }
+
+  int _interpolation(List<InterpolationElement> parts) {
+    final expressions = <Expression>[];
+    for (final p in parts) {
+      if (p is InterpolationExpression) expressions.add(p.expression);
+      if (p is InterpolationString && p.value.isNotEmpty) {
+        throw const _OutsideSlice();
+      }
+    }
+    if (expressions.length != 1) throw const _OutsideSlice();
+    final e = expressions.single;
+    final value = _expression(e);
+    return switch (_kind(e)) {
+      _Value.string => value,
+      _Value.integer => _define(IntToString(value)),
+      _Value.nullValue => _define(StringLiteral('null')),
+      _Value.boolean => _boolText(value),
+      _ => throw const _OutsideSlice(),
+    };
+  }
+
+  int _boolText(int value) {
+    final yes = _block(), no = _block(), join = _block(1);
+    _current.end = Branch(value, Edge(yes.id), Edge(no.id));
+    _current = yes;
+    yes.end = Jump(Edge(join.id, [_define(StringLiteral('true'))]));
+    _current = no;
+    no.end = Jump(Edge(join.id, [_define(StringLiteral('false'))]));
+    _current = join;
+    return join.parameters.single;
+  }
+
+  _Value _argumentKind(FormalParameterElement parameter, Expression argument) {
+    final formal = _valueType(parameter.type), actual = _kind(argument);
+    if (formal == null || actual == null || !_accepts(formal, actual)) {
+      throw const _OutsideSlice();
+    }
+    return formal == _Value.object ? actual : formal;
+  }
+
+  int _assign(SetterElement setter, Expression expression) {
+    final kind = _argumentKind(setter.formalParameters.single, expression);
+    final val = _expression(expression);
+    _define(StaticCall(request(setter, [kind]), [val]));
+    return val;
+  }
+
+  int _call(TopLevelFunctionElement target, ArgumentList list) {
+    final arguments = <int>[], types = <_Value>[];
+    for (final (i, argument) in list.arguments.indexed) {
+      if (argument is! Expression) throw const _OutsideSlice();
+      types.add(_argumentKind(target.formalParameters[i], argument));
+      arguments.add(_expression(argument));
+    }
+    return _define(StaticCall(request(target, types), arguments));
+  }
+}
