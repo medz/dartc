@@ -24,6 +24,7 @@ The compiler is being rebuilt as the packages in `pub/`, as `ARCHITECTURE.md` de
 - Correctness never depends on optimization or on facts about the whole program's heap. Every stage ends for a stated reason, not by a budget or timeout. Later stages never ask earlier ones to start again.
 - What is not supported is refused with its position (`Not supported yet: …`). Never generate code that may be wrong.
 - No code for features that are not there yet.
+- At the start of work on code generation, runtime services, linking or artifact size, use the [codegen performance skill](.agents/skills/dartc-codegen-performance/SKILL.md).
 - A change for speed, size or compiling shows what `tool/build.dart` tells before and after: the time dartc takes to build itself and the bytes it makes.
 
 ## Tests

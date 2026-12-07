@@ -35,6 +35,7 @@ final class FunctionEmitter(
     for (final block in function.blocks) block.id: block.parameters,
   };
   final _words = <int>[];
+  (int value, int word)? _lastAdd;
   final _labels = <Object, int>{};
   final _fixups = <(int, Object, int, int Function(int))>[];
   final _calls = <CallSite>[];
@@ -44,6 +45,7 @@ final class FunctionEmitter(
   Fragment? emit() {
     final blocks = function.blocks;
     for (final (i, block) in blocks.indexed) {
+      _lastAdd = null;
       _labels[block.id] = _words.length;
       if (i == 0) _enter();
       for (final (id, operation) in block.definitions) {
@@ -91,7 +93,7 @@ final class FunctionEmitter(
     ]);
   }
 
-  void _leave() {
+  void _restoreFrame() {
     if (_framed) {
       for (final (i, register) in _allocation.saved.indexed) {
         _words.add(load(register, sp, i));
@@ -100,7 +102,6 @@ final class FunctionEmitter(
         ..add(addImmediate(sp, frame, 0))
         ..add(popFrame);
     }
-    _words.add(returnToLink);
   }
 
   int _slot(Location at) => _allocation.saved.length + at.slot;
@@ -153,6 +154,7 @@ final class FunctionEmitter(
         } else {
           _words.add(addRegisters(d, _read(left, _left), _read(right, _right)));
         }
+        _lastAdd = (id, _words.length - 1);
         _write(id, d);
       case final SignedLessI64 comparison:
         final d = _target(id);
@@ -166,13 +168,15 @@ final class FunctionEmitter(
         );
         _write(id, d);
       case CallI64(:final target, :final arguments):
+        final tail = _allocation.tailCalls.contains(id);
         _moveAll([
           for (final (i, argument) in arguments.indexed)
             _moveOf(argument, .inRegister(i)),
         ]);
+        if (tail) _restoreFrame();
         _calls.add((offset: _words.length * 4, symbol: symbolOf(target)));
-        _words.add(call(0));
-        _write(id, 0);
+        _words.add(tail ? branch(0) : call(0));
+        if (!tail) _write(id, 0);
       case ConstI64():
         break;
     }
@@ -183,6 +187,12 @@ final class FunctionEmitter(
   Condition _compare(SignedLessI64 comparison) {
     final SignedLessI64(:left, :right) = comparison;
     if (_small(right) case final bits?) {
+      if (_lastAdd case (final value, final word)
+          when bits == 0 && value == left && word == _words.length - 1) {
+        _words[word] = settingAddFlags(_words[word]);
+        // N is the sign of the wrapped sum, including on signed overflow.
+        return .mi;
+      }
       _words.add(compareImmediate(_read(left, _left), bits));
       return .lt;
     }
@@ -222,8 +232,10 @@ final class FunctionEmitter(
   void _transfer(Transfer end, int? next) {
     switch (end) {
       case Return(:final value):
+        if (_allocation.tailCalls.contains(value)) return;
         _moveAll([_moveOf(value, const .inRegister(0))]);
-        _leave();
+        _restoreFrame();
+        _words.add(returnToLink);
       case Jump(:final edge):
         _moveAll(_edgeMoves(edge));
         if (edge.block != next) _jump(edge.block);

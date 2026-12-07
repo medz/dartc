@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-/// A `bl` at an offset in a fragment, waiting for the address of a symbol.
+/// A `b` or `bl` at an offset in a fragment, awaiting the address of a function.
 typedef CallSite = ({int offset, String symbol});
 
 /// The machine code of one function, with calls of others by their symbols.
@@ -35,7 +35,8 @@ Uint8List writeMachoObject(
       if (distance.bitLength >= 26) {
         throw RangeError('A call of $symbol reaches past 128 MiB.');
       }
-      words.setUint32(at, 0x94000000 | distance & 0x3ffffff, .little);
+      final opcode = words.getUint32(at, .little) & 0xfc000000;
+      words.setUint32(at, opcode | distance & 0x3ffffff, .little);
     }
   }
   final names = exports.keys.toList()..sort();

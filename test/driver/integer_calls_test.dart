@@ -34,7 +34,13 @@ final _programs = {
     allowsLegacy: false,
     bodies: const {'identity', 'step', 'callStep'},
     output: [for (final (x, _, step) in _cases) '$x $step $step'],
-    bytes: (plain: 472, optimized: 464),
+    bytes: (plain: 464, optimized: 456),
+  ),
+  'integer_sign': (
+    allowsLegacy: false,
+    bodies: const {'_increment', '_nextOr', 'signChecks'},
+    output: const ['4', '3', '2', '2', '4', '3', '3', '12'],
+    bytes: (plain: 552, optimized: 544),
   ),
   'integer_calls': (
     allowsLegacy: true,
