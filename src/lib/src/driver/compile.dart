@@ -11,7 +11,7 @@ import 'package:dartc_compiler/optimize.dart';
 import 'package:dartc_compiler/source.dart';
 import 'package:dartc_compiler/translate.dart';
 import 'package:dartc_driver/dartc_driver.dart'
-    show Declaration, Fragment, ObjectPlan;
+    show ObjectPlan, SsaObjectContract;
 
 /// Compiles the program at [path], which uses [sdk], to an executable.
 ///
@@ -46,28 +46,6 @@ Uint8List linkProgram(EmittedCode code, String path, CompileOptions options) =>
         namesFunctions: options.namesFunctions,
       ),
     };
-
-/// What a native object fixture requires the new backend to produce.
-final class SsaObjectContract({
-  required final Set<Declaration> requiredBodies,
-  final bool allowsLegacy = false,
-}) {
-  void beforeLegacyCode() {
-    if (!allowsLegacy) {
-      throw StateError('This object must not generate legacy machine code.');
-    }
-  }
-
-  void checkBodies(ObjectPlan plan, Iterable<Fragment> fragments) {
-    final emitted = {for (final fragment in fragments) fragment.symbol};
-    for (final body in requiredBodies) {
-      if (emitted.contains(plan.symbols[body])) continue;
-      throw StateError(
-        'The new backend did not emit ${body.name} in ${body.library}.',
-      );
-    }
-  }
-}
 
 /// Compiles the library at [path], which uses [sdk]. Also gives a header of C
 /// for the functions that it exports.
