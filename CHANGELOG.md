@@ -1,3 +1,25 @@
+## [0.6.1](https://github.com/medz/dartc/compare/v0.6.0...v0.6.1) — 2026-12-07
+
+### Performance
+
+This release improves UTF-8 processing, garbage collection, and native code generation on the default compiler path.
+
+- **Faster UTF-8 encoding and decoding.** The codec processes common byte and code-unit sequences in batches. In the Linux ARM64 codec benchmark, mixed-text decoding went from 184 to 551 MB/s, and ASCII decoding from 224 to 2,776 MB/s. These are codec throughput measurements, not whole-program speedups. Tests compared output, exceptions, and error offsets with the Dart SDK across 30,000 generated inputs, including malformed input and sequences split across chunks. ([#287](https://github.com/medz/dartc/pull/287))
+- **Lower peak memory during self-compilation.** The garbage collector caps the young generation at 32 MiB and triggers full collections based on growth in live heap usage. The change reduced peak memory by about one-third in the reported self-compilation benchmark. ([GC change](https://github.com/medz/dartc/commit/b3dbb3c4))
+- **Less work in common operations.** String comparisons, `StringBuffer` writes, and integer-keyed map and set operations use simpler paths. Code generation also replaces signed division by two with a shift when it can prove the dividend is even. ([#231](https://github.com/medz/dartc/pull/231))
+
+### Experimental: native SSA backend
+
+On macOS ARM64, `--experimental-ssa` can compile a limited subset of top-level integer functions to Mach-O object files. The preview covers locals, branches, and direct calls between supported functions. The default compiler path is unchanged. ([#284](https://github.com/medz/dartc/pull/284))
+
+### Platforms
+
+The supported targets are unchanged: macOS ARM64, Linux ARM64, and Linux x64.
+
+### Acknowledgments
+
+Thanks to AJ (@necessarylion) for his work on [Dox](https://github.com/dartondox/dox). Dox is exactly the kind of real-world Dart workload I want dartc to improve for, beyond small benchmarks.
+
 ## [0.6.0](https://github.com/medz/dartc/compare/v0.5.0...v0.6.0) — 2026-12-04
 
 - The pub package ships self-hosted compiler libraries for macOS ARM64, Linux ARM64 and Linux x64. Both the Dart compilation API and the package CLI use the bundled compiler.
