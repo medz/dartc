@@ -117,7 +117,11 @@ Future<({Uint8List bytes, String header})> _ssaObject(
     leafExports: plan.exports.keys.toSet(),
   );
   if (module == null) {
-    final fragments = await plan.compile(simplifies: simplifies);
+    final fragments = await plan.compile(
+      simplifies: simplifies,
+      workers: options.workers,
+      onBatch: contract?.onBatch,
+    );
     contract?.checkBodies(plan, fragments);
     return (bytes: plan.writeObject(fragments), header: header);
   }
@@ -128,6 +132,8 @@ Future<({Uint8List bytes, String header})> _ssaObject(
   final fragments = await plan.compile(
     roots: [for (final name in code.externals) ?declarations[name]],
     simplifies: simplifies,
+    workers: options.workers,
+    onBatch: contract?.onBatch,
   );
   contract?.checkBodies(plan, fragments);
   final exported = {

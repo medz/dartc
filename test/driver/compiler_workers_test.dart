@@ -1,0 +1,108 @@
+@TestOn('mac-os')
+@Tags(['native'])
+@Timeout.factor(6)
+library;
+
+import 'dart:io';
+
+import 'package:dartc/compiler_api.dart' show Optimization;
+import 'package:dartc_compiler/driver.dart';
+import 'package:test/test.dart';
+
+import '../support/compiler.dart';
+import '../support/hosts.dart';
+
+const _fixture = 'test/driver/workers';
+const _inputs = [
+  '3',
+  '4',
+  '-6',
+  '2',
+  '0',
+  '0',
+  '9223372036854775807',
+  '1',
+  '-9223372036854775808',
+  '-1',
+];
+const _output = '10 11\n-10 2\n0 0\n-1 1\n-1 9223372036854775806\n';
+
+void main() {
+  for (final host in Host.all.where((host) => host.target == .macosArm64)) {
+    test(
+      'the same C host calls objects built by one and two workers',
+      () async {
+        final work = writeSources({});
+        final object = File('${work.path}/workers.o');
+        final header = File('${work.path}/workers.h');
+        final required = {
+          for (final (file, name) in [
+            ('exports', 'shifted'),
+            ('exports', 'chosen'),
+            ('choice', 'choose'),
+            ('offset', 'twicePlus'),
+          ])
+            (
+              library: '${File('$_fixture/$file.dart').absolute.uri}',
+              name: name,
+            ),
+        };
+        void cc(List<String> args) {
+          final result = host.compileC(args, work.path);
+          expect(result.exitCode, 0, reason: '${result.stderr}');
+        }
+
+        for (final optimized in [false, true]) {
+          List<int>? reference;
+          for (final workers in [1, 2, if (optimized) null]) {
+            final seen = <String?>{};
+            final made = await compileLibrary(
+              '$_fixture/exports.dart',
+              .object,
+              name: object.path,
+              options: CompileOptions(
+                target: host.target,
+                experimentalSsa: true,
+                workers: workers,
+                optimizations: optimized ? {...Optimization.values} : {},
+              ),
+              ssaContract: SsaObjectContract(
+                requiredBodies: required,
+                onBatch: (worker, fragments) {
+                  if (fragments.isNotEmpty) seen.add(worker);
+                },
+              ),
+            );
+            expect(seen, {
+              for (var i = 1; i <= (workers ?? 1); i++) 'dartc-worker-$i',
+            });
+            reference ??= made.bytes;
+            expect(made.bytes, orderedEquals(reference));
+            expect(made.bytes.length, optimized ? 448 : 456);
+            if (!header.existsSync()) {
+              header.writeAsStringSync(made.header);
+              cc([
+                '-Wall',
+                '-Werror',
+                '-I.',
+                '-c',
+                File('$_fixture/caller.c').absolute.path,
+                '-o',
+                'host.o',
+              ]);
+            }
+            expect(made.header, header.readAsStringSync());
+            object.writeAsBytesSync(made.bytes);
+            cc(['host.o', 'workers.o', '-o', 'caller']);
+            final run = await host.run(
+              '${work.path}/caller',
+              arguments: _inputs,
+            );
+            expect(run.code, 0, reason: run.errors);
+            expect(run.output, _output);
+          }
+        }
+      },
+    );
+  }
+}

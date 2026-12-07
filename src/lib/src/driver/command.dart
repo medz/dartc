@@ -20,6 +20,7 @@ Usage: dartc <source.dart> -o <output> [options]
   --enable-asserts     check assertions
   --symbols            keep the names of functions for profilers and debuggers
   --experimental-ssa   use the integer SSA path in macOS ARM64 object files
+  --workers <count>    SSA object workers (default: automatic, up to host CPUs)
   -h, --help           show this''';
 
 /// A command that cannot be understood.
@@ -63,6 +64,7 @@ final class _Command(
   bool _checksAssertions = false;
   bool _namesFunctions = false;
   bool _experimentalSsa = false;
+  int? _workers;
   final _environment = <String, String>{};
 
   this {
@@ -101,6 +103,12 @@ final class _Command(
           _namesFunctions = true;
         case '--experimental-ssa':
           _experimentalSsa = true;
+        case '--workers':
+          final count = int.tryParse(value('--workers'));
+          if (count == null || count < 1) {
+            throw _UsageError('--workers requires a positive integer.');
+          }
+          _workers = count;
         case final name when name.startsWith('-D'):
           _define(argument.substring(2));
         case final name when name.startsWith('-'):
@@ -154,6 +162,7 @@ final class _Command(
       checksAssertions: _checksAssertions,
       namesFunctions: _namesFunctions,
       experimentalSsa: _experimentalSsa,
+      workers: _workers,
     );
     final sdk = await _sdk(options);
     final Uint8List bytes;

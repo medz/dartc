@@ -1,3 +1,4 @@
+import 'dart:io' show Platform;
 import 'dart:isolate';
 import 'dart:typed_data';
 
@@ -17,10 +18,12 @@ export 'package:dartc_object/dartc_object.dart' show CallSite, Fragment;
 // Lowering adds at most one selection per block parameter.
 final _maxMirValues = maxValues ~/ 2;
 
-/// What this compiler builds of one library for a macOS ARM64 object, decided
-/// in the front-end isolate that resolved its units: the functions whose bodies
-/// it supports and that call only each other. They neither allocate, throw
-/// nor call code compiled elsewhere, so they need no runtime.
+// Minimum original MIR values per automatic worker, measured in bench/compiler.
+const _valuesPerWorker = 128;
+
+/// The functions this compiler can build from the resolved libraries of one
+/// macOS ARM64 object. Their bodies call only other supported bodies and need
+/// no runtime. The front-end isolate builds their MIR.
 final class ObjectPlan(Iterable<CompilationUnit> units) {
   final _functions = <Declaration, MirFunction>{};
 
@@ -54,37 +57,66 @@ final class ObjectPlan(Iterable<CompilationUnit> units) {
     }
   }
 
-  /// Compiles the functions that the exports and [roots] reach on one
-  /// compiler worker. The fragments follow the order of the declarations.
+  /// Compiles the functions that the exports and [roots] reach, using at most
+  /// [workers] isolates. By default, MIR size and the host CPU count determine
+  /// the batch count. [onBatch] observes a worker's finished fragments.
+  /// The returned fragments follow the order of the declarations.
   Future<List<Fragment>> compile({
     Iterable<Declaration> roots = const [],
     required bool simplifies,
-  }) {
+    int? workers,
+    void Function(String?, List<Fragment>)? onBatch,
+  }) async {
+    if (workers != null && workers < 1) {
+      throw RangeError.range(workers, 1, null, 'workers');
+    }
     final leaves = simplifies ? LeafInliner(_functions) : null;
     final reached = <Declaration, MirFunction>{};
     final pending = [...exports.keys, ...roots];
+    var values = 0;
     while (pending.isNotEmpty) {
       final declaration = pending.removeLast();
       if (reached.containsKey(declaration)) continue;
       final body = _functions[declaration]!;
+      values += body.valueLimit;
       final next = leaves?.inline(body, maxValues: _maxMirValues) ?? body;
       reached[declaration] = next;
       pending.addAll(next.callees);
     }
-    final batch = [
+    final ordered = [
       for (final declaration in _functions.keys) ?reached[declaration],
     ];
-    final symbols = {...this.symbols};
-    return Isolate.run(
-      () => [
-        for (final function in batch)
-          compileFunction(
-            (simplifies ? function.optimize() : function).lower(),
-            symbols[function.declaration]!,
-            (callee) => symbols[callee]!,
-          ),
-      ],
-    );
+    if (ordered.isEmpty) return [];
+    final limit =
+        workers ??
+        (values ~/ _valuesPerWorker).clamp(1, Platform.numberOfProcessors);
+    final count = limit.clamp(1, ordered.length);
+    Future<List<Fragment>> run(int index) async {
+      final bodies = count == 1
+          ? ordered
+          : [for (var i = index; i < ordered.length; i += count) ordered[i]];
+      final names = count == 1
+          ? symbols
+          : <Declaration, String>{
+              for (final body in bodies)
+                body.declaration: symbols[body.declaration]!,
+              for (final body in bodies)
+                for (final callee in body.callees) callee: symbols[callee]!,
+            };
+      final batch = _Batch(bodies, names, simplifies);
+      final (worker, fragments) = await Isolate.run(
+        batch.compileMacosArm64,
+        debugName: 'dartc-worker-${index + 1}',
+      );
+      onBatch?.call(worker, fragments);
+      return fragments;
+    }
+
+    if (count == 1) return run(0);
+    final batches = await Future.wait([for (var i = 0; i < count; i++) run(i)]);
+    return [
+      for (var i = 0; i < ordered.length; i++) batches[i % count][i ~/ count],
+    ];
   }
 
   /// The object of [fragments], in which C calls the exports by their names.
@@ -95,10 +127,30 @@ final class ObjectPlan(Iterable<CompilationUnit> units) {
       });
 }
 
+/// The MIR and symbol bindings needed by one target worker.
+final class _Batch(
+  final List<MirFunction> bodies,
+  final Map<Declaration, String> symbols,
+  final bool simplifies,
+) {
+  (String?, List<Fragment>) compileMacosArm64() => (
+    Isolate.current.debugName,
+    [
+      for (final body in bodies)
+        compileFunction(
+          (simplifies ? body.optimize() : body).lower(),
+          symbols[body.declaration]!,
+          (callee) => symbols[callee]!,
+        ),
+    ],
+  );
+}
+
 /// What a native object fixture requires this compiler to produce.
 final class SsaObjectContract({
   required final Set<Declaration> requiredBodies,
   final bool allowsLegacy = false,
+  final void Function(String?, List<Fragment>)? onBatch,
 }) {
   /// Refuses machine code from the existing compiler unless it is allowed.
   void beforeLegacyCode() {
