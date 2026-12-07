@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'bytes.dart';
+import 'package:dartc_object/bytes.dart';
 
 /// A word that the loader fills in when the program starts.
 sealed class const Fixup() {

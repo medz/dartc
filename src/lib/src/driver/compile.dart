@@ -23,13 +23,49 @@ Future<Uint8List> buildProgram(
   CompileOptions options,
 ) async {
   final target = options.target;
+  final program = await loadProgram(path, sdk: sdk);
+  final plan = options.experimentalSsa && target == .macosArm64
+      ? _plan(program, executable: true)
+      : null;
+  final simplifies = options.optimizations.contains(Optimization.simplifyMir);
+  final command = await plan?.command(
+    identifier: Uri.file(path).pathSegments.last,
+    namesFunctions: options.namesFunctions,
+    simplifies: simplifies,
+    workers: options.workers,
+  );
+  if (command != null) return command;
   final module = translateProgram(
-    await loadProgram(path, sdk: sdk),
+    program,
     target: target,
     checksAssertions: options.checksAssertions,
+    leaves: plan?.symbols ?? const {},
   );
-  return linkProgram(_emit(module, options, entry: entrySymbol), path, options);
+  var code = _emit(module, options, entry: entrySymbol);
+  if (plan != null) {
+    final fragments = await plan.compile(
+      roots: plan.referencedBy(code.externals),
+      includeExports: false,
+      simplifies: simplifies,
+      workers: options.workers,
+    );
+    code = code.including(fragments, const {}, executable: true);
+  }
+  return linkProgram(code, path, options);
 }
+
+ObjectPlan _plan(SourceProgram program, {bool executable = false}) =>
+    ObjectPlan(
+      [
+        for (final library in program.libraries)
+          if (!library.element.isInSdk)
+            for (final unit in library.units) unit.ast,
+      ],
+      entry: executable ? program.main.element.entryPoint : null,
+      sdkUnits: (e) => program.sdk
+          .where((l) => l.element.uri == e.uri)
+          .expand((l) => l.units.map((u) => u.ast)),
+    );
 
 /// The executable of the program at [path], whose code is [code].
 Uint8List linkProgram(EmittedCode code, String path, CompileOptions options) =>
@@ -103,11 +139,7 @@ Future<({Uint8List bytes, String header})> _ssaObject(
   CompileOptions options,
   SsaObjectContract? contract,
 ) async {
-  final plan = ObjectPlan([
-    for (final library in program.libraries)
-      if (!library.element.isInSdk)
-        for (final unit in library.units) unit.ast,
-  ]);
+  final plan = _plan(program);
   final simplifies = options.optimizations.contains(Optimization.simplifyMir);
   final (:module, :header) = translateLibrary(
     program,
@@ -126,11 +158,8 @@ Future<({Uint8List bytes, String header})> _ssaObject(
     return (bytes: plan.writeObject(fragments), header: header);
   }
   final code = _emit(module, options, ssaContract: contract);
-  final declarations = {
-    for (final MapEntry(:key, :value) in plan.symbols.entries) value: key,
-  };
   final fragments = await plan.compile(
-    roots: [for (final name in code.externals) ?declarations[name]],
+    roots: plan.referencedBy(code.externals),
     simplifies: simplifies,
     workers: options.workers,
     onBatch: contract?.onBatch,

@@ -1,9 +1,13 @@
-import 'package:analyzer/dart/ast/ast.dart' hide Declaration;
+import 'package:analyzer/dart/ast/ast.dart'
+    hide Declaration, NullLiteral, StringLiteral, FunctionReference;
+import 'package:analyzer/dart/ast/ast.dart' as ast show NullLiteral;
 import 'package:analyzer/dart/constant/value.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart' hide FunctionBody;
+
+part 'src/builder.dart';
 
 /// The functions of a library that this front end builds, in the order of
 /// their declarations, and the C names of those exported as C functions whose
@@ -11,45 +15,160 @@ import 'package:dartc_ir/ssa.dart' hide FunctionBody;
 typedef LibraryMir = ({
   List<MirFunction> functions,
   Map<Declaration, String> exports,
+  Declaration? command,
+  Set<Declaration> integerAbi,
+  Map<Declaration, Set<int>> listParameters,
 });
 
 /// Builds SSA MIR directly from the resolved [units] of one library. Functions
 /// with constructs this front end does not build are left out.
-LibraryMir buildLibraryMir(Iterable<CompilationUnit> units) {
+LibraryMir buildLibraryMir(
+  Iterable<CompilationUnit> units, {
+  TopLevelFunctionElement? entry,
+  Iterable<CompilationUnit> Function(LibraryElement)? sdkUnits,
+  Set<Declaration> services = const {},
+}) {
   final functions = <MirFunction>[];
   final exports = <Declaration, String>{};
   final named = <String, int>{};
-  for (final unit in units) {
-    for (final node in unit.declarations.whereType<FunctionDeclaration>()) {
-      final element = node.declaredFragment!.element;
-      final export = _exportedName(element);
-      if (export != null) named.update(export, (n) => n + 1, ifAbsent: () => 1);
-      if (element is! TopLevelFunctionElement) continue;
-      final body = _build(element, node.functionExpression.body);
-      if (body == null) continue;
-      functions.add(body);
-      if (export != null && _exportsWords(element)) {
-        exports[body.declaration] = export;
-      }
-    }
+  final integerAbi = <Declaration>{};
+  final listParameters = <Declaration, Set<int>>{};
+  final sources = _FunctionSources(units, sdkUnits);
+  final pending = <Declaration, (ExecutableElement, List<_Value>)>{};
+  final scheduled = <Declaration>{};
+  final executable = entry != null;
+  Declaration request(ExecutableElement e, List<_Value> args) {
+    final id = _instance(e, args);
+    if (!services.contains(id) && scheduled.add(id)) pending[id] = (e, args);
+    return id;
+  }
+
+  Declaration? command;
+  for (final node in sources.userFunctions) {
+    final e = node.declaredFragment!.element;
+    final export = _exportedName(e);
+    if (export != null) named.update(export, (n) => n + 1, ifAbsent: () => 1);
+    if (e is! TopLevelFunctionElement || !_signature(e, executable)) continue;
+    final types = e.formalParameters.map((p) => _valueType(p.type)!).toList();
+    // Object parameters acquire their representation at ordinary call sites.
+    if (!types.contains(_Value.object)) request(e, types);
+    if (export != null && _exportsWords(e)) exports[declarationOf(e)] = export;
+  }
+  while (pending.isNotEmpty) {
+    final id = pending.keys.first;
+    final (element, types) = pending.remove(id)!;
+    final node = sources[element];
+    if (node == null) continue;
+    final body = _build(
+      element,
+      node.functionExpression.body,
+      executable,
+      id,
+      types,
+      request,
+    );
+    if (body == null) continue;
+    functions.add(body);
+    if (element == entry && _commandSignature(entry!)) command = id;
+    if (_signature(element, false) && _usesIntegerAbi(body)) integerAbi.add(id);
+    final lists = {
+      for (final (i, t) in types.indexed)
+        if (t == _Value.stringList) i,
+    };
+    if (lists.isNotEmpty) listParameters[id] = lists;
   }
   // A C name that is not a name, or is given twice, is refused elsewhere.
-  exports.removeWhere((_, name) => named[name] != 1 || !_cName.hasMatch(name));
-  return (functions: functions, exports: exports);
+  final built = functions.map((f) => f.declaration).toSet();
+  exports.removeWhere(
+    (id, name) =>
+        !built.contains(id) || named[name] != 1 || !_cName.hasMatch(name),
+  );
+  return (
+    functions: functions,
+    exports: exports,
+    command: command,
+    integerAbi: integerAbi,
+    listParameters: listParameters,
+  );
 }
 
+/// A mixed caller can enter only bodies that exchange unboxed integers and
+/// reach no new-runtime service, data address or borrowed storage.
+bool _usesIntegerAbi(MirFunction body) => body.blocks.every(
+  (block) => block.definitions.every(
+    (d) => switch (d.$2) {
+      IntLiteral() || IntAdd() || IntLess() || StaticCall() => true,
+      _ => false,
+    },
+  ),
+);
+
 /// The declaration that MIR calls [element] by.
-Declaration declarationOf(TopLevelFunctionElement element) =>
-    (library: '${element.library.uri}', name: element.displayName);
+Declaration declarationOf(ExecutableElement element) => (
+  library: '${element.library.uri}',
+  name: switch (element) {
+    GetterElement() => 'get:${element.displayName}',
+    SetterElement() => 'set:${element.displayName}',
+    _ => element.displayName,
+  },
+);
+
+Declaration _instance(ExecutableElement e, List<_Value> types) {
+  final id = declarationOf(e);
+  final representations = [
+    for (final (i, p) in e.formalParameters.indexed)
+      if (_valueType(p.type) == _Value.object) types[i].name,
+  ];
+  return representations.isEmpty
+      ? id
+      : (library: id.library, name: '${id.name}<${representations.join(',')}>');
+}
+
+final class _FunctionSources(
+  final Iterable<CompilationUnit> units,
+  final Iterable<CompilationUnit> Function(LibraryElement)? _sdkUnits,
+) {
+  late final userFunctions = _functions(units).toList();
+  late final _nodes = {
+    for (final n in userFunctions) n.declaredFragment!.element: n,
+  };
+  final _read = <LibraryElement>{};
+
+  FunctionDeclaration? operator [](ExecutableElement e) {
+    if (e.library.isInSdk && _read.add(e.library)) {
+      for (final n in _functions(_sdkUnits?.call(e.library) ?? [])) {
+        _nodes[n.declaredFragment!.element] = n;
+      }
+    }
+    return _nodes[e];
+  }
+
+  static Iterable<FunctionDeclaration> _functions(
+    Iterable<CompilationUnit> units,
+  ) => units.expand((u) => u.declarations.whereType<FunctionDeclaration>());
+}
 
 final _cName = RegExp(r'^[A-Za-z_][A-Za-z_0-9]*$');
 
-MirFunction? _build(TopLevelFunctionElement element, FunctionBody body) {
-  if (!_signature(element) || body.isAsynchronous || body.isGenerator) {
+MirFunction? _build(
+  ExecutableElement element,
+  FunctionBody body,
+  bool executable,
+  Declaration declaration,
+  List<_Value> types,
+  Declaration Function(ExecutableElement, List<_Value>) request,
+) {
+  if (!_signature(element, executable) ||
+      body.isAsynchronous ||
+      body.isGenerator) {
     return null;
   }
   try {
-    return _Builder(element).build(body);
+    return _Builder(
+      element,
+      executable,
+      request,
+    ).build(body, declaration, types);
   } on _OutsideSlice {
     return null;
   }
@@ -59,23 +178,62 @@ MirFunction? _build(TopLevelFunctionElement element, FunctionBody body) {
 enum _Value() {
   integer,
   boolean,
+  stringList,
+  string,
+  object,
+  nullValue,
+  callback,
 }
 
 _Value? _valueType(DartType? type) {
-  if (type == null || type.nullabilitySuffix != .none) return null;
+  if (type == null) return null;
+  if (type.isDartCoreNull) return .nullValue;
+  if (type.isDartCoreObject) return .object;
+  if (type is FunctionType &&
+      type.returnType is VoidType &&
+      type.typeParameters.isEmpty &&
+      type.formalParameters.length == 1 &&
+      type.formalParameters.single.isRequiredPositional &&
+      _valueType(type.formalParameters.single.type) == .string) {
+    return .callback;
+  }
+  if (type.nullabilitySuffix != .none) return null;
+  if (type.isDartCoreString) return .string;
   if (type.isDartCoreInt) return .integer;
   if (type.isDartCoreBool) return .boolean;
+  if (type is InterfaceType &&
+      type.isDartCoreList &&
+      type.typeArguments.single.isDartCoreString &&
+      type.typeArguments.single.nullabilitySuffix == .none) {
+    return .stringList;
+  }
   return null;
 }
 
 bool _int(DartType? type) => _valueType(type) == .integer;
 
-bool _signature(TopLevelFunctionElement element) =>
-    !element.library.isInSdk &&
+/// The native entry supplies either no argument or the process argument list.
+bool _commandSignature(TopLevelFunctionElement element) {
+  if (element.returnType is! VoidType || element.typeParameters.isNotEmpty) {
+    return false;
+  }
+  return switch (element.formalParameters) {
+    [] => true,
+    [FormalParameterElement(isRequiredPositional: true, :final type)] =>
+      _valueType(type) == .stringList,
+    _ => false,
+  };
+}
+
+bool _signature(ExecutableElement element, bool executable) =>
+    (executable || !element.library.isInSdk) &&
     element.typeParameters.isEmpty &&
-    _int(element.returnType) &&
+    (_int(element.returnType) ||
+        executable && element.returnType is VoidType) &&
     element.formalParameters.every(
-      (p) => p.isRequiredPositional && _int(p.type),
+      (p) =>
+          p.isRequiredPositional &&
+          (_int(p.type) || executable && _valueType(p.type) != null),
     );
 
 /// What C calls [element], if it is exported.
@@ -115,173 +273,3 @@ bool _exportsWords(TopLevelFunctionElement element) {
 }
 
 final class const _OutsideSlice() implements Exception;
-
-final class _Block(final int id, final List<int> parameters) {
-  final definitions = <(int, MirOp)>[];
-  late Transfer end;
-}
-
-final class _Builder(final TopLevelFunctionElement element) {
-  final _locals = <Element, int>{};
-  final _blocks = <_Block>[];
-  late _Block _current;
-  var _nextValue = 0;
-
-  _Block _block([int parameters = 0]) {
-    final block = _Block(_blocks.length, [
-      for (var i = 0; i < parameters; i++) _nextValue++,
-    ]);
-    _blocks.add(block);
-    return block;
-  }
-
-  MirFunction build(FunctionBody body) {
-    final parameters = element.formalParameters;
-    _current = _block(parameters.length);
-    for (final (i, parameter) in parameters.indexed) {
-      _locals[parameter] = _current.parameters[i];
-    }
-    switch (body) {
-      case ExpressionFunctionBody(:final expression):
-        _return(expression);
-      case BlockFunctionBody(:final block):
-        if (!_statement(block)) throw const _OutsideSlice();
-      default:
-        throw const _OutsideSlice();
-    }
-    return MirFunction(declarationOf(element), [
-      for (final block in _blocks)
-        BasicBlock(block.id, block.parameters, block.definitions, block.end),
-    ]);
-  }
-
-  void _return(Expression expression) {
-    if (!_int(expression.staticType)) throw const _OutsideSlice();
-    final value = _expression(expression);
-    _current.end = Return(value);
-  }
-
-  /// Whether every path through [statement] returned.
-  bool _statement(Statement statement) {
-    switch (statement) {
-      case Block(:final statements):
-        return statements.any(_statement);
-      case VariableDeclarationStatement(:final variables)
-          when !variables.isLate:
-        for (final variable in variables.variables) {
-          final element = variable.declaredFragment!.element;
-          final init = variable.initializer;
-          final type = _valueType(element.type);
-          if (init == null ||
-              type == null ||
-              type != _valueType(init.staticType)) {
-            throw const _OutsideSlice();
-          }
-          _locals[element] = _expression(init);
-        }
-        return false;
-      case ReturnStatement(expression: final value?):
-        _return(value);
-        return true;
-      case IfStatement(
-        caseClause: null,
-        :final expression,
-        :final thenStatement,
-        :final elseStatement,
-      ):
-        return _if(expression, thenStatement, elseStatement);
-      default:
-        throw const _OutsideSlice();
-    }
-  }
-
-  bool _if(Expression condition, Statement then, Statement? otherwise) {
-    final test = _condition(condition);
-    final yes = _block(), no = _block();
-    _current.end = Branch(test, Edge(yes.id), Edge(no.id));
-    _current = yes;
-    final yesReturns = _statement(then), yesExit = _current;
-    _current = no;
-    final noReturns = otherwise != null && _statement(otherwise);
-    if (yesReturns) return noReturns;
-    if (noReturns) {
-      _current = yesExit;
-    } else {
-      final join = _block();
-      yesExit.end = Jump(Edge(join.id));
-      _current.end = Jump(Edge(join.id));
-      _current = join;
-    }
-    return false;
-  }
-
-  int _define(MirOp operation) {
-    final id = _nextValue++;
-    _current.definitions.add((id, operation));
-    return id;
-  }
-
-  int _condition(Expression node) {
-    if (_valueType(node.staticType) != .boolean) throw const _OutsideSlice();
-    return _expression(node);
-  }
-
-  int _expression(Expression node) => switch (node) {
-    SimpleIdentifier(:final element) when _locals.containsKey(element) =>
-      _locals[element]!,
-    IntegerLiteral(value: final value?) when _int(node.staticType) => _define(
-      IntLiteral(value),
-    ),
-    ParenthesizedExpression(:final expression) => _expression(expression),
-    BinaryExpression(:final leftOperand, :final rightOperand)
-        when _int(leftOperand.staticType) &&
-            _int(rightOperand.staticType) &&
-            node.element?.library.isDartCore == true =>
-      _binary(node),
-    ConditionalExpression() when _int(node.staticType) => _conditional(node),
-    MethodInvocation(
-      realTarget: null,
-      typeArguments: null,
-      methodName: SimpleIdentifier(
-        element: final TopLevelFunctionElement target,
-      ),
-    )
-        when _signature(target) =>
-      _call(target, node.argumentList),
-    _ => throw const _OutsideSlice(),
-  };
-
-  int _binary(BinaryExpression node) {
-    final left = _expression(node.leftOperand);
-    final right = _expression(node.rightOperand);
-    return _define(switch (node.operator.lexeme) {
-      '+' => IntAdd(left, right),
-      '<' => IntLess(left, right),
-      _ => throw const _OutsideSlice(),
-    });
-  }
-
-  int _conditional(ConditionalExpression node) {
-    final test = _condition(node.condition), yes = _block(), no = _block();
-    _current.end = Branch(test, Edge(yes.id), Edge(no.id));
-    _current = yes;
-    final a = _expression(node.thenExpression), yesExit = _current;
-    _current = no;
-    final b = _expression(node.elseExpression), join = _block(1);
-    yesExit.end = Jump(Edge(join.id, [a]));
-    _current.end = Jump(Edge(join.id, [b]));
-    _current = join;
-    return join.parameters.single;
-  }
-
-  int _call(TopLevelFunctionElement target, ArgumentList list) {
-    final arguments = <int>[];
-    for (final argument in list.arguments) {
-      if (argument is! Expression || !_int(argument.staticType)) {
-        throw const _OutsideSlice();
-      }
-      arguments.add(_expression(argument));
-    }
-    return _define(StaticCall(declarationOf(target), arguments));
-  }
-}

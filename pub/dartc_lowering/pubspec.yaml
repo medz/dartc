@@ -8,3 +8,5 @@ environment:
 dependencies:
   dartc_ir:
     path: ../dartc_ir
+  dartc_runtime:
+    path: ../dartc_runtime

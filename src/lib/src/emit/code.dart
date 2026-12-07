@@ -2,7 +2,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
-import 'package:dartc_driver/dartc_driver.dart' show Fragment;
+import 'package:dartc_driver/dartc_driver.dart'
+    show Fragment, TextSection, linkArm64Text;
 
 import 'package:dartc_compiler/lir.dart'
     show buildIdSymbol, handlerSymbol, placesSymbol, stackMapSymbol, textSymbol;
@@ -113,28 +114,32 @@ final class EmittedCode(
   final Map<String, int> functions = .unmodifiable(functions);
   final List<Relocation> relocations = .unmodifiable(relocations);
 
-  /// This code followed by [fragments], whose calls become relocations. C
-  /// calls the functions of [exported] by their names.
+  /// Hands the text of this object and the new functions to the output stage.
+  /// Executables bind internal branches. Objects keep relocations for linking.
   EmittedCode including(
     Iterable<Fragment> fragments,
-    Map<String, String> exported,
-  ) {
-    final text = BytesBuilder(copy: false)..add(this.text);
-    final functions = {...this.functions};
-    final relocations = [...this.relocations];
-    for (final fragment in fragments) {
-      final start = text.length;
-      functions[fragment.symbol] = start;
-      text.add(fragment.code);
-      for (final (:offset, :symbol) in fragment.calls) {
-        relocations.add(Relocation(start + offset, .call26, symbol));
-      }
-    }
+    Map<String, String> exported, {
+    bool executable = false,
+  }) {
+    bool binds(Relocation r) =>
+        executable && r.kind == .call26 && r.addend == 0;
+    final section = TextSection(text, functions, [
+      for (final r in relocations)
+        if (binds(r)) (offset: r.offset, symbol: r.symbol),
+    ]);
+    final linked = executable
+        ? linkArm64Text(section, fragments)
+        : section.followedBy(fragments);
     return EmittedCode(
-      text.takeBytes(),
-      functions,
-      relocations,
-      externals: externals.where((name) => !functions.containsKey(name)),
+      linked.bytes,
+      linked.symbols,
+      [
+        for (final r in relocations)
+          if (!binds(r)) r,
+        for (final (:offset, :symbol) in linked.calls)
+          Relocation(offset, .call26, symbol),
+      ],
+      externals: externals.where((name) => !linked.symbols.containsKey(name)),
       data: constants,
       tables: tables,
       objects: objects,

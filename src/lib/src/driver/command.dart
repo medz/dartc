@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dartc/compiler_api.dart'
-    show CompileOptions, LibraryKind, hostTarget, writeOutput;
+    show CompileOptions, LibraryKind, Optimization, hostTarget, writeOutput;
 import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/source.dart';
 
@@ -19,8 +19,9 @@ Usage: dartc <source.dart> -o <output> [options]
   -D<name>=<value>     what fromEnvironment knows; also --define <name>=<value>
   --enable-asserts     check assertions
   --symbols            keep the names of functions for profilers and debuggers
-  --experimental-ssa   use the integer SSA path in macOS ARM64 object files
-  --workers <count>    SSA object workers (default: automatic, up to host CPUs)
+  --experimental-ssa   use the SSA compiler for macOS ARM64 objects and executables
+  --no-simplify-mir    disable optional SSA MIR optimization
+  --workers <count>    SSA compiler workers (default: automatic, up to host CPUs)
   -h, --help           show this''';
 
 /// A command that cannot be understood.
@@ -65,6 +66,7 @@ final class _Command(
   bool _namesFunctions = false;
   bool _experimentalSsa = false;
   int? _workers;
+  final _optimizations = {...Optimization.values};
   final _environment = <String, String>{};
 
   this {
@@ -103,6 +105,8 @@ final class _Command(
           _namesFunctions = true;
         case '--experimental-ssa':
           _experimentalSsa = true;
+        case '--no-simplify-mir':
+          _optimizations.remove(Optimization.simplifyMir);
         case '--workers':
           final count = int.tryParse(value('--workers'));
           if (count == null || count < 1) {
@@ -163,6 +167,7 @@ final class _Command(
       namesFunctions: _namesFunctions,
       experimentalSsa: _experimentalSsa,
       workers: _workers,
+      optimizations: _optimizations,
     );
     final sdk = await _sdk(options);
     final Uint8List bytes;

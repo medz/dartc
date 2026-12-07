@@ -16,11 +16,13 @@ HirModule translateProgram(
   Target target = .macosArm64,
   bool checksAssertions = false,
   Reasons? reasons,
+  Map<ssa.Declaration, String> leaves = const {},
 }) => ProgramTranslator(
   program,
   target,
   checksAssertions: checksAssertions,
   reasons: reasons,
+  leaves: leaves,
 ).translate();
 
 /// Translates everything that the functions which the program exports can

@@ -13,9 +13,15 @@ dependencies:
     path: ../dartc_frontend
   dartc_ir:
     path: ../dartc_ir
+  dartc_linker:
+    path: ../dartc_linker
   dartc_lowering:
     path: ../dartc_lowering
+  dartc_macos:
+    path: ../dartc_macos
   dartc_object:
     path: ../dartc_object
   dartc_optimize:
     path: ../dartc_optimize
+  dartc_runtime:
+    path: ../dartc_runtime

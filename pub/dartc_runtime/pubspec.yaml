@@ -1,0 +1,10 @@
+name: dartc_runtime
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  dartc_ir:
+    path: ../dartc_ir

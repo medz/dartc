@@ -28,9 +28,10 @@ final class FunctionEmitter(
   late final _framed =
       _allocation.calls ||
       _allocation.saved.isNotEmpty ||
-      _allocation.slots > 0;
-  late final _extra =
-      (8 * (_allocation.saved.length + _allocation.slots) + 15) & -16;
+      _allocation.slots > 0 ||
+      _allocation.bufferBytes > 0;
+  late final _bufferBase = 8 * (_allocation.saved.length + _allocation.slots);
+  late final _extra = (_bufferBase + _allocation.bufferBytes + 15) & -16;
   late final _parameters = {
     for (final block in function.blocks) block.id: block.parameters,
   };
@@ -39,6 +40,7 @@ final class FunctionEmitter(
   final _labels = <Object, int>{};
   final _fixups = <(int, Object, int, int Function(int))>[];
   final _calls = <CallSite>[];
+  final _addresses = <AddressSite>[];
 
   /// The code, or null where a conditional branch does not reach its target
   /// and the function needs to be [far].
@@ -65,7 +67,7 @@ final class FunctionEmitter(
     for (final (i, word) in _words.indexed) {
       code.setUint32(i * 4, word, .little);
     }
-    return Fragment(symbol, code.buffer.asUint8List(), _calls);
+    return Fragment(symbol, code.buffer.asUint8List(), _calls, _addresses);
   }
 
   void _enter() {
@@ -141,10 +143,20 @@ final class FunctionEmitter(
   };
 
   void _operation(int id, WordOp operation) {
-    final isDead = _allocation.uses(id) == 0 && operation is! CallI64;
+    final isDead =
+        _allocation.uses(id) == 0 &&
+        operation is! CallI64 &&
+        operation is! CallAddress &&
+        operation is! StoreWord;
     if (isDead || operation is ConstI64) return;
     if (_allocation.comparisons.containsKey(id)) return;
     switch (operation) {
+      case CopyI64(:final value):
+        _write(id, _read(value, _left));
+      case ZeroExtendI32(:final value):
+        final d = _target(id);
+        _words.add(moveWord32(d, _read(value, _left)));
+        _write(id, d);
       case AddI64(:final left, :final right):
         final d = _target(id);
         if (_small(right) case final bits?) {
@@ -179,7 +191,68 @@ final class FunctionEmitter(
         if (!tail) _write(id, 0);
       case ConstI64():
         break;
+      default:
+        _nativeOperation(id, operation);
     }
+  }
+
+  void _nativeOperation(int id, WordOp op) {
+    switch (op) {
+      case StoreWord(:final address, :final value, :final width):
+        final base = _read(address, _left), src = _read(value, _right);
+        _words.add(storeSized(src, base, width.bytes));
+        return;
+      case CallAddress(:final address, :final arguments):
+        // x8 holds the target through parallel argument moves.
+        final target = _read(address, 8);
+        if (target != 8) _words.add(move(8, target));
+        _moveAll([
+          for (final (i, a) in arguments.indexed) _moveOf(a, .inRegister(i)),
+        ]);
+        _words.add(callRegister(8));
+        _write(id, 0);
+        return;
+      default:
+        break;
+    }
+    final d = _target(id);
+    switch (op) {
+      case StackSpace():
+        final at = _bufferBase + _allocation.buffers[id]!;
+        if (at >= 4096) {
+          _words.add(addImmediate(d, sp, at >> 12, shifted: true));
+        }
+        if (at < 4096 || at & 4095 != 0) {
+          _words.add(addImmediate(d, at < 4096 ? sp : d, at & 4095));
+        }
+      case DataAddress(:final symbol):
+        _addresses.add((offset: _words.length * 4, symbol: symbol));
+        _words
+          ..add(pageAddress(d))
+          ..add(addImmediate(d, d, 0));
+      case LoadWord(:final address, :final width):
+        _words.add(loadSized(d, _read(address, _left), width.bytes));
+      case SubI64(:final left, :final right):
+        _words.add(subRegisters(d, _read(left, _left), _read(right, _right)));
+      case UnsignedDivideI64(:final left, :final right):
+        _words.add(divideUnsigned(d, _read(left, _left), _read(right, _right)));
+      case SubProductI64(:final from, :final left, :final right):
+        _words.add(
+          subtractProduct(
+            d,
+            _read(left, _left),
+            _read(right, _right),
+            _read(from, 8),
+          ),
+        );
+      case IsZeroI64(:final value):
+        _words
+          ..add(compareImmediate(_read(value, _left), 0))
+          ..add(setIf(d, .eq));
+      default:
+        throw StateError('Unexpected native operation $op');
+    }
+    _write(id, d);
   }
 
   /// Compares the operands of [comparison] and gives the condition that holds
