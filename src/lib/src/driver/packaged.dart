@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:dartc/compiler_api.dart' show CompileOptions, LibraryKind;
 import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/source.dart';
+import 'package:dartc_driver/dartc_driver.dart' show SsaObjectContract;
 
 import 'compile.dart';
 import 'sdk.dart';
@@ -58,10 +59,12 @@ Future<({Uint8List bytes, String header})> compileLibrary(
   LibraryKind kind, {
   required String name,
   CompileOptions options = const CompileOptions(),
+  SsaObjectContract? ssaContract,
 }) async => buildLibrary(
   path,
   kind,
   await packagedSdkFor(options),
   name: name,
   options: options,
+  ssaContract: ssaContract,
 );

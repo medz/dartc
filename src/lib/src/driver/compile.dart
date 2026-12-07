@@ -10,7 +10,8 @@ import 'package:dartc_compiler/lower.dart';
 import 'package:dartc_compiler/optimize.dart';
 import 'package:dartc_compiler/source.dart';
 import 'package:dartc_compiler/translate.dart';
-import 'package:dartc_driver/dartc_driver.dart' show ObjectPlan;
+import 'package:dartc_driver/dartc_driver.dart'
+    show ObjectPlan, SsaObjectContract;
 
 /// Compiles the program at [path], which uses [sdk], to an executable.
 ///
@@ -60,12 +61,16 @@ Future<({Uint8List bytes, String header})> buildLibrary(
   required String name,
   String? installName,
   required CompileOptions options,
+  SsaObjectContract? ssaContract,
 }) async {
   final program = await loadProgram(path, sdk: sdk);
   if (options.experimentalSsa &&
       kind == .object &&
       options.target == .macosArm64) {
-    return _ssaObject(program, options);
+    return _ssaObject(program, options, ssaContract);
+  }
+  if (ssaContract != null) {
+    throw StateError('This object must enter the new backend.');
   }
   final (:module, :header) = translateLibrary(
     program,
@@ -96,6 +101,7 @@ Future<({Uint8List bytes, String header})> buildLibrary(
 Future<({Uint8List bytes, String header})> _ssaObject(
   SourceProgram program,
   CompileOptions options,
+  SsaObjectContract? contract,
 ) async {
   final plan = ObjectPlan([
     for (final library in program.libraries)
@@ -112,9 +118,10 @@ Future<({Uint8List bytes, String header})> _ssaObject(
   );
   if (module == null) {
     final fragments = await plan.compile(simplifies: simplifies);
+    contract?.checkBodies(plan, fragments);
     return (bytes: plan.writeObject(fragments), header: header);
   }
-  final code = _emit(module, options);
+  final code = _emit(module, options, ssaContract: contract);
   final declarations = {
     for (final MapEntry(:key, :value) in plan.symbols.entries) value: key,
   };
@@ -122,6 +129,7 @@ Future<({Uint8List bytes, String header})> _ssaObject(
     roots: [for (final name in code.externals) ?declarations[name]],
     simplifies: simplifies,
   );
+  contract?.checkBodies(plan, fragments);
   final exported = {
     for (final MapEntry(:key, :value) in plan.exports.entries)
       value: plan.symbols[key]!,
@@ -132,7 +140,13 @@ Future<({Uint8List bytes, String header})> _ssaObject(
   );
 }
 
-EmittedCode _emit(HirModule module, CompileOptions options, {String? entry}) {
+EmittedCode _emit(
+  HirModule module,
+  CompileOptions options, {
+  String? entry,
+  SsaObjectContract? ssaContract,
+}) {
+  ssaContract?.beforeLegacyCode();
   final optimizesLowering = options.optimizations.contains(
     Optimization.foldLir,
   );

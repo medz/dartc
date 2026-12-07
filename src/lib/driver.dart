@@ -3,6 +3,7 @@ library;
 
 export 'package:dartc/compiler_api.dart'
     show CompileOptions, LibraryKind, hostTarget, writeOutput, writeProgram;
+export 'package:dartc_driver/dartc_driver.dart' show SsaObjectContract;
 
 export 'src/driver/command.dart';
 export 'src/driver/compile.dart';

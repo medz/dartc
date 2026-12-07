@@ -90,3 +90,27 @@ final class ObjectPlan(Iterable<CompilationUnit> units) {
           value: symbols[key]!,
       });
 }
+
+/// What a native object fixture requires this compiler to produce.
+final class SsaObjectContract({
+  required final Set<Declaration> requiredBodies,
+  final bool allowsLegacy = false,
+}) {
+  /// Refuses machine code from the existing compiler unless it is allowed.
+  void beforeLegacyCode() {
+    if (!allowsLegacy) {
+      throw StateError('This object must not generate legacy machine code.');
+    }
+  }
+
+  /// Refuses [fragments] of [plan] that leave out a required body.
+  void checkBodies(ObjectPlan plan, Iterable<Fragment> fragments) {
+    final emitted = {for (final fragment in fragments) fragment.symbol};
+    for (final body in requiredBodies) {
+      if (emitted.contains(plan.symbols[body])) continue;
+      throw StateError(
+        'The new backend did not emit ${body.name} in ${body.library}.',
+      );
+    }
+  }
+}
