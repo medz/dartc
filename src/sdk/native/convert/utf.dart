@@ -7,7 +7,8 @@ import 'dart:_heap/objects.dart'
         loadUint16,
         storeInt64,
         storeUint8,
-        storeUint16;
+        storeUint16,
+        storeUint32;
 import 'dart:_internal' show ClassID, reachabilityFence;
 
 /// The high bit of each of eight bytes: none is set where all are ASCII.
@@ -300,15 +301,43 @@ Uint8List _encodeOneByte(String string, int start, int end) {
   return result;
 }
 
-/// UTF-8 of the code units of [string] from [start] to [end]. A surrogate
-/// without its pair is written as U+FFFD.
-Uint8List _encodeTwoByte(String string, int start, int end) {
+/// The top bit of each of four 16-bit lanes.
+const _laneTops = 0x8000800080008000;
+
+/// The bits of four code units that are set from 0x800 on.
+const _threeByteUnits = 0xF800F800F800F800;
+
+/// Four first surrogates, as far as [_threeByteUnits] tells them.
+const _surrogateUnits = 0xD800D800D800D800;
+
+/// The top bit of each lane of [bits] that is not zero.
+int _lanes(int bits) => (bits | (bits & ~_laneTops) + ~_laneTops) & _laneTops;
+
+/// How many lanes of [tops], from [_lanes], are set.
+int _countLanes(int tops) => (tops >>> 15) * 0x0001000100010001 >>> 48;
+
+/// Whether none of the four code units of [units] is a surrogate.
+bool _noSurrogate(int units) =>
+    _lanes((units ^ _surrogateUnits) & _threeByteUnits) == _laneTops;
+
+/// The three bytes of the code unit [unit], from 0x800 on, the first lowest.
+int _threeBytes(int unit) =>
+    0x8080E0 | unit >> 12 | (unit >> 6 & 0x3F) << 8 | (unit & 0x3F) << 16;
+
+/// How many bytes the code units of [string] from [start] to [end] take.
+int _measureTwoByte(String string, int start, int end) {
   var size = 0, i = start;
   while (i < end) {
-    if (i + 4 <= end && loadInt64(string, i * 2) & _notAsciiUnits == 0) {
-      size += 4;
-      i += 4;
-      continue;
+    if (i + 4 <= end) {
+      final units = loadInt64(string, i * 2);
+      if (_noSurrogate(units)) {
+        size +=
+            4 +
+            _countLanes(_lanes(units & _notAsciiUnits)) +
+            _countLanes(_lanes(units & _threeByteUnits));
+        i += 4;
+        continue;
+      }
     }
     final unit = loadUint16(string, i * 2);
     i++;
@@ -322,19 +351,42 @@ Uint8List _encodeTwoByte(String string, int start, int end) {
       i++;
     }
   }
-  final result = Uint8List(size);
-  var j = 0;
-  i = start;
+  return size;
+}
+
+/// UTF-8 of the code units of [string] from [start] to [end]. A surrogate
+/// without its pair is written as U+FFFD.
+Uint8List _encodeTwoByte(String string, int start, int end) {
+  final result = Uint8List(_measureTwoByte(string, start, end));
+  var j = 0, i = start;
   while (i < end) {
     if (i + 4 <= end) {
       final units = loadInt64(string, i * 2);
       if (units & _notAsciiUnits == 0) {
-        storeUint8(result, j, units & 0xFF);
-        storeUint8(result, j + 1, units >> 16 & 0xFF);
-        storeUint8(result, j + 2, units >> 32 & 0xFF);
-        storeUint8(result, j + 3, units >>> 48);
+        storeUint32(
+          result,
+          j,
+          units & 0xFF |
+              units >> 8 & 0xFF00 |
+              units >> 16 & 0xFF0000 |
+              units >>> 24 & 0xFF000000,
+        );
         i += 4;
         j += 4;
+        continue;
+      }
+      if (_lanes(units & _threeByteUnits) == _laneTops && _noSurrogate(units)) {
+        final c = _threeBytes(units >> 32 & 0xFFFF);
+        storeInt64(
+          result,
+          j,
+          _threeBytes(units & 0xFFFF) |
+              _threeBytes(units >> 16 & 0xFFFF) << 24 |
+              c << 48,
+        );
+        storeUint32(result, j + 8, c >> 16 | _threeBytes(units >>> 48) << 8);
+        i += 4;
+        j += 12;
         continue;
       }
     }
