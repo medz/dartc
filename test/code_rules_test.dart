@@ -60,6 +60,36 @@ void main() {
     expect(result.exitCode, 0, reason: '${result.stdout}');
   });
 
+  test('the legacy compiler crosses into pub only through its driver', () {
+    final packages = {
+      for (final folder in Directory('pub').listSync().whereType<Directory>())
+        if (File('${folder.path}/pubspec.yaml').existsSync())
+          folder.uri.pathSegments.where((part) => part.isNotEmpty).last,
+    };
+    final root = Directory.current.uri;
+    final failures = <String>[];
+    for (final path in _sources()) {
+      final isLegacy = path.startsWith('src/lib/');
+      if (!isLegacy && !path.startsWith('pub/')) continue;
+      for (final reference in _references(path)) {
+        final uri = Uri.parse(reference);
+        final next = root.resolve(path).resolveUri(uri).toString();
+        final isPub = uri.scheme == 'package'
+            ? packages.contains(uri.pathSegments.firstOrNull)
+            : next.startsWith(root.resolve('pub/').toString());
+        final isSrc = uri.scheme == 'package'
+            ? uri.pathSegments.firstOrNull == 'dartc_compiler'
+            : next.startsWith(root.resolve('src/').toString());
+        if (isLegacy
+            ? isPub && reference != 'package:dartc_driver/dartc_driver.dart'
+            : isSrc) {
+          failures.add('$path → $reference');
+        }
+      }
+    }
+    expect(failures, isEmpty);
+  });
+
   test('files have at most 600 lines and functions at most 80', () {
     final found = <String>[];
     void check(String what, int lines, int limit) {
@@ -82,6 +112,23 @@ void main() {
     }
     expect(found, isEmpty);
   });
+}
+
+/// URIs named by a library, including conditional imports and exports.
+Iterable<String> _references(String path) sync* {
+  final unit = parseString(
+    content: File(path).readAsStringSync(),
+    path: path,
+    throwIfDiagnostics: false,
+  ).unit;
+  for (final directive in unit.directives.whereType<UriBasedDirective>()) {
+    if (directive.uri.stringValue case final String uri) yield uri;
+    if (directive is NamespaceDirective) {
+      for (final configuration in directive.configurations) {
+        if (configuration.uri.stringValue case final String uri) yield uri;
+      }
+    }
+  }
 }
 
 /// Calls [_found] with the name and length of each function with a body.
