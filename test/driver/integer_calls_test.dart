@@ -33,19 +33,29 @@ final _programs = {
   'integer_steps': (
     allowsLegacy: false,
     bodies: const {'identity', 'step', 'callStep'},
+    plainOnly: const <String>{},
     output: [for (final (x, _, step) in _cases) '$x $step $step'],
-    bytes: (plain: 464, optimized: 456),
+    bytes: (plain: 464, optimized: 424),
   ),
   'integer_sign': (
     allowsLegacy: false,
     bodies: const {'_increment', '_nextOr', 'signChecks'},
+    plainOnly: const <String>{},
     output: const ['4', '3', '2', '2', '4', '3', '3', '12'],
     bytes: (plain: 552, optimized: 544),
+  ),
+  'integer_forwarding': (
+    allowsLegacy: false,
+    bodies: const {'observe', '_argument'},
+    plainOnly: const {'_second', '_choose'},
+    output: const ['3', '-6', '2', '0', '$_max', '$_min', '1', '-1'],
+    bytes: (plain: 600, optimized: 520),
   ),
   'integer_calls': (
     allowsLegacy: true,
     // narrowStep's Dart body is new; the Int32 C adapter is not.
-    bodies: const {'identity', 'step', 'callStep', 'narrowStep'},
+    bodies: const {'step', 'callStep', 'narrowStep'},
+    plainOnly: const {'identity'},
     output: [
       for (final (_, _, step) in _cases) '$step $step $step',
       'calls=${_cases.length}',
@@ -134,11 +144,10 @@ void main() {
               experimentalSsa: true,
               optimizations: optimized ? {...Optimization.values} : {},
             ),
-            ssaContract: _contract(
-              path,
-              fixture.bodies,
-              allowsLegacy: fixture.allowsLegacy,
-            ),
+            ssaContract: _contract(path, {
+              ...fixture.bodies,
+              if (!optimized) ...fixture.plainOnly,
+            }, allowsLegacy: fixture.allowsLegacy),
           );
           if (fixture.bytes case final bytes?) {
             expect(

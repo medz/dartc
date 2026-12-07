@@ -1,6 +1,8 @@
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 
+part 'src/leaf_calls.dart';
+
 extension MirOptimization on MirFunction {
   /// This function with empty arms of conditionals bypassed, preserving the
   /// values sent to joins.

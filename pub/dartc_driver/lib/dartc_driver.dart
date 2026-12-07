@@ -14,6 +14,9 @@ export 'package:dartc_frontend/dartc_frontend.dart' show declarationOf;
 export 'package:dartc_ir/ssa.dart' show Declaration;
 export 'package:dartc_object/dartc_object.dart' show CallSite, Fragment;
 
+// Lowering adds at most one selection per block parameter.
+final _maxMirValues = maxValues ~/ 2;
+
 /// What this compiler builds of one library for a macOS ARM64 object, decided
 /// in the front-end isolate that resolved its units: the functions whose bodies
 /// it supports and that call only each other. They neither allocate, throw
@@ -32,8 +35,7 @@ final class ObjectPlan(Iterable<CompilationUnit> units) {
     _functions.addAll({
       for (final function in functions)
         if (function.parameters.length <= maxParameters &&
-            // Lowering adds at most one selection per block parameter.
-            2 * function.valueLimit <= maxValues)
+            function.valueLimit <= _maxMirValues)
           function.declaration: function,
     });
     // Each round leaves out a function, or ends.
@@ -58,17 +60,19 @@ final class ObjectPlan(Iterable<CompilationUnit> units) {
     Iterable<Declaration> roots = const [],
     required bool simplifies,
   }) {
-    final reached = <Declaration>{};
+    final leaves = simplifies ? LeafInliner(_functions) : null;
+    final reached = <Declaration, MirFunction>{};
     final pending = [...exports.keys, ...roots];
     while (pending.isNotEmpty) {
       final declaration = pending.removeLast();
-      if (reached.add(declaration)) {
-        pending.addAll(_functions[declaration]!.callees);
-      }
+      if (reached.containsKey(declaration)) continue;
+      final body = _functions[declaration]!;
+      final next = leaves?.inline(body, maxValues: _maxMirValues) ?? body;
+      reached[declaration] = next;
+      pending.addAll(next.callees);
     }
     final batch = [
-      for (final function in _functions.values)
-        if (reached.contains(function.declaration)) function,
+      for (final declaration in _functions.keys) ?reached[declaration],
     ];
     final symbols = {...this.symbols};
     return Isolate.run(
