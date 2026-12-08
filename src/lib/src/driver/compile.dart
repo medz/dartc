@@ -11,7 +11,7 @@ import 'package:dartc_compiler/optimize.dart';
 import 'package:dartc_compiler/source.dart';
 import 'package:dartc_compiler/translate.dart';
 import 'package:dartc_driver/dartc_driver.dart'
-    show MixedBindings, ObjectPlan, SsaObjectContract, declarationOf;
+    show ObjectPlan, SsaObjectContract, declarationOf;
 
 /// Compiles the program at [path], which uses [sdk], to an executable.
 ///
@@ -39,20 +39,16 @@ Future<Uint8List> buildProgram(
     program,
     target: target,
     checksAssertions: options.checksAssertions,
-    leaves: plan?.symbols ?? const {},
-    bindingSymbol: plan?.bindingSymbol,
+    leaves: plan?.bridgeSymbols ?? const {},
   );
-  final bindings = plan == null ? null : MixedBindings(plan);
-  var code = _emit(module, options, entry: entrySymbol, bindings: bindings);
+  var code = _emit(module, options, entry: entrySymbol);
   if (plan != null) {
-    final compilation = await plan.compile(
-      roots: plan.referencedBy(code.externals),
-      includeExports: false,
-      mixed: bindings,
+    final fragments = await plan.compileBridge(
+      code.externals,
       simplifies: simplifies,
       workers: options.workers,
     );
-    code = code.including(compilation.fragments, const {}, executable: true);
+    code = code.including(fragments, const {}, executable: true);
   }
   return linkProgram(code, path, options);
 }
@@ -124,7 +120,7 @@ Future<({Uint8List bytes, String header})> buildLibrary(
     target: options.target,
     checksAssertions: options.checksAssertions,
   );
-  final code = _emit(module!, options);
+  final code = _emit(module, options);
   final bytes = switch (options.target.system) {
     .macos => _macosLibrary(
       code,
@@ -154,61 +150,40 @@ Future<({Uint8List bytes, String header})> _ssaObject(
   final api = libraryInterface(program, options.target);
   final plan = _plan(program);
   final simplifies = options.optimizations.contains(Optimization.simplifyMir);
-  final remaining = api.entries
-      .where((e) => !plan.exports.containsKey(declarationOf(e.element)))
-      .toList();
-  ({Uint8List bytes, String header}) result(Uint8List object) => (
-    header: api.header,
-    bytes: archive == null
-        ? object
-        : writeArchive(object, '$archive.o', api.entries.map((e) => e.name)),
+  final object = await plan.library(
+    entries: api.entries.map((e) => declarationOf(e.element)).toSet(),
+    archive: archive,
+    simplifies: simplifies,
+    workers: options.workers,
+    contract: contract,
   );
-  if (remaining.isEmpty) {
-    final compilation = await plan.compile(
-      simplifies: simplifies,
-      workers: options.workers,
-      onBatch: contract?.onBatch,
-    );
-    contract?.checkBodies(plan, compilation.fragments);
-    return result(plan.writeObject(compilation));
-  }
+  if (object != null) return (bytes: object, header: api.header);
   contract?.beforeLegacyCode();
   final module = translateExports(
     program,
-    remaining,
+    api.entries,
     target: options.target,
     checksAssertions: options.checksAssertions,
-    leaves: plan.symbols,
-    bindingSymbol: plan.bindingSymbol,
+    leaves: plan.bridgeSymbols,
   );
-  final bindings = MixedBindings(plan, includesExports: true);
-  final code = _emit(module, options, bindings: bindings);
-  final compilation = await plan.compile(
-    roots: plan.referencedBy(code.externals),
-    mixed: bindings,
+  final code = _emit(module, options);
+  final fragments = await plan.compileBridge(
+    code.externals,
     simplifies: simplifies,
     workers: options.workers,
     onBatch: contract?.onBatch,
   );
-  final fragments = compilation.fragments;
   contract?.checkBodies(plan, fragments);
-  final entries = plan.mixedEntries(
-    runsEvents: module.eventLoop != null,
-    rootIsolate: code.objects.containsKey('.isolate') ? '.isolate' : null,
-  );
-  return result(
-    writeMachoObject(
-      code.including([...fragments, ...entries.wrappers], entries.names),
-    ),
+  final mixed = writeMachoObject(code.including(fragments, const {}));
+  return (
+    header: api.header,
+    bytes: archive == null
+        ? mixed
+        : writeArchive(mixed, '$archive.o', api.entries.map((e) => e.name)),
   );
 }
 
-EmittedCode _emit(
-  HirModule module,
-  CompileOptions options, {
-  String? entry,
-  MixedBindings? bindings,
-}) {
+EmittedCode _emit(HirModule module, CompileOptions options, {String? entry}) {
   final optimizesLowering = options.optimizations.contains(
     Optimization.foldLir,
   );
@@ -216,7 +191,6 @@ EmittedCode _emit(
     lowerProgram(
       optimizeProgram(module, enabled: options.optimizations),
       system: options.target.system,
-      bindings: bindings,
       collectsAlways: options.collectsAlways,
       foldsLir: optimizesLowering,
       sharesDispatch: optimizesLowering,

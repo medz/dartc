@@ -21,7 +21,7 @@ const preserved = [19, 20, 21, 22, 23, 24, 25, 26, 27];
 
 /// The operands of [operation], in order.
 List<int> operandsOf(WordOp operation) => switch (operation) {
-  ConstI64() || StackSpace() || DataAddress() || IsolateAddress() => const [],
+  ConstI64() || StackSpace() || DataAddress() => const [],
   CopyI64(:final value) ||
   ZeroExtendI32(:final value) ||
   SignExtendI32(:final value) ||
@@ -31,7 +31,7 @@ List<int> operandsOf(WordOp operation) => switch (operation) {
   UnsignedDivideI64(:final left, :final right) ||
   SignedLessI64(:final left, :final right) => [left, right],
   SubProductI64(:final from, :final left, :final right) => [from, left, right],
-  LoadWord(:final address) || LoadAcquireWord(:final address) => [address],
+  LoadWord(:final address) => [address],
   StoreWord(:final address, :final value) => [address, value],
   CallAddress(:final address, :final arguments) => [address, ...arguments],
   SelectI64(:final condition, :final ifTrue, :final ifFalse) => [

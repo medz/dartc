@@ -18,14 +18,12 @@ HirModule translateProgram(
   bool checksAssertions = false,
   Reasons? reasons,
   Map<ssa.Declaration, String> leaves = const {},
-  ssa.BindingSymbol? bindingSymbol,
 }) => ProgramTranslator(
   program,
   target,
   checksAssertions: checksAssertions,
   reasons: reasons,
   leaves: leaves,
-  bindingSymbol: bindingSymbol,
 ).translate();
 
 /// The C interface of the resolved library, independent of code generation.
@@ -56,37 +54,27 @@ HirModule translateExports(
   required Target target,
   required bool checksAssertions,
   Map<ssa.Declaration, String> leaves = const {},
-  ssa.BindingSymbol? bindingSymbol,
 }) => ProgramTranslator(
   program,
   target,
   checksAssertions: checksAssertions,
   leaves: leaves,
-  bindingSymbol: bindingSymbol,
 ).translateExports(entries);
 
-/// Translates the exports outside [leafExports] and preserves the full C header.
-({HirModule? module, String header}) translateLibrary(
+/// Compiles the library and writes the full C header.
+({HirModule module, String header}) translateLibrary(
   SourceProgram program, {
   Target target = .macosArm64,
   bool checksAssertions = false,
-  Map<ssa.Declaration, String> leaves = const {},
-  Set<ssa.Declaration> leafExports = const {},
 }) {
   final api = libraryInterface(program, target);
-  final entries = api.entries
-      .where((e) => !leafExports.contains(ssa.declarationOf(e.element)))
-      .toList();
   return (
-    module: entries.isEmpty
-        ? null
-        : translateExports(
-            program,
-            entries,
-            target: target,
-            checksAssertions: checksAssertions,
-            leaves: leaves,
-          ),
+    module: translateExports(
+      program,
+      api.entries,
+      target: target,
+      checksAssertions: checksAssertions,
+    ),
     header: api.header,
   );
 }

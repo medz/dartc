@@ -3,7 +3,6 @@ import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/source.dart';
-import 'package:dartc_driver/dartc_driver.dart' as ssa;
 
 import 'builder.dart';
 import 'captures.dart';
@@ -22,28 +21,10 @@ final class GlobalTable(
 
   /// Has work done later.
   final void Function(HirFunction function, void Function() work) _schedule,
-  final ssa.BindingSymbol? _bindingSymbol,
 ) {
   final _variables = <PropertyInducingElement, GlobalVariable>{};
 
-  final _bindingAccessors = <String, HirLeafFunction>{};
-
-  HirLeafFunction? bindingAccessor(PropertyAccessorElement e, [AstNode? read]) {
-    if (_bindingSymbol == null && _scope.leaves.isEmpty) return null;
-    if (!e.isOriginVariable || e.variable is! TopLevelVariableElement) {
-      return null;
-    }
-    final id = ssa.declarationOf(e);
-    final symbol = _bindingSymbol?.call(id, read) ?? _scope.leaves[id];
-    if (symbol == null) return null;
-    return _bindingAccessors.putIfAbsent(
-      symbol,
-      () =>
-          HirLeafFunction(symbol, [if (e is SetterElement) .integer], .integer),
-    );
-  }
-
-  Iterable<HirGlobal> get storage => [
+  Iterable<HirGlobal> get globals => [
     for (final GlobalVariable(:global, :isSet) in _variables.values) ...[
       global,
       ?isSet,
@@ -65,10 +46,6 @@ final class GlobalTable(
       _variables[element] ?? _make(element);
 
   GlobalVariable? _make(PropertyInducingElement element) {
-    if (element.getter case final getter?
-        when bindingAccessor(getter) != null) {
-      throw StateError('Duplicate storage for ${element.displayName}.');
-    }
     final declared = _declarations[element];
     if (declared == null) return null;
     CompileFailure unsupported(String what) =>

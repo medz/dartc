@@ -12,7 +12,6 @@ extension MirLowering on MirFunction {
     String Function(String)? literal,
     String Function(Declaration)? symbol,
     Map<BindingWord, int> bindings = const {},
-    bool mixed = false,
   }) {
     var next = valueLimit;
     BasicBlock<WordOp> lowerBlock(BasicBlock<MirOp> block) {
@@ -23,8 +22,7 @@ extension MirLowering on MirFunction {
       }
 
       int? base;
-      int address() =>
-          base ??= add(mixed ? IsolateAddress() : DataAddress(bindingData));
+      int address() => base ??= add(DataAddress(bindingData));
 
       for (final (id, operation) in block.definitions) {
         final op = switch (operation) {

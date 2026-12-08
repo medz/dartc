@@ -23,16 +23,14 @@ final class FunctionEmitter(
   final String symbol,
   final String Function(Declaration) symbolOf, {
   final bool far = false,
-  final String? rootIsolate,
 }) {
   late final _allocation = Allocation(function);
-  late final _saved = [..._allocation.saved, if (rootIsolate != null) 28];
   late final _framed =
       _allocation.calls ||
-      _saved.isNotEmpty ||
+      _allocation.saved.isNotEmpty ||
       _allocation.slots > 0 ||
       _allocation.bufferBytes > 0;
-  late final _bufferBase = 8 * (_saved.length + _allocation.slots);
+  late final _bufferBase = 8 * (_allocation.saved.length + _allocation.slots);
   late final _extra = (_bufferBase + _allocation.bufferBytes + 15) & -16;
   late final _parameters = {
     for (final block in function.blocks) block.id: block.parameters,
@@ -86,15 +84,9 @@ final class FunctionEmitter(
         );
         if (_extra > 4096) _words.add(store(zero, sp, 0));
       }
-      for (final (i, register) in _saved.indexed) {
+      for (final (i, register) in _allocation.saved.indexed) {
         _words.add(store(register, sp, i));
       }
-    }
-    if (rootIsolate case final root?) {
-      _addresses.add((offset: _words.length * 4, symbol: root));
-      _words
-        ..add(pageAddress(28))
-        ..add(addImmediate(28, 28, 0));
     }
     _moveAll([
       for (final (i, parameter) in function.parameters.indexed)
@@ -105,7 +97,7 @@ final class FunctionEmitter(
 
   void _restoreFrame() {
     if (_framed) {
-      for (final (i, register) in _saved.indexed) {
+      for (final (i, register) in _allocation.saved.indexed) {
         _words.add(load(register, sp, i));
       }
       _words
@@ -114,7 +106,7 @@ final class FunctionEmitter(
     }
   }
 
-  int _slot(Location at) => _saved.length + at.slot;
+  int _slot(Location at) => _allocation.saved.length + at.slot;
 
   /// The register that has [value], using [scratch] if it is not in one.
   int _read(int value, int scratch) {
@@ -164,10 +156,6 @@ final class FunctionEmitter(
       case SignExtendI32(:final value):
         final d = _target(id);
         _words.add(signExtendWord32(d, _read(value, _left)));
-        _write(id, d);
-      case LoadAcquireWord(:final address):
-        final d = _target(id);
-        _words.add(loadAcquire(d, _read(address, _left)));
         _write(id, d);
       case ZeroExtendI32(:final value):
         final d = _target(id);
@@ -246,8 +234,6 @@ final class FunctionEmitter(
         _words
           ..add(pageAddress(d))
           ..add(addImmediate(d, d, 0));
-      case IsolateAddress():
-        _words.add(move(d, 28));
       case LoadWord(:final address, :final width, :final offset):
         final (base, scaled) = _memory(address, offset, width);
         _words.add(loadSized(d, base, width.bytes, scaled));

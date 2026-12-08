@@ -24,12 +24,15 @@ SsaObjectContract _contract(
 void main() {
   const target = CompileOptions(target: .macosArm64);
   const ssa = CompileOptions(target: .macosArm64, experimentalSsa: true);
-  test('explicit roots retain their own writable Mach-O section', () async {
+  test('explicit roots select their own storage and diagnostics', () async {
     final source = await load('''
 int x = 0;
 int y = 0;
 int first() => x;
 int both() => x + y;
+int bad = fail();
+int fail() => throw 42;
+int readBad() => bad;
 ''');
     final plan = ObjectPlan(source.main.units.map((u) => u.ast));
     expect(plan.exports, isEmpty);
@@ -52,6 +55,20 @@ int both() => x + y;
       );
       expect(object, isNot(contains('_pthread_mutex_lock')));
     }
+    await expectLater(
+      plan.compile(
+        roots: [plan.symbols.keys.singleWhere((d) => d.name == 'readBad')],
+        includeExports: false,
+        simplifies: true,
+      ),
+      throwsA(
+        isA<UnsupportedError>().having(
+          (error) => error.message,
+          'message',
+          contains('main.dart:5:11: Not supported yet: initializer of bad'),
+        ),
+      ),
+    );
   });
   for (final kind in [LibraryKind.object, LibraryKind.static]) {
     test('default ${kind.name} rejects an SSA ownership contract', () async {
@@ -86,13 +103,7 @@ int both() => x + y;
 
     test('explicit SSA mixes a catching C export into ${kind.name}', () async {
       const path = 'test/driver/integer_catches.dart';
-      const owned = {
-        'widen',
-        'truncate',
-        'changes',
-        'get:_changes',
-        'set:_changes',
-      };
+      const owned = {'widen', 'truncate'};
       await expectLater(
         compileLibrary(
           path,
@@ -116,7 +127,9 @@ int both() => x + y;
         options: ssa,
         ssaContract: _contract(path, owned, mixed: true),
       );
-      expect(latin1.decode(result.bytes), contains('l.depth\x00'));
+      final symbols = latin1.decode(result.bytes);
+      expect(symbols, isNot(contains('dartc.bindings\x00')));
+      expect(symbols, isNot(contains('l.depth\x00')));
       expect(result.header, contains('catchValue('));
       expect(result.header, contains('wide('));
     });

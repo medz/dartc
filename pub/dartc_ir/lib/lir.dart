@@ -32,17 +32,11 @@ final class StackSpace(final int bytes) extends WordOp;
 
 final class DataAddress(final String symbol) extends WordOp;
 
-/// The current isolate's data pointer supplied by a mixed Dart caller.
-final class IsolateAddress() extends WordOp;
-
 enum AccessWidth(final int bytes) {
   byte(1),
   word32(4),
   word(8),
 }
-
-/// An aligned word read at a cross-thread admission point.
-final class LoadAcquireWord(final int address) extends WordOp;
 
 final class LoadWord(
   final int address,

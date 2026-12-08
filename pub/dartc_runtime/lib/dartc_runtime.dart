@@ -88,6 +88,3 @@ LirFunction consoleHook(Declaration target, {required bool writable}) {
   b.end = Return(result);
   return f.finish();
 }
-
-/// Root host entry services, shared with objects using the full event runtime.
-const hostDepth = '.depth', hostEnter = '.enter', hostLeave = '.leave';

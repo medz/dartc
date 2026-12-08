@@ -40,11 +40,9 @@ final class StaticTranslator(
     if (element is! GetterElement || isInstanceMember(element)) {
       _unsupported(node);
     }
-    final HirCallable? getter;
-    if (_scope.globals.bindingAccessor(element, node) case final owned?) {
-      getter = owned;
-    } else if (_variableOf(element) case final found?) {
-      final variable = _scope.globals.of(found) ?? _unsupported(node);
+    final HirFunction? getter;
+    if (_variableOf(element) case final found?) {
+      final variable = _scope.globalOf(found) ?? _unsupported(node);
       getter = variable.getter;
       if (getter == null) return _builder.add(HirLoadGlobal(variable.global));
     } else {
@@ -60,25 +58,19 @@ final class StaticTranslator(
   }
 
   /// Whether the program declares [setter].
-  bool declares(SetterElement setter) =>
-      _scope.globals.bindingAccessor(setter) != null ||
-      switch (_variableOf(setter)) {
-        final variable? => _scope.globals.of(variable) != null,
-        null => _scope.functionOf(setter) != null,
-      };
+  bool declares(SetterElement setter) => switch (_variableOf(setter)) {
+    final variable? => _scope.globalOf(variable) != null,
+    null => _scope.functionOf(setter) != null,
+  };
 
   /// Writes with a setter that the program declares.
   void write(SetterElement setter, HirValue value) {
-    if (_scope.globals.bindingAccessor(setter) case final owned?) {
-      _builder.call(HirCall(owned, [value]));
-      return;
-    }
     final variable = _variableOf(setter);
     if (variable == null) {
       _builder.call(HirCall(_scope.functionOf(setter)!, [value]));
       return;
     }
-    final GlobalVariable(:global, :isSet) = _scope.globals.of(variable)!;
+    final GlobalVariable(:global, :isSet) = _scope.globalOf(variable)!;
     if (isSet == null) {
       _builder.add(HirStoreGlobal(global, value));
     } else {

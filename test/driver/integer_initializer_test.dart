@@ -19,12 +19,13 @@ import 'package:dartc/interop.dart';
 int value = fail();
 int fail() => throw 42;
 int change(int n) => value = n + 1;
-int store(int n) => change(n);
+void store(int n) { change(n); }
+int loadValue() => value;
 @Export<Int64 Function(Int64)>()
 int replace(int n) {
-  if (n < 0) { store(n); return value; }
+  if (n < 0) { store(n); return loadValue(); }
   if (n < 3) { value = 7; } else { value = n + 2; }
-  return value;
+  return loadValue();
 }
 ''',
           'caller.c': '''
@@ -36,7 +37,7 @@ int main(void) { return replace(-1) == 0 && replace(1) == 7 && replace(40) == 42
       },
     );
     test(
-      'earlier non-late declarators bind later reads, MIR=$optimize',
+      'local declarators run in order, but library initializers are lazy, MIR=$optimize',
       () async {
         final work = writePackageSources({
           'api.dart': """
@@ -44,73 +45,24 @@ import 'dart:ffi';
 import 'package:dartc/interop.dart';
 int value = fail();
 int fail() => throw 42;
+int number = 42;
+int first = (number = 7) + 1, second = number;
 @Export<Int64 Function()>()
-int read() { int a = (value = 7) + 1, b = value; return a + b; }
+int read() { int a = (value = 7) + 1, b = value; return a + b + second; }
 """,
           'caller.c': """
 #include "api.h"
-int main(void) { return read() != 15; }
+int main(void) { return read() != 57; }
 """,
         });
-        await _object(work, {'read', 'set:value'}, optimize, 856);
+        await _object(
+          work,
+          {'read', 'set:value', 'get:second'},
+          optimize,
+          1152,
+        );
       },
     );
-    test('mixed closures read only after assignment, MIR=$optimize', () async {
-      final work = writeSources({
-        'main.dart': '''
-String text = 'hello';
-int value = fail();
-int fail() => throw 42;
-void run(void Function() f) => f();
-void store(int n) { value = n; }
-void main() {
-  run(() { int a = (value = 7) + 1, b = value; print(a + b); });
-  run(() { store(42); print(value); });
-  run(() { value = 7; print(value); });
-  run(() { value = 3; });
-  print(text);
-}
-''',
-      });
-      final path = '${work.path}/main.dart', output = '${work.path}/app';
-      final errors = StringBuffer();
-      final status = await runCommand(
-        [
-          path,
-          '--target=macos-arm64',
-          '--experimental-ssa',
-          if (!optimize) '--no-simplify-mir',
-          '-o',
-          output,
-        ],
-        output: StringBuffer(),
-        errors: errors,
-        sdk: packagedSdkFor,
-      );
-      expect(status, 0, reason: '$errors');
-      if (Host.local case final host?) {
-        final run = await host.run(output);
-        expect((run.code, run.output), (0, '15\n42\n7\nhello\n'));
-      }
-    });
-    test('a mixed export calls the bound reader, MIR=$optimize', () async {
-      final work = writePackageSources({
-        'api.dart': """
-import 'dart:ffi';
-import 'package:dartc/interop.dart';
-int value = fail();
-int fail() => throw 42;
-int run(int Function() f) => f();
-@Export<Int64 Function(Int64)>()
-int sample(int n) => run(() { value = n; return value; });
-""",
-        'caller.c': """
-#include "api.h"
-int main(void) { return !(sample(42) == 42 && sample(-7) == -7); }
-""",
-      });
-      await _object(work, {'bound:value', 'set:value'}, optimize, null);
-    });
     test(
       'signed counters bound reentry without enumerating literals, MIR=$optimize',
       () async {
@@ -188,7 +140,7 @@ int main(void) {
       },
     );
     test(
-      'repeated initializer calls replay their writes, MIR=$optimize',
+      'acyclic helpers summarize distinct inputs and binding writes, MIR=$optimize',
       () async {
         final work = writePackageSources({
           'api.dart':
@@ -199,10 +151,12 @@ int value = again();
 int visits = 0;
 int flag = 0;
 int put() => flag = 1;
-int f0() => 0;
-${[for (var n = 1; n <= 30; n++) 'int f$n() => f${n - 1}() + f${n - 1}();'].join('\n')}
+int f0(int n) { if (n < 0) return 0; return 0; }
+${[for (var n = 1; n <= 30; n++) 'int f$n(int x) => f${n - 1}(x + x) + f${n - 1}(x + x + 1);'].join('\n')}
 int again() {
-  f30(); put(); flag = 0; put();
+  flag = f30(0);
+  if (flag < 0) return value;
+  put(); flag = 0; put();
   if (flag < 1) return value;
   return visits++ < 1 ? value : 7;
 }
@@ -211,10 +165,15 @@ int read() => value;
 """,
         });
         // Compile the diamond, rather than executing its two billion native calls.
-        await _object(work, {'read', 'get:value', 'set:flag'}, optimize, 2624);
+        await _object(
+          work,
+          {'read', 'get:value', 'set:flag', 'f30'},
+          optimize,
+          3400,
+        );
       },
     );
-    test('large and cached stack peaks refuse a C export, MIR=$optimize', () async {
+    test('deep recursion and long helper chains are refused, MIR=$optimize', () async {
       for (final source in [
         'int value = again();\nint visits = 0;\nint again() => visits++ < 1000000000 ? value + 1 : 7;\n'
             'int read(int n) => value;',
@@ -274,17 +233,12 @@ int sample() => read(0);
             'initializer of value',
           ),
           (
-            'int value = fail();\nint fail() => throw 42;\n'
-                'int read(int n) { late int a = (value = 7) + 1, b = value; return b + a; }',
-            'initializer of value',
+            'final int value = again();\nint visits = 0;\n'
+                'int again() => visits++ < 1 ? value : 7;\nint read(int n) => value;',
+            'reentrant initialization of final variable',
           ),
           (
             'int value = again() + 1;\nint again() => value + 1;\nint read(int n) => value;',
-            'unproven recursion',
-          ),
-          (
-            'int value = again();\nint again() => value + 1;\nint call(int Function() f) => f();\n'
-                'int read(int n) { try { return call(() => value); } on StackOverflowError { return n; } }',
             'unproven recursion',
           ),
           (
@@ -296,13 +250,14 @@ int sample() => read(0);
             'initializer of value',
           ),
           (
-            'int value = fail();\nint fail() => throw 42;\nvoid maybe(int n) { if (n < 0) return; value = n; }\n'
-                'int read(int n) { maybe(n); return value; }',
+            'int value = fail();\nint fail() => throw 42;\n'
+                'int marked = (value = 7) + 1;\n'
+                'int read(int n) { marked = 9; return marked + value; }',
             'initializer of value',
           ),
           (
-            'int value = fail();\nint fail() => throw 42;\nint store() => value = 7;\n'
-                'int read(int n) { late int deferred = store(); return value + deferred; }',
+            'int value = fail();\nint fail() => throw 42;\nvoid maybe(int n) { if (n < 0) return; value = n; }\n'
+                'int read(int n) { maybe(n); return value; }',
             'initializer of value',
           ),
           (
@@ -333,59 +288,14 @@ int sample() => read(0);
             sdk: packagedSdkFor,
           );
           expect(status, 1, reason: source);
-          expect('$errors', contains('$path:1:13: Not supported yet: $reason'));
+          final column = source.startsWith('final ') ? 19 : 13;
+          expect(
+            '$errors',
+            contains('$path:1:$column: Not supported yet: $reason'),
+          );
         }
       },
     );
-    for (final kind in ['exe', 'object', 'static']) {
-      for (final (used, ssa) in [(true, true), (false, true), (true, false)]) {
-        test(
-          '$kind closure access to a throwing initializer, used=$used, SSA=$ssa, MIR=$optimize',
-          () async {
-            final expression = used ? 'read(() => value)' : '42';
-            final imports = kind != 'exe'
-                ? "import 'dart:ffi';\nimport 'package:dartc/interop.dart';\n"
-                : '';
-            final entry = kind != 'exe'
-                ? '@Export<Int64 Function()>()\nint inspect() => $expression;'
-                : 'void main() => print($expression);';
-            final work = writePackageSources({
-              'app.dart':
-                  '''${imports}int value = initialize();
-int initialize() => throw StateError('unbound');
-int read(int Function() f) => f();
-$entry
-''',
-            });
-            final path = '${work.path}/app.dart', errors = StringBuffer();
-            final status = await runCommand(
-              [
-                path,
-                '--target=macos-arm64',
-                if (ssa) '--experimental-ssa',
-                if (kind != 'exe') '--kind=$kind',
-                if (!optimize) '--no-simplify-mir',
-                '-o',
-                '${work.path}/program',
-              ],
-              output: StringBuffer(),
-              errors: errors,
-              sdk: packagedSdkFor,
-            );
-            expect(status, used && ssa ? 1 : 0, reason: '$errors');
-            if (used && ssa) {
-              final line = kind != 'exe' ? 3 : 1;
-              expect(
-                '$errors',
-                contains(
-                  '$path:$line:13: Not supported yet: initializer of value',
-                ),
-              );
-            }
-          },
-        );
-      }
-    }
   }
 }
 
@@ -404,7 +314,7 @@ Future<void> _object(
   Directory work,
   Set<String> bodies,
   bool optimize,
-  int? pureBytes,
+  int pureBytes,
 ) async {
   final file = File('${work.path}/api.dart');
   final made = await compileLibrary(
@@ -417,13 +327,12 @@ Future<void> _object(
       optimizations: optimize ? {...Optimization.values} : {},
     ),
     ssaContract: SsaObjectContract(
-      allowsLegacy: pureBytes == null,
       requiredBodies: {
         for (final name in bodies) (library: file.uri.toString(), name: name),
       },
     ),
   );
-  if (pureBytes != null) expect(made.bytes.length, pureBytes);
+  expect(made.bytes.length, pureBytes);
   if (!File('${work.path}/caller.c').existsSync()) return;
   if (Host.local case final host?) {
     File('${work.path}/api.o').writeAsBytesSync(made.bytes);

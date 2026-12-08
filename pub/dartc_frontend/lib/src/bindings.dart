@@ -24,25 +24,13 @@ extension on _Builder {
     _ => false,
   };
 
-  int _read(AstNode read, GetterElement get) {
+  int _read(GetterElement get) {
     if (get.variable.isConst) {
       final value = get.variable.computeConstantValue()?.toIntValue();
       if (value == null) throw const _OutsideSlice();
       return _define(IntLiteral(value));
     }
-    final getter = request(get, []);
-    if (assigned.isLazy(getter)) {
-      final setter = get.variable.setter;
-      if (_current.definitions.lastOrNull?.$2
-          case StaticCall(:final target, :final arguments)
-          when setter != null && target == declarationOf(setter)) {
-        return arguments.single;
-      }
-      if (assigned.before(read, getter)) {
-        return _define(ReadBinding((getter: getter, bound: false)));
-      }
-    }
-    return _define(StaticCall(getter, []));
+    return _define(StaticCall(request(get, []), []));
   }
 
   int _update(
@@ -53,7 +41,7 @@ extension on _Builder {
   }) {
     final setter = node.writeElement as SetterElement;
     if (op == '=') return _assign(setter, rhs!);
-    final old = _read(node, node.readElement as GetterElement);
+    final old = _read(node.readElement as GetterElement);
     if (op == '??=') return old;
     if (rhs != null && !_int(rhs.staticType)) throw const _OutsideSlice();
     final right = rhs == null ? _define(IntLiteral(1)) : _expression(rhs);
@@ -74,6 +62,7 @@ extension on _Builder {
     bool startsAtZero,
   ) {
     final writes = element is SetterElement;
+    if (!writes && !_int(init.staticType)) return null;
     final value = (getter: getter, bound: false);
     final bound = (getter: getter, bound: true);
     // A proven zero already has its value in a fresh zero-filled isolate.

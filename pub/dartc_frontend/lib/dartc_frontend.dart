@@ -7,7 +7,6 @@ import 'package:dartc_ffi/dartc_ffi.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart' hide FunctionBody;
 
-part 'src/assigned_bindings.dart';
 part 'src/builder.dart';
 part 'src/bindings.dart';
 
@@ -16,15 +15,14 @@ typedef LibraryMir = ({
   List<MirFunction> functions,
   Map<Declaration, String> exports,
   Map<Declaration, IntegerAbi> exportAbis,
-  Set<Declaration> exportRoots,
+  Set<Declaration> guarded,
   Map<Declaration, BindingInitializer> initializers,
-  AssignedBindings assigned,
   Declaration? command,
   Set<Declaration> integerAbi,
   Map<Declaration, Set<int>> listParameters,
 });
 
-/// Builds SSA MIR directly from the resolved [units] of one library. Functions
+/// Builds SSA MIR directly from the resolved [units]. Functions
 /// with constructs this front end does not build are left out.
 LibraryMir buildLibraryMir(
   Iterable<CompilationUnit> units, {
@@ -54,8 +52,11 @@ LibraryMir buildLibraryMir(
     if (body == null) continue;
     functions.add(body);
     if (element == entry && _commandSignature(entry!)) command = id;
-    if ((element is PropertyAccessorElement || _signature(element, false)) &&
-        _usesIntegerAbi(body)) {
+    if (_int(element.returnType) &&
+        _signature(element, false) &&
+        body.blocks.every(
+          (b) => b.definitions.every((d) => isIntegerOperation(d.$2)),
+        )) {
       integerAbi.add(id);
     }
     final lists = {
@@ -64,40 +65,25 @@ LibraryMir buildLibraryMir(
     };
     if (lists.isNotEmpty) listParameters[id] = lists;
   }
-  if (sources.guarded.isNotEmpty) {
-    final proven = returningIntegerFunctions(functions).total;
-    functions.removeWhere(
-      (f) =>
-          sources.guarded.contains(f.declaration) &&
-          !proven.contains(f.declaration),
-    );
-  }
   return (
     functions: functions,
     exports: native.names,
-    exportRoots: native.roots,
+    guarded: sources.guarded,
     exportAbis: native.abis,
     initializers: sources.initializers,
-    assigned: sources.assigned,
     command: command,
     integerAbi: integerAbi,
     listParameters: listParameters,
   );
 }
 
-({
-  Map<Declaration, String> names,
-  Map<Declaration, IntegerAbi> abis,
-  Set<Declaration> roots,
-})
-_discover(
+({Map<Declaration, String> names, Map<Declaration, IntegerAbi> abis}) _discover(
   _FunctionSources sources,
   bool executable,
   Declaration Function(ExecutableElement, List<_Value>) request,
 ) {
   final exports = <Declaration, String>{};
   final exportAbis = <Declaration, IntegerAbi>{};
-  final exportRoots = <Declaration>{};
   final named = <String, int>{};
   for (final variable
       in sources.variables.keys.whereType<TopLevelVariableElement>()) {
@@ -114,7 +100,6 @@ _discover(
         : annotation.getField('symbol')?.toStringValue() ?? e.displayName;
     if (export != null) {
       named.update(export, (n) => n + 1, ifAbsent: () => 1);
-      exportRoots.add(declarationOf(e));
     }
     if (e is! TopLevelFunctionElement || !_signature(e, executable)) continue;
     final types = e.formalParameters.map((p) => _valueType(p.type)!).toList();
@@ -130,25 +115,8 @@ _discover(
     }
   }
   exports.removeWhere((id, name) => named[name] != 1 || !_cName.hasMatch(name));
-  return (names: exports, abis: exportAbis, roots: exportRoots);
+  return (names: exports, abis: exportAbis);
 }
-
-/// A mixed caller can enter only bodies that exchange unboxed integers and
-/// use only integer operations and the current isolate’s integer bindings.
-bool _usesIntegerAbi(MirFunction body) => body.blocks.every(
-  (block) => block.definitions.every(
-    (d) => switch (d.$2) {
-      IntLiteral() ||
-      IntAdd() ||
-      IntSubtract() ||
-      IntLess() ||
-      StaticCall() ||
-      ReadBinding() ||
-      WriteBinding() => true,
-      _ => false,
-    },
-  ),
-);
 
 /// The declaration that MIR calls [element] by.
 Declaration declarationOf(ExecutableElement element) => (
@@ -185,10 +153,6 @@ final class _FunctionSources(
         if (node.initializer case final init?)
           declarationOf(variable.getter!): BindingInitializer(variable, init),
   };
-  late final assigned = AssignedBindings._(
-    (e) => _nodes[e]?.functionExpression.body,
-    initializers,
-  );
   late final variables = {
     for (final unit in units)
       for (final group
@@ -225,7 +189,6 @@ final class _FunctionSources(
         element,
         executable,
         request,
-        assigned,
       ).accessor(id, getter, init, binding.startsAtZero);
     }
     if (element.library.isInSdk && _read.add(element.library)) {
@@ -244,7 +207,6 @@ final class _FunctionSources(
             types,
             request,
             guarded,
-            assigned,
           );
   }
 
@@ -263,7 +225,6 @@ MirFunction? _build(
   List<_Value> types,
   Declaration Function(ExecutableElement, List<_Value>) request,
   Set<Declaration> guarded,
-  AssignedBindings assigned,
 ) {
   if (!_signature(element, executable) ||
       body.isAsynchronous ||
@@ -271,7 +232,7 @@ MirFunction? _build(
     return null;
   }
   try {
-    final builder = _Builder(element, executable, request, assigned);
+    final builder = _Builder(element, executable, request);
     final function = builder.build(body, declaration, types);
     if (builder.guarded) guarded.add(declaration);
     return function;
@@ -334,8 +295,7 @@ bool _commandSignature(TopLevelFunctionElement element) {
 bool _signature(ExecutableElement element, bool executable) =>
     (executable || !element.library.isInSdk) &&
     element.typeParameters.isEmpty &&
-    (_int(element.returnType) ||
-        executable && element.returnType is VoidType) &&
+    (_int(element.returnType) || element.returnType is VoidType) &&
     element.formalParameters.every(
       (p) =>
           p.isRequiredPositional &&

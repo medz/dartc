@@ -29,65 +29,15 @@ final class IntegerEntries(
     }
   }
 
-  /// All effectful entries use the same root, recursion depth and event loop
-  /// as a legacy export. A bounded pure call can complete at an idle depth
-  /// only when the library has no outermost event work.
-  void mixed({required bool runsEvents, required String? rootIsolate}) {
-    for (final MapEntry(key: target, value: name) in exports.entries) {
-      final slow = _adapter(
-        target,
-        name,
-        runtime: true,
-        rootIsolate: rootIsolate,
-      );
-      if (runsEvents || !pure.contains(target)) {
-        names[name] = slow;
-        continue;
-      }
-      final fast = _adapter(target, name);
-      final b = WordBuilder(target),
-          entry = b.block(abis[target]!.parameters.length);
-      final busy = b.block(), idle = b.block();
-      final depth = entry.add(
-        LoadAcquireWord(entry.add(DataAddress(hostDepth))),
-      );
-      entry.end = Branch(depth, busy.edge(), idle.edge());
-      const slowTarget = (library: 'dartc:entry', name: 'busy');
-      const fastTarget = (library: 'dartc:entry', name: 'idle');
-      busy.end = Return(busy.add(CallI64(slowTarget, entry.parameters)));
-      idle.end = Return(idle.add(CallI64(fastTarget, entry.parameters)));
-      final symbol = names[name] = 'dartc.admit.$name';
-      wrappers.add(
-        compileFunction(
-          b.finish(),
-          symbol,
-          (d) => d == slowTarget ? slow : fast,
-        ),
-      );
-    }
-  }
-
-  String _adapter(
-    Declaration target,
-    String name, {
-    bool lock = false,
-    bool runtime = false,
-    String? rootIsolate,
-  }) {
+  String _adapter(Declaration target, String name, {bool lock = false}) {
     final abi = abis[target]!;
-    if (!lock &&
-        !runtime &&
-        abi.result == 64 &&
-        abi.parameters.every((b) => b == 64)) {
+    if (!lock && abi.result == 64 && abi.parameters.every((b) => b == 64)) {
       return symbols[target]!;
     }
-    final symbol = runtime ? 'dartc.root.$name' : 'dartc.export.$name';
+    final symbol = 'dartc.export.$name';
     final builder = WordBuilder(target),
         block = builder.block(abi.parameters.length);
-    const enter = (library: 'dartc:host', name: hostEnter);
-    const leave = (library: 'dartc:host', name: hostLeave);
     final mutex = lock ? block.add(DataAddress(_exportMutex)) : null;
-    if (runtime) block.add(CallI64(enter, []));
     if (mutex != null) block.add(CallI64(_lock, [mutex]));
     final args = [
       for (final (i, bits) in abi.parameters.indexed)
@@ -98,19 +48,12 @@ final class IntegerEntries(
     ];
     final result = block.add(CallI64(target, args));
     if (mutex != null) block.add(CallI64(_unlock, [mutex]));
-    if (runtime) block.add(CallI64(leave, []));
     // A C int32_t result consumes w0. Return its low word explicitly.
     block.end = Return(
       abi.result == 32 ? block.add(ZeroExtendI32(result)) : result,
     );
     wrappers.add(
-      compileFunction(
-        builder.finish(),
-        symbol,
-        (d) =>
-            d.library == 'dartc:host' ? d.name : symbols[d] ?? serviceSymbol(d),
-        rootIsolate: rootIsolate,
-      ),
+      compileFunction(builder.finish(), symbol, (d) => symbols[d] ?? d.name),
     );
     return symbol;
   }

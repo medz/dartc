@@ -3,8 +3,6 @@ import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/lir.dart';
 import 'package:dartc_compiler/native.dart';
 
-import 'package:dartc_driver/dartc_driver.dart' show MixedBindings, bindingData;
-
 import 'callbacks.dart';
 import 'dispatch.dart';
 import 'exports.dart';
@@ -59,7 +57,6 @@ const _uncaughtCode = 255;
 /// [onSymbols] receives the names used by calls and dispatch tables.
 LirModule lowerProgram(
   HirModule module, {
-  MixedBindings? bindings,
   bool collectsAlways = false,
   bool foldsLir = false,
   bool sharesDispatch = false,
@@ -83,9 +80,17 @@ LirModule lowerProgram(
   final dispatch = sharesDispatch
       ? SharedDispatch(layout, physical, shared)
       : null;
-  LirFunction lower(HirFunction f) =>
-      FunctionLowering(f, symbols, layout, statics, machine, dispatch).lower();
-  final bodies = physical.map(lower).toList();
+  final bodies = [
+    for (final function in physical)
+      FunctionLowering(
+        function,
+        symbols,
+        layout,
+        statics,
+        machine,
+        dispatch,
+      ).lower(),
+  ];
   final usesThread = machine.usesApi || module.callback != null;
   final exports = module.exports.isEmpty
       ? null
@@ -101,10 +106,7 @@ LirModule lowerProgram(
     else
       ...exports.functions,
   ];
-  final leaves = _leaves(module);
-  final bytes = bindings?.reserve(leaves.map((f) => f.name)) ?? 0;
-  final sharedDepth = bindings?.includesExports ?? false;
-  final data = _data(module, statics, machine, calls, bytes, sharedDepth);
+  final data = _data(module, statics, machine, calls, exports != null);
   final objects = [
     // Keep the stack limit within one load even when there are many globals.
     if (module.stackOverflow != null) stackLimit(),
@@ -118,7 +120,7 @@ LirModule lowerProgram(
             (f) => f.dispatchStub == null ? foldFunction(f, stable) : f,
           )
         : functions,
-    externals: _externals(leaves, functions, machine),
+    externals: _externals(module, functions, machine),
     data: data,
     tables: [...layout.tables(symbols), if (machine.usesApi) apiTable()],
     statics: objects,
@@ -209,21 +211,9 @@ Map<String, String> _entries(MachineLowering machine) => machine.usesApi
     ? nativePortEntries
     : const {};
 
-Set<HirLeafFunction> _leaves(HirModule module) => {
-  for (final function in module.functions)
-    for (final block in function.blocks) ...[
-      for (final instruction in block.instructions)
-        if (instruction case HirCall(:final HirLeafFunction target)) target,
-      if (block.terminator case HirInvoke(
-        call: HirCall(:final HirLeafFunction target),
-      ))
-        target,
-    ],
-};
-
 /// The functions of the system and of C that [functions] call.
 List<LirExternal> _externals(
-  Set<HirLeafFunction> leaves,
+  HirModule module,
   List<LirFunction> functions,
   MachineLowering machine,
 ) {
@@ -231,6 +221,17 @@ List<LirExternal> _externals(
     for (final function in functions)
       for (final block in function.blocks)
         for (final call in block.instructions.whereType<Call>()) call.symbol,
+  };
+  final leaves = {
+    for (final function in module.functions)
+      for (final block in function.blocks) ...[
+        for (final instruction in block.instructions)
+          if (instruction case HirCall(:final HirLeafFunction target)) target,
+        if (block.terminator case HirInvoke(
+          call: HirCall(:final HirLeafFunction target),
+        ))
+          target,
+      ],
   };
   return [
     for (final MapEntry(key: name, value: signature) in systemFunctions.entries)
@@ -248,17 +249,14 @@ List<LirData> _data(
   StaticData statics,
   MachineLowering machine,
   SystemCalls calls,
-  int bindingBytes,
-  bool sharedDepth,
+  bool isLibrary,
 ) => [
-  if (bindingBytes > 0)
-    LirData(bindingData, List.filled(bindingBytes, 0), isolated: true),
   ...statics.tables,
   if (machine.pollsImmediateKill)
     LirData(immediateKillSymbol, List.filled(8, 0), isolated: true),
   if (machine.usesBuffer)
     LirData(bufferSymbol, List.filled(outputBufferBytes, 0), isolated: true),
-  if (module.exports.isNotEmpty) ...exportData(calls, sharedDepth: sharedDepth),
+  if (isLibrary) ...exportData(calls),
   ...calls.data,
   if (module.callback != null) ...[...callbackData(calls), callbackMessage],
   if (machine.usesPortRegistry || machine.usesNativePorts) portRegistry(calls),

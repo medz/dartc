@@ -19,7 +19,7 @@ void main() {
         if (!optimize) '--no-simplify-mir',
       ];
       test(
-        'spawned isolates have independent integer bindings, MIR $optimize',
+        'a mixed executable keeps one set of bindings per isolate, MIR $optimize',
         () async {
           final output = '${writeSources({}).path}/program';
           final errors = StringBuffer();
@@ -42,22 +42,18 @@ void main() {
             (0, '23\n[25, 22, 1]\n[18, 15, 1]\n[99, 1]\n'),
           );
           final names = Process.runSync('nm', ['-j', output]).stdout as String;
-          for (final name in [
-            'change',
-            'initialize',
-            'get:balance',
-            'set:balance',
-          ]) {
-            expect(
-              names,
+          expect(names, isNot(contains('dartc.bindings')));
+          expect(
+            names,
+            isNot(
               matches(
                 RegExp(
-                  '^ssa\\.\\d+\\.${RegExp.escape(name)}\$',
+                  r'^ssa\.\d+\.(change|initialize|get:balance|set:balance)$',
                   multiLine: true,
                 ),
               ),
-            );
-          }
+            ),
+          );
         },
       );
 

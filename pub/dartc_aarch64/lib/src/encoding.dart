@@ -36,8 +36,6 @@ int divideUnsigned(int d, int n, int m) => 0x9ac00800 | m << 16 | n << 5 | d;
 int subtractProduct(int d, int n, int m, int a) =>
     0x9b008000 | m << 16 | a << 10 | n << 5 | d;
 int callRegister(int n) => 0xd63f0000 | n << 5;
-int loadAcquire(int d, int n) => 0xc8dffc00 | n << 5 | d;
-
 int pageAddress(int d) => 0x90000000 | d;
 
 int loadSized(int d, int n, int bytes, int scaled) =>

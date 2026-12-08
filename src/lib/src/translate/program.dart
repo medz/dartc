@@ -49,7 +49,6 @@ final class ProgramTranslator(
   @override final Target target, {
   @override required final bool checksAssertions,
   @override final Map<ssa.Declaration, String> leaves = const {},
-  final ssa.BindingSymbol? bindingSymbol,
 
   /// Where to record why functions are part of the program, if anywhere.
   final Reasons? reasons,
@@ -91,14 +90,7 @@ final class ProgramTranslator(
   late final _applications = ApplyTable(this, _unit);
   late final _forwarders = ForwarderTable(this, _declarations, _unit);
   late final _links = RuntimeLinks(program, core, createdClass, constants);
-  @override
-  late final globals = GlobalTable(
-    this,
-    _declarations,
-    constants,
-    schedule,
-    bindingSymbol,
-  );
+  late final _globals = GlobalTable(this, _declarations, constants, schedule);
   late final _functions = FunctionTable(this, _declarations);
   late final _work = Worklist.of(reasons, () => _functionSources);
   final _captures = <AstNode, Captures>{};
@@ -222,7 +214,7 @@ final class ProgramTranslator(
         ..._typeFunctions.dispatch,
         ..._applications.dispatch,
       },
-      globals: [...globals.storage, ...natives.globals, ...deferred.globals],
+      globals: [..._globals.globals, ...natives.globals, ...deferred.globals],
       tests: _tests.results(
         _dispatch.classes,
         _closures.closures,
@@ -251,7 +243,7 @@ final class ProgramTranslator(
     _needs.addInterruptChecks(module.functions);
     _work.finish(
       module,
-      () => [..._functions.declared, ..._fields.declared, ...globals.declared],
+      () => [..._functions.declared, ..._fields.declared, ..._globals.declared],
     );
     return module;
   }
@@ -261,7 +253,7 @@ final class ProgramTranslator(
   /// What [_allFunctions] are of.
   List<Iterable<HirFunction>> get _functionSources => [
     _functions.all,
-    globals.getters,
+    _globals.getters,
     _fields.functions,
     _dispatch.made,
     _closures.made,
@@ -501,6 +493,10 @@ final class ProgramTranslator(
 
   @override
   HirClass classAt(Level level) => _classes.atLevel(level);
+
+  @override
+  GlobalVariable? globalOf(PropertyInducingElement element) =>
+      _globals.of(element);
 
   @override
   HirInstruction? constantOf(HirType? type, DartObject? object) =>
