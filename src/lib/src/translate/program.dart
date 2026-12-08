@@ -57,6 +57,8 @@ final class ProgramTranslator(
 }) with TypeValues {
   SourceUnit get _unit => program.main.units.first;
   @override
+  late final bool hasNativeAssets = _links.hasNativeAssets;
+  @override
   LibraryElement get core =>
       program.main.element.typeProvider.objectElement.library;
   late final _declarations = Declarations([

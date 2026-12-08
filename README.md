@@ -204,6 +204,36 @@ Use `.so` for shared-library filenames on Linux. Add `--header math.h` to genera
 
 Functions exported by name are top-level, synchronous and not generic, and have required positional parameters. They take and give what `dart:ffi` functions do: integers, `Float`, `Double`, `Bool`, pointers, structs and unions.
 
+## Use packages with build hooks
+
+Some packages use a build hook to make native libraries, for example a package that loads a Rust or C library with `@Native`. Use `dartc build cli` for a program that uses these packages. The command runs the hooks and makes the same bundle as `dart build cli`:
+
+```sh
+dartc build cli -t bin/app.dart
+```
+
+```text
+build/cli/<os>_<arch>/bundle/
+  bin/app
+  lib/<dynamic libraries>
+```
+
+Keep the `bin` and `lib` folders together. The program finds its libraries relative to its own location. You can move the full `bundle` folder.
+
+The hooks are Dart programs. To run them, the `dart` command of the Dart SDK must be on your `PATH`. A program without hooks does not need the Dart SDK. Run `dart pub get` before the build.
+
+| Option | Purpose |
+| --- | --- |
+| `-t, --target <path>` | Set the entry point. Defaults to the only Dart file in `bin/`. |
+| `-o, --output <path>` | Set the output folder. Defaults to `build/cli/<os>_<arch>/`. |
+| `-p, --packages <path>` | Set the package config. Defaults to the one found from the entry point. |
+| `--target-os <os>` | Select `macos` or `linux`. Defaults to the host. |
+| `--target-arch <arch>` | Select `arm64` or `x64`. Defaults to the host. |
+| `--root-package <name>` | Set the package whose hooks run, with its dependencies. |
+| `--enable-asserts` | Check assertions. |
+
+Code assets with static linking are not supported yet. On macOS, dartc does not change the install names of the bundled libraries.
+
 ## Supported platforms
 
 | Operating system | CPU architecture | Target |
@@ -252,6 +282,7 @@ dartc <source.dart> -o <output> [options]
 | `--symbols` | Keep the names of functions, which profilers and debuggers show. |
 | `--experimental-ssa` | Compile supported integer functions through SSA MIR when producing macOS ARM64 object files. |
 | `--target <target>` | Select an output platform. Defaults to the host. |
+| `--native-assets <path>` | Read the locations of `@Native` assets from a `native_assets.yaml` file, in the format that `dart build` writes. `dartc build cli` writes this file for you. |
 
 Programs that use TLS load system OpenSSL 3 on Linux and system LibreSSL on macOS. Both support ALPN, honor system trust, application-provided roots and client authorities, and verify the peer hostname. On macOS, LibreSSL 48 supports TLS 1.3 and LibreSSL 46 supports TLS 1.2. System LibreSSL can log TLS 1.2 keys and reports a TLS exception if the connection requests TLS 1.3 key logging.
 

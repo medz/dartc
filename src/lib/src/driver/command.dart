@@ -5,17 +5,20 @@ import 'dart:typed_data';
 import 'package:dartc/compiler_api.dart'
     show CompileOptions, LibraryKind, Optimization, hostTarget, writeOutput;
 import 'package:dartc_compiler/native.dart';
+import 'package:dartc_driver/dartc_driver.dart' show buildCli, readNativeAssets;
 import 'package:dartc_compiler/source.dart';
 
 import 'compile.dart';
 
 const _usage = '''
 Usage: dartc <source.dart> -o <output> [options]
+       dartc build cli [options]  build with what build hooks make; see -h
 
   --kind <kind>        exe, which is the default, object, static or shared
   --target <target>    macos-arm64, linux-arm64 or linux-x64
   --install-name <id>  name used to load a macOS shared library
   --header <file.h>    where to write declarations for C
+  --native-assets <file>  where @Native finds assets, as dart build writes it
   -D<name>=<value>     what fromEnvironment knows; also --define <name>=<value>
   --enable-asserts     check assertions
   --symbols            keep the names of functions for profilers and debuggers
@@ -35,6 +38,17 @@ Future<int> runCommand(
   required StringSink errors,
   required FutureOr<SdkSources> Function(CompileOptions) sdk,
 }) async {
+  if (arguments case ['build', 'cli', ...final rest]) {
+    return buildCli(
+      rest,
+      output: output,
+      errors: errors,
+      targets: [for (final target in Target.values) target.label],
+      host: hostTarget?.label,
+      compile: (arguments) =>
+          runCommand(arguments, output: output, errors: errors, sdk: sdk),
+    );
+  }
   if (arguments.contains('-h') || arguments.contains('--help')) {
     output.writeln(_usage);
     return 0;
@@ -59,7 +73,7 @@ final class _Command(
   final FutureOr<SdkSources> Function(CompileOptions) _sdk,
 ) {
   late final String _source, _output;
-  String? _header, _installName;
+  String? _header, _installName, _nativeAssets;
   LibraryKind? _kind;
   Target? _target = hostTarget;
   bool _checksAssertions = false;
@@ -91,6 +105,8 @@ final class _Command(
           _installName = value('--install-name');
         case '--header':
           _header = value('--header');
+        case '--native-assets':
+          _nativeAssets = value('--native-assets');
         case '--kind':
           _kind = _kindOf(value('--kind'));
         case '--target':
@@ -160,6 +176,17 @@ final class _Command(
     final target =
         _target ??
         (throw _UsageError('Tell a --target; this machine is none.'));
+    if (_nativeAssets case final path?) {
+      try {
+        _environment['dart.dartc.native-assets'] = readNativeAssets(
+          File(path).readAsStringSync(),
+          target.label,
+          isProgram: _kind == null,
+        );
+      } on FormatException catch (error) {
+        throw _UsageError('Not native assets: $path: ${error.message}');
+      }
+    }
     final options = CompileOptions(
       target: target,
       environment: _environment,

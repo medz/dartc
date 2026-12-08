@@ -46,6 +46,9 @@ abstract interface class ProgramScope() {
   /// Whether the program checks assertions.
   bool get checksAssertions;
 
+  /// Whether `--native-assets` tells where `@Native` functions are.
+  bool get hasNativeAssets;
+
   /// The class of objects that values of [type] are without boxes.
   ClassElement boxElement(HirType type);
 

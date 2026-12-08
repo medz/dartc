@@ -68,6 +68,57 @@ void main() {
     'x',
   ], 'Only libraries have headers.\n');
 
+  test('native assets files are read as dart build writes them', () async {
+    Future<String> refusal(
+      String assets, [
+      List<String> more = const [],
+    ]) async {
+      final result = await run(
+        (path) => [
+          '$path/main.dart',
+          '--native-assets',
+          '$path/assets.yaml',
+          ...more,
+          '-o',
+          '$path/out',
+        ],
+        files: {'main.dart': 'void main() {}', 'assets.yaml': assets},
+      );
+      expect(result.code, 64);
+      expect(result.errors, startsWith('Not native assets: '));
+      return result.errors;
+    }
+
+    final target = hostTarget!.label;
+    expect(
+      await refusal('format-version: [2, 0, 0]'),
+      endsWith('Expected format-version 1.\n'),
+    );
+    expect(
+      await refusal('''
+format-version: [1, 0, 0]
+native-assets:
+  $target:
+    'package:a/a.dart': [bundled, a.dylib]
+'''),
+      endsWith('Unknown place of asset package:a/a.dart: [bundled, a.dylib]\n'),
+    );
+    expect(
+      await refusal(
+        '''
+format-version: [1, 0, 0]
+native-assets:
+  $target:
+    'package:a/a.dart': [relative, ../lib/a.dylib]
+''',
+        ['--kind', 'shared'],
+      ),
+      endsWith(
+        'Only executables find package:a/a.dart relative to themselves.\n',
+      ),
+    );
+  });
+
   test('options need their values', () async {
     final result = await run((path) => ['$path/main.dart', '-o']);
     expect((result.code, result.errors), (64, 'Missing value for -o.\n'));

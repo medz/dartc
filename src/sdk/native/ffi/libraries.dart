@@ -1,6 +1,7 @@
 // Libraries that programs load.
 import 'dart:_heap/machine.dart' show load8, store8;
 import 'dart:convert' show utf8;
+import 'dart:_internal' show programFile;
 
 @Native<Pointer<Void> Function(Pointer<Uint8>, Int32)>(symbol: 'dlopen')
 external Pointer<Void> _dlopen(Pointer<Uint8> name, int mode);
@@ -13,6 +14,11 @@ external int _dlclose(Pointer<Void> library);
 
 @Native<Pointer<Uint8> Function()>(symbol: 'dlerror')
 external Pointer<Uint8> _dlerror();
+
+@Native<Pointer<Uint8> Function(Pointer<Uint8>, Pointer<Uint8>)>(
+  symbol: 'realpath',
+)
+external Pointer<Uint8> _realpath(Pointer<Uint8> path, Pointer<Uint8> buffer);
 
 @Native<Pointer<Uint8> Function(Size)>(symbol: 'malloc')
 external Pointer<Uint8> _mallocBytes(int count);
@@ -71,7 +77,56 @@ DynamicLibrary _executableLibrary() => _load(null);
 
 @patch
 DynamicLibrary _codeAsset(String assetId) =>
-    throw ArgumentError("No asset with id '$assetId' found.");
+    _assetLibrary(assetId) ??
+    (throw ArgumentError("No asset with id '$assetId' found."));
+
+/// Whether the program was built with `--native-assets`. Programs without it
+/// resolve `@Native` functions as before and leave out what finds assets.
+const _hasNativeAssets = bool.hasEnvironment('dart.dartc.native-assets');
+
+/// Where `--native-assets` puts each asset: lines of id, kind and path, which
+/// tabs part.
+const _nativeAssets = String.fromEnvironment('dart.dartc.native-assets');
+
+/// The library that `--native-assets` names for [id], if it names one.
+DynamicLibrary? _assetLibrary(String id) {
+  if (_nativeAssets.isEmpty) return null;
+  for (final line in _nativeAssets.split('\n')) {
+    final [name, kind, path] = line.split('\t');
+    if (name != id) continue;
+    return switch (kind) {
+      'process' => _processLibrary(),
+      'executable' => _executableLibrary(),
+      'relative' => _loadBesideProgram(path),
+      _ => _load(path),
+    };
+  }
+  return null;
+}
+
+/// Loads [path] as the official runtime does, from where the program is.
+DynamicLibrary _loadBesideProgram(String path) {
+  final program = _withText(programFile() ?? '', (text) {
+    final real = _realpath(text, nullptr);
+    final found = _textAt(real);
+    _freeBytes(real.cast());
+    return found;
+  });
+  if (program.isEmpty) {
+    throw ArgumentError(
+      "Failed to resolve relative path '$path', no base path provided.",
+    );
+  }
+  final file = Uri.file(program).resolveUri(Uri.file(path)).toFilePath();
+  try {
+    return _load(file);
+  } on ArgumentError catch (error) {
+    throw ArgumentError(
+      "Failed to load dynamic library '$path' relative to '$program': "
+      '${error.message}',
+    );
+  }
+}
 
 @patch
 final class DynamicLibrary {
@@ -118,6 +173,19 @@ final class DynamicLibrary {
     _isClosed = true;
     _dlclose(_pointer);
   }
+}
+
+/// The address of [symbol] in [asset], or anywhere in the process if
+/// `--native-assets` does not name [asset].
+int _resolveAsset(String symbol, String asset) {
+  final library = _assetLibrary(asset);
+  if (library == null) return _resolveNative(symbol, asset);
+  final found = _withText(symbol, (name) => _dlsym(library._pointer, name));
+  if (found._address != 0) return found._address;
+  throw ArgumentError(
+    "Couldn't resolve native function '$symbol' in '$asset' : "
+    "Failed to lookup symbol '$symbol': ${_textAt(_dlerror())}.",
+  );
 }
 
 /// The address of what is called [symbol] anywhere in the process, which is

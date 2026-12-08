@@ -15,6 +15,7 @@ import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 
+export 'package:dartc_assets/dartc_assets.dart';
 export 'package:dartc_aarch64/dartc_aarch64.dart'
     show arm64Stubs, arm64StubBytes;
 export 'package:dartc_object/bytes.dart' show ByteWriter;

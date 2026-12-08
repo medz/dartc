@@ -9,6 +9,8 @@ dependencies:
   analyzer: 14.7.0
   dartc_aarch64:
     path: ../dartc_aarch64
+  dartc_assets:
+    path: ../dartc_assets
   dartc_frontend:
     path: ../dartc_frontend
   dartc_ir:

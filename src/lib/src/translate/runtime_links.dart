@@ -60,6 +60,14 @@ final class RuntimeLinks(
           ?.getClass('_ProcessUtils')!
           .getMethod('_setExitCode')!;
 
+  /// Whether `--native-assets` tells where `@Native` functions are.
+  bool get hasNativeAssets =>
+      _libraryIfReached('dart:ffi')
+          ?.getTopLevelVariable('_hasNativeAssets')
+          ?.computeConstantValue()
+          ?.toBoolValue() ??
+      false;
+
   /// The function type called [name], privately so in one of some libraries.
   FunctionType functionType(String name) =>
       (async.getTypeAlias('_$name') ??

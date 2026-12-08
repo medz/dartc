@@ -220,10 +220,12 @@ final class NativeTable(final ProgramScope _scope, final SourceUnit _unit)
       () => known,
       () {
         final found = builder.call(
-          HirCall(_scope.runtime('resolveNative'), [
-            builder.add(_scope.text(symbol)),
-            builder.add(_scope.text(asset)),
-          ]),
+          HirCall(
+            _scope.runtime(
+              _scope.hasNativeAssets ? 'resolveAsset' : 'resolveNative',
+            ),
+            [builder.add(_scope.text(symbol)), builder.add(_scope.text(asset))],
+          ),
         )!;
         builder.add(HirStoreGlobal(global, found));
         return found;
