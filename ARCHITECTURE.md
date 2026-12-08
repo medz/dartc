@@ -156,12 +156,11 @@ An AArch64 backend can then select a branch or a conditional select. Exercise
 both branches, zero and the target's integer bounds through an ordinary Dart
 caller with MIR optimization enabled and disabled. [First native compilation slice](https://github.com/medz/dartc/issues/247)
 
-For macOS ARM64 objects and executables, `--experimental-ssa` enables this
+For macOS ARM64 objects this path is automatic. For executables, `--experimental-ssa` enables this
 path through the packages in `pub/`. A mixed program can call a function
 they own when it takes and returns `int`, uses only what MIR has so far and
-calls only such functions. Such a function never allocates, throws or reaches the isolate, so
-it follows the plain AAPCS64 convention and runs out of stack at the platform's
-guard page, which the specification lets end the isolate. The front-end isolate
+calls only such functions. Their unboxed arguments and result follow AAPCS64.
+The platform's stack guard can end the isolate on exhaustion. The front-end isolate
 builds MIR from the resolved ASTs and follows the calls that survive library
 optimization. By default the host CPU count limits parallelism, and the
 amount of reachable MIR decides how many nonempty batches to start.
@@ -173,14 +172,49 @@ runs the optional local MIR passes, lowers to LIR, allocates registers and
 encodes its functions. The driver interleaves the returned batches in original
 declaration order. Where every export is owned, `pub/`
 writes the whole object. Otherwise the existing compiler builds the rest and
-calls owned functions by symbol, and their code joins its object. The C header
-still comes from the existing compiler. [C callers](test/driver/integer_calls_test.dart) · [Worker measurements](bench/compiler/README.md)
+calls owned functions by symbol, and their code joins its object. The public C header
+comes from `dartc_ffi`. [C callers](test/driver/integer_calls_test.dart) · [Worker measurements](bench/compiler/README.md)
 
 An optimization example is `(f(), g()).$1`. If `f()` returns, `g()` runs.
 If either call throws, the exception propagates. If both return, the result is
 the value from `f()`. Keeping record construction and projection in MIR lets
 `dartc_optimize` remove the allocation while preserving the calls and their
 exceptional exits. [Record evaluation and field getters](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L657-L680)
+
+### Top-level integer bindings
+
+On macOS ARM64 the object and static-library drivers resolve and validate the C
+interface with `dartc_ffi` before translating bodies. If every export is owned,
+`dartc_object` writes the object directly. Mixed objects enter legacy translation
+only for the remaining exports. Executables select SSA with `--experimental-ssa`.
+Linux uses the shared C interface and its existing ELF compiler.
+
+A constant integer getter becomes its resolved value. A mutable, initialized
+library integer occupies a full-width word per isolate. A lazy getter tests a
+separate bound word, evaluates the initializer while unbound and publishes its
+result only on normal return. An assignment immediately binds it. A zero whose
+evaluation is a constant needs only the zero-filled value word. Mixed Dart code
+calls the same accessors, whose storage prefix is included in the spawn template
+and reached through x28. A standalone integer library owns a single root storage
+block. The experimental path diagnoses initializers that may throw. [Language
+rules](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L1784-L1807)
+
+A C boundary widens each signed Int32 argument and returns the low 32 bits for
+an Int32 result. Calls from Dart use the original word ABI. A try with catches
+and no finally can use its normal body if the whole function has a closed,
+acyclic graph of total integer operations. An unknown operation or callee,
+recursion or back edge prevents the proof.
+
+C entries share a recursive mutex when a binding or an export whose termination
+is unproven makes concurrent entry observable. In a closed, terminating integer
+library the effects of each stateful operation can be observed only by another
+serialized entry. A terminating result determined entirely by its arguments can
+be ordered at entry. Mixed objects use a single host depth and the runtime's
+enter and leave services. A pure call in a mixed library without an event loop
+tests that depth with an aligned acquire load. Zero admits it immediately, and a
+busy root takes the normal recursive gate. An event-capable library always enters
+the shared runtime even for a pure export. The outermost leave drains events.
+Calls from Dart bypass C admission. [Host contract](https://github.com/medz/dartc/issues/223) · [Darwin recursive initializer](https://github.com/apple-oss-distributions/libpthread/blob/main/include/pthread/pthread.h) · [Darwin LP64 mutex layout](https://github.com/apple-oss-distributions/libpthread/blob/main/include/sys/_pthread/_pthread_types.h)
 
 ### Whole-library MIR optimization
 

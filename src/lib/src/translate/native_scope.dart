@@ -1,9 +1,9 @@
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:dartc_compiler/hir.dart';
+import 'package:dartc_compiler/native.dart';
 
 import 'builder.dart';
-import 'native_types.dart';
 
 /// What translating one function needs to know of the functions of C.
 abstract interface class NativeScope() {

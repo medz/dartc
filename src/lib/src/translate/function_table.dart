@@ -2,6 +2,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:dartc_compiler/hir.dart';
+import 'package:dartc_compiler/native.dart';
 import 'package:dartc_driver/dartc_driver.dart' as ssa;
 
 import 'builder.dart';
@@ -14,7 +15,6 @@ import 'extension_constructor.dart';
 import 'external.dart';
 import 'levels.dart';
 import 'members.dart';
-import 'native_types.dart';
 import 'origins.dart';
 import 'runtime_links.dart';
 import 'scope.dart';

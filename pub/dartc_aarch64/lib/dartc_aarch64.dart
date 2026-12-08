@@ -21,10 +21,22 @@ final maxValues = 4095 - preserved.length;
 Fragment compileFunction(
   LirFunction function,
   String symbol,
-  String Function(Declaration) symbolOf,
-) =>
-    FunctionEmitter(function, symbol, symbolOf).emit() ??
-    FunctionEmitter(function, symbol, symbolOf, far: true).emit()!;
+  String Function(Declaration) symbolOf, {
+  String? rootIsolate,
+}) =>
+    FunctionEmitter(
+      function,
+      symbol,
+      symbolOf,
+      rootIsolate: rootIsolate,
+    ).emit() ??
+    FunctionEmitter(
+      function,
+      symbol,
+      symbolOf,
+      far: true,
+      rootIsolate: rootIsolate,
+    ).emit()!;
 
 /// A dynamic import jumps through its eight-byte slot, using the ABI's x16.
 const arm64StubBytes = 12;

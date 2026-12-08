@@ -23,14 +23,16 @@ final class FunctionEmitter(
   final String symbol,
   final String Function(Declaration) symbolOf, {
   final bool far = false,
+  final String? rootIsolate,
 }) {
   late final _allocation = Allocation(function);
+  late final _saved = [..._allocation.saved, if (rootIsolate != null) 28];
   late final _framed =
       _allocation.calls ||
-      _allocation.saved.isNotEmpty ||
+      _saved.isNotEmpty ||
       _allocation.slots > 0 ||
       _allocation.bufferBytes > 0;
-  late final _bufferBase = 8 * (_allocation.saved.length + _allocation.slots);
+  late final _bufferBase = 8 * (_saved.length + _allocation.slots);
   late final _extra = (_bufferBase + _allocation.bufferBytes + 15) & -16;
   late final _parameters = {
     for (final block in function.blocks) block.id: block.parameters,
@@ -84,9 +86,15 @@ final class FunctionEmitter(
         );
         if (_extra > 4096) _words.add(store(zero, sp, 0));
       }
-      for (final (i, register) in _allocation.saved.indexed) {
+      for (final (i, register) in _saved.indexed) {
         _words.add(store(register, sp, i));
       }
+    }
+    if (rootIsolate case final root?) {
+      _addresses.add((offset: _words.length * 4, symbol: root));
+      _words
+        ..add(pageAddress(28))
+        ..add(addImmediate(28, 28, 0));
     }
     _moveAll([
       for (final (i, parameter) in function.parameters.indexed)
@@ -97,7 +105,7 @@ final class FunctionEmitter(
 
   void _restoreFrame() {
     if (_framed) {
-      for (final (i, register) in _allocation.saved.indexed) {
+      for (final (i, register) in _saved.indexed) {
         _words.add(load(register, sp, i));
       }
       _words
@@ -106,7 +114,7 @@ final class FunctionEmitter(
     }
   }
 
-  int _slot(Location at) => _allocation.saved.length + at.slot;
+  int _slot(Location at) => _saved.length + at.slot;
 
   /// The register that has [value], using [scratch] if it is not in one.
   int _read(int value, int scratch) {
@@ -153,6 +161,14 @@ final class FunctionEmitter(
     switch (operation) {
       case CopyI64(:final value):
         _write(id, _read(value, _left));
+      case SignExtendI32(:final value):
+        final d = _target(id);
+        _words.add(signExtendWord32(d, _read(value, _left)));
+        _write(id, d);
+      case LoadAcquireWord(:final address):
+        final d = _target(id);
+        _words.add(loadAcquire(d, _read(address, _left)));
+        _write(id, d);
       case ZeroExtendI32(:final value):
         final d = _target(id);
         _words.add(moveWord32(d, _read(value, _left)));
@@ -198,9 +214,9 @@ final class FunctionEmitter(
 
   void _nativeOperation(int id, WordOp op) {
     switch (op) {
-      case StoreWord(:final address, :final value, :final width):
-        final base = _read(address, _left), src = _read(value, _right);
-        _words.add(storeSized(src, base, width.bytes));
+      case StoreWord(:final address, :final value, :final width, :final offset):
+        final (base, scaled) = _memory(address, offset, width);
+        _words.add(storeSized(_read(value, _right), base, width.bytes, scaled));
         return;
       case CallAddress(:final address, :final arguments):
         // x8 holds the target through parallel argument moves.
@@ -230,8 +246,11 @@ final class FunctionEmitter(
         _words
           ..add(pageAddress(d))
           ..add(addImmediate(d, d, 0));
-      case LoadWord(:final address, :final width):
-        _words.add(loadSized(d, _read(address, _left), width.bytes));
+      case IsolateAddress():
+        _words.add(move(d, 28));
+      case LoadWord(:final address, :final width, :final offset):
+        final (base, scaled) = _memory(address, offset, width);
+        _words.add(loadSized(d, base, width.bytes, scaled));
       case SubI64(:final left, :final right):
         _words.add(subRegisters(d, _read(left, _left), _read(right, _right)));
       case UnsignedDivideI64(:final left, :final right):
@@ -253,6 +272,18 @@ final class FunctionEmitter(
         throw StateError('Unexpected native operation $op');
     }
     _write(id, d);
+  }
+
+  /// A base register and an unsigned 12-bit scaled displacement.
+  (int, int) _memory(int address, int offset, AccessWidth width) {
+    final base = _read(address, _left), scaled = offset ~/ width.bytes;
+    if (offset >= 0 && scaled < 4096 && offset % width.bytes == 0) {
+      return (base, scaled);
+    }
+    _words
+      ..addAll(materialize(8, offset))
+      ..add(addRegisters(8, base, 8));
+    return (8, 0);
   }
 
   /// Compares the operands of [comparison] and gives the condition that holds

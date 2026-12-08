@@ -4,7 +4,6 @@ import 'package:dartc_compiler/native.dart';
 
 import 'builder.dart';
 import 'conversions.dart';
-import 'native_types.dart';
 import 'native_values.dart';
 import 'scope.dart';
 

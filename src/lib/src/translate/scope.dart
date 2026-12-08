@@ -12,6 +12,7 @@ import 'classes.dart';
 import 'closure.dart';
 import 'deferred_scope.dart';
 import 'dynamic_shape.dart';
+import 'global_table.dart';
 import 'levels.dart';
 import 'members.dart';
 import 'native_scope.dart';
@@ -37,9 +38,6 @@ abstract interface class ProgramScope() {
   /// The symbols of functions compiled elsewhere, by their declarations.
   Map<ssa.Declaration, String> get leaves;
 
-  /// The functions compiled elsewhere that C calls as they are.
-  Set<ssa.Declaration> get leafExports;
-
   /// A top-level or static function, or null if the SDK declares it.
   HirFunction? functionOf(ExecutableElement element);
 
@@ -51,7 +49,7 @@ abstract interface class ProgramScope() {
 
   /// A top-level variable or static field, or null if the program does not
   /// declare it.
-  GlobalVariable? globalOf(PropertyInducingElement element);
+  GlobalTable get globals;
 
   /// What gives the constant [object] as a value of [type], or null if that is
   /// not supported yet.

@@ -1,7 +1,9 @@
 import 'package:analyzer/dart/constant/value.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
-import 'package:dartc_compiler/native.dart';
+import 'package:dartc/compiler_api.dart' show Target;
+
+import 'types.dart';
 
 /// The field of a struct or union, or a variable of C: how it is declared, where
 /// it is, and what it is.
@@ -21,10 +23,6 @@ final class NativeTypes(final Target target) {
 
   static bool isFfi(Element? element) =>
       '${element?.library?.uri}' == 'dart:ffi';
-
-  /// How functions with [signature] are called.
-  CallPassing passing(NativeSignature signature) =>
-      passingOf(signature, target);
 
   /// What [type] is, or null if it is no type of a value in C.
   NativeType? of(DartType type) {

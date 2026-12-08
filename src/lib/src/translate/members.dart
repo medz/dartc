@@ -1,9 +1,9 @@
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
+import 'package:dartc_compiler/native.dart';
 
 import 'levels.dart';
-import 'native_types.dart';
 import 'types.dart';
 
 /// Whether [element] is a member of objects, rather than of a class or library.

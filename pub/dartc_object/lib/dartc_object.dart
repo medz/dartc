@@ -1,5 +1,7 @@
-import 'dart:convert';
 import 'dart:typed_data';
+
+import 'bytes.dart';
+import 'macho_symbols.dart';
 
 /// A `b` or `bl` at an offset in a fragment, awaiting the address of a function.
 typedef CallSite = ({int offset, String symbol});
@@ -61,156 +63,173 @@ void bindArm64Branch(ByteData words, int at, int target, String symbol) {
   words.setUint32(at, opcode | (distance >> 2) & 0x3ffffff, .little);
 }
 
-/// A relocatable macOS ARM64 object with [fragments] in order. [exports]
-/// gives the symbol of each function that C calls by its name. Calls between
-/// the fragments are resolved here, so the object has no relocations.
+/// A relocatable macOS ARM64 object. Internal branches are resolved here.
 Uint8List writeMachoObject(
   List<Fragment> fragments,
-  Map<String, String> exports,
-) {
-  final offsets = <String, int>{};
-  final text = BytesBuilder();
-  for (final fragment in fragments) {
-    offsets[fragment.symbol] = text.length;
-    text.add(fragment.code);
-  }
-  final code = text.takeBytes();
-  final words = ByteData.sublistView(code);
-  for (final fragment in fragments) {
-    for (final (:offset, :symbol) in fragment.calls) {
-      final at = offsets[fragment.symbol]! + offset;
-      bindArm64Branch(words, at, offsets[symbol]!, symbol);
-    }
-  }
-  final names = exports.keys.toList()..sort();
-  return _MachoObject(code, [
-    for (final name in names) ('_$name', offsets[exports[name]]!),
-  ]).write();
-}
+  Map<String, String> exports, {
+  Map<String, Uint8List> data = const {},
+  Set<String> imports = const {},
+}) => _MachoObject(
+  TextSection(Uint8List(0), const {}, const []).followedBy(fragments),
+  exports,
+  data,
+  imports,
+).write();
 
 final class _MachoObject(
-  final Uint8List text,
-  final List<(String, int)> symbols,
+  final TextSection text,
+  final Map<String, String> exports,
+  final Map<String, Uint8List> data,
+  final Set<String> imports,
 ) {
-  static const _headerBytes = 32, _commandBytes = 72 + 80 + 24 + 24 + 80;
+  final _data = ByteWriter(.little);
+  final _offsets = <String, int>{};
+  int get _sections => data.isEmpty ? 1 : 2;
+  int get _commands => 72 + 80 * _sections + 24 + 24 + 80;
+  int get _start => 32 + _commands;
+  int get _dataAt => (text.bytes.length + 7) & -8;
 
-  Uint8List write() {
-    final textOffset = _headerBytes + _commandBytes;
-    final symbolOffset = _align(textOffset + text.length, 8);
-    final names = BytesBuilder()..add([0x20, 0]);
-    final table = _Writer();
-    for (final (name, address) in symbols) {
-      table
-        ..u32(names.length)
-        ..u8(0x0f) // Defined in a section, external.
-        ..u8(1)
-        ..u16(0)
-        ..u64(address);
-      names
-        ..add(utf8.encode(name))
-        ..addByte(0);
+  List<MachoSymbol> _symbols() {
+    MachoSymbol entry(
+      String name,
+      int section,
+      int at, {
+      bool external = true,
+    }) => (name: name, section: section, address: at, isExternal: external);
+    final names = exports.keys.toList()..sort();
+    return [
+      for (final e in _offsets.entries)
+        entry('l.${e.key}', 2, _dataAt + e.value, external: false),
+      for (final name in names)
+        entry('_$name', 1, text.symbols[exports[name]]!),
+      for (final name in imports) entry('_$name', 0, 0),
+    ];
+  }
+
+  Uint8List _relocations(List<MachoSymbol> symbols) {
+    final index = {for (final (i, s) in symbols.indexed) s.name: i};
+    final words = ByteData.sublistView(text.bytes);
+    final sites = <(int, int)>[];
+    void relocate(int at, String name, int kind, {bool relative = false}) {
+      // ARM64 instruction relocation, 4 bytes wide, by symbol number.
+      sites.add((
+        at,
+        kind << 28 | 0x0c000000 | (relative ? 1 << 24 : 0) | index[name]!,
+      ));
     }
-    while (names.length % 8 != 0) {
-      names.addByte(0);
+
+    for (final (:offset, :symbol) in text.calls) {
+      if (text.symbols[symbol] case final target?) {
+        bindArm64Branch(words, offset, target, symbol);
+      } else {
+        relocate(offset, '_$symbol', 2, relative: true);
+      }
     }
-    final out = _Writer()
-      ..u32(0xfeedfacf)
-      ..u32(0x0100000c) // ARM64.
-      ..u32(0)
-      ..u32(1) // An object.
-      ..u32(4)
-      ..u32(_commandBytes)
-      ..u32(0)
-      ..u32(0);
-    _segment(out, textOffset);
-    out
-      ..u32(0x32) // LC_BUILD_VERSION: macOS 11, no tools.
-      ..u32(24)
-      ..u32(1)
-      ..u32(11 << 16)
-      ..u32(11 << 16)
-      ..u32(0)
-      ..u32(0x2) // LC_SYMTAB.
-      ..u32(24)
-      ..u32(symbolOffset)
-      ..u32(symbols.length)
-      ..u32(symbolOffset + table.length)
-      ..u32(names.length)
-      ..u32(0xb) // LC_DYSYMTAB: only external definitions.
-      ..u32(80)
-      ..u32(0)
-      ..u32(0)
-      ..u32(0)
-      ..u32(symbols.length)
-      ..u32(symbols.length)
-      ..u32(0)
-      ..zeros(48)
-      ..bytes(text)
-      ..zeros(symbolOffset - textOffset - text.length)
-      ..bytes(table.finish())
-      ..bytes(names.takeBytes());
+    for (final (:offset, :symbol) in text.addresses) {
+      relocate(offset, 'l.$symbol', 3, relative: true);
+      relocate(offset + 4, 'l.$symbol', 4);
+    }
+    sites.sort((a, b) => b.$1.compareTo(a.$1));
+    final out = ByteWriter(.little);
+    for (final (at, bits) in sites) {
+      out
+        ..u32(at)
+        ..u32(bits);
+    }
     return out.finish();
   }
 
-  void _segment(_Writer out, int textOffset) {
+  Uint8List write() {
+    for (final e in data.entries) {
+      _data.align(8);
+      _offsets[e.key] = _data.length;
+      _data.bytes(e.value);
+    }
+    final entries = _symbols();
+    final table = encodeSymbols(entries);
+    final refs = _relocations(entries);
+    final bytes = data.isEmpty ? text.bytes.length : _dataAt + _data.length;
+    final refsAt = (_start + bytes + 7) & -8;
+    final tableAt = refsAt + refs.length;
+    final out = ByteWriter(.little)
+      ..u32(0xfeedfacf)
+      ..u32(0x0100000c)
+      ..u32(0)
+      ..u32(1)
+      ..u32(4)
+      ..u32(_commands)
+      ..u32(0)
+      ..u32(0);
     out
-      ..u32(0x19) // LC_SEGMENT_64, without a name.
-      ..u32(72 + 80)
+      ..u32(0x19)
+      ..u32(72 + 80 * _sections)
       ..zeros(16)
       ..u64(0)
-      ..u64(text.length)
-      ..u64(textOffset)
-      ..u64(text.length)
+      ..u64(bytes)
+      ..u64(_start)
+      ..u64(bytes)
       ..u32(7)
       ..u32(7)
-      ..u32(1)
-      ..u32(0)
-      ..name('__text')
-      ..name('__TEXT')
+      ..u32(_sections)
+      ..u32(0);
+    out
+      ..text('__text', 16)
+      ..text('__TEXT', 16)
       ..u64(0)
-      ..u64(text.length)
-      ..u32(textOffset)
-      ..u32(2) // Aligned to four bytes.
-      ..u32(0)
-      ..u32(0)
-      ..u32(0x80000400) // Only instructions.
+      ..u64(text.bytes.length)
+      ..u32(_start)
+      ..u32(2)
+      ..u32(refs.isEmpty ? 0 : refsAt)
+      ..u32(refs.length ~/ 8)
+      ..u32(0x80000400)
       ..zeros(12);
+    if (data.isNotEmpty) {
+      out
+        ..text('__data', 16)
+        ..text('__DATA', 16)
+        ..u64(_dataAt)
+        ..u64(_data.length)
+        ..u32(_start + _dataAt)
+        ..u32(3)
+        ..zeros(24);
+    }
+    _tables(out, entries.length, tableAt, table.names.length);
+    out.bytes(text.bytes);
+    if (data.isNotEmpty) {
+      out
+        ..align(8)
+        ..bytes(_data.finish());
+    }
+    out
+      ..align(8)
+      ..bytes(refs)
+      ..bytes(table.symbols)
+      ..bytes(table.names);
+    return out.finish();
   }
 
-  static int _align(int value, int alignment) =>
-      (value + alignment - 1) & -alignment;
-}
-
-final class _Writer() {
-  final _bytes = BytesBuilder();
-  final _word = ByteData(8);
-
-  int get length => _bytes.length;
-
-  void u8(int value) => _bytes.addByte(value);
-
-  void u16(int value) {
-    _word.setUint16(0, value, .little);
-    _bytes.add(_word.buffer.asUint8List(0, 2));
+  void _tables(ByteWriter out, int entries, int at, int names) {
+    out
+      ..u32(0x32)
+      ..u32(24)
+      ..u32(1)
+      ..u32(11 << 16)
+      ..u32(11 << 16)
+      ..u32(0)
+      ..u32(0x2)
+      ..u32(24)
+      ..u32(at)
+      ..u32(entries)
+      ..u32(at + entries * symbolBytes)
+      ..u32(names)
+      ..u32(0xb)
+      ..u32(80)
+      ..u32(0)
+      ..u32(data.length)
+      ..u32(data.length)
+      ..u32(exports.length)
+      ..u32(data.length + exports.length)
+      ..u32(imports.length)
+      ..zeros(48);
   }
-
-  void u32(int value) {
-    _word.setUint32(0, value, .little);
-    _bytes.add(_word.buffer.asUint8List(0, 4));
-  }
-
-  void u64(int value) {
-    _word.setUint64(0, value, .little);
-    _bytes.add(_word.buffer.asUint8List(0, 8));
-  }
-
-  void zeros(int count) => _bytes.add(Uint8List(count));
-
-  void bytes(List<int> value) => _bytes.add(value);
-
-  /// [value] in a field of 16 bytes.
-  void name(String value) =>
-      _bytes.add(Uint8List(16)..setAll(0, ascii.encode(value)));
-
-  Uint8List finish() => _bytes.takeBytes();
 }

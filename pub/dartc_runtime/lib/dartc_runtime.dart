@@ -6,6 +6,9 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/word_builder.dart';
 
+/// A closed program owns one zero-filled block for its root isolate.
+const bindingData = 'dartc.bindings';
+
 /// Library implementation boundaries named by the pinned SDK declarations.
 const consoleLine = (library: 'dart:_internal', name: 'printToConsole');
 const getConsoleHook = (library: 'dart:_internal', name: 'get:printToZone');
@@ -85,3 +88,6 @@ LirFunction consoleHook(Declaration target, {required bool writable}) {
   b.end = Return(result);
   return f.finish();
 }
+
+/// Root host entry services, shared with objects using the full event runtime.
+const hostDepth = '.depth', hostEnter = '.enter', hostLeave = '.leave';

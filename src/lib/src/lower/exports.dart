@@ -1,20 +1,17 @@
 import 'package:dartc_compiler/lir.dart';
+import 'package:dartc_driver/dartc_driver.dart'
+    show hostDepth, hostEnter, hostLeave;
 
 import 'native_api.dart';
 import 'runtime.dart';
 import 'system.dart';
 import 'system_calls.dart';
 
-/// How many calls of functions that a library exports are running.
-const _depthSymbol = '.depth';
-
-const _enterSymbol = '.enter', _leaveSymbol = '.leave';
-
 const _lockSymbol = '.exportLock';
 
 /// What a library needs to be called.
 List<LirData> exportData(SystemCalls system) => [
-  LirData(_depthSymbol, List.filled(8, 0), isolated: true),
+  LirData(hostDepth, List.filled(8, 0), writable: true),
   LirData(_lockSymbol, system.recursiveMutex, writable: true),
 ];
 
@@ -50,14 +47,14 @@ LirFunction _export(
 ) {
   final entry = LirBlock([.ptr, .ptr]);
   final done = LirBlock([?handler.signature.result]);
-  entry.add(Call(_enterSymbol, LirSignature([]), const []));
+  entry.add(Call(hostEnter, LirSignature([]), const []));
   final call = Call(handler.symbol, handler.signature, [
     for (final parameter in entry.parameters)
       entry.add(Convert(.ptrToInt, parameter)),
   ]);
   final failed = _guard(entry, call, done, uncaught);
   done
-    ..add(Call(_leaveSymbol, LirSignature([]), const []))
+    ..add(Call(hostLeave, LirSignature([]), const []))
     ..end(Return());
   return LirFunction(symbol, LirSignature([.ptr, .ptr]), [
     entry,
@@ -98,7 +95,7 @@ LirFunction _enter(
   final entry = LirBlock(), first = LirBlock(), done = LirBlock();
   final mutex = entry.add(SymbolAddress(_lockSymbol));
   entry.add(callSystem('pthread_mutex_lock', [mutex]));
-  final place = entry.add(SymbolAddress(_depthSymbol));
+  final place = entry.add(SymbolAddress(hostDepth));
   final depth = entry.add(Load(.i64, place));
   final one = entry.add(ConstInt(1));
   entry
@@ -110,7 +107,7 @@ LirFunction _enter(
   }
   first.end(Jump(LirEdge(done)));
   done.end(Return());
-  return LirFunction(_enterSymbol, LirSignature([]), [entry, first, done]);
+  return LirFunction(hostEnter, LirSignature([]), [entry, first, done]);
 }
 
 /// Does what was left to be done later, after the last of the calls that are
@@ -120,7 +117,7 @@ LirFunction _leave(
   Uncaught? uncaught,
 ) {
   final entry = LirBlock(), blocks = [entry];
-  final place = entry.add(SymbolAddress(_depthSymbol));
+  final place = entry.add(SymbolAddress(hostDepth));
   final depth = entry.add(Load(.i64, place));
   final one = entry.add(ConstInt(1));
   var end = entry;
@@ -139,5 +136,5 @@ LirFunction _leave(
   end
     ..add(callSystem('pthread_mutex_unlock', [mutex]))
     ..end(Return());
-  return LirFunction(_leaveSymbol, LirSignature([]), blocks);
+  return LirFunction(hostLeave, LirSignature([]), blocks);
 }

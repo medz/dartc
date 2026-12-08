@@ -1,14 +1,18 @@
 import 'dart:typed_data';
 
 import 'package:dartc_aarch64/dartc_aarch64.dart';
+import 'package:dartc_ffi/dartc_ffi.dart' show IntegerAbi;
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
+import 'package:dartc_ir/word_builder.dart';
 import 'package:dartc_linker/dartc_linker.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 
 import 'src/console.dart';
 import 'src/executable.dart';
+
+part 'src/library_object.dart';
 
 String serviceSymbol(Declaration d) =>
     d.library == 'libSystem' ? d.name : '${d.library}.${d.name}';
@@ -25,6 +29,7 @@ Uint8List linkCommand(
   required bool needsCount,
   required int? lineBytes,
   required Map<String, String> literals,
+  int bindingBytes = 0,
 }) {
   const start = (library: 'dartc:macos', name: 'start');
   const entry = 'dartc.start';
@@ -86,6 +91,9 @@ Uint8List linkCommand(
       for (final e in literals.entries)
         if (refs.contains(e.value)) e.value: textConstant(e.key),
     },
-    zeroFill: {if (hookWritable) consoleHookSlot: 8},
+    zeroFill: {
+      if (hookWritable) consoleHookSlot: 8,
+      if (bindingBytes != 0) bindingData: bindingBytes,
+    },
   );
 }

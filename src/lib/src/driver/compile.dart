@@ -11,7 +11,7 @@ import 'package:dartc_compiler/optimize.dart';
 import 'package:dartc_compiler/source.dart';
 import 'package:dartc_compiler/translate.dart';
 import 'package:dartc_driver/dartc_driver.dart'
-    show ObjectPlan, SsaObjectContract;
+    show MixedBindings, ObjectPlan, SsaObjectContract, declarationOf;
 
 /// Compiles the program at [path], which uses [sdk], to an executable.
 ///
@@ -40,12 +40,15 @@ Future<Uint8List> buildProgram(
     target: target,
     checksAssertions: options.checksAssertions,
     leaves: plan?.symbols ?? const {},
+    checkBinding: plan?.checkBinding,
   );
-  var code = _emit(module, options, entry: entrySymbol);
+  final bindings = plan == null ? null : MixedBindings(plan);
+  var code = _emit(module, options, entry: entrySymbol, bindings: bindings);
   if (plan != null) {
     final fragments = await plan.compile(
       roots: plan.referencedBy(code.externals),
       includeExports: false,
+      mixed: bindings,
       simplifies: simplifies,
       workers: options.workers,
     );
@@ -54,18 +57,25 @@ Future<Uint8List> buildProgram(
   return linkProgram(code, path, options);
 }
 
-ObjectPlan _plan(SourceProgram program, {bool executable = false}) =>
-    ObjectPlan(
-      [
-        for (final library in program.libraries)
-          if (!library.element.isInSdk)
-            for (final unit in library.units) unit.ast,
-      ],
-      entry: executable ? program.main.element.entryPoint : null,
-      sdkUnits: (e) => program.sdk
-          .where((l) => l.element.uri == e.uri)
-          .expand((l) => l.units.map((u) => u.ast)),
-    );
+ObjectPlan _plan(
+  SourceProgram program, {
+  bool executable = false,
+  bool strictInitializers = true,
+}) => ObjectPlan(
+  [
+    for (final library in program.libraries)
+      if (!library.element.isInSdk)
+        for (final unit in library.units) unit.ast,
+  ],
+  entry: executable ? program.main.element.entryPoint : null,
+  strictInitializers: strictInitializers,
+  refuseInitializer: (init, message) => throw CompileFailure([
+    SourceProblem(init.path, init.line, init.column, message),
+  ]),
+  sdkUnits: (e) => program.sdk
+      .where((l) => l.element.uri == e.uri)
+      .expand((l) => l.units.map((u) => u.ast)),
+);
 
 /// The executable of the program at [path], whose code is [code].
 Uint8List linkProgram(EmittedCode code, String path, CompileOptions options) =>
@@ -100,10 +110,13 @@ Future<({Uint8List bytes, String header})> buildLibrary(
   SsaObjectContract? ssaContract,
 }) async {
   final program = await loadProgram(path, sdk: sdk);
-  if (options.experimentalSsa &&
-      kind == .object &&
-      options.target == .macosArm64) {
-    return _ssaObject(program, options, ssaContract);
+  if (options.target == .macosArm64 && (kind == .object || kind == .static)) {
+    return _ssaObject(
+      program,
+      options,
+      ssaContract,
+      archive: kind == .static ? Uri.file(name).pathSegments.last : null,
+    );
   }
   if (ssaContract != null) {
     throw StateError('This object must enter the new backend.');
@@ -115,12 +128,11 @@ Future<({Uint8List bytes, String header})> buildLibrary(
   );
   final code = _emit(module!, options);
   final bytes = switch (options.target.system) {
-    .macos => _macosLibrary(
+    .macos => linkMachoLibrary(
       code,
-      kind,
-      name,
-      options.namesFunctions,
-      installName,
+      name: installName ?? File(name).absolute.path,
+      identifier: Uri.file(name).pathSegments.last,
+      namesFunctions: options.namesFunctions,
     ),
     .linux => _linuxLibrary(
       code,
@@ -137,41 +149,57 @@ Future<({Uint8List bytes, String header})> buildLibrary(
 Future<({Uint8List bytes, String header})> _ssaObject(
   SourceProgram program,
   CompileOptions options,
-  SsaObjectContract? contract,
-) async {
-  final plan = _plan(program);
+  SsaObjectContract? contract, {
+  String? archive,
+}) async {
+  final api = libraryInterface(program, options.target);
+  final plan = _plan(program, strictInitializers: options.experimentalSsa);
   final simplifies = options.optimizations.contains(Optimization.simplifyMir);
-  final (:module, :header) = translateLibrary(
-    program,
-    target: options.target,
-    checksAssertions: options.checksAssertions,
-    leaves: plan.symbols,
-    leafExports: plan.exports.keys.toSet(),
+  final remaining = api.entries
+      .where((e) => !plan.exports.containsKey(declarationOf(e.element)))
+      .toList();
+  ({Uint8List bytes, String header}) result(Uint8List object) => (
+    header: api.header,
+    bytes: archive == null
+        ? object
+        : writeArchive(object, '$archive.o', api.entries.map((e) => e.name)),
   );
-  if (module == null) {
+  if (remaining.isEmpty) {
     final fragments = await plan.compile(
       simplifies: simplifies,
       workers: options.workers,
       onBatch: contract?.onBatch,
     );
     contract?.checkBodies(plan, fragments);
-    return (bytes: plan.writeObject(fragments), header: header);
+    return result(plan.writeObject(fragments));
   }
-  final code = _emit(module, options, ssaContract: contract);
+  contract?.beforeLegacyCode();
+  final module = translateExports(
+    program,
+    remaining,
+    target: options.target,
+    checksAssertions: options.checksAssertions,
+    leaves: plan.symbols,
+    checkBinding: plan.checkBinding,
+  );
+  final bindings = MixedBindings(plan, includesExports: true);
+  final code = _emit(module, options, bindings: bindings);
   final fragments = await plan.compile(
     roots: plan.referencedBy(code.externals),
+    mixed: bindings,
     simplifies: simplifies,
     workers: options.workers,
     onBatch: contract?.onBatch,
   );
   contract?.checkBodies(plan, fragments);
-  final exported = {
-    for (final MapEntry(:key, :value) in plan.exports.entries)
-      value: plan.symbols[key]!,
-  };
-  return (
-    bytes: writeMachoObject(code.including(fragments, exported)),
-    header: header,
+  final entries = plan.mixedEntries(
+    runsEvents: module.eventLoop != null,
+    rootIsolate: code.objects.containsKey('.isolate') ? '.isolate' : null,
+  );
+  return result(
+    writeMachoObject(
+      code.including([...fragments, ...entries.wrappers], entries.names),
+    ),
   );
 }
 
@@ -179,9 +207,8 @@ EmittedCode _emit(
   HirModule module,
   CompileOptions options, {
   String? entry,
-  SsaObjectContract? ssaContract,
+  MixedBindings? bindings,
 }) {
-  ssaContract?.beforeLegacyCode();
   final optimizesLowering = options.optimizations.contains(
     Optimization.foldLir,
   );
@@ -189,6 +216,7 @@ EmittedCode _emit(
     lowerProgram(
       optimizeProgram(module, enabled: options.optimizations),
       system: options.target.system,
+      bindings: bindings,
       collectsAlways: options.collectsAlways,
       foldsLir: optimizesLowering,
       sharesDispatch: optimizesLowering,
@@ -196,30 +224,6 @@ EmittedCode _emit(
     target: options.target,
     entry: entry,
   );
-}
-
-Uint8List _macosLibrary(
-  EmittedCode code,
-  LibraryKind kind,
-  String name,
-  bool namesFunctions,
-  String? installName,
-) {
-  final file = Uri.file(name).pathSegments.last;
-  return switch (kind) {
-    .object => writeMachoObject(code),
-    .static => writeArchive(
-      writeMachoObject(code),
-      '$file.o',
-      code.exports.keys,
-    ),
-    .shared => linkMachoLibrary(
-      code,
-      name: installName ?? File(name).absolute.path,
-      identifier: file,
-      namesFunctions: namesFunctions,
-    ),
-  };
 }
 
 Uint8List _linuxLibrary(

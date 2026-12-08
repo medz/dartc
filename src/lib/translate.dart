@@ -2,4 +2,5 @@
 library;
 
 export 'src/translate/reasons.dart' show Reason, Reasons;
-export 'src/translate/translate.dart' show translateLibrary, translateProgram;
+export 'src/translate/translate.dart'
+    show libraryInterface, translateExports, translateLibrary, translateProgram;

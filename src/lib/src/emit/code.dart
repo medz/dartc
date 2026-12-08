@@ -138,6 +138,10 @@ final class EmittedCode(
           if (!binds(r)) r,
         for (final (:offset, :symbol) in linked.calls)
           Relocation(offset, .call26, symbol),
+        for (final (:offset, :symbol) in linked.addresses) ...[
+          Relocation(offset, .page21, symbol),
+          Relocation(offset + 4, .pageOffset12, symbol),
+        ],
       ],
       externals: externals.where((name) => !linked.symbols.containsKey(name)),
       data: constants,

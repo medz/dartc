@@ -1,5 +1,6 @@
 import 'package:analyzer/dart/element/element.dart';
 import 'package:dartc_compiler/hir.dart';
+import 'package:dartc_compiler/native.dart' show nativeAnnotation;
 import 'package:dartc_compiler/source.dart';
 import 'package:dartc_compiler/world.dart';
 
@@ -10,7 +11,6 @@ import 'conversions.dart';
 import 'forwarders.dart' show viewedAt;
 import 'levels.dart';
 import 'members.dart';
-import 'native_types.dart' show nativeAnnotation;
 import 'scope.dart';
 import 'types.dart';
 

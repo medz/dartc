@@ -1,4 +1,5 @@
 import 'package:dartc_compiler/lir.dart';
+import 'package:dartc_driver/dartc_driver.dart' show macosRecursiveMutex;
 import 'package:dartc_compiler/native.dart';
 
 import 'system.dart';
@@ -134,8 +135,7 @@ final class MacosCalls() extends SystemCalls {
   int get mutexSignature => 0x32aaaba7;
 
   @override
-  List<int> get recursiveMutex =>
-      List.filled(64, 0)..setAll(0, const [0xa2, 0xab, 0xaa, 0x32]);
+  List<int> get recursiveMutex => macosRecursiveMutex();
 
   @override
   int get conditionSignature => 0x3cb0b1bb;

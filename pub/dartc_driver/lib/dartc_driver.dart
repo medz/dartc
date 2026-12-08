@@ -6,6 +6,7 @@ import 'package:analyzer/dart/ast/ast.dart' show CompilationUnit;
 import 'package:analyzer/dart/element/element.dart'
     show LibraryElement, TopLevelFunctionElement;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
+import 'package:dartc_ffi/dartc_ffi.dart' show IntegerAbi;
 import 'package:dartc_frontend/dartc_frontend.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
@@ -18,14 +19,21 @@ import 'package:dartc_runtime/dartc_runtime.dart';
 export 'package:dartc_aarch64/dartc_aarch64.dart'
     show arm64Stubs, arm64StubBytes;
 export 'package:dartc_object/bytes.dart' show ByteWriter;
+export 'package:dartc_macos/dartc_macos.dart' show macosRecursiveMutex;
 export 'package:dartc_macos/format.dart';
+export 'package:dartc_ffi/dartc_ffi.dart';
 export 'package:dartc_frontend/dartc_frontend.dart' show declarationOf;
 export 'package:dartc_ir/ssa.dart' show Declaration;
 export 'package:dartc_linker/dartc_linker.dart' show linkArm64Text;
 export 'package:dartc_object/dartc_object.dart'
     show CallSite, Fragment, TextSection;
+export 'package:dartc_runtime/dartc_runtime.dart'
+    show bindingData, hostDepth, hostEnter, hostLeave;
 
-// Lowering adds at most one selection per block parameter.
+part 'src/bindings.dart';
+
+// Lowering can add a selection per block parameter, a conversion buffer or
+// one binding base per block accessing a variable.
 final _maxMirValues = maxValues ~/ 2;
 
 // Minimum original MIR values per automatic worker, measured in bench/compiler.
@@ -37,8 +45,23 @@ final class ObjectPlan(
   Iterable<CompilationUnit> units, {
   TopLevelFunctionElement? entry,
   Iterable<CompilationUnit> Function(LibraryElement)? sdkUnits,
+  final Never Function(BindingInitializer, String)? refuseInitializer,
+  bool strictInitializers = true,
 }) {
   final _functions = <Declaration, MirFunction>{};
+  final _rejectedInitializers = <Declaration, (BindingInitializer, String)>{};
+
+  /// Checks a binding reached by a caller outside the MIR subset, such as a closure.
+  void checkBinding(Declaration getter) {
+    if (_rejectedInitializers[getter] case (final init, final message)) {
+      if (refuseInitializer case final refuse?) refuse(init, message);
+      throw UnsupportedError(
+        '${init.path}:${init.line}:${init.column}: $message',
+      );
+    }
+  }
+
+  final _abis = <Declaration, IntegerAbi>{};
   final _literals = <String, String>{};
   ({Declaration root, bool needsCount})? _command;
 
@@ -68,6 +91,7 @@ final class ObjectPlan(
       }
       _functions[body.declaration] = body;
     }
+    _checkInitializers(mir, entry, strictInitializers);
     _closeCalls();
     if (mir.command case final root? when _functions.containsKey(root)) {
       _command = (root: root, needsCount: needsCount);
@@ -76,6 +100,10 @@ final class ObjectPlan(
       _functions.removeWhere((key, _) => !mir.integerAbi.contains(key));
       _closeCalls(allowServices: false);
     }
+    _nameFunctions(mir);
+  }
+
+  void _nameFunctions(LibraryMir mir) {
     for (final body in _functions.values) {
       for (final block in body.blocks) {
         for (final (_, op) in block.definitions) {
@@ -92,6 +120,7 @@ final class ObjectPlan(
       symbols[declaration] = 'ssa.$i.${declaration.name}';
       if (mir.exports[declaration] case final name?) {
         exports[declaration] = name;
+        _abis[declaration] = mir.exportAbis[declaration]!;
       }
     }
   }
@@ -101,11 +130,13 @@ final class ObjectPlan(
     for (var count = -1; count != _functions.length;) {
       count = _functions.length;
       _functions.removeWhere(
-        (_, body) => body.callees.any(
-          (c) =>
-              !_functions.containsKey(c) &&
-              (!allowServices || !libraryServices.contains(c)),
-        ),
+        (_, body) =>
+            body.callees.any(
+              (c) =>
+                  !_functions.containsKey(c) &&
+                  (!allowServices || !libraryServices.contains(c)),
+            ) ||
+            body.bindingWords.any((w) => !_functions.containsKey(w.getter)),
       );
     }
   }
@@ -128,8 +159,10 @@ final class ObjectPlan(
             0,
           )
         : null;
+    final bindings = _bindingsFor([root]);
     final functions = await _compile(
       [root],
+      bindings: bindings,
       constantResults: simplifies ? constantServiceResults(reached) : const {},
       simplifies: simplifies,
       workers: workers,
@@ -143,6 +176,7 @@ final class ObjectPlan(
       identifier: identifier,
       namesFunctions: namesFunctions,
       literals: _literals,
+      bindingBytes: bindings.length * 8,
     );
   }
 
@@ -173,11 +207,16 @@ final class ObjectPlan(
   Future<List<Fragment>> compile({
     Iterable<Declaration> roots = const [],
     bool includeExports = true,
+    MixedBindings? mixed,
     required bool simplifies,
     int? workers,
     void Function(String?, List<Fragment>)? onBatch,
   }) => _compile(
     [if (includeExports) ...exports.keys, ...roots],
+    bindings:
+        mixed?._offsets ??
+        _bindingsFor([if (includeExports) ...exports.keys, ...roots]),
+    mixed: mixed != null,
     simplifies: simplifies,
     workers: workers,
     onBatch: onBatch,
@@ -185,6 +224,8 @@ final class ObjectPlan(
 
   Future<List<Fragment>> _compile(
     List<Declaration> pending, {
+    required Map<BindingWord, int> bindings,
+    bool mixed = false,
     required bool simplifies,
     Map<Declaration, MirOp> constantResults = const {},
     int? workers,
@@ -226,7 +267,14 @@ final class ObjectPlan(
               for (final body in bodies)
                 for (final callee in body.callees) callee: ?symbols[callee],
             };
-      final batch = _Batch(bodies, names, _literals, simplifies);
+      final batch = _Batch(
+        bodies,
+        names,
+        _literals,
+        bindings,
+        mixed,
+        simplifies,
+      );
       final (worker, fragments) = await Isolate.run(
         batch.compileMacosArm64,
         debugName: 'dartc-worker-${index + 1}',
@@ -243,11 +291,35 @@ final class ObjectPlan(
   }
 
   /// The object of [fragments], in which C calls the exports by their names.
-  Uint8List writeObject(List<Fragment> fragments) =>
-      writeMachoObject(fragments, {
-        for (final MapEntry(:key, :value) in exports.entries)
-          value: symbols[key]!,
-      });
+  Uint8List writeObject(List<Fragment> fragments) {
+    final total = returningIntegerFunctions(
+      _functions.values,
+      allowBindings: true,
+    );
+    return writeLibraryObject(
+      fragments,
+      _entries(),
+      bindingBytes: 8 * _bindingsFor(exports.keys).length,
+      allReturn: exports.keys.every(total.contains),
+    );
+  }
+
+  IntegerEntries _entries() => IntegerEntries(
+    exports,
+    symbols,
+    _abis,
+    returningIntegerFunctions(_functions.values, allowBindings: false),
+  );
+
+  /// The same C ABI, with admission supplied by this artifact's shared runtime.
+  ({List<Fragment> wrappers, Map<String, String> names}) mixedEntries({
+    required bool runsEvents,
+    required String? rootIsolate,
+  }) {
+    final entries = _entries()
+      ..mixed(runsEvents: runsEvents, rootIsolate: rootIsolate);
+    return (wrappers: entries.wrappers, names: entries.names);
+  }
 }
 
 /// The MIR and symbol bindings needed by one target worker.
@@ -255,6 +327,8 @@ final class _Batch(
   final List<MirFunction> bodies,
   final Map<Declaration, String> symbols,
   final Map<String, String> literals,
+  final Map<BindingWord, int> bindings,
+  final bool mixed,
   final bool simplifies,
 ) {
   String symbol(Declaration declaration) =>
@@ -268,6 +342,8 @@ final class _Batch(
           (simplifies ? body.optimize() : body).lower(
             literal: (s) => literals[s]!,
             symbol: symbol,
+            bindings: bindings,
+            mixed: mixed,
           ),
           symbols[body.declaration]!,
           symbol,

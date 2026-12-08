@@ -79,24 +79,15 @@ timer 2
 2000
 ''';
 
-/// A directory with [files] that can use this package.
-Directory _sources(Map<String, String> files) {
-  final config = File('.dart_tool/package_config.json').readAsStringSync();
-  return writeSources({
-    ...files,
-    '.dart_tool/package_config.json': config.replaceFirst(
-      '"rootUri": "../"',
-      '"rootUri": "${Directory.current.uri}"',
-    ),
-  });
-}
-
 Future<void> _used(
   Host host,
   LibraryKind kind, {
   required bool collectsAlways,
 }) async {
-  final directory = _sources({'lib.dart': _library, 'main.c': _main});
+  final directory = writePackageSources({
+    'lib.dart': _library,
+    'main.c': _main,
+  });
   final path = '${directory.path}/lib.dart';
   final name = switch (kind) {
     .object => 'lib.o',
@@ -144,7 +135,7 @@ Future<void> _used(
 
 void main() {
   test('C can use TLS in every library format', () async {
-    final directory = _sources({
+    final directory = writePackageSources({
       'lib.dart': '''
         import 'dart:ffi';
         import 'dart:io';
@@ -221,7 +212,7 @@ void main() {
   }
 
   test('the official runtime loads a library', () async {
-    final directory = _sources({'lib.dart': _library});
+    final directory = writePackageSources({'lib.dart': _library});
     final output = '${directory.path}/lib.dylib';
     final made = await compileLibrary(
       '${directory.path}/lib.dart',
@@ -256,7 +247,7 @@ void main() {
 
   group('problems', () {
     void reports(String source, String problem) => test(problem, () async {
-      final directory = _sources({
+      final directory = writePackageSources({
         'lib.dart':
             "import 'dart:ffi'; import 'package:dartc/interop.dart';\n$source",
       });

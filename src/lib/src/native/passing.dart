@@ -1,9 +1,7 @@
-import 'package:dartc/compiler_api.dart' show Target;
-
-import 'convention.dart';
 import 'passing_arm64.dart';
 import 'passing_x64.dart';
-import 'types.dart';
+
+import 'package:dartc_compiler/native.dart';
 
 /// How the values of a call are passed.
 typedef CallPassing = ({

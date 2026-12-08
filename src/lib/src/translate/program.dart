@@ -9,7 +9,6 @@ import 'package:dartc_driver/dartc_driver.dart' as ssa;
 
 import 'apply_table.dart';
 import 'builder.dart';
-import 'c_header.dart';
 import 'captures.dart';
 import 'classes.dart';
 import 'closure.dart';
@@ -50,7 +49,7 @@ final class ProgramTranslator(
   @override final Target target, {
   @override required final bool checksAssertions,
   @override final Map<ssa.Declaration, String> leaves = const {},
-  @override final Set<ssa.Declaration> leafExports = const {},
+  final void Function(ssa.Declaration)? checkBinding,
 
   /// Where to record why functions are part of the program, if anywhere.
   final Reasons? reasons,
@@ -92,7 +91,14 @@ final class ProgramTranslator(
   late final _applications = ApplyTable(this, _unit);
   late final _forwarders = ForwarderTable(this, _declarations, _unit);
   late final _links = RuntimeLinks(program, core, createdClass, constants);
-  late final _globals = GlobalTable(this, _declarations, constants, schedule);
+  @override
+  late final globals = GlobalTable(
+    this,
+    _declarations,
+    constants,
+    schedule,
+    checkBinding,
+  );
   late final _functions = FunctionTable(this, _declarations);
   late final _work = Worklist.of(reasons, () => _functionSources);
   final _captures = <AstNode, Captures>{};
@@ -155,17 +161,14 @@ final class ProgramTranslator(
     return _module(start.function, const {});
   }
 
-  /// The library with its own exports, if it has any, and a header for all.
-  ({HirModule? module, String header}) translateLibrary() {
-    final exports = exportsOf(program), table = ExportTable(this);
-    if (exports.isEmpty) _fail('The library exports no functions.');
-    _work.root('exported', () => exports.forEach(table.add));
-    final header = HeaderWriter(natives.types).write(exports);
-    if (table.functions.isEmpty) return (module: null, header: header);
+  /// Translates only the exports whose Dart bodies or ABI are still unowned.
+  HirModule translateExports(List<CExport<SourceUnit>> entries) {
+    final table = ExportTable(this);
+    _work.root('exported', () => entries.forEach(table.add));
     _translateAll();
     final start = HirFunction('start', const [])
       ..define([HirBlock()..end(HirReturn())]);
-    return (module: _module(start, table.functions), header: header);
+    return _module(start, table.functions);
   }
 
   /// Stops with [message] about the whole program.
@@ -219,7 +222,7 @@ final class ProgramTranslator(
         ..._typeFunctions.dispatch,
         ..._applications.dispatch,
       },
-      globals: [..._globals.globals, ...natives.globals, ...deferred.globals],
+      globals: [...globals.storage, ...natives.globals, ...deferred.globals],
       tests: _tests.results(
         _dispatch.classes,
         _closures.closures,
@@ -248,7 +251,7 @@ final class ProgramTranslator(
     _needs.addInterruptChecks(module.functions);
     _work.finish(
       module,
-      () => [..._functions.declared, ..._fields.declared, ..._globals.declared],
+      () => [..._functions.declared, ..._fields.declared, ...globals.declared],
     );
     return module;
   }
@@ -258,7 +261,7 @@ final class ProgramTranslator(
   /// What [_allFunctions] are of.
   List<Iterable<HirFunction>> get _functionSources => [
     _functions.all,
-    _globals.getters,
+    globals.getters,
     _fields.functions,
     _dispatch.made,
     _closures.made,
@@ -498,10 +501,6 @@ final class ProgramTranslator(
 
   @override
   HirClass classAt(Level level) => _classes.atLevel(level);
-
-  @override
-  GlobalVariable? globalOf(PropertyInducingElement element) =>
-      _globals.of(element);
 
   @override
   HirInstruction? constantOf(HirType? type, DartObject? object) =>

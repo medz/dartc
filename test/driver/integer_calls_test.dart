@@ -49,12 +49,80 @@ final _programs = {
     bodies: const {'observe', '_argument'},
     plainOnly: const {'_second', '_choose'},
     output: const ['3', '-6', '2', '0', '$_max', '$_min', '1', '-1'],
-    bytes: (plain: 600, optimized: 520),
+    // The recursive argument prevents the termination proof for C admission.
+    bytes: (plain: 992, optimized: 904),
+  ),
+  'integer_bindings': (
+    allowsLegacy: false,
+    bodies: const {
+      'sample',
+      'replaceSkipped',
+      'addToSum',
+      '_seed',
+      '_initializeNested',
+      'get:_first',
+      'get:_skipped',
+      'set:_skipped',
+      'get:_nested',
+      'set:_nested',
+      'get:_runs',
+      'set:_runs',
+      'get:_visits',
+      'set:_visits',
+      'get:_sum',
+      'set:_sum',
+    },
+    plainOnly: const <String>{},
+    output: const ['runs=2 nested=75 visits=2 sum=8000'],
+    bytes: (plain: 2248, optimized: 2248),
+  ),
+  'integer_registers': (
+    allowsLegacy: false,
+    bodies: const {'signedWords', 'waitForNonnegative'},
+    plainOnly: const <String>{},
+    output: const ['-6442450946 41'],
+    bytes: (plain: 1032, optimized: 1032),
+  ),
+  'integer_admission': (
+    allowsLegacy: true,
+    bodies: const {'independent', 'addTotal', 'get:_total', 'set:_total'},
+    plainOnly: const <String>{},
+    output: const ['nested=7 outer=14 other=42 early=0'],
+    bytes: null,
+  ),
+  'integer_events': (
+    allowsLegacy: true,
+    bodies: const {'completedEvents', 'twice', 'get:_events', 'set:_events'},
+    plainOnly: const <String>{},
+    output: const ['nested=71 drained=1'],
+    bytes: null,
+  ),
+  'integer_catches': (
+    allowsLegacy: true,
+    bodies: const {
+      'widen',
+      'truncate',
+      'changes',
+      'get:_changes',
+      'set:_changes',
+    },
+    plainOnly: const {'_sum'},
+    output: const ['normal=13 caught=993 changes=2'],
+    bytes: null,
   ),
   'integer_calls': (
-    allowsLegacy: true,
-    // narrowStep's Dart body is new; the Int32 C adapter is not.
-    bodies: const {'step', 'callStep', 'narrowStep'},
+    allowsLegacy: false,
+    bodies: const {
+      'step',
+      'callStep',
+      'narrowStep',
+      'guardedStep',
+      'observedStep',
+      '_countedStep',
+      'invocationCount',
+      'get:_calls',
+      'set:_calls',
+    },
     plainOnly: const {'identity'},
     output: [
       for (final (_, _, step) in _cases) '$step $step $step',
@@ -62,7 +130,7 @@ final _programs = {
       // The sum 2147483648 does not fit 32 bits.
       'narrow=-2147483648 2',
     ],
-    bytes: null,
+    bytes: (plain: 1248, optimized: 1200),
   ),
 };
 
@@ -80,29 +148,29 @@ SsaObjectContract _contract(
 
 void _rejected(Host host) {
   const pure = 'test/driver/integer_steps.dart';
-  const mixed = 'test/driver/integer_calls.dart';
+  const mixed = 'test/driver/integer_catches.dart';
   final ssa = CompileOptions(target: host.target, experimentalSsa: true);
   final cases = [
     (
       path: pure,
       bodies: const {'step'},
       allowsLegacy: false,
-      options: CompileOptions(target: host.target),
+      options: CompileOptions(target: .linuxX64),
       message: 'must enter the new backend',
     ),
     (
       path: mixed,
-      bodies: const {'step'},
+      bodies: const {'widen'},
       allowsLegacy: false,
       options: ssa,
       message: 'must not generate legacy machine code',
     ),
     (
       path: mixed,
-      bodies: const {'_countedStep'},
+      bodies: const {'catchValue'},
       allowsLegacy: true,
       options: ssa,
-      message: 'did not emit _countedStep',
+      message: 'did not emit catchValue',
     ),
   ];
   for (final (:path, :bodies, :allowsLegacy, :options, :message) in cases) {
