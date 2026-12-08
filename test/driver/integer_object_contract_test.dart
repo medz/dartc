@@ -1,11 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dartc/compiler_api.dart' show Optimization;
 import 'package:dartc_compiler/driver.dart';
+import 'package:dartc_driver/dartc_driver.dart' show ObjectPlan;
 import 'package:test/test.dart';
 
-import '../support/compiler.dart' show writePackageSources;
+import '../support/compiler.dart' show load, writePackageSources;
 
 SsaObjectContract _contract(
   String path,
@@ -22,6 +24,35 @@ SsaObjectContract _contract(
 void main() {
   const target = CompileOptions(target: .macosArm64);
   const ssa = CompileOptions(target: .macosArm64, experimentalSsa: true);
+  test('explicit roots retain their own writable Mach-O section', () async {
+    final source = await load('''
+int x = 0;
+int y = 0;
+int first() => x;
+int both() => x + y;
+''');
+    final plan = ObjectPlan(source.main.units.map((u) => u.ast));
+    expect(plan.exports, isEmpty);
+    final compiled = await Future.wait([
+      for (final name in ['first', 'both'])
+        plan.compile(
+          roots: [plan.symbols.keys.singleWhere((d) => d.name == name)],
+          includeExports: false,
+          simplifies: true,
+        ),
+    ]);
+    for (final index in [1, 0]) {
+      final bytes = plan.writeObject(compiled[index]);
+      final object = latin1.decode(bytes);
+      final section = object.indexOf("${'__data'.padRight(16, '\x00')}__DATA");
+      expect(section, greaterThanOrEqualTo(0));
+      expect(
+        bytes.buffer.asByteData().getUint64(section + 40, Endian.little),
+        8 * (index + 1),
+      );
+      expect(object, isNot(contains('_pthread_mutex_lock')));
+    }
+  });
   for (final kind in [LibraryKind.object, LibraryKind.static]) {
     test('default ${kind.name} rejects an SSA ownership contract', () async {
       const path = 'test/driver/integer_calls.dart';

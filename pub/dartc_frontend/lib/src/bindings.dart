@@ -5,6 +5,10 @@ final class BindingInitializer(TopLevelVariableElement variable, Expression e) {
   final String name = variable.displayName;
   final bool startsAtZero = e.computeConstantValue()?.value?.toIntValue() == 0;
   final bool isFinal = variable.isFinal;
+  final Declaration? setter = switch (variable.setter) {
+    final s? => declarationOf(s),
+    null => null,
+  };
   final String path = variable.firstFragment.libraryFragment.source.fullName;
   final _location = (e.root as CompilationUnit).lineInfo.getLocation(e.offset);
   int get line => _location.lineNumber;

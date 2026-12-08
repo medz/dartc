@@ -27,7 +27,14 @@ Linking the same C caller shrank the complete executable from 117,368 B to 50,40
 
 ## Compiler cost
 
-For `integer_calls`, the `pub/` phase starts with the program and SDK ASTs resolved and ends with the serialized object in memory. Over six fresh SDK AOT processes per configuration, the optimized median was 675 µs, with 175.4 MiB observed peak RSS (64 KiB over entry). With MIR optimization off it took 668 µs, with 172.2 MiB peak RSS (72 KiB over entry). Each object matched the normal CLI. The draft measured 743 / 641 µs with 11% repeat variation in both modes. These samples do not establish a change in compilation speed. The complete compiler built by `tool/build.dart` grew from 15,563,862 B to 15,645,942 B. A single self-build on each revision took 49.7 s and 54.4 s respectively. [Phase probe](../compiler/linked_step.dart) · [RSS sampler](../compiler/phase.py)
+For `integer_calls`, the `pub/` phase starts with the program and SDK ASTs resolved and ends with the serialized object in memory. Every sample matched the normal CLI byte for byte. Six interleaved rounds with a repeated draft baseline gave these medians. [Phase probe](../compiler/linked_step.dart) · [RSS sampler](../compiler/phase.py)
+
+| MIR optimization | Generation time | Peak RSS | Growth over phase entry | Paired time change vs. draft | Draft repeat variation |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| On | 671 µs | 171.7 MiB | 80 KiB | +0.4% | 17.4% |
+| Off | 654 µs | 172.4 MiB | 64 KiB | −2.8% | 8.9% |
+
+Both time changes fall inside the observed repeat variation. The complete compiler built by `tool/build.dart` grew from 15,563,862 B to 15,678,774 B. A single self-build took 49.7 s on main and 56.9 s on this revision.
 
 ## Reproduce on Apple Silicon
 

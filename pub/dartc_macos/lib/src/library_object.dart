@@ -124,7 +124,8 @@ Uint8List writeLibraryObject(
 }) {
   // A call that never returns can keep subsequent host calls from returning,
   // even in a library with no mutable bindings.
-  final serialized = bindingBytes != 0 || !allReturn;
+  final serialized =
+      entries.exports.isNotEmpty && (bindingBytes != 0 || !allReturn);
   entries.standalone(serialized: serialized, allReturn: allReturn);
   return writeMachoObject(
     [...bodies, ...entries.wrappers],

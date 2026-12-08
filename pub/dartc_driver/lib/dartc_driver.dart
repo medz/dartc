@@ -8,6 +8,7 @@ import 'package:analyzer/dart/element/element.dart'
 import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_ffi/dartc_ffi.dart' show IntegerAbi;
 import 'package:dartc_frontend/dartc_frontend.dart';
+import 'package:dartc_ir/initialization.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_lowering/dartc_lowering.dart';
@@ -39,6 +40,13 @@ final _maxMirValues = maxValues ~/ 2;
 // Minimum original MIR values per automatic worker, measured in bench/compiler.
 const _valuesPerWorker = 128;
 
+/// The native bodies and the storage and entries selected for this compilation.
+typedef CompiledFunctions = ({
+  List<Fragment> fragments,
+  int bindingBytes,
+  Map<Declaration, String> exports,
+});
+
 /// The closed groups of native functions the front-end isolate can build from
 /// the resolved libraries. Mixed callers can enter through the integer ABI.
 final class ObjectPlan(
@@ -49,15 +57,24 @@ final class ObjectPlan(
 }) {
   final _functions = <Declaration, MirFunction>{};
   final _rejectedInitializers = <Declaration, (BindingInitializer, String)>{};
+  final _recursiveInitializers = <Declaration, BindingInitializer>{};
 
   /// Checks a binding reached by a caller outside the MIR subset, such as a closure.
-  void checkBinding(Declaration getter) {
-    if (_rejectedInitializers[getter] case (final init, final message)) {
-      if (refuseInitializer case final refuse?) refuse(init, message);
-      throw UnsupportedError(
-        '${init.path}:${init.line}:${init.column}: $message',
-      );
+  void checkBinding(Declaration accessor) {
+    if (_rejectedInitializers[accessor] case (final init, final reason)) {
+      _refuse(init, reason);
     }
+    if (_recursiveInitializers[accessor] case final init?) {
+      _checkReentry(accessor, init, null);
+    }
+  }
+
+  Never _refuse(BindingInitializer init, String reason) {
+    final message = 'Not supported yet: $reason.';
+    if (refuseInitializer case final refuse?) refuse(init, message);
+    throw UnsupportedError(
+      '${init.path}:${init.line}:${init.column}: $message',
+    );
   }
 
   final _abis = <Declaration, IntegerAbi>{};
@@ -129,13 +146,11 @@ final class ObjectPlan(
     for (var count = -1; count != _functions.length;) {
       count = _functions.length;
       _functions.removeWhere(
-        (_, body) =>
-            body.callees.any(
-              (c) =>
-                  !_functions.containsKey(c) &&
-                  (!allowServices || !libraryServices.contains(c)),
-            ) ||
-            body.bindingWords.any((w) => !_functions.containsKey(w.getter)),
+        (_, body) => body.callees.any(
+          (c) =>
+              !_functions.containsKey(c) &&
+              (!allowServices || !libraryServices.contains(c)),
+        ),
       );
     }
   }
@@ -179,11 +194,14 @@ final class ObjectPlan(
     );
   }
 
-  Set<Declaration> _references(Iterable<Declaration> roots) {
+  Set<Declaration> _references(
+    Iterable<Declaration> roots, {
+    Declaration? stopBefore,
+  }) {
     final visited = <Declaration>{}, pending = roots.toList();
     while (pending.isNotEmpty) {
       final next = pending.removeLast();
-      if (visited.add(next)) {
+      if (next != stopBefore && visited.add(next)) {
         pending.addAll(_functions[next]?.callees ?? const []);
       }
     }
@@ -203,23 +221,37 @@ final class ObjectPlan(
   /// at most [workers] isolates. By default, MIR size and the host CPU count
   /// determine the batch count. [onBatch] observes a worker's finished fragments.
   /// The returned fragments follow the order of the declarations.
-  Future<List<Fragment>> compile({
+  Future<CompiledFunctions> compile({
     Iterable<Declaration> roots = const [],
     bool includeExports = true,
     MixedBindings? mixed,
     required bool simplifies,
     int? workers,
     void Function(String?, List<Fragment>)? onBatch,
-  }) => _compile(
-    [if (includeExports) ...exports.keys, ...roots],
-    bindings:
-        mixed?._offsets ??
-        _bindingsFor([if (includeExports) ...exports.keys, ...roots]),
-    mixed: mixed != null,
-    simplifies: simplifies,
-    workers: workers,
-    onBatch: onBatch,
-  );
+  }) async {
+    final selected = [if (includeExports) ...exports.keys, ...roots];
+    if (_recursiveInitializers.isNotEmpty &&
+        (mixed != null ||
+            !includeExports ||
+            selected.length != exports.length)) {
+      _checkSelectedReentry(selected, mixed: mixed != null);
+    }
+    final exposed = {for (final id in selected) id: ?exports[id]};
+    final layout = mixed?._offsets ?? _bindingsFor(selected);
+    final fragments = await _compile(
+      selected,
+      bindings: layout,
+      mixed: mixed != null,
+      simplifies: simplifies,
+      workers: workers,
+      onBatch: onBatch,
+    );
+    return (
+      fragments: fragments,
+      bindingBytes: 8 * layout.length,
+      exports: exposed,
+    );
+  }
 
   Future<List<Fragment>> _compile(
     List<Declaration> pending, {
@@ -289,27 +321,27 @@ final class ObjectPlan(
     ];
   }
 
-  /// The object of [fragments], in which C calls the exports by their names.
-  Uint8List writeObject(List<Fragment> fragments) {
+  /// The object with the same binding offsets used during instruction selection.
+  Uint8List writeObject(CompiledFunctions compilation) {
     return writeLibraryObject(
-      fragments,
-      _entries(),
-      bindingBytes: 8 * _bindingsFor(exports.keys).length,
-      allReturn: exports.keys.every(_returns.total.contains),
+      compilation.fragments,
+      _entries(compilation.exports),
+      bindingBytes: compilation.bindingBytes,
+      allReturn: compilation.exports.keys.every(_returns.total.contains),
     );
   }
 
   late final _returns = returningIntegerFunctions(_functions.values);
 
-  IntegerEntries _entries() =>
-      IntegerEntries(exports, symbols, _abis, _returns.pure);
+  IntegerEntries _entries(Map<Declaration, String> exposed) =>
+      IntegerEntries(exposed, symbols, _abis, _returns.pure);
 
   /// The same C ABI, with admission supplied by this artifact's shared runtime.
   ({List<Fragment> wrappers, Map<String, String> names}) mixedEntries({
     required bool runsEvents,
     required String? rootIsolate,
   }) {
-    final entries = _entries()
+    final entries = _entries(exports)
       ..mixed(runsEvents: runsEvents, rootIsolate: rootIsolate);
     return (wrappers: entries.wrappers, names: entries.names);
   }

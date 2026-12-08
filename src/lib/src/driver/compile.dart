@@ -45,14 +45,14 @@ Future<Uint8List> buildProgram(
   final bindings = plan == null ? null : MixedBindings(plan);
   var code = _emit(module, options, entry: entrySymbol, bindings: bindings);
   if (plan != null) {
-    final fragments = await plan.compile(
+    final compilation = await plan.compile(
       roots: plan.referencedBy(code.externals),
       includeExports: false,
       mixed: bindings,
       simplifies: simplifies,
       workers: options.workers,
     );
-    code = code.including(fragments, const {}, executable: true);
+    code = code.including(compilation.fragments, const {}, executable: true);
   }
   return linkProgram(code, path, options);
 }
@@ -164,13 +164,13 @@ Future<({Uint8List bytes, String header})> _ssaObject(
         : writeArchive(object, '$archive.o', api.entries.map((e) => e.name)),
   );
   if (remaining.isEmpty) {
-    final fragments = await plan.compile(
+    final compilation = await plan.compile(
       simplifies: simplifies,
       workers: options.workers,
       onBatch: contract?.onBatch,
     );
-    contract?.checkBodies(plan, fragments);
-    return result(plan.writeObject(fragments));
+    contract?.checkBodies(plan, compilation.fragments);
+    return result(plan.writeObject(compilation));
   }
   contract?.beforeLegacyCode();
   final module = translateExports(
@@ -183,13 +183,14 @@ Future<({Uint8List bytes, String header})> _ssaObject(
   );
   final bindings = MixedBindings(plan, includesExports: true);
   final code = _emit(module, options, bindings: bindings);
-  final fragments = await plan.compile(
+  final compilation = await plan.compile(
     roots: plan.referencedBy(code.externals),
     mixed: bindings,
     simplifies: simplifies,
     workers: options.workers,
     onBatch: contract?.onBatch,
   );
+  final fragments = compilation.fragments;
   contract?.checkBodies(plan, fragments);
   final entries = plan.mixedEntries(
     runsEvents: module.eventLoop != null,

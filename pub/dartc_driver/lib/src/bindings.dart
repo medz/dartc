@@ -4,17 +4,8 @@ extension _BindingPlan on ObjectPlan {
   /// Only nonthrowing integer operations may run before a binding is committed.
   void _checkInitializers(LibraryMir mir, TopLevelFunctionElement? entry) {
     if (mir.initializers.isEmpty) return;
-    final reached = _references(
-      entry == null ? mir.exportRoots : [declarationOf(entry)],
-    );
-    final requested = {
-      ...reached,
-      for (final id in reached)
-        for (final word
-            in _functions[id]?.bindingWords ?? const <BindingWord>[])
-          word.getter,
-    };
-    final rejected = <Declaration>{};
+    final roots = entry == null ? mir.exportRoots : [declarationOf(entry)];
+    late final total = returningIntegerFunctions(_functions.values).total;
     for (final MapEntry(key: getter, value: init) in mir.initializers.entries) {
       final body = _functions[getter];
       final calls = _references(body?.callees ?? []);
@@ -24,18 +15,68 @@ extension _BindingPlan on ObjectPlan {
           [getter, ...calls].every(
             (d) => _functions.containsKey(d) && mir.integerAbi.contains(d),
           )) {
+        if (calls.isNotEmpty && !total.contains(getter)) {
+          _recursiveInitializers[getter] = init;
+        }
         continue;
       }
-      rejected.add(getter);
       final name = init.name;
       final reason = recursiveFinal
           ? 'reentrant initialization of final variable $name'
           : 'initializer of $name outside nonthrowing integer MIR';
-      final message = 'Not supported yet: $reason.';
-      _rejectedInitializers[getter] = (init, message);
-      if (requested.contains(getter)) checkBinding(getter);
+      _rejectedInitializers[getter] = (init, reason);
     }
-    rejected.forEach(_functions.remove);
+    final requested = _references(roots);
+    for (final getter in _rejectedInitializers.keys) {
+      if (requested.contains(getter)) checkBinding(getter);
+      _functions.remove(getter);
+    }
+    if (_recursiveInitializers.isNotEmpty) _checkSelectedReentry(roots);
+  }
+
+  void _checkSelectedReentry(
+    Iterable<Declaration> roots, {
+    bool mixed = false,
+  }) {
+    for (final id in _references(roots)) {
+      if (_recursiveInitializers[id] case final init?) {
+        _checkReentry(id, init, mixed ? null : roots);
+      }
+    }
+  }
+
+  void _checkReentry(
+    Declaration getter,
+    BindingInitializer init,
+    Iterable<Declaration>? roots,
+  ) {
+    if (!initializerReturns(
+      getter,
+      _functions,
+      _references([getter]),
+      roots == null ? null : _writesBefore(roots, getter),
+    )) {
+      _refuse(init, 'unproven recursion in initializer of ${init.name}');
+    }
+  }
+
+  /// An unknown caller may already have written any word before the first read.
+  Set<BindingWord>? _writesBefore(
+    Iterable<Declaration> roots,
+    Declaration getter,
+  ) {
+    final writes = <BindingWord>{};
+    for (final id in _references(roots, stopBefore: getter)) {
+      final body = _functions[id];
+      if (body == null) return null;
+      for (final block in body.blocks) {
+        for (final (_, op) in block.definitions) {
+          if (op is Invoke) return null;
+          if (op is WriteBinding) writes.add(op.word);
+        }
+      }
+    }
+    return writes;
   }
 
   Map<BindingWord, int> _bindingsFor(Iterable<Declaration> roots) {

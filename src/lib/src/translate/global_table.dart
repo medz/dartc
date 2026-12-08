@@ -29,13 +29,14 @@ final class GlobalTable(
   final _bindingAccessors = <PropertyAccessorElement, HirLeafFunction>{};
 
   HirLeafFunction? bindingAccessor(PropertyAccessorElement accessor) {
+    if (_checkBinding == null && _scope.leaves.isEmpty) return null;
     if (!accessor.isOriginVariable ||
         accessor.variable is! TopLevelVariableElement) {
       return null;
     }
-    _checkBinding?.call(ssa.declarationOf(accessor.variable.getter!));
-    if (_scope.leaves.isEmpty) return null;
-    final symbol = _scope.leaves[ssa.declarationOf(accessor)];
+    final id = ssa.declarationOf(accessor);
+    _checkBinding?.call(id);
+    final symbol = _scope.leaves[id];
     if (symbol == null) return null;
     return _bindingAccessors.putIfAbsent(
       accessor,

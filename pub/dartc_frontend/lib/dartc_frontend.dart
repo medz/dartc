@@ -4,6 +4,7 @@ import 'package:analyzer/dart/ast/ast.dart' as ast show NullLiteral;
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:dartc_ffi/dartc_ffi.dart';
+import 'package:dartc_ir/initialization.dart' show readAssignedBindings;
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart' hide FunctionBody;
 
@@ -61,6 +62,15 @@ LibraryMir buildLibraryMir(
         if (t == _Value.stringList) i,
     };
     if (lists.isNotEmpty) listParameters[id] = lists;
+  }
+  final setters = {
+    for (final e in sources.initializers.entries)
+      if (!e.value.startsAtZero) ?e.value.setter: e.key,
+  };
+  if (setters.isNotEmpty) {
+    for (var i = 0; i < functions.length; i++) {
+      functions[i] = readAssignedBindings(functions[i], setters);
+    }
   }
   if (sources.guarded.isNotEmpty) {
     final proven = returningIntegerFunctions(functions).total;
@@ -194,10 +204,12 @@ final class _FunctionSources(
     List<_Value> types,
     Declaration Function(ExecutableElement, List<_Value>) request,
   ) {
-    if (element case PropertyAccessorElement(
-      isOriginVariable: true,
-      variable: final TopLevelVariableElement variable,
-    )) {
+    if (element
+        case PropertyAccessorElement(
+          isOriginVariable: true,
+          variable: final TopLevelVariableElement variable,
+        )
+        when _int(variable.type)) {
       final init = variables[variable]?.initializer;
       if (init == null) return null;
       final getter = declarationOf(variable.getter!);

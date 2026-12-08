@@ -184,3 +184,30 @@ bool _orderedCalls(
   }
   return true;
 }
+
+/// Rewrites SSA inputs while preserving the operation and its effects.
+MirOp mapMirInputs(MirOp op, int Function(int) value) => switch (op) {
+  IntLiteral() ||
+  NullLiteral() ||
+  StringLiteral() ||
+  FunctionReference() ||
+  ReadBinding() => op,
+  WriteBinding(:final word, value: final id) => WriteBinding(word, value(id)),
+  IntToString(value: final arg) => IntToString(value(arg)),
+  IsNull(value: final arg) => IsNull(value(arg)),
+  Invoke(:final function, :final arguments) => Invoke(
+    value(function),
+    arguments.map(value).toList(),
+  ),
+  IntAdd(:final left, :final right) => IntAdd(value(left), value(right)),
+  IntSubtract(:final left, :final right) => IntSubtract(
+    value(left),
+    value(right),
+  ),
+  IntLess(:final left, :final right) => IntLess(value(left), value(right)),
+  ListLength(:final list) => ListLength(value(list)),
+  StaticCall(:final target, :final arguments) => StaticCall(
+    target,
+    arguments.map(value),
+  ),
+};

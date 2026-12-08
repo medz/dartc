@@ -198,8 +198,14 @@ result only on normal return. An assignment immediately binds it. A zero whose
 evaluation is a constant needs only the zero-filled value word. Mixed Dart code
 calls the same accessors, whose storage prefix is included in the spawn template
 and reached through x28. A standalone integer library owns a single root storage
-block. The experimental path diagnoses initializers that may throw. [Language
+block. Each object reserves the storage selected for its compiled roots. [Language
 rules](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L1784-L1807)
+
+A read reached only after assignment loads the bound value. An unbound read
+whose initializer may throw gets a diagnostic at the initializer. A mutable
+initializer may reenter if integer MIR proves it returns. The proof tracks
+binding words and integer literals, treating prior writes from unknown callers
+as unknown. A repeated active call state or an unresolved branch ends the proof.
 
 A C boundary widens each signed Int32 argument and returns the low 32 bits for
 an Int32 result. Calls from Dart use the original word ABI. A try with catches
