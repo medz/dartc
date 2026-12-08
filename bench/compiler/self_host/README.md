@@ -14,7 +14,7 @@ Each compiler **build** runs `dart run tool/build.dart <output>` from that revis
 
 Every hello executable must print exactly `hello\n`. Every self output must itself compile that hello to an executable with the same stdout. Validation happens outside the timed interval. The runner checks each compiler's output hash across rounds. Different compiler revisions can emit different correct artifacts. Compiler order alternates by round and all workloads on the runner execute serially.
 
-The optional profile builds a symbolized current compiler from the same standalone entry on the VM. Its ELF `.text` must match the timed compiler byte for byte. In a separate self compile a Linux process CPU timer takes a leaf instruction-pointer sample every 10 ms. It stores executable-relative PCs, labels samples in shared libraries separately and saves the sampled symbol ranges. The product has to match a timed self output by SHA-256 and pass the executable hello check. Use the profile to identify where CPU samples land. It omits blocked wall time and caller stacks. [Allocation #225](https://github.com/medz/dartc/issues/225) · [Type checks #226](https://github.com/medz/dartc/issues/226) · [Strings #237](https://github.com/medz/dartc/issues/237) · [Collections #238](https://github.com/medz/dartc/issues/238) · [Focused program #253](https://github.com/medz/dartc/issues/253)
+The optional profile builds a symbolized current compiler from the same standalone entry on the VM. Its ELF `.text` must match the timed compiler byte for byte. In a separate self compile a Linux process CPU timer takes a leaf instruction-pointer sample every 10 ms. It stores executable-relative PCs, marks samples outside the executable separately and saves the sampled symbol ranges. The product has to match a timed self output by SHA-256 and pass the executable hello check. Use the profile to identify where CPU samples land. It omits blocked wall time and caller stacks. [Allocation #225](https://github.com/medz/dartc/issues/225) · [Type checks #226](https://github.com/medz/dartc/issues/226) · [Strings #237](https://github.com/medz/dartc/issues/237) · [Collections #238](https://github.com/medz/dartc/issues/238) · [Focused program #253](https://github.com/medz/dartc/issues/253)
 
 ## Linux x64 observations
 
@@ -29,11 +29,11 @@ Intel Xeon Platinum 8573C, nine available logical CPUs, Linux 6.18.64, glibc 2.4
 | Compiled compiler builds fixed self | v0.6.1 | 110.66 (102.89–117.32) | 2,367.3 | 16,958,944 |
 | Compiled compiler builds fixed self | 936ec504 | 107.08 (102.62–111.87) | 2,364.8 | 16,959,904 |
 
-The inner build times reported by `tool/build.dart` were 120.5 and 133.1 seconds. The fixed self source was 2,067,908 bytes. Both original build checkouts were subsequently checked against that analyzer fingerprint. All twelve workload products passed their execution checks. For 936ec504 the self output also matched the VM-built compiler byte for byte. The workload time ranges overlap on this shared host. [Raw timing, RSS, hashes and validation records](linux-x64/samples.jsonl) · [v0.6.1 build log](linux-x64/build-release.log) · [936ec504 build log](linux-x64/build-main.log)
+Both VM-driven builds printed `File modified during build. Build must be rerun.` twice before succeeding. The inner times reported by `tool/build.dart` were 120.5 s for v0.6.1 and 133.1 s for 936ec504; the table uses wall time for the whole command. The fixed self source was 2,067,908 bytes. Both original build checkouts were subsequently checked against that analyzer fingerprint. All twelve workload products passed their execution checks. For 936ec504 the self output also matched the VM-built compiler byte for byte. The workload time ranges overlap on this shared host; these runs do not establish a speedup. [Raw timing, RSS, hashes and validation records](linux-x64/samples.jsonl)
 
 ### CPU samples in the current compiled compiler
 
-In the additional self compile, 9,977 leaf samples were recorded over process CPU time. The table assigns each sampled PC once. Named families include only explicit symbols and declaring classes listed in `profile_groups.py`. The rest retain their original symbol names in the profile. Native heap helpers include marking, sweeping and allocation. The compiler group includes closure translation, graph processing and instruction selection. The analyzer and SDK library groups show execution inside their own code.
+In the additional self compile, 9,977 leaf samples were recorded over process CPU time. The table assigns each sampled PC once. Named families include only explicit symbols and declaring classes listed in `profile_groups.py`. The per-function report retains the original symbol names. Native heap helpers include marking, sweeping and allocation. The compiler group includes closure translation, graph processing and instruction selection. The analyzer and SDK library groups show execution inside their own code.
 
 | Selected leaf functions | Samples | Share |
 | --- | ---: | ---: |
@@ -47,4 +47,12 @@ In the additional self compile, 9,977 leaf samples were recorded over process CP
 | SDK string implementations | 116 | 1.2% |
 | outside executable | 59 | 0.6% |
 
-The largest individual leaves were heap marking (1,474), allocation (684), and the linked-map value lookup (476). A sample in a map lookup does not identify its caller. [Per-function profile](linux-x64/profile.json) · [Raw little-endian uint64 PCs](linux-x64/pcs.bin.gz) · [Sampled symbol ranges, start/end/name](linux-x64/sampled-symbols.tsv.gz) · [Grouping rules](profile_groups.py)
+The largest individual leaves were heap marking (1,474), allocation (684), and the linked-map value lookup (476). A sample in a map lookup does not identify its caller.
+
+Rebuild the per-function counts and family totals from the archived run using Python 3.9 or later. This does not need Linux, Dart or a new timing run. Use a new measurement's output directory instead of `linux-x64` to decode that run.
+
+```sh
+python3 bench/compiler/self_host/profile_report.py bench/compiler/self_host/linux-x64 > /tmp/dartc-profile.json
+```
+
+The [manifest](linux-x64/profile-meta.json) records the sampling interval and verification hashes. The decoder checks the uncompressed [little-endian uint64 PCs](linux-x64/pcs.bin.gz) and [symbol ranges](linux-x64/sampled-symbols.tsv.gz) before applying the [grouping rules](profile_groups.py).

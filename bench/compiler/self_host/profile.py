@@ -1,6 +1,5 @@
 """Sample one additional compiled-compiler run; keep it out of the timing series."""
 import bisect
-import collections
 import gzip
 import hashlib
 import json
@@ -11,7 +10,7 @@ import sys
 from pathlib import Path
 
 from measure import HERE, TARGET, digest, validate
-from profile_groups import selected_groups
+from profile_report import OUTSIDE
 
 
 def profile(work, fixed):
@@ -42,30 +41,23 @@ def profile(work, fixed):
         if len(fields) == 3 and fields[1] in ("t", "T"):
             symbols.append((int(fields[0], 16), fields[2]))
     addresses = [a for a, _ in symbols]
-    counts = collections.Counter()
-    used = set()
     pcs = raw.read_bytes()
     if not pcs or not symbols:
         raise RuntimeError("no CPU samples or named functions")
-    for (ip,) in struct.iter_unpack("<Q", pcs):
-        index = bisect.bisect_right(addresses, ip) - 1
-        if ip == 2 ** 64 - 1:
-            name = "[outside compiler executable]"
-        else:
-            name = symbols[index][1] if index >= 0 else "[before first symbol]"
-            if index >= 0:
-                used.add(index)
-        counts[name] += 1
-    ranges = "".join(
-        f"{addresses[i]:x}\t{addresses[i + 1]:x}\t{symbols[i][1]}\n" if i + 1 < len(addresses)
-        else f"{addresses[i]:x}\tend\t{symbols[i][1]}\n" for i in sorted(used))
-    (work / "sampled-symbols.tsv.gz").write_bytes(gzip.compress(ranges.encode(), mtime=0))
+    used = {bisect.bisect_right(addresses, ip) - 1 for (ip,) in struct.iter_unpack("<Q", pcs)
+            if ip != OUTSIDE}
+    symbol_rows = [f"0\t{addresses[0]:x}\t[before first symbol]\n"] if -1 in used else []
+    for i in sorted(used - {-1}):
+        end = f"{addresses[i + 1]:x}" if i + 1 < len(addresses) else "end"
+        symbol_rows.append(f"{addresses[i]:x}\t{end}\t{symbols[i][1]}\n")
+    ranges = "".join(symbol_rows).encode()
+    (work / "sampled-symbols.tsv.gz").write_bytes(gzip.compress(ranges, mtime=0))
     (work / "pcs.bin.gz").write_bytes(gzip.compress(pcs, mtime=0))
-    report = dict(interval_cpu_us=10000, samples=sum(counts.values()), text_sha256=hashes[0],
-                  symbolized_compiler_sha256=digest(compiler), profile_output_sha256=output_sha,
-                  hello_stdout_sha256=stdout, raw_pc_sha256=hashlib.sha256(pcs).hexdigest(),
-                  functions=counts.most_common(), selected_families=selected_groups(counts.items()))
-    (work / "profile.json").write_text(json.dumps(report, indent=2) + "\n")
+    meta = dict(interval_cpu_us=10000, samples=len(pcs) // 8, text_sha256=hashes[0],
+                symbolized_compiler_sha256=digest(compiler), profile_output_sha256=output_sha,
+                hello_stdout_sha256=stdout, raw_pc_sha256=hashlib.sha256(pcs).hexdigest(),
+                symbol_ranges_sha256=hashlib.sha256(ranges).hexdigest())
+    (work / "profile-meta.json").write_text(json.dumps(meta, indent=2) + "\n")
 
 
 if __name__ == "__main__":
