@@ -1,5 +1,8 @@
 // Compile once per entry so the timed loop calls the Dart export directly.
-#include "integer_steps.h"
+#ifndef ENTRY_HEADER
+#define ENTRY_HEADER "integer_steps.h"
+#endif
+#include ENTRY_HEADER
 #include <inttypes.h>
 #include <stdint.h>
 #include <stdio.h>

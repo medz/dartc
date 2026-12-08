@@ -5,6 +5,8 @@ import 'package:dartc/compiler_api.dart' show Optimization;
 import 'package:dartc_compiler/driver.dart';
 import 'package:test/test.dart';
 
+import '../support/compiler.dart' show writePackageSources;
+
 SsaObjectContract _contract(
   String path,
   Set<String> bodies, {
@@ -90,6 +92,41 @@ void main() {
   }
 
   for (final optimized in [false, true]) {
+    test(
+      'recursive C entry preserves the equal-argument case, MIR=$optimized',
+      () async {
+        for (final (body, needsLock) in [
+          ('if (b < a) return choose(a, a); return b + offset;', false),
+          ('if (b < a) return a + offset; return choose(b, a);', true),
+        ]) {
+          final work = writePackageSources({
+            'entry.dart':
+                '''
+import 'dart:ffi';
+import 'package:dartc/interop.dart';
+const offset = 3 - 8;
+@Export<Int64 Function(Int64, Int64)>()
+int choose(int a, int b) { $body }
+''',
+          });
+          final path = '${work.path}/entry.dart';
+          final object = await compileLibrary(
+            path,
+            .object,
+            name: 'entry.o',
+            options: CompileOptions(
+              target: .macosArm64,
+              experimentalSsa: true,
+              optimizations: optimized ? {...Optimization.values} : {},
+            ),
+            ssaContract: _contract(path, {'choose'}),
+          );
+          final symbols = latin1.decode(object.bytes);
+          expect(symbols.contains('_pthread_mutex_lock'), needsLock);
+        }
+      },
+    );
+
     test('integer library owns the C entries, MIR=$optimized', () async {
       const names = {
         'integer_calls': {

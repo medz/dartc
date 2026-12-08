@@ -5,9 +5,10 @@ import 'package:dartc_compiler/driver.dart' show sdkFor;
 import 'package:dartc_compiler/source.dart';
 import 'package:dartc_driver/dartc_driver.dart';
 
-/// Times generation from the resolved Dart program to the signed Mach-O bytes.
+/// Times generation from resolved Dart to an object or signed executable.
 Future<void> main(List<String> arguments) async {
-  final [input, mode, output] = arguments;
+  final object = arguments.first == '--object';
+  final [input, mode, output] = object ? arguments.sublist(1) : arguments;
   final files = readSdkFiles(
     std: Directory('src/sdk/std'),
     native: Directory('src/sdk/native'),
@@ -19,11 +20,12 @@ Future<void> main(List<String> arguments) async {
       if (!library.element.isInSdk)
         for (final unit in library.units) unit.ast,
   ];
-  final core = program.sdk.singleWhere((lib) => lib.element.isDartCore);
   final sdkUnits = {
-    core.element.uri: [for (final unit in core.units) unit.ast],
+    for (final lib in program.sdk)
+      if (object || lib.element.isDartCore)
+        lib.element.uri: [for (final unit in lib.units) unit.ast],
   };
-  final entry = program.main.element.entryPoint;
+  final entry = object ? null : program.main.element.entryPoint;
   final identifier = Uri.file(input).pathSegments.last;
   stdout.writeln('ready');
   stdin.readLineSync();
@@ -34,11 +36,14 @@ Future<void> main(List<String> arguments) async {
     entry: entry,
     sdkUnits: (e) => sdkUnits[e.uri]!,
   );
-  final bytes = await plan.command(
-    identifier: identifier,
-    namesFunctions: false,
-    simplifies: mode == 'on',
-  );
+  final simplifies = mode == 'on';
+  final bytes = object
+      ? plan.writeObject(await plan.compile(simplifies: simplifies))
+      : await plan.command(
+          identifier: identifier,
+          namesFunctions: false,
+          simplifies: simplifies,
+        );
   clock.stop();
   final endPeak = ProcessInfo.maxRss, endRss = ProcessInfo.currentRss;
   if (bytes == null) throw StateError('pub/ could not compile $input.');

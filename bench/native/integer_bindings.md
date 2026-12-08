@@ -1,50 +1,58 @@
 # Integer bindings at a C export
 
-The workload is the original `test/driver/integer_calls.dart` and its C caller. The Linux x64 standalone compiler cross-generates a macOS ARM64 object and static archive. On both revisions the CLI omits `--experimental-ssa` for the default measurements. The SSA rows supply it explicitly. The off column adds `--no-simplify-mir`. Each archive uses the basename `integer_calls.a`.
+`integer_calls.dart` exports five C functions. Its caller evaluates eight pairs, including signed overflow, checks the persistent call count and reads two signed Int32 results. On macOS ARM64, `--experimental-ssa` builds the entire Dart library in `pub/`. Both the object and the static archive pass with MIR optimization on and off. [Dart source](../../test/driver/integer_calls.dart) · [C caller](../../test/driver/integer_calls.c) · [Ownership and byte checks](../../test/driver/integer_calls_test.dart)
 
-| macOS ARM64 build | Object, MIR on / off (B) | Static archive, MIR on / off (B) |
+| macOS ARM64 artifact | MIR on | MIR off |
 | --- | ---: | ---: |
-| Main `936ec504`, default | 116,768 / 116,768 | 117,048 / 117,048 |
-| Per-isolate bindings, default | 116,768 / 116,768 | 117,048 / 117,048 |
-| Main `936ec504`, explicit SSA | 116,808 / 116,888 | 117,048 / 117,048 |
-| Per-isolate bindings, explicit SSA | 1,200 / 1,248 | 1,480 / 1,528 |
+| Object on main before #283, explicit SSA | 116,792 B | 116,872 B |
+| Object with isolate bindings, explicit SSA | 1,200 B | 1,248 B |
+| Static archive with isolate bindings, explicit SSA | 1,480 B | 1,528 B |
+| Default object, both revisions | 116,768 B | 116,768 B |
+| Default static archive, both revisions | 117,048 B | 117,048 B |
 
-The default object, archive and generated C headers each match main byte for byte. Main accepted the experimental object path and used the existing backend for static archives. The new explicit SSA path also packages the owned object in the archive. Its text occupies 352 / 396 B, its 72 B of writable data hold the counter and recursive mutex, and its only undefined symbols are `_pthread_mutex_lock` and `_pthread_mutex_unlock`. The remaining 776 / 780 B cover the Mach-O headers, alignment, relocations, symbols and strings. The original C caller checks overflow, eight observed calls and a negative Int32 result.
+The new object's machine code takes 352 / 396 B. Writable storage holds the 8-byte counter and a 64-byte recursive mutex. Mach-O headers, alignment, relocations and symbol information account for the remaining 776 / 780 B. Its two imports are `pthread_mutex_lock` and `pthread_mutex_unlock`. A Clang `-Oz` build of the five exports with the same locking contract takes 1,512 B, including 208 B of instructions. The older sequential C control measured 824 B, compared with the then-mixed Dart object's 111,968 B. The default objects, archives and public headers match main byte for byte. [C control](integer_calls.c) · [Historical measurements](https://github.com/medz/dartc/issues/283) · [Default-backend rollout](https://github.com/medz/dartc/issues/273)
 
-Issue #283 records an earlier optimized object of 111,968 B and a sequential C control of 824 B. The archived Apple Silicon run used a separate 1,064 B C build. Native Apple Silicon validation reported 35/35 at `525da2b`. The measurements in the table are Linux cross-generation. [Original measurements](https://github.com/medz/dartc/issues/283) · [Default-backend rollout](https://github.com/medz/dartc/issues/273)
+## Native execution
 
-The stateless `integer_forwarding` fixture recursively swaps its arguments. The conservative termination check leaves recursion unproven, so its explicit SSA export acquires the C admission lock even without a binding. Its object grows from 520 / 600 to 904 / 992 B. The eight-register signed ABI fixture has a recursive sibling export and uses 1,032 B in either mode.
+Apple M3 Max, six interleaved rounds with a repeated baseline. Each timing calls the export 16,777,216 times from the same compiled C loop. `chain` feeds each result to the next call. `eight` maintains eight independent chains. All variants produce the same checksum for each workload. [Timed host](integer_steps.c)
 
-## Reproduce
+| Optimized entry | Earlier chain → current | Earlier eight → current | Peak RSS, chain |
+| --- | ---: | ---: | ---: |
+| `integer_calls.observedStep`, main → current | 16.803 → 10.564 ns | 16.754 → 10.544 ns | 1.78 → 1.73 MiB |
+| `integer_forwarding.observe`, draft → current | 12.184 → 2.775 ns | 12.198 → 2.910 ns | 1.75 → 1.75 MiB |
 
-With Dart SDK 3.14.0, run these commands in each checkout to compare complete objects, archives and public C headers. The `linked_step` executable can also be cross-built on Linux. Its default and explicit SSA artifacts with symbols match their respective main artifacts in both MIR modes.
+The locked C control took 8.430 ns per chained `observedStep`. Baseline repeat variation was 0.27% for `observedStep` and 0.53% for `observe`. The stateless `integer_calls.step` changed by −0.94% against 3.62% repeat variation. The draft put a lock around `integer_forwarding` because of its recursive helper. The MIR proof removes that lock, restoring main's 520 / 600 B objects byte for byte. A recursive path that can repeat with equal arguments keeps admission. [Recursive source](../../test/driver/integer_forwarding.dart) · [Termination controls](../../test/driver/integer_object_contract_test.dart)
+
+Linking the same C caller shrank the complete executable from 117,368 B to 50,408 B. The C control linked to 50,440 B. Starting the caller and running all eight pairs took 2.09 ms on both Dart revisions across 24 optimized trials. The paired change (−2.2%) was within baseline repeat variation (4.5%).
+
+## Compiler cost
+
+For `integer_calls`, the `pub/` phase starts with the program and SDK ASTs resolved and ends with the serialized object in memory. Over six fresh SDK AOT processes per configuration, the optimized median was 675 µs, with 175.4 MiB observed peak RSS (64 KiB over entry). With MIR optimization off it took 668 µs, with 172.2 MiB peak RSS (72 KiB over entry). Each object matched the normal CLI. The draft measured 743 / 641 µs with 11% repeat variation in both modes. These samples do not establish a change in compilation speed. The complete compiler built by `tool/build.dart` grew from 15,563,862 B to 15,645,942 B. A single self-build on each revision took 49.7 s and 54.4 s respectively. [Phase probe](../compiler/linked_step.dart) · [RSS sampler](../compiler/phase.py)
+
+## Reproduce on Apple Silicon
+
+Run from the workspace root with Dart SDK 3.14. To repeat a build without MIR optimization, add `--no-simplify-mir` to the object and archive commands.
 
 ```sh
 dart pub get
 dart run patchwork apply analyzer
 dart run tool/build.dart
-emit() {
-  dest=$1
-  shift
-  mkdir -p "$dest"
-  build/dartc test/driver/integer_calls.dart --target=macos-arm64 --kind=object "$@" --header "$dest/object.h" -o "$dest/integer_calls.o"
-  build/dartc test/driver/integer_calls.dart --target=macos-arm64 --kind=static "$@" --header "$dest/static.h" -o "$dest/integer_calls.a"
-  cmp "$dest/object.h" "$dest/static.h"
-  wc -c "$dest/integer_calls.o" "$dest/integer_calls.a"
-}
-emit build/default/on
-emit build/default/off --no-simplify-mir
-emit build/ssa/on --experimental-ssa
-emit build/ssa/off --experimental-ssa --no-simplify-mir
-dart test --concurrency=1 test/driver/integer_object_contract_test.dart test/driver/integer_initializer_test.dart
+out=build/integer-bindings
+mkdir -p "$out"
+build/dartc test/driver/integer_calls.dart --target=macos-arm64 --experimental-ssa --kind=object --header "$out/integer_calls.h" -o "$out/integer_calls.o"
+build/dartc test/driver/integer_calls.dart --target=macos-arm64 --experimental-ssa --kind=static -o "$out/integer_calls.a"
+clang -Oz -I"$out" -c bench/native/integer_calls.c -o "$out/control.o"
+clang -Oz -I"$out" -c test/driver/integer_calls.c -o "$out/host.o"
+clang -O2 -I"$out" -DENTRY=observedStep '-DENTRY_HEADER="integer_calls.h"' -c bench/native/integer_steps.c -o "$out/loop.o"
+for library in "$out/integer_calls.o" "$out/integer_calls.a" "$out/control.o"; do
+  clang "$out/host.o" "$library" -o "$out/caller"
+  "$out/caller" 3 4 -6 2 -2 2 0 0 9223372036854775807 0 -9223372036854775808 0 9223372036854775807 1 -9223372036854775808 -1
+  clang "$out/loop.o" "$library" -o "$out/loop"
+  "$out/loop" chain
+  "$out/loop" eight
+done
+dart compile exe bench/compiler/linked_step.dart -o "$out/phase"
+PYTHONPATH=bench/compiler python3 -c 'from phase import sample_phase; print(sample_phase(["build/integer-bindings/phase", "--object", "test/driver/integer_calls.dart", "on", "build/integer-bindings/phase.o"]))'
+cmp "$out/phase.o" "$out/integer_calls.o"
+dart test test/driver/integer_calls_test.dart test/driver/isolate_bindings_test.dart test/driver/integer_object_contract_test.dart test/driver/integer_initializer_test.dart
 ```
-
-The cross-platform tests check default backend selection, require the named SSA bodies for both explicit library formats, and reject legacy generation for pure integer exports. A mixed catching export must enter the existing compiler while its integer siblings remain owned. A throwing initializer reached through a closure is accepted by the default compiler and diagnosed by explicit SSA. An unreachable initializer compiles in either MIR mode.
-
-On Apple Silicon, run the native C callers, static linking, reentry, host contention, event drain, separate isolate bindings and the existing experimental executable tests on the commit under review.
-
-```sh
-dart test --concurrency=1 test/driver/integer_calls_test.dart test/driver/isolate_bindings_test.dart test/driver/linked_step_test.dart test/driver/library_test.dart
-```
-
-Linux x64 native checks cover both library formats of `integer_calls`, lazy and self-referential initializers, mixed host admission, exceptions, event drain, eight signed arguments and separate spawned isolates. These native executions use the Linux backend. The Linux x64 standalone compiler built with `tool/build.dart` in 118.2 s and occupied 17,010,704 B. The earlier main control on this runner reported 126.8 s and 16,959,904 B. Each is a single observation.

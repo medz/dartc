@@ -65,7 +65,7 @@ LibraryMir buildLibraryMir(
     if (lists.isNotEmpty) listParameters[id] = lists;
   }
   if (sources.guarded.isNotEmpty) {
-    final proven = returningIntegerFunctions(functions, allowBindings: true);
+    final proven = returningIntegerFunctions(functions).total;
     functions.removeWhere(
       (f) =>
           sources.guarded.contains(f.declaration) &&

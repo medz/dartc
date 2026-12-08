@@ -49,8 +49,7 @@ final _programs = {
     bodies: const {'observe', '_argument'},
     plainOnly: const {'_second', '_choose'},
     output: const ['3', '-6', '2', '0', '$_max', '$_min', '1', '-1'],
-    // The recursive argument prevents the termination proof for C admission.
-    bytes: (plain: 992, optimized: 904),
+    bytes: (plain: 600, optimized: 520),
   ),
   'integer_bindings': (
     allowsLegacy: false,

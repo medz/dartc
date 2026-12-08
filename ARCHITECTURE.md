@@ -203,9 +203,11 @@ rules](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6
 
 A C boundary widens each signed Int32 argument and returns the low 32 bits for
 an Int32 result. Calls from Dart use the original word ABI. A try with catches
-and no finally can use its normal body if the whole function has a closed,
-acyclic graph of total integer operations. An unknown operation or callee,
-recursion or back edge prevents the proof.
+and no finally can use its normal body if every reachable call is proved
+to return using only total integer operations. A self-call is bounded when
+the signed ordering of two parameters moves strictly in one direction at
+every reentry. Unknown branches are checked on both paths. Other recursive
+cycles, control-flow back edges and unknown operations remain unproved.
 
 C entries share a recursive mutex when a binding or an export whose termination
 is unproven makes concurrent entry observable. In a closed, terminating integer

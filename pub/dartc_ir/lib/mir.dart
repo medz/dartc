@@ -66,15 +66,14 @@ extension MirCalls on MirFunction {
   };
 }
 
-/// Closed, acyclic calls containing only total integer operations. A missing
-/// callee, unknown operation, back edge or recursive component prevents proof.
-/// Starting at leaves makes every admitted call depend on an earlier proof.
-Set<Declaration> returningIntegerFunctions(
-  Iterable<MirFunction> functions, {
-  required bool allowBindings,
-}) {
+/// Integer calls proven to return, and those independent of isolate storage.
+/// Bounded self-calls are checked locally before effects propagate to callers.
+({Set<Declaration> total, Set<Declaration> pure}) returningIntegerFunctions(
+  Iterable<MirFunction> functions,
+) {
   final uses = <Declaration, List<Declaration>>{};
   final missing = <Declaration, int>{}, ready = <Declaration>[];
+  final stateful = <Declaration>{};
   for (final body in functions) {
     if (!body.blocks.every(
       (b) =>
@@ -85,8 +84,9 @@ Set<Declaration> returningIntegerFunctions(
               IntAdd() ||
               IntSubtract() ||
               IntLess() ||
-              StaticCall() => true,
-              ReadBinding() || WriteBinding() => allowBindings,
+              StaticCall() ||
+              ReadBinding() ||
+              WriteBinding() => true,
               _ => false,
             },
           ),
@@ -94,6 +94,8 @@ Set<Declaration> returningIntegerFunctions(
       continue;
     }
     final calls = body.callees.toSet(), id = body.declaration;
+    if (calls.remove(id) && !_boundedRecursion(body)) continue;
+    if (body.bindingWords.isNotEmpty) stateful.add(id);
     if (calls.isEmpty) ready.add(id);
     missing[id] = calls.length;
     for (final target in calls) {
@@ -105,10 +107,80 @@ Set<Declaration> returningIntegerFunctions(
     final next = ready.removeLast();
     result.add(next);
     for (final caller in uses[next] ?? const <Declaration>[]) {
+      if (stateful.contains(next)) stateful.add(caller);
       final left = missing[caller]! - 1;
       missing[caller] = left;
       if (left == 0) ready.add(caller);
     }
   }
-  return result;
+  return (total: result, pure: result.difference(stateful));
+}
+
+/// A pair of integer arguments has three possible orderings. If every
+/// recursive call moves strictly in one direction, nesting is bounded by three.
+bool _boundedRecursion(MirFunction body) {
+  final tests = {
+    for (final block in body.blocks)
+      for (final (id, op) in block.definitions)
+        if (op is IntLess) id: op,
+  };
+  final parameters = body.parameters;
+  final pairs = {
+    for (final test in tests.values)
+      if (parameters.contains(test.left) &&
+          parameters.contains(test.right) &&
+          test.left != test.right)
+        (test.left, test.right),
+  };
+  return pairs.any((pair) => _orderedCalls(body, tests, pair.$1, pair.$2));
+}
+
+bool _orderedCalls(
+  MirFunction body,
+  Map<int, IntLess> tests,
+  int first,
+  int second,
+) {
+  final firstIndex = body.parameters.indexOf(first);
+  final secondIndex = body.parameters.indexOf(second);
+  final blocks = {for (final block in body.blocks) block.id: block};
+  var rises = true, falls = true;
+  for (final order in const [-1, 0, 1]) {
+    int? compare(int left, int right) {
+      if (left == right) return 0;
+      if (left == first && right == second) return order;
+      if (left == second && right == first) return -order;
+      return null;
+    }
+
+    final pending = [body.blocks.first.id], seen = <int>{};
+    while (pending.isNotEmpty) {
+      final id = pending.removeLast();
+      if (!seen.add(id)) continue;
+      final block = blocks[id]!;
+      for (final (_, op) in block.definitions) {
+        if (op is! StaticCall || op.target != body.declaration) continue;
+        final next = compare(
+          op.arguments[firstIndex],
+          op.arguments[secondIndex],
+        );
+        if (next == null) return false;
+        rises = rises && next > order;
+        falls = falls && next < order;
+        if (!rises && !falls) return false;
+      }
+      if (block.end case Branch(:final condition, :final yes, :final no)) {
+        final test = tests[condition];
+        final sign = test == null ? null : compare(test.left, test.right);
+        if (sign != null) {
+          pending.add(sign < 0 ? yes.block : no.block);
+          continue;
+        }
+      }
+      for (final edge in block.end.edges) {
+        pending.add(edge.block);
+      }
+    }
+  }
+  return true;
 }

@@ -291,24 +291,18 @@ final class ObjectPlan(
 
   /// The object of [fragments], in which C calls the exports by their names.
   Uint8List writeObject(List<Fragment> fragments) {
-    final total = returningIntegerFunctions(
-      _functions.values,
-      allowBindings: true,
-    );
     return writeLibraryObject(
       fragments,
       _entries(),
       bindingBytes: 8 * _bindingsFor(exports.keys).length,
-      allReturn: exports.keys.every(total.contains),
+      allReturn: exports.keys.every(_returns.total.contains),
     );
   }
 
-  IntegerEntries _entries() => IntegerEntries(
-    exports,
-    symbols,
-    _abis,
-    returningIntegerFunctions(_functions.values, allowBindings: false),
-  );
+  late final _returns = returningIntegerFunctions(_functions.values);
+
+  IntegerEntries _entries() =>
+      IntegerEntries(exports, symbols, _abis, _returns.pure);
 
   /// The same C ABI, with admission supplied by this artifact's shared runtime.
   ({List<Fragment> wrappers, Map<String, String> names}) mixedEntries({
