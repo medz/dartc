@@ -26,8 +26,9 @@ enum _InitializerProof() {
       lazy,
       finals,
       _acyclic(bodies, reached),
+      words.keys.toSet(),
     );
-    proof.call(getter, [], _Words({...words}), stackBytes);
+    proof.call(getter, [], proof.state({...words}), stackBytes);
     return (reason: .returns, finalGetter: null);
   } on _Unproven catch (failure) {
     return (reason: failure.reason, finalGetter: failure.finalGetter);
@@ -40,14 +41,51 @@ final class const _Unproven([
 ]) implements Exception;
 
 /// A value can be a known integer, an incoming argument or an incoming word.
-/// Null means that the summary says nothing about the value.
-final class _Words(final Map<BindingWord, Object?> cells) {
+/// Null means unknown. Forks share their cells until one changes a value.
+final class _Words(
+  final Set<BindingWord> observed,
+  var Map<BindingWord, Object?> _cells,
+) {
+  bool _shared = false;
+
   Object? read(BindingWord word) =>
-      cells.containsKey(word) ? cells[word] : word;
+      _cells.containsKey(word) ? _cells[word] : word;
+
+  _Words fork() => _Words(observed, _cells)..take(this);
+
+  void take(_Words other) {
+    if (identical(this, other)) return;
+    _cells = other._cells;
+    _shared = true;
+    other._shared = true;
+  }
+
+  Object? write(BindingWord word, Object? value) {
+    if (observed.contains(word) && read(word) != value) {
+      if (_shared) {
+        _cells = {..._cells};
+        _shared = false;
+      }
+      _cells[word] = value;
+    }
+    return value;
+  }
+
+  void overlay(_Words effects) {
+    if (identical(_cells, effects._cells)) return;
+    if (_cells.isEmpty) {
+      take(effects);
+    } else {
+      for (final MapEntry(:key, :value) in effects._cells.entries) {
+        write(key, value);
+      }
+    }
+  }
+
   void meet(_Words other) {
-    for (final word in {...cells.keys, ...other.cells.keys}) {
-      final left = read(word);
-      if (left != other.read(word)) cells[word] = null;
+    if (identical(_cells, other._cells)) return;
+    for (final word in {..._cells.keys, ...other._cells.keys}) {
+      if (read(word) != other.read(word)) write(word, null);
     }
   }
 }
@@ -61,10 +99,13 @@ final class _Proof(
   final Set<Declaration> lazy,
   final Set<Declaration> finals,
   final Set<Declaration> acyclic,
+  final Set<BindingWord> observed,
 ) {
   final _summaries = <Declaration, _Summary>{};
   final _unbound = <Declaration, _Summary>{};
   final _activeFinals = <Declaration>{};
+
+  _Words state(Map<BindingWord, Object?> cells) => _Words(observed, cells);
 
   _Summary _describe(Declaration id, _Words input, int frame, int available) {
     final body = bodies[id]!;
@@ -91,12 +132,12 @@ final class _Proof(
     final summary = switch (lazy.contains(id) ? words.read(bound) : null) {
       0 => _unbound.putIfAbsent(
         id,
-        () => _describe(id, _Words({bound: 0}), frame, available),
+        () => _describe(id, state({bound: 0}), frame, available),
       ),
-      1 => (value: (getter: id, bound: false), words: _Words({}), peak: frame),
+      1 => (value: (getter: id, bound: false), words: state({}), peak: frame),
       _ => _summaries.putIfAbsent(
         id,
-        () => _describe(id, _Words({}), frame, available),
+        () => _describe(id, state({}), frame, available),
       ),
     };
     _checkStack(summary.peak, available);
@@ -132,7 +173,7 @@ final class _Proof(
         }
         return call(id, args, local, available - frame);
       });
-      words.cells.addAll(after.cells);
+      words.take(after);
       return value;
     } finally {
       if (entersFinal) _activeFinals.remove(id);
@@ -179,10 +220,13 @@ Object? _apply(_Summary summary, List<Object?> args, _Words words) {
     _ => part,
   };
   final result = value(summary.value);
-  words.cells.addAll({
-    for (final MapEntry(:key, value: part) in summary.words.cells.entries)
-      key: value(part),
-  });
+  if (summary.words._cells.isEmpty) return result;
+  // A write can use the incoming value of another word this call writes.
+  final effects = summary.words.fork();
+  for (final MapEntry(:key, value: part) in summary.words._cells.entries) {
+    effects.write(key, value(part));
+  }
+  words.overlay(effects);
   return result;
 }
 
@@ -198,7 +242,7 @@ Object? _apply(_Summary summary, List<Object?> args, _Words words) {
   (Object?, _Words)? result;
   void send(Edge edge, _Words words) {
     final args = [for (final n in edge.arguments) values[n]];
-    final after = _Words({...words.cells});
+    final after = words.fork();
     if (inputs[edge.block] case final prior?) {
       for (final (i, value) in args.indexed) {
         if (prior.arguments[i] != value) prior.arguments[i] = null;
@@ -257,7 +301,7 @@ Object? _step(
   ),
   NullLiteral() => null,
   ReadBinding(:final word) => words.read(word),
-  WriteBinding(:final word, :final value) => words.cells[word] = values[value],
+  WriteBinding(:final word, :final value) => words.write(word, values[value]),
   StaticCall(:final target, :final arguments) => call(target, [
     for (final a in arguments) values[a],
   ], words),

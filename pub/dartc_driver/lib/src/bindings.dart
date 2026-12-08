@@ -78,20 +78,33 @@ extension _BindingPlan on ObjectPlan {
     _IntegerFrames frames,
   ) {
     final before = _references(bodies, roots, stopBefore: getter);
+    final observed = <BindingWord>{};
+    for (final id in reached) {
+      // A summary can read the bound flag and the stored value directly.
+      if (lazy.contains(id)) {
+        observed.add((getter: id, bound: true));
+        observed.add((getter: id, bound: false));
+      }
+      for (final block in bodies[id]!.blocks) {
+        for (final (_, op) in block.definitions) {
+          if (op case ReadBinding(:final word)) observed.add(word);
+        }
+      }
+    }
     final writes = <BindingWord>{};
     for (final id in before) {
       final body = bodies[id];
       if (body == null) continue;
       for (final block in body.blocks) {
         for (final (_, op) in block.definitions) {
-          if (op is WriteBinding) writes.add(op.word);
+          if (op case WriteBinding(:final word) when observed.contains(word)) {
+            writes.add(word);
+          }
         }
       }
     }
     final words = <BindingWord, int?>{
-      for (final id in reached)
-        for (final word in bodies[id]!.bindingWords)
-          word: writes.contains(word) ? null : 0,
+      for (final word in observed) word: writes.contains(word) ? null : 0,
       (getter: getter, bound: true): 0,
     };
     final (:reason, :finalGetter) = _checkInitializer(

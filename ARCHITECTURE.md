@@ -200,7 +200,9 @@ supported initializer subset is refused at the initializer, not at the caller.
 A reentrant initializer must have a proven return path. The driver summarizes
 acyclic callees as the proof reaches them, independently of the number of
 distinct integer arguments. It checks the remaining stack before composing
-each callee's writes. A cyclic path must take known branches with signed
+each callee's writes. The proof tracks words reachable code can read.
+Summaries and branch states reuse their effects until an update changes them.
+A cyclic path must take known branches with signed
 64-bit arithmetic and make at most one unresolved recursive call per frame.
 The macOS ARM64 backend allows a reentrant getter to add up to 4 KiB of frames
 in either MIR mode, including spills and saved registers. Unknown paths and

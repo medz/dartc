@@ -10,6 +10,45 @@ import '../support/hosts.dart';
 void main() {
   for (final optimize in [false, true]) {
     test(
+      'shared initializer effects use incoming values, MIR=$optimize',
+      () async {
+        final work = writePackageSources({
+          'api.dart': '''
+import 'dart:ffi';
+import 'package:dartc/interop.dart';
+int a = 0;
+int b = 0;
+int visits = 0;
+int written = 2;
+int value = again();
+void swap() { final old = a; a = b; b = old; }
+void twice() { swap(); swap(); }
+int again() {
+  a = visits++;
+  b = 0;
+  twice();
+  written = 35;
+  return a < 1 ? value : 7;
+}
+@Export<Int64 Function()>()
+int sample() => value + visits;
+@Export<Int64 Function()>()
+int readWritten() => written;
+''',
+          'caller.c': '''
+#include "api.h"
+int main(void) { return sample() != 9 || sample() != 9 || readWritten() != 35; }
+''',
+        });
+        await _object(
+          work,
+          {'sample', 'readWritten', 'get:value', 'swap'},
+          optimize,
+          1648,
+        );
+      },
+    );
+    test(
       'a final initializer can skip its recursive edge, MIR=$optimize',
       () async {
         final work = writePackageSources({

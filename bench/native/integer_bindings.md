@@ -99,6 +99,25 @@ caller. The C signature test keeps the invalid `void` export body available to
 Dart callers and removes its public alias, reducing the test object from 448
 to 424 B with the same 84 B of text.
 
+For a balanced dispatcher of shallow forwarders, each forwarder calls the
+same balanced writer. Both levels share summary effects, and proof state
+contains only bindings the initializer can read. With 1,024 forwarders and
+4,096 setter-only integer bindings, a macOS ARM64 whole-CLI run went from
+15.23 s and 1,012 MiB peak RSS at `eb84f9fd` to 3.73 s and 511 MiB. The
+586,736 B object matches byte for byte with MIR simplification off.
+
+With 4,096 forwarders and 8,192 bindings, the new CLI emitted a 1,360,872 B
+object in 5.38 s at 687 MiB peak RSS. Its 131,160 B data section holds every
+binding word along with the initializer and C admission state. The linked
+C caller observes 7 on both reads. A smaller control reads all 2,048 written
+words inside the proof and still emits the same 416,704 B object as the
+baseline. The 1,648 B native regression also reads a setter-only binding
+after initialization and checks that two successive swaps use their incoming
+values, in both MIR modes.
+
+Both `tool/build.dart` outputs are 15,711,606 B. The `eb84f9fd` build took
+231.6 s alongside the full test suite. The standalone follow-up took 50.8 s.
+
 ## Reproduce on Apple Silicon
 
 Run from the workspace root with Dart SDK 3.14. The phase probe checks every byte against the supplied CLI object before returning a sample. It is for a `pub/`-owned object, not the separately owned parts of a mixed object. To repeat a build without MIR optimization, add `--no-simplify-mir` to the object and archive commands and change the probe mode to `off`.
