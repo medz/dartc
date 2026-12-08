@@ -30,3 +30,5 @@ Apple M3 Max (10 performance cores and 4 efficiency cores), macOS 27.2.1, Dart S
 | 16,384 | 190.27 ms / 295.4 MiB | 164.68 ms / 295.1 MiB | 127.24 ms / 291.3 MiB | 143.54 ms / 285.7 MiB | 129.69 ms / 284.6 MiB | 134.10 ms / 284.7 MiB (14) | −30.5% | 6.9% |
 
 The four-function fixture has at most four nonempty batches. Requesting 8 or 14 workers therefore started four. At 4,096 functions, four workers had the lowest median, and auto used 5.0 MiB more peak RSS than one worker. At 16,384 functions, auto reduced peak RSS by 10.7 MiB. Generation grew RSS by 46.9 MiB with one worker and 37.9 MiB with auto at that size. These larger inputs are synthetic replications of this fixture.
+
+[Measure a compiled dartc building hello and itself](self_host/README.md) for whole-process time, peak RSS and a CPU profile.
