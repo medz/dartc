@@ -90,6 +90,16 @@ void main() {
     }
 
     final target = hostTarget!.label;
+    final missing = await run(
+      (path) => [
+        '$path/main.dart',
+        '--native-assets=$path/none.yaml',
+        '-o',
+        '$path/out',
+      ],
+    );
+    expect(missing.code, 64);
+    expect(missing.errors, startsWith('Not native assets: '));
     expect(
       await refusal('format-version: [2, 0, 0]'),
       endsWith('Expected format-version 1.\n'),

@@ -66,6 +66,8 @@ final class BuildOptions(
           rootPackage = value();
         case '--enable-asserts' when argument == name:
           checksAssertions = true;
+        case '--no-enable-asserts' when argument == name:
+          checksAssertions = false;
         default:
           throw BuildRefusal('Unexpected argument: $argument\n$buildUsage', 64);
       }

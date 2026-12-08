@@ -185,6 +185,8 @@ final class _Command(
         );
       } on FormatException catch (error) {
         throw _UsageError('Not native assets: $path: ${error.message}');
+      } on FileSystemException catch (error) {
+        throw _UsageError('Not native assets: $path: ${error.message}');
       }
     }
     final options = CompileOptions(

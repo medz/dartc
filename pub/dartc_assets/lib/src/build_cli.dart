@@ -85,7 +85,7 @@ final class _Build(
         RegExp(r'\.dart$'),
         '',
       );
-      final program = _bin.resolve(name).toFilePath();
+      final program = _bin.resolveUri(Uri.file(name)).toFilePath();
       final code = await _compile([
         _entry.toFilePath(),
         '-o',
@@ -215,7 +215,9 @@ final class _Build(
 
   KernelAssetPath _copy(Uri file, List<File> copied) {
     final name = file.pathSegments.last;
-    copied.add(File.fromUri(file).copySync(_lib.resolve(name).toFilePath()));
+    copied.add(
+      File.fromUri(file).copySync(_lib.resolveUri(Uri.file(name)).toFilePath()),
+    );
     return KernelAssetRelativePath(Uri.file('../lib/$name'));
   }
 

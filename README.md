@@ -218,7 +218,7 @@ build/cli/<os>_<arch>/bundle/
   lib/<dynamic libraries>
 ```
 
-Keep the `bin` and `lib` folders together. The program finds its libraries relative to its own location. You can move the full `bundle` folder.
+Keep the `bin` and `lib` folders together. The program finds its libraries relative to its own location. You can move the full `bundle` folder. On Linux, as with `dart build cli`, a bundled library that links to another bundled library must find that library itself.
 
 The hooks are Dart programs. To run them, the `dart` command of the Dart SDK must be on your `PATH`. A program without hooks does not need the Dart SDK. Run `dart pub get` before the build.
 
