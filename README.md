@@ -223,15 +223,14 @@ Cross-compilation does not require a matching host. Running or loading the resul
 
 ## Know what to expect
 
-dartc follows the Dart language specification and the documented behavior of the core libraries; programs are checked against the official Dart SDK where those define what happens. Programs typically take 1 to 3.5 times as long as those that the official AOT compiler makes.
+dartc follows the Dart language specification and the documented behavior of the core libraries. Where they define what happens, programs are checked against the official Dart SDK. The [benchmarks](bench/README.md) give time, memory use and executable size for specific programs.
 
-Not supported yet:
+These observations come from the published 0.6.0 compiler.
 
-- `dart:isolate`, and of `dart:io` subprocesses, signals, compression and watching files.
-- Deferred imports, variables of type `Never`, `external` variables, operations on SIMD values.
-- Stack traces have no text.
-- `Expando`, `WeakReference` and `Finalizer` keep objects alive. Native finalizers run when the program ends.
-- `\p{…}` in regular expressions throws when used.
+- On macOS ARM64, a C caller linked a Dart static library whose `Isolate.run` worker counted both letters in `αβ` with `RegExp(r'\p{Script=Greek}', unicode: true)`. In Unicode mode, `\P{…}` matches the complement of a property and an unknown property name raises `FormatException`. `Isolate.spawnUri` cannot start an external program. [C caller](https://github.com/medz/dartc/issues/222) · [Regular expression cases](https://github.com/medz/dartc/blob/v0.6.0/test/programs/library/regular_expressions_know_properties.dart)
+- In a Linux x64 executable, collection cleared unreachable `WeakReference` targets and released the `Expando`’s references to values whose keys were unreachable. The `Finalizer` callback ran on a later event turn. `NativeFinalizer` called C during collection and at isolate shutdown for a remaining attachment. Detached entries were skipped. [Weak references and finalizers](https://github.com/medz/dartc/blob/v0.6.0/test/driver/finalizers.dart)
+- Linux x64 executables used `Never` variables, SIMD values and `external` declarations. Accessing an `external` getter without an implementation raised `NoSuchMethodError`. Deferred imports became available after `loadLibrary()` within the same linked image. [External variables](https://github.com/medz/dartc/blob/v0.6.0/test/programs/syntax/external_variables.dart) · [Deferred imports](https://github.com/medz/dartc/blob/v0.6.0/src/sdk/native/core/deferred.dart)
+- On Linux x64, programs launched a subprocess, received a signal, round-tripped gzip and zlib data, and watched filesystem changes. Stack traces can show Dart function names and source lines. Standard-library frames refer to dartc’s library sources. [I/O cases](https://github.com/medz/dartc/blob/v0.6.0/test/driver/io_test.dart) · [Release limits](https://github.com/medz/dartc/blob/v0.6.0/LIMITS.md)
 
 JavaScript interop and `dart:mirrors` are out of scope.
 

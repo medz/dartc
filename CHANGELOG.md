@@ -24,8 +24,9 @@ Thanks to AJ (@necessarylion) for his work on [Dox](https://github.com/dartondox
 
 - The pub package ships self-hosted compiler libraries for macOS ARM64, Linux ARM64 and Linux x64. Both the Dart compilation API and the package CLI use the bundled compiler.
 - The compiler is written anew; [ARCHITECTURE.md](ARCHITECTURE.md) tells how it works. Correct programs no longer depend on what an optimizer can prove, and each is checked against the official runtime.
-- The language is supported but for deferred imports, variables of type `Never` and `external` variables. Of the libraries, `dart:isolate` and parts of `dart:io` are missing. [README.md](README.md#know-what-to-expect) has the list.
-- Programs read files, and standard input and output, with the official `dart:io`.
+- Deferred libraries ship in the same image and become available after `loadLibrary()`. The compiler handles variables of type `Never`, `external` declarations and SIMD values. Stack traces can show function names and source lines.
+- `Isolate.run` works in a Dart static library called from C. Unicode-mode regular expressions recognize property escapes. The collector handles `Expando` and `WeakReference`, and both Dart and native finalizers can run for collected objects. [Release checks and limitations](README.md#know-what-to-expect)
+- Programs use `dart:io` for files and standard I/O, subprocesses, signals, gzip and zlib compression, and filesystem watching.
 - `dart:ffi` calls C, is called by C, and has structs, unions and arrays. C posts to ports and has native ports, concurrent ones too, through `NativeApi`, and `Handle` and the functions of `dart_api_dl.h` (version 2.7) work, as do weak and finalizable handles, external typed data from C, and `NativeCallable.listener` with `Handle`. [LIMITS.md](LIMITS.md) lists where they differ from the official runtime, and why.
 - Targets are macOS ARM64, Linux ARM64 and Linux x64. Intel Macs are no longer supported.
 - `--kind` is `exe` unless told otherwise; it was `object`.
