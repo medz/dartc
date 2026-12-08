@@ -1,6 +1,9 @@
 name: Pull request checks
 
-on: pull_request
+on:
+  pull_request:
+    # A retarget changes the diff even when the proposed commit stays the same.
+    types: [opened, reopened, synchronize, edited]
 
 permissions:
   contents: read
@@ -20,10 +23,13 @@ jobs:
 
       - name: Verify the PR head and check the proposed diff
         env:
+          PR_ACTION: ${{ github.event.action }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           actual=$(git rev-parse HEAD)
+          printf 'Pull request action %s\nTarget branch %s\n' "$PR_ACTION" "$BASE_REF"
           printf 'Base %s\nExpected head %s\nChecked out %s\n' "$BASE_SHA" "$HEAD_SHA" "$actual"
           test "$actual" = "$HEAD_SHA"
           git diff --check "$BASE_SHA...$actual"
