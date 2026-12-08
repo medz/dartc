@@ -1,6 +1,6 @@
 import 'package:dartc_compiler/heap.dart' show CallBlock;
 
-import 'types.dart';
+import 'package:dartc_compiler/native.dart';
 
 /// Some bytes of a value, from an offset on, which are at a place in the block
 /// of a call.

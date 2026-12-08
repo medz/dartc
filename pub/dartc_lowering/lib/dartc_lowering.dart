@@ -11,41 +11,57 @@ extension MirLowering on MirFunction {
   LirFunction lower({
     String Function(String)? literal,
     String Function(Declaration)? symbol,
+    Map<BindingWord, int> bindings = const {},
   }) {
     var next = valueLimit;
     BasicBlock<WordOp> lowerBlock(BasicBlock<MirOp> block) {
-      final definitions = [
-        for (final (id, operation) in block.definitions) ...[
-          if (operation is IntToString)
-            (next++, StackSpace(decimalBufferBytes)),
-          (
-            id,
-            switch (operation) {
-              IntLiteral(:final value) => ConstI64(value),
-              StringLiteral(:final text) => DataAddress(literal!(text)),
-              IntToString(:final value) => CallI64(decimalText, [
-                value,
-                next - 1,
-              ]),
-              IsNull(:final value) => IsZeroI64(value),
-              FunctionReference(:final target) => DataAddress(symbol!(target)),
-              Invoke(:final function, :final arguments) => CallAddress(
-                function,
-                arguments,
-              ),
-              // The result of a void call is unused by these native callers.
-              NullLiteral() => ConstI64(0),
-              IntAdd(:final left, :final right) => AddI64(left, right),
-              IntLess(:final left, :final right) => SignedLessI64(left, right),
-              ListLength(:final list) => CopyI64(list),
-              StaticCall(:final target, :final arguments) => CallI64(
-                target,
-                arguments,
-              ),
-            },
+      final definitions = <(int, WordOp)>[];
+      int add(WordOp op) {
+        definitions.add((next, op));
+        return next++;
+      }
+
+      int? base;
+      int address() => base ??= add(DataAddress(bindingData));
+
+      for (final (id, operation) in block.definitions) {
+        final op = switch (operation) {
+          IntLiteral(:final value) => ConstI64(value),
+          StringLiteral(:final text) => DataAddress(literal!(text)),
+          IntToString(:final value) => CallI64(decimalText, [
+            value,
+            add(StackSpace(decimalBufferBytes)),
+          ]),
+          IsNull(:final value) => IsZeroI64(value),
+          FunctionReference(:final target) => DataAddress(symbol!(target)),
+          Invoke(:final function, :final arguments) => CallAddress(
+            function,
+            arguments,
           ),
-        ],
-      ];
+          // The result of a void call is unused by these native callers.
+          NullLiteral() => ConstI64(0),
+          IntAdd(:final left, :final right) => AddI64(left, right),
+          IntSubtract(:final left, :final right) => SubI64(left, right),
+          ReadBinding(:final word) => LoadWord(
+            address(),
+            .word,
+            bindings[word]!,
+          ),
+          WriteBinding(:final word, :final value) => StoreWord(
+            address(),
+            value,
+            .word,
+            bindings[word]!,
+          ),
+          IntLess(:final left, :final right) => SignedLessI64(left, right),
+          ListLength(:final list) => CopyI64(list),
+          StaticCall(:final target, :final arguments) => CallI64(
+            target,
+            arguments,
+          ),
+        };
+        definitions.add((id, op));
+      }
       var end = block.end;
       if (end case Branch(:final condition, :final yes, :final no)
           when yes.block == no.block) {
@@ -122,13 +138,16 @@ ListUse listUse(MirFunction body, Map<Declaration, Set<int>> signatures) {
         IntLiteral() ||
         NullLiteral() ||
         StringLiteral() ||
-        FunctionReference() => true,
+        FunctionReference() ||
+        ReadBinding() => true,
+        WriteBinding(:final value) => !lists.contains(value),
         IntToString(:final value) ||
         IsNull(:final value) => !lists.contains(value),
         Invoke(:final function, :final arguments) =>
           !lists.contains(function) && !arguments.any(lists.contains),
         ListLength(:final list) => lists.contains(list),
         IntAdd(:final left, :final right) ||
+        IntSubtract(:final left, :final right) ||
         IntLess(
           :final left,
           :final right,

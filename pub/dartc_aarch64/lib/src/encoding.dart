@@ -38,20 +38,22 @@ int subtractProduct(int d, int n, int m, int a) =>
 int callRegister(int n) => 0xd63f0000 | n << 5;
 int pageAddress(int d) => 0x90000000 | d;
 
-int loadSized(int d, int n, int bytes) =>
+int loadSized(int d, int n, int bytes, int scaled) =>
     (switch (bytes) {
       1 => 0x39400000,
       4 => 0xb9400000,
       _ => 0xf9400000,
     }) |
+    scaled << 10 |
     n << 5 |
     d;
-int storeSized(int t, int n, int bytes) =>
+int storeSized(int t, int n, int bytes, int scaled) =>
     (switch (bytes) {
       1 => 0x39000000,
       4 => 0xb9000000,
       _ => 0xf9000000,
     }) |
+    scaled << 10 |
     n << 5 |
     t;
 
@@ -78,6 +80,9 @@ int setIf(int d, Condition condition) =>
     0x9a800400 | zero << 16 | condition.inverse.bits << 12 | zero << 5 | d;
 
 int move(int d, int m) => 0xaa0003e0 | m << 16 | d;
+
+/// SXTW Xd, Wn (SBFM Xd, Xn, #0, #31).
+int signExtendWord32(int d, int n) => 0x93407c00 | n << 5 | d;
 
 int moveWord32(int d, int m) => 0x2a0003e0 | m << 16 | d;
 

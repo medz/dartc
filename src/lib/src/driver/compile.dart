@@ -11,7 +11,7 @@ import 'package:dartc_compiler/optimize.dart';
 import 'package:dartc_compiler/source.dart';
 import 'package:dartc_compiler/translate.dart';
 import 'package:dartc_driver/dartc_driver.dart'
-    show ObjectPlan, SsaObjectContract;
+    show ObjectPlan, SsaObjectContract, declarationOf;
 
 /// Compiles the program at [path], which uses [sdk], to an executable.
 ///
@@ -39,13 +39,12 @@ Future<Uint8List> buildProgram(
     program,
     target: target,
     checksAssertions: options.checksAssertions,
-    leaves: plan?.symbols ?? const {},
+    leaves: plan?.bridgeSymbols ?? const {},
   );
   var code = _emit(module, options, entry: entrySymbol);
   if (plan != null) {
-    final fragments = await plan.compile(
-      roots: plan.referencedBy(code.externals),
-      includeExports: false,
+    final fragments = await plan.compileBridge(
+      code.externals,
       simplifies: simplifies,
       workers: options.workers,
     );
@@ -62,6 +61,9 @@ ObjectPlan _plan(SourceProgram program, {bool executable = false}) =>
             for (final unit in library.units) unit.ast,
       ],
       entry: executable ? program.main.element.entryPoint : null,
+      refuseInitializer: (init, message) => throw CompileFailure([
+        SourceProblem(init.path, init.line, init.column, message),
+      ]),
       sdkUnits: (e) => program.sdk
           .where((l) => l.element.uri == e.uri)
           .expand((l) => l.units.map((u) => u.ast)),
@@ -101,9 +103,14 @@ Future<({Uint8List bytes, String header})> buildLibrary(
 }) async {
   final program = await loadProgram(path, sdk: sdk);
   if (options.experimentalSsa &&
-      kind == .object &&
-      options.target == .macosArm64) {
-    return _ssaObject(program, options, ssaContract);
+      options.target == .macosArm64 &&
+      (kind == .object || kind == .static)) {
+    return _ssaObject(
+      program,
+      options,
+      ssaContract,
+      archive: kind == .static ? Uri.file(name).pathSegments.last : null,
+    );
   }
   if (ssaContract != null) {
     throw StateError('This object must enter the new backend.');
@@ -113,7 +120,7 @@ Future<({Uint8List bytes, String header})> buildLibrary(
     target: options.target,
     checksAssertions: options.checksAssertions,
   );
-  final code = _emit(module!, options);
+  final code = _emit(module, options);
   final bytes = switch (options.target.system) {
     .macos => _macosLibrary(
       code,
@@ -137,51 +144,46 @@ Future<({Uint8List bytes, String header})> buildLibrary(
 Future<({Uint8List bytes, String header})> _ssaObject(
   SourceProgram program,
   CompileOptions options,
-  SsaObjectContract? contract,
-) async {
+  SsaObjectContract? contract, {
+  String? archive,
+}) async {
+  final api = libraryInterface(program, options.target);
   final plan = _plan(program);
   final simplifies = options.optimizations.contains(Optimization.simplifyMir);
-  final (:module, :header) = translateLibrary(
+  final object = await plan.library(
+    entries: api.entries.map((e) => declarationOf(e.element)).toSet(),
+    archive: archive,
+    simplifies: simplifies,
+    workers: options.workers,
+    contract: contract,
+  );
+  if (object != null) return (bytes: object, header: api.header);
+  contract?.beforeLegacyCode();
+  final module = translateExports(
     program,
+    api.entries,
     target: options.target,
     checksAssertions: options.checksAssertions,
-    leaves: plan.symbols,
-    leafExports: plan.exports.keys.toSet(),
+    leaves: plan.bridgeSymbols,
   );
-  if (module == null) {
-    final fragments = await plan.compile(
-      simplifies: simplifies,
-      workers: options.workers,
-      onBatch: contract?.onBatch,
-    );
-    contract?.checkBodies(plan, fragments);
-    return (bytes: plan.writeObject(fragments), header: header);
-  }
-  final code = _emit(module, options, ssaContract: contract);
-  final fragments = await plan.compile(
-    roots: plan.referencedBy(code.externals),
+  final code = _emit(module, options);
+  final fragments = await plan.compileBridge(
+    code.externals,
     simplifies: simplifies,
     workers: options.workers,
     onBatch: contract?.onBatch,
   );
   contract?.checkBodies(plan, fragments);
-  final exported = {
-    for (final MapEntry(:key, :value) in plan.exports.entries)
-      value: plan.symbols[key]!,
-  };
+  final mixed = writeMachoObject(code.including(fragments, const {}));
   return (
-    bytes: writeMachoObject(code.including(fragments, exported)),
-    header: header,
+    header: api.header,
+    bytes: archive == null
+        ? mixed
+        : writeArchive(mixed, '$archive.o', api.entries.map((e) => e.name)),
   );
 }
 
-EmittedCode _emit(
-  HirModule module,
-  CompileOptions options, {
-  String? entry,
-  SsaObjectContract? ssaContract,
-}) {
-  ssaContract?.beforeLegacyCode();
+EmittedCode _emit(HirModule module, CompileOptions options, {String? entry}) {
   final optimizesLowering = options.optimizations.contains(
     Optimization.foldLir,
   );

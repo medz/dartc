@@ -1,0 +1,11 @@
+name: dartc_ffi
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  analyzer: 14.7.0
+  dartc:
+    path: ../..

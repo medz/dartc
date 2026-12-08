@@ -15,6 +15,11 @@ const maxParameters = 8;
 /// are reached by single loads and stores.
 final maxValues = 4095 - preserved.length;
 
+/// A frame record and at most one word per LIR value, for its spill or a
+/// distinct saved register. Integer initializers have no stack buffers. Count
+/// even tail transfers and frameless leaves as full calls for this bound.
+int integerFrameBound(int lirValues) => 16 + ((8 * lirValues + 15) & -16);
+
 /// Compiles [function] to the code of [symbol], following the AArch64
 /// procedure call standard. It calls each function by the symbol [symbolOf]
 /// gives.

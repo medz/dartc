@@ -6,6 +6,8 @@ environment:
   sdk: ^3.14.0
 
 dependencies:
+  dartc_ffi:
+    path: ../dartc_ffi
   analyzer: 14.7.0
   dartc_ir:
     path: ../dartc_ir

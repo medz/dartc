@@ -38,7 +38,6 @@ abstract interface class ProgramScope() {
   Map<ssa.Declaration, String> get leaves;
 
   /// The functions compiled elsewhere that C calls as they are.
-  Set<ssa.Declaration> get leafExports;
 
   /// A top-level or static function, or null if the SDK declares it.
   HirFunction? functionOf(ExecutableElement element);

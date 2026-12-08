@@ -19,7 +19,7 @@ Usage: dartc <source.dart> -o <output> [options]
   -D<name>=<value>     what fromEnvironment knows; also --define <name>=<value>
   --enable-asserts     check assertions
   --symbols            keep the names of functions for profilers and debuggers
-  --experimental-ssa   use the SSA compiler for macOS ARM64 objects and executables
+  --experimental-ssa   use SSA for macOS ARM64 executables, objects and static libraries
   --no-simplify-mir    disable optional SSA MIR optimization
   --workers <count>    SSA compiler workers (default: automatic, up to host CPUs)
   -h, --help           show this''';

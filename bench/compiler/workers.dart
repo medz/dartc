@@ -77,13 +77,13 @@ Future<void> main(List<String> args) async {
   final plan = ObjectPlan(units);
   final planned = clock.elapsedTicks;
   var usedWorkers = 0;
-  final fragments = await plan.compile(
+  final compilation = await plan.compile(
     simplifies: true,
     workers: workers,
     onBatch: (_, _) => usedWorkers++,
   );
   final encoded = clock.elapsedTicks;
-  final bytes = plan.writeObject(fragments);
+  final bytes = plan.writeObject(compilation);
   clock.stop();
   final endPeak = ProcessInfo.maxRss, endRss = ProcessInfo.currentRss;
   double micros(int ticks) => ticks * 1e6 / clock.frequency;
@@ -102,7 +102,8 @@ Future<void> main(List<String> args) async {
     }),
   );
   stdin.readLineSync();
-  if (plan.exports.length != 2 * copies || fragments.length != 4 * copies) {
+  if (plan.exports.length != 2 * copies ||
+      compilation.fragments.length != 4 * copies) {
     throw StateError('Expected both exports and both helpers for each copy.');
   }
   File(output).writeAsBytesSync(bytes);

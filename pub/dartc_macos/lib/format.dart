@@ -6,5 +6,8 @@ export 'src/format/layout.dart'
 export 'src/format/link_tables.dart' show LinkTables;
 export 'src/format/macho_commands.dart'
     show MachoKind, MachoExecutable, MachoLibrary, commandsEnd, writeCommands;
-export 'src/format/symbols.dart' show MachoSymbol, symbolBytes, encodeSymbols;
+
+export 'package:dartc_object/macho_symbols.dart'
+    show MachoSymbol, symbolBytes, encodeSymbols;
+
 export 'src/format/image.dart' show writeMachoImage;

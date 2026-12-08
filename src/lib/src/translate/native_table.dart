@@ -12,7 +12,6 @@ import 'members.dart';
 import 'native_calls.dart';
 import 'native_fields.dart';
 import 'native_scope.dart';
-import 'native_types.dart';
 import 'native_values.dart';
 import 'scope.dart';
 import 'types.dart';
@@ -110,7 +109,9 @@ final class NativeTable(final ProgramScope _scope, final SourceUnit _unit)
         final made = builder.call(
           HirCall(_scope.runtime('staticCallback'), [
             callback,
-            builder.add(HirConst(this.types.passing(signature).stackBytes)),
+            builder.add(
+              HirConst(passingOf(signature, _scope.target).stackBytes),
+            ),
           ]),
         )!;
         builder.add(HirStoreGlobal(global, made));
@@ -141,7 +142,7 @@ final class NativeTable(final ProgramScope _scope, final SourceUnit _unit)
       HirCall(_scope.runtime(name), [
         list,
         callback,
-        builder.add(HirConst(this.types.passing(signature).stackBytes)),
+        builder.add(HirConst(passingOf(signature, _scope.target).stackBytes)),
         // Handles are there only while C is called, so a call that is done
         // later has them kept.
         // What gives them up is kept with each call, for when it is not

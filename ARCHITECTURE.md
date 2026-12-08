@@ -156,31 +156,75 @@ An AArch64 backend can then select a branch or a conditional select. Exercise
 both branches, zero and the target's integer bounds through an ordinary Dart
 caller with MIR optimization enabled and disabled. [First native compilation slice](https://github.com/medz/dartc/issues/247)
 
-For macOS ARM64 objects and executables, `--experimental-ssa` enables this
-path through the packages in `pub/`. A mixed program can call a function
-they own when it takes and returns `int`, uses only what MIR has so far and
-calls only such functions. Such a function never allocates, throws or reaches the isolate, so
-it follows the plain AAPCS64 convention and runs out of stack at the platform's
-guard page, which the specification lets end the isolate. The front-end isolate
-builds MIR from the resolved ASTs and follows the calls that survive library
-optimization. By default the host CPU count limits parallelism, and the
-amount of reachable MIR decides how many nonempty batches to start.
-`--workers N` (or `CompileOptions.workers`) explicitly requests up to N.
-The driver distributes reachable functions round-robin in declaration order
-so neighboring functions from one library can run on different workers.
-Each worker receives its MIR and symbol bindings,
-runs the optional local MIR passes, lowers to LIR, allocates registers and
-encodes its functions. The driver interleaves the returned batches in original
-declaration order. Where every export is owned, `pub/`
-writes the whole object. Otherwise the existing compiler builds the rest and
-calls owned functions by symbol, and their code joins its object. The C header
-still comes from the existing compiler. [C callers](test/driver/integer_calls_test.dart) · [Worker measurements](bench/compiler/README.md)
+For macOS ARM64 executables, object files and static libraries,
+`--experimental-ssa` enables the path through `pub/`. The driver selects the
+Dart entry or the C exports and follows their resolved call edges before any
+optional optimization. Where it owns the full graph, `pub/` writes the image,
+object or archive. Otherwise a separately compiled caller can use closed
+integer functions that do not touch isolate storage. This bridge uses the
+unboxed AAPCS64 word ABI. C headers come from `dartc_ffi` in both cases.
+
+The amount of reachable MIR and the host CPU count determine how many nonempty
+worker batches to start. `--workers N` (or `CompileOptions.workers`) requests
+up to N. The driver distributes functions round-robin in declaration order.
+Workers optimize if requested, lower, allocate registers and encode functions.
+The driver interleaves their fragments in declaration order.
+[C callers](test/driver/integer_calls_test.dart) · [Worker measurements](bench/compiler/README.md)
 
 An optimization example is `(f(), g()).$1`. If `f()` returns, `g()` runs.
 If either call throws, the exception propagates. If both return, the result is
 the value from `f()`. Keeping record construction and projection in MIR lets
 `dartc_optimize` remove the allocation while preserving the calls and their
 exceptional exits. [Record evaluation and field getters](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L657-L680)
+
+### Top-level integer bindings
+
+A constant integer getter becomes its resolved value. Nonconstant library
+integers have one value word per isolate. An initializer runs only on a read
+while its binding is absent. A separate word records whether it has been bound;
+assignment binds it immediately. A constant zero needs no bound word. A fully
+owned integer artifact has one root isolate and one zero-filled storage block.
+The driver lays out only the words reached by its selected roots. A mixed
+artifact keeps all binding storage with its owning compiler, not on the bridge.
+[Late-initialized getters](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L1784-L1807)
+
+The frontend emits calls to accessors in the order the source executes. The
+driver uses normal-return summaries to find which calls bind a variable. At a
+join or a shared helper it keeps only the facts true on every incoming path.
+An already-bound read needs only the value word. Earlier local declarators
+execute before later ones; a neighboring library initializer does not execute
+merely because it comes first in the source. An unbound read outside the
+supported initializer subset is refused at the initializer, not at the caller.
+[Declaration order](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L1372-L1377)
+
+A reentrant initializer must have a proven return path. The driver summarizes
+acyclic callees as the proof reaches them, independently of the number of
+distinct integer arguments. It checks the remaining stack before composing
+each callee's writes. The proof tracks words reachable code can read.
+Summaries and branch states reuse their effects until an update changes them.
+A cyclic path must take known branches with signed
+64-bit arithmetic and make at most one unresolved recursive call per frame.
+The macOS ARM64 backend allows a reentrant getter to add up to 4 KiB of frames
+in either MIR mode, including spills and saved registers. Unknown paths and
+reentry that can bind a final variable twice are refused with source locations.
+[Dart stack exhaustion](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12673-L12679)
+
+A C boundary widens signed Int32 arguments and returns the low 32 bits for an
+Int32 result. Dart calls use the original word ABI. A try with catches and no
+finally can use its normal body if reachable integer calls prove both
+termination and at most 4 KiB of native frames from the artifact root in either
+MIR mode. A self-call can contribute up to three frames when the signed
+ordering of two parameters moves strictly in one direction at every call.
+A deeper chain uses the compiler that emits stack checks and can handle their
+errors. The stateless bridge uses the same frame allowance below its entry.
+
+C entries share a recursive mutex when binding state or unproven termination
+makes concurrent entry observable. In a closed integer library whose exports
+are all known to return, an entry that depends only on its arguments can be
+ordered without that lock. Internal Dart calls do not enter it. Mixed C exports
+keep the existing host admission and event handling. macOS ARM64 uses the
+existing compiler by default; the new object and archive writer is opt-in.
+[Host contract](https://github.com/medz/dartc/issues/223) · [Darwin recursive mutex initializer](https://github.com/apple-oss-distributions/libpthread/blob/main/include/pthread/pthread.h)
 
 ### Whole-library MIR optimization
 

@@ -6,4 +6,24 @@ export 'package:dartc/compiler_api.dart'
 
 export 'src/native/convention.dart' show ByAddress, InPieces, Passing, Piece;
 export 'src/native/passing.dart';
-export 'src/native/types.dart';
+
+export 'package:dartc_driver/dartc_driver.dart'
+    show
+        CExport,
+        HeaderWriter,
+        NativeArray,
+        NativeBoolean,
+        NativeCompound,
+        NativeField,
+        NativeFloating,
+        NativeHandle,
+        NativeInteger,
+        NativePointer,
+        NativeSignature,
+        NativeType,
+        NativeTypes,
+        NativeVoid,
+        alignTo,
+        nativeAnnotation,
+        nativeTypeOf,
+        readCExports;

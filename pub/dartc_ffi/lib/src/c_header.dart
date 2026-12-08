@@ -1,9 +1,9 @@
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
-import 'package:dartc_compiler/native.dart';
 
 import 'exports.dart';
 import 'native_types.dart';
+import 'types.dart';
 
 /// Writes what C and C++ need to call exported functions.
 final class HeaderWriter(final NativeTypes _types) {
@@ -14,10 +14,9 @@ final class HeaderWriter(final NativeTypes _types) {
   final _names = <InterfaceElement, String>{};
 
   /// The header for [exports].
-  String write(Iterable<Export> exports) {
+  String write<T>(Iterable<CExport<T>> exports) {
     final prototypes = [
-      for (final (:name, element: _, :native, unit: _, node: _) in exports)
-        '${_function(native, name)};',
+      for (final export in exports) '${_function(export.native, export.name)};',
     ];
     final bodies = [for (final compound in _compounds) _declaration(compound)];
     final ahead = [

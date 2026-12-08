@@ -2,6 +2,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:dartc_compiler/hir.dart';
+import 'package:dartc_compiler/native.dart';
 
 import 'builder.dart';
 import 'chains.dart';
@@ -13,7 +14,6 @@ import 'dynamics.dart';
 import 'extensions.dart';
 import 'members.dart';
 import 'native_members.dart';
-import 'native_types.dart';
 import 'operations.dart';
 import 'scope.dart';
 import 'types.dart';

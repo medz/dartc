@@ -2,10 +2,10 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:dartc_compiler/hir.dart';
+import 'package:dartc_compiler/native.dart';
 
 import 'builder.dart';
 import 'calls.dart';
-import 'native_types.dart';
 import 'scope.dart';
 import 'types.dart';
 

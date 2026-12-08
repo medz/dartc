@@ -23,7 +23,7 @@ final class const CompileOptions({
   /// like profilers.
   final bool namesFunctions = false,
 
-  /// Enables the SSA compiler for macOS ARM64 object files and executables.
+  /// Enables SSA for macOS ARM64 executables, object files and static libraries.
   final bool experimentalSsa = false,
 
   /// Maximum compiler workers for an SSA build. By default the driver

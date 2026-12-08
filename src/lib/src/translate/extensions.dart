@@ -14,7 +14,9 @@ import 'builder.dart';
 import 'conversions.dart';
 import 'members.dart';
 import 'native_members.dart';
-import 'native_types.dart';
+
+import 'package:dartc_compiler/native.dart';
+
 import 'scope.dart';
 import 'types.dart';
 

@@ -24,6 +24,7 @@ List<int> operandsOf(WordOp operation) => switch (operation) {
   ConstI64() || StackSpace() || DataAddress() => const [],
   CopyI64(:final value) ||
   ZeroExtendI32(:final value) ||
+  SignExtendI32(:final value) ||
   IsZeroI64(:final value) => [value],
   AddI64(:final left, :final right) ||
   SubI64(:final left, :final right) ||

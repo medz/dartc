@@ -16,6 +16,7 @@ final class _Builder(
   final _blocks = <_Block>[];
   late _Block _current;
   var _nextValue = 0;
+  bool guarded = false;
 
   _Block _block([int parameters = 0]) {
     final block = _Block(_blocks.length, [
@@ -52,11 +53,13 @@ final class _Builder(
       default:
         throw const _OutsideSlice();
     }
-    return MirFunction(declaration, [
-      for (final block in _blocks)
-        BasicBlock(block.id, block.parameters, block.definitions, block.end),
-    ]);
+    return _finish(declaration);
   }
+
+  MirFunction _finish(Declaration declaration) => MirFunction(declaration, [
+    for (final block in _blocks)
+      BasicBlock(block.id, block.parameters, block.definitions, block.end),
+  ]);
 
   void _return(Expression expression) {
     if (!_int(expression.staticType)) throw const _OutsideSlice();
@@ -69,6 +72,12 @@ final class _Builder(
   /// Whether every path through [statement] returned.
   bool _statement(Statement statement) {
     switch (statement) {
+      case TryStatement(:final body, finallyBlock: null, :final catchClauses)
+          when catchClauses.isNotEmpty:
+        // Keep this candidate only when its entire call graph proves that
+        // execution cannot reach a handler. A finally body always runs.
+        guarded = true;
+        return _statement(body);
       case Block(:final statements):
         return statements.any(_statement);
       case VariableDeclarationStatement(:final variables)
@@ -93,7 +102,7 @@ final class _Builder(
       case ReturnStatement() when _void:
         _finishVoid();
         return true;
-      case ExpressionStatement(:final expression) when executable:
+      case ExpressionStatement(:final expression):
         _expression(expression);
         return false;
       case IfStatement(
@@ -166,6 +175,19 @@ final class _Builder(
       _define(ListLength(_expression(target))),
     SimpleIdentifier(:final element) when _locals.containsKey(element) =>
       _locals[element]!,
+    SimpleIdentifier(element: final GetterElement get) ||
+    PrefixedIdentifier(
+      identifier: SimpleIdentifier(element: final GetterElement get),
+    ) when _binding(get) && _directBinding(node) => _read(get),
+    AssignmentExpression(:final leftHandSide, :final rightHandSide)
+        when _directBinding(leftHandSide) && _binding(node.writeElement) =>
+      _update(node, node.operator.lexeme, rhs: rightHandSide),
+    PrefixExpression(:final operand, :final operator) ||
+    PostfixExpression(:final operand, :final operator)
+        when node is CompoundAssignmentExpression &&
+            _directBinding(operand) &&
+            _binding(node.writeElement) =>
+      _update(node, operator.lexeme, postfix: node is PostfixExpression),
     IntegerLiteral(value: final value?) when _int(node.staticType) => _define(
       IntLiteral(value),
     ),
@@ -265,12 +287,15 @@ final class _Builder(
   int _binary(BinaryExpression node) {
     final left = _expression(node.leftOperand);
     final right = _expression(node.rightOperand);
-    return _define(switch (node.operator.lexeme) {
-      '+' => IntAdd(left, right),
-      '<' => IntLess(left, right),
-      _ => throw const _OutsideSlice(),
-    });
+    return _integerOp(node.operator.lexeme, left, right);
   }
+
+  int _integerOp(String op, int left, int right) => _define(switch (op) {
+    '+' => IntAdd(left, right),
+    '-' => IntSubtract(left, right),
+    '<' => IntLess(left, right),
+    _ => throw const _OutsideSlice(),
+  });
 
   int _conditional(ConditionalExpression node) {
     final test = _condition(node.condition), yes = _block(), no = _block();

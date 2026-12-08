@@ -12,6 +12,9 @@ final class CopyI64(final int value) extends WordOp;
 /// The low 32 bits of [value], extended with zeroes to a word.
 final class ZeroExtendI32(final int value) extends WordOp;
 
+/// The low 32 bits interpreted as a signed integer.
+final class SignExtendI32(final int value) extends WordOp;
+
 final class AddI64(final int left, final int right) extends WordOp;
 
 final class SubI64(final int left, final int right) extends WordOp;
@@ -35,13 +38,18 @@ enum AccessWidth(final int bytes) {
   word(8),
 }
 
-final class LoadWord(final int address, final AccessWidth width) extends WordOp;
+final class LoadWord(
+  final int address,
+  final AccessWidth width, [
+  final int offset = 0,
+]) extends WordOp;
 
 final class StoreWord(
   final int address,
   final int value,
-  final AccessWidth width,
-) extends WordOp;
+  final AccessWidth width, [
+  final int offset = 0,
+]) extends WordOp;
 
 final class CallAddress(final int address, final List<int> arguments)
     extends WordOp;

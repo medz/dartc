@@ -55,3 +55,21 @@ final class Branch(final int condition, final Edge yes, final Edge no)
   @override
   List<Edge> get edges => [yes, no];
 }
+
+/// Rewrites the values and block destinations of a control transfer.
+Transfer mapTransfer(
+  Transfer end,
+  int Function(int) value,
+  int Function(int) block,
+) {
+  Edge edge(Edge e) => Edge(block(e.block), e.arguments.map(value));
+  return switch (end) {
+    Return(value: final id) => Return(value(id)),
+    Jump(edge: final e) => Jump(edge(e)),
+    Branch(:final condition, :final yes, :final no) => Branch(
+      value(condition),
+      edge(yes),
+      edge(no),
+    ),
+  };
+}

@@ -1,26 +1,28 @@
 import 'package:analyzer/dart/ast/ast.dart'
     hide Declaration, NullLiteral, StringLiteral, FunctionReference;
 import 'package:analyzer/dart/ast/ast.dart' as ast show NullLiteral;
-import 'package:analyzer/dart/constant/value.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
+import 'package:dartc_ffi/dartc_ffi.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart' hide FunctionBody;
 
 part 'src/builder.dart';
+part 'src/bindings.dart';
 
-/// The functions of a library that this front end builds, in the order of
-/// their declarations, and the C names of those exported as C functions whose
-/// parameters and result are `Int64`.
+/// The compiled Dart bodies and the C interfaces of their exports.
 typedef LibraryMir = ({
   List<MirFunction> functions,
   Map<Declaration, String> exports,
+  Map<Declaration, IntegerAbi> exportAbis,
+  Set<Declaration> guarded,
+  Map<Declaration, BindingInitializer> initializers,
   Declaration? command,
   Set<Declaration> integerAbi,
   Map<Declaration, Set<int>> listParameters,
 });
 
-/// Builds SSA MIR directly from the resolved [units] of one library. Functions
+/// Builds SSA MIR directly from the resolved [units]. Functions
 /// with constructs this front end does not build are left out.
 LibraryMir buildLibraryMir(
   Iterable<CompilationUnit> units, {
@@ -29,8 +31,6 @@ LibraryMir buildLibraryMir(
   Set<Declaration> services = const {},
 }) {
   final functions = <MirFunction>[];
-  final exports = <Declaration, String>{};
-  final named = <String, int>{};
   final integerAbi = <Declaration>{};
   final listParameters = <Declaration, Set<int>>{};
   final sources = _FunctionSources(units, sdkUnits);
@@ -43,65 +43,83 @@ LibraryMir buildLibraryMir(
     return id;
   }
 
+  final native = _discover(sources, executable, request);
   Declaration? command;
-  for (final node in sources.userFunctions) {
-    final e = node.declaredFragment!.element;
-    final export = _exportedName(e);
-    if (export != null) named.update(export, (n) => n + 1, ifAbsent: () => 1);
-    if (e is! TopLevelFunctionElement || !_signature(e, executable)) continue;
-    final types = e.formalParameters.map((p) => _valueType(p.type)!).toList();
-    // Object parameters acquire their representation at ordinary call sites.
-    if (!types.contains(_Value.object)) request(e, types);
-    if (export != null && _exportsWords(e)) exports[declarationOf(e)] = export;
-  }
   while (pending.isNotEmpty) {
     final id = pending.keys.first;
     final (element, types) = pending.remove(id)!;
-    final node = sources[element];
-    if (node == null) continue;
-    final body = _build(
-      element,
-      node.functionExpression.body,
-      executable,
-      id,
-      types,
-      request,
-    );
+    final body = sources.build(element, executable, id, types, request);
     if (body == null) continue;
     functions.add(body);
     if (element == entry && _commandSignature(entry!)) command = id;
-    if (_signature(element, false) && _usesIntegerAbi(body)) integerAbi.add(id);
+    if (_int(element.returnType) &&
+        _signature(element, false) &&
+        body.blocks.every(
+          (b) => b.definitions.every((d) => isIntegerOperation(d.$2)),
+        )) {
+      integerAbi.add(id);
+    }
     final lists = {
       for (final (i, t) in types.indexed)
         if (t == _Value.stringList) i,
     };
     if (lists.isNotEmpty) listParameters[id] = lists;
   }
-  // A C name that is not a name, or is given twice, is refused elsewhere.
-  final built = functions.map((f) => f.declaration).toSet();
-  exports.removeWhere(
-    (id, name) =>
-        !built.contains(id) || named[name] != 1 || !_cName.hasMatch(name),
-  );
   return (
     functions: functions,
-    exports: exports,
+    exports: native.names,
+    guarded: sources.guarded,
+    exportAbis: native.abis,
+    initializers: sources.initializers,
     command: command,
     integerAbi: integerAbi,
     listParameters: listParameters,
   );
 }
 
-/// A mixed caller can enter only bodies that exchange unboxed integers and
-/// reach no new-runtime service, data address or borrowed storage.
-bool _usesIntegerAbi(MirFunction body) => body.blocks.every(
-  (block) => block.definitions.every(
-    (d) => switch (d.$2) {
-      IntLiteral() || IntAdd() || IntLess() || StaticCall() => true,
-      _ => false,
-    },
-  ),
-);
+({Map<Declaration, String> names, Map<Declaration, IntegerAbi> abis}) _discover(
+  _FunctionSources sources,
+  bool executable,
+  Declaration Function(ExecutableElement, List<_Value>) request,
+) {
+  final exports = <Declaration, String>{};
+  final exportAbis = <Declaration, IntegerAbi>{};
+  final named = <String, int>{};
+  for (final variable
+      in sources.variables.keys.whereType<TopLevelVariableElement>()) {
+    final getter = variable.getter;
+    if (!variable.isConst && getter != null && _binding(getter)) {
+      request(getter, []);
+    }
+  }
+  for (final node in sources.userFunctions) {
+    final e = node.declaredFragment!.element;
+    final annotation = exportAnnotation(e);
+    final export = annotation == null
+        ? null
+        : annotation.getField('symbol')?.toStringValue() ?? e.displayName;
+    if (export != null) {
+      named.update(export, (n) => n + 1, ifAbsent: () => 1);
+    }
+    if (e is! TopLevelFunctionElement || !_signature(e, executable)) continue;
+    final types = e.formalParameters.map((p) => _valueType(p.type)!).toList();
+    // Object parameters acquire their representation at ordinary call sites.
+    if (!types.contains(_Value.object)) request(e, types);
+    if (export != null &&
+        annotation != null &&
+        _int(e.returnType) &&
+        types.every((type) => type == .integer)) {
+      final abi = integerExportAbi(annotation, types.length);
+      if (abi != null) {
+        final declaration = declarationOf(e);
+        exports[declaration] = export;
+        exportAbis[declaration] = abi;
+      }
+    }
+  }
+  exports.removeWhere((id, name) => named[name] != 1 || !_cName.hasMatch(name));
+  return (names: exports, abis: exportAbis);
+}
 
 /// The declaration that MIR calls [element] by.
 Declaration declarationOf(ExecutableElement element) => (
@@ -129,18 +147,70 @@ final class _FunctionSources(
   final Iterable<CompilationUnit> Function(LibraryElement)? _sdkUnits,
 ) {
   late final userFunctions = _functions(units).toList();
+  final guarded = <Declaration>{};
+  late final initializers = {
+    for (final MapEntry(key: variable, value: node) in variables.entries)
+      if (variable is TopLevelVariableElement &&
+          !variable.isConst &&
+          _int(variable.type))
+        if (node.initializer case final init?)
+          declarationOf(variable.getter!): BindingInitializer(variable, init),
+  };
+  late final variables = {
+    for (final unit in units)
+      for (final group
+          in unit.declarations.whereType<TopLevelVariableDeclaration>())
+        for (final v in group.variables.variables)
+          v.declaredFragment!.element: v,
+  };
   late final _nodes = {
     for (final n in userFunctions) n.declaredFragment!.element: n,
   };
   final _read = <LibraryElement>{};
 
-  FunctionDeclaration? operator [](ExecutableElement e) {
-    if (e.library.isInSdk && _read.add(e.library)) {
-      for (final n in _functions(_sdkUnits?.call(e.library) ?? [])) {
+  MirFunction? build(
+    ExecutableElement element,
+    bool executable,
+    Declaration id,
+    List<_Value> types,
+    Declaration Function(ExecutableElement, List<_Value>) request,
+  ) {
+    if (element
+        case PropertyAccessorElement(
+          isOriginVariable: true,
+          variable: final TopLevelVariableElement variable,
+        )
+        when _int(variable.type)) {
+      final init = variables[variable]?.initializer;
+      if (init == null) return null;
+      final getter = declarationOf(variable.getter!);
+      final binding = initializers[getter];
+      if (binding == null) return null;
+      request(variable.getter!, []);
+      if (variable.setter case final setter?) request(setter, [_Value.integer]);
+      return _Builder(
+        element,
+        executable,
+        request,
+      ).accessor(id, getter, init, binding.startsAtZero);
+    }
+    if (element.library.isInSdk && _read.add(element.library)) {
+      for (final n in _functions(_sdkUnits?.call(element.library) ?? [])) {
         _nodes[n.declaredFragment!.element] = n;
       }
     }
-    return _nodes[e];
+    final node = _nodes[element];
+    return node == null
+        ? null
+        : _build(
+            element,
+            node.functionExpression.body,
+            executable,
+            id,
+            types,
+            request,
+            guarded,
+          );
   }
 
   static Iterable<FunctionDeclaration> _functions(
@@ -157,6 +227,7 @@ MirFunction? _build(
   Declaration declaration,
   List<_Value> types,
   Declaration Function(ExecutableElement, List<_Value>) request,
+  Set<Declaration> guarded,
 ) {
   if (!_signature(element, executable) ||
       body.isAsynchronous ||
@@ -164,11 +235,10 @@ MirFunction? _build(
     return null;
   }
   try {
-    return _Builder(
-      element,
-      executable,
-      request,
-    ).build(body, declaration, types);
+    final builder = _Builder(element, executable, request);
+    final function = builder.build(body, declaration, types);
+    if (builder.guarded) guarded.add(declaration);
+    return function;
   } on _OutsideSlice {
     return null;
   }
@@ -228,48 +298,11 @@ bool _commandSignature(TopLevelFunctionElement element) {
 bool _signature(ExecutableElement element, bool executable) =>
     (executable || !element.library.isInSdk) &&
     element.typeParameters.isEmpty &&
-    (_int(element.returnType) ||
-        executable && element.returnType is VoidType) &&
+    (_int(element.returnType) || element.returnType is VoidType) &&
     element.formalParameters.every(
       (p) =>
           p.isRequiredPositional &&
           (_int(p.type) || executable && _valueType(p.type) != null),
     );
-
-/// What C calls [element], if it is exported.
-String? _exportedName(Element element) {
-  final value = _export(element);
-  if (value == null) return null;
-  return value.getField('symbol')?.toStringValue() ?? element.displayName;
-}
-
-DartObject? _export(Element element) {
-  for (final annotation in element.metadata.annotations) {
-    final value = annotation.computeConstantValue();
-    final type = value?.type?.element;
-    if (type?.name == 'Export' &&
-        '${type?.library?.uri}' ==
-            'package:dartc/src/interop/annotation.dart') {
-      return value;
-    }
-  }
-  return null;
-}
-
-/// Where the type of each parameter and of the result is `Int64` of
-/// `dart:ffi`, a C function has the convention of the Dart function.
-bool _exportsWords(TopLevelFunctionElement element) {
-  final value = _export(element)!;
-  final native = (value.type! as InterfaceType).typeArguments.single;
-  bool word(DartType type) =>
-      type is InterfaceType &&
-      type.element.name == 'Int64' &&
-      '${type.element.library.uri}' == 'dart:ffi';
-  return native is FunctionType &&
-      word(native.returnType) &&
-      native.formalParameters.length == element.formalParameters.length &&
-      native.formalParameters.every((p) => p.isRequiredPositional) &&
-      native.formalParameters.map((p) => p.type).every(word);
-}
 
 final class const _OutsideSlice() implements Exception;

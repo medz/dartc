@@ -51,10 +51,71 @@ final _programs = {
     output: const ['3', '-6', '2', '0', '$_max', '$_min', '1', '-1'],
     bytes: (plain: 600, optimized: 520),
   ),
-  'integer_calls': (
+  'integer_bindings': (
+    allowsLegacy: false,
+    bodies: const {
+      'sample',
+      'replaceSkipped',
+      'addToSum',
+      '_seed',
+      '_initializeNested',
+      'get:_first',
+      'get:_skipped',
+      'set:_skipped',
+      'get:_nested',
+      'set:_nested',
+      'get:_runs',
+      'set:_runs',
+      'get:_visits',
+      'set:_visits',
+      'get:_sum',
+      'set:_sum',
+    },
+    plainOnly: const <String>{},
+    output: const ['runs=2 nested=75 visits=2 sum=8000'],
+    bytes: (plain: 2272, optimized: 2272),
+  ),
+  'integer_registers': (
+    allowsLegacy: false,
+    bodies: const {'signedWords', 'waitForNonnegative'},
+    plainOnly: const <String>{},
+    output: const ['-6442450946 41'],
+    bytes: (plain: 1032, optimized: 1032),
+  ),
+  'integer_admission': (
     allowsLegacy: true,
-    // narrowStep's Dart body is new; the Int32 C adapter is not.
-    bodies: const {'step', 'callStep', 'narrowStep'},
+    bodies: const {'independent'},
+    plainOnly: const <String>{},
+    output: const ['nested=7 outer=14 other=42 early=0'],
+    bytes: null,
+  ),
+  'integer_events': (
+    allowsLegacy: true,
+    bodies: const {'twice'},
+    plainOnly: const <String>{},
+    output: const ['nested=71 drained=1'],
+    bytes: null,
+  ),
+  'integer_catches': (
+    allowsLegacy: true,
+    bodies: const {'widen', 'truncate'},
+    plainOnly: const {'_sum'},
+    output: const ['normal=13 caught=993 changes=2'],
+    bytes: null,
+  ),
+  'integer_calls': (
+    allowsLegacy: false,
+    bodies: const {
+      'step',
+      'callStep',
+      'narrowStep',
+      'guardedStep',
+      'observedStep',
+      '_countedStep',
+      'invocationCount',
+      'get:_calls',
+      'set:_calls',
+    },
     plainOnly: const {'identity'},
     output: [
       for (final (_, _, step) in _cases) '$step $step $step',
@@ -62,7 +123,7 @@ final _programs = {
       // The sum 2147483648 does not fit 32 bits.
       'narrow=-2147483648 2',
     ],
-    bytes: null,
+    bytes: (plain: 1248, optimized: 1200),
   ),
 };
 
@@ -80,7 +141,7 @@ SsaObjectContract _contract(
 
 void _rejected(Host host) {
   const pure = 'test/driver/integer_steps.dart';
-  const mixed = 'test/driver/integer_calls.dart';
+  const mixed = 'test/driver/integer_catches.dart';
   final ssa = CompileOptions(target: host.target, experimentalSsa: true);
   final cases = [
     (
@@ -92,17 +153,17 @@ void _rejected(Host host) {
     ),
     (
       path: mixed,
-      bodies: const {'step'},
+      bodies: const {'widen'},
       allowsLegacy: false,
       options: ssa,
       message: 'must not generate legacy machine code',
     ),
     (
       path: mixed,
-      bodies: const {'_countedStep'},
+      bodies: const {'catchValue'},
       allowsLegacy: true,
       options: ssa,
-      message: 'did not emit _countedStep',
+      message: 'did not emit catchValue',
     ),
   ];
   for (final (:path, :bodies, :allowsLegacy, :options, :message) in cases) {
@@ -130,52 +191,101 @@ void _rejected(Host host) {
 void main() {
   for (final host in Host.all.where((host) => host.target == .macosArm64)) {
     _rejected(host);
+    test('a deep caller keeps stack checks above a guarded body', () async {
+      const depth = 512;
+      final work = writePackageSources({
+        'api.dart':
+            '''
+import 'dart:ffi';
+import 'package:dartc/interop.dart';
+int f0(int n) => guarded(n);
+${[for (var n = 1; n <= depth; n++) 'int f$n(int value) => f${n - 1}(value) + 1;'].join('\n')}
+int guarded(int n) {
+  try { return n + 1; } on StackOverflowError { return -1; }
+}
+@Export<Int64 Function(Int64)>()
+int sample(int n) => f$depth(n);
+''',
+      });
+      final api = File('${work.path}/api.dart');
+      final emitted = <String>{};
+      await compileLibrary(
+        api.path,
+        .object,
+        name: 'api.o',
+        options: CompileOptions(target: host.target, experimentalSsa: true),
+        ssaContract: SsaObjectContract(
+          requiredBodies: {(library: api.uri.toString(), name: 'guarded')},
+          allowsLegacy: true,
+          onBatch: (_, fragments) {
+            emitted.addAll(fragments.map((f) => f.symbol.split('.').last));
+          },
+        ),
+      );
+      expect(emitted, isNot(contains('f$depth')));
+    });
     for (final MapEntry(key: name, value: fixture) in _programs.entries) {
       for (final optimized in [false, true]) {
-        test('C calls $name, optimized=$optimized', () async {
-          final work = writeSources({});
-          final path = 'test/driver/$name.dart';
-          final made = await compileLibrary(
-            path,
-            .object,
-            name: '${work.path}/$name.o',
-            options: CompileOptions(
-              target: host.target,
-              experimentalSsa: true,
-              optimizations: optimized ? {...Optimization.values} : {},
-            ),
-            ssaContract: _contract(path, {
-              ...fixture.bodies,
-              if (!optimized) ...fixture.plainOnly,
-            }, allowsLegacy: fixture.allowsLegacy),
+        for (final (kind, ssa) in [
+          (LibraryKind.object, true),
+          if (name == 'integer_calls') ...[
+            (LibraryKind.object, false),
+            (LibraryKind.static, false),
+            (LibraryKind.static, true),
+          ],
+        ]) {
+          test(
+            'C calls $name from ${kind.name}, SSA=$ssa, optimized=$optimized',
+            () async {
+              final work = writeSources({});
+              final path = 'test/driver/$name.dart';
+              final file = kind == LibraryKind.object ? '$name.o' : '$name.a';
+              final made = await compileLibrary(
+                path,
+                kind,
+                name: '${work.path}/$file',
+                options: CompileOptions(
+                  target: host.target,
+                  experimentalSsa: ssa,
+                  optimizations: optimized ? {...Optimization.values} : {},
+                ),
+                ssaContract: ssa
+                    ? _contract(path, {
+                        ...fixture.bodies,
+                        if (!optimized) ...fixture.plainOnly,
+                      }, allowsLegacy: fixture.allowsLegacy)
+                    : null,
+              );
+              if (fixture.bytes case final bytes?
+                  when ssa && kind == LibraryKind.object) {
+                expect(
+                  made.bytes.length,
+                  optimized ? bytes.optimized : bytes.plain,
+                );
+              }
+              File('${work.path}/$file').writeAsBytesSync(made.bytes);
+              File('${work.path}/$name.h').writeAsStringSync(made.header);
+              final built = host.compileC([
+                '-Wall',
+                '-Werror',
+                '-I.',
+                File('test/driver/$name.c').absolute.path,
+                file,
+                '-o',
+                'caller',
+              ], work.path);
+              expect(built.exitCode, 0, reason: '${built.stderr}');
+              final run = await host.run(
+                '${work.path}/caller',
+                arguments: [
+                  for (final (x, y, _) in _cases) ...['$x', '$y'],
+                ],
+              );
+              expect(run.code, 0, reason: run.errors);
+              expect(run.output.trimRight().split('\n'), fixture.output);
+            },
           );
-          if (fixture.bytes case final bytes?) {
-            expect(
-              made.bytes.length,
-              optimized ? bytes.optimized : bytes.plain,
-            );
-          }
-          File('${work.path}/$name.o').writeAsBytesSync(made.bytes);
-          File('${work.path}/$name.h').writeAsStringSync(made.header);
-          final built = host.compileC([
-            '-Wall',
-            '-Werror',
-            '-I.',
-            File('test/driver/$name.c').absolute.path,
-            '$name.o',
-            '-o',
-            'caller',
-          ], work.path);
-          expect(built.exitCode, 0, reason: '${built.stderr}');
-          final run = await host.run(
-            '${work.path}/caller',
-            arguments: [
-              for (final (x, y, _) in _cases) ...['$x', '$y'],
-            ],
-          );
-          expect(run.code, 0, reason: run.errors);
-          expect(run.output.trimRight().split('\n'), fixture.output);
-        });
+        }
       }
     }
   }

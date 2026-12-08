@@ -9,7 +9,6 @@ import 'closures.dart';
 import 'conversions.dart';
 import 'members.dart';
 import 'native_scope.dart';
-import 'native_types.dart';
 import 'native_values.dart';
 import 'scope.dart';
 

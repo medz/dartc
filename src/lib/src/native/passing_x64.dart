@@ -1,7 +1,8 @@
 import 'package:dartc_compiler/heap.dart' show CallBlock;
 
 import 'convention.dart';
-import 'types.dart';
+
+import 'package:dartc_compiler/native.dart';
 
 /// How functions are called on x64 systems other than Windows.
 final class X64Passing() extends Convention {

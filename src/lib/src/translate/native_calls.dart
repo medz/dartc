@@ -60,7 +60,7 @@ final class NativeCalls(
     List<HirValue> arguments,
     DartType resultType,
   ) {
-    final passing = _scope.natives.types.passing(signature);
+    final passing = passingOf(signature, _scope.natives.types.target);
     final result = passing.result;
     // Nothing is created once the block is being filled in.
     final ready = [

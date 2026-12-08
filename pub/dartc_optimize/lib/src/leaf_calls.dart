@@ -67,7 +67,7 @@ MirFunction _substitute(
     final definitions = [
       for (final (id, op) in block.definitions)
         if (!aliases.containsKey(id) && !tails.containsKey(id))
-          (id, _operands(op, use)),
+          (id, mapMirInputs(op, use)),
     ];
     final tail = tails[block.definitions.lastOrNull?.$1];
     if (tail == null) {
@@ -76,7 +76,7 @@ MirFunction _substitute(
           block.id,
           block.parameters,
           definitions,
-          _transfer(block.end, use, (id) => id),
+          mapTransfer(block.end, use, (id) => id),
         ),
       );
       continue;
@@ -96,8 +96,8 @@ MirFunction _substitute(
       blocks.add(
         BasicBlock(ids[b.id]!, b.parameters.map(value), [
           for (final (id, op) in b.definitions)
-            (value(id), _operands(op, value)),
-        ], _transfer(b.end, value, (id) => ids[id]!)),
+            (value(id), mapMirInputs(op, value)),
+        ], mapTransfer(b.end, value, (id) => ids[id]!)),
       );
     }
     offset += tail.valueLimit;
@@ -125,37 +125,3 @@ int _tailCost(StaticCall call, List<int> parameters) =>
     call.arguments.indexed
         .where((arg) => arg.$2 != parameters.elementAtOrNull(arg.$1))
         .length;
-
-MirOp _operands(MirOp op, int Function(int) value) => switch (op) {
-  IntLiteral() || NullLiteral() || StringLiteral() || FunctionReference() => op,
-  IntToString(value: final arg) => IntToString(value(arg)),
-  IsNull(value: final arg) => IsNull(value(arg)),
-  Invoke(:final function, :final arguments) => Invoke(
-    value(function),
-    arguments.map(value).toList(),
-  ),
-  IntAdd(:final left, :final right) => IntAdd(value(left), value(right)),
-  IntLess(:final left, :final right) => IntLess(value(left), value(right)),
-  ListLength(:final list) => ListLength(value(list)),
-  StaticCall(:final target, :final arguments) => StaticCall(
-    target,
-    arguments.map(value),
-  ),
-};
-
-Transfer _transfer(
-  Transfer end,
-  int Function(int) value,
-  int Function(int) block,
-) {
-  Edge edge(Edge e) => Edge(block(e.block), e.arguments.map(value));
-  return switch (end) {
-    Return(value: final id) => Return(value(id)),
-    Jump(edge: final e) => Jump(edge(e)),
-    Branch(:final condition, :final yes, :final no) => Branch(
-      value(condition),
-      edge(yes),
-      edge(no),
-    ),
-  };
-}

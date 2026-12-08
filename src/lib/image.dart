@@ -1,7 +1,8 @@
 /// Executable files, libraries and object files from emitted machine code.
 library;
 
-export 'src/image/archive.dart' show writeArchive;
+export 'package:dartc_driver/dartc_driver.dart' show writeArchive;
+
 export 'src/image/elf.dart' show linkElf, linkElfLibrary;
 export 'src/image/elf_archive.dart' show writeElfArchive;
 export 'src/image/elf_object.dart' show writeElfObject;

@@ -25,6 +25,18 @@ Directory writeSources(Map<String, String> files) {
   return directory;
 }
 
+/// A directory with [files] that can use this package.
+Directory writePackageSources(Map<String, String> files) {
+  final config = File('.dart_tool/package_config.json').readAsStringSync();
+  return writeSources({
+    ...files,
+    '.dart_tool/package_config.json': config.replaceFirst(
+      '"rootUri": "../"',
+      '"rootUri": "${Directory.current.uri}"',
+    ),
+  });
+}
+
 Future<SourceProgram> load(String source) async {
   final directory = writeSources({'main.dart': source});
   return loadProgram('${directory.path}/main.dart', sdk: await packagedSdk());
