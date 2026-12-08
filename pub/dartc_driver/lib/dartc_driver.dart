@@ -89,7 +89,8 @@ final class ObjectPlan(
       services: entry == null ? const {} : libraryServices,
     );
     var needsCount = false;
-    for (final body in mir.functions) {
+    for (final candidate in mir.functions) {
+      final body = _pruneIntegerBranches(candidate);
       if (body.parameters.length > maxParameters ||
           body.valueLimit > _maxMirValues) {
         continue;
@@ -138,21 +139,11 @@ final class ObjectPlan(
         if (_integerAbi.contains(e.key) && e.value.bindingWords.isEmpty)
           e.key: e.value,
     };
-    final total = _integerReturns(bridge.values).total;
-    bridge.removeWhere((id, _) => _guards.contains(id) && !total.contains(id));
-    final users = <Declaration, List<Declaration>>{};
-    final removed = <Declaration>[];
-    for (final body in bridge.values) {
-      for (final callee in body.callees) {
-        (users[callee] ??= []).add(body.declaration);
-        if (!bridge.containsKey(callee)) removed.add(callee);
-      }
-    }
-    while (removed.isNotEmpty) {
-      for (final user in users.remove(removed.removeLast()) ?? const []) {
-        if (bridge.remove(user) != null) removed.add(user);
-      }
-    }
+    final boundedStack = _integerReturns(
+      bridge.values,
+      frameBytes: _IntegerFrames(bridge).of,
+    ).boundedStack;
+    bridge.removeWhere((id, _) => !boundedStack.contains(id));
     return bridge;
   }
 
@@ -283,7 +274,7 @@ final class ObjectPlan(
       workers: workers,
       onBatch: onBatch,
     );
-    final (:total, :pure) = _integerReturns(bodies.values);
+    final (:total, :pure, boundedStack: _) = _integerReturns(bodies.values);
     return (
       fragments: fragments,
       bindingBytes: 8 * layout.length,

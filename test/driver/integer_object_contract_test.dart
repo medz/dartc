@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:dartc/compiler_api.dart' show Optimization;
 import 'package:dartc_compiler/driver.dart';
+import 'package:dartc_compiler/source.dart' show loadProgram;
 import 'package:dartc_driver/dartc_driver.dart' show ObjectPlan;
 import 'package:test/test.dart';
 
@@ -24,6 +25,41 @@ SsaObjectContract _contract(
 void main() {
   const target = CompileOptions(target: .macosArm64);
   const ssa = CompileOptions(target: .macosArm64, experimentalSsa: true);
+  test('an integer C export requires an integer Dart signature', () async {
+    final work = writePackageSources({
+      'api.dart': '''
+import 'dart:ffi';
+import 'package:dartc/interop.dart';
+
+@Export<Int64 Function()>()
+void helper() {}
+
+@Export<Int32 Function(Int32)>()
+int narrow(int value) {
+  helper();
+  return value + 1;
+}
+
+@Export<Int64 Function(Int64)>()
+int wide(int value) => value - 1;
+''',
+    });
+    final source = await loadProgram(
+      '${work.path}/api.dart',
+      sdk: await packagedSdk(),
+    );
+    final plan = ObjectPlan(source.main.units.map((unit) => unit.ast));
+    final compiled = await plan.compile(simplifies: false);
+    final helper = plan.symbols.entries.singleWhere(
+      (e) => e.key.name == 'helper',
+    );
+    expect(compiled.fragments.map((f) => f.symbol), contains(helper.value));
+    final object = latin1.decode(plan.writeObject(compiled));
+    expect(object, contains('_narrow\x00'));
+    expect(object, contains('_wide\x00'));
+    expect(object, isNot(contains('_helper\x00')));
+  });
+
   test('explicit roots select their own storage and diagnostics', () async {
     final source = await load('''
 int x = 0;

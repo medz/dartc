@@ -4,30 +4,40 @@ enum _InitializerProof() {
   returns,
   unproven,
   exceedsStack,
+  reentersFinal,
 }
 
 /// An acyclic callee has one summary, independent of call arguments. A
 /// recursive trace uses that summary and can grow only one native call chain.
-_InitializerProof _checkInitializer(
+({_InitializerProof reason, Declaration? finalGetter}) _checkInitializer(
   Declaration getter,
   Map<Declaration, MirFunction> bodies,
   Set<Declaration> reached,
   Map<BindingWord, int?> words, {
   required Set<Declaration> lazy,
+  required Set<Declaration> finals,
   required int stackBytes,
   required int Function(Declaration) frameBytes,
 }) {
   try {
-    final proof = _Proof(bodies, frameBytes, lazy)..summarize(reached);
+    final proof = _Proof(
+      bodies,
+      frameBytes,
+      lazy,
+      finals,
+      _acyclic(bodies, reached),
+    );
     proof.call(getter, [], _Words({...words}), stackBytes);
-    return .returns;
+    return (reason: .returns, finalGetter: null);
   } on _Unproven catch (failure) {
-    return failure.reason;
+    return (reason: failure.reason, finalGetter: failure.finalGetter);
   }
 }
 
-final class const _Unproven([final _InitializerProof reason = .unproven])
-    implements Exception;
+final class const _Unproven([
+  final _InitializerProof reason = .unproven,
+  final Declaration? finalGetter,
+]) implements Exception;
 
 /// A value can be a known integer, an incoming argument or an incoming word.
 /// Null means that the summary says nothing about the value.
@@ -49,38 +59,15 @@ final class _Proof(
   final Map<Declaration, MirFunction> bodies,
   final int Function(Declaration) frameBytes,
   final Set<Declaration> lazy,
+  final Set<Declaration> finals,
+  final Set<Declaration> acyclic,
 ) {
   final _summaries = <Declaration, _Summary>{};
   final _unbound = <Declaration, _Summary>{};
+  final _activeFinals = <Declaration>{};
 
-  void summarize(Set<Declaration> reached) {
-    final counts = <Declaration, int>{},
-        users = <Declaration, List<Declaration>>{};
-    final ready = <Declaration>[];
-    for (final id in reached) {
-      final calls = bodies[id]!.callees;
-      for (final callee in calls) {
-        (users[callee] ??= []).add(id);
-      }
-      counts[id] = calls.length;
-      if (counts[id] == 0) ready.add(id);
-    }
-    while (ready.isNotEmpty) {
-      final id = ready.removeLast();
-      _summaries[id] = _describe(id, _Words({}));
-      if (lazy.contains(id)) {
-        _unbound[id] = _describe(id, _Words({(getter: id, bound: true): 0}));
-      }
-      for (final user in users[id] ?? const []) {
-        final left = counts[user]! - 1;
-        counts[user] = left;
-        if (left == 0) ready.add(user);
-      }
-    }
-  }
-
-  _Summary _describe(Declaration id, _Words input) {
-    final body = bodies[id]!, frame = frameBytes(id);
+  _Summary _describe(Declaration id, _Words input, int frame, int available) {
+    final body = bodies[id]!;
     var peak = frame;
     final (value, after) = _walk(
       body,
@@ -88,7 +75,7 @@ final class _Proof(
       input,
       false,
       (callee, args, words) {
-        final summary = _summary(callee, words)!;
+        final summary = _summary(callee, words, available - frame)!;
         if (frame + summary.peak > peak) peak = frame + summary.peak;
         return _apply(summary, args, words);
       },
@@ -96,18 +83,24 @@ final class _Proof(
     return (value: value, words: after, peak: peak);
   }
 
-  _Summary? _summary(Declaration id, _Words words) {
-    final general = _summaries[id];
-    if (general == null || !lazy.contains(id)) return general;
-    return switch (words.read((getter: id, bound: true))) {
-      0 => _unbound[id]!,
-      1 => (
-        value: (getter: id, bound: false),
-        words: _Words({}),
-        peak: frameBytes(id),
+  _Summary? _summary(Declaration id, _Words words, int available) {
+    if (!acyclic.contains(id)) return null;
+    final frame = frameBytes(id);
+    _checkStack(frame, available);
+    final bound = (getter: id, bound: true);
+    final summary = switch (lazy.contains(id) ? words.read(bound) : null) {
+      0 => _unbound.putIfAbsent(
+        id,
+        () => _describe(id, _Words({bound: 0}), frame, available),
       ),
-      _ => general,
+      1 => (value: (getter: id, bound: false), words: _Words({}), peak: frame),
+      _ => _summaries.putIfAbsent(
+        id,
+        () => _describe(id, _Words({}), frame, available),
+      ),
     };
+    _checkStack(summary.peak, available);
+    return summary;
   }
 
   Object? call(
@@ -116,27 +109,67 @@ final class _Proof(
     _Words words,
     int available,
   ) {
-    if (_summary(id, words) case final summary?) {
-      if (summary.peak > available) throw const _Unproven(.exceedsStack);
+    if (_summary(id, words, available) case final summary?) {
       return _apply(summary, args, words);
     }
     final frame = frameBytes(id);
-    if (frame > available) throw const _Unproven(.exceedsStack);
+    _checkStack(frame, available);
+    final entersFinal =
+        finals.contains(id) && words.read((getter: id, bound: true)) != 1;
+    if (entersFinal && !_activeFinals.add(id)) {
+      throw _Unproven(.reentersFinal, id);
+    }
     var followed = false;
-    final (value, after) = _walk(bodies[id]!, args, words, true, (
-      id,
-      args,
-      local,
-    ) {
-      if (!_summaries.containsKey(id)) {
-        if (followed) throw const _Unproven();
-        followed = true;
-      }
-      return call(id, args, local, available - frame);
-    });
-    words.cells.addAll(after.cells);
-    return value;
+    try {
+      final (value, after) = _walk(bodies[id]!, args, words, true, (
+        id,
+        args,
+        local,
+      ) {
+        if (!acyclic.contains(id)) {
+          if (followed) throw const _Unproven();
+          followed = true;
+        }
+        return call(id, args, local, available - frame);
+      });
+      words.cells.addAll(after.cells);
+      return value;
+    } finally {
+      if (entersFinal) _activeFinals.remove(id);
+    }
   }
+}
+
+void _checkStack(int peak, int available) {
+  if (peak > available) throw const _Unproven(.exceedsStack);
+}
+
+/// A body is summarized only if its call chain cannot reach a cycle.
+Set<Declaration> _acyclic(
+  Map<Declaration, MirFunction> bodies,
+  Set<Declaration> reached,
+) {
+  final counts = <Declaration, int>{},
+      users = <Declaration, List<Declaration>>{};
+  final ready = <Declaration>[], acyclic = <Declaration>{};
+  for (final id in reached) {
+    final calls = bodies[id]!.callees;
+    for (final callee in calls) {
+      (users[callee] ??= []).add(id);
+    }
+    counts[id] = calls.length;
+    if (calls.isEmpty) ready.add(id);
+  }
+  while (ready.isNotEmpty) {
+    final id = ready.removeLast();
+    acyclic.add(id);
+    for (final user in users[id] ?? const []) {
+      final left = counts[user]! - 1;
+      counts[user] = left;
+      if (left == 0) ready.add(user);
+    }
+  }
+  return acyclic;
 }
 
 Object? _apply(_Summary summary, List<Object?> args, _Words words) {
@@ -215,22 +248,18 @@ Object? _step(
   _Words words,
   Object? Function(Declaration, List<Object?>, _Words) call,
 ) => switch (op) {
-  IntLiteral(:final value) => value,
+  IntLiteral() || IntAdd() || IntSubtract() || IntLess() => _integerValue(
+    op,
+    (id) => switch (values[id]) {
+      final int value => value,
+      _ => null,
+    },
+  ),
   NullLiteral() => null,
   ReadBinding(:final word) => words.read(word),
   WriteBinding(:final word, :final value) => words.cells[word] = values[value],
   StaticCall(:final target, :final arguments) => call(target, [
     for (final a in arguments) values[a],
   ], words),
-  IntAdd(:final left, :final right) ||
-  IntSubtract(:final left, :final right) ||
-  IntLess(:final left, :final right) => switch ((values[left], values[right])) {
-    (final int a, final int b) => switch (op) {
-      IntAdd() => a + b,
-      IntSubtract() => a - b,
-      _ => a < b ? 1 : 0,
-    },
-    _ => null,
-  },
   _ => throw const _Unproven(),
 };

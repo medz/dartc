@@ -1,23 +1,29 @@
 part of '../dartc_driver.dart';
 
-/// Integer calls proven to return, and those independent of isolate storage.
-/// Bounded self-calls are checked locally before effects propagate to callers.
-({Set<Declaration> total, Set<Declaration> pure}) _integerReturns(
-  Iterable<MirFunction> functions,
-) {
+/// Propagates termination, storage effects and maximum native stack use
+/// from each returning callee to its callers.
+({Set<Declaration> total, Set<Declaration> pure, Set<Declaration> boundedStack})
+_integerReturns(
+  Iterable<MirFunction> functions, {
+  int Function(Declaration)? frameBytes,
+}) {
   final uses = <Declaration, List<Declaration>>{};
   final missing = <Declaration, int>{}, ready = <Declaration>[];
-  final stateful = <Declaration>{};
+  final stateful = <Declaration>{}, selfCalls = <Declaration>{};
+  final calleePeaks = <Declaration, int>{};
   for (final body in functions) {
-    if (!body.blocks.every(
+    if (body.blocks.any(
       (b) =>
-          b.end.edges.every((e) => e.block > b.id) &&
-          b.definitions.every((d) => isIntegerOperation(d.$2)),
+          b.end.edges.any((e) => e.block <= b.id) ||
+          b.definitions.any((d) => !isIntegerOperation(d.$2)),
     )) {
       continue;
     }
     final calls = body.callees.toSet(), id = body.declaration;
-    if (calls.remove(id) && !_boundedRecursion(body)) continue;
+    if (calls.remove(id)) {
+      if (!_boundedRecursion(body)) continue;
+      selfCalls.add(id);
+    }
     if (body.bindingWords.isNotEmpty) stateful.add(id);
     if (calls.isEmpty) ready.add(id);
     missing[id] = calls.length;
@@ -25,18 +31,28 @@ part of '../dartc_driver.dart';
       (uses[target] ??= []).add(id);
     }
   }
-  final result = <Declaration>{};
+  final total = <Declaration>{}, boundedStack = <Declaration>{};
   while (ready.isNotEmpty) {
     final next = ready.removeLast();
-    result.add(next);
+    total.add(next);
+    var peak = calleePeaks.remove(next) ?? 0;
+    if (frameBytes != null && peak <= _uncheckedStackBytes) {
+      peak += (selfCalls.contains(next) ? 3 : 1) * frameBytes(next);
+      if (peak <= _uncheckedStackBytes) boundedStack.add(next);
+    }
     for (final caller in uses[next] ?? const <Declaration>[]) {
       if (stateful.contains(next)) stateful.add(caller);
+      if (peak > (calleePeaks[caller] ?? 0)) calleePeaks[caller] = peak;
       final left = missing[caller]! - 1;
       missing[caller] = left;
       if (left == 0) ready.add(caller);
     }
   }
-  return (total: result, pure: result.difference(stateful));
+  return (
+    total: total,
+    pure: total.difference(stateful),
+    boundedStack: boundedStack,
+  );
 }
 
 /// A pair of integer arguments has three possible orderings. If every

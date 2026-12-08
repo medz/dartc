@@ -1,8 +1,26 @@
 part of '../dartc_driver.dart';
 
-// The target owns this allowance for additional native frames below a getter.
-// It is not a statement about the caller's remaining stack.
-const _initializerStackBytes = 4096;
+// The target's allowance for a chain of unchecked integer frames.
+const _uncheckedStackBytes = 4096;
+
+final class _IntegerFrames(final Map<Declaration, MirFunction> bodies) {
+  final _frames = <Declaration, int>{};
+  late final _inliner = LeafInliner(bodies);
+
+  int of(Declaration id) => _frames.putIfAbsent(id, () {
+    int frame(MirFunction body) => integerFrameBound(
+      body
+          .lower(bindings: {for (final word in body.bindingWords) word: 0})
+          .valueLimit,
+    );
+    final body = bodies[id]!;
+    final plain = frame(body);
+    final optimized = frame(
+      _inliner.inline(body, maxValues: _maxMirValues).optimize(),
+    );
+    return plain > optimized ? plain : optimized;
+  });
+}
 
 extension _BindingPlan on ObjectPlan {
   Map<Declaration, MirFunction> _select(Iterable<Declaration> roots) {
@@ -12,7 +30,12 @@ extension _BindingPlan on ObjectPlan {
         .where((d) => !_initializers[d]!.startsAtZero)
         .toSet();
     final bodies = _bindReads(selected, roots, lazy);
-    final total = _integerReturns(bodies.values).total;
+    final frames = _IntegerFrames(bodies);
+    final hasGuards = _guards.any(bodies.containsKey);
+    final (:total, :boundedStack, pure: _) = _integerReturns(
+      bodies.values,
+      frameBytes: hasGuards ? frames.of : null,
+    );
     for (final id in _references(bodies, roots)) {
       final init = _initializers[id];
       if (init == null || total.contains(id)) continue;
@@ -31,16 +54,17 @@ extension _BindingPlan on ObjectPlan {
           'initializer of ${init.name} outside nonthrowing integer MIR',
         );
       }
-      if (init.isFinal &&
-          _references(bodies, bodies[id]!.callees).contains(id)) {
-        _refuse(
-          init,
-          'reentrant initialization of final variable ${init.name}',
-        );
-      }
-      _checkReentry(id, init, bodies, roots, reached, lazy);
+      _checkReentry(id, init, bodies, roots, reached, lazy, frames);
     }
-    bodies.removeWhere((id, _) => _guards.contains(id) && !total.contains(id));
+    if (hasGuards) {
+      final unchecked = _references(
+        bodies,
+        roots.where((root) => !boundedStack.contains(root)),
+      );
+      bodies.removeWhere(
+        (id, _) => _guards.contains(id) && unchecked.contains(id),
+      );
+    }
     return bodies;
   }
 
@@ -51,6 +75,7 @@ extension _BindingPlan on ObjectPlan {
     Iterable<Declaration> roots,
     Set<Declaration> reached,
     Set<Declaration> lazy,
+    _IntegerFrames frames,
   ) {
     final before = _references(bodies, roots, stopBefore: getter);
     final writes = <BindingWord>{};
@@ -69,32 +94,29 @@ extension _BindingPlan on ObjectPlan {
           word: writes.contains(word) ? null : 0,
       (getter: getter, bound: true): 0,
     };
-    final frames = <Declaration, int>{};
-    final inliner = LeafInliner(bodies);
-    final proof = _checkInitializer(
+    final (:reason, :finalGetter) = _checkInitializer(
       getter,
       bodies,
       reached,
       words,
       lazy: lazy,
-      stackBytes: _initializerStackBytes,
-      frameBytes: (id) => frames.putIfAbsent(id, () {
-        int frame(MirFunction body) => integerFrameBound(
-          body
-              .lower(bindings: {for (final word in body.bindingWords) word: 0})
-              .valueLimit,
-        );
-        final body = bodies[id]!;
-        final plain = frame(body);
-        final optimized = frame(
-          inliner.inline(body, maxValues: _maxMirValues).optimize(),
-        );
-        return plain > optimized ? plain : optimized;
-      }),
+      finals: {
+        for (final id in reached)
+          if (_initializers[id]?.isFinal ?? false) id,
+      },
+      stackBytes: _uncheckedStackBytes,
+      frameBytes: frames.of,
     );
-    if (proof != .returns) {
-      final limit = proof == .exceedsStack
-          ? ' within $_initializerStackBytes bytes of native stack'
+    if (finalGetter != null) {
+      final reentered = _initializers[finalGetter]!;
+      _refuse(
+        reentered,
+        'reentrant initialization of final variable ${reentered.name}',
+      );
+    }
+    if (reason != .returns) {
+      final limit = reason == .exceedsStack
+          ? ' within $_uncheckedStackBytes bytes of native stack'
           : '';
       _refuse(init, 'unproven recursion in initializer of ${init.name}$limit');
     }

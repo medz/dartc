@@ -8,7 +8,24 @@ Map<Declaration, MirFunction> _bindReads(
   Set<Declaration> lazy,
 ) {
   if (lazy.isEmpty) return bodies;
-  final out = _bindingsOnReturn(bodies, lazy);
+  final observed = <Declaration>{};
+  final calls = <Declaration, Set<Declaration>>{};
+  for (final body in bodies.values) {
+    final targets = calls[body.declaration] = <Declaration>{};
+    for (final block in body.blocks) {
+      for (final (_, op) in block.definitions) {
+        if (op case StaticCall(:final target)) {
+          if (lazy.contains(target)) {
+            observed.add(target);
+          } else if (bodies.containsKey(target)) {
+            targets.add(target);
+          }
+        }
+      }
+    }
+  }
+  if (observed.isEmpty) return bodies;
+  final out = _bindingsOnReturn(bodies, observed, calls);
   final entries = <Declaration, Set<Declaration>>{}, pending = <Declaration>{};
   void enter(Declaration id, Set<Declaration> bound) {
     if (!bodies.containsKey(id)) return;
@@ -21,10 +38,10 @@ Map<Declaration, MirFunction> _bindReads(
   while (pending.isNotEmpty) {
     final id = pending.first;
     pending.remove(id);
-    _bindingFlow(bodies[id]!, entries[id]!, out, lazy, (op, bound) {
+    _bindingFlow(bodies[id]!, entries[id]!, out, observed, (op, bound) {
       if (op is FunctionReference) enter(op.target, const {});
       if (op is StaticCall &&
-          !(lazy.contains(op.target) && bound.contains(op.target))) {
+          !(observed.contains(op.target) && bound.contains(op.target))) {
         enter(op.target, bound);
       }
       return op;
@@ -33,9 +50,9 @@ Map<Declaration, MirFunction> _bindReads(
   return {
     for (final body in bodies.values)
       if (entries[body.declaration] case final bound?)
-        body.declaration: _bindingFlow(body, bound, out, lazy, (op, at) {
+        body.declaration: _bindingFlow(body, bound, out, observed, (op, at) {
           if (op is StaticCall &&
-              lazy.contains(op.target) &&
+              observed.contains(op.target) &&
               at.contains(op.target)) {
             return ReadBinding((getter: op.target, bound: false));
           }
@@ -46,30 +63,141 @@ Map<Declaration, MirFunction> _bindReads(
 
 Map<Declaration, Set<Declaration>> _bindingsOnReturn(
   Map<Declaration, MirFunction> bodies,
-  Set<Declaration> lazy,
+  Set<Declaration> observed,
+  Map<Declaration, Set<Declaration>> calls,
 ) {
   final users = <Declaration, Set<Declaration>>{};
-  for (final body in bodies.values) {
-    for (final target in body.callees) {
-      (users[target] ??= {}).add(body.declaration);
+  for (final MapEntry(key: caller, value: targets) in calls.entries) {
+    for (final target in targets) {
+      (users[target] ??= {}).add(caller);
     }
   }
   final out = <Declaration, Set<Declaration>>{
     for (final id in bodies.keys) id: {},
   };
-  final pending = bodies.keys.toSet();
-  while (pending.isNotEmpty) {
-    final id = pending.first;
-    pending.remove(id);
-    final bound = _bindingFlow(bodies[id]!, const {}, out, lazy, null).bound;
-    final prior = out[id]!;
-    if (bound.length > prior.length) {
-      prior.addAll(bound);
-      pending.addAll(users[id] ?? const {});
+  for (final component in _calleeFirst(calls, users)) {
+    final pending = {...component};
+    while (pending.isNotEmpty) {
+      final id = pending.first;
+      pending.remove(id);
+      final bound = _bindingFlow(
+        bodies[id]!,
+        const {},
+        out,
+        observed,
+        null,
+      ).bound;
+      if (bound.length == out[id]!.length) continue;
+      out[id] = bound;
+      pending.addAll((users[id] ?? const {}).where(component.contains));
     }
   }
   return out;
 }
+
+/// Find mutually recursive groups with two graph walks. Only calls within a
+/// group can change a summary after its first pass.
+Iterable<Set<Declaration>> _calleeFirst(
+  Map<Declaration, Set<Declaration>> calls,
+  Map<Declaration, Set<Declaration>> users,
+) {
+  final visited = <Declaration>{}, order = <Declaration>[];
+  final frames = <(Declaration, Iterator<Declaration>)>[];
+  for (final root in calls.keys) {
+    if (!visited.add(root)) continue;
+    frames.add((root, calls[root]!.iterator));
+    while (frames.isNotEmpty) {
+      final (id, next) = frames.last;
+      if (!next.moveNext()) {
+        order.add(id);
+        frames.removeLast();
+      } else if (visited.add(next.current)) {
+        frames.add((next.current, calls[next.current]!.iterator));
+      }
+    }
+  }
+
+  final groups = <Set<Declaration>>[], pending = <Declaration>[];
+  visited.clear();
+  for (final root in order.reversed) {
+    if (!visited.add(root)) continue;
+    final group = {root};
+    pending.add(root);
+    while (pending.isNotEmpty) {
+      for (final user in users[pending.removeLast()] ?? const <Declaration>{}) {
+        if (visited.add(user)) {
+          group.add(user);
+          pending.add(user);
+        }
+      }
+    }
+    groups.add(group);
+  }
+  return groups.reversed;
+}
+
+/// Frontend blocks have forward edges only. Remove known dead branches for
+/// binding and return proofs, keeping a join argument when live edges agree.
+MirFunction _pruneIntegerBranches(MirFunction body) {
+  if (body.blocks.length == 1) return body;
+  final values = <int, int>{};
+  final inputs = {
+    body.blocks.first.id: List<int?>.filled(body.parameters.length, null),
+  };
+  final blocks = <BasicBlock<MirOp>>[];
+  int? valueOf(int id) => values[id];
+  var changed = false;
+  for (final block in body.blocks) {
+    final arguments = inputs[block.id];
+    if (arguments == null) continue;
+    for (final (i, parameter) in block.parameters.indexed) {
+      if (arguments[i] case final value?) values[parameter] = value;
+    }
+    for (final (id, op) in block.definitions) {
+      if (_integerValue(op, valueOf) case final value?) {
+        values[id] = value;
+      }
+    }
+    var end = block.end;
+    if (end case Branch(:final condition, :final yes, :final no)) {
+      if (values[condition] case final value?) {
+        end = Jump(value == 0 ? no : yes);
+        changed = true;
+      }
+    }
+    for (final edge in end.edges) {
+      final prior = inputs[edge.block];
+      if (prior == null) {
+        inputs[edge.block] = [for (final arg in edge.arguments) values[arg]];
+      } else {
+        for (final (i, arg) in edge.arguments.indexed) {
+          if (prior[i] != values[arg]) prior[i] = null;
+        }
+      }
+    }
+    blocks.add(
+      identical(end, block.end)
+          ? block
+          : BasicBlock(block.id, block.parameters, block.definitions, end),
+    );
+  }
+  return changed ? MirFunction(body.declaration, blocks) : body;
+}
+
+int? _integerValue(MirOp op, int? Function(int) read) => switch (op) {
+  IntLiteral(:final value) => value,
+  IntAdd(:final left, :final right) ||
+  IntSubtract(:final left, :final right) ||
+  IntLess(:final left, :final right) => switch ((read(left), read(right))) {
+    (final int a, final int b) => switch (op) {
+      IntAdd() => a + b,
+      IntSubtract() => a - b,
+      _ => a < b ? 1 : 0,
+    },
+    _ => null,
+  },
+  _ => null,
+};
 
 bool _meet<K>(Map<K, Set<Declaration>> entries, K key, Set<Declaration> bound) {
   final prior = entries[key];
@@ -84,11 +212,12 @@ bool _meet<K>(Map<K, Set<Declaration>> entries, K key, Set<Declaration> bound) {
 
 /// The built slice has forward edges only. A join keeps facts shared by all
 /// paths; a getter binds on normal return even if its unbound arm is refused.
+/// A write matters here only when some body can invoke that getter.
 ({Set<Declaration> bound, MirFunction body}) _bindingFlow(
   MirFunction body,
   Set<Declaration> entry,
   Map<Declaration, Set<Declaration>> out,
-  Set<Declaration> lazy,
+  Set<Declaration> observed,
   MirOp Function(MirOp, Set<Declaration>)? visit,
 ) {
   final inputs = {
@@ -104,12 +233,13 @@ bool _meet<K>(Map<K, Set<Declaration>> entries, K key, Set<Declaration> bound) {
       if (visit != null) definitions.add((id, visit(op, at)));
       switch (op) {
         case StaticCall(:final target):
-          if (lazy.contains(target)) {
+          if (observed.contains(target)) {
             at.add(target);
           } else if (out[target] case final bound?) {
             at.addAll(bound);
           }
-        case WriteBinding(word: (getter: final getter, bound: true)):
+        case WriteBinding(word: (getter: final getter, bound: true))
+            when observed.contains(getter):
           at.add(getter);
         default:
           break;

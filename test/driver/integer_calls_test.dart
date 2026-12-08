@@ -191,6 +191,39 @@ void _rejected(Host host) {
 void main() {
   for (final host in Host.all.where((host) => host.target == .macosArm64)) {
     _rejected(host);
+    test('a deep caller keeps stack checks above a guarded body', () async {
+      const depth = 512;
+      final work = writePackageSources({
+        'api.dart':
+            '''
+import 'dart:ffi';
+import 'package:dartc/interop.dart';
+int f0(int n) => guarded(n);
+${[for (var n = 1; n <= depth; n++) 'int f$n(int value) => f${n - 1}(value) + 1;'].join('\n')}
+int guarded(int n) {
+  try { return n + 1; } on StackOverflowError { return -1; }
+}
+@Export<Int64 Function(Int64)>()
+int sample(int n) => f$depth(n);
+''',
+      });
+      final api = File('${work.path}/api.dart');
+      final emitted = <String>{};
+      await compileLibrary(
+        api.path,
+        .object,
+        name: 'api.o',
+        options: CompileOptions(target: host.target, experimentalSsa: true),
+        ssaContract: SsaObjectContract(
+          requiredBodies: {(library: api.uri.toString(), name: 'guarded')},
+          allowsLegacy: true,
+          onBatch: (_, fragments) {
+            emitted.addAll(fragments.map((f) => f.symbol.split('.').last));
+          },
+        ),
+      );
+      expect(emitted, isNot(contains('f$depth')));
+    });
     for (final MapEntry(key: name, value: fixture) in _programs.entries) {
       for (final optimized in [false, true]) {
         for (final (kind, ssa) in [

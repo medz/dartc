@@ -198,21 +198,23 @@ supported initializer subset is refused at the initializer, not at the caller.
 [Declaration order](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L1372-L1377)
 
 A reentrant initializer must have a proven return path. The driver summarizes
-acyclic callees once per proof, independently of the number of distinct integer
-arguments, and composes their writes and maximum stack use. The cyclic path
-must take known branches with signed 64-bit arithmetic and make at most one
-unresolved recursive call per frame. The macOS ARM64 backend admits up to
-4 KiB of additional frames below a reentrant getter in either MIR mode,
-including spills and saved registers. That is an allowance for the getter,
-not a guarantee about the calling thread's remaining stack. Unknown paths and
+acyclic callees as the proof reaches them, independently of the number of
+distinct integer arguments. It checks the remaining stack before composing
+each callee's writes. A cyclic path must take known branches with signed
+64-bit arithmetic and make at most one unresolved recursive call per frame.
+The macOS ARM64 backend allows a reentrant getter to add up to 4 KiB of frames
+in either MIR mode, including spills and saved registers. Unknown paths and
 reentry that can bind a final variable twice are refused with source locations.
 [Dart stack exhaustion](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12673-L12679)
 
 A C boundary widens signed Int32 arguments and returns the low 32 bits for an
 Int32 result. Dart calls use the original word ABI. A try with catches and no
-finally can use its normal body if its reachable calls are proved to return
-with total integer operations. A self-call is bounded when the signed ordering
-of two parameters moves strictly in one direction at every call.
+finally can use its normal body if reachable integer calls prove both
+termination and at most 4 KiB of native frames from the artifact root in either
+MIR mode. A self-call can contribute up to three frames when the signed
+ordering of two parameters moves strictly in one direction at every call.
+A deeper chain uses the compiler that emits stack checks and can handle their
+errors. The stateless bridge uses the same frame allowance below its entry.
 
 C entries share a recursive mutex when binding state or unproven termination
 makes concurrent entry observable. In a closed integer library whose exports

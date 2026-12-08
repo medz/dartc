@@ -73,6 +73,32 @@ output. Single `tool/build.dart` runs took 57.9 and 57.4 seconds and produced
 15,695,190 B each. One run per revision does not establish a self-build speed
 change.
 
+## Review follow-up
+
+The binding analysis summarizes callees before callers and tracks assignment
+facts for getters that selected bodies can call. Objects from caller-first
+chains of 256 and 512 helpers still match `5ac69965` byte for byte at 24,344 B
+and 47,896 B. The feasible-branch fixture now passes in both MIR modes. Its
+object grows from 1,008 to 1,056 B because the fixture adds an input-dependent
+join and arithmetic, increasing text by 44 B and alignment by 4 B. Writable
+data stays at 80 B and the linked C caller stays at 50,072 B.
+
+A cyclic initializer that calls a long acyclic chain of distinct binding
+writes is refused at its source position before composing the over-limit
+callee's writes. On macOS ARM64 with MIR simplification off, two interleaved
+whole-CLI runs of a 1,024-helper chain took 3.74–3.92 s and 427.0–427.6 MiB RSS
+at `5ac69965`, and 3.02–3.16 s and 417.9–421.9 MiB with the lazy summaries.
+The 8,192-helper version reported the same diagnostic in 4.66 s at 485.0 MiB.
+The 25-helper version still returns 7 to C in both modes. Its 2,880 B object
+and 50,072 B linked caller match the baseline in the optimized run.
+
+For a guarded C export with 32,768 non-inlined calls, the checked path catches
+`StackOverflowError` on a 256 KiB macOS pthread stack and returns −1. The native
+test also checks that a shallow guarded body remains eligible below a checked
+caller. The C signature test keeps the invalid `void` export body available to
+Dart callers and removes its public alias, reducing the test object from 448
+to 424 B with the same 84 B of text.
+
 ## Reproduce on Apple Silicon
 
 Run from the workspace root with Dart SDK 3.14. The phase probe checks every byte against the supplied CLI object before returning a sample. It is for a `pub/`-owned object, not the separately owned parts of a mixed object. To repeat a build without MIR optimization, add `--no-simplify-mir` to the object and archive commands and change the probe mode to `off`.

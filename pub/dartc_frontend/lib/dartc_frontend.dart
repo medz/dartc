@@ -105,7 +105,10 @@ LibraryMir buildLibraryMir(
     final types = e.formalParameters.map((p) => _valueType(p.type)!).toList();
     // Object parameters acquire their representation at ordinary call sites.
     if (!types.contains(_Value.object)) request(e, types);
-    if (export != null && annotation != null) {
+    if (export != null &&
+        annotation != null &&
+        _int(e.returnType) &&
+        types.every((type) => type == .integer)) {
       final abi = integerExportAbi(annotation, types.length);
       if (abi != null) {
         final declaration = declarationOf(e);

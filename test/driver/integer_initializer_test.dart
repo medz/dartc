@@ -10,7 +10,28 @@ import '../support/hosts.dart';
 void main() {
   for (final optimize in [false, true]) {
     test(
-      'assigned bindings skip the throwing initializer, MIR=$optimize',
+      'a final initializer can skip its recursive edge, MIR=$optimize',
+      () async {
+        final work = writePackageSources({
+          'api.dart': '''
+import 'dart:ffi';
+import 'package:dartc/interop.dart';
+int visits = 0;
+final int value = init();
+int init() => visits++ < 1 ? 7 : value;
+@Export<Int64 Function()>()
+int read() => value;
+''',
+          'caller.c': '''
+#include "api.h"
+int main(void) { return read() != 7 || read() != 7; }
+''',
+        });
+        await _object(work, {'read', 'get:value', 'init'}, optimize, 1024);
+      },
+    );
+    test(
+      'assigned bindings on feasible paths skip the throwing initializer, MIR=$optimize',
       () async {
         final work = writePackageSources({
           'api.dart': '''
@@ -23,7 +44,11 @@ void store(int n) { change(n); }
 int loadValue() => value;
 @Export<Int64 Function(Int64)>()
 int replace(int n) {
-  if (n < 0) { store(n); return loadValue(); }
+  if (n < 0) {
+    final floor = n < -1 ? 1 : 1;
+    if (floor + 2 < 2 + 2) store(n);
+    return loadValue();
+  }
   if (n < 3) { value = 7; } else { value = n + 2; }
   return loadValue();
 }
@@ -33,7 +58,7 @@ int replace(int n) {
 int main(void) { return replace(-1) == 0 && replace(1) == 7 && replace(40) == 42 ? 0 : 1; }
 ''',
         });
-        await _object(work, {'replace', 'set:value'}, optimize, 1008);
+        await _object(work, {'replace', 'set:value'}, optimize, 1056);
       },
     );
     test(
