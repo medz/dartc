@@ -201,11 +201,20 @@ and reached through x28. A standalone integer library owns a single root storage
 block. Each object reserves the storage selected for its compiled roots. [Language
 rules](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L1784-L1807)
 
-A read reached only after assignment loads the bound value. An unbound read
-whose initializer may throw gets a diagnostic at the initializer. A mutable
-initializer may reenter if integer MIR proves it returns. The proof tracks
-binding words and integer literals, treating prior writes from unknown callers
-as unknown. A repeated active call state or an unresolved branch ends the proof.
+At a read reached only after assignment, the frontend selects the value word
+instead of the initializing getter. This includes assignments on every normal
+return of a synchronous direct call. Mixed callers pass their resolved read
+site to the same proof; they do not inherit assignments from the site where a
+closure was created. A possibly unbound read of a throwing initializer is
+refused at the initializer.
+
+A mutable integer initializer may reenter if MIR proves it returns. Evaluation
+uses native word arithmetic and caches both the result and the resulting words.
+Prior writes from unknown callers stay unknown. For a recurring call, one
+signed argument or binding can prove termination by moving strictly in one
+direction on every reentry. The proof checks intervals on either side of a
+comparison or signed wrap without unfolding each counter value. Unresolved
+branches and unproved cycles are refused, not emitted as unchecked recursion.
 
 A C boundary widens each signed Int32 argument and returns the low 32 bits for
 an Int32 result. Calls from Dart use the original word ABI. A try with catches

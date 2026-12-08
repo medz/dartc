@@ -28,10 +28,31 @@ extension _BindingPlan on ObjectPlan {
     }
     final requested = _references(roots);
     for (final getter in _rejectedInitializers.keys) {
-      if (requested.contains(getter)) checkBinding(getter);
+      if (requested.contains(getter)) _checkBinding(getter);
       _functions.remove(getter);
     }
     if (_recursiveInitializers.isNotEmpty) _checkSelectedReentry(roots);
+  }
+
+  /// A mixed caller with a proof needs only the value word, never a second
+  /// copy of the variable. Unused readers get no storage or machine code.
+  void _nameBoundReaders(LibraryMir mir) {
+    for (final getter in [
+      ..._rejectedInitializers.keys,
+      ..._recursiveInitializers.keys,
+    ]) {
+      final reader = (
+        library: getter.library,
+        name: 'bound:${mir.initializers[getter]!.name}',
+      );
+      _boundReaders[getter] = reader;
+      _functions[reader] = MirFunction(reader, [
+        BasicBlock(0, [], [
+          (0, ReadBinding((getter: getter, bound: false))),
+        ], Return(0)),
+      ]);
+      symbols[reader] = 'ssa.${symbols.length}.${reader.name}';
+    }
   }
 
   void _checkSelectedReentry(

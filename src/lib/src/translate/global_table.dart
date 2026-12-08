@@ -22,27 +22,24 @@ final class GlobalTable(
 
   /// Has work done later.
   final void Function(HirFunction function, void Function() work) _schedule,
-  final void Function(ssa.Declaration)? _checkBinding,
+  final ssa.BindingSymbol? _bindingSymbol,
 ) {
   final _variables = <PropertyInducingElement, GlobalVariable>{};
 
-  final _bindingAccessors = <PropertyAccessorElement, HirLeafFunction>{};
+  final _bindingAccessors = <String, HirLeafFunction>{};
 
-  HirLeafFunction? bindingAccessor(PropertyAccessorElement accessor) {
-    if (_checkBinding == null && _scope.leaves.isEmpty) return null;
-    if (!accessor.isOriginVariable ||
-        accessor.variable is! TopLevelVariableElement) {
+  HirLeafFunction? bindingAccessor(PropertyAccessorElement e, [AstNode? read]) {
+    if (_bindingSymbol == null && _scope.leaves.isEmpty) return null;
+    if (!e.isOriginVariable || e.variable is! TopLevelVariableElement) {
       return null;
     }
-    final id = ssa.declarationOf(accessor);
-    _checkBinding?.call(id);
-    final symbol = _scope.leaves[id];
+    final id = ssa.declarationOf(e);
+    final symbol = _bindingSymbol?.call(id, read) ?? _scope.leaves[id];
     if (symbol == null) return null;
     return _bindingAccessors.putIfAbsent(
-      accessor,
-      () => HirLeafFunction(symbol, [
-        if (accessor is SetterElement) .integer,
-      ], .integer),
+      symbol,
+      () =>
+          HirLeafFunction(symbol, [if (e is SetterElement) .integer], .integer),
     );
   }
 

@@ -5,10 +5,6 @@ final class BindingInitializer(TopLevelVariableElement variable, Expression e) {
   final String name = variable.displayName;
   final bool startsAtZero = e.computeConstantValue()?.value?.toIntValue() == 0;
   final bool isFinal = variable.isFinal;
-  final Declaration? setter = switch (variable.setter) {
-    final s? => declarationOf(s),
-    null => null,
-  };
   final String path = variable.firstFragment.libraryFragment.source.fullName;
   final _location = (e.root as CompilationUnit).lineInfo.getLocation(e.offset);
   int get line => _location.lineNumber;
@@ -28,13 +24,25 @@ extension on _Builder {
     _ => false,
   };
 
-  int _read(GetterElement get) {
+  int _read(AstNode read, GetterElement get) {
     if (get.variable.isConst) {
       final value = get.variable.computeConstantValue()?.toIntValue();
       if (value == null) throw const _OutsideSlice();
       return _define(IntLiteral(value));
     }
-    return _define(StaticCall(request(get, []), []));
+    final getter = request(get, []);
+    if (assigned.isLazy(getter)) {
+      final setter = get.variable.setter;
+      if (_current.definitions.lastOrNull?.$2
+          case StaticCall(:final target, :final arguments)
+          when setter != null && target == declarationOf(setter)) {
+        return arguments.single;
+      }
+      if (assigned.before(read, getter)) {
+        return _define(ReadBinding((getter: getter, bound: false)));
+      }
+    }
+    return _define(StaticCall(getter, []));
   }
 
   int _update(
@@ -45,7 +53,7 @@ extension on _Builder {
   }) {
     final setter = node.writeElement as SetterElement;
     if (op == '=') return _assign(setter, rhs!);
-    final old = _read(node.readElement as GetterElement);
+    final old = _read(node, node.readElement as GetterElement);
     if (op == '??=') return old;
     if (rhs != null && !_int(rhs.staticType)) throw const _OutsideSlice();
     final right = rhs == null ? _define(IntLiteral(1)) : _expression(rhs);

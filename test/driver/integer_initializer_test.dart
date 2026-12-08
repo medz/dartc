@@ -19,9 +19,10 @@ import 'package:dartc/interop.dart';
 int value = fail();
 int fail() => throw 42;
 int change(int n) => value = n + 1;
+int store(int n) => change(n);
 @Export<Int64 Function(Int64)>()
 int replace(int n) {
-  if (n < 0) { value = 7; change(n); return value; }
+  if (n < 0) { store(n); return value; }
   if (n < 3) { value = 7; } else { value = n + 2; }
   return value;
 }
@@ -31,45 +32,23 @@ int replace(int n) {
 int main(void) { return replace(-1) == 0 && replace(1) == 7 && replace(40) == 42 ? 0 : 1; }
 ''',
         });
-        final file = File('${work.path}/api.dart');
-        final made = await compileLibrary(
-          file.path,
-          .object,
-          name: 'api.o',
-          options: CompileOptions(
-            target: .macosArm64,
-            experimentalSsa: true,
-            optimizations: optimize ? {...Optimization.values} : {},
-          ),
-          ssaContract: SsaObjectContract(
-            requiredBodies: {
-              for (final name in ['replace', 'set:value'])
-                (library: file.uri.toString(), name: name),
-            },
-          ),
-        );
-        if (Host.local case final host?) {
-          File('${work.path}/api.o').writeAsBytesSync(made.bytes);
-          File('${work.path}/api.h').writeAsStringSync(made.header);
-          final built = host.compileC([
-            'caller.c',
-            'api.o',
-            '-o',
-            'caller',
-          ], work.path);
-          expect(built.exitCode, 0, reason: '${built.stderr}');
-          expect((await host.run('${work.path}/caller')).code, 0);
-        }
+        await _object(work, {'replace', 'set:value'}, optimize, 1008);
       },
     );
-    test('a mixed closure can assign without reading, MIR=$optimize', () async {
+    test('mixed closures read only after assignment, MIR=$optimize', () async {
       final work = writeSources({
         'main.dart': '''
 String text = 'hello';
 int value = fail();
 int fail() => throw 42;
 void run(void Function() f) => f();
-void main() { run(() { value = 7; }); print(text); }
+void store(int n) { value = n; }
+void main() {
+  run(() { store(42); print(value); });
+  run(() { value = 7; print(value); });
+  run(() { value = 3; });
+  print(text);
+}
 ''',
       });
       final path = '${work.path}/main.dart', output = '${work.path}/app';
@@ -90,9 +69,95 @@ void main() { run(() { value = 7; }); print(text); }
       expect(status, 0, reason: '$errors');
       if (Host.local case final host?) {
         final run = await host.run(output);
-        expect((run.code, run.output), (0, 'hello\n'));
+        expect((run.code, run.output), (0, '42\n7\nhello\n'));
       }
     });
+    test('a mixed export calls the bound reader, MIR=$optimize', () async {
+      final work = writePackageSources({
+        'api.dart': """
+import 'dart:ffi';
+import 'package:dartc/interop.dart';
+int value = fail();
+int fail() => throw 42;
+int run(int Function() f) => f();
+@Export<Int64 Function(Int64)>()
+int sample(int n) => run(() { value = n; return value; });
+""",
+        'caller.c': """
+#include "api.h"
+int main(void) { return !(sample(42) == 42 && sample(-7) == -7); }
+""",
+      });
+      await _object(work, {'bound:value', 'set:value'}, optimize, null);
+    });
+    test(
+      'signed counters bound reentry without enumerating literals, MIR=$optimize',
+      () async {
+        final work = writePackageSources({
+          'api.dart': """
+import 'dart:ffi';
+import 'package:dartc/interop.dart';
+int visits = 0;
+int value = again();
+int again() => visits++ < 3 + 4 ? value + 1 : 35;
+int count = 0;
+int other = down();
+int down() => -6 < count-- ? other + 1 : 36;
+int edge = 9223372036854775804;
+int last = nearMax();
+int nearMax() => edge++ < 9223372036854775807 ? last + 1 : edge;
+@Export<Int64 Function(Int64)>()
+int sample(int n) {
+  if (n < 1) return value;
+  if (n < 2) return visits;
+  if (n < 3) return other;
+  if (n < 4) return count;
+  return last;
+}
+""",
+          'caller.c': """
+#include "api.h"
+int main(void) {
+  return !(sample(0) == 42 && sample(1) == 8 && sample(2) == 42 &&
+           sample(3) == -7 && sample(4) == INT64_MIN + 3);
+}
+""",
+        });
+        await _object(
+          work,
+          {'sample', 'get:value', 'get:other', 'get:last'},
+          optimize,
+          1824,
+        );
+      },
+    );
+    test(
+      'repeated initializer calls replay their writes, MIR=$optimize',
+      () async {
+        final work = writePackageSources({
+          'api.dart':
+              """
+import 'dart:ffi';
+import 'package:dartc/interop.dart';
+int value = again();
+int visits = 0;
+int flag = 0;
+int put() => flag = 1;
+int f0() => 0;
+${[for (var n = 1; n <= 30; n++) 'int f$n() => f${n - 1}() + f${n - 1}();'].join('\n')}
+int again() {
+  f30(); put(); flag = 0; put();
+  if (flag < 1) return value;
+  return visits++ < 1 ? value : 7;
+}
+@Export<Int64 Function()>()
+int read() => value;
+""",
+        });
+        // Compile the diamond, rather than executing its two billion native calls.
+        await _object(work, {'read', 'get:value', 'set:flag'}, optimize, 2624);
+      },
+    );
     test(
       'unproved initializer paths retain their source location, MIR=$optimize',
       () async {
@@ -113,6 +178,25 @@ void main() { run(() { value = 7; }); print(text); }
           (
             'int value = fail();\nint fail() => throw 42;\nint read(int n) { if (n < 1) value = 4; return value; }',
             'initializer of value',
+          ),
+          (
+            'int value = fail();\nint fail() => throw 42;\nvoid maybe(int n) { if (n < 0) return; value = n; }\n'
+                'int read(int n) { maybe(n); return value; }',
+            'initializer of value',
+          ),
+          (
+            'int value = fail();\nint fail() => throw 42;\nint store() => value = 7;\n'
+                'int read(int n) { late int deferred = store(); return value + deferred; }',
+            'initializer of value',
+          ),
+          (
+            'int value = again();\nint visits = 0;\nint again() { visits++; return value; }\nint read(int n) => value;',
+            'unproven recursion',
+          ),
+          (
+            'int value = again();\nint flag = 0;\nint put() => flag = 1;\n'
+                'int again() { put(); flag = 0; put(); return flag < 1 ? 7 : value; }\nint read(int n) => value;',
+            'unproven recursion',
           ),
         ]) {
           final work = writeSources({
@@ -186,5 +270,45 @@ $entry
         );
       }
     }
+  }
+}
+
+/// Without a C caller the contract stops at the complete object.
+Future<void> _object(
+  Directory work,
+  Set<String> bodies,
+  bool optimize,
+  int? pureBytes,
+) async {
+  final file = File('${work.path}/api.dart');
+  final made = await compileLibrary(
+    file.path,
+    .object,
+    name: 'api.o',
+    options: CompileOptions(
+      target: .macosArm64,
+      experimentalSsa: true,
+      optimizations: optimize ? {...Optimization.values} : {},
+    ),
+    ssaContract: SsaObjectContract(
+      allowsLegacy: pureBytes == null,
+      requiredBodies: {
+        for (final name in bodies) (library: file.uri.toString(), name: name),
+      },
+    ),
+  );
+  if (pureBytes != null) expect(made.bytes.length, pureBytes);
+  if (!File('${work.path}/caller.c').existsSync()) return;
+  if (Host.local case final host?) {
+    File('${work.path}/api.o').writeAsBytesSync(made.bytes);
+    File('${work.path}/api.h').writeAsStringSync(made.header);
+    final built = host.compileC([
+      'caller.c',
+      'api.o',
+      '-o',
+      'caller',
+    ], work.path);
+    expect(built.exitCode, 0, reason: '${built.stderr}');
+    expect((await host.run('${work.path}/caller')).code, 0);
   }
 }

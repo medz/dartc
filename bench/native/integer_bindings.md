@@ -34,7 +34,33 @@ For `integer_calls`, the `pub/` phase starts with the program and SDK ASTs resol
 | On | 671 µs | 171.7 MiB | 80 KiB | +0.4% | 17.4% |
 | Off | 654 µs | 172.4 MiB | 64 KiB | −2.8% | 8.9% |
 
-Both time changes fall inside the observed repeat variation. The complete compiler built by `tool/build.dart` grew from 15,563,862 B to 15,678,774 B. A single self-build took 49.7 s on main and 56.9 s on this revision.
+Both time changes fall inside the observed repeat variation. The complete compiler built by `tool/build.dart` grew from 15,563,862 B to 15,678,774 B. A single self-build took 49.7 s on main and 56.9 s before the initializer-proof changes below.
+
+## Initializer proof
+
+Compared with `b914ffcb`, direct helper writes and writes inside a mixed closure
+now bypass a throwing initializer; the increasing, decreasing and signed-wrap
+counters also compile. Both MIR modes produce 1,008 B for the pure helper
+fixture, 115,504 B for the mixed closure, and 1,824 B for the pure counters.
+The linked C callers check the bound values. The `integer_calls` CLI objects,
+50,408 B linked callers and their output match the baseline byte for byte.
+[Sources and ownership contracts](../../test/driver/integer_initializer_test.dart)
+
+For the repeated-call fixture, use 14 levels of `fN() => fPrev() + fPrev()`
+inside `again`, with the state-changing `put()` calls in the test. Four
+interleaved A/B/A rounds measured resolved ASTs through complete object bytes;
+the normal CLI and phase artifacts matched (1,856 B in both modes). These are
+compiler measurements, not timings of the emitted functions.
+
+| MIR | Baseline / repeat | With cache | Phase peak RSS, before → after | Growth over entry |
+| --- | ---: | ---: | ---: | ---: |
+| On | 67.37 / 66.63 ms | 1.17 ms | 175.13 → 172.52 MiB | 6.49 → 0.06 MiB |
+| Off | 65.80 / 65.61 ms | 1.08 ms | 175.76 → 168.96 MiB | 4.55 → 0.07 MiB |
+
+The 30-level regression compiles to 2,624 B in both modes; its two billion
+native calls are not executed. A single `tool/build.dart` run per revision took
+52.7 → 53.4 s and produced 15,678,774 → 15,695,190 B (+16,416 B). The time
+difference alone is not evidence of a self-build speed change.
 
 ## Reproduce on Apple Silicon
 

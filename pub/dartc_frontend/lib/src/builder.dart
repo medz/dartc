@@ -9,6 +9,7 @@ final class _Builder(
   final ExecutableElement element,
   final bool executable,
   final Declaration Function(ExecutableElement, List<_Value>) request,
+  final AssignedBindings assigned,
 ) {
   bool get _void => element.returnType is VoidType;
   final _locals = <Element, int>{};
@@ -178,7 +179,7 @@ final class _Builder(
     SimpleIdentifier(element: final GetterElement get) ||
     PrefixedIdentifier(
       identifier: SimpleIdentifier(element: final GetterElement get),
-    ) when _binding(get) && _directBinding(node) => _read(get),
+    ) when _binding(get) && _directBinding(node) => _read(node, get),
     AssignmentExpression(:final leftHandSide, :final rightHandSide)
         when _directBinding(leftHandSide) && _binding(node.writeElement) =>
       _update(node, node.operator.lexeme, rhs: rightHandSide),

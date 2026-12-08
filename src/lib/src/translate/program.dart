@@ -49,7 +49,7 @@ final class ProgramTranslator(
   @override final Target target, {
   @override required final bool checksAssertions,
   @override final Map<ssa.Declaration, String> leaves = const {},
-  final void Function(ssa.Declaration)? checkBinding,
+  final ssa.BindingSymbol? bindingSymbol,
 
   /// Where to record why functions are part of the program, if anywhere.
   final Reasons? reasons,
@@ -97,7 +97,7 @@ final class ProgramTranslator(
     _declarations,
     constants,
     schedule,
-    checkBinding,
+    bindingSymbol,
   );
   late final _functions = FunctionTable(this, _declarations);
   late final _work = Worklist.of(reasons, () => _functionSources);

@@ -40,7 +40,7 @@ Future<Uint8List> buildProgram(
     target: target,
     checksAssertions: options.checksAssertions,
     leaves: plan?.symbols ?? const {},
-    checkBinding: plan?.checkBinding,
+    bindingSymbol: plan?.bindingSymbol,
   );
   final bindings = plan == null ? null : MixedBindings(plan);
   var code = _emit(module, options, entry: entrySymbol, bindings: bindings);
@@ -179,7 +179,7 @@ Future<({Uint8List bytes, String header})> _ssaObject(
     target: options.target,
     checksAssertions: options.checksAssertions,
     leaves: plan.symbols,
-    checkBinding: plan.checkBinding,
+    bindingSymbol: plan.bindingSymbol,
   );
   final bindings = MixedBindings(plan, includesExports: true);
   final code = _emit(module, options, bindings: bindings);

@@ -41,7 +41,7 @@ final class StaticTranslator(
       _unsupported(node);
     }
     final HirCallable? getter;
-    if (_scope.globals.bindingAccessor(element) case final owned?) {
+    if (_scope.globals.bindingAccessor(element, node) case final owned?) {
       getter = owned;
     } else if (_variableOf(element) case final found?) {
       final variable = _scope.globals.of(found) ?? _unsupported(node);

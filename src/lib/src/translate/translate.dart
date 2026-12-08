@@ -18,14 +18,14 @@ HirModule translateProgram(
   bool checksAssertions = false,
   Reasons? reasons,
   Map<ssa.Declaration, String> leaves = const {},
-  void Function(ssa.Declaration)? checkBinding,
+  ssa.BindingSymbol? bindingSymbol,
 }) => ProgramTranslator(
   program,
   target,
   checksAssertions: checksAssertions,
   reasons: reasons,
   leaves: leaves,
-  checkBinding: checkBinding,
+  bindingSymbol: bindingSymbol,
 ).translate();
 
 /// The C interface of the resolved library, independent of code generation.
@@ -56,13 +56,13 @@ HirModule translateExports(
   required Target target,
   required bool checksAssertions,
   Map<ssa.Declaration, String> leaves = const {},
-  void Function(ssa.Declaration)? checkBinding,
+  ssa.BindingSymbol? bindingSymbol,
 }) => ProgramTranslator(
   program,
   target,
   checksAssertions: checksAssertions,
   leaves: leaves,
-  checkBinding: checkBinding,
+  bindingSymbol: bindingSymbol,
 ).translateExports(entries);
 
 /// Translates the exports outside [leafExports] and preserves the full C header.

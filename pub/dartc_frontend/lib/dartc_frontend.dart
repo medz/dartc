@@ -4,10 +4,10 @@ import 'package:analyzer/dart/ast/ast.dart' as ast show NullLiteral;
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:dartc_ffi/dartc_ffi.dart';
-import 'package:dartc_ir/initialization.dart' show readAssignedBindings;
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart' hide FunctionBody;
 
+part 'src/assigned_bindings.dart';
 part 'src/builder.dart';
 part 'src/bindings.dart';
 
@@ -18,6 +18,7 @@ typedef LibraryMir = ({
   Map<Declaration, IntegerAbi> exportAbis,
   Set<Declaration> exportRoots,
   Map<Declaration, BindingInitializer> initializers,
+  AssignedBindings assigned,
   Declaration? command,
   Set<Declaration> integerAbi,
   Map<Declaration, Set<int>> listParameters,
@@ -63,15 +64,6 @@ LibraryMir buildLibraryMir(
     };
     if (lists.isNotEmpty) listParameters[id] = lists;
   }
-  final setters = {
-    for (final e in sources.initializers.entries)
-      if (!e.value.startsAtZero) ?e.value.setter: e.key,
-  };
-  if (setters.isNotEmpty) {
-    for (var i = 0; i < functions.length; i++) {
-      functions[i] = readAssignedBindings(functions[i], setters);
-    }
-  }
   if (sources.guarded.isNotEmpty) {
     final proven = returningIntegerFunctions(functions).total;
     functions.removeWhere(
@@ -86,6 +78,7 @@ LibraryMir buildLibraryMir(
     exportRoots: native.roots,
     exportAbis: native.abis,
     initializers: sources.initializers,
+    assigned: sources.assigned,
     command: command,
     integerAbi: integerAbi,
     listParameters: listParameters,
@@ -184,7 +177,18 @@ final class _FunctionSources(
 ) {
   late final userFunctions = _functions(units).toList();
   final guarded = <Declaration>{};
-  final initializers = <Declaration, BindingInitializer>{};
+  late final initializers = {
+    for (final MapEntry(key: variable, value: node) in variables.entries)
+      if (variable is TopLevelVariableElement &&
+          !variable.isConst &&
+          _int(variable.type))
+        if (node.initializer case final init?)
+          declarationOf(variable.getter!): BindingInitializer(variable, init),
+  };
+  late final assigned = AssignedBindings._(
+    (e) => _nodes[e]?.functionExpression.body,
+    initializers,
+  );
   late final variables = {
     for (final unit in units)
       for (final group
@@ -213,16 +217,15 @@ final class _FunctionSources(
       final init = variables[variable]?.initializer;
       if (init == null) return null;
       final getter = declarationOf(variable.getter!);
-      final binding = initializers.putIfAbsent(
-        getter,
-        () => BindingInitializer(variable, init),
-      );
+      final binding = initializers[getter];
+      if (binding == null) return null;
       request(variable.getter!, []);
       if (variable.setter case final setter?) request(setter, [_Value.integer]);
       return _Builder(
         element,
         executable,
         request,
+        assigned,
       ).accessor(id, getter, init, binding.startsAtZero);
     }
     if (element.library.isInSdk && _read.add(element.library)) {
@@ -241,6 +244,7 @@ final class _FunctionSources(
             types,
             request,
             guarded,
+            assigned,
           );
   }
 
@@ -259,6 +263,7 @@ MirFunction? _build(
   List<_Value> types,
   Declaration Function(ExecutableElement, List<_Value>) request,
   Set<Declaration> guarded,
+  AssignedBindings assigned,
 ) {
   if (!_signature(element, executable) ||
       body.isAsynchronous ||
@@ -266,7 +271,7 @@ MirFunction? _build(
     return null;
   }
   try {
-    final builder = _Builder(element, executable, request);
+    final builder = _Builder(element, executable, request, assigned);
     final function = builder.build(body, declaration, types);
     if (builder.guarded) guarded.add(declaration);
     return function;

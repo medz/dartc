@@ -2,7 +2,7 @@ import 'dart:io' show Platform;
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:analyzer/dart/ast/ast.dart' show CompilationUnit;
+import 'package:analyzer/dart/ast/ast.dart' show AstNode, CompilationUnit;
 import 'package:analyzer/dart/element/element.dart'
     show LibraryElement, TopLevelFunctionElement;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
@@ -40,6 +40,9 @@ final _maxMirValues = maxValues ~/ 2;
 // Minimum original MIR values per automatic worker, measured in bench/compiler.
 const _valuesPerWorker = 128;
 
+/// Selects the symbol for a mixed binding access at its Dart read site.
+typedef BindingSymbol = String? Function(Declaration accessor, AstNode? read);
+
 /// The native bodies and the storage and entries selected for this compilation.
 typedef CompiledFunctions = ({
   List<Fragment> fragments,
@@ -59,8 +62,20 @@ final class ObjectPlan(
   final _rejectedInitializers = <Declaration, (BindingInitializer, String)>{};
   final _recursiveInitializers = <Declaration, BindingInitializer>{};
 
-  /// Checks a binding reached by a caller outside the MIR subset, such as a closure.
-  void checkBinding(Declaration accessor) {
+  late final AssignedBindings _assigned;
+  final _boundReaders = <Declaration, Declaration>{};
+
+  String? bindingSymbol(Declaration accessor, AstNode? read) {
+    if (_boundReaders[accessor] case final reader?) {
+      if (read != null && _assigned.before(read, accessor)) {
+        return symbols[reader];
+      }
+    }
+    _checkBinding(accessor);
+    return symbols[accessor];
+  }
+
+  void _checkBinding(Declaration accessor) {
     if (_rejectedInitializers[accessor] case (final init, final reason)) {
       _refuse(init, reason);
     }
@@ -107,6 +122,7 @@ final class ObjectPlan(
       }
       _functions[body.declaration] = body;
     }
+    _assigned = mir.assigned;
     _checkInitializers(mir, entry);
     _closeCalls();
     if (mir.command case final root? when _functions.containsKey(root)) {
@@ -117,6 +133,7 @@ final class ObjectPlan(
       _closeCalls(allowServices: false);
     }
     _nameFunctions(mir);
+    _nameBoundReaders(mir);
   }
 
   void _nameFunctions(LibraryMir mir) {
