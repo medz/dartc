@@ -23,7 +23,7 @@ Turn supported Dart code into a program you can distribute or a library another 
 
 The compiler, assembler and linker are implemented in Dart. Building native outputs does not require a separate C compiler or linker.
 
-Most of the language and of the core libraries work; [what does not](#know-what-to-expect) is listed below. A program that uses something unsupported does not compile: dartc reports where it is.
+Some unsupported features are rejected at compile time; some library operations compile but throw when called. See the [release checks and limits](#know-what-to-expect).
 
 ## Get started
 
@@ -31,7 +31,7 @@ Most of the language and of the core libraries work; [what does not](#know-what-
 
 Download the compiler for your machine from [Releases](https://github.com/medz/dartc/releases/latest).
 
-1. Extract `dartc-<target>.tar.xz`; it holds one file, `dartc`.
+1. Extract the archive for your host (for example, `dartc-macos_arm64.tar.xz`); it holds one file, `dartc`.
 2. Move `dartc` to a directory on your `PATH`.
 3. Check the installation:
 
@@ -225,12 +225,12 @@ Cross-compilation does not require a matching host. Running or loading the resul
 
 dartc follows the Dart language specification and the documented behavior of the core libraries. Where they define what happens, programs are checked against the official Dart SDK. The [benchmarks](bench/README.md) give time, memory use and executable size for specific programs.
 
-These observations come from the published 0.6.0 compiler.
+These checks used the [published 0.6.0 compiler](https://github.com/medz/dartc/releases/tag/v0.6.0), not a build from the current checkout.
 
-- On macOS ARM64, a C caller linked a Dart static library whose `Isolate.run` worker counted both letters in `αβ` with `RegExp(r'\p{Script=Greek}', unicode: true)`. In Unicode mode, `\P{…}` matches the complement of a property and an unknown property name raises `FormatException`. `Isolate.spawnUri` is unsupported even for the current program’s own URI. [C caller](https://github.com/medz/dartc/issues/222) · [Regular expression cases](https://github.com/medz/dartc/blob/v0.6.0/test/programs/library/regular_expressions_know_properties.dart)
-- In a Linux x64 executable, collection cleared unreachable `WeakReference` targets and released the `Expando`’s references to values whose keys were unreachable. The `Finalizer` callback ran on a later event turn. `NativeFinalizer` called C during collection and at isolate shutdown for a remaining attachment. Detached entries were skipped. [Weak references and finalizers](https://github.com/medz/dartc/blob/v0.6.0/test/driver/finalizers.dart)
-- Linux x64 executables used `Never` variables, SIMD values and `external` declarations. Accessing an `external` getter without an implementation raised `NoSuchMethodError`. Deferred imports became available after `loadLibrary()` within the same linked image. [External variables](https://github.com/medz/dartc/blob/v0.6.0/test/programs/syntax/external_variables.dart) · [Deferred imports](https://github.com/medz/dartc/blob/v0.6.0/src/sdk/native/core/deferred.dart)
-- On Linux x64, programs launched a subprocess, received a signal, round-tripped gzip and zlib data, and watched filesystem changes. Stack traces can show Dart function names and source lines. Standard-library frames refer to dartc’s library sources. [I/O cases](https://github.com/medz/dartc/blob/v0.6.0/test/driver/io_test.dart) · [Release limits](https://github.com/medz/dartc/blob/v0.6.0/LIMITS.md)
+- **Isolates and Unicode.** On macOS ARM64, a C caller linked a Dart static library that used `Isolate.run` and `RegExp(r'\p{Script=Greek}', unicode: true)`. The host read the count from an output parameter as soon as its call returned: `2` for `αβ`, `0` for `AB`. Unicode-mode `\P{…}` matches a property's complement; an unknown property name raises `FormatException`. `Isolate.spawnUri` is unsupported. Even using the running program’s own URI with default options completed with `IsolateSpawnException`. [C caller and reproduction](https://github.com/medz/dartc/issues/222#issuecomment-7519936781) · [Unicode cases](https://github.com/medz/dartc/blob/v0.6.0/test/programs/library/regular_expressions_know_properties.dart)
+- **Weak references and finalizers.** On macOS ARM64 and Linux x64, a Dart executable cleared unreachable `WeakReference` targets and released `Expando` values whose keys were unreachable. The `Finalizer` callback ran on a later event turn. Neither clearing a weak reference nor calling a Dart finalizer is guaranteed. The `NativeFinalizer` fixture observed C callbacks during collection and for a remaining attachment at normal isolate-group shutdown, but none for the detached token. [Release fixture](https://github.com/medz/dartc/blob/v0.6.0/test/driver/finalizers.dart) · [Weak-reference contract](https://github.com/medz/dartc/blob/v0.6.0/src/sdk/std/lib/core/weak.dart#L71-L76) · [Dart callback contract](https://github.com/medz/dartc/blob/v0.6.0/src/sdk/std/lib/core/weak.dart#L193-L215) · [Native callback contract](https://github.com/medz/dartc/blob/v0.6.0/src/sdk/std/lib/ffi/native_finalizer.dart#L239-L254)
+- **Language and libraries.** Executables on macOS ARM64 and Linux x64 used `Never` variables and SIMD operations. An `external` variable declaration compiled; reading a getter with no implementation threw `NoSuchMethodError`. Deferred code shipped in the same image: access through an unloaded prefix failed even after calling `loadLibrary()`, then succeeded after awaiting its future. [External variables](https://github.com/medz/dartc/blob/v0.6.0/test/programs/syntax/external_variables.dart) · [Deferred prefix before and after `await`](https://github.com/medz/dartc/blob/v0.6.0/test/programs/program/deferred_imports/main.dart#L79-L89)
+- **I/O and traces.** Executables on macOS ARM64 and Linux x64 launched a subprocess, received a signal, round-tripped gzip and zlib data, and reported file changes. Stack traces can show Dart function names and source lines; standard-library frames refer to dartc's library sources. [I/O cases](https://github.com/medz/dartc/blob/v0.6.0/test/driver/io_test.dart) · [0.6.0 limits](https://github.com/medz/dartc/blob/v0.6.0/LIMITS.md)
 
 JavaScript interop and `dart:mirrors` are out of scope.
 
