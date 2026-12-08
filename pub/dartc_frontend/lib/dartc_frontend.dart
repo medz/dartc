@@ -10,9 +10,7 @@ import 'package:dartc_ir/ssa.dart' hide FunctionBody;
 part 'src/builder.dart';
 part 'src/bindings.dart';
 
-/// The functions of a library that this front end builds, in the order of
-/// their declarations, and the C names of those exported as C functions whose
-/// parameters and result are `Int64`.
+/// The compiled Dart bodies and the C interfaces of their exports.
 typedef LibraryMir = ({
   List<MirFunction> functions,
   Map<Declaration, String> exports,

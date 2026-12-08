@@ -8,7 +8,7 @@ import 'package:dartc_driver/dartc_driver.dart';
 /// Times generation from resolved Dart to an object or signed executable.
 Future<void> main(List<String> arguments) async {
   final object = arguments.first == '--object';
-  final [input, mode, output] = object ? arguments.sublist(1) : arguments;
+  final [input, mode, output] = object ? arguments.sublist(2) : arguments;
   final files = readSdkFiles(
     std: Directory('src/sdk/std'),
     native: Directory('src/sdk/native'),
@@ -57,5 +57,22 @@ Future<void> main(List<String> arguments) async {
     }),
   );
   stdin.readLineSync();
+  if (object) _checkObject(File(arguments[1]), bytes);
   File(output).writeAsBytesSync(bytes);
+}
+
+/// Check the complete CLI artifact after the parent finishes sampling RSS.
+void _checkObject(File reference, List<int> bytes) {
+  final expected = reference.readAsBytesSync();
+  if (expected.length != bytes.length) {
+    throw StateError(
+      'pub/ produced ${bytes.length} B, expected ${expected.length} B '
+      'from ${reference.path}.',
+    );
+  }
+  for (var i = 0; i < bytes.length; i++) {
+    if (bytes[i] != expected[i]) {
+      throw StateError('pub/ differs from ${reference.path} at byte $i.');
+    }
+  }
 }

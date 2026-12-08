@@ -31,7 +31,7 @@ For `integer_calls`, the `pub/` phase starts with the program and SDK ASTs resol
 
 ## Reproduce on Apple Silicon
 
-Run from the workspace root with Dart SDK 3.14. To repeat a build without MIR optimization, add `--no-simplify-mir` to the object and archive commands.
+Run from the workspace root with Dart SDK 3.14. The phase probe checks every byte against the supplied CLI object before returning a sample. For example, it rejects the 928 B of owned code in the mixed 117,152 B `integer_catches` object. To repeat a build without MIR optimization, add `--no-simplify-mir` to the object and archive commands and change the probe mode to `off`.
 
 ```sh
 dart pub get
@@ -52,7 +52,6 @@ for library in "$out/integer_calls.o" "$out/integer_calls.a" "$out/control.o"; d
   "$out/loop" eight
 done
 dart compile exe bench/compiler/linked_step.dart -o "$out/phase"
-PYTHONPATH=bench/compiler python3 -c 'from phase import sample_phase; print(sample_phase(["build/integer-bindings/phase", "--object", "test/driver/integer_calls.dart", "on", "build/integer-bindings/phase.o"]))'
-cmp "$out/phase.o" "$out/integer_calls.o"
+PYTHONPATH=bench/compiler python3 -c 'from phase import sample_phase; print(sample_phase(["build/integer-bindings/phase", "--object", "build/integer-bindings/integer_calls.o", "test/driver/integer_calls.dart", "on", "build/integer-bindings/phase.o"]))'
 dart test test/driver/integer_calls_test.dart test/driver/isolate_bindings_test.dart test/driver/integer_object_contract_test.dart test/driver/integer_initializer_test.dart
 ```
