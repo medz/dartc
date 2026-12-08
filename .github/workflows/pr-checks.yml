@@ -1,0 +1,51 @@
+name: Pull request checks
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  code-rules:
+    name: Dart code rules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out the proposed commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify the PR head and check the proposed diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          actual=$(git rev-parse HEAD)
+          printf 'Base %s\nExpected head %s\nChecked out %s\n' "$BASE_SHA" "$HEAD_SHA" "$actual"
+          test "$actual" = "$HEAD_SHA"
+          git diff --check "$BASE_SHA...$actual"
+
+      - name: Set up Dart
+        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1
+        with:
+          sdk: '3.14.0'
+
+      - name: Prepare the analyzer
+        run: |
+          uname -srm
+          dart --version
+          dart pub get
+          dart run patchwork apply analyzer
+
+      - name: Run the code rules
+        run: |
+          report="$RUNNER_TEMP/code-rules.jsonl"
+          dart test test/code_rules_test.dart --reporter expanded --file-reporter "json:$report"
+          # The test reporter labels skipped cases as successes. The suite has five rules.
+          jq -es '
+            [.[] | select(.type == "testDone" and .hidden == false)] as $cases
+            | ($cases | length >= 5) and all($cases[]; .result == "success" and .skipped == false)
+          ' "$report"
