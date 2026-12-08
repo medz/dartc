@@ -67,11 +67,21 @@ int sweptBytes(int block) {
   return load64(block + freeBytesOffset);
 }
 
-/// Keeps a shared [block] where nothing was kept for more cells, or gives back
-/// one of another size.
+/// Keeps [block], where nothing was kept, for more cells until the next
+/// collection, unless it is larger than [largestReused] or there is no more
+/// room for it. Under stress none waits, so that what uses a freed block
+/// faults.
 void dropBlock(int block) {
   final bytes = load64(block + blockBytesOffset);
-  if (bytes != sharedBlock) return unmapBlock(block, bytes);
-  store64(block + nextBlockOffset, load64(heap + emptyOffset));
-  store64(heap + emptyOffset, block);
+  var list = emptyOffset;
+  if (bytes != sharedBlock) {
+    final room = load64(heap + roomOffset) - bytes;
+    if (bytes > largestReused || room < 0 || collectsAlways()) {
+      return unmapBlock(block, bytes);
+    }
+    store64(heap + roomOffset, room);
+    list = largeOffset;
+  }
+  store64(block + nextBlockOffset, load64(heap + list));
+  store64(heap + list, block);
 }

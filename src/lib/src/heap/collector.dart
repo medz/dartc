@@ -44,7 +44,7 @@ const _bits = 112, _next = 568, _word = 1024;
 const _ready = 1480, _given = 1936;
 const _majorKept = 2408, _forceMajor = 2416, _wordEnd = 2432;
 const _unused = 2888, _unusedEnd = 3344, _saves = 3800;
-const _stateBytes = 3928;
+const _stateBytes = 3944;
 
 const _stressBlock = 16384;
 const _smallestLimit = 4194304;
@@ -188,7 +188,7 @@ bool _addBlock(int size, int cell) {
     final one = cell + marksOffset + 16;
     bytes = one > _stressBlock ? one : _stressBlock;
   }
-  final block = bytes == sharedBlock ? _reused() : mapBlock(bytes);
+  final block = bytes == sharedBlock ? _reused() : _reusedLarge(bytes);
   if (block == 0) return false;
   final cells = cellsStart(bytes, cell);
   final count = divide(bytes - cells, cell);
@@ -221,13 +221,52 @@ int _reused() {
   return block;
 }
 
+/// A zeroed block of [bytes] bytes from those of large objects that nothing
+/// kept, if one maps as many pages, or a new one.
+///
+/// It saves the system calls that map and give back memory for each one.
+// ponytail: a linear search, of the large blocks that one collection freed.
+int _reusedLarge(int bytes) {
+  if (bytes > largestReused) return mapBlock(bytes);
+  var link = heap + largeOffset;
+  while (load64(link) != 0) {
+    final block = load64(link);
+    final kept = load64(block + blockBytesOffset);
+    if (mapsAlike(kept, bytes)) {
+      store64(link, load64(block + nextBlockOffset));
+      store64(heap + roomOffset, load64(heap + roomOffset) + kept);
+      zeroMemory(block + reciprocalOffset, bytes - reciprocalOffset);
+      return block;
+    }
+    link = block + nextBlockOffset;
+  }
+  return mapBlock(bytes);
+}
+
 /// Gives back the blocks where nothing was kept that no size needed since.
 void _releaseEmpty() {
-  var block = load64(heap + emptyOffset);
-  store64(heap + emptyOffset, 0);
+  _release(emptyOffset);
+  _release(largeOffset);
+  // Blocks take more than the bytes of their objects, which the limit counts.
+  store64(heap + roomOffset, load64(heap + _limit) * 2);
+}
+
+/// Whether blocks wait to be reused, which [releaseWaiting] gives back.
+bool get hasWaiting =>
+    heap != 0 && load64(heap + emptyOffset) | load64(heap + largeOffset) != 0;
+
+/// Gives back the blocks that wait to be reused, when the isolate is idle.
+void releaseWaiting() {
+  if (heap != 0) _releaseEmpty();
+}
+
+/// Gives back the blocks of the list at [list] in the state.
+void _release(int list) {
+  var block = load64(heap + list);
+  store64(heap + list, 0);
   while (block != 0) {
     final next = load64(block + nextBlockOffset);
-    unmapBlock(block, sharedBlock);
+    unmapBlock(block, load64(block + blockBytesOffset));
     block = next;
   }
 }
@@ -236,7 +275,9 @@ void _releaseEmpty() {
 /// kept if the memory for them is needed.
 bool _grow(int size, int cell) {
   if (_addBlock(size, cell)) return true;
-  if (load64(heap + emptyOffset) == 0) return false;
+  if (load64(heap + emptyOffset) | load64(heap + largeOffset) == 0) {
+    return false;
+  }
   _releaseEmpty();
   return _addBlock(size, cell);
 }
@@ -491,7 +532,7 @@ void _scanMarked() {
 /// those with free cells on the lists of their sizes. Returns the bytes kept.
 int _sweep() {
   fillWords(heap + _bits, _given - _bits, 0);
-  fillWords(heap + _wordEnd, _stateBytes - _wordEnd, 0);
+  fillWords(heap + _wordEnd, largeOffset - _wordEnd, 0);
   fillWords(heap + _given, drainingOffset - _given, 0);
   var link = heap + blocksOffset, kept = 0;
   while (load64(link) != 0) {

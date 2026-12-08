@@ -5,6 +5,10 @@ import 'machine.dart';
 
 const sharedBlock = 262144;
 
+/// The largest block of a large object that waits to be reused. Larger ones
+/// are given back, as new memory from the system needs no zeroing.
+const largestReused = 1024 * 1024;
+
 // A block: the next in its list, the size of its cells, its own size, what
 // multiplies the distance of a cell from the first to give its index, how
 // many cells it has and the bytes of those that were free when it was swept.
@@ -60,5 +64,8 @@ int mapBlock(int bytes) {
 
 /// Gives back [block] of [bytes] bytes.
 void unmapBlock(int block, int bytes) => unmapMemory(block, _mapped(bytes));
+
+/// Whether blocks of [bytes] and of [other] bytes map as many pages.
+bool mapsAlike(int bytes, int other) => _mapped(bytes) == _mapped(other);
 
 int _mapped(int bytes) => (bytes + _page - 1) & -_page;

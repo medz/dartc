@@ -1,4 +1,5 @@
 // What is done after `main`.
+import 'dart:_heap/collector.dart' show hasWaiting, releaseWaiting;
 import 'dart:_heap/objects.dart' show pause, steadyTime;
 import 'dart:_internal' show EventOrder, EventSource;
 
@@ -45,6 +46,8 @@ void _runEventLoop() {
           : _runOutside() || _EventTimer._runNext() || _waitOutside()) {}
       break;
     } catch (error, trace) {
+      // What threw ran, so the isolate was not idle.
+      _idleSince = 0;
       _handleEventError(error, trace);
     }
   }
@@ -79,6 +82,7 @@ bool _runOutside() {
     ) {
       if (!_outside[i].runOne()) break;
       isAny = true;
+      _idleSince = 0;
       _runImmediate();
     }
   }
@@ -107,9 +111,26 @@ bool _waitOutside() {
   return true;
 }
 
+/// When the isolate began to wait with nothing to do, in nanoseconds, or 0.
+var _idleSince = 0;
+
+/// How long the isolate waits with nothing to do before it gives back the
+/// memory blocks that wait to be reused, in microseconds.
+const _idleRelease = 1000000;
+
 /// Waits for something to happen, for [microseconds] at most unless that is
 /// negative.
 void _wait(int microseconds) {
+  if (hasWaiting) {
+    final now = steadyTime();
+    if (_idleSince == 0) _idleSince = now;
+    final left = _idleRelease - (now - _idleSince) ~/ 1000;
+    if (left <= 0) {
+      releaseWaiting();
+    } else if (microseconds < 0 || microseconds > left) {
+      microseconds = left;
+    }
+  }
   // Only one can be waited for, and others are asked again soon.
   const soon = 2000;
   if (_outside.isEmpty) return pause(microseconds);
@@ -251,6 +272,7 @@ class _EventTimer implements Timer {
       pending.add(immediate);
     }
     var i = 0;
+    _idleSince = 0;
     try {
       for (; i < pending.length; i++) {
         pending[i]._run();
