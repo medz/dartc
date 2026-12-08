@@ -251,6 +251,15 @@ void _releaseEmpty() {
   store64(heap + roomOffset, load64(heap + _limit) * 2);
 }
 
+/// Whether blocks wait to be reused, which [releaseWaiting] gives back.
+bool get hasWaiting =>
+    heap != 0 && load64(heap + emptyOffset) | load64(heap + largeOffset) != 0;
+
+/// Gives back the blocks that wait to be reused, when the isolate is idle.
+void releaseWaiting() {
+  if (heap != 0) _releaseEmpty();
+}
+
 /// Gives back the blocks of the list at [list] in the state.
 void _release(int list) {
   var block = load64(heap + list);
