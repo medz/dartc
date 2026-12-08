@@ -11,7 +11,6 @@ Builds a program and what the build hooks of its packages make, as
 
   -o, --output <path>    where the bundle goes; build/cli/<os>_<arch>/ by default
   -t, --target <path>    the entry point; the only Dart file in bin/ by default
-  -p, --packages <path>  the package config; found from the entry point by default
   --target-os <os>       macos or linux; this machine's by default
   --target-arch <arch>   arm64 or x64; this machine's by default
   --root-package <name>  the package whose hooks run, with its dependencies
@@ -31,7 +30,7 @@ final class BuildOptions(
   String? host,
 ) {
   late final String entry, output, os, architecture;
-  String? packages, rootPackage;
+  String? rootPackage;
   bool checksAssertions = false;
 
   this {
@@ -39,9 +38,14 @@ final class BuildOptions(
     final rest = arguments.iterator;
     while (rest.moveNext()) {
       final argument = rest.current;
-      final name = argument.split('=').first;
+      // A short option can have its value right after it, as in `-obuild`.
+      final isJoined = RegExp(r'^-[ot][^=]').hasMatch(argument);
+      final name = isJoined
+          ? argument.substring(0, 2)
+          : argument.split('=').first;
       // What follows the name of an option, in the same argument or the next.
       String value() {
+        if (isJoined) return argument.substring(2);
         if (argument.length > name.length) {
           return argument.substring(name.length + 1);
         }
@@ -54,15 +58,13 @@ final class BuildOptions(
           output = value();
         case '-t' || '--target':
           entry = value();
-        case '-p' || '--packages':
-          packages = value();
         case '--target-os':
           os = value();
         case '--target-arch':
           architecture = value();
         case '--root-package':
           rootPackage = value();
-        case '--enable-asserts':
+        case '--enable-asserts' when argument == name:
           checksAssertions = true;
         default:
           throw BuildRefusal('Unexpected argument: $argument\n$buildUsage', 64);

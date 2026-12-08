@@ -226,13 +226,14 @@ The hooks are Dart programs. To run them, the `dart` command of the Dart SDK mus
 | --- | --- |
 | `-t, --target <path>` | Set the entry point. Defaults to the only Dart file in `bin/`. |
 | `-o, --output <path>` | Set the output folder. Defaults to `build/cli/<os>_<arch>/`. |
-| `-p, --packages <path>` | Set the package config. Defaults to the one found from the entry point. |
 | `--target-os <os>` | Select `macos` or `linux`. Defaults to the host. |
 | `--target-arch <arch>` | Select `arm64` or `x64`. Defaults to the host. |
 | `--root-package <name>` | Set the package whose hooks run, with its dependencies. |
 | `--enable-asserts` | Check assertions. |
 
-Code assets with static linking are not supported yet. On macOS, dartc does not change the install names of the bundled libraries.
+On macOS, dartc changes the install name of each bundled library to `@loader_path/<file>` and signs the library again. Thus the bundled libraries find each other in the `lib` folder. This step needs the Xcode command line tools.
+
+Code assets with static linking are not supported yet. dartc finds the package config from the entry point. It does not have the `--packages` option of `dart build cli`.
 
 ## Supported platforms
 

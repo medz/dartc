@@ -78,7 +78,7 @@ DynamicLibrary _executableLibrary() => _load(null);
 @patch
 DynamicLibrary _codeAsset(String assetId) =>
     _assetLibrary(assetId) ??
-    (throw ArgumentError("No asset with id '$assetId' found."));
+    (throw ArgumentError("No asset with id '$assetId' found. $_available"));
 
 /// Whether the program was built with `--native-assets`. Programs without it
 /// resolve `@Native` functions as before and leave out what finds assets.
@@ -87,6 +87,12 @@ const _hasNativeAssets = bool.hasEnvironment('dart.dartc.native-assets');
 /// Where `--native-assets` puts each asset: lines of id, kind and path, which
 /// tabs part.
 const _nativeAssets = String.fromEnvironment('dart.dartc.native-assets');
+
+/// The assets there are, as the official runtime tells them in errors.
+String get _available => _nativeAssets.isEmpty
+    ? 'No available native assets.'
+    : 'Available native assets: '
+          '${[for (final line in _nativeAssets.split('\n')) line.split('\t').first].join(', ')}.';
 
 /// The library that `--native-assets` names for [id], if it names one.
 DynamicLibrary? _assetLibrary(String id) {
@@ -178,13 +184,23 @@ final class DynamicLibrary {
 /// The address of [symbol] in [asset], or anywhere in the process if
 /// `--native-assets` does not name [asset].
 int _resolveAsset(String symbol, String asset) {
-  final library = _assetLibrary(asset);
-  if (library == null) return _resolveNative(symbol, asset);
-  final found = _withText(symbol, (name) => _dlsym(library._pointer, name));
+  Never fail(String why) => throw ArgumentError(
+    "Couldn't resolve native function '$symbol' in '$asset' : $why.\n",
+  );
+  final DynamicLibrary? library;
+  try {
+    library = _assetLibrary(asset);
+  } on ArgumentError catch (error) {
+    fail('${error.message}');
+  }
+  final lookIn = library ?? DynamicLibrary._(_anyLibrary);
+  final found = _withText(symbol, (name) => _dlsym(lookIn._pointer, name));
   if (found._address != 0) return found._address;
-  throw ArgumentError(
-    "Couldn't resolve native function '$symbol' in '$asset' : "
-    "Failed to lookup symbol '$symbol': ${_textAt(_dlerror())}.",
+  final error = _textAt(_dlerror());
+  if (library != null) fail("Failed to lookup symbol '$symbol': $error");
+  fail(
+    "No asset with id '$asset' found. $_available "
+    'Attempted to fallback to process lookup. $error',
   );
 }
 
@@ -197,6 +213,6 @@ int _resolveNative(String symbol, String asset) {
   throw ArgumentError(
     "Couldn't resolve native function '$symbol' in '$asset' : "
     "No asset with id '$asset' found. No available native assets. "
-    "Attempted to fallback to process lookup. ${_textAt(_dlerror())}.",
+    "Attempted to fallback to process lookup. ${_textAt(_dlerror())}.\n",
   );
 }

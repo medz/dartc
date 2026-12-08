@@ -7,6 +7,7 @@ import 'package:logging/logging.dart';
 import 'package:package_config/package_config.dart';
 
 import 'build_options.dart';
+import 'macos_names.dart';
 
 /// Builds the program that [arguments] tell, with the code assets that the
 /// build hooks of its packages make, as `dart build cli` does. [compile] runs
@@ -49,6 +50,9 @@ final class _Build(
   late final _bin = _bundle.resolve('bin/'), _lib = _bundle.resolve('lib/');
 
   Future<int> run() async {
+    if (!File.fromUri(_entry).existsSync()) {
+      throw BuildRefusal('Error: ${_entry.toFilePath()}: file not found.');
+    }
     final out = _bundle.resolve('..');
     if (File.fromUri(out.resolve('pubspec.yaml')).existsSync()) {
       throw BuildRefusal(
@@ -101,14 +105,15 @@ final class _Build(
 
   /// What runs the hooks of the packages the entry point depends on.
   Future<NativeAssetsBuildRunner> _runner() async {
-    final packages = _options.packages;
-    final configUri = packages != null
-        ? File(packages).absolute.uri
-        : _findUp(_entry, '.dart_tool/package_config.json') ??
-              (throw BuildRefusal(
-                'Error: Could not find a package config mapping. '
-                'Run `dart pub get`.',
-              ));
+    // As `dart build` does, a package config counts with its package graph.
+    final configUri =
+        _findUp(
+          _entry,
+          '.dart_tool/package_graph.json',
+        )?.resolve('package_config.json') ??
+        (throw BuildRefusal(
+          'Error: Could not find a package config mapping. Run `dart pub get`.',
+        ));
     final config = await loadPackageConfigUri(configUri);
     final rootName =
         _options.rootPackage ??
@@ -190,12 +195,13 @@ final class _Build(
   Future<String> _bundleAssets(List<CodeAsset> assets) async {
     final target = Target.fromString(_options.target);
     final mapped = <KernelAsset>[];
+    final copied = <File>[];
     for (final asset in assets) {
       final path = switch (asset.linkMode) {
         DynamicLoadingSystem(:final uri) => KernelAssetSystemPath(uri),
         LookupInExecutable() => KernelAssetInExecutable(),
         LookupInProcess() => KernelAssetInProcess(),
-        DynamicLoadingBundled() => await _copy(asset.file!),
+        DynamicLoadingBundled() => _copy(asset.file!, copied),
         final mode => throw BuildRefusal(
           'Unsupported NativeCodeAsset linkMode ${mode.runtimeType} in '
           'asset ${asset.id}',
@@ -203,12 +209,13 @@ final class _Build(
       };
       mapped.add(KernelAsset(id: asset.id, target: target, path: path));
     }
+    if (target.os == OS.macOS && copied.isNotEmpty) await relinkDylibs(copied);
     return KernelAssets(mapped).toNativeAssetsFile();
   }
 
-  Future<KernelAssetPath> _copy(Uri file) async {
+  KernelAssetPath _copy(Uri file, List<File> copied) {
     final name = file.pathSegments.last;
-    await File.fromUri(file).copy(_lib.resolve(name).toFilePath());
+    copied.add(File.fromUri(file).copySync(_lib.resolve(name).toFilePath()));
     return KernelAssetRelativePath(Uri.file('../lib/$name'));
   }
 

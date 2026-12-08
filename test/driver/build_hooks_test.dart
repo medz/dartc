@@ -11,9 +11,9 @@ import 'package:test/test.dart';
 import '../support/compiler.dart';
 import '../support/hosts.dart';
 
-/// A package whose build hook gives a library it bundles and one of the
-/// system.
-Map<String, String> _greet(String library) => {
+/// A package whose build hook gives two libraries it bundles, the first of
+/// which links to the second, and libraries of the system.
+Map<String, String> _greet(String library, String base) => {
   'greet/pubspec.yaml': '''
 name: greet
 environment:
@@ -30,6 +30,12 @@ external int add(int a, int b);
 
 @Native<Int32 Function()>(assetId: 'package:greet/system', symbol: 'getpid')
 external int systemPid();
+
+@Native<Void Function()>(assetId: 'package:greet/broken', symbol: 'add')
+external void broken();
+
+@Native<Void Function()>(assetId: 'package:greet/none', symbol: 'dartc_none')
+external void none();
 ''',
   'greet/hook/build.dart':
       '''
@@ -49,9 +55,24 @@ void main(List<String> arguments) => build(arguments, (input, output) async {
       package: 'greet',
       name: 'system',
       linkMode: DynamicLoadingSystem(Uri.file('libSystem.B.dylib')),
+    ))
+    ..add(CodeAsset(
+      package: 'greet',
+      name: 'broken',
+      linkMode: DynamicLoadingSystem(Uri.file('libdartc_none.dylib')),
+    ))
+    ..add(CodeAsset(
+      package: 'greet',
+      name: 'base',
+      linkMode: DynamicLoadingBundled(),
+      file: Uri.file('$base'),
     ));
 });
 ''',
+};
+
+/// A program that uses the package of [_greet].
+const _app = {
   'app/pubspec.yaml': '''
 name: app
 environment:
@@ -71,10 +92,16 @@ void main() {
   print(systemPid() == pid);
   final greet = DynamicLibrary.codeAsset('package:greet/greet.dart');
   print(greet.providesSymbol('add'));
-  try {
-    DynamicLibrary.codeAsset('package:greet/none');
-  } on ArgumentError catch (error) {
-    print(error.message);
+  for (final fails in [
+    () => DynamicLibrary.codeAsset('package:greet/none'),
+    broken,
+    none,
+  ]) {
+    try {
+      fails();
+    } on ArgumentError catch (error) {
+      print(error.message);
+    }
   }
 }
 ''',
@@ -97,9 +124,21 @@ void main() {
   final host = Host.local!;
 
   test('build cli bundles what build hooks make', () async {
-    final library = '${writeSources(const {}).path}/libgreet.dylib';
-    host.buildLibrary('int add(int a, int b) { return a + b; }', library);
-    final directory = writeSources(_greet(library));
+    final libraries = writeSources(const {
+      'base.c': 'int base(void) { return 40; }',
+      'greet.c': 'int base(void); int add(int a, int b) { return a + b + base() - 40; }',
+    }).path;
+    for (final arguments in [
+      ['-shared', '-o', 'libbase.dylib', 'base.c'],
+      ['-shared', '-o', 'libgreet.dylib', 'greet.c', '-L.', '-lbase'],
+    ]) {
+      final compiled = host.compileC(arguments, libraries);
+      expect(compiled.exitCode, 0, reason: '${compiled.stderr}');
+    }
+    final directory = writeSources({
+      ..._greet('$libraries/libgreet.dylib', '$libraries/libbase.dylib'),
+      ..._app,
+    });
     final app = '${directory.path}/app';
     final got = await Process.run('$hostSdk/bin/dart', [
       'pub',
@@ -123,17 +162,40 @@ void main() {
       isTrue,
     );
 
-    // The bundle finds its libraries wherever it is.
+    // The bundle finds its libraries wherever it is, also where they were
+    // built is gone.
+    for (final name in ['libgreet.dylib', 'libbase.dylib']) {
+      File('$libraries/$name').deleteSync();
+    }
     final moved = Directory('${directory.path}/out/bundle')
         .renameSync('${directory.path}/moved');
     final run = await host.run('${moved.path}/bin/app');
     expect(run.errors, isEmpty);
-    expect(run.output, '''
-42
-true
-true
-No asset with id 'package:greet/none' found.
-''');
+    const assets =
+        'Available native assets: package:greet/greet.dart, '
+        'package:greet/system, package:greet/broken, package:greet/base.';
+    final lines = run.output.split('\n');
+    expect(lines.take(4), [
+      '42',
+      'true',
+      'true',
+      "No asset with id 'package:greet/none' found. $assets",
+    ]);
+    // What follows comes from the system's loader.
+    expect(
+      lines[4],
+      startsWith(
+        "Couldn't resolve native function 'add' in 'package:greet/broken' : "
+        "Failed to load dynamic library 'libdartc_none.dylib': ",
+      ),
+    );
+    expect(
+      lines[6],
+      "Couldn't resolve native function 'dartc_none' in 'package:greet/none' : "
+      "No asset with id 'package:greet/none' found. $assets "
+      'Attempted to fallback to process lookup. '
+      'dlsym(RTLD_DEFAULT, dartc_none): symbol not found.',
+    );
   });
 
   test('build cli builds programs without hooks', () async {
@@ -147,11 +209,23 @@ No asset with id 'package:greet/none' found.
       '--offline',
     ], workingDirectory: directory.path);
     expect(got.exitCode, 0, reason: '${got.stderr}');
+    // A missing entry point leaves the output as it is.
+    final kept = File('${directory.path}/out/kept')
+      ..createSync(recursive: true);
+    final missing = await _command([
+      'build',
+      'cli',
+      '--target=${directory.path}/bin/none.dart',
+      '-o${directory.path}/out',
+    ]);
+    expect((missing.code, kept.existsSync()), (255, true));
+    expect(missing.errors, endsWith('none.dart: file not found.\n'));
+
     final built = await _command([
       'build',
       'cli',
       '--target=${directory.path}/bin/plain.dart',
-      '--output=${directory.path}/out',
+      '-o${directory.path}/out',
     ]);
     expect((built.code, built.errors), (0, ''));
     final run = await host.run('${directory.path}/out/bundle/bin/plain');
