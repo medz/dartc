@@ -46,6 +46,8 @@ void _runEventLoop() {
           : _runOutside() || _EventTimer._runNext() || _waitOutside()) {}
       break;
     } catch (error, trace) {
+      // What threw ran, so the isolate was not idle.
+      _idleSince = 0;
       _handleEventError(error, trace);
     }
   }
