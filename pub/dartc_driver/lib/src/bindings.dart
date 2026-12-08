@@ -1,5 +1,9 @@
 part of '../dartc_driver.dart';
 
+// A reentrant getter may use up to a quarter of Darwin ARM64's minimum
+// 16 KiB pthread stack. This bounds its own use, not the caller's live stack.
+const _initializerStackBytes = 4096;
+
 extension _BindingPlan on ObjectPlan {
   /// Only nonthrowing integer operations may run before a binding is committed.
   void _checkInitializers(LibraryMir mir, TopLevelFunctionElement? entry) {
@@ -71,15 +75,37 @@ extension _BindingPlan on ObjectPlan {
     BindingInitializer init,
     Iterable<Declaration>? roots,
   ) {
-    if (!initializerReturns(
+    final proof = checkInitializer(
       getter,
       _functions,
       _references([getter]),
       roots == null ? null : _writesBefore(roots, getter),
-    )) {
-      _refuse(init, 'unproven recursion in initializer of ${init.name}');
+      stackBytes: _initializerStackBytes,
+      frameBytes: _frameBound,
+    );
+    if (proof != .returns) {
+      final limit = proof == .exceedsStack
+          ? ' within $_initializerStackBytes bytes of native stack'
+          : '';
+      _refuse(init, 'unproven recursion in initializer of ${init.name}$limit');
     }
   }
+
+  /// Count native values in both possible bodies, including inlined leaves,
+  /// binding addresses and selects. Binding offsets do not change that count.
+  int _frameBound(Declaration id) => _initializerFrames.putIfAbsent(id, () {
+    int frame(MirFunction body) => integerFrameBound(
+      body
+          .lower(bindings: {for (final word in body.bindingWords) word: 0})
+          .valueLimit,
+    );
+    final body = _functions[id]!;
+    final plain = frame(body);
+    final optimized = frame(
+      _initializerLeaves.inline(body, maxValues: _maxMirValues).optimize(),
+    );
+    return plain > optimized ? plain : optimized;
+  });
 
   /// An unknown caller may already have written any word before the first read.
   Set<BindingWord>? _writesBefore(

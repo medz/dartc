@@ -62,6 +62,30 @@ native calls are not executed. A single `tool/build.dart` run per revision took
 52.7 → 53.4 s and produced 15,678,774 → 15,695,190 B (+16,416 B). The time
 difference alone is not evidence of a self-build speed change.
 
+### Stack-bounded initializer proof
+
+Compared with `01a6f4c2`, the earlier declarator in `int a = (value = 7) + 1,
+b = value;` now binds the read. Its pure object is 856 B and its C caller gets
+15. The 30-level sign-partition helper with three reentries is 3,104 B in both
+MIR modes; a C caller gets 10 on a minimum-size macOS pthread. With a limit of
+`1 << 30` the compiler instead refuses at the initializer. The former compiler
+also accepted the billion-deep non-tail counter; its object was not run.
+
+A smaller matched control uses nine sign helpers (`f8(n - 256)`) and the same
+three reentries. Four interleaved A/B/A rounds measured resolved ASTs through
+completed object bytes. The CLI and phase objects match, and both revisions'
+1,608 B objects and linked C callers are byte-identical and return 10.
+
+| MIR | Baseline / repeat | Stack-bounded | Phase peak RSS, before → after | Growth over entry |
+| --- | ---: | ---: | ---: | ---: |
+| On | 30.00 / 29.97 ms | 1.10 ms | 175.62 → 173.97 MiB | 6.56 → 0.09 MiB |
+| Off | 30.19 / 29.81 ms | 1.28 ms | 176.72 → 173.04 MiB | 4.09 → 0.09 MiB |
+
+`integer_calls` still produces the same 1,200 / 1,248 B objects, 50,408 B
+linked callers and output in the two modes. `tool/build.dart` took 53.4 →
+57.9 s and produced 15,695,190 B in both revisions. The single builds are
+size observations, not a self-build speed comparison.
+
 ## Reproduce on Apple Silicon
 
 Run from the workspace root with Dart SDK 3.14. The phase probe checks every byte against the supplied CLI object before returning a sample. For example, it rejects the 928 B of owned code in the mixed 117,152 B `integer_catches` object. To repeat a build without MIR optimization, add `--no-simplify-mir` to the object and archive commands and change the probe mode to `off`.

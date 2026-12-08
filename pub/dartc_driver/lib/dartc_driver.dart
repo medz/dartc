@@ -62,6 +62,8 @@ final class ObjectPlan(
   final _rejectedInitializers = <Declaration, (BindingInitializer, String)>{};
   final _recursiveInitializers = <Declaration, BindingInitializer>{};
 
+  final _initializerFrames = <Declaration, int>{};
+  late final _initializerLeaves = LeafInliner(_functions);
   late final AssignedBindings _assigned;
   final _boundReaders = <Declaration, Declaration>{};
 

@@ -203,18 +203,25 @@ rules](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6
 
 At a read reached only after assignment, the frontend selects the value word
 instead of the initializing getter. This includes assignments on every normal
-return of a synchronous direct call. Mixed callers pass their resolved read
+return of a synchronous direct call and preceding declarators in a
+[non-late declaration list](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3b/specification/dartLangSpec.tex#L1372-L1377). Mixed callers pass their resolved read
 site to the same proof; they do not inherit assignments from the site where a
 closure was created. A possibly unbound read of a throwing initializer is
 refused at the initializer.
 
-A mutable integer initializer may reenter if MIR proves it returns. Evaluation
-uses native word arithmetic and caches both the result and the resulting words.
-Prior writes from unknown callers stay unknown. For a recurring call, one
-signed argument or binding can prove termination by moving strictly in one
-direction on every reentry. The proof checks intervals on either side of a
-comparison or signed wrap without unfolding each counter value. Unresolved
-branches and unproved cycles are refused, not emitted as unchecked recursion.
+A mutable integer initializer may reenter if MIR proves it returns within the
+supported native stack space. Evaluation follows executed branches, uses 64-bit
+word arithmetic, and caches results, resulting words and peak stack use. Prior
+writes from unknown callers stay unknown. Forward edges and a positive frame
+charge for every call bound evaluation depth. No integer range is partitioned.
+Unknown branches are refused.
+
+On macOS ARM64 a reentrant getter may consume at most 4 KiB of native frames,
+a quarter of the minimum pthread stack. This is a limit of the current backend,
+not a Dart recursion limit or a guarantee about space remaining in the caller.
+The charge covers both MIR modes, including spills and saved registers, even
+for calls emitted as tail transfers. Deeper paths are refused at the initializer.
+[Dart stack exhaustion](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3b/specification/dartLangSpec.tex#L12673-L12679)
 
 A C boundary widens each signed Int32 argument and returns the low 32 bits for
 an Int32 result. Calls from Dart use the original word ABI. A try with catches

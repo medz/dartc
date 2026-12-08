@@ -35,6 +35,26 @@ int main(void) { return replace(-1) == 0 && replace(1) == 7 && replace(40) == 42
         await _object(work, {'replace', 'set:value'}, optimize, 1008);
       },
     );
+    test(
+      'earlier non-late declarators bind later reads, MIR=$optimize',
+      () async {
+        final work = writePackageSources({
+          'api.dart': """
+import 'dart:ffi';
+import 'package:dartc/interop.dart';
+int value = fail();
+int fail() => throw 42;
+@Export<Int64 Function()>()
+int read() { int a = (value = 7) + 1, b = value; return a + b; }
+""",
+          'caller.c': """
+#include "api.h"
+int main(void) { return read() != 15; }
+""",
+        });
+        await _object(work, {'read', 'set:value'}, optimize, 856);
+      },
+    );
     test('mixed closures read only after assignment, MIR=$optimize', () async {
       final work = writeSources({
         'main.dart': '''
@@ -44,6 +64,7 @@ int fail() => throw 42;
 void run(void Function() f) => f();
 void store(int n) { value = n; }
 void main() {
+  run(() { int a = (value = 7) + 1, b = value; print(a + b); });
   run(() { store(42); print(value); });
   run(() { value = 7; print(value); });
   run(() { value = 3; });
@@ -69,7 +90,7 @@ void main() {
       expect(status, 0, reason: '$errors');
       if (Host.local case final host?) {
         final run = await host.run(output);
-        expect((run.code, run.output), (0, '42\n7\nhello\n'));
+        expect((run.code, run.output), (0, '15\n42\n7\nhello\n'));
       }
     });
     test('a mixed export calls the bound reader, MIR=$optimize', () async {
@@ -132,6 +153,41 @@ int main(void) {
       },
     );
     test(
+      'short reentry fits the minimum pthread stack, MIR=$optimize',
+      () async {
+        final work = writePackageSources({
+          'api.dart':
+              """
+import 'dart:ffi';
+import 'package:dartc/interop.dart';
+int value = again();
+${_partitioned(3)}
+@Export<Int64 Function()>()
+int read() => value;
+""",
+          'caller.c': """
+#include <limits.h>
+#include <pthread.h>
+#include "api.h"
+static void *run(void *out) { *(int64_t *)out = read(); return 0; }
+int main(void) {
+  pthread_attr_t attr; pthread_t t; int64_t result = 0;
+  if (pthread_attr_init(&attr) || pthread_attr_setstacksize(&attr, PTHREAD_STACK_MIN) ||
+      pthread_create(&t, &attr, run, &result)) return 1;
+  pthread_attr_destroy(&attr);
+  return pthread_join(t, 0) || result != 10;
+}
+""",
+        });
+        await _object(
+          work,
+          {'read', 'get:value', 'again', 'f29'},
+          optimize,
+          3104,
+        );
+      },
+    );
+    test(
       'repeated initializer calls replay their writes, MIR=$optimize',
       () async {
         final work = writePackageSources({
@@ -158,10 +214,70 @@ int read() => value;
         await _object(work, {'read', 'get:value', 'set:flag'}, optimize, 2624);
       },
     );
+    test('large and cached stack peaks refuse a C export, MIR=$optimize', () async {
+      for (final source in [
+        'int value = again();\nint visits = 0;\nint again() => visits++ < 1000000000 ? value + 1 : 7;\n'
+            'int read(int n) => value;',
+        'int value = again();\n${_partitioned(1 << 30)}\nint read(int n) => value;',
+        'int value = again();\nint visits = 0;\n'
+            'int again() { f55(); return visits < 0 ? value : g55(); }\n'
+            'int f0() => 7;\nint g0() => f55();\n'
+            '${[
+              for (final name in ['f', 'g'])
+                for (var i = 1; i <= 55; i++) 'int $name$i() => $name${i - 1}() + 1;',
+            ].join('\n')}\n'
+            'int read(int n) => value;',
+      ]) {
+        final work = writePackageSources({
+          'api.dart':
+              """
+import 'dart:ffi';
+import 'package:dartc/interop.dart';
+$source
+@Export<Int64 Function()>()
+int sample() => read(0);
+""",
+        });
+        final path = '${work.path}/api.dart', errors = StringBuffer();
+        final status = await runCommand(
+          [
+            path,
+            '--target=macos-arm64',
+            '--experimental-ssa',
+            '--kind=object',
+            if (!optimize) '--no-simplify-mir',
+            '-o',
+            '${work.path}/api.o',
+          ],
+          output: StringBuffer(),
+          errors: errors,
+          sdk: packagedSdkFor,
+        );
+        expect(status, 1, reason: source);
+        expect(
+          '$errors',
+          contains(
+            '$path:3:13: Not supported yet: unproven recursion '
+            'in initializer of value within 4096 bytes of native stack.',
+          ),
+          reason: source,
+        );
+      }
+    });
     test(
       'unproved initializer paths retain their source location, MIR=$optimize',
       () async {
         for (final (source, reason) in [
+          (
+            'int value = fail();\nint fail() => throw 42;\n'
+                'int read(int n) { int a = value, b = (value = 7) + 1; return a + b; }',
+            'initializer of value',
+          ),
+          (
+            'int value = fail();\nint fail() => throw 42;\n'
+                'int read(int n) { late int a = (value = 7) + 1, b = value; return b + a; }',
+            'initializer of value',
+          ),
           (
             'int value = again() + 1;\nint again() => value + 1;\nint read(int n) => value;',
             'unproven recursion',
@@ -272,6 +388,16 @@ $entry
     }
   }
 }
+
+/// Sign tests that split the counter range into one-value intervals, even
+/// though each iteration calls only one helper per level.
+String _partitioned(int limit) =>
+    """
+int visits = 0;
+int again() { final n = visits++; f29(n - 536870912); return n < $limit ? value + 1 : 7; }
+int f0(int n) { if (n < 0) return 0; return 0; }
+${[for (var i = 1; i < 30; i++) 'int f$i(int n) => n < 0 ? f${i - 1}(n + ${1 << (i - 1)}) : f${i - 1}(n - ${1 << (i - 1)});'].join('\n')}
+""";
 
 /// Without a C caller the contract stops at the complete object.
 Future<void> _object(

@@ -1,33 +1,48 @@
 import 'mir.dart';
 import 'ssa.dart';
 
-part 'src/initializer_rank.dart';
+enum InitializerProof() {
+  returns,
+  unproven,
+  exceedsStack,
+}
 
-/// Proves that an unbound integer getter returns despite reentry. Words that
-/// a caller may already have written start unknown. A missing set means any
-/// word may have been written.
-bool initializerReturns(
+/// Whether the unbound getter returns within the native frame space supported
+/// for recursive initialization. [frameBytes] is a positive upper bound in
+/// both MIR modes. Words that a caller may have set start unknown.
+InitializerProof checkInitializer(
   Declaration getter,
   Map<Declaration, MirFunction> functions,
   Set<Declaration> reached,
-  Set<BindingWord>? writtenBefore,
-) {
-  final graph = _Graph();
+  Set<BindingWord>? writtenBefore, {
+  required int stackBytes,
+  required int Function(Declaration) frameBytes,
+}) {
+  final slots = <BindingWord, int>{};
+  final blocks = <Declaration, Map<int, BasicBlock<MirOp>>>{};
   for (final id in reached) {
     final body = functions[id];
-    if (body == null) return false;
-    graph.blocks[id] = {for (final b in body.blocks) b.id: b};
+    if (body == null) return .unproven;
+    blocks[id] = {for (final b in body.blocks) b.id: b};
     for (final b in body.blocks) {
       for (final (_, op) in b.definitions) {
-        if (op case ReadBinding(:final word) || WriteBinding(:final word)) {
-          final slot = graph.slots.putIfAbsent(word, () => graph.slots.length);
-          if (op is WriteBinding) graph.written.add(slot);
+        switch (op) {
+          case ReadBinding(:final word) || WriteBinding(:final word):
+            slots.putIfAbsent(word, () => slots.length);
+          case IntLiteral() ||
+              IntAdd() ||
+              IntSubtract() ||
+              IntLess() ||
+              StaticCall():
+            break;
+          default:
+            return .unproven;
         }
       }
     }
   }
   final words = [
-    for (final word in graph.slots.keys)
+    for (final word in slots.keys)
       if (word == (getter: getter, bound: true) ||
           writtenBefore?.contains(word) == false)
         0
@@ -35,141 +50,103 @@ bool initializerReturns(
         null,
   ];
   try {
-    _Concrete(graph).call(getter, [], words);
-    return true;
-  } on _Unproven {
-    return false;
+    _Evaluation(blocks, slots, frameBytes).call(getter, [], words, stackBytes);
+    return .returns;
+  } on _Unproven catch (failure) {
+    return failure.reason;
   }
 }
 
-final class const _Unproven() implements Exception;
-
-final class _Graph() {
-  final blocks = <Declaration, Map<int, BasicBlock<MirOp>>>{};
-  final slots = <BindingWord, int>{};
-  final written = <int>{};
-
-  /// An inductive call returns, but its result and writes are not known.
-  void forget<T>(List<T?> words) {
-    for (final slot in written) {
-      words[slot] = null;
-    }
-  }
-}
+final class const _Unproven([final InitializerProof reason = .unproven])
+    implements Exception;
 
 typedef _State = (Declaration, String, String);
+typedef _Result = ({int? value, int peak});
 
-abstract class _Evaluation<T>(final _Graph graph) {
+/// Each call reserves a positive native frame; inside a frame edges only go
+/// forward. A cache hit has the same writes and peak as the original call.
+final class _Evaluation(
+  final Map<Declaration, Map<int, BasicBlock<MirOp>>> blocks,
+  final Map<BindingWord, int> slots,
+  final int Function(Declaration) frameBytes,
+) {
   final _active = <_State>{};
-  final _completed = <_State, (T?, List<T?>)>{};
+  final _completed = <_State, (_Result, List<int?>)>{};
 
-  T literal(int value);
-  T? binary(MirOp op, T left, T right);
-  bool? truth(T? value);
-
-  T? call(Declaration id, List<T?> arguments, List<T?> words) {
+  _Result call(
+    Declaration id,
+    List<int?> arguments,
+    List<int?> words,
+    int available,
+  ) {
+    final frame = frameBytes(id);
+    if (frame > available) throw const _Unproven(.exceedsStack);
     final state = (id, arguments.join(','), words.join(','));
-    if (!_active.add(state)) throw const _Unproven();
-    try {
-      if (_completed[state] case (final result, final after)) {
-        words.setAll(0, after);
-        return result;
-      }
-      final result = evaluate(id, arguments, words);
-      _completed[state] = (result, [...words]);
+    if (_completed[state] case (final result, final after)) {
+      if (result.peak > available) throw const _Unproven(.exceedsStack);
+      words.setAll(0, after);
       return result;
-    } finally {
-      _active.remove(state);
     }
-  }
-
-  T? evaluate(Declaration id, List<T?> arguments, List<T?> words);
-
-  T? path(Declaration id, List<T?> arguments, List<T?> words) {
-    final blocks = graph.blocks[id]!;
-    var block = blocks.values.first;
+    if (!_active.add(state)) throw const _Unproven();
+    final body = blocks[id]!;
+    var block = body.values.first, peak = frame;
     final values = {
       for (final (i, p) in block.parameters.indexed) p: arguments[i],
     };
     while (true) {
       for (final (n, op) in block.definitions) {
-        values[n] = switch (op) {
-          IntLiteral(:final value) => literal(value),
-          ReadBinding(:final word) => words[graph.slots[word]!],
-          WriteBinding(:final word, :final value) =>
-            words[graph.slots[word]!] = values[value],
-          StaticCall(:final target, :final arguments) => call(target, [
-            for (final n in arguments) values[n],
-          ], words),
-          IntAdd(:final left, :final right) ||
-          IntSubtract(:final left, :final right) ||
-          IntLess(:final left, :final right) => switch ((
-            values[left],
-            values[right],
-          )) {
-            (final a?, final b?) => binary(op, a, b),
-            _ => null,
-          },
-          _ => throw const _Unproven(),
-        };
+        switch (op) {
+          case StaticCall(:final target, arguments: final args):
+            final child = call(
+              target,
+              [for (final a in args) values[a]],
+              words,
+              available - frame,
+            );
+            values[n] = child.value;
+            if (frame + child.peak > peak) peak = frame + child.peak;
+          case IntLiteral(:final value):
+            values[n] = value;
+          case ReadBinding(:final word):
+            values[n] = words[slots[word]!];
+          case WriteBinding(:final word, :final value):
+            values[n] = words[slots[word]!] = values[value];
+          case IntAdd(:final left, :final right) ||
+              IntSubtract(:final left, :final right) ||
+              IntLess(:final left, :final right):
+            final a = values[left], b = values[right];
+            values[n] = a == null || b == null
+                ? null
+                : switch (op) {
+                    IntAdd() => a + b,
+                    IntSubtract() => a - b,
+                    _ => a < b ? 1 : 0,
+                  };
+          default:
+            throw const _Unproven();
+        }
       }
       final end = block.end;
-      if (end is Return) return values[end.value];
+      if (end is Return) {
+        final result = (value: values[end.value], peak: peak);
+        _active.remove(state);
+        _completed[state] = (result, [...words]);
+        return result;
+      }
       final Edge edge;
       if (end is Branch) {
-        final test = truth(values[end.condition]);
+        final test = values[end.condition];
         if (test == null) throw const _Unproven();
-        edge = test ? end.yes : end.no;
+        edge = test != 0 ? end.yes : end.no;
       } else {
         edge = (end as Jump).edge;
       }
       if (edge.block <= block.id) throw const _Unproven();
       final args = [for (final n in edge.arguments) values[n]];
-      block = blocks[edge.block]!;
+      block = body[edge.block]!;
       for (final (i, p) in block.parameters.indexed) {
         values[p] = args[i];
       }
-    }
-  }
-}
-
-/// Exact native arithmetic until a call repeats the signs of its inputs. Such
-/// a call needs an inductive proof instead of unrolling up to the word limit.
-final class _Concrete(super.graph) extends _Evaluation<int> {
-  final _entries = <_State, List<int?>>{};
-
-  @override
-  int literal(int value) => value;
-  @override
-  bool? truth(int? value) => value == null ? null : value != 0;
-  @override
-  int binary(MirOp op, int left, int right) => switch (op) {
-    IntLess() => left < right ? 1 : 0,
-    IntAdd() => left + right,
-    _ => left - right,
-  };
-
-  @override
-  int? evaluate(Declaration id, List<int?> arguments, List<int?> words) {
-    String signs(List<int?> xs) => xs.map((x) => x?.sign).join(',');
-    final shape = (id, signs(arguments), signs(words));
-    final input = [...arguments, ...words];
-    if (_entries[shape] case final previous?) {
-      for (var i = 0; i < input.length; i++) {
-        final old = previous[i], now = input[i];
-        if (old == null || now == null || old == now) continue;
-        if (_ranked(graph, id, input, arguments.length, i, now > old)) {
-          graph.forget(words);
-          return null;
-        }
-      }
-      throw const _Unproven();
-    }
-    _entries[shape] = input;
-    try {
-      return path(id, arguments, words);
-    } finally {
-      _entries.remove(shape);
     }
   }
 }

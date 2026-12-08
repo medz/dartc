@@ -40,6 +40,11 @@ final class _AssignmentProof(
           if (s.end > read.offset) break;
           if (!_unbound(s, _writesOnReturn).next) return true;
         }
+      } else if (parent is VariableDeclarationList) {
+        for (final variable in parent.variables) {
+          if (variable == child) break;
+          if (_binds(variable.initializer, _writesOnReturn)) return true;
+        }
       } else if (parent is ArgumentList) {
         for (final a in parent.arguments) {
           if (a.end > read.offset) break;
