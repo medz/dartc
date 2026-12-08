@@ -1,0 +1,450 @@
+[
+  {
+    "slot": 0,
+    "path": "lib/dart_style.dart",
+    "source": "0d6541f447623203d86fb55d41b48e78dc787b97bb77bd69c76b70cc1ab45a46",
+    "input": "0d6541f447623203d86fb55d41b48e78dc787b97bb77bd69c76b70cc1ab45a46",
+    "expected": "0d6541f447623203d86fb55d41b48e78dc787b97bb77bd69c76b70cc1ab45a46"
+  },
+  {
+    "slot": 1,
+    "path": "lib/src/analysis_options/analysis_options_file.dart",
+    "source": "b1e1fb6dbdadfd2d74415c8477c1a291cd980080729be3eaeab56d0acaf64377",
+    "input": "54938b7660f72cb7f4fdbca7e23f13de850b06308a90b88eda3627e074d3f202",
+    "expected": "b1e1fb6dbdadfd2d74415c8477c1a291cd980080729be3eaeab56d0acaf64377"
+  },
+  {
+    "slot": 2,
+    "path": "lib/src/analysis_options/file_system.dart",
+    "source": "75aef0310eaf15c4bd5925a66862917c4def4d6d360ac7e3c627ffc609381a7f",
+    "input": "75aef0310eaf15c4bd5925a66862917c4def4d6d360ac7e3c627ffc609381a7f",
+    "expected": "75aef0310eaf15c4bd5925a66862917c4def4d6d360ac7e3c627ffc609381a7f"
+  },
+  {
+    "slot": 3,
+    "path": "lib/src/analysis_options/io_file_system.dart",
+    "source": "f3e8272236ced8577bb6d4d08d462c1e83fe42344515548a681b6434d0439619",
+    "input": "2c14e9618b378332d1964081ab9a75516546800f4dc7cc31dac687bd22dc1cd8",
+    "expected": "f3e8272236ced8577bb6d4d08d462c1e83fe42344515548a681b6434d0439619"
+  },
+  {
+    "slot": 4,
+    "path": "lib/src/analysis_options/merge_options.dart",
+    "source": "c227a9df91969008725af1007087ecccfe85bc266d92580374670e1d3b34f7bc",
+    "input": "c227a9df91969008725af1007087ecccfe85bc266d92580374670e1d3b34f7bc",
+    "expected": "c227a9df91969008725af1007087ecccfe85bc266d92580374670e1d3b34f7bc"
+  },
+  {
+    "slot": 5,
+    "path": "lib/src/ast_extensions.dart",
+    "source": "0824a2db207a5eee48dfde1b83bd2e22c714b82258d81fd11e9c6f5ca8938f46",
+    "input": "ed1c1ae652560ca3c59cf28528a14a066e03df4a7ae167826152586b4b55a7b3",
+    "expected": "0824a2db207a5eee48dfde1b83bd2e22c714b82258d81fd11e9c6f5ca8938f46"
+  },
+  {
+    "slot": 6,
+    "path": "lib/src/back_end/code.dart",
+    "source": "1286514e7c337ecf022c0ddd58081f00553d3353697eab522ad3ad79b452f355",
+    "input": "1286514e7c337ecf022c0ddd58081f00553d3353697eab522ad3ad79b452f355",
+    "expected": "1286514e7c337ecf022c0ddd58081f00553d3353697eab522ad3ad79b452f355"
+  },
+  {
+    "slot": 7,
+    "path": "lib/src/back_end/code_writer.dart",
+    "source": "8c059a2a6e6d3e602106bfbbcf72e5fa0ba993caed1a6c64fa31774d797b9004",
+    "input": "b7270fe2edabe5711db62cb98337d95f83b052b3e0a1d875ed28cbfb588cffbd",
+    "expected": "8c059a2a6e6d3e602106bfbbcf72e5fa0ba993caed1a6c64fa31774d797b9004"
+  },
+  {
+    "slot": 8,
+    "path": "lib/src/back_end/solution.dart",
+    "source": "0a70d10b84a15878fa5cafe2c4f1b5107a14a3e2901b858e3e3114c22a2ab542",
+    "input": "0a70d10b84a15878fa5cafe2c4f1b5107a14a3e2901b858e3e3114c22a2ab542",
+    "expected": "0a70d10b84a15878fa5cafe2c4f1b5107a14a3e2901b858e3e3114c22a2ab542"
+  },
+  {
+    "slot": 9,
+    "path": "lib/src/back_end/solution_cache.dart",
+    "source": "81dee9bea5e0e30ce6026c7aa1e48bc1b1ee5a84f51699c914a2b6e6dcf3f5ee",
+    "input": "b62832b8617e2d4ae73b2d275743ad04dae08a9d6a21f2e56e2a5babfd373828",
+    "expected": "81dee9bea5e0e30ce6026c7aa1e48bc1b1ee5a84f51699c914a2b6e6dcf3f5ee"
+  },
+  {
+    "slot": 10,
+    "path": "lib/src/back_end/solver.dart",
+    "source": "db5b2f87e72cac855d3d7cfb236a18c7329d45d1aff79b909d70cc58c4bbf546",
+    "input": "db5b2f87e72cac855d3d7cfb236a18c7329d45d1aff79b909d70cc58c4bbf546",
+    "expected": "db5b2f87e72cac855d3d7cfb236a18c7329d45d1aff79b909d70cc58c4bbf546"
+  },
+  {
+    "slot": 11,
+    "path": "lib/src/cli/format_command.dart",
+    "source": "84be57f977cec7e7e7a75ff6b7a3316dbea4e9c3eb830e71ceb26b8f8e4ec9fd",
+    "input": "3c1e8e5111c9365a5561331e2a90f080c25c919a3bece21c047bbeb21fe15faa",
+    "expected": "84be57f977cec7e7e7a75ff6b7a3316dbea4e9c3eb830e71ceb26b8f8e4ec9fd"
+  },
+  {
+    "slot": 12,
+    "path": "lib/src/cli/formatter_options.dart",
+    "source": "42df1b5bab3a4f60ec8cd5a76abdbad1b1cadb3bf48d68e10546121e8a102f66",
+    "input": "42df1b5bab3a4f60ec8cd5a76abdbad1b1cadb3bf48d68e10546121e8a102f66",
+    "expected": "42df1b5bab3a4f60ec8cd5a76abdbad1b1cadb3bf48d68e10546121e8a102f66"
+  },
+  {
+    "slot": 13,
+    "path": "lib/src/cli/output.dart",
+    "source": "49cac190a7a39e0512c9f8a2f982f51557e801d3ae43d22d0f49a578bd41978b",
+    "input": "c314637a37da92ea80bc488f1058443aee5e123149209340d184066d88c16d23",
+    "expected": "49cac190a7a39e0512c9f8a2f982f51557e801d3ae43d22d0f49a578bd41978b"
+  },
+  {
+    "slot": 14,
+    "path": "lib/src/cli/show.dart",
+    "source": "62e2839bad885c12cad4122b93282b851a0eed82a1223e19cc3424e9577a1f6d",
+    "input": "62e2839bad885c12cad4122b93282b851a0eed82a1223e19cc3424e9577a1f6d",
+    "expected": "62e2839bad885c12cad4122b93282b851a0eed82a1223e19cc3424e9577a1f6d"
+  },
+  {
+    "slot": 15,
+    "path": "lib/src/cli/summary.dart",
+    "source": "ed28900b59bb3c99a61385361a8309e965cbebd610d3dc856474854207f93036",
+    "input": "19706e8c9f9d02434c920dc6669114236264779154aaa47091ab77098e6649a4",
+    "expected": "ed28900b59bb3c99a61385361a8309e965cbebd610d3dc856474854207f93036"
+  },
+  {
+    "slot": 16,
+    "path": "lib/src/comment_type.dart",
+    "source": "fbc0e495a58cc9dd0a178e0c8b8e8baedb1ce5a67df312738d5e3692a5dc26b7",
+    "input": "fbc0e495a58cc9dd0a178e0c8b8e8baedb1ce5a67df312738d5e3692a5dc26b7",
+    "expected": "fbc0e495a58cc9dd0a178e0c8b8e8baedb1ce5a67df312738d5e3692a5dc26b7"
+  },
+  {
+    "slot": 17,
+    "path": "lib/src/config_cache.dart",
+    "source": "ff3b73dfe8250669d2f72557b985da11c494f775d848208347b36b2eefae5fda",
+    "input": "e1a1bf0fb3c0f1496fd96a7c4f7b97eb96806da9c80b1473fd7274f04ac09ddb",
+    "expected": "ff3b73dfe8250669d2f72557b985da11c494f775d848208347b36b2eefae5fda"
+  },
+  {
+    "slot": 18,
+    "path": "lib/src/constants.dart",
+    "source": "1566bb9af38243fb415644902a90fa4e4a522e8f21e4da8ffe86cf06b39dc99b",
+    "input": "1566bb9af38243fb415644902a90fa4e4a522e8f21e4da8ffe86cf06b39dc99b",
+    "expected": "1566bb9af38243fb415644902a90fa4e4a522e8f21e4da8ffe86cf06b39dc99b"
+  },
+  {
+    "slot": 19,
+    "path": "lib/src/dart_formatter.dart",
+    "source": "2d5746f8f4b8162105b8f657e95070eece656a42e3bd0f822372e16ee2f2b803",
+    "input": "51c14adfb47f3d19fcc1deb20a07602d02dc20f73fc98a57721a6ce823795f78",
+    "expected": "2d5746f8f4b8162105b8f657e95070eece656a42e3bd0f822372e16ee2f2b803"
+  },
+  {
+    "slot": 20,
+    "path": "lib/src/dart_version_history.dart",
+    "source": "a889cfadde58c94637b8881615c7caf32952254d9b900d14d129ad8332514695",
+    "input": "a889cfadde58c94637b8881615c7caf32952254d9b900d14d129ad8332514695",
+    "expected": "a889cfadde58c94637b8881615c7caf32952254d9b900d14d129ad8332514695"
+  },
+  {
+    "slot": 21,
+    "path": "lib/src/debug.dart",
+    "source": "98868cee2b503238d2e5ab84b4a28ed1682e0a8ccb900a5380c138e9827d7f5b",
+    "input": "a073ba740376d2f2a9fe17228151dcc24ef9683783b8ffdaacfd2b7b81755c76",
+    "expected": "98868cee2b503238d2e5ab84b4a28ed1682e0a8ccb900a5380c138e9827d7f5b"
+  },
+  {
+    "slot": 22,
+    "path": "lib/src/exceptions.dart",
+    "source": "3909963110dae3611808a260775c0dee6b2f120a7c053050ecec8de3fc8fd6e6",
+    "input": "3909963110dae3611808a260775c0dee6b2f120a7c053050ecec8de3fc8fd6e6",
+    "expected": "3909963110dae3611808a260775c0dee6b2f120a7c053050ecec8de3fc8fd6e6"
+  },
+  {
+    "slot": 23,
+    "path": "lib/src/fast_hash.dart",
+    "source": "5f254e3a323cabf82592559c98f135c045dd07f435992d89405049e9d086d7a8",
+    "input": "720ff66d4ffa4bd59992c1e2fae6849f4d848e117404f29351051826eee0dc98",
+    "expected": "5f254e3a323cabf82592559c98f135c045dd07f435992d89405049e9d086d7a8"
+  },
+  {
+    "slot": 24,
+    "path": "lib/src/front_end/ast_node_visitor.dart",
+    "source": "2b7bd07f57b3fc604bdb7ca5d51860f65aba4c187a58962400a2ccfbcfd59cc6",
+    "input": "2b7bd07f57b3fc604bdb7ca5d51860f65aba4c187a58962400a2ccfbcfd59cc6",
+    "expected": "2b7bd07f57b3fc604bdb7ca5d51860f65aba4c187a58962400a2ccfbcfd59cc6"
+  },
+  {
+    "slot": 25,
+    "path": "lib/src/front_end/chain_builder.dart",
+    "source": "00abd7c4c80346baa1265c09f3394f9a3eccb0cbf101bf1c8828dffe784ab0fb",
+    "input": "e86e141a7ee829f15d983145b3b3d52c05e1699d6e87532e0ede46b996016a12",
+    "expected": "00abd7c4c80346baa1265c09f3394f9a3eccb0cbf101bf1c8828dffe784ab0fb"
+  },
+  {
+    "slot": 26,
+    "path": "lib/src/front_end/comment_writer.dart",
+    "source": "e13bc7bf9bec60c36cb871cec4140a9733e3f57ea3b9b4a8887dedd842c2ca3d",
+    "input": "e13bc7bf9bec60c36cb871cec4140a9733e3f57ea3b9b4a8887dedd842c2ca3d",
+    "expected": "e13bc7bf9bec60c36cb871cec4140a9733e3f57ea3b9b4a8887dedd842c2ca3d"
+  },
+  {
+    "slot": 27,
+    "path": "lib/src/front_end/delimited_list_builder.dart",
+    "source": "0e963637178a2c921ff37636cb1b4cd861139abff48c3d020edd10fdbececd4b",
+    "input": "9828501fe74a978fb9f9e42c1afc003d00c475a36abc2fb7629422e4c1e70e57",
+    "expected": "0e963637178a2c921ff37636cb1b4cd861139abff48c3d020edd10fdbececd4b"
+  },
+  {
+    "slot": 28,
+    "path": "lib/src/front_end/expression_contents.dart",
+    "source": "109c36ba71c180900b26c8eca9fba9b99465602ea0318c2c56eb9b2fa650c0f3",
+    "input": "109c36ba71c180900b26c8eca9fba9b99465602ea0318c2c56eb9b2fa650c0f3",
+    "expected": "109c36ba71c180900b26c8eca9fba9b99465602ea0318c2c56eb9b2fa650c0f3"
+  },
+  {
+    "slot": 29,
+    "path": "lib/src/front_end/formatting_style.dart",
+    "source": "d2cb240f3b468cb62f73a72cef61cd04022573e9e60f6c5cc7acffb093b0502d",
+    "input": "2685ba02d3ba3fa3fcc0c09f487225731ef69f2b01d394f8589b0d7901dfb622",
+    "expected": "d2cb240f3b468cb62f73a72cef61cd04022573e9e60f6c5cc7acffb093b0502d"
+  },
+  {
+    "slot": 30,
+    "path": "lib/src/front_end/piece_factory.dart",
+    "source": "625e17e40e58499c8b410f9f35f642a5bf8e70dec3775bc5f1f1fe00481105a8",
+    "input": "625e17e40e58499c8b410f9f35f642a5bf8e70dec3775bc5f1f1fe00481105a8",
+    "expected": "625e17e40e58499c8b410f9f35f642a5bf8e70dec3775bc5f1f1fe00481105a8"
+  },
+  {
+    "slot": 31,
+    "path": "lib/src/front_end/piece_writer.dart",
+    "source": "43af20f092de0f7b0dd7a4c228c639685f98a2ad678d31ad333ca2c5a3f0324e",
+    "input": "9f00a7677c8399b905a5a4e3e09492691e9937fde2b94b0ead352de2099a05cb",
+    "expected": "43af20f092de0f7b0dd7a4c228c639685f98a2ad678d31ad333ca2c5a3f0324e"
+  },
+  {
+    "slot": 32,
+    "path": "lib/src/front_end/sequence_builder.dart",
+    "source": "fcd119f504fa3a083198133001a4a6cb15ae11d6c6ad8fed3d43d80f0b4e316a",
+    "input": "fcd119f504fa3a083198133001a4a6cb15ae11d6c6ad8fed3d43d80f0b4e316a",
+    "expected": "fcd119f504fa3a083198133001a4a6cb15ae11d6c6ad8fed3d43d80f0b4e316a"
+  },
+  {
+    "slot": 33,
+    "path": "lib/src/front_end/type_builder.dart",
+    "source": "846687d630d94d39e0d97e6b91443be5ff0046b8311e925866def919ab232a18",
+    "input": "1654af1f2bf412059f2843b0de1fc3a5f6442078fd4e684706ed64550831f7b9",
+    "expected": "846687d630d94d39e0d97e6b91443be5ff0046b8311e925866def919ab232a18"
+  },
+  {
+    "slot": 34,
+    "path": "lib/src/io.dart",
+    "source": "93d181f2a8c9e68bb5658df5c90a91b9edfd4448c64fe117e07665ec14172cbf",
+    "input": "93d181f2a8c9e68bb5658df5c90a91b9edfd4448c64fe117e07665ec14172cbf",
+    "expected": "93d181f2a8c9e68bb5658df5c90a91b9edfd4448c64fe117e07665ec14172cbf"
+  },
+  {
+    "slot": 35,
+    "path": "lib/src/piece/adjacent.dart",
+    "source": "e6f19569029ffec7b5627399dcef474610f7d66bc097a023298f14faed1eaf43",
+    "input": "fd944ec4b8c4ba4a1734803522b6f57693c6ac66b28fd286e7c5e6bbbf086afc",
+    "expected": "e6f19569029ffec7b5627399dcef474610f7d66bc097a023298f14faed1eaf43"
+  },
+  {
+    "slot": 36,
+    "path": "lib/src/piece/assign.dart",
+    "source": "d0fc346dc5e9a5f27f8e45bf8127b263fd0b8c65ee8daa89c60f92f2d5f5d419",
+    "input": "d0fc346dc5e9a5f27f8e45bf8127b263fd0b8c65ee8daa89c60f92f2d5f5d419",
+    "expected": "d0fc346dc5e9a5f27f8e45bf8127b263fd0b8c65ee8daa89c60f92f2d5f5d419"
+  },
+  {
+    "slot": 37,
+    "path": "lib/src/piece/assign_3_dot_7.dart",
+    "source": "4455232d17544d59b0ea9d991ff35ea5a2941b2ee91588400fc21848219b37ca",
+    "input": "6abe23346be68a37ea04603996a4dc1cac00b23d41e55834facc0b2c8fffdbd0",
+    "expected": "4455232d17544d59b0ea9d991ff35ea5a2941b2ee91588400fc21848219b37ca"
+  },
+  {
+    "slot": 38,
+    "path": "lib/src/piece/case.dart",
+    "source": "68595d26412bf1c71bf6e1fb121e11dc29a287341f43b23e580a38bdba0e38cb",
+    "input": "68595d26412bf1c71bf6e1fb121e11dc29a287341f43b23e580a38bdba0e38cb",
+    "expected": "68595d26412bf1c71bf6e1fb121e11dc29a287341f43b23e580a38bdba0e38cb"
+  },
+  {
+    "slot": 39,
+    "path": "lib/src/piece/chain.dart",
+    "source": "f508dc84d11d35e7c32f2af3d5de7b088fc74c3aa52fa7b2e6df72393c9d0227",
+    "input": "e32e2d168d25a238042af3beeae49b17459e5ab0dea9d699a6c09e013b21dc3b",
+    "expected": "f508dc84d11d35e7c32f2af3d5de7b088fc74c3aa52fa7b2e6df72393c9d0227"
+  },
+  {
+    "slot": 40,
+    "path": "lib/src/piece/clause.dart",
+    "source": "da7e442ba9ade7e7ede44178b135ad1640fd0e5d839022a7609da68f6a5fdd4a",
+    "input": "da7e442ba9ade7e7ede44178b135ad1640fd0e5d839022a7609da68f6a5fdd4a",
+    "expected": "da7e442ba9ade7e7ede44178b135ad1640fd0e5d839022a7609da68f6a5fdd4a"
+  },
+  {
+    "slot": 41,
+    "path": "lib/src/piece/constructor.dart",
+    "source": "1f442db4c67e01fe0f4327ee1af00b0514dc54eaba14eb1fbc0307cd96faab02",
+    "input": "9ff3416cc9bba791560269ea3edb3500ca8bedf798d337eac62a4879dcd8adcf",
+    "expected": "1f442db4c67e01fe0f4327ee1af00b0514dc54eaba14eb1fbc0307cd96faab02"
+  },
+  {
+    "slot": 42,
+    "path": "lib/src/piece/control_flow.dart",
+    "source": "f1729e11b29e07b8546366ee2741447bacdb7e1b027c9ca934facc393f2379be",
+    "input": "f1729e11b29e07b8546366ee2741447bacdb7e1b027c9ca934facc393f2379be",
+    "expected": "f1729e11b29e07b8546366ee2741447bacdb7e1b027c9ca934facc393f2379be"
+  },
+  {
+    "slot": 43,
+    "path": "lib/src/piece/for.dart",
+    "source": "f94d9758b9c454793d3a2cc019619a85f8e3e3483cc75585332d68ade0918f9e",
+    "input": "d27f1732e32528de30183589ac324416c9beb952132405a44fdac0a902d1feeb",
+    "expected": "f94d9758b9c454793d3a2cc019619a85f8e3e3483cc75585332d68ade0918f9e"
+  },
+  {
+    "slot": 44,
+    "path": "lib/src/piece/grouping.dart",
+    "source": "27953ab9d06d81e3754fe9dd2f6c0449d84ad5ea815082840cf85b17e7a4f899",
+    "input": "27953ab9d06d81e3754fe9dd2f6c0449d84ad5ea815082840cf85b17e7a4f899",
+    "expected": "27953ab9d06d81e3754fe9dd2f6c0449d84ad5ea815082840cf85b17e7a4f899"
+  },
+  {
+    "slot": 45,
+    "path": "lib/src/piece/if_case.dart",
+    "source": "843ee9c43e751096b59187ce521d658b28fcac252b3382bf6a51e965e13bafc5",
+    "input": "5e8afd4dc86cb6598df14618e4400bb4a49373d1cbfdbb7ba598c284792f189e",
+    "expected": "843ee9c43e751096b59187ce521d658b28fcac252b3382bf6a51e965e13bafc5"
+  },
+  {
+    "slot": 46,
+    "path": "lib/src/piece/infix.dart",
+    "source": "df4ca8d0bc4bc14e7bed3b3c982adfcdbd665c1eaeaf1413d552f0ce6ac74e3a",
+    "input": "df4ca8d0bc4bc14e7bed3b3c982adfcdbd665c1eaeaf1413d552f0ce6ac74e3a",
+    "expected": "df4ca8d0bc4bc14e7bed3b3c982adfcdbd665c1eaeaf1413d552f0ce6ac74e3a"
+  },
+  {
+    "slot": 47,
+    "path": "lib/src/piece/leading_comment.dart",
+    "source": "98cb77759eec169bd724f37604b2dc72694d46afc9f19254138fb3bf49525d8d",
+    "input": "a27d770964c901dc8e72e8bacea6c65d7a3a8612a3ee1d7c8087673b55a2e2c0",
+    "expected": "98cb77759eec169bd724f37604b2dc72694d46afc9f19254138fb3bf49525d8d"
+  },
+  {
+    "slot": 48,
+    "path": "lib/src/piece/list.dart",
+    "source": "e585ee3f35088d1960d6a4041c9908baacefea5f74dd4e2d2848c2e02711ced4",
+    "input": "e585ee3f35088d1960d6a4041c9908baacefea5f74dd4e2d2848c2e02711ced4",
+    "expected": "e585ee3f35088d1960d6a4041c9908baacefea5f74dd4e2d2848c2e02711ced4"
+  },
+  {
+    "slot": 49,
+    "path": "lib/src/piece/piece.dart",
+    "source": "b78485df4069407f8c7ce5a8d7ad8e2d2b9e7c5197d20fd46572e12ffa725d6c",
+    "input": "517c67d49096f9341b86c6a270afe92a1cea939a310e00cfe57bb81676b4998a",
+    "expected": "b78485df4069407f8c7ce5a8d7ad8e2d2b9e7c5197d20fd46572e12ffa725d6c"
+  },
+  {
+    "slot": 50,
+    "path": "lib/src/piece/prefix.dart",
+    "source": "f98e4e96d290978312d3f9f9d8cb1924f1ec8de1cf2ac24377c407273c427ca2",
+    "input": "f98e4e96d290978312d3f9f9d8cb1924f1ec8de1cf2ac24377c407273c427ca2",
+    "expected": "f98e4e96d290978312d3f9f9d8cb1924f1ec8de1cf2ac24377c407273c427ca2"
+  },
+  {
+    "slot": 51,
+    "path": "lib/src/piece/sequence.dart",
+    "source": "ef0d3936c220c7a5a993bf0c48337d6ffec49920f19cf6ab6b6ab8f07e36e57c",
+    "input": "626d2712756acfdd90504d4baf6be29a8cb38af351a665aeb08af11949c65da1",
+    "expected": "ef0d3936c220c7a5a993bf0c48337d6ffec49920f19cf6ab6b6ab8f07e36e57c"
+  },
+  {
+    "slot": 52,
+    "path": "lib/src/piece/text.dart",
+    "source": "f51bfb647332fd163f7906af88314a126298c3e82fa0a892dcb8ca6875b928fd",
+    "input": "f51bfb647332fd163f7906af88314a126298c3e82fa0a892dcb8ca6875b928fd",
+    "expected": "f51bfb647332fd163f7906af88314a126298c3e82fa0a892dcb8ca6875b928fd"
+  },
+  {
+    "slot": 53,
+    "path": "lib/src/piece/type.dart",
+    "source": "72564d3329090fc2483ab2bfe8e4779ce1e0cc7249872b35418c5ae66767a999",
+    "input": "d7e2b1c1a6ffee446ca605cf6ffdee07ece742953fed3d1815e24f1b3c2f6636",
+    "expected": "72564d3329090fc2483ab2bfe8e4779ce1e0cc7249872b35418c5ae66767a999"
+  },
+  {
+    "slot": 54,
+    "path": "lib/src/piece/type_parameter_bound.dart",
+    "source": "3c5cb7cca7938ba7e7ef40c36ac9a1cf7e94cd5c152378e22f69ba84a59ef8cf",
+    "input": "3c5cb7cca7938ba7e7ef40c36ac9a1cf7e94cd5c152378e22f69ba84a59ef8cf",
+    "expected": "3c5cb7cca7938ba7e7ef40c36ac9a1cf7e94cd5c152378e22f69ba84a59ef8cf"
+  },
+  {
+    "slot": 55,
+    "path": "lib/src/piece/type_test.dart",
+    "source": "b1b00cb82a9de3354f50ca8bd2a137521cbafc2c54acb02f9d2c2b3f2db7861a",
+    "input": "26e9374bdb6f8bd80ecc4071a00bd1083c2ea00280bedffa2ba24554aea798f6",
+    "expected": "b1b00cb82a9de3354f50ca8bd2a137521cbafc2c54acb02f9d2c2b3f2db7861a"
+  },
+  {
+    "slot": 56,
+    "path": "lib/src/piece/variable.dart",
+    "source": "7ac50573e7828b00d63087efc62e233f7ed190970ba128628947dbe28bcf5719",
+    "input": "7ac50573e7828b00d63087efc62e233f7ed190970ba128628947dbe28bcf5719",
+    "expected": "7ac50573e7828b00d63087efc62e233f7ed190970ba128628947dbe28bcf5719"
+  },
+  {
+    "slot": 57,
+    "path": "lib/src/profile.dart",
+    "source": "441245931e9a7bd362184e9d4b314e7431940f0417d8479e7c1b35c63ab8d767",
+    "input": "9a40dc5f1e04781ffec3651b094b95d853123267ad70860b779d6498b0f3445c",
+    "expected": "441245931e9a7bd362184e9d4b314e7431940f0417d8479e7c1b35c63ab8d767"
+  },
+  {
+    "slot": 58,
+    "path": "lib/src/short/argument_list_visitor.dart",
+    "source": "617b5ae96ad5545e03b4232a7ec779c49dbddf02cfc940ef2c79e65cd357b7a7",
+    "input": "617b5ae96ad5545e03b4232a7ec779c49dbddf02cfc940ef2c79e65cd357b7a7",
+    "expected": "617b5ae96ad5545e03b4232a7ec779c49dbddf02cfc940ef2c79e65cd357b7a7"
+  },
+  {
+    "slot": 59,
+    "path": "lib/src/short/call_chain_visitor.dart",
+    "source": "6f895f84f46e9f4b25752edba4b80ac0e9414d77951a8d968bcffeabe48d055f",
+    "input": "b6007aff447d9e0ef5bdd1e237a4f22e5439bb9e115868ef4408edfcb058d88d",
+    "expected": "6f895f84f46e9f4b25752edba4b80ac0e9414d77951a8d968bcffeabe48d055f"
+  },
+  {
+    "slot": 60,
+    "path": "lib/src/short/chunk.dart",
+    "source": "d52f8a50989c6ec5a95e3642c5f3a5cf51e0f0ca35ac5a889f279ba2e1662393",
+    "input": "d52f8a50989c6ec5a95e3642c5f3a5cf51e0f0ca35ac5a889f279ba2e1662393",
+    "expected": "d52f8a50989c6ec5a95e3642c5f3a5cf51e0f0ca35ac5a889f279ba2e1662393"
+  },
+  {
+    "slot": 61,
+    "path": "lib/src/short/chunk_builder.dart",
+    "source": "b668b7a502ea0ab1f12827db8504766fff7251ab841665d7f28486eb95ade910",
+    "input": "2d13e8ca1e7304f1cc05932d0a43a78e8b22937d881d716470521117f2fb1c0e",
+    "expected": "b668b7a502ea0ab1f12827db8504766fff7251ab841665d7f28486eb95ade910"
+  },
+  {
+    "slot": 62,
+    "path": "lib/src/short/line_splitting/line_splitter.dart",
+    "source": "12d6ea30ce6dc4c2e9190602d99bb868e4518eb84efb6c904033581c44758113",
+    "input": "12d6ea30ce6dc4c2e9190602d99bb868e4518eb84efb6c904033581c44758113",
+    "expected": "12d6ea30ce6dc4c2e9190602d99bb868e4518eb84efb6c904033581c44758113"
+  },
+  {
+    "slot": 63,
+    "path": "lib/src/short/line_splitting/rule_set.dart",
+    "source": "36b4bff47d69e1e683dbfd2a8029759851f504613d8505fb0291a638fd236cae",
+    "input": "a02a588d14bd061bb461d0617020310b885c3ebe379b9291f9ff622349d8e64f",
+    "expected": "36b4bff47d69e1e683dbfd2a8029759851f504613d8505fb0291a638fd236cae"
+  }
+]

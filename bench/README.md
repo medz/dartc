@@ -20,3 +20,5 @@ On macOS ARM64, `dart_style` formatted its 82 library files and `markdown` rende
 | sum | Dart SDK | 5.45 MiB | 13.69 MiB | 32.53 ms |
 | record_sum | dartc | 128.65 KiB | 6.27 MiB | 28.07 ms |
 | record_sum | Dart SDK | 5.45 MiB | 13.69 MiB | 30.8 ms |
+
+[Format 64 Dart files in Fama’s Rust host](fama/README.md) to measure a pinned formatter across the native call boundary.
