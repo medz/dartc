@@ -250,7 +250,7 @@ dartc <source.dart> -o <output> [options]
 | `-D<name>=<value>` | Declare a value for `fromEnvironment`. Also `--define`. |
 | `--enable-asserts` | Check assertions. |
 | `--symbols` | Keep the names of functions, which profilers and debuggers show. |
-| `--experimental-ssa` | Enable SSA for macOS ARM64 executables and diagnose reachable integer initializers outside nonthrowing MIR. Supported macOS ARM64 object and static-library exports use SSA by default. |
+| `--experimental-ssa` | Use experimental SSA for macOS ARM64 executables, object files and static libraries. This mode diagnoses reachable integer initializers outside nonthrowing MIR. |
 | `--target <target>` | Select an output platform. Defaults to the host. |
 
 Programs that use TLS load system OpenSSL 3 on Linux and system LibreSSL on macOS. Both support ALPN, honor system trust, application-provided roots and client authorities, and verify the peer hostname. On macOS, LibreSSL 48 supports TLS 1.3 and LibreSSL 46 supports TLS 1.2. System LibreSSL can log TLS 1.2 keys and reports a TLS exception if the connection requests TLS 1.3 key logging.

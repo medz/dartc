@@ -156,8 +156,8 @@ An AArch64 backend can then select a branch or a conditional select. Exercise
 both branches, zero and the target's integer bounds through an ordinary Dart
 caller with MIR optimization enabled and disabled. [First native compilation slice](https://github.com/medz/dartc/issues/247)
 
-For macOS ARM64 objects this path is automatic. For executables, `--experimental-ssa` enables this
-path through the packages in `pub/`. A mixed program can call a function
+For macOS ARM64 executables, object files and static libraries,
+`--experimental-ssa` enables the path through the packages in `pub/`. A mixed program can call a function
 they own when it takes and returns `int`, uses only what MIR has so far and
 calls only such functions. Their unboxed arguments and result follow AAPCS64.
 The platform's stack guard can end the isolate on exhaustion. The front-end isolate
@@ -183,10 +183,12 @@ exceptional exits. [Record evaluation and field getters](https://github.com/dart
 
 ### Top-level integer bindings
 
-On macOS ARM64 the object and static-library drivers resolve and validate the C
-interface with `dartc_ffi` before translating bodies. If every export is owned,
-`dartc_object` writes the object directly. Mixed objects enter legacy translation
-only for the remaining exports. Executables select SSA with `--experimental-ssa`.
+The default macOS ARM64 object and static-library builds translate the exports
+with the existing compiler and write the requested Mach-O object or archive.
+With `--experimental-ssa`, the driver validates the full C interface with
+`dartc_ffi`. If SSA owns every export, `dartc_object` writes the object
+directly. For a mixed object the existing compiler translates the remaining
+exports. The static archive contains the object selected by the same option.
 Linux uses the shared C interface and its existing ELF compiler.
 
 A constant integer getter becomes its resolved value. A mutable, initialized
@@ -214,6 +216,7 @@ enter and leave services. A pure call in a mixed library without an event loop
 tests that depth with an aligned acquire load. Zero admits it immediately, and a
 busy root takes the normal recursive gate. An event-capable library always enters
 the shared runtime even for a pure export. The outermost leave drains events.
+Default library builds keep their call depth in isolate storage.
 Calls from Dart bypass C admission. [Host contract](https://github.com/medz/dartc/issues/223) · [Darwin recursive initializer](https://github.com/apple-oss-distributions/libpthread/blob/main/include/pthread/pthread.h) · [Darwin LP64 mutex layout](https://github.com/apple-oss-distributions/libpthread/blob/main/include/sys/_pthread/_pthread_types.h)
 
 ### Whole-library MIR optimization

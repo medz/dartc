@@ -57,25 +57,21 @@ Future<Uint8List> buildProgram(
   return linkProgram(code, path, options);
 }
 
-ObjectPlan _plan(
-  SourceProgram program, {
-  bool executable = false,
-  bool strictInitializers = true,
-}) => ObjectPlan(
-  [
-    for (final library in program.libraries)
-      if (!library.element.isInSdk)
-        for (final unit in library.units) unit.ast,
-  ],
-  entry: executable ? program.main.element.entryPoint : null,
-  strictInitializers: strictInitializers,
-  refuseInitializer: (init, message) => throw CompileFailure([
-    SourceProblem(init.path, init.line, init.column, message),
-  ]),
-  sdkUnits: (e) => program.sdk
-      .where((l) => l.element.uri == e.uri)
-      .expand((l) => l.units.map((u) => u.ast)),
-);
+ObjectPlan _plan(SourceProgram program, {bool executable = false}) =>
+    ObjectPlan(
+      [
+        for (final library in program.libraries)
+          if (!library.element.isInSdk)
+            for (final unit in library.units) unit.ast,
+      ],
+      entry: executable ? program.main.element.entryPoint : null,
+      refuseInitializer: (init, message) => throw CompileFailure([
+        SourceProblem(init.path, init.line, init.column, message),
+      ]),
+      sdkUnits: (e) => program.sdk
+          .where((l) => l.element.uri == e.uri)
+          .expand((l) => l.units.map((u) => u.ast)),
+    );
 
 /// The executable of the program at [path], whose code is [code].
 Uint8List linkProgram(EmittedCode code, String path, CompileOptions options) =>
@@ -110,7 +106,9 @@ Future<({Uint8List bytes, String header})> buildLibrary(
   SsaObjectContract? ssaContract,
 }) async {
   final program = await loadProgram(path, sdk: sdk);
-  if (options.target == .macosArm64 && (kind == .object || kind == .static)) {
+  if (options.experimentalSsa &&
+      options.target == .macosArm64 &&
+      (kind == .object || kind == .static)) {
     return _ssaObject(
       program,
       options,
@@ -128,11 +126,12 @@ Future<({Uint8List bytes, String header})> buildLibrary(
   );
   final code = _emit(module!, options);
   final bytes = switch (options.target.system) {
-    .macos => linkMachoLibrary(
+    .macos => _macosLibrary(
       code,
-      name: installName ?? File(name).absolute.path,
-      identifier: Uri.file(name).pathSegments.last,
-      namesFunctions: options.namesFunctions,
+      kind,
+      name,
+      options.namesFunctions,
+      installName,
     ),
     .linux => _linuxLibrary(
       code,
@@ -153,7 +152,7 @@ Future<({Uint8List bytes, String header})> _ssaObject(
   String? archive,
 }) async {
   final api = libraryInterface(program, options.target);
-  final plan = _plan(program, strictInitializers: options.experimentalSsa);
+  final plan = _plan(program);
   final simplifies = options.optimizations.contains(Optimization.simplifyMir);
   final remaining = api.entries
       .where((e) => !plan.exports.containsKey(declarationOf(e.element)))
@@ -224,6 +223,30 @@ EmittedCode _emit(
     target: options.target,
     entry: entry,
   );
+}
+
+Uint8List _macosLibrary(
+  EmittedCode code,
+  LibraryKind kind,
+  String name,
+  bool namesFunctions,
+  String? installName,
+) {
+  final file = Uri.file(name).pathSegments.last;
+  return switch (kind) {
+    .object => writeMachoObject(code),
+    .static => writeArchive(
+      writeMachoObject(code),
+      '$file.o',
+      code.exports.keys,
+    ),
+    .shared => linkMachoLibrary(
+      code,
+      name: installName ?? File(name).absolute.path,
+      identifier: file,
+      namesFunctions: namesFunctions,
+    ),
+  };
 }
 
 Uint8List _linuxLibrary(

@@ -5,16 +5,16 @@ import '../support/compiler.dart';
 
 void main() {
   for (final optimize in [false, true]) {
-    for (final kind in ['exe', 'object']) {
-      for (final used in [true, false]) {
+    for (final kind in ['exe', 'object', 'static']) {
+      for (final (used, ssa) in [(true, true), (false, true), (true, false)]) {
         test(
-          '$kind closure access to a throwing initializer, used=$used, MIR=$optimize',
+          '$kind closure access to a throwing initializer, used=$used, SSA=$ssa, MIR=$optimize',
           () async {
             final expression = used ? 'read(() => value)' : '42';
-            final imports = kind == 'object'
+            final imports = kind != 'exe'
                 ? "import 'dart:ffi';\nimport 'package:dartc/interop.dart';\n"
                 : '';
-            final entry = kind == 'object'
+            final entry = kind != 'exe'
                 ? '@Export<Int64 Function()>()\nint inspect() => $expression;'
                 : 'void main() => print($expression);';
             final work = writePackageSources({
@@ -30,8 +30,8 @@ $entry
               [
                 path,
                 '--target=macos-arm64',
-                '--experimental-ssa',
-                if (kind == 'object') '--kind=object',
+                if (ssa) '--experimental-ssa',
+                if (kind != 'exe') '--kind=$kind',
                 if (!optimize) '--no-simplify-mir',
                 '-o',
                 '${work.path}/program',
@@ -40,9 +40,9 @@ $entry
               errors: errors,
               sdk: packagedSdkFor,
             );
-            expect(status, used ? 1 : 0, reason: '$errors');
-            if (used) {
-              final line = kind == 'object' ? 3 : 1;
+            expect(status, used && ssa ? 1 : 0, reason: '$errors');
+            if (used && ssa) {
+              final line = kind != 'exe' ? 3 : 1;
               expect(
                 '$errors',
                 contains(

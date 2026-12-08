@@ -46,7 +46,6 @@ final class ObjectPlan(
   TopLevelFunctionElement? entry,
   Iterable<CompilationUnit> Function(LibraryElement)? sdkUnits,
   final Never Function(BindingInitializer, String)? refuseInitializer,
-  bool strictInitializers = true,
 }) {
   final _functions = <Declaration, MirFunction>{};
   final _rejectedInitializers = <Declaration, (BindingInitializer, String)>{};
@@ -91,7 +90,7 @@ final class ObjectPlan(
       }
       _functions[body.declaration] = body;
     }
-    _checkInitializers(mir, entry, strictInitializers);
+    _checkInitializers(mir, entry);
     _closeCalls();
     if (mir.command case final root? when _functions.containsKey(root)) {
       _command = (root: root, needsCount: needsCount);

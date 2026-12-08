@@ -1,34 +1,50 @@
 # Integer bindings at a C export
 
-The fixture is the original `test/driver/integer_calls.dart` and its original C caller at `936ec504`. On Linux x64 the standalone compiler built from source generated these macOS ARM64 objects. The only CLI option that differs between the columns is `--no-simplify-mir`.
+The workload is the original `test/driver/integer_calls.dart` and its C caller. The Linux x64 standalone compiler cross-generates a macOS ARM64 object and static archive. On both revisions the CLI omits `--experimental-ssa` for the default measurements. The SSA rows supply it explicitly. The off column adds `--no-simplify-mir`. Each archive uses the basename `integer_calls.a`.
 
-| Compiler | MIR on, bytes | MIR off, bytes | Text on / off, bytes |
-| --- | ---: | ---: | ---: |
-| 936ec504, experimental SSA with mixed legacy code | 116,808 | 116,888 | 53,748 / 53,792 |
-| Per-isolate bindings, fully owned by SSA | 1,200 | 1,248 | 352 / 396 |
+| macOS ARM64 build | Object, MIR on / off (B) | Static archive, MIR on / off (B) |
+| --- | ---: | ---: |
+| Main `936ec504`, default | 116,768 / 116,768 | 117,048 / 117,048 |
+| Per-isolate bindings, default | 116,768 / 116,768 | 117,048 / 117,048 |
+| Main `936ec504`, explicit SSA | 116,808 / 116,888 | 117,048 / 117,048 |
+| Per-isolate bindings, explicit SSA | 1,200 / 1,248 | 1,480 / 1,528 |
 
-The new object has 72 bytes of writable data for the 8-byte counter and the 64-byte Darwin recursive mutex. The remaining 776 / 780 bytes cover Mach-O headers, alignment, relocations, symbols and strings. The two undefined symbols are `_pthread_mutex_lock` and `_pthread_mutex_unlock`. The object and archive entry paths write the same C header. The C caller exercises overflow, eight observed calls and the negative Int32 result.
+The default object, archive and generated C headers each match main byte for byte. Main accepted the experimental object path and used the existing backend for static archives. The new explicit SSA path also packages the owned object in the archive. Its text occupies 352 / 396 B, its 72 B of writable data hold the counter and recursive mutex, and its only undefined symbols are `_pthread_mutex_lock` and `_pthread_mutex_unlock`. The remaining 776 / 780 B cover the Mach-O headers, alignment, relocations, symbols and strings. The original C caller checks overflow, eight observed calls and a negative Int32 result.
 
-Issue #283 records an earlier optimized object of 111,968 bytes and a sequential C control of 824 bytes. The archived Apple Silicon run used another C build that emitted 1,064 bytes. The current Linux run cross-emitted the 1,200 / 1,248-byte objects with the same SHA-256 as the archived objects. Native Darwin call behavior for the complete current change still needs an Apple Silicon run. [Prior comparison and program](https://github.com/medz/dartc/issues/283)
+Issue #283 records an earlier optimized object of 111,968 B and a sequential C control of 824 B. The archived Apple Silicon run used a separate 1,064 B C build. Native Apple Silicon validation reported 35/35 at `525da2b`. The measurements in the table are Linux cross-generation. [Original measurements](https://github.com/medz/dartc/issues/283) · [Default-backend rollout](https://github.com/medz/dartc/issues/273)
 
-The stateless `integer_forwarding` fixture recursively swaps its arguments. The conservative termination check leaves recursion unproven, so an export acquires the same C admission lock even without a binding. Its object grows from 520 / 600 to 904 / 992 bytes. The eight-register signed ABI fixture adds a recursive sibling export and is 1,032 bytes in either mode. The standalone `integer_steps` and `integer_sign` fixtures retain their previous sizes.
+The stateless `integer_forwarding` fixture recursively swaps its arguments. The conservative termination check leaves recursion unproven, so its explicit SSA export acquires the C admission lock even without a binding. Its object grows from 520 / 600 to 904 / 992 B. The eight-register signed ABI fixture has a recursive sibling export and uses 1,032 B in either mode.
 
 ## Reproduce
+
+With Dart SDK 3.14.0, run these commands in each checkout to compare complete objects, archives and public C headers. The `linked_step` executable can also be cross-built on Linux. Its default and explicit SSA artifacts with symbols match their respective main artifacts in both MIR modes.
 
 ```sh
 dart pub get
 dart run patchwork apply analyzer
 dart run tool/build.dart
-build/dartc test/driver/integer_calls.dart --target=macos-arm64 --kind=object --header build/integer_calls.h -o build/on.o
-build/dartc test/driver/integer_calls.dart --target=macos-arm64 --kind=object --no-simplify-mir -o build/off.o
-wc -c build/on.o build/off.o
-dart test test/driver/integer_object_contract_test.dart test/driver/integer_initializer_test.dart
+emit() {
+  dest=$1
+  shift
+  mkdir -p "$dest"
+  build/dartc test/driver/integer_calls.dart --target=macos-arm64 --kind=object "$@" --header "$dest/object.h" -o "$dest/integer_calls.o"
+  build/dartc test/driver/integer_calls.dart --target=macos-arm64 --kind=static "$@" --header "$dest/static.h" -o "$dest/integer_calls.a"
+  cmp "$dest/object.h" "$dest/static.h"
+  wc -c "$dest/integer_calls.o" "$dest/integer_calls.a"
+}
+emit build/default/on
+emit build/default/off --no-simplify-mir
+emit build/ssa/on --experimental-ssa
+emit build/ssa/off --experimental-ssa --no-simplify-mir
+dart test --concurrency=1 test/driver/integer_object_contract_test.dart test/driver/integer_initializer_test.dart
 ```
 
-The cross-platform contract tests require emitted SSA bodies and reject entry into legacy code generation. They also turn off **all** optional optimizations in the unoptimized API build, check closure-mediated reads of a throwing initializer through both executable and exported-object entry points, and accept an unreachable initializer. On Apple Silicon run the C callers, same-thread recursive entry, blocked host thread, event drain and spawned-isolate tests with this command.
+The cross-platform tests check default backend selection, require the named SSA bodies for both explicit library formats, and reject legacy generation for pure integer exports. A mixed catching export must enter the existing compiler while its integer siblings remain owned. A throwing initializer reached through a closure is accepted by the default compiler and diagnosed by explicit SSA. An unreachable initializer compiles in either MIR mode.
+
+On Apple Silicon, run the native C callers, static linking, reentry, host contention, event drain, separate isolate bindings and the existing experimental executable tests on the commit under review.
 
 ```sh
-dart test test/driver/integer_calls_test.dart test/driver/isolate_bindings_test.dart
+dart test --concurrency=1 test/driver/integer_calls_test.dart test/driver/isolate_bindings_test.dart test/driver/linked_step_test.dart test/driver/library_test.dart
 ```
 
-On the Linux x64 host the native CLI also produced runnable Linux objects for the original C caller, lazy and self-referential initializers, mixed host admission, exceptions, event drain and eight signed arguments. The spawned-isolate executable printed independent child values in both runs. Those executions use the Linux backend. For the native Linux compiler itself, a single VM-driven `tool/build.dart` run measured 126.8 s / 16,959,904 bytes on main and 128.2 s / 17,010,192 bytes after this change on the shared runner.
+Linux x64 native checks cover both library formats of `integer_calls`, lazy and self-referential initializers, mixed host admission, exceptions, event drain, eight signed arguments and separate spawned isolates. These native executions use the Linux backend. The Linux x64 standalone compiler built with `tool/build.dart` in 118.2 s and occupied 17,010,704 B. The earlier main control on this runner reported 126.8 s and 16,959,904 B. Each is a single observation.

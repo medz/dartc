@@ -10,8 +10,9 @@ import 'system_calls.dart';
 const _lockSymbol = '.exportLock';
 
 /// What a library needs to be called.
-List<LirData> exportData(SystemCalls system) => [
-  LirData(hostDepth, List.filled(8, 0), writable: true),
+List<LirData> exportData(SystemCalls system, {required bool sharedDepth}) => [
+  // Mixed C entries can read the root depth before entering an isolate.
+  LirData(hostDepth, List.filled(8, 0), writable: true, isolated: !sharedDepth),
   LirData(_lockSymbol, system.recursiveMutex, writable: true),
 ];
 

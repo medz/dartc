@@ -103,7 +103,8 @@ LirModule lowerProgram(
   ];
   final leaves = _leaves(module);
   final bytes = bindings?.reserve(leaves.map((f) => f.name)) ?? 0;
-  final data = _data(module, statics, machine, calls, exports != null, bytes);
+  final sharedDepth = bindings?.includesExports ?? false;
+  final data = _data(module, statics, machine, calls, bytes, sharedDepth);
   final objects = [
     // Keep the stack limit within one load even when there are many globals.
     if (module.stackOverflow != null) stackLimit(),
@@ -247,8 +248,8 @@ List<LirData> _data(
   StaticData statics,
   MachineLowering machine,
   SystemCalls calls,
-  bool isLibrary,
   int bindingBytes,
+  bool sharedDepth,
 ) => [
   if (bindingBytes > 0)
     LirData(bindingData, List.filled(bindingBytes, 0), isolated: true),
@@ -257,7 +258,7 @@ List<LirData> _data(
     LirData(immediateKillSymbol, List.filled(8, 0), isolated: true),
   if (machine.usesBuffer)
     LirData(bufferSymbol, List.filled(outputBufferBytes, 0), isolated: true),
-  if (isLibrary) ...exportData(calls),
+  if (module.exports.isNotEmpty) ...exportData(calls, sharedDepth: sharedDepth),
   ...calls.data,
   if (module.callback != null) ...[...callbackData(calls), callbackMessage],
   if (machine.usesPortRegistry || machine.usesNativePorts) portRegistry(calls),

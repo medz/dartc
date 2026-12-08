@@ -2,11 +2,7 @@ part of '../dartc_driver.dart';
 
 extension _BindingPlan on ObjectPlan {
   /// Only nonthrowing integer operations may run before a binding is committed.
-  void _checkInitializers(
-    LibraryMir mir,
-    TopLevelFunctionElement? entry,
-    bool strict,
-  ) {
+  void _checkInitializers(LibraryMir mir, TopLevelFunctionElement? entry) {
     if (mir.initializers.isEmpty) return;
     final reached = _references(
       entry == null ? mir.exportRoots : [declarationOf(entry)],
@@ -31,7 +27,6 @@ extension _BindingPlan on ObjectPlan {
         continue;
       }
       rejected.add(getter);
-      if (!strict) continue;
       final name = init.name;
       final reason = recursiveFinal
           ? 'reentrant initialization of final variable $name'

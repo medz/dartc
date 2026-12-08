@@ -155,7 +155,7 @@ void _rejected(Host host) {
       path: pure,
       bodies: const {'step'},
       allowsLegacy: false,
-      options: CompileOptions(target: .linuxX64),
+      options: CompileOptions(target: host.target),
       message: 'must enter the new backend',
     ),
     (
@@ -200,50 +200,66 @@ void main() {
     _rejected(host);
     for (final MapEntry(key: name, value: fixture) in _programs.entries) {
       for (final optimized in [false, true]) {
-        test('C calls $name, optimized=$optimized', () async {
-          final work = writeSources({});
-          final path = 'test/driver/$name.dart';
-          final made = await compileLibrary(
-            path,
-            .object,
-            name: '${work.path}/$name.o',
-            options: CompileOptions(
-              target: host.target,
-              experimentalSsa: true,
-              optimizations: optimized ? {...Optimization.values} : {},
-            ),
-            ssaContract: _contract(path, {
-              ...fixture.bodies,
-              if (!optimized) ...fixture.plainOnly,
-            }, allowsLegacy: fixture.allowsLegacy),
+        for (final (kind, ssa) in [
+          (LibraryKind.object, true),
+          if (name == 'integer_calls') ...[
+            (LibraryKind.object, false),
+            (LibraryKind.static, false),
+            (LibraryKind.static, true),
+          ],
+        ]) {
+          test(
+            'C calls $name from ${kind.name}, SSA=$ssa, optimized=$optimized',
+            () async {
+              final work = writeSources({});
+              final path = 'test/driver/$name.dart';
+              final file = kind == LibraryKind.object ? '$name.o' : '$name.a';
+              final made = await compileLibrary(
+                path,
+                kind,
+                name: '${work.path}/$file',
+                options: CompileOptions(
+                  target: host.target,
+                  experimentalSsa: ssa,
+                  optimizations: optimized ? {...Optimization.values} : {},
+                ),
+                ssaContract: ssa
+                    ? _contract(path, {
+                        ...fixture.bodies,
+                        if (!optimized) ...fixture.plainOnly,
+                      }, allowsLegacy: fixture.allowsLegacy)
+                    : null,
+              );
+              if (fixture.bytes case final bytes?
+                  when ssa && kind == LibraryKind.object) {
+                expect(
+                  made.bytes.length,
+                  optimized ? bytes.optimized : bytes.plain,
+                );
+              }
+              File('${work.path}/$file').writeAsBytesSync(made.bytes);
+              File('${work.path}/$name.h').writeAsStringSync(made.header);
+              final built = host.compileC([
+                '-Wall',
+                '-Werror',
+                '-I.',
+                File('test/driver/$name.c').absolute.path,
+                file,
+                '-o',
+                'caller',
+              ], work.path);
+              expect(built.exitCode, 0, reason: '${built.stderr}');
+              final run = await host.run(
+                '${work.path}/caller',
+                arguments: [
+                  for (final (x, y, _) in _cases) ...['$x', '$y'],
+                ],
+              );
+              expect(run.code, 0, reason: run.errors);
+              expect(run.output.trimRight().split('\n'), fixture.output);
+            },
           );
-          if (fixture.bytes case final bytes?) {
-            expect(
-              made.bytes.length,
-              optimized ? bytes.optimized : bytes.plain,
-            );
-          }
-          File('${work.path}/$name.o').writeAsBytesSync(made.bytes);
-          File('${work.path}/$name.h').writeAsStringSync(made.header);
-          final built = host.compileC([
-            '-Wall',
-            '-Werror',
-            '-I.',
-            File('test/driver/$name.c').absolute.path,
-            '$name.o',
-            '-o',
-            'caller',
-          ], work.path);
-          expect(built.exitCode, 0, reason: '${built.stderr}');
-          final run = await host.run(
-            '${work.path}/caller',
-            arguments: [
-              for (final (x, y, _) in _cases) ...['$x', '$y'],
-            ],
-          );
-          expect(run.code, 0, reason: run.errors);
-          expect(run.output.trimRight().split('\n'), fixture.output);
-        });
+        }
       }
     }
   }
