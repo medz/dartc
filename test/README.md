@@ -43,8 +43,24 @@ up the test's process group. Use disposable containers for tests whose
 children deliberately change session. Rerun the reported Dart test to
 regenerate its temporary inputs.
 
-The default language and driver test target is macOS ARM64. To exercise Linux,
-use local Docker images with glibc 2.34 or later and gcc. Each test command has
+The default language and driver test target is macOS ARM64. Without an execution
+host, language tests still generate code for other targets, but do not run it.
+On a Linux x64 machine with glibc 2.34 or later (and gcc for C fixtures), select
+local execution explicitly:
+
+```sh
+DARTC_NATIVE_TARGET=linuxX64 \
+  dart test test/driver/native_linux_smoke_test.dart test/language/print_test.dart
+```
+
+Use `linuxArm64` on a Linux ARM64 machine, with cases for that target.
+`DARTC_NATIVE_TARGET` checks the Dart process ABI and `uname -sm` before
+selecting a host, and never uses Docker. Do not set it with `DARTC_TARGETS`.
+These checks verify the reported host and ABI; when reporting results, say
+separately whether the host itself is emulated.
+
+To exercise Linux in containers instead, use local Docker images with
+glibc 2.34 or later and gcc. Each test command has
 its own container, with the checkout mounted read-only, temporary work writable,
 and loopback and Unix sockets available:
 
