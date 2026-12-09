@@ -3,16 +3,27 @@ import 'dart:io';
 
 import 'package:dartc_compiler/driver.dart';
 
-const ssaVerificationPrep = 'dart run test/support/ssa_verification.dart';
+const ssaVerificationCommand = 'dart run test/support/ssa_verification.dart';
+const _testFile = 'test/driver/ssa_verification_test.dart';
+const _directoryVariable = 'DARTC_SSA_VERIFICATION_DIR';
 
-/// The directory a single verifier fixture run is allowed to publish to.
-final ssaVerificationDirectory = Directory(
-  Platform.environment['DARTC_SSA_VERIFICATION_DIR'] ??
-      'build/test/ssa_verification',
-);
+enum SsaVerificationCase(final String testName) {
+  diagnostic('the compiler reports the broken lowering edge and how to rerun'),
+  bytes('verifying SSA preserves pure and mixed executable bytes');
 
-File _receipt(String mode) =>
-    File('${ssaVerificationDirectory.path}/$mode.json');
+  String get command => '$ssaVerificationCommand $name';
+}
+
+Directory get _assertionDirectory {
+  final path = Platform.environment[_directoryVariable];
+  if (path == null || path.isEmpty) {
+    throw StateError('Run $ssaVerificationCommand from the repository root.');
+  }
+  return Directory(path);
+}
+
+File _receipt(Directory directory, SsaVerificationCase mode) =>
+    File('${directory.path}/${mode.name}.json');
 
 String _currentHead() {
   final result = Process.runSync('git', ['rev-parse', 'HEAD']);
@@ -21,22 +32,24 @@ String _currentHead() {
 }
 
 /// The result of preparing [mode] for this checkout.
-Map<String, Object?> readSsaVerificationReceipt(String mode) {
-  final receipt = _receipt(mode);
-  final rerun = '$ssaVerificationPrep $mode';
+Map<String, Object?> readSsaVerificationReceipt(SsaVerificationCase mode) {
+  final receipt = _receipt(_assertionDirectory, mode);
   if (!receipt.existsSync()) {
-    throw StateError('Missing ${receipt.path}; run $rerun.');
+    throw StateError('Missing ${receipt.path}; run ${mode.command}.');
   }
   final data = jsonDecode(receipt.readAsStringSync()) as Map<String, Object?>;
   if (data['head'] != _currentHead()) {
-    throw StateError('Stale ${receipt.path}; run $rerun.');
+    throw StateError('Stale ${receipt.path}; run ${mode.command}.');
   }
   return data;
 }
 
 /// The artifact of an independent build with the requested verifier setting.
 File ssaVerificationArtifact(String name, bool verifies) =>
-    File('${ssaVerificationDirectory.path}/$name-$verifies.macho');
+    _artifact(_assertionDirectory, name, verifies);
+
+File _artifact(Directory directory, String name, bool verifies) =>
+    File('${directory.path}/$name-$verifies.macho');
 
 List<String> brokenLoweringArguments(String source, String output) => [
   source,
@@ -118,7 +131,7 @@ void main(List<String> args) => print(choose(4, 9, args.length));
   };
 }
 
-Future<Map<String, Object?>> _bytes(Directory work) async {
+Future<Map<String, Object?>> _bytes(Directory work, Directory fixtures) async {
   final mixed = File.fromUri(work.uri.resolve('mixed.dart'))
     ..writeAsStringSync('''
 int twice(int x) => x + x;
@@ -141,40 +154,60 @@ void main(List<String> args) {
         options,
         verifiesSsa: verifies,
       );
-      ssaVerificationArtifact(name, verifies).writeAsBytesSync(build.bytes);
+      _artifact(fixtures, name, verifies).writeAsBytesSync(build.bytes);
       builds['$name-$verifies'] = build.backend.name;
     }
   }
   return builds;
 }
 
-Future<void> main(List<String> args) async {
-  final modes = switch (args) {
-    [] => ['diagnostic', 'bytes'],
-    ['diagnostic' || 'bytes'] => args,
-    _ => throw ArgumentError('Usage: $ssaVerificationPrep [diagnostic|bytes]'),
-  };
+Future<void> _prepare(SsaVerificationCase mode, Directory fixtures) async {
   final head = _currentHead();
-  ssaVerificationDirectory.createSync(recursive: true);
-  for (final mode in modes) {
-    final watch = Stopwatch()..start();
-    final receipt = _receipt(mode);
-    if (receipt.existsSync()) receipt.deleteSync();
-    final work = Directory(Directory.systemTemp.resolveSymbolicLinksSync())
-        .createTempSync('dartc-verify-ssa-');
-    try {
-      final data = await (mode == 'diagnostic'
-          ? _diagnostic(work)
-          : _bytes(work));
-      final staged = File('${receipt.path}.tmp')
-        ..writeAsStringSync(jsonEncode({'head': head, ...data}));
-      staged.renameSync(receipt.path);
-      final builds = mode == 'diagnostic' ? 1 : data.length;
-      stdout.writeln(
-        'Prepared $mode in ${watch.elapsedMilliseconds} ms ($builds builds).',
-      );
-    } finally {
-      work.deleteSync(recursive: true);
+  final watch = Stopwatch()..start();
+  final work = fixtures.createTempSync('input-');
+  final data = await switch (mode) {
+    .diagnostic => _diagnostic(work),
+    .bytes => _bytes(work, fixtures),
+  };
+  _receipt(
+    fixtures,
+    mode,
+  ).writeAsStringSync(jsonEncode({'head': head, ...data}));
+  final builds = mode == .diagnostic ? 1 : data.length;
+  stdout.writeln(
+    'Prepared ${mode.name} in ${watch.elapsedMilliseconds} ms; builds: $builds.',
+  );
+}
+
+Future<void> main(List<String> args) async {
+  if (!File(_testFile).existsSync()) {
+    throw StateError('Run $ssaVerificationCommand from the repository root.');
+  }
+  final mac = hostTarget?.name == 'macosArm64';
+  final modes = switch (args) {
+    [] => [SsaVerificationCase.diagnostic, if (mac) SsaVerificationCase.bytes],
+    ['diagnostic'] => [SsaVerificationCase.diagnostic],
+    ['bytes'] when mac => [SsaVerificationCase.bytes],
+    ['bytes'] => throw UnsupportedError('The byte check requires macOS ARM64.'),
+    _ => throw ArgumentError(
+      'Usage: $ssaVerificationCommand [diagnostic|bytes]',
+    ),
+  };
+  final fixtures = Directory(Directory.systemTemp.resolveSymbolicLinksSync())
+      .createTempSync('dartc-verify-ssa-');
+  try {
+    for (final mode in modes) {
+      await _prepare(mode, fixtures);
     }
+    final names = modes.map((mode) => RegExp.escape(mode.testName)).join('|');
+    final tests = await Process.start(
+      Platform.resolvedExecutable,
+      ['test', _testFile, '--reporter', 'expanded', '--name', '^(?:$names)\$'],
+      environment: {_directoryVariable: fixtures.path},
+      mode: ProcessStartMode.inheritStdio,
+    );
+    exitCode = await tests.exitCode;
+  } finally {
+    fixtures.deleteSync(recursive: true);
   }
 }
