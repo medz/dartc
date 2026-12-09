@@ -163,7 +163,6 @@ final class const Host._(
           environment: environment,
         ),
         workingDirectory: work,
-        environment: environment,
       );
       final process = await launch.timeout(
         deadline,
@@ -210,8 +209,24 @@ if [ -n "$2" ] && [ ! -x "$2" ]; then
   printf 'Native test executable is not mounted: %s\n' "$2" >&2
   exit 125
 fi
-shift 2
-exec "$@"
+seconds=$3
+shift 3
+if [ -z "$seconds" ]; then
+  exec "$@"
+fi
+group=$(mktemp) || exit
+trap 'rm -f "$group"' EXIT
+timeout --verbose -k 1s "$seconds" /bin/sh -c '
+  printf "%s\n" "$PPID" > "$1"
+  shift
+  exec "$@"
+' dartc-test "$group" "$@"
+status=$?
+if read -r group_id < "$group" && kill -KILL "-$group_id" 2>/dev/null; then
+  printf 'Native test cleanup found a surviving descendant\n' >&2
+  exit 125
+fi
+exit "$status"
 ''';
 
   List<String> _supervise(
@@ -265,19 +280,13 @@ exec "$@"
               '$key=$value',
             ],
             container ?? image!,
-            if (container != null) ...[
-              'timeout',
-              '--verbose',
-              '-k',
-              '1s',
-              '${seconds}s',
-            ],
             '/bin/sh',
             '-c',
             _containerEntry,
             'dartc-test',
             place,
             executable ?? '',
+            if (container == null) '' else '${seconds}s',
             ...command,
           ];
     return [
@@ -285,6 +294,10 @@ exec "$@"
       '--seconds',
       '${seconds + (container == null ? 0 : 2)}',
       if (image != null) ...['--remove-container', name],
+      if (container == null && image == null && environment.isNotEmpty) ...[
+        '--environment',
+        jsonEncode(environment),
+      ],
       '--',
       ...program,
     ];

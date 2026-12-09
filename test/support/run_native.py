@@ -18,11 +18,12 @@ def kill_group(pid):
         return False
 
 
-def invoke(seconds, command):
+def invoke(seconds, command, environment):
     started = time.monotonic()
     try:
         child = subprocess.Popen(
-            command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True
+            command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            start_new_session=True, env={**os.environ, **environment},
         )
     except OSError as error:
         raise RuntimeError(f"startup failed: {error}") from error
@@ -42,14 +43,15 @@ def invoke(seconds, command):
 def main(args):
     command = args.command
     try:
-        code, output, errors = invoke(args.seconds, command)
+        code, output, errors = invoke(args.seconds, command, args.environment)
         if command[0] == "docker":
+            detail = errors.decode("utf-8", "replace").strip()
             if code == 125 and b"is not mounted:" in errors:
-                raise RuntimeError(f"startup failed: {errors.decode('utf-8', 'replace').strip()}")
+                raise RuntimeError(f"startup failed: {detail}")
+            if code == 125 and b"Native test cleanup found a surviving descendant" in errors:
+                raise RuntimeError(detail)
             if b"timeout: sending signal " in errors:
-                raise RuntimeError(
-                    f"running or sending stdin timed out: {errors.decode('utf-8', 'replace').strip()}"
-                )
+                raise RuntimeError(f"running or sending stdin timed out: {detail}")
     except (RuntimeError, subprocess.TimeoutExpired) as error:
         failure = str(error)
         if args.remove_container:
@@ -60,8 +62,11 @@ def main(args):
                 )
             except subprocess.TimeoutExpired:
                 failure += "\nContainer removal exceeded 3s."
+        rerun = command
+        if args.environment:
+            rerun = ["env", *(f"{k}={v}" for k, v in args.environment.items()), *command]
         print(json.dumps({
-            "failure": f"{failure}\nRerun: cd {shlex.quote(os.getcwd())} && {shlex.join(command)}",
+            "failure": f"{failure}\nRerun: cd {shlex.quote(os.getcwd())} && {shlex.join(rerun)}",
         }))
         return
     print(json.dumps({
@@ -79,6 +84,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seconds", type=float, required=True)
     parser.add_argument("--remove-container")
+    # macOS may remove loader variables before the supervisor starts.
+    parser.add_argument("--environment", type=json.loads, default={})
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     if args.command[0] == "--":

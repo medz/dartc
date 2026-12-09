@@ -26,9 +26,10 @@ dart run tool/expect.dart --update <files>
 
 Native tests use Python 3 to supervise test programs and C compiler subprocesses.
 They run in temporary working directories and have a deadline, including for
-stdin and descendant output. On the local host the supervisor cleans up the
-process group. Processes that deliberately change session are outside that
-group.
+stdin and descendant output. The local and named-container supervisors clean
+up the test's process group. Use disposable containers for tests whose
+children deliberately change session. Rerun the reported Dart test to
+regenerate its temporary inputs.
 
 The default language and driver test target is macOS ARM64. To exercise Linux,
 use local Docker images with glibc 2.34 or later and gcc. Each test command has
