@@ -6,8 +6,8 @@ import 'dart:typed_data' show Uint8List;
 @Native<Int64 Function(Int64, Int64)>(symbol: 'getcwd')
 external int _workingDirectory(int buffer, int size);
 
-/// The directory that paths start at, for programs that do not reach
-/// `dart:io`, where overrides can give another.
+/// The directory that paths start at. This is for programs that do not reach
+/// `dart:io`, whose overrides can give another.
 Uri _workingUri() {
   final bytes = Uint8List(4096);
   final address = dataAddress(bytes);
