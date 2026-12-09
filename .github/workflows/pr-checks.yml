@@ -180,6 +180,9 @@ jobs:
         env:
           NATIVE_CASES: ${{ matrix.cases }}
           DARTC_VERIFY_SSA: '1'
+          NATIVE_HOST: ${{ matrix.host }}
+          NATIVE_RUNNER: ${{ matrix.runner }}
+          NATIVE_CHECK_RUN_ID: ${{ job.check_run_id }}
         run: |
           selected=$(jq -er 'to_entries[] | .key as $path | .value[] | "\($path)?full-name=\(. | @uri)"' <<< "$NATIVE_CASES")
           selectors=()
@@ -189,6 +192,8 @@ jobs:
           report="$RUNNER_TEMP/native-smoke.jsonl"
           dart test "${selectors[@]}" --concurrency=2 --reporter expanded --file-reporter "json:$report"
           jq -ers --argjson expected "$NATIVE_CASES" -f tool/check_native_smoke.jq "$report"
+          # Observation only. The existing test and receipt above still decide success.
+          python3 -B tool/native_receipt.py capture "$report" || echo 'Native provenance not observed'
 
   native-evidence:
     name: Verify native evidence
