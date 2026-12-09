@@ -138,6 +138,12 @@ jobs:
       - name: Resolve pinned build inputs
         run: python3 -B tool/prepare_ci.py
 
+      - name: Compile and link the record projection fixtures
+        if: matrix.host == 'macOS ARM64'
+        env:
+          DARTC_VERIFY_SSA: '1'
+        run: dart run test/support/compiler.dart
+
       - name: Check that SSA verification preserves artifact bytes
         if: matrix.host == 'macOS ARM64'
         run: dart test test/driver/ssa_verification_test.dart --reporter expanded

@@ -1,7 +1,8 @@
 # Testing
 
 Follow the [contributor setup](../README.md#contributing) to apply the analyzer
-patch before running the tests.
+patch before running the tests. On macOS ARM64, first build the native record
+fixtures with `dart run test/support/compiler.dart`.
 
 ```sh
 dart test                                # everything, on this machine
