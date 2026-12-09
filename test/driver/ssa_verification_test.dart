@@ -37,7 +37,7 @@ File _withBrokenLowering(Directory work) {
   final library = Uri.parse(lowering['rootUri'] as String)
       .resolve(lowering['packageUri'] as String);
   final source = File.fromUri(library.resolve(filename)).readAsStringSync();
-  const edge = 'end = Jump(Edge(yes.block, arguments));';
+  const edge = 'Edge(yes.block, arguments)';
   expect(
     RegExp(RegExp.escape(edge)).allMatches(source),
     hasLength(1),
@@ -49,9 +49,7 @@ File _withBrokenLowering(Directory work) {
       overlay.resolve(lowering['packageUri'] as String).resolve(filename),
     )
     ..createSync(recursive: true)
-    ..writeAsStringSync(
-      source.replaceFirst(edge, 'end = Jump(Edge(yes.block));'),
-    );
+    ..writeAsStringSync(source.replaceFirst(edge, 'Edge(yes.block)'));
   return File.fromUri(work.uri.resolve('package_config.json'))
     ..writeAsStringSync(jsonEncode(config));
 }
