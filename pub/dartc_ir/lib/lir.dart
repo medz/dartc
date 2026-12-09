@@ -9,6 +9,10 @@ final class ConstI64(final int bits) extends WordOp;
 
 final class CopyI64(final ValueId value) extends WordOp;
 
+final class SignedI64ToF64(final ValueId value) extends WordOp;
+
+final class SqrtF64(final ValueId value) extends WordOp;
+
 /// The low 32 bits of [value], extended with zeroes to a word.
 final class ZeroExtendI32(final ValueId value) extends WordOp;
 
@@ -71,8 +75,11 @@ final class SelectI64(
 ) extends WordOp;
 
 /// Calls the function of [target] with the platform's C convention.
-final class CallI64(final Declaration target, Iterable<ValueId> arguments)
-    extends WordOp {
+final class CallDirect(
+  final Declaration target,
+  Iterable<ValueId> arguments, {
+  final ScalarSignature signature = const ScalarSignature(),
+}) extends WordOp {
   final List<ValueId> arguments = .unmodifiable(arguments);
 }
 
@@ -80,6 +87,8 @@ final class CallI64(final Declaration target, Iterable<ValueId> arguments)
 List<ValueId> operandsOf(WordOp operation) => switch (operation) {
   ConstI64() || StackSpace() || DataAddress() => const [],
   CopyI64(:final value) ||
+  SignedI64ToF64(:final value) ||
+  SqrtF64(:final value) ||
   ZeroExtendI32(:final value) ||
   SignExtendI32(:final value) ||
   IsZeroI64(:final value) => [value],
@@ -96,5 +105,5 @@ List<ValueId> operandsOf(WordOp operation) => switch (operation) {
     ifTrue,
     ifFalse,
   ],
-  CallI64(:final arguments) => arguments,
+  CallDirect(:final arguments) => arguments,
 };

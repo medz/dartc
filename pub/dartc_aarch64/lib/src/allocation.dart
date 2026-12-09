@@ -1,6 +1,8 @@
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 
+import 'encoding.dart' show d0;
+
 /// Where a value is kept for all of its life: a register, or a slot of the
 /// frame.
 extension type const Location._(int _code) {
@@ -17,7 +19,30 @@ extension type const Location._(int _code) {
 const _volatile = [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15];
 
 /// Registers that a call keeps. x28 is kept as well, by not using it.
-const preserved = [19, 20, 21, 22, 23, 24, 25, 26, 27];
+const _preserved = [19, 20, 21, 22, 23, 24, 25, 26, 27];
+
+// d8 through d15 preserve their low 64 bits. d31 is scratch for spills.
+final _preservedDoubles = [for (var i = 8; i < 16; i++) d0 + i];
+final _volatileDoubles = [
+  for (var i = 0; i < 31; i++)
+    if (i < 8 || i >= 16) d0 + i,
+];
+final _wordRegisters = [..._volatile, ..._preserved];
+final _doubleRegisters = [..._volatileDoubles, ..._preservedDoubles];
+
+/// AAPCS64 assigns integer and floating-point arguments independently.
+Iterable<(ValueId, int)> argumentRegisters(
+  List<ValueId> arguments,
+  ScalarSignature signature,
+) sync* {
+  var word = 0, floating = d0;
+  for (final (i, argument) in arguments.indexed) {
+    yield (argument, signature.doubles.contains(i) ? floating++ : word++);
+  }
+}
+
+int resultRegister(ScalarSignature signature) =>
+    signature.returnsDouble ? d0 : 0;
 
 /// Where each value of [function] is kept. Constants are made where they are
 /// used, and a comparison used only by the next selection or branch is made
@@ -26,6 +51,9 @@ final class Allocation(final LirFunction function) {
   final constants = <ValueId, int>{};
   final comparisons = <ValueId, SignedLessI64>{};
   final locations = <ValueId, Location>{};
+  late final doubles = {
+    for (final i in function.signature.doubles) function.parameters[i],
+  };
 
   /// Calls whose result is returned directly from the same block.
   final tailCalls = <ValueId>{};
@@ -76,10 +104,17 @@ final class Allocation(final LirFunction function) {
     void use(ValueId value) => _uses[value] = uses(value) + 1;
     for (final block in function.blocks) {
       if ((block.definitions.lastOrNull, block.end)
-          case ((final id, CallI64()), Return(:final value)) when id == value) {
+          case ((final id, CallDirect()), Return(:final value))
+          when id == value) {
         tailCalls.add(id);
       }
-      for (final (_, operation) in block.definitions) {
+      for (final (id, operation) in block.definitions) {
+        if (operation
+            case SqrtF64() ||
+                SignedI64ToF64() ||
+                CallDirect(signature: ScalarSignature(returnsDouble: true))) {
+          doubles.add(id);
+        }
         operandsOf(operation).forEach(use);
       }
       switch (block.end) {
@@ -132,7 +167,7 @@ final class Allocation(final LirFunction function) {
       }
       for (final (id, operation) in block.definitions) {
         writes.add(id);
-        if ((operation is CallI64 || operation is CallAddress) &&
+        if ((operation is CallDirect || operation is CallAddress) &&
             !tailCalls.contains(id)) {
           _callPositions.add(position);
         }
@@ -194,22 +229,30 @@ final class Allocation(final LirFunction function) {
   /// Prefers the registers in which calls, returns and the entry want values,
   /// and gives the arguments of an edge the preference of its parameters.
   void _hint() {
-    for (final (i, parameter) in function.parameters.indexed) {
-      if (i < 8) _hints[parameter] = i;
+    for (final (parameter, register) in argumentRegisters(
+      function.parameters,
+      function.signature,
+    )) {
+      _hints[parameter] = register;
     }
     final parameters = {
       for (final block in function.blocks) block.id: block.parameters,
     };
     for (final block in function.blocks) {
       for (final (id, operation) in block.definitions) {
-        if (operation case CallI64(:final arguments)) {
-          _hints[id] = 0;
-          for (final (i, argument) in arguments.indexed) {
-            _hints.putIfAbsent(argument, () => i);
+        if (operation case CallDirect(:final arguments, :final signature)) {
+          _hints[id] = resultRegister(signature);
+          for (final (argument, register) in argumentRegisters(
+            arguments,
+            signature,
+          )) {
+            _hints.putIfAbsent(argument, () => register);
           }
         }
       }
-      if (block.end case Return(:final value)) _hints[value] = 0;
+      if (block.end case Return(:final value)) {
+        _hints[value] = resultRegister(function.signature);
+      }
     }
     for (final block in function.blocks.reversed) {
       for (final edge in block.end.edges) {
@@ -240,11 +283,16 @@ final class Allocation(final LirFunction function) {
           if (locations[other]! case final at when at.isRegister) at.register,
       };
       final crosses = _callPositions.any((call) => start < call && call < end);
-      final pool = crosses ? preserved : [..._volatile, ...preserved];
-      final register = [
-        ?_hints[value],
-        ...pool,
-      ].where((r) => pool.contains(r) && !busy.contains(r)).firstOrNull;
+      final floating = doubles.contains(value);
+      final preserved = floating ? _preservedDoubles : _preserved;
+      final pool = crosses
+          ? preserved
+          : (floating ? _doubleRegisters : _wordRegisters);
+      final hint = _hints[value];
+      final register =
+          hint != null && pool.contains(hint) && !busy.contains(hint)
+          ? hint
+          : pool.where((r) => !busy.contains(r)).firstOrNull;
       if (register == null) {
         locations[value] = .inSlot(slots++);
       } else {

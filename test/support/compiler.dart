@@ -41,16 +41,25 @@ Future<void> main() async {
         output: '$mode/$name',
       );
     }
-    await _compileCaller(
-      host,
-      sdk,
-      options,
-      File('test/driver/integer_steps.dart').absolute,
-      name: 'integer_steps',
-      bodies: ['identity', 'step', 'callStep'],
-      caller: File('test/driver/integer_steps.c').absolute.path,
-      output: 'build/test/integer_steps/mir-$optimized',
-    );
+    for (final (name, bodies) in [
+      ('integer_steps', ['identity', 'step', 'callStep']),
+      ('math_sqrt', ['root']),
+      (
+        'math_sqrt_calls',
+        ['choose', '_counted', 'visits', if (!optimized) 'sqrt'],
+      ),
+    ]) {
+      await _compileCaller(
+        host,
+        sdk,
+        options,
+        File('test/driver/$name.dart').absolute,
+        name: name,
+        bodies: bodies,
+        caller: File('test/driver/$name.c').absolute.path,
+        output: 'build/test/$name/mir-$optimized',
+      );
+    }
     for (final (name, owner) in [
       ('effects', ExecutableBackend.ssa),
       ('throwing', ExecutableBackend.legacy),

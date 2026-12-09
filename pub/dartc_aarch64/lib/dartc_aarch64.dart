@@ -4,16 +4,15 @@ import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_object/dartc_object.dart';
 
-import 'src/allocation.dart' show preserved;
 import 'src/emitter.dart';
 
 /// The most parameters of a function here, which are those passed in
 /// registers.
 const maxParameters = 8;
 
-/// The most values of a function, whose slots, after the preserved registers,
-/// are reached by single loads and stores.
-final maxValues = 4095 - preserved.length;
+/// A scaled load or store can reach 4096 stack words. Each spilled value
+/// takes one slot and each distinct saved register needs at least one value.
+const maxValues = 4096;
 
 /// A frame record and at most one word per LIR value, for its spill or a
 /// distinct saved register. Integer initializers have no stack buffers. Count

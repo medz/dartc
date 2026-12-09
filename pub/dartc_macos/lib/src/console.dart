@@ -29,10 +29,10 @@ LirFunction writeConsoleLine(int? maximum) {
     prepare.edge([zero]),
   );
   final buffer = small.add(StackSpace(capacity));
-  small.add(CallI64(_copy, [buffer, data, length]));
+  small.add(CallDirect(_copy, [buffer, data, length]));
   small.add(StoreWord(small.add(AddI64(buffer, length)), feed, .byte));
   final size = small.add(AddI64(length, one));
-  final bytes = small.add(CallI64(_write, [one, buffer, size]));
+  final bytes = small.add(CallDirect(_write, [one, buffer, size]));
   small.end = Branch(
     small.add(SubI64(bytes, size)),
     prepare.edge([bytes]),
@@ -69,7 +69,7 @@ void _drain(
   final stalled = f.block(), advance = f.block(3);
   final consume = f.block(), next = f.block(), partial = f.block();
   final [vec, count] = retry.parameters;
-  final bytes = retry.add(CallI64(_writev, [one, vec, count]));
+  final bytes = retry.add(CallDirect(_writev, [one, vec, count]));
   retry.end = Jump(progress.edge([vec, count, bytes]));
   final [head, n, completed] = progress.parameters;
   progress.end = Branch(
@@ -133,7 +133,7 @@ LirFunction _boundedLine(int maximum) {
   append.add(StoreWord(end, append.number(10), .byte));
   append.end = Jump(send.edge([buffer, append.add(AddI64(length, one))]));
   final [at, left] = send.parameters;
-  final wrote = send.add(CallI64(_write, [one, at, left]));
+  final wrote = send.add(CallDirect(_write, [one, at, left]));
   final remainder = send.add(SubI64(left, wrote));
   send.end = Branch(remainder, incomplete.edge(), done.edge());
   incomplete.end = Branch(
@@ -163,7 +163,7 @@ void _resumeWrite(
     fail.edge([stalled.number(eio)]),
   );
   final error = readError.add(
-    LoadWord(readError.add(CallI64(_errno, [])), .word32),
+    LoadWord(readError.add(CallDirect(_errno, [])), .word32),
   );
   readError.end = Branch(readError.offset(error, -eintr), check.edge(), retry);
   check.end = Branch(
@@ -175,7 +175,9 @@ void _resumeWrite(
   // Darwin pollfd holds a 32-bit fd, 16-bit events and 16-bit revents.
   final fd = wait.add(StackSpace(8));
   wait.add(StoreWord(fd, wait.number(1 | (pollout << 32)), .word));
-  final ready = wait.add(CallI64(_poll, [fd, wait.number(1), wait.number(-1)]));
+  final ready = wait.add(
+    CallDirect(_poll, [fd, wait.number(1), wait.number(-1)]),
+  );
   wait.end = Branch(
     wait.offset(wait.add(ZeroExtendI32(ready)), -1),
     readError.edge(),
@@ -183,7 +185,11 @@ void _resumeWrite(
   );
   fail.end = Return(
     fail.add(
-      CallI64(_errc, [fail.number(1), fail.parameters.single, fail.number(0)]),
+      CallDirect(_errc, [
+        fail.number(1),
+        fail.parameters.single,
+        fail.number(0),
+      ]),
     ),
   );
 }

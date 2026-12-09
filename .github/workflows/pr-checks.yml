@@ -97,6 +97,9 @@ jobs:
                   "C calls direct and locally projected record sums",
                   "record fields run in order and escaping records retain their shape"
                 ],
+                "test/driver/math_sqrt_test.dart": [
+                  "C calls sqrt with runtime doubles and mixed scalar arguments"
+                ],
                 "test/driver/linked_step_test.dart": [
                   "dartc links and runs step with MIR optimization false",
                   "dartc links and runs step with MIR optimization true",

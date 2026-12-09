@@ -1,7 +1,8 @@
 import 'dart:typed_data';
 
 import 'package:dartc_aarch64/dartc_aarch64.dart';
-import 'package:dartc_ffi/dartc_ffi.dart' show IntegerAbi;
+import 'package:dartc_ffi/dartc_ffi.dart'
+    show NativeFloating, NativeInteger, NativeSignature, NativeType;
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/word_builder.dart';
@@ -62,7 +63,7 @@ Uint8List linkCommand(
     final zero = block.number(0);
     final negative = block.add(SignedLessI64(count, zero));
     final arguments = block.add(SelectI64(negative, zero, count));
-    block.end = Return(block.add(CallI64(main, [arguments])));
+    block.end = Return(block.add(CallDirect(main, [arguments])));
     return builder.finish();
   }
 

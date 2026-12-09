@@ -30,8 +30,10 @@ extension MirLowering on MirFunction {
         if (operation case ConstructRecord(:final fields)) records[id] = fields;
         final op = switch (operation) {
           IntLiteral(:final value) => ConstI64(value),
+          IntToDouble(:final value) => SignedI64ToF64(value),
+          DoubleSqrt(:final value) => SqrtF64(value),
           StringLiteral(:final text) => DataAddress(literal!(text)),
-          IntToString(:final value) => CallI64(decimalText, [
+          IntToString(:final value) => CallDirect(decimalText, [
             value,
             add(StackSpace(decimalBufferBytes)),
           ]),
@@ -62,10 +64,8 @@ extension MirLowering on MirFunction {
             records[record]![index],
           ),
           ListLength(:final list) => CopyI64(list),
-          StaticCall(:final target, :final arguments) => CallI64(
-            target,
-            arguments,
-          ),
+          StaticCall(:final target, :final arguments, :final signature) =>
+            CallDirect(target, arguments, signature: signature),
         };
         if (op != null) definitions.add((id, op));
       }
@@ -73,7 +73,11 @@ extension MirLowering on MirFunction {
       return BasicBlock(block.id, block.parameters, definitions, end);
     }
 
-    return LirFunction(declaration, blocks.map(lowerBlock));
+    return LirFunction(
+      declaration,
+      blocks.map(lowerBlock),
+      signature: signature,
+    );
   }
 }
 
@@ -150,6 +154,8 @@ ListUse listUse(MirFunction body, Map<Declaration, Set<int>> signatures) {
         ReadBinding() => true,
         WriteBinding(:final value) => !lists.contains(value),
         IntToString(:final value) ||
+        IntToDouble(:final value) ||
+        DoubleSqrt(:final value) ||
         IsNull(:final value) => !lists.contains(value),
         Invoke(:final function, :final arguments) =>
           !lists.contains(function) && !arguments.any(lists.contains),

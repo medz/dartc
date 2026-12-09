@@ -49,7 +49,7 @@ extension _BindingPlan on ObjectPlan {
         (d) =>
             !(bodies[d]?.blocks.every(
                   (b) => b.definitions.every(
-                    (value) => isIntegerOperation(value.$2),
+                    (value) => isNonthrowingScalarOp(value.$2),
                   ),
                 ) ??
                 false),

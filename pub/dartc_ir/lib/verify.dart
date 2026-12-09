@@ -104,7 +104,7 @@ void verifyLir(LirFunction body, Map<Declaration, int> signatures) {
     operation,
   ) {
     switch (operation) {
-      case CallI64(:final target, :final arguments):
+      case CallDirect(:final target, :final arguments):
         verifier.call(block, value, target, arguments.length, signatures, true);
       case CallAddress(:final arguments):
         verifier.callback(block, value, arguments.length);

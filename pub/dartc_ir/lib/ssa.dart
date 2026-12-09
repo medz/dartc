@@ -10,13 +10,23 @@ extension type const ValueId(int index) {}
 /// Identifies a control-flow destination within a function.
 extension type const BlockId(int index) {}
 
+/// The parameters and result carried as unboxed doubles in a scalar call.
+final class const ScalarSignature({
+  final Set<int> doubles = const {},
+  final bool returnsDouble = false,
+});
+
 /// Value numbers are local to one function. Each parameter and definition
 /// defines one number. Edges supply the parameters of their destination.
 final class FunctionBody<O>(
   final Declaration declaration,
-  Iterable<BasicBlock<O>> blocks,
-) {
+  Iterable<BasicBlock<O>> blocks, {
+  final ScalarSignature signature = const ScalarSignature(),
+}) {
   final List<BasicBlock<O>> blocks = .unmodifiable(blocks);
+
+  FunctionBody<O> withBlocks(Iterable<BasicBlock<O>> blocks) =>
+      FunctionBody(declaration, blocks, signature: signature);
 
   /// The parameters of the function, which are those of its first block.
   List<ValueId> get parameters => blocks.first.parameters;

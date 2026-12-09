@@ -8,18 +8,26 @@ const _unlock = (library: 'libSystem', name: 'pthread_mutex_unlock');
 Uint8List macosRecursiveMutex() =>
     Uint8List(64)..buffer.asByteData().setUint32(0, 0x32aaaba2, .little);
 
-/// C entries for a fully owned object, or for integers emitted alongside the
-/// full runtime. Internal Dart calls always name the unadapted function.
-final class IntegerEntries(
+/// C entries for scalar Dart functions. Internal calls name the unadapted body.
+final class ScalarEntries(
   final Map<Declaration, String> exports,
   final Map<Declaration, String> symbols,
-  final Map<Declaration, IntegerAbi> abis,
+  final Map<Declaration, NativeSignature> abis,
   final Set<Declaration> pure,
 ) {
   final names = <String, String>{};
   final wrappers = <Fragment>[];
 
-  /// A closed integer library has no callbacks, event source or external
+  static bool supports(NativeSignature signature) {
+    bool scalar(NativeType t) => switch (t) {
+      NativeInteger(isSigned: true, size: 4 || 8) ||
+      NativeFloating(size: 8) => true,
+      _ => false,
+    };
+    return scalar(signature.result) && signature.parameters.every(scalar);
+  }
+
+  /// A closed scalar library has no callbacks, event source or external
   /// side effects. A bounded, state-independent result can be ordered at
   /// entry when every host call is known to return.
   void standalone({required bool serialized, required bool allReturn}) {
@@ -31,29 +39,42 @@ final class IntegerEntries(
 
   String _adapter(Declaration target, String name, {bool lock = false}) {
     final abi = abis[target]!;
-    if (!lock && abi.result == 64 && abi.parameters.every((b) => b == 64)) {
+    if (!lock &&
+        abi.result.size == 8 &&
+        abi.parameters.every((p) => p.size == 8)) {
       return symbols[target]!;
     }
     final symbol = 'dartc.export.$name';
+    final signature = ScalarSignature(
+      returnsDouble: abi.result is NativeFloating,
+      doubles: {
+        for (final (i, p) in abi.parameters.indexed)
+          if (p is NativeFloating) i,
+      },
+    );
     final builder = WordBuilder(target),
         block = builder.block(abi.parameters.length);
     final mutex = lock ? block.add(DataAddress(_exportMutex)) : null;
-    if (mutex != null) block.add(CallI64(_lock, [mutex]));
+    if (mutex != null) block.add(CallDirect(_lock, [mutex]));
     final args = [
-      for (final (i, bits) in abi.parameters.indexed)
-        if (bits == 32)
+      for (final (i, p) in abi.parameters.indexed)
+        if (p.size == 4)
           block.add(SignExtendI32(block.parameters[i]))
         else
           block.parameters[i],
     ];
-    final result = block.add(CallI64(target, args));
-    if (mutex != null) block.add(CallI64(_unlock, [mutex]));
+    final result = block.add(CallDirect(target, args, signature: signature));
+    if (mutex != null) block.add(CallDirect(_unlock, [mutex]));
     // A C int32_t result consumes w0. Return its low word explicitly.
     block.end = Return(
-      abi.result == 32 ? block.add(ZeroExtendI32(result)) : result,
+      abi.result.size == 4 ? block.add(ZeroExtendI32(result)) : result,
     );
     wrappers.add(
-      compileFunction(builder.finish(), symbol, (d) => symbols[d] ?? d.name),
+      compileFunction(
+        builder.finish(signature: signature),
+        symbol,
+        (d) => symbols[d] ?? d.name,
+      ),
     );
     return symbol;
   }
@@ -61,7 +82,7 @@ final class IntegerEntries(
 
 Uint8List writeLibraryObject(
   List<Fragment> bodies,
-  IntegerEntries entries, {
+  ScalarEntries entries, {
   required int bindingBytes,
   required bool allReturn,
 }) {
