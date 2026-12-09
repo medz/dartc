@@ -13,6 +13,7 @@ typedef Run = ({int code, String output, String errors});
 
 /// A system that programs are run on.
 ///
+/// An explicitly requested local Linux target runs without Docker.
 /// Linux images run in disposable containers with the test's work mounted.
 /// `DARTC_LINUX_ARM64` and `DARTC_LINUX_X64` can also name running containers.
 final class const Host._(
@@ -20,15 +21,29 @@ final class const Host._(
   final String? _container,
   final String? _image,
 }) {
-  /// Those that tests use: the ones that `DARTC_TARGETS` lists, or else this
-  /// machine.
-  static final List<Host> all = () {
-    final listed = Platform.environment['DARTC_TARGETS'];
+  /// Those that the execution tests use.
+  static final List<Host> all = fromEnvironment(Platform.environment);
+
+  /// A required local target, the configured targets, or the existing default.
+  static List<Host> fromEnvironment(Map<String, String> environment) {
+    final required = environment['DARTC_NATIVE_TARGET'];
+    final listed = environment['DARTC_TARGETS'];
+    if (required != null) {
+      if (listed != null) {
+        throw StateError('Set DARTC_NATIVE_TARGET or DARTC_TARGETS, not both.');
+      }
+      final target = Target.values.asNameMap()[required];
+      if (target == null) {
+        throw StateError('Unknown DARTC_NATIVE_TARGET: "$required".');
+      }
+      return [requireNative(target)];
+    }
     if (listed == null) return [?local];
     return [
-      for (final name in listed.split(',')) _of(Target.values.byName(name)),
+      for (final name in listed.split(','))
+        _of(Target.values.byName(name), environment),
     ];
-  }();
+  }
 
   /// The one that tests run on, if programs can be made for it.
   static final Host? local = Platform.isMacOS
@@ -41,19 +56,45 @@ final class const Host._(
     null => null,
   };
 
-  static Host _of(Target target) {
+  /// Refuses a required local run if either Dart or the OS has the wrong ABI.
+  static Host requireNative(Target target) {
+    final actual = hostTarget;
+    if (actual != target) {
+      throw StateError(
+        'Native execution requires ${target.name}; '
+        'Dart is running on ${actual?.name ?? 'an unsupported host'}.',
+      );
+    }
+    final expected = switch (target) {
+      .macosArm64 => 'Darwin arm64',
+      .linuxArm64 => 'Linux aarch64',
+      .linuxX64 => 'Linux x86_64',
+    };
+    final result = Process.runSync('uname', ['-sm']);
+    final reported = '${result.stdout}'.trim();
+    if (result.exitCode != 0 || reported != expected) {
+      throw StateError(
+        'Native execution requires $expected; uname reported "$reported".',
+      );
+    }
+    return Host._(target);
+  }
+
+  static Host _of(Target target, Map<String, String> environment) {
     if (target == .macosArm64) return const Host._(Target.macosArm64);
     final variable = 'DARTC_${target.label.toUpperCase()}';
-    final image = Platform.environment['${variable}_IMAGE'];
+    final image = environment['${variable}_IMAGE'];
     if (image != null) return Host._(target, image: image);
-    final container = Platform.environment[variable];
+    final container = environment[variable];
     return container == null
         ? throw StateError('Set ${variable}_IMAGE or $variable.')
         : Host._(target, container: container);
   }
 
   /// Why programs cannot run anywhere, or null where they can.
-  static String? get missing => all.isEmpty ? 'requires macOS' : null;
+  static String? get missing => all.isEmpty
+      ? 'no execution host; select DARTC_NATIVE_TARGET or DARTC_TARGETS'
+      : null;
 
   /// What Docker gives for programs that crash, instead of negative numbers.
   static const _signals = {132, 133, 134, 135, 136, 139};
