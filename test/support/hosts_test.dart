@@ -55,11 +55,31 @@ void main() {
 
   final target = hostTarget;
   if (target != null) {
+    final environment = {
+      'DARTC_NATIVE_TARGET': target.name,
+      'DARTC_${target.label.toUpperCase()}_IMAGE': 'not-used-locally',
+    };
+    final expected = switch (target) {
+      .macosArm64 => 'Darwin arm64',
+      .linuxArm64 => 'Linux aarch64',
+      .linuxX64 => 'Linux x86_64',
+    };
+    final kernel = Process.runSync('uname', ['-sm']);
+    final reported = '${kernel.stdout}'.trim();
+    if (kernel.exitCode != 0 || reported != expected) {
+      test('required native execution rejects an unverified kernel', () {
+        expect(
+          () => Host.fromEnvironment(environment),
+          stateError(
+            'Native execution requires $expected; uname reported "$reported".',
+          ),
+        );
+      });
+      return;
+    }
+
     test('required native execution uses the local supervisor', () async {
-      final host = Host.fromEnvironment({
-        'DARTC_NATIVE_TARGET': target.name,
-        'DARTC_${target.label.toUpperCase()}_IMAGE': 'not-used-locally',
-      }).single;
+      final host = Host.fromEnvironment(environment).single;
       expect(host.target, target);
       expect(await host.run('/bin/sh', arguments: ['-c', 'printf host']), (
         code: 0,
