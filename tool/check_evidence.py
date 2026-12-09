@@ -93,8 +93,49 @@ def check_benchmarks(title, body):
             yield "PR description: dartc-benchmark needs a common options array, [] for defaults"
 
 
-def check_pull_request(event):
-    request = json.loads(event.read_text(encoding="utf-8"))["pull_request"]
+def preview_pull_request(event):
+    """Describe the event's route, without treating it as a code receipt."""
+    action, request = event["action"], event["pull_request"]
+    number, repository = event["number"], event["repository"]["id"]
+    head, base = request["head"], request["base"]
+    if (
+        action not in {"opened", "reopened", "synchronize", "edited"}
+        or type(number) is not int
+        or number < 1
+        or request["number"] != number
+        or type(repository) is not int
+        or repository < 1
+        or base["repo"]["id"] != repository
+        or not COMMIT.fullmatch(head["sha"])
+        or not COMMIT.fullmatch(base["sha"])
+    ):
+        raise ValueError("Invalid pull request identity")
+    git("check-ref-format", "refs/heads/" + base["ref"])
+    changes = event.get("changes")
+    metadata = (
+        action == "edited"
+        and isinstance(changes, dict)
+        and changes
+        and changes.keys() <= {"title", "body"}
+        and all(
+            isinstance(change, dict)
+            and change.keys() == {"from"}
+            and (isinstance(change["from"], str) or (key == "body" and change["from"] is None))
+            for key, change in changes.items()
+        )
+    )
+    return {
+        "pr": number,
+        "repository_id": repository,
+        "action": action,
+        "head": head["sha"],
+        "base": {"ref": base["ref"], "sha": base["sha"]},
+        "route": "metadata-edit" if metadata else "full-checks",
+        "required_checks_verified": False,
+    }
+
+
+def check_pull_request(request):
     head, base = request["head"]["sha"], request["base"]["sha"]
     if not COMMIT.fullmatch(head) or not COMMIT.fullmatch(base) or git("rev-parse", "HEAD") != head:
         yield "Evidence must be checked on the proposed pull request commit"
@@ -120,7 +161,7 @@ def check_pull_request(event):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("pr", "native"))
+    parser.add_argument("mode", choices=("pr", "pr-preview", "native"))
     parser.add_argument("input", help="PR event file or native smoke job result")
     args = parser.parse_args()
     if args.mode == "native":
@@ -128,12 +169,20 @@ def main():
             sys.exit(f"Native SSA ownership and execution receipt missing ({args.input or 'no result'})")
         print("Verified the native SSA ownership and execution receipt.")
         return
-    failures = list(check_pull_request(Path(args.input)))
+    try:
+        event = json.loads(Path(args.input).read_text(encoding="utf-8"))
+        preview = preview_pull_request(event) if args.mode == "pr-preview" else None
+        failures = list(check_pull_request(event["pull_request"]))
+    except (KeyError, OSError, TypeError, ValueError, subprocess.CalledProcessError) as error:
+        sys.exit(f"Could not verify pull request evidence: {error}")
     for failure in failures:
         print(failure, file=sys.stderr)
     if failures:
         sys.exit(1)
-    print("Verified the pull request compiler evidence.")
+    if preview is not None:
+        print(json.dumps(preview))
+    else:
+        print("Verified the pull request compiler evidence.")
 
 
 if __name__ == "__main__":
