@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:dartc_driver/dartc_driver.dart'
-    show Fragment, TextSection, linkArm64Text;
+    show CallSite, Fragment, TextSection, linkArm64Text;
 
 import 'package:dartc_compiler/lir.dart'
     show buildIdSymbol, handlerSymbol, placesSymbol, stackMapSymbol, textSymbol;
@@ -125,7 +125,7 @@ final class EmittedCode(
         executable && r.kind == .call26 && r.addend == 0;
     final section = TextSection(text, functions, [
       for (final r in relocations)
-        if (binds(r)) (offset: r.offset, symbol: r.symbol),
+        if (binds(r)) CallSite(r.offset, r.symbol),
     ]);
     final linked = executable
         ? linkArm64Text(section, fragments)
@@ -136,8 +136,8 @@ final class EmittedCode(
       [
         for (final r in relocations)
           if (!binds(r)) r,
-        for (final (:offset, :symbol) in linked.calls)
-          Relocation(offset, .call26, symbol),
+        for (final site in linked.calls)
+          Relocation(site.offset, .call26, site.symbol),
       ],
       externals: externals.where((name) => !linked.symbols.containsKey(name)),
       data: constants,

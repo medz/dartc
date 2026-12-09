@@ -140,12 +140,12 @@ Iterable<Set<Declaration>> _calleeFirst(
 /// binding and return proofs, keeping a join argument when live edges agree.
 MirFunction _pruneIntegerBranches(MirFunction body) {
   if (body.blocks.length == 1) return body;
-  final values = <int, int>{};
+  final values = <ValueId, int>{};
   final inputs = {
     body.blocks.first.id: List<int?>.filled(body.parameters.length, null),
   };
   final blocks = <BasicBlock<MirOp>>[];
-  int? valueOf(int id) => values[id];
+  int? valueOf(ValueId id) => values[id];
   var changed = false;
   for (final block in body.blocks) {
     final arguments = inputs[block.id];
@@ -184,7 +184,7 @@ MirFunction _pruneIntegerBranches(MirFunction body) {
   return changed ? MirFunction(body.declaration, blocks) : body;
 }
 
-int? _integerValue(MirOp op, int? Function(int) read) => switch (op) {
+int? _integerValue(MirOp op, int? Function(ValueId) read) => switch (op) {
   IntLiteral(:final value) => value,
   IntAdd(:final left, :final right) ||
   IntSubtract(:final left, :final right) ||
@@ -228,7 +228,7 @@ bool _meet<K>(Map<K, Set<Declaration>> entries, K key, Set<Declaration> bound) {
   for (final block in body.blocks) {
     final at = inputs[block.id];
     if (at == null) continue;
-    final definitions = <(int, MirOp)>[];
+    final definitions = <(ValueId, MirOp)>[];
     for (final (id, op) in block.definitions) {
       if (visit != null) definitions.add((id, visit(op, at)));
       switch (op) {

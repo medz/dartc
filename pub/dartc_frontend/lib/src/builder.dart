@@ -1,7 +1,7 @@
 part of '../dartc_frontend.dart';
 
-final class _Block(final int id, final List<int> parameters) {
-  final definitions = <(int, MirOp)>[];
+final class _Block(final BlockId id, final List<ValueId> parameters) {
+  final definitions = <(ValueId, MirOp)>[];
   late Transfer end;
 }
 
@@ -11,7 +11,7 @@ final class _Builder(
   final Declaration Function(ExecutableElement, List<_Value>) request,
 ) {
   bool get _void => element.returnType is VoidType;
-  final _locals = <Element, int>{};
+  final _locals = <Element, ValueId>{};
   final _kinds = <Element, _Value>{};
   final _blocks = <_Block>[];
   late _Block _current;
@@ -19,8 +19,8 @@ final class _Builder(
   bool guarded = false;
 
   _Block _block([int parameters = 0]) {
-    final block = _Block(_blocks.length, [
-      for (var i = 0; i < parameters; i++) _nextValue++,
+    final block = _Block(BlockId(_blocks.length), [
+      for (var i = 0; i < parameters; i++) ValueId(_nextValue++),
     ]);
     _blocks.add(block);
     return block;
@@ -137,13 +137,13 @@ final class _Builder(
     return false;
   }
 
-  int _define(MirOp operation) {
-    final id = _nextValue++;
+  ValueId _define(MirOp operation) {
+    final id = ValueId(_nextValue++);
     _current.definitions.add((id, operation));
     return id;
   }
 
-  int _condition(Expression node) {
+  ValueId _condition(Expression node) {
     if (_valueType(node.staticType) != .boolean) throw const _OutsideSlice();
     return _expression(node);
   }
@@ -166,7 +166,7 @@ final class _Builder(
           }.contains(actual) ||
       formal == _Value.callback && actual == _Value.nullValue;
 
-  int _expression(Expression node) => switch (node) {
+  ValueId _expression(Expression node) => switch (node) {
     PrefixedIdentifier(:final prefix, :final identifier)
         when _listLength(prefix, identifier) =>
       _define(ListLength(_expression(prefix))),
@@ -221,7 +221,7 @@ final class _Builder(
     _ => false,
   };
 
-  int _negatedLiteral(IntegerLiteral literal) {
+  ValueId _negatedLiteral(IntegerLiteral literal) {
     if (literal.value case final magnitude?) {
       return _define(IntLiteral(-magnitude));
     }
@@ -232,7 +232,7 @@ final class _Builder(
     return _define(IntLiteral(signed));
   }
 
-  int _libraryExpression(Expression node) => switch (node) {
+  ValueId _libraryExpression(Expression node) => switch (node) {
     SimpleStringLiteral(:final value) => _define(StringLiteral(value)),
     ast.NullLiteral() => _define(NullLiteral()),
     BooleanLiteral(:final value) => _define(IntLiteral(value ? 1 : 0)),
@@ -258,9 +258,7 @@ final class _Builder(
       _define(
         Invoke(
           _expression(function),
-          argumentList.arguments
-              .map((e) => _expression(e as Expression))
-              .toList(),
+          argumentList.arguments.map((e) => _expression(e as Expression)),
         ),
       ),
     BinaryExpression(
@@ -284,20 +282,21 @@ final class _Builder(
         member.element!.baseElement == type.element.getGetter('length');
   }
 
-  int _binary(BinaryExpression node) {
+  ValueId _binary(BinaryExpression node) {
     final left = _expression(node.leftOperand);
     final right = _expression(node.rightOperand);
     return _integerOp(node.operator.lexeme, left, right);
   }
 
-  int _integerOp(String op, int left, int right) => _define(switch (op) {
-    '+' => IntAdd(left, right),
-    '-' => IntSubtract(left, right),
-    '<' => IntLess(left, right),
-    _ => throw const _OutsideSlice(),
-  });
+  ValueId _integerOp(String op, ValueId left, ValueId right) =>
+      _define(switch (op) {
+        '+' => IntAdd(left, right),
+        '-' => IntSubtract(left, right),
+        '<' => IntLess(left, right),
+        _ => throw const _OutsideSlice(),
+      });
 
-  int _conditional(ConditionalExpression node) {
+  ValueId _conditional(ConditionalExpression node) {
     final test = _condition(node.condition), yes = _block(), no = _block();
     _current.end = Branch(test, Edge(yes.id), Edge(no.id));
     _current = yes;
@@ -310,7 +309,7 @@ final class _Builder(
     return join.parameters.single;
   }
 
-  int _interpolation(List<InterpolationElement> parts) {
+  ValueId _interpolation(List<InterpolationElement> parts) {
     final expressions = <Expression>[];
     for (final p in parts) {
       if (p is InterpolationExpression) expressions.add(p.expression);
@@ -330,7 +329,7 @@ final class _Builder(
     };
   }
 
-  int _boolText(int value) {
+  ValueId _boolText(ValueId value) {
     final yes = _block(), no = _block(), join = _block(1);
     _current.end = Branch(value, Edge(yes.id), Edge(no.id));
     _current = yes;
@@ -349,15 +348,15 @@ final class _Builder(
     return formal == _Value.object ? actual : formal;
   }
 
-  int _assign(SetterElement setter, Expression expression) {
+  ValueId _assign(SetterElement setter, Expression expression) {
     final kind = _argumentKind(setter.formalParameters.single, expression);
     final val = _expression(expression);
     _define(StaticCall(request(setter, [kind]), [val]));
     return val;
   }
 
-  int _call(TopLevelFunctionElement target, ArgumentList list) {
-    final arguments = <int>[], types = <_Value>[];
+  ValueId _call(TopLevelFunctionElement target, ArgumentList list) {
+    final arguments = <ValueId>[], types = <_Value>[];
     for (final (i, argument) in list.arguments.indexed) {
       if (argument is! Expression) throw const _OutsideSlice();
       types.add(_argumentKind(target.formalParameters[i], argument));

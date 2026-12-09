@@ -54,28 +54,20 @@ Uint8List linkCommand(
     return serviceSymbol(target);
   }
 
+  LirFunction commandEntry() {
+    final builder = WordBuilder(start);
+    final block = builder.block(2);
+    final argc = block.add(ZeroExtendI32(block.parameters.first));
+    final count = block.add(AddI64(argc, block.number(-1)));
+    final zero = block.number(0);
+    final negative = block.add(SignedLessI64(count, zero));
+    final arguments = block.add(SelectI64(negative, zero, count));
+    block.end = Return(block.add(CallI64(main, [arguments])));
+    return builder.finish();
+  }
+
   final text = linkArm64Text(TextSection(Uint8List(0), const {}, const []), [
-    if (needsCount)
-      compileFunction(
-        LirFunction(start, [
-          BasicBlock(
-            0,
-            [0, 1],
-            [
-              (2, ZeroExtendI32(0)),
-              (3, ConstI64(-1)),
-              (4, AddI64(2, 3)),
-              (5, ConstI64(0)),
-              (6, SignedLessI64(4, 5)),
-              (7, SelectI64(6, 5, 4)),
-              (8, CallI64(main, [7])),
-            ],
-            Return(8),
-          ),
-        ]),
-        entry,
-        symbolOf,
-      ),
+    if (needsCount) compileFunction(commandEntry(), entry, symbolOf),
     ...functions,
     for (final helper in helpers)
       compileFunction(helper, serviceSymbol(helper.declaration), nativeSymbol),

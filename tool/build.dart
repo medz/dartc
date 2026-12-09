@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:dartc/compiler_api.dart';
 import 'package:dartc_compiler/driver.dart';
 import 'package:dartc_compiler/native.dart';
@@ -13,8 +14,9 @@ Builds dartc with dartc, as one program that needs no other files, at output
 (build/dartc). Without --with, the compiler that builds it runs from its source
 on the Dart VM.
 
-With --release, it then builds for every target the compiler, its archive and
-its shared library: build/standalone/<target>/dartc,
+With --release, it uses Python 3 to archive the compiler for every target and
+builds its shared library:
+build/standalone/<target>/dartc,
 build/standalone/dartc-<target>.tar.xz and native/<target>/libdartc.''';
 
 Future<void> main(List<String> arguments) async {
@@ -66,12 +68,10 @@ Future<void> main(List<String> arguments) async {
       [output],
       [command.path, '--target=$label', '-o', executable],
     );
-    await _run('tar', [
-      '-cJf',
+    await _run('python3', [
+      'tool/release_archive.py',
+      executable,
       'build/standalone/dartc-$label.tar.xz',
-      '-C',
-      File(executable).parent.path,
-      'dartc',
     ]);
   }
 }
@@ -104,8 +104,7 @@ Future<void> _run(String executable, List<String> arguments) async {
 Future<File> _writeEmbedded(String name, String imports, String body) async {
   final sdks = [for (final target in Target.values) await packagedSdk(target)];
   String literal(Object value) => jsonEncode(value).replaceAll(r'$', r'\$');
-  final directory = Directory('.dart_tool/dartc')..createSync(recursive: true);
-  return File('${directory.path}/$name.dart')..writeAsStringSync('''
+  final bytes = utf8.encode('''
 import 'package:dartc/compiler_api.dart';
 import 'package:dartc_compiler/source.dart';
 $imports
@@ -114,6 +113,21 @@ SdkSources embeddedSdk(CompileOptions options) =>
     _sdk.view(options.target.index).withEnvironment(options.environment);
 
 $body''');
+  final entries = Directory('.dart_tool/dartc')..createSync(recursive: true);
+  final entry = Directory('${entries.path}/${sha256.convert(bytes)}');
+  final file = File('${entry.path}/$name.dart');
+  if (entry.existsSync()) return file;
+  final staged = entries.createTempSync('entry-');
+  try {
+    File('${staged.path}/$name.dart').writeAsBytesSync(bytes);
+    staged.renameSync(entry.path);
+  } on FileSystemException {
+    // A concurrent build may already have published the same entry.
+    if (!entry.existsSync()) rethrow;
+  } finally {
+    if (staged.existsSync()) staged.deleteSync(recursive: true);
+  }
+  return file;
 }
 
 /// Writes the entry point of the standalone compiler.

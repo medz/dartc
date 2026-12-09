@@ -24,7 +24,7 @@ extension on _Builder {
     _ => false,
   };
 
-  int _read(GetterElement get) {
+  ValueId _read(GetterElement get) {
     if (get.variable.isConst) {
       final value = get.variable.computeConstantValue()?.toIntValue();
       if (value == null) throw const _OutsideSlice();
@@ -33,7 +33,7 @@ extension on _Builder {
     return _define(StaticCall(request(get, []), []));
   }
 
-  int _update(
+  ValueId _update(
     CompoundAssignmentExpression node,
     String op, {
     Expression? rhs,

@@ -1,0 +1,26 @@
+name: Extended SSA properties
+
+on:
+  schedule:
+    - cron: '37 3 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  ssa-properties:
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      DARTC_VERIFY_SSA: '1'
+      DARTC_SSA_EXTENDED: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1
+        with:
+          sdk: '3.14.0'
+      - run: test "$(uname -sm)" = 'Darwin arm64'
+      - run: python3 -B tool/prepare_ci.py
+      - run: dart test test/driver/ssa_properties_test.dart --reporter expanded

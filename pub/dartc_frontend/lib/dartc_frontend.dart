@@ -29,6 +29,7 @@ LibraryMir buildLibraryMir(
   TopLevelFunctionElement? entry,
   Iterable<CompilationUnit> Function(LibraryElement)? sdkUnits,
   Set<Declaration> services = const {},
+  Map<Declaration, int>? signatures,
 }) {
   final functions = <MirFunction>[];
   final integerAbi = <Declaration>{};
@@ -39,6 +40,7 @@ LibraryMir buildLibraryMir(
   final executable = entry != null;
   Declaration request(ExecutableElement e, List<_Value> args) {
     final id = _instance(e, args);
+    signatures?[id] = e.formalParameters.length;
     if (!services.contains(id) && scheduled.add(id)) pending[id] = (e, args);
     return id;
   }

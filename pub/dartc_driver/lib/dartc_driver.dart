@@ -11,6 +11,7 @@ import 'package:dartc_ffi/dartc_ffi.dart' show IntegerAbi;
 import 'package:dartc_frontend/dartc_frontend.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
+import 'package:dartc_ir/verify.dart';
 import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:dartc_object/macho_archive.dart';
 import 'package:dartc_macos/dartc_macos.dart';
@@ -27,6 +28,7 @@ export 'package:dartc_macos/format.dart';
 export 'package:dartc_ffi/dartc_ffi.dart';
 export 'package:dartc_frontend/dartc_frontend.dart' show declarationOf;
 export 'package:dartc_ir/ssa.dart' show Declaration;
+export 'package:dartc_ir/verify.dart' show SsaVerificationError;
 export 'package:dartc_linker/dartc_linker.dart' show linkArm64Text;
 export 'package:dartc_object/dartc_object.dart'
     show CallSite, Fragment, TextSection;
@@ -69,11 +71,13 @@ final class ObjectPlan(
   final TopLevelFunctionElement? entry,
   Iterable<CompilationUnit> Function(LibraryElement)? sdkUnits,
   final Never Function(BindingInitializer, String)? refuseInitializer,
+  bool? verifiesSsa,
 }) {
   final _functions = <Declaration, MirFunction>{};
   late final Map<Declaration, BindingInitializer> _initializers;
   late final Set<Declaration> _integerAbi;
   late final Set<Declaration> _guards;
+  late final Map<Declaration, int>? _signatures;
 
   final _abis = <Declaration, IntegerAbi>{};
   final _literals = <String, String>{};
@@ -93,15 +97,25 @@ final class ObjectPlan(
   });
 
   this {
+    final verifies =
+        verifiesSsa ?? Platform.environment['DARTC_VERIFY_SSA'] == '1';
+    _signatures = verifies
+        ? {consoleLine: 1, getConsoleHook: 0, setConsoleHook: 1, decimalText: 2}
+        : null;
     final mir = buildLibraryMir(
       units,
       entry: entry,
       sdkUnits: sdkUnits,
       services: entry == null ? const {} : libraryServices,
+      signatures: _signatures,
     );
     var needsCount = false;
     for (final candidate in mir.functions) {
+      _verifyMir(candidate, .frontend, forwardOnly: true);
       final body = _pruneIntegerBranches(candidate);
+      if (!identical(body, candidate)) {
+        _verifyMir(body, .bindingPruning, forwardOnly: true);
+      }
       if (body.parameters.length > maxParameters ||
           body.valueLimit > _maxMirValues) {
         continue;
@@ -120,6 +134,23 @@ final class ObjectPlan(
       _command = (root: root, needsCount: needsCount);
     }
     _nameFunctions(mir);
+  }
+
+  void _verifyMir(
+    MirFunction body,
+    SsaPhase phase, {
+    bool forwardOnly = false,
+    bool closed = false,
+  }) {
+    if (_signatures case final signatures?) {
+      verifyMir(
+        body,
+        phase,
+        signatures,
+        forwardOnly: forwardOnly,
+        closed: closed,
+      );
+    }
   }
 
   void _nameFunctions(LibraryMir mir) {
@@ -357,6 +388,9 @@ final class ObjectPlan(
       values += body.valueLimit;
       final next = (leaves?.inline(body, maxValues: _maxMirValues) ?? body)
           .foldCalls(constantResults);
+      if (!identical(next, body)) {
+        _verifyMir(next, .libraryOptimization, closed: true);
+      }
       reached[declaration] = next;
       pending.addAll(next.callees.where(bodies.containsKey));
     }
@@ -380,7 +414,14 @@ final class ObjectPlan(
               for (final body in bodies)
                 for (final callee in body.callees) callee: ?symbols[callee],
             };
-      final batch = _Batch(bodies, names, _literals, bindings, simplifies);
+      final batch = _Batch(
+        bodies,
+        names,
+        _literals,
+        bindings,
+        simplifies,
+        _signatures,
+      );
       final (worker, fragments) = await Isolate.run(
         batch.compileMacosArm64,
         debugName: 'dartc-worker-${index + 1}',
@@ -419,25 +460,28 @@ final class _Batch(
   final Map<String, String> literals,
   final Map<BindingWord, int> bindings,
   final bool simplifies,
+  final Map<Declaration, int>? signatures,
 ) {
   String symbol(Declaration declaration) =>
       symbols[declaration] ?? serviceSymbol(declaration);
 
-  (String?, List<Fragment>) compileMacosArm64() => (
-    Isolate.current.debugName,
-    [
-      for (final body in bodies)
-        compileFunction(
-          (simplifies ? body.optimize() : body).lower(
-            literal: (s) => literals[s]!,
-            symbol: symbol,
-            bindings: bindings,
-          ),
-          symbols[body.declaration]!,
-          symbol,
-        ),
-    ],
-  );
+  (String?, List<Fragment>) compileMacosArm64() =>
+      (Isolate.current.debugName, bodies.map(_compile).toList());
+
+  Fragment _compile(MirFunction body) {
+    final mir = simplifies ? body.optimize() : body;
+    final checked = signatures;
+    if (checked != null && !identical(mir, body)) {
+      verifyMir(mir, .functionOptimization, checked, closed: true);
+    }
+    final lir = mir.lower(
+      literal: (s) => literals[s]!,
+      symbol: symbol,
+      bindings: bindings,
+    );
+    if (checked != null) verifyLir(lir, checked);
+    return compileFunction(lir, symbols[body.declaration]!, symbol);
+  }
 }
 
 /// What a native code fixture requires this compiler to produce.

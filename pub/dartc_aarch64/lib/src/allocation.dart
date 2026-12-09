@@ -19,52 +19,29 @@ const _volatile = [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15];
 /// Registers that a call keeps. x28 is kept as well, by not using it.
 const preserved = [19, 20, 21, 22, 23, 24, 25, 26, 27];
 
-/// The operands of [operation], in order.
-List<int> operandsOf(WordOp operation) => switch (operation) {
-  ConstI64() || StackSpace() || DataAddress() => const [],
-  CopyI64(:final value) ||
-  ZeroExtendI32(:final value) ||
-  SignExtendI32(:final value) ||
-  IsZeroI64(:final value) => [value],
-  AddI64(:final left, :final right) ||
-  SubI64(:final left, :final right) ||
-  UnsignedDivideI64(:final left, :final right) ||
-  SignedLessI64(:final left, :final right) => [left, right],
-  SubProductI64(:final from, :final left, :final right) => [from, left, right],
-  LoadWord(:final address) => [address],
-  StoreWord(:final address, :final value) => [address, value],
-  CallAddress(:final address, :final arguments) => [address, ...arguments],
-  SelectI64(:final condition, :final ifTrue, :final ifFalse) => [
-    condition,
-    ifTrue,
-    ifFalse,
-  ],
-  CallI64(:final arguments) => arguments,
-};
-
 /// Where each value of [function] is kept. Constants are made where they are
 /// used, and a comparison used only by the next selection or branch is made
 /// there, so neither has a place.
 final class Allocation(final LirFunction function) {
-  final constants = <int, int>{};
-  final comparisons = <int, SignedLessI64>{};
-  final locations = <int, Location>{};
+  final constants = <ValueId, int>{};
+  final comparisons = <ValueId, SignedLessI64>{};
+  final locations = <ValueId, Location>{};
 
   /// Calls whose result is returned directly from the same block.
-  final tailCalls = <int>{};
+  final tailCalls = <ValueId>{};
 
   /// The preserved registers that the function uses.
   final saved = <int>[];
   var slots = 0;
-  final buffers = <int, int>{};
+  final buffers = <ValueId, int>{};
   var bufferBytes = 0;
   bool get calls => _callPositions.isNotEmpty;
 
-  final _uses = <int, int>{};
-  final _start = <int, int>{}, _end = <int, int>{};
-  final _intervals = <int, (int, int)>{};
+  final _uses = <ValueId, int>{};
+  final _start = <BlockId, int>{}, _end = <BlockId, int>{};
+  final _intervals = <ValueId, (int, int)>{};
   final _callPositions = <int>[];
-  final _hints = <int, int>{};
+  final _hints = <ValueId, int>{};
 
   this {
     _count();
@@ -84,10 +61,10 @@ final class Allocation(final LirFunction function) {
   }
 
   /// How often [value] is used.
-  int uses(int value) => _uses[value] ?? 0;
+  int uses(ValueId value) => _uses[value] ?? 0;
 
   /// The values that using [value] reads from places.
-  Iterable<int> _read(int value) {
+  Iterable<ValueId> _read(ValueId value) {
     if (constants.containsKey(value)) return const [];
     if (comparisons[value] case SignedLessI64(:final left, :final right)) {
       return [..._read(left), ..._read(right)];
@@ -96,7 +73,7 @@ final class Allocation(final LirFunction function) {
   }
 
   void _count() {
-    void use(int value) => _uses[value] = uses(value) + 1;
+    void use(ValueId value) => _uses[value] = uses(value) + 1;
     for (final block in function.blocks) {
       if ((block.definitions.lastOrNull, block.end)
           case ((final id, CallI64()), Return(:final value)) when id == value) {
@@ -134,7 +111,7 @@ final class Allocation(final LirFunction function) {
     }
   }
 
-  void _extend(int value, int position) {
+  void _extend(ValueId value, int position) {
     final (start, end) = _intervals[value] ?? (position, position);
     _intervals[value] = (
       position < start ? position : start,
@@ -145,7 +122,7 @@ final class Allocation(final LirFunction function) {
   /// Numbers each point of the function and finds where each value is live.
   void _live() {
     var position = 0;
-    final used = <int, Set<int>>{}, defined = <int, Set<int>>{};
+    final used = <BlockId, Set<ValueId>>{}, defined = <BlockId, Set<ValueId>>{};
     for (final block in function.blocks) {
       final reads = used[block.id] = {}, writes = defined[block.id] = {};
       _start[block.id] = position++;
@@ -176,7 +153,7 @@ final class Allocation(final LirFunction function) {
       }
       _end[block.id] = position++;
     }
-    final liveIn = <int, Set<int>>{
+    final liveIn = <BlockId, Set<ValueId>>{
       for (final block in function.blocks) block.id: {},
     };
     for (var changed = true; changed;) {
@@ -205,11 +182,11 @@ final class Allocation(final LirFunction function) {
     }
   }
 
-  Iterable<int> _transferReads(Transfer end) => [
+  Iterable<ValueId> _transferReads(Transfer end) => [
     ...switch (end) {
       Return(:final value) => _read(value),
       Branch(:final condition) => _read(condition),
-      Jump() => const <int>[],
+      Jump() => const <ValueId>[],
     },
     for (final edge in end.edges) ...edge.arguments.expand(_read),
   ];
@@ -252,9 +229,9 @@ final class Allocation(final LirFunction function) {
     final order = _intervals.keys.toList()
       ..sort((a, b) {
         final byStart = _intervals[a]!.$1.compareTo(_intervals[b]!.$1);
-        return byStart != 0 ? byStart : a.compareTo(b);
+        return byStart != 0 ? byStart : a.index.compareTo(b.index);
       });
-    final active = <int>[];
+    final active = <ValueId>[];
     for (final value in order) {
       final (start, end) = _intervals[value]!;
       active.removeWhere((other) => _intervals[other]!.$2 < start);

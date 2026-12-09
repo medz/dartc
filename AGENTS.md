@@ -26,6 +26,7 @@ The compiler is being rebuilt as the packages in `pub/`, as `ARCHITECTURE.md` de
 - No code for features that are not there yet.
 - Use the [codegen performance skill](.agents/skills/dartc-codegen-performance/SKILL.md) by default when implementing or reviewing changes to generated programs, including frontend and standard-library migration, runtime services and linking. Establish the complete program's baseline before editing.
 - A change for speed, size or compiling shows what `tool/build.dart` tells before and after: the time dartc takes to build itself and the bytes it makes.
+- A pull request claiming a change in speed or size includes a `dartc-benchmark` fenced JSON block with `before` and `after` (full commit hashes), and the shared `target` and `options`. Use `[]` for default options. Point to the measurements and explain why they represent the intended workload. CI reuses the native smoke results for executable ownership and execution.
 
 ## Tests
 

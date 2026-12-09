@@ -4,29 +4,48 @@ import 'bytes.dart';
 import 'macho_symbols.dart';
 
 /// A `b` or `bl` at an offset in a fragment, awaiting the address of a function.
-typedef CallSite = ({int offset, String symbol});
+extension type const CallSite._(({int offset, String symbol}) _site) {
+  const new(int offset, String symbol)
+    : this._((offset: offset, symbol: symbol));
+
+  int get offset => _site.offset;
+  String get symbol => _site.symbol;
+}
 
 /// An ADRP and its following ADD that take the address of a symbol.
-typedef AddressSite = ({int offset, String symbol});
+extension type const AddressSite._(({int offset, String symbol}) _site) {
+  const new(int offset, String symbol)
+    : this._((offset: offset, symbol: symbol));
+
+  int get offset => _site.offset;
+  String get symbol => _site.symbol;
+}
 
 /// The machine code of one function, with calls of others by their symbols.
 final class Fragment(
   final String symbol,
-  final Uint8List code,
+  Uint8List code,
   Iterable<CallSite> calls, [
-  final List<AddressSite> addresses = const [],
+  Iterable<AddressSite> addresses = const [],
 ]) {
+  final Uint8List code = code.asUnmodifiableView();
   final List<CallSite> calls = .unmodifiable(calls);
+  final List<AddressSite> addresses = .unmodifiable(addresses);
 }
 
 /// A native text section before its final image address is known. Symbol and
-/// branch offsets are in bytes from the beginning of the section.
+/// branch offsets are in bytes from the beginning of the section. The linker
+/// patches the owned byte buffer in place.
 final class TextSection(
   final Uint8List bytes,
-  final Map<String, int> symbols,
-  final List<CallSite> calls, [
-  final List<AddressSite> addresses = const [],
+  Map<String, int> symbols,
+  Iterable<CallSite> calls, [
+  Iterable<AddressSite> addresses = const [],
 ]) {
+  final Map<String, int> symbols = .unmodifiable(symbols);
+  final List<CallSite> calls = .unmodifiable(calls);
+  final List<AddressSite> addresses = .unmodifiable(addresses);
+
   /// Lays out [fragments] after this section, keeping every branch symbolic.
   TextSection followedBy(Iterable<Fragment> fragments) {
     final text = BytesBuilder(copy: false)..add(bytes);
@@ -40,11 +59,11 @@ final class TextSection(
       final at = text.length;
       definitions[fragment.symbol] = at;
       text.add(fragment.code);
-      for (final (:offset, :symbol) in fragment.calls) {
-        branches.add((offset: at + offset, symbol: symbol));
+      for (final site in fragment.calls) {
+        branches.add(CallSite(at + site.offset, site.symbol));
       }
-      for (final (:offset, :symbol) in fragment.addresses) {
-        refs.add((offset: at + offset, symbol: symbol));
+      for (final site in fragment.addresses) {
+        refs.add(AddressSite(at + site.offset, site.symbol));
       }
     }
     return TextSection(text.toBytes(), definitions, branches, refs);
@@ -118,16 +137,17 @@ final class _MachoObject(
       ));
     }
 
-    for (final (:offset, :symbol) in text.calls) {
+    for (final site in text.calls) {
+      final offset = site.offset, symbol = site.symbol;
       if (text.symbols[symbol] case final target?) {
         bindArm64Branch(words, offset, target, symbol);
       } else {
         relocate(offset, '_$symbol', 2, relative: true);
       }
     }
-    for (final (:offset, :symbol) in text.addresses) {
-      relocate(offset, 'l.$symbol', 3, relative: true);
-      relocate(offset + 4, 'l.$symbol', 4);
+    for (final site in text.addresses) {
+      relocate(site.offset, 'l.${site.symbol}', 3, relative: true);
+      relocate(site.offset + 4, 'l.${site.symbol}', 4);
     }
     sites.sort((a, b) => b.$1.compareTo(a.$1));
     final out = ByteWriter(.little);

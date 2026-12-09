@@ -4,6 +4,12 @@ library;
 /// A top-level function, by its library and name.
 typedef Declaration = ({String library, String name});
 
+/// Identifies a definition or parameter within a function.
+extension type const ValueId(int index) {}
+
+/// Identifies a control-flow destination within a function.
+extension type const BlockId(int index) {}
+
 /// Value numbers are local to one function. Each parameter and definition
 /// defines one number. Edges supply the parameters of their destination.
 final class FunctionBody<O>(
@@ -13,29 +19,32 @@ final class FunctionBody<O>(
   final List<BasicBlock<O>> blocks = .unmodifiable(blocks);
 
   /// The parameters of the function, which are those of its first block.
-  List<int> get parameters => blocks.first.parameters;
+  List<ValueId> get parameters => blocks.first.parameters;
 
   /// One more than the largest value number.
   late final int valueLimit = [
     for (final block in blocks) ...[
-      ...block.parameters,
-      for (final (value, _) in block.definitions) value,
+      for (final value in block.parameters) value.index,
+      for (final (value, _) in block.definitions) value.index,
     ],
-  ].fold(0, (limit, value) => value < limit ? limit : value + 1);
+  ].fold(0, (limit, index) => index < limit ? limit : index + 1);
 }
 
 final class BasicBlock<O>(
-  final int id,
-  Iterable<int> parameters,
-  Iterable<(int, O)> definitions,
+  final BlockId id,
+  Iterable<ValueId> parameters,
+  Iterable<(ValueId, O)> definitions,
   final Transfer end,
 ) {
-  final List<int> parameters = .unmodifiable(parameters);
-  final List<(int, O)> definitions = .unmodifiable(definitions);
+  final List<ValueId> parameters = .unmodifiable(parameters);
+  final List<(ValueId, O)> definitions = .unmodifiable(definitions);
 }
 
-final class Edge(final int block, [Iterable<int> arguments = const []]) {
-  final List<int> arguments = .unmodifiable(arguments);
+final class Edge(
+  final BlockId block, [
+  Iterable<ValueId> arguments = const [],
+]) {
+  final List<ValueId> arguments = .unmodifiable(arguments);
 }
 
 sealed class Transfer() {
@@ -43,14 +52,14 @@ sealed class Transfer() {
   List<Edge> get edges => const [];
 }
 
-final class Return(final int value) extends Transfer;
+final class Return(final ValueId value) extends Transfer;
 
 final class Jump(final Edge edge) extends Transfer {
   @override
   List<Edge> get edges => [edge];
 }
 
-final class Branch(final int condition, final Edge yes, final Edge no)
+final class Branch(final ValueId condition, final Edge yes, final Edge no)
     extends Transfer {
   @override
   List<Edge> get edges => [yes, no];
@@ -59,8 +68,8 @@ final class Branch(final int condition, final Edge yes, final Edge no)
 /// Rewrites the values and block destinations of a control transfer.
 Transfer mapTransfer(
   Transfer end,
-  int Function(int) value,
-  int Function(int) block,
+  ValueId Function(ValueId) value,
+  BlockId Function(BlockId) block,
 ) {
   Edge edge(Edge e) => Edge(block(e.block), e.arguments.map(value));
   return switch (end) {

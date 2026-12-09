@@ -24,7 +24,25 @@ dart run tool/expect.dart --update <files>
 | `driver` | The command and the compiler API, libraries used from C, `dart:ffi`, `dart:io`, isolates, TLS, random programs |
 | `source` | That the official sources are the ones of the stated version |
 
-Tests that run compiled programs do so on macOS ARM64. For Linux, give containers with glibc 2.34 or later and gcc, in which the directory for temporary files has the same path as here:
+Native tests use Python 3 to supervise test programs and C compiler subprocesses.
+They run in temporary working directories and have a deadline, including for
+stdin and descendant output. On the local host the supervisor cleans up the
+process group. Processes that deliberately change session are outside that
+group.
+
+The default language and driver test target is macOS ARM64. To exercise Linux,
+use local Docker images with glibc 2.34 or later and gcc. Each test command has
+its own container, with the checkout mounted read-only, temporary work writable,
+and loopback and Unix sockets available:
+
+```sh
+DARTC_TARGETS=linuxArm64,linuxX64 \
+DARTC_LINUX_ARM64_IMAGE=<local-image> DARTC_LINUX_X64_IMAGE=<local-image> \
+  dart test test/driver test/language
+```
+
+Existing running containers may also be used. They need GNU `timeout` and the
+temporary directory mounted at the same absolute path:
 
 ```sh
 DARTC_TARGETS=linuxArm64,linuxX64 \

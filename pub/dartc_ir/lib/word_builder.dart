@@ -7,8 +7,8 @@ final class WordBuilder(final Declaration declaration) {
   var _next = 0;
 
   WordBlock block([int arity = 0]) {
-    final block = WordBlock._(this, _blocks.length, [
-      for (var i = 0; i < arity; i++) _next++,
+    final block = WordBlock._(this, BlockId(_blocks.length), [
+      for (var i = 0; i < arity; i++) ValueId(_next++),
     ]);
     _blocks.add(block);
     return block;
@@ -22,19 +22,19 @@ final class WordBuilder(final Declaration declaration) {
 
 final class WordBlock._(
   final WordBuilder _builder,
-  final int id,
-  final List<int> parameters,
+  final BlockId id,
+  final List<ValueId> parameters,
 ) {
-  final _definitions = <(int, WordOp)>[];
+  final _definitions = <(ValueId, WordOp)>[];
   late Transfer end;
 
-  int add(WordOp op) {
-    final id = _builder._next++;
+  ValueId add(WordOp op) {
+    final id = ValueId(_builder._next++);
     _definitions.add((id, op));
     return id;
   }
 
-  int number(int n) => add(ConstI64(n));
-  int offset(int base, int bytes) => add(AddI64(base, number(bytes)));
-  Edge edge([List<int> args = const []]) => Edge(id, args);
+  ValueId number(int n) => add(ConstI64(n));
+  ValueId offset(ValueId base, int bytes) => add(AddI64(base, number(bytes)));
+  Edge edge([List<ValueId> args = const []]) => Edge(id, args);
 }

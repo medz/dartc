@@ -14,7 +14,7 @@ _integerReturns(
   for (final body in functions) {
     if (body.blocks.any(
       (b) =>
-          b.end.edges.any((e) => e.block <= b.id) ||
+          b.end.edges.any((e) => e.block.index <= b.id.index) ||
           b.definitions.any((d) => !isIntegerOperation(d.$2)),
     )) {
       continue;
@@ -76,23 +76,23 @@ bool _boundedRecursion(MirFunction body) {
 
 bool _orderedCalls(
   MirFunction body,
-  Map<int, IntLess> tests,
-  int first,
-  int second,
+  Map<ValueId, IntLess> tests,
+  ValueId first,
+  ValueId second,
 ) {
   final firstIndex = body.parameters.indexOf(first);
   final secondIndex = body.parameters.indexOf(second);
   final blocks = {for (final block in body.blocks) block.id: block};
   var rises = true, falls = true;
   for (final order in const [-1, 0, 1]) {
-    int? compare(int left, int right) {
+    int? compare(ValueId left, ValueId right) {
       if (left == right) return 0;
       if (left == first && right == second) return order;
       if (left == second && right == first) return -order;
       return null;
     }
 
-    final pending = [body.blocks.first.id], seen = <int>{};
+    final pending = [body.blocks.first.id], seen = <BlockId>{};
     while (pending.isNotEmpty) {
       final id = pending.removeLast();
       if (!seen.add(id)) continue;
