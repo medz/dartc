@@ -7,7 +7,8 @@ import 'package:analyzer/dart/ast/ast.dart'
 import 'package:analyzer/dart/element/element.dart'
     show LibraryElement, TopLevelFunctionElement;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
-import 'package:dartc_ffi/dartc_ffi.dart' show IntegerAbi;
+import 'package:dartc_ffi/dartc_ffi.dart'
+    show CExport, IntegerAbi, integerExportAbi;
 import 'package:dartc_frontend/dartc_frontend.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
@@ -69,6 +70,7 @@ final class SsaCommandFallback(
 final class ObjectPlan(
   final Iterable<CompilationUnit> units, {
   final TopLevelFunctionElement? entry,
+  required List<CExport<Object?>> cExports,
   Iterable<CompilationUnit> Function(LibraryElement)? sdkUnits,
   final Never Function(BindingInitializer, String)? refuseInitializer,
   bool? verifiesSsa,
@@ -80,6 +82,7 @@ final class ObjectPlan(
   late final Map<Declaration, int>? _signatures;
 
   final _abis = <Declaration, IntegerAbi>{};
+  late final bool _ownsCEntries;
   final _literals = <String, String>{};
   ({Declaration root, bool needsCount})? _command;
 
@@ -133,7 +136,16 @@ final class ObjectPlan(
     if (mir.command case final root?) {
       _command = (root: root, needsCount: needsCount);
     }
-    _nameFunctions(mir);
+    _nameFunctions();
+    for (final export in cExports) {
+      final id = declarationOf(export.element);
+      if (!symbols.containsKey(id)) continue;
+      final abi = integerExportAbi(export);
+      if (abi == null) continue;
+      exports[id] = export.name;
+      _abis[id] = abi;
+    }
+    _ownsCEntries = exports.isNotEmpty && exports.length == cExports.length;
   }
 
   void _verifyMir(
@@ -153,7 +165,7 @@ final class ObjectPlan(
     }
   }
 
-  void _nameFunctions(LibraryMir mir) {
+  void _nameFunctions() {
     for (final body in _functions.values) {
       for (final block in body.blocks) {
         for (final (_, op) in block.definitions) {
@@ -168,10 +180,6 @@ final class ObjectPlan(
     }
     for (final (i, declaration) in _functions.keys.indexed) {
       symbols[declaration] = 'ssa.$i.${declaration.name}';
-      if (mir.exports[declaration] case final name?) {
-        exports[declaration] = name;
-        _abis[declaration] = mir.exportAbis[declaration]!;
-      }
     }
   }
 
@@ -293,13 +301,13 @@ final class ObjectPlan(
 
   /// Writes a library only when this compiler owns all of its C entries.
   Future<Uint8List?> library({
-    required Set<Declaration> entries,
     String? archive,
     required bool simplifies,
     int? workers,
     SsaObjectContract? contract,
   }) async {
-    if (!entries.every(exports.containsKey)) return null;
+    if (!_ownsCEntries) return null;
+    final entries = exports.keys;
     final bodies = _select(entries);
     if (!_closed(bodies, entries)) return null;
     final out = await _compileSelection(

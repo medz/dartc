@@ -74,7 +74,10 @@ Future<void> main(List<String> args) async {
   stdin.readLineSync();
   final startRss = ProcessInfo.currentRss, previousPeak = ProcessInfo.maxRss;
   final clock = Stopwatch()..start();
-  final plan = ObjectPlan(units);
+  final plan = ObjectPlan(
+    units,
+    cExports: readUnitExports(units, NativeTypes(.macosArm64)),
+  );
   final planned = clock.elapsedTicks;
   var usedWorkers = 0;
   final compilation = await plan.compile(

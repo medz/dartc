@@ -34,7 +34,6 @@ const _imports = <String, Set<String>>{
   'dartc_ffi': {'analyzer/dart/', 'dartc/compiler_api.dart'},
   'dartc_frontend': {
     'analyzer/dart/',
-    'dartc_ffi/dartc_ffi.dart',
     'dartc_ir/mir.dart',
     'dartc_ir/ssa.dart',
   },

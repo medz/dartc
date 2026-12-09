@@ -17,7 +17,7 @@ typedef CExport<T> = ({
 });
 
 /// What says that [element] is exported, if it is.
-DartObject? exportAnnotation(Element element) {
+DartObject? _exportAnnotation(Element element) {
   for (final annotation in element.metadata.annotations) {
     final value = annotation.computeConstantValue();
     final type = value?.type?.element;
@@ -44,13 +44,13 @@ List<CExport<T>> readCExports<T>(
       final element = node.declaredFragment?.element;
       if (node is! FunctionDeclaration) {
         if (element is InstanceElement &&
-            element.methods.any((e) => exportAnnotation(e) != null)) {
+            element.methods.any((e) => _exportAnnotation(e) != null)) {
           unsupported(unit, node, 'exporting members');
         }
         continue;
       }
       final function = node.declaredFragment!.element;
-      final annotation = exportAnnotation(function);
+      final annotation = _exportAnnotation(function);
       if (annotation == null) continue;
       Never reject(String what) => unsupported(unit, node, what);
       final native = (annotation.type! as InterfaceType).typeArguments.single;
@@ -95,6 +95,18 @@ List<CExport<T>> readCExports<T>(
   return result;
 }
 
+/// Reads the C interface directly from resolved analyzer units.
+List<CExport<CompilationUnit>> readUnitExports(
+  Iterable<CompilationUnit> units,
+  NativeTypes types,
+) => readCExports(units, (unit) => unit, (unit, node, reason) {
+  final source = unit.declaredFragment!.source.fullName;
+  final at = unit.lineInfo.getLocation(node.offset);
+  throw UnsupportedError(
+    '$source:${at.lineNumber}:${at.columnNumber}: Not supported yet: $reason.',
+  );
+}, types);
+
 final _names = RegExp(r'^[A-Za-z_][A-Za-z_0-9]*$');
 
 bool _isName(String name) => _names.hasMatch(name);
@@ -121,11 +133,8 @@ bool _fits(NativeType native, DartType type) => switch (native) {
 /// A signed 32-bit C value must enter Dart through a sign extension.
 typedef IntegerAbi = ({List<int> parameters, int result});
 
-IntegerAbi? integerExportAbi(DartObject annotation, int arity) {
-  final native = (annotation.type! as InterfaceType).typeArguments.single;
-  if (native is! FunctionType || native.formalParameters.length != arity) {
-    return null;
-  }
+IntegerAbi? integerExportAbi(CExport<Object?> entry) {
+  final native = entry.native;
   int? width(DartType t) => t is InterfaceType && NativeTypes.isFfi(t.element)
       ? switch (t.element.name) {
           'Int32' => 32,
