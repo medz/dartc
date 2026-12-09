@@ -69,10 +69,11 @@ class ProbeTest(unittest.TestCase):
         with patch.object(receipt, "monotonic", side_effect=[0.5, 1.5, 2.0]), patch.object(
                 receipt.subprocess, "check_output", return_value=b"identity\n") as command:
             self.assertEqual(receipt.bounded_probe(2.0, "clang version", "clang", "--version"), b"identity")
-            self.assertEqual(receipt.bounded_probe(2.0, "xcrun macOS SDK", "/usr/bin/xcrun"), b"identity")
+            self.assertEqual(receipt.bounded_probe(2.0, "clang++ version", "clang++", "--version"), b"identity")
             with self.assertRaisesRegex(receipt.Unobserved, "^capture budget exhausted before xcode-select$"):
                 receipt.bounded_probe(2.0, "xcode-select", "/usr/bin/xcode-select")
         self.assertEqual([call.kwargs["timeout"] for call in command.call_args_list], [1.5, 0.5])
+        self.assertTrue(all(call.kwargs["stderr"] == subprocess.DEVNULL for call in command.call_args_list))
 
     def test_failed_and_timed_out_probe_diagnostics_never_include_subprocess_data(self):
         args = ("/private/example-sensitive-command", "example-sensitive-argument")
@@ -100,6 +101,14 @@ class MacIdentityTest(unittest.TestCase):
         self.developer = root / "Example Xcode.app/Contents/Developer"
         self.sdk = self.developer / "Platforms/MacOSX.platform/Developer/SDKs/MacOSX15.5.sdk"
         self.sdk.mkdir(parents=True)
+        self.sdk_alias = self.sdk.parent / "MacOSX.sdk"
+        self.sdk_alias.symlink_to(self.sdk.name)
+        (self.sdk.parent / "MacOSX15.sdk").symlink_to(self.sdk.name)
+        self.toolchain = self.developer / "Toolchains/XcodeDefault.xctoolchain/usr/bin"
+        self.toolchain.mkdir(parents=True)
+        self.launchers = patch.object(receipt.shutil, "which", side_effect=lambda tool, **_: f"/usr/bin/{tool}")
+        self.launchers.start()
+        self.addCleanup(self.launchers.stop)
         self.xcode_metadata = self.developer.parent / "version.plist"
         self.sdk_metadata = self.sdk / "SDKSettings.plist"
         self.xcode_metadata.write_bytes(plistlib.dumps({
@@ -111,10 +120,9 @@ class MacIdentityTest(unittest.TestCase):
     def probe(self, label, *args):
         self.probes.append((label, args))
         return {
-            "clang version": b"clang c compiler",
-            "clang++ version": b"clang cxx compiler",
+            "clang version": f"clang c compiler\nInstalledDir: {self.toolchain}".encode(),
+            "clang++ version": f"clang cxx compiler\nInstalledDir: {self.toolchain}".encode(),
             "xcode-select": str(self.developer).encode(),
-            "xcrun macOS SDK": str(self.sdk).encode(),
         }[label]
 
     def test_selected_xcode_and_sdk_metadata_preserve_all_four_tool_identities(self):
@@ -122,10 +130,9 @@ class MacIdentityTest(unittest.TestCase):
         self.assertEqual(set(tools), {"cc", "cxx", "xcode", "sdk"})
         self.assertTrue(all(receipt.match(value, receipt.DIGEST) for value in tools.values()))
         self.assertEqual(self.probes, [
+            ("xcode-select", ("/usr/bin/xcode-select", "--print-path")),
             ("clang version", ("clang", "--version")),
             ("clang++ version", ("clang++", "--version")),
-            ("xcode-select", ("/usr/bin/xcode-select", "--print-path")),
-            ("xcrun macOS SDK", ("/usr/bin/xcrun", "--sdk", "macosx", "--show-sdk-path")),
         ])
         self.assertEqual(receipt.mac_tool_versions(self.probe, {}), tools)
         self.xcode_metadata.write_bytes(plistlib.dumps({
@@ -140,15 +147,69 @@ class MacIdentityTest(unittest.TestCase):
         self.assertEqual(changed["cc"], tools["cc"])
         self.assertEqual(changed["cxx"], tools["cxx"])
 
+    def test_distinct_sdks_require_an_explicit_matching_absolute_sdkroot(self):
+        other = self.sdk.parent / "MacOSX15.4.sdk"
+        other.mkdir()
+        with self.assertRaisesRegex(receipt.Unobserved, "^multiple macOS SDKs;"):
+            receipt.mac_tool_versions(self.probe, {})
+        self.assertEqual(self.probes, [("xcode-select", ("/usr/bin/xcode-select", "--print-path"))])
+        with self.assertRaisesRegex(receipt.Unobserved, "^SDKROOT is not an absolute"):
+            receipt.mac_tool_versions(self.probe, {"SDKROOT": self.sdk.name})
+        with self.assertRaisesRegex(receipt.Unobserved, "^SDKROOT does not match"):
+            receipt.mac_tool_versions(self.probe, {"SDKROOT": str(other)})
+        tools = receipt.mac_tool_versions(self.probe, {"SDKROOT": str(self.sdk)})
+        self.assertEqual(set(tools), {"cc", "cxx", "xcode", "sdk"})
+
+    def test_rejects_external_default_dangling_alias_and_oversized_sdk_directory(self):
+        outside = self.developer / "External.sdk"
+        outside.mkdir()
+        self.sdk_alias.unlink()
+        self.sdk_alias.symlink_to(outside)
+        with self.assertRaisesRegex(receipt.Unobserved, "^default macOS SDK is outside"):
+            receipt.mac_tool_versions(self.probe, {})
+        self.sdk_alias.unlink()
+        self.sdk_alias.symlink_to(self.sdk.name)
+        dangling = self.sdk.parent / "MacOSXBroken.sdk"
+        dangling.symlink_to("missing")
+        with self.assertRaisesRegex(receipt.Unobserved, "^macOS SDK entry unavailable"):
+            receipt.mac_tool_versions(self.probe, {})
+        dangling.unlink()
+        for index in range(receipt.MAX_SDK_DIRECTORY_ENTRIES):
+            (self.sdk.parent / f"other-{index}").touch()
+        with self.assertRaisesRegex(receipt.Unobserved, "^macOS SDK directory has too many entries"):
+            receipt.mac_tool_versions(self.probe, {})
+
+    def test_rejects_override_nonstock_launcher_or_different_installed_compiler(self):
+        for override in receipt.MAC_TOOL_OVERRIDES:
+            with self.subTest(override=override), self.assertRaisesRegex(
+                    receipt.Unobserved, "^unsupported macOS toolchain override$"):
+                receipt.mac_tool_versions(self.probe, {override: "synthetic"})
+        with patch.object(receipt.shutil, "which", return_value="/custom/clang"):
+            with self.assertRaisesRegex(receipt.Unobserved, "^native smoke did not use the stock Apple"):
+                receipt.mac_tool_versions(self.probe, {})
+        self.assertEqual(self.probes, [])
+
+        def wrong_install(label, *args):
+            if label == "clang++ version":
+                return f"clang cxx compiler\nInstalledDir: {self.developer}".encode()
+            return self.probe(label, *args)
+
+        with self.assertRaisesRegex(receipt.Unobserved, r"^clang\+\+ used a different toolchain$"):
+            receipt.mac_tool_versions(wrong_install, {})
+
     def test_missing_malformed_or_mismatched_tool_metadata_cannot_emit_an_identity(self):
-        with self.assertRaisesRegex(receipt.Unobserved, "^active macOS SDK does not match"):
-            receipt.mac_tool_versions(self.probe, {"SDKROOT": str(self.sdk.parent / "Other.sdk")})
+        other = self.sdk.parent / "Other.sdk"
+        other.mkdir()
+        with self.assertRaisesRegex(receipt.Unobserved, "^SDKROOT does not match"):
+            receipt.mac_tool_versions(self.probe, {"SDKROOT": str(other)})
+        other.rmdir()
         original = self.sdk_metadata.read_bytes()
         for data, expected in (
             (b"x" * (receipt.MAX_TOOL_PLIST + 1), "macOS SDK metadata is too large"),
             (b"<plist><dict></plist>", "macOS SDK metadata unavailable"),
             (plistlib.dumps({"CanonicalName": "macosx15.5"}), "macOS SDK metadata unavailable"),
             (plistlib.dumps({"CanonicalName": "macosx15.5", "Version": "has spaces"}), "macOS SDK metadata malformed"),
+            (plistlib.dumps({"CanonicalName": "iphoneos15.5", "Version": "15.5"}), "selected SDK has no canonical macOS version"),
         ):
             self.sdk_metadata.write_bytes(data)
             with self.subTest(expected=expected), self.assertRaisesRegex(receipt.Unobserved, f"^{expected}$"):

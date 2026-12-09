@@ -47,9 +47,14 @@ HOST_OVERRIDES = (
     "DARTC_LINUX_X64_IMAGE", "DARTC_LINUX_ARM64_IMAGE",
     "DARTC_SSA_CASE", "DARTC_SSA_EXTENDED",
 )
+MAC_TOOL_OVERRIDES = (
+    "DEVELOPER_DIR", "TOOLCHAINS", "XCRUN_TOOLCHAIN", "XCRUN_SDK",
+    "CCC_OVERRIDE_OPTIONS", "MACOSX_DEPLOYMENT_TARGET",
+)
 ACTIONS = ("opened", "reopened", "synchronize", "edited")
 MAX_LOG = 512 * 1024
 MAX_TOOL_PLIST = 64 * 1024
+MAX_SDK_DIRECTORY_ENTRIES = 32
 SHA = r"[0-9a-f]{40}"
 DIGEST = r"[0-9a-f]{64}"
 SAFE_LABEL = r"[a-zA-Z0-9._-]{1,80}"
@@ -136,7 +141,8 @@ def bounded_probe(deadline, label, *args):
     remaining = deadline - monotonic()
     require(remaining > 0, f"capture budget exhausted before {label}")
     try:
-        output = subprocess.check_output(args, stderr=subprocess.STDOUT, timeout=remaining).strip()
+        # Only stdout is a tool identity; stderr may contain warnings or local paths.
+        output = subprocess.check_output(args, stderr=subprocess.DEVNULL, timeout=remaining).strip()
     except subprocess.TimeoutExpired:
         raise Unobserved(f"{label} timed out") from None
     except (OSError, subprocess.CalledProcessError):
@@ -159,23 +165,65 @@ def tool_metadata(path, label, *keys):
     return values, digest(raw)
 
 
+def resolved_directory(path, label):
+    try:
+        resolved = path.resolve(strict=True)
+        require(resolved.is_dir(), f"{label} unavailable")
+    except (OSError, RuntimeError):
+        raise Unobserved(f"{label} unavailable") from None
+    return resolved
+
+
+def selected_mac_sdk(developer, sdkroot):
+    directory = resolved_directory(developer / "Platforms/MacOSX.platform/Developer/SDKs", "macOS SDK directory")
+    sdk = resolved_directory(directory / "MacOSX.sdk", "default macOS SDK")
+    require(developer in directory.parents and sdk.parent == directory,
+            "default macOS SDK is outside the selected Xcode")
+    if sdkroot:
+        explicit = Path(sdkroot)
+        require(explicit.is_absolute(), "SDKROOT is not an absolute macOS SDK path")
+        require(resolved_directory(explicit, "SDKROOT") == sdk,
+                "SDKROOT does not match the selected Xcode's macOS SDK")
+    else:
+        # With no explicit SDKROOT, make no assumption about version ordering.
+        # Aliases of the same installed SDK are unambiguous.
+        with os.scandir(directory) as entries:
+            for index, entry in enumerate(entries):
+                require(index < MAX_SDK_DIRECTORY_ENTRIES, "macOS SDK directory has too many entries")
+                if entry.name.endswith(".sdk"):
+                    require(resolved_directory(Path(entry.path), "macOS SDK entry") == sdk,
+                            "multiple macOS SDKs; an explicit matching SDKROOT is required")
+    return sdk
+
+
 def mac_tool_versions(probe, env):
-    versions = {
-        "cc": digest(probe("clang version", "clang", "--version")),
-        "cxx": digest(probe("clang++ version", "clang++", "--version")),
-    }
-    # Resolve the active installation and SDK without loading xcodebuild.
-    developer = Path(os.fsdecode(probe("xcode-select", "/usr/bin/xcode-select", "--print-path"))).resolve()
+    require(not any(env.get(key) for key in MAC_TOOL_OVERRIDES), "unsupported macOS toolchain override")
+    compilers = {"cc": "clang", "cxx": "clang++"}
+    require(all(shutil.which(tool, path=env.get("PATH")) == f"/usr/bin/{tool}"
+                for tool in compilers.values()), "native smoke did not use the stock Apple compiler launchers")
+    developer = resolved_directory(
+        Path(os.fsdecode(probe("xcode-select", "/usr/bin/xcode-select", "--print-path"))),
+        "selected Xcode developer directory",
+    )
     require(developer.name == "Developer" and developer.parent.name == "Contents",
             "full Xcode developer directory unavailable")
+    toolchain = resolved_directory(developer / "Toolchains/XcodeDefault.xctoolchain/usr/bin",
+                                   "default Xcode toolchain")
+    require(developer in toolchain.parents, "default toolchain is outside the selected Xcode")
+    sdk = selected_mac_sdk(developer, env.get("SDKROOT"))
     xcode, _ = tool_metadata(developer.parent / "version.plist", "Xcode",
                              "CFBundleShortVersionString", "ProductBuildVersion")
-    sdk = Path(os.fsdecode(probe("xcrun macOS SDK", "/usr/bin/xcrun",
-                                "--sdk", "macosx", "--show-sdk-path"))).resolve()
-    require(developer in sdk.parents and (not env.get("SDKROOT") or Path(env["SDKROOT"]).resolve() == sdk),
-            "active macOS SDK does not match the selected Xcode")
     sdk_version, sdk_settings = tool_metadata(sdk / "SDKSettings.plist", "macOS SDK",
                                               "CanonicalName", "Version")
+    require(sdk_version[0] == f"macosx{sdk_version[1]}", "selected SDK has no canonical macOS version")
+    versions = {}
+    for key, tool in compilers.items():
+        version = probe(f"{tool} version", tool, "--version")
+        installed = one(re.findall(rb"^InstalledDir: ([^\r\n]+)\r?$", version, re.M),
+                        f"{tool} did not identify its installed toolchain")
+        require(resolved_directory(Path(os.fsdecode(installed)), f"{tool} installed toolchain") == toolchain,
+                f"{tool} used a different toolchain")
+        versions[key] = digest(version)
     versions["xcode"] = digest(compact(xcode).encode())
     versions["sdk"] = digest(compact([sdk_version, sdk_settings]).encode())
     return versions
