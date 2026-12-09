@@ -235,7 +235,20 @@ void main() {
               },
             ),
           );
-          File('${work.path}/narrow.o').writeAsBytesSync(object.bytes);
+          // Both MIR modes emit the same size for this pure SSA object.
+          expect(object.bytes.length, 408, reason: 'narrow, $leg');
+          final objectFile = File('${work.path}/narrow.o')
+            ..writeAsBytesSync(object.bytes);
+          final sizes = await Process.run('/usr/bin/size', [
+            '-m',
+            objectFile.path,
+          ]);
+          expect(sizes.exitCode, 0, reason: 'narrow, $leg\n${sizes.stderr}');
+          expect(
+            sizes.stdout,
+            contains('Section (__TEXT, __text): 60\n'),
+            reason: 'narrow, $leg',
+          );
           File('${work.path}/narrow.h').writeAsStringSync(object.header);
           final link = host.compileC([
             '-Wall',

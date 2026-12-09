@@ -1,89 +1,103 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:dartc_compiler/driver.dart';
-import 'package:dartc_ir/lir.dart';
-import 'package:dartc_ir/mir.dart';
-import 'package:dartc_ir/ssa.dart';
-import 'package:dartc_ir/verify.dart';
 import 'package:test/test.dart';
 
 import '../support/compiler.dart';
 import '../support/hosts.dart';
 
-const _declaration = (library: 'file:///example.dart', name: 'choose');
-const _entry = BlockId(0),
-    _yes = BlockId(1),
-    _no = BlockId(2),
-    _join = BlockId(3);
-const _condition = ValueId(0),
-    _left = ValueId(1),
-    _right = ValueId(2),
-    _result = ValueId(3);
-
 const _rerun =
     'DARTC_VERIFY_SSA=1 dart test test/driver/ssa_verification_test.dart';
 
-Matcher _failure(SsaPhase phase, BlockId block, ValueId value, String reason) =>
-    throwsA(
-      isA<SsaVerificationError>()
-          .having((error) => error.phase, 'phase', phase)
-          .having((error) => error.declaration, 'declaration', _declaration)
-          .having((error) => error.block, 'block', block)
-          .having((error) => error.value, 'value', value)
-          .having((error) => error.reason, 'reason', contains(reason)),
+// The standalone executable uses the same command with its embedded SDK.
+const _command = '''
+import 'dart:io';
+import 'package:dartc_compiler/driver.dart';
+
+Future<void> main(List<String> args) async {
+  exitCode = await runCommand(args, output: stdout, errors: stderr, sdk: packagedSdkFor);
+}
+''';
+
+File _withBrokenLowering(Directory work) {
+  final workspace = File('.dart_tool/package_config.json').absolute;
+  final config =
+      jsonDecode(workspace.readAsStringSync()) as Map<String, Object?>;
+  final packages = (config['packages'] as List<Object?>)
+      .cast<Map<String, Object?>>();
+  for (final package in packages) {
+    final root = workspace.uri.resolve(package['rootUri'] as String);
+    package['rootUri'] = Directory.fromUri(root).uri.toString();
+  }
+  const filename = 'dartc_lowering.dart';
+  final lowering = packages.singleWhere(
+    (package) => package['name'] == 'dartc_lowering',
+  );
+  final library = Uri.parse(lowering['rootUri'] as String)
+      .resolve(lowering['packageUri'] as String);
+  final source = File.fromUri(library.resolve(filename)).readAsStringSync();
+  const edge = 'end = Jump(Edge(yes.block, arguments));';
+  expect(
+    RegExp(RegExp.escape(edge)).allMatches(source),
+    hasLength(1),
+    reason: _rerun,
+  );
+  final overlay = work.uri.resolve('lowering/');
+  lowering['rootUri'] = overlay.toString();
+  File.fromUri(
+      overlay.resolve(lowering['packageUri'] as String).resolve(filename),
+    )
+    ..createSync(recursive: true)
+    ..writeAsStringSync(
+      source.replaceFirst(edge, 'end = Jump(Edge(yes.block));'),
     );
+  return File.fromUri(work.uri.resolve('package_config.json'))
+    ..writeAsStringSync(jsonEncode(config));
+}
 
 void main() {
-  test('SSA reports invalid definitions, uses and edges at their phase', () {
-    final mirEntry = BasicBlock<MirOp>(
-      _entry,
-      [_condition],
-      [],
-      Branch(_condition, Edge(_yes), Edge(_no)),
+  test('the compiler reports the broken lowering edge and how to rerun', () async {
+    final work = writeSources({
+      'command.dart': _command,
+      'choose value.dart': '''
+int choose(int a, int b, int n) => n < 0 ? a : b;
+void main(List<String> args) => print(choose(4, 9, args.length));
+''',
+    });
+    final config = _withBrokenLowering(work);
+    final source = File.fromUri(work.uri.resolve('choose value.dart'));
+    final output = File.fromUri(work.uri.resolve('program'));
+    final args = [
+      source.path,
+      '--target=macos-arm64',
+      '--require-ssa',
+      '-o',
+      output.path,
+    ];
+    final result = await Process.run(
+      Platform.resolvedExecutable,
+      ['--packages=${config.path}', '${work.path}/command.dart', ...args],
+      environment: {'DARTC_VERIFY_SSA': '1'},
     );
-    final mirYes = BasicBlock<MirOp>(_yes, [], [
-      (_left, IntLiteral(4)),
-    ], Jump(Edge(_join, [_left])));
-    final mirNo = BasicBlock<MirOp>(_no, [], [
-      (_right, IntLiteral(9)),
-    ], Jump(Edge(_join, [_right])));
-    final mirJoin = BasicBlock<MirOp>(_join, [_result], [], Return(_result));
-    final duplicate = BasicBlock<MirOp>(_no, [], [
-      (_left, IntLiteral(9)),
-    ], Jump(Edge(_join, [_left])));
-    final nonDominating = BasicBlock<MirOp>(
-      _join,
-      [_result],
-      [],
-      Return(_left),
-    );
-
     expect(
-      () => verifyMir(
-        MirFunction(_declaration, [mirEntry, mirYes, duplicate, mirJoin]),
-        .frontend,
-        {},
+      (result.exitCode, result.stdout),
+      (1, ''),
+      reason: '${result.stderr}\n$_rerun',
+    );
+    final command = args.map((arg) => "'$arg'").join(' ');
+    expect(
+      result.stderr,
+      matches(
+        RegExp(
+          '^Invalid SSA after lowering in ${RegExp.escape('${source.uri}')}::choose, '
+          r'block \d+, value \d+: edge to \d+ passes 0 arguments, expected 1'
+          '\nRerun: DARTC_VERIFY_SSA=1 dartc ${RegExp.escape(command)}\n\$',
+        ),
       ),
-      _failure(.frontend, _no, _left, 'defined more than once'),
       reason: _rerun,
     );
-    expect(
-      () => verifyMir(
-        MirFunction(_declaration, [mirEntry, mirYes, mirNo, nonDominating]),
-        .functionOptimization,
-        {},
-      ),
-      _failure(.functionOptimization, _join, _left, 'does not dominate'),
-      reason: _rerun,
-    );
-
-    final lir = LirFunction(_declaration, [
-      BasicBlock(_entry, [_condition], [], Jump(Edge(_join))),
-      BasicBlock(_join, [_result], [], Return(_result)),
-    ]);
-    expect(
-      () => verifyLir(lir, {}),
-      _failure(.lowering, _entry, _result, 'passes 0 arguments, expected 1'),
-      reason: _rerun,
-    );
+    expect(output.existsSync(), isFalse);
   });
 
   for (final host in Host.all.where((host) => host.target == .macosArm64)) {
