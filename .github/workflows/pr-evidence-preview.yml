@@ -22,7 +22,10 @@ jobs:
           persist-credentials: false
           submodules: true
 
-      - name: Validate evidence and report the candidate route
-        run: |
-          python3 -B -m unittest discover -s tool -p check_evidence_test.py
-          python3 -B tool/check_evidence.py pr-preview "$GITHUB_EVENT_PATH"
+      - name: Test the evidence checker
+        run: python3 -B -m unittest discover -s tool -p 'check_evidence*_test.py'
+
+      - name: Validate current evidence and report the candidate route
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -B tool/check_evidence_live.py "$GITHUB_EVENT_PATH"
