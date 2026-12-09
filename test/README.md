@@ -18,6 +18,8 @@ python3 tool/verify_wrapped_add.py --replay
 
 The same build produces `build/test/heap/reuse` with a validation-only SDK patch. Run `python3 tool/check_allocator.py build/test/heap/reuse` to inspect the allocator's native calls, then run `build/test/heap/reuse` to check regular collections and idle release. CI runs both before `dart test`.
 
+The isolate inbox model and the AArch64 parallel-move proof run in their own path-filtered jobs. [Reproduction and scope](../tool/validation/README.md)
+
 The language specification says what programs do; the official `dart` gives the expected output. What the programs in `programs` do is told by comments next to their code, which a tool writes and checks with the official `dart`:
 
 ```sh
