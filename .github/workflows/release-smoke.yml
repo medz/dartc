@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   package:
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -46,7 +46,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {runner: macos-15, target: macos_arm64, lib: libdartc.dylib}
+          - {runner: macos-latest, target: macos_arm64, lib: libdartc.dylib}
           - {runner: ubuntu-24.04-arm, target: linux_arm64, lib: libdartc.so}
           - {runner: ubuntu-24.04, target: linux_x64, lib: libdartc.so}
     runs-on: ${{ matrix.runner }}
