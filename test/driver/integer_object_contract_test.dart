@@ -174,7 +174,7 @@ int choose(int a, int b) { $body }
     );
 
     test('integer library owns the C entries, MIR=$optimized', () async {
-      const names = {
+      final names = {
         'integer_calls': {
           'step',
           'observedStep',
@@ -184,7 +184,7 @@ int choose(int a, int b) { $body }
           '_countedStep',
           'invocationCount',
           'get:_calls',
-          'set:_calls',
+          if (!optimized) 'set:_calls',
         },
         'integer_registers': {'signedWords', 'waitForNonnegative'},
       };
@@ -205,7 +205,7 @@ int choose(int a, int b) { $body }
         );
         final symbols = latin1.decode(object.bytes);
         if (name == 'integer_calls') {
-          expect(object.bytes.length, optimized ? 1200 : 1248);
+          expect(object.bytes.length, optimized ? 1144 : 1248);
           final archive = await compileLibrary(
             path,
             .static,

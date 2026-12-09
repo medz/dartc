@@ -78,7 +78,7 @@ final class SelectI64(
 final class CallDirect(
   final Declaration target,
   Iterable<ValueId> arguments, {
-  final ScalarSignature signature = const ScalarSignature(),
+  final CallSignature signature = const CallSignature(),
 }) extends WordOp {
   final List<ValueId> arguments = .unmodifiable(arguments);
 }

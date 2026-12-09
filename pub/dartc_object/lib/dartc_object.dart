@@ -117,6 +117,9 @@ final class _MachoObject(
     }) => (name: name, section: section, address: at, isExternal: external);
     final names = exports.keys.toList()..sort();
     return [
+      for (final name in text.addresses.map((s) => s.symbol).toSet())
+        if (text.symbols[name] case final address?)
+          entry('l.$name', 1, address, external: false),
       for (final e in _offsets.entries)
         entry('l.${e.key}', 2, _dataAt + e.value, external: false),
       for (final name in names)
@@ -229,6 +232,7 @@ final class _MachoObject(
   }
 
   void _tables(ByteWriter out, int entries, int at, int names) {
+    final locals = entries - exports.length - imports.length;
     out
       ..u32(0x32)
       ..u32(24)
@@ -245,10 +249,10 @@ final class _MachoObject(
       ..u32(0xb)
       ..u32(80)
       ..u32(0)
-      ..u32(data.length)
-      ..u32(data.length)
+      ..u32(locals)
+      ..u32(locals)
       ..u32(exports.length)
-      ..u32(data.length + exports.length)
+      ..u32(locals + exports.length)
       ..u32(imports.length)
       ..zeros(48);
   }

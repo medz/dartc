@@ -82,7 +82,9 @@ jobs:
             cases: >-
               {
                 "test/driver/integer_calls_test.dart": [
-                  "C calls step directly and through a Dart caller on overflow"
+                  "C calls step directly and through a Dart caller on overflow",
+                  "C calls integer_non_tail from object, SSA=true, optimized=false",
+                  "C calls integer_non_tail from object, SSA=true, optimized=true"
                 ],
                 "test/driver/compiler_workers_test.dart": [
                   "the same C host calls objects built by one and two workers"
@@ -95,6 +97,7 @@ jobs:
                 ],
                 "test/driver/record_projection_test.dart": [
                   "C calls direct and locally projected record sums",
+                  "a C caller projects a record from a part and passes it to Dart callbacks",
                   "record fields run in order and escaping records retain their shape"
                 ],
                 "test/driver/math_sqrt_test.dart": [

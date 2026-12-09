@@ -12,73 +12,121 @@ extension MirLowering on MirFunction {
     String Function(String)? literal,
     String Function(Declaration)? symbol,
     Map<BindingWord, int> bindings = const {},
-  }) {
-    var next = valueLimit;
-    final records = <ValueId, List<ValueId>>{};
-    BasicBlock<WordOp> lowerBlock(BasicBlock<MirOp> block) {
-      final definitions = <(ValueId, WordOp)>[];
-      ValueId add(WordOp op) {
-        final id = ValueId(next++);
-        definitions.add((id, op));
-        return id;
-      }
+  }) => _Lowering(this, literal, symbol, bindings).build();
+}
 
-      ValueId? base;
-      ValueId address() => base ??= add(DataAddress(bindingData));
+final class _Lowering(
+  final MirFunction function,
+  final String Function(String)? literal,
+  final String Function(Declaration)? symbol,
+  final Map<BindingWord, int> bindings,
+) {
+  late var _next = function.valueLimit;
+  late final _result = function.signature.recordResult == 0
+      ? null
+      : ValueId(_next++);
+  final _records = <ValueId, List<ValueId>>{};
+  late final _borrowed = function.borrowedArguments.toSet();
+  late List<(ValueId, WordOp)> _definitions;
+  ValueId? _bindingBase;
 
-      for (final (id, operation) in block.definitions) {
-        if (operation case ConstructRecord(:final fields)) records[id] = fields;
-        final op = switch (operation) {
-          IntLiteral(:final value) => ConstI64(value),
-          IntToDouble(:final value) => SignedI64ToF64(value),
-          DoubleSqrt(:final value) => SqrtF64(value),
-          StringLiteral(:final text) => DataAddress(literal!(text)),
-          IntToString(:final value) => CallDirect(decimalText, [
-            value,
-            add(StackSpace(decimalBufferBytes)),
-          ]),
-          IsNull(:final value) => IsZeroI64(value),
-          FunctionReference(:final target) => DataAddress(symbol!(target)),
-          Invoke(:final function, :final arguments) => CallAddress(
-            function,
-            arguments,
-          ),
-          // The result of a void call is unused by these native callers.
-          NullLiteral() => ConstI64(0),
-          IntAdd(:final left, :final right) => AddI64(left, right),
-          IntSubtract(:final left, :final right) => SubI64(left, right),
-          ReadBinding(:final word) => LoadWord(
-            address(),
-            .word,
-            bindings[word]!,
-          ),
-          WriteBinding(:final word, :final value) => StoreWord(
-            address(),
-            value,
-            .word,
-            bindings[word]!,
-          ),
-          IntLess(:final left, :final right) => SignedLessI64(left, right),
-          ConstructRecord() => null,
-          ProjectRecord(:final record, :final index) => CopyI64(
-            records[record]![index],
-          ),
-          ListLength(:final list) => CopyI64(list),
-          StaticCall(:final target, :final arguments, :final signature) =>
-            CallDirect(target, arguments, signature: signature),
-        };
-        if (op != null) definitions.add((id, op));
-      }
-      final end = _lowerTransfer(block.end, add);
-      return BasicBlock(block.id, block.parameters, definitions, end);
-    }
+  LirFunction build() => LirFunction(
+    function.declaration,
+    function.blocks.map(_block),
+    signature: function.signature,
+  );
 
-    return LirFunction(
-      declaration,
-      blocks.map(lowerBlock),
-      signature: signature,
-    );
+  ValueId _add(WordOp op) {
+    final id = ValueId(_next++);
+    _definitions.add((id, op));
+    return id;
   }
+
+  ValueId _bindingAddress() => _bindingBase ??= _add(DataAddress(bindingData));
+
+  BasicBlock<WordOp> _block(BasicBlock<MirOp> block) {
+    _definitions = [];
+    _bindingBase = null;
+    for (final (id, op) in block.definitions) {
+      final word = _operation(id, op);
+      if (word != null) _definitions.add((id, word));
+    }
+    var end = _lowerTransfer(block.end, _add);
+    final result = _result;
+    if (result != null && end is Return) {
+      final source = end.value, fields = _records[source];
+      _writeFields(
+        result,
+        function.signature.recordResult,
+        (i) => fields?[i] ?? _add(LoadWord(source, .word, 8 * i)),
+      );
+      end = Return(result);
+    }
+    final parameters = result != null && block.id == function.blocks.first.id
+        ? [...block.parameters, result]
+        : block.parameters;
+    return BasicBlock(block.id, parameters, _definitions, end);
+  }
+
+  void _writeFields(ValueId area, int width, ValueId Function(int) field) {
+    for (var i = 0; i < width; i++) {
+      _add(StoreWord(area, field(i), .word, 8 * i));
+    }
+  }
+
+  Null _construct(ValueId id, List<ValueId> fields) {
+    _records[id] = fields;
+    if (_borrowed.contains(id)) {
+      _definitions.add((id, StackSpace(8 * fields.length)));
+      _writeFields(id, fields.length, fields.elementAt);
+    }
+    return null;
+  }
+
+  WordOp? _operation(ValueId id, MirOp operation) => switch (operation) {
+    IntLiteral(:final value) => ConstI64(value),
+    IntToDouble(:final value) => SignedI64ToF64(value),
+    DoubleSqrt(:final value) => SqrtF64(value),
+    StringLiteral(:final text) => DataAddress(literal!(text)),
+    IntToString(:final value) => CallDirect(decimalText, [
+      value,
+      _add(StackSpace(decimalBufferBytes)),
+    ]),
+    IsNull(:final value) => IsZeroI64(value),
+    FunctionReference(:final target) => DataAddress(symbol!(target)),
+    Invoke(:final function, :final arguments) => CallAddress(
+      function,
+      arguments,
+    ),
+    NullLiteral() => ConstI64(0),
+    IntAdd(:final left, :final right) => AddI64(left, right),
+    IntSubtract(:final left, :final right) => SubI64(left, right),
+    ReadBinding(:final word) => LoadWord(
+      _bindingAddress(),
+      .word,
+      bindings[word]!,
+    ),
+    WriteBinding(:final word, :final value) => StoreWord(
+      _bindingAddress(),
+      value,
+      .word,
+      bindings[word]!,
+    ),
+    IntLess(:final left, :final right) => SignedLessI64(left, right),
+    ProjectRecord(:final record, :final index) => switch (_records[record]) {
+      final fields? => CopyI64(fields[index]),
+      null => LoadWord(record, .word, index * 8),
+    },
+    ListLength(:final list) => CopyI64(list),
+    StaticCall(:final target, :final arguments, :final signature) => CallDirect(
+      target,
+      signature.recordResult == 0
+          ? arguments
+          : [...arguments, _add(StackSpace(8 * signature.recordResult))],
+      signature: signature,
+    ),
+    ConstructRecord(:final fields) => _construct(id, fields),
+  };
 }
 
 Transfer _lowerTransfer(Transfer end, ValueId Function(WordOp) add) {

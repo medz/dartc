@@ -9,9 +9,7 @@ final class _IntegerFrames(final Map<Declaration, MirFunction> bodies) {
 
   int of(Declaration id) => _frames.putIfAbsent(id, () {
     int frame(MirFunction body) => integerFrameBound(
-      body
-          .lower(bindings: {for (final word in body.bindingWords) word: 0})
-          .valueLimit,
+      body.lower(bindings: {for (final word in body.bindingWords) word: 0}),
     );
     final body = bodies[id]!;
     final plain = frame(body);

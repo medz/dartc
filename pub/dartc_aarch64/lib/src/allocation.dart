@@ -33,16 +33,21 @@ final _doubleRegisters = [..._volatileDoubles, ..._preservedDoubles];
 /// AAPCS64 assigns integer and floating-point arguments independently.
 Iterable<(ValueId, int)> argumentRegisters(
   List<ValueId> arguments,
-  ScalarSignature signature,
+  CallSignature signature,
 ) sync* {
   var word = 0, floating = d0;
   for (final (i, argument) in arguments.indexed) {
-    yield (argument, signature.doubles.contains(i) ? floating++ : word++);
+    // AAPCS64 reserves x8 for the caller's indirect result area.
+    final register = signature.recordResult != 0 && i == arguments.length - 1
+        ? 8
+        : signature.doubles.contains(i)
+        ? floating++
+        : word++;
+    yield (argument, register);
   }
 }
 
-int resultRegister(ScalarSignature signature) =>
-    signature.returnsDouble ? d0 : 0;
+int resultRegister(CallSignature signature) => signature.returnsDouble ? d0 : 0;
 
 /// Where each value of [function] is kept. Constants are made where they are
 /// used, and a comparison used only by the next selection or branch is made
@@ -112,7 +117,7 @@ final class Allocation(final LirFunction function) {
         if (operation
             case SqrtF64() ||
                 SignedI64ToF64() ||
-                CallDirect(signature: ScalarSignature(returnsDouble: true))) {
+                CallDirect(signature: CallSignature(returnsDouble: true))) {
           doubles.add(id);
         }
         operandsOf(operation).forEach(use);

@@ -252,12 +252,14 @@ callee's body. Imports and bodies still compiled by `src/` contribute their
 known interfaces. Native exports keep their ABI, and calls with an open set
 of targets keep their dispatch semantics. [Dart libraries and parts](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L20871-L20883)
 
-For example, a private helper in a part returns `(x, y)`. One caller reads
-only `_pair(x, y).$1`. A second caller passes the record to a consumer that
-reads both fields. The first call site can use `x` directly while the second
-must preserve both values. Compare calls, allocations and bytes against
-`return x` and a local projection. Keeping a library's MIR resident has a
-cost, so also measure compiler wall time and peak RSS. [Cross-function record case](https://github.com/medz/dartc/issues/280)
+For a private helper in a part that returns `(x, y)`, the optimizer substitutes
+the evaluated arguments into the helper's MIR. Reading `_pair(x, y).$1`
+then emits the same object as returning `x`. When a record crosses a surviving
+call, the caller supplies space for the result. A Dart callback can borrow the
+fields for the duration of its call. The macOS ARM64 implementation handles
+flat records of non-nullable Dart integers, with positional fields followed by
+named fields in name order. Field expressions still run in source order.
+[C caller, generated code and compiler cost](bench/native/record_calls.md)
 
 ### Native auto-vectorization
 

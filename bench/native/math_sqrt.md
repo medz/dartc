@@ -50,6 +50,19 @@ stateful Dart calls and uses the first result after the second call. The C
 caller observed `25 3 3 2` in both modes. The object measured 1,184 bytes
 with MIR optimization off and 1,176 bytes with it on. [Mixed arguments](../../test/driver/math_sqrt_calls.dart) · [Native checks](../../test/driver/math_sqrt_test.dart) · [AAPCS64 register and parameter rules](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst#parameter-passing)
 
+The fixture now also exports `getterRoot`, which takes the square root of a
+top-level `double` getter returning 4.0. The getter and its caller use the
+declared floating-point return register, `d0`. The C caller reads
+`25 3 3 2 2` in both MIR modes. With the extra export and getter body, the
+object measures 1,248 bytes with MIR off. Inlining the counter setter reduces
+the optimized object to 1,208 bytes. [Getter regression](https://github.com/medz/dartc/issues/328)
+
+In the standalone reproducer, `main` discards the result of `f()`.
+LLDB stopped immediately after its return. On v0.6.2 one run read
+`2.2227587494850775e-162` from `d0`. With the resolved getter signature,
+both modes emit the call followed by `fsqrt d0, d0`, and LLDB reads exactly
+`2.0`. [Top-level getter invocation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13967-L13975)
+
 ## Native call and compiler cost
 
 On macOS 27.2.1 ARM64, an Apple Clang 21 caller summed 1,048,576 calls with

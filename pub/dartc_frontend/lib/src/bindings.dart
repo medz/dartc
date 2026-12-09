@@ -25,12 +25,12 @@ extension on _Builder {
   };
 
   ValueId _read(GetterElement get) {
-    if (get.variable.isConst) {
+    if (_binding(get) && get.variable.isConst) {
       final value = get.variable.computeConstantValue()?.toIntValue();
       if (value == null) throw const _OutsideSlice();
       return _define(IntLiteral(value));
     }
-    return _define(StaticCall(request(get, []), []));
+    return _staticCall(get, [], []);
   }
 
   ValueId _update(
@@ -51,7 +51,7 @@ extension on _Builder {
       _ => op.substring(0, op.length - 1),
     };
     final value = _integerOp(binary, old, right);
-    _define(StaticCall(request(setter, [_Value.integer]), [value]));
+    _staticCall(setter, [_Value.integer], [value]);
     return postfix ? old : value;
   }
 
