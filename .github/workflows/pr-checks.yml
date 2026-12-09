@@ -46,6 +46,11 @@ jobs:
           uname -srm
           python3 -B tool/prepare_ci.py
 
+      - name: Run portable workspace package tests
+        run: |
+          dart test tool/test --reporter expanded
+          dart tool/test_package_units.dart
+
       - name: Verify pull request evidence
         run: python3 -B tool/check_evidence.py pr "$GITHUB_EVENT_PATH"
 
