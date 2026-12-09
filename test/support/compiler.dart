@@ -5,6 +5,7 @@ import 'package:dartc_compiler/driver.dart';
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/source.dart';
 import 'package:dartc_compiler/translate.dart';
+import 'package:dartc_driver/dartc_driver.dart' show Declaration;
 import 'package:test/test.dart';
 
 import 'hosts.dart';
@@ -30,6 +31,7 @@ Future<void> main() async {
           if (optimized || pass != .simplifyMir) pass,
       },
     );
+    await _compileObjectCalls(host, sdk, options(), optimized);
     for (final (name, body) in [('direct', 'directSum'), ('local', 'sum')]) {
       await _compileCaller(
         host,
@@ -122,6 +124,7 @@ Future<void> _compileCaller(
   File input, {
   required String name,
   required List<String> bodies,
+  Set<Declaration> importedBodies = const {},
   required String? caller,
   required String output,
 }) async {
@@ -141,6 +144,7 @@ Future<void> _compileCaller(
             },
       requiredBodies: {
         for (final body in bodies) (library: '${input.uri}', name: body),
+        ...importedBodies,
       },
     ),
   );
@@ -160,6 +164,58 @@ Future<void> _compileCaller(
     'caller',
   ], output);
   if (link.exitCode != 0) throw StateError('$name: ${link.stderr}');
+}
+
+Future<void> _compileObjectCalls(
+  Host host,
+  SdkSources sdk,
+  CompileOptions options,
+  bool optimized,
+) async {
+  final output = 'build/test/object_calls/mir-$optimized';
+  Directory(output).createSync(recursive: true);
+  final full = File(
+    'test/programs/classes/objects_keep_identity_across_calls.dart',
+  ).absolute;
+  for (final (name, input) in [
+    ('full', full),
+    (
+      'overrides',
+      File('test/programs/classes/methods_are_chosen_by_the_object.dart')
+          .absolute,
+    ),
+  ]) {
+    final program = await buildExecutable(
+      input.path,
+      sdk,
+      options,
+      requireSsa: true,
+      contract: SsaExecutableContract(
+        requiredBodies: {(library: '${input.uri}', name: 'main')},
+      ),
+    );
+    writeProgram(program.bytes, '$output/$name');
+  }
+  final source = Directory('test/driver/object_calls').absolute.path;
+  for (final (name, receivers) in [
+    ('known', 'Offset@1'),
+    ('variable', 'Counter@0|Offset@1'),
+  ]) {
+    await _compileCaller(
+      host,
+      sdk,
+      options,
+      File('$source/$name.dart'),
+      name: 'exercise',
+      bodies: ['exercise'],
+      importedBodies: {
+        (library: '${full.uri}', name: 'throughBase<$receivers>'),
+        (library: '${full.uri}', name: 'Offset.apply<Offset@1>'),
+      },
+      caller: '$source/caller.c',
+      output: '$output/$name',
+    );
+  }
 }
 
 /// Checks the real collector and idle loop using a test clock in dart:async.

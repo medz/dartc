@@ -8,6 +8,8 @@ import 'package:dartc_ir/ssa.dart' hide FunctionBody;
 
 part 'src/builder.dart';
 part 'src/bindings.dart';
+part 'src/objects.dart';
+part 'src/invocations.dart';
 
 /// The compiled Dart bodies and the facts discovered while building them.
 typedef LibraryMir = ({
@@ -17,6 +19,7 @@ typedef LibraryMir = ({
   Declaration? command,
   Set<Declaration> integerAbi,
   Map<Declaration, Set<int>> listParameters,
+  Map<Declaration, ExecutableElement> declarations,
 });
 
 /// Builds SSA MIR directly from the resolved [units]. Functions
@@ -32,13 +35,16 @@ LibraryMir buildLibraryMir(
   final integerAbi = <Declaration>{};
   final listParameters = <Declaration, Set<int>>{};
   final sources = _FunctionSources(units, sdkUnits);
-  final pending = <Declaration, (ExecutableElement, List<_Value>)>{};
-  final scheduled = <Declaration>{};
+  final pending = <Declaration, (ExecutableElement, List<_Kind>)>{};
+  final declarations = <Declaration, ExecutableElement>{};
   final executable = entry != null;
-  Declaration request(ExecutableElement e, List<_Value> args) {
+  Declaration request(ExecutableElement e, List<_Kind> args) {
     final id = _instance(e, args);
-    signatures?[id] = e.formalParameters.length;
-    if (!services.contains(id) && scheduled.add(id)) pending[id] = (e, args);
+    signatures?[id] = args.length;
+    if (!services.contains(id) && !declarations.containsKey(id)) {
+      declarations[id] = e;
+      pending[id] = (e, args);
+    }
     return id;
   }
 
@@ -54,7 +60,7 @@ LibraryMir buildLibraryMir(
     if (e is! TopLevelFunctionElement || !_signature(e, executable)) continue;
     final types = e.formalParameters.map((p) => _valueType(p.type)!).toList();
     // Object parameters acquire their representation at ordinary call sites.
-    if (!types.contains(_Value.object)) request(e, types);
+    if (!types.any(_specialized)) request(e, types);
   }
   Declaration? command;
   while (pending.isNotEmpty) {
@@ -64,7 +70,8 @@ LibraryMir buildLibraryMir(
     if (body == null) continue;
     functions.add(body);
     if (element == entry && _commandSignature(entry!)) command = id;
-    if (_int(element.returnType) &&
+    if (element.enclosingElement is LibraryElement &&
+        _int(element.returnType) &&
         !element.library.isInSdk &&
         element.formalParameters.every((p) => _int(p.type)) &&
         body.blocks.every(
@@ -85,24 +92,45 @@ LibraryMir buildLibraryMir(
     command: command,
     integerAbi: integerAbi,
     listParameters: listParameters,
+    declarations: declarations,
   );
 }
 
 /// The declaration that MIR calls [element] by.
-Declaration declarationOf(ExecutableElement element) => (
-  library: '${element.library.uri}',
-  name: switch (element) {
+Declaration declarationOf(ExecutableElement element) {
+  final member = switch (element) {
     GetterElement() => 'get:${element.displayName}',
     SetterElement() => 'set:${element.displayName}',
     _ => element.displayName,
-  },
-);
+  };
+  final owner = element.enclosingElement;
+  return (
+    library: '${element.library.uri}',
+    name: owner is InterfaceElement && element is! ConstructorElement
+        ? '${owner.displayName}.$member'
+        : member,
+  );
+}
 
-Declaration _instance(ExecutableElement e, List<_Value> types) {
+bool _specialized(_Value? type) => switch (type) {
+  _Value.object ||
+  _Value.instance ||
+  _Value.invocation ||
+  _Value.dynamicValue => true,
+  _ => false,
+};
+
+bool _hasReceiver(ExecutableElement e) =>
+    e.enclosingElement is InterfaceElement && !e.isStatic ||
+    e is ConstructorElement;
+
+Declaration _instance(ExecutableElement e, List<_Kind> types) {
   final id = declarationOf(e);
+  final offset = _hasReceiver(e) ? 1 : 0;
   final representations = [
+    if (offset != 0) types.first.key,
     for (final (i, p) in e.formalParameters.indexed)
-      if (_valueType(p.type) == _Value.object) types[i].name,
+      if (_specialized(_valueType(p.type))) types[i + offset].key,
   ];
   return representations.isEmpty
       ? id
@@ -113,6 +141,7 @@ final class _FunctionSources(
   final Iterable<CompilationUnit> units,
   final Iterable<CompilationUnit> Function(LibraryElement)? _sdkUnits,
 ) {
+  late final objects = _Objects(units);
   late final userFunctions = _functions(units).toList();
   final guarded = <Declaration>{};
   late final initializers = {
@@ -139,9 +168,10 @@ final class _FunctionSources(
     ExecutableElement element,
     bool executable,
     Declaration id,
-    List<_Value> types,
-    Declaration Function(ExecutableElement, List<_Value>) request,
+    List<_Kind> types,
+    _Request request,
   ) {
+    final builder = _Builder(element, executable, request, objects);
     if (element
         case PropertyAccessorElement(
           isOriginVariable: true,
@@ -155,29 +185,34 @@ final class _FunctionSources(
       if (binding == null) return null;
       request(variable.getter!, []);
       if (variable.setter case final setter?) request(setter, [_Value.integer]);
-      return _Builder(
-        element,
-        executable,
-        request,
-      ).accessor(id, getter, init, binding.startsAtZero);
+      return builder.accessor(id, getter, init, binding.startsAtZero);
     }
     if (element.library.isInSdk && _read.add(element.library)) {
       for (final n in _functions(_sdkUnits?.call(element.library) ?? [])) {
         _nodes[n.declaredFragment!.element] = n;
       }
     }
-    final node = _nodes[element];
-    return node == null
-        ? null
-        : _build(
-            element,
-            node.functionExpression.body,
-            executable,
-            id,
-            types,
-            request,
-            guarded,
-          );
+    try {
+      final MirFunction function;
+      if (element is ConstructorElement) {
+        function = builder.constructor(id, types, element);
+      } else {
+        final body = element.enclosingElement is InterfaceElement
+            ? objects.methods[element]?.body
+            : _nodes[element]?.functionExpression.body;
+        if (body == null ||
+            !_signature(element, executable) ||
+            body.isAsynchronous ||
+            body.isGenerator) {
+          return null;
+        }
+        function = builder.build(body, id, types);
+      }
+      if (builder.guarded) guarded.add(id);
+      return function;
+    } on _OutsideSlice {
+      return null;
+    }
   }
 
   static Iterable<FunctionDeclaration> _functions(
@@ -185,32 +220,14 @@ final class _FunctionSources(
   ) => units.expand((u) => u.declarations.whereType<FunctionDeclaration>());
 }
 
-MirFunction? _build(
-  ExecutableElement element,
-  FunctionBody body,
-  bool executable,
-  Declaration declaration,
-  List<_Value> types,
-  Declaration Function(ExecutableElement, List<_Value>) request,
-  Set<Declaration> guarded,
-) {
-  if (!_signature(element, executable) ||
-      body.isAsynchronous ||
-      body.isGenerator) {
-    return null;
-  }
-  try {
-    final builder = _Builder(element, executable, request);
-    final function = builder.build(body, declaration, types);
-    if (builder.guarded) guarded.add(declaration);
-    return function;
-  } on _OutsideSlice {
-    return null;
-  }
+typedef _Request = Declaration Function(ExecutableElement, List<_Kind>);
+
+sealed class _Kind() {
+  String get key;
 }
 
 /// The value kinds this front end builds.
-enum _Value() {
+enum _Value() implements _Kind {
   integer,
   floating,
   boolean,
@@ -221,6 +238,13 @@ enum _Value() {
   callback,
   record,
   recordCallback,
+  instance,
+  invocation,
+  dynamicValue,
+  symbol;
+
+  @override
+  String get key => name;
 }
 
 int _recordWidth(DartType? type) {
@@ -235,6 +259,7 @@ int _recordWidth(DartType? type) {
 
 _Value? _valueType(DartType? type) {
   if (type == null) return null;
+  if (type is DynamicType) return .dynamicValue;
   if (type.isDartCoreNull) return .nullValue;
   if (type.isDartCoreObject) return .object;
   if (type is FunctionType &&
@@ -259,6 +284,15 @@ _Value? _valueType(DartType? type) {
   if (type.isDartCoreInt) return .integer;
   if (type.isDartCoreDouble) return .floating;
   if (type.isDartCoreBool) return .boolean;
+  if (type.isDartCoreSymbol) return .symbol;
+  if (type is InterfaceType && type.element is ClassElement) {
+    if (!type.element.library.isInSdk && type.typeArguments.isEmpty) {
+      return .instance;
+    }
+    if (type.element.library.isDartCore && type.element.name == 'Invocation') {
+      return .invocation;
+    }
+  }
   if (_recordWidth(type) != 0) return .record;
   if (type is InterfaceType &&
       type.isDartCoreList &&
@@ -270,11 +304,6 @@ _Value? _valueType(DartType? type) {
 }
 
 bool _int(DartType? type) => _valueType(type) == .integer;
-
-bool _numeric(DartType? type) => switch (_valueType(type)) {
-  _Value.integer || _Value.floating => true,
-  _ => false,
-};
 
 CallSignature _callSignature(ExecutableElement element) {
   final returnsDouble = element.returnType.isDartCoreDouble;
@@ -291,11 +320,12 @@ CallSignature _callSignature(ExecutableElement element) {
     recordResult: recordResult,
     recordParameters: {
       for (final (i, p) in element.formalParameters.indexed)
-        if (_recordWidth(p.type) case final width when width != 0) i: width,
+        if (_recordWidth(p.type) case final width when width != 0)
+          i + (_hasReceiver(element) ? 1 : 0): width,
     },
     doubles: {
       for (final (i, p) in element.formalParameters.indexed)
-        if (p.type.isDartCoreDouble) i,
+        if (p.type.isDartCoreDouble) i + (_hasReceiver(element) ? 1 : 0),
     },
   );
 }
@@ -316,17 +346,38 @@ bool _commandSignature(TopLevelFunctionElement element) {
 bool _signature(ExecutableElement element, bool executable) =>
     (executable || !element.library.isInSdk) &&
     element.typeParameters.isEmpty &&
-    (_numeric(element.returnType) ||
+    (const {
+          _Value.integer,
+          _Value.floating,
+          _Value.boolean,
+        }.contains(_resultKind(element)) ||
         _recordWidth(element.returnType) > 0 ||
         element.returnType is VoidType) &&
     element.formalParameters.every(
       (p) =>
           p.isRequiredPositional &&
           (switch (_valueType(p.type)) {
-            .integer || .floating || .record || .recordCallback => true,
+            .integer ||
+            .floating ||
+            .record ||
+            .recordCallback ||
+            .instance ||
+            .invocation ||
+            .dynamicValue => true,
             null => false,
             _ => executable,
           }),
     );
+
+/// A method with a broad result can use an integer result register when
+/// every return in its body proves that representation, in both MIR modes.
+_Value? _resultKind(ExecutableElement e) {
+  final value = _valueType(e.returnType);
+  if (e is MethodElement &&
+      (value == _Value.object || value == _Value.dynamicValue)) {
+    return _Value.integer;
+  }
+  return value;
+}
 
 final class const _OutsideSlice() implements Exception;

@@ -297,7 +297,12 @@ Object? _step(
   _Words words,
   Object? Function(Declaration, List<Object?>, _Words) call,
 ) => switch (op) {
-  IntLiteral() || IntAdd() || IntSubtract() || IntLess() => _integerValue(
+  IntLiteral() ||
+  IntAdd() ||
+  IntSubtract() ||
+  IntMultiply() ||
+  WordEquals() ||
+  IntLess() => _integerValue(
     op,
     (id) => switch (values[id]) {
       final int value => value,

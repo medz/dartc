@@ -1,0 +1,458 @@
+part of '../dartc_frontend.dart';
+
+/// The concrete classes a borrowed reference can denote. Construction supplies
+/// a singleton, a conditional takes the union, and calls carry that evidence.
+final class _Instances(final List<_Class> classes) implements _Kind {
+  @override
+  String get key => classes.map((c) => '${c.element.name}@${c.tag}').join('|');
+}
+
+_Kind? _joinKinds(_Kind? a, _Kind? b) {
+  if (a == b) return a;
+  if (a is! _Instances || b is! _Instances) return null;
+  return _Instances(
+    ({...a.classes, ...b.classes}.toList())
+      ..sort((a, b) => a.tag.compareTo(b.tag)),
+  );
+}
+
+final class _Class(
+  final ClassDeclaration node,
+  final int tag,
+  final _Objects objects,
+) {
+  late final type = _Instances([this]);
+  late final element = node.declaredFragment!.element;
+  late final fields = _fields();
+
+  Map<FieldElement, int> _fields() {
+    final parent = element.supertype;
+    if (element.typeParameters.isNotEmpty ||
+        element.mixins.isNotEmpty ||
+        parent == null) {
+      throw const _OutsideSlice();
+    }
+    final slots = {
+      if (!parent.isDartCoreObject) ...objects.of(parent.element).fields,
+    };
+    for (final f in element.fields) {
+      if (f.isStatic || f.isOriginGetterSetter || f.isAbstract) continue;
+      if (f.isLate || f.isExternal || !_int(f.type)) {
+        throw const _OutsideSlice();
+      }
+      slots[f] = slots.length;
+    }
+    return slots;
+  }
+}
+
+final class _Objects(final Iterable<CompilationUnit> units) {
+  late final classes = {
+    for (final (tag, node)
+        in units
+            .expand((u) => u.declarations.whereType<ClassDeclaration>())
+            .indexed)
+      node.declaredFragment!.element: _Class(node, tag, this),
+  };
+  late final methods = {
+    for (final c in classes.values)
+      for (final m in c.node.body.members.whereType<MethodDeclaration>())
+        m.declaredFragment!.element: m,
+  };
+  final _symbols = <(String, String), int>{};
+  int symbol(String name, LibraryElement library) => _symbols.putIfAbsent((
+    name.startsWith('_') ? '${library.uri}' : '',
+    name,
+  ), () => _symbols.length);
+
+  _Class of(InterfaceElement element) =>
+      classes[element] ?? (throw const _OutsideSlice());
+
+  int slot(FieldElement f) =>
+      of(f.enclosingElement as InterfaceElement).fields[f.baseElement] ??
+      (throw const _OutsideSlice());
+}
+
+extension on _Builder {
+  _Instances _instanceKind(InstanceCreationExpression node) {
+    final c = node.constructorName.element;
+    if (c == null ||
+        !c.isGenerative ||
+        node.isConst ||
+        !_directConstructor(node)) {
+      throw const _OutsideSlice();
+    }
+    return objects.of(c.enclosingElement).type;
+  }
+
+  bool _directConstructor(InstanceCreationExpression node) {
+    final prefix = node.constructorName.type.importPrefix?.element;
+    return prefix == null ||
+        prefix is PrefixElement && !prefix.fragments.any((f) => f.isDeferred);
+  }
+
+  ValueId _construct(InstanceCreationExpression node) {
+    final c = node.constructorName.element!.baseElement;
+    final kind = _instanceKind(node), cls = kind.classes.single;
+    final args = _arguments(node.argumentList);
+    final receiver = _define(NewInstance(cls.tag, cls.fields.length));
+    _callMember(c, kind, receiver, args);
+    return receiver;
+  }
+
+  MirFunction constructor(
+    Declaration id,
+    List<_Kind> types,
+    ConstructorElement c,
+  ) {
+    if (!c.isGenerative || c.redirectedConstructor != null || c.isExternal) {
+      throw const _OutsideSlice();
+    }
+    final cls = objects.of(c.enclosingElement);
+    final members = cls.node.body.members;
+    final declaration = members
+        .whereType<ConstructorDeclaration>()
+        .where((d) => d.declaredFragment!.element == c)
+        .firstOrNull;
+    final primary = c.isPrimary
+        ? (cls.node.namePart as PrimaryConstructorDeclaration).body
+        : null;
+    if (declaration == null && !c.isPrimary && !c.isOriginImplicitDefault) {
+      throw const _OutsideSlice();
+    }
+    _parameters(types);
+    void write(FieldElement field, ValueId value) =>
+        _define(WriteField(_this, objects.slot(field), value));
+    for (final group in members.whereType<FieldDeclaration>().where(
+      (g) => !g.isStatic,
+    )) {
+      for (final v in group.fields.variables) {
+        if (v.initializer case final init?) {
+          if (_kind(init) != _Value.integer) throw const _OutsideSlice();
+          write(v.declaredFragment!.element as FieldElement, _expression(init));
+        }
+      }
+    }
+    for (final p
+        in c.formalParameters.whereType<FieldFormalParameterElement>()) {
+      write(p.field!, _locals[p]!);
+    }
+    final superArgs = <FormalParameterElement, _Argument>{};
+    for (final p
+        in c.formalParameters.whereType<SuperFormalParameterElement>()) {
+      superArgs[p.superConstructorParameter!.baseElement] = (
+        name: null,
+        kind: _kinds[p]!,
+        value: _locals[p]!,
+      );
+    }
+    for (final init
+        in declaration?.initializers ??
+            primary?.initializers ??
+            const <ConstructorInitializer>[]) {
+      switch (init) {
+        case ConstructorFieldInitializer(:final fieldName, :final expression)
+            when _kind(expression) == _Value.integer:
+          write(cls.element.getField(fieldName.name)!, _expression(expression));
+        case SuperConstructorInvocation(:final argumentList):
+          for (final a in argumentList.arguments) {
+            superArgs[a.correspondingParameter!.baseElement] = _argument(a);
+          }
+        default:
+          throw const _OutsideSlice();
+      }
+    }
+    final parent = c.superConstructor?.baseElement;
+    if (parent == null) throw const _OutsideSlice();
+    if (!parent.enclosingElement.thisType.isDartCoreObject) {
+      _callMember(parent, _receiverKind, _this, [
+        for (final p in parent.formalParameters)
+          superArgs[p.baseElement] ?? (throw const _OutsideSlice()),
+      ]);
+    }
+    final body = declaration?.body ?? primary?.body;
+    if (body is BlockFunctionBody) {
+      if (_statement(body.block)) return _finish(id);
+    } else if (body != null && body is! EmptyFunctionBody) {
+      throw const _OutsideSlice();
+    }
+    _finishVoid();
+    return _finish(id);
+  }
+
+  _Argument _argument(Argument a) {
+    final e = a.argumentExpression, kind = _kind(e);
+    if (kind == null) throw const _OutsideSlice();
+    return (
+      name: a is NamedArgument ? a.name.lexeme : null,
+      kind: kind,
+      value: _expression(e),
+    );
+  }
+
+  List<_Argument> _arguments(ArgumentList list) => [
+    for (final a in list.arguments) _argument(a),
+  ];
+
+  ValueId _callMember(
+    ExecutableElement target,
+    _Instances kind,
+    ValueId receiver,
+    List<_Argument> args,
+  ) {
+    final params = target.formalParameters;
+    final result = _resultKind(target);
+    if (target is! ConstructorElement &&
+        target.returnType is! VoidType &&
+        result != _Value.integer &&
+        result != _Value.boolean) {
+      throw const _OutsideSlice();
+    }
+    if (params.length != args.length ||
+        target.typeParameters.isNotEmpty ||
+        target is! ConstructorElement && !_signature(target, executable)) {
+      throw const _OutsideSlice();
+    }
+    for (final (i, p) in params.indexed) {
+      final arg = args[i];
+      if (!p.isRequiredPositional ||
+          arg.name != null ||
+          !_assignable(p.type, arg.kind)) {
+        throw const _OutsideSlice();
+      }
+    }
+    return _staticCall(
+      target,
+      [kind, for (final a in args) a.kind],
+      [receiver, for (final a in args) a.value],
+    );
+  }
+
+  /// A singleton implementation is a direct call. Otherwise a class-tag test
+  /// partitions the possible receivers without re-evaluating the call operands.
+  ValueId _dispatch(
+    _Instances kind,
+    ValueId receiver,
+    ExecutableElement Function(_Class) lookup,
+    ValueId Function(ExecutableElement, _Instances) emit,
+  ) {
+    final targets = [for (final c in kind.classes) lookup(c).baseElement];
+    ValueId? tag;
+    ValueId select(int lo, int hi) {
+      final first = targets[lo];
+      if (targets.getRange(lo + 1, hi).every((t) => t == first)) {
+        return emit(
+          first,
+          lo == 0 && hi == targets.length
+              ? kind
+              : _Instances(kind.classes.sublist(lo, hi)),
+        );
+      }
+      final mid = (lo + hi) ~/ 2;
+      final test = _define(
+        IntLess(
+          tag ??= _define(ClassTag(receiver)),
+          _define(IntLiteral(kind.classes[mid].tag)),
+        ),
+      );
+      return _choose(test, () => select(lo, mid), () => select(mid, hi));
+    }
+
+    return select(0, targets.length);
+  }
+
+  (_Instances, ValueId) _receiver(Expression? node) {
+    if (node == null || node is SuperExpression || node is ThisExpression) {
+      if (!_hasReceiver(element)) throw const _OutsideSlice();
+      return (_receiverKind, _this);
+    }
+    final kind = _kind(node);
+    if (kind is! _Instances) throw const _OutsideSlice();
+    return (kind, _expression(node));
+  }
+
+  ExecutableElement _lookupMethod(_Class c, MethodInvocation call) {
+    final name = call.methodName.name, library = element.library;
+    if (call.methodName.element case final MethodElement m
+        when call.target is SuperExpression) {
+      return m;
+    }
+    final target = c.element.lookUpConcreteMethod(name, library);
+    if (target != null) return target;
+    if (c.element.lookUpGetter(name: name, library: library) != null) {
+      throw const _OutsideSlice();
+    }
+    return c.element.lookUpConcreteMethod('noSuchMethod', library) ??
+        (throw const _OutsideSlice());
+  }
+
+  ValueId _method(MethodInvocation call) {
+    final resolved = call.methodName.element;
+    if (call.isNullAware ||
+        call.isCascaded ||
+        call.typeArguments != null ||
+        resolved != null &&
+            (resolved is! MethodElement || !_hasReceiver(resolved))) {
+      throw const _OutsideSlice();
+    }
+    final (kind, receiver) = _receiver(call.target);
+    final args = _arguments(call.argumentList);
+    if (resolved == null && args.any((a) => a.kind != _Value.integer)) {
+      throw const _OutsideSlice();
+    }
+    return _dispatch(kind, receiver, (c) => _lookupMethod(c, call), (
+      target,
+      types,
+    ) {
+      if (target.name != call.methodName.name) {
+        if (resolved != null) throw const _OutsideSlice();
+        return _missing(target, types, receiver, call.methodName.name, args);
+      }
+      return _callMember(target, types, receiver, args);
+    });
+  }
+
+  ValueId _field(
+    _Instances kind,
+    ValueId receiver,
+    Expression? source,
+    PropertyAccessorElement resolved, [
+    ValueId? value,
+  ]) {
+    final name = resolved.name!, library = element.library;
+    return _dispatch(
+      kind,
+      receiver,
+      (c) {
+        if (source is SuperExpression) return resolved;
+        final member = value == null
+            ? c.element.lookUpGetter(name: name, library: library)
+            : c.element.lookUpSetter(name: name, library: library);
+        return member ?? (throw const _OutsideSlice());
+      },
+      (target, types) {
+        final accessor = target as PropertyAccessorElement;
+        if (accessor.variable case final FieldElement field
+            when accessor.isOriginVariable) {
+          final slot = objects.slot(field);
+          if (value == null) return _define(ReadField(receiver, slot));
+          _define(WriteField(receiver, slot, value));
+        } else {
+          final result = _callMember(target, types, receiver, [
+            if (value != null) (name: null, kind: _Value.integer, value: value),
+          ]);
+          if (value == null) return result;
+        }
+        return value;
+      },
+    );
+  }
+
+  ValueId _fieldUpdate(
+    CompoundAssignmentExpression node,
+    Expression lhs,
+    String op, [
+    Expression? rhs,
+  ]) {
+    final setter = node.writeElement;
+    if (setter is! SetterElement ||
+        !_hasReceiver(setter) ||
+        !_int(setter.formalParameters.single.type)) {
+      throw const _OutsideSlice();
+    }
+    final (source, _) = _property(lhs);
+    final (kind, receiver) = _receiver(source);
+    ValueId? old;
+    if (op != '=') {
+      final getter = node.readElement;
+      if (getter is! GetterElement || !_int(getter.returnType)) {
+        throw const _OutsideSlice();
+      }
+      old = _field(kind, receiver, source, getter);
+      if (op == '??=') return old;
+    }
+    if (rhs != null && _kind(rhs) != _Value.integer) {
+      throw const _OutsideSlice();
+    }
+    final right = rhs == null ? _define(IntLiteral(1)) : _expression(rhs);
+    final value = old == null
+        ? right
+        : _integerOp(
+            op == '++'
+                ? '+'
+                : op == '--'
+                ? '-'
+                : op.substring(0, op.length - 1),
+            old,
+            right,
+          );
+    _field(kind, receiver, source, setter, value);
+    return node is PostfixExpression ? old! : value;
+  }
+
+  ValueId _objectExpression(Expression node) {
+    switch (node) {
+      case InstanceCreationExpression():
+        return _construct(node);
+      case ThisExpression():
+        return _this;
+      case AsExpression(:final expression, :final type)
+          when _int(type.type) && _kind(expression) == _Value.integer:
+        return _expression(expression);
+      case SymbolLiteral():
+        return _define(
+          IntLiteral(objects.symbol(_symbolText(node), element.library)),
+        );
+      case MethodInvocation():
+        return _method(node);
+      case AssignmentExpression(:final leftHandSide, :final rightHandSide)
+          when node.writeElement is SetterElement &&
+              _hasReceiver(node.writeElement as SetterElement):
+        return _fieldUpdate(
+          node,
+          leftHandSide,
+          node.operator.lexeme,
+          rightHandSide,
+        );
+      case PrefixExpression(:final operand, :final operator) ||
+              PostfixExpression(:final operand, :final operator)
+          when node is CompoundAssignmentExpression:
+        return _fieldUpdate(node, operand, operator.lexeme);
+      case IndexExpression():
+        return _invocationIndex(node);
+      case BinaryExpression(:final leftOperand, :final rightOperand)
+          when node.operator.lexeme == '==' &&
+              _kind(leftOperand) == _Value.symbol &&
+              _kind(rightOperand) == _Value.symbol:
+        return _define(
+          WordEquals(_expression(leftOperand), _expression(rightOperand)),
+        );
+      case SimpleIdentifier() || PrefixedIdentifier() || PropertyAccess():
+        final (source, member) = _property(node);
+        if (source != null) {
+          final observation = _invocationProperty(source, member.name);
+          if (observation != null) return observation;
+        }
+        if (member.element case final GetterElement get
+            when _hasReceiver(get)) {
+          final (kind, receiver) = _receiver(source);
+          return _field(kind, receiver, source, get);
+        }
+    }
+    return executable ? _libraryExpression(node) : throw const _OutsideSlice();
+  }
+}
+
+typedef _Argument = ({String? name, _Kind kind, ValueId value});
+
+(Expression?, SimpleIdentifier) _property(Expression node) => switch (node) {
+  SimpleIdentifier() => (null, node),
+  PrefixedIdentifier(:final prefix, :final identifier) => (prefix, identifier),
+  PropertyAccess(
+    target: final target?,
+    :final propertyName,
+    isNullAware: false,
+  ) =>
+    (target, propertyName),
+  _ => throw const _OutsideSlice(),
+};

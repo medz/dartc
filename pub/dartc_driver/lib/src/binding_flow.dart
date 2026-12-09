@@ -188,10 +188,14 @@ int? _integerValue(MirOp op, int? Function(ValueId) read) => switch (op) {
   IntLiteral(:final value) => value,
   IntAdd(:final left, :final right) ||
   IntSubtract(:final left, :final right) ||
+  IntMultiply(:final left, :final right) ||
+  WordEquals(:final left, :final right) ||
   IntLess(:final left, :final right) => switch ((read(left), read(right))) {
     (final int a, final int b) => switch (op) {
       IntAdd() => a + b,
       IntSubtract() => a - b,
+      IntMultiply() => a * b,
+      WordEquals() => a == b ? 1 : 0,
       _ => a < b ? 1 : 0,
     },
     _ => null,

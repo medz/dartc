@@ -2,10 +2,9 @@ import 'dart:io' show Platform;
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:analyzer/dart/ast/ast.dart'
-    show CompilationUnit, FunctionDeclaration;
+import 'package:analyzer/dart/ast/ast.dart' show CompilationUnit;
 import 'package:analyzer/dart/element/element.dart'
-    show LibraryElement, TopLevelFunctionElement;
+    show ExecutableElement, LibraryElement, TopLevelFunctionElement;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_ffi/dartc_ffi.dart' show CExport, NativeSignature;
 import 'package:dartc_frontend/dartc_frontend.dart';
@@ -79,10 +78,12 @@ final class ObjectPlan(
   late final Set<Declaration> _integerAbi;
   late final Set<Declaration> _guards;
   late final Map<Declaration, int>? _signatures;
+  late final Map<Declaration, ExecutableElement> _declarations;
 
   final _abis = <Declaration, NativeSignature>{};
   late final bool _ownsCEntries;
   final _literals = <String, String>{};
+  final _tagReaders = <Declaration>{};
   ({Declaration root, bool needsCount})? _command;
 
   /// The native symbol of each candidate, before choosing the artifact roots.
@@ -111,6 +112,7 @@ final class ObjectPlan(
       services: entry == null ? const {} : libraryServices,
       signatures: _signatures,
     );
+    _declarations = mir.declarations;
     var needsCount = false;
     for (final candidate in mir.functions) {
       _verifyMir(candidate, .frontend, forwardOnly: true);
@@ -168,6 +170,7 @@ final class ObjectPlan(
     for (final body in _functions.values) {
       for (final block in body.blocks) {
         for (final (_, op) in block.definitions) {
+          if (op is ClassTag) _tagReaders.add(body.declaration);
           if (op is StringLiteral) {
             _literals.putIfAbsent(
               op.text,
@@ -259,23 +262,19 @@ final class ObjectPlan(
 
   SsaCommandFallback _fallback(String reason, Declaration? declaration) {
     if (declaration == null) return SsaCommandFallback(reason);
-    final name = declaration.name.split('<').first;
-    for (final unit in units) {
-      for (final node in unit.declarations.whereType<FunctionDeclaration>()) {
-        final fragment = node.declaredFragment!;
-        final source = declarationOf(fragment.element);
-        if (source.library != declaration.library || source.name != name) {
-          continue;
-        }
-        final at = unit.lineInfo.getLocation(node.name.offset);
-        return SsaCommandFallback(reason, (
-          path: fragment.libraryFragment.source.fullName,
-          line: at.lineNumber,
-          column: at.columnNumber,
-        ));
-      }
+    final fragment = (_declarations[declaration] ?? entry)?.firstFragment;
+    if (fragment == null) {
+      return SsaCommandFallback('$reason in ${declaration.library}');
     }
-    return SsaCommandFallback('$reason in ${declaration.library}');
+    final unit = fragment.libraryFragment;
+    final at = unit.lineInfo.getLocation(
+      fragment.nameOffset ?? fragment.offset,
+    );
+    return SsaCommandFallback(reason, (
+      path: unit.source.fullName,
+      line: at.lineNumber,
+      column: at.columnNumber,
+    ));
   }
 
   /// Builds stateless integer callees named by an independently owned caller.
@@ -386,6 +385,7 @@ final class ObjectPlan(
       throw RangeError.range(workers, 1, null, 'workers');
     }
     final leaves = simplifies ? LeafInliner(bodies) : null;
+    final needsClassTags = !simplifies || _tagReaders.any(bodies.containsKey);
     final reached = <Declaration, MirFunction>{};
     var values = 0;
     while (pending.isNotEmpty) {
@@ -427,6 +427,7 @@ final class ObjectPlan(
         _literals,
         bindings,
         simplifies,
+        needsClassTags,
         _signatures,
       );
       final (worker, fragments) = await Isolate.run(
@@ -467,6 +468,7 @@ final class _Batch(
   final Map<String, String> literals,
   final Map<BindingWord, int> bindings,
   final bool simplifies,
+  final bool needsClassTags,
   final Map<Declaration, int>? signatures,
 ) {
   String symbol(Declaration declaration) =>
@@ -485,6 +487,7 @@ final class _Batch(
       literal: (s) => literals[s]!,
       symbol: symbol,
       bindings: bindings,
+      needsClassTags: needsClassTags,
     );
     if (checked != null) verifyLir(lir, checked);
     return compileFunction(lir, symbols[body.declaration]!, symbol);

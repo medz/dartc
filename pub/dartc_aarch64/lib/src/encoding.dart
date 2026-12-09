@@ -38,6 +38,7 @@ enum Condition(final int bits) {
 int addRegisters(int d, int n, int m) => 0x8b000000 | m << 16 | n << 5 | d;
 
 int subRegisters(int d, int n, int m) => 0xcb000000 | m << 16 | n << 5 | d;
+int multiply(int d, int n, int m) => 0x9b007c00 | m << 16 | n << 5 | d;
 int divideUnsigned(int d, int n, int m) => 0x9ac00800 | m << 16 | n << 5 | d;
 int subtractProduct(int d, int n, int m, int a) =>
     0x9b008000 | m << 16 | a << 10 | n << 5 | d;

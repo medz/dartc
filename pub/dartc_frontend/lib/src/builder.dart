@@ -11,11 +11,15 @@ final class _Block(final BlockId id, final List<ValueId> parameters) {
 final class _Builder(
   final ExecutableElement element,
   final bool executable,
-  final Declaration Function(ExecutableElement, List<_Value>) request,
+  final _Request request,
+  final _Objects objects,
 ) {
-  bool get _void => element.returnType is VoidType;
+  bool get _void =>
+      element is ConstructorElement || element.returnType is VoidType;
   final _locals = <Element, ValueId>{};
-  final _kinds = <Element, _Value>{};
+  final _kinds = <Element, _Kind>{};
+  late final _Instances _receiverKind;
+  late final ValueId _this;
   final _blocks = <_Block>[];
   late _Block _current;
   var _nextValue = 0;
@@ -32,14 +36,9 @@ final class _Builder(
   MirFunction build(
     FunctionBody body,
     Declaration declaration,
-    List<_Value> types,
+    List<_Kind> types,
   ) {
-    final parameters = element.formalParameters;
-    _current = _block(parameters.length);
-    for (final (i, parameter) in parameters.indexed) {
-      _locals[parameter] = _current.parameters[i];
-      _kinds[parameter] = types[i];
-    }
+    _parameters(types);
     switch (body) {
       case ExpressionFunctionBody(:final expression):
         if (_void) {
@@ -59,13 +58,26 @@ final class _Builder(
     return _finish(declaration);
   }
 
+  void _parameters(List<_Kind> types) {
+    _current = _block(types.length);
+    final offset = _hasReceiver(element) ? 1 : 0;
+    if (offset != 0) {
+      _receiverKind = types.first as _Instances;
+      _this = _current.parameters.first;
+    }
+    for (final (i, p) in element.formalParameters.indexed) {
+      _locals[p] = _current.parameters[i + offset];
+      _kinds[p] = types[i + offset];
+    }
+  }
+
   MirFunction _finish(Declaration declaration) => MirFunction(declaration, [
     for (final block in _blocks)
       BasicBlock(block.id, block.parameters, block.definitions, block.end),
   ], signature: _callSignature(element));
 
   void _return(Expression expression) {
-    if (_kind(expression) != _valueType(element.returnType)) {
+    if (_kind(expression) != _resultKind(element)) {
       throw const _OutsideSlice();
     }
     final value = _expression(expression);
@@ -91,10 +103,8 @@ final class _Builder(
           final element = variable.declaredFragment!.element;
           final init = variable.initializer;
           if (init == null) throw const _OutsideSlice();
-          final type = _valueType(element.type);
-          if (type == null) throw const _OutsideSlice();
           final kind = _kind(init);
-          if (kind == null || !_accepts(type, kind)) {
+          if (kind == null || !_assignable(element.type, kind)) {
             throw const _OutsideSlice();
           }
           _locals[element] = _expression(init);
@@ -154,23 +164,59 @@ final class _Builder(
     return _expression(node);
   }
 
-  _Value? _kind(Expression node) => switch (node) {
+  _Kind? _kind(Expression node) => switch (node) {
     SimpleIdentifier(:final element) when _kinds.containsKey(element) =>
       _kinds[element],
     ParenthesizedExpression(:final expression) => _kind(expression),
-    _ => _valueType(node.staticType),
+    ThisExpression() || SuperExpression() => _receiverKind,
+    InstanceCreationExpression() => _instanceKind(node),
+    ConditionalExpression(:final thenExpression, :final elseExpression) =>
+      _joinKinds(_kind(thenExpression), _kind(elseExpression)),
+    _ => switch (_valueType(node.staticType)) {
+      _Value.dynamicValue => _dynamicKind(node),
+      final value => value,
+    },
   };
 
-  bool _accepts(_Value formal, _Value actual) =>
-      formal == actual ||
-      formal == _Value.object &&
-          {
+  bool _assignable(DartType type, _Kind actual) {
+    final formal = _valueType(type);
+    if (formal == actual) return true;
+    if (formal == _Value.dynamicValue) {
+      return actual is _Instances ||
+          actual is _Invocation ||
+          const {
             _Value.integer,
-            _Value.string,
             _Value.boolean,
+            _Value.symbol,
             _Value.nullValue,
-          }.contains(actual) ||
-      formal == _Value.callback && actual == _Value.nullValue;
+          }.contains(actual);
+    }
+    if (formal == _Value.instance && actual is _Instances) {
+      final bound = (type as InterfaceType).element;
+      return actual.classes.every(
+        (c) =>
+            c.element == bound ||
+            c.element.allSupertypes.any((s) => s.element == bound),
+      );
+    }
+    if (actual == _Value.nullValue && type.nullabilitySuffix == .none) {
+      return false;
+    }
+    return switch (formal) {
+      _Value.invocation => actual is _Invocation,
+      _Value.object =>
+        actual is _Instances ||
+            actual is _Invocation ||
+            const {
+              _Value.integer,
+              _Value.string,
+              _Value.boolean,
+              _Value.nullValue,
+            }.contains(actual),
+      _Value.callback => actual == _Value.nullValue,
+      _ => false,
+    };
+  }
 
   ValueId _constructRecord(RecordLiteral literal) {
     final type = literal.staticType as RecordType;
@@ -266,7 +312,9 @@ final class _Builder(
             _int(rightOperand.staticType) &&
             node.element?.library.isDartCore == true =>
       _binary(node),
-    ConditionalExpression() when _int(node.staticType) => _conditional(node),
+    ConditionalExpression()
+        when _int(node.staticType) || _kind(node) is _Instances =>
+      _conditional(node),
     MethodInvocation(
       :final realTarget,
       typeArguments: null,
@@ -286,15 +334,15 @@ final class _Builder(
         ),
       ),
     FunctionExpressionInvocation(:final function, :final argumentList)
-        when _kind(function) == .recordCallback ||
-            executable && _kind(function) == .callback =>
+        when _kind(function) == _Value.recordCallback ||
+            executable && _kind(function) == _Value.callback =>
       _define(
         Invoke(
           _expression(function),
           argumentList.arguments.map((e) => _expression(e as Expression)),
         ),
       ),
-    _ => executable ? _libraryExpression(node) : throw const _OutsideSlice(),
+    _ => _objectExpression(node),
   };
 
   // A deferred prefix needs a load check before argument evaluation.
@@ -335,7 +383,7 @@ final class _Builder(
       rightOperand: ast.NullLiteral(),
       :final operator,
     )
-        when operator.lexeme == '==' && _kind(leftOperand) == .callback =>
+        when operator.lexeme == '==' && _kind(leftOperand) == _Value.callback =>
       _define(IsNull(_expression(leftOperand))),
     _ => throw const _OutsideSlice(),
   };
@@ -361,17 +409,29 @@ final class _Builder(
       _define(switch (op) {
         '+' => IntAdd(left, right),
         '-' => IntSubtract(left, right),
+        '*' => IntMultiply(left, right),
+        '==' => WordEquals(left, right),
         '<' => IntLess(left, right),
         _ => throw const _OutsideSlice(),
       });
 
-  ValueId _conditional(ConditionalExpression node) {
-    final test = _condition(node.condition), yes = _block(), no = _block();
+  ValueId _conditional(ConditionalExpression node) => _choose(
+    _condition(node.condition),
+    () => _expression(node.thenExpression),
+    () => _expression(node.elseExpression),
+  );
+
+  ValueId _choose(
+    ValueId test,
+    ValueId Function() whenTrue,
+    ValueId Function() whenFalse,
+  ) {
+    final yes = _block(), no = _block();
     _current.end = Branch(test, Edge(yes.id), Edge(no.id));
     _current = yes;
-    final a = _expression(node.thenExpression), yesExit = _current;
+    final a = whenTrue(), yesExit = _current;
     _current = no;
-    final b = _expression(node.elseExpression), join = _block(1);
+    final b = whenFalse(), join = _block(1);
     yesExit.end = Jump(Edge(join.id, [a]));
     _current.end = Jump(Edge(join.id, [b]));
     _current = join;
@@ -409,12 +469,14 @@ final class _Builder(
     return join.parameters.single;
   }
 
-  _Value _argumentKind(FormalParameterElement parameter, Expression argument) {
+  _Kind _argumentKind(FormalParameterElement parameter, Expression argument) {
     final formal = _valueType(parameter.type), actual = _kind(argument);
-    if (formal == null || actual == null || !_accepts(formal, actual)) {
+    if (formal == null ||
+        actual == null ||
+        !_assignable(parameter.type, actual)) {
       throw const _OutsideSlice();
     }
-    return formal == _Value.object ? actual : formal;
+    return _specialized(formal) ? actual : formal;
   }
 
   ValueId _assign(SetterElement setter, Expression expression) {
@@ -425,6 +487,21 @@ final class _Builder(
   }
 
   ValueId _call(TopLevelFunctionElement target, ArgumentList list) {
+    if (target.name == 'identical' && target.library.isDartCore) {
+      final a = list.arguments[0].argumentExpression,
+          b = list.arguments[1].argumentExpression;
+      final left = _kind(a), right = _kind(b);
+      if (left is _Instances && right is _Instances ||
+          left == right &&
+              const {
+                _Value.integer,
+                _Value.boolean,
+                _Value.symbol,
+              }.contains(left)) {
+        return _define(WordEquals(_expression(a), _expression(b)));
+      }
+      throw const _OutsideSlice();
+    }
     if (target.name == 'sqrt' && target.library.uri.toString() == 'dart:math') {
       final arg = list.arguments.single as Expression;
       final value = _expression(arg);
@@ -437,7 +514,7 @@ final class _Builder(
       );
     }
     if (!_signature(target, executable)) throw const _OutsideSlice();
-    final arguments = <ValueId>[], types = <_Value>[];
+    final arguments = <ValueId>[], types = <_Kind>[];
     for (final (i, argument) in list.arguments.indexed) {
       if (argument is! Expression) throw const _OutsideSlice();
       types.add(_argumentKind(target.formalParameters[i], argument));
@@ -448,7 +525,7 @@ final class _Builder(
 
   ValueId _staticCall(
     ExecutableElement target,
-    List<_Value> types,
+    List<_Kind> types,
     List<ValueId> arguments,
   ) => _define(
     StaticCall(
