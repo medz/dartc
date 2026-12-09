@@ -13,6 +13,8 @@ import 'package:dartc_runtime/dartc_runtime.dart';
 import 'src/console.dart';
 import 'src/executable.dart';
 
+export 'src/console.dart' show consoleFrameBound;
+
 part 'src/library_object.dart';
 
 String serviceSymbol(Declaration d) =>

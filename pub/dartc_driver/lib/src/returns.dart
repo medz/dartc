@@ -1,12 +1,36 @@
 part of '../dartc_driver.dart';
 
+final _commandServiceFrames = {
+  consoleLine: consoleFrameBound(),
+  getConsoleHook: integerFrameBound(
+    consoleHook(getConsoleHook, writable: true),
+  ),
+  setConsoleHook: integerFrameBound(
+    consoleHook(setConsoleHook, writable: true),
+  ),
+  decimalText: integerFrameBound(formatDecimal()),
+};
+
+bool _knownStackOp(MirOp op) =>
+    isNonthrowingScalarOp(op) ||
+    op is StringLiteral ||
+    op is IntToString ||
+    op is ListLength ||
+    op is IsNull ||
+    op is FunctionReference;
+
 /// Propagates termination, storage effects and maximum native stack use
 /// from each returning callee to its callers.
 ({Set<Declaration> total, Set<Declaration> pure, Set<Declaration> boundedStack})
 _integerReturns(
   Iterable<MirFunction> functions, {
   int Function(Declaration)? frameBytes,
+  Map<Declaration, int>? knownStackFrames,
 }) {
+  // Typed catches keep their exception behavior. They need a stack proof
+  // without claiming the console and string operations are pure or total.
+  final stackOnly = knownStackFrames != null;
+  final allows = stackOnly ? _knownStackOp : isNonthrowingScalarOp;
   final uses = <Declaration, List<Declaration>>{};
   final missing = <Declaration, int>{}, ready = <Declaration>[];
   final stateful = <Declaration>{}, selfCalls = <Declaration>{};
@@ -15,11 +39,25 @@ _integerReturns(
     if (body.blocks.any(
       (b) =>
           b.end.edges.any((e) => e.block.index <= b.id.index) ||
-          b.definitions.any((d) => !isNonthrowingScalarOp(d.$2)),
+          b.definitions.any((d) => !allows(d.$2)),
     )) {
       continue;
     }
     final calls = body.callees.toSet(), id = body.declaration;
+    if (knownStackFrames != null) {
+      if (body.blocks.any(
+        (b) => b.definitions.any((d) => d.$2 is IntToString),
+      )) {
+        calls.add(decimalText);
+      }
+      calls.removeWhere((target) {
+        final bytes = knownStackFrames[target];
+        if (bytes == null) return false;
+        final previous = calleePeaks[id] ?? 0;
+        if (bytes > previous) calleePeaks[id] = bytes;
+        return true;
+      });
+    }
     if (calls.remove(id)) {
       if (!_boundedRecursion(body)) continue;
       selfCalls.add(id);
@@ -49,8 +87,8 @@ _integerReturns(
     }
   }
   return (
-    total: total,
-    pure: total.difference(stateful),
+    total: stackOnly ? const {} : total,
+    pure: stackOnly ? const {} : total.difference(stateful),
     boundedStack: boundedStack,
   );
 }
