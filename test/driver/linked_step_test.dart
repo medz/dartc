@@ -91,7 +91,12 @@ void main() => print(read());
                 .trim()
                 .split('\n')
                 .map((name) => name.replaceFirst(RegExp(r'^ssa\.\d+\.'), '')),
-            unorderedEquals(['dartc.start', 'main', 'print', 'count', 'step']),
+            unorderedEquals([
+              'dartc.start',
+              'main',
+              'step',
+              if (!simplifies) ...['print', 'count'],
+            ]),
           );
         },
       );
@@ -316,10 +321,12 @@ String _sourceUri(String path) =>
 
 void _mixedExecutable(Host host, bool simplifies) {
   test('dartc links and runs a mixed executable with MIR optimization $simplifies', () async {
+    // The import keeps both SSA bodies callable across the two workers.
     final work = writeSources({
+      'twice.dart': 'int twice(int n) => n + n;',
       'main.dart': '''
+import 'twice.dart';
 int incrementTwice(int n) => twice(n) + 1;
-int twice(int n) => n + n;
 void main(List<String> args) {
   print(incrementTwice(args.length));
   print(args[0]);
@@ -362,8 +369,8 @@ void main(List<String> args) {
       executableContract: SsaExecutableContract(
         allowsLegacy: true,
         requiredBodies: {
-          for (final name in ['incrementTwice', 'twice'])
-            (library: _sourceUri(input), name: name),
+          (library: _sourceUri(input), name: 'incrementTwice'),
+          (library: _sourceUri('${work.path}/twice.dart'), name: 'twice'),
         },
       ),
     );

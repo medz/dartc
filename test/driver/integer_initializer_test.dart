@@ -44,7 +44,7 @@ int main(void) { return sample() != 9 || sample() != 9 || readWritten() != 35; }
           work,
           {'sample', 'readWritten', 'get:value', 'swap'},
           optimize,
-          1648,
+          optimize ? 1472 : 1648,
         );
       },
     );
@@ -66,7 +66,12 @@ int read() => value;
 int main(void) { return read() != 7 || read() != 7; }
 ''',
         });
-        await _object(work, {'read', 'get:value', 'init'}, optimize, 1024);
+        await _object(
+          work,
+          {'read', 'get:value', 'init'},
+          optimize,
+          optimize ? 968 : 1024,
+        );
       },
     );
     test(
@@ -192,7 +197,7 @@ int main(void) {
           work,
           {'sample', 'get:value', 'get:other', 'get:last'},
           optimize,
-          1824,
+          optimize ? 1776 : 1824,
         );
       },
     );
@@ -227,7 +232,7 @@ int main(void) {
           work,
           {'read', 'get:value', 'again', 'f29'},
           optimize,
-          3104,
+          optimize ? 3064 : 3104,
         );
       },
     );
@@ -259,9 +264,9 @@ int read() => value;
         // Compile the diamond, rather than executing its two billion native calls.
         await _object(
           work,
-          {'read', 'get:value', 'set:flag', 'f30'},
+          {'read', 'get:value', if (!optimize) 'set:flag', 'f30'},
           optimize,
-          3400,
+          optimize ? 3344 : 3400,
         );
       },
     );

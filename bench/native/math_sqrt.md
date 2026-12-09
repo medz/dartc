@@ -54,7 +54,8 @@ The fixture now also exports `getterRoot`, which takes the square root of a
 top-level `double` getter returning 4.0. The getter and its caller use the
 declared floating-point return register, `d0`. The C caller reads
 `25 3 3 2 2` in both MIR modes. With the extra export and getter body, the
-object measures 1,248 bytes in each mode. [Getter regression](https://github.com/medz/dartc/issues/328)
+object measures 1,248 bytes with MIR off. Inlining the counter setter reduces
+the optimized object to 1,208 bytes. [Getter regression](https://github.com/medz/dartc/issues/328)
 
 In the standalone reproducer, `main` discards the result of `f()`.
 LLDB stopped immediately after its return. On v0.6.2 one run read

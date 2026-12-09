@@ -20,7 +20,7 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
     return _Leaf(body.optimize());
   });
 
-  /// Removes record transfers at ordinary calls and expands small tail calls.
+  /// Inlines small leaf bodies at ordinary and tail calls.
   /// Only calls in the original function are visited.
   MirFunction inline(MirFunction function, {required int maxValues}) {
     final aliases = <ValueId, ValueId>{};
@@ -28,6 +28,11 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
     final tails = <ValueId, MirFunction>{};
     var nextValue = function.valueLimit, tailValues = 0;
     for (final block in function.blocks) {
+      final tail = switch (block.end) {
+        Return(:final value) when block.definitions.lastOrNull?.$1 == value =>
+          value,
+        _ => null,
+      };
       // A removed ordinary call saves its argument bindings, call and return.
       var saved = 0;
       for (final (id, op) in block.definitions) {
@@ -44,16 +49,14 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
             maxValues) {
           continue;
         } else if (callee.body.blocks case [BasicBlock(end: Return())]
-            when op.signature.carriesRecords &&
+            when (id != tail || op.signature.carriesRecords) &&
                 callee.cost <= 2 + op.arguments.length) {
           final (definitions, result) = callee.expand(op.arguments, nextValue);
           expansions[id] = definitions;
           aliases[id] = result;
           nextValue += callee.body.valueLimit;
-        } else if (block.end case Return(:final value)
-            when value == id &&
-                block.definitions.last.$1 == id &&
-                callee.cost <= saved + _tailCost(op, function.parameters)) {
+        } else if (id == tail &&
+            callee.cost <= saved + _tailCost(op, function.parameters)) {
           tails[id] = callee.body;
           tailValues += callee.body.valueLimit;
         }

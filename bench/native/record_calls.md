@@ -13,9 +13,10 @@ fields and the other subtracts the second from the first. [Dart entries](../../t
 Each cell gives object bytes, Mach-O `__text` bytes and linked C executable
 bytes, in that order. Builds used `--experimental-ssa --kind=object
 --target=macos-arm64` and Apple Clang with `-O2` for the C caller.
-The baseline was v0.6.2 at `28bedf1d3a5381429254de21760c47326788255e`.
-Its sizes agreed with MIR simplification enabled and disabled for these
-four programs.
+The record measurements compare v0.6.2 at `28bedf1d3a5381429254de21760c47326788255e`
+with `92dd8a3e898d6606deb3330a27e51648c775e053`.
+The v0.6.2 sizes agreed with MIR simplification enabled and disabled for
+these four programs.
 
 | Dart entries | v0.6.2 | MIR on | MIR off |
 | --- | ---: | ---: | ---: |
@@ -90,3 +91,76 @@ changes in reachable bodies, worker dispatch and object emission.
 One host `tool/build.dart` run per revision produced 15,777,270 B in 51.7 s
 before and 15,826,518 B in 51.0 s after. The compiler executable grew by
 49,248 B (0.31%). A single pair does not establish a build-time trend.
+
+## Scalar calls inside expressions
+
+`sample(x, y)` returns `_sum(x, y) - x` with two runtime integers. The library
+pass can splice the definitions of a same-library leaf with a single returning
+block into an ordinary call when its MIR cost fits the argument bindings, call
+and return it replaces. Its parameters use the caller's already evaluated SSA
+values. A scalar tail call still competes with the cheaper tail branch. [Dart argument evaluation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13052-L13057) · [Dart fixture](../../test/driver/integer_non_tail.dart) · [C caller](../../test/driver/integer_non_tail.c)
+
+The baseline here is `92dd8a3e898d6606deb3330a27e51648c775e053`. Both
+compilers used `--experimental-ssa --kind=object --target=macos-arm64 --workers=1`.
+Each cell gives Mach-O text bytes / whole object bytes.
+
+| Fixture | MIR | Before | After |
+| --- | --- | ---: | ---: |
+| `_sum(x, y) - x` | on | 56 / 400 | 12 / 360 |
+| `_sum(x, y) - x` | off | 56 / 400 | 56 / 400 |
+| Hand-inlined `(x + y) - x` | on and off | 12 / 360 | 12 / 360 |
+| `integer_steps`, including `callStep` | on | 28 / 424 | 28 / 424 |
+| `integer_steps`, including `callStep` | off | 68 / 464 | 68 / 464 |
+
+The optimized `sample` matches the hand-inlined object byte for byte. Its
+three instructions are `add`, `sub` and `ret`. The linked C executable stayed
+at 33,512 B with text shrinking from 208 to 164 B. The C caller also checked
+wrapped addition at both signed limits. The optimized `callStep` still emits
+`adds`, `csel`, `ret` with no frame. The record-and-callback objects likewise
+matched their baselines in both modes.
+
+Inlining also removes private accessors whose last call sites disappear.
+`integer_bindings.o` went from 2,272 to 2,008 B, `integer_calls.o` from
+1,200 to 1,144 B, and the mixed square-root object from 1,248 to 1,208 B.
+The same rule reduces the optimized initializer fixtures. Their unoptimized
+sizes also give the baseline sizes for the comparison below. [Initializer tests](../../test/driver/integer_initializer_test.dart)
+
+| Initializer fixture | Before | After |
+| --- | ---: | ---: |
+| Shared writes | 1,648 B | 1,472 B |
+| Conditional final reentry | 1,024 B | 968 B |
+| Signed counters | 1,824 B | 1,776 B |
+| Bounded reentry | 3,104 B | 3,064 B |
+| Diamond call graph | 3,400 B | 3,344 B |
+
+In the closed argument-list executable, the local length helper and empty
+output function are inlined. The mixed executable test keeps its arithmetic
+helper in an imported library so both workers still emit callable bodies.
+An argument-order control passed two stateful calls to a subtraction helper.
+The optimized object matched that of the same operations written in evaluation
+order. A double square-root helper followed by another square root emitted
+two `fsqrt` instructions and `ret`. The C caller observed 2 for 16 and 3 for 81.
+
+On the same Apple M3 Max, the native timing caller was compiled once with
+`-O2` and `ENTRY=sample` and linked to each optimized object. Twelve rounds
+rotated baseline, candidate and baseline repeat. The median dependent call
+went from 1.119 to 0.567 ns and eight independent chains from 1.111 to
+0.564 ns per call. Median absolute baseline repeat variation was 0.94% and
+0.44% respectively. All checksums matched. [Timing caller](integer_steps.c)
+
+Six whole-CLI rounds compiling the two-function fixture measured median
+elapsed time of 313.2 ms before, 309.6 ms after and 315.0 ms for the baseline
+repeat. Median process peak RSS was 144.07, 144.00 and 144.05 MiB respectively.
+One host `tool/build.dart` run took 53.3 s before and 54.7 s after. Both
+compiler executables were 15,826,518 B.
+
+With 128 copies of the two-function fixture in one library, the optimized
+object shrank from 10,832 to 5,200 B. The phase probe used one worker and
+checked the output against the normal CLI. Across 24 rounds with one generation
+per process after AST resolution, median times were 3.23 ms before, 5.50 ms
+after and 5.86 ms for the baseline repeat. The two baseline runs alone varied
+by 47% in paired comparisons. With four warmups and 32 generations per sample
+on the same resolved ASTs, the medians over 12 rounds were 2.54, 2.04 and
+2.51 ms per object. The paired change was −20.0% with 3.0% baseline repeat
+variation. Median warm phase peak RSS was 178.23, 178.43 and 178.57 MiB,
+growing 2.24, 2.40 and 1.78 MiB over phase entry. [Phase probe](../compiler/linked_step.dart)

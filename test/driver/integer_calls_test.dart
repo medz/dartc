@@ -30,6 +30,13 @@ const _cases = [
 /// bytes of an object the new backend writes alone. A mixed object carries the
 /// existing compiler's runtime, so its bytes are not recorded.
 final _programs = {
+  'integer_non_tail': (
+    allowsLegacy: false,
+    bodies: const {'sample'},
+    plainOnly: const {'_sum'},
+    output: [for (final (_, y, _) in _cases) '$y'],
+    bytes: (plain: 400, optimized: 360),
+  ),
   'integer_sign': (
     allowsLegacy: false,
     bodies: const {'_increment', '_nextOr', 'signChecks'},
@@ -58,15 +65,11 @@ final _programs = {
       'get:_nested',
       'set:_nested',
       'get:_runs',
-      'set:_runs',
       'get:_visits',
-      'set:_visits',
-      'get:_sum',
-      'set:_sum',
     },
-    plainOnly: const <String>{},
+    plainOnly: const {'set:_runs', 'set:_visits', 'get:_sum', 'set:_sum'},
     output: const ['runs=2 nested=75 visits=2 sum=8000'],
-    bytes: (plain: 2272, optimized: 2272),
+    bytes: (plain: 2272, optimized: 2008),
   ),
   'integer_registers': (
     allowsLegacy: false,
@@ -107,16 +110,15 @@ final _programs = {
       '_countedStep',
       'invocationCount',
       'get:_calls',
-      'set:_calls',
     },
-    plainOnly: const {'identity'},
+    plainOnly: const {'identity', 'set:_calls'},
     output: [
       for (final (_, _, step) in _cases) '$step $step $step',
       'calls=${_cases.length}',
       // The sum 2147483648 does not fit 32 bits.
       'narrow=-2147483648 2',
     ],
-    bytes: (plain: 1248, optimized: 1200),
+    bytes: (plain: 1248, optimized: 1144),
   ),
 };
 
