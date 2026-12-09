@@ -35,7 +35,25 @@ final class IntAdd(final ValueId left, final ValueId right) extends MirOp;
 
 final class IntSubtract(final ValueId left, final ValueId right) extends MirOp;
 
+final class IntMultiply(final ValueId left, final ValueId right) extends MirOp;
+
 final class IntLess(final ValueId left, final ValueId right) extends MirOp;
+
+/// Identity of two references, or equality of two unboxed scalar words.
+final class WordEquals(final ValueId left, final ValueId right) extends MirOp;
+
+/// A fresh ordinary instance whose references are borrowed within this call.
+final class NewInstance(final int? classTag, final int fields) extends MirOp;
+
+final class ClassTag(final ValueId receiver) extends MirOp;
+
+final class ReadField(final ValueId receiver, final int field) extends MirOp;
+
+final class WriteField(
+  final ValueId receiver,
+  final int field,
+  final ValueId value,
+) extends MirOp;
 
 /// Field values in positional then named order, after source-order evaluation.
 final class ConstructRecord(Iterable<ValueId> fields) extends MirOp {
@@ -112,7 +130,13 @@ bool isNonthrowingScalarOp(MirOp op) => switch (op) {
   DoubleSqrt() ||
   IntAdd() ||
   IntSubtract() ||
+  IntMultiply() ||
+  WordEquals() ||
   IntLess() ||
+  NewInstance() ||
+  ClassTag() ||
+  ReadField() ||
+  WriteField() ||
   ConstructRecord() ||
   ProjectRecord() ||
   StaticCall() ||
@@ -127,7 +151,10 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
   NullLiteral() ||
   StringLiteral() ||
   FunctionReference() ||
+  NewInstance() ||
   ReadBinding() => const [],
+  ClassTag(:final receiver) || ReadField(:final receiver) => [receiver],
+  WriteField(:final receiver, :final value) => [receiver, value],
   WriteBinding(:final value) ||
   IntToString(:final value) ||
   IntToDouble(:final value) ||
@@ -136,6 +163,8 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
   Invoke(:final function, :final arguments) => [function, ...arguments],
   IntAdd(:final left, :final right) ||
   IntSubtract(:final left, :final right) ||
+  IntMultiply(:final left, :final right) ||
+  WordEquals(:final left, :final right) ||
   IntLess(:final left, :final right) => [left, right],
   ConstructRecord(:final fields) => fields,
   ProjectRecord(:final record) => [record],
@@ -149,7 +178,15 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
   NullLiteral() ||
   StringLiteral() ||
   FunctionReference() ||
+  NewInstance() ||
   ReadBinding() => op,
+  ClassTag(:final receiver) => ClassTag(value(receiver)),
+  ReadField(:final receiver, :final field) => ReadField(value(receiver), field),
+  WriteField(:final receiver, :final field, value: final id) => WriteField(
+    value(receiver),
+    field,
+    value(id),
+  ),
   WriteBinding(:final word, value: final id) => WriteBinding(word, value(id)),
   IntToString(value: final arg) => IntToString(value(arg)),
   IntToDouble(value: final arg) => IntToDouble(value(arg)),
@@ -165,6 +202,14 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
     value(right),
   ),
   IntLess(:final left, :final right) => IntLess(value(left), value(right)),
+  IntMultiply(:final left, :final right) => IntMultiply(
+    value(left),
+    value(right),
+  ),
+  WordEquals(:final left, :final right) => WordEquals(
+    value(left),
+    value(right),
+  ),
   ConstructRecord(:final fields) => ConstructRecord(fields.map(value)),
   ProjectRecord(:final record, :final index) => ProjectRecord(
     value(record),

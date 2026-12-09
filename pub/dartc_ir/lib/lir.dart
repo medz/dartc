@@ -23,6 +23,8 @@ final class AddI64(final ValueId left, final ValueId right) extends WordOp;
 
 final class SubI64(final ValueId left, final ValueId right) extends WordOp;
 
+final class MulI64(final ValueId left, final ValueId right) extends WordOp;
+
 final class UnsignedDivideI64(final ValueId left, final ValueId right)
     extends WordOp;
 
@@ -94,6 +96,7 @@ List<ValueId> operandsOf(WordOp operation) => switch (operation) {
   IsZeroI64(:final value) => [value],
   AddI64(:final left, :final right) ||
   SubI64(:final left, :final right) ||
+  MulI64(:final left, :final right) ||
   UnsignedDivideI64(:final left, :final right) ||
   SignedLessI64(:final left, :final right) => [left, right],
   SubProductI64(:final from, :final left, :final right) => [from, left, right],

@@ -12,7 +12,8 @@ extension MirLowering on MirFunction {
     String Function(String)? literal,
     String Function(Declaration)? symbol,
     Map<BindingWord, int> bindings = const {},
-  }) => _Lowering(this, literal, symbol, bindings).build();
+    bool needsClassTags = true,
+  }) => _Lowering(this, literal, symbol, bindings, needsClassTags).build();
 }
 
 final class _Lowering(
@@ -20,6 +21,7 @@ final class _Lowering(
   final String Function(String)? literal,
   final String Function(Declaration)? symbol,
   final Map<BindingWord, int> bindings,
+  final bool needsClassTags,
 ) {
   late var _next = function.valueLimit;
   late final _result = function.signature.recordResult == 0
@@ -84,6 +86,23 @@ final class _Lowering(
   }
 
   WordOp? _operation(ValueId id, MirOp operation) => switch (operation) {
+    NewInstance(:final classTag, :final fields) => _newInstance(
+      id,
+      classTag,
+      fields,
+    ),
+    ClassTag(:final receiver) => LoadWord(receiver, .word),
+    ReadField(:final receiver, :final field) => LoadWord(
+      receiver,
+      .word,
+      8 * (field + 1),
+    ),
+    WriteField(:final receiver, :final field, :final value) => StoreWord(
+      receiver,
+      value,
+      .word,
+      8 * (field + 1),
+    ),
     IntLiteral(:final value) => ConstI64(value),
     IntToDouble(:final value) => SignedI64ToF64(value),
     DoubleSqrt(:final value) => SqrtF64(value),
@@ -101,6 +120,10 @@ final class _Lowering(
     NullLiteral() => ConstI64(0),
     IntAdd(:final left, :final right) => AddI64(left, right),
     IntSubtract(:final left, :final right) => SubI64(left, right),
+    IntMultiply(:final left, :final right) => MulI64(left, right),
+    WordEquals(:final left, :final right) => IsZeroI64(
+      _add(SubI64(left, right)),
+    ),
     ReadBinding(:final word) => LoadWord(
       _bindingAddress(),
       .word,
@@ -127,6 +150,14 @@ final class _Lowering(
     ),
     ConstructRecord(:final fields) => _construct(id, fields),
   };
+
+  Null _newInstance(ValueId id, int? tag, int fields) {
+    _definitions.add((id, StackSpace(8 * (fields + 1))));
+    if (needsClassTags && tag != null) {
+      _add(StoreWord(id, _add(ConstI64(tag)), .word));
+    }
+    return null;
+  }
 }
 
 Transfer _lowerTransfer(Transfer end, ValueId Function(WordOp) add) {
@@ -195,32 +226,13 @@ ListUse listUse(MirFunction body, Map<Declaration, Set<int>> signatures) {
   for (final block in body.blocks) {
     for (final (_, op) in block.definitions) {
       final allowed = switch (op) {
-        IntLiteral() ||
-        NullLiteral() ||
-        StringLiteral() ||
-        FunctionReference() ||
-        ReadBinding() => true,
-        WriteBinding(:final value) => !lists.contains(value),
-        IntToString(:final value) ||
-        IntToDouble(:final value) ||
-        DoubleSqrt(:final value) ||
-        IsNull(:final value) => !lists.contains(value),
-        Invoke(:final function, :final arguments) =>
-          !lists.contains(function) && !arguments.any(lists.contains),
         ListLength(:final list) => lists.contains(list),
-        ConstructRecord(:final fields) => !fields.any(lists.contains),
-        ProjectRecord() => true,
-        IntAdd(:final left, :final right) ||
-        IntSubtract(:final left, :final right) ||
-        IntLess(
-          :final left,
-          :final right,
-        ) => !lists.contains(left) && !lists.contains(right),
         StaticCall(:final target, :final arguments) => arguments.indexed.every(
           (arg) =>
               lists.contains(arg.$2) ==
               (signatures[target]?.contains(arg.$1) ?? false),
         ),
+        _ => !mirInputs(op).any(lists.contains),
       };
       if (!allowed) return .other;
       if (op is ListLength ||

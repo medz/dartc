@@ -264,6 +264,8 @@ final class FunctionEmitter(
         _words.add(loadSized(d, base, width.bytes, scaled));
       case SubI64(:final left, :final right):
         _words.add(subRegisters(d, _read(left, _left), _read(right, _right)));
+      case MulI64(:final left, :final right):
+        _words.add(multiply(d, _read(left, _left), _read(right, _right)));
       case UnsignedDivideI64(:final left, :final right):
         _words.add(divideUnsigned(d, _read(left, _left), _read(right, _right)));
       case SubProductI64(:final from, :final left, :final right):

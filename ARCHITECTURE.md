@@ -194,6 +194,18 @@ allocates the record. Escaping records and calls with unsupported exceptional
 control flow use the existing compiler, which propagates the exception with
 its stack trace. [Record evaluation and field getters](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L657-L680)
 
+For a nonescaping ordinary object with integer fields, a generative constructor
+initializes a distinct instance in its caller's frame. Dart callees can borrow
+the reference, and aliases share field writes. Construction supplies concrete
+receiver classes, conditional expressions join them, and a call carries them to its
+callee. A single implementation is called directly. Multiple implementations
+use a class-tag branch after evaluating the receiver and arguments. A missing
+dynamic method passes its selector, argument names and evaluated integer
+values to the receiver's Dart `noSuchMethod`. The callee can inspect the
+public `Invocation` or forward it during the same call. Escaping references
+require a different storage lifetime.
+[Native dispatch and C callers](bench/native/object_calls.md)
+
 ### Top-level integer bindings
 
 A constant integer getter becomes its resolved value. Nonconstant library
