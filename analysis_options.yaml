@@ -8,7 +8,7 @@ analyzer:
     # Programs that are only compiled.
     - tool/bench/**
     - test/programs/**
-    # Checked within the libraries they patch, by test/source/sdk_test.dart.
+    # Checked within the libraries they patch, by test/src/source/sdk_test.dart.
     - src/sdk/std/**
     - src/sdk/native/**
     # Compiled in dart:async by the native fixture build.

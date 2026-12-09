@@ -30,7 +30,7 @@ The compiler is being rebuilt as the packages in `pub/`, as `ARCHITECTURE.md` de
 
 ## Tests
 
-The programs in `test/programs/<area>` are the main tests; each runs compiled, optimized and not. Write the program, run `tool/expect.dart --update` on it and look at what the official `dart` did; only `// error` comments are written by hand. Other tests are for what users see besides the language: the command, the compiler API, libraries used from C, `dart:ffi`, `dart:io` and isolates, in `test/driver`. The compiler's insides have no tests of their own.
+The programs in `test/programs/<area>` are the main tests; each runs compiled, optimized and not. Write the program, run `tool/expect.dart --update` on it and look at what the official `dart` did; only `// error` comments are written by hand. Other tests are for what users see besides the language: the command, the compiler API, libraries used from C, `dart:ffi`, `dart:io` and isolates, in `test/driver` and `test/src/driver`. The compiler's insides have no tests of their own.
 
 A program passes whichever compiler builds it, so a passing program does not show that `pub/` built it. A test of an object built with `--experimental-ssa` names the functions `pub/` must build, and records the bytes of an object that `pub/` builds alone. A change to those bytes says why.
 

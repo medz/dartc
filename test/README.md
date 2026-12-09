@@ -6,7 +6,8 @@ fixtures with `dart run test/support/compiler.dart`.
 
 ```sh
 dart test                                # everything, on this machine
-dart test test/language -N 'closures'    # some
+dart test test/language -N 'closures'     # language cases by name
+dart test test/src                       # source compiler suites
 ```
 
 The macOS build also writes both MIR versions of `integer_steps.o`. In a Python virtual environment, install the pinned solver and check both emitted functions. `--replay` also links and runs the overflow counterexample.
@@ -34,7 +35,8 @@ dart run tool/expect.dart --update <files>
 | `programs` | Dart programs, with what they do |
 | `language` | These programs, compiled and run, optimized and not, and optimized when collecting at every allocation |
 | `driver` | The command and the compiler API, libraries used from C, `dart:ffi`, `dart:io`, isolates, TLS, random programs |
-| `source` | That the official sources are the ones of the stated version |
+| `src/driver` | The source compiler's native program arguments |
+| `src/source` | Patched SDK resolution, embedded SDK archives and upstream source identity |
 
 Native tests use Python 3 to supervise test programs and C compiler subprocesses.
 They run in temporary working directories and have a deadline, including for
@@ -51,7 +53,7 @@ and loopback and Unix sockets available:
 ```sh
 DARTC_TARGETS=linuxArm64,linuxX64 \
 DARTC_LINUX_ARM64_IMAGE=<local-image> DARTC_LINUX_X64_IMAGE=<local-image> \
-  dart test test/driver test/language
+  dart test test/driver test/src/driver test/language
 ```
 
 Existing running containers may also be used. They need GNU `timeout` and the
@@ -60,5 +62,5 @@ temporary directory mounted at the same absolute path:
 ```sh
 DARTC_TARGETS=linuxArm64,linuxX64 \
 DARTC_LINUX_ARM64=<container> DARTC_LINUX_X64=<container> \
-  dart test test/driver test/language
+  dart test test/driver test/src/driver test/language
 ```

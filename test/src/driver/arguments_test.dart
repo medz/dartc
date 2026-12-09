@@ -8,8 +8,8 @@ import 'dart:io';
 import 'package:dartc_compiler/driver.dart';
 import 'package:test/test.dart';
 
-import '../support/compiler.dart';
-import '../support/hosts.dart';
+import '../../support/compiler.dart';
+import '../../support/hosts.dart';
 
 /// Checks that [source] prints for each of [commands] what it does officially.
 void _agrees(String name, String source, List<List<String>> commands) =>
