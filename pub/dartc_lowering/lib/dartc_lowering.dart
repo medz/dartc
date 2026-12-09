@@ -69,25 +69,27 @@ extension MirLowering on MirFunction {
         };
         if (op != null) definitions.add((id, op));
       }
-      var end = block.end;
-      if (end case Branch(:final condition, :final yes, :final no)
-          when yes.block == no.block) {
-        final arguments = <ValueId>[];
-        for (final (i, ifTrue) in yes.arguments.indexed) {
-          final ifFalse = no.arguments[i];
-          if (ifTrue == ifFalse) {
-            arguments.add(ifTrue);
-          } else {
-            arguments.add(add(SelectI64(condition, ifTrue, ifFalse)));
-          }
-        }
-        end = Jump(Edge(yes.block, arguments));
-      }
+      final end = _lowerTransfer(block.end, add);
       return BasicBlock(block.id, block.parameters, definitions, end);
     }
 
     return LirFunction(declaration, blocks.map(lowerBlock));
   }
+}
+
+Transfer _lowerTransfer(Transfer end, ValueId Function(WordOp) add) {
+  if (end case Branch(:final condition, :final yes, :final no)
+      when yes.block == no.block) {
+    final arguments = <ValueId>[];
+    for (final (i, ifTrue) in yes.arguments.indexed) {
+      final ifFalse = no.arguments[i];
+      arguments.add(
+        ifTrue == ifFalse ? ifTrue : add(SelectI64(condition, ifTrue, ifFalse)),
+      );
+    }
+    return Jump(Edge(yes.block, arguments));
+  }
+  return end;
 }
 
 enum ListUse() {
