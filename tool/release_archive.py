@@ -65,7 +65,8 @@ def artifact(path, target):
 
 def release(executable, library, output):
     target = executable.parent.name
-    version = re.search(r"^version: (\S+)$", Path("pubspec.yaml").read_text(), re.M)[1]
+    pubspec = Path(__file__).resolve().parents[1] / "pub/dartc/pubspec.yaml"
+    version = re.search(r"^version: (\S+)$", pubspec.read_text(), re.M)[1]
     artifacts = [artifact(path, target) for path in (executable, library)]
     path = output.parent / f"dartc-{target}.json"
     with tempfile.TemporaryDirectory(dir=path.parent) as work:

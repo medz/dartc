@@ -9,6 +9,6 @@ dependencies:
   analyzer: 14.7.0
   crypto: ^3.0.8
   dartc:
-    path: ..
+    path: ../pub/dartc
   dartc_driver:
     path: ../pub/dartc_driver

@@ -154,10 +154,9 @@ Iterable<String> _manifestViolations() sync* {
   for (final package in packages) {
     if (package['kind'] != 'root') continue;
     final owner = package['name'] as String;
-    if (owner == 'dartc_bench') continue;
+    if (owner == 'dartc_workspace' || owner == 'dartc_bench') continue;
     final imports = _imports[owner];
     final manifest = switch (owner) {
-      'dartc' => 'pubspec.yaml',
       _legacyPackage => 'src/pubspec.yaml',
       _ => 'pub/$owner/pubspec.yaml',
     };
@@ -222,7 +221,6 @@ Iterable<String> _directiveViolations(
 String? _owner(String path) => switch (path.split('/')) {
   ['pub', final package, ...] => package,
   ['src', 'lib', ...] => _legacyPackage,
-  ['lib' || 'bin' || 'hook', ...] => 'dartc',
   _ => null,
 };
 

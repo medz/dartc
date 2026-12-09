@@ -43,13 +43,14 @@ about its VM or AOT compiler describe that implementation. [Pinned language sour
 
 ## Repository layout
 
-The root will be an unpublished Pub workspace. Its `pubspec.yaml` lists the
+The root is an unpublished Pub workspace. Its `pubspec.yaml` lists the
 members, and each package declares its own dependencies. In this layout,
 `pub/dartc/` owns the `dartc` command and the public `package:dartc/` imports. [Public package handoff](https://github.com/medz/dartc/issues/277)
 
 | Directory | Responsibility |
 | --- | --- |
-| `pub/*` | New Dart packages developed for dartc. Their boundaries follow the compilation features and public interfaces they provide. |
+| `pub/dartc/` | Published CLI, compiler API, interop declarations and bundled compiler libraries. |
+| `pub/dartc_*/` | Internal Dart packages developed for dartc. Their boundaries follow the compilation features and public interfaces they provide. |
 | `src/` | The existing compiler. It uses the new packages as their capabilities become available. |
 | `std/` | Upstream Dart standard-library sources copied from `dart-lang/sdk`. |
 | `third_party/` | Third-party checkouts. The `language/` submodule pins the Dart language specification and adopted feature specifications. |
