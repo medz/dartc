@@ -206,6 +206,17 @@ public `Invocation` or forward it during the same call. Escaping references
 require a different storage lifetime.
 [Native dispatch and C callers](bench/native/object_calls.md)
 
+A function literal can share mutable integer cells with its enclosing
+activation and with its siblings. A factory returning a local literal writes
+those cells into storage supplied by the caller. A known function takes its
+context directly. A choice between functions carries a target tag with the
+context. Extracted methods use the receiver as their context. A call binds
+arguments to the selected declaration after evaluating them in source order.
+The same binding operation implements `Function.apply` on literal argument
+collections. Typed handlers can receive an integer thrown across these calls
+or distinguish an invalid argument list from an invalid argument type.
+[Capture lifetimes, dispatch and native measurements](bench/native/closure_calls.md)
+
 ### Top-level integer bindings
 
 A constant integer getter becomes its resolved value. Nonconstant library
