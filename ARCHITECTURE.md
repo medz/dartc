@@ -178,11 +178,14 @@ Workers optimize if requested, lower, allocate registers and encode functions.
 The driver interleaves their fragments in declaration order.
 [C callers](test/driver/integer_calls_test.dart) · [Worker measurements](bench/compiler/README.md)
 
-An optimization example is `(f(), g()).$1`. If `f()` returns, `g()` runs.
-If either call throws, the exception propagates. If both return, the result is
-the value from `f()`. Keeping record construction and projection in MIR lets
-`dartc_optimize` remove the allocation while preserving the calls and their
-exceptional exits. [Record evaluation and field getters](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L657-L680)
+MIR records a local integer-field literal after evaluating its fields in source
+order. A projection can read that literal directly or through its final local
+binding. In `(f(), g()).$1`, both calls stay in order and a projection reads the
+value from `f()`. The optimizer substitutes that field value for the projection.
+With optimization disabled, lowering copies the selected field. Neither mode
+allocates the record. Escaping records and calls with unsupported exceptional
+control flow use the existing compiler, which propagates the exception with
+its stack trace. [Record evaluation and field getters](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L657-L680)
 
 ### Top-level integer bindings
 

@@ -14,6 +14,7 @@ extension MirLowering on MirFunction {
     Map<BindingWord, int> bindings = const {},
   }) {
     var next = valueLimit;
+    final records = <ValueId, List<ValueId>>{};
     BasicBlock<WordOp> lowerBlock(BasicBlock<MirOp> block) {
       final definitions = <(ValueId, WordOp)>[];
       ValueId add(WordOp op) {
@@ -26,6 +27,7 @@ extension MirLowering on MirFunction {
       ValueId address() => base ??= add(DataAddress(bindingData));
 
       for (final (id, operation) in block.definitions) {
+        if (operation case ConstructRecord(:final fields)) records[id] = fields;
         final op = switch (operation) {
           IntLiteral(:final value) => ConstI64(value),
           StringLiteral(:final text) => DataAddress(literal!(text)),
@@ -55,13 +57,17 @@ extension MirLowering on MirFunction {
             bindings[word]!,
           ),
           IntLess(:final left, :final right) => SignedLessI64(left, right),
+          ConstructRecord() => null,
+          ProjectRecord(:final record, :final index) => CopyI64(
+            records[record]![index],
+          ),
           ListLength(:final list) => CopyI64(list),
           StaticCall(:final target, :final arguments) => CallI64(
             target,
             arguments,
           ),
         };
-        definitions.add((id, op));
+        if (op != null) definitions.add((id, op));
       }
       var end = block.end;
       if (end case Branch(:final condition, :final yes, :final no)
@@ -146,6 +152,8 @@ ListUse listUse(MirFunction body, Map<Declaration, Set<int>> signatures) {
         Invoke(:final function, :final arguments) =>
           !lists.contains(function) && !arguments.any(lists.contains),
         ListLength(:final list) => lists.contains(list),
+        ConstructRecord(:final fields) => !fields.any(lists.contains),
+        ProjectRecord() => true,
         IntAdd(:final left, :final right) ||
         IntSubtract(:final left, :final right) ||
         IntLess(

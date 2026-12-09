@@ -32,6 +32,14 @@ final class IntSubtract(final ValueId left, final ValueId right) extends MirOp;
 
 final class IntLess(final ValueId left, final ValueId right) extends MirOp;
 
+/// A local record whose field values have all been evaluated in source order.
+final class ConstructRecord(Iterable<ValueId> fields) extends MirOp {
+  final List<ValueId> fields = .unmodifiable(fields);
+}
+
+/// Reads a slot of a locally constructed record. The index is in source order.
+final class ProjectRecord(final ValueId record, final int index) extends MirOp;
+
 /// A word of a library variable in the current isolate. A lazy variable
 /// also has a word recording whether it has been bound.
 typedef BindingWord = ({Declaration getter, bool bound});
@@ -77,6 +85,8 @@ bool isIntegerOperation(MirOp op) => switch (op) {
   IntAdd() ||
   IntSubtract() ||
   IntLess() ||
+  ConstructRecord() ||
+  ProjectRecord() ||
   StaticCall() ||
   ReadBinding() ||
   WriteBinding() => true,
@@ -97,6 +107,8 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
   IntAdd(:final left, :final right) ||
   IntSubtract(:final left, :final right) ||
   IntLess(:final left, :final right) => [left, right],
+  ConstructRecord(:final fields) => fields,
+  ProjectRecord(:final record) => [record],
   ListLength(:final list) => [list],
   StaticCall(:final arguments) => arguments,
 };
@@ -121,6 +133,11 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
     value(right),
   ),
   IntLess(:final left, :final right) => IntLess(value(left), value(right)),
+  ConstructRecord(:final fields) => ConstructRecord(fields.map(value)),
+  ProjectRecord(:final record, :final index) => ProjectRecord(
+    value(record),
+    index,
+  ),
   ListLength(:final list) => ListLength(value(list)),
   StaticCall(:final target, :final arguments) => StaticCall(
     target,

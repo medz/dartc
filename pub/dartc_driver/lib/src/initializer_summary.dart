@@ -300,6 +300,9 @@ Object? _step(
     },
   ),
   NullLiteral() => null,
+  ConstructRecord(:final fields) => [for (final field in fields) values[field]],
+  ProjectRecord(:final record, :final index) =>
+    (values[record] as List<Object?>)[index],
   ReadBinding(:final word) => words.read(word),
   WriteBinding(:final word, :final value) => words.write(word, values[value]),
   StaticCall(:final target, :final arguments) => call(target, [

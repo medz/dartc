@@ -1,5 +1,10 @@
 part of '../dartc_frontend.dart';
 
+typedef _LocalRecord = ({ValueId value, Map<String, int> slots});
+
+bool _recordType(DartType? type) =>
+    type is RecordType && type.nullabilitySuffix == .none;
+
 final class _Block(final BlockId id, final List<ValueId> parameters) {
   final definitions = <(ValueId, MirOp)>[];
   late Transfer end;
@@ -13,6 +18,7 @@ final class _Builder(
   bool get _void => element.returnType is VoidType;
   final _locals = <Element, ValueId>{};
   final _kinds = <Element, _Value>{};
+  final _records = <Element, _LocalRecord>{};
   final _blocks = <_Block>[];
   late _Block _current;
   var _nextValue = 0;
@@ -85,8 +91,14 @@ final class _Builder(
         for (final variable in variables.variables) {
           final element = variable.declaredFragment!.element;
           final init = variable.initializer;
+          if (init == null) throw const _OutsideSlice();
+          if (init.unParenthesized case final RecordLiteral literal
+              when variables.isFinal && _recordType(element.type)) {
+            _records[element] = _constructRecord(literal);
+            continue;
+          }
           final type = _valueType(element.type);
-          if (init == null || type == null) throw const _OutsideSlice();
+          if (type == null) throw const _OutsideSlice();
           final kind = _kind(init);
           if (kind == null || !_accepts(type, kind)) {
             throw const _OutsideSlice();
@@ -166,7 +178,44 @@ final class _Builder(
           }.contains(actual) ||
       formal == _Value.callback && actual == _Value.nullValue;
 
+  _LocalRecord _constructRecord(RecordLiteral literal) {
+    final fields = <ValueId>[], slots = <String, int>{};
+    var positional = 0;
+    // Named fields keep their source evaluation order too.
+    for (final field in literal.fields) {
+      final name = field is RecordLiteralNamedField
+          ? field.name.lexeme
+          : '\$${++positional}';
+      final expression = field.fieldExpression;
+      if (!_int(expression.staticType)) throw const _OutsideSlice();
+      slots[name] = fields.length;
+      fields.add(_expression(expression));
+    }
+    return (value: _define(ConstructRecord(fields)), slots: slots);
+  }
+
+  ValueId _projectRecord(Expression target, String name) {
+    final record = switch (target.unParenthesized) {
+      RecordLiteral literal => _constructRecord(literal),
+      SimpleIdentifier(:final element) => _records[element],
+      _ => null,
+    };
+    final slot = record?.slots[name];
+    if (record == null || slot == null) throw const _OutsideSlice();
+    return _define(ProjectRecord(record.value, slot));
+  }
+
   ValueId _expression(Expression node) => switch (node) {
+    PrefixedIdentifier(:final prefix, :final identifier)
+        when _recordType(prefix.staticType) =>
+      _projectRecord(prefix, identifier.name),
+    PropertyAccess(
+      target: final target?,
+      :final propertyName,
+      isNullAware: false,
+    )
+        when _recordType(target.staticType) =>
+      _projectRecord(target, propertyName.name),
     PrefixedIdentifier(:final prefix, :final identifier)
         when _listLength(prefix, identifier) =>
       _define(ListLength(_expression(prefix))),

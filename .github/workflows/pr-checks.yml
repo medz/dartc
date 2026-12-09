@@ -94,6 +94,10 @@ jobs:
                 "test/driver/ssa_properties_test.dart": [
                   "seeded integer programs agree across SSA and native boundaries"
                 ],
+                "test/driver/record_projection_test.dart": [
+                  "C calls direct and locally projected record sums",
+                  "record fields run in order and escaping records retain their shape"
+                ],
                 "test/driver/linked_step_test.dart": [
                   "dartc links and runs step with MIR optimization false",
                   "dartc links and runs step with MIR optimization true",

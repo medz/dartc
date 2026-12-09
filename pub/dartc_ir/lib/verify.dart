@@ -36,12 +36,34 @@ void verifyMir(
   bool closed = false,
 }) {
   final verifier = _Verifier(body, phase);
+  final records = {
+    for (final block in body.blocks)
+      for (final (value, operation) in block.definitions)
+        if (operation case ConstructRecord(:final fields)) value: fields.length,
+  };
   verifier.verify(mirInputs, forwardOnly, signatures[body.declaration], (
     block,
     value,
     operation,
   ) {
+    if (records.isNotEmpty && operation is! ProjectRecord) {
+      for (final input in mirInputs(operation).where(records.containsKey)) {
+        verifier.fail('a local record can only be projected', block, input);
+      }
+    }
     switch (operation) {
+      case ProjectRecord(:final record, :final index):
+        final count = records[record];
+        if (count == null) {
+          verifier.fail('projection requires a local record', block, record);
+        }
+        if (index < 0 || index >= count) {
+          verifier.fail(
+            'record projection $index is outside $count fields',
+            block,
+            value,
+          );
+        }
       case StaticCall(:final target, :final arguments):
         verifier.call(
           block,
@@ -60,6 +82,18 @@ void verifyMir(
         break;
     }
   });
+  if (records.isEmpty) return;
+  for (final block in body.blocks) {
+    final end = block.end;
+    final outputs = [
+      if (end case Return(:final value)) value,
+      if (end case Branch(:final condition)) condition,
+      for (final edge in end.edges) ...edge.arguments,
+    ];
+    for (final output in outputs.where(records.containsKey)) {
+      verifier.fail('a local record cannot cross a transfer', block.id, output);
+    }
+  }
 }
 
 void verifyLir(LirFunction body, Map<Declaration, int> signatures) {
