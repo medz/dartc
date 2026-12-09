@@ -82,8 +82,7 @@ jobs:
             cases: >-
               {
                 "test/driver/integer_calls_test.dart": [
-                  "C calls integer_steps from object, SSA=true, optimized=false",
-                  "C calls integer_steps from object, SSA=true, optimized=true"
+                  "C calls step directly and through a Dart caller on overflow"
                 ],
                 "test/driver/compiler_workers_test.dart": [
                   "the same C host calls objects built by one and two workers"
@@ -138,11 +137,24 @@ jobs:
       - name: Resolve pinned build inputs
         run: python3 -B tool/prepare_ci.py
 
-      - name: Compile and link the record projection fixtures
+      - name: Compile and link the native fixtures
         if: matrix.host == 'macOS ARM64'
         env:
           DARTC_VERIFY_SSA: '1'
         run: dart run test/support/compiler.dart
+
+      - name: Prove the emitted wrapped-add branch and selection
+        if: matrix.host == 'macOS ARM64'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/solver"
+          "$RUNNER_TEMP/solver/bin/pip" install --no-deps --require-hashes -r tool/z3-macos-arm64.txt
+          "$RUNNER_TEMP/solver/bin/python" tool/verify_wrapped_add.py
+
+      - name: Validate the regular collector and its native allocator calls
+        if: matrix.host == 'macOS ARM64'
+        run: |
+          python3 -B tool/check_allocator.py build/test/heap/reuse
+          build/test/heap/reuse
 
       - name: Check that SSA verification preserves artifact bytes
         if: matrix.host == 'macOS ARM64'

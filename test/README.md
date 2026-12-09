@@ -1,13 +1,22 @@
 # Testing
 
 Follow the [contributor setup](../README.md#contributing) to apply the analyzer
-patch before running the tests. On macOS ARM64, first build the native record
+patch before running the tests. On macOS ARM64, first build the native
 fixtures with `dart run test/support/compiler.dart`.
 
 ```sh
 dart test                                # everything, on this machine
 dart test test/language -N 'closures'    # some
 ```
+
+The macOS build also writes both MIR versions of `integer_steps.o`. In a Python virtual environment, install the pinned solver and check both emitted functions. `--replay` also links and runs the overflow counterexample.
+
+```sh
+python3 -m pip install --no-deps --require-hashes -r tool/z3-macos-arm64.txt
+python3 tool/verify_wrapped_add.py --replay
+```
+
+The same build produces `build/test/heap/reuse` with a validation-only SDK patch. Run `python3 tool/check_allocator.py build/test/heap/reuse` to inspect the allocator's native calls, then run `build/test/heap/reuse` to check regular collections and idle release. CI runs both before `dart test`.
 
 The language specification says what programs do; the official `dart` gives the expected output. What the programs in `programs` do is told by comments next to their code, which a tool writes and checks with the official `dart`:
 

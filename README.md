@@ -297,6 +297,8 @@ dart run tool/build.dart
 
 `--release` then builds the compiler and its shared library for every target, writing the shared libraries to `native/` and the executables under `build/standalone/`. Python 3 writes the `tar.xz` archives with a fixed filename, mode, ownership and modification time. The repository root is the pub package. `.pubignore` selects what it publishes.
 
+Release binaries retain native function names. The build writes `dartc-<target>.json` beside both the standalone archive and the pub package's shared library. It records the package version, archive SHA-256, and the build ID and SHA-256 of each binary. Match those identifiers before symbolizing an address.
+
 ```sh
 dart run tool/build.dart --release
 DARTC_DISTRIBUTION=1 dart test test/distribution_test.dart

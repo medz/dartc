@@ -9,16 +9,14 @@ import 'package:test/test.dart';
 
 import 'hosts.dart';
 
-/// Builds the native fixtures consumed by the record projection tests.
+/// Builds the native artifacts for the driver tests and compiler validation.
 Future<void> main() async {
   final source = Directory('test/driver/record_projection')
       .resolveSymbolicLinksSync();
   const output = 'build/test/record_projection';
   final host = Host.native;
   if (host == null || host.target != .macosArm64) {
-    throw UnsupportedError(
-      'The record projection fixtures require macOS ARM64.',
-    );
+    throw UnsupportedError('The native SSA fixtures require macOS ARM64.');
   }
   final sdk = await packagedSdk(host.target);
   for (final optimized in [false, true]) {
@@ -32,31 +30,27 @@ Future<void> main() async {
       },
     );
     for (final (name, body) in [('direct', 'directSum'), ('local', 'sum')]) {
-      final input = File('$source/$name.dart');
-      final work = Directory('$mode/$name')..createSync(recursive: true);
-      final object = await buildLibrary(
-        input.path,
-        .object,
+      await _compileCaller(
+        host,
         sdk,
-        name: 'sum.o',
-        options: options,
-        ssaContract: SsaObjectContract(
-          requiredBodies: {(library: '${input.uri}', name: body)},
-        ),
+        options,
+        File('$source/$name.dart'),
+        name: 'sum',
+        bodies: [body],
+        caller: '$source/caller.c',
+        output: '$mode/$name',
       );
-      File('${work.path}/sum.o').writeAsBytesSync(object.bytes);
-      File('${work.path}/sum.h').writeAsStringSync(object.header);
-      final link = host.compileC([
-        '-Wall',
-        '-Werror',
-        '-I.',
-        '$source/caller.c',
-        'sum.o',
-        '-o',
-        'caller',
-      ], work.path);
-      if (link.exitCode != 0) throw StateError('$name: ${link.stderr}');
     }
+    await _compileCaller(
+      host,
+      sdk,
+      options,
+      File('test/driver/integer_steps.dart').absolute,
+      name: 'integer_steps',
+      bodies: ['identity', 'step', 'callStep'],
+      caller: File('test/driver/integer_steps.c').absolute.path,
+      output: 'build/test/integer_steps/mir-$optimized',
+    );
     for (final (name, owner) in [
       ('effects', ExecutableBackend.ssa),
       ('throwing', ExecutableBackend.legacy),
@@ -82,6 +76,64 @@ Future<void> main() async {
       stdout.writeln('$mode/$name: ${program.backend.name}');
     }
   }
+  await _compileHeapValidation(host);
+}
+
+Future<void> _compileCaller(
+  Host host,
+  SdkSources sdk,
+  CompileOptions options,
+  File input, {
+  required String name,
+  required List<String> bodies,
+  required String caller,
+  required String output,
+}) async {
+  Directory(output).createSync(recursive: true);
+  final object = await buildLibrary(
+    input.path,
+    .object,
+    sdk,
+    name: '$name.o',
+    options: options,
+    ssaContract: SsaObjectContract(
+      requiredBodies: {
+        for (final body in bodies) (library: '${input.uri}', name: body),
+      },
+    ),
+  );
+  File('$output/$name.o').writeAsBytesSync(object.bytes);
+  File('$output/$name.h').writeAsStringSync(object.header);
+  final link = host.compileC([
+    '-Wall',
+    '-Werror',
+    '-I.',
+    caller,
+    '$name.o',
+    '-o',
+    'caller',
+  ], output);
+  if (link.exitCode != 0) throw StateError('$name: ${link.stderr}');
+}
+
+/// Checks the real collector and idle loop using a test clock in dart:async.
+Future<void> _compileHeapValidation(Host host) async {
+  final files = await packagedSdkFiles();
+  final validationSdk = sdkFor(host.target, {
+    ...files,
+    'native/async/heap_checks.dart': File('tool/validation/heap_checks.dart')
+        .readAsStringSync(),
+  });
+  final input = File('build/test/heap/main.dart')..createSync(recursive: true);
+  input.writeAsStringSync(
+    "import 'dart:async';\nvoid main() => checkHeapReuse();\n",
+  );
+  final bytes = await buildProgram(
+    input.absolute.path,
+    validationSdk,
+    CompileOptions(target: host.target, namesFunctions: true),
+  );
+  writeProgram(bytes, 'build/test/heap/reuse');
 }
 
 /// The SDK running the tests.
