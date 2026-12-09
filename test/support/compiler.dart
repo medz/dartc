@@ -21,8 +21,9 @@ Future<void> main() async {
   final sdk = await packagedSdk(host.target);
   for (final optimized in [false, true]) {
     final mode = '$output/mir-$optimized';
-    final options = CompileOptions(
+    CompileOptions options([int? workers]) => CompileOptions(
       target: host.target,
+      workers: workers,
       experimentalSsa: true,
       optimizations: {
         for (final pass in Optimization.values)
@@ -33,7 +34,7 @@ Future<void> main() async {
       await _compileCaller(
         host,
         sdk,
-        options,
+        options(),
         File('$source/$name.dart'),
         name: 'sum',
         bodies: [body],
@@ -41,18 +42,44 @@ Future<void> main() async {
         output: '$mode/$name',
       );
     }
+    for (final workers in [1, 2]) {
+      await _compileCaller(
+        host,
+        sdk,
+        options(workers),
+        File('$source/calls.dart'),
+        name: 'calls',
+        bodies: [
+          'first',
+          'consume',
+          '_sum',
+          '_difference',
+          '_apply',
+          if (!optimized) '_pair',
+        ],
+        caller: workers == 1 ? '$source/calls.c' : null,
+        output: '$mode/calls-$workers',
+      );
+    }
     for (final (name, bodies) in [
       ('integer_steps', ['identity', 'step', 'callStep']),
       ('math_sqrt', ['root']),
       (
         'math_sqrt_calls',
-        ['choose', '_counted', 'visits', if (!optimized) 'sqrt'],
+        [
+          'choose',
+          '_counted',
+          'visits',
+          'getterRoot',
+          'get:value',
+          if (!optimized) 'sqrt',
+        ],
       ),
     ]) {
       await _compileCaller(
         host,
         sdk,
-        options,
+        options(),
         File('test/driver/$name.dart').absolute,
         name: name,
         bodies: bodies,
@@ -69,7 +96,7 @@ Future<void> main() async {
       final program = await buildExecutable(
         input.path,
         sdk,
-        options,
+        options(),
         contract: owner == .ssa
             ? SsaExecutableContract(
                 requiredBodies: {(library: '${input.uri}', name: 'main')},
@@ -95,10 +122,11 @@ Future<void> _compileCaller(
   File input, {
   required String name,
   required List<String> bodies,
-  required String caller,
+  required String? caller,
   required String output,
 }) async {
   Directory(output).createSync(recursive: true);
+  final batches = <String?>{};
   final object = await buildLibrary(
     input.path,
     .object,
@@ -106,13 +134,22 @@ Future<void> _compileCaller(
     name: '$name.o',
     options: options,
     ssaContract: SsaObjectContract(
+      onBatch: options.workers == null
+          ? null
+          : (worker, fragments) {
+              if (fragments.isNotEmpty) batches.add(worker);
+            },
       requiredBodies: {
         for (final body in bodies) (library: '${input.uri}', name: body),
       },
     ),
   );
+  if (options.workers case final n? when batches.length != n) {
+    throw StateError('Expected $n nonempty workers for $name, saw $batches.');
+  }
   File('$output/$name.o').writeAsBytesSync(object.bytes);
   File('$output/$name.h').writeAsStringSync(object.header);
+  if (caller == null) return;
   final link = host.compileC([
     '-Wall',
     '-Werror',

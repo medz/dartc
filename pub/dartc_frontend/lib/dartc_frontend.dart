@@ -65,8 +65,8 @@ LibraryMir buildLibraryMir(
     functions.add(body);
     if (element == entry && _commandSignature(entry!)) command = id;
     if (_int(element.returnType) &&
-        _signature(element, false) &&
-        body.signature.doubles.isEmpty &&
+        !element.library.isInSdk &&
+        element.formalParameters.every((p) => _int(p.type)) &&
         body.blocks.every(
           (b) => b.definitions.every((d) => isNonthrowingScalarOp(d.$2)),
         )) {
@@ -219,6 +219,18 @@ enum _Value() {
   object,
   nullValue,
   callback,
+  record,
+  recordCallback,
+}
+
+int _recordWidth(DartType? type) {
+  if (type is! RecordType || type.nullabilitySuffix != .none) return 0;
+  bool word(RecordTypeField f) =>
+      f.type.isDartCoreInt && f.type.nullabilitySuffix == .none;
+  if (!type.positionalFields.every(word) || !type.namedFields.every(word)) {
+    return 0;
+  }
+  return type.positionalFields.length + type.namedFields.length;
 }
 
 _Value? _valueType(DartType? type) {
@@ -226,18 +238,28 @@ _Value? _valueType(DartType? type) {
   if (type.isDartCoreNull) return .nullValue;
   if (type.isDartCoreObject) return .object;
   if (type is FunctionType &&
-      type.returnType is VoidType &&
       type.typeParameters.isEmpty &&
       type.formalParameters.length == 1 &&
-      type.formalParameters.single.isRequiredPositional &&
-      _valueType(type.formalParameters.single.type) == .string) {
-    return .callback;
+      type.formalParameters.single.isRequiredPositional) {
+    final arg = type.formalParameters.single.type;
+    if (type.returnType is VoidType &&
+        arg.isDartCoreString &&
+        arg.nullabilitySuffix == .none) {
+      return .callback;
+    }
+    if (type.nullabilitySuffix == .none &&
+        type.returnType.isDartCoreInt &&
+        type.returnType.nullabilitySuffix == .none &&
+        _recordWidth(arg) > 0) {
+      return .recordCallback;
+    }
   }
   if (type.nullabilitySuffix != .none) return null;
   if (type.isDartCoreString) return .string;
   if (type.isDartCoreInt) return .integer;
   if (type.isDartCoreDouble) return .floating;
   if (type.isDartCoreBool) return .boolean;
+  if (_recordWidth(type) != 0) return .record;
   if (type is InterfaceType &&
       type.isDartCoreList &&
       type.typeArguments.single.isDartCoreString &&
@@ -254,14 +276,23 @@ bool _numeric(DartType? type) => switch (_valueType(type)) {
   _ => false,
 };
 
-ScalarSignature _scalarSignature(ExecutableElement element) {
+CallSignature _callSignature(ExecutableElement element) {
   final returnsDouble = element.returnType.isDartCoreDouble;
+  final recordResult = _recordWidth(element.returnType);
   if (!returnsDouble &&
-      !element.formalParameters.any((p) => p.type.isDartCoreDouble)) {
-    return const ScalarSignature();
+      recordResult == 0 &&
+      !element.formalParameters.any(
+        (p) => p.type.isDartCoreDouble || p.type is RecordType,
+      )) {
+    return const CallSignature();
   }
-  return ScalarSignature(
+  return CallSignature(
     returnsDouble: returnsDouble,
+    recordResult: recordResult,
+    recordParameters: {
+      for (final (i, p) in element.formalParameters.indexed)
+        if (_recordWidth(p.type) case final width when width != 0) i: width,
+    },
     doubles: {
       for (final (i, p) in element.formalParameters.indexed)
         if (p.type.isDartCoreDouble) i,
@@ -285,11 +316,17 @@ bool _commandSignature(TopLevelFunctionElement element) {
 bool _signature(ExecutableElement element, bool executable) =>
     (executable || !element.library.isInSdk) &&
     element.typeParameters.isEmpty &&
-    (_numeric(element.returnType) || element.returnType is VoidType) &&
+    (_numeric(element.returnType) ||
+        _recordWidth(element.returnType) > 0 ||
+        element.returnType is VoidType) &&
     element.formalParameters.every(
       (p) =>
           p.isRequiredPositional &&
-          (_numeric(p.type) || executable && _valueType(p.type) != null),
+          (switch (_valueType(p.type)) {
+            .integer || .floating || .record || .recordCallback => true,
+            null => false,
+            _ => executable,
+          }),
     );
 
 final class const _OutsideSlice() implements Exception;

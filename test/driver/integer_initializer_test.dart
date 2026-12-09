@@ -70,6 +70,34 @@ int main(void) { return read() != 7 || read() != 7; }
       },
     );
     test(
+      'record projections in an initializer use the caller’s arguments, MIR=$optimize',
+      () async {
+        final work = writePackageSources({
+          'api.dart': r'''
+import 'dart:ffi';
+import 'package:dartc/interop.dart';
+final int value = init();
+(int, int) reverse(int x, int y) => (y, x);
+int left((int, int) p) => p.$1;
+int pick(int a, int b) => left(reverse(b, a));
+int init() => pick(0, 1) < 1 ? 7 : value;
+@Export<Int64 Function()>()
+int read() => value;
+''',
+          'caller.c': '''
+#include "api.h"
+int main(void) { return read() != 7; }
+''',
+        });
+        await _object(
+          work,
+          {'read', 'get:value', 'init'},
+          optimize,
+          optimize ? 944 : 1016,
+        );
+      },
+    );
+    test(
       'assigned bindings on feasible paths skip the throwing initializer, MIR=$optimize',
       () async {
         final work = writePackageSources({

@@ -37,12 +37,12 @@ final class IntSubtract(final ValueId left, final ValueId right) extends MirOp;
 
 final class IntLess(final ValueId left, final ValueId right) extends MirOp;
 
-/// A local record whose field values have all been evaluated in source order.
+/// Field values in positional then named order, after source-order evaluation.
 final class ConstructRecord(Iterable<ValueId> fields) extends MirOp {
   final List<ValueId> fields = .unmodifiable(fields);
 }
 
-/// Reads a slot of a locally constructed record. The index is in source order.
+/// Reads a field at its index in the record's shape.
 final class ProjectRecord(final ValueId record, final int index) extends MirOp;
 
 /// A word of a library variable in the current isolate. A lazy variable
@@ -60,12 +60,30 @@ final class ListLength(final ValueId list) extends MirOp;
 final class StaticCall(
   final Declaration target,
   Iterable<ValueId> arguments, {
-  final ScalarSignature signature = const ScalarSignature(),
+  final CallSignature signature = const CallSignature(),
 }) extends MirOp {
   final List<ValueId> arguments = .unmodifiable(arguments);
 }
 
 extension MirCalls on MirFunction {
+  /// Record arguments whose fields a direct or indirect callee can read.
+  Iterable<ValueId> get borrowedArguments sync* {
+    for (final block in blocks) {
+      for (final (_, op) in block.definitions) {
+        switch (op) {
+          case StaticCall(:final signature, :final arguments):
+            for (final i in signature.recordParameters.keys) {
+              yield arguments[i];
+            }
+          case Invoke(:final arguments):
+            yield* arguments;
+          default:
+            break;
+        }
+      }
+    }
+  }
+
   Iterable<BindingWord> get bindingWords sync* {
     for (final block in blocks) {
       for (final (_, op) in block.definitions) {

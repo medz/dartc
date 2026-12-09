@@ -95,6 +95,7 @@ jobs:
                 ],
                 "test/driver/record_projection_test.dart": [
                   "C calls direct and locally projected record sums",
+                  "a C caller projects a record from a part and passes it to Dart callbacks",
                   "record fields run in order and escaping records retain their shape"
                 ],
                 "test/driver/math_sqrt_test.dart": [

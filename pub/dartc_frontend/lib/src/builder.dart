@@ -1,7 +1,5 @@
 part of '../dartc_frontend.dart';
 
-typedef _LocalRecord = ({ValueId value, Map<String, int> slots});
-
 bool _recordType(DartType? type) =>
     type is RecordType && type.nullabilitySuffix == .none;
 
@@ -18,7 +16,6 @@ final class _Builder(
   bool get _void => element.returnType is VoidType;
   final _locals = <Element, ValueId>{};
   final _kinds = <Element, _Value>{};
-  final _records = <Element, _LocalRecord>{};
   final _blocks = <_Block>[];
   late _Block _current;
   var _nextValue = 0;
@@ -65,7 +62,7 @@ final class _Builder(
   MirFunction _finish(Declaration declaration) => MirFunction(declaration, [
     for (final block in _blocks)
       BasicBlock(block.id, block.parameters, block.definitions, block.end),
-  ], signature: _scalarSignature(element));
+  ], signature: _callSignature(element));
 
   void _return(Expression expression) {
     if (_kind(expression) != _valueType(element.returnType)) {
@@ -94,11 +91,6 @@ final class _Builder(
           final element = variable.declaredFragment!.element;
           final init = variable.initializer;
           if (init == null) throw const _OutsideSlice();
-          if (init.unParenthesized case final RecordLiteral literal
-              when variables.isFinal && _recordType(element.type)) {
-            _records[element] = _constructRecord(literal);
-            continue;
-          }
           final type = _valueType(element.type);
           if (type == null) throw const _OutsideSlice();
           final kind = _kind(init);
@@ -180,34 +172,56 @@ final class _Builder(
           }.contains(actual) ||
       formal == _Value.callback && actual == _Value.nullValue;
 
-  _LocalRecord _constructRecord(RecordLiteral literal) {
-    final fields = <ValueId>[], slots = <String, int>{};
-    var positional = 0;
-    // Named fields keep their source evaluation order too.
+  ValueId _constructRecord(RecordLiteral literal) {
+    final type = literal.staticType as RecordType;
+    final positional = <ValueId>[], named = <String, ValueId>{};
     for (final field in literal.fields) {
-      final name = field is RecordLiteralNamedField
-          ? field.name.lexeme
-          : '\$${++positional}';
-      final expression = field.fieldExpression;
-      if (!_int(expression.staticType)) throw const _OutsideSlice();
-      slots[name] = fields.length;
-      fields.add(_expression(expression));
+      final value = _expression(field.fieldExpression);
+      if (field is RecordLiteralNamedField) {
+        named[field.name.lexeme] = value;
+      } else {
+        positional.add(value);
+      }
     }
-    return (value: _define(ConstructRecord(fields)), slots: slots);
+    return _define(
+      ConstructRecord([
+        ...positional,
+        for (final field in type.namedFields) named[field.name]!,
+      ]),
+    );
   }
 
   ValueId _projectRecord(Expression target, String name) {
-    final record = switch (target.unParenthesized) {
-      RecordLiteral literal => _constructRecord(literal),
-      SimpleIdentifier(:final element) => _records[element],
-      _ => null,
-    };
-    final slot = record?.slots[name];
-    if (record == null || slot == null) throw const _OutsideSlice();
-    return _define(ProjectRecord(record.value, slot));
+    final type = target.staticType as RecordType;
+    final count = type.positionalFields.length;
+    if (name.startsWith(r'$')) {
+      final n = int.tryParse(name.substring(1));
+      if (n != null && n > 0 && n <= count && name == '\$$n') {
+        return _define(ProjectRecord(_expression(target), n - 1));
+      }
+    }
+    // The resolved record type keeps its named fields in name order.
+    final fields = type.namedFields;
+    var lo = 0, hi = fields.length;
+    while (lo < hi) {
+      final mid = (lo + hi) ~/ 2;
+      final order = fields[mid].name.compareTo(name);
+      if (order == 0) {
+        return _define(ProjectRecord(_expression(target), count + mid));
+      }
+      if (order < 0) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    throw const _OutsideSlice();
   }
 
   ValueId _expression(Expression node) => switch (node) {
+    RecordLiteral() when _recordWidth(node.staticType) != 0 => _constructRecord(
+      node,
+    ),
     PrefixedIdentifier(:final prefix, :final identifier)
         when _recordType(prefix.staticType) =>
       _projectRecord(prefix, identifier.name),
@@ -229,7 +243,8 @@ final class _Builder(
     SimpleIdentifier(element: final GetterElement get) ||
     PrefixedIdentifier(
       identifier: SimpleIdentifier(element: final GetterElement get),
-    ) when _binding(get) && _directBinding(node) => _read(get),
+    ) when get.enclosingElement is LibraryElement && _directBinding(node) =>
+      _read(get),
     AssignmentExpression(:final leftHandSide, :final rightHandSide)
         when _directBinding(leftHandSide) && _binding(node.writeElement) =>
       _update(node, node.operator.lexeme, rhs: rightHandSide),
@@ -261,6 +276,24 @@ final class _Builder(
     )
         when _directReceiver(realTarget) =>
       _call(target, node.argumentList),
+    SimpleIdentifier(element: final TopLevelFunctionElement target)
+        when _signature(target, executable) &&
+            (_valueType(node.staticType) == .recordCallback ||
+                executable && _valueType(node.staticType) == .callback) =>
+      _define(
+        FunctionReference(
+          request(target, [_valueType(target.formalParameters.single.type)!]),
+        ),
+      ),
+    FunctionExpressionInvocation(:final function, :final argumentList)
+        when _kind(function) == .recordCallback ||
+            executable && _kind(function) == .callback =>
+      _define(
+        Invoke(
+          _expression(function),
+          argumentList.arguments.map((e) => _expression(e as Expression)),
+        ),
+      ),
     _ => executable ? _libraryExpression(node) : throw const _OutsideSlice(),
   };
 
@@ -288,13 +321,6 @@ final class _Builder(
     ast.NullLiteral() => _define(NullLiteral()),
     BooleanLiteral(:final value) => _define(IntLiteral(value ? 1 : 0)),
     StringInterpolation(:final elements) => _interpolation(elements),
-    SimpleIdentifier(element: final GetterElement get)
-        when get.enclosingElement is LibraryElement =>
-      _define(StaticCall(request(get, []), [])),
-    SimpleIdentifier(element: final TopLevelFunctionElement target)
-        when _valueType(node.staticType) == .callback &&
-            _signature(target, true) =>
-      _define(FunctionReference(request(target, [_Value.string]))),
     AssignmentExpression(
       leftHandSide: SimpleIdentifier(),
       :final rightHandSide,
@@ -304,14 +330,6 @@ final class _Builder(
         when setter.enclosingElement is LibraryElement &&
             operator.lexeme == '=' =>
       _assign(setter, rightHandSide),
-    FunctionExpressionInvocation(:final function, :final argumentList)
-        when _kind(function) == .callback =>
-      _define(
-        Invoke(
-          _expression(function),
-          argumentList.arguments.map((e) => _expression(e as Expression)),
-        ),
-      ),
     BinaryExpression(
       :final leftOperand,
       rightOperand: ast.NullLiteral(),
@@ -402,7 +420,7 @@ final class _Builder(
   ValueId _assign(SetterElement setter, Expression expression) {
     final kind = _argumentKind(setter.formalParameters.single, expression);
     final val = _expression(expression);
-    _define(StaticCall(request(setter, [kind]), [val]));
+    _staticCall(setter, [kind], [val]);
     return val;
   }
 
@@ -425,12 +443,18 @@ final class _Builder(
       types.add(_argumentKind(target.formalParameters[i], argument));
       arguments.add(_expression(argument));
     }
-    return _define(
-      StaticCall(
-        request(target, types),
-        arguments,
-        signature: _scalarSignature(target),
-      ),
-    );
+    return _staticCall(target, types, arguments);
   }
+
+  ValueId _staticCall(
+    ExecutableElement target,
+    List<_Value> types,
+    List<ValueId> arguments,
+  ) => _define(
+    StaticCall(
+      request(target, types),
+      arguments,
+      signature: _callSignature(target),
+    ),
+  );
 }

@@ -14,7 +14,7 @@ final class WordBuilder(final Declaration declaration) {
     return block;
   }
 
-  LirFunction finish({ScalarSignature signature = const ScalarSignature()}) =>
+  LirFunction finish({CallSignature signature = const CallSignature()}) =>
       LirFunction(declaration, [
         for (final b in _blocks)
           BasicBlock(b.id, b.parameters, b._definitions, b.end),

@@ -28,6 +28,19 @@ final class SsaVerificationError(
   }
 }
 
+Map<ValueId, int> _recordWidths(MirFunction body) => {
+  for (final p in body.signature.recordParameters.entries)
+    body.parameters[p.key]: p.value,
+  for (final block in body.blocks)
+    for (final (value, operation) in block.definitions)
+      if (operation case ConstructRecord(:final fields))
+        value: fields.length
+      else if (operation
+          case StaticCall(signature: CallSignature(:final recordResult))
+          when recordResult != 0)
+        value: recordResult,
+};
+
 void verifyMir(
   MirFunction body,
   SsaPhase phase,
@@ -36,26 +49,25 @@ void verifyMir(
   bool closed = false,
 }) {
   final verifier = _Verifier(body, phase);
-  final records = {
-    for (final block in body.blocks)
-      for (final (value, operation) in block.definitions)
-        if (operation case ConstructRecord(:final fields)) value: fields.length,
-  };
+  final records = _recordWidths(body);
   verifier.verify(mirInputs, forwardOnly, signatures[body.declaration], (
     block,
     value,
     operation,
   ) {
-    if (records.isNotEmpty && operation is! ProjectRecord) {
+    if (records.isNotEmpty &&
+        operation is! ProjectRecord &&
+        operation is! StaticCall &&
+        operation is! Invoke) {
       for (final input in mirInputs(operation).where(records.containsKey)) {
-        verifier.fail('a local record can only be projected', block, input);
+        verifier.fail('expected a scalar operand', block, input);
       }
     }
     switch (operation) {
       case ProjectRecord(:final record, :final index):
         final count = records[record];
         if (count == null) {
-          verifier.fail('projection requires a local record', block, record);
+          verifier.fail('projection requires a record', block, record);
         }
         if (index < 0 || index >= count) {
           verifier.fail(
@@ -64,7 +76,18 @@ void verifyMir(
             value,
           );
         }
-      case StaticCall(:final target, :final arguments):
+      case StaticCall(:final target, :final arguments, :final signature):
+        if (records.isNotEmpty || signature.recordParameters.isNotEmpty) {
+          for (final (i, argument) in arguments.indexed) {
+            if (records[argument] != signature.recordParameters[i]) {
+              verifier.fail(
+                'record width disagrees with parameter $i of ${target.name}',
+                block,
+                argument,
+              );
+            }
+          }
+        }
         verifier.call(
           block,
           value,
@@ -74,7 +97,6 @@ void verifyMir(
           closed,
         );
       case FunctionReference(:final target):
-        // The MIR frontend currently exposes void Function(String) callbacks.
         verifier.call(block, value, target, 1, signatures, closed);
       case Invoke(:final arguments):
         verifier.callback(block, value, arguments.length);
@@ -82,11 +104,14 @@ void verifyMir(
         break;
     }
   });
-  if (records.isEmpty) return;
+  if (records.isEmpty && body.signature.recordResult == 0) return;
   for (final block in body.blocks) {
     final end = block.end;
+    if (end case Return(:final value)
+        when (records[value] ?? 0) != body.signature.recordResult) {
+      verifier.fail('record width disagrees with the result', block.id, value);
+    }
     final outputs = [
-      if (end case Return(:final value)) value,
       if (end case Branch(:final condition)) condition,
       for (final edge in end.edges) ...edge.arguments,
     ];
@@ -98,20 +123,29 @@ void verifyMir(
 
 void verifyLir(LirFunction body, Map<Declaration, int> signatures) {
   final verifier = _Verifier(body, SsaPhase.lowering);
-  verifier.verify(operandsOf, false, signatures[body.declaration], (
-    block,
-    value,
-    operation,
-  ) {
-    switch (operation) {
-      case CallDirect(:final target, :final arguments):
-        verifier.call(block, value, target, arguments.length, signatures, true);
-      case CallAddress(:final arguments):
-        verifier.callback(block, value, arguments.length);
-      default:
-        break;
-    }
-  });
+  final arity = signatures[body.declaration];
+  verifier.verify(
+    operandsOf,
+    false,
+    arity == null ? null : arity + (body.signature.recordResult == 0 ? 0 : 1),
+    (block, value, operation) {
+      switch (operation) {
+        case CallDirect(:final target, :final arguments, :final signature):
+          verifier.call(
+            block,
+            value,
+            target,
+            arguments.length - (signature.recordResult == 0 ? 0 : 1),
+            signatures,
+            true,
+          );
+        case CallAddress(:final arguments):
+          verifier.callback(block, value, arguments.length);
+        default:
+          break;
+      }
+    },
+  );
 }
 
 final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {

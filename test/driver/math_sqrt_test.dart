@@ -44,12 +44,12 @@ void main() {
         final calls = 'build/test/math_sqrt_calls/$mode';
         expect(
           File('$calls/math_sqrt_calls.o').lengthSync(),
-          optimized ? 1176 : 1184,
+          1248,
           reason: mode,
         );
         expect(await host.run('$calls/caller'), (
           code: 0,
-          output: '25 3 3 2\n',
+          output: '25 3 3 2 2\n',
           errors: '',
         ), reason: mode);
       }

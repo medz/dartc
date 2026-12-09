@@ -15,9 +15,17 @@ const maxParameters = 8;
 const maxValues = 4096;
 
 /// A frame record and at most one word per LIR value, for its spill or a
-/// distinct saved register. Integer initializers have no stack buffers. Count
+/// distinct saved register, plus storage borrowed by callees. Count
 /// even tail transfers and frameless leaves as full calls for this bound.
-int integerFrameBound(int lirValues) => 16 + ((8 * lirValues + 15) & -16);
+int integerFrameBound(LirFunction function) {
+  var bytes = 8 * function.valueLimit;
+  for (final block in function.blocks) {
+    for (final (_, op) in block.definitions) {
+      if (op is StackSpace) bytes += (op.bytes + 7) & -8;
+    }
+  }
+  return 16 + ((bytes + 15) & -16);
+}
 
 /// Compiles [function] to the code of [symbol], following the AArch64
 /// procedure call standard. It calls each function by the symbol [symbolOf]

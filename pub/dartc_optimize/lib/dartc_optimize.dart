@@ -76,20 +76,29 @@ MirFunction _foldRecordProjections(MirFunction body) {
         case ConstructRecord(:final fields):
           records[id] = fields;
         case ProjectRecord(:final record, :final index):
-          final field = records[record]![index];
-          aliases[id] = aliases[field] ?? field;
+          if (records[record] case final fields?) {
+            final field = fields[index];
+            aliases[id] = aliases[field] ?? field;
+          }
         default:
           break;
       }
     }
   }
   if (records.isEmpty) return body;
+  final retained = {
+    ...body.borrowedArguments,
+    if (body.signature.recordResult != 0)
+      for (final block in body.blocks)
+        if (block.end case Return(:final value)) value,
+  };
   ValueId use(ValueId id) => aliases[id] ?? id;
   return body.withBlocks([
     for (final block in body.blocks)
       BasicBlock(block.id, block.parameters, [
         for (final (id, op) in block.definitions)
-          if (op is! ConstructRecord && op is! ProjectRecord)
+          if ((op is! ConstructRecord || retained.contains(id)) &&
+              !aliases.containsKey(id))
             (id, mapMirInputs(op, use)),
       ], mapTransfer(block.end, use, (id) => id)),
   ]);

@@ -59,6 +59,28 @@ void main() {
       }
     });
 
+    test('a C caller projects a record from a part and passes it to Dart callbacks', () async {
+      for (final optimized in [false, true]) {
+        final mode = '$_artifacts/mir-$optimized';
+        final one = '$mode/calls-1', two = '$mode/calls-2';
+        final object = File('$one/calls.o').readAsBytesSync();
+        expect(object, hasLength(optimized ? 1152 : 1256), reason: mode);
+        expect(File('$two/calls.o').readAsBytesSync(), object, reason: mode);
+        expect(
+          File('$two/calls.h').readAsStringSync(),
+          File('$one/calls.h').readAsStringSync(),
+          reason: mode,
+        );
+        expect(await host.run('$one/caller', arguments: _arguments), (
+          code: 0,
+          output:
+              '19 42\n-9 -5\n0 0\n9223372036854775807 9223372036854775806\n'
+              '-9223372036854775808 9223372036854775807\n',
+          errors: '',
+        ), reason: mode);
+      }
+    });
+
     test(
       'record fields run in order and escaping records retain their shape',
       () async {
@@ -77,7 +99,7 @@ void main() {
           final mode = '$_artifacts/mir-$optimized';
           expect(await host.run('$mode/effects'), (
             code: 0,
-            output: 'f\ng\n7\nf\ng\n9\n',
+            output: 'f\ng\n7\nf\ng\n9\nf\ng\n9\n',
             errors: '',
           ), reason: mode);
           final thrown = await host.run('$mode/throwing');

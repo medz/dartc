@@ -10,18 +10,22 @@ extension type const ValueId(int index) {}
 /// Identifies a control-flow destination within a function.
 extension type const BlockId(int index) {}
 
-/// The parameters and result carried as unboxed doubles in a scalar call.
-final class const ScalarSignature({
+/// The unboxed doubles and integer record widths at a Dart call boundary.
+final class const CallSignature({
   final Set<int> doubles = const {},
   final bool returnsDouble = false,
-});
+  final Map<int, int> recordParameters = const {},
+  final int recordResult = 0,
+}) {
+  bool get carriesRecords => recordResult != 0 || recordParameters.isNotEmpty;
+}
 
 /// Value numbers are local to one function. Each parameter and definition
 /// defines one number. Edges supply the parameters of their destination.
 final class FunctionBody<O>(
   final Declaration declaration,
   Iterable<BasicBlock<O>> blocks, {
-  final ScalarSignature signature = const ScalarSignature(),
+  final CallSignature signature = const CallSignature(),
 }) {
   final List<BasicBlock<O>> blocks = .unmodifiable(blocks);
 

@@ -42,7 +42,7 @@ final _programs = {
     bodies: const {'observe', '_argument'},
     plainOnly: const {'_second', '_choose'},
     output: const ['3', '-6', '2', '0', '$_max', '$_min', '1', '-1'],
-    bytes: (plain: 600, optimized: 520),
+    bytes: (plain: 600, optimized: 496),
   ),
   'integer_bindings': (
     allowsLegacy: false,

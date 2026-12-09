@@ -8,7 +8,10 @@ import 'package:dartc_driver/dartc_driver.dart';
 /// Times generation from resolved Dart to an object or signed executable.
 Future<void> main(List<String> arguments) async {
   final object = arguments.first == '--object';
-  final [input, mode, output] = object ? arguments.sublist(2) : arguments;
+  final [input, mode, output, ...counts] = object
+      ? arguments.sublist(2)
+      : arguments;
+  final workers = counts.isEmpty ? null : int.parse(counts.single);
   final files = readSdkFiles(
     std: Directory('src/sdk/std'),
     native: Directory('src/sdk/native'),
@@ -41,11 +44,14 @@ Future<void> main(List<String> arguments) async {
   );
   final simplifies = mode == 'on';
   final bytes = object
-      ? plan.writeObject(await plan.compile(simplifies: simplifies))
+      ? plan.writeObject(
+          await plan.compile(simplifies: simplifies, workers: workers),
+        )
       : switch (await plan.command(
           identifier: identifier,
           namesFunctions: false,
           simplifies: simplifies,
+          workers: workers,
         )) {
           SsaCommandImage(:final bytes) => bytes,
           SsaCommandFallback(:final reason) => throw StateError(reason),

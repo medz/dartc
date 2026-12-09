@@ -11,6 +11,11 @@ int visits() => _calls;
 // A user declaration with the same name keeps its own behavior.
 double sqrt(double x) => x;
 
+double get value => math.sqrt(16);
+
+@Export<Double Function()>()
+double getterRoot() => math.sqrt(value);
+
 double _counted(double x) {
   _calls++;
   return math.sqrt(x);

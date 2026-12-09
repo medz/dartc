@@ -6,15 +6,27 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
 
   _Leaf? _leaf(Declaration target) => _leaves.putIfAbsent(target, () {
     final body = _bodies[target];
-    return body != null && body.callees.isEmpty ? _Leaf(body.optimize()) : null;
+    if (body == null ||
+        body.blocks.any(
+          (b) => b.definitions.any(
+            (d) =>
+                d.$2 is StaticCall ||
+                d.$2 is Invoke ||
+                d.$2 is FunctionReference,
+          ),
+        )) {
+      return null;
+    }
+    return _Leaf(body.optimize());
   });
 
-  /// Substitutes returned parameters and small, directly returned leaf bodies.
+  /// Removes record transfers at ordinary calls and expands small tail calls.
   /// Only calls in the original function are visited.
   MirFunction inline(MirFunction function, {required int maxValues}) {
     final aliases = <ValueId, ValueId>{};
+    final expansions = <ValueId, List<(ValueId, MirOp)>>{};
     final tails = <ValueId, MirFunction>{};
-    var nextValue = function.valueLimit;
+    var nextValue = function.valueLimit, tailValues = 0;
     for (final block in function.blocks) {
       // A removed ordinary call saves its argument bindings, call and return.
       var saved = 0;
@@ -28,18 +40,27 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
         if (callee.parameter case final index?) {
           aliases[id] = op.arguments[index];
           saved += 2 + op.arguments.length;
+        } else if (nextValue + tailValues + callee.body.valueLimit >
+            maxValues) {
+          continue;
+        } else if (callee.body.blocks case [BasicBlock(end: Return())]
+            when op.signature.carriesRecords &&
+                callee.cost <= 2 + op.arguments.length) {
+          final (definitions, result) = callee.expand(op.arguments, nextValue);
+          expansions[id] = definitions;
+          aliases[id] = result;
+          nextValue += callee.body.valueLimit;
         } else if (block.end case Return(:final value)
             when value == id &&
                 block.definitions.last.$1 == id &&
-                callee.cost <= saved + _tailCost(op, function.parameters) &&
-                nextValue + callee.body.valueLimit <= maxValues) {
+                callee.cost <= saved + _tailCost(op, function.parameters)) {
           tails[id] = callee.body;
-          nextValue += callee.body.valueLimit;
+          tailValues += callee.body.valueLimit;
         }
       }
     }
     if (aliases.isEmpty && tails.isEmpty) return function;
-    return _substitute(function, aliases, tails);
+    return _substitute(function, aliases, tails, expansions, nextValue);
   }
 }
 
@@ -47,6 +68,8 @@ MirFunction _substitute(
   MirFunction function,
   Map<ValueId, ValueId> aliases,
   Map<ValueId, MirFunction> tails,
+  Map<ValueId, List<(ValueId, MirOp)>> expansions,
+  int offset,
 ) {
   ValueId use(ValueId value) {
     for (var parent = aliases[value]; parent != null; parent = aliases[value]) {
@@ -62,11 +85,13 @@ MirFunction _substitute(
     0,
     (limit, b) => b.id.index < limit ? limit : b.id.index + 1,
   );
-  var offset = function.valueLimit;
   for (final block in function.blocks) {
     final definitions = [
       for (final (id, op) in block.definitions)
-        if (!aliases.containsKey(id) && !tails.containsKey(id))
+        if (expansions[id] case final inner?)
+          for (final (value, instruction) in inner)
+            (value, mapMirInputs(instruction, use))
+        else if (!aliases.containsKey(id) && !tails.containsKey(id))
           (id, mapMirInputs(op, use)),
     ];
     final tail = tails[block.definitions.lastOrNull?.$1];
@@ -83,21 +108,29 @@ MirFunction _substitute(
     }
     final call = block.definitions.last.$2 as StaticCall;
     final ids = {for (final b in tail.blocks) b.id: BlockId(nextBlock++)};
-    ValueId value(ValueId id) => ValueId(offset + id.index);
+    final arguments = {
+      for (final (i, p) in tail.parameters.indexed) p: use(call.arguments[i]),
+    };
+    ValueId value(ValueId id) => arguments[id] ?? ValueId(offset + id.index);
     blocks.add(
       BasicBlock(
         block.id,
         block.parameters,
         definitions,
-        Jump(Edge(ids[tail.blocks.first.id]!, call.arguments.map(use))),
+        Jump(Edge(ids[tail.blocks.first.id]!)),
       ),
     );
     for (final b in tail.blocks) {
       blocks.add(
-        BasicBlock(ids[b.id]!, b.parameters.map(value), [
-          for (final (id, op) in b.definitions)
-            (value(id), mapMirInputs(op, value)),
-        ], mapTransfer(b.end, value, (id) => ids[id]!)),
+        BasicBlock(
+          ids[b.id]!,
+          b == tail.blocks.first ? [] : b.parameters.map(value),
+          [
+            for (final (id, op) in b.definitions)
+              (value(id), mapMirInputs(op, value)),
+          ],
+          mapTransfer(b.end, value, (id) => ids[id]!),
+        ),
       );
     }
     offset += tail.valueLimit;
@@ -106,6 +139,25 @@ MirFunction _substitute(
 }
 
 final class _Leaf(final MirFunction body) {
+  /// The callee's parameters already have values at the call site.
+  (List<(ValueId, MirOp)>, ValueId) expand(
+    List<ValueId> arguments,
+    int offset,
+  ) {
+    final block = body.blocks.single;
+    final inputs = {
+      for (final (i, p) in block.parameters.indexed) p: arguments[i],
+    };
+    ValueId value(ValueId id) => inputs[id] ?? ValueId(offset + id.index);
+    return (
+      [
+        for (final (id, op) in block.definitions)
+          (value(id), mapMirInputs(op, value)),
+      ],
+      value((block.end as Return).value),
+    );
+  }
+
   late final int? parameter = switch (body.blocks) {
     [BasicBlock(definitions: [], end: Return(:final value))] =>
       body.parameters.indexOf(value),

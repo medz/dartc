@@ -27,8 +27,8 @@ final class ScalarEntries(
     return scalar(signature.result) && signature.parameters.every(scalar);
   }
 
-  /// A closed scalar library has no callbacks, event source or external
-  /// side effects. A bounded, state-independent result can be ordered at
+  /// A closed scalar library has no host callbacks or event sources.
+  /// A bounded, state-independent result can be ordered at
   /// entry when every host call is known to return.
   void standalone({required bool serialized, required bool allReturn}) {
     for (final MapEntry(key: target, value: name) in exports.entries) {
@@ -45,7 +45,7 @@ final class ScalarEntries(
       return symbols[target]!;
     }
     final symbol = 'dartc.export.$name';
-    final signature = ScalarSignature(
+    final signature = CallSignature(
       returnsDouble: abi.result is NativeFloating,
       doubles: {
         for (final (i, p) in abi.parameters.indexed)
