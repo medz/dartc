@@ -9,6 +9,9 @@ final class _Instances(final List<_Class> classes) implements _Kind {
 
 _Kind? _joinKinds(_Kind? a, _Kind? b) {
   if (a == b) return a;
+  if (a is _Functions && b is _Functions) {
+    return _functions([...a.targets, ...b.targets]);
+  }
   if (a is! _Instances || b is! _Instances) return null;
   return _Instances(
     ({...a.classes, ...b.classes}.toList())
@@ -79,14 +82,14 @@ extension on _Builder {
     if (c == null ||
         !c.isGenerative ||
         node.isConst ||
-        !_directConstructor(node)) {
+        !_directConstructor(node.constructorName)) {
       throw const _OutsideSlice();
     }
     return objects.of(c.enclosingElement).type;
   }
 
-  bool _directConstructor(InstanceCreationExpression node) {
-    final prefix = node.constructorName.type.importPrefix?.element;
+  bool _directConstructor(ConstructorName node) {
+    final prefix = node.type.importPrefix?.element;
     return prefix == null ||
         prefix is PrefixElement && !prefix.fragments.any((f) => f.isDeferred);
   }
@@ -200,7 +203,6 @@ extension on _Builder {
     ValueId receiver,
     List<_Argument> args,
   ) {
-    final params = target.formalParameters;
     final result = _resultKind(target);
     if (target is! ConstructorElement &&
         target.returnType is! VoidType &&
@@ -208,23 +210,15 @@ extension on _Builder {
         result != _Value.boolean) {
       throw const _OutsideSlice();
     }
-    if (params.length != args.length ||
-        target.typeParameters.isNotEmpty ||
+    if (target.typeParameters.isNotEmpty ||
         target is! ConstructorElement && !_signature(target, executable)) {
       throw const _OutsideSlice();
     }
-    for (final (i, p) in params.indexed) {
-      final arg = args[i];
-      if (!p.isRequiredPositional ||
-          arg.name != null ||
-          !_assignable(p.type, arg.kind)) {
-        throw const _OutsideSlice();
-      }
-    }
+    final bound = _bindArguments(target, args);
     return _staticCall(
       target,
-      [kind, for (final a in args) a.kind],
-      [receiver, for (final a in args) a.value],
+      [kind, for (final a in bound) a.kind],
+      [receiver, for (final a in bound) a.value],
     );
   }
 
@@ -237,28 +231,42 @@ extension on _Builder {
     ValueId Function(ExecutableElement, _Instances) emit,
   ) {
     final targets = [for (final c in kind.classes) lookup(c).baseElement];
+    return _selectByTag(targets.length, receiver, (i) => kind.classes[i].tag, (
+      lo,
+      hi,
+    ) {
+      final first = targets[lo];
+      if (!targets.getRange(lo + 1, hi).every((t) => t == first)) return null;
+      return emit(
+        first,
+        lo == 0 && hi == targets.length
+            ? kind
+            : _Instances(kind.classes.sublist(lo, hi)),
+      );
+    });
+  }
+
+  /// A whole range can share one implementation. Only a split needs the tag.
+  ValueId _selectByTag(
+    int count,
+    ValueId receiver,
+    int Function(int) tagAt,
+    ValueId? Function(int, int) arm,
+  ) {
     ValueId? tag;
     ValueId select(int lo, int hi) {
-      final first = targets[lo];
-      if (targets.getRange(lo + 1, hi).every((t) => t == first)) {
-        return emit(
-          first,
-          lo == 0 && hi == targets.length
-              ? kind
-              : _Instances(kind.classes.sublist(lo, hi)),
-        );
-      }
+      if (arm(lo, hi) case final result?) return result;
       final mid = (lo + hi) ~/ 2;
       final test = _define(
         IntLess(
           tag ??= _define(ClassTag(receiver)),
-          _define(IntLiteral(kind.classes[mid].tag)),
+          _define(IntLiteral(tagAt(mid))),
         ),
       );
       return _choose(test, () => select(lo, mid), () => select(mid, hi));
     }
 
-    return select(0, targets.length);
+    return select(0, count);
   }
 
   (_Instances, ValueId) _receiver(Expression? node) {
@@ -394,7 +402,7 @@ extension on _Builder {
     switch (node) {
       case InstanceCreationExpression():
         return _construct(node);
-      case ThisExpression():
+      case ThisExpression() when _hasReceiver(element):
         return _this;
       case AsExpression(:final expression, :final type)
           when _int(type.type) && _kind(expression) == _Value.integer:

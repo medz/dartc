@@ -32,6 +32,7 @@ Future<void> main() async {
       },
     );
     await _compileObjectCalls(host, sdk, options(), optimized);
+    await _compileClosureCalls(host, sdk, options(), optimized);
     for (final (name, body) in [('direct', 'directSum'), ('local', 'sum')]) {
       await _compileCaller(
         host,
@@ -185,16 +186,7 @@ Future<void> _compileObjectCalls(
           .absolute,
     ),
   ]) {
-    final program = await buildExecutable(
-      input.path,
-      sdk,
-      options,
-      requireSsa: true,
-      contract: SsaExecutableContract(
-        requiredBodies: {(library: '${input.uri}', name: 'main')},
-      ),
-    );
-    writeProgram(program.bytes, '$output/$name');
+    await _strictExecutable(input, sdk, options, '$output/$name');
   }
   final source = Directory('test/driver/object_calls').absolute.path;
   for (final (name, receivers) in [
@@ -216,6 +208,74 @@ Future<void> _compileObjectCalls(
       output: '$output/$name',
     );
   }
+}
+
+Future<void> _compileClosureCalls(
+  Host host,
+  SdkSources sdk,
+  CompileOptions options,
+  bool optimized,
+) async {
+  final output = 'build/test/closure_calls/mir-$optimized';
+  Directory(output).createSync(recursive: true);
+  final full = File('test/programs/closures/closures_keep_their_context.dart')
+      .absolute;
+  await _strictExecutable(full, sdk, options, '$output/full');
+  await _strictExecutable(
+    File('test/programs/closures/closures_share_captured_parameters.dart')
+        .absolute,
+    sdk,
+    options,
+    '$output/shared',
+  );
+  final source = Directory('test/driver/closure_calls').absolute.path;
+  for (final (name, bodies) in [
+    (
+      'immediate',
+      ['immediate', if (!optimized) 'immediate.closure@212<context>'],
+    ),
+    ('escaping', ['counter', 'counter.closure@120<context>']),
+    (
+      'selected',
+      [
+        'Gauge.new<Gauge@0>',
+        'invoke<fn0|1>',
+        if (!optimized) ...['Gauge.add<Gauge@0>', 'Gauge.subtract<Gauge@0>'],
+      ],
+    ),
+  ]) {
+    await _compileCaller(
+      host,
+      sdk,
+      options,
+      File('$source/$name.dart'),
+      name: 'exercise',
+      bodies: ['exercise'],
+      importedBodies: {
+        for (final body in bodies) (library: '${full.uri}', name: body),
+      },
+      caller: '$source/caller.c',
+      output: '$output/$name',
+    );
+  }
+}
+
+Future<void> _strictExecutable(
+  File input,
+  SdkSources sdk,
+  CompileOptions options,
+  String output,
+) async {
+  final program = await buildExecutable(
+    input.path,
+    sdk,
+    options,
+    requireSsa: true,
+    contract: SsaExecutableContract(
+      requiredBodies: {(library: '${input.uri}', name: 'main')},
+    ),
+  );
+  writeProgram(program.bytes, output);
 }
 
 /// Checks the real collector and idle loop using a test clock in dart:async.

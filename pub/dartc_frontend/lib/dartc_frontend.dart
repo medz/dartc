@@ -1,6 +1,7 @@
 import 'package:analyzer/dart/ast/ast.dart'
     hide Declaration, NullLiteral, StringLiteral, FunctionReference;
 import 'package:analyzer/dart/ast/ast.dart' as ast show NullLiteral;
+import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:dartc_ir/mir.dart';
@@ -10,6 +11,9 @@ part 'src/builder.dart';
 part 'src/bindings.dart';
 part 'src/objects.dart';
 part 'src/invocations.dart';
+part 'src/closures.dart';
+part 'src/function_calls.dart';
+part 'src/catches.dart';
 
 /// The compiled Dart bodies and the facts discovered while building them.
 typedef LibraryMir = ({
@@ -60,8 +64,14 @@ LibraryMir buildLibraryMir(
     if (e is! TopLevelFunctionElement || !_signature(e, executable)) continue;
     final types = e.formalParameters.map((p) => _valueType(p.type)!).toList();
     // Object parameters acquire their representation at ordinary call sites.
-    if (!types.any(_specialized)) request(e, types);
+    if (!types.any(_specialized) &&
+        _valueType(e.returnType) != _Value.function) {
+      request(e, types);
+    }
   }
+  final entryId = entry != null && _commandSignature(entry)
+      ? declarationOf(entry)
+      : null;
   Declaration? command;
   while (pending.isNotEmpty) {
     final id = pending.keys.first;
@@ -69,16 +79,8 @@ LibraryMir buildLibraryMir(
     final body = sources.build(element, executable, id, types, request);
     if (body == null) continue;
     functions.add(body);
-    if (element == entry && _commandSignature(entry!)) command = id;
-    if (element.enclosingElement is LibraryElement &&
-        _int(element.returnType) &&
-        !element.library.isInSdk &&
-        element.formalParameters.every((p) => _int(p.type)) &&
-        body.blocks.every(
-          (b) => b.definitions.every((d) => isNonthrowingScalarOp(d.$2)),
-        )) {
-      integerAbi.add(id);
-    }
+    if (id == entryId) command = id;
+    if (_hasIntegerAbi(element, body)) integerAbi.add(id);
     final lists = {
       for (final (i, t) in types.indexed)
         if (t == _Value.stringList) i,
@@ -96,8 +98,27 @@ LibraryMir buildLibraryMir(
   );
 }
 
+/// A scalar bridge entry uses exactly the positional integer ABI of its declaration.
+bool _hasIntegerAbi(ExecutableElement e, MirFunction body) =>
+    e.enclosingElement is LibraryElement &&
+    !e.library.isInSdk &&
+    _int(e.returnType) &&
+    body.parameters.length == e.formalParameters.length &&
+    e.formalParameters.every((p) => p.isRequiredPositional && _int(p.type)) &&
+    body.blocks.every(
+      (b) => b.definitions.every((d) => isNonthrowingScalarOp(d.$2)),
+    );
+
 /// The declaration that MIR calls [element] by.
 Declaration declarationOf(ExecutableElement element) {
+  if (element is LocalFunctionElement) {
+    final owner = _localOwner(element);
+    final parent = declarationOf(owner);
+    return (
+      library: parent.library,
+      name: '${parent.name}.closure@${element.firstFragment.offset}',
+    );
+  }
   final member = switch (element) {
     GetterElement() => 'get:${element.displayName}',
     SetterElement() => 'set:${element.displayName}',
@@ -116,6 +137,7 @@ bool _specialized(_Value? type) => switch (type) {
   _Value.object ||
   _Value.instance ||
   _Value.invocation ||
+  _Value.function ||
   _Value.dynamicValue => true,
   _ => false,
 };
@@ -126,11 +148,12 @@ bool _hasReceiver(ExecutableElement e) =>
 
 Declaration _instance(ExecutableElement e, List<_Kind> types) {
   final id = declarationOf(e);
-  final offset = _hasReceiver(e) ? 1 : 0;
+  final offset = _hasReceiver(e) || e is LocalFunctionElement ? 1 : 0;
   final representations = [
     if (offset != 0) types.first.key,
     for (final (i, p) in e.formalParameters.indexed)
       if (_specialized(_valueType(p.type))) types[i + offset].key,
+    if (types.lastOrNull case final _CatchMode mode) mode.key,
   ];
   return representations.isEmpty
       ? id
@@ -142,6 +165,7 @@ final class _FunctionSources(
   final Iterable<CompilationUnit> Function(LibraryElement)? _sdkUnits,
 ) {
   late final objects = _Objects(units);
+  late final closures = _Closures(this);
   late final userFunctions = _functions(units).toList();
   final guarded = <Declaration>{};
   late final initializers = {
@@ -171,7 +195,7 @@ final class _FunctionSources(
     List<_Kind> types,
     _Request request,
   ) {
-    final builder = _Builder(element, executable, request, objects);
+    final builder = _Builder(element, executable, request, this);
     if (element
         case PropertyAccessorElement(
           isOriginVariable: true,
@@ -192,14 +216,12 @@ final class _FunctionSources(
         _nodes[n.declaredFragment!.element] = n;
       }
     }
+    MirFunction function;
     try {
-      final MirFunction function;
       if (element is ConstructorElement) {
         function = builder.constructor(id, types, element);
       } else {
-        final body = element.enclosingElement is InterfaceElement
-            ? objects.methods[element]?.body
-            : _nodes[element]?.functionExpression.body;
+        final body = bodyOf(element);
         if (body == null ||
             !_signature(element, executable) ||
             body.isAsynchronous ||
@@ -208,12 +230,20 @@ final class _FunctionSources(
         }
         function = builder.build(body, id, types);
       }
-      if (builder.guarded) guarded.add(id);
-      return function;
+    } on _Abrupt {
+      function = builder._finish(id);
     } on _OutsideSlice {
       return null;
     }
+    if (builder.guarded) guarded.add(id);
+    return function;
   }
+
+  FunctionBody? bodyOf(ExecutableElement e) => switch (e) {
+    LocalFunctionElement() => closures.literals[e]?.body,
+    _ when e.enclosingElement is InterfaceElement => objects.methods[e]?.body,
+    _ => _nodes[e]?.functionExpression.body,
+  };
 
   static Iterable<FunctionDeclaration> _functions(
     Iterable<CompilationUnit> units,
@@ -241,7 +271,9 @@ enum _Value() implements _Kind {
   instance,
   invocation,
   dynamicValue,
-  symbol;
+  symbol,
+  function,
+  context;
 
   @override
   String get key => name;
@@ -280,6 +312,15 @@ _Value? _valueType(DartType? type) {
     }
   }
   if (type.nullabilitySuffix != .none) return null;
+  if (type.isDartCoreFunction ||
+      type is FunctionType &&
+          type.typeParameters.isEmpty &&
+          (_int(type.returnType) ||
+              type.returnType is InterfaceType &&
+                  _valueType(type.returnType) == _Value.instance) &&
+          type.formalParameters.every((p) => _int(p.type))) {
+    return .function;
+  }
   if (type.isDartCoreString) return .string;
   if (type.isDartCoreInt) return .integer;
   if (type.isDartCoreDouble) return .floating;
@@ -303,7 +344,8 @@ _Value? _valueType(DartType? type) {
   return null;
 }
 
-bool _int(DartType? type) => _valueType(type) == .integer;
+bool _int(DartType? type) =>
+    type != null && type.isDartCoreInt && type.nullabilitySuffix == .none;
 
 CallSignature _callSignature(ExecutableElement element) {
   final returnsDouble = element.returnType.isDartCoreDouble;
@@ -352,10 +394,11 @@ bool _signature(ExecutableElement element, bool executable) =>
           _Value.boolean,
         }.contains(_resultKind(element)) ||
         _recordWidth(element.returnType) > 0 ||
+        _valueType(element.returnType) == _Value.function ||
         element.returnType is VoidType) &&
     element.formalParameters.every(
       (p) =>
-          p.isRequiredPositional &&
+          (p.isRequiredPositional || _int(p.type)) &&
           (switch (_valueType(p.type)) {
             .integer ||
             .floating ||
@@ -364,6 +407,7 @@ bool _signature(ExecutableElement element, bool executable) =>
             .instance ||
             .invocation ||
             .dynamicValue => true,
+            .function => true,
             null => false,
             _ => executable,
           }),

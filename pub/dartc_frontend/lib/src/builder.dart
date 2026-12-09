@@ -12,8 +12,14 @@ final class _Builder(
   final ExecutableElement element,
   final bool executable,
   final _Request request,
-  final _Objects objects,
+  final _FunctionSources sources,
 ) {
+  _Objects get objects => sources.objects;
+  final _cells = <Element, (ValueId, int)>{};
+  ValueId? _context, _exceptionOut;
+  int _inherited = 0;
+  final _handlers = <_ExceptionKind, _Handler>{};
+
   bool get _void =>
       element is ConstructorElement || element.returnType is VoidType;
   final _locals = <Element, ValueId>{};
@@ -60,8 +66,10 @@ final class _Builder(
 
   void _parameters(List<_Kind> types) {
     _current = _block(types.length);
-    final offset = _hasReceiver(element) ? 1 : 0;
-    if (offset != 0) {
+    final offset = _hasReceiver(element) || element is LocalFunctionElement
+        ? 1
+        : 0;
+    if (_hasReceiver(element)) {
       _receiverKind = types.first as _Instances;
       _this = _current.parameters.first;
     }
@@ -69,6 +77,11 @@ final class _Builder(
       _locals[p] = _current.parameters[i + offset];
       _kinds[p] = types[i + offset];
     }
+    if (types.lastOrNull case final _CatchMode mode) {
+      _inherited = mode.bits;
+      _exceptionOut = _current.parameters.last;
+    }
+    _contexts();
   }
 
   MirFunction _finish(Declaration declaration) => MirFunction(declaration, [
@@ -77,7 +90,13 @@ final class _Builder(
   ], signature: _callSignature(element));
 
   void _return(Expression expression) {
-    if (_kind(expression) != _resultKind(element)) {
+    final kind = _kind(expression);
+    if (_resultKind(element) == _Value.function) {
+      if (kind is! _Functions ||
+          kind.targets.singleOrNull != closures.factory(element)) {
+        throw const _OutsideSlice();
+      }
+    } else if (expression is! ThrowExpression && kind != _resultKind(element)) {
       throw const _OutsideSlice();
     }
     final value = _expression(expression);
@@ -88,13 +107,17 @@ final class _Builder(
 
   /// Whether every path through [statement] returned.
   bool _statement(Statement statement) {
+    try {
+      return _statementBody(statement);
+    } on _Abrupt {
+      return true;
+    }
+  }
+
+  bool _statementBody(Statement statement) {
     switch (statement) {
-      case TryStatement(:final body, finallyBlock: null, :final catchClauses)
-          when catchClauses.isNotEmpty:
-        // Keep this candidate only when its entire call graph proves that
-        // execution cannot reach a handler. A finally body always runs.
-        guarded = true;
-        return _statement(body);
+      case TryStatement():
+        return _tryBody(statement);
       case Block(:final statements):
         return statements.any(_statement);
       case VariableDeclarationStatement(:final variables)
@@ -107,7 +130,11 @@ final class _Builder(
           if (kind == null || !_assignable(element.type, kind)) {
             throw const _OutsideSlice();
           }
-          _locals[element] = _expression(init);
+          final value = _expression(init);
+          if (_cells[element] case final cell?) {
+            _define(WriteCell(cell.$1, cell.$2, value));
+          }
+          _locals[element] = value;
           _kinds[element] = kind;
         }
         return false;
@@ -168,19 +195,47 @@ final class _Builder(
     SimpleIdentifier(:final element) when _kinds.containsKey(element) =>
       _kinds[element],
     ParenthesizedExpression(:final expression) => _kind(expression),
-    ThisExpression() || SuperExpression() => _receiverKind,
+    ThisExpression() ||
+    SuperExpression() when _hasReceiver(element) => _receiverKind,
     InstanceCreationExpression() => _instanceKind(node),
+    FunctionExpressionInvocation(:final function) => switch (_kind(function)) {
+      final _Functions f => _invokedKind(f),
+      _ => _valueType(node.staticType),
+    },
+    MethodInvocation(
+      target: final target?,
+      methodName: SimpleIdentifier(name: 'call'),
+    )
+        when _valueType(node.staticType) == _Value.instance =>
+      switch (_kind(target)) {
+        final _Functions f => _invokedKind(f),
+        _ => null,
+      },
     ConditionalExpression(:final thenExpression, :final elseExpression) =>
       _joinKinds(_kind(thenExpression), _kind(elseExpression)),
     _ => switch (_valueType(node.staticType)) {
       _Value.dynamicValue => _dynamicKind(node),
+      _Value.function => _functionKind(node),
       final value => value,
     },
   };
 
   bool _assignable(DartType type, _Kind actual) {
     final formal = _valueType(type);
-    if (formal == actual) return true;
+    if (actual is _Functions) {
+      if (type is DynamicType ||
+          type.isDartCoreFunction ||
+          type.isDartCoreObject) {
+        return true;
+      }
+      return type is FunctionType &&
+          actual.targets.every(
+            (t) => element.library.typeSystem.isSubtypeOf(t.element.type, type),
+          );
+    }
+    if (formal == actual) {
+      return formal != _Value.function && formal != _Value.instance;
+    }
     if (formal == _Value.dynamicValue) {
       return actual is _Instances ||
           actual is _Invocation ||
@@ -284,6 +339,8 @@ final class _Builder(
     PropertyAccess(target: final target?, :final propertyName)
         when _listLength(target, propertyName) =>
       _define(ListLength(_expression(target))),
+    SimpleIdentifier(:final element) when _cells.containsKey(element) =>
+      _define(ReadCell(_cells[element]!.$1, _cells[element]!.$2)),
     SimpleIdentifier(:final element) when _locals.containsKey(element) =>
       _locals[element]!,
     SimpleIdentifier(element: final GetterElement get) ||
@@ -313,7 +370,9 @@ final class _Builder(
             node.element?.library.isDartCore == true =>
       _binary(node),
     ConditionalExpression()
-        when _int(node.staticType) || _kind(node) is _Instances =>
+        when _int(node.staticType) ||
+            _kind(node) is _Instances ||
+            _kind(node) is _Functions =>
       _conditional(node),
     MethodInvocation(
       :final realTarget,
@@ -324,25 +383,7 @@ final class _Builder(
     )
         when _directReceiver(realTarget) =>
       _call(target, node.argumentList),
-    SimpleIdentifier(element: final TopLevelFunctionElement target)
-        when _signature(target, executable) &&
-            (_valueType(node.staticType) == .recordCallback ||
-                executable && _valueType(node.staticType) == .callback) =>
-      _define(
-        FunctionReference(
-          request(target, [_valueType(target.formalParameters.single.type)!]),
-        ),
-      ),
-    FunctionExpressionInvocation(:final function, :final argumentList)
-        when _kind(function) == _Value.recordCallback ||
-            executable && _kind(function) == _Value.callback =>
-      _define(
-        Invoke(
-          _expression(function),
-          argumentList.arguments.map((e) => _expression(e as Expression)),
-        ),
-      ),
-    _ => _objectExpression(node),
+    _ => _callExpression(node),
   };
 
   // A deferred prefix needs a load check before argument evaluation.
@@ -417,8 +458,8 @@ final class _Builder(
 
   ValueId _conditional(ConditionalExpression node) => _choose(
     _condition(node.condition),
-    () => _expression(node.thenExpression),
-    () => _expression(node.elseExpression),
+    () => _joined(node.thenExpression, _kind(node)),
+    () => _joined(node.elseExpression, _kind(node)),
   );
 
   ValueId _choose(
@@ -429,9 +470,23 @@ final class _Builder(
     final yes = _block(), no = _block();
     _current.end = Branch(test, Edge(yes.id), Edge(no.id));
     _current = yes;
-    final a = whenTrue(), yesExit = _current;
+    ValueId? arm(ValueId Function() emit) {
+      try {
+        return emit();
+      } on _Abrupt {
+        return null;
+      }
+    }
+
+    final a = arm(whenTrue), yesExit = _current;
     _current = no;
-    final b = whenFalse(), join = _block(1);
+    final b = arm(whenFalse);
+    if (a == null) return b ?? (throw const _Abrupt());
+    if (b == null) {
+      _current = yesExit;
+      return a;
+    }
+    final join = _block(1);
     yesExit.end = Jump(Edge(join.id, [a]));
     _current.end = Jump(Edge(join.id, [b]));
     _current = join;
@@ -485,53 +540,4 @@ final class _Builder(
     _staticCall(setter, [kind], [val]);
     return val;
   }
-
-  ValueId _call(TopLevelFunctionElement target, ArgumentList list) {
-    if (target.name == 'identical' && target.library.isDartCore) {
-      final a = list.arguments[0].argumentExpression,
-          b = list.arguments[1].argumentExpression;
-      final left = _kind(a), right = _kind(b);
-      if (left is _Instances && right is _Instances ||
-          left == right &&
-              const {
-                _Value.integer,
-                _Value.boolean,
-                _Value.symbol,
-              }.contains(left)) {
-        return _define(WordEquals(_expression(a), _expression(b)));
-      }
-      throw const _OutsideSlice();
-    }
-    if (target.name == 'sqrt' && target.library.uri.toString() == 'dart:math') {
-      final arg = list.arguments.single as Expression;
-      final value = _expression(arg);
-      return _define(
-        DoubleSqrt(switch (_kind(arg)) {
-          _Value.floating => value,
-          _Value.integer => _define(IntToDouble(value)),
-          _ => throw const _OutsideSlice(),
-        }),
-      );
-    }
-    if (!_signature(target, executable)) throw const _OutsideSlice();
-    final arguments = <ValueId>[], types = <_Kind>[];
-    for (final (i, argument) in list.arguments.indexed) {
-      if (argument is! Expression) throw const _OutsideSlice();
-      types.add(_argumentKind(target.formalParameters[i], argument));
-      arguments.add(_expression(argument));
-    }
-    return _staticCall(target, types, arguments);
-  }
-
-  ValueId _staticCall(
-    ExecutableElement target,
-    List<_Kind> types,
-    List<ValueId> arguments,
-  ) => _define(
-    StaticCall(
-      request(target, types),
-      arguments,
-      signature: _callSignature(target),
-    ),
-  );
 }

@@ -103,6 +103,10 @@ jobs:
                 "test/driver/math_sqrt_test.dart": [
                   "C calls sqrt with runtime doubles and mixed scalar arguments"
                 ],
+                "test/driver/closure_calls_test.dart": [
+                  "closures retain captures, bind arguments and propagate exceptions",
+                  "C calls immediate, escaping and runtime-selected functions"
+                ],
                 "test/driver/object_calls_test.dart": [
                   "SSA preserves object identity, virtual calls and missing invocations",
                   "C calls known and runtime-selected Dart receivers"

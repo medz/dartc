@@ -91,6 +91,14 @@ final class _Lowering(
       classTag,
       fields,
     ),
+    NewCells(:final count) => StackSpace(8 * (count == 0 ? 1 : count)),
+    ReadCell(:final area, :final slot) => LoadWord(area, .word, 8 * slot),
+    WriteCell(:final area, :final slot, :final value) => StoreWord(
+      area,
+      value,
+      .word,
+      8 * slot,
+    ),
     ClassTag(:final receiver) => LoadWord(receiver, .word),
     ReadField(:final receiver, :final field) => LoadWord(
       receiver,

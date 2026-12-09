@@ -1,6 +1,7 @@
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 
+part 'src/cells.dart';
 part 'src/leaf_calls.dart';
 
 extension MirOptimization on MirFunction {
@@ -37,7 +38,7 @@ extension MirOptimization on MirFunction {
 
   /// Folds local projections and bypasses empty arms of conditionals.
   MirFunction optimize() {
-    final projected = _foldRecordProjections(this);
+    final projected = _foldLocalValues(this);
     final forwards = {
       for (final block in projected.blocks)
         if (block.parameters.isEmpty && block.definitions.isEmpty)
@@ -67,12 +68,15 @@ extension MirOptimization on MirFunction {
   }
 }
 
-MirFunction _foldRecordProjections(MirFunction body) {
+MirFunction _foldLocalValues(MirFunction body) {
+  final cells = <ValueId, BlockId>{};
   final records = <ValueId, List<ValueId>>{};
   final aliases = <ValueId, ValueId>{};
   for (final block in body.blocks) {
     for (final (id, op) in block.definitions) {
       switch (op) {
+        case NewCells():
+          cells[id] = block.id;
         case ConstructRecord(:final fields):
           records[id] = fields;
         case ProjectRecord(:final record, :final index):
@@ -85,7 +89,7 @@ MirFunction _foldRecordProjections(MirFunction body) {
       }
     }
   }
-  if (records.isEmpty) return body;
+  if (records.isEmpty) return cells.isEmpty ? body : _promoteCells(body, cells);
   final retained = {
     ...body.borrowedArguments,
     if (body.signature.recordResult != 0)
@@ -93,7 +97,7 @@ MirFunction _foldRecordProjections(MirFunction body) {
         if (block.end case Return(:final value)) value,
   };
   ValueId use(ValueId id) => aliases[id] ?? id;
-  return body.withBlocks([
+  final projected = body.withBlocks([
     for (final block in body.blocks)
       BasicBlock(block.id, block.parameters, [
         for (final (id, op) in block.definitions)
@@ -102,6 +106,7 @@ MirFunction _foldRecordProjections(MirFunction body) {
             (id, mapMirInputs(op, use)),
       ], mapTransfer(block.end, use, (id) => id)),
   ]);
+  return cells.isEmpty ? projected : _promoteCells(projected, cells);
 }
 
 Iterable<BasicBlock<MirOp>> _reachable(Iterable<BasicBlock<MirOp>> blocks) {

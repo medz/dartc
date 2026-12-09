@@ -57,6 +57,18 @@ extension on _Builder {
   }
 
   _Kind? _dynamicKind(Expression node) {
+    if (node is MethodInvocation && _isApply(node)) {
+      final fn = node.argumentList.arguments.firstOrNull?.argumentExpression;
+      if (fn != null) {
+        if (_kind(fn) case final _Functions f) return _invokedKind(f);
+      }
+    }
+    if (node case MethodInvocation(
+      target: final target?,
+      methodName: SimpleIdentifier(name: 'call'),
+    )) {
+      if (_kind(target) case final _Functions f) return _invokedKind(f);
+    }
     if (node is IndexExpression) {
       final view = _view(node.target);
       if (view == null) return null;

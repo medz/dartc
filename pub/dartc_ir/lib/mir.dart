@@ -45,6 +45,14 @@ final class WordEquals(final ValueId left, final ValueId right) extends MirOp;
 /// A fresh ordinary instance whose references are borrowed within this call.
 final class NewInstance(final int? classTag, final int fields) extends MirOp;
 
+/// Scalar cells owned by this activation. The address may be lent to a callee.
+final class NewCells(final int count) extends MirOp;
+
+final class ReadCell(final ValueId area, final int slot) extends MirOp;
+
+final class WriteCell(final ValueId area, final int slot, final ValueId value)
+    extends MirOp;
+
 final class ClassTag(final ValueId receiver) extends MirOp;
 
 final class ReadField(final ValueId receiver, final int field) extends MirOp;
@@ -134,6 +142,9 @@ bool isNonthrowingScalarOp(MirOp op) => switch (op) {
   WordEquals() ||
   IntLess() ||
   NewInstance() ||
+  NewCells() ||
+  ReadCell() ||
+  WriteCell() ||
   ClassTag() ||
   ReadField() ||
   WriteField() ||
@@ -152,9 +163,12 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
   StringLiteral() ||
   FunctionReference() ||
   NewInstance() ||
+  NewCells() ||
   ReadBinding() => const [],
   ClassTag(:final receiver) || ReadField(:final receiver) => [receiver],
   WriteField(:final receiver, :final value) => [receiver, value],
+  ReadCell(:final area) => [area],
+  WriteCell(:final area, :final value) => [area, value],
   WriteBinding(:final value) ||
   IntToString(:final value) ||
   IntToDouble(:final value) ||
@@ -179,7 +193,14 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
   StringLiteral() ||
   FunctionReference() ||
   NewInstance() ||
+  NewCells() ||
   ReadBinding() => op,
+  ReadCell(:final area, :final slot) => ReadCell(value(area), slot),
+  WriteCell(:final area, :final slot, value: final id) => WriteCell(
+    value(area),
+    slot,
+    value(id),
+  ),
   ClassTag(:final receiver) => ClassTag(value(receiver)),
   ReadField(:final receiver, :final field) => ReadField(value(receiver), field),
   WriteField(:final receiver, :final field, value: final id) => WriteField(

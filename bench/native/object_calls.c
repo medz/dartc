@@ -21,12 +21,19 @@ static uint64_t sum_calls(int count) {
 int main(int argc, char **argv) {
   if (argc != 3) return 1;
   uint64_t seed = strtoull(argv[1], NULL, 10), expected = 0;
-  int variable = atoi(argv[2]);
+  int workload = atoi(argv[2]);
   for (int i = 0; i < inputs; ++i) {
     seed = seed * UINT64_C(6364136223846793005) + 1;
     values[i] = (int64_t)((seed >> 32) % 65536) - 32768;
-    choices[i] = (seed >> 63) ? 1 : -1;
-    expected += (uint64_t)(values[i] * 2 + (!variable || choices[i] > 0 ? 10 : 0));
+    choices[i] = workload < 2 ? ((seed >> 63) ? 1 : -1)
+                              : (int64_t)((seed >> 16) & 255) - 128;
+    switch (workload) {
+      case 0: expected += (uint64_t)(values[i] * 2 + 10); break;
+      case 1: expected += (uint64_t)(values[i] * 2 + (choices[i] > 0 ? 10 : 0)); break;
+      case 2: expected += (uint64_t)(values[i] + choices[i]); break;
+      case 3: expected += (uint64_t)(values[i] + (choices[i] > 0 ? choices[i] : -choices[i]) * 2); break;
+      default: return 1;
+    }
   }
   if (sum_calls(calls / 16) != expected * (calls / 16 / inputs)) return 2;
   uint64_t start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
