@@ -33,6 +33,7 @@ jobs:
           printf 'Base %s\nExpected head %s\nChecked out %s\n' "$BASE_SHA" "$HEAD_SHA" "$actual"
           test "$actual" = "$HEAD_SHA"
           git diff --check "$BASE_SHA...$actual"
+          git diff --stat "$BASE_SHA...$actual" -- src/
 
       - name: Set up Dart
         uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1
@@ -55,3 +56,77 @@ jobs:
             [.[] | select(.type == "testDone" and .hidden == false)] as $cases
             | ($cases | length >= 5) and all($cases[]; .result == "success" and .skipped == false)
           ' "$report"
+
+  native-smoke:
+    name: Native smoke (${{ matrix.host }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - host: macOS ARM64
+            runner: macos-15
+            machine: Darwin arm64
+            cases: >-
+              {
+                "test/driver/integer_calls_test.dart": [
+                  "C calls integer_steps from object, SSA=true, optimized=false",
+                  "C calls integer_steps from object, SSA=true, optimized=true"
+                ],
+                "test/driver/linked_step_test.dart": [
+                  "dartc links and runs step with MIR optimization false",
+                  "dartc links and runs step with MIR optimization true",
+                  "dartc links and runs a mixed executable with MIR optimization false",
+                  "dartc links and runs a mixed executable with MIR optimization true"
+                ]
+              }
+          - host: Linux x64
+            runner: ubuntu-24.04
+            machine: Linux x86_64
+            cases: >-
+              {
+                "test/driver/native_linux_smoke_test.dart": [
+                  "the default Linux x64 executable links and runs"
+                ]
+              }
+    steps:
+      - name: Check out the proposed commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Verify the PR head and runner
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          NATIVE_MACHINE: ${{ matrix.machine }}
+        run: |
+          uname -srm
+          test "$(uname -sm)" = "$NATIVE_MACHINE"
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+
+      - name: Set up Dart
+        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1
+        with:
+          sdk: '3.14.0'
+
+      - name: Prepare the analyzer
+        run: |
+          dart --version
+          dart pub get
+          dart run patchwork apply analyzer
+
+      - name: Link and run the native smoke cases
+        shell: bash
+        env:
+          NATIVE_CASES: ${{ matrix.cases }}
+        run: |
+          selected=$(jq -er 'to_entries[] | .key as $path | .value[] | "\($path)?full-name=\(. | @uri)"' <<< "$NATIVE_CASES")
+          selectors=()
+          while IFS= read -r selector; do
+            selectors+=("$selector")
+          done <<< "$selected"
+          report="$RUNNER_TEMP/native-smoke.jsonl"
+          dart test "${selectors[@]}" --concurrency=2 --reporter expanded --file-reporter "json:$report"
+          jq -ers --argjson expected "$NATIVE_CASES" -f tool/check_native_smoke.jq "$report"

@@ -39,14 +39,16 @@ Future<void> main(List<String> arguments) async {
   final simplifies = mode == 'on';
   final bytes = object
       ? plan.writeObject(await plan.compile(simplifies: simplifies))
-      : await plan.command(
+      : switch (await plan.command(
           identifier: identifier,
           namesFunctions: false,
           simplifies: simplifies,
-        );
+        )) {
+          SsaCommandImage(:final bytes) => bytes,
+          SsaCommandFallback(:final reason) => throw StateError(reason),
+        };
   clock.stop();
   final endPeak = ProcessInfo.maxRss, endRss = ProcessInfo.currentRss;
-  if (bytes == null) throw StateError('pub/ could not compile $input.');
   stdout.writeln(
     jsonEncode({
       'micros': clock.elapsedTicks * 1e6 / clock.frequency,

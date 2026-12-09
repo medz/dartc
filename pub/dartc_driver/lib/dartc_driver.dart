@@ -2,7 +2,8 @@ import 'dart:io' show Platform;
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:analyzer/dart/ast/ast.dart' show CompilationUnit;
+import 'package:analyzer/dart/ast/ast.dart'
+    show CompilationUnit, FunctionDeclaration;
 import 'package:analyzer/dart/element/element.dart'
     show LibraryElement, TopLevelFunctionElement;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
@@ -51,11 +52,21 @@ typedef CompiledFunctions = ({
   Set<Declaration> pure,
 });
 
+/// The result of trying to build an executable entirely with SSA.
+sealed class SsaCommandResult();
+
+final class SsaCommandImage(final Uint8List bytes) extends SsaCommandResult;
+
+final class SsaCommandFallback(
+  final String reason, [
+  final ({String path, int line, int column})? position,
+]) extends SsaCommandResult;
+
 /// The closed groups of native functions the front-end isolate can build from
 /// the resolved libraries. Mixed callers can enter through the integer ABI.
 final class ObjectPlan(
-  Iterable<CompilationUnit> units, {
-  TopLevelFunctionElement? entry,
+  final Iterable<CompilationUnit> units, {
+  final TopLevelFunctionElement? entry,
   Iterable<CompilationUnit> Function(LibraryElement)? sdkUnits,
   final Never Function(BindingInitializer, String)? refuseInitializer,
 }) {
@@ -147,19 +158,34 @@ final class ObjectPlan(
     return bridge;
   }
 
-  /// An executable whose reachable Dart bodies can all be compiled here.
-  Future<Uint8List?> command({
+  /// An executable whose reachable bodies can all be compiled here, or why it
+  /// needs the existing compiler.
+  Future<SsaCommandResult> command({
     required String identifier,
     required bool namesFunctions,
     required bool simplifies,
     int? workers,
+    SsaCodeContract? contract,
   }) async {
     final command = _command;
-    if (command == null) return null;
+    if (command == null) {
+      final element = entry;
+      return _fallback(
+        'the entry point falls outside the SSA executable subset',
+        element == null ? null : declarationOf(element),
+      );
+    }
     final (:root, :needsCount) = command;
     final selected = _select([root]);
-    if (!_closed(selected, [root], services: libraryServices)) return null;
     final reached = _references(selected, [root]);
+    final missing = reached
+        .where(
+          (id) => !selected.containsKey(id) && !libraryServices.contains(id),
+        )
+        .firstOrNull;
+    if (missing != null) {
+      return _fallback('SSA cannot emit ${missing.name}', missing);
+    }
     final lineBytes = simplifies && reached.contains(consoleLine)
         ? maxUtf8Argument(
             reached.map((d) => selected[d]).nonNulls,
@@ -175,18 +201,43 @@ final class ObjectPlan(
       constantResults: simplifies ? constantServiceResults(reached) : const {},
       simplifies: simplifies,
       workers: workers,
+      onBatch: contract?.onBatch,
     );
-    return linkCommand(
-      functions,
-      root,
-      (declaration) => symbols[declaration] ?? serviceSymbol(declaration),
-      needsCount: needsCount,
-      lineBytes: lineBytes,
-      identifier: identifier,
-      namesFunctions: namesFunctions,
-      literals: _literals,
-      bindingBytes: bindings.length * 8,
+    contract?.checkBodies(this, functions);
+    return SsaCommandImage(
+      linkCommand(
+        functions,
+        root,
+        (declaration) => symbols[declaration] ?? serviceSymbol(declaration),
+        needsCount: needsCount,
+        lineBytes: lineBytes,
+        identifier: identifier,
+        namesFunctions: namesFunctions,
+        literals: _literals,
+        bindingBytes: bindings.length * 8,
+      ),
     );
+  }
+
+  SsaCommandFallback _fallback(String reason, Declaration? declaration) {
+    if (declaration == null) return SsaCommandFallback(reason);
+    final name = declaration.name.split('<').first;
+    for (final unit in units) {
+      for (final node in unit.declarations.whereType<FunctionDeclaration>()) {
+        final fragment = node.declaredFragment!;
+        final source = declarationOf(fragment.element);
+        if (source.library != declaration.library || source.name != name) {
+          continue;
+        }
+        final at = unit.lineInfo.getLocation(node.name.offset);
+        return SsaCommandFallback(reason, (
+          path: fragment.libraryFragment.source.fullName,
+          line: at.lineNumber,
+          column: at.columnNumber,
+        ));
+      }
+    }
+    return SsaCommandFallback('$reason in ${declaration.library}');
   }
 
   /// Builds stateless integer callees named by an independently owned caller.
@@ -358,12 +409,8 @@ final class ObjectPlan(
 
 bool _closed(
   Map<Declaration, MirFunction> bodies,
-  Iterable<Declaration> roots, {
-  Set<Declaration> services = const {},
-}) => _references(
-  bodies,
-  roots,
-).every((d) => bodies.containsKey(d) || services.contains(d));
+  Iterable<Declaration> roots,
+) => _references(bodies, roots).every(bodies.containsKey);
 
 /// The MIR and symbol bindings needed by one target worker.
 final class _Batch(
@@ -393,8 +440,8 @@ final class _Batch(
   );
 }
 
-/// What a native object fixture requires this compiler to produce.
-final class SsaObjectContract({
+/// What a native code fixture requires this compiler to produce.
+final class SsaCodeContract({
   required final Set<Declaration> requiredBodies,
   final bool allowsLegacy = false,
   final void Function(String?, List<Fragment>)? onBatch,
@@ -417,3 +464,6 @@ final class SsaObjectContract({
     }
   }
 }
+
+/// Ownership requirements for an object or static library.
+typedef SsaObjectContract = SsaCodeContract;

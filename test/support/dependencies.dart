@@ -1,0 +1,301 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:analyzer/dart/analysis/utilities.dart';
+import 'package:analyzer/dart/ast/ast.dart';
+
+/// Public libraries each compiler package can use. A trailing slash names a
+/// namespace of public libraries. Keep this in step with ARCHITECTURE.md.
+const _imports = <String, Set<String>>{
+  'dartc': {'code_assets/code_assets.dart', 'hooks/hooks.dart'},
+  'dartc_aarch64': {
+    'dartc_ir/lir.dart',
+    'dartc_ir/ssa.dart',
+    'dartc_object/dartc_object.dart',
+  },
+  'dartc_driver': {
+    'analyzer/dart/',
+    'dartc_aarch64/dartc_aarch64.dart',
+    'dartc_ffi/dartc_ffi.dart',
+    'dartc_frontend/dartc_frontend.dart',
+    'dartc_ir/mir.dart',
+    'dartc_ir/ssa.dart',
+    'dartc_linker/dartc_linker.dart',
+    'dartc_lowering/dartc_lowering.dart',
+    'dartc_macos/dartc_macos.dart',
+    'dartc_macos/format.dart',
+    'dartc_object/bytes.dart',
+    'dartc_object/dartc_object.dart',
+    'dartc_object/macho_archive.dart',
+    'dartc_optimize/dartc_optimize.dart',
+    'dartc_runtime/dartc_runtime.dart',
+  },
+  'dartc_ffi': {'analyzer/dart/', 'dartc/compiler_api.dart'},
+  'dartc_frontend': {
+    'analyzer/dart/',
+    'dartc_ffi/dartc_ffi.dart',
+    'dartc_ir/mir.dart',
+    'dartc_ir/ssa.dart',
+  },
+  'dartc_ir': {},
+  'dartc_linker': {'dartc_object/dartc_object.dart'},
+  'dartc_lowering': {
+    'dartc_ir/lir.dart',
+    'dartc_ir/mir.dart',
+    'dartc_ir/ssa.dart',
+    'dartc_runtime/dartc_runtime.dart',
+  },
+  'dartc_macos': {
+    'crypto/crypto.dart',
+    'dartc_aarch64/dartc_aarch64.dart',
+    'dartc_ffi/dartc_ffi.dart',
+    'dartc_ir/lir.dart',
+    'dartc_ir/ssa.dart',
+    'dartc_ir/word_builder.dart',
+    'dartc_linker/dartc_linker.dart',
+    'dartc_object/bytes.dart',
+    'dartc_object/dartc_object.dart',
+    'dartc_object/macho_symbols.dart',
+    'dartc_runtime/dartc_runtime.dart',
+  },
+  'dartc_object': {},
+  'dartc_optimize': {'dartc_ir/mir.dart', 'dartc_ir/ssa.dart'},
+  'dartc_runtime': {
+    'dartc_ir/lir.dart',
+    'dartc_ir/mir.dart',
+    'dartc_ir/ssa.dart',
+    'dartc_ir/word_builder.dart',
+  },
+};
+
+const _irImports = <String, Set<String>>{
+  'ssa.dart': {},
+  'mir.dart': {'ssa.dart'},
+  'lir.dart': {'ssa.dart'},
+  'word_builder.dart': {'lir.dart', 'ssa.dart'},
+};
+
+const _driver = 'dartc_driver/dartc_driver.dart';
+
+const _legacyPackage = 'dartc_compiler';
+const _legacyDependencies = {'analyzer', 'crypto', 'dartc', 'dartc_driver'};
+
+/// Legacy callers still need these bridges during the migration to pub/.
+const _legacyBridges = {
+  'src/lib/driver.dart',
+  'src/lib/image.dart',
+  'src/lib/native.dart',
+  'src/lib/src/driver/compile.dart',
+  'src/lib/src/driver/packaged.dart',
+  'src/lib/src/emit/code.dart',
+  'src/lib/src/image/bytes.dart',
+  'src/lib/src/image/imports.dart',
+  'src/lib/src/image/layout.dart',
+  'src/lib/src/image/macho.dart',
+  'src/lib/src/image/macho_object.dart',
+  'src/lib/src/lower/system_calls.dart',
+  'src/lib/src/translate/function_table.dart',
+  'src/lib/src/translate/program.dart',
+  'src/lib/src/translate/scope.dart',
+  'src/lib/src/translate/translate.dart',
+};
+
+/// Cross-package re-exports still used by legacy callers. Empty sets mark
+/// whole-library exports that predate the check.
+const _exports = <String, Map<String, Set<String>>>{
+  'pub/dartc_driver/lib/dartc_driver.dart': {
+    'dartc_aarch64/dartc_aarch64.dart': {'arm64Stubs', 'arm64StubBytes'},
+    'dartc_ffi/dartc_ffi.dart': {},
+    'dartc_frontend/dartc_frontend.dart': {'declarationOf'},
+    'dartc_ir/ssa.dart': {'Declaration'},
+    'dartc_linker/dartc_linker.dart': {'linkArm64Text'},
+    'dartc_macos/dartc_macos.dart': {'macosRecursiveMutex'},
+    'dartc_macos/format.dart': {},
+    'dartc_object/bytes.dart': {'ByteWriter'},
+    'dartc_object/dartc_object.dart': {'CallSite', 'Fragment', 'TextSection'},
+    'dartc_object/macho_archive.dart': {},
+  },
+  'pub/dartc_macos/lib/format.dart': {
+    'dartc_object/macho_symbols.dart': {
+      'MachoSymbol',
+      'symbolBytes',
+      'encodeSymbols',
+    },
+  },
+};
+
+/// Diagnostics for declarations in production manifests and Dart libraries.
+List<String> dependencyViolations(Iterable<String> paths) {
+  final root = Directory.current.uri;
+  return [
+    ..._manifestViolations(),
+    for (final path in paths)
+      if (_owner(path) case final owner?)
+        ..._directiveViolations(root, path, owner),
+  ];
+}
+
+Iterable<String> _manifestViolations() sync* {
+  final pub = Process.runSync(Platform.resolvedExecutable, [
+    'pub',
+    'deps',
+    '--json',
+  ]);
+  if (pub.exitCode != 0) {
+    yield 'Cannot read workspace dependencies: ${pub.stderr}';
+    return;
+  }
+  final resolution = jsonDecode(pub.stdout as String) as Map<String, Object?>;
+  final packages = (resolution['packages'] as List<Object?>)
+      .cast<Map<String, Object?>>();
+  final graph = <String, Set<String>>{};
+  for (final package in packages) {
+    if (package['kind'] != 'root') continue;
+    final owner = package['name'] as String;
+    if (owner == 'dartc_bench') continue;
+    final imports = _imports[owner];
+    final manifest = switch (owner) {
+      'dartc' => 'pubspec.yaml',
+      _legacyPackage => 'src/pubspec.yaml',
+      _ => 'pub/$owner/pubspec.yaml',
+    };
+    if (imports == null && owner != _legacyPackage) {
+      yield '$manifest: $owner has no compiler dependency policy';
+      continue;
+    }
+    final allowed = owner == _legacyPackage
+        ? _legacyDependencies
+        : {for (final uri in imports!) uri.split('/').first};
+    final declared = graph[owner] = {
+      for (final name in package['directDependencies'] as List<Object?>)
+        name as String,
+    };
+    for (final dependency in declared) {
+      if (!allowed.contains(dependency)) {
+        yield '$manifest: $owner cannot declare $dependency';
+      }
+    }
+  }
+  final remaining = graph.keys.toSet();
+  while (remaining.isNotEmpty) {
+    final leaves = remaining
+        .where((owner) => !graph[owner]!.any(remaining.contains))
+        .toList();
+    if (leaves.isEmpty) {
+      yield 'Workspace dependency cycle among ${remaining.join(', ')}';
+      break;
+    }
+    remaining.removeAll(leaves);
+  }
+}
+
+Iterable<String> _directiveViolations(
+  Uri root,
+  String path,
+  String owner,
+) sync* {
+  final unit = parseString(
+    content: File(path).readAsStringSync(),
+    path: path,
+    throwIfDiagnostics: false,
+  ).unit;
+  for (final directive in unit.directives) {
+    final references = [
+      if (directive is UriBasedDirective) directive.uri,
+      if (directive is PartOfDirective) ?directive.uri,
+      if (directive is NamespaceDirective)
+        for (final configuration in directive.configurations) configuration.uri,
+    ];
+    for (final literal in references) {
+      final text = literal.stringValue;
+      if (text == null) continue;
+      final reason = _boundary(root, path, owner, Uri.parse(text), directive);
+      if (reason == null) continue;
+      final at = unit.lineInfo.getLocation(literal.offset);
+      yield '$path:${at.lineNumber}:${at.columnNumber}: $owner → $text: $reason';
+    }
+  }
+}
+
+String? _owner(String path) => switch (path.split('/')) {
+  ['pub', final package, 'lib', ...] => package,
+  ['src', 'lib', ...] => _legacyPackage,
+  ['lib' || 'bin' || 'hook', ...] => 'dartc',
+  _ => null,
+};
+
+String? _boundary(
+  Uri root,
+  String path,
+  String owner,
+  Uri uri,
+  Directive directive,
+) {
+  if (uri.scheme == 'dart') return null;
+  if (uri.scheme != 'package') {
+    final location = root.resolve(path).resolveUri(uri).toString();
+    final prefix = root.toString();
+    if (!uri.hasScheme && location.startsWith(prefix)) {
+      final target = location.substring(prefix.length);
+      if (_owner(target) == owner) return _withinPackage(owner, path, target);
+    }
+    return 'relative references must stay within their package';
+  }
+  final destination = uri.pathSegments.first;
+  final reference = uri.pathSegments.join('/');
+  if (owner == destination) {
+    return _withinPackage(
+      owner,
+      path,
+      'pub/$owner/lib/${uri.pathSegments.skip(1).join('/')}',
+    );
+  }
+  if (directive is! NamespaceDirective) {
+    return 'parts must stay within their package';
+  }
+  if (owner == _legacyPackage) {
+    return !_legacyDependencies.contains(destination) ||
+            destination == 'dartc_driver' &&
+                !(reference == _driver && _legacyBridges.contains(path))
+        ? 'use the existing legacy driver bridges'
+        : null;
+  }
+  if (directive is ExportDirective) {
+    final names = _exports[path]?[reference];
+    return names != null && _showsOnly(directive, names)
+        ? null
+        : 'outside the existing cross-package re-exports';
+  }
+  // NativeTypes still uses the published target type until dartc_target exists.
+  if (reference == 'dartc/compiler_api.dart' &&
+      !(path == 'pub/dartc_ffi/lib/src/native_types.dart' &&
+          _showsOnly(directive, const {'Target'}))) {
+    return 'only the FFI target bridge may import the published compiler API';
+  }
+  final allowed = _imports[owner] ?? const <String>{};
+  return allowed.any(
+        (entry) => entry.endsWith('/')
+            ? reference.startsWith(entry)
+            : reference == entry,
+      )
+      ? null
+      : 'outside the public dependency paths of this package';
+}
+
+String? _withinPackage(String owner, String path, String target) {
+  if (owner != 'dartc_ir') return null;
+  const prefix = 'pub/dartc_ir/lib/';
+  final imports = _irImports[path.substring(prefix.length)];
+  return imports == null || imports.contains(target.substring(prefix.length))
+      ? null
+      : 'outside the allowed IR phase dependencies';
+}
+
+bool _showsOnly(NamespaceDirective directive, Set<String> names) =>
+    names.isEmpty ||
+    switch (directive.combinators.singleOrNull) {
+      ShowCombinator(:final shownNames) => shownNames.every(
+        (name) => names.contains(name.name),
+      ),
+      _ => false,
+    };

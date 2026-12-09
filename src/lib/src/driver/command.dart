@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:dartc/compiler_api.dart'
     show CompileOptions, LibraryKind, Optimization, hostTarget, writeOutput;
@@ -20,6 +19,8 @@ Usage: dartc <source.dart> -o <output> [options]
   --enable-asserts     check assertions
   --symbols            keep the names of functions for profilers and debuggers
   --experimental-ssa   use SSA for macOS ARM64 executables, objects and static libraries
+  --require-ssa        require a macOS ARM64 executable built entirely with SSA
+  --report-backend     report the actual executable backend after writing it
   --no-simplify-mir    disable optional SSA MIR optimization
   --workers <count>    SSA compiler workers (default: automatic, up to host CPUs)
   -h, --help           show this''';
@@ -34,13 +35,14 @@ Future<int> runCommand(
   required StringSink output,
   required StringSink errors,
   required FutureOr<SdkSources> Function(CompileOptions) sdk,
+  SsaExecutableContract? executableContract,
 }) async {
   if (arguments.contains('-h') || arguments.contains('--help')) {
     output.writeln(_usage);
     return 0;
   }
   try {
-    await _Command(arguments, sdk).run();
+    await _Command(arguments, sdk).run(output, executableContract);
     return 0;
   } on _UsageError catch (error) {
     errors.writeln(error.message);
@@ -65,6 +67,8 @@ final class _Command(
   bool _checksAssertions = false;
   bool _namesFunctions = false;
   bool _experimentalSsa = false;
+  bool _requireSsa = false;
+  bool _reportBackend = false;
   int? _workers;
   final _optimizations = {...Optimization.values};
   final _environment = <String, String>{};
@@ -105,6 +109,10 @@ final class _Command(
           _namesFunctions = true;
         case '--experimental-ssa':
           _experimentalSsa = true;
+        case '--require-ssa':
+          _requireSsa = true;
+        case '--report-backend':
+          _reportBackend = true;
         case '--no-simplify-mir':
           _optimizations.remove(Optimization.simplifyMir);
         case '--workers':
@@ -122,6 +130,11 @@ final class _Command(
       }
     }
     if (sources.length != 1 || output == null) throw _UsageError(_usage);
+    if (_kind != null && (_requireSsa || _reportBackend)) {
+      throw _UsageError(
+        '--require-ssa and --report-backend are for executables.',
+      );
+    }
     if (_header != null && _kind == null) {
       throw _UsageError('Only libraries have headers.');
     }
@@ -156,7 +169,7 @@ final class _Command(
     _environment[name] = declaration.substring(at + 1);
   }
 
-  Future<void> run() async {
+  Future<void> run(StringSink output, SsaExecutableContract? contract) async {
     final target =
         _target ??
         (throw _UsageError('Tell a --target; this machine is none.'));
@@ -170,23 +183,33 @@ final class _Command(
       optimizations: _optimizations,
     );
     final sdk = await _sdk(options);
-    final Uint8List bytes;
     final kind = _kind, header = _header;
     if (kind == null) {
-      bytes = await buildProgram(_source, sdk, options);
-    } else {
-      final library = await buildLibrary(
+      final build = await buildExecutable(
         _source,
-        kind,
         sdk,
-        name: _output,
-        installName: _installName,
-        options: options,
+        options,
+        requireSsa: _requireSsa,
+        contract: contract,
       );
-      bytes = library.bytes;
-      if (header != null) File(header).writeAsStringSync(library.header);
+      writeOutput(build.bytes, _output, isExecutable: true);
+      if (_reportBackend) {
+        output.writeln(
+          'backend=${build.backend.name} target=${target.label.replaceAll('_', '-')}',
+        );
+        if (build.fallback case final reason?) output.writeln(reason);
+      }
+      return;
     }
-    final isExecutable = kind == null || kind == .shared;
-    writeOutput(bytes, _output, isExecutable: isExecutable);
+    final library = await buildLibrary(
+      _source,
+      kind,
+      sdk,
+      name: _output,
+      installName: _installName,
+      options: options,
+    );
+    if (header != null) File(header).writeAsStringSync(library.header);
+    writeOutput(library.bytes, _output, isExecutable: kind == .shared);
   }
 }

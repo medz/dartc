@@ -156,13 +156,20 @@ An AArch64 backend can then select a branch or a conditional select. Exercise
 both branches, zero and the target's integer bounds through an ordinary Dart
 caller with MIR optimization enabled and disabled. [First native compilation slice](https://github.com/medz/dartc/issues/247)
 
-For macOS ARM64 executables, object files and static libraries,
-`--experimental-ssa` enables the path through `pub/`. The driver selects the
-Dart entry or the C exports and follows their resolved call edges before any
-optional optimization. Where it owns the full graph, `pub/` writes the image,
-object or archive. Otherwise a separately compiled caller can use closed
-integer functions that do not touch isolate storage. This bridge uses the
+The SSA driver follows the resolved call edges from the Dart entry or C
+exports before any optional optimization. A separately compiled caller can
+use closed integer functions that do not touch isolate storage through an
 unboxed AAPCS64 word ABI. C headers come from `dartc_ffi` in both cases.
+
+| Target and output | Default backend | With `--experimental-ssa` |
+| --- | --- | --- |
+| macOS ARM64 executable | Existing compiler | SSA when it owns all reachable code. Otherwise existing or mixed, based on which SSA fragments are linked. |
+| macOS ARM64 object or static library | Existing compiler | SSA for a closed artifact, with the existing compiler available for other exports. |
+| macOS ARM64 shared library and Linux artifacts | Existing compiler | Existing compiler. |
+
+For an executable, `--require-ssa` turns on SSA and refuses fallback before
+legacy translation. `--report-backend` reports `ssa`, `mixed`, or `legacy`
+after writing the image, with the fallback reason when applicable.
 
 The amount of reachable MIR and the host CPU count determine how many nonempty
 worker batches to start. `--workers N` (or `CompileOptions.workers`) requests

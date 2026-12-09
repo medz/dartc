@@ -11,7 +11,27 @@ import 'package:dartc_compiler/optimize.dart';
 import 'package:dartc_compiler/source.dart';
 import 'package:dartc_compiler/translate.dart';
 import 'package:dartc_driver/dartc_driver.dart'
-    show ObjectPlan, SsaObjectContract, declarationOf;
+    show
+        ObjectPlan,
+        SsaCodeContract,
+        SsaCommandFallback,
+        SsaCommandImage,
+        SsaObjectContract,
+        declarationOf;
+
+enum ExecutableBackend() {
+  ssa,
+  mixed,
+  legacy,
+}
+
+typedef SsaExecutableContract = SsaCodeContract;
+
+typedef ExecutableBuild = ({
+  Uint8List bytes,
+  ExecutableBackend backend,
+  SourceProblem? fallback,
+});
 
 /// Compiles the program at [path], which uses [sdk], to an executable.
 ///
@@ -21,10 +41,20 @@ Future<Uint8List> buildProgram(
   String path,
   SdkSources sdk,
   CompileOptions options,
-) async {
+) async => (await buildExecutable(path, sdk, options)).bytes;
+
+/// Builds and identifies the backend that supplied the executable's code.
+Future<ExecutableBuild> buildExecutable(
+  String path,
+  SdkSources sdk,
+  CompileOptions options, {
+  bool requireSsa = false,
+  SsaExecutableContract? contract,
+}) async {
   final target = options.target;
   final program = await loadProgram(path, sdk: sdk);
-  final plan = options.experimentalSsa && target == .macosArm64
+  final wantsSsa = options.experimentalSsa || requireSsa || contract != null;
+  final plan = wantsSsa && target == .macosArm64
       ? _plan(program, executable: true)
       : null;
   final simplifies = options.optimizations.contains(Optimization.simplifyMir);
@@ -33,8 +63,28 @@ Future<Uint8List> buildProgram(
     namesFunctions: options.namesFunctions,
     simplifies: simplifies,
     workers: options.workers,
+    contract: contract,
   );
-  if (command != null) return command;
+  if (command case SsaCommandImage(:final bytes)) {
+    return (bytes: bytes, backend: ExecutableBackend.ssa, fallback: null);
+  }
+  SourceProblem? problem;
+  if (wantsSsa) {
+    final refusal = command is SsaCommandFallback
+        ? command
+        : SsaCommandFallback('SSA executables require macOS ARM64');
+    final position = refusal.position;
+    problem = SourceProblem(
+      position?.path ?? program.main.units.first.path,
+      position?.line ?? 1,
+      position?.column ?? 1,
+      'Not supported yet: ${refusal.reason}.',
+    );
+    if (requireSsa ||
+        (contract != null && (!contract.allowsLegacy || plan == null))) {
+      throw CompileFailure([problem.because('this executable requires SSA')]);
+    }
+  }
   final module = translateProgram(
     program,
     target: target,
@@ -42,15 +92,23 @@ Future<Uint8List> buildProgram(
     leaves: plan?.bridgeSymbols ?? const {},
   );
   var code = _emit(module, options, entry: entrySymbol);
+  var backend = ExecutableBackend.legacy;
   if (plan != null) {
     final fragments = await plan.compileBridge(
       code.externals,
       simplifies: simplifies,
       workers: options.workers,
+      onBatch: contract?.onBatch,
     );
+    contract?.checkBodies(plan, fragments);
+    if (fragments.isNotEmpty) backend = .mixed;
     code = code.including(fragments, const {}, executable: true);
   }
-  return linkProgram(code, path, options);
+  return (
+    bytes: linkProgram(code, path, options),
+    backend: backend,
+    fallback: problem,
+  );
 }
 
 ObjectPlan _plan(SourceProgram program, {bool executable = false}) =>
