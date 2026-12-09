@@ -118,6 +118,12 @@ void main() {
   print(Uri.base.path.endsWith('/place/'));
 }
 ''',
+  'the base of a program without dart:io': r'''
+void main() {
+  print(Uri.base);
+  print(Uri.base.resolve('a/b.txt'));
+}
+''',
 };
 
 /// What systems agree on.
