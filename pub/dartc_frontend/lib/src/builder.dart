@@ -30,6 +30,7 @@ final class _Builder(
   late _Block _current;
   var _nextValue = 0;
   bool guarded = false;
+  bool typedGuard = false;
 
   _Block _block([int parameters = 0]) {
     final block = _Block(BlockId(_blocks.length), [
@@ -90,13 +91,17 @@ final class _Builder(
   ], signature: _callSignature(element));
 
   void _return(Expression expression) {
+    if (_neverCompletes(expression)) {
+      _expression(expression);
+      throw const _OutsideSlice();
+    }
     final kind = _kind(expression);
     if (_resultKind(element) == _Value.function) {
       if (kind is! _Functions ||
           kind.targets.singleOrNull != closures.factory(element)) {
         throw const _OutsideSlice();
       }
-    } else if (expression is! ThrowExpression && kind != _resultKind(element)) {
+    } else if (kind != _resultKind(element)) {
       throw const _OutsideSlice();
     }
     final value = _expression(expression);
@@ -212,7 +217,11 @@ final class _Builder(
         _ => null,
       },
     ConditionalExpression(:final thenExpression, :final elseExpression) =>
-      _joinKinds(_kind(thenExpression), _kind(elseExpression)),
+      _neverCompletes(thenExpression)
+          ? _kind(elseExpression)
+          : _neverCompletes(elseExpression)
+          ? _kind(thenExpression)
+          : _joinKinds(_kind(thenExpression), _kind(elseExpression)),
     _ => switch (_valueType(node.staticType)) {
       _Value.dynamicValue => _dynamicKind(node),
       _Value.function => _functionKind(node),
@@ -369,11 +378,7 @@ final class _Builder(
             _int(rightOperand.staticType) &&
             node.element?.library.isDartCore == true =>
       _binary(node),
-    ConditionalExpression()
-        when _int(node.staticType) ||
-            _kind(node) is _Instances ||
-            _kind(node) is _Functions =>
-      _conditional(node),
+    ConditionalExpression() => _conditional(node),
     MethodInvocation(
       :final realTarget,
       typeArguments: null,
@@ -456,11 +461,24 @@ final class _Builder(
         _ => throw const _OutsideSlice(),
       });
 
-  ValueId _conditional(ConditionalExpression node) => _choose(
-    _condition(node.condition),
-    () => _joined(node.thenExpression, _kind(node)),
-    () => _joined(node.elseExpression, _kind(node)),
-  );
+  ValueId _conditional(ConditionalExpression node) {
+    final kind = _kind(node);
+    final abrupt =
+        _neverCompletes(node.thenExpression) ||
+        _neverCompletes(node.elseExpression);
+    if (kind != _Value.integer &&
+        kind is! _Instances &&
+        kind is! _Functions &&
+        !(abrupt && kind != null) &&
+        !_neverCompletes(node)) {
+      throw const _OutsideSlice();
+    }
+    return _choose(
+      _condition(node.condition),
+      () => _joined(node.thenExpression, kind),
+      () => _joined(node.elseExpression, kind),
+    );
+  }
 
   ValueId _choose(
     ValueId test,

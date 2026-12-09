@@ -60,7 +60,11 @@ MirFunction _promoteCells(MirFunction body, Map<ValueId, BlockId> cells) {
     for (var next = aliases[source]; next != null; next = aliases[source]) {
       source = next;
     }
-    if (id != source) aliases[id] = source;
+    if (id == source) return source;
+    for (var next = aliases[id]!; next != source; next = aliases[id]!) {
+      aliases[id] = source;
+      id = next;
+    }
     return source;
   }
 

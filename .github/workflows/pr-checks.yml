@@ -105,6 +105,7 @@ jobs:
                 ],
                 "test/driver/closure_calls_test.dart": [
                   "closures retain captures, bind arguments and propagate exceptions",
+                  "closure calls keep checked fallback for unproven bodies",
                   "C calls immediate, escaping and runtime-selected functions"
                 ],
                 "test/driver/object_calls_test.dart": [

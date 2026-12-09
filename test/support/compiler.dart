@@ -228,6 +228,13 @@ Future<void> _compileClosureCalls(
     options,
     '$output/shared',
   );
+  await _strictExecutable(
+    File('test/programs/closures/closures_respect_completing_paths.dart')
+        .absolute,
+    sdk,
+    options,
+    '$output/completing',
+  );
   final source = Directory('test/driver/closure_calls').absolute.path;
   for (final (name, bodies) in [
     (

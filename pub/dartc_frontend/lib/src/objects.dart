@@ -27,6 +27,15 @@ final class _Class(
   late final type = _Instances([this]);
   late final element = node.declaredFragment!.element;
   late final fields = _fields();
+  late final constructors = {
+    for (final c in node.body.members.whereType<ConstructorDeclaration>())
+      c.declaredFragment!.element: (body: c.body, initializers: c.initializers),
+    if (node.namePart case final PrimaryConstructorDeclaration c)
+      c.declaredFragment!.element: (
+        body: c.body?.body,
+        initializers: c.body?.initializers ?? const <ConstructorInitializer>[],
+      ),
+  };
 
   Map<FieldElement, int> _fields() {
     final parent = element.supertype;
@@ -113,14 +122,8 @@ extension on _Builder {
     }
     final cls = objects.of(c.enclosingElement);
     final members = cls.node.body.members;
-    final declaration = members
-        .whereType<ConstructorDeclaration>()
-        .where((d) => d.declaredFragment!.element == c)
-        .firstOrNull;
-    final primary = c.isPrimary
-        ? (cls.node.namePart as PrimaryConstructorDeclaration).body
-        : null;
-    if (declaration == null && !c.isPrimary && !c.isOriginImplicitDefault) {
+    final source = cls.constructors[c];
+    if (source == null && !c.isOriginImplicitDefault) {
       throw const _OutsideSlice();
     }
     _parameters(types);
@@ -143,16 +146,15 @@ extension on _Builder {
     final superArgs = <FormalParameterElement, _Argument>{};
     for (final p
         in c.formalParameters.whereType<SuperFormalParameterElement>()) {
-      superArgs[p.superConstructorParameter!.baseElement] = (
-        name: null,
+      final parameter = p.superConstructorParameter!.baseElement;
+      superArgs[parameter] = (
+        name: parameter.isNamed ? parameter.name : null,
         kind: _kinds[p]!,
         value: _locals[p]!,
       );
     }
     for (final init
-        in declaration?.initializers ??
-            primary?.initializers ??
-            const <ConstructorInitializer>[]) {
+        in source?.initializers ?? const <ConstructorInitializer>[]) {
       switch (init) {
         case ConstructorFieldInitializer(:final fieldName, :final expression)
             when _kind(expression) == _Value.integer:
@@ -173,7 +175,7 @@ extension on _Builder {
           superArgs[p.baseElement] ?? (throw const _OutsideSlice()),
       ]);
     }
-    final body = declaration?.body ?? primary?.body;
+    final body = source?.body;
     if (body is BlockFunctionBody) {
       if (_statement(body.block)) return _finish(id);
     } else if (body != null && body is! EmptyFunctionBody) {

@@ -77,6 +77,7 @@ final class ObjectPlan(
   late final Map<Declaration, BindingInitializer> _initializers;
   late final Set<Declaration> _integerAbi;
   late final Set<Declaration> _guards;
+  late final Set<Declaration> _typedGuards;
   late final Map<Declaration, int>? _signatures;
   late final Map<Declaration, ExecutableElement> _declarations;
 
@@ -134,6 +135,7 @@ final class ObjectPlan(
     _initializers = mir.initializers;
     _integerAbi = mir.integerAbi;
     _guards = mir.guarded;
+    _typedGuards = mir.typedGuards;
     if (mir.command case final root?) {
       _command = (root: root, needsCount: needsCount);
     }

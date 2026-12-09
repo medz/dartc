@@ -19,6 +19,7 @@ part 'src/catches.dart';
 typedef LibraryMir = ({
   List<MirFunction> functions,
   Set<Declaration> guarded,
+  Set<Declaration> typedGuards,
   Map<Declaration, BindingInitializer> initializers,
   Declaration? command,
   Set<Declaration> integerAbi,
@@ -90,6 +91,7 @@ LibraryMir buildLibraryMir(
   return (
     functions: functions,
     guarded: sources.guarded,
+    typedGuards: sources.typedGuards,
     initializers: sources.initializers,
     command: command,
     integerAbi: integerAbi,
@@ -168,6 +170,7 @@ final class _FunctionSources(
   late final closures = _Closures(this);
   late final userFunctions = _functions(units).toList();
   final guarded = <Declaration>{};
+  final typedGuards = <Declaration>{};
   late final initializers = {
     for (final MapEntry(key: variable, value: node) in variables.entries)
       if (variable is TopLevelVariableElement &&
@@ -236,14 +239,63 @@ final class _FunctionSources(
       return null;
     }
     if (builder.guarded) guarded.add(id);
+    if (builder.typedGuard) typedGuards.add(id);
     return function;
   }
 
   FunctionBody? bodyOf(ExecutableElement e) => switch (e) {
     LocalFunctionElement() => closures.literals[e]?.body,
+    ConstructorElement() =>
+      objects.of(e.enclosingElement).constructors[e]?.body,
     _ when e.enclosingElement is InterfaceElement => objects.methods[e]?.body,
     _ => _nodes[e]?.functionExpression.body,
   };
+
+  final _nonthrowingLeaves = <ExecutableElement, bool>{};
+
+  // These nodes lower to scalar MIR with no calls, reads of nonlocal state,
+  // or operations that report an exception.
+  bool nonthrowingLeaf(ExecutableElement e) =>
+      _nonthrowingLeaves.putIfAbsent(e, () {
+        final result = switch (bodyOf(e)) {
+          ExpressionFunctionBody(:final expression) => expression,
+          BlockFunctionBody(
+            block: Block(statements: [ReturnStatement(:final expression)]),
+          ) =>
+            expression,
+          _ => null,
+        };
+        if (result == null) return false;
+        final pending = <Expression>[result];
+        while (pending.isNotEmpty) {
+          final node = pending.removeLast().unParenthesized;
+          switch (node) {
+            case IntegerLiteral() when _int(node.staticType):
+            case SimpleIdentifier(element: final FormalParameterElement p)
+                when p.enclosingElement == e && _int(p.type):
+              break;
+            case PrefixExpression(operand: IntegerLiteral(), :final operator)
+                when operator.lexeme == '-' && _int(node.staticType):
+              break;
+            case BinaryExpression(:final leftOperand, :final rightOperand)
+                when node.element?.library.isDartCore == true &&
+                    _int(leftOperand.staticType) &&
+                    _int(rightOperand.staticType) &&
+                    const {
+                      '+',
+                      '-',
+                      '*',
+                      '==',
+                      '<',
+                    }.contains(node.operator.lexeme):
+              pending.add(leftOperand);
+              pending.add(rightOperand);
+            default:
+              return false;
+          }
+        }
+        return true;
+      });
 
   static Iterable<FunctionDeclaration> _functions(
     Iterable<CompilationUnit> units,
@@ -346,6 +398,10 @@ _Value? _valueType(DartType? type) {
 
 bool _int(DartType? type) =>
     type != null && type.isDartCoreInt && type.nullabilitySuffix == .none;
+
+bool _neverCompletes(Expression expression) =>
+    expression.staticType is NeverType &&
+    expression.staticType!.nullabilitySuffix == .none;
 
 CallSignature _callSignature(ExecutableElement element) {
   final returnsDouble = element.returnType.isDartCoreDouble;

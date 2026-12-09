@@ -70,6 +70,7 @@ extension on _Builder {
       guarded = true;
       return _statement(node.body);
     }
+    typedGuard = true;
     final own = <_ExceptionKind, _Handler>{};
     for (final c in clauses) {
       own.putIfAbsent(_catchKind(c)!, () => _Handler(c));
@@ -124,7 +125,7 @@ extension on _Builder {
       args = [...args, area];
     }
     final bits = target.library.isInSdk || _binding(target) ? 0 : _catchBits;
-    if (bits == 0) {
+    if (bits == 0 || sources.nonthrowingLeaf(target)) {
       return _define(
         StaticCall(
           request(target, types),

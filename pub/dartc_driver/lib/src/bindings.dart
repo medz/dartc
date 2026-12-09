@@ -3,18 +3,28 @@ part of '../dartc_driver.dart';
 // The target's allowance for a chain of unchecked integer frames.
 const _uncheckedStackBytes = 4096;
 
-final class _IntegerFrames(final Map<Declaration, MirFunction> bodies) {
+final class _IntegerFrames(
+  final Map<Declaration, MirFunction> bodies, {
+  final Map<Declaration, MirOp> constants = const {},
+}) {
   final _frames = <Declaration, int>{};
   late final _inliner = LeafInliner(bodies);
 
   int of(Declaration id) => _frames.putIfAbsent(id, () {
     int frame(MirFunction body) => integerFrameBound(
-      body.lower(bindings: {for (final word in body.bindingWords) word: 0}),
+      body.lower(
+        literal: (_) => '',
+        symbol: (_) => '',
+        bindings: {for (final word in body.bindingWords) word: 0},
+      ),
     );
     final body = bodies[id]!;
     final plain = frame(body);
     final optimized = frame(
-      _inliner.inline(body, maxValues: _maxMirValues).optimize(),
+      _inliner
+          .inline(body, maxValues: _maxMirValues)
+          .foldCalls(constants)
+          .optimize(),
     );
     return plain > optimized ? plain : optimized;
   });
@@ -23,7 +33,9 @@ final class _IntegerFrames(final Map<Declaration, MirFunction> bodies) {
 extension _BindingPlan on ObjectPlan {
   Map<Declaration, MirFunction> _select(Iterable<Declaration> roots) {
     final selected = _reachable(_functions, roots);
-    if (_initializers.isEmpty && _guards.isEmpty) return selected;
+    if (_initializers.isEmpty && _guards.isEmpty && _typedGuards.isEmpty) {
+      return selected;
+    }
     final lazy = _initializers.keys
         .where((d) => !_initializers[d]!.startsAtZero)
         .toSet();
@@ -66,6 +78,25 @@ extension _BindingPlan on ObjectPlan {
       );
       bodies.removeWhere(
         (id, _) => _guards.contains(id) && unchecked.contains(id),
+      );
+    }
+    if (_typedGuards.any(bodies.containsKey)) {
+      // A closed command's console hook cannot be called when it remains null.
+      // Analyze the live call edges, but count frames in both emission modes.
+      final constants = entry == null
+          ? const <Declaration, MirOp>{}
+          : constantServiceResults(_references(bodies, roots));
+      final bounded = _integerReturns(
+        bodies.values.map((body) => body.foldCalls(constants)),
+        frameBytes: _IntegerFrames(bodies, constants: constants).of,
+        knownStackFrames: entry == null ? const {} : _commandServiceFrames,
+      ).boundedStack;
+      final unchecked = _references(
+        bodies,
+        roots.where((root) => !bounded.contains(root)),
+      );
+      bodies.removeWhere(
+        (id, _) => _typedGuards.contains(id) && unchecked.contains(id),
       );
     }
     return bodies;

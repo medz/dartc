@@ -43,7 +43,7 @@ final class _Closures(final _FunctionSources sources) {
     final result = _CapturePlan(owner, literals);
     final body = sources.bodyOf(owner);
     if (body != null && !owner.library.isInSdk) {
-      if (body is ExpressionFunctionBody) result.returns.add(body.expression);
+      if (body is ExpressionFunctionBody) result.returned(body.expression);
       body.accept(result);
     }
     return result;
@@ -63,10 +63,39 @@ final class _Closures(final _FunctionSources sources) {
   }
 }
 
+/// Walk declarations in source order, stopping a block at an abrupt statement.
+abstract class _ReachableVisitor() extends RecursiveAstVisitor<void> {
+  @override
+  void visitBlock(Block node) => _stops(node);
+
+  bool _stops(Statement statement) {
+    switch (statement) {
+      case Block(:final statements):
+        return statements.any(_stops);
+      case IfStatement(
+        :final expression,
+        :final caseClause,
+        :final thenStatement,
+        :final elseStatement,
+      ):
+        expression.accept(this);
+        caseClause?.accept(this);
+        final yes = _stops(thenStatement);
+        final no = elseStatement != null && _stops(elseStatement);
+        return yes && no;
+      default:
+        statement.accept(this);
+        return statement is ReturnStatement ||
+            statement is ExpressionStatement &&
+                _neverCompletes(statement.expression);
+    }
+  }
+}
+
 final class _CapturePlan(
   final ExecutableElement owner,
   final Map<LocalFunctionElement, FunctionExpression> literals,
-) extends RecursiveAstVisitor<void> {
+) extends _ReachableVisitor {
   final slots = <VariableElement, int>{};
   final returns = <Expression?>[];
   final _aliases = <Element, Expression>{};
@@ -81,8 +110,14 @@ final class _CapturePlan(
 
   @override
   void visitReturnStatement(ReturnStatement node) {
-    returns.add(node.expression);
+    returned(node.expression);
     super.visitReturnStatement(node);
+  }
+
+  void returned(Expression? expression) {
+    if (expression == null || !_neverCompletes(expression)) {
+      returns.add(expression);
+    }
   }
 
   @override
@@ -102,6 +137,15 @@ final class _CapturePlan(
       switch (node) {
         case ParenthesizedExpression(:final expression):
           node = expression;
+        case ConditionalExpression(
+          :final thenExpression,
+          :final elseExpression,
+        ):
+          node = _neverCompletes(thenExpression)
+              ? elseExpression
+              : _neverCompletes(elseExpression)
+              ? thenExpression
+              : null;
         case SimpleIdentifier(:final element):
           node = _aliases[element];
         case FunctionExpression():
@@ -120,7 +164,7 @@ final class _CapturePlan(
 final class _FreeVariables(
   final ExecutableElement owner,
   final Map<VariableElement, int> slots,
-) extends RecursiveAstVisitor<void> {
+) extends _ReachableVisitor {
   void _use(Element? e) {
     if (e is VariableElement &&
         e is LocalElement &&
@@ -259,6 +303,7 @@ extension on _Builder {
 
   ValueId _joined(Expression branch, _Kind? result) {
     final value = _expression(branch);
+    if (_neverCompletes(branch)) throw const _OutsideSlice();
     if (result is _Functions && result.targets.length > 1) {
       if (_kind(branch) case _Functions(targets: [final target])) {
         return _pack(target, value);

@@ -1,3 +1,4 @@
+import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/word_builder.dart';
@@ -9,6 +10,13 @@ const _copy = (library: 'libSystem', name: 'memcpy');
 const _errno = (library: 'libSystem', name: '__error');
 const _poll = (library: 'libSystem', name: 'poll');
 const _errc = (library: 'libSystem', name: 'errc');
+
+/// Bounds either generated console frame. The system calls cannot reenter Dart.
+int consoleFrameBound() {
+  final general = integerFrameBound(writeConsoleLine(null));
+  final short = integerFrameBound(_boundedLine(_pipeBuffer - 1));
+  return general > short ? general : short;
+}
 
 /// A short line fits in one contiguous write, even when it contains zeroes.
 /// Longer lines borrow the string bytes for a vectored write without copying.

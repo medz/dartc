@@ -16,6 +16,22 @@ bool _isApply(MethodInvocation node) {
       e.library.isDartCore;
 }
 
+bool _certainlyNotInt(_Kind kind) => switch (kind) {
+  _Instances() ||
+  _Functions() ||
+  _Invocation() ||
+  _Value.boolean ||
+  _Value.floating ||
+  _Value.stringList ||
+  _Value.string ||
+  _Value.nullValue ||
+  _Value.callback ||
+  _Value.record ||
+  _Value.recordCallback ||
+  _Value.symbol => true,
+  _ => false,
+};
+
 extension on _Builder {
   ValueId _callExpression(Expression node) {
     switch (node) {
@@ -127,13 +143,7 @@ extension on _Builder {
     }
     for (final (index, p) in params.indexed) {
       if (!_assignable(p.type, bound[index].kind)) {
-        if (!_int(p.type) ||
-            !const {
-              _Value.boolean,
-              _Value.string,
-              _Value.nullValue,
-              _Value.symbol,
-            }.contains(bound[index].kind)) {
+        if (!_int(p.type) || !_certainlyNotInt(bound[index].kind)) {
           throw const _OutsideSlice();
         }
         mismatch(_ExceptionKind.typeError);
@@ -223,7 +233,7 @@ extension on _Builder {
     final kind = _kind(function);
     if (kind is! _Functions) throw const _OutsideSlice();
     final value = _expression(function), args = <_Argument>[];
-    final positional = list[1].argumentExpression;
+    final positional = list[1].argumentExpression.unParenthesized;
     if (positional is ListLiteral) {
       for (final item in positional.elements) {
         if (item is! Expression) throw const _OutsideSlice();
@@ -238,7 +248,7 @@ extension on _Builder {
     } else if (positional is! ast.NullLiteral) {
       throw const _OutsideSlice();
     }
-    final named = list.elementAtOrNull(2)?.argumentExpression;
+    final named = list.elementAtOrNull(2)?.argumentExpression.unParenthesized;
     if (named is SetOrMapLiteral && named.isMap) {
       final entries = <String, _Argument>{};
       for (final entry in named.elements) {
