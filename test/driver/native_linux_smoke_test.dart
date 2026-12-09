@@ -1,6 +1,7 @@
-@TestOn('linux')
 @Tags(['native'])
 library;
+
+import 'dart:io';
 
 import 'package:dartc_compiler/driver.dart';
 import 'package:dartc_compiler/native.dart' show Target;
@@ -10,6 +11,12 @@ import '../support/compiler.dart';
 import '../support/hosts.dart';
 
 void main() {
+  final requested = Platform.environment.containsKey('DARTC_NATIVE_TARGET');
+  final host = requested
+      ? Host.all.single
+      : hostTarget == Target.linuxX64
+      ? Host.requireNative(Target.linuxX64)
+      : null;
   test('the default Linux x64 executable links and runs', () async {
     final work = writeSources({
       'main.dart': 'void main(List<String> args) => print(args.single);',
@@ -26,7 +33,7 @@ void main() {
       (status, '$report', '$errors'),
       (0, 'backend=legacy target=linux-x64\n', ''),
     );
-    final run = await Host.native!.run(executable, arguments: ['hello']);
+    final run = await host!.run(executable, arguments: ['hello']);
     expect(run, (code: 0, output: 'hello\n', errors: ''));
-  }, skip: hostTarget != Target.linuxX64);
+  }, skip: host?.target != Target.linuxX64);
 }

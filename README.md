@@ -288,8 +288,13 @@ dart run patchwork apply analyzer
 
 ```sh
 dart analyze --fatal-infos
-dart test
+dart test --exclude-tags ssa-verification
+dart run test/support/ssa_verification.dart
 ```
+
+On macOS ARM64, prepare the ordinary native fixtures as described in the
+[testing guide](test/README.md). The SSA verifier wrapper prepares its own
+fixtures on each run.
 
 Build dartc with dartc, as one program that needs no other files. Without `--with=<dartc>`, the compiler that builds it runs from its source on the Dart VM:
 
@@ -306,6 +311,17 @@ Release binaries retain native function names. The build writes `dartc-<target>.
 dart run tool/build.dart --release
 DARTC_DISTRIBUTION=1 dart test test/distribution_test.dart
 dart pub publish --dry-run
+```
+
+To run the release consumer check locally, ask Pub to write the package to a file
+instead of uploading it. The smoke test unpacks that archive, resolves a separate
+project with a fresh Pub cache, runs both the CLI and API outputs, and links a C
+caller against a generated header and object. A second project checks that
+removing the host library makes compilation fail.
+
+```sh
+PUB_HOSTED_URL=http://127.0.0.1:1 dart pub publish --skip-validation --to-archive=build/dartc-pub.tar.gz
+python3 -B tool/release_pub_smoke.py build/dartc-pub.tar.gz
 ```
 
 ---
