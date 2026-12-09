@@ -323,6 +323,6 @@ python3 -B tool/release_pub_smoke.py build/dartc-pub.tar.gz
 
 <div align="center">
 
-[Releases](https://github.com/medz/dartc/releases/latest) · [Release notes](pub/dartc/CHANGELOG.md) · [GitHub Issues](https://github.com/medz/dartc/issues) · [MIT license](LICENSE)
+[Releases](https://github.com/medz/dartc/releases/latest) · [Release notes](CHANGELOG.md) · [GitHub Issues](https://github.com/medz/dartc/issues) · [MIT license](LICENSE)
 
 </div>

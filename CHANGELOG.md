@@ -1,0 +1,163 @@
+## [0.6.2](https://github.com/medz/dartc/compare/v0.6.1...v0.6.2) — 2026-12-09
+
+### Compiler and runtime
+
+- `Uri.base` now resolves the current working directory even when a program does not otherwise use `dart:io`. ([#323](https://github.com/medz/dartc/pull/323))
+- The garbage collector reuses freed large-object blocks up to 1 MiB. This reduces repeated mappings for allocations of the same size while allowing larger blocks to return to the operating system immediately. ([#289](https://github.com/medz/dartc/pull/289))
+
+### Experimental macOS ARM64 backend
+
+- `--experimental-ssa` can now build supported executables and static libraries as well as object files. Use `--report-backend` to see which backend built an executable and why it fell back, or `--require-ssa` to require full SSA compilation. `--workers` and `CompileOptions.workers` control parallel compilation. ([#291](https://github.com/medz/dartc/pull/291), [#292](https://github.com/medz/dartc/pull/292), [#304](https://github.com/medz/dartc/pull/304))
+- The backend can keep top-level integer bindings per isolate, compile local record projections directly from their fields, and emit a hardware square root for `dart:math.sqrt`. A C-exported `double root(double x) => sqrt(x)` compiles to two ARM64 instructions. ([#294](https://github.com/medz/dartc/pull/294), [#321](https://github.com/medz/dartc/pull/321), [#327](https://github.com/medz/dartc/pull/327))
+
+### Distribution
+
+- Each macOS ARM64, Linux ARM64 and Linux x64 release archive has a matching JSON manifest with its SHA-256 and the build IDs and hashes of the compiler and shared library. The same manifest ships beside the shared library in the pub package. ([#325](https://github.com/medz/dartc/pull/325))
+
+### Known issue
+
+- **Experimental SSA executables on macOS ARM64 can read the wrong return value from a top-level `double` getter.** For example, with `double get value => sqrt(16);`, a subsequent `sqrt(value)` can produce a value other than `2.0`. Use the default backend for affected programs, or make the getter an ordinary function (`double value() => sqrt(16);`) and call `sqrt(value())`. ([#328](https://github.com/medz/dartc/issues/328))
+
+## [0.6.1](https://github.com/medz/dartc/compare/v0.6.0...v0.6.1) — 2026-12-07
+
+### Performance
+
+This release improves UTF-8 processing, garbage collection, and native code generation on the default compiler path.
+
+- **Faster UTF-8 encoding and decoding.** The codec processes common byte and code-unit sequences in batches. In the Linux ARM64 codec benchmark, mixed-text decoding went from 184 to 551 MB/s, and ASCII decoding from 224 to 2,776 MB/s. These are codec throughput measurements, not whole-program speedups. Tests compared output, exceptions, and error offsets with the Dart SDK across 30,000 generated inputs, including malformed input and sequences split across chunks. ([#287](https://github.com/medz/dartc/pull/287))
+- **Lower peak memory during self-compilation.** The garbage collector caps the young generation at 32 MiB and triggers full collections based on growth in live heap usage. The change reduced peak memory by about one-third in the reported self-compilation benchmark. ([GC change](https://github.com/medz/dartc/commit/b3dbb3c4))
+- **Less work in common operations.** String comparisons, `StringBuffer` writes, and integer-keyed map and set operations use simpler paths. Code generation also replaces signed division by two with a shift when it can prove the dividend is even. ([#231](https://github.com/medz/dartc/pull/231))
+
+### Experimental: native SSA backend
+
+On macOS ARM64, `--experimental-ssa` can compile a limited subset of top-level integer functions to Mach-O object files. The preview covers locals, branches, and direct calls between supported functions. The default compiler path is unchanged. ([#284](https://github.com/medz/dartc/pull/284))
+
+### Platforms
+
+The supported targets are unchanged: macOS ARM64, Linux ARM64, and Linux x64.
+
+### Acknowledgments
+
+Thanks to AJ (@necessarylion) for his work on [Dox](https://github.com/dartondox/dox). Dox is exactly the kind of real-world Dart workload I want dartc to improve for, beyond small benchmarks.
+
+## [0.6.0](https://github.com/medz/dartc/compare/v0.5.0...v0.6.0) — 2026-12-04
+
+- The pub package ships self-hosted compiler libraries for macOS ARM64, Linux ARM64 and Linux x64. Both the Dart compilation API and the package CLI use the bundled compiler.
+- The compiler is written anew; [ARCHITECTURE.md](ARCHITECTURE.md) tells how it works. Correct programs no longer depend on what an optimizer can prove, and each is checked against the official runtime.
+- Deferred libraries ship in the same image; await `prefix.loadLibrary()` before accessing its members. The compiler handles variables of type `Never`, `external` declarations and SIMD values. Stack traces can show function names and source lines.
+- `Isolate.run` works in a Dart static library called from C; `Isolate.spawnUri` is unsupported, even for the current program. Unicode-mode regular expressions recognize property escapes. The collector handles `Expando` and `WeakReference`, and both Dart and native finalizers can run for collected objects. [Release checks and limitations](README.md#know-what-to-expect)
+- Programs use `dart:io` for files and standard I/O, subprocesses, signals, gzip and zlib compression, and filesystem watching.
+- `dart:ffi` calls C, is called by C, and has structs, unions and arrays. C posts to ports and has native ports, concurrent ones too, through `NativeApi`, and `Handle` and the functions of `dart_api_dl.h` (version 2.7) work, as do weak and finalizable handles, external typed data from C, and `NativeCallable.listener` with `Handle`. [LIMITS.md](https://github.com/medz/dartc/blob/v0.6.0/LIMITS.md) lists where they differ from the official runtime, and why.
+- Targets are macOS ARM64, Linux ARM64 and Linux x64. Intel Macs are no longer supported.
+- `--kind` is `exe` unless told otherwise; it was `object`.
+- `package:dartc/compiler.dart` has `compileProgram` and `compileLibrary` in place of `Compiler`. The libraries for parts of the old compiler are gone. `package:dartc/interop.dart` has only `Export`.
+
+## [0.5.0](https://github.com/medz/dartc/compare/v0.4.0...v0.5.0) — 2026-10-31
+
+This release adds generic classes, automatic memory reclamation, native-library export declarations and Intel Mac support. Native compiler downloads now work as a single executable. Dart language and standard-library support remains incomplete; see the [versioned specification tracker](https://github.com/medz/dartc/tree/v0.5.0/specs) for supported behavior and gaps.
+
+### Features
+
+- Support generic class instances and const objects, constructor type inference, runtime type-argument checks and generic object patterns.
+- Add class modifiers and sealed-class exhaustiveness checking, covariant instance parameters and fields, abstract instance fields, and field-type inference from initializers and interfaces.
+- Improve generic call inference using declared bounds and callback context. Support user-defined relational operators in patterns and indexed assignments through `super`.
+- Add core error and exception classes. Invalid integer/double parsing, integer division and modulo by zero, supported type checks, invalid character codes and unsupported list mutations now throw catchable Dart errors or exceptions. Preserve the first stack trace attached to an `Error`.
+- Add Intel Mac (`macos-x64`) compiler and executable support alongside macOS ARM64 and Linux ARM64/x86-64.
+- Export functions and scalar read-only data with `@Export<T>` for macOS and Linux object files, static libraries and shared libraries on ARM64/x86-64. Generate matching C/C++ headers, including mixed integer, double, boolean and pointer signatures.
+- Embed required library sources in native compiler binaries, so the compiler can be moved without an accompanying `lib/` directory. Include `package:dartc/export.dart` for native-library projects.
+- Report source diagnostics on stderr with file, line, column and source text, including errors in imports and parts. Help and successful build output use stdout.
+
+### Fixes
+
+- Reject output paths that would overwrite source files or package configuration, including symbolic links, hard links and case aliases. Create missing output directories in native builds.
+- Preserve source BOMs and handle malformed UTF-8 consistently; reject invalid UTF-8 in package configuration and process arguments.
+- Preserve double NaN identity, signs and payloads, including target-specific constants during cross-compilation.
+- Fix macOS library export-name encoding and static-archive alignment for Darwin linkers.
+- Distinguish bound-method runtime signatures during function type checks.
+
+### Performance
+
+- Reclaim unreachable managed objects, reuse freed storage and release empty allocation regions instead of retaining all allocations until process exit.
+- Improve polymorphic calls, ARM64 double register use, common string operations and small pure calls.
+- Reduce repeated package lookups, liveness analysis and compiler-buffer allocation during compilation.
+
+### Upgrading from 0.4
+
+- Replace the previous native installation with the 0.5.0 archive. Its `bin/dartc` can be copied anywhere on `PATH`; no adjacent `lib/` directory is required.
+- Replace `--export` and `Pointer.fromFunction` export bindings with `@Export<T>` declarations from `package:dartc/export.dart`. Use `--header` to choose the generated header path.
+- The SDK-hosted package and source development now require Dart SDK `^3.13.7`.
+- The old bootstrap-validation, benchmark and fuzz commands are no longer distributed. Source development uses the standard Dart package tools.
+
+## [0.4.0](https://github.com/medz/dartc/compare/v0.3.0...v0.4.0) — 2026-10-29
+
+This release adds Linux x86-64 binaries and expands native Dart programs with class hierarchies, enums, custom operators, doubles and synchronous exceptions. It remains an early preview, with Dart SDK 3.13.7 as the behavior reference.
+
+### Features
+
+- **Platforms:** add Linux x86-64 executables and a native compiler archive alongside macOS ARM64 and Linux ARM64. All three targets can compile the compiler and generate executables for the other targets.
+- **Classes:** support non-generic abstract classes, inheritance and interfaces, including inherited fields, implementation dispatch, `super` access and constructor chains.
+- **Constructors:** add primary constructors, declaring parameters, `super` parameters, factories, const factories and factory redirection. Support constructor function values and contextual dot shorthands for supported constructors and static members.
+- **Enums:** support simple and enhanced non-generic enums, with fields, constructors, methods, `values`, `index`, `name` and exhaustive switches.
+- **Operators:** support user-defined binary and unary operators, `[]` and `[]=`, including subclass dispatch, compound assignment and increments. `operator ==` remains a language implementation gap.
+- **Function values:** accept optional positional and named parameters, preserve target defaults and check structural function types. Non-generic closures inside generic functions can capture enclosing type arguments as well as values.
+- **Numbers:** add native double literals, arithmetic, mixed numeric values, decimal parsing, shortest round-trip formatting, conversions and constants.
+- **Exceptions:** support synchronous `throw`, `try`/`on`/`catch`/`finally` and `rethrow`, including cleanup during returns and jumps. Add `StackTrace.current`, `StackTrace.fromString` and `StackTrace.empty`.
+- **Variables:** support lazy `late` locals, captured variables, top-level/static variables and typed instance fields, including final assignment and reentrant initialization checks.
+
+### Fixes
+
+- Integer division or modulo by zero on ARM64 now terminates before later side effects instead of producing a value. Runtime errors still cannot be caught as Dart exceptions.
+- Indexed assignments preserve separate read/write index conversions, short-circuiting and evaluation order when user-defined operators participate.
+- Non-returning calls remain non-returning in native code. Return inference and missing-return checks account for null-aware elements and empty `List<Never>` spreads.
+- Setter and `[]=` return types accept aliases resolving to `void`; invalid return types are checked even in unused declarations. Constructor function signatures retain inferred field and super parameter types.
+
+### Upgrading from 0.3
+
+Replace the complete native archive, keeping its `bin/` and `lib/` directories together. The runtime ABI changes from 14 to 17; compiler, runtime, layout and standard-library files must come from the same release.
+
+For a source build, use the 0.4.0 native compiler for your host as the bootstrap seed. A 0.3 compiler does not understand all the syntax now used by dartc itself:
+
+```sh
+dart tool/bootstrap.dart --seed /path/to/dartc-0.4.0-macos-arm64/bin/dartc
+```
+
+The SDK-hosted package can be updated with `dart pub global activate dartc 0.4.0`. Language implementation remains incomplete; detailed behavior and gaps are in [specs](https://github.com/medz/dartc/tree/v0.4.0/specs).
+
+## 0.3.0
+
+Early preview release for macOS and Linux ARM64, with Dart SDK 3.13.7 as the behavior reference.
+
+- Add lexical captures to local and anonymous functions, including shared writes, `this`, recursion and per-iteration loop bindings.
+- Support bound instance-method values, callable objects and implicit `call` extraction in supported function contexts.
+- Support generic top-level and method calls with bounds, partial contextual inference and runtime type arguments, including type-changing recursion; add generic aliases and traditional function typedefs.
+- Support switch expressions, if-case, object/List patterns, destructuring declarations and assignments, pattern loops and pattern switch statements with guards and shared case bodies.
+- Support cascades, null-aware member/index chains and List conditional, loop, spread and null-aware elements.
+- Add static members, named and const constructors, field initializer lists, generative redirection, explicit `new` and constructor aliases.
+- Implement `List.insert`, `List.removeAt`, `List.sublist`, `StringBuffer.writeCharCode` and `StringBuffer.isNotEmpty`.
+- Update the native runtime ABI from 11 to 14 for captured values, bound methods and heap type metadata. Use the compiler and runtime sources from the same release.
+- Reject stale artifacts and incomplete validation evidence; bootstrap keeps the existing verified seed when rebuilding or validation fails.
+
+Language implementation remains incomplete. Current behavior and remaining gaps are tracked in [specs/](specs/README.md).
+
+## 0.2.0
+
+Early preview release for macOS and Linux ARM64.
+
+- Provide standalone native compiler archives with compatible runtime sources.
+- Support simple classes, accessors, nullable/reified value checks, canonical const instances and lazy top-level initialization.
+- Add noncapturing local and anonymous functions, structural function types and nongeneric type aliases.
+- Resolve package configuration v2, language versions, file/package URIs, conditional imports and library parts.
+- Include only the runtime components required by the program.
+
+Captures, inheritance, general generics, exceptions, async code and most SDK libraries remain unsupported. Runtime sources and native compiler binaries from older releases must not be mixed with this version.
+
+## 0.1.0
+
+- Compile functions, control flow, strings, lists, and relative imports.
+- Build a standalone native compiler that can compile its own Dart sources.
+- Generate macOS and Linux ARM64 executables, including local Mach-O signatures in Dart.
+- Export explicitly typed FFI callbacks as experimental macOS native libraries.
+
+## 0.0.1
+
+- Compile main and string-literal print calls to standalone macOS ARM64 executables.
