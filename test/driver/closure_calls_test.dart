@@ -4,50 +4,10 @@ library;
 
 import 'dart:io';
 
-import 'package:dartc_compiler/driver.dart';
 import 'package:test/test.dart';
 
-import '../support/compiler.dart';
+import '../support/closure_cases.dart';
 import '../support/hosts.dart';
-
-const _uncertainCalls = [
-  (
-    '''
-int descend(int n) => n < 1 ? 0 : 1 + descend(n - 1);
-int guarded(int n) {
-  try { return descend(n); } on int { return -1; }
-}
-void main(List<String> args) { print(guarded(args.length + 6)); }
-''',
-    'SSA cannot emit guarded',
-    '6\n',
-  ),
-  (
-    '''
-int fail(int n) => throw n;
-int eight(int a, int b, int c, int d, int e, int f, int g, int h) =>
-    fail(a + b + c + d + e + f + g + h);
-int guarded(int n) {
-  try { return eight(n, 2, 3, 4, 5, 6, 7, 8); }
-  on int catch (error) { return error; }
-}
-void main(List<String> args) { print(guarded(args.length + 1)); }
-''',
-    'SSA cannot emit',
-    '36\n',
-  ),
-  (
-    '''
-int captured(int n) {
-  late int value = n;
-  return (() => value)();
-}
-void main(List<String> args) { print(captured(args.length + 4)); }
-''',
-    'SSA cannot emit captured',
-    '4\n',
-  ),
-];
 
 void main() {
   for (final host in Host.all.where((h) => h.target == .macosArm64)) {
@@ -80,46 +40,19 @@ void main() {
     );
 
     test('closure calls keep checked fallback for unproven bodies', () async {
-      for (final (source, refusal, expected) in _uncertainCalls) {
-        final dir = writeSources({'main.dart': source});
+      for (final name in closureFallbacks.keys) {
+        final oracle = await Process.run(Platform.resolvedExecutable, [
+          'test/driver/closure_calls/fallback/$name.dart',
+        ]);
+        expect(oracle.exitCode, 0, reason: '$name: ${oracle.stderr}');
+        expect(oracle.stderr, isEmpty, reason: name);
         for (final mir in [false, true]) {
-          final output = StringBuffer(), errors = StringBuffer();
-          final executable = '${dir.path}/main';
-          final args = [
-            '${dir.path}/main.dart',
-            '--target=macos-arm64',
-            if (!mir) '--no-simplify-mir',
-            '-o',
-            executable,
-          ];
-          expect(
-            await runCommand(
-              [...args, '--require-ssa'],
-              output: output,
-              errors: errors,
-              sdk: packagedSdkFor,
-            ),
-            1,
-          );
-          expect('$errors', contains(refusal));
-          expect(File(executable).existsSync(), isFalse);
-          errors.clear();
-          expect(
-            await runCommand(
-              [...args, '--experimental-ssa'],
-              output: output,
-              errors: errors,
-              sdk: packagedSdkFor,
-            ),
-            0,
-            reason: '$errors',
-          );
+          final executable = 'build/test/closure_calls/mir-$mir/fallback/$name';
           expect(await host.run(executable), (
             code: 0,
-            output: expected,
+            output: oracle.stdout,
             errors: '',
-          ));
-          File(executable).deleteSync();
+          ), reason: executable);
         }
       }
     });

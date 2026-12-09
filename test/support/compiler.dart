@@ -8,6 +8,7 @@ import 'package:dartc_compiler/translate.dart';
 import 'package:dartc_driver/dartc_driver.dart' show Declaration;
 import 'package:test/test.dart';
 
+import 'closure_cases.dart';
 import 'hosts.dart';
 
 /// Builds the native artifacts for the driver tests and compiler validation.
@@ -236,6 +237,12 @@ Future<void> _compileClosureCalls(
     '$output/completing',
   );
   final source = Directory('test/driver/closure_calls').absolute.path;
+  await _compileClosureFallbacks(
+    sdk,
+    optimized,
+    '$source/fallback',
+    '$output/fallback',
+  );
   for (final (name, bodies) in [
     (
       'immediate',
@@ -264,6 +271,66 @@ Future<void> _compileClosureCalls(
       caller: '$source/caller.c',
       output: '$output/$name',
     );
+  }
+}
+
+Future<void> _compileClosureFallbacks(
+  SdkSources sdk,
+  bool optimized,
+  String source,
+  String output,
+) async {
+  final directory = Directory(output)..createSync(recursive: true);
+  final strict = directory.createTempSync('strict-');
+  try {
+    for (final MapEntry(key: name, value: refusal)
+        in closureFallbacks.entries) {
+      final args = [
+        '$source/$name.dart',
+        '--target=macos-arm64',
+        if (!optimized) '--no-simplify-mir',
+      ];
+      final report = StringBuffer(), errors = StringBuffer();
+      final unwritten = '${strict.path}/$name';
+      final status = await runCommand(
+        [...args, '--require-ssa', '-o', unwritten],
+        output: report,
+        errors: errors,
+        sdk: (_) => sdk,
+      );
+      if (status != 1 ||
+          !'$errors'.contains(refusal) ||
+          strict.listSync().isNotEmpty) {
+        throw StateError(
+          '$name: expected strict SSA refusal "$refusal" ($status): $errors',
+        );
+      }
+      report.clear();
+      errors.clear();
+      final fallback = await runCommand(
+        [
+          ...args,
+          '--experimental-ssa',
+          '--report-backend',
+          '-o',
+          '$output/$name',
+        ],
+        output: report,
+        errors: errors,
+        sdk: (_) => sdk,
+      );
+      final backend = '$report'.split('\n').first;
+      if (fallback != 0 ||
+          !(backend.startsWith('backend=legacy ') ||
+              backend.startsWith('backend=mixed '))) {
+        throw StateError(
+          '$name: expected fallback ($fallback): $report$errors',
+        );
+      }
+      stdout.writeln('$output/$name: $backend');
+    }
+  } finally {
+    strict.deleteSync(recursive: true);
   }
 }
 
