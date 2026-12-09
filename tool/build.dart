@@ -69,12 +69,14 @@ Future<void> main(List<String> arguments) async {
       [output],
       [command.path, '--target=$label', '--symbols', '-o', executable],
     );
+    final bundle = 'build/standalone/dartc-$label';
     await _run('python3', [
       'tool/release_archive.py',
       executable,
-      'build/standalone/dartc-$label.tar.xz',
+      '$bundle.tar.xz',
       shared,
     ]);
+    await File('$bundle.json').copy('native/$label/dartc-$label.json');
   }
 }
 

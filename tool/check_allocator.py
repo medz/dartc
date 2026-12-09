@@ -4,7 +4,6 @@ import bisect
 import re
 import subprocess
 import sys
-from collections import deque
 
 
 def check(binary):
@@ -29,38 +28,46 @@ def check(binary):
             imported = bindings[int(page[1], 16) + int(slot[1] or "0", 16)]
             functions[pc] = f"libSystem.{imported}"
     starts = sorted(functions)
-    def owner(pc):
-        return functions[starts[bisect.bisect_right(starts, pc) - 1]]
+    def start(pc):
+        return starts[bisect.bisect_right(starts, pc) - 1]
 
     root = ".allocate"
     entry, = [at for at, name in functions.items() if name == root]
-    pending = deque([(entry, (root,))])
+    pending = [(entry, (root,))]
     seen = set()
     while pending:
-        pc, path = pending.popleft()
+        pc, path = pending.pop()
         if pc in seen:
             continue
         seen.add(pc)
         op, args = instructions[pc]
-        if op in {"ret", "brk"}:
+        if op == "ret":
             continue
-        if op in {"blr", "br"}:
+        if op in {"brk", "blr", "br"}:
             raise ValueError("allocator effect: " + " -> ".join((*path, f"{op} {args} at {pc:#x}")))
         if op != "b":
             pending.append((pc + 4, path))
         if op in {"bl", "b", "cbz", "cbnz", "tbz", "tbnz"} or op.startswith("b."):
             target = int(re.search(r"(0x[\da-f]+)\s+<", args)[1], 16)
-            name = owner(target)
+            at, caller = start(target), start(pc)
+            name = functions[at]
             if target in functions:
                 if name in {"libSystem._mmap", "libSystem._munmap", "libSystem._bzero"}:
                     continue
-                if re.fullmatch(r"dart\.\d+\.(throw OutOfMemoryError|afterCollection)", name):
+                # Allocation explicitly reports OOM when _found cannot obtain a cell.
+                if (re.fullmatch(r"dart\.\d+\.throw OutOfMemoryError", name)
+                        and (caller == entry or functions[caller].endswith("._allocateSlowly"))):
                     continue
                 if target == entry or name in {".throw", ".stackOverflow"} or name.startswith("libSystem."):
                     raise ValueError("allocator effect: " + " -> ".join((*path, name)))
-            pending.append((target, path if name == path[-1] else (*path, name)))
-    print(f"checked {len({owner(pc) for pc in seen})} allocator functions")
+            if at != caller:
+                path = (*path, name if target == at else f"{name}+{target - at:#x}")
+            pending.append((target, path))
+    print(f"checked {len({start(pc) for pc in seen})} allocator functions")
 
 
 if __name__ == "__main__":
-    check(sys.argv[1])
+    try:
+        check(sys.argv[1])
+    except ValueError as error:
+        sys.exit(str(error))

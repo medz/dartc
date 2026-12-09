@@ -87,9 +87,6 @@ jobs:
                 "test/driver/compiler_workers_test.dart": [
                   "the same C host calls objects built by one and two workers"
                 ],
-                "test/driver/heap_test.dart": [
-                  "regular GC reuses zeroed blocks, preserves young edges and releases idle memory"
-                ],
                 "test/driver/reproducibility_test.dart": [
                   "two clean directories produce the same SSA executable"
                 ],
@@ -152,6 +149,12 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/solver"
           "$RUNNER_TEMP/solver/bin/pip" install --no-deps --require-hashes -r tool/z3-macos-arm64.txt
           "$RUNNER_TEMP/solver/bin/python" tool/verify_wrapped_add.py
+
+      - name: Validate the regular collector and its native allocator calls
+        if: matrix.host == 'macOS ARM64'
+        run: |
+          python3 -B tool/check_allocator.py build/test/heap/reuse
+          build/test/heap/reuse
 
       - name: Check that SSA verification preserves artifact bytes
         if: matrix.host == 'macOS ARM64'

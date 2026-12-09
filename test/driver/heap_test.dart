@@ -81,19 +81,6 @@ void main() async {
 ''';
 
 void main() {
-  for (final host in Host.all.where((host) => host.target == .macosArm64)) {
-    test('regular GC reuses zeroed blocks, preserves young edges and releases idle memory', () async {
-      const program = 'build/test/heap/reuse';
-      final graph = await Process.run('python3', [
-        'tool/check_allocator.py',
-        program,
-      ]);
-      expect(graph.exitCode, 0, reason: '${graph.stderr}');
-      final run = await host.run(program);
-      expect(run, (code: 0, output: '', errors: ''));
-    });
-  }
-
   void limited(String name, int megabytes, String source) =>
       test(name, () async {
         expect(await _run(source), lessThan(megabytes * _megabyte));

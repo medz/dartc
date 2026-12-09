@@ -9,7 +9,7 @@ import 'package:test/test.dart';
 
 import 'hosts.dart';
 
-/// Builds the native artifacts consumed by the driver tests.
+/// Builds the native artifacts for the driver tests and compiler validation.
 Future<void> main() async {
   final source = Directory('test/driver/record_projection')
       .resolveSymbolicLinksSync();
@@ -121,9 +121,8 @@ Future<void> _compileHeapValidation(Host host) async {
   final files = await packagedSdkFiles();
   final validationSdk = sdkFor(host.target, {
     ...files,
-    'native/async/heap_checks.dart': File(
-      'test/support/sdk/async/heap_checks.dart',
-    ).readAsStringSync(),
+    'native/async/heap_checks.dart': File('tool/validation/heap_checks.dart')
+        .readAsStringSync(),
   });
   final input = File('build/test/heap/main.dart')..createSync(recursive: true);
   input.writeAsStringSync(

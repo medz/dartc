@@ -38,6 +38,7 @@ jobs:
             build/standalone/*.tar.xz
             build/standalone/*.json
             native/*/libdartc.*
+            native/*/dartc-*.json
 
   consume:
     needs: package
@@ -66,6 +67,7 @@ jobs:
           LIB: ${{ matrix.lib }}
         run: |
           ulimit -c 0
+          cmp "build/standalone/dartc-$TARGET.json" "native/$TARGET/dartc-$TARGET.json"
           python3 -B "$GITHUB_WORKSPACE/tool/release_smoke.py" \
             "build/standalone/dartc-$TARGET.json" "native/$TARGET/$LIB" \
             ${{ matrix.target == 'macos_arm64' && '--debug-signal' || '' }}

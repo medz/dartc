@@ -1,4 +1,4 @@
-// Linked into dart:async only when building the native heap validation program.
+// Linked into dart:async only for native collector validation.
 import 'dart:_heap/blocks.dart' as block;
 import 'dart:_heap/collector.dart' as gc;
 import 'dart:_heap/heap_state.dart' as state;

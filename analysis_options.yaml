@@ -12,7 +12,7 @@ analyzer:
     - src/sdk/std/**
     - src/sdk/native/**
     # Compiled in dart:async by the native fixture build.
-    - test/support/sdk/**
+    - tool/validation/heap_checks.dart
 
 linter:
   rules:
