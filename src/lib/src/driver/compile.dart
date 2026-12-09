@@ -12,12 +12,12 @@ import 'package:dartc_compiler/source.dart';
 import 'package:dartc_compiler/translate.dart';
 import 'package:dartc_driver/dartc_driver.dart'
     show
+        CExport,
         ObjectPlan,
         SsaCodeContract,
         SsaCommandFallback,
         SsaCommandImage,
-        SsaObjectContract,
-        declarationOf;
+        SsaObjectContract;
 
 export 'package:dartc_driver/dartc_driver.dart' show SsaVerificationError;
 
@@ -117,6 +117,7 @@ Future<ExecutableBuild> buildExecutable(
 ObjectPlan _plan(
   SourceProgram program, {
   bool executable = false,
+  List<CExport<SourceUnit>> exports = const [],
   bool? verifiesSsa,
 }) => ObjectPlan(
   [
@@ -125,6 +126,7 @@ ObjectPlan _plan(
         for (final unit in library.units) unit.ast,
   ],
   entry: executable ? program.main.element.entryPoint : null,
+  cExports: exports,
   verifiesSsa: verifiesSsa,
   refuseInitializer: (init, message) => throw CompileFailure([
     SourceProblem(init.path, init.line, init.column, message),
@@ -213,10 +215,9 @@ Future<({Uint8List bytes, String header})> _ssaObject(
   String? archive,
 }) async {
   final api = libraryInterface(program, options.target);
-  final plan = _plan(program);
+  final plan = _plan(program, exports: api.entries);
   final simplifies = options.optimizations.contains(Optimization.simplifyMir);
   final object = await plan.library(
-    entries: api.entries.map((e) => declarationOf(e.element)).toSet(),
     archive: archive,
     simplifies: simplifies,
     workers: options.workers,

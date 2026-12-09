@@ -3,18 +3,15 @@ import 'package:analyzer/dart/ast/ast.dart'
 import 'package:analyzer/dart/ast/ast.dart' as ast show NullLiteral;
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
-import 'package:dartc_ffi/dartc_ffi.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart' hide FunctionBody;
 
 part 'src/builder.dart';
 part 'src/bindings.dart';
 
-/// The compiled Dart bodies and the C interfaces of their exports.
+/// The compiled Dart bodies and the facts discovered while building them.
 typedef LibraryMir = ({
   List<MirFunction> functions,
-  Map<Declaration, String> exports,
-  Map<Declaration, IntegerAbi> exportAbis,
   Set<Declaration> guarded,
   Map<Declaration, BindingInitializer> initializers,
   Declaration? command,
@@ -45,7 +42,20 @@ LibraryMir buildLibraryMir(
     return id;
   }
 
-  final native = _discover(sources, executable, request);
+  for (final variable
+      in sources.variables.keys.whereType<TopLevelVariableElement>()) {
+    final getter = variable.getter;
+    if (!variable.isConst && getter != null && _binding(getter)) {
+      request(getter, []);
+    }
+  }
+  for (final node in sources.userFunctions) {
+    final e = node.declaredFragment!.element;
+    if (e is! TopLevelFunctionElement || !_signature(e, executable)) continue;
+    final types = e.formalParameters.map((p) => _valueType(p.type)!).toList();
+    // Object parameters acquire their representation at ordinary call sites.
+    if (!types.contains(_Value.object)) request(e, types);
+  }
   Declaration? command;
   while (pending.isNotEmpty) {
     final id = pending.keys.first;
@@ -69,58 +79,12 @@ LibraryMir buildLibraryMir(
   }
   return (
     functions: functions,
-    exports: native.names,
     guarded: sources.guarded,
-    exportAbis: native.abis,
     initializers: sources.initializers,
     command: command,
     integerAbi: integerAbi,
     listParameters: listParameters,
   );
-}
-
-({Map<Declaration, String> names, Map<Declaration, IntegerAbi> abis}) _discover(
-  _FunctionSources sources,
-  bool executable,
-  Declaration Function(ExecutableElement, List<_Value>) request,
-) {
-  final exports = <Declaration, String>{};
-  final exportAbis = <Declaration, IntegerAbi>{};
-  final named = <String, int>{};
-  for (final variable
-      in sources.variables.keys.whereType<TopLevelVariableElement>()) {
-    final getter = variable.getter;
-    if (!variable.isConst && getter != null && _binding(getter)) {
-      request(getter, []);
-    }
-  }
-  for (final node in sources.userFunctions) {
-    final e = node.declaredFragment!.element;
-    final annotation = exportAnnotation(e);
-    final export = annotation == null
-        ? null
-        : annotation.getField('symbol')?.toStringValue() ?? e.displayName;
-    if (export != null) {
-      named.update(export, (n) => n + 1, ifAbsent: () => 1);
-    }
-    if (e is! TopLevelFunctionElement || !_signature(e, executable)) continue;
-    final types = e.formalParameters.map((p) => _valueType(p.type)!).toList();
-    // Object parameters acquire their representation at ordinary call sites.
-    if (!types.contains(_Value.object)) request(e, types);
-    if (export != null &&
-        annotation != null &&
-        _int(e.returnType) &&
-        types.every((type) => type == .integer)) {
-      final abi = integerExportAbi(annotation, types.length);
-      if (abi != null) {
-        final declaration = declarationOf(e);
-        exports[declaration] = export;
-        exportAbis[declaration] = abi;
-      }
-    }
-  }
-  exports.removeWhere((id, name) => named[name] != 1 || !_cName.hasMatch(name));
-  return (names: exports, abis: exportAbis);
 }
 
 /// The declaration that MIR calls [element] by.
@@ -219,8 +183,6 @@ final class _FunctionSources(
     Iterable<CompilationUnit> units,
   ) => units.expand((u) => u.declarations.whereType<FunctionDeclaration>());
 }
-
-final _cName = RegExp(r'^[A-Za-z_][A-Za-z_0-9]*$');
 
 MirFunction? _build(
   ExecutableElement element,

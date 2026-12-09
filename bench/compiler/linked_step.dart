@@ -34,6 +34,9 @@ Future<void> main(List<String> arguments) async {
   final plan = ObjectPlan(
     units,
     entry: entry,
+    cExports: object
+        ? readUnitExports(units, NativeTypes(.macosArm64))
+        : const [],
     sdkUnits: (e) => sdkUnits[e.uri]!,
   );
   final simplifies = mode == 'on';

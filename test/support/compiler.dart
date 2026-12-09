@@ -31,7 +31,7 @@ Future<void> main() async {
           if (optimized || pass != .simplifyMir) pass,
       },
     );
-    for (final name in ['direct', 'local']) {
+    for (final (name, body) in [('direct', 'directSum'), ('local', 'sum')]) {
       final input = File('$source/$name.dart');
       final work = Directory('$mode/$name')..createSync(recursive: true);
       final object = await buildLibrary(
@@ -41,7 +41,7 @@ Future<void> main() async {
         name: 'sum.o',
         options: options,
         ssaContract: SsaObjectContract(
-          requiredBodies: {(library: '${input.uri}', name: 'sum')},
+          requiredBodies: {(library: '${input.uri}', name: body)},
         ),
       );
       File('${work.path}/sum.o').writeAsBytesSync(object.bytes);
