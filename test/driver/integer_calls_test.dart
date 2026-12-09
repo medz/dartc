@@ -30,13 +30,6 @@ const _cases = [
 /// bytes of an object the new backend writes alone. A mixed object carries the
 /// existing compiler's runtime, so its bytes are not recorded.
 final _programs = {
-  'integer_steps': (
-    allowsLegacy: false,
-    bodies: const {'identity', 'step', 'callStep'},
-    plainOnly: const <String>{},
-    output: [for (final (x, _, step) in _cases) '$x $step $step'],
-    bytes: (plain: 464, optimized: 424),
-  ),
   'integer_sign': (
     allowsLegacy: false,
     bodies: const {'_increment', '_nextOr', 'signChecks'},
@@ -191,6 +184,32 @@ void _rejected(Host host) {
 void main() {
   for (final host in Host.all.where((host) => host.target == .macosArm64)) {
     _rejected(host);
+    test(
+      'C calls step directly and through a Dart caller on overflow',
+      () async {
+        for (final optimized in [false, true]) {
+          final path = 'build/test/integer_steps/mir-$optimized';
+          expect(
+            File('$path/integer_steps.o').lengthSync(),
+            optimized ? 424 : 464,
+          );
+          final run = await host.run(
+            '$path/caller',
+            arguments: [
+              for (final (x, y, _) in _cases) ...['$x', '$y'],
+            ],
+          );
+          expect(
+            (run.code, run.output, run.errors),
+            (
+              0,
+              [for (final (x, _, step) in _cases) '$x $step $step\n'].join(),
+              '',
+            ),
+          );
+        }
+      },
+    );
     test('a deep caller keeps stack checks above a guarded body', () async {
       const depth = 512;
       final work = writePackageSources({

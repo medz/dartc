@@ -11,6 +11,8 @@ analyzer:
     # Checked within the libraries they patch, by test/source/sdk_test.dart.
     - src/sdk/std/**
     - src/sdk/native/**
+    # Compiled in dart:async by the native fixture build.
+    - test/support/sdk/**
 
 linter:
   rules:

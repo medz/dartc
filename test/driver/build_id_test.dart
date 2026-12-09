@@ -10,21 +10,6 @@ import 'package:test/test.dart';
 import '../support/compiler.dart';
 import '../support/hosts.dart';
 
-/// Tells the build ID, which the official `dart run` does not know.
-const _source = r'''
-import 'dart:developer';
-import 'dart:io';
-
-void main() {
-  if (const bool.fromEnvironment('readTls')) {
-    try {
-      SecurityContext().usePrivateKeyBytes([]);
-    } on ArgumentError {}
-  }
-  print(NativeRuntime.buildId);
-}
-''';
-
 /// The build ID that tools find in [image]: the note of ELF, or LC_UUID.
 String _toldToTools(Uint8List image, {required bool isLinux}) {
   final header = isLinux
@@ -47,8 +32,8 @@ String _toldToTools(Uint8List image, {required bool isLinux}) {
 
 void main() {
   test('programs tell the build ID that tools find', () async {
-    final directory = writeSources({'main.dart': _source});
-    final path = '${directory.path}/main.dart';
+    final directory = writeSources({});
+    final path = File('test/driver/build_identity.dart').absolute.path;
     final official = await Process.run('$hostSdk/bin/dart', ['run', path]);
     expect(official.stdout, 'null\n', reason: '${official.stderr}');
     for (final host in Host.all) {

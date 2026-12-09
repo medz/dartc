@@ -17,7 +17,7 @@ on the Dart VM.
 With --release, it uses Python 3 to archive the compiler for every target and
 builds its shared library:
 build/standalone/<target>/dartc,
-build/standalone/dartc-<target>.tar.xz and native/<target>/libdartc.''';
+build/standalone/dartc-<target>.tar.xz, its .json manifest and native/<target>/libdartc.''';
 
 Future<void> main(List<String> arguments) async {
   final withOption = [
@@ -59,6 +59,7 @@ Future<void> main(List<String> arguments) async {
         library.path,
         '--kind=shared',
         '--target=$label',
+        '--symbols',
         if (mac) '--install-name=@rpath/$name',
         '-o',
         shared,
@@ -66,12 +67,13 @@ Future<void> main(List<String> arguments) async {
     );
     await _compile(
       [output],
-      [command.path, '--target=$label', '-o', executable],
+      [command.path, '--target=$label', '--symbols', '-o', executable],
     );
     await _run('python3', [
       'tool/release_archive.py',
       executable,
       'build/standalone/dartc-$label.tar.xz',
+      shared,
     ]);
   }
 }
