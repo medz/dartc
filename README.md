@@ -308,6 +308,17 @@ DARTC_DISTRIBUTION=1 dart test test/distribution_test.dart
 dart pub publish --dry-run
 ```
 
+To run the release consumer check locally, ask Pub to write the package to a file
+instead of uploading it. The smoke test unpacks that archive, resolves a separate
+project with a fresh Pub cache, runs both the CLI and API outputs, and links a C
+caller against a generated header and object. A second project checks that
+removing the host library makes compilation fail.
+
+```sh
+PUB_HOSTED_URL=http://127.0.0.1:1 dart pub publish --skip-validation --to-archive=build/dartc-pub.tar.gz
+python3 -B tool/release_pub_smoke.py build/dartc-pub.tar.gz
+```
+
 ---
 
 <div align="center">
