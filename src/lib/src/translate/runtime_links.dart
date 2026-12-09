@@ -60,6 +60,12 @@ final class RuntimeLinks(
           ?.getClass('_ProcessUtils')!
           .getMethod('_setExitCode')!;
 
+  /// What gives `Uri.base`: `dart:io` if the program reaches it, as its
+  /// overrides can give another directory, or else `dart:core`.
+  TopLevelFunctionElement get _currentUri =>
+      _libraryIfReached('dart:io')?.getTopLevelFunction('_currentUri') ??
+      _core.getTopLevelFunction('_workingUri')!;
+
   /// The function type called [name], privately so in one of some libraries.
   FunctionType functionType(String name) =>
       (async.getTypeAlias('_$name') ??
@@ -70,6 +76,7 @@ final class RuntimeLinks(
   /// The only function called [name], or privately so in one of some libraries.
   /// What the program gives the runtime is `external` there.
   TopLevelFunctionElement function(String name) {
+    if (name == 'currentUri') return _currentUri;
     final found = [
       _core.getTopLevelFunction('_$name'),
       for (final uri in const ['async', 'typed_data', 'ffi', 'io', 'isolate'])

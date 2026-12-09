@@ -25,7 +25,7 @@ const _longer = {
 
 /// The Dart files and lines of the existing compiler in `src/`. Wiring to
 /// `pub/` raises them and deleting what `pub/` replaces lowers them.
-const _legacy = (files: 337, lines: 58185);
+const _legacy = (files: 337, lines: 58212);
 
 /// The Dart files of this repository, without the official sources.
 List<String> _sources() {
