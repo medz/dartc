@@ -5,7 +5,8 @@ dartc compiles the Dart language ahead of time to executables, object files and 
 After cloning or changing dependencies, run `dart pub get` and then `dart run patchwork apply analyzer`.
 
 ```sh
-dart test                                     # everything, also analysis and formatting
+dart test --exclude-tags ssa-verification    # ordinary tests, also analysis and formatting
+dart run test/support/ssa_verification.dart   # verifier tests with fresh fixtures
 dart test test/language -N 'part of a name'   # some
 dart run tool/expect.dart --update <files>    # writes what test programs do, as the official dart does it
 dart run tool/build.dart                      # dartc built by dartc, build/dartc; --release for every target

@@ -5,9 +5,18 @@ patch before running the tests. On macOS ARM64, first build the native
 fixtures with `dart run test/support/compiler.dart`.
 
 ```sh
-dart test                                # everything, on this machine
-dart test test/language -N 'closures'    # some
+dart test --exclude-tags ssa-verification       # ordinary tests, on this machine
+dart run test/support/ssa_verification.dart     # verifier tests
+dart test test/language -N 'closures'           # some
 ```
+
+Run the verifier wrapper from the repository root. It prepares fresh fixtures
+and runs their assertions before deleting the temporary directory. It does
+not reuse artifacts across invocations, including after uncommitted edits.
+Pass `diagnostic` to run only the broken-edge check, or `bytes` on macOS ARM64
+to check the four pure and mixed builds. With no argument, it runs the
+diagnostic everywhere and the byte check on macOS ARM64. The byte check does
+not run the executables.
 
 The macOS build also writes both MIR versions of `integer_steps.o`. In a Python virtual environment, install the pinned solver and check both emitted functions. `--replay` also links and runs the overflow counterexample.
 
@@ -67,7 +76,7 @@ and loopback and Unix sockets available:
 ```sh
 DARTC_TARGETS=linuxArm64,linuxX64 \
 DARTC_LINUX_ARM64_IMAGE=<local-image> DARTC_LINUX_X64_IMAGE=<local-image> \
-  dart test test/driver test/language
+  dart test --exclude-tags ssa-verification test/driver test/language
 ```
 
 Existing running containers may also be used. They need GNU `timeout` and the
@@ -76,5 +85,5 @@ temporary directory mounted at the same absolute path:
 ```sh
 DARTC_TARGETS=linuxArm64,linuxX64 \
 DARTC_LINUX_ARM64=<container> DARTC_LINUX_X64=<container> \
-  dart test test/driver test/language
+  dart test --exclude-tags ssa-verification test/driver test/language
 ```

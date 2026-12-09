@@ -288,8 +288,13 @@ dart run patchwork apply analyzer
 
 ```sh
 dart analyze --fatal-infos
-dart test
+dart test --exclude-tags ssa-verification
+dart run test/support/ssa_verification.dart
 ```
+
+On macOS ARM64, prepare the ordinary native fixtures as described in the
+[testing guide](test/README.md). The SSA verifier wrapper prepares its own
+fixtures on each run.
 
 Build dartc with dartc, as one program that needs no other files. Without `--with=<dartc>`, the compiler that builds it runs from its source on the Dart VM:
 
