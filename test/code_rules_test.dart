@@ -5,6 +5,8 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:test/test.dart';
 
+import 'support/dependencies.dart';
+
 /// Files and functions that were longer before the limits were checked, with
 /// their lengths then. They may shrink but not grow.
 const _longer = {
@@ -23,7 +25,7 @@ const _longer = {
 
 /// The Dart files and lines of the existing compiler in `src/`. Wiring to
 /// `pub/` raises them and deleting what `pub/` replaces lowers them.
-const _legacy = (files: 337, lines: 58090);
+const _legacy = (files: 337, lines: 58171);
 
 /// The Dart files of this repository, without the official sources.
 List<String> _sources() {
@@ -67,34 +69,8 @@ void main() {
     expect(result.exitCode, 0, reason: '${result.stdout}');
   });
 
-  test('the legacy compiler crosses into pub only through its driver', () {
-    final packages = {
-      for (final folder in Directory('pub').listSync().whereType<Directory>())
-        if (File('${folder.path}/pubspec.yaml').existsSync())
-          folder.uri.pathSegments.where((part) => part.isNotEmpty).last,
-    };
-    final root = Directory.current.uri;
-    final failures = <String>[];
-    for (final path in _sources()) {
-      final isLegacy = path.startsWith('src/lib/');
-      if (!isLegacy && !path.startsWith('pub/')) continue;
-      for (final reference in _references(path)) {
-        final uri = Uri.parse(reference);
-        final next = root.resolve(path).resolveUri(uri).toString();
-        final isPub = uri.scheme == 'package'
-            ? packages.contains(uri.pathSegments.firstOrNull)
-            : next.startsWith(root.resolve('pub/').toString());
-        final isSrc = uri.scheme == 'package'
-            ? uri.pathSegments.firstOrNull == 'dartc_compiler'
-            : next.startsWith(root.resolve('src/').toString());
-        if (isLegacy
-            ? isPub && reference != 'package:dartc_driver/dartc_driver.dart'
-            : isSrc) {
-          failures.add('$path → $reference');
-        }
-      }
-    }
-    expect(failures, isEmpty);
+  test('compiler dependencies follow the package and phase boundaries', () {
+    expect(dependencyViolations(_sources()), isEmpty);
   });
 
   test('src/ has the files and lines recorded for it', () {
@@ -135,23 +111,6 @@ void main() {
     }
     expect(found, isEmpty);
   });
-}
-
-/// URIs named by a library, including conditional imports and exports.
-Iterable<String> _references(String path) sync* {
-  final unit = parseString(
-    content: File(path).readAsStringSync(),
-    path: path,
-    throwIfDiagnostics: false,
-  ).unit;
-  for (final directive in unit.directives.whereType<UriBasedDirective>()) {
-    if (directive.uri.stringValue case final String uri) yield uri;
-    if (directive is NamespaceDirective) {
-      for (final configuration in directive.configurations) {
-        if (configuration.uri.stringValue case final String uri) yield uri;
-      }
-    }
-  }
 }
 
 /// Calls [_found] with the name and length of each function with a body.

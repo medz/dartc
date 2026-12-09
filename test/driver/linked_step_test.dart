@@ -99,22 +99,38 @@ void main() => print(read());
         'dartc links and runs step with MIR optimization $simplifies',
         () async {
           final out = '${writeSources({}).path}/step';
+          final report = StringBuffer();
           final errors = StringBuffer();
           final code = await runCommand(
             [
               'test/driver/linked_step.dart',
               '--target=macos-arm64',
-              '--experimental-ssa',
+              '--require-ssa',
+              '--report-backend',
               if (!simplifies) '--no-simplify-mir',
               '--symbols',
               '-o',
               out,
             ],
-            output: StringBuffer(),
+            output: report,
             errors: errors,
             sdk: packagedSdkFor,
+            executableContract: SsaExecutableContract(
+              requiredBodies: {
+                (
+                  library: _sourceUri('test/driver/linked_step.dart'),
+                  name: 'main',
+                ),
+                (
+                  library: _sourceUri('test/driver/integer_steps.dart'),
+                  name: 'step',
+                ),
+                (library: 'dart:core', name: 'print<integer>'),
+              },
+            ),
           );
           expect(code, 0, reason: '$errors');
+          expect('$report', 'backend=ssa target=macos-arm64\n');
           for (final (args, output) in [
             (<String>[], '-1\n'),
             (['one', 'two', 'three'], '2\n'),
@@ -162,6 +178,7 @@ void main() => print(read());
           expect(asm, isNot(contains('\ndart.')));
         },
       );
+      _mixedExecutable(host, simplifies);
     }
     test(
       'ordinary calls print both signed limits, embedded zeroes and Unicode',
@@ -291,11 +308,16 @@ $head
         expect(names.stdout, contains('.print<integer>'));
       },
     );
-    test(
-      'a native function calls a later fragment in the executable',
-      () async {
-        final work = writeSources({
-          'main.dart': '''
+  }
+}
+
+String _sourceUri(String path) =>
+    Uri.file(File(path).resolveSymbolicLinksSync()).toString();
+
+void _mixedExecutable(Host host, bool simplifies) {
+  test('dartc links and runs a mixed executable with MIR optimization $simplifies', () async {
+    final work = writeSources({
+      'main.dart': '''
 int incrementTwice(int n) => twice(n) + 1;
 int twice(int n) => n + n;
 void main(List<String> args) {
@@ -303,24 +325,56 @@ void main(List<String> args) {
   print(args[0]);
 }
 ''',
-        });
-        final out = '${work.path}/program';
-        writeProgram(
-          await compileProgram(
-            '${work.path}/main.dart',
-            CompileOptions(
-              target: host.target,
-              experimentalSsa: true,
-              workers: 2,
-            ),
-          ),
-          out,
-        );
-        for (final first in ['a', '你好']) {
-          final run = await host.run(out, arguments: [first, 'b', 'c']);
-          expect((run.code, run.output, run.errors), (0, '7\n$first\n', ''));
-        }
-      },
+    });
+    final input = '${work.path}/main.dart', out = '${work.path}/program';
+    final args = [
+      input,
+      '--target=macos-arm64',
+      '--report-backend',
+      if (!simplifies) '--no-simplify-mir',
+      '--workers=2',
+      '-o',
+      out,
+    ];
+    final rejected = StringBuffer(), refusalOutput = StringBuffer();
+    final status = await runCommand(
+      [...args, '--require-ssa'],
+      output: refusalOutput,
+      errors: rejected,
+      sdk: packagedSdkFor,
     );
-  }
+    expect(status, 1);
+    expect('$refusalOutput', isEmpty);
+    const reason =
+        'Not supported yet: the entry point falls outside the SSA executable subset.';
+    expect(
+      '$rejected',
+      '${File(input).resolveSymbolicLinksSync()}:3:6: $reason (this executable requires SSA)\n',
+    );
+    expect(File(out).existsSync(), isFalse);
+
+    final report = StringBuffer(), errors = StringBuffer();
+    final code = await runCommand(
+      [...args, '--experimental-ssa'],
+      output: report,
+      errors: errors,
+      sdk: packagedSdkFor,
+      executableContract: SsaExecutableContract(
+        allowsLegacy: true,
+        requiredBodies: {
+          for (final name in ['incrementTwice', 'twice'])
+            (library: _sourceUri(input), name: name),
+        },
+      ),
+    );
+    expect(code, 0, reason: '$errors');
+    expect(
+      '$report',
+      'backend=mixed target=macos-arm64\n${File(input).resolveSymbolicLinksSync()}:3:6: $reason\n',
+    );
+    for (final first in ['a', '你好']) {
+      final run = await host.run(out, arguments: [first, 'b', 'c']);
+      expect((run.code, run.output, run.errors), (0, '7\n$first\n', ''));
+    }
+  });
 }
