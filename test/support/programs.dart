@@ -14,6 +14,13 @@ import 'compiler.dart';
 import 'expectations.dart';
 import 'hosts.dart';
 
+/// The target and options of a program that ran and matched its output.
+typedef NativeLanguageMode = ({
+  Target target,
+  bool optimizes,
+  bool collectsAlways,
+});
+
 /// Runs the programs in `test/programs` under [area], which do what their
 /// comments tell, optimized and not, and when collecting always.
 ///
@@ -30,13 +37,30 @@ void programs(String area) {
       },
       _ => {'main.dart': File(entity.path).readAsStringSync()},
     };
-    test(name, () async {
-      final expected = Expectations.of(sources['main.dart']!);
-      expect(expected.isTold, isTrue, reason: 'nothing is expected');
-      // Outside the package, as users have them.
-      await _check('${writeSources(sources).path}/main.dart', expected);
-    }, timeout: const Timeout.factor(6));
+    test(
+      name,
+      () => checkLanguageProgram(sources),
+      timeout: const Timeout.factor(6),
+    );
   }
+}
+
+/// Runs one fixture with its normal output, exit and diagnostic checks.
+/// Reports a mode only after the native run matches those checks.
+Future<void> checkLanguageProgram(
+  Map<String, String> sources, {
+  bool emitsOtherTargets = true,
+  void Function(NativeLanguageMode)? onNativePass,
+}) {
+  final expected = Expectations.of(sources['main.dart']!);
+  expect(expected.isTold, isTrue, reason: 'nothing is expected');
+  // Outside the package, as users have them.
+  return _check(
+    '${writeSources(sources).path}/main.dart',
+    expected,
+    emitsOtherTargets: emitsOtherTargets,
+    onNativePass: onNativePass,
+  );
 }
 
 /// Checks that [source], which is generated, does what the official Dart says,
@@ -56,7 +80,12 @@ Future<void> checkGenerated(String source, List<String> output) => _check(
   Expectations(output: output),
 );
 
-Future<void> _check(String path, Expectations expected) async {
+Future<void> _check(
+  String path,
+  Expectations expected, {
+  bool emitsOtherTargets = true,
+  void Function(NativeLanguageMode)? onNativePass,
+}) async {
   if (expected.isRefused) {
     final elsewhere = expected.elsewhere;
     final fails = elsewhere == null
@@ -103,8 +132,14 @@ Future<void> _check(String path, Expectations expected) async {
         if (collectsAlways) 'collecting always',
       ].join(', ');
       agrees(level, code, output, errors);
+      onNativePass?.call((
+        target: host.target,
+        optimizes: optimizes,
+        collectsAlways: collectsAlways,
+      ));
     }
   }
+  if (!emitsOtherTargets) return;
   // Code for the targets that no host runs is still made.
   final run = {for (final host in Host.all) host.target};
   for (final target in Target.values.where((t) => !run.contains(t))) {
