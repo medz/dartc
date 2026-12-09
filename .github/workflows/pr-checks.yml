@@ -56,7 +56,12 @@ jobs:
         run: python3 -B -m unittest discover -s test/support -p run_native_test.py
 
       - name: Check SSA verification diagnostics
-        run: dart test test/driver/ssa_verification_test.dart --reporter expanded
+        run: |
+          DARTC_SSA_VERIFICATION_DIR=$(mktemp -d "$RUNNER_TEMP/ssa-verification.XXXXXX")
+          export DARTC_SSA_VERIFICATION_DIR
+          dart run test/support/ssa_verification.dart diagnostic
+          dart test test/driver/ssa_verification_test.dart --reporter expanded \
+            --name '^the compiler reports the broken lowering edge and how to rerun$'
 
       - name: Run the code rules
         run: |
@@ -173,7 +178,12 @@ jobs:
 
       - name: Check that SSA verification preserves artifact bytes
         if: matrix.host == 'macOS ARM64'
-        run: dart test test/driver/ssa_verification_test.dart --reporter expanded
+        run: |
+          DARTC_SSA_VERIFICATION_DIR=$(mktemp -d "$RUNNER_TEMP/ssa-verification.XXXXXX")
+          export DARTC_SSA_VERIFICATION_DIR
+          dart run test/support/ssa_verification.dart bytes
+          dart test test/driver/ssa_verification_test.dart --reporter expanded \
+            --name '^verifying SSA preserves pure and mixed executable bytes$'
 
       - name: Link and run the native smoke cases
         shell: bash

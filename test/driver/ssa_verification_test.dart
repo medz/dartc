@@ -1,91 +1,27 @@
-import 'dart:convert';
 import 'dart:io';
 
-import 'package:dartc_compiler/driver.dart';
 import 'package:test/test.dart';
 
-import '../support/compiler.dart';
 import '../support/hosts.dart';
-
-const _rerun =
-    'DARTC_VERIFY_SSA=1 dart test test/driver/ssa_verification_test.dart';
-
-// The standalone executable uses the same command with its embedded SDK.
-const _command = '''
-import 'dart:io';
-import 'package:dartc_compiler/driver.dart';
-
-Future<void> main(List<String> args) async {
-  exitCode = await runCommand(args, output: stdout, errors: stderr, sdk: packagedSdkFor);
-}
-''';
-
-File _withBrokenLowering(Directory work) {
-  final workspace = File('.dart_tool/package_config.json').absolute;
-  final config =
-      jsonDecode(workspace.readAsStringSync()) as Map<String, Object?>;
-  final packages = (config['packages'] as List<Object?>)
-      .cast<Map<String, Object?>>();
-  for (final package in packages) {
-    final root = workspace.uri.resolve(package['rootUri'] as String);
-    package['rootUri'] = Directory.fromUri(root).uri.toString();
-  }
-  const filename = 'dartc_lowering.dart';
-  final lowering = packages.singleWhere(
-    (package) => package['name'] == 'dartc_lowering',
-  );
-  final library = Uri.parse(lowering['rootUri'] as String)
-      .resolve(lowering['packageUri'] as String);
-  final source = File.fromUri(library.resolve(filename)).readAsStringSync();
-  const edge = 'Edge(yes.block, arguments)';
-  expect(
-    RegExp(RegExp.escape(edge)).allMatches(source),
-    hasLength(1),
-    reason: _rerun,
-  );
-  final overlay = work.uri.resolve('lowering/');
-  lowering['rootUri'] = overlay.toString();
-  File.fromUri(
-      overlay.resolve(lowering['packageUri'] as String).resolve(filename),
-    )
-    ..createSync(recursive: true)
-    ..writeAsStringSync(source.replaceFirst(edge, 'Edge(yes.block)'));
-  return File.fromUri(work.uri.resolve('package_config.json'))
-    ..writeAsStringSync(jsonEncode(config));
-}
+import '../support/ssa_verification.dart';
 
 void main() {
-  test('the compiler reports the broken lowering edge and how to rerun', () async {
-    final work = writeSources({
-      'command.dart': _command,
-      'choose value.dart': '''
-int choose(int a, int b, int n) => n < 0 ? a : b;
-void main(List<String> args) => print(choose(4, 9, args.length));
-''',
-    });
-    final config = _withBrokenLowering(work);
-    final source = File.fromUri(work.uri.resolve('choose value.dart'));
-    final output = File.fromUri(work.uri.resolve('program'));
-    final args = [
-      source.path,
-      '--target=macos-arm64',
-      '--require-ssa',
-      '-o',
-      output.path,
-    ];
-    final result = await Process.run(
-      Platform.resolvedExecutable,
-      ['--packages=${config.path}', '${work.path}/command.dart', ...args],
-      environment: {'DARTC_VERIFY_SSA': '1'},
-    );
+  test('the compiler reports the broken lowering edge and how to rerun', () {
+    final result = readSsaVerificationReceipt('diagnostic');
+    final source = File(result['source']! as String);
+    final output = result['output']! as String;
+    final rerun = '$ssaVerificationPrep diagnostic';
     expect(
-      (result.exitCode, result.stdout),
+      (result['code'], result['stdout']),
       (1, ''),
-      reason: '${result.stderr}\n$_rerun',
+      reason: '${result['stderr']}\n$rerun',
     );
-    final command = args.map((arg) => "'$arg'").join(' ');
+    final command = brokenLoweringArguments(
+      source.path,
+      output,
+    ).map((arg) => "'$arg'").join(' ');
     expect(
-      result.stderr,
+      result['stderr'],
       matches(
         RegExp(
           '^Invalid SSA after lowering in ${RegExp.escape('${source.uri}')}::choose, '
@@ -93,49 +29,25 @@ void main(List<String> args) => print(choose(4, 9, args.length));
           '\nRerun: DARTC_VERIFY_SSA=1 dartc ${RegExp.escape(command)}\n\$',
         ),
       ),
-      reason: _rerun,
+      reason: rerun,
     );
-    expect(output.existsSync(), isFalse);
+    expect(result['created'], isEmpty, reason: rerun);
   });
 
-  for (final host in Host.all.where((host) => host.target == .macosArm64)) {
-    test('verifying SSA preserves pure and mixed executable bytes', () async {
-      final source = writeSources({
-        'mixed.dart': '''
-int twice(int x) => x + x;
-void main(List<String> args) {
-  print(twice(args.length));
-  print(args[0]);
-}
-''',
-      });
-      final options = CompileOptions(
-        target: host.target,
-        experimentalSsa: true,
-      );
-      final sdk = await packagedSdkFor(options);
-      for (final (path, backend) in [
-        ('test/driver/linked_step.dart', ExecutableBackend.ssa),
-        ('${source.path}/mixed.dart', ExecutableBackend.mixed),
-      ]) {
-        final baseline = await buildExecutable(
-          path,
-          sdk,
-          options,
-          verifiesSsa: false,
-        );
-        final verified = await buildExecutable(
-          path,
-          sdk,
-          options,
-          verifiesSsa: true,
-        );
+  if (Host.all.any((host) => host.target == .macosArm64)) {
+    test('verifying SSA preserves pure and mixed executable bytes', () {
+      final builds = readSsaVerificationReceipt('bytes');
+      final rerun = '$ssaVerificationPrep bytes';
+      for (final (name, backend) in [('pure', 'ssa'), ('mixed', 'mixed')]) {
         expect(
-          (baseline.backend, verified.backend),
+          (builds['$name-false'], builds['$name-true']),
           (backend, backend),
-          reason: _rerun,
+          reason: '$name: $rerun',
         );
-        expect(verified.bytes, baseline.bytes, reason: _rerun);
+        final baseline = ssaVerificationArtifact(name, false).readAsBytesSync();
+        final checked = ssaVerificationArtifact(name, true).readAsBytesSync();
+        expect(baseline, isNotEmpty, reason: '$name: $rerun');
+        expect(checked, baseline, reason: '$name: $rerun');
       }
     });
   }

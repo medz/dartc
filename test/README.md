@@ -9,6 +9,13 @@ dart test                                # everything, on this machine
 dart test test/language -N 'closures'    # some
 ```
 
+For `test/driver/ssa_verification_test.dart`, first run
+`dart run test/support/ssa_verification.dart diagnostic`. On macOS ARM64, also
+run the same command with `bytes` instead of `diagnostic` to prepare the pure
+and mixed executables. Regenerate those fixtures after changing the compiler.
+CI runs the diagnostic on Linux and compares the executable bytes on macOS
+ARM64; this comparison does not run the executables.
+
 The macOS build also writes both MIR versions of `integer_steps.o`. In a Python virtual environment, install the pinned solver and check both emitted functions. `--replay` also links and runs the overflow counterexample.
 
 ```sh
