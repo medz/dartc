@@ -5,6 +5,12 @@ library;
 /// Register 31 is the stack pointer or zero, depending on the instruction.
 const sp = 31, zero = 31, frame = 29, link = 30;
 
+/// Floating-point registers follow the 32 general-purpose register numbers.
+const d0 = 32;
+
+int sqrtDouble(int d, int n) => 0x1e61c000 | (n - d0) << 5 | (d - d0);
+int signedToDouble(int d, int n) => 0x9e620000 | n << 5 | (d - d0);
+
 /// Conditions of `b.cond` and `csel` by their numbers.
 enum Condition(final int bits) {
   eq(0),
@@ -79,7 +85,12 @@ int select(int d, int n, int m, Condition condition) =>
 int setIf(int d, Condition condition) =>
     0x9a800400 | zero << 16 | condition.inverse.bits << 12 | zero << 5 | d;
 
-int move(int d, int m) => 0xaa0003e0 | m << 16 | d;
+int move(int d, int m) => switch ((d >= d0, m >= d0)) {
+  (false, false) => 0xaa0003e0 | m << 16 | d,
+  (true, false) => 0x9e670000 | m << 5 | (d - d0),
+  (false, true) => 0x9e660000 | (m - d0) << 5 | d,
+  (true, true) => 0x1e604000 | (m - d0) << 5 | (d - d0),
+};
 
 /// SXTW Xd, Wn (SBFM Xd, Xn, #0, #31).
 int signExtendWord32(int d, int n) => 0x93407c00 | n << 5 | d;
@@ -96,9 +107,11 @@ int moveKeep(int d, int value, int shift) =>
     0xf2800000 | shift ~/ 16 << 21 | value << 5 | d;
 
 /// Loads the word at [n] plus eight times [index].
-int load(int t, int n, int index) => 0xf9400000 | index << 10 | n << 5 | t;
+int load(int t, int n, int index) =>
+    (t < d0 ? 0xf9400000 : 0xfd400000) | index << 10 | n << 5 | (t & 31);
 
-int store(int t, int n, int index) => 0xf9000000 | index << 10 | n << 5 | t;
+int store(int t, int n, int index) =>
+    (t < d0 ? 0xf9000000 : 0xfd000000) | index << 10 | n << 5 | (t & 31);
 
 /// `stp x29, x30, [sp, #-16]!`
 const pushFrame = 0xa9bf7bfd;

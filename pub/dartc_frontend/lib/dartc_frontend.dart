@@ -66,8 +66,9 @@ LibraryMir buildLibraryMir(
     if (element == entry && _commandSignature(entry!)) command = id;
     if (_int(element.returnType) &&
         _signature(element, false) &&
+        body.signature.doubles.isEmpty &&
         body.blocks.every(
-          (b) => b.definitions.every((d) => isIntegerOperation(d.$2)),
+          (b) => b.definitions.every((d) => isNonthrowingScalarOp(d.$2)),
         )) {
       integerAbi.add(id);
     }
@@ -211,6 +212,7 @@ MirFunction? _build(
 /// The value kinds this front end builds.
 enum _Value() {
   integer,
+  floating,
   boolean,
   stringList,
   string,
@@ -234,6 +236,7 @@ _Value? _valueType(DartType? type) {
   if (type.nullabilitySuffix != .none) return null;
   if (type.isDartCoreString) return .string;
   if (type.isDartCoreInt) return .integer;
+  if (type.isDartCoreDouble) return .floating;
   if (type.isDartCoreBool) return .boolean;
   if (type is InterfaceType &&
       type.isDartCoreList &&
@@ -245,6 +248,26 @@ _Value? _valueType(DartType? type) {
 }
 
 bool _int(DartType? type) => _valueType(type) == .integer;
+
+bool _numeric(DartType? type) => switch (_valueType(type)) {
+  _Value.integer || _Value.floating => true,
+  _ => false,
+};
+
+ScalarSignature _scalarSignature(ExecutableElement element) {
+  final returnsDouble = element.returnType.isDartCoreDouble;
+  if (!returnsDouble &&
+      !element.formalParameters.any((p) => p.type.isDartCoreDouble)) {
+    return const ScalarSignature();
+  }
+  return ScalarSignature(
+    returnsDouble: returnsDouble,
+    doubles: {
+      for (final (i, p) in element.formalParameters.indexed)
+        if (p.type.isDartCoreDouble) i,
+    },
+  );
+}
 
 /// The native entry supplies either no argument or the process argument list.
 bool _commandSignature(TopLevelFunctionElement element) {
@@ -262,11 +285,11 @@ bool _commandSignature(TopLevelFunctionElement element) {
 bool _signature(ExecutableElement element, bool executable) =>
     (executable || !element.library.isInSdk) &&
     element.typeParameters.isEmpty &&
-    (_int(element.returnType) || element.returnType is VoidType) &&
+    (_numeric(element.returnType) || element.returnType is VoidType) &&
     element.formalParameters.every(
       (p) =>
           p.isRequiredPositional &&
-          (_int(p.type) || executable && _valueType(p.type) != null),
+          (_numeric(p.type) || executable && _valueType(p.type) != null),
     );
 
 final class const _OutsideSlice() implements Exception;

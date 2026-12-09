@@ -8,7 +8,7 @@ import 'allocation.dart';
 import 'encoding.dart';
 
 /// Scratch registers, which hold a value only within one operation or move.
-const _left = 16, _right = 17;
+const _left = 16, _right = 17, _doubleScratch = d0 + 31;
 
 /// A move into a place, of a value from a place or of a constant.
 typedef _Move = ({Location? from, int? bits, Location to});
@@ -89,9 +89,12 @@ final class FunctionEmitter(
       }
     }
     _moveAll([
-      for (final (i, parameter) in function.parameters.indexed)
+      for (final (parameter, register) in argumentRegisters(
+        function.parameters,
+        function.signature,
+      ))
         if (_allocation.locations[parameter] case final to?)
-          (from: .inRegister(i), bits: null, to: to),
+          (from: .inRegister(register), bits: null, to: to),
     ]);
   }
 
@@ -108,22 +111,33 @@ final class FunctionEmitter(
 
   int _slot(Location at) => _allocation.saved.length + at.slot;
 
+  void _constant(int register, int bits) {
+    final word = register < d0 ? register : _left;
+    _words.addAll(materialize(word, bits));
+    if (word != register) _words.add(move(register, word));
+  }
+
   /// The register that has [value], using [scratch] if it is not in one.
   int _read(ValueId value, int scratch) {
     if (_allocation.constants[value] case final bits?) {
-      _words.addAll(materialize(scratch, bits));
+      _constant(scratch, bits);
       return scratch;
     }
     final at = _allocation.locations[value]!;
-    if (at.isRegister) return at.register;
-    _words.add(load(scratch, sp, _slot(at)));
+    if (at.isRegister) {
+      if ((at.register < d0) == (scratch < d0)) return at.register;
+      _words.add(move(scratch, at.register));
+    } else {
+      _words.add(load(scratch, sp, _slot(at)));
+    }
     return scratch;
   }
 
   /// The register in which to make [value].
   int _target(ValueId value) {
     final at = _allocation.locations[value]!;
-    return at.isRegister ? at.register : _left;
+    if (at.isRegister) return at.register;
+    return _allocation.doubles.contains(value) ? _doubleScratch : _left;
   }
 
   void _write(ValueId value, int register) {
@@ -145,7 +159,7 @@ final class FunctionEmitter(
   void _operation(ValueId id, WordOp operation) {
     final isDead =
         _allocation.uses(id) == 0 &&
-        operation is! CallI64 &&
+        operation is! CallDirect &&
         operation is! CallAddress &&
         operation is! StoreWord;
     if (isDead || operation is ConstI64) return;
@@ -153,6 +167,14 @@ final class FunctionEmitter(
     switch (operation) {
       case CopyI64(:final value):
         _write(id, _read(value, _left));
+      case SignedI64ToF64(:final value):
+        final d = _target(id);
+        _words.add(signedToDouble(d, _read(value, _left)));
+        _write(id, d);
+      case SqrtF64(:final value):
+        final d = _target(id);
+        _words.add(sqrtDouble(d, _read(value, _doubleScratch)));
+        _write(id, d);
       case SignExtendI32(:final value):
         final d = _target(id);
         _words.add(signExtendWord32(d, _read(value, _left)));
@@ -183,16 +205,19 @@ final class FunctionEmitter(
           select(d, _read(ifTrue, _left), _read(ifFalse, _right), holds),
         );
         _write(id, d);
-      case CallI64(:final target, :final arguments):
+      case CallDirect(:final target, :final arguments, :final signature):
         final tail = _allocation.tailCalls.contains(id);
         _moveAll([
-          for (final (i, argument) in arguments.indexed)
-            _moveOf(argument, .inRegister(i)),
+          for (final (argument, register) in argumentRegisters(
+            arguments,
+            signature,
+          ))
+            _moveOf(argument, .inRegister(register)),
         ]);
         if (tail) _restoreFrame();
         _calls.add(CallSite(_words.length * 4, symbolOf(target)));
         _words.add(tail ? branch(0) : call(0));
-        if (!tail) _write(id, 0);
+        if (!tail) _write(id, resultRegister(signature));
       case ConstI64():
         break;
       default:
@@ -323,7 +348,9 @@ final class FunctionEmitter(
     switch (end) {
       case Return(:final value):
         if (_allocation.tailCalls.contains(value)) return;
-        _moveAll([_moveOf(value, const .inRegister(0))]);
+        _moveAll([
+          _moveOf(value, .inRegister(resultRegister(function.signature))),
+        ]);
         _restoreFrame();
         _words.add(returnToLink);
       case Jump(:final edge):
@@ -400,7 +427,7 @@ final class FunctionEmitter(
     for (final (:from, :bits, :to) in moves) {
       if (from != null || bits == null) continue;
       final register = to.isRegister ? to.register : _left;
-      _words.addAll(materialize(register, bits));
+      _constant(register, bits);
       if (!to.isRegister) _words.add(store(register, sp, _slot(to)));
     }
   }

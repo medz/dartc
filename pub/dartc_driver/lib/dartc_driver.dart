@@ -7,8 +7,7 @@ import 'package:analyzer/dart/ast/ast.dart'
 import 'package:analyzer/dart/element/element.dart'
     show LibraryElement, TopLevelFunctionElement;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
-import 'package:dartc_ffi/dartc_ffi.dart'
-    show CExport, IntegerAbi, integerExportAbi;
+import 'package:dartc_ffi/dartc_ffi.dart' show CExport, NativeSignature;
 import 'package:dartc_frontend/dartc_frontend.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
@@ -81,7 +80,7 @@ final class ObjectPlan(
   late final Set<Declaration> _guards;
   late final Map<Declaration, int>? _signatures;
 
-  final _abis = <Declaration, IntegerAbi>{};
+  final _abis = <Declaration, NativeSignature>{};
   late final bool _ownsCEntries;
   final _literals = <String, String>{};
   ({Declaration root, bool needsCount})? _command;
@@ -140,8 +139,8 @@ final class ObjectPlan(
     for (final export in cExports) {
       final id = declarationOf(export.element);
       if (!symbols.containsKey(id)) continue;
-      final abi = integerExportAbi(export);
-      if (abi == null) continue;
+      final abi = export.signature;
+      if (!ScalarEntries.supports(abi)) continue;
       exports[id] = export.name;
       _abis[id] = abi;
     }
@@ -449,7 +448,7 @@ final class ObjectPlan(
   Uint8List writeObject(CompiledFunctions compilation) {
     return writeLibraryObject(
       compilation.fragments,
-      IntegerEntries(compilation.exports, symbols, _abis, compilation.pure),
+      ScalarEntries(compilation.exports, symbols, _abis, compilation.pure),
       bindingBytes: compilation.bindingBytes,
       allReturn: compilation.exports.keys.every(compilation.total.contains),
     );

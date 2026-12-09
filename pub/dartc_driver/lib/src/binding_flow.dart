@@ -181,7 +181,7 @@ MirFunction _pruneIntegerBranches(MirFunction body) {
           : BasicBlock(block.id, block.parameters, block.definitions, end),
     );
   }
-  return changed ? MirFunction(body.declaration, blocks) : body;
+  return changed ? body.withBlocks(blocks) : body;
 }
 
 int? _integerValue(MirOp op, int? Function(ValueId) read) => switch (op) {
@@ -260,6 +260,6 @@ bool _meet<K>(Map<K, Set<Declaration>> entries, K key, Set<Declaration> bound) {
   }
   return (
     bound: returns ?? const {},
-    body: visit == null ? body : MirFunction(body.declaration, blocks),
+    body: visit == null ? body : body.withBlocks(blocks),
   );
 }

@@ -102,7 +102,7 @@ MirFunction _substitute(
     }
     offset += tail.valueLimit;
   }
-  return MirFunction(function.declaration, blocks);
+  return function.withBlocks(blocks);
 }
 
 final class _Leaf(final MirFunction body) {

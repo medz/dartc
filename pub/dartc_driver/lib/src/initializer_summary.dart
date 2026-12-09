@@ -299,7 +299,7 @@ Object? _step(
       _ => null,
     },
   ),
-  NullLiteral() => null,
+  NullLiteral() || IntToDouble() || DoubleSqrt() => null,
   ConstructRecord(:final fields) => [for (final field in fields) values[field]],
   ProjectRecord(:final record, :final index) =>
     (values[record] as List<Object?>)[index],

@@ -15,7 +15,7 @@ _integerReturns(
     if (body.blocks.any(
       (b) =>
           b.end.edges.any((e) => e.block.index <= b.id.index) ||
-          b.definitions.any((d) => !isIntegerOperation(d.$2)),
+          b.definitions.any((d) => !isNonthrowingScalarOp(d.$2)),
     )) {
       continue;
     }

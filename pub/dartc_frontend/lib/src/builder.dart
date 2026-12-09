@@ -65,10 +65,12 @@ final class _Builder(
   MirFunction _finish(Declaration declaration) => MirFunction(declaration, [
     for (final block in _blocks)
       BasicBlock(block.id, block.parameters, block.definitions, block.end),
-  ]);
+  ], signature: _scalarSignature(element));
 
   void _return(Expression expression) {
-    if (!_int(expression.staticType)) throw const _OutsideSlice();
+    if (_kind(expression) != _valueType(element.returnType)) {
+      throw const _OutsideSlice();
+    }
     final value = _expression(expression);
     _current.end = Return(value);
   }
@@ -257,7 +259,7 @@ final class _Builder(
         element: final TopLevelFunctionElement target,
       ),
     )
-        when _directReceiver(realTarget) && _signature(target, executable) =>
+        when _directReceiver(realTarget) =>
       _call(target, node.argumentList),
     _ => executable ? _libraryExpression(node) : throw const _OutsideSlice(),
   };
@@ -405,12 +407,30 @@ final class _Builder(
   }
 
   ValueId _call(TopLevelFunctionElement target, ArgumentList list) {
+    if (target.name == 'sqrt' && target.library.uri.toString() == 'dart:math') {
+      final arg = list.arguments.single as Expression;
+      final value = _expression(arg);
+      return _define(
+        DoubleSqrt(switch (_kind(arg)) {
+          _Value.floating => value,
+          _Value.integer => _define(IntToDouble(value)),
+          _ => throw const _OutsideSlice(),
+        }),
+      );
+    }
+    if (!_signature(target, executable)) throw const _OutsideSlice();
     final arguments = <ValueId>[], types = <_Value>[];
     for (final (i, argument) in list.arguments.indexed) {
       if (argument is! Expression) throw const _OutsideSlice();
       types.add(_argumentKind(target.formalParameters[i], argument));
       arguments.add(_expression(argument));
     }
-    return _define(StaticCall(request(target, types), arguments));
+    return _define(
+      StaticCall(
+        request(target, types),
+        arguments,
+        signature: _scalarSignature(target),
+      ),
+    );
   }
 }

@@ -128,27 +128,3 @@ bool _fits(NativeType native, DartType type) => switch (native) {
         type.nullabilitySuffix == .none,
   _ => false,
 };
-
-/// A scalar export where the AArch64 C arguments and result occupy word registers.
-/// A signed 32-bit C value must enter Dart through a sign extension.
-typedef IntegerAbi = ({List<int> parameters, int result});
-
-IntegerAbi? integerExportAbi(CExport<Object?> entry) {
-  final native = entry.native;
-  int? width(DartType t) => t is InterfaceType && NativeTypes.isFfi(t.element)
-      ? switch (t.element.name) {
-          'Int32' => 32,
-          'Int64' => 64,
-          _ => null,
-        }
-      : null;
-  final result = width(native.returnType);
-  if (result == null) return null;
-  final parameters = <int>[];
-  for (final p in native.formalParameters) {
-    final bits = width(p.type);
-    if (!p.isRequiredPositional || bits == null) return null;
-    parameters.add(bits);
-  }
-  return (parameters: parameters, result: result);
-}

@@ -32,7 +32,7 @@ extension MirOptimization on MirFunction {
       }
       folded.add(BasicBlock(b.id, b.parameters, defs, end));
     }
-    return MirFunction(declaration, _reachable(folded));
+    return withBlocks(_reachable(folded));
   }
 
   /// Folds local projections and bypasses empty arms of conditionals.
@@ -63,7 +63,7 @@ extension MirOptimization on MirFunction {
         end,
       );
     }
-    return MirFunction(declaration, _reachable(forwarded.values));
+    return withBlocks(_reachable(forwarded.values));
   }
 }
 
@@ -85,7 +85,7 @@ MirFunction _foldRecordProjections(MirFunction body) {
   }
   if (records.isEmpty) return body;
   ValueId use(ValueId id) => aliases[id] ?? id;
-  return MirFunction(body.declaration, [
+  return body.withBlocks([
     for (final block in body.blocks)
       BasicBlock(block.id, block.parameters, [
         for (final (id, op) in block.definitions)

@@ -171,6 +171,13 @@ For an executable, `--require-ssa` turns on SSA and refuses fallback before
 legacy translation. `--report-backend` reports `ssa`, `mixed`, or `legacy`
 after writing the image, with the fallback reason when applicable.
 
+A closed macOS ARM64 library can also export `double root(double x) => sqrt(x)`.
+The front end recognizes the resolved `dart:math.sqrt` declaration and makes
+the conversion of a known integer argument explicit in MIR. Scalar signatures
+travel with function bodies and calls, so the allocator can pass a double in
+an FP register and preserve a live double across another call. The standalone
+`root` object contains just `fsqrt d0, d0` and `ret`. [Native measurements](bench/native/math_sqrt.md)
+
 The amount of reachable MIR and the host CPU count determine how many nonempty
 worker batches to start. `--workers N` (or `CompileOptions.workers`) requests
 up to N. The driver distributes functions round-robin in declaration order.

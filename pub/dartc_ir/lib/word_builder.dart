@@ -14,10 +14,11 @@ final class WordBuilder(final Declaration declaration) {
     return block;
   }
 
-  LirFunction finish() => LirFunction(declaration, [
-    for (final b in _blocks)
-      BasicBlock(b.id, b.parameters, b._definitions, b.end),
-  ]);
+  LirFunction finish({ScalarSignature signature = const ScalarSignature()}) =>
+      LirFunction(declaration, [
+        for (final b in _blocks)
+          BasicBlock(b.id, b.parameters, b._definitions, b.end),
+      ], signature: signature);
 }
 
 final class WordBlock._(

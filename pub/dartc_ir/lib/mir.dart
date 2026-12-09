@@ -15,6 +15,11 @@ final class StringLiteral(final String text) extends MirOp;
 /// Converts a native Dart integer to its decimal string.
 final class IntToString(final ValueId value) extends MirOp;
 
+final class IntToDouble(final ValueId value) extends MirOp;
+
+/// The square root of a double under the dart:math contract.
+final class DoubleSqrt(final ValueId value) extends MirOp;
+
 final class IsNull(final ValueId value) extends MirOp;
 
 final class FunctionReference(final Declaration target) extends MirOp;
@@ -52,8 +57,11 @@ final class WriteBinding(final BindingWord word, final ValueId value)
 final class ListLength(final ValueId list) extends MirOp;
 
 /// Calls a top-level function with positional arguments.
-final class StaticCall(final Declaration target, Iterable<ValueId> arguments)
-    extends MirOp {
+final class StaticCall(
+  final Declaration target,
+  Iterable<ValueId> arguments, {
+  final ScalarSignature signature = const ScalarSignature(),
+}) extends MirOp {
   final List<ValueId> arguments = .unmodifiable(arguments);
 }
 
@@ -78,10 +86,12 @@ extension MirCalls on MirFunction {
   };
 }
 
-/// Operations that do not throw locally in the integer slice.
-bool isIntegerOperation(MirOp op) => switch (op) {
+/// Scalar operations that do not throw locally. Calls still depend on the callee.
+bool isNonthrowingScalarOp(MirOp op) => switch (op) {
   IntLiteral() ||
   NullLiteral() ||
+  IntToDouble() ||
+  DoubleSqrt() ||
   IntAdd() ||
   IntSubtract() ||
   IntLess() ||
@@ -102,6 +112,8 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
   ReadBinding() => const [],
   WriteBinding(:final value) ||
   IntToString(:final value) ||
+  IntToDouble(:final value) ||
+  DoubleSqrt(:final value) ||
   IsNull(:final value) => [value],
   Invoke(:final function, :final arguments) => [function, ...arguments],
   IntAdd(:final left, :final right) ||
@@ -122,6 +134,8 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
   ReadBinding() => op,
   WriteBinding(:final word, value: final id) => WriteBinding(word, value(id)),
   IntToString(value: final arg) => IntToString(value(arg)),
+  IntToDouble(value: final arg) => IntToDouble(value(arg)),
+  DoubleSqrt(value: final arg) => DoubleSqrt(value(arg)),
   IsNull(value: final arg) => IsNull(value(arg)),
   Invoke(:final function, :final arguments) => Invoke(
     value(function),
@@ -139,8 +153,9 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
     index,
   ),
   ListLength(:final list) => ListLength(value(list)),
-  StaticCall(:final target, :final arguments) => StaticCall(
+  StaticCall(:final target, :final arguments, :final signature) => StaticCall(
     target,
     arguments.map(value),
+    signature: signature,
   ),
 };
