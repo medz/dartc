@@ -20,6 +20,7 @@ const _imports = <String, Set<String>>{
     'dartc_frontend/dartc_frontend.dart',
     'dartc_ir/mir.dart',
     'dartc_ir/ssa.dart',
+    'dartc_ir/verify.dart',
     'dartc_linker/dartc_linker.dart',
     'dartc_lowering/dartc_lowering.dart',
     'dartc_macos/dartc_macos.dart',
@@ -72,6 +73,7 @@ const _irImports = <String, Set<String>>{
   'ssa.dart': {},
   'mir.dart': {'ssa.dart'},
   'lir.dart': {'ssa.dart'},
+  'verify.dart': {'lir.dart', 'mir.dart', 'ssa.dart'},
   'word_builder.dart': {'lir.dart', 'ssa.dart'},
 };
 
@@ -108,6 +110,7 @@ const _exports = <String, Map<String, Set<String>>>{
     'dartc_ffi/dartc_ffi.dart': {},
     'dartc_frontend/dartc_frontend.dart': {'declarationOf'},
     'dartc_ir/ssa.dart': {'Declaration'},
+    'dartc_ir/verify.dart': {'SsaVerificationError'},
     'dartc_linker/dartc_linker.dart': {'linkArm64Text'},
     'dartc_macos/dartc_macos.dart': {'macosRecursiveMutex'},
     'dartc_macos/format.dart': {},

@@ -30,6 +30,11 @@ extension _BindingPlan on ObjectPlan {
         .where((d) => !_initializers[d]!.startsAtZero)
         .toSet();
     final bodies = _bindReads(selected, roots, lazy);
+    for (final body in bodies.values) {
+      if (!identical(body, selected[body.declaration])) {
+        _verifyMir(body, .bindingAnalysis, forwardOnly: true);
+      }
+    }
     final frames = _IntegerFrames(bodies);
     final hasGuards = _guards.any(bodies.containsKey);
     final (:total, :boundedStack, pure: _) = _integerReturns(

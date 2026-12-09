@@ -8,10 +8,10 @@ extension MirOptimization on MirFunction {
   /// Argument definitions stay in order. A known test visits only its live arm.
   MirFunction foldCalls(Map<Declaration, MirOp> results) {
     if (results.isEmpty || !callees.any(results.containsKey)) return this;
-    final constants = <int, MirOp>{};
+    final constants = <ValueId, MirOp>{};
     final folded = <BasicBlock<MirOp>>[];
     for (final b in blocks) {
-      final defs = <(int, MirOp)>[];
+      final defs = <(ValueId, MirOp)>[];
       for (final (v, op) in b.definitions) {
         final replacement = switch (op) {
           StaticCall(:final target) => results[target] ?? op,
@@ -45,7 +45,7 @@ extension MirOptimization on MirFunction {
     };
     if (forwards.isEmpty) return this;
     Edge forward(Edge edge) => forwards[edge.block] ?? edge;
-    final forwarded = <int, BasicBlock<MirOp>>{};
+    final forwarded = <BlockId, BasicBlock<MirOp>>{};
     for (final block in blocks) {
       final end = switch (block.end) {
         Branch(:final condition, :final yes, :final no) => Branch(
@@ -69,7 +69,7 @@ extension MirOptimization on MirFunction {
 
 Iterable<BasicBlock<MirOp>> _reachable(Iterable<BasicBlock<MirOp>> blocks) {
   final byId = {for (final b in blocks) b.id: b};
-  final live = <int>{}, pending = [blocks.first.id];
+  final live = <BlockId>{}, pending = [blocks.first.id];
   while (pending.isNotEmpty) {
     final id = pending.removeLast();
     if (live.add(id)) pending.addAll(byId[id]!.end.edges.map((e) => e.block));

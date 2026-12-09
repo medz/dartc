@@ -5,6 +5,7 @@ library;
 
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:dartc/compiler_api.dart' show Optimization;
 import 'package:dartc_compiler/driver.dart';
 import 'package:test/test.dart';
@@ -35,29 +36,34 @@ void main() {
         final work = writeSources({});
         final object = File('${work.path}/workers.o');
         final header = File('${work.path}/workers.h');
-        final required = {
-          for (final (file, name) in [
-            ('exports', 'shifted'),
-            ('exports', 'chosen'),
-            ('choice', 'choose'),
-            ('offset', 'twicePlus'),
-          ])
-            (
-              library: '${File('$_fixture/$file.dart').absolute.uri}',
-              name: name,
-            ),
+        final sources = {
+          for (final name in ['exports', 'choice', 'offset'])
+            '$name.dart': File('$_fixture/$name.dart').readAsStringSync(),
         };
+        final roots = [
+          for (final _ in [1, 2]) writePackageSources(sources),
+        ];
         void cc(List<String> args) {
           final result = host.compileC(args, work.path);
           expect(result.exitCode, 0, reason: '${result.stderr}');
         }
 
         for (final optimized in [false, true]) {
-          List<int>? reference;
+          Digest? reference;
           for (final workers in [1, 2, if (optimized) null]) {
+            final root = roots[workers == 2 ? 1 : 0];
+            final required = {
+              for (final (file, name) in [
+                ('exports', 'shifted'),
+                ('exports', 'chosen'),
+                ('choice', 'choose'),
+                ('offset', 'twicePlus'),
+              ])
+                (library: '${root.uri.resolve('$file.dart')}', name: name),
+            };
             final seen = <String?>{};
             final made = await compileLibrary(
-              '$_fixture/exports.dart',
+              '${root.path}/exports.dart',
               .object,
               name: object.path,
               options: CompileOptions(
@@ -76,8 +82,9 @@ void main() {
             expect(seen, {
               for (var i = 1; i <= (workers ?? 1); i++) 'dartc-worker-$i',
             });
-            reference ??= made.bytes;
-            expect(made.bytes, orderedEquals(reference));
+            final hash = sha256.convert(made.bytes);
+            reference ??= hash;
+            expect(hash, reference);
             expect(made.bytes.length, optimized ? 448 : 456);
             if (!header.existsSync()) {
               header.writeAsStringSync(made.header);

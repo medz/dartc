@@ -64,7 +64,7 @@ void _drain(
   WordBlock retry,
   WordBlock progress,
   WordBlock done,
-  int one,
+  ValueId one,
 ) {
   final stalled = f.block(), advance = f.block(3);
   final consume = f.block(), next = f.block(), partial = f.block();
@@ -148,7 +148,12 @@ LirFunction _boundedLine(int maximum) {
 
 /// Resumes the same remaining bytes after an interruption or when stdout
 /// becomes writable. A permanent error terminates with a diagnostic.
-void _resumeWrite(WordBuilder f, WordBlock stalled, int written, Edge retry) {
+void _resumeWrite(
+  WordBuilder f,
+  WordBlock stalled,
+  ValueId written,
+  Edge retry,
+) {
   const eintr = 4, eio = 5, eagain = 35, pollout = 4;
   final readError = f.block(), check = f.block(), wait = f.block();
   final fail = f.block(1);

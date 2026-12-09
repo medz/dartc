@@ -238,7 +238,7 @@ Object? _apply(_Summary summary, List<Object?> args, _Words words) {
   Object? Function(Declaration, List<Object?>, _Words) call,
 ) {
   final inputs = {body.blocks.first.id: (arguments: arguments, words: words)};
-  final values = <int, Object?>{};
+  final values = <ValueId, Object?>{};
   (Object?, _Words)? result;
   void send(Edge edge, _Words words) {
     final args = [for (final n in edge.arguments) values[n]];
@@ -288,7 +288,7 @@ Object? _apply(_Summary summary, List<Object?> args, _Words words) {
 
 Object? _step(
   MirOp op,
-  Map<int, Object?> values,
+  Map<ValueId, Object?> values,
   _Words words,
   Object? Function(Declaration, List<Object?>, _Words) call,
 ) => switch (op) {

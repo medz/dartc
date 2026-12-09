@@ -12,8 +12,8 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
   /// Substitutes returned parameters and small, directly returned leaf bodies.
   /// Only calls in the original function are visited.
   MirFunction inline(MirFunction function, {required int maxValues}) {
-    final aliases = <int, int>{};
-    final tails = <int, MirFunction>{};
+    final aliases = <ValueId, ValueId>{};
+    final tails = <ValueId, MirFunction>{};
     var nextValue = function.valueLimit;
     for (final block in function.blocks) {
       // A removed ordinary call saves its argument bindings, call and return.
@@ -45,10 +45,10 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
 
 MirFunction _substitute(
   MirFunction function,
-  Map<int, int> aliases,
-  Map<int, MirFunction> tails,
+  Map<ValueId, ValueId> aliases,
+  Map<ValueId, MirFunction> tails,
 ) {
-  int use(int value) {
+  ValueId use(ValueId value) {
     for (var parent = aliases[value]; parent != null; parent = aliases[value]) {
       final next = aliases[parent] ?? parent;
       aliases[value] = next;
@@ -60,7 +60,7 @@ MirFunction _substitute(
   final blocks = <BasicBlock<MirOp>>[];
   var nextBlock = function.blocks.fold(
     0,
-    (limit, b) => b.id < limit ? limit : b.id + 1,
+    (limit, b) => b.id.index < limit ? limit : b.id.index + 1,
   );
   var offset = function.valueLimit;
   for (final block in function.blocks) {
@@ -82,8 +82,8 @@ MirFunction _substitute(
       continue;
     }
     final call = block.definitions.last.$2 as StaticCall;
-    final ids = {for (final b in tail.blocks) b.id: nextBlock++};
-    int value(int id) => offset + id;
+    final ids = {for (final b in tail.blocks) b.id: BlockId(nextBlock++)};
+    ValueId value(ValueId id) => ValueId(offset + id.index);
     blocks.add(
       BasicBlock(
         block.id,
@@ -120,7 +120,7 @@ final class _Leaf(final MirFunction body) {
 }
 
 /// One tail transfer plus arguments that differ from their incoming slots.
-int _tailCost(StaticCall call, List<int> parameters) =>
+int _tailCost(StaticCall call, List<ValueId> parameters) =>
     1 +
     call.arguments.indexed
         .where((arg) => arg.$2 != parameters.elementAtOrNull(arg.$1))

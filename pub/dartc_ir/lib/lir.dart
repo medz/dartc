@@ -7,25 +7,29 @@ sealed class WordOp();
 
 final class ConstI64(final int bits) extends WordOp;
 
-final class CopyI64(final int value) extends WordOp;
+final class CopyI64(final ValueId value) extends WordOp;
 
 /// The low 32 bits of [value], extended with zeroes to a word.
-final class ZeroExtendI32(final int value) extends WordOp;
+final class ZeroExtendI32(final ValueId value) extends WordOp;
 
 /// The low 32 bits interpreted as a signed integer.
-final class SignExtendI32(final int value) extends WordOp;
+final class SignExtendI32(final ValueId value) extends WordOp;
 
-final class AddI64(final int left, final int right) extends WordOp;
+final class AddI64(final ValueId left, final ValueId right) extends WordOp;
 
-final class SubI64(final int left, final int right) extends WordOp;
+final class SubI64(final ValueId left, final ValueId right) extends WordOp;
 
-final class UnsignedDivideI64(final int left, final int right) extends WordOp;
-
-/// [from] minus the product of [left] and [right].
-final class SubProductI64(final int from, final int left, final int right)
+final class UnsignedDivideI64(final ValueId left, final ValueId right)
     extends WordOp;
 
-final class IsZeroI64(final int value) extends WordOp;
+/// [from] minus the product of [left] and [right].
+final class SubProductI64(
+  final ValueId from,
+  final ValueId left,
+  final ValueId right,
+) extends WordOp;
+
+final class IsZeroI64(final ValueId value) extends WordOp;
 
 /// The address of [bytes] bytes in this invocation's frame.
 final class StackSpace(final int bytes) extends WordOp;
@@ -39,29 +43,58 @@ enum AccessWidth(final int bytes) {
 }
 
 final class LoadWord(
-  final int address,
+  final ValueId address,
   final AccessWidth width, [
   final int offset = 0,
 ]) extends WordOp;
 
 final class StoreWord(
-  final int address,
-  final int value,
+  final ValueId address,
+  final ValueId value,
   final AccessWidth width, [
   final int offset = 0,
 ]) extends WordOp;
 
-final class CallAddress(final int address, final List<int> arguments)
-    extends WordOp;
+final class CallAddress(final ValueId address, Iterable<ValueId> arguments)
+    extends WordOp {
+  final List<ValueId> arguments = .unmodifiable(arguments);
+}
 
-final class SignedLessI64(final int left, final int right) extends WordOp;
+final class SignedLessI64(final ValueId left, final ValueId right)
+    extends WordOp;
 
 /// [ifTrue] where [condition] is not zero, and otherwise [ifFalse].
-final class SelectI64(final int condition, final int ifTrue, final int ifFalse)
-    extends WordOp;
+final class SelectI64(
+  final ValueId condition,
+  final ValueId ifTrue,
+  final ValueId ifFalse,
+) extends WordOp;
 
 /// Calls the function of [target] with the platform's C convention.
-final class CallI64(final Declaration target, Iterable<int> arguments)
+final class CallI64(final Declaration target, Iterable<ValueId> arguments)
     extends WordOp {
-  final List<int> arguments = .unmodifiable(arguments);
+  final List<ValueId> arguments = .unmodifiable(arguments);
 }
+
+/// The operands of [operation], in order.
+List<ValueId> operandsOf(WordOp operation) => switch (operation) {
+  ConstI64() || StackSpace() || DataAddress() => const [],
+  CopyI64(:final value) ||
+  ZeroExtendI32(:final value) ||
+  SignExtendI32(:final value) ||
+  IsZeroI64(:final value) => [value],
+  AddI64(:final left, :final right) ||
+  SubI64(:final left, :final right) ||
+  UnsignedDivideI64(:final left, :final right) ||
+  SignedLessI64(:final left, :final right) => [left, right],
+  SubProductI64(:final from, :final left, :final right) => [from, left, right],
+  LoadWord(:final address) => [address],
+  StoreWord(:final address, :final value) => [address, value],
+  CallAddress(:final address, :final arguments) => [address, ...arguments],
+  SelectI64(:final condition, :final ifTrue, :final ifFalse) => [
+    condition,
+    ifTrue,
+    ifFalse,
+  ],
+  CallI64(:final arguments) => arguments,
+};

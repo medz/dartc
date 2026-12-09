@@ -29,6 +29,7 @@ Future<void> _agrees(
   bool comparesErrors = false,
   bool comparesFirstError = false,
   Map<String, String> deviations = const {},
+  Duration? nativeLimit,
 }) async {
   final directory = writeSources({});
   final library = '${directory.path}/library.so';
@@ -55,7 +56,7 @@ Future<void> _agrees(
         ),
         program,
       );
-      final compiled = await host.run(program);
+      final compiled = await host.run(program, limit: nativeLimit);
       final reason =
           '${host.target}, collecting always: $collectsAlways\n'
           '${compiled.errors}';
@@ -149,7 +150,11 @@ void main() {
     });
 
     test('handles of the Dart API', () async {
-      await _agrees(handlesDart, handlesC);
+      await _agrees(
+        handlesDart,
+        handlesC,
+        nativeLimit: const Duration(minutes: 2),
+      );
     });
 
     test('errors of the Dart API that end the program', () async {

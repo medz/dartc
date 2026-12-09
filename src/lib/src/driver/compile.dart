@@ -19,6 +19,8 @@ import 'package:dartc_driver/dartc_driver.dart'
         SsaObjectContract,
         declarationOf;
 
+export 'package:dartc_driver/dartc_driver.dart' show SsaVerificationError;
+
 enum ExecutableBackend() {
   ssa,
   mixed,
@@ -50,12 +52,13 @@ Future<ExecutableBuild> buildExecutable(
   CompileOptions options, {
   bool requireSsa = false,
   SsaExecutableContract? contract,
+  bool? verifiesSsa,
 }) async {
   final target = options.target;
   final program = await loadProgram(path, sdk: sdk);
   final wantsSsa = options.experimentalSsa || requireSsa || contract != null;
   final plan = wantsSsa && target == .macosArm64
-      ? _plan(program, executable: true)
+      ? _plan(program, executable: true, verifiesSsa: verifiesSsa)
       : null;
   final simplifies = options.optimizations.contains(Optimization.simplifyMir);
   final command = await plan?.command(
@@ -111,21 +114,25 @@ Future<ExecutableBuild> buildExecutable(
   );
 }
 
-ObjectPlan _plan(SourceProgram program, {bool executable = false}) =>
-    ObjectPlan(
-      [
-        for (final library in program.libraries)
-          if (!library.element.isInSdk)
-            for (final unit in library.units) unit.ast,
-      ],
-      entry: executable ? program.main.element.entryPoint : null,
-      refuseInitializer: (init, message) => throw CompileFailure([
-        SourceProblem(init.path, init.line, init.column, message),
-      ]),
-      sdkUnits: (e) => program.sdk
-          .where((l) => l.element.uri == e.uri)
-          .expand((l) => l.units.map((u) => u.ast)),
-    );
+ObjectPlan _plan(
+  SourceProgram program, {
+  bool executable = false,
+  bool? verifiesSsa,
+}) => ObjectPlan(
+  [
+    for (final library in program.libraries)
+      if (!library.element.isInSdk)
+        for (final unit in library.units) unit.ast,
+  ],
+  entry: executable ? program.main.element.entryPoint : null,
+  verifiesSsa: verifiesSsa,
+  refuseInitializer: (init, message) => throw CompileFailure([
+    SourceProblem(init.path, init.line, init.column, message),
+  ]),
+  sdkUnits: (e) => program.sdk
+      .where((l) => l.element.uri == e.uri)
+      .expand((l) => l.units.map((u) => u.ast)),
+);
 
 /// The executable of the program at [path], whose code is [code].
 Uint8List linkProgram(EmittedCode code, String path, CompileOptions options) =>

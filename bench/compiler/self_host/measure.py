@@ -7,21 +7,20 @@ import os
 import platform
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
-from urllib.parse import unquote, urljoin, urlsplit
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+sys.path.insert(0, str(ROOT / "tool"))
+from prepare_ci import check_analyzer as _check_analyzer, digest
+
 REVISIONS = {
     "release": "7eaa33a7fc0933bc292434f4c25b9af5a84db653",
     "main": "936ec5048f7e082a40f2eb10aa2d7ee2303c4b40",
 }
 TARGET = "--target=linux-x64"
-
-
-def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def output(args, cwd=None):
@@ -38,24 +37,7 @@ def prepare(directory, rev):
 
 
 def check_analyzer(directory):
-    config = directory / ".dart_tool/package_config.json"
-    root = config.parent / "patchwork/analyzer@14.7.0"
-    package, = (p for p in json.loads(config.read_text())["packages"] if p["name"] == "analyzer")
-    uri = urlsplit(urljoin(config.as_uri(), package["rootUri"]))
-    if (uri.scheme != "file" or uri.netloc not in ("", "localhost") or uri.query or uri.fragment
-            or Path(unquote(uri.path)) != root or package.get("packageUri") != "lib/"
-            or package.get("languageVersion") != "3.13"):
-        raise ValueError(f"wrong analyzer resolution in {config}")
-
-    tree = hashlib.sha256()
-    for path in sorted(root.rglob("*"), key=os.fspath):
-        if path.is_symlink() or not (path.is_dir() or path.is_file()):
-            raise ValueError(f"unexpected entry in patched analyzer: {path}")
-        name = path.relative_to(root).as_posix()
-        if path.is_file() and name != ".patchwork/applied.json":
-            tree.update(name.encode() + b"\0" + hashlib.sha256(path.read_bytes()).digest())
-    if tree.hexdigest() != PATCHED_ANALYZER:
-        raise ValueError(f"wrong patched analyzer in {root}")
+    _check_analyzer(directory, PATCHED_ANALYZER)
 
 
 def measured(work, raw, tag, argv, cwd, artifact, **extra):

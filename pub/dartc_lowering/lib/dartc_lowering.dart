@@ -15,14 +15,15 @@ extension MirLowering on MirFunction {
   }) {
     var next = valueLimit;
     BasicBlock<WordOp> lowerBlock(BasicBlock<MirOp> block) {
-      final definitions = <(int, WordOp)>[];
-      int add(WordOp op) {
-        definitions.add((next, op));
-        return next++;
+      final definitions = <(ValueId, WordOp)>[];
+      ValueId add(WordOp op) {
+        final id = ValueId(next++);
+        definitions.add((id, op));
+        return id;
       }
 
-      int? base;
-      int address() => base ??= add(DataAddress(bindingData));
+      ValueId? base;
+      ValueId address() => base ??= add(DataAddress(bindingData));
 
       for (final (id, operation) in block.definitions) {
         final op = switch (operation) {
@@ -65,14 +66,13 @@ extension MirLowering on MirFunction {
       var end = block.end;
       if (end case Branch(:final condition, :final yes, :final no)
           when yes.block == no.block) {
-        final arguments = <int>[];
+        final arguments = <ValueId>[];
         for (final (i, ifTrue) in yes.arguments.indexed) {
           final ifFalse = no.arguments[i];
           if (ifTrue == ifFalse) {
             arguments.add(ifTrue);
           } else {
-            definitions.add((next, SelectI64(condition, ifTrue, ifFalse)));
-            arguments.add(next++);
+            arguments.add(add(SelectI64(condition, ifTrue, ifFalse)));
           }
         }
         end = Jump(Edge(yes.block, arguments));
@@ -100,7 +100,7 @@ int? maxUtf8Argument(
   int? maximum;
   for (final body in bodies) {
     if (!body.callees.contains(callee)) continue;
-    final sizes = <int, int>{};
+    final sizes = <ValueId, int>{};
     for (final block in body.blocks) {
       for (final (id, op) in block.definitions) {
         switch (op) {
