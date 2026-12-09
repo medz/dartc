@@ -218,7 +218,7 @@ Iterable<String> _directiveViolations(
 }
 
 String? _owner(String path) => switch (path.split('/')) {
-  ['pub', final package, 'lib', ...] => package,
+  ['pub', final package, ...] => package,
   ['src', 'lib', ...] => _legacyPackage,
   ['lib' || 'bin' || 'hook', ...] => 'dartc',
   _ => null,
@@ -283,8 +283,10 @@ String? _boundary(
 }
 
 String? _withinPackage(String owner, String path, String target) {
+  final prefix = 'pub/$owner/lib/';
+  if (!path.startsWith(prefix)) return null;
+  if (!target.startsWith(prefix)) return 'library references must stay in lib/';
   if (owner != 'dartc_ir') return null;
-  const prefix = 'pub/dartc_ir/lib/';
   final imports = _irImports[path.substring(prefix.length)];
   return imports == null || imports.contains(target.substring(prefix.length))
       ? null
