@@ -94,6 +94,10 @@ jobs:
                 "test/driver/ssa_properties_test.dart": [
                   "seeded integer programs agree across SSA and native boundaries"
                 ],
+                "test/driver/record_projection_test.dart": [
+                  "C calls direct and locally projected record sums",
+                  "record fields run in order and escaping records retain their shape"
+                ],
                 "test/driver/linked_step_test.dart": [
                   "dartc links and runs step with MIR optimization false",
                   "dartc links and runs step with MIR optimization true",
@@ -133,6 +137,12 @@ jobs:
 
       - name: Resolve pinned build inputs
         run: python3 -B tool/prepare_ci.py
+
+      - name: Compile and link the record projection fixtures
+        if: matrix.host == 'macOS ARM64'
+        env:
+          DARTC_VERIFY_SSA: '1'
+        run: dart run test/support/compiler.dart
 
       - name: Check that SSA verification preserves artifact bytes
         if: matrix.host == 'macOS ARM64'

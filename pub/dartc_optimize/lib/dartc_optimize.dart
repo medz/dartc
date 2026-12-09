@@ -35,18 +35,18 @@ extension MirOptimization on MirFunction {
     return MirFunction(declaration, _reachable(folded));
   }
 
-  /// This function with empty arms of conditionals bypassed, preserving the
-  /// values sent to joins.
+  /// Folds local projections and bypasses empty arms of conditionals.
   MirFunction optimize() {
+    final projected = _foldRecordProjections(this);
     final forwards = {
-      for (final block in blocks)
+      for (final block in projected.blocks)
         if (block.parameters.isEmpty && block.definitions.isEmpty)
           if (block.end case Jump(:final edge)) block.id: edge,
     };
-    if (forwards.isEmpty) return this;
+    if (forwards.isEmpty) return projected;
     Edge forward(Edge edge) => forwards[edge.block] ?? edge;
     final forwarded = <BlockId, BasicBlock<MirOp>>{};
-    for (final block in blocks) {
+    for (final block in projected.blocks) {
       final end = switch (block.end) {
         Branch(:final condition, :final yes, :final no) => Branch(
           condition,
@@ -65,6 +65,34 @@ extension MirOptimization on MirFunction {
     }
     return MirFunction(declaration, _reachable(forwarded.values));
   }
+}
+
+MirFunction _foldRecordProjections(MirFunction body) {
+  final records = <ValueId, List<ValueId>>{};
+  final aliases = <ValueId, ValueId>{};
+  for (final block in body.blocks) {
+    for (final (id, op) in block.definitions) {
+      switch (op) {
+        case ConstructRecord(:final fields):
+          records[id] = fields;
+        case ProjectRecord(:final record, :final index):
+          final field = records[record]![index];
+          aliases[id] = aliases[field] ?? field;
+        default:
+          break;
+      }
+    }
+  }
+  if (records.isEmpty) return body;
+  ValueId use(ValueId id) => aliases[id] ?? id;
+  return MirFunction(body.declaration, [
+    for (final block in body.blocks)
+      BasicBlock(block.id, block.parameters, [
+        for (final (id, op) in block.definitions)
+          if (op is! ConstructRecord && op is! ProjectRecord)
+            (id, mapMirInputs(op, use)),
+      ], mapTransfer(block.end, use, (id) => id)),
+  ]);
 }
 
 Iterable<BasicBlock<MirOp>> _reachable(Iterable<BasicBlock<MirOp>> blocks) {
