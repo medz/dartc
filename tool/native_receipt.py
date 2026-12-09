@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import shutil
 import subprocess
@@ -15,6 +16,7 @@ from time import monotonic
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+from xml.parsers.expat import ExpatError
 
 from prepare_ci import PATCHED_ANALYZER, PATCHED_LOCK, SDK_REVISION, SDK_VERSION
 
@@ -47,6 +49,7 @@ HOST_OVERRIDES = (
 )
 ACTIONS = ("opened", "reopened", "synchronize", "edited")
 MAX_LOG = 512 * 1024
+MAX_TOOL_PLIST = 64 * 1024
 SHA = r"[0-9a-f]{40}"
 DIGEST = r"[0-9a-f]{64}"
 SAFE_LABEL = r"[a-zA-Z0-9._-]{1,80}"
@@ -129,20 +132,68 @@ def code_identity(pr):
     return code
 
 
+def bounded_probe(deadline, label, *args):
+    remaining = deadline - monotonic()
+    require(remaining > 0, f"capture budget exhausted before {label}")
+    try:
+        output = subprocess.check_output(args, stderr=subprocess.STDOUT, timeout=remaining).strip()
+    except subprocess.TimeoutExpired:
+        raise Unobserved(f"{label} timed out") from None
+    except (OSError, subprocess.CalledProcessError):
+        raise Unobserved(f"{label} failed") from None
+    require(output, f"{label} returned no identity")
+    return output
+
+
+def tool_metadata(path, label, *keys):
+    try:
+        require(path.is_file(), f"{label} metadata unavailable")
+        with path.open("rb") as file:
+            raw = file.read(MAX_TOOL_PLIST + 1)
+        require(len(raw) <= MAX_TOOL_PLIST, f"{label} metadata is too large")
+        data = plistlib.loads(raw)
+        values = [data[key] for key in keys]
+    except (OSError, plistlib.InvalidFileException, ExpatError, TypeError, KeyError):
+        raise Unobserved(f"{label} metadata unavailable") from None
+    require(all(match(value, SAFE_LABEL) for value in values), f"{label} metadata malformed")
+    return values, digest(raw)
+
+
+def mac_tool_versions(probe, env):
+    versions = {
+        "cc": digest(probe("clang version", "clang", "--version")),
+        "cxx": digest(probe("clang++ version", "clang++", "--version")),
+    }
+    # Resolve the active installation and SDK without loading xcodebuild.
+    developer = Path(os.fsdecode(probe("xcode-select", "/usr/bin/xcode-select", "--print-path"))).resolve()
+    require(developer.name == "Developer" and developer.parent.name == "Contents",
+            "full Xcode developer directory unavailable")
+    xcode, _ = tool_metadata(developer.parent / "version.plist", "Xcode",
+                             "CFBundleShortVersionString", "ProductBuildVersion")
+    sdk = Path(os.fsdecode(probe("xcrun macOS SDK", "/usr/bin/xcrun",
+                                "--sdk", "macosx", "--show-sdk-path"))).resolve()
+    require(developer in sdk.parents and (not env.get("SDKROOT") or Path(env["SDKROOT"]).resolve() == sdk),
+            "active macOS SDK does not match the selected Xcode")
+    sdk_version, sdk_settings = tool_metadata(sdk / "SDKSettings.plist", "macOS SDK",
+                                              "CanonicalName", "Version")
+    versions["xcode"] = digest(compact(xcode).encode())
+    versions["sdk"] = digest(compact([sdk_version, sdk_settings]).encode())
+    return versions
+
+
 def capture(report):
     started = monotonic()
+    deadline = started + CAPTURE_BUDGET_SECONDS
 
-    def command(*args):
-        remaining = started + CAPTURE_BUDGET_SECONDS - monotonic()
-        require(remaining > 0, "optional native capture exceeded its budget")
-        return subprocess.check_output(args, stderr=subprocess.STDOUT, timeout=remaining).strip()
+    def probe(label, *args):
+        return bounded_probe(deadline, label, *args)
 
     env = os.environ
     event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_bytes())
     code = code_identity(event["pull_request"])
     require(env["GITHUB_EVENT_NAME"] == "pull_request" and event["action"] in ACTIONS
             and int(env["GITHUB_REPOSITORY_ID"]) == event["repository"]["id"] == code["base_repository_id"]
-            and code["head_sha"] == command("git", "rev-parse", "HEAD").decode(),
+            and code["head_sha"] == probe("git HEAD", "git", "rev-parse", "HEAD").decode(),
             "unexpected native checkout or event")
     require(env["GITHUB_JOB"] == "native-smoke" and match(env["GITHUB_WORKFLOW_SHA"], SHA)
             and match(env["GITHUB_SHA"], SHA), "unexpected workflow identity")
@@ -157,11 +208,12 @@ def capture(report):
     require(all(positive(run[key]) for key in ("id", "attempt", "number", "check_run_id")),
             "missing GitHub run or job id")
     host = env["NATIVE_HOST"]
-    machine = command("uname", "-sm").decode()
+    uname = os.uname()
+    machine = f"{uname.sysname} {uname.machine}"
     require(LANES[host] == machine and env["RUNNER_ENVIRONMENT"] == "github-hosted",
             "unexpected native runner")
     runner = {"label": env["NATIVE_RUNNER"], "image_os": env["ImageOS"],
-              "image_version": env["ImageVersion"], "kernel": command("uname", "-r").decode()}
+              "image_version": env["ImageVersion"], "kernel": uname.release}
     require(all(match(value, SAFE_LABEL) for value in runner.values()), "incomplete native runner profile")
     require(env["DARTC_VERIFY_SSA"] == "1" and not any(key in env for key in HOST_OVERRIDES),
             "unexpected native test flags")
@@ -171,19 +223,21 @@ def capture(report):
             and digest(Path("pubspec.lock").read_bytes()) == PATCHED_LOCK,
             "prepared Dart inputs did not match their pins")
     mac = machine == "Darwin arm64"
-    commands = ({"cc": ("clang", "--version"), "cxx": ("clang++", "--version"),
-                 "xcode": ("xcodebuild", "-version"),
-                 "sdk": ("xcrun", "--sdk", "macosx", "--show-sdk-version")}
-                if mac else {"cc": ("gcc", "--version"), "ld": ("ld", "--version")})
-    runner["tool_versions_sha256"] = {key: digest(command(*args)) for key, args in commands.items()}
+    runner["tool_versions_sha256"] = (mac_tool_versions(probe, env) if mac else {
+        "cc": digest(probe("gcc version", "gcc", "--version")),
+        "ld": digest(probe("ld version", "ld", "--version")),
+    })
     files = INPUTS + ((SOLVER_PIN,) if mac else ())
     inputs = {path: digest(Path(path).read_bytes()) for path in files}
     recipe = {"code": code, "host": host, "machine": machine, "runner": runner,
               "inputs": inputs, "dart": [SDK_VERSION, SDK_REVISION, PATCHED_LOCK, PATCHED_ANALYZER],
               "flags": {"DARTC_VERIFY_SSA": env["DARTC_VERIFY_SSA"], "host_overrides": False},
               "cases": checked_cases(report, json.loads(env["NATIVE_CASES"]))}
-    return {"run": run, "recipe": recipe, "recipe_sha256": digest(compact(recipe).encode()),
-            "report_sha256": digest(report), "capture_ms": round(1000 * (monotonic() - started))}
+    result = {"run": run, "recipe": recipe, "recipe_sha256": digest(compact(recipe).encode()),
+              "report_sha256": digest(report)}
+    finished = monotonic()
+    require(finished < deadline, "capture budget exhausted before receipt emission")
+    return {**result, "capture_ms": round(1000 * (finished - started))}
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -297,7 +351,8 @@ def observe(get, repository, run_id, attempt):
                 and recipe["cases"] and recipe["cases"] == sorted(recipe["cases"])
                 and len({tuple(case) for case in recipe["cases"]}) == len(recipe["cases"])
                 and match(receipt["report_sha256"], DIGEST)
-                and type(receipt["capture_ms"]) is int and 0 <= receipt["capture_ms"] < 600000
+                and type(receipt["capture_ms"]) is int
+                and 0 <= receipt["capture_ms"] <= 1000 * CAPTURE_BUDGET_SECONDS
                 and receipt["recipe_sha256"] == digest(compact(recipe).encode()),
                 "receipt recipe is inconsistent with the run")
         files = INPUTS + ((SOLVER_PIN,) if lane == "macOS ARM64" else ())

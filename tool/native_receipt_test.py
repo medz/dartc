@@ -3,6 +3,10 @@
 import base64
 import copy
 import json
+from pathlib import Path
+import plistlib
+import subprocess
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -58,6 +62,101 @@ class ReportTest(unittest.TestCase):
                     events.pop(4)
                 with self.assertRaises(ValueError):
                     receipt.checked_cases(report_bytes(events), CASES)
+
+
+class ProbeTest(unittest.TestCase):
+    def test_probes_share_the_deadline(self):
+        with patch.object(receipt, "monotonic", side_effect=[0.5, 1.5, 2.0]), patch.object(
+                receipt.subprocess, "check_output", return_value=b"identity\n") as command:
+            self.assertEqual(receipt.bounded_probe(2.0, "clang version", "clang", "--version"), b"identity")
+            self.assertEqual(receipt.bounded_probe(2.0, "xcrun macOS SDK", "/usr/bin/xcrun"), b"identity")
+            with self.assertRaisesRegex(receipt.Unobserved, "^capture budget exhausted before xcode-select$"):
+                receipt.bounded_probe(2.0, "xcode-select", "/usr/bin/xcode-select")
+        self.assertEqual([call.kwargs["timeout"] for call in command.call_args_list], [1.5, 0.5])
+
+    def test_failed_and_timed_out_probe_diagnostics_never_include_subprocess_data(self):
+        args = ("/private/example-sensitive-command", "example-sensitive-argument")
+        for failure, expected in (
+            (subprocess.TimeoutExpired(args, 2, output=b"example-sensitive-output"), "clang version timed out"),
+            (subprocess.CalledProcessError(1, args, output=b"example-sensitive-output"), "clang version failed"),
+            (OSError("example-sensitive-error"), "clang version failed"),
+        ):
+            with self.subTest(failure=type(failure).__name__), patch.object(
+                    receipt, "monotonic", return_value=0), patch.object(
+                    receipt.subprocess, "check_output", side_effect=failure):
+                with self.assertRaisesRegex(receipt.Unobserved, f"^{expected}$"):
+                    receipt.bounded_probe(2.0, "clang version", *args)
+        with patch.object(receipt, "monotonic", return_value=0), patch.object(
+                receipt.subprocess, "check_output", return_value=b"\n"):
+            with self.assertRaisesRegex(receipt.Unobserved, "^clang version returned no identity$"):
+                receipt.bounded_probe(2.0, "clang version", *args)
+
+
+class MacIdentityTest(unittest.TestCase):
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        self.developer = root / "Example Xcode.app/Contents/Developer"
+        self.sdk = self.developer / "Platforms/MacOSX.platform/Developer/SDKs/MacOSX15.5.sdk"
+        self.sdk.mkdir(parents=True)
+        self.xcode_metadata = self.developer.parent / "version.plist"
+        self.sdk_metadata = self.sdk / "SDKSettings.plist"
+        self.xcode_metadata.write_bytes(plistlib.dumps({
+            "CFBundleShortVersionString": "16.4", "ProductBuildVersion": "16F6",
+        }))
+        self.sdk_metadata.write_bytes(plistlib.dumps({"CanonicalName": "macosx15.5", "Version": "15.5"}))
+        self.probes = []
+
+    def probe(self, label, *args):
+        self.probes.append((label, args))
+        return {
+            "clang version": b"clang c compiler",
+            "clang++ version": b"clang cxx compiler",
+            "xcode-select": str(self.developer).encode(),
+            "xcrun macOS SDK": str(self.sdk).encode(),
+        }[label]
+
+    def test_selected_xcode_and_sdk_metadata_preserve_all_four_tool_identities(self):
+        tools = receipt.mac_tool_versions(self.probe, {"SDKROOT": str(self.sdk)})
+        self.assertEqual(set(tools), {"cc", "cxx", "xcode", "sdk"})
+        self.assertTrue(all(receipt.match(value, receipt.DIGEST) for value in tools.values()))
+        self.assertEqual(self.probes, [
+            ("clang version", ("clang", "--version")),
+            ("clang++ version", ("clang++", "--version")),
+            ("xcode-select", ("/usr/bin/xcode-select", "--print-path")),
+            ("xcrun macOS SDK", ("/usr/bin/xcrun", "--sdk", "macosx", "--show-sdk-path")),
+        ])
+        self.assertEqual(receipt.mac_tool_versions(self.probe, {}), tools)
+        self.xcode_metadata.write_bytes(plistlib.dumps({
+            "CFBundleShortVersionString": "16.4", "ProductBuildVersion": "16F7",
+        }))
+        self.sdk_metadata.write_bytes(plistlib.dumps({
+            "CanonicalName": "macosx15.5", "Version": "15.5", "PlatformSpecificProperty": "changed",
+        }))
+        changed = receipt.mac_tool_versions(self.probe, {})
+        self.assertNotEqual(changed["xcode"], tools["xcode"])
+        self.assertNotEqual(changed["sdk"], tools["sdk"])
+        self.assertEqual(changed["cc"], tools["cc"])
+        self.assertEqual(changed["cxx"], tools["cxx"])
+
+    def test_missing_malformed_or_mismatched_tool_metadata_cannot_emit_an_identity(self):
+        with self.assertRaisesRegex(receipt.Unobserved, "^active macOS SDK does not match"):
+            receipt.mac_tool_versions(self.probe, {"SDKROOT": str(self.sdk.parent / "Other.sdk")})
+        original = self.sdk_metadata.read_bytes()
+        for data, expected in (
+            (b"x" * (receipt.MAX_TOOL_PLIST + 1), "macOS SDK metadata is too large"),
+            (b"<plist><dict></plist>", "macOS SDK metadata unavailable"),
+            (plistlib.dumps({"CanonicalName": "macosx15.5"}), "macOS SDK metadata unavailable"),
+            (plistlib.dumps({"CanonicalName": "macosx15.5", "Version": "has spaces"}), "macOS SDK metadata malformed"),
+        ):
+            self.sdk_metadata.write_bytes(data)
+            with self.subTest(expected=expected), self.assertRaisesRegex(receipt.Unobserved, f"^{expected}$"):
+                receipt.mac_tool_versions(self.probe, {})
+        self.sdk_metadata.write_bytes(original)
+        self.xcode_metadata.unlink()
+        with self.assertRaisesRegex(receipt.Unobserved, "^Xcode metadata unavailable$"):
+            receipt.mac_tool_versions(self.probe, {})
 
 
 def git_content(_, path):
@@ -148,7 +247,7 @@ class AttemptTest(unittest.TestCase):
                      "other-app", "other-provenance", "wrong-base", "wrong-head", "missing-marker",
                      "duplicate-marker", "no-execution-log", "different-recipe", "different-sdk",
                      "different-flags", "wrong-runner", "different-branch", "wrong-effective-workflow",
-                     "old-attempt", "wrong-lane-policy", "duplicate-job", "partial-list"):
+                     "old-attempt", "wrong-lane-policy", "duplicate-job", "partial-list", "over-budget"):
             with self.subTest(mode=mode):
                 rows, evidence, jobs = synthetic()
                 path, mac = next(iter(evidence.items()))
@@ -186,6 +285,8 @@ class AttemptTest(unittest.TestCase):
                     rows[f"contents/{receipt.WORKFLOW}?ref={MERGE}"]["content"] = "c3RhbGU="
                 elif mode == "old-attempt":
                     mac["run"]["attempt"] = 1
+                elif mode == "over-budget":
+                    mac["capture_ms"] = 1000 * receipt.CAPTURE_BUDGET_SECONDS + 1
                 elif mode == "wrong-lane-policy":
                     jobs[0]["steps"][-2]["conclusion"] = "skipped"
                 elif mode == "duplicate-job":
