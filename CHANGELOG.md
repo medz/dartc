@@ -1,3 +1,23 @@
+## [0.6.2](https://github.com/medz/dartc/compare/v0.6.1...v0.6.2) — 2026-12-09
+
+### Compiler and runtime
+
+- `Uri.base` now resolves the current working directory even when a program does not otherwise use `dart:io`. ([#323](https://github.com/medz/dartc/pull/323))
+- The garbage collector reuses freed large-object blocks up to 1 MiB. This reduces repeated mappings for allocations of the same size while allowing larger blocks to return to the operating system immediately. ([#289](https://github.com/medz/dartc/pull/289))
+
+### Experimental macOS ARM64 backend
+
+- `--experimental-ssa` can now build supported executables and static libraries as well as object files. Use `--report-backend` to see which backend built an executable and why it fell back, or `--require-ssa` to require full SSA compilation. `--workers` and `CompileOptions.workers` control parallel compilation. ([#291](https://github.com/medz/dartc/pull/291), [#292](https://github.com/medz/dartc/pull/292), [#304](https://github.com/medz/dartc/pull/304))
+- The backend can keep top-level integer bindings per isolate, compile local record projections directly from their fields, and emit a hardware square root for `dart:math.sqrt`. A C-exported `double root(double x) => sqrt(x)` compiles to two ARM64 instructions. ([#294](https://github.com/medz/dartc/pull/294), [#321](https://github.com/medz/dartc/pull/321), [#327](https://github.com/medz/dartc/pull/327))
+
+### Distribution
+
+- Each macOS ARM64, Linux ARM64 and Linux x64 release archive has a matching JSON manifest with its SHA-256 and the build IDs and hashes of the compiler and shared library. The same manifest ships beside the shared library in the pub package. ([#325](https://github.com/medz/dartc/pull/325))
+
+### Known issue
+
+- **Experimental SSA executables on macOS ARM64 can read the wrong return value from a top-level `double` getter.** For example, with `double get value => sqrt(16);`, a subsequent `sqrt(value)` can produce a value other than `2.0`. Use the default backend for affected programs, or make the getter an ordinary function (`double value() => sqrt(16);`) and call `sqrt(value())`. ([#328](https://github.com/medz/dartc/issues/328))
+
 ## [0.6.1](https://github.com/medz/dartc/compare/v0.6.0...v0.6.1) — 2026-12-07
 
 ### Performance
