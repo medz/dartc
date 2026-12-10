@@ -1,15 +1,81 @@
 ---
 name: dartc-codegen-performance
-description: Use by default before implementing or reviewing dartc features that change generated programs, including frontend and standard-library migration, code generation, runtime services and linking. Measure whole programs, find shorter code, prove the rule that makes it, and measure again.
+description: Use by default before implementing or reviewing dartc features that change generated programs, including frontend and standard-library migration, code generation, runtime services and linking. Find faster machine code in hot functions, prove it equivalent to what dartc emits, make pub/ emit it for every program it applies to, and measure.
 ---
 
-The whole program's size and speed are measured, never proved. Proofs apply to one rule at a time. The work goes in this order:
+Speed is measured, never proved. Equivalence is proved, never measured. No step claims that code is optimal, and fewer instructions are not the goal: only measured time and bytes are.
 
-1. **Baseline.** Build the issue's complete program through the normal CLI with `--require-ssa`, and the applications in `bench/`. Record the whole file and text sizes, and the run time on the target CPU. If the program does not compile, record the diagnostic. Derive the least work the behavior permits from the pinned specification, the public library contract or the C ABI.
-2. **Hot code.** Profile the representative program. Read the emitted instructions of its hot functions: spills, branches, calls and checks.
-3. **Shorter code.** For a hot fragment, find a shorter instruction sequence with the same effect for every input. A handwritten control can suggest one. Its bytes or time count for dartc only when the compiler produces them from source.
-4. **General rule.** Turn the sequence into a rewrite or lowering rule, and state its preconditions: overflow, aliasing, exceptions, preserved registers, visible writes and calls. Prove that the rule preserves Dart semantics for every match in `formal/lean`, using `bv_decide` for bit-vector facts. Make the code that applies the rule checkable: `tool/formal.dart` runs it and has Lean check its output with a checker the theorem proves sound.
-5. **Implement and test.** Implement the rule in its `pub/` package, with a test of the package's public entry point. Conformance and fuzzing check whole programs.
-6. **Measure again.** Repeat step 1 on the same programs. Alternate the candidate and the baseline, and include a baseline-versus-itself control and an input held out from tuning. Report variation, opposing cases and peak RSS. A change within repeat noise is inconclusive.
+dartc is a compiler, so a faster function counts only when `pub/` emits it from source, for every program that meets its conditions. A hand-written or agent-written function is a candidate that shows what to emit. It is never shipped, and the numbers measured for it are not dartc's numbers.
 
-Speed work may not grow program bytes. A change for speed, size or compiling also shows what `tool/build.dart` tells before and after: the time dartc takes to build itself, and the bytes it makes. Record compiler cost separately from program cost.
+## 1. Baseline
+
+At the parent commit, build the issue's program, `bench/programs` and the applications in `bench/run.dart` with `--require-ssa`. Record for each program:
+
+- the whole file size and the text size;
+- the run time and peak RSS on the target CPU.
+
+Record what `tool/build.dart` reports: how long dartc takes to build itself, and how many bytes it writes. If a program is refused, record the diagnostic instead.
+
+## 2. Hot functions
+
+Build again with `--symbols`, profile on inputs that represent the workload, and keep the few functions that take most of the time. Read each one's instructions next to its LIR, looking for:
+
+- values reloaded or spilled that could stay in registers;
+- checks repeated on a path that already made them;
+- branches and calls that do not depend on the function's inputs.
+
+## 3. Candidate
+
+Change the function's machine code freely. Its reference is the code dartc emits now, not a description of what the function should do. One candidate replaces one function. Under that scope:
+
+- a call is a black box under AAPCS64, so the candidate makes the same calls, with the same arguments, in the same order;
+- the candidate touches only the memory bytes the original touches;
+- it adds no indirect jump and assumes a single thread.
+
+A candidate may be timed in a copy of the executable, as long as nothing else in it changes. Drop it unless it beats the baseline under the rule in step 7, without growing the text.
+
+## 4. Equivalence
+
+The statement is the same for every function and is fixed before the work starts. For every state at entry in which the original returns, the candidate returns, and these caller-visible parts of the state match:
+
+- x0 to x7 and d0 to d7 as results;
+- x18 to x29 and the low 64 bits of d8 to d15;
+- sp;
+- memory outside the function's own frame;
+- the sequence of calls.
+
+Prove this in `formal/lean`, with bit-vector facts by `bv_decide`. Model only the A64 instructions the proof needs, in `formal/lean/dartc/aarch64`. If a candidate cannot be proved, it is dropped, even when it is faster.
+
+## 5. Rule
+
+Find the fact that made the candidate valid, and the stage of `pub/` that already knows it:
+
+- a MIR rewrite in `dartc_optimize`;
+- lowering, allocation or emission in `dartc_aarch64`.
+
+The rule's conditions use only facts that stage has. It may use no fact about the whole program's heap, and it may not ask an earlier stage to run again. A rule whose effect comes from a tuned constant, threshold or budget is not a rule.
+
+## 6. Proof bound to code
+
+Use one of two forms, both run by `dart run tool/formal.dart`:
+
+- **Rule.** A Lean theorem shows that every match that meets the conditions satisfies the statement of step 4. `tool/formal.dart` runs the `pub/` code on generated inputs, and Lean checks that each output is an instance of that rule.
+- **Translation validation.** A Lean theorem shows that a checker accepts only outputs that satisfy the statement. `tool/formal.dart` runs the `pub/` code on generated inputs, and Lean's kernel decides the checker on each output. `formal/lean/dartc/aarch64/parallel_moves.lean` and `sequenceMoves` work this way.
+
+A comment that names a proof does not bind it. Implement the rule in its `pub/` package, with a test of the package's public entry point. Conformance and fuzzing check whole programs.
+
+## 7. Measure again
+
+Build the same programs at the candidate commit. Time them on inputs that were not used to choose the candidate:
+
+- Alternate baseline and candidate for 11 runs each.
+- Run the baseline against itself the same way, as a control.
+- A gain counts only if it exceeds the control's apparent gain by twice the run-to-run spread. Anything less is inconclusive.
+
+Speed work may not grow program bytes. For each program, report:
+
+- the file and text bytes;
+- the time with its spread, and peak RSS;
+- the cases that got slower.
+
+Also report what `tool/build.dart` tells before and after, keeping compiler cost apart from program cost. A pull request that claims speed or size carries the `dartc-benchmark` block AGENTS.md describes.

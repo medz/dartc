@@ -11,7 +11,7 @@ typedef Move = ({Location? from, int? bits, Location to});
 /// move between slots through [right]. Constants are made last.
 ///
 /// `dart run tool/formal.dart` checks what this writes with the checker that
-/// formal/lean/Dartc/Aarch64/ParallelMoves.lean proves.
+/// formal/lean/dartc/aarch64/parallel_moves.lean proves.
 List<Move> sequenceMoves(List<Move> moves) {
   final writes = <Move>[];
   void place(Location from, Location to) {

@@ -26,7 +26,7 @@ var _plans = 0;
 /// [sequenceMoves] writes for each plan: every plan over three places, and
 /// larger plans that a fixed seed chooses.
 String _moves() {
-  final lines = ['import Dartc.Aarch64.ParallelMoves', 'open ParallelMoves'];
+  final lines = ['import dartc.aarch64.parallel_moves', 'open parallel_moves'];
   void check(List<Move> plan) {
     _plans++;
     lines.add(

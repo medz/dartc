@@ -5,7 +5,7 @@
 -/
 import Std
 
-namespace ParallelMoves
+namespace parallel_moves
 
 abbrev Word := BitVec 64
 abbrev Loc := Nat
@@ -270,4 +270,4 @@ theorem accepted_trace (ok : accepts p trace = true) (m : Store) :
       rw [← sim, eq.resolve_left absent]; rfl
     · exact no_write trace m k written
 
-end ParallelMoves
+end parallel_moves

@@ -1,6 +1,6 @@
 name = "dartc"
-defaultTargets = ["Dartc"]
+defaultTargets = ["dartc"]
 moreLeanArgs = ["-DwarningAsError=true"]
 
 [[lean_lib]]
-name = "Dartc"
+name = "dartc"
