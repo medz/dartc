@@ -10,7 +10,8 @@ void main() {
   final host = hostTarget;
   final libraryName = Platform.isMacOS ? 'libdartc.dylib' : 'libdartc.so';
   final built =
-      host != null && File('native/${host.label}/$libraryName').existsSync();
+      host != null &&
+      File('pub/dartc/native/${host.label}/$libraryName').existsSync();
   test(
     'the CLI and compiler API use the bundled compiler',
     () async {

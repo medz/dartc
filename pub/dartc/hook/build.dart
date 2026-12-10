@@ -16,10 +16,10 @@ Future<void> main(List<String> arguments) =>
       if (name == null) return;
       final library = input.packageRoot.resolve('native/${os}_$arch/$name');
       output.dependencies.add(library);
-      // A checkout can build its first compiler from source.
+      // Pub omits .pubignore from the archive. Only the checkout can
+      // bootstrap the compiler before its native library has been built.
       if (!File.fromUri(library).existsSync() &&
-          File.fromUri(input.packageRoot.resolve('src/pubspec.yaml'))
-              .existsSync()) {
+          File.fromUri(input.packageRoot.resolve('.pubignore')).existsSync()) {
         return;
       }
       output.assets.code.add(

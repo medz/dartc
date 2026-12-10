@@ -8,4 +8,4 @@ environment:
 dependencies:
   analyzer: 14.7.0
   dartc:
-    path: ../..
+    path: ../dartc

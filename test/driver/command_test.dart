@@ -173,12 +173,7 @@ true
   });
 
   test('libraries are made with their headers', () async {
-    final config = File('.dart_tool/package_config.json')
-        .readAsStringSync()
-        .replaceFirst(
-          '"rootUri": "../"',
-          '"rootUri": "${Directory.current.uri}"',
-        );
+    final config = workspacePackageConfig();
     for (final kind in LibraryKind.values) {
       final result = await run(
         (path) => [
