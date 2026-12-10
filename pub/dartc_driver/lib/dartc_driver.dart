@@ -41,7 +41,7 @@ part 'src/returns.dart';
 // one binding base per block accessing a variable.
 final _maxMirValues = maxValues ~/ 2;
 
-// Minimum original MIR values per automatic worker, measured in bench/compiler.
+// Minimum original MIR values per automatic worker, measured in #291.
 const _valuesPerWorker = 128;
 
 /// The native bodies and the storage and entries selected for this compilation.

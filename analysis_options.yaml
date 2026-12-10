@@ -6,7 +6,6 @@ analyzer:
     # The language specification includes upstream prototype packages.
     - third_party/language/**
     # Programs that are only compiled.
-    - tool/bench/**
     - test/programs/**
     # Checked within the libraries they patch, by test/src/source/sdk_test.dart.
     - src/sdk/std/**

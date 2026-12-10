@@ -183,7 +183,7 @@ Future<void> _compileRuntimeTypes(
     File('test/driver/runtime_types/exercise.dart').absolute,
     name: 'exercise',
     bodies: ['exercise'],
-    caller: File('bench/native/runtime_types.c').absolute.path,
+    caller: File('test/driver/runtime_types/caller.c').absolute.path,
     output: output,
   );
   await _strictExecutable(
