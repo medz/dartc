@@ -266,6 +266,12 @@ String? _boundary(
         ? null
         : 'outside the existing cross-package re-exports';
   }
+  if (owner == 'dartc_object' &&
+      path.startsWith('pub/dartc_object/test/') &&
+      directive is ImportDirective &&
+      reference == 'test/test.dart') {
+    return null;
+  }
   // NativeTypes still uses the published target type until dartc_target exists.
   if (reference == 'dartc/compiler_api.dart' &&
       !(path == 'pub/dartc_ffi/lib/src/native_types.dart' &&

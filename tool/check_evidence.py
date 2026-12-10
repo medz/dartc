@@ -93,9 +93,10 @@ def check_benchmarks(title, body):
             yield "PR description: dartc-benchmark needs a common options array, [] for defaults"
 
 
-def check_pull_request(event):
+def check_pull_request(event, base_sha=None):
     request = json.loads(event.read_text(encoding="utf-8"))["pull_request"]
-    head, base = request["head"]["sha"], request["base"]["sha"]
+    head = request["head"]["sha"]
+    base = request["base"]["sha"] if base_sha is None else base_sha
     if not COMMIT.fullmatch(head) or not COMMIT.fullmatch(base) or git("rev-parse", "HEAD") != head:
         yield "Evidence must be checked on the proposed pull request commit"
         return
@@ -122,13 +123,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("pr", "native"))
     parser.add_argument("input", help="PR event file or native smoke job result")
+    parser.add_argument("--base-sha", help="exact base proved by the PR workflow")
     args = parser.parse_args()
     if args.mode == "native":
         if args.input != "success":
             sys.exit(f"Native SSA ownership and execution receipt missing ({args.input or 'no result'})")
         print("Verified the native SSA ownership and execution receipt.")
         return
-    failures = list(check_pull_request(Path(args.input)))
+    failures = list(check_pull_request(Path(args.input), args.base_sha))
     for failure in failures:
         print(failure, file=sys.stderr)
     if failures:

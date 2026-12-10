@@ -5,8 +5,20 @@ on:
     # A retarget changes the diff even when the proposed commit stays the same.
     types: [opened, reopened, synchronize, edited]
 
+# Only coalesce identical merge inputs. GitHub may deliver an obsolete base
+# SHA in the event; a different actual merge or retarget must not be cancelled.
+concurrency:
+  group: >-
+    ${{ github.workflow }}-pr-${{ github.event.number }}-${{
+      github.run_attempt > 1 && format('retry-{0}-{1}', github.run_id, github.run_attempt) ||
+      github.event.action == 'synchronize' &&
+      format('code-{0}-{1}', github.event.pull_request.base.ref, github.sha) ||
+      format('event-{0}', github.run_id) }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   code-rules:
@@ -14,6 +26,80 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Verify current PR inputs before setup
+        id: inputs
+        shell: bash
+        env: &pr-input-env
+          GH_TOKEN: ${{ github.token }}
+          PR_BASE_POLICY: ${{ vars.DARTC_PR_BASE_POLICY || 'merge' }}
+        run: &check-pr-inputs |
+          set -euo pipefail
+          get() {
+            curl --silent --show-error --fail --globoff --connect-timeout 3 --max-time 5 \
+              --header "Authorization: Bearer $GH_TOKEN" --header 'Cache-Control: no-cache' \
+              --header 'Accept: application/vnd.github+json' \
+              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/$1"
+          }
+          number=$(jq -er '.number | select(type == "number" and . > 0)' "$GITHUB_EVENT_PATH")
+          metadata=false
+          if [[ "$GITHUB_JOB" == code-rules ]]; then metadata=true; fi
+          if ! get "pulls/$number" | jq -e --argjson metadata "$metadata" \
+              --slurpfile event "$GITHUB_EVENT_PATH" '
+                def valid: (.repo.id | type == "number" and . > 0)
+                  and (.ref | type == "string" and length > 0)
+                  and (.sha | type == "string" and test("^[0-9a-f]{40}$"));
+                def branch: [.repo.id, .ref];
+                def identity: branch + [.sha];
+                $event[0] as $e | $e.pull_request as $p |
+                .state == "open" and .number == $e.number and .number == $p.number
+                and .base.repo.id == $e.repository.id
+                and ($p.head | valid) and ($p.base | valid)
+                and (.head | identity) == ($p.head | identity)
+                and (.base | branch) == ($p.base | branch)
+                and (($metadata | not) or ([.title, (.body // "")] == [$p.title, ($p.body // "")]))
+              ' >/dev/null; then
+            echo 'PR snapshot is no longer current or could not be read. Use a fresh run.'
+            exit 1
+          fi
+
+          # Read the exact synthetic commit configured for this run, not an
+          # association or the mutable refs/pull/<number>/merge.
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          if ! base=$(get "git/commits/$GITHUB_SHA" | jq -er --arg merge "$GITHUB_SHA" \
+              --slurpfile event "$GITHUB_EVENT_PATH" '
+                $event[0].pull_request.head.sha as $head |
+                select(.sha == $merge and (.parents | length) == 2 and .parents[1].sha == $head) |
+                .parents[0].sha | select(type == "string" and test("^[0-9a-f]{40}$"))
+              '); then
+            echo 'The exact workflow merge and PR head could not be verified. Use a fresh run.'
+            exit 1
+          fi
+
+          [[ "$base" =~ ^[0-9a-f]{40}$ ]]
+          # Roll back stale-event recovery without disabling any input check.
+          case "$PR_BASE_POLICY" in
+            merge) ;;
+            strict)
+              if [[ "$base" != "$(jq -er '.pull_request.base.sha' "$GITHUB_EVENT_PATH")" ]]; then
+                echo 'The exact workflow base differs from the PR event base. Use a fresh run.'
+                exit 1
+              fi ;;
+            *) echo 'Unknown PR base policy.'; exit 1 ;;
+          esac
+
+          # pulls/:number can still report an obsolete base SHA after its branch moves.
+          # The actual merge parent must be the live tip of that same target.
+          ref=$(jq -er '.pull_request.base.ref | split("/") | map(@uri) | join("/")' "$GITHUB_EVENT_PATH")
+          if ! get "git/ref/heads/$ref" | jq -e --arg base "$base" --slurpfile event "$GITHUB_EVENT_PATH" '
+                $event[0].pull_request.base as $b |
+                .ref == ("refs/heads/" + $b.ref) and .object.type == "commit" and .object.sha == $base
+              ' >/dev/null; then
+            echo 'The exact workflow base is not the current target branch tip. Use a fresh run.'
+            exit 1
+          fi
+          printf 'Effective target SHA %s (from workflow merge %s)\n' "$base" "$GITHUB_SHA"
+          printf 'base=%s\n' "$base" >> "$GITHUB_OUTPUT"
+
       - name: Check out the proposed commit
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -26,7 +112,7 @@ jobs:
         env:
           PR_ACTION: ${{ github.event.action }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ steps.inputs.outputs.base }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           actual=$(git rev-parse HEAD)
@@ -35,6 +121,19 @@ jobs:
           test "$actual" = "$HEAD_SHA"
           git diff --check "$BASE_SHA...$actual"
           git diff --stat "$BASE_SHA...$actual" -- src/
+
+      - name: Test the PR input guard when it changes
+        env:
+          BASE_SHA: ${{ steps.inputs.outputs.base }}
+        run: |
+          if git diff --quiet "$BASE_SHA...HEAD" -- \
+              .github/workflows/pr-checks.yml tool/check_pr_snapshot_test.py tool/check_evidence.py; then
+            exit 0
+          else
+            status=$?
+            if [ "$status" -ne 1 ]; then exit "$status"; fi
+          fi
+          python3 -B -m unittest discover -s tool -p check_pr_snapshot_test.py
 
       - name: Set up Dart
         uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1
@@ -46,8 +145,15 @@ jobs:
           uname -srm
           python3 -B tool/prepare_ci.py
 
+      - name: Run portable workspace package tests
+        run: |
+          dart test tool/test --reporter expanded
+          dart tool/test_package_units.dart
+
       - name: Verify pull request evidence
-        run: python3 -B tool/check_evidence.py pr "$GITHUB_EVENT_PATH"
+        env:
+          BASE_SHA: ${{ steps.inputs.outputs.base }}
+        run: python3 -B tool/check_evidence.py pr "$GITHUB_EVENT_PATH" --base-sha "$BASE_SHA"
 
       - name: Check release archive reproducibility
         run: python3 -B -m unittest discover -s tool -p release_archive_test.py
@@ -56,7 +162,7 @@ jobs:
         run: python3 -B -m unittest discover -s test/support -p run_native_test.py
 
       - name: Check SSA verification diagnostics
-        run: dart test test/driver/ssa_verification_test.dart --reporter expanded
+        run: dart run test/support/ssa_verification.dart diagnostic
 
       - name: Run the code rules
         run: |
@@ -67,6 +173,11 @@ jobs:
             [.[] | select(.type == "testDone" and .hidden == false)] as $cases
             | ($cases | length >= 5) and all($cases[]; .result == "success" and .skipped == false)
           ' "$report"
+
+      - name: Recheck current PR inputs
+        shell: bash
+        env: *pr-input-env
+        run: *check-pr-inputs
 
   native-smoke:
     name: Native smoke (${{ matrix.host }})
@@ -129,6 +240,11 @@ jobs:
                 ]
               }
     steps:
+      - name: Verify current PR inputs before setup
+        shell: bash
+        env: *pr-input-env
+        run: *check-pr-inputs
+
       - name: Check out the proposed commit
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -173,7 +289,7 @@ jobs:
 
       - name: Check that SSA verification preserves artifact bytes
         if: matrix.host == 'macOS ARM64'
-        run: dart test test/driver/ssa_verification_test.dart --reporter expanded
+        run: dart run test/support/ssa_verification.dart bytes
 
       - name: Link and run the native smoke cases
         shell: bash
@@ -196,13 +312,17 @@ jobs:
     needs: native-smoke
     runs-on: ubuntu-24.04
     steps:
-      - name: Check out the proposed commit
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          persist-credentials: false
-
       - name: Verify native smoke receipt
         env:
           NATIVE_SMOKE_RESULT: ${{ needs.native-smoke.result }}
-        run: python3 -B tool/check_evidence.py native "$NATIVE_SMOKE_RESULT"
+        run: |
+          if [ "$NATIVE_SMOKE_RESULT" != success ]; then
+            printf 'Native SSA ownership and execution receipt missing (%s)\n' "${NATIVE_SMOKE_RESULT:-no result}"
+            exit 1
+          fi
+          echo 'Verified the native SSA ownership and execution receipt.'
+
+      - name: Recheck current PR inputs
+        shell: bash
+        env: *pr-input-env
+        run: *check-pr-inputs

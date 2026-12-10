@@ -4,3 +4,6 @@ resolution: workspace
 
 environment:
   sdk: ^3.14.0
+
+dev_dependencies:
+  test: 1.33.0
