@@ -1,0 +1,138 @@
+part of '../dartc_lowering.dart';
+
+/// Young objects that are garbage as soon as a stretch of calls ends are
+/// given back then, by moving the young generation's cursor back to where it
+/// was. A collection during the stretch empties the young generation, which
+/// never moves, so what is there was allocated during the stretch too, and
+/// the cursor goes back no further than it is.
+extension MirRegions on MirFunction {
+  /// For each block, the stretches of its definitions, by first and last
+  /// index, after which nothing allocated since the first is reachable.
+  /// Each starts at a call that can allocate, holds only calls that retain
+  /// nothing they allocate and operations on scalars, and ends once no
+  /// reference made in it is used again. A stretch whose calls all give back
+  /// what they allocate needs nothing given back.
+  Map<BlockId, Map<int, int>> regions(HeapCalls calls) {
+    final outliving = _outliving();
+    return {
+      for (final block in blocks)
+        block.id: _blockRegions(block, calls, outliving),
+    };
+  }
+
+  /// Whether every allocation lies in a stretch or is a call to a function
+  /// in [givingBack], so that a call to this function moves the young
+  /// generation's cursor no further than where it found it.
+  bool givesBack(HeapCalls calls, Set<Declaration> givingBack) {
+    if (signature.returnsReference || signature.carriesRecords) return false;
+    final regions = this.regions(calls);
+    return blocks.every((block) {
+      final stretches = regions[block.id]!;
+      bool within(int i) =>
+          stretches.entries.any((s) => s.key <= i && i <= s.value);
+      return block.definitions.indexed.every(
+        (d) => switch (d.$2.$2) {
+          NewInstance(storage: .heap) || Invoke() => within(d.$1),
+          StaticCall(:final target) =>
+            !calls.collecting.contains(target) ||
+                givingBack.contains(target) ||
+                within(d.$1),
+          _ => true,
+        },
+      );
+    });
+  }
+
+  /// Values used outside the block that defines them, or by its transfer.
+  Set<ValueId> _outliving() {
+    final outliving = <ValueId>{};
+    for (final block in blocks) {
+      final local = {
+        ...block.parameters,
+        for (final (id, _) in block.definitions) id,
+      };
+      for (final (_, op) in block.definitions) {
+        outliving.addAll(mirInputs(op).where((v) => !local.contains(v)));
+      }
+      outliving.addAll([
+        ...switch (block.end) {
+          Return(:final value) => [value],
+          Branch(:final condition) => [condition],
+          Jump() => const <ValueId>[],
+        },
+        for (final edge in block.end.edges) ...edge.arguments,
+      ]);
+    }
+    return outliving;
+  }
+}
+
+Map<int, int> _blockRegions(
+  BasicBlock<MirOp> block,
+  HeapCalls calls,
+  Set<ValueId> outliving,
+) {
+  final last = <ValueId, int>{};
+  for (final (i, (_, op)) in block.definitions.indexed) {
+    for (final input in mirInputs(op)) {
+      last[input] = i;
+    }
+  }
+  final regions = <int, int>{}, made = <ValueId>{};
+  int? start;
+  var needed = false;
+  for (final (i, (id, op)) in block.definitions.indexed) {
+    final call = switch (op) {
+      StaticCall(:final target, :final signature)
+          when calls.retainingNothing.contains(target) &&
+              !signature.carriesRecords =>
+        op,
+      _ => null,
+    };
+    final scalar = switch (op) {
+      IntLiteral() || NullLiteral() || IntAdd() || IntSubtract() => true,
+      IntMultiply() || IntLess() || WordEquals() || IsNull() => true,
+      _ => false,
+    };
+    if (call == null && !scalar) {
+      start = null;
+      made.clear();
+      continue;
+    }
+    final allocates = call != null && calls.collecting.contains(call.target);
+    if (start == null) {
+      if (!allocates) continue;
+      (start, needed) = (i, false);
+    }
+    needed |= allocates && !calls.givingBack.contains(call.target);
+    if (call != null && call.signature.returnsReference) made.add(id);
+    if (made.every((v) => !outliving.contains(v) && (last[v] ?? i) <= i)) {
+      if (needed) regions[start] = i;
+      start = null;
+      made.clear();
+    }
+  }
+  return regions;
+}
+
+extension on _Lowering {
+  /// The young generation's cursor.
+  ValueId _mark() =>
+      _add(LoadWord(_add(DataAddress(heapState)), .word, youngCursor));
+
+  /// Moves the cursor back to [mark], or leaves it where it is if it is
+  /// lower.
+  void _release(ValueId mark) {
+    final heap = _add(DataAddress(heapState));
+    final current = _add(LoadWord(heap, .word, youngCursor));
+    final lower = _add(SignedLessI64(mark, current));
+    _add(
+      StoreWord(
+        heap,
+        _add(SelectI64(lower, mark, current)),
+        .word,
+        youngCursor,
+      ),
+    );
+  }
+}

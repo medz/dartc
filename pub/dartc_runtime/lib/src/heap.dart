@@ -38,6 +38,10 @@ const _remembered = 48;
 const _work = 72, _workTop = 80;
 const _blocks = 96, _threshold = 104, _marking = 112;
 const _classes = 120, _classBytes = 32;
+
+/// The address space the young generation may grow into. It is reserved
+/// once, so the young generation never moves.
+const _youngReserve = 1 << 30;
 const heapStateBytes = _classes + _classBytes * (maxObjectWords + 1);
 
 /// Old blocks are mapped together and hold objects of one size after a
@@ -87,14 +91,18 @@ List<LirFunction> heapServices(
   collect(pages, anchor: anchor, everyAllocation: everyAllocation),
 ];
 
-/// Records the frame of the outermost Dart call, where stack walks stop.
-void recordStackBase(WordBlock block) => block.add(
-  StoreWord(
-    block.add(DataAddress(heapState)),
-    block.add(FrameAddress()),
-    .word,
-  ),
-);
+/// Records the frame of the outermost Dart call, where stack walks stop, and
+/// maps the young generation, so that its cursor always lies within it.
+void startHeap(WordBlock block) {
+  block.add(
+    StoreWord(
+      block.add(DataAddress(heapState)),
+      block.add(FrameAddress()),
+      .word,
+    ),
+  );
+  block.add(CallDirect(collectGarbage, []));
+}
 
 const _returnsReference = CallSignature(returnsReference: true);
 

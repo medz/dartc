@@ -21,7 +21,7 @@ void main() {
         '${how.isEmpty ? '' : ', ${how.join(', ')}'}',
         () => buildAndRun(
           'test/collection/objects.dart',
-          output: '5679073\n',
+          output: '55692073\n',
           options: CompileOptions(
             target: target,
             optimizations: optimizations,

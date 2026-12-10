@@ -116,7 +116,7 @@ LirFunction _commandEntry(
 }) {
   final builder = WordBuilder(start);
   final block = builder.block(2);
-  if (heap) recordStackBase(block);
+  if (heap) startHeap(block);
   final zero = block.number(0);
   final arguments = <ValueId>[];
   if (needsCount) {

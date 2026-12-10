@@ -404,7 +404,18 @@ generation, a region from `mmap` that the allocator fills by moving a cursor.
 Code bumps the cursor inline and calls the allocator only when the region is
 full; the allocator collects and then takes the object. Nothing clears the
 region: lowering writes zero to each field not yet written before anything
-can read the object or a collection can trace it. Old objects live in blocks of
+can read the object or a collection can trace it. The young generation is
+reserved once, so it never moves; it grows by moving its end.
+
+Young objects that are garbage once a stretch of calls ends are given back
+there, by moving the cursor back. The driver finds the functions that retain
+nothing they allocate: they store references only into objects they or their
+caller allocated, write no library variable, and call only such functions.
+Lowering marks the cursor before a stretch of calls to them whose references
+die within it, and afterwards sets the cursor to the lower of the mark and
+where it is: a collection inside the stretch empties the young generation, so
+everything there was allocated inside the stretch. A stretch whose calls all
+give back what they allocate needs no mark. Old objects live in blocks of
 64 KiB, each holding one object size, with a free list per size.
 
 Roots come from stack maps. In a program with a heap, every Dart call and

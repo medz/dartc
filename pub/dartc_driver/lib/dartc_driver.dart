@@ -271,7 +271,7 @@ final class ObjectPlan(
       bindings: bindings,
       constantResults: simplifies ? constantServiceResults(reached) : const {},
       simplifies: simplifies,
-      collecting: heap.isEmpty ? const {} : _collecting(selected),
+      heapCalls: heap.isEmpty ? noHeapCalls : _heapCalls(selected),
       workers: workers,
       onBatch: contract?.onBatch,
     );
@@ -416,7 +416,7 @@ final class ObjectPlan(
     Map<BindingWord, int> bindings = const {},
     required bool simplifies,
     Map<Declaration, MirOp> constantResults = const {},
-    Set<Declaration> collecting = const {},
+    HeapCalls heapCalls = noHeapCalls,
     int? workers,
     void Function(String?, List<Fragment>)? onBatch,
   }) async {
@@ -467,7 +467,7 @@ final class ObjectPlan(
         bindings,
         simplifies,
         needsClassTags,
-        collecting,
+        heapCalls,
         _signatures,
       );
       final (worker, fragments) = await Isolate.run(
@@ -509,7 +509,7 @@ final class _Batch(
   final Map<BindingWord, int> bindings,
   final bool simplifies,
   final bool needsClassTags,
-  final Set<Declaration> collecting,
+  final HeapCalls heapCalls,
   final Map<Declaration, int>? signatures,
 ) {
   String symbol(Declaration declaration) =>
@@ -529,7 +529,7 @@ final class _Batch(
       symbol: symbol,
       bindings: bindings,
       needsClassTags: needsClassTags,
-      collecting: collecting,
+      heapCalls: heapCalls,
     );
     if (checked != null) verifyLir(lir, checked);
     return compileFunction(lir, symbols[body.declaration]!, symbol);

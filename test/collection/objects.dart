@@ -2,7 +2,8 @@
 // nullable fields, objects returned through overridden methods and
 // constructor tear-offs, objects held only by a dynamic parameter or a
 // method tear-off, and a reference defined on one branch of a nested
-// conditional.
+// conditional. Lists larger than the young generation are given back while
+// a list made before them stays reachable.
 
 abstract class Shape() {
   int area();
@@ -86,6 +87,11 @@ int repeat(int times) {
   return sum(kept) + rest;
 }
 
+// Each list outgrows the young generation, so collections run before what
+// it allocated is given back.
+int given(Node? kept, int times) =>
+    times == 0 ? sum(kept) : sum(build(4000)) + given(kept, times - 1);
+
 void main() {
-  print(repeat(300));
+  print(repeat(300) + given(build(2000), 6));
 }

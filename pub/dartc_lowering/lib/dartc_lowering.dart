@@ -5,6 +5,23 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 
+part 'src/regions.dart';
+
+/// What lowering knows of calls in a program with a heap: those that can
+/// reach the collector, those that retain nothing they allocate, and those
+/// that give back what they allocate before they return.
+typedef HeapCalls = ({
+  Set<Declaration> collecting,
+  Set<Declaration> retainingNothing,
+  Set<Declaration> givingBack,
+});
+
+const HeapCalls noHeapCalls = (
+  collecting: {},
+  retainingNothing: {},
+  givingBack: {},
+);
+
 extension MirLowering on MirFunction {
   /// This function in 64-bit machine words. A branch whose edges reach the
   /// same block selects each argument that differs, since both are computed.
@@ -13,18 +30,18 @@ extension MirLowering on MirFunction {
     String Function(Declaration)? symbol,
     Map<BindingWord, int> bindings = const {},
     bool needsClassTags = true,
-    Set<Declaration> collecting = const {},
+    HeapCalls heapCalls = noHeapCalls,
   }) => _Lowering(
     this,
     literal,
     symbol,
     bindings,
     needsClassTags,
-    collecting,
+    heapCalls,
   ).build();
 }
 
-/// Calls to [collecting] functions can reach the collector, and so can every
+/// Calls to collecting functions can reach the collector, and so can every
 /// call through a closure in a program that has any.
 final class _Lowering(
   final MirFunction function,
@@ -32,7 +49,7 @@ final class _Lowering(
   final String Function(Declaration)? symbol,
   final Map<BindingWord, int> bindings,
   final bool needsClassTags,
-  final Set<Declaration> collecting,
+  final HeapCalls heapCalls,
 ) {
   late var _next = function.valueLimit;
   late final _result = function.signature.recordResult == 0
@@ -40,6 +57,8 @@ final class _Lowering(
       : ValueId(_next++);
   final _records = <ValueId, List<ValueId>>{};
   late final _borrowed = function.borrowedArguments.toSet();
+
+  late final _regions = function.regions(heapCalls);
   late List<(ValueId, WordOp)> _definitions;
   ValueId? _bindingBase, _heapBase;
 
@@ -87,7 +106,9 @@ final class _Lowering(
     _bindingBase = null;
     _heapBase = null;
     _fresh = null;
-    for (final (id, op) in block.definitions) {
+    final regions = _regions[block.id]!, marks = <int, ValueId>{};
+    for (final (i, (id, op)) in block.definitions.indexed) {
+      if (regions[i] case final end?) marks[end] = _mark();
       final writing = op is WriteField && !_unwritten.containsKey(op.value);
       final reads = writing ? [op.value] : mirInputs(op);
       if (op is NewInstance || reads.any(_unwritten.containsKey)) {
@@ -105,6 +126,7 @@ final class _Lowering(
       if (word case CallDirect(collects: true) || CallAddress(collects: true)) {
         _fresh = null;
       }
+      if (marks.remove(i) case final mark?) _release(mark);
     }
     _definitions.addAll(_clearing());
     var end = _lowerTransfer(block.end, _add);
@@ -238,7 +260,7 @@ final class _Lowering(
     Invoke(:final function, :final arguments) => CallAddress(
       function,
       arguments,
-      collects: collecting.isNotEmpty,
+      collects: heapCalls.collecting.isNotEmpty,
     ),
     NullLiteral() => ConstI64(0),
     IntAdd(:final left, :final right) => AddI64(left, right),
@@ -268,7 +290,7 @@ final class _Lowering(
           ? arguments
           : [...arguments, _add(StackSpace(8 * signature.recordResult))],
       signature: signature,
-      collects: collecting.contains(target),
+      collects: heapCalls.collecting.contains(target),
     ),
     ConstructRecord(:final fields) => _construct(id, fields),
   };

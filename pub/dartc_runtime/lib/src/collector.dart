@@ -38,7 +38,7 @@ final class _Collector(
     end = start.add(LoadWord(heap, .word, _end));
     start.end = Branch(young, minor.edge(), first.edge());
 
-    final block = _mapPages(first, pages, first.number(_blockBytes));
+    final block = _mapPages(first, pages, first.number(_youngReserve));
     first.end = Branch(
       first.add(EqualI64(block, first.number(-1))),
       failed.edge(),
@@ -259,11 +259,10 @@ final class _Collector(
   }
 
   /// Empties the young generation, and doubles it while what this
-  /// collection promoted exceeds an eighth of it.
+  /// collection promoted exceeds an eighth of it, within its reserve.
   WordBlock _reset(WordBlock next) {
-    final reset = f.block(), size = f.block(1), sized = f.block();
-    final remap = f.block(), failed = f.block(), mapped = f.block();
-    final done = f.block();
+    final reset = f.block(), size = f.block(1), sized = f.block(1);
+    final grows = f.block();
     reset.add(StoreWord(heap, young, .word, _bump));
     final promoted = reset.add(LoadWord(heap, .word, _promoted));
     final needed = reset.add(MulI64(promoted, reset.number(8)));
@@ -272,26 +271,18 @@ final class _Collector(
     final bytes = size.parameters.single;
     size.end = Branch(
       size.add(SignedLessI64(bytes, needed)),
-      size.edge([size.add(AddI64(bytes, bytes))]),
-      sized.edge(),
+      grows.edge(),
+      sized.edge([bytes]),
     );
-    sized.end = Branch(
-      sized.add(SubI64(bytes, capacity)),
-      remap.edge(),
-      done.edge(),
+    final doubled = grows.add(AddI64(bytes, bytes));
+    grows.end = Branch(
+      grows.add(SignedLessI64(grows.number(_youngReserve), doubled)),
+      sized.edge([bytes]),
+      size.edge([doubled]),
     );
-    remap.add(CallDirect(pages.unmap, [young, capacity]));
-    final block = _mapPages(remap, pages, bytes);
-    remap.end = Branch(
-      remap.add(EqualI64(block, remap.number(-1))),
-      failed.edge(),
-      mapped.edge(),
-    );
-    _abort(failed, pages);
-    _setYoung(mapped, block, bytes);
-    mapped.end = Jump(done.edge());
-    done.add(StoreWord(heap, done.number(0), .word, _promoted));
-    done.end = Jump(next.edge());
+    _setYoung(sized, young, sized.parameters.single);
+    sized.add(StoreWord(heap, sized.number(0), .word, _promoted));
+    sized.end = Jump(next.edge());
     return reset;
   }
 }
