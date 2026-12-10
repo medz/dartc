@@ -47,12 +47,15 @@ final class FunctionBody<O>(
   ].fold(0, (limit, index) => index < limit ? limit : index + 1);
 }
 
+/// A [cold] block is rarely run: it keeps its place for analyses, and code
+/// for it comes after the rest of the function.
 final class BasicBlock<O>(
   final BlockId id,
   Iterable<ValueId> parameters,
   Iterable<(ValueId, O)> definitions,
-  final Transfer end,
-) {
+  final Transfer end, {
+  final bool cold = false,
+}) {
   final List<ValueId> parameters = .unmodifiable(parameters);
   final List<(ValueId, O)> definitions = .unmodifiable(definitions);
 }

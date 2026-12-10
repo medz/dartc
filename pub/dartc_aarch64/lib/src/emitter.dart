@@ -60,7 +60,9 @@ final class FunctionEmitter(
     final early = _earlyReturn();
     final blocks = [
       for (final block in function.blocks)
-        if (block.id != early?.exit) block,
+        if (!block.cold && block.id != early?.exit) block,
+      for (final block in function.blocks)
+        if (block.cold) block,
       if (early != null)
         function.blocks.firstWhere((block) => block.id == early.exit),
     ];

@@ -3,6 +3,7 @@ import 'package:dartc_ir/ssa.dart';
 
 part 'src/accumulators.dart';
 part 'src/cells.dart';
+part 'src/constructions.dart';
 part 'src/boolean_returns.dart';
 part 'src/leaf_calls.dart';
 
@@ -38,10 +39,12 @@ extension MirOptimization on MirFunction {
     return withBlocks(_reachable(folded));
   }
 
-  /// Folds local projections, turns sums of returned self calls into loops
-  /// and bypasses empty arms of conditionals.
+  /// Folds local projections, turns sums of returned self calls and objects
+  /// made around them into loops, and bypasses empty arms of conditionals.
   MirFunction optimize() {
-    final projected = _accumulate(_foldBooleanReturns(_foldLocalValues(this)));
+    final projected = _constructInLoops(
+      _accumulate(_foldBooleanReturns(_foldLocalValues(this))),
+    );
     final forwards = {
       for (final block in projected.blocks)
         if (block.parameters.isEmpty && block.definitions.isEmpty)

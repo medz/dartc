@@ -91,6 +91,9 @@ final class Allocation(final LirFunction function) {
   };
   final _hints = <ValueId, int>{};
 
+  /// The values passed to or from each value along edges.
+  final _partners = <ValueId, List<ValueId>>{};
+
   this {
     _count();
     for (final block in function.blocks) {
@@ -381,6 +384,8 @@ final class Allocation(final LirFunction function) {
       for (final edge in block.end.edges) {
         for (final (i, argument) in edge.arguments.indexed) {
           final parameter = parameters[edge.block]![i];
+          (_partners[argument] ??= []).add(parameter);
+          (_partners[parameter] ??= []).add(argument);
           if (_hints[parameter] case final hint?) {
             _hints.putIfAbsent(argument, () => hint);
           }
@@ -388,6 +393,26 @@ final class Allocation(final LirFunction function) {
       }
     }
   }
+
+  /// A slot no value in [active] holds: preferably one a value passed to or
+  /// from [value] along an edge holds, which leaves the edge nothing to move.
+  int _slotFor(ValueId value, List<ValueId> active) {
+    final busy = {for (final other in active) ?_slotOf(other)};
+    final partners = [
+      for (final partner in _partners[value] ?? const <ValueId>[])
+        ?_slotOf(partner),
+    ];
+    for (final slot in [...partners, for (var s = 0; s < slots; s++) s]) {
+      if (!busy.contains(slot)) return slot;
+    }
+    return slots++;
+  }
+
+  /// The slot [value] lives in, if any.
+  int? _slotOf(ValueId value) => switch (locations[value]) {
+    final at? when !at.isRegister => at.slot,
+    _ => null,
+  };
 
   /// Gives each live value a register for its whole interval, or a slot.
   /// Values live across a call get a preserved register.
@@ -409,7 +434,7 @@ final class Allocation(final LirFunction function) {
       // The collector finds references only in slots named by safepoints.
       if (references.contains(value) &&
           _collections.values.any((call) => start < call && call < end)) {
-        locations[value] = .inSlot(slots++);
+        locations[value] = .inSlot(_slotFor(value, active));
         active.add(value);
         continue;
       }
@@ -424,7 +449,7 @@ final class Allocation(final LirFunction function) {
           ? hint
           : pool.where((r) => !busy.contains(r)).firstOrNull;
       if (register == null) {
-        locations[value] = .inSlot(slots++);
+        locations[value] = .inSlot(_slotFor(value, active));
       } else {
         locations[value] = .inRegister(register);
         if (preserved.contains(register) && !saved.contains(register)) {

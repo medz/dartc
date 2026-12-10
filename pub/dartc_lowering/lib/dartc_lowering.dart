@@ -6,6 +6,7 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 
 part 'src/regions.dart';
+part 'src/young.dart';
 
 /// What lowering knows of calls in a program with a heap: those that can
 /// reach the collector, those that retain nothing they allocate, and those
@@ -59,12 +60,24 @@ final class _Lowering(
   late final _borrowed = function.borrowedArguments.toSet();
 
   late final _regions = function.regions(heapCalls);
+  late final _youngIn = _youngAtEntry();
   late List<(ValueId, WordOp)> _definitions;
   ValueId? _bindingBase, _heapBase;
 
-  /// The object allocated since the last call that can collect. It is still
-  /// young, so storing into it never needs the collector to remember it.
-  ValueId? _fresh;
+  /// Objects allocated since the last operation that can collect. They are
+  /// young, so storing into one never needs the collector to remember it.
+  var _young = <ValueId>{};
+
+  /// The block's last allocation since anything collected: the object, the
+  /// objects young just before it, and the definitions and result of its
+  /// path that collects.
+  ({
+    ValueId object,
+    Set<ValueId> before,
+    List<(ValueId, WordOp)> slow,
+    ValueId made,
+  })?
+  _allocation;
 
   /// The fields of new objects not yet written, by object. The young
   /// generation is not cleared, so each is written zero before anything can
@@ -72,8 +85,10 @@ final class _Lowering(
   final _unwritten = <ValueId, Set<int>>{};
 
   /// A MIR block lowers to blocks in order, which an allocation splits; the
-  /// calls that collect when the young generation is full come last.
-  final _blocks = <BasicBlock<WordOp>>[], _cold = <BasicBlock<WordOp>>[];
+  /// cold block that collects when the young generation is full follows the
+  /// block that branches to it.
+  final _blocks = <BasicBlock<WordOp>>[];
+  final _cold = <(int, BlockId, List<(ValueId, WordOp)>, Transfer)>[];
   late BlockId _segment;
   late List<ValueId> _segmentParameters;
   late var _nextBlock =
@@ -82,10 +97,17 @@ final class _Lowering(
 
   LirFunction build() {
     function.blocks.forEach(_block);
-    return LirFunction(function.declaration, [
-      ..._blocks,
-      ..._cold,
-    ], signature: function.signature);
+    for (final (at, id, definitions, end) in _cold.reversed) {
+      _blocks.insert(
+        at,
+        BasicBlock(id, const [], definitions, end, cold: true),
+      );
+    }
+    return LirFunction(
+      function.declaration,
+      _blocks,
+      signature: function.signature,
+    );
   }
 
   ValueId _add(WordOp op) {
@@ -105,7 +127,8 @@ final class _Lowering(
     _definitions = [];
     _bindingBase = null;
     _heapBase = null;
-    _fresh = null;
+    _young = {..._youngIn[block.id]!};
+    _allocation = null;
     final regions = _regions[block.id]!, marks = <int, ValueId>{};
     for (final (i, (id, op)) in block.definitions.indexed) {
       if (regions[i] case final end?) marks[end] = _mark();
@@ -124,7 +147,8 @@ final class _Lowering(
         _definitions.insertAll(before, _clearing());
       }
       if (word case CallDirect(collects: true) || CallAddress(collects: true)) {
-        _fresh = null;
+        _young = {};
+        _allocation = null;
       }
       if (marks.remove(i) case final mark?) _release(mark);
     }
@@ -186,22 +210,22 @@ final class _Lowering(
     final [tagged, sized, made] = [
       for (var i = 0; i < 3; i++) ValueId(_next++),
     ];
-    _cold.add(
-      BasicBlock(slow, const [], [
-        (tagged, ConstI64(tag)),
-        (sized, ConstI64(bytes)),
-        (
-          made,
-          CallDirect(
-            allocateObject,
-            [tagged, sized],
-            signature: const CallSignature(returnsReference: true),
-            collects: true,
-          ),
+    final collecting = <(ValueId, WordOp)>[
+      (tagged, ConstI64(tag)),
+      (sized, ConstI64(bytes)),
+      (
+        made,
+        CallDirect(
+          allocateObject,
+          [tagged, sized],
+          signature: const CallSignature(returnsReference: true),
+          collects: true,
         ),
-      ], Jump(Edge(join, [made]))),
-    );
-    _fresh = id;
+      ),
+    ];
+    _cold.add((_blocks.length, slow, collecting, Jump(Edge(join, [made]))));
+    _allocation = (object: id, before: _young, slow: collecting, made: made);
+    _young = {id};
     _unwritten[id] = {for (var field = 0; field < fields; field++) field};
   }
 
@@ -303,9 +327,7 @@ final class _Lowering(
     required bool reference,
   }) {
     _definitions.add((id, StoreWord(receiver, value, .word, 8 * (field + 1))));
-    if (reference && receiver != _fresh) {
-      _add(CallDirect(rememberStore, [receiver, value]));
-    }
+    if (reference && !_young.contains(receiver)) _remember(receiver, value);
   }
 
   WordOp? _newInstance(
