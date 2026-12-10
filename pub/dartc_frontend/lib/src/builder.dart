@@ -131,11 +131,17 @@ final class _Builder(
           final element = variable.declaredFragment!.element;
           final init = variable.initializer;
           if (init == null) throw const _OutsideSlice();
-          final kind = _kind(init);
+          final original = _kind(init);
+          final kind =
+              original == _Value.record && element.type.isDartCoreObject
+              ? _shapes(init, original)
+              : original;
           if (kind == null || !_assignable(element.type, kind)) {
             throw const _OutsideSlice();
           }
-          final value = _expression(init);
+          final value = kind is _Shapes
+              ? _represented(init, kind)
+              : _expression(init);
           if (_cells[element] case final cell?) {
             _define(WriteCell(cell.$1, cell.$2, value));
           }
@@ -197,8 +203,25 @@ final class _Builder(
   }
 
   _Kind? _kind(Expression node) => switch (node) {
+    ListLiteral() => _listShape(node),
+    PrefixedIdentifier(:final prefix)
+        when _recordType(prefix.staticType) && _kind(prefix) is _Shapes =>
+      _Value.integer,
+    PropertyAccess(target: final target?)
+        when _recordType(target.staticType) && _kind(target) is _Shapes =>
+      _Value.integer,
+    AsExpression(:final expression, :final type) => switch (_shapes(
+      expression,
+      _kind(expression),
+    )) {
+      final shapes? => _narrow(shapes, type.type!),
+      null => _valueType(node.staticType),
+    },
     SimpleIdentifier(:final element) when _kinds.containsKey(element) =>
-      _kinds[element],
+      switch (_kinds[element]) {
+        final _Shapes shapes => _narrow(shapes, node.staticType!),
+        final kind => kind,
+      },
     ParenthesizedExpression(:final expression) => _kind(expression),
     ThisExpression() ||
     SuperExpression() when _hasReceiver(element) => _receiverKind,
@@ -217,11 +240,7 @@ final class _Builder(
         _ => null,
       },
     ConditionalExpression(:final thenExpression, :final elseExpression) =>
-      _neverCompletes(thenExpression)
-          ? _kind(elseExpression)
-          : _neverCompletes(elseExpression)
-          ? _kind(thenExpression)
-          : _joinKinds(_kind(thenExpression), _kind(elseExpression)),
+      _conditionalKind(thenExpression, elseExpression),
     _ => switch (_valueType(node.staticType)) {
       _Value.dynamicValue => _dynamicKind(node),
       _Value.function => _functionKind(node),
@@ -230,6 +249,11 @@ final class _Builder(
   };
 
   bool _assignable(DartType type, _Kind actual) {
+    if (actual is _Shapes) {
+      return actual.choices.every(
+        (c) => element.library.typeSystem.isSubtypeOf(c.type, type),
+      );
+    }
     final formal = _valueType(type);
     if (actual is _Functions) {
       if (type is DynamicType ||
@@ -301,34 +325,25 @@ final class _Builder(
     );
   }
 
-  ValueId _projectRecord(Expression target, String name) {
-    final type = target.staticType as RecordType;
-    final count = type.positionalFields.length;
-    if (name.startsWith(r'$')) {
-      final n = int.tryParse(name.substring(1));
-      if (n != null && n > 0 && n <= count && name == '\$$n') {
-        return _define(ProjectRecord(_expression(target), n - 1));
-      }
-    }
-    // The resolved record type keeps its named fields in name order.
-    final fields = type.namedFields;
-    var lo = 0, hi = fields.length;
-    while (lo < hi) {
-      final mid = (lo + hi) ~/ 2;
-      final order = fields[mid].name.compareTo(name);
-      if (order == 0) {
-        return _define(ProjectRecord(_expression(target), count + mid));
-      }
-      if (order < 0) {
-        lo = mid + 1;
-      } else {
-        hi = mid;
-      }
-    }
-    throw const _OutsideSlice();
-  }
-
   ValueId _expression(Expression node) => switch (node) {
+    BinaryExpression(
+      :final leftOperand,
+      rightOperand: ast.NullLiteral(),
+      :final operator,
+    )
+        when (operator.lexeme == '==' || operator.lexeme == '!=') &&
+            _shapes(leftOperand, _kind(leftOperand)) != null =>
+      _typeOperation(
+        leftOperand,
+        element.library.typeProvider.nullType,
+        inverted: operator.lexeme == '!=',
+      ),
+    IsExpression(:final expression, :final type, :final notOperator) =>
+      _typeOperation(expression, type.type!, inverted: notOperator != null),
+    AsExpression(:final expression, :final type)
+        when _shapes(expression, _kind(expression)) != null =>
+      _typeOperation(expression, type.type!, cast: true),
+    ListLiteral() => _listLiteral(node),
     RecordLiteral() when _recordWidth(node.staticType) != 0 => _constructRecord(
       node,
     ),
@@ -344,10 +359,10 @@ final class _Builder(
       _projectRecord(target, propertyName.name),
     PrefixedIdentifier(:final prefix, :final identifier)
         when _listLength(prefix, identifier) =>
-      _define(ListLength(_expression(prefix))),
+      _lengthOf(prefix),
     PropertyAccess(target: final target?, :final propertyName)
         when _listLength(target, propertyName) =>
-      _define(ListLength(_expression(target))),
+      _lengthOf(target),
     SimpleIdentifier(:final element) when _cells.containsKey(element) =>
       _define(ReadCell(_cells[element]!.$1, _cells[element]!.$2)),
     SimpleIdentifier(:final element) when _locals.containsKey(element) =>
@@ -434,17 +449,6 @@ final class _Builder(
     _ => throw const _OutsideSlice(),
   };
 
-  bool _listLength(Expression receiver, SimpleIdentifier member) {
-    final type = receiver.staticType;
-    if (!executable ||
-        type is! InterfaceType ||
-        _valueType(type) != .stringList) {
-      return false;
-    }
-    return member.element is GetterElement &&
-        member.element!.baseElement == type.element.getGetter('length');
-  }
-
   ValueId _binary(BinaryExpression node) {
     final left = _expression(node.leftOperand);
     final right = _expression(node.rightOperand);
@@ -467,6 +471,7 @@ final class _Builder(
         _neverCompletes(node.thenExpression) ||
         _neverCompletes(node.elseExpression);
     if (kind != _Value.integer &&
+        kind is! _Shapes &&
         kind is! _Instances &&
         kind is! _Functions &&
         !(abrupt && kind != null) &&
@@ -543,7 +548,11 @@ final class _Builder(
   }
 
   _Kind _argumentKind(FormalParameterElement parameter, Expression argument) {
-    final formal = _valueType(parameter.type), actual = _kind(argument);
+    final formal = _valueType(parameter.type), kind = _kind(argument);
+    final actual = kind == _Value.record && formal == _Value.object
+        ? _shapes(argument, kind)
+        : kind;
+    if (actual is _Shapes && !_specialized(formal)) throw const _OutsideSlice();
     if (formal == null ||
         actual == null ||
         !_assignable(parameter.type, actual)) {

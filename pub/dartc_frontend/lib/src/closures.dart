@@ -302,6 +302,7 @@ extension on _Builder {
   }
 
   ValueId _joined(Expression branch, _Kind? result) {
+    if (result is _Shapes) return _represented(branch, result);
     final value = _expression(branch);
     if (_neverCompletes(branch)) throw const _OutsideSlice();
     if (result is _Functions && result.targets.length > 1) {
@@ -319,7 +320,7 @@ extension on _Builder {
     ValueId Function(T) emit,
   ) => _selectByTag(
     choices.length,
-    value,
+    () => _define(ClassTag(value)),
     (i) => tag(choices[i]),
     (lo, hi) => lo + 1 == hi ? emit(choices[lo]) : null,
   );

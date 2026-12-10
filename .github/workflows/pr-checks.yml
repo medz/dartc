@@ -219,6 +219,10 @@ jobs:
                   "closure calls keep checked fallback for unproven bodies",
                   "C calls immediate, escaping and runtime-selected functions"
                 ],
+                "test/driver/runtime_types_test.dart": [
+                  "SSA type checks preserve cast values and failures, MIR=false",
+                  "SSA type checks preserve cast values and failures, MIR=true"
+                ],
                 "test/driver/object_calls_test.dart": [
                   "SSA preserves object identity, virtual calls and missing invocations",
                   "C calls known and runtime-selected Dart receivers"
@@ -274,12 +278,14 @@ jobs:
           DARTC_VERIFY_SSA: '1'
         run: dart run test/support/compiler.dart
 
-      - name: Prove the emitted wrapped-add branch and selection
+      - name: Prove the emitted arithmetic and type selections
         if: matrix.host == 'macOS ARM64'
         run: |
           python3 -m venv "$RUNNER_TEMP/solver"
           "$RUNNER_TEMP/solver/bin/pip" install --no-deps --require-hashes -r tool/z3-macos-arm64.txt
           "$RUNNER_TEMP/solver/bin/python" tool/verify_wrapped_add.py
+          dart pub/dartc_object/tool/runtime_type_control.dart "$RUNNER_TEMP/type-control.o"
+          "$RUNNER_TEMP/solver/bin/python" tool/validation/runtime_types/proof.py build/test/runtime_types/mir-true/exercise.o "$RUNNER_TEMP/type-control.o"
 
       - name: Validate the regular collector and its native allocator calls
         if: matrix.host == 'macOS ARM64'

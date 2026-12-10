@@ -142,6 +142,9 @@ extension on _Builder {
       }
     }
     for (final (index, p) in params.indexed) {
+      if (bound[index].kind is _Shapes && !_specialized(_valueType(p.type))) {
+        throw const _OutsideSlice();
+      }
       if (!_assignable(p.type, bound[index].kind)) {
         if (!_int(p.type) || !_certainlyNotInt(bound[index].kind)) {
           throw const _OutsideSlice();
@@ -300,6 +303,12 @@ extension on _Builder {
           )) {
         return _functionEquals(left, _expression(a), right, _expression(b));
       }
+      if (left is _Shapes &&
+          right is _Shapes &&
+          left.choices.every((c) => c.freshList) &&
+          right.choices.every((c) => c.freshList)) {
+        return _define(WordEquals(_expression(a), _expression(b)));
+      }
       if (left is _Instances && right is _Instances ||
           left == right &&
               const {
@@ -338,7 +347,10 @@ extension on _Builder {
     for (final (i, argument) in list.arguments.indexed) {
       if (argument is! Expression) throw const _OutsideSlice();
       types.add(_argumentKind(target.formalParameters[i], argument));
-      arguments.add(_expression(argument));
+      final kind = types.last;
+      arguments.add(
+        kind is _Shapes ? _represented(argument, kind) : _expression(argument),
+      );
     }
     return _staticCall(target, types, arguments);
   }
