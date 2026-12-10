@@ -5,6 +5,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:test/test.dart';
 
+import 'support/citations.dart';
 import 'support/dependencies.dart';
 
 /// Files and functions that were longer before the limits were checked, with
@@ -27,14 +28,15 @@ const _longer = {
 /// `pub/` raises them and deleting what `pub/` replaces lowers them.
 const _legacy = (files: 337, lines: 58212);
 
-/// The Dart files of this repository, without the official sources.
-List<String> _sources() {
+/// The files of this repository matching [patterns], without the official
+/// sources.
+List<String> _sources([List<String> patterns = const ['*.dart']]) {
   final listed = Process.runSync('git', [
     'ls-files',
     '--cached',
     '--others',
     '--exclude-standard',
-    '*.dart',
+    ...patterns,
   ]).stdout;
   return [
     for (final path in (listed as String).split('\n'))
@@ -71,6 +73,19 @@ void main() {
 
   test('compiler dependencies follow the package and phase boundaries', () {
     expect(dependencyViolations(_sources()), isEmpty);
+  });
+
+  test('citations name pinned language lines and explain divergences', () {
+    final citations = Citations.pinned();
+    final found = [
+      for (final path in _sources(['*.dart', '*.md']))
+        ...citations.check(
+          File(path).readAsStringSync(),
+          path,
+          isProgram: _isProgram(path),
+        ),
+    ];
+    expect(found, isEmpty);
   });
 
   test('src/ has the files and lines recorded for it', () {

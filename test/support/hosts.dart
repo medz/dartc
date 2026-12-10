@@ -225,52 +225,9 @@ exit "$status"
       );
     }
     final name = 'dartc-test-$pid-${_containers++}';
-    final checkout = Directory.current.path;
-    final seconds = limit.inMilliseconds / 1000;
     try {
       final (:code, :output, :errors) = await runBounded(
-        [
-          'docker',
-          if (container != null)
-            'exec'
-          else ...[
-            'run',
-            '--rm',
-            '--init',
-            '--name',
-            name,
-            '--pull=never',
-            '--platform=linux/${target.architecture == .x64 ? 'amd64' : 'arm64'}',
-            '--network=none',
-            '--read-only',
-            '--tmpfs',
-            '/tmp',
-            '-v',
-            '$checkout:$checkout:ro',
-            for (final root in {
-              _workRoot(place),
-              if (executable != null) _workRoot(File(executable).parent.path),
-            })
-              if (root != checkout && !root.startsWith('$checkout/')) ...[
-                '-v',
-                '$root:$root',
-              ],
-          ],
-          '-i',
-          for (final MapEntry(:key, :value) in environment.entries) ...[
-            '-e',
-            '$key=$value',
-          ],
-          container ?? image!,
-          '/bin/sh',
-          '-c',
-          _containerEntry,
-          'dartc-test',
-          place,
-          executable ?? '',
-          if (container == null) '' else '${seconds}s',
-          ...command,
-        ],
+        _docker(command, name, place, executable, limit, environment),
         workingDirectory: place,
         input: input,
         limit: limit + Duration(seconds: container == null ? 0 : 2),
@@ -292,6 +249,61 @@ exit "$status"
       if (image != null) await Process.run('docker', ['rm', '-f', name]);
       rethrow;
     }
+  }
+
+  /// The Docker command that runs [command] in this host's container.
+  List<String> _docker(
+    List<String> command,
+    String name,
+    String place,
+    String? executable,
+    Duration limit,
+    Map<String, String> environment,
+  ) {
+    final container = _container;
+    final checkout = Directory.current.path;
+    return [
+      'docker',
+      if (container != null)
+        'exec'
+      else ...[
+        'run',
+        '--rm',
+        '--init',
+        '--name',
+        name,
+        '--pull=never',
+        '--platform=linux/${target.architecture == .x64 ? 'amd64' : 'arm64'}',
+        '--network=none',
+        '--read-only',
+        '--tmpfs',
+        '/tmp',
+        '-v',
+        '$checkout:$checkout:ro',
+        for (final root in {
+          _workRoot(place),
+          if (executable != null) _workRoot(File(executable).parent.path),
+        })
+          if (root != checkout && !root.startsWith('$checkout/')) ...[
+            '-v',
+            '$root:$root',
+          ],
+      ],
+      '-i',
+      for (final MapEntry(:key, :value) in environment.entries) ...[
+        '-e',
+        '$key=$value',
+      ],
+      container ?? _image!,
+      '/bin/sh',
+      '-c',
+      _containerEntry,
+      'dartc-test',
+      place,
+      executable ?? '',
+      if (container == null) '' else '${limit.inMilliseconds / 1000}s',
+      ...command,
+    ];
   }
 
   /// How many containers this isolate has named.

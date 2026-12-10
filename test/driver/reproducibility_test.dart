@@ -1,4 +1,5 @@
 @TestOn('mac-os')
+@Tags(['smoke'])
 library;
 
 import 'package:crypto/crypto.dart';

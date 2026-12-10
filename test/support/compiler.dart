@@ -118,7 +118,6 @@ Future<void> main() async {
       stdout.writeln('$mode/$name: ${program.backend.name}');
     }
   }
-  await _compileHeapValidation(host);
 }
 
 Future<void> _compileCaller(
@@ -378,26 +377,6 @@ Future<void> _strictExecutable(
     ),
   );
   writeProgram(program.bytes, output);
-}
-
-/// Checks the real collector and idle loop using a test clock in dart:async.
-Future<void> _compileHeapValidation(Host host) async {
-  final files = await packagedSdkFiles();
-  final validationSdk = sdkFor(host.target, {
-    ...files,
-    'native/async/heap_checks.dart': File('tool/validation/heap_checks.dart')
-        .readAsStringSync(),
-  });
-  final input = File('build/test/heap/main.dart')..createSync(recursive: true);
-  input.writeAsStringSync(
-    "import 'dart:async';\nvoid main() => checkHeapReuse();\n",
-  );
-  final bytes = await buildProgram(
-    input.absolute.path,
-    validationSdk,
-    CompileOptions(target: host.target, namesFunctions: true),
-  );
-  writeProgram(bytes, 'build/test/heap/reuse');
 }
 
 /// The SDK running the tests.

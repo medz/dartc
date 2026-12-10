@@ -24,7 +24,7 @@ jobs:
       - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1
         with:
           sdk: '3.14.0'
-      - run: python3 -B tool/prepare_ci.py
+      - run: dart tool/ci.dart prepare
       - name: Build the proposed compiler
         run: dart tool/build.dart "$RUNNER_TEMP/dartc"
       - name: Check fresh native observations against the TLA+ model

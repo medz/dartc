@@ -1,5 +1,5 @@
 @TestOn('mac-os')
-@Tags(['native'])
+@Tags(['native', 'smoke'])
 library;
 
 import 'dart:io';

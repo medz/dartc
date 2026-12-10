@@ -12,7 +12,7 @@ on:
       - 'test/driver/release_pub/**'
       - 'tool/build.dart'
       - 'tool/ci-dependencies.lock'
-      - 'tool/prepare_ci.py'
+      - 'tool/ci.dart'
       - 'tool/release_*.py'
       - 'test/driver/build_identity.dart'
       - 'src/lib/src/image/**'
@@ -33,7 +33,7 @@ jobs:
       - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1
         with:
           sdk: '3.14.0'
-      - run: python3 -B tool/prepare_ci.py
+      - run: dart tool/ci.dart prepare
       - run: dart run tool/build.dart --release
       - name: Write the Pub package to a local archive
         env:

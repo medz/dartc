@@ -29,7 +29,7 @@ jobs:
       - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1
         with:
           sdk: '3.14.0'
-      - run: python3 -B tool/prepare_ci.py
+      - run: dart tool/ci.dart prepare
       - name: Check interleavings and counterexamples
         run: |
           curl -fsSL https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar -o "$RUNNER_TEMP/tla2tools.jar"

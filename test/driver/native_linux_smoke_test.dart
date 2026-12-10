@@ -1,4 +1,5 @@
-@Tags(['native'])
+@TestOn('linux')
+@Tags(['native', 'smoke'])
 library;
 
 import 'dart:io';

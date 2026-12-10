@@ -211,6 +211,7 @@ void main() {
           );
         }
       },
+      tags: 'smoke',
     );
     test('a deep caller keeps stack checks above a guarded body', () async {
       const depth = 512;
@@ -305,6 +306,7 @@ int sample(int n) => f$depth(n);
               expect(run.code, 0, reason: run.errors);
               expect(run.output.trimRight().split('\n'), fixture.output);
             },
+            tags: name == 'integer_non_tail' ? 'smoke' : null,
           );
         }
       }

@@ -182,6 +182,7 @@ void main() => print(read());
           expect(main, contains('\tbl\t"${functions['print<integer>']}"\n'));
           expect(asm, isNot(contains('\ndart.')));
         },
+        tags: 'smoke',
       );
       _mixedExecutable(host, simplifies);
     }
@@ -383,5 +384,5 @@ void main(List<String> args) {
       final run = await host.run(out, arguments: [first, 'b', 'c']);
       expect((run.code, run.output, run.errors), (0, '7\n$first\n', ''));
     }
-  });
+  }, tags: 'smoke');
 }

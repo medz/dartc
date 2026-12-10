@@ -1,5 +1,5 @@
 @TestOn('mac-os')
-@Tags(['native'])
+@Tags(['native', 'smoke'])
 @Timeout.factor(6)
 library;
 

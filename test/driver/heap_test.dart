@@ -239,6 +239,30 @@ void main() {
     }
   ''');
 
+  test('the collector reuses blocks and releases idle memory', () async {
+    // A test clock in dart:async drives the real collector and idle loop.
+    final files = await packagedSdkFiles();
+    final sdk = sdkFor(.macosArm64, {
+      ...files,
+      'native/async/heap_checks.dart': File('test/driver/heap_checks.dart')
+          .readAsStringSync(),
+    });
+    final directory = writeSources({
+      'main.dart': "import 'dart:async';\nvoid main() => checkHeapReuse();\n",
+    });
+    final program = '${directory.path}/reuse';
+    writeProgram(
+      await buildProgram(
+        '${directory.path}/main.dart',
+        sdk,
+        const CompileOptions(target: .macosArm64, namesFunctions: true),
+      ),
+      program,
+    );
+    final run = await Host.local!.run(program);
+    expect(run.code, 0, reason: run.errors);
+  });
+
   test('a program that creates no objects has no collector', () async {
     Future<Uint8List> compile(String source, {bool always = false}) {
       final directory = writeSources({'main.dart': source});

@@ -11,8 +11,8 @@ analyzer:
     # Checked within the libraries they patch, by test/src/source/sdk_test.dart.
     - src/sdk/std/**
     - src/sdk/native/**
-    # Compiled in dart:async by the native fixture build.
-    - tool/validation/heap_checks.dart
+    # Compiled into dart:async by the collector test.
+    - test/driver/heap_checks.dart
 
 linter:
   rules:
