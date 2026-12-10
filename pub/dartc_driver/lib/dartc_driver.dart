@@ -101,9 +101,10 @@ final class ObjectPlan(
   });
 
   this {
-    var verifies = verifiesSsa ?? false;
     // Every compilation with asserts on checks its SSA, as tests do.
-    assert(verifies = verifiesSsa ?? true);
+    var asserts = false;
+    assert(asserts = true);
+    final verifies = verifiesSsa ?? asserts;
     _signatures = verifies
         ? {consoleLine: 1, getConsoleHook: 0, setConsoleHook: 1, decimalText: 2}
         : null;

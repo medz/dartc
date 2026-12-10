@@ -45,6 +45,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: release
+          path: build/standalone
       - run: |
           tar -xf build/standalone/dartc-${{ matrix.target }}.tar.xz
           echo "void main() => print('hello');" > hello.dart

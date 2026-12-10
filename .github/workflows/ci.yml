@@ -39,6 +39,8 @@ jobs:
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: '3.14.0'
+      # The citation rule reads the pinned language specification.
+      - run: git submodule update --init --depth 1 third_party/language
       - run: dart pub get
       - run: dart run patchwork apply analyzer
       - run: dart test
