@@ -18,7 +18,9 @@ export 'package:dartc_compiler/driver.dart'
         packagedSdkFor,
         runCommand;
 
-final _sdk = packagedSdk(.macosArm64);
+/// What tests build for, so that they can run what they build.
+final target = hostTarget!;
+final _sdk = packagedSdk(target);
 
 /// Builds the program at [path] into a temporary directory.
 ///
@@ -28,7 +30,7 @@ Future<String> build(String path) async {
   final built = await buildExecutable(
     path,
     await _sdk,
-    const CompileOptions(target: .macosArm64),
+    CompileOptions(target: target),
     requireSsa: true,
   );
   final directory = Directory.systemTemp.createTempSync('dartc-test-');
@@ -42,17 +44,23 @@ Future<String> build(String path) async {
 /// with [output], when given, or skips the test with the reason `pub/`
 /// cannot build it yet.
 Future<void> buildAndRun(String path, {String? output}) async {
-  final String executable;
-  try {
-    executable = await build(path);
-  } on CompileFailure catch (failure) {
-    if (!failure.problems.every(isUnsupported)) rethrow;
-    markTestSkipped('${failure.problems.first}');
-    return;
-  }
+  final executable = await unlessUnsupported(build(path));
+  if (executable == null) return;
   final run = await Process.run(executable, const []);
   expect(run.exitCode, 0, reason: '${run.stdout}${run.stderr}');
   if (output != null) expect(run.stdout, output);
+}
+
+/// What [build] gives, or null after skipping the test with the reason
+/// `pub/` cannot build it yet.
+Future<T?> unlessUnsupported<T>(Future<T> build) async {
+  try {
+    return await build;
+  } on CompileFailure catch (failure) {
+    if (!failure.problems.every(isUnsupported)) rethrow;
+    markTestSkipped('${failure.problems.first}');
+    return null;
+  }
 }
 
 /// Whether [problem] says what `pub/` does not support yet.

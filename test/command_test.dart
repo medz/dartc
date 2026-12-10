@@ -1,4 +1,3 @@
-@TestOn('mac-os')
 library;
 
 import 'dart:io';
@@ -46,11 +45,11 @@ void main() {
     final program = '${work.path}/program';
     final arguments = [main, '--require-ssa', '--report-backend'];
     final built = await _dartc([...arguments, '-o', program]);
-    expect(built, (
-      code: 0,
-      output: 'backend=ssa target=macos-arm64\n',
-      errors: '',
-    ));
+    if (built.errors.contains('Not supported yet: ')) {
+      return markTestSkipped(built.errors);
+    }
+    final label = target.label.replaceAll('_', '-');
+    expect(built, (code: 0, output: 'backend=ssa target=$label\n', errors: ''));
     final run = await Process.run(program, const []);
     expect((run.exitCode, run.stdout), (0, 'hello\n'));
     await _dartc([...arguments, '-o', '$program-again']);
@@ -73,6 +72,8 @@ void main() {
       final result = await _dartc([
         source(text),
         '--require-ssa',
+        '--target',
+        'macos-arm64',
         '-o',
         program,
       ]);

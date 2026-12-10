@@ -1,4 +1,3 @@
-@TestOn('mac-os')
 library;
 
 import 'dart:io';
@@ -16,22 +15,23 @@ void main() {
       addTearDown(() => work.deleteSync(recursive: true));
       final source = File('test/library/steps.dart').absolute.path;
       final library = '${work.path}/steps.${kind == .object ? 'o' : 'a'}';
-      final (:bytes, :header) = await buildLibrary(
-        source,
-        kind,
-        await packagedSdk(.macosArm64),
-        name: library,
-        options: const CompileOptions(
-          target: .macosArm64,
-          experimentalSsa: true,
-        ),
-        ssaContract: SsaObjectContract(
-          requiredBodies: {
-            for (final name in ['step', 'narrowStep'])
-              (library: Uri.file(source).toString(), name: name),
-          },
+      final built = await unlessUnsupported(
+        buildLibrary(
+          source,
+          kind,
+          await packagedSdk(target),
+          name: library,
+          options: CompileOptions(target: target, experimentalSsa: true),
+          ssaContract: SsaObjectContract(
+            requiredBodies: {
+              for (final name in ['step', 'narrowStep'])
+                (library: Uri.file(source).toString(), name: name),
+            },
+          ),
         ),
       );
+      if (built == null) return;
+      final (:bytes, :header) = built;
       File(library).writeAsBytesSync(bytes);
       File('${work.path}/steps.h').writeAsStringSync(header);
       final caller = '${work.path}/caller';

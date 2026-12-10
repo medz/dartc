@@ -1,4 +1,3 @@
-@TestOn('mac-os')
 @Tags(['conformance'])
 library;
 

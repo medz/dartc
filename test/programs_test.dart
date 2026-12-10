@@ -1,4 +1,3 @@
-@TestOn('mac-os')
 library;
 
 import 'dart:io';
