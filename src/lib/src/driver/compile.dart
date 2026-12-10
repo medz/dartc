@@ -180,7 +180,14 @@ Future<({Uint8List bytes, String header})> buildLibrary(
     );
   }
   if (ssaContract != null) {
-    throw StateError('This object must enter the new backend.');
+    throw CompileFailure([
+      SourceProblem(
+        program.main.units.first.path,
+        1,
+        1,
+        'Not supported yet: SSA builds macOS ARM64 objects and static libraries.',
+      ),
+    ]);
   }
   final (:module, :header) = translateLibrary(
     program,

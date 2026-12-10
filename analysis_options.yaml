@@ -3,16 +3,13 @@ include: package:lints/recommended.yaml
 analyzer:
   exclude:
     - build/**
-    # The language specification includes upstream prototype packages.
-    - third_party/language/**
+    # Upstream checkouts: the language specification and co19.
+    - third_party/**
     # Programs that are only compiled.
-    - tool/bench/**
     - test/programs/**
-    # Checked within the libraries they patch, by test/src/source/sdk_test.dart.
+    # The official libraries and the patches that only resolve within them.
     - src/sdk/std/**
     - src/sdk/native/**
-    # Compiled in dart:async by the native fixture build.
-    - tool/validation/heap_checks.dart
 
 linter:
   rules:

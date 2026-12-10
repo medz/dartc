@@ -1,5 +1,11 @@
 tags:
-  # Runs compiled programs.
-  native:
-  # Runs through the fresh-fixture wrapper.
-  ssa-verification:
+  # co19 through pub/: thousands of programs, run with `dart test -P conformance`.
+  conformance:
+    skip: Run with -P conformance.
+
+presets:
+  conformance:
+    include_tags: conformance
+    tags:
+      conformance:
+        skip: false

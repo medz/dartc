@@ -1,0 +1,18 @@
+({int? b, int? a}) => void
+({int? a, int? b}) => void
+true
+true
+2
+({int? a, int? b}) => void
+true
+true
+true
+true
+true
+false
+(num, {required String z, bool? a}) => void
+true
+false
+true
+false
+false

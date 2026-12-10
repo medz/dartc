@@ -1,0 +1,53 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: '3.14.0'
+      - run: dart pub get
+      - run: dart run patchwork apply analyzer
+      - run: dart run tool/build.dart --release
+      - run: cd pub/dartc && dart test
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          if-no-files-found: error
+          path: |
+            build/standalone/*.tar.xz
+            build/standalone/*.json
+
+  # Each archived compiler builds and runs a program on its own system.
+  run:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: macos-latest, target: macos_arm64}
+          - {runner: ubuntu-latest, target: linux_x64}
+          - {runner: ubuntu-24.04-arm, target: linux_arm64}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: build/standalone
+      - run: |
+          tar -xf build/standalone/dartc-${{ matrix.target }}.tar.xz
+          echo "void main() => print('hello');" > hello.dart
+          ./dartc hello.dart -o hello
+          test "$(./hello)" = hello

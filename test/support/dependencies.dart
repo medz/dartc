@@ -154,7 +154,14 @@ Iterable<String> _manifestViolations() sync* {
   for (final package in packages) {
     if (package['kind'] != 'root') continue;
     final owner = package['name'] as String;
-    if (owner == 'dartc_workspace' || owner == 'dartc_bench') continue;
+    // The workspace and its tools are not part of the compiler.
+    if (const {
+      'dartc_workspace',
+      'dartc_bench',
+      'dartc_fuzz',
+    }.contains(owner)) {
+      continue;
+    }
     final imports = _imports[owner];
     final manifest = switch (owner) {
       _legacyPackage => 'src/pubspec.yaml',
@@ -266,8 +273,7 @@ String? _boundary(
         ? null
         : 'outside the existing cross-package re-exports';
   }
-  if (owner == 'dartc_object' &&
-      path.startsWith('pub/dartc_object/test/') &&
+  if (path.startsWith('pub/$owner/test/') &&
       directive is ImportDirective &&
       reference == 'test/test.dart') {
     return null;

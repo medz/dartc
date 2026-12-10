@@ -2,8 +2,6 @@
 
 We compare executable size, peak memory use and elapsed time for the same programs compiled by dartc and the Dart SDK. With `build/dartc` built, run `dart run bench/run.dart` from the repository root. On Linux, measuring peak memory requires GNU `time` at `/usr/bin/time`.
 
-For separate map/set lookup, insertion, iteration and self-host probe evidence, see [hash collection operations](collections/README.md).
-
 ## Results
 
 On macOS ARM64, `dart_style` formatted its 82 library files and `markdown` rendered the formatter’s changelog. The small programs cover prime sieving, tree allocation and the same integer sum with and without a record. Memory and time are medians of six runs.

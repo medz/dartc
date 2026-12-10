@@ -1,0 +1,115 @@
+/// Packages a release: the compiler in a reproducible archive, and a catalog
+/// of the build IDs to match before symbolizing an address.
+library;
+
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+
+/// Writes [executable] as the release archive [output] with fixed metadata,
+/// and beside it the catalog of its build IDs with those of [library].
+Future<void> writeRelease(File executable, File library, File output) async {
+  final target = executable.parent.path.split('/').last;
+  final version = RegExp(
+    r'^version: (\S+)$',
+    multiLine: true,
+  ).firstMatch(File('pub/dartc/pubspec.yaml').readAsStringSync())![1];
+  final artifacts = [
+    for (final file in [executable, library]) _artifact(file, target),
+  ];
+  await _archive(executable, output);
+  File('${output.parent.path}/dartc-$target.json').writeAsStringSync(
+    '${const JsonEncoder.withIndent('  ').convert({'release': version, 'target': target, 'symbols': 'embedded', 'archive_sha256': _sha256(output), 'artifacts': artifacts})}\n',
+  );
+}
+
+/// Writes one USTAR entry, `dartc`, compressed by xz.
+Future<void> _archive(File executable, File output) async {
+  final bytes = executable.readAsBytesSync();
+  final header = Uint8List(512);
+  void field(int at, int width, String text) =>
+      header.setAll(at, ascii.encode(text));
+  String octal(int value, int width) =>
+      '${value.toRadixString(8).padLeft(width - 1, '0')}\x00';
+  field(0, 100, 'dartc');
+  field(100, 8, octal(0x1ed, 8));
+  field(108, 8, octal(0, 8));
+  field(116, 8, octal(0, 8));
+  field(124, 12, octal(bytes.length, 12));
+  field(136, 12, octal(0, 12));
+  field(148, 8, ' ' * 8);
+  field(156, 1, '0');
+  field(257, 8, 'ustar\x0000');
+  final sum = header.fold(0, (sum, byte) => sum + byte);
+  field(148, 8, '${sum.toRadixString(8).padLeft(6, '0')}\x00 ');
+  final blocks = (bytes.length + 511) ~/ 512;
+  // Two zero blocks end the archive, padded to whole 10240-byte records.
+  final length = ((1 + blocks + 2) * 512 + 10239) ~/ 10240 * 10240;
+  final tar = Uint8List(length)
+    ..setAll(0, header)
+    ..setAll(512, bytes);
+  final xz = await Process.start('xz', ['-6', '-T1', '-c']);
+  final compressed = xz.stdout.fold(
+    BytesBuilder(copy: false),
+    (builder, chunk) => builder..add(chunk),
+  );
+  xz.stderr.drain<void>();
+  xz.stdin.add(tar);
+  await xz.stdin.close();
+  if (await xz.exitCode != 0) throw StateError('xz failed for ${output.path}');
+  output.writeAsBytesSync((await compressed).takeBytes());
+}
+
+String _sha256(File file) => '${sha256.convert(file.readAsBytesSync())}';
+
+/// The target and platform build ID of [image], from its load command or its
+/// named ELF note.
+(String, String) _identity(Uint8List image) {
+  final data = ByteData.sublistView(image);
+  int u16(int at) => data.getUint16(at, Endian.little);
+  int u32(int at) => data.getUint32(at, Endian.little);
+  int u64(int at) => data.getUint64(at, Endian.little);
+  String hex(int at) => [
+    for (final byte in image.sublist(at, at + 16))
+      byte.toRadixString(16).padLeft(2, '0'),
+  ].join();
+  if (u32(0) == 0xfeedfacf && u32(4) == 0x100000c) {
+    for (var at = 32, i = 0; i < u32(16); i++, at += u32(at + 4)) {
+      if (u32(at) == 0x1b && u32(at + 4) == 24) {
+        return ('macos_arm64', hex(at + 8));
+      }
+    }
+  } else if (u32(0) == 0x464c457f && image[4] == 2 && image[5] == 1) {
+    final table = u64(40), stride = u16(58), count = u16(60);
+    final names = u64(table + stride * u16(62) + 24);
+    const wanted = '.note.gnu.build-id\x00';
+    for (var i = 0; i < count; i++) {
+      final at = table + stride * i;
+      final name = names + u32(at);
+      final named = image.sublist(name, name + wanted.length);
+      if (u32(at + 4) != 7 || String.fromCharCodes(named) != wanted) continue;
+      final note = u64(at + 24);
+      if ((u32(note), u32(note + 4), u32(note + 8), u64(at + 32)) ==
+              (4, 16, 3, 32) &&
+          u32(note + 12) == 0x00554e47) {
+        return (u16(18) == 62 ? 'linux_x64' : 'linux_arm64', hex(note + 16));
+      }
+    }
+  }
+  throw StateError('missing dartc image build ID');
+}
+
+Map<String, String> _artifact(File file, String target) {
+  final image = file.readAsBytesSync();
+  final (actual, buildId) = _identity(image);
+  if (actual != target) {
+    throw StateError('${file.path}: expected $target, got $actual');
+  }
+  return {
+    'file': file.uri.pathSegments.last,
+    'build_id': buildId,
+    'sha256': _sha256(file),
+  };
+}

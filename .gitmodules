@@ -1,3 +1,7 @@
 [submodule "language"]
 	path = third_party/language
 	url = https://github.com/dart-lang/language.git
+[submodule "third_party/co19"]
+	path = third_party/co19
+	url = https://github.com/dart-lang/co19.git
+	shallow = true

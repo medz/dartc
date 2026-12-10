@@ -41,7 +41,7 @@ part 'src/returns.dart';
 // one binding base per block accessing a variable.
 final _maxMirValues = maxValues ~/ 2;
 
-// Minimum original MIR values per automatic worker, measured in bench/compiler.
+// Minimum original MIR values per automatic worker, measured in #291.
 const _valuesPerWorker = 128;
 
 /// The native bodies and the storage and entries selected for this compilation.
@@ -101,8 +101,10 @@ final class ObjectPlan(
   });
 
   this {
-    final verifies =
-        verifiesSsa ?? Platform.environment['DARTC_VERIFY_SSA'] == '1';
+    // Every compilation with asserts on checks its SSA, as tests do.
+    var asserts = false;
+    assert(asserts = true);
+    final verifies = verifiesSsa ?? asserts;
     _signatures = verifies
         ? {consoleLine: 1, getConsoleHook: 0, setConsoleHook: 1, decimalText: 2}
         : null;

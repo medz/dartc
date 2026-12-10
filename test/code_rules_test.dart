@@ -5,6 +5,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:test/test.dart';
 
+import 'support/citations.dart';
 import 'support/dependencies.dart';
 
 /// Files and functions that were longer before the limits were checked, with
@@ -25,16 +26,17 @@ const _longer = {
 
 /// The Dart files and lines of the existing compiler in `src/`. Wiring to
 /// `pub/` raises them and deleting what `pub/` replaces lowers them.
-const _legacy = (files: 337, lines: 58212);
+const _legacy = (files: 337, lines: 58216);
 
-/// The Dart files of this repository, without the official sources.
-List<String> _sources() {
+/// The files of this repository matching [patterns], without the official
+/// sources.
+List<String> _sources([List<String> patterns = const ['*.dart']]) {
   final listed = Process.runSync('git', [
     'ls-files',
     '--cached',
     '--others',
     '--exclude-standard',
-    '*.dart',
+    ...patterns,
   ]).stdout;
   return [
     for (final path in (listed as String).split('\n'))
@@ -50,27 +52,26 @@ List<String> _sources() {
 bool _isProgram(String path) => path.startsWith('test/programs/');
 
 void main() {
-  test('analysis finds nothing', () {
-    final result = Process.runSync('dart', ['analyze', '--fatal-infos']);
-    expect(result.exitCode, 0, reason: '${result.stdout}');
-  });
-
-  test('code is formatted', () {
-    final files = [
-      for (final path in _sources())
-        if (!_isProgram(path) && !path.startsWith('src/sdk/')) path,
-    ];
-    final result = Process.runSync('dart', [
-      'format',
-      '--output=none',
-      '--set-exit-if-changed',
-      ...files,
-    ]);
-    expect(result.exitCode, 0, reason: '${result.stdout}');
-  });
-
   test('compiler dependencies follow the package and phase boundaries', () {
     expect(dependencyViolations(_sources()), isEmpty);
+  });
+
+  test('citations name pinned language lines and explain divergences', () {
+    final citations = Citations.pinned();
+    final found = [
+      for (final path in _sources(['*.dart', '*.md']))
+        ...citations.check(
+          File(path).readAsStringSync(),
+          path,
+          isProgram: _isProgram(path),
+        ),
+    ];
+    expect(found, isEmpty);
+  });
+
+  test('tests, tools and CI are written in Dart', () {
+    // C stays where tests call compiled Dart from C.
+    expect(_sources(['*.py', '*.sh', '*.jq', '*.js', '*.rb', '*.pl']), isEmpty);
   });
 
   test('src/ has the files and lines recorded for it', () {

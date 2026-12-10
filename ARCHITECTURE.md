@@ -53,11 +53,13 @@ members, and each package declares its own dependencies. In this layout,
 | `pub/dartc_*/` | Internal Dart packages developed for dartc. Their boundaries follow the compilation features and public interfaces they provide. |
 | `src/` | The existing compiler. It uses the new packages as their capabilities become available. |
 | `std/` | Upstream Dart standard-library sources copied from `dart-lang/sdk`. |
-| `third_party/` | Third-party checkouts. The `language/` submodule pins the Dart language specification and adopted feature specifications. |
-| `tool/` | Workspace commands such as building dartc with itself and packaging its releases. |
+| `third_party/` | Third-party checkouts. The `language/` submodule pins the Dart language specification and adopted feature specifications; `co19/` pins the official conformance suite. |
+| `tool/` | Workspace commands: building dartc with itself, packaging releases and generating library data. |
+| `fuzz/` | A workspace package that compares generated programs built by dartc with the official `dart`. |
+| `formal/` | Lean proofs of algorithms. `tool/formal.dart` has Lean check what the code produces. |
 | `patches/` | Patches to Pub dependencies in Patchwork's format, including the analyzer patch. |
 | `bench/` | A workspace package that compares executable size, peak RSS and run time for fixed applications and small programs built by dartc and the Dart SDK. |
-| `test/` | Dart programs that exercise the language, plus tests of the compiler command, public API and native callers. |
+| `test/` | co19 through `pub/`, programs that record decisions and regressions, and tests of the command and C callers. |
 
 Throughout the refactor, the upstream standard-library copy stays at
 `src/sdk/std/`. Once the compiler refactor is complete, move that copy to
@@ -177,14 +179,14 @@ The front end recognizes the resolved `dart:math.sqrt` declaration and makes
 the conversion of a known integer argument explicit in MIR. Scalar signatures
 travel with function bodies and calls, so the allocator can pass a double in
 an FP register and preserve a live double across another call. The standalone
-`root` object contains just `fsqrt d0, d0` and `ret`. [Native measurements](bench/native/math_sqrt.md)
+`root` object contains just `fsqrt d0, d0` and `ret`. [Native measurements](https://github.com/medz/dartc/pull/327)
 
 The amount of reachable MIR and the host CPU count determine how many nonempty
 worker batches to start. `--workers N` (or `CompileOptions.workers`) requests
 up to N. The driver distributes functions round-robin in declaration order.
 Workers optimize if requested, lower, allocate registers and encode functions.
 The driver interleaves their fragments in declaration order.
-[C callers](test/driver/integer_calls_test.dart) · [Worker measurements](bench/compiler/README.md)
+[C callers](test/library_test.dart) · [Worker measurements](https://github.com/medz/dartc/pull/291)
 
 MIR records a local integer-field literal after evaluating its fields in source
 order. A projection can read that literal directly or through its final local
@@ -205,7 +207,7 @@ dynamic method passes its selector, argument names and evaluated integer
 values to the receiver's Dart `noSuchMethod`. The callee can inspect the
 public `Invocation` or forward it during the same call. Escaping references
 require a different storage lifetime.
-[Native dispatch and C callers](bench/native/object_calls.md)
+[Native dispatch and C callers](https://github.com/medz/dartc/pull/331)
 
 A function literal can share mutable integer cells with its enclosing
 activation and with its siblings. A factory returning a local literal writes
@@ -216,7 +218,7 @@ arguments to the selected declaration after evaluating them in source order.
 The same binding operation implements `Function.apply` on literal argument
 collections. Typed handlers can receive an integer thrown across these calls
 or distinguish an invalid argument list from an invalid argument type.
-[Capture lifetimes, dispatch and native measurements](bench/native/closure_calls.md)
+[Capture lifetimes, dispatch and native measurements](https://github.com/medz/dartc/pull/333)
 
 ### Top-level integer bindings
 
@@ -283,7 +285,7 @@ call, the caller supplies space for the result. A Dart callback can borrow the
 fields for the duration of its call. The macOS ARM64 implementation handles
 flat records of non-nullable Dart integers, with positional fields followed by
 named fields in name order. Field expressions still run in source order.
-[C caller, generated code and compiler cost](bench/native/record_calls.md)
+[C caller, generated code and compiler cost](https://github.com/medz/dartc/pull/330)
 
 ### Native auto-vectorization
 
@@ -364,7 +366,7 @@ the newline need stack storage. `dartc_linker` resolves local
 calls and `dartc_macos` writes and signs the executable from its native sections.
 Neither the unrelated C exports nor the existing compiler's startup and heap
 are reachable. [Public library declaration](src/sdk/std/lib/core/print.dart) ·
-[Native runs and image sizes](bench/native/linked_step.md)
+[Native runs and image sizes](https://github.com/medz/dartc/pull/292)
 
 For the Dart function exported as `math_add`, the front end resolves the
 `@Export<Int64 Function(Int64, Int64)>` annotation from `package:dartc/interop.dart`.
@@ -374,7 +376,7 @@ entry. The header writer uses the same
 signature for its C declaration. A C host includes the header, links the
 object and calls `math_add(40, 2)`, which returns 42. For `point_move`, the
 same interface describes the struct passed by value, and the platform ABI
-determines how it is passed and returned. [Native host program](test/driver/library_test.dart) · [Dart/C boundary](https://github.com/medz/dartc/issues/269)
+determines how it is passed and returned. [Dart/C boundary](https://github.com/medz/dartc/issues/269)
 
 ### Runtime support
 
@@ -382,7 +384,7 @@ The closure returned by `counter(10)` yields 10 and then 11. A second counter
 started at 20 keeps its own state. If lowering places the captured variable on
 the heap, it can emit a call to an allocation helper in `dartc_runtime`.
 The language requires the closure to observe its captured variable. The choice
-of storage belongs to the compiler. [Counter program](test/programs/closures/closures_see_the_variables_around_them.dart) · [Dart specification, function closurization](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13694-L13701)
+of storage belongs to the compiler. [Dart specification, function closurization](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13694-L13701)
 
 For the `markdown` executable, start at `main` and include the required startup
 code. The front end resolves the application and its library dependencies.
@@ -431,7 +433,7 @@ The normal library driver checks their fragments, not just the selected mode.
 A pure object rejects legacy machine-code generation. A mixed object may
 keep a legacy C adapter even when its Dart body is new. Keep the expected
 names in the fixture, not in the driver's ownership plan.
-[Native object tests](test/driver/integer_calls_test.dart)
+[Native object tests](test/library_test.dart)
 
 One new capability can replace code in several old modules. Delete that code
 in place once its last caller is gone. `test/code_rules_test.dart` records the

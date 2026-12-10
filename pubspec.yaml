@@ -6,6 +6,7 @@ environment:
 
 workspace:
   - bench
+  - fuzz
   - pub/*
   - src
 
@@ -14,6 +15,8 @@ dev_dependencies:
   crypto: ^3.0.8
   dartc:
     path: pub/dartc
+  dartc_aarch64:
+    path: pub/dartc_aarch64
   dartc_compiler:
     path: src
   dartc_driver:
