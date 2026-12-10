@@ -69,6 +69,11 @@ host, language tests still generate code for other targets, but do not run it.
 Lowering is shared within one fixture only when the operating system and
 optimization/collection settings match. Each target still emits its own machine
 code. An emission for another architecture is not a native execution.
+Check the runner's target and mode selection without compiling a fixture:
+
+```sh
+dart test tool/test/language_build_plan_test.dart
+```
 
 On a Linux x64 machine with glibc 2.34 or later (and gcc for C fixtures), select
 local execution explicitly:

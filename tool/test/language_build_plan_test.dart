@@ -1,7 +1,7 @@
 import 'package:dartc_compiler/native.dart';
 import 'package:test/test.dart';
 
-import '../support/language_builds.dart';
+import '../../test/support/language_builds.dart';
 
 void main() {
   test('preserves every native mode and every target-specific emission', () {
