@@ -27,11 +27,17 @@ final class Fragment(
   Uint8List code,
   Iterable<CallSite> calls, [
   Iterable<AddressSite> addresses = const [],
+  Iterable<Safepoint> safepoints = const [],
 ]) {
   final Uint8List code = code.asUnmodifiableView();
   final List<CallSite> calls = .unmodifiable(calls);
   final List<AddressSite> addresses = .unmodifiable(addresses);
+  final List<Safepoint> safepoints = .unmodifiable(safepoints);
 }
+
+/// The return address of a call that can collect, and the distances in bytes
+/// below the caller's frame record of the slots that hold references.
+typedef Safepoint = ({int offset, List<int> slots});
 
 /// A native text section before its final image address is known. Symbol and
 /// branch offsets are in bytes from the beginning of the section. The linker
@@ -41,17 +47,20 @@ final class TextSection(
   Map<String, int> symbols,
   Iterable<CallSite> calls, [
   Iterable<AddressSite> addresses = const [],
+  Iterable<Safepoint> safepoints = const [],
 ]) {
   final Map<String, int> symbols = .unmodifiable(symbols);
   final List<CallSite> calls = .unmodifiable(calls);
   final List<AddressSite> addresses = .unmodifiable(addresses);
+  final List<Safepoint> safepoints = .unmodifiable(safepoints);
 
   /// Lays out [fragments] after this section, keeping every branch symbolic.
   TextSection followedBy(Iterable<Fragment> fragments) {
     final text = BytesBuilder(copy: false)..add(bytes);
     final definitions = {...symbols},
         branches = [...calls],
-        refs = [...addresses];
+        refs = [...addresses],
+        maps = [...safepoints];
     for (final fragment in fragments) {
       if (definitions.containsKey(fragment.symbol)) {
         throw StateError('Duplicate text symbol ${fragment.symbol}.');
@@ -65,8 +74,11 @@ final class TextSection(
       for (final site in fragment.addresses) {
         refs.add(AddressSite(at + site.offset, site.symbol));
       }
+      for (final (:offset, :slots) in fragment.safepoints) {
+        maps.add((offset: at + offset, slots: slots));
+      }
     }
-    return TextSection(text.toBytes(), definitions, branches, refs);
+    return TextSection(text.toBytes(), definitions, branches, refs, maps);
   }
 }
 

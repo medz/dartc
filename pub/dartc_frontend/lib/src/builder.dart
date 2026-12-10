@@ -101,6 +101,10 @@ final class _Builder(
           kind.targets.singleOrNull != closures.factory(element)) {
         throw const _OutsideSlice();
       }
+    } else if (_resultKind(element) == _Value.instance) {
+      if (kind == null || !_assignable(element.returnType, kind)) {
+        throw const _OutsideSlice();
+      }
     } else if (kind != _resultKind(element)) {
       throw const _OutsideSlice();
     }
@@ -221,6 +225,10 @@ final class _Builder(
     SimpleIdentifier(:final element) when _kinds.containsKey(element) =>
       switch (_kinds[element]) {
         final _Shapes shapes => _narrow(shapes, node.staticType!),
+        // Promotion past a null test leaves the same reference.
+        final _Instances instances
+            when node.staticType!.nullabilitySuffix == .none =>
+          instances.nonNull,
         final kind => kind,
       },
     ParenthesizedExpression(:final expression) => _kind(expression),
@@ -245,6 +253,7 @@ final class _Builder(
     _ => switch (_valueType(node.staticType)) {
       _Value.dynamicValue => _dynamicKind(node),
       _Value.function => _functionKind(node),
+      _Value.instance => objects.declared(node.staticType!),
       final value => value,
     },
   };
@@ -280,7 +289,11 @@ final class _Builder(
             _Value.nullValue,
           }.contains(actual);
     }
+    if (formal == _Value.instance && actual == _Value.nullValue) {
+      return type.nullabilitySuffix != .none;
+    }
     if (formal == _Value.instance && actual is _Instances) {
+      if (actual.nullable && type.nullabilitySuffix == .none) return false;
       final bound = (type as InterfaceType).element;
       return actual.classes.every(
         (c) =>
@@ -333,12 +346,9 @@ final class _Builder(
       :final operator,
     )
         when (operator.lexeme == '==' || operator.lexeme == '!=') &&
-            _shapes(leftOperand, _kind(leftOperand)) != null =>
-      _typeOperation(
-        leftOperand,
-        element.library.typeProvider.nullType,
-        inverted: operator.lexeme == '!=',
-      ),
+            (_kind(leftOperand) is _Instances ||
+                _shapes(leftOperand, _kind(leftOperand)) != null) =>
+      _nullTest(leftOperand, inverted: operator.lexeme == '!='),
     IsExpression(:final expression, :final type, :final notOperator) =>
       _typeOperation(expression, type.type!, inverted: notOperator != null),
     AsExpression(:final expression, :final type)
@@ -406,6 +416,21 @@ final class _Builder(
       _call(target, node.argumentList),
     _ => _callExpression(node),
   };
+
+  ValueId _nullTest(Expression operand, {required bool inverted}) {
+    final kind = _kind(operand);
+    if (kind is! _Instances) {
+      return _typeOperation(
+        operand,
+        element.library.typeProvider.nullType,
+        inverted: inverted,
+      );
+    }
+    final value = _expression(operand);
+    if (!kind.nullable) return _define(IntLiteral(inverted ? 1 : 0));
+    final test = _define(IsNull(value));
+    return inverted ? _define(WordEquals(test, _define(IntLiteral(0)))) : test;
+  }
 
   // A deferred prefix needs a load check before argument evaluation.
   bool _directReceiver(Expression? receiver) => switch (receiver) {

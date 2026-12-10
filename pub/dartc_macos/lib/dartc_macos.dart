@@ -17,6 +17,12 @@ export 'src/console.dart' show consoleFrameBound;
 
 part 'src/library_object.dart';
 
+/// Bounds the frames an allocation adds: the allocator and the collector it
+/// may call. The system calls they make cannot reenter Dart.
+int heapFrameBound() =>
+    integerFrameBound(allocate(_pages, everyAllocation: false)) +
+    integerFrameBound(collect(_pages, anchor: ''));
+
 String serviceSymbol(Declaration d) =>
     d.library == 'libSystem' ? d.name : '${d.library}.${d.name}';
 
@@ -33,9 +39,12 @@ Uint8List linkCommand(
   required int? lineBytes,
   required Map<String, String> literals,
   int bindingBytes = 0,
+  Map<int, List<int>>? layouts,
+  bool collectsAlways = false,
 }) {
   const start = (library: 'dartc:macos', name: 'start');
   const entry = 'dartc.start';
+  final heap = layouts != null;
   final called = {
     for (final f in functions) ...[
       for (final call in f.calls) call.symbol,
@@ -50,6 +59,10 @@ Uint8List linkCommand(
     for (final accessor in [getConsoleHook, setConsoleHook])
       if (called.contains(serviceSymbol(accessor)))
         consoleHook(accessor, writable: hookWritable),
+    if (heap) ...[
+      allocate(_pages, everyAllocation: collectsAlways),
+      collect(_pages, anchor: entry),
+    ],
   ];
   final imports = <String>{};
   String nativeSymbol(Declaration target) {
@@ -57,20 +70,14 @@ Uint8List linkCommand(
     return serviceSymbol(target);
   }
 
-  LirFunction commandEntry() {
-    final builder = WordBuilder(start);
-    final block = builder.block(2);
-    final argc = block.add(ZeroExtendI32(block.parameters.first));
-    final count = block.add(AddI64(argc, block.number(-1)));
-    final zero = block.number(0);
-    final negative = block.add(SignedLessI64(count, zero));
-    final arguments = block.add(SelectI64(negative, zero, count));
-    block.end = Return(block.add(CallDirect(main, [arguments])));
-    return builder.finish();
-  }
-
+  final wrapped = needsCount || heap;
   final text = linkArm64Text(TextSection(Uint8List(0), const {}, const []), [
-    if (needsCount) compileFunction(commandEntry(), entry, symbolOf),
+    if (wrapped)
+      compileFunction(
+        _commandEntry(start, main, needsCount: needsCount, heap: heap),
+        entry,
+        symbolOf,
+      ),
     ...functions,
     for (final helper in helpers)
       compileFunction(helper, serviceSymbol(helper.declaration), nativeSymbol),
@@ -81,14 +88,88 @@ Uint8List linkCommand(
     imports: imports.toList(),
     identifier: identifier,
     namesFunctions: namesFunctions,
-    entry: needsCount ? entry : symbolOf(main),
+    entry: wrapped ? entry : symbolOf(main),
     constants: {
       for (final e in literals.entries)
         if (refs.contains(e.value)) e.value: textConstant(e.key),
+      if (layouts != null) ...{
+        heapLayouts: _layoutTable(layouts),
+        heapSafepoints: _safepointTable(text, text.symbols[entry]!),
+      },
     },
     zeroFill: {
       if (hookWritable) consoleHookSlot: 8,
       if (bindingBytes != 0) bindingData: bindingBytes,
+      if (heap) heapState: heapStateBytes,
     },
   );
+}
+
+/// Passes the argument count when main needs it. With a heap, the entry
+/// records where stack walks stop, and does not tail call so that its frame
+/// stays below main's.
+LirFunction _commandEntry(
+  Declaration start,
+  Declaration main, {
+  required bool needsCount,
+  required bool heap,
+}) {
+  final builder = WordBuilder(start);
+  final block = builder.block(2);
+  if (heap) recordStackBase(block);
+  final zero = block.number(0);
+  final arguments = <ValueId>[];
+  if (needsCount) {
+    final argc = block.add(ZeroExtendI32(block.parameters.first));
+    final count = block.add(AddI64(argc, block.number(-1)));
+    final negative = block.add(SignedLessI64(count, zero));
+    arguments.add(block.add(SelectI64(negative, zero, count)));
+  }
+  final result = block.add(CallDirect(main, arguments));
+  block.end = Return(heap ? zero : result);
+  return builder.finish();
+}
+
+const _pages = (
+  map: (library: 'libSystem', name: 'mmap'),
+  unmap: (library: 'libSystem', name: 'munmap'),
+  abort: (library: 'libSystem', name: 'abort'),
+  anonymous: 0x1000, // MAP_ANON
+);
+
+/// A 32-bit offset per class tag to its count of reference fields, followed
+/// by their slots.
+Uint8List _layoutTable(Map<int, List<int>> layouts) {
+  final tags = layouts.keys.fold(0, (a, b) => a > b ? a : b) + 1;
+  final words = <int>[for (var i = 0; i < tags; i++) 0];
+  for (final MapEntry(key: tag, value: slots) in layouts.entries) {
+    words[tag] = 4 * words.length;
+    words.addAll([slots.length, ...slots]);
+  }
+  return _words32(words);
+}
+
+/// A count, the sorted return addresses relative to [anchor], where each
+/// address's slots start and end, then the slot distances.
+Uint8List _safepointTable(TextSection text, int anchor) {
+  final points = [...text.safepoints]
+    ..sort((a, b) => a.offset.compareTo(b.offset));
+  final starts = <int>[0];
+  for (final point in points) {
+    starts.add(starts.last + point.slots.length);
+  }
+  return _words32([
+    points.length,
+    for (final point in points) point.offset - anchor,
+    ...starts,
+    for (final point in points) ...point.slots,
+  ]);
+}
+
+Uint8List _words32(List<int> words) {
+  final data = ByteData(4 * words.length);
+  for (final (i, word) in words.indexed) {
+    data.setUint32(4 * i, word, .little);
+  }
+  return data.buffer.asUint8List();
 }

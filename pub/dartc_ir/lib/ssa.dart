@@ -10,12 +10,15 @@ extension type const ValueId(int index) {}
 /// Identifies a control-flow destination within a function.
 extension type const BlockId(int index) {}
 
-/// The unboxed doubles and integer record widths at a Dart call boundary.
+/// The unboxed doubles, integer record widths and object references at a
+/// Dart call boundary.
 final class const CallSignature({
   final Set<int> doubles = const {},
   final bool returnsDouble = false,
   final Map<int, int> recordParameters = const {},
   final int recordResult = 0,
+  final Set<int> references = const {},
+  final bool returnsReference = false,
 }) {
   bool get carriesRecords => recordResult != 0 || recordParameters.isNotEmpty;
 }

@@ -63,6 +63,12 @@ final class Allocation(final LirFunction function) {
   /// Calls whose result is returned directly from the same block.
   final tailCalls = <ValueId>{};
 
+  /// Values that hold a heap reference or null.
+  final references = <ValueId>{};
+
+  /// The slots holding references across each call that can collect.
+  final safepoints = <ValueId, List<int>>{};
+
   /// The preserved registers that the function uses.
   final saved = <int>[];
   var slots = 0;
@@ -74,6 +80,7 @@ final class Allocation(final LirFunction function) {
   final _start = <BlockId, int>{}, _end = <BlockId, int>{};
   final _intervals = <ValueId, (int, int)>{};
   final _callPositions = <int>[];
+  final _collections = <ValueId, int>{};
   final _hints = <ValueId, int>{};
 
   this {
@@ -88,9 +95,58 @@ final class Allocation(final LirFunction function) {
     }
     // A callee can read storage borrowed from this frame until it returns.
     if (buffers.isNotEmpty) tailCalls.clear();
+    _references();
     _live();
     _hint();
     _scan();
+    _mapSafepoints();
+  }
+
+  /// A block parameter holds a reference when any edge supplies one.
+  void _references() {
+    references.addAll([
+      for (final i in function.signature.references) function.parameters[i],
+    ]);
+    final parameters = {
+      for (final block in function.blocks) block.id: block.parameters,
+    };
+    for (var changed = true; changed;) {
+      final before = references.length;
+      for (final block in function.blocks) {
+        for (final (id, operation) in block.definitions) {
+          if (switch (operation) {
+            LoadReference() => true,
+            CallDirect(:final signature) => signature.returnsReference,
+            CopyI64(:final value) => references.contains(value),
+            SelectI64(:final ifTrue, :final ifFalse) =>
+              references.contains(ifTrue) || references.contains(ifFalse),
+            _ => false,
+          }) {
+            references.add(id);
+          }
+        }
+        for (final edge in block.end.edges) {
+          for (final (i, argument) in edge.arguments.indexed) {
+            if (references.contains(argument)) {
+              references.add(parameters[edge.block]![i]);
+            }
+          }
+        }
+      }
+      changed = references.length != before;
+    }
+  }
+
+  void _mapSafepoints() {
+    for (final MapEntry(key: call, value: position) in _collections.entries) {
+      final slots = [
+        for (final value in references)
+          if (_intervals[value] case (final start, final end)
+              when start < position && position < end)
+            locations[value]!.slot,
+      ]..sort();
+      if (slots.isNotEmpty) safepoints[call] = slots;
+    }
   }
 
   /// How often [value] is used.
@@ -175,6 +231,10 @@ final class Allocation(final LirFunction function) {
         if ((operation is CallDirect || operation is CallAddress) &&
             !tailCalls.contains(id)) {
           _callPositions.add(position);
+          if (operation
+              case CallDirect(collects: true) || CallAddress(collects: true)) {
+            _collections[id] = position;
+          }
         }
         if (!comparisons.containsKey(id)) {
           for (final value in operandsOf(operation).expand(_read)) {
@@ -288,6 +348,13 @@ final class Allocation(final LirFunction function) {
           if (locations[other]! case final at when at.isRegister) at.register,
       };
       final crosses = _callPositions.any((call) => start < call && call < end);
+      // The collector finds references only in slots named by safepoints.
+      if (references.contains(value) &&
+          _collections.values.any((call) => start < call && call < end)) {
+        locations[value] = .inSlot(slots++);
+        active.add(value);
+        continue;
+      }
       final floating = doubles.contains(value);
       final preserved = floating ? _preservedDoubles : _preserved;
       final pool = crosses

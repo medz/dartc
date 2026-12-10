@@ -39,6 +39,7 @@ final class FunctionEmitter(
   final _fixups = <(int, Object, int, int Function(int))>[];
   final _calls = <CallSite>[];
   final _addresses = <AddressSite>[];
+  final _safepoints = <Safepoint>[];
 
   /// The code, or null where a conditional branch does not reach its target
   /// and the function needs to be [far].
@@ -65,7 +66,13 @@ final class FunctionEmitter(
     for (final (i, word) in _words.indexed) {
       code.setUint32(i * 4, word, .little);
     }
-    return Fragment(symbol, code.buffer.asUint8List(), _calls, _addresses);
+    return Fragment(
+      symbol,
+      code.buffer.asUint8List(),
+      _calls,
+      _addresses,
+      _safepoints,
+    );
   }
 
   void _enter() {
@@ -108,6 +115,16 @@ final class FunctionEmitter(
   }
 
   int _slot(Location at) => _allocation.saved.length + at.slot;
+
+  /// Records where the call that just ended keeps its references.
+  void _safepoint(ValueId call) {
+    if (_allocation.safepoints[call] case final slots?) {
+      _safepoints.add((
+        offset: _words.length * 4,
+        slots: [for (final slot in slots) _extra - 8 * _slot(.inSlot(slot))],
+      ));
+    }
+  }
 
   void _constant(int register, int bits) {
     final word = register < d0 ? register : _left;
@@ -215,6 +232,7 @@ final class FunctionEmitter(
         if (tail) _restoreFrame();
         _calls.add(CallSite(_words.length * 4, symbolOf(target)));
         _words.add(tail ? branch(0) : call(0));
+        _safepoint(id);
         if (!tail) _write(id, resultRegister(signature));
       case ConstI64():
         break;
@@ -237,6 +255,7 @@ final class FunctionEmitter(
           for (final (i, a) in arguments.indexed) _moveOf(a, .inRegister(i)),
         ]);
         _words.add(callRegister(8));
+        _safepoint(id);
         _write(id, 0);
         return;
       default:
@@ -260,6 +279,11 @@ final class FunctionEmitter(
       case LoadWord(:final address, :final width, :final offset):
         final (base, scaled) = _memory(address, offset, width);
         _words.add(loadSized(d, base, width.bytes, scaled));
+      case LoadReference(:final address, :final offset):
+        final (base, scaled) = _memory(address, offset, .word);
+        _words.add(loadSized(d, base, 8, scaled));
+      case FrameAddress():
+        _words.add(addImmediate(d, frame, 0));
       case SubI64(:final left, :final right):
         _words.add(subRegisters(d, _read(left, _left), _read(right, _right)));
       case MulI64(:final left, :final right):

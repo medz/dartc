@@ -1,0 +1,34 @@
+library;
+
+import 'package:test/test.dart';
+
+import 'support/compile.dart';
+
+/// Objects stay reachable through the collections a program makes, including
+/// when it collects before every allocation.
+void main() {
+  for (final collectsAlways in [false, true]) {
+    for (final optimizations in [
+      const {...Optimization.values},
+      const <Optimization>{},
+    ]) {
+      final how = [
+        if (collectsAlways) 'collecting before every allocation',
+        if (optimizations.isEmpty) 'without optimization',
+      ];
+      test(
+        'objects outlive the calls that make them'
+        '${how.isEmpty ? '' : ', ${how.join(', ')}'}',
+        () => buildAndRun(
+          'test/collection/objects.dart',
+          output: '5584450\n',
+          options: CompileOptions(
+            target: target,
+            optimizations: optimizations,
+            collectsAlways: collectsAlways,
+          ),
+        ),
+      );
+    }
+  }
+}

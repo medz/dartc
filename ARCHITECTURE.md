@@ -386,6 +386,38 @@ the heap, it can emit a call to an allocation helper in `dartc_runtime`.
 The language requires the closure to observe its captured variable. The choice
 of storage belongs to the compiler. [Dart specification, function closurization](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13694-L13701)
 
+### Heap and collection
+
+An instance lives in its caller's frame unless it can outlive the call that
+creates it. The front end puts an object with reference fields on the heap.
+For the others, the driver follows the closed program's MIR: an instance
+escapes when it is returned, stored in a field, a cell, a record or a
+binding, passed to a callback or an unknown callee, or passed to a parameter
+that escapes. Parameters only become escaping, so the iteration ends. A
+program without heap objects links no allocator, collector or tables.
+[Escaping objects](https://github.com/medz/dartc/issues/352)
+
+A heap object is a header word holding its class tag, followed by its fields.
+`dartc_runtime` supplies the allocator and the collector as LIR. Blocks of
+64 KiB come from `mmap` and each serves one object size, first from its free
+list and then from a bump cursor. Objects have at most 63 fields.
+
+Roots come from stack maps. In a program with a heap, every Dart call and
+every allocation can collect. The register allocator keeps a reference that
+is live across such a call in a frame slot and records the slot at the call's
+return address. The collector walks the frame records from its own frame to
+the one the entry recorded, and finds each return address by binary search.
+A slot can name an object in a frame, which lies between the collector's
+frame and the stack base and holds no references. Marking uses an explicit
+stack and ends when it is empty, and heap fields are traced through a
+per-class table of reference slots. The sweep then rebuilds the free lists.
+Lowering reads and writes a field at an offset from the reference itself,
+so no derived address is live across a call, and objects do not move. The next collection waits until
+the heap has twice the blocks that the last one kept.
+`CompileOptions.collectsAlways` collects before every allocation instead.
+A guarded call's stack bound includes the allocator's and the collector's
+frames.
+
 For the `markdown` executable, start at `main` and include the required startup
 code. The front end resolves the application and its library dependencies.
 Declarations and MIR record references to functions, initializers and data.
