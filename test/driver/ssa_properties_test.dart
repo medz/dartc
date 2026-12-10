@@ -209,7 +209,8 @@ void main() {
                   'main',
                   'probe',
                   'choose',
-                  'sign',
+                  // The optimized comparison is inlined into probe.
+                  if (!simplifies) 'sign',
                   'record',
                 ])
                   (library: Uri.file(main).toString(), name: name),
