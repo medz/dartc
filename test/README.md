@@ -5,9 +5,10 @@ patch before running the tests. On macOS ARM64, first build the native
 fixtures with `dart run test/support/compiler.dart`.
 
 ```sh
-dart test --exclude-tags ssa-verification       # ordinary tests, on this machine
+dart test --exclude-tags ssa-verification       # ordinary tests on this machine
 dart run test/support/ssa_verification.dart     # verifier tests
-dart test test/language -N 'closures'           # some
+dart test test/language -N 'closures'           # language cases by name
+dart test test/src                              # source compiler suites
 ```
 
 Run the verifier wrapper from the repository root. It prepares fresh fixtures
@@ -17,6 +18,16 @@ Pass `diagnostic` to run only the broken-edge check, or `bytes` on macOS ARM64
 to check the four pure and mixed builds. With no argument, it runs the
 diagnostic everywhere and the byte check on macOS ARM64. The byte check does
 not run the executables.
+
+The portable SDK and expectation checks need the workspace setup above, but
+no native fixtures or containers. Run them from the repository root:
+
+```sh
+dart test test/src/source/sdk_test.dart test/support/expectations_test.dart
+```
+
+The argument fixtures in `test/src/driver/arguments_test.dart` are separate:
+they run programs on macOS ARM64 and compare them to the Dart SDK.
 
 The macOS build also writes both MIR versions of `integer_steps.o`. In a Python virtual environment, install the pinned solver and check both emitted functions. `--replay` also links and runs the overflow counterexample.
 
@@ -43,7 +54,8 @@ dart run tool/expect.dart --update <files>
 | `programs` | Dart programs, with what they do |
 | `language` | These programs, compiled and run, optimized and not, and optimized when collecting at every allocation |
 | `driver` | The command and the compiler API, libraries used from C, `dart:ffi`, `dart:io`, isolates, TLS, random programs |
-| `source` | That the official sources are the ones of the stated version |
+| `src/driver` | The source compiler's native program arguments |
+| `src/source` | Patched SDK resolution, embedded SDK archives and upstream source identity |
 
 Native tests use Python 3 to supervise test programs and C compiler subprocesses.
 They run in temporary working directories and have a deadline, including for
@@ -76,7 +88,7 @@ and loopback and Unix sockets available:
 ```sh
 DARTC_TARGETS=linuxArm64,linuxX64 \
 DARTC_LINUX_ARM64_IMAGE=<local-image> DARTC_LINUX_X64_IMAGE=<local-image> \
-  dart test --exclude-tags ssa-verification test/driver test/language
+  dart test --exclude-tags ssa-verification test/driver test/src/driver test/language
 ```
 
 Existing running containers may also be used. They need GNU `timeout` and the
@@ -85,5 +97,5 @@ temporary directory mounted at the same absolute path:
 ```sh
 DARTC_TARGETS=linuxArm64,linuxX64 \
 DARTC_LINUX_ARM64=<container> DARTC_LINUX_X64=<container> \
-  dart test --exclude-tags ssa-verification test/driver test/language
+  dart test --exclude-tags ssa-verification test/driver test/src/driver test/language
 ```
