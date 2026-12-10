@@ -1,4 +1,4 @@
-name: Release consumers
+name: Release
 
 on:
   workflow_dispatch:
@@ -6,15 +6,15 @@ on:
     tags: ['v*']
   pull_request:
     paths:
-      - '.github/workflows/release-smoke.yml'
+      - '.github/workflows/release.yml'
       - 'pubspec.yaml'
       - 'pub/dartc/**'
+      - 'test/driver/build_identity.dart'
       - 'test/driver/release_pub/**'
       - 'tool/build.dart'
       - 'tool/ci-dependencies.lock'
       - 'tool/ci.dart'
-      - 'tool/release_*.py'
-      - 'test/driver/build_identity.dart'
+      - 'tool/release.dart'
       - 'src/lib/src/image/**'
       - 'src/lib/src/driver/bridge.dart'
 
@@ -28,7 +28,6 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1
         with:
@@ -56,33 +55,30 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {runner: macos-15, target: macos_arm64, lib: libdartc.dylib}
+          - {runner: macos-15, target: macos_arm64, lib: libdartc.dylib, debug: --debug-signal}
           - {runner: ubuntu-24.04-arm, target: linux_arm64, lib: libdartc.so}
           - {runner: ubuntu-24.04, target: linux_x64, lib: libdartc.so}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
+    env:
+      RELEASE: ${{ runner.temp }}/release
+      TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release
           path: ${{ runner.temp }}/release
-      - name: Exercise the packaged compiler and shared library
-        working-directory: ${{ runner.temp }}/release
-        env:
-          TARGET: ${{ matrix.target }}
-          LIB: ${{ matrix.lib }}
-        run: |
-          ulimit -c 0
-          cmp "build/standalone/dartc-$TARGET.json" "pub/dartc/native/$TARGET/dartc-$TARGET.json"
-          python3 -B "$GITHUB_WORKSPACE/tool/release_smoke.py" \
-            "build/standalone/dartc-$TARGET.json" "pub/dartc/native/$TARGET/$LIB" \
-            ${{ matrix.target == 'macos_arm64' && '--debug-signal' || '' }}
       - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1
         with:
           sdk: '3.14.0'
+      - name: Exercise the packaged compiler and shared library
+        run: |
+          ulimit -c 0
+          cmp "$RELEASE/build/standalone/dartc-$TARGET.json" "$RELEASE/pub/dartc/native/$TARGET/dartc-$TARGET.json"
+          dart tool/release.dart smoke "$RELEASE/build/standalone/dartc-$TARGET.json" \
+            "$RELEASE/pub/dartc/native/$TARGET/${{ matrix.lib }}" ${{ matrix.debug }}
       - name: Exercise the staged Pub package outside the checkout
-        run: python3 -B tool/release_pub_smoke.py "$RUNNER_TEMP/release/build/dartc-pub.tar.gz"
+        run: dart tool/release.dart pub "$RELEASE/build/dartc-pub.tar.gz"

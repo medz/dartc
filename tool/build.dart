@@ -7,6 +7,8 @@ import 'package:dartc_compiler/driver.dart';
 import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/source.dart';
 
+import 'release.dart' show writeRelease;
+
 const _nativeAssets = 'pub/dartc/native';
 
 const _usage = '''
@@ -16,8 +18,8 @@ Builds dartc with dartc, as one program that needs no other files, at output
 (build/dartc). Without --with, the compiler that builds it runs from its source
 on the Dart VM.
 
-With --release, it uses Python 3 to archive the compiler for every target and
-builds its shared library:
+With --release, it archives the compiler for every target with xz and builds
+its shared library:
 build/standalone/<target>/dartc,
 build/standalone/dartc-<target>.tar.xz, its .json manifest and $_nativeAssets/<target>/libdartc.''';
 
@@ -73,12 +75,7 @@ Future<void> main(List<String> arguments) async {
       [command.path, '--target=$label', '--symbols', '-o', executable],
     );
     final bundle = 'build/standalone/dartc-$label';
-    await _run('python3', [
-      'tool/release_archive.py',
-      executable,
-      '$bundle.tar.xz',
-      shared,
-    ]);
+    await writeRelease(File(executable), File(shared), File('$bundle.tar.xz'));
     await File('$bundle.json').copy('$assets/dartc-$label.json');
   }
 }
