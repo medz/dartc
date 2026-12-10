@@ -6,12 +6,10 @@ import 'package:dartc_object/dartc_object.dart';
 
 import 'allocation.dart';
 import 'encoding.dart';
+import 'moves.dart';
 
 /// Scratch registers, which hold a value only within one operation or move.
-const _left = 16, _right = 17, _doubleScratch = d0 + 31;
-
-/// A move into a place, of a value from a place or of a constant.
-typedef _Move = ({Location? from, int? bits, Location to});
+const _left = left, _right = right, _doubleScratch = d0 + 31;
 
 /// Emits [function] as the code of [symbol], which follows the AArch64
 /// procedure call standard. Calls are made to the symbols [symbolOf] gives.
@@ -331,13 +329,13 @@ final class FunctionEmitter(
     return .ne;
   }
 
-  _Move _moveOf(ValueId value, Location to) => (
+  Move _moveOf(ValueId value, Location to) => (
     from: _allocation.locations[value],
     bits: _allocation.constants[value],
     to: to,
   );
 
-  List<_Move> _edgeMoves(Edge edge) {
+  List<Move> _edgeMoves(Edge edge) {
     final parameters = _parameters[edge.block]!;
     return [
       for (final (i, argument) in edge.arguments.indexed)
@@ -403,51 +401,19 @@ final class FunctionEmitter(
     _words.add(0);
   }
 
-  /// Performs [moves] as if at once. A cycle goes through [_left], and a move
-  /// between slots through [_right]. Constants are made last.
-  ///
-  /// formal/lean/Dartc/Aarch64/ParallelMoves.lean proves this order.
-  void _moveAll(List<_Move> moves) {
-    final pending = [
-      for (final move in moves)
-        if (move.from case final from? when from != move.to) (from, move.to),
-    ];
-    while (pending.isNotEmpty) {
-      final ready = pending.indexWhere(
-        (move) => !pending.any((other) => other.$1 == move.$2),
-      );
-      if (ready >= 0) {
-        final (from, to) = pending.removeAt(ready);
-        _place(from, to);
-        continue;
+  /// Performs [moves] as if at once.
+  void _moveAll(List<Move> moves) {
+    for (final (:from, :bits, :to) in sequenceMoves(moves)) {
+      switch ((from, to.isRegister)) {
+        case (null, _):
+          _constant(to.register, bits!);
+        case (final from?, true) when from.isRegister:
+          _words.add(move(to.register, from.register));
+        case (final from?, true):
+          _words.add(load(to.register, sp, _slot(from)));
+        case (final from?, false):
+          _words.add(store(from.register, sp, _slot(to)));
       }
-      final (from, _) = pending.first;
-      const temporary = Location.inRegister(_left);
-      _place(from, temporary);
-      for (final (i, (source, to)) in pending.indexed) {
-        if (source == from) pending[i] = (temporary, to);
-      }
-    }
-    for (final (:from, :bits, :to) in moves) {
-      if (from != null || bits == null) continue;
-      final register = to.isRegister ? to.register : _left;
-      _constant(register, bits);
-      if (!to.isRegister) _words.add(store(register, sp, _slot(to)));
-    }
-  }
-
-  void _place(Location from, Location to) {
-    switch ((from.isRegister, to.isRegister)) {
-      case (true, true):
-        _words.add(move(to.register, from.register));
-      case (true, false):
-        _words.add(store(from.register, sp, _slot(to)));
-      case (false, true):
-        _words.add(load(to.register, sp, _slot(from)));
-      case (false, false):
-        _words
-          ..add(load(_right, sp, _slot(from)))
-          ..add(store(_right, sp, _slot(to)));
     }
   }
 }

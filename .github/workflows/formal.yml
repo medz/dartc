@@ -1,33 +1,41 @@
 name: Formal
 
-# A model's result depends only on the model.
+# The proofs, the models and the code they check.
 on:
   pull_request:
-    paths: ['formal/**', '.github/workflows/formal.yml']
+    paths:
+      - formal/**
+      - pub/dartc_aarch64/**
+      - tool/formal.dart
+      - tool/setup.dart
+      - .github/workflows/formal.yml
   push:
     branches: [main]
-    paths: ['formal/**', '.github/workflows/formal.yml']
+    paths:
+      - formal/**
+      - pub/dartc_aarch64/**
+      - tool/formal.dart
+      - tool/setup.dart
+      - .github/workflows/formal.yml
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  lean:
+  formal:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: leanprover/lean-action@v1
+      - uses: dart-lang/setup-dart@v1
         with:
-          lake-package-directory: formal/lean
-
-  tla:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
+          sdk: 3.14.0
+      - uses: actions/cache@v6
         with:
-          persist-credentials: false
-      - run: curl -fsSL -o tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
-      - run: java -cp tla2tools.jar tlc2.TLC -workers auto -config formal/tla/Inbox.cfg formal/tla/Inbox.tla
+          path: .dart_tool/tools
+          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tool/setup.dart') }}
+      - run: dart pub get
+      - run: dart run patchwork apply analyzer
+      - run: dart run tool/formal.dart

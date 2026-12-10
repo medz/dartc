@@ -8,6 +8,7 @@ After cloning or changing dependencies, run `dart pub get` and then `dart run pa
 dart test                                     # the product's tests; each pub/ package and fuzz/ has its own
 dart test -P conformance                      # co19 through pub/, about two CPU-hours
 cd fuzz && dart run dartc_fuzz --seconds 600  # compares generated programs with the official dart
+dart run tool/formal.dart                     # Lean proofs and TLA+ models, with the toolchains tool/setup.dart pins
 dart run tool/build.dart                      # dartc built by dartc, build/dartc; --release for every target
 ```
 
@@ -37,7 +38,7 @@ Tests build with `pub/` alone, through `test/support/compile.dart`, and skip wha
 - The other tests in `test/` are for what users see besides the language: the command, and libraries called from C.
 - A package's contract is tested in `pub/<package>/test/` through its documented entry points.
 - An object built with `--experimental-ssa` names the functions `pub/` must build.
-- SSA is verified whenever asserts are on, as in every test. Algorithms are proved in `formal/lean`, protocols modelled in `formal/tla`; the code each governs names it.
+- SSA is verified whenever asserts are on, as in every test. Algorithms are proved in `formal/lean`, protocols modelled in `formal/tla`. A proof binds code through `dart run tool/formal.dart`, which has Lean check what the code produces with a checker it proves sound; `tool/setup.dart` pins the toolchains.
 
 ## Style
 

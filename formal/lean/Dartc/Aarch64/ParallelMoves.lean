@@ -1,3 +1,8 @@
+/-
+`sequenceMoves` in pub/dartc_aarch64/lib/src/moves.dart orders a parallel assignment.
+`accepted_trace` proves that `accepts` admits only sequences that perform it, and
+`dart run tool/formal.dart` makes Lean check `accepts` on what `sequenceMoves` writes.
+-/
 import Std
 
 namespace ParallelMoves
