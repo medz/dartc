@@ -4,7 +4,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
-import 'package:dartc/compiler_api.dart' show CompileFailure;
+import 'package:dartc/compiler_api.dart' show CompileFailure, hostTarget;
 import 'package:dartc_compiler/driver.dart';
 
 export 'generate.dart';
@@ -26,7 +26,10 @@ final class Invalid(final String errors) extends Verdict;
 
 /// Judges programs in [work], with the official `dart` that runs this.
 final class Judge(final Directory work) {
-  final _sdk = packagedSdk(.macosArm64);
+  /// The host, which runs what dartc builds; `pub/` refuses hosts it does
+  /// not build for yet.
+  static final _target = hostTarget!;
+  final _sdk = packagedSdk(_target);
   var _count = 0;
 
   Future<Verdict> judge(String source) async {
@@ -41,7 +44,7 @@ final class Judge(final Directory work) {
       final built = await buildExecutable(
         path,
         await _sdk,
-        const CompileOptions(target: .macosArm64),
+        CompileOptions(target: _target),
         requireSsa: true,
       );
       writeProgram(built.bytes, '$path.exe');
