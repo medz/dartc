@@ -5,7 +5,8 @@ dartc compiles the Dart language ahead of time to executables, object files and 
 After cloning or changing dependencies, run `dart pub get` and then `dart run patchwork apply analyzer`.
 
 ```sh
-dart test                                     # everything, also analysis and formatting
+dart test --exclude-tags ssa-verification    # ordinary tests, also analysis and formatting
+dart run test/support/ssa_verification.dart   # verifier tests with fresh fixtures
 dart test test/language -N 'part of a name'   # some
 dart run tool/expect.dart --update <files>    # writes what test programs do, as the official dart does it
 dart run tool/build.dart                      # dartc built by dartc, build/dartc; --release for every target
@@ -30,7 +31,7 @@ The compiler is being rebuilt as the packages in `pub/`, as `ARCHITECTURE.md` de
 
 ## Tests
 
-The programs in `test/programs/<area>` are the main tests; each runs compiled, optimized and not. Write the program, run `tool/expect.dart --update` on it and look at what the official `dart` did; only `// error` comments are written by hand. Other tests are for what users see besides the language: the command, the compiler API, libraries used from C, `dart:ffi`, `dart:io` and isolates, in `test/driver`. The compiler's insides have no tests of their own.
+The programs in `test/programs/<area>` are the main tests; each runs compiled, optimized and not. Write the program, run `tool/expect.dart --update` on it and look at what the official `dart` did; only `// error` comments are written by hand. Other tests are for what users see besides the language: the command, the compiler API, libraries used from C, `dart:ffi`, `dart:io` and isolates, in `test/driver` and `test/src/driver`. The compiler's insides have no tests of their own.
 
 A program passes whichever compiler builds it, so a passing program does not show that `pub/` built it. A test of an object built with `--experimental-ssa` names the functions `pub/` must build, and records the bytes of an object that `pub/` builds alone. A change to those bytes says why.
 

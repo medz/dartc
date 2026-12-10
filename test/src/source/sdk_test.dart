@@ -12,7 +12,7 @@ import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/source.dart';
 import 'package:test/test.dart';
 
-import '../support/compiler.dart';
+import '../../support/compiler.dart';
 
 /// The SHA-256 of the paths and bytes of `src/sdk/std`.
 const _stdDigest =

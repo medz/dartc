@@ -61,7 +61,7 @@ jobs:
         run: python3 -B -m unittest discover -s test/support -p run_native_test.py
 
       - name: Check SSA verification diagnostics
-        run: dart test test/driver/ssa_verification_test.dart --reporter expanded
+        run: dart run test/support/ssa_verification.dart diagnostic
 
       - name: Run the code rules
         run: |
@@ -178,7 +178,7 @@ jobs:
 
       - name: Check that SSA verification preserves artifact bytes
         if: matrix.host == 'macOS ARM64'
-        run: dart test test/driver/ssa_verification_test.dart --reporter expanded
+        run: dart run test/support/ssa_verification.dart bytes
 
       - name: Link and run the native smoke cases
         shell: bash
