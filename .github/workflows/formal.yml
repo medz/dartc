@@ -1,6 +1,6 @@
 name: Formal
 
-# The proofs, the models and the code they check.
+# The proofs and the code they check.
 on:
   pull_request:
     paths:

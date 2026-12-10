@@ -56,7 +56,7 @@ members, and each package declares its own dependencies. In this layout,
 | `third_party/` | Third-party checkouts. The `language/` submodule pins the Dart language specification and adopted feature specifications; `co19/` pins the official conformance suite. |
 | `tool/` | Workspace commands: building dartc with itself, packaging releases and generating library data. |
 | `fuzz/` | A workspace package that compares generated programs built by dartc with the official `dart`. |
-| `formal/` | Lean proofs of algorithms and TLA+ models of protocols. `tool/formal.dart` has Lean check what the code produces. |
+| `formal/` | Lean proofs of algorithms. `tool/formal.dart` has Lean check what the code produces. |
 | `patches/` | Patches to Pub dependencies in Patchwork's format, including the analyzer patch. |
 | `bench/` | A workspace package that compares executable size, peak RSS and run time for fixed applications and small programs built by dartc and the Dart SDK. |
 | `test/` | co19 through `pub/`, programs that record decisions and regressions, and tests of the command and C callers. |

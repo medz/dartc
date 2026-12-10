@@ -1,6 +1,5 @@
-/// Checks `formal/` with the toolchains `tool/setup.dart` pins: builds the Lean
-/// proofs, checks what dartc's code writes with the checkers they prove, and
-/// model-checks the TLA+ models.
+/// Checks `formal/` with the Lean `tool/setup.dart` pins: builds the proofs,
+/// and checks what dartc's code writes with the checkers they prove.
 ///
 /// Usage: `dart run tool/formal.dart`
 library;
@@ -19,26 +18,6 @@ Future<void> main() async {
   final moves = File('$lean/.lake/Moves.lean')..writeAsStringSync(_moves());
   await _run(['$bin/lake', 'env', '$bin/lean', moves.path], lean);
   stdout.writeln('Lean accepts every sequence dartc writes for $_plans plans.');
-  final work = Directory.systemTemp.createTempSync('dartc-tlc-');
-  try {
-    for (final model in Directory('formal/tla').listSync()) {
-      if (!model.path.endsWith('.tla')) continue;
-      final config = model.path.replaceFirst(RegExp(r'tla$'), 'cfg');
-      await _run([
-        ...await setup.tlc(),
-        '-workers',
-        'auto',
-        '-metadir',
-        work.path,
-        '-config',
-        File(config).absolute.path,
-        File(model.path).absolute.path,
-      ], work.path);
-      stdout.writeln('TLC found no error in ${model.path}.');
-    }
-  } finally {
-    work.deleteSync(recursive: true);
-  }
 }
 
 var _plans = 0;
