@@ -16,6 +16,12 @@ At the parent commit, build the issue's program, `bench/programs` and the applic
 
 Record what `tool/build.dart` reports: how long dartc takes to build itself, and how many bytes it writes. If a program is refused, record the diagnostic instead.
 
+### References
+
+Every pull request that changes what `pub/` emits is held to the same bar: the code it adds is as small as hand-written AArch64 or the same program in C, and about as fast as the C program or faster. That holds for the runtime services it links as well as for the program's own functions.
+
+For the issue's program, write the equivalent C, giving it the same allocation strategy, and build it with `clang -O2`. Where clang's code is not the best, write the AArch64 by hand. Record their text bytes and run time beside dartc's. They show what dartc must emit, and step 3 starts from them. Keep them out of the repository: write them in a scratch directory, and put only their numbers and their source in the measurement notes.
+
 ## 2. Hot functions
 
 Build again with `--symbols`, profile on inputs that represent the workload, and keep the few functions that take most of the time. Read each one's instructions next to its LIR, looking for:
@@ -72,10 +78,11 @@ Build the same programs at the candidate commit. Time them on inputs that were n
 - Run the baseline against itself the same way, as a control.
 - A gain counts only if it exceeds the control's apparent gain by twice the run-to-run spread. Anything less is inconclusive.
 
-Speed work may not grow program bytes. For each program, report:
+Speed work may not grow program bytes. A pull request is not finished while dartc's code is larger than the references or slower than the C program for a reason that a rule could remove. For each program, report:
 
 - the file and text bytes;
 - the time with its spread, and peak RSS;
-- the cases that got slower.
+- the cases that got slower;
+- the references' bytes and time beside dartc's.
 
 Also report what `tool/build.dart` tells before and after, keeping compiler cost apart from program cost. A pull request that claims speed or size carries the `dartc-benchmark` block AGENTS.md describes.
