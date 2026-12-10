@@ -25,7 +25,7 @@ final class _Builder(
   final _locals = <Element, ValueId>{};
   final _kinds = <Element, _Kind>{};
   late final _Instances _receiverKind;
-  late final List<_Kind> _types;
+  var _types = const <_Kind>[];
   late final ValueId _this;
   final _blocks = <_Block>[];
   late _Block _current;

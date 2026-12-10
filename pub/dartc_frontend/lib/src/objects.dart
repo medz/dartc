@@ -333,7 +333,8 @@ extension on _Builder {
       return (_receiverKind, _this);
     }
     final kind = _kind(node);
-    if (kind is! _Instances) throw const _OutsideSlice();
+    // A null receiver reached through dynamic needs noSuchMethod.
+    if (kind is! _Instances || kind.nullable) throw const _OutsideSlice();
     return (kind, _expression(node));
   }
 

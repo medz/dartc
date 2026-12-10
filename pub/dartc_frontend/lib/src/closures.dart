@@ -299,11 +299,15 @@ extension on _Builder {
     );
   }
 
-  /// Keeps the receiver of one of several targets. The collector traces the
-  /// receiver through it, so it lives on the heap.
+  /// Keeps the context of one of several targets. A receiver is traced
+  /// through it, so it then lives on the heap; a captured activation stays
+  /// in the frame.
   ValueId _pack(_Target target, ValueId context) {
-    sources.layouts[target.tag] = const [0];
-    final object = _define(NewInstance(target.tag, 1, storage: .heap));
+    final receiver = target.receiver != null;
+    if (receiver) sources.layouts[target.tag] = const [0];
+    final object = _define(
+      NewInstance(target.tag, 1, storage: receiver ? .heap : .frame),
+    );
     _define(WriteField(object, 0, context));
     return object;
   }
