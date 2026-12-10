@@ -35,7 +35,8 @@ final class SubProductI64(
   final ValueId right,
 ) extends WordOp;
 
-final class IsZeroI64(final ValueId value) extends WordOp;
+/// One where [left] equals [right], and otherwise zero.
+final class EqualI64(final ValueId left, final ValueId right) extends WordOp;
 
 /// The address of [bytes] bytes in this invocation's frame.
 final class StackSpace(final int bytes) extends WordOp;
@@ -107,9 +108,9 @@ List<ValueId> operandsOf(WordOp operation) => switch (operation) {
   SignedI64ToF64(:final value) ||
   SqrtF64(:final value) ||
   ZeroExtendI32(:final value) ||
-  SignExtendI32(:final value) ||
-  IsZeroI64(:final value) => [value],
+  SignExtendI32(:final value) => [value],
   AddI64(:final left, :final right) ||
+  EqualI64(:final left, :final right) ||
   SubI64(:final left, :final right) ||
   MulI64(:final left, :final right) ||
   UnsignedDivideI64(:final left, :final right) ||

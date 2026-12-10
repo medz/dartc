@@ -8,6 +8,8 @@ import 'allocation.dart';
 import 'encoding.dart';
 import 'moves.dart';
 
+part 'pairs.dart';
+
 /// Scratch registers, which hold a value only within one operation or move.
 const _left = left, _right = right, _doubleScratch = d0 + 31;
 
@@ -49,8 +51,15 @@ final class FunctionEmitter(
       _lastAdd = null;
       _labels[block.id.index] = _words.length;
       if (i == 0) _enter();
-      for (final (id, operation) in block.definitions) {
-        _operation(id, operation);
+      final definitions = block.definitions;
+      for (var d = 0; d < definitions.length; d++) {
+        final (id, operation) = definitions[d];
+        if (d + 1 < definitions.length &&
+            _paired(definitions[d], definitions[d + 1])) {
+          d++;
+        } else {
+          _operation(id, operation);
+        }
       }
       _transfer(block.end, blocks.elementAtOrNull(i + 1)?.id);
     }
@@ -75,8 +84,72 @@ final class FunctionEmitter(
     );
   }
 
+  /// The saved registers by their word in the frame, two of one kind at a
+  /// time.
+  late final _savedGroups = () {
+    final saved = _allocation.saved, groups = <(int, int, int?)>[];
+    for (var i = 0; i < saved.length; i++) {
+      final paired =
+          i + 1 < saved.length && (saved[i] < d0) == (saved[i + 1] < d0);
+      groups.add((i, saved[i], paired ? saved[++i] : null));
+    }
+    return groups;
+  }();
+
+  /// A frame whose record a pair store reaches from sp. Its first saved
+  /// registers move sp as they are stored where the access reaches.
+  late final _smallFrame = _extra > 0 && _extra <= 504;
+  late final _folded = switch (_savedGroups.firstOrNull) {
+    (_, _, null) => _extra + 16 <= 256,
+    (_, _, _) => _extra + 16 <= 512,
+    null => false,
+  };
+
+  /// Stores or loads [group]; where [moving], sp moves by [bytes] before a
+  /// store or after a load.
+  int _access(
+    (int, int, int?) group, {
+    required bool load,
+    bool moving = false,
+    int bytes = 0,
+  }) {
+    final (word, first, second) = group;
+    if (second != null) {
+      final Writeback writeback = !moving
+          ? .none
+          : load
+          ? .after
+          : .before;
+      final index = moving ? bytes ~/ 8 : word;
+      return pair(first, second, sp, index, load: load, writeback: writeback);
+    }
+    if (!moving) return (load ? loadWord : store)(first, sp, word);
+    return indexed(first, sp, bytes, load: load, before: !load);
+  }
+
+  /// A small frame takes its space as it saves the first registers, then
+  /// stores the frame record above them; a larger one touches its pages in
+  /// order so that it meets the guard page.
   void _enter() {
-    if (_framed) {
+    if (_smallFrame) {
+      final frameBytes = _extra + 16;
+      _words.add(
+        _folded
+            ? _access(
+                _savedGroups.first,
+                load: false,
+                moving: true,
+                bytes: -frameBytes,
+              )
+            : subImmediate(sp, sp, frameBytes),
+      );
+      _words
+        ..add(pair(frame, link, sp, _extra ~/ 8, load: false))
+        ..add(addImmediate(frame, sp, _extra));
+      for (final group in _savedGroups.skip(_folded ? 1 : 0)) {
+        _words.add(_access(group, load: false));
+      }
+    } else if (_framed) {
       _words
         ..add(pushFrame)
         ..add(addImmediate(frame, sp, 0));
@@ -104,9 +177,24 @@ final class FunctionEmitter(
   }
 
   void _restoreFrame() {
-    if (_framed) {
+    if (_smallFrame) {
+      _words.add(pair(frame, link, sp, _extra ~/ 8, load: true));
+      for (final group in _savedGroups.skip(_folded ? 1 : 0)) {
+        _words.add(_access(group, load: true));
+      }
+      _words.add(
+        _folded
+            ? _access(
+                _savedGroups.first,
+                load: true,
+                moving: true,
+                bytes: _extra + 16,
+              )
+            : addImmediate(sp, sp, _extra + 16),
+      );
+    } else if (_framed) {
       for (final (i, register) in _allocation.saved.indexed) {
-        _words.add(load(register, sp, i));
+        _words.add(loadWord(register, sp, i));
       }
       _words
         ..add(addImmediate(sp, frame, 0))
@@ -143,7 +231,7 @@ final class FunctionEmitter(
       if ((at.register < d0) == (scratch < d0)) return at.register;
       _words.add(move(scratch, at.register));
     } else {
-      _words.add(load(scratch, sp, _slot(at)));
+      _words.add(loadWord(scratch, sp, _slot(at)));
     }
     return scratch;
   }
@@ -209,9 +297,9 @@ final class FunctionEmitter(
         }
         _lastAdd = (id, _words.length - 1);
         _write(id, d);
-      case final SignedLessI64 comparison:
+      case SignedLessI64() || EqualI64():
         final d = _target(id);
-        _words.add(setIf(d, _compare(comparison)));
+        _words.add(setIf(d, _compare(operation)));
         _write(id, d);
       case SelectI64(:final condition, :final ifTrue, :final ifFalse):
         final holds = _condition(condition);
@@ -245,7 +333,7 @@ final class FunctionEmitter(
     switch (op) {
       case StoreWord(:final address, :final value, :final width, :final offset):
         final (base, scaled) = _memory(address, offset, width);
-        _words.add(storeSized(_read(value, _right), base, width.bytes, scaled));
+        _words.add(storeSized(_stored(value), base, width.bytes, scaled));
         return;
       case CallAddress(:final address, :final arguments):
         // x8 holds the target through parallel argument moves.
@@ -285,9 +373,16 @@ final class FunctionEmitter(
       case FrameAddress():
         _words.add(addImmediate(d, frame, 0));
       case SubI64(:final left, :final right):
-        _words.add(subRegisters(d, _read(left, _left), _read(right, _right)));
+        _words.add(switch (_small(right)) {
+          final bits? => subImmediate(d, _read(left, _left), bits),
+          null => subRegisters(d, _read(left, _left), _read(right, _right)),
+        });
       case MulI64(:final left, :final right):
-        _words.add(multiply(d, _read(left, _left), _read(right, _right)));
+        _words.add(switch ((_power(left), _power(right))) {
+          (_, final shift?) => shiftLeft(d, _read(left, _left), shift),
+          (final shift?, _) => shiftLeft(d, _read(right, _left), shift),
+          _ => multiply(d, _read(left, _left), _read(right, _right)),
+        });
       case UnsignedDivideI64(:final left, :final right):
         _words.add(divideUnsigned(d, _read(left, _left), _read(right, _right)));
       case SubProductI64(:final from, :final left, :final right):
@@ -299,10 +394,6 @@ final class FunctionEmitter(
             _read(from, 8),
           ),
         );
-      case IsZeroI64(:final value):
-        _words
-          ..add(compareImmediate(_read(value, _left), 0))
-          ..add(setIf(d, .eq));
       default:
         throw StateError('Unexpected native operation $op');
     }
@@ -321,9 +412,36 @@ final class FunctionEmitter(
     return (8, 0);
   }
 
+  /// The exponent of a constant that is a power of two.
+  int? _power(ValueId value) => switch (_allocation.constants[value]) {
+    final bits? when bits > 0 && bits & (bits - 1) == 0 => bits.bitLength - 1,
+    _ => null,
+  };
+
   /// Compares the operands of [comparison] and gives the condition that holds
-  /// where the left one is less.
-  Condition _compare(SignedLessI64 comparison) {
+  /// where it is true.
+  Condition _compare(WordOp comparison) => switch (comparison) {
+    SignedLessI64() => _compareLess(comparison),
+    EqualI64(:final left, :final right) => _compareEqual(left, right),
+    _ => throw StateError('Unexpected comparison $comparison'),
+  };
+
+  Condition _compareEqual(ValueId left, ValueId right) {
+    final (value, constant) = _allocation.constants.containsKey(right)
+        ? (left, _allocation.constants[right])
+        : (right, _allocation.constants[left]);
+    switch (constant) {
+      case final bits? when bits >= 0 && bits < 4096:
+        _words.add(compareImmediate(_read(value, _left), bits));
+      case final bits? when bits < 0 && bits > -4096:
+        _words.add(compareNegated(_read(value, _left), -bits));
+      default:
+        _words.add(compareRegisters(_read(left, _left), _read(right, _right)));
+    }
+    return .eq;
+  }
+
+  Condition _compareLess(SignedLessI64 comparison) {
     final SignedLessI64(:left, :right) = comparison;
     if (_small(right) case final bits?) {
       if (_lastAdd case (final value, final word)
@@ -359,12 +477,14 @@ final class FunctionEmitter(
     to: to,
   );
 
+  /// The moves an edge needs: a value already where its parameter lives
+  /// needs none, which lets the branch fall through to that block.
   List<Move> _edgeMoves(Edge edge) {
     final parameters = _parameters[edge.block]!;
     return [
       for (final (i, argument) in edge.arguments.indexed)
         if (_allocation.locations[parameters[i]] case final to?)
-          _moveOf(argument, to),
+          if (_moveOf(argument, to) case final move when move.from != to) move,
     ];
   }
 
@@ -385,14 +505,27 @@ final class FunctionEmitter(
     }
   }
 
+  /// What an equality with zero fused into a branch tests.
+  ValueId? _zeroTested(ValueId condition) {
+    final constants = _allocation.constants;
+    return switch (_allocation.comparisons[condition]) {
+      EqualI64(:final left, :final right) when constants[right] == 0 => left,
+      EqualI64(:final left, :final right) when constants[left] == 0 => right,
+      _ => null,
+    };
+  }
+
+  /// A comparison with zero branches on the register, as does a condition
+  /// that is not a comparison; any other comparison sets the flags.
   void _branch(ValueId condition, Edge yes, Edge no, BlockId? next) {
     final yesMoves = _edgeMoves(yes), noMoves = _edgeMoves(no);
-    final holds = _allocation.comparisons.containsKey(condition)
+    final zero = _zeroTested(condition);
+    final holds = zero == null && _allocation.comparisons.containsKey(condition)
         ? _condition(condition)
         : null;
-    final tested = holds == null ? _read(condition, _left) : 0;
+    final tested = holds == null ? _read(zero ?? condition, _left) : 0;
     int branchOn(bool expected, int distance) => holds == null
-        ? branchIfZero(tested, distance, ifNonzero: expected)
+        ? branchIfZero(tested, distance, ifNonzero: expected != (zero != null))
         : branchIf(expected ? holds : holds.inverse, distance);
     void jumpIf(bool expected, Object label) {
       if (far) {
@@ -434,7 +567,7 @@ final class FunctionEmitter(
         case (final from?, true) when from.isRegister:
           _words.add(move(to.register, from.register));
         case (final from?, true):
-          _words.add(load(to.register, sp, _slot(from)));
+          _words.add(loadWord(to.register, sp, _slot(from)));
         case (final from?, false):
           _words.add(store(from.register, sp, _slot(to)));
       }

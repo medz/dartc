@@ -79,6 +79,14 @@ int compareRegisters(int n, int m) => 0xeb000000 | m << 16 | n << 5 | zero;
 int compareImmediate(int n, int value) =>
     0xf1000000 | value << 10 | n << 5 | zero;
 
+/// `cmn`: compares [n] with the negation of an unsigned 12-bit [value].
+int compareNegated(int n, int value) =>
+    0xb1000000 | value << 10 | n << 5 | zero;
+
+/// `lsl` by [shift] bits (UBFM Xd, Xn, #(-shift mod 64), #(63 - shift)).
+int shiftLeft(int d, int n, int shift) =>
+    0xd3400000 | (-shift & 63) << 16 | (63 - shift) << 10 | n << 5 | d;
+
 int select(int d, int n, int m, Condition condition) =>
     0x9a800000 | m << 16 | condition.bits << 12 | n << 5 | d;
 
@@ -108,11 +116,51 @@ int moveKeep(int d, int value, int shift) =>
     0xf2800000 | shift ~/ 16 << 21 | value << 5 | d;
 
 /// Loads the word at [n] plus eight times [index].
-int load(int t, int n, int index) =>
+int loadWord(int t, int n, int index) =>
     (t < d0 ? 0xf9400000 : 0xfd400000) | index << 10 | n << 5 | (t & 31);
 
 int store(int t, int n, int index) =>
     (t < d0 ? 0xf9000000 : 0xfd000000) | index << 10 | n << 5 | (t & 31);
+
+/// How a pair or indexed access moves its base: not, before or after.
+enum Writeback(final int pairBits) {
+  none(2),
+  before(3),
+  after(1),
+}
+
+/// `stp` or `ldp` of two registers of one kind at [n] plus eight times
+/// [index].
+int pair(
+  int t1,
+  int t2,
+  int n,
+  int index, {
+  required bool load,
+  Writeback writeback = .none,
+}) =>
+    (t1 < d0 ? 0xa8000000 : 0x6c000000) |
+    writeback.pairBits << 23 |
+    (load ? 1 << 22 : 0) |
+    (index & 0x7f) << 15 |
+    (t2 & 31) << 10 |
+    n << 5 |
+    (t1 & 31);
+
+/// `str` or `ldr` of one register that moves [n] by [bytes] before or after.
+int indexed(
+  int t,
+  int n,
+  int bytes, {
+  required bool load,
+  required bool before,
+}) =>
+    (t < d0 ? 0xf8000000 : 0xfc000000) |
+    (load ? 1 << 22 : 0) |
+    (bytes & 0x1ff) << 12 |
+    (before ? 0xc00 : 0x400) |
+    n << 5 |
+    (t & 31);
 
 /// `stp x29, x30, [sp, #-16]!`
 const pushFrame = 0xa9bf7bfd;

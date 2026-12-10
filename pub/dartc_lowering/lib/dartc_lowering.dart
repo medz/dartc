@@ -41,17 +41,28 @@ final class _Lowering(
   final _records = <ValueId, List<ValueId>>{};
   late final _borrowed = function.borrowedArguments.toSet();
   late List<(ValueId, WordOp)> _definitions;
-  ValueId? _bindingBase;
+  ValueId? _bindingBase, _heapBase;
 
   /// The object allocated since the last call that can collect. It is still
   /// young, so storing into it never needs the collector to remember it.
   ValueId? _fresh;
 
-  LirFunction build() => LirFunction(
-    function.declaration,
-    function.blocks.map(_block),
-    signature: function.signature,
-  );
+  /// A MIR block lowers to blocks in order, which an allocation splits; the
+  /// calls that collect when the young generation is full come last.
+  final _blocks = <BasicBlock<WordOp>>[], _cold = <BasicBlock<WordOp>>[];
+  late BlockId _segment;
+  late List<ValueId> _segmentParameters;
+  late var _nextBlock =
+      function.blocks.map((b) => b.id.index).reduce((a, b) => a > b ? a : b) +
+      1;
+
+  LirFunction build() {
+    function.blocks.forEach(_block);
+    return LirFunction(function.declaration, [
+      ..._blocks,
+      ..._cold,
+    ], signature: function.signature);
+  }
 
   ValueId _add(WordOp op) {
     final id = ValueId(_next++);
@@ -61,19 +72,24 @@ final class _Lowering(
 
   ValueId _bindingAddress() => _bindingBase ??= _add(DataAddress(bindingData));
 
-  BasicBlock<WordOp> _block(BasicBlock<MirOp> block) {
+  void _block(BasicBlock<MirOp> block) {
+    final result = _result;
+    _segment = block.id;
+    _segmentParameters = result != null && block.id == function.blocks.first.id
+        ? [...block.parameters, result]
+        : block.parameters;
     _definitions = [];
     _bindingBase = null;
+    _heapBase = null;
     _fresh = null;
     for (final (id, op) in block.definitions) {
       final word = _operation(id, op);
       if (word != null) _definitions.add((id, word));
       if (word case CallDirect(collects: true) || CallAddress(collects: true)) {
-        _fresh = op is NewInstance ? id : null;
+        _fresh = null;
       }
     }
     var end = _lowerTransfer(block.end, _add);
-    final result = _result;
     if (result != null && end is Return) {
       final source = end.value, fields = _records[source];
       _writeFields(
@@ -83,10 +99,52 @@ final class _Lowering(
       );
       end = Return(result);
     }
-    final parameters = result != null && block.id == function.blocks.first.id
-        ? [...block.parameters, result]
-        : block.parameters;
-    return BasicBlock(block.id, parameters, _definitions, end);
+    _blocks.add(BasicBlock(_segment, _segmentParameters, _definitions, end));
+  }
+
+  /// Ends the current block with [end] and starts [next].
+  void _split(Transfer end, BlockId next, List<ValueId> parameters) {
+    _blocks.add(BasicBlock(_segment, _segmentParameters, _definitions, end));
+    _segment = next;
+    _segmentParameters = parameters;
+    _definitions = [];
+  }
+
+  /// Takes the object at the young generation's cursor while it stays below
+  /// the limit, and otherwise calls the allocator, which collects. The
+  /// object is the parameter of the block where both paths meet.
+  Null _allocate(ValueId id, int tag, int fields) {
+    final bytes = 8 * objectWords(fields);
+    final heap = _heapBase ??= _add(DataAddress(heapState));
+    final cursor = _add(LoadWord(heap, .word, youngCursor));
+    final after = _add(AddI64(cursor, _add(ConstI64(bytes))));
+    final limit = _add(LoadWord(heap, .word, youngLimit));
+    final full = _add(SignedLessI64(limit, after));
+    final fast = BlockId(_nextBlock++), slow = BlockId(_nextBlock++);
+    final join = BlockId(_nextBlock++);
+    _split(Branch(full, Edge(slow), Edge(fast)), fast, const []);
+    _add(StoreWord(heap, after, .word, youngCursor));
+    _add(StoreWord(cursor, _add(ConstI64(tag)), .word));
+    _split(Jump(Edge(join, [cursor])), join, [id]);
+    final [tagged, sized, made] = [
+      for (var i = 0; i < 3; i++) ValueId(_next++),
+    ];
+    _cold.add(
+      BasicBlock(slow, const [], [
+        (tagged, ConstI64(tag)),
+        (sized, ConstI64(bytes)),
+        (
+          made,
+          CallDirect(
+            allocateObject,
+            [tagged, sized],
+            signature: const CallSignature(returnsReference: true),
+            collects: true,
+          ),
+        ),
+      ], Jump(Edge(join, [made]))),
+    );
+    _fresh = id;
   }
 
   void _writeFields(ValueId area, int width, ValueId Function(int) field) {
@@ -139,7 +197,7 @@ final class _Lowering(
       value,
       _add(StackSpace(decimalBufferBytes)),
     ]),
-    IsNull(:final value) => IsZeroI64(value),
+    IsNull(:final value) => EqualI64(value, _add(ConstI64(0))),
     FunctionReference(:final target) => DataAddress(symbol!(target)),
     Invoke(:final function, :final arguments) => CallAddress(
       function,
@@ -150,9 +208,7 @@ final class _Lowering(
     IntAdd(:final left, :final right) => AddI64(left, right),
     IntSubtract(:final left, :final right) => SubI64(left, right),
     IntMultiply(:final left, :final right) => MulI64(left, right),
-    WordEquals(:final left, :final right) => IsZeroI64(
-      _add(SubI64(left, right)),
-    ),
+    WordEquals(:final left, :final right) => EqualI64(left, right),
     ReadBinding(:final word) => LoadWord(
       _bindingAddress(),
       .word,
@@ -200,14 +256,7 @@ final class _Lowering(
     int fields,
     InstanceStorage storage,
   ) {
-    if (storage == .heap) {
-      return CallDirect(
-        allocateObject,
-        [_add(ConstI64(tag!)), _add(ConstI64(objectWords(fields)))],
-        signature: const CallSignature(returnsReference: true),
-        collects: true,
-      );
-    }
+    if (storage == .heap) return _allocate(id, tag!, fields);
     _definitions.add((id, StackSpace(8 * (fields + 1))));
     if (needsClassTags && tag != null) {
       _add(StoreWord(id, _add(ConstI64(tag)), .word));

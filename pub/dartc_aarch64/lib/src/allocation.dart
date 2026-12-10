@@ -54,7 +54,7 @@ int resultRegister(CallSignature signature) => signature.returnsDouble ? d0 : 0;
 /// there, so neither has a place.
 final class Allocation(final LirFunction function) {
   final constants = <ValueId, int>{};
-  final comparisons = <ValueId, SignedLessI64>{};
+  final comparisons = <ValueId, WordOp>{};
   final locations = <ValueId, Location>{};
   late final doubles = {
     for (final i in function.signature.doubles) function.parameters[i],
@@ -171,7 +171,9 @@ final class Allocation(final LirFunction function) {
   /// The values that using [value] reads from places.
   Iterable<ValueId> _read(ValueId value) {
     if (constants.containsKey(value)) return const [];
-    if (comparisons[value] case SignedLessI64(:final left, :final right)) {
+    if (comparisons[value]
+        case SignedLessI64(:final left, :final right) ||
+            EqualI64(:final left, :final right)) {
       return [..._read(left), ..._read(right)];
     }
     return [value];
@@ -209,7 +211,8 @@ final class Allocation(final LirFunction function) {
     for (final block in function.blocks) {
       for (final (i, (id, operation)) in block.definitions.indexed) {
         if (operation case ConstI64(:final bits)) constants[id] = bits;
-        if (operation is SignedLessI64 && uses(id) == 1) {
+        if (operation is SignedLessI64 || operation is EqualI64) {
+          if (uses(id) != 1) continue;
           final next = block.definitions.elementAtOrNull(i + 1)?.$2;
           final isLast = i == block.definitions.length - 1;
           if (next case SelectI64(:final condition) when condition == id) {

@@ -44,7 +44,7 @@ extension on _Collector {
     final bumped = size.add(LoadWord(record, .word, _cursor));
     final [previous, current, list] = blocks.parameters;
     blocks.end = Branch(current, block.edge(), sized.edge([list]));
-    final isNewest = block.add(IsZeroI64(block.add(SubI64(current, newest))));
+    final isNewest = block.add(EqualI64(current, newest));
     final end = block.add(
       SelectI64(isNewest, bumped, block.add(LoadWord(current, .word, 8))),
     );

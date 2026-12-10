@@ -1,13 +1,13 @@
 part of '../dartc_runtime.dart';
 
-/// Allocates an object from its class tag and size in words.
+/// Allocates an object from its class tag and size in bytes once the young
+/// generation is full.
 const allocateObject = (library: 'dartc:runtime', name: 'allocate');
 const collectGarbage = (library: 'dartc:runtime', name: 'collect');
 
 /// Called after a reference is stored into an object that may be old.
 const rememberStore = (library: 'dartc:runtime', name: 'remember');
 
-const _allocateSlowly = (library: 'dartc:runtime', name: 'allocateSlowly');
 const _promoteObject = (library: 'dartc:runtime', name: 'promote');
 const _growList = (library: 'dartc:runtime', name: 'grow');
 
@@ -26,13 +26,18 @@ const heapSafepoints = 'dartc.safepoints';
 /// The largest object, in words, that a block holds.
 const maxObjectWords = 64;
 
-const _young = 8, _bump = 16, _end = 24, _promoted = 32;
+const _young = 8, _bump = 16, _end = 24, _allocationLimit = 32;
+const _promoted = 40;
+
+/// Where the young generation's cursor and the limit it allocates below are
+/// kept in [heapState].
+const youngCursor = _bump, youngLimit = _allocationLimit;
 
 /// Lists of objects: base, top and end words.
-const _remembered = 40;
-const _work = 64, _workTop = 72;
-const _blocks = 88, _threshold = 96, _marking = 104;
-const _classes = 112, _classBytes = 32;
+const _remembered = 48;
+const _work = 72, _workTop = 80;
+const _blocks = 96, _threshold = 104, _marking = 112;
+const _classes = 120, _classBytes = 32;
 const heapStateBytes = _classes + _classBytes * (maxObjectWords + 1);
 
 /// Old blocks are mapped together and hold objects of one size after a
@@ -78,7 +83,6 @@ List<LirFunction> heapServices(
   required bool remembers,
 }) => [
   _allocate(everyAllocation: everyAllocation),
-  _allocateAfterCollecting(),
   if (remembers) _remember(),
   _grow(pages),
   promote(pages),
@@ -96,59 +100,27 @@ void recordStackBase(WordBlock block) => block.add(
 
 const _returnsReference = CallSignature(returnsReference: true);
 
-/// Bumps the young generation's cursor. Its fields are already zero: mapped
-/// pages are, and each young collection clears what it used. When the young
-/// generation is full, a second function collects, so this one needs no
-/// frame.
+/// Collects, then takes the object from the emptied young generation, which
+/// holds any object. Code allocates inline from [youngCursor] while it stays
+/// below [youngLimit], and calls this when it would not. The young
+/// generation's fields are already zero: mapped pages are, and each young
+/// collection clears what it used. With [everyAllocation] the limit stays at
+/// the cursor, so every allocation collects.
 LirFunction _allocate({required bool everyAllocation}) {
   final f = WordBuilder(allocateObject);
-  final start = f.block(2), slowly = f.block();
-  final [tag, words] = start.parameters;
-  final called = slowly.add(
-    CallDirect(_allocateSlowly, [tag, words], signature: _returnsReference),
-  );
-  slowly.end = Return(called);
-  if (everyAllocation) {
-    start.end = Jump(slowly.edge());
-  } else {
-    _bumpYoung(f, start, tag, words, slowly);
-  }
-  return f.finish(signature: _returnsReference);
-}
-
-/// After a collection the young generation is empty and holds any object.
-LirFunction _allocateAfterCollecting() {
-  final f = WordBuilder(_allocateSlowly);
-  final start = f.block(2), collect = f.block(), bump = f.block();
-  final [tag, words] = start.parameters;
-  start.end = Jump(collect.edge());
-  collect.add(CallDirect(collectGarbage, []));
-  collect.end = Jump(bump.edge());
-  _bumpYoung(f, bump, tag, words, collect);
-  return f.finish(signature: _returnsReference);
-}
-
-void _bumpYoung(
-  WordBuilder f,
-  WordBlock start,
-  ValueId tag,
-  ValueId words,
-  WordBlock full,
-) {
-  final fits = f.block();
+  final start = f.block(2);
+  final [tag, bytes] = start.parameters;
+  start.add(CallDirect(collectGarbage, []));
   final heap = start.add(DataAddress(heapState));
   final cursor = start.add(LoadWord(heap, .word, _bump));
-  final bytes = start.add(MulI64(words, start.number(8)));
   final after = start.add(AddI64(cursor, bytes));
-  final end = start.add(LoadWord(heap, .word, _end));
-  start.end = Branch(
-    start.add(SignedLessI64(end, after)),
-    full.edge(),
-    fits.edge(),
-  );
-  fits.add(StoreWord(heap, after, .word, _bump));
-  fits.add(StoreWord(cursor, tag, .word));
-  fits.end = Return(cursor);
+  start.add(StoreWord(heap, after, .word, _bump));
+  if (everyAllocation) {
+    start.add(StoreWord(heap, after, .word, _allocationLimit));
+  }
+  start.add(StoreWord(cursor, tag, .word));
+  start.end = Return(cursor);
+  return f.finish(signature: _returnsReference);
 }
 
 /// Adds an old object that now names a young one to the remembered list,
@@ -242,7 +214,7 @@ LirFunction _grow(PageServices pages) {
   );
   final mapped = _mapPages(grow, pages, bytes);
   grow.end = Branch(
-    grow.add(IsZeroI64(grow.offset(mapped, 1))),
+    grow.add(EqualI64(mapped, grow.number(-1))),
     failed.edge(),
     copy.edge([grow.number(0)]),
   );

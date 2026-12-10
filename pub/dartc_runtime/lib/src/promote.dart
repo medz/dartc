@@ -95,7 +95,7 @@ final class _Promotion(final PageServices pages) {
     final retire = f.block(), fresh = f.block();
     final block = _mapPages(grow, pages, grow.number(_blockBytes));
     grow.end = Branch(
-      grow.add(IsZeroI64(grow.offset(block, 1))),
+      grow.add(EqualI64(block, grow.number(-1))),
       failed.edge(),
       link.edge(),
     );

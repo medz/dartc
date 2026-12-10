@@ -40,7 +40,7 @@ final class _Collector(
 
     final block = _mapPages(first, pages, first.number(_blockBytes));
     first.end = Branch(
-      first.add(IsZeroI64(first.offset(block, 1))),
+      first.add(EqualI64(block, first.number(-1))),
       failed.edge(),
       mapped.edge(),
     );
@@ -87,7 +87,9 @@ final class _Collector(
   void _setYoung(WordBlock block, ValueId start, ValueId bytes) {
     block.add(StoreWord(heap, start, .word, _young));
     block.add(StoreWord(heap, start, .word, _bump));
-    block.add(StoreWord(heap, block.add(AddI64(start, bytes)), .word, _end));
+    final end = block.add(AddI64(start, bytes));
+    block.add(StoreWord(heap, end, .word, _end));
+    block.add(StoreWord(heap, end, .word, _allocationLimit));
   }
 
   /// Follows the frame records from this frame to the stack base and visits
@@ -283,7 +285,7 @@ final class _Collector(
     remap.add(CallDirect(pages.unmap, [young, capacity]));
     final block = _mapPages(remap, pages, bytes);
     remap.end = Branch(
-      remap.add(IsZeroI64(remap.offset(block, 1))),
+      remap.add(EqualI64(block, remap.number(-1))),
       failed.edge(),
       mapped.edge(),
     );
