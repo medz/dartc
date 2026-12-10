@@ -2,7 +2,7 @@
 // nullable fields, objects returned through overridden methods, and an
 // object without references that escapes by being returned.
 
-abstract class Shape {
+abstract class Shape() {
   int area();
   Shape grow(int by);
 }
