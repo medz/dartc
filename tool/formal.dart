@@ -7,6 +7,7 @@ library;
 import 'dart:io';
 import 'dart:math';
 
+import 'package:dartc_aarch64/arithmetic.dart';
 import 'package:dartc_aarch64/moves.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
@@ -28,6 +29,60 @@ Future<void> main() async {
     'Lean accepts what dartc places for $_programs programs, '
     'which keep $_frames instances in their frames.',
   );
+  final arithmetic = File('$lean/.lake/Arithmetic.lean')
+    ..writeAsStringSync(_arithmetic());
+  await _run(['$bin/lake', 'env', '$bin/lean', arithmetic.path], lean);
+  stdout.writeln(
+    'Lean accepts the instructions dartc writes for $_constants constants.',
+  );
+}
+
+var _constants = 0;
+
+/// A Lean file in which the proved checkers must accept the instruction that
+/// adds each constant an immediate encodes, and the shifts that multiply and
+/// divide by each power of two: the edges of each encoding, and constants
+/// that a fixed seed chooses.
+String _arithmetic() {
+  final lines = ['import dartc.aarch64.arithmetic', 'open arithmetic'];
+  final random = Random(3);
+  final constants = {
+    for (final edge in [
+      0,
+      1,
+      4095,
+      4096,
+      4097,
+      0xfff000,
+      0xfff001,
+      1 << 24,
+    ]) ...[edge, -edge],
+    -1 << 63,
+    (1 << 63) - 1,
+    for (var k = 0; k < 63; k++) ...[1 << k, -1 << k],
+    for (var i = 0; i < 300; i++)
+      switch (i % 3) {
+        0 => random.nextInt(1 << 32) - (1 << 31),
+        1 => (random.nextInt(4096) << 12) * (random.nextBool() ? 1 : -1),
+        _ => random.nextInt(4096) * (random.nextBool() ? 1 : -1),
+      },
+  };
+  for (final constant in constants) {
+    _constants++;
+    final d = random.nextInt(31), n = random.nextInt(31);
+    final bits = '${BigInt.from(constant).toUnsigned(64)}';
+    void check(String checker, int word) => lines.add(
+      'example : $checker $word $d $n $bits = true := by decide +kernel',
+    );
+    if (addImmediateOf(constant) case final immediate?) {
+      check('adds', addConstant(d, n, immediate));
+    }
+    if (exponentOf(constant) case final k?) {
+      check('multiplies', shiftLeft(d, n, k));
+      check('divides', shiftRight(d, n, k));
+    }
+  }
+  return '${lines.join('\n')}\n';
 }
 
 var _plans = 0;

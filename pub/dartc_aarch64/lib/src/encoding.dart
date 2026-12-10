@@ -74,6 +74,32 @@ int addImmediate(int d, int n, int value, {bool shifted = false}) =>
 int subImmediate(int d, int n, int value, {bool shifted = false}) =>
     0xd1000000 | (shifted ? 1 << 22 : 0) | value << 10 | n << 5 | d;
 
+/// The operand of an `add` or `sub` that adds a constant.
+typedef AddImmediate = ({int bits, bool shifted, bool negative});
+
+/// How an `add` or `sub` adds [constant]: 12 bits of its magnitude, which
+/// may be shifted by 12, or null when no immediate encodes it.
+AddImmediate? addImmediateOf(int constant) {
+  final magnitude = constant.abs(), shifted = magnitude >= 4096;
+  final bits = shifted ? magnitude >> 12 : magnitude;
+  // The smallest integer has no magnitude in 64 bits.
+  if (magnitude < 0 || bits >= 4096 || shifted && magnitude % 4096 != 0) {
+    return null;
+  }
+  return (bits: bits, shifted: shifted, negative: constant < 0);
+}
+
+/// [n] plus the constant that [immediate] encodes.
+int addConstant(int d, int n, AddImmediate immediate) => immediate.negative
+    ? subImmediate(d, n, immediate.bits, shifted: immediate.shifted)
+    : addImmediate(d, n, immediate.bits, shifted: immediate.shifted);
+
+/// The exponent of a constant that is a power of two, which `lsl` multiplies
+/// by and `lsr` divides by without a sign.
+int? exponentOf(int constant) => constant > 0 && constant & (constant - 1) == 0
+    ? constant.bitLength - 1
+    : null;
+
 int compareRegisters(int n, int m) => 0xeb000000 | m << 16 | n << 5 | zero;
 
 int compareImmediate(int n, int value) =>
@@ -86,6 +112,10 @@ int compareNegated(int n, int value) =>
 /// `lsl` by [shift] bits (UBFM Xd, Xn, #(-shift mod 64), #(63 - shift)).
 int shiftLeft(int d, int n, int shift) =>
     0xd3400000 | (-shift & 63) << 16 | (63 - shift) << 10 | n << 5 | d;
+
+/// `lsr`: [n] shifted right by [shift] bits, filling with zeroes.
+int shiftRight(int d, int n, int shift) =>
+    0xd340fc00 | shift << 16 | n << 5 | d;
 
 int select(int d, int n, int m, Condition condition) =>
     0x9a800000 | m << 16 | condition.bits << 12 | n << 5 | d;

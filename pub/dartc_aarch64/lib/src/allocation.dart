@@ -157,7 +157,7 @@ final class Allocation(final LirFunction function) {
     final unfit = <ValueId>{};
     for (final block in function.blocks) {
       for (final (id, op) in block.definitions) {
-        if (op is DataAddress) pageBases.add(id);
+        if (op is DataAddress && !op.pageStart) pageBases.add(id);
         final base = switch (op) {
           LoadWord(:final address, :final width, :final offset)
               when fits(offset, width) =>
@@ -252,19 +252,20 @@ final class Allocation(final LirFunction function) {
         edge.arguments.forEach(use);
       }
     }
+    // A comparison used once, by a select or the branch of its block, is
+    // made where it is used, with its operands live until then.
     for (final block in function.blocks) {
-      for (final (i, (id, operation)) in block.definitions.indexed) {
+      final tested = {
+        for (final (_, operation) in block.definitions)
+          if (operation case SelectI64(:final condition)) condition,
+        if (block.end case Branch(:final condition)) condition,
+      };
+      for (final (id, operation) in block.definitions) {
         if (operation case ConstI64(:final bits)) constants[id] = bits;
-        if (operation is SignedLessI64 || operation is EqualI64) {
-          if (uses(id) != 1) continue;
-          final next = block.definitions.elementAtOrNull(i + 1)?.$2;
-          final isLast = i == block.definitions.length - 1;
-          if (next case SelectI64(:final condition) when condition == id) {
-            comparisons[id] = operation;
-          } else if (block.end case Branch(:final condition)
-              when isLast && condition == id) {
-            comparisons[id] = operation;
-          }
+        if ((operation is SignedLessI64 || operation is EqualI64) &&
+            uses(id) == 1 &&
+            tested.contains(id)) {
+          comparisons[id] = operation;
         }
       }
     }

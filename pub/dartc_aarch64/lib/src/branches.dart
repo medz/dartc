@@ -89,6 +89,20 @@ extension on FunctionEmitter {
 
   /// A comparison with zero branches on the register, as does a condition
   /// that is not a comparison; any other comparison sets the flags.
+  /// The block a branch to each empty block reaches instead, when that block
+  /// only jumps on without moving a value.
+  Map<Object, Object> get _passed => _passedCache ??= {
+    for (final block in function.blocks.skip(1))
+      if (_onward(block) != block.id) block.id.index: _onward(block).index,
+  };
+
+  BlockId _onward(BasicBlock<WordOp> block, [int depth = 0]) => switch (block) {
+    BasicBlock(definitions: [], end: Jump(:final edge))
+        when depth < function.blocks.length && _edgeMoves(edge).isEmpty =>
+      _onward(_blocks[edge.block]!, depth + 1),
+    _ => block.id,
+  };
+
   void _branch(ValueId condition, Edge yes, Edge no, BlockId? next) {
     final yesMoves = _edgeMoves(yes), noMoves = _edgeMoves(no);
     final zero = _zeroTested(condition);
@@ -108,8 +122,11 @@ extension on FunctionEmitter {
       }
     }
 
-    if (yesMoves.isEmpty && noMoves.isEmpty && yes.block == next) {
+    // Where only the taken edge moves values, its moves fall through.
+    if (noMoves.isEmpty && (yesMoves.isNotEmpty || yes.block == next)) {
       jumpIf(false, no.block.index);
+      _moveAll(yesMoves);
+      if (yes.block != next) _jump(yes.block.index);
       return;
     }
     final trampoline = yesMoves.isEmpty ? null : Object();
@@ -120,5 +137,72 @@ extension on FunctionEmitter {
     _labels[trampoline] = _words.length;
     _moveAll(yesMoves);
     if (yes.block != next) _jump(yes.block.index);
+  }
+
+  /// Compares the operands of [comparison], unless the flags already hold
+  /// the same comparison, and gives the condition that holds where it is
+  /// true.
+  Condition _compare(WordOp comparison) {
+    final compared = switch (comparison) {
+      SignedLessI64(:final left, :final right) => (true, left, right),
+      EqualI64(:final left, :final right) => (false, left, right),
+      _ => throw StateError('Unexpected comparison $comparison'),
+    };
+    if (_flags case (final held, final holds) when held == compared) {
+      return holds;
+    }
+    final holds = switch (comparison) {
+      SignedLessI64() => _compareLess(comparison),
+      EqualI64(:final left, :final right) => _compareEqual(left, right),
+      _ => throw StateError('Unexpected comparison $comparison'),
+    };
+    _flags = (compared, holds);
+    return holds;
+  }
+
+  Condition _compareEqual(ValueId left, ValueId right) {
+    final (value, constant) = _allocation.constants.containsKey(right)
+        ? (left, _allocation.constants[right])
+        : (right, _allocation.constants[left]);
+    switch (constant) {
+      case final bits? when bits >= 0 && bits < 4096:
+        _words.add(compareImmediate(_read(value, _left), bits));
+      case final bits? when bits < 0 && bits > -4096:
+        _words.add(compareNegated(_read(value, _left), -bits));
+      default:
+        _words.add(compareRegisters(_read(left, _left), _read(right, _right)));
+    }
+    return .eq;
+  }
+
+  Condition _compareLess(SignedLessI64 comparison) {
+    final SignedLessI64(:left, :right) = comparison;
+    if (_small(right) case final bits?) {
+      if (_lastAdd case (final value, final word)
+          when bits == 0 && value == left && word == _words.length - 1) {
+        _words[word] = settingAddFlags(_words[word]);
+        // N is the sign of the wrapped sum, including on signed overflow.
+        return .mi;
+      }
+      _words.add(compareImmediate(_read(left, _left), bits));
+      return .lt;
+    }
+    if (_small(left) case final bits?) {
+      _words.add(compareImmediate(_read(right, _left), bits));
+      return .gt;
+    }
+    _words.add(compareRegisters(_read(left, _left), _read(right, _right)));
+    return .lt;
+  }
+
+  /// Sets the flags from [value] and gives the condition that holds where it
+  /// is true.
+  Condition _condition(ValueId value) {
+    if (_allocation.comparisons[value] case final comparison?) {
+      return _compare(comparison);
+    }
+    _words.add(compareImmediate(_read(value, _left), 0));
+    _flags = null;
+    return .ne;
   }
 }

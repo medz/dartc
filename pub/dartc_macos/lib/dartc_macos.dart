@@ -98,9 +98,9 @@ Uint8List linkCommand(
       },
     },
     zeroFill: {
+      if (heap) heapState: heapStateBytes,
       if (hookWritable) consoleHookSlot: 8,
       if (bindingBytes != 0) bindingData: bindingBytes,
-      if (heap) heapState: heapStateBytes,
     },
   );
 }
@@ -144,7 +144,6 @@ List<LirFunction> _heapServices(
 
 const _pages = (
   map: (library: 'libSystem', name: 'mmap'),
-  unmap: (library: 'libSystem', name: 'munmap'),
   abort: (library: 'libSystem', name: 'abort'),
   anonymous: 0x1000, // MAP_ANON
 );

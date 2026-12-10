@@ -399,24 +399,27 @@ program without heap objects links no allocator, collector or tables.
 
 A heap object is a header word holding its class tag, followed by its fields.
 Objects have at most 63 fields. `dartc_runtime` supplies the heap services as
-LIR, and the heap has two generations. New objects come from the young
-generation, a region from `mmap` that the allocator fills by moving a cursor.
-Code bumps the cursor inline and calls the allocator only when the region is
-full; the allocator collects and then takes the object. Nothing clears the
-region: lowering writes zero to each field not yet written before anything
-can read the object or a collection can trace it. The young generation is
-reserved once, so it never moves; it grows by moving its end.
+LIR. The heap is one reservation from `mmap` that never moves, and no object
+moves within it. It is divided into lines of 128 bytes. Side tables hold a
+mark byte for every 16 bytes, where an object can start, and a byte for every
+line. Code allocates from a hole of free lines by bumping a cursor inline
+below the hole's limit, and calls the allocator only when the object does not
+fit; it takes the next hole and collects when none is left. Nothing clears a
+hole: lowering writes zero to each field not yet written before anything can
+read the object or a collection can trace it. The heap grows by moving its
+end, to what the last collection marked plus what it may allocate before the
+next.
 
-Young objects that are garbage once a stretch of calls ends are given back
-there, by moving the cursor back. The driver finds the functions that retain
-nothing they allocate: they store references only into objects they or their
-caller allocated, write no library variable, and call only such functions.
-Lowering marks the cursor before a stretch of calls to them whose references
-die within it, and afterwards sets the cursor to the lower of the mark and
-where it is: a collection inside the stretch empties the young generation, so
-everything there was allocated inside the stretch. A stretch whose calls all
-give back what they allocate needs no mark. Old objects live in blocks of
-64 KiB, each holding one object size, with a free list per size.
+Objects that are garbage once a stretch of calls ends are given back there,
+by moving the cursor and limit back. The driver finds the functions that
+retain nothing they allocate: they store references only into objects they
+or their caller allocated, write no library variable, and call only such
+functions. Lowering records the cursor, the limit and the count of
+collections before a stretch of calls to them whose references die within
+it, and afterwards restores the cursor and limit. If a collection ran in the
+stretch, it restores the hole that the last collection left instead:
+everything allocated after it was allocated in the stretch and is unmarked.
+A stretch whose calls all give back what they allocate needs no record.
 
 Roots come from stack maps. In a program with a heap, every Dart call and
 every allocation can collect. The register allocator keeps a reference that
@@ -424,26 +427,22 @@ is live across such a call in a frame slot and records the slot at the call's
 return address. The collector walks the frame records from its own frame to
 the one the entry recorded, and finds each return address by binary search.
 A slot can name an object in a frame, which lies between the collector's
-frame and the stack base and holds no references. Lowering reads and writes a
-field at an offset from the reference itself, so no derived address is live
-across a call, and a collection may move objects.
+frame and the stack base and holds no references.
 
-A young collection runs when the young generation is full. It copies each
-young object that a root, a remembered object or a copied object names into
-the old generation, once, and leaves the copy's address in its header. A
-store of a reference into an object calls the write barrier, which remembers
-an old object that comes to name a young one; lowering leaves the barrier out
-for a store into the object allocated since the last call that can collect,
-which is young. The young generation doubles while what a collection copies
-exceeds an eighth of it, so copying costs at most an eighth of allocating.
-When the old generation has twice the blocks that its last collection kept,
-the young collection is followed by an old one: it marks from the roots
-through a per-class table of reference slots with an explicit stack, rebuilds
-the free lists, and returns each block left without live objects to the
-system, except the one each size still bumps from.
-`CompileOptions.collectsAlways` collects both generations before every
-allocation instead. A guarded call's stack bound includes the frames of every
-heap service.
+Marks stay set after a collection, so a marked object is old and the heap is
+generational without copying. A young collection marks from the roots and the
+remembered objects with an explicit stack, through a per-class table of
+reference slots, and never enters a marked object. It marks the lines of each
+object it reaches, and the lines left unmarked are the holes. A store of a
+reference into an object calls the write barrier, which remembers a marked
+object once; lowering leaves the barrier out for a store into an object
+allocated since the last call that can collect, which is unmarked. When what
+is marked reaches twice what the last full collection kept, the collection
+clears both tables first and marks everything that is live. What a
+collection may leave free doubles while what survives it exceeds an eighth of
+it, so marking costs at most an eighth of allocating.
+`CompileOptions.collectsAlways` collects before every allocation instead. A
+guarded call's stack bound includes the frames of every heap service.
 
 For the `markdown` executable, start at `main` and include the required startup
 code. The front end resolves the application and its library dependencies.

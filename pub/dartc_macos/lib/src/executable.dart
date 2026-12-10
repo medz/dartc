@@ -9,6 +9,7 @@ import '../format.dart';
 
 /// Writes an LC_MAIN executable directly from the native linker's text, data
 /// and remaining import and address relocations. No Dart object layout enters.
+/// The first [zeroFill] symbol starts a page.
 Uint8List writeCommandImage(
   TextSection text, {
   required String entry,

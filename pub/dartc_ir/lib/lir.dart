@@ -41,7 +41,10 @@ final class EqualI64(final ValueId left, final ValueId right) extends WordOp;
 /// The address of [bytes] bytes in this invocation's frame.
 final class StackSpace(final int bytes) extends WordOp;
 
-final class DataAddress(final String symbol) extends WordOp;
+/// The address of [symbol]. One that is [pageStart] starts a page, so its
+/// address is its page's.
+final class DataAddress(final String symbol, {final bool pageStart = false})
+    extends WordOp;
 
 /// The frame record of this invocation: the caller's frame record and the
 /// return address. Valid only in a function that makes calls.

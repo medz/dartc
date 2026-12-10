@@ -1,10 +1,10 @@
 part of '../dartc_lowering.dart';
 
-/// Young objects that are garbage as soon as a stretch of calls ends are
-/// given back then, by moving the young generation's cursor back to where it
-/// was. A collection during the stretch empties the young generation, which
-/// never moves, so what is there was allocated during the stretch too, and
-/// the cursor goes back no further than it is.
+/// Objects that are garbage as soon as a stretch of calls ends are given
+/// back then, by moving the cursor and limit back to where they were. No
+/// object moves. When a collection runs during the stretch, what was
+/// allocated after it was allocated in the stretch and is unmarked, so they
+/// go back to the hole that collection left instead.
 extension MirRegions on MirFunction {
   /// For each block, the stretches of its definitions, by first and last
   /// index, after which nothing allocated since the first is reachable.
@@ -21,8 +21,8 @@ extension MirRegions on MirFunction {
   }
 
   /// Whether every allocation lies in a stretch or is a call to a function
-  /// in [givingBack], so that a call to this function moves the young
-  /// generation's cursor no further than where it found it.
+  /// in [givingBack], so that a call to this function leaves the cursor and
+  /// limit where it found them, or where a collection during it left them.
   bool givesBack(HeapCalls calls, Set<Declaration> givingBack) {
     if (signature.returnsReference || signature.carriesRecords) return false;
     final regions = this.regions(calls);
@@ -115,24 +115,35 @@ Map<int, int> _blockRegions(
   return regions;
 }
 
-extension on _Lowering {
-  /// The young generation's cursor.
-  ValueId _mark() =>
-      _add(LoadWord(_add(DataAddress(heapState)), .word, youngCursor));
+/// The cursor and limit where a region starts, and the count of collections
+/// then.
+typedef _Mark = ({ValueId cursor, ValueId limit, ValueId epoch});
 
-  /// Moves the cursor back to [mark], or leaves it where it is if it is
-  /// lower.
-  void _release(ValueId mark) {
-    final heap = _add(DataAddress(heapState));
-    final current = _add(LoadWord(heap, .word, youngCursor));
-    final lower = _add(SignedLessI64(mark, current));
-    _add(
-      StoreWord(
-        heap,
-        _add(SelectI64(lower, mark, current)),
-        .word,
-        youngCursor,
-      ),
+extension on _Lowering {
+  _Mark _mark() {
+    final heap = _add(DataAddress(heapState, pageStart: true));
+    return (
+      cursor: _add(LoadWord(heap, .word, youngCursor)),
+      limit: _add(LoadWord(heap, .word, youngLimit)),
+      epoch: _add(LoadWord(heap, .word, youngEpoch)),
     );
+  }
+
+  /// Moves the cursor and limit back to [mark], or to where the last
+  /// collection left them if one has run since: everything allocated after
+  /// that was allocated in the region and is dead and unmarked.
+  void _release(_Mark mark) {
+    final heap = _add(DataAddress(heapState, pageStart: true));
+    final epoch = _add(LoadWord(heap, .word, youngEpoch));
+    final fresh = [
+      for (final word in [0, 8]) _add(LoadWord(heap, .word, youngFresh + word)),
+    ];
+    final kept = [
+      for (final (i, value) in [mark.cursor, mark.limit].indexed)
+        _add(SelectI64(_add(EqualI64(mark.epoch, epoch)), value, fresh[i])),
+    ];
+    for (final (i, value) in kept.indexed) {
+      _add(StoreWord(heap, value, .word, youngCursor + 8 * i));
+    }
   }
 }

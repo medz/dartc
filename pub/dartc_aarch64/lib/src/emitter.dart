@@ -33,6 +33,8 @@ final class FunctionEmitter(
       _allocation.bufferBytes > 0;
   late final _bufferBase = 8 * (_allocation.saved.length + _allocation.slots);
   late final _extra = (_bufferBase + _allocation.bufferBytes + 15) & -16;
+  late final _blocks = {for (final block in function.blocks) block.id: block};
+  Map<Object, Object>? _passedCache;
   late final _parameters = {
     for (final block in function.blocks) block.id: block.parameters,
   };
@@ -51,6 +53,13 @@ final class FunctionEmitter(
   /// Whether the block being emitted returns without a frame to restore.
   var _frameless = false;
 
+  /// The frame's restore and return, which later returns branch to.
+  Object? _epilogue;
+
+  /// The comparison the flags hold, and the condition that tests it. A call
+  /// or a block start, which other code may reach, forgets it.
+  ((bool, ValueId, ValueId), Condition)? _flags;
+
   /// Where each page base's loads and stores are, to add the low bits to.
   late final _lows = {for (final base in _allocation.pageBases) base: <int>[]};
 
@@ -68,6 +77,7 @@ final class FunctionEmitter(
     ];
     for (final (i, block) in blocks.indexed) {
       _lastAdd = null;
+      _flags = null;
       _labels[block.id.index] = _words.length;
       if (i == 0) {
         if (early != null) _guard(block.end as Branch, early.rest);
@@ -289,6 +299,12 @@ final class FunctionEmitter(
     _ => null,
   };
 
+  AddImmediate? _immediate(ValueId value, {bool negated = false}) =>
+      switch (_allocation.constants[value]) {
+        final constant? => addImmediateOf(negated ? -constant : constant),
+        null => null,
+      };
+
   void _operation(ValueId id, WordOp operation) {
     final isDead =
         _allocation.uses(id) == 0 &&
@@ -318,10 +334,10 @@ final class FunctionEmitter(
         _write(id, d);
       case AddI64(:final left, :final right):
         final d = _target(id);
-        if (_small(right) case final bits?) {
-          _words.add(addImmediate(d, _read(left, _left), bits));
-        } else if (_small(left) case final bits?) {
-          _words.add(addImmediate(d, _read(right, _left), bits));
+        if (_immediate(right) case final immediate?) {
+          _words.add(addConstant(d, _read(left, _left), immediate));
+        } else if (_immediate(left) case final immediate?) {
+          _words.add(addConstant(d, _read(right, _left), immediate));
         } else {
           _words.add(addRegisters(d, _read(left, _left), _read(right, _right)));
         }
@@ -350,6 +366,7 @@ final class FunctionEmitter(
         if (tail) _restoreFrame();
         _calls.add(CallSite(_words.length * 4, symbolOf(target)));
         _words.add(tail ? branch(0) : call(0));
+        _flags = null;
         _safepoint(id);
         if (!tail) _write(id, resultRegister(signature));
       case ConstI64():
@@ -373,6 +390,7 @@ final class FunctionEmitter(
           for (final (i, a) in arguments.indexed) _moveOf(a, .inRegister(i)),
         ]);
         _words.add(callRegister(8));
+        _flags = null;
         _safepoint(id);
         _write(id, 0);
         return;
@@ -389,8 +407,8 @@ final class FunctionEmitter(
         if (at < 4096 || at & 4095 != 0) {
           _words.add(addImmediate(d, at < 4096 ? sp : d, at & 4095));
         }
-      case DataAddress(:final symbol):
-        final page = _lows[id];
+      case DataAddress(:final symbol, :final pageStart):
+        final page = pageStart ? const <int>[] : _lows[id];
         _addresses.add(AddressSite(_words.length * 4, symbol, page));
         _words.add(pageAddress(d));
         if (page == null) _words.add(addImmediate(d, d, 0));
@@ -403,8 +421,8 @@ final class FunctionEmitter(
       case FrameAddress():
         _words.add(addImmediate(d, frame, 0));
       case SubI64(:final left, :final right):
-        _words.add(switch (_small(right)) {
-          final bits? => subImmediate(d, _read(left, _left), bits),
+        _words.add(switch (_immediate(right, negated: true)) {
+          final immediate? => addConstant(d, _read(left, _left), immediate),
           null => subRegisters(d, _read(left, _left), _read(right, _right)),
         });
       case MulI64(:final left, :final right):
@@ -414,7 +432,10 @@ final class FunctionEmitter(
           _ => multiply(d, _read(left, _left), _read(right, _right)),
         });
       case UnsignedDivideI64(:final left, :final right):
-        _words.add(divideUnsigned(d, _read(left, _left), _read(right, _right)));
+        _words.add(switch (_power(right)) {
+          final shift? => shiftRight(d, _read(left, _left), shift),
+          null => divideUnsigned(d, _read(left, _left), _read(right, _right)),
+        });
       case SubProductI64(:final from, :final left, :final right):
         _words.add(
           subtractProduct(
@@ -443,64 +464,10 @@ final class FunctionEmitter(
     return (8, 0);
   }
 
-  /// The exponent of a constant that is a power of two.
   int? _power(ValueId value) => switch (_allocation.constants[value]) {
-    final bits? when bits > 0 && bits & (bits - 1) == 0 => bits.bitLength - 1,
-    _ => null,
+    final constant? => exponentOf(constant),
+    null => null,
   };
-
-  /// Compares the operands of [comparison] and gives the condition that holds
-  /// where it is true.
-  Condition _compare(WordOp comparison) => switch (comparison) {
-    SignedLessI64() => _compareLess(comparison),
-    EqualI64(:final left, :final right) => _compareEqual(left, right),
-    _ => throw StateError('Unexpected comparison $comparison'),
-  };
-
-  Condition _compareEqual(ValueId left, ValueId right) {
-    final (value, constant) = _allocation.constants.containsKey(right)
-        ? (left, _allocation.constants[right])
-        : (right, _allocation.constants[left]);
-    switch (constant) {
-      case final bits? when bits >= 0 && bits < 4096:
-        _words.add(compareImmediate(_read(value, _left), bits));
-      case final bits? when bits < 0 && bits > -4096:
-        _words.add(compareNegated(_read(value, _left), -bits));
-      default:
-        _words.add(compareRegisters(_read(left, _left), _read(right, _right)));
-    }
-    return .eq;
-  }
-
-  Condition _compareLess(SignedLessI64 comparison) {
-    final SignedLessI64(:left, :right) = comparison;
-    if (_small(right) case final bits?) {
-      if (_lastAdd case (final value, final word)
-          when bits == 0 && value == left && word == _words.length - 1) {
-        _words[word] = settingAddFlags(_words[word]);
-        // N is the sign of the wrapped sum, including on signed overflow.
-        return .mi;
-      }
-      _words.add(compareImmediate(_read(left, _left), bits));
-      return .lt;
-    }
-    if (_small(left) case final bits?) {
-      _words.add(compareImmediate(_read(right, _left), bits));
-      return .gt;
-    }
-    _words.add(compareRegisters(_read(left, _left), _read(right, _right)));
-    return .lt;
-  }
-
-  /// Sets the flags from [value] and gives the condition that holds where it
-  /// is true.
-  Condition _condition(ValueId value) {
-    if (_allocation.comparisons[value] case final comparison?) {
-      return _compare(comparison);
-    }
-    _words.add(compareImmediate(_read(value, _left), 0));
-    return .ne;
-  }
 
   Move _moveOf(ValueId value, Location to) => (
     from: _allocation.locations[value],
@@ -526,8 +493,15 @@ final class FunctionEmitter(
         _moveAll([
           _moveOf(value, .inRegister(resultRegister(function.signature))),
         ]);
-        if (!_frameless) _restoreFrame();
-        _words.add(returnToLink);
+        if (_frameless) {
+          _words.add(returnToLink);
+        } else if (_epilogue case final shared?) {
+          _jump(shared);
+        } else {
+          _labels[_epilogue = Object()] = _words.length;
+          _restoreFrame();
+          _words.add(returnToLink);
+        }
       case Jump(:final edge):
         _moveAll(_edgeMoves(edge));
         if (edge.block != next) _jump(edge.block.index);
@@ -540,7 +514,7 @@ final class FunctionEmitter(
 
   /// Leaves a word for a branch to [label], whose distance is signed [bits].
   void _fixup(Object label, int bits, int Function(int) encode) {
-    _fixups.add((_words.length, label, bits, encode));
+    _fixups.add((_words.length, _passed[label] ?? label, bits, encode));
     _words.add(0);
   }
 

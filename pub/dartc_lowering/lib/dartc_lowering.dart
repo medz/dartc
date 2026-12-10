@@ -79,13 +79,13 @@ final class _Lowering(
   })?
   _allocation;
 
-  /// The fields of new objects not yet written, by object. The young
-  /// generation is not cleared, so each is written zero before anything can
-  /// read the object or the collector can trace it.
+  /// The fields of new objects not yet written, by object. Holes are not
+  /// cleared, so each is written zero before anything can read the object
+  /// or the collector can trace it.
   final _unwritten = <ValueId, Set<int>>{};
 
   /// A MIR block lowers to blocks in order, which an allocation splits; the
-  /// cold block that collects when the young generation is full follows the
+  /// cold block that calls the allocator when the hole is full follows the
   /// block that branches to it.
   final _blocks = <BasicBlock<WordOp>>[];
   final _cold = <(int, BlockId, List<(ValueId, WordOp)>, Transfer)>[];
@@ -129,7 +129,7 @@ final class _Lowering(
     _heapBase = null;
     _young = {..._youngIn[block.id]!};
     _allocation = null;
-    final regions = _regions[block.id]!, marks = <int, ValueId>{};
+    final regions = _regions[block.id]!, marks = <int, _Mark>{};
     for (final (i, (id, op)) in block.definitions.indexed) {
       if (regions[i] case final end?) marks[end] = _mark();
       final writing = op is WriteField && !_unwritten.containsKey(op.value);
@@ -191,12 +191,13 @@ final class _Lowering(
     _definitions = [];
   }
 
-  /// Takes the object at the young generation's cursor while it stays below
-  /// the limit, and otherwise calls the allocator, which collects. The
+  /// Takes the object at the cursor while it stays below the hole's limit,
+  /// and otherwise calls the allocator, which finds another hole or
+  /// collects. The
   /// object is the parameter of the block where both paths meet.
   Null _allocate(ValueId id, int tag, int fields) {
     final bytes = 8 * objectWords(fields);
-    final heap = _heapBase ??= _add(DataAddress(heapState));
+    final heap = _heapBase ??= _add(DataAddress(heapState, pageStart: true));
     final cursor = _add(LoadWord(heap, .word, youngCursor));
     final after = _add(AddI64(cursor, _add(ConstI64(bytes))));
     final limit = _add(LoadWord(heap, .word, youngLimit));
