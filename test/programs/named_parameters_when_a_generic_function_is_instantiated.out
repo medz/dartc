@@ -1,0 +1,8 @@
+<Y0>({Y0? z, Y0? a}) => void
+<Y0>({Y0? a, Y0? z}) => void
+({int? z, int? a}) => void
+true
+({int? a, int? z}) => void
+true
+({(<Y0 extends num>(Y0, num) => void)? z, num? a}) => void
+true

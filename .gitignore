@@ -7,5 +7,6 @@ build
 /native/
 /pub/dartc/native/
 
+# Patchwork points the analyzer at its patched copy through both.
 pubspec.lock
 /pubspec_overrides.yaml

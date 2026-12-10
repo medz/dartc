@@ -1,4 +1,5 @@
 // Messages between isolates, in memory that all of them can reach.
+// formal/tla/Inbox.tla models the locking, wakeup and close protocol.
 import 'dart:_heap/layout.dart'
     show Inbox, InboxMessage, NativeInbox, NativePorts;
 import 'dart:collection' show ListQueue;

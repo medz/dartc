@@ -17,3 +17,6 @@ environment:
 dependencies:
   code_assets: ^2.2.0
   hooks: ^2.2.0
+
+dev_dependencies:
+  test: ^1.33.0

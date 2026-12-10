@@ -405,6 +405,8 @@ final class FunctionEmitter(
 
   /// Performs [moves] as if at once. A cycle goes through [_left], and a move
   /// between slots through [_right]. Constants are made last.
+  ///
+  /// formal/lean/Dartc/Aarch64/ParallelMoves.lean proves this order.
   void _moveAll(List<_Move> moves) {
     final pending = [
       for (final move in moves)

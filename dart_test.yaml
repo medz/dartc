@@ -1,5 +1,11 @@
 tags:
-  # Runs compiled programs.
-  native:
-  # Runs natively on every pull request, on each CI host it can run on.
-  smoke:
+  # co19 through pub/: thousands of programs, run with `dart test -P conformance`.
+  conformance:
+    skip: Run with -P conformance.
+
+presets:
+  conformance:
+    include_tags: conformance
+    tags:
+      conformance:
+        skip: false

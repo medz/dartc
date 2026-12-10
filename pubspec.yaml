@@ -6,6 +6,7 @@ environment:
 
 workspace:
   - bench
+  - fuzz
   - pub/*
   - src
 

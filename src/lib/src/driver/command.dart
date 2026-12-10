@@ -51,10 +51,7 @@ Future<int> runCommand(
     errors.writeln(failure);
     return 1;
   } on SsaVerificationError catch (failure) {
-    final args = arguments.map((arg) => "'${arg.replaceAll("'", "'\\''")}'");
-    errors.writeln(
-      '$failure\nRerun: DARTC_VERIFY_SSA=1 dartc ${args.join(' ')}',
-    );
+    errors.writeln(failure);
     return 1;
   } on IOException catch (error) {
     errors.writeln(error);

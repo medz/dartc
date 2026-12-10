@@ -1,0 +1,16 @@
+name: dartc_fuzz
+description: Compares programs built by dartc with the official dart.
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  dartc:
+    path: ../pub/dartc
+  dartc_compiler:
+    path: ../src
+
+dev_dependencies:
+  test: ^1.33.0

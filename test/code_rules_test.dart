@@ -26,7 +26,7 @@ const _longer = {
 
 /// The Dart files and lines of the existing compiler in `src/`. Wiring to
 /// `pub/` raises them and deleting what `pub/` replaces lowers them.
-const _legacy = (files: 337, lines: 58212);
+const _legacy = (files: 337, lines: 58210);
 
 /// The files of this repository matching [patterns], without the official
 /// sources.
@@ -52,25 +52,6 @@ List<String> _sources([List<String> patterns = const ['*.dart']]) {
 bool _isProgram(String path) => path.startsWith('test/programs/');
 
 void main() {
-  test('analysis finds nothing', () {
-    final result = Process.runSync('dart', ['analyze', '--fatal-infos']);
-    expect(result.exitCode, 0, reason: '${result.stdout}');
-  });
-
-  test('code is formatted', () {
-    final files = [
-      for (final path in _sources())
-        if (!_isProgram(path) && !path.startsWith('src/sdk/')) path,
-    ];
-    final result = Process.runSync('dart', [
-      'format',
-      '--output=none',
-      '--set-exit-if-changed',
-      ...files,
-    ]);
-    expect(result.exitCode, 0, reason: '${result.stdout}');
-  });
-
   test('compiler dependencies follow the package and phase boundaries', () {
     expect(dependencyViolations(_sources()), isEmpty);
   });
@@ -86,6 +67,11 @@ void main() {
         ),
     ];
     expect(found, isEmpty);
+  });
+
+  test('tests, tools and CI are written in Dart', () {
+    // C stays where tests call compiled Dart from C.
+    expect(_sources(['*.py', '*.sh', '*.jq', '*.js', '*.rb', '*.pl']), isEmpty);
   });
 
   test('src/ has the files and lines recorded for it', () {

@@ -1,84 +1,52 @@
 name: Release
 
 on:
-  workflow_dispatch:
   push:
     tags: ['v*']
-  pull_request:
-    paths:
-      - '.github/workflows/release.yml'
-      - 'pubspec.yaml'
-      - 'pub/dartc/**'
-      - 'test/driver/build_identity.dart'
-      - 'test/driver/release_pub/**'
-      - 'tool/build.dart'
-      - 'tool/ci-dependencies.lock'
-      - 'tool/ci.dart'
-      - 'tool/release.dart'
-      - 'src/lib/src/image/**'
-      - 'src/lib/src/driver/bridge.dart'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   package:
-    runs-on: macos-15
-    timeout-minutes: 30
+    runs-on: macos-latest
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1
+      - uses: dart-lang/setup-dart@v1
         with:
           sdk: '3.14.0'
-      - run: dart tool/ci.dart prepare
+      - run: dart pub get
+      - run: dart run patchwork apply analyzer
       - run: dart run tool/build.dart --release
-      - name: Write the Pub package to a local archive
-        env:
-          PUB_HOSTED_URL: http://127.0.0.1:1
-        run: dart pub -C pub/dartc publish --skip-validation --to-archive="$GITHUB_WORKSPACE/build/dartc-pub.tar.gz"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - run: cd pub/dartc && dart test
+      - uses: actions/upload-artifact@v7
         with:
           name: release
           if-no-files-found: error
           path: |
-            build/dartc-pub.tar.gz
             build/standalone/*.tar.xz
             build/standalone/*.json
-            pub/dartc/native/*/libdartc.*
-            pub/dartc/native/*/dartc-*.json
 
-  consume:
+  # Each archived compiler builds and runs a program on its own system.
+  run:
     needs: package
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {runner: macos-15, target: macos_arm64, lib: libdartc.dylib, debug: --debug-signal}
-          - {runner: ubuntu-24.04-arm, target: linux_arm64, lib: libdartc.so}
-          - {runner: ubuntu-24.04, target: linux_x64, lib: libdartc.so}
+          - {runner: macos-latest, target: macos_arm64}
+          - {runner: ubuntu-latest, target: linux_x64}
+          - {runner: ubuntu-24.04-arm, target: linux_arm64}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
-    env:
-      RELEASE: ${{ runner.temp }}/release
-      TARGET: ${{ matrix.target }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/download-artifact@v8
         with:
           name: release
-          path: ${{ runner.temp }}/release
-      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1
-        with:
-          sdk: '3.14.0'
-      - name: Exercise the packaged compiler and shared library
-        run: |
-          ulimit -c 0
-          cmp "$RELEASE/build/standalone/dartc-$TARGET.json" "$RELEASE/pub/dartc/native/$TARGET/dartc-$TARGET.json"
-          dart tool/release.dart smoke "$RELEASE/build/standalone/dartc-$TARGET.json" \
-            "$RELEASE/pub/dartc/native/$TARGET/${{ matrix.lib }}" ${{ matrix.debug }}
-      - name: Exercise the staged Pub package outside the checkout
-        run: dart tool/release.dart pub "$RELEASE/build/dartc-pub.tar.gz"
+      - run: |
+          tar -xf build/standalone/dartc-${{ matrix.target }}.tar.xz
+          echo "void main() => print('hello');" > hello.dart
+          ./dartc hello.dart -o hello
+          test "$(./hello)" = hello

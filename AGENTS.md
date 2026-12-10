@@ -1,18 +1,17 @@
-dartc compiles the Dart language ahead of time to executables, object files and libraries, with no C compiler or linker. The `third_party/language` Git submodule pins the language sources for Dart 3.14. Use `specification/dartLangSpec.tex` and the applicable feature specifications in `accepted/` inside that checkout. Initialize it with `git submodule update --init third_party/language`. JavaScript interop and `dart:mirrors` are out of scope. What is not done is in the GitHub issues.
+dartc compiles the Dart language ahead of time to executables, object files and libraries, with no C compiler or linker. The `third_party/language` Git submodule pins the language sources for Dart 3.14. Use `specification/dartLangSpec.tex` and the applicable feature specifications in `accepted/` inside that checkout. Initialize it with `git submodule update --init third_party/language`; `third_party/co19` pins the official conformance suite for the same version. JavaScript interop and `dart:mirrors` are out of scope. What is not done is in the GitHub issues.
 
 ## Commands
 
 After cloning or changing dependencies, run `dart pub get` and then `dart run patchwork apply analyzer`.
 
 ```sh
-dart test --exclude-tags ssa-verification    # ordinary tests, also analysis and formatting
-dart run test/support/ssa_verification.dart   # verifier tests with fresh fixtures
-dart test test/language -N 'part of a name'   # some
-dart run tool/expect.dart --update <files>    # writes what test programs do, as the official dart does it
+dart test                                     # the product's tests; each pub/ package and fuzz/ has its own
+dart test -P conformance                      # co19 through pub/, about two CPU-hours
+cd fuzz && dart run dartc_fuzz --seconds 600  # compares generated programs with the official dart
 dart run tool/build.dart                      # dartc built by dartc, build/dartc; --release for every target
 ```
 
-`test/support/hosts.dart` tells which targets the tests run on. The standard libraries are `src/sdk/std`, the official sources, patched by `src/sdk/native`.
+The standard libraries are `src/sdk/std`, the official sources, patched by `src/sdk/native`.
 
 ## Where code goes
 
@@ -31,9 +30,14 @@ The compiler is being rebuilt as the packages in `pub/`, as `ARCHITECTURE.md` de
 
 ## Tests
 
-The programs in `test/programs/<area>` are the main tests; each runs compiled, optimized and not. Write the program, run `tool/expect.dart --update` on it and look at what the official `dart` did; only `// error` comments are written by hand. Other tests are for what users see besides the language: the command, the compiler API, libraries used from C, `dart:ffi`, `dart:io` and isolates, in `test/driver` and `test/src/driver`. Keep root language and `src` coverage at those observable entry points; do not test private compiler implementation details. Put unit tests of workspace package contracts under the owning `pub/*/test/` directory. Test documented public package entry points with observable outputs, and keep compiler/API/native integration coverage for end-to-end behavior.
+Tests build with `pub/` alone, through `test/support/compile.dart`, and skip what `pub/` refuses as not supported yet. Write no test for a feature `pub/` does not have.
 
-A program passes whichever compiler builds it, so a passing program does not show that `pub/` built it. A test of an object built with `--experimental-ssa` names the functions `pub/` must build, and records the bytes of an object that `pub/` builds alone. A change to those bytes says why.
+- The language is co19's: `test/conformance_test.dart` runs it. A run-time test passes by exiting normally, a static error test by being refused at a marked line.
+- `test/programs` holds what co19 cannot tell: decisions against the official `dart`, each with an `// official:` line, and regressions that fuzzing saves. Each program prints what its `.out` file holds.
+- The other tests in `test/` are for what users see besides the language: the command, and libraries called from C.
+- A package's contract is tested in `pub/<package>/test/` through its documented entry points.
+- An object built with `--experimental-ssa` names the functions `pub/` must build.
+- SSA is verified whenever asserts are on, as in every test. Algorithms are proved in `formal/lean`, protocols modelled in `formal/tla`; the code each governs names it.
 
 ## Style
 

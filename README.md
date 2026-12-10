@@ -267,7 +267,7 @@ The exit code is 0 if the output was written, 1 if the program cannot be compile
 
 - [Compiler architecture](https://github.com/medz/dartc/blob/main/ARCHITECTURE.md).
 - [Compiler API](https://github.com/medz/dartc/blob/main/pub/dartc/lib/compiler.dart): compile from Dart.
-- [Testing guide](https://github.com/medz/dartc/blob/main/test/README.md).
+- [Formal models](https://github.com/medz/dartc/blob/main/formal/README.md).
 - [SDK sources](https://github.com/medz/dartc/blob/main/src/sdk/README.md).
 
 ## Contributing
@@ -288,13 +288,11 @@ dart run patchwork apply analyzer
 
 ```sh
 dart analyze --fatal-infos
-dart test --exclude-tags ssa-verification
-dart run test/support/ssa_verification.dart
+dart test
 ```
 
-On macOS ARM64, prepare the ordinary native fixtures as described in the
-[testing guide](test/README.md). The SSA verifier wrapper prepares its own
-fixtures on each run.
+`dart test -P conformance` runs co19, which `git submodule update --init
+third_party/co19` fetches.
 
 Build dartc with dartc, as one program that needs no other files. Without `--with=<dartc>`, the compiler that builds it runs from its source on the Dart VM:
 
@@ -303,25 +301,14 @@ dart run tool/build.dart
 ./build/dartc --help
 ```
 
-`--release` then builds the compiler and its shared library for every target, writing the shared libraries to `pub/dartc/native/` and the executables under `build/standalone/`. Python 3 writes the `tar.xz` archives with a fixed filename, mode, ownership and modification time. The public Pub package is `pub/dartc/`. Its `.pubignore` selects what it publishes.
+`--release` then builds the compiler and its shared library for every target, writing the shared libraries to `pub/dartc/native/` and the executables under `build/standalone/`. `tool/release.dart` writes the `tar.xz` archives with a fixed filename, mode, ownership and modification time. The public Pub package is `pub/dartc/`. Its `.pubignore` selects what it publishes.
 
 Release binaries retain native function names. The build writes `dartc-<target>.json` beside both the standalone archive and the pub package's shared library. It records the package version, archive SHA-256, and the build ID and SHA-256 of each binary. Match those identifiers before symbolizing an address.
 
 ```sh
 dart run tool/build.dart --release
-DARTC_DISTRIBUTION=1 dart test test/distribution_test.dart
+cd pub/dartc && dart test
 dart pub -C pub/dartc publish --dry-run
-```
-
-To run the release consumer check locally, ask Pub to write the package to a file
-instead of uploading it. The smoke test unpacks that archive, resolves a separate
-project with a fresh Pub cache, runs both the CLI and API outputs, and links a C
-caller against a generated header and object. A second project checks that
-removing the host library makes compilation fail.
-
-```sh
-PUB_HOSTED_URL=http://127.0.0.1:1 dart pub -C pub/dartc publish --skip-validation --to-archive="$PWD/build/dartc-pub.tar.gz"
-python3 -B tool/release_pub_smoke.py build/dartc-pub.tar.gz
 ```
 
 ---

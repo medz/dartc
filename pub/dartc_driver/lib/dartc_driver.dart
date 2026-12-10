@@ -101,8 +101,9 @@ final class ObjectPlan(
   });
 
   this {
-    final verifies =
-        verifiesSsa ?? Platform.environment['DARTC_VERIFY_SSA'] == '1';
+    var verifies = verifiesSsa ?? false;
+    // Every compilation with asserts on checks its SSA, as tests do.
+    assert(verifies = verifiesSsa ?? true);
     _signatures = verifies
         ? {consoleLine: 1, getConsoleHook: 0, setConsoleHook: 1, decimalText: 2}
         : null;
