@@ -45,8 +45,8 @@ def smoke(archive, root):
     package = root / "dartc"
     package.mkdir()
     subprocess.run(["tar", "-xzf", archive, "-C", package], check=True)
-    if (package / "src/pubspec.yaml").exists():
-        raise ValueError("the Pub archive includes the source compiler")
+    if (package / ".pubignore").exists() or (package / "src").exists():
+        raise ValueError("the Pub archive includes checkout-only files")
     env = {**os.environ, "PUB_CACHE": str(root / "cache"), "DART_SUPPRESS_ANALYTICS": "true"}
     project = root / "consumer"
     resolve(project, package, env)

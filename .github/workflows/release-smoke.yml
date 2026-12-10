@@ -7,13 +7,12 @@ on:
   pull_request:
     paths:
       - '.github/workflows/release-smoke.yml'
-      - '.pubignore'
       - 'pubspec.yaml'
-      - 'bin/**'
-      - 'hook/**'
-      - 'lib/**'
+      - 'pub/dartc/**'
       - 'test/driver/release_pub/**'
       - 'tool/build.dart'
+      - 'tool/ci-dependencies.lock'
+      - 'tool/prepare_ci.py'
       - 'tool/release_*.py'
       - 'test/driver/build_identity.dart'
       - 'src/lib/src/image/**'
@@ -39,7 +38,7 @@ jobs:
       - name: Write the Pub package to a local archive
         env:
           PUB_HOSTED_URL: http://127.0.0.1:1
-        run: dart pub publish --skip-validation --to-archive=build/dartc-pub.tar.gz
+        run: dart pub -C pub/dartc publish --skip-validation --to-archive="$GITHUB_WORKSPACE/build/dartc-pub.tar.gz"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
@@ -48,8 +47,8 @@ jobs:
             build/dartc-pub.tar.gz
             build/standalone/*.tar.xz
             build/standalone/*.json
-            native/*/libdartc.*
-            native/*/dartc-*.json
+            pub/dartc/native/*/libdartc.*
+            pub/dartc/native/*/dartc-*.json
 
   consume:
     needs: package
@@ -78,9 +77,9 @@ jobs:
           LIB: ${{ matrix.lib }}
         run: |
           ulimit -c 0
-          cmp "build/standalone/dartc-$TARGET.json" "native/$TARGET/dartc-$TARGET.json"
+          cmp "build/standalone/dartc-$TARGET.json" "pub/dartc/native/$TARGET/dartc-$TARGET.json"
           python3 -B "$GITHUB_WORKSPACE/tool/release_smoke.py" \
-            "build/standalone/dartc-$TARGET.json" "native/$TARGET/$LIB" \
+            "build/standalone/dartc-$TARGET.json" "pub/dartc/native/$TARGET/$LIB" \
             ${{ matrix.target == 'macos_arm64' && '--debug-signal' || '' }}
       - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1
         with:

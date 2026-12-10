@@ -3,7 +3,9 @@
 /.patchwork/
 
 build
+# Ignore release libraries in both layouts.
 /native/
+/pub/dartc/native/
 
 pubspec.lock
 /pubspec_overrides.yaml

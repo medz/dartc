@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dartc/compiler_api.dart' show Optimization;
@@ -391,17 +392,24 @@ Directory writeSources(Map<String, String> files) {
   return directory;
 }
 
-/// A directory with [files] that can use this package.
-Directory writePackageSources(Map<String, String> files) {
-  final config = File('.dart_tool/package_config.json').readAsStringSync();
-  return writeSources({
-    ...files,
-    '.dart_tool/package_config.json': config.replaceFirst(
-      '"rootUri": "../"',
-      '"rootUri": "${Directory.current.uri}"',
-    ),
-  });
+/// The workspace package config with absolute roots for temporary projects.
+String workspacePackageConfig() {
+  final file = File('.dart_tool/package_config.json').absolute;
+  final config = jsonDecode(file.readAsStringSync()) as Map<String, Object?>;
+  final packages = (config['packages'] as List<Object?>)
+      .cast<Map<String, Object?>>();
+  for (final package in packages) {
+    final root = file.uri.resolve(package['rootUri'] as String);
+    package['rootUri'] = Directory.fromUri(root).uri.toString();
+  }
+  return jsonEncode(config);
 }
+
+/// A directory with [files] that can use the workspace packages.
+Directory writePackageSources(Map<String, String> files) => writeSources({
+  ...files,
+  '.dart_tool/package_config.json': workspacePackageConfig(),
+});
 
 Future<SourceProgram> load(String source) async {
   final directory = writeSources({'main.dart': source});

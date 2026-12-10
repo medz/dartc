@@ -7,6 +7,8 @@ import 'package:dartc_compiler/driver.dart';
 import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/source.dart';
 
+const _nativeAssets = 'pub/dartc/native';
+
 const _usage = '''
 Usage: dart run tool/build.dart [--with=<dartc>] [--release] [output]
 
@@ -17,7 +19,7 @@ on the Dart VM.
 With --release, it uses Python 3 to archive the compiler for every target and
 builds its shared library:
 build/standalone/<target>/dartc,
-build/standalone/dartc-<target>.tar.xz, its .json manifest and native/<target>/libdartc.''';
+build/standalone/dartc-<target>.tar.xz, its .json manifest and $_nativeAssets/<target>/libdartc.''';
 
 Future<void> main(List<String> arguments) async {
   final withOption = [
@@ -48,7 +50,8 @@ Future<void> main(List<String> arguments) async {
     final label = target.label;
     final mac = target.system == OperatingSystem.macos;
     final name = mac ? 'libdartc.dylib' : 'libdartc.so';
-    final shared = 'native/$label/$name';
+    final assets = '$_nativeAssets/$label';
+    final shared = '$assets/$name';
     final executable = 'build/standalone/$label/dartc';
     for (final path in [shared, executable]) {
       File(path).parent.createSync(recursive: true);
@@ -76,7 +79,7 @@ Future<void> main(List<String> arguments) async {
       '$bundle.tar.xz',
       shared,
     ]);
-    await File('$bundle.json').copy('native/$label/dartc-$label.json');
+    await File('$bundle.json').copy('$assets/dartc-$label.json');
   }
 }
 
