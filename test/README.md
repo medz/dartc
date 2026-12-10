@@ -66,6 +66,10 @@ regenerate its temporary inputs.
 
 The default language and driver test target is macOS ARM64. Without an execution
 host, language tests still generate code for other targets, but do not run it.
+Lowering is shared within one fixture only when the operating system and
+optimization/collection settings match. Each target still emits its own machine
+code. An emission for another architecture is not a native execution.
+
 On a Linux x64 machine with glibc 2.34 or later (and gcc for C fixtures), select
 local execution explicitly:
 

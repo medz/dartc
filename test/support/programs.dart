@@ -4,7 +4,6 @@ import 'package:dartc_compiler/driver.dart';
 import 'package:dartc_compiler/emit.dart';
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/lower.dart';
-import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/optimize.dart';
 import 'package:dartc_compiler/source.dart';
 import 'package:dartc_compiler/translate.dart';
@@ -13,6 +12,7 @@ import 'package:test/test.dart';
 import 'compiler.dart';
 import 'expectations.dart';
 import 'hosts.dart';
+import 'language_builds.dart';
 
 /// Runs the programs in `test/programs` under [area], which do what their
 /// comments tell, optimized and not, and when collecting always.
@@ -82,19 +82,20 @@ Future<void> _check(String path, Expectations expected) async {
   }
 
   final optimized = optimizeProgram(module);
-  for (final host in Host.all) {
-    for (final (program, optimizes, collectsAlways) in [
-      (module, false, false),
-      (optimized, true, false),
-      if (!expected.isLong) (optimized, true, true),
-    ]) {
+  final hosts = Host.all;
+  for (final build in languageBuilds(
+    hosts.map((host) => host.target),
+    isLong: expected.isLong,
+  )) {
+    final (:system, :optimizes, :collectsAlways, :emitOnly) = build;
+    final lowered = lowerProgram(
+      optimizes ? optimized : module,
+      system: system,
+      collectsAlways: collectsAlways,
+      foldsLir: optimizes,
+    );
+    for (final host in hosts.where((host) => host.target.system == system)) {
       final file = '$path-$optimizes-$collectsAlways';
-      final lowered = lowerProgram(
-        program,
-        system: host.target.system,
-        collectsAlways: collectsAlways,
-        foldsLir: optimizes,
-      );
       host.write(lowered, file, entry: entrySymbol);
       final (:code, :output, :errors) = await host.run(file);
       final level = [
@@ -104,16 +105,9 @@ Future<void> _check(String path, Expectations expected) async {
       ].join(', ');
       agrees(level, code, output, errors);
     }
-  }
-  // Code for the targets that no host runs is still made.
-  final run = {for (final host in Host.all) host.target};
-  for (final target in Target.values.where((t) => !run.contains(t))) {
-    final lowered = lowerProgram(
-      optimized,
-      system: target.system,
-      foldsLir: true,
-    );
-    emitCode(lowered, target: target, entry: entrySymbol);
+    for (final target in emitOnly) {
+      emitCode(lowered, target: target, entry: entrySymbol);
+    }
   }
 }
 
