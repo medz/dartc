@@ -302,8 +302,8 @@ extension on _Builder {
   }
 
   ValueId _joined(Expression branch, _Kind? result) {
-    if (result is _Shapes) return _represented(branch, result);
     final value = _expression(branch);
+    if (result is _Shapes) return _represented(branch, value, result);
     if (_neverCompletes(branch)) throw const _OutsideSlice();
     if (result is _Functions && result.targets.length > 1) {
       if (_kind(branch) case _Functions(targets: [final target])) {

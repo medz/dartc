@@ -82,8 +82,9 @@ extension on _Builder {
     return area;
   }
 
-  ValueId _represented(Expression node, _Shapes result) {
-    final kind = _kind(node), value = _expression(node);
+  ValueId _represented(Expression node, ValueId value, _Kind result) {
+    if (result is! _Shapes) return value;
+    final kind = _kind(node);
     if (kind is _Shapes) {
       if (kind.boxed || !result.boxed) return value;
       return _bundle(value, [_define(IntLiteral(0))]);
@@ -162,7 +163,7 @@ extension on _Builder {
   }) {
     final shapes =
         _shapes(operand, _kind(operand)) ?? (throw const _OutsideSlice());
-    final value = _represented(operand, shapes);
+    final value = _represented(operand, _expression(operand), shapes);
     final accepted = {
       for (final c in shapes.choices)
         if (element.library.typeSystem.isSubtypeOf(

@@ -139,9 +139,7 @@ final class _Builder(
           if (kind == null || !_assignable(element.type, kind)) {
             throw const _OutsideSlice();
           }
-          final value = kind is _Shapes
-              ? _represented(init, kind)
-              : _expression(init);
+          final value = _represented(init, _expression(init), kind);
           if (_cells[element] case final cell?) {
             _define(WriteCell(cell.$1, cell.$2, value));
           }
@@ -204,6 +202,9 @@ final class _Builder(
 
   _Kind? _kind(Expression node) => switch (node) {
     ListLiteral() => _listShape(node),
+    AssignmentExpression(:final rightHandSide, :final operator)
+        when operator.lexeme == '=' =>
+      _kind(rightHandSide),
     PrefixedIdentifier(:final prefix)
         when _recordType(prefix.staticType) && _kind(prefix) is _Shapes =>
       _Value.integer,
@@ -564,7 +565,7 @@ final class _Builder(
   ValueId _assign(SetterElement setter, Expression expression) {
     final kind = _argumentKind(setter.formalParameters.single, expression);
     final val = _expression(expression);
-    _staticCall(setter, [kind], [val]);
+    _staticCall(setter, [kind], [_represented(expression, val, kind)]);
     return val;
   }
 }
