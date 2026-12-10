@@ -78,27 +78,42 @@ Whole-process measurements interleaved baseline, candidate and baseline repeat. 
 
 ## Reproduce
 
-Build the parent compiler and save it before switching to the candidate. From the repository root, build the candidate with the same pinned SDK. Run the following with each compiler for the comparison, adding `--no-simplify-mir` for the second mode. The parent reports its fallback with `--experimental-ssa --report-backend`. The candidate can require full SSA ownership.
+At the baseline revision, run `dart tool/build.dart build/runtime-type-check/dartc-before`. Switch to the candidate and use the same pinned SDK. The following commands build, link and run both MIR modes for each revision. The baseline reports which backend compiled the program. The candidate requires full SSA ownership.
 
 ```sh
 out=build/runtime-type-check
-mkdir -p "$out"
-dart tool/build.dart "$out/dartc"
-"$out/dartc" test/programs/generics/runtime_type_arguments_survive_calls.dart \
-  --target=macos-arm64 --require-ssa --report-backend -o "$out/program"
-"$out/program" alternate
-"$out/dartc" test/driver/runtime_types/exercise.dart --experimental-ssa \
-  --target=macos-arm64 --kind=object --header "$out/exercise.h" -o "$out/exercise.o"
-clang -O2 -I"$out" -c bench/native/runtime_types.c -o "$out/host.o"
-clang -Wl,-dead_strip "$out/host.o" "$out/exercise.o" -o "$out/caller"
-"$out/caller"
-for choice in -1 1 0; do "$out/caller" 301784159 "$choice"; done
+dart tool/build.dart "$out/dartc-after"
+run_case() {
+  compiler="$out/dartc-$1"
+  dir="$out/$1-$2"
+  ownership=$3
+  shift 3
+  mkdir -p "$dir"
+  "$compiler" test/programs/generics/runtime_type_arguments_survive_calls.dart \
+    --target=macos-arm64 "$ownership" --report-backend "$@" -o "$dir/program"
+  "$dir/program" alternate
+  "$compiler" test/driver/runtime_types/exercise.dart --experimental-ssa \
+    --target=macos-arm64 --kind=object "$@" --header "$dir/exercise.h" -o "$dir/exercise.o"
+  clang -O2 -I"$dir" -c bench/native/runtime_types.c -o "$dir/host.o"
+  clang -Wl,-dead_strip "$dir/host.o" "$dir/exercise.o" -o "$dir/caller"
+  "$dir/caller"
+  for choice in -1 1 0; do "$dir/caller" 301784159 "$choice"; done
+}
+run_case before on  --experimental-ssa
+run_case before off --experimental-ssa --no-simplify-mir
+run_case after  on  --require-ssa
+run_case after  off --require-ssa --no-simplify-mir
+```
 
+The binary proof checks the candidate's optimized 12-byte leaf in `after-on/exercise.o`. The TLC runner compiles its own blind inputs in both modes.
+
+```sh
+out=build/runtime-type-check
 dart pub/dartc_object/tool/runtime_type_control.dart "$out/control.o"
 python3 -m venv "$out/solver"
 "$out/solver/bin/pip" install --no-deps --require-hashes -r tool/z3-macos-arm64.txt
-"$out/solver/bin/python" tool/validation/runtime_types/proof.py "$out/exercise.o" "$out/control.o"
-python3 -B tool/validation/runtime_types/blind.py "$out/dartc" /path/to/tla2tools.jar --seed 2641135935
+"$out/solver/bin/python" tool/validation/runtime_types/proof.py "$out/after-on/exercise.o" "$out/control.o"
+python3 -B tool/validation/runtime_types/blind.py "$out/dartc-after" /path/to/tla2tools.jar --seed 2641135935
 ```
 
 The blind runner verifies the jar digest for TLC v1.8.0. Use `--java` to select its JVM. Changes to the frontend, optimizer or model run a fresh blind challenge with the proposed compiler. The seed in its log reproduces any failure. The native PR checks reuse their built fixtures and solver environment for the two ownership cases and the binary proof. [Blind PR check](../../.github/workflows/runtime-types.yml) · [TLC release](https://github.com/tlaplus/tlaplus/releases/tag/v1.8.0)
