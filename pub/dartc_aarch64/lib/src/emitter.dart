@@ -8,6 +8,7 @@ import 'allocation.dart';
 import 'encoding.dart';
 import 'moves.dart';
 
+part 'branches.dart';
 part 'pairs.dart';
 
 /// Scratch registers, which hold a value only within one operation or move.
@@ -43,14 +44,33 @@ final class FunctionEmitter(
   final _addresses = <AddressSite>[];
   final _safepoints = <Safepoint>[];
 
+  /// The registers parameters arrive in, read while the guard of an early
+  /// return runs before the frame is built.
+  Map<ValueId, int>? _incoming;
+
+  /// Whether the block being emitted returns without a frame to restore.
+  var _frameless = false;
+
+  /// Where each page base's loads and stores are, to add the low bits to.
+  late final _lows = {for (final base in _allocation.pageBases) base: <int>[]};
+
   /// The code, or null where a conditional branch does not reach its target
   /// and the function needs to be [far].
   Fragment? emit() {
-    final blocks = function.blocks;
+    final early = _earlyReturn();
+    final blocks = [
+      for (final block in function.blocks)
+        if (block.id != early?.exit) block,
+      if (early != null)
+        function.blocks.firstWhere((block) => block.id == early.exit),
+    ];
     for (final (i, block) in blocks.indexed) {
       _lastAdd = null;
       _labels[block.id.index] = _words.length;
-      if (i == 0) _enter();
+      if (i == 0) {
+        if (early != null) _guard(block.end as Branch, early.rest);
+        _enter();
+      }
       final definitions = block.definitions;
       for (var d = 0; d < definitions.length; d++) {
         final (id, operation) = definitions[d];
@@ -61,7 +81,14 @@ final class FunctionEmitter(
           _operation(id, operation);
         }
       }
-      _transfer(block.end, blocks.elementAtOrNull(i + 1)?.id);
+      _frameless = block.id == early?.exit;
+      _transfer(switch (early) {
+        (:final rest, exit: _, value: _) when i == 0 => Jump(Edge(rest)),
+        (:final exit, :final value, rest: _) when exit == block.id => Return(
+          value,
+        ),
+        _ => block.end,
+      }, blocks.elementAtOrNull(i + 1)?.id);
     }
     for (final (at, label, bits, encode) in _fixups) {
       final distance = _labels[label]! - at;
@@ -222,6 +249,7 @@ final class FunctionEmitter(
 
   /// The register that has [value], using [scratch] if it is not in one.
   int _read(ValueId value, int scratch) {
+    if (_incoming?[value] case final register?) return register;
     if (_allocation.constants[value] case final bits?) {
       _constant(scratch, bits);
       return scratch;
@@ -360,10 +388,10 @@ final class FunctionEmitter(
           _words.add(addImmediate(d, at < 4096 ? sp : d, at & 4095));
         }
       case DataAddress(:final symbol):
-        _addresses.add(AddressSite(_words.length * 4, symbol));
-        _words
-          ..add(pageAddress(d))
-          ..add(addImmediate(d, d, 0));
+        final page = _lows[id];
+        _addresses.add(AddressSite(_words.length * 4, symbol, page));
+        _words.add(pageAddress(d));
+        if (page == null) _words.add(addImmediate(d, d, 0));
       case LoadWord(:final address, :final width, :final offset):
         final (base, scaled) = _memory(address, offset, width);
         _words.add(loadSized(d, base, width.bytes, scaled));
@@ -403,6 +431,7 @@ final class FunctionEmitter(
   /// A base register and an unsigned 12-bit scaled displacement.
   (int, int) _memory(ValueId address, int offset, AccessWidth width) {
     final base = _read(address, _left), scaled = offset ~/ width.bytes;
+    _lows[address]?.add(_words.length * 4);
     if (offset >= 0 && scaled < 4096 && offset % width.bytes == 0) {
       return (base, scaled);
     }
@@ -495,7 +524,7 @@ final class FunctionEmitter(
         _moveAll([
           _moveOf(value, .inRegister(resultRegister(function.signature))),
         ]);
-        _restoreFrame();
+        if (!_frameless) _restoreFrame();
         _words.add(returnToLink);
       case Jump(:final edge):
         _moveAll(_edgeMoves(edge));
@@ -503,51 +532,6 @@ final class FunctionEmitter(
       case Branch(:final condition, :final yes, :final no):
         _branch(condition, yes, no, next);
     }
-  }
-
-  /// What an equality with zero fused into a branch tests.
-  ValueId? _zeroTested(ValueId condition) {
-    final constants = _allocation.constants;
-    return switch (_allocation.comparisons[condition]) {
-      EqualI64(:final left, :final right) when constants[right] == 0 => left,
-      EqualI64(:final left, :final right) when constants[left] == 0 => right,
-      _ => null,
-    };
-  }
-
-  /// A comparison with zero branches on the register, as does a condition
-  /// that is not a comparison; any other comparison sets the flags.
-  void _branch(ValueId condition, Edge yes, Edge no, BlockId? next) {
-    final yesMoves = _edgeMoves(yes), noMoves = _edgeMoves(no);
-    final zero = _zeroTested(condition);
-    final holds = zero == null && _allocation.comparisons.containsKey(condition)
-        ? _condition(condition)
-        : null;
-    final tested = holds == null ? _read(zero ?? condition, _left) : 0;
-    int branchOn(bool expected, int distance) => holds == null
-        ? branchIfZero(tested, distance, ifNonzero: expected != (zero != null))
-        : branchIf(expected ? holds : holds.inverse, distance);
-    void jumpIf(bool expected, Object label) {
-      if (far) {
-        _words.add(branchOn(!expected, 2));
-        _jump(label);
-      } else {
-        _fixup(label, 19, (distance) => branchOn(expected, distance));
-      }
-    }
-
-    if (yesMoves.isEmpty && noMoves.isEmpty && yes.block == next) {
-      jumpIf(false, no.block.index);
-      return;
-    }
-    final trampoline = yesMoves.isEmpty ? null : Object();
-    jumpIf(true, trampoline ?? yes.block.index);
-    _moveAll(noMoves);
-    if (no.block != next || trampoline != null) _jump(no.block.index);
-    if (trampoline == null) return;
-    _labels[trampoline] = _words.length;
-    _moveAll(yesMoves);
-    if (yes.block != next) _jump(yes.block.index);
   }
 
   void _jump(Object label) => _fixup(label, 26, branch);

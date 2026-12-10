@@ -63,12 +63,10 @@ typedef HeapLayout = ({int words, List<int> references});
 /// free list.
 int objectWords(int fields) => fields < 1 ? 2 : fields + 1;
 
-/// The system calls that map, release and clear pages, and that end the
-/// process.
+/// The system calls that map and release pages, and that end the process.
 typedef PageServices = ({
   Declaration map,
   Declaration unmap,
-  Declaration clear,
   Declaration abort,
   int anonymous,
 });
@@ -102,9 +100,8 @@ const _returnsReference = CallSignature(returnsReference: true);
 
 /// Collects, then takes the object from the emptied young generation, which
 /// holds any object. Code allocates inline from [youngCursor] while it stays
-/// below [youngLimit], and calls this when it would not. The young
-/// generation's fields are already zero: mapped pages are, and each young
-/// collection clears what it used. With [everyAllocation] the limit stays at
+/// below [youngLimit], and calls this when it would not. The code that
+/// allocates writes every field. With [everyAllocation] the limit stays at
 /// the cursor, so every allocation collects.
 LirFunction _allocate({required bool everyAllocation}) {
   final f = WordBuilder(allocateObject);

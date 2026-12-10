@@ -400,9 +400,11 @@ program without heap objects links no allocator, collector or tables.
 A heap object is a header word holding its class tag, followed by its fields.
 Objects have at most 63 fields. `dartc_runtime` supplies the heap services as
 LIR, and the heap has two generations. New objects come from the young
-generation, a region from `mmap` that the allocator fills by moving a cursor;
-its pages start zeroed and each young collection clears what it used, so a
-new object needs only its header written. Old objects live in blocks of
+generation, a region from `mmap` that the allocator fills by moving a cursor.
+Code bumps the cursor inline and calls the allocator only when the region is
+full; the allocator collects and then takes the object. Nothing clears the
+region: lowering writes zero to each field not yet written before anything
+can read the object or a collection can trace it. Old objects live in blocks of
 64 KiB, each holding one object size, with a free list per size.
 
 Roots come from stack maps. In a program with a heap, every Dart call and

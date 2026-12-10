@@ -47,6 +47,11 @@ final class _Lowering(
   /// young, so storing into it never needs the collector to remember it.
   ValueId? _fresh;
 
+  /// The fields of new objects not yet written, by object. The young
+  /// generation is not cleared, so each is written zero before anything can
+  /// read the object or the collector can trace it.
+  final _unwritten = <ValueId, Set<int>>{};
+
   /// A MIR block lowers to blocks in order, which an allocation splits; the
   /// calls that collect when the young generation is full come last.
   final _blocks = <BasicBlock<WordOp>>[], _cold = <BasicBlock<WordOp>>[];
@@ -83,12 +88,25 @@ final class _Lowering(
     _heapBase = null;
     _fresh = null;
     for (final (id, op) in block.definitions) {
+      final writing = op is WriteField && !_unwritten.containsKey(op.value);
+      final reads = writing ? [op.value] : mirInputs(op);
+      if (op is NewInstance || reads.any(_unwritten.containsKey)) {
+        _definitions.addAll(_clearing());
+      }
+      final before = _definitions.length;
       final word = _operation(id, op);
       if (word != null) _definitions.add((id, word));
+      if (writing) _unwritten[op.receiver]?.remove(op.field);
+      if (_definitions
+          .skip(before)
+          .any((d) => d.$2 is CallDirect || d.$2 is CallAddress)) {
+        _definitions.insertAll(before, _clearing());
+      }
       if (word case CallDirect(collects: true) || CallAddress(collects: true)) {
         _fresh = null;
       }
     }
+    _definitions.addAll(_clearing());
     var end = _lowerTransfer(block.end, _add);
     if (result != null && end is Return) {
       final source = end.value, fields = _records[source];
@@ -100,6 +118,23 @@ final class _Lowering(
       end = Return(result);
     }
     _blocks.add(BasicBlock(_segment, _segmentParameters, _definitions, end));
+  }
+
+  /// Writes zero to every field of a new object not yet written.
+  List<(ValueId, WordOp)> _clearing() {
+    if (_unwritten.values.every((fields) => fields.isEmpty)) {
+      _unwritten.clear();
+      return const [];
+    }
+    final zero = ValueId(_next++);
+    final stores = [
+      (zero, ConstI64(0)),
+      for (final MapEntry(key: object, value: fields) in _unwritten.entries)
+        for (final field in fields)
+          (ValueId(_next++), StoreWord(object, zero, .word, 8 * (field + 1))),
+    ];
+    _unwritten.clear();
+    return stores;
   }
 
   /// Ends the current block with [end] and starts [next].
@@ -145,6 +180,7 @@ final class _Lowering(
       ], Jump(Edge(join, [made]))),
     );
     _fresh = id;
+    _unwritten[id] = {for (var field = 0; field < fields; field++) field};
   }
 
   void _writeFields(ValueId area, int width, ValueId Function(int) field) {

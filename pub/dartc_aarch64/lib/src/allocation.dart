@@ -66,6 +66,11 @@ final class Allocation(final LirFunction function) {
   /// Values that hold a heap reference or null.
   final references = <ValueId>{};
 
+  /// Data addresses used only as the base of loads and stores whose offsets
+  /// can take the address's low twelve bits, at most 4088 since data is
+  /// aligned to words. They hold only the page.
+  final pageBases = <ValueId>{};
+
   /// The slots holding references across each call that can collect.
   final safepoints = <ValueId, List<int>>{};
 
@@ -98,6 +103,7 @@ final class Allocation(final LirFunction function) {
     }
     // A callee can read storage borrowed from this frame until it returns.
     if (buffers.isNotEmpty) tailCalls.clear();
+    _pages();
     _references();
     _live();
     _hint();
@@ -138,6 +144,41 @@ final class Allocation(final LirFunction function) {
       }
       changed = references.length != before;
     }
+  }
+
+  void _pages() {
+    bool fits(int offset, AccessWidth width) =>
+        offset >= 0 &&
+        offset % width.bytes == 0 &&
+        offset + 4088 <= 4095 * width.bytes;
+    final unfit = <ValueId>{};
+    for (final block in function.blocks) {
+      for (final (id, op) in block.definitions) {
+        if (op is DataAddress) pageBases.add(id);
+        final base = switch (op) {
+          LoadWord(:final address, :final width, :final offset)
+              when fits(offset, width) =>
+            address,
+          LoadReference(:final address, :final offset)
+              when fits(offset, .word) =>
+            address,
+          StoreWord(:final address, :final value, :final width, :final offset)
+              when value != address && fits(offset, width) =>
+            address,
+          _ => null,
+        };
+        unfit.addAll(operandsOf(op).where((v) => v != base));
+      }
+      unfit.addAll([
+        ...switch (block.end) {
+          Return(:final value) => [value],
+          Branch(:final condition) => [condition],
+          Jump() => const <ValueId>[],
+        },
+        for (final edge in block.end.edges) ...edge.arguments,
+      ]);
+    }
+    pageBases.removeAll(unfit);
   }
 
   /// Records the references live after each collecting call. Intervals

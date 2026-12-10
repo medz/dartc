@@ -12,13 +12,18 @@ extension type const CallSite._(({int offset, String symbol}) _site) {
   String get symbol => _site.symbol;
 }
 
-/// An ADRP and its following ADD that take the address of a symbol.
-extension type const AddressSite._(({int offset, String symbol}) _site) {
-  const new(int offset, String symbol)
-    : this._((offset: offset, symbol: symbol));
+/// An ADRP that takes the page of a symbol, and the instructions that add
+/// its low twelve bits: the ADD after it, or the loads and stores through the
+/// page, which add them to their offsets.
+extension type const AddressSite._(
+  ({int offset, String symbol, List<int> lows}) _site,
+) {
+  new(int offset, String symbol, [List<int>? lows])
+    : this._((offset: offset, symbol: symbol, lows: lows ?? [offset + 4]));
 
   int get offset => _site.offset;
   String get symbol => _site.symbol;
+  List<int> get lows => _site.lows;
 }
 
 /// The machine code of one function, with calls of others by their symbols.
@@ -72,7 +77,11 @@ final class TextSection(
         branches.add(CallSite(at + site.offset, site.symbol));
       }
       for (final site in fragment.addresses) {
-        refs.add(AddressSite(at + site.offset, site.symbol));
+        refs.add(
+          AddressSite(at + site.offset, site.symbol, [
+            for (final low in site.lows) at + low,
+          ]),
+        );
       }
       for (final (:offset, :slots) in fragment.safepoints) {
         maps.add((offset: at + offset, slots: slots));
@@ -162,9 +171,25 @@ final class _MachoObject(
     }
     for (final site in text.addresses) {
       relocate(site.offset, 'l.${site.symbol}', 3, relative: true);
-      relocate(site.offset + 4, 'l.${site.symbol}', 4);
+      for (final low in site.lows) {
+        // A load or store keeps its offset as an addend, which comes first.
+        final instruction = words.getUint32(low, .little);
+        final scaled = instruction >> 10 & 0xfff;
+        if (instruction & 0x3b000000 == 0x39000000 && scaled != 0) {
+          words.setUint32(low, instruction & ~(0xfff << 10), .little);
+          sites.add((
+            low,
+            10 << 28 | 0x04000000 | scaled << (instruction >>> 30),
+          ));
+        }
+        relocate(low, 'l.${site.symbol}', 4);
+      }
     }
-    sites.sort((a, b) => b.$1.compareTo(a.$1));
+    final order = {for (final (i, site) in sites.indexed) site: i};
+    sites.sort(
+      (a, b) =>
+          a.$1 != b.$1 ? b.$1.compareTo(a.$1) : order[a]!.compareTo(order[b]!),
+    );
     final out = ByteWriter(.little);
     for (final (at, bits) in sites) {
       out

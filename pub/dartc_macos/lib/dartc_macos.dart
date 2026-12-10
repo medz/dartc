@@ -145,7 +145,6 @@ List<LirFunction> _heapServices(
 const _pages = (
   map: (library: 'libSystem', name: 'mmap'),
   unmap: (library: 'libSystem', name: 'munmap'),
-  clear: (library: 'libSystem', name: 'bzero'),
   abort: (library: 'libSystem', name: 'abort'),
   anonymous: 0x1000, // MAP_ANON
 );

@@ -30,6 +30,7 @@ extension on FunctionEmitter {
       _ => (null, 0, null),
     };
     if (address == null || address != other || offset % 8 != 0) return false;
+    if (_allocation.pageBases.contains(address)) return false;
     if (offset < -512 || offset > 496) return false;
     if (first case StoreWord(value: final a)) {
       final StoreWord(value: b) = op as StoreWord;

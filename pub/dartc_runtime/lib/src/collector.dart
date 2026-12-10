@@ -258,14 +258,12 @@ final class _Collector(
     pushed.end = Jump(next(pushed));
   }
 
-  /// Clears what the young generation used, and doubles it while what this
+  /// Empties the young generation, and doubles it while what this
   /// collection promoted exceeds an eighth of it.
   WordBlock _reset(WordBlock next) {
     final reset = f.block(), size = f.block(1), sized = f.block();
     final remap = f.block(), failed = f.block(), mapped = f.block();
     final done = f.block();
-    final bump = reset.add(LoadWord(heap, .word, _bump));
-    reset.add(CallDirect(pages.clear, [young, reset.add(SubI64(bump, young))]));
     reset.add(StoreWord(heap, young, .word, _bump));
     final promoted = reset.add(LoadWord(heap, .word, _promoted));
     final needed = reset.add(MulI64(promoted, reset.number(8)));
