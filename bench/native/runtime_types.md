@@ -78,14 +78,16 @@ Whole-process measurements interleaved baseline, candidate and baseline repeat. 
 
 ## Reproduce
 
-At the baseline revision, run `dart tool/build.dart build/runtime-type-check/dartc-before`. Switch to the candidate and use the same pinned SDK. The following commands build, link and run both MIR modes for each revision. The baseline reports which backend compiled the program. The candidate requires full SSA ownership.
+At the baseline revision, run `dart tool/build.dart build/runtime-type-check/dartc-before`. After it succeeds, switch to the candidate and use the same pinned SDK. Each run builds and links both MIR modes in a fresh directory. The baseline reports which backend compiled the program. The candidate requires full SSA ownership.
 
 ```sh
-out=build/runtime-type-check
+set -eu
+before=build/runtime-type-check/dartc-before
+out=$(mktemp -d build/runtime-type-check/run.XXXXXX)
 dart tool/build.dart "$out/dartc-after"
 run_case() {
-  compiler="$out/dartc-$1"
-  dir="$out/$1-$2"
+  compiler=$1
+  dir="$out/$2"
   ownership=$3
   shift 3
   mkdir -p "$dir"
@@ -99,16 +101,16 @@ run_case() {
   "$dir/caller"
   for choice in -1 1 0; do "$dir/caller" 301784159 "$choice"; done
 }
-run_case before on  --experimental-ssa
-run_case before off --experimental-ssa --no-simplify-mir
-run_case after  on  --require-ssa
-run_case after  off --require-ssa --no-simplify-mir
+run_case "$before"          before-on  --experimental-ssa
+run_case "$before"          before-off --experimental-ssa --no-simplify-mir
+run_case "$out/dartc-after" after-on   --require-ssa
+run_case "$out/dartc-after" after-off  --require-ssa --no-simplify-mir
 ```
 
-The binary proof checks the candidate's optimized 12-byte leaf in `after-on/exercise.o`. The TLC runner compiles its own blind inputs in both modes.
+In the same shell after the four builds succeed, use their `$out` directory for the binary proof. It checks the candidate's optimized 12-byte leaf in `after-on/exercise.o`. The TLC runner compiles its own blind inputs in both modes.
 
 ```sh
-out=build/runtime-type-check
+set -eu
 dart pub/dartc_object/tool/runtime_type_control.dart "$out/control.o"
 python3 -m venv "$out/solver"
 "$out/solver/bin/pip" install --no-deps --require-hashes -r tool/z3-macos-arm64.txt
