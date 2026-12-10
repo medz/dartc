@@ -17,11 +17,14 @@ export 'src/console.dart' show consoleFrameBound;
 
 part 'src/library_object.dart';
 
-/// Bounds the frames an allocation adds: the allocator and the collector it
-/// may call. The system calls they make cannot reenter Dart.
-int heapFrameBound() =>
-    integerFrameBound(allocate(_pages, everyAllocation: false)) +
-    integerFrameBound(collect(_pages, anchor: ''));
+/// Bounds the frames an allocation or a remembered store adds: every heap
+/// service at once. The system calls they make cannot reenter Dart.
+int heapFrameBound() => heapServices(
+  _pages,
+  anchor: '',
+  everyAllocation: false,
+  remembers: true,
+).map(integerFrameBound).fold(0, (a, b) => a + b);
 
 String serviceSymbol(Declaration d) =>
     d.library == 'libSystem' ? d.name : '${d.library}.${d.name}';
@@ -39,7 +42,7 @@ Uint8List linkCommand(
   required int? lineBytes,
   required Map<String, String> literals,
   int bindingBytes = 0,
-  Map<int, List<int>>? layouts,
+  Map<int, HeapLayout>? layouts,
   bool collectsAlways = false,
 }) {
   const start = (library: 'dartc:macos', name: 'start');
@@ -59,10 +62,7 @@ Uint8List linkCommand(
     for (final accessor in [getConsoleHook, setConsoleHook])
       if (called.contains(serviceSymbol(accessor)))
         consoleHook(accessor, writable: hookWritable),
-    if (heap) ...[
-      allocate(_pages, everyAllocation: collectsAlways),
-      collect(_pages, anchor: entry),
-    ],
+    if (heap) ..._heapServices(called, entry, collectsAlways: collectsAlways),
   ];
   final imports = <String>{};
   String nativeSymbol(Declaration target) {
@@ -130,21 +130,38 @@ LirFunction _commandEntry(
   return builder.finish();
 }
 
+/// The heap services, with the barrier only when a store calls it.
+List<LirFunction> _heapServices(
+  Set<String> called,
+  String entry, {
+  required bool collectsAlways,
+}) => heapServices(
+  _pages,
+  anchor: entry,
+  everyAllocation: collectsAlways,
+  remembers: called.contains(serviceSymbol(rememberStore)),
+);
+
 const _pages = (
   map: (library: 'libSystem', name: 'mmap'),
   unmap: (library: 'libSystem', name: 'munmap'),
+  clear: (library: 'libSystem', name: 'bzero'),
   abort: (library: 'libSystem', name: 'abort'),
   anonymous: 0x1000, // MAP_ANON
 );
 
-/// A 32-bit offset per class tag to its count of reference fields, followed
-/// by their slots.
-Uint8List _layoutTable(Map<int, List<int>> layouts) {
+/// A 32-bit offset per class tag to the object's words and its count of
+/// reference fields, followed by their slots.
+Uint8List _layoutTable(Map<int, HeapLayout> layouts) {
   final tags = layouts.keys.fold(0, (a, b) => a > b ? a : b) + 1;
   final words = <int>[for (var i = 0; i < tags; i++) 0];
-  for (final MapEntry(key: tag, value: slots) in layouts.entries) {
+  for (final MapEntry(key: tag, value: layout) in layouts.entries) {
     words[tag] = 4 * words.length;
-    words.addAll([slots.length, ...slots]);
+    words.addAll([
+      layout.words,
+      layout.references.length,
+      ...layout.references,
+    ]);
   }
   return _words32(words);
 }

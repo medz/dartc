@@ -43,6 +43,10 @@ final class _Lowering(
   late List<(ValueId, WordOp)> _definitions;
   ValueId? _bindingBase;
 
+  /// The object allocated since the last call that can collect. It is still
+  /// young, so storing into it never needs the collector to remember it.
+  ValueId? _fresh;
+
   LirFunction build() => LirFunction(
     function.declaration,
     function.blocks.map(_block),
@@ -60,9 +64,13 @@ final class _Lowering(
   BasicBlock<WordOp> _block(BasicBlock<MirOp> block) {
     _definitions = [];
     _bindingBase = null;
+    _fresh = null;
     for (final (id, op) in block.definitions) {
       final word = _operation(id, op);
       if (word != null) _definitions.add((id, word));
+      if (word case CallDirect(collects: true) || CallAddress(collects: true)) {
+        _fresh = op is NewInstance ? id : null;
+      }
     }
     var end = _lowerTransfer(block.end, _add);
     final result = _result;
@@ -121,12 +129,8 @@ final class _Lowering(
       .word,
       8 * (field + 1),
     ),
-    WriteField(:final receiver, :final field, :final value) => StoreWord(
-      receiver,
-      value,
-      .word,
-      8 * (field + 1),
-    ),
+    WriteField(:final receiver, :final field, :final value, :final reference) =>
+      _writeField(id, receiver, field, value, reference: reference),
     IntLiteral(:final value) => ConstI64(value),
     IntToDouble(:final value) => SignedI64ToF64(value),
     DoubleSqrt(:final value) => SqrtF64(value),
@@ -176,6 +180,19 @@ final class _Lowering(
     ),
     ConstructRecord(:final fields) => _construct(id, fields),
   };
+
+  Null _writeField(
+    ValueId id,
+    ValueId receiver,
+    int field,
+    ValueId value, {
+    required bool reference,
+  }) {
+    _definitions.add((id, StoreWord(receiver, value, .word, 8 * (field + 1))));
+    if (reference && receiver != _fresh) {
+      _add(CallDirect(rememberStore, [receiver, value]));
+    }
+  }
 
   WordOp? _newInstance(
     ValueId id,

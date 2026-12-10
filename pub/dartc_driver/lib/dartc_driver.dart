@@ -114,6 +114,7 @@ final class ObjectPlan(
             setConsoleHook: 1,
             decimalText: 2,
             allocateObject: 2,
+            rememberStore: 2,
           }
         : null;
     final mir = buildLibraryMir(
@@ -286,12 +287,7 @@ final class ObjectPlan(
         namesFunctions: namesFunctions,
         literals: _literals,
         bindingBytes: bindings.length * 8,
-        layouts: heap.isEmpty
-            ? null
-            : {
-                for (final objects in heap.values)
-                  for (final o in objects) o.tag: _layouts[o.tag]!,
-              },
+        layouts: heap.isEmpty ? null : _heapLayouts(heap, _layouts),
         collectsAlways: collectsAlways,
       ),
     );

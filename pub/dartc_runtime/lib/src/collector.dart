@@ -1,74 +1,127 @@
 part of '../dartc_runtime.dart';
 
-/// Marks what the stack's safepoints and the marked objects' reference fields
-/// reach, then sweeps every block of every size. Marking ends when its stack
-/// is empty, since an object is pushed only when it is first marked. A stack
-/// word between this frame and the stack base is a frame object, which holds
-/// no references.
-LirFunction collect(PageServices pages, {required String anchor}) =>
-    _Collector(pages, anchor).build();
+/// Collects the young generation, and the old one when it has twice the
+/// blocks that its last collection kept.
+///
+/// A young collection promotes what the stack's safepoints and the
+/// remembered objects name, then what the promoted objects name until the
+/// work stack is empty: each young object is promoted once. It then clears
+/// the young generation, and doubles it while what it promoted exceeds an
+/// eighth of it, so copying costs at most an eighth of allocating.
+///
+/// An old collection follows, when due, with the young generation empty: it
+/// walks the stack again to mark what the safepoints name and then what
+/// marked objects name, and sweeps. A stack word between this frame and the
+/// stack base is a frame object, which holds no references.
+LirFunction collect(
+  PageServices pages, {
+  required String anchor,
+  required bool everyAllocation,
+}) => _Collector(pages, anchor, everyAllocation).build();
 
-final class _Collector(final PageServices pages, final String anchor) {
+final class _Collector(
+  final PageServices pages,
+  final String anchor,
+  final bool everyAllocation,
+) {
   final f = WordBuilder(collectGarbage);
-  late final ValueId heap, here, base;
+  late final ValueId heap, here, base, young, end;
 
   LirFunction build() {
-    final start = f.block(), prepare = f.block(), failed = f.block();
-    final release = f.block();
+    final start = f.block(), first = f.block(), failed = f.block();
+    final mapped = f.block(), minor = f.block(), drained = f.block();
+    final old = f.block(), major = f.block(), finish = f.block();
     heap = start.add(DataAddress(heapState));
     here = start.add(FrameAddress());
     base = start.add(LoadWord(heap, .word));
-    final count = start.add(LoadWord(heap, .word, 8));
-    final finish = _finish();
-    start.end = Branch(count, prepare.edge(), finish.edge());
+    young = start.add(LoadWord(heap, .word, _young));
+    end = start.add(LoadWord(heap, .word, _end));
+    start.end = Branch(young, minor.edge(), first.edge());
 
-    // Each object takes at least 16 bytes, so a word per 16 bytes of blocks
-    // holds every object that can be marked.
-    final bytes = prepare.add(MulI64(count, prepare.number(_blockBytes ~/ 2)));
-    final stack = _mapPages(prepare, pages, bytes);
-    final walk = _walk(prepare, _drain(prepare, stack, release));
-    prepare.end = Branch(
-      prepare.add(IsZeroI64(prepare.offset(stack, 1))),
+    final block = _mapPages(first, pages, first.number(_blockBytes));
+    first.end = Branch(
+      first.add(IsZeroI64(first.offset(block, 1))),
       failed.edge(),
-      walk.edge([here, stack]),
+      mapped.edge(),
     );
     _abort(failed, pages);
-    release.add(CallDirect(pages.unmap, [stack, bytes]));
-    final sweep = _sweep(finish);
-    release.end = Jump(sweep.edge([release.number(2)]));
+    _setYoung(mapped, block, mapped.number(_blockBytes));
+    mapped.end = Return(mapped.number(0));
+
+    // The remembered objects become the work stack, which is empty.
+    final walk = _walk(_drain(drained));
+    minor.add(StoreWord(heap, minor.number(0), .word, _marking));
+    for (var word = 0; word < 24; word += 8) {
+      final remembered = minor.add(LoadWord(heap, .word, _remembered + word));
+      final work = minor.add(LoadWord(heap, .word, _work + word));
+      minor.add(StoreWord(heap, remembered, .word, _work + word));
+      minor.add(StoreWord(heap, work, .word, _remembered + word));
+    }
+    minor.end = Jump(walk.edge());
+    final marking = drained.add(LoadWord(heap, .word, _marking));
+    drained.end = Branch(marking, _sweep(finish).edge(), _reset(old).edge());
+
+    if (everyAllocation) {
+      old.end = Jump(major.edge());
+    } else {
+      final blocks = old.add(LoadWord(heap, .word, _blocks));
+      final threshold = old.add(LoadWord(heap, .word, _threshold));
+      final done = f.block();
+      old.end = Branch(
+        old.add(SignedLessI64(blocks, threshold)),
+        done.edge(),
+        major.edge(),
+      );
+      done.end = Return(done.number(0));
+    }
+    major.add(StoreWord(heap, major.number(1), .word, _marking));
+    major.end = Jump(walk.edge());
+    final count = finish.add(LoadWord(heap, .word, _blocks));
+    finish.add(
+      StoreWord(heap, finish.add(AddI64(count, count)), .word, _threshold),
+    );
+    finish.end = Return(finish.number(0));
     return f.finish();
   }
 
-  /// Follows the frame records from this frame to the stack base. Each holds
-  /// the caller's record and the return address, which a binary search finds
-  /// among the safepoints.
-  WordBlock _walk(WordBlock prepare, WordBlock drain) {
-    final walk = f.block(2), frame = f.block(), search = f.block(2);
-    final probe = f.block(), lower = f.block(), found = f.block(1);
-    final table = prepare.add(DataAddress(heapSafepoints));
-    final text = prepare.add(DataAddress(anchor));
-    final entries = prepare.add(LoadWord(table, .word32));
-    final keys = prepare.offset(table, 4);
-    final width = prepare.add(MulI64(entries, prepare.number(4)));
-    final starts = prepare.add(AddI64(keys, width));
-    final slots = prepare.offset(prepare.add(AddI64(starts, width)), 4);
+  void _setYoung(WordBlock block, ValueId start, ValueId bytes) {
+    block.add(StoreWord(heap, start, .word, _young));
+    block.add(StoreWord(heap, start, .word, _bump));
+    block.add(StoreWord(heap, block.add(AddI64(start, bytes)), .word, _end));
+  }
 
-    final [record, top] = walk.parameters;
+  /// Follows the frame records from this frame to the stack base and visits
+  /// each slot that the safepoint at a record's return address names. A
+  /// binary search finds the safepoint; a return address into runtime code
+  /// has none.
+  WordBlock _walk(WordBlock done) {
+    final entry = f.block(), walk = f.block(1), frame = f.block();
+    final search = f.block(2), probe = f.block(), lower = f.block();
+    final found = f.block(1), slot = f.block(1), root = f.block();
+    final table = entry.add(DataAddress(heapSafepoints));
+    final text = entry.add(DataAddress(anchor));
+    final entries = entry.add(LoadWord(table, .word32));
+    final keys = entry.offset(table, 4);
+    final width = entry.add(MulI64(entries, entry.number(4)));
+    final starts = entry.add(AddI64(keys, width));
+    final slots = entry.offset(entry.add(AddI64(starts, width)), 4);
+    entry.end = Jump(walk.edge([here]));
+
+    final record = walk.parameters.single;
     walk.end = Branch(
       walk.add(SubI64(record, base)),
       frame.edge(),
-      drain.edge([top]),
+      done.edge(),
     );
     final caller = frame.add(LoadWord(record, .word));
-    final returnAddress = frame.add(LoadWord(record, .word, 8));
-    final key = frame.add(SubI64(returnAddress, text));
+    final key = frame.add(SubI64(frame.add(LoadWord(record, .word, 8)), text));
     frame.end = Jump(search.edge([frame.number(0), entries]));
 
     final [lo, hi] = search.parameters;
     search.end = Branch(
       search.add(SignedLessI64(lo, hi)),
       probe.edge(),
-      walk.edge([caller, top]),
+      walk.edge([caller]),
     );
     final sum = probe.add(AddI64(lo, hi));
     final middle = probe.add(UnsignedDivideI64(sum, probe.number(2)));
@@ -83,185 +136,162 @@ final class _Collector(final PageServices pages, final String anchor) {
       search.edge([lo, middle]),
       found.edge([middle]),
     );
-    final entry = found.parameters.single;
-    final first = _word32(found, starts, entry);
-    final last = _word32(found, starts, found.offset(entry, 1));
-    final slot = _roots(slots, caller, last, walk);
-    found.end = Jump(slot.edge([first, top]));
-    return walk;
+    final index = found.parameters.single;
+    final last = _word32(found, starts, found.offset(index, 1));
+    found.end = Jump(slot.edge([_word32(found, starts, index)]));
+
+    final at = slot.parameters.single;
+    slot.end = Branch(
+      slot.add(SignedLessI64(at, last)),
+      root.edge(),
+      walk.edge([caller]),
+    );
+    final address = root.add(SubI64(caller, _word32(root, slots, at)));
+    _visit(root, address, (b) => slot.edge([b.offset(at, 1)]));
+    return entry;
   }
 
-  /// Marks and pushes the objects in the slots of one frame.
-  WordBlock _roots(
-    ValueId slots,
-    ValueId caller,
-    ValueId last,
-    WordBlock walk,
-  ) {
-    final slot = f.block(2), root = f.block(), inside = f.block();
-    final outside = f.block(), mark = f.block(), push = f.block();
-    final [index, top] = slot.parameters;
-    slot.end = Branch(
-      slot.add(SignedLessI64(index, last)),
-      root.edge(),
-      walk.edge([caller, top]),
+  /// Pops objects off the work stack and visits their reference fields
+  /// until it is empty. A popped object is marked, remembered, or a copy
+  /// just promoted; a remembered one leaves the list.
+  WordBlock _drain(WordBlock done) {
+    final drain = f.block(), pop = f.block(), marked = f.block();
+    final plain = f.block(), remembered = f.block(), fields = f.block(1);
+    final field = f.block(1), each = f.block();
+    final top = drain.add(LoadWord(heap, .word, _workTop));
+    final bottom = drain.add(LoadWord(heap, .word, _work));
+    drain.end = Branch(drain.add(SubI64(top, bottom)), pop.edge(), done.edge());
+    final popped = pop.offset(top, -8);
+    pop.add(StoreWord(heap, popped, .word, _workTop));
+    final object = pop.add(LoadWord(popped, .word));
+    final header = pop.add(LoadWord(object, .word));
+    pop.end = Branch(
+      pop.add(SignedLessI64(header, pop.number(0))),
+      marked.edge(),
+      plain.edge(),
     );
-    final distance = _word32(root, slots, index);
-    final address = root.add(SubI64(caller, distance));
-    final reference = root.add(LoadWord(address, .word));
-    final skip = slot.edge([root.offset(index, 1), top]);
-    root.end = Branch(reference, inside.edge(), skip);
+    marked.end = Jump(fields.edge([marked.offset(header, _marked)]));
+    plain.end = Branch(
+      plain.add(SignedLessI64(header, plain.number(_rememberedBit))),
+      fields.edge([header]),
+      remembered.edge(),
+    );
+    final cleared = remembered.offset(header, -_rememberedBit);
+    remembered.add(StoreWord(object, cleared, .word));
+    remembered.end = Jump(fields.edge([cleared]));
+
+    final tag = fields.parameters.single;
+    final layouts = fields.add(DataAddress(heapLayouts));
+    final layout = fields.add(AddI64(layouts, _word32(fields, layouts, tag)));
+    final count = fields.add(LoadWord(layout, .word32, 4));
+    fields.end = Jump(field.edge([fields.number(0)]));
+    final n = field.parameters.single;
+    field.end = Branch(
+      field.add(SignedLessI64(n, count)),
+      each.edge(),
+      drain.edge(),
+    );
+    final slot = _word32(each, each.offset(layout, 8), n);
+    final offset = each.add(MulI64(slot, each.number(8)));
+    final address = each.offset(each.add(AddI64(object, offset)), 8);
+    _visit(each, address, (b) => field.edge([b.offset(n, 1)]));
+    return drain;
+  }
+
+  /// Promotes a young reference while collecting the young generation, and
+  /// marks an old one while collecting the old generation.
+  void _visit(WordBlock at, ValueId address, Edge Function(WordBlock) next) {
+    final mark = f.block(), promote = f.block();
+    final marking = at.add(LoadWord(heap, .word, _marking));
+    at.end = Branch(marking, mark.edge(), promote.edge());
+    _mark(mark, address, next);
+    _promote(promote, address, next);
+  }
+
+  /// Replaces a young reference with its old copy.
+  void _promote(WordBlock at, ValueId address, Edge Function(WordBlock) next) {
+    final above = f.block(), move = f.block();
+    final reference = at.add(LoadWord(address, .word));
+    at.end = Branch(
+      at.add(SignedLessI64(reference, young)),
+      next(at),
+      above.edge(),
+    );
+    above.end = Branch(
+      above.add(SignedLessI64(reference, end)),
+      move.edge(),
+      next(above),
+    );
+    final moved = move.add(
+      CallDirect(_promoteObject, [reference], signature: _returnsReference),
+    );
+    move.add(StoreWord(address, moved, .word));
+    move.end = Jump(next(move));
+  }
+
+  /// Marks an old object the first time and pushes it on the work stack.
+  void _mark(WordBlock at, ValueId address, Edge Function(WordBlock) next) {
+    final inside = f.block(), outside = f.block(), check = f.block();
+    final push = f.block();
+    final reference = at.add(LoadWord(address, .word));
+    at.end = Branch(reference, inside.edge(), next(at));
     inside.end = Branch(
       inside.add(SignedLessI64(reference, here)),
-      mark.edge(),
+      check.edge(),
       outside.edge(),
     );
     outside.end = Branch(
       outside.add(SignedLessI64(reference, base)),
-      skip,
-      mark.edge(),
+      next(outside),
+      check.edge(),
     );
-    final header = mark.add(LoadWord(reference, .word));
-    mark.end = Branch(
-      mark.add(SignedLessI64(header, mark.number(0))),
-      skip,
+    final header = check.add(LoadWord(reference, .word));
+    check.end = Branch(
+      check.add(SignedLessI64(header, check.number(0))),
+      next(check),
       push.edge(),
     );
-    final marked = push.add(AddI64(header, push.number(_marked)));
-    push.add(StoreWord(reference, marked, .word));
-    push.add(StoreWord(top, reference, .word));
-    push.end = Jump(slot.edge([push.offset(index, 1), push.offset(top, 8)]));
-    return slot;
+    push.add(StoreWord(reference, push.offset(header, _marked), .word));
+    final pushed = _push(f, push, heap, reference, _work);
+    pushed.end = Jump(next(pushed));
   }
 
-  /// Pops marked objects and marks what their reference fields name.
-  WordBlock _drain(WordBlock prepare, ValueId stack, WordBlock release) {
-    final drain = f.block(1), pop = f.block(), field = f.block(2);
-    final visit = f.block(), check = f.block(), child = f.block();
-    final layouts = prepare.add(DataAddress(heapLayouts));
-    final pending = drain.parameters.single;
-    drain.end = Branch(
-      drain.add(SubI64(pending, stack)),
-      pop.edge(),
-      release.edge(),
+  /// Clears what the young generation used, and doubles it while what this
+  /// collection promoted exceeds an eighth of it.
+  WordBlock _reset(WordBlock next) {
+    final reset = f.block(), size = f.block(1), sized = f.block();
+    final remap = f.block(), failed = f.block(), mapped = f.block();
+    final done = f.block();
+    final bump = reset.add(LoadWord(heap, .word, _bump));
+    reset.add(CallDirect(pages.clear, [young, reset.add(SubI64(bump, young))]));
+    reset.add(StoreWord(heap, young, .word, _bump));
+    final promoted = reset.add(LoadWord(heap, .word, _promoted));
+    final needed = reset.add(MulI64(promoted, reset.number(8)));
+    final capacity = reset.add(SubI64(end, young));
+    reset.end = Jump(size.edge([capacity]));
+    final bytes = size.parameters.single;
+    size.end = Branch(
+      size.add(SignedLessI64(bytes, needed)),
+      size.edge([size.add(AddI64(bytes, bytes))]),
+      sized.edge(),
     );
-    final popped = pop.offset(pending, -8);
-    final object = pop.add(LoadWord(popped, .word));
-    final header = pop.add(LoadWord(object, .word));
-    final tag = pop.add(AddI64(header, pop.number(_marked)));
-    final layout = pop.add(AddI64(layouts, _word32(pop, layouts, tag)));
-    final fields = pop.add(LoadWord(layout, .word32));
-    pop.end = Jump(field.edge([pop.number(0), popped]));
-
-    final [n, top] = field.parameters;
-    field.end = Branch(
-      field.add(SignedLessI64(n, fields)),
-      visit.edge(),
-      drain.edge([top]),
+    sized.end = Branch(
+      sized.add(SubI64(bytes, capacity)),
+      remap.edge(),
+      done.edge(),
     );
-    final index = _word32(visit, visit.offset(layout, 4), n);
-    final offset = visit.add(MulI64(index, visit.number(8)));
-    final target = visit.add(
-      LoadWord(visit.add(AddI64(object, offset)), .word, 8),
+    remap.add(CallDirect(pages.unmap, [young, capacity]));
+    final block = _mapPages(remap, pages, bytes);
+    remap.end = Branch(
+      remap.add(IsZeroI64(remap.offset(block, 1))),
+      failed.edge(),
+      mapped.edge(),
     );
-    final skip = field.edge([visit.offset(n, 1), top]);
-    visit.end = Branch(target, check.edge(), skip);
-    final childHeader = check.add(LoadWord(target, .word));
-    check.end = Branch(
-      check.add(SignedLessI64(childHeader, check.number(0))),
-      skip,
-      child.edge(),
-    );
-    final marked = child.add(AddI64(childHeader, child.number(_marked)));
-    child.add(StoreWord(target, marked, .word));
-    child.add(StoreWord(top, target, .word));
-    child.end = Jump(field.edge([child.offset(n, 1), child.offset(top, 8)]));
-    return drain;
-  }
-
-  /// Visits each size in turn.
-  WordBlock _sweep(WordBlock finish) {
-    final sizes = f.block(1), size = f.block(), sized = f.block(1);
-    final words = sizes.parameters.single;
-    sizes.end = Branch(
-      sizes.add(SignedLessI64(words, sizes.number(maxObjectWords + 1))),
-      size.edge(),
-      finish.edge(),
-    );
-    final offset = size.add(MulI64(words, size.number(_classBytes)));
-    final record = size.offset(size.add(AddI64(heap, offset)), _classes);
-    final newest = size.add(LoadWord(record, .word, _blocks));
-    final blocks = _sweepBlocks(
-      size,
-      record,
-      newest,
-      size.add(MulI64(words, size.number(8))),
-      sized,
-    );
-    size.end = Jump(blocks.edge([size.number(0), newest, size.number(0)]));
-    sized.add(StoreWord(record, sized.parameters.single, .word, _free));
-    sized.end = Jump(sizes.edge([sized.offset(words, 1)]));
-    return sizes;
-  }
-
-  /// Unmarks live objects and links the others into a new free list. Only
-  /// the newest block still allocates from its cursor; any other block left
-  /// without live objects goes back to the system, with its free objects.
-  WordBlock _sweepBlocks(
-    WordBlock size,
-    ValueId record,
-    ValueId newest,
-    ValueId cellBytes,
-    WordBlock sized,
-  ) {
-    final blocks = f.block(3), block = f.block(), cells = f.block(3);
-    final cell = f.block(), live = f.block(), dead = f.block();
-    final swept = f.block(), unmap = f.block();
-    final bumped = size.add(LoadWord(record, .word, _cursor));
-    final [previous, current, list] = blocks.parameters;
-    blocks.end = Branch(current, block.edge(), sized.edge([list]));
-    final isNewest = block.add(IsZeroI64(block.add(SubI64(current, newest))));
-    final end = block.add(
-      SelectI64(isNewest, bumped, block.add(LoadWord(current, .word, 8))),
-    );
-    final first = block.offset(current, _blockHeader);
-    block.end = Jump(cells.edge([first, list, isNewest]));
-
-    final [at, free, kept] = cells.parameters;
-    cells.end = Branch(
-      cells.add(SignedLessI64(at, end)),
-      cell.edge(),
-      swept.edge(),
-    );
-    final header = cell.add(LoadWord(at, .word));
-    final following = cell.add(AddI64(at, cellBytes));
-    cell.end = Branch(
-      cell.add(SignedLessI64(header, cell.number(0))),
-      live.edge(),
-      dead.edge(),
-    );
-    live.add(
-      StoreWord(at, live.add(AddI64(header, live.number(_marked))), .word),
-    );
-    live.end = Jump(cells.edge([following, free, live.number(1)]));
-    dead.add(StoreWord(at, free, .word, 8));
-    dead.end = Jump(cells.edge([following, at, kept]));
-    final next = swept.add(LoadWord(current, .word));
-    swept.end = Branch(kept, blocks.edge([current, next, free]), unmap.edge());
-    unmap.add(StoreWord(previous, next, .word));
-    unmap.add(CallDirect(pages.unmap, [current, unmap.number(_blockBytes)]));
-    final count = unmap.add(LoadWord(heap, .word, 8));
-    unmap.add(StoreWord(heap, unmap.offset(count, -1), .word, 8));
-    unmap.end = Jump(blocks.edge([previous, next, list]));
-    return blocks;
-  }
-
-  /// The next collection waits until the heap has twice the blocks it kept.
-  WordBlock _finish() {
-    final finish = f.block();
-    final count = finish.add(LoadWord(heap, .word, 8));
-    finish.add(StoreWord(heap, finish.add(AddI64(count, count)), .word, 16));
-    finish.end = Return(finish.number(0));
-    return finish;
+    _abort(failed, pages);
+    _setYoung(mapped, block, bytes);
+    mapped.end = Jump(done.edge());
+    done.add(StoreWord(heap, done.number(0), .word, _promoted));
+    done.end = Jump(next.edge());
+    return reset;
   }
 }

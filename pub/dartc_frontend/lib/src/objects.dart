@@ -183,8 +183,14 @@ extension on _Builder {
       throw const _OutsideSlice();
     }
     _parameters(types);
-    void write(FieldElement field, ValueId value) =>
-        _define(WriteField(_this, objects.slot(field), value));
+    void write(FieldElement field, ValueId value) => _define(
+      WriteField(
+        _this,
+        objects.slot(field),
+        value,
+        reference: !_int(field.type),
+      ),
+    );
     for (final group in members.whereType<FieldDeclaration>().where(
       (g) => !g.isStatic,
     )) {
@@ -407,7 +413,9 @@ extension on _Builder {
               ReadField(receiver, slot, reference: !_int(field.type)),
             );
           }
-          _define(WriteField(receiver, slot, value));
+          _define(
+            WriteField(receiver, slot, value, reference: !_int(field.type)),
+          );
         } else {
           final result = _callMember(target, types, receiver, [
             if (value != null) (name: null, kind: _Value.integer, value: value),

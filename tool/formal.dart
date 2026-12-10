@@ -8,6 +8,9 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:dartc_aarch64/moves.dart';
+import 'package:dartc_ir/mir.dart';
+import 'package:dartc_ir/ssa.dart';
+import 'package:dartc_lowering/dartc_lowering.dart';
 
 import 'setup.dart' as setup;
 
@@ -18,6 +21,13 @@ Future<void> main() async {
   final moves = File('$lean/.lake/Moves.lean')..writeAsStringSync(_moves());
   await _run(['$bin/lake', 'env', '$bin/lean', moves.path], lean);
   stdout.writeln('Lean accepts every sequence dartc writes for $_plans plans.');
+  final placed = File('$lean/.lake/Placement.lean')
+    ..writeAsStringSync(_placements());
+  await _run(['$bin/lake', 'env', '$bin/lean', placed.path], lean);
+  stdout.writeln(
+    'Lean accepts what dartc places for $_programs programs, '
+    'which keep $_frames instances in their frames.',
+  );
 }
 
 var _plans = 0;
@@ -76,6 +86,146 @@ String _moves() {
 String _lean(List<Move> moves) {
   String place(Location at) => '${at.isRegister ? at.register : 64 + at.slot}';
   return '[${[for (final (:from, :bits, :to) in moves) '⟨${place(to)}, ${from == null ? '.lit ${BigInt.from(bits!).toUnsigned(64)}' : '.loc ${place(from)}'}⟩'].join(', ')}]';
+}
+
+var _programs = 0, _frames = 0;
+
+/// A Lean file in which the proved checker must accept what [placeInstances]
+/// places for each program that a fixed seed generates.
+String _placements() {
+  final lines = ['import dartc.lowering.placement', 'open placement'];
+  final random = Random(2);
+  for (; _programs < 300; _programs++) {
+    final graph = _graph(placeInstances(_program(random)));
+    lines.add('example : accepts $graph = true := by decide +kernel');
+  }
+  return '${lines.join('\n')}\n';
+}
+
+/// Up to three functions that make instances, call one another and a
+/// function outside the program, store, invoke, build records, return and
+/// pass values between their blocks.
+Map<Declaration, MirFunction> _program(Random random) {
+  const outside = (library: 'formal', name: 'outside');
+  final ids = [
+    for (var f = 0; f < 1 + random.nextInt(3); f++)
+      (library: 'formal', name: 'f$f'),
+  ];
+  final arity = {for (final id in ids) id: random.nextInt(3), outside: 2};
+  var next = 0;
+  MirFunction function(Declaration id) {
+    final blocks = 1 + random.nextInt(3);
+    final parameters = [
+      for (var b = 0; b < blocks; b++)
+        [
+          for (var p = 0; p < (b == 0 ? arity[id]! : random.nextInt(3)); p++)
+            ValueId(next++),
+        ],
+    ];
+    return MirFunction(id, [
+      for (var b = 0; b < blocks; b++)
+        () {
+          final values = [...parameters[b]];
+          final definitions = <(ValueId, MirOp)>[];
+          ValueId pick() => values[random.nextInt(values.length)];
+          List<ValueId> some(int count) => [
+            for (var i = 0; i < count; i++) pick(),
+          ];
+          void define(MirOp op) {
+            final value = ValueId(next++);
+            definitions.add((value, op));
+            values.add(value);
+          }
+
+          define(IntLiteral(b));
+          for (var d = random.nextInt(6); d > 0; d--) {
+            final target = random.nextInt(4) == 0
+                ? outside
+                : ids[random.nextInt(ids.length)];
+            define(switch (random.nextInt(5)) {
+              0 || 1 => NewInstance(0, 1, storage: .unlessEscaping),
+              2 => StaticCall(target, some(arity[target]!)),
+              3 =>
+                random.nextBool()
+                    ? WriteField(pick(), 0, pick(), reference: true)
+                    : Invoke(pick(), some(random.nextInt(3))),
+              _ => ConstructRecord(some(1 + random.nextInt(2))),
+            });
+          }
+          Edge edge() {
+            final to = random.nextInt(blocks);
+            return Edge(BlockId(to), some(parameters[to].length));
+          }
+
+          return BasicBlock(
+            BlockId(b),
+            parameters[b],
+            definitions,
+            switch (random.nextInt(3)) {
+              0 => Return(pick()),
+              1 => Jump(edge()),
+              _ => Branch(pick(), edge(), edge()),
+            },
+          );
+        }(),
+    ]);
+  }
+
+  return {for (final id in ids) id: function(id)};
+}
+
+/// [program] as a Lean graph and the values its frame instances flow to,
+/// which this tells from the MIR apart from [placeInstances]. A value
+/// returned, stored, passed to an invocation or a record, or passed to a
+/// function outside the program is a sink.
+String _graph(Map<Declaration, MirFunction> program) {
+  final index = {for (final (i, id) in program.keys.indexed) id: i};
+  final frames = <int>[], flows = <(int, int)>[], sinks = <int>[];
+  for (final MapEntry(key: id, value: body) in program.entries) {
+    int at(ValueId value) => 1000 * index[id]! + value.index;
+    final parameters = {for (final b in body.blocks) b.id: b.parameters};
+    for (final block in body.blocks) {
+      for (final (defined, op) in block.definitions) {
+        switch (op) {
+          case NewInstance(storage: .frame):
+            frames.add(at(defined));
+          case StaticCall(:final target, :final arguments):
+            for (final (i, argument) in arguments.indexed) {
+              if (program[target] case final callee?) {
+                final parameter = callee.parameters[i].index;
+                flows.add((at(argument), 1000 * index[target]! + parameter));
+              } else {
+                sinks.add(at(argument));
+              }
+            }
+          case WriteField(:final value) ||
+              WriteCell(:final value) ||
+              WriteBinding(:final value):
+            sinks.add(at(value));
+          case Invoke(:final arguments) ||
+              ConstructRecord(fields: final arguments):
+            sinks.addAll(arguments.map(at));
+          default:
+        }
+      }
+      if (block.end case Return(:final value)) sinks.add(at(value));
+      for (final edge in block.end.edges) {
+        for (final (i, argument) in edge.arguments.indexed) {
+          flows.add((at(argument), at(parameters[edge.block]![i])));
+        }
+      }
+    }
+  }
+  _frames += frames.length;
+  final held = {...frames}, pending = [...frames];
+  while (pending.isNotEmpty) {
+    final from = pending.removeLast();
+    for (final (a, b) in flows) {
+      if (a == from && held.add(b)) pending.add(b);
+    }
+  }
+  return '⟨$frames, [${flows.map((f) => '(${f.$1}, ${f.$2})').join(', ')}], '
+      '$sinks⟩ ${[...held]}';
 }
 
 Future<void> _run(List<String> command, String directory) async {

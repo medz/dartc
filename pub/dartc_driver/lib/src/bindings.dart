@@ -27,7 +27,7 @@ final class _IntegerFrames(
           .optimize(),
     );
     return (plain > optimized ? plain : optimized) +
-        (_allocates(body) ? _heapFrames : 0);
+        (_usesHeap(body) ? _heapFrames : 0);
   });
 }
 

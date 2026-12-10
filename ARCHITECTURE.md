@@ -398,9 +398,12 @@ program without heap objects links no allocator, collector or tables.
 [Escaping objects](https://github.com/medz/dartc/issues/352)
 
 A heap object is a header word holding its class tag, followed by its fields.
-`dartc_runtime` supplies the allocator and the collector as LIR. Blocks of
-64 KiB come from `mmap` and each serves one object size, first from its free
-list and then from a bump cursor. Objects have at most 63 fields.
+Objects have at most 63 fields. `dartc_runtime` supplies the heap services as
+LIR, and the heap has two generations. New objects come from the young
+generation, a region from `mmap` that the allocator fills by moving a cursor;
+its pages start zeroed and each young collection clears what it used, so a
+new object needs only its header written. Old objects live in blocks of
+64 KiB, each holding one object size, with a free list per size.
 
 Roots come from stack maps. In a program with a heap, every Dart call and
 every allocation can collect. The register allocator keeps a reference that
@@ -408,16 +411,26 @@ is live across such a call in a frame slot and records the slot at the call's
 return address. The collector walks the frame records from its own frame to
 the one the entry recorded, and finds each return address by binary search.
 A slot can name an object in a frame, which lies between the collector's
-frame and the stack base and holds no references. Marking uses an explicit
-stack and ends when it is empty, and heap fields are traced through a
-per-class table of reference slots. The sweep then rebuilds the free lists and returns each block left without
-live objects to the system, except the one each size still bumps from.
-Lowering reads and writes a field at an offset from the reference itself,
-so no derived address is live across a call, and objects do not move. The next collection waits until
-the heap has twice the blocks that the last one kept.
-`CompileOptions.collectsAlways` collects before every allocation instead.
-A guarded call's stack bound includes the allocator's and the collector's
-frames.
+frame and the stack base and holds no references. Lowering reads and writes a
+field at an offset from the reference itself, so no derived address is live
+across a call, and a collection may move objects.
+
+A young collection runs when the young generation is full. It copies each
+young object that a root, a remembered object or a copied object names into
+the old generation, once, and leaves the copy's address in its header. A
+store of a reference into an object calls the write barrier, which remembers
+an old object that comes to name a young one; lowering leaves the barrier out
+for a store into the object allocated since the last call that can collect,
+which is young. The young generation doubles while what a collection copies
+exceeds an eighth of it, so copying costs at most an eighth of allocating.
+When the old generation has twice the blocks that its last collection kept,
+the young collection is followed by an old one: it marks from the roots
+through a per-class table of reference slots with an explicit stack, rebuilds
+the free lists, and returns each block left without live objects to the
+system, except the one each size still bumps from.
+`CompileOptions.collectsAlways` collects both generations before every
+allocation instead. A guarded call's stack bound includes the frames of every
+heap service.
 
 For the `markdown` executable, start at `main` and include the required startup
 code. The front end resolves the application and its library dependencies.

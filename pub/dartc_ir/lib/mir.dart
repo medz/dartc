@@ -78,11 +78,14 @@ final class ReadField(
   final bool reference = false,
 }) extends MirOp;
 
+/// A store of a reference must tell the collector when an old object comes
+/// to name a young one.
 final class WriteField(
   final ValueId receiver,
   final int field,
-  final ValueId value,
-) extends MirOp;
+  final ValueId value, {
+  final bool reference = false,
+}) extends MirOp;
 
 /// Field values in positional then named order, after source-order evaluation.
 final class ConstructRecord(Iterable<ValueId> fields) extends MirOp {
@@ -228,11 +231,13 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
     field,
     reference: reference,
   ),
-  WriteField(:final receiver, :final field, value: final id) => WriteField(
-    value(receiver),
-    field,
-    value(id),
-  ),
+  WriteField(
+    :final receiver,
+    :final field,
+    value: final id,
+    :final reference,
+  ) =>
+    WriteField(value(receiver), field, value(id), reference: reference),
   WriteBinding(:final word, value: final id) => WriteBinding(word, value(id)),
   IntToString(value: final arg) => IntToString(value(arg)),
   IntToDouble(value: final arg) => IntToDouble(value(arg)),

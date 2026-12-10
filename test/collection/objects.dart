@@ -73,15 +73,16 @@ int more(int n) =>
     nested(n < 150 ? 3 : 7, n < 100 ? 1 : 4);
 
 // The first list stays reachable from this frame while the others are built.
+// Points come last, so a young node lost from an old one would read as one.
 int repeat(int times) {
   final kept = build(100);
   final rest = times == 0
       ? 0
       : sum(build(50)) +
             areas(times < 20 ? Square(times) : Rect(times, 2), 10) +
-            points(10) +
             more(times) +
-            repeat(times - 1);
+            repeat(times - 1) +
+            points(10);
   return sum(kept) + rest;
 }
 

@@ -6,6 +6,16 @@ bool _allocates(MirFunction body) => body.blocks.any(
   ),
 );
 
+/// Whether a body allocates or stores a reference, which may remember the
+/// receiver.
+bool _usesHeap(MirFunction body) =>
+    _allocates(body) ||
+    body.blocks.any(
+      (b) => b.definitions.any(
+        (d) => d.$2 is WriteField && (d.$2 as WriteField).reference,
+      ),
+    );
+
 /// The heap objects that each function allocates.
 Map<Declaration, List<({int tag, int fields})>> _heapObjects(
   Map<Declaration, MirFunction> bodies,
@@ -22,6 +32,16 @@ Map<Declaration, List<({int tag, int fields})>> _heapObjects(
             ))
               (tag: classTag, fields: fields),
       ],
+};
+
+/// The size and reference fields of each object allocated on the heap.
+Map<int, HeapLayout> _heapLayouts(
+  Map<Declaration, List<({int tag, int fields})>> heap,
+  Map<int, List<int>> references,
+) => {
+  for (final objects in heap.values)
+    for (final o in objects)
+      o.tag: (words: objectWords(o.fields), references: references[o.tag]!),
 };
 
 /// The functions whose calls can reach the collector: those that allocate

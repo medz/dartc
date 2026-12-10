@@ -308,7 +308,7 @@ extension on _Builder {
     final object = _define(
       NewInstance(target.tag, 1, storage: receiver ? .heap : .frame),
     );
-    _define(WriteField(object, 0, context));
+    _define(WriteField(object, 0, context, reference: receiver));
     return object;
   }
 
