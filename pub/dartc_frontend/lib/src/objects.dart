@@ -233,25 +233,27 @@ extension on _Builder {
     ValueId Function(ExecutableElement, _Instances) emit,
   ) {
     final targets = [for (final c in kind.classes) lookup(c).baseElement];
-    return _selectByTag(targets.length, receiver, (i) => kind.classes[i].tag, (
-      lo,
-      hi,
-    ) {
-      final first = targets[lo];
-      if (!targets.getRange(lo + 1, hi).every((t) => t == first)) return null;
-      return emit(
-        first,
-        lo == 0 && hi == targets.length
-            ? kind
-            : _Instances(kind.classes.sublist(lo, hi)),
-      );
-    });
+    return _selectByTag(
+      targets.length,
+      () => _define(ClassTag(receiver)),
+      (i) => kind.classes[i].tag,
+      (lo, hi) {
+        final first = targets[lo];
+        if (!targets.getRange(lo + 1, hi).every((t) => t == first)) return null;
+        return emit(
+          first,
+          lo == 0 && hi == targets.length
+              ? kind
+              : _Instances(kind.classes.sublist(lo, hi)),
+        );
+      },
+    );
   }
 
   /// A whole range can share one implementation. Only a split needs the tag.
   ValueId _selectByTag(
     int count,
-    ValueId receiver,
+    ValueId Function() readTag,
     int Function(int) tagAt,
     ValueId? Function(int, int) arm,
   ) {
@@ -260,10 +262,7 @@ extension on _Builder {
       if (arm(lo, hi) case final result?) return result;
       final mid = (lo + hi) ~/ 2;
       final test = _define(
-        IntLess(
-          tag ??= _define(ClassTag(receiver)),
-          _define(IntLiteral(tagAt(mid))),
-        ),
+        IntLess(tag ??= readTag(), _define(IntLiteral(tagAt(mid)))),
       );
       return _choose(test, () => select(lo, mid), () => select(mid, hi));
     }

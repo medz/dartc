@@ -41,3 +41,7 @@ Run on macOS ARM64 with Xcode command-line tools and Lean 4.34.1. The fixture ha
 On a macOS ARM64 development machine the four TLC runs together took 1.6 seconds with the 4.5 MB jar already present. Building and executing both native inbox variants took 14.8 seconds. The move proof, disassembly, four links and native calls took 2.4–2.9 seconds with Lean installed. Its cold toolchain download is 562 MB and expands to about 2.7 GiB.
 
 CI selects the inbox and move jobs independently by changed paths. Either can also run manually. A change to the locking, notification or teardown protocol calls for checking the transition mapping and replay. A change to the allocator's scratch policy, move instruction set or frame layout calls for checking the model and decoder together. The default Dart suite needs neither toolchain. [Inbox workflow](../../.github/workflows/inbox-validation.yml) · [Move workflow](../../.github/workflows/parallel-moves.yml)
+
+## Runtime type tests and casts
+
+TLC checks an independent finite subtype model against strictly compiled macOS ARM64 programs. Z3 checks the tag partition and the emitted comparison leaf. The benchmark report records both proofs, the held-out seed, negative controls and reproduction commands. [Runtime type validation](../../bench/native/runtime_types.md)

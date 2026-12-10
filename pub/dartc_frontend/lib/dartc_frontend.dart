@@ -14,6 +14,7 @@ part 'src/invocations.dart';
 part 'src/closures.dart';
 part 'src/function_calls.dart';
 part 'src/catches.dart';
+part 'src/type_tests.dart';
 
 /// The compiled Dart bodies and the facts discovered while building them.
 typedef LibraryMir = ({
@@ -166,6 +167,7 @@ final class _FunctionSources(
   final Iterable<CompilationUnit> units,
   final Iterable<CompilationUnit> Function(LibraryElement)? _sdkUnits,
 ) {
+  final typeTags = <(DartType, bool), int>{};
   late final objects = _Objects(units);
   late final closures = _Closures(this);
   late final userFunctions = _functions(units).toList();

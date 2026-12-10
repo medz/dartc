@@ -33,6 +33,7 @@ Future<void> main() async {
           if (optimized || pass != .simplifyMir) pass,
       },
     );
+    await _compileRuntimeTypes(host, sdk, options(), optimized);
     await _compileObjectCalls(host, sdk, options(), optimized);
     await _compileClosureCalls(host, sdk, options(), optimized);
     for (final (name, body) in [('direct', 'directSum'), ('local', 'sum')]) {
@@ -167,6 +168,32 @@ Future<void> _compileCaller(
     'caller',
   ], output);
   if (link.exitCode != 0) throw StateError('$name: ${link.stderr}');
+}
+
+Future<void> _compileRuntimeTypes(
+  Host host,
+  SdkSources sdk,
+  CompileOptions options,
+  bool optimized,
+) async {
+  final output = 'build/test/runtime_types/mir-$optimized';
+  await _compileCaller(
+    host,
+    sdk,
+    options,
+    File('test/driver/runtime_types/exercise.dart').absolute,
+    name: 'exercise',
+    bodies: ['exercise'],
+    caller: File('bench/native/runtime_types.c').absolute.path,
+    output: output,
+  );
+  await _strictExecutable(
+    File('test/programs/generics/runtime_type_arguments_survive_calls.dart')
+        .absolute,
+    sdk,
+    options,
+    '$output/program',
+  );
 }
 
 Future<void> _compileObjectCalls(

@@ -2,6 +2,7 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 
 part 'src/cells.dart';
+part 'src/boolean_returns.dart';
 part 'src/leaf_calls.dart';
 
 extension MirOptimization on MirFunction {
@@ -38,7 +39,7 @@ extension MirOptimization on MirFunction {
 
   /// Folds local projections and bypasses empty arms of conditionals.
   MirFunction optimize() {
-    final projected = _foldLocalValues(this);
+    final projected = _foldBooleanReturns(_foldLocalValues(this));
     final forwards = {
       for (final block in projected.blocks)
         if (block.parameters.isEmpty && block.definitions.isEmpty)

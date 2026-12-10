@@ -99,7 +99,8 @@ void main() {
           final mode = '$_artifacts/mir-$optimized';
           expect(await host.run('$mode/effects'), (
             code: 0,
-            output: 'f\ng\n7\nf\ng\n9\nf\ng\n9\n',
+            output:
+                'f\ng\n7\nf\ng\n9\nf\ng\n9\nf\n71\ng\n92\nf\n7\n7\n13\n13\n',
             errors: '',
           ), reason: mode);
           final thrown = await host.run('$mode/throwing');

@@ -44,14 +44,17 @@ extension on _Builder {
             request(target, [_valueType(target.formalParameters.single.type)!]),
           ),
         );
-      case FunctionExpressionInvocation(:final function, :final argumentList)
+      case FunctionExpressionInvocation(
+            :final function,
+            staticInvokeType: FunctionType(formalParameters: [final parameter]),
+            argumentList: ArgumentList(arguments: [final Expression argument]),
+          )
           when _kind(function) == _Value.recordCallback ||
               executable && _kind(function) == _Value.callback:
         return _define(
-          Invoke(
-            _expression(function),
-            argumentList.arguments.map((e) => _expression(e as Expression)),
-          ),
+          Invoke(_expression(function), [
+            _callbackArgument(argument, parameter.type),
+          ]),
         );
 
       case ThrowExpression(:final expression):
@@ -92,6 +95,22 @@ extension on _Builder {
       if (kind != null) return _functionValue(node, kind);
     }
     return _objectExpression(node);
+  }
+
+  ValueId _callbackArgument(Expression argument, DartType parameter) {
+    final value = _expression(argument), kind = _kind(argument);
+    if (kind == null || !_assignable(parameter, kind)) {
+      throw const _OutsideSlice();
+    }
+    if (kind is! _Shapes) return value;
+    // The callback borrows record fields in order, starting at slot zero.
+    final width = _recordWidth(parameter);
+    if (width == 0) throw const _OutsideSlice();
+    return _define(
+      ConstructRecord([
+        for (var i = 0; i < width; i++) _define(ReadCell(value, i + 1)),
+      ]),
+    );
   }
 
   /// Bind only after evaluating every argument in source order. Defaults and
@@ -142,6 +161,9 @@ extension on _Builder {
       }
     }
     for (final (index, p) in params.indexed) {
+      if (bound[index].kind is _Shapes && !_specialized(_valueType(p.type))) {
+        throw const _OutsideSlice();
+      }
       if (!_assignable(p.type, bound[index].kind)) {
         if (!_int(p.type) || !_certainlyNotInt(bound[index].kind)) {
           throw const _OutsideSlice();
@@ -300,6 +322,12 @@ extension on _Builder {
           )) {
         return _functionEquals(left, _expression(a), right, _expression(b));
       }
+      if (left is _Shapes &&
+          right is _Shapes &&
+          left.choices.every((c) => c.freshList) &&
+          right.choices.every((c) => c.freshList)) {
+        return _define(WordEquals(_expression(a), _expression(b)));
+      }
       if (left is _Instances && right is _Instances ||
           left == right &&
               const {
@@ -338,7 +366,8 @@ extension on _Builder {
     for (final (i, argument) in list.arguments.indexed) {
       if (argument is! Expression) throw const _OutsideSlice();
       types.add(_argumentKind(target.formalParameters[i], argument));
-      arguments.add(_expression(argument));
+      final kind = types.last;
+      arguments.add(_represented(argument, _expression(argument), kind));
     }
     return _staticCall(target, types, arguments);
   }
