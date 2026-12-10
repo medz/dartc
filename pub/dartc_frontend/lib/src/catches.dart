@@ -46,7 +46,8 @@ extension on _Builder {
       h.throws.add((_current, value));
     } else if (_inherited & kind.bit != 0) {
       _define(WriteCell(_exceptionOut!, 0, _define(IntLiteral(kind.tag))));
-      _current.end = Return(value);
+      _define(WriteCell(_exceptionOut!, 1, value));
+      _current.end = Return(_define(IntLiteral(0)));
     } else {
       throw const _OutsideSlice();
     }
@@ -138,7 +139,9 @@ extension on _Builder {
         _recordWidth(target.returnType) != 0) {
       throw const _OutsideSlice();
     }
-    final status = _define(NewCells(1));
+    // The payload comes back in the status cells, so the result register
+    // holds only what the call returns.
+    final status = _define(NewCells(2));
     _define(WriteCell(status, 0, _define(IntLiteral(0))));
     final value = _define(
       StaticCall(request(target, [...types, _CatchMode(bits)]), [
@@ -156,7 +159,7 @@ extension on _Builder {
       final yes = _block(), no = _block();
       _current.end = Branch(test, Edge(yes.id), Edge(no.id));
       _current = yes;
-      _exceptionExit(k, value);
+      _exceptionExit(k, _define(ReadCell(status, 1)));
       _current = no;
     }
     return value;

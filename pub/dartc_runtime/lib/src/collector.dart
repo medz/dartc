@@ -4,8 +4,7 @@ part of '../dartc_runtime.dart';
 /// reach, then sweeps every block of every size. Marking ends when its stack
 /// is empty, since an object is pushed only when it is first marked. A stack
 /// word between this frame and the stack base is a frame object, which holds
-/// no references. The next collection waits until the heap has twice the
-/// blocks that this one kept.
+/// no references.
 LirFunction collect(PageServices pages, {required String anchor}) =>
     _Collector(pages, anchor).build();
 
@@ -21,7 +20,7 @@ final class _Collector(final PageServices pages, final String anchor) {
     base = start.add(LoadWord(heap, .word));
     final count = start.add(LoadWord(heap, .word, 8));
     final finish = _finish();
-    start.end = Branch(count, prepare.edge(), finish.edge([start.number(0)]));
+    start.end = Branch(count, prepare.edge(), finish.edge());
 
     // Each object takes at least 16 bytes, so a word per 16 bytes of blocks
     // holds every object that can be marked.
@@ -36,7 +35,7 @@ final class _Collector(final PageServices pages, final String anchor) {
     _abort(failed, pages);
     release.add(CallDirect(pages.unmap, [stack, bytes]));
     final sweep = _sweep(finish);
-    release.end = Jump(sweep.edge([release.number(2), release.number(0)]));
+    release.end = Jump(sweep.edge([release.number(2)]));
     return f.finish();
   }
 
@@ -180,14 +179,14 @@ final class _Collector(final PageServices pages, final String anchor) {
     return drain;
   }
 
-  /// Visits each size in turn and counts the bytes of marked objects.
+  /// Visits each size in turn.
   WordBlock _sweep(WordBlock finish) {
-    final sizes = f.block(2), size = f.block(), sized = f.block(2);
-    final [words, kept] = sizes.parameters;
+    final sizes = f.block(1), size = f.block(), sized = f.block(1);
+    final words = sizes.parameters.single;
     sizes.end = Branch(
       sizes.add(SignedLessI64(words, sizes.number(maxObjectWords + 1))),
       size.edge(),
-      finish.edge([kept]),
+      finish.edge(),
     );
     final offset = size.add(MulI64(words, size.number(_classBytes)));
     final record = size.offset(size.add(AddI64(heap, offset)), _classes);
@@ -199,15 +198,15 @@ final class _Collector(final PageServices pages, final String anchor) {
       size.add(MulI64(words, size.number(8))),
       sized,
     );
-    size.end = Jump(blocks.edge([newest, size.number(0), kept]));
-    final [free, total] = sized.parameters;
-    sized.add(StoreWord(record, free, .word, _free));
-    sized.end = Jump(sizes.edge([sized.offset(words, 1), total]));
+    size.end = Jump(blocks.edge([size.number(0), newest, size.number(0)]));
+    sized.add(StoreWord(record, sized.parameters.single, .word, _free));
+    sized.end = Jump(sizes.edge([sized.offset(words, 1)]));
     return sizes;
   }
 
   /// Unmarks live objects and links the others into a new free list. Only
-  /// the newest block still allocates from its cursor.
+  /// the newest block still allocates from its cursor; any other block left
+  /// without live objects goes back to the system, with its free objects.
   WordBlock _sweepBlocks(
     WordBlock size,
     ValueId record,
@@ -217,22 +216,22 @@ final class _Collector(final PageServices pages, final String anchor) {
   ) {
     final blocks = f.block(3), block = f.block(), cells = f.block(3);
     final cell = f.block(), live = f.block(), dead = f.block();
-    final nextBlock = f.block();
+    final swept = f.block(), unmap = f.block();
     final bumped = size.add(LoadWord(record, .word, _cursor));
-    final [current, list, total] = blocks.parameters;
-    blocks.end = Branch(current, block.edge(), sized.edge([list, total]));
+    final [previous, current, list] = blocks.parameters;
+    blocks.end = Branch(current, block.edge(), sized.edge([list]));
     final isNewest = block.add(IsZeroI64(block.add(SubI64(current, newest))));
     final end = block.add(
       SelectI64(isNewest, bumped, block.add(LoadWord(current, .word, 8))),
     );
     final first = block.offset(current, _blockHeader);
-    block.end = Jump(cells.edge([first, list, total]));
+    block.end = Jump(cells.edge([first, list, isNewest]));
 
-    final [at, free, sum] = cells.parameters;
+    final [at, free, kept] = cells.parameters;
     cells.end = Branch(
       cells.add(SignedLessI64(at, end)),
       cell.edge(),
-      nextBlock.edge(),
+      swept.edge(),
     );
     final header = cell.add(LoadWord(at, .word));
     final following = cell.add(AddI64(at, cellBytes));
@@ -244,26 +243,24 @@ final class _Collector(final PageServices pages, final String anchor) {
     live.add(
       StoreWord(at, live.add(AddI64(header, live.number(_marked))), .word),
     );
-    live.end = Jump(
-      cells.edge([following, free, live.add(AddI64(sum, cellBytes))]),
-    );
+    live.end = Jump(cells.edge([following, free, live.number(1)]));
     dead.add(StoreWord(at, free, .word, 8));
-    dead.end = Jump(cells.edge([following, at, sum]));
-    final next = nextBlock.add(LoadWord(current, .word));
-    nextBlock.end = Jump(blocks.edge([next, free, sum]));
+    dead.end = Jump(cells.edge([following, at, kept]));
+    final next = swept.add(LoadWord(current, .word));
+    swept.end = Branch(kept, blocks.edge([current, next, free]), unmap.edge());
+    unmap.add(StoreWord(previous, next, .word));
+    unmap.add(CallDirect(pages.unmap, [current, unmap.number(_blockBytes)]));
+    final count = unmap.add(LoadWord(heap, .word, 8));
+    unmap.add(StoreWord(heap, unmap.offset(count, -1), .word, 8));
+    unmap.end = Jump(blocks.edge([previous, next, list]));
     return blocks;
   }
 
+  /// The next collection waits until the heap has twice the blocks it kept.
   WordBlock _finish() {
-    final finish = f.block(1);
-    final kept = finish.parameters.single;
-    final blocks = finish.add(
-      UnsignedDivideI64(
-        finish.offset(kept, _blockBytes - 1),
-        finish.number(_blockBytes),
-      ),
-    );
-    finish.add(StoreWord(heap, finish.add(AddI64(blocks, blocks)), .word, 16));
+    final finish = f.block();
+    final count = finish.add(LoadWord(heap, .word, 8));
+    finish.add(StoreWord(heap, finish.add(AddI64(count, count)), .word, 16));
     finish.end = Return(finish.number(0));
     return finish;
   }

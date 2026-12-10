@@ -151,17 +151,21 @@ extension on _Builder {
     final c = node.constructorName.element!.baseElement;
     final kind = _instanceKind(node), cls = kind.classes.single;
     final args = _arguments(node.argumentList);
+    final receiver = _newObject(cls);
+    _callMember(c, kind, receiver, args);
+    return receiver;
+  }
+
+  /// An object that holds references is traced, so it lives on the heap.
+  ValueId _newObject(_Class cls) {
     sources.layouts[cls.tag] = cls.references;
-    // An object that holds references is traced, so it lives on the heap.
-    final receiver = _define(
+    return _define(
       NewInstance(
         cls.tag,
         cls.fields.length,
         storage: cls.references.isEmpty ? .unlessEscaping : .heap,
       ),
     );
-    _callMember(c, kind, receiver, args);
-    return receiver;
   }
 
   MirFunction constructor(

@@ -1,6 +1,8 @@
 // Objects that outlive the call creating them: lists linked through
-// nullable fields, objects returned through overridden methods, and an
-// object without references that escapes by being returned.
+// nullable fields, objects returned through overridden methods and
+// constructor tear-offs, objects held only by a dynamic parameter or a
+// method tear-off, and a reference defined on one branch of a nested
+// conditional.
 
 abstract class Shape() {
   int area();
@@ -43,6 +45,33 @@ int areas(Shape s, int steps) =>
 
 int points(int n) => n == 0 ? 0 : offset(Point(n, n), 3).x + points(n - 1);
 
+Point made(int n) {
+  final f = Point.new;
+  return f(n, n);
+}
+
+int same(dynamic held) => identical(held, build(1)) ? 1 : 0;
+
+int torn(int Function() area, int n) => sum(build(n)) + area();
+
+int nested(int a, int b) {
+  if (a < 5) {
+    final first = build(a);
+    if (b < 3) return sum(first) + sum(build(b));
+    return sum(first);
+  } else {
+    return sum(build(b));
+  }
+}
+
+int tearOff(Shape s) => torn(s.area, 3);
+
+int more(int n) =>
+    made(n).y +
+    same(build(2)) +
+    tearOff(n < 5 ? Square(n) : Rect(n, 1)) +
+    nested(n < 150 ? 3 : 7, n < 100 ? 1 : 4);
+
 // The first list stays reachable from this frame while the others are built.
 int repeat(int times) {
   final kept = build(100);
@@ -51,6 +80,7 @@ int repeat(int times) {
       : sum(build(50)) +
             areas(times < 20 ? Square(times) : Rect(times, 2), 10) +
             points(10) +
+            more(times) +
             repeat(times - 1);
   return sum(kept) + rest;
 }

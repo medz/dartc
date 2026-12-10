@@ -81,6 +81,9 @@ final class Allocation(final LirFunction function) {
   final _intervals = <ValueId, (int, int)>{};
   final _callPositions = <int>[];
   final _collections = <ValueId, int>{};
+  late final _liveIn = <BlockId, Set<ValueId>>{
+    for (final block in function.blocks) block.id: {},
+  };
   final _hints = <ValueId, int>{};
 
   this {
@@ -137,15 +140,28 @@ final class Allocation(final LirFunction function) {
     }
   }
 
+  /// Records the references live after each collecting call. Intervals
+  /// cover blocks where a value was never defined, so this walks each block
+  /// back from what its successors need instead.
   void _mapSafepoints() {
-    for (final MapEntry(key: call, value: position) in _collections.entries) {
-      final slots = [
-        for (final value in references)
-          if (_intervals[value] case (final start, final end)
-              when start < position && position < end)
-            locations[value]!.slot,
-      ]..sort();
-      if (slots.isNotEmpty) safepoints[call] = slots;
+    for (final block in function.blocks) {
+      final live = {
+        for (final edge in block.end.edges) ..._liveIn[edge.block]!,
+        ..._transferReads(block.end),
+      };
+      for (final (id, operation) in block.definitions.reversed) {
+        live.remove(id);
+        if (_collections.containsKey(id)) {
+          final slots = [
+            for (final value in live)
+              if (references.contains(value)) locations[value]!.slot,
+          ]..sort();
+          if (slots.isNotEmpty) safepoints[id] = slots;
+        }
+        if (!comparisons.containsKey(id)) {
+          live.addAll(operandsOf(operation).expand(_read));
+        }
+      }
     }
   }
 
@@ -253,9 +269,7 @@ final class Allocation(final LirFunction function) {
       }
       _end[block.id] = position++;
     }
-    final liveIn = <BlockId, Set<ValueId>>{
-      for (final block in function.blocks) block.id: {},
-    };
+    final liveIn = _liveIn;
     for (var changed = true; changed;) {
       changed = false;
       for (final block in function.blocks.reversed) {

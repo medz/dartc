@@ -415,14 +415,19 @@ bool _neverCompletes(Expression expression) =>
     expression.staticType is NeverType &&
     expression.staticType!.nullabilitySuffix == .none;
 
-CallSignature _callSignature(ExecutableElement element) {
+/// The parameters that hold references follow from the kinds a body was
+/// specialized for: an object, or a function value whose context may be a
+/// receiver or a packed receiver. Other contexts are frame addresses, which
+/// the collector passes over.
+CallSignature _callSignature(
+  ExecutableElement element, [
+  List<_Kind> parameters = const [],
+]) {
   final returnsDouble = element.returnType.isDartCoreDouble;
   final recordResult = _recordWidth(element.returnType);
-  final offset = _hasReceiver(element) ? 1 : 0;
   final references = {
-    if (offset != 0) 0,
-    for (final (i, p) in element.formalParameters.indexed)
-      if (_valueType(p.type) == _Value.instance) i + offset,
+    for (final (i, kind) in parameters.indexed)
+      if (kind is _Instances || kind is _Functions) i,
   };
   final returnsReference =
       element is! ConstructorElement &&

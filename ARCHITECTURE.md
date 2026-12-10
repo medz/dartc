@@ -410,7 +410,8 @@ the one the entry recorded, and finds each return address by binary search.
 A slot can name an object in a frame, which lies between the collector's
 frame and the stack base and holds no references. Marking uses an explicit
 stack and ends when it is empty, and heap fields are traced through a
-per-class table of reference slots. The sweep then rebuilds the free lists.
+per-class table of reference slots. The sweep then rebuilds the free lists and returns each block left without
+live objects to the system, except the one each size still bumps from.
 Lowering reads and writes a field at an offset from the reference itself,
 so no derived address is live across a call, and objects do not move. The next collection waits until
 the heap has twice the blocks that the last one kept.

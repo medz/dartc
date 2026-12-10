@@ -199,7 +199,7 @@ extension on _Builder {
       final bound = _bindArguments(target, args, dynamicCall: dynamicCall);
       if (target is ConstructorElement) {
         final cls = objects.of(target.enclosingElement);
-        final receiver = _define(NewInstance(cls.tag, cls.fields.length));
+        final receiver = _newObject(cls);
         _staticCall(
           target,
           [cls.type, for (final a in bound) a.kind],

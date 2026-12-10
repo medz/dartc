@@ -25,6 +25,7 @@ final class _Builder(
   final _locals = <Element, ValueId>{};
   final _kinds = <Element, _Kind>{};
   late final _Instances _receiverKind;
+  late final List<_Kind> _types;
   late final ValueId _this;
   final _blocks = <_Block>[];
   late _Block _current;
@@ -66,6 +67,7 @@ final class _Builder(
   }
 
   void _parameters(List<_Kind> types) {
+    _types = types;
     _current = _block(types.length);
     final offset = _hasReceiver(element) || element is LocalFunctionElement
         ? 1
@@ -88,7 +90,7 @@ final class _Builder(
   MirFunction _finish(Declaration declaration) => MirFunction(declaration, [
     for (final block in _blocks)
       BasicBlock(block.id, block.parameters, block.definitions, block.end),
-  ], signature: _callSignature(element));
+  ], signature: _callSignature(element, _types));
 
   void _return(Expression expression) {
     if (_neverCompletes(expression)) {
@@ -227,7 +229,9 @@ final class _Builder(
         final _Shapes shapes => _narrow(shapes, node.staticType!),
         // Promotion past a null test leaves the same reference.
         final _Instances instances
-            when node.staticType!.nullabilitySuffix == .none =>
+            when this.element.library.typeSystem.isNonNullable(
+              node.staticType!,
+            ) =>
           instances.nonNull,
         final kind => kind,
       },
