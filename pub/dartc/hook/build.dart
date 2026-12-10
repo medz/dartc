@@ -15,7 +15,7 @@ Future<void> main(List<String> arguments) =>
       };
       if (name == null) return;
       final library = input.packageRoot.resolve('native/${os}_$arch/$name');
-      output.dependencies.add(library);
+      output.dependencies.add(_dependencyOn(library));
       // Pub omits .pubignore from the archive. Only the checkout can
       // bootstrap the compiler before its native library has been built.
       if (!File.fromUri(library).existsSync() &&
@@ -31,3 +31,14 @@ Future<void> main(List<String> arguments) =>
         ),
       );
     });
+
+/// [library], or while it is missing the nearest directory that will hold it.
+/// The runner takes a missing file as just modified, and the directory's
+/// listing changes when the library appears.
+Uri _dependencyOn(Uri library) {
+  var at = library;
+  while (FileSystemEntity.typeSync(at.toFilePath()) == .notFound) {
+    at = at.resolve(at.path.endsWith('/') ? '..' : '.');
+  }
+  return at;
+}
