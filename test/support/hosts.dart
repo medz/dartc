@@ -1,5 +1,3 @@
-import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:dartc_compiler/driver.dart';
@@ -8,8 +6,9 @@ import 'package:dartc_compiler/image.dart';
 import 'package:dartc_compiler/lir.dart';
 import 'package:dartc_compiler/native.dart';
 
-/// What a program did.
-typedef Run = ({int code, String output, String errors});
+import 'process.dart';
+
+export 'process.dart' show Run;
 
 /// A system that programs are run on.
 ///
@@ -113,47 +112,24 @@ final class const Host._(
   }
 
   /// Runs the C compiler in the directory [place].
-  ProcessResult compileC(
+  Future<Run> compileC(
     List<String> arguments,
     String place, {
     bool isCpp = false,
-  }) {
-    final control = Directory.systemTemp.createTempSync('dartc-native-');
-    try {
-      final compiler = isLinux
-          ? (isCpp ? 'g++' : 'gcc')
-          : (isCpp ? 'clang++' : 'clang');
-      final process = Process.runSync(
-        'python3',
-        _supervise(
-          [compiler, ...arguments],
-          control: control,
-          place: place,
-          limit: const Duration(minutes: 1),
-        ),
-        workingDirectory: place,
-      );
-      final result = _result(
-        process.exitCode,
-        '${process.stdout}',
-        '${process.stderr}',
-      );
-      return ProcessResult(
-        process.pid,
-        result.code,
-        result.output,
-        result.errors,
-      );
-    } finally {
-      control.deleteSync(recursive: true);
-    }
-  }
+  }) => _bounded(
+    [
+      isLinux ? (isCpp ? 'g++' : 'gcc') : (isCpp ? 'clang++' : 'clang'),
+      ...arguments,
+    ],
+    place: place,
+    limit: const Duration(minutes: 1),
+  );
 
   /// Builds a library of [c] at [path].
-  void buildLibrary(String c, String path) {
+  Future<void> buildLibrary(String c, String path) async {
     final source = '$path.c';
     File(source).writeAsStringSync(c);
-    final built = compileC([
+    final built = await compileC([
       '-shared',
       '-fPIC',
       // Compilers differ in whether they do without rounding.
@@ -162,7 +138,7 @@ final class const Host._(
       path,
       source,
     ], File(path).parent.path);
-    if (built.exitCode != 0) throw StateError('${built.stderr}');
+    if (built.code != 0) throw StateError(built.errors);
   }
 
   /// Runs the program at [path], for [limit] at most. The code is negative if a
@@ -177,68 +153,26 @@ final class const Host._(
     int? stackKiB,
   }) async {
     final executable = File(path).absolute.path;
-    final command = [
-      if (stackKiB != null) ...[
-        '/bin/sh',
-        '-c',
-        r'ulimit -s "$1" || exit; shift; exec "$@"',
-        'dartc-test',
-        '$stackKiB',
-      ],
-      executable,
-      ...arguments,
-    ];
     final control = Directory.systemTemp.createTempSync('dartc-native-');
-    final work = place ?? control.resolveSymbolicLinksSync();
-    final deadline = limit ?? const Duration(seconds: 30);
-    final watch = Stopwatch()..start();
     try {
-      final launch = Process.start(
-        'python3',
-        _supervise(
-          command,
-          control: control,
-          executable: executable,
-          place: work,
-          limit: deadline,
-          environment: environment,
-        ),
-        workingDirectory: work,
+      return await _bounded(
+        [
+          if (stackKiB != null) ...[
+            '/bin/sh',
+            '-c',
+            r'ulimit -s "$1" || exit; shift; exec "$@"',
+            'dartc-test',
+            '$stackKiB',
+          ],
+          executable,
+          ...arguments,
+        ],
+        place: place ?? control.resolveSymbolicLinksSync(),
+        limit: limit ?? const Duration(seconds: 30),
+        executable: executable,
+        input: input,
+        environment: environment,
       );
-      final process = await launch.timeout(
-        deadline,
-        onTimeout: () {
-          unawaited(
-            launch.then<void>((child) => child.kill(), onError: (_, _) {}),
-          );
-          throw StateError('Native test startup exceeded $deadline: $command');
-        },
-      );
-      final outputs = [
-        process.stdout.transform(utf8.decoder).join(),
-        process.stderr.transform(utf8.decoder).join(),
-      ];
-      process.stdin.write(input);
-      final finished = Future.wait<Object>([
-        process.exitCode,
-        ...outputs,
-        process.stdin.close().then<Object>((_) => true, onError: (_) => false),
-      ]);
-      final [
-        code as int,
-        output as String,
-        errors as String,
-        _,
-      ] = await finished.timeout(
-        deadline + const Duration(seconds: 6) - watch.elapsed,
-        onTimeout: () {
-          process.kill();
-          throw StateError(
-            'Native test supervisor exceeded $deadline: $command',
-          );
-        },
-      );
-      return _result(code, output, errors);
     } finally {
       control.deleteSync(recursive: true);
     }
@@ -270,101 +204,103 @@ fi
 exit "$status"
 ''';
 
-  List<String> _supervise(
+  /// Runs [command] here or in this host's container, in [place].
+  Future<Run> _bounded(
     List<String> command, {
-    required Directory control,
     required String place,
     required Duration limit,
     String? executable,
+    String input = '',
     Map<String, String> environment = const {},
-  }) {
+  }) async {
     final container = _container;
     final image = _image;
-    final name = control.uri.pathSegments
-        .where((part) => part.isNotEmpty)
-        .last
-        .toLowerCase();
-    final seconds = limit.inMilliseconds / 1000;
+    if (container == null && image == null) {
+      return runBounded(
+        command,
+        workingDirectory: place,
+        environment: environment,
+        input: input,
+        limit: limit,
+      );
+    }
+    final name = 'dartc-test-$pid-${_containers++}';
     final checkout = Directory.current.path;
-    final program = container == null && image == null
-        ? command
-        : [
-            'docker',
-            if (container != null)
-              'exec'
-            else ...[
-              'run',
-              '--rm',
-              '--init',
-              '--name',
-              name,
-              '--pull=never',
-              '--platform=linux/${target.architecture == .x64 ? 'amd64' : 'arm64'}',
-              '--network=none',
-              '--read-only',
-              '--tmpfs',
-              '/tmp',
-              '-v',
-              '$checkout:$checkout:ro',
-              for (final root in {
-                _workRoot(place),
-                if (executable != null) _workRoot(File(executable).parent.path),
-              })
-                if (root != checkout && !root.startsWith('$checkout/')) ...[
-                  '-v',
-                  '$root:$root',
-                ],
-            ],
-            '-i',
-            for (final MapEntry(:key, :value) in environment.entries) ...[
-              '-e',
-              '$key=$value',
-            ],
-            container ?? image!,
-            '/bin/sh',
-            '-c',
-            _containerEntry,
-            'dartc-test',
-            place,
-            executable ?? '',
-            if (container == null) '' else '${seconds}s',
-            ...command,
-          ];
-    return [
-      File('test/support/run_native.py').absolute.path,
-      '--seconds',
-      '${seconds + (container == null ? 0 : 2)}',
-      if (image != null) ...['--remove-container', name],
-      if (container == null && image == null && environment.isNotEmpty) ...[
-        '--environment',
-        jsonEncode(environment),
-      ],
-      '--',
-      ...program,
-    ];
+    final seconds = limit.inMilliseconds / 1000;
+    try {
+      final (:code, :output, :errors) = await runBounded(
+        [
+          'docker',
+          if (container != null)
+            'exec'
+          else ...[
+            'run',
+            '--rm',
+            '--init',
+            '--name',
+            name,
+            '--pull=never',
+            '--platform=linux/${target.architecture == .x64 ? 'amd64' : 'arm64'}',
+            '--network=none',
+            '--read-only',
+            '--tmpfs',
+            '/tmp',
+            '-v',
+            '$checkout:$checkout:ro',
+            for (final root in {
+              _workRoot(place),
+              if (executable != null) _workRoot(File(executable).parent.path),
+            })
+              if (root != checkout && !root.startsWith('$checkout/')) ...[
+                '-v',
+                '$root:$root',
+              ],
+          ],
+          '-i',
+          for (final MapEntry(:key, :value) in environment.entries) ...[
+            '-e',
+            '$key=$value',
+          ],
+          container ?? image!,
+          '/bin/sh',
+          '-c',
+          _containerEntry,
+          'dartc-test',
+          place,
+          executable ?? '',
+          if (container == null) '' else '${seconds}s',
+          ...command,
+        ],
+        workingDirectory: place,
+        input: input,
+        limit: limit + Duration(seconds: container == null ? 0 : 2),
+      );
+      if (code == 125 &&
+          (errors.contains('is not mounted:') ||
+              errors.contains('found a surviving descendant'))) {
+        throw StateError(errors);
+      }
+      if (errors.contains('timeout: sending signal ')) {
+        throw StateError('Running exceeded $limit: $errors');
+      }
+      return (
+        code: _signals.contains(code) ? 128 - code : code,
+        output: output,
+        errors: errors,
+      );
+    } on StateError {
+      if (image != null) await Process.run('docker', ['rm', '-f', name]);
+      rethrow;
+    }
   }
+
+  /// How many containers this isolate has named.
+  static var _containers = 0;
 
   static String _workRoot(String path) {
     final temp = '${Directory.systemTemp.resolveSymbolicLinksSync()}/';
     return path.startsWith(temp)
         ? '$temp${path.substring(temp.length).split('/').first}'
         : path;
-  }
-
-  Run _result(int status, String output, String errors) {
-    if (status != 0) throw StateError('Native test supervisor failed: $errors');
-    final data = jsonDecode(output) as Map<String, Object?>;
-    if (data['failure'] case final String failure) throw StateError(failure);
-    String text(String field) =>
-        const Utf8Decoder(allowMalformed: true)
-            .convert(base64Decode(data[field] as String));
-    final code = data['code'] as int;
-    return (
-      code: (_container != null || _image != null) && _signals.contains(code)
-          ? 128 - code
-          : code,
-      output: text('output'),
-      errors: text('errors'),
-    );
   }
 }

@@ -158,7 +158,7 @@ Future<void> _compileCaller(
   File('$output/$name.o').writeAsBytesSync(object.bytes);
   File('$output/$name.h').writeAsStringSync(object.header);
   if (caller == null) return;
-  final link = host.compileC([
+  final link = await host.compileC([
     '-Wall',
     '-Werror',
     '-I.',
@@ -167,7 +167,7 @@ Future<void> _compileCaller(
     '-o',
     'caller',
   ], output);
-  if (link.exitCode != 0) throw StateError('$name: ${link.stderr}');
+  if (link.code != 0) throw StateError('$name: ${link.errors}');
 }
 
 Future<void> _compileRuntimeTypes(

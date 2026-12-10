@@ -392,13 +392,13 @@ void main() {
     File('test/driver/tls_peer_exporter.h')
         .copySync('${directory.path}/tls_peer_exporter.h');
     for (final host in Host.all) {
-      final built = host.compileC([
+      final built = await host.compileC([
         '$peer.c',
         '-o',
         peer,
         '-ldl',
       ], directory.path);
-      expect(built.exitCode, 0, reason: '${built.stderr}');
+      expect(built.code, 0, reason: built.errors);
       writeProgram(
         await compileProgram(path, CompileOptions(target: host.target)),
         program,

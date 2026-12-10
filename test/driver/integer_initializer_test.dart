@@ -434,13 +434,13 @@ Future<void> _object(
   if (Host.local case final host?) {
     File('${work.path}/api.o').writeAsBytesSync(made.bytes);
     File('${work.path}/api.h').writeAsStringSync(made.header);
-    final built = host.compileC([
+    final built = await host.compileC([
       'caller.c',
       'api.o',
       '-o',
       'caller',
     ], work.path);
-    expect(built.exitCode, 0, reason: '${built.stderr}');
+    expect(built.code, 0, reason: built.errors);
     expect((await host.run('${work.path}/caller')).code, 0);
   }
 }

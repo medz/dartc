@@ -286,7 +286,7 @@ int sample(int n) => f$depth(n);
               }
               File('${work.path}/$file').writeAsBytesSync(made.bytes);
               File('${work.path}/$name.h').writeAsStringSync(made.header);
-              final built = host.compileC([
+              final built = await host.compileC([
                 '-Wall',
                 '-Werror',
                 '-I.',
@@ -295,7 +295,7 @@ int sample(int n) => f$depth(n);
                 '-o',
                 'caller',
               ], work.path);
-              expect(built.exitCode, 0, reason: '${built.stderr}');
+              expect(built.code, 0, reason: built.errors);
               final run = await host.run(
                 '${work.path}/caller',
                 arguments: [

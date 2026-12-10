@@ -71,7 +71,7 @@ Future<void> checkDns() async {
   final directory = writeSources({'main.dart': _program}).path;
   for (final host in Host.all) {
     final library = '$directory/resolver';
-    host.buildLibrary(_resolver, library);
+    await host.buildLibrary(_resolver, library);
     final program = '$directory/program';
     writeProgram(
       await compileProgram(

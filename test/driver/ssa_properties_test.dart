@@ -251,7 +251,7 @@ void main() {
             reason: 'narrow, $leg',
           );
           File('${work.path}/narrow.h').writeAsStringSync(object.header);
-          final link = host.compileC([
+          final link = await host.compileC([
             '-Wall',
             '-Werror',
             'caller.c',
@@ -259,7 +259,7 @@ void main() {
             '-o',
             'caller',
           ], work.path);
-          expect(link.exitCode, 0, reason: '$leg\n${link.stderr}');
+          expect(link.code, 0, reason: '$leg\n${link.errors}');
           _expectOutput(
             await host.run('${work.path}/caller'),
             [for (final example in examples) (example.cResult, example)],

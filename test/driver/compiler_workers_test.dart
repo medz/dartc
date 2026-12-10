@@ -43,9 +43,9 @@ void main() {
         final roots = [
           for (final _ in [1, 2]) writePackageSources(sources),
         ];
-        void cc(List<String> args) {
-          final result = host.compileC(args, work.path);
-          expect(result.exitCode, 0, reason: '${result.stderr}');
+        Future<void> cc(List<String> args) async {
+          final result = await host.compileC(args, work.path);
+          expect(result.code, 0, reason: result.errors);
         }
 
         for (final optimized in [false, true]) {
@@ -88,7 +88,7 @@ void main() {
             expect(made.bytes.length, optimized ? 448 : 456);
             if (!header.existsSync()) {
               header.writeAsStringSync(made.header);
-              cc([
+              await cc([
                 '-Wall',
                 '-Werror',
                 '-I.',
@@ -100,7 +100,7 @@ void main() {
             }
             expect(made.header, header.readAsStringSync());
             object.writeAsBytesSync(made.bytes);
-            cc(['host.o', 'workers.o', '-o', 'caller']);
+            await cc(['host.o', 'workers.o', '-o', 'caller']);
             final run = await host.run(
               '${work.path}/caller',
               arguments: _inputs,

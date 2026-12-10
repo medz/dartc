@@ -47,7 +47,7 @@ Future<void> checkInboxMemory() async {
   final directory = writeSources({'main.dart': _program}).path;
   for (final host in Host.all) {
     final library = '$directory/stats';
-    host.buildLibrary(_stats, library);
+    await host.buildLibrary(_stats, library);
     final program = '$directory/program';
     writeProgram(
       await compileProgram(

@@ -11,15 +11,15 @@ import 'package:test/test.dart';
 
 import '../support/compiler.dart';
 import '../support/hosts.dart';
+import '../support/process.dart';
 
-Future<ProcessResult> _withFullPipe(
-  String executable, [
-  List<String> args = const [],
-]) => Process.run('/usr/bin/python3', [
-  'test/support/full_stdout.py',
-  executable,
-  ...args,
-]);
+/// Runs [executable] with standard output on a full nonblocking pipe.
+Future<Run> _withFullPipe(String executable, [List<String> args = const []]) =>
+    runBounded(
+      [executable, ...args],
+      workingDirectory: File(executable).parent.path,
+      fullStdout: true,
+    );
 
 void main() {
   for (final host in Host.all.where((host) => host.target == .macosArm64)) {
@@ -146,7 +146,7 @@ void main() => print(read());
 
           if (simplifies) {
             final full = await _withFullPipe(out, ['one', 'two', 'three']);
-            expect((full.exitCode, full.stdout, full.stderr), (0, '2\n', ''));
+            expect((full.code, full.output, full.errors), (0, '2\n', ''));
           }
           // Includes import stubs, as in the final stripped executable.
           final sizes = await Process.run('/usr/bin/size', ['-m', out]);
@@ -232,7 +232,7 @@ void main() => print(read());
       );
       final run = await _withFullPipe(out);
       expect(
-        (run.exitCode, run.stdout, run.stderr),
+        (run.code, run.output, run.errors),
         (0, '${lines.join('\n')}\n', ''),
       );
     });

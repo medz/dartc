@@ -35,7 +35,7 @@ Future<void> _agrees(
   final library = '${directory.path}/library.so';
   final path = '${directory.path}/main.dart';
   File(path).writeAsStringSync(source.replaceAll('LIBRARY', library));
-  Host.local!.buildLibrary(c, library);
+  await Host.local!.buildLibrary(c, library);
   final official = await Process.run('$hostSdk/bin/dart', ['run', path]);
   if (!comparesFirstError) {
     expect(official.stdout, isNotEmpty, reason: '${official.stderr}');
@@ -46,7 +46,7 @@ Future<void> _agrees(
     expected = expected.replaceFirst(printed, instead);
   }
   for (final host in Host.all) {
-    if (host.isLinux) host.buildLibrary(c, library);
+    if (host.isLinux) await host.buildLibrary(c, library);
     for (final collectsAlways in [false, if (!isLong) true]) {
       final program = '${directory.path}/program';
       writeProgram(

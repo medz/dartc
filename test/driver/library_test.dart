@@ -107,7 +107,7 @@ Future<void> _used(
   writeProgram(bytes, output);
   File('${directory.path}/lib.h').writeAsStringSync(header);
   for (final isCpp in [false, true]) {
-    final built = host.compileC(
+    final built = await host.compileC(
       [
         '-Wall',
         '-o',
@@ -119,8 +119,8 @@ Future<void> _used(
       directory.path,
       isCpp: isCpp,
     );
-    expect(built.exitCode, 0, reason: '${built.stderr}');
-    expect(built.stderr, isEmpty);
+    expect(built.code, 0, reason: built.errors);
+    expect(built.errors, isEmpty);
     final result = await host.run('${directory.path}/main');
     expect(result.output, _expected, reason: result.errors);
     expect(result.code, 0);
@@ -183,14 +183,14 @@ void main() {
         );
         writeOutput(made.bytes, lib, isExecutable: false);
         File('${directory.path}/lib.h').writeAsStringSync(made.header);
-        final built = host.compileC([
+        final built = await host.compileC([
           'main.c',
           lib,
           '-o',
           'main',
           if (host.isLinux) ...['-lm', '-Wl,-rpath,\$ORIGIN'],
         ], directory.path);
-        expect(built.exitCode, 0, reason: '${built.stderr}');
+        expect(built.code, 0, reason: built.errors);
         final run = await host.run(
           '${directory.path}/main',
           place: directory.path,
