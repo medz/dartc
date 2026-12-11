@@ -244,17 +244,36 @@ final class NativeTypes(final Target target) {
       : of(type);
 }
 
-/// What `@Native` says about [element]: the function of C, and what it is in.
+/// What `@Native` says about [element]: the function of C, and the ID of the
+/// asset it is in.
+///
+/// The ID is the annotation's `assetId`, else the `@DefaultAsset` of the
+/// library, else the library's URI, as `Native.assetId` documents.
 ({String symbol, String asset})? nativeAnnotation(Element element) {
   for (final annotation in element.metadata.annotations) {
     final value = annotation.computeConstantValue();
     if (!NativeTypes._isNative(value?.type?.element)) continue;
     final symbol = value!.getField('symbol')?.toStringValue();
-    final asset = value.getField('assetId')?.toStringValue();
+    final library = element.library!;
     return (
       symbol: symbol ?? element.displayName,
-      asset: asset ?? '${element.library!.uri}',
+      asset:
+          value.getField('assetId')?.toStringValue() ??
+          _defaultAsset(library) ??
+          '${library.uri}',
     );
+  }
+  return null;
+}
+
+/// The ID that `@DefaultAsset` gives [library], if any.
+String? _defaultAsset(LibraryElement library) {
+  for (final annotation in library.metadata.annotations) {
+    final value = annotation.computeConstantValue();
+    final element = value?.type?.element;
+    if (element?.name == 'DefaultAsset' && NativeTypes.isFfi(element)) {
+      return value!.getField('id')?.toStringValue();
+    }
   }
   return null;
 }

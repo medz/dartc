@@ -1,4 +1,3 @@
-import 'package:analyzer/dart/element/element.dart' show InterfaceElement;
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/source.dart';
@@ -18,15 +17,15 @@ HirModule translateProgram(
   Target target = .macosArm64,
   bool checksAssertions = false,
   Reasons? reasons,
-  Map<ssa.Declaration, String> leaves = const {},
-  Map<InterfaceElement, int> classTags = const {},
+  ssa.Bridge bridge = ssa.noBridge,
+  ssa.AssetDemands? assets,
 }) => ProgramTranslator(
   program,
   target,
   checksAssertions: checksAssertions,
   reasons: reasons,
-  leaves: leaves,
-  classTags: classTags,
+  bridge: bridge,
+  assets: assets,
 ).translate();
 
 /// The C interface of the resolved library, independent of code generation.
@@ -56,14 +55,12 @@ HirModule translateExports(
   List<CExport<SourceUnit>> entries, {
   required Target target,
   required bool checksAssertions,
-  Map<ssa.Declaration, String> leaves = const {},
-  Map<InterfaceElement, int> classTags = const {},
+  ssa.Bridge bridge = ssa.noBridge,
 }) => ProgramTranslator(
   program,
   target,
   checksAssertions: checksAssertions,
-  leaves: leaves,
-  classTags: classTags,
+  bridge: bridge,
 ).translateExports(entries);
 
 /// Compiles the library and writes the full C header.

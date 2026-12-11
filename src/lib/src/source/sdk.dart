@@ -13,6 +13,9 @@ final class SdkSources(
   final SdkFiles files,
   final List<String> names, {
   final Map<String, String> declared = const {},
+
+  /// How the program finds each code asset ID, which `dart:ffi` looks up.
+  final Map<String, String> assets = const {},
 }) {
   static const _place = '/dartc-sdk';
   String get root => '$_place/std';
@@ -21,7 +24,13 @@ final class SdkSources(
   SdkSources withEnvironment(Map<String, String> declared) =>
       declared.isEmpty && this.declared.isEmpty
       ? this
-      : SdkSources(files, names, declared: declared);
+      : SdkSources(files, names, declared: declared, assets: assets);
+
+  /// Shares the SDK's files with a program that finds its assets so.
+  SdkSources withAssets(Map<String, String> assets) =>
+      assets.isEmpty && this.assets.isEmpty
+      ? this
+      : SdkSources(files, names, declared: declared, assets: assets);
 
   /// What `fromEnvironment` knows.
   late final Map<String, String> environment = {
@@ -36,23 +45,34 @@ final class SdkSources(
     files.forEach((path, text) {
       to.setOverlay(
         path,
-        content: path == '$root/lib/core/core.dart' ? '$text\n$_values' : text,
+        content: switch (path) {
+          _ when path == '$root/lib/core/core.dart' => '$text\n$_values',
+          _ when path == '$root/lib/ffi/ffi.dart' => '$text\n$_assets',
+          _ => text,
+        },
         modificationStamp: 0,
       );
     });
   }
 
-  String get _values {
-    // Only code units enter the string literal, including for an unpaired surrogate.
-    String quote(String text) =>
-        "'${[for (final unit in text.codeUnits) '\\u${unit.toRadixString(16).padLeft(4, '0')}'].join()}'";
-    return [
-      'const _environment = <String, String>{',
-      for (final MapEntry(:key, :value) in environment.entries)
-        '  ${quote(key)}: ${quote(value)},',
-      '};\n',
-    ].join('\n');
-  }
+  String get _values => [
+    'const _environment = <String, String>{',
+    for (final MapEntry(:key, :value) in environment.entries)
+      '  ${_quote(key)}: ${_quote(value)},',
+    '};\n',
+  ].join('\n');
+
+  /// Each asset ID followed by how it is found, which needs no map.
+  String get _assets => [
+    'const _assets = <String>[',
+    for (final MapEntry(:key, :value) in assets.entries)
+      '  ${_quote(key)}, ${_quote(value)},',
+    '];\n',
+  ].join('\n');
+
+  // Only code units enter the string literal, including for an unpaired surrogate.
+  static String _quote(String text) =>
+      "'${[for (final unit in text.codeUnits) '\\u${unit.toRadixString(16).padLeft(4, '0')}'].join()}'";
 
   /// The libraries that can be compiled, by their URIs.
   List<String> get libraries => [

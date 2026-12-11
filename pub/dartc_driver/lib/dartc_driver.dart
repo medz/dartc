@@ -25,6 +25,14 @@ import 'package:dartc_runtime/dartc_runtime.dart';
 
 export 'package:dartc_aarch64/dartc_aarch64.dart'
     show arm64Stubs, arm64StubBytes;
+export 'package:dartc_assets/dartc_assets.dart'
+    show
+        AssetDemands,
+        AssetFailure,
+        CodeSupply,
+        assembleAssets,
+        parseAssets,
+        placements;
 export 'package:dartc_object/bytes.dart' show ByteWriter;
 export 'package:dartc_macos/dartc_macos.dart' show macosRecursiveMutex;
 export 'package:dartc_object/macho_archive.dart';
@@ -38,6 +46,7 @@ export 'package:dartc_object/dartc_object.dart'
     show CallSite, Fragment, TextSection;
 
 part 'src/binding_flow.dart';
+part 'src/bridge.dart';
 part 'src/bindings.dart';
 part 'src/heap.dart';
 part 'src/initializer_summary.dart';
@@ -104,28 +113,18 @@ final class ObjectPlan(
 
   late final _bridge = _statelessBodies();
 
-  /// Entries that do not share any state with a separately owned artifact, by
-  /// the declaration that the artifact calls.
-  late final Map<Declaration, String> bridgeSymbols = .unmodifiable({
-    for (final id in _bridgeEntries)
-      declarationOf(_declarations[id]!): symbols[id]!,
-  });
+  /// What a separately owned artifact links from this compilation.
+  late final Bridge bridge = (
+    symbols: .unmodifiable({
+      for (final id in _bridgeEntries)
+        declarationOf(_declarations[id]!): symbols[id]!,
+    }),
+    classTags: _bridgeEntries.any((id) => _passesObjects(_declarations[id]!))
+        ? .unmodifiable(_classTags)
+        : const {},
+  );
 
   late final _bridgeEntries = _bridge.keys.where(_bridgeAbi.contains);
-
-  /// The tag of each class whose objects bridge entries take or return. The
-  /// separately owned caller gives its objects of these classes these tags,
-  /// and lays out their fields as this compiler does.
-  late final Map<InterfaceElement, int> classTags =
-      _bridgeEntries.any(_passesObjects) ? .unmodifiable(_classTags) : const {};
-
-  bool _passesObjects(Declaration id) {
-    final element = _declarations[id]!;
-    bool isInt(DartType type) =>
-        type.isDartCoreInt && type.nullabilitySuffix == .none;
-    return !isInt(element.returnType) ||
-        !element.formalParameters.every((p) => isInt(p.type));
-  }
 
   this {
     // Every compilation with asserts on checks its SSA, as tests do.
@@ -587,7 +586,7 @@ final class SsaCodeContract({
   void checkBodies(ObjectPlan plan, Iterable<Fragment> fragments) {
     final emitted = {for (final fragment in fragments) fragment.symbol};
     for (final body in requiredBodies) {
-      final symbol = plan.symbols[body] ?? plan.bridgeSymbols[body];
+      final symbol = plan.symbols[body] ?? plan.bridge.symbols[body];
       if (emitted.contains(symbol)) continue;
       throw StateError(
         'The new backend did not emit ${body.name} in ${body.library}.',

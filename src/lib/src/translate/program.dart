@@ -48,13 +48,13 @@ final class ProgramTranslator(
   final SourceProgram program,
   @override final Target target, {
   @override required final bool checksAssertions,
-  @override final Map<ssa.Declaration, String> leaves = const {},
-
-  /// The tags that code compiled by `pub/` reads from objects of classes.
-  final Map<InterfaceElement, int> classTags = const {},
+  @override final ssa.Bridge bridge = ssa.noBridge,
 
   /// Where to record why functions are part of the program, if anywhere.
   final Reasons? reasons,
+
+  /// Where to record the code assets the program references, if anywhere.
+  final ssa.AssetDemands? assets,
 }) with TypeValues {
   SourceUnit get _unit => program.main.units.first;
   @override
@@ -64,7 +64,7 @@ final class ProgramTranslator(
     ...program.libraries,
     ...program.sdk,
   ]);
-  late final _classes = ClassTable(_declarations);
+  late final _classes = ClassTable(_declarations, bridge.classTags);
   late final _dispatch = DispatchBuilder(this, _declarations, _unit);
   @override
   late final ConstantTable constants = ConstantTable(
@@ -153,6 +153,10 @@ final class ProgramTranslator(
     );
     _translateAll();
     start.finish(_needs.eventLoop, _typeFunctions.finalizeAll, _needs.exitCode);
+    if (assets case final to?) {
+      to.ids.addAll(natives.assets);
+      to.anyId |= _functions.contains(natives.codeAsset(program));
+    }
     return _module(start.function, const {});
   }
 
@@ -242,10 +246,6 @@ final class ProgramTranslator(
       topTypes: _needs.topTypes,
       hasStringOperations: _hasStringOperations,
       hasNativeMessageEntry: _hasNativeMessageEntry,
-      fixedNumbers: {
-        for (final element in _dispatch.classes)
-          _classes.classOf(element): ?classTags[element],
-      },
     );
     _needs.addInterruptChecks(module.functions);
     _work.finish(

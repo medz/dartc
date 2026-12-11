@@ -178,7 +178,12 @@ final class Declarations(Iterable<SourceLibrary> libraries) {
 typedef FieldPlace = ({HirField value, HirField? isSet});
 
 /// The program's classes and their fields.
-final class ClassTable(final Declarations _declarations) {
+final class ClassTable(
+  final Declarations _declarations, [
+
+  /// The numbers that code compiled elsewhere reads from objects of classes.
+  final Map<InterfaceElement, int> _numbers = const {},
+]) {
   final levels = LevelTable();
   final _classes = <Level, HirClass>{};
   final _fields = <(Level, FieldElement), FieldPlace>{};
@@ -237,6 +242,7 @@ final class ClassTable(final Declarations _declarations) {
             type.element.name == '_ExternalStorage' &&
             type.element.library.uri.toString() == 'dart:typed_data',
       ),
+      level.isMixin ? null : _numbers[element],
     );
   }
 
