@@ -15,5 +15,11 @@ TextSection linkArm64Text(TextSection section, Iterable<Fragment> fragments) {
       imports.add(call);
     }
   }
-  return TextSection(text.bytes, text.symbols, imports, text.addresses);
+  return TextSection(
+    text.bytes,
+    text.symbols,
+    imports,
+    text.addresses,
+    text.safepoints,
+  );
 }

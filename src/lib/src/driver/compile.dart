@@ -65,6 +65,7 @@ Future<ExecutableBuild> buildExecutable(
     identifier: Uri.file(path).pathSegments.last,
     namesFunctions: options.namesFunctions,
     simplifies: simplifies,
+    collectsAlways: options.collectsAlways,
     workers: options.workers,
     contract: contract,
   );

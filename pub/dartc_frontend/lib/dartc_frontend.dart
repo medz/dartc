@@ -26,6 +26,7 @@ typedef LibraryMir = ({
   Set<Declaration> integerAbi,
   Map<Declaration, Set<int>> listParameters,
   Map<Declaration, ExecutableElement> declarations,
+  Map<int, List<int>> layouts,
 });
 
 /// Builds SSA MIR directly from the resolved [units]. Functions
@@ -98,6 +99,7 @@ LibraryMir buildLibraryMir(
     integerAbi: integerAbi,
     listParameters: listParameters,
     declarations: declarations,
+    layouts: sources.layouts,
   );
 }
 
@@ -168,6 +170,9 @@ final class _FunctionSources(
   final Iterable<CompilationUnit> Function(LibraryElement)? _sdkUnits,
 ) {
   final typeTags = <(DartType, bool), int>{};
+
+  /// The reference fields of each constructed class, by class tag.
+  final layouts = <int, List<int>>{};
   late final objects = _Objects(units);
   late final closures = _Closures(this);
   late final userFunctions = _functions(units).toList();
@@ -365,12 +370,19 @@ _Value? _valueType(DartType? type) {
       return .recordCallback;
     }
   }
+  if (type is InterfaceType &&
+      type.element is ClassElement &&
+      !type.element.library.isInSdk &&
+      type.typeArguments.isEmpty) {
+    return .instance;
+  }
   if (type.nullabilitySuffix != .none) return null;
   if (type.isDartCoreFunction ||
       type is FunctionType &&
           type.typeParameters.isEmpty &&
           (_int(type.returnType) ||
               type.returnType is InterfaceType &&
+                  type.returnType.nullabilitySuffix == .none &&
                   _valueType(type.returnType) == _Value.instance) &&
           type.formalParameters.every((p) => _int(p.type))) {
     return .function;
@@ -380,13 +392,11 @@ _Value? _valueType(DartType? type) {
   if (type.isDartCoreDouble) return .floating;
   if (type.isDartCoreBool) return .boolean;
   if (type.isDartCoreSymbol) return .symbol;
-  if (type is InterfaceType && type.element is ClassElement) {
-    if (!type.element.library.isInSdk && type.typeArguments.isEmpty) {
-      return .instance;
-    }
-    if (type.element.library.isDartCore && type.element.name == 'Invocation') {
-      return .invocation;
-    }
+  if (type is InterfaceType &&
+      type.element is ClassElement &&
+      type.element.library.isDartCore &&
+      type.element.name == 'Invocation') {
+    return .invocation;
   }
   if (_recordWidth(type) != 0) return .record;
   if (type is InterfaceType &&
@@ -405,17 +415,35 @@ bool _neverCompletes(Expression expression) =>
     expression.staticType is NeverType &&
     expression.staticType!.nullabilitySuffix == .none;
 
-CallSignature _callSignature(ExecutableElement element) {
+/// The parameters that hold references follow from the kinds a body was
+/// specialized for: an object, or a function value whose context may be a
+/// receiver or a packed receiver. Other contexts are frame addresses, which
+/// the collector passes over.
+CallSignature _callSignature(
+  ExecutableElement element, [
+  List<_Kind> parameters = const [],
+]) {
   final returnsDouble = element.returnType.isDartCoreDouble;
   final recordResult = _recordWidth(element.returnType);
+  final references = {
+    for (final (i, kind) in parameters.indexed)
+      if (kind is _Instances || kind is _Functions) i,
+  };
+  final returnsReference =
+      element is! ConstructorElement &&
+      _valueType(element.returnType) == _Value.instance;
   if (!returnsDouble &&
       recordResult == 0 &&
+      references.isEmpty &&
+      !returnsReference &&
       !element.formalParameters.any(
         (p) => p.type.isDartCoreDouble || p.type is RecordType,
       )) {
     return const CallSignature();
   }
   return CallSignature(
+    references: references,
+    returnsReference: returnsReference,
     returnsDouble: returnsDouble,
     recordResult: recordResult,
     recordParameters: {
@@ -450,6 +478,7 @@ bool _signature(ExecutableElement element, bool executable) =>
           _Value.integer,
           _Value.floating,
           _Value.boolean,
+          _Value.instance,
         }.contains(_resultKind(element)) ||
         _recordWidth(element.returnType) > 0 ||
         _valueType(element.returnType) == _Value.function ||

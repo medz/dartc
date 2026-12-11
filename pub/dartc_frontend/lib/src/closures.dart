@@ -37,7 +37,11 @@ final class _Closures(final _FunctionSources sources) {
       _targets.putIfAbsent((
         element,
         receiver,
-      ), () => _Target(element, receiver, _targets.length));
+      ), () => _Target(element, receiver, _firstTag + _targets.length));
+
+  /// Targets are tagged after the classes, so a packed receiver's layout
+  /// has a tag of its own.
+  late final _firstTag = sources.objects.classes.length;
 
   _CapturePlan plan(ExecutableElement owner) => _plans.putIfAbsent(owner, () {
     final result = _CapturePlan(owner, literals);
@@ -295,9 +299,16 @@ extension on _Builder {
     );
   }
 
+  /// Keeps the context of one of several targets. A receiver is traced
+  /// through it, so it then lives on the heap; a captured activation stays
+  /// in the frame.
   ValueId _pack(_Target target, ValueId context) {
-    final object = _define(NewInstance(target.tag, 1));
-    _define(WriteField(object, 0, context));
+    final receiver = target.receiver != null;
+    if (receiver) sources.layouts[target.tag] = const [0];
+    final object = _define(
+      NewInstance(target.tag, 1, storage: receiver ? .heap : .frame),
+    );
+    _define(WriteField(object, 0, context, reference: receiver));
     return object;
   }
 

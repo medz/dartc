@@ -9,6 +9,7 @@ import '../format.dart';
 
 /// Writes an LC_MAIN executable directly from the native linker's text, data
 /// and remaining import and address relocations. No Dart object layout enters.
+/// The first [zeroFill] symbol starts a page.
 Uint8List writeCommandImage(
   TextSection text, {
   required String entry,
@@ -174,11 +175,13 @@ Uint8List _relocate(TextSection text, int start, Map<String, int> addresses) {
           arm64PageField(start + at, target, site.symbol),
       .little,
     );
-    words.setUint32(
-      at + 4,
-      words.getUint32(at + 4, .little) | ((target & 0xfff) << 10),
-      .little,
-    );
+    for (final low in site.lows) {
+      words.setUint32(
+        low,
+        arm64LowField(words.getUint32(low, .little), target),
+        .little,
+      );
+    }
   }
   return bytes;
 }

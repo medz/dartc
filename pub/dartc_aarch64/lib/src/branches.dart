@@ -1,0 +1,208 @@
+part of 'emitter.dart';
+
+extension on FunctionEmitter {
+  /// A block that only returns a constant, directly or through a block that
+  /// returns its parameter, and that only the entry's branch on parameters
+  /// reaches, returns before the frame is built. The guard tests the
+  /// arguments where they arrive, and the entry's other successor follows
+  /// the frame's setup. The block, the constant and that successor.
+  ({BlockId exit, ValueId value, BlockId rest})? _earlyReturn() {
+    if (!_framed && !_smallFrame) return null;
+    final blocks = function.blocks, entry = blocks.first;
+    final constants = _allocation.constants;
+    final comparisons = _allocation.comparisons;
+    if (entry.end case Branch(:final condition, :final yes, :final no)
+        when yes.arguments.isEmpty &&
+            no.arguments.isEmpty &&
+            yes.block != no.block) {
+      final parameters = function.parameters.toSet();
+      final tested = switch (comparisons[condition]) {
+        final comparison? => operandsOf(comparison),
+        null => [condition],
+      };
+      final quiet = entry.definitions.every(
+        (d) => constants.containsKey(d.$1) || comparisons.containsKey(d.$1),
+      );
+      if (!quiet ||
+          !tested.every(
+            (v) => parameters.contains(v) || constants.containsKey(v),
+          )) {
+        return null;
+      }
+      for (final (exit, rest) in [
+        (yes.block, no.block),
+        (no.block, yes.block),
+      ]) {
+        final block = blocks.firstWhere((b) => b.id == exit);
+        final reached = blocks.where(
+          (b) => b.end.edges.any((edge) => edge.block == exit),
+        );
+        final value = switch (block.end) {
+          Return(:final value) => value,
+          Jump(:final edge) => _passedOn(edge, blocks),
+          Branch() => null,
+        };
+        if (exit != entry.id &&
+            reached.length == 1 &&
+            block.parameters.isEmpty &&
+            block.definitions.every((d) => constants.containsKey(d.$1)) &&
+            constants.containsKey(value)) {
+          return (exit: exit, value: value!, rest: rest);
+        }
+      }
+    }
+    return null;
+  }
+
+  /// The argument [edge] passes to a block that only returns it.
+  ValueId? _passedOn(Edge edge, List<BasicBlock<WordOp>> blocks) {
+    final target = blocks.firstWhere((b) => b.id == edge.block);
+    if ((target.definitions, target.end) case ([], Return(:final value))) {
+      final i = target.parameters.indexOf(value);
+      if (i >= 0) return edge.arguments[i];
+    }
+    return null;
+  }
+
+  /// Branches to the early return on the arguments as they arrive.
+  void _guard(Branch end, BlockId rest) {
+    _incoming = {
+      for (final (parameter, register) in argumentRegisters(
+        function.parameters,
+        function.signature,
+      ))
+        parameter: register,
+    };
+    _branch(end.condition, end.yes, end.no, rest);
+    _incoming = null;
+  }
+
+  /// What an equality with zero fused into a branch tests.
+  ValueId? _zeroTested(ValueId condition) {
+    final constants = _allocation.constants;
+    return switch (_allocation.comparisons[condition]) {
+      EqualI64(:final left, :final right) when constants[right] == 0 => left,
+      EqualI64(:final left, :final right) when constants[left] == 0 => right,
+      _ => null,
+    };
+  }
+
+  /// A comparison with zero branches on the register, as does a condition
+  /// that is not a comparison; any other comparison sets the flags.
+  /// The block a branch to each empty block reaches instead, when that block
+  /// only jumps on without moving a value.
+  Map<Object, Object> get _passed => _passedCache ??= {
+    for (final block in function.blocks.skip(1))
+      if (_onward(block) != block.id) block.id.index: _onward(block).index,
+  };
+
+  BlockId _onward(BasicBlock<WordOp> block, [int depth = 0]) => switch (block) {
+    BasicBlock(definitions: [], end: Jump(:final edge))
+        when depth < function.blocks.length && _edgeMoves(edge).isEmpty =>
+      _onward(_blocks[edge.block]!, depth + 1),
+    _ => block.id,
+  };
+
+  void _branch(ValueId condition, Edge yes, Edge no, BlockId? next) {
+    final yesMoves = _edgeMoves(yes), noMoves = _edgeMoves(no);
+    final zero = _zeroTested(condition);
+    final holds = zero == null && _allocation.comparisons.containsKey(condition)
+        ? _condition(condition)
+        : null;
+    final tested = holds == null ? _read(zero ?? condition, _left) : 0;
+    int branchOn(bool expected, int distance) => holds == null
+        ? branchIfZero(tested, distance, ifNonzero: expected != (zero != null))
+        : branchIf(expected ? holds : holds.inverse, distance);
+    void jumpIf(bool expected, Object label) {
+      if (far) {
+        _words.add(branchOn(!expected, 2));
+        _jump(label);
+      } else {
+        _fixup(label, 19, (distance) => branchOn(expected, distance));
+      }
+    }
+
+    // Where only the taken edge moves values, its moves fall through.
+    if (noMoves.isEmpty && (yesMoves.isNotEmpty || yes.block == next)) {
+      jumpIf(false, no.block.index);
+      _moveAll(yesMoves);
+      if (yes.block != next) _jump(yes.block.index);
+      return;
+    }
+    final trampoline = yesMoves.isEmpty ? null : Object();
+    jumpIf(true, trampoline ?? yes.block.index);
+    _moveAll(noMoves);
+    if (no.block != next || trampoline != null) _jump(no.block.index);
+    if (trampoline == null) return;
+    _labels[trampoline] = _words.length;
+    _moveAll(yesMoves);
+    if (yes.block != next) _jump(yes.block.index);
+  }
+
+  /// Compares the operands of [comparison], unless the flags already hold
+  /// the same comparison, and gives the condition that holds where it is
+  /// true.
+  Condition _compare(WordOp comparison) {
+    final compared = switch (comparison) {
+      SignedLessI64(:final left, :final right) => (true, left, right),
+      EqualI64(:final left, :final right) => (false, left, right),
+      _ => throw StateError('Unexpected comparison $comparison'),
+    };
+    if (_flags case (final held, final holds) when held == compared) {
+      return holds;
+    }
+    final holds = switch (comparison) {
+      SignedLessI64() => _compareLess(comparison),
+      EqualI64(:final left, :final right) => _compareEqual(left, right),
+      _ => throw StateError('Unexpected comparison $comparison'),
+    };
+    _flags = (compared, holds);
+    return holds;
+  }
+
+  Condition _compareEqual(ValueId left, ValueId right) {
+    final (value, constant) = _allocation.constants.containsKey(right)
+        ? (left, _allocation.constants[right])
+        : (right, _allocation.constants[left]);
+    switch (constant) {
+      case final bits? when bits >= 0 && bits < 4096:
+        _words.add(compareImmediate(_read(value, _left), bits));
+      case final bits? when bits < 0 && bits > -4096:
+        _words.add(compareNegated(_read(value, _left), -bits));
+      default:
+        _words.add(compareRegisters(_read(left, _left), _read(right, _right)));
+    }
+    return .eq;
+  }
+
+  Condition _compareLess(SignedLessI64 comparison) {
+    final SignedLessI64(:left, :right) = comparison;
+    if (_small(right) case final bits?) {
+      if (_lastAdd case (final value, final word)
+          when bits == 0 && value == left && word == _words.length - 1) {
+        _words[word] = settingAddFlags(_words[word]);
+        // N is the sign of the wrapped sum, including on signed overflow.
+        return .mi;
+      }
+      _words.add(compareImmediate(_read(left, _left), bits));
+      return .lt;
+    }
+    if (_small(left) case final bits?) {
+      _words.add(compareImmediate(_read(right, _left), bits));
+      return .gt;
+    }
+    _words.add(compareRegisters(_read(left, _left), _read(right, _right)));
+    return .lt;
+  }
+
+  /// Sets the flags from [value] and gives the condition that holds where it
+  /// is true.
+  Condition _condition(ValueId value) {
+    if (_allocation.comparisons[value] case final comparison?) {
+      return _compare(comparison);
+    }
+    _words.add(compareImmediate(_read(value, _left), 0));
+    _flags = null;
+    return .ne;
+  }
+}

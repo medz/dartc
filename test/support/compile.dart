@@ -26,11 +26,11 @@ final _sdk = packagedSdk(target);
 ///
 /// Throws [CompileFailure] if the program has an error or `pub/` does not
 /// support it yet.
-Future<String> build(String path) async {
+Future<String> build(String path, {CompileOptions? options}) async {
   final built = await buildExecutable(
     path,
     await _sdk,
-    CompileOptions(target: target),
+    options ?? CompileOptions(target: target),
     requireSsa: true,
   );
   final directory = Directory.systemTemp.createTempSync('dartc-test-');
@@ -43,8 +43,12 @@ Future<String> build(String path) async {
 /// Builds and runs the program at [path], which passes by exiting normally
 /// with [output], when given, or skips the test with the reason `pub/`
 /// cannot build it yet.
-Future<void> buildAndRun(String path, {String? output}) async {
-  final executable = await unlessUnsupported(build(path));
+Future<void> buildAndRun(
+  String path, {
+  String? output,
+  CompileOptions? options,
+}) async {
+  final executable = await unlessUnsupported(build(path, options: options));
   if (executable == null) return;
   final run = await Process.run(executable, const []);
   expect(run.exitCode, 0, reason: '${run.stdout}${run.stderr}');

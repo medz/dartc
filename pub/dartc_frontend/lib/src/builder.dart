@@ -25,6 +25,7 @@ final class _Builder(
   final _locals = <Element, ValueId>{};
   final _kinds = <Element, _Kind>{};
   late final _Instances _receiverKind;
+  var _types = const <_Kind>[];
   late final ValueId _this;
   final _blocks = <_Block>[];
   late _Block _current;
@@ -66,6 +67,7 @@ final class _Builder(
   }
 
   void _parameters(List<_Kind> types) {
+    _types = types;
     _current = _block(types.length);
     final offset = _hasReceiver(element) || element is LocalFunctionElement
         ? 1
@@ -88,7 +90,7 @@ final class _Builder(
   MirFunction _finish(Declaration declaration) => MirFunction(declaration, [
     for (final block in _blocks)
       BasicBlock(block.id, block.parameters, block.definitions, block.end),
-  ], signature: _callSignature(element));
+  ], signature: _callSignature(element, _types));
 
   void _return(Expression expression) {
     if (_neverCompletes(expression)) {
@@ -99,6 +101,10 @@ final class _Builder(
     if (_resultKind(element) == _Value.function) {
       if (kind is! _Functions ||
           kind.targets.singleOrNull != closures.factory(element)) {
+        throw const _OutsideSlice();
+      }
+    } else if (_resultKind(element) == _Value.instance) {
+      if (kind == null || !_assignable(element.returnType, kind)) {
         throw const _OutsideSlice();
       }
     } else if (kind != _resultKind(element)) {
@@ -221,6 +227,12 @@ final class _Builder(
     SimpleIdentifier(:final element) when _kinds.containsKey(element) =>
       switch (_kinds[element]) {
         final _Shapes shapes => _narrow(shapes, node.staticType!),
+        // Promotion past a null test leaves the same reference.
+        final _Instances instances
+            when this.element.library.typeSystem.isNonNullable(
+              node.staticType!,
+            ) =>
+          instances.nonNull,
         final kind => kind,
       },
     ParenthesizedExpression(:final expression) => _kind(expression),
@@ -245,6 +257,7 @@ final class _Builder(
     _ => switch (_valueType(node.staticType)) {
       _Value.dynamicValue => _dynamicKind(node),
       _Value.function => _functionKind(node),
+      _Value.instance => objects.declared(node.staticType!),
       final value => value,
     },
   };
@@ -280,7 +293,11 @@ final class _Builder(
             _Value.nullValue,
           }.contains(actual);
     }
+    if (formal == _Value.instance && actual == _Value.nullValue) {
+      return type.nullabilitySuffix != .none;
+    }
     if (formal == _Value.instance && actual is _Instances) {
+      if (actual.nullable && type.nullabilitySuffix == .none) return false;
       final bound = (type as InterfaceType).element;
       return actual.classes.every(
         (c) =>
@@ -333,12 +350,9 @@ final class _Builder(
       :final operator,
     )
         when (operator.lexeme == '==' || operator.lexeme == '!=') &&
-            _shapes(leftOperand, _kind(leftOperand)) != null =>
-      _typeOperation(
-        leftOperand,
-        element.library.typeProvider.nullType,
-        inverted: operator.lexeme == '!=',
-      ),
+            (_kind(leftOperand) is _Instances ||
+                _shapes(leftOperand, _kind(leftOperand)) != null) =>
+      _nullTest(leftOperand, inverted: operator.lexeme == '!='),
     IsExpression(:final expression, :final type, :final notOperator) =>
       _typeOperation(expression, type.type!, inverted: notOperator != null),
     AsExpression(:final expression, :final type)
@@ -406,6 +420,21 @@ final class _Builder(
       _call(target, node.argumentList),
     _ => _callExpression(node),
   };
+
+  ValueId _nullTest(Expression operand, {required bool inverted}) {
+    final kind = _kind(operand);
+    if (kind is! _Instances) {
+      return _typeOperation(
+        operand,
+        element.library.typeProvider.nullType,
+        inverted: inverted,
+      );
+    }
+    final value = _expression(operand);
+    if (!kind.nullable) return _define(IntLiteral(inverted ? 1 : 0));
+    final test = _define(IsNull(value));
+    return inverted ? _define(WordEquals(test, _define(IntLiteral(0)))) : test;
+  }
 
   // A deferred prefix needs a load check before argument evaluation.
   bool _directReceiver(Expression? receiver) => switch (receiver) {

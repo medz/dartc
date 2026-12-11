@@ -12,13 +12,18 @@ extension type const CallSite._(({int offset, String symbol}) _site) {
   String get symbol => _site.symbol;
 }
 
-/// An ADRP and its following ADD that take the address of a symbol.
-extension type const AddressSite._(({int offset, String symbol}) _site) {
-  const new(int offset, String symbol)
-    : this._((offset: offset, symbol: symbol));
+/// An ADRP that takes the page of a symbol, and the instructions that add
+/// its low twelve bits: the ADD after it, or the loads and stores through the
+/// page, which add them to their offsets.
+extension type const AddressSite._(
+  ({int offset, String symbol, List<int> lows}) _site,
+) {
+  new(int offset, String symbol, [List<int>? lows])
+    : this._((offset: offset, symbol: symbol, lows: lows ?? [offset + 4]));
 
   int get offset => _site.offset;
   String get symbol => _site.symbol;
+  List<int> get lows => _site.lows;
 }
 
 /// The machine code of one function, with calls of others by their symbols.
@@ -27,11 +32,17 @@ final class Fragment(
   Uint8List code,
   Iterable<CallSite> calls, [
   Iterable<AddressSite> addresses = const [],
+  Iterable<Safepoint> safepoints = const [],
 ]) {
   final Uint8List code = code.asUnmodifiableView();
   final List<CallSite> calls = .unmodifiable(calls);
   final List<AddressSite> addresses = .unmodifiable(addresses);
+  final List<Safepoint> safepoints = .unmodifiable(safepoints);
 }
+
+/// The return address of a call that can collect, and the distances in bytes
+/// below the caller's frame record of the slots that hold references.
+typedef Safepoint = ({int offset, List<int> slots});
 
 /// A native text section before its final image address is known. Symbol and
 /// branch offsets are in bytes from the beginning of the section. The linker
@@ -41,17 +52,20 @@ final class TextSection(
   Map<String, int> symbols,
   Iterable<CallSite> calls, [
   Iterable<AddressSite> addresses = const [],
+  Iterable<Safepoint> safepoints = const [],
 ]) {
   final Map<String, int> symbols = .unmodifiable(symbols);
   final List<CallSite> calls = .unmodifiable(calls);
   final List<AddressSite> addresses = .unmodifiable(addresses);
+  final List<Safepoint> safepoints = .unmodifiable(safepoints);
 
   /// Lays out [fragments] after this section, keeping every branch symbolic.
   TextSection followedBy(Iterable<Fragment> fragments) {
     final text = BytesBuilder(copy: false)..add(bytes);
     final definitions = {...symbols},
         branches = [...calls],
-        refs = [...addresses];
+        refs = [...addresses],
+        maps = [...safepoints];
     for (final fragment in fragments) {
       if (definitions.containsKey(fragment.symbol)) {
         throw StateError('Duplicate text symbol ${fragment.symbol}.');
@@ -63,10 +77,17 @@ final class TextSection(
         branches.add(CallSite(at + site.offset, site.symbol));
       }
       for (final site in fragment.addresses) {
-        refs.add(AddressSite(at + site.offset, site.symbol));
+        refs.add(
+          AddressSite(at + site.offset, site.symbol, [
+            for (final low in site.lows) at + low,
+          ]),
+        );
+      }
+      for (final (:offset, :slots) in fragment.safepoints) {
+        maps.add((offset: at + offset, slots: slots));
       }
     }
-    return TextSection(text.toBytes(), definitions, branches, refs);
+    return TextSection(text.toBytes(), definitions, branches, refs, maps);
   }
 }
 
@@ -106,7 +127,39 @@ final class _MachoObject(
   int get _sections => data.isEmpty ? 1 : 2;
   int get _commands => 72 + 80 * _sections + 24 + 24 + 80;
   int get _start => 32 + _commands;
-  int get _dataAt => (text.bytes.length + 7) & -8;
+  int get _dataAt => (text.bytes.length + _dataAlignment - 1) & -_dataAlignment;
+
+  /// How far each data symbol's page offsets reach: the linker adds an
+  /// offset to the symbol's low bits without carrying into the page, so a
+  /// symbol starts at a multiple of a power of two that holds its reach.
+  late final _alignments = () {
+    final words = ByteData.sublistView(text.bytes);
+    final reach = <String, int>{};
+    for (final site in text.addresses) {
+      if (!data.containsKey(site.symbol)) continue;
+      for (final low in site.lows) {
+        final instruction = words.getUint32(low, .little);
+        if (instruction & 0x3b000000 != 0x39000000) continue;
+        final size = instruction >>> 30;
+        final end = ((instruction >> 10 & 0xfff) + 1) << size;
+        if (end > (reach[site.symbol] ?? 0)) reach[site.symbol] = end;
+      }
+    }
+    return {
+      for (final name in data.keys)
+        name: () {
+          var alignment = 8;
+          while (alignment < (reach[name] ?? 0)) {
+            alignment *= 2;
+          }
+          return alignment;
+        }(),
+    };
+  }();
+  late final _dataAlignment = _alignments.values.fold(
+    8,
+    (a, b) => a > b ? a : b,
+  );
 
   List<MachoSymbol> _symbols() {
     MachoSymbol entry(
@@ -150,9 +203,25 @@ final class _MachoObject(
     }
     for (final site in text.addresses) {
       relocate(site.offset, 'l.${site.symbol}', 3, relative: true);
-      relocate(site.offset + 4, 'l.${site.symbol}', 4);
+      for (final low in site.lows) {
+        // A load or store keeps its offset as an addend, which comes first.
+        final instruction = words.getUint32(low, .little);
+        final scaled = instruction >> 10 & 0xfff;
+        if (instruction & 0x3b000000 == 0x39000000 && scaled != 0) {
+          words.setUint32(low, instruction & ~(0xfff << 10), .little);
+          sites.add((
+            low,
+            10 << 28 | 0x04000000 | scaled << (instruction >>> 30),
+          ));
+        }
+        relocate(low, 'l.${site.symbol}', 4);
+      }
     }
-    sites.sort((a, b) => b.$1.compareTo(a.$1));
+    final order = {for (final (i, site) in sites.indexed) site: i};
+    sites.sort(
+      (a, b) =>
+          a.$1 != b.$1 ? b.$1.compareTo(a.$1) : order[a]!.compareTo(order[b]!),
+    );
     final out = ByteWriter(.little);
     for (final (at, bits) in sites) {
       out
@@ -164,7 +233,7 @@ final class _MachoObject(
 
   Uint8List write() {
     for (final e in data.entries) {
-      _data.align(8);
+      _data.align(_alignments[e.key]!);
       _offsets[e.key] = _data.length;
       _data.bytes(e.value);
     }
@@ -213,14 +282,14 @@ final class _MachoObject(
         ..u64(_dataAt)
         ..u64(_data.length)
         ..u32(_start + _dataAt)
-        ..u32(3)
+        ..u32(_dataAlignment.bitLength - 1)
         ..zeros(24);
     }
     _tables(out, entries.length, tableAt, table.names.length);
     out.bytes(text.bytes);
     if (data.isNotEmpty) {
       out
-        ..align(8)
+        ..zeros(_start + _dataAt - out.length)
         ..bytes(_data.finish());
     }
     out

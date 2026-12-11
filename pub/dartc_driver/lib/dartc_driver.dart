@@ -34,6 +34,7 @@ export 'package:dartc_object/dartc_object.dart'
 
 part 'src/binding_flow.dart';
 part 'src/bindings.dart';
+part 'src/heap.dart';
 part 'src/initializer_summary.dart';
 part 'src/returns.dart';
 
@@ -80,6 +81,7 @@ final class ObjectPlan(
   late final Set<Declaration> _typedGuards;
   late final Map<Declaration, int>? _signatures;
   late final Map<Declaration, ExecutableElement> _declarations;
+  late final Map<int, List<int>> _layouts;
 
   final _abis = <Declaration, NativeSignature>{};
   late final bool _ownsCEntries;
@@ -106,7 +108,14 @@ final class ObjectPlan(
     assert(asserts = true);
     final verifies = verifiesSsa ?? asserts;
     _signatures = verifies
-        ? {consoleLine: 1, getConsoleHook: 0, setConsoleHook: 1, decimalText: 2}
+        ? {
+            consoleLine: 1,
+            getConsoleHook: 0,
+            setConsoleHook: 1,
+            decimalText: 2,
+            allocateObject: 2,
+            rememberStore: 2,
+          }
         : null;
     final mir = buildLibraryMir(
       units,
@@ -116,6 +125,7 @@ final class ObjectPlan(
       signatures: _signatures,
     );
     _declarations = mir.declarations;
+    _layouts = mir.layouts;
     var needsCount = false;
     for (final candidate in mir.functions) {
       _verifyMir(candidate, .frontend, forwardOnly: true);
@@ -190,9 +200,15 @@ final class ObjectPlan(
   }
 
   Map<Declaration, MirFunction> _statelessBodies() {
-    final bridge = {
+    final candidates = placeInstances({
       for (final e in _functions.entries)
         if (_integerAbi.contains(e.key) && e.value.bindingWords.isEmpty)
+          e.key: e.value,
+    });
+    // A separately owned caller has no collector for heap objects.
+    final bridge = {
+      for (final e in candidates.entries)
+        if (!_reachable(candidates, [e.key]).values.any(_allocates))
           e.key: e.value,
     };
     final boundedStack = _integerReturns(
@@ -209,6 +225,7 @@ final class ObjectPlan(
     required String identifier,
     required bool namesFunctions,
     required bool simplifies,
+    bool collectsAlways = false,
     int? workers,
     SsaCodeContract? contract,
   }) async {
@@ -231,6 +248,15 @@ final class ObjectPlan(
     if (missing != null) {
       return _fallback('SSA cannot emit ${missing.name}', missing);
     }
+    final heap = _heapObjects(selected);
+    for (final MapEntry(key: id, value: objects) in heap.entries) {
+      if (objects.any((o) => objectWords(o.fields) > maxObjectWords)) {
+        return _fallback(
+          'an object with more than ${maxObjectWords - 1} fields on the heap',
+          id,
+        );
+      }
+    }
     final lineBytes = simplifies && reached.contains(consoleLine)
         ? maxUtf8Argument(
             reached.map((d) => selected[d]).nonNulls,
@@ -245,6 +271,7 @@ final class ObjectPlan(
       bindings: bindings,
       constantResults: simplifies ? constantServiceResults(reached) : const {},
       simplifies: simplifies,
+      heapCalls: heap.isEmpty ? noHeapCalls : _heapCalls(selected),
       workers: workers,
       onBatch: contract?.onBatch,
     );
@@ -260,6 +287,8 @@ final class ObjectPlan(
         namesFunctions: namesFunctions,
         literals: _literals,
         bindingBytes: bindings.length * 8,
+        layouts: heap.isEmpty ? null : _heapLayouts(heap, _layouts),
+        collectsAlways: collectsAlways,
       ),
     );
   }
@@ -311,7 +340,9 @@ final class ObjectPlan(
     if (!_ownsCEntries) return null;
     final entries = exports.keys;
     final bodies = _select(entries);
-    if (!_closed(bodies, entries)) return null;
+    if (!_closed(bodies, entries) || bodies.values.any(_allocates)) {
+      return null;
+    }
     final out = await _compileSelection(
       entries,
       bodies,
@@ -340,6 +371,9 @@ final class ObjectPlan(
       throw UnsupportedError(
         'Not supported yet: the selected native bodies are not closed.',
       );
+    }
+    if (bodies.values.any(_allocates)) {
+      throw UnsupportedError('Not supported yet: heap objects in a library.');
     }
     return _compileSelection(
       selected,
@@ -382,6 +416,7 @@ final class ObjectPlan(
     Map<BindingWord, int> bindings = const {},
     required bool simplifies,
     Map<Declaration, MirOp> constantResults = const {},
+    HeapCalls heapCalls = noHeapCalls,
     int? workers,
     void Function(String?, List<Fragment>)? onBatch,
   }) async {
@@ -432,6 +467,7 @@ final class ObjectPlan(
         bindings,
         simplifies,
         needsClassTags,
+        heapCalls,
         _signatures,
       );
       final (worker, fragments) = await Isolate.run(
@@ -473,6 +509,7 @@ final class _Batch(
   final Map<BindingWord, int> bindings,
   final bool simplifies,
   final bool needsClassTags,
+  final HeapCalls heapCalls,
   final Map<Declaration, int>? signatures,
 ) {
   String symbol(Declaration declaration) =>
@@ -492,6 +529,7 @@ final class _Batch(
       symbol: symbol,
       bindings: bindings,
       needsClassTags: needsClassTags,
+      heapCalls: heapCalls,
     );
     if (checked != null) verifyLir(lir, checked);
     return compileFunction(lir, symbols[body.declaration]!, symbol);

@@ -386,6 +386,65 @@ the heap, it can emit a call to an allocation helper in `dartc_runtime`.
 The language requires the closure to observe its captured variable. The choice
 of storage belongs to the compiler. [Dart specification, function closurization](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13694-L13701)
 
+### Heap and collection
+
+An instance lives in its caller's frame unless it can outlive the call that
+creates it. The front end puts an object with reference fields on the heap.
+For the others, the driver follows the closed program's MIR: an instance
+escapes when it is returned, stored in a field, a cell, a record or a
+binding, passed to a callback or an unknown callee, or passed to a parameter
+that escapes. Parameters only become escaping, so the iteration ends. A
+program without heap objects links no allocator, collector or tables.
+[Escaping objects](https://github.com/medz/dartc/issues/352)
+
+A heap object is a header word holding its class tag, followed by its fields.
+Objects have at most 63 fields. `dartc_runtime` supplies the heap services as
+LIR. The heap is one reservation from `mmap` that never moves, and no object
+moves within it. It is divided into lines of 128 bytes. Side tables hold a
+mark byte for every 16 bytes, where an object can start, and a byte for every
+line. Code allocates from a hole of free lines by bumping a cursor inline
+below the hole's limit, and calls the allocator only when the object does not
+fit; it takes the next hole and collects when none is left. Nothing clears a
+hole: lowering writes zero to each field not yet written before anything can
+read the object or a collection can trace it. The heap grows by moving its
+end, to what the last collection marked plus what it may allocate before the
+next.
+
+Objects that are garbage once a stretch of calls ends are given back there,
+by moving the cursor and limit back. The driver finds the functions that
+retain nothing they allocate: they store references only into objects they
+or their caller allocated, write no library variable, and call only such
+functions. Lowering records the cursor, the limit and the count of
+collections before a stretch of calls to them whose references die within
+it, and afterwards restores the cursor and limit. If a collection ran in the
+stretch, it restores the hole that the last collection left instead:
+everything allocated after it was allocated in the stretch and is unmarked.
+A stretch whose calls all give back what they allocate needs no record.
+
+Roots come from stack maps. In a program with a heap, every Dart call and
+every allocation can collect. The register allocator keeps a reference that
+is live across such a call in a frame slot and records the slot at the call's
+return address. The collector walks the frame records from its own frame to
+the one the entry recorded, and finds each return address by binary search.
+A slot can name an object in a frame, which lies between the collector's
+frame and the stack base and holds no references.
+
+Marks stay set after a collection, so a marked object is old and the heap is
+generational without copying. A young collection marks from the roots and the
+remembered objects with an explicit stack, through a per-class table of
+reference slots. It enters a marked object only to scan the fields of one
+that is remembered. It marks the lines of each
+object it reaches, and the lines left unmarked are the holes. A store of a
+reference into an object calls the write barrier, which remembers a marked
+object once; lowering leaves the barrier out for a store into an object
+allocated since the last call that can collect, which is unmarked. When what
+is marked reaches twice what the last full collection kept, the collection
+clears both tables first and marks everything that is live. What a
+collection may leave free doubles while what survives it exceeds an eighth of
+it, so marking costs at most an eighth of allocating.
+`CompileOptions.collectsAlways` collects before every allocation instead. A
+guarded call's stack bound includes the frames of every heap service.
+
 For the `markdown` executable, start at `main` and include the required startup
 code. The front end resolves the application and its library dependencies.
 Declarations and MIR record references to functions, initializers and data.

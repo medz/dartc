@@ -74,10 +74,48 @@ int addImmediate(int d, int n, int value, {bool shifted = false}) =>
 int subImmediate(int d, int n, int value, {bool shifted = false}) =>
     0xd1000000 | (shifted ? 1 << 22 : 0) | value << 10 | n << 5 | d;
 
+/// The operand of an `add` or `sub` that adds a constant.
+typedef AddImmediate = ({int bits, bool shifted, bool negative});
+
+/// How an `add` or `sub` adds [constant]: 12 bits of its magnitude, which
+/// may be shifted by 12, or null when no immediate encodes it.
+AddImmediate? addImmediateOf(int constant) {
+  final magnitude = constant.abs(), shifted = magnitude >= 4096;
+  final bits = shifted ? magnitude >> 12 : magnitude;
+  // The smallest integer has no magnitude in 64 bits.
+  if (magnitude < 0 || bits >= 4096 || shifted && magnitude % 4096 != 0) {
+    return null;
+  }
+  return (bits: bits, shifted: shifted, negative: constant < 0);
+}
+
+/// [n] plus the constant that [immediate] encodes.
+int addConstant(int d, int n, AddImmediate immediate) => immediate.negative
+    ? subImmediate(d, n, immediate.bits, shifted: immediate.shifted)
+    : addImmediate(d, n, immediate.bits, shifted: immediate.shifted);
+
+/// The exponent of a constant that is a power of two, which `lsl` multiplies
+/// by and `lsr` divides by without a sign.
+int? exponentOf(int constant) => constant > 0 && constant & (constant - 1) == 0
+    ? constant.bitLength - 1
+    : null;
+
 int compareRegisters(int n, int m) => 0xeb000000 | m << 16 | n << 5 | zero;
 
 int compareImmediate(int n, int value) =>
     0xf1000000 | value << 10 | n << 5 | zero;
+
+/// `cmn`: compares [n] with the negation of an unsigned 12-bit [value].
+int compareNegated(int n, int value) =>
+    0xb1000000 | value << 10 | n << 5 | zero;
+
+/// `lsl` by [shift] bits (UBFM Xd, Xn, #(-shift mod 64), #(63 - shift)).
+int shiftLeft(int d, int n, int shift) =>
+    0xd3400000 | (-shift & 63) << 16 | (63 - shift) << 10 | n << 5 | d;
+
+/// `lsr`: [n] shifted right by [shift] bits, filling with zeroes.
+int shiftRight(int d, int n, int shift) =>
+    0xd340fc00 | shift << 16 | n << 5 | d;
 
 int select(int d, int n, int m, Condition condition) =>
     0x9a800000 | m << 16 | condition.bits << 12 | n << 5 | d;
@@ -108,11 +146,51 @@ int moveKeep(int d, int value, int shift) =>
     0xf2800000 | shift ~/ 16 << 21 | value << 5 | d;
 
 /// Loads the word at [n] plus eight times [index].
-int load(int t, int n, int index) =>
+int loadWord(int t, int n, int index) =>
     (t < d0 ? 0xf9400000 : 0xfd400000) | index << 10 | n << 5 | (t & 31);
 
 int store(int t, int n, int index) =>
     (t < d0 ? 0xf9000000 : 0xfd000000) | index << 10 | n << 5 | (t & 31);
+
+/// How a pair or indexed access moves its base: not, before or after.
+enum Writeback(final int pairBits) {
+  none(2),
+  before(3),
+  after(1),
+}
+
+/// `stp` or `ldp` of two registers of one kind at [n] plus eight times
+/// [index].
+int pair(
+  int t1,
+  int t2,
+  int n,
+  int index, {
+  required bool load,
+  Writeback writeback = .none,
+}) =>
+    (t1 < d0 ? 0xa8000000 : 0x6c000000) |
+    writeback.pairBits << 23 |
+    (load ? 1 << 22 : 0) |
+    (index & 0x7f) << 15 |
+    (t2 & 31) << 10 |
+    n << 5 |
+    (t1 & 31);
+
+/// `str` or `ldr` of one register that moves [n] by [bytes] before or after.
+int indexed(
+  int t,
+  int n,
+  int bytes, {
+  required bool load,
+  required bool before,
+}) =>
+    (t < d0 ? 0xf8000000 : 0xfc000000) |
+    (load ? 1 << 22 : 0) |
+    (bytes & 0x1ff) << 12 |
+    (before ? 0xc00 : 0x400) |
+    n << 5 |
+    (t & 31);
 
 /// `stp x29, x30, [sp, #-16]!`
 const pushFrame = 0xa9bf7bfd;

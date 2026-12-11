@@ -26,13 +26,16 @@ final class _IntegerFrames(
           .foldCalls(constants)
           .optimize(),
     );
-    return plain > optimized ? plain : optimized;
+    return (plain > optimized ? plain : optimized) +
+        (_usesHeap(body) ? _heapFrames : 0);
   });
 }
 
+final _heapFrames = heapFrameBound();
+
 extension _BindingPlan on ObjectPlan {
   Map<Declaration, MirFunction> _select(Iterable<Declaration> roots) {
-    final selected = _reachable(_functions, roots);
+    final selected = placeInstances(_reachable(_functions, roots));
     if (_initializers.isEmpty && _guards.isEmpty && _typedGuards.isEmpty) {
       return selected;
     }

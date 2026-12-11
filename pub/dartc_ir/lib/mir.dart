@@ -42,8 +42,24 @@ final class IntLess(final ValueId left, final ValueId right) extends MirOp;
 /// Identity of two references, or equality of two unboxed scalar words.
 final class WordEquals(final ValueId left, final ValueId right) extends MirOp;
 
-/// A fresh ordinary instance whose references are borrowed within this call.
-final class NewInstance(final int? classTag, final int fields) extends MirOp;
+/// Where a fresh instance lives.
+enum InstanceStorage() {
+  /// Borrowed within the activation that creates it.
+  frame,
+
+  /// Collected once unreachable.
+  heap,
+
+  /// The frame unless the instance can outlive it, which the driver decides
+  /// for the closed program before lowering.
+  unlessEscaping,
+}
+
+final class NewInstance(
+  final int? classTag,
+  final int fields, {
+  final InstanceStorage storage = .frame,
+}) extends MirOp;
 
 /// Scalar cells owned by this activation. The address may be lent to a callee.
 final class NewCells(final int count) extends MirOp;
@@ -55,13 +71,21 @@ final class WriteCell(final ValueId area, final int slot, final ValueId value)
 
 final class ClassTag(final ValueId receiver) extends MirOp;
 
-final class ReadField(final ValueId receiver, final int field) extends MirOp;
+/// Reads a field, which holds a heap [reference] or a scalar.
+final class ReadField(
+  final ValueId receiver,
+  final int field, {
+  final bool reference = false,
+}) extends MirOp;
 
+/// A store of a reference must tell the collector when an old object comes
+/// to name a young one.
 final class WriteField(
   final ValueId receiver,
   final int field,
-  final ValueId value,
-) extends MirOp;
+  final ValueId value, {
+  final bool reference = false,
+}) extends MirOp;
 
 /// Field values in positional then named order, after source-order evaluation.
 final class ConstructRecord(Iterable<ValueId> fields) extends MirOp {
@@ -202,12 +226,18 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
     value(id),
   ),
   ClassTag(:final receiver) => ClassTag(value(receiver)),
-  ReadField(:final receiver, :final field) => ReadField(value(receiver), field),
-  WriteField(:final receiver, :final field, value: final id) => WriteField(
+  ReadField(:final receiver, :final field, :final reference) => ReadField(
     value(receiver),
     field,
-    value(id),
+    reference: reference,
   ),
+  WriteField(
+    :final receiver,
+    :final field,
+    value: final id,
+    :final reference,
+  ) =>
+    WriteField(value(receiver), field, value(id), reference: reference),
   WriteBinding(:final word, value: final id) => WriteBinding(word, value(id)),
   IntToString(value: final arg) => IntToString(value(arg)),
   IntToDouble(value: final arg) => IntToDouble(value(arg)),

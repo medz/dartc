@@ -10,12 +10,15 @@ extension type const ValueId(int index) {}
 /// Identifies a control-flow destination within a function.
 extension type const BlockId(int index) {}
 
-/// The unboxed doubles and integer record widths at a Dart call boundary.
+/// The unboxed doubles, integer record widths and object references at a
+/// Dart call boundary.
 final class const CallSignature({
   final Set<int> doubles = const {},
   final bool returnsDouble = false,
   final Map<int, int> recordParameters = const {},
   final int recordResult = 0,
+  final Set<int> references = const {},
+  final bool returnsReference = false,
 }) {
   bool get carriesRecords => recordResult != 0 || recordParameters.isNotEmpty;
 }
@@ -44,12 +47,15 @@ final class FunctionBody<O>(
   ].fold(0, (limit, index) => index < limit ? limit : index + 1);
 }
 
+/// A [cold] block is rarely run: it keeps its place for analyses, and code
+/// for it comes after the rest of the function.
 final class BasicBlock<O>(
   final BlockId id,
   Iterable<ValueId> parameters,
   Iterable<(ValueId, O)> definitions,
-  final Transfer end,
-) {
+  final Transfer end, {
+  final bool cold = false,
+}) {
   final List<ValueId> parameters = .unmodifiable(parameters);
   final List<(ValueId, O)> definitions = .unmodifiable(definitions);
 }

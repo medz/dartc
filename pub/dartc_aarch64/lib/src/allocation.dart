@@ -54,7 +54,7 @@ int resultRegister(CallSignature signature) => signature.returnsDouble ? d0 : 0;
 /// there, so neither has a place.
 final class Allocation(final LirFunction function) {
   final constants = <ValueId, int>{};
-  final comparisons = <ValueId, SignedLessI64>{};
+  final comparisons = <ValueId, WordOp>{};
   final locations = <ValueId, Location>{};
   late final doubles = {
     for (final i in function.signature.doubles) function.parameters[i],
@@ -62,6 +62,17 @@ final class Allocation(final LirFunction function) {
 
   /// Calls whose result is returned directly from the same block.
   final tailCalls = <ValueId>{};
+
+  /// Values that hold a heap reference or null.
+  final references = <ValueId>{};
+
+  /// Data addresses used only as the base of loads and stores whose offsets
+  /// can take the address's low twelve bits, at most 4088 since data is
+  /// aligned to words. They hold only the page.
+  final pageBases = <ValueId>{};
+
+  /// The slots holding references across each call that can collect.
+  final safepoints = <ValueId, List<int>>{};
 
   /// The preserved registers that the function uses.
   final saved = <int>[];
@@ -74,7 +85,14 @@ final class Allocation(final LirFunction function) {
   final _start = <BlockId, int>{}, _end = <BlockId, int>{};
   final _intervals = <ValueId, (int, int)>{};
   final _callPositions = <int>[];
+  final _collections = <ValueId, int>{};
+  late final _liveIn = <BlockId, Set<ValueId>>{
+    for (final block in function.blocks) block.id: {},
+  };
   final _hints = <ValueId, int>{};
+
+  /// The values passed to or from each value along edges.
+  final _partners = <ValueId, List<ValueId>>{};
 
   this {
     _count();
@@ -88,9 +106,110 @@ final class Allocation(final LirFunction function) {
     }
     // A callee can read storage borrowed from this frame until it returns.
     if (buffers.isNotEmpty) tailCalls.clear();
+    _pages();
+    _references();
     _live();
     _hint();
     _scan();
+    _mapSafepoints();
+  }
+
+  /// A block parameter holds a reference when any edge supplies one.
+  void _references() {
+    references.addAll([
+      for (final i in function.signature.references) function.parameters[i],
+    ]);
+    final parameters = {
+      for (final block in function.blocks) block.id: block.parameters,
+    };
+    for (var changed = true; changed;) {
+      final before = references.length;
+      for (final block in function.blocks) {
+        for (final (id, operation) in block.definitions) {
+          if (switch (operation) {
+            LoadReference() => true,
+            CallDirect(:final signature) => signature.returnsReference,
+            CopyI64(:final value) => references.contains(value),
+            SelectI64(:final ifTrue, :final ifFalse) =>
+              references.contains(ifTrue) || references.contains(ifFalse),
+            _ => false,
+          }) {
+            references.add(id);
+          }
+        }
+        for (final edge in block.end.edges) {
+          for (final (i, argument) in edge.arguments.indexed) {
+            if (references.contains(argument)) {
+              references.add(parameters[edge.block]![i]);
+            }
+          }
+        }
+      }
+      changed = references.length != before;
+    }
+  }
+
+  void _pages() {
+    // An object file's linker adds the offset to the symbol's low bits
+    // without carrying, so the access stays within one page.
+    bool fits(int offset, AccessWidth width) =>
+        offset >= 0 &&
+        offset % width.bytes == 0 &&
+        offset + width.bytes <= 4096 &&
+        offset + 4088 <= 4095 * width.bytes;
+    final unfit = <ValueId>{};
+    for (final block in function.blocks) {
+      for (final (id, op) in block.definitions) {
+        if (op is DataAddress && !op.pageStart) pageBases.add(id);
+        final base = switch (op) {
+          LoadWord(:final address, :final width, :final offset)
+              when fits(offset, width) =>
+            address,
+          LoadReference(:final address, :final offset)
+              when fits(offset, .word) =>
+            address,
+          StoreWord(:final address, :final value, :final width, :final offset)
+              when value != address && fits(offset, width) =>
+            address,
+          _ => null,
+        };
+        unfit.addAll(operandsOf(op).where((v) => v != base));
+      }
+      unfit.addAll([
+        ...switch (block.end) {
+          Return(:final value) => [value],
+          Branch(:final condition) => [condition],
+          Jump() => const <ValueId>[],
+        },
+        for (final edge in block.end.edges) ...edge.arguments,
+      ]);
+    }
+    pageBases.removeAll(unfit);
+  }
+
+  /// Records the references live after each collecting call. Intervals
+  /// cover blocks where a value was never defined, so this walks each block
+  /// back from what its successors need instead.
+  void _mapSafepoints() {
+    for (final block in function.blocks) {
+      final live = {
+        for (final edge in block.end.edges) ..._liveIn[edge.block]!,
+        ..._transferReads(block.end),
+      };
+      for (final (id, operation) in block.definitions.reversed) {
+        live.remove(id);
+        if (_collections.containsKey(id)) {
+          final slots = [
+            for (final value in live)
+              if (references.contains(value)) locations[value]!.slot,
+          ]..sort();
+          if (slots.isNotEmpty) safepoints[id] = slots;
+        }
+        if (!comparisons.containsKey(id)) {
+          live.addAll(operandsOf(operation).expand(_read));
+        }
+      }
+    }
   }
 
   /// How often [value] is used.
@@ -99,7 +218,9 @@ final class Allocation(final LirFunction function) {
   /// The values that using [value] reads from places.
   Iterable<ValueId> _read(ValueId value) {
     if (constants.containsKey(value)) return const [];
-    if (comparisons[value] case SignedLessI64(:final left, :final right)) {
+    if (comparisons[value]
+        case SignedLessI64(:final left, :final right) ||
+            EqualI64(:final left, :final right)) {
       return [..._read(left), ..._read(right)];
     }
     return [value];
@@ -134,18 +255,20 @@ final class Allocation(final LirFunction function) {
         edge.arguments.forEach(use);
       }
     }
+    // A comparison used once, by a select or the branch of its block, is
+    // made where it is used, with its operands live until then.
     for (final block in function.blocks) {
-      for (final (i, (id, operation)) in block.definitions.indexed) {
+      final tested = {
+        for (final (_, operation) in block.definitions)
+          if (operation case SelectI64(:final condition)) condition,
+        if (block.end case Branch(:final condition)) condition,
+      };
+      for (final (id, operation) in block.definitions) {
         if (operation case ConstI64(:final bits)) constants[id] = bits;
-        if (operation is SignedLessI64 && uses(id) == 1) {
-          final next = block.definitions.elementAtOrNull(i + 1)?.$2;
-          final isLast = i == block.definitions.length - 1;
-          if (next case SelectI64(:final condition) when condition == id) {
-            comparisons[id] = operation;
-          } else if (block.end case Branch(:final condition)
-              when isLast && condition == id) {
-            comparisons[id] = operation;
-          }
+        if ((operation is SignedLessI64 || operation is EqualI64) &&
+            uses(id) == 1 &&
+            tested.contains(id)) {
+          comparisons[id] = operation;
         }
       }
     }
@@ -175,6 +298,10 @@ final class Allocation(final LirFunction function) {
         if ((operation is CallDirect || operation is CallAddress) &&
             !tailCalls.contains(id)) {
           _callPositions.add(position);
+          if (operation
+              case CallDirect(collects: true) || CallAddress(collects: true)) {
+            _collections[id] = position;
+          }
         }
         if (!comparisons.containsKey(id)) {
           for (final value in operandsOf(operation).expand(_read)) {
@@ -193,9 +320,7 @@ final class Allocation(final LirFunction function) {
       }
       _end[block.id] = position++;
     }
-    final liveIn = <BlockId, Set<ValueId>>{
-      for (final block in function.blocks) block.id: {},
-    };
+    final liveIn = _liveIn;
     for (var changed = true; changed;) {
       changed = false;
       for (final block in function.blocks.reversed) {
@@ -263,6 +388,8 @@ final class Allocation(final LirFunction function) {
       for (final edge in block.end.edges) {
         for (final (i, argument) in edge.arguments.indexed) {
           final parameter = parameters[edge.block]![i];
+          (_partners[argument] ??= []).add(parameter);
+          (_partners[parameter] ??= []).add(argument);
           if (_hints[parameter] case final hint?) {
             _hints.putIfAbsent(argument, () => hint);
           }
@@ -270,6 +397,26 @@ final class Allocation(final LirFunction function) {
       }
     }
   }
+
+  /// A slot no value in [active] holds: preferably one a value passed to or
+  /// from [value] along an edge holds, which leaves the edge nothing to move.
+  int _slotFor(ValueId value, List<ValueId> active) {
+    final busy = {for (final other in active) ?_slotOf(other)};
+    final partners = [
+      for (final partner in _partners[value] ?? const <ValueId>[])
+        ?_slotOf(partner),
+    ];
+    for (final slot in [...partners, for (var s = 0; s < slots; s++) s]) {
+      if (!busy.contains(slot)) return slot;
+    }
+    return slots++;
+  }
+
+  /// The slot [value] lives in, if any.
+  int? _slotOf(ValueId value) => switch (locations[value]) {
+    final at? when !at.isRegister => at.slot,
+    _ => null,
+  };
 
   /// Gives each live value a register for its whole interval, or a slot.
   /// Values live across a call get a preserved register.
@@ -288,6 +435,13 @@ final class Allocation(final LirFunction function) {
           if (locations[other]! case final at when at.isRegister) at.register,
       };
       final crosses = _callPositions.any((call) => start < call && call < end);
+      // The collector finds references only in slots named by safepoints.
+      if (references.contains(value) &&
+          _collections.values.any((call) => start < call && call < end)) {
+        locations[value] = .inSlot(_slotFor(value, active));
+        active.add(value);
+        continue;
+      }
       final floating = doubles.contains(value);
       final preserved = floating ? _preservedDoubles : _preserved;
       final pool = crosses
@@ -299,7 +453,7 @@ final class Allocation(final LirFunction function) {
           ? hint
           : pool.where((r) => !busy.contains(r)).firstOrNull;
       if (register == null) {
-        locations[value] = .inSlot(slots++);
+        locations[value] = .inSlot(_slotFor(value, active));
       } else {
         locations[value] = .inRegister(register);
         if (preserved.contains(register) && !saved.contains(register)) {

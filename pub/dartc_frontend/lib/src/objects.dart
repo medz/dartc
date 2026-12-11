@@ -1,10 +1,25 @@
 part of '../dartc_frontend.dart';
 
-/// The concrete classes a borrowed reference can denote. Construction supplies
-/// a singleton, a conditional takes the union, and calls carry that evidence.
-final class _Instances(final List<_Class> classes) implements _Kind {
+/// The concrete classes a reference can denote, and whether it can be null.
+/// Construction supplies a singleton, a conditional takes the union, and calls
+/// carry that evidence. A reference of unknown origin can denote every class
+/// of its static type.
+final class _Instances(
+  final List<_Class> classes, {
+  final bool nullable = false,
+}) implements _Kind {
   @override
-  String get key => classes.map((c) => '${c.element.name}@${c.tag}').join('|');
+  String get key =>
+      '${classes.map((c) => '${c.element.name}@${c.tag}').join('|')}'
+      '${nullable ? '?' : ''}';
+
+  _Instances get nonNull => nullable ? _Instances(classes) : this;
+
+  @override
+  bool operator ==(Object other) => other is _Instances && other.key == key;
+
+  @override
+  int get hashCode => key.hashCode;
 }
 
 _Kind? _joinKinds(_Kind? a, _Kind? b) {
@@ -12,10 +27,17 @@ _Kind? _joinKinds(_Kind? a, _Kind? b) {
   if (a is _Functions && b is _Functions) {
     return _functions([...a.targets, ...b.targets]);
   }
+  if (a == _Value.nullValue && b is _Instances) {
+    return _Instances(b.classes, nullable: true);
+  }
+  if (b == _Value.nullValue && a is _Instances) {
+    return _Instances(a.classes, nullable: true);
+  }
   if (a is! _Instances || b is! _Instances) return null;
   return _Instances(
     ({...a.classes, ...b.classes}.toList())
       ..sort((a, b) => a.tag.compareTo(b.tag)),
+    nullable: a.nullable || b.nullable,
   );
 }
 
@@ -27,6 +49,12 @@ final class _Class(
   late final type = _Instances([this]);
   late final element = node.declaredFragment!.element;
   late final fields = _fields();
+
+  /// The slots of fields that hold references.
+  late final references = [
+    for (final MapEntry(key: field, value: slot) in fields.entries)
+      if (!_int(field.type)) slot,
+  ];
   late final constructors = {
     for (final c in node.body.members.whereType<ConstructorDeclaration>())
       c.declaredFragment!.element: (body: c.body, initializers: c.initializers),
@@ -49,7 +77,9 @@ final class _Class(
     };
     for (final f in element.fields) {
       if (f.isStatic || f.isOriginGetterSetter || f.isAbstract) continue;
-      if (f.isLate || f.isExternal || !_int(f.type)) {
+      if (f.isLate ||
+          f.isExternal ||
+          !_int(f.type) && objects.declared(f.type) == null) {
         throw const _OutsideSlice();
       }
       slots[f] = slots.length;
@@ -76,6 +106,23 @@ final class _Objects(final Iterable<CompilationUnit> units) {
     name.startsWith('_') ? '${library.uri}' : '',
     name,
   ), () => _symbols.length);
+
+  /// What a reference of [type] can denote, if it is a closed user class
+  /// that some concrete class implements.
+  _Instances? declared(DartType type) {
+    if (type is! InterfaceType || type.typeArguments.isNotEmpty) return null;
+    final bound = type.element;
+    if (!classes.containsKey(bound)) return null;
+    final concrete = [
+      for (final c in classes.values)
+        if (!c.element.isAbstract &&
+            (c.element == bound ||
+                c.element.allSupertypes.any((s) => s.element == bound)))
+          c,
+    ];
+    if (concrete.isEmpty) return null;
+    return _Instances(concrete, nullable: type.nullabilitySuffix != .none);
+  }
 
   _Class of(InterfaceElement element) =>
       classes[element] ?? (throw const _OutsideSlice());
@@ -107,9 +154,21 @@ extension on _Builder {
     final c = node.constructorName.element!.baseElement;
     final kind = _instanceKind(node), cls = kind.classes.single;
     final args = _arguments(node.argumentList);
-    final receiver = _define(NewInstance(cls.tag, cls.fields.length));
+    final receiver = _newObject(cls);
     _callMember(c, kind, receiver, args);
     return receiver;
+  }
+
+  /// An object that holds references is traced, so it lives on the heap.
+  ValueId _newObject(_Class cls) {
+    sources.layouts[cls.tag] = cls.references;
+    return _define(
+      NewInstance(
+        cls.tag,
+        cls.fields.length,
+        storage: cls.references.isEmpty ? .unlessEscaping : .heap,
+      ),
+    );
   }
 
   MirFunction constructor(
@@ -127,8 +186,14 @@ extension on _Builder {
       throw const _OutsideSlice();
     }
     _parameters(types);
-    void write(FieldElement field, ValueId value) =>
-        _define(WriteField(_this, objects.slot(field), value));
+    void write(FieldElement field, ValueId value) => _define(
+      WriteField(
+        _this,
+        objects.slot(field),
+        value,
+        reference: !_int(field.type),
+      ),
+    );
     for (final group in members.whereType<FieldDeclaration>().where(
       (g) => !g.isStatic,
     )) {
@@ -209,7 +274,8 @@ extension on _Builder {
     if (target is! ConstructorElement &&
         target.returnType is! VoidType &&
         result != _Value.integer &&
-        result != _Value.boolean) {
+        result != _Value.boolean &&
+        result != _Value.instance) {
       throw const _OutsideSlice();
     }
     if (target.typeParameters.isNotEmpty ||
@@ -276,7 +342,8 @@ extension on _Builder {
       return (_receiverKind, _this);
     }
     final kind = _kind(node);
-    if (kind is! _Instances) throw const _OutsideSlice();
+    // A null receiver reached through dynamic needs noSuchMethod.
+    if (kind is! _Instances || kind.nullable) throw const _OutsideSlice();
     return (kind, _expression(node));
   }
 
@@ -344,8 +411,14 @@ extension on _Builder {
         if (accessor.variable case final FieldElement field
             when accessor.isOriginVariable) {
           final slot = objects.slot(field);
-          if (value == null) return _define(ReadField(receiver, slot));
-          _define(WriteField(receiver, slot, value));
+          if (value == null) {
+            return _define(
+              ReadField(receiver, slot, reference: !_int(field.type)),
+            );
+          }
+          _define(
+            WriteField(receiver, slot, value, reference: !_int(field.type)),
+          );
         } else {
           final result = _callMember(target, types, receiver, [
             if (value != null) (name: null, kind: _Value.integer, value: value),
@@ -364,12 +437,24 @@ extension on _Builder {
     Expression? rhs,
   ]) {
     final setter = node.writeElement;
-    if (setter is! SetterElement ||
-        !_hasReceiver(setter) ||
-        !_int(setter.formalParameters.single.type)) {
+    if (setter is! SetterElement || !_hasReceiver(setter)) {
       throw const _OutsideSlice();
     }
     final (source, _) = _property(lhs);
+    final type = setter.formalParameters.single.type;
+    if (!_int(type)) {
+      final kind = rhs == null ? null : _kind(rhs);
+      if (op != '=' ||
+          objects.declared(type) == null ||
+          kind == null ||
+          !_assignable(type, kind)) {
+        throw const _OutsideSlice();
+      }
+      final (receivers, receiver) = _receiver(source);
+      final value = _expression(rhs!);
+      _field(receivers, receiver, source, setter, value);
+      return value;
+    }
     final (kind, receiver) = _receiver(source);
     ValueId? old;
     if (op != '=') {

@@ -35,12 +35,20 @@ final class SubProductI64(
   final ValueId right,
 ) extends WordOp;
 
-final class IsZeroI64(final ValueId value) extends WordOp;
+/// One where [left] equals [right], and otherwise zero.
+final class EqualI64(final ValueId left, final ValueId right) extends WordOp;
 
 /// The address of [bytes] bytes in this invocation's frame.
 final class StackSpace(final int bytes) extends WordOp;
 
-final class DataAddress(final String symbol) extends WordOp;
+/// The address of [symbol]. One that is [pageStart] starts a page, so its
+/// address is its page's.
+final class DataAddress(final String symbol, {final bool pageStart = false})
+    extends WordOp;
+
+/// The frame record of this invocation: the caller's frame record and the
+/// return address. Valid only in a function that makes calls.
+final class FrameAddress() extends WordOp;
 
 enum AccessWidth(final int bytes) {
   byte(1),
@@ -54,6 +62,10 @@ final class LoadWord(
   final int offset = 0,
 ]) extends WordOp;
 
+/// Loads a word that holds a heap reference or null.
+final class LoadReference(final ValueId address, [final int offset = 0])
+    extends WordOp;
+
 final class StoreWord(
   final ValueId address,
   final ValueId value,
@@ -61,8 +73,13 @@ final class StoreWord(
   final int offset = 0,
 ]) extends WordOp;
 
-final class CallAddress(final ValueId address, Iterable<ValueId> arguments)
-    extends WordOp {
+/// Calls the function at [address]. A call that [collects] can run the
+/// collector before it returns.
+final class CallAddress(
+  final ValueId address,
+  Iterable<ValueId> arguments, {
+  final bool collects = false,
+}) extends WordOp {
   final List<ValueId> arguments = .unmodifiable(arguments);
 }
 
@@ -76,31 +93,33 @@ final class SelectI64(
   final ValueId ifFalse,
 ) extends WordOp;
 
-/// Calls the function of [target] with the platform's C convention.
+/// Calls the function of [target] with the platform's C convention. A call
+/// that [collects] can run the collector before it returns.
 final class CallDirect(
   final Declaration target,
   Iterable<ValueId> arguments, {
   final CallSignature signature = const CallSignature(),
+  final bool collects = false,
 }) extends WordOp {
   final List<ValueId> arguments = .unmodifiable(arguments);
 }
 
 /// The operands of [operation], in order.
 List<ValueId> operandsOf(WordOp operation) => switch (operation) {
-  ConstI64() || StackSpace() || DataAddress() => const [],
+  ConstI64() || StackSpace() || DataAddress() || FrameAddress() => const [],
   CopyI64(:final value) ||
   SignedI64ToF64(:final value) ||
   SqrtF64(:final value) ||
   ZeroExtendI32(:final value) ||
-  SignExtendI32(:final value) ||
-  IsZeroI64(:final value) => [value],
+  SignExtendI32(:final value) => [value],
   AddI64(:final left, :final right) ||
+  EqualI64(:final left, :final right) ||
   SubI64(:final left, :final right) ||
   MulI64(:final left, :final right) ||
   UnsignedDivideI64(:final left, :final right) ||
   SignedLessI64(:final left, :final right) => [left, right],
   SubProductI64(:final from, :final left, :final right) => [from, left, right],
-  LoadWord(:final address) => [address],
+  LoadWord(:final address) || LoadReference(:final address) => [address],
   StoreWord(:final address, :final value) => [address, value],
   CallAddress(:final address, :final arguments) => [address, ...arguments],
   SelectI64(:final condition, :final ifTrue, :final ifFalse) => [
