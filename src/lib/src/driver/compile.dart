@@ -141,7 +141,7 @@ Future<ExecutableBuild> _executable(
     workers: options.workers,
     contract: contract,
   );
-  if (command case SsaCommandImage(:final bytes, :final functions)) {
+  if (command case SsaCommandImage(image: (:final bytes, :final functions))) {
     return (
       bytes: bytes,
       backend: ExecutableBackend.ssa,

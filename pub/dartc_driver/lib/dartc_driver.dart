@@ -303,7 +303,6 @@ final class ObjectPlan(
         layouts: heap.isEmpty ? null : _heapLayouts(heap, _layouts),
         collectsAlways: collectsAlways,
       ),
-      functions.length,
     );
   }
 
