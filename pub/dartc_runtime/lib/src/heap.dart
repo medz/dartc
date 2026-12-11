@@ -24,9 +24,6 @@ const heapLayouts = 'dartc.layouts';
 /// Per return address of a call that can collect, the reference slots.
 const heapSafepoints = 'dartc.safepoints';
 
-/// The largest object, in words, that the heap holds.
-const maxObjectWords = 64;
-
 const _start = 8, _cursor = 16, _limit = 24, _epoch = 32, _fresh = 40;
 const _end = 56;
 

@@ -401,9 +401,9 @@ that escapes. Parameters only become escaping, so the iteration ends. A
 program without heap objects links no allocator, collector or tables.
 [Escaping objects](https://github.com/medz/dartc/issues/352)
 
-A heap object is a header word holding its class tag, followed by its fields.
-Objects have at most 63 fields. `dartc_runtime` supplies the heap services as
-LIR. The heap is one reservation from `mmap` that never moves, and no object
+A heap object is a header word holding its class tag, followed by its fields,
+and spans as many lines as they need. `dartc_runtime` supplies the heap
+services as LIR. The heap is one reservation from `mmap` that never moves, and no object
 moves within it. It is divided into lines of 128 bytes. Side tables hold a
 mark byte for every 16 bytes, where an object can start, and a byte for every
 line. Code allocates from a hole of free lines by bumping a cursor inline

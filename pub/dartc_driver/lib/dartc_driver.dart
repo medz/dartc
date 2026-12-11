@@ -251,14 +251,6 @@ final class ObjectPlan(
       return _fallback('SSA cannot emit ${missing.name}', missing);
     }
     final heap = _heapObjects(selected);
-    for (final MapEntry(key: id, value: objects) in heap.entries) {
-      if (objects.any((o) => objectWords(o.fields) > maxObjectWords)) {
-        return _fallback(
-          'an object with more than ${maxObjectWords - 1} fields on the heap',
-          id,
-        );
-      }
-    }
     final lineBytes = simplifies && reached.contains(consoleLine)
         ? maxUtf8Argument(
             reached.map((d) => selected[d]).nonNulls,
