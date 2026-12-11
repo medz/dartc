@@ -53,17 +53,18 @@ const _mapped = _work + _reserve;
 /// The heap's first size.
 const _chunk = 1 << 16;
 
-/// Set in the header of an old object on the remembered list.
-
-/// The mark byte of an old object that is remembered. Headers hold only
-/// class tags, which dispatch reads.
+/// The mark byte of an old object that is remembered.
 const _remembered = 2;
+
+/// The bytes of a header that hold the class tag, which dispatch reads. The
+/// rest of the header word is the runtime's.
+const classTagWidth = AccessWidth.word32;
 
 /// An object's size in words and the fields that hold references.
 typedef HeapLayout = ({int words, List<int> references});
 
 /// A header word and the fields. Objects start at least a granule apart, so
-/// each has its own mark.
+/// each has its own mark. The header's low 32 bits hold the class tag.
 int objectWords(int fields) => fields < 1 ? 2 : fields + 1;
 
 /// The system calls that map pages and that end the process.

@@ -16,7 +16,6 @@ bool _knownStackOp(MirOp op) =>
     op is StringLiteral ||
     op is IntToString ||
     op is ListLength ||
-    op is IsNull ||
     op is FunctionReference;
 
 /// Propagates termination, storage effects and maximum native stack use

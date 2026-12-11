@@ -170,6 +170,15 @@ existing compiler the rest. When SSA refuses the program, the existing
 compiler builds all of it. `--no-ssa` (`CompileOptions(ssa: false)`) uses the
 existing compiler alone.
 
+The existing compiler calls a top-level function that SSA builds when neither
+the function nor what it calls allocates or keeps state. Its parameters and
+result are integers, or objects of user classes that SSA numbers and that no
+enum or class alias implements. The two compilers lay such objects out alike:
+the low 32 bits of the header word hold the class tag, and the fields follow
+in SSA's slots, the superclass's first. The existing compiler gives those
+classes SSA's tags and numbers its other classes around them. It keeps its
+own flags in the high half of the header. [Objects crossing](test/crossing_test.dart)
+
 | Target and output | Backend |
 | --- | --- |
 | macOS ARM64 executable | SSA when it owns all reachable code. Otherwise mixed, or existing when no SSA fragment is linked. |
@@ -402,8 +411,8 @@ that escapes. Parameters only become escaping, so the iteration ends. A
 program without heap objects links no allocator, collector or tables.
 [Escaping objects](https://github.com/medz/dartc/issues/352)
 
-A heap object is a header word holding its class tag, followed by its fields,
-and spans as many lines as they need. `dartc_runtime` supplies the heap
+A heap object is a header word whose low 32 bits hold its class tag, followed
+by its fields, and spans as many lines as they need. `dartc_runtime` supplies the heap
 services as LIR. The heap is one reservation from `mmap` that never moves, and no object
 moves within it. It is divided into lines of 128 bytes. Side tables hold a
 mark byte for every 16 bytes, where an object can start, and a byte for every
@@ -513,7 +522,8 @@ from the bottom up, where a module can be handed over whole:
 5. `hir/`, `lir/`, `lower/` and `optimize/` go when `translate/` no longer feeds
    them.
 
-Until step 3, mixing stops at integers and objects that do not escape. The
+Until step 3, mixing stops at integers, objects that do not escape, and
+objects that cross into code that neither allocates nor collects. The
 conformance run in mixed mode reports, for each test, which backend built it
 and the share of functions `pub/` built. For the first native slice, run an ordinary call between
 migrated code and code built by the existing compiler,

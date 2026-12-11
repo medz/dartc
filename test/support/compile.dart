@@ -3,10 +3,11 @@
 library;
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dartc/compiler_api.dart';
 import 'package:dartc_compiler/driver.dart'
-    show buildExecutable, packagedSdk, writeProgram;
+    show SsaExecutableContract, buildExecutable, packagedSdk, writeProgram;
 import 'package:test/test.dart';
 
 export 'package:dartc/compiler_api.dart';
@@ -33,11 +34,38 @@ Future<String> build(String path, {CompileOptions? options}) async {
     options ?? CompileOptions(target: target),
     requireSsa: true,
   );
+  return _written(built.bytes);
+}
+
+/// The path of a temporary executable holding [bytes].
+String _written(Uint8List bytes) {
   final directory = Directory.systemTemp.createTempSync('dartc-test-');
   addTearDown(() => directory.deleteSync(recursive: true));
   final executable = '${directory.path}/program';
-  writeProgram(built.bytes, executable);
+  writeProgram(bytes, executable);
   return executable;
+}
+
+/// Builds the program at [path] with both compilers: `pub/` builds at least
+/// the top-level functions named [bodies], and the existing compiler the rest.
+Future<String> buildMixed(
+  String path,
+  Set<String> bodies, {
+  CompileOptions? options,
+}) async {
+  final library = Uri.file(File(path).absolute.path).toString();
+  final built = await buildExecutable(
+    path,
+    await _sdk,
+    options ?? CompileOptions(target: target),
+    contract: SsaExecutableContract(
+      requiredBodies: {
+        for (final name in bodies) (library: library, name: name),
+      },
+      allowsLegacy: true,
+    ),
+  );
+  return _written(built.bytes);
 }
 
 /// Builds and runs the program at [path], which passes by exiting normally

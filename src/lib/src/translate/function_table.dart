@@ -111,7 +111,7 @@ final class FunctionTable(
     final (unit, node) = declared ?? _declarations[owner as InterfaceElement]!;
     final function = _functions[(element, level)]!;
     final leaf = element is TopLevelFunctionElement
-        ? _scope.leaves[ssa.declarationOf(element)]
+        ? _scope.bridge.symbols[ssa.declarationOf(element)]
         : null;
     if (leaf != null) return _forward(function, leaf);
     final builder = FunctionBuilder(

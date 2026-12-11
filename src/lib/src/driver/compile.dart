@@ -14,6 +14,7 @@ import 'package:dartc_driver/dartc_driver.dart'
     show
         CExport,
         ObjectPlan,
+        noBridge,
         SsaCodeContract,
         SsaCommandFallback,
         SsaCommandImage,
@@ -150,7 +151,7 @@ Future<ExecutableBuild> _executable(
     program,
     target: target,
     checksAssertions: options.checksAssertions,
-    leaves: plan?.bridgeSymbols ?? const {},
+    bridge: plan?.bridge ?? noBridge,
     assets: assets,
   );
   var code = _emit(module, options, entry: entrySymbol);
@@ -303,7 +304,7 @@ Future<({Uint8List bytes, String header})> _ssaObject(
     api.entries,
     target: options.target,
     checksAssertions: options.checksAssertions,
-    leaves: plan.bridgeSymbols,
+    bridge: plan.bridge,
   );
   final code = _emit(module, options);
   final fragments = await plan.compileBridge(

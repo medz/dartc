@@ -282,7 +282,7 @@ final class _Collector(
     final popped = pop.offset(top, -8);
     pop.add(StoreWord(heap, popped, .word, _workTop));
     final object = pop.add(LoadWord(popped, .word));
-    final header = pop.add(LoadWord(object, .word));
+    final header = pop.add(LoadWord(object, classTagWidth));
     final mark = _markOf(pop, object);
     pop.end = Branch(
       pop.add(EqualI64(pop.add(LoadWord(mark, .byte)), pop.number(1))),

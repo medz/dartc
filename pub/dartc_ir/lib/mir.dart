@@ -165,6 +165,7 @@ bool isNonthrowingScalarOp(MirOp op) => switch (op) {
   IntMultiply() ||
   WordEquals() ||
   IntLess() ||
+  IsNull() ||
   NewInstance() ||
   NewCells() ||
   ReadCell() ||
