@@ -106,6 +106,7 @@ const _legacyBridges = {
   'src/lib/src/image/macho.dart',
   'src/lib/src/image/macho_object.dart',
   'src/lib/src/lower/system_calls.dart',
+  'src/lib/src/source/sdk_files.dart',
   'src/lib/src/translate/function_table.dart',
   'src/lib/src/translate/program.dart',
   'src/lib/src/translate/scope.dart',

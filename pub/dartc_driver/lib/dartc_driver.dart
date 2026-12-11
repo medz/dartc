@@ -46,6 +46,8 @@ export 'package:dartc_linker/dartc_linker.dart' show linkArm64Text;
 export 'package:dartc_object/dartc_object.dart'
     show CallSite, Fragment, TextSection;
 
+export 'src/runtime_sources.dart' show readRuntimePatches;
+
 part 'src/binding_flow.dart';
 part 'src/bridge.dart';
 part 'src/bindings.dart';
