@@ -66,95 +66,135 @@ Iterable<(String, List<int>)> _breaks(
   List<int> words,
   List<int> calls,
 ) sync* {
-  final allocation = Allocation(function);
-  final blocks = function.blocks, starts = emitter.starts;
-  final sorted = {...starts, words.length}.toList()..sort();
-  int limit(int b) => sorted.firstWhere((s) => s > starts[b]);
-  bool conditional(int w) =>
+  final code = _Code(function, emitter, words, calls);
+  for (final (b, block) in function.blocks.indexed) {
+    yield* code.branchBreaks(b, block);
+    yield* code.jumpBreaks(b, block);
+  }
+}
+
+/// A function's emitted words, read as the rules lay them out.
+final class _Code(
+  LirFunction function,
+  FunctionEmitter emitter,
+  final List<int> words,
+  final List<int> calls,
+) {
+  final List<BasicBlock<WordOp>> blocks = function.blocks;
+  final List<int> starts = emitter.starts;
+  final int? exit = emitter.earlyExit?.index;
+  final Allocation allocation = Allocation(function);
+  late final _sorted = {...starts, words.length}.toList()..sort();
+
+  /// Where the words of block [b] end.
+  int limit(int b) => _sorted.firstWhere((s) => s > starts[b]);
+
+  static bool conditional(int w) =>
       w >> 24 == 0x54 && w & 0x10 == 0 || w >> 25 == 0x5A;
-  bool jump(int w) => w >> 26 == 5;
-  bool setsFlags(int w) =>
+  static bool jump(int w) => w >> 26 == 5;
+  static bool setsFlags(int w) =>
       const [0x162, 0x1E2].contains(w >> 23 & 0x1FF) ||
       const [0x558, 0x758].contains(w >> 21);
-  int distance(int w) =>
+  static int distance(int w) =>
       jump(w) ? (w & 0x3FFFFFF).toSigned(26) : (w >> 5 & 0x7FFFF).toSigned(19);
-  int retarget(int w, int at, int to) => jump(w)
+  static int retarget(int w, int at, int to) => jump(w)
       ? w & ~0x3FFFFFF | (to - at) & 0x3FFFFFF
       : w & ~(0x7FFFF << 5) | ((to - at) & 0x7FFFF) << 5;
-  int invert(int w) => w >> 25 == 0x5A ? w ^ 1 << 24 : w ^ 1;
+  static int invert(int w) => w >> 25 == 0x5A ? w ^ 1 << 24 : w ^ 1;
+
   List<int> changed(int at, int word) => [...words]..[at] = word;
+
+  /// Whether [edge] moves no value.
   bool still(Edge edge) => [
     for (final (i, parameter) in blocks[edge.block.index].parameters.indexed)
       if (allocation.locations[parameter] case final to?)
         allocation.locations[edge.arguments[i]] == to,
   ].every((same) => same);
+
+  /// The blocks a branch to [t] may reach: [t] and the blocks it only jumps
+  /// on to.
   List<int> reach(int t, [int depth = 0]) => [
     t,
     if (blocks[t] case BasicBlock(definitions: [], end: Jump(:final edge))
         when t != 0 && depth < blocks.length && still(edge))
       ...reach(edge.block.index, depth + 1),
   ];
-  final exit = emitter.earlyExit?.index;
-  // The first block that a branch reaches of a block's code, and whether it
-  // calls or branches, which a block may not do in another's words.
+
+  /// Whether block [b]'s code calls or branches, which a block may not do in
+  /// another's words.
   bool busy(int b) =>
       [for (var at = starts[b]; at < limit(b); at++) words[at]]
           .any((w) => conditional(w) || jump(w) || w >> 26 == 0x25);
-  for (final (b, block) in blocks.indexed) {
+
+  /// The first branch of block [b], inverted, and the comparison its flags
+  /// reuse, skipped.
+  Iterable<(String, List<int>)> branchBreaks(
+    int b,
+    BasicBlock<WordOp> block,
+  ) sync* {
+    final end = block.end;
     final branches = [
       for (var at = starts[b]; at < limit(b); at++)
         if (conditional(words[at])) at,
     ];
-    final end = block.end;
     Set<int> startsOf(Edge edge) => {
       for (final t in reach(edge.block.index)) starts[t],
     };
-    if (end is Branch &&
-        branches.isNotEmpty &&
-        startsOf(end.yes).intersection(startsOf(end.no)).isEmpty) {
-      final at = branches.first, word = words[at];
-      final fused = allocation.comparisons.containsKey(end.condition);
-      final inverted =
-          at + distance(word) == starts[end.no.block.index] &&
-          starts[end.yes.block.index] != starts[end.no.block.index];
-      final rule = b == 0 && exit != null
-          ? 'guards'
-          : inverted
-          ? 'inverted branches'
-          : fused
-          ? 'fused comparisons'
-          : 'tests against zero';
-      yield (rule, changed(at, invert(word)));
-      // Flags that a select's comparison set, reused by the branch.
-      final comparison = allocation.comparisons[end.condition];
-      final reused = block.definitions.any(
-        (d) =>
-            d.$1 != end.condition &&
-            d.$2.runtimeType == comparison.runtimeType &&
-            comparison != null &&
-            _sameOperands(d.$2, comparison),
-      );
-      final setter = [
-        for (var i = at - 1; i >= starts[b]; i--)
-          if (setsFlags(words[i])) i,
-      ].firstOrNull;
-      if (reused && setter != null && word >> 24 == 0x54) {
-        yield ('reused flags', changed(setter, 0xD503201F));
-      }
+    if (end is! Branch ||
+        branches.isEmpty ||
+        startsOf(end.yes).intersection(startsOf(end.no)).isNotEmpty) {
+      return;
     }
+    final at = branches.first, word = words[at];
+    final fused = allocation.comparisons.containsKey(end.condition);
+    final inverted =
+        at + distance(word) == starts[end.no.block.index] &&
+        starts[end.yes.block.index] != starts[end.no.block.index];
+    final rule = b == 0 && exit != null
+        ? 'guards'
+        : inverted
+        ? 'inverted branches'
+        : fused
+        ? 'fused comparisons'
+        : 'tests against zero';
+    yield (rule, changed(at, invert(word)));
+    // Flags that a select's comparison set, reused by the branch.
+    final comparison = allocation.comparisons[end.condition];
+    final reused = block.definitions.any(
+      (d) =>
+          d.$1 != end.condition &&
+          d.$2.runtimeType == comparison.runtimeType &&
+          comparison != null &&
+          _sameOperands(d.$2, comparison),
+    );
+    final setter = [
+      for (var i = at - 1; i >= starts[b]; i--)
+        if (setsFlags(words[i])) i,
+    ].firstOrNull;
+    if (reused && setter != null && word >> 24 == 0x54) {
+      yield ('reused flags', changed(setter, 0xD503201F));
+    }
+  }
+
+  /// Block [b]'s threaded jumps, sent through a block that calls, and its
+  /// jumps to the shared epilogue, sent past the restore.
+  Iterable<(String, List<int>)> jumpBreaks(
+    int b,
+    BasicBlock<WordOp> block,
+  ) sync* {
+    final end = block.end;
     final outside = {
       for (final edge in end.edges)
         ...reach(edge.block.index).map((t) => starts[t]),
     };
+    final direct = {for (final edge in end.edges) starts[edge.block.index]};
     for (var at = starts[b]; at < limit(b); at++) {
       final word = words[at];
       if (!jump(word) && !conditional(word) || calls.contains(at)) continue;
       final to = at + distance(word);
       if (to >= starts[b] && to < limit(b)) continue;
       if (outside.contains(to)) {
-        final direct = {for (final edge in end.edges) starts[edge.block.index]};
         if (direct.contains(to)) continue;
-        // A threaded jump: one through a block that calls is wrong.
         final wrong = [
           for (final (c, _) in blocks.indexed)
             if (busy(c) && !outside.contains(starts[c])) starts[c],
@@ -162,11 +202,10 @@ Iterable<(String, List<int>)> _breaks(
         if (wrong != null) {
           yield ('threaded jumps', changed(at, retarget(word, at, wrong)));
         }
-      } else if (!jump(word)) {
-        continue;
-      } else if (words.indexOf(0xD65F03C0, to) case final ret when ret > to) {
-        // The shared epilogue: skipping its restore is wrong.
-        yield ('shared epilogues', changed(at, retarget(word, at, ret)));
+      } else if (jump(word)) {
+        if (words.indexOf(0xD65F03C0, to) case final ret when ret > to) {
+          yield ('shared epilogues', changed(at, retarget(word, at, ret)));
+        }
       }
     }
   }
@@ -224,196 +263,225 @@ String _leanFn(
 /// zero, compare a sum's sign, call and return from several blocks, jump
 /// through empty blocks and pass values along edges.
 LirFunction _controlFunction(Random random) {
-  var next = 0;
-  ValueId fresh() => ValueId(next++);
-  final count = 2 + random.nextInt(6);
-  final arity = 1 + random.nextInt(4);
-  final entryParameters = [for (var i = 0; i < arity; i++) fresh()];
-  final early = count >= 4 && random.nextInt(4) == 0;
-  final parameters = <int, List<ValueId>>{
-    0: entryParameters,
-    for (var b = 1; b < count; b++)
-      b: early && b == 1
-          ? const []
-          : [for (var i = random.nextInt(3); i > 0; i--) fresh()],
-  };
-  final reached = {0};
-  final shared = <ValueId>[...entryParameters];
-  final blocks = <BasicBlock<WordOp>>[];
-  var called = false;
-  for (var b = 0; b < count; b++) {
-    final definitions = <(ValueId, WordOp)>[];
-    final pool = [...shared, if (b > 0) ...parameters[b]!];
-    ValueId pick() => pool[random.nextInt(pool.length)];
-    ValueId define(WordOp operation, {bool keep = true}) {
-      final id = fresh();
-      definitions.add((id, operation));
-      if (keep) pool.add(id);
-      return id;
-    }
-
-    ValueId constant() => define(
-      ConstI64(switch (random.nextInt(4)) {
-        0 => random.nextInt(8),
-        1 => -1 - random.nextInt(8),
-        2 => random.nextInt(1 << 20) - (1 << 19),
-        _ => random.nextInt(5000),
-      }),
-    );
-    Edge edgeTo(int target) =>
-        Edge(BlockId(target), [for (final _ in parameters[target]!) pick()]);
-    int target({int? not}) {
-      final choices = [
-        for (var t = early ? 2 : 1; t < count; t++)
-          if (t != not) t,
-      ];
-      return choices.isEmpty ? not! : choices[random.nextInt(choices.length)];
-    }
-
-    // The guard of an early return: the entry only compares, and its block
-    // only returns a constant.
-    if (early && b == 0) {
-      final tested = random.nextBool() ? constant() : pick();
-      final c = define(
-        random.nextBool()
-            ? SignedLessI64(pick(), tested)
-            : EqualI64(pick(), tested),
-        keep: false,
-      );
-      reached.addAll([1, 2]);
-      final (yes, no) = random.nextBool() ? (1, 2) : (2, 1);
-      blocks.add(
-        BasicBlock(
-          BlockId(b),
-          parameters[b]!,
-          definitions,
-          Branch(c, edgeTo(yes), edgeTo(no)),
-        ),
-      );
-      shared.addAll(pool.skip(shared.length));
-      continue;
-    }
-    if (early && b == 1) {
-      blocks.add(
-        BasicBlock(BlockId(b), const [], definitions, Return(constant())),
-      );
-      continue;
-    }
-    // An empty block that jumps on, which branches to it pass through.
-    final onward = [
-      if (b + 1 < count && !reached.contains(b + 1))
-        b + 1
-      else
-        for (var t = early ? 2 : 1; t < count; t++)
-          if (t != b) t,
-    ].where((t) => parameters[t]!.isEmpty).toList();
-    final empty =
-        b > 0 &&
-        parameters[b]!.isEmpty &&
-        onward.isNotEmpty &&
-        (b + 1 == count || reached.contains(b + 1) || onward.first == b + 1) &&
-        random.nextInt(3) == 0;
-    if (!empty) {
-      for (var d = random.nextInt(5); d > 0; d--) {
-        switch (random.nextInt(8)) {
-          case 0:
-            constant();
-          case 1:
-            define(AddI64(pick(), random.nextBool() ? pick() : constant()));
-          case 2:
-            define(SubI64(pick(), random.nextBool() ? pick() : constant()));
-          case 3:
-            define(CopyI64(pick()));
-          case 4:
-            final (left, right) = (pick(), pick());
-            final c = define(SignedLessI64(left, right), keep: false);
-            define(SelectI64(c, pick(), pick()));
-          case 5:
-            final c = define(EqualI64(pick(), pick()), keep: false);
-            define(SelectI64(c, pick(), pick()));
-          case 6:
-            define(SignedLessI64(pick(), pick()));
-          default:
-            final callee = _callees[random.nextInt(_callees.length)];
-            called = true;
-            define(
-              CallDirect(callee, [
-                for (var i = 0; i < int.parse(callee.name.substring(6)); i++)
-                  pick(),
-              ]),
-            );
-        }
-      }
-    }
-    if (b == 0) shared.addAll(pool.skip(shared.length));
-    final must = b + 1 < count && !reached.contains(b + 1) ? b + 1 : null;
-    Transfer end;
-    if (empty) {
-      end = Jump(Edge(BlockId(onward[random.nextInt(onward.length)])));
-    } else if (must == null && random.nextInt(3) == 0 || b + 1 == count) {
-      if (random.nextInt(3) == 0) {
-        called = true;
-        final callee = _callees[random.nextInt(_callees.length)];
-        end = Return(
-          define(
-            CallDirect(callee, [
-              for (var i = 0; i < int.parse(callee.name.substring(6)); i++)
-                pick(),
-            ]),
-          ),
-        );
-      } else {
-        end = Return(pick());
-      }
-    } else if (random.nextInt(4) == 0) {
-      end = Jump(edgeTo(must ?? target()));
-    } else {
-      final ValueId condition;
-      switch (random.nextInt(6)) {
-        case 0:
-          condition = pick();
-        case 1:
-          final zero = define(ConstI64(0));
-          condition = define(EqualI64(pick(), zero), keep: false);
-        case 2:
-          final sum = define(AddI64(pick(), pick()));
-          final zero = define(ConstI64(0));
-          condition = define(SignedLessI64(sum, zero), keep: false);
-        case 3:
-          final (left, right) = (pick(), pick());
-          final c = define(SignedLessI64(left, right), keep: false);
-          define(SelectI64(c, pick(), pick()));
-          condition = define(SignedLessI64(left, right), keep: false);
-        case 4:
-          final negative = define(ConstI64(-1 - random.nextInt(100)));
-          condition = define(EqualI64(pick(), negative), keep: false);
-        default:
-          condition = define(
-            random.nextBool()
-                ? SignedLessI64(pick(), pick())
-                : EqualI64(pick(), pick()),
-            keep: false,
-          );
-      }
-      final first = must ?? target();
-      final second = target(not: first);
-      final (yes, no) = random.nextBool() ? (first, second) : (second, first);
-      end = Branch(condition, edgeTo(yes), edgeTo(no));
-    }
-    for (final edge in end.edges) {
-      reached.add(edge.block.index);
-    }
-    blocks.add(BasicBlock(BlockId(b), parameters[b]!, definitions, end));
-  }
-  if (early && !called) {
+  final generator = _Generator(random);
+  final blocks = [
+    for (var b = 0; b < generator.count; b++) _Block(generator, b).build(),
+  ];
+  if (generator.early && !generator.called) {
     // An early return needs a frame to skip.
     final last = blocks.removeLast();
     blocks.add(
       BasicBlock(last.id, last.parameters, [
         ...last.definitions,
-        (fresh(), CallDirect(_callees[0], const [])),
+        (generator.fresh(), CallDirect(_callees[0], const [])),
       ], last.end),
     );
   }
   return LirFunction(_callee, blocks);
+}
+
+/// The shape of a function [_controlFunction] generates, and what its blocks
+/// share.
+final class _Generator(final Random random) {
+  this {
+    count = 2 + random.nextInt(6);
+    final arity = 1 + random.nextInt(4);
+    final entry = [for (var i = 0; i < arity; i++) fresh()];
+    early = count >= 4 && random.nextInt(4) == 0;
+    parameters = {
+      0: entry,
+      for (var b = 1; b < count; b++)
+        b: early && b == 1
+            ? const []
+            : [for (var i = random.nextInt(3); i > 0; i--) fresh()],
+    };
+    shared.addAll(entry);
+  }
+
+  late final int count;
+
+  /// Whether the entry is the guard of an early return in block 1.
+  late final bool early;
+  late final Map<int, List<ValueId>> parameters;
+
+  /// The blocks some edge reaches so far.
+  final reached = {0};
+
+  /// The values every block may read: the entry's.
+  final shared = <ValueId>[];
+  var called = false;
+  var _next = 0;
+
+  ValueId fresh() => ValueId(_next++);
+}
+
+/// One block of a function [_Generator] shapes.
+final class _Block(final _Generator g, final int b) {
+  final List<ValueId> pool = [...g.shared, if (b > 0) ...g.parameters[b]!];
+  final definitions = <(ValueId, WordOp)>[];
+
+  Random get random => g.random;
+
+  ValueId pick() => pool[random.nextInt(pool.length)];
+
+  ValueId define(WordOp operation, {bool keep = true}) {
+    final id = g.fresh();
+    definitions.add((id, operation));
+    if (keep) pool.add(id);
+    return id;
+  }
+
+  ValueId constant() => define(
+    ConstI64(switch (random.nextInt(4)) {
+      0 => random.nextInt(8),
+      1 => -1 - random.nextInt(8),
+      2 => random.nextInt(1 << 20) - (1 << 19),
+      _ => random.nextInt(5000),
+    }),
+  );
+
+  ValueId call() {
+    g.called = true;
+    final callee = _callees[random.nextInt(_callees.length)];
+    return define(
+      CallDirect(callee, [
+        for (var i = 0; i < int.parse(callee.name.substring(6)); i++) pick(),
+      ]),
+    );
+  }
+
+  Edge edgeTo(int target) =>
+      Edge(BlockId(target), [for (final _ in g.parameters[target]!) pick()]);
+
+  int target({int? not}) {
+    final choices = [
+      for (var t = g.early ? 2 : 1; t < g.count; t++)
+        if (t != not) t,
+    ];
+    return choices.isEmpty ? not! : choices[random.nextInt(choices.length)];
+  }
+
+  BasicBlock<WordOp> build() {
+    if (g.early && b == 0) return _guard();
+    if (g.early && b == 1) {
+      return BasicBlock(BlockId(b), const [], definitions, Return(constant()));
+    }
+    // An empty block that jumps on, which branches to it pass through.
+    final onward = [
+      if (b + 1 < g.count && !g.reached.contains(b + 1))
+        b + 1
+      else
+        for (var t = g.early ? 2 : 1; t < g.count; t++)
+          if (t != b) t,
+    ].where((t) => g.parameters[t]!.isEmpty).toList();
+    final empty =
+        b > 0 &&
+        g.parameters[b]!.isEmpty &&
+        onward.isNotEmpty &&
+        (b + 1 == g.count ||
+            g.reached.contains(b + 1) ||
+            onward.first == b + 1) &&
+        random.nextInt(3) == 0;
+    if (!empty) _body();
+    if (b == 0) g.shared.addAll(pool.skip(g.shared.length));
+    final end = empty
+        ? Jump(Edge(BlockId(onward[random.nextInt(onward.length)])))
+        : _end();
+    for (final edge in end.edges) {
+      g.reached.add(edge.block.index);
+    }
+    return BasicBlock(BlockId(b), g.parameters[b]!, definitions, end);
+  }
+
+  /// The guard of an early return: the entry only compares, and its block
+  /// only returns a constant.
+  BasicBlock<WordOp> _guard() {
+    final tested = random.nextBool() ? constant() : pick();
+    final c = define(
+      random.nextBool()
+          ? SignedLessI64(pick(), tested)
+          : EqualI64(pick(), tested),
+      keep: false,
+    );
+    g.reached.addAll([1, 2]);
+    final (yes, no) = random.nextBool() ? (1, 2) : (2, 1);
+    final block = BasicBlock(
+      BlockId(b),
+      g.parameters[b]!,
+      definitions,
+      Branch(c, edgeTo(yes), edgeTo(no)),
+    );
+    g.shared.addAll(pool.skip(g.shared.length));
+    return block;
+  }
+
+  void _body() {
+    for (var d = random.nextInt(5); d > 0; d--) {
+      switch (random.nextInt(8)) {
+        case 0:
+          constant();
+        case 1:
+          define(AddI64(pick(), random.nextBool() ? pick() : constant()));
+        case 2:
+          define(SubI64(pick(), random.nextBool() ? pick() : constant()));
+        case 3:
+          define(CopyI64(pick()));
+        case 4:
+          final (left, right) = (pick(), pick());
+          final c = define(SignedLessI64(left, right), keep: false);
+          define(SelectI64(c, pick(), pick()));
+        case 5:
+          final c = define(EqualI64(pick(), pick()), keep: false);
+          define(SelectI64(c, pick(), pick()));
+        case 6:
+          define(SignedLessI64(pick(), pick()));
+        default:
+          call();
+      }
+    }
+  }
+
+  Transfer _end() {
+    final must = b + 1 < g.count && !g.reached.contains(b + 1) ? b + 1 : null;
+    if (must == null && random.nextInt(3) == 0 || b + 1 == g.count) {
+      return Return(random.nextInt(3) == 0 ? call() : pick());
+    }
+    if (random.nextInt(4) == 0) return Jump(edgeTo(must ?? target()));
+    final condition = _condition();
+    final first = must ?? target();
+    final second = target(not: first);
+    final (yes, no) = random.nextBool() ? (first, second) : (second, first);
+    return Branch(condition, edgeTo(yes), edgeTo(no));
+  }
+
+  /// A branch condition: a value, a comparison with zero, a sum's sign, the
+  /// operands of a select's comparison again, or a comparison.
+  ValueId _condition() {
+    switch (random.nextInt(6)) {
+      case 0:
+        return pick();
+      case 1:
+        final zero = define(ConstI64(0));
+        return define(EqualI64(pick(), zero), keep: false);
+      case 2:
+        final sum = define(AddI64(pick(), pick()));
+        final zero = define(ConstI64(0));
+        return define(SignedLessI64(sum, zero), keep: false);
+      case 3:
+        final (left, right) = (pick(), pick());
+        final c = define(SignedLessI64(left, right), keep: false);
+        define(SelectI64(c, pick(), pick()));
+        return define(SignedLessI64(left, right), keep: false);
+      case 4:
+        final negative = define(ConstI64(-1 - random.nextInt(100)));
+        return define(EqualI64(pick(), negative), keep: false);
+      default:
+        return define(
+          random.nextBool()
+              ? SignedLessI64(pick(), pick())
+              : EqualI64(pick(), pick()),
+          keep: false,
+        );
+    }
+  }
 }
