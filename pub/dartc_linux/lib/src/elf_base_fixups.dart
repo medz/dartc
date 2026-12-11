@@ -1,14 +1,6 @@
-import 'dart:typed_data';
+part of '../dartc_linux.dart';
 
-import 'bytes.dart';
-import 'relocate.dart';
-
-typedef ElfObjectRelocation = ({
-  bool writable,
-  int offset,
-  String target,
-  int addend,
-});
+typedef ElfObjectRelocation = ({bool writable, int offset, String target});
 
 /// Relative addresses in file-backed slots that the resolver fills in.
 final class ElfBaseFixups(final Set<ElfObjectRelocation> sites) {
@@ -39,15 +31,12 @@ final class ElfBaseFixups(final Set<ElfObjectRelocation> sites) {
     List<ElfObjectRelocation> fixups, {
     required Map<String, int> imports,
     required int backedBytes,
-    required int addendLimit,
     required int stubBytes,
     required int alignment,
   }) {
     final candidates = [
       for (final fixup in fixups)
         if (!imports.containsKey(fixup.target) &&
-            fixup.addend >= 0 &&
-            fixup.addend <= addendLimit &&
             (!fixup.writable || fixup.offset + 8 <= backedBytes))
           fixup,
     ];
@@ -69,8 +58,8 @@ final class ElfBaseFixups(final Set<ElfObjectRelocation> sites) {
   static Uint8List arm64(int at, int table) {
     final out = ByteWriter(.little)
       ..u32(0xd503245f) // bti c
-      ..u32(0x90000001 | pageField(at + 4, 0, 'ELF fixup resolver'))
-      ..u32(0x90000002 | pageField(at + 8, table, 'ELF fixup resolver'))
+      ..u32(0x90000001 | arm64PageField(at + 4, 0, 'ELF fixup resolver'))
+      ..u32(0x90000002 | arm64PageField(at + 8, table, 'ELF fixup resolver'))
       ..u32(0x91000042 | ((table & 0xfff) << 10)) // add x2, x2, #tableLo
       ..u32(0x28c11840) // ldp w0, w6, [x2], #8
       ..u32(0x8b010000) // add x0, x0, x1

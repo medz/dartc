@@ -8,6 +8,7 @@ proof does not cover fails.
 
 | Model | Proves | Checked against |
 | --- | --- | --- |
+| [ARM64 relocations](lean/dartc/object/relocations.lean) | Moving a scaled immediate into a relocation preserves the address and all other instruction bits | The text and relocations from `TextSection.assemble` and the words from `linkedText` |
 | [`lean/dartc/aarch64/parallel_moves.lean`](lean/dartc/aarch64/parallel_moves.lean) | Sequencing a parallel assignment realizes it, for every finite plan | What `sequenceMoves` in `pub/dartc_aarch64` writes for 264 plans |
 | [`lean/dartc/aarch64/arithmetic.lean`](lean/dartc/aarch64/arithmetic.lean) | An accepted ADD, SUB or UBFM adds, multiplies or divides by its constant, for every input | What `addConstant`, `shiftLeft` and `shiftRight` in `pub/dartc_aarch64` write for 434 constants |
 | [`lean/dartc/aarch64/control.lean`](lean/dartc/aarch64/control.lean) | A block's code, run from where it starts, reaches the start of a successor its condition allows, in the state the checker describes there, or restores the frame and leaves, for every input, where calls keep the frame words they are not lent | What `FunctionEmitter` in `pub/dartc_aarch64` writes for 300 functions, and the same code with each control-flow rule broken |
@@ -38,6 +39,17 @@ The Lean model discards self-copies, places a move once its destination is no lo
 An addition of a constant becomes one ADD or SUB when 12 bits of its magnitude, shifted by 12 or not, encode it; a subtraction adds the negation. A multiplication by two to the `k` becomes LSL by `k`, and an unsigned division by it LSR by `k`, both aliases of UBFM. The model decodes the 64-bit forms of ADD and SUB (immediate) and UBFM as the Arm architecture defines them, so LSL and LSR follow from UBFM's fields rather than being assumed. [Encoding](../pub/dartc_aarch64/lib/src/encoding.dart)
 
 `adds_sound`, `multiplies_sound` and `divides_sound` prove that a word their checker accepts for registers and a constant computes the operation for every 64-bit input, with wrapping and unsigned division as in `AddI64`, `MulI64` and `UnsignedDivideI64`. `tool/formal.dart` encodes the edges of each form, every power of two and its negation, and 300 constants from a fixed seed, and has Lean decide each checker in its kernel. [Proof](lean/dartc/aarch64/arithmetic.lean)
+
+## AArch64 load and store relocations
+
+`accepted_address` proves that clearing the unsigned immediate and recording
+its byte offset preserves the instruction outside that field. With the ADRP
+register holding the symbol's page, the linked load or store reaches the
+symbol plus the original offset, even across a 4 KiB boundary. The checker
+assumes a valid unsigned-offset instruction and the supplied address of its
+symbol. It checks both relocation sites after a prefix, their kinds and
+symbols, the byte addend and the linked low word. The platform loader and
+external object linkers are outside the model.
 
 ## AArch64 control flow
 

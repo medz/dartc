@@ -400,7 +400,10 @@ final class FunctionEmitter(
     switch (op) {
       case StoreWord(:final address, :final value, :final width, :final offset):
         final (base, scaled) = _memory(address, offset, width);
-        _words.add(storeSized(_stored(value), base, width.bytes, scaled));
+        _emitAccess(
+          address,
+          storeSized(_stored(value), base, width.bytes, scaled),
+        );
         return;
       case CallAddress(:final address, :final arguments):
         // x8 holds the target through parallel argument moves.
@@ -434,10 +437,10 @@ final class FunctionEmitter(
         if (page == null) _words.add(addImmediate(d, d, 0));
       case LoadWord(:final address, :final width, :final offset):
         final (base, scaled) = _memory(address, offset, width);
-        _words.add(loadSized(d, base, width.bytes, scaled));
+        _emitAccess(address, loadSized(d, base, width.bytes, scaled));
       case LoadReference(:final address, :final offset):
         final (base, scaled) = _memory(address, offset, .word);
-        _words.add(loadSized(d, base, 8, scaled));
+        _emitAccess(address, loadSized(d, base, 8, scaled));
       case FrameAddress():
         _words.add(addImmediate(d, frame, 0));
       case SubI64(:final left, :final right):
@@ -471,10 +474,15 @@ final class FunctionEmitter(
     _write(id, d);
   }
 
+  /// Record the relocation after any instructions preparing the operands.
+  void _emitAccess(ValueId address, int instruction) {
+    _lows[address]?.add(_words.length * 4);
+    _words.add(instruction);
+  }
+
   /// A base register and an unsigned 12-bit scaled displacement.
   (int, int) _memory(ValueId address, int offset, AccessWidth width) {
     final base = _read(address, _left), scaled = offset ~/ width.bytes;
-    _lows[address]?.add(_words.length * 4);
     if (offset >= 0 && scaled < 4096 && offset % width.bytes == 0) {
       return (base, scaled);
     }

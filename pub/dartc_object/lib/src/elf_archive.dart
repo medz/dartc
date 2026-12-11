@@ -1,7 +1,4 @@
-import 'dart:convert';
-import 'dart:typed_data';
-
-import 'bytes.dart';
+part of '../elf.dart';
 
 const _magic = '!<arch>\n', _headerBytes = 60, _longestName = 15;
 

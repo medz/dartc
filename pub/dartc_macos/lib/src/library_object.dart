@@ -91,15 +91,31 @@ Uint8List writeLibraryObject(
   final serialized =
       entries.exports.isNotEmpty && (bindingBytes != 0 || !allReturn);
   entries.standalone(serialized: serialized, allReturn: allReturn);
+  final names = entries.names.keys.toList()..sort();
   return writeMachoObject(
-    [...bodies, ...entries.wrappers],
-    entries.names,
-    data: {
-      if (bindingBytes != 0) bindingData: Uint8List(bindingBytes),
-      if (serialized) _exportMutex: macosRecursiveMutex(),
-    },
-    imports: {
-      if (serialized) ...[_lock.name, _unlock.name],
-    },
+    NativeObject(
+      TextSection.assemble([...bodies, ...entries.wrappers]),
+      exports: {for (final name in names) name: entries.names[name]!},
+      objects: {
+        if (bindingBytes != 0)
+          bindingData: DataFragment(
+            Uint8List(bindingBytes),
+            const {},
+            alignment: 8,
+            writable: true,
+          ),
+        if (serialized)
+          _exportMutex: DataFragment(
+            macosRecursiveMutex(),
+            const {},
+            alignment: 8,
+            writable: true,
+          ),
+      },
+      externals: [
+        if (serialized) ...[_lock.name, _unlock.name],
+      ],
+      alignment: 4,
+    ),
   );
 }

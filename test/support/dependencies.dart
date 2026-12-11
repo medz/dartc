@@ -16,6 +16,7 @@ const _imports = <String, Set<String>>{
   'dartc_assets': {},
   'dartc_driver': {
     'analyzer/dart/',
+    'dartc/compiler_api.dart',
     'dartc_aarch64/dartc_aarch64.dart',
     'dartc_assets/dartc_assets.dart',
     'dartc_ffi/dartc_ffi.dart',
@@ -24,12 +25,11 @@ const _imports = <String, Set<String>>{
     'dartc_ir/mir.dart',
     'dartc_ir/ssa.dart',
     'dartc_ir/verify.dart',
-    'dartc_linker/dartc_linker.dart',
+    'dartc_linux/dartc_linux.dart',
     'dartc_lowering/dartc_lowering.dart',
     'dartc_macos/dartc_macos.dart',
-    'dartc_macos/format.dart',
-    'dartc_object/bytes.dart',
     'dartc_object/dartc_object.dart',
+    'dartc_object/elf.dart',
     'dartc_object/macho_archive.dart',
     'dartc_optimize/dartc_optimize.dart',
     'dartc_runtime/dartc_runtime.dart',
@@ -50,6 +50,13 @@ const _imports = <String, Set<String>>{
   },
   'dartc_ir': {},
   'dartc_linker': {'dartc_object/dartc_object.dart'},
+  'dartc_linux': {
+    'dartc_aarch64/dartc_aarch64.dart',
+    'dartc_linker/dartc_linker.dart',
+    'dartc_object/bytes.dart',
+    'dartc_object/dartc_object.dart',
+    'dartc_object/elf.dart',
+  },
   'dartc_lowering': {
     'dartc_ir/lir.dart',
     'dartc_ir/mir.dart',
@@ -69,7 +76,7 @@ const _imports = <String, Set<String>>{
     'dartc_object/macho_symbols.dart',
     'dartc_runtime/dartc_runtime.dart',
   },
-  'dartc_object': {},
+  'dartc_object': {'crypto/crypto.dart'},
   'dartc_optimize': {'dartc_ir/mir.dart', 'dartc_ir/ssa.dart'},
   'dartc_runtime': {
     'dartc_ir/lir.dart',
@@ -90,21 +97,15 @@ const _irImports = <String, Set<String>>{
 const _driver = 'dartc_driver/dartc_driver.dart';
 
 const _legacyPackage = 'dartc_compiler';
-const _legacyDependencies = {'analyzer', 'crypto', 'dartc', 'dartc_driver'};
+const _legacyDependencies = {'analyzer', 'dartc', 'dartc_driver'};
 
 /// Legacy callers still need these bridges during the migration to pub/.
 const _legacyBridges = {
   'src/lib/driver.dart',
-  'src/lib/image.dart',
   'src/lib/native.dart',
   'src/lib/src/driver/compile.dart',
   'src/lib/src/driver/packaged.dart',
   'src/lib/src/emit/code.dart',
-  'src/lib/src/image/bytes.dart',
-  'src/lib/src/image/imports.dart',
-  'src/lib/src/image/layout.dart',
-  'src/lib/src/image/macho.dart',
-  'src/lib/src/image/macho_object.dart',
   'src/lib/src/lower/system_calls.dart',
   'src/lib/src/translate/function_table.dart',
   'src/lib/src/translate/program.dart',
@@ -116,7 +117,6 @@ const _legacyBridges = {
 /// whole-library exports that predate the check.
 const _exports = <String, Map<String, Set<String>>>{
   'pub/dartc_driver/lib/dartc_driver.dart': {
-    'dartc_aarch64/dartc_aarch64.dart': {'arm64Stubs', 'arm64StubBytes'},
     'dartc_assets/dartc_assets.dart': {
       'AssetDemands',
       'AssetFailure',
@@ -130,18 +130,13 @@ const _exports = <String, Map<String, Set<String>>>{
     'dartc_hooks/dartc_hooks.dart': {'runBuildHooks'},
     'dartc_ir/ssa.dart': {'Declaration'},
     'dartc_ir/verify.dart': {'SsaVerificationError'},
-    'dartc_linker/dartc_linker.dart': {'linkArm64Text'},
     'dartc_macos/dartc_macos.dart': {'macosRecursiveMutex'},
-    'dartc_macos/format.dart': {},
-    'dartc_object/bytes.dart': {'ByteWriter'},
-    'dartc_object/dartc_object.dart': {'CallSite', 'Fragment', 'TextSection'},
-    'dartc_object/macho_archive.dart': {},
-  },
-  'pub/dartc_macos/lib/format.dart': {
-    'dartc_object/macho_symbols.dart': {
-      'MachoSymbol',
-      'symbolBytes',
-      'encodeSymbols',
+    'dartc_object/dartc_object.dart': {
+      'DataFragment',
+      'NativeObject',
+      'Relocation',
+      'RelocationKind',
+      'TextSection',
     },
   },
 };
@@ -298,11 +293,13 @@ String? _boundary(
       reference == 'test/test.dart') {
     return null;
   }
-  // NativeTypes still uses the published target type until dartc_target exists.
+  // Only target and output selection use the published compiler API.
   if (reference == 'dartc/compiler_api.dart' &&
       !(path == 'pub/dartc_ffi/lib/src/native_types.dart' &&
-          _showsOnly(directive, const {'Target'}))) {
-    return 'only the FFI target bridge may import the published compiler API';
+          _showsOnly(directive, const {'Target'})) &&
+      !(path == 'pub/dartc_driver/lib/src/output.dart' &&
+          _showsOnly(directive, const {'Target', 'LibraryKind'}))) {
+    return 'only the FFI and output bridges may import the published compiler API';
   }
   final allowed = _imports[owner] ?? const <String>{};
   return allowed.any(

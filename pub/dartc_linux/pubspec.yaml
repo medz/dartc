@@ -1,0 +1,14 @@
+name: dartc_linux
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  dartc_aarch64:
+    path: ../dartc_aarch64
+  dartc_linker:
+    path: ../dartc_linker
+  dartc_object:
+    path: ../dartc_object

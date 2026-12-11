@@ -209,7 +209,7 @@ void _writeText(ByteWriter out, MachoLayout layout, int base) {
     base: base,
     offset: layout.constantsOffset,
     bytes: layout.constantBytes,
-    alignment: 4,
+    alignment: layout.constantAlignment.bitLength - 1,
   );
 }
 
@@ -246,7 +246,7 @@ void _writeDataConst(ByteWriter out, MachoLayout layout, int base) {
     base: base,
     offset: layout.constObjectsOffset,
     bytes: layout.constObjectBytes,
-    alignment: 4,
+    alignment: layout.objectAlignment.bitLength - 1,
   );
 }
 
@@ -270,7 +270,7 @@ void _writeData(ByteWriter out, MachoLayout layout, int base) {
       base: base,
       offset: layout.dataOffset,
       bytes: layout.dataFileBytes,
-      alignment: 4,
+      alignment: layout.dataAlignment.bitLength - 1,
     );
   }
   if (layout.hasBss) {
@@ -282,7 +282,7 @@ void _writeData(ByteWriter out, MachoLayout layout, int base) {
       offset: layout.dataOffset + layout.dataFileBytes,
       fileOffset: 0,
       bytes: layout.dataBytes - layout.dataFileBytes,
-      alignment: 4,
+      alignment: layout.dataAlignment.gcd(layout.dataFileBytes).bitLength - 1,
       flags: 1, // S_ZEROFILL.
     );
   }

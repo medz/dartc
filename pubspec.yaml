@@ -23,8 +23,12 @@ dev_dependencies:
     path: pub/dartc_driver
   dartc_ir:
     path: pub/dartc_ir
+  dartc_linker:
+    path: pub/dartc_linker
   dartc_lowering:
     path: pub/dartc_lowering
+  dartc_object:
+    path: pub/dartc_object
   dartc_optimize:
     path: pub/dartc_optimize
   hooks: ^2.2.0
