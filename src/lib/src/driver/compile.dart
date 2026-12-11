@@ -191,7 +191,7 @@ Future<ExecutableBuild> _executable(
   return (
     bytes: linkProgram(code, path, options),
     backend: backend,
-    functions: (pub: owned, all: code.functions.length),
+    functions: (pub: owned, all: code.functionNames.length),
     fallback: problem,
   );
 }

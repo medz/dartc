@@ -51,12 +51,14 @@ void main(List<String> reports) {
 }
 
 /// The result of each test in the JSON report at [path], and what it printed
-/// on `co19` lines. A suite that fails to load stops the report.
+/// on `co19` lines. A suite that fails to load, or a report that stops before
+/// the run is done, stops the report.
 Iterable<({String result, Map<String, Object?> facts})> _tests(
   String path,
 ) sync* {
   final names = <int, String>{};
   final facts = <int, Map<String, Object?>>{};
+  var done = false;
   for (final line in File(path).readAsLinesSync()) {
     if (!line.startsWith('{')) continue;
     final event = jsonDecode(line) as Map<String, Object?>;
@@ -92,6 +94,9 @@ Iterable<({String result, Map<String, Object?> facts})> _tests(
               : 'fail',
           facts: facts[id] ?? const {},
         );
+      case {'type': 'done'}:
+        done = true;
     }
   }
+  if (!done) throw StateError('$path stops before the run is done.');
 }

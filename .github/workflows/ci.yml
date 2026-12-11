@@ -99,8 +99,13 @@ jobs:
           path: co19
       - run: |
           for mode in pub mixed; do
+            reports=(co19/co19-$mode-*/co19.json)
+            if [ ${#reports[@]} -ne 8 ]; then
+              echo "co19 $mode has ${#reports[@]} of 8 shard reports." >&2
+              exit 1
+            fi
             echo "### co19, $mode" >> "$GITHUB_STEP_SUMMARY"
-            dart tool/co19_report.dart co19/co19-$mode-*/co19.json >> "$GITHUB_STEP_SUMMARY"
+            dart tool/co19_report.dart "${reports[@]}" >> "$GITHUB_STEP_SUMMARY"
           done
 
   fuzz:
