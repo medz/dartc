@@ -6,7 +6,7 @@ on:
     paths:
       - formal/**
       - pub/dartc_aarch64/**
-      - tool/formal.dart
+      - tool/formal*.dart
       - tool/setup.dart
       - .github/workflows/formal.yml
   push:
@@ -14,7 +14,7 @@ on:
     paths:
       - formal/**
       - pub/dartc_aarch64/**
-      - tool/formal.dart
+      - tool/formal*.dart
       - tool/setup.dart
       - .github/workflows/formal.yml
   workflow_dispatch:
