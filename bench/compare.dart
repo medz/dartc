@@ -12,6 +12,7 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'format.dart';
 import 'programs.dart';
@@ -44,8 +45,9 @@ Future<void> main(List<String> arguments) async {
   }
   final before = await _side('before', commits.first);
   final after = await _side('after', commits.length == 2 ? commits[1] : 'HEAD');
-  final scratch = Directory('${_repository()}/bench/.dart_tool')
-      .createTempSync('compare-');
+  final scratch = (Directory(
+    '${_repository()}/bench/.dart_tool',
+  )..createSync(recursive: true)).createTempSync('compare-');
   try {
     _programs(before, after, options, runs.firstOrNull ?? 11, scratch);
   } finally {
@@ -191,7 +193,8 @@ int _peak(String report) => Platform.isMacOS
           1024;
 
 /// One row each for before and after. A gain counts only when it exceeds the
-/// control's apparent gain by twice the spread, as the skill asks.
+/// control's apparent gain by twice the widest spread of the three, as the
+/// skill asks.
 void _report(
   String name,
   String before,
@@ -204,8 +207,8 @@ void _report(
   final [b, a, c] = samples;
   final base = median(b.micros);
   final gain = (base - median(a.micros)) / base;
-  final noise =
-      ((base - median(c.micros)) / base).abs() + 2 * spread(b.micros) / base;
+  final widest = [b, a, c].map((s) => spread(s.micros)).reduce(max);
+  final noise = ((base - median(c.micros)) / base).abs() + 2 * widest / base;
   final verdict = gain > noise
       ? 'faster ${(gain * 100).toStringAsFixed(1)}%'
       : gain < -noise
@@ -243,10 +246,17 @@ int _text(String file) {
 }
 
 /// Runs co19 for both sides, each in as many shards as half the processors,
-/// and lists the tests whose result differs.
+/// and lists the tests whose result differs. A shard that cannot load the
+/// suite stops the comparison.
 Future<void> _conformance(_Side before, _Side after) async {
   final shards = (Platform.numberOfProcessors ~/ 2).clamp(1, 64);
   Future<Map<String, String>> results(_Side side) async {
+    _run('git', [
+      'submodule',
+      'update',
+      '--init',
+      'third_party/co19',
+    ], side.root);
     final runs = await Future.wait([
       for (var i = 0; i < shards; i++)
         Process.run('dart', [
@@ -261,6 +271,12 @@ Future<void> _conformance(_Side before, _Side after) async {
           'json',
         ], workingDirectory: side.root),
     ]);
+    for (final run in runs) {
+      // Failing tests exit with 1; anything else means the run itself failed.
+      if (run.exitCode > 1) {
+        throw StateError('co19 for ${side.name} exited with ${run.exitCode}.');
+      }
+    }
     return {for (final run in runs) ..._outcomes(run.stdout as String)};
   }
 
@@ -275,7 +291,8 @@ Future<void> _conformance(_Side before, _Side after) async {
   }
 }
 
-/// The result of each test in a JSON reporter's output.
+/// The result of each test in a JSON reporter's output. A suite that fails to
+/// load is an error, not a test that changed.
 Map<String, String> _outcomes(String json) {
   final names = <int, String>{}, outcomes = <String, String>{};
   for (final line in LineSplitter.split(json)) {
@@ -285,8 +302,12 @@ Map<String, String> _outcomes(String json) {
       case 'testStart':
         final test = event['test'] as Map<String, Object?>;
         names[test['id'] as int] = test['name'] as String;
-      case 'testDone' when event['hidden'] != true:
+      case 'testDone':
         final name = names[event['testID'] as int]!;
+        if (name.startsWith('loading ') && event['result'] != 'success') {
+          throw StateError('co19 could not load: $name');
+        }
+        if (event['hidden'] == true) continue;
         outcomes[name] = event['skipped'] == true
             ? 'skip'
             : event['result'] as String;
