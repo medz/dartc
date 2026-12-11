@@ -481,8 +481,9 @@ structure Fn where
   link : Nat
   deriving Repr
 
-/-- The words of the frame a call keeps: the saved registers and spill slots, the
-`saved` bytes from SP, and the frame record at `link`. The buffers between, which the
+/-- The words of the frame a call keeps, by their offset from the frame's base, where
+the checker requires SP at a call: the saved registers and spill slots, the `saved`
+bytes from the base, and the frame record at `link`. The buffers between, which the
 function lends its callees, a call may change. -/
 def Fn.keep (f : Fn) (o : Word) : Bool :=
   o.toNat < f.saved || f.link ≤ o.toNat && o.toNat < f.link + 16
@@ -662,6 +663,13 @@ def Fn.leaves (f : Fn) (b : Nat) (tail : Bool) : Bool :=
     | _ => false
   | _ => false
 
+/-- Whether SP is where `frame` has it, the frame's base, from which `Fn.keep` names the
+words a call keeps. -/
+def Sym.based (S : Sym) (frame : List (Place × Term)) : Bool :=
+  match frame.lookup (.reg 31) with
+  | some t => S.get (.reg 31) == some t
+  | none => false
+
 /-- Follows block `b`'s code from word `pc`, where the checker knows `S`. `first` holds
 at the word the block starts at, and `known` is what the code has tested of the
 block's condition. Gives the places the code reads, or nothing where it cannot show
@@ -707,8 +715,8 @@ def Fn.walk (f : Fn) (frame : List (Place × Term)) (b : Nat) :
       match way true t.toNat, way false (pc + 1) with
       | some r1, some r2 => some (r1 ++ r2)
       | _, _ => none
-    | .bl => if pc ∈ f.calls then go (S.call f.keep) (pc + 1) known else none
-    | .blr _ => go (S.call f.keep) (pc + 1) known
+    | .bl => if pc ∈ f.calls ∧ S.based frame then go (S.call f.keep) (pc + 1) known else none
+    | .blr _ => if S.based frame then go (S.call f.keep) (pc + 1) known else none
     | i => match S.step i with
       | some S' => go S' (pc + 1) known
       | none => none
@@ -1625,7 +1633,7 @@ theorem Fn.walk_sound {frame : List (Place × Term)} (hv : Valid f b ρ σ0) (fu
       split at h
       · rename_i call
         refine .step (fun _ => ⟨{σ with pc := σ.pc + 1},
-          Step.call (.inl ⟨hi, call⟩) ⟨fun _ _ => rfl, fun _ _ => rfl, rfl⟩⟩)
+          Step.call (.inl ⟨hi, call.1⟩) ⟨fun _ _ => rfl, fun _ _ => rfl, rfl⟩⟩)
           fun _ σ' hs => ?_
         have called := Step.of_call (.inl hi) hs
         exact ih _ _ _ _ _ _ h (S.call_agree hA called) called.2.2 hk
@@ -1633,6 +1641,8 @@ theorem Fn.walk_sound {frame : List (Place × Term)} (hv : Valid f b ρ σ0) (fu
     case blr n =>
       split at h
       · simp at h
+      split at h
+      case isFalse => simp at h
       refine .step (fun _ => ⟨{σ with pc := σ.pc + 1},
         Step.call (.inr ⟨n, hi⟩) ⟨fun _ _ => rfl, fun _ _ => rfl, rfl⟩⟩)
         fun _ σ' hs => ?_

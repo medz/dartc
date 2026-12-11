@@ -171,7 +171,12 @@ final class _Code(
       for (var i = at - 1; i >= starts[b]; i--)
         if (setsFlags(words[i])) i,
     ].firstOrNull;
-    if (reused && setter != null && word >> 24 == 0x54) {
+    // A select between the comparison and the branch reads the same flags.
+    bool select(int w) => w & 0xFFE00C00 == 0x9A800000;
+    if (reused &&
+        setter != null &&
+        word >> 24 == 0x54 &&
+        words.sublist(setter + 1, at).any(select)) {
       yield ('reused flags', changed(setter, 0xD503201F));
     }
   }
@@ -269,14 +274,14 @@ LirFunction _controlFunction(Random random) {
     for (var b = 0; b < generator.count; b++) _Block(generator, b).build(),
   ];
   if (generator.early && !generator.called) {
-    // An early return needs a frame to skip.
-    final last = blocks.removeLast();
-    blocks.add(
-      BasicBlock(last.id, last.parameters, [
-        ...last.definitions,
-        (generator.fresh(), CallDirect(_callees[0], const [])),
-      ], last.end),
-    );
+    // An early return needs a frame to skip. A block that only returns what
+    // the early return passes it stays empty.
+    final i = generator.forwards ? 2 : blocks.length - 1;
+    final block = blocks[i];
+    blocks[i] = BasicBlock(block.id, block.parameters, [
+      ...block.definitions,
+      (generator.fresh(), CallDirect(_callees[0], const [])),
+    ], block.end);
   }
   return LirFunction(_callee, blocks);
 }
