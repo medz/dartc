@@ -40,9 +40,13 @@ enum ExecutableBackend() {
 
 typedef SsaExecutableContract = SsaCodeContract;
 
+/// How many of an executable's functions `pub/` built, of all of them.
+typedef Ownership = ({int pub, int all});
+
 typedef ExecutableBuild = ({
   Uint8List bytes,
   ExecutableBackend backend,
+  Ownership functions,
   SourceProblem? fallback,
 });
 
@@ -105,6 +109,7 @@ Future<ExecutableBuild> buildExecutable(
     return (
       bytes: legacy.bytes,
       backend: legacy.backend,
+      functions: legacy.functions,
       fallback: failure.problems.first,
     );
   }
@@ -136,8 +141,13 @@ Future<ExecutableBuild> _executable(
     workers: options.workers,
     contract: contract,
   );
-  if (command case SsaCommandImage(:final bytes)) {
-    return (bytes: bytes, backend: ExecutableBackend.ssa, fallback: null);
+  if (command case SsaCommandImage(:final bytes, :final functions)) {
+    return (
+      bytes: bytes,
+      backend: ExecutableBackend.ssa,
+      functions: (pub: functions, all: functions),
+      fallback: null,
+    );
   }
   SourceProblem? problem;
   if (wantsSsa) {
@@ -165,6 +175,7 @@ Future<ExecutableBuild> _executable(
   );
   var code = _emit(module, options, entry: entrySymbol);
   var backend = ExecutableBackend.legacy;
+  var owned = 0;
   if (plan != null) {
     final fragments = await plan.compileBridge(
       code.externals,
@@ -173,12 +184,14 @@ Future<ExecutableBuild> _executable(
       onBatch: contract?.onBatch,
     );
     contract?.checkBodies(plan, fragments);
+    owned = fragments.length;
     if (fragments.isNotEmpty) backend = .mixed;
     code = code.including(fragments, const {}, executable: true);
   }
   return (
     bytes: linkProgram(code, path, options),
     backend: backend,
+    functions: (pub: owned, all: code.functions.length),
     fallback: problem,
   );
 }

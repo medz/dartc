@@ -2,10 +2,18 @@ tags:
   # co19 through pub/: thousands of programs, run with `dart test -P conformance`.
   conformance:
     skip: Run with -P conformance.
+  # co19 in the default mixed build, run with `dart test -P conformance-mixed`.
+  conformance-mixed:
+    skip: Run with -P conformance-mixed.
 
 presets:
   conformance:
     include_tags: conformance
     tags:
       conformance:
+        skip: false
+  conformance-mixed:
+    include_tags: conformance-mixed
+    tags:
+      conformance-mixed:
         skip: false

@@ -1,0 +1,97 @@
+/// Totals of co19 runs, from the JSON reports of `dart test -P conformance`
+/// or `-P conformance-mixed`, as Markdown: results by kind of test, the
+/// backends that built the run-time tests, and the share of their functions
+/// that `pub/` built.
+///
+/// Usage: `dart run tool/co19_report.dart <report.json>...`.
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+void main(List<String> reports) {
+  if (reports.isEmpty) {
+    stderr.writeln('Usage: dart run tool/co19_report.dart <report.json>...');
+    exit(64);
+  }
+  final tests = [for (final path in reports) ..._tests(path)];
+  final results = <String, Map<String, int>>{};
+  final backends = <String, int>{};
+  var pub = 0, all = 0;
+  for (final test in tests) {
+    final kind = test.facts['kind'] as String? ?? 'out of scope';
+    final kinds = results.putIfAbsent(kind, () => {});
+    kinds[test.result] = (kinds[test.result] ?? 0) + 1;
+    if (test.facts['backend'] case final String backend) {
+      backends[backend] = (backends[backend] ?? 0) + 1;
+      pub += test.facts['pub'] as int;
+      all += test.facts['all'] as int;
+    }
+  }
+  print('| tests | pass | fail | skip |');
+  print('| --- | ---: | ---: | ---: |');
+  for (final kind in ['runtime', 'static', 'out of scope']) {
+    final counts = results[kind] ?? const {};
+    print(
+      '| $kind | ${counts['pass'] ?? 0} | ${counts['fail'] ?? 0} '
+      '| ${counts['skip'] ?? 0} |',
+    );
+  }
+  if (all > 0) {
+    final built = [
+      for (final backend in ['ssa', 'mixed', 'legacy'])
+        '${backends[backend] ?? 0} $backend',
+    ].join(', ');
+    print('\nRun-time tests built: $built.');
+    print(
+      '`pub/` built $pub of their $all functions '
+      '(${(100 * pub / all).toStringAsFixed(1)}%).',
+    );
+  }
+}
+
+/// The result of each test in the JSON report at [path], and what it printed
+/// on `co19` lines. A suite that fails to load stops the report.
+Iterable<({String result, Map<String, Object?> facts})> _tests(
+  String path,
+) sync* {
+  final names = <int, String>{};
+  final facts = <int, Map<String, Object?>>{};
+  for (final line in File(path).readAsLinesSync()) {
+    if (!line.startsWith('{')) continue;
+    final event = jsonDecode(line) as Map<String, Object?>;
+    switch (event) {
+      case {
+        'type': 'testStart',
+        'test': {'id': final int id, 'name': final String name},
+      }:
+        names[id] = name;
+      case {
+            'type': 'print',
+            'testID': final int id,
+            'message': final String message,
+          }
+          when message.startsWith('co19 '):
+        facts
+            .putIfAbsent(id, () => {})
+            .addAll(jsonDecode(message.substring(5)) as Map<String, Object?>);
+      case {
+        'type': 'testDone',
+        'testID': final int id,
+        'result': final String result,
+      }:
+        if (names[id]!.startsWith('loading ') && result != 'success') {
+          throw StateError('co19 could not load: ${names[id]}');
+        }
+        if (event['hidden'] == true) continue;
+        yield (
+          result: event['skipped'] == true
+              ? 'skip'
+              : result == 'success'
+              ? 'pass'
+              : 'fail',
+          facts: facts[id] ?? const {},
+        );
+    }
+  }
+}
