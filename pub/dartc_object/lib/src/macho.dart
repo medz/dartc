@@ -42,7 +42,10 @@ final class _Section(
 }
 
 /// Only references that survive local branch binding need local symbols.
-Uint8List writeMachoObject(NativeObject code) => _ObjectWriter(code).write();
+Uint8List writeMachoObject(NativeObject code) {
+  code.checkPageOffsets();
+  return _ObjectWriter(code).write();
+}
 
 final class _ObjectWriter(final NativeObject code) {
   late final _references = [

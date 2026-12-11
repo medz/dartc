@@ -9,7 +9,10 @@ part of '../dartc_linux.dart';
 final class ElfLayout({
   /// The unit of memory protection.
   required final int pageBytes,
-  final int alignment = 16,
+  required final int alignment,
+  required final int constantAlignment,
+  required final int objectAlignment,
+  required final int dataAlignment,
   required final int stubBytes,
   required final int headerBytes,
 
@@ -54,7 +57,7 @@ final class ElfLayout({
     }
 
     tables.forEach(part);
-    part('constants', constantBytes);
+    part('constants', constantBytes, constantAlignment);
     segment++;
     part('text', codeBytes, alignment);
     part('stubs', importCount * stubBytes);
@@ -62,9 +65,9 @@ final class ElfLayout({
     segment++;
     part('dynamic', dynamicBytes);
     part('slots', importCount * 8);
-    part('constObjects', constObjectBytes, alignment);
+    part('constObjects', constObjectBytes, objectAlignment);
     segment++;
-    part('data', dataBytes, alignment);
+    part('data', dataBytes, dataAlignment);
     return result;
   }
 

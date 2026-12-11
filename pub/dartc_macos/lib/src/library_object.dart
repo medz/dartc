@@ -101,10 +101,7 @@ Uint8List writeLibraryObject(
           bindingData: DataFragment(
             Uint8List(bindingBytes),
             const {},
-            // Keep every access through one ADRP on its page.
-            alignment: bindingBytes >= 4096
-                ? 4096
-                : 1 << (bindingBytes - 1).bitLength,
+            alignment: 8,
             writable: true,
           ),
         if (serialized)

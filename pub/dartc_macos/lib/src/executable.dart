@@ -1,3 +1,4 @@
+import 'dart:math' show max;
 import 'dart:typed_data';
 
 import 'package:dartc_aarch64/dartc_aarch64.dart';
@@ -41,7 +42,13 @@ final class _Contents(final NativeObject code, final MachoKind kind) {
     );
     return MachoLayout(
       // Bundlers rewrite LC_ID_DYLIB with an install path up to MAXPATHLEN.
-      textOffset: align16(end + (kind is MachoLibrary ? 1024 : 0)),
+      textOffset: aligned(
+        end + (kind is MachoLibrary ? 1024 : 0),
+        max(16, code.alignment),
+      ),
+      constantAlignment: max(16, constants.alignment),
+      objectAlignment: constObjects.alignment,
+      dataAlignment: max(16, data.alignment),
       codeBytes: code.text.bytes.length,
       importCount: code.externals.length,
       constantBytes: constants.bytes.length,
@@ -67,7 +74,7 @@ final class _Contents(final NativeObject code, final MachoKind kind) {
     for (final MapEntry(key: at, value: target) in section.pointers.entries)
       start + at: switch (code.importNumbers[target]) {
         final index? => Bind(index),
-        null => Rebase(symbols[target]!),
+        null => Rebase(symbolAddress(symbols, target)),
       },
   };
 
@@ -130,7 +137,12 @@ Uint8List linkMacho(
   required String entry,
   required String identifier,
   bool namesFunctions = false,
-}) => _link(code, MachoExecutable(entry), identifier, namesFunctions);
+}) => _link(
+  code.forEntry(entry),
+  MachoExecutable(entry),
+  identifier,
+  namesFunctions,
+);
 
 /// Builds a signed macOS ARM64 library that programs load as [name].
 Uint8List linkMachoLibrary(

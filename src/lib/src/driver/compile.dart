@@ -154,11 +154,10 @@ Future<ExecutableBuild> _executable(
     final refusal = command is SsaCommandFallback
         ? command
         : SsaCommandFallback('SSA executables require macOS ARM64');
-    final position = refusal.position;
     problem = SourceProblem(
-      position?.path ?? program.main.units.first.path,
-      position?.line ?? 1,
-      position?.column ?? 1,
+      refusal.position?.path ?? program.main.units.first.path,
+      refusal.position?.line ?? 1,
+      refusal.position?.column ?? 1,
       'Not supported yet: ${refusal.reason}.',
     );
     if (requireSsa ||
@@ -174,7 +173,6 @@ Future<ExecutableBuild> _executable(
     assets: assets,
   );
   var code = _emit(module, options, entry: entrySymbol);
-  var backend = ExecutableBackend.legacy;
   var owned = 0;
   if (plan != null) {
     final fragments = await plan.compileBridge(
@@ -185,7 +183,6 @@ Future<ExecutableBuild> _executable(
     );
     contract?.checkBodies(plan, fragments);
     owned = fragments.length;
-    if (fragments.isNotEmpty) backend = .mixed;
     code = code.including(fragments);
   }
   return (
@@ -196,7 +193,7 @@ Future<ExecutableBuild> _executable(
       identifier: Uri.file(path).pathSegments.last,
       namesFunctions: options.namesFunctions,
     ),
-    backend: backend,
+    backend: owned == 0 ? ExecutableBackend.legacy : ExecutableBackend.mixed,
     functions: (pub: owned, all: code.functionNames.length),
     fallback: problem,
   );

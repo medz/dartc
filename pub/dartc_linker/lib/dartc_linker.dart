@@ -2,6 +2,9 @@ import 'dart:typed_data';
 
 import 'package:dartc_object/dartc_object.dart';
 
+int symbolAddress(Map<String, int> symbols, String name) =>
+    symbols[name] ?? (throw ImageError('No symbol $name.'));
+
 /// The platform assigns the section starts. Symbol values and all
 /// distances between them then follow from the in-memory object.
 extension ImageSections on NativeObject {
@@ -28,11 +31,10 @@ extension ImageSections on NativeObject {
     final bytes = Uint8List.fromList(constants.bytes);
     final words = ByteData.sublistView(bytes);
     for (final (:offset, :base, :target) in constants.differences) {
-      final address =
-          symbols[target] ?? (throw ImageError('No symbol $target.'));
+      final address = symbolAddress(symbols, target);
       words.setUint32(
         offset,
-        _signed(address - symbols[base]!, 32, target),
+        _signed(address - symbolAddress(symbols, base), 32, target),
         .little,
       );
     }
@@ -45,7 +47,7 @@ extension ImageSections on NativeObject {
     final words = ByteData.sublistView(bytes);
     for (final Relocation(:offset, :kind, :symbol, :addend)
         in text.relocations) {
-      final base = symbols[symbol] ?? (throw ImageError('No symbol $symbol.'));
+      final base = symbolAddress(symbols, symbol);
       final target = base + addend, at = address + offset;
       switch (kind) {
         case .call26:
@@ -58,10 +60,19 @@ extension ImageSections on NativeObject {
             .little,
           );
         case .pageOffset12:
-          // Multiple loads can share one ADRP, which names the base's page.
+          // The ADRP selects the page. Scaled accesses can reach beyond it.
           final word = words.getUint32(offset, .little);
-          final low = ((base & 0xfff) + addend) >> (arm64LoadScale(word) ?? 0);
-          words.setUint32(offset, word + (low << 10), .little);
+          final page = (base + text.pageAddend(offset)) & ~0xfff;
+          final scale = arm64LoadScale(word) ?? 0;
+          final low = target - page;
+          if (low < 0 || low >= 4096 << scale || low % (1 << scale) != 0) {
+            throw ImageError('Cannot encode ARM64 offset $low for $symbol.');
+          }
+          words.setUint32(
+            offset,
+            (word & ~(0xfff << 10)) | (low >> scale) << 10,
+            .little,
+          );
         case .call32 || .relative32:
           words.setUint32(
             offset,

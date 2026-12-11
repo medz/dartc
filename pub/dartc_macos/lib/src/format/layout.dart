@@ -15,7 +15,9 @@ int align16(int value) => aligned(value, 16);
 /// signature follow.
 final class MachoLayout({
   required final int textOffset,
-  final int alignment = 16,
+  required final int constantAlignment,
+  required final int objectAlignment,
+  required final int dataAlignment,
   required final int codeBytes,
   required final int importCount,
   required final int constantBytes,
@@ -34,20 +36,22 @@ final class MachoLayout({
   int get stubsOffset => textOffset + codeBytes;
   int get textEnd => stubsOffset + importCount * arm64StubBytes;
 
-  int get constantsOffset => hasConstants ? align16(textEnd) : textEnd;
+  int get constantsOffset =>
+      hasConstants ? aligned(textEnd, constantAlignment) : textEnd;
   int get constantsEnd => constantsOffset + constantBytes;
 
   /// The second segment.
   int get dataConstOffset => pageAlign(constantsEnd);
   int get slotsBytes => importCount * 8;
   int get constObjectsOffset =>
-      aligned(dataConstOffset + slotsBytes, alignment);
+      aligned(dataConstOffset + slotsBytes, objectAlignment);
   int get dataConstBytes => hasDataConst
       ? constObjectsOffset + constObjectBytes - dataConstOffset
       : 0;
 
   /// The third segment.
-  int get dataOffset => dataConstOffset + pageAlign(dataConstBytes);
+  int get dataOffset =>
+      aligned(dataConstOffset + pageAlign(dataConstBytes), dataAlignment);
 
   bool get hasBss => dataFileBytes < dataBytes;
 

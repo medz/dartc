@@ -526,7 +526,9 @@ from the bottom up, where a module can be handed over whole:
 
 1. [Object writing, archives and linking](https://github.com/medz/dartc/issues/362)
    now run in `dartc_object`, `dartc_linker`, `dartc_macos` and `dartc_linux`
-   for all three targets. The emitters supply fragments with relocations.
+   for all three targets. Both emitters supply a `NativeObject`. SSA assembles
+   its text from fragments. The existing emitter supplies assembled bytes,
+   symbol offsets and relocations directly to `TextSection`.
 2. Instruction encoding in `src/lib/src/emit/` moves to the ISA packages.
 3. The object layout, allocation, stack maps and collector
    (`src/lib/src/heap/`) move to `dartc_runtime`. After this, a value of any

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' show max;
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -52,15 +53,62 @@ final class Fragment(
 typedef Safepoint = ({int offset, List<int> slots});
 
 /// Symbol and relocation offsets are in bytes from the start of [bytes].
-final class TextSection(
-  final Uint8List bytes,
+/// Each ADRP relocation precedes the relocations that use its page.
+final class TextSection._(
+  Uint8List bytes,
   Map<String, int> symbols,
   Iterable<Relocation> relocations, [
   Iterable<Safepoint> safepoints = const [],
 ]) {
+  new(
+    Uint8List bytes,
+    Map<String, int> symbols,
+    Iterable<Relocation> relocations, [
+    Iterable<Safepoint> safepoints = const [],
+  ]) : this._(Uint8List.fromList(bytes), symbols, relocations, safepoints);
+
+  final Uint8List bytes = bytes.asUnmodifiableView();
   final Map<String, int> symbols = .unmodifiable(symbols);
   final List<Relocation> relocations = .unmodifiable(relocations);
   final List<Safepoint> safepoints = .unmodifiable(safepoints);
+
+  /// The ADRP feeding a low relocation can have its own addend. Fragments
+  /// always name the symbol's page, even for loads beyond that page.
+  int pageAddend(int offset) => _pages.addends[offset] ?? 0;
+
+  late final _pages = () {
+    final words = ByteData.sublistView(bytes);
+    final bases = <(String, int), int>{};
+    final addends = <int, int>{}, alignments = <String, int>{};
+    String? unencodable;
+    for (final Relocation(:offset, :kind, :symbol, :addend) in relocations) {
+      if (kind == .page21) {
+        if (addend == 0 && bases.isEmpty) continue;
+        bases[(symbol, words.getUint32(offset, .little) & 31)] = addend;
+      } else if (kind == .pageOffset12) {
+        final word = words.getUint32(offset, .little);
+        final page = bases.isEmpty ? 0 : bases[(symbol, word >> 5 & 31)] ?? 0;
+        if (page != 0) addends[offset] = page;
+        final scale = arm64LoadScale(word);
+        if (page == addend && (scale == null || page != 0)) continue;
+        // Host linkers write only the low twelve address bits. Keep all
+        // uses of a shared page within one aligned block of local data.
+        final width = 1 << (scale ?? 0);
+        if (page < 0 ||
+            page >= 4096 ||
+            addend < 0 ||
+            addend > 4096 - width ||
+            addend % width != 0) {
+          unencodable = symbol;
+          continue;
+        }
+        final end = max(page + 1, addend + width);
+        final alignment = 1 << (end - 1).bitLength;
+        alignments[symbol] = max(alignments[symbol] ?? 1, alignment);
+      }
+    }
+    return (addends: addends, alignments: alignments, unencodable: unencodable);
+  }();
 
   /// Places ARM64 functions after [prefix], keeping their references symbolic.
   factory assemble(Iterable<Fragment> fragments, {TextSection? prefix}) {
@@ -101,7 +149,7 @@ final class TextSection(
       final word = words.getUint32(r.offset, .little);
       words.setUint32(r.offset, word & ~(0xfff << 10), .little);
     }
-    return TextSection(bytes, definitions, refs, maps);
+    return TextSection._(bytes, definitions, refs, maps);
   }
 }
 

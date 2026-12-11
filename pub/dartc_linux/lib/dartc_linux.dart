@@ -1,3 +1,4 @@
+import 'dart:math' show max;
 import 'dart:typed_data';
 
 import 'package:dartc_aarch64/dartc_aarch64.dart'
@@ -178,8 +179,14 @@ final class _ElfImage(
   ElfLayout _layout(ElfBaseFixups? packed, {ElfLayout? pageResidues}) {
     final packedCount = packed?.sites.length ?? 0;
     return ElfLayout(
-      pageBytes: machine.pageBytes,
-      alignment: code.alignment,
+      pageBytes: max(
+        machine.pageBytes,
+        max(constants.alignment, max(constObjects.alignment, data.alignment)),
+      ),
+      alignment: max(16, code.alignment),
+      constantAlignment: max(16, constants.alignment),
+      objectAlignment: max(code.alignment, constObjects.alignment),
+      dataAlignment: max(code.alignment, data.alignment),
       stubBytes: machine.stubBytes,
       headerBytes:
           ElfHeaders.fileBytes + _segmentCount * ElfHeaders.segmentBytes,
@@ -291,8 +298,7 @@ final class _ElfImage(
       layout[fixup.writable ? 'data' : 'constObjects'].address + fixup.offset;
 
   int _fixupValue(ElfObjectRelocation fixup) =>
-      addresses[fixup.target] ??
-      (throw ImageError('No symbol ${fixup.target}.'));
+      symbolAddress(addresses, fixup.target);
 
   Uint8List _fixupCode() {
     if (_packed != null) {
@@ -371,7 +377,7 @@ final class _ElfImage(
         address: part.address,
         fileBytes: part.bytes,
         memoryBytes: memory ?? part.bytes,
-        alignment: align ?? machine.pageBytes,
+        alignment: align ?? layout.pageBytes,
       );
     }
 
@@ -435,8 +441,10 @@ final class _ElfImage(
       link: '.dynsym',
       entryBytes: ElfHeaders.relocationBytes,
     );
-    file.section('.rodata', program, allocate, layout['constants']);
-    file.section('.text', program, allocate | execute, layout.code);
+    void region(String name, ElfPart part, int flags, int alignment) => file
+        .section(name, program, allocate | flags, part, alignment: alignment);
+    region('.rodata', layout['constants'], 0, layout.constantAlignment);
+    region('.text', layout.code, execute, layout.alignment);
     file.section(
       '.dynamic',
       dynamic,
@@ -446,9 +454,13 @@ final class _ElfImage(
       entryBytes: 16,
     );
     file.section('.got', program, allocate | write, layout['slots']);
-    final objects = layout['constObjects'];
-    file.section('.data.rel.ro', program, allocate | write, objects);
-    file.section('.data', program, allocate | write, layout.data);
+    region(
+      '.data.rel.ro',
+      layout['constObjects'],
+      write,
+      layout.objectAlignment,
+    );
+    region('.data', layout.data, write, layout.dataAlignment);
     if (backedBytes < data.memoryBytes) {
       final end = layout.data;
       file.section(
@@ -456,6 +468,7 @@ final class _ElfImage(
         noBits,
         allocate | write,
         ElfPart(end.end, end.addressEnd, data.memoryBytes - end.bytes),
+        alignment: layout.dataAlignment.gcd(backedBytes),
       );
     }
   }

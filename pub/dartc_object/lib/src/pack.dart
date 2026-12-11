@@ -18,13 +18,18 @@ typedef SymbolDifference = ({int offset, String base, String target});
 /// A section's symbol definitions and relocation sites are all byte offsets
 /// from its start. Its zero-filled tail takes no space in the input.
 final class DataSection._(
-  final Uint8List bytes,
-  final Map<String, int> offsets,
+  Uint8List bytes,
+  Map<String, int> offsets,
   final int alignment, {
-  final Map<int, String> pointers = const {},
-  final List<SymbolDifference> differences = const [],
+  Map<int, String> pointers = const {},
+  List<SymbolDifference> differences = const [],
   final int zeroBytes = 0,
 }) {
+  final Uint8List bytes = bytes.asUnmodifiableView();
+  final Map<String, int> offsets = .unmodifiable(offsets);
+  final Map<int, String> pointers = .unmodifiable(pointers);
+  final List<SymbolDifference> differences = .unmodifiable(differences);
+
   int get memoryBytes => bytes.length + zeroBytes;
   Uint8List get contents =>
       zeroBytes == 0 ? bytes : (Uint8List(memoryBytes)..setAll(0, bytes));
@@ -34,11 +39,15 @@ final class DataSection._(
     Map<String, List<String>> tables,
     int alignment,
     String? id,
+    Map<String, int> alignments,
   ) {
     final out = BytesBuilder(copy: false), offsets = <String, int>{};
     final differences = <SymbolDifference>[];
+    var boundary = alignment;
     void start(String name) {
-      out.add(Uint8List(-out.length % alignment));
+      final required = max(alignment, alignments[name] ?? 1);
+      boundary = max(boundary, required);
+      out.add(Uint8List(-out.length % required));
       offsets[name] = out.length;
     }
 
@@ -64,13 +73,14 @@ final class DataSection._(
     return DataSection._(
       out.toBytes(),
       offsets,
-      alignment,
+      boundary,
       differences: differences,
     );
   }
 
   factory _pack(
-    Map<String, DataFragment> fragments, {
+    Map<String, DataFragment> fragments,
+    Map<String, int> alignments, {
     required bool writable,
     Map<String, int> zeroFill = const {},
   }) {
@@ -79,8 +89,9 @@ final class DataSection._(
     var next = 0, alignment = 8;
     for (final MapEntry(:key, value: part) in fragments.entries) {
       if (part.writable != writable) continue;
-      if (alignment < part.alignment) alignment = part.alignment;
-      final at = aligned(next > out.length ? next : out.length, part.alignment);
+      final boundary = max(part.alignment, alignments[key] ?? 1);
+      alignment = max(alignment, boundary);
+      final at = aligned(max(next, out.length), boundary);
       offsets[key] = at;
       out
         ..add(Uint8List(at - out.length))
@@ -88,8 +99,11 @@ final class DataSection._(
       next = at + part.spacing;
       part.references.forEach((word, symbol) => pointers[at + word] = symbol);
     }
-    var end = out.length;
+    var end = zeroFill.isEmpty ? out.length : max(next, out.length);
     zeroFill.forEach((name, bytes) {
+      final boundary = alignments[name] ?? 1;
+      alignment = max(alignment, boundary);
+      end = aligned(end, boundary);
       offsets[name] = end;
       end += bytes;
     });

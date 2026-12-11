@@ -21,8 +21,10 @@ final class _Section(
 }
 
 /// Builds an object file for linkers, of [code] that exports functions.
-Uint8List writeElfObject(NativeObject code, ElfMachine machine) =>
-    _ElfObject(code, machine).write();
+Uint8List writeElfObject(NativeObject code, ElfMachine machine) {
+  code.checkPageOffsets();
+  return _ElfObject(code, machine).write();
+}
 
 final class _ElfObject(final NativeObject code, final ElfMachine machine) {
   late final _sections = [

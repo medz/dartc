@@ -31,12 +31,13 @@ final class NativeObject._(
   final DataSection _constants,
   final DataSection readOnly,
   final DataSection data,
-  final List<String> externals,
+  Iterable<String> imports,
   final Map<String, String> exports,
   final String? _buildIdSymbol,
   final String? _textSymbol,
-  final int alignment,
-) {
+  final int alignment, [
+  final int? _entry,
+]) {
   new(
     TextSection text, {
     Iterable<String> externals = const [],
@@ -50,18 +51,63 @@ final class NativeObject._(
     int alignment = 16,
   }) : this._(
          text,
-         DataSection._constants(constants, tables, alignment, buildIdSymbol),
-         DataSection._pack(objects, writable: false),
-         DataSection._pack(objects, writable: true, zeroFill: zeroFill),
-         .unmodifiable(externals),
+         DataSection._constants(
+           constants,
+           tables,
+           alignment,
+           buildIdSymbol,
+           text._pages.alignments,
+         ),
+         DataSection._pack(objects, text._pages.alignments, writable: false),
+         DataSection._pack(
+           objects,
+           text._pages.alignments,
+           writable: true,
+           zeroFill: zeroFill,
+         ),
+         externals,
          .unmodifiable(exports),
          buildIdSymbol,
          textSymbol,
          alignment,
        );
 
+  /// Use local definitions for both calls and data pointers.
+  final List<String> externals = .unmodifiable(
+    imports.where(
+      (name) =>
+          !text.symbols.containsKey(name) &&
+          !_constants.offsets.containsKey(name) &&
+          !readOnly.offsets.containsKey(name) &&
+          !data.offsets.containsKey(name),
+    ),
+  );
+
   Iterable<String> get functionNames =>
       text.symbols.keys.where((name) => name != _textSymbol);
+
+  /// An external linker cannot carry a low offset into the ADRP. This
+  /// also checks references added by [including] after data was packed.
+  void checkPageOffsets() {
+    final pages = text._pages;
+    if (pages.unencodable case final symbol?) {
+      throw ImageError('Cannot encode a shared ARM64 page for $symbol.');
+    }
+    for (final MapEntry(key: name, value: boundary)
+        in pages.alignments.entries) {
+      final local = [_constants, readOnly, data].any((section) {
+        final at = section.offsets[name];
+        return at != null &&
+            section.alignment >= boundary &&
+            at % boundary == 0;
+      });
+      if (!local) {
+        throw ImageError(
+          'Cannot guarantee $boundary-byte alignment for $name.',
+        );
+      }
+    }
+  }
 
   late final Uint8List buildId = _identify().asUnmodifiableView();
   late final DataSection constants = () {
@@ -80,27 +126,32 @@ final class NativeObject._(
   /// Add definitions in compilation order and drop the imports they satisfy.
   NativeObject including(Iterable<Fragment> functions) {
     if (functions.isEmpty) return this;
-    final section = TextSection.assemble(functions, prefix: text);
-    return NativeObject._(
-      section,
-      _constants,
-      readOnly,
-      data,
-      [
-        for (final name in externals)
-          if (!section.symbols.containsKey(name)) name,
-      ],
-      exports,
-      _buildIdSymbol,
-      _textSymbol,
-      alignment,
-    );
+    return _withText(TextSection.assemble(functions, prefix: text));
   }
 
+  /// The image and its embedded identity must agree on the entry point.
+  NativeObject forEntry(String name) => _withText(
+    text,
+    text.symbols[name] ?? (throw ImageError('No entry function $name.')),
+  );
+
+  NativeObject _withText(TextSection section, [int? entry]) => NativeObject._(
+    section,
+    _constants,
+    readOnly,
+    data,
+    externals,
+    exports,
+    _buildIdSymbol,
+    _textSymbol,
+    alignment,
+    entry,
+  );
+
   /// The imports and the subset needing a local branch stub, in file order.
-  late final importNumbers = {
+  late final Map<String, int> importNumbers = .unmodifiable({
     for (final (i, name) in externals.indexed) name: i,
-  };
+  });
   late final taken = () {
     final stubs = <String, int>{};
     for (final Relocation(:kind, :symbol) in text.relocations) {
@@ -108,7 +159,7 @@ final class NativeObject._(
         stubs[symbol] ??= stubs.length;
       }
     }
-    return stubs;
+    return Map<String, int>.unmodifiable(stubs);
   }();
 
   /// The 16-byte identity is independent of optional profiling symbols.
@@ -138,6 +189,7 @@ final class NativeObject._(
       });
     }
 
+    number(alignment);
     bytes(text.bytes);
     definitions(text.symbols);
     number(text.relocations.length);
@@ -172,6 +224,7 @@ final class NativeObject._(
       name(symbol);
       name(target);
     });
+    if (_entry != null) number(_entry);
     out.close();
     return Uint8List.fromList(id.bytes.sublist(0, 16));
   }
