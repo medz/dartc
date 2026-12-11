@@ -96,6 +96,10 @@ final class _Objects(final Iterable<CompilationUnit> units) {
             .indexed)
       node.declaredFragment!.element: _Class(node, tag, this),
   };
+
+  /// The tag of each class.
+  late final tags = {for (final c in classes.values) c.element: c.tag};
+
   late final methods = {
     for (final c in classes.values)
       for (final m in c.node.body.members.whereType<MethodDeclaration>())
@@ -123,6 +127,50 @@ final class _Objects(final Iterable<CompilationUnit> units) {
     if (concrete.isEmpty) return null;
     return _Instances(concrete, nullable: type.nullabilitySuffix != .none);
   }
+
+  /// What a reference of [type] can denote when code compiled elsewhere
+  /// passes it: [declared], unless a class this front end does not number,
+  /// such as an enum, implements the type or a type that its objects reach
+  /// through fields.
+  _Instances? closed(DartType type) => _closed(type, {});
+
+  _Instances? _closed(DartType type, Set<InterfaceElement> seen) {
+    final kind = declared(type);
+    if (kind == null) return null;
+    final bound = (type as InterfaceType).element;
+    if (_unnumbered.any(
+      (other) => other.allSupertypes.any((s) => s.element == bound),
+    )) {
+      return null;
+    }
+    if (!seen.add(bound)) return kind;
+    try {
+      for (final c in kind.classes) {
+        for (final field in c.fields.keys) {
+          if (!_int(field.type) && _closed(field.type, seen) == null) {
+            return null;
+          }
+        }
+      }
+    } on _OutsideSlice {
+      return null;
+    }
+    return kind;
+  }
+
+  /// Enums and class type aliases, which this front end does not number.
+  late final _unnumbered = [
+    for (final node in units.expand((u) => u.declarations))
+      if (switch (node) {
+            EnumDeclaration(:final declaredFragment) =>
+              declaredFragment?.element,
+            ClassTypeAlias(:final declaredFragment) =>
+              declaredFragment?.element,
+            _ => null,
+          }
+          case final InterfaceElement element)
+        element,
+  ];
 
   _Class of(InterfaceElement element) =>
       classes[element] ?? (throw const _OutsideSlice());

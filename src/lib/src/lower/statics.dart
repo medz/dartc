@@ -54,7 +54,7 @@ final class StaticData(final HirModule module, final ObjectLayout _layout) {
   ClassTest test(HirTypeTest test) => _tests.putIfAbsent(test, () {
     final passing = module.tests[test]!;
     if (passing.isEmpty) return ClassRange(0, 0);
-    var first = module.classes.length, last = -1;
+    var first = _layout.classes.length, last = -1;
     for (final class_ in passing) {
       final number = _layout.numberOf(class_)!;
       if (number < first) first = number;
@@ -64,7 +64,7 @@ final class StaticData(final HirModule module, final ObjectLayout _layout) {
       return ClassRange(first, passing.length);
     }
     final index = _sparseTests++, bit = index % 8;
-    if (bit == 0) _testBytes.add(Uint8List(module.classes.length));
+    if (bit == 0) _testBytes.add(Uint8List(_layout.classes.length));
     final bytes = _testBytes.last, mask = 1 << bit;
     for (final class_ in passing) {
       bytes[_layout.numberOf(class_)!] |= mask;
@@ -91,7 +91,7 @@ final class StaticData(final HirModule module, final ObjectLayout _layout) {
   /// The symbol of an object that has, after a word, for each class the type
   /// of [HirModule.sealedTypes] that its objects are of, or null.
   late final String sealedTypes = () {
-    final words = _Words(8 + module.classes.length * 8);
+    final words = _Words(8 + _layout.classes.length * 8);
     words.data.setUint32(Objects.flagsOffset, Objects.fixedFlag, .little);
     module.sealedTypes.forEach((type, test) {
       final passing = module.tests[test]!, symbol = constant(type);
@@ -175,35 +175,12 @@ final class StaticData(final HirModule module, final ObjectLayout _layout) {
         return true;
       },
     );
-    for (final class_ in module.classes) {
-      final kept = [
-        for (final field in class_.fields)
-          if (field.type == .reference && !field.isWeak) field,
-      ];
-      final weakness = class_.weakness;
-      final fields = [
-        ...kept,
-        if (weakness != null)
-          for (final field in class_.fields)
-            if (!kept.contains(field)) field,
-      ];
-      final kind = switch (weakness) {
-        .references => ClassKinds.references,
-        .properties => ClassKinds.properties,
-        .entries => ClassKinds.entries,
-        .queues => ClassKinds.queues,
-        null when class_.elements == .references => ClassKinds.arrays,
-        null => ClassKinds.plain,
-      };
-      final bytes = class_.elements == .bytes ? ClassKinds.bytesFlag : 0;
-      final record = [
-        kept.length,
-        kind | bytes | _layout.sizeOf(class_) << ClassKinds.sizeShift,
-        for (final field in fields) _layout.offsetOf(field),
-      ];
+    for (final class_ in _layout.classes) {
+      // A number that no class has holds nothing.
+      final record = class_ == null ? [0, ClassKinds.plain] : _record(class_);
       starts.add(
         offsets.putIfAbsent(record, () {
-          final start = (module.classes.length + words.length) * 4;
+          final start = (_layout.classes.length + words.length) * 4;
           words.addAll(record);
           return start;
         }),
@@ -213,6 +190,34 @@ final class StaticData(final HirModule module, final ObjectLayout _layout) {
       classTableSymbol,
       Uint32List.fromList([...starts, ...words]).buffer.asUint8List(),
     );
+  }
+
+  List<int> _record(HirClass class_) {
+    final kept = [
+      for (final field in class_.fields)
+        if (field.type == .reference && !field.isWeak) field,
+    ];
+    final weakness = class_.weakness;
+    final fields = [
+      ...kept,
+      if (weakness != null)
+        for (final field in class_.fields)
+          if (!kept.contains(field)) field,
+    ];
+    final kind = switch (weakness) {
+      .references => ClassKinds.references,
+      .properties => ClassKinds.properties,
+      .entries => ClassKinds.entries,
+      .queues => ClassKinds.queues,
+      null when class_.elements == .references => ClassKinds.arrays,
+      null => ClassKinds.plain,
+    };
+    final bytes = class_.elements == .bytes ? ClassKinds.bytesFlag : 0;
+    return [
+      kept.length,
+      kind | bytes | _layout.sizeOf(class_) << ClassKinds.sizeShift,
+      for (final field in fields) _layout.offsetOf(field),
+    ];
   }
 }
 

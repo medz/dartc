@@ -4,7 +4,12 @@ import 'dart:typed_data';
 
 import 'package:analyzer/dart/ast/ast.dart' show AstNode, CompilationUnit;
 import 'package:analyzer/dart/element/element.dart'
-    show ExecutableElement, LibraryElement, TopLevelFunctionElement;
+    show
+        ExecutableElement,
+        InterfaceElement,
+        LibraryElement,
+        TopLevelFunctionElement;
+import 'package:analyzer/dart/element/type.dart' show DartType;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_ffi/dartc_ffi.dart' show CExport, NativeSignature;
 import 'package:dartc_frontend/dartc_frontend.dart';
@@ -42,6 +47,7 @@ export 'package:dartc_object/dartc_object.dart'
     show CallSite, Fragment, TextSection;
 
 part 'src/binding_flow.dart';
+part 'src/bridge.dart';
 part 'src/bindings.dart';
 part 'src/heap.dart';
 part 'src/initializer_summary.dart';
@@ -85,7 +91,8 @@ final class ObjectPlan(
 }) {
   final _functions = <Declaration, MirFunction>{};
   late final Map<Declaration, BindingInitializer> _initializers;
-  late final Set<Declaration> _integerAbi;
+  late final Set<Declaration> _bridgeAbi;
+  late final Map<InterfaceElement, int> _classTags;
   late final Set<Declaration> _guards;
   late final Set<Declaration> _typedGuards;
   late final Map<Declaration, int>? _signatures;
@@ -107,10 +114,18 @@ final class ObjectPlan(
 
   late final _bridge = _statelessBodies();
 
-  /// Integer entries that do not share any state with a separately owned artifact.
-  late final Map<Declaration, String> bridgeSymbols = .unmodifiable({
-    for (final id in _bridge.keys) id: symbols[id]!,
-  });
+  /// What a separately owned artifact links from this compilation.
+  late final Bridge bridge = (
+    symbols: .unmodifiable({
+      for (final id in _bridgeEntries)
+        declarationOf(_declarations[id]!): symbols[id]!,
+    }),
+    classTags: _bridgeEntries.any((id) => _passesObjects(_declarations[id]!))
+        ? .unmodifiable(_classTags)
+        : const {},
+  );
+
+  late final _bridgeEntries = _bridge.keys.where(_bridgeAbi.contains);
 
   this {
     // Every compilation with asserts on checks its SSA, as tests do.
@@ -156,7 +171,8 @@ final class ObjectPlan(
       _functions[body.declaration] = body;
     }
     _initializers = mir.initializers;
-    _integerAbi = mir.integerAbi;
+    _bridgeAbi = mir.bridgeAbi;
+    _classTags = mir.classTags;
     _guards = mir.guarded;
     _typedGuards = mir.typedGuards;
     if (mir.command case final root?) {
@@ -210,16 +226,19 @@ final class ObjectPlan(
     }
   }
 
+  /// The entries with the bridge ABI and what they call, which together
+  /// neither allocate, nor store references, nor keep state, nor use
+  /// unbounded stack.
   Map<Declaration, MirFunction> _statelessBodies() {
     final candidates = placeInstances({
       for (final e in _functions.entries)
-        if (_integerAbi.contains(e.key) && e.value.bindingWords.isEmpty)
-          e.key: e.value,
+        if (e.value.bindingWords.isEmpty) e.key: e.value,
     });
-    // A separately owned caller has no collector for heap objects.
+    // A separately owned caller has its own collector, which neither knows the
+    // objects allocated here nor the stores this code remembers.
     final bridge = {
       for (final e in candidates.entries)
-        if (!_reachable(candidates, [e.key]).values.any(_allocates))
+        if (!_reachable(candidates, [e.key]).values.any(_usesHeap))
           e.key: e.value,
     };
     final boundedStack = _integerReturns(
@@ -335,9 +354,7 @@ final class ObjectPlan(
     void Function(String?, List<Fragment>)? onBatch,
   }) {
     final imports = names.toSet();
-    final roots = bridgeSymbols.keys.where(
-      (id) => imports.contains(symbols[id]),
-    );
+    final roots = _bridgeEntries.where((id) => imports.contains(symbols[id]));
     return _compile(
       roots.toList(),
       _reachable(_bridge, roots),
@@ -570,7 +587,8 @@ final class SsaCodeContract({
   void checkBodies(ObjectPlan plan, Iterable<Fragment> fragments) {
     final emitted = {for (final fragment in fragments) fragment.symbol};
     for (final body in requiredBodies) {
-      if (emitted.contains(plan.symbols[body])) continue;
+      final symbol = plan.symbols[body] ?? plan.bridge.symbols[body];
+      if (emitted.contains(symbol)) continue;
       throw StateError(
         'The new backend did not emit ${body.name} in ${body.library}.',
       );

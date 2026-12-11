@@ -34,8 +34,8 @@ final class GlobalVariable(
 ///
 /// Asking for something makes it part of the program.
 abstract interface class ProgramScope() {
-  /// The symbols of functions compiled elsewhere, by their declarations.
-  Map<ssa.Declaration, String> get leaves;
+  /// What this program links from code compiled by `pub/`.
+  ssa.Bridge get bridge;
 
   /// The functions compiled elsewhere that C calls as they are.
 

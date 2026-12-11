@@ -48,7 +48,7 @@ final class ProgramTranslator(
   final SourceProgram program,
   @override final Target target, {
   @override required final bool checksAssertions,
-  @override final Map<ssa.Declaration, String> leaves = const {},
+  @override final ssa.Bridge bridge = ssa.noBridge,
 
   /// Where to record why functions are part of the program, if anywhere.
   final Reasons? reasons,
@@ -64,7 +64,7 @@ final class ProgramTranslator(
     ...program.libraries,
     ...program.sdk,
   ]);
-  late final _classes = ClassTable(_declarations);
+  late final _classes = ClassTable(_declarations, bridge.classTags);
   late final _dispatch = DispatchBuilder(this, _declarations, _unit);
   @override
   late final ConstantTable constants = ConstantTable(
