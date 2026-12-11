@@ -164,14 +164,18 @@ exports before any optional optimization. A separately compiled caller can
 use closed integer functions that do not touch isolate storage through an
 unboxed AAPCS64 word ABI. C headers come from `dartc_ffi` in both cases.
 
-| Target and output | Default backend | With `--experimental-ssa` |
-| --- | --- | --- |
-| macOS ARM64 executable | Existing compiler | SSA when it owns all reachable code. Otherwise existing or mixed, based on which SSA fragments are linked. |
-| macOS ARM64 object or static library | Existing compiler | SSA for a closed artifact, with the existing compiler available for other exports. |
-| macOS ARM64 shared library and Linux artifacts | Existing compiler | Existing compiler. |
+Mixed builds are the default. SSA builds the functions it supports and the
+existing compiler the rest. When SSA refuses the program, the existing
+compiler builds all of it. `--no-ssa` (`CompileOptions(ssa: false)`) uses the
+existing compiler alone.
 
-For an executable, `--require-ssa` turns on SSA and refuses fallback before
-legacy translation. `--report-backend` reports `ssa`, `mixed`, or `legacy`
+| Target and output | Backend |
+| --- | --- |
+| macOS ARM64 executable | SSA when it owns all reachable code. Otherwise mixed, or existing when no SSA fragment is linked. |
+| macOS ARM64 object or static library | SSA for a closed artifact. Otherwise mixed, with the existing compiler for the other exports. |
+| macOS ARM64 shared library and Linux artifacts | Existing compiler. |
+
+For an executable, `--require-ssa` refuses fallback before legacy translation. `--report-backend` reports `ssa`, `mixed`, or `legacy`
 after writing the image, with the fallback reason when applicable.
 
 A closed macOS ARM64 library can also export `double root(double x) => sqrt(x)`.
@@ -489,7 +493,28 @@ the private definitions reachable from its exports. [Application workloads](benc
 
 Introduce packages in `pub/` as concrete programs need their capabilities.
 During development, the compiler in `src/` calls them through its normal
-compilation path. For the first native slice, run an ordinary call between
+compilation path, and every macOS ARM64 build is mixed by default.
+
+Each capability that `pub/` takes over deletes the part of `src/` it replaces.
+`src/` is organized by compilation stage, so replacements follow its modules
+from the bottom up, where a module can be handed over whole:
+
+1. Object writing, archives and linking (`src/lib/src/image/`) move to
+   `dartc_object`, `dartc_linker` and the platform packages. They take
+   fragments with relocations and do not depend on value representations.
+2. Instruction encoding in `src/lib/src/emit/` moves to the ISA packages.
+3. The object layout, allocation, stack maps and collector
+   (`src/lib/src/heap/`) move to `dartc_runtime`. After this, a value of any
+   type can cross between code built by the two compilers.
+4. Functions move one by one: `pub/` builds every function it supports. Once it
+   covers a construct for all types, the matching part of
+   `src/lib/src/translate/` goes.
+5. `hir/`, `lir/`, `lower/` and `optimize/` go when `translate/` no longer feeds
+   them.
+
+Until step 3, mixing stops at integers and objects that do not escape. The
+conformance run in mixed mode reports, for each test, which backend built it
+and the share of functions `pub/` built. For the first native slice, run an ordinary call between
 migrated code and code built by the existing compiler,
 then link the object into its native host. [First native slice](https://github.com/medz/dartc/issues/247)
 

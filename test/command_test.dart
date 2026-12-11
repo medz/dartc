@@ -59,6 +59,31 @@ void main() {
     );
   });
 
+  for (final (options, backends) in [
+    (const <String>[], ['legacy', 'mixed']),
+    (['--no-ssa'], ['legacy']),
+  ]) {
+    test('${options.isEmpty ? 'by default' : options.single}, the existing '
+        'compiler builds what pub/ does not support yet', () async {
+      final program = '${work.path}/program';
+      final built = await _dartc([
+        source(
+          'void main() { var s = 0; for (var i = 0; i < 3; i++) s += i; }',
+        ),
+        ...options,
+        '--report-backend',
+        '--target',
+        'macos-arm64',
+        '-o',
+        program,
+      ]);
+      expect(built.code, 0, reason: built.errors);
+      final backend = RegExp(r'^backend=(\w+) ').firstMatch(built.output)?[1];
+      expect(backend, isIn(backends));
+      expect(File(program).existsSync(), isTrue);
+    });
+  }
+
   for (final (name, text, told) in [
     ('an error', "void main() { int x = 'a'; }", 'main.dart:1:23: '),
     (

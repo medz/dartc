@@ -21,7 +21,7 @@ void main() {
           kind,
           await packagedSdk(target),
           name: library,
-          options: CompileOptions(target: target, experimentalSsa: true),
+          options: CompileOptions(target: target),
           ssaContract: SsaObjectContract(
             requiredBodies: {
               for (final name in ['step', 'narrowStep'])

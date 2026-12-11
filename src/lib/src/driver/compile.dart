@@ -54,9 +54,46 @@ Future<ExecutableBuild> buildExecutable(
   SsaExecutableContract? contract,
   bool? verifiesSsa,
 }) async {
-  final target = options.target;
   final program = await loadProgram(path, sdk: sdk);
-  final wantsSsa = options.experimentalSsa || requireSsa || contract != null;
+  final required = requireSsa || contract != null;
+  if ((!options.ssa || options.target != .macosArm64) && !required) {
+    return _executable(program, path, options, wantsSsa: false);
+  }
+  try {
+    return await _executable(
+      program,
+      path,
+      options,
+      wantsSsa: true,
+      requireSsa: requireSsa,
+      contract: contract,
+      verifiesSsa: verifiesSsa,
+    );
+  } on CompileFailure catch (failure) {
+    // By default, the existing compiler alone builds what SSA refuses.
+    if (required || !failure.problems.every(_isUnsupported)) rethrow;
+    final legacy = await _executable(program, path, options, wantsSsa: false);
+    return (
+      bytes: legacy.bytes,
+      backend: legacy.backend,
+      fallback: failure.problems.first,
+    );
+  }
+}
+
+bool _isUnsupported(SourceProblem problem) =>
+    problem.message.startsWith('Not supported yet: ');
+
+Future<ExecutableBuild> _executable(
+  SourceProgram program,
+  String path,
+  CompileOptions options, {
+  required bool wantsSsa,
+  bool requireSsa = false,
+  SsaExecutableContract? contract,
+  bool? verifiesSsa,
+}) async {
+  final target = options.target;
   final plan = wantsSsa && target == .macosArm64
       ? _plan(program, executable: true, verifiesSsa: verifiesSsa)
       : null;
@@ -170,15 +207,22 @@ Future<({Uint8List bytes, String header})> buildLibrary(
   SsaObjectContract? ssaContract,
 }) async {
   final program = await loadProgram(path, sdk: sdk);
-  if (options.experimentalSsa &&
+  if (options.ssa &&
       options.target == .macosArm64 &&
       (kind == .object || kind == .static)) {
-    return _ssaObject(
-      program,
-      options,
-      ssaContract,
-      archive: kind == .static ? Uri.file(name).pathSegments.last : null,
-    );
+    try {
+      return await _ssaObject(
+        program,
+        options,
+        ssaContract,
+        archive: kind == .static ? Uri.file(name).pathSegments.last : null,
+      );
+    } on CompileFailure catch (failure) {
+      // By default, the existing compiler alone builds what SSA refuses.
+      if (ssaContract != null || !failure.problems.every(_isUnsupported)) {
+        rethrow;
+      }
+    }
   }
   if (ssaContract != null) {
     throw CompileFailure([

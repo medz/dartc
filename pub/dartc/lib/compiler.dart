@@ -53,6 +53,6 @@ Map<String, Object?> _request(
   'checksAssertions': options.checksAssertions,
   'collectsAlways': options.collectsAlways,
   'namesFunctions': options.namesFunctions,
-  if (options.experimentalSsa) 'experimentalSsa': true,
+  'ssa': options.ssa,
   'workers': ?options.workers,
 };

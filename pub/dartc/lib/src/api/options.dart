@@ -23,8 +23,11 @@ final class const CompileOptions({
   /// like profilers.
   final bool namesFunctions = false,
 
-  /// Enables SSA for macOS ARM64 executables, object files and static libraries.
-  final bool experimentalSsa = false,
+  /// Whether `pub/` builds the functions it supports in macOS ARM64
+  /// executables, object files and static libraries, and the existing
+  /// compiler the rest. The existing compiler builds all of a program that
+  /// `pub/` refuses.
+  final bool ssa = true,
 
   /// Maximum compiler workers for an SSA build. By default the driver
   /// chooses batches for the available work up to the host CPU count.

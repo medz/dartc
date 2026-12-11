@@ -252,7 +252,7 @@ dartc <source.dart> -o <output> [options]
 | `-D<name>=<value>` | Declare a value for `fromEnvironment`. Also `--define`. |
 | `--enable-asserts` | Check assertions. |
 | `--symbols` | Keep the names of functions, which profilers and debuggers show. |
-| `--experimental-ssa` | Use experimental SSA for macOS ARM64 executables, object files and static libraries. This mode diagnoses reachable integer initializers outside nonthrowing MIR. |
+| `--no-ssa` | Build macOS ARM64 outputs with the existing compiler alone. By default the SSA compiler builds the functions it supports and the existing compiler the rest. |
 | `--require-ssa` | Require a macOS ARM64 executable built entirely with SSA. |
 | `--report-backend` | Report the executable's actual backend and any fallback reason. |
 | `--target <target>` | Select an output platform. Defaults to the host. |

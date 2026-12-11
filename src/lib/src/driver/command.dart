@@ -18,7 +18,7 @@ Usage: dartc <source.dart> -o <output> [options]
   -D<name>=<value>     what fromEnvironment knows; also --define <name>=<value>
   --enable-asserts     check assertions
   --symbols            keep the names of functions for profilers and debuggers
-  --experimental-ssa   use SSA for macOS ARM64 executables, objects and static libraries
+  --no-ssa             build macOS ARM64 outputs with the existing compiler alone
   --require-ssa        require a macOS ARM64 executable built entirely with SSA
   --report-backend     report the actual executable backend after writing it
   --no-simplify-mir    disable optional SSA MIR optimization
@@ -69,7 +69,7 @@ final class _Command(
   Target? _target = hostTarget;
   bool _checksAssertions = false;
   bool _namesFunctions = false;
-  bool _experimentalSsa = false;
+  bool _ssa = true;
   bool _requireSsa = false;
   bool _reportBackend = false;
   int? _workers;
@@ -110,8 +110,11 @@ final class _Command(
           _checksAssertions = true;
         case '--symbols':
           _namesFunctions = true;
+        case '--no-ssa':
+          _ssa = false;
+        // Mixed builds are the default; this stays for existing scripts.
         case '--experimental-ssa':
-          _experimentalSsa = true;
+          _ssa = true;
         case '--require-ssa':
           _requireSsa = true;
         case '--report-backend':
@@ -181,7 +184,7 @@ final class _Command(
       environment: _environment,
       checksAssertions: _checksAssertions,
       namesFunctions: _namesFunctions,
-      experimentalSsa: _experimentalSsa,
+      ssa: _ssa,
       workers: _workers,
       optimizations: _optimizations,
     );

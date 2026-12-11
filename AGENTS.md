@@ -17,7 +17,7 @@ The standard libraries are `src/sdk/std`, the official sources, patched by `src/
 
 ## Where code goes
 
-The compiler is being rebuilt as the packages in `pub/`, as `ARCHITECTURE.md` describes and issue #244 orders. New capability goes into `pub/`. `src/` is the existing compiler, built after the official VM and AOT compiler: it takes only the wiring that calls `pub/` through `dartc_driver` and deletions of what `pub/` replaces. `test/code_rules_test.dart` records how many files and lines `src/` has, so a change that grows it shows that in its diff.
+The compiler is being rebuilt as the packages in `pub/`, as `ARCHITECTURE.md` describes and issue #244 orders. New capability goes into `pub/`. macOS ARM64 builds are mixed by default: `pub/` builds what it supports and `src/` the rest. A change that makes `pub/` take over a part of `src/` deletes that part in the same change, following the bottom-up order in `ARCHITECTURE.md`. `src/` is the existing compiler, built after the official VM and AOT compiler: it takes only the wiring that calls `pub/` through `dartc_driver` and deletions of what `pub/` replaces. `test/code_rules_test.dart` records how many files and lines `src/` has, so a change that grows it shows that in its diff.
 
 ## Rules
 
@@ -38,7 +38,7 @@ Tests build with `pub/` alone, through `test/support/compile.dart`, and skip wha
 - `test/programs` holds what co19 cannot tell: decisions against the official `dart`, each with an `// official:` line, and regressions that fuzzing saves. Each program prints what its `.out` file holds.
 - The other tests in `test/` are for what users see besides the language: the command, and libraries called from C.
 - A package's contract is tested in `pub/<package>/test/` through its documented entry points.
-- An object built with `--experimental-ssa` names the functions `pub/` must build.
+- An object test names the functions `pub/` must build.
 - SSA is verified whenever asserts are on, as in every test. Algorithms are proved in `formal/lean`. A proof binds code through `dart run tool/formal.dart`, which has Lean check what the code produces with a checker it proves sound; `tool/setup.dart` pins Lean.
 
 ## Style

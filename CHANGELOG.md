@@ -1,3 +1,9 @@
+## Unreleased
+
+### Compiler
+
+- Mixed builds are the default on macOS ARM64. The SSA compiler builds the functions it supports in executables, object files and static libraries, and the existing compiler builds the rest. When SSA refuses a program, the existing compiler builds all of it. `--no-ssa` and `CompileOptions(ssa: false)` use the existing compiler alone. `CompileOptions.experimentalSsa` is now `CompileOptions.ssa`; `--experimental-ssa` is still accepted.
+
 ## [0.6.2](https://github.com/medz/dartc/compare/v0.6.1...v0.6.2) — 2026-12-09
 
 ### Compiler and runtime
