@@ -14,6 +14,7 @@ proof does not cover fails.
 | [`lean/dartc/optimize/accumulators.lean`](lean/dartc/optimize/accumulators.lean) | A loop that carries the sum returns what a function that adds to its own calls returns | What `accumulateSums` in `pub/dartc_optimize` writes for 139 functions |
 | [`lean/dartc/optimize/constructions.lean`](lean/dartc/optimize/constructions.lean) | A loop that links each object into the one before returns what a function that builds objects around its own calls returns, with the same heap and one more object | What `constructInLoops` in `pub/dartc_optimize` writes for 126 functions |
 | [`lean/dartc/optimize/regions.lean`](lean/dartc/optimize/regions.lean) | A function that stores into no parameter gives no object it was handed a new reference, and what a stretch of calls to such functions makes is garbage when the stretch ends | What `storedParameters` and `regions` in `pub/dartc_lowering` find in 200 programs |
+| [`lean/dartc/runtime/io_queue.lean`](lean/dartc/runtime/io_queue.lean) | Only the eligible prefix can run; cancelling deferred work leaves the prefix intact, and retrying appends deferred work | Four traces of the actual `IoQueue`, including both cancellation cases and requeue |
 
 Lean proves algorithms, with bit-vector facts by `bv_decide`. A protocol
 between threads gets a TLA+ model when `pub/` implements it, with its
@@ -62,3 +63,16 @@ The proof covers which block runs next, not what values reach it. That the moves
 `stores_kept` proves that a function `storesOk` admits, for the parameters `storedParameters` finds, gives no object that existed when it was called a reference it did not hold, unless the object is an argument for one of those parameters. `region_garbage` builds on it for the functions that store into no parameter. At the end of a stretch `regionOk` admits, the objects that existed at its start hold only references to each other. Of the frame's values, only those the stretch made name objects made since, and nothing after the stretch reads them. So the frame, the objects older than the stretch and every caller reach nothing it made. `tool/formal.dart` generates 200 programs from a fixed seed and has Lean decide both checkers on what `storedParameters` and `regions` find. Regions are found as if every call could collect and none gave back. Those two sets only remove stretches, so they cannot make a region wrong.
 
 The proof stops at garbage. That moving the cursor back gives back exactly what was made since the mark, or since the last collection when one ran during the stretch, is the allocator's contract with lowering. That reusing garbage is safe is what every collection relies on. [Regions](../pub/dartc_lowering/lib/src/regions.dart)
+
+
+## I/O queue prefix
+
+The model uses separate lists for eligible and deferred requests. A new turn
+joins them; a run can remove only from the eligible list, and a retry appends
+to the deferred list. Cancelling removes the first matching request, without
+changing the other list. `accepts_sound` ties each accepted observation to that
+model. The runner reads the pending requests and poll limit from the real
+queue, and records which request ran. It exercises cancellation on either
+side of the boundary and attempts to run a new or requeued request before
+the next turn. It does not model descriptor readiness, event ordering, or
+the timing of the outer event loop.

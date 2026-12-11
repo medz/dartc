@@ -27,6 +27,8 @@ dev_dependencies:
     path: pub/dartc_lowering
   dartc_optimize:
     path: pub/dartc_optimize
+  dartc_runtime:
+    path: pub/dartc_runtime
   hooks: ^2.2.0
   lints: ^6.1.0
   native_toolchain_c: ^0.19.6

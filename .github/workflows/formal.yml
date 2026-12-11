@@ -6,6 +6,7 @@ on:
     paths:
       - formal/**
       - pub/dartc_aarch64/**
+      - pub/dartc_runtime/lib/io_queue.dart
       - tool/formal*.dart
       - tool/setup.dart
       - .github/workflows/formal.yml
@@ -14,6 +15,7 @@ on:
     paths:
       - formal/**
       - pub/dartc_aarch64/**
+      - pub/dartc_runtime/lib/io_queue.dart
       - tool/formal*.dart
       - tool/setup.dart
       - .github/workflows/formal.yml

@@ -17,10 +17,12 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/verify.dart';
 import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
+import 'package:dartc_runtime/io_queue.dart';
 
 import 'setup.dart' as setup;
 
 part 'formal_control.dart';
+part 'formal_io.dart';
 part 'formal_loops.dart';
 part 'formal_regions.dart';
 
@@ -28,6 +30,9 @@ Future<void> main() async {
   final lean = Directory('formal/lean').absolute.path;
   final bin = await setup.lean();
   await _run(['$bin/lake', 'build'], lean);
+  final io = File('$lean/.lake/IoQueue.lean')..writeAsStringSync(_ioQueues());
+  await _run(['$bin/lake', 'env', '$bin/lean', io.path], lean);
+  stdout.writeln('Lean accepts the four traces from the I/O queue.');
   final moves = File('$lean/.lake/Moves.lean')..writeAsStringSync(_moves());
   await _run(['$bin/lake', 'env', '$bin/lean', moves.path], lean);
   stdout.writeln('Lean accepts every sequence dartc writes for $_plans plans.');
