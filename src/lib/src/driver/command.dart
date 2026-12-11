@@ -200,8 +200,6 @@ final class _Command(
     final target =
         _target ??
         (throw _UsageError('Tell a --target; this machine is none.'));
-    // As `dart compile exe` does, before the build so that it fails early.
-    File(_output).parent.createSync(recursive: true);
     final options = CompileOptions(
       target: target,
       environment: _environment,
