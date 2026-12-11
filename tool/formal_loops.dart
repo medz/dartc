@@ -266,8 +266,9 @@ BasicBlock<MirOp> _constructingBlock(
 final _kinds = <String, int>{};
 
 /// [body] as a Lean function, in which a call of [body] itself is a `call`,
-/// storage in the frame is `frame`, and an operation that the models do not
-/// name is `other`, numbered by its kind.
+/// storage in the frame is `frame`, a store of a reference is `write`, so that
+/// a link written without its barrier is refused, and an operation that the
+/// models do not name is `other`, numbered by its kind.
 String _mir(MirFunction body) {
   String values(Iterable<ValueId> vs) =>
       '[${vs.map((v) => v.index).join(', ')}]';
@@ -283,7 +284,7 @@ String _mir(MirFunction body) {
     ConstructRecord() => '(.frame ${values(mirInputs(op))})',
     NewInstance(:final classTag, :final fields, :final storage) =>
       '(.new ${_kinds.putIfAbsent('new $classTag $fields $storage', () => _kinds.length)})',
-    WriteField(:final receiver, :final field, :final value) =>
+    WriteField(:final receiver, :final field, :final value, reference: true) =>
       '(.write ${receiver.index} $field ${value.index})',
     ReadField(:final receiver, :final field) =>
       '(.read ${receiver.index} $field)',

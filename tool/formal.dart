@@ -17,6 +17,7 @@ import 'package:dartc_optimize/dartc_optimize.dart';
 import 'setup.dart' as setup;
 
 part 'formal_loops.dart';
+part 'formal_regions.dart';
 
 Future<void> main() async {
   final lean = Directory('formal/lean').absolute.path;
@@ -40,18 +41,35 @@ Future<void> main() async {
   );
   final sums = File('$lean/.lake/Accumulators.lean')
     ..writeAsStringSync(_accumulators());
+  _rewrote(_summed, 'accumulateSums');
   await _run(['$bin/lake', 'env', '$bin/lean', sums.path], lean);
   stdout.writeln('Lean accepts the loops dartc writes for $_summed functions.');
   final made = File('$lean/.lake/Constructions.lean')
     ..writeAsStringSync(_constructions());
+  _rewrote(_constructed, 'constructInLoops');
   await _run(['$bin/lake', 'env', '$bin/lean', made.path], lean);
   stdout.writeln(
     'Lean accepts the loops dartc writes for $_constructed functions that '
     'construct.',
   );
+  final regions = File('$lean/.lake/Regions.lean')
+    ..writeAsStringSync(_regions());
+  _rewrote(_retaining, 'storedParameters');
+  _rewrote(_stretches, 'regions');
+  await _run(['$bin/lake', 'env', '$bin/lean', regions.path], lean);
+  stdout.writeln(
+    'Lean accepts the $_stretches regions dartc finds in $_regionPrograms '
+    'programs, in which $_retaining functions retain nothing.',
+  );
 }
 
 var _constants = 0;
+
+/// A pass that found nothing in the generated functions leaves its checker
+/// with nothing to decide.
+void _rewrote(int count, String pass) {
+  if (count == 0) throw StateError('$pass found nothing to check.');
+}
 
 /// A Lean file in which the proved checkers must accept the instruction that
 /// adds each constant an immediate encodes, and the shifts that multiply and

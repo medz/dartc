@@ -54,7 +54,7 @@ def blockOk (f : Fn) (first : Block) (limit : Nat) (blk blk' : Block) : Bool :=
 /-- `g` is what `_accumulate` writes for `f`: an entry that starts the sum at zero, then
 each block of `f` in order as `blockOk` requires. -/
 def accepts (limit : Nat) (f g : Fn) : Bool :=
-  bounded limit f && arities f && frameless f &&
+  decide (defined g).Nodup && bounded limit f && arities f && frameless f &&
     match f, g with
     | first :: _, entry :: rest =>
       !(f.any (·.id == entry.id)) && decide entry.params.Nodup &&
@@ -410,7 +410,7 @@ theorem accepted_returns (arith : Arithmetic step) (loc : Local step)
   rw [accepts] at h
   simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_false, beq_iff_eq,
     decide_eq_true_eq, List.all_eq_true] at h
-  obtain ⟨⟨⟨bound, arity⟩, frames⟩, ⟨⟨⟨⟨⟨fresh, nodup⟩, elen⟩, eabove⟩, shape⟩, rlen⟩, ok⟩ := h
+  obtain ⟨⟨⟨⟨-, bound⟩, arity⟩, frames⟩, ⟨⟨⟨⟨⟨fresh, nodup⟩, elen⟩, eabove⟩, shape⟩, rlen⟩, ok⟩ := h
   split at shape
   next z b jargs hdefs hterm =>
     simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, Bool.not_eq_true'] at shape

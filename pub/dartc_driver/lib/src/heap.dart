@@ -48,7 +48,12 @@ Map<int, HeapLayout> _heapLayouts(
 HeapCalls _heapCalls(Map<Declaration, MirFunction> bodies) {
   final calls = (
     collecting: _collecting(bodies),
-    retainingNothing: _retainingNothing(bodies),
+    retainingNothing: {
+      for (final MapEntry(key: id, value: stored) in storedParameters(
+        bodies,
+      ).entries)
+        if (stored.isEmpty) id,
+    },
     givingBack: <Declaration>{},
   );
   // A function joins once its callees have, so the set only grows.
@@ -60,70 +65,6 @@ HeapCalls _heapCalls(Map<Declaration, MirFunction> bodies) {
     }
   }
   return calls;
-}
-
-/// The functions that retain nothing they allocate: they store references
-/// only into objects they allocate, write no library variable and no record
-/// of their caller, and call only functions that store into objects passed
-/// to them only when those are objects the caller allocated. Once a call to
-/// one returns, what it allocated is reachable only from its result.
-Set<Declaration> _retainingNothing(Map<Declaration, MirFunction> bodies) {
-  // The parameters each function may store references into. Sets only grow
-  // and functions only leave, so the iteration ends.
-  final writes = {
-    for (final MapEntry(key: id, value: body) in bodies.entries)
-      if (!body.signature.carriesRecords) id: <int>{},
-  };
-  for (var changed = true; changed;) {
-    changed = false;
-    for (final id in [...writes.keys]) {
-      final stored = _storedParameters(bodies[id]!, writes);
-      if (stored == null) {
-        writes.remove(id);
-        changed = true;
-      } else if (stored.length != writes[id]!.length) {
-        writes[id] = stored;
-        changed = true;
-      }
-    }
-  }
-  return {
-    for (final MapEntry(key: id, value: stored) in writes.entries)
-      if (stored.isEmpty) id,
-  };
-}
-
-/// The parameters [body] stores references into, given what its callees
-/// store into, or null if it stores into anything else.
-Set<int>? _storedParameters(
-  MirFunction body,
-  Map<Declaration, Set<int>> writes,
-) {
-  final fresh = {
-    for (final block in body.blocks)
-      for (final (id, op) in block.definitions)
-        if (op is NewInstance) id,
-  };
-  final stored = <int>{};
-  bool into(ValueId object) {
-    if (fresh.contains(object)) return true;
-    final i = body.parameters.indexOf(object);
-    return i >= 0 && stored.add(i) | true;
-  }
-
-  for (final block in body.blocks) {
-    for (final (_, op) in block.definitions) {
-      final kept = switch (op) {
-        Invoke() || WriteBinding() => false,
-        WriteField(:final receiver, reference: true) => into(receiver),
-        StaticCall(:final target, :final arguments) =>
-          writes[target]?.every((j) => into(arguments[j])) ?? false,
-        _ => true,
-      };
-      if (!kept) return null;
-    }
-  }
-  return stored;
 }
 
 /// The functions whose calls can reach the collector: those that allocate

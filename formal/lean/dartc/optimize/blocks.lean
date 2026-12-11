@@ -17,6 +17,10 @@ def returned (f : Fn) : End → Option Nat
 
 def noCalls (ds : List (Nat × Op)) : Bool := ds.all (·.2.isCall == false)
 
+/-- The values the function defines, as parameters or by operations. The verifier
+requires each once. -/
+def defined (f : Fn) : List Nat := f.flatMap fun blk => blk.params ++ blk.defs.map (·.1)
+
 /-- Every value the function names is below `limit`. -/
 def bounded (limit : Nat) (f : Fn) : Bool :=
   f.all fun blk =>

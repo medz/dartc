@@ -103,12 +103,12 @@ def lateOf (f : Fn) : List Nat :=
     | some a => a.made :: a.ids
     | none => []
 
-/-- Each definition reads a value of `late` only after `defined` or an earlier definition
+/-- Each definition reads a value of `late` only after `known` or an earlier definition
 names it. -/
-def ordered (late defined : List Nat) : List (Nat × Op) → Bool
+def ordered (late known : List Nat) : List (Nat × Op) → Bool
   | [] => true
   | (x, o) :: rest =>
-    o.inputs.all (fun y => !late.contains y || defined.contains y) && ordered late (x :: defined) rest
+    o.inputs.all (fun y => !late.contains y || known.contains y) && ordered late (x :: known) rest
 
 /-- `blk'` is the block written for `blk`, with new values at or above `limit`, and `blk`
 reads a value an arm defines after its call only after defining it. In an arm,
@@ -134,17 +134,18 @@ def blockOk (f : Fn) (first : Block) (limit field : Nat) (blk blk' : Block) : Bo
         | _ => true
 
 /-- `g` is what `constructInLoops` writes for `f` with the open field `field`: an entry
-that makes the holder, then each block of `f` in order as `blockOk` requires. -/
+that makes the holder with the shape of an arm's object, so that it has the open field,
+then each block of `f` in order as `blockOk` requires. -/
 def accepts (limit field : Nat) (f g : Fn) : Bool :=
-  bounded limit f && arities f && frameless f &&
+  decide (defined g).Nodup && bounded limit f && arities f && frameless f &&
     match f, g with
     | first :: _, entry :: rest =>
       !(f.any (·.id == entry.id)) && decide entry.params.Nodup &&
         entry.params.length == first.params.length && entry.params.all (limit ≤ ·) &&
         (match entry.defs, entry.term with
-          | [(o, .new _)], .jump b args =>
+          | [(o, .new k)], .jump b args =>
             limit ≤ o && b == first.id && args == entry.params ++ [o, o] &&
-              !entry.params.contains o
+              !entry.params.contains o && f.any fun blk => (arm f blk).any (·.shape == k)
           | _, _ => false) &&
         rest.length == f.length && (f.zip rest).all fun p => blockOk f first limit field p.1 p.2
     | _, _ => false
@@ -403,9 +404,9 @@ theorem shape_order (h : blockOk f first limit field blk blk' = true) :
   · simp [hl] at e
   · simpa using e
 
-theorem ordered_split (h : ordered late defined (l₁ ++ d :: l₂) = true) (hy : y ∈ d.2.inputs)
-    (hl : y ∈ late) : y ∈ defined ∨ y ∈ l₁.map (·.1) := by
-  induction l₁ generalizing defined with
+theorem ordered_split (h : ordered late known (l₁ ++ d :: l₂) = true) (hy : y ∈ d.2.inputs)
+    (hl : y ∈ late) : y ∈ known ∨ y ∈ l₁.map (·.1) := by
+  induction l₁ generalizing known with
   | nil =>
     obtain ⟨x, o⟩ := d
     simp only [List.nil_append, ordered, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true,
@@ -943,8 +944,8 @@ theorem simulate (h : Setting init step f rest g first entry limit field)
 
 /-- A function the checker accepts returns what the original returns, for every semantics
 in which operations do to objects what `Objects` says and read only their inputs. The heap
-it leaves is the original's with one more object, at any address the original leaves free:
-the holder, which nothing names. -/
+it leaves is the original's with one more object, the holder, at any address the original
+leaves free. -/
 theorem accepted_returns (objs : Objects init step) (loc : Local step)
     (h : accepts limit field f g = true) (ret : Returns f step args (t, h₀) r (t', h'))
     (room : h' a = none) :
@@ -961,11 +962,11 @@ theorem accepted_returns (objs : Objects init step) (loc : Local step)
   rw [accepts] at h
   simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_false, beq_iff_eq,
     decide_eq_true_eq, List.all_eq_true] at h
-  obtain ⟨⟨⟨bound, arity⟩, frames⟩, ⟨⟨⟨⟨⟨fresh, nodup⟩, elen⟩, eabove⟩, shape⟩, rlen⟩, ok⟩ := h
+  obtain ⟨⟨⟨⟨-, bound⟩, arity⟩, frames⟩, ⟨⟨⟨⟨⟨fresh, nodup⟩, elen⟩, eabove⟩, shape⟩, rlen⟩, ok⟩ := h
   split at shape
   next o k0 b jargs hdefs hterm =>
     simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, Bool.not_eq_true'] at shape
-    obtain ⟨⟨⟨oabove, rfl⟩, rfl⟩, onot⟩ := shape
+    obtain ⟨⟨⟨⟨oabove, rfl⟩, rfl⟩, onot⟩, -⟩ := shape
     replace onot : o ∉ entry.params := by simpa using onot
     have hs : Setting init step (first0 :: fs) rest (entry :: rest) first0 entry limit field :=
       ⟨objs, loc, rfl, rfl, rlen, ok, fun blk m e => fresh blk m e, bound, arity, frames⟩
