@@ -42,15 +42,17 @@ extension MirOptimization on MirFunction {
   /// Folds local projections, turns sums of returned self calls and objects
   /// made around them into loops, and bypasses empty arms of conditionals.
   MirFunction optimize() {
-    final projected = _constructInLoops(
-      _accumulate(_foldBooleanReturns(_foldLocalValues(this))),
+    final projected = constructInLoops(
+      accumulateSums(_foldBooleanReturns(_foldLocalValues(this))),
     );
     final forwards = {
       for (final block in projected.blocks)
         if (block.parameters.isEmpty && block.definitions.isEmpty)
           if (block.end case Jump(:final edge)) block.id: edge,
     };
-    if (forwards.isEmpty) return projected;
+    // A loop leaves a block that only returned the recursive arms' results
+    // without predecessors.
+    if (forwards.isEmpty) return withBlocks(_reachable(projected.blocks));
     Edge forward(Edge edge) => forwards[edge.block] ?? edge;
     final forwarded = <BlockId, BasicBlock<MirOp>>{};
     for (final block in projected.blocks) {

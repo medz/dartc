@@ -150,9 +150,12 @@ final class Allocation(final LirFunction function) {
   }
 
   void _pages() {
+    // An object file's linker adds the offset to the symbol's low bits
+    // without carrying, so the access stays within one page.
     bool fits(int offset, AccessWidth width) =>
         offset >= 0 &&
         offset % width.bytes == 0 &&
+        offset + width.bytes <= 4096 &&
         offset + 4088 <= 4095 * width.bytes;
     final unfit = <ValueId>{};
     for (final block in function.blocks) {

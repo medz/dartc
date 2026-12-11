@@ -25,6 +25,8 @@ dev_dependencies:
     path: pub/dartc_ir
   dartc_lowering:
     path: pub/dartc_lowering
+  dartc_optimize:
+    path: pub/dartc_optimize
   lints: ^6.1.0
   patchwork: 0.7.0
   test: ^1.33.0

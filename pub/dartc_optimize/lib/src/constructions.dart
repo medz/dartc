@@ -8,7 +8,7 @@ part of '../dartc_optimize.dart';
 /// first object, which the function returns. No object is reachable before
 /// the function returns, so the order they are made in cannot be observed,
 /// and the loop takes no stack.
-MirFunction _constructInLoops(MirFunction body) {
+MirFunction constructInLoops(MirFunction body) {
   final found = _constructedCalls(body);
   if (found == null) return body;
   final (:calls, :field, :object) = found;
@@ -82,7 +82,11 @@ MirFunction _constructInLoops(MirFunction body) {
 })?
 _constructedCalls(MirFunction body) {
   final signature = body.signature;
-  if (signature.carriesRecords || !signature.returnsReference) return null;
+  if (signature.carriesRecords ||
+      !signature.returnsReference ||
+      _makesFrameStorage(body)) {
+    return null;
+  }
   final self = body.declaration;
   final uses = <ValueId, int>{};
   for (final block in body.blocks) {
@@ -129,15 +133,7 @@ _constructedCalls(MirFunction body) {
       _ => null,
     };
     if (returned != made) return null;
-    int? into;
-    for (final (id, op) in rest.skip(1)) {
-      if (op case WriteField(:final receiver, :final value, field: final i)
-          when receiver == made) {
-        if (value == call) into = i;
-      } else if (op is! IntLiteral && op is! NullLiteral || uses[id] != null) {
-        return null;
-      }
-    }
+    final into = _openField(rest.skip(1), made, call, uses);
     if (into == null || (field != null && field != into)) return null;
     field = into;
     object ??= makeOp;
@@ -145,4 +141,29 @@ _constructedCalls(MirFunction body) {
   }
   if (calls.isEmpty || selfCalls != calls.length) return null;
   return (calls: calls, field: field!, object: object!);
+}
+
+/// The field of [made] that the last store of [call] writes, when what
+/// follows the object's making only writes its fields or makes unused
+/// literals and no later store overwrites that field.
+int? _openField(
+  Iterable<(ValueId, MirOp)> following,
+  ValueId made,
+  ValueId call,
+  Map<ValueId, int> uses,
+) {
+  int? into;
+  for (final (id, op) in following) {
+    if (op case WriteField(:final receiver, :final value, field: final i)
+        when receiver == made) {
+      if (value == call) {
+        into = i;
+      } else if (i == into) {
+        return null;
+      }
+    } else if (op is! IntLiteral && op is! NullLiteral || uses[id] != null) {
+      return null;
+    }
+  }
+  return into;
 }

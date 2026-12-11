@@ -432,7 +432,8 @@ frame and the stack base and holds no references.
 Marks stay set after a collection, so a marked object is old and the heap is
 generational without copying. A young collection marks from the roots and the
 remembered objects with an explicit stack, through a per-class table of
-reference slots, and never enters a marked object. It marks the lines of each
+reference slots. It enters a marked object only to scan the fields of one
+that is remembered. It marks the lines of each
 object it reaches, and the lines left unmarked are the holes. A store of a
 reference into an object calls the write barrier, which remembers a marked
 object once; lowering leaves the barrier out for a store into an object

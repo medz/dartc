@@ -139,8 +139,10 @@ final class FunctionEmitter(
   /// registers move sp as they are stored where the access reaches.
   late final _smallFrame = _extra > 0 && _extra <= 504;
   late final _folded = switch (_savedGroups.firstOrNull) {
-    (_, _, null) => _extra + 16 <= 256,
-    (_, _, _) => _extra + 16 <= 512,
+    // The restore's post-index adds what the signed field holds: below 256
+    // bytes for one register and 512 for a pair.
+    (_, _, null) => _extra + 16 < 256,
+    (_, _, _) => _extra + 16 < 512,
     null => false,
   };
 

@@ -127,7 +127,39 @@ final class _MachoObject(
   int get _sections => data.isEmpty ? 1 : 2;
   int get _commands => 72 + 80 * _sections + 24 + 24 + 80;
   int get _start => 32 + _commands;
-  int get _dataAt => (text.bytes.length + 7) & -8;
+  int get _dataAt => (text.bytes.length + _dataAlignment - 1) & -_dataAlignment;
+
+  /// How far each data symbol's page offsets reach: the linker adds an
+  /// offset to the symbol's low bits without carrying into the page, so a
+  /// symbol starts at a multiple of a power of two that holds its reach.
+  late final _alignments = () {
+    final words = ByteData.sublistView(text.bytes);
+    final reach = <String, int>{};
+    for (final site in text.addresses) {
+      if (!data.containsKey(site.symbol)) continue;
+      for (final low in site.lows) {
+        final instruction = words.getUint32(low, .little);
+        if (instruction & 0x3b000000 != 0x39000000) continue;
+        final size = instruction >>> 30;
+        final end = ((instruction >> 10 & 0xfff) + 1) << size;
+        if (end > (reach[site.symbol] ?? 0)) reach[site.symbol] = end;
+      }
+    }
+    return {
+      for (final name in data.keys)
+        name: () {
+          var alignment = 8;
+          while (alignment < (reach[name] ?? 0)) {
+            alignment *= 2;
+          }
+          return alignment;
+        }(),
+    };
+  }();
+  late final _dataAlignment = _alignments.values.fold(
+    8,
+    (a, b) => a > b ? a : b,
+  );
 
   List<MachoSymbol> _symbols() {
     MachoSymbol entry(
@@ -201,7 +233,7 @@ final class _MachoObject(
 
   Uint8List write() {
     for (final e in data.entries) {
-      _data.align(8);
+      _data.align(_alignments[e.key]!);
       _offsets[e.key] = _data.length;
       _data.bytes(e.value);
     }
@@ -250,14 +282,14 @@ final class _MachoObject(
         ..u64(_dataAt)
         ..u64(_data.length)
         ..u32(_start + _dataAt)
-        ..u32(3)
+        ..u32(_dataAlignment.bitLength - 1)
         ..zeros(24);
     }
     _tables(out, entries.length, tableAt, table.names.length);
     out.bytes(text.bytes);
     if (data.isNotEmpty) {
       out
-        ..align(8)
+        ..zeros(_start + _dataAt - out.length)
         ..bytes(_data.finish());
     }
     out

@@ -12,8 +12,11 @@ import 'package:dartc_aarch64/moves.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_lowering/dartc_lowering.dart';
+import 'package:dartc_optimize/dartc_optimize.dart';
 
 import 'setup.dart' as setup;
+
+part 'formal_loops.dart';
 
 Future<void> main() async {
   final lean = Directory('formal/lean').absolute.path;
@@ -34,6 +37,17 @@ Future<void> main() async {
   await _run(['$bin/lake', 'env', '$bin/lean', arithmetic.path], lean);
   stdout.writeln(
     'Lean accepts the instructions dartc writes for $_constants constants.',
+  );
+  final sums = File('$lean/.lake/Accumulators.lean')
+    ..writeAsStringSync(_accumulators());
+  await _run(['$bin/lake', 'env', '$bin/lean', sums.path], lean);
+  stdout.writeln('Lean accepts the loops dartc writes for $_summed functions.');
+  final made = File('$lean/.lake/Constructions.lean')
+    ..writeAsStringSync(_constructions());
+  await _run(['$bin/lake', 'env', '$bin/lean', made.path], lean);
+  stdout.writeln(
+    'Lean accepts the loops dartc writes for $_constructed functions that '
+    'construct.',
   );
 }
 

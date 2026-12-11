@@ -6,7 +6,7 @@ part of '../dartc_optimize.dart';
 /// block with the sum grown, and any other return adds the sum. Effects keep
 /// their order, and a wrapped sum is associative and commutative, so the
 /// result is the same; the loop only takes less stack.
-MirFunction _accumulate(MirFunction body) {
+MirFunction accumulateSums(MirFunction body) {
   final recursive = _recursiveSums(body);
   if (recursive == null) return body;
   var next = body.valueLimit;
@@ -58,12 +58,25 @@ MirFunction _accumulate(MirFunction body) {
   ]);
 }
 
+/// Whether the function makes storage in its frame. A loop runs every
+/// iteration in one frame, so storage an argument names would be made again
+/// while the next iteration still reads it.
+bool _makesFrameStorage(MirFunction body) => body.blocks.any(
+  (block) => block.definitions.any(
+    (d) => switch (d.$2) {
+      NewInstance(:final storage) => storage != .heap,
+      NewCells() || ConstructRecord() => true,
+      _ => false,
+    },
+  ),
+);
+
 /// The blocks that return the sum of a value and a call to the function
 /// itself, with that value and the call's arguments, or null unless every
 /// call to itself is one of them. A block returns a value directly or by
 /// passing it to a block that only returns its parameter.
 Map<BlockId, (ValueId, List<ValueId>)>? _recursiveSums(MirFunction body) {
-  if (body.signature.carriesRecords) return null;
+  if (body.signature.carriesRecords || _makesFrameStorage(body)) return null;
   final self = body.declaration;
   final returning = {
     for (final block in body.blocks)

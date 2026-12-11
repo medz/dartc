@@ -17,8 +17,9 @@ extension on _Lowering {
         final out = _youngThrough(block, young);
         for (final Edge(block: target, :arguments) in block.end.edges) {
           final parameters = blocks[target]!.parameters;
+          // A parameter holds what this edge passes, not what it held before.
           final brought = {
-            ...out,
+            ...out.difference(parameters.toSet()),
             for (final (i, argument) in arguments.indexed)
               if (out.contains(argument)) parameters[i],
           };
