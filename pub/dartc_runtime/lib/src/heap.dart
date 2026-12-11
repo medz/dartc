@@ -57,7 +57,10 @@ const _mapped = _work + _reserve;
 const _chunk = 1 << 16;
 
 /// Set in the header of an old object on the remembered list.
-const _rememberedBit = 1 << 62;
+
+/// The mark byte of an old object that is remembered. Headers hold only
+/// class tags, which dispatch reads.
+const _remembered = 2;
 
 /// An object's size in words and the fields that hold references.
 typedef HeapLayout = ({int words, List<int> references});
@@ -80,7 +83,7 @@ List<LirFunction> heapServices(
 }) => [
   _allocate(pages, everyAllocation: everyAllocation),
   if (remembers) _remember(),
-  _hole(),
+  _hole(everyAllocation: everyAllocation),
   collect(pages, anchor: anchor, everyAllocation: everyAllocation),
 ];
 
@@ -165,9 +168,11 @@ LirFunction _allocate(PageServices pages, {required bool everyAllocation}) {
 }
 
 /// Moves the cursor and limit to the first run of lines without marked
-/// objects that starts at or after its argument, a line boundary, or to the
-/// heap's end when there is none.
-LirFunction _hole() {
+/// objects that starts at or after its argument, or to the heap's end when
+/// there is none. Its argument is a line boundary, except that collecting
+/// before every allocation passes a limit inside a line, which this rounds
+/// up to the next.
+LirFunction _hole({required bool everyAllocation}) {
   final f = WordBuilder(_nextHole);
   final entry = f.block(1), scan = f.block(1), line = f.block();
   final run = f.block(1), open = f.block(), found = f.block(1);
@@ -175,7 +180,25 @@ LirFunction _hole() {
   final start = entry.add(LoadWord(heap, .word, _start));
   final end = entry.add(LoadWord(heap, .word, _end));
   final lines = entry.offset(start, _marks - 1);
-  entry.end = Jump(scan.edge([entry.parameters.single]));
+  final from = entry.parameters.single;
+  entry.end = Jump(
+    scan.edge([
+      if (everyAllocation)
+        entry.add(
+          AddI64(
+            start,
+            entry.add(
+              MulI64(
+                _line(entry, start, entry.offset(from, _lineBytes - 1)),
+                entry.number(_lineBytes),
+              ),
+            ),
+          ),
+        )
+      else
+        from,
+    ]),
+  );
 
   final at = scan.parameters.single;
   scan.end = Branch(
@@ -220,25 +243,20 @@ LirFunction _hole() {
 /// remembered list once after a reference is stored into it.
 LirFunction _remember() {
   final f = WordBuilder(rememberStore);
-  final start = f.block(2), old = f.block(), add = f.block();
-  final done = f.block();
+  final start = f.block(2), add = f.block(), done = f.block();
   final [object, _] = start.parameters;
   final heap = start.add(DataAddress(heapState, pageStart: true));
   final base = start.add(LoadWord(heap, .word, _start));
   final granule = start.add(
     UnsignedDivideI64(start.add(SubI64(object, base)), start.number(_granule)),
   );
-  final mark = start.add(
-    LoadWord(start.add(AddI64(start.offset(base, _marks), granule)), .byte),
-  );
-  start.end = Branch(mark, old.edge(), done.edge());
-  final header = old.add(LoadWord(object, .word));
-  old.end = Branch(
-    old.add(SignedLessI64(header, old.number(_rememberedBit))),
+  final address = start.add(AddI64(start.offset(base, _marks), granule));
+  start.end = Branch(
+    start.add(EqualI64(start.add(LoadWord(address, .byte)), start.number(1))),
     add.edge(),
     done.edge(),
   );
-  add.add(StoreWord(object, add.offset(header, _rememberedBit), .word));
+  add.add(StoreWord(address, add.number(_remembered), .byte));
   _push(add, heap, object);
   add.end = Jump(done.edge());
   done.end = Return(done.number(0));

@@ -3,7 +3,8 @@
 // constructor tear-offs, objects held only by a dynamic parameter or a
 // method tear-off, and a reference defined on one branch of a nested
 // conditional. Lists larger than the young generation are given back while
-// a list made before them stays reachable.
+// a list made before them stays reachable. An old object that a reference
+// is stored into still dispatches on its own class.
 
 abstract class Shape() {
   int area();
@@ -25,6 +26,22 @@ final class Rect(final int w, final int h) extends Shape {
 }
 
 final class Point(final int x, final int y);
+
+abstract class Holder() {
+  int kind();
+}
+
+final class First() extends Holder {
+  Node? held;
+  @override
+  int kind() => 1;
+}
+
+final class Second() extends Holder {
+  Node? held;
+  @override
+  int kind() => 2;
+}
 
 final class Node(final int value) {
   Node? next;
@@ -67,6 +84,15 @@ int nested(int a, int b) {
 
 int tearOff(Shape s) => torn(s.area, 3);
 
+// Building the list can collect, which makes the holder old before the store.
+int kinds(int n) {
+  final first = First(), second = Second();
+  first.held = build(n);
+  second.held = build(n);
+  final Holder a = n < 0 ? second : first, b = n < 0 ? first : second;
+  return a.kind() * 10 + b.kind() + sum(first.held) + sum(second.held);
+}
+
 int more(int n) =>
     made(n).y +
     same(build(2)) +
@@ -93,5 +119,5 @@ int given(Node? kept, int times) =>
     times == 0 ? sum(kept) : sum(build(4000)) + given(kept, times - 1);
 
 void main() {
-  print(repeat(300) + given(build(2000), 6));
+  print(repeat(300) + given(build(2000), 6) + kinds(3));
 }

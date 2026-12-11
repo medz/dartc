@@ -49,7 +49,8 @@ final class _Collector(
     mapped.add(StoreWord(heap, block, .word, _start));
     final last = mapped.offset(block, _chunk);
     mapped.add(StoreWord(heap, block, .word, _cursor));
-    mapped.add(StoreWord(heap, last, .word, _limit));
+    // Collecting before every allocation keeps the limit at the cursor.
+    mapped.add(StoreWord(heap, everyAllocation ? block : last, .word, _limit));
     mapped.add(StoreWord(heap, last, .word, _end));
     mapped.add(StoreWord(heap, mapped.offset(block, _work), .word, _workTop));
     mapped.add(StoreWord(heap, mapped.number(_chunk), .word, _budget));
@@ -84,6 +85,8 @@ final class _Collector(
       walk,
     );
     full.add(StoreWord(heap, full.number(0), .word, _old));
+    // Marking everything from the roots needs no remembered objects.
+    full.add(StoreWord(heap, bottom, .word, _workTop));
 
     walk.end = Jump(_walk(_drain(drained)).edge());
 
@@ -145,6 +148,10 @@ final class _Collector(
     final finish = sized;
     finish.add(StoreWord(heap, finish.add(AddI64(start, bytes)), .word, _end));
     finish.add(CallDirect(_nextHole, [start]));
+    if (everyAllocation) {
+      final cursor = finish.add(LoadWord(heap, .word, _cursor));
+      finish.add(StoreWord(heap, cursor, .word, _limit));
+    }
     for (final word in [0, 8]) {
       final left = finish.add(LoadWord(heap, .word, _cursor + word));
       finish.add(StoreWord(heap, left, .word, _fresh + word));
@@ -276,14 +283,14 @@ final class _Collector(
     pop.add(StoreWord(heap, popped, .word, _workTop));
     final object = pop.add(LoadWord(popped, .word));
     final header = pop.add(LoadWord(object, .word));
+    final mark = _markOf(pop, object);
     pop.end = Branch(
-      pop.add(SignedLessI64(header, pop.number(_rememberedBit))),
+      pop.add(EqualI64(pop.add(LoadWord(mark, .byte)), pop.number(1))),
       plain.edge(),
       remembered.edge(),
     );
-    final cleared = remembered.offset(header, -_rememberedBit);
-    remembered.add(StoreWord(object, cleared, .word));
-    remembered.end = Jump(fields.edge([cleared]));
+    remembered.add(StoreWord(mark, remembered.number(1), .byte));
+    remembered.end = Jump(fields.edge([header]));
 
     final layout = plain.add(AddI64(layouts, _word32(plain, layouts, header)));
     final bytes = plain.add(
@@ -299,14 +306,14 @@ final class _Collector(
     );
     final first = _lineMark(plain, object);
     plain.end = Jump(marking.edge([last]));
-    final mark = marking.parameters.single;
+    final lineMark = marking.parameters.single;
     marking.end = Branch(
-      marking.add(SignedLessI64(first, mark)),
+      marking.add(SignedLessI64(first, lineMark)),
       fields.edge([header]),
       line.edge(),
     );
-    line.add(StoreWord(mark, line.number(1), .byte));
-    line.end = Jump(marking.edge([line.offset(mark, 1)]));
+    line.add(StoreWord(lineMark, line.number(1), .byte));
+    line.end = Jump(marking.edge([line.offset(lineMark, 1)]));
 
     final tag = fields.parameters.single;
     final described = fields.add(
@@ -328,6 +335,20 @@ final class _Collector(
     return drain;
   }
 
+  /// The mark byte of [object]: zero when it is unmarked, and
+  /// [_remembered] when it is old and remembered.
+  ValueId _markOf(WordBlock block, ValueId object) => block.add(
+    AddI64(
+      marks,
+      block.add(
+        UnsignedDivideI64(
+          block.add(SubI64(object, start)),
+          block.number(_granule),
+        ),
+      ),
+    ),
+  );
+
   /// Marks an unmarked object in the heap the first time and pushes it on
   /// the work stack.
   void _visit(WordBlock at, ValueId address, Edge next) {
@@ -343,13 +364,7 @@ final class _Collector(
       check.edge(),
       next,
     );
-    final granule = check.add(
-      UnsignedDivideI64(
-        check.add(SubI64(reference, start)),
-        check.number(_granule),
-      ),
-    );
-    final mark = check.add(AddI64(marks, granule));
+    final mark = _markOf(check, reference);
     check.end = Branch(check.add(LoadWord(mark, .byte)), next, push.edge());
     push.add(StoreWord(mark, push.number(1), .byte));
     _push(push, heap, reference);

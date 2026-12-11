@@ -107,18 +107,21 @@ final class _Objects(final Iterable<CompilationUnit> units) {
     name,
   ), () => _symbols.length);
 
-  /// What a reference of [type] can denote, if it is a closed user class.
+  /// What a reference of [type] can denote, if it is a closed user class
+  /// that some concrete class implements.
   _Instances? declared(DartType type) {
     if (type is! InterfaceType || type.typeArguments.isNotEmpty) return null;
     final bound = type.element;
     if (!classes.containsKey(bound)) return null;
-    return _Instances([
+    final concrete = [
       for (final c in classes.values)
         if (!c.element.isAbstract &&
             (c.element == bound ||
                 c.element.allSupertypes.any((s) => s.element == bound)))
           c,
-    ], nullable: type.nullabilitySuffix != .none);
+    ];
+    if (concrete.isEmpty) return null;
+    return _Instances(concrete, nullable: type.nullabilitySuffix != .none);
   }
 
   _Class of(InterfaceElement element) =>
