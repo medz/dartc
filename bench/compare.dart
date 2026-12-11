@@ -1,0 +1,322 @@
+/// Compares two commits as the codegen performance skill asks: what
+/// `tool/build.dart` tells for each, and the bytes, time and peak memory of
+/// every program in `bench/programs`, timed alternately against the earlier
+/// commit run against itself as a control. With `--conformance` it also runs
+/// co19 for both and lists every test whose result changed.
+///
+/// Usage: `dart run bench/compare.dart before [after] [--runs=11]
+/// [--conformance] [-- dartc options]`. The commits default to HEAD for
+/// after; changes not committed are not measured. Each commit keeps its
+/// worktree and build in `.dart_tool/compare` for the next comparison.
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'format.dart';
+import 'programs.dart';
+
+const _usage =
+    'Usage: dart run bench/compare.dart <before> [after] [--runs=<n>] '
+    '[--conformance] [-- <dartc options>]';
+
+typedef _Side = ({String name, String commit, String root, String dartc});
+
+Future<void> main(List<String> arguments) async {
+  final split = arguments.indexOf('--');
+  final own = split < 0 ? arguments : arguments.sublist(0, split);
+  final options = split < 0 ? <String>[] : arguments.sublist(split + 1);
+  final commits = [
+    for (final a in own)
+      if (!a.startsWith('--')) a,
+  ];
+  final runs = [
+    for (final a in own)
+      if (a.startsWith('--runs=')) int.parse(a.substring('--runs='.length)),
+  ];
+  final conformance = own.contains('--conformance');
+  if (commits.isEmpty ||
+      commits.length > 2 ||
+      runs.length > 1 ||
+      commits.length + runs.length + (conformance ? 1 : 0) != own.length) {
+    stderr.writeln(_usage);
+    exit(64);
+  }
+  final before = await _side('before', commits.first);
+  final after = await _side('after', commits.length == 2 ? commits[1] : 'HEAD');
+  final scratch = Directory('${_repository()}/bench/.dart_tool')
+      .createTempSync('compare-');
+  try {
+    _programs(before, after, options, runs.firstOrNull ?? 11, scratch);
+  } finally {
+    scratch.deleteSync(recursive: true);
+  }
+  if (conformance) await _conformance(before, after);
+  final block = const JsonEncoder.withIndent('  ').convert({
+    'before': before.commit,
+    'after': after.commit,
+    'target': _target(),
+    'options': options,
+  });
+  print('\n```dartc-benchmark\n$block\n```');
+}
+
+String _repository() =>
+    File.fromUri(Platform.script).parent.parent.absolute.path;
+
+/// A checkout of [revision] in its own worktree, with dartc built by itself.
+Future<_Side> _side(String name, String revision) async {
+  final repository = _repository();
+  final commit =
+      (_run('git', ['rev-parse', '$revision^{commit}'], repository).stdout
+              as String)
+          .trim();
+  final root = '$repository/.dart_tool/compare/$commit';
+  if (!Directory(root).existsSync()) {
+    _run('git', ['worktree', 'add', '--detach', root, commit], repository);
+  }
+  final dartc = '$root/build/dartc';
+  if (!File(dartc).existsSync()) {
+    _run('dart', ['pub', 'get'], root);
+    _run('dart', ['run', 'patchwork', 'apply', 'analyzer'], root);
+    final watch = Stopwatch()..start();
+    final built = _run('dart', ['run', 'tool/build.dart'], root);
+    stdout.write('$name ${commit.substring(0, 12)}: ${built.stdout}');
+    stdout.writeln('  built in ${formatTime(watch.elapsedMicroseconds)}');
+  }
+  print(
+    '$name ${commit.substring(0, 12)}: build/dartc has '
+    '${File(dartc).lengthSync()} bytes',
+  );
+  return (name: name, commit: commit, root: root, dartc: dartc);
+}
+
+/// Builds and times every program in this checkout's `bench/programs`.
+void _programs(
+  _Side before,
+  _Side after,
+  List<String> options,
+  int runs,
+  Directory scratch,
+) {
+  print('\n| Program | File | Text | Time | Spread | Peak RSS | Gain |');
+  print('| --- | ---: | ---: | ---: | ---: | ---: | --- |');
+  for (final program in benchPrograms(
+    Uri.directory('${_repository()}/bench/programs'),
+  )) {
+    final source = File.fromUri(program.uri).path;
+    final expected =
+        _run('dart', ['run', source, ...program.arguments], scratch.path).stdout
+            as String;
+    final built = <String, String?>{};
+    for (final side in [before, after]) {
+      final out = '${scratch.path}/${program.name}-${side.name}';
+      final result = Process.runSync(side.dartc, [
+        ...options,
+        source,
+        '-o',
+        out,
+      ]);
+      built[side.name] = result.exitCode == 0 ? out : null;
+      if (result.exitCode != 0) {
+        print(
+          '| ${program.name} | ${side.name}: '
+          '${_first(result).replaceFirst('$source:', '')} | | | | | |',
+        );
+      }
+    }
+    final a = built['before'], b = built['after'];
+    if (a == null || b == null) continue;
+    if (_same(a, b)) {
+      print(
+        '| ${program.name} | ${File(a).lengthSync()} | ${_text(a)} | '
+        '| | | same bytes |',
+      );
+      continue;
+    }
+    final control = '${scratch.path}/${program.name}-control';
+    File(a).copySync(control);
+    final samples = _time([a, b, control], program.arguments, expected, runs);
+    _report(program.name, a, b, samples);
+  }
+}
+
+/// Runs each executable once, then [runs] times, rotating which goes first,
+/// and checks that each prints [expected].
+List<({List<int> micros, int rss})> _time(
+  List<String> executables,
+  List<String> arguments,
+  String expected,
+  int runs,
+) {
+  final micros = [for (final _ in executables) <int>[]];
+  final rss = [for (final _ in executables) 0];
+  // The first launch of a new executable also pays for checking its
+  // signature, so it is not timed.
+  for (final executable in executables) {
+    _run(executable, arguments, null);
+  }
+  for (var round = 0; round < runs; round++) {
+    for (var k = 0; k < executables.length; k++) {
+      final i = (round + k) % executables.length;
+      final watch = Stopwatch()..start();
+      final result = _run('/usr/bin/time', [
+        Platform.isMacOS ? '-l' : '-v',
+        executables[i],
+        ...arguments,
+      ], null);
+      micros[i].add(watch.elapsedMicroseconds);
+      if (result.stdout != expected) {
+        throw StateError('${executables[i]} printed something else.');
+      }
+      final peak = _peak(result.stderr as String);
+      if (peak > rss[i]) rss[i] = peak;
+    }
+  }
+  return [
+    for (var i = 0; i < executables.length; i++)
+      (micros: micros[i]..sort(), rss: rss[i]),
+  ];
+}
+
+/// Peak resident bytes from `/usr/bin/time`: bytes on macOS, KiB on Linux.
+int _peak(String report) => Platform.isMacOS
+    ? int.parse(
+        RegExp(r'(\d+)\s+maximum resident set size').firstMatch(report)![1]!,
+      )
+    : int.parse(
+            RegExp(r'Maximum resident set size \(kbytes\): (\d+)')
+                .firstMatch(report)![1]!,
+          ) *
+          1024;
+
+/// One row each for before and after. A gain counts only when it exceeds the
+/// control's apparent gain by twice the spread, as the skill asks.
+void _report(
+  String name,
+  String before,
+  String after,
+  List<({List<int> micros, int rss})> samples,
+) {
+  double median(List<int> s) => (s[(s.length - 1) ~/ 2] + s[s.length ~/ 2]) / 2;
+  int spread(List<int> s) =>
+      s.length < 4 ? s.last - s.first : s[s.length - 2] - s[1];
+  final [b, a, c] = samples;
+  final base = median(b.micros);
+  final gain = (base - median(a.micros)) / base;
+  final noise =
+      ((base - median(c.micros)) / base).abs() + 2 * spread(b.micros) / base;
+  final verdict = gain > noise
+      ? 'faster ${(gain * 100).toStringAsFixed(1)}%'
+      : gain < -noise
+      ? 'slower ${(-gain * 100).toStringAsFixed(1)}%'
+      : 'inconclusive';
+  for (final (side, file, s) in [('before', before, b), ('after', after, a)]) {
+    print(
+      '| $name $side | ${File(file).lengthSync()} | ${_text(file)} | '
+      '${formatTime(median(s.micros))} | ${formatTime(spread(s.micros))} | '
+      '${formatBytes(s.rss)} | ${side == 'after' ? verdict : ''} |',
+    );
+  }
+}
+
+/// Whether two executables have the same bytes, which need no timing.
+bool _same(String a, String b) {
+  final x = File(a).readAsBytesSync(), y = File(b).readAsBytesSync();
+  if (x.length != y.length) return false;
+  for (var i = 0; i < x.length; i++) {
+    if (x[i] != y[i]) return false;
+  }
+  return true;
+}
+
+/// The bytes of the executable's code section.
+int _text(String file) {
+  final report =
+      _run('size', [if (Platform.isMacOS) '-m' else '-A', file], null).stdout
+          as String;
+  final match = RegExp(
+    Platform.isMacOS ? r'Section __text: (\d+)' : r'^\.text\s+(\d+)',
+    multiLine: true,
+  ).firstMatch(report)!;
+  return int.parse(match[1]!);
+}
+
+/// Runs co19 for both sides, each in as many shards as half the processors,
+/// and lists the tests whose result differs.
+Future<void> _conformance(_Side before, _Side after) async {
+  final shards = (Platform.numberOfProcessors ~/ 2).clamp(1, 64);
+  Future<Map<String, String>> results(_Side side) async {
+    final runs = await Future.wait([
+      for (var i = 0; i < shards; i++)
+        Process.run('dart', [
+          'test',
+          '-P',
+          'conformance',
+          '--total-shards',
+          '$shards',
+          '--shard-index',
+          '$i',
+          '-r',
+          'json',
+        ], workingDirectory: side.root),
+    ]);
+    return {for (final run in runs) ..._outcomes(run.stdout as String)};
+  }
+
+  final [b, a] = await Future.wait([results(before), results(after)]);
+  String count(Map<String, String> r) => [
+    for (final k in ['success', 'failure', 'error', 'skip'])
+      '${r.values.where((v) => v == k).length} $k',
+  ].join(', ');
+  print('\nco19 before: ${count(b)}\nco19 after: ${count(a)}');
+  for (final name in {...b.keys, ...a.keys}.toList()..sort()) {
+    if (b[name] != a[name]) print('${b[name]} -> ${a[name]}: $name');
+  }
+}
+
+/// The result of each test in a JSON reporter's output.
+Map<String, String> _outcomes(String json) {
+  final names = <int, String>{}, outcomes = <String, String>{};
+  for (final line in LineSplitter.split(json)) {
+    if (!line.startsWith('{')) continue;
+    final event = jsonDecode(line) as Map<String, Object?>;
+    switch (event['type']) {
+      case 'testStart':
+        final test = event['test'] as Map<String, Object?>;
+        names[test['id'] as int] = test['name'] as String;
+      case 'testDone' when event['hidden'] != true:
+        final name = names[event['testID'] as int]!;
+        outcomes[name] = event['skipped'] == true
+            ? 'skip'
+            : event['result'] as String;
+    }
+  }
+  return outcomes;
+}
+
+String _target() {
+  final machine = (_run('uname', ['-m'], null).stdout as String).trim();
+  final arch = machine == 'x86_64' ? 'x64' : 'arm64';
+  return '${Platform.isMacOS ? 'macos' : 'linux'}-$arch';
+}
+
+String _first(ProcessResult result) =>
+    '${result.stderr}${result.stdout}'.trim().split('\n').first;
+
+ProcessResult _run(String command, List<String> arguments, String? directory) {
+  final result = Process.runSync(
+    command,
+    arguments,
+    workingDirectory: directory,
+  );
+  if (result.exitCode != 0) {
+    throw ProcessException(
+      command,
+      arguments,
+      '${result.stderr}',
+      result.exitCode,
+    );
+  }
+  return result;
+}

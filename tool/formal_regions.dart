@@ -194,8 +194,6 @@ Transfer _regionEnd(
 /// [body] as a Lean function of the region model, calling functions by
 /// their numbers in [number].
 String _regionFn(MirFunction body, Map<Declaration, int> number) {
-  String values(Iterable<ValueId> vs) =>
-      '[${vs.map((v) => v.index).join(', ')}]';
   String op(MirOp op) => switch (op) {
     NewInstance() => '.new',
     WriteField(:final receiver, :final field, :final value, :final reference) =>
@@ -209,24 +207,15 @@ String _regionFn(MirFunction body, Map<Declaration, int> number) {
     IntMultiply() ||
     IntLess() ||
     WordEquals() ||
-    IsNull() => '(.scalar ${values(mirInputs(op))})',
+    IsNull() => '(.scalar ${_values(mirInputs(op))})',
     StaticCall(:final target, :final arguments, :final signature)
         when number.containsKey(target) =>
-      '(.call ${number[target]} ${values(arguments)} '
+      '(.call ${number[target]} ${_values(arguments)} '
           '${signature.returnsReference})',
     StaticCall() ||
     Invoke() ||
-    WriteBinding() => '(.escape ${values(mirInputs(op))})',
-    _ => '(.other ${values(mirInputs(op))})',
+    WriteBinding() => '(.escape ${_values(mirInputs(op))})',
+    _ => '(.other ${_values(mirInputs(op))})',
   };
-  String edge(Edge e) => '${e.block.index} ${values(e.arguments)}';
-  String end(Transfer t) => switch (t) {
-    Return(:final value) => '(.ret ${value.index})',
-    Jump(edge: final e) => '(.jump ${edge(e)})',
-    Branch(:final condition, :final yes, :final no) =>
-      '(.branch ${condition.index} ${edge(yes)} ${edge(no)})',
-  };
-  return '[${[
-    for (final b in body.blocks) '⟨${b.id.index}, ${values(b.parameters)}, [${[for (final (v, o) in b.definitions) '(${v.index}, ${op(o)})'].join(', ')}], ${end(b.end)}⟩',
-  ].join(', ')}]';
+  return _leanBlocks(body, op);
 }

@@ -270,18 +270,16 @@ final _kinds = <String, int>{};
 /// a link written without its barrier is refused, and an operation that the
 /// models do not name is `other`, numbered by its kind.
 String _mir(MirFunction body) {
-  String values(Iterable<ValueId> vs) =>
-      '[${vs.map((v) => v.index).join(', ')}]';
   String op(MirOp op) => switch (op) {
     IntLiteral(:final value) => '(.lit ${BigInt.from(value).toUnsigned(64)})',
     NullLiteral() => '(.lit 0)',
     IntAdd(:final left, :final right) => '(.add ${left.index} ${right.index})',
     StaticCall(:final target, :final arguments)
         when target == body.declaration =>
-      '(.call ${values(arguments)})',
+      '(.call ${_values(arguments)})',
     NewInstance(storage: != .heap) ||
     NewCells() ||
-    ConstructRecord() => '(.frame ${values(mirInputs(op))})',
+    ConstructRecord() => '(.frame ${_values(mirInputs(op))})',
     NewInstance(:final classTag, :final fields, :final storage) =>
       '(.new ${_kinds.putIfAbsent('new $classTag $fields $storage', () => _kinds.length)})',
     WriteField(:final receiver, :final field, :final value, reference: true) =>
@@ -289,16 +287,7 @@ String _mir(MirFunction body) {
     ReadField(:final receiver, :final field) =>
       '(.read ${receiver.index} $field)',
     _ =>
-      '(.other ${_kinds.putIfAbsent(op is StaticCall ? 'call ${op.target}' : '${op.runtimeType}', () => _kinds.length)} ${values(mirInputs(op))})',
+      '(.other ${_kinds.putIfAbsent(op is StaticCall ? 'call ${op.target}' : '${op.runtimeType}', () => _kinds.length)} ${_values(mirInputs(op))})',
   };
-  String edge(Edge e) => '${e.block.index} ${values(e.arguments)}';
-  String end(Transfer t) => switch (t) {
-    Return(:final value) => '(.ret ${value.index})',
-    Jump(edge: final e) => '(.jump ${edge(e)})',
-    Branch(:final condition, :final yes, :final no) =>
-      '(.branch ${condition.index} ${edge(yes)} ${edge(no)})',
-  };
-  return '[${[
-    for (final b in body.blocks) '⟨${b.id.index}, ${values(b.parameters)}, [${[for (final (v, o) in b.definitions) '(${v.index}, ${op(o)})'].join(', ')}], ${end(b.end)}⟩',
-  ].join(', ')}]';
+  return _leanBlocks(body, op);
 }

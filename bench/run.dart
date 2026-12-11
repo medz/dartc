@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'format.dart';
+import 'programs.dart';
 
 typedef _Program = ({String name, File entry, List<String> args});
 
@@ -51,11 +52,6 @@ List<_Program> _programs(Uri bench, Directory scratch) {
   File cli(Uri source) =>
       File.fromUri(source)
           .copySync(scratch.uri.resolve(source.pathSegments.last).toFilePath());
-  _Program small(String name, [List<String> args = const []]) => (
-    name: name,
-    entry: File.fromUri(bench.resolve('programs/$name.dart')),
-    args: args,
-  );
   return [
     (
       name: 'dart_style',
@@ -76,10 +72,8 @@ List<_Program> _programs(Uri bench, Directory scratch) {
         style.resolve('CHANGELOG.md').toFilePath(),
       ],
     ),
-    small('sieve'),
-    small('trees'),
-    small('sum', ['37']),
-    small('record_sum', ['37']),
+    for (final entry in benchPrograms(bench.resolve('programs/')))
+      (name: entry.name, entry: File.fromUri(entry.uri), args: entry.arguments),
   ];
 }
 

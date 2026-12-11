@@ -411,7 +411,7 @@ end, to what the last collection marked plus what it may allocate before the
 next.
 
 Objects that are garbage once a stretch of calls ends are given back there,
-by moving the cursor and limit back. The driver finds the functions that
+by moving the cursor and limit back. Lowering finds the functions that
 retain nothing they allocate: they store references only into objects they
 or their caller allocated, write no library variable, and call only such
 functions. Lowering records the cursor, the limit and the count of
@@ -444,6 +444,12 @@ collection may leave free doubles while what survives it exceeds an eighth of
 it, so marking costs at most an eighth of allocating.
 `CompileOptions.collectsAlways` collects before every allocation instead. A
 guarded call's stack bound includes the frames of every heap service.
+
+A copying young generation over mark-sweep blocks was built and dropped: it
+doubled the runtime's code and its memory. Sticky marks keep collections
+generational without moving anything, and the line table took the heap
+runtime from 2700 to 1536 bytes of text at equal speed. Stack maps replace
+scanning the stack conservatively, which keeps whatever a stale word names.
 
 For the `markdown` executable, start at `main` and include the required startup
 code. The front end resolves the application and its library dependencies.

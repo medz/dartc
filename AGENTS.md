@@ -10,6 +10,7 @@ dart test -P conformance                      # co19 through pub/, about two CPU
 cd fuzz && dart run dartc_fuzz --seconds 600  # compares generated programs with the official dart
 dart run tool/formal.dart                     # Lean proofs, checked against the code, with the Lean tool/setup.dart pins
 dart run tool/build.dart                      # dartc built by dartc, build/dartc; --release for every target
+dart run bench/compare.dart <before> [after]  # bytes, time and co19 of two commits, with the dartc-benchmark block
 ```
 
 The standard libraries are `src/sdk/std`, the official sources, patched by `src/sdk/native`.

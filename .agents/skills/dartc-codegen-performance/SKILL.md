@@ -16,6 +16,8 @@ At the parent commit, build the issue's program, `bench/programs` and the applic
 
 Record what `tool/build.dart` reports: how long dartc takes to build itself, and how many bytes it writes. If a program is refused, record the diagnostic instead.
 
+`dart run bench/compare.dart <parent> <candidate> -- --require-ssa` does this for both commits from their own worktrees and builds, and step 7's timing. It runs `bench/programs` but not the applications. Measure only with a compiler built from the commit: `dart run pub/dartc/bin/dartc.dart` loads the prebuilt `libdartc` in `pub/dartc/native`, which may be older.
+
 ### References
 
 Every pull request that changes what `pub/` emits is held to the same bar: the code it adds is as small as hand-written AArch64 or the same program in C, and about as fast as the C program or faster. That holds for the runtime services it links as well as for the program's own functions.
@@ -85,4 +87,16 @@ Speed work may not grow program bytes. A pull request is not finished while dart
 - the cases that got slower;
 - the references' bytes and time beside dartc's.
 
-Also report what `tool/build.dart` tells before and after, keeping compiler cost apart from program cost. A pull request that claims speed or size carries the `dartc-benchmark` block AGENTS.md describes.
+Also report what `tool/build.dart` tells before and after, keeping compiler cost apart from program cost. A pull request that claims speed or size carries the `dartc-benchmark` block AGENTS.md describes, which `bench/compare.dart` prints. With `--conformance` it also runs co19 for both commits and lists every test whose result changed.
+
+## Before pushing
+
+Review has found these in generated programs; check them first.
+
+- An algorithm without a proof bound through `tool/formal.dart`. Use the formal binding skill.
+- A stress option that misses a case: `collectsAlways` must collect before the first allocation too, and after any state a region or a collection restores.
+- An immediate at the edge of its field: a signed offset that equals the field's bound, a frame offset folded past it.
+- A relocation that loses a carry: a page offset that one ADRP shares between accesses must stay within its page.
+- A rewrite that one frame runs for every iteration while storage in that frame is still read.
+- A store that a later store overwrites, and a block left without predecessors after a rewrite.
+- A claim about bytes or time measured with a compiler that was not built from the commit.
