@@ -97,21 +97,32 @@ class _Tasks implements EventSource {
 
   final List<_Task> _waiting = [];
 
+  /// The prefix eligible this turn. New or requeued work goes after it.
+  int _remaining = 0;
+
   void add(_Task task) => _waiting.add(task);
 
-  void remove(_Task task) => _waiting.remove(task);
+  void remove(_Task task) {
+    final index = _waiting.indexOf(task);
+    if (index < 0) return;
+    _waiting.removeAt(index);
+    if (index < _remaining) _remaining--;
+  }
 
   /// How many keep the program going besides what waits.
   int keepers = 0;
 
   bool get keepsAlive => keepers > 0 || _waiting.any((task) => task.keepsAlive);
 
-  int get happened => _waiting.length;
+  // A task or its microtasks can queue new I/O. Finish only this turn's
+  // ready work before the other sources and timers get a turn.
+  int get happened => _remaining = _waiting.length;
 
   bool runOne() {
-    if (_waiting.isEmpty) return false;
-    final first = _waiting.first.file < 0 ? 0 : _lookAt(0);
+    if (_remaining == 0) return false;
+    final first = _waiting.first.file < 0 ? 0 : _lookAt(0, _remaining);
     if (first < 0) return false;
+    _remaining--;
     final task = _waiting.removeAt(first);
     if (task.advance()) return true;
     _waiting.add(task);
@@ -134,23 +145,26 @@ class _Tasks implements EventSource {
       task.end();
     }
     _waiting.clear();
+    _remaining = 0;
   }
 
   /// The first task that can run, or -1 if no descriptor is ready.
-  int _lookAt(int microseconds) {
-    final size = _waiting.length * _pollEntryBytes;
+  int _lookAt(int microseconds, [int? limit]) {
+    final length = limit ?? _waiting.length;
+    final size = length * _pollEntryBytes;
     final files = size <= _bufferBytes ? _buffer : _allocateBytes(size);
     try {
       var count = 0;
-      for (final task in _waiting) {
+      for (var index = 0; index < length; index++) {
+        final task = _waiting[index];
         final file = task.file;
         if (file < 0) continue;
         _pollFile(files, count++, file, isWriting: task.isWriting);
       }
       final ready = _pollFiles(files, count, microseconds);
       var entry = 0;
-      for (final (index, task) in _waiting.indexed) {
-        if (task.file < 0 || ready > 0 && _pollReady(files, entry))
+      for (var index = 0; index < length; index++) {
+        if (_waiting[index].file < 0 || ready > 0 && _pollReady(files, entry))
           return index;
         entry++;
       }
