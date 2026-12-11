@@ -112,6 +112,9 @@ final class _CapturePlan(
   final Map<LocalFunctionElement, FunctionExpression> literals,
 ) extends _ReachableVisitor {
   final slots = <VariableElement, int>{};
+
+  /// The first use of each captured variable in a closure.
+  final uses = <VariableElement, AstNode>{};
   final returns = <Expression?>[];
   final _aliases = <Element, Expression>{};
 
@@ -120,7 +123,7 @@ final class _CapturePlan(
     final child = node.declaredFragment?.element;
     if (child is! LocalFunctionElement) return;
     literals[child] = node;
-    node.body.accept(_FreeVariables(owner, slots));
+    node.body.accept(_FreeVariables(owner, slots, uses));
   }
 
   @override
@@ -179,21 +182,23 @@ final class _CapturePlan(
 final class _FreeVariables(
   final ExecutableElement owner,
   final Map<VariableElement, int> slots,
+  final Map<VariableElement, AstNode> uses,
 ) extends _ReachableVisitor {
-  void _use(Element? e) {
+  void _use(Element? e, AstNode node) {
     if (e is VariableElement &&
         e is LocalElement &&
         e.enclosingElement == owner) {
       slots.putIfAbsent(e, () => slots.length);
+      uses.putIfAbsent(e, () => node);
     }
   }
 
   @override
-  void visitSimpleIdentifier(SimpleIdentifier node) => _use(node.element);
+  void visitSimpleIdentifier(SimpleIdentifier node) => _use(node.element, node);
 
   @override
   void visitAssignmentExpression(AssignmentExpression node) {
-    _use(node.writeElement);
+    _use(node.writeElement, node.leftHandSide);
     super.visitAssignmentExpression(node);
   }
 }
@@ -230,7 +235,10 @@ extension on _Builder {
 
   void _bindContext(_CapturePlan plan, ValueId area) {
     for (final e in plan.slots.entries) {
-      if (!_int(e.key.type) || e.key.isLate) throw const _OutsideSlice();
+      if (!_int(e.key.type) || e.key.isLate) {
+        at = plan.uses[e.key];
+        throw const _OutsideSlice();
+      }
       _cells[e.key] = (area, e.value);
       _kinds[e.key] = _Value.integer;
     }

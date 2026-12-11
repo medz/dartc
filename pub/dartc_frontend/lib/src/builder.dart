@@ -20,8 +20,13 @@ final class _Builder(
   int _inherited = 0;
   final _handlers = <_ExceptionKind, _Handler>{};
 
+  /// The innermost node being built, where a refusal stops.
+  AstNode? at;
+
   bool get _void =>
-      element is ConstructorElement || element.returnType is VoidType;
+      element is ConstructorElement ||
+      element.returnType is VoidType ||
+      sources.discardsResult(element);
   final _locals = <Element, ValueId>{};
   final _kinds = <Element, _Kind>{};
   late final _Instances _receiverKind;
@@ -57,10 +62,12 @@ final class _Builder(
         }
       case BlockFunctionBody(:final block):
         if (!_statement(block)) {
+          at = body;
           if (!_void) throw const _OutsideSlice();
           _finishVoid();
         }
       default:
+        at = body;
         throw const _OutsideSlice();
     }
     return _finish(declaration);
@@ -117,11 +124,25 @@ final class _Builder(
   void _finishVoid() => _current.end = Return(_define(NullLiteral()));
 
   /// Whether every path through [statement] returned.
-  bool _statement(Statement statement) {
+  bool _statement(Statement statement) => _building(statement, () {
     try {
       return _statementBody(statement);
     } on _Abrupt {
       return true;
+    }
+  });
+
+  /// What [build] gives for [node], which a refusal inside it names.
+  T _building<T>(AstNode node, T Function() build) {
+    final outer = at;
+    at = node;
+    try {
+      final result = build();
+      at = outer;
+      return result;
+    } on _Abrupt {
+      at = outer;
+      rethrow;
     }
   }
 
@@ -262,68 +283,6 @@ final class _Builder(
     },
   };
 
-  bool _assignable(DartType type, _Kind actual) {
-    if (actual is _Shapes) {
-      return actual.choices.every(
-        (c) => element.library.typeSystem.isSubtypeOf(c.type, type),
-      );
-    }
-    final formal = _valueType(type);
-    if (actual is _Functions) {
-      if (type is DynamicType ||
-          type.isDartCoreFunction ||
-          type.isDartCoreObject) {
-        return true;
-      }
-      return type is FunctionType &&
-          actual.targets.every(
-            (t) => element.library.typeSystem.isSubtypeOf(t.element.type, type),
-          );
-    }
-    if (formal == actual) {
-      return formal != _Value.function && formal != _Value.instance;
-    }
-    if (formal == _Value.dynamicValue) {
-      return actual is _Instances ||
-          actual is _Invocation ||
-          const {
-            _Value.integer,
-            _Value.boolean,
-            _Value.symbol,
-            _Value.nullValue,
-          }.contains(actual);
-    }
-    if (formal == _Value.instance && actual == _Value.nullValue) {
-      return type.nullabilitySuffix != .none;
-    }
-    if (formal == _Value.instance && actual is _Instances) {
-      if (actual.nullable && type.nullabilitySuffix == .none) return false;
-      final bound = (type as InterfaceType).element;
-      return actual.classes.every(
-        (c) =>
-            c.element == bound ||
-            c.element.allSupertypes.any((s) => s.element == bound),
-      );
-    }
-    if (actual == _Value.nullValue && type.nullabilitySuffix == .none) {
-      return false;
-    }
-    return switch (formal) {
-      _Value.invocation => actual is _Invocation,
-      _Value.object =>
-        actual is _Instances ||
-            actual is _Invocation ||
-            const {
-              _Value.integer,
-              _Value.string,
-              _Value.boolean,
-              _Value.nullValue,
-            }.contains(actual),
-      _Value.callback => actual == _Value.nullValue,
-      _ => false,
-    };
-  }
-
   ValueId _constructRecord(RecordLiteral literal) {
     final type = literal.staticType as RecordType;
     final positional = <ValueId>[], named = <String, ValueId>{};
@@ -343,7 +302,10 @@ final class _Builder(
     );
   }
 
-  ValueId _expression(Expression node) => switch (node) {
+  ValueId _expression(Expression node) =>
+      _building(node, () => _expressionBody(node));
+
+  ValueId _expressionBody(Expression node) => switch (node) {
     BinaryExpression(
       :final leftOperand,
       rightOperand: ast.NullLiteral(),

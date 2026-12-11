@@ -2,7 +2,7 @@ import 'dart:io' show Platform;
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:analyzer/dart/ast/ast.dart' show CompilationUnit;
+import 'package:analyzer/dart/ast/ast.dart' show AstNode, CompilationUnit;
 import 'package:analyzer/dart/element/element.dart'
     show ExecutableElement, LibraryElement, TopLevelFunctionElement;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
@@ -82,6 +82,7 @@ final class ObjectPlan(
   late final Map<Declaration, int>? _signatures;
   late final Map<Declaration, ExecutableElement> _declarations;
   late final Map<int, List<int>> _layouts;
+  late final Map<Declaration, AstNode> _refusals;
 
   final _abis = <Declaration, NativeSignature>{};
   late final bool _ownsCEntries;
@@ -125,6 +126,7 @@ final class ObjectPlan(
       signatures: _signatures,
     );
     _declarations = mir.declarations;
+    _refusals = mir.refusals;
     _layouts = mir.layouts;
     var needsCount = false;
     for (final candidate in mir.functions) {
@@ -293,8 +295,22 @@ final class ObjectPlan(
     );
   }
 
+  /// Where and why [declaration] was left out, or [reason] at its name.
   SsaCommandFallback _fallback(String reason, Declaration? declaration) {
     if (declaration == null) return SsaCommandFallback(reason);
+    if (_refusals[declaration] case final node?) {
+      final unit = node.root as CompilationUnit;
+      final at = unit.lineInfo.getLocation(node.offset);
+      final text = node.toSource().split('\n').first;
+      return SsaCommandFallback(
+        '`${text.length > 60 ? '${text.substring(0, 60)}…' : text}`',
+        (
+          path: unit.declaredFragment!.source.fullName,
+          line: at.lineNumber,
+          column: at.columnNumber,
+        ),
+      );
+    }
     final fragment = (_declarations[declaration] ?? entry)?.firstFragment;
     if (fragment == null) {
       return SsaCommandFallback('$reason in ${declaration.library}');

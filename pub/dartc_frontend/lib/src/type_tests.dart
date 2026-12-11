@@ -193,6 +193,68 @@ extension on _Builder {
         member.element!.baseElement == type.element.getGetter('length');
   }
 
+  bool _assignable(DartType type, _Kind actual) {
+    if (actual is _Shapes) {
+      return actual.choices.every(
+        (c) => element.library.typeSystem.isSubtypeOf(c.type, type),
+      );
+    }
+    final formal = _valueType(type);
+    if (actual is _Functions) {
+      if (type is DynamicType ||
+          type.isDartCoreFunction ||
+          type.isDartCoreObject) {
+        return true;
+      }
+      return type is FunctionType &&
+          actual.targets.every(
+            (t) => element.library.typeSystem.isSubtypeOf(t.element.type, type),
+          );
+    }
+    if (formal == actual) {
+      return formal != _Value.function && formal != _Value.instance;
+    }
+    if (formal == _Value.dynamicValue) {
+      return actual is _Instances ||
+          actual is _Invocation ||
+          const {
+            _Value.integer,
+            _Value.boolean,
+            _Value.symbol,
+            _Value.nullValue,
+          }.contains(actual);
+    }
+    if (formal == _Value.instance && actual == _Value.nullValue) {
+      return type.nullabilitySuffix != .none;
+    }
+    if (formal == _Value.instance && actual is _Instances) {
+      if (actual.nullable && type.nullabilitySuffix == .none) return false;
+      final bound = (type as InterfaceType).element;
+      return actual.classes.every(
+        (c) =>
+            c.element == bound ||
+            c.element.allSupertypes.any((s) => s.element == bound),
+      );
+    }
+    if (actual == _Value.nullValue && type.nullabilitySuffix == .none) {
+      return false;
+    }
+    return switch (formal) {
+      _Value.invocation => actual is _Invocation,
+      _Value.object =>
+        actual is _Instances ||
+            actual is _Invocation ||
+            const {
+              _Value.integer,
+              _Value.string,
+              _Value.boolean,
+              _Value.nullValue,
+            }.contains(actual),
+      _Value.callback => actual == _Value.nullValue,
+      _ => false,
+    };
+  }
+
   ValueId _projectRecord(Expression target, String name) {
     final type = target.staticType as RecordType;
     final count = type.positionalFields.length;

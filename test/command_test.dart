@@ -64,7 +64,7 @@ void main() {
     (
       'what pub/ does not support yet',
       'void main() { var s = 0; for (var i = 0; i < 3; i++) s += i; }',
-      'main.dart:1:6: Not supported yet: ',
+      'main.dart:1:26: Not supported yet: `for (var i = 0; i < 3; i++) s += i;`',
     ),
   ]) {
     test('$name is reported at its position, and nothing written', () async {
