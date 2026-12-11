@@ -20,9 +20,6 @@ final class Packages(
 
   /// The package that holds the program.
   final String app,
-
-  /// Pub's cache, whose packages do not change.
-  final Uri pubCache,
 ) {
   /// The directory that holds `.dart_tool`.
   Uri get workspace => config.parent.parent.uri;
@@ -40,10 +37,6 @@ final class Packages(
     visit(package);
     return order;
   }
-
-  /// Whether [package] can change, as it is not in pub's cache.
-  bool changes(String package) =>
-      !roots[package]!.path.startsWith(pubCache.path);
 }
 
 /// The packages of the program at [program], or null if it is in none.
@@ -102,6 +95,5 @@ Packages? _read(File config, Uri program) {
         package['name'] as String: package['version'] as String,
     },
     app,
-    config.uri.resolve('${json['pubCache']}/'),
   );
 }

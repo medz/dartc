@@ -11,6 +11,8 @@ const _bundles = '''
 import 'package:code_assets/code_assets.dart';
 import 'package:hooks/hooks.dart';
 
+import '../tool/symbol.dart';
+
 void main(List<String> arguments) => build(arguments, (input, output) async {
   output.assets.code.add(CodeAsset(
     package: input.packageName,
@@ -18,7 +20,7 @@ void main(List<String> arguments) => build(arguments, (input, output) async {
     linkMode: DynamicLoadingBundled(),
     file: input.packageRoot.resolve('libb.so'),
   ));
-  output.metadata['symbol'] = 'getpid';
+  output.metadata['symbol'] = symbol;
 });
 ''';
 
@@ -66,6 +68,9 @@ Future<void> _workspace(Map<String, String> hooks) async {
       ..createSync(recursive: true)
       ..writeAsStringSync(hooks[name]!);
     File('${root.path}/libb.so').writeAsStringSync('b');
+    File('${root.path}/tool/symbol.dart')
+      ..createSync(recursive: true)
+      ..writeAsStringSync("const symbol = 'getpid';\n");
     File('${root.path}/config.txt').writeAsStringSync('1');
   }
   File('${work.path}/pubspec.yaml').writeAsStringSync('name: app\n');
@@ -121,13 +126,18 @@ Future<void> _workspace(Map<String, String> hooks) async {
 var _compiled = <String>[];
 
 /// Compiles a hook with the official `dart`, as dartc's command does with
-/// itself.
-Future<void> _compile(String source, String packages, String output) async {
+/// itself, and gives the files it read.
+Future<Iterable<String>> _compile(
+  String source,
+  String packages,
+  String output,
+) async {
   _compiled.add(source.split('/').reversed.elementAt(2));
   final result = await Process.run(Platform.resolvedExecutable, [
     'compile',
     'exe',
     '--packages=$packages',
+    '--depfile=$output.d',
     '-o',
     output,
     source,
@@ -135,6 +145,8 @@ Future<void> _compile(String source, String packages, String output) async {
   if (result.exitCode != 0) {
     throw ProcessException('dart', [], '${result.stderr}');
   }
+  final depfile = File('$output.d').readAsStringSync();
+  return depfile.substring(depfile.indexOf(': ') + 2).trim().split(' ');
 }
 
 Future<HookAssets> _run([Map<String, CodeSupply> given = const {}]) {
@@ -175,8 +187,9 @@ void main() {
     ]);
 
     File('${work.path}/reads/config.txt').writeAsStringSync('2');
-    File('${work.path}/bundles/hook/build.dart')
-        .writeAsStringSync('$_bundles// Changed.\n');
+    // A file that the hook imports from outside lib/ and hook/.
+    File('${work.path}/bundles/tool/symbol.dart')
+        .writeAsStringSync("const symbol = 'getpid'; // Changed.\n");
     final third = await _run({'package:reads/getpid': SystemLibrary('libc')});
     expect(_compiled, ['bundles']);
     expect(third.report, [

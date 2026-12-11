@@ -11,10 +11,11 @@ import 'package:yaml/yaml.dart';
 import 'packages.dart';
 
 /// Compiles the program at [source], with the packages that [packageConfig]
-/// resolves, to an executable for this machine at [executable].
+/// resolves, to an executable for this machine at [executable], and gives
+/// the files it read, which are all that the executable depends on.
 ///
 /// Throws an [Exception] that tells why if it cannot.
-typedef HookCompiler = Future<void> Function(
+typedef HookCompiler = Future<Iterable<String>> Function(
   String source,
   String packageConfig,
   String executable,
@@ -38,10 +39,10 @@ const _protocol = 2;
 /// reaches, for programs for [target], named as `Target.label` names it.
 ///
 /// [compile] builds each hook, which is kept in the workspace's
-/// `.dart_tool/dartc/hooks/` while its sources stay the same. A hook runs
-/// again only when its input, its executable or what its last output
-/// depends on has changed. A supply in [given] wins over a hook's for the
-/// same ID.
+/// `.dart_tool/dartc/hooks/` while the files it was compiled from stay the
+/// same. A hook runs again only when its input, its executable or what its
+/// last output depends on has changed. A supply in [given] wins over a
+/// hook's for the same ID, which the hook may supply in any way.
 ///
 /// Throws [AssetFailure] if a hook cannot be compiled, fails, or supplies
 /// what dartc cannot place.
@@ -86,6 +87,7 @@ Future<HookAssets> runBuildHooks(
       final CodeAsset(:id, :linkMode, :file) = asset.asCodeAsset;
       if (given.containsKey(id)) {
         report.add('$id: --asset replaces the build hook of $package');
+        continue;
       }
       supplies[id] = switch (linkMode) {
         DynamicLoadingBundled() => LibraryFile(file!.toFilePath()),
@@ -179,24 +181,31 @@ final class _Hook(final Packages _packages, final String _package) {
   late final _kept = _keptFor(_packages, _package);
   late final _executable = File.fromUri(_kept.resolve('hook'));
 
-  /// What the executable was compiled from.
+  /// What the executable was compiled from: a digest of [_record].
   late String _sources;
 
+  late final _record = File.fromUri(_kept.resolve('hook.json'));
+
   /// Compiles the hook with [compile], unless the kept executable was
-  /// compiled from the same sources.
+  /// compiled by the same compiler from files that are all the same.
   Future<_Hook> compiled(HookCompiler compile) async {
-    _sources = _digest(_sourcesOf());
-    final record = File.fromUri(_kept.resolve('hook.sha256'));
-    if (_executable.existsSync() &&
-        record.existsSync() &&
-        record.readAsStringSync() == _sources) {
-      return this;
+    if (_executable.existsSync() && _record.existsSync()) {
+      final kept = _record.readAsStringSync();
+      final files =
+          ((jsonDecode(kept) as Map<String, Object?>)['files']
+                  as Map<String, Object?>)
+              .cast<String, String>();
+      if (jsonEncode(_compiledFrom(files.keys)) == kept) {
+        _sources = _digest({'': kept});
+        return this;
+      }
     }
     final staged = '${_executable.path}.tmp-$pid';
     _executable.parent.createSync(recursive: true);
     final source = _hookOf(_packages, _package).toFilePath();
+    final Iterable<String> read;
     try {
-      await compile(source, _packages.config.path, staged);
+      read = await compile(source, _packages.config.path, staged);
     } on Exception catch (error) {
       throw AssetFailure(
         'The build hook of $_package: $error\n'
@@ -204,22 +213,19 @@ final class _Hook(final Packages _packages, final String _package) {
       );
     }
     File(staged).renameSync(_executable.path);
-    record.writeAsStringSync(_sources);
+    final record = jsonEncode(_compiledFrom([...read, _packages.config.path]));
+    _record.writeAsStringSync(record);
+    _sources = _digest({'': record});
     return this;
   }
 
-  /// The compiler, the resolution and every source that the hook can
-  /// import from packages that can change.
-  Map<String, String> _sourcesOf() {
+  /// The compiler, and the fingerprint of each of [files].
+  static Map<String, Object> _compiledFrom(Iterable<String> files) {
     final compiler = File(Platform.resolvedExecutable).statSync();
     return {
       'compiler':
           '${Platform.resolvedExecutable} ${compiler.size} ${compiler.modified}',
-      'packages': _fingerprint(_packages.config.uri),
-      for (final package in _packages.reachedFrom(_package))
-        if (_packages.changes(package))
-          for (final directory in ['lib/', if (package == _package) 'hook/'])
-            ..._dartFiles(_packages.roots[package]!.resolve(directory)),
+      'files': {for (final file in files) file: _fingerprint(Uri.file(file))},
     };
   }
 
@@ -301,16 +307,6 @@ final class _Hook(final Packages _packages, final String _package) {
     BuildOutputFailure(:final type) => throw AssetFailure(
       'The build hook of $_package failed: ${type.name}.',
     ),
-  };
-}
-
-/// The Dart files under [directory], with their fingerprints.
-Map<String, String> _dartFiles(Uri directory) {
-  final found = Directory.fromUri(directory);
-  if (!found.existsSync()) return {};
-  return {
-    for (final file in found.listSync(recursive: true).whereType<File>())
-      if (file.path.endsWith('.dart')) file.path: _fingerprint(file.uri),
   };
 }
 

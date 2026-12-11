@@ -258,8 +258,9 @@ final class _Command(
     writeOutput(library.bytes, _output, isExecutable: kind == .shared);
   }
 
-  /// Builds a build hook for this machine, as `dart` runs hooks.
-  Future<void> _compileHook(
+  /// Builds a build hook for this machine, as `dart` runs hooks, and gives
+  /// the files it read.
+  Future<Iterable<String>> _compileHook(
     String source,
     String packages,
     String executable,
@@ -269,12 +270,15 @@ final class _Command(
           hostTarget ??
           (throw AssetFailure('dartc builds no programs for this machine.')),
     );
+    final sources = <String>{};
     final build = await buildExecutable(
       source,
       await _sdk(options),
       options,
       packages: packages,
+      sources: sources,
     );
     writeOutput(build.bytes, executable, isExecutable: true);
+    return sources;
   }
 }
