@@ -15,7 +15,9 @@ import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/verify.dart';
+import 'package:dartc_linker/dartc_linker.dart';
 import 'package:dartc_lowering/dartc_lowering.dart';
+import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:dartc_runtime/io_queue.dart';
 
@@ -25,11 +27,17 @@ part 'formal_control.dart';
 part 'formal_io.dart';
 part 'formal_loops.dart';
 part 'formal_regions.dart';
+part 'formal_relocations.dart';
 
 Future<void> main() async {
   final lean = Directory('formal/lean').absolute.path;
   final bin = await setup.lean();
   await _run(['$bin/lake', 'build'], lean);
+  final relocations = File('$lean/.lake/Relocations.lean')
+    ..writeAsStringSync(_relocations());
+  _rewrote(_relocated, 'TextSection.assemble');
+  await _run(['$bin/lake', 'env', '$bin/lean', relocations.path], lean);
+  stdout.writeln('Lean accepts $_relocated ARM64 load and store relocations.');
   final io = File('$lean/.lake/IoQueue.lean')..writeAsStringSync(_ioQueues());
   await _run(['$bin/lake', 'env', '$bin/lean', io.path], lean);
   stdout.writeln('Lean accepts the four traces from the I/O queue.');

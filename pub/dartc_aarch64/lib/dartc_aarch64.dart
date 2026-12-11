@@ -55,23 +55,3 @@ Uint8List arm64Stubs(List<String> names, int address, int slots) {
   }
   return code.buffer.asUint8List();
 }
-
-/// [instruction] with the low twelve bits of [target] added: to the immediate
-/// of an ADD, or to the offset of a load or store, which scales them.
-int arm64LowField(int instruction, int target) {
-  final low = target & 0xfff;
-  if (instruction & 0x3b000000 == 0x39000000) {
-    return instruction + ((low >> (instruction >>> 30)) << 10);
-  }
-  return instruction | low << 10;
-}
-
-/// The split signed ADRP immediate between two addresses in the same image.
-int arm64PageField(int at, int target, String symbol) {
-  final pages = (target >> 12) - (at >> 12);
-  if (pages.bitLength >= 21) {
-    throw RangeError('ADRP to $symbol is out of range.');
-  }
-  final field = pages & 0x1fffff;
-  return (field & 3) << 29 | (field >> 2) << 5;
-}

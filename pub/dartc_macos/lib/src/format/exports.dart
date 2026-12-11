@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'bytes.dart';
+import 'package:dartc_object/bytes.dart';
 
 /// Exported names that start alike, and how they go on.
 final class _Node() {

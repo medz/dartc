@@ -1,11 +1,9 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dartc/compiler_api.dart'
     show CompileOptions, LibraryKind, Optimization;
 import 'package:dartc_compiler/emit.dart';
 import 'package:dartc_compiler/hir.dart';
-import 'package:dartc_compiler/image.dart';
 import 'package:dartc_compiler/lower.dart';
 import 'package:dartc_compiler/optimize.dart';
 import 'package:dartc_compiler/source.dart';
@@ -13,6 +11,8 @@ import 'package:dartc_compiler/translate.dart';
 import 'package:dartc_driver/dartc_driver.dart'
     show
         CExport,
+        linkExecutable,
+        writeNativeLibrary,
         ObjectPlan,
         noBridge,
         SsaCodeContract,
@@ -154,11 +154,10 @@ Future<ExecutableBuild> _executable(
     final refusal = command is SsaCommandFallback
         ? command
         : SsaCommandFallback('SSA executables require macOS ARM64');
-    final position = refusal.position;
     problem = SourceProblem(
-      position?.path ?? program.main.units.first.path,
-      position?.line ?? 1,
-      position?.column ?? 1,
+      refusal.position?.path ?? program.main.units.first.path,
+      refusal.position?.line ?? 1,
+      refusal.position?.column ?? 1,
       'Not supported yet: ${refusal.reason}.',
     );
     if (requireSsa ||
@@ -174,7 +173,6 @@ Future<ExecutableBuild> _executable(
     assets: assets,
   );
   var code = _emit(module, options, entry: entrySymbol);
-  var backend = ExecutableBackend.legacy;
   var owned = 0;
   if (plan != null) {
     final fragments = await plan.compileBridge(
@@ -185,12 +183,17 @@ Future<ExecutableBuild> _executable(
     );
     contract?.checkBodies(plan, fragments);
     owned = fragments.length;
-    if (fragments.isNotEmpty) backend = .mixed;
-    code = code.including(fragments, const {}, executable: true);
+    code = code.including(fragments);
   }
   return (
-    bytes: linkProgram(code, path, options),
-    backend: backend,
+    bytes: linkExecutable(
+      code,
+      target,
+      entry: target.system == .macos ? entrySymbol : linuxEntrySymbol,
+      identifier: Uri.file(path).pathSegments.last,
+      namesFunctions: options.namesFunctions,
+    ),
+    backend: owned == 0 ? ExecutableBackend.legacy : ExecutableBackend.mixed,
     functions: (pub: owned, all: code.functionNames.length),
     fallback: problem,
   );
@@ -218,22 +221,6 @@ ObjectPlan _plan(
       .expand((l) => l.units.map((u) => u.ast)),
 );
 
-/// The executable of the program at [path], whose code is [code].
-Uint8List linkProgram(EmittedCode code, String path, CompileOptions options) =>
-    switch (options.target.system) {
-      .macos => linkMacho(
-        code,
-        entry: entrySymbol,
-        identifier: Uri.file(path).pathSegments.last,
-        namesFunctions: options.namesFunctions,
-      ),
-      .linux => linkElf(
-        code,
-        entry: linuxEntrySymbol,
-        namesFunctions: options.namesFunctions,
-      ),
-    };
-
 /// Compiles the library at [path], which uses [sdk]. Also gives a header of C
 /// for the functions that it exports.
 ///
@@ -255,12 +242,7 @@ Future<({Uint8List bytes, String header})> buildLibrary(
       options.target == .macosArm64 &&
       (kind == .object || kind == .static)) {
     try {
-      return await _ssaObject(
-        program,
-        options,
-        ssaContract,
-        archive: kind == .static ? Uri.file(name).pathSegments.last : null,
-      );
+      return await _ssaObject(program, options, ssaContract, kind, name);
     } on CompileFailure catch (failure) {
       // By default, the existing compiler alone builds what SSA refuses.
       if (ssaContract != null || !failure.problems.every(_isUnsupported)) {
@@ -284,21 +266,14 @@ Future<({Uint8List bytes, String header})> buildLibrary(
     checksAssertions: options.checksAssertions,
   );
   final code = _emit(module, options);
-  final bytes = switch (options.target.system) {
-    .macos => _macosLibrary(
-      code,
-      kind,
-      name,
-      options.namesFunctions,
-      installName,
-    ),
-    .linux => _linuxLibrary(
-      code,
-      kind,
-      Uri.file(name).pathSegments.last,
-      options.namesFunctions,
-    ),
-  };
+  final bytes = writeNativeLibrary(
+    code,
+    options.target,
+    kind,
+    name: name,
+    installName: installName,
+    namesFunctions: options.namesFunctions,
+  );
   return (bytes: bytes, header: header);
 }
 
@@ -307,14 +282,15 @@ Future<({Uint8List bytes, String header})> buildLibrary(
 Future<({Uint8List bytes, String header})> _ssaObject(
   SourceProgram program,
   CompileOptions options,
-  SsaObjectContract? contract, {
-  String? archive,
-}) async {
+  SsaObjectContract? contract,
+  LibraryKind kind,
+  String name,
+) async {
   final api = libraryInterface(program, options.target);
   final plan = _plan(program, exports: api.entries);
   final simplifies = options.optimizations.contains(Optimization.simplifyMir);
   final object = await plan.library(
-    archive: archive,
+    archive: kind == .static ? Uri.file(name).pathSegments.last : null,
     simplifies: simplifies,
     workers: options.workers,
     contract: contract,
@@ -336,16 +312,19 @@ Future<({Uint8List bytes, String header})> _ssaObject(
     onBatch: contract?.onBatch,
   );
   contract?.checkBodies(plan, fragments);
-  final mixed = writeMachoObject(code.including(fragments, const {}));
   return (
     header: api.header,
-    bytes: archive == null
-        ? mixed
-        : writeArchive(mixed, '$archive.o', api.entries.map((e) => e.name)),
+    bytes: writeNativeLibrary(
+      code.including(fragments),
+      options.target,
+      kind,
+      name: name,
+      namesFunctions: options.namesFunctions,
+    ),
   );
 }
 
-EmittedCode _emit(HirModule module, CompileOptions options, {String? entry}) {
+NativeObject _emit(HirModule module, CompileOptions options, {String? entry}) {
   final optimizesLowering = options.optimizations.contains(
     Optimization.foldLir,
   );
@@ -361,42 +340,3 @@ EmittedCode _emit(HirModule module, CompileOptions options, {String? entry}) {
     entry: entry,
   );
 }
-
-Uint8List _macosLibrary(
-  EmittedCode code,
-  LibraryKind kind,
-  String name,
-  bool namesFunctions,
-  String? installName,
-) {
-  final file = Uri.file(name).pathSegments.last;
-  return switch (kind) {
-    .object => writeMachoObject(code),
-    .static => writeArchive(
-      writeMachoObject(code),
-      '$file.o',
-      code.exports.keys,
-    ),
-    .shared => linkMachoLibrary(
-      code,
-      name: installName ?? File(name).absolute.path,
-      identifier: file,
-      namesFunctions: namesFunctions,
-    ),
-  };
-}
-
-Uint8List _linuxLibrary(
-  EmittedCode code,
-  LibraryKind kind,
-  String name,
-  bool namesFunctions,
-) => switch (kind) {
-  .object => writeElfObject(code),
-  .static => writeElfArchive(
-    writeElfObject(code),
-    '$name.o',
-    code.exports.keys,
-  ),
-  .shared => linkElfLibrary(code, name: name, namesFunctions: namesFunctions),
-};
