@@ -50,6 +50,9 @@ final class ProgramTranslator(
   @override required final bool checksAssertions,
   @override final Map<ssa.Declaration, String> leaves = const {},
 
+  /// The tags that code compiled by `pub/` reads from objects of classes.
+  final Map<InterfaceElement, int> classTags = const {},
+
   /// Where to record why functions are part of the program, if anywhere.
   final Reasons? reasons,
 }) with TypeValues {
@@ -239,6 +242,10 @@ final class ProgramTranslator(
       topTypes: _needs.topTypes,
       hasStringOperations: _hasStringOperations,
       hasNativeMessageEntry: _hasNativeMessageEntry,
+      fixedNumbers: {
+        for (final element in _dispatch.classes)
+          _classes.classOf(element): ?classTags[element],
+      },
     );
     _needs.addInterruptChecks(module.functions);
     _work.finish(

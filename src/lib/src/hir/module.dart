@@ -120,7 +120,11 @@ final class HirModule(
 
   /// Whether C has an entry that can queue messages for this program.
   final bool hasNativeMessageEntry = true,
+
+  /// The numbers of classes whose objects code compiled elsewhere reads.
+  Map<HirClass, int> fixedNumbers = const {},
 }) {
+  final Map<HirClass, int> fixedNumbers = .unmodifiable(fixedNumbers);
   final Map<HirConstObject, HirTypeTest> sealedTypes = .unmodifiable(
     sealedTypes,
   );
@@ -170,5 +174,6 @@ final class HirModule(
     topTypes: topTypes,
     hasStringOperations: hasStringOperations,
     hasNativeMessageEntry: hasNativeMessageEntry,
+    fixedNumbers: fixedNumbers,
   );
 }

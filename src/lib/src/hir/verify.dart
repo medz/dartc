@@ -13,6 +13,14 @@ final class HirError(final String message) implements Exception {
   String toString() => 'HirError: $message';
 }
 
+void _verifyFixedNumbers(Map<HirClass, int> fixed, Set<HirClass> classes) {
+  if (!classes.containsAll(fixed.keys) ||
+      fixed.values.toSet().length != fixed.length ||
+      fixed.values.any((number) => number < 0)) {
+    throw HirError('fixed class numbers are not distinct numbers of classes');
+  }
+}
+
 /// Throws [HirError] unless [module] satisfies every HIR rule.
 void verifyHir(HirModule module) {
   final functions = module.functions.toSet();
@@ -25,6 +33,7 @@ void verifyHir(HirModule module) {
   if (classes.length != module.classes.length) {
     throw HirError('a class is listed twice');
   }
+  _verifyFixedNumbers(module.fixedNumbers, classes);
   for (final class_ in module.classes) {
     final superclass = class_.superclass;
     if (superclass?.elements != null) {

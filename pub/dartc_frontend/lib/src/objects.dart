@@ -96,6 +96,10 @@ final class _Objects(final Iterable<CompilationUnit> units) {
             .indexed)
       node.declaredFragment!.element: _Class(node, tag, this),
   };
+
+  /// The tag of each class.
+  late final tags = {for (final c in classes.values) c.element: c.tag};
+
   late final methods = {
     for (final c in classes.values)
       for (final m in c.node.body.members.whereType<MethodDeclaration>())
@@ -122,6 +126,26 @@ final class _Objects(final Iterable<CompilationUnit> units) {
     ];
     if (concrete.isEmpty) return null;
     return _Instances(concrete, nullable: type.nullabilitySuffix != .none);
+  }
+
+  /// What a reference of [type] can denote when code compiled elsewhere
+  /// passes it: [declared], unless a class this front end does not number,
+  /// such as an enum, implements the type.
+  _Instances? closed(DartType type) {
+    final kind = declared(type);
+    if (kind == null) return null;
+    final bound = (type as InterfaceType).element;
+    for (final node in units.expand((u) => u.declarations)) {
+      final InterfaceElement? other = switch (node) {
+        EnumDeclaration(:final declaredFragment) => declaredFragment?.element,
+        ClassTypeAlias(:final declaredFragment) => declaredFragment?.element,
+        _ => null,
+      };
+      if (other != null && other.allSupertypes.any((s) => s.element == bound)) {
+        return null;
+      }
+    }
+    return kind;
   }
 
   _Class of(InterfaceElement element) =>

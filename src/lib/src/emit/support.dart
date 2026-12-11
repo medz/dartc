@@ -11,6 +11,7 @@ Iterable<LirCall> callsOf(LirBlock block) => [
 /// Throws [EmitUnsupported] for anything code generation cannot translate.
 void checkSupported(LirModule module) {
   for (final external in module.externals) {
+    if (external.readsObjects) continue;
     final LirSignature(:parameters, :result) = external.signature;
     for (final type in [...parameters, ?result]) {
       if (type == .ref) {

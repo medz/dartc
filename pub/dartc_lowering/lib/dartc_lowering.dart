@@ -260,7 +260,7 @@ final class _Lowering(
       .word,
       8 * slot,
     ),
-    ClassTag(:final receiver) => LoadWord(receiver, .word),
+    ClassTag(:final receiver) => LoadWord(receiver, classTagWidth),
     ReadField(:final receiver, :final field, reference: true) => LoadReference(
       receiver,
       8 * (field + 1),

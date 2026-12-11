@@ -4,7 +4,12 @@ import 'dart:typed_data';
 
 import 'package:analyzer/dart/ast/ast.dart' show AstNode, CompilationUnit;
 import 'package:analyzer/dart/element/element.dart'
-    show ExecutableElement, LibraryElement, TopLevelFunctionElement;
+    show
+        ExecutableElement,
+        InterfaceElement,
+        LibraryElement,
+        TopLevelFunctionElement;
+import 'package:analyzer/dart/element/type.dart' show DartType;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_ffi/dartc_ffi.dart' show CExport, NativeSignature;
 import 'package:dartc_frontend/dartc_frontend.dart';
@@ -76,7 +81,8 @@ final class ObjectPlan(
 }) {
   final _functions = <Declaration, MirFunction>{};
   late final Map<Declaration, BindingInitializer> _initializers;
-  late final Set<Declaration> _integerAbi;
+  late final Set<Declaration> _bridgeAbi;
+  late final Map<InterfaceElement, int> _classTags;
   late final Set<Declaration> _guards;
   late final Set<Declaration> _typedGuards;
   late final Map<Declaration, int>? _signatures;
@@ -98,10 +104,28 @@ final class ObjectPlan(
 
   late final _bridge = _statelessBodies();
 
-  /// Integer entries that do not share any state with a separately owned artifact.
+  /// Entries that do not share any state with a separately owned artifact, by
+  /// the declaration that the artifact calls.
   late final Map<Declaration, String> bridgeSymbols = .unmodifiable({
-    for (final id in _bridge.keys) id: symbols[id]!,
+    for (final id in _bridgeEntries)
+      declarationOf(_declarations[id]!): symbols[id]!,
   });
+
+  late final _bridgeEntries = _bridge.keys.where(_bridgeAbi.contains);
+
+  /// The tag of each class whose objects bridge entries take or return. The
+  /// separately owned caller gives its objects of these classes these tags,
+  /// and lays out their fields as this compiler does.
+  late final Map<InterfaceElement, int> classTags =
+      _bridgeEntries.any(_passesObjects) ? .unmodifiable(_classTags) : const {};
+
+  bool _passesObjects(Declaration id) {
+    final element = _declarations[id]!;
+    bool isInt(DartType type) =>
+        type.isDartCoreInt && type.nullabilitySuffix == .none;
+    return !isInt(element.returnType) ||
+        !element.formalParameters.every((p) => isInt(p.type));
+  }
 
   this {
     // Every compilation with asserts on checks its SSA, as tests do.
@@ -147,7 +171,8 @@ final class ObjectPlan(
       _functions[body.declaration] = body;
     }
     _initializers = mir.initializers;
-    _integerAbi = mir.integerAbi;
+    _bridgeAbi = mir.bridgeAbi;
+    _classTags = mir.classTags;
     _guards = mir.guarded;
     _typedGuards = mir.typedGuards;
     if (mir.command case final root?) {
@@ -201,11 +226,12 @@ final class ObjectPlan(
     }
   }
 
+  /// The entries with the bridge ABI and what they call, which together
+  /// neither allocate, nor keep state, nor use unbounded stack.
   Map<Declaration, MirFunction> _statelessBodies() {
     final candidates = placeInstances({
       for (final e in _functions.entries)
-        if (_integerAbi.contains(e.key) && e.value.bindingWords.isEmpty)
-          e.key: e.value,
+        if (e.value.bindingWords.isEmpty) e.key: e.value,
     });
     // A separately owned caller has no collector for heap objects.
     final bridge = {
@@ -326,9 +352,7 @@ final class ObjectPlan(
     void Function(String?, List<Fragment>)? onBatch,
   }) {
     final imports = names.toSet();
-    final roots = bridgeSymbols.keys.where(
-      (id) => imports.contains(symbols[id]),
-    );
+    final roots = _bridgeEntries.where((id) => imports.contains(symbols[id]));
     return _compile(
       roots.toList(),
       _reachable(_bridge, roots),
@@ -561,7 +585,8 @@ final class SsaCodeContract({
   void checkBodies(ObjectPlan plan, Iterable<Fragment> fragments) {
     final emitted = {for (final fragment in fragments) fragment.symbol};
     for (final body in requiredBodies) {
-      if (emitted.contains(plan.symbols[body])) continue;
+      final symbol = plan.symbols[body] ?? plan.bridgeSymbols[body];
+      if (emitted.contains(symbol)) continue;
       throw StateError(
         'The new backend did not emit ${body.name} in ${body.library}.',
       );

@@ -96,18 +96,34 @@ final class TestBit(final String table, final int bit) extends ClassTest {
 
 /// How objects are laid out and where calls on them go.
 final class ObjectLayout(final HirModule module) {
-  final _classNumbers = <HirClass, int>{};
+  final _classNumbers = <HirClass, int>{...module.fixedNumbers};
   final _fieldOffsets = <HirField, int>{};
   final _selectorOffsets = <HirSelector, int>{};
   late final List<HirFunction?> _entries;
 
+  /// Each class by its number, which is null where no class has it.
+  late final List<HirClass?> classes;
+
   this {
-    for (final (number, class_) in module.classes.indexed) {
-      _classNumbers[class_] = number;
+    // The other classes take the numbers left free, in order.
+    final taken = {...module.fixedNumbers.values};
+    var free = 0;
+    for (final class_ in module.classes) {
+      _classNumbers.putIfAbsent(class_, () {
+        while (taken.contains(free)) {
+          free++;
+        }
+        return free++;
+      });
       for (final (i, field) in class_.fields.indexed) {
         _fieldOffsets[field] = Objects.headerBytes + i * _fieldBytes;
       }
     }
+    classes = List.filled(
+      _classNumbers.values.fold(-1, (a, b) => a > b ? a : b) + 1,
+      null,
+    );
+    _classNumbers.forEach((class_, number) => classes[number] = class_);
     final selectors = module.dispatch.keys.toList();
     final (:offsets, :entries) = packRows([
       for (final selector in selectors)

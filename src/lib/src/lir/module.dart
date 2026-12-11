@@ -31,7 +31,14 @@ final class LirFunction(
 }
 
 /// A function supplied from outside this module.
-final class LirExternal(final String name, final LirSignature signature);
+final class LirExternal(
+  final String name,
+  final LirSignature signature, {
+
+  /// Whether it is Dart code built by `pub/`, which reads objects in place
+  /// and neither collects nor keeps them.
+  final bool readsObjects = false,
+});
 
 /// Initialized native bytes, never traced by the collector.
 ///

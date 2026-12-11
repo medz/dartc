@@ -131,6 +131,7 @@ Future<ExecutableBuild> _executable(
     target: target,
     checksAssertions: options.checksAssertions,
     leaves: plan?.bridgeSymbols ?? const {},
+    classTags: plan?.classTags ?? const {},
   );
   var code = _emit(module, options, entry: entrySymbol);
   var backend = ExecutableBackend.legacy;
@@ -283,6 +284,7 @@ Future<({Uint8List bytes, String header})> _ssaObject(
     target: options.target,
     checksAssertions: options.checksAssertions,
     leaves: plan.bridgeSymbols,
+    classTags: plan.classTags,
   );
   final code = _emit(module, options);
   final fragments = await plan.compileBridge(

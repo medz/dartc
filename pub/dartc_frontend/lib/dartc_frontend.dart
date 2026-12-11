@@ -24,10 +24,11 @@ typedef LibraryMir = ({
   Map<Declaration, BindingInitializer> initializers,
   Declaration? command,
   Map<Declaration, AstNode> refusals,
-  Set<Declaration> integerAbi,
+  Set<Declaration> bridgeAbi,
   Map<Declaration, Set<int>> listParameters,
   Map<Declaration, ExecutableElement> declarations,
   Map<int, List<int>> layouts,
+  Map<InterfaceElement, int> classTags,
 });
 
 /// Builds SSA MIR directly from the resolved [units]. Functions
@@ -41,7 +42,9 @@ LibraryMir buildLibraryMir(
   Map<Declaration, int>? signatures,
 }) {
   final functions = <MirFunction>[];
-  final integerAbi = <Declaration>{};
+  final bridgeAbi = <Declaration>{};
+  // Bodies whose parameters have the representations of their declarations.
+  final declared = <Declaration>{};
   final listParameters = <Declaration, Set<int>>{};
   final sources = _FunctionSources(units, sdkUnits, entry);
   final pending = <Declaration, (ExecutableElement, List<_Kind>)>{};
@@ -69,11 +72,8 @@ LibraryMir buildLibraryMir(
     if (e is! TopLevelFunctionElement || !sources.signature(e, executable)) {
       continue;
     }
-    final types = e.formalParameters.map((p) => _valueType(p.type)!).toList();
-    // Object parameters acquire their representation at ordinary call sites.
-    if (!types.any(_specialized) &&
-        _valueType(e.returnType) != _Value.function) {
-      request(e, types);
+    if (_declaredKinds(e, sources.objects) case final kinds?) {
+      declared.add(request(e, kinds));
     }
   }
   final entryId = entry != null && _commandSignature(entry)
@@ -87,7 +87,10 @@ LibraryMir buildLibraryMir(
     if (body == null) continue;
     functions.add(body);
     if (id == entryId) command = id;
-    if (_hasIntegerAbi(element, body)) integerAbi.add(id);
+    if (declared.contains(id) &&
+        _hasBridgeAbi(element, body, sources.objects)) {
+      bridgeAbi.add(id);
+    }
     final lists = {
       for (final (i, t) in types.indexed)
         if (t == _Value.stringList) i,
@@ -101,23 +104,44 @@ LibraryMir buildLibraryMir(
     initializers: sources.initializers,
     command: command,
     refusals: sources.refusals,
-    integerAbi: integerAbi,
+    bridgeAbi: bridgeAbi,
     listParameters: listParameters,
     declarations: declarations,
     layouts: sources.layouts,
+    classTags: sources.objects.tags,
   );
 }
 
-/// A scalar bridge entry uses exactly the positional integer ABI of its declaration.
-bool _hasIntegerAbi(ExecutableElement e, MirFunction body) =>
-    e.enclosingElement is LibraryElement &&
-    !e.library.isInSdk &&
-    _int(e.returnType) &&
-    body.parameters.length == e.formalParameters.length &&
-    e.formalParameters.every((p) => p.isRequiredPositional && _int(p.type)) &&
-    body.blocks.every(
-      (b) => b.definitions.every((d) => isNonthrowingScalarOp(d.$2)),
-    );
+/// The representations that [e] is built for with no caller here: those of
+/// its declaration, where an object parameter takes every object its type
+/// allows. Other parameters acquire theirs at ordinary call sites.
+List<_Kind>? _declaredKinds(ExecutableElement e, _Objects objects) {
+  if (_valueType(e.returnType) == _Value.function) return null;
+  final kinds = <_Kind>[];
+  for (final p in e.formalParameters) {
+    final value = _valueType(p.type);
+    final kind = value == _Value.instance ? objects.closed(p.type) : value;
+    if (kind == null || kind is _Value && _specialized(kind)) return null;
+    kinds.add(kind);
+  }
+  return kinds;
+}
+
+/// A scalar bridge entry passes integers and objects of closed classes,
+/// positionally, as its declaration does.
+bool _hasBridgeAbi(ExecutableElement e, MirFunction body, _Objects objects) {
+  bool passes(DartType type) => _int(type) || objects.closed(type) != null;
+  return e.enclosingElement is LibraryElement &&
+      !e.library.isInSdk &&
+      passes(e.returnType) &&
+      body.parameters.length == e.formalParameters.length &&
+      e.formalParameters.every(
+        (p) => p.isRequiredPositional && passes(p.type),
+      ) &&
+      body.blocks.every(
+        (b) => b.definitions.every((d) => isNonthrowingScalarOp(d.$2)),
+      );
+}
 
 /// The declaration that MIR calls [element] by.
 Declaration declarationOf(ExecutableElement element) {

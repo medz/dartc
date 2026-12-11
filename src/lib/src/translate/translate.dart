@@ -1,3 +1,4 @@
+import 'package:analyzer/dart/element/element.dart' show InterfaceElement;
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/source.dart';
@@ -18,12 +19,14 @@ HirModule translateProgram(
   bool checksAssertions = false,
   Reasons? reasons,
   Map<ssa.Declaration, String> leaves = const {},
+  Map<InterfaceElement, int> classTags = const {},
 }) => ProgramTranslator(
   program,
   target,
   checksAssertions: checksAssertions,
   reasons: reasons,
   leaves: leaves,
+  classTags: classTags,
 ).translate();
 
 /// The C interface of the resolved library, independent of code generation.
@@ -54,11 +57,13 @@ HirModule translateExports(
   required Target target,
   required bool checksAssertions,
   Map<ssa.Declaration, String> leaves = const {},
+  Map<InterfaceElement, int> classTags = const {},
 }) => ProgramTranslator(
   program,
   target,
   checksAssertions: checksAssertions,
   leaves: leaves,
+  classTags: classTags,
 ).translateExports(entries);
 
 /// Compiles the library and writes the full C header.
