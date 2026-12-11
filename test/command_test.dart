@@ -64,8 +64,9 @@ void main() {
     (['--no-ssa'], ['legacy']),
   ]) {
     test('${options.isEmpty ? 'by default' : options.single}, the existing '
-        'compiler builds what pub/ does not support yet', () async {
-      final program = '${work.path}/program';
+        'compiler builds what pub/ does not support yet, into a directory '
+        'it makes', () async {
+      final program = '${work.path}/missing/program';
       final built = await _dartc([
         source(
           'void main() { var s = 0; for (var i = 0; i < 3; i++) s += i; }',
