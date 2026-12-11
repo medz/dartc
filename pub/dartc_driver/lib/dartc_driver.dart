@@ -20,6 +20,14 @@ import 'package:dartc_runtime/dartc_runtime.dart';
 
 export 'package:dartc_aarch64/dartc_aarch64.dart'
     show arm64Stubs, arm64StubBytes;
+export 'package:dartc_assets/dartc_assets.dart'
+    show
+        AssetDemands,
+        AssetFailure,
+        CodeSupply,
+        assembleAssets,
+        parseAssets,
+        placements;
 export 'package:dartc_object/bytes.dart' show ByteWriter;
 export 'package:dartc_macos/dartc_macos.dart' show macosRecursiveMutex;
 export 'package:dartc_object/macho_archive.dart';

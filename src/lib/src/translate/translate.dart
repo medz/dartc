@@ -18,12 +18,14 @@ HirModule translateProgram(
   bool checksAssertions = false,
   Reasons? reasons,
   Map<ssa.Declaration, String> leaves = const {},
+  ssa.AssetDemands? assets,
 }) => ProgramTranslator(
   program,
   target,
   checksAssertions: checksAssertions,
   reasons: reasons,
   leaves: leaves,
+  assets: assets,
 ).translate();
 
 /// The C interface of the resolved library, independent of code generation.

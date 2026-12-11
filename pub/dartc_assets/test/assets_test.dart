@@ -1,0 +1,246 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:dartc_assets/dartc_assets.dart';
+import 'package:test/test.dart';
+
+/// The start of an ELF shared library for [machine].
+Uint8List _elf(int machine, {int type = 3}) {
+  final data = ByteData(64)
+    ..setUint32(0, 0x7f454c46)
+    ..setUint8(4, 2)
+    ..setUint8(5, 1)
+    ..setUint16(16, type, .little)
+    ..setUint16(18, machine, .little);
+  return data.buffer.asUint8List();
+}
+
+/// The start of a Mach-O arm64 dynamic library, signed if [isSigned].
+Uint8List _machO({bool isSigned = true, int cpu = 0x0100000c}) {
+  final data = ByteData(48)
+    ..setUint32(0, 0xfeedfacf, .little)
+    ..setUint32(4, cpu, .little)
+    ..setUint32(12, 6, .little)
+    ..setUint32(16, 1, .little)
+    ..setUint32(20, 16, .little)
+    ..setUint32(32, isSigned ? 0x1d : 0x19, .little)
+    ..setUint32(36, 16, .little);
+  return data.buffer.asUint8List();
+}
+
+late Directory _work;
+
+String _file(String name, Uint8List bytes) =>
+    (File('${_work.path}/$name')..writeAsBytesSync(bytes)).path;
+
+AssetDemands _demands(Iterable<String> ids, {bool anyId = false}) =>
+    AssetDemands()
+      ..ids.addAll(ids)
+      ..anyId = anyId;
+
+void main() {
+  setUp(() => _work = Directory.systemTemp.createTempSync('dartc-assets-'));
+  tearDown(() => _work.deleteSync(recursive: true));
+  group('--asset', _options);
+  group('assembly', _assembly);
+  group('assembly', _refusals);
+  group('placement', _placement);
+}
+
+void _options() {
+  test('gives a library file, a system library or the process', () {
+    final supplies = parseAssets([
+      'package:a/a.dart=build/lib a.so',
+      'package:b/b.dart=system:libsqlite3.so.0',
+      'package:c/c.dart=process',
+    ]);
+    expect(placements(supplies), {
+      'package:a/a.dart': 'bundled:lib/lib a.so',
+      'package:b/b.dart': 'system:libsqlite3.so.0',
+      'package:c/c.dart': 'process',
+    });
+  });
+
+  for (final (options, told) in [
+    (['package:a/a.dart'], 'Expected --asset <id>=<supply>'),
+    (['=x.so'], 'Expected --asset <id>=<supply>'),
+    (['package:a/a.dart='], 'Expected --asset <id>=<supply>'),
+    (['package:a/a.dart=system:'], 'Expected a library name'),
+    (['a=x.so', 'a=process'], '--asset a is given twice.'),
+  ]) {
+    test('refuses ${options.join(' ')}', () {
+      expect(
+        () => parseAssets(options),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            startsWith(told),
+          ),
+        ),
+      );
+    });
+  }
+}
+
+void _assembly() {
+  test('places only referenced supplies and reports every ID', () {
+    final library = _file('libx.so', _elf(62));
+    final assembly = assembleAssets(
+      _demands(['package:x/x.dart', 'package:y/y.dart', 'package:z/z.dart']),
+      parseAssets([
+        'package:x/x.dart=$library',
+        'package:w/w.dart=$library',
+        'package:y/y.dart=system:liby.so',
+        'package:z/z.dart=process',
+      ]),
+      'linux_x64',
+    );
+    expect(assembly.files.keys, ['lib/libx.so']);
+    expect(assembly.report, [
+      'package:w/w.dart: not referenced, left out',
+      'package:x/x.dart: lib/libx.so, from $library',
+      'package:y/y.dart: the system library liby.so',
+      'package:z/z.dart: the process',
+    ]);
+  });
+
+  test('looks up a referenced ID without a supply in the process', () {
+    final assembly = assembleAssets(
+      _demands(['package:x/x.dart']),
+      const {},
+      'linux_x64',
+    );
+    expect(assembly.files, isEmpty);
+    expect(assembly.report, [
+      'package:x/x.dart: no supply, looked up in the process',
+    ]);
+  });
+
+  test('places every supply when codeAsset may name any', () {
+    final assembly = assembleAssets(
+      _demands(const [], anyId: true),
+      parseAssets(['package:x/x.dart=${_file('libx.so', _elf(183))}']),
+      'linux_arm64',
+    );
+    expect(assembly.files.keys, ['lib/libx.so']);
+    expect(assembly.report.first, contains('every supply is placed'));
+  });
+
+  test('lets two IDs place the same library', () {
+    final library = _file('libx.so', _elf(62));
+    final assembly = assembleAssets(
+      _demands(['a', 'b']),
+      parseAssets(['a=$library', 'b=$library']),
+      'linux_x64',
+    );
+    expect(assembly.files.keys, ['lib/libx.so']);
+  });
+}
+
+void _refusals() {
+  for (final (name, target, bytes, told) in [
+    ('a missing file', 'linux_x64', null, 'does not exist.'),
+    (
+      'another architecture',
+      'linux_x64',
+      _elf(183),
+      'libx is ELF AArch64; linux-x64 needs an ELF x86-64 shared library.',
+    ),
+    (
+      'an ELF file that is no shared library',
+      'linux_arm64',
+      _elf(183, type: 2),
+      'libx is an ELF AArch64 file of type 2',
+    ),
+    (
+      'another system',
+      'macos_arm64',
+      _elf(183),
+      'libx is not a 64-bit Mach-O file; macos-arm64 needs a Mach-O arm64 '
+          'dynamic library.',
+    ),
+    (
+      'a Mach-O file for x86-64',
+      'macos_arm64',
+      _machO(cpu: 0x01000007),
+      'libx is Mach-O x86-64',
+    ),
+    (
+      'an unsigned Mach-O library',
+      'macos_arm64',
+      _machO(isSigned: false),
+      'libx has no code signature; sign it',
+    ),
+  ]) {
+    test('refuses $name', () {
+      final path = bytes == null ? '${_work.path}/libx' : _file('libx', bytes);
+      expect(
+        () => assembleAssets(_demands(['a']), parseAssets(['a=$path']), target),
+        throwsA(
+          isA<AssetFailure>().having(
+            (e) => e.message,
+            'message',
+            allOf(startsWith('Asset a: '), contains(told)),
+          ),
+        ),
+      );
+    });
+  }
+
+  test('accepts a signed Mach-O arm64 library', () {
+    final assembly = assembleAssets(
+      _demands(['a']),
+      parseAssets(['a=${_file('libx.dylib', _machO())}']),
+      'macos_arm64',
+    );
+    expect(assembly.files.keys, ['lib/libx.dylib']);
+  });
+
+  test('refuses two libraries placed under one name', () {
+    Directory('${_work.path}/other').createSync();
+    final first = _file('libx.so', _elf(62));
+    final second = _file('other/libx.so', _elf(62)..[63] = 1);
+    expect(
+      () => assembleAssets(
+        _demands(['a', 'b']),
+        parseAssets(['a=$first', 'b=$second']),
+        'linux_x64',
+      ),
+      throwsA(
+        isA<AssetFailure>().having(
+          (e) => e.message,
+          'message',
+          'Assets a and b both place lib/libx.so with different contents.',
+        ),
+      ),
+    );
+  });
+}
+
+void _placement() {
+  late AssetAssembly assembly;
+  late String executable;
+  setUp(() {
+    assembly = assembleAssets(
+      _demands(['a']),
+      parseAssets(['a=${_file('libx.so', _elf(62))}']),
+      'linux_x64',
+    );
+    executable = '${_work.path}/out/program';
+    Directory('${_work.path}/out').createSync();
+  });
+
+  test('writes libraries to lib/ beside the executable', () {
+    assembly.placeBeside(executable);
+    expect(File('${_work.path}/out/lib/libx.so').readAsBytesSync(), _elf(62));
+  });
+
+  test('replaces a file of the same name', () {
+    File('${_work.path}/out/lib/libx.so')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('old');
+    assembly.placeBeside(executable);
+    expect(File('${_work.path}/out/lib/libx.so').readAsBytesSync(), _elf(62));
+  });
+}

@@ -52,6 +52,9 @@ final class ProgramTranslator(
 
   /// Where to record why functions are part of the program, if anywhere.
   final Reasons? reasons,
+
+  /// Where to record the code assets the program references, if anywhere.
+  final ssa.AssetDemands? assets,
 }) with TypeValues {
   SourceUnit get _unit => program.main.units.first;
   @override
@@ -150,6 +153,10 @@ final class ProgramTranslator(
     );
     _translateAll();
     start.finish(_needs.eventLoop, _typeFunctions.finalizeAll, _needs.exitCode);
+    if (assets case final to?) {
+      to.ids.addAll(natives.assets);
+      to.anyId |= _functions.contains(natives.codeAsset(program));
+    }
     return _module(start.function, const {});
   }
 

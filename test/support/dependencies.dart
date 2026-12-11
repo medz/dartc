@@ -13,9 +13,11 @@ const _imports = <String, Set<String>>{
     'dartc_ir/ssa.dart',
     'dartc_object/dartc_object.dart',
   },
+  'dartc_assets': {},
   'dartc_driver': {
     'analyzer/dart/',
     'dartc_aarch64/dartc_aarch64.dart',
+    'dartc_assets/dartc_assets.dart',
     'dartc_ffi/dartc_ffi.dart',
     'dartc_frontend/dartc_frontend.dart',
     'dartc_ir/mir.dart',
@@ -106,6 +108,14 @@ const _legacyBridges = {
 const _exports = <String, Map<String, Set<String>>>{
   'pub/dartc_driver/lib/dartc_driver.dart': {
     'dartc_aarch64/dartc_aarch64.dart': {'arm64Stubs', 'arm64StubBytes'},
+    'dartc_assets/dartc_assets.dart': {
+      'AssetDemands',
+      'AssetFailure',
+      'CodeSupply',
+      'assembleAssets',
+      'parseAssets',
+      'placements',
+    },
     'dartc_ffi/dartc_ffi.dart': {},
     'dartc_frontend/dartc_frontend.dart': {'declarationOf'},
     'dartc_ir/ssa.dart': {'Declaration'},

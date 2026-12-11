@@ -1,0 +1,98 @@
+import 'dart:typed_data';
+
+/// Why programs for [target], such as `macos_arm64`, cannot load [bytes] as
+/// a dynamic library called [name], or null if they can.
+String? libraryMismatch(Uint8List bytes, String name, String target) {
+  final data = ByteData.sublistView(bytes);
+  final label = target.replaceAll('_', '-');
+  final (isMacos, arm64) = switch (target) {
+    'macos_arm64' => (true, true),
+    'linux_arm64' => (false, true),
+    'linux_x64' => (false, false),
+    _ => throw ArgumentError.value(target, 'target'),
+  };
+  final wanted = isMacos
+      ? 'a Mach-O arm64 dynamic library'
+      : 'an ELF ${arm64 ? 'AArch64' : 'x86-64'} shared library';
+  final found = isMacos
+      ? _machO(data)
+      : _elf(data, arm64 ? _elfAarch64 : _elfX64);
+  return switch (found) {
+    null => null,
+    _MissingSignature() =>
+      '$name has no code signature; sign it, for example with codesign -s -.',
+    _Other(:final what) => '$name is $what; $label needs $wanted.',
+  };
+}
+
+sealed class _Mismatch();
+
+final class _Other(final String what) extends _Mismatch;
+
+final class _MissingSignature() extends _Mismatch;
+
+const _elfX64 = 62, _elfAarch64 = 183;
+
+/// What is wrong with the ELF shared library in [data] for [machine].
+_Mismatch? _elf(ByteData data, int machine) {
+  if (data.lengthInBytes < 20 || data.getUint32(0) != 0x7f454c46) {
+    return _Other('not an ELF file');
+  }
+  if (data.getUint8(4) != 2 || data.getUint8(5) != 1) {
+    return _Other('not a 64-bit little-endian ELF file');
+  }
+  final type = data.getUint16(16, .little);
+  final found = data.getUint16(18, .little);
+  final architecture = switch (found) {
+    _elfX64 => 'x86-64',
+    _elfAarch64 => 'AArch64',
+    _ => 'machine $found',
+  };
+  if (found != machine) return _Other('ELF $architecture');
+  if (type != 3) return _Other('an ELF $architecture file of type $type');
+  return null;
+}
+
+const _machOMagic = 0xfeedfacf, _universalMagic = 0xcafebabe;
+const _arm64 = 0x0100000c, _dylib = 6, _codeSignature = 0x1d;
+
+/// What is wrong with the Mach-O arm64 dynamic library in [data], which may
+/// be universal.
+_Mismatch? _machO(ByteData data) {
+  if (data.lengthInBytes >= 8 && data.getUint32(0) == _universalMagic) {
+    final count = data.getUint32(4);
+    for (var i = 0; i < count; i++) {
+      final at = 8 + 20 * i;
+      if (at + 20 > data.lengthInBytes) break;
+      if (data.getUint32(at) != _arm64) continue;
+      final offset = data.getUint32(at + 8), size = data.getUint32(at + 12);
+      if (offset + size > data.lengthInBytes) break;
+      return _thinMachO(ByteData.sublistView(data, offset, offset + size));
+    }
+    return _Other('a universal file without arm64');
+  }
+  return _thinMachO(data);
+}
+
+_Mismatch? _thinMachO(ByteData data) {
+  if (data.lengthInBytes < 32 || data.getUint32(0, .little) != _machOMagic) {
+    return _Other('not a 64-bit Mach-O file');
+  }
+  final cpu = data.getUint32(4, .little);
+  if (cpu != _arm64) {
+    return _Other(
+      cpu == 0x01000007 ? 'Mach-O x86-64' : 'Mach-O of CPU type $cpu',
+    );
+  }
+  final type = data.getUint32(12, .little);
+  if (type != _dylib) return _Other('a Mach-O arm64 file of type $type');
+  final count = data.getUint32(16, .little);
+  var at = 32;
+  for (var i = 0; i < count && at + 8 <= data.lengthInBytes; i++) {
+    if (data.getUint32(at, .little) == _codeSignature) return null;
+    final size = data.getUint32(at + 4, .little);
+    if (size < 8) break;
+    at += size;
+  }
+  return _MissingSignature();
+}

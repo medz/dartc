@@ -3,6 +3,7 @@
 ### Compiler
 
 - Mixed builds are the default on macOS ARM64. The SSA compiler builds the functions it supports in executables, object files and static libraries, and the existing compiler builds the rest. When SSA refuses a program, the existing compiler builds all of it. `--no-ssa` and `CompileOptions(ssa: false)` use the existing compiler alone. `CompileOptions.experimentalSsa` is now `CompileOptions.ssa`; `--experimental-ssa` is still accepted.
+- `--asset <id>=<path>|system:<name>|process` supplies the code assets that `@Native` functions and `DynamicLibrary.codeAsset` name. Library files the executable references are copied to `lib/` beside it and loaded from there wherever the executable is moved. `--report-assets` lists each ID and where it is found. `@DefaultAsset` now gives the asset ID of a library's `@Native` functions, as `dart:ffi` documents. ([#367](https://github.com/medz/dartc/issues/367))
 
 ## [0.6.2](https://github.com/medz/dartc/compare/v0.6.1...v0.6.2) — 2026-12-09
 

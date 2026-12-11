@@ -1,5 +1,6 @@
 // Libraries that programs load.
 import 'dart:_heap/machine.dart' show load8, store8;
+import 'dart:_internal' show programFile;
 import 'dart:convert' show utf8;
 
 @Native<Pointer<Void> Function(Pointer<Uint8>, Int32)>(symbol: 'dlopen')
@@ -13,6 +14,11 @@ external int _dlclose(Pointer<Void> library);
 
 @Native<Pointer<Uint8> Function()>(symbol: 'dlerror')
 external Pointer<Uint8> _dlerror();
+
+@Native<Pointer<Uint8> Function(Pointer<Uint8>, Pointer<Uint8>)>(
+  symbol: 'realpath',
+)
+external Pointer<Uint8> _realPath(Pointer<Uint8> path, Pointer<Uint8> into);
 
 @Native<Pointer<Uint8> Function(Size)>(symbol: 'malloc')
 external Pointer<Uint8> _mallocBytes(int count);
@@ -70,8 +76,67 @@ DynamicLibrary _processLibrary() => DynamicLibrary._(_anyLibrary);
 DynamicLibrary _executableLibrary() => _load(null);
 
 @patch
-DynamicLibrary _codeAsset(String assetId) =>
-    throw ArgumentError("No asset with id '$assetId' found.");
+DynamicLibrary _codeAsset(String assetId) {
+  final at = _assetIndex(assetId);
+  if (at < 0) throw ArgumentError("No asset with id '$assetId' found.");
+  // Opened anew, so that closing it leaves what @Native functions use.
+  return _openAsset(assetId, _assets[at + 1]);
+}
+
+/// The libraries of code assets that were opened, at the index of their
+/// IDs in `_assets`.
+final _assetLibraries = <DynamicLibrary?>[];
+
+/// The index of [id] in `_assets`, or -1 if nothing supplies it.
+int _assetIndex(String id) {
+  for (var at = 0; at < _assets.length; at += 2) {
+    if (_assets[at] == id) return at;
+  }
+  return -1;
+}
+
+/// The library that supplies the asset [id], or null if nothing does.
+DynamicLibrary? _assetLibrary(String id) {
+  final at = _assetIndex(id);
+  if (at < 0) return null;
+  if (_assetLibraries.isEmpty) {
+    _assetLibraries.length = _assets.length;
+  }
+  return _assetLibraries[at] ??= _openAsset(id, _assets[at + 1]);
+}
+
+DynamicLibrary _openAsset(String id, String placement) {
+  if (placement == 'process') return DynamicLibrary._(_anyLibrary);
+  final isSystem = placement.startsWith('system:');
+  final name = placement.substring(isSystem ? 7 : 8);
+  final path = isSystem ? name : '${_programDirectory(id)}/$name';
+  final handle = _withText(path, (text) => _dlopen(text, 1));
+  if (handle._address == 0) {
+    final where = isSystem ? 'from the system library' : 'placed at';
+    throw ArgumentError(
+      "Couldn't load asset $id, $where $name ($path): ${_textAt(_dlerror())}",
+    );
+  }
+  return DynamicLibrary._(handle._address);
+}
+
+/// The directory of this executable, with links resolved.
+String _programDirectory(String id) {
+  final path = programFile();
+  // As long as any path, PATH_MAX, can be.
+  final real = _mallocBytes(4096);
+  final isKnown =
+      path != null &&
+      _withText(path, (text) => _realPath(text, real)._address != 0);
+  final resolved = isKnown ? _textAt(real) : null;
+  _freeBytes(real.cast());
+  if (resolved == null) {
+    throw ArgumentError(
+      "Couldn't load asset $id: this executable's path is unknown.",
+    );
+  }
+  return resolved.substring(0, resolved.lastIndexOf('/'));
+}
 
 @patch
 final class DynamicLibrary {
@@ -116,16 +181,29 @@ final class DynamicLibrary {
   void close() {
     if (_isClosed) return;
     _isClosed = true;
-    _dlclose(_pointer);
+    // The process is no library that was opened.
+    if (_handle != _anyLibrary) _dlclose(_pointer);
   }
 }
 
-/// The address of what is called [symbol] anywhere in the process, which is
-/// declared for [asset].
+/// The address of what is called [symbol] in the library that supplies
+/// [asset], else anywhere in the process, as `Native` documents.
 int _resolveNative(String symbol, String asset) {
+  final library = _assetLibrary(asset);
+  if (library != null) {
+    final found = _withText(symbol, (name) => _dlsym(library._pointer, name));
+    if (found._address != 0) return found._address;
+  }
   final process = DynamicLibrary._(_anyLibrary);
   final found = _withText(symbol, (name) => _dlsym(process._pointer, name));
   if (found._address != 0) return found._address;
+  if (library != null) {
+    throw ArgumentError(
+      "Couldn't resolve native function '$symbol' in asset $asset "
+      "(${_assets[_assetIndex(asset) + 1]}) or the process: "
+      "${_textAt(_dlerror())}",
+    );
+  }
   throw ArgumentError(
     "Couldn't resolve native function '$symbol' in '$asset' : "
     "No asset with id '$asset' found. No available native assets. "
