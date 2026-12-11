@@ -46,9 +46,8 @@ Future<void> main(List<String> arguments) async {
   }
   final before = await _side('before', commits.first);
   final after = await _side('after', commits.length == 2 ? commits[1] : 'HEAD');
-  final scratch = (Directory(
-    '${_repository()}/bench/.dart_tool',
-  )..createSync(recursive: true)).createTempSync('compare-');
+  final scratch = Directory('${_repository()}/.dart_tool')
+      .createTempSync('compare-');
   try {
     _programs(before, after, options, runs.firstOrNull ?? 11, scratch);
   } finally {
