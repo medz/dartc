@@ -37,11 +37,22 @@ final class _Closures(final _FunctionSources sources) {
       _targets.putIfAbsent((
         element,
         receiver,
-      ), () => _Target(element, receiver, _firstTag + _targets.length));
+      ), () => _Target(element, receiver, _tag(receiver != null)));
 
-  /// Targets are tagged after the classes, so a packed receiver's layout
-  /// has a tag of its own.
-  late final _firstTag = sources.objects.classes.length;
+  /// Tags given to targets. A target with a receiver is packed on the heap,
+  /// so its tag follows the classes' and has a layout of its own. Other
+  /// targets are packed in the frame and count from zero, which is free to
+  /// store.
+  final _tags = <int>{};
+  late final _next = [0, sources.objects.classes.length];
+
+  int _tag(bool heap) {
+    final i = heap ? 1 : 0;
+    while (!_tags.add(_next[i])) {
+      _next[i]++;
+    }
+    return _next[i]++;
+  }
 
   _CapturePlan plan(ExecutableElement owner) => _plans.putIfAbsent(owner, () {
     final result = _CapturePlan(owner, literals);
