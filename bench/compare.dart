@@ -39,6 +39,7 @@ Future<void> main(List<String> arguments) async {
   if (commits.isEmpty ||
       commits.length > 2 ||
       runs.length > 1 ||
+      runs.any((n) => n < 1) ||
       commits.length + runs.length + (conformance ? 1 : 0) != own.length) {
     stderr.writeln(_usage);
     exit(64);
@@ -130,6 +131,9 @@ void _programs(
     final a = built['before'], b = built['after'];
     if (a == null || b == null) continue;
     if (_same(a, b)) {
+      if (_run(a, program.arguments, null).stdout != expected) {
+        throw StateError('${program.name} printed something else.');
+      }
       print(
         '| ${program.name} | ${File(a).lengthSync()} | ${_text(a)} | '
         '| | | same bytes |',
