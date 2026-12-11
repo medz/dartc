@@ -17,9 +17,18 @@ import 'package:dartc_driver/dartc_driver.dart'
         SsaCodeContract,
         SsaCommandFallback,
         SsaCommandImage,
+        AssetDemands,
         SsaObjectContract;
 
-export 'package:dartc_driver/dartc_driver.dart' show SsaVerificationError;
+export 'package:dartc_driver/dartc_driver.dart'
+    show
+        AssetDemands,
+        AssetFailure,
+        CodeSupply,
+        SsaVerificationError,
+        assembleAssets,
+        parseAssets,
+        placements;
 
 enum ExecutableBackend() {
   ssa,
@@ -46,6 +55,8 @@ Future<Uint8List> buildProgram(
 ) async => (await buildExecutable(path, sdk, options)).bytes;
 
 /// Builds and identifies the backend that supplied the executable's code.
+///
+/// Records the code assets that the executable references in [assets].
 Future<ExecutableBuild> buildExecutable(
   String path,
   SdkSources sdk,
@@ -53,11 +64,12 @@ Future<ExecutableBuild> buildExecutable(
   bool requireSsa = false,
   SsaExecutableContract? contract,
   bool? verifiesSsa,
+  AssetDemands? assets,
 }) async {
   final program = await loadProgram(path, sdk: sdk);
   final required = requireSsa || contract != null;
   if ((!options.ssa || options.target != .macosArm64) && !required) {
-    return _executable(program, path, options, wantsSsa: false);
+    return _executable(program, path, options, wantsSsa: false, assets: assets);
   }
   try {
     return await _executable(
@@ -68,11 +80,18 @@ Future<ExecutableBuild> buildExecutable(
       requireSsa: requireSsa,
       contract: contract,
       verifiesSsa: verifiesSsa,
+      assets: assets,
     );
   } on CompileFailure catch (failure) {
     // By default, the existing compiler alone builds what SSA refuses.
     if (required || !failure.problems.every(_isUnsupported)) rethrow;
-    final legacy = await _executable(program, path, options, wantsSsa: false);
+    final legacy = await _executable(
+      program,
+      path,
+      options,
+      wantsSsa: false,
+      assets: assets,
+    );
     return (
       bytes: legacy.bytes,
       backend: legacy.backend,
@@ -92,6 +111,7 @@ Future<ExecutableBuild> _executable(
   bool requireSsa = false,
   SsaExecutableContract? contract,
   bool? verifiesSsa,
+  AssetDemands? assets,
 }) async {
   final target = options.target;
   final plan = wantsSsa && target == .macosArm64
@@ -131,6 +151,7 @@ Future<ExecutableBuild> _executable(
     target: target,
     checksAssertions: options.checksAssertions,
     leaves: plan?.bridgeSymbols ?? const {},
+    assets: assets,
   );
   var code = _emit(module, options, entry: entrySymbol);
   var backend = ExecutableBackend.legacy;

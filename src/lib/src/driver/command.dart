@@ -23,6 +23,10 @@ Usage: dartc <source.dart> -o <output> [options]
   --report-backend     report the actual executable backend after writing it
   --no-simplify-mir    disable optional SSA MIR optimization
   --workers <count>    SSA compiler workers (default: automatic, up to host CPUs)
+  --asset <id>=<supply>
+                       supply a code asset: a library file, which is placed
+                       in lib/ beside the executable, system:<name> or process
+  --report-assets      report where each code asset is found
   -h, --help           show this''';
 
 /// A command that cannot be understood.
@@ -53,6 +57,9 @@ Future<int> runCommand(
   } on SsaVerificationError catch (failure) {
     errors.writeln(failure);
     return 1;
+  } on AssetFailure catch (failure) {
+    errors.writeln(failure);
+    return 1;
   } on IOException catch (error) {
     errors.writeln(error);
     return 1;
@@ -73,11 +80,13 @@ final class _Command(
   bool _requireSsa = false;
   bool _reportBackend = false;
   int? _workers;
+  late final Map<String, CodeSupply> _supplies;
+  bool _reportsAssets = false;
   final _optimizations = {...Optimization.values};
   final _environment = <String, String>{};
 
   this {
-    final sources = <String>[];
+    final sources = <String>[], assets = <String>[];
     String? output;
     final rest = arguments.iterator;
     while (rest.moveNext()) {
@@ -119,6 +128,10 @@ final class _Command(
           _requireSsa = true;
         case '--report-backend':
           _reportBackend = true;
+        case '--asset':
+          assets.add(value('--asset'));
+        case '--report-assets':
+          _reportsAssets = true;
         case '--no-simplify-mir':
           _optimizations.remove(Optimization.simplifyMir);
         case '--workers':
@@ -140,6 +153,14 @@ final class _Command(
       throw _UsageError(
         '--require-ssa and --report-backend are for executables.',
       );
+    }
+    if (_kind != null && (assets.isNotEmpty || _reportsAssets)) {
+      throw _UsageError('--asset and --report-assets are for executables.');
+    }
+    try {
+      _supplies = parseAssets(assets);
+    } on FormatException catch (error) {
+      throw _UsageError(error.message);
     }
     if (_header != null && _kind == null) {
       throw _UsageError('Only libraries have headers.');
@@ -191,14 +212,20 @@ final class _Command(
     final sdk = await _sdk(options);
     final kind = _kind, header = _header;
     if (kind == null) {
+      final demands = AssetDemands();
       final build = await buildExecutable(
         _source,
-        sdk,
+        sdk.withAssets(placements(_supplies)),
         options,
         requireSsa: _requireSsa,
         contract: contract,
+        assets: demands,
       );
+      final assets = assembleAssets(demands, _supplies, target.label)
+        ..checkBeside(_output);
       writeOutput(build.bytes, _output, isExecutable: true);
+      assets.placeBeside(_output);
+      if (_reportsAssets) assets.report.forEach(output.writeln);
       if (_reportBackend) {
         output.writeln(
           'backend=${build.backend.name} target=${target.label.replaceAll('_', '-')}',

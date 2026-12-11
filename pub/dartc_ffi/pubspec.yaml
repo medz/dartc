@@ -9,3 +9,6 @@ dependencies:
   analyzer: 14.7.0
   dartc:
     path: ../dartc
+
+dev_dependencies:
+  test: 1.33.0

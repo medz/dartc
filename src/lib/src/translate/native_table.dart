@@ -24,6 +24,15 @@ final class NativeTable(final ProgramScope _scope, final SourceUnit _unit)
   final _counts = <String, int>{};
   final _addresses = <Element, HirGlobal>{};
 
+  /// The IDs of the code assets whose functions are looked up.
+  final assets = <String>{};
+
+  /// What `DynamicLibrary.codeAsset` calls in [program].
+  ExecutableElement codeAsset(SourceProgram program) => program.sdk
+      .firstWhere((library) => '${library.element.uri}' == 'dart:ffi')
+      .element
+      .getTopLevelFunction('_codeAsset')!;
+
   /// Where the addresses of functions are kept.
   Iterable<HirGlobal> get globals => [..._addresses.values, ..._made.values];
 
@@ -208,6 +217,7 @@ final class NativeTable(final ProgramScope _scope, final SourceUnit _unit)
     if (element.library!.isInSdk && element is! PropertyInducingElement) {
       return builder.add(HirNativeFunction(symbol));
     }
+    assets.add(asset);
     final global = _addresses[element] ??= HirGlobal(
       'address of $symbol',
       .integer,
