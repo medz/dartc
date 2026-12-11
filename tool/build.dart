@@ -3,9 +3,10 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:dartc/compiler_api.dart';
-import 'package:dartc_compiler/driver.dart';
 import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/source.dart';
+// ignore: implementation_imports
+import 'package:dartc_compiler/src/driver/sdk.dart' show sdkFor;
 
 import 'release.dart' show writeRelease;
 
@@ -13,6 +14,7 @@ const _nativeAssets = 'pub/dartc/native';
 
 const _usage = '''
 Usage: dart run tool/build.dart [--with=<dartc>] [--release] [output]
+       bootstrap --checkout=<path> --with=<dartc> [--release] [output]
 
 Builds dartc with dartc, as one program that needs no other files, at output
 (build/dartc). Without --with, the compiler that builds it runs from its source
@@ -23,31 +25,67 @@ its shared library:
 build/standalone/<target>/dartc,
 build/standalone/dartc-<target>.tar.xz, its .json manifest and $_nativeAssets/<target>/libdartc.''';
 
-Future<void> main(List<String> arguments) async {
-  final withOption = [
+Future<void> main(List<String> arguments) =>
+    build(arguments, sourceRunner: Platform.resolvedExecutable);
+
+/// Builds from a prepared checkout. Only the SDK entry point has a source runner.
+Future<void> build(List<String> arguments, {String? sourceRunner}) async {
+  List<String> values(String option) => [
     for (final a in arguments)
-      if (a.startsWith('--with=')) a.substring('--with='.length),
+      if (a.startsWith(option)) a.substring(option.length),
   ];
+  final withOption = values('--with='), checkoutOption = values('--checkout=');
   final release = arguments.contains('--release');
   final rest = [
     for (final a in arguments)
       if (!a.startsWith('--')) a,
   ];
   if (withOption.length > 1 ||
+      checkoutOption.length > 1 ||
+      [...withOption, ...checkoutOption].any((value) => value.isEmpty) ||
+      (sourceRunner == null &&
+          (withOption.isEmpty || checkoutOption.isEmpty)) ||
       rest.length > 1 ||
-      withOption.length + rest.length + (release ? 1 : 0) != arguments.length) {
+      withOption.length +
+              checkoutOption.length +
+              rest.length +
+              (release ? 1 : 0) !=
+          arguments.length) {
     stderr.writeln(_usage);
+    exit(64);
+  }
+  final seed = withOption.singleOrNull;
+  final compiler = seed == null
+      ? sourceRunner!
+      : sourceRunner == null || seed.contains(Platform.pathSeparator)
+      ? File(seed).absolute.path
+      : seed;
+  if (checkoutOption.singleOrNull case final path?) {
+    final checkout = Directory(path);
+    if (!File.fromUri(checkout.uri.resolve('src/sdk/std/version'))
+        .existsSync()) {
+      stderr.writeln('Not a dartc checkout: $path');
+      exit(64);
+    }
+    Directory.current = checkout;
+  }
+  if (!File('.dart_tool/package_config.json').existsSync() ||
+      !File('.dart_tool/package_graph.json').existsSync()) {
+    stderr.writeln(
+      'Prepare the checkout with dart pub get and dart run patchwork apply analyzer.',
+    );
     exit(64);
   }
   final output = rest.firstOrNull ?? 'build/dartc';
   File(output).parent.createSync(recursive: true);
-  final command = await _writeCommandEntry();
-  final source = withOption.isEmpty
-      ? [Platform.resolvedExecutable, command.path]
-      : [withOption.single];
-  await _compile(source, [command.path, '-o', output]);
+  final archive = _sdkArchive();
+  final command = await _writeCommandEntry(archive);
+  await _compile(
+    [compiler, if (seed == null) command.path],
+    [command.path, '-o', output],
+  );
   if (!release) return;
-  final library = await _writeLibraryEntry();
+  final library = await _writeLibraryEntry(archive);
   for (final target in Target.values) {
     final label = target.label;
     final mac = target.system == OperatingSystem.macos;
@@ -104,15 +142,31 @@ Future<void> _run(String executable, List<String> arguments) async {
   }
 }
 
+/// Reads the sources in this checkout, not those in the running compiler.
+String _sdkArchive() {
+  final files = readSdkFiles(
+    std: Directory('src/sdk/std'),
+    native: Directory('src/sdk/native'),
+    heap: Directory('src/lib/src/heap'),
+  );
+  return SdkArchive.pack([
+    for (final target in Target.values) sdkFor(target, files),
+  ]);
+}
+
 /// Writes an entry point that carries the libraries for every target.
-Future<File> _writeEmbedded(String name, String imports, String body) async {
-  final sdks = [for (final target in Target.values) await packagedSdk(target)];
+Future<File> _writeEmbedded(
+  String name,
+  String archive,
+  String imports,
+  String body,
+) async {
   String literal(Object value) => jsonEncode(value).replaceAll(r'$', r'\$');
   final bytes = utf8.encode('''
 import 'package:dartc/compiler_api.dart';
 import 'package:dartc_compiler/source.dart';
 $imports
-final _sdk = SdkArchive(${literal(SdkArchive.pack(sdks))});
+final _sdk = SdkArchive(${literal(archive)});
 SdkSources embeddedSdk(CompileOptions options) =>
     _sdk.view(options.target.index).withEnvironment(options.environment);
 
@@ -135,8 +189,9 @@ $body''');
 }
 
 /// Writes the entry point of the standalone compiler.
-Future<File> _writeCommandEntry() => _writeEmbedded(
+Future<File> _writeCommandEntry(String archive) => _writeEmbedded(
   'main',
+  archive,
   '''
 import 'dart:io';
 
@@ -156,8 +211,9 @@ Future<void> main(List<String> arguments) async {
 );
 
 /// Writes the entry point of the shared library behind the public interfaces.
-Future<File> _writeLibraryEntry() => _writeEmbedded(
+Future<File> _writeLibraryEntry(String archive) => _writeEmbedded(
   'library',
+  archive,
   '''
 import 'dart:ffi';
 import 'package:dartc/interop.dart';

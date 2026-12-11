@@ -314,6 +314,40 @@ cd pub/dartc && dart test
 dart pub -C pub/dartc publish --dry-run
 ```
 
+### Build with a published dartc
+
+Use a verified standalone dartc for the build machine as the seed. Run the
+dependency preparation above first and check the seed archive's SHA-256
+against its release manifest. If you move the prepared checkout, keep
+the resolved packages and patched analyzer at the locations referenced by
+`.dart_tool/package_config.json`. The native build does not resolve packages.
+
+```sh
+seed=/absolute/path/to/dartc
+mkdir -p build
+"$seed" tool/bootstrap.dart -o build/bootstrap
+build/bootstrap --checkout="$PWD" --with="$seed"
+```
+
+The seed compiles the build tool and then the first new compiler. The tool
+reads and embeds the standard libraries from the named checkout. Neither
+step runs the Dart SDK. A relative seed path is resolved from the caller's
+directory; a relative output path is inside the checkout. Pass `--release`
+to the same command to have the new
+compiler write the standalone releases and shared compiler libraries above;
+`xz` is needed for the archives. Pub package preparation, testing and
+publishing remain separate.
+
+To check a seed, use the new compiler to rebuild the same checkout twice
+in succession. Compare the second and third generations, not the seed
+and the first generation:
+
+```sh
+build/bootstrap --checkout="$PWD" --with="$PWD/build/dartc" build/dartc-2
+build/bootstrap --checkout="$PWD" --with="$PWD/build/dartc-2" build/dartc-3
+cmp build/dartc-2 build/dartc-3
+```
+
 ---
 
 <div align="center">
