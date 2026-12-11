@@ -1,17 +1,15 @@
 import 'dart:typed_data';
 
-import 'package:dartc_compiler/emit.dart';
+import 'package:dartc_aarch64/dartc_aarch64.dart'
+    show arm64Stubs, arm64StubBytes;
+import 'package:dartc_linker/dartc_linker.dart';
+import 'package:dartc_object/bytes.dart';
+import 'package:dartc_object/dartc_object.dart';
+import 'package:dartc_object/elf.dart';
 
-import 'bytes.dart';
-import 'elf_base_fixups.dart';
-import 'elf_headers.dart';
-import 'elf_layout.dart';
-import 'elf_machine.dart';
-import 'elf_symbols.dart';
-import 'pack.dart';
-import 'relocate.dart';
-
-/// What programs can find functions of C in, like with the official runtime.
+part 'src/elf_base_fixups.dart';
+part 'src/elf_layout.dart';
+part 'src/elf_machine.dart';
 
 /// Builds a Linux executable.
 ///
@@ -19,72 +17,76 @@ import 'relocate.dart';
 /// system libraries then. With [namesFunctions], tools like profilers find the
 /// name of every function.
 Uint8List linkElf(
-  EmittedCode code, {
+  NativeObject code,
+  ElfMachine machine, {
   required String entry,
   bool namesFunctions = false,
-}) => _ElfImage(code, entry: entry, namesFunctions: namesFunctions).build();
+}) => _ElfImage(
+  code,
+  machine,
+  entry: entry,
+  namesFunctions: namesFunctions,
+).build();
 
 /// Builds a Linux library that programs load as [name].
 Uint8List linkElfLibrary(
-  EmittedCode code, {
+  NativeObject code,
+  ElfMachine machine, {
   required String name,
   bool namesFunctions = false,
-}) => _ElfImage(code, name: name, namesFunctions: namesFunctions).build();
+}) => _ElfImage(
+  code,
+  machine,
+  name: name,
+  namesFunctions: namesFunctions,
+).build();
 
 final class _ElfImage(
-  final EmittedCode code, {
+  final NativeObject code,
+  final ElfMachine machine, {
   final String? entry,
   final String? name,
   final bool namesFunctions = false,
 }) {
-  late final machine = ElfMachine.of(code.architecture);
   final names = ElfNames();
 
-  late final constants = packParts({
-    ...code.data,
-    for (final MapEntry(key: name, value: entries) in code.tables.entries)
-      name: Uint8List(entries.length * 4),
-  });
-  late final constObjects = packObjects(code, writable: false);
-  late final data = packObjects(code, writable: true);
-  late final backedBytes = backedDataBytes(code, data, 16, rela: true);
-  bool get _hasBss => backedBytes < data.bytes.length;
+  late final constants = code.constants;
+  late final constObjects = code.readOnly;
+  late final data = code.data;
+
+  /// A separate zero-fill section costs its header and name. RELA
+  /// supplies the pointer values, even for slots outside the file.
+  late final backedBytes = () {
+    final bytes = data.bytes.length;
+    const overhead = ElfHeaders.sectionBytes + 8;
+    if (bytes < 16 + overhead) return bytes;
+    final end = code.initializedBytes(inPlace: false);
+    final extent = end == 0 ? 16 : aligned(end, 16);
+    return bytes - extent >= overhead ? extent : bytes;
+  }();
 
   static const _libraries = ['libc.so.6', 'libm.so.6'];
   late final _imported = code.externals;
-  late final _importNumbers = {
-    for (final (i, name) in _imported.indexed) name: i + 1,
-  };
   late final _exported = code.exports.keys.toList();
   late final _fixups = [
-    for (final MapEntry(key: name, value: object) in code.objects.entries)
-      for (final MapEntry(key: word, value: target)
-          in object.references.entries)
-        (
-          writable: object.writable,
-          offset: (object.writable ? data : constObjects).offsets[name]! + word,
-          target: target,
-          addend: object.addends[word] ?? 0,
-        ),
+    for (final section in [constObjects, data])
+      for (final MapEntry(key: offset, value: target)
+          in section.pointers.entries)
+        (writable: section == data, offset: offset, target: target),
   ];
-  ElfBaseFixups? _packRelativeFixups(int imageEnd) {
-    if (entry != linuxEntrySymbol) return null;
-    return ElfBaseFixups.pack(
-      _fixups,
-      imports: _importNumbers,
-      backedBytes: backedBytes,
-      // Only addends that fit even in the larger RELA image go in the table.
-      addendLimit: 0xffffffff - imageEnd,
-      stubBytes: machine.resolverBytes,
-      alignment: code.alignment,
-    );
-  }
 
   late final ({ElfLayout layout, ElfBaseFixups? packed}) _image = () {
     final fallback = _layout(null);
-    final packed = _packRelativeFixups(
-      fallback.data.address + data.bytes.length,
-    );
+    final packed =
+        entry == null || fallback.data.address + data.memoryBytes >= 1 << 32
+        ? null
+        : ElfBaseFixups.pack(
+            _fixups,
+            imports: code.importNumbers,
+            backedBytes: backedBytes,
+            stubBytes: machine.resolverBytes,
+            alignment: code.alignment,
+          );
     if (packed == null) {
       return (layout: fallback, packed: null);
     }
@@ -104,36 +106,26 @@ final class _ElfImage(
   ElfLayout get layout => _image.layout;
   ElfBaseFixups? get _packed => _image.packed;
 
-  /// The sections that the file tells about, in order.
-  late final _sections = [
-    if (entry != null) '.interp',
-    '.note.gnu.build-id',
-    '.hash',
-    '.dynsym',
-    '.dynstr',
-    '.rela.dyn',
-    '.rodata',
-    '.text',
-    '.dynamic',
-    '.got',
-    '.data.rel.ro',
-    '.data',
-    if (_hasBss) '.bss',
-    if (namesFunctions) ...['.symtab', '.strtab'],
-    '.shstrtab',
-  ];
+  /// Register loaded sections before encoding symbols that refer to them.
+  late final file = ElfFile(
+    machine,
+    segments: _segmentCount,
+    entry: switch (entry) {
+      null => 0,
+      final symbol =>
+        addresses[symbol] ?? (throw ImageError('No entry function $symbol.')),
+    },
+  );
 
-  int _section(String name) => _sections.indexOf(name) + 1;
-
-  List<ElfSymbol> _symbols(Map<String, int> addresses) => [
+  List<ElfSymbol> get _symbols => [
     for (final name in _imported)
       (name: name, type: .none, section: 0, value: 0, isGlobal: true),
     for (final name in _exported)
       (
         name: name,
         type: .function,
-        section: _section('.text'),
-        value: addresses[code.exports[name]] ?? 0,
+        section: file.index('.text'),
+        value: addresses[code.exports[name]]!,
         isGlobal: true,
       ),
   ];
@@ -146,11 +138,11 @@ final class _ElfImage(
         (
           name: name,
           type: .function,
-          section: _section('.text'),
+          section: file.index('.text'),
           value: addresses[name]!,
           isGlobal: false,
         ),
-      ..._symbols(addresses),
+      ..._symbols,
     ], names);
     return (symbols: symbols, names: names.finish());
   }();
@@ -160,7 +152,9 @@ final class _ElfImage(
       names[library];
     }
     if (name case final name?) names[name];
-    encodeElfSymbols(_symbols(const {}), names);
+    for (final symbol in [..._imported, ..._exported]) {
+      names[symbol];
+    }
     return names.finish();
   }();
 
@@ -203,7 +197,7 @@ final class _ElfImage(
             ElfHeaders.relocationBytes,
       },
       constantBytes: constants.bytes.length + (packed?.tapeBytes ?? 0),
-      codeBytes: code.text.length,
+      codeBytes: code.text.bytes.length,
       importCount: _imported.length,
       fixupBytes: packed == null ? 0 : machine.resolverBytes,
       dynamicBytes: _dynamicEntries(null).length * 16,
@@ -213,22 +207,18 @@ final class _ElfImage(
     );
   }
 
-  bool get _hasData => data.bytes.isNotEmpty;
+  bool get _hasData => data.memoryBytes != 0;
 
   int get _segmentCount => (entry == null ? 7 : 9) + (_hasData ? 1 : 0);
 
-  late final Map<String, int> addresses = {
-    for (final (i, name) in _imported.indexed)
-      name: layout['stubs'].address + i * machine.stubBytes,
-    for (final (offsets, part) in [
-      (code.functions, 'text'),
-      (constants.offsets, 'constants'),
-      (constObjects.offsets, 'constObjects'),
-      (data.offsets, 'data'),
-    ])
-      for (final MapEntry(:key, :value) in offsets.entries)
-        key: layout[part].address + value,
-  };
+  late final addresses = code.addresses(
+    textAt: layout['text'].address,
+    stubsAt: layout['stubs'].address,
+    stubBytes: machine.stubBytes,
+    constantsAt: layout['constants'].address,
+    objectsAt: layout['constObjects'].address,
+    dataAt: layout['data'].address,
+  );
 
   /// What tells the loader about the tables, where [layout] says.
   List<(int, int)> _dynamicEntries(ElfLayout? layout) {
@@ -277,11 +267,11 @@ final class _ElfImage(
       add(layout['slots'].address + i * 8, machine.slotRelocation, i + 1, 0);
     }
     for (final fixup in _fixups) {
-      final (:target, :addend, writable: _, offset: _) = fixup;
+      final target = fixup.target;
       if (_packed?.sites.contains(fixup) ?? false) continue;
       final at = _fixupAddress(fixup);
-      if (_importNumbers[target] case final number?) {
-        add(at, machine.absoluteRelocation, number, addend);
+      if (code.importNumbers[target] case final number?) {
+        add(at, machine.absoluteRelocation, number + 1, 0);
       } else {
         add(at, machine.baseRelocation, 0, _fixupValue(fixup));
       }
@@ -301,9 +291,8 @@ final class _ElfImage(
       layout[fixup.writable ? 'data' : 'constObjects'].address + fixup.offset;
 
   int _fixupValue(ElfObjectRelocation fixup) =>
-      (addresses[fixup.target] ??
-          (throw ImageError('No symbol ${fixup.target}.'))) +
-      fixup.addend;
+      addresses[fixup.target] ??
+      (throw ImageError('No symbol ${fixup.target}.'));
 
   Uint8List _fixupCode() {
     if (_packed != null) {
@@ -314,17 +303,8 @@ final class _ElfImage(
     return Uint8List(0);
   }
 
-  Uint8List _text() {
-    final text = Uint8List.fromList(code.text);
-    relocate(text, layout['text'].address, code.relocations, addresses);
-    return text;
-  }
-
   Uint8List _constants() {
-    final bytes = constants.bytes;
-    code.tables.forEach((name, entries) {
-      fillTable(bytes, constants.offsets[name]!, name, entries, addresses);
-    });
+    final bytes = code.linkedConstants(addresses);
     if (_packed case final packed?) {
       return (BytesBuilder(copy: false)
             ..add(bytes)
@@ -335,15 +315,16 @@ final class _ElfImage(
   }
 
   Uint8List build() {
+    _loadedSections();
     final contents = {
       if (entry != null) 'interp': _interpreter,
       'note': _note,
       'hash': hash,
-      'dynsym': encodeElfSymbols(_symbols(addresses), names),
+      'dynsym': encodeElfSymbols(_symbols, names),
       'dynstr': _nameBytes,
       'rela': _relocations(),
       'constants': _constants(),
-      'text': _text(),
+      'text': code.linkedText(layout['text'].address, addresses),
       'stubs': machine.stubs(
         _imported,
         layout['stubs'].address,
@@ -355,56 +336,26 @@ final class _ElfImage(
       'constObjects': constObjects.bytes,
       'data': Uint8List.sublistView(data.bytes, 0, backedBytes),
     };
-    final out = ByteWriter(.little);
-    final sectionNames = ElfNames();
-    for (final name in _sections) {
-      sectionNames[name];
-    }
-    // Tables that are not loaded, each with the alignment of its entries.
-    final unloaded = {
-      if (namesFunctions) ...{
-        '.symtab': (_toolSymbols.symbols, 8),
-        '.strtab': (_toolSymbols.names, 1),
-      },
-      '.shstrtab': (sectionNames.finish(), 1),
-    };
-    final parts = <String, ElfPart>{};
-    var at = layout['data'].end;
-    unloaded.forEach((name, table) {
-      final (bytes, alignment) = table;
-      at = (at + alignment - 1) ~/ alignment * alignment;
-      parts[name] = ElfPart(at, 0, bytes.length);
-      at += bytes.length;
-    });
-    final sectionsAt = (at + 7) ~/ 8 * 8;
-    writeElfHeader(
-      out,
-      type: 3,
-      machine: machine.number,
-      entry: switch (entry) {
-        null => 0,
-        final entry =>
-          addresses[entry] ?? (throw ImageError('No entry function $entry.')),
-      },
-      segments: _segmentCount,
-      sectionsAt: sectionsAt,
-      sections: _sections.length + 1,
-    );
+    final out = file.out;
     _writeSegments(out);
     contents.forEach((name, bytes) {
       out
         ..zeros(layout[name].offset - out.length)
         ..bytes(bytes);
     });
-    unloaded.forEach((name, table) {
-      out
-        ..zeros(parts[name]!.offset - out.length)
-        ..bytes(table.$1);
-    });
-    out.align(8);
-    _writeLoadedSections(out, sectionNames);
-    _writeUnloadedSections(out, sectionNames, parts);
-    return out.finish();
+    if (namesFunctions) {
+      file.append(
+        '.symtab',
+        2,
+        _toolSymbols.symbols,
+        link: '.strtab',
+        info: code.functionNames.length + 1,
+        entryBytes: elfSymbolBytes,
+        alignment: 8,
+      );
+      file.append('.strtab', 3, _toolSymbols.names);
+    }
+    return file.finish();
   }
 
   void _writeSegments(ByteWriter out) {
@@ -437,7 +388,7 @@ final class _ElfImage(
     segment(load, read | write, layout.constant, memory: constantBytes);
     // Nothing loads a segment without bytes.
     if (_hasData) {
-      segment(load, read | write, layout.data, memory: data.bytes.length);
+      segment(load, read | write, layout.data, memory: data.memoryBytes);
     }
     segment(dynamic, read | write, layout['dynamic'], align: 8);
     segment(stack, read | write, ElfPart(0, 0, 0), align: 16);
@@ -450,107 +401,62 @@ final class _ElfImage(
     );
   }
 
-  void _writeLoadedSections(ByteWriter out, ElfNames names) {
+  void _loadedSections() {
     const program = 1, strings = 3, relocations = 4, hash = 5, dynamic = 6;
     const note = 7, noBits = 8;
     const symbols = 11, write = 1, allocate = 2, execute = 4;
-    out.zeros(ElfHeaders.sectionBytes);
-    void section(
-      String name,
-      int type,
-      int flags,
-      ElfPart part, {
-      int link = 0,
-      int info = 0,
-      int entryBytes = 0,
-      int alignment = 16,
-    }) => writeElfSection(
-      out,
-      name: names[name],
-      type: type,
-      flags: flags,
-      address: part.address,
-      offset: part.offset,
-      bytes: part.bytes,
-      link: link,
-      info: info,
-      entryBytes: entryBytes,
-      alignment: alignment,
-    );
-    final dynamicSymbols = _section('.dynsym');
-    final dynamicNames = _section('.dynstr');
     if (entry != null) {
-      section('.interp', program, allocate, layout['interp'], alignment: 1);
+      file.section(
+        '.interp',
+        program,
+        allocate,
+        layout['interp'],
+        alignment: 1,
+      );
     }
     final buildId = layout['note'];
-    section('.note.gnu.build-id', note, allocate, buildId, alignment: 4);
-    section('.hash', hash, allocate, layout['hash'], link: dynamicSymbols);
-    section(
+    file.section('.note.gnu.build-id', note, allocate, buildId, alignment: 4);
+    file.section('.hash', hash, allocate, layout['hash'], link: '.dynsym');
+    file.section(
       '.dynsym',
       symbols,
       allocate,
       layout['dynsym'],
-      link: dynamicNames,
+      link: '.dynstr',
       info: 1,
       entryBytes: elfSymbolBytes,
     );
-    section('.dynstr', strings, allocate, layout['dynstr'], alignment: 1);
-    section(
+    file.section('.dynstr', strings, allocate, layout['dynstr'], alignment: 1);
+    file.section(
       '.rela.dyn',
       relocations,
       allocate,
       layout['rela'],
-      link: dynamicSymbols,
+      link: '.dynsym',
       entryBytes: ElfHeaders.relocationBytes,
     );
-    section('.rodata', program, allocate, layout['constants']);
-    section('.text', program, allocate | execute, layout.code);
-    section(
+    file.section('.rodata', program, allocate, layout['constants']);
+    file.section('.text', program, allocate | execute, layout.code);
+    file.section(
       '.dynamic',
       dynamic,
       allocate | write,
       layout['dynamic'],
-      link: dynamicNames,
+      link: '.dynstr',
       entryBytes: 16,
     );
-    section('.got', program, allocate | write, layout['slots']);
+    file.section('.got', program, allocate | write, layout['slots']);
     final objects = layout['constObjects'];
-    section('.data.rel.ro', program, allocate | write, objects);
-    section('.data', program, allocate | write, layout.data);
-    if (_hasBss) {
+    file.section('.data.rel.ro', program, allocate | write, objects);
+    file.section('.data', program, allocate | write, layout.data);
+    if (backedBytes < data.memoryBytes) {
       final end = layout.data;
-      section(
+      file.section(
         '.bss',
         noBits,
         allocate | write,
-        ElfPart(end.end, end.addressEnd, data.bytes.length - end.bytes),
+        ElfPart(end.end, end.addressEnd, data.memoryBytes - end.bytes),
       );
     }
-  }
-
-  /// The sections that only tools read: symbols and names.
-  void _writeUnloadedSections(
-    ByteWriter out,
-    ElfNames names,
-    Map<String, ElfPart> unloaded,
-  ) {
-    // Tools read a table of all symbols; 11 would be one for loaders.
-    const strings = 3, symbols = 2;
-    unloaded.forEach((name, part) {
-      final isSymbols = name == '.symtab';
-      writeElfSection(
-        out,
-        name: names[name],
-        type: isSymbols ? symbols : strings,
-        flags: 0,
-        address: 0,
-        offset: part.offset,
-        bytes: part.bytes,
-        link: isSymbols ? _section('.strtab') : 0,
-        info: isSymbols ? code.functionNames.length + 1 : 0,
-        entryBytes: isSymbols ? elfSymbolBytes : 0,
-        alignment: isSymbols ? 8 : 1,
-      );
-    });
   }
 }

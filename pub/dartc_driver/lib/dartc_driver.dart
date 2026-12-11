@@ -23,8 +23,6 @@ import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 
-export 'package:dartc_aarch64/dartc_aarch64.dart'
-    show arm64Stubs, arm64StubBytes;
 export 'package:dartc_assets/dartc_assets.dart'
     show
         AssetDemands,
@@ -34,17 +32,15 @@ export 'package:dartc_assets/dartc_assets.dart'
         parseAssets,
         placements;
 export 'package:dartc_hooks/dartc_hooks.dart' show runBuildHooks;
-export 'package:dartc_object/bytes.dart' show ByteWriter;
 export 'package:dartc_macos/dartc_macos.dart' show macosRecursiveMutex;
-export 'package:dartc_object/macho_archive.dart';
-export 'package:dartc_macos/format.dart';
 export 'package:dartc_ffi/dartc_ffi.dart';
 export 'package:dartc_frontend/dartc_frontend.dart' show declarationOf;
 export 'package:dartc_ir/ssa.dart' show Declaration;
 export 'package:dartc_ir/verify.dart' show SsaVerificationError;
-export 'package:dartc_linker/dartc_linker.dart' show linkArm64Text;
 export 'package:dartc_object/dartc_object.dart'
-    show CallSite, Fragment, TextSection;
+    show DataFragment, NativeObject, Relocation, RelocationKind, TextSection;
+
+export 'src/output.dart' show linkExecutable, writeNativeLibrary;
 
 part 'src/binding_flow.dart';
 part 'src/bridge.dart';

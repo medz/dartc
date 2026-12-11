@@ -6,6 +6,8 @@ environment:
   sdk: ^3.14.0
 
 dependencies:
+  dartc:
+    path: ../dartc
   dartc_ffi:
     path: ../dartc_ffi
   analyzer: 14.7.0
@@ -19,8 +21,8 @@ dependencies:
     path: ../dartc_hooks
   dartc_ir:
     path: ../dartc_ir
-  dartc_linker:
-    path: ../dartc_linker
+  dartc_linux:
+    path: ../dartc_linux
   dartc_lowering:
     path: ../dartc_lowering
   dartc_macos:

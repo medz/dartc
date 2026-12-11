@@ -1,14 +1,4 @@
-import 'dart:typed_data';
-
-import 'package:dartc_compiler/emit.dart';
-
-import 'bytes.dart';
-import 'layout.dart';
-import 'pack.dart';
-import 'relocate.dart';
-
-import 'package:dartc_driver/dartc_driver.dart'
-    show MachoSymbol, symbolBytes, encodeSymbols;
+part of '../dartc_object.dart';
 
 // Kinds of relocations.
 const _unsigned = 0,
@@ -22,8 +12,11 @@ const _unsigned = 0,
 final class _Section(
   final String name,
   final String segment,
-  final Uint8List bytes, {
+  final Uint8List bytes,
+  final int alignment,
+  final Map<String, int> symbols, {
   final int flags = 0,
+  final DataSection? data,
 }) {
   final relocations = ByteWriter(.little);
   int address = 0, offset = 0, relocationOffset = 0;
@@ -48,37 +41,50 @@ final class _Section(
     );
 }
 
-/// Builds an object file for linkers, of [code] that exports functions.
-Uint8List writeMachoObject(EmittedCode code) => _ObjectWriter(code).write();
+/// Only references that survive local branch binding need local symbols.
+Uint8List writeMachoObject(NativeObject code) => _ObjectWriter(code).write();
 
-final class _ObjectWriter(final EmittedCode code) {
-  /// Functions of the system whose addresses are used. Only code can refer to
-  /// those, so each gets some that goes there.
-  late final _taken = {
-    for (final Relocation(:kind, :symbol) in code.relocations)
-      if (kind != RelocationKind.call26 && code.externals.contains(symbol))
-        symbol,
-  }.toList();
-
-  late final constants = packParts({
-    ...code.data,
-    for (final MapEntry(key: name, value: entries) in code.tables.entries)
-      name: Uint8List(entries.length * 4),
-  });
-  late final constObjects = packObjects(code, writable: false);
-  late final data = packObjects(code, writable: true);
+final class _ObjectWriter(final NativeObject code) {
+  late final _references = [
+    for (final r in code.text.relocations)
+      if (r.kind != .call26 || !code.text.symbols.containsKey(r.symbol)) r,
+  ]..sort((a, b) => b.offset.compareTo(a.offset));
 
   late final _text = _Section(
     '__text',
     '__TEXT',
-    Uint8List.fromList([...code.text, ...Uint8List(_taken.length * 4)]),
+    Uint8List(code.text.bytes.length + code.taken.length * 4)
+      ..setAll(0, code.text.bytes),
+    code.alignment,
+    {
+      for (final r in _references) r.symbol: ?code.text.symbols[r.symbol],
+      for (final d in code.constants.differences)
+        d.target: ?code.text.symbols[d.target],
+      for (final section in [code.readOnly, code.data])
+        for (final name in section.pointers.values)
+          name: ?code.text.symbols[name],
+      for (final MapEntry(key: name, value: index) in code.taken.entries)
+        _stub(name): code.text.bytes.length + index * 4,
+    },
     flags: 0x80000400,
   );
+
   late final _sections = [
     _text,
-    _Section('__const', '__TEXT', constants.bytes),
-    _Section('__const', '__DATA', constObjects.bytes),
-    _Section('__data', '__DATA', data.bytes),
+    for (final (name, segment, section) in [
+      ('__const', '__TEXT', code.constants),
+      ('__const', '__DATA', code.readOnly),
+      ('__data', '__DATA', code.data),
+    ])
+      if (section.offsets.isNotEmpty)
+        _Section(
+          name,
+          segment,
+          section.contents,
+          section.alignment,
+          section.offsets,
+          data: section,
+        ),
   ];
 
   /// The symbols, local ones first and undefined ones last.
@@ -87,22 +93,12 @@ final class _ObjectWriter(final EmittedCode code) {
     for (final (i, symbol) in _symbols.indexed) symbol.name: i,
   };
 
-  static String _stub(String name) => 'l.stub.$name';
+  static String _stub(String name) => '.stub.$name';
 
   /// What local symbols are called, which linkers leave out.
-  static String _local(String name) => 'l$name';
+  String _local(String name) => 'l.$name';
 
   List<MachoSymbol> _findSymbols() {
-    final parts = [
-      {
-        ...code.functions,
-        for (final (i, name) in _taken.indexed)
-          _stub(name).substring(1): code.text.length + i * 4,
-      },
-      constants.offsets,
-      constObjects.offsets,
-      data.offsets,
-    ];
     MachoSymbol symbol(
       String name,
       int section,
@@ -115,11 +111,12 @@ final class _ObjectWriter(final EmittedCode code) {
       isExternal: isExternal,
     );
     return [
-      for (final (i, offsets) in parts.indexed)
-        for (final MapEntry(key: name, value: offset) in offsets.entries)
-          symbol(_local(name), i + 1, _sections[i].address + offset),
+      for (final (i, section) in _sections.indexed)
+        for (final MapEntry(key: name, value: offset)
+            in section.symbols.entries)
+          symbol(_local(name), i + 1, section.address + offset),
       for (final MapEntry(key: name, value: function) in code.exports.entries)
-        symbol('_$name', 1, code.functions[function]!, isExternal: true),
+        symbol('_$name', 1, code.text.symbols[function]!, isExternal: true),
       for (final name in code.externals)
         symbol('_$name', 0, 0, isExternal: true),
     ];
@@ -133,7 +130,7 @@ final class _ObjectWriter(final EmittedCode code) {
   void _place(int headerBytes) {
     var address = 0;
     for (final section in _sections) {
-      address = aligned(address, code.alignment);
+      address = aligned(address, section.alignment);
       section
         ..address = address
         ..offset = headerBytes + address;
@@ -143,10 +140,16 @@ final class _ObjectWriter(final EmittedCode code) {
 
   void _addRelocations() {
     // Linkers expect what comes last first.
-    for (final Relocation(:offset, :kind, :symbol, :addend)
-        in code.relocations.reversed) {
-      final isTaken = kind != RelocationKind.call26 && _taken.contains(symbol);
-      final number = isTaken ? _numbers[_stub(symbol)]! : _number(symbol);
+    final words = ByteData.sublistView(_text.bytes);
+    for (final r in code.text.relocations) {
+      if (r.kind != .call26) continue;
+      if (code.text.symbols[r.symbol] case final at?) {
+        bindArm64Branch(words, r.offset, at + r.addend, r.symbol);
+      }
+    }
+    for (final Relocation(:offset, :kind, :symbol, :addend) in _references) {
+      final isTaken = !kind.isCall && code.taken.containsKey(symbol);
+      final number = isTaken ? _number(_stub(symbol)) : _number(symbol);
       if (addend != 0) {
         if (addend < -0x800000 || addend > 0x7fffff) {
           throw ImageError(
@@ -174,31 +177,23 @@ final class _ObjectWriter(final EmittedCode code) {
         isRelative: kind != .pageOffset12,
       );
     }
-    final words = ByteData.sublistView(_text.bytes);
-    for (final (i, name) in _taken.indexed) {
-      final at = code.text.length + i * 4;
+    for (final (i, name) in code.taken.keys.indexed) {
+      final at = code.text.bytes.length + i * 4;
       words.setUint32(at, 0x14000000, .little);
       _text.relocate(at, _number(name), _branch, length: 2, isRelative: true);
     }
-    code.tables.forEach((name, functions) {
-      for (final (i, function) in functions.indexed) {
-        final at = constants.offsets[name]! + i * 4;
-        _sections[1]
-          ..relocate(at, _number(name), _subtractor, length: 2)
-          ..relocate(at, _number(function), _unsigned, length: 2);
+  }
+
+  void _dataRelocations() {
+    for (final section in _sections.skip(1)) {
+      final data = section.data!;
+      for (final (:offset, :base, :target) in data.differences) {
+        section
+          ..relocate(offset, _number(base), _subtractor, length: 2)
+          ..relocate(offset, _number(target), _unsigned, length: 2);
       }
-    });
-    for (final (section, offsets) in [
-      (_sections[2], constObjects.offsets),
-      (_sections[3], data.offsets),
-    ]) {
-      offsets.forEach((name, start) {
-        final object = code.objects[name]!;
-        final words = ByteData.sublistView(section.bytes);
-        object.references.forEach((word, target) {
-          words.setInt64(start + word, object.addends[word] ?? 0, .little);
-          section.relocate(start + word, _number(target), _unsigned, length: 3);
-        });
+      data.pointers.forEach((at, target) {
+        section.relocate(at, _number(target), _unsigned, length: 3);
       });
     }
   }
@@ -207,6 +202,7 @@ final class _ObjectWriter(final EmittedCode code) {
     final commandBytes = 72 + 80 * _sections.length + 24 + 24 + 80;
     _place(aligned(32 + commandBytes, code.alignment));
     _addRelocations();
+    _dataRelocations();
     final last = _sections.last;
     final contentBytes = last.address + last.bytes.length;
     var at = (_sections.first.offset + contentBytes + 7) & ~7;
@@ -261,7 +257,7 @@ final class _ObjectWriter(final EmittedCode code) {
         ..u64(section.address)
         ..u64(section.bytes.length)
         ..u32(section.offset)
-        ..u32(code.alignment.bitLength - 1)
+        ..u32(section.alignment.bitLength - 1)
         ..u32(section.relocationCount == 0 ? 0 : section.relocationOffset)
         ..u32(section.relocationCount)
         ..u32(section.flags)

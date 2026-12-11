@@ -340,6 +340,20 @@ after the add. [Arm ADD](https://documentation-service.arm.com/static/68ffa09902
 
 ## Native objects and linking
 
+Both emitters supply a [native object](pub/dartc_object/lib/src/native.dart).
+The assembler places each fragment once. Its symbols, references and safepoints
+become offsets in a section. Adding a function also resolves any import of
+its name. Each reference in data is either a pointer or a signed distance
+between two symbols. Writers need no knowledge of the Dart objects, dispatch
+tables or runtime services that produced these references.
+
+The [driver](pub/dartc_driver/lib/src/output.dart) selects the format using
+the requested target. Object writers emit data sections only for definitions
+they contain. Final linkers assign addresses to the same sections, including
+zero-filled storage. The platform determines which pointer slots must have
+bytes in the file. Mach-O chains fixups through those words. ELF can store
+the values separately in its relocation table.
+
 When `dartc_aarch64` emits a `bl` to an external function, it supplies the
 instruction bytes and a call relocation with the section offset and target
 symbol. For object output, `dartc_object` encodes that relocation as
@@ -510,9 +524,9 @@ Each capability that `pub/` takes over deletes the part of `src/` it replaces.
 `src/` is organized by compilation stage, so replacements follow its modules
 from the bottom up, where a module can be handed over whole:
 
-1. Object writing, archives and linking (`src/lib/src/image/`) move to
-   `dartc_object`, `dartc_linker` and the platform packages. They take
-   fragments with relocations and do not depend on value representations.
+1. [Object writing, archives and linking](https://github.com/medz/dartc/issues/362)
+   now run in `dartc_object`, `dartc_linker`, `dartc_macos` and `dartc_linux`
+   for all three targets. The emitters supply fragments with relocations.
 2. Instruction encoding in `src/lib/src/emit/` moves to the ISA packages.
 3. The object layout, allocation, stack maps and collector
    (`src/lib/src/heap/`) move to `dartc_runtime`. After this, a value of any

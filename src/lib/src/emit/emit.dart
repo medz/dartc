@@ -26,7 +26,7 @@ const linuxEntrySymbol = '.linuxEntry';
 ///
 /// External functions are C functions taking and returning 64-bit words; their
 /// convention agrees with the one used between functions here.
-EmittedCode emitCode(
+NativeObject emitCode(
   LirModule module, {
   Target target = .macosArm64,
   String? entry,
@@ -84,19 +84,15 @@ EmittedCode emitCode(
     for (final table in module.tables) table.name: table.functions,
   };
   final objects = _objects(module, isolate.object, target.system);
-  return EmittedCode(
-    text,
-    functions,
-    machine.assembler.relocations,
+  return NativeObject(
+    TextSection(text, functions, machine.assembler.relocations),
     externals: externals,
-    data: data,
+    constants: data,
     tables: tables,
     objects: objects,
-    includesBuildId: _uses(module, buildIdSymbol),
-    stackMaps: maps,
-    throwTargets: targets,
+    buildIdSymbol: _uses(module, buildIdSymbol) ? buildIdSymbol : null,
+    textSymbol: textSymbol,
     exports: {for (final name in module.exports.keys) name: _exported(name)},
-    architecture: target.architecture,
   );
 }
 
@@ -147,22 +143,23 @@ Map<String, Uint8List> _constants(LirModule module) => {
 
 /// The objects of [module] that exist from the start, with [isolate], the data
 /// of the first isolate, if there is any.
-Map<String, EmittedObject> _objects(
+Map<String, DataFragment> _objects(
   LirModule module,
-  EmittedObject? isolate,
+  DataFragment? isolate,
   OperatingSystem system,
 ) => {
   for (final data in module.data)
     if (data.writable && !data.isolated)
-      data.name: EmittedObject(data.bytes, const {}, writable: true),
+      data.name: DataFragment(data.bytes, const {}, writable: true),
   isolateSymbol: ?isolate,
   for (final object in module.statics)
     if (!object.isolated)
-      object.name: EmittedObject(
+      object.name: DataFragment(
         object.bytes,
         object.references,
         writable: object.writable,
-        packDartConstant: system == .macos && object.isDartConstant,
+        alignment: system == .macos && object.isDartConstant ? 8 : 16,
+        spacing: 16,
       ),
 };
 
@@ -180,7 +177,7 @@ bool _uses(LirModule module, String symbol) => module.functions.any(
 
 /// The data that each isolate has a copy of, in one object, and where each
 /// symbol of it is there.
-({Map<String, int> offsets, EmittedObject? object}) _isolateData(
+({Map<String, int> offsets, DataFragment? object}) _isolateData(
   LirModule module,
 ) {
   final (:bytes, :references, :offsets) = isolateData(
@@ -191,7 +188,7 @@ bool _uses(LirModule module, String symbol) => module.functions.any(
     offsets: offsets,
     object: offsets.isEmpty
         ? null
-        : EmittedObject(bytes, references, writable: true),
+        : DataFragment(bytes, references, writable: true),
   );
 }
 

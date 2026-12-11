@@ -1,0 +1,179 @@
+part of '../elf.dart';
+
+// What sections are for.
+const _write = 1, _allocate = 2, _execute = 4;
+
+/// A section of an object file.
+final class _Section(
+  final String name,
+  final Uint8List bytes,
+  final int flags,
+  final int alignment,
+  final Map<String, int> offsets, {
+  final DataSection? data,
+}) {
+  final relocations = ByteWriter(.little);
+
+  void relocate(int at, int type, int symbol, int addend) => relocations
+    ..u64(at)
+    ..u64(symbol << 32 | type)
+    ..u64(addend);
+}
+
+/// Builds an object file for linkers, of [code] that exports functions.
+Uint8List writeElfObject(NativeObject code, ElfMachine machine) =>
+    _ElfObject(code, machine).write();
+
+final class _ElfObject(final NativeObject code, final ElfMachine machine) {
+  late final _sections = [
+    _Section(
+      '.text',
+      (BytesBuilder(copy: false)
+            ..add(code.text.bytes)
+            ..add(
+              Uint8List.fromList([
+                for (final _ in code.taken.keys) ...machine.jump,
+              ]),
+            ))
+          .takeBytes(),
+      _allocate | _execute,
+      code.alignment,
+      code.text.symbols,
+    ),
+    for (final (name, data, flags) in [
+      ('.rodata', code.constants, _allocate),
+      ('.data.rel.ro', code.readOnly, _allocate | _write),
+      ('.data', code.data, _allocate | _write),
+    ])
+      if (data.offsets.isNotEmpty)
+        _Section(
+          name,
+          data.contents,
+          flags,
+          data.alignment,
+          data.offsets,
+          data: data,
+        ),
+  ];
+
+  late final _places = {
+    for (final (i, section) in _sections.indexed)
+      for (final MapEntry(:key, :value) in section.offsets.entries)
+        key: (i + 1, value),
+  };
+
+  /// A section symbol names its base. Local references add their byte offset.
+  List<ElfSymbol> get _symbols => [
+    for (var i = 1; i <= _sections.length; i++)
+      (name: '', type: .section, section: i, value: 0, isGlobal: false),
+    for (final MapEntry(:key, :value) in code.exports.entries)
+      (
+        name: key,
+        type: .function,
+        section: 1,
+        value: code.text.symbols[value]!,
+        isGlobal: true,
+      ),
+    for (final name in code.externals)
+      (name: name, type: .none, section: 0, value: 0, isGlobal: true),
+  ];
+
+  /// The symbol and what is added to its address, for what is called [name].
+  (int, int) _target(String name) {
+    if (_places[name] case final place?) return place;
+    final index = code.importNumbers[name];
+    if (index == null) throw ImageError('No symbol $name.');
+    return (_sections.length + 1 + code.exports.length + index, 0);
+  }
+
+  void _relocate() {
+    final text = _sections.first;
+    final words = ByteData.sublistView(text.bytes);
+    int jumpAt(String name) =>
+        code.text.bytes.length + code.taken[name]! * machine.jump.length;
+    for (final Relocation(:offset, :kind, :symbol, addend: within)
+        in code.text.relocations) {
+      final isTaken = !kind.isCall && code.taken.containsKey(symbol);
+      final (number, addend) = isTaken ? (1, jumpAt(symbol)) : _target(symbol);
+      final type = switch (kind) {
+        .pageOffset12 => switch (arm64LoadScale(
+          words.getUint32(offset, .little),
+        )) {
+          null => 277,
+          final scale => const [278, 284, 285, 286, 299][scale],
+        },
+        .call26 => words.getUint32(offset, .little) >>> 26 == 5 ? 282 : 283,
+        .page21 => 275,
+        .call32 => 4,
+        .relative32 => 2,
+      };
+      text.relocate(offset, type, number, addend + within + machine.addend);
+    }
+    for (final name in code.taken.keys) {
+      text.relocate(
+        jumpAt(name) + machine.jumpOffset,
+        machine.jumpRelocation,
+        _target(name).$1,
+        machine.addend,
+      );
+    }
+
+    for (final section in _sections.skip(1)) {
+      final data = section.data!;
+      for (final (:offset, :base, :target) in data.differences) {
+        final (number, addend) = _target(target);
+        // ELF subtracts the site. Adjust the addend to subtract the table base.
+        section.relocate(
+          offset,
+          machine.distanceRelocation,
+          number,
+          addend + offset - data.offsets[base]!,
+        );
+      }
+      data.pointers.forEach((at, target) {
+        final (number, addend) = _target(target);
+        section.relocate(at, machine.absoluteRelocation, number, addend);
+      });
+    }
+  }
+
+  Uint8List write() {
+    _relocate();
+    final file = ElfFile(machine), names = ElfNames();
+    const program = 1, table = 2, strings = 3, relocations = 4, linked = 0x40;
+    for (final s in _sections) {
+      file.append(
+        s.name,
+        program,
+        s.bytes,
+        flags: s.flags,
+        alignment: s.alignment,
+      );
+    }
+    for (final s in _sections) {
+      if (s.relocations.length == 0) continue;
+      file.append(
+        '.rela${s.name}',
+        relocations,
+        s.relocations.finish(),
+        flags: linked,
+        link: '.symtab',
+        info: file.index(s.name),
+        alignment: 8,
+        entryBytes: ElfHeaders.relocationBytes,
+      );
+    }
+    file.append('.note.GNU-stack', program, Uint8List(0));
+    file.append(
+      '.symtab',
+      table,
+      encodeElfSymbols(_symbols, names),
+      link: '.strtab',
+      info: _sections.length + 1,
+      entryBytes: elfSymbolBytes,
+      alignment: 8,
+    );
+    file.append('.strtab', strings, names.finish());
+    return file.finish();
+  }
+}

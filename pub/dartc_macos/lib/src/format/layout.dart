@@ -1,10 +1,10 @@
 import 'package:dartc_aarch64/dartc_aarch64.dart' show arm64StubBytes;
+import 'package:dartc_object/dartc_object.dart' show aligned;
 
 /// The unit of memory protection.
 const pageBits = 14, pageBytes = 1 << pageBits;
 
 int pageAlign(int value) => (value + pageBytes - 1) & ~(pageBytes - 1);
-int aligned(int value, int alignment) => (value + alignment - 1) & -alignment;
 int align16(int value) => aligned(value, 16);
 
 /// Where each part of an image is, in the file and from its base address.

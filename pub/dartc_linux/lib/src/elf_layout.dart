@@ -1,10 +1,4 @@
-import 'layout.dart' show aligned;
-
-/// Where a part of a file is, and where it is loaded.
-final class ElfPart(final int offset, final int address, final int bytes) {
-  int get end => offset + bytes;
-  int get addressEnd => address + bytes;
-}
+part of '../dartc_linux.dart';
 
 /// Where each part of an ELF image is.
 ///

@@ -1,7 +1,4 @@
-import 'dart:convert';
-import 'dart:typed_data';
-
-import 'bytes.dart';
+part of '../elf.dart';
 
 /// Texts that others refer to by where they start.
 final class ElfNames() {
@@ -24,8 +21,8 @@ final class ElfNames() {
 /// What symbols are, as they have it.
 enum ElfSymbolType(final int code) {
   none(0),
-  object(1),
   function(2),
+  section(3),
 }
 
 /// A symbol: the number of the section that it is in, or 0 if it is in none, and

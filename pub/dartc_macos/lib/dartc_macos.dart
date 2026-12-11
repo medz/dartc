@@ -6,7 +6,6 @@ import 'package:dartc_ffi/dartc_ffi.dart'
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/word_builder.dart';
-import 'package:dartc_linker/dartc_linker.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 
@@ -14,6 +13,7 @@ import 'src/console.dart';
 import 'src/executable.dart';
 
 export 'src/console.dart' show consoleFrameBound;
+export 'src/executable.dart' show linkMacho, linkMachoLibrary;
 
 part 'src/library_object.dart';
 
@@ -48,7 +48,6 @@ CommandImage linkCommand(
   Map<int, HeapLayout>? layouts,
   bool collectsAlways = false,
 }) {
-  const start = (library: 'dartc:macos', name: 'start');
   const entry = 'dartc.start';
   final heap = layouts != null;
   final called = {
@@ -74,10 +73,10 @@ CommandImage linkCommand(
   }
 
   final wrapped = needsCount || heap;
-  final text = linkArm64Text(TextSection(Uint8List(0), const {}, const []), [
+  final text = TextSection.assemble([
     if (wrapped)
       compileFunction(
-        _commandEntry(start, main, needsCount: needsCount, heap: heap),
+        _commandEntry(main, needsCount: needsCount, heap: heap),
         entry,
         symbolOf,
       ),
@@ -85,26 +84,29 @@ CommandImage linkCommand(
     for (final helper in helpers)
       compileFunction(helper, serviceSymbol(helper.declaration), nativeSymbol),
   ]);
-  final refs = text.addresses.map((a) => a.symbol).toSet();
-  final bytes = writeCommandImage(
-    text,
-    imports: imports.toList(),
+  final refs = {for (final r in text.relocations) r.symbol};
+  final bytes = linkMacho(
+    NativeObject(
+      text,
+      alignment: 8,
+      externals: imports,
+      constants: {
+        for (final e in literals.entries)
+          if (refs.contains(e.value)) e.value: textConstant(e.key),
+        if (layouts != null) ...{
+          heapLayouts: _layoutTable(layouts),
+          heapSafepoints: _safepointTable(text, text.symbols[entry]!),
+        },
+      },
+      zeroFill: {
+        if (heap) heapState: heapStateBytes,
+        if (hookWritable) consoleHookSlot: 8,
+        if (bindingBytes != 0) bindingData: bindingBytes,
+      },
+    ),
     identifier: identifier,
     namesFunctions: namesFunctions,
     entry: wrapped ? entry : symbolOf(main),
-    constants: {
-      for (final e in literals.entries)
-        if (refs.contains(e.value)) e.value: textConstant(e.key),
-      if (layouts != null) ...{
-        heapLayouts: _layoutTable(layouts),
-        heapSafepoints: _safepointTable(text, text.symbols[entry]!),
-      },
-    },
-    zeroFill: {
-      if (heap) heapState: heapStateBytes,
-      if (hookWritable) consoleHookSlot: 8,
-      if (bindingBytes != 0) bindingData: bindingBytes,
-    },
   );
   return (bytes: bytes, functions: text.symbols.length);
 }
@@ -113,12 +115,11 @@ CommandImage linkCommand(
 /// records where stack walks stop, and does not tail call so that its frame
 /// stays below main's.
 LirFunction _commandEntry(
-  Declaration start,
   Declaration main, {
   required bool needsCount,
   required bool heap,
 }) {
-  final builder = WordBuilder(start);
+  final builder = WordBuilder((library: 'dartc:macos', name: 'start'));
   final block = builder.block(2);
   if (heap) startHeap(block);
   final zero = block.number(0);
