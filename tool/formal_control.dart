@@ -10,7 +10,18 @@ var _controlled = 0;
 
 /// How often the generated functions use each rule of the emitter's control
 /// flow, as their code shows it.
-final _ruleCounts = <String, int>{};
+final _ruleCounts = {
+  for (final rule in [
+    'fused comparisons',
+    'reused flags',
+    'inverted branches',
+    'shared epilogues',
+    'threaded jumps',
+    'tests against zero',
+    'guards',
+  ])
+    rule: 0,
+};
 
 /// A Lean file in which the proved checker must accept the code dartc emits
 /// for functions a fixed seed generates, and reject that code where each rule
@@ -38,7 +49,7 @@ String _control() {
     String fn(List<int> code) => _leanFn(function, emitter, code, calls);
     lines.add('example : ${fn(words)}.accepts = true := by decide +kernel');
     for (final (rule, wrong) in _breaks(function, emitter, words, calls)) {
-      _ruleCounts[rule] = (_ruleCounts[rule] ?? 0) + 1;
+      _ruleCounts[rule] = _ruleCounts[rule]! + 1;
       lines.add(
         'example : ${fn(wrong)}.accepts = false := by decide +kernel -- $rule',
       );

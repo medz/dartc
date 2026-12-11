@@ -59,6 +59,10 @@ Future<void> main() async {
   );
   final control = File('$lean/.lake/Control.lean')
     ..writeAsStringSync(_control());
+  _rewrote(_controlled, 'FunctionEmitter');
+  for (final MapEntry(:key, :value) in _ruleCounts.entries) {
+    _rewrote(value, 'Breaking $key');
+  }
   await _run(['$bin/lake', 'env', '$bin/lean', control.path], lean);
   stdout.writeln(
     'Lean accepts the code dartc emits for $_controlled functions, and '
