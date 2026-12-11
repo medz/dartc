@@ -79,14 +79,10 @@ extension on _Builder {
       _current.end = Return(_define(ReadBinding(value)));
       return _finish(id);
     }
-    try {
-      final result = writes ? _current.parameters.single : _expression(init);
-      _define(WriteBinding(value, result));
-      if (lazy) _define(WriteBinding(bound, _define(IntLiteral(1))));
-      _current.end = Return(result);
-      return _finish(id);
-    } on _OutsideSlice {
-      return null;
-    }
+    final result = writes ? _current.parameters.single : _expression(init);
+    _define(WriteBinding(value, result));
+    if (lazy) _define(WriteBinding(bound, _define(IntLiteral(1))));
+    _current.end = Return(result);
+    return _finish(id);
   }
 }

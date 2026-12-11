@@ -23,6 +23,7 @@ typedef LibraryMir = ({
   Set<Declaration> typedGuards,
   Map<Declaration, BindingInitializer> initializers,
   Declaration? command,
+  Map<Declaration, AstNode> refusals,
   Set<Declaration> integerAbi,
   Map<Declaration, Set<int>> listParameters,
   Map<Declaration, ExecutableElement> declarations,
@@ -30,7 +31,8 @@ typedef LibraryMir = ({
 });
 
 /// Builds SSA MIR directly from the resolved [units]. Functions
-/// with constructs this front end does not build are left out.
+/// with constructs this front end does not build are left out, and
+/// `refusals` holds the node where each of them stopped.
 LibraryMir buildLibraryMir(
   Iterable<CompilationUnit> units, {
   TopLevelFunctionElement? entry,
@@ -41,7 +43,7 @@ LibraryMir buildLibraryMir(
   final functions = <MirFunction>[];
   final integerAbi = <Declaration>{};
   final listParameters = <Declaration, Set<int>>{};
-  final sources = _FunctionSources(units, sdkUnits);
+  final sources = _FunctionSources(units, sdkUnits, entry);
   final pending = <Declaration, (ExecutableElement, List<_Kind>)>{};
   final declarations = <Declaration, ExecutableElement>{};
   final executable = entry != null;
@@ -64,7 +66,9 @@ LibraryMir buildLibraryMir(
   }
   for (final node in sources.userFunctions) {
     final e = node.declaredFragment!.element;
-    if (e is! TopLevelFunctionElement || !_signature(e, executable)) continue;
+    if (e is! TopLevelFunctionElement || !sources.signature(e, executable)) {
+      continue;
+    }
     final types = e.formalParameters.map((p) => _valueType(p.type)!).toList();
     // Object parameters acquire their representation at ordinary call sites.
     if (!types.any(_specialized) &&
@@ -96,6 +100,7 @@ LibraryMir buildLibraryMir(
     typedGuards: sources.typedGuards,
     initializers: sources.initializers,
     command: command,
+    refusals: sources.refusals,
     integerAbi: integerAbi,
     listParameters: listParameters,
     declarations: declarations,
@@ -168,7 +173,11 @@ Declaration _instance(ExecutableElement e, List<_Kind> types) {
 final class _FunctionSources(
   final Iterable<CompilationUnit> units,
   final Iterable<CompilationUnit> Function(LibraryElement)? _sdkUnits,
+  final TopLevelFunctionElement? entry,
 ) {
+  /// Where the building of each function that was left out stopped.
+  final refusals = <Declaration, AstNode>{};
+
   final typeTags = <(DartType, bool), int>{};
 
   /// The reference fields of each constructed class, by class tag.
@@ -206,21 +215,6 @@ final class _FunctionSources(
     _Request request,
   ) {
     final builder = _Builder(element, executable, request, this);
-    if (element
-        case PropertyAccessorElement(
-          isOriginVariable: true,
-          variable: final TopLevelVariableElement variable,
-        )
-        when _int(variable.type)) {
-      final init = variables[variable]?.initializer;
-      if (init == null) return null;
-      final getter = declarationOf(variable.getter!);
-      final binding = initializers[getter];
-      if (binding == null) return null;
-      request(variable.getter!, []);
-      if (variable.setter case final setter?) request(setter, [_Value.integer]);
-      return builder.accessor(id, getter, init, binding.startsAtZero);
-    }
     if (element.library.isInSdk && _read.add(element.library)) {
       for (final n in _functions(_sdkUnits?.call(element.library) ?? [])) {
         _nodes[n.declaredFragment!.element] = n;
@@ -228,14 +222,32 @@ final class _FunctionSources(
     }
     MirFunction function;
     try {
+      if (element
+          case PropertyAccessorElement(
+            isOriginVariable: true,
+            variable: final TopLevelVariableElement variable,
+          )
+          when _int(variable.type)) {
+        final init = variables[variable]?.initializer;
+        if (init == null) return null;
+        final getter = declarationOf(variable.getter!);
+        final binding = initializers[getter];
+        if (binding == null) return null;
+        request(variable.getter!, []);
+        if (variable.setter case final setter?) {
+          request(setter, [_Value.integer]);
+        }
+        return builder.accessor(id, getter, init, binding.startsAtZero);
+      }
       if (element is ConstructorElement) {
         function = builder.constructor(id, types, element);
       } else {
         final body = bodyOf(element);
-        if (body == null ||
-            !_signature(element, executable) ||
+        if (body == null) return null;
+        if (!signature(element, executable) ||
             body.isAsynchronous ||
             body.isGenerator) {
+          refusals[id] = body.parent!;
           return null;
         }
         function = builder.build(body, id, types);
@@ -243,12 +255,23 @@ final class _FunctionSources(
     } on _Abrupt {
       function = builder._finish(id);
     } on _OutsideSlice {
+      if (builder.at case final at?) refusals[id] = at;
       return null;
     }
     if (builder.guarded) guarded.add(id);
     if (builder.typedGuard) typedGuards.add(id);
     return function;
   }
+
+  /// Whether [element] has parameters and a result this front end builds.
+  bool signature(ExecutableElement element, bool executable) =>
+      _signature(element, executable, resultUnused: discardsResult(element));
+
+  /// Whether [element] is an entry point whose `dynamic` result is built as
+  /// none, since nothing uses it. Calls in the program still refuse it.
+  /// [Scripts](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L20957-L20963)
+  bool discardsResult(ExecutableElement element) =>
+      element == entry && element.returnType is DynamicType;
 
   FunctionBody? bodyOf(ExecutableElement e) => switch (e) {
     LocalFunctionElement() => closures.literals[e]?.body,
@@ -460,7 +483,9 @@ CallSignature _callSignature(
 
 /// The native entry supplies either no argument or the process argument list.
 bool _commandSignature(TopLevelFunctionElement element) {
-  if (element.returnType is! VoidType || element.typeParameters.isNotEmpty) {
+  final result = element.returnType;
+  if (result is! VoidType && result is! DynamicType ||
+      element.typeParameters.isNotEmpty) {
     return false;
   }
   return switch (element.formalParameters) {
@@ -471,10 +496,15 @@ bool _commandSignature(TopLevelFunctionElement element) {
   };
 }
 
-bool _signature(ExecutableElement element, bool executable) =>
+bool _signature(
+  ExecutableElement element,
+  bool executable, {
+  bool resultUnused = false,
+}) =>
     (executable || !element.library.isInSdk) &&
     element.typeParameters.isEmpty &&
-    (const {
+    (resultUnused ||
+        const {
           _Value.integer,
           _Value.floating,
           _Value.boolean,
