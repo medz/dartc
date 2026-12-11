@@ -14,9 +14,11 @@ external void _release(Pointer<Uint8> bytes);
 @Native<Int32 Function(Pointer<Uint8>, Uint32)>(symbol: 'chmod')
 external int _changeMode(Pointer<Uint8> path, int mode);
 
-/// Writes a file, replacing [output] only once it is complete.
+/// Writes a file, replacing [output] only once it is complete, and makes its
+/// directory as `dart compile exe` does.
 void writeOutput(Uint8List bytes, String output, {required bool isExecutable}) {
   final staged = File('$output.tmp-$pid');
+  staged.parent.createSync(recursive: true);
   try {
     staged.writeAsBytesSync(bytes, flush: true);
     if (isExecutable) _makeExecutable(staged);
