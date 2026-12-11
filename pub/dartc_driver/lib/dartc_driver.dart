@@ -227,16 +227,18 @@ final class ObjectPlan(
   }
 
   /// The entries with the bridge ABI and what they call, which together
-  /// neither allocate, nor keep state, nor use unbounded stack.
+  /// neither allocate, nor store references, nor keep state, nor use
+  /// unbounded stack.
   Map<Declaration, MirFunction> _statelessBodies() {
     final candidates = placeInstances({
       for (final e in _functions.entries)
         if (e.value.bindingWords.isEmpty) e.key: e.value,
     });
-    // A separately owned caller has no collector for heap objects.
+    // A separately owned caller has its own collector, which neither knows the
+    // objects allocated here nor the stores this code remembers.
     final bridge = {
       for (final e in candidates.entries)
-        if (!_reachable(candidates, [e.key]).values.any(_allocates))
+        if (!_reachable(candidates, [e.key]).values.any(_usesHeap))
           e.key: e.value,
     };
     final boundedStack = _integerReturns(
