@@ -49,6 +49,7 @@ export 'package:dartc_object/dartc_object.dart'
 part 'src/binding_flow.dart';
 part 'src/bridge.dart';
 part 'src/bindings.dart';
+part 'src/command.dart';
 part 'src/heap.dart';
 part 'src/initializer_summary.dart';
 part 'src/returns.dart';
@@ -68,16 +69,6 @@ typedef CompiledFunctions = ({
   Set<Declaration> total,
   Set<Declaration> pure,
 });
-
-/// The result of trying to build an executable entirely with SSA.
-sealed class SsaCommandResult();
-
-final class SsaCommandImage(final Uint8List bytes) extends SsaCommandResult;
-
-final class SsaCommandFallback(
-  final String reason, [
-  final ({String path, int line, int column})? position,
-]) extends SsaCommandResult;
 
 /// The closed groups of native functions the front-end isolate can build from
 /// the resolved libraries. Mixed callers can enter through the integer ABI.

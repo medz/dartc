@@ -51,13 +51,15 @@ jobs:
             if [ -d "$package/test" ]; then (cd "$package" && dart test) || exit 1; fi
           done
 
-  # co19 through pub/, and differential fuzzing, each night or on demand.
+  # co19 through pub/ alone and in the default mixed build, and differential
+  # fuzzing, each night or on demand.
   conformance:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     strategy:
       fail-fast: false
       matrix:
+        mode: [pub, mixed]
         shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@v6
@@ -69,7 +71,42 @@ jobs:
           sdk: '3.14.0'
       - run: dart pub get
       - run: dart run patchwork apply analyzer
-      - run: dart test -P conformance --total-shards 8 --shard-index ${{ matrix.shard }}
+      - run: >-
+          dart test -P ${{ matrix.mode == 'pub' && 'conformance' || 'conformance-mixed' }}
+          --total-shards 8 --shard-index ${{ matrix.shard }}
+          --file-reporter json:co19.json
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: co19-${{ matrix.mode }}-${{ matrix.shard }}
+          path: co19.json
+
+  # The totals of both co19 runs, in the run's summary.
+  conformance-report:
+    needs: conformance
+    if: always() && needs.conformance.result != 'skipped'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: '3.14.0'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: co19-*
+          path: co19
+      - run: |
+          for mode in pub mixed; do
+            reports=(co19/co19-$mode-*/co19.json)
+            if [ ${#reports[@]} -ne 8 ]; then
+              echo "co19 $mode has ${#reports[@]} of 8 shard reports." >&2
+              exit 1
+            fi
+            echo "### co19, $mode" >> "$GITHUB_STEP_SUMMARY"
+            dart tool/co19_report.dart "${reports[@]}" >> "$GITHUB_STEP_SUMMARY"
+          done
 
   fuzz:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

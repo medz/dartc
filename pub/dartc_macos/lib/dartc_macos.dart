@@ -29,10 +29,13 @@ int heapFrameBound() => heapServices(
 String serviceSymbol(Declaration d) =>
     d.library == 'libSystem' ? d.name : '${d.library}.${d.name}';
 
+/// An executable's bytes and how many functions it holds.
+typedef CommandImage = ({Uint8List bytes, int functions});
+
 /// A closed program whose only observable argument-list property is length.
 /// LC_MAIN supplies a C int argc and char **argv. The executable name, when
 /// present, is the first argument.
-Uint8List linkCommand(
+CommandImage linkCommand(
   List<Fragment> functions,
   Declaration main,
   String Function(Declaration) symbolOf, {
@@ -83,7 +86,7 @@ Uint8List linkCommand(
       compileFunction(helper, serviceSymbol(helper.declaration), nativeSymbol),
   ]);
   final refs = text.addresses.map((a) => a.symbol).toSet();
-  return writeCommandImage(
+  final bytes = writeCommandImage(
     text,
     imports: imports.toList(),
     identifier: identifier,
@@ -103,6 +106,7 @@ Uint8List linkCommand(
       if (bindingBytes != 0) bindingData: bindingBytes,
     },
   );
+  return (bytes: bytes, functions: text.symbols.length);
 }
 
 /// Passes the argument count when main needs it. With a heap, the entry

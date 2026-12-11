@@ -1,4 +1,5 @@
-/// Builds programs with the `pub/` compiler alone. Until `pub/` builds dartc,
+/// Builds programs with the `pub/` compiler alone, or with both compilers as
+/// the command does by default for co19's mixed run. Until `pub/` builds dartc,
 /// it reaches `pub/` through the wiring in `src/`, which only this file names.
 library;
 
@@ -7,12 +8,20 @@ import 'dart:typed_data';
 
 import 'package:dartc/compiler_api.dart';
 import 'package:dartc_compiler/driver.dart'
-    show SsaExecutableContract, buildExecutable, packagedSdk, writeProgram;
+    show
+        ExecutableBackend,
+        Ownership,
+        SsaExecutableContract,
+        buildExecutable,
+        packagedSdk,
+        writeProgram;
 import 'package:test/test.dart';
 
 export 'package:dartc/compiler_api.dart';
 export 'package:dartc_compiler/driver.dart'
     show
+        ExecutableBackend,
+        Ownership,
         SsaObjectContract,
         buildLibrary,
         packagedSdk,
@@ -35,6 +44,22 @@ Future<String> build(String path, {CompileOptions? options}) async {
     requireSsa: true,
   );
   return _written(built.bytes);
+}
+
+/// Builds the program at [path] as the command does by default: `pub/` builds
+/// the functions it supports and the existing compiler the rest.
+Future<({String executable, ExecutableBackend backend, Ownership functions})>
+buildDefault(String path) async {
+  final built = await buildExecutable(
+    path,
+    await _sdk,
+    CompileOptions(target: target),
+  );
+  return (
+    executable: _written(built.bytes),
+    backend: built.backend,
+    functions: built.functions,
+  );
 }
 
 /// The path of a temporary executable holding [bytes].
@@ -77,7 +102,12 @@ Future<void> buildAndRun(
   CompileOptions? options,
 }) async {
   final executable = await unlessUnsupported(build(path, options: options));
-  if (executable == null) return;
+  if (executable != null) await expectRuns(executable, output: output);
+}
+
+/// Runs [executable], which passes by exiting normally with [output], when
+/// given.
+Future<void> expectRuns(String executable, {String? output}) async {
   final run = await Process.run(executable, const []);
   expect(run.exitCode, 0, reason: '${run.stdout}${run.stderr}');
   if (output != null) expect(run.stdout, output);

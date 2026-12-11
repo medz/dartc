@@ -7,6 +7,7 @@ After cloning or changing dependencies, run `dart pub get` and then `dart run pa
 ```sh
 dart test                                     # the product's tests; each pub/ package and fuzz/ has its own
 dart test -P conformance                      # co19 through pub/, about two CPU-hours
+dart test -P conformance-mixed                # co19 in the default mixed build; tool/co19_report.dart totals the JSON reports
 cd fuzz && dart run dartc_fuzz --seconds 600  # compares generated programs with the official dart
 dart run tool/formal.dart                     # Lean proofs, checked against the code, with the Lean tool/setup.dart pins
 dart run tool/build.dart                      # dartc built by dartc, build/dartc; --release for every target
@@ -34,7 +35,7 @@ The compiler is being rebuilt as the packages in `pub/`, as `ARCHITECTURE.md` de
 
 Tests build with `pub/` alone, through `test/support/compile.dart`, and skip what `pub/` refuses as not supported yet. Write no test for a feature `pub/` does not have.
 
-- The language is co19's: `test/conformance_test.dart` runs it. A run-time test passes by exiting normally, a static error test by being refused at a marked line.
+- The language is co19's: `test/conformance_test.dart` runs it. A run-time test passes by exiting normally, a static error test by being refused at a marked line. `test/conformance_mixed_test.dart` runs it in the default mixed build, to measure how much of each program `pub/` builds.
 - `test/programs` holds what co19 cannot tell: decisions against the official `dart`, each with an `// official:` line, and regressions that fuzzing saves. Each program prints what its `.out` file holds.
 - The other tests in `test/` are for what users see besides the language: the command, and libraries called from C.
 - A package's contract is tested in `pub/<package>/test/` through its documented entry points.
