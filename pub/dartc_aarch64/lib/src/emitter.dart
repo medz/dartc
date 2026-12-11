@@ -67,6 +67,13 @@ final class FunctionEmitter(
   BlockId? get earlyExit => _earlyExit;
   BlockId? _earlyExit;
 
+  /// The bytes from SP that hold the saved registers and spill slots, which
+  /// no callee is lent.
+  int get savedBytes => _bufferBase;
+
+  /// Where the frame record is, in bytes from SP once the frame is built.
+  int get recordOffset => _extra;
+
   /// The word each block's code starts at, in the order of the function's
   /// blocks, once [emit] has run.
   List<int> get starts => [

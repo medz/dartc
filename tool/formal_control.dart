@@ -256,7 +256,8 @@ String _leanFn(
       }}, '
       'consts := ${list([for (final MapEntry(:key, :value) in allocation.constants.entries) '(${key.index}, ${word(value)})'])}, '
       'args := ${list([for (final (v, r) in argumentRegisters(function.parameters, function.signature)) '(${v.index}, $r)'])}, '
-      'locs := ${list([for (final MapEntry(:key, :value) in allocation.locations.entries) '(${key.index}, ${value.isRegister ? '.reg ${value.register}' : '.slot ${8 * (saved + value.slot)}'})'])} } : Fn)';
+      'locs := ${list([for (final MapEntry(:key, :value) in allocation.locations.entries) '(${key.index}, ${value.isRegister ? '.reg ${value.register}' : '.slot ${8 * (saved + value.slot)}'})'])}, '
+      'saved := ${emitter.savedBytes}, link := ${emitter.recordOffset} } : Fn)';
 }
 
 /// A LIR function whose blocks branch on comparisons, test values against
@@ -287,12 +288,15 @@ final class _Generator(final Random random) {
     count = 2 + random.nextInt(6);
     final arity = 1 + random.nextInt(4);
     final entry = [for (var i = 0; i < arity; i++) fresh()];
-    early = count >= 4 && random.nextInt(4) == 0;
+    early = count >= 4 && random.nextInt(3) == 0;
+    forwards = early && random.nextBool();
     parameters = {
       0: entry,
       for (var b = 1; b < count; b++)
         b: early && b == 1
             ? const []
+            : forwards && b == count - 1
+            ? [fresh()]
             : [for (var i = random.nextInt(3); i > 0; i--) fresh()],
     };
     shared.addAll(entry);
@@ -302,6 +306,10 @@ final class _Generator(final Random random) {
 
   /// Whether the entry is the guard of an early return in block 1.
   late final bool early;
+
+  /// Whether the early return jumps with a constant to the last block, which
+  /// only returns its parameter.
+  late final bool forwards;
   late final Map<int, List<ValueId>> parameters;
 
   /// The blocks some edge reaches so far.
@@ -340,12 +348,17 @@ final class _Block(final _Generator g, final int b) {
     }),
   );
 
-  ValueId call() {
+  /// A call, which may be lent a buffer in the frame as its first argument.
+  ValueId call({bool lend = false}) {
     g.called = true;
-    final callee = _callees[random.nextInt(_callees.length)];
+    final callee = _callees[lend ? 1 + random.nextInt(2) : random.nextInt(3)];
+    final buffer = lend
+        ? define(StackSpace(8 << random.nextInt(4)), keep: false)
+        : null;
     return define(
       CallDirect(callee, [
-        for (var i = 0; i < int.parse(callee.name.substring(6)); i++) pick(),
+        ?buffer,
+        for (var i = buffer == null ? 0 : 1; i < _arity(callee); i++) pick(),
       ]),
     );
   }
@@ -364,7 +377,21 @@ final class _Block(final _Generator g, final int b) {
   BasicBlock<WordOp> build() {
     if (g.early && b == 0) return _guard();
     if (g.early && b == 1) {
-      return BasicBlock(BlockId(b), const [], definitions, Return(constant()));
+      if (!g.forwards) {
+        return BasicBlock(
+          BlockId(b),
+          const [],
+          definitions,
+          Return(constant()),
+        );
+      }
+      g.reached.add(g.count - 1);
+      final edge = Edge(BlockId(g.count - 1), [constant()]);
+      return BasicBlock(BlockId(b), const [], definitions, Jump(edge));
+    }
+    if (g.forwards && b == g.count - 1) {
+      final [parameter] = g.parameters[b]!;
+      return BasicBlock(BlockId(b), [parameter], const [], Return(parameter));
     }
     // An empty block that jumps on, which branches to it pass through.
     final onward = [
@@ -417,7 +444,7 @@ final class _Block(final _Generator g, final int b) {
 
   void _body() {
     for (var d = random.nextInt(5); d > 0; d--) {
-      switch (random.nextInt(8)) {
+      switch (random.nextInt(9)) {
         case 0:
           constant();
         case 1:
@@ -435,6 +462,8 @@ final class _Block(final _Generator g, final int b) {
           define(SelectI64(c, pick(), pick()));
         case 6:
           define(SignedLessI64(pick(), pick()));
+        case 7:
+          call(lend: true);
         default:
           call();
       }
@@ -485,3 +514,7 @@ final class _Block(final _Generator g, final int b) {
     }
   }
 }
+
+/// How many arguments [callee] takes, as its name says.
+int _arity(({String library, String name}) callee) =>
+    int.parse(callee.name.substring(6));

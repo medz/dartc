@@ -197,17 +197,20 @@ def exec (σ : State) : Instr → Option State
 def clobbered : List Nat := List.range 19 ++ [30]
 
 /-- A call keeps the registers the procedure call standard has a callee keep, x19 to
-x29 and SP, and the words of its caller's frame, which are less than 1 MiB above SP.
-Registers past 31 do not exist, and no code reads them. -/
-def Called (σ σ' : State) : Prop :=
+x29 and SP, and the words of its caller's frame that `keep` names by their offset from
+SP: those the caller lends no callee. Registers past 31 do not exist, and no code reads
+them. -/
+def Called (keep : Word → Bool) (σ σ' : State) : Prop :=
   (∀ r, r ∉ clobbered → σ'.regs r = σ.regs r) ∧
-  (∀ a, (a - σ.regs 31).toNat < 2 ^ 20 → σ'.mem a = σ.mem a) ∧
+  (∀ a, keep (a - σ.regs 31) → σ'.mem a = σ.mem a) ∧
   σ'.pc = σ.pc + 1
 
-/-- A function's code, decoded, and the words at which it calls a symbol. -/
+/-- A function's code, decoded, the words at which it calls a symbol, and the words of
+its frame a call keeps. -/
 structure Prog where
   code : List Instr
   calls : List Nat
+  keep : Word → Bool
 
 def Prog.fetch (P : Prog) (pc : Nat) : Instr := P.code[pc]?.getD .unknown
 
@@ -220,7 +223,7 @@ inductive Step (P : Prog) : State → State → Prop
   | other : P.fetch σ.pc = .other d → (∀ r, r ≠ d ∨ r = 31 → σ'.regs r = σ.regs r) →
       σ'.mem = σ.mem → σ'.flags = σ.flags → σ'.pc = σ.pc + 1 → Step P σ σ'
   | call : P.fetch σ.pc = .bl ∧ σ.pc ∈ P.calls ∨ (∃ n, P.fetch σ.pc = .blr n) →
-      Called σ σ' → Step P σ σ'
+      Called P.keep σ σ' → Step P σ σ'
   | b : P.fetch σ.pc = .b t → σ.pc ∉ P.calls → 0 ≤ t → Step P σ (jumpTo σ t)
   | bcond : P.fetch σ.pc = .bcond c t → 0 ≤ t →
       Step P σ (if condHolds c σ.flags then jumpTo σ t else {σ with pc := σ.pc + 1})
@@ -365,25 +368,24 @@ def Sym.storeAt (S : Sym) (a : Option Word) (u : Term) : Sym :=
   | some o => S.assign (.cell o) u
   | none => S.havocCells
 
-/-- Whether a call keeps the word at `o`: it is in the caller's frame, the 1 MiB from SP
-up. -/
-def Sym.kept (S : Sym) (o : Word) : Bool :=
+/-- Whether a call keeps the word at `o`: `keep` names it by its offset from SP. -/
+def Sym.kept (S : Sym) (keep : Word → Bool) (o : Word) : Bool :=
   match S.get (.reg 31) with
-  | some (.init 31 k) => decide ((o - k).toNat < 2 ^ 20)
+  | some (.init 31 k) => keep (o - k)
   | _ => false
 
 /-- Whether a call may change what `t` reads. -/
-def Sym.gone (S : Sym) : Term → Bool
+def Sym.gone (S : Sym) (keep : Word → Bool) : Term → Bool
   | .at (.reg r) _ => r ∈ clobbered
-  | .at (.cell o) _ => !S.kept o
+  | .at (.cell o) _ => !S.kept keep o
   | _ => false
 
 /-- What a call keeps: the registers from x19 to x29, SP and the words of the caller's
-frame. -/
-def Sym.call (S : Sym) : Sym :=
+frame `keep` names. -/
+def Sym.call (S : Sym) (keep : Word → Bool) : Sym :=
   { get := fun q => match q with
-      | .reg r => if r ∈ clobbered then none else (S.get q).filter (fun t => !S.gone t)
-      | .cell o => if S.kept o then (S.get q).filter (fun t => !S.gone t) else none
+      | .reg r => if r ∈ clobbered then none else (S.get q).filter (fun t => !S.gone keep t)
+      | .cell o => if S.kept keep o then (S.get q).filter (fun t => !S.gone keep t) else none
     flags := none }
 
 /-- What the checker knows after an instruction that writes no control, or nothing
@@ -464,8 +466,8 @@ inductive Loc where
 
 /-- A LIR function, by value numbers, and what the emitter wrote for it: the words,
 the words that call a symbol, where each block starts, the block that returns before
-the frame is built, the constants, the registers the entry's parameters arrive in and
-where the allocator keeps each value. -/
+the frame is built, the constants, the registers the entry's parameters arrive in,
+where the allocator keeps each value, and the frame's layout. -/
 structure Fn where
   blocks : List Block
   code : List Nat
@@ -475,9 +477,17 @@ structure Fn where
   consts : List (Nat × Word)
   args : List (Nat × Nat)
   locs : List (Nat × Loc)
+  saved : Nat
+  link : Nat
   deriving Repr
 
-def Fn.prog (f : Fn) : Prog := ⟨f.code.mapIdx decode, f.calls⟩
+/-- The words of the frame a call keeps: the saved registers and spill slots, the
+`saved` bytes from SP, and the frame record at `link`. The buffers between, which the
+function lends its callees, a call may change. -/
+def Fn.keep (f : Fn) (o : Word) : Bool :=
+  o.toNat < f.saved || f.link ≤ o.toNat && o.toNat < f.link + 16
+
+def Fn.prog (f : Fn) : Prog := ⟨f.code.mapIdx decode, f.calls, f.keep⟩
 
 def Fn.block (f : Fn) (b : Nat) : Block := f.blocks.getD b ⟨[], [], .ret 0⟩
 
@@ -640,13 +650,16 @@ def Fn.next (f : Fn) (b : Nat) (known : Option Bool) : List Nat :=
   | .branch _ y n, none => (f.reach y.target).filter (· ∈ f.reach n.target)
   | .ret _, _ => []
 
-/-- Whether block `b` may leave the function here: it returns, and a tail call's block
-returns that call's result. -/
+/-- Whether block `b` may leave the function here: it returns, or jumps to a block that
+only returns a parameter, and a tail call's block returns that call's result. -/
 def Fn.leaves (f : Fn) (b : Nat) (tail : Bool) : Bool :=
   match (f.block b).last with
   | .ret v => match (f.block b).defs.getLast? with
     | some (w, .call true) => tail && w == v
     | _ => !tail
+  | .jump e => match f.block e.target with
+    | ⟨ps, [], .ret v⟩ => !tail && ps.contains v
+    | _ => false
   | _ => false
 
 /-- Follows block `b`'s code from word `pc`, where the checker knows `S`. `first` holds
@@ -694,8 +707,8 @@ def Fn.walk (f : Fn) (frame : List (Place × Term)) (b : Nat) :
       match way true t.toNat, way false (pc + 1) with
       | some r1, some r2 => some (r1 ++ r2)
       | _, _ => none
-    | .bl => if pc ∈ f.calls then go S.call (pc + 1) known else none
-    | .blr _ => go S.call (pc + 1) known
+    | .bl => if pc ∈ f.calls then go (S.call f.keep) (pc + 1) known else none
+    | .blr _ => go (S.call f.keep) (pc + 1) known
     | i => match S.step i with
       | some S' => go S' (pc + 1) known
       | none => none
@@ -718,7 +731,7 @@ def Fn.prologue (f : Fn) : Nat → Sym → Nat → List Word → Sym × List Wor
     if pc ≠ 0 ∧ f.starts.contains pc then (S, cells) else
     match f.prog.fetch pc with
     | .bcond _ _ | .cbz _ _ _ => f.prologue fuel S (pc + 1) cells
-    | .bl => f.prologue fuel S.call (pc + 1) cells
+    | .bl => f.prologue fuel (S.call f.keep) (pc + 1) cells
     | i => match S.step i with
       | some S' =>
         let stored := match i with
@@ -747,7 +760,7 @@ def Fn.walkBlock (f : Fn) (b : Nat) : Option (List Read) :=
 
 /-- Whether the code of every block is shown to keep the LIR function's control flow. -/
 def Fn.accepts (f : Fn) : Bool :=
-  f.starts.length = f.blocks.length &&
+  f.starts.length = f.blocks.length && f.start 0 = 0 &&
   (List.range f.blocks.length).all fun b => (f.walkBlock b).isSome
 
 /-! ## What a symbolic state says stays true -/
@@ -1190,7 +1203,7 @@ theorem Sym.step_other (hS : S.step (.other d) = some S') (hA : Agree σ0 σ S)
     | cell o => simp [valueAt, mem]
 
 theorem called_mem (hA : Agree σ0 σ S) (sp : S.get (.reg 31) = some (.init 31 k))
-    (near : (o - k).toNat < 2 ^ 20) (call : Called σ σ') :
+    (near : keep (o - k) = true) (call : Called keep σ σ') :
     σ'.mem (σ0.regs 31 + o) = σ.mem (σ0.regs 31 + o) := by
   apply call.2.1
   have := hA.1 _ _ sp
@@ -1199,14 +1212,15 @@ theorem called_mem (hA : Agree σ0 σ S) (sp : S.get (.reg 31) = some (.init 31 
   have : σ0.regs 31 + o - (σ0.regs 31 + k) = o - k := by bv_omega
   rw [this]; exact near
 
-theorem Sym.call_agree (hA : Agree σ0 σ S) (call : Called σ σ') : Agree σ0 σ' S.call := by
-  have keptMem : ∀ o, S.kept o = true → σ'.mem (σ0.regs 31 + o) = σ.mem (σ0.regs 31 + o) := by
+theorem Sym.call_agree (hA : Agree σ0 σ S) (call : Called keep σ σ') :
+    Agree σ0 σ' (S.call keep) := by
+  have keptMem : ∀ o, S.kept keep o = true → σ'.mem (σ0.regs 31 + o) = σ.mem (σ0.regs 31 + o) := by
     intro o h
     unfold Sym.kept at h
     split at h
-    · rename_i k sp; exact called_mem hA sp (by simpa using h) call
+    · rename_i k sp; exact called_mem hA sp h call
     · simp at h
-  have eval : ∀ t : Term, S.gone t = false → t.eval σ0 σ' = t.eval σ0 σ := by
+  have eval : ∀ t : Term, S.gone keep t = false → t.eval σ0 σ' = t.eval σ0 σ := by
     intro t h
     cases t with
     | «at» q k => cases q with
@@ -1468,7 +1482,7 @@ theorem Step.of_cbz {P : Prog} (hf : P.fetch σ.pc = .cbz nonzero r t) (hs : Ste
   | cbz h => rw [hf] at h; cases h; rfl
 
 theorem Step.of_call {P : Prog} (hf : P.fetch σ.pc = .bl ∨ ∃ n, P.fetch σ.pc = .blr n)
-    (hs : Step P σ σ') : Called σ σ' := by
+    (hs : Step P σ σ') : Called P.keep σ σ' := by
   rcases hf with hf | ⟨n, hf⟩ <;> cases hs with
   | exact h => rw [hf] at h; simp [exec] at h
   | other h => rw [hf] at h; cases h
@@ -1721,6 +1735,12 @@ theorem block_sound (accepted : f.accepts = true) (hb : b < f.blocks.length)
   simp only [Bool.and_eq_true, List.all_eq_true, List.mem_range] at accepted
   obtain ⟨rs, h⟩ := Option.isSome_iff_exists.1 (accepted.2 b hb)
   exact ⟨rs, f.walk_sound hv _ _ _ _ _ _ σ h hA pc (by simp)⟩
+
+/-- The entry block's code starts at the function's first word. -/
+theorem entry_start (accepted : f.accepts = true) : f.start 0 = 0 := by
+  unfold Fn.accepts at accepted
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at accepted
+  exact accepted.1.2
 
 /-- At the entry, the state agrees with what the checker gives the entry block. -/
 theorem entry_agree (frame : List (Place × Term)) : Agree σ0 σ0 (Sym.ofSpec (f.spec frame 0)) := by
