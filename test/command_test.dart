@@ -121,7 +121,11 @@ void main() {
       final moved = out.renameSync('${work.path}/a path with spaces');
       final program = '${moved.path}/program';
       final run = await Process.run(program, const []);
-      expect((run.exitCode, run.stdout), (0, '5\n'), reason: '${run.stderr}');
+      expect(
+        (run.exitCode, run.stdout),
+        (0, '5\ntrue\n'),
+        reason: '${run.stderr}',
+      );
       File('${moved.path}/lib/$name').deleteSync();
       // The executable's path with links resolved, as on macOS for /var.
       final real = moved.resolveSymbolicLinksSync();

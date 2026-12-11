@@ -187,19 +187,23 @@ final class DynamicLibrary {
 }
 
 /// The address of what is called [symbol] in the library that supplies
-/// [asset], or anywhere in the process if nothing does.
+/// [asset], else anywhere in the process, as `Native` documents.
 int _resolveNative(String symbol, String asset) {
-  if (_assetLibrary(asset) case final library?) {
+  final library = _assetLibrary(asset);
+  if (library != null) {
     final found = _withText(symbol, (name) => _dlsym(library._pointer, name));
     if (found._address != 0) return found._address;
-    throw ArgumentError(
-      "Couldn't resolve native function '$symbol' in asset $asset "
-      "(${_assets[_assetIndex(asset) + 1]}): ${_textAt(_dlerror())}",
-    );
   }
   final process = DynamicLibrary._(_anyLibrary);
   final found = _withText(symbol, (name) => _dlsym(process._pointer, name));
   if (found._address != 0) return found._address;
+  if (library != null) {
+    throw ArgumentError(
+      "Couldn't resolve native function '$symbol' in asset $asset "
+      "(${_assets[_assetIndex(asset) + 1]}) or the process: "
+      "${_textAt(_dlerror())}",
+    );
+  }
   throw ArgumentError(
     "Couldn't resolve native function '$symbol' in '$asset' : "
     "No asset with id '$asset' found. No available native assets. "
