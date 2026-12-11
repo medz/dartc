@@ -8,8 +8,9 @@ on:
     - cron: '37 3 * * *'
   workflow_dispatch:
 
+# The nightly run gets its own group, so a push to main does not cancel it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -50,9 +51,9 @@ jobs:
             if [ -d "$package/test" ]; then (cd "$package" && dart test) || exit 1; fi
           done
 
-  # co19 through pub/, and differential fuzzing, each night.
+  # co19 through pub/, and differential fuzzing, each night or on demand.
   conformance:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     strategy:
       fail-fast: false
@@ -71,7 +72,7 @@ jobs:
       - run: dart test -P conformance --total-shards 8 --shard-index ${{ matrix.shard }}
 
   fuzz:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v6
