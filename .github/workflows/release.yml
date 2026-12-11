@@ -20,7 +20,25 @@ jobs:
           sdk: '3.14.0'
       - run: dart pub get
       - run: dart run patchwork apply analyzer
-      - run: dart run tool/build.dart --release
+      - name: Build release with the published dartc seed
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          # Update the version and digest together after verifying a new seed.
+          seed_version=v0.6.2
+          seed_sha256=bf41fc639220bcfe68962527370f217e227e0add03bea62391cd743e3674172c
+          seed_dir="$(mktemp -d "$RUNNER_TEMP/dartc-seed.XXXXXX")"
+          archive="$seed_dir/dartc-macos_arm64.tar.xz"
+          curl --fail --location --retry 3 --output "$archive" \
+            "https://github.com/medz/dartc/releases/download/$seed_version/dartc-macos_arm64.tar.xz"
+          printf '%s  %s\n' "$seed_sha256" "$archive" | shasum -a 256 -c -
+          tar -xf "$archive" -C "$seed_dir"
+          mkdir -p build "$seed_dir/tools"
+          ln -s "$(command -v xz)" "$seed_dir/tools/xz"
+          PATH="$seed_dir/tools" "$seed_dir/dartc" tool/build.dart -o build/dartc-build
+          PATH="$seed_dir/tools" build/dartc-build --checkout="$PWD" \
+            --with="$seed_dir/dartc" --release
       - run: cd pub/dartc && dart test
       - uses: actions/upload-artifact@v7
         with:

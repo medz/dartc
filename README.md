@@ -297,54 +297,46 @@ dart test
 `dart test -P conformance` runs co19, which `git submodule update --init
 third_party/co19` fetches.
 
-Build dartc with dartc, as one program that needs no other files. Without `--with=<dartc>`, the compiler that builds it runs from its source on the Dart VM:
-
-```sh
-dart run tool/build.dart
-./build/dartc --help
-```
-
-`--release` then builds the compiler and its shared library for every target, writing the shared libraries to `pub/dartc/native/` and the executables under `build/standalone/`. `tool/release.dart` writes the `tar.xz` archives with a fixed filename, mode, ownership and modification time. The public Pub package is `pub/dartc/`. Its `.pubignore` selects what it publishes.
-
-Release binaries retain native function names. The build writes `dartc-<target>.json` beside both the standalone archive and the pub package's shared library. It records the package version, archive SHA-256, and the build ID and SHA-256 of each binary. Match those identifiers before symbolizing an address.
-
-```sh
-dart run tool/build.dart --release
-cd pub/dartc && dart test
-dart pub -C pub/dartc publish --dry-run
-```
-
 ### Build with a published dartc
 
-Use a verified standalone dartc for the build machine as the seed. Run the
-dependency preparation above first and check the seed archive's SHA-256
-against its release manifest. If you move the prepared checkout, keep
-the resolved packages and patched analyzer at the locations referenced by
-`.dart_tool/package_config.json`. The native build does not resolve packages.
+Use a standalone dartc for the build machine as the seed. Check the seed
+archive's SHA-256 against the release manifest. The release workflow pins
+both a published version and its archive digest. The prepared checkout must
+still have the resolved packages and patched analyzer at the locations in
+`.dart_tool/package_config.json`; the native build does not resolve packages.
 
 ```sh
 seed=/absolute/path/to/dartc
 mkdir -p build
-"$seed" tool/bootstrap.dart -o build/bootstrap
-build/bootstrap --checkout="$PWD" --with="$seed"
+"$seed" tool/build.dart -o build/dartc-build
+build/dartc-build --checkout="$PWD" --with="$seed"
+build/dartc --help
 ```
 
-The seed compiles the build tool and then the first new compiler. The tool
-reads and embeds the standard libraries from the named checkout. Neither
-step runs the Dart SDK. A relative seed path is resolved from the caller's
-directory; a relative output path is inside the checkout. Pass `--release`
-to the same command to have the new
-compiler write the standalone releases and shared compiler libraries above;
-`xz` is needed for the archives. Pub package preparation, testing and
-publishing remain separate.
+The published seed builds the tool and the first new compiler. The tool reads
+and embeds the standard libraries from the named checkout. Neither step runs
+the Dart SDK. A relative seed path is resolved from the caller's directory and
+a relative output path is inside the checkout.
 
-To check a seed, use the new compiler to rebuild the same checkout twice
-in succession. Compare the second and third generations, not the seed
-and the first generation:
+Pass `--release` to have the new compiler build the standalone releases and
+shared compiler libraries for all three targets. The build writes the shared
+libraries to `pub/dartc/native/` and the executables under `build/standalone/`.
+It uses `xz` to write the archives with fixed tar metadata. The accompanying
+JSON records the archive SHA-256 and the build ID and SHA-256 of each binary.
+Pub packaging, testing and publishing remain separate from the native build.
 
 ```sh
-build/bootstrap --checkout="$PWD" --with="$PWD/build/dartc" build/dartc-2
-build/bootstrap --checkout="$PWD" --with="$PWD/build/dartc-2" build/dartc-3
+build/dartc-build --checkout="$PWD" --with="$seed" --release
+(cd pub/dartc && dart test)
+dart pub -C pub/dartc publish --dry-run
+```
+
+To check the bootstrap, use the new compiler to rebuild the same checkout
+twice in succession. Compare the second and third generations:
+
+```sh
+build/dartc-build --checkout="$PWD" --with="$PWD/build/dartc" build/dartc-2
+build/dartc-build --checkout="$PWD" --with="$PWD/build/dartc-2" build/dartc-3
 cmp build/dartc-2 build/dartc-3
 ```
 

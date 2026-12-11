@@ -16,7 +16,7 @@ At the parent commit, build the issue's program, `bench/programs` and the applic
 
 Record what `tool/build.dart` reports: how long dartc takes to build itself, and how many bytes it writes. If a program is refused, record the diagnostic instead.
 
-`dart run bench/compare.dart <parent> <candidate> -- --require-ssa` does this for both commits from their own worktrees and builds, and step 7's timing. It runs `bench/programs` but not the applications. It reports how long a commit's dartc took to build only on the run that builds it; delete `.dart_tool/compare/<commit>/build/dartc` to measure again. Programs with the same bytes on both sides run once to check their output and are not timed, because nothing changed. Measure only with a compiler built from the commit: `dart run pub/dartc/bin/dartc.dart` loads the prebuilt `libdartc` in `pub/dartc/native`, which may be older.
+`dart run bench/compare.dart --with=/path/to/dartc <parent> <candidate> -- --require-ssa` does this for both commits from their own worktrees and builds, and step 7's timing. It runs `bench/programs` but not the applications. It reports how long a commit's dartc took to build only on the run that builds it; remove the comparison’s cached `build/dartc-…` executable in that worktree to measure again. Programs with the same bytes on both sides run once to check their output and are not timed, because nothing changed. Measure only with a compiler built from the commit: `dart run pub/dartc/bin/dartc.dart` loads the prebuilt `libdartc` in `pub/dartc/native`, which may be older.
 
 ### References
 

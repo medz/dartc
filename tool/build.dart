@@ -3,33 +3,26 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:dartc/compiler_api.dart';
+import 'package:dartc_compiler/driver.dart' show sdkFor;
 import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/source.dart';
-// ignore: implementation_imports
-import 'package:dartc_compiler/src/driver/sdk.dart' show sdkFor;
 
 import 'release.dart' show writeRelease;
 
 const _nativeAssets = 'pub/dartc/native';
 
 const _usage = '''
-Usage: dart run tool/build.dart [--with=<dartc>] [--release] [output]
-       bootstrap --checkout=<path> --with=<dartc> [--release] [output]
+Usage: dartc-build --checkout=<path> --with=<dartc> [--release] [output]
 
-Builds dartc with dartc, as one program that needs no other files, at output
-(build/dartc). Without --with, the compiler that builds it runs from its source
-on the Dart VM.
+Builds dartc with the given dartc, as one program that needs no other files,
+at output (build/dartc). The checkout's packages must already be resolved.
 
 With --release, it archives the compiler for every target with xz and builds
 its shared library:
 build/standalone/<target>/dartc,
 build/standalone/dartc-<target>.tar.xz, its .json manifest and $_nativeAssets/<target>/libdartc.''';
 
-Future<void> main(List<String> arguments) =>
-    build(arguments, sourceRunner: Platform.resolvedExecutable);
-
-/// Builds from a prepared checkout. Only the SDK entry point has a source runner.
-Future<void> build(List<String> arguments, {String? sourceRunner}) async {
+Future<void> main(List<String> arguments) async {
   List<String> values(String option) => [
     for (final a in arguments)
       if (a.startsWith(option)) a.substring(option.length),
@@ -40,35 +33,26 @@ Future<void> build(List<String> arguments, {String? sourceRunner}) async {
     for (final a in arguments)
       if (!a.startsWith('--')) a,
   ];
-  if (withOption.length > 1 ||
-      checkoutOption.length > 1 ||
-      [...withOption, ...checkoutOption].any((value) => value.isEmpty) ||
-      (sourceRunner == null &&
-          (withOption.isEmpty || checkoutOption.isEmpty)) ||
+  if (withOption.length != 1 ||
+      checkoutOption.length != 1 ||
+      withOption.single.isEmpty ||
+      checkoutOption.single.isEmpty ||
       rest.length > 1 ||
-      withOption.length +
-              checkoutOption.length +
-              rest.length +
-              (release ? 1 : 0) !=
-          arguments.length) {
+      2 + rest.length + (release ? 1 : 0) != arguments.length) {
     stderr.writeln(_usage);
     exit(64);
   }
-  final seed = withOption.singleOrNull;
-  final compiler = seed == null
-      ? sourceRunner!
-      : sourceRunner == null || seed.contains(Platform.pathSeparator)
-      ? File(seed).absolute.path
-      : seed;
-  if (checkoutOption.singleOrNull case final path?) {
-    final checkout = Directory(path);
-    if (!File.fromUri(checkout.uri.resolve('src/sdk/std/version'))
-        .existsSync()) {
-      stderr.writeln('Not a dartc checkout: $path');
-      exit(64);
-    }
-    Directory.current = checkout;
+  final seed = File(withOption.single).absolute;
+  if (!seed.existsSync()) {
+    stderr.writeln('Seed dartc not found: ${seed.path}');
+    exit(64);
   }
+  final checkout = Directory(checkoutOption.single);
+  if (!File.fromUri(checkout.uri.resolve('src/sdk/std/version')).existsSync()) {
+    stderr.writeln('Not a dartc checkout: ${checkout.path}');
+    exit(64);
+  }
+  Directory.current = checkout;
   if (!File('.dart_tool/package_config.json').existsSync() ||
       !File('.dart_tool/package_graph.json').existsSync()) {
     stderr.writeln(
@@ -80,10 +64,7 @@ Future<void> build(List<String> arguments, {String? sourceRunner}) async {
   File(output).parent.createSync(recursive: true);
   final archive = _sdkArchive();
   final command = await _writeCommandEntry(archive);
-  await _compile(
-    [compiler, if (seed == null) command.path],
-    [command.path, '-o', output],
-  );
+  await _compile(seed.path, [command.path, '-o', output]);
   if (!release) return;
   final library = await _writeLibraryEntry(archive);
   for (final target in Target.values) {
@@ -96,22 +77,22 @@ Future<void> build(List<String> arguments, {String? sourceRunner}) async {
     for (final path in [shared, executable]) {
       File(path).parent.createSync(recursive: true);
     }
-    await _compile(
-      [output],
-      [
-        library.path,
-        '--kind=shared',
-        '--target=$label',
-        '--symbols',
-        if (mac) '--install-name=@rpath/$name',
-        '-o',
-        shared,
-      ],
-    );
-    await _compile(
-      [output],
-      [command.path, '--target=$label', '--symbols', '-o', executable],
-    );
+    await _compile(output, [
+      library.path,
+      '--kind=shared',
+      '--target=$label',
+      '--symbols',
+      if (mac) '--install-name=@rpath/$name',
+      '-o',
+      shared,
+    ]);
+    await _compile(output, [
+      command.path,
+      '--target=$label',
+      '--symbols',
+      '-o',
+      executable,
+    ]);
     final bundle = 'build/standalone/dartc-$label';
     await writeRelease(File(executable), File(shared), File('$bundle.tar.xz'));
     await File('$bundle.json').copy('$assets/dartc-$label.json');
@@ -120,9 +101,9 @@ Future<void> build(List<String> arguments, {String? sourceRunner}) async {
 
 /// Runs the compiler [compiler] with [arguments] and tells how long it took
 /// and how large the output is.
-Future<void> _compile(List<String> compiler, List<String> arguments) async {
+Future<void> _compile(String compiler, List<String> arguments) async {
   final watch = Stopwatch()..start();
-  await _run(compiler.first, [...compiler.skip(1), ...arguments]);
+  await _run(File(compiler).absolute.path, arguments);
   final output = File(arguments[arguments.indexOf('-o') + 1]);
   final seconds = (watch.elapsedMilliseconds / 1000).toStringAsFixed(1);
   final mib = (output.lengthSync() / (1 << 20)).toStringAsFixed(1);

@@ -4,7 +4,7 @@
 /// commit run against itself as a control. With `--conformance` it also runs
 /// co19 for both and lists every test whose result changed.
 ///
-/// Usage: `dart run bench/compare.dart before [after] [--runs=11]
+/// Usage: `dart run bench/compare.dart --with=/path/to/dartc before [after] [--runs=11]
 /// [--conformance] [-- dartc options]`. The commits default to HEAD for
 /// after; changes not committed are not measured. Each commit keeps its
 /// worktree and build in `.dart_tool/compare` for the next comparison.
@@ -18,7 +18,7 @@ import 'format.dart';
 import 'programs.dart';
 
 const _usage =
-    'Usage: dart run bench/compare.dart <before> [after] [--runs=<n>] '
+    'Usage: dart run bench/compare.dart --with=<seed> <before> [after] [--runs=<n>] '
     '[--conformance] [-- <dartc options>]';
 
 typedef _Side = ({String name, String commit, String root, String dartc});
@@ -35,40 +35,99 @@ Future<void> main(List<String> arguments) async {
     for (final a in own)
       if (a.startsWith('--runs=')) int.parse(a.substring('--runs='.length)),
   ];
+  final seeds = [
+    for (final a in own)
+      if (a.startsWith('--with=')) a.substring('--with='.length),
+  ];
   final conformance = own.contains('--conformance');
   if (commits.isEmpty ||
       commits.length > 2 ||
       runs.length > 1 ||
       runs.any((n) => n < 1) ||
-      commits.length + runs.length + (conformance ? 1 : 0) != own.length) {
+      seeds.length != 1 ||
+      seeds.single.isEmpty ||
+      commits.length + runs.length + 1 + (conformance ? 1 : 0) != own.length) {
     stderr.writeln(_usage);
     exit(64);
   }
-  final before = await _side('before', commits.first);
-  final after = await _side('after', commits.length == 2 ? commits[1] : 'HEAD');
-  final scratch = Directory('${_repository()}/.dart_tool')
+  final seed = File(seeds.single).absolute;
+  if (!seed.existsSync()) {
+    stderr.writeln('Seed dartc not found: ${seed.path}');
+    exit(64);
+  }
+  final repository = _repository();
+  final changes =
+      _run('git', [
+            'status',
+            '--porcelain',
+            '--untracked-files=all',
+            '--',
+            'tool',
+            'src',
+            'pub',
+            'patches',
+            'pubspec.yaml',
+          ], repository).stdout
+          as String;
+  if (changes.isNotEmpty) {
+    stderr.writeln(
+      'Commit changes to the build driver and its sources before comparing.',
+    );
+    exit(64);
+  }
+  final scratch = Directory('$repository/.dart_tool')
       .createTempSync('compare-');
   try {
+    final bootstrap = _Bootstrap(repository, seed.path, scratch);
+    final before = _side('before', commits.first, bootstrap);
+    final after = _side(
+      'after',
+      commits.length == 2 ? commits[1] : 'HEAD',
+      bootstrap,
+    );
     _programs(before, after, options, runs.firstOrNull ?? 11, scratch);
+    if (conformance) await _conformance(before, after);
+    final block = const JsonEncoder.withIndent('  ').convert({
+      'before': before.commit,
+      'after': after.commit,
+      'target': _target(),
+      'options': options,
+    });
+    print('\n```dartc-benchmark\n$block\n```');
   } finally {
     scratch.deleteSync(recursive: true);
   }
-  if (conformance) await _conformance(before, after);
-  final block = const JsonEncoder.withIndent('  ').convert({
-    'before': before.commit,
-    'after': after.commit,
-    'target': _target(),
-    'options': options,
-  });
-  print('\n```dartc-benchmark\n$block\n```');
 }
 
 String _repository() =>
     File.fromUri(Platform.script).parent.parent.absolute.path;
 
+/// The same native build tool and seed build both revisions.
+final class _Bootstrap(
+  final String repository,
+  final String seed,
+  final Directory scratch,
+) {
+  // Changes to the driver's dependencies must not reuse old compiler builds.
+  late final String key = [
+    (_run('git', ['rev-parse', 'HEAD^{tree}'], repository).stdout as String)
+        .trim(),
+    for (final path in [seed, 'pubspec.lock'])
+      (_run('git', ['hash-object', path], repository).stdout as String).trim(),
+  ].join('-');
+
+  late final String executable = _build();
+
+  String _build() {
+    final output = '${scratch.path}/dartc-build';
+    _run(seed, ['tool/build.dart', '-o', output], repository);
+    return output;
+  }
+}
+
 /// A checkout of [revision] in its own worktree, with dartc built by itself.
-Future<_Side> _side(String name, String revision) async {
-  final repository = _repository();
+_Side _side(String name, String revision, _Bootstrap bootstrap) {
+  final repository = bootstrap.repository;
   final commit =
       (_run('git', ['rev-parse', '$revision^{commit}'], repository).stdout
               as String)
@@ -77,17 +136,22 @@ Future<_Side> _side(String name, String revision) async {
   if (!Directory(root).existsSync()) {
     _run('git', ['worktree', 'add', '--detach', root, commit], repository);
   }
-  final dartc = '$root/build/dartc';
+  final dartc = '$root/build/dartc-${bootstrap.key}';
   if (!File(dartc).existsSync()) {
     _run('dart', ['pub', 'get'], root);
     _run('dart', ['run', 'patchwork', 'apply', 'analyzer'], root);
+    final driver = bootstrap.executable;
     final watch = Stopwatch()..start();
-    final built = _run('dart', ['run', 'tool/build.dart'], root);
+    final built = _run(driver, [
+      '--checkout=$root',
+      '--with=${bootstrap.seed}',
+      dartc,
+    ], repository);
     stdout.write('$name ${commit.substring(0, 12)}: ${built.stdout}');
     stdout.writeln('  built in ${formatTime(watch.elapsedMicroseconds)}');
   }
   print(
-    '$name ${commit.substring(0, 12)}: build/dartc has '
+    '$name ${commit.substring(0, 12)}: build/${File(dartc).uri.pathSegments.last} has '
     '${File(dartc).lengthSync()} bytes',
   );
   return (name: name, commit: commit, root: root, dartc: dartc);
