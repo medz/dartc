@@ -63,10 +63,28 @@ final class FunctionEmitter(
   /// Where each page base's loads and stores are, to add the low bits to.
   late final _lows = {for (final base in _allocation.pageBases) base: <int>[]};
 
+  /// The block that returns before the frame is built, once [emit] has run.
+  BlockId? get earlyExit => _earlyExit;
+  BlockId? _earlyExit;
+
+  /// The bytes from SP that hold the saved registers and spill slots, which
+  /// no callee is lent.
+  int get savedBytes => _bufferBase;
+
+  /// Where the frame record is, in bytes from SP once the frame is built.
+  int get recordOffset => _extra;
+
+  /// The word each block's code starts at, in the order of the function's
+  /// blocks, once [emit] has run.
+  List<int> get starts => [
+    for (final block in function.blocks) _labels[block.id.index]!,
+  ];
+
   /// The code, or null where a conditional branch does not reach its target
   /// and the function needs to be [far].
   Fragment? emit() {
     final early = _earlyReturn();
+    _earlyExit = early?.exit;
     final blocks = [
       for (final block in function.blocks)
         if (!block.cold && block.id != early?.exit) block,

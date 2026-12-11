@@ -6,16 +6,21 @@ library;
 
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:dartc_aarch64/arithmetic.dart';
+import 'package:dartc_aarch64/control.dart';
 import 'package:dartc_aarch64/moves.dart';
+import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
+import 'package:dartc_ir/verify.dart';
 import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 
 import 'setup.dart' as setup;
 
+part 'formal_control.dart';
 part 'formal_loops.dart';
 part 'formal_regions.dart';
 
@@ -51,6 +56,17 @@ Future<void> main() async {
   stdout.writeln(
     'Lean accepts the loops dartc writes for $_constructed functions that '
     'construct.',
+  );
+  final control = File('$lean/.lake/Control.lean')
+    ..writeAsStringSync(_control());
+  _rewrote(_controlled, 'FunctionEmitter');
+  for (final MapEntry(:key, :value) in _ruleCounts.entries) {
+    _rewrote(value, 'Breaking $key');
+  }
+  await _run(['$bin/lake', 'env', '$bin/lean', control.path], lean);
+  stdout.writeln(
+    'Lean accepts the code dartc emits for $_controlled functions, and '
+    'rejects it with each rule broken: ${_ruleCounts.entries.map((e) => '${e.value} ${e.key}').join(', ')}.',
   );
   final regions = File('$lean/.lake/Regions.lean')
     ..writeAsStringSync(_regions());
