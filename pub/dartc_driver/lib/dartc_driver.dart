@@ -28,6 +28,7 @@ export 'package:dartc_assets/dartc_assets.dart'
         assembleAssets,
         parseAssets,
         placements;
+export 'package:dartc_hooks/dartc_hooks.dart' show runBuildHooks;
 export 'package:dartc_object/bytes.dart' show ByteWriter;
 export 'package:dartc_macos/dartc_macos.dart' show macosRecursiveMutex;
 export 'package:dartc_object/macho_archive.dart';

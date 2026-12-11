@@ -28,7 +28,8 @@ export 'package:dartc_driver/dartc_driver.dart'
         SsaVerificationError,
         assembleAssets,
         parseAssets,
-        placements;
+        placements,
+        runBuildHooks;
 
 enum ExecutableBackend() {
   ssa,
@@ -57,6 +58,8 @@ Future<Uint8List> buildProgram(
 /// Builds and identifies the backend that supplied the executable's code.
 ///
 /// Records the code assets that the executable references in [assets].
+/// Resolves packages with the package configuration file [packages], if
+/// given.
 Future<ExecutableBuild> buildExecutable(
   String path,
   SdkSources sdk,
@@ -65,8 +68,9 @@ Future<ExecutableBuild> buildExecutable(
   SsaExecutableContract? contract,
   bool? verifiesSsa,
   AssetDemands? assets,
+  String? packages,
 }) async {
-  final program = await loadProgram(path, sdk: sdk);
+  final program = await loadProgram(path, sdk: sdk, packages: packages);
   final required = requireSsa || contract != null;
   if ((!options.ssa || options.target != .macosArm64) && !required) {
     return _executable(program, path, options, wantsSsa: false, assets: assets);

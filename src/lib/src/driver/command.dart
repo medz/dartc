@@ -26,7 +26,9 @@ Usage: dartc <source.dart> -o <output> [options]
   --asset <id>=<supply>
                        supply a code asset: a library file, which is placed
                        in lib/ beside the executable, system:<name> or process
-  --report-assets      report where each code asset is found
+  --no-hooks           run no build hooks of the program's packages
+  --report-assets      report the build hooks and where each code asset is
+                       found
   -h, --help           show this''';
 
 /// A command that cannot be understood.
@@ -82,6 +84,7 @@ final class _Command(
   int? _workers;
   late final Map<String, CodeSupply> _supplies;
   bool _reportsAssets = false;
+  bool _runsHooks = true;
   final _optimizations = {...Optimization.values};
   final _environment = <String, String>{};
 
@@ -132,6 +135,8 @@ final class _Command(
           assets.add(value('--asset'));
         case '--report-assets':
           _reportsAssets = true;
+        case '--no-hooks':
+          _runsHooks = false;
         case '--no-simplify-mir':
           _optimizations.remove(Optimization.simplifyMir);
         case '--workers':
@@ -154,8 +159,10 @@ final class _Command(
         '--require-ssa and --report-backend are for executables.',
       );
     }
-    if (_kind != null && (assets.isNotEmpty || _reportsAssets)) {
-      throw _UsageError('--asset and --report-assets are for executables.');
+    if (_kind != null && (assets.isNotEmpty || _reportsAssets || !_runsHooks)) {
+      throw _UsageError(
+        '--asset, --no-hooks and --report-assets are for executables.',
+      );
     }
     try {
       _supplies = parseAssets(assets);
@@ -212,19 +219,25 @@ final class _Command(
     final sdk = await _sdk(options);
     final kind = _kind, header = _header;
     if (kind == null) {
+      final hooks = _runsHooks
+          ? await runBuildHooks(_source, target.label, _supplies, _compileHook)
+          : null;
+      final supplies = hooks?.supplies ?? _supplies;
       final demands = AssetDemands();
       final build = await buildExecutable(
         _source,
-        sdk.withAssets(placements(_supplies)),
+        sdk.withAssets(placements(supplies)),
         options,
         requireSsa: _requireSsa,
         contract: contract,
         assets: demands,
       );
-      final assets = assembleAssets(demands, _supplies, target.label);
+      final assets = assembleAssets(demands, supplies, target.label);
       writeOutput(build.bytes, _output, isExecutable: true);
       assets.placeBeside(_output);
-      if (_reportsAssets) assets.report.forEach(output.writeln);
+      if (_reportsAssets) {
+        [...?hooks?.report, ...assets.report].forEach(output.writeln);
+      }
       if (_reportBackend) {
         output.writeln(
           'backend=${build.backend.name} target=${target.label.replaceAll('_', '-')}',
@@ -243,5 +256,25 @@ final class _Command(
     );
     if (header != null) File(header).writeAsStringSync(library.header);
     writeOutput(library.bytes, _output, isExecutable: kind == .shared);
+  }
+
+  /// Builds a build hook for this machine, as `dart` runs hooks.
+  Future<void> _compileHook(
+    String source,
+    String packages,
+    String executable,
+  ) async {
+    final options = CompileOptions(
+      target:
+          hostTarget ??
+          (throw AssetFailure('dartc builds no programs for this machine.')),
+    );
+    final build = await buildExecutable(
+      source,
+      await _sdk(options),
+      options,
+      packages: packages,
+    );
+    writeOutput(build.bytes, executable, isExecutable: true);
   }
 }
