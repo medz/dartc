@@ -19,8 +19,11 @@ void main() {
         Relocation(12, .pageOffset12, 'data', 8),
       ]),
     );
-    final words = ByteData.sublistView(code.linkedText(0, {'data': 0xff8}));
-    expect(words.getUint32(0, .little), 0xb0000001);
+    final words = ByteData.sublistView(
+      code.linkedText(0x2000, {'data': 0xff8}),
+    );
+    expect(words.getUint32(0, .little), 0xf0ffffe1);
+    expect(words.getUint32(4, .little), 0xd0ffffe2);
     expect(words.getUint32(8, .little), 0x91000420);
     expect(words.getUint32(12, .little), 0xf9480043);
   });

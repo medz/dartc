@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dartc_object/bytes.dart';
+import 'package:dartc_object/dartc_object.dart' show ImageError;
 
 /// A word that the loader fills in when the program starts.
 sealed class const Fixup() {
@@ -49,6 +50,15 @@ final class FixedSegment({
     final words = ByteData.sublistView(bytes);
     for (final (i, at) in _positions.indexed) {
       final next = _positions.elementAtOrNull(i + 1);
+      // Each eight-byte pointer must fit on its page at a four-byte stride.
+      if (at < 0 ||
+          at % 4 != 0 ||
+          at + 8 > (next ?? bytes.length) ||
+          at % pageBytes + 8 > pageBytes) {
+        throw ImageError(
+          'Cannot encode Mach-O pointer at byte ${offset + at}.',
+        );
+      }
       final isLast = next == null || next ~/ pageBytes != at ~/ pageBytes;
       // Distances are in units of four bytes.
       final distance = isLast ? 0 : (next - at) ~/ 4;

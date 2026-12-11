@@ -23,7 +23,7 @@ Uint8List linkElf(
   required String entry,
   bool namesFunctions = false,
 }) => _ElfImage(
-  code,
+  code.forEntry(entry),
   machine,
   entry: entry,
   namesFunctions: namesFunctions,

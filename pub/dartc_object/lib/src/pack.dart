@@ -2,6 +2,12 @@ part of '../dartc_object.dart';
 
 int aligned(int value, int alignment) => (value + alignment - 1) & -alignment;
 
+void _checkAlignment(int value) {
+  if (value <= 0 || value & (value - 1) != 0) {
+    throw ImageError('Alignment must be a power of two, got $value.');
+  }
+}
+
 /// One symbol's bytes and pointer slots. A symbol may need more space
 /// before the next address than its payload occupies.
 final class DataFragment(
@@ -41,6 +47,7 @@ final class DataSection._(
     String? id,
     Map<String, int> alignments,
   ) {
+    _checkAlignment(alignment);
     final out = BytesBuilder(copy: false), offsets = <String, int>{};
     final differences = <SymbolDifference>[];
     var boundary = alignment;
@@ -89,6 +96,7 @@ final class DataSection._(
     var next = 0, alignment = 8;
     for (final MapEntry(:key, value: part) in fragments.entries) {
       if (part.writable != writable) continue;
+      _checkAlignment(part.alignment);
       final boundary = max(part.alignment, alignments[key] ?? 1);
       alignment = max(alignment, boundary);
       final at = aligned(max(next, out.length), boundary);
