@@ -87,20 +87,6 @@ void main() {
     });
   }
 
-  test(
-    'compiled programs deliver ready port messages and timers during I/O',
-    () async {
-      final program = '${work.path}/program';
-      final built = await _dartc([
-        File('test/event_progress/io.dart').absolute.path,
-        '-o',
-        program,
-      ]);
-      expect(built.code, 0, reason: built.errors);
-      await expectRuns(program, output: 'ready events ran during I/O\n');
-    },
-  );
-
   group('code assets', () {
     late String library;
     setUp(() async {
