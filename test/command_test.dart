@@ -123,13 +123,15 @@ void main() {
       final run = await Process.run(program, const []);
       expect((run.exitCode, run.stdout), (0, '5\n'), reason: '${run.stderr}');
       File('${moved.path}/lib/$name').deleteSync();
+      // The executable's path with links resolved, as on macOS for /var.
+      final real = moved.resolveSymbolicLinksSync();
       final missing = await Process.run(program, const []);
       expect(missing.exitCode, isNot(0));
       expect(
         missing.stderr,
         contains(
           "Couldn't load asset package:example/add, placed at lib/$name "
-          '(${moved.path}/lib/$name): ',
+          '($real/lib/$name): ',
         ),
       );
     });
