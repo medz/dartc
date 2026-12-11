@@ -71,26 +71,28 @@ final class SourceProgram(
   SourceLibrary get main => libraries.first;
 }
 
-/// Resolves the program at [path] against the libraries of [sdk].
+/// Resolves the program at [path] against the libraries of [sdk], and its
+/// packages with the package configuration file [packages], if given.
 ///
 /// Throws [CompileFailure] if it, or any library it reaches outside the SDK,
 /// has a static error.
 Future<SourceProgram> loadProgram(
   String path, {
   required SdkSources sdk,
+  String? packages,
 }) async {
   final file = File(path);
   if (!file.existsSync()) {
     throw CompileFailure([SourceProblem(path, 1, 1, 'File not found.')]);
   }
   final resolved = file.resolveSymbolicLinksSync();
-  var analysis = Analysis.of(resolved, sdk);
+  var analysis = Analysis.of(resolved, sdk, packages);
   var isRight = false;
   try {
     var libraries = await analysis.resolve(resolved);
     if (libraries == null) {
       await analysis.close();
-      analysis = Analysis(resolved, sdk);
+      analysis = Analysis(resolved, sdk, packages);
       libraries = (await analysis.resolve(resolved))!;
     }
     final program = _checked(libraries);

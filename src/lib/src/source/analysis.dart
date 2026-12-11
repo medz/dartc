@@ -44,23 +44,32 @@ typedef ResolvedLibraries = ({
 ///
 /// Programs outside packages share one, so that the SDK is resolved only once.
 /// It does not see when files change, and so is for programs whose files it has
-/// not read before, and is kept only after programs without errors.
-final class Analysis(final String _root, final SdkSources _sdk) {
+/// not read before, and is kept only after programs without errors. A program
+/// resolves packages with the package configuration file [_packages], or else
+/// with the one its directories hold.
+final class Analysis(
+  final String _root,
+  final SdkSources _sdk, [
+  final String? _packages,
+]) {
   /// The one to be shared. Only one is kept, as each has an SDK.
   static Analysis? _kept;
 
   /// One for the program at [path], which can be that of others. Whoever gets
   /// it has to [keep] or to [close] it.
-  factory of(String path, SdkSources sdk) {
+  factory of(String path, SdkSources sdk, String? packages) {
     final kept = _kept;
-    if (kept == null || kept._sdk != sdk || !_isOutsidePackages(path)) {
-      return Analysis(path, sdk);
+    if (kept == null ||
+        kept._sdk != sdk ||
+        packages != null ||
+        !_isOutsidePackages(path)) {
+      return Analysis(path, sdk, packages);
     }
     _kept = null;
     return kept;
   }
 
-  late final bool _isShareable = _isOutsidePackages(_root);
+  late final bool _isShareable = _packages == null && _isOutsidePackages(_root);
 
   static bool _isOutsidePackages(String path) {
     final roots = locateContextRoots(
@@ -95,6 +104,7 @@ final class Analysis(final String _root, final SdkSources _sdk) {
       sdkPath: _sdk.root,
       resourceProvider: _files,
       optionsFile: options,
+      packageConfigFile: _packages,
       declaredVariables: _sdk.environment,
       nativeTarget: true,
       loadLibraryCycle: LibraryContext.sourceCycles,

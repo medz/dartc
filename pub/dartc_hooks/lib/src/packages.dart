@@ -1,0 +1,99 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dartc_assets/dartc_assets.dart';
+
+/// The packages that pub resolved for a program, as
+/// `.dart_tool/package_config.json` and `.dart_tool/package_graph.json` tell.
+final class Packages(
+  /// The package configuration file.
+  final File config,
+
+  /// The root directory of each package, by name.
+  final Map<String, Uri> roots,
+
+  /// The packages that each package depends on, without dev dependencies.
+  final Map<String, List<String>> dependencies,
+
+  /// The version of each package.
+  final Map<String, String> versions,
+
+  /// The package that holds the program.
+  final String app,
+) {
+  /// The directory that holds `.dart_tool`.
+  Uri get workspace => config.parent.parent.uri;
+
+  /// The packages that [package] reaches, itself last, each after those it
+  /// depends on.
+  List<String> reachedFrom(String package) {
+    final order = <String>[], seen = <String>{};
+    void visit(String name) {
+      if (!seen.add(name)) return;
+      dependencies[name]!.forEach(visit);
+      order.add(name);
+    }
+
+    visit(package);
+    return order;
+  }
+}
+
+/// The packages of the program at [program], or null if it is in none.
+///
+/// Throws [AssetFailure] if a `pubspec.yaml` above it is not resolved.
+Packages? packagesOf(String program) {
+  final ofProgram = File(program).absolute.uri;
+  var hasPubspec = false;
+  for (var at = ofProgram.resolve('.'); ; at = at.resolve('..')) {
+    final config = File.fromUri(at.resolve('.dart_tool/package_config.json'));
+    if (config.existsSync()) return _read(config, ofProgram);
+    hasPubspec |= File.fromUri(at.resolve('pubspec.yaml')).existsSync();
+    if (at.path == '/') break;
+  }
+  if (hasPubspec) {
+    throw AssetFailure('No .dart_tool/package_config.json; run dart pub get.');
+  }
+  return null;
+}
+
+Packages? _read(File config, Uri program) {
+  final json = jsonDecode(config.readAsStringSync()) as Map<String, Object?>;
+  final roots = <String, Uri>{};
+  for (final package
+      in (json['packages'] as List).cast<Map<String, Object?>>()) {
+    final root = package['rootUri'] as String;
+    roots[package['name'] as String] = config.uri.resolve(
+      root.endsWith('/') ? root : '$root/',
+    );
+  }
+  // The innermost package whose directory holds the program.
+  String? app;
+  for (final MapEntry(key: name, value: root) in roots.entries) {
+    if (program.path.startsWith(root.path) &&
+        (app == null || root.path.length > roots[app]!.path.length)) {
+      app = name;
+    }
+  }
+  if (app == null) return null;
+  final graph = File.fromUri(config.uri.resolve('package_graph.json'));
+  final packages =
+      ((jsonDecode(graph.readAsStringSync())
+                  as Map<String, Object?>)['packages']
+              as List)
+          .cast<Map<String, Object?>>();
+  return Packages(
+    config,
+    roots,
+    {
+      for (final package in packages)
+        package['name'] as String: (package['dependencies'] as List)
+            .cast<String>(),
+    },
+    {
+      for (final package in packages)
+        package['name'] as String: package['version'] as String,
+    },
+    app,
+  );
+}
