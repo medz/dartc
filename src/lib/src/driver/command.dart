@@ -221,8 +221,7 @@ final class _Command(
         contract: contract,
         assets: demands,
       );
-      final assets = assembleAssets(demands, _supplies, target.label)
-        ..checkBeside(_output);
+      final assets = assembleAssets(demands, _supplies, target.label);
       writeOutput(build.bytes, _output, isExecutable: true);
       assets.placeBeside(_output);
       if (_reportsAssets) assets.report.forEach(output.writeln);

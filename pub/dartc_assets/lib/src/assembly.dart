@@ -28,23 +28,7 @@ final class AssetAssembly(
   /// A line for each asset ID, sorted by ID.
   final List<String> report,
 ) {
-  /// Throws [AssetFailure] if placing the files beside [executable] would
-  /// replace a file with other contents.
-  void checkBeside(String executable) {
-    final directory = File(executable).absolute.parent.path;
-    for (final MapEntry(key: name, value: bytes) in files.entries) {
-      final file = File('$directory/$name');
-      if (!file.existsSync()) continue;
-      if (!_same(file.readAsBytesSync(), bytes)) {
-        throw AssetFailure(
-          '${file.path} exists with other contents; remove it or build '
-          'into another directory.',
-        );
-      }
-    }
-  }
-
-  /// Writes the files beside [executable].
+  /// Writes the files beside [executable], replacing any of the same names.
   void placeBeside(String executable) {
     final directory = File(executable).absolute.parent.path;
     for (final MapEntry(key: name, value: bytes) in files.entries) {

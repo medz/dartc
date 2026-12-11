@@ -232,30 +232,15 @@ void _placement() {
   });
 
   test('writes libraries to lib/ beside the executable', () {
-    assembly
-      ..checkBeside(executable)
-      ..placeBeside(executable);
+    assembly.placeBeside(executable);
     expect(File('${_work.path}/out/lib/libx.so').readAsBytesSync(), _elf(62));
-    // The same contents can be placed again.
-    assembly.checkBeside(executable);
   });
 
-  test('does not replace a file with other contents', () {
+  test('replaces a file of the same name', () {
     File('${_work.path}/out/lib/libx.so')
       ..createSync(recursive: true)
-      ..writeAsStringSync('mine');
-    expect(
-      () => assembly.checkBeside(executable),
-      throwsA(
-        isA<AssetFailure>().having(
-          (e) => e.message,
-          'message',
-          endsWith(
-            'exists with other contents; remove it or build into '
-            'another directory.',
-          ),
-        ),
-      ),
-    );
+      ..writeAsStringSync('old');
+    assembly.placeBeside(executable);
+    expect(File('${_work.path}/out/lib/libx.so').readAsBytesSync(), _elf(62));
   });
 }

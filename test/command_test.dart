@@ -166,7 +166,11 @@ void main() {
     expect(built.code, 0, reason: built.errors);
     expect(Directory('${work.path}/lib').existsSync(), isFalse);
     final run = await Process.run(program, const []);
-    expect((run.exitCode, run.stdout), (0, 'true\n'), reason: '${run.stderr}');
+    expect(
+      (run.exitCode, run.stdout),
+      (0, 'true\ntrue\n'),
+      reason: '${run.stderr}',
+    );
   });
 
   for (final (arguments, told) in [

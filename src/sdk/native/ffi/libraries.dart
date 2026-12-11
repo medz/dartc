@@ -76,9 +76,12 @@ DynamicLibrary _processLibrary() => DynamicLibrary._(_anyLibrary);
 DynamicLibrary _executableLibrary() => _load(null);
 
 @patch
-DynamicLibrary _codeAsset(String assetId) =>
-    _assetLibrary(assetId) ??
-    (throw ArgumentError("No asset with id '$assetId' found."));
+DynamicLibrary _codeAsset(String assetId) {
+  final at = _assetIndex(assetId);
+  if (at < 0) throw ArgumentError("No asset with id '$assetId' found.");
+  // Opened anew, so that closing it leaves what @Native functions use.
+  return _openAsset(assetId, _assets[at + 1]);
+}
 
 /// The libraries of code assets that were opened, at the index of their
 /// IDs in `_assets`.
@@ -125,9 +128,9 @@ String _programDirectory(String id) {
   final isKnown =
       path != null &&
       _withText(path, (text) => _realPath(text, real)._address != 0);
-  final resolved = _textAt(real);
+  final resolved = isKnown ? _textAt(real) : null;
   _freeBytes(real.cast());
-  if (!isKnown) {
+  if (resolved == null) {
     throw ArgumentError(
       "Couldn't load asset $id: this executable's path is unknown.",
     );
@@ -178,7 +181,8 @@ final class DynamicLibrary {
   void close() {
     if (_isClosed) return;
     _isClosed = true;
-    _dlclose(_pointer);
+    // The process is no library that was opened.
+    if (_handle != _anyLibrary) _dlclose(_pointer);
   }
 }
 
