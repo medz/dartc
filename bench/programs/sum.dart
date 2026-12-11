@@ -1,3 +1,5 @@
+// Arguments: 37
+
 void main(List<String> args) => runSum(args, (a, b) => a + b);
 
 void runSum(List<String> args, int Function(int, int) add) {

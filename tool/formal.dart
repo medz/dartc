@@ -325,3 +325,22 @@ Future<void> _run(List<String> command, String directory) async {
     throw StateError('$command:\n${result.stdout}${result.stderr}');
   }
 }
+
+/// Value numbers as a Lean list.
+String _values(Iterable<ValueId> vs) =>
+    '[${vs.map((v) => v.index).join(', ')}]';
+
+/// [body] as a Lean list of blocks for the models in `formal/lean`, whose
+/// blocks and transfers have one shape, with each operation as [op] writes it.
+String _leanBlocks(MirFunction body, String Function(MirOp) op) {
+  String edge(Edge e) => '${e.block.index} ${_values(e.arguments)}';
+  String end(Transfer t) => switch (t) {
+    Return(:final value) => '(.ret ${value.index})',
+    Jump(edge: final e) => '(.jump ${edge(e)})',
+    Branch(:final condition, :final yes, :final no) =>
+      '(.branch ${condition.index} ${edge(yes)} ${edge(no)})',
+  };
+  return '[${[
+    for (final b in body.blocks) '⟨${b.id.index}, ${_values(b.parameters)}, [${[for (final (v, o) in b.definitions) '(${v.index}, ${op(o)})'].join(', ')}], ${end(b.end)}⟩',
+  ].join(', ')}]';
+}

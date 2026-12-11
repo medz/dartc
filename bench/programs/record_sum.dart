@@ -1,3 +1,5 @@
+// Arguments: 37
+
 import 'sum.dart' show runSum;
 
 void main(List<String> args) {
