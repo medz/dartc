@@ -87,7 +87,14 @@ void _drain(
     stalled.edge(),
     advance.edge([head, n, completed]),
   );
-  _resumeWrite(f, stalled, completed, retry.edge([head, n]), linux: linux);
+  _resumeWrite(
+    f,
+    stalled,
+    completed,
+    retry.edge([head, n]),
+    done,
+    linux: linux,
+  );
 
   final [current, remaining, written] = advance.parameters;
   final length = advance.add(LoadWord(advance.offset(current, 8), .word));
@@ -151,18 +158,19 @@ LirFunction _boundedLine(int maximum, {required bool linux}) {
     stalled.edge(),
     send.edge([incomplete.add(AddI64(at, wrote)), remainder]),
   );
-  _resumeWrite(f, stalled, wrote, send.edge([at, left]), linux: linux);
+  _resumeWrite(f, stalled, wrote, send.edge([at, left]), done, linux: linux);
   done.end = Return(zero);
   return f.finish();
 }
 
 /// Resumes the same remaining bytes after an interruption or when stdout
-/// becomes writable. A permanent error terminates with a diagnostic.
+/// becomes writable. Linux lets the program outlive its stdout reader.
 void _resumeWrite(
   WordBuilder f,
   WordBlock stalled,
   ValueId written,
-  Edge retry, {
+  Edge retry,
+  WordBlock done, {
   required bool linux,
 }) {
   const eintr = 4, eio = 5, pollout = 4;
@@ -197,11 +205,18 @@ void _resumeWrite(
     retry,
   );
   if (linux) {
-    final address = fail.add(CallDirect(errno, []));
-    fail.add(StoreWord(address, fail.parameters.single, .word32));
-    fail.add(CallDirect((library: 'libc', name: 'perror'), [fail.number(0)]));
-    fail.end = Return(
-      fail.add(CallDirect((library: 'libc', name: 'exit'), [fail.number(1)])),
+    const epipe = 32;
+    final report = f.block(), code = fail.parameters.single;
+    fail.end = Branch(fail.offset(code, -epipe), report.edge(), done.edge());
+    final address = report.add(CallDirect(errno, []));
+    report.add(StoreWord(address, code, .word32));
+    report.add(
+      CallDirect((library: 'libc', name: 'perror'), [report.number(0)]),
+    );
+    report.end = Return(
+      report.add(
+        CallDirect((library: 'libc', name: 'exit'), [report.number(1)]),
+      ),
     );
     return;
   }

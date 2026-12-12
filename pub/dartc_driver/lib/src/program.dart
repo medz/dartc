@@ -15,7 +15,8 @@ String _serviceSymbol(Declaration d) =>
 /// An executable's bytes and how many functions it holds.
 typedef CommandImage = ({Uint8List bytes, int functions});
 
-const _entry = 'dartc.start';
+const _start = (library: 'dartc', name: 'start');
+final _entry = _serviceSymbol(_start);
 
 List<LirFunction> _helpers(
   Target target,
@@ -69,7 +70,7 @@ CommandImage _linkCommand(
   final imports = <String>{};
   String nativeSymbol(Declaration target) {
     if (target.library == 'libc') imports.add(target.name);
-    return _serviceSymbol(target);
+    return symbolOf(target);
   }
 
   Fragment compile(LirFunction fn) => _compileFunction(
@@ -79,14 +80,18 @@ CommandImage _linkCommand(
     nativeSymbol,
   );
 
-  final wrapped = needsCount || heap;
+  final ignoreBrokenPipes =
+      target.system == .linux && called.contains(_serviceSymbol(consoleLine));
+  final wrapped = needsCount || heap || ignoreBrokenPipes;
   final text = TextSection.assemble([
     if (wrapped)
-      _compileFunction(
-        target,
-        _commandEntry(main, needsCount: needsCount, heap: heap),
-        _entry,
-        symbolOf,
+      compile(
+        _commandEntry(
+          main,
+          needsCount: needsCount,
+          heap: heap,
+          ignoreBrokenPipes: ignoreBrokenPipes,
+        ),
       ),
     ...functions,
     ...helpers.map(compile),
@@ -126,9 +131,17 @@ LirFunction _commandEntry(
   Declaration main, {
   required bool needsCount,
   required bool heap,
+  required bool ignoreBrokenPipes,
 }) {
-  final builder = WordBuilder((library: 'dartc:command', name: 'start'));
+  final builder = WordBuilder(_start);
   final block = builder.block(2);
+  if (ignoreBrokenPipes) {
+    const signal = (library: 'libc', name: 'signal');
+    const sigpipe = 13, ignore = 1;
+    block.add(
+      CallDirect(signal, [block.number(sigpipe), block.number(ignore)]),
+    );
+  }
   if (heap) startHeap(block);
   final zero = block.number(0);
   final arguments = <ValueId>[];

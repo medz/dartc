@@ -54,7 +54,7 @@ base class RegisterAllocation(
     for (final i in function.signature.doubles) function.parameters[i],
   };
 
-  /// Calls whose result is returned directly from the same block.
+  /// Calls that can return directly in the caller's result register.
   final tailCalls = <ValueId>{};
 
   /// Values that hold a heap reference or null.
@@ -177,8 +177,10 @@ base class RegisterAllocation(
     void use(ValueId value) => _uses[value] = uses(value) + 1;
     for (final block in function.blocks) {
       if ((block.definitions.lastOrNull, block.end)
-          case ((final id, CallDirect()), Return(:final value))
-          when id == value) {
+          case ((final id, CallDirect(:final signature)), Return(:final value))
+          when id == value &&
+              registers.result(signature) ==
+                  registers.result(function.signature)) {
         tailCalls.add(id);
       }
       for (final (id, operation) in block.definitions) {

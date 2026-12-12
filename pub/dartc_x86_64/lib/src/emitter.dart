@@ -184,12 +184,18 @@ final class _Emitter(
   void _load(int r, int slot) =>
       a.load(r >= _xmm ? r - _xmm : r, _slot(slot), float: r >= _xmm);
 
+  void _constant(int d, int bits) {
+    final word = d < _xmm ? d : _tmp;
+    a.constant(word, bits);
+    _copy(d, word);
+  }
+
   void _moveAll(List<Move> plan) {
     for (final (:from, :bits, :to) in sequenceMoves(plan)) {
       if (!to.isRegister) {
         _store(_register(from!), to.slot);
       } else if (from == null) {
-        a.constant(_register(to), bits!);
+        _constant(_register(to), bits!);
       } else if (from.isRegister) {
         _copy(_register(to), _register(from));
       } else {
@@ -200,11 +206,15 @@ final class _Emitter(
 
   int _read(ValueId value, int scratch) {
     if (alloc.constants[value] case final bits?) {
-      a.constant(scratch, bits);
+      _constant(scratch, bits);
     } else {
       final at = alloc.locations[value]!;
-      if (at.isRegister) return at.register;
-      _load(scratch, at.slot);
+      if (at.isRegister) {
+        if ((at.register < _xmm) == (scratch < _xmm)) return at.register;
+        _copy(scratch, at.register);
+      } else {
+        _load(scratch, at.slot);
+      }
     }
     return scratch;
   }

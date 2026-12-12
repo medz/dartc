@@ -220,7 +220,13 @@ final class _Command(
     final kind = _kind, header = _header;
     if (kind == null) {
       final hooks = _runsHooks
-          ? await runBuildHooks(_source, target.label, _supplies, _compileHook)
+          ? await runBuildHooks(
+              _source,
+              target.label,
+              _supplies,
+              _compileHook,
+              ssa: _ssa,
+            )
           : null;
       final supplies = hooks?.supplies ?? _supplies;
       final demands = AssetDemands();
@@ -269,6 +275,7 @@ final class _Command(
       target:
           hostTarget ??
           (throw AssetFailure('dartc builds no programs for this machine.')),
+      ssa: _ssa,
     );
     final sources = <String>{};
     final build = await buildExecutable(

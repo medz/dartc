@@ -11,13 +11,19 @@ import 'support/compile.dart';
 typedef _Result = ({int code, String output, String errors});
 
 /// Runs the `dartc` command with [arguments].
-Future<_Result> _dartc(List<String> arguments) async {
+Future<_Result> _dartc(
+  List<String> arguments, {
+  void Function(CompileOptions)? checkOptions,
+}) async {
   final output = StringBuffer(), errors = StringBuffer();
   final code = await runCommand(
     arguments,
     output: output,
     errors: errors,
-    sdk: packagedSdkFor,
+    sdk: (options) {
+      checkOptions?.call(options);
+      return packagedSdkFor(options);
+    },
   );
   return (code: code, output: '$output', errors: '$errors');
 }
@@ -60,6 +66,20 @@ void main() {
       File(program).readAsBytesSync(),
     );
   });
+
+  if (Platform.isLinux) {
+    test('print returns when stdout has lost its reader', () async {
+      final program = await build(source("void main() => print('hello');"));
+      // Open the FIFO for writing, then close its only reader before exec.
+      final run = await Process.run('sh', [
+        '-ec',
+        r'mkfifo out; exec 3<>out >out 3>&-; exec "$1"',
+        'sh',
+        program,
+      ], workingDirectory: work.path);
+      expect((run.exitCode, run.stderr), (0, ''));
+    });
+  }
 
   for (final (options, backends) in [
     (const <String>[], ['legacy', 'mixed']),
@@ -183,8 +203,18 @@ void main() => print(add(2, 3));
 ''');
       final out = Directory('${work.path}/out')..createSync();
       final program = '${out.path}/program';
-      for (final told in ['ran', 'reused its last output']) {
-        final built = await _dartc([main, '--report-assets', '-o', program]);
+      for (final (ssa, told) in [
+        (true, 'ran'),
+        (true, 'reused its last output'),
+        (false, 'ran'),
+      ]) {
+        final built = await _dartc([
+          main,
+          if (!ssa) '--no-ssa',
+          '--report-assets',
+          '-o',
+          program,
+        ], checkOptions: (options) => expect(options.ssa, ssa));
         expect(built.code, 0, reason: built.errors);
         expect(built.output, startsWith('build hook of c_add: $told\n'));
       }
