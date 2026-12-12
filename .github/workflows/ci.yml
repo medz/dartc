@@ -31,8 +31,9 @@ jobs:
       - run: dart format --output=none --set-exit-if-changed $(git ls-files '*.dart' ':!:src/sdk/**')
       - run: dart analyze --fatal-infos
 
+  # Linux x64 runs the common suite and its own native integration tests.
   test:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
         with:
@@ -51,11 +52,29 @@ jobs:
             if [ -d "$package/test" ]; then (cd "$package" && dart test) || exit 1; fi
           done
 
+  # Only the tests that exercise the host ABI, loader or system tools.
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: '3.14.0'
+      - run: dart pub get
+      - run: dart run patchwork apply analyzer
+      - run: dart test --tags native
+
   # co19 through pub/ alone and in the default mixed build, and differential
   # fuzzing, each night or on demand.
   conformance:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
@@ -98,6 +117,7 @@ jobs:
           pattern: co19-*
           path: co19
       - run: |
+          status=0
           for mode in pub mixed; do
             reports=(co19/co19-$mode-*/co19.json)
             if [ ${#reports[@]} -ne 8 ]; then
@@ -105,12 +125,13 @@ jobs:
               exit 1
             fi
             echo "### co19, $mode" >> "$GITHUB_STEP_SUMMARY"
-            dart tool/co19_report.dart "${reports[@]}" >> "$GITHUB_STEP_SUMMARY"
+            dart tool/co19_report.dart --check-$mode "${reports[@]}" >> "$GITHUB_STEP_SUMMARY" || status=$?
           done
+          exit "$status"
 
   fuzz:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
         with:

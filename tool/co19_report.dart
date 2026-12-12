@@ -3,25 +3,39 @@
 /// backends that built the run-time tests, and the share of their functions
 /// that `pub/` built.
 ///
-/// Usage: `dart run tool/co19_report.dart <report.json>...`.
+/// Check execution across a complete suite. An individual shard may contain
+/// only static errors and programs that SSA cannot build yet.
 library;
 
 import 'dart:convert';
 import 'dart:io';
 
 void main(List<String> reports) {
+  final mixed = reports.firstOrNull == '--check-mixed';
+  final check = mixed || reports.firstOrNull == '--check-pub';
+  if (check) reports = reports.sublist(1);
   if (reports.isEmpty) {
-    stderr.writeln('Usage: dart run tool/co19_report.dart <report.json>...');
+    stderr.writeln(
+      'Usage: dart run tool/co19_report.dart [--check-pub|--check-mixed] '
+      '<report.json>...',
+    );
     exit(64);
   }
   final tests = [for (final path in reports) ..._tests(path)];
   final results = <String, Map<String, int>>{};
   final backends = <String, int>{};
   var pub = 0, all = 0;
+  var ranSsa = false;
   for (final test in tests) {
     final kind = test.facts['kind'] as String? ?? 'out of scope';
     final kinds = results.putIfAbsent(kind, () => {});
     kinds[test.result] = (kinds[test.result] ?? 0) + 1;
+    if (kind == 'runtime' && test.result == 'pass') {
+      // Only the mixed run reports ownership. The strict run requires SSA.
+      ranSsa |= mixed
+          ? (test.facts['pub'] as int? ?? 0) > 0
+          : !test.facts.containsKey('backend');
+    }
     if (test.facts['backend'] case final String backend) {
       backends[backend] = (backends[backend] ?? 0) + 1;
       pub += test.facts['pub'] as int;
@@ -47,6 +61,10 @@ void main(List<String> reports) {
       '`pub/` built $pub of their $all functions '
       '(${(100 * pub / all).toStringAsFixed(1)}%).',
     );
+  }
+  if (check && !ranSsa) {
+    stderr.writeln('No co19 run-time test passed with code built by pub/.');
+    exitCode = 1;
   }
 }
 

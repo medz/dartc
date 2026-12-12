@@ -38,6 +38,8 @@ The compiler is being rebuilt as the packages in `pub/`, as `ARCHITECTURE.md` de
 
 Tests build with `pub/` alone, through `test/support/compile.dart`, and skip what `pub/` refuses as not supported yet. Write no test for a feature `pub/` does not have.
 
+The `native` smoke tests cover existing guarantees on each supported host. A refusal fails these tests. The command must report and run the requested SSA executable, and the C callers must run with the named SSA bodies. Run them with `dart test --tags native`.
+
 - The language is co19's: `test/conformance_test.dart` runs it. A run-time test passes by exiting normally, a static error test by being refused at a marked line. `test/conformance_mixed_test.dart` runs it in the default mixed build, to measure how much of each program `pub/` builds.
 - `test/programs` holds what co19 cannot tell: decisions against the official `dart`, each with an `// official:` line, and regressions that fuzzing saves. Each program prints what its `.out` file holds.
 - The other tests in `test/` are for what users see besides the language: the command, and libraries called from C.

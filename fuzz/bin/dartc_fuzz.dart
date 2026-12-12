@@ -57,7 +57,10 @@ Future<void> main(List<String> arguments) async {
       in refusals.entries.toList()..sort((a, b) => b.value - a.value)) {
     stdout.writeln('$value refused: $key');
   }
-  if (failed > 0) exitCode = 1;
+  if (agreed == 0 && failed == 0) {
+    stderr.writeln('No generated program ran through SSA.');
+  }
+  if (failed > 0 || agreed == 0) exitCode = 1;
 }
 
 /// Saves the reduced program of [seed] as a regression.

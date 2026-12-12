@@ -1,3 +1,4 @@
+@Tags(['native'])
 library;
 
 import 'package:test/test.dart';
