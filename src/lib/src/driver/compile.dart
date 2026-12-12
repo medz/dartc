@@ -64,7 +64,8 @@ Future<Uint8List> buildProgram(
 ///
 /// Records the code assets that the executable references in [assets], and
 /// the program's files outside the SDK in [sources]. Resolves packages with
-/// the package configuration file [packages], if given.
+/// the package configuration file [packages], unless [program] already holds
+/// this entry resolved against the same SDK and packages.
 Future<ExecutableBuild> buildExecutable(
   String path,
   SdkSources sdk,
@@ -75,8 +76,9 @@ Future<ExecutableBuild> buildExecutable(
   AssetDemands? assets,
   String? packages,
   Set<String>? sources,
+  SourceProgram? program,
 }) async {
-  final program = await loadProgram(path, sdk: sdk, packages: packages);
+  program ??= await loadProgram(path, sdk: sdk, packages: packages);
   sources?.addAll([
     for (final library in program.libraries)
       for (final unit in library.units) unit.path,

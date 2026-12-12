@@ -1,7 +1,5 @@
-/// Totals of co19 runs, from the JSON reports of `dart test -P conformance`
-/// or `-P conformance-mixed`, as Markdown: results by kind of test, the
-/// backends that built the run-time tests, and the share of their functions
-/// that `pub/` built.
+/// Totals from the JSON reports of the three co19 presets. The combined
+/// preset reports each mode separately and checks against the pinned suite.
 ///
 /// Check execution across a complete suite. An individual shard may contain
 /// only static errors and programs that SSA cannot build yet.
@@ -10,18 +8,63 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import '../test/support/co19_files.dart';
+
 void main(List<String> reports) {
   final mixed = reports.firstOrNull == '--check-mixed';
-  final check = mixed || reports.firstOrNull == '--check-pub';
+  final both = reports.firstOrNull == '--check-both';
+  final check = both || mixed || reports.firstOrNull == '--check-pub';
   if (check) reports = reports.sublist(1);
   if (reports.isEmpty) {
     stderr.writeln(
-      'Usage: dart run tool/co19_report.dart [--check-pub|--check-mixed] '
+      'Usage: dart run tool/co19_report.dart [--check-pub|--check-mixed|--check-both] '
       '<report.json>...',
     );
     exit(64);
   }
   final tests = [for (final path in reports) ..._tests(path)];
+  if (both) {
+    final files = co19Files();
+    final missing = {
+      for (final mode in Mode.values)
+        for (final file in files) '${mode.name} $file',
+    };
+    for (final test in tests) {
+      if (!missing.remove(test.name)) {
+        throw StateError(
+          'Unexpected or repeated co19 result for ${test.name}.',
+        );
+      }
+    }
+    if (missing.isNotEmpty) {
+      throw StateError(
+        'Missing ${missing.length} co19 results, including ${missing.first}.',
+      );
+    }
+  }
+  final first = tests.firstOrNull?.name ?? '';
+  if (both || Mode.values.any((mode) => first.startsWith('${mode.name} '))) {
+    for (final mode in Mode.values) {
+      print('### co19, ${mode.name}\n');
+      _summary(
+        tests.where((test) => test.name.startsWith('${mode.name} ')),
+        mixed: mode == Mode.mixed,
+        check: check,
+      );
+      print('');
+    }
+  } else {
+    _summary(tests, mixed: mixed, check: check);
+  }
+}
+
+typedef _Test = ({String name, String result, Map<String, Object?> facts});
+
+void _summary(
+  Iterable<_Test> tests, {
+  required bool mixed,
+  required bool check,
+}) {
   final results = <String, Map<String, int>>{};
   final backends = <String, int>{};
   var pub = 0, all = 0;
@@ -71,9 +114,7 @@ void main(List<String> reports) {
 /// The result of each test in the JSON report at [path], and what it printed
 /// on `co19` lines. A suite that fails to load, or a report that stops before
 /// the run is done, stops the report.
-Iterable<({String result, Map<String, Object?> facts})> _tests(
-  String path,
-) sync* {
+Iterable<_Test> _tests(String path) sync* {
   final names = <int, String>{};
   final facts = <int, Map<String, Object?>>{};
   var done = false;
@@ -105,6 +146,7 @@ Iterable<({String result, Map<String, Object?> facts})> _tests(
         }
         if (event['hidden'] == true) continue;
         yield (
+          name: names[id]!,
           result: event['skipped'] == true
               ? 'skip'
               : result == 'success'

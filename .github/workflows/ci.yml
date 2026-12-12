@@ -78,8 +78,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [pub, mixed]
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -91,13 +90,14 @@ jobs:
       - run: dart pub get
       - run: dart run patchwork apply analyzer
       - run: >-
-          dart test -P ${{ matrix.mode == 'pub' && 'conformance' || 'conformance-mixed' }}
-          --total-shards 8 --shard-index ${{ matrix.shard }}
+          dart test -P conformance-both test/conformance_both_test.dart
           --file-reporter json:co19.json
+        env:
+          CO19_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
       - if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: co19-${{ matrix.mode }}-${{ matrix.shard }}
+          name: co19-${{ matrix.shard }}
           path: co19.json
 
   # The totals of both co19 runs, in the run's summary.
@@ -108,6 +108,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          submodules: true
           persist-credentials: false
       - uses: dart-lang/setup-dart@v1
         with:
@@ -116,18 +117,7 @@ jobs:
         with:
           pattern: co19-*
           path: co19
-      - run: |
-          status=0
-          for mode in pub mixed; do
-            reports=(co19/co19-$mode-*/co19.json)
-            if [ ${#reports[@]} -ne 8 ]; then
-              echo "co19 $mode has ${#reports[@]} of 8 shard reports." >&2
-              exit 1
-            fi
-            echo "### co19, $mode" >> "$GITHUB_STEP_SUMMARY"
-            dart tool/co19_report.dart --check-$mode "${reports[@]}" >> "$GITHUB_STEP_SUMMARY" || status=$?
-          done
-          exit "$status"
+      - run: dart tool/co19_report.dart --check-both co19/co19-*/co19.json >> "$GITHUB_STEP_SUMMARY"
 
   fuzz:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

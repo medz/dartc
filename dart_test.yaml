@@ -7,6 +7,8 @@ tags:
   # co19 in the default mixed build, run with `dart test -P conformance-mixed`.
   conformance-mixed:
     skip: Run with -P conformance-mixed.
+  conformance-both:
+    skip: Run with -P conformance-both.
 
 presets:
   conformance:
@@ -18,4 +20,9 @@ presets:
     include_tags: conformance-mixed
     tags:
       conformance-mixed:
+        skip: false
+  conformance-both:
+    include_tags: conformance-both
+    tags:
+      conformance-both:
         skip: false

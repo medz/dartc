@@ -3,47 +3,59 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
+import 'co19_files.dart';
 import 'compile.dart';
 
-/// Runs co19, the official conformance suite, through `pub/` alone, or in
-/// the default [mixed] build, where the existing compiler builds what `pub/`
-/// does not support yet.
+export 'co19_files.dart' show Mode;
+
+/// Runs co19 through `pub/` alone, in the default mixed build, or both.
 ///
 /// A run-time test passes by exiting normally. A static error test passes when
 /// every problem reported is on a line that its `[analyzer]` markers name.
 /// Each test prints a `co19` line with its kind, and a mixed run-time test
 /// also the backend that built it and how many of its functions `pub/` built,
 /// for `tool/co19_report.dart`.
-void co19({required bool mixed}) {
-  const root = 'third_party/co19';
-  final tests = [
-    for (final area in [
-      'Language',
-      'LanguageFeatures',
-      'LibTest',
-      'TypeSystem',
-    ])
-      for (final file in Directory('$root/$area').listSync(recursive: true))
-        if (file is File && _test.hasMatch(file.path)) file.path,
-  ]..sort();
-  for (final path in tests) {
-    final source = File(path).readAsStringSync();
-    test(
-      path.substring(root.length + 1),
-      () => switch (_errors(path)) {
-        final marked? => _refused(
-          mixed ? (path) => buildDefault(path) : build,
-          path,
-          marked,
-        ),
-        null => mixed ? _buildAndRunMixed(path) : _buildAndRun(path),
-      },
-      skip: _outOfScope(source),
-    );
+void co19(List<Mode> modes) {
+  final compiler = Co19Compiler();
+  tearDownAll(compiler.close);
+  String? area;
+  final tests = co19Files();
+  // Spread the expensive library suites across workers. Keep both builds
+  // together even when the number of programs is not divisible by the count.
+  final [index, count] = (Platform.environment['CO19_SHARD'] ?? '0/1')
+      .split('/')
+      .map(int.parse)
+      .toList();
+  RangeError.checkValueInInterval(index, 0, count - 1, 'shard');
+  for (var i = index; i < tests.length; i += count) {
+    final name = tests[i];
+    final path = '$co19Root/$name';
+    final suite = name.substring(0, name.indexOf('/'));
+    final skip = _outOfScope(File(path).readAsStringSync());
+    late final marked = _errors(path);
+    for (final mode in modes) {
+      test(modes.length == 1 ? name : '${mode.name} $name', () async {
+        // Release the analyzer's file graph at each top-level suite boundary.
+        if (suite != area) {
+          await compiler.close();
+          area = suite;
+        }
+        final mixed = mode == Mode.mixed;
+        final lines = marked;
+        _report({'kind': lines == null ? 'runtime' : 'static'});
+        final build = compiler.build(path, mixed: mixed);
+        if (lines != null) return _refused(build, lines);
+        final built = await unlessUnsupported(build);
+        if (built == null) return;
+        if (mixed) {
+          final (:pub, :all) = built.functions;
+          _report({'backend': built.backend.name, 'pub': pub, 'all': all});
+        }
+        await expectRuns(built.executable);
+      }, skip: skip);
+    }
   }
 }
-
-final _test = RegExp(r'_t\d+\.dart$');
 
 /// The libraries a test may import. The others are for the web or mirrors.
 const _libraries = {
@@ -131,13 +143,11 @@ Set<int>? _errorLines(String source) {
 }
 
 Future<void> _refused(
-  Future<Object> Function(String) build,
-  String path,
+  Future<Object> build,
   Map<String, Set<int>> marked,
 ) async {
-  _report({'kind': 'static'});
   try {
-    await build(path);
+    await build;
   } on CompileFailure catch (failure) {
     final found = [
       for (final problem in failure.problems)
@@ -154,20 +164,6 @@ Future<void> _refused(
     return;
   }
   fail('Expected a compile-time error in ${marked.keys.join(', ')}.');
-}
-
-Future<void> _buildAndRun(String path) {
-  _report({'kind': 'runtime'});
-  return buildAndRun(path);
-}
-
-Future<void> _buildAndRunMixed(String path) async {
-  _report({'kind': 'runtime'});
-  final built = await unlessUnsupported(buildDefault(path));
-  if (built == null) return;
-  final (:executable, :backend, functions: (:pub, :all)) = built;
-  _report({'backend': backend.name, 'pub': pub, 'all': all});
-  await expectRuns(executable);
 }
 
 /// Prints what `tool/co19_report.dart` reads of the current test.

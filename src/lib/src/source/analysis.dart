@@ -24,6 +24,7 @@ import 'package:analyzer/src/dart/analysis/results.dart'
 import 'package:analyzer/src/util/performance/operation_performance.dart'
     show OperationPerformanceImpl;
 import 'package:analyzer/src/workspace/basic.dart' show BasicWorkspace;
+import 'package:dartc_driver/dartc_driver.dart' show LibraryResolver;
 
 import 'sdk.dart';
 
@@ -86,6 +87,7 @@ final class Analysis(
   late final AnalysisSession _session = _contexts
       .contextFor(_root)
       .currentSession;
+  late final _libraries = LibraryResolver(_session);
 
   /// What it has resolved of the SDK, by URIs.
   final _ofSdk = <String, SdkLibrary>{};
@@ -124,35 +126,37 @@ final class Analysis(
 
   Future<void> close() => _contexts.dispose();
 
-  /// Resolves the library at [path], every one it reaches outside the SDK, and
-  /// those of the SDK that can be compiled and are reached, with the runtime.
-  ///
-  /// Gives null if it has read one of the files before this, as that can have
-  /// changed since.
+  /// Reads an entry from a fixed checkout. A parser exception on the analyzer's
+  /// background queue would stop its scheduler, so parse in this request.
+  Future<ResolvedLibraries> readFixed(String path) async {
+    _session.getFile(path);
+    return (await _resolve(path, null))!;
+  }
+
+  /// Returns null if a previously read file could have changed.
   Future<ResolvedLibraries?> resolve(String path) async {
     final round = _files.startRound();
     if (_files.wasRead(path, before: round)) return null;
-    final first = await _session.getResolvedLibrary(path);
-    if (first is! ResolvedLibraryResult) {
+    return _resolve(path, round);
+  }
+
+  Future<ResolvedLibraries?> _resolve(String path, int? round) async {
+    final own = await _libraries.resolve(path);
+    if (own == null) {
       throw CompileFailure([
         SourceProblem(path, 1, 1, 'Not a library that can be compiled.'),
       ]);
     }
-    final own = [first];
-    final seen = {first.element};
-    for (var i = 0; i < own.length; i++) {
-      for (final next in _reachedBy(own[i].element)) {
-        if (!next.isInSdk && seen.add(next)) own.add(await _resolve(next));
+    if (round != null) {
+      for (final unit in own.expand((library) => library.units)) {
+        if (_files.wasRead(unit.path, before: round)) return null;
+        if (_mentionedIn(unit)
+            .any((path) => _files.wasRead(path, before: round))) {
+          return null;
+        }
       }
     }
-    for (final unit in own.expand((library) => library.units)) {
-      if (_files.wasRead(unit.path, before: round)) return null;
-      if (_mentionedIn(unit)
-          .any((path) => _files.wasRead(path, before: round))) {
-        return null;
-      }
-    }
-    final needed = _neededOfSdk(seen);
+    final needed = LibraryResolver.neededOfSdk(own);
     return (
       own: own,
       sdk: [
@@ -220,32 +224,6 @@ final class Analysis(
         ),
     ];
     return (element: element, read: () => units);
-  }
-
-  Future<ResolvedLibraryResult> _resolve(LibraryElement library) async {
-    final result = await _session.getResolvedLibraryByElement(library);
-    return result is ResolvedLibraryResult
-        ? result
-        : throw StateError('Unresolved library ${library.uri}.');
-  }
-
-  static Iterable<LibraryElement> _reachedBy(LibraryElement library) => [
-    for (final fragment in library.fragments) ...fragment.importedLibraries,
-    ...library.exportedLibraries,
-  ];
-
-  /// The URIs of the libraries of the SDK that [libraries] reach.
-  static Set<String> _neededOfSdk(Iterable<LibraryElement> libraries) {
-    final pending = [...libraries], seen = {...libraries};
-    while (pending.isNotEmpty) {
-      for (final next in _reachedBy(pending.removeLast())) {
-        if (seen.add(next)) pending.add(next);
-      }
-    }
-    return {
-      for (final library in seen)
-        if (library.isInSdk) '${library.uri}',
-    };
   }
 }
 

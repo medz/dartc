@@ -6,8 +6,9 @@ After cloning or changing dependencies, run `dart pub get` and then `dart run pa
 
 ```sh
 dart test                                     # the product's tests; each pub/ package and fuzz/ has its own
-dart test -P conformance                      # co19 through pub/, about two CPU-hours
+dart test -P conformance                      # co19 through pub/ alone
 dart test -P conformance-mixed                # co19 in the default mixed build; tool/co19_report.dart totals the JSON reports
+dart test -P conformance-both                 # both builds per entry; CO19_SHARD=0/16 selects the first of 16 workers
 cd fuzz && dart run dartc_fuzz --seconds 600  # compares generated programs with the official dart
 dart run tool/formal.dart                     # Lean proofs, checked against the code, with the Lean tool/setup.dart pins
 seed=/absolute/path/to/verified/dartc
