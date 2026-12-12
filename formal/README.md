@@ -9,8 +9,10 @@ proof does not cover fails.
 | Model | Proves | Checked against |
 | --- | --- | --- |
 | [Native instruction encoding](lean/dartc/isa/encoding.lean) | A64 logical operations apply the requested mask, local branches reach their labels and x86-64 LEA computes the requested address | Instruction bytes, symbols, relocations and the offset map from the ISA assemblers |
+| [Inlined field readers](lean/dartc/optimize/leaf.lean) | Expanding a straight-line scalar leaf preserves the caller's result for every input and fixed heap | The MIR before and after `LeafInliner.inline` and mutations of the expanded body |
+| [x86-64 word selection](lean/dartc/x86_64/selection.lean) | A conditional move selects the requested word after a wrapping sum, and an immediate right shift implements unsigned division by a power of two | Complete leaves from `compileFunction` and mutations of their instruction bytes |
 | [ARM64 relocations](lean/dartc/object/relocations.lean) | Moving a scaled immediate into a relocation preserves the address and all other instruction bits | The text and relocations from `TextSection.assemble` and the words from `linkedText` |
-| [`lean/dartc/aarch64/parallel_moves.lean`](lean/dartc/aarch64/parallel_moves.lean) | Sequencing a parallel assignment realizes it, for every finite plan | What `sequenceMoves` in `pub/dartc_aarch64` writes for 264 plans |
+| [`lean/dartc/aarch64/parallel_moves.lean`](lean/dartc/aarch64/parallel_moves.lean) | Sequencing a parallel assignment realizes it, for every finite plan | What `sequenceMoves` in `pub/dartc_isa` writes for 264 plans |
 | [`lean/dartc/aarch64/arithmetic.lean`](lean/dartc/aarch64/arithmetic.lean) | An accepted ADD, SUB or UBFM adds, multiplies or divides by its constant, for every input | What `addConstant`, `shiftLeft` and `shiftRight` in `pub/dartc_aarch64` write for 434 constants |
 | [`lean/dartc/aarch64/control.lean`](lean/dartc/aarch64/control.lean) | A block's code, run from where it starts, reaches the start of a successor its condition allows, in the state the checker describes there, or restores the frame and leaves, for every input, where calls keep the frame words they are not lent | What `FunctionEmitter` in `pub/dartc_aarch64` writes for 300 functions, and the same code with each control-flow rule broken |
 | [`lean/dartc/optimize/accumulators.lean`](lean/dartc/optimize/accumulators.lean) | A loop that carries the sum returns what a function that adds to its own calls returns | What `accumulateSums` in `pub/dartc_optimize` writes for 139 functions |
@@ -45,13 +47,35 @@ external call. The proof covers target correctness. It assumes valid register
 numbers and labels bound on instruction boundaries, and leaves layout
 minimality open.
 
-## AArch64 parallel moves
+## Inlined field readers
 
-The allocator supplies distinct destinations in registers or aligned eight-byte stack slots. Registers x16 and x17 are reserved. Every source denotes its original 64-bit value or a literal. The result must realize all assignments simultaneously and preserve every other non-scratch location. This contract applies at function entry, calls, CFG edges and return. [Allocation](../pub/dartc_aarch64/lib/src/allocation.dart) · [Sequencer](../pub/dartc_aarch64/lib/src/moves.dart)
+Ordinary calls copy the leaf's definitions and use the result directly.
+The [binding](../tool/formal_leaf.dart) exercises the cost boundary with
+two field reads and a product. `leaf.accepts_sound` interprets both the
+call and its expansion with symbolic inputs. Equal terms evaluate to the
+same word for any input values and heap. The binding verifies SSA first.
+This covers unary leaves with scalar reads, addition and multiplication
+and a straight-line continuation. It assumes valid field accesses and
+excludes writes, frame storage and tail calls.
+
+## x86-64 word selection
+
+[The binding](../tool/formal_x64.dart) compiles LIR functions with the
+System V integer argument registers. `selects_sound` decodes the LEA into
+RAX, TEST, register CMOV and RET. For all input words, the test observes
+the wrapped sum's sign or zero bit, including when the selected operand
+already occupies the result register. `divides_sound` checks the copy
+from RDI, logical shift count and return against unsigned word division.
+The checker covers these leaves. It assumes the ABI's entry registers
+and does not model calls, memory or the loader.
+
+## Native parallel moves
+
+The allocator supplies distinct destinations in registers or aligned eight-byte stack slots. The two scratch locations map to x16 and x17 on AArch64 and R10 and R11 on x64. Every source denotes its original 64-bit value or a literal. The result must realize all assignments simultaneously and preserve every other non-scratch location. This contract applies at function entry, calls, CFG edges and return. [Allocation](../pub/dartc_isa/lib/allocation.dart) · [Sequencer](../pub/dartc_isa/lib/moves.dart)
 
 The Lean model discards self-copies, places a move once its destination is no longer a source, or saves an original source into x16 and redirects its remaining reads. When no copy is ready, distinct destinations fill the equally long list of sources, so x16 is free. Every step strictly decreases twice the remaining length plus one when x16 is free. Constants have no location reads and the emitter writes them after copies. The theorems establish progress, termination, original source values at all destinations, and preservation of untouched locations for arbitrary finite plans. [Proof](lean/dartc/aarch64/parallel_moves.lean)
 
-`accepted_trace` proves that a sequence `accepts` admits performs the plan and changes nothing public besides its destinations. `tool/formal.dart` writes every plan over two registers and a slot, and 200 larger plans of registers, doubles, slots and constants from a fixed seed, sequences each with `sequenceMoves`, and has Lean decide `accepts` for each pair in its kernel. The emitter encodes exactly what `sequenceMoves` writes, one instruction per write and the constant sequence for a literal.
+`accepted_trace` proves that a sequence `accepts` admits performs the plan and changes nothing public besides its destinations. `tool/formal.dart` writes every plan over two registers and a slot, and 200 larger plans of registers, doubles, slots and constants from a fixed seed, sequences each with `sequenceMoves`, and has Lean decide `accepts` for each pair in its kernel. The check stops at the ordered moves, before each emitter encodes its instructions.
 
 ## AArch64 constant operands
 

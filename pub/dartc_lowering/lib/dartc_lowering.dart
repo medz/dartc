@@ -197,7 +197,7 @@ final class _Lowering(
   /// object is the parameter of the block where both paths meet.
   Null _allocate(ValueId id, int tag, int fields) {
     final bytes = 8 * objectWords(fields);
-    final heap = _heapBase ??= _add(DataAddress(heapState, pageStart: true));
+    final heap = _heapBase ??= _add(DataAddress(heapState));
     final cursor = _add(LoadWord(heap, .word, youngCursor));
     final after = _add(AddI64(cursor, _add(ConstI64(bytes))));
     final limit = _add(LoadWord(heap, .word, youngLimit));

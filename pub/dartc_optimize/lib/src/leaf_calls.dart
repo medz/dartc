@@ -33,7 +33,8 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
           value,
         _ => null,
       };
-      // A removed ordinary call saves its argument bindings, call and return.
+      // An ordinary call saves its argument bindings, call and return.
+      // Expansion copies only the callee's definitions.
       var saved = 0;
       final localCells = <ValueId>{};
       for (final (id, op) in block.definitions) {
@@ -50,11 +51,12 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
         } else if (nextValue + tailValues + callee.body.valueLimit >
             maxValues) {
           continue;
-        } else if (callee.body.blocks case [BasicBlock(end: Return())]
+        } else if (callee.body.blocks
+            case [BasicBlock(definitions: final inner, end: Return())]
             when (id != tail ||
                     op.signature.carriesRecords ||
                     op.arguments.any(localCells.contains)) &&
-                callee.cost <= 2 + op.arguments.length) {
+                inner.length <= 2 + op.arguments.length) {
           final (definitions, result) = callee.expand(op.arguments, nextValue);
           expansions[id] = definitions;
           aliases[id] = result;

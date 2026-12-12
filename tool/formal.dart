@@ -11,12 +11,14 @@ import 'dart:typed_data';
 import 'package:dartc_aarch64/arithmetic.dart';
 import 'package:dartc_aarch64/assembler.dart';
 import 'package:dartc_aarch64/control.dart';
-import 'package:dartc_aarch64/moves.dart';
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/verify.dart';
+import 'package:dartc_ir/word_builder.dart';
+import 'package:dartc_isa/allocation.dart';
 import 'package:dartc_isa/dartc_isa.dart';
+import 'package:dartc_isa/moves.dart';
 import 'package:dartc_linker/dartc_linker.dart';
 import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:dartc_object/dartc_object.dart';
@@ -29,15 +31,19 @@ import 'setup.dart' as setup;
 part 'formal_control.dart';
 part 'formal_io.dart';
 part 'formal_isa.dart';
+part 'formal_leaf.dart';
 part 'formal_loops.dart';
 part 'formal_regions.dart';
 part 'formal_relocations.dart';
+part 'formal_x64.dart';
 
 Future<void> main() async {
   final lean = Directory('formal/lean').absolute.path;
   final bin = await setup.lean();
   await _run(['$bin/lake', 'build'], lean);
   await _checkIsa(lean, bin);
+  await _checkX64(lean, bin);
+  await _checkLeaves(lean, bin);
   final relocations = File('$lean/.lake/Relocations.lean')
     ..writeAsStringSync(_relocations());
   _rewrote(_relocated, 'TextSection.assemble');

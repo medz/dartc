@@ -1,0 +1,444 @@
+part of '../dartc_x86_64.dart';
+
+const _ax = X64Assembler.rax, _dx = X64Assembler.rdx;
+const _sp = X64Assembler.rsp, _fp = X64Assembler.rbp;
+const _tmp = X64Assembler.r10, _other = X64Assembler.r11;
+const _xmm = 32, _floatTemp = _xmm + 15;
+const _words = [
+  X64Assembler.rdi,
+  X64Assembler.rsi,
+  _dx,
+  X64Assembler.rcx,
+  X64Assembler.r8,
+  X64Assembler.r9,
+];
+
+/// The System V register subset. An indirect record result takes RDI.
+bool fitsRegisters(int count, CallSignature signature) {
+  final floats = signature.doubles.length;
+  final result = signature.recordResult == 0 ? 0 : 1;
+  return floats <= 8 && count - floats + result <= _words.length;
+}
+
+Iterable<(ValueId, int)> _arguments(
+  List<ValueId> arguments,
+  CallSignature signature,
+) sync* {
+  final indirect = signature.recordResult != 0;
+  var word = indirect ? 1 : 0, floating = _xmm;
+  for (final (i, value) in arguments.indexed) {
+    yield (
+      value,
+      indirect && i == arguments.length - 1
+          ? _words.first
+          : signature.doubles.contains(i)
+          ? floating++
+          : _words[word++],
+    );
+  }
+}
+
+int _result(CallSignature signature) => signature.returnsDouble ? _xmm : _ax;
+
+const _preserved = [X64Assembler.rbx, 12, 13, 14, 15];
+
+RegisterFile _registers({required bool divides}) => RegisterFile(
+  words: [
+    if (!divides) _ax,
+    for (final r in _words)
+      if (!divides || r != _dx) r,
+    ..._preserved,
+  ],
+  doubles: [for (var r = _xmm; r < _floatTemp; r++) r],
+  preserved: _preserved,
+  preservedDoubles: const [],
+  arguments: _arguments,
+  result: _result,
+);
+
+final _ordinary = _registers(divides: false),
+    _division = _registers(divides: true);
+
+/// A constant power of two needs no implicit RDX:RAX dividend.
+int? _shift(int? bits) => bits != null && bits > 0 && bits & (bits - 1) == 0
+    ? bits.bitLength - 1
+    : null;
+
+RegisterFile _file(LirFunction function) {
+  final numbers = <ValueId, int>{};
+  for (final block in function.blocks) {
+    for (final (id, op) in block.definitions) {
+      if (op is ConstI64) numbers[id] = op.bits;
+      if (op is UnsignedDivideI64 && _shift(numbers[op.right]) == null) {
+        return _division;
+      }
+    }
+  }
+  return _ordinary;
+}
+
+/// Compiles one LIR function using the System V AMD64 calling convention.
+Fragment compileFunction(
+  LirFunction function,
+  String symbol,
+  String Function(Declaration) symbolOf,
+) => _Emitter(function, symbolOf).emit(symbol);
+
+final class _Emitter(
+  final LirFunction function,
+  final String Function(Declaration) symbolOf,
+) {
+  final a = X64Assembler();
+  late final alloc = RegisterAllocation(function, _file(function));
+  late final labels = {
+    for (final block in function.blocks) block.id: CodeLabel(),
+  };
+  final points = <Safepoint>[];
+  late final bytes =
+      (8 * (alloc.saved.length + alloc.slots) + alloc.bufferBytes + 15) & -16;
+  late final framed = alloc.calls || bytes != 0;
+
+  Fragment emit(String symbol) {
+    _enter();
+    final blocks = [
+      ...function.blocks.where((b) => !b.cold),
+      ...function.blocks.where((b) => b.cold),
+    ];
+    for (final (i, block) in blocks.indexed) {
+      a.bind(labels[block.id]!);
+      for (final (id, op) in block.definitions) {
+        _operation(id, op);
+      }
+      _transfer(block.end, blocks.elementAtOrNull(i + 1)?.id);
+    }
+    final assembly = a.finish();
+    return Fragment.assembled(symbol, assembly.text, [
+      for (final p in points)
+        (
+          offset: assembly.finalOffset?.call(p.offset) ?? p.offset,
+          slots: p.slots,
+        ),
+    ]);
+  }
+
+  Memory _place(int index) => Memory(_fp, offset: -8 * (index + 1));
+  Memory _slot(int index) => _place(alloc.saved.length + index);
+
+  void _enter() {
+    if (framed) {
+      a
+        ..push(_fp)
+        ..mov(_fp, _sp);
+      // Keep each stack adjustment within the guard page.
+      for (var left = bytes; left > 0; left -= 4096) {
+        a.binaryImmediate(.sub, _sp, left > 4096 ? 4096 : left);
+        if (bytes > 4096) a.store(_ax, const Memory(_sp));
+      }
+      for (final (i, r) in alloc.saved.indexed) {
+        a.store(r, _place(i));
+      }
+    }
+    _moveAll([
+      for (final (value, r) in _arguments(
+        function.parameters,
+        function.signature,
+      ))
+        if (alloc.locations[value] case final to?)
+          (from: .inRegister(r), bits: null, to: to),
+    ]);
+  }
+
+  void _leave() {
+    if (!framed) return;
+    for (final (i, r) in alloc.saved.indexed) {
+      a.load(r, _place(i));
+    }
+    a.leave();
+  }
+
+  // The two temporary locations of the parallel assignment use R10 and R11.
+  int _register(Location at) => switch (at.register) {
+    moves.left => _tmp,
+    moves.right => _other,
+    final r => r,
+  };
+
+  void _copy(int d, int s) {
+    if (d == s) return;
+    if (d >= _xmm) {
+      if (s >= _xmm) {
+        a.sse(.movapd, d - _xmm, s - _xmm);
+      } else {
+        a.bitsToFloat(d - _xmm, s);
+      }
+    } else if (s >= _xmm) {
+      a.floatToBits(d, s - _xmm);
+    } else {
+      a.mov(d, s);
+    }
+  }
+
+  void _store(int r, int slot) =>
+      a.store(r >= _xmm ? r - _xmm : r, _slot(slot), float: r >= _xmm);
+
+  void _load(int r, int slot) =>
+      a.load(r >= _xmm ? r - _xmm : r, _slot(slot), float: r >= _xmm);
+
+  void _constant(int d, int bits) {
+    final word = d < _xmm ? d : _tmp;
+    a.constant(word, bits);
+    _copy(d, word);
+  }
+
+  void _moveAll(List<Move> plan) {
+    for (final (:from, :bits, :to) in sequenceMoves(plan)) {
+      if (!to.isRegister) {
+        _store(_register(from!), to.slot);
+      } else if (from == null) {
+        _constant(_register(to), bits!);
+      } else if (from.isRegister) {
+        _copy(_register(to), _register(from));
+      } else {
+        _load(_register(to), from.slot);
+      }
+    }
+  }
+
+  int _read(ValueId value, int scratch) {
+    if (alloc.constants[value] case final bits?) {
+      _constant(scratch, bits);
+    } else {
+      final at = alloc.locations[value]!;
+      if (at.isRegister) {
+        if ((at.register < _xmm) == (scratch < _xmm)) return at.register;
+        _copy(scratch, at.register);
+      } else {
+        _load(scratch, at.slot);
+      }
+    }
+    return scratch;
+  }
+
+  void _into(int d, ValueId value) => _copy(d, _read(value, d));
+
+  void _write(ValueId id, int r) {
+    final at = alloc.locations[id];
+    if (at == null) return;
+    if (at.isRegister) {
+      _copy(at.register, r);
+    } else {
+      _store(r, at.slot);
+    }
+  }
+
+  void _operation(ValueId id, WordOp op) {
+    switch (op) {
+      case StoreWord(:final address, :final value, :final width, :final offset):
+        final at = Memory(_read(address, _tmp), offset: offset);
+        a.storeWidth(_width(width), _read(value, _other), at, scratch: 0);
+        return;
+      case CallDirect(:final target, :final arguments, :final signature):
+        _moveAll([
+          for (final (value, r) in _arguments(arguments, signature))
+            alloc.moveOf(value, .inRegister(r)),
+        ]);
+        if (alloc.tailCalls.contains(id)) {
+          _leave();
+          a.tailCall(symbolOf(target));
+          return;
+        }
+        a.call(symbolOf(target));
+        _called(id, _result(signature));
+        return;
+      case CallAddress(:final address, :final arguments):
+        _moveAll([
+          alloc.moveOf(address, const .inRegister(_ax)),
+          for (final (i, value) in arguments.indexed)
+            alloc.moveOf(value, .inRegister(_words[i])),
+        ]);
+        a.callRegister(_ax);
+        _called(id, _ax);
+        return;
+      default:
+        break;
+    }
+    if (alloc.uses(id) == 0 ||
+        op is ConstI64 ||
+        alloc.comparisons.containsKey(id)) {
+      return;
+    }
+    final at = alloc.locations[id]!;
+    final d = at.isRegister
+        ? at.register
+        : alloc.doubles.contains(id)
+        ? _floatTemp
+        : _tmp;
+    _compute(d, id, op);
+    if (!at.isRegister) _store(d, at.slot);
+  }
+
+  void _called(ValueId id, int r) {
+    if (alloc.safepoints[id] case final slots?) {
+      points.add((
+        offset: a.offset,
+        slots: [for (final slot in slots) -_slot(slot).offset],
+      ));
+    }
+    _write(id, r);
+  }
+
+  Access _width(AccessWidth width) => switch (width) {
+    .byte => .u8,
+    .word32 => .u32,
+    .word => .i64,
+  };
+
+  void _compute(int d, ValueId id, WordOp op) {
+    switch (op) {
+      case CopyI64(:final value):
+        _into(d, value);
+      case SignedI64ToF64(:final value):
+        a.intToFloat(d - _xmm, _read(value, _tmp));
+      case SqrtF64(:final value):
+        a.sse(.sqrtsd, d - _xmm, _read(value, _floatTemp) - _xmm);
+      case ZeroExtendI32(:final value) || SignExtendI32(:final value):
+        a.extend32(d, _read(value, _tmp), signed: op is SignExtendI32);
+      case AddI64(:final left, :final right):
+        final base = _read(left, _tmp);
+        if (_immediate(right) case final n?) {
+          a.lea(d, Memory(base, offset: n));
+        } else {
+          a.lea(d, Memory(base, index: _read(right, _other)));
+        }
+      case SubI64(:final left, :final right):
+        if (_immediate(right) case final n? when X64Assembler.isImmediate(-n)) {
+          a.lea(d, Memory(_read(left, _tmp), offset: -n));
+        } else {
+          _into(_tmp, left);
+          a.binary(.sub, _tmp, _read(right, _other));
+          _copy(d, _tmp);
+        }
+      case MulI64(:final left, :final right):
+        if (_immediate(right) case final n?) {
+          a.imulImmediate(d, _read(left, _tmp), n);
+        } else {
+          _multiply(d, left, right);
+        }
+      case UnsignedDivideI64(:final left, :final right):
+        if (_shift(alloc.constants[right]) case final shift?) {
+          _into(d, left);
+          a.shiftImmediate(.shr, d, shift);
+        } else {
+          _into(_ax, left);
+          a
+            ..binary(.xor, _dx, _dx)
+            ..divideUnsigned(_read(right, _other));
+          _copy(d, _ax);
+        }
+      case SubProductI64(:final from, :final left, :final right):
+        _multiply(_other, left, right);
+        _into(d, from);
+        a.binary(.sub, d, _other);
+      case EqualI64() || SignedLessI64():
+        final condition = _compare(op);
+        a
+          ..setByte(d, condition)
+          ..extendByte(d, d);
+      case SelectI64(:final condition, :final ifTrue, :final ifFalse):
+        final holds = _condition(condition);
+        if (alloc.locations[ifTrue] == Location.inRegister(d)) {
+          a.moveIf(holds.inverse, d, _read(ifFalse, _other));
+        } else {
+          _into(d, ifFalse);
+          a.moveIf(holds, d, _read(ifTrue, _other));
+        }
+      case StackSpace():
+        a.lea(d, Memory(_sp, offset: alloc.buffers[id]!));
+      case DataAddress(:final symbol):
+        a.lea(d, Memory.relative(symbol));
+      case FrameAddress():
+        a.mov(d, _fp);
+      case LoadWord(:final address, :final width, :final offset):
+        a.loadWidth(
+          _width(width),
+          d,
+          Memory(_read(address, _tmp), offset: offset),
+        );
+      case LoadReference(:final address, :final offset):
+        a.load(d, Memory(_read(address, _tmp), offset: offset));
+      case CallAddress() || CallDirect() || StoreWord() || ConstI64():
+        throw StateError('Not a computed value: $op');
+    }
+  }
+
+  void _multiply(int d, ValueId left, ValueId right) {
+    final r = _read(right, _tmp);
+    if (d == r) {
+      a.imul(d, _read(left, _other));
+    } else {
+      _into(d, left);
+      a.imul(d, r);
+    }
+  }
+
+  int? _immediate(ValueId id) => switch (alloc.constants[id]) {
+    final n? when X64Assembler.isImmediate(n) => n,
+    _ => null,
+  };
+
+  X64Condition _compare(WordOp op) {
+    final (l, r) = switch (op) {
+      EqualI64(:final left, :final right) ||
+      SignedLessI64(:final left, :final right) => (left, right),
+      _ => throw StateError('Not a comparison: $op'),
+    };
+    final n = _read(l, _tmp);
+    if (_immediate(r) case final bits?) {
+      if (bits == 0) {
+        a.test(n, n);
+      } else {
+        a.binaryImmediate(.cmp, n, bits);
+      }
+    } else {
+      a.binary(.cmp, n, _read(r, _other));
+    }
+    return op is EqualI64 ? .equal : .less;
+  }
+
+  X64Condition _condition(ValueId id) {
+    if (alloc.comparisons[id] case final op?) return _compare(op);
+    final r = _read(id, _tmp);
+    a.test(r, r);
+    return .notEqual;
+  }
+
+  void _transfer(Transfer end, BlockId? next) {
+    switch (end) {
+      case Return(:final value):
+        if (alloc.tailCalls.contains(value)) return;
+        _into(_result(function.signature), value);
+        _leave();
+        a.ret();
+      case Jump(:final edge):
+        _moveAll(alloc.edgeMoves(edge));
+        if (edge.block != next) a.jump(labels[edge.block]!);
+      case Branch(:final condition, :final yes, :final no):
+        final holds = _condition(condition);
+        final (taken, rest, test) = yes.block == next
+            ? (no, yes, holds.inverse)
+            : (yes, no, holds);
+        final moves = alloc.edgeMoves(taken);
+        if (moves.isEmpty) {
+          a.jumpIf(test, labels[taken.block]!);
+        } else {
+          final skip = CodeLabel();
+          a.jumpIf(test, skip, holds: false);
+          _moveAll(moves);
+          a.jump(labels[taken.block]!);
+          a.bind(skip);
+        }
+        _moveAll(alloc.edgeMoves(rest));
+        if (rest.block != next) a.jump(labels[rest.block]!);
+    }
+  }
+}

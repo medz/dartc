@@ -45,7 +45,10 @@ String _control() {
       for (var at = 0; at < fragment.code.length; at += 4)
         ByteData.sublistView(fragment.code).getUint32(at, .little),
     ];
-    final calls = [for (final site in fragment.calls) site.offset ~/ 4];
+    final calls = [
+      for (final site in fragment.relocations)
+        if (site.kind.isCall) site.offset ~/ 4,
+    ];
     String fn(List<int> code) => _leanFn(function, emitter, code, calls);
     lines.add('example : ${fn(words)}.accepts = true := by decide +kernel');
     for (final (rule, wrong) in _breaks(function, emitter, words, calls)) {

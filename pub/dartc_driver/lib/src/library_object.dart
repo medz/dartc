@@ -1,15 +1,12 @@
-part of '../dartc_macos.dart';
+part of '../dartc_driver.dart';
 
 const _exportMutex = 'dartc.export.mutex';
-const _lock = (library: 'libSystem', name: 'pthread_mutex_lock');
-const _unlock = (library: 'libSystem', name: 'pthread_mutex_unlock');
-
-/// Darwin arm64 PTHREAD_RECURSIVE_MUTEX_INITIALIZER in `<pthread.h>`.
-Uint8List macosRecursiveMutex() =>
-    Uint8List(64)..buffer.asByteData().setUint32(0, 0x32aaaba2, .little);
+const _lock = (library: 'libc', name: 'pthread_mutex_lock');
+const _unlock = (library: 'libc', name: 'pthread_mutex_unlock');
 
 /// C entries for scalar Dart functions. Internal calls name the unadapted body.
-final class ScalarEntries(
+final class _ScalarEntries(
+  final Target platform,
   final Map<Declaration, String> exports,
   final Map<Declaration, String> symbols,
   final Map<Declaration, NativeSignature> abis,
@@ -65,12 +62,13 @@ final class ScalarEntries(
     ];
     final result = block.add(CallDirect(target, args, signature: signature));
     if (mutex != null) block.add(CallDirect(_unlock, [mutex]));
-    // A C int32_t result consumes w0. Return its low word explicitly.
+    // A C int32_t result consumes only the low word.
     block.end = Return(
       abi.result.size == 4 ? block.add(ZeroExtendI32(result)) : result,
     );
     wrappers.add(
-      compileFunction(
+      _compileFunction(
+        platform,
         builder.finish(signature: signature),
         symbol,
         (d) => symbols[d] ?? d.name,
@@ -80,9 +78,9 @@ final class ScalarEntries(
   }
 }
 
-Uint8List writeLibraryObject(
+NativeObject _libraryObject(
   List<Fragment> bodies,
-  ScalarEntries entries, {
+  _ScalarEntries entries, {
   required int bindingBytes,
   required bool allReturn,
 }) {
@@ -92,30 +90,28 @@ Uint8List writeLibraryObject(
       entries.exports.isNotEmpty && (bindingBytes != 0 || !allReturn);
   entries.standalone(serialized: serialized, allReturn: allReturn);
   final names = entries.names.keys.toList()..sort();
-  return writeMachoObject(
-    NativeObject(
-      TextSection.assemble([...bodies, ...entries.wrappers]),
-      exports: {for (final name in names) name: entries.names[name]!},
-      objects: {
-        if (bindingBytes != 0)
-          bindingData: DataFragment(
-            Uint8List(bindingBytes),
-            const {},
-            alignment: 8,
-            writable: true,
-          ),
-        if (serialized)
-          _exportMutex: DataFragment(
-            macosRecursiveMutex(),
-            const {},
-            alignment: 8,
-            writable: true,
-          ),
-      },
-      externals: [
-        if (serialized) ...[_lock.name, _unlock.name],
-      ],
-      alignment: 4,
-    ),
+  return NativeObject(
+    TextSection.assemble([...bodies, ...entries.wrappers]),
+    exports: {for (final name in names) name: entries.names[name]!},
+    objects: {
+      if (bindingBytes != 0)
+        bindingData: DataFragment(
+          Uint8List(bindingBytes),
+          const {},
+          alignment: 8,
+          writable: true,
+        ),
+      if (serialized)
+        _exportMutex: DataFragment(
+          recursiveMutexFor(entries.platform),
+          const {},
+          alignment: 8,
+          writable: true,
+        ),
+    },
+    externals: [
+      if (serialized) ...[_lock.name, _unlock.name],
+    ],
+    alignment: 4,
   );
 }

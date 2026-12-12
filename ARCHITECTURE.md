@@ -164,7 +164,11 @@ caller with MIR optimization enabled and disabled. [First native compilation sli
 The SSA driver follows the resolved call edges from the Dart entry or C
 exports before any optional optimization. A separately compiled caller can
 use closed integer functions that do not touch isolate storage through an
-unboxed AAPCS64 word ABI. C headers come from `dartc_ffi` in both cases.
+unboxed word ABI. AArch64 uses AAPCS64. Linux x64 uses System V AMD64,
+with six integer and eight floating-point argument registers. A record
+result uses a caller-supplied buffer in x8 on AArch64 or the first integer
+argument register on x64. The existing compiler handles signatures beyond
+the SSA register subset. Both compilers use the C headers from `dartc_ffi`.
 
 Mixed builds are the default. SSA builds the functions it supports and the
 existing compiler the rest. When SSA refuses the program, the existing
@@ -180,20 +184,21 @@ in SSA's slots, the superclass's first. The existing compiler gives those
 classes SSA's tags and numbers its other classes around them. It keeps its
 own flags in the high half of the header. [Objects crossing](test/crossing_test.dart)
 
-| Target and output | Backend |
+| Output on macOS ARM64, Linux ARM64 and Linux x64 | Backend |
 | --- | --- |
-| macOS ARM64 executable | SSA when it owns all reachable code. Otherwise mixed, or existing when no SSA fragment is linked. |
-| macOS ARM64 object or static library | SSA for a closed artifact. Otherwise mixed, with the existing compiler for the other exports. |
-| macOS ARM64 shared library and Linux artifacts | Existing compiler. |
+| Executable | SSA when it owns all reachable code. Otherwise mixed, or existing when no SSA fragment is linked. |
+| Object or static library | SSA for a closed artifact. Otherwise mixed, with the existing compiler for the other exports. |
+| Shared library | Existing compiler. |
 
 For an executable, `--require-ssa` refuses fallback before legacy translation. `--report-backend` reports `ssa`, `mixed`, or `legacy`
 after writing the image, with the fallback reason when applicable.
+[Linux validation and rollback](bench/linux.md)
 
-A closed macOS ARM64 library can also export `double root(double x) => sqrt(x)`.
+A closed library can also export `double root(double x) => sqrt(x)`.
 The front end recognizes the resolved `dart:math.sqrt` declaration and makes
 the conversion of a known integer argument explicit in MIR. Scalar signatures
 travel with function bodies and calls, so the allocator can pass a double in
-an FP register and preserve a live double across another call. The standalone
+an FP register and preserve a live double across another call. The AArch64
 `root` object contains just `fsqrt d0, d0` and `ret`. [Native measurements](https://github.com/medz/dartc/pull/327)
 
 The amount of reachable MIR and the host CPU count determine how many nonempty
@@ -262,7 +267,7 @@ each callee's writes. The proof tracks words reachable code can read.
 Summaries and branch states reuse their effects until an update changes them.
 A cyclic path must take known branches with signed
 64-bit arithmetic and make at most one unresolved recursive call per frame.
-The macOS ARM64 backend allows a reentrant getter to add up to 4 KiB of frames
+The native backends allow a reentrant getter to add up to 4 KiB of frames
 in either MIR mode, including spills and saved registers. Unknown paths and
 reentry that can bind a final variable twice are refused with source locations.
 [Dart stack exhaustion](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12673-L12679)
@@ -280,8 +285,8 @@ C entries share a recursive mutex when binding state or unproven termination
 makes concurrent entry observable. In a closed integer library whose exports
 are all known to return, an entry that depends only on its arguments can be
 ordered without that lock. Internal Dart calls do not enter it. Mixed C exports
-keep the existing host admission and event handling. macOS ARM64 uses the
-existing compiler by default; the new object and archive writer is opt-in.
+keep the existing host admission and event handling. The platform supplies
+the recursive mutex initializer for both paths.
 [Host contract](https://github.com/medz/dartc/issues/223) · [Darwin recursive mutex initializer](https://github.com/apple-oss-distributions/libpthread/blob/main/include/pthread/pthread.h)
 
 ### Whole-library MIR optimization
@@ -297,7 +302,7 @@ For a private helper in a part that returns `(x, y)`, the optimizer substitutes
 the evaluated arguments into the helper's MIR. Reading `_pair(x, y).$1`
 then emits the same object as returning `x`. When a record crosses a surviving
 call, the caller supplies space for the result. A Dart callback can borrow the
-fields for the duration of its call. The macOS ARM64 implementation handles
+fields for the duration of its call. The native backends handle
 flat records of non-nullable Dart integers, with positional fields followed by
 named fields in name order. Field expressions still run in source order.
 [C caller, generated code and compiler cost](https://github.com/medz/dartc/pull/330)
@@ -335,16 +340,16 @@ also returns the offset map for stack maps, handlers and source positions.
 
 `dartc_aarch64` and `dartc_x86_64` implement `dartc_isa`. Each owns its opcodes,
 addressing modes and encodings, and selects instructions allowed by the requested
-CPU features. `dartc_codegen` uses the selected instruction's constraints and
-the platform ABI to allocate registers. The backend encodes the instructions
-with their assigned operands directly into bytes and returns any symbolic
-relocation requests alongside them.
+CPU features. Both SSA emitters use the [linear scan](pub/dartc_isa/lib/allocation.dart)
+and [parallel moves](pub/dartc_isa/lib/moves.dart) in `dartc_isa`. Each supplies
+the allocatable and preserved registers and the argument and result locations.
+The x64 emitter reserves RDX and RAX for a hardware divide and spills values
+live across a call when their register class has no preserved registers.
 
-For example, an AArch64 register `add x2, x0, x1` can write its sum to a third
-register. The two-operand x86-64 `add rax, rbx` (Intel syntax) reads and overwrites `rax`.
-The x86-64 backend expresses that constraint by tying the result to the first
-input. The allocator can then preserve the input if its value is still live
-after the add. [Arm ADD](https://documentation-service.arm.com/static/68ffa09902789941c1920a53#page=26) · [AMD64 ADD](https://www.scs.stanford.edu/~zyedidia/docs/x86/amd-manual-v3.pdf#page=125)
+AArch64 can write an add to a third register. On x64, LEA can compute a sum
+without overwriting either input. The two-operand IMUL needs one input in
+its destination, so the emitter uses the operand already there or copies one.
+[Arm ADD](https://documentation-service.arm.com/static/68ffa09902789941c1920a53#page=26) · [AMD64 ADD](https://www.scs.stanford.edu/~zyedidia/docs/x86/amd-manual-v3.pdf#page=125)
 
 ## Native objects and linking
 
@@ -379,9 +384,10 @@ For an executable the driver starts from the resolved `main`. When it owns
 every reachable body, it can compile a synchronous `void` entry, ordinary
 helpers and argument-list length reads across calls. A use check on MIR must
 establish that the list is unused or observed only by its length throughout
-that closed group. `dartc_macos` adapts the native process argument count
-when needed. `dartc_linker` binds internal branches and the Mach-O writer
-places and signs the finished text.
+that closed group. The driver adapts the C argument count when needed.
+On Linux, `dartc_linux` supplies the entry that passes the initial stack's
+arguments and the dynamic loader's finalizer to `__libc_start_main`.
+On macOS, LC_MAIN names the C entry directly.
 
 In `print(step(args.length, -1))`, an ordinary resolved call reaches the pinned
 Dart body of `dart:core.print(Object?)`. The front end builds a body for the
@@ -394,13 +400,13 @@ synchronous void returns; escaping string results need a different lifetime.
 The standard-library body selects a callback or the default console sink.
 `dartc_runtime` supplies integer conversion and the nullable callback slot.
 When no reachable setter can change that slot, the optimizer can substitute its
-initial null value and eliminate the unused branch. The Darwin sink sends short
+initial null value and eliminate the unused branch. The console sink sends short
 lines with one `write` and borrows long strings for `writev`. If stdout would
 block, the sink waits for it to become writable and resumes at the first
 unwritten byte. When the callers
 establish a small upper bound on the UTF-8 length, only that many bytes plus
 the newline need stack storage. `dartc_linker` resolves local
-calls and `dartc_macos` writes and signs the executable from its native sections.
+calls. The platform writes the ELF image or writes and signs the Mach-O image.
 Neither the unrelated C exports nor the existing compiler's startup and heap
 are reachable. [Public library declaration](src/sdk/std/lib/core/print.dart) ·
 [Native runs and image sizes](https://github.com/medz/dartc/pull/292)
@@ -526,7 +532,8 @@ the private definitions reachable from its exports. [Application workloads](benc
 
 Introduce packages in `pub/` as concrete programs need their capabilities.
 During development, the compiler in `src/` calls them through its normal
-compilation path, and every macOS ARM64 build is mixed by default.
+compilation path. All three targets use mixed builds by default for
+executables, object files and static libraries.
 
 Each capability that `pub/` takes over deletes the part of `src/` it replaces.
 `src/` is organized by compilation stage, so replacements follow its modules

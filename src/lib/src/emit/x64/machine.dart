@@ -10,7 +10,7 @@ import 'registers.dart';
 const _rax = X64Assembler.rax, _rcx = X64Assembler.rcx;
 const _rdx = X64Assembler.rdx, _rsp = X64Assembler.rsp;
 const _rbp = X64Assembler.rbp, _rdi = X64Assembler.rdi;
-const _rsi = X64Assembler.rsi, _r9 = X64Assembler.r9;
+const _rsi = X64Assembler.rsi;
 const _r10 = X64Assembler.r10, _r11 = X64Assembler.r11;
 
 /// A register that calls keep, for the block.
@@ -315,23 +315,4 @@ final class X64Machine(super.assembler, final Set<String> _externals)
       ..leave()
       ..ret();
   }
-
-  /// Emits what Linux starts, where the stack has the program's arguments. It
-  /// runs [main].
-  @override
-  void emitLinuxEntry(String main) => assembler
-    ..constant(_rbp, 0)
-    ..mov(_r9, _rdx)
-    ..load(_rsi, const Memory(_rsp))
-    ..lea(_rdx, const Memory(_rsp, offset: 8))
-    ..mov(_rax, _rsp)
-    ..binaryImmediate(.and, _rsp, -16)
-    ..push(_rax)
-    // The last argument, where the stack ends.
-    ..push(_rax)
-    ..lea(_rdi, addressOf(main))
-    ..constant(_rcx, 0)
-    ..constant(X64Assembler.r8, 0)
-    ..call(linuxMainSymbol)
-    ..breakpoint();
 }

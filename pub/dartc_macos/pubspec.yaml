@@ -6,16 +6,10 @@ environment:
   sdk: ^3.14.0
 
 dependencies:
-  dartc_ffi:
-    path: ../dartc_ffi
   crypto: ^3.0.8
   dartc_aarch64:
     path: ../dartc_aarch64
-  dartc_ir:
-    path: ../dartc_ir
   dartc_linker:
     path: ../dartc_linker
   dartc_object:
     path: ../dartc_object
-  dartc_runtime:
-    path: ../dartc_runtime

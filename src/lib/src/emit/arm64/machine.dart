@@ -370,24 +370,4 @@ final class Arm64Machine(
       ..popFrame()
       ..ret();
   }
-
-  /// Emits what Linux starts, where the stack has the program's arguments. It
-  /// runs [main].
-  @override
-  void emitLinuxEntry(String main) {
-    const frame = Arm64Assembler.frame, stack = Arm64Assembler.stack;
-    const atEnd = 5, stackEnd = 6;
-    assembler
-      ..constant(frame, 0)
-      ..constant(30, 0)
-      ..mov(atEnd, 0)
-      ..address(0, main)
-      ..load(1, stack, 0)
-      ..addSigned(2, stack, 8)
-      ..constant(3, 0)
-      ..constant(4, 0)
-      ..addSigned(stackEnd, stack, 0)
-      ..call(linuxMainSymbol)
-      ..breakpoint();
-  }
 }

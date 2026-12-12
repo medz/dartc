@@ -33,7 +33,7 @@ final class _Collector(
     final entry = f.block(), first = f.block(), failed = f.block();
     final mapped = f.block(), young = f.block(), full = f.block();
     final walk = f.block(), drained = f.block();
-    heap = entry.add(DataAddress(heapState, pageStart: true));
+    heap = entry.add(DataAddress(heapState));
     here = entry.add(FrameAddress());
     base = entry.add(LoadWord(heap, .word));
     start = entry.add(LoadWord(heap, .word, _start));

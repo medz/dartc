@@ -121,7 +121,7 @@ typedef _Mark = ({ValueId cursor, ValueId limit, ValueId epoch});
 
 extension on _Lowering {
   _Mark _mark() {
-    final heap = _add(DataAddress(heapState, pageStart: true));
+    final heap = _add(DataAddress(heapState));
     return (
       cursor: _add(LoadWord(heap, .word, youngCursor)),
       limit: _add(LoadWord(heap, .word, youngLimit)),
@@ -133,7 +133,7 @@ extension on _Lowering {
   /// collection left them if one has run since: everything allocated after
   /// that was allocated in the region and is dead and unmarked.
   void _release(_Mark mark) {
-    final heap = _add(DataAddress(heapState, pageStart: true));
+    final heap = _add(DataAddress(heapState));
     final epoch = _add(LoadWord(heap, .word, youngEpoch));
     final fresh = [
       for (final word in [0, 8]) _add(LoadWord(heap, .word, youngFresh + word)),

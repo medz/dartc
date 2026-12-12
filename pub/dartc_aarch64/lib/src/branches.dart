@@ -98,13 +98,15 @@ extension on FunctionEmitter {
 
   BlockId _onward(BasicBlock<WordOp> block, [int depth = 0]) => switch (block) {
     BasicBlock(definitions: [], end: Jump(:final edge))
-        when depth < function.blocks.length && _edgeMoves(edge).isEmpty =>
+        when depth < function.blocks.length &&
+            _allocation.edgeMoves(edge).isEmpty =>
       _onward(_blocks[edge.block]!, depth + 1),
     _ => block.id,
   };
 
   void _branch(ValueId condition, Edge yes, Edge no, BlockId? next) {
-    final yesMoves = _edgeMoves(yes), noMoves = _edgeMoves(no);
+    final yesMoves = _allocation.edgeMoves(yes),
+        noMoves = _allocation.edgeMoves(no);
     final zero = _zeroTested(condition);
     final holds = zero == null && _allocation.comparisons.containsKey(condition)
         ? _condition(condition)

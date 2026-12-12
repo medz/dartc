@@ -1,35 +1,36 @@
-import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/word_builder.dart';
+import 'package:dartc_isa/allocation.dart' show integerFrameBound;
 import 'package:dartc_runtime/dartc_runtime.dart';
 
-const _write = (library: 'libSystem', name: 'write');
-const _writev = (library: 'libSystem', name: 'writev');
-const _copy = (library: 'libSystem', name: 'memcpy');
-const _errno = (library: 'libSystem', name: '__error');
-const _poll = (library: 'libSystem', name: 'poll');
-const _errc = (library: 'libSystem', name: 'errc');
+const _write = (library: 'libc', name: 'write');
+const _writev = (library: 'libc', name: 'writev');
+const _copy = (library: 'libc', name: 'memcpy');
+const _poll = (library: 'libc', name: 'poll');
+const _errc = (library: 'libc', name: 'errc');
 
 /// Bounds either generated console frame. The system calls cannot reenter Dart.
 int consoleFrameBound() {
-  final general = integerFrameBound(writeConsoleLine(null));
-  final short = integerFrameBound(_boundedLine(_pipeBuffer - 1));
+  final general = integerFrameBound(writeConsoleLine(null, linux: true));
+  final short = integerFrameBound(_boundedLine(_pipeBuffer - 1, linux: true));
   return general > short ? general : short;
 }
 
 /// A short line fits in one contiguous write, even when it contains zeroes.
 /// Longer lines borrow the string bytes for a vectored write without copying.
-LirFunction writeConsoleLine(int? maximum) {
+LirFunction writeConsoleLine(int? maximum, {required bool linux}) {
   // The bound comes from every reaching argument, in bytes after encoding.
-  if (maximum != null && maximum < _pipeBuffer) return _boundedLine(maximum);
+  if (maximum != null && maximum < _pipeBuffer) {
+    return _boundedLine(maximum, linux: linux);
+  }
   final f = WordBuilder(consoleLine), start = f.block(1);
   final small = f.block(), prepare = f.block(1), done = f.block();
   final text = start.parameters.single;
   final length = start.add(LoadWord(text, .word)), data = start.offset(text, 8);
   final zero = start.number(0), one = start.number(1), two = start.number(2);
   final feed = start.number(10);
-  // Darwin guarantees atomic pipe writes through PIPE_BUF (512 bytes).
+  // Both platforms guarantee atomic pipe writes of at least 512 bytes.
   const capacity = _pipeBuffer;
   start.end = Branch(
     start.add(SignedLessI64(length, start.number(capacity))),
@@ -61,7 +62,7 @@ LirFunction writeConsoleLine(int? maximum) {
     progress.edge([vectors, two, skipped]),
     retry.edge([vectors, two]),
   );
-  _drain(f, retry, progress, done, one);
+  _drain(f, retry, progress, done, one, linux: linux);
   done.end = Return(zero);
   return f.finish();
 }
@@ -72,8 +73,9 @@ void _drain(
   WordBlock retry,
   WordBlock progress,
   WordBlock done,
-  ValueId one,
-) {
+  ValueId one, {
+  required bool linux,
+}) {
   final stalled = f.block(), advance = f.block(3);
   final consume = f.block(), next = f.block(), partial = f.block();
   final [vec, count] = retry.parameters;
@@ -85,7 +87,14 @@ void _drain(
     stalled.edge(),
     advance.edge([head, n, completed]),
   );
-  _resumeWrite(f, stalled, completed, retry.edge([head, n]));
+  _resumeWrite(
+    f,
+    stalled,
+    completed,
+    retry.edge([head, n]),
+    done,
+    linux: linux,
+  );
 
   final [current, remaining, written] = advance.parameters;
   final length = advance.add(LoadWord(advance.offset(current, 8), .word));
@@ -118,7 +127,7 @@ void _drain(
 const _pipeBuffer = 512;
 
 /// A proved bound allows caller-owned bytes plus LF to fit in one small frame.
-LirFunction _boundedLine(int maximum) {
+LirFunction _boundedLine(int maximum, {required bool linux}) {
   final f = WordBuilder(consoleLine);
   final start = f.block(1), copy = f.block(2), append = f.block();
   final send = f.block(2), incomplete = f.block(), stalled = f.block();
@@ -149,20 +158,24 @@ LirFunction _boundedLine(int maximum) {
     stalled.edge(),
     send.edge([incomplete.add(AddI64(at, wrote)), remainder]),
   );
-  _resumeWrite(f, stalled, wrote, send.edge([at, left]));
+  _resumeWrite(f, stalled, wrote, send.edge([at, left]), done, linux: linux);
   done.end = Return(zero);
   return f.finish();
 }
 
 /// Resumes the same remaining bytes after an interruption or when stdout
-/// becomes writable. A permanent error terminates with a diagnostic.
+/// becomes writable. Linux lets the program outlive its stdout reader.
 void _resumeWrite(
   WordBuilder f,
   WordBlock stalled,
   ValueId written,
   Edge retry,
-) {
-  const eintr = 4, eio = 5, eagain = 35, pollout = 4;
+  WordBlock done, {
+  required bool linux,
+}) {
+  const eintr = 4, eio = 5, pollout = 4;
+  final eagain = linux ? 11 : 35;
+  final errno = (library: 'libc', name: linux ? '__errno_location' : '__error');
   final readError = f.block(), check = f.block(), wait = f.block();
   final fail = f.block(1);
   stalled.end = Branch(
@@ -171,7 +184,7 @@ void _resumeWrite(
     fail.edge([stalled.number(eio)]),
   );
   final error = readError.add(
-    LoadWord(readError.add(CallDirect(_errno, [])), .word32),
+    LoadWord(readError.add(CallDirect(errno, [])), .word32),
   );
   readError.end = Branch(readError.offset(error, -eintr), check.edge(), retry);
   check.end = Branch(
@@ -180,7 +193,7 @@ void _resumeWrite(
     wait.edge(),
   );
 
-  // Darwin pollfd holds a 32-bit fd, 16-bit events and 16-bit revents.
+  // pollfd holds a 32-bit fd, 16-bit events and 16-bit revents.
   final fd = wait.add(StackSpace(8));
   wait.add(StoreWord(fd, wait.number(1 | (pollout << 32)), .word));
   final ready = wait.add(
@@ -191,6 +204,22 @@ void _resumeWrite(
     readError.edge(),
     retry,
   );
+  if (linux) {
+    const epipe = 32;
+    final report = f.block(), code = fail.parameters.single;
+    fail.end = Branch(fail.offset(code, -epipe), report.edge(), done.edge());
+    final address = report.add(CallDirect(errno, []));
+    report.add(StoreWord(address, code, .word32));
+    report.add(
+      CallDirect((library: 'libc', name: 'perror'), [report.number(0)]),
+    );
+    report.end = Return(
+      report.add(
+        CallDirect((library: 'libc', name: 'exit'), [report.number(1)]),
+      ),
+    );
+    return;
+  }
   fail.end = Return(
     fail.add(
       CallDirect(_errc, [

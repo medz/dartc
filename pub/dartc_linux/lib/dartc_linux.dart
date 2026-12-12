@@ -1,13 +1,16 @@
 import 'dart:math' show max;
 import 'dart:typed_data';
 
+import 'package:dartc_aarch64/assembler.dart' show Arm64Assembler;
 import 'package:dartc_aarch64/dartc_aarch64.dart'
     show arm64Stubs, arm64StubBytes;
 import 'package:dartc_linker/dartc_linker.dart';
 import 'package:dartc_object/bytes.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_object/elf.dart';
+import 'package:dartc_x86_64/dartc_x86_64.dart' show X64Assembler, Memory;
 
+part 'src/start.dart';
 part 'src/elf_base_fixups.dart';
 part 'src/elf_layout.dart';
 part 'src/elf_machine.dart';
@@ -392,9 +395,17 @@ final class _ElfImage(
     segment(note, read, layout['note'], align: 4);
     segment(load, read | execute, layout.code);
     segment(load, read | write, layout.constant, memory: constantBytes);
-    // Nothing loads a segment without bytes.
     if (_hasData) {
-      segment(load, read | write, layout.data, memory: data.memoryBytes);
+      // With no file mapping, zero-fill starts at the first anonymous page.
+      // Keep the symbol addresses at their offsets within that page.
+      final part = layout.data;
+      final pad = part.bytes == 0 ? part.address % layout.pageBytes : 0;
+      segment(
+        load,
+        read | write,
+        ElfPart(part.offset - pad, part.address - pad, part.bytes),
+        memory: pad + data.memoryBytes,
+      );
     }
     segment(dynamic, read | write, layout['dynamic'], align: 8);
     segment(stack, read | write, ElfPart(0, 0, 0), align: 16);

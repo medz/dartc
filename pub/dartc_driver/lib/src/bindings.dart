@@ -31,7 +31,7 @@ final class _IntegerFrames(
   });
 }
 
-final _heapFrames = heapFrameBound();
+final _heapFrames = _heapFrameBound();
 
 extension _BindingPlan on ObjectPlan {
   Map<Declaration, MirFunction> _select(Iterable<Declaration> roots) {

@@ -14,29 +14,28 @@ const maxParameters = 8;
 /// takes one slot and each distinct saved register needs at least one value.
 const maxValues = 4096;
 
-/// A frame record and at most one word per LIR value, for its spill or a
-/// distinct saved register, plus storage borrowed by callees. Count
-/// even tail transfers and frameless leaves as full calls for this bound.
-int integerFrameBound(LirFunction function) {
-  var bytes = 8 * function.valueLimit;
-  for (final block in function.blocks) {
-    for (final (_, op) in block.definitions) {
-      if (op is StackSpace) bytes += (op.bytes + 7) & -8;
-    }
-  }
-  return 16 + ((bytes + 15) & -16);
-}
-
 /// Compiles [function] to the code of [symbol], following the AArch64
 /// procedure call standard. It calls each function by the symbol [symbolOf]
 /// gives.
 Fragment compileFunction(
   LirFunction function,
   String symbol,
-  String Function(Declaration) symbolOf,
-) =>
-    FunctionEmitter(function, symbol, symbolOf).emit() ??
-    FunctionEmitter(function, symbol, symbolOf, far: true).emit()!;
+  String Function(Declaration) symbolOf, {
+  Set<String> pageStarts = const {},
+}) =>
+    FunctionEmitter(
+      function,
+      symbol,
+      symbolOf,
+      pageStarts: pageStarts,
+    ).emit() ??
+    FunctionEmitter(
+      function,
+      symbol,
+      symbolOf,
+      pageStarts: pageStarts,
+      far: true,
+    ).emit()!;
 
 /// A dynamic import jumps through its eight-byte slot, using the ABI's x16.
 const arm64StubBytes = 12;

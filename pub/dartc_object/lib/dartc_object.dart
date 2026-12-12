@@ -35,17 +35,50 @@ extension type const AddressSite._(
 }
 
 /// The machine code of one function, with calls of others by their symbols.
-final class Fragment(
+final class Fragment._(
   final String symbol,
-  Uint8List code,
-  Iterable<CallSite> calls, [
-  Iterable<AddressSite> addresses = const [],
-  Iterable<Safepoint> safepoints = const [],
-]) {
-  final Uint8List code = code.asUnmodifiableView();
-  final List<CallSite> calls = .unmodifiable(calls);
-  final List<AddressSite> addresses = .unmodifiable(addresses);
+  final Uint8List code,
+  final List<Relocation> relocations,
+  Iterable<Safepoint> safepoints,
+) {
+  new(
+    String symbol,
+    Uint8List code,
+    Iterable<CallSite> calls, [
+    Iterable<AddressSite> addresses = const [],
+    Iterable<Safepoint> safepoints = const [],
+  ]) : this._(
+         symbol,
+         code.asUnmodifiableView(),
+         .unmodifiable(_arm64(code, calls, addresses)),
+         safepoints,
+       );
+
+  /// A single function with its references already expressed as relocations.
+  new assembled(String symbol, TextSection text, [Iterable<Safepoint>? maps])
+    : this._(symbol, text.bytes, text.relocations, maps ?? text.safepoints);
+
   final List<Safepoint> safepoints = .unmodifiable(safepoints);
+
+  static Iterable<Relocation> _arm64(
+    Uint8List code,
+    Iterable<CallSite> calls,
+    Iterable<AddressSite> addresses,
+  ) sync* {
+    for (final site in calls) {
+      yield Relocation(site.offset, .call26, site.symbol);
+    }
+    final words = ByteData.sublistView(code);
+    for (final site in addresses) {
+      yield Relocation(site.offset, .page21, site.symbol);
+      for (final low in site.lows) {
+        final word = words.getUint32(low, .little);
+        final scale = arm64LoadScale(word);
+        final addend = scale == null ? 0 : ((word >> 10) & 0xfff) << scale;
+        yield Relocation(low, .pageOffset12, site.symbol, addend);
+      }
+    }
+  }
 }
 
 /// The return address of a call that can collect, and the distances in bytes
@@ -110,7 +143,7 @@ final class TextSection._(
     return (addends: addends, alignments: alignments, unencodable: unencodable);
   }();
 
-  /// Places ARM64 functions after [prefix], keeping their references symbolic.
+  /// Places functions after [prefix], keeping their references symbolic.
   factory assemble(Iterable<Fragment> fragments, {TextSection? prefix}) {
     final text = BytesBuilder(copy: false);
     if (prefix != null) text.add(prefix.bytes);
@@ -124,18 +157,8 @@ final class TextSection._(
       final at = text.length;
       definitions[fragment.symbol] = at;
       text.add(fragment.code);
-      for (final site in fragment.calls) {
-        refs.add(Relocation(at + site.offset, .call26, site.symbol));
-      }
-      final words = ByteData.sublistView(fragment.code);
-      for (final site in fragment.addresses) {
-        refs.add(Relocation(at + site.offset, .page21, site.symbol));
-        for (final low in site.lows) {
-          final word = words.getUint32(low, .little);
-          final scale = arm64LoadScale(word);
-          final addend = scale == null ? 0 : ((word >> 10) & 0xfff) << scale;
-          refs.add(Relocation(at + low, .pageOffset12, site.symbol, addend));
-        }
+      for (final r in fragment.relocations) {
+        refs.add(Relocation(at + r.offset, r.kind, r.symbol, r.addend));
       }
       for (final (:offset, :slots) in fragment.safepoints) {
         maps.add((offset: at + offset, slots: slots));

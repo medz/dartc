@@ -1,3 +1,5 @@
+import 'package:dartc_ir/ssa.dart';
+
 import 'allocation.dart';
 
 /// Registers that a sequence of moves may change besides its destinations.
@@ -52,4 +54,20 @@ List<Move> sequenceMoves(List<Move> moves) {
     }
   }
   return writes;
+}
+
+extension ValueMoves on RegisterAllocation {
+  Move moveOf(ValueId value, Location to) =>
+      (from: locations[value], bits: constants[value], to: to);
+
+  /// The moves an edge needs: a value already where its parameter lives
+  /// needs none, which lets the branch fall through to that block.
+  List<Move> edgeMoves(Edge edge) {
+    final parameters = blockParameters[edge.block]!;
+    return [
+      for (final (i, argument) in edge.arguments.indexed)
+        if (locations[parameters[i]] case final to?)
+          if (moveOf(argument, to) case final move when move.from != to) move,
+    ];
+  }
 }

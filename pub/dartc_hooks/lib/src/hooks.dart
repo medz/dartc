@@ -38,10 +38,10 @@ const _protocol = 2;
 /// Runs the build hooks of the packages that the program at [program]
 /// reaches, for programs for [target], named as `Target.label` names it.
 ///
-/// [compile] builds each hook, which is kept in the workspace's
-/// `.dart_tool/dartc/hooks/` while the files it was compiled from stay the
-/// same. A hook runs again only when its input, its executable or what its
-/// last output depends on has changed. A supply in [given] wins over a
+/// [compile] builds each hook, kept in the workspace's `.dart_tool/dartc/hooks/`
+/// while its sources, compiler and [ssa] mode stay the same. A hook runs again
+/// only when its input, its executable or a dependency of its last output
+/// has changed. A supply in [given] wins over a
 /// hook's for the same ID, which the hook may supply in any way.
 ///
 /// Throws [AssetFailure] if a hook cannot be compiled, fails, or supplies
@@ -50,8 +50,9 @@ Future<HookAssets> runBuildHooks(
   String program,
   String target,
   Map<String, CodeSupply> given,
-  HookCompiler compile,
-) async {
+  HookCompiler compile, {
+  bool ssa = true,
+}) async {
   final packages = packagesOf(program);
   if (packages == null) return HookAssets(given, []);
   final order = [
@@ -72,7 +73,7 @@ Future<HookAssets> runBuildHooks(
   final supplies = <String, CodeSupply>{};
   final report = <String>[];
   for (final package in order) {
-    final hook = await _Hook(packages, package).compiled(compile);
+    final hook = await _Hook(packages, package, ssa).compiled(compile);
     final input = _inputFor(packages, package, code, defines[package], {
       for (final dependency in packages.dependencies[package]!)
         dependency: ?forBuild[dependency],
@@ -177,7 +178,11 @@ BuildInput _inputFor(
 }
 
 /// The build hook of [_package], compiled.
-final class _Hook(final Packages _packages, final String _package) {
+final class _Hook(
+  final Packages _packages,
+  final String _package,
+  final bool _ssa,
+) {
   late final _kept = _keptFor(_packages, _package);
   late final _executable = File.fromUri(_kept.resolve('hook'));
 
@@ -220,11 +225,12 @@ final class _Hook(final Packages _packages, final String _package) {
   }
 
   /// The compiler, and the fingerprint of each of [files].
-  static Map<String, Object> _compiledFrom(Iterable<String> files) {
+  Map<String, Object> _compiledFrom(Iterable<String> files) {
     final compiler = File(Platform.resolvedExecutable).statSync();
     return {
       'compiler':
           '${Platform.resolvedExecutable} ${compiler.size} ${compiler.modified}',
+      'ssa': _ssa,
       'files': {for (final file in files) file: _fingerprint(Uri.file(file))},
     };
   }

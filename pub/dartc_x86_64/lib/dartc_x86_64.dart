@@ -1,9 +1,15 @@
 import 'dart:typed_data';
 
+import 'package:dartc_ir/lir.dart';
+import 'package:dartc_ir/ssa.dart';
+import 'package:dartc_isa/allocation.dart';
 import 'package:dartc_isa/dartc_isa.dart';
+import 'package:dartc_isa/moves.dart' hide left, right;
+import 'package:dartc_isa/moves.dart' as moves show left, right;
 import 'package:dartc_object/dartc_object.dart';
 
 part 'src/branches.dart';
+part 'src/emitter.dart';
 
 enum X64Condition(final int bits) {
   below(2),
@@ -17,7 +23,9 @@ enum X64Condition(final int bits) {
   less(12),
   greaterOrEqual(13),
   lessOrEqual(14),
-  greater(15),
+  greater(15);
+
+  X64Condition get inverse => values[index ^ 1];
 }
 
 /// The same three bits select the register and immediate forms.
@@ -231,6 +239,10 @@ final class X64Assembler() extends Assembler {
 
   @override
   void mov(int d, int m) => _reg(0x89, m, d);
+  void extend32(int d, int m, {required bool signed}) =>
+      signed ? _reg(0x63, d, m) : _reg(0x8b, d, m, wide: false);
+  void moveIf(X64Condition condition, int d, int m) =>
+      _reg(0x0f40 | condition.bits, d, m);
   void binary(Alu op, int d, int m) => _reg(op.bits << 3 | 1, m, d);
   void binaryImmediate(Alu op, int d, int value) {
     if (!isImmediate(value)) throw RangeError.value(value);
@@ -246,6 +258,7 @@ final class X64Assembler() extends Assembler {
   }
 
   void neg(int d) => _reg(0xf7, 3, d);
+  void divideUnsigned(int m) => _reg(0xf7, 6, m);
   void idiv(int m) => _reg(0xf7, 7, m);
   void cqo() => _opcode(0x99, 0, 0);
   void imul(int d, int m) => _reg(0x0faf, d, m);
@@ -337,6 +350,11 @@ final class X64Assembler() extends Assembler {
   @override
   void call(String symbol) {
     _byte(0xe8);
+    _symbol(.call32, symbol);
+  }
+
+  void tailCall(String symbol) {
+    _byte(0xe9);
     _symbol(.call32, symbol);
   }
 

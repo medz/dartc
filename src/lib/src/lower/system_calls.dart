@@ -1,5 +1,5 @@
 import 'package:dartc_compiler/lir.dart';
-import 'package:dartc_driver/dartc_driver.dart' show macosRecursiveMutex;
+import 'package:dartc_driver/dartc_driver.dart' show recursiveMutexFor;
 import 'package:dartc_compiler/native.dart';
 
 import 'system.dart';
@@ -11,10 +11,10 @@ const systemBufferSymbol = '.system', systemBufferBytes = 96;
 const _formatSymbol = '.format', _format = '%.*g\x00';
 
 /// What systems do in different ways.
-sealed class SystemCalls() {
-  factory of(OperatingSystem system) => switch (system) {
-    .macos => MacosCalls(),
-    .linux => LinuxCalls(),
+sealed class SystemCalls(final Target target) {
+  factory of(Target target) => switch (target.system) {
+    .macos => MacosCalls(target),
+    .linux => LinuxCalls(target),
   };
 
   bool _usesBuffer = false, _usesFormat = false;
@@ -61,7 +61,7 @@ sealed class SystemCalls() {
   int get conditionSignature;
 
   /// A statically initialized recursive pthread mutex.
-  List<int> get recursiveMutex;
+  List<int> get recursiveMutex => recursiveMutexFor(target);
 
   /// Waits for [condition] for some [microseconds] at most. There is memory for
   /// two words at [time].
@@ -93,7 +93,7 @@ sealed class SystemCalls() {
   }
 }
 
-final class MacosCalls() extends SystemCalls {
+final class MacosCalls(super.target) extends SystemCalls {
   @override
   LirValue realTime(LirBlock block) => _time(block, 0);
 
@@ -135,9 +135,6 @@ final class MacosCalls() extends SystemCalls {
   int get mutexSignature => 0x32aaaba7;
 
   @override
-  List<int> get recursiveMutex => macosRecursiveMutex();
-
-  @override
   int get conditionSignature => 0x3cb0b1bb;
 
   @override
@@ -159,7 +156,7 @@ final class MacosCalls() extends SystemCalls {
   }
 }
 
-final class LinuxCalls() extends SystemCalls {
+final class LinuxCalls(super.target) extends SystemCalls {
   static const _realClock = 0, _steadyClock = 1;
 
   @override
@@ -240,10 +237,6 @@ final class LinuxCalls() extends SystemCalls {
 
   @override
   int get mutexSignature => 0;
-
-  // glibc keeps the mutex kind at byte 16 on both supported architectures.
-  @override
-  List<int> get recursiveMutex => List.filled(48, 0)..[16] = 1;
 
   @override
   int get conditionSignature => 0;
