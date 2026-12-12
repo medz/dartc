@@ -143,9 +143,24 @@ Future<void> buildAndRun(
 /// Runs [executable], which passes by exiting normally with [output], when
 /// given.
 Future<void> expectRuns(String executable, {String? output}) async {
-  final run = await Process.run(executable, const []);
-  expect(run.exitCode, 0, reason: '${run.stdout}${run.stderr}');
-  if (output != null) expect(run.stdout, output);
+  final process = await Process.start(executable, const []);
+  // A test timeout must not leave a running program for the next entry.
+  var stopped = false;
+  addTearDown(() async {
+    if (process.kill(ProcessSignal.sigkill)) {
+      stopped = true;
+      await process.exitCode;
+    }
+  });
+  await process.stdin.close();
+  final (code, out, err) = await (
+    process.exitCode,
+    process.stdout.transform(systemEncoding.decoder).join(),
+    process.stderr.transform(systemEncoding.decoder).join(),
+  ).wait;
+  if (stopped) return;
+  expect(code, 0, reason: '$out$err');
+  if (output != null) expect(out, output);
 }
 
 /// What [build] gives, or null after skipping the test with the reason

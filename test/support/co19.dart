@@ -64,9 +64,9 @@ void co19(List<Mode> modes) {
   }
 }
 
-/// These entries start Platform.resolvedExecutable unconditionally with a
-/// missing script or --version. Keep compiling them and reporting ownership.
-/// Entries that handle child arguments or run a system command still run.
+/// These entries need a launcher to load a missing script, handle --version,
+/// or remove the script URI before passing the arguments to main. Otherwise
+/// the child follows the parent's branch and starts the same program again.
 const _needsDartLauncher = {
   'LibTest/io/Process/run_A01_t03.dart',
   'LibTest/io/Process/exitCode_A01_t01.dart',
@@ -81,6 +81,9 @@ const _needsDartLauncher = {
   'LibTest/io/ProcessResult/stderr_A01_t02.dart',
   'LibTest/io/ProcessResult/stdout_A01_t01.dart',
   'LibTest/io/ProcessResult/stdout_A01_t02.dart',
+  'LibTest/io/Stdout/Stdout_A01_t01.dart',
+  'LibTest/io/Stdout/nonBlocking_A01_t01.dart',
+  'LibTest/io/stderr/stderr_A01_t01.dart',
 };
 
 /// The libraries a test may import. The others are for the web or mirrors.
