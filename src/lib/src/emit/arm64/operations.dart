@@ -2,8 +2,8 @@ import 'dart:typed_data';
 
 import 'package:dartc_compiler/lir.dart';
 
+import '../code.dart';
 import '../machine.dart';
-import 'assembler.dart';
 import 'registers.dart';
 
 /// Emits operations whose operands and result are in registers.
@@ -11,7 +11,7 @@ abstract class Arm64Operations(@override final Arm64Assembler assembler)
     extends Machine {
   @override
   bool takesDisplacement(Width width, int offset) =>
-      Arm64Assembler.reaches(width, offset);
+      Arm64Assembler.reaches(width.access, offset);
 
   /// Computes [instruction] into [d]; [d] may equal any operand.
   @override
@@ -32,13 +32,13 @@ abstract class Arm64Operations(@override final Arm64Assembler assembler)
           ..constant(leftScratch, bits.getInt64(0))
           ..bitsToFloat(d, leftScratch);
       case SymbolAddress(:final symbol) || StaticObject(:final symbol):
-        assembler.address(d, symbol);
+        address(d, symbol);
       case IntBinary(:final op) when immediate != null:
         _immediate(op, d, operands.single, immediate);
       case IntBinary(:final op):
         _integer(op, d, operands[0], operands[1]);
       case final Packed vector:
-        assembler.packed(vector, operands, leftFloatScratch, rightFloatScratch);
+        _packed(vector, operands);
       case FloatBinary(:final op):
         _float(op, d, operands[0], operands[1]);
       case TrailingZeros():
@@ -70,6 +70,86 @@ abstract class Arm64Operations(@override final Arm64Assembler assembler)
     }
   }
 
+  void address(int d, String symbol) {
+    if (isolated[symbol] case final at?) {
+      if (!Arm64Assembler.isAddable(at)) {
+        throw StateError('The data of isolates is too large.');
+      }
+      assembler.addSigned(d, registers.isolate, at);
+    } else {
+      assembler.address(d, symbol);
+    }
+  }
+
+  void _packed(Packed vector, List<int> operands) {
+    final [result, left, right] = operands;
+    const a = leftFloatScratch, b = rightFloatScratch;
+    void access(int t, int base, {bool load = true}) {
+      var offset = vector.offset;
+      if (!Arm64Assembler.vectorReaches(offset)) {
+        assembler
+          ..constant(farScratch, offset)
+          ..add(farScratch, base, farScratch);
+        base = farScratch;
+        offset = 0;
+      }
+      assembler.vector(t, base, offset, load: load);
+    }
+
+    access(a, left);
+    final op = vector.op;
+    if (!op.unary) access(b, right);
+    if (op.shift) {
+      assembler.neon(.dup4s, b, b);
+      if (op != .shlI32) assembler.neon(.neg4s, b, b);
+    }
+    final Neon instruction = switch (op) {
+      .addF32 => .fadd4s,
+      .subF32 => .fsub4s,
+      .mulF32 => .fmul4s,
+      .divF32 => .fdiv4s,
+      .addF64 => .fadd2d,
+      .subF64 => .fsub2d,
+      .mulF64 => .fmul2d,
+      .divF64 => .fdiv2d,
+      .sqrtF32 => .fsqrt4s,
+      .sqrtF64 => .fsqrt2d,
+      .addI32 => .add4s,
+      .subI32 => .sub4s,
+      .andI32 => .and,
+      .orI32 => .orr,
+      .xorI32 => .eor,
+      .eqF32 || .neF32 => .fcmeq4s,
+      .ltF32 || .minF32 || .maxF32 => .fcmgt4s,
+      .leF32 => .fcmge4s,
+      .minF64 || .maxF64 => .fcmgt2d,
+      .eqI32 => .cmeq4s,
+      .gtI32 => .cmgt4s,
+      .shlI32 || .sarI32 => .sshl4s,
+      .shrI32 => .ushl4s,
+    };
+    if (op.unary) {
+      assembler.neon(instruction, a, a);
+    } else if (op == .ltF32 || op == .leF32 || op == .minF32 || op == .minF64) {
+      assembler.neon(instruction, a, b, a);
+    } else {
+      assembler.neon(instruction, a, a, b);
+    }
+    if (op.minMax) {
+      // Select the right operand for equal or unordered lanes.
+      assembler
+        ..neon(.bic, b, b, a)
+        ..pushQ(b);
+      access(b, left);
+      assembler
+        ..neon(.and, a, a, b)
+        ..popQ(b)
+        ..neon(.orr, a, a, b);
+    }
+    if (op == .neF32) assembler.neon(.mvn, a, a);
+    access(a, result, load: false);
+  }
+
   /// Compares [operands], of which the right one can be [immediate], and gives
   /// the condition for what [comparison] asks.
   Condition compare(Compare comparison, List<int> operands, int? immediate) {
@@ -93,11 +173,11 @@ abstract class Arm64Operations(@override final Arm64Assembler assembler)
       case .mul:
         assembler.lslImmediate(d, l, value.bitLength - 1);
       case .and:
-        assembler.andMask(d, l, Arm64Assembler.maskOf(value)!);
+        assembler.andImmediate(d, l, value);
       case .or:
-        assembler.orrMask(d, l, Arm64Assembler.maskOf(value)!);
+        assembler.orrImmediate(d, l, value);
       case .xor:
-        assembler.eorMask(d, l, Arm64Assembler.maskOf(value)!);
+        assembler.eorImmediate(d, l, value);
       case .shl:
         assembler.lslImmediate(d, l, value);
       case .sar:
@@ -119,7 +199,7 @@ abstract class Arm64Operations(@override final Arm64Assembler assembler)
     final index = load.index == null ? null : operands[1];
     if (index != null && displacement == 0) {
       assembler.loadWidthAt(
-        load.width,
+        load.width.access,
         d,
         operands[0],
         index,
@@ -134,7 +214,7 @@ abstract class Arm64Operations(@override final Arm64Assembler assembler)
       displacement,
       isScaled: isScaled,
     );
-    assembler.loadWidth(load.width, d, base, offset);
+    assembler.loadWidth(load.width.access, d, base, offset);
   }
 
   /// Stores register [value] at [base] plus the register [index], if any.
@@ -156,7 +236,7 @@ abstract class Arm64Operations(@override final Arm64Assembler assembler)
       isScaled: isScaled,
     );
     assembler.storeWidth(
-      store.width,
+      store.width.access,
       value,
       at,
       offset,
@@ -180,7 +260,7 @@ abstract class Arm64Operations(@override final Arm64Assembler assembler)
           : assembler.add(farScratch, base, index);
       base = farScratch;
     }
-    if (Arm64Assembler.reaches(width, offset)) return (base, offset);
+    if (Arm64Assembler.reaches(width.access, offset)) return (base, offset);
     assembler
       ..constant(rightScratch, offset)
       ..add(farScratch, base, rightScratch);

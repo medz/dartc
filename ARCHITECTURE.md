@@ -325,6 +325,14 @@ by default. [Scalar XOR and overlapping views](https://github.com/medz/dartc/iss
 
 ### Native ISA contract
 
+The [assembler interface](pub/dartc_isa/lib/dartc_isa.dart) takes physical
+registers and byte positions. Each ISA encodes its own operands, resolves local
+labels and returns a `TextSection` with final symbol and relocation offsets.
+[AArch64](pub/dartc_aarch64/lib/assembler.dart) shares instruction encodings
+with the SSA emitter. [x86-64](pub/dartc_x86_64/lib/dartc_x86_64.dart) widens
+short jumps that cannot reach their target. When this changes the layout it
+also returns the offset map for stack maps, handlers and source positions.
+
 `dartc_aarch64` and `dartc_x86_64` implement `dartc_isa`. Each owns its opcodes,
 addressing modes and encodings, and selects instructions allowed by the requested
 CPU features. `dartc_codegen` uses the selected instruction's constraints and
@@ -527,9 +535,12 @@ from the bottom up, where a module can be handed over whole:
 1. [Object writing, archives and linking](https://github.com/medz/dartc/issues/362)
    now run in `dartc_object`, `dartc_linker`, `dartc_macos` and `dartc_linux`
    for all three targets. Both emitters supply a `NativeObject`. SSA assembles
-   its text from fragments. The existing emitter supplies assembled bytes,
-   symbol offsets and relocations directly to `TextSection`.
-2. Instruction encoding in `src/lib/src/emit/` moves to the ISA packages.
+   its text from fragments. The existing emitter supplies a `TextSection`
+   from the selected assembler.
+2. [Instruction encoding](https://github.com/medz/dartc/issues/363) runs in
+   `dartc_aarch64` and `dartc_x86_64` through `dartc_isa`. The selectors in
+   `src/lib/src/emit/` still choose the instructions, registers and calling
+   conventions for the existing compiler.
 3. The object layout, allocation, stack maps and collector
    (`src/lib/src/heap/`) move to `dartc_runtime`. After this, a value of any
    type can cross between code built by the two compilers.

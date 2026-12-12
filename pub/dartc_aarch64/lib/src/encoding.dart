@@ -2,6 +2,17 @@
 /// registers. [Arm A64 instruction set](https://developer.arm.com/documentation/ddi0602/latest)
 library;
 
+import 'dart:typed_data';
+
+/// Both emitters write instruction words in little-endian order.
+Uint8List instructionBytes(List<int> words) {
+  final code = ByteData(words.length * 4);
+  for (final (i, word) in words.indexed) {
+    code.setUint32(i * 4, word, .little);
+  }
+  return code.buffer.asUint8List();
+}
+
 /// Register 31 is the stack pointer or zero, depending on the instruction.
 const sp = 31, zero = 31, frame = 29, link = 30;
 
@@ -15,24 +26,19 @@ int signedToDouble(int d, int n) => 0x9e620000 | n << 5 | (d - d0);
 enum Condition(final int bits) {
   eq(0),
   ne(1),
+  hs(2),
+  lo(3),
   mi(4),
   pl(5),
+  hi(8),
+  ls(9),
   ge(10),
   lt(11),
   gt(12),
   le(13);
 
   /// The condition that holds where this one does not.
-  Condition get inverse => switch (this) {
-    eq => ne,
-    ne => eq,
-    mi => pl,
-    pl => mi,
-    ge => lt,
-    lt => ge,
-    gt => le,
-    le => gt,
-  };
+  Condition get inverse => values[index ^ 1];
 }
 
 int addRegisters(int d, int n, int m) => 0x8b000000 | m << 16 | n << 5 | d;
@@ -45,24 +51,11 @@ int subtractProduct(int d, int n, int m, int a) =>
 int callRegister(int n) => 0xd63f0000 | n << 5;
 int pageAddress(int d) => 0x90000000 | d;
 
-int loadSized(int d, int n, int bytes, int scaled) =>
-    (switch (bytes) {
-      1 => 0x39400000,
-      4 => 0xb9400000,
-      _ => 0xf9400000,
-    }) |
-    scaled << 10 |
-    n << 5 |
-    d;
+int loadSized(int d, int n, int bytes, int scaled, {bool signed = false}) =>
+    storeSized(d, n, bytes, scaled) | (signed ? 2 : 1) << 22;
+
 int storeSized(int t, int n, int bytes, int scaled) =>
-    (switch (bytes) {
-      1 => 0x39000000,
-      4 => 0xb9000000,
-      _ => 0xf9000000,
-    }) |
-    scaled << 10 |
-    n << 5 |
-    t;
+    0x39000000 | (bytes.bitLength - 1) << 30 | scaled << 10 | n << 5 | t;
 
 /// Sets the S bit of a register or immediate ADD, recording NZCV.
 int settingAddFlags(int add) => add | 1 << 29;

@@ -6,6 +6,8 @@ on:
     paths:
       - formal/**
       - pub/dartc_aarch64/**
+      - pub/dartc_isa/lib/**
+      - pub/dartc_x86_64/lib/**
       - pub/dartc_linker/lib/**
       - pub/dartc_object/lib/**
       - pub/dartc_runtime/lib/io_queue.dart
@@ -17,6 +19,8 @@ on:
     paths:
       - formal/**
       - pub/dartc_aarch64/**
+      - pub/dartc_isa/lib/**
+      - pub/dartc_x86_64/lib/**
       - pub/dartc_linker/lib/**
       - pub/dartc_object/lib/**
       - pub/dartc_runtime/lib/io_queue.dart

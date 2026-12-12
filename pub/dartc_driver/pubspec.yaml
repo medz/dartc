@@ -21,6 +21,8 @@ dependencies:
     path: ../dartc_hooks
   dartc_ir:
     path: ../dartc_ir
+  dartc_isa:
+    path: ../dartc_isa
   dartc_linux:
     path: ../dartc_linux
   dartc_lowering:
@@ -33,3 +35,5 @@ dependencies:
     path: ../dartc_optimize
   dartc_runtime:
     path: ../dartc_runtime
+  dartc_x86_64:
+    path: ../dartc_x86_64

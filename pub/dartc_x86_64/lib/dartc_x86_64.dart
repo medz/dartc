@@ -1,0 +1,356 @@
+import 'dart:typed_data';
+
+import 'package:dartc_isa/dartc_isa.dart';
+import 'package:dartc_object/dartc_object.dart';
+
+part 'src/branches.dart';
+
+enum X64Condition(final int bits) {
+  below(2),
+  aboveOrEqual(3),
+  equal(4),
+  notEqual(5),
+  belowOrEqual(6),
+  above(7),
+  parity(10),
+  noParity(11),
+  less(12),
+  greaterOrEqual(13),
+  lessOrEqual(14),
+  greater(15),
+}
+
+/// The same three bits select the register and immediate forms.
+enum Alu(final int bits) {
+  add(0),
+  or(1),
+  and(4),
+  sub(5),
+  xor(6),
+  cmp(7),
+}
+
+enum Shift(final int bits) {
+  shl(4),
+  shr(5),
+  sar(7),
+}
+
+/// Register instructions on XMM registers. The high byte of a three-byte
+/// opcode is the mandatory prefix, which precedes REX.
+enum Sse(final int opcode, [final int? predicate]) {
+  sqrtsd(0xf20f51),
+  addsd(0xf20f58),
+  mulsd(0xf20f59),
+  subsd(0xf20f5c),
+  divsd(0xf20f5e),
+  movapd(0x660f28),
+  xorpd(0x660f57),
+  ucomisd(0x660f2e),
+  cvtss2sd(0xf30f5a),
+  cvtsd2ss(0xf20f5a),
+  addps(0x0f58),
+  subps(0x0f5c),
+  mulps(0x0f59),
+  divps(0x0f5e),
+  sqrtps(0x0f51),
+  addpd(0x660f58),
+  subpd(0x660f5c),
+  mulpd(0x660f59),
+  divpd(0x660f5e),
+  sqrtpd(0x660f51),
+  paddd(0x660ffe),
+  psubd(0x660ffa),
+  pand(0x660fdb),
+  por(0x660feb),
+  pxor(0x660fef),
+  cmpeqps(0x0fc2, 0),
+  cmpltps(0x0fc2, 1),
+  cmpleps(0x0fc2, 2),
+  cmpneqps(0x0fc2, 4),
+  pcmpeqd(0x660f76),
+  pcmpgtd(0x660f66),
+  pslld(0x660ff2),
+  psrad(0x660fe2),
+  psrld(0x660fd2),
+  minps(0x0f5d),
+  maxps(0x0f5f),
+  minpd(0x660f5d),
+  maxpd(0x660f5f),
+}
+
+/// A base plus a scaled index and signed byte displacement, or a symbol
+/// relative to the end of the instruction.
+final class const Memory._(
+  final int base,
+  final int offset,
+  final int? index,
+  final int shift,
+  final bool _disp32,
+  final String? _symbol,
+) {
+  const new(int base, {int offset = 0, int? index, int shift = 0})
+    : this._(base, offset, index, shift, false, null);
+
+  /// A fixed disp32 field, including for small symbol offsets.
+  const new displaced(int base, int offset)
+    : this._(base, offset, null, 0, true, null);
+
+  const new relative(String symbol) : this._(0, 0, null, 0, true, symbol);
+}
+
+/// x86-64 instructions with register numbers 0 to 15 in each bank.
+/// Local branch widths are chosen when all labels are bound.
+final class X64Assembler() extends Assembler {
+  static const rax = 0, rcx = 1, rdx = 2, rbx = 3, rsp = 4, rbp = 5;
+  static const rsi = 6, rdi = 7, r8 = 8, r9 = 9, r10 = 10, r11 = 11;
+
+  final _bytes = <int>[];
+  final _refs = <Relocation>[];
+  final _branches = <_Branch>[];
+
+  @override
+  int get offset => _bytes.length;
+
+  @override
+  Assembly finish([Map<String, int> symbols = const {}]) {
+    final layout = _Layout(_branches);
+    final code = layout.encode(_bytes, _branches);
+    if (layout.growth == 0) return Assembly(TextSection(code, symbols, _refs));
+    final at = layout.offset;
+    return Assembly(
+      TextSection(
+        code,
+        {for (final entry in symbols.entries) entry.key: at(entry.value)},
+        [
+          for (final r in _refs)
+            Relocation(at(r.offset), r.kind, r.symbol, r.addend),
+        ],
+      ),
+      finalOffset: at,
+    );
+  }
+
+  void _byte(int value) => _bytes.add(value & 255);
+
+  void _int32(int value) {
+    _byte(value);
+    _byte(value >> 8);
+    _byte(value >> 16);
+    _byte(value >> 24);
+  }
+
+  void _symbol(RelocationKind kind, String symbol) {
+    _refs.add(Relocation(offset, kind, symbol));
+    _int32(0);
+  }
+
+  /// REX also selects SPL through DIL in place of the high byte registers.
+  void _opcode(
+    int opcode,
+    int reg,
+    int rm, {
+    int index = 0,
+    bool wide = true,
+    bool byte = false,
+  }) {
+    if (opcode > 0xffff) _byte(opcode >> 16);
+    final rex =
+        (wide ? 8 : 0) | ((reg >> 3) << 2) | ((index >> 3) << 1) | (rm >> 3);
+    if (rex != 0 || byte) _byte(0x40 | rex);
+    if (opcode & 0xff00 != 0) _byte(opcode >> 8);
+    _byte(opcode);
+  }
+
+  void _reg(
+    int opcode,
+    int reg,
+    int rm, {
+    bool wide = true,
+    bool byte = false,
+  }) {
+    _opcode(opcode, reg, rm, wide: wide, byte: byte);
+    _byte(0xc0 | (reg & 7) << 3 | rm & 7);
+  }
+
+  /// Every memory instruction ends in a ModR/M byte, optional SIB and
+  /// displacement. RBP and R13 require an explicit displacement of zero.
+  void _memory(
+    int opcode,
+    int reg,
+    Memory address, {
+    bool wide = true,
+    bool byte = false,
+  }) {
+    final Memory(:base, :index, :shift, :offset) = address;
+    _opcode(
+      opcode,
+      reg,
+      base,
+      index: index ?? 0,
+      wide: wide,
+      byte: byte && reg >= 4,
+    );
+    final field = (reg & 7) << 3;
+    if (address._symbol case final symbol?) {
+      _byte(field | 5);
+      _symbol(.relative32, symbol);
+      return;
+    }
+    if (!isImmediate(offset)) throw RangeError.value(offset, 'offset');
+    final mode = address._disp32 || offset.bitLength >= 8
+        ? 2
+        : offset != 0 || base & 7 == rbp
+        ? 1
+        : 0;
+    final sib = index != null || base & 7 == rsp;
+    _byte(mode << 6 | field | (sib ? 4 : base & 7));
+    if (sib) {
+      if (index == rsp) throw ArgumentError.value(index, 'index');
+      if (shift < 0 || shift > 3) throw RangeError.value(shift, 'shift');
+      _byte(shift << 6 | ((index ?? rsp) & 7) << 3 | base & 7);
+    }
+    if (mode == 1) _byte(offset);
+    if (mode == 2) _int32(offset);
+  }
+
+  static bool isImmediate(int value) => value.bitLength < 32;
+
+  @override
+  void constant(int d, int value) {
+    final zeroExtend = value >= 0 && value < 1 << 32;
+    if (!zeroExtend && isImmediate(value)) {
+      _reg(0xc7, 0, d);
+      _int32(value);
+      return;
+    }
+    _opcode(0xb8 | d & 7, 0, d, wide: !zeroExtend);
+    _int32(value);
+    if (!zeroExtend) _int32(value >> 32);
+  }
+
+  @override
+  void mov(int d, int m) => _reg(0x89, m, d);
+  void binary(Alu op, int d, int m) => _reg(op.bits << 3 | 1, m, d);
+  void binaryImmediate(Alu op, int d, int value) {
+    if (!isImmediate(value)) throw RangeError.value(value);
+    final short = value.bitLength < 8;
+    _reg(short ? 0x83 : 0x81, op.bits, d);
+    short ? _byte(value) : _int32(value);
+  }
+
+  void shiftByCl(Shift op, int d) => _reg(0xd3, op.bits, d);
+  void shiftImmediate(Shift op, int d, int count) {
+    _reg(0xc1, op.bits, d);
+    _byte(count);
+  }
+
+  void neg(int d) => _reg(0xf7, 3, d);
+  void idiv(int m) => _reg(0xf7, 7, m);
+  void cqo() => _opcode(0x99, 0, 0);
+  void imul(int d, int m) => _reg(0x0faf, d, m);
+  void imulImmediate(int d, int m, int value) {
+    if (!isImmediate(value)) throw RangeError.value(value);
+    _reg(0x69, d, m);
+    _int32(value);
+  }
+
+  void tzcnt(int d, int m) => _reg(0xf30fbc, d, m);
+  void test(int n, int m) => _reg(0x85, m, n);
+  void testByteImmediate(int n, int mask) {
+    _reg(0xf6, 0, n, wide: false, byte: n >= 4);
+    _byte(mask);
+  }
+
+  void setByte(int d, X64Condition condition) =>
+      _reg(0x0f90 | condition.bits, 0, d, wide: false, byte: d >= 4);
+  void extendByte(int d, int m) =>
+      _reg(0x0fb6, d, m, wide: false, byte: m >= 4);
+
+  void lea(int d, Memory at) => _memory(0x8d, d, at);
+  void compare(int n, Memory at) => _memory(0x3b, n, at);
+
+  void load(int d, Memory at, {bool float = false}) =>
+      _memory(float ? 0xf20f10 : 0x8b, d, at, wide: !float);
+  void store(int s, Memory at, {bool float = false}) =>
+      _memory(float ? 0xf20f11 : 0x89, s, at, wide: !float);
+
+  void loadWidth(Access width, int d, Memory at) {
+    switch (width) {
+      case .i8:
+        _memory(0x0fbe, d, at);
+      case .i16:
+        _memory(0x0fbf, d, at);
+      case .i32:
+        _memory(0x63, d, at);
+      case .u8:
+        _memory(0x0fb6, d, at, wide: false);
+      case .u16:
+        _memory(0x0fb7, d, at, wide: false);
+      case .u32:
+        _memory(0x8b, d, at, wide: false);
+      case .i64 || .f64:
+        load(d, at, float: width == .f64);
+      case .f32:
+        _memory(0xf30f10, d, at, wide: false);
+        sse(.cvtss2sd, d, d);
+    }
+  }
+
+  void storeWidth(Access width, int s, Memory at, {required int scratch}) {
+    switch (width) {
+      case .i8 || .u8:
+        _memory(0x88, s, at, wide: false, byte: true);
+      case .i16 || .u16:
+        _memory(0x660089, s, at, wide: false);
+      case .i32 || .u32:
+        _memory(0x89, s, at, wide: false);
+      case .i64 || .f64:
+        store(s, at, float: width == .f64);
+      case .f32:
+        sse(.cvtsd2ss, scratch, s);
+        _memory(0xf30f11, scratch, at, wide: false);
+    }
+  }
+
+  void loadVector(int d, Memory at) => _memory(0x0f10, d, at, wide: false);
+  void storeVector(int s, Memory at) => _memory(0x0f11, s, at, wide: false);
+  void sse(Sse op, int d, int m) {
+    _reg(op.opcode, d, m, wide: false);
+    if (op.predicate case final predicate?) _byte(predicate);
+  }
+
+  void intToFloat(int d, int m) => _reg(0xf20f2a, d, m);
+  void floatToInt(int d, int m) => _reg(0xf20f2c, d, m);
+  void bitsToFloat(int d, int m) => _reg(0x660f6e, d, m);
+  void floatToBits(int d, int m) => _reg(0x660f7e, m, d);
+
+  void push(int n) => _opcode(0x50 | n & 7, 0, n, wide: false);
+  void pop(int n) => _opcode(0x58 | n & 7, 0, n, wide: false);
+  void leave() => _byte(0xc9);
+  @override
+  void ret() => _byte(0xc3);
+  @override
+  void breakpoint() => _byte(0xcc);
+  void nop() => _byte(0x90);
+
+  @override
+  void call(String symbol) {
+    _byte(0xe8);
+    _symbol(.call32, symbol);
+  }
+
+  void callRegister(int n) => _reg(0xff, 2, n, wide: false);
+  void jumpRegister(int n) => _reg(0xff, 4, n, wide: false);
+  void callLabel(CodeLabel label) => _branch(0xe8, label);
+  @override
+  void jump(CodeLabel label) => _branch(0xeb, label);
+  void jumpIf(X64Condition condition, CodeLabel label, {bool holds = true}) =>
+      _branch(0x70 | condition.bits ^ (holds ? 0 : 1), label);
+
+  void _branch(int opcode, CodeLabel label) {
+    _branches.add(_Branch(offset, opcode, label));
+    _byte(opcode);
+    opcode == 0xe8 ? _int32(0) : _byte(0);
+  }
+}

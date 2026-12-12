@@ -1,0 +1,56 @@
+import 'package:dartc_isa/dartc_isa.dart';
+import 'package:dartc_x86_64/dartc_x86_64.dart';
+import 'package:test/test.dart';
+
+void main() {
+  test('mandatory prefixes precede REX and extended register fields', () {
+    final a = X64Assembler()
+      ..storeWidth(.u8, 6, const Memory(0), scratch: 0)
+      ..storeWidth(.u16, 8, const Memory(13), scratch: 0)
+      ..loadWidth(.f32, 10, const Memory(12, index: 9, shift: 2, offset: -129))
+      ..sse(.cmpleps, 14, 15);
+    expect(a.finish().text.bytes, [
+      0x40, 0x88, 0x30, // MOV [rax], sil
+      0x66, 0x45, 0x89, 0x45, 0, // MOV [r13], r8w
+      0xf3, 0x47, 0x0f, 0x10, 0x94, 0x8c, 0x7f, 0xff, 0xff, 0xff,
+      0xf3, 0x45, 0x0f, 0x5a, 0xd2,
+      0x45, 0x0f, 0xc2, 0xf7, 2,
+    ]);
+  });
+
+  test('MOV distinguishes zero extension, sign extension and imm64', () {
+    final a = X64Assembler()
+      ..constant(8, 0xffffffff)
+      ..constant(9, -0x80000000)
+      ..constant(10, 0x100000000);
+    expect(a.finish().text.bytes, [
+      0x41, 0xb8, 0xff, 0xff, 0xff, 0xff, //
+      0x49, 0xc7, 0xc1, 0, 0, 0, 0x80, //
+      0x49, 0xba, 0, 0, 0, 0, 1, 0, 0, 0,
+    ]);
+  });
+
+  test('a widening forward jump pushes a backward jump out of reach', () {
+    final a = X64Assembler(), start = CodeLabel(), end = CodeLabel();
+    a
+      ..bind(start)
+      ..jump(end);
+    while (a.offset < 126) {
+      a.nop();
+    }
+    a
+      ..jumpIf(.equal, start)
+      ..lea(11, const Memory.relative('data'))
+      ..bind(end);
+    final code = a.finish({'end': end.offset});
+    final bytes = code.text.bytes;
+    expect(bytes.take(5), [0xe9, 137, 0, 0, 0]);
+    expect(bytes.skip(129), [
+      0x0f, 0x84, 0x79, 0xff, 0xff, 0xff, //
+      0x4c, 0x8d, 0x1d, 0, 0, 0, 0,
+    ]);
+    expect(code.text.relocations.single.offset, 138);
+    expect(code.text.symbols['end'], bytes.length);
+    expect(code.finalOffset!(126), 129);
+  });
+}

@@ -4,7 +4,6 @@ import 'package:dartc_compiler/lir.dart';
 import 'package:dartc_compiler/native.dart';
 
 import 'allocate.dart' show RegisterBank;
-import 'arm64/assembler.dart';
 import 'arm64/machine.dart';
 import 'code.dart';
 import 'function.dart';
@@ -13,7 +12,6 @@ import 'places.dart';
 import 'roots.dart';
 import 'stack_maps.dart';
 import 'support.dart';
-import 'x64/assembler.dart';
 import 'x64/machine.dart';
 
 /// What Linux starts in programs.
@@ -40,7 +38,7 @@ NativeObject emitCode(
     .x64 => X64Machine(X64Assembler(), Set.of(externals)),
   };
   final isolate = _isolateData(module);
-  machine.assembler.isolated = isolate.offsets;
+  machine.isolated = isolate.offsets;
   final functions = <String, int>{textSymbol: 0};
   final maps = <StackMap>[], targets = <ThrowTarget>[];
   final places = <(int, LirPlace)>[];
@@ -63,9 +61,9 @@ NativeObject emitCode(
     targets.addAll(emitter.throwTargets);
   }
   _nativeEntries(module, target, entry, functions, machine, externals);
-  final text = machine.assembler.finish();
-  if (machine.assembler case X64Assembler assembler) {
-    _relocate(assembler.finalOffset, functions, maps, targets, places);
+  final code = machine.assembler.finish(functions);
+  if (code.finalOffset case final offset?) {
+    _relocate(offset, maps, targets, places);
   }
   final data = {
     ..._constants(module),
@@ -85,7 +83,7 @@ NativeObject emitCode(
   };
   final objects = _objects(module, isolate.object, target.system);
   return NativeObject(
-    TextSection(text, functions, machine.assembler.relocations),
+    code.text,
     externals: externals,
     constants: data,
     tables: tables,
@@ -113,12 +111,10 @@ void _emitArm64DispatchStubs(
 /// Updates code addresses after the assembler has chosen branch widths.
 void _relocate(
   int Function(int) offset,
-  Map<String, int> functions,
   List<StackMap> maps,
   List<ThrowTarget> targets,
   List<(int, LirPlace)> places,
 ) {
-  functions.updateAll((_, pc) => offset(pc));
   for (var i = 0; i < maps.length; i++) {
     maps[i] = maps[i].at(offset(maps[i].returnOffset));
   }

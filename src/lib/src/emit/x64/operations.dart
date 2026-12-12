@@ -2,8 +2,8 @@ import 'dart:typed_data';
 
 import 'package:dartc_compiler/lir.dart';
 
+import '../code.dart';
 import '../machine.dart';
-import 'assembler.dart';
 import 'registers.dart';
 
 const _rax = X64Assembler.rax, _rcx = X64Assembler.rcx;
@@ -38,13 +38,13 @@ abstract class X64Operations(@override final X64Assembler assembler)
           ..constant(_rax, bits.getInt64(0))
           ..bitsToFloat(d, _rax);
       case SymbolAddress(:final symbol) || StaticObject(:final symbol):
-        assembler.address(d, symbol);
+        assembler.lea(d, addressOf(symbol));
       case IntBinary(:final op) when immediate != null:
         _immediate(op, d, operands.single, immediate);
       case IntBinary(:final op):
         _integer(op, d, operands[0], operands[1]);
       case final Packed vector:
-        assembler.packed(vector, operands, leftFloatScratch, rightFloatScratch);
+        _packed(vector, operands);
       case FloatBinary(:final op):
         _float(op, d, operands[0], operands[1]);
       case TrailingZeros():
@@ -52,7 +52,7 @@ abstract class X64Operations(@override final X64Assembler assembler)
       case FloatUnary(op: .neg):
         _negate(d, operands[0]);
       case FloatUnary(op: .sqrt):
-        assembler.floatBinary(.sqrt, d, operands[0]);
+        assembler.sse(.sqrtsd, d, operands[0]);
       case Compare(left: LirValue(type: .i64 || .ref), :final relation)
           when immediate != null:
         assembler
@@ -77,7 +77,7 @@ abstract class X64Operations(@override final X64Assembler assembler)
           index: index == null ? null : operands[1],
           shift: isScaled ? width.shift : 0,
         );
-        assembler.loadWidth(width, d, at);
+        assembler.loadWidth(width.access, d, at);
       case FrameAddress():
         assembler.mov(d, X64Assembler.rbp);
       case ConstNull():
@@ -85,6 +85,52 @@ abstract class X64Operations(@override final X64Assembler assembler)
       case Store() || LirCall() || Resume():
         throw StateError('Unchecked instruction: $instruction');
     }
+  }
+
+  Memory addressOf(String symbol) => switch (isolated[symbol]) {
+    final offset? => Memory.displaced(registers.isolate, offset),
+    null => Memory.relative(symbol),
+  };
+
+  void _packed(Packed vector, List<int> operands) {
+    final [result, left, right] = operands;
+    const a = leftFloatScratch, b = rightFloatScratch;
+    Memory at(int base) => Memory(base, offset: vector.offset);
+    assembler.loadVector(a, at(left));
+    if (!vector.op.unary) assembler.loadVector(b, at(right));
+    final Sse op = switch (vector.op) {
+      .addF32 => .addps,
+      .subF32 => .subps,
+      .mulF32 => .mulps,
+      .divF32 => .divps,
+      .sqrtF32 => .sqrtps,
+      .minF32 => .minps,
+      .maxF32 => .maxps,
+      .addF64 => .addpd,
+      .subF64 => .subpd,
+      .mulF64 => .mulpd,
+      .divF64 => .divpd,
+      .sqrtF64 => .sqrtpd,
+      .minF64 => .minpd,
+      .maxF64 => .maxpd,
+      .eqF32 => .cmpeqps,
+      .neF32 => .cmpneqps,
+      .ltF32 => .cmpltps,
+      .leF32 => .cmpleps,
+      .addI32 => .paddd,
+      .subI32 => .psubd,
+      .andI32 => .pand,
+      .orI32 => .por,
+      .xorI32 => .pxor,
+      .eqI32 => .pcmpeqd,
+      .gtI32 => .pcmpgtd,
+      .shlI32 => .pslld,
+      .sarI32 => .psrad,
+      .shrI32 => .psrld,
+    };
+    assembler
+      ..sse(op, a, vector.op.unary ? a : b)
+      ..storeVector(a, at(result));
   }
 
   /// Stores register [value] at [base] plus the register [index], if any.
@@ -96,7 +142,7 @@ abstract class X64Operations(@override final X64Assembler assembler)
     int value, {
     bool isScaled = false,
   }) => assembler.storeWidth(
-    store.width,
+    store.width.access,
     value,
     Memory(
       base,
@@ -143,7 +189,7 @@ abstract class X64Operations(@override final X64Assembler assembler)
   void jumpIf(
     Compare comparison,
     List<int> operands,
-    covariant Label label, {
+    CodeLabel label, {
     required bool holds,
     int? immediate,
   }) {
@@ -159,7 +205,7 @@ abstract class X64Operations(@override final X64Assembler assembler)
     switch (relation) {
       case .lt || .le:
         assembler
-          ..fcmp(r, l)
+          ..sse(.ucomisd, r, l)
           ..jumpIf(
             relation == .lt ? .above : .aboveOrEqual,
             label,
@@ -167,17 +213,17 @@ abstract class X64Operations(@override final X64Assembler assembler)
           );
       case .gt || .ge:
         assembler
-          ..fcmp(l, r)
+          ..sse(.ucomisd, l, r)
           ..jumpIf(
             relation == .gt ? .above : .aboveOrEqual,
             label,
             holds: holds,
           );
       default:
-        assembler.fcmp(l, r);
+        assembler.sse(.ucomisd, l, r);
         if ((relation == .eq) == holds) {
           // Equal, and none of them is NaN.
-          final skip = Label();
+          final skip = CodeLabel();
           assembler
             ..jumpIf(.parity, skip)
             ..jumpIf(.equal, label)
@@ -226,7 +272,7 @@ abstract class X64Operations(@override final X64Assembler assembler)
     if (d != m) assembler.mov(d, m);
   }
 
-  void _commute(WordOp op, int d, int l, int r) {
+  void _commute(Alu op, int d, int l, int r) {
     if (d == r) {
       assembler.binary(op, d, l);
     } else {
@@ -235,7 +281,7 @@ abstract class X64Operations(@override final X64Assembler assembler)
     }
   }
 
-  void _through(WordOp op, int d, int l, int r) {
+  void _through(Alu op, int d, int l, int r) {
     if (d != r || d == l) {
       _copy(d, l);
       assembler.binary(op, d, r);
@@ -248,14 +294,14 @@ abstract class X64Operations(@override final X64Assembler assembler)
   }
 
   /// The count has to be in rcx, which is kept elsewhere meanwhile.
-  void _shift(UnaryOp op, int d, int l, int r) {
+  void _shift(Shift op, int d, int l, int r) {
     const kept = leftScratch;
     assembler
       ..mov(_rax, l)
       ..mov(kept, _rcx);
     _copy(_rcx, r);
     assembler
-      ..unary(op, _rax)
+      ..shiftByCl(op, _rax)
       ..mov(_rcx, kept)
       ..mov(d, _rax);
   }
@@ -266,7 +312,7 @@ abstract class X64Operations(@override final X64Assembler assembler)
   void _divide(int d, int l, int r, {required bool wantsRest}) {
     const kept = leftScratch, result = rightScratch;
     final divisor = r == _rdx ? rightScratch : r;
-    final special = Label(), done = Label();
+    final special = CodeLabel(), done = CodeLabel();
     assembler.mov(_rax, l);
     _copy(divisor, r);
     assembler
@@ -274,10 +320,10 @@ abstract class X64Operations(@override final X64Assembler assembler)
       ..binaryImmediate(.cmp, divisor, -1)
       ..jumpIf(.equal, special)
       ..cqo()
-      ..unary(.idiv, divisor)
+      ..idiv(divisor)
       ..jump(done)
       ..bind(special)
-      ..unary(.neg, _rax)
+      ..neg(_rax)
       ..constant(_rdx, 0)
       ..bind(done)
       ..mov(result, wantsRest ? _rdx : _rax)
@@ -287,30 +333,30 @@ abstract class X64Operations(@override final X64Assembler assembler)
 
   void _float(FloatOp op, int d, int l, int r) {
     final (code, commutes) = switch (op) {
-      .add => (DoubleOp.add, true),
-      .sub => (DoubleOp.sub, false),
-      .mul => (DoubleOp.mul, true),
-      .div => (DoubleOp.div, false),
+      .add => (Sse.addsd, true),
+      .sub => (Sse.subsd, false),
+      .mul => (Sse.mulsd, true),
+      .div => (Sse.divsd, false),
     };
     if (d == r && d != l) {
       if (commutes) {
-        assembler.floatBinary(code, d, l);
+        assembler.sse(code, d, l);
         return;
       }
       // It is no scratch register, as results are only in the first of those.
-      assembler.fmov(rightFloatScratch, r);
+      assembler.sse(.movapd, rightFloatScratch, r);
       r = rightFloatScratch;
     }
-    if (d != l) assembler.fmov(d, l);
-    assembler.floatBinary(code, d, r);
+    if (d != l) assembler.sse(.movapd, d, l);
+    assembler.sse(code, d, r);
   }
 
   void _negate(int d, int n) {
     assembler
       ..constant(_rax, -0x8000000000000000)
       ..bitsToFloat(rightFloatScratch, _rax);
-    if (d != n) assembler.fmov(d, n);
-    assembler.fxor(d, rightFloatScratch);
+    if (d != n) assembler.sse(.movapd, d, n);
+    assembler.sse(.xorpd, d, rightFloatScratch);
   }
 
   /// All but `ne` are false when an operand is NaN, which looks like being
@@ -319,16 +365,16 @@ abstract class X64Operations(@override final X64Assembler assembler)
     switch (relation) {
       case .lt || .le:
         assembler
-          ..fcmp(r, l)
+          ..sse(.ucomisd, r, l)
           ..setByte(_rax, relation == .lt ? .above : .aboveOrEqual);
       case .gt || .ge:
         assembler
-          ..fcmp(l, r)
+          ..sse(.ucomisd, l, r)
           ..setByte(_rax, relation == .gt ? .above : .aboveOrEqual);
       case .eq || .ne:
         final isEqual = relation == .eq;
         assembler
-          ..fcmp(l, r)
+          ..sse(.ucomisd, l, r)
           ..setByte(_rax, isEqual ? .equal : .notEqual)
           ..setByte(rightScratch, isEqual ? .noParity : .parity)
           ..binary(isEqual ? .and : .or, _rax, rightScratch);
@@ -354,7 +400,7 @@ abstract class X64Operations(@override final X64Assembler assembler)
     }
   }
 
-  static Condition _condition(Relation relation) => switch (relation) {
+  static X64Condition _condition(Relation relation) => switch (relation) {
     .eq => .equal,
     .ne => .notEqual,
     .lt => .less,

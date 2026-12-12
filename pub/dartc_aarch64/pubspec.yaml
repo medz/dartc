@@ -8,5 +8,10 @@ environment:
 dependencies:
   dartc_ir:
     path: ../dartc_ir
+  dartc_isa:
+    path: ../dartc_isa
   dartc_object:
     path: ../dartc_object
+
+dev_dependencies:
+  test: 1.33.0

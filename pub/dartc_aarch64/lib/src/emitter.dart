@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_object/dartc_object.dart';
@@ -128,13 +126,9 @@ final class FunctionEmitter(
       }
       _words[at] = encode(distance);
     }
-    final code = ByteData(_words.length * 4);
-    for (final (i, word) in _words.indexed) {
-      code.setUint32(i * 4, word, .little);
-    }
     return Fragment(
       symbol,
-      code.buffer.asUint8List(),
+      instructionBytes(_words),
       _calls,
       _addresses,
       _safepoints,
