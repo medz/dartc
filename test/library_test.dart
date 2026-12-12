@@ -1,3 +1,4 @@
+@Tags(['native'])
 library;
 
 import 'dart:io';
@@ -29,31 +30,29 @@ void main() {
       addTearDown(() => work.deleteSync(recursive: true));
       final source = File('test/library/$program.dart').absolute.path;
       final library = '${work.path}/$program.${kind == .object ? 'o' : 'a'}';
-      final built = await unlessUnsupported(
-        buildLibrary(
-          source,
-          kind,
-          await packagedSdk(target),
-          name: library,
-          options: CompileOptions(target: target),
-          ssaContract: SsaObjectContract(
-            allowsLegacy: mixed,
-            requiredBodies: {
-              for (final name in bodies)
-                (library: Uri.file(source).toString(), name: name),
-            },
-          ),
+      final (:bytes, :header) = await buildLibrary(
+        source,
+        kind,
+        await packagedSdk(target),
+        name: library,
+        options: CompileOptions(target: target),
+        ssaContract: SsaObjectContract(
+          allowsLegacy: mixed,
+          requiredBodies: {
+            for (final name in bodies)
+              (library: Uri.file(source).toString(), name: name),
+          },
         ),
       );
-      if (built == null) return;
-      final (:bytes, :header) = built;
       File(library).writeAsBytesSync(bytes);
       File('${work.path}/$program.h').writeAsStringSync(header);
       final caller = '${work.path}/caller';
       final cc = await Process.run('cc', [
         '-Wall',
         '-Werror',
-        '-I${work.path}',
+        // The generated "features.h" must not hide glibc's <features.h>.
+        '-iquote',
+        work.path,
         File('test/library/$callerSource.c').absolute.path,
         library,
         if (mixed) '-lm',

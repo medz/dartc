@@ -53,9 +53,6 @@ void main() {
     final program = '${work.path}/program';
     final arguments = [main, '--require-ssa', '--report-backend'];
     final built = await _dartc([...arguments, '-o', program]);
-    if (built.errors.contains('Not supported yet: ')) {
-      return markTestSkipped(built.errors);
-    }
     final label = target.label.replaceAll('_', '-');
     expect(built, (code: 0, output: 'backend=ssa target=$label\n', errors: ''));
     final run = await Process.run(program, const []);
@@ -65,7 +62,7 @@ void main() {
       File('$program-again').readAsBytesSync(),
       File(program).readAsBytesSync(),
     );
-  });
+  }, tags: 'native');
 
   if (Platform.isLinux) {
     test('print returns when stdout has lost its reader', () async {
@@ -78,7 +75,7 @@ void main() {
         program,
       ], workingDirectory: work.path);
       expect((run.exitCode, run.stderr), (0, ''));
-    });
+    }, tags: 'native');
   }
 
   for (final (options, backends) in [
@@ -159,7 +156,7 @@ void main() {
           '($real/lib/$name): ',
         ),
       );
-    });
+    }, tags: 'native');
 
     test('a missing library file is refused, and nothing written', () async {
       final program = '${work.path}/program';
@@ -223,6 +220,7 @@ void main() => print(add(2, 3));
     },
     // dartc compiles the hook and native_toolchain_c first.
     timeout: const Timeout.factor(10),
+    tags: 'native',
   );
 
   test('DynamicLibrary.codeAsset finds the process', () async {
@@ -242,7 +240,7 @@ void main() => print(add(2, 3));
       (0, 'true\ntrue\n'),
       reason: '${run.stderr}',
     );
-  });
+  }, tags: 'native');
 
   for (final (arguments, told) in [
     (['--asset', 'x'], 'Expected --asset <id>=<supply>: x'),
