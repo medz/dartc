@@ -51,11 +51,37 @@ void co19(List<Mode> modes) {
           final (:pub, :all) = built.functions;
           _report({'backend': built.backend.name, 'pub': pub, 'all': all});
         }
+        if (_needsDartLauncher.contains(name)) {
+          markTestSkipped(
+            'needs the Dart CLI as Platform.resolvedExecutable because '
+            'a standalone executable would start itself recursively',
+          );
+          return;
+        }
         await expectRuns(built.executable);
       }, skip: skip);
     }
   }
 }
+
+/// These entries start Platform.resolvedExecutable unconditionally with a
+/// missing script or --version. Keep compiling them and reporting ownership.
+/// Entries that handle child arguments or run a system command still run.
+const _needsDartLauncher = {
+  'LibTest/io/Process/run_A01_t03.dart',
+  'LibTest/io/Process/exitCode_A01_t01.dart',
+  'LibTest/io/Process/kill_A01_t02.dart',
+  'LibTest/io/Process/pid_A01_t01.dart',
+  'LibTest/io/ProcessResult/ProcessResult_A01_t02.dart',
+  'LibTest/io/ProcessResult/ProcessResult_A01_t03.dart',
+  'LibTest/io/ProcessResult/exitCode_A01_t01.dart',
+  'LibTest/io/ProcessResult/exitCode_A01_t02.dart',
+  'LibTest/io/ProcessResult/pid_A01_t01.dart',
+  'LibTest/io/ProcessResult/stderr_A01_t01.dart',
+  'LibTest/io/ProcessResult/stderr_A01_t02.dart',
+  'LibTest/io/ProcessResult/stdout_A01_t01.dart',
+  'LibTest/io/ProcessResult/stdout_A01_t02.dart',
+};
 
 /// The libraries a test may import. The others are for the web or mirrors.
 const _libraries = {
