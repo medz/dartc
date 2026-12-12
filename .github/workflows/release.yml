@@ -42,6 +42,11 @@ jobs:
           - {runner: ubuntu-24.04-arm, target: linux_arm64}
     runs-on: ${{ matrix.runner }}
     steps:
+      - uses: actions/checkout@v6
+        if: matrix.target == 'macos_arm64'
+        with:
+          persist-credentials: false
+          sparse-checkout: tool/smoke
       - uses: actions/download-artifact@v8
         with:
           name: release
@@ -51,3 +56,13 @@ jobs:
           echo "void main() => print('hello');" > hello.dart
           ./dartc hello.dart -o hello
           test "$(./hello)" = hello
+      # Check the default runtime for the macOS idle-socket regression.
+      - name: Check runtime progress during I/O
+        if: matrix.target == 'macos_arm64'
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          ./dartc tool/smoke/io_progress.dart -o io-progress
+          output="$(./io-progress)"
+          printf '%s\n' "$output"
+          test "$output" = 'ready events ran during I/O'

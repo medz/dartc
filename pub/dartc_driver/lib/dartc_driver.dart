@@ -42,6 +42,8 @@ export 'package:dartc_object/dartc_object.dart'
 
 export 'src/output.dart' show linkExecutable, writeNativeLibrary;
 
+export 'src/runtime_sources.dart' show readRuntimePatches;
+
 part 'src/binding_flow.dart';
 part 'src/bridge.dart';
 part 'src/bindings.dart';

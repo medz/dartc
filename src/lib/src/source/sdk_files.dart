@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:dartc_driver/dartc_driver.dart' show readRuntimePatches;
+
 /// SDK files by their paths.
 typedef SdkFiles = Map<String, String>;
 
@@ -31,5 +33,7 @@ SdkFiles readSdkFiles({
   read('std', std);
   read('native', native);
   read('heap', heap);
+  // The native patch directory is src/sdk/native in the build checkout.
+  files.addAll(readRuntimePatches(native.uri.resolve('../../../')));
   return {for (final path in files.keys.toList()..sort()) path: files[path]!};
 }

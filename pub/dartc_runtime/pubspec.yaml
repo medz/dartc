@@ -8,3 +8,6 @@ environment:
 dependencies:
   dartc_ir:
     path: ../dartc_ir
+
+dev_dependencies:
+  test: ^1.33.0

@@ -1,23 +1,7 @@
 import 'dart:_heap/objects.dart' show registerEvents;
-import 'dart:_internal' show EventSource;
+import 'dart:_internal' show EventSource, IoQueue, IoTask;
 
-/// Work with files that is asked for and ends later.
-abstract class _Task {
-  /// The file that has to be ready, or -1.
-  int get file => -1;
-
-  /// Whether it has to be ready for writing.
-  bool get isWriting => false;
-
-  /// Whether the program waits for this task before exiting.
-  bool get keepsAlive => true;
-
-  /// Does some of it. Returns whether that was all.
-  bool advance();
-
-  /// Releases resources when the isolate ends before this work completes.
-  void end() {}
-}
+typedef _Task = IoTask;
 
 /// What has been done at once.
 class _DoneTask extends _Task {
@@ -85,8 +69,8 @@ class _WriteTask extends _Task {
   }
 }
 
-/// All such work.
-class _Tasks implements EventSource {
+/// Connects the I/O queue to this isolate and its POSIX poller.
+class _Tasks extends IoQueue implements EventSource {
   static final _Tasks _instance = _register();
 
   static _Tasks _register() {
@@ -95,62 +79,22 @@ class _Tasks implements EventSource {
     return tasks;
   }
 
-  final List<_Task> _waiting = [];
-
-  void add(_Task task) => _waiting.add(task);
-
-  void remove(_Task task) => _waiting.remove(task);
-
-  /// How many keep the program going besides what waits.
-  int keepers = 0;
-
-  bool get keepsAlive => keepers > 0 || _waiting.any((task) => task.keepsAlive);
-
-  int get happened => _waiting.length;
-
-  bool runOne() {
-    if (_waiting.isEmpty) return false;
-    final first = _waiting.first.file < 0 ? 0 : _lookAt(0);
-    if (first < 0) return false;
-    final task = _waiting.removeAt(first);
-    if (task.advance()) return true;
-    _waiting.add(task);
-    return task.file >= 0;
-  }
-
-  void wait(int microseconds) {
-    // A child without a waitable descriptor is checked with waitpid.
-    const retry = 2000;
-    final canWaitLong = microseconds < 0 || microseconds > retry;
-    _lookAt(
-      canWaitLong && _waiting.any((task) => task.file < 0)
-          ? retry
-          : microseconds,
-    );
-  }
-
-  void end() {
-    for (final task in _waiting) {
-      task.end();
-    }
-    _waiting.clear();
-  }
-
-  /// The first task that can run, or -1 if no descriptor is ready.
-  int _lookAt(int microseconds) {
-    final size = _waiting.length * _pollEntryBytes;
+  @override
+  int firstReady(List<IoTask> tasks, int length, int microseconds) {
+    final size = length * _pollEntryBytes;
     final files = size <= _bufferBytes ? _buffer : _allocateBytes(size);
     try {
       var count = 0;
-      for (final task in _waiting) {
+      for (var index = 0; index < length; index++) {
+        final task = tasks[index];
         final file = task.file;
         if (file < 0) continue;
         _pollFile(files, count++, file, isWriting: task.isWriting);
       }
       final ready = _pollFiles(files, count, microseconds);
       var entry = 0;
-      for (final (index, task) in _waiting.indexed) {
-        if (task.file < 0 || ready > 0 && _pollReady(files, entry))
+      for (var index = 0; index < length; index++) {
+        if (tasks[index].file < 0 || ready > 0 && _pollReady(files, entry))
           return index;
         entry++;
       }

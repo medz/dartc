@@ -107,6 +107,7 @@ const _legacyBridges = {
   'src/lib/src/driver/packaged.dart',
   'src/lib/src/emit/code.dart',
   'src/lib/src/lower/system_calls.dart',
+  'src/lib/src/source/sdk_files.dart',
   'src/lib/src/translate/function_table.dart',
   'src/lib/src/translate/program.dart',
   'src/lib/src/translate/scope.dart',

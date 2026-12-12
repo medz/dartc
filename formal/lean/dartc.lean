@@ -9,3 +9,4 @@ import dartc.optimize.heap
 import dartc.optimize.accumulators
 import dartc.optimize.constructions
 import dartc.optimize.regions
+import dartc.runtime.io_queue
