@@ -11,12 +11,14 @@ const _imports = <String, Set<String>>{
   'dartc_aarch64': {
     'dartc_ir/lir.dart',
     'dartc_ir/ssa.dart',
+    'dartc_isa/dartc_isa.dart',
     'dartc_object/dartc_object.dart',
   },
   'dartc_assets': {},
   'dartc_driver': {
     'analyzer/dart/',
     'dartc/compiler_api.dart',
+    'dartc_aarch64/assembler.dart',
     'dartc_aarch64/dartc_aarch64.dart',
     'dartc_assets/dartc_assets.dart',
     'dartc_ffi/dartc_ffi.dart',
@@ -25,6 +27,7 @@ const _imports = <String, Set<String>>{
     'dartc_ir/mir.dart',
     'dartc_ir/ssa.dart',
     'dartc_ir/verify.dart',
+    'dartc_isa/dartc_isa.dart',
     'dartc_linux/dartc_linux.dart',
     'dartc_lowering/dartc_lowering.dart',
     'dartc_macos/dartc_macos.dart',
@@ -33,6 +36,7 @@ const _imports = <String, Set<String>>{
     'dartc_object/macho_archive.dart',
     'dartc_optimize/dartc_optimize.dart',
     'dartc_runtime/dartc_runtime.dart',
+    'dartc_x86_64/dartc_x86_64.dart',
   },
   'dartc_ffi': {'analyzer/dart/', 'dartc/compiler_api.dart'},
   'dartc_frontend': {
@@ -49,6 +53,7 @@ const _imports = <String, Set<String>>{
     'yaml/yaml.dart',
   },
   'dartc_ir': {},
+  'dartc_isa': {'dartc_object/dartc_object.dart'},
   'dartc_linker': {'dartc_object/dartc_object.dart'},
   'dartc_linux': {
     'dartc_aarch64/dartc_aarch64.dart',
@@ -84,6 +89,10 @@ const _imports = <String, Set<String>>{
     'dartc_ir/ssa.dart',
     'dartc_ir/word_builder.dart',
   },
+  'dartc_x86_64': {
+    'dartc_isa/dartc_isa.dart',
+    'dartc_object/dartc_object.dart',
+  },
 };
 
 const _irImports = <String, Set<String>>{
@@ -118,6 +127,7 @@ const _legacyBridges = {
 /// whole-library exports that predate the check.
 const _exports = <String, Map<String, Set<String>>>{
   'pub/dartc_driver/lib/dartc_driver.dart': {
+    'dartc_aarch64/assembler.dart': {'Arm64Assembler', 'Condition', 'Neon'},
     'dartc_assets/dartc_assets.dart': {
       'AssetDemands',
       'AssetFailure',
@@ -131,13 +141,16 @@ const _exports = <String, Map<String, Set<String>>>{
     'dartc_hooks/dartc_hooks.dart': {'runBuildHooks'},
     'dartc_ir/ssa.dart': {'Declaration'},
     'dartc_ir/verify.dart': {'SsaVerificationError'},
+    'dartc_isa/dartc_isa.dart': {'Access', 'Assembler', 'CodeLabel'},
     'dartc_macos/dartc_macos.dart': {'macosRecursiveMutex'},
-    'dartc_object/dartc_object.dart': {
-      'DataFragment',
-      'NativeObject',
-      'Relocation',
-      'RelocationKind',
-      'TextSection',
+    'dartc_object/dartc_object.dart': {'DataFragment', 'NativeObject'},
+    'dartc_x86_64/dartc_x86_64.dart': {
+      'Alu',
+      'Memory',
+      'Shift',
+      'Sse',
+      'X64Assembler',
+      'X64Condition',
     },
   },
 };

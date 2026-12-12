@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:dartc_compiler/lir.dart';
 
 import 'allocate.dart';
@@ -9,19 +7,20 @@ import 'selection.dart';
 /// What runs a program on Linux, given its function and what it starts with.
 const linuxMainSymbol = '__libc_start_main';
 
-/// Machine instructions and the symbols whose addresses they use.
-abstract class Assembler() {
-  final relocations = <Relocation>[];
-
-  /// Offsets from the isolate register (x28 on ARM64, r15 on x64).
-  Map<String, int> isolated = const {};
-
-  int get offset;
-  Uint8List finish();
+/// References and pointers occupy a machine word.
+extension MachineAccess on Width {
+  Access get access => switch (this) {
+    .i8 => .i8,
+    .u8 => .u8,
+    .i16 => .i16,
+    .u16 => .u16,
+    .i32 => .i32,
+    .u32 => .u32,
+    .i64 || .ref || .ptr => .i64,
+    .f32 => .f32,
+    .f64 => .f64,
+  };
 }
-
-/// A branch destination inside the code being assembled.
-abstract interface class CodeLabel();
 
 /// Registers that a kind of processor has for what functions do with them.
 final class const MachineRegisters({
@@ -107,11 +106,14 @@ const littleFrame = 4096;
 abstract class Machine() implements Abilities {
   Assembler get assembler;
 
+  /// Offsets from this machine's isolate register.
+  Map<String, int> isolated = const {};
+
   MachineRegisters get registers;
 
   @override
   int? isolateDisplacement(String symbol, Width width, int offset) {
-    final base = assembler.isolated[symbol];
+    final base = isolated[symbol];
     if (base == null) return null;
     final at = base + offset;
     return takesDisplacement(width, at) ? at : null;
@@ -157,9 +159,9 @@ abstract class Machine() implements Abilities {
       jumpIfBelow(last, holds: true);
       return;
     }
-    final enough = label();
+    final enough = CodeLabel();
     jumpIfBelow(enough, holds: false);
-    final failed = label();
+    final failed = CodeLabel();
     bind(failed);
     _overflow = failed;
     _overflowPC = offset;
@@ -180,7 +182,7 @@ abstract class Machine() implements Abilities {
   void copy(InRegister from, InRegister to);
 
   /// Makes [register] have [value].
-  void constant(int register, int value);
+  void constant(int register, int value) => assembler.constant(register, value);
 
   /// Loads or stores a word at any [offset] from the stack pointer, or from the
   /// frame address if [fromFrame].
@@ -207,9 +209,8 @@ abstract class Machine() implements Abilities {
   /// Continues at the address in one register with a frame in another.
   void resume();
 
-  CodeLabel label();
-  void bind(CodeLabel label);
-  void jump(CodeLabel label);
+  void bind(CodeLabel label) => assembler.bind(label);
+  void jump(CodeLabel label) => assembler.jump(label);
 
   /// Jumps if [register] is 0, or only if it is not.
   void jumpIfZero(int register, CodeLabel label, {required bool isZero});
@@ -225,7 +226,7 @@ abstract class Machine() implements Abilities {
   });
 
   /// Stops the program, where code never comes.
-  void breakpoint();
+  void breakpoint() => assembler.breakpoint();
 
   /// Computes [instruction] into [result], which may equal any operand. What is
   /// on its right is [immediate] if that is given, and its index is a number of

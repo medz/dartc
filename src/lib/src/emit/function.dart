@@ -1,6 +1,7 @@
 import 'package:dartc_compiler/lir.dart';
 
 import 'allocate.dart';
+import 'code.dart';
 import 'conventions.dart';
 import 'frame_region.dart';
 import 'liveness.dart';
@@ -52,7 +53,7 @@ final class FunctionEmitter(
   /// Adds the code.
   void emit() {
     for (final block in _liveness.order) {
-      _labels[block] = _machine.label();
+      _labels[block] = CodeLabel();
     }
     final region = _region;
     _beforeFrame = region != null;
@@ -516,7 +517,7 @@ final class FunctionEmitter(
       jump(_labels[ifTrue.target]!, holds: true);
       _follow(ifFalse);
     } else {
-      final otherwise = _machine.label();
+      final otherwise = CodeLabel();
       jump(otherwise, holds: false);
       _follow(ifTrue, isLast: false);
       _machine.bind(otherwise);

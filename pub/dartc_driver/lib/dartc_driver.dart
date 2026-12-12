@@ -23,6 +23,11 @@ import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 
+export 'package:dartc_aarch64/assembler.dart'
+    show Arm64Assembler, Condition, Neon;
+export 'package:dartc_isa/dartc_isa.dart' show Access, Assembler, CodeLabel;
+export 'package:dartc_x86_64/dartc_x86_64.dart'
+    show Alu, Memory, Shift, Sse, X64Assembler, X64Condition;
 export 'package:dartc_assets/dartc_assets.dart'
     show
         AssetDemands,
@@ -37,8 +42,7 @@ export 'package:dartc_ffi/dartc_ffi.dart';
 export 'package:dartc_frontend/dartc_frontend.dart' show declarationOf;
 export 'package:dartc_ir/ssa.dart' show Declaration;
 export 'package:dartc_ir/verify.dart' show SsaVerificationError;
-export 'package:dartc_object/dartc_object.dart'
-    show DataFragment, NativeObject, Relocation, RelocationKind, TextSection;
+export 'package:dartc_object/dartc_object.dart' show DataFragment, NativeObject;
 
 export 'src/output.dart' show linkExecutable, writeNativeLibrary;
 

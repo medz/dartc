@@ -2,8 +2,8 @@ import 'package:dartc_compiler/heap.dart' show CallBlock, Callbacks;
 import 'package:dartc_compiler/lir.dart';
 
 import '../allocate.dart';
+import '../code.dart';
 import '../machine.dart';
-import 'assembler.dart';
 import 'operations.dart';
 import 'registers.dart';
 
@@ -41,23 +41,23 @@ final class X64Machine(super.assembler, final Set<String> _externals)
     if (checksStack) {
       assembler
         ..lea(rightScratch, Memory(_rbp, offset: -bytes))
-        ..cmpSymbol(rightScratch, stackLimitSymbol);
+        ..compare(rightScratch, addressOf(stackLimitSymbol));
       // Each two-byte local branch can grow to at most six bytes.
       overflowIfBelow(1 << 29, onCheck);
     }
-    if (bytes > 0) assembler.subStack(bytes);
+    if (bytes > 0) assembler.binaryImmediate(.sub, _rsp, bytes);
   }
 
   @override
-  void checkFrameSpace(int bytes, covariant Label overflow) {
+  void checkFrameSpace(int bytes, CodeLabel overflow) {
     assembler
       ..lea(rightScratch, Memory(_rsp, offset: -8 - bytes))
-      ..cmpSymbol(rightScratch, stackLimitSymbol)
+      ..compare(rightScratch, addressOf(stackLimitSymbol))
       ..jumpIf(.below, overflow);
   }
 
   @override
-  void jumpIfBelow(covariant Label target, {required bool holds}) =>
+  void jumpIfBelow(CodeLabel target, {required bool holds}) =>
       assembler.jumpIf(holds ? .below : .aboveOrEqual, target);
 
   @override
@@ -73,10 +73,7 @@ final class X64Machine(super.assembler, final Set<String> _externals)
   @override
   void copy(InRegister from, InRegister to) => from.bank == .word
       ? assembler.mov(to.number, from.number)
-      : assembler.fmov(to.number, from.number);
-
-  @override
-  void constant(int register, int value) => assembler.constant(register, value);
+      : assembler.sse(.movapd, to.number, from.number);
 
   @override
   bool takesImmediate(IntOp op, int value) => switch (op) {
@@ -123,7 +120,7 @@ final class X64Machine(super.assembler, final Set<String> _externals)
     final (table: tableSymbol, :row, :smallIntegerClass) = stub;
     const table = _r11, number = _rax;
     if (smallIntegerClass case final integer?) {
-      final haveNumber = label();
+      final haveNumber = CodeLabel();
       assembler
         ..constant(number, integer)
         ..testByteImmediate(_rdi, 1)
@@ -142,14 +139,14 @@ final class X64Machine(super.assembler, final Set<String> _externals)
       displacement = 0;
     }
     assembler
-      ..address(table, tableSymbol)
+      ..lea(table, addressOf(tableSymbol))
       ..loadWidth(
         .i32,
         _rax,
         Memory(table, offset: displacement, index: number, shift: 2),
       )
       ..binary(.add, _rax, table)
-      ..unary(.jmp, _rax);
+      ..jumpRegister(_rax);
   }
 
   @override
@@ -163,43 +160,28 @@ final class X64Machine(super.assembler, final Set<String> _externals)
   }
 
   @override
-  void callRegister(int register) => assembler.unary(.call, register);
+  void callRegister(int register) => assembler.callRegister(register);
 
   @override
   void enterIsolate({bool fromArgument = false}) {
-    if (assembler.isolated.isEmpty) return;
+    if (isolated.isEmpty) return;
     if (fromArgument) {
       assembler.load(x64Registers.isolate, Memory(X64Assembler.rdi));
     } else {
-      assembler.address(x64Registers.isolate, isolateSymbol);
+      assembler.lea(x64Registers.isolate, addressOf(isolateSymbol));
     }
   }
 
   @override
   void resume() => assembler
     ..mov(_rbp, x64Registers.resumedFrame)
-    ..unary(.jmp, x64Registers.callee);
+    ..jumpRegister(x64Registers.callee);
 
   @override
-  Label label() => Label();
-
-  @override
-  void bind(covariant Label label) => assembler.bind(label);
-
-  @override
-  void jump(covariant Label label) => assembler.jump(label);
-
-  @override
-  void jumpIfZero(
-    int register,
-    covariant Label label, {
-    required bool isZero,
-  }) => assembler
-    ..binary(.test, register, register)
-    ..jumpIf(isZero ? .equal : .notEqual, label);
-
-  @override
-  void breakpoint() => assembler.breakpoint();
+  void jumpIfZero(int register, CodeLabel label, {required bool isZero}) =>
+      assembler
+        ..test(register, register)
+        ..jumpIf(isZero ? .equal : .notEqual, label);
 
   /// Emits the function that makes the call which a block describes.
   ///
@@ -211,12 +193,12 @@ final class X64Machine(super.assembler, final Set<String> _externals)
     assembler
       ..push(_rbp)
       ..mov(_rbp, _rsp)
-      ..subStack(16)
+      ..binaryImmediate(.sub, _rsp, 16)
       ..store(_block, kept)
       ..mov(_block, _rdi)
-      ..loadSymbol(_r10, nativeFrameSymbol)
+      ..load(_r10, addressOf(nativeFrameSymbol))
       ..store(_r10, before)
-      ..storeSymbol(_rbp, nativeFrameSymbol);
+      ..store(_rbp, addressOf(nativeFrameSymbol));
     _copyStack();
     for (final (i, register) in _words.indexed) {
       assembler.load(register, _inBlock(_block, CallBlock.words, i));
@@ -229,7 +211,7 @@ final class X64Machine(super.assembler, final Set<String> _externals)
       ..load(_r11, const Memory(_block, offset: CallBlock.target))
       // How many doubles there may be, for variable arguments.
       ..constant(_rax, _floats.length)
-      ..unary(.call, _r11);
+      ..callRegister(_r11);
     for (final (i, register) in _resultWords.indexed) {
       assembler.store(register, _inBlock(_block, CallBlock.resultWords, i));
     }
@@ -239,7 +221,7 @@ final class X64Machine(super.assembler, final Set<String> _externals)
     }
     assembler
       ..load(_r10, before)
-      ..storeSymbol(_r10, nativeFrameSymbol)
+      ..store(_r10, addressOf(nativeFrameSymbol))
       ..load(_block, kept)
       ..leave()
       ..ret();
@@ -248,12 +230,12 @@ final class X64Machine(super.assembler, final Set<String> _externals)
   /// Copies what is passed on the stack.
   void _copyStack() {
     const bytes = _rcx, word = _r10;
-    final loop = Label(), done = Label();
+    final loop = CodeLabel(), done = CodeLabel();
     assembler
       ..load(bytes, const Memory(_block, offset: CallBlock.stackBytes))
       ..binary(.sub, _rsp, bytes)
       ..bind(loop)
-      ..binary(.test, bytes, bytes)
+      ..test(bytes, bytes)
       ..jumpIf(.equal, done)
       ..load(
         word,
@@ -269,7 +251,7 @@ final class X64Machine(super.assembler, final Set<String> _externals)
   @override
   void emitCallbacks() {
     const number = _rax;
-    final common = Label();
+    final common = CodeLabel();
     for (var i = 0; i < Callbacks.count; i++) {
       final start = assembler.offset;
       assembler.callLabel(common);
@@ -281,7 +263,7 @@ final class X64Machine(super.assembler, final Set<String> _externals)
     assembler
       ..bind(common)
       ..pop(number)
-      ..address(_r11, callbacksSymbol)
+      ..lea(_r11, addressOf(callbacksSymbol))
       ..binary(.sub, number, _r11)
       ..shiftImmediate(.shr, number, 3);
     _enterBlock();
@@ -310,7 +292,7 @@ final class X64Machine(super.assembler, final Set<String> _externals)
     assembler
       ..push(_rbp)
       ..mov(_rbp, _rsp)
-      ..subStack(CallBlock.stack);
+      ..binaryImmediate(.sub, _rsp, CallBlock.stack);
     for (final (i, register) in _words.indexed) {
       assembler.store(register, _inBlock(_rsp, CallBlock.words, i));
     }
@@ -343,11 +325,11 @@ final class X64Machine(super.assembler, final Set<String> _externals)
     ..load(_rsi, const Memory(_rsp))
     ..lea(_rdx, const Memory(_rsp, offset: 8))
     ..mov(_rax, _rsp)
-    ..alignStack()
+    ..binaryImmediate(.and, _rsp, -16)
     ..push(_rax)
     // The last argument, where the stack ends.
     ..push(_rax)
-    ..address(_rdi, main)
+    ..lea(_rdi, addressOf(main))
     ..constant(_rcx, 0)
     ..constant(X64Assembler.r8, 0)
     ..call(linuxMainSymbol)

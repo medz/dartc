@@ -23,6 +23,8 @@ dev_dependencies:
     path: pub/dartc_driver
   dartc_ir:
     path: pub/dartc_ir
+  dartc_isa:
+    path: pub/dartc_isa
   dartc_linker:
     path: pub/dartc_linker
   dartc_lowering:
@@ -33,6 +35,8 @@ dev_dependencies:
     path: pub/dartc_optimize
   dartc_runtime:
     path: pub/dartc_runtime
+  dartc_x86_64:
+    path: pub/dartc_x86_64
   hooks: ^2.2.0
   lints: ^6.1.0
   native_toolchain_c: ^0.19.6

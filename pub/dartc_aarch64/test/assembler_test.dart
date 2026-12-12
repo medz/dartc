@@ -1,0 +1,73 @@
+import 'dart:typed_data';
+
+import 'package:dartc_aarch64/assembler.dart';
+import 'package:dartc_isa/dartc_isa.dart';
+import 'package:test/test.dart';
+
+void main() {
+  test('every canonical logical immediate round-trips', () {
+    var count = 0;
+    for (var size = 2; size <= 64; size *= 2) {
+      for (var length = 1; length < size; length++) {
+        var mask = 0;
+        for (var i = 0; i < 64; i += size) {
+          mask |= ((1 << length) - 1) << i;
+        }
+        for (var r = 0; r < size; r++) {
+          final bits = Arm64Assembler.maskOf(mask)!;
+          expect(bits >> 12, size == 64 ? 1 : 0);
+          expect(bits >> 6 & 63, r);
+          expect(bits & 63, (64 - 2 * size) % 64 + length - 1);
+          mask = mask >>> 1 | mask << 63;
+          count++;
+        }
+      }
+    }
+    expect(count, 5334);
+    for (final invalid in [0, -1, 5, 0x1111111111111113, 0x8080808080808081]) {
+      expect(Arm64Assembler.maskOf(invalid), isNull);
+    }
+  });
+
+  test('signed, scaled and floating accesses use the selected registers', () {
+    final a = Arm64Assembler()
+      ..loadWidth(.i8, 4, 5, 4095)
+      ..loadWidthAt(.u16, 5, 6, 7, isScaled: true)
+      ..loadWidth(.f32, 8, 9, 12)
+      ..store(11, 31, 32760, float: true)
+      ..storeWidth(.f32, 11, 31, 4, scratch: 22)
+      ..pair(12, 13, 31, -512, load: true, float: true)
+      ..addSigned(7, 4, 0x123456);
+    final bytes = ByteData.sublistView(a.finish().text.bytes);
+    expect(
+      [
+        for (var i = 0; i < bytes.lengthInBytes; i += 4)
+          bytes.getUint32(i, .little),
+      ],
+      [
+        0x39bffca4,
+        0x786778c5,
+        0xbd400d28,
+        0x1e22c108,
+        0xfd3fffeb,
+        0x1e624176,
+        0xbd0007f6,
+        0x6d6037ec,
+        0x91448c87,
+        0x911158e7,
+      ],
+    );
+    expect(() => a.load(0, 1, 32768), throwsRangeError);
+    expect(() => a.load(0, 1, 7), throwsRangeError);
+  });
+
+  test('a conditional branch cannot wrap past its positive limit', () {
+    final a = Arm64Assembler(), end = CodeLabel();
+    a.jumpIf(.eq, end);
+    while (a.offset < 1 << 20) {
+      a.ret();
+    }
+    a.bind(end);
+    expect(a.finish, throwsRangeError);
+  });
+}

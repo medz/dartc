@@ -8,6 +8,7 @@ proof does not cover fails.
 
 | Model | Proves | Checked against |
 | --- | --- | --- |
+| [Native instruction encoding](lean/dartc/isa/encoding.lean) | A64 logical operations apply the requested mask, local branches reach their labels and x86-64 LEA computes the requested address | Instruction bytes, symbols, relocations and the offset map from the ISA assemblers |
 | [ARM64 relocations](lean/dartc/object/relocations.lean) | Moving a scaled immediate into a relocation preserves the address and all other instruction bits | The text and relocations from `TextSection.assemble` and the words from `linkedText` |
 | [`lean/dartc/aarch64/parallel_moves.lean`](lean/dartc/aarch64/parallel_moves.lean) | Sequencing a parallel assignment realizes it, for every finite plan | What `sequenceMoves` in `pub/dartc_aarch64` writes for 264 plans |
 | [`lean/dartc/aarch64/arithmetic.lean`](lean/dartc/aarch64/arithmetic.lean) | An accepted ADD, SUB or UBFM adds, multiplies or divides by its constant, for every input | What `addConstant`, `shiftLeft` and `shiftRight` in `pub/dartc_aarch64` write for 434 constants |
@@ -26,6 +27,23 @@ version and SHA-256 and installs it into `.dart_tool/tools`;
 ```sh
 dart run tool/formal.dart
 ```
+
+## Native instruction encoding
+
+`logical_sound` decodes the size, rotation and repeated run of ones in an
+A64 AND, ORR or EOR immediate. The accepted instruction applies the requested
+operation for every input word. `address_sound` checks the REX, ModR/M, SIB and
+signed displacement of a 64-bit x86-64 LEA for every register state. It covers
+base-relative operands. Symbol references are left to the linker.
+
+`branch_sound` checks the destination of a taken local branch, relative to
+the current A64 instruction or the end of the x86-64 instruction.
+[The binding](../tool/formal_isa.dart) supplies the expected opcode and label
+positions from the test program, independently of the assembler's offset map.
+It includes jumps that force other jumps to widen, a local call and a relocated
+external call. The proof covers target correctness. It assumes valid register
+numbers and labels bound on instruction boundaries, and leaves layout
+minimality open.
 
 ## AArch64 parallel moves
 
