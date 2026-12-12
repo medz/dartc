@@ -29,6 +29,11 @@ jobs:
           path: |
             build/standalone/*.tar.xz
             build/standalone/*.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pub-native
+          if-no-files-found: error
+          path: pub/dartc/native
 
   # Each archived compiler builds and runs a program on its own system.
   run:
@@ -50,19 +55,26 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: release
-          path: build/standalone
-      - run: |
-          tar -xf build/standalone/dartc-${{ matrix.target }}.tar.xz
+          # The sparse checkout still includes the workspace pubspec.
+          path: ${{ runner.temp }}/dartc-release-smoke
+      - name: Run the archived compiler
+        working-directory: ${{ runner.temp }}/dartc-release-smoke
+        shell: bash
+        run: |
+          tar -xf "dartc-${{ matrix.target }}.tar.xz"
           echo "void main() => print('hello');" > hello.dart
           ./dartc hello.dart -o hello
-          test "$(./hello)" = hello
+          output="$(./hello)"
+          test "$output" = hello
       # Check the default runtime for the macOS idle-socket regression.
       - name: Check runtime progress during I/O
         if: matrix.target == 'macos_arm64'
         timeout-minutes: 2
+        working-directory: ${{ runner.temp }}/dartc-release-smoke
         shell: bash
         run: |
-          ./dartc tool/smoke/io_progress.dart -o io-progress
+          cp "$GITHUB_WORKSPACE/tool/smoke/io_progress.dart" io_progress.dart
+          ./dartc io_progress.dart -o io-progress
           output="$(./io-progress)"
           printf '%s\n' "$output"
           test "$output" = 'ready events ran during I/O'
