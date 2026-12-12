@@ -1,10 +1,20 @@
-## Unreleased
+## [0.7.0](https://github.com/medz/dartc/compare/v0.6.2...v0.7.0) — 2026-12-12
 
 ### Compiler
 
 - Mixed builds are the default on macOS ARM64. The SSA compiler builds the functions it supports in executables, object files and static libraries, and the existing compiler builds the rest. When SSA refuses a program, the existing compiler builds all of it. `--no-ssa` and `CompileOptions(ssa: false)` use the existing compiler alone. `CompileOptions.experimentalSsa` is now `CompileOptions.ssa`; `--experimental-ssa` is still accepted.
 - `--asset <id>=<path>|system:<name>|process` supplies the code assets that `@Native` functions and `DynamicLibrary.codeAsset` name. Library files the executable references are copied to `lib/` beside it and loaded from there wherever the executable is moved. `--report-assets` lists each ID and where it is found. `@DefaultAsset` now gives the asset ID of a library's `@Native` functions, as `dart:ffi` documents. ([#367](https://github.com/medz/dartc/issues/367))
 - Executables run the build hooks of the packages they depend on. dartc compiles each `hook/build.dart` itself, so no Dart SDK is needed, runs it for the target, and places the code assets it supplies like `--asset` ones, which win for the same ID. Hook executables and outputs are kept in `.dart_tool/dartc/hooks/` while their sources, inputs and dependencies stay the same. `--no-hooks` skips them. Link hooks are not run, as with `dart run`. ([#368](https://github.com/medz/dartc/issues/368))
+
+### Runtime and output
+
+- The macOS ARM64 SSA backend can allocate escaping objects on a collected heap. Mixed builds share the layout for supported objects crossing between the two backends. ([#354](https://github.com/medz/dartc/pull/354), [#372](https://github.com/medz/dartc/pull/372))
+- Both backends now use the shared object writers and linkers for macOS ARM64, Linux ARM64, and Linux x64. Passing `-o` also creates missing parent directories. ([#381](https://github.com/medz/dartc/pull/381), [#377](https://github.com/medz/dartc/pull/377))
+- Ready timers and isolate messages get an opportunity to run between I/O batches. This fixes a macOS failure where Dox could fill the server's listen queue while opening connections. ([#387](https://github.com/medz/dartc/issues/387), [#388](https://github.com/medz/dartc/pull/388))
+
+### Known issue
+
+- Dox's macOS TLS asset check is separate from the connection handling fix and remains tracked in [Dox #661](https://github.com/dartondox/dox/issues/661).
 
 ## [0.6.2](https://github.com/medz/dartc/compare/v0.6.1...v0.6.2) — 2026-12-09
 
