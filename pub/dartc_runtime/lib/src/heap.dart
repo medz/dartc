@@ -15,7 +15,7 @@ const _nextHole = (library: 'dartc:runtime', name: 'hole');
 /// collection left, where the heap ends, the top of the work stack, the
 /// bytes the running collection marked, the bytes marked until the last
 /// collection, the bytes that start the next full collection and the bytes
-/// a collection leaves free. It starts a page.
+/// a collection leaves free.
 const heapState = 'dartc.heap';
 
 /// Per class tag, the object's words and the fields that hold references.
@@ -90,7 +90,7 @@ List<LirFunction> heapServices(
 void startHeap(WordBlock block) {
   block.add(
     StoreWord(
-      block.add(DataAddress(heapState, pageStart: true)),
+      block.add(DataAddress(heapState)),
       block.add(FrameAddress()),
       .word,
     ),
@@ -123,7 +123,7 @@ LirFunction _allocate(PageServices pages, {required bool everyAllocation}) {
   final grown = f.block();
   final [tag, bytes] = entry.parameters;
   if (everyAllocation) entry.add(CallDirect(collectGarbage, []));
-  final heap = entry.add(DataAddress(heapState, pageStart: true));
+  final heap = entry.add(DataAddress(heapState));
   entry.end = Jump(attempt.edge([entry.number(everyAllocation ? 1 : 0)]));
 
   final collected = attempt.parameters.single;
@@ -174,7 +174,7 @@ LirFunction _hole({required bool everyAllocation}) {
   final f = WordBuilder(_nextHole);
   final entry = f.block(1), scan = f.block(1), line = f.block();
   final run = f.block(1), open = f.block(), found = f.block(1);
-  final heap = entry.add(DataAddress(heapState, pageStart: true));
+  final heap = entry.add(DataAddress(heapState));
   final start = entry.add(LoadWord(heap, .word, _start));
   final end = entry.add(LoadWord(heap, .word, _end));
   final lines = entry.offset(start, _marks - 1);
@@ -243,7 +243,7 @@ LirFunction _remember() {
   final f = WordBuilder(rememberStore);
   final start = f.block(2), add = f.block(), done = f.block();
   final [object, _] = start.parameters;
-  final heap = start.add(DataAddress(heapState, pageStart: true));
+  final heap = start.add(DataAddress(heapState));
   final base = start.add(LoadWord(heap, .word, _start));
   final granule = start.add(
     UnsignedDivideI64(start.add(SubI64(object, base)), start.number(_granule)),

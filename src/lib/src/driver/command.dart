@@ -18,8 +18,8 @@ Usage: dartc <source.dart> -o <output> [options]
   -D<name>=<value>     what fromEnvironment knows; also --define <name>=<value>
   --enable-asserts     check assertions
   --symbols            keep the names of functions for profilers and debuggers
-  --no-ssa             build macOS ARM64 outputs with the existing compiler alone
-  --require-ssa        require a macOS ARM64 executable built entirely with SSA
+  --no-ssa             build with the existing compiler alone
+  --require-ssa        require an executable built entirely with SSA
   --report-backend     report the actual executable backend after writing it
   --no-simplify-mir    disable optional SSA MIR optimization
   --workers <count>    SSA compiler workers (default: automatic, up to host CPUs)

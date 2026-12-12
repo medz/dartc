@@ -6,6 +6,8 @@ environment:
   sdk: ^3.14.0
 
 dependencies:
+  dartc_ir:
+    path: ../dartc_ir
   dartc_isa:
     path: ../dartc_isa
   dartc_object:

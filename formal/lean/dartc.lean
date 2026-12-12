@@ -3,10 +3,12 @@ import dartc.lowering.placement
 import dartc.aarch64.arithmetic
 import dartc.aarch64.control
 import dartc.isa.encoding
+import dartc.x86_64.selection
 import dartc.object.relocations
 import dartc.optimize.mir
 import dartc.optimize.blocks
 import dartc.optimize.heap
+import dartc.optimize.leaf
 import dartc.optimize.accumulators
 import dartc.optimize.constructions
 import dartc.optimize.regions

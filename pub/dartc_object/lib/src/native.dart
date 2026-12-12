@@ -124,23 +124,33 @@ final class NativeObject._(
   }();
 
   /// Add definitions in compilation order and drop the imports they satisfy.
-  NativeObject including(Iterable<Fragment> functions) {
-    if (functions.isEmpty) return this;
-    return _withText(TextSection.assemble(functions, prefix: text));
+  NativeObject including(
+    Iterable<Fragment> functions, {
+    Iterable<String> imports = const [],
+  }) {
+    if (functions.isEmpty && imports.isEmpty) return this;
+    return _withText(
+      TextSection.assemble(functions, prefix: text),
+      imports: imports.isEmpty ? externals : {...externals, ...imports},
+    );
   }
 
   /// The image and its embedded identity must agree on the entry point.
   NativeObject forEntry(String name) => _withText(
     text,
-    text.symbols[name] ?? (throw ImageError('No entry function $name.')),
+    entry: text.symbols[name] ?? (throw ImageError('No entry function $name.')),
   );
 
-  NativeObject _withText(TextSection section, [int? entry]) => NativeObject._(
+  NativeObject _withText(
+    TextSection section, {
+    int? entry,
+    Iterable<String>? imports,
+  }) => NativeObject._(
     section,
     _constants,
     readOnly,
     data,
-    externals,
+    imports ?? externals,
     exports,
     _buildIdSymbol,
     _textSymbol,

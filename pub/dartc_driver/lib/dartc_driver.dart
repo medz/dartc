@@ -10,18 +10,25 @@ import 'package:analyzer/dart/element/element.dart'
         LibraryElement,
         TopLevelFunctionElement;
 import 'package:analyzer/dart/element/type.dart' show DartType;
+import 'package:dartc/compiler_api.dart' show Target;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
-import 'package:dartc_ffi/dartc_ffi.dart' show CExport, NativeSignature;
+import 'package:dartc_ffi/dartc_ffi.dart'
+    show CExport, NativeSignature, NativeFloating, NativeInteger, NativeType;
 import 'package:dartc_frontend/dartc_frontend.dart';
+import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/mir.dart';
+import 'package:dartc_ir/word_builder.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/verify.dart';
+import 'package:dartc_isa/allocation.dart' show integerFrameBound;
 import 'package:dartc_lowering/dartc_lowering.dart';
-import 'package:dartc_object/macho_archive.dart';
-import 'package:dartc_macos/dartc_macos.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
+import 'package:dartc_x86_64/dartc_x86_64.dart' as x64;
+
+import 'src/console.dart';
+import 'src/output.dart';
 
 export 'package:dartc_aarch64/assembler.dart'
     show Arm64Assembler, Condition, Neon;
@@ -37,14 +44,14 @@ export 'package:dartc_assets/dartc_assets.dart'
         parseAssets,
         placements;
 export 'package:dartc_hooks/dartc_hooks.dart' show runBuildHooks;
-export 'package:dartc_macos/dartc_macos.dart' show macosRecursiveMutex;
 export 'package:dartc_ffi/dartc_ffi.dart';
 export 'package:dartc_frontend/dartc_frontend.dart' show declarationOf;
 export 'package:dartc_ir/ssa.dart' show Declaration;
 export 'package:dartc_ir/verify.dart' show SsaVerificationError;
 export 'package:dartc_object/dartc_object.dart' show DataFragment, NativeObject;
 
-export 'src/output.dart' show linkExecutable, writeNativeLibrary;
+export 'src/output.dart'
+    show linkExecutable, recursiveMutexFor, writeNativeLibrary;
 
 export 'src/runtime_sources.dart' show readRuntimePatches;
 
@@ -54,7 +61,10 @@ part 'src/bindings.dart';
 part 'src/command.dart';
 part 'src/heap.dart';
 part 'src/initializer_summary.dart';
+part 'src/library_object.dart';
+part 'src/program.dart';
 part 'src/returns.dart';
+part 'src/worker.dart';
 
 // Lowering can add a selection per block parameter, a conversion buffer or
 // one binding base per block accessing a variable.
@@ -76,6 +86,7 @@ typedef CompiledFunctions = ({
 /// the resolved libraries. Mixed callers can enter through the integer ABI.
 final class ObjectPlan(
   final Iterable<CompilationUnit> units, {
+  required final Target target,
   final TopLevelFunctionElement? entry,
   required List<CExport<Object?>> cExports,
   Iterable<CompilationUnit> Function(LibraryElement)? sdkUnits,
@@ -152,8 +163,12 @@ final class ObjectPlan(
       if (!identical(body, candidate)) {
         _verifyMir(body, .bindingPruning, forwardOnly: true);
       }
-      if (body.parameters.length > maxParameters ||
-          body.valueLimit > _maxMirValues) {
+      final count = body.parameters.length;
+      final fits = switch (target.architecture) {
+        .arm64 => count <= maxParameters,
+        .x64 => x64.fitsRegisters(count, body.signature),
+      };
+      if (!fits || body.valueLimit > _maxMirValues) {
         continue;
       }
       if (entry != null) {
@@ -176,7 +191,7 @@ final class ObjectPlan(
       final id = declarationOf(export.element);
       if (!symbols.containsKey(id)) continue;
       final abi = export.signature;
-      if (!ScalarEntries.supports(abi)) continue;
+      if (!_ScalarEntries.supports(abi)) continue;
       exports[id] = export.name;
       _abis[id] = abi;
     }
@@ -292,10 +307,11 @@ final class ObjectPlan(
     );
     contract?.checkBodies(this, functions);
     return SsaCommandImage(
-      linkCommand(
+      _linkCommand(
+        target,
         functions,
         root,
-        (declaration) => symbols[declaration] ?? serviceSymbol(declaration),
+        (declaration) => symbols[declaration] ?? _serviceSymbol(declaration),
         needsCount: needsCount,
         lineBytes: lineBytes,
         identifier: identifier,
@@ -357,9 +373,8 @@ final class ObjectPlan(
     );
   }
 
-  /// Writes a library only when this compiler owns all of its C entries.
-  Future<Uint8List?> library({
-    String? archive,
+  /// Builds a native object only when this compiler owns all of its C entries.
+  Future<NativeObject?> library({
     required bool simplifies,
     int? workers,
     SsaObjectContract? contract,
@@ -378,10 +393,7 @@ final class ObjectPlan(
       onBatch: contract?.onBatch,
     );
     contract?.checkBodies(this, out.fragments);
-    final object = writeObject(out);
-    return archive == null
-        ? object
-        : writeArchive(object, '$archive.o', out.exports.values);
+    return _object(out);
   }
 
   /// Compiles explicitly selected bodies with their own immutable layout.
@@ -488,6 +500,7 @@ final class ObjectPlan(
                 for (final callee in body.callees) callee: ?symbols[callee],
             };
       final batch = _Batch(
+        target,
         bodies,
         names,
         _literals,
@@ -498,7 +511,7 @@ final class ObjectPlan(
         _signatures,
       );
       final (worker, fragments) = await Isolate.run(
-        batch.compileMacosArm64,
+        batch.compile,
         debugName: 'dartc-worker-${index + 1}',
       );
       onBatch?.call(worker, fragments);
@@ -513,55 +526,24 @@ final class ObjectPlan(
   }
 
   /// The object with the same binding offsets used during instruction selection.
-  Uint8List writeObject(CompiledFunctions compilation) {
-    return writeLibraryObject(
-      compilation.fragments,
-      ScalarEntries(compilation.exports, symbols, _abis, compilation.pure),
-      bindingBytes: compilation.bindingBytes,
-      allReturn: compilation.exports.keys.every(compilation.total.contains),
-    );
-  }
+  NativeObject _object(CompiledFunctions compilation) => _libraryObject(
+    compilation.fragments,
+    _ScalarEntries(
+      target,
+      compilation.exports,
+      symbols,
+      _abis,
+      compilation.pure,
+    ),
+    bindingBytes: compilation.bindingBytes,
+    allReturn: compilation.exports.keys.every(compilation.total.contains),
+  );
 }
 
 bool _closed(
   Map<Declaration, MirFunction> bodies,
   Iterable<Declaration> roots,
 ) => _references(bodies, roots).every(bodies.containsKey);
-
-/// The MIR and symbol bindings needed by one target worker.
-final class _Batch(
-  final List<MirFunction> bodies,
-  final Map<Declaration, String> symbols,
-  final Map<String, String> literals,
-  final Map<BindingWord, int> bindings,
-  final bool simplifies,
-  final bool needsClassTags,
-  final HeapCalls heapCalls,
-  final Map<Declaration, int>? signatures,
-) {
-  String symbol(Declaration declaration) =>
-      symbols[declaration] ?? serviceSymbol(declaration);
-
-  (String?, List<Fragment>) compileMacosArm64() =>
-      (Isolate.current.debugName, bodies.map(_compile).toList());
-
-  Fragment _compile(MirFunction body) {
-    final mir = simplifies ? body.optimize() : body;
-    final checked = signatures;
-    if (checked != null && !identical(mir, body)) {
-      verifyMir(mir, .functionOptimization, checked, closed: true);
-    }
-    final lir = mir.lower(
-      literal: (s) => literals[s]!,
-      symbol: symbol,
-      bindings: bindings,
-      needsClassTags: needsClassTags,
-      heapCalls: heapCalls,
-    );
-    if (checked != null) verifyLir(lir, checked);
-    return compileFunction(lir, symbols[body.declaration]!, symbol);
-  }
-}
 
 /// What a native code fixture requires this compiler to produce.
 final class SsaCodeContract({

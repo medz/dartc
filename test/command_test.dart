@@ -75,8 +75,6 @@ void main() {
         ),
         ...options,
         '--report-backend',
-        '--target',
-        'macos-arm64',
         '-o',
         program,
       ]);
@@ -246,8 +244,6 @@ void main() => print(add(2, 3));
       final result = await _dartc([
         source(text),
         '--require-ssa',
-        '--target',
-        'macos-arm64',
         '-o',
         program,
       ]);

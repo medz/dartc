@@ -11,7 +11,9 @@ const _imports = <String, Set<String>>{
   'dartc_aarch64': {
     'dartc_ir/lir.dart',
     'dartc_ir/ssa.dart',
+    'dartc_isa/allocation.dart',
     'dartc_isa/dartc_isa.dart',
+    'dartc_isa/moves.dart',
     'dartc_object/dartc_object.dart',
   },
   'dartc_assets': {},
@@ -24,9 +26,12 @@ const _imports = <String, Set<String>>{
     'dartc_ffi/dartc_ffi.dart',
     'dartc_frontend/dartc_frontend.dart',
     'dartc_hooks/dartc_hooks.dart',
+    'dartc_ir/lir.dart',
     'dartc_ir/mir.dart',
     'dartc_ir/ssa.dart',
     'dartc_ir/verify.dart',
+    'dartc_ir/word_builder.dart',
+    'dartc_isa/allocation.dart',
     'dartc_isa/dartc_isa.dart',
     'dartc_linux/dartc_linux.dart',
     'dartc_lowering/dartc_lowering.dart',
@@ -53,9 +58,15 @@ const _imports = <String, Set<String>>{
     'yaml/yaml.dart',
   },
   'dartc_ir': {},
-  'dartc_isa': {'dartc_object/dartc_object.dart'},
+  'dartc_isa': {
+    'dartc_ir/lir.dart',
+    'dartc_ir/ssa.dart',
+    'dartc_object/dartc_object.dart',
+  },
   'dartc_linker': {'dartc_object/dartc_object.dart'},
   'dartc_linux': {
+    'dartc_aarch64/assembler.dart',
+    'dartc_x86_64/dartc_x86_64.dart',
     'dartc_aarch64/dartc_aarch64.dart',
     'dartc_linker/dartc_linker.dart',
     'dartc_object/bytes.dart',
@@ -71,15 +82,10 @@ const _imports = <String, Set<String>>{
   'dartc_macos': {
     'crypto/crypto.dart',
     'dartc_aarch64/dartc_aarch64.dart',
-    'dartc_ffi/dartc_ffi.dart',
-    'dartc_ir/lir.dart',
-    'dartc_ir/ssa.dart',
-    'dartc_ir/word_builder.dart',
     'dartc_linker/dartc_linker.dart',
     'dartc_object/bytes.dart',
     'dartc_object/dartc_object.dart',
     'dartc_object/macho_symbols.dart',
-    'dartc_runtime/dartc_runtime.dart',
   },
   'dartc_object': {'crypto/crypto.dart'},
   'dartc_optimize': {'dartc_ir/mir.dart', 'dartc_ir/ssa.dart'},
@@ -90,7 +96,12 @@ const _imports = <String, Set<String>>{
     'dartc_ir/word_builder.dart',
   },
   'dartc_x86_64': {
+    'dartc_ir/lir.dart',
+    'dartc_ir/ssa.dart',
+    'dartc_ir/word_builder.dart',
+    'dartc_isa/allocation.dart',
     'dartc_isa/dartc_isa.dart',
+    'dartc_isa/moves.dart',
     'dartc_object/dartc_object.dart',
   },
 };
@@ -142,7 +153,6 @@ const _exports = <String, Map<String, Set<String>>>{
     'dartc_ir/ssa.dart': {'Declaration'},
     'dartc_ir/verify.dart': {'SsaVerificationError'},
     'dartc_isa/dartc_isa.dart': {'Access', 'Assembler', 'CodeLabel'},
-    'dartc_macos/dartc_macos.dart': {'macosRecursiveMutex'},
     'dartc_object/dartc_object.dart': {'DataFragment', 'NativeObject'},
     'dartc_x86_64/dartc_x86_64.dart': {
       'Alu',
@@ -309,11 +319,12 @@ String? _boundary(
   }
   // Only target and output selection use the published compiler API.
   if (reference == 'dartc/compiler_api.dart' &&
-      !(path == 'pub/dartc_ffi/lib/src/native_types.dart' &&
+      !((path == 'pub/dartc_ffi/lib/src/native_types.dart' ||
+              path == 'pub/dartc_driver/lib/dartc_driver.dart') &&
           _showsOnly(directive, const {'Target'})) &&
       !(path == 'pub/dartc_driver/lib/src/output.dart' &&
           _showsOnly(directive, const {'Target', 'LibraryKind'}))) {
-    return 'only the FFI and output bridges may import the published compiler API';
+    return 'only the FFI and target selection bridges may import the published compiler API';
   }
   final allowed = _imports[owner] ?? const <String>{};
   return allowed.any(

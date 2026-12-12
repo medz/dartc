@@ -23,7 +23,7 @@ final class const CompileOptions({
   /// like profilers.
   final bool namesFunctions = false,
 
-  /// Whether `pub/` builds the functions it supports in macOS ARM64
+  /// Whether `pub/` builds the functions it supports in
   /// executables, object files and static libraries, and the existing
   /// compiler the rest. The existing compiler builds all of a program that
   /// `pub/` refuses.

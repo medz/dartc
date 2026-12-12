@@ -50,7 +50,7 @@ Map<HirFunction, String> _symbols(
 const _uncaughtCode = 255;
 
 /// Lowers a program, or a library if it exports functions, to a closed
-/// machine-level module for [system].
+/// machine-level module for [target].
 ///
 /// If [collectsAlways], its collector runs before every allocation.
 /// [sharesDispatch] shares repeated virtual calls for native emission.
@@ -60,7 +60,7 @@ LirModule lowerProgram(
   bool collectsAlways = false,
   bool foldsLir = false,
   bool sharesDispatch = false,
-  OperatingSystem system = .macos,
+  required Target target,
   void Function(Map<HirFunction, String>)? onSymbols,
 }) {
   verifyHir(module);
@@ -68,7 +68,7 @@ LirModule lowerProgram(
   final shared = sharedMixinBodies(module, layout);
   final symbols = _symbols(module, shared);
   final statics = StaticData(module, layout);
-  final calls = SystemCalls.of(system);
+  final calls = SystemCalls.of(target);
   final machine = MachineLowering(
     statics,
     calls,
@@ -100,7 +100,7 @@ LirModule lowerProgram(
     ...layout.functions,
     ...?dispatch?.functions,
     ...runtimeFunctions(module, symbols),
-    ..._machineFunctions(module, symbols, machine, calls, system, usesThread),
+    ..._machineFunctions(module, symbols, machine, calls, usesThread),
     if (exports == null)
       _startFunction(module, symbols, machine, calls)
     else
@@ -147,11 +147,10 @@ List<LirFunction> _machineFunctions(
   Map<HirFunction, String> symbols,
   MachineLowering machine,
   SystemCalls calls,
-  OperatingSystem system,
   bool usesThread,
 ) => [
   if (machine.writesOutput) writeFunction(calls),
-  if (machine.resolvesHosts) lookupEntry(system),
+  if (machine.resolvesHosts) lookupEntry(calls.target.system),
   if (module.callback case final callback?)
     ...callbackFunctions(symbols[callback]!, signatureOf(callback), calls),
   if (machine.usesNativePorts) ...nativePortFunctions(calls),

@@ -14,21 +14,12 @@ import 'stack_maps.dart';
 import 'support.dart';
 import 'x64/machine.dart';
 
-/// What Linux starts in programs.
-const linuxEntrySymbol = '.linuxEntry';
-
 /// Translates a module to machine code, throwing `EmitUnsupported` where it
 /// cannot.
 ///
-/// [entry] is the function that a program starts with.
-///
 /// External functions are C functions taking and returning 64-bit words; their
 /// convention agrees with the one used between functions here.
-NativeObject emitCode(
-  LirModule module, {
-  Target target = .macosArm64,
-  String? entry,
-}) {
+NativeObject emitCode(LirModule module, {Target target = .macosArm64}) {
   verifyModule(module);
   checkSupported(module);
   final externals = {for (final external in module.externals) external.name};
@@ -60,7 +51,7 @@ NativeObject emitCode(
     places.addAll(emitter.places);
     targets.addAll(emitter.throwTargets);
   }
-  _nativeEntries(module, target, entry, functions, machine, externals);
+  _nativeEntries(module, functions, machine, externals);
   final code = machine.assembler.finish(functions);
   if (code.finalOffset case final offset?) {
     _relocate(offset, maps, targets, places);
@@ -190,8 +181,6 @@ bool _uses(LirModule module, String symbol) => module.functions.any(
 
 void _nativeEntries(
   LirModule module,
-  Target target,
-  String? entry,
   Map<String, int> functions,
   Machine machine,
   Set<String> externals,
@@ -207,11 +196,6 @@ void _nativeEntries(
   for (final MapEntry(key: name, value: target) in module.exports.entries) {
     functions[_exported(name)] = machine.offset;
     machine.emitExport(target);
-  }
-  if (entry != null && target.system == .linux) {
-    functions[linuxEntrySymbol] = machine.offset;
-    machine.emitLinuxEntry(entry);
-    externals.add(linuxMainSymbol);
   }
   if (externals.remove(callNativeSymbol)) {
     functions[callNativeSymbol] = machine.offset;

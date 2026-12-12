@@ -14,6 +14,11 @@ ElfMachine? _elf(Target target) => switch (target) {
   .linuxX64 => .x64,
 };
 
+Uint8List recursiveMutexFor(Target target) => switch (_elf(target)) {
+  final machine? => linuxRecursiveMutex(machine),
+  null => macosRecursiveMutex(),
+};
+
 /// Links the executable for [target] from the program's native object.
 Uint8List linkExecutable(
   NativeObject code,
@@ -23,7 +28,12 @@ Uint8List linkExecutable(
   required bool namesFunctions,
 }) {
   if (_elf(target) case final machine?) {
-    return linkElf(code, machine, entry: entry, namesFunctions: namesFunctions);
+    return linkLinuxCommand(
+      code,
+      machine,
+      main: entry,
+      namesFunctions: namesFunctions,
+    );
   }
   return linkMacho(
     code,

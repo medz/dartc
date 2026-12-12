@@ -252,8 +252,8 @@ dartc <source.dart> -o <output> [options]
 | `-D<name>=<value>` | Declare a value for `fromEnvironment`. Also `--define`. |
 | `--enable-asserts` | Check assertions. |
 | `--symbols` | Keep the names of functions, which profilers and debuggers show. |
-| `--no-ssa` | Build macOS ARM64 outputs with the existing compiler alone. By default the SSA compiler builds the functions it supports and the existing compiler the rest. |
-| `--require-ssa` | Require a macOS ARM64 executable built entirely with SSA. |
+| `--no-ssa` | Build with the existing compiler alone. By default the SSA compiler builds the functions it supports and the existing compiler the rest. |
+| `--require-ssa` | Require an executable built entirely with SSA. |
 | `--report-backend` | Report the executable's actual backend and any fallback reason. |
 | `--asset <id>=<supply>` | Supply the code asset that `@Native` functions or `DynamicLibrary.codeAsset` name by `<id>`: a dynamic library file, which is copied to `lib/` beside the executable, `system:<name>` for a library the system loads by name, or `process`. Repeatable. An ID with no supply is looked up in the process. |
 | `--no-hooks` | Run no build hooks. By default dartc compiles and runs the `hook/build.dart` of every package the program depends on, as `dart run` does, with no Dart SDK, and places the code assets they supply; `--asset` wins for the same ID. |

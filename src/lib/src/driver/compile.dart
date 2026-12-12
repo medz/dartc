@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:dartc/compiler_api.dart'
-    show CompileOptions, LibraryKind, Optimization;
+    show CompileOptions, LibraryKind, Optimization, Target;
 import 'package:dartc_compiler/emit.dart';
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/lower.dart';
@@ -82,7 +82,7 @@ Future<ExecutableBuild> buildExecutable(
       for (final unit in library.units) unit.path,
   ]);
   final required = requireSsa || contract != null;
-  if ((!options.ssa || options.target != .macosArm64) && !required) {
+  if (!options.ssa && !required) {
     return _executable(program, path, options, wantsSsa: false, assets: assets);
   }
   try {
@@ -129,8 +129,8 @@ Future<ExecutableBuild> _executable(
   AssetDemands? assets,
 }) async {
   final target = options.target;
-  final plan = wantsSsa && target == .macosArm64
-      ? _plan(program, executable: true, verifiesSsa: verifiesSsa)
+  final plan = wantsSsa
+      ? _plan(program, target, executable: true, verifiesSsa: verifiesSsa)
       : null;
   final simplifies = options.optimizations.contains(Optimization.simplifyMir);
   final command = await plan?.command(
@@ -150,18 +150,14 @@ Future<ExecutableBuild> _executable(
     );
   }
   SourceProblem? problem;
-  if (wantsSsa) {
-    final refusal = command is SsaCommandFallback
-        ? command
-        : SsaCommandFallback('SSA executables require macOS ARM64');
+  if (command case SsaCommandFallback refusal) {
     problem = SourceProblem(
       refusal.position?.path ?? program.main.units.first.path,
       refusal.position?.line ?? 1,
       refusal.position?.column ?? 1,
       'Not supported yet: ${refusal.reason}.',
     );
-    if (requireSsa ||
-        (contract != null && (!contract.allowsLegacy || plan == null))) {
+    if (requireSsa || (contract != null && !contract.allowsLegacy)) {
       throw CompileFailure([problem.because('this executable requires SSA')]);
     }
   }
@@ -172,7 +168,7 @@ Future<ExecutableBuild> _executable(
     bridge: plan?.bridge ?? noBridge,
     assets: assets,
   );
-  var code = _emit(module, options, entry: entrySymbol);
+  var code = _emit(module, options);
   var owned = 0;
   if (plan != null) {
     final fragments = await plan.compileBridge(
@@ -189,7 +185,7 @@ Future<ExecutableBuild> _executable(
     bytes: linkExecutable(
       code,
       target,
-      entry: target.system == .macos ? entrySymbol : linuxEntrySymbol,
+      entry: entrySymbol,
       identifier: Uri.file(path).pathSegments.last,
       namesFunctions: options.namesFunctions,
     ),
@@ -200,7 +196,8 @@ Future<ExecutableBuild> _executable(
 }
 
 ObjectPlan _plan(
-  SourceProgram program, {
+  SourceProgram program,
+  Target target, {
   bool executable = false,
   List<CExport<SourceUnit>> exports = const [],
   bool? verifiesSsa,
@@ -210,6 +207,7 @@ ObjectPlan _plan(
       if (!library.element.isInSdk)
         for (final unit in library.units) unit.ast,
   ],
+  target: target,
   entry: executable ? program.main.element.entryPoint : null,
   cExports: exports,
   verifiesSsa: verifiesSsa,
@@ -238,9 +236,7 @@ Future<({Uint8List bytes, String header})> buildLibrary(
   SsaObjectContract? ssaContract,
 }) async {
   final program = await loadProgram(path, sdk: sdk);
-  if (options.ssa &&
-      options.target == .macosArm64 &&
-      (kind == .object || kind == .static)) {
+  if (options.ssa && (kind == .object || kind == .static)) {
     try {
       return await _ssaObject(program, options, ssaContract, kind, name);
     } on CompileFailure catch (failure) {
@@ -256,7 +252,7 @@ Future<({Uint8List bytes, String header})> buildLibrary(
         program.main.units.first.path,
         1,
         1,
-        'Not supported yet: SSA builds macOS ARM64 objects and static libraries.',
+        'Not supported yet: SSA builds objects and static libraries.',
       ),
     ]);
   }
@@ -277,7 +273,7 @@ Future<({Uint8List bytes, String header})> buildLibrary(
   return (bytes: bytes, header: header);
 }
 
-/// A macOS ARM64 object of [program], in which the SSA compiler builds the
+/// An object of [program], in which the SSA compiler builds the
 /// functions it supports and this compiler the rest, which may call them.
 Future<({Uint8List bytes, String header})> _ssaObject(
   SourceProgram program,
@@ -287,35 +283,36 @@ Future<({Uint8List bytes, String header})> _ssaObject(
   String name,
 ) async {
   final api = libraryInterface(program, options.target);
-  final plan = _plan(program, exports: api.entries);
+  final plan = _plan(program, options.target, exports: api.entries);
   final simplifies = options.optimizations.contains(Optimization.simplifyMir);
-  final object = await plan.library(
-    archive: kind == .static ? Uri.file(name).pathSegments.last : null,
+  var object = await plan.library(
     simplifies: simplifies,
     workers: options.workers,
     contract: contract,
   );
-  if (object != null) return (bytes: object, header: api.header);
-  contract?.beforeLegacyCode();
-  final module = translateExports(
-    program,
-    api.entries,
-    target: options.target,
-    checksAssertions: options.checksAssertions,
-    bridge: plan.bridge,
-  );
-  final code = _emit(module, options);
-  final fragments = await plan.compileBridge(
-    code.externals,
-    simplifies: simplifies,
-    workers: options.workers,
-    onBatch: contract?.onBatch,
-  );
-  contract?.checkBodies(plan, fragments);
+  if (object == null) {
+    contract?.beforeLegacyCode();
+    final module = translateExports(
+      program,
+      api.entries,
+      target: options.target,
+      checksAssertions: options.checksAssertions,
+      bridge: plan.bridge,
+    );
+    final code = _emit(module, options);
+    final fragments = await plan.compileBridge(
+      code.externals,
+      simplifies: simplifies,
+      workers: options.workers,
+      onBatch: contract?.onBatch,
+    );
+    contract?.checkBodies(plan, fragments);
+    object = code.including(fragments);
+  }
   return (
     header: api.header,
     bytes: writeNativeLibrary(
-      code.including(fragments),
+      object,
       options.target,
       kind,
       name: name,
@@ -324,19 +321,18 @@ Future<({Uint8List bytes, String header})> _ssaObject(
   );
 }
 
-NativeObject _emit(HirModule module, CompileOptions options, {String? entry}) {
+NativeObject _emit(HirModule module, CompileOptions options) {
   final optimizesLowering = options.optimizations.contains(
     Optimization.foldLir,
   );
   return emitCode(
     lowerProgram(
       optimizeProgram(module, enabled: options.optimizations),
-      system: options.target.system,
+      target: options.target,
       collectsAlways: options.collectsAlways,
       foldsLir: optimizesLowering,
       sharesDispatch: optimizesLowering,
     ),
     target: options.target,
-    entry: entry,
   );
 }

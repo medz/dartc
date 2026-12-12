@@ -1,10 +1,11 @@
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
+import 'package:dartc_isa/allocation.dart';
+import 'package:dartc_isa/moves.dart';
 import 'package:dartc_object/dartc_object.dart';
 
 import 'allocation.dart';
 import 'encoding.dart';
-import 'moves.dart';
 
 part 'branches.dart';
 part 'pairs.dart';
@@ -22,8 +23,9 @@ final class FunctionEmitter(
   final String symbol,
   final String Function(Declaration) symbolOf, {
   final bool far = false,
+  final Set<String> pageStarts = const {},
 }) {
-  late final _allocation = Allocation(function);
+  late final _allocation = Allocation(function, pageStarts: pageStarts);
   late final _framed =
       _allocation.calls ||
       _allocation.saved.isNotEmpty ||
@@ -33,9 +35,6 @@ final class FunctionEmitter(
   late final _extra = (_bufferBase + _allocation.bufferBytes + 15) & -16;
   late final _blocks = {for (final block in function.blocks) block.id: block};
   Map<Object, Object>? _passedCache;
-  late final _parameters = {
-    for (final block in function.blocks) block.id: block.parameters,
-  };
   final _words = <int>[];
   (ValueId value, int word)? _lastAdd;
   final _labels = <Object, int>{};
@@ -375,7 +374,7 @@ final class FunctionEmitter(
             arguments,
             signature,
           ))
-            _moveOf(argument, .inRegister(register)),
+            _allocation.moveOf(argument, .inRegister(register)),
         ]);
         if (tail) _restoreFrame();
         _calls.add(CallSite(_words.length * 4, symbolOf(target)));
@@ -404,7 +403,8 @@ final class FunctionEmitter(
         final target = _read(address, 8);
         if (target != 8) _words.add(move(8, target));
         _moveAll([
-          for (final (i, a) in arguments.indexed) _moveOf(a, .inRegister(i)),
+          for (final (i, a) in arguments.indexed)
+            _allocation.moveOf(a, .inRegister(i)),
         ]);
         _words.add(callRegister(8));
         _flags = null;
@@ -424,8 +424,8 @@ final class FunctionEmitter(
         if (at < 4096 || at & 4095 != 0) {
           _words.add(addImmediate(d, at < 4096 ? sp : d, at & 4095));
         }
-      case DataAddress(:final symbol, :final pageStart):
-        final page = pageStart ? const <int>[] : _lows[id];
+      case DataAddress(:final symbol):
+        final page = pageStarts.contains(symbol) ? const <int>[] : _lows[id];
         _addresses.add(AddressSite(_words.length * 4, symbol, page));
         _words.add(pageAddress(d));
         if (page == null) _words.add(addImmediate(d, d, 0));
@@ -491,29 +491,15 @@ final class FunctionEmitter(
     null => null,
   };
 
-  Move _moveOf(ValueId value, Location to) => (
-    from: _allocation.locations[value],
-    bits: _allocation.constants[value],
-    to: to,
-  );
-
-  /// The moves an edge needs: a value already where its parameter lives
-  /// needs none, which lets the branch fall through to that block.
-  List<Move> _edgeMoves(Edge edge) {
-    final parameters = _parameters[edge.block]!;
-    return [
-      for (final (i, argument) in edge.arguments.indexed)
-        if (_allocation.locations[parameters[i]] case final to?)
-          if (_moveOf(argument, to) case final move when move.from != to) move,
-    ];
-  }
-
   void _transfer(Transfer end, BlockId? next) {
     switch (end) {
       case Return(:final value):
         if (_allocation.tailCalls.contains(value)) return;
         _moveAll([
-          _moveOf(value, .inRegister(resultRegister(function.signature))),
+          _allocation.moveOf(
+            value,
+            .inRegister(resultRegister(function.signature)),
+          ),
         ]);
         if (_frameless) {
           _words.add(returnToLink);
@@ -525,7 +511,7 @@ final class FunctionEmitter(
           _words.add(returnToLink);
         }
       case Jump(:final edge):
-        _moveAll(_edgeMoves(edge));
+        _moveAll(_allocation.edgeMoves(edge));
         if (edge.block != next) _jump(edge.block.index);
       case Branch(:final condition, :final yes, :final no):
         _branch(condition, yes, no, next);

@@ -4,9 +4,6 @@ import 'allocate.dart';
 import 'code.dart';
 import 'selection.dart';
 
-/// What runs a program on Linux, given its function and what it starts with.
-const linuxMainSymbol = '__libc_start_main';
-
 /// References and pointers occupy a machine word.
 extension MachineAccess on Width {
   Access get access => switch (this) {
@@ -133,9 +130,6 @@ abstract class Machine() implements Abilities {
 
   /// A function of C whose work [target] does.
   void emitExport(String target);
-
-  /// What Linux starts, which runs [main].
-  void emitLinuxEntry(String main);
 
   /// Makes a frame of [bytes], after calling a function that throws unless the
   /// stack has so many left if it [checksStack], or a little less. Calls
