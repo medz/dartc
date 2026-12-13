@@ -27,24 +27,28 @@ void _referenceCommand(List<String> own, int split, List<String> options) {
   }
 }
 
+/// Extract the named sources of a trusted native comparison.
+String Function(String) referenceSources(String notes, Directory directory) {
+  final text = File(notes).readAsStringSync().replaceAll('\r\n', '\n');
+  final blocks = RegExp(
+    r'^```\w+ ([\w.]+)\n([\s\S]*?)^```$',
+    multiLine: true,
+  ).allMatches(text);
+  final sources = {for (final block in blocks) block[1]!: block[2]!};
+  return (name) {
+    final source = sources[name];
+    if (source == null) throw FormatException('$notes has no $name block.');
+    return (File('${directory.path}/$name')..writeAsStringSync(source)).path;
+  };
+}
+
 /// Rebuilds one published reference on the current native host.
 void _fromNotes(String base, String notes) {
   final target = _target();
   final directory = Directory.systemTemp.createTempSync('dartc-probe-');
   try {
-    final text = File(notes).readAsStringSync().replaceAll('\r\n', '\n');
-    final blocks = RegExp(
-      r'^```\w+ ([\w.]+)\n([\s\S]*?)^```$',
-      multiLine: true,
-    ).allMatches(text);
-    final sources = {for (final block in blocks) block[1]!: block[2]!};
     String path(String name) => '${directory.path}/$name';
-    String extract(String name) {
-      final source = sources[name];
-      if (source == null) throw FormatException('$notes has no $name block.');
-      return (File(path(name))..writeAsStringSync(source)).path;
-    }
-
+    final extract = referenceSources(notes, directory);
     final caller = extract('caller.c');
     final kernel = extract('kernel.c');
     final asm = extract('${target.split('-').last}.S');

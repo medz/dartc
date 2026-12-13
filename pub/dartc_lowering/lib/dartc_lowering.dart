@@ -5,6 +5,7 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 
+part 'src/chains.dart';
 part 'src/regions.dart';
 part 'src/young.dart';
 
@@ -31,6 +32,7 @@ extension MirLowering on MirFunction {
     String Function(Declaration)? symbol,
     Map<BindingWord, int> bindings = const {},
     bool needsClassTags = true,
+    bool everyAllocation = false,
     HeapCalls heapCalls = noHeapCalls,
   }) => _Lowering(
     this,
@@ -38,6 +40,7 @@ extension MirLowering on MirFunction {
     symbol,
     bindings,
     needsClassTags,
+    everyAllocation,
     heapCalls,
   ).build();
 }
@@ -50,6 +53,7 @@ final class _Lowering(
   final String Function(Declaration)? symbol,
   final Map<BindingWord, int> bindings,
   final bool needsClassTags,
+  final bool everyAllocation,
   final HeapCalls heapCalls,
 ) {
   late var _next = function.valueLimit;
@@ -71,12 +75,7 @@ final class _Lowering(
   /// The block's last allocation since anything collected: the object, the
   /// objects young just before it, and the definitions and result of its
   /// path that collects.
-  ({
-    ValueId object,
-    Set<ValueId> before,
-    List<(ValueId, WordOp)> slow,
-    ValueId made,
-  })?
+  ({ValueId object, Set<ValueId> before, List<(ValueId, WordOp)> slow})?
   _allocation;
 
   /// The fields of new objects not yet written, by object. Holes are not
@@ -134,7 +133,9 @@ final class _Lowering(
       if (regions[i] case final end?) marks[end] = _mark();
       final writing = op is WriteField && !_unwritten.containsKey(op.value);
       final reads = writing ? [op.value] : mirInputs(op);
-      if (op is NewInstance || reads.any(_unwritten.containsKey)) {
+      if (op is NewInstance ||
+          op is NewChain ||
+          reads.any(_unwritten.containsKey)) {
         _definitions.addAll(_clearing());
       }
       final before = _definitions.length;
@@ -177,57 +178,65 @@ final class _Lowering(
       (zero, ConstI64(0)),
       for (final MapEntry(key: object, value: fields) in _unwritten.entries)
         for (final field in fields)
-          (ValueId(_next++), StoreWord(object, zero, .word, 8 * (field + 1))),
+          (
+            ValueId(_next++),
+            StoreWord(object, zero, .word, heapFormat.offsetOf(field)),
+          ),
     ];
     _unwritten.clear();
     return stores;
   }
 
   /// Ends the current block with [end] and starts [next].
-  void _split(Transfer end, BlockId next, List<ValueId> parameters) {
-    _blocks.add(BasicBlock(_segment, _segmentParameters, _definitions, end));
+  void _split(
+    Transfer end,
+    BlockId next,
+    List<ValueId> parameters, {
+    bool cold = false,
+  }) {
+    _blocks.add(
+      BasicBlock(_segment, _segmentParameters, _definitions, end, cold: cold),
+    );
     _segment = next;
     _segmentParameters = parameters;
     _definitions = [];
   }
 
-  /// Takes the object at the cursor while it stays below the hole's limit,
-  /// and otherwise calls the allocator, which finds another hole or
-  /// collects. The
-  /// object is the parameter of the block where both paths meet.
   Null _allocate(ValueId id, int tag, int fields) {
-    final bytes = 8 * objectWords(fields);
+    _reserve(id, tag, _add(ConstI64(heapFormat.allocationSize(fields))));
+    _unwritten[id] = {for (var field = 0; field < fields; field++) field};
+  }
+
+  /// Both the bump and the refill paths yield the first byte of a grant.
+  /// The batch loop writes a tag at the start of every object itself.
+  void _reserve(ValueId id, int tag, ValueId bytes, {bool batch = false}) {
     final heap = _heapBase ??= _add(DataAddress(heapState));
     final cursor = _add(LoadWord(heap, .word, youngCursor));
-    final after = _add(AddI64(cursor, _add(ConstI64(bytes))));
+    final after = _add(AddI64(cursor, bytes));
     final limit = _add(LoadWord(heap, .word, youngLimit));
     final full = _add(SignedLessI64(limit, after));
     final fast = BlockId(_nextBlock++), slow = BlockId(_nextBlock++);
     final join = BlockId(_nextBlock++);
     _split(Branch(full, Edge(slow), Edge(fast)), fast, const []);
     _add(StoreWord(heap, after, .word, youngCursor));
-    _add(StoreWord(cursor, _add(ConstI64(tag)), .word));
+    if (!batch) _add(StoreWord(cursor, _add(ConstI64(tag)), .word));
     _split(Jump(Edge(join, [cursor])), join, [id]);
-    final [tagged, sized, made] = [
-      for (var i = 0; i < 3; i++) ValueId(_next++),
-    ];
+    final tagged = ValueId(_next++), made = ValueId(_next++);
     final collecting = <(ValueId, WordOp)>[
       (tagged, ConstI64(tag)),
-      (sized, ConstI64(bytes)),
       (
         made,
         CallDirect(
           allocateObject,
-          [tagged, sized],
+          [tagged, bytes],
           signature: const CallSignature(returnsReference: true),
           collects: true,
         ),
       ),
     ];
     _cold.add((_blocks.length, slow, collecting, Jump(Edge(join, [made]))));
-    _allocation = (object: id, before: _young, slow: collecting, made: made);
+    _allocation = (object: id, before: _young, slow: collecting);
     _young = {id};
-    _unwritten[id] = {for (var field = 0; field < fields; field++) field};
   }
 
   void _writeFields(ValueId area, int width, ValueId Function(int) field) {
@@ -246,6 +255,7 @@ final class _Lowering(
   }
 
   WordOp? _operation(ValueId id, MirOp operation) => switch (operation) {
+    NewChain() => _chain(id, operation),
     NewInstance(:final classTag, :final fields, :final storage) => _newInstance(
       id,
       classTag,
@@ -260,15 +270,15 @@ final class _Lowering(
       .word,
       8 * slot,
     ),
-    ClassTag(:final receiver) => LoadWord(receiver, classTagWidth),
+    ClassTag(:final receiver) => LoadWord(receiver, heapFormat.tagWidth),
     ReadField(:final receiver, :final field, reference: true) => LoadReference(
       receiver,
-      8 * (field + 1),
+      heapFormat.offsetOf(field),
     ),
     ReadField(:final receiver, :final field) => LoadWord(
       receiver,
       .word,
-      8 * (field + 1),
+      heapFormat.offsetOf(field),
     ),
     WriteField(:final receiver, :final field, :final value, :final reference) =>
       _writeField(id, receiver, field, value, reference: reference),
@@ -327,7 +337,10 @@ final class _Lowering(
     ValueId value, {
     required bool reference,
   }) {
-    _definitions.add((id, StoreWord(receiver, value, .word, 8 * (field + 1))));
+    _definitions.add((
+      id,
+      StoreWord(receiver, value, .word, heapFormat.offsetOf(field)),
+    ));
     if (reference && !_young.contains(receiver)) _remember(receiver, value);
   }
 
@@ -338,7 +351,7 @@ final class _Lowering(
     InstanceStorage storage,
   ) {
     if (storage == .heap) return _allocate(id, tag!, fields);
-    _definitions.add((id, StackSpace(8 * (fields + 1))));
+    _definitions.add((id, StackSpace(heapFormat.offsetOf(fields))));
     if (needsClassTags && tag != null) {
       _add(StoreWord(id, _add(ConstI64(tag)), .word));
     }

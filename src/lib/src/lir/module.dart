@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:dartc_compiler/native.dart' show ManagedHeap;
+
 import 'block.dart';
 import 'value.dart';
 
@@ -35,8 +37,7 @@ final class LirExternal(
   final String name,
   final LirSignature signature, {
 
-  /// Whether it is Dart code built by `pub/`, which reads objects in place
-  /// and neither collects nor keeps them.
+  /// Whether the external participates in managed calls.
   final bool readsObjects = false,
 });
 
@@ -56,7 +57,7 @@ final class LirData(
 /// Symbols that emitted code defines: where it starts, and what is stored
 /// about references on the stack and about edges for throws. Only the runtime
 /// uses them.
-const textSymbol = '.text', stackMapSymbol = '.stackMaps';
+const textSymbol = '.text';
 const handlerSymbol = '.handlers';
 
 /// Where calls are in the source, for traces of the stack.
@@ -69,7 +70,7 @@ const buildIdSymbol = '.buildId';
 const isolateSymbol = '.isolate';
 
 /// Functions that code calls for allocations, throws and overflows.
-const allocateSymbol = '.allocate', throwSymbol = '.throw';
+const throwSymbol = '.throw';
 const stackOverflowSymbol = '.stackOverflow';
 
 /// A static holding the lowest address that the stack may reach.
@@ -116,6 +117,7 @@ final class LirTable(final String name, Iterable<String> functions) {
 
 /// A closed set of functions, external functions and data.
 final class LirModule({
+  final ManagedHeap? heap,
   Iterable<LirFunction> functions = const [],
   Iterable<LirExternal> externals = const [],
   Iterable<LirData> data = const [],

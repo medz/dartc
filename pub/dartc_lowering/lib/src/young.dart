@@ -41,7 +41,7 @@ extension on _Lowering {
     var through = young;
     for (final (id, op) in block.definitions) {
       through = switch (op) {
-        NewInstance(storage: .heap) => {id},
+        NewInstance(storage: .heap) || NewChain() => {id},
         StaticCall(:final target) when heapCalls.collecting.contains(target) =>
           {},
         Invoke() when heapCalls.collecting.isNotEmpty => {},
@@ -55,12 +55,11 @@ extension on _Lowering {
   /// just allocated into one that was young before needs that only when the
   /// allocation collected, so its path that collects tells it instead.
   void _remember(ValueId receiver, ValueId value) {
-    if (_allocation
-        case (:final object, :final before, :final slow, :final made)
+    if (_allocation case (:final object, :final before, :final slow)
         when value == object && before.contains(receiver)) {
-      slow.add((ValueId(_next++), CallDirect(rememberStore, [receiver, made])));
+      slow.add((ValueId(_next++), CallDirect(rememberStore, [receiver])));
     } else {
-      _add(CallDirect(rememberStore, [receiver, value]));
+      _add(CallDirect(rememberStore, [receiver]));
     }
   }
 }

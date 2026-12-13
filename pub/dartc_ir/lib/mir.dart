@@ -61,6 +61,33 @@ final class NewInstance(
   final InstanceStorage storage = .frame,
 }) extends MirOp;
 
+/// A null-terminated sequence of fresh instances. The first instance built
+/// has index one, and its link is null. Each later link points back to the
+/// previous instance. The result is the last instance or null at zero.
+final class NewChain(
+  final ValueId length,
+  final int classTag,
+  final int link,
+  List<int?> values,
+) extends MirOp {
+  /// Other fields hold their constant word, or the index for a null entry.
+  final List<int?> values = .unmodifiable(values);
+}
+
+extension AllocationSite on MirOp {
+  ({int tag, int fields})? get heapAllocation => switch (this) {
+    NewInstance(storage: .heap, :final classTag?, :final fields) => (
+      tag: classTag,
+      fields: fields,
+    ),
+    NewChain(:final classTag, :final values) => (
+      tag: classTag,
+      fields: values.length,
+    ),
+    _ => null,
+  };
+}
+
 /// Scalar cells owned by this activation. The address may be lent to a callee.
 final class NewCells(final int count) extends MirOp;
 
@@ -167,6 +194,7 @@ bool isNonthrowingScalarOp(MirOp op) => switch (op) {
   IntLess() ||
   IsNull() ||
   NewInstance() ||
+  NewChain() ||
   NewCells() ||
   ReadCell() ||
   WriteCell() ||
@@ -190,6 +218,7 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
   NewInstance() ||
   NewCells() ||
   ReadBinding() => const [],
+  NewChain(:final length) => [length],
   ClassTag(:final receiver) || ReadField(:final receiver) => [receiver],
   WriteField(:final receiver, :final value) => [receiver, value],
   ReadCell(:final area) => [area],
@@ -220,6 +249,8 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
   NewInstance() ||
   NewCells() ||
   ReadBinding() => op,
+  NewChain(:final length, :final classTag, :final link, :final values) =>
+    NewChain(value(length), classTag, link, values),
   ReadCell(:final area, :final slot) => ReadCell(value(area), slot),
   WriteCell(:final area, :final slot, value: final id) => WriteCell(
     value(area),

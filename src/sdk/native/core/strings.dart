@@ -1,5 +1,4 @@
-import 'dart:_heap/layout.dart' show Objects;
-import 'dart:_heap/machine.dart' show addressOf, isSame;
+import 'dart:_heap/machine.dart' show addressOf, inlineStart, isSame;
 import 'dart:_internal' show moveMemory, reachabilityFence;
 import 'dart:_heap/objects.dart'
     show
@@ -256,8 +255,8 @@ class _StringBase {
     // Longer copies go to the C library, which moves wider words.
     if (bytes >= 64) {
       moveMemory(
-        addressOf(to) + Objects.elementsOffset + at,
-        addressOf(this) + Objects.elementsOffset + from,
+        addressOf(to) + inlineStart() + at,
+        addressOf(this) + inlineStart() + from,
         bytes,
       );
       reachabilityFence(this);

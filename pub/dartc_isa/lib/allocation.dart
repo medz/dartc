@@ -17,12 +17,51 @@ extension type const Location._(int _code) {
 /// even tail transfers and frameless leaves as full calls for this bound.
 int integerFrameBound(LirFunction function) {
   var bytes = 8 * function.valueLimit;
+  var captures = false;
   for (final block in function.blocks) {
     for (final (_, op) in block.definitions) {
       if (op is StackSpace) bytes += (op.bytes + 7) & -8;
+      if (op is CallDirect && (op.capture?.isNotEmpty ?? true)) captures = true;
     }
   }
+  // Captured words can be live in the caller alone. The map has
+  // sixteen save codes, one per preserved word register.
+  if (captures) bytes += 16 * 8;
   return 16 + ((bytes + 15) & -16);
+}
+
+/// A tighter bound for word-only runtime functions with many blocks.
+/// Only values read outside their defining block can span a block
+/// boundary. The scan reuses a spill slot unless all slots are live at
+/// once. Count those values, every value of the largest block and the
+/// entire preserved bank, including any words captured for a stack walk.
+int wordServiceFrameBound(LirFunction body) {
+  final across = <ValueId>{};
+  var largest = 0, buffers = 0;
+  for (final block in body.blocks) {
+    final local = {
+      ...block.parameters,
+      for (final d in block.definitions) d.$1,
+    };
+    if (local.length > largest) largest = local.length;
+    void read(ValueId id) {
+      if (!local.contains(id)) across.add(id);
+    }
+
+    for (final (_, op) in block.definitions) {
+      if (op is StackSpace) buffers += (op.bytes + 7) & -8;
+      operandsOf(op).forEach(read);
+    }
+    if (block.end case Branch(:final condition)) read(condition);
+    if (block.end case Return(:final value)) read(value);
+    for (final edge in block.end.edges) {
+      edge.arguments.forEach(read);
+    }
+  }
+  final bytes = (largest + across.length + 16) * 8 + buffers;
+  final bound = 16 + ((bytes + 15) & -16);
+  final all = integerFrameBound(body);
+  return bound < all ? bound : all;
 }
 
 /// Stack bounds for an acyclic group of native services. A direct call
@@ -31,6 +70,7 @@ int integerFrameBound(LirFunction function) {
 Map<Declaration, int> callFrameBounds(
   Iterable<LirFunction> services, {
   required int indirectBytes,
+  int Function(LirFunction) frameBytes = integerFrameBound,
 }) {
   final bodies = {for (final body in services) body.declaration: body};
   final bounds = <Declaration, int>{};
@@ -49,7 +89,7 @@ Map<Declaration, int> callFrameBounds(
         if (nested > peak) peak = nested;
       }
     }
-    return bounds[body.declaration] = integerFrameBound(body) + peak;
+    return bounds[body.declaration] = frameBytes(body) + peak;
   }
 
   bodies.values.forEach(depth);
@@ -85,27 +125,67 @@ base class RegisterAllocation(
     for (final i in function.signature.doubles) function.parameters[i],
   };
 
+  /// Let a reference walk fall through to its test. A jump back to the
+  /// test followed by a taken branch otherwise costs two transfers per link.
+  /// Keep the entry and any exit served before its prologue in place.
+  List<BasicBlock<WordOp>> layout({BlockId? earlyExit}) {
+    final blocks = function.blocks;
+    final walks = <BlockId, BasicBlock<WordOp>>{};
+    if (references.isNotEmpty) {
+      for (final b in blocks.skip(1)) {
+        if (b.end case Jump(:final edge)
+            when !b.cold &&
+                b.id != earlyExit &&
+                b.definitions.any((d) => d.$2 is LoadReference)) {
+          walks[edge.block] = b;
+        }
+      }
+    }
+    final before = <BlockId, BasicBlock<WordOp>>{};
+    for (final header in blocks.skip(1)) {
+      final step = walks[header.id];
+      if (step != null &&
+          !header.cold &&
+          header.id != earlyExit &&
+          header.end is Branch &&
+          header.end.edges.any((e) => e.block == step.id)) {
+        before[header.id] = step;
+      }
+    }
+    final moved = before.values.toSet();
+    return [
+      for (final b in blocks)
+        if (!b.cold && b.id != earlyExit && !moved.contains(b)) ...[
+          ?before[b.id],
+          b,
+        ],
+      for (final b in blocks)
+        if (b.cold && b.id != earlyExit) b,
+      if (earlyExit != null) blocks.firstWhere((b) => b.id == earlyExit),
+    ];
+  }
+
   /// Calls that can return directly in the caller's result register.
   final tailCalls = <ValueId>{};
 
   /// Values that hold a heap reference or null.
   final references = <ValueId>{};
 
-  /// The slots holding references across each call that can collect.
-  final safepoints = <ValueId, List<int>>{};
+  /// References live across a collecting call, in slots and preserved words.
+  final safepoints = <ValueId, ({List<int> slots, List<int> registers})>{};
 
   /// The preserved registers that the function uses.
   final saved = <int>[];
   var slots = 0;
   final buffers = <ValueId, int>{};
   var bufferBytes = 0;
-  bool get calls => _callPositions.isNotEmpty;
+  bool get calls => _calls.isNotEmpty;
 
   final _uses = <ValueId, int>{};
   final _start = <BlockId, int>{}, _end = <BlockId, int>{};
   final _intervals = <ValueId, (int, int)>{};
-  final _callPositions = <int>[];
-  final _collections = <ValueId, int>{};
+  final _calls = <ValueId>{};
+  final _preserve = <ValueId>{};
   late final _liveIn = <BlockId, Set<ValueId>>{
     for (final block in function.blocks) block.id: {},
   };
@@ -128,9 +208,10 @@ base class RegisterAllocation(
     if (buffers.isNotEmpty) tailCalls.clear();
     _references();
     _live();
+    final roots = _liveAtCalls();
     _hint();
     _scan();
-    _mapSafepoints();
+    _mapSafepoints(roots);
   }
 
   /// A block parameter holds a reference when any edge supplies one.
@@ -165,10 +246,12 @@ base class RegisterAllocation(
     }
   }
 
-  /// Records the references live after each collecting call. Intervals
-  /// cover blocks where a value was never defined, so this walks each block
-  /// back from what its successors need instead.
-  void _mapSafepoints() {
+  /// The same backwards walk identifies words to preserve at every call
+  /// and reference roots at collecting calls. An interval can span an
+  /// unrelated branch in which the value is never live.
+  Map<ValueId, List<ValueId>> _liveAtCalls() {
+    final roots = <ValueId, List<ValueId>>{};
+    if (!calls) return roots;
     for (final block in function.blocks) {
       final live = {
         for (final edge in block.end.edges) ..._liveIn[edge.block]!,
@@ -176,17 +259,35 @@ base class RegisterAllocation(
       };
       for (final (id, operation) in block.definitions.reversed) {
         live.remove(id);
-        if (_collections.containsKey(id)) {
-          final slots = [
-            for (final value in live)
-              if (references.contains(value)) locations[value]!.slot,
-          ]..sort();
-          if (slots.isNotEmpty) safepoints[id] = slots;
+        if (_calls.contains(id)) {
+          _preserve.addAll(live);
+          if (operation
+              case CallDirect(collects: true) || CallAddress(collects: true)) {
+            roots[id] = live.where(references.contains).toList();
+          }
         }
         if (!comparisons.containsKey(id)) {
           live.addAll(operandsOf(operation).expand(_read));
         }
       }
+    }
+    return roots;
+  }
+
+  void _mapSafepoints(Map<ValueId, List<ValueId>> roots) {
+    for (final MapEntry(key: id, value: values) in roots.entries) {
+      final slots = <int>[], bank = <int>[];
+      for (final value in values) {
+        final where = locations[value]!;
+        if (where.isRegister) {
+          final index = registers.preserved.indexOf(where.register);
+          assert(index >= 0);
+          bank.add(index);
+        } else {
+          slots.add(where.slot);
+        }
+      }
+      safepoints[id] = (slots: slots..sort(), registers: bank..sort());
     }
   }
 
@@ -277,10 +378,16 @@ base class RegisterAllocation(
         writes.add(id);
         if ((operation is CallDirect || operation is CallAddress) &&
             !tailCalls.contains(id)) {
-          _callPositions.add(position);
+          _calls.add(id);
           if (operation
               case CallDirect(collects: true) || CallAddress(collects: true)) {
-            _collections[id] = position;
+            if (operation case CallDirect(:final capture)) {
+              final bank = registers.preserved;
+              for (final r
+                  in capture == null ? bank : capture.map((i) => bank[i])) {
+                if (!saved.contains(r)) saved.add(r);
+              }
+            }
           }
         }
         if (!comparisons.containsKey(id)) {
@@ -405,20 +512,13 @@ base class RegisterAllocation(
       });
     final active = <ValueId>[];
     for (final value in order) {
-      final (start, end) = _intervals[value]!;
+      final (start, _) = _intervals[value]!;
       active.removeWhere((other) => _intervals[other]!.$2 < start);
       final busy = {
         for (final other in active)
           if (locations[other]! case final at when at.isRegister) at.register,
       };
-      final crosses = _callPositions.any((call) => start < call && call < end);
-      // The collector finds references only in slots named by safepoints.
-      if (references.contains(value) &&
-          _collections.values.any((call) => start < call && call < end)) {
-        locations[value] = .inSlot(_slotFor(value, active));
-        active.add(value);
-        continue;
-      }
+      final crosses = _preserve.contains(value);
       final floating = doubles.contains(value);
       final preserved = floating
           ? registers.preservedDoubles

@@ -1,7 +1,6 @@
-import 'dart:collection';
 import 'dart:typed_data';
 
-import 'package:dartc_compiler/heap.dart' show ClassKinds, Objects;
+import 'package:dartc_compiler/native.dart' show ManagedHeap;
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/lir.dart';
 
@@ -10,9 +9,6 @@ import 'dispatch.dart';
 
 /// The object holding the program's global variables.
 const globalsSymbol = '.globals';
-
-/// What the collector needs to know of each class.
-const classTableSymbol = '.classes';
 
 /// For each class, the type that decides by class that its objects are of.
 const _sealedSymbol = '.sealed';
@@ -41,7 +37,7 @@ final class StaticData(final HirModule module, final ObjectLayout _layout) {
     for (final (i, global) in _globals.indexed) {
       _offsets[global] = firstGlobal + i * 8;
     }
-    if (_globals.isNotEmpty || module.allocate != null) {
+    if (_globals.isNotEmpty) {
       final words = _Words(firstGlobal + _globals.length * 8);
       for (final global in _globals) {
         _set(words, _offsets[global]!, global.initial);
@@ -92,7 +88,6 @@ final class StaticData(final HirModule module, final ObjectLayout _layout) {
   /// of [HirModule.sealedTypes] that its objects are of, or null.
   late final String sealedTypes = () {
     final words = _Words(8 + _layout.classes.length * 8);
-    words.data.setUint32(Objects.flagsOffset, Objects.fixedFlag, .little);
     module.sealedTypes.forEach((type, test) {
       final passing = module.tests[test]!, symbol = constant(type);
       for (final class_ in passing) {
@@ -116,20 +111,22 @@ final class StaticData(final HirModule module, final ObjectLayout _layout) {
     final words = _Words(
       _layout.sizeOf(target) + (elements?.length ?? 0) * elementBytes,
     );
-    words.data
-      ..setUint32(Objects.classOffset, _layout.numberOf(target)!, .little)
-      ..setUint32(Objects.flagsOffset, Objects.fixedFlag, .little);
+    words.data.setUint32(
+      ManagedHeap.format.tag,
+      _layout.numberOf(target)!,
+      .little,
+    );
     fields.forEach((field, value) {
       _set(words, _layout.offsetOf(field), value);
     });
     if (elements != null) {
-      words.data.setInt64(Objects.lengthOffset, elements.length, .little);
+      words.data.setInt64(ManagedHeap.format.count, elements.length, .little);
     }
     for (final (i, element) in (elements ?? const []).indexed) {
       if (target.elements == .references) {
-        _set(words, Objects.elementsOffset + i * 8, element);
+        _set(words, ManagedHeap.format.payload + i * 8, element);
       } else {
-        words.data.setUint8(Objects.elementsOffset + i, element as int);
+        words.data.setUint8(ManagedHeap.format.payload + i, element as int);
       }
     }
     final symbol = '.const.${_constants.length}';
@@ -157,67 +154,32 @@ final class StaticData(final HirModule module, final ObjectLayout _layout) {
     }
   }
 
-  /// For each class, where its record is; then each record: the number of
-  /// references in fields that it keeps, its kind, their offsets, and those of
-  /// other fields if it is weak.
-  ///
-  /// The word of the kind also has bit 7 set for arrays of bytes, and the size
-  /// of the fields above bit 8, for copying objects.
-  LirData classTable() {
-    final words = <int>[], starts = <int>[];
-    final offsets = HashMap<List<int>, int>(
-      hashCode: Object.hashAll,
-      equals: (a, b) {
-        if (a.length != b.length) return false;
-        for (var i = 0; i < a.length; i++) {
-          if (a[i] != b[i]) return false;
-        }
-        return true;
-      },
-    );
-    for (final class_ in _layout.classes) {
-      // A number that no class has holds nothing.
-      final record = class_ == null ? [0, ClassKinds.plain] : _record(class_);
-      starts.add(
-        offsets.putIfAbsent(record, () {
-          final start = (_layout.classes.length + words.length) * 4;
-          words.addAll(record);
-          return start;
-        }),
+  void describe(ManagedHeap heap) {
+    for (final (tag, class_) in _layout.classes.indexed) {
+      if (class_ == null) continue;
+      heap.describeClass(
+        tag,
+        class_.fields.length,
+        [
+          for (final (i, field) in class_.fields.indexed)
+            if (field.type == .reference && !field.isWeak) i,
+        ],
+        stride: switch (class_.elements) {
+          .references => 8,
+          .bytes => 1,
+          null => 0,
+        },
+        deferred: [
+          for (final (i, field) in class_.fields.indexed)
+            if (field.isWeak) i,
+        ],
+        resources: [
+          if (class_.weakness == .entries)
+            for (final (i, field) in class_.fields.indexed)
+              if (field.type == .integer) i,
+        ],
       );
     }
-    return LirData(
-      classTableSymbol,
-      Uint32List.fromList([...starts, ...words]).buffer.asUint8List(),
-    );
-  }
-
-  List<int> _record(HirClass class_) {
-    final kept = [
-      for (final field in class_.fields)
-        if (field.type == .reference && !field.isWeak) field,
-    ];
-    final weakness = class_.weakness;
-    final fields = [
-      ...kept,
-      if (weakness != null)
-        for (final field in class_.fields)
-          if (!kept.contains(field)) field,
-    ];
-    final kind = switch (weakness) {
-      .references => ClassKinds.references,
-      .properties => ClassKinds.properties,
-      .entries => ClassKinds.entries,
-      .queues => ClassKinds.queues,
-      null when class_.elements == .references => ClassKinds.arrays,
-      null => ClassKinds.plain,
-    };
-    final bytes = class_.elements == .bytes ? ClassKinds.bytesFlag : 0;
-    return [
-      kept.length,
-      kind | bytes | _layout.sizeOf(class_) << ClassKinds.sizeShift,
-      for (final field in fields) _layout.offsetOf(field),
-    ];
   }
 }
 

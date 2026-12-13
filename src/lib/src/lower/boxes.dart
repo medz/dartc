@@ -1,4 +1,4 @@
-import 'package:dartc_compiler/heap.dart' show Objects;
+import 'package:dartc_compiler/native.dart' show ManagedHeap;
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/lir.dart';
 
@@ -57,9 +57,7 @@ final class BoxLowering(
   }
 
   void _fill(LirBlock block, HirClass target, LirValue object, LirValue value) {
-    _layout
-      ..setClass(block, object, target)
-      ..store(block, target.fields.single, object, value);
+    _layout.store(block, target.fields.single, object, value);
   }
 
   /// What [object] has in [field]. Returns the block that continues, too.
@@ -84,7 +82,7 @@ final class BoxLowering(
     required bool mayBeInteger,
   }) {
     LirValue load(LirBlock block) =>
-        block.add(Load(.u32, object, offset: Objects.classOffset));
+        block.add(Load(.u32, object, offset: ManagedHeap.format.tag));
     final integers = _integers;
     if (!mayBeInteger || integers == null) return (block, load(block));
     return _choose(

@@ -183,6 +183,7 @@ final class ClassTable(
 
   /// The numbers that code compiled elsewhere reads from objects of classes.
   final Map<InterfaceElement, int> _numbers = const {},
+  final Set<FieldElement> _externalStores = const {},
 ]) {
   final levels = LevelTable();
   final _classes = <Level, HirClass>{};
@@ -286,7 +287,7 @@ final class ClassTable(
       type,
       isFinal: element.isFinal && !element.isLate,
       isWeak: _declarations.pragmaOf(element, 'dartc:weak') != null,
-      hasKnownStores: type == .reference,
+      hasKnownStores: type == .reference && !_externalStores.contains(element),
     );
     final isSet = element.isLate ? HirField('$name is set', .boolean) : null;
     _fields[(level, element)] = (value: value, isSet: isSet);

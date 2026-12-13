@@ -37,6 +37,9 @@ and `parallel_base` to the full base commit. This builds the current
 compiler on each native runner, then records one comparison per host in
 the job summaries. This mode collects evidence, including regressions.
 
+The [shared heap measurements](heap.md) also rebuild mixed callers with
+a body contract and compare their exact CLI output against that build.
+
 For custom callers, with the two controls and an independent expected stdout file
 in `$work`, run the following at the candidate commit. Set `base` to the
 revision before the change. This comparison times three programs at one

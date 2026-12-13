@@ -4,7 +4,7 @@ import 'dart:isolate';
 import 'format.dart';
 import 'programs.dart';
 
-typedef _Program = ({String name, File entry, List<String> args});
+typedef BenchmarkProgram = ({String name, File entry, List<String> args});
 
 final class _Build(final String compiler, final File executable) {
   final micros = <int>[];
@@ -26,7 +26,7 @@ void main(List<String> args) {
   try {
     print('| Program | Compiler | Size | Peak RSS | Time |');
     print('| --- | --- | ---: | ---: | ---: |');
-    for (final program in _programs(bench, scratch)) {
+    for (final program in benchmarkPrograms(bench, scratch)) {
       _compare(program, dartc, scratch);
     }
   } finally {
@@ -34,7 +34,7 @@ void main(List<String> args) {
   }
 }
 
-List<_Program> _programs(Uri bench, Directory scratch) {
+List<BenchmarkProgram> benchmarkPrograms(Uri bench, Directory scratch) {
   Uri rootOf(String name) =>
       Isolate.resolvePackageUriSync(Uri.parse('package:$name/$name.dart'))!
           .resolve('../');
@@ -77,7 +77,7 @@ List<_Program> _programs(Uri bench, Directory scratch) {
   ];
 }
 
-void _compare(_Program program, String dartc, Directory scratch) {
+void _compare(BenchmarkProgram program, String dartc, Directory scratch) {
   File output(String compiler) {
     final file = File.fromUri(
       scratch.uri.resolve('${program.name}/$compiler/app'),

@@ -10,6 +10,7 @@ import 'package:dartc_compiler/source.dart';
 import 'package:dartc_compiler/translate.dart';
 import 'package:dartc_driver/dartc_driver.dart'
     show
+        BridgeCompiler,
         CExport,
         linkExecutable,
         writeNativeLibrary,
@@ -165,20 +166,24 @@ ExecutableBuild Function() _prepareExecutable(
   );
   final compiler = plan?.bridgeCompiler(executable: true);
   return () {
-    final code = _emit(module, options);
-    final bridge = compiler?.compile(code.externals, contract: contract);
-    final owned = bridge?.fragments.length ?? 0;
+    var owned = 0;
+    final code = _emit(
+      module,
+      options,
+      compiler: compiler,
+      contract: contract,
+      onBodies: (count) => owned = count,
+    );
     return (
       bytes: linkExecutable(
         code,
         target,
         entry: entrySymbol,
-        bridge: bridge,
         identifier: Uri.file(path).pathSegments.last,
         namesFunctions: options.namesFunctions,
       ),
       backend: owned == 0 ? ExecutableBackend.legacy : ExecutableBackend.mixed,
-      functions: (pub: owned, all: code.functionNames.length + owned),
+      functions: (pub: owned, all: code.functionNames.length),
       fallback: problem,
     );
   };
@@ -307,17 +312,17 @@ _LibraryBuild Function() _prepareObject(
     bridge: plan.bridge,
   );
   final compiler = plan.bridgeCompiler();
-  return () {
-    final code = _emit(module, options);
-    final (:fragments, :imports) = compiler.compile(
-      code.externals,
-      contract: contract,
-    );
-    return write(code.including(fragments, imports: imports));
-  };
+  return () =>
+      write(_emit(module, options, compiler: compiler, contract: contract));
 }
 
-NativeObject _emit(HirModule module, CompileOptions options) {
+NativeObject _emit(
+  HirModule module,
+  CompileOptions options, {
+  BridgeCompiler? compiler,
+  SsaCodeContract? contract,
+  void Function(int)? onBodies,
+}) {
   final optimizesLowering = options.optimizations.contains(
     Optimization.foldLir,
   );
@@ -330,5 +335,8 @@ NativeObject _emit(HirModule module, CompileOptions options) {
       sharesDispatch: optimizesLowering,
     ),
     target: options.target,
+    compiler: compiler,
+    contract: contract,
+    onBodies: onBodies,
   );
 }

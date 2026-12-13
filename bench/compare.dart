@@ -37,7 +37,7 @@ Future<void> main(List<String> arguments) async {
   final own = split < 0 ? arguments : arguments.sublist(0, split);
   final options = split < 0 ? <String>[] : arguments.sublist(split + 1);
   if (own.firstOrNull == '--references') {
-    _requireCommittedSources(_repository());
+    requireCommittedSources(_repository());
     _referenceCommand(own, split, options);
     return;
   }
@@ -70,7 +70,7 @@ Future<void> main(List<String> arguments) async {
     exit(64);
   }
   final repository = _repository();
-  _requireCommittedSources(repository);
+  requireCommittedSources(repository);
   final scratch = Directory('$repository/.dart_tool')
       .createTempSync('compare-');
   try {
@@ -89,7 +89,7 @@ Future<void> main(List<String> arguments) async {
   }
 }
 
-void _requireCommittedSources(String repository) {
+void requireCommittedSources(String repository) {
   final changes =
       _run('git', [
             'status',

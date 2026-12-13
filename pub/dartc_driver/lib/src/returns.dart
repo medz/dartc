@@ -24,6 +24,7 @@ bool _knownStackOp(MirOp op) =>
 _integerReturns(
   Iterable<MirFunction> functions, {
   int Function(Declaration)? frameBytes,
+  int Function(Declaration)? serviceFrames,
   Map<Declaration, int>? knownStackFrames,
 }) {
   // Typed catches keep their exception behavior. They need a stack proof
@@ -35,14 +36,18 @@ _integerReturns(
   final stateful = <Declaration>{}, selfCalls = <Declaration>{};
   final calleePeaks = <Declaration, int>{};
   for (final body in functions) {
+    final calls = body.callees.toSet(), id = body.declaration;
+    // A loop reuses the same native frame. Termination and the ordering
+    // argument for recursive calls still require a forward graph.
+    final forward = !stackOnly || calls.contains(id);
     if (body.blocks.any(
       (b) =>
-          b.end.edges.any((e) => e.block.index <= b.id.index) ||
+          forward && b.end.edges.any((e) => e.block.index <= b.id.index) ||
           b.definitions.any((d) => !allows(d.$2)),
     )) {
       continue;
     }
-    final calls = body.callees.toSet(), id = body.declaration;
+    if (serviceFrames != null) calleePeaks[id] = serviceFrames(id);
     if (knownStackFrames != null) {
       if (body.blocks.any(
         (b) => b.definitions.any((d) => d.$2 is IntToString),

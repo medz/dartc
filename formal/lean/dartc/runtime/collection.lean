@@ -1,0 +1,49 @@
+import Std
+
+namespace collection
+
+-- The result is observed at the reads of the collector. The input graph
+-- and the locations the caller keeps live are fixed before tracing.
+abbrev Edge := Nat × Nat
+
+inductive Reachable (roots : List Nat) (edges : List Edge) : Nat → Prop where
+  | root (h : x ∈ roots) : Reachable roots edges x
+  | field (parent : Reachable roots edges x) (h : (x,y) ∈ edges) :
+    Reachable roots edges y
+
+structure Observation where
+  read : List Nat
+  visited : List Nat
+  before : List (List Nat)
+  after : List (List Nat)
+
+def Kept (out : Observation) (x : Nat) : Prop :=
+  x < out.before.length ∧ out.after[x]? = out.before[x]?
+
+instance (out : Observation) (x : Nat) : Decidable (Kept out x) :=
+  inferInstanceAs (Decidable (_ ∧ _))
+
+-- Root names are distinct. Reading a slot twice cannot compensate for a
+-- live slot omitted from the map. Edges can point back into a cycle.
+def accepts (roots : List Nat) (edges : List Edge) (out : Observation) : Bool :=
+  decide (out.read.length = roots.length) &&
+  roots.all (fun r => decide (r ∈ out.read)) &&
+  out.read.all (fun r => decide (r ∈ out.visited)) &&
+  edges.all (fun e => decide (e.1 ∈ out.visited → e.2 ∈ out.visited)) &&
+  out.visited.all (fun r => decide (Kept out r))
+
+theorem accepts_sound {roots : List Nat} {edges : List Edge} {out : Observation}
+    (ok : accepts roots edges out = true) :
+    (∀ x ∈ roots, x ∈ out.read) ∧
+    ∀ x, Reachable roots edges x → x ∈ out.visited ∧ Kept out x := by
+  simp only [accepts, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at ok
+  rcases ok with ⟨⟨⟨⟨_, read⟩, seen⟩, closed⟩, kept⟩
+  refine ⟨read, ?_⟩
+  intro x hx
+  have visited : x ∈ out.visited := by
+    induction hx with
+    | root h => exact seen _ (read _ h)
+    | field _ h ih => exact closed _ h ih
+  exact ⟨visited, kept _ visited⟩
+
+end collection

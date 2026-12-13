@@ -1,13 +1,34 @@
 part of '../dartc_driver.dart';
 
-/// Bounds the frames an allocation or a remembered store adds: every heap
-/// service at once. The system calls they make cannot reenter Dart.
-int _heapFrameBound() => heapServices(
-  _pages(linux: false),
-  anchor: '',
-  everyAllocation: false,
-  remembers: true,
-).map(integerFrameBound).fold(0, (a, b) => a + b);
+/// Include each optional root source, trace step and release on the
+/// longest call path. Varying offsets and layout counts are data.
+Map<Declaration, int> _heapFrameBounds({required bool mixed}) {
+  final services = heapServices(
+    _pages(linux: false),
+    anchor: '',
+    everyAllocation: false,
+    remembers: true,
+    initializes: mixed,
+    roots: mixed
+        ? const HeapRoots(globals: '', count: 1, suspended: '', untyped: true)
+        : const HeapRoots(),
+    entries: {
+      if (mixed) ...[registerResource, nextAttachment],
+    },
+    layouts: [
+      if (mixed) ...[
+        HeapLayout(0, [], stride: 8),
+        HeapLayout(2, [], deferred: [0, 1]),
+        HeapLayout(6, [], deferred: [0, 1, 2], resources: [3, 4, 5]),
+      ],
+    ],
+  );
+  return callFrameBounds(
+    services,
+    indirectBytes: 0,
+    frameBytes: wordServiceFrameBound,
+  );
+}
 
 String _serviceSymbol(Declaration d) =>
     d.library == 'libc' ? d.name : '${d.library}.${d.name}';
@@ -22,7 +43,9 @@ List<LirFunction> _helpers(
   Target target,
   Set<String> called,
   int? lineBytes,
-  bool heap,
+  FrameUses? frames,
+  String anchor,
+  Iterable<HeapLayout> layouts,
   bool collectsAlways,
 ) => [
   if (called.contains(_serviceSymbol(decimalText))) formatDecimal(),
@@ -34,12 +57,15 @@ List<LirFunction> _helpers(
         accessor,
         writable: called.contains(_serviceSymbol(setConsoleHook)),
       ),
-  if (heap)
-    ...heapServices(
-      _pages(linux: target.system == .linux),
-      anchor: _entry,
-      everyAllocation: collectsAlways,
-      remembers: called.contains(_serviceSymbol(rememberStore)),
+  if (frames != null)
+    ..._managedServices(
+      target,
+      null,
+      called,
+      anchor,
+      frames: frames,
+      layouts: layouts,
+      collectsAlways: collectsAlways,
     ),
 ];
 
@@ -67,33 +93,32 @@ CommandImage _linkCommand(
       for (final r in f.relocations) r.symbol,
   };
   final hookWritable = called.contains(_serviceSymbol(setConsoleHook));
-  final helpers = _helpers(target, called, lineBytes, heap, collectsAlways);
+  final frames = heap ? _frameUses(functions) : null;
+  final anchor = functions.first.symbol;
+  final helpers = _helpers(
+    target,
+    called,
+    lineBytes,
+    frames,
+    anchor,
+    layouts?.values ?? const [],
+    collectsAlways,
+  );
   Fragment compile(LirFunction fn) =>
       _compileFunction(target, fn, _serviceSymbol(fn.declaration), (id) {
         if (id.library == 'libc') imports.add(id.name);
         return symbolOf(id);
       });
 
-  final ignoreBrokenPipes =
-      target.system == .linux && called.contains(_serviceSymbol(consoleLine));
-  final wrapped = needsCount || heap || ignoreBrokenPipes;
-  final start = wrapped ? _entry : symbolOf(main);
-  final textFragments = [
-    if (wrapped)
-      compile(
-        _commandEntry(
-          main,
-          needsCount: needsCount,
-          heap: heap,
-          ignoreBrokenPipes: ignoreBrokenPipes,
-        ),
-      ),
+  final entry = _commandEntry(main, target, called, needsCount: needsCount);
+  final start = entry == null ? symbolOf(main) : _entry;
+  final (:wrapper, :storage) = _startup(target, start, functions);
+  final text = TextSection.assemble([
+    if (entry != null) compile(entry),
     ...functions,
     ...helpers.map(compile),
-  ];
-  final (:wrapper, :storage) = _startup(target, start, functions);
-  if (wrapper != null) textFragments.add(wrapper);
-  final text = TextSection.assemble(textFragments);
+    ?wrapper,
+  ]);
   final refs = {for (final r in text.relocations) r.symbol};
   final bytes = linkNativeExecutable(
     NativeObject(
@@ -103,13 +128,11 @@ CommandImage _linkCommand(
       constants: {
         for (final e in literals.entries)
           if (refs.contains(e.value)) e.value: textConstant(e.key),
-        if (layouts != null) ...{
-          heapLayouts: _layoutTable(layouts),
-          heapSafepoints: _safepointTable(text, text.symbols[_entry]!),
-        },
+        if (layouts != null)
+          ..._heapConstants(text, target, layouts, frames!, anchor),
       },
       zeroFill: {
-        if (heap) heapState: heapStateBytes,
+        if (heap) heapState: fixedHeapBytes,
         if (hookWritable) consoleHookSlot: 8,
         if (bindingBytes != 0) bindingData: bindingBytes,
         ...storage,
@@ -123,15 +146,16 @@ CommandImage _linkCommand(
   return (bytes: bytes, functions: text.symbols.length);
 }
 
-/// Passes the argument count when main needs it. With a heap, the entry
-/// records where stack walks stop, and does not tail call so that its frame
-/// stays below main's.
-LirFunction _commandEntry(
-  Declaration main, {
+/// Passes the argument count when main needs it and installs SIGPIPE policy.
+LirFunction? _commandEntry(
+  Declaration main,
+  Target target,
+  Set<String> called, {
   required bool needsCount,
-  required bool heap,
-  required bool ignoreBrokenPipes,
 }) {
+  final ignoreBrokenPipes =
+      target.system == .linux && called.contains(_serviceSymbol(consoleLine));
+  if (!needsCount && !ignoreBrokenPipes) return null;
   final builder = WordBuilder(_start);
   final block = builder.block(2);
   if (ignoreBrokenPipes) {
@@ -141,7 +165,6 @@ LirFunction _commandEntry(
       CallDirect(signal, [block.number(sigpipe), block.number(ignore)]),
     );
   }
-  if (heap) startHeap(block);
   final zero = block.number(0);
   final arguments = <ValueId>[];
   if (needsCount) {
@@ -150,8 +173,7 @@ LirFunction _commandEntry(
     final negative = block.add(SignedLessI64(count, zero));
     arguments.add(block.add(SelectI64(negative, zero, count)));
   }
-  final result = block.add(CallDirect(main, arguments));
-  block.end = Return(heap ? zero : result);
+  block.end = Return(block.add(CallDirect(main, arguments)));
   return builder.finish();
 }
 
@@ -161,43 +183,42 @@ PageServices _pages({required bool linux}) => (
   anonymous: linux ? 0x20 : 0x1000, // MAP_ANONYMOUS
 );
 
-/// A 32-bit offset per class tag to the object's words and its count of
-/// reference fields, followed by their slots.
-Uint8List _layoutTable(Map<int, HeapLayout> layouts) {
-  final tags = layouts.keys.fold(0, (a, b) => a > b ? a : b) + 1;
-  final words = <int>[for (var i = 0; i < tags; i++) 0];
-  for (final MapEntry(key: tag, value: layout) in layouts.entries) {
-    words[tag] = 4 * words.length;
-    words.addAll([
-      layout.words,
-      layout.references.length,
-      ...layout.references,
-    ]);
+Map<String, Uint8List> _heapConstants(
+  TextSection text,
+  Target target,
+  Map<int, HeapLayout> layouts,
+  FrameUses frames,
+  String anchor,
+) => {
+  heapLayouts: HeapLayout.encode(layouts),
+  if (text.relocations.any((r) => r.symbol == heapSafepoints))
+    heapSafepoints: _safepointTable(
+      text,
+      target,
+      text.symbols[anchor]!,
+      frames: frames,
+    ),
+};
+
+FrameUses _frameUses(List<Fragment> functions) {
+  final uses = FrameUses();
+  for (final f in functions) {
+    for (final p in f.safepoints) {
+      uses.include(p.slots, p.registers, p.saved);
+    }
   }
-  return _words32(words);
+  return uses;
 }
 
-/// A count, the sorted return addresses relative to [anchor], where each
-/// address's slots start and end, then the slot distances.
-Uint8List _safepointTable(TextSection text, int anchor) {
-  final points = [...text.safepoints]
-    ..sort((a, b) => a.offset.compareTo(b.offset));
-  final starts = <int>[0];
-  for (final point in points) {
-    starts.add(starts.last + point.slots.length);
+Uint8List _safepointTable(
+  TextSection text,
+  Target target,
+  int anchor, {
+  FrameUses? frames,
+}) {
+  final table = FrameTable(target.architecture == .arm64 ? 4 : 1, uses: frames);
+  for (final point in text.safepoints) {
+    table.add(point.offset - anchor, point.slots, point.registers, point.saved);
   }
-  return _words32([
-    points.length,
-    for (final point in points) point.offset - anchor,
-    ...starts,
-    for (final point in points) ...point.slots,
-  ]);
-}
-
-Uint8List _words32(List<int> words) {
-  final data = ByteData(4 * words.length);
-  for (final (i, word) in words.indexed) {
-    data.setUint32(4 * i, word, .little);
-  }
-  return data.buffer.asUint8List();
+  return table.finish();
 }

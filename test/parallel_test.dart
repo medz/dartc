@@ -215,6 +215,22 @@ void main() {
     );
   }
 
+  test('allocation and reference stores stay with the owner', () async {
+    final program = await buildMixed('test/crossing/heap.dart', {
+      'combine',
+      'update',
+      'first',
+    }, options: parallel);
+    await observe(program, '16809984\n', cpus: 8, serial: true);
+  });
+
+  test('a mixed caller holds references across a scalar join', () async {
+    final program = await buildMixed('test/crossing/values.dart', {
+      'choose',
+    }, options: parallel);
+    await observe(program, 'ok\n', args: ['parallel']);
+  });
+
   test('a mixed caller reaches two independent multi-argument calls', () async {
     for (final options in [null, parallel]) {
       final program = await buildMixed('test/parallel/mixed.dart', {

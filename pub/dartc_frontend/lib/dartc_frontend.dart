@@ -10,6 +10,7 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart' hide FunctionBody;
 
 part 'src/libraries.dart';
+part 'src/entries.dart';
 part 'src/builder.dart';
 part 'src/bindings.dart';
 part 'src/objects.dart';
@@ -32,6 +33,8 @@ typedef LibraryMir = ({
   Map<Declaration, ExecutableElement> declarations,
   Map<int, List<int>> layouts,
   Map<InterfaceElement, int> classTags,
+  Map<ExecutableElement, Set<FieldElement>> stores,
+  Map<Declaration, TopLevelFunctionElement> managedCalls,
 });
 
 /// Builds SSA MIR directly from the resolved [units]. Functions
@@ -75,11 +78,9 @@ LibraryMir buildLibraryMir(
   }
   for (final node in sources.userFunctions) {
     final e = node.declaredFragment!.element;
-    if (e is! TopLevelFunctionElement || !sources.signature(e, executable)) {
-      continue;
-    }
-    if (_declaredKinds(e, sources.objects) case final kinds?) {
-      declared.add(request(e, kinds));
+    if (e is! TopLevelFunctionElement) continue;
+    for (final types in sources._entries(e, executable)) {
+      declared.add(request(e, types));
     }
   }
   final entryId = entry != null && _commandSignature(entry)
@@ -95,7 +96,7 @@ LibraryMir buildLibraryMir(
     _representations(id, types, element, listParameters, scalarFunctions);
     if (id == entryId) command = id;
     if (declared.contains(id) &&
-        _hasBridgeAbi(element, body, sources.objects)) {
+        _hasBridgeAbi(element, body, sources.objects, types)) {
       bridgeAbi.add(id);
     }
   }
@@ -111,38 +112,9 @@ LibraryMir buildLibraryMir(
     declarations: declarations,
     layouts: sources.layouts,
     classTags: sources.objects.tags,
+    stores: sources.stores,
+    managedCalls: sources.managedCalls,
   );
-}
-
-/// The representations that [e] is built for with no caller here: those of
-/// its declaration, where an object parameter takes every object its type
-/// allows. Other parameters acquire theirs at ordinary call sites.
-List<_Kind>? _declaredKinds(ExecutableElement e, _Objects objects) {
-  if (_valueType(e.returnType) == _Value.function) return null;
-  final kinds = <_Kind>[];
-  for (final p in e.formalParameters) {
-    final value = _valueType(p.type);
-    final kind = value == _Value.instance ? objects.closed(p.type) : value;
-    if (kind == null || kind is _Value && _specialized(kind)) return null;
-    kinds.add(kind);
-  }
-  return kinds;
-}
-
-/// A scalar bridge entry passes integers and objects of closed classes,
-/// positionally, as its declaration does.
-bool _hasBridgeAbi(ExecutableElement e, MirFunction body, _Objects objects) {
-  bool passes(DartType type) => _int(type) || objects.closed(type) != null;
-  return e.enclosingElement is LibraryElement &&
-      !e.library.isInSdk &&
-      passes(e.returnType) &&
-      body.parameters.length == e.formalParameters.length &&
-      e.formalParameters.every(
-        (p) => p.isRequiredPositional && passes(p.type),
-      ) &&
-      body.blocks.every(
-        (b) => b.definitions.every((d) => isNonthrowingScalarOp(d.$2)),
-      );
 }
 
 /// The declaration that MIR calls [element] by.
@@ -207,6 +179,9 @@ bool _hasReceiver(ExecutableElement e) =>
 Declaration _instance(ExecutableElement e, List<_Kind> types) {
   final id = declarationOf(e);
   final offset = _hasReceiver(e) || e is LocalFunctionElement ? 1 : 0;
+  if (types.contains(_Value.managed)) {
+    return (library: id.library, name: '${id.name}<managed>');
+  }
   final representations = [
     if (offset != 0) types.first.key,
     for (final (i, p) in e.formalParameters.indexed)
@@ -230,6 +205,8 @@ final class _FunctionSources(
 
   /// The reference fields of each constructed class, by class tag.
   final layouts = <int, List<int>>{};
+  final stores = <ExecutableElement, Set<FieldElement>>{};
+  final managedCalls = <Declaration, TopLevelFunctionElement>{};
   late final objects = _Objects(units);
   late final closures = _Closures(this);
   late final userFunctions = _functions(units).toList();
@@ -292,7 +269,8 @@ final class _FunctionSources(
       } else {
         final body = bodyOf(element);
         if (body == null) return null;
-        if (!signature(element, executable) ||
+        if (!types.contains(_Value.managed) &&
+                !signature(element, executable) ||
             body.isAsynchronous ||
             body.isGenerator) {
           refusals[id] = body.parent!;
@@ -399,6 +377,7 @@ enum _Value() implements _Kind {
   record,
   recordCallback,
   instance,
+  managed,
   invocation,
   dynamicValue,
   symbol,
@@ -494,6 +473,19 @@ CallSignature _callSignature(
   ExecutableElement element, [
   List<_Kind> parameters = const [],
 ]) {
+  if (parameters.contains(_Value.managed)) {
+    return CallSignature(
+      references: {
+        for (final (i, kind) in parameters.indexed)
+          if (kind == _Value.managed) i,
+      },
+      doubles: {
+        for (final (i, kind) in parameters.indexed)
+          if (kind == _Value.floating) i,
+      },
+      returnsReference: true,
+    );
+  }
   final returnsDouble = element.returnType.isDartCoreDouble;
   final recordResult = _recordWidth(element.returnType);
   final references = {

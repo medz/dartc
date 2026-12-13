@@ -5,10 +5,10 @@ import 'package:analyzer/dart/ast/ast.dart' show AstNode, CompilationUnit;
 import 'package:analyzer/dart/element/element.dart'
     show
         ExecutableElement,
+        FieldElement,
         InterfaceElement,
         LibraryElement,
         TopLevelFunctionElement;
-import 'package:analyzer/dart/element/type.dart' show DartType;
 import 'package:dartc/compiler_api.dart' show Target;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_ffi/dartc_ffi.dart'
@@ -20,7 +20,7 @@ import 'package:dartc_ir/word_builder.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/verify.dart';
 import 'package:dartc_isa/allocation.dart'
-    show callFrameBounds, integerFrameBound;
+    show callFrameBounds, integerFrameBound, wordServiceFrameBound;
 import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
@@ -60,6 +60,7 @@ part 'src/bridge.dart';
 part 'src/bindings.dart';
 part 'src/command.dart';
 part 'src/heap.dart';
+part 'src/managed.dart';
 part 'src/initializer_summary.dart';
 part 'src/library_object.dart';
 part 'src/parallel.dart';
@@ -101,7 +102,9 @@ final class ObjectPlan(
   late final _Codegen _code;
   late final Map<Declaration, BindingInitializer> _initializers;
   late final Set<Declaration> _bridgeAbi;
+  late final Map<Declaration, TopLevelFunctionElement> _managedCalls;
   late final Map<InterfaceElement, int> _classTags;
+  late final Map<ExecutableElement, Set<FieldElement>> _stores;
   late final Set<Declaration> _guards;
   late final Set<Declaration> _typedGuards;
   late final Map<Declaration, ExecutableElement> _declarations;
@@ -118,21 +121,19 @@ final class ObjectPlan(
   /// The C name of each exported function.
   final exports = <Declaration, String>{};
 
-  late final _bridge = _statelessBodies();
+  late final _bridge = _sharedBodies();
 
   /// What a separately owned artifact links from this compilation.
-  late final Bridge bridge = (
-    symbols: .unmodifiable({
-      if (parallel.maximum != 0) moveMemory: _serviceSymbol(moveMemory),
-      for (final id in _bridgeEntries)
-        declarationOf(_declarations[id]!): symbols[id]!,
-    }),
-    classTags: _bridgeEntries.any((id) => _passesObjects(_declarations[id]!))
-        ? .unmodifiable(_classTags)
-        : const {},
-  );
+  late final Bridge bridge = _interface();
 
-  late final _bridgeEntries = _bridge.keys.where(_bridgeAbi.contains);
+  // A body that only routes arguments is cheaper at the call site. Making
+  // it an external call also hides the identity of a returned callback.
+  late final _bridgeEntries = [
+    for (final MapEntry(:key, :value) in _bridge.entries)
+      if (_bridgeAbi.contains(key) &&
+          (!simplifies || value.blocks.any((b) => b.definitions.isNotEmpty)))
+        key,
+  ];
 
   this {
     _code = _Codegen(
@@ -177,6 +178,8 @@ final class ObjectPlan(
     _initializers = mir.initializers;
     _bridgeAbi = mir.bridgeAbi;
     _classTags = mir.classTags;
+    _managedCalls = mir.managedCalls;
+    _stores = mir.stores;
     _guards = mir.guarded;
     _typedGuards = mir.typedGuards;
     if (mir.command case final root?) {
@@ -213,21 +216,13 @@ final class ObjectPlan(
     }
   }
 
-  /// The entries with the bridge ABI and what they call, which together
-  /// neither allocate, nor store references, nor keep state, nor use
-  /// unbounded stack.
-  Map<Declaration, MirFunction> _statelessBodies() {
-    final candidates = placeInstances({
+  /// A mixed body may share the heap. Global binding storage and unbounded
+  /// stacks still require a program-wide owner.
+  Map<Declaration, MirFunction> _sharedBodies() {
+    final bridge = placeInstances({
       for (final e in _functions.entries)
         if (e.value.bindingWords.isEmpty) e.key: e.value,
     });
-    // A separately owned caller has its own collector, which neither knows the
-    // objects allocated here nor the stores this code remembers.
-    final bridge = {
-      for (final e in candidates.entries)
-        if (!_reachable(candidates, [e.key]).values.any(_usesHeap))
-          e.key: e.value,
-    };
     // Decide eligibility on the bodies that will cross the bridge. Both
     // serial and parallel callers can use a tail transfer or a sum loop.
     final prepared = {
@@ -239,18 +234,19 @@ final class ObjectPlan(
       ))
         body.declaration: body,
     };
-    final bounded = _integerReturns(
-      bridge.values,
-      frameBytes: (id) => _nativeFrame(prepared[id]!),
-    ).boundedStack;
-    final work = scalarWork(
-      prepared.values,
-      scalars: _code._scalars,
-      frameBytes: _nativeFrame,
-    );
-    for (final MapEntry(:key, :value) in work.entries) {
-      if (value.stackBytes <= _uncheckedStackBytes) bounded.add(key);
+    for (final id in _managedCalls.keys) {
+      if (!_functions.containsKey(id) &&
+          !_functions.containsKey(declarationOf(_managedCalls[id]!))) {
+        _code.imports[id] =
+            'dart.import.${_code.imports.length}.${_managedCalls[id]!.name}';
+      }
     }
+    final bounded = _boundedBridge(
+      prepared,
+      _code._scalars,
+      _code.imports.keys,
+      _nativeFrame,
+    );
     prepared.removeWhere((id, _) => !bounded.contains(id));
     return prepared;
   }
@@ -282,7 +278,7 @@ final class ObjectPlan(
     if (missing != null) {
       return _fallback('SSA cannot emit ${missing.name}', missing);
     }
-    final heap = _heapObjects(selected);
+    final heap = _heapLayouts(selected.values, _layouts);
     final lineBytes = simplifies && reached.contains(consoleLine)
         ? maxUtf8Argument(
             reached.map((d) => selected[d]).nonNulls,
@@ -295,6 +291,7 @@ final class ObjectPlan(
       [root],
       selected,
       persistent: true,
+      everyAllocation: collectsAlways,
       contract: contract,
       bindings: bindings,
       constantResults: simplifies ? constantServiceResults(reached) : const {},
@@ -314,7 +311,7 @@ final class ObjectPlan(
         namesFunctions: namesFunctions,
         literals: _code._literals,
         bindingBytes: bindings.length * 8,
-        layouts: heap.isEmpty ? null : _heapLayouts(heap, _layouts),
+        layouts: heap.isEmpty ? null : heap,
         collectsAlways: collectsAlways,
       ),
     );
@@ -357,6 +354,7 @@ final class ObjectPlan(
     _bridge,
     _bridgeEntries,
     bridge.symbols,
+    {for (final e in bridge.imports.entries) declarationOf(e.key): e.value},
     executable,
   );
 
@@ -439,6 +437,7 @@ bool _closed(
 final class SsaCodeContract({
   required final Set<Declaration> requiredBodies,
   final bool allowsLegacy = false,
+  final Set<(Declaration, Declaration)> callsToLegacy = const {},
 }) {
   /// Refuses machine code from the existing compiler unless it is allowed.
   void beforeLegacyCode() {
@@ -451,12 +450,26 @@ final class SsaCodeContract({
   void _checkBodies(
     Map<Declaration, String> symbols,
     Iterable<Fragment> fragments,
-    Map<Declaration, String> aliases,
-  ) {
-    final emitted = {for (final fragment in fragments) fragment.symbol};
+    Map<Declaration, String> aliases, {
+    Map<Declaration, String> imported = const {},
+  }) {
+    final emitted = {
+      for (final fragment in fragments) fragment.symbol: fragment,
+    };
+    for (final (caller, callee) in callsToLegacy) {
+      final fragment = emitted[symbols[caller] ?? aliases[caller]];
+      final name = imported[callee];
+      if (fragment != null &&
+          fragment.relocations.any((r) => r.kind.isCall && r.symbol == name)) {
+        continue;
+      }
+      throw StateError(
+        'Missing SSA call from ${caller.name} to the existing compiler’s ${callee.name}.',
+      );
+    }
     for (final body in requiredBodies) {
       final symbol = symbols[body] ?? aliases[body];
-      if (emitted.contains(symbol)) continue;
+      if (emitted.containsKey(symbol)) continue;
       throw StateError(
         'The new backend did not emit ${body.name} in ${body.library}.',
       );

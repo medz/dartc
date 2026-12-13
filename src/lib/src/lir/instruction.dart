@@ -315,13 +315,3 @@ final class CallIndirect(
   @override
   List<LirValue> get inputs => [address, ...arguments];
 }
-
-/// Allocates a zero-filled object of [size] bytes.
-final class Alloc(final LirValue size) extends LirCall {
-  @override
-  LirSignature get signature => LirSignature([.i64], .ref);
-  @override
-  LirType get type => .ref;
-  @override
-  List<LirValue> get inputs => [size];
-}

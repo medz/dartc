@@ -9,6 +9,7 @@ final class _Codegen(
   required bool? verifiesSsa,
 }) {
   final symbols = <Declaration, String>{};
+  final imports = <Declaration, String>{};
   final _literals = <String, String>{};
   final _tagReaders = <Declaration>{};
   final _scalars = <Declaration>{};
@@ -26,7 +27,7 @@ final class _Codegen(
             setConsoleHook: 1,
             decimalText: 2,
             allocateObject: 2,
-            rememberStore: 2,
+            rememberStore: 1,
           }
         : null;
   }
@@ -57,7 +58,9 @@ final class _Codegen(
     SsaCodeContract? contract,
     bool persistent = false,
     bool checkBridgeStack = false,
+    bool everyAllocation = false,
     bool transfers = false,
+    Map<String, int> isolated = const {},
   }) {
     final needsClassTags = !simplifies || _tagReaders.any(bodies.containsKey);
     final ordered = checkBridgeStack
@@ -79,17 +82,25 @@ final class _Codegen(
             checkBridgeStack: checkBridgeStack,
             persistent: persistent,
           );
-    String symbol(Declaration id) => symbols[id] ?? _serviceSymbol(id);
+    String symbol(Declaration id) =>
+        symbols[id] ?? imports[id] ?? _serviceSymbol(id);
     Fragment emit(MirFunction body) {
       final lir = body.lower(
         literal: (s) => _literals[s]!,
         symbol: symbol,
         bindings: bindings,
         needsClassTags: needsClassTags,
+        everyAllocation: everyAllocation,
         heapCalls: heapCalls,
       );
       if (_signatures case final checked?) verifyLir(lir, checked);
-      return _compileFunction(target, lir, symbols[body.declaration]!, symbol);
+      return _compileFunction(
+        target,
+        lir,
+        symbols[body.declaration]!,
+        symbol,
+        isolated: isolated,
+      );
     }
 
     return (
@@ -137,13 +148,15 @@ Fragment _compileFunction(
   Target target,
   LirFunction function,
   String symbol,
-  String Function(Declaration) symbolOf,
-) => switch (target.architecture) {
-  .x64 => x64.compileFunction(function, symbol, symbolOf),
+  String Function(Declaration) symbolOf, {
+  Map<String, int> isolated = const {},
+}) => switch (target.architecture) {
+  .x64 => x64.compileFunction(function, symbol, symbolOf, isolated: isolated),
   .arm64 => compileFunction(
     function,
     symbol,
     symbolOf,
+    isolated: isolated,
     pageStarts: target == .macosArm64 ? const {heapState} : const {},
   ),
 };

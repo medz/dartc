@@ -106,18 +106,17 @@ extension _NativeThreads on _Codegen {
           sumRangeValues * 8,
     )[runRanges]!;
     final plan = {for (final body in scheduled) body.declaration: body};
-    final work = scalarWork(
-      original.values,
-      scalars: _scalars,
-      frameBytes: (before) {
-        final after = plan[before.declaration]!;
-        final frame = integerFrameBound(after.lower(symbol: _serviceSymbol));
-        return identical(before, after) ? frame : frame + extra;
-      },
-    );
+    final bounded = _boundedBridge(original, _scalars, imports.keys, (
+      before,
+      calls,
+    ) {
+      final after = plan[before.declaration]!;
+      final frame = _nativeFrame(after, calls);
+      return identical(before, after) ? frame : frame + extra;
+    });
     final serial = _references(original, [
       for (final id in original.keys)
-        if (work[id] == null || work[id]!.stackBytes > _uncheckedStackBytes) id,
+        if (!bounded.contains(id)) id,
     ]);
     if (serial.isEmpty) return;
     for (final (i, body) in scheduled.indexed) {
@@ -193,20 +192,19 @@ extension _NativeThreads on _Codegen {
 Uint8List linkExecutable(
   NativeObject code,
   Target target, {
-  CompiledCode? bridge,
   required String entry,
   required String identifier,
   required bool namesFunctions,
 }) {
-  if (bridge case (:final fragments, :final imports)
-      when fragments.isNotEmpty) {
-    final (:wrapper, :storage) = _startup(target, entry, fragments);
-    code = code.including(
-      [...fragments, ?wrapper],
-      imports: imports,
-      zeroFill: storage,
+  if (code.text.symbols.containsKey(_serviceSymbol(runRanges))) {
+    final wrapper = _compileFunction(
+      target,
+      threadEntry(_serviceSymbol),
+      _serviceSymbol(threadMain),
+      (id) => id == threadBody ? entry : _serviceSymbol(id),
     );
-    entry = wrapper?.symbol ?? entry;
+    code = code.including([wrapper], zeroFill: {threadPool: threadPoolBytes});
+    entry = wrapper.symbol;
   }
   return linkNativeExecutable(
     code,

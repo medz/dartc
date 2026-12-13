@@ -15,7 +15,6 @@ final class LirError(final String message) implements Exception {
 void verifyModule(LirModule module) {
   final names = {
     textSymbol,
-    stackMapSymbol,
     handlerSymbol,
     placesSymbol,
     buildIdSymbol,
@@ -254,8 +253,6 @@ final class _FunctionVerifier(
       case CallIndirect(:final address, :final signature, :final arguments):
         _expect(address, .ptr, 'callee address');
         _checkArguments(signature.parameters, arguments, 'indirect call');
-      case Alloc(:final size):
-        _expect(size, .i64, 'allocation size');
     }
   }
 

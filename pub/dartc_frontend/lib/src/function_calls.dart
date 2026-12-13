@@ -350,6 +350,9 @@ extension on _Builder {
         }),
       );
     }
+    if ((_managed ? _referenceEntry(target, null) : null) case final kinds?) {
+      return _managedCall(target, list, kinds);
+    }
     if (!_signature(target, executable)) throw const _OutsideSlice();
     if (target.formalParameters.any((p) => !p.isRequiredPositional)) {
       final args = _bindArguments(target, _arguments(list));

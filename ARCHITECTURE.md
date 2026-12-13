@@ -500,18 +500,35 @@ that escapes. Parameters only become escaping, so the iteration ends. A
 program without heap objects links no allocator, collector or tables.
 [Escaping objects](https://github.com/medz/dartc/issues/352)
 
-A heap object is a header word whose low 32 bits hold its class tag, followed
-by its fields, and spans as many lines as they need. `dartc_runtime` supplies the heap
-services as LIR. The heap is one reservation from `mmap` that never moves, and no object
-moves within it. It is divided into lines of 128 bytes. Side tables hold a
-mark byte for every 16 bytes, where an object can start, and a byte for every
-line. Code allocates from a hole of free lines by bumping a cursor inline
-below the hole's limit, and calls the allocator only when the object does not
-fit; it takes the next hole and collects when none is left. Nothing clears a
-hole: lowering writes zero to each field not yet written before anything can
-read the object or a collection can trace it. The heap grows by moving its
-end, to what the last collection marked plus what it may allocate before the
-next.
+[Parameter binding](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12703-L12710)
+gives a callee the caller's values. A
+[generative constructor](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4154-L4157)
+operates on a fresh instance. Both sides must therefore observe mutations
+through aliases and agree on [identity](src/sdk/std/lib/core/identical.dart),
+including the freedom [records](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L595-L605)
+allow. A mixed call can pass a value through unchanged without knowing
+how to operate on it. The driver agrees on the signature, class tags and
+field order before lowering. It records the classes the callee constructs,
+the fields it writes and the calls it makes back into the caller's code.
+
+Both selectors use [one format](pub/dartc_runtime/lib/src/layout.dart).
+The low 32 bits of a header word select a trace plan. Each field takes a
+word. Inline storage follows a type argument and a count. Each plan gives
+the allocation size before inline storage, the strong offsets, the element
+width and any fields whose liveness requires a separate decision. A byte
+array contributes no element roots. Each instance takes at least 16 bytes,
+so no two objects start in the same mark granule.
+
+The [allocator](pub/dartc_runtime/lib/src/heap.dart) reserves one nonmoving
+arena per isolate on first use. A bump within a run of free 128-byte lines
+needs no search. When a request does not fit, the allocator finds another
+run, collects or extends the usable end. Variable-size requests can reuse
+runs skipped by larger requests. Lowering initializes each field before
+a read or a collecting call. The shared allocation entries clear the
+payload when stores can follow a call. A chain built solely from a counter,
+constants and the preceding node can reserve several consecutive nodes
+at once. Only the partial head must survive a refill. Collection before
+every allocation limits such a grant to one node.
 
 Objects that are garbage once a stretch of calls ends are given back there,
 by moving the cursor and limit back. Lowering finds the functions that
@@ -524,35 +541,39 @@ stretch, it restores the hole that the last collection left instead:
 everything allocated after it was allocated in the stretch and is unmarked.
 A stretch whose calls all give back what they allocate needs no record.
 
-Roots come from stack maps. In a program with a heap, every Dart call and
-every allocation can collect. The register allocator keeps a reference that
-is live across such a call in a frame slot and records the slot at the call's
-return address. The collector walks the frame records from its own frame to
-the one the entry recorded, and finds each return address by binary search.
-A slot can name an object in a frame, which lies between the collector's
-frame and the stack base and holds no references.
+At a call that can collect, each caller describes its live references in
+frame slots and preserved registers. AArch64 uses x19 through x27 and
+mixed x64 uses rbx and r12 through r14. Mixed code reserves x28 or r15
+for the isolate. Both emitters report the return PC after branch relaxation.
+[ProgramAssembly](pub/dartc_driver/lib/src/managed.dart) adds the final
+fragment addresses before [FrameTable](pub/dartc_runtime/lib/src/frames.dart)
+indexes those PCs in slices of 256 instruction units. A plan visits slots
+at word distances below the frame pointer and registers in the nearest
+callee's save area. Only then does it apply this frame's saves for its caller.
+At a native boundary the walker resumes at the suspended Dart frame.
+Globals and pending deliveries are roots too. Only references into the
+current arena can mark objects.
 
-Marks stay set after a collection, so a marked object is old and the heap is
-generational without copying. A young collection marks from the roots and the
-remembered objects with an explicit stack, through a per-class table of
-reference slots. It enters a marked object only to scan the fields of one
-that is remembered. It marks the lines of each
-object it reaches, and the lines left unmarked are the holes. A store of a
-reference into an object calls the write barrier, which remembers a marked
-object once; lowering leaves the barrier out for a store into an object
-allocated since the last call that can collect, which is unmarked. When what
-is marked reaches twice what the last full collection kept, the collection
-clears both tables first and marks everything that is live. What a
-collection may leave free doubles while what survives it exceeds an eighth of
-it, so marking costs at most an eighth of allocating.
-`CompileOptions.collectsAlways` collects before every allocation instead. A
-guarded call's stack bound includes the frames of every heap service.
+A young collection starts from roots and remembered owners. An explicit
+work stack follows strong fields and reference elements until no new mark
+is set. Each visited object occupies all the lines it spans. Marks survive
+a young collection. A reference store into a marked owner remembers it
+once, so new children survive even when the owner itself needs no tracing.
+A full collection clears both tables and traces from roots again. Growth
+of the live set and allocation pressure determine when to do this.
+`CompileOptions.collectsAlways` forces collection before each allocation.
+Guarded calls include the heap services in their stack bound.
 
-A copying young generation over mark-sweep blocks was built and dropped: it
-doubled the runtime's code and its memory. Sticky marks keep collections
-generational without moving anything, and the line table took the heap
-runtime from 2700 to 1536 bytes of text at equal speed. Stack maps replace
-scanning the stack conservatively, which keeps whatever a stale word names.
+[Weak references and attached data](src/sdk/std/lib/core/weak.dart) require
+decisions after tracing. The collector records weak containers in a work
+vector. It follows an Expando value only when its key is alive, repeating
+while a new mark was set. It then clears dead targets and queues eligible
+Dart attachments for the event loop. Dart does not promise a delivery time.
+[Native attachments](src/sdk/std/lib/ffi/native_finalizer.dart) remain
+rooted until detached or retired. Retirement consumes the callback before
+invoking it, including for outstanding attachments at isolate shutdown.
+The owner alone allocates, handles roots and accesses managed objects.
+Independent scalar work remains eligible for parallel execution.
 
 For the `markdown` executable, start at `main` and include the required startup
 code. The front end resolves the application and its library dependencies.
@@ -678,10 +699,11 @@ leave the existing implementation in charge.
 5. `hir/`, `lir/`, `lower/` and `optimize/` go when `translate/` no longer feeds
    them.
 
-Until step 3, mixing stops at integers, objects that do not escape, and
-objects that cross into code that neither allocates nor collects. The
-conformance run in mixed mode reports, for each test, which backend built it
-and the share of functions `pub/` built. For the first native slice, run an ordinary call between
+A mixed call can pass values, allocate, collect and store references in
+either direction. A body that needs an unsupported operation stays with
+the existing compiler. The conformance run in mixed mode reports, for each
+test, which backend built it and the share of functions `pub/` built.
+For the first native slice, run an ordinary call between
 migrated code and code built by the existing compiler,
 then link the object into its native host. [First native slice](https://github.com/medz/dartc/issues/247)
 

@@ -9,7 +9,6 @@ class _WeakProperty {
   @patch
   @pragma('dartc:weak')
   var value;
-  int _link = 0;
 }
 
 @patch
@@ -18,7 +17,6 @@ class _WeakReference<T> {
   @patch
   @pragma('dartc:weak')
   T? target;
-  int _link = 0;
 
   @patch
   set _target(T? value) {

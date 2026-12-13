@@ -1,5 +1,5 @@
-import 'dart:_heap/collector.dart' show identityHash;
-import 'dart:_heap/machine.dart' show addressOf, classNumber, isSame;
+import 'dart:_heap/machine.dart'
+    show addressOf, classNumber, isSame, objectHash;
 import 'dart:_heap/numbers.dart' show sameObjects;
 import 'dart:_heap/program.dart' show functionName, receiverOf, typesOf;
 import 'dart:_heap/types.dart'
@@ -15,7 +15,7 @@ bool _isSameValue(Object? a, Object? b) =>
     a is _Type ? a == b : sameObjects(a, b);
 
 @patch
-int _getHash(obj) => identityHash(addressOf(obj));
+int _getHash(obj) => objectHash(addressOf(obj));
 
 @patch
 class Object {

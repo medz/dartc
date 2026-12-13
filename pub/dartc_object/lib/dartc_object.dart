@@ -81,9 +81,19 @@ final class Fragment._(
   }
 }
 
-/// The return address of a call that can collect, and the distances in bytes
-/// below the caller's frame record of the slots that hold references.
-typedef Safepoint = ({int offset, List<int> slots});
+/// At [offset] a caller keeps its live references in [slots] below its
+/// frame record and in [registers]. Both [slots] and values of [saved] are
+/// byte distances. Register indices follow the ABI's preserved word bank.
+/// The caller's own saves restore the bank for the next frame out.
+final class const Safepoint(
+  final int offset,
+  final List<int> slots, {
+  final List<int> registers = const [],
+  final Map<int, int> saved = const {},
+}) {
+  Safepoint at(int pc) =>
+      Safepoint(pc, slots, registers: registers, saved: saved);
+}
 
 /// Symbol and relocation offsets are in bytes from the start of [bytes].
 /// Each ADRP relocation precedes the relocations that use its page.
@@ -143,6 +153,10 @@ final class TextSection._(
     return (addends: addends, alignments: alignments, unencodable: unencodable);
   }();
 
+  /// Finish the frame information after a selector has relaxed its branches.
+  TextSection withSafepoints(Iterable<Safepoint> points) =>
+      TextSection._(bytes, symbols, relocations, points);
+
   /// Places functions after [prefix], keeping their references symbolic.
   factory assemble(Iterable<Fragment> fragments, {TextSection? prefix}) {
     final text = BytesBuilder(copy: false);
@@ -160,8 +174,8 @@ final class TextSection._(
       for (final r in fragment.relocations) {
         refs.add(Relocation(at + r.offset, r.kind, r.symbol, r.addend));
       }
-      for (final (:offset, :slots) in fragment.safepoints) {
-        maps.add((offset: at + offset, slots: slots));
+      for (final point in fragment.safepoints) {
+        maps.add(point.at(at + point.offset));
       }
     }
     // A symbolic address carries its full byte addend in the relocation.

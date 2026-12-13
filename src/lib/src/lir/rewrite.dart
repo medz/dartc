@@ -73,7 +73,6 @@ LirInstruction rewriteOperands(
     CallIndirect(:final address, :final signature, :final arguments) =>
       CallIndirect(use(address), signature, arguments.map(use))
         ..place = old.place,
-    Alloc(:final size) => Alloc(use(size))..place = old.place,
     ConstInt() ||
     ConstFloat() ||
     ConstNull() ||

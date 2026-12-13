@@ -48,37 +48,42 @@ void main() {
 
   test(
     'a widened jump moves the collecting call and its root map together',
-    () {
-      const fn = (library: 'test', name: 'f');
-      const collect = (library: 'test', name: 'collect');
-      final builder = WordBuilder(fn);
-      final start = builder.block(2),
-          work = builder.block(),
-          done = builder.block();
-      final [root, condition] = start.parameters;
-      start.end = Branch(condition, done.edge(), work.edge());
-      for (var i = 0; i < 32; i++) {
-        work.add(StoreWord(root, condition, .word, 8 * i));
-      }
-      work.add(CallDirect(collect, const [], collects: true));
-      work.end = Jump(done.edge());
-      done.end = Return(root);
-
-      final code = compileFunction(
-        builder.finish(
-          signature: const CallSignature(
-            references: {0},
-            returnsReference: true,
-          ),
-        ),
-        fn.name,
-        (d) => d.name,
-      );
-      final call = code.relocations.single, point = code.safepoints.single;
-      expect(call.symbol, collect.name);
-      expect(point.offset, call.offset + 4);
-      expect(code.code[call.offset - 1], 0xe8);
-      expect(point.slots, [8]);
-    },
+    _branchRoots,
   );
+}
+
+void _branchRoots() {
+  const fn = (library: 'test', name: 'f');
+  const collect = (library: 'test', name: 'collect');
+  final builder = WordBuilder(fn);
+  final start = builder.block(3),
+      work = builder.block(),
+      skipped = builder.block();
+  final [root, condition, other] = start.parameters;
+  start.end = Branch(condition, skipped.edge(), work.edge());
+  for (var i = 0; i < 32; i++) {
+    work.add(StoreWord(root, condition, .word, 8 * i));
+  }
+  work.add(CallDirect(collect, const [], collects: true));
+  work.end = Return(root);
+  // This word's interval spans the call but the two paths are disjoint.
+  skipped.end = Return(other);
+
+  final code = compileFunction(
+    builder.finish(
+      signature: const CallSignature(
+        references: {0, 2},
+        returnsReference: true,
+      ),
+    ),
+    fn.name,
+    (d) => d.name,
+  );
+  final call = code.relocations.single, point = code.safepoints.single;
+  expect(call.symbol, collect.name);
+  expect(point.offset, call.offset + 4);
+  expect(code.code[call.offset - 1], 0xe8);
+  expect(point.registers, [0]);
+  expect(point.saved, {0: 8});
+  expect(point.slots, isEmpty);
 }

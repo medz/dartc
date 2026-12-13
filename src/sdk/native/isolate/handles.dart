@@ -2,11 +2,18 @@
 // the functions of that API that the runtime does.
 import 'dart:_heap/layout.dart' show CallBlock, NativePorts;
 import 'dart:_heap/machine.dart'
-    show callNative, frameAddress, load8, load64, nativeFrame, store8, store64;
+    show
+        callNative,
+        frameAddress,
+        inFinalizer,
+        load8,
+        load64,
+        nativeFrame,
+        store8,
+        store64;
 import 'dart:_heap/objects.dart' as heap show apiNames, exit;
 import 'dart:_internal' show FinalizerEntry;
 import 'dart:ffi' show Pointer, Struct, Union;
-import 'dart:_heap/finalizers.dart' show isFinalizerCall;
 import 'dart:_heap/unwind.dart' show raiseFrom;
 import 'dart:typed_data' show Int64List;
 
@@ -189,7 +196,7 @@ Never _throwToCall(Object exception, StackTrace trace) {
   if (frame == 0) _fail('$exception', 255);
   final outer = load64(frame - 8);
   // A function of C that finalizes has no Dart that called it.
-  if (isFinalizerCall(outer)) _fail('$exception', 255);
+  if (inFinalizer()) _fail('$exception', 255);
   if (_callCount > 0 && _calls[(_callCount - 1) * _callWords + 3] == outer) {
     _leaveHandles();
   }

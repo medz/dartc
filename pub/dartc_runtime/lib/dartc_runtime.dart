@@ -6,10 +6,16 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/word_builder.dart';
 
+part 'src/access.dart';
 part 'src/capacity.dart';
 part 'src/collector.dart';
+part 'src/deferred.dart';
+part 'src/frames.dart';
 part 'src/heap.dart';
+part 'src/layout.dart';
 part 'src/pool.dart';
+part 'src/resources.dart';
+part 'src/spans.dart';
 part 'src/threads.dart';
 part 'src/transfers.dart';
 

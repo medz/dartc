@@ -3,13 +3,15 @@ part of '../dartc_driver.dart';
 // The target's allowance for a chain of unchecked integer frames.
 const _uncheckedStackBytes = 4096;
 
-int _nativeFrame(MirFunction body) => integerFrameBound(
-  body.lower(
-    literal: (_) => '',
-    symbol: (_) => '',
-    bindings: {for (final word in body.bindingWords) word: 0},
-  ),
-);
+int _nativeFrame(MirFunction body, [HeapCalls calls = noHeapCalls]) =>
+    integerFrameBound(
+      body.lower(
+        heapCalls: calls,
+        literal: (_) => '',
+        symbol: (_) => '',
+        bindings: {for (final word in body.bindingWords) word: 0},
+      ),
+    );
 
 final class _IntegerFrames(
   final Map<Declaration, MirFunction> bodies, {
@@ -32,7 +34,7 @@ final class _IntegerFrames(
   });
 }
 
-final _heapFrames = _heapFrameBound();
+final _heapFrames = _heapFrameBounds(mixed: false)[allocateObject]!;
 
 extension _BindingPlan on ObjectPlan {
   Map<Declaration, MirFunction> _select(Iterable<Declaration> roots) {

@@ -1,0 +1,506 @@
+# Shared heap
+
+## Caller changes
+
+The [heap contract](../ARCHITECTURE.md#heap-and-collection) applies to
+both frame types. The following callers under `src/lib/src` now use the
+[driver](../pub/dartc_driver/lib/src/managed.dart).
+
+| Callers | What they use |
+| --- | --- |
+| `driver/compile.dart`, `emit/code.dart`, `emit/emit.dart` | `BridgeCompiler` and `ProgramAssembly.finish` select reachable bodies and services and lay out the final image for executables and libraries. |
+| `emit/function.dart`, `emit/support.dart` | `ProgramAssembly.safepoint` receives final return PCs, live stack and register locations and offsets of saves. Throw targets keep their own table. |
+| `translate/program.dart`, `translate/function_table.dart`, `translate/classes.dart`, `hir/class.dart`, `hir/module.dart`, `optimize/calls.dart`, `optimize/optimize.dart` | The bridge supplies `classTags`, `imports`, `requires`, `creates` and `stores`. Keep imported entry points and constructed classes reachable. A field that SSA writes has no closed set of stores in the other compiler. |
+| `lower/dispatch.dart`, `lower/function.dart`, `lower/boxes.dart` | `ManagedHeap.format` gives field, header and inline offsets. `HeapEntry.allocation` selects a direct call for fixed or variable storage. Reference stores use `rememberOwner`. |
+| `lower/statics.dart`, `lower/lower.dart`, `lir/module.dart` | `ManagedHeap.forCalls` and `describeClass` supply the root range, suspended frame, class plans and isolate storage used by the linked calls. Static objects use the same format. |
+| `heap/machine.dart`, `hir/machine.dart`, `lower/machine.dart`, `lower/system.dart`, `translate/entry.dart` | Existing intrinsic dispatch uses `HeapEntry` declarations and signatures. Shutdown calls `closeResources` when required. |
+
+The SDK callers under `src/sdk/native` keep the existing machine-intrinsic
+route. They have no allocator, trace loop or private copy of the format.
+
+| Callers | Operations |
+| --- | --- |
+| `_internal/internal.dart`, `core/strings.dart`, `typed_data/storage.dart` | `inlineStart` for byte addressing |
+| `core/objects.dart`, `core/traces.dart` | `objectHash` and `frameInfo` |
+| `isolate/copies.dart` | `containsObject`, `instanceBytes`, `strongCount`, `strongOffset`, `weakOffset`, `hasInlineBytes`, `clonePayload` and `rememberOwner` for message transfer |
+| `_internal/finalizers.dart`, `isolate/handles.dart`, `isolate/spawning.dart` | `watchNative`, `chargeExternal`, `takeCollected`, `inFinalizer`, `closeResources` and `disposeArena` |
+
+Deleted `blocks.dart`, `cells.dart`, `collector.dart`, `finalizers.dart`,
+`heap_state.dart`, `pending.dart`, `sweep.dart` and `weak.dart` under
+`src/lib/src/heap`, the object constants in `layout.dart` and the stack-map
+reader in `returns.dart`. Also removed the old map writer, allocation
+instruction and its translation, verification, rewriting, register hints
+and printing, the runtime dependency entries and the SDK's collector links.
+The return lookup for unwinding, source positions, type tests, arithmetic
+and unrelated machine operations stay with their callers.
+
+## Native comparisons
+
+Run the [native reference procedure](README.md#native-references) separately
+on macOS ARM64, Linux ARM64 and Linux x64. Build both compilers from the
+named commits using the same released seed. From the candidate checkout run
+
+```sh
+dart test --tags native -r expanded
+dart run tool/heap_bench.dart "$base" build/dartc-before build/dartc
+```
+
+The manual [CI job](../.github/workflows/ci.yml) runs these checks with
+`parallel` and `heap` selected and `parallel_base` set to the base commit.
+It also exercises parallel, serial and fixed worker counts and reports
+compiler builds. Use at least six rounds to investigate compiler speed.
+
+* [Short-lived lists](lists.md) repeats 1,000 nodes 40,000 times, with the
+  same two native controls as the original three comparisons. Each new
+  list dies after summing. Both controls reuse the same mapped store.
+  Dart still handles an initially unmapped heap and a general length.
+* [Retained objects](programs/kept.dart) keeps 1,001 slots. A round replaces
+  each list with 40 new nodes before it reads any list. Repeat 300 times.
+  The caller and the kernel must keep all published lists live. Every store
+  into a slot that was marked old must remember it. Expect `246246000`.
+* [Mixed calls](../test/crossing/publish.dart) makes 40,000 calls from
+  `main` into SSA `install`. It calls SSA `build` with 1,001 nodes, calls
+  the existing compiler's `publish` to update the slot and return its token,
+  and returns to `main`. Each round verifies identity and calls SSA `sum`.
+  The previous list remains reachable until replacement. Expect `20060080000`.
+* [The Linux loop](linux.md#measurements) uses the object fixture at 20,000
+  and 2,000,000 iterations. Its SSA entries include `area`, `side`, `larger`,
+  `second` and `link`. The latter performs a reference store.
+  The tool rebuilds each mixed input with `SsaExecutableContract` on the host
+  and checks the program bytes against the CLI result before timing.
+
+The two controls below share a caller, a mark table, a work stack, slots and
+a token. The hot functions initialize and traverse actual nodes. Both variants
+fill a bounded run in return order, keeping a partial head across refill.
+The caller knows its roots directly. Dart has to find them in frame maps.
+A C build also has a system startup and a C library. Text and final file
+size account for those costs separately. The collector can discard short
+runs that cannot serve a complete request here, as every refill after the
+initial slots has the same width. General Dart callers can reuse smaller
+runs. There is no setup thread or worker in any of these controls.
+
+```sh
+# Extract the named sources below into a temporary directory.
+# Add -DMIXED to both commands for the mixed call workload.
+clang -O2 -g0 -fwrapv caller.c kernel.c -o c
+clang -O2 -g0 -fwrapv caller.c "$arch.S" -o assembly
+```
+
+### Common layout
+
+```c cells.h
+#include <stdint.h>
+typedef struct Cell Cell;
+struct Cell { uintptr_t tag; union { uint64_t value; Cell *next; } u; Cell *link; };
+typedef struct {
+  uint8_t *cursor, *limit, *base, *marks;
+  Cell **top;
+} Heap;
+
+#ifdef MIXED
+Cell *publish(Cell *, Cell *, Cell *);
+Cell *install(Heap *, Cell *, uint64_t, Cell *);
+#else
+void install(Heap *, Cell *, uint64_t);
+#endif
+```
+
+### Caller, root set and reclamation
+
+```c caller.c
+#include "cells.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+
+extern uint64_t sum(Cell *);
+enum { chunk = 65536, line = 128, granule = 16 };
+static const size_t reserve = (size_t)1 << 33;
+static Heap h;
+static Cell **bottom, *first, *token;
+static uint8_t *lines, *end;
+static size_t occupied, budget = chunk, threshold;
+#ifdef MIXED
+static size_t spent;
+#endif
+
+static uint8_t *mark(Cell *p) {
+  return h.marks + ((uint8_t *)p - h.base) / granule;
+}
+static void visit(Cell *p) {
+  if (p && !*mark(p)) { *mark(p) = 1; *h.top++ = p; }
+}
+static void cover(uint8_t *p) {
+  uint8_t *m = lines - (p - h.base) / line;
+  *m = 1;
+}
+static void hole(uint8_t *p) {
+  while (p < end && lines[-((p - h.base) / line)]) p += line;
+  h.cursor = p;
+  while (p < end && !lines[-((p - h.base) / line)]) p += line;
+  h.limit = p;
+#ifdef MIXED
+  spent += h.limit - h.cursor;
+#endif
+}
+static void collect(Cell *partial) {
+  size_t extent = end - h.base, before = occupied;
+#ifdef MIXED
+  if (threshold > spent / 8) threshold -= spent / 8;
+  else threshold = 0;
+  spent = 0;
+#endif
+  int full = occupied >= threshold;
+  if (full) {
+    memset(h.marks - extent / line, 0, extent / line + extent / granule);
+    occupied = 0;
+    h.top = bottom;
+  }
+  visit(first);
+  visit(token);
+  visit(partial);
+  while (h.top != bottom) {
+    Cell *p = *--h.top;
+    if (*mark(p) == 2) *mark(p) = 1;
+    else {
+      occupied += sizeof(Cell);
+      cover((uint8_t *)p);
+      cover((uint8_t *)(p + 1) - 1);
+    }
+    if (p->tag == 2) visit(p->u.next);
+    visit(p->link);
+  }
+  if (full) threshold = 2 * occupied;
+#ifdef MIXED
+  if (occupied > before && 16 * (occupied - before) > budget)
+    budget = 16 * (occupied - before);
+  if (budget > occupied / 4 + 8 * chunk) budget = occupied / 4 + 8 * chunk;
+#else
+  if (occupied > before && 8 * (occupied - before) > budget)
+    budget = 8 * (occupied - before);
+#endif
+  size_t need = (occupied + budget + chunk - 1) / chunk * chunk;
+  if (need > reserve) need = reserve;
+  if (need > extent) end = h.base + need;
+  hole(h.base);
+}
+void refill(Cell *partial, size_t bytes) {
+  int collected = 0;
+  while ((size_t)(h.limit - h.cursor) < bytes) {
+    if (h.limit < end) hole(h.limit);
+#ifdef MIXED
+    else if (!collected && spent >= budget)
+#else
+    else if (!collected)
+#endif
+    { collect(partial); collected = 1; }
+    else {
+      if ((size_t)(end - h.base) >= reserve) abort();
+#ifdef MIXED
+      h.cursor = end;
+      spent += chunk;
+#endif
+      h.limit = end += chunk;
+    }
+  }
+}
+#ifdef MIXED
+Cell *publish(Cell *slot, Cell *head, Cell *proof) {
+  slot->u.value++;
+  slot->link = head;
+  uint8_t *m = mark(slot);
+  if (*m == 1) { *m = 2; *h.top++ = slot; }
+  return head ? proof : NULL;
+}
+#else
+static uint64_t round_trip(Cell *slot, uint64_t n) {
+  if (!slot) return 0;
+  install(&h, slot, n);
+  uint64_t rest = round_trip(slot->u.next, n);
+  return rest + sum(slot->link);
+}
+#endif
+int main(void) {
+  h.base = mmap(NULL, 2 * reserve + reserve / line + reserve / granule,
+      PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+  if (h.base == MAP_FAILED) return 1;
+  h.cursor = h.base;
+  h.limit = end = h.base + chunk;
+  h.marks = h.base + reserve + reserve / line;
+  lines = h.marks - 1;
+  h.top = bottom = (Cell **)(h.marks + reserve / granule);
+  uint64_t result = 0;
+#ifdef MIXED
+  spent = chunk;
+  first = (Cell *)h.cursor;
+  *first = (Cell){3, {.value = 0}, NULL};
+  token = first + 1;
+  *token = (Cell){1, {.value = UINT64_MAX}, NULL};
+  h.cursor += 2 * sizeof(Cell);
+  for (int i = 0; i < 40000; i++) {
+    if (install(&h, first, 1001, token) != token) abort();
+    result += sum(first->link);
+  }
+  result += first->u.value;
+#else
+  for (int i = 0; i <= 1000; i++) {
+    if ((size_t)(h.limit - h.cursor) < sizeof(Cell)) refill(NULL, sizeof(Cell));
+    Cell *s = (Cell *)h.cursor;
+    h.cursor += sizeof(Cell);
+    *s = (Cell){2, {.next = first}, NULL};
+    first = s;
+  }
+  for (int i = 0; i < 300; i++) result += round_trip(first, 40);
+#endif
+  printf("%llu\n", (unsigned long long)result);
+  return 0;
+}
+```
+
+### C construction, stores and traversal
+
+```c kernel.c
+#include "cells.h"
+#include <stddef.h>
+extern void refill(Cell *, size_t);
+
+#ifdef MIXED
+Cell *install(Heap *h, Cell *slot, uint64_t n, Cell *proof) {
+#else
+void install(Heap *h, Cell *slot, uint64_t n) {
+#endif
+  Cell *head = 0;
+  uint64_t i = 0;
+  while (i < n) {
+    uint64_t count = n - i;
+    if (count > 65536 / sizeof(Cell)) count = 65536 / sizeof(Cell);
+    const size_t bytes = count * sizeof(Cell);
+    if ((size_t)(h->limit - h->cursor) < bytes) refill(head, bytes);
+    Cell *p = (Cell *)h->cursor;
+    h->cursor += bytes;
+    uint64_t until = i + count;
+    do {
+      *p = (Cell){1, {.value = ++i}, head};
+      head = p++;
+    } while (i != until);
+  }
+#ifdef MIXED
+  return publish(slot, head, proof);
+#else
+  slot->link = head;
+  uint8_t *m = h->marks + ((uint8_t *)slot - h->base) / 16;
+  if (*m == 1) { *m = 2; *h->top++ = slot; }
+#endif
+}
+uint64_t sum(Cell *node) {
+  uint64_t total = 0;
+  for (; node; node = node->link) total += node->u.value;
+  return total;
+}
+```
+
+### AArch64
+
+```asm arm64.S
+#ifdef __APPLE__
+#define NAME(sym) _##sym
+#else
+#define NAME(sym) sym
+#endif
+.text
+.p2align 2
+.globl NAME(install)
+NAME(install):
+#ifdef MIXED
+    mov x8, x3
+#endif
+    mov x3, #0
+    mov x4, #0
+    cbz x2, Lpublish
+Lrun:
+    sub x9, x2, x4
+    mov x10, #2730
+    cmp x9, x10
+    csel x9, x9, x10, lo
+    add x6, x4, x9
+    mov x7, #24
+    mul x9, x9, x7
+    ldp x5, x10, [x0]
+    add x11, x5, x9
+    cmp x11, x10
+    b.hi Lmiss
+    str x11, [x0]
+    mov x7, #1
+    sub x10, x6, x4
+    tbz x10, #0, Lpair
+    add x4, x4, #1
+    stp x7, x4, [x5]
+    str x3, [x5, #16]
+    mov x3, x5
+    add x5, x5, #24
+    cmp x4, x6
+    b.eq Lnext
+Lpair:
+    add x4, x4, #1
+    stp x7, x4, [x5]
+    stp x3, x7, [x5, #16]
+    add x4, x4, #1
+    stp x4, x5, [x5, #32]
+    add x3, x5, #24
+    add x5, x5, #48
+    cmp x4, x6
+    b.ne Lpair
+Lnext:
+    cmp x4, x2
+    b.lo Lrun
+Lpublish:
+#ifdef MIXED
+    mov x0, x1
+    mov x1, x3
+    mov x2, x8
+    b NAME(publish)
+#else
+    str x3, [x1, #16]
+    ldp x4, x5, [x0, #16]
+    sub x4, x1, x4
+    add x5, x5, x4, lsr #4
+    ldrb w6, [x5]
+    cmp w6, #1
+    b.ne Ldone
+    mov w6, #2
+    strb w6, [x5]
+    ldr x4, [x0, #32]
+    str x1, [x4], #8
+    str x4, [x0, #32]
+Ldone:
+    ret
+#endif
+Lmiss:
+    stp x29, x30, [sp, #-64]!
+    mov x29, sp
+    stp x0, x1, [sp, #16]
+    stp x2, x3, [sp, #32]
+    stp x4, x8, [sp, #48]
+    mov x0, x3
+    mov x1, x9
+    bl NAME(refill)
+    ldp x4, x8, [sp, #48]
+    ldp x2, x3, [sp, #32]
+    ldp x0, x1, [sp, #16]
+    ldp x29, x30, [sp], #64
+    b Lrun
+.globl NAME(sum)
+NAME(sum):
+    mov x1, #0
+    cbz x0, Lreturn
+Lsum:
+    ldp x2, x0, [x0, #8]
+    add x1, x1, x2
+    cbnz x0, Lsum
+Lreturn:
+    mov x0, x1
+    ret
+#ifndef __APPLE__
+.section .note.GNU-stack,"",%progbits
+#endif
+```
+
+### System V AMD64
+
+```asm x64.S
+.text
+.p2align 4
+.globl install
+install:
+#ifdef MIXED
+    mov %rcx, -8(%rsp)
+#endif
+    mov %rdx, %r8
+    xor %r9d, %r9d
+    xor %ecx, %ecx
+    test %r8, %r8
+    je .Lpublish
+.Lrun:
+    mov %r8, %rdx
+    sub %rcx, %rdx
+    mov $2730, %eax
+    cmp %rax, %rdx
+    cmova %rax, %rdx
+    lea (%rdx,%rdx,2), %rax
+    shl $3, %rax
+    add %rcx, %rdx
+    mov (%rdi), %r10
+    lea (%r10,%rax), %r11
+    cmp 8(%rdi), %r11
+    ja .Lmiss
+    mov %r11, (%rdi)
+.Lfill:
+    inc %rcx
+    movq $1, (%r10)
+    mov %rcx, 8(%r10)
+    mov %r9, 16(%r10)
+    mov %r10, %r9
+    add $24, %r10
+    cmp %rdx, %rcx
+    jne .Lfill
+    cmp %r8, %rcx
+    jb .Lrun
+.Lpublish:
+#ifdef MIXED
+    mov %rsi, %rdi
+    mov %r9, %rsi
+    mov -8(%rsp), %rdx
+    jmp publish
+#else
+    mov %r9, 16(%rsi)
+    mov %rsi, %rax
+    sub 16(%rdi), %rax
+    shr $4, %rax
+    add 24(%rdi), %rax
+    cmpb $1, (%rax)
+    jne .Ldone
+    movb $2, (%rax)
+    mov 32(%rdi), %rax
+    mov %rsi, (%rax)
+    add $8, %rax
+    mov %rax, 32(%rdi)
+.Ldone:
+    ret
+#endif
+.Lmiss:
+#ifdef MIXED
+    sub $16, %rsp
+#endif
+    push %rdi
+    push %rsi
+    push %r8
+    push %r9
+    push %rcx
+    mov %r9, %rdi
+    mov %rax, %rsi
+    call refill
+    pop %rcx
+    pop %r9
+    pop %r8
+    pop %rsi
+    pop %rdi
+#ifdef MIXED
+    add $16, %rsp
+#endif
+    jmp .Lrun
+.p2align 4
+.globl sum
+sum:
+    xor %eax, %eax
+    test %rdi, %rdi
+    je .Lend
+.Lsum:
+    add 8(%rdi), %rax
+    mov 16(%rdi), %rdi
+    test %rdi, %rdi
+    jne .Lsum
+.Lend:
+    ret
+.section .note.GNU-stack,"",@progbits
+```

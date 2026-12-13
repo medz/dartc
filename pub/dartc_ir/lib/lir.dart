@@ -98,6 +98,9 @@ final class CallDirect(
   Iterable<ValueId> arguments, {
   final CallSignature signature = const CallSignature(),
   final bool collects = false,
+  // Preserved word registers a stack walk needs in memory, by ABI
+  // index. Null requests the complete bank.
+  final Set<int>? capture = const {},
 }) extends WordOp {
   final List<ValueId> arguments = .unmodifiable(arguments);
 }

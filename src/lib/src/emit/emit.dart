@@ -3,7 +3,6 @@ import 'dart:typed_data';
 import 'package:dartc_compiler/lir.dart';
 import 'package:dartc_compiler/native.dart';
 
-import 'allocate.dart' show RegisterBank;
 import 'arm64/machine.dart';
 import 'code.dart';
 import 'function.dart';
@@ -19,7 +18,13 @@ import 'x64/machine.dart';
 ///
 /// External functions are C functions taking and returning 64-bit words; their
 /// convention agrees with the one used between functions here.
-NativeObject emitCode(LirModule module, {Target target = .macosArm64}) {
+NativeObject emitCode(
+  LirModule module, {
+  Target target = .macosArm64,
+  BridgeCompiler? compiler,
+  SsaCodeContract? contract,
+  void Function(int)? onBodies,
+}) {
   verifyModule(module);
   checkSupported(module);
   final externals = {for (final external in module.externals) external.name};
@@ -31,7 +36,7 @@ NativeObject emitCode(LirModule module, {Target target = .macosArm64}) {
   final isolate = _isolateData(module);
   machine.isolated = isolate.offsets;
   final functions = <String, int>{textSymbol: 0};
-  final maps = <StackMap>[], targets = <ThrowTarget>[];
+  final program = ProgramAssembly(target), targets = <ThrowTarget>[];
   final places = <(int, LirPlace)>[];
   final fixed = fixedRoots(module);
 
@@ -46,25 +51,17 @@ NativeObject emitCode(LirModule module, {Target target = .macosArm64}) {
       machine.emitDispatchStub(dispatch);
       continue;
     }
-    final emitter = FunctionEmitter(function, machine, fixed)..emit();
-    maps.addAll(emitter.stackMaps);
+    final emitter = FunctionEmitter(function, machine, fixed, program)..emit();
     places.addAll(emitter.places);
     targets.addAll(emitter.throwTargets);
   }
   _nativeEntries(module, functions, machine, externals);
   final code = machine.assembler.finish(functions);
   if (code.finalOffset case final offset?) {
-    _relocate(offset, maps, targets, places);
+    _relocate(offset, targets, places);
   }
   final data = {
     ..._constants(module),
-    if (_uses(module, stackMapSymbol))
-      stackMapSymbol: encodeStackMaps(
-        maps,
-        arm: target.architecture == .arm64,
-        preserved:
-            machine.registers.values[RegisterBank.word]!.preserved.length,
-      ),
     if (_uses(module, handlerSymbol))
       handlerSymbol: encodeThrowTargets(targets),
     if (_uses(module, placesSymbol)) placesSymbol: encodePlaces(places),
@@ -73,14 +70,20 @@ NativeObject emitCode(LirModule module, {Target target = .macosArm64}) {
     for (final table in module.tables) table.name: table.functions,
   };
   final objects = _objects(module, isolate.object, target.system);
-  return NativeObject(
+  return program.finish(
     code.text,
-    externals: externals,
+    finalOffset: code.finalOffset,
+    heap: module.heap,
+    compiler: compiler,
+    contract: contract,
+    onBodies: onBodies,
+    isolated: isolate.offsets,
+    imports: externals,
     constants: data,
     tables: tables,
     objects: objects,
-    buildIdSymbol: _uses(module, buildIdSymbol) ? buildIdSymbol : null,
-    textSymbol: textSymbol,
+    buildId: _uses(module, buildIdSymbol) ? buildIdSymbol : null,
+    anchor: textSymbol,
     exports: {for (final name in module.exports.keys) name: _exported(name)},
   );
 }
@@ -102,13 +105,9 @@ void _emitArm64DispatchStubs(
 /// Updates code addresses after the assembler has chosen branch widths.
 void _relocate(
   int Function(int) offset,
-  List<StackMap> maps,
   List<ThrowTarget> targets,
   List<(int, LirPlace)> places,
 ) {
-  for (var i = 0; i < maps.length; i++) {
-    maps[i] = maps[i].at(offset(maps[i].returnOffset));
-  }
   for (var i = 0; i < targets.length; i++) {
     final handler = targets[i];
     targets[i] = ThrowTarget(

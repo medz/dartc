@@ -189,19 +189,11 @@ final class _ThreadTrace({
           ConstI64(:final bits) => bits,
           StackSpace(:final bytes) => _space(bytes),
           DataAddress(:final symbol) => _symbols[symbol]!,
-          ZeroExtendI32() => a.single.toUnsigned(32),
-          AddI64() => a.first + a.last,
-          SubI64() => a.first - a.last,
-          MulI64() => a.first * a.last,
-          UnsignedDivideI64() => a.first ~/ a.last,
-          EqualI64() => a.first == a.last ? 1 : 0,
-          SignedLessI64() => a.first < a.last ? 1 : 0,
-          SelectI64() => a.first != 0 ? a[1] : a[2],
           LoadWord(:final offset, :final width) =>
             _memory[a.single + offset]!.toUnsigned(width.bytes * 8),
           StoreWord(:final offset, :final width) =>
             _memory[a.first + offset] = a.last.toUnsigned(width.bytes * 8),
-          _ => throw StateError('Unexpected thread operation $op'),
+          _ => _calculate(op, a),
         };
       }
       final end = block.end;

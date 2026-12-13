@@ -32,7 +32,7 @@ extension MirRegions on MirFunction {
           stretches.entries.any((s) => s.key <= i && i <= s.value);
       return block.definitions.indexed.every(
         (d) => switch (d.$2.$2) {
-          NewInstance(storage: .heap) || Invoke() => within(d.$1),
+          NewInstance(storage: .heap) || NewChain() || Invoke() => within(d.$1),
           StaticCall(:final target) =>
             !calls.collecting.contains(target) ||
                 givingBack.contains(target) ||

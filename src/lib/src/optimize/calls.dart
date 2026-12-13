@@ -40,22 +40,24 @@ Iterable<HirFunction> _targets(HirFunction function) =>
         .whereType<HirFunction>();
 
 /// The entry points that can be called from outside the program's HIR.
-Set<HirFunction> entryPoints(HirModule module) => {
-  module.main,
-  ?module.allocate,
-  ?module.remember,
-  ?module.raise,
-  ?module.stackOverflow,
-  ?module.uncaught,
-  ?module.callback,
-  ?module.api,
-  ?module.spawned,
-  ?module.handleImmediateKill,
-  ?module.eventLoop,
-  ?module.isInstance,
-  ?module.castTo,
-  ...module.exports.values,
-};
+Set<HirFunction> entryPoints(HirModule module, {bool includeImports = true}) =>
+    {
+      if (includeImports)
+        for (final function in module.functions)
+          if (function.linkedAs != null) function,
+      module.main,
+      ?module.raise,
+      ?module.stackOverflow,
+      ?module.uncaught,
+      ?module.callback,
+      ?module.api,
+      ?module.spawned,
+      ?module.handleImmediateKill,
+      ?module.eventLoop,
+      ?module.isInstance,
+      ?module.castTo,
+      ...module.exports.values,
+    };
 
 /// The class of the first argument when every call supplies the same class.
 Map<HirFunction, HirClass?> receiverClasses(HirModule module) {

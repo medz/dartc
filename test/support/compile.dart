@@ -118,6 +118,7 @@ Future<String> buildMixed(
   String path,
   Set<String> bodies, {
   Set<({String library, String name})> sdkBodies = const {},
+  Set<(String, String)> callsToLegacy = const {},
   CompileOptions? options,
 }) async {
   final library = Uri.file(File(path).absolute.path).toString();
@@ -129,6 +130,10 @@ Future<String> buildMixed(
       requiredBodies: {
         for (final name in bodies) (library: library, name: name),
         ...sdkBodies,
+      },
+      callsToLegacy: {
+        for (final (from, to) in callsToLegacy)
+          ((library: library, name: from), (library: library, name: to)),
       },
       allowsLegacy: true,
     ),

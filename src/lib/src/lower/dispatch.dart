@@ -1,8 +1,8 @@
-import 'package:dartc_compiler/heap.dart' show Objects;
+import 'package:dartc_compiler/native.dart' show HeapEntry, ManagedHeap;
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/lir.dart';
 
-const _fieldBytes = 8;
+import 'system.dart';
 
 /// The table of functions that calls on objects find theirs in.
 const dispatchSymbol = '.dispatch';
@@ -116,7 +116,7 @@ final class ObjectLayout(final HirModule module) {
         return free++;
       });
       for (final (i, field) in class_.fields.indexed) {
-        _fieldOffsets[field] = Objects.headerBytes + i * _fieldBytes;
+        _fieldOffsets[field] = ManagedHeap.format.offsetOf(i);
       }
     }
     classes = List.filled(
@@ -158,34 +158,29 @@ final class ObjectLayout(final HirModule module) {
 
   /// The bytes of an object of [class_], without its elements.
   int sizeOf(HirClass class_) => class_.elements == null
-      ? Objects.headerBytes + class_.fields.length * _fieldBytes
-      : Objects.elementsOffset;
+      ? ManagedHeap.format.allocationSize(class_.fields.length)
+      : ManagedHeap.format.payload;
 
   int? numberOf(HirClass class_) => _classNumbers[class_];
 
-  /// The allocation of an object of [class_], not yet part of [block].
-  Alloc allocation(LirBlock block, HirClass class_, [LirValue? length]) {
+  Call allocation(LirBlock block, HirClass class_, [LirValue? length]) {
     final size = block.add(ConstInt(sizeOf(class_)));
-    if (length == null) return Alloc(size);
-    final elements = class_.elements == .references
-        ? block.add(IntBinary(.shl, length, block.add(ConstInt(3))))
-        : length;
-    return Alloc(block.add(IntBinary(.add, size, elements)));
-  }
-
-  /// Makes [object] one of [class_], with [length] elements if it has any.
-  LirValue setClass(
-    LirBlock block,
-    LirValue object,
-    HirClass class_, [
-    LirValue? length,
-  ]) {
-    final number = block.add(ConstInt(numberOf(class_)!));
-    block.add(Store(.u32, object, number, offset: Objects.classOffset));
-    if (length != null) {
-      block.add(Store(.i64, object, length, offset: Objects.lengthOffset));
-    }
-    return object;
+    final bytes = length == null
+        ? size
+        : block.add(
+            IntBinary(
+              .add,
+              size,
+              class_.elements == .references
+                  ? block.add(IntBinary(.shl, length, block.add(ConstInt(3))))
+                  : length,
+            ),
+          );
+    final entry = HeapEntry.allocation(length == null ? sizeOf(class_) : null);
+    return callSystem(entry.symbol, [
+      block.add(ConstInt(numberOf(class_)!)),
+      if (entry.words == 2) bytes,
+    ]);
   }
 
   static Width widthOf(HirType type) => switch (type) {
@@ -221,7 +216,7 @@ final class ObjectLayout(final HirModule module) {
       : index;
 
   LirValue length(LirBlock block, LirValue array) =>
-      block.add(Load(.i64, array, offset: Objects.lengthOffset));
+      block.add(Load(.i64, array, offset: ManagedHeap.format.count));
 
   LirValue loadElement(
     LirBlock block,
@@ -232,7 +227,7 @@ final class ObjectLayout(final HirModule module) {
     Load(
       _elementWidth(element),
       array,
-      offset: Objects.elementsOffset,
+      offset: ManagedHeap.format.payload,
       index: _scaled(block, element, index),
     ),
   );
@@ -248,13 +243,14 @@ final class ObjectLayout(final HirModule module) {
       _elementWidth(element),
       array,
       value,
-      offset: Objects.elementsOffset,
+      offset: ManagedHeap.format.payload,
       index: _scaled(block, element, index),
     ),
   );
 
   /// A field of a class without objects is only used by code that never runs.
-  int offsetOf(HirField field) => _fieldOffsets[field] ?? Objects.headerBytes;
+  int offsetOf(HirField field) =>
+      _fieldOffsets[field] ?? ManagedHeap.format.offsetOf(0);
 
   /// Whether integers without an object can receive calls of [selector].
   bool canReceive(HirSelector selector) =>

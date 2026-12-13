@@ -97,7 +97,7 @@ HirModule _withoutUnused(HirModule module) {
     if (function != null && found.add(function)) pending.add(function);
   }
 
-  entryPoints(module).forEach(need);
+  entryPoints(module, includeImports: false).forEach(need);
   final live = _Dispatch(module, need);
   if (module.integers case final integers?) live.instantiate(integers);
   module.sealedTypes.keys.forEach(live.constant);
@@ -230,6 +230,9 @@ final class _Dispatch(
         constant(object);
       case HirCall(target: final HirFunction target):
         need(target);
+      case HirCall(target: HirLeafFunction(:final creates, :final calls)):
+        creates.forEach(instantiate);
+        calls.forEach(need);
       case HirVirtualCall():
         _call(instruction);
       default:

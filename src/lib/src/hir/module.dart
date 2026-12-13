@@ -4,11 +4,13 @@ import 'global.dart';
 import 'value.dart';
 
 /// A function compiled elsewhere, called by its symbol with the platform's C
-/// convention. It neither collects, throws nor calls back into this module.
+/// convention. It uses the same heap and frame maps.
 final class HirLeafFunction(
   @override final String name,
   Iterable<HirType> parameters,
   @override final HirType? result,
+  final List<HirClass> creates,
+  final List<HirFunction> calls,
 ) extends HirCallable {
   @override
   final List<HirType> parameters = .unmodifiable(parameters);
@@ -29,6 +31,9 @@ final class HirFunction(
   /// Whether calls stay calls, as `@pragma('vm:never-inline')` asks: for paths
   /// that are rarely taken.
   final bool staysCalled = false,
+
+  /// The name used by SSA callers.
+  final String? linkedAs,
 ]) extends HirCallable {
   @override
   final List<HirType> parameters = .unmodifiable(parameters);
@@ -73,9 +78,6 @@ final class HirFunction(
 ///
 /// Integers are boxed in objects of [integers], or in references themselves.
 ///
-/// The remaining functions do the work of the runtime. [allocate] gives the
-/// address of memory for an object, of the size it takes, and throws where
-/// none is left. [remember] records an old object after a reference store.
 /// [raise] throws an exception with its trace. [stackOverflow]
 /// throws its error.
 /// [uncaught] reports an exception that ends the program. [callback] does what
@@ -99,8 +101,6 @@ final class HirModule(
   Map<HirTypeTest, Set<HirClass>> tests = const {},
   final Map<HirSelector, List<HirClass>> likely = const {},
   final HirClass? integers,
-  final HirFunction? allocate,
-  final HirFunction? remember,
   final HirFunction? raise,
   final HirFunction? stackOverflow,
   final HirFunction? uncaught,
@@ -158,8 +158,6 @@ final class HirModule(
           key: value.where(row.containsKey).toList(),
     },
     integers: integers,
-    allocate: allocate,
-    remember: remember,
     raise: raise,
     stackOverflow: stackOverflow,
     uncaught: uncaught,

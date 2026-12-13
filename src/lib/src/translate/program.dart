@@ -64,7 +64,11 @@ final class ProgramTranslator(
     ...program.libraries,
     ...program.sdk,
   ]);
-  late final _classes = ClassTable(_declarations, bridge.classTags);
+  late final _classes = ClassTable(
+    _declarations,
+    bridge.classTags,
+    bridge.stores,
+  );
   late final _dispatch = DispatchBuilder(this, _declarations, _unit);
   @override
   late final ConstantTable constants = ConstantTable(
@@ -152,7 +156,7 @@ final class ProgramTranslator(
       () => EntryTranslator(this, _unit, entry, _functions.of(entry))..begin(),
     );
     _translateAll();
-    start.finish(_needs.eventLoop, _typeFunctions.finalizeAll, _needs.exitCode);
+    start.finish(_needs.eventLoop, _nativeFinalizers, _needs.exitCode);
     if (assets case final to?) {
       to.ids.addAll(natives.assets);
       to.anyId |= _functions.contains(natives.codeAsset(program));
@@ -229,8 +233,6 @@ final class ProgramTranslator(
       ),
       likely: _dispatch.likely(_classes.classOf),
       integers: _dispatch.created(boxElement(.integer), _classes.classOf),
-      allocate: _needs.allocate,
-      remember: _needs.remember,
       raise: _needs.raise,
       stackOverflow: _needs.stackOverflow,
       uncaught: _needs.uncaught,
@@ -289,7 +291,6 @@ final class ProgramTranslator(
 
   @override
   HirClass cellClass(HirType type) {
-    _needs.addAllocation();
     return _cells[type] ??= HirClass('cell of ${type.dartName}', null, [
       HirField('value', type),
     ]);
@@ -298,7 +299,6 @@ final class ProgramTranslator(
   @override
   void addClosure(Closure closure) {
     _closures.add(closure);
-    _needs.addAllocation();
   }
 
   @override
@@ -310,7 +310,6 @@ final class ProgramTranslator(
   @override
   void addLocalClass(HirClass class_) {
     _localClasses.add(class_);
-    _needs.addAllocation();
   }
 
   @override
@@ -338,7 +337,6 @@ final class ProgramTranslator(
     ExecutableElement element,
     List<DartType> types,
   ) {
-    _needs.addAllocation();
     return _objects.instantiate(builder, element, types);
   }
 
@@ -363,8 +361,9 @@ final class ProgramTranslator(
   @override
   void addNativeMessageEntry() => _hasNativeMessageEntry = true;
 
+  var _nativeFinalizers = false;
   @override
-  void addNativeFinalizers() => _typeFunctions.addNativeFinalizers(runtime);
+  void addNativeFinalizers() => _nativeFinalizers = true;
 
   @override
   late final NativeTable natives = NativeTable(this, _unit);
@@ -398,7 +397,6 @@ final class ProgramTranslator(
     bool isForwarder = false,
     InterfaceElement? class_,
   }) {
-    _needs.addAllocation();
     return _closures.tearOff(
       builder,
       found,
@@ -415,7 +413,6 @@ final class ProgramTranslator(
     HirValue receiver,
     HirValue? types,
   ) {
-    _needs.addAllocation();
     return _closures.extensionTearOff(builder, element, receiver, types);
   }
 
@@ -428,7 +425,6 @@ final class ProgramTranslator(
     HirValue function,
     (HirValue, int) types,
   ) {
-    _needs.addAllocation();
     return _closures.partial(builder, function, types);
   }
 
@@ -488,7 +484,6 @@ final class ProgramTranslator(
     final library = element.library;
     if ('${library.uri}' == 'dart:_heap/program.dart') {
       final name = element.displayName;
-      if (name == 'outOfMemory') return _links.exhaustion('OutOfMemoryError');
       return _typeFunctions.named(name);
     }
     return _declarations[element] == null ? null : _functions.of(element);
@@ -553,7 +548,6 @@ final class ProgramTranslator(
   HirClass createdClass(InterfaceElement element) {
     final class_ = _classes.classOf(element);
     _dispatch.instantiate(_work.creates(element));
-    _needs.addAllocation();
     return class_;
   }
 

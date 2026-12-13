@@ -21,7 +21,6 @@ enum HirWeakness() {
   references,
   properties,
   entries,
-  queues,
 }
 
 /// How an array holds one of its elements.

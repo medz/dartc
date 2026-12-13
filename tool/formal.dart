@@ -11,6 +11,7 @@ import 'dart:typed_data';
 import 'package:dartc_aarch64/arithmetic.dart';
 import 'package:dartc_aarch64/assembler.dart';
 import 'package:dartc_aarch64/control.dart';
+import 'package:dartc_aarch64/dartc_aarch64.dart' as arm;
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
@@ -29,7 +30,10 @@ import 'package:dartc_x86_64/dartc_x86_64.dart';
 
 import 'setup.dart' as setup;
 
+part 'formal_chains.dart';
+part 'formal_collection.dart';
 part 'formal_control.dart';
+part 'formal_heap.dart';
 part 'formal_io.dart';
 part 'formal_isa.dart';
 part 'formal_leaf.dart';
@@ -44,6 +48,7 @@ Future<void> main() async {
   final lean = Directory('formal/lean').absolute.path;
   final bin = await setup.lean();
   await _run(['$bin/lake', 'build'], lean);
+  await _checkHeap(lean, bin);
   await _checkThreads(lean, bin);
   await _checkParallel(lean, bin);
   await _checkIsa(lean, bin);
@@ -389,3 +394,17 @@ String _leanBlocks(MirFunction body, String Function(MirOp) op) {
     for (final b in body.blocks) '⟨${b.id.index}, ${_values(b.parameters)}, [${[for (final (v, o) in b.definitions) '(${v.index}, ${op(o)})'].join(', ')}], ${end(b.end)}⟩',
   ].join(', ')}]';
 }
+
+/// The arithmetic shared by the service traces below.
+int _calculate(WordOp op, List<int> a) => switch (op) {
+  ZeroExtendI32() => a.single.toUnsigned(32),
+  AddI64() => a.first + a.last,
+  SubI64() => a.first - a.last,
+  MulI64() => a.first * a.last,
+  UnsignedDivideI64() => a.first ~/ a.last,
+  EqualI64() => a.first == a.last ? 1 : 0,
+  SignedLessI64() => a.first < a.last ? 1 : 0,
+  SelectI64() => a.first != 0 ? a[1] : a[2],
+  SubProductI64() => a.first - a[1] * a[2],
+  _ => throw StateError('Unexpected service operation $op'),
+};

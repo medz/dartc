@@ -81,6 +81,7 @@ final class FunctionTable(
         !RuntimeLinks.isRuntime(element.library),
         level?.isMixin == true ? _mixinMembers[element] ??= Object() : null,
         _declarations.pragmaOf(element, 'vm:never-inline') != null,
+        _scope.bridge.imports[element],
       );
       _scope.schedule(function, () => _translate(element, level, by));
       _all.add(function);
@@ -178,7 +179,22 @@ final class FunctionTable(
 
   /// Makes [function] call the function compiled elsewhere as [symbol].
   void _forward(HirFunction function, String symbol) {
-    final leaf = HirLeafFunction(symbol, function.parameters, function.result);
+    final leaf = HirLeafFunction(
+      symbol,
+      function.parameters,
+      function.result,
+      [
+        for (final c
+            in _scope.bridge.creates[symbol] ?? const <InterfaceElement>{})
+          _scope.createdClass(c),
+      ],
+      [
+        for (final e
+            in _scope.bridge.requires[symbol] ??
+                const <TopLevelFunctionElement>[])
+          _scope.functionOf(e)!,
+      ],
+    );
     final entry = HirBlock(function.parameters);
     entry.end(HirReturn(entry.add(HirCall(leaf, entry.parameters))));
     function.define([entry]);

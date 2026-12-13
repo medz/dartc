@@ -1,0 +1,178 @@
+part of 'formal.dart';
+
+/// Decode the words the runtime will read, including gaps between class tags.
+/// The checker also sees the exact sizes and offsets consumed by lowering.
+Future<void> _checkHeap(String lean, String bin) async {
+  final random = Random(364);
+  final lines = [
+    'import dartc.runtime.layout',
+    'import dartc.runtime.collection',
+    'import dartc.optimize.chains',
+    'import dartc.optimize.scalars',
+    'open heap_layout',
+  ];
+  var checked = 0;
+  for (var sample = 0; sample < 24; sample++) {
+    final classes = <int, HeapLayout>{};
+    for (final tag in [0, 1 + random.nextInt(3), 5 + random.nextInt(5)]) {
+      final fields = tag == 0 ? sample : random.nextInt(20);
+      classes[tag] = HeapLayout(fields, [
+        for (var i = 0; i < fields; i++)
+          if (random.nextBool()) i,
+      ]);
+    }
+    if (sample.isOdd) {
+      classes[11] = HeapLayout(1, [0], stride: sample % 4 == 1 ? 1 : 8);
+      classes[13] = HeapLayout(2, [0], deferred: [1]);
+      classes[14] = HeapLayout(3, [1], deferred: [0, 2]);
+      classes[15] = HeapLayout(
+        8,
+        [6, 7],
+        deferred: [0, 1, 2],
+        resources: [3, 4, 5],
+      );
+    }
+    final data = ByteData.sublistView(HeapLayout.encode(classes));
+    final words = [
+      for (var i = 0; i < data.lengthInBytes; i += 4)
+        data.getUint32(i, Endian.little),
+    ];
+    for (final MapEntry(key: tag, value: layout) in classes.entries) {
+      final n = layout.fields, bytes = layout.bytes;
+      final fields = List.generate(n, heapFormat.offsetOf);
+      final shape =
+          '⟨$tag, $n, ${layout.references}, ${layout.stride}, '
+          '${layout.deferred}, ${layout.resources}⟩';
+      lines.add(
+        'example : accepts $words $shape $bytes $fields = true := by decide +kernel',
+      );
+      if (sample.isOdd) {
+        lines.add(
+          'example : extended $words $shape = true := by decide +kernel',
+        );
+      }
+      if (tag == 0) {
+        lines.add(
+          'example : accepts $words $shape ${bytes + 8} $fields = false := by decide +kernel',
+        );
+      }
+      checked++;
+    }
+  }
+  _rewrote(checked, 'HeapLayout.encode');
+  final services = _checkHeapFrames(lines);
+  _rewrote(services, 'wordServiceFrameBound');
+  final batches = _chains(lines);
+  _rewrote(batches, 'constructInLoops and NewChain lowering');
+  final traces = _collections(lines);
+  _rewrote(traces, 'heapServices and FrameTable');
+  final file = File('$lean/.lake/Heap.lean')
+    ..writeAsStringSync(lines.join('\n'));
+  await _run(['$bin/lake', 'env', '$bin/lean', file.path], lean);
+  stdout.writeln(
+    'Lean checks $checked layouts, $services native frames, $batches chains and '
+    '$traces stack and collection traces.',
+  );
+}
+
+/// Bind the same call-depth proof as the scheduler to the allocator, trace
+/// and native resource paths. Charge a frame record even for leaf transfers.
+int _checkHeapFrames(List<String> lines) {
+  var count = 0;
+  for (final (unit, linux) in [(4, false), (4, true), (1, true)]) {
+    for (final mixed in [false, true]) {
+      for (final stress in [false, true]) {
+        final services = heapServices(
+          (
+            map: _HeapTrace._map,
+            abort: (library: 'libc', name: 'abort'),
+            anonymous: linux ? 32 : 4096,
+          ),
+          anchor: 'anchor',
+          instructionBytes: unit,
+          initializes: mixed,
+          remembers: true,
+          everyAllocation: stress,
+          roots: mixed
+              ? const HeapRoots(
+                  globals: 'globals',
+                  first: 8,
+                  count: 2,
+                  suspended: 'saved',
+                  untyped: true,
+                )
+              : const HeapRoots(),
+          entries: {
+            if (mixed) ...[
+              ...fixedAllocations.values,
+              registerResource,
+              nextAttachment,
+              copyPayload,
+              closeResourcesAtExit,
+            ],
+          },
+          layouts: [
+            HeapLayout(3, [0, 2]),
+            if (mixed) ...[
+              HeapLayout(1, [0], stride: 8),
+              HeapLayout(3, [1], deferred: [0, 2]),
+              HeapLayout(8, [6, 7], deferred: [0, 1, 2], resources: [3, 4, 5]),
+            ],
+          ],
+        );
+        final bounds = callFrameBounds(
+          services,
+          indirectBytes: 0,
+          frameBytes: wordServiceFrameBound,
+        );
+        final ids = {
+          for (final (i, b) in services.indexed) b.declaration: i + 1,
+        };
+        String point(Declaration id) => '⟨${bounds[id]}, ${ids[id]}⟩';
+        final arcs = <String>[];
+        for (final body in services) {
+          final frame = _emittedFrameBytes(body, unit, mixed);
+          final caller = point(body.declaration);
+          final local = wordServiceFrameBound(body);
+          arcs.add('.call ⟨$local,0⟩ ⟨0,0⟩ $frame');
+          for (final b in body.blocks) {
+            for (final (_, op) in b.definitions) {
+              if (op case CallDirect(:final target)) {
+                final to = bounds.containsKey(target) ? point(target) : '⟨0,0⟩';
+                arcs.add('.call $caller $to $frame');
+              }
+            }
+          }
+          count++;
+        }
+        lines.add(
+          'example : ([${arcs.join(', ')}] : List scalars.Arc).all '
+          'scalars.valid = true := by decide +kernel',
+        );
+      }
+    }
+  }
+  return count;
+}
+
+int _emittedFrameBytes(LirFunction body, int unit, bool mixed) {
+  final isolated = <String, int>{if (mixed) heapState: 128};
+  String name(Declaration d) => d.name;
+  final sym = name(body.declaration);
+  if (unit == 4) {
+    final emitter = FunctionEmitter(body, sym, name, isolated: isolated);
+    if (emitter.emit() == null) throw StateError('Branch out of range in $sym');
+    return emitter.recordOffset + 16;
+  }
+  // push rbp, mov rbp,rsp, then a signed byte or word adjustment to rsp.
+  final code = compileFunction(body, sym, name, isolated: isolated).code;
+  final bytes = switch (code) {
+    [0x55, 0x48, 0x89, 0xe5, 0x48, 0x83, 0xec, final n, ...] => n,
+    [0x55, 0x48, 0x89, 0xe5, 0x48, 0x81, 0xec, ...] => ByteData.sublistView(
+      code,
+    ).getUint32(7, .little),
+    _ => 0,
+  };
+  if (bytes >= 4096) throw StateError('Multiple page adjustments in $sym');
+  return bytes + 16;
+}

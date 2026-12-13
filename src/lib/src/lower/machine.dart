@@ -1,4 +1,5 @@
-import 'package:dartc_compiler/heap.dart' show Objects, outputBufferBytes;
+import 'package:dartc_compiler/heap.dart' show outputBufferBytes;
+import 'package:dartc_compiler/native.dart' show ManagedHeap;
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/lir.dart';
 
@@ -8,7 +9,6 @@ import 'lookup.dart';
 import 'native_api.dart';
 import 'native_ports.dart';
 import 'output.dart';
-import 'statics.dart';
 import 'system.dart';
 import 'system_calls.dart';
 
@@ -17,7 +17,6 @@ const immediateKillSymbol = '.immediateKill';
 
 /// Lowers the operations of the runtime.
 final class MachineLowering(
-  final StaticData _statics,
   final SystemCalls _calls, {
   required final bool collectsAlways,
   required final bool hasNativeMessageEntry,
@@ -60,10 +59,8 @@ final class MachineLowering(
   static const _symbols = <HirMachineOp, String>{
     .handlers: handlerSymbol,
     .codeStart: textSymbol,
-    .stackMaps: stackMapSymbol,
     .sourcePlaces: placesSymbol,
     .buildIdentity: buildIdSymbol,
-    .classTable: classTableSymbol,
     .nativeFrame: nativeFrameSymbol,
     .callbacks: callbacksSymbol,
     .nativePorts: nativePortsSymbol,
@@ -128,6 +125,9 @@ final class MachineLowering(
     LirValue symbol(String name) =>
         block.add(Convert(.ptrToInt, block.add(SymbolAddress(name))));
     _note(op);
+    if (op.service case final service?) {
+      return block.add(callSystem(service.symbol, arguments));
+    }
     if (_symbols[op] case final name?) return symbol(name);
     if (_functions[op] case final name?) {
       return block.add(callSystem(name, arguments));
@@ -184,7 +184,7 @@ final class MachineLowering(
         return _system(block, op, arguments);
       case .classNumber:
         return block.add(
-          Load(.u32, arguments.single, offset: Objects.classOffset),
+          Load(.u32, arguments.single, offset: ManagedHeap.format.tag),
         );
       case .addressOf:
         return block.add(Convert(.refToInt, arguments.single));
@@ -205,14 +205,8 @@ final class MachineLowering(
         return null;
       case .frameAddress:
         return block.add(FrameAddress());
-      case .globalRoots:
-        return block.add(
-          IntBinary(.add, symbol(globalsSymbol), number(firstGlobal)),
-        );
-      case .globalRootCount:
-        return number(_statics.rootCount);
-      case .collectsAlways:
-        return number(collectsAlways ? 1 : 0);
+      case .inlineStart:
+        return number(ManagedHeap.format.payload);
       case .canReceiveNativeMessages:
         return number(hasNativeMessageEntry ? 1 : 0);
       case .pollsImmediateKill:

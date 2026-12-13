@@ -15,6 +15,9 @@ import dartc.optimize.reductions
 import dartc.optimize.tails
 import dartc.optimize.accumulators
 import dartc.optimize.constructions
+import dartc.optimize.chains
 import dartc.optimize.regions
+import dartc.runtime.collection
+import dartc.runtime.layout
 import dartc.runtime.io_queue
 import dartc.runtime.ranges

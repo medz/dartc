@@ -8,8 +8,11 @@ proof does not cover fails.
 
 | Model | Proves | Checked against |
 | --- | --- | --- |
+| [Object layouts](lean/dartc/runtime/layout.lean) | The trace table visits exactly the declared reference fields within the allocation | Field offsets, allocation sizes and the encoded words from `HeapLayout` |
+| [Collection](lean/dartc/runtime/collection.lean) | Every reachable object survives an accepted trace | Emitted call maps and reads, marks and contents from the heap services |
+| [Batched chains](lean/dartc/optimize/chains.lean) | Filling successive grants produces the recursive chain | Construction MIR and the grants, result and words from lowered LIR |
 | [Scalar call trees](lean/dartc/optimize/scalars.lean) | Accepted control and call edges descend and ordinary callees fit in the declared stack bound | MIR and frame bounds returned by `scalarWork` |
-| [Native service frames](lean/dartc/optimize/scalars.lean) | Every active chain of accepted calls fits its entry bound | LIR from `threadServices` and the output of `callFrameBounds` |
+| [Native service frames](lean/dartc/optimize/scalars.lean) | Every active chain of accepted calls fits its entry bound | Service LIR, `callFrameBounds` and emitted heap frames |
 | [Tail returns](lean/dartc/optimize/tails.lean) | Returning a result directly instead of passing it to a return block preserves the result and state | Conditional recursion before and after `MirFunction.optimize` |
 | [Independent calls](lean/dartc/optimize/parallel.lean) | Evaluating independent calls from one snapshot agrees with serial execution | Original MIR and the entire replacement from `ParallelCalls.schedule` |
 | [Range sums](lean/dartc/optimize/reductions.lean) | For the same term and invariant values, partitioning a nonnegative countdown preserves the folded word | Original and specialized MIR from `sumRange` for three guards, both seed positions and up to two captures |
@@ -210,3 +213,40 @@ queue, and records which request ran. It exercises cancellation on either
 side of the boundary and attempts to run a new or requeued request before
 the next turn. It does not model descriptor readiness, event ordering, or
 the timing of the outer event loop.
+
+## Object layouts
+
+For each emitted class tag the checker reads the size and reference offsets
+from the actual little-endian table. It checks them against the field indices
+and the offsets used by lowering. Every accepted visit starts after the header
+and fits inside the allocation. Two objects allocated consecutively have
+distinct marks. This assumes that the front end identifies the reference
+fields correctly and that the allocator reserves the requested bytes. The
+extended checks cover inline strides, weak targets, conditional values and
+the callback, token and charge of an attachment. For each native target the
+harness decodes the emitted service prologues and checks the frame bounds
+used for calls. Changing a size without changing the descriptor fails.
+
+## Root and collection traces
+
+[The collection checker](lean/dartc/runtime/collection.lean) proves by
+induction on reachability that an accepted observation includes every root
+and preserves every word of every reachable object. The input graph and
+incoming values are fixed before executing the services. The harness takes
+the safepoints from emitted calls on the three targets, encodes them with
+`FrameTable` and executes the generated allocator, reader, barrier and
+collector LIR over sparse memory. It checks reads and marks, and compares
+objects before collection and after reuse. Cases include a cycle, an inline
+tail, a scalar lookalike and an old owner. Removing a live root or omitting
+the remembered store must fail. This checks those executions under the
+interpreter's instruction and page semantics. It does not establish the
+liveness of every possible source program.
+
+## Construction in batches
+
+[The chain checker](lean/dartc/optimize/chains.lean) relates the recursive
+constructor to a sequence of grants of arbitrary lengths. It checks the
+source and rewritten MIR, the grants, the result and all object words
+written by the lowered LIR. Its model assumes consecutive free storage
+and a finite nonnegative count. Removing a link must fail. The native
+tests also cross a refill boundary and collect between grants.

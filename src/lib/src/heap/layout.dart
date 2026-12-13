@@ -1,34 +1,3 @@
-// Layouts in memory that compiled code, the runtime and the standard libraries
-// share. Each is written once, here.
-
-/// Objects: their class number and flags, then fields. Arrays have their number
-/// of elements after their only field, then those.
-abstract final class Objects {
-  static const classOffset = 0, flagsOffset = 4, headerBytes = 8;
-  static const lengthOffset = 16, elementsOffset = 24;
-
-  /// Marks objects that exist from the start of the program, which the
-  /// collector leaves alone.
-  static const fixedFlag = 4;
-}
-
-/// The record of a class: how many references in its fields the collector
-/// follows, the word of its kind, then the offsets of those fields, followed
-/// by those of the others if it is weak.
-abstract final class ClassRecord {
-  static const kept = 0, kind = 4, offsets = 8;
-}
-
-/// The word of the kind of a class in its record: the kind, whether it is an
-/// array of bytes, and the size of its fields above [sizeShift].
-abstract final class ClassKinds {
-  static const plain = 0, arrays = 1;
-
-  /// Weak kinds, in the order of the compiler's weaknesses.
-  static const references = 2, properties = 3, entries = 4, queues = 5;
-  static const kindBits = 127, bytesFlag = 128, sizeShift = 8;
-}
-
 /// Where a call of a C function leaves what is in registers and on the stack.
 ///
 /// Calls are made from such a block, and what C calls finds one.

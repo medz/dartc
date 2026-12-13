@@ -92,7 +92,6 @@ final class _Printer(final LirFunction function) {
       'call $symbol(${_list(arguments)})',
     CallIndirect(:final address, :final signature, :final arguments) =>
       'call ${_name(address)} $signature(${_list(arguments)})',
-    Alloc(:final size) => 'alloc ${_name(size)}',
   };
 
   String _edge(LirEdge edge) =>

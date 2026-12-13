@@ -24,8 +24,14 @@ final class FunctionEmitter(
   final String Function(Declaration) symbolOf, {
   final bool far = false,
   final Set<String> pageStarts = const {},
+  final Map<String, int> isolated = const {},
 }) {
-  late final _allocation = Allocation(function, pageStarts: pageStarts);
+  late final _allocation = Allocation(
+    function,
+    pageStarts: isolated.isEmpty
+        ? pageStarts
+        : {...pageStarts, ...isolated.keys},
+  );
   late final _framed =
       _allocation.calls ||
       _allocation.saved.isNotEmpty ||
@@ -82,14 +88,7 @@ final class FunctionEmitter(
   Fragment? emit() {
     final early = _earlyReturn();
     _earlyExit = early?.exit;
-    final blocks = [
-      for (final block in function.blocks)
-        if (!block.cold && block.id != early?.exit) block,
-      for (final block in function.blocks)
-        if (block.cold) block,
-      if (early != null)
-        function.blocks.firstWhere((block) => block.id == early.exit),
-    ];
+    final blocks = _allocation.layout(earlyExit: early?.exit);
     for (final (i, block) in blocks.indexed) {
       _lastAdd = null;
       _flags = null;
@@ -256,13 +255,22 @@ final class FunctionEmitter(
 
   int _slot(Location at) => _allocation.saved.length + at.slot;
 
-  /// Records where the call that just ended keeps its references.
+  late final _saved = {
+    for (final (i, reg) in _allocation.saved.indexed)
+      if (reg < d0)
+        _allocation.registers.preserved.indexOf(reg): _extra - 8 * i,
+  };
+
   void _safepoint(ValueId call) {
-    if (_allocation.safepoints[call] case final slots?) {
-      _safepoints.add((
-        offset: _words.length * 4,
-        slots: [for (final slot in slots) _extra - 8 * _slot(.inSlot(slot))],
-      ));
+    if (_allocation.safepoints[call] case (:final slots, :final registers)) {
+      _safepoints.add(
+        Safepoint(
+          _words.length * 4,
+          [for (final slot in slots) _extra - 8 * _slot(.inSlot(slot))],
+          registers: registers,
+          saved: _saved,
+        ),
+      );
     }
   }
 
@@ -389,6 +397,15 @@ final class FunctionEmitter(
     }
   }
 
+  void _relative(int d, int base, int offset) {
+    if (offset >= 4096) {
+      _words.add(addImmediate(d, base, offset >> 12, shifted: true));
+    }
+    if (offset < 4096 || offset & 4095 != 0) {
+      _words.add(addImmediate(d, offset < 4096 ? base : d, offset & 4095));
+    }
+  }
+
   void _nativeOperation(ValueId id, WordOp op) {
     switch (op) {
       case StoreWord(:final address, :final value, :final width, :final offset):
@@ -417,13 +434,9 @@ final class FunctionEmitter(
     final d = _target(id);
     switch (op) {
       case StackSpace():
-        final at = _bufferBase + _allocation.buffers[id]!;
-        if (at >= 4096) {
-          _words.add(addImmediate(d, sp, at >> 12, shifted: true));
-        }
-        if (at < 4096 || at & 4095 != 0) {
-          _words.add(addImmediate(d, at < 4096 ? sp : d, at & 4095));
-        }
+        _relative(d, sp, _bufferBase + _allocation.buffers[id]!);
+      case DataAddress(:final symbol) when isolated.containsKey(symbol):
+        _relative(d, 28, isolated[symbol]!);
       case DataAddress(:final symbol):
         final page = pageStarts.contains(symbol) ? const <int>[] : _lows[id];
         _addresses.add(AddressSite(_words.length * 4, symbol, page));

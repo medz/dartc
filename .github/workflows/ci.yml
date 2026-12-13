@@ -16,6 +16,10 @@ on:
         description: Only measure native SSA parallelism and compiler self-builds
         type: boolean
         default: false
+      heap:
+        description: With parallel selected, also run native tests and compare shared heap workloads
+        type: boolean
+        default: false
       parallel_base:
         description: Compiler revision to compare on the same hosts
         type: string
@@ -112,14 +116,16 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          fetch-depth: ${{ inputs.references && '0' || '1' }}
+          fetch-depth: ${{ (inputs.references || inputs.heap) && '0' || '1' }}
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: '3.14.0'
       - run: dart pub get
       - run: dart run patchwork apply analyzer
-      - if: inputs.parallel
+      - if: inputs.parallel && !inputs.heap
         run: dart test test/parallel_test.dart -r expanded
+      - if: inputs.parallel && inputs.heap
+        run: dart test --tags native -r expanded
       - uses: actions/checkout@v6
         if: inputs.parallel
         with:
@@ -155,6 +161,12 @@ jobs:
           BASE: ${{ inputs.parallel_base }}
           NOTES: ${{ inputs.references }}
         run: dart run bench/compare.dart --references "$BASE" "$NOTES" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Verify shared heap ownership and compare native programs
+        if: inputs.parallel && inputs.heap
+        shell: bash
+        env:
+          BASE: ${{ inputs.parallel_base }}
+        run: dart run tool/heap_bench.dart "$BASE" build/dartc-before build/dartc | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Measure native execution and self-hosting
         if: inputs.parallel
         shell: bash

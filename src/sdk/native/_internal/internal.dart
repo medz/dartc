@@ -1,6 +1,6 @@
-import 'dart:_heap/layout.dart' show Objects, outputBufferBytes;
+import 'dart:_heap/layout.dart' show outputBufferBytes;
 import 'dart:_heap/machine.dart'
-    show addressOf, classNumber, outputBuffer, store8, write;
+    show addressOf, inlineStart, classNumber, outputBuffer, store8, write;
 import 'dart:_heap/objects.dart' as objects;
 
 @patch
@@ -43,7 +43,7 @@ void copyRangeFromUint8ListToOneByteString(
 ) {
   if (length <= 0) return;
   _moveBytes(
-    addressOf(to) + Objects.elementsOffset + toStart,
+    addressOf(to) + inlineStart() + toStart,
     objects.dataAddress(from) + fromStart,
     length,
   );

@@ -35,12 +35,3 @@ external int recordNumber();
 external int futureNumber();
 
 external String className(int number);
-
-/// Does what has to be done after each collection.
-external void afterCollection();
-
-/// Does what has to be done as an isolate other than the first ends.
-external void beforeEnd();
-
-/// Says that no memory is left for an object, and throws `OutOfMemoryError`.
-external void outOfMemory();

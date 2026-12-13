@@ -219,6 +219,12 @@ extension on _Builder {
     );
   }
 
+  void _write(ValueId receiver, FieldElement field, ValueId value) {
+    (sources.stores[element] ??= {}).add(field.baseElement);
+    final slot = objects.slot(field);
+    _define(WriteField(receiver, slot, value, reference: !_int(field.type)));
+  }
+
   MirFunction constructor(
     Declaration id,
     List<_Kind> types,
@@ -234,14 +240,8 @@ extension on _Builder {
       throw const _OutsideSlice();
     }
     _parameters(types);
-    void write(FieldElement field, ValueId value) => _define(
-      WriteField(
-        _this,
-        objects.slot(field),
-        value,
-        reference: !_int(field.type),
-      ),
-    );
+    void write(FieldElement field, ValueId value) =>
+        _write(_this, field, value);
     for (final group in members.whereType<FieldDeclaration>().where(
       (g) => !g.isStatic,
     )) {
@@ -458,15 +458,13 @@ extension on _Builder {
         final accessor = target as PropertyAccessorElement;
         if (accessor.variable case final FieldElement field
             when accessor.isOriginVariable) {
-          final slot = objects.slot(field);
           if (value == null) {
+            final slot = objects.slot(field);
             return _define(
               ReadField(receiver, slot, reference: !_int(field.type)),
             );
           }
-          _define(
-            WriteField(receiver, slot, value, reference: !_int(field.type)),
-          );
+          _write(receiver, field, value);
         } else {
           final result = _callMember(target, types, receiver, [
             if (value != null) (name: null, kind: _Value.integer, value: value),

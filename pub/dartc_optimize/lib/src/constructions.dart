@@ -12,6 +12,11 @@ MirFunction constructInLoops(MirFunction body) {
   final found = _constructedCalls(body);
   if (found == null) return body;
   final (:calls, :field, :object) = found;
+  if (object case NewInstance(:final classTag?, :final fields)
+      when calls.length == 1) {
+    final result = _chain(body, calls.keys.single, classTag, fields, field);
+    if (result != null) return result;
+  }
   var next = body.valueLimit;
   ValueId fresh() => ValueId(next++);
   final first = body.blocks.first.id;
@@ -154,4 +159,112 @@ int? _openField(
     }
   }
   return into;
+}
+
+/// A pure descending recursion can build in return order. Its link then
+/// always belongs to the newest object, even across a collection.
+MirFunction? _chain(
+  MirFunction body,
+  BlockId recursive,
+  int tag,
+  int fields,
+  int link,
+) {
+  final entry = body.blocks.first;
+  if (entry.parameters.length != 1 ||
+      body.signature.references.isNotEmpty ||
+      body.signature.doubles.isNotEmpty) {
+    return null;
+  }
+  final n = entry.parameters.single;
+  if ((entry.definitions, entry.end)
+      case (
+        [
+          (final zero, IntLiteral(value: 0)),
+          (final test, WordEquals(:final left, :final right)),
+        ],
+        Branch(:final condition, :final yes, :final no),
+      )
+      when condition == test &&
+          no.block == recursive &&
+          (left == n && right == zero || right == n && left == zero)) {
+    final base = body.blocks.firstWhere((b) => b.id == yes.block);
+    final step = body.blocks.firstWhere((b) => b.id == recursive);
+    final returns = _Returns(body);
+    if (base.parameters.isNotEmpty ||
+        step.parameters.isNotEmpty ||
+        base.definitions.length != 1 ||
+        base.definitions.single.$2 is! NullLiteral ||
+        returns.value(base.end) != base.definitions.single.$1) {
+      return null;
+    }
+    if (step.definitions
+        case [
+          (final one, IntLiteral(value: 1)),
+          (final smaller, IntSubtract(left: final a, right: final b)),
+          (final tail, StaticCall(:final target, arguments: [final argument])),
+          (final made, NewInstance(storage: .heap)),
+          ...final stores,
+        ]
+        when a == n &&
+            b == one &&
+            target == body.declaration &&
+            argument == smaller &&
+            returns.value(step.end) == made) {
+      final words = _fields(stores, fields, link, made, n, tail, {
+        zero: 0,
+        one: 1,
+      });
+      if (words == null) return null;
+      return body.withBlocks([
+        BasicBlock(
+          entry.id,
+          [n],
+          [(made, NewChain(n, tag, link, words))],
+          Return(made),
+        ),
+      ]);
+    }
+  }
+  return null;
+}
+
+List<int?>? _fields(
+  List<(ValueId, MirOp)> stores,
+  int fields,
+  int link,
+  ValueId made,
+  ValueId n,
+  ValueId tail,
+  Map<ValueId, int> constants,
+) {
+  final words = List<int?>.filled(fields, 0);
+  for (final (id, op) in stores) {
+    switch (op) {
+      case IntLiteral(:final value):
+        constants[id] = value;
+      case NullLiteral():
+        constants[id] = 0;
+      case WriteField(
+            :final receiver,
+            :final field,
+            :final value,
+            :final reference,
+          )
+          when receiver == made:
+        if (field == link) {
+          if (value != tail || !reference) return null;
+        } else if (value == n && !reference) {
+          words[field] = null;
+        } else if (constants[value] case final word?
+            when !reference || word == 0) {
+          words[field] = word;
+        } else {
+          return null;
+        }
+      default:
+        return null;
+    }
+  }
+  return words;
 }

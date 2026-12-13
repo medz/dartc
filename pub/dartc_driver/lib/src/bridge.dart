@@ -1,24 +1,113 @@
 part of '../dartc_driver.dart';
 
-/// What a separately owned artifact links from a compilation: the symbols of
-/// the entries that share no state with it, by the declarations it calls, and
-/// the tag of each class whose objects they take or return. The artifact gives
-/// its objects of these classes these tags, and lays out their fields as this
-/// compiler does.
+/// Layout facts for calls across the two backends. The caller must keep
+/// dispatch targets for classes instantiated only by its callees. Field
+/// analyses must also include stores performed outside the caller.
 typedef Bridge = ({
   Map<Declaration, String> symbols,
   Map<InterfaceElement, int> classTags,
+  Map<String, Set<InterfaceElement>> creates,
+  Set<FieldElement> stores,
+  Map<String, List<TopLevelFunctionElement>> requires,
+  Map<TopLevelFunctionElement, String> imports,
 });
 
-/// A compilation that an artifact links nothing from.
-const Bridge noBridge = (symbols: {}, classTags: {});
+const Bridge noBridge = (
+  symbols: {},
+  classTags: {},
+  creates: {},
+  stores: {},
+  requires: {},
+  imports: {},
+);
 
-/// Whether [element] takes or returns other than integers.
-bool _passesObjects(ExecutableElement element) {
-  bool isInt(DartType type) =>
-      type.isDartCoreInt && type.nullabilitySuffix == .none;
-  return !isInt(element.returnType) ||
-      !element.formalParameters.every((p) => isInt(p.type));
+extension on ObjectPlan {
+  Bridge _interface() {
+    final byTag = {for (final e in _classTags.entries) e.value: e.key};
+    final creates = <String, Set<InterfaceElement>>{};
+    final stores = <FieldElement>{};
+    final tags = <InterfaceElement, int>{};
+    final entries = <Declaration, String>{};
+    final requires = <String, List<TopLevelFunctionElement>>{};
+    final imports = <TopLevelFunctionElement, String>{};
+    if (parallel.maximum != 0) entries[moveMemory] = _serviceSymbol(moveMemory);
+    for (final id in _bridgeEntries) {
+      final symbol = symbols[id]!;
+      final reachable = _references(_bridge, [id]);
+      final layouts = _heapLayouts(
+        reachable.map((d) => _bridge[d]).nonNulls,
+        _layouts,
+      );
+      if (!layouts.keys.every(byTag.containsKey)) continue;
+      entries[declarationOf(_declarations[id]!)] = symbol;
+      if (layouts.isNotEmpty) {
+        creates[symbol] = {for (final tag in layouts.keys) byTag[tag]!};
+        for (final tag in layouts.keys) {
+          tags[byTag[tag]!] = tag;
+        }
+      }
+      if (reachable.any(_code._tagReaders.contains)) tags.addAll(_classTags);
+      for (final callee in reachable) {
+        if (_code.imports[callee] case final name?) {
+          final target = _managedCalls[callee]!;
+          imports[target] = name;
+          (requires[symbol] ??= []).add(target);
+        }
+        if (_stores[_declarations[callee]] case final fields?) {
+          stores.addAll(fields);
+        }
+      }
+    }
+    return (
+      symbols: entries,
+      classTags: tags,
+      creates: creates,
+      stores: stores,
+      requires: requires,
+      imports: imports,
+    );
+  }
+}
+
+final _managedFrames = _heapFrameBounds(mixed: true);
+
+/// A managed caller can have a bounded stack without being a worker. Use
+/// the proven depths of scalar loops as leaves in its ordinary call tree.
+/// Only the scalar analysis can make a body eligible for a worker.
+Set<Declaration> _boundedBridge(
+  Map<Declaration, MirFunction> prepared,
+  Set<Declaration> scalars,
+  Iterable<Declaration> guarded,
+  int Function(MirFunction, HeapCalls) bound,
+) {
+  final calls = _heapCalls(prepared, imports: guarded);
+  int frame(MirFunction f) => bound(f, calls);
+  final work = scalarWork(prepared.values, scalars: scalars, frameBytes: frame);
+  final others = prepared.values.where(
+    (b) =>
+        !work.containsKey(b.declaration) &&
+        b.blocks.every(
+          (block) =>
+              block.definitions.every((d) => isNonthrowingScalarOp(d.$2)),
+        ),
+  );
+  return _integerReturns(
+    others,
+    frameBytes: (id) => frame(prepared[id]!),
+    serviceFrames: (id) {
+      final body = prepared[id]!;
+      if (_allocates(body)) return _managedFrames[allocateObject]!;
+      return _usesHeap(body) ? _managedFrames[rememberStore]! : 0;
+    },
+    knownStackFrames: {
+      // A call through a checked entry ends this chain of unchecked frames.
+      for (final id in guarded) id: 0,
+      for (final MapEntry(:key, :value) in work.entries) key: value.stackBytes,
+    },
+  ).boundedStack..addAll([
+    for (final MapEntry(:key, :value) in work.entries)
+      if (value.stackBytes <= _uncheckedStackBytes) key,
+  ]);
 }
 
 /// Selects bridge bodies after the mixed caller has eliminated unused calls.
@@ -29,20 +118,36 @@ final class BridgeCompiler._(
   final Map<Declaration, MirFunction> _bodies,
   final Iterable<Declaration> _entries,
   final Map<Declaration, String> _symbols,
+  final Map<Declaration, String> _imports,
   final bool _executable,
 ) {
-  CompiledCode compile(Iterable<String> names, {SsaCodeContract? contract}) {
+  CompiledCode compile(
+    Iterable<String> names, {
+    SsaCodeContract? contract,
+    bool everyAllocation = false,
+    Map<String, int> isolated = const {},
+  }) {
     final imports = names.toSet();
     final roots = _entries.where((id) => imports.contains(_code.symbols[id]));
+    final bodies = _reachable(_bodies, roots);
     final result = _code._compile(
       roots,
-      _reachable(_bodies, roots),
+      bodies,
+      isolated: isolated,
+      heapCalls: _heapCalls(bodies, imports: _code.imports.keys),
       persistent: _executable,
+      everyAllocation: everyAllocation,
       contract: contract,
       checkBridgeStack: true,
       transfers: imports.contains(_serviceSymbol(moveMemory)),
     );
-    contract?._checkBodies(_code.symbols, result.fragments, _symbols);
+    // The declared entry can differ from a local specialization of it.
+    contract?._checkBodies(
+      _symbols,
+      result.fragments,
+      _code.symbols,
+      imported: _imports,
+    );
     return result;
   }
 }

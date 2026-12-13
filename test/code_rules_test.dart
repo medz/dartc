@@ -29,7 +29,7 @@ const _longer = {
 
 /// Deleting a legacy caller lowers these counts. The base diff in
 /// tool/acceptance.dart checks additions even if the totals fall.
-const _legacy = (files: 317, lines: 55015);
+const _legacy = (files: 309, lines: 53600);
 
 /// The files of this repository matching [patterns], without the official
 /// sources.

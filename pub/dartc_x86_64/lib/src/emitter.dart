@@ -42,54 +42,64 @@ int _result(CallSignature signature) => signature.returnsDouble ? _xmm : _ax;
 
 const _preserved = [X64Assembler.rbx, 12, 13, 14, 15];
 
-RegisterFile _registers({required bool divides}) => RegisterFile(
-  words: [
-    if (!divides) _ax,
-    for (final r in _words)
-      if (!divides || r != _dx) r,
-    ..._preserved,
-  ],
-  doubles: [for (var r = _xmm; r < _floatTemp; r++) r],
-  preserved: _preserved,
-  preservedDoubles: const [],
-  arguments: _arguments,
-  result: _result,
-);
+RegisterFile _registers({required bool divides, bool isolated = false}) {
+  final kept = isolated ? _preserved.sublist(0, 4) : _preserved;
+  return RegisterFile(
+    words: [
+      if (!divides) _ax,
+      for (final r in _words)
+        if (!divides || r != _dx) r,
+      ...kept,
+    ],
+    doubles: [for (var r = _xmm; r < _floatTemp; r++) r],
+    preserved: kept,
+    preservedDoubles: const [],
+    arguments: _arguments,
+    result: _result,
+  );
+}
 
 final _ordinary = _registers(divides: false),
-    _division = _registers(divides: true);
+    _division = _registers(divides: true),
+    _local = _registers(divides: false, isolated: true),
+    _localDivision = _registers(divides: true, isolated: true);
 
 /// A constant power of two needs no implicit RDX:RAX dividend.
 int? _shift(int? bits) => bits != null && bits > 0 && bits & (bits - 1) == 0
     ? bits.bitLength - 1
     : null;
 
-RegisterFile _file(LirFunction function) {
+RegisterFile _file(LirFunction function, bool isolated) {
   final numbers = <ValueId, int>{};
   for (final block in function.blocks) {
     for (final (id, op) in block.definitions) {
       if (op is ConstI64) numbers[id] = op.bits;
       if (op is UnsignedDivideI64 && _shift(numbers[op.right]) == null) {
-        return _division;
+        return isolated ? _localDivision : _division;
       }
     }
   }
-  return _ordinary;
+  return isolated ? _local : _ordinary;
 }
 
 /// Compiles one LIR function using the System V AMD64 calling convention.
 Fragment compileFunction(
   LirFunction function,
   String symbol,
-  String Function(Declaration) symbolOf,
-) => _Emitter(function, symbolOf).emit(symbol);
+  String Function(Declaration) symbolOf, {
+  Map<String, int> isolated = const {},
+}) => _Emitter(function, symbolOf, isolated).emit(symbol);
 
 final class _Emitter(
   final LirFunction function,
   final String Function(Declaration) symbolOf,
+  final Map<String, int> isolated,
 ) {
   final a = X64Assembler();
-  late final alloc = RegisterAllocation(function, _file(function));
+  late final alloc = RegisterAllocation(
+    function,
+    _file(function, isolated.isNotEmpty),
+  );
   late final labels = {
     for (final block in function.blocks) block.id: CodeLabel(),
   };
@@ -100,10 +110,7 @@ final class _Emitter(
 
   Fragment emit(String symbol) {
     _enter();
-    final blocks = [
-      ...function.blocks.where((b) => !b.cold),
-      ...function.blocks.where((b) => b.cold),
-    ];
+    final blocks = alloc.layout();
     for (final (i, block) in blocks.indexed) {
       a.bind(labels[block.id]!);
       for (final (id, op) in block.definitions) {
@@ -114,10 +121,7 @@ final class _Emitter(
     final assembly = a.finish();
     return Fragment.assembled(symbol, assembly.text, [
       for (final p in points)
-        (
-          offset: assembly.finalOffset?.call(p.offset) ?? p.offset,
-          slots: p.slots,
-        ),
+        p.at(assembly.finalOffset?.call(p.offset) ?? p.offset),
     ]);
   }
 
@@ -277,12 +281,21 @@ final class _Emitter(
     if (!at.isRegister) _store(d, at.slot);
   }
 
+  late final _saved = {
+    for (final (i, reg) in alloc.saved.indexed)
+      alloc.registers.preserved.indexOf(reg): -_place(i).offset,
+  };
+
   void _called(ValueId id, int r) {
-    if (alloc.safepoints[id] case final slots?) {
-      points.add((
-        offset: a.offset,
-        slots: [for (final slot in slots) -_slot(slot).offset],
-      ));
+    if (alloc.safepoints[id] case (:final slots, :final registers)) {
+      points.add(
+        Safepoint(
+          a.offset,
+          [for (final slot in slots) -_slot(slot).offset],
+          registers: registers,
+          saved: _saved,
+        ),
+      );
     }
     _write(id, r);
   }
@@ -355,7 +368,8 @@ final class _Emitter(
       case StackSpace():
         a.lea(d, Memory(_sp, offset: alloc.buffers[id]!));
       case DataAddress(:final symbol):
-        a.lea(d, Memory.relative(symbol));
+        final at = isolated[symbol];
+        a.lea(d, at == null ? Memory.relative(symbol) : Memory(15, offset: at));
       case FrameAddress():
         a.mov(d, _fp);
       case LoadWord(:final address, :final width, :final offset):

@@ -48,8 +48,8 @@ external int frameAddress();
 /// Where the program's code starts.
 external int codeStart();
 
-/// The encoded stack maps of the program's calls.
-external int stackMaps();
+/// The frame record for the return address, or zero outside Dart.
+external int frameInfo(int pc);
 
 /// The encoded places in the source of the program's calls, or 0 where
 /// there are no frames.
@@ -62,14 +62,22 @@ external int buildIdentity();
 /// The encoded places where calls that throw continue.
 external int handlers();
 
-/// A 32-bit word for each class, giving where its record is in the table.
-/// A record is the number of its references, what kind it is, and the offsets
-/// of the former. Kinds that are weak have others after these.
-external int classTable();
-
-/// The global variables that hold references.
-external int globalRoots();
-external int globalRootCount();
+external int inlineStart();
+external Object clonePayload(int address, int bytes);
+external void rememberOwner(int address);
+external int objectHash(int address);
+external bool containsObject(int address);
+external int instanceBytes(int address);
+external int strongCount(int address);
+external int strongOffset(int address, int index);
+external int weakOffset(int address, int index);
+external bool hasInlineBytes(int address);
+external void watchNative(int entry);
+external void chargeExternal(int bytes);
+external Object? takeCollected();
+external bool inFinalizer();
+external void closeResources();
+external void disposeArena();
 
 /// Where calls of C functions are prepared, and the call of one from there.
 external int callBlock();
@@ -78,9 +86,6 @@ external void callNative(int block);
 /// Where the frame of the innermost call of a C function is, or 0. The frame
 /// of the one before is 8 bytes below it.
 external int nativeFrame();
-
-/// Whether to collect before every allocation, to find mistakes.
-external bool collectsAlways();
 
 /// The number of the class of [object], and where it is.
 external int classNumber(Object object);

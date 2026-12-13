@@ -31,6 +31,7 @@ final class _Builder(
   final _kinds = <Element, _Kind>{};
   late final _Instances _receiverKind;
   var _types = const <_Kind>[];
+  bool _managed = false;
   late final ValueId _this;
   final _blocks = <_Block>[];
   late _Block _current;
@@ -75,6 +76,7 @@ final class _Builder(
 
   void _parameters(List<_Kind> types) {
     _types = types;
+    _managed = types.contains(_Value.managed);
     _current = _block(types.length);
     final offset = _hasReceiver(element) || element is LocalFunctionElement
         ? 1
@@ -105,7 +107,15 @@ final class _Builder(
       throw const _OutsideSlice();
     }
     final kind = _kind(expression);
-    if (_resultKind(element) == _Value.function) {
+    if (_managed) {
+      if (kind != _Value.managed ||
+          !element.library.typeSystem.isSubtypeOf(
+            expression.staticType!,
+            element.returnType,
+          )) {
+        throw const _OutsideSlice();
+      }
+    } else if (_resultKind(element) == _Value.function) {
       if (kind is! _Functions ||
           kind.targets.singleOrNull != closures.factory(element)) {
         throw const _OutsideSlice();
@@ -117,7 +127,7 @@ final class _Builder(
     } else if (kind != _resultKind(element)) {
       throw const _OutsideSlice();
     }
-    final value = _expression(expression);
+    final value = _expression(expression, passing: true);
     _current.end = Return(value);
   }
 
@@ -163,10 +173,21 @@ final class _Builder(
               original == _Value.record && element.type.isDartCoreObject
               ? _shapes(init, original)
               : original;
-          if (kind == null || !_assignable(element.type, kind)) {
+          final shared = kind == _Value.managed;
+          if (kind == null ||
+              (shared
+                  ? !this.element.library.typeSystem.isSubtypeOf(
+                      init.staticType!,
+                      element.type,
+                    )
+                  : !_assignable(element.type, kind))) {
             throw const _OutsideSlice();
           }
-          final value = _represented(init, _expression(init), kind);
+          final value = _represented(
+            init,
+            _expression(init, passing: shared),
+            kind,
+          );
           if (_cells[element] case final cell?) {
             _define(WriteCell(cell.$1, cell.$2, value));
           }
@@ -265,6 +286,13 @@ final class _Builder(
       _ => _valueType(node.staticType),
     },
     MethodInvocation(
+      methodName: SimpleIdentifier(
+        element: final TopLevelFunctionElement callee,
+      ),
+    )
+        when _managed && _referenceEntry(callee, null) != null =>
+      _Value.managed,
+    MethodInvocation(
       target: final target?,
       methodName: SimpleIdentifier(name: 'call'),
     )
@@ -302,8 +330,17 @@ final class _Builder(
     );
   }
 
-  ValueId _expression(Expression node) =>
-      _building(node, () => _expressionBody(node));
+  /// A managed word can flow through edges and returns. Operations that
+  /// inspect a value must first know its representation.
+  ValueId _expression(Expression node, {bool passing = false}) {
+    if (_managed && _kind(node) == _Value.managed) {
+      if (!passing) throw const _OutsideSlice();
+      if (node is ParenthesizedExpression) {
+        return _expression(node.expression, passing: true);
+      }
+    }
+    return _building(node, () => _expressionBody(node));
+  }
 
   ValueId _expressionBody(Expression node) => switch (node) {
     BinaryExpression(
@@ -463,6 +500,7 @@ final class _Builder(
         _neverCompletes(node.thenExpression) ||
         _neverCompletes(node.elseExpression);
     if (kind != _Value.integer &&
+        kind != _Value.managed &&
         kind is! _Shapes &&
         kind is! _Instances &&
         kind is! _Functions &&

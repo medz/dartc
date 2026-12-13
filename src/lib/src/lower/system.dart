@@ -1,7 +1,17 @@
 import 'package:dartc_compiler/lir.dart';
+import 'package:dartc_compiler/native.dart' show HeapEntry;
 
 /// The system functions that lowered code may call.
 final systemFunctions = {
+  for (final service in HeapEntry.entries)
+    service.symbol: LirSignature(
+      List.filled(service.words, .i64),
+      service.returnsReference
+          ? .ref
+          : service.returnsWord
+          ? .i64
+          : null,
+    ),
   'exit': LirSignature([.i64]),
   'fmod': LirSignature([.f64, .f64], .f64),
 

@@ -213,7 +213,7 @@ extension on _Builder {
       _bindContext(closures.plan(parent), _current.parameters.first);
     }
     final plan = closures.plan(element);
-    if (_valueType(element.returnType) == _Value.function) {
+    if (!_managed && _valueType(element.returnType) == _Value.function) {
       closures.factory(element);
       _context =
           _current.parameters[count +
@@ -332,7 +332,7 @@ extension on _Builder {
   }
 
   ValueId _joined(Expression branch, _Kind? result) {
-    final value = _expression(branch);
+    final value = _expression(branch, passing: result == _Value.managed);
     if (result is _Shapes) return _represented(branch, value, result);
     if (_neverCompletes(branch)) throw const _OutsideSlice();
     if (result is _Functions && result.targets.length > 1) {
