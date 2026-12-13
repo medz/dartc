@@ -3,8 +3,8 @@
 This is a complete program control for [#285](https://github.com/medz/dartc/issues/285)
 and the existing [list workload](programs/lists.dart). Repeating the same
 work 40,000 times makes process launch a smaller fraction of the run.
-For each round allocate and link 1,000 three-word nodes, then traverse
-the links in the reverse order. Print the accumulated sum once.
+Each round builds a list of 1,000 three-word nodes and follows the links
+from 1,000 back to 1. Print the accumulated sum once.
 
 The controls obtain a private region once and reuse it after the last read
 of each list. The list and its fields never escape the round. This gives
@@ -22,19 +22,29 @@ for results.
 
 On [56260b61](https://github.com/medz/dartc/commit/56260b61c1d95ea0dbd809bfc5f1bd3f52e6678b),
 both default and strict executables reported SSA on all three native hosts.
-All outputs matched. The strict executable missed the C speed requirement
+All outputs matched. The strict executable took longer than the C program
 on each host. Each time is the median of 11 launches. Compare within a row.
 The job links include the control run, spread, toolchain and peak RSS.
 
-| Host | Strict SSA | C | Assembly | SSA time vs C | Text bytes (SSA / C / assembly) |
+**Allocation differs.** The C and assembly programs request 24,000 bytes once
+and reuse 1,000 slots each round. In all three SSA images, `build` allocates
+a [temporary holder](https://github.com/medz/dartc/blob/56260b61c1d95ea0dbd809bfc5f1bd3f52e6678b/pub/dartc_optimize/lib/src/constructions.dart#L3-L11)
+and 1,000 nodes, checking the allocation limit each time. After `sum`,
+`repeat` [restores the region](https://github.com/medz/dartc/blob/56260b61c1d95ea0dbd809bfc5f1bd3f52e6678b/pub/dartc_lowering/lib/src/regions.dart#L118-L151)
+using the collection count. The controls know the capacity in advance
+and omit both checks. To inspect these operations, compile with `--symbols`
+and look for `build` and `repeat` in `llvm-objdump -d` output.
+
+| Host | Strict SSA | C | Assembly | Extra elapsed time vs C | Text bytes (SSA / C / assembly) |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | [macos-arm64](https://github.com/medz/dartc/actions/runs/49111393911/job/151071756701) | 113.83 ms | 31.25 ms | 31.57 ms | +264.3% | 2436 / 444 / 192 |
 | [linux-arm64](https://github.com/medz/dartc/actions/runs/49111393911/job/151071757048) | 163.59 ms | 101.52 ms | 84.58 ms | +61.1% | 2604 / 744 / 484 |
 | [linux-x64](https://github.com/medz/dartc/actions/runs/49111393911/job/151071757016) | 139.16 ms | 95.76 ms | 96.16 ms | +45.3% | 3576 / 656 / 405 |
 
-These times include process launch, allocation, list construction, traversal
-and release. Profile those costs separately before attributing the gap to
-a compiler stage.
+The percentages compare whole processes, including startup and the
+different allocation strategies. They cannot isolate the cost of code
+generation or collection. A comparison of the allocators themselves
+needs matching allocation, checks and release work.
 
 ## Program and expected output
 
