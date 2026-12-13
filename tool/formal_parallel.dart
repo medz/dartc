@@ -363,10 +363,11 @@ void _checkReduction(StringBuffer out, String guard, MirOp term) {
       'reductions.accepts .$guard ${_parallelOp(term)} $facts $before';
   out.writeln('example : $prefix $after = true := by decide +kernel');
   for (final broken in [
-    after.replaceFirst('18, 0]', '0, 18]').replaceFirst('0, 18]', '0, 1]'),
+    after.replaceFirst('18, 21]', '21, 18]').replaceFirst('21, 18]', '21, 0]'),
     after.replaceFirst('(.add 14 4)', '(.add 14 6)'),
     after.replaceFirst('(.lit (0))', '(.lit (1))'),
-    after.replaceFirst('(.ret 17)', '(.ret 9)'),
+    after.replaceFirst('(.ret 22)', '(.ret 21)'),
+    after.replaceFirst('(.jump 2 [6, 15])', '(.jump 2 [0, 15])'),
   ]) {
     out.writeln('example : $prefix $broken = false := by decide +kernel');
   }
@@ -432,7 +433,7 @@ void _checkSeeded(StringBuffer out, String guard, bool swapped) {
   out.writeln('example : $prefix $after = true := by decide +kernel');
   for (final broken in [
     after.replaceFirst('(.lit (0))', '(.lit (1))'),
-    after.replaceFirst('(.ret 1)', '(.ret 0)'),
+    after.replaceFirst('(.ret 13)', '(.ret 12)'),
     after.replaceFirst('.other 12 [0, 0]', '.other 12 [0, 1]'),
   ]) {
     out.writeln('example : $prefix $broken = false := by decide +kernel');

@@ -29,54 +29,102 @@ MirFunction? sumRange(
   }
   final compare = header.definitions.last.$2;
   final ascending = compare is IntLess && compare.right == index;
-  final step = ascending ? test.yes : test.no;
-  final exit = ascending ? test.no : test.yes;
+  final stepEdge = ascending ? test.yes : test.no;
+  final exitEdge = ascending ? test.no : test.yes;
   final blocks = {for (final block in body.blocks) block.id: block};
-  final low = ValueId(body.valueLimit);
-  final bound = compare is WordEquals
-      ? WordEquals(index, low)
-      : IntLess(low, index);
-  final loop = BasicBlock<MirOp>(header.id, header.parameters, [
-    ...header.definitions.take(header.definitions.length - 1),
-    (test.condition, bound),
-  ], compare is WordEquals ? test : Branch(test.condition, step, exit));
+  final step = blocks[stepEdge.block]!;
+  final terms = header.definitions.take(header.definitions.length - 1).toList();
+  final ValueId accumulator;
+  final List<ValueId> next;
   if (tail) {
-    return _tailRange(
-      body,
-      name,
-      work,
-      loop,
-      low,
-      counter,
-      blocks[step.block]!,
-      blocks[exit.block]!,
-      exit.arguments,
-    );
+    final exit = blocks[exitEdge.block]!;
+    if (step.parameters.isNotEmpty || !_tailExit(exit, exitEdge, sum)) {
+      return null;
+    }
+    if (step.definitions.lastOrNull
+        case (_, StaticCall(:final target, :final arguments))
+        when target == body.declaration) {
+      accumulator = sum;
+      terms.addAll(step.definitions.take(step.definitions.length - 1));
+      next = arguments;
+    } else {
+      return null;
+    }
+  } else {
+    if (!_isSumEntry(entry) ||
+        stepEdge.arguments.singleOrNull != sum ||
+        exitEdge.arguments.singleOrNull != sum ||
+        !_returnsSum(blocks, exitEdge)) {
+      return null;
+    }
+    final end = step.end;
+    if (end is! Jump || end.edge.block != header.id) return null;
+    accumulator = step.parameters.single;
+    terms.addAll(step.definitions);
+    next = end.edge.arguments;
   }
-  if (!_isSumEntry(entry)) return null;
-  final next = blocks[step.block]!;
-  if (step.arguments.singleOrNull != sum ||
-      exit.arguments.singleOrNull != sum ||
-      next.end is! Jump ||
-      !_returnsSum(blocks, exit)) {
-    return null;
-  }
-  final jump = (next.end as Jump).edge;
-  if (jump.block != header.id ||
-      !_independentTerm(
-        next.definitions,
-        index,
-        next.parameters.single,
-        jump.arguments.last,
-        work,
-      )) {
-    return null;
-  }
-  final inputs = [...entry.parameters, low];
+  final value = next[1 - counter];
+  if (!_independentTerm(terms, index, accumulator, value, work)) return null;
+  return _rangeLoop(
+    name,
+    body.valueLimit,
+    (index, accumulator),
+    terms,
+    (next[counter], value),
+    test.condition,
+    compare is WordEquals,
+  );
+}
+
+bool _tailExit(BasicBlock<MirOp> exit, Edge edge, ValueId sum) {
+  final end = exit.end;
+  if (exit.definitions.isNotEmpty || end is! Return) return false;
+  return edge.arguments.isEmpty
+      ? end.value == sum
+      : edge.arguments.singleOrNull == sum &&
+            exit.parameters.single == end.value;
+}
+
+/// Enter at the test, then fall through from the term to the next test.
+/// Both forms use the same loop with one branch per iteration.
+MirFunction _rangeLoop(
+  Declaration name,
+  int first,
+  (ValueId, ValueId) inputs,
+  List<(ValueId, MirOp)> terms,
+  (ValueId, ValueId) next,
+  ValueId condition,
+  bool equal,
+) {
+  final low = ValueId(first),
+      high = ValueId(first + 1),
+      zero = ValueId(first + 2);
+  final cursor = ValueId(first + 3), partial = ValueId(first + 4);
+  const entry = BlockId(0),
+      body = BlockId(1),
+      test = BlockId(2),
+      done = BlockId(3);
+  final step = Edge(body, [cursor, partial]), exit = Edge(done);
   return MirFunction(name, [
-    BasicBlock(entry.id, inputs, entry.definitions, entry.end),
-    loop,
-    ...body.blocks.skip(2),
+    BasicBlock(
+      entry,
+      [high, low],
+      [(zero, IntLiteral(0))],
+      Jump(Edge(test, [high, zero])),
+    ),
+    BasicBlock(
+      body,
+      [inputs.$1, inputs.$2],
+      terms,
+      Jump(Edge(test, [next.$1, next.$2])),
+    ),
+    BasicBlock(
+      test,
+      [cursor, partial],
+      [(condition, equal ? WordEquals(cursor, low) : IntLess(low, cursor))],
+      equal ? Branch(condition, exit, step) : Branch(condition, step, exit),
+    ),
+    BasicBlock(done, [], [], Return(partial)),
   ]);
 }
 
@@ -86,59 +134,6 @@ bool _isSumEntry(BasicBlock<MirOp> entry) {
     return seed[0] == entry.parameters.single && seed[1] == zero;
   }
   return false;
-}
-
-/// Replace the terminal self-call with a jump. Nothing other than the
-/// accumulator may cross the exit edge.
-MirFunction? _tailRange(
-  MirFunction body,
-  Declaration name,
-  Map<Declaration, ScalarWork> work,
-  BasicBlock<MirOp> header,
-  ValueId low,
-  int counter,
-  BasicBlock<MirOp> step,
-  BasicBlock<MirOp> exit,
-  List<ValueId> exitArgs,
-) {
-  final index = header.parameters[counter],
-      sum = header.parameters[1 - counter];
-  if (step.parameters.isNotEmpty ||
-      exit.definitions.isNotEmpty ||
-      exit.end is! Return) {
-    return null;
-  }
-  final result = (exit.end as Return).value;
-  if (exitArgs.isEmpty
-      ? result != sum
-      : exitArgs.singleOrNull != sum || exit.parameters.single != result) {
-    return null;
-  }
-  if (step.definitions.lastOrNull
-      case (_, StaticCall(:final target, :final arguments))
-      when target == body.declaration) {
-    final terms = step.definitions.take(step.definitions.length - 1).toList();
-    if (!_independentTerm(terms, index, sum, arguments[1 - counter], work)) {
-      return null;
-    }
-    final high = ValueId(body.valueLimit + 1),
-        zero = ValueId(body.valueLimit + 2);
-    final entry = BlockId(
-      body.blocks.map((b) => b.id.index).reduce((a, b) => a > b ? a : b) + 1,
-    );
-    return MirFunction(name, [
-      BasicBlock(
-        entry,
-        [high, low],
-        [(zero, IntLiteral(0))],
-        Jump(Edge(header.id, counter == 0 ? [high, zero] : [zero, high])),
-      ),
-      header,
-      BasicBlock(step.id, [], terms, Jump(Edge(header.id, arguments))),
-      exit,
-    ]);
-  }
-  return null;
 }
 
 bool _independentTerm(

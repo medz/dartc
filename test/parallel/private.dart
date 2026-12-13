@@ -20,6 +20,7 @@ void main(List<String> args) {
   if (n == 1000000) {
     print(local(n, true) + local(n, false));
   } else {
-    print(sum(n));
+    // The short call still needs the original function.
+    print(sum(n) + sum(4));
   }
 }

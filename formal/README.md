@@ -9,6 +9,7 @@ proof does not cover fails.
 | Model | Proves | Checked against |
 | --- | --- | --- |
 | [Scalar call trees](lean/dartc/optimize/scalars.lean) | Accepted control and call edges descend and ordinary callees fit in the declared stack bound | MIR and frame bounds returned by `scalarWork` |
+| [Native service frames](lean/dartc/optimize/scalars.lean) | Every active chain of accepted calls fits its entry bound | LIR from `threadServices` and the output of `callFrameBounds` |
 | [Tail returns](lean/dartc/optimize/tails.lean) | Returning a result directly instead of passing it to a return block preserves the result and state | Conditional recursion before and after `MirFunction.optimize` |
 | [Independent calls](lean/dartc/optimize/parallel.lean) | The values visible after joining agree with serial execution, including a failed start | Original MIR and the entire replacement from `ParallelCalls.schedule` |
 | [Range sums](lean/dartc/optimize/reductions.lean) | A countdown with a neutral exit and index-only term yields the same word when partitioned | Original and specialized MIR from `sumRange` for three guards, four terms and both positions of a seed |
@@ -78,7 +79,11 @@ cannot overlap the source. A single range relies on libc's `memmove`.
 The proof assumes valid byte ranges held live by the owner.
 
 [The runtime binding](../tool/formal_threads.dart) interprets the emitted
-LIR with cooperative threads. It checks actual intervals, addresses, sizes
+LIR with cooperative threads. It also checks the stack bound of each
+service against its direct calls and the maximum adapter frame at indirect
+calls. Reducing the dispatch bound by one byte must fail. The model assumes
+`integerFrameBound` for a single frame and excludes system library frames.
+The interpreter checks actual intervals, addresses, sizes
 and worker counts, including mutations rejected by Lean. It exercises
 isolated C calls, a process pool across changes in demand and load, slow and
 failed starts, initialization failures and abort on a failed join. The interpreter yields between

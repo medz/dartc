@@ -44,7 +44,9 @@ extension _NativeThreads on ObjectPlan {
   /// Analyze the exact bodies being emitted, including any loop formation.
   (List<MirFunction>, List<Fragment>) _parallelize(
     List<MirFunction> bodies,
+    Iterable<Declaration> roots,
     bool transfers,
+    bool checkBridgeStack,
   ) {
     final byId = {for (final body in bodies) body.declaration: body};
     final work = scalarWork(
@@ -53,11 +55,11 @@ extension _NativeThreads on ObjectPlan {
       frameBytes: (body) => integerFrameBound(body.lower()),
     );
     final ranges = <Declaration, MirFunction>{
-      // A range has up to three fresh words for the bounds and zero.
+      // A range has five fresh words for the bounds, zero and loop parameters.
       for (final MapEntry(key: id, value: bounds) in work.entries)
         if (bounds.counter != null &&
-            bounds.stackBytes + 32 <= _uncheckedStackBytes &&
-            byId[id]!.valueLimit + 3 <= _maxMirValues)
+            bounds.stackBytes + 48 <= _uncheckedStackBytes &&
+            byId[id]!.valueLimit + 5 <= _maxMirValues)
           id: ?sumRange(byId[id]!, (
             library: 'dartc:sum',
             name: symbols[id]!,
@@ -79,17 +81,85 @@ extension _NativeThreads on ObjectPlan {
       maxValues: _maxMirValues,
     ).schedule(bodies, work);
 
-    final helpers = _threadCode(entries, ranges, transfers);
+    if (entries.isEmpty && !transfers) return (bodies, const []);
+    final runtime = threadServices(
+      linux: target.system == .linux,
+      symbol: _serviceSymbol,
+      persistent: entry != null,
+      resident: parallel.resident,
+      maximum: parallel.maximum,
+      // A slow start stops further expansion for this batch.
+      launchNanos: 5 * _launchNanos,
+    );
+    if (checkBridgeStack && entries.isNotEmpty) {
+      _fitBridge(byId, scheduled, entries, runtime);
+    }
+    // An adapter for a range bypasses the original function. Keep that
+    // function only if another caller or an external entry still needs it.
+    if (entries.keys.any(ranges.containsKey)) {
+      final live = _references(
+        {
+          for (final body in scheduled) body.declaration: body,
+          for (final range in ranges.values) range.declaration: range,
+        },
+        [
+          ...roots,
+          for (final id in entries.keys) ranges[id]?.declaration ?? id,
+        ],
+      );
+      scheduled.removeWhere((body) => !live.contains(body.declaration));
+    }
+    final helpers = _threadCode(entries, ranges, transfers, runtime);
     for (final body in scheduled) {
       _verifyMir(body, .functionOptimization, closed: true);
     }
     return (scheduled, helpers);
   }
 
+  /// A mixed entry was admitted on the original call tree. Charge the
+  /// same tree for its new frames, including the caller's dispatch path.
+  /// Keep the original bodies below any entry outside the allowance.
+  void _fitBridge(
+    Map<Declaration, MirFunction> original,
+    List<MirFunction> scheduled,
+    Map<Declaration, LirFunction> entries,
+    List<LirFunction> runtime,
+  ) {
+    // The indirect call enters one adapter. A sum range can add five
+    // words to the original body, rounded up to a 16-byte boundary.
+    final extra = callFrameBounds(
+      runtime,
+      indirectBytes: entries.values.map(integerFrameBound).reduce(max) + 48,
+    )[runRanges]!;
+    final plan = {for (final body in scheduled) body.declaration: body};
+    final work = scalarWork(
+      original.values,
+      scalars: _scalars!,
+      frameBytes: (before) {
+        final after = plan[before.declaration]!;
+        final frame = integerFrameBound(after.lower(symbol: _serviceSymbol));
+        return identical(before, after) ? frame : frame + extra;
+      },
+    );
+    final serial = _references(original, [
+      for (final id in original.keys)
+        if (work[id] == null || work[id]!.stackBytes > _uncheckedStackBytes) id,
+    ]);
+    if (serial.isEmpty) return;
+    for (final (i, body) in scheduled.indexed) {
+      if (serial.contains(body.declaration)) {
+        scheduled[i] = original[body.declaration]!;
+      }
+    }
+    final used = {for (final body in scheduled) ...body.callees};
+    entries.removeWhere((_, f) => !used.contains(f.declaration));
+  }
+
   List<Fragment> _threadCode(
     Map<Declaration, LirFunction> entries,
     Map<Declaration, MirFunction> ranges,
     bool transfers,
+    List<LirFunction> runtime,
   ) {
     if (entries.isEmpty && !transfers) return const [];
     final reductions = [for (final id in entries.keys) ?ranges[id]];
@@ -98,18 +168,10 @@ extension _NativeThreads on ObjectPlan {
       _verifyMir(fn, .functionOptimization, closed: true);
     }
     final services = [
-      ...threadServices(
-        linux: target.system == .linux,
-        symbol: _serviceSymbol,
-        persistent: entry != null,
-        resident: parallel.resident,
-        maximum: parallel.maximum,
-        // A slow start stops further expansion for this batch.
-        launchNanos: 5 * _launchNanos,
-      ),
       if (transfers) ...transferServices(_serviceSymbol, _transferBytes),
       for (final fn in reductions) fn.lower(),
       ...entries.values,
+      ...runtime,
     ];
     if (_signatures case final signatures?) {
       signatures.addAll(_threadImports);

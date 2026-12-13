@@ -47,6 +47,15 @@ final class _ThreadTrace({
   int _address(Declaration id) => _symbols[_symbol(id)]!;
   String _symbol(Declaration id) => '${id.library}.${id.name}';
 
+  late final _services = threadServices(
+    linux: linux,
+    symbol: _symbol,
+    launchNanos: 100,
+    persistent: persistent,
+    resident: resident,
+    maximum: maximum,
+  );
+
   void _build(int arity) {
     MirFunction stub(Declaration id, int n) => MirFunction(id, [
       BasicBlock(
@@ -57,14 +66,7 @@ final class _ThreadTrace({
       ),
     ]);
     final bodies = [
-      ...threadServices(
-        linux: linux,
-        symbol: _symbol,
-        launchNanos: 100,
-        persistent: persistent,
-        resident: resident,
-        maximum: maximum,
-      ),
+      ..._services,
       ...transferServices(_symbol, _grain),
       if (persistent) threadEntry(_symbol),
       workerEntry(_whole, stub(_plain, arity)),
@@ -88,6 +90,45 @@ final class _ThreadTrace({
     }
     if (persistent && _execute(threadMain, [11, 13]) != 24) {
       throw StateError('Lost the process entry arguments.');
+    }
+  }
+
+  /// Charge direct calls to their actual callee, including the deepest
+  /// one. Indirect calls reach either adapter and can add five words.
+  void frames(StringBuffer out) {
+    final indirect =
+        max(
+          integerFrameBound(_code[_whole]!),
+          integerFrameBound(_code[_piece]!),
+        ) +
+        48;
+    final bounds = callFrameBounds(_services, indirectBytes: indirect);
+    _rewrote(bounds.length, 'native service frames');
+    for (final broken in [false, true]) {
+      String point(Declaration id) {
+        final bound = bounds[id]! - (broken && id == runRanges ? 1 : 0);
+        return '⟨$bound, ${_address(id)}⟩';
+      }
+
+      final arcs = <String>[];
+      for (final body in _services) {
+        final caller = point(body.declaration);
+        final frame = integerFrameBound(body);
+        arcs.add('.call $caller ⟨0, 0⟩ $frame');
+        for (final block in body.blocks) {
+          for (final (_, op) in block.definitions) {
+            if (op is CallDirect && bounds.containsKey(op.target)) {
+              arcs.add('.call $caller ${point(op.target)} $frame');
+            } else if (op is CallAddress) {
+              arcs.add('.call $caller ⟨0, 0⟩ ${frame + indirect}');
+            }
+          }
+        }
+      }
+      out.writeln(
+        'example : ([${arcs.join(', ')}] : List scalars.Arc).all scalars.valid '
+        '= ${!broken} := by decide +kernel',
+      );
     }
   }
 
@@ -428,7 +469,9 @@ final class _ThreadTrace({
 final class const _JoinFailure();
 
 Future<void> _checkThreads(String lean, String bin) async {
-  final out = StringBuffer('import dartc.runtime.ranges\nopen ranges\n');
+  final out = StringBuffer(
+    'import dartc.runtime.ranges\nimport dartc.optimize.scalars\nopen ranges\n',
+  );
   final traces = <String>[];
   var waited = 0;
   for (final linux in [false, true]) {
@@ -452,6 +495,7 @@ Future<void> _checkThreads(String lean, String bin) async {
           maximum: cap,
         );
         machine.batch(out, traces, n, arity);
+        machine.frames(out);
         waited += machine._waits;
       }
       for (final failure in [
@@ -488,7 +532,7 @@ Future<void> _checkThreads(String lean, String bin) async {
   final file = File('$lean/.lake/Ranges.lean')..writeAsStringSync('$out');
   await _run(['$bin/lake', 'env', '$bin/lean', file.path], lean);
   stdout.writeln(
-    'Lean accepts the native scheduling, reduction and transfer slices.',
+    'Lean accepts the native frames, scheduling, reduction and transfer slices.',
   );
   await _checkInterleavings(lean, traces);
 }

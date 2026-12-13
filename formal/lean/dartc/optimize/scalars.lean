@@ -37,6 +37,21 @@ def valid : Arc → Bool
 
 abbrev State := Point × Word
 
+/-- Total storage along an active chain of native frames. -/
+inductive Frames (edges : List Arc) : Point → Nat → Prop
+  | done : Frames edges a 0
+  | call (e : Arc.call a b bytes ∈ edges) (rest : Frames edges b n) :
+      Frames edges a (bytes + n)
+
+theorem fits (h : edges.all valid = true) (path : Frames edges a n) :
+    n ≤ a.stack := by
+  induction path with
+  | done => exact Nat.zero_le _
+  | call e _ ih =>
+    have ok := List.all_eq_true.mp h _ e
+    simp only [valid, decide_eq_true_eq] at ok
+    exact Nat.le_trans (Nat.add_le_add_left ih _) ok.2
+
 inductive Step (edges : List Arc) : State → State → Prop
   | call (e : Arc.call a b frame ∈ edges) : Step edges (b, m) (a, n)
   | flow (e : Arc.flow a b ∈ edges) : Step edges (b, n) (a, n)

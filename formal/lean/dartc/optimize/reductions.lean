@@ -10,22 +10,31 @@ inductive Guard where
   | lt | gt | eq
   deriving DecidableEq
 
-def comparison (g : Guard) (split : Bool) : Op × End :=
-  let stay := End.branch 2 2 [12] 1 [12]
-  let stop := End.branch 2 1 [12] 2 [12]
-  match g, split with
-  | .eq, _ => (.other 4 [0, if split then 18 else 1], stop)
-  | .lt, false => (.other 0 [0, 1], stop)
-  | .gt, false => (.other 0 [1, 0], stay)
-  | _, true => (.other 0 [18, 0], stay)
+-- Enter at the comparison. The term falls through to that same test.
+def sliced (g : Guard) (k cond acc next result : Nat) (terms : List (Nat × Op)) : Fn :=
+  let more := if g = .eq then Op.other 4 [k+3,k] else Op.other 0 [k,k+3]
+  let branch := if g = .eq then End.branch cond 3 [] 1 [k+3,k+4]
+                else End.branch cond 1 [k+3,k+4] 3 []
+  [⟨0,[k+1,k],[(k+2,.lit 0)],.jump 2 [k+1,k+2]⟩,
+   ⟨1,[0,acc],terms,.jump 2 [next,result]⟩,
+   ⟨2,[k+3,k+4],[(cond,more)],branch⟩,
+   ⟨3,[],[],.ret (k+4)⟩]
 
 def program (g : Guard) (term : Op) (split : Bool) : Fn :=
-  let (test, branch) := comparison g split
-  [⟨4, if split then [10,18] else [10], [(11,.lit 0)], .jump 0 [10,11]⟩,
-   ⟨0,[0,12],[(1,.lit (if g = .lt then 1 else 0)),(2,test)],branch⟩,
-   ⟨1,[13],[(3,.lit 0)],.jump 3 [3,13]⟩,
-   ⟨2,[14],[(4,term),(5,.lit 1),(6,.other 8 [0,5]),(15,.add 14 4)],.jump 0 [6,15]⟩,
-   ⟨3,[9,16],[(17,.add 16 9)],.ret 17⟩]
+  let limit : Nat × Op := (1,.lit (if g = .lt then 1 else 0))
+  let step : List (Nat × Op) := [(4,term),(5,.lit 1),(6,.other 8 [0,5]),(15,.add 14 4)]
+  if split then sliced g 18 2 14 6 15 (limit :: step)
+  else
+    let stop := End.branch 2 1 [12] 2 [12]
+    let test : Op × End := match g with
+      | .eq => (.other 4 [0,1], stop)
+      | .lt => (.other 0 [0,1], stop)
+      | .gt => (.other 0 [1,0], .branch 2 2 [12] 1 [12])
+    [⟨4,[10],[(11,.lit 0)],.jump 0 [10,11]⟩,
+     ⟨0,[0,12],[limit,(2,test.1)],test.2⟩,
+     ⟨1,[13],[(3,.lit 0)],.jump 3 [3,13]⟩,
+     ⟨2,[14],step,.jump 0 [6,15]⟩,
+     ⟨3,[9,16],[(17,.add 16 9)],.ret 17⟩]
 
 def accepts (g : Guard) (term : Op) (fs : List scalars.Fact) (before after : Fn) : Bool :=
   scalars.accepts fs && (fs.any fun f => f.body == before) &&
@@ -87,19 +96,16 @@ def seededProgram (g : Guard) (swap split : Bool) : Fn :=
   let args := fun a b : Nat => if swap then [b,a] else [a,b]
   let stop := End.branch 3 1 [] 2 []
   let stay := End.branch 3 2 [] 1 []
-  let test : Op × End := match g, split with
-    | .eq, _ => (.other 4 [0, if split then 9 else 2], stop)
-    | .lt, false => (.other 0 [0, 2], stop)
-    | .gt, false => (.other 0 [2, 0], stay)
-    | _, true => (.other 0 [9, 0], stay)
-  let head : Block :=
-    ⟨0,args 0 1,[(2,.lit (if g = .lt then 1 else 0)),(3,test.1)],test.2⟩
+  let test : Op × End := match g with
+    | .eq => (.other 4 [0,2], stop)
+    | .lt => (.other 0 [0,2], stop)
+    | .gt => (.other 0 [2,0], stay)
+  let limit : Nat × Op := (2,.lit (if g = .lt then 1 else 0))
+  let head : Block := ⟨0,args 0 1,[limit,(3,test.1)],test.2⟩
   let step : List (Nat × Op) :=
     [(4,.lit 1),(5,.other 8 [0,4]),(6,.other 12 [0,0]), (7, if swap then .add 6 1 else .add 1 6)]
   let exit : Block := ⟨1,[],[],.ret 1⟩
-  if split then
-    [⟨3,[10,9],[(11,.lit 0)],.jump 0 (args 10 11)⟩,
-     head,⟨2,[],step,.jump 0 (args 5 7)⟩,exit]
+  if split then sliced g 9 3 1 5 7 (limit :: step)
   else
     [head,exit,⟨2,[],step ++ [(8,.call (args 5 7))],.ret 8⟩]
 

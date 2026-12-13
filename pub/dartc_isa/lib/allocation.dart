@@ -25,6 +25,37 @@ int integerFrameBound(LirFunction function) {
   return 16 + ((bytes + 15) & -16);
 }
 
+/// Stack bounds for an acyclic group of native services. A direct call
+/// outside the group enters the system. [indirectBytes] is the most any
+/// indirect call can add before entering the separately counted Dart code.
+Map<Declaration, int> callFrameBounds(
+  Iterable<LirFunction> services, {
+  required int indirectBytes,
+}) {
+  final bodies = {for (final body in services) body.declaration: body};
+  final bounds = <Declaration, int>{};
+  int depth(LirFunction body) {
+    if (bounds[body.declaration] case final bytes?) return bytes;
+    var peak = 0;
+    for (final block in body.blocks) {
+      for (final (_, op) in block.definitions) {
+        final nested = switch (op) {
+          CallDirect(:final target) when bodies.containsKey(target) => depth(
+            bodies[target]!,
+          ),
+          CallAddress() => indirectBytes,
+          _ => 0,
+        };
+        if (nested > peak) peak = nested;
+      }
+    }
+    return bounds[body.declaration] = integerFrameBound(body) + peak;
+  }
+
+  bodies.values.forEach(depth);
+  return bounds;
+}
+
 /// Physical registers available to the scan and the calling convention
 /// used to prefer locations for arguments and results.
 final class RegisterFile({

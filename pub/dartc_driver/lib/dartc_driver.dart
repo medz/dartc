@@ -1,3 +1,4 @@
+import 'dart:math' show max;
 import 'dart:typed_data';
 
 import 'package:analyzer/dart/ast/ast.dart' show AstNode, CompilationUnit;
@@ -18,7 +19,8 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/word_builder.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/verify.dart';
-import 'package:dartc_isa/allocation.dart' show integerFrameBound;
+import 'package:dartc_isa/allocation.dart'
+    show callFrameBounds, integerFrameBound;
 import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
@@ -368,9 +370,10 @@ final class ObjectPlan(
     final imports = names.toSet();
     final roots = _bridgeEntries.where((id) => imports.contains(symbols[id]));
     return _compile(
-      roots.toList(),
+      roots,
       _reachable(_bridge, roots),
       simplifies: simplifies,
+      checkBridgeStack: true,
       transfers: imports.contains(_serviceSymbol(moveMemory)),
     );
   }
@@ -417,7 +420,7 @@ final class ObjectPlan(
   }) {
     final layout = _bindingLayout(bodies.values);
     final (:fragments, :imports) = _compile(
-      roots.toList(),
+      roots,
       bodies,
       bindings: layout,
       simplifies: simplifies,
@@ -434,19 +437,25 @@ final class ObjectPlan(
   }
 
   CompiledCode _compile(
-    List<Declaration> pending,
+    Iterable<Declaration> roots,
     Map<Declaration, MirFunction> bodies, {
     Map<BindingWord, int> bindings = const {},
     required bool simplifies,
     Map<Declaration, MirOp> constantResults = const {},
     HeapCalls heapCalls = noHeapCalls,
+    bool checkBridgeStack = false,
     bool transfers = false,
   }) {
     final needsClassTags = !simplifies || _tagReaders.any(bodies.containsKey);
-    final ordered = _prepare(pending, bodies, simplifies, constantResults);
+    final ordered = _prepare(
+      roots.toList(),
+      bodies,
+      simplifies,
+      constantResults,
+    );
     final (scheduled, helpers) = _scalars == null
         ? (ordered, const <Fragment>[])
-        : _parallelize(ordered, transfers);
+        : _parallelize(ordered, roots, transfers, checkBridgeStack);
     String symbol(Declaration id) => symbols[id] ?? _serviceSymbol(id);
     Fragment emit(MirFunction body) {
       final lir = body.lower(

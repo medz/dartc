@@ -167,7 +167,7 @@ void main() {
     // One reduction can call a second, closed scalar function per term.
     await observe(
       program,
-      '333334833335499991\n',
+      '333334833335500011\n',
       args: ['sum'],
       cpus: 8,
       joins: 3,
@@ -200,6 +200,29 @@ void main() {
     }, options: parallel);
     await observe(program, '3360142687732073475\n');
   });
+
+  test(
+    'a mixed call keeps the unchecked stack bound after scheduling',
+    () async {
+      final input = File('${work.path}/wide.dart');
+      final terms = [for (var i = 1; i <= 64; i++) 'mix(n, $i)'];
+      await input.writeAsString('''
+int mix(int n, int h) {
+  if (n < 1) return h;
+  return mix(n - 1, h * 31 + n);
+}
+int wide(int n) => ${terms.join(' + ')};
+void main() {
+  for (var i = 0; i < 1; i++) print(wide(250000 + i));
+}
+''');
+      final program = await buildMixed(input.resolveSymbolicLinksSync(), {
+        'wide',
+        'mix',
+      }, options: parallel);
+      await observe(program, '6026643383569069600\n', serial: true);
+    },
+  );
 
   test('only disjoint internal byte ranges can be split', () async {
     Future<String> compile(String name) => buildMixed(

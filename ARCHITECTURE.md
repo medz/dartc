@@ -278,6 +278,9 @@ MIR mode. A self-call can contribute up to three frames when the signed
 ordering of two parameters moves strictly in one direction at every call.
 A deeper chain uses the compiler that emits stack checks and can handle their
 errors. The stateless bridge uses the same frame allowance below its entry.
+It checks the proposed schedule against that allowance too, including
+borrowed records and the longest chain of generated native services. A
+call tree that would exceed the allowance keeps its original bodies.
 
 C entries share a recursive mutex when binding state or unproven termination
 makes concurrent entry observable. In a closed integer library whose exports
