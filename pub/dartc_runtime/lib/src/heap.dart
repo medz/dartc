@@ -1,8 +1,11 @@
 part of '../dartc_runtime.dart';
 
-/// Allocates an object from its class tag and size in bytes when the hole
-/// at the cursor cannot hold it.
+/// A tag and an aligned byte count. The caller fills the payload before
+/// any read, publication or subsequent collection.
 const allocateObject = (library: 'dartc:runtime', name: 'allocate');
+
+/// A tag and a byte count. Return an aligned object with zeroed fields.
+const allocateInitialized = (library: 'dartc:runtime', name: 'initialize');
 const allocateBytes = (library: 'dartc:runtime', name: 'allocateBytes');
 const allocateReferences = (
   library: 'dartc:runtime',
@@ -52,7 +55,6 @@ const fixedHeapBytes = _budget + 8;
 // by exponent and have room for an extra link to skip repeated lengths.
 const _exactShift = 8, _exact = 1 << _exactShift;
 const heapStateBytes = _free + _exact + (34 - _exactShift) * 8;
-const _retry = (library: 'dartc:runtime', name: 'acquire');
 const _reuse = (library: 'dartc:runtime', name: 'refill');
 
 /// The address space the heap may grow into, reserved once, so objects
@@ -127,24 +129,19 @@ List<LirFunction> heapServices(
   int instructionBytes = 4,
   FrameUses? frames,
   HeapRoots roots = const HeapRoots(),
-  bool initializes = false,
   Iterable<HeapLayout> layouts = const [],
   Set<Declaration> entries = const {},
 }) {
   final features = _Features(layouts, entries);
-  final inline = initializes && !everyAllocation;
   return [
-    if (inline) _reserveInstance(allocateObject, _retry),
+    _reserveInstance(allocateInitialized),
     if (entries.contains(allocateBytes)) _array(allocateBytes, 1),
     if (entries.contains(allocateReferences)) _array(allocateReferences, 8),
     for (final MapEntry(key: bytes, value: id) in fixedAllocations.entries)
-      if (entries.contains(id))
-        _reserveInstance(id, inline ? _retry : allocateObject, fixed: bytes),
+      if (entries.contains(id)) _reserveInstance(id, fixed: bytes),
     _allocate(
-      inline ? _retry : allocateObject,
       pages,
       everyAllocation: everyAllocation,
-      initializes: initializes,
       reuse: features.inline && !everyAllocation,
       capture: frames?._registers,
     ),
@@ -199,7 +196,7 @@ LirFunction _array(Declaration id, int stride) {
   final bytes = b.offset(payload, heapFormat.payload);
   final result = b.add(
     CallDirect(
-      allocateObject,
+      allocateInitialized,
       [tag, bytes],
       collects: true,
       signature: _returnsReference,
@@ -210,9 +207,9 @@ LirFunction _array(Declaration id, int stride) {
   return f.finish(signature: _returnsReference);
 }
 
-/// Mixed callers let the allocator initialize the payload. Tail-transfer
-/// only a miss, so preserving the register bank costs nothing on a hit.
-LirFunction _reserveInstance(Declaration id, Declaration miss, {int? fixed}) {
+/// Share the zeroing loop across widths on a miss. Fixed-size entries
+/// tail-call it and therefore need no frame on the fast path.
+LirFunction _reserveInstance(Declaration id, {int? fixed}) {
   final f = WordBuilder(id);
   final entry = f.block(fixed == null ? 2 : 1),
       fits = f.block(),
@@ -231,47 +228,44 @@ LirFunction _reserveInstance(Declaration id, Declaration miss, {int? fixed}) {
     fits.edge(),
   );
   fits.add(StoreWord(heap, after, .word, _cursor));
-  final zero = fixed == null ? null : fits.number(0);
   fits.add(StoreWord(cursor, tag, .word));
-  if (fixed == null) {
-    _initialize(f, fits, cursor, after);
-  } else {
-    for (var i = 8; i < fixed; i += 8) {
-      fits.add(StoreWord(cursor, zero!, .word, i));
-    }
-    fits.end = Return(cursor);
-  }
-  slow.end = Return(
-    slow.add(
-      CallDirect(
-        miss,
-        [tag, bytes],
-        collects: true,
-        signature: _returnsReference,
-      ),
+  final result = slow.add(
+    CallDirect(
+      fixed == null ? allocateObject : allocateInitialized,
+      [tag, bytes],
+      collects: true,
+      signature: _returnsReference,
     ),
   );
+  if (fixed == null) {
+    final clear = f.block(2);
+    fits.end = Jump(clear.edge([cursor, after]));
+    slow.end = Jump(clear.edge([result, slow.add(AddI64(result, bytes))]));
+    _initialize(f, clear, clear.parameters.first, clear.parameters.last);
+  } else {
+    final zero = fits.number(0);
+    for (var i = 8; i < fixed; i += 8) {
+      fits.add(StoreWord(cursor, zero, .word, i));
+    }
+    fits.end = Return(cursor);
+    slow.end = Return(result);
+  }
   return f.finish(signature: _returnsReference);
 }
 
 /// Search free lines, collect once, then grow by the missing extent.
 /// A stress allocation collects first and consumes its whole grant.
 LirFunction _allocate(
-  Declaration entryPoint,
   PageServices pages, {
   required bool everyAllocation,
-  required bool initializes,
   required bool reuse,
   required Set<int>? capture,
 }) {
-  final f = WordBuilder(entryPoint);
+  final f = WordBuilder(allocateObject);
   final entry = f.block(2), attempt = f.block(1), short = f.block();
   final fits = f.block(), later = f.block(), exhausted = f.block();
   final again = f.block(), grow = f.block();
-  final [tag, size] = entry.parameters;
-  final bytes = initializes && everyAllocation
-      ? entry.alignedBytes(size)
-      : size;
+  final [tag, bytes] = entry.parameters;
   CallDirect collect() =>
       CallDirect(collectGarbage, [], collects: true, capture: capture);
   if (everyAllocation) entry.add(collect());
@@ -290,11 +284,7 @@ LirFunction _allocate(
   fits.add(StoreWord(heap, after, .word, _cursor));
   if (everyAllocation) fits.add(StoreWord(heap, after, .word, _limit));
   fits.add(StoreWord(cursor, tag, .word));
-  if (initializes) {
-    _initialize(f, fits, cursor, after);
-  } else {
-    fits.end = Return(cursor);
-  }
+  fits.end = Return(cursor);
 
   final start = short.add(LoadWord(heap, .word, _start));
   final end = short.add(LoadWord(heap, .word, _end));

@@ -15,6 +15,8 @@ Future<void> _checkHeap(String lean, String bin) async {
   ];
   final checked = _checkLayouts(lines);
   _rewrote(checked, 'HeapLayout.encode');
+  final grants = _grants(lines);
+  _rewrote(grants, 'HeapEntry.reserve and HeapEntry.storage');
   final sites = _allocationSites(lines);
   _rewrote(sites, 'ProgramAssembly.call and frameLookup');
   final services = _checkHeapFrames(lines);
@@ -33,10 +35,43 @@ Future<void> _checkHeap(String lean, String bin) async {
     ..writeAsStringSync(lines.join('\n'));
   await _run(['$bin/lake', 'env', '$bin/lean', file.path], lean);
   stdout.writeln(
-    'Lean checks $checked layouts, $sites calls, $services native frames, $batches chains, '
+    'Lean checks $checked layouts, $grants grants, $sites calls, $services native frames, $batches chains, '
     '$walks guarded walks, $spans refills and '
     '$traces stack and collection traces, $lifetimes lifetime checks.',
   );
+}
+
+/// Force a refill by using the whole grant for a dead array. Only the
+/// previous 128-byte array is live. Its end fixes the next free address.
+int _grants(List<String> lines) {
+  var count = 0;
+  for (final cold in [true, false]) {
+    for (final clear in [true, false]) {
+      final m = _HeapTrace(4, false);
+      int state(int k) => m.load(_HeapTrace._symbols[heapState]! + k);
+      final root = m.allocate(3, 13);
+      final start = root + 128;
+      if (cold) {
+        m.allocate(3, (state(youngLimit) - start - 24) ~/ 8);
+        m.objects[root] = 0;
+        m.stack(1, [root, root]);
+      }
+      const prior = [7, 17, 27];
+      for (final (i, word) in prior.indexed) {
+        m.store(start + 8 * (i + 1), word);
+      }
+      final entry = clear ? HeapEntry.reserve : HeapEntry.storage;
+      final result = m.call(entry.declaration, [1, 32]);
+      final words = [for (var k = 0; k < 32; k += 8) m.load(result + k)];
+      final claim = '1 $start $result ${state(youngCursor)} $prior $words';
+      lines.add('example : grant $clear $claim = true := by decide +kernel');
+      lines.add(
+        'example : grant ${!clear} $claim = false := by decide +kernel',
+      );
+      count++;
+    }
+  }
+  return count;
 }
 
 final _attachments = WeakFields.attachment(
@@ -127,7 +162,6 @@ int _checkHeapFrames(List<String> lines) {
           ),
           anchor: 'anchor',
           instructionBytes: unit,
-          initializes: mixed,
           remembers: true,
           everyAllocation: stress,
           roots: mixed

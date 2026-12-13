@@ -539,9 +539,12 @@ and the following sweep starts beyond the whole indexed run.
 A live object cannot cross a free line.
 At the end of a free run, the allocator can therefore extend the grant up
 to the first marked granule in the following line. The eight mark bytes
-of one line fit in a word. Lowering initializes each field before
-a read or a collecting call. The shared allocation entries clear the
-payload when stores can follow a call. At a repeatedly used allocation
+of one line fit in a word. Both kinds of frame use the same allocator.
+SSA constructors fill each field before a read or a collecting call.
+They take aligned storage directly, including after a refill. Callers
+that can publish an unfinished object use `HeapEntry.reserve` or a fixed
+width entry. These clear the payload even when reusing a dirty run.
+At a repeatedly used allocation
 with up to two field words, the selector can put the bump and stores
 in the caller. A field assigned immediately from a preserved register
 can take that value directly in the hit. A miss branches to the original

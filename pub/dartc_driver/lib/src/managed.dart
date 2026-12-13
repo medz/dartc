@@ -8,7 +8,8 @@ enum HeapEntry(
   final bool returnsWord = true,
   final bool returnsReference = false,
 }) {
-  reserve(allocateObject, 2, returnsReference: true),
+  reserve(allocateInitialized, 2, returnsReference: true),
+  storage(allocateObject, 2, returnsReference: true),
   reserveBytes(allocateBytes, 2, returnsReference: true),
   reserveReferences(allocateReferences, 2, returnsReference: true),
   clonePayload(copyPayload, 2, returnsReference: true),
@@ -344,7 +345,6 @@ Iterable<LirFunction> _managedServices(
     frames: frames,
     roots: heap?.roots ?? const HeapRoots(),
     remembers: calls.contains(rememberStore),
-    initializes: heap != null,
     layouts: heap?.classes.values ?? layouts,
     entries: calls,
   );

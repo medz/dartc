@@ -38,7 +38,6 @@ final class _HeapTrace(
       instructionBytes: unit,
       everyAllocation: false,
       remembers: true,
-      initializes: true,
       layouts: classes.values,
       entries: {
         allocateBytes,
@@ -160,7 +159,7 @@ final class _HeapTrace(
     return switch (shape.stride) {
       1 => call(allocateBytes, [tag, elements]),
       8 => call(allocateReferences, [tag, elements]),
-      _ => call(allocateObject, [tag, shape.bytes]),
+      _ => call(allocateInitialized, [tag, shape.bytes]),
     };
   }
 }

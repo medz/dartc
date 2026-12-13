@@ -8,7 +8,6 @@ Map<Declaration, int> _heapFrameBounds({required bool mixed}) {
     anchor: '',
     everyAllocation: false,
     remembers: true,
-    initializes: mixed,
     roots: mixed
         ? const HeapRoots(globals: '', count: 1, suspended: '', untyped: true)
         : const HeapRoots(),

@@ -81,8 +81,12 @@ int _chains(List<String> lines) {
         for (final n in [0, 1, 2, 5, 8]) {
           final m = _HeapTrace(4, false)..grants.clear();
           m.code[_self] = code;
-          final result = m.call(_self, [n]);
           final bytes = 8 * (width + 1);
+          // A grant can still hold data from the previous collection.
+          for (var i = 0; i < n * bytes; i += 8) {
+            m.store(_HeapTrace.arena + i, -1);
+          }
+          final result = m.call(_self, [n]);
           final rows = [
             for (var i = n - 1; i >= 0; i--)
               for (final at in [_HeapTrace.arena + i * bytes])

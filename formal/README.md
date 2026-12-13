@@ -8,7 +8,7 @@ proof does not cover fails.
 
 | Model | Proves | Checked against |
 | --- | --- | --- |
-| [Object layouts](lean/dartc/runtime/layout.lean) | The trace table visits exactly the declared reference fields within the allocation | Field offsets, allocation sizes and the encoded words from `HeapLayout` |
+| [Object layouts](lean/dartc/runtime/layout.lean) | The trace table visits exactly the declared reference fields. Both allocation entries advance by the full object size. Only a caller that initializes every field can receive stale words. | Encoded `HeapLayout` words and actual grants from both entries on a hit and after reclaiming a dead array |
 | [Allocation calls](lean/dartc/isa/allocation.lean) | A hit initializes the granted words. A miss retains the cursor and tag and repeats stores from preserved registers on return | Final caller instructions, relocation and the frame reader at the relocated return PC |
 | [Heap instructions](lean/dartc/isa/heap.lean) | Both selectors count leading and trailing zeros and immediate stores preserve width and value | Complete AArch64 and System V x64 leaves with deliberate encoding errors |
 | [Collection](lean/dartc/runtime/collection.lean) | Every reachable object survives an accepted trace | Emitted call maps and reads, marks and contents from the heap services |
