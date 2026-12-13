@@ -155,6 +155,7 @@ LirFunction _holding(int live) {
     b.add(LoadWord(base, .word)),
     for (var i = 1; i <= live; i++) b.add(LoadReference(base, 8 * i)),
   ];
+  b.add(CallDirect(rememberStore, [other]));
   var result = b.add(
     CallDirect(
       allocateObject,
@@ -182,7 +183,7 @@ LirFunction _holding(int live) {
   }
 
   final caller = _holding(n);
-  final code = TextSection.assemble([
+  final raw = TextSection.assemble([
     for (final fn in machine.code.values)
       if (fn == machine.code[allocateObject] ||
           fn.blocks.any(
@@ -195,6 +196,17 @@ LirFunction _holding(int live) {
         emit(fn),
     emit(caller),
   ], prefix: TextSection(Uint8List(0x400), const {}, const []));
+  // A caller that reports every call also supplies a return to a leaf.
+  final leaf = raw.relocations.singleWhere(
+    (r) => r.kind.isCall && r.symbol == rememberStore.name,
+  );
+  final code = raw.withSafepoints(
+    [...raw.safepoints, Safepoint(leaf.offset + 4, const [])],
+    leaves: {rememberStore.name},
+  );
+  if (code.safepoints.any((p) => p.offset == leaf.offset + 4)) {
+    throw StateError('Return from a leaf retained.');
+  }
   Safepoint at(Declaration target) {
     final use = code.relocations.singleWhere(
       (r) => r.kind.isCall && r.symbol == target.name,
@@ -316,16 +328,34 @@ int _collections(List<String> lines) {
         if (m.visited.contains(tail + 2)) throw StateError('Traced scalar.');
       }
     }
-    for (final remember in [true, false]) {
-      _oldStore(lines, _HeapTrace(unit, linux, fixed: true), remember);
+    for (final operation in [rememberStore, _storeBody.declaration, null]) {
+      _oldStore(lines, _HeapTrace(unit, linux, fixed: true), operation);
     }
   }
   return lines.length - start;
 }
 
+final _storeBody = MirFunction(
+  (library: 'check', name: 'store'),
+  [
+    BasicBlock(
+      BlockId(0),
+      [ValueId(0), ValueId(1)],
+      [
+        (ValueId(2), WriteField(ValueId(0), 0, ValueId(1), reference: true)),
+        (ValueId(3), IntLiteral(0)),
+      ],
+      Return(ValueId(3)),
+    ),
+  ],
+  signature: const CallSignature(references: {0, 1}),
+).lower();
+
 /// The second root is old and untouched. A second full trace or a duplicate
 /// remembered entry would visit an extra object.
-void _oldStore(List<String> lines, _HeapTrace m, bool remember) {
+void _oldStore(List<String> lines, _HeapTrace m, Declaration? operation) {
+  final remember = operation != null;
+  m.code[_storeBody.declaration] = _storeBody;
   final a = [m.allocate(1), m.allocate(1)];
   m.objects.addAll({a.first: 0, a.last: 1});
   m.stack(1, a, omit: false);
@@ -336,8 +366,12 @@ void _oldStore(List<String> lines, _HeapTrace m, bool remember) {
   m.objects[a.last] = 2;
   m.store(a.last + heapFormat.offsetOf(0), 42);
   for (var i = 0; i < 2; i++) {
-    m.store(a.first + heapFormat.offsetOf(0), a.last);
-    if (remember) m.call(rememberStore, [a.first]);
+    if (operation == _storeBody.declaration) {
+      m.call(_storeBody.declaration, [a.first, a.last]);
+    } else {
+      m.store(a.first + heapFormat.offsetOf(0), a.last);
+      if (remember) m.call(rememberStore, [a.first]);
+    }
   }
   _observe(lines, m, [0, 1], [(0, 2)], a, [32, 32, 16], remember);
   if (m.visited.length != n + (remember ? 2 : 0)) {
@@ -350,7 +384,13 @@ void _oldStore(List<String> lines, _HeapTrace m, bool remember) {
 /// would corrupt the second live header on the following allocation.
 int _checkRefills(List<String> lines) {
   var count = 0;
-  for (final (prefix, gap) in [(1, 1), (7, 8), (8, 9), (9, 7), (17, 15)]) {
+  for (final (prefix, gap, offset) in [
+    (1, 1, 0),
+    (7, 8, 8),
+    (8, 9, 48),
+    (9, 7, 112),
+    (17, 15, 120),
+  ]) {
     final m = _HeapTrace(4, false);
     int state(int offset) =>
         m.load(_HeapTrace._symbols[heapState]! + offset) - _HeapTrace.arena;
@@ -363,7 +403,7 @@ int _checkRefills(List<String> lines) {
     m.stack(1, [first, first], omit: false);
     m.call(collectGarbage, []);
     final cap = state(youngLimit);
-    array(gap * 128);
+    array(gap * 128 + offset);
     final second = array(128);
     m.objects[second] = 1;
     m.stack(1, [first, second], omit: false);
@@ -377,8 +417,9 @@ int _checkRefills(List<String> lines) {
 
     m.call(collectGarbage, []);
     final lo = state(youngCursor), hi = state(youngLimit);
+    if (hi != right - right % 16) throw StateError('Unused prefix at $hi.');
     check(lo, hi, true);
-    check(lo, hi + 1, false);
+    check(lo, right + 1, false);
     array(hi - lo);
     final next = m.allocate(2) - _HeapTrace.arena;
     check(next, state(youngLimit), true);

@@ -58,8 +58,36 @@ extension on _Lowering {
     if (_allocation case (:final object, :final before, :final slow)
         when value == object && before.contains(receiver)) {
       slow.add((ValueId(_next++), CallDirect(rememberStore, [receiver])));
+    } else if (_leafStore) {
+      final heap = _heapBase ??= _add(DataAddress(heapState));
+      final barrier = writeBarrier(_add, heap, receiver);
+      final add = BlockId(_nextBlock++), done = BlockId(_nextBlock++);
+      _split(Branch(barrier.needed, Edge(add), Edge(done)), add, const []);
+      barrier.record(_add);
+      _split(Jump(Edge(done)), done, const [], cold: true);
     } else {
       _add(CallDirect(rememberStore, [receiver]));
     }
+  }
+
+  // Remove the frame only when the barrier would be its only call.
+  bool get _leafStore {
+    var found = false;
+    for (final b in function.blocks) {
+      for (final (_, op) in b.definitions) {
+        switch (op) {
+          case StaticCall() ||
+              Invoke() ||
+              NewInstance(storage: .heap) ||
+              NewChain():
+            return false;
+          case WriteField(reference: true):
+            if (found) return false;
+            found = true;
+          default:
+        }
+      }
+    }
+    return found;
   }
 }

@@ -30,7 +30,11 @@ Future<void> main(List<String> args) async {
     );
     _image(previous);
     _image(compiler);
-    final suite = _Comparison(base, previous, compiler, scratch);
+    final timer = '${scratch.path}/clock';
+    final clock = referenceSources('bench/heap_calls.md', scratch)('clock.c');
+    _run('clang', ['-O2', '-g0', clock, '-o', timer]);
+    print('Native clock from fork to wait4, including startup and exit.');
+    final suite = _Comparison(base, previous, compiler, scratch, timer);
     await suite.boundary();
     for (final program in _programs(scratch)) {
       await suite.compare(program);
@@ -69,6 +73,7 @@ final class _Comparison(
   final String previous,
   final String compiler,
   final Directory scratch,
+  final String timer,
 ) {
   String path(String file) => '${scratch.path}/$file';
 
@@ -133,7 +138,18 @@ final class _Comparison(
     }
     print('\n| Program | File | Text | Time | Spread | Peak RSS | Gain |');
     print('| --- | ---: | ---: | ---: | ---: | ---: | --- |');
-    compareExecutables(name, before, after, args, expected, scratch);
+    compareExecutables(
+      name,
+      before,
+      after,
+      args,
+      expected,
+      scratch,
+      nativeTimer: timer,
+    );
+    if (name == 'many' || name == 'crossing') {
+      _native(name, after, expected);
+    }
     if (name == 'short' || name == 'kept' || name == 'mixed') {
       await _work(name, entry, strict ?? after, expected);
     }
@@ -202,12 +218,18 @@ final class _Comparison(
     (int, int)? rounds,
   }) {
     final lists = name == 'short';
-    final extract = referenceSources(
-      'bench/${lists ? 'lists' : 'heap'}.md',
-      scratch,
-    );
-    if (!lists) extract('cells.h');
+    final calls = name == 'many' || name == 'crossing';
+    final note = lists
+        ? 'lists'
+        : calls
+        ? 'heap_calls'
+        : 'heap';
+    final extract = referenceSources('bench/$note.md', scratch);
+    if (!lists) extract(calls ? 'objects.h' : 'cells.h');
     final caller = extract('caller.c');
+    if (name == 'crossing') {
+      File(caller).writeAsStringSync(_repeat(File(caller), 2000000, 20000));
+    }
     if (rounds case (final from, final to)) {
       File(caller).writeAsStringSync(_repeat(File(caller), from, to));
     }
@@ -233,7 +255,8 @@ final class _Comparison(
       path('c'),
       path('assembly'),
       oracle.path,
-      options: name == 'mixed' ? ['--report-backend'] : _strict,
+      options: calls || name == 'mixed' ? ['--report-backend'] : _strict,
+      nativeTimer: timer,
     );
   }
 }

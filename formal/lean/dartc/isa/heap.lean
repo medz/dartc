@@ -3,42 +3,49 @@ import dartc.isa.encoding
 namespace heap_words
 open encoding (little displacement)
 
--- AArch64 CLZ X0,Xn followed by RET. The argument register is Xn.
-def armSource (code : List Nat) : Option Nat := do
-  let [rm, 0x10, 0xc0, 0xda, 0xc0, 3, 0x5f, 0xd6] := code | none
+-- Reversing the word first makes CLZ count from the low end.
+def armSource (code : List Nat) (trailing : Bool) : Option Nat := do
+  let rm ← match trailing, code with
+    | true, [rm,0,0xc0,0xda,0,0x10,0xc0,0xda,0xc0,3,0x5f,0xd6] => some rm
+    | false, [rm,0x10,0xc0,0xda,0xc0,3,0x5f,0xd6] => some rm
+    | _, _ => none
   guard (rm < 256 ∧ rm % 32 = 0)
   return rm / 32
 
--- BSR sets ZF on zero and does not define its result in that case.
--- MOV R11D,u32; BSR RAX,r; CMOVE RAX,R11; XOR RAX,i8; RET.
+-- Both bit scans set ZF on zero and leave their destination undefined.
+-- Only BSR requires an inversion after the conditional move.
 structure Count where
   src : Nat
   onZero : Nat
   mask : Nat
 
-def x64 (code : List Nat) : Option Count := do
-  let [0x41, 0xbb, a,b,c,d, rex, 0x0f, 0xbd, src, 0x49, 0x0f, 0x44, 0xc3,
-    0x48, 0x83, 0xf0, m, 0xc3] := code | none
+def x64 (code : List Nat) (trailing : Bool) : Option Count := do
+  let 0x41 :: 0xbb :: a :: b :: c :: d :: rex :: 0x0f :: scan :: src ::
+      0x49 :: 0x0f :: 0x44 :: 0xc3 :: tail := code | none
+  let m ← match trailing, scan, tail with
+    | true, 0xbc, [0xc3] => some 0
+    | false, 0xbd, [0x48,0x83,0xf0,m,0xc3] => some m
+    | _, _, _ => none
   guard ((rex = 0x48 ∨ rex = 0x49) ∧ src / 8 = 24 ∧ m < 128)
   let r := rex % 2 * 8 + src % 8
   guard (r ≠ 11)
   return ⟨r, little a b c d, m⟩
 
--- Number the possible BSR outcomes by bit index. Index 64 means ZF.
+-- Number the possible outcomes of either scan by bit index. Index 64 means ZF.
 def Count.run (op : Count) (i : Nat) :=
   (if i = 64 then op.onZero else i) ^^^ op.mask
 
-def leading (i : Nat) := if i = 64 then 64 else 63 - i
+def expected (trailing : Bool) (i : Nat) := if trailing || i = 64 then i else 63 - i
 
-def counts (arm amd : List Nat) (n : Nat) : Bool :=
-  match x64 amd with
+def counts (arm amd : List Nat) (n : Nat) (low : Bool) : Bool :=
+  match x64 amd low with
   | none => false
-  | some op => decide (armSource arm = some n ∧ [7,6,2,1,8,9][n]? = some op.src) &&
-    (List.range 65).all (fun i => op.run i == leading i)
+  | some op => decide (armSource arm low = some n ∧ [7,6,2,1,8,9][n]? = some op.src) &&
+    (List.range 65).all (fun i => op.run i == expected low i)
 
-theorem counts_sound {arm amd n} (ok : counts arm amd n = true) :
-    armSource arm = some n ∧ ∃ op, x64 amd = some op ∧
-    [7,6,2,1,8,9][n]? = some op.src ∧ ∀ i, i ≤ 64 → op.run i = leading i := by
+theorem counts_sound {arm amd n low} (ok : counts arm amd n low = true) :
+    armSource arm low = some n ∧ ∃ op, x64 amd low = some op ∧
+    [7,6,2,1,8,9][n]? = some op.src ∧ ∀ i, i ≤ 64 → op.run i = expected low i := by
   unfold counts at ok
   split at ok
   · contradiction

@@ -135,7 +135,10 @@ List<LirFunction> heapServices(
       capture: frames?._registers,
     ),
     if (remembers) _remember(),
-    _hole(everyAllocation: everyAllocation),
+    _hole(
+      everyAllocation: everyAllocation,
+      extend: features.inline && !everyAllocation,
+    ),
     if (features.inline && !everyAllocation) ...[_bucket(), _refill()],
     frameLookup(instructionBytes, uses: frames),
     _Collector(
@@ -360,7 +363,7 @@ void _initialize(WordBuilder f, WordBlock fits, ValueId cursor, ValueId after) {
 /// there is none. Its argument is a line boundary, except that collecting
 /// before every allocation passes a limit inside a line, which this rounds
 /// up to the next.
-LirFunction _hole({required bool everyAllocation}) {
+LirFunction _hole({required bool everyAllocation, required bool extend}) {
   final f = WordBuilder(_nextHole);
   final entry = f.block(1);
   final heap = entry.add(DataAddress(heapState));
@@ -387,9 +390,7 @@ LirFunction _hole({required bool everyAllocation}) {
     group.end = Branch(bits, last.edge(), more.edge());
     more.end = Jump(group.edge([more.offset(p, -8)]));
     b = last;
-    final n = b.add(
-      UnsignedDivideI64(b.add(LeadingZerosI64(bits)), b.number(8)),
-    );
+    final n = b.add(UnsignedDivideI64(b.add(CountZerosI64(bits)), b.number(8)));
     return b.add(SubI64(p, n));
   }
 
@@ -400,7 +401,28 @@ LirFunction _hole({required bool everyAllocation}) {
       b.advance(start, b.distance(mark, lines), _lineBytes);
   final cursor = position(first);
   b.add(StoreWord(heap, cursor, .word, _cursor));
-  b.add(StoreWord(heap, position(last), .word, _limit));
+  var limit = position(last);
+  if (extend) {
+    final inside = f.block(), done = f.block(1);
+    b.end = Branch(
+      b.add(SignedLessI64(limit, end)),
+      inside.edge(),
+      done.edge([limit]),
+    );
+    // No object crosses the preceding free line. The next occupied
+    // line has a first header, so its empty prefix is free as well.
+    final index = inside.add(
+      UnsignedDivideI64(inside.distance(start, limit), inside.number(_granule)),
+    );
+    final mark = inside.add(AddI64(inside.offset(start, _marks), index));
+    final word = inside.add(LoadWord(mark, .word));
+    final bits = inside.add(CountZerosI64(word, trailing: true));
+    final free = inside.add(UnsignedDivideI64(bits, inside.number(8)));
+    inside.end = Jump(done.edge([inside.advance(limit, free, _granule)]));
+    b = done;
+    limit = done.parameters.single;
+  }
+  b.add(StoreWord(heap, limit, .word, _limit));
   b.end = Return(cursor);
   return f.finish();
 }
@@ -412,28 +434,42 @@ LirFunction _remember() {
   final start = f.block(1), add = f.block(), done = f.block();
   final object = start.parameters.single;
   final heap = start.add(DataAddress(heapState));
-  final base = start.add(LoadWord(heap, .word, _start));
-  final granule = start.add(
-    UnsignedDivideI64(start.add(SubI64(object, base)), start.number(_granule)),
-  );
-  final address = start.add(AddI64(start.offset(base, _marks), granule));
-  start.end = Branch(
-    start.add(EqualI64(start.add(LoadWord(address, .byte)), start.number(1))),
-    add.edge(),
-    done.edge(),
-  );
-  add.add(StoreWord(address, add.number(_remembered), .byte));
-  _push(add, heap, object);
+  final barrier = writeBarrier(start.add, heap, object);
+  start.end = Branch(barrier.needed, add.edge(), done.edge());
+  barrier.record(add.add);
   add.end = Jump(done.edge());
   done.end = Return(done.number(0));
   return f.finish();
 }
 
+/// The mark check and the cold edge of a reference store. Small leaf
+/// functions can keep the store and its barrier in the same frame.
+({ValueId needed, void Function(ValueId Function(WordOp)) record}) writeBarrier(
+  ValueId Function(WordOp) add,
+  ValueId heap,
+  ValueId object,
+) {
+  final base = add(LoadWord(heap, .word, _start));
+  final granule = add(
+    UnsignedDivideI64(add(SubI64(object, base)), add(ConstI64(_granule))),
+  );
+  final marks = add(AddI64(base, add(ConstI64(_marks))));
+  final address = add(AddI64(marks, granule));
+  final needed = add(EqualI64(add(LoadWord(address, .byte)), add(ConstI64(1))));
+  return (
+    needed: needed,
+    record: (emit) {
+      emit(StoreWord(address, emit(ConstI64(_remembered)), .byte));
+      _push(emit, heap, object);
+    },
+  );
+}
+
 /// Pushes [object] on the work stack.
-void _push(WordBlock block, ValueId heap, ValueId object) {
-  final top = block.add(LoadWord(heap, .word, _workTop));
-  block.add(StoreWord(top, object, .word));
-  block.add(StoreWord(heap, block.offset(top, 8), .word, _workTop));
+void _push(ValueId Function(WordOp) add, ValueId heap, ValueId object) {
+  final top = add(LoadWord(heap, .word, _workTop));
+  add(StoreWord(top, object, .word));
+  add(StoreWord(heap, add(AddI64(top, add(ConstI64(8)))), .word, _workTop));
 }
 
 ValueId _mapPages(WordBlock block, PageServices pages, ValueId bytes) =>

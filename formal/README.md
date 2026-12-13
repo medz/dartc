@@ -9,7 +9,7 @@ proof does not cover fails.
 | Model | Proves | Checked against |
 | --- | --- | --- |
 | [Object layouts](lean/dartc/runtime/layout.lean) | The trace table visits exactly the declared reference fields within the allocation | Field offsets, allocation sizes and the encoded words from `HeapLayout` |
-| [Heap instructions](lean/dartc/isa/heap.lean) | Both selectors count leading zeros and immediate stores preserve width and value | Complete AArch64 and System V x64 leaves with deliberate encoding errors |
+| [Heap instructions](lean/dartc/isa/heap.lean) | Both selectors count leading and trailing zeros and immediate stores preserve width and value | Complete AArch64 and System V x64 leaves with deliberate encoding errors |
 | [Collection](lean/dartc/runtime/collection.lean) | Every reachable object survives an accepted trace | Emitted call maps and reads, marks and contents from the heap services |
 | [Walking links](lean/dartc/optimize/chains.lean) | The loop receives the actual link and the other arguments on either edge | Original field reads and the guard and transfers of the lowered loop |
 | [Batched chains](lean/dartc/optimize/chains.lean) | Filling successive grants produces the recursive chain | Construction MIR and the grants, result and words from lowered LIR |
@@ -236,24 +236,28 @@ used for calls. Changing a size without changing the descriptor fails.
 induction on reachability that an accepted observation includes every root
 and preserves every word of every reachable object. The input graph and
 incoming values are fixed before executing the services. The harness takes
-the safepoints from emitted calls on the three targets, encodes them with
-`FrameTable` and executes the generated allocator, reader, barrier and
-collector LIR over sparse memory. It checks reads and marks, and compares
-objects before collection and after reuse. Cases include a cycle, an inline
-tail, a scalar lookalike and an old owner. Removing a live root or omitting
+the safepoints from emitted calls on the three targets. It excludes a
+direct return from a leaf and keeps the allocating call at its final PC.
+It encodes the frames with `FrameTable` and executes the allocator, reader,
+barrier and collector LIR over sparse memory. It checks reads and marks
+and compares objects before collection and after reuse. Cases include a
+cycle, an inline tail, a scalar lookalike and an old owner. A store
+through the runtime and one through a lowered leaf each register the
+owner only once across two writes. Removing a live root or omitting
 the remembered store must fail. Refilling after a collection also checks
-every granted byte against the live intervals and the arena limit. Extending
+every granted byte against the live intervals and the arena limit. The
+second object starts at different offsets within the next line. Extending
 the first free run one byte into a live header must fail. This checks those
-executions under the interpreter's instruction and page semantics. It does not establish the
-liveness of every possible source program.
+executions under the interpreter's instruction and page semantics. Source
+liveness for arbitrary programs remains a separate obligation.
 
 ## Heap instructions
 
 The [instruction checker](lean/dartc/isa/heap.lean) reads the complete leaf
-from each selector. It checks the ABI input register, the AArch64 CLZ and
-the x64 BSR, conditional move and XOR for all 64 possible bit indices and
-the zero case. It assumes BSR sets ZF on zero and leaves the result
-unspecified. It also decodes direct x64 stores through the returned address
+from each selector. It checks the ABI input register, the AArch64 CLZ
+with or without RBIT, and x64 BSF or BSR with their conditional move
+and the BSR inversion for all 64 possible bit indices and the zero
+case. Both x64 scans set ZF on zero and leave the result unspecified. It also decodes direct x64 stores through the returned address
 and checks displacement, width and all written bits including sign extension.
 The binding changes a register, the zero result, flags, mask, width,
 displacement and constant in negative controls.

@@ -398,7 +398,7 @@ final class _Collector(
     if (last != null) {
       push.end = Branch(last, scan!.edge([reference]), enqueue.edge());
     }
-    _push(enqueue, heap, reference);
+    _push(enqueue.add, heap, reference);
     enqueue.end = Jump(next);
   }
 }

@@ -318,8 +318,8 @@ final class _Emitter(
         a.intToFloat(d - _xmm, _read(value, _tmp));
       case SqrtF64(:final value):
         a.sse(.sqrtsd, d - _xmm, _read(value, _floatTemp) - _xmm);
-      case LeadingZerosI64(:final value):
-        a._leadingZeros(d, _read(value, _tmp), _other);
+      case CountZerosI64(:final value, :final trailing):
+        a._countZeros(d, _read(value, _tmp), _other, trailing: trailing);
       case ZeroExtendI32(:final value) || SignExtendI32(:final value):
         a.extend32(d, _read(value, _tmp), signed: op is SignExtendI32);
       case AddI64(:final left, :final right):

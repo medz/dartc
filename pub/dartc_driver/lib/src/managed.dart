@@ -178,15 +178,12 @@ final class ProgramAssembly(final Target target) {
       return _serviceSymbol(id);
     }
 
+    final leaves = <String>{};
     for (final fn in services) {
+      final name = symbol(fn.declaration);
+      if (_leaf(fn)) leaves.add(name);
       fragments.add(
-        _compileFunction(
-          target,
-          fn,
-          symbol(fn.declaration),
-          symbol,
-          isolated: isolated,
-        ),
+        _compileFunction(target, fn, name, symbol, isolated: isolated),
       );
     }
     final text = TextSection.assemble(
@@ -195,6 +192,7 @@ final class ProgramAssembly(final Target target) {
         finalOffset == null
             ? _points
             : [for (final p in _points) p.at(finalOffset(p.offset))],
+        leaves: leaves,
       ),
     );
     final needed = {for (final r in text.relocations) r.symbol};
@@ -220,6 +218,11 @@ final class ProgramAssembly(final Target target) {
     );
   }
 }
+
+bool _leaf(LirFunction fn) => fn.blocks.every(
+  (b) =>
+      b.definitions.every((d) => d.$2 is! CallDirect && d.$2 is! CallAddress),
+);
 
 Iterable<LirFunction> _managedServices(
   Target target,

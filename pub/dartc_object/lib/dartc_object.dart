@@ -154,8 +154,24 @@ final class TextSection._(
   }();
 
   /// Finish the frame information after a selector has relaxed its branches.
-  TextSection withSafepoints(Iterable<Safepoint> points) =>
-      TextSection._(bytes, symbols, relocations, points);
+  /// A direct call to a leaf cannot have a collector above it. Both the
+  /// ARM64 call and the x64 displacement end four bytes after the relocation.
+  TextSection withSafepoints(
+    Iterable<Safepoint> points, {
+    Set<String> leaves = const {},
+  }) {
+    final skip = {
+      for (final r in relocations)
+        if (r.kind.isCall && r.addend == 0 && leaves.contains(r.symbol))
+          r.offset + 4,
+    };
+    return TextSection._(
+      bytes,
+      symbols,
+      relocations,
+      points.where((p) => !skip.contains(p.offset)),
+    );
+  }
 
   /// Places functions after [prefix], keeping their references symbolic.
   factory assemble(Iterable<Fragment> fragments, {TextSection? prefix}) {

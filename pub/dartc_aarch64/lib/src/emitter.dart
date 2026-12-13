@@ -345,9 +345,10 @@ final class FunctionEmitter(
         final d = _target(id);
         _words.add(sqrtDouble(d, _read(value, _doubleScratch)));
         _write(id, d);
-      case LeadingZerosI64(:final value):
-        final d = _target(id);
-        _words.add(leadingZeros(d, _read(value, _left)));
+      case CountZerosI64(:final value, :final trailing):
+        final d = _target(id), src = _read(value, _left);
+        if (trailing) _words.add(reverseBits(d, src));
+        _words.add(leadingZeros(d, trailing ? d : src));
         _write(id, d);
       case SignExtendI32(:final value):
         final d = _target(id);

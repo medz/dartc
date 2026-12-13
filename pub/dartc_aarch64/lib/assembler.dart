@@ -83,7 +83,7 @@ final class Arm64Assembler() extends Assembler {
   void lsr(int d, int n, int m) => _registers(0x9ac02400, d, n, m);
   void asr(int d, int n, int m) => _registers(0x9ac02800, d, n, m);
   void trailingZeros(int d, int n) {
-    _registers(0xdac00000, d, n); // RBIT
+    _emit(a64.reverseBits(d, n));
     _emit(a64.leadingZeros(d, d));
   }
 

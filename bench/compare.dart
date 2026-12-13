@@ -137,6 +137,7 @@ Map<String, double> compareReferences(
   String oracle, {
   List<String> arguments = const [],
   required List<String> options,
+  String? nativeTimer,
 }) {
   String revision(String ref) =>
       (_run('git', [
@@ -157,7 +158,7 @@ Map<String, double> compareReferences(
       File(assembly).absolute.path,
       File(c).copySync('${scratch.path}/control').path,
     ];
-    final samples = _time(paths, arguments, expected, 11);
+    final samples = _time(paths, arguments, expected, 11, nativeTimer);
     const names = ['c', 'dartc', 'assembly', 'control'];
     print('| Program | File | Text | Time | Spread | Peak RSS | vs C |');
     print('| --- | ---: | ---: | ---: | ---: | ---: | --- |');
@@ -298,6 +299,7 @@ void compareExecutables(
   String expected,
   Directory scratch, {
   int runs = 11,
+  String? nativeTimer,
 }) {
   if (_same(before, after)) {
     if (_run(before, arguments, null).stdout != expected) {
@@ -315,6 +317,7 @@ void compareExecutables(
     arguments,
     expected,
     runs,
+    nativeTimer,
   );
   _report(name, before, after, samples);
 }
@@ -326,6 +329,7 @@ List<_Sample> _time(
   List<String> arguments,
   String expected,
   int runs,
+  String? nativeTimer,
 ) {
   final micros = [for (final _ in executables) <int>[]];
   final rss = [for (final _ in executables) 0];
@@ -340,16 +344,20 @@ List<_Sample> _time(
     for (var k = 0; k < executables.length; k++) {
       final i = (round + k) % executables.length;
       final watch = Stopwatch()..start();
-      final result = _run('/usr/bin/time', [
-        Platform.isMacOS ? '-l' : '-v',
+      final result = _run(nativeTimer ?? '/usr/bin/time', [
+        if (nativeTimer == null) Platform.isMacOS ? '-l' : '-v',
         executables[i],
         ...arguments,
       ], null);
-      micros[i].add(watch.elapsedMicroseconds);
+      final elapsed = watch.elapsedMicroseconds;
       if (result.stdout != expected) {
         throw StateError('${executables[i]} printed something else.');
       }
-      final peak = peakBytes(result.stderr as String);
+      final report = result.stderr as String;
+      final (duration, peak) = nativeTimer == null
+          ? (elapsed, peakBytes(report))
+          : _nativeSample(report);
+      micros[i].add(duration);
       if (peak > rss[i]) rss[i] = peak;
     }
   }
@@ -357,6 +365,13 @@ List<_Sample> _time(
     for (var i = 0; i < executables.length; i++)
       _Sample(micros[i]..sort(), rss[i]),
   ];
+}
+
+/// The caller's clock measures fork through wait4, in nanoseconds,
+/// and reports the child's peak resident bytes.
+(int, int) _nativeSample(String report) {
+  final [nanos, bytes] = report.trim().split(' ');
+  return ((int.parse(nanos) / 1000).round(), int.parse(bytes));
 }
 
 final class _Sample(final List<int> micros, final int rss) {

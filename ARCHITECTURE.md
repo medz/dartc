@@ -523,7 +523,10 @@ The [allocator](pub/dartc_runtime/lib/src/heap.dart) reserves one nonmoving
 arena per isolate on first use. A bump within a run of free 128-byte lines
 needs no search. When a request does not fit, the allocator finds another
 run, collects or extends the usable end. Variable-size requests can reuse
-runs skipped by larger requests. Lowering initializes each field before
+runs skipped by larger requests. A live object cannot cross a free line.
+At the end of a free run, the allocator can therefore extend the grant up
+to the first marked granule in the following line. The eight mark bytes
+of one line fit in a word. Lowering initializes each field before
 a read or a collecting call. The shared allocation entries clear the
 payload when stores can follow a call. A chain built solely from a counter,
 constants and the preceding node can reserve several consecutive nodes
@@ -548,6 +551,8 @@ At a call that can collect, each caller describes its live references in
 frame slots and preserved registers. AArch64 uses x19 through x27 and
 mixed x64 uses rbx and r12 through r14. Mixed code reserves x28 or r15
 for the isolate. Both emitters report the return PC after branch relaxation.
+A direct relocation to a runtime body with no calls needs no map since
+that body cannot enter the collector. Indirect calls retain their maps.
 [ProgramAssembly](pub/dartc_driver/lib/src/managed.dart) adds the final
 fragment addresses before [FrameTable](pub/dartc_runtime/lib/src/frames.dart)
 indexes those PCs in slices of 256 instruction units. A plan visits slots
@@ -559,9 +564,11 @@ current arena can mark objects.
 
 A young collection starts from roots and remembered owners. An explicit
 work stack follows strong fields and reference elements until no new mark
-is set. Each visited object occupies all the lines it spans. Marks survive
+is set. Each visited object marks every line it spans. Marks survive
 a young collection. A reference store into a marked owner remembers it
 once, so new children survive even when the owner itself needs no tracing.
+If the barrier would be a function's only call, lowering emits its mark
+test and the conditional push directly, keeping the function a leaf.
 A full collection clears both tables and traces from roots again. Growth
 of the live set and allocation pressure determine when to do this.
 `CompileOptions.collectsAlways` forces collection before each allocation.

@@ -184,24 +184,28 @@ int _heapWords(StringBuffer out) {
     return compileFunction(f, id.name, (d) => d.name).code;
   }
 
-  for (var n = 0; n < 6; n++) {
-    final builder = WordBuilder(id), b = builder.block(n + 1);
-    b.end = Return(b.add(LeadingZerosI64(b.parameters.last)));
-    final f = builder.finish();
-    final amd = x64(f),
-        a64 = arm.compileFunction(f, id.name, (d) => d.name).code;
-    void check(List<int> a, List<int> x, bool ok) => out.writeln(
-      'example : heap_words.counts $a $x $n = $ok := by decide +kernel',
-    );
-    check(a64, amd, true);
-    if (n == 0) {
-      check([...a64]..[0] ^= 32, amd, false);
-      // Wrong value for zero, wrong condition and wrong inversion mask.
-      for (final i in [2, 12, 17]) {
-        check(a64, [...amd]..[i] ^= 1, false);
+  for (final trailing in [false, true]) {
+    for (var n = 0; n < 6; n++) {
+      final builder = WordBuilder(id), b = builder.block(n + 1);
+      b.end = Return(
+        b.add(CountZerosI64(b.parameters.last, trailing: trailing)),
+      );
+      final f = builder.finish();
+      final amd = x64(f),
+          a64 = arm.compileFunction(f, id.name, (d) => d.name).code;
+      void check(List<int> a, List<int> x, bool ok) => out.writeln(
+        'example : heap_words.counts $a $x $n $trailing = $ok := by decide +kernel',
+      );
+      check(a64, amd, true);
+      if (n == 0) {
+        check([...a64]..[0] ^= 32, amd, false);
+        // Wrong value for zero, direction, condition and inversion mask.
+        for (final i in [2, 8, 12, if (!trailing) 17]) {
+          check(a64, [...amd]..[i] ^= 1, false);
+        }
       }
+      total++;
     }
-    total++;
   }
   final random = Random(364);
   for (final width in AccessWidth.values) {

@@ -268,13 +268,13 @@ final class X64Assembler() extends Assembler {
     _int32(value);
   }
 
-  // BSR on zero sets ZF with an undefined destination. Flipping the
-  // low six bits maps bit indices to counts and 127 to 64.
-  void _leadingZeros(int d, int m, int scratch) {
-    constant(scratch, 127);
-    _reg(0x0fbd, d, m);
+  // Both scans set ZF on zero with an undefined destination. After BSR
+  // inverting the low six bits maps bit indices to counts and 127 to 64.
+  void _countZeros(int d, int m, int scratch, {required bool trailing}) {
+    constant(scratch, trailing ? 64 : 127);
+    _reg(trailing ? 0x0fbc : 0x0fbd, d, m);
     moveIf(.equal, d, scratch);
-    binaryImmediate(.xor, d, 63);
+    if (!trailing) binaryImmediate(.xor, d, 63);
   }
 
   void tzcnt(int d, int m) => _reg(0xf30fbc, d, m);

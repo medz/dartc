@@ -397,7 +397,9 @@ String _leanBlocks<O>(FunctionBody<O> body, String Function(O) op) {
 
 /// The arithmetic shared by the service traces below.
 int _calculate(WordOp op, List<int> a) => switch (op) {
-  LeadingZerosI64() => a.single < 0 ? 0 : 64 - a.single.bitLength,
+  CountZerosI64(trailing: true) =>
+    a.single == 0 ? 64 : ((a.single & -a.single) - 1).bitLength,
+  CountZerosI64() => a.single < 0 ? 0 : 64 - a.single.bitLength,
   ZeroExtendI32() => a.single.toUnsigned(32),
   AddI64() => a.first + a.last,
   SubI64() => a.first - a.last,

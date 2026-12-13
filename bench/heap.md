@@ -72,9 +72,16 @@ that need code from the existing compiler.
   The previous list remains reachable until replacement. Expect `20060080000`.
 * [The Linux loop](linux.md#measurements) uses the object fixture at 20,000
   and 2,000,000 iterations. Its SSA entries include `area`, `side`, `larger`,
-  `second` and `link`. The latter performs a reference store.
+  `second` and `link`. The latter performs a reference store. The [two controls](heap_calls.md)
+  keep all five calls and the store. Both sizes use the same kernel.
   The tool rebuilds each mixed input with `SsaExecutableContract` on the host
   and checks the program bytes against the CLI result before timing.
+
+The [native clock](heap_calls.md) records fork through wait4 and resident
+bytes for each member of the rotation. This is the interval used by the
+original Linux mixed loop. The original list comparison included launching
+the timer from Dart, so compare each candidate with the baseline and
+controls from its own run.
 
 The worker probe compares the CLI images for `values` and `heap` with
 the named bodies and reverse call from the API. It runs each under
