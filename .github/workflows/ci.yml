@@ -40,7 +40,7 @@ permissions:
 
 jobs:
   check:
-    if: ${{ !inputs.parallel && !inputs.references }}
+    if: ${{ !inputs.parallel && !inputs.references && !inputs.heap }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -56,7 +56,7 @@ jobs:
 
   # Linux x64 runs the common suite and its own native integration tests.
   test:
-    if: ${{ !inputs.parallel && !inputs.references }}
+    if: ${{ !inputs.parallel && !inputs.references && !inputs.heap }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -78,7 +78,7 @@ jobs:
 
   # Only the tests that exercise the host ABI, loader or system tools.
   native:
-    if: ${{ !inputs.parallel && !inputs.references }}
+    if: ${{ !inputs.parallel && !inputs.references && !inputs.heap }}
     strategy:
       fail-fast: false
       matrix:
@@ -202,7 +202,7 @@ jobs:
   # co19 through pub/ alone and in the default mixed build, and differential
   # fuzzing, each night or on demand.
   conformance:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && !inputs.parallel && !inputs.references
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && !inputs.parallel && !inputs.references && !inputs.heap
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -249,7 +249,7 @@ jobs:
       - run: dart tool/co19_report.dart --check-both co19/co19-*/co19.json >> "$GITHUB_STEP_SUMMARY"
 
   fuzz:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && !inputs.parallel && !inputs.references
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && !inputs.parallel && !inputs.references && !inputs.heap
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
