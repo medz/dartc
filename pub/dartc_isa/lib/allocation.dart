@@ -475,10 +475,8 @@ base class RegisterAllocation(
     for (final edge in end.edges) ...edge.arguments.expand(_read),
   ];
 
-  /// Prefers the registers in which calls, returns and the entry want values,
-  /// and gives the arguments of an edge the preference of its parameters.
-  /// A loop parameter also benefits from the back edge's register. A move
-  /// on entry then replaces a move on every iteration.
+  /// Propagate ABI preferences to incoming arguments. A back edge can
+  /// also give a loop parameter its register, saving a move per iteration.
   void _hint() {
     for (final (parameter, register) in registers.arguments(
       function.parameters,
