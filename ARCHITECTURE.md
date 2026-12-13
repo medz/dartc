@@ -537,7 +537,12 @@ At the end of a free run, the allocator can therefore extend the grant up
 to the first marked granule in the following line. The eight mark bytes
 of one line fit in a word. Lowering initializes each field before
 a read or a collecting call. The shared allocation entries clear the
-payload when stores can follow a call. A chain built solely from a counter,
+payload when stores can follow a call. At a repeatedly used allocation
+with up to two field words, the selector can put the bump and stores
+in the caller. Only the original call can collect. Its return PC inside
+that sequence identifies the frame after branch relaxation.
+
+A chain built solely from a counter,
 constants and the preceding node can reserve several consecutive nodes
 at once. Only the partial head must survive a refill. Collection before
 every allocation limits such a grant to one node. A loop following a

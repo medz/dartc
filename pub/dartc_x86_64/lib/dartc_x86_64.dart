@@ -368,6 +368,22 @@ final class X64Assembler() extends Assembler {
   void breakpoint() => _byte(0xcc);
   void nop() => _byte(0x90);
 
+  /// The tag in rdi survives the comparison. Return the old cursor in rax.
+  int reserve(String symbol, int cursor, int limit, bool two) {
+    final hit = CodeLabel(), at = Memory(15, offset: cursor);
+    load(0, at);
+    lea(1, Memory(0, offset: two ? 24 : 16));
+    compare(1, Memory(15, offset: limit));
+    jumpIf(.belowOrEqual, hit);
+    return callOnMiss(symbol, hit, () {
+      store(1, at);
+      store(7, Memory(0));
+      binary(.xor, 2, 2);
+      store(2, Memory(0, offset: 8));
+      if (two) store(2, Memory(0, offset: 16));
+    });
+  }
+
   @override
   void call(String symbol) {
     _byte(0xe8);

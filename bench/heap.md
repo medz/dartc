@@ -12,7 +12,7 @@ drops `StackMap` and `src/lib/lower.dart` drops `classTableSymbol`.
 | Callers | What they use |
 | --- | --- |
 | `driver/compile.dart`, `emit/code.dart`, `emit/emit.dart` | `BridgeCompiler` and `ProgramAssembly.finish` select reachable bodies and services and lay out the final image for executables and libraries. |
-| `emit/function.dart`, `emit/support.dart` | `ProgramAssembly.frame` receives final return PCs, live stack and register locations and offsets of saves. Throw targets keep their own table. |
+| `emit/function.dart`, `emit/support.dart` | `ProgramAssembly.call` replaces the direct transfer and returns its continuation. The source and exception tables use that PC. `ProgramAssembly.frame` receives the PC, live stack and register locations and offsets of saves. |
 | `translate/program.dart`, `translate/function_table.dart`, `translate/classes.dart`, `hir/class.dart`, `hir/module.dart`, `optimize/calls.dart`, `optimize/optimize.dart` | The bridge supplies `classTags`, `imports`, `BridgeEffects.require` and `stores`. Keep imported entry points and constructed classes reachable. A field that SSA writes has no closed set of stores in the other compiler. |
 | `lower/dispatch.dart`, `lower/function.dart`, `lower/boxes.dart` | `ManagedHeap.format` gives field, header and inline offsets. `HeapEntry.allocation` selects a direct call for fixed or variable storage. Reference stores use `rememberOwner`. |
 | `lower/statics.dart`, `lower/lower.dart`, `lir/module.dart` | `ManagedHeap.forCalls` and `describeClass` supply the root range, suspended frame, class plans and isolate storage used by the linked calls. Static objects use the same format. |
@@ -59,6 +59,11 @@ compilers and checks that the parallel and serial compilers agree.
 Choose two revisions supporting `--only-ssa`. The tool checks the strict
 build separately for each revision, including the refusals for applications
 that need code from the existing compiler.
+
+For the eight paired native comparisons alone, select only `heap` or
+append `--references` to the command above. This keeps all the input sizes,
+rounds and controls. The full run also covers the application suite, SDK
+measurements, parallel ownership and compiler self-builds.
 
 * [Short-lived lists](lists.md) repeats 1,000 nodes 40,000 times, with the
   same two native controls as the original three comparisons. Each new

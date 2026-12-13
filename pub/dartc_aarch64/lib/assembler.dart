@@ -273,6 +273,22 @@ final class Arm64Assembler() extends Assembler {
   @override
   void breakpoint() => _emit(0xd4200020);
 
+  /// The argument and result share x0. Keep the tag intact on a miss.
+  int reserve(String symbol, int cursor, int limit, bool two) {
+    final hit = CodeLabel();
+    load(1, 28, cursor);
+    load(2, 28, limit);
+    addSigned(3, 1, two ? 24 : 16);
+    cmp(3, 2);
+    jumpIf(.ls, hit);
+    return callOnMiss(symbol, hit, () {
+      store(3, 28, cursor);
+      pair(0, 31, 1, 0, load: false, float: false);
+      if (two) store(31, 1, 16);
+      mov(0, 1);
+    });
+  }
+
   @override
   void call(String symbol) {
     _refs.add(Relocation(offset, .call26, symbol));

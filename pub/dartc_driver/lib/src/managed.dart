@@ -41,6 +41,8 @@ enum HeapEntry(
         returnsReference: true,
       ),
   };
+  static final _sizes = {for (final e in _fixed.entries) e.value.symbol: e.key};
+
   static final entries = [
     for (final e in values)
       (
@@ -191,6 +193,37 @@ final class ManagedFrame._(
 /// fragments, after the instruction selectors have relaxed branch widths.
 final class ProgramAssembly(final Target target) {
   final _points = <Safepoint>[];
+
+  /// A loop use weighs eight ordinary uses. Only expand a tag and up to
+  /// two payload words at a repeated use. The miss keeps its own return PC
+  /// for the GC, exception and source tables.
+  static int call<S>(
+    Assembler code,
+    Map<String, int> isolated,
+    int? weight,
+    String symbol,
+    S signature,
+    void Function(String, S) invoke,
+  ) {
+    if (weight != null && weight >= 8) {
+      final bytes = HeapEntry._sizes[symbol];
+      final base = isolated[heapState];
+      if (bytes != null &&
+          bytes <= heapFormat.allocationSize(2) &&
+          base != null) {
+        final cursor = base + youngCursor, limit = base + youngLimit;
+        final two = bytes == heapFormat.allocationSize(2);
+        switch (code) {
+          case Arm64Assembler() when Arm64Assembler.reaches(.i64, limit):
+            return code.reserve(symbol, cursor, limit, two);
+          case x64.X64Assembler():
+            return code.reserve(symbol, cursor, limit, two);
+        }
+      }
+    }
+    invoke(symbol, signature);
+    return code.offset;
+  }
 
   void beforeFrame(int pc) => _points.add(Safepoint(pc, const []));
 

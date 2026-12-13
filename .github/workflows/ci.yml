@@ -17,7 +17,7 @@ on:
         type: boolean
         default: false
       heap:
-        description: With parallel selected, also run native tests and compare shared heap workloads
+        description: Run heap references. Select parallel too for the complete suite
         type: boolean
         default: false
       parallel_base:
@@ -32,7 +32,7 @@ on:
 
 # The nightly run gets its own group, so a push to main does not cancel it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}${{ inputs.heap && !inputs.parallel && '-heap-references' || '' }}
   cancel-in-progress: true
 
 permissions:
@@ -97,7 +97,7 @@ jobs:
 
   # Measure on the target CPU. Leave the timed runs out of the test suite.
   parallel:
-    if: inputs.parallel || inputs.references
+    if: inputs.parallel || inputs.references || inputs.heap
     strategy:
       fail-fast: false
       matrix:
@@ -129,13 +129,13 @@ jobs:
       - if: inputs.parallel && inputs.heap
         run: dart test --tags native -r expanded
       - uses: actions/checkout@v6
-        if: inputs.parallel
+        if: inputs.parallel || inputs.heap
         with:
           ref: ${{ inputs.parallel_base }}
           path: build/parallel-before
           persist-credentials: false
       - name: Prepare the comparison compiler
-        if: inputs.parallel
+        if: inputs.parallel || inputs.heap
         working-directory: build/parallel-before
         run: |
           dart pub get
@@ -164,12 +164,17 @@ jobs:
           NOTES: ${{ inputs.references }}
         run: dart run bench/compare.dart --references "$BASE" "$NOTES" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Verify shared heap ownership and compare native programs
-        if: inputs.parallel && inputs.heap
+        if: inputs.heap
         shell: bash
         env:
           BASE: ${{ inputs.parallel_base }}
+          PARALLEL: ${{ inputs.parallel }}
         run: |
-          dart run tool/heap_bench.dart "$BASE" build/dartc-before build/dartc | tee -a "$GITHUB_STEP_SUMMARY" build/heap.log
+          extra=()
+          if [ "$PARALLEL" != true ]; then
+            extra=(--references)
+          fi
+          dart run tool/heap_bench.dart "$BASE" build/dartc-before build/dartc "${extra[@]}" | tee -a "$GITHUB_STEP_SUMMARY" build/heap.log
       - name: Measure native execution and self-hosting
         if: inputs.parallel
         shell: bash
@@ -185,7 +190,7 @@ jobs:
           fi
           dart run bench/parallel.dart build/dartc "$entry" build/dartc-before "$ROUNDS" "${extra[@]}" | tee -a "$GITHUB_STEP_SUMMARY" build/parallel.log
       - uses: actions/upload-artifact@v7
-        if: always() && inputs.parallel && inputs.heap
+        if: always() && inputs.heap
         with:
           name: heap-${{ matrix.target }}-${{ github.sha }}
           path: |

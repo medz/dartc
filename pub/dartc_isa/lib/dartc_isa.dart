@@ -21,6 +21,19 @@ abstract base class Assembler() {
   void bind(CodeLabel label) => label._offset = offset;
   void jump(CodeLabel label);
   void call(String symbol);
+
+  /// A branch to [hit] skips the call. Only its missed edge can collect.
+  int callOnMiss(String symbol, CodeLabel hit, void Function() commit) {
+    final done = CodeLabel();
+    call(symbol);
+    final pc = offset;
+    jump(done);
+    bind(hit);
+    commit();
+    bind(done);
+    return pc;
+  }
+
   void ret();
   void breakpoint();
   void constant(int register, int value);

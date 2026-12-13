@@ -351,7 +351,7 @@ final class FunctionEmitter(
 
   /// Makes [call], leaving its result where calls leave it, and records what
   /// it keeps alive.
-  void _transfer(LirCall call) {
+  int _transfer(LirCall call) {
     final outgoing = _registers.argumentLocations(call.signature, .outgoing);
     final (arguments, address) = switch (call) {
       Call(:final arguments) => (arguments, null),
@@ -362,20 +362,30 @@ final class FunctionEmitter(
         _between(_place(argument), outgoing[i], argument.type!),
       if (address != null) _between(_place(address), _callee, .ptr),
     ]);
+    final int pc;
     switch (call) {
       case Call(:final symbol):
-        _machine.call(symbol, call.signature);
+        pc = ProgramAssembly.call(
+          _machine.assembler,
+          _machine.isolated,
+          _liveness.intervals[call]?.weight,
+          symbol,
+          call.signature,
+          _machine.call,
+        );
       case CallIndirect():
         _machine.callRegister(_registers.callee);
+        pc = _machine.offset;
     }
-    _frame.safepoint(_machine.offset, [
+    _frame.safepoint(pc, [
       for (final place in _managedAfter(call))
         if (place case OnStack(:final index))
           .inSlot(index)
         else if (place case InRegister(:final number))
           .inRegister(number),
     ]);
-    if (call.place case final place?) places.add((_machine.offset, place));
+    if (call.place case final place?) places.add((pc, place));
+    return pc;
   }
 
   /// The references alive across [call] that the collector follows.
@@ -428,8 +438,7 @@ final class FunctionEmitter(
   /// Makes a call and continues on one of its edges.
   void _invoke(Invoke invoke) {
     final Invoke(:call, :onReturn, :onThrow) = invoke;
-    _transfer(call);
-    final returnOffset = _machine.offset;
+    final returnOffset = _transfer(call);
     _follow(
       onReturn,
       supplied: [

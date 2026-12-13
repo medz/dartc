@@ -10,6 +10,7 @@ import 'package:analyzer/dart/element/element.dart'
         LibraryElement,
         TopLevelFunctionElement;
 import 'package:dartc/compiler_api.dart' show Target;
+import 'package:dartc_aarch64/assembler.dart' show Arm64Assembler;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_ffi/dartc_ffi.dart'
     show CExport, NativeSignature, NativeFloating, NativeInteger, NativeType;
@@ -27,6 +28,7 @@ import 'package:dartc_isa/allocation.dart'
         ownerCallBound,
         rootLocations,
         wordServiceFrameBound;
+import 'package:dartc_isa/dartc_isa.dart' show Assembler;
 import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';

@@ -14,10 +14,20 @@ import '../bench/parallel.dart' show buildProbe, observeBatch;
 import '../bench/run.dart' show BenchmarkProgram, benchmarkPrograms;
 
 const _strict = ['--only-ssa', '--report-backend'];
+const _nativeRounds = {
+  'many': 2000000,
+  'crossing': 20000,
+  'short': 40000,
+  'mixed': 40000,
+  'kept': 300,
+};
 final _host = hostTarget!.label.replaceAll('_', '-');
 
 Future<void> main(List<String> args) async {
-  final [base, previous, compiler] = args;
+  final references = args.lastOrNull == '--references';
+  final [base, previous, compiler] = references
+      ? args.sublist(0, args.length - 1)
+      : args;
   requireCommittedSources(Directory.current.path);
   final scratch = Directory('.dart_tool').absolute.createTempSync('heap-');
   try {
@@ -35,10 +45,19 @@ Future<void> main(List<String> args) async {
     final clock = referenceSources('bench/heap_calls.md', scratch)('clock.c');
     _run('clang', ['-O2', '-g0', clock, '-o', timer]);
     print('Native clock from fork to wait4, including startup and exit.');
-    final suite = _Comparison(base, previous, compiler, scratch, timer);
-    await suite.boundary();
+    final suite = _Comparison(
+      base,
+      previous,
+      compiler,
+      scratch,
+      timer,
+      references,
+    );
+    if (!references) await suite.boundary();
     for (final program in _programs(scratch)) {
-      await suite.compare(program);
+      if (!references || _nativeRounds.containsKey(program.name)) {
+        await suite.compare(program);
+      }
     }
   } finally {
     scratch.deleteSync(recursive: true);
@@ -131,6 +150,7 @@ final class _Comparison(
   final String compiler,
   final Directory scratch,
   final String timer,
+  final bool references,
 ) {
   final _objectTimes = <String, Map<String, double>>{};
 
@@ -211,16 +231,14 @@ final class _Comparison(
     }
     final strict = _checkStrict(compiler, p, name, report, expected);
     await _contract(name, source, after, backend: report);
-    final rounds = switch (name) {
-      'many' => 2000000,
-      'crossing' => 20000,
-      'short' || 'mixed' => 40000,
-      'kept' => 300,
-      'lists' => 2000,
-      'record_sum' || 'sum' => 4000000,
-      'sieve' => 8,
-      _ => 1,
-    };
+    final rounds =
+        _nativeRounds[name] ??
+        switch (name) {
+          'lists' => 2000,
+          'record_sum' || 'sum' => 4000000,
+          'sieve' => 8,
+          _ => 1,
+        };
     print('\n| Program | File | Text | Time | Spread | Peak RSS | Gain |');
     print('| --- | ---: | ---: | ---: | ---: | ---: | --- |');
     compareExecutables(
@@ -244,7 +262,7 @@ final class _Comparison(
         );
       }
     }
-    _sdk(name, entry, rounds, expected, args);
+    if (!references) _sdk(name, entry, rounds, expected, args);
     if (name == 'short' || name == 'kept' || name == 'mixed') {
       await _work(name, entry, strict ?? after, expected.value);
     }
@@ -279,7 +297,7 @@ final class _Comparison(
     String binary,
     String answer,
   ) async {
-    final rounds = name == 'kept' ? 300 : 40000;
+    final rounds = _nativeRounds[name]!;
     final mixed = name == 'mixed';
     final baseTimes = _native(name, binary, answer, rounds);
     const factor = 16;
@@ -325,7 +343,7 @@ final class _Comparison(
       count,
       rounds: (rounds, count),
     );
-    _sdk(name, batch, count, oracle, []);
+    if (!references) _sdk(name, batch, count, oracle, []);
     _hot(name, baseTimes, times, count - rounds);
   }
 

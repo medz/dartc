@@ -4,6 +4,7 @@ part of 'formal.dart';
 /// The checker also sees the exact sizes and offsets consumed by lowering.
 Future<void> _checkHeap(String lean, String bin) async {
   final lines = [
+    'import dartc.isa.allocation',
     'import dartc.runtime.layout',
     'import dartc.runtime.lifetime',
     'import dartc.runtime.collection',
@@ -14,6 +15,8 @@ Future<void> _checkHeap(String lean, String bin) async {
   ];
   final checked = _checkLayouts(lines);
   _rewrote(checked, 'HeapLayout.encode');
+  final sites = _allocationSites(lines);
+  _rewrote(sites, 'ProgramAssembly.call and frameLookup');
   final services = _checkHeapFrames(lines);
   _rewrote(services, 'wordServiceFrameBound');
   final batches = _chains(lines);
@@ -30,7 +33,7 @@ Future<void> _checkHeap(String lean, String bin) async {
     ..writeAsStringSync(lines.join('\n'));
   await _run(['$bin/lake', 'env', '$bin/lean', file.path], lean);
   stdout.writeln(
-    'Lean checks $checked layouts, $services native frames, $batches chains, '
+    'Lean checks $checked layouts, $sites calls, $services native frames, $batches chains, '
     '$walks guarded walks, $spans refills and '
     '$traces stack and collection traces, $lifetimes lifetime checks.',
   );

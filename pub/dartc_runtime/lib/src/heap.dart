@@ -230,8 +230,8 @@ LirFunction _reserveInstance(Declaration id, Declaration miss, {int? fixed}) {
       : entry.number(fixed);
   final heap = entry.add(DataAddress(heapState));
   final cursor = entry.add(LoadWord(heap, .word, _cursor));
-  final limit = entry.add(LoadWord(heap, .word, _limit));
   final after = entry.add(AddI64(cursor, bytes));
+  final limit = entry.add(LoadWord(heap, .word, _limit));
   entry.end = Branch(
     entry.add(SignedLessI64(limit, after)),
     slow.edge(),

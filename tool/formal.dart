@@ -8,10 +8,13 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:dartc/compiler_api.dart' show Target;
 import 'package:dartc_aarch64/arithmetic.dart';
 import 'package:dartc_aarch64/assembler.dart';
 import 'package:dartc_aarch64/control.dart';
 import 'package:dartc_aarch64/dartc_aarch64.dart' as arm;
+import 'package:dartc_driver/dartc_driver.dart'
+    show HeapEntry, ManagedHeap, ProgramAssembly;
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
@@ -30,6 +33,7 @@ import 'package:dartc_x86_64/dartc_x86_64.dart';
 
 import 'setup.dart' as setup;
 
+part 'formal_allocation.dart';
 part 'formal_chains.dart';
 part 'formal_collection.dart';
 part 'formal_control.dart';
