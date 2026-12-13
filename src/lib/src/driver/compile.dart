@@ -163,7 +163,7 @@ ExecutableBuild Function() _prepareExecutable(
     bridge: plan?.bridge ?? noBridge,
     assets: assets,
   );
-  final compiler = plan?.bridgeCompiler;
+  final compiler = plan?.bridgeCompiler(executable: true);
   return () {
     final code = _emit(module, options);
     final bridge = compiler?.compile(code.externals, contract: contract);
@@ -306,7 +306,7 @@ _LibraryBuild Function() _prepareObject(
     checksAssertions: options.checksAssertions,
     bridge: plan.bridge,
   );
-  final compiler = plan.bridgeCompiler;
+  final compiler = plan.bridgeCompiler();
   return () {
     final code = _emit(module, options);
     final (:fragments, :imports) = compiler.compile(

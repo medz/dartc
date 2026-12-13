@@ -29,6 +29,7 @@ final class BridgeCompiler._(
   final Map<Declaration, MirFunction> _bodies,
   final Iterable<Declaration> _entries,
   final Map<Declaration, String> _symbols,
+  final bool _executable,
 ) {
   CompiledCode compile(Iterable<String> names, {SsaCodeContract? contract}) {
     final imports = names.toSet();
@@ -36,6 +37,8 @@ final class BridgeCompiler._(
     final result = _code._compile(
       roots,
       _reachable(_bodies, roots),
+      persistent: _executable,
+      contract: contract,
       checkBridgeStack: true,
       transfers: imports.contains(_serviceSymbol(moveMemory)),
     );

@@ -130,10 +130,15 @@ final class NativeObject._(
     Map<String, int> zeroFill = const {},
   }) {
     if (functions.isEmpty && imports.isEmpty && zeroFill.isEmpty) return this;
+    final section = functions.isEmpty
+        ? text
+        : TextSection.assemble(functions, prefix: text);
     return _withText(
-      functions.isEmpty ? text : TextSection.assemble(functions, prefix: text),
+      section,
       imports: imports.isEmpty ? externals : {...externals, ...imports},
-      storage: zeroFill.isEmpty ? data : data._extend(zeroFill),
+      storage: zeroFill.isEmpty
+          ? null
+          : data._extend(zeroFill, section._pages.alignments),
     );
   }
 

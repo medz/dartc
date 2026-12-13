@@ -1,8 +1,8 @@
 import dartc.runtime.ranges
 import dartc.optimize.scalars
 
-/- Translation validation for counted sums. The index is the only input of
-   the term. Interpret each pure term as an arbitrary function of that index. -/
+/- Translation validation for counted sums. For fixed captures interpret
+   each pure term as an arbitrary function of the index. -/
 namespace reductions
 open mir
 
@@ -100,8 +100,8 @@ theorem sound (ok : accepts g term fs before after = true)
 
 -- A second input can carry a user-supplied initial value, in either
 -- argument position. Only the index contributes to a slice.
-def seededProgram (g : Guard) (swap captured split : Bool) : Fn :=
-  let extra := if captured then [9] else []
+def seededProgram (g : Guard) (swap : Bool) (captures : Nat) (split : Bool) : Fn :=
+  let extra := [9, 10].take captures
   let args := fun a b : Nat => if swap then [b] ++ extra ++ [a] else [a,b] ++ extra
   let stop := End.branch 3 1 [] 2 []
   let stay := End.branch 3 2 [] 1 []
@@ -111,22 +111,26 @@ def seededProgram (g : Guard) (swap captured split : Bool) : Fn :=
     | .gt => (.other 0 [2,0], stay)
   let limit : Nat × Op := (2,.lit (if g = .lt then 1 else 0))
   let head : Block := ⟨0,args 0 1,[limit,(3,test.1)],test.2⟩
+  let value := if captures == 2 then 11 else 6
   let step : List (Nat × Op) :=
-    [(4,.lit 1),(5,.other 8 [0,4]),(6,.other 12 [0, if captured then 9 else 0]), (7, if swap then .add 6 1 else .add 1 6)]
+    [(4,.lit 1),(5,.other 8 [0,4]),(6,.other 12 [0, if captures == 0 then 0 else 9])] ++
+    (if captures == 2 then [(11,.add 6 10)] else []) ++
+    [(7, if swap then .add value 1 else .add 1 value)]
   let exit : Block := ⟨1,[],[],.ret 1⟩
-  if split then sliced g (9 + extra.length) 3 1 5 7 (limit :: step) extra
+  if split then sliced g (max (value + 1) (9 + extra.length)) 3 1 5 7 (limit :: step) extra
   else
     [head,exit,⟨2,[],step ++ [(8,.call (args 5 7))],.ret 8⟩]
 
-def seeded (g : Guard) (swap captured : Bool) (fs : List scalars.Fact) (before after : Fn) : Bool :=
+def seeded (g : Guard) (swap : Bool) (captures : Nat) (fs : List scalars.Fact) (before after : Fn) : Bool :=
   scalars.accepts fs && (fs.any fun f => f.body == before) &&
-  decide (before = seededProgram g swap captured false ∧ after = seededProgram g swap captured true ∧
+  decide (before = seededProgram g swap captures false ∧ after = seededProgram g swap captures true ∧
+    captures ≤ 2 ∧
     (defined before).Nodup ∧ (defined after).Nodup) && arities before && arities after
 
-theorem seeded_sound (ok : seeded g swap captured fs before after = true)
+theorem seeded_sound (ok : seeded g swap captures fs before after = true)
     (f : Nat → Word) (seed : Word) (h : ranges.covers n rs = true) :
     WellFounded (scalars.Step (scalars.graph fs)) ∧
-    before = seededProgram g swap captured false ∧ after = seededProgram g swap captured true ∧
+    before = seededProgram g swap captures false ∧ after = seededProgram g swap captures true ∧
     seed + (rs.map fun r => fold g f (some r.lo) r.hi 0).sum = fold g f none n seed := by
   simp only [seeded, Bool.and_eq_true, decide_eq_true_eq] at ok
   have closure := scalars.certified ok.1.1.1.1

@@ -146,14 +146,15 @@ LirFunction _growPool(
   int? launchNanos,
 ) {
   final f = WordBuilder(_grow), start = f.block(2);
-  final check = f.block(), allocate = f.block(), spawn = f.block();
+  final check = f.block(1), allocate = f.block(), spawn = f.block();
   final add = f.block(), release = f.block(), done = f.block();
   final [pool, target] = start.parameters;
   final zero = start.number(0);
-  start.end = Jump(check.edge());
+  start.end = Jump(check.edge([target]));
+  final limit = check.parameters.single;
   final live = check.read(pool, _live);
   check.end = Branch(
-    check.add(SignedLessI64(live, target)),
+    check.add(SignedLessI64(live, limit)),
     allocate.edge(),
     done.edge(),
   );
@@ -179,18 +180,11 @@ LirFunction _growPool(
     final slow = add.add(
       SignedLessI64(add.offset(before, launchNanos!), _now(add, linux)),
     );
-    final stop = resident < 2
-        ? slow
-        : add.add(
-            SelectI64(
-              add.add(SignedLessI64(count, add.number(resident))),
-              zero,
-              slow,
-            ),
-          );
-    add.end = Branch(stop, done.edge(), check.edge());
+    // A slow start lowers the limit for the rest of this expansion.
+    final floor = resident == 0 ? zero : _min(add, limit, add.number(resident));
+    add.end = Jump(check.edge([add.add(SelectI64(slow, floor, limit))]));
   } else {
-    add.end = Jump(check.edge());
+    add.end = Jump(check.edge([limit]));
   }
   done.end = Return(done.read(pool, _live));
   return f.finish();

@@ -40,9 +40,9 @@ void main() {
     Object? load,
     bool lag = false,
   }) async {
-    final result = await Process.run(
+    final result = await runTestProgram(
       program,
-      args,
+      arguments: args,
       environment: {
         Platform.isMacOS ? 'DYLD_INSERT_LIBRARIES' : 'LD_PRELOAD': probe,
         'TEST_CPUS': '$cpus',
@@ -52,16 +52,17 @@ void main() {
         if (partial) 'FAIL_CREATE': '3',
       },
     );
+    if (result == null) return;
     expect(
       (result.exitCode, result.stdout),
       (0, output),
-      reason: '${result.stderr}',
+      reason: result.stderr,
     );
     if (serial || fail) {
       expect(result.stderr, fail ? 'create failed\n' : '');
     } else {
       // Distinct OS threads each did work. Timing the overlap belongs in bench.
-      final lines = LineSplitter.split(result.stderr as String).toList();
+      final lines = LineSplitter.split(result.stderr).toList();
       if (partial) expect(lines.remove('create failed'), isTrue);
       expect(lines, hasLength(joins ?? 1));
       expect(
@@ -145,6 +146,7 @@ void main() {
       expect(status, 0, reason: '$errors');
       await observe(path, output, cpus: 1, load: 9, joins: busy);
       await observe(path, output, cpus: 8, joins: idle);
+      await observe(path, output, cpus: 8, lag: true, joins: 2);
     }
   });
 
@@ -162,7 +164,15 @@ void main() {
     const source = 'test/parallel/private.dart';
     const output = '1783104163300195777\n';
     await observe(await build(source), output, serial: true);
-    final program = await build(source, options: parallel);
+    final program = await build(
+      source,
+      options: parallel,
+      contract: SsaExecutableContract(
+        requiredBodies: {
+          (library: File(source).absolute.uri.toString(), name: 'seeded'),
+        },
+      ),
+    );
     await observe(program, output);
     // One reduction can call a second, closed scalar function per term.
     await observe(
@@ -178,6 +188,11 @@ void main() {
       args: ['seed', 'bias'],
       cpus: 8,
       joins: 3,
+    );
+    await observe(
+      program,
+      '-4447067815576295392\n',
+      args: ['fixed', 'and', 'variable'],
     );
   });
 

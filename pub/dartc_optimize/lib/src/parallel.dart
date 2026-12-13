@@ -142,7 +142,11 @@ final class _Groups(
           final count = bounds.counter == null
               ? null
               : op.arguments[bounds.counter!];
-          final known = count == null ? bounds.iterations : _literals[count];
+          // An unconditional inner call can already pay for the whole job.
+          final known =
+              count == null || bounds.iterations >= calls.minimumIterations
+              ? bounds.iterations
+              : _literals[count];
           if (known == null || known >= calls.minimumIterations) {
             final range = calls.reductions[op.target];
             (pending ??= _Group(definitions.length)).add(

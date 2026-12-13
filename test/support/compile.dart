@@ -24,6 +24,7 @@ export 'package:dartc_compiler/driver.dart'
     show
         ExecutableBackend,
         Ownership,
+        SsaExecutableContract,
         SsaObjectContract,
         buildLibrary,
         packagedSdk,
@@ -38,12 +39,17 @@ final _sdk = packagedSdk(target);
 ///
 /// Throws [CompileFailure] if the program has an error or `pub/` does not
 /// support it yet.
-Future<String> build(String path, {CompileOptions? options}) async {
+Future<String> build(
+  String path, {
+  CompileOptions? options,
+  SsaExecutableContract? contract,
+}) async {
   final built = await buildExecutable(
     path,
     await _sdk,
     options ?? CompileOptions(target: target),
     requireSsa: true,
+    contract: contract,
   );
   return _written(built.bytes);
 }
@@ -145,7 +151,23 @@ Future<void> buildAndRun(
 /// Runs [executable], which passes by exiting normally with [output], when
 /// given.
 Future<void> expectRuns(String executable, {String? output}) async {
-  final process = await Process.start(executable, const []);
+  final result = await runTestProgram(executable);
+  if (result == null) return;
+  expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
+  if (output != null) expect(result.stdout, output);
+}
+
+/// Collect both streams and stop the child if the test times out.
+Future<({int exitCode, String stdout, String stderr})?> runTestProgram(
+  String executable, {
+  List<String> arguments = const [],
+  Map<String, String>? environment,
+}) async {
+  final process = await Process.start(
+    executable,
+    arguments,
+    environment: environment,
+  );
   // A test timeout must not leave a running program for the next entry.
   var stopped = false;
   addTearDown(() async {
@@ -160,9 +182,7 @@ Future<void> expectRuns(String executable, {String? output}) async {
     process.stdout.transform(systemEncoding.decoder).join(),
     process.stderr.transform(systemEncoding.decoder).join(),
   ).wait;
-  if (stopped) return;
-  expect(code, 0, reason: '$out$err');
-  if (output != null) expect(out, output);
+  return stopped ? null : (exitCode: code, stdout: out, stderr: err);
 }
 
 /// What [build] gives, or null after skipping the test with the reason

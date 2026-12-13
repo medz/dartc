@@ -84,9 +84,25 @@ def emitted (js : List Job) (slot grain : Nat) : Defs :=
 
 def block (params : List Nat) (ds : Defs) (out : Nat) : Fn := [⟨0, params, ds, .ret out⟩]
 
+-- The only repeat edge must test and decrement the parameter supplied
+-- by this argument. An accumulator loop enters its header through a jump.
+def counter (fs : List scalars.Fact) (f : scalars.Fact) (entry : Block) (k : Nat) : Bool :=
+  f.loop.any fun l =>
+    let source := if entry.id == l.header then entry.params[l.index]?
+                  else match entry.term with
+                    | .jump to args => if to == l.header then args[l.index]? else none
+                    | _ => none
+    source.isSome && source == entry.params[k]? &&
+    (find f.body l.step).any fun step =>
+      (scalars.edges fs f step).any fun arc => match arc with
+        | .again .. => true
+        | _ => false
+
 def eligible (fs : List scalars.Fact) (stack : Nat) (js : List Job) : Bool :=
   scalars.accepts fs && js.all fun j => fs.any fun f =>
-    f.name == j.target && f.bound ≤ stack && f.body.head?.any (·.params.length == j.args.length)
+    f.name == j.target && f.bound ≤ stack && f.body.head?.any fun entry =>
+      entry.params.length == j.args.length && j.rangeIndex.all fun k =>
+        counter fs f entry k && j.count.all (fun n => j.args[k]? == some n)
 
 theorem eligible_terminates (ok : eligible fs stack js = true) :
     scalars.Arc.unsafeOp ∉ scalars.graph fs ∧
@@ -99,11 +115,12 @@ def independent (ds : Defs) : Bool :=
 
 /-- The first split hoists the argument producers. The second defers
     users of a result until all the independent calls have returned. -/
-def accepts (js : List Job) (params : List Nat) (pre original early rest late post : Defs)
+def accepts (fs : List scalars.Fact) (stack : Nat) (js : List Job) (params : List Nat)
+    (pre original early rest late post : Defs)
     (out slot grain : Nat) (before after : Fn) : Bool :=
   let calls := js.map Job.call
   split original early rest && split rest calls late && independent calls &&
-  bounded slot before && !js.isEmpty &&
+  bounded slot before && !js.isEmpty && eligible fs stack js &&
   (js.all fun j => (j.rangeIndex.all fun k => k < j.args.length) &&
     (j.seedIndex.all fun k => k < j.args.length && j.rangeIndex.any (· != k)) &&
     j.count.all (fun n => j.args.contains n)) &&
@@ -215,15 +232,16 @@ theorem simultaneous (eval : Eval) (snapshot ρ : Env)
     exact agree _ (List.mem_cons_of_mem _ he) x hx
 
 theorem accepted_group
-    (ok : accepts js params pre original early rest late post out slot grain before after = true)
+    (ok : accepts fs stack js params pre original early rest late post out slot grain before after = true)
     (eval : Eval) (ρ : Env) :
+    WellFounded (scalars.Step (scalars.graph fs)) ∧
     before = block params (pre ++ original ++ post) out ∧
     after = block params (pre ++ early ++ emitted js slot grain ++ late ++ post) out ∧
     run eval original ρ = run eval late
       (joined eval (run eval early ρ) (js.map Job.call) (run eval early ρ)) := by
   simp only [accepts, Bool.and_eq_true, decide_eq_true_eq] at ok
-  obtain ⟨⟨⟨⟨⟨⟨h, g⟩, ind⟩, _⟩, _⟩, _⟩, _, _, _, old, new⟩ := ok
-  refine ⟨old, new, ?_⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨h, g⟩, ind⟩, _⟩, _⟩, group⟩, _⟩, _, _, _, old, new⟩ := ok
+  refine ⟨(eligible_terminates group).2, old, new, ?_⟩
   rw [split_sound eval _ h, split_sound eval _ g]
   exact congrArg (run eval late) (simultaneous eval _ _ ind (fun _ _ _ _ => rfl))
 

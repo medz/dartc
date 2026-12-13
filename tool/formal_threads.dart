@@ -30,7 +30,9 @@ final class _ThreadTrace({
   final _memory = <int, int>{
     for (var i = 0; i < threadPoolBytes; i += 8) _pool + i: 0,
   };
-  final _nodes = <int>{};
+  final _nodes = <int, int>{};
+  final _sync = <(int, bool)>{};
+  int _failedJoin = 0, _published = 0;
   final _ranges = <(int, int)>[], _copies = <List<int>>[];
   final _claims = <int>[], _joins = <int>[];
   int _next = 10000, _lock = 0, _created = 0, _called = 0;
@@ -169,6 +171,10 @@ final class _ThreadTrace({
           if (_code[target] case final code?) {
             if (op is CallAddress) {
               if (_lock != 0) throw StateError('Computing under the lock.');
+              // The owner reserves the first claim before any worker can run.
+              if (persistent && _claims.isEmpty) {
+                _published = _memory[_pool + 232]!;
+              }
               _claims.add(actor.handle);
             }
             yield* _run(actor, code, a);
@@ -284,11 +290,18 @@ final class _ThreadTrace({
         }
         final child = _Actor(++_created);
         child.steps = _run(child, _code[_addresses[a[2]]]!, [a.last]).iterator;
+        if (_nodes[a.last] != 0) throw StateError('Invalid worker node.');
+        _nodes[a.last] = child.handle;
         _actors[child.handle] = child;
         _memory[a.first] = child.handle;
       case 'pthread_join':
         if (_lock != 0) throw StateError('Join under lock.');
         final child = _actors[a.first]!;
+        if (failure == 'join' || failure == 'joinLast' && child.handle == 1) {
+          _failedJoin = child.handle;
+          actor.result += 22;
+          return;
+        }
         if (!child.exited) {
           actor.waiting = -child.handle;
           yield null;
@@ -297,10 +310,18 @@ final class _ThreadTrace({
           throw StateError('Unfinished worker.');
         }
         _joins.add(child.handle);
-        if (failure == 'join') actor.result += 22;
       case 'pthread_mutex_init' || 'pthread_cond_init':
-        if (failure == name) actor.result += 12;
+        if (failure == name || failure == 'done' && _sync.length == 2) {
+          actor.result += 12;
+        } else if (!_sync.add((a.first, name == 'pthread_mutex_init'))) {
+          throw StateError('Duplicate synchronization object.');
+        }
       case 'pthread_mutex_destroy' || 'pthread_cond_destroy':
+        if (!_sync.remove((a.single, name == 'pthread_mutex_destroy'))) {
+          throw StateError(
+            'Destroyed an uninitialized synchronization object.',
+          );
+        }
         if (_lock != 0 || _joins.length != _created) {
           throw StateError('Destroyed a live synchronization object.');
         }
@@ -315,10 +336,13 @@ final class _ThreadTrace({
       case 'malloc':
         if (failure == 'allocate') return 0;
         final node = _space(a.single);
-        _nodes.add(node);
+        _nodes[node] = 0;
         return node;
       case 'free':
-        if (!_nodes.remove(a.single)) throw StateError('Invalid worker.');
+        final handle = _nodes.remove(a.single);
+        if (handle != 0 && !_joins.contains(handle)) {
+          throw StateError('Freed a worker without joining it.');
+        }
       case 'sysconf':
         if (maximum == resident) {
           throw StateError('Fixed team sampled pressure.');
@@ -350,6 +374,9 @@ final class _ThreadTrace({
 
   void _finish() {
     if (_close != 0) _execute(_addresses[_close]!, [_pool]);
+    if (_sync.length != (persistent && _memory[_pool + 160] == 1 ? 3 : 0)) {
+      throw StateError('Wrong synchronization lifetime.');
+    }
     if (_nodes.isNotEmpty || _joins.length != _created) {
       throw StateError('Not every worker was released.');
     }
@@ -380,21 +407,21 @@ final class _ThreadTrace({
         throw StateError('The owner read an incomplete result.');
       }
       _finish();
-      if (failure == 'join') throw StateError('Returned after a failed join.');
+      if (failure.startsWith('join')) {
+        throw StateError('Returned after a failed join.');
+      }
     } on _JoinFailure {
-      if (failure != 'join' || _nodes.isEmpty) rethrow;
+      if (_failedJoin == 0 || !_nodes.containsValue(_failedJoin)) rethrow;
     }
     if (failure.isEmpty) {
       final available = pressure < cpus ? cpus : cpus * cpus ~/ (pressure + 1);
       final select =
           'allocation $demand $resident ${maximum ?? demand} $available';
-      out.writeln('example : $select $_created = true := by decide +kernel');
-      out.writeln(
-        'example : $select ${_created + 1} = false := by decide +kernel',
-      );
+      _example(out, '$select $_created');
+      _example(out, '$select ${_created + 1}', false);
     } else {
       final expected = switch (failure) {
-        'join' => min(demand, cpus),
+        'join' || 'joinLast' => min(demand, cpus),
         'partial' => 1,
         'slow' => max(1, resident),
         _ => 0,
@@ -404,16 +431,19 @@ final class _ThreadTrace({
       }
     }
     final rs = _slices(_ranges);
-    out.writeln('example : covers $n $rs = true := by decide +kernel');
-    out.writeln('example : covers ${n + 1} $rs = false := by decide +kernel');
+    _example(out, 'covers $n $rs');
+    _example(out, 'covers ${n + 1} $rs', false);
     if (_created <= 2 && _claims.length <= 7) {
       String seq(List<int> xs) => '<<${xs.join(', ')}>>';
       traces.add(
         '[workers |-> $_created, claims |-> ${seq(_claims)}, '
-        'joins |-> ${seq(_joins)}, aborted |-> ${failure == 'join' ? 'TRUE' : 'FALSE'}]',
+        'joins |-> ${seq(_joins)}, failed |-> $_failedJoin]',
       );
     }
   }
+
+  void _example(StringBuffer out, String check, [bool expected = true]) =>
+      out.writeln('example : $check = $expected := by decide +kernel');
 
   String _slices(Iterable<(int, int)> rs) =>
       '[${rs.map((p) => '⟨${p.$1},${p.$2}⟩').join(', ')}]';
@@ -438,12 +468,15 @@ final class _ThreadTrace({
       final capacity = cpus * cpus ~/ max(cpus, load + 1);
       final policy =
           'reuse ${grains - 1} 0 $cpus $capacity $live ${_nodes.length}';
-      out.writeln('example : $policy $active = true := by decide +kernel');
-      out.writeln('example : $policy $grains = false := by decide +kernel');
+      _example(out, '$policy $_published $active');
+      _example(out, '$policy $_published $grains', false);
+      if (_nodes.length >= grains) {
+        _example(out, '$policy ${_nodes.length} $active', false);
+      }
       final slices = _slices(
         _copies.map((a) => (a[1] - 3000, a[1] - 3000 + a[2])),
       );
-      out.writeln('example : covers $n $slices = true := by decide +kernel');
+      _example(out, 'covers $n $slices');
     }
     _finish();
   }
@@ -461,12 +494,8 @@ final class _ThreadTrace({
     }
     final parts = _slices(_copies.map((a) => (a[1] - src, a[1] - src + a[2])));
     final copies = '[${_copies.map((a) => '⟨${a.join(', ')}⟩').join(', ')}]';
-    out.writeln(
-      'example : transfer $to $src $n $parts $copies = true := by decide +kernel',
-    );
-    out.writeln(
-      'example : transfer ${to + 1} $src $n $parts $copies = false := by decide +kernel',
-    );
+    _example(out, 'transfer $to $src $n $parts $copies');
+    _example(out, 'transfer ${to + 1} $src $n $parts $copies', false);
   }
 }
 
@@ -505,10 +534,12 @@ Future<void> _checkThreads(String lean, String bin) async {
       for (final failure in [
         'pthread_mutex_init',
         'pthread_cond_init',
+        'done',
         'allocate',
         'create',
         'partial',
         'join',
+        'joinLast',
         'slow',
         if (linux) 'affinity',
         if (persistent) 'register',
@@ -518,7 +549,7 @@ Future<void> _checkThreads(String lean, String bin) async {
           persistent: persistent,
           failure: failure,
           resident: failure == 'slow' ? 2 : 0,
-        ).batch(out, traces, 19, 2);
+        ).batch(out, traces, failure == 'slow' ? 35 : 19, 2);
       }
       for (final (n, delta) in [
         (7, 9),

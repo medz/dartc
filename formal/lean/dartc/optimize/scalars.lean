@@ -22,7 +22,7 @@ structure Point where
 
 inductive Arc where
   | unsafeOp
-  | access (body : Fn) (base : Nat)
+  | access (body : Fn) (base slot size : Nat)
   | call (src dst : Point) (frame : Nat)
   | flow (src dst : Point)
   | again (src dst : Point) (g : Guard)
@@ -30,7 +30,8 @@ inductive Arc where
 
 def valid : Arc → Bool
   | .unsafeOp => false
-  | .access body base => body.any fun b => b.defs.any fun d => d.1 == base && d.2.isFrame
+  | .access body base slot size =>
+    slot < size && body.any fun b => b.defs.any fun d => d.1 == base && d.2.isFrame
   | .call a b frame => decide (0 < frame ∧ frame + b.stack ≤ a.stack)
   | .flow a b => decide (a.stack = b.stack ∧ b.remaining < a.remaining)
   | .again a b _ => decide (a.stack = b.stack)
@@ -99,6 +100,7 @@ structure Fact where
   bound : Nat
   body : Fn
   loop : Option Loop
+  widths : List (Nat × Nat)
 
 def point (f : Fact) (b : Nat) : Point :=
   ⟨f.bound, f.body.length - f.body.findIdx (·.id == b)⟩
@@ -152,8 +154,9 @@ def edges (fs : List Fact) (f : Fact) (b : Block) : List Arc := Id.run do
   for (id, op) in b.defs do
     match op with
     | .lit _ | .add .. | .frame _ => pure ()
-    | .read base _ | .write base .. =>
-      out := .access f.body base :: out
+    | .read base slot | .write base slot _ =>
+      let some (_, size) := f.widths.find? (·.1 == base) | return [.unsafeOp]
+      out := .access f.body base slot size :: out
     | .other tag args =>
       if tag % 4 = 1 then
         let some t := fs.find? (·.name == tag / 4) | return [.unsafeOp]
@@ -164,7 +167,7 @@ def edges (fs : List Fact) (f : Fact) (b : Block) : List Arc := Id.run do
     | .call args =>
       let some entry := f.body.head? | return [.unsafeOp]
       if b.defs.getLast? != some (id, op) || b.term != .ret id ||
-          args.length != entry.params.length then return [.unsafeOp]
+          args.length != entry.params.length || !frameless f.body then return [.unsafeOp]
       let some arc := repeatArc f b entry.id args | return [.unsafeOp]
       out := arc :: out
     | _ => return [.unsafeOp]
@@ -188,15 +191,15 @@ def accepts (fs : List Fact) : Bool :=
 
 -- The verifier establishes unique definitions and domination. Every base
 -- must be local to this activation, never a parameter or a loaded word.
-theorem owned (h : accepts fs = true) (e : Arc.access body base ∈ graph fs) :
-    ∃ b ∈ body, ∃ args, (base, Op.frame args) ∈ b.defs := by
+theorem owned (h : accepts fs = true) (e : Arc.access body base slot size ∈ graph fs) :
+    slot < size ∧ ∃ b ∈ body, ∃ args, (base, Op.frame args) ∈ b.defs := by
   have ok := List.all_eq_true.mp ((Bool.and_eq_true _ _).mp h).2 _ e
-  simp only [valid, List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at ok
-  obtain ⟨b, hb, ⟨i, op⟩, hd, same, frame⟩ := ok
+  simp only [valid, List.any_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at ok
+  obtain ⟨bound, b, hb, ⟨i, op⟩, hd, same, frame⟩ := ok
   change i = base at same
   subst i
   cases op <;> simp [Op.isFrame] at frame
-  exact ⟨b, hb, _, hd⟩
+  exact ⟨bound, b, hb, _, hd⟩
 
 theorem certified (h : accepts fs = true) :
     Arc.unsafeOp ∉ graph fs ∧ WellFounded (Step (graph fs)) ∧

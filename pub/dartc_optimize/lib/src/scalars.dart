@@ -1,7 +1,7 @@
 part of '../dartc_optimize.dart';
 
 /// A closed scalar computation. The stack bound includes its callees.
-/// The iteration count is either constant or the positive part of a parameter.
+/// Cost is at least the larger of the fixed count and the named parameter.
 typedef ScalarWork = ({int stackBytes, int? counter, int iterations});
 
 /// Classifies terminating, nonthrowing call trees, in callee-first order.
@@ -113,6 +113,7 @@ _Count? _iterations(MirFunction body, Map<Declaration, ScalarWork> work) {
   }
   final constants = <ValueId, int>{};
   var iterations = 0;
+  int? counter;
   for (final (id, op) in body.blocks.first.definitions) {
     if (op is IntLiteral) constants[id] = op.value;
     if (op is! StaticCall) continue;
@@ -121,12 +122,12 @@ _Count? _iterations(MirFunction body, Map<Declaration, ScalarWork> work) {
     if (callee.counter case final i?) {
       final value = op.arguments[i];
       final index = body.parameters.indexOf(value);
-      if (index >= 0) return (counter: index, iterations: 0);
+      if (index >= 0) counter ??= index;
       final n = constants[value] ?? 0;
       if (n > iterations) iterations = n;
     }
   }
-  return (counter: null, iterations: iterations);
+  return (counter: counter, iterations: iterations);
 }
 
 bool _self(MirOp op, MirFunction body) =>

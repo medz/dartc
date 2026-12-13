@@ -43,18 +43,21 @@ final class DataSection._(
       zeroBytes == 0 ? bytes : (Uint8List(memoryBytes)..setAll(0, bytes));
 
   /// Append word-aligned storage without moving any existing address.
-  DataSection _extend(Map<String, int> zeroFill) {
+  DataSection _extend(Map<String, int> zeroFill, Map<String, int> alignments) {
+    var boundary = alignment;
     final symbols = {...offsets};
     var end = max(_next, memoryBytes);
     zeroFill.forEach((name, length) {
-      end = aligned(end, 8);
+      final required = max(8, alignments[name] ?? 1);
+      boundary = max(boundary, required);
+      end = aligned(end, required);
       symbols[name] = end;
       end += length;
     });
     return DataSection._(
       bytes,
       symbols,
-      alignment,
+      boundary,
       pointers: pointers,
       differences: differences,
       zeroBytes: end - bytes.length,

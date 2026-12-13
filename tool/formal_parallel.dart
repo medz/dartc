@@ -147,8 +147,23 @@ String _fact(MirFunction f, ScalarWork work) {
   final id = _functions.indexOf(f.declaration);
   final code = _leanBlocks(f, (op) => _parallelOp(op, f.declaration));
   final loop = work.counter == null ? 'none' : '(some ⟨0, 2, ${work.counter}⟩)';
-  return '⟨$id, ${_frame(f)}, ${work.stackBytes}, $code, $loop⟩';
+  final widths = <String>[];
+  for (final block in f.blocks) {
+    for (final (id, op) in block.definitions) {
+      final size = switch (op) {
+        NewCells(:final count) => count,
+        NewInstance(storage: .frame, :final fields) => fields,
+        ConstructRecord(:final fields) => fields.length,
+        _ => null,
+      };
+      if (size != null) widths.add('(${id.index}, $size)');
+    }
+  }
+  return '⟨$id, ${_frame(f)}, ${work.stackBytes}, $code, $loop, $widths⟩';
 }
+
+String _facts(List<MirFunction> bodies, Map<Declaration, ScalarWork> work) =>
+    [for (final f in bodies) _fact(f, work[f.declaration]!)].toString();
 
 typedef _Defs = List<(ValueId, MirOp)>;
 
@@ -220,16 +235,12 @@ void _checkGroup(StringBuffer out, Random rng, int i) {
   final jobs = [
     for (final def in [first, second, ...more]) _job(def, work, big),
   ];
-  final facts =
-      '[${[for (final f in bodies) _fact(f, work[f.declaration]!)].join(', ')}]';
+  final facts = _facts(bodies, work);
   final check =
-      'accepts $jobs [0, 1] ${_parallelDefs(pre)} ${_parallelDefs(original)} '
+      'accepts $facts $_stack $jobs [0, 1] ${_parallelDefs(pre)} ${_parallelDefs(original)} '
       '${_parallelDefs(early)} ${_parallelDefs(rest)} ${_parallelDefs(late)} '
       '${_parallelDefs(post)} 6 ${caller.valueLimit} $_minimum '
       '${_leanBlocks(caller, _parallelOp)} ${_leanBlocks(result, _parallelOp)}';
-  out.writeln(
-    'example : eligible $facts $_stack $jobs = true := by decide +kernel',
-  );
   out.writeln('example : $check = true := by decide +kernel');
   if (i < 2) _brokenGroups(out, facts, check, i);
 }
@@ -281,6 +292,8 @@ void _brokenGroups(StringBuffer out, String facts, String check, int i) {
     for (final bad in [
       facts.replaceFirst('(.frame [])', '(.new 1)'),
       facts.replaceFirst('(.read 1 0)', '(.read 0 0)'),
+      facts.replaceFirst('(.read 1 0)', '(.read 1 1)'),
+      facts.replaceFirst('(.write 1 0 0)', '(.write 1 1 0)'),
       facts.replaceFirst('(.write 1 0 0)', '(.write 0 0 0)'),
     ]) {
       out.writeln(
@@ -333,18 +346,34 @@ void _checkRangeCall(
   final slot = seed == null ? 'none' : 'some $seed';
   final jobs = '[⟨$arity, 1, $args, some $counter, some $counter, $slot⟩]';
   final code = _parallelDefs(defs);
+  final facts = _facts(bodies, work);
   final schedule =
-      'accepts $jobs $args [] $code [] $code [] [] $arity ${caller.valueLimit} $_minimum '
-      '${_leanBlocks(caller, _parallelOp)} ${_leanBlocks(emitted, _parallelOp)}';
-  out.writeln('example : $schedule = true := by decide +kernel');
+      'accepts $facts $_stack $jobs $args [] $code [] $code [] [] $arity ${caller.valueLimit} $_minimum '
+      '${_leanBlocks(caller, _parallelOp)}';
+  final after = _leanBlocks(emitted, _parallelOp);
+  out.writeln('example : $schedule $after = true := by decide +kernel');
+  if (seed == null && arity == 2) {
+    // Even a table consistent with its metadata must use the callee's index.
+    final proof = 'eligible $facts $_stack';
+    final known = jobs.replaceFirst('some $counter,', 'none,');
+    final wrong = 1 - counter;
+    out.writeln('example : $proof $known = true := by decide +kernel');
+    for (final bad in [
+      jobs.replaceFirst('some $counter,', 'some $wrong,'),
+      jobs.replaceAll('some $counter,', 'some $wrong,'),
+      known.replaceFirst('some $counter,', 'some $wrong,'),
+    ]) {
+      out.writeln('example : $proof $bad = false := by decide +kernel');
+    }
+  }
   final at = caller.valueLimit + 3;
   for (final wrong in [
-    schedule.replaceFirst('.write $at 2 $counter', '.write $at 2 $arity'),
-    if (seed != null) schedule.replaceFirst('(.add $seed ', '(.add $counter '),
+    after.replaceFirst('.write $at 2 $counter', '.write $at 2 $arity'),
+    if (seed != null) after.replaceFirst('(.add $seed ', '(.add $counter '),
     if (arity > (seed == null ? 1 : 2))
-      schedule.replaceFirst('.write $at 4 ', '.write $at 5 '),
+      after.replaceFirst('.write $at 4 ', '.write $at 5 '),
   ]) {
-    out.writeln('example : $wrong = false := by decide +kernel');
+    out.writeln('example : $schedule $wrong = false := by decide +kernel');
   }
 }
 
@@ -396,8 +425,7 @@ void _checkReduction(StringBuffer out, String guard, MirOp term) {
     _b: range.body.parameters.length,
     _square: 1,
   }, closed: true);
-  final facts =
-      '[${[for (final f in bodies) _fact(f, work[f.declaration]!)].join(', ')}]';
+  final facts = _facts(bodies, work);
   final before = _leanBlocks(body, _parallelOp);
   final after = _leanBlocks(range.body, _parallelOp);
   _rewrote(before == after ? 0 : 1, 'sumRange');
@@ -420,7 +448,31 @@ void _checkReduction(StringBuffer out, String guard, MirOp term) {
   _checkRangeCall(out, bodies, work, range, extra ? 1 : 0);
 }
 
-void _checkSeeded(StringBuffer out, String guard, bool swapped, bool capture) {
+/// A self call with live frame storage cannot release its frame on entry.
+void _framedTail(StringBuffer out, MirFunction f, ScalarWork work) {
+  final step = f.blocks.last, area = ValueId(f.valueLimit);
+  final body = f.withBlocks([
+    ...f.blocks.take(f.blocks.length - 1),
+    BasicBlock(step.id, step.parameters, [
+      (area, NewCells(1)),
+      (ValueId(f.valueLimit + 1), WriteCell(area, 0, f.parameters.first)),
+      ...step.definitions,
+    ], step.end),
+  ]);
+  if (scalarWork([body], scalars: {_a}, frameBytes: _frame).isNotEmpty) {
+    throw StateError('A tail call would retain its frame');
+  }
+  final claim = _fact(body, (
+    stackBytes: _frame(body),
+    counter: work.counter,
+    iterations: 0,
+  ));
+  out.writeln(
+    'example : scalars.accepts [$claim] = false := by decide +kernel',
+  );
+}
+
+void _checkSeeded(StringBuffer out, String guard, bool swapped, int captures) {
   const n = ValueId(0),
       seed = ValueId(1),
       limit = ValueId(2),
@@ -431,9 +483,11 @@ void _checkSeeded(StringBuffer out, String guard, bool swapped, bool capture) {
       sum = ValueId(7);
   const call = ValueId(8);
   final stop = Edge(BlockId(1)), step = Edge(BlockId(2));
-  const factor = ValueId(9);
+  const factor = ValueId(9), bias = ValueId(10), biased = ValueId(11);
+  final extra = [factor, bias].take(captures);
+  final value = captures == 2 ? biased : term;
   List<ValueId> args(ValueId a, ValueId b) =>
-      swapped ? [b, if (capture) factor, a] : [a, b, if (capture) factor];
+      swapped ? [b, ...extra, a] : [a, b, ...extra];
   final body = MirFunction(_a, [
     BasicBlock(BlockId(0), args(n, seed), [
       (limit, IntLiteral(guard == 'lt' ? 1 : 0)),
@@ -450,8 +504,9 @@ void _checkSeeded(StringBuffer out, String guard, bool swapped, bool capture) {
     BasicBlock(BlockId(2), [], [
       (one, IntLiteral(1)),
       (next, IntSubtract(n, one)),
-      (term, IntMultiply(n, capture ? factor : n)),
-      (sum, swapped ? IntAdd(term, seed) : IntAdd(seed, term)),
+      (term, IntMultiply(n, captures > 0 ? factor : n)),
+      if (captures == 2) (biased, IntAdd(term, bias)),
+      (sum, swapped ? IntAdd(value, seed) : IntAdd(seed, value)),
       (call, StaticCall(_a, args(next, sum))),
     ], Return(call)),
   ]);
@@ -460,17 +515,27 @@ void _checkSeeded(StringBuffer out, String guard, bool swapped, bool capture) {
   verifyMir(range.body, .functionOptimization, {
     _b: range.body.parameters.length,
   }, closed: true);
+  if (!swapped && guard == 'lt' && captures == 0) {
+    _framedTail(out, body, work[_a]!);
+  }
   final facts = '[${_fact(body, work[_a]!)}]';
   final before = _leanBlocks(body, (op) => _parallelOp(op, _a));
   final after = _leanBlocks(range.body, _parallelOp);
   _rewrote(before == after ? 0 : 1, 'tail reduction');
-  final prefix = 'reductions.seeded .$guard $swapped $capture $facts $before';
+  final prefix = 'reductions.seeded .$guard $swapped $captures $facts $before';
   out.writeln('example : $prefix $after = true := by decide +kernel');
   for (final broken in [
     after.replaceFirst('(.lit (0))', '(.lit (1))'),
-    after.replaceFirst('(.ret ${capture ? 14 : 13})', '(.ret 12)'),
-    after.replaceFirst('.other 12 [0, ${capture ? 9 : 0}]', '.other 12 [0, 1]'),
-    if (capture) after.replaceFirst('(.read 15 0)', '(.read 15 1)'),
+    after.replaceFirst('(.ret ${body.valueLimit + 4})', '(.ret 12)'),
+    after.replaceFirst(
+      '.other 12 [0, ${captures > 0 ? 9 : 0}]',
+      '.other 12 [0, 1]',
+    ),
+    if (captures == 1) after.replaceFirst('(.read 15 0)', '(.read 15 1)'),
+    if (captures == 2)
+      after
+          .replaceFirst('(.read 17 1)', '(.read 17 0)')
+          .replaceFirst('(.read 17 0)', '(.read 17 1)'),
   ]) {
     out.writeln('example : $prefix $broken = false := by decide +kernel');
   }
@@ -497,7 +562,7 @@ Future<void> _checkParallel(String lean, String bin) async {
   }
   const n = ValueId(0);
   for (final guard in ['lt', 'gt', 'eq']) {
-    for (final capture in [false, true]) {
+    for (final capture in [0, 1, 2]) {
       _checkSeeded(out, guard, false, capture);
       _checkSeeded(out, guard, true, capture);
     }
@@ -513,5 +578,5 @@ Future<void> _checkParallel(String lean, String bin) async {
   }
   final file = File('$lean/.lake/Parallel.lean')..writeAsStringSync('$out');
   await _run(['$bin/lake', 'env', '$bin/lean', file.path], lean);
-  stdout.writeln('Lean accepts $groups native call groups and 27 reductions.');
+  stdout.writeln('Lean accepts $groups native call groups and 33 reductions.');
 }

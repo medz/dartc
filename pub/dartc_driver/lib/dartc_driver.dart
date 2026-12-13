@@ -139,7 +139,6 @@ final class ObjectPlan(
       target,
       parallel,
       simplifies: simplifies,
-      persistent: entry != null,
       verifiesSsa: verifiesSsa,
     );
     final mir = buildLibraryMir(
@@ -295,6 +294,8 @@ final class ObjectPlan(
     final (fragments: functions, :imports) = _code._compile(
       [root],
       selected,
+      persistent: true,
+      contract: contract,
       bindings: bindings,
       constantResults: simplifies ? constantServiceResults(reached) : const {},
       heapCalls: heap.isEmpty ? noHeapCalls : _heapCalls(selected),
@@ -351,8 +352,13 @@ final class ObjectPlan(
   }
 
   /// Retain just the native code needed after the other emitter runs.
-  BridgeCompiler get bridgeCompiler =>
-      BridgeCompiler._(_code, _bridge, _bridgeEntries, bridge.symbols);
+  BridgeCompiler bridgeCompiler({bool executable = false}) => BridgeCompiler._(
+    _code,
+    _bridge,
+    _bridgeEntries,
+    bridge.symbols,
+    executable,
+  );
 
   /// Builds a native object only when this compiler owns all of its C entries.
   NativeObject? library({SsaObjectContract? contract}) {
@@ -362,7 +368,7 @@ final class ObjectPlan(
     if (!_closed(bodies, entries) || bodies.values.any(_allocates)) {
       return null;
     }
-    final out = _compileSelection(entries, bodies);
+    final out = _compileSelection(entries, bodies, contract: contract);
     contract?._checkBodies(symbols, out.fragments, bridge.symbols);
     return _object(out);
   }
@@ -387,13 +393,15 @@ final class ObjectPlan(
 
   CompiledFunctions _compileSelection(
     Iterable<Declaration> roots,
-    Map<Declaration, MirFunction> bodies,
-  ) {
+    Map<Declaration, MirFunction> bodies, {
+    SsaCodeContract? contract,
+  }) {
     final layout = _bindingLayout(bodies.values);
     final (:fragments, :imports) = _code._compile(
       roots,
       bodies,
       bindings: layout,
+      contract: contract,
     );
     final (:total, :pure, boundedStack: _) = _integerReturns(bodies.values);
     return (

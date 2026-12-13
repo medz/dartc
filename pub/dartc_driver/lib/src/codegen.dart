@@ -6,7 +6,6 @@ final class _Codegen(
   final Target target,
   final ({int resident, int? maximum}) parallel, {
   required final bool simplifies,
-  required final bool persistent,
   required bool? verifiesSsa,
 }) {
   final symbols = <Declaration, String>{};
@@ -55,6 +54,8 @@ final class _Codegen(
     Map<BindingWord, int> bindings = const {},
     Map<Declaration, MirOp> constantResults = const {},
     HeapCalls heapCalls = noHeapCalls,
+    SsaCodeContract? contract,
+    bool persistent = false,
     bool checkBridgeStack = false,
     bool transfers = false,
   }) {
@@ -69,7 +70,15 @@ final class _Codegen(
     }
     final (scheduled, helpers) = parallel.maximum == 0
         ? (ordered, const <Fragment>[])
-        : _parallelize(ordered, roots, transfers, checkBridgeStack);
+        : _parallelize(
+            ordered,
+            contract == null
+                ? roots
+                : roots.followedBy(contract.requiredBodies),
+            transfers: transfers,
+            checkBridgeStack: checkBridgeStack,
+            persistent: persistent,
+          );
     String symbol(Declaration id) => symbols[id] ?? _serviceSymbol(id);
     Fragment emit(MirFunction body) {
       final lir = body.lower(

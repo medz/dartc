@@ -135,14 +135,16 @@ jobs:
           mkdir -p build
           "$seed/dartc" tool/build.dart -o build/dartc-build
           build/dartc-build --checkout="$PWD/build/parallel-before" --with="$seed/dartc" "$PWD/build/dartc-before"
-          build/dartc-build --checkout="$PWD" --with="$seed/dartc"
+          build/dartc-build --checkout="$PWD" --with="$seed/dartc" | tee build/compiler.log
           wc -c build/dartc-before build/dartc
       - name: Measure native execution and self-hosting
         shell: bash
         env:
           ROUNDS: ${{ inputs.parallel_rounds }}
         run: |
-          dart run bench/parallel.dart build/dartc .dart_tool/dartc/*/main.dart build/dartc-before "$ROUNDS" | tee -a "$GITHUB_STEP_SUMMARY"
+          entry="$(sed -n 's/^Compiler entry //p' build/compiler.log)"
+          test -f "$entry"
+          dart run bench/parallel.dart build/dartc "$entry" build/dartc-before "$ROUNDS" | tee -a "$GITHUB_STEP_SUMMARY"
 
   # co19 through pub/ alone and in the default mixed build, and differential
   # fuzzing, each night or on demand.

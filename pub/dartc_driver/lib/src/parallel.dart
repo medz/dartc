@@ -16,10 +16,11 @@ extension _NativeThreads on _Codegen {
   /// Analyze the exact bodies being emitted, including any loop formation.
   (List<MirFunction>, List<Fragment>) _parallelize(
     List<MirFunction> bodies,
-    Iterable<Declaration> roots,
-    bool transfers,
-    bool checkBridgeStack,
-  ) {
+    Iterable<Declaration> roots, {
+    required bool transfers,
+    required bool checkBridgeStack,
+    required bool persistent,
+  }) {
     final byId = {for (final body in bodies) body.declaration: body};
     final work = scalarWork(
       bodies,

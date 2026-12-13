@@ -38,9 +38,14 @@ of timing the retired dispatcher.
 
 For a repeated comparison with the old dispatcher, set the manual
 workflow's `parallel_rounds` to `6`, or supply the round count locally.
+Use the entry reported by this build. The checkout can retain entries
+from other SDKs and different packers.
 
 ```sh
-dart run bench/parallel.dart build/dartc .dart_tool/dartc/*/main.dart build/dartc-before 6
+build/dartc-build --checkout="$PWD" --with="$seed" | tee build/compiler.log
+entry="$(sed -n 's/^Compiler entry //p' build/compiler.log)"
+test -f "$entry"
+dart run bench/parallel.dart build/dartc "$entry" build/dartc-before 6
 ```
 
 The default is one round. Alternating runs change which compiler goes
@@ -536,6 +541,28 @@ and automatic builds. Both ran. With `--require-ssa` the same positioned
 refusals remained for `record_sum:5:6` and `sum:3:6` (main), `sieve:30:3`
 and `trees:14:3` (for loops), and the [applications](run.dart)
 `format:9:10` (async entry) and `markdown:18:14` (unsupported entry).
+
+### Compiler output controls
+
+On macOS we also compiled eight programs with `--require-ssa` for each
+of the three targets. The [base compiler](https://github.com/medz/dartc/commit/fcc45c4cd1f641095023b3b18f56bfc54e7e652c)
+produced identical bytes with `--workers=1` and `--workers=2` in all 24
+comparisons. The current compiler produced identical bytes with the default
+and `--parallel=0` in all 24. Across revisions, [pair and throws](../test/parallel)
+and [kept and lists](programs) were identical. For group, batches, serial
+and private the bytes differed on each target. All 12 differences vanished
+when both compilers used `--no-simplify-mir`.
+
+For example, in [group](../test/parallel/group.dart) the base compiler's
+ARM64 code pushes a 16-byte frame at every recursive hash call. It ran
+out of stack on the Mac at the full input. [Exposing the tail return](../pub/dartc_optimize/lib/dartc_optimize.dart)
+allows a jump that reuses the frame. Both current modes finish. The timing
+comparison above uses the current optimizer on both sides.
+
+We inspected the dynamic imports of the same hash program with
+`dyld_info -imports` for Mach-O and `objdump -T` for ELF. Fixed `2,none`
+and `2,2` produced identical binaries. They use pthreads and omit the clock,
+CPU and load queries. Zero helpers with `0,0` omit both sets of imports.
 
 ## Selection and coverage
 

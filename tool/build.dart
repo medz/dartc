@@ -64,6 +64,7 @@ Future<void> main(List<String> arguments) async {
   File(output).parent.createSync(recursive: true);
   final archive = _sdkArchive();
   final command = await _writeCommandEntry(archive);
+  stdout.writeln('Compiler entry ${command.path}');
   await _buildCompiler(seed.path, command.path, output);
   if (!release) return;
   final library = await _writeLibraryEntry(archive);

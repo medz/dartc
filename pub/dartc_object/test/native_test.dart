@@ -29,9 +29,14 @@ void main() {
           ),
       },
     );
-    expect(code.data.alignment, 16);
-    expect(code.data.offsets['data'], 4096);
     expect(code.text.relocations.map((r) => r.addend), [0, 0, 8]);
+    final prefix = NativeObject(code.text, zeroFill: const {'prefix': 4088});
+    final extended = prefix.including([], zeroFill: const {'data': 16});
+    for (final object in [code, extended]) {
+      expect(object.data.alignment, 16);
+      expect(object.data.offsets['data'], 4096);
+      writeElfObject(object, .arm64);
+    }
   });
 
   test('a host linker cannot carry a scaled offset into a shared page', () {
