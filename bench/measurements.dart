@@ -37,6 +37,18 @@ final class _Sample(final List<_Reading> observations) {
 
   int get rss => observations.map((r) => r.$2).reduce(max);
 
+  /// Each batch includes a whole number of rotations. Report cost per
+  /// process and the largest resident set seen in any of its launches.
+  _Sample batches(int count) {
+    final groups = <_Reading>[];
+    for (var i = 0; i < observations.length; i += count) {
+      final group = observations.getRange(i, i + count);
+      final ns = group.fold(0, (sum, r) => sum + r.$1);
+      groups.add(((ns / count).round(), group.map((r) => r.$2).reduce(max)));
+    }
+    return _Sample(groups);
+  }
+
   Map<String, Object> report(String name, String path, int work) => {
     'name': name,
     'textBytes': textBytes(path),
@@ -45,6 +57,62 @@ final class _Sample(final List<_Reading> observations) {
     'nanoseconds': observations.map((r) => r.$1).toList(),
     'rssBytes': observations.map((r) => r.$2).toList(),
   };
+}
+
+List<_Sample> _references(
+  List<String> paths,
+  List<String> labels,
+  List<String> arguments,
+  ExpectedOutput expected,
+  String? timer,
+  String name,
+  int work,
+) {
+  List<_Sample> run(int count) => _time(
+    paths,
+    arguments,
+    expected,
+    referenceRuns * count,
+    timer,
+    name: name,
+    kind: count == 1 ? 'native' : 'extended',
+    labels: labels,
+    work: work,
+  );
+  void show(List<_Sample> samples) {
+    print('| Program | File | Text | Time | Spread | Peak RSS | vs C |');
+    print('| --- | ---: | ---: | ---: | ---: | ---: | --- |');
+    for (final (i, label) in labels.indexed) {
+      _row(
+        label,
+        paths[i],
+        samples[i],
+        i == 0 || i == 3 ? '' : _verdict(samples[0], samples[i], samples[3]),
+      );
+    }
+  }
+
+  final initial = run(1);
+  show(initial);
+  if (timer == null ||
+      _verdict(initial[0], initial[1], initial[3]) != 'inconclusive') {
+    return initial;
+  }
+  final period = 2 * paths.length;
+  final shortest = initial.map((s) => s.median).reduce(min);
+  final count = period * (300000 / (shortest * period)).ceil();
+  final extra = run(count);
+  print('\n$referenceRuns new batches of $count launches per program\n');
+  show([for (final s in extra) s.batches(count)]);
+  final all = [
+    for (final (i, s) in initial.indexed)
+      _Sample([...s.observations, ...extra[i].observations]),
+  ];
+  print(
+    '\nAll ${all.first.observations.length} individual launches per program\n',
+  );
+  show(all);
+  return all;
 }
 
 /// One untimed launch checks each answer and pays for signature validation.

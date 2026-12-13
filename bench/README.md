@@ -57,12 +57,14 @@ dart run bench/compare.dart --references "$base" "$work/program" "$work/c" \
 
 Arguments after the expected file go to all programs. Options after `--`
 describe how the Dart program was built. The runner checks exit status and
-exact stdout on warmup and all 16 timed launches. It alternates the order within pairs and rotates the programs
+exact stdout on warmup and every timed launch. It alternates the order within pairs and rotates the programs
 with a second copy of C as a noise control. The table reports file and text
 bytes, median elapsed time including process launch, spread and peak RSS.
 Lengthen short workloads and measure the hot work separately. Report the
 CPU, OS, tools, flags, input and repetitions. Show each loss and inconclusive
 case. A speedup needs the control and spread test above.
+The [heap runner](heap.md#raw-observations) repeats inconclusive native
+comparisons in fresh batches after the first 16 launches.
 
 ### Pull requests
 

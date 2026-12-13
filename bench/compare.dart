@@ -163,27 +163,15 @@ Map<String, double> compareReferences(
     ];
     const names = ['c', 'dartc', 'assembly', 'control'];
     final name = File(program).uri.pathSegments.last;
-    final samples = _time(
+    final samples = _references(
       paths,
+      names,
       arguments,
       expected,
-      referenceRuns,
       nativeTimer,
-      name: name,
-      kind: 'native',
-      labels: names,
-      work: work,
+      name,
+      work,
     );
-    print('| Program | File | Text | Time | Spread | Peak RSS | vs C |');
-    print('| --- | ---: | ---: | ---: | ---: | ---: | --- |');
-    for (final (i, name) in names.indexed) {
-      _row(
-        name,
-        paths[i],
-        samples[i],
-        i == 0 || i == 3 ? '' : _verdict(samples[0], samples[i], samples[3]),
-      );
-    }
     final times = {
       for (final (i, name) in names.indexed) name: samples[i].median,
     };

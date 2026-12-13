@@ -102,6 +102,17 @@ a second baseline. The compiler command and the program have separate
 series. Work is the stated iteration count or one complete invocation
 when a program has no uniform unit of repetition.
 
+Each native comparison starts with 16 launches per arm (`native`).
+When the C comparison is inconclusive, measure 16 new batches
+(`extended`). Choose the smallest whole number of eight-round rotations
+that gives the fastest arm at least 300 ms per batch at its initial
+median. Keep the input fixed. Every launch starts a fresh process and
+checks its answer. For each batch report elapsed time per launch and
+maximum RSS. Apply the same spread and C control test to those 16
+independent batches. Report both tables and all the individual launches.
+The receipt and hot-path calculation use medians over all individual
+launches, including the first 16. An unresolved result stays open.
+
 `SsaExecutableContract.onHeap` reports the exact state, layout and
 stack-map bytes supplied to the linker, before section padding. The
 contracted build must reproduce the timed image byte for byte. These
