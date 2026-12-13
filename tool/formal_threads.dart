@@ -70,7 +70,7 @@ final class _ThreadTrace({
       ...transferServices(_symbol, _grain),
       if (persistent) threadEntry(_symbol),
       workerEntry(_whole, stub(_plain, arity)),
-      workerEntry(_piece, stub(_sum, 2), reduction: true),
+      workerEntry(_piece, stub(_sum, arity == 0 ? 2 : 3), reduction: true),
     ];
     final signatures = {
       ...threadImports(linux: linux, adaptive: resident != maximum),
@@ -78,7 +78,7 @@ final class _ThreadTrace({
       threadBody: 2,
       moveBytes: 3,
       _plain: arity,
-      _sum: 2,
+      _sum: arity == 0 ? 2 : 3,
       for (final body in bodies) body.declaration: body.parameters.length,
     };
     for (final body in bodies) {
@@ -94,14 +94,14 @@ final class _ThreadTrace({
   }
 
   /// Charge direct calls to their actual callee, including the deepest
-  /// one. Indirect calls reach either adapter and can add five words.
+  /// one. Indirect calls reach either adapter and can add six words.
   void frames(StringBuffer out) {
     final indirect =
         max(
           integerFrameBound(_code[_whole]!),
           integerFrameBound(_code[_piece]!),
         ) +
-        48;
+        sumRangeValues * 8;
     final bounds = callFrameBounds(_services, indirectBytes: indirect);
     _rewrote(bounds.length, 'native service frames');
     for (final broken in [false, true]) {
@@ -222,8 +222,11 @@ final class _ThreadTrace({
       case threadBody:
         actor.result = a.first + a.last;
       case _sum:
-        _ranges.add((a.last, a.first));
-        actor.result = _total(a.first) - _total(a.last);
+        if (_expected.isNotEmpty && _memory[a[2]] != 53) {
+          throw StateError('Lost an invariant argument.');
+        }
+        _ranges.add((a[1], a.first));
+        actor.result = _total(a.first) - _total(a[1]);
       case _plain:
         if (a.length != _expected.length ||
             a.indexed.any((p) => p.$2 != _expected[p.$1])) {
@@ -355,11 +358,12 @@ final class _ThreadTrace({
   void batch(StringBuffer out, List<String> traces, int n, int arity) {
     _build(arity);
     final table = _space(16),
-        range = _space(32),
+        range = _space(40),
         plain = _space(32 + 8 * arity);
     _memory[table] = range;
     _memory[range] = _address(_piece);
     _memory[range + 16] = n;
+    _memory[range + 32] = 53;
     _memory[table + 8] = plain;
     _memory[plain] = _address(_whole);
     _memory[plain + 16] = 0;

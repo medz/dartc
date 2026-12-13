@@ -167,8 +167,15 @@ void main() {
     // One reduction can call a second, closed scalar function per term.
     await observe(
       program,
-      '333334833335500011\n',
+      '1000004500006500033\n',
       args: ['sum'],
+      cpus: 8,
+      joins: 3,
+    );
+    await observe(
+      program,
+      '1500014500040\n',
+      args: ['seed', 'bias'],
       cpus: 8,
       joins: 3,
     );
@@ -177,7 +184,7 @@ void main() {
   for (final (name, output) in [
     (
       'serial',
-      '1000003\n2000000\n12\n2000000\n2000012\n2000002\n3\n2000000\n4000012\n5208364583375000\n',
+      '1000003\n2000000\n12\n2000000\n2000012\n2000002\n3\n2000000\n4000012\n5208364583375000\n500000500000\n',
     ),
     ('throws', '17\n'),
   ]) {

@@ -64,12 +64,15 @@ deterministic scalar operations on their operands and relies on MIR verification
 for value representation and dominance.
 
 [Counted sums](lean/dartc/optimize/reductions.lean) check the two versions
-of a canonical accumulator loop. A term can be any pure function of its
-index in the fold proof. The translation binding exercises addition,
+of a canonical accumulator loop. Each slice starts at the comparison, then
+falls through to it after computing a term. A term can be any pure function
+of the index for fixed values of the invariant arguments. The translation
+binding checks the argument slots and exercises addition,
 subtraction, multiplication and a call into the verified scalar graph,
 with signed tests in both directions and a test for equality to zero.
 A tail-recursive sum can take its initial accumulator in either argument
-position. The caller adds it exactly once, after combining the ranges.
+position, including when a fixed factor separates it from the index. The
+caller adds it exactly once, after combining the ranges.
 Only positive counts split. An unsplit call uses the original high limit
 and zero as the lower bound.
 [Scheduling](lean/dartc/runtime/ranges.lean) proves coverage by descending

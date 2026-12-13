@@ -10,35 +10,43 @@ inductive Guard where
   | lt | gt | eq
   deriving DecidableEq
 
--- Enter at the comparison. The term falls through to that same test.
-def sliced (g : Guard) (k cond acc next result : Nat) (terms : List (Nat × Op)) : Fn :=
+-- Enter at the comparison. Only the owner writes the invariant words.
+def sliced (g : Guard) (k cond acc next result : Nat) (terms : List (Nat × Op))
+    (captures : List Nat := []) : Fn :=
   let more := if g = .eq then Op.other 4 [k+3,k] else Op.other 0 [k,k+3]
   let branch := if g = .eq then End.branch cond 3 [] 1 [k+3,k+4]
                 else End.branch cond 1 [k+3,k+4] 3 []
-  [⟨0,[k+1,k],[(k+2,.lit 0)],.jump 2 [k+1,k+2]⟩,
+  let extra := if captures.isEmpty then [] else [k+5]
+  let reads := captures.zipIdx.map fun (v,i) => (v,Op.read (k+5) i)
+  [⟨0,[k+1,k] ++ extra,(k+2,.lit 0) :: reads,.jump 2 [k+1,k+2]⟩,
    ⟨1,[0,acc],terms,.jump 2 [next,result]⟩,
    ⟨2,[k+3,k+4],[(cond,more)],branch⟩,
    ⟨3,[],[],.ret (k+4)⟩]
 
 def program (g : Guard) (term : Op) (split : Bool) : Fn :=
   let limit : Nat × Op := (1,.lit (if g = .lt then 1 else 0))
-  let step : List (Nat × Op) := [(4,term),(5,.lit 1),(6,.other 8 [0,5]),(15,.add 14 4)]
-  if split then sliced g 18 2 14 6 15 (limit :: step)
+  let factor := term == Op.other 12 [0,10]
+  let inputs := if factor then [11,12] else [10]
+  let extra := if factor then [10] else []
+  let d := if factor then 2 else 0
+  let step : List (Nat × Op) :=
+    [(4,term),(5,.lit 1),(6,.other 8 [0,5]),(15+d,.add (14+d) 4)]
+  if split then sliced g (18+d) 2 (14+d) 6 (15+d) (limit :: step) extra
   else
-    let stop := End.branch 2 1 [12] 2 [12]
+    let stop := End.branch 2 1 [12+d] 2 [12+d]
     let test : Op × End := match g with
       | .eq => (.other 4 [0,1], stop)
       | .lt => (.other 0 [0,1], stop)
-      | .gt => (.other 0 [1,0], .branch 2 2 [12] 1 [12])
-    [⟨4,[10],[(11,.lit 0)],.jump 0 [10,11]⟩,
-     ⟨0,[0,12],[limit,(2,test.1)],test.2⟩,
-     ⟨1,[13],[(3,.lit 0)],.jump 3 [3,13]⟩,
-     ⟨2,[14],step,.jump 0 [6,15]⟩,
-     ⟨3,[9,16],[(17,.add 16 9)],.ret 17⟩]
+      | .gt => (.other 0 [1,0], .branch 2 2 [12+d] 1 [12+d])
+    [⟨4,inputs,[(11+d,.lit 0)],.jump 0 (inputs ++ [11+d])⟩,
+     ⟨0,extra ++ [0,12+d],[limit,(2,test.1)],test.2⟩,
+     ⟨1,[13+d],[(3,.lit 0)],.jump 3 [3,13+d]⟩,
+     ⟨2,[14+d],step,.jump 0 (extra ++ [6,15+d])⟩,
+     ⟨3,[9,16+d],[(17+d,.add (16+d) 9)],.ret (17+d)⟩]
 
 def accepts (g : Guard) (term : Op) (fs : List scalars.Fact) (before after : Fn) : Bool :=
   scalars.accepts fs && (fs.any fun f => f.body == before) &&
-  decide (term ∈ [Op.add 0 0, .other 12 [0,0], .other 8 [0,0], .other 1 [0]] ∧
+  decide (term ∈ [Op.add 0 0, .other 12 [0,0], .other 12 [0,10], .other 8 [0,0], .other 1 [0]] ∧
     before = program g term false ∧ after = program g term true ∧
     (defined before).Nodup ∧ (defined after).Nodup) && arities before && arities after
 
@@ -92,8 +100,9 @@ theorem sound (ok : accepts g term fs before after = true)
 
 -- A second input can carry a user-supplied initial value, in either
 -- argument position. Only the index contributes to a slice.
-def seededProgram (g : Guard) (swap split : Bool) : Fn :=
-  let args := fun a b : Nat => if swap then [b,a] else [a,b]
+def seededProgram (g : Guard) (swap captured split : Bool) : Fn :=
+  let extra := if captured then [9] else []
+  let args := fun a b : Nat => if swap then [b] ++ extra ++ [a] else [a,b] ++ extra
   let stop := End.branch 3 1 [] 2 []
   let stay := End.branch 3 2 [] 1 []
   let test : Op × End := match g with
@@ -103,21 +112,21 @@ def seededProgram (g : Guard) (swap split : Bool) : Fn :=
   let limit : Nat × Op := (2,.lit (if g = .lt then 1 else 0))
   let head : Block := ⟨0,args 0 1,[limit,(3,test.1)],test.2⟩
   let step : List (Nat × Op) :=
-    [(4,.lit 1),(5,.other 8 [0,4]),(6,.other 12 [0,0]), (7, if swap then .add 6 1 else .add 1 6)]
+    [(4,.lit 1),(5,.other 8 [0,4]),(6,.other 12 [0, if captured then 9 else 0]), (7, if swap then .add 6 1 else .add 1 6)]
   let exit : Block := ⟨1,[],[],.ret 1⟩
-  if split then sliced g 9 3 1 5 7 (limit :: step)
+  if split then sliced g (9 + extra.length) 3 1 5 7 (limit :: step) extra
   else
     [head,exit,⟨2,[],step ++ [(8,.call (args 5 7))],.ret 8⟩]
 
-def seeded (g : Guard) (swap : Bool) (fs : List scalars.Fact) (before after : Fn) : Bool :=
+def seeded (g : Guard) (swap captured : Bool) (fs : List scalars.Fact) (before after : Fn) : Bool :=
   scalars.accepts fs && (fs.any fun f => f.body == before) &&
-  decide (before = seededProgram g swap false ∧ after = seededProgram g swap true ∧
+  decide (before = seededProgram g swap captured false ∧ after = seededProgram g swap captured true ∧
     (defined before).Nodup ∧ (defined after).Nodup) && arities before && arities after
 
-theorem seeded_sound (ok : seeded g swap fs before after = true)
+theorem seeded_sound (ok : seeded g swap captured fs before after = true)
     (f : Nat → Word) (seed : Word) (h : ranges.covers n rs = true) :
     WellFounded (scalars.Step (scalars.graph fs)) ∧
-    before = seededProgram g swap false ∧ after = seededProgram g swap true ∧
+    before = seededProgram g swap captured false ∧ after = seededProgram g swap captured true ∧
     seed + (rs.map fun r => fold g f (some r.lo) r.hi 0).sum = fold g f none n seed := by
   simp only [seeded, Bool.and_eq_true, decide_eq_true_eq] at ok
   have closure := scalars.certified ok.1.1.1.1

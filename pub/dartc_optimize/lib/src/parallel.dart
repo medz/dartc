@@ -4,7 +4,7 @@ part of '../dartc_optimize.dart';
 /// Only known total calls are candidates. Costs determine the team size.
 final class ParallelCalls({
   required final Declaration run,
-  final Set<Declaration> reductions = const {},
+  final Map<Declaration, SumRange> reductions = const {},
   required final Declaration Function(Declaration) worker,
   required final int minimumIterations,
   required final int stackBytes,
@@ -56,13 +56,18 @@ final class _Job(
   final StaticCall call,
   final ValueId? count,
   final int? rangeIndex,
+  final int? seedIndex,
 ) {
+  late final arguments = rangeIndex == null
+      ? call.arguments
+      : [
+          for (final (i, arg) in call.arguments.indexed)
+            if (i != rangeIndex && i != seedIndex) arg,
+        ];
   ValueId? get upper => rangeIndex == null ? null : call.arguments[rangeIndex!];
 
   /// Include an explicit initial accumulator once, after the join.
-  ValueId? get seed => rangeIndex != null && call.arguments.length == 2
-      ? call.arguments[1 - rangeIndex!]
-      : null;
+  ValueId? get seed => seedIndex == null ? null : call.arguments[seedIndex!];
 }
 
 /// A maximal group of independent calls in one basic block. The early
@@ -76,7 +81,7 @@ final class _Group(final int start) {
     jobs.add(job);
     dependent.add(job.result);
     // Record, entry, action store, limit store and table store.
-    values += 5 + (job.upper == null ? job.call.arguments.length : 0);
+    values += 5 + job.arguments.length;
     if (job.count != null) values += 2;
     if (job.seed != null) values++;
   }
@@ -139,12 +144,14 @@ final class _Groups(
               : op.arguments[bounds.counter!];
           final known = count == null ? bounds.iterations : _literals[count];
           if (known == null || known >= calls.minimumIterations) {
+            final range = calls.reductions[op.target];
             (pending ??= _Group(definitions.length)).add(
               _Job(
                 id,
                 op,
                 known == null ? count : null,
-                calls.reductions.contains(op.target) ? bounds.counter : null,
+                range == null ? null : bounds.counter,
+                range?.seed,
               ),
             );
           }
@@ -180,17 +187,13 @@ final class _Groups(
     var width = length;
     final reads = <(ValueId, MirOp)>[];
     for (final (i, job) in group.jobs.indexed) {
-      final args = job.call.arguments;
-      final record = add(NewCells(4 + (job.upper == null ? args.length : 0)));
+      final args = job.arguments;
+      final record = add(NewCells(4 + args.length));
       final entry = add(FunctionReference(calls.worker(job.call.target)));
       add(WriteCell(record, 0, entry));
-      if (job.upper case final upper?) {
-        add(WriteCell(record, 2, upper));
-      } else {
-        add(WriteCell(record, 2, zero!));
-        for (final (k, value) in args.indexed) {
-          add(WriteCell(record, k + 4, value));
-        }
+      add(WriteCell(record, 2, job.upper ?? zero!));
+      for (final (k, value) in args.indexed) {
+        add(WriteCell(record, k + 4, value));
       }
       add(WriteCell(table, i, record));
       if (job.count case final count?) {

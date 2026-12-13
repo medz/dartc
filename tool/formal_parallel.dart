@@ -244,14 +244,14 @@ String _job(
   final n = call.arguments[work[call.target]!.counter!];
   final test = n == constant ? 'none' : '(some ${n.index})';
   return '⟨${id.index}, ${_functions.indexOf(call.target)}, '
-      '${_values(call.arguments)}, $test, none⟩';
+      '${_values(call.arguments)}, $test, none, none⟩';
 }
 
 MirFunction _scheduleGroup(
   List<MirFunction> bodies,
   MirFunction caller,
   Map<Declaration, ScalarWork> work, {
-  Set<Declaration> reductions = const {},
+  Map<Declaration, SumRange> reductions = const {},
 }) {
   final entries = <Declaration, int>{};
   final result = ParallelCalls(
@@ -311,6 +311,43 @@ void _brokenGroups(StringBuffer out, String facts, String check, int i) {
   }
 }
 
+/// Validate the caller's table separately from the range body. Each
+/// parameter has a distinct value so swapped slots are observable.
+void _checkRangeCall(
+  StringBuffer out,
+  List<MirFunction> bodies,
+  Map<Declaration, ScalarWork> work,
+  SumRange range,
+  int counter, {
+  int? seed,
+}) {
+  final arity = bodies.last.parameters.length;
+  final params = [for (var i = 0; i < arity; i++) ValueId(i)];
+  final result = ValueId(arity);
+  final _Defs defs = [(result, StaticCall(_a, params))];
+  final caller = MirFunction(_self, [
+    BasicBlock(BlockId(0), params, defs, Return(result)),
+  ]);
+  final emitted = _scheduleGroup(bodies, caller, work, reductions: {_a: range});
+  final args = _values(params);
+  final slot = seed == null ? 'none' : 'some $seed';
+  final jobs = '[⟨$arity, 1, $args, some $counter, some $counter, $slot⟩]';
+  final code = _parallelDefs(defs);
+  final schedule =
+      'accepts $jobs $args [] $code [] $code [] [] $arity ${caller.valueLimit} $_minimum '
+      '${_leanBlocks(caller, _parallelOp)} ${_leanBlocks(emitted, _parallelOp)}';
+  out.writeln('example : $schedule = true := by decide +kernel');
+  final at = caller.valueLimit + 3;
+  for (final wrong in [
+    schedule.replaceFirst('.write $at 2 $counter', '.write $at 2 $arity'),
+    if (seed != null) schedule.replaceFirst('(.add $seed ', '(.add $counter '),
+    if (arity > (seed == null ? 1 : 2))
+      schedule.replaceFirst('.write $at 4 ', '.write $at 5 '),
+  ]) {
+    out.writeln('example : $wrong = false := by decide +kernel');
+  }
+}
+
 /// Exercise the guard rewrite, including the join introduced for a
 /// conditional expression. A single call can now occupy a whole team.
 void _checkReduction(StringBuffer out, String guard, MirOp term) {
@@ -320,11 +357,13 @@ void _checkReduction(StringBuffer out, String guard, MirOp term) {
       call = ValueId(7),
       sum = ValueId(8),
       ret = ValueId(9);
+  const factor = ValueId(10);
+  final extra = mirInputs(term).contains(factor);
   final stop = Edge(BlockId(1)), step = Edge(BlockId(2));
   final body = MirFunction(_a, [
     BasicBlock(
       BlockId(0),
-      [n],
+      [if (extra) factor, n],
       [
         (limit, IntLiteral(guard == 'lt' ? 1 : 0)),
         (
@@ -345,7 +384,7 @@ void _checkReduction(StringBuffer out, String guard, MirOp term) {
       (value, term),
       (one, IntLiteral(1)),
       (next, IntSubtract(n, one)),
-      (call, StaticCall(_a, [next])),
+      (call, StaticCall(_a, [if (extra) factor, next])),
       (sum, IntAdd(value, call)),
     ], Jump(Edge(BlockId(3), [sum]))),
     BasicBlock(BlockId(3), [ret], [], Return(ret)),
@@ -353,43 +392,35 @@ void _checkReduction(StringBuffer out, String guard, MirOp term) {
   final bodies = [_squareBody(0), body];
   final work = scalarWork(bodies, scalars: {_square, _a}, frameBytes: _frame);
   final range = sumRange(body, _b, work: work)!;
-  verifyMir(range, .functionOptimization, {_b: 2, _square: 1}, closed: true);
+  verifyMir(range.body, .functionOptimization, {
+    _b: range.body.parameters.length,
+    _square: 1,
+  }, closed: true);
   final facts =
       '[${[for (final f in bodies) _fact(f, work[f.declaration]!)].join(', ')}]';
   final before = _leanBlocks(body, _parallelOp);
-  final after = _leanBlocks(range, _parallelOp);
+  final after = _leanBlocks(range.body, _parallelOp);
   _rewrote(before == after ? 0 : 1, 'sumRange');
   final prefix =
       'reductions.accepts .$guard ${_parallelOp(term)} $facts $before';
   out.writeln('example : $prefix $after = true := by decide +kernel');
+  final k = extra ? 20 : 18;
   for (final broken in [
-    after.replaceFirst('18, 21]', '21, 18]').replaceFirst('21, 18]', '21, 0]'),
-    after.replaceFirst('(.add 14 4)', '(.add 14 6)'),
+    after
+        .replaceFirst('[$k, ${k + 3}]', '[${k + 3}, $k]')
+        .replaceFirst('[${k + 3}, $k]', '[${k + 3}, 0]'),
+    after.replaceFirst('(.add ${k - 4} 4)', '(.add ${k - 4} 6)'),
     after.replaceFirst('(.lit (0))', '(.lit (1))'),
-    after.replaceFirst('(.ret 22)', '(.ret 21)'),
-    after.replaceFirst('(.jump 2 [6, 15])', '(.jump 2 [0, 15])'),
+    after.replaceFirst('(.ret ${k + 4})', '(.ret ${k + 3})'),
+    after.replaceFirst('(.jump 2 [6, ${k - 3}])', '(.jump 2 [0, ${k - 3}])'),
+    if (extra) after.replaceFirst('(.read 25 0)', '(.read 25 1)'),
   ]) {
     out.writeln('example : $prefix $broken = false := by decide +kernel');
   }
-
-  final _Defs defs = [
-    (limit, StaticCall(_a, [n])),
-  ];
-  final caller = MirFunction(_self, [
-    BasicBlock(BlockId(0), [n], defs, Return(limit)),
-  ]);
-  final result = _scheduleGroup(bodies, caller, work, reductions: {_a});
-  final jobs = '[⟨1, 1, [0], some 0, some 0⟩]';
-  final args = _parallelDefs(defs);
-  final schedule =
-      'accepts $jobs [0] [] $args [] $args [] [] 1 2 $_minimum '
-      '${_leanBlocks(caller, _parallelOp)} ${_leanBlocks(result, _parallelOp)}';
-  out.writeln('example : $schedule = true := by decide +kernel');
-  final wrong = schedule.replaceFirst('.write 5 2 0', '.write 5 2 3');
-  out.writeln('example : $wrong = false := by decide +kernel');
+  _checkRangeCall(out, bodies, work, range, extra ? 1 : 0);
 }
 
-void _checkSeeded(StringBuffer out, String guard, bool swapped) {
+void _checkSeeded(StringBuffer out, String guard, bool swapped, bool capture) {
   const n = ValueId(0),
       seed = ValueId(1),
       limit = ValueId(2),
@@ -400,7 +431,9 @@ void _checkSeeded(StringBuffer out, String guard, bool swapped) {
       sum = ValueId(7);
   const call = ValueId(8);
   final stop = Edge(BlockId(1)), step = Edge(BlockId(2));
-  List<ValueId> args(ValueId a, ValueId b) => swapped ? [b, a] : [a, b];
+  const factor = ValueId(9);
+  List<ValueId> args(ValueId a, ValueId b) =>
+      swapped ? [b, if (capture) factor, a] : [a, b, if (capture) factor];
   final body = MirFunction(_a, [
     BasicBlock(BlockId(0), args(n, seed), [
       (limit, IntLiteral(guard == 'lt' ? 1 : 0)),
@@ -417,42 +450,40 @@ void _checkSeeded(StringBuffer out, String guard, bool swapped) {
     BasicBlock(BlockId(2), [], [
       (one, IntLiteral(1)),
       (next, IntSubtract(n, one)),
-      (term, IntMultiply(n, n)),
+      (term, IntMultiply(n, capture ? factor : n)),
       (sum, swapped ? IntAdd(term, seed) : IntAdd(seed, term)),
       (call, StaticCall(_a, args(next, sum))),
     ], Return(call)),
   ]);
   final work = scalarWork([body], scalars: {_a}, frameBytes: _frame);
   final range = sumRange(body, _b, work: work)!;
-  verifyMir(range, .functionOptimization, {_b: 2}, closed: true);
+  verifyMir(range.body, .functionOptimization, {
+    _b: range.body.parameters.length,
+  }, closed: true);
   final facts = '[${_fact(body, work[_a]!)}]';
   final before = _leanBlocks(body, (op) => _parallelOp(op, _a));
-  final after = _leanBlocks(range, _parallelOp);
+  final after = _leanBlocks(range.body, _parallelOp);
   _rewrote(before == after ? 0 : 1, 'tail reduction');
-  final prefix = 'reductions.seeded .$guard $swapped $facts $before';
+  final prefix = 'reductions.seeded .$guard $swapped $capture $facts $before';
   out.writeln('example : $prefix $after = true := by decide +kernel');
   for (final broken in [
     after.replaceFirst('(.lit (0))', '(.lit (1))'),
-    after.replaceFirst('(.ret 13)', '(.ret 12)'),
-    after.replaceFirst('.other 12 [0, 0]', '.other 12 [0, 1]'),
+    after.replaceFirst('(.ret ${capture ? 14 : 13})', '(.ret 12)'),
+    after.replaceFirst('.other 12 [0, ${capture ? 9 : 0}]', '.other 12 [0, 1]'),
+    if (capture) after.replaceFirst('(.read 15 0)', '(.read 15 1)'),
   ]) {
     out.writeln('example : $prefix $broken = false := by decide +kernel');
   }
 
   final params = args(n, seed);
-  final _Defs defs = [(limit, StaticCall(_a, params))];
-  final caller = MirFunction(_self, [
-    BasicBlock(BlockId(0), [n, seed], defs, Return(limit)),
-  ]);
-  final result = _scheduleGroup([body], caller, work, reductions: {_a});
-  final jobs = '[⟨2, 1, ${_values(params)}, some 0, some ${swapped ? 1 : 0}⟩]';
-  final code = _parallelDefs(defs);
-  final schedule =
-      'accepts $jobs [0,1] [] $code [] $code [] [] 2 3 $_minimum '
-      '${_leanBlocks(caller, _parallelOp)} ${_leanBlocks(result, _parallelOp)}';
-  out.writeln('example : $schedule = true := by decide +kernel');
-  final wrong = schedule.replaceFirst('(.add 1 ', '(.add 0 ');
-  out.writeln('example : $wrong = false := by decide +kernel');
+  _checkRangeCall(
+    out,
+    [body],
+    work,
+    range,
+    params.indexOf(n),
+    seed: params.indexOf(seed),
+  );
 }
 
 Future<void> _checkParallel(String lean, String bin) async {
@@ -466,12 +497,15 @@ Future<void> _checkParallel(String lean, String bin) async {
   }
   const n = ValueId(0);
   for (final guard in ['lt', 'gt', 'eq']) {
-    _checkSeeded(out, guard, false);
-    _checkSeeded(out, guard, true);
+    for (final capture in [false, true]) {
+      _checkSeeded(out, guard, false, capture);
+      _checkSeeded(out, guard, true, capture);
+    }
     for (final term in [
       IntAdd(n, n),
       IntSubtract(n, n),
       IntMultiply(n, n),
+      IntMultiply(n, ValueId(10)),
       StaticCall(_square, [n]),
     ]) {
       _checkReduction(out, guard, term);
@@ -479,7 +513,5 @@ Future<void> _checkParallel(String lean, String bin) async {
   }
   final file = File('$lean/.lake/Parallel.lean')..writeAsStringSync('$out');
   await _run(['$bin/lake', 'env', '$bin/lean', file.path], lean);
-  stdout.writeln(
-    'Lean accepts $groups native call groups and eighteen reductions.',
-  );
+  stdout.writeln('Lean accepts $groups native call groups and 27 reductions.');
 }

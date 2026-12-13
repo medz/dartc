@@ -522,9 +522,11 @@ An effect, a possible exception or an unknown call ends the group.
 For `f(n) * 3 + g(n + 1)` the addition in the argument
 runs before launch and the product waits for both results. If that product
 feeds `g`, the calls stay in order. A [counted sum](pub/dartc_optimize/lib/src/reductions.dart)
-can also split on its own when the term depends only on the index and the
-exit returns the unmodified accumulator. The term can call other proven
-scalar functions. For a tail recursion that passes its own accumulator,
+can also split on its own when the term depends only on the index and
+scalar arguments that never change. The exit must return the unmodified
+accumulator. Each slice reads the invariant arguments once from the
+caller's record. The term can call other proven scalar functions.
+For a tail recursion that passes its own accumulator,
 each slice starts at zero and the caller adds the initial value once.
 The partial sums combine with [wrapping 64-bit addition](src/sdk/std/lib/core/int.dart#L7-L10).
 A recurrence that uses a previous result to compute the next term keeps

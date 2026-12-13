@@ -4,6 +4,10 @@ int count(int n, int acc) {
   return count(n - 1, acc < 0 ? 0 : acc + 1);
 }
 
+// The increment changes on every step and cannot be captured by a slice.
+int growing(int n, int acc, int delta) =>
+    n < 1 ? acc : growing(n - 1, acc + delta, delta + 1);
+
 int log = 0;
 
 int argument(int digit) {
@@ -41,4 +45,5 @@ void main(List<String> args) {
   print(log);
   // One full grain still has no work for a helper.
   print(squares(250000));
+  print(growing(n, 0, 1));
 }

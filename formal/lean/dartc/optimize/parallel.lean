@@ -41,6 +41,7 @@ structure Job where
   args : List Nat
   count : Option Nat
   rangeIndex : Option Nat
+  seedIndex : Option Nat
 
 def Job.call (j : Job) := (j.out, direct j.target j.args)
 
@@ -53,9 +54,10 @@ structure Table where
 def records (slot : Nat) : List Job → Nat → Nat → Nat → Table
   | [], _, next, width => ⟨next, width, [], []⟩
   | j :: js, i, atJob, width =>
-    let args := if j.rangeIndex.isSome then [] else j.args
+    let args := j.args.zipIdx.filterMap fun (v, k) =>
+      if some k == j.rangeIndex || some k == j.seedIndex then none else some v
     let upper := (j.rangeIndex.bind fun k => j.args[k]?).getD (slot + 3)
-    let seed := if j.args.length == 2 then j.rangeIndex.bind fun k => j.args[1-k]? else none
+    let seed := j.seedIndex.bind fun k => j.args[k]?
     let stores := args.zipIdx.map fun (arg, k) => (atJob+4+k, Op.write atJob (4+k) arg)
     let stop := atJob + 4 + args.length
     let guard : Defs := match j.count with
@@ -102,7 +104,8 @@ def accepts (js : List Job) (params : List Nat) (pre original early rest late po
   let calls := js.map Job.call
   split original early rest && split rest calls late && independent calls &&
   bounded slot before && !js.isEmpty &&
-  (js.all fun j => (j.rangeIndex.all fun k => k < j.args.length && j.args.length ≤ 2) &&
+  (js.all fun j => (j.rangeIndex.all fun k => k < j.args.length) &&
+    (j.seedIndex.all fun k => k < j.args.length && j.rangeIndex.any (· != k)) &&
     j.count.all (fun n => j.args.contains n)) &&
   decide (0 < grain ∧ (defined before).Nodup ∧ (defined after).Nodup ∧
     before = block params (pre ++ original ++ post) out ∧

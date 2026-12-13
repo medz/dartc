@@ -4,7 +4,10 @@ int walk(int n, int acc) => n < 1 ? acc : walk(n - 1, 31 * acc + n);
 
 int term(int n) => n < 5 ? 2 * n : n * n;
 
-int sum(int n) => n < 1 ? 0 : term(n) + sum(n - 1);
+int sum(int factor, int n) => n < 1 ? 0 : factor * term(n) + sum(factor, n - 1);
+
+int seeded(int acc, int bias, int n, int factor) =>
+    n < 1 ? acc : seeded(acc + (n * factor + bias), bias, n - 1, factor);
 
 int local(int n, bool first) {
   final total = walk(n, 0);
@@ -19,8 +22,10 @@ void main(List<String> args) {
   final n = 1000000 + args.length;
   if (n == 1000000) {
     print(local(n, true) + local(n, false));
-  } else {
+  } else if (n == 1000001) {
     // The short call still needs the original function.
-    print(sum(n) + sum(4));
+    print(sum(3, n) + sum(3, 4));
+  } else {
+    print(seeded(17, 7, n, 3));
   }
 }

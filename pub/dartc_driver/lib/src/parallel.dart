@@ -54,12 +54,11 @@ extension _NativeThreads on ObjectPlan {
       scalars: _scalars!,
       frameBytes: (body) => integerFrameBound(body.lower()),
     );
-    final ranges = <Declaration, MirFunction>{
-      // A range has five fresh words for the bounds, zero and loop parameters.
+    final ranges = <Declaration, SumRange>{
       for (final MapEntry(key: id, value: bounds) in work.entries)
         if (bounds.counter != null &&
-            bounds.stackBytes + 48 <= _uncheckedStackBytes &&
-            byId[id]!.valueLimit + 5 <= _maxMirValues)
+            bounds.stackBytes + sumRangeValues * 8 <= _uncheckedStackBytes &&
+            byId[id]!.valueLimit + sumRangeValues <= _maxMirValues)
           id: ?sumRange(byId[id]!, (
             library: 'dartc:sum',
             name: symbols[id]!,
@@ -68,13 +67,13 @@ extension _NativeThreads on ObjectPlan {
     final entries = <Declaration, LirFunction>{};
     Declaration worker(Declaration id) => entries.putIfAbsent(id, () {
       final entry = (library: 'dartc:worker', name: symbols[id]!);
-      final range = ranges[id];
+      final range = ranges[id]?.body;
       return workerEntry(entry, range ?? byId[id]!, reduction: range != null);
     }).declaration;
 
     final scheduled = ParallelCalls(
       run: runRanges,
-      reductions: ranges.keys.toSet(),
+      reductions: ranges,
       worker: worker,
       minimumIterations: _threadCost,
       stackBytes: _uncheckedStackBytes,
@@ -100,11 +99,11 @@ extension _NativeThreads on ObjectPlan {
       final live = _references(
         {
           for (final body in scheduled) body.declaration: body,
-          for (final range in ranges.values) range.declaration: range,
+          for (final range in ranges.values) range.body.declaration: range.body,
         },
         [
           ...roots,
-          for (final id in entries.keys) ranges[id]?.declaration ?? id,
+          for (final id in entries.keys) ranges[id]?.body.declaration ?? id,
         ],
       );
       scheduled.removeWhere((body) => !live.contains(body.declaration));
@@ -125,11 +124,13 @@ extension _NativeThreads on ObjectPlan {
     Map<Declaration, LirFunction> entries,
     List<LirFunction> runtime,
   ) {
-    // The indirect call enters one adapter. A sum range can add five
-    // words to the original body, rounded up to a 16-byte boundary.
+    // The indirect call enters one adapter. A sum range can add
+    // a further six words to the original body.
     final extra = callFrameBounds(
       runtime,
-      indirectBytes: entries.values.map(integerFrameBound).reduce(max) + 48,
+      indirectBytes:
+          entries.values.map(integerFrameBound).reduce(max) +
+          sumRangeValues * 8,
     )[runRanges]!;
     final plan = {for (final body in scheduled) body.declaration: body};
     final work = scalarWork(
@@ -157,12 +158,12 @@ extension _NativeThreads on ObjectPlan {
 
   List<Fragment> _threadCode(
     Map<Declaration, LirFunction> entries,
-    Map<Declaration, MirFunction> ranges,
+    Map<Declaration, SumRange> ranges,
     bool transfers,
     List<LirFunction> runtime,
   ) {
     if (entries.isEmpty && !transfers) return const [];
-    final reductions = [for (final id in entries.keys) ?ranges[id]];
+    final reductions = [for (final id in entries.keys) ?ranges[id]?.body];
     for (final fn in reductions) {
       _signatures?[fn.declaration] = fn.parameters.length;
       _verifyMir(fn, .functionOptimization, closed: true);

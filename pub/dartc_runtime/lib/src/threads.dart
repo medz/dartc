@@ -277,6 +277,9 @@ LirFunction workerEntry(
   final args = <ValueId>[];
   if (reduction) {
     args.addAll([block.read(range, _past), block.read(range, _first)]);
+    if (target.parameters.length == 3) {
+      args.add(block.offset(block.read(range, _context), _args));
+    }
   } else {
     final record = block.read(range, _context);
     for (var i = 0; i < target.parameters.length; i++) {
