@@ -9,6 +9,13 @@ A proof binds code only when `dart run tool/formal.dart` makes Lean check what t
 
 Model only what the algorithm's claim needs, in `formal/lean/dartc/<package>/`.
 
+Start from the pinned language, public library or ABI contract and the actual
+SSA inputs. Legacy layouts, VM behavior and test outputs cannot supply proof
+assumptions. Prove a shared rule once. Bind it to every consumer whose
+encoding or ABI the proof depends on. Cover Linux ARM64 as well as Darwin
+for shared AArch64 code, and bind Linux x64 to its own emitted instructions.
+See [native acceptance](../../../ARCHITECTURE.md#native-acceptance).
+
 - Reuse `optimize/mir.lean` for blocks, transfers and environments, `optimize/blocks.lean` for lemmas about them, and `optimize/heap.lean` for objects. Write a model of your own only when the claim needs values those do not have, as `optimize/regions.lean` does to tell references from scalars.
 - Leave operations abstract: a relation from an environment and a state to a value and a state. Assume only what the claim needs, and name each assumption in the theorem, as `Local`, `Objects` and `Arithmetic` do.
 - Make what MIR's types guarantee part of the semantics, so that a run that breaks them does not exist. Do not add it as a hypothesis on every theorem.

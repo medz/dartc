@@ -1,0 +1,32 @@
+name: Native acceptance
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  push:
+    branches: [main]
+    paths:
+      - src/**
+      - pub/**
+      - tool/acceptance.dart
+      - .github/workflows/acceptance.yml
+
+permissions:
+  contents: read
+
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # The pull request checkout is a merge with the base as first parent.
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: '3.14.0'
+      - name: Check the migration boundary and pull request evidence
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: dart tool/acceptance.dart "$BASE"

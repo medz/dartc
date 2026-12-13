@@ -51,8 +51,8 @@ members, and each package declares its own dependencies. In this layout,
 | --- | --- |
 | `pub/dartc/` | Published CLI, compiler API, interop declarations and bundled compiler libraries. |
 | `pub/dartc_*/` | Internal Dart packages developed for dartc. Their boundaries follow the compilation features and public interfaces they provide. |
-| `src/` | The existing compiler. It uses the new packages as their capabilities become available. |
-| `std/` | Upstream Dart standard-library sources copied from `dart-lang/sdk`. |
+| `src/` | The existing compiler and its remaining callers. Delete code here as the independent packages take over. |
+| `src/sdk/std/` | Pinned upstream library declarations and sources. Their final location is `std/` after #274. |
 | `third_party/` | Third-party checkouts. The `language/` submodule pins the Dart language specification and adopted feature specifications; `co19/` pins the official conformance suite. |
 | `tool/` | Workspace commands: building dartc with itself, packaging releases and generating library data. |
 | `fuzz/` | A workspace package that compares generated programs built by dartc with the official `dart`. |
@@ -127,6 +127,56 @@ also supplies layout rules, import rules and an image writer to `dartc_linker`.
 
 Windows and WebAssembly are planned backends. The current release targets are
 macOS ARM64, Linux ARM64 and Linux x64. [Supported platforms](README.md#supported-platforms)
+
+## Native acceptance
+
+Start with the complete Dart program or the real caller of a library. Define
+what it must observe from the pinned language rules, public declarations and
+target ABI. Identify the implementation choices these leave open. Design from
+that contract and the capabilities already in `pub/`. A VM patch, a layout
+in `src/` or a historical proposal in an issue can explain a cost or a caller
+to retire. None defines how SSA must represent a value or implement a service.
+
+Deliver a shared capability together on **macOS ARM64, Linux ARM64 and Linux
+x64**. A platform-specific contract needs the hosts where it applies, including
+both Linux architectures for Linux functionality and both operating systems for
+shared AArch64 code. Run a shared control on the other supported hosts. Add a
+new target to the same checks when introducing it.
+
+| Claim | Evidence on each host |
+| --- | --- |
+| Executable | Run the ordinary build with `--report-backend` and the strict build with `--require-ssa --report-backend`. Check `backend=ssa`, the target, output and exit status. |
+| Mixed boundary | Name the bodies in `SsaExecutableContract`. Exercise both call directions and make the caller observe the result. Report the remaining owner and reason. Use a separate strict control for the SSA capability. |
+| Object or static archive | Require the exported Dart bodies in `SsaObjectContract`. Link and run an independent caller with the generated header. Name any remaining adapter. |
+| Shared library | Load it and call its exports. The existing compiler still supplies its bodies. A shared image writer proves no SSA body ownership. |
+
+Cross-generation checks bytes. Emulation checks behavior. A successful fallback,
+a skipped fixture or an uncalled symbol cannot establish native SSA execution.
+Keep these cases separate in the report. The [command](test/command_test.dart),
+[mixed](test/crossing_test.dart) and [library](test/library_test.dart) tests
+exercise the distinct contracts.
+
+For **each implementation** that affects native programs, build an equivalent
+hand-written C program and a hand-written assembly version of the hot work
+inside the same caller. Use AArch64 on each ARM64 host and x86-64 on Linux x64.
+Match the observable work, inputs, lifetime, allocation, safety checks and
+thread budget. Measure the complete path and the hot part separately. A C
+caller that invokes the Dart code only checks interoperation. Disassembly of
+compiler output only shows what the compiler emitted.
+
+Require at least the speed of optimized C on each workload and target. Account
+for generated text against C and assembly, the final linked bytes, peak RSS
+and compiler costs. Include small and large inputs and controls that need the
+general path. A regression on one host or workload remains visible even when
+others improve. Missing measurements and inconclusive comparisons remain open.
+Publish the sources, inputs, commands and per-host results with the change.
+[Measurement procedure](.agents/skills/dartc-codegen-performance/SKILL.md)
+· [Reference runs](bench/README.md#native-references)
+
+Deliver [native parallelism](https://github.com/medz/dartc/issues/392) with
+each capability. Demonstrate actual overlap on eligible work, a required
+serial case and the cost including startup and join. Bind new algorithms to
+their [proofs](formal/README.md) through the implementation that runs.
 
 ## From a Dart function to machine code
 
@@ -592,9 +642,12 @@ During development, the compiler in `src/` calls them through its normal
 compilation path. All three targets use mixed builds by default for
 executables, object files and static libraries.
 
-Each capability that `pub/` takes over deletes the part of `src/` it replaces.
-`src/` is organized by compilation stage, so replacements follow its modules
-from the bottom up, where a module can be handed over whole:
+The order describes **responsibilities to replace and code to delete**.
+Implement each capability independently in its owning package. Follow
+the existing calls through `dartc_driver`. A change retires old code with
+its last caller. Copying files, rewriting their algorithms in LIR, exposing a
+second driver bridge or loading legacy code as a private SDK library would
+leave the existing implementation in charge.
 
 1. [Object writing, archives and linking](https://github.com/medz/dartc/issues/362)
    now run in `dartc_object`, `dartc_linker`, `dartc_macos` and `dartc_linux`
@@ -605,9 +658,13 @@ from the bottom up, where a module can be handed over whole:
    `dartc_aarch64` and `dartc_x86_64` through `dartc_isa`. The selectors in
    `src/lib/src/emit/` still choose the instructions, registers and calling
    conventions for the existing compiler.
-3. The object layout, allocation, stack maps and collector
-   (`src/lib/src/heap/`) move to `dartc_runtime`. After this, a value of any
-   type can cross between code built by the two compilers.
+3. [Shared heap](https://github.com/medz/dartc/issues/364). Use the
+   [SSA heap](#heap-and-collection) for both sides of a call. One layout,
+   allocator, stack-map contract and collector must keep values alive across
+   both kinds of frame. Exercise allocation, reference stores, weak edges
+   and forced collection in both directions. Delete the old collector.
+   Type tests, unwinding and other unrelated services under `src/lib/src/heap/`
+   retire with their callers in step 4.
 4. Functions move one by one: `pub/` builds every function it supports. Once it
    covers a construct for all types, the matching part of
    `src/lib/src/translate/` goes.
@@ -628,8 +685,12 @@ keep a legacy C adapter even when its Dart body is new. Keep the expected
 names in the fixture, not in the driver's ownership plan.
 [Native object tests](test/library_test.dart)
 
-One new capability can replace code in several old modules. Delete that code
-in place once its last caller is gone. `test/code_rules_test.dart` records the
-files and lines of `src/`: wiring to `pub/` raises the record and deletion
-lowers it. Retire `src/` when the compiler refactor is complete and the
+Delete the legacy implementation. A cutover may require an existing
+caller to invoke the new API directly through `dartc_driver`, as in #364.
+Identify and agree on those calls before editing. Never introduce an
+adapter or a second implementation. The [base comparison](tool/acceptance.dart)
+rejects new files under `src/`, growth and detectable transfers into
+`pub/`. It lists changed callers for review. The
+[code rules](test/code_rules_test.dart) record the files and lines left.
+Retire `src/` when the compiler refactor is complete and the
 upstream standard-library copy has moved to `std/`. [Migration roadmap](https://github.com/medz/dartc/issues/244)

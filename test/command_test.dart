@@ -66,18 +66,28 @@ void main() {
     expect(result.errors, isNotEmpty);
   });
 
-  test('pub/ builds a program, the same bytes each time', () async {
+  test('default and strict builds both use SSA on this host', () async {
     final main = source("void main() { print('hello'); }");
     final program = '${work.path}/program';
-    final arguments = [main, '--require-ssa', '--report-backend'];
-    final built = await _dartc([...arguments, '-o', program]);
     final label = target.label.replaceAll('_', '-');
-    expect(built, (code: 0, output: 'backend=ssa target=$label\n', errors: ''));
-    final run = await Process.run(program, const []);
-    expect((run.exitCode, run.stdout), (0, 'hello\n'));
-    await _dartc([...arguments, '-o', '$program-again']);
+    for (final strict in [false, true]) {
+      final path = strict ? '$program-strict' : program;
+      final built = await _dartc([
+        main,
+        if (strict) '--require-ssa',
+        '--report-backend',
+        '-o',
+        path,
+      ]);
+      expect(built, (
+        code: 0,
+        output: 'backend=ssa target=$label\n',
+        errors: '',
+      ));
+      await expectRuns(path, output: 'hello\n');
+    }
     expect(
-      File('$program-again').readAsBytesSync(),
+      File('$program-strict').readAsBytesSync(),
       File(program).readAsBytesSync(),
     );
   }, tags: 'native');

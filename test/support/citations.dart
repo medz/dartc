@@ -1,7 +1,6 @@
 /// Checks what text cites as language requirements and official divergences.
 ///
-/// It uses only `dart:` libraries, so `tool/ci.dart` can run it before the
-/// workspace is resolved.
+/// The code rules test reads the checkout pinned by the repository.
 library;
 
 import 'dart:convert';

@@ -4,29 +4,34 @@ reviews:
   path_instructions:
     - path: "src/**"
       instructions: >-
-        src/ is the existing compiler, which the packages in pub/ replace.
-        Request changes when this pull request adds a capability here instead
-        of in pub/. Accept wiring that calls pub/ through dartc_driver and the
-        deletion of what pub/ replaces. When the recorded file or line count
-        of src/ in test/code_rules_test.dart rises, check that the added lines
-        are such wiring.
+        Verify that each deletion retires a responsibility independently
+        implemented in pub/. Only an explicitly authorized cutover such as
+        #364 may redirect existing calls directly to the new public API.
+        Flag implementations, adapters, second runtimes, copies and
+        relocated code even when the net line count falls.
     - path: "pub/**"
       instructions: >-
-        Request changes when a design follows the official Dart VM or AOT
-        compiler, such as its object layout, integer boxing, stack checks,
-        embedding or runtime startup, without a clause of the pinned
-        specification in third_party/language that requires it. Check that
+        Compare the design with ARCHITECTURE.md, especially Native acceptance.
+        Request changes for a port from src/ or VM/AOT internals, even if
+        rewritten as LIR or hidden behind generated SDK sources. Check that
         each cited specification link names the commit the submodule pins and
         a line that says what is claimed. A library guarantee rests on its
         declaration and documentation comment in src/sdk/std, never on the
         documentation site. Code here never imports src/ or the
-        dartc_compiler package.
+        dartc_compiler package. Check the actual SSA bodies on macOS ARM64,
+        Linux ARM64 and Linux x64, including the default build. Require
+        equivalent hand-written C and assembly controls on each applicable
+        host. A C caller or disassembly alone cannot establish C performance.
+        Flag slower workloads, cherry-picked inputs, unequal lifetimes,
+        weaker safety checks, hidden costs and missing native overlap or
+        mandatory serial controls. Check new algorithms against their
+        soundness proof and the binding to actual output in tool/formal.dart.
     - path: "test/**"
       instructions: >-
-        Tests build through pub/ alone and skip what pub/ refuses as not
-        supported yet. A test of an object built with experimentalSsa names
-        the functions pub/ must build; flag a name removed from that set or
-        allowsLegacy turned on without a reason. A program in test/programs
+        A required native test must run. Flag fallback, skips, platform
+        filters and dependency exceptions that hide failures. Mixed calls
+        and objects must name the functions pub/ must build. Check every
+        removal and every use of allowsLegacy. A program in test/programs
         either records a decision against the official dart with an
         `// official:` line or is a regression found by fuzzing.
 
@@ -64,7 +69,7 @@ issue_enrichment:
           diagnostics, or compile-time analysis and constant evaluation.
       - label: "area: translation"
         instructions: >-
-          Apply to translation of resolved Dart into HIR, including
+          Apply to translation of resolved Dart into SSA MIR, including
           null-short chains, closures, dispatch, and type adaptation.
       - label: "area: runtime"
         instructions: >-
@@ -72,7 +77,7 @@ issue_enrichment:
           equality, identity, runtime types, allocation, GC, and unwinding.
       - label: "area: stdlib"
         instructions: >-
-          Apply to Dart standard-library API behavior or patches in sdk/native.
+          Apply to Dart standard-library behavior and its implementation in pub/.
       - label: "upstream: dart-sdk"
         instructions: >-
           Apply when the requested work depends on or verifies a specific

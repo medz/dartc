@@ -9,6 +9,83 @@ A program names its arguments on a first line `// Arguments: …`. `lists` and `
 [Native parallelism](parallel.md) compares the generated serial and threaded
 programs, checks thread overlap and measures a compiler rebuilding itself.
 
+## Native references
+
+[Native acceptance](../ARCHITECTURE.md#native-acceptance) applies to each
+implementation that affects a generated program. Run on **macos-arm64**,
+**linux-arm64** and **linux-x64**. Use a native machine and the compiler
+built from the commit under review. Record default and strict backend
+reports, or the actual SSA bodies exercised by a mixed or C caller.
+
+Write the same work in C and the hot path in assembly, with one caller for
+both. Use AArch64 on ARM64 and x86-64 on x64. Match input, outputs, lifetime,
+allocation, error checks, order, concurrency and external calls. Inspect the
+optimized C to ensure it still does the work. Keep the controls in a scratch
+directory and publish the sources and exact build commands with the results.
+
+To reproduce a complete comparison locally from reviewed measurement
+notes, build `build/dartc` from the current commit and run
+`dart run bench/compare.dart --references HEAD^ bench/lists.md`. The
+[example](lists.md) names the fenced blocks for the program, expected
+stdout, common caller, C function and two assembly variants. Only run
+trusted notes. The tool builds the sources in a temporary directory, checks
+both SSA executables and measures the strict one.
+
+On the [manual CI workflow](../.github/workflows/ci.yml), set `references`
+to the path of reviewed notes in the checkout, such as `bench/lists.md`,
+and `parallel_base` to the full base commit. This builds the current
+compiler on each native runner, then records one comparison per host in
+the job summaries. This mode collects evidence, including regressions.
+
+For custom callers, with the two controls and an independent expected stdout file
+in `$work`, run the following at the candidate commit. Set `base` to the
+revision before the change. This comparison times three programs at one
+revision. The separate revision comparison above measures the change.
+
+```sh
+build/dartc "$work/program.dart" --report-backend -o "$work/default"
+build/dartc "$work/program.dart" --require-ssa --report-backend -o "$work/program"
+"$work/default" > "$work/observed" && cmp "$work/expected" "$work/observed"
+clang -O2 -g0 -fwrapv "$work/caller.c" "$work/kernel.c" -o "$work/c"
+clang -O2 -g0 "$work/caller.c" "$work/kernel.s" -o "$work/assembly"
+dart run bench/compare.dart --references "$base" "$work/program" "$work/c" \
+  "$work/assembly" "$work/expected" -- --require-ssa --report-backend
+```
+
+Arguments after the expected file go to all programs. Options after `--`
+describe how the Dart program was built. The runner checks exit status and
+exact stdout on warmup and all 11 timed launches. It rotates the programs
+with a second copy of C as a noise control. The table reports file and text
+bytes, median elapsed time including process launch, spread and peak RSS.
+Lengthen short workloads and measure the hot work separately. Report the
+CPU, OS, tools, flags, input and repetitions. Show each loss and inconclusive
+case. A speedup needs the control and spread test above.
+
+### Pull requests
+
+For changes to production Dart under `pub/`, paste the printed
+`dartc-benchmark` blocks in the PR body. Use the full `before` hash, the
+current PR head as `after`, `target`, `options` (an array, empty for
+defaults), `program` and positive `microseconds` medians for `dartc`,
+`c`, `assembly` and `control`. Compare each affected workload on each host.
+The median must be at least as fast as C. Rerun noisy or inconclusive cases
+before claiming parity. Include the measurements and commands alongside.
+
+Only for **unaffected output**, replace `microseconds` with
+`"unchanged": ["<before SHA-256>", "<after SHA-256>"]` in a control's
+block. Hash the two actual artifacts and explain why their identical bytes
+cover that host. This cannot qualify a new capability. A compiler-only change
+also needs its own build measurements.
+
+Run `dart tool/acceptance.dart "$base" pr.md` locally after committing.
+CI reports changes to old callers, rejects new files or growth in `src/`,
+and flags [copies detected by
+Git](https://git-scm.com/docs/git-diff).
+On ready PRs it checks the reported numbers and host coverage again when the
+description or head changes. Review still checks independent design, the
+actual artifacts and SSA ownership, equivalent work and reproducibility.
+Keep timing out of unit tests.
+
 ## Results
 
 On macOS ARM64, `dart_style` formatted its 82 library files and `markdown` rendered the formatter’s changelog. The small programs cover building and dropping lists, old objects refilled with young ones, prime sieving, tree allocation and the same integer sum with and without a record. Memory and time are medians of six runs.

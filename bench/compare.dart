@@ -8,18 +8,27 @@
 /// [--conformance] [-- dartc options]`. The commits default to HEAD for
 /// after; changes not committed are not measured. Each commit keeps its
 /// worktree and build in `.dart_tool/compare` for the next comparison.
+///
+/// With --references, compare a linked program with independently built C
+/// and assembly controls. See bench/README.md for the common caller contract.
 library;
 
 import 'dart:convert';
+import 'dart:ffi' show Abi;
 import 'dart:io';
 import 'dart:math';
 
 import 'format.dart';
 import 'programs.dart';
 
+part 'references.dart';
+
 const _usage =
     'Usage: dart run bench/compare.dart --with=<seed> <before> [after] [--runs=<n>] '
-    '[--conformance] [-- <dartc options>]';
+    '[--conformance] [-- <dartc options>]\n'
+    '       dart run bench/compare.dart --references <before> <notes.md>\n'
+    '       dart run bench/compare.dart --references <before> <program> <c> '
+    '<assembly> <expected-output> [arguments] [-- <dartc options>]';
 
 typedef _Side = ({String name, String commit, String root, String dartc});
 
@@ -27,6 +36,11 @@ Future<void> main(List<String> arguments) async {
   final split = arguments.indexOf('--');
   final own = split < 0 ? arguments : arguments.sublist(0, split);
   final options = split < 0 ? <String>[] : arguments.sublist(split + 1);
+  if (own.firstOrNull == '--references') {
+    _requireCommittedSources(_repository());
+    _referenceCommand(own, split, options);
+    return;
+  }
   final commits = [
     for (final a in own)
       if (!a.startsWith('--')) a,
@@ -56,6 +70,26 @@ Future<void> main(List<String> arguments) async {
     exit(64);
   }
   final repository = _repository();
+  _requireCommittedSources(repository);
+  final scratch = Directory('$repository/.dart_tool')
+      .createTempSync('compare-');
+  try {
+    final bootstrap = _Bootstrap(repository, seed.path, scratch);
+    final before = _side('before', commits.first, bootstrap);
+    final after = _side(
+      'after',
+      commits.length == 2 ? commits[1] : 'HEAD',
+      bootstrap,
+    );
+    _programs(before, after, options, runs.firstOrNull ?? 11, scratch);
+    if (conformance) await _conformance(before, after);
+    _receipt(before.commit, after.commit, options);
+  } finally {
+    scratch.deleteSync(recursive: true);
+  }
+}
+
+void _requireCommittedSources(String repository) {
   final changes =
       _run('git', [
             'status',
@@ -75,25 +109,72 @@ Future<void> main(List<String> arguments) async {
     );
     exit(64);
   }
-  final scratch = Directory('$repository/.dart_tool')
-      .createTempSync('compare-');
+}
+
+void _receipt(
+  String before,
+  String after,
+  List<String> options, [
+  Map<String, Object> evidence = const {},
+]) {
+  final block = const JsonEncoder.withIndent('  ').convert({
+    'before': before,
+    'after': after,
+    'target': _target(),
+    'options': options,
+    ...evidence,
+  });
+  print('\n```dartc-benchmark\n$block\n```');
+}
+
+/// All four programs share the same arguments and output oracle. A second
+/// copy of C measures run-to-run noise in the same rotation.
+void compareReferences(
+  String base,
+  String program,
+  String c,
+  String assembly,
+  String oracle, {
+  List<String> arguments = const [],
+  required List<String> options,
+}) {
+  String revision(String ref) =>
+      (_run('git', [
+                'rev-parse',
+                '--verify',
+                '--end-of-options',
+                '$ref^{commit}',
+              ], _repository()).stdout
+              as String)
+          .trim();
+  final before = revision(base), after = revision('HEAD');
+  final expected = File(oracle).readAsStringSync();
+  final scratch = Directory.systemTemp.createTempSync('dartc-references-');
   try {
-    final bootstrap = _Bootstrap(repository, seed.path, scratch);
-    final before = _side('before', commits.first, bootstrap);
-    final after = _side(
-      'after',
-      commits.length == 2 ? commits[1] : 'HEAD',
-      bootstrap,
-    );
-    _programs(before, after, options, runs.firstOrNull ?? 11, scratch);
-    if (conformance) await _conformance(before, after);
-    final block = const JsonEncoder.withIndent('  ').convert({
-      'before': before.commit,
-      'after': after.commit,
-      'target': _target(),
-      'options': options,
+    final paths = [
+      File(c).absolute.path,
+      File(program).absolute.path,
+      File(assembly).absolute.path,
+      File(c).copySync('${scratch.path}/control').path,
+    ];
+    final samples = _time(paths, arguments, expected, 11);
+    const names = ['c', 'dartc', 'assembly', 'control'];
+    print('| Program | File | Text | Time | Spread | Peak RSS | vs C |');
+    print('| --- | ---: | ---: | ---: | ---: | ---: | --- |');
+    for (final (i, name) in names.indexed) {
+      _row(
+        name,
+        paths[i],
+        samples[i],
+        i == 0 || i == 3 ? '' : _verdict(samples[0], samples[i], samples[3]),
+      );
+    }
+    _receipt(before, after, options, {
+      'program': File(program).uri.pathSegments.last,
+      'microseconds': {
+        for (final (i, name) in names.indexed) name: samples[i].median,
+      },
     });
-    print('\n```dartc-benchmark\n$block\n```');
   } finally {
     scratch.deleteSync(recursive: true);
   }
@@ -238,7 +319,7 @@ void compareExecutables(
 
 /// Runs each executable once, then [runs] times, rotating which goes first,
 /// and checks that each prints [expected].
-List<({List<int> micros, int rss})> _time(
+List<_Sample> _time(
   List<String> executables,
   List<String> arguments,
   String expected,
@@ -249,7 +330,9 @@ List<({List<int> micros, int rss})> _time(
   // The first launch of a new executable also pays for checking its
   // signature, so it is not timed.
   for (final executable in executables) {
-    _run(executable, arguments, null);
+    if (_run(executable, arguments, null).stdout != expected) {
+      throw StateError('$executable printed something else.');
+    }
   }
   for (var round = 0; round < runs; round++) {
     for (var k = 0; k < executables.length; k++) {
@@ -270,8 +353,17 @@ List<({List<int> micros, int rss})> _time(
   }
   return [
     for (var i = 0; i < executables.length; i++)
-      (micros: micros[i]..sort(), rss: rss[i]),
+      _Sample(micros[i]..sort(), rss[i]),
   ];
+}
+
+final class _Sample(final List<int> micros, final int rss) {
+  double get median =>
+      (micros[(micros.length - 1) ~/ 2] + micros[micros.length ~/ 2]) / 2;
+
+  int get spread => micros.length < 4
+      ? micros.last - micros.first
+      : micros[micros.length - 2] - micros[1];
 }
 
 /// Peak resident bytes from `/usr/bin/time`: bytes on macOS, KiB on Linux.
@@ -288,32 +380,30 @@ int peakBytes(String report) => Platform.isMacOS
 /// One row each for before and after. A gain counts only when it exceeds the
 /// control's apparent gain by twice the widest spread of the three, as the
 /// skill asks.
-void _report(
-  String name,
-  String before,
-  String after,
-  List<({List<int> micros, int rss})> samples,
-) {
-  double median(List<int> s) => (s[(s.length - 1) ~/ 2] + s[s.length ~/ 2]) / 2;
-  int spread(List<int> s) =>
-      s.length < 4 ? s.last - s.first : s[s.length - 2] - s[1];
+void _report(String name, String before, String after, List<_Sample> samples) {
   final [b, a, c] = samples;
-  final base = median(b.micros);
-  final gain = (base - median(a.micros)) / base;
-  final widest = [b, a, c].map((s) => spread(s.micros)).reduce(max);
-  final noise = ((base - median(c.micros)) / base).abs() + 2 * widest / base;
-  final verdict = gain > noise
+  _row('$name before', before, b, '');
+  _row('$name after', after, a, _verdict(b, a, c));
+}
+
+String _verdict(_Sample b, _Sample a, _Sample c) {
+  final base = b.median;
+  final gain = (base - a.median) / base;
+  final widest = max(max(b.spread, a.spread), c.spread);
+  final noise = ((base - c.median) / base).abs() + 2 * widest / base;
+  return gain > noise
       ? 'faster ${(gain * 100).toStringAsFixed(1)}%'
       : gain < -noise
       ? 'slower ${(-gain * 100).toStringAsFixed(1)}%'
       : 'inconclusive';
-  for (final (side, file, s) in [('before', before, b), ('after', after, a)]) {
-    print(
-      '| $name $side | ${File(file).lengthSync()} | ${_text(file)} | '
-      '${formatTime(median(s.micros))} | ${formatTime(spread(s.micros))} | '
-      '${formatBytes(s.rss)} | ${side == 'after' ? verdict : ''} |',
-    );
-  }
+}
+
+void _row(String name, String file, _Sample sample, String verdict) {
+  print(
+    '| $name | ${File(file).lengthSync()} | ${_text(file)} | '
+    '${formatTime(sample.median)} | ${formatTime(sample.spread)} | '
+    '${formatBytes(sample.rss)} | $verdict |',
+  );
 }
 
 /// Whether two executables have the same bytes, which need no timing.
@@ -409,11 +499,12 @@ Map<String, String> _outcomes(String json) {
   return outcomes;
 }
 
-String _target() {
-  final machine = (_run('uname', ['-m'], null).stdout as String).trim();
-  final arch = machine == 'x86_64' ? 'x64' : 'arm64';
-  return '${Platform.isMacOS ? 'macos' : 'linux'}-$arch';
-}
+String _target() => switch (Abi.current()) {
+  Abi.macosArm64 => 'macos-arm64',
+  Abi.linuxArm64 => 'linux-arm64',
+  Abi.linuxX64 => 'linux-x64',
+  final abi => throw UnsupportedError('No native benchmark target for $abi.'),
+};
 
 String _first(ProcessResult result) =>
     '${result.stderr}${result.stdout}'.trim().split('\n').first;

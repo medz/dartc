@@ -1,10 +1,13 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:analyzer/dart/analysis/analysis_context_collection.dart';
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:test/test.dart';
 
+import '../tool/acceptance.dart' show benchmarkErrors;
 import 'support/citations.dart';
 import 'support/dependencies.dart';
 
@@ -24,8 +27,8 @@ const _longer = {
   'src/lib/src/translate/dispatch.dart _adapt': 98,
 };
 
-/// The Dart files and lines of the existing compiler in `src/`. Wiring to
-/// `pub/` raises them and deleting what `pub/` replaces lowers them.
+/// Deleting a legacy caller lowers these counts. The base diff in
+/// tool/acceptance.dart checks additions even if the totals fall.
 const _legacy = (files: 317, lines: 55015);
 
 /// The files of this repository matching [patterns], without the official
@@ -56,6 +59,21 @@ void main() {
     expect(dependencyViolations(_sources()), isEmpty);
   });
 
+  test('the analyzer covers every Dart source in pub/', () {
+    final analysis = AnalysisContextCollection(
+      includedPaths: [Directory('pub').absolute.path],
+    );
+    addTearDown(analysis.dispose);
+    final excluded = [
+      for (final path in _sources(['pub/*.dart']))
+        if (!analysis.contexts.any(
+          (context) => context.contextRoot.isAnalyzed(File(path).absolute.path),
+        ))
+          path,
+    ];
+    expect(excluded, isEmpty);
+  });
+
   test('citations name pinned language lines and explain divergences', () {
     final citations = Citations.pinned();
     final found = [
@@ -74,6 +92,37 @@ void main() {
     expect(_sources(['*.py', '*.sh', '*.jq', '*.js', '*.rb', '*.pl']), isEmpty);
   });
 
+  test('native comparisons cover the head, every host and every result', () {
+    final head = 'a' * 40, digest = 'b' * 64;
+    String block(String target, {String? after, int? time}) {
+      final record = jsonEncode({
+        'before': 'c' * 40,
+        'after': after ?? head,
+        'target': target,
+        'options': <String>[],
+        'program': 'lists',
+        if (time == null)
+          'unchanged': [digest, digest]
+        else
+          'microseconds': {
+            'c': 12,
+            'dartc': time,
+            'assembly': 9,
+            'control': 12,
+          },
+      });
+      return '```dartc-benchmark\n$record\n```\n';
+    }
+
+    final arm = block('macos-arm64') + block('linux-arm64', time: 11);
+    final old = block('linux-x64', after: 'd' * 40, time: 12);
+    final complete = arm + block('linux-x64', time: 10);
+    expect(benchmarkErrors(arm + old, head).single, contains('linux-x64'));
+    expect(benchmarkErrors(complete, head), isEmpty);
+    final loss = block('linux-x64', time: 14);
+    expect(benchmarkErrors(complete + loss, head).single, contains('slower'));
+  });
+
   test('src/ has the files and lines recorded for it', () {
     final legacy = [
       for (final path in _sources())
@@ -86,7 +135,7 @@ void main() {
     expect(
       (files: legacy.length, lines: lines),
       _legacy,
-      reason: 'New capability goes into pub/. Record the new size in _legacy.',
+      reason: 'Retire legacy code with its callers and update _legacy.',
     );
   });
 

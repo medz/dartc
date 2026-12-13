@@ -224,6 +224,12 @@ dartc math.dart --kind shared \
 
 Cross-compilation does not require a matching host. Running or loading the result requires the selected target environment.
 
+On all three targets, dartc uses SSA by default for the executable, object and
+static library code it supports. The existing compiler handles the rest and
+still builds shared library bodies. Use `--report-backend` to see which
+compiler built an executable. For a program that must use SSA throughout,
+combine it with `--require-ssa`. [Backend checks](ARCHITECTURE.md#native-acceptance)
+
 ## Know what to expect
 
 dartc follows the Dart language specification and the documented behavior of the core libraries. Where they define what happens, programs are checked against the official Dart SDK. The [benchmarks](bench/README.md) give time, memory use and executable size for specific programs.
@@ -255,7 +261,7 @@ dartc <source.dart> -o <output> [options]
 | `--no-ssa` | Build with the existing compiler alone. By default the SSA compiler builds the functions it supports and the existing compiler the rest. |
 | `--require-ssa` | Require an executable built entirely with SSA. |
 | `--parallel` | Experimental. Let generated SSA code run independent work on native threads. The work and the CPUs available at run time determine the thread count. Off by default. |
-| `--report-backend` | Report the executable's actual backend and any fallback reason. |
+| `--report-backend` | Report the executable's target, actual backend (`ssa`, `mixed` or `legacy`) and any fallback reason. |
 | `--asset <id>=<supply>` | Supply the code asset that `@Native` functions or `DynamicLibrary.codeAsset` name by `<id>`: a dynamic library file, which is copied to `lib/` beside the executable, `system:<name>` for a library the system loads by name, or `process`. Repeatable. An ID with no supply is looked up in the process. |
 | `--no-hooks` | Run no build hooks. By default dartc compiles and runs the `hook/build.dart` of every package the program depends on, as `dart run` does, with no Dart SDK, and places the code assets they supply; `--asset` wins for the same ID. |
 | `--report-assets` | Report the build hooks that ran or were reused, and each code asset ID the executable references and where it is found. |

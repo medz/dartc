@@ -278,7 +278,11 @@ String? _boundary(
   Uri uri,
   Directive directive,
 ) {
-  if (uri.scheme == 'dart') return null;
+  if (uri.scheme == 'dart') {
+    return owner != _legacyPackage && uri.path.startsWith('_')
+        ? 'use the public SDK, never a private SDK bridge'
+        : null;
+  }
   if (uri.scheme != 'package') {
     final location = root.resolve(path).resolveUri(uri).toString();
     final prefix = root.toString();

@@ -1,3 +1,4 @@
+@Tags(['native'])
 library;
 
 import 'package:test/test.dart';
@@ -24,14 +25,16 @@ void main() {
         test(
           '$objects outlive the calls that make them'
           '${how.isEmpty ? '' : ', ${how.join(', ')}'}',
-          () => buildAndRun(
-            'test/collection/$program.dart',
-            output: output,
-            options: CompileOptions(
-              target: target,
-              optimizations: optimizations,
-              collectsAlways: collectsAlways,
+          () async => expectRuns(
+            await build(
+              'test/collection/$program.dart',
+              options: CompileOptions(
+                target: target,
+                optimizations: optimizations,
+                collectsAlways: collectsAlways,
+              ),
             ),
+            output: output,
           ),
           // Scanning the live heap at every allocation can exceed 30s on CI.
           timeout: collectsAlways ? const Timeout.factor(3) : null,

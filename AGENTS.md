@@ -22,7 +22,11 @@ The standard libraries are `src/sdk/std`, the official sources, patched by `src/
 
 ## Where code goes
 
-The compiler is being rebuilt as the packages in `pub/`, as `ARCHITECTURE.md` describes and issue #244 orders. New capability goes into `pub/`. Builds for macOS ARM64, Linux ARM64 and Linux x64 are mixed by default. `pub/` builds what it supports and `src/` the rest. A change that makes `pub/` take over a part of `src/` deletes that part in the same change, following the bottom-up order in `ARCHITECTURE.md`. `src/` is the existing compiler, built after the official VM and AOT compiler: it takes only the wiring that calls `pub/` through `dartc_driver` and deletions of what `pub/` replaces. `test/code_rules_test.dart` records how many files and lines `src/` has, so a change that grows it shows that in its diff.
+Build each capability independently in `pub/`. Read [the migration order](ARCHITECTURE.md#integration-with-the-existing-compiler) and [#244](https://github.com/medz/dartc/issues/244) before starting. A list of old files in an issue names what to delete. It supplies no design. Start with a caller, the observable contract and the current SSA pipeline. Explain which data, checks and services that program actually needs.
+
+Delete the superseded code in `src/` with its last caller. Only an explicitly authorized cutover such as #364 may also redirect existing calls directly through `dartc_driver` to the new public API. Name those calls and the code retired. Add no implementation, adapter, parallel runtime or new legacy bridge. Never transplant, translate, rename or embed legacy code in `pub/`, or hide it behind an SDK overlay, analyzer exclusion or dependency exception. Resolve missing contracts before expanding scope. Keep the pinned upstream library sources intact until #274.
+
+macOS ARM64, Linux ARM64 and Linux x64 all select SSA by default for supported executable, object and static-library code. Shared library bodies still use the existing compiler. A historical platform restriction, sample implementation or checked box cannot narrow [native acceptance](ARCHITECTURE.md#native-acceptance).
 
 ## Rules
 
@@ -32,15 +36,15 @@ The compiler is being rebuilt as the packages in `pub/`, as `ARCHITECTURE.md` de
 - What is not supported is refused with its position (`Not supported yet: …`). Never generate code that may be wrong.
 - No code for features that are not there yet.
 - Every refactor, new SSA capability or performance change includes its native parallel support on all supported targets (#392). Exercise eligible work and required serial behavior in the same change, including when adding a target.
-- Use the [codegen performance skill](.agents/skills/dartc-codegen-performance/SKILL.md) by default when implementing or reviewing changes to generated programs, including frontend and standard-library migration, runtime services and linking. Establish the complete program's baseline before editing.
+- Use the [codegen performance skill](.agents/skills/dartc-codegen-performance/SKILL.md) for every change to generated programs, including frontend, standard libraries, runtime and linking. Establish a complete program baseline before editing. Measure against equivalent hand-written C and hand-written assembly on each target. Require at least C performance. A faster result than the old compiler alone leaves this open.
 - A change for speed, size or compiling shows what `tool/build.dart` tells before and after: the time dartc takes to build itself and the bytes it makes.
-- A pull request claiming a change in speed or size includes a `dartc-benchmark` fenced JSON block with `before` and `after` (full commit hashes), and the shared `target` and `options`. Use `[]` for default options. Point to the measurements and explain why they represent the intended workload. CI reuses the native smoke results for executable ownership and execution.
+- For changes to production Dart in `pub/`, run `dart tool/acceptance.dart <base> <pr.md>`. Include the [per-host benchmark blocks](bench/README.md#native-references) for the PR head. Report unchanged artifacts only where generated output is unaffected. Every speed or size claim still needs a before/after comparison. CI checks the migration boundary and reported evidence. Review the actual sources, workloads and results.
 
 ## Tests
 
-Tests build with `pub/` alone, through `test/support/compile.dart`, and skip what `pub/` refuses as not supported yet. Write no test for a feature `pub/` does not have.
+Exploratory tests build with `pub/` alone through `test/support/compile.dart` and can skip unsupported programs. Only claim an implemented capability when its required tests run.
 
-The `native` smoke tests cover existing guarantees on each supported host. A refusal fails these tests. The command must report and run the requested SSA executable, and the C callers must run with the named SSA bodies. Run them with `dart test --tags native`.
+The `native` tests cover guarantees on each supported host. A refusal or skip cannot establish support. Verify the ordinary command and `--require-ssa --report-backend`, execute the binaries, and require the named SSA bodies for mixed calls and C callers. Run `dart test --tags native`. Keep performance timing out of tests.
 
 - The language is co19's: `test/conformance_test.dart` runs it. A run-time test passes by exiting normally, a static error test by being refused at a marked line. `test/conformance_mixed_test.dart` runs it in the default mixed build, to measure how much of each program `pub/` builds.
 - `test/programs` holds what co19 cannot tell: decisions against the official `dart`, each with an `// official:` line, and regressions that fuzzing saves. Each program prints what its `.out` file holds.
