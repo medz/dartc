@@ -477,6 +477,8 @@ base class RegisterAllocation(
 
   /// Prefers the registers in which calls, returns and the entry want values,
   /// and gives the arguments of an edge the preference of its parameters.
+  /// A loop parameter also benefits from the back edge's register. A move
+  /// on entry then replaces a move on every iteration.
   void _hint() {
     for (final (parameter, register) in registers.arguments(
       function.parameters,
@@ -508,6 +510,8 @@ base class RegisterAllocation(
           (_partners[parameter] ??= []).add(argument);
           if (_hints[parameter] case final hint?) {
             _hints.putIfAbsent(argument, () => hint);
+          } else if (_start[edge.block]! <= _start[block.id]!) {
+            if (_hints[argument] case final hint?) _hints[parameter] = hint;
           }
         }
       }

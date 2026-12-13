@@ -115,8 +115,16 @@ final class _Emitter(
     final blocks = alloc.layout();
     for (final (i, block) in blocks.indexed) {
       a.bind(labels[block.id]!);
-      for (final (id, op) in block.definitions) {
-        _operation(id, op);
+      final ops = block.definitions;
+      for (var j = 0; j < ops.length; j++) {
+        final (id, op) = ops[j];
+        if (op is SubProductI64 &&
+            j + 1 < ops.length &&
+            _indexedLoad(id, op, ops[j + 1])) {
+          j++;
+        } else {
+          _operation(id, op);
+        }
       }
       _transfer(block.end, blocks.elementAtOrNull(i + 1)?.id);
     }
@@ -235,6 +243,34 @@ final class _Emitter(
     } else {
       _store(r, at.slot);
     }
+  }
+
+  /// Keep the previous instruction's inputs for the adjacent load. Only
+  /// the load uses the address, so neither a move nor a spill separates them.
+  bool _indexedLoad(ValueId id, SubProductI64 op, (ValueId, WordOp) next) {
+    if (next
+        case (final out, LoadWord(:final address, width: .word, :final offset))
+        when address == id && alloc.uses(id) == 1 && alloc.uses(out) != 0) {
+      final factor = alloc.constants[op.right];
+      final shift = _shift(factor?.abs());
+      if (shift == null || shift > 3) return false;
+      final place = alloc.locations[out]!;
+      final d = place.isRegister ? place.register : _tmp;
+      final base = _read(op.from, _tmp);
+      var index = _read(op.left, _other);
+      if (factor! > 0) {
+        // NEG can overwrite the index only if the load also replaces it.
+        if (index != d || base == d) {
+          _copy(_other, index);
+          index = _other;
+        }
+        a.neg(index);
+      }
+      a.load(d, Memory(base, index: index, shift: shift, offset: offset));
+      if (!place.isRegister) _store(d, place.slot);
+      return true;
+    }
+    return false;
   }
 
   void _operation(ValueId id, WordOp op) {

@@ -170,6 +170,10 @@ receiver type, including all possible classes at a mixed entry. The
 separate `selects_sound` theorem checks the scaled subtraction for arbitrary
 64-bit operands from each ABI. It decodes the shift count or sign-extended
 immediate and checks the input registers, result register and return.
+On x64 an adjacent load can consume the address directly. `loads_sound`
+decodes the source of the index, its sign, the SIB byte and displacement.
+For every heap it reads the same word with either a register argument or a
+tag loaded into the result register.
 
 ## x86-64 word selection
 

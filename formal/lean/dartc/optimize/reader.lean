@@ -209,4 +209,57 @@ theorem selects_sound (ok : selects a code factor = true) (p tag : Word) :
     subst factor
     cases op <;> simp only [Option.map_some, Product.run, Product.factor, BitVec.shiftLeft_eq_mul_twoPow]
 
+-- The object is in RDI. The index is either RSI or the word at RDI.
+-- A positive factor needs NEG before the scale in the SIB byte.
+structure Index where
+  loaded : Bool
+  negated : Bool
+  scale : Nat
+  disp : Word
+
+def indexCode (code : List Nat) : Option Index := do
+  let (loaded, negated, reg, rest) ← match code with
+    | 0x48::0x8b::7::0x48::0xf7::0xd8::0x48::0x8b::s => some (true,true,0,s)
+    | 0x48::0x8b::7::0x48::0x8b::s => some (true,false,0,s)
+    | 0x49::0x89::0xf3::0x49::0xf7::0xdb::0x4a::0x8b::s => some (false,true,3,s)
+    | 0x48::0x8b::s => some (false,false,6,s)
+    | _ => none
+  let (sib, disp) ← match rest with
+    | [4,i,0xc3] => some (i, (0 : Word))
+    | [68,i,n,0xc3] => some (i, (BitVec.ofNat 8 n).signExtend 64)
+    | [132,i,a,b,c,d,0xc3] =>
+        let n := a + 256 * (b + 256 * (c + 256 * d))
+        some (i, (BitVec.ofNat 32 n).signExtend 64)
+    | _ => none
+  guard (sib % 64 = reg * 8 + 7 ∧ sib < 256)
+  return ⟨loaded, negated, sib / 64, disp⟩
+
+def Index.factor (i : Index) : Word :=
+  let stride := BitVec.twoPow 64 i.scale
+  if i.negated then stride else -stride
+
+def Index.read (i : Index) (heap : Word → Word) (p tag : Word) : Word :=
+  let value := if i.loaded then heap p else tag
+  let reg := if i.negated then -value else value
+  heap (p + (reg <<< i.scale) + i.disp)
+
+def loads (code : List Nat) (loaded : Bool) (factor disp : Word) : Bool :=
+  decide ((indexCode code).map (fun i => (i.loaded, i.factor, i.disp)) =
+    some (loaded, factor, disp))
+
+theorem loads_sound (h : loads code loaded factor disp = true)
+    (heap : Word → Word) (p tag : Word) :
+    (indexCode code).map (fun i => i.read heap p tag) =
+      some (heap (p - (if loaded then heap p else tag) * factor + disp)) := by
+  cases hi : indexCode code with
+  | none => simp [loads, hi] at h
+  | some i =>
+    simp only [loads, hi, Option.map_some, decide_eq_true_eq, Option.some.injEq,
+      Prod.mk.injEq] at h
+    obtain ⟨rfl,rfl,rfl⟩ := h
+    cases hn : i.negated <;>
+      simp [Index.read, Index.factor, hn, -BitVec.mul_twoPow_eq_shiftLeft,
+        BitVec.shiftLeft_eq_mul_twoPow,
+        BitVec.sub_eq_add_neg, BitVec.neg_mul, BitVec.mul_neg]
+
 end reader

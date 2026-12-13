@@ -62,12 +62,15 @@ Future<void> _checkLeaves(String lean, String bin) async {
     checked++;
   }
   _rewrote(checked, 'LeafInliner');
-  _rewrote(_scaledCode(out), 'scaled address selection');
+  final scaled = _scaledCode(out), indexed = _indexedCode(out);
+  _rewrote(scaled, 'scaled address selection');
+  _rewrote(indexed, 'x64 indexed loads');
   final projections = _taggedReaders(out);
   final file = File('$lean/.lake/Leaves.lean')..writeAsStringSync('$out');
   await _run(['$bin/lake', 'env', '$bin/lean', file.path], lean);
   stdout.writeln(
-    'Lean accepts $checked inlined field readers and $projections tag dispatches.',
+    'Lean accepts $checked inlined field readers, $projections tag dispatches, '
+    '$scaled scaled addresses and $indexed x64 indexed loads.',
   );
 }
 
@@ -255,6 +258,37 @@ int _scaledCode(StringBuffer out) {
         check([...code]..[a64 ? 0 : 2] ^= 1, false);
       }
       count++;
+    }
+  }
+  return count;
+}
+
+/// Use either the argument register or the tag loaded into the result.
+int _indexedCode(StringBuffer out) {
+  var count = 0;
+  for (final loaded in [true, false]) {
+    for (final (i, scale) in [1, 2, 4, 8].indexed) {
+      for (final factor in [scale, -scale]) {
+        final offset = [0, -8, 128, 24][i];
+        final f = WordBuilder(_self), b = f.block(loaded ? 1 : 2);
+        final p = b.parameters.first;
+        final tag = loaded ? b.add(LoadWord(p, .word)) : b.parameters.last;
+        final at = b.add(SubProductI64(p, tag, b.number(factor)));
+        b.end = Return(b.add(LoadWord(at, .word, offset)));
+        final body = f.finish();
+        verifyLir(body, {_self: b.parameters.length});
+        final bytes = compileFunction(body, _self.name, (d) => d.name).code;
+        void check(List<int> code, bool ok) => out.writeln(
+          'example : reader.loads $code $loaded ($factor) ($offset) = $ok := by decide +kernel',
+        );
+        check(bytes, true);
+        if (factor == 8) {
+          check([...bytes]..[bytes.length - 3] ^= 64, false);
+          check([...bytes]..[bytes.length - 2] ^= 8, false);
+          check([...bytes]..[5] ^= 1, false);
+        }
+        count++;
+      }
     }
   }
   return count;
