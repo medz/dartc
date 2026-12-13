@@ -4,6 +4,7 @@
 library;
 
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:dartc/compiler_api.dart';
@@ -15,6 +16,7 @@ import 'package:dartc_compiler/driver.dart'
         buildExecutable,
         packagedSdk,
         writeProgram;
+import 'package:dartc_compiler/source.dart' show SourceProgram, SourceSnapshot;
 import 'package:test/test.dart';
 
 export 'package:dartc/compiler_api.dart';
@@ -46,20 +48,53 @@ Future<String> build(String path, {CompileOptions? options}) async {
   return _written(built.bytes);
 }
 
-/// Builds the program at [path] as the command does by default: `pub/` builds
-/// the functions it supports and the existing compiler the rest.
-Future<({String executable, ExecutableBackend backend, Ownership functions})>
-buildDefault(String path) async {
-  final built = await buildExecutable(
-    path,
-    await _sdk,
-    CompileOptions(target: target),
-  );
-  return (
-    executable: _written(built.bytes),
-    backend: built.backend,
-    functions: built.functions,
-  );
+/// One worker owns a fixed co19 checkout, host SDK and package configuration.
+/// Only the two builds of the current entry share a checked program or errors.
+final class Co19Compiler() {
+  SourceSnapshot? _analysis;
+  ({String path, SourceProgram Function() read})? _entry;
+
+  Future<void> close() async {
+    _entry = null;
+    await _analysis?.close();
+    _analysis = null;
+  }
+
+  Future<SourceProgram Function()> _read(String path) async {
+    final file = File(path).resolveSymbolicLinksSync();
+    final analysis = _analysis ??= SourceSnapshot(
+      file,
+      await _sdk,
+      File.fromUri((await Isolate.packageConfig)!).path,
+    );
+    try {
+      final program = await analysis.load(file);
+      return () => program;
+    } catch (error, stack) {
+      // Ordinary diagnostics leave the session usable. A parser crash can
+      // leave a partial file that even dispose cannot read.
+      if (error is! CompileFailure) _analysis = null;
+      // Errors on a Future cannot cross the two tests' error zones.
+      return () => Error.throwWithStackTrace(error, stack);
+    }
+  }
+
+  Future<({String executable, ExecutableBackend backend, Ownership functions})>
+  build(String path, {required bool mixed}) async {
+    if (_entry?.path != path) _entry = (path: path, read: await _read(path));
+    final built = await buildExecutable(
+      path,
+      await _sdk,
+      CompileOptions(target: target),
+      program: _entry!.read(),
+      requireSsa: !mixed,
+    );
+    return (
+      executable: _written(built.bytes),
+      backend: built.backend,
+      functions: built.functions,
+    );
+  }
 }
 
 /// The path of a temporary executable holding [bytes].
@@ -108,9 +143,24 @@ Future<void> buildAndRun(
 /// Runs [executable], which passes by exiting normally with [output], when
 /// given.
 Future<void> expectRuns(String executable, {String? output}) async {
-  final run = await Process.run(executable, const []);
-  expect(run.exitCode, 0, reason: '${run.stdout}${run.stderr}');
-  if (output != null) expect(run.stdout, output);
+  final process = await Process.start(executable, const []);
+  // A test timeout must not leave a running program for the next entry.
+  var stopped = false;
+  addTearDown(() async {
+    if (process.kill(ProcessSignal.sigkill)) {
+      stopped = true;
+      await process.exitCode;
+    }
+  });
+  await process.stdin.close();
+  final (code, out, err) = await (
+    process.exitCode,
+    process.stdout.transform(systemEncoding.decoder).join(),
+    process.stderr.transform(systemEncoding.decoder).join(),
+  ).wait;
+  if (stopped) return;
+  expect(code, 0, reason: '$out$err');
+  if (output != null) expect(out, output);
 }
 
 /// What [build] gives, or null after skipping the test with the reason

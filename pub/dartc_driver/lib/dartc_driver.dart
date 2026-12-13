@@ -45,7 +45,8 @@ export 'package:dartc_assets/dartc_assets.dart'
         placements;
 export 'package:dartc_hooks/dartc_hooks.dart' show runBuildHooks;
 export 'package:dartc_ffi/dartc_ffi.dart';
-export 'package:dartc_frontend/dartc_frontend.dart' show declarationOf;
+export 'package:dartc_frontend/dartc_frontend.dart'
+    show LibraryResolver, declarationOf;
 export 'package:dartc_ir/ssa.dart' show Declaration;
 export 'package:dartc_ir/verify.dart' show SsaVerificationError;
 export 'package:dartc_object/dartc_object.dart' show DataFragment, NativeObject;

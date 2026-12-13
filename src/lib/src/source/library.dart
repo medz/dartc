@@ -103,6 +103,16 @@ Future<SourceProgram> loadProgram(
   }
 }
 
+/// Entries from a single immutable checkout with one SDK and package map.
+final class SourceSnapshot(String root, SdkSources sdk, String packages) {
+  final _analysis = Analysis(root, sdk, packages);
+
+  Future<SourceProgram> load(String path) async =>
+      _checked(await _analysis.readFixed(path));
+
+  Future<void> close() => _analysis.close();
+}
+
 /// The program that [libraries] are, if they have no errors.
 SourceProgram _checked(ResolvedLibraries libraries) {
   SourceUnit unitOf(ResolvedUnitResult result) =>

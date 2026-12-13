@@ -1,3 +1,5 @@
+import 'package:analyzer/dart/analysis/results.dart' show ResolvedLibraryResult;
+import 'package:analyzer/dart/analysis/session.dart' show AnalysisSession;
 import 'package:analyzer/dart/ast/ast.dart'
     hide Declaration, NullLiteral, StringLiteral, FunctionReference;
 import 'package:analyzer/dart/ast/ast.dart' as ast show NullLiteral;
@@ -7,6 +9,7 @@ import 'package:analyzer/dart/element/type.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart' hide FunctionBody;
 
+part 'src/libraries.dart';
 part 'src/builder.dart';
 part 'src/bindings.dart';
 part 'src/objects.dart';

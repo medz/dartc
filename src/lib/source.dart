@@ -5,6 +5,6 @@ export 'package:dartc/compiler_api.dart' show CompileFailure, SourceProblem;
 
 export 'src/source/archive.dart';
 export 'src/source/library.dart'
-    show SourceLibrary, SourceProgram, SourceUnit, loadProgram;
+    show SourceLibrary, SourceProgram, SourceSnapshot, SourceUnit, loadProgram;
 export 'src/source/sdk.dart';
 export 'src/source/sdk_files.dart' show SdkFiles, readSdkFiles;
