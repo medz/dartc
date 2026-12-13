@@ -24,7 +24,8 @@ proof does not cover fails.
 | [Native batches](lean/dartc/runtime/ranges.lean) | A claim makes progress, accepted slices cover each index once, wrapping sums commute, split copies cannot overwrite a source byte and team size respects demand and limits | Observations of the scheduler, worker entries and transfer LIR |
 | [Thread lifetime](Threads.tla) | In the explored interleavings each claim has one owner, the caller waits for all publications and shutdown either joins every worker or aborts on a failed join | Claim, join and abort traces of the interpreted native services |
 | [Native instruction encoding](lean/dartc/isa/encoding.lean) | A64 logical operations apply the requested mask, local branches reach their labels and x86-64 LEA computes the requested address | Instruction bytes, symbols, relocations and the offset map from the ISA assemblers |
-| [Reading by class tag](lean/dartc/optimize/reader.lean) | A tag comparison selects the same two operands and operation at the same addresses | Dispatch MIR, the projection from the leaf inliner and its lowered loads |
+| [Reading by class tag](lean/dartc/optimize/reader.lean) | A tag comparison or an exact pair selects the same operands and operation | Dispatch MIR, the projection from the leaf inliner and its lowered loads |
+| [Scaled addresses](lean/dartc/optimize/reader.lean) | Subtracting the tag times a stride gives the selected address | Complete AAPCS64 and System V leaves using a shift or signed immediate |
 | [Inlined field readers](lean/dartc/optimize/leaf.lean) | Expanding a straight-line scalar leaf preserves the caller's result for every input and fixed heap | The MIR before and after `LeafInliner.inline` and mutations of the expanded body |
 | [x86-64 word selection](lean/dartc/x86_64/selection.lean) | A conditional move selects the requested word after a wrapping sum, and an immediate right shift implements unsigned division by a power of two | Complete leaves from `compileFunction` and mutations of their instruction bytes |
 | [ARM64 relocations](lean/dartc/object/relocations.lean) | Moving a scaled immediate into a relocation preserves the address and all other instruction bits | The text and relocations from `TextSection.assemble` and the words from `linkedText` |
@@ -162,6 +163,14 @@ verified SSA, a zero-extended tag and valid fields for the selected class.
 They cover scalar addition, subtraction and multiplication. Swapping
 the choices or corrupting the displacement fails the check.
 
+When the input type admits exactly two tags, the binding also checks
+that both survive inlining. `projects_sound` checks the resulting address
+for each admitted tag and every object base. It relies on the frontend's
+receiver type, including all possible classes at a mixed entry. The
+separate `selects_sound` theorem checks the scaled subtraction for arbitrary
+64-bit operands from each ABI. It decodes the shift count or sign-extended
+immediate and checks the input registers, result register and return.
+
 ## x86-64 word selection
 
 [The binding](../tool/formal_x64.dart) compiles LIR functions with the
@@ -298,11 +307,12 @@ requires optional Dart delivery or chooses a time for a collection.
 
 [Allocation sites](../tool/formal_allocation.dart) use the call selected
 for the layout of one, two or three fields. Both ARM64 systems and
-Linux x64 build the whole prefix and heap services. The return address
-comes from the sole call relocation in the instruction range. The real
-frame reader must find the caller's slot at that address, even when a
-preceding branch has grown. The checker rejects changes to the continuation,
-root, conditional branch and zero store.
+Linux x64 build the whole prefix and heap services. The miss branch
+must reach the call relocation and the instruction after the call must
+branch to the end of the hit path. The frame reader must find each
+caller's distinct slot there, even when a preceding branch grows or
+another call precedes the miss in memory. Negative cases change the
+return PC, slot, conditional branch, return branch and zero store.
 
 The proof interprets complete instruction forms with the argument and
 return registers of each ABI. It assumes the isolate register addresses

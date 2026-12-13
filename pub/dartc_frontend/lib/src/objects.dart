@@ -338,19 +338,20 @@ extension on _Builder {
     );
   }
 
-  /// A singleton implementation is a direct call. Otherwise a class-tag test
-  /// partitions the possible receivers without re-evaluating the call operands.
+  /// Class-tag tests partition receivers without repeating argument effects.
   ValueId _dispatch(
     _Instances kind,
     ValueId receiver,
     ExecutableElement Function(_Class) lookup,
     ValueId Function(ExecutableElement, _Instances) emit,
   ) {
-    final targets = [for (final c in kind.classes) lookup(c).baseElement];
+    final classes = kind.classes;
+    final targets = [for (final c in classes) lookup(c).baseElement];
+    final pair = classes.length == 2 ? (classes[0].tag, classes[1].tag) : null;
     return _selectByTag(
       targets.length,
-      () => _define(ClassTag(receiver)),
-      (i) => kind.classes[i].tag,
+      () => _define(ClassTag(receiver, pair: pair)),
+      (i) => classes[i].tag,
       (lo, hi) {
         final first = targets[lo];
         if (!targets.getRange(lo + 1, hi).every((t) => t == first)) return null;

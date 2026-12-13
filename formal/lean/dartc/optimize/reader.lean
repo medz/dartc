@@ -29,19 +29,21 @@ def arm (p join : Nat) (b : Block) : Option Arm := do
   return ⟨i,j,← operation u v op⟩
 
 structure Dispatch where
+  tags : List Nat
   key : Word
   yes : Arm
   no : Arm
   deriving DecidableEq
 
 def dispatch (f : Fn) : Option Dispatch := do
-  let [⟨_, [p], [(t,.other 2 [o]), (k,.lit key), (c,.other 3 [l,r])],
+  let [⟨_, [p], [(t,.other 2 (o :: tags)), (k,.lit key), (c,.other 3 [l,r])],
         .branch cond y [] n []⟩, a, b, ⟨join,[v],[],.ret out⟩] := f | none
   guard ((defined f).Nodup ∧ (f.map (·.id)).Nodup ∧ p = o ∧ l = t ∧ r = k ∧
     c = cond ∧ v = out ∧ a.id = y ∧ b.id = n)
-  return ⟨key,← arm p join a,← arm p join b⟩
+  return ⟨tags,key,← arm p join a,← arm p join b⟩
 
 structure Indexed where
+  tags : List Nat
   key : Word
   first : Nat
   below : Nat
@@ -49,12 +51,12 @@ structure Indexed where
   op : Arithmetic
 
 def indexed (f : Fn) : Option Indexed := do
-  let [⟨_,[p],[(x,.read a i), (y,.other 4 [b,k,j,h]), (v,op)], .ret r⟩] := f | none
+  let [⟨_,[p],[(x,.read a i), (y,.other 4 (b :: k :: j :: h :: tags)), (v,op)], .ret r⟩] := f | none
   guard ((defined f).Nodup ∧ a = p ∧ b = p ∧ v = r)
-  return ⟨BitVec.ofNat 64 k,i,j,h,← operation x y op⟩
+  return ⟨tags,BitVec.ofNat 64 k,i,j,h,← operation x y op⟩
 
 def Indexed.arms (i : Indexed) : Dispatch :=
-  ⟨i.key, ⟨i.first,i.below,i.op⟩, ⟨i.first,i.above,i.op⟩⟩
+  ⟨i.tags,i.key, ⟨i.first,i.below,i.op⟩, ⟨i.first,i.above,i.op⟩⟩
 
 def accepts (before after : Fn) : Bool :=
   match indexed after with
@@ -122,5 +124,89 @@ theorem lowers_sound (ok : lowers after code = true) (p tag : Word) :
     · simp [above]
     · simp [below, BitVec.add_assoc]
   · contradiction
+
+-- Compare valid field addresses separately at each of the two tags.
+-- A computed base outside the object is never dereferenced on its own.
+structure Scaled where
+  first : Word
+  factor : Word
+  displacement : Word
+  op : Arithmetic
+
+def scaled (f : Fn) : Option Scaled := do
+  let [⟨_,[p],[(u,.read a i), (t,.read b 0), (d,.lit factor),
+        (x,.other 6 [base,tag,step]), (v,.read obj j), (w,op)], .ret out⟩] := f | none
+  guard ((defined f).Nodup ∧ p = a ∧ p = b ∧ p = base ∧ t = tag ∧ d = step ∧
+    x = obj ∧ w = out)
+  return ⟨BitVec.ofNat 64 i, factor, BitVec.ofNat 64 j, ← operation u v op⟩
+
+def Scaled.agrees (a : Scaled) (i : Indexed) (n : Nat) : Bool :=
+  let t := BitVec.ofNat 64 n
+  decide (- (t * a.factor) + a.displacement = offset (i.reads t).right)
+
+def projects (after code : Fn) : Bool :=
+  match indexed after, scaled code with
+  | some i, some a => decide (i.tags.length = 2 ∧ i.op = a.op ∧
+      offset i.first = a.first) && i.tags.all (a.agrees i)
+  | _, _ => false
+
+theorem projects_sound (ok : projects after code = true) (p : Word) :
+    ∃ i a, indexed after = some i ∧ scaled code = some a ∧
+      ∀ n ∈ i.tags, let t := BitVec.ofNat 64 n
+                    (p + a.first, p - t * a.factor + a.displacement, a.op) =
+                    (p + offset (i.reads t).left, p + offset (i.reads t).right,
+                      (i.reads t).op) := by
+  unfold projects at ok
+  split at ok
+  next i a hi ha =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at ok
+    obtain ⟨⟨_, op, first⟩, agree⟩ := ok
+    refine ⟨i,a,hi,ha,?_⟩
+    intro n member
+    have h := agree n member
+    simp only [Scaled.agrees, decide_eq_true_eq] at h
+    simp only [BitVec.sub_eq_add_neg, BitVec.add_assoc, h, Indexed.reads, first, op]
+  · contradiction
+
+-- AAPCS64 SUB X0,X0,X1,LSL #k and RET. On System V IMUL R11,RSI,
+-- signed immediate followed by MOV RAX,RDI, SUB RAX,R11 and RET.
+inductive Product where
+  | shift (k : Nat)
+  | immediate (value : Word)
+
+def decode (arm : Bool) (code : List Nat) : Option Product := do
+  if arm then
+    let [op, 0xd65f03c0] := code | none
+    let k := op / 1024 % 64
+    guard (op = 0xcb010000 + k * 1024)
+    return .shift k
+  else
+    match code with
+    | [0x4c,0x6b,0xde,n,0x48,0x89,0xf8,0x4c,0x29,0xd8,0xc3] =>
+        return .immediate ((BitVec.ofNat 8 n).signExtend 64)
+    | [0x4c,0x69,0xde,a,b,c,d,0x48,0x89,0xf8,0x4c,0x29,0xd8,0xc3] =>
+        let n := a + 256 * (b + 256 * (c + 256 * d))
+        return .immediate ((BitVec.ofNat 32 n).signExtend 64)
+    | _ => none
+
+def Product.factor : Product → Word
+  | .shift k => BitVec.twoPow 64 k
+  | .immediate n => n
+
+def Product.run (tag : Word) : Product → Word
+  | .shift k => tag <<< k
+  | .immediate n => tag * n
+
+def selects (a : Bool) (code : List Nat) (factor : Word) : Bool :=
+  decide ((decode a code).map Product.factor = some factor)
+
+theorem selects_sound (ok : selects a code factor = true) (p tag : Word) :
+    (decode a code).map (fun op => p - op.run tag) = some (p - tag * factor) := by
+  cases h : decode a code with
+  | none => simp [selects, h] at ok
+  | some op =>
+    simp only [selects, h, Option.map_some, decide_eq_true_eq, Option.some.injEq] at ok
+    subst factor
+    cases op <;> simp only [Option.map_some, Product.run, Product.factor, BitVec.shiftLeft_eq_mul_twoPow]
 
 end reader

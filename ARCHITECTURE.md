@@ -519,7 +519,11 @@ so no two objects start in the same mark granule.
 When both arms of a tag test read the same first scalar field and
 perform the same arithmetic, the [leaf inliner](pub/dartc_optimize/lib/src/readers.dart)
 can choose the second field by tag. Lowering selects the address before
-loading because the other offset need not exist on this receiver.
+loading because the other offset need not exist on this receiver. With
+exactly two possible tags, an integral stride between the two valid
+offsets can replace the comparison. For example, offsets 16 and 8 at
+tags 1 and 2 give the displacement `24 - 8 * tag`. A larger set of
+receivers still needs the comparison.
 A reachable reader keeps the assigned tags even after inlining.
 
 The [allocator](pub/dartc_runtime/lib/src/heap.dart) reserves one nonmoving
@@ -539,8 +543,10 @@ of one line fit in a word. Lowering initializes each field before
 a read or a collecting call. The shared allocation entries clear the
 payload when stores can follow a call. At a repeatedly used allocation
 with up to two field words, the selector can put the bump and stores
-in the caller. Only the original call can collect. Its return PC inside
-that sequence identifies the frame after branch relaxation.
+in the caller. A miss branches to the original collecting call after an
+unconditional transfer. The assembler binds that return PC there and maps
+it through branch relaxation. The driver orders the resulting safepoints
+by the addresses the collector actually sees.
 
 A chain built solely from a counter,
 constants and the preceding node can reserve several consecutive nodes

@@ -22,16 +22,45 @@ abstract base class Assembler() {
   void jump(CodeLabel label);
   void call(String symbol);
 
-  /// A branch to [hit] skips the call. Only its missed edge can collect.
-  int callOnMiss(String symbol, CodeLabel hit, void Function() commit) {
-    final done = CodeLabel();
-    call(symbol);
-    final pc = offset;
-    jump(done);
-    bind(hit);
-    commit();
-    bind(done);
-    return pc;
+  final _misses = <(String, CodeLabel, CodeLabel, CodeLabel)>[];
+  int _emitted = 0;
+
+  /// The unbound return PC identifies the call until both cold placement
+  /// and branch relaxation have assigned byte offsets.
+  int callOnMiss(String symbol, CodeLabel miss) {
+    final resume = CodeLabel();
+    bind(resume);
+    _misses.add((symbol, miss, resume, CodeLabel()));
+    return -_misses.length;
+  }
+
+  /// After an unconditional transfer there is no fallthrough into a miss.
+  void emitMisses() {
+    if (_emitted == _misses.length) return;
+    final begin = _emitted;
+    _emitted = _misses.length;
+    for (var i = begin; i < _emitted; i++) {
+      final (symbol, miss, resume, pc) = _misses[i];
+      bind(miss);
+      call(symbol);
+      bind(pc);
+      jump(resume);
+    }
+  }
+
+  void endSection() {
+    if (_emitted == _misses.length) return;
+    final skip = CodeLabel();
+    jump(skip);
+    bind(skip);
+  }
+
+  int Function(int)? placements([int Function(int)? adjust]) {
+    if (_misses.isEmpty) return adjust;
+    return (position) {
+      final pc = position < 0 ? _misses[-position - 1].$4.offset : position;
+      return adjust?.call(pc) ?? pc;
+    };
   }
 
   void ret();

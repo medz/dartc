@@ -286,7 +286,8 @@ final class ProgramAssembly(final Target target) {
       prefix: prefix.withSafepoints(
         finalOffset == null
             ? _points
-            : [for (final p in _points) p.at(finalOffset(p.offset))],
+            : ([for (final p in _points) p.at(finalOffset(p.offset))]
+                ..sort((a, b) => a.offset.compareTo(b.offset))),
         leaves: leaves,
       ),
     );

@@ -123,9 +123,15 @@ final class X64Assembler() extends Assembler {
 
   @override
   Assembly finish([Map<String, int> symbols = const {}]) {
+    endSection();
     final layout = _Layout(_branches);
     final code = layout.encode(_bytes, _branches);
-    if (layout.growth == 0) return Assembly(TextSection(code, symbols, _refs));
+    if (layout.growth == 0) {
+      return Assembly(
+        TextSection(code, symbols, _refs),
+        finalOffset: placements(),
+      );
+    }
     final at = layout.offset;
     return Assembly(
       TextSection(
@@ -136,7 +142,7 @@ final class X64Assembler() extends Assembler {
             Relocation(at(r.offset), r.kind, r.symbol, r.addend),
         ],
       ),
-      finalOffset: at,
+      finalOffset: placements(at),
     );
   }
 
@@ -265,8 +271,9 @@ final class X64Assembler() extends Assembler {
   void imul(int d, int m) => _reg(0x0faf, d, m);
   void imulImmediate(int d, int m, int value) {
     if (!isImmediate(value)) throw RangeError.value(value);
-    _reg(0x69, d, m);
-    _int32(value);
+    final short = value.bitLength < 8;
+    _reg(short ? 0x6b : 0x69, d, m);
+    short ? _byte(value) : _int32(value);
   }
 
   // Both scans set ZF on zero with an undefined destination. After BSR
@@ -363,25 +370,28 @@ final class X64Assembler() extends Assembler {
   void pop(int n) => _opcode(0x58 | n & 7, 0, n, wide: false);
   void leave() => _byte(0xc9);
   @override
-  void ret() => _byte(0xc3);
+  void ret() {
+    _byte(0xc3);
+    emitMisses();
+  }
+
   @override
   void breakpoint() => _byte(0xcc);
   void nop() => _byte(0x90);
 
   /// The tag in rdi survives the comparison. Return the old cursor in rax.
   int reserve(String symbol, int cursor, int limit, bool two) {
-    final hit = CodeLabel(), at = Memory(15, offset: cursor);
+    final miss = CodeLabel(), at = Memory(15, offset: cursor);
     load(0, at);
     lea(1, Memory(0, offset: two ? 24 : 16));
     compare(1, Memory(15, offset: limit));
-    jumpIf(.belowOrEqual, hit);
-    return callOnMiss(symbol, hit, () {
-      store(1, at);
-      store(7, Memory(0));
-      binary(.xor, 2, 2);
-      store(2, Memory(0, offset: 8));
-      if (two) store(2, Memory(0, offset: 16));
-    });
+    jumpIf(.above, miss);
+    store(1, at);
+    store(7, Memory(0));
+    binary(.xor, 2, 2);
+    store(2, Memory(0, offset: 8));
+    if (two) store(2, Memory(0, offset: 16));
+    return callOnMiss(symbol, miss);
   }
 
   @override
@@ -399,7 +409,11 @@ final class X64Assembler() extends Assembler {
   void jumpRegister(int n) => _reg(0xff, 4, n, wide: false);
   void callLabel(CodeLabel label) => _branch(0xe8, label);
   @override
-  void jump(CodeLabel label) => _branch(0xeb, label);
+  void jump(CodeLabel label) {
+    _branch(0xeb, label);
+    emitMisses();
+  }
+
   void jumpIf(X64Condition condition, CodeLabel label, {bool holds = true}) =>
       _branch(0x70 | condition.bits ^ (holds ? 0 : 1), label);
 

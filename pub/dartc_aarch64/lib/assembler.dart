@@ -49,6 +49,7 @@ final class Arm64Assembler() extends Assembler {
 
   @override
   Assembly finish([Map<String, int> symbols = const {}]) {
+    endSection();
     for (final (at, label, bits) in _branches) {
       final distance = (label.offset >> 2) - at;
       if (distance.bitLength >= bits) {
@@ -56,7 +57,10 @@ final class Arm64Assembler() extends Assembler {
       }
       _words[at] |= distance.toUnsigned(bits) << (bits == 19 ? 5 : 0);
     }
-    return Assembly(TextSection(a64.instructionBytes(_words), symbols, _refs));
+    return Assembly(
+      TextSection(a64.instructionBytes(_words), symbols, _refs),
+      finalOffset: placements(),
+    );
   }
 
   void _emit(int word) => _words.add(word);
@@ -269,24 +273,27 @@ final class Arm64Assembler() extends Assembler {
   void callRegister(int n) => _emit(a64.callRegister(n));
   void jumpRegister(int n) => _registers(0xd61f0000, 0, n);
   @override
-  void ret() => _emit(a64.returnToLink);
+  void ret() {
+    _emit(a64.returnToLink);
+    emitMisses();
+  }
+
   @override
   void breakpoint() => _emit(0xd4200020);
 
   /// The argument and result share x0. Keep the tag intact on a miss.
   int reserve(String symbol, int cursor, int limit, bool two) {
-    final hit = CodeLabel();
+    final miss = CodeLabel();
     load(1, 28, cursor);
     load(2, 28, limit);
     addSigned(3, 1, two ? 24 : 16);
     cmp(3, 2);
-    jumpIf(.ls, hit);
-    return callOnMiss(symbol, hit, () {
-      store(3, 28, cursor);
-      pair(0, 31, 1, 0, load: false, float: false);
-      if (two) store(31, 1, 16);
-      mov(0, 1);
-    });
+    jumpIf(.hi, miss);
+    store(3, 28, cursor);
+    pair(0, 31, 1, 0, load: false, float: false);
+    if (two) store(31, 1, 16);
+    mov(0, 1);
+    return callOnMiss(symbol, miss);
   }
 
   @override
@@ -306,6 +313,7 @@ final class Arm64Assembler() extends Assembler {
   void jump(CodeLabel label) {
     _branches.add((_words.length, label, 26));
     _emit(a64.branch(0));
+    emitMisses();
   }
 
   void jumpIfZero(int t, CodeLabel label, {bool isZero = true}) {

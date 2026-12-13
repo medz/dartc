@@ -343,11 +343,7 @@ final class _Emitter(
           _copy(d, _tmp);
         }
       case MulI64(:final left, :final right):
-        if (_immediate(right) case final n?) {
-          a.imulImmediate(d, _read(left, _tmp), n);
-        } else {
-          _multiply(d, left, right);
-        }
+        _multiply(d, left, right);
       case UnsignedDivideI64(:final left, :final right):
         _divide(d, left, right);
       case SubProductI64(:final from, :final left, :final right):
@@ -406,6 +402,10 @@ final class _Emitter(
   }
 
   void _multiply(int d, ValueId left, ValueId right) {
+    if (_immediate(right) case final n?) {
+      a.imulImmediate(d, _read(left, _tmp), n);
+      return;
+    }
     final r = _read(right, _tmp);
     if (d == r) {
       a.imul(d, _read(left, _other));

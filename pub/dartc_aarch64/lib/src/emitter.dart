@@ -477,14 +477,12 @@ final class FunctionEmitter(
           null => divideUnsigned(d, _read(left, _left), _read(right, _right)),
         });
       case SubProductI64(:final from, :final left, :final right):
-        _words.add(
-          subtractProduct(
-            d,
-            _read(left, _left),
-            _read(right, _right),
-            _read(from, 8),
-          ),
-        );
+        final x = _read(left, _left);
+        final base = _read(from, 8);
+        _words.add(switch (_power(right)) {
+          final shift? => subRegisters(d, base, x, shift),
+          null => subtractProduct(d, x, _read(right, _right), base),
+        });
       default:
         throw StateError('Unexpected native operation $op');
     }

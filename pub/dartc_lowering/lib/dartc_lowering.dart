@@ -248,6 +248,19 @@ final class _Lowering(
     final tag = _add(LoadWord(receiver, heapFormat.tagWidth));
     final offset = heapFormat.offsetOf(otherwise);
     final delta = heapFormat.offsetOf(below) - offset;
+    // With two possible tags the two valid offsets may lie on a single
+    // word-stride line. A shifted subtraction then needs no comparison.
+    if (field.pair case (final lo, final hi)
+        when lo < boundary && hi >= boundary && delta % (hi - lo) == 0) {
+      final step = delta ~/ (hi - lo);
+      final displacement = offset + hi * step;
+      if (displacement >= 0 && displacement < 32768) {
+        final address = _add(
+          SubProductI64(receiver, tag, _add(ConstI64(step))),
+        );
+        return LoadWord(address, .word, displacement);
+      }
+    }
     final alternate = _add(AddI64(receiver, _add(ConstI64(delta))));
     final test = _add(SignedLessI64(tag, _add(ConstI64(boundary))));
     final base = _add(SelectI64(test, alternate, receiver));

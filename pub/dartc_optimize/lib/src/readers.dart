@@ -9,7 +9,7 @@ MirFunction? _projectRead(MirFunction body) {
           :final id,
           parameters: [final p],
           definitions: [
-            (final tag, ClassTag(:final receiver)),
+            (final tag, ClassTag(:final receiver, :final pair)),
             (final key, IntLiteral(value: final boundary)),
             (final test, IntLess(:final left, :final right)),
           ],
@@ -50,7 +50,7 @@ MirFunction? _projectRead(MirFunction body) {
         [p],
         [
           (tag, ReadField(p, l.first)),
-          (key, ReadTaggedField(p, boundary, l.last, r.last)),
+          (key, ReadTaggedField(p, boundary, l.last, r.last, pair: pair)),
           (test, combine(tag, key)),
         ],
         Return(test),

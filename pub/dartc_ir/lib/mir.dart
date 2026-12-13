@@ -96,7 +96,9 @@ final class ReadCell(final ValueId area, final int slot) extends MirOp;
 final class WriteCell(final ValueId area, final int slot, final ValueId value)
     extends MirOp;
 
-final class ClassTag(final ValueId receiver) extends MirOp;
+/// When [pair] is present these are the only possible tags.
+final class ClassTag(final ValueId receiver, {final (int, int)? pair})
+    extends MirOp;
 
 /// Reads a field, which holds a heap [reference] or a scalar.
 final class ReadField(
@@ -111,8 +113,9 @@ final class ReadTaggedField(
   final ValueId receiver,
   final int boundary,
   final int below,
-  final int otherwise,
-) extends MirOp;
+  final int otherwise, {
+  final (int, int)? pair,
+}) extends MirOp;
 
 /// A store of a reference must tell the collector when an old object comes
 /// to name a young one.
@@ -269,14 +272,18 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
     slot,
     value(id),
   ),
-  ClassTag(:final receiver) => ClassTag(value(receiver)),
+  ClassTag(:final receiver, :final pair) => ClassTag(
+    value(receiver),
+    pair: pair,
+  ),
   ReadTaggedField(
     :final receiver,
     :final boundary,
     :final below,
     :final otherwise,
+    :final pair,
   ) =>
-    ReadTaggedField(value(receiver), boundary, below, otherwise),
+    ReadTaggedField(value(receiver), boundary, below, otherwise, pair: pair),
   ReadField(:final receiver, :final field, :final reference) => ReadField(
     value(receiver),
     field,

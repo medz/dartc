@@ -567,11 +567,7 @@ base class RegisterAllocation(
       final pool = crosses
           ? preserved
           : (floating ? registers.doubles : registers.words);
-      final hint = _hints[value];
-      final register =
-          hint != null && pool.contains(hint) && !busy.contains(hint)
-          ? hint
-          : pool.where((r) => !busy.contains(r)).firstOrNull;
+      final register = _registerFor(value, pool, busy);
       if (register == null) {
         locations[value] = .inSlot(_slotFor(value, active));
       } else {
@@ -583,5 +579,19 @@ base class RegisterAllocation(
       active.add(value);
     }
     saved.sort();
+  }
+
+  /// Prefer an ABI argument or result, then an assigned neighbour on an
+  /// edge. Either choice saves a move only if the register is available.
+  int? _registerFor(ValueId value, List<int> pool, Set<int> busy) {
+    bool available(int r) => pool.contains(r) && !busy.contains(r);
+    if (_hints[value] case final hint? when available(hint)) return hint;
+    for (final partner in _partners[value] ?? const <ValueId>[]) {
+      if (locations[partner] case final at?
+          when at.isRegister && available(at.register)) {
+        return at.register;
+      }
+    }
+    return pool.where((r) => !busy.contains(r)).firstOrNull;
   }
 }

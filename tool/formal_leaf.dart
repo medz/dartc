@@ -62,6 +62,7 @@ Future<void> _checkLeaves(String lean, String bin) async {
     checked++;
   }
   _rewrote(checked, 'LeafInliner');
+  _rewrote(_scaledCode(out), 'scaled address selection');
   final projections = _taggedReaders(out);
   final file = File('$lean/.lake/Leaves.lean')..writeAsStringSync('$out');
   await _run(['$bin/lake', 'env', '$bin/lean', file.path], lean);
@@ -79,7 +80,11 @@ String _leafMir(MirFunction f) => _leanBlocks(
     IntMultiply(:final left, :final right) =>
       '(.other 0 [${left.index}, ${right.index}])',
     IntSubtract() => '(.other 1 ${_values(mirInputs(op))})',
-    ClassTag() => '(.other 2 ${_values(mirInputs(op))})',
+    ClassTag(:final receiver, :final pair) =>
+      '(.other 2 ${[
+        receiver.index,
+        if (pair != null) ...[pair.$1, pair.$2],
+      ]})',
     IntLess() => '(.other 3 ${_values(mirInputs(op))})',
     IntLiteral(:final value) => '(.lit $value)',
     ReadTaggedField(
@@ -87,8 +92,15 @@ String _leafMir(MirFunction f) => _leanBlocks(
       :final boundary,
       :final below,
       :final otherwise,
+      :final pair,
     ) =>
-      '(.other 4 ${[receiver.index, boundary, below, otherwise]})',
+      '(.other 4 ${[
+        receiver.index,
+        boundary,
+        below,
+        otherwise,
+        if (pair != null) ...[pair.$1, pair.$2],
+      ]})',
     StaticCall(target: _outside, :final arguments) =>
       '(.call ${_values(arguments)})',
     _ => throw StateError('Unexpected field reader operation: $op'),
@@ -102,6 +114,7 @@ MirFunction _dispatchReader(
   int below,
   int above,
   MirOp Function(ValueId, ValueId) combine,
+  (int, int)? pair,
 ) {
   const v = ValueId.new;
   BasicBlock<MirOp> arm(int id, int start, int field) {
@@ -118,7 +131,7 @@ MirFunction _dispatchReader(
       const BlockId(0),
       [v(0)],
       [
-        (v(1), ClassTag(v(0))),
+        (v(1), ClassTag(v(0), pair: pair)),
         (v(2), IntLiteral(key)),
         (v(3), IntLess(v(1), v(2))),
       ],
@@ -133,8 +146,15 @@ MirFunction _dispatchReader(
 int _taggedReaders(StringBuffer out) {
   var checked = 0;
   for (final combine in [IntAdd.new, IntSubtract.new, IntMultiply.new]) {
-    for (final (key, first, below, above) in [(2, 0, 1, 0), (17, 2, 2, 7)]) {
-      final source = _dispatchReader(key, first, below, above, combine);
+    for (final (key, first, below, above, pair, scaled) in [
+      (2, 0, 1, 0, null, false),
+      (17, 2, 2, 7, null, false),
+      (2, 0, 1, 0, (1, 2), true),
+      (7, 2, 4, 1, (3, 9), true),
+      (9, 0, 1, 0, (6, 9), false),
+      (10, 0, 0, 1, (9, 10), false),
+    ]) {
+      final source = _dispatchReader(key, first, below, above, combine, pair);
       final body = LeafInliner({_self: source})
           .inline(source, maxValues: source.valueLimit);
       for (final f in [source, body]) {
@@ -145,13 +165,28 @@ int _taggedReaders(StringBuffer out) {
       final before = _leafMir(source);
       final after = _leafMir(body);
       final lowered = _leanBlocks(code, _readerWord);
+      final checker = scaled ? 'projects' : 'lowers';
       out
         ..writeln(
           'example : reader.accepts $before $after = true := by decide +kernel',
         )
         ..writeln(
-          'example : reader.lowers $after $lowered = true := by decide +kernel',
+          'example : reader.$checker $after $lowered = true := by decide +kernel',
         );
+      if (scaled && checked == 2) {
+        final different = after.replaceFirst(', 1, 2]', ', 1, 3]');
+        final wrong = lowered.replaceFirst('(.lit (8))', '(.lit (4))');
+        out
+          ..writeln(
+            'example : reader.accepts $before $different = false := by decide +kernel',
+          )
+          ..writeln(
+            'example : reader.projects $after $wrong = false := by decide +kernel',
+          )
+          ..writeln(
+            'example : reader.projects $different $lowered = false := by decide +kernel',
+          );
+      }
       if (checked == 0) {
         final reversed = after.replaceFirst(
           ' $key, $below, $above]',
@@ -181,5 +216,46 @@ String _readerWord(WordOp op) => switch (op) {
   SubI64() => '(.other 1 ${_values(operandsOf(op))})',
   SignedLessI64() => '(.other 3 ${_values(operandsOf(op))})',
   SelectI64() => '(.other 5 ${_values(operandsOf(op))})',
+  SubProductI64() => '(.other 6 ${_values(operandsOf(op))})',
   _ => throw StateError('Unexpected field reader word: $op'),
 };
+
+/// Subtract an immediate multiple of the tag from the object argument.
+int _scaledCode(StringBuffer out) {
+  var count = 0;
+  for (final target in Target.values) {
+    final a64 = target.architecture == .arm64;
+    for (final factor in [
+      1,
+      2,
+      4,
+      8,
+      16,
+      64,
+      128,
+      256,
+      if (!a64) ...[-129, -128, -8, 127],
+    ]) {
+      final f = WordBuilder(_self), b = f.block(2);
+      final [p, tag] = b.parameters;
+      b.end = Return(b.add(SubProductI64(p, tag, b.number(factor))));
+      final body = f.finish();
+      verifyLir(body, {_self: 2});
+      String name(Declaration d) => d.name;
+      final bytes = a64
+          ? arm.compileFunction(body, _self.name, name).code
+          : compileFunction(body, _self.name, name).code;
+      final List<int> code = a64 ? Uint32List.sublistView(bytes) : bytes;
+      void check(List<int> words, bool ok) => out.writeln(
+        'example : reader.selects $a64 $words ($factor) = $ok := by decide +kernel',
+      );
+      check(code, true);
+      if (factor == 8) {
+        check([...code]..[a64 ? 0 : 3] ^= a64 ? 1024 : 8, false);
+        check([...code]..[a64 ? 0 : 2] ^= 1, false);
+      }
+      count++;
+    }
+  }
+  return count;
+}
