@@ -51,7 +51,19 @@ final class ParallelCalls({
   }
 }
 
-typedef _Job = ({ValueId result, StaticCall call, ValueId? count, bool split});
+final class _Job(
+  final ValueId result,
+  final StaticCall call,
+  final ValueId? count,
+  final int? rangeIndex,
+) {
+  ValueId? get upper => rangeIndex == null ? null : call.arguments[rangeIndex!];
+
+  /// Include an explicit initial accumulator once, after the join.
+  ValueId? get seed => rangeIndex != null && call.arguments.length == 2
+      ? call.arguments[1 - rangeIndex!]
+      : null;
+}
 
 /// A maximal group of independent calls in one basic block. The early
 /// definitions produce arguments. Late ones transitively use a result.
@@ -60,12 +72,13 @@ final class _Group(final int start) {
   final dependent = <ValueId>{};
   var values = 5; // table, length, grain, zero and dispatch
 
-  void add(ValueId id, StaticCall call, ValueId? count, bool split) {
-    jobs.add((result: id, call: call, count: count, split: split));
-    dependent.add(id);
+  void add(_Job job) {
+    jobs.add(job);
+    dependent.add(job.result);
     // Record, entry, action store, limit store and table store.
-    values += 5 + (split ? 0 : call.arguments.length);
-    if (count != null) values += 2;
+    values += 5 + (job.upper == null ? job.call.arguments.length : 0);
+    if (job.count != null) values += 2;
+    if (job.seed != null) values++;
   }
 }
 
@@ -81,14 +94,17 @@ final class _Groups(
   BasicBlock<MirOp> block(BasicBlock<MirOp> block) {
     final definitions = <(ValueId, MirOp)>[];
     _Group? pending;
+    safe.addAll(block.parameters);
 
     void flush() {
       final group = pending;
       pending = null;
-      if (group == null ||
-          group.jobs.length == 1 && !group.jobs.first.split ||
-          next + group.values > calls.maxValues) {
-        return;
+      if (group == null || next + group.values > calls.maxValues) return;
+      if (group.jobs.singleOrNull case final job?) {
+        final upper = job.upper;
+        if (upper == null) return;
+        final n = _literals[upper];
+        if (n != null && n < 2 * calls.minimumIterations) return;
       }
       final late = <(ValueId, MirOp)>[];
       final results = group.jobs.map((j) => j.result).toSet();
@@ -124,10 +140,12 @@ final class _Groups(
           final known = count == null ? bounds.iterations : _literals[count];
           if (known == null || known >= calls.minimumIterations) {
             (pending ??= _Group(definitions.length)).add(
-              id,
-              op,
-              known == null ? count : null,
-              calls.reductions.contains(op.target),
+              _Job(
+                id,
+                op,
+                known == null ? count : null,
+                calls.reductions.contains(op.target) ? bounds.counter : null,
+              ),
             );
           }
         }
@@ -156,16 +174,18 @@ final class _Groups(
     final table = add(NewCells(group.jobs.length));
     final length = add(IntLiteral(group.jobs.length));
     final limit = add(IntLiteral(calls.minimumIterations));
-    final zero = group.jobs.every((j) => j.split) ? null : add(IntLiteral(0));
+    final zero = group.jobs.every((j) => j.upper != null)
+        ? null
+        : add(IntLiteral(0));
     var width = length;
     final reads = <(ValueId, MirOp)>[];
     for (final (i, job) in group.jobs.indexed) {
       final args = job.call.arguments;
-      final record = add(NewCells(4 + (job.split ? 0 : args.length)));
+      final record = add(NewCells(4 + (job.upper == null ? args.length : 0)));
       final entry = add(FunctionReference(calls.worker(job.call.target)));
       add(WriteCell(record, 0, entry));
-      if (job.split) {
-        add(WriteCell(record, 2, args.single));
+      if (job.upper case final upper?) {
+        add(WriteCell(record, 2, upper));
       } else {
         add(WriteCell(record, 2, zero!));
         for (final (k, value) in args.indexed) {
@@ -176,7 +196,14 @@ final class _Groups(
       if (job.count case final count?) {
         width = add(IntSubtract(width, add(IntLess(count, limit))));
       }
-      reads.add((job.result, ReadCell(record, 1)));
+      final result = ReadCell(record, 1);
+      if (job.seed case final seed?) {
+        final partial = ValueId(next++);
+        reads.add((partial, result));
+        reads.add((job.result, IntAdd(seed, partial)));
+      } else {
+        reads.add((job.result, result));
+      }
     }
     add(StaticCall(calls.run, [table, length, width, limit]));
     definitions.addAll(reads);

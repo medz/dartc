@@ -53,9 +53,15 @@ extension _NativeThreads on ObjectPlan {
       frameBytes: (body) => integerFrameBound(body.lower()),
     );
     final ranges = <Declaration, MirFunction>{
-      for (final id in work.keys)
-        if (work[id]!.counter == 0 && byId[id]!.valueLimit < _maxMirValues)
-          id: ?sumRange(byId[id]!, (library: 'dartc:sum', name: symbols[id]!)),
+      // A range has up to three fresh words for the bounds and zero.
+      for (final MapEntry(key: id, value: bounds) in work.entries)
+        if (bounds.counter != null &&
+            bounds.stackBytes + 32 <= _uncheckedStackBytes &&
+            byId[id]!.valueLimit + 3 <= _maxMirValues)
+          id: ?sumRange(byId[id]!, (
+            library: 'dartc:sum',
+            name: symbols[id]!,
+          ), work: work),
     };
     final entries = <Declaration, LirFunction>{};
     Declaration worker(Declaration id) => entries.putIfAbsent(id, () {
@@ -127,33 +133,49 @@ extension _NativeThreads on ObjectPlan {
   }
 }
 
-/// Both kinds of executable own their pool until the program returns.
+/// Include process startup in the same assembly as the generated functions.
+/// A mixed build can have megabytes of text and relocations in its prefix.
+({Fragment? wrapper, Map<String, int> storage}) _startup(
+  Target target,
+  String entry,
+  List<Fragment> functions,
+) {
+  final dispatch = _serviceSymbol(runRanges);
+  if (!functions.any((f) => f.symbol == dispatch)) {
+    return (wrapper: null, storage: const {});
+  }
+  final wrapper = _compileFunction(
+    target,
+    threadEntry(_serviceSymbol),
+    _serviceSymbol(threadMain),
+    (id) => id == threadBody ? entry : _serviceSymbol(id),
+  );
+  return (wrapper: wrapper, storage: {threadPool: threadPoolBytes});
+}
+
+/// Add the selected SSA bodies to an executable owned by a mixed caller.
 Uint8List linkExecutable(
   NativeObject code,
   Target target, {
+  CompiledCode? bridge,
   required String entry,
   required String identifier,
   required bool namesFunctions,
 }) {
-  var start = entry;
-  if (code.text.symbols.containsKey(_serviceSymbol(runRanges))) {
-    start = _serviceSymbol(threadMain);
-    final wrapper = _compileFunction(
-      target,
-      threadEntry(_serviceSymbol),
-      start,
-      (id) => id == threadBody ? entry : _serviceSymbol(id),
-    );
+  if (bridge case (:final fragments, :final imports)
+      when fragments.isNotEmpty) {
+    final (:wrapper, :storage) = _startup(target, entry, fragments);
     code = code.including(
-      [wrapper],
-      imports: [onProcessExit.name],
-      zeroFill: {threadPool: threadPoolBytes},
+      [...fragments, ?wrapper],
+      imports: imports,
+      zeroFill: storage,
     );
+    entry = wrapper?.symbol ?? entry;
   }
   return linkNativeExecutable(
     code,
     target,
-    entry: start,
+    entry: entry,
     identifier: identifier,
     namesFunctions: namesFunctions,
   );

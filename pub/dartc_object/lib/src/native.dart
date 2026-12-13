@@ -131,7 +131,7 @@ final class NativeObject._(
   }) {
     if (functions.isEmpty && imports.isEmpty && zeroFill.isEmpty) return this;
     return _withText(
-      TextSection.assemble(functions, prefix: text),
+      functions.isEmpty ? text : TextSection.assemble(functions, prefix: text),
       imports: imports.isEmpty ? externals : {...externals, ...imports},
       storage: zeroFill.isEmpty ? data : data._extend(zeroFill),
     );

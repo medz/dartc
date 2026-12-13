@@ -34,31 +34,20 @@ void main(List<String> arguments) {
     _observe(fixed, probe, 'one helper');
     if (Platform.isLinux) _oneCpu(fixed, probe);
     final group = build('group', null), many = build('group', 'auto');
+    final batches = build('batches', null), seeded = build('batches', 'auto');
     final copy = build('transfer', null), ranges = build('transfer', 'auto');
     print('');
     print('| Program | File | Text | Time | Spread | Peak RSS | Gain |');
     print('| --- | ---: | ---: | ---: | ---: | ---: | --- |');
-    for (final (name, args, n, m, times) in [
-      ('small', 2, 100, 100, 1),
-      ('uneven', 1, 60000000, 100, 1),
-      ('large', 0, 60000000, 60000000, 1),
-      for (final k in [1, 4, 8, 10, 12, 16, 24, 40])
-        ('${k * 25}k x160', k + 2, k * 25000, k * 25000, 160),
-    ]) {
-      final sum = (_squares(n) + _squares(m + 1)) * BigInt.from(times);
-      final input = List.filled(args, 'x'), output = '${sum.toSigned(64)}\n';
-      compareExecutables(name, serial, parallel, input, output, scratch);
-      if (args == 0 || args == 12) {
-        compareExecutables(
-          '$name fixed',
-          serial,
-          fixed,
-          input,
-          output,
-          scratch,
-        );
-      }
-    }
+    _pairs(scratch, serial, parallel, fixed);
+    compareExecutables(
+      'alternating',
+      batches,
+      seeded,
+      [],
+      '-7041138326721916728\n',
+      scratch,
+    );
     compareExecutables(
       '14 calls',
       group,
@@ -80,6 +69,23 @@ void main(List<String> arguments) {
     }
   } finally {
     scratch.deleteSync(recursive: true);
+  }
+}
+
+void _pairs(Directory scratch, String serial, String parallel, String fixed) {
+  for (final (name, args, n, m, times) in [
+    ('small', 2, 100, 100, 1),
+    ('uneven', 1, 60000000, 100, 1),
+    ('large', 0, 60000000, 60000000, 1),
+    for (final k in [1, 4, 8, 10, 12, 16, 24, 40])
+      ('${k * 25}k x160', k + 2, k * 25000, k * 25000, 160),
+  ]) {
+    final sum = (_squares(n) + _squares(m + 1)) * BigInt.from(times);
+    final input = List.filled(args, 'x'), output = '${sum.toSigned(64)}\n';
+    compareExecutables(name, serial, parallel, input, output, scratch);
+    if (args == 0 || args == 12) {
+      compareExecutables('$name fixed', serial, fixed, input, output, scratch);
+    }
   }
 }
 

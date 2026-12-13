@@ -15,7 +15,7 @@ final class _ThreadTrace({
   final int resident = 0,
   final int? maximum,
   final int cpus = 4,
-  final int pressure = 0,
+  var int pressure = 0,
   final String failure = '',
 }) {
   static const _plain = (library: 'formal', name: 'plain');
@@ -225,10 +225,12 @@ final class _ThreadTrace({
         actor.waiting = a.first;
         yield null;
         _lock = a.last;
-      case 'pthread_cond_broadcast':
+      case 'pthread_cond_signal' || 'pthread_cond_broadcast':
         if (_lock == 0) throw StateError('Unprotected notification.');
         for (final child in _actors.values) {
-          if (child.waiting == a.single) child.waiting = 0;
+          if (child.waiting != a.single) continue;
+          child.waiting = 0;
+          if (name == 'pthread_cond_signal') break;
         }
       case 'pthread_create':
         if (failure == 'create' || failure == 'partial' && _created == 1) {
@@ -369,6 +371,29 @@ final class _ThreadTrace({
   String _slices(Iterable<(int, int)> rs) =>
       '[${rs.map((p) => '⟨${p.$1},${p.$2}⟩').join(', ')}]';
 
+  void reuse(StringBuffer out) {
+    _build(0);
+    for (final (grains, load) in [(5, 0), (2, 0), (4, 7), (5, 0)]) {
+      pressure = load;
+      final live = _nodes.length;
+      final n = grains * _grain;
+      _claims.clear();
+      _copies.clear();
+      _execute(moveMemory, [4000, 3000, n]);
+      final active = _claims.toSet().length - 1;
+      final capacity = cpus * cpus ~/ max(cpus, load + 1);
+      final policy =
+          'reuse ${grains - 1} 0 $cpus $capacity $live ${_nodes.length}';
+      out.writeln('example : $policy $active = true := by decide +kernel');
+      out.writeln('example : $policy $grains = false := by decide +kernel');
+      final slices = _slices(
+        _copies.map((a) => (a[1] - 3000, a[1] - 3000 + a[2])),
+      );
+      out.writeln('example : covers $n $slices = true := by decide +kernel');
+    }
+    _finish();
+  }
+
   void copy(StringBuffer out, int n, int distance) {
     _build(0);
     const src = 3000;
@@ -398,6 +423,7 @@ Future<void> _checkThreads(String lean, String bin) async {
   final traces = <String>[];
   var waited = 0;
   for (final linux in [false, true]) {
+    _ThreadTrace(linux: linux, persistent: true).reuse(out);
     for (final persistent in [false, true]) {
       for (final (cpus, load, floor, cap, n, arity) in [
         (1, 0, 0, null, 3, 0),

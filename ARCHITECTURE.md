@@ -518,8 +518,11 @@ can share a batch. For `f(n) * 3 + g(n + 1)` the addition in the argument
 runs before launch and the product waits for both results. If that product
 feeds `g`, the calls stay in order. A [counted sum](pub/dartc_optimize/lib/src/reductions.dart)
 can also split on its own when the term depends only on the index and the
-exit returns the unmodified accumulator. The partial sums combine with
-wrapping 64-bit addition. A nonlinear recurrence keeps its original order.
+exit returns the unmodified accumulator. The term can call other proven
+scalar functions. For a tail recursion that passes its own accumulator,
+each slice starts at zero and the caller adds the initial value once.
+The partial sums combine with wrapping 64-bit addition. A recurrence that
+uses a previous result to compute the next term keeps its original order.
 
 [Byte transfers](pub/dartc_runtime/lib/src/transfers.dart) use the same
 scheduler. The SDK checks bounds and representations before lending
@@ -547,8 +550,9 @@ the caller. The table and arguments are borrowed only until that barrier.
 Busy callers use the serial path. If no helper starts, all work runs in
 source order. A partial team can finish the batch.
 
-Idle helpers sleep on a condition variable. The next parallel submission
-can retire surplus helpers and join them before reusing the pool. An
+Idle helpers sleep on a condition variable. Smaller batches admit only
+the needed helpers. A drop in CPU availability retires excess helpers
+and joins them before reusing the pool. An
 executable registers cleanup at process exit. A C entry uses a scoped
 pool and joins before returning to its host. No helper, pool or thread
 imports are needed for an image with no selected work.

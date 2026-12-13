@@ -244,7 +244,7 @@ String _job(
   final n = call.arguments[work[call.target]!.counter!];
   final test = n == constant ? 'none' : '(some ${n.index})';
   return '⟨${id.index}, ${_functions.indexOf(call.target)}, '
-      '${_values(call.arguments)}, $test, false⟩';
+      '${_values(call.arguments)}, $test, none⟩';
 }
 
 MirFunction _scheduleGroup(
@@ -350,12 +350,17 @@ void _checkReduction(StringBuffer out, String guard, MirOp term) {
     ], Jump(Edge(BlockId(3), [sum]))),
     BasicBlock(BlockId(3), [ret], [], Return(ret)),
   ]).optimize();
-  final range = sumRange(body, _b)!;
-  verifyMir(range, .functionOptimization, {_b: 2}, closed: true);
+  final bodies = [_squareBody(0), body];
+  final work = scalarWork(bodies, scalars: {_square, _a}, frameBytes: _frame);
+  final range = sumRange(body, _b, work: work)!;
+  verifyMir(range, .functionOptimization, {_b: 2, _square: 1}, closed: true);
+  final facts =
+      '[${[for (final f in bodies) _fact(f, work[f.declaration]!)].join(', ')}]';
   final before = _leanBlocks(body, _parallelOp);
   final after = _leanBlocks(range, _parallelOp);
   _rewrote(before == after ? 0 : 1, 'sumRange');
-  final prefix = 'reductions.accepts .$guard ${_parallelOp(term)} $before';
+  final prefix =
+      'reductions.accepts .$guard ${_parallelOp(term)} $facts $before';
   out.writeln('example : $prefix $after = true := by decide +kernel');
   for (final broken in [
     after.replaceFirst('18, 0]', '0, 18]').replaceFirst('0, 18]', '0, 1]'),
@@ -366,21 +371,86 @@ void _checkReduction(StringBuffer out, String guard, MirOp term) {
     out.writeln('example : $prefix $broken = false := by decide +kernel');
   }
 
-  final work = scalarWork([body], scalars: {_a}, frameBytes: _frame);
   final _Defs defs = [
     (limit, StaticCall(_a, [n])),
   ];
   final caller = MirFunction(_self, [
     BasicBlock(BlockId(0), [n], defs, Return(limit)),
   ]);
-  final result = _scheduleGroup([body], caller, work, reductions: {_a});
-  final jobs = '[⟨1, 1, [0], some 0, true⟩]';
+  final result = _scheduleGroup(bodies, caller, work, reductions: {_a});
+  final jobs = '[⟨1, 1, [0], some 0, some 0⟩]';
   final args = _parallelDefs(defs);
   final schedule =
       'accepts $jobs [0] [] $args [] $args [] [] 1 2 $_minimum '
       '${_leanBlocks(caller, _parallelOp)} ${_leanBlocks(result, _parallelOp)}';
   out.writeln('example : $schedule = true := by decide +kernel');
   final wrong = schedule.replaceFirst('.write 5 2 0', '.write 5 2 3');
+  out.writeln('example : $wrong = false := by decide +kernel');
+}
+
+void _checkSeeded(StringBuffer out, String guard, bool swapped) {
+  const n = ValueId(0),
+      seed = ValueId(1),
+      limit = ValueId(2),
+      test = ValueId(3);
+  const one = ValueId(4),
+      next = ValueId(5),
+      term = ValueId(6),
+      sum = ValueId(7);
+  const call = ValueId(8);
+  final stop = Edge(BlockId(1)), step = Edge(BlockId(2));
+  List<ValueId> args(ValueId a, ValueId b) => swapped ? [b, a] : [a, b];
+  final body = MirFunction(_a, [
+    BasicBlock(BlockId(0), args(n, seed), [
+      (limit, IntLiteral(guard == 'lt' ? 1 : 0)),
+      (
+        test,
+        switch (guard) {
+          'gt' => IntLess(limit, n),
+          'lt' => IntLess(n, limit),
+          _ => WordEquals(n, limit),
+        },
+      ),
+    ], guard == 'gt' ? Branch(test, step, stop) : Branch(test, stop, step)),
+    BasicBlock(BlockId(1), [], [], Return(seed)),
+    BasicBlock(BlockId(2), [], [
+      (one, IntLiteral(1)),
+      (next, IntSubtract(n, one)),
+      (term, IntMultiply(n, n)),
+      (sum, swapped ? IntAdd(term, seed) : IntAdd(seed, term)),
+      (call, StaticCall(_a, args(next, sum))),
+    ], Return(call)),
+  ]);
+  final work = scalarWork([body], scalars: {_a}, frameBytes: _frame);
+  final range = sumRange(body, _b, work: work)!;
+  verifyMir(range, .functionOptimization, {_b: 2}, closed: true);
+  final facts = '[${_fact(body, work[_a]!)}]';
+  final before = _leanBlocks(body, (op) => _parallelOp(op, _a));
+  final after = _leanBlocks(range, _parallelOp);
+  _rewrote(before == after ? 0 : 1, 'tail reduction');
+  final prefix = 'reductions.seeded .$guard $swapped $facts $before';
+  out.writeln('example : $prefix $after = true := by decide +kernel');
+  for (final broken in [
+    after.replaceFirst('(.lit (0))', '(.lit (1))'),
+    after.replaceFirst('(.ret 1)', '(.ret 0)'),
+    after.replaceFirst('.other 12 [0, 0]', '.other 12 [0, 1]'),
+  ]) {
+    out.writeln('example : $prefix $broken = false := by decide +kernel');
+  }
+
+  final params = args(n, seed);
+  final _Defs defs = [(limit, StaticCall(_a, params))];
+  final caller = MirFunction(_self, [
+    BasicBlock(BlockId(0), [n, seed], defs, Return(limit)),
+  ]);
+  final result = _scheduleGroup([body], caller, work, reductions: {_a});
+  final jobs = '[⟨2, 1, ${_values(params)}, some 0, some ${swapped ? 1 : 0}⟩]';
+  final code = _parallelDefs(defs);
+  final schedule =
+      'accepts $jobs [0,1] [] $code [] $code [] [] 2 3 $_minimum '
+      '${_leanBlocks(caller, _parallelOp)} ${_leanBlocks(result, _parallelOp)}';
+  out.writeln('example : $schedule = true := by decide +kernel');
+  final wrong = schedule.replaceFirst('(.add 1 ', '(.add 0 ');
   out.writeln('example : $wrong = false := by decide +kernel');
 }
 
@@ -395,13 +465,20 @@ Future<void> _checkParallel(String lean, String bin) async {
   }
   const n = ValueId(0);
   for (final guard in ['lt', 'gt', 'eq']) {
-    for (final term in [IntAdd(n, n), IntSubtract(n, n), IntMultiply(n, n)]) {
+    _checkSeeded(out, guard, false);
+    _checkSeeded(out, guard, true);
+    for (final term in [
+      IntAdd(n, n),
+      IntSubtract(n, n),
+      IntMultiply(n, n),
+      StaticCall(_square, [n]),
+    ]) {
       _checkReduction(out, guard, term);
     }
   }
   final file = File('$lean/.lake/Parallel.lean')..writeAsStringSync('$out');
   await _run(['$bin/lake', 'env', '$bin/lean', file.path], lean);
   stdout.writeln(
-    'Lean accepts $groups native call groups and nine reductions.',
+    'Lean accepts $groups native call groups and eighteen reductions.',
   );
 }

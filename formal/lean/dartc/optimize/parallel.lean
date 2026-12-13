@@ -34,13 +34,13 @@ def split : Defs → Defs → Defs → Bool
       else late.head? == some d && free d early && split ds early late.tail
 
 -- The protocol owns a fresh table of private records. The high limit is
--- zero for an indivisible call. A reduction uses its sole scalar argument.
+-- zero for an indivisible call. A reduction has an index and optional seed.
 structure Job where
   out : Nat
   target : Nat
   args : List Nat
   count : Option Nat
-  reduction : Bool
+  rangeIndex : Option Nat
 
 def Job.call (j : Job) := (j.out, direct j.target j.args)
 
@@ -53,23 +53,28 @@ structure Table where
 def records (slot : Nat) : List Job → Nat → Nat → Nat → Table
   | [], _, next, width => ⟨next, width, [], []⟩
   | j :: js, i, atJob, width =>
-    let args := if j.reduction then [] else j.args
-    let upper := if j.reduction then j.args.headD 0 else slot + 3
+    let args := if j.rangeIndex.isSome then [] else j.args
+    let upper := (j.rangeIndex.bind fun k => j.args[k]?).getD (slot + 3)
+    let seed := if j.args.length == 2 then j.rangeIndex.bind fun k => j.args[1-k]? else none
     let stores := args.zipIdx.map fun (arg, k) => (atJob+4+k, Op.write atJob (4+k) arg)
     let stop := atJob + 4 + args.length
     let guard : Defs := match j.count with
       | none => []
       | some n => [(stop+1, .other 0 [n, slot+2]), (stop+2, .other 8 [width, stop+1])]
-    let rest := records slot js (i+1) (stop+1+guard.length)
+    let partialSum := stop+1+guard.length
+    let reads : Defs := match seed with
+      | none => [(j.out, .read atJob 1)]
+      | some v => [(partialSum, .read atJob 1), (j.out, .add v partialSum)]
+    let rest := records slot js (i+1) (partialSum + (if seed.isSome then 1 else 0))
       (if j.count.isSome then stop+2 else width)
     { rest with
       defs := [(atJob, .new (4+args.length)), (atJob+1, .other (4*j.target+2) []),
                (atJob+2, .write atJob 0 (atJob+1)), (atJob+3, .write atJob 2 upper)] ++
                stores ++ [(stop, .write slot i atJob)] ++ guard ++ rest.defs
-      reads := (j.out, .read atJob 1) :: rest.reads }
+      reads := reads ++ rest.reads }
 
 def emitted (js : List Job) (slot grain : Nat) : Defs :=
-  let zero : Defs := if js.all (·.reduction) then [] else [(slot+3, .lit 0)]
+  let zero : Defs := if js.all (·.rangeIndex.isSome) then [] else [(slot+3, .lit 0)]
   let t := records slot js 0 (slot+3+zero.length) (slot+1)
   [(slot, .new js.length), (slot+1, .lit (BitVec.ofNat 64 js.length)),
    (slot+2, .lit (BitVec.ofNat 64 grain))] ++ zero ++ t.defs ++
@@ -97,7 +102,7 @@ def accepts (js : List Job) (params : List Nat) (pre original early rest late po
   let calls := js.map Job.call
   split original early rest && split rest calls late && independent calls &&
   bounded slot before && !js.isEmpty &&
-  (js.all fun j => (!j.reduction || j.args.length == 1) &&
+  (js.all fun j => (j.rangeIndex.all fun k => k < j.args.length && j.args.length ≤ 2) &&
     j.count.all (fun n => j.args.contains n)) &&
   decide (0 < grain ∧ (defined before).Nodup ∧ (defined after).Nodup ∧
     before = block params (pre ++ original ++ post) out ∧

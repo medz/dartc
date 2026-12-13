@@ -21,6 +21,7 @@ Map<Declaration, int> threadImports({
   _condInit: 2,
   _condDestroy: 1,
   _wake: 1,
+  _signal: 1,
   _wait: 2,
   if (adaptive) ...{
     _sysconf: 1,
@@ -161,21 +162,34 @@ LirFunction _submitBatch(int resident, int? maximum) {
   start.end = Branch(unavailable, serial.edge(), own.edge());
 
   own.write(pool, _busy, one);
-  if (resident != maximum) own.call(_trim, [pool, _max(own, target, floor)]);
+  // Retire under pressure. A smaller batch only needs fewer wakeups.
+  if (resident != maximum) own.call(_trim, [pool, budget]);
   final live = own.call(_grow, [pool, target]);
   // A failed first creation leaves the entire interval with the caller.
   own.end = Branch(live, publish.edge(), done.edge());
-  final width = publish.offset(live, 1);
+  final helpers = _min(publish, live, target);
+  publish.write(pool, _permits, helpers);
+  final width = publish.offset(helpers, 1);
   // Bound synchronization even for enormous loops. More slices than
   // participants let a faster thread take over work from a slower peer.
   publish.write(pool, _stripes, publish.add(MulI64(width, publish.number(4))));
   publish.write(pool, _batch, table);
   publish.write(pool, _unclaimed, count);
   publish.write(pool, _outstanding, zero);
-  publish.wake(pool, _ready);
+  final all = f.block(), some = f.block(1), caller = f.block();
+  publish.end = Branch(
+    publish.add(EqualI64(helpers, live)),
+    all.edge(),
+    some.edge([helpers]),
+  );
+  all.wake(pool, _ready);
+  all.end = Jump(caller.edge());
+  some.call(_signal, [some.offset(pool, _ready)]);
+  final left = some.offset(some.parameters.single, -1);
+  some.end = Branch(left, some.edge([left]), caller.edge());
   // The caller reserves the first slice before releasing the mutex.
-  publish.call(_drain, [pool]);
-  publish.end = Jump(check.edge());
+  caller.call(_drain, [pool]);
+  caller.end = Jump(check.edge());
   check.end = Branch(check.read(pool, _outstanding), wait.edge(), done.edge());
   wait.wait(pool, _done);
   wait.end = Jump(check.edge());
@@ -233,7 +247,7 @@ LirFunction _drainBatch() {
   run.write(pool, _outstanding, left);
   run.end = Branch(run.read(pool, _unclaimed), claim.edge(), check.edge());
   check.end = Branch(left, exit.edge(), signal.edge());
-  signal.wake(pool, _done);
+  signal.call(_signal, [signal.offset(pool, _done)]);
   signal.end = Jump(exit.edge());
   exit.end = Return(exit.number(0));
   return f.finish();

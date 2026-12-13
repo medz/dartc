@@ -148,17 +148,36 @@ void main() {
     }
   });
 
+  test('smaller batches reuse helpers and pressure retires them', () async {
+    const source = 'test/parallel/batches.dart';
+    const output = '-7041138326721916728\n';
+    await observe(await build(source), output, serial: true);
+    final program = await build(source, options: parallel);
+    await observe(program, output, cpus: 7, joins: 7);
+    // Load 15 reduces the pool to three. The next large sum adds four.
+    await observe(program, output, cpus: 7, load: '0,15,0', joins: 11);
+  });
+
   test('each call owns its local fields and mutable frame storage', () async {
     const source = 'test/parallel/private.dart';
-    const output = '1000001000001\n';
+    const output = '1783104163300195777\n';
     await observe(await build(source), output, serial: true);
-    await observe(await build(source, options: parallel), output);
+    final program = await build(source, options: parallel);
+    await observe(program, output);
+    // One reduction can call a second, closed scalar function per term.
+    await observe(
+      program,
+      '333334833335499991\n',
+      args: ['sum'],
+      cpus: 8,
+      joins: 3,
+    );
   });
 
   for (final (name, output) in [
     (
       'serial',
-      '1000003\n2000000\n12\n2000000\n2000012\n2000002\n3\n2000000\n4000012\n',
+      '1000003\n2000000\n12\n2000000\n2000012\n2000002\n3\n2000000\n4000012\n5208364583375000\n',
     ),
     ('throws', '17\n'),
   ]) {

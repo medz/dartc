@@ -169,27 +169,21 @@ ExecutableBuild _executable(
     bridge: plan?.bridge ?? noBridge,
     assets: assets,
   );
-  var code = _emit(module, options);
-  var owned = 0;
-  if (plan != null) {
-    final (:fragments, :imports) = plan.compileBridge(
-      code.externals,
-      simplifies: simplifies,
-    );
-    contract?.checkBodies(plan, fragments);
-    owned = fragments.length;
-    code = code.including(fragments, imports: imports);
-  }
+  final code = _emit(module, options);
+  final bridge = plan?.compileBridge(code.externals, simplifies: simplifies);
+  if (bridge != null) contract?.checkBodies(plan!, bridge.fragments);
+  final owned = bridge?.fragments.length ?? 0;
   return (
     bytes: linkExecutable(
       code,
       target,
       entry: entrySymbol,
+      bridge: bridge,
       identifier: Uri.file(path).pathSegments.last,
       namesFunctions: options.namesFunctions,
     ),
     backend: owned == 0 ? ExecutableBackend.legacy : ExecutableBackend.mixed,
-    functions: (pub: owned, all: code.functionNames.length),
+    functions: (pub: owned, all: code.functionNames.length + owned),
     fallback: problem,
   );
 }

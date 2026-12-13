@@ -8,6 +8,7 @@ const _condInit = (library: 'libc', name: 'pthread_cond_init');
 const _condDestroy = (library: 'libc', name: 'pthread_cond_destroy');
 const _wait = (library: 'libc', name: 'pthread_cond_wait');
 const _wake = (library: 'libc', name: 'pthread_cond_broadcast');
+const _signal = (library: 'libc', name: 'pthread_cond_signal');
 const _create = (library: 'libc', name: 'pthread_create');
 const _join = (library: 'libc', name: 'pthread_join');
 const _malloc = (library: 'libc', name: 'malloc');
@@ -32,7 +33,8 @@ const _ready = 64, _done = 112;
 const _opened = 160, _closing = 168, _busy = 176;
 const _head = 184, _live = 192;
 const _batch = 200, _unclaimed = 208, _outstanding = 216, _stripes = 224;
-const threadPoolBytes = 232;
+const _permits = 232;
+const threadPoolBytes = 240;
 
 // Joinable workers in reverse creation order.
 const _owner = 0, _link = 8, _handle = 16, _retire = 24, _nodeBytes = 32;
@@ -242,15 +244,21 @@ LirFunction _trimPool() {
 /// Waiting workers keep no reference to caller memory across batches.
 LirFunction _workerLoop() {
   final f = WordBuilder(_serve), start = f.block(1);
-  final check = f.block(), ready = f.block(), wait = f.block();
+  final check = f.block(),
+      ready = f.block(),
+      admit = f.block(),
+      wait = f.block();
   final run = f.block(), exit = f.block();
   final node = start.parameters.single, pool = start.read(node, _owner);
   start.lock(pool);
   start.end = Jump(check.edge());
   check.end = Branch(check.read(node, _retire), exit.edge(), ready.edge());
-  ready.end = Branch(ready.read(pool, _unclaimed), run.edge(), wait.edge());
+  ready.end = Branch(ready.read(pool, _unclaimed), admit.edge(), wait.edge());
+  final permits = admit.read(pool, _permits);
+  admit.end = Branch(permits, run.edge(), wait.edge());
   wait.wait(pool, _ready);
   wait.end = Jump(check.edge());
+  run.write(pool, _permits, run.offset(permits, -1));
   run.call(_drain, [pool]);
   run.end = Jump(check.edge());
   exit.unlock(pool);

@@ -1,4 +1,5 @@
 import dartc.runtime.ranges
+import dartc.optimize.scalars
 
 /- Translation validation for counted sums. The index is the only input of
    the term. Interpret each pure term as an arbitrary function of that index. -/
@@ -26,8 +27,9 @@ def program (g : Guard) (term : Op) (split : Bool) : Fn :=
    ⟨2,[14],[(4,term),(5,.lit 1),(6,.other 8 [0,5]),(15,.add 14 4)],.jump 0 [6,15]⟩,
    ⟨3,[9,16],[(17,.add 16 9)],.ret 17⟩]
 
-def accepts (g : Guard) (term : Op) (before after : Fn) : Bool :=
-  decide (term ∈ [Op.add 0 0, .other 12 [0,0], .other 8 [0,0]] ∧
+def accepts (g : Guard) (term : Op) (fs : List scalars.Fact) (before after : Fn) : Bool :=
+  scalars.accepts fs && (fs.any fun f => f.body == before) &&
+  decide (term ∈ [Op.add 0 0, .other 12 [0,0], .other 8 [0,0], .other 1 [0]] ∧
     before = program g term false ∧ after = program g term true ∧
     (defined before).Nodup ∧ (defined after).Nodup) && arities before && arities after
 
@@ -68,13 +70,55 @@ theorem pieces (g : Guard) (f : Nat → Word) (h : ranges.covers n rs = true) :
     rw [ih h.2, meaning g f (some r.lo) (show r.lo ≤ r.hi by omega)]
     rfl
 
-theorem sound (ok : accepts g term before after = true)
+theorem sound (ok : accepts g term fs before after = true)
     (f : Nat → Word) (h : ranges.covers n rs = true) :
+    WellFounded (scalars.Step (scalars.graph fs)) ∧
     before = program g term false ∧ after = program g term true ∧
     (rs.map fun r => fold g f (some r.lo) r.hi 0).sum = fold g f none n 0 := by
   simp only [accepts, Bool.and_eq_true, decide_eq_true_eq] at ok
-  refine ⟨ok.1.1.2.1, ok.1.1.2.2.1, ?_⟩
+  have closure := scalars.certified ok.1.1.1.1
+  refine ⟨closure.2.1, ok.1.1.2.2.1, ok.1.1.2.2.2.1, ?_⟩
   rw [pieces g f h, ranges.reduction f h, meaning g f none (Nat.zero_le n)]
   rfl
+
+-- A second input can carry a user-supplied initial value, in either
+-- argument position. Only the index contributes to a slice.
+def seededProgram (g : Guard) (swap split : Bool) : Fn :=
+  let args := fun a b : Nat => if swap then [b,a] else [a,b]
+  let stop := End.branch 3 1 [] 2 []
+  let stay := End.branch 3 2 [] 1 []
+  let test : Op × End := match g, split with
+    | .eq, _ => (.other 4 [0, if split then 9 else 2], stop)
+    | .lt, false => (.other 0 [0, 2], stop)
+    | .gt, false => (.other 0 [2, 0], stay)
+    | _, true => (.other 0 [9, 0], stay)
+  let head : Block :=
+    ⟨0,args 0 1,[(2,.lit (if g = .lt then 1 else 0)),(3,test.1)],test.2⟩
+  let step : List (Nat × Op) :=
+    [(4,.lit 1),(5,.other 8 [0,4]),(6,.other 12 [0,0]), (7, if swap then .add 6 1 else .add 1 6)]
+  let exit : Block := ⟨1,[],[],.ret 1⟩
+  if split then
+    [⟨3,[10,9],[(11,.lit 0)],.jump 0 (args 10 11)⟩,
+     head,⟨2,[],step,.jump 0 (args 5 7)⟩,exit]
+  else
+    [head,exit,⟨2,[],step ++ [(8,.call (args 5 7))],.ret 8⟩]
+
+def seeded (g : Guard) (swap : Bool) (fs : List scalars.Fact) (before after : Fn) : Bool :=
+  scalars.accepts fs && (fs.any fun f => f.body == before) &&
+  decide (before = seededProgram g swap false ∧ after = seededProgram g swap true ∧
+    (defined before).Nodup ∧ (defined after).Nodup) && arities before && arities after
+
+theorem seeded_sound (ok : seeded g swap fs before after = true)
+    (f : Nat → Word) (seed : Word) (h : ranges.covers n rs = true) :
+    WellFounded (scalars.Step (scalars.graph fs)) ∧
+    before = seededProgram g swap false ∧ after = seededProgram g swap true ∧
+    seed + (rs.map fun r => fold g f (some r.lo) r.hi 0).sum = fold g f none n seed := by
+  simp only [seeded, Bool.and_eq_true, decide_eq_true_eq] at ok
+  have closure := scalars.certified ok.1.1.1.1
+  refine ⟨closure.2.1, ok.1.1.2.1, ok.1.1.2.2.1, ?_⟩
+  rw [pieces g f h, ranges.reduction f h, meaning g f none (Nat.zero_le n)]
+  change seed + ranges.loop f 0 n 0 = ranges.loop f 0 n seed
+  rw [ranges.subtotal f (Nat.zero_le n), ranges.subtotal f (Nat.zero_le n)]
+  simp [ranges.total]
 
 end reductions

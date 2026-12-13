@@ -44,21 +44,26 @@ void main() {
   });
 
   test('a gap before zero-filled data needs no file bytes', () {
-    final code = NativeObject(
-      TextSection(Uint8List(0), const {}, const []),
-      objects: {
-        'x': DataFragment(
-          Uint8List.fromList([1]),
-          const {},
-          writable: true,
-          spacing: 16,
-        ),
-      },
-      zeroFill: const {'y': 8},
-    );
-    expect(code.data.bytes, [1]);
-    expect(code.data.offsets['y'], 16);
-    expect(code.data.memoryBytes, 24);
+    final text = TextSection(Uint8List(0), const {}, const []);
+    final objects = {
+      'x': DataFragment(
+        Uint8List.fromList([1]),
+        const {},
+        writable: true,
+        spacing: 16,
+      ),
+    };
+    const tail = {'y': 8};
+    final prefix = NativeObject(text, objects: objects);
+    expect(prefix.data.memoryBytes, 1);
+    for (final code in [
+      NativeObject(text, objects: objects, zeroFill: tail),
+      prefix.including([], zeroFill: tail),
+    ]) {
+      expect(code.data.bytes, [1]);
+      expect(code.data.offsets['y'], 16);
+      expect(code.data.memoryBytes, 24);
+    }
   });
 
   test('local definitions satisfy imports and the object owns its bytes', () {

@@ -30,7 +30,9 @@ final class DataSection._(
   Map<int, String> pointers = const {},
   List<SymbolDifference> differences = const [],
   final int zeroBytes = 0,
+  int next = 0,
 }) {
+  final int _next = next;
   final Uint8List bytes = bytes.asUnmodifiableView();
   final Map<String, int> offsets = .unmodifiable(offsets);
   final Map<int, String> pointers = .unmodifiable(pointers);
@@ -43,7 +45,7 @@ final class DataSection._(
   /// Append word-aligned storage without moving any existing address.
   DataSection _extend(Map<String, int> zeroFill) {
     final symbols = {...offsets};
-    var end = memoryBytes;
+    var end = max(_next, memoryBytes);
     zeroFill.forEach((name, length) {
       end = aligned(end, 8);
       symbols[name] = end;
@@ -140,6 +142,7 @@ final class DataSection._(
       alignment,
       pointers: pointers,
       zeroBytes: end - out.length,
+      next: next,
     );
   }
 }

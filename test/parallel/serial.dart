@@ -1,6 +1,7 @@
 int count(int n, int acc) {
   if (n == 0) return acc;
-  return count(n - 1, acc + 1);
+  // Reading the carried value in the test prevents a reduction.
+  return count(n - 1, acc < 0 ? 0 : acc + 1);
 }
 
 int log = 0;
@@ -24,6 +25,8 @@ int read(int n) => box(count(n, 1)).value;
 
 int apply(int Function(int) op, int n) => op(n);
 
+int squares(int n) => n < 1 ? 0 : n * n + squares(n - 1);
+
 void main(List<String> args) {
   final n = 1000000 + args.length;
   final first = count(n, 0);
@@ -36,4 +39,6 @@ void main(List<String> args) {
   print(count(1, 0) + count(2, 0));
   print(apply(effect, n) + apply(effect, n));
   print(log);
+  // One full grain still has no work for a helper.
+  print(squares(250000));
 }

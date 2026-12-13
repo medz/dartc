@@ -1,6 +1,10 @@
 final class Box(var int value);
 
-int walk(int n, int acc) => n < 1 ? acc : walk(n - 1, acc + n);
+int walk(int n, int acc) => n < 1 ? acc : walk(n - 1, 31 * acc + n);
+
+int term(int n) => n < 5 ? 2 * n : n * n;
+
+int sum(int n) => n < 1 ? 0 : term(n) + sum(n - 1);
 
 int local(int n, bool first) {
   final total = walk(n, 0);
@@ -13,5 +17,9 @@ int local(int n, bool first) {
 
 void main(List<String> args) {
   final n = 1000000 + args.length;
-  print(local(n, true) + local(n, false));
+  if (n == 1000000) {
+    print(local(n, true) + local(n, false));
+  } else {
+    print(sum(n));
+  }
 }

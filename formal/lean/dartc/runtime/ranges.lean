@@ -127,4 +127,18 @@ theorem bounds (ok : allocation demand floor cap available actual = true) :
   simp only [allocation, target, beq_iff_eq] at ok
   omega
 
+/-- Holding a team and admitting it to a batch are different decisions.
+    A decrease in demand alone need not retire any thread. -/
+def reuse (demand floor cap available live kept active : Nat) : Bool :=
+  let budget := min cap (max floor available)
+  let need := target demand floor cap available
+  decide (kept = max (min live budget) need ∧ active ≤ need)
+
+theorem resident (ok : reuse demand floor cap available live kept active = true) :
+    active ≤ kept ∧ active ≤ demand ∧ kept ≤ cap ∧ kept ≤ max floor available ∧
+    (live ≤ cap → live ≤ max floor available → live ≤ kept) := by
+  have proof := of_decide_eq_true ok
+  simp only [target] at proof
+  omega
+
 end ranges

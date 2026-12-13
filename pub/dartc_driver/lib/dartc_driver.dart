@@ -463,9 +463,11 @@ final class ObjectPlan(
     return (
       fragments: [...scheduled.map(emit), ...helpers],
       imports: {
-        if (helpers.isNotEmpty)
+        if (helpers.isNotEmpty) ...[
           for (final d in _threadImports.keys) d.name,
-        if (transfers) moveBytes.name,
+          if (transfers) moveBytes.name,
+          if (entry != null) onProcessExit.name,
+        ],
       },
     );
   }
