@@ -279,7 +279,16 @@ program and its build hooks.
 
 The API accepts `CompileOptions(parallel: .auto)` or, for the last row,
 `CompileOptions(parallel: Parallelism(2, maximum: 6))`. A ceiling must be
-at least the resident count. The compiler no longer takes `--workers`.
+at least the resident count. For a process with a budget of four CPU
+threads, `--parallel=0,3` lets the caller share work with up to three
+helpers. On a single CPU, `--parallel=1,none` allows one helper to
+time-share it. A positive resident count can keep helpers available under
+load. Only proven independent work in a large enough batch can run on
+a helper.
+
+The compiler no longer takes `--workers`. A native dartc built by
+[`tool/build.dart`](tool/build.dart) schedules its own eligible work.
+The policy on the command line applies to the programs it builds.
 Explicit Dart isolates and the event loop retain their own semantics.
 [Eligible work and scheduling](ARCHITECTURE.md#native-parallelism) ·
 [Native measurements](bench/parallel.md)
