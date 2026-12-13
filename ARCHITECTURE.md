@@ -574,8 +574,13 @@ imports are needed for an image with no selected work.
 Native dartc uses the generated mechanism for its own eligible work,
 including large internal byte transfers. The old isolate dispatcher and
 its worker option are gone. Front-end resolution, heap-dependent compiler
-passes and ordered artifact assembly stay with their owner. The public
-Dart binding can separately isolate a blocking call into the compiler
+passes and ordered artifact assembly stay with their owner. Mixed builds
+keep only the [bridge MIR and its symbols](pub/dartc_driver/lib/src/bridge.dart)
+after translation. The resolver returns before machine code generation,
+so its syntax trees and the machine program need not coexist. Actual
+imports from the caller still select the bridge bodies to emit.
+
+The public Dart binding can separately isolate a blocking call into the compiler
 library. That boundary has no role in scheduling a batch.
 
 [Measurements and coverage](bench/parallel.md) · [Formal checks](formal/README.md#native-call-groups-and-ranges)

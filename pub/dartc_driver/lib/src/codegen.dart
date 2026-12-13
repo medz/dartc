@@ -1,6 +1,100 @@
 part of '../dartc_driver.dart';
 
-extension _Codegen on ObjectPlan {
+/// Only scalar metadata and MIR survive into code generation. In particular
+/// this state never holds an analyzer element or a source unit.
+final class _Codegen(
+  final Target target,
+  final ({int resident, int? maximum}) parallel, {
+  required final bool simplifies,
+  required final bool persistent,
+  required bool? verifiesSsa,
+}) {
+  final symbols = <Declaration, String>{};
+  final _literals = <String, String>{};
+  final _tagReaders = <Declaration>{};
+  final _scalars = <Declaration>{};
+  late final Map<Declaration, int>? _signatures;
+
+  this {
+    // Every compilation with asserts on checks its SSA, as tests do.
+    var asserts = false;
+    assert(asserts = true);
+    final verifies = verifiesSsa ?? asserts;
+    _signatures = verifies
+        ? {
+            consoleLine: 1,
+            getConsoleHook: 0,
+            setConsoleHook: 1,
+            decimalText: 2,
+            allocateObject: 2,
+            rememberStore: 2,
+          }
+        : null;
+  }
+
+  void _verifyMir(
+    MirFunction body,
+    SsaPhase phase, {
+    bool forwardOnly = false,
+    bool closed = false,
+  }) {
+    if (_signatures case final signatures?) {
+      verifyMir(
+        body,
+        phase,
+        signatures,
+        forwardOnly: forwardOnly,
+        closed: closed,
+      );
+    }
+  }
+
+  CompiledCode _compile(
+    Iterable<Declaration> roots,
+    Map<Declaration, MirFunction> bodies, {
+    Map<BindingWord, int> bindings = const {},
+    Map<Declaration, MirOp> constantResults = const {},
+    HeapCalls heapCalls = noHeapCalls,
+    bool checkBridgeStack = false,
+    bool transfers = false,
+  }) {
+    final needsClassTags = !simplifies || _tagReaders.any(bodies.containsKey);
+    final ordered = checkBridgeStack
+        ? bodies.values.toList()
+        : _prepare(roots.toList(), bodies, constantResults);
+    if (checkBridgeStack) {
+      for (final body in ordered) {
+        _verifyMir(body, .functionOptimization, closed: true);
+      }
+    }
+    final (scheduled, helpers) = parallel.maximum == 0
+        ? (ordered, const <Fragment>[])
+        : _parallelize(ordered, roots, transfers, checkBridgeStack);
+    String symbol(Declaration id) => symbols[id] ?? _serviceSymbol(id);
+    Fragment emit(MirFunction body) {
+      final lir = body.lower(
+        literal: (s) => _literals[s]!,
+        symbol: symbol,
+        bindings: bindings,
+        needsClassTags: needsClassTags,
+        heapCalls: heapCalls,
+      );
+      if (_signatures case final checked?) verifyLir(lir, checked);
+      return _compileFunction(target, lir, symbols[body.declaration]!, symbol);
+    }
+
+    return (
+      fragments: [...scheduled.map(emit), ...helpers],
+      imports: {
+        if (helpers.isNotEmpty) ...[
+          for (final d in _threadImports.keys) d.name,
+          if (transfers) moveBytes.name,
+          if (persistent) onProcessExit.name,
+        ],
+      },
+    );
+  }
+
   /// Keep declaration order when inlining removes unreachable callees.
   List<MirFunction> _prepare(
     List<Declaration> pending,

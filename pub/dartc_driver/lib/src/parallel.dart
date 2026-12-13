@@ -7,7 +7,7 @@ const _launchNanos = 50 * 1000;
 const _threadCost = _launchNanos * 5;
 const _transferBytes = 2 * 1024 * 1024;
 
-extension _NativeThreads on ObjectPlan {
+extension _NativeThreads on _Codegen {
   Map<Declaration, int> get _threadImports => threadImports(
     linux: target.system == .linux,
     adaptive: parallel.maximum != parallel.resident,
@@ -56,7 +56,7 @@ extension _NativeThreads on ObjectPlan {
     final runtime = threadServices(
       linux: target.system == .linux,
       symbol: _serviceSymbol,
-      persistent: entry != null,
+      persistent: persistent,
       resident: parallel.resident,
       maximum: parallel.maximum,
       // A slow start stops further expansion for this batch.

@@ -20,3 +20,26 @@ bool _passesObjects(ExecutableElement element) {
   return !isInt(element.returnType) ||
       !element.formalParameters.every((p) => isInt(p.type));
 }
+
+/// Selects bridge bodies after the mixed caller has eliminated unused calls.
+/// The source resolver and the rest of its compilation plan can be released
+/// before the caller starts generating machine code.
+final class BridgeCompiler._(
+  final _Codegen _code,
+  final Map<Declaration, MirFunction> _bodies,
+  final Iterable<Declaration> _entries,
+  final Map<Declaration, String> _symbols,
+) {
+  CompiledCode compile(Iterable<String> names, {SsaCodeContract? contract}) {
+    final imports = names.toSet();
+    final roots = _entries.where((id) => imports.contains(_code.symbols[id]));
+    final result = _code._compile(
+      roots,
+      _reachable(_bodies, roots),
+      checkBridgeStack: true,
+      transfers: imports.contains(_serviceSymbol(moveMemory)),
+    );
+    contract?._checkBodies(_code.symbols, result.fragments, _symbols);
+    return result;
+  }
+}
