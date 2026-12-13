@@ -51,6 +51,7 @@ CommandImage _linkCommand(
   List<Fragment> functions,
   Declaration main,
   String Function(Declaration) symbolOf, {
+  required Set<String> imports,
   required String identifier,
   required bool namesFunctions,
   required bool needsCount,
@@ -67,7 +68,6 @@ CommandImage _linkCommand(
       .toSet();
   final hookWritable = called.contains(_serviceSymbol(setConsoleHook));
   final helpers = _helpers(target, called, lineBytes, heap, collectsAlways);
-  final imports = <String>{};
   String nativeSymbol(Declaration target) {
     if (target.library == 'libc') imports.add(target.name);
     return symbolOf(target);

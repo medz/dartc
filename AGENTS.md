@@ -22,7 +22,7 @@ The standard libraries are `src/sdk/std`, the official sources, patched by `src/
 
 ## Where code goes
 
-The compiler is being rebuilt as the packages in `pub/`, as `ARCHITECTURE.md` describes and issue #244 orders. New capability goes into `pub/`. macOS ARM64 builds are mixed by default: `pub/` builds what it supports and `src/` the rest. A change that makes `pub/` take over a part of `src/` deletes that part in the same change, following the bottom-up order in `ARCHITECTURE.md`. `src/` is the existing compiler, built after the official VM and AOT compiler: it takes only the wiring that calls `pub/` through `dartc_driver` and deletions of what `pub/` replaces. `test/code_rules_test.dart` records how many files and lines `src/` has, so a change that grows it shows that in its diff.
+The compiler is being rebuilt as the packages in `pub/`, as `ARCHITECTURE.md` describes and issue #244 orders. New capability goes into `pub/`. Builds for macOS ARM64, Linux ARM64 and Linux x64 are mixed by default. `pub/` builds what it supports and `src/` the rest. A change that makes `pub/` take over a part of `src/` deletes that part in the same change, following the bottom-up order in `ARCHITECTURE.md`. `src/` is the existing compiler, built after the official VM and AOT compiler: it takes only the wiring that calls `pub/` through `dartc_driver` and deletions of what `pub/` replaces. `test/code_rules_test.dart` records how many files and lines `src/` has, so a change that grows it shows that in its diff.
 
 ## Rules
 
@@ -31,6 +31,7 @@ The compiler is being rebuilt as the packages in `pub/`, as `ARCHITECTURE.md` de
 - Correctness never depends on optimization or on facts about the whole program's heap. Every stage ends for a stated reason, not by a budget or timeout. Later stages never ask earlier ones to start again.
 - What is not supported is refused with its position (`Not supported yet: …`). Never generate code that may be wrong.
 - No code for features that are not there yet.
+- Every refactor, new SSA capability or performance change includes its native parallel support on all supported targets (#392). Exercise eligible work and required serial behavior in the same change, including when adding a target.
 - Use the [codegen performance skill](.agents/skills/dartc-codegen-performance/SKILL.md) by default when implementing or reviewing changes to generated programs, including frontend and standard-library migration, runtime services and linking. Establish the complete program's baseline before editing.
 - A change for speed, size or compiling shows what `tool/build.dart` tells before and after: the time dartc takes to build itself and the bytes it makes.
 - A pull request claiming a change in speed or size includes a `dartc-benchmark` fenced JSON block with `before` and `after` (full commit hashes), and the shared `target` and `options`. Use `[]` for default options. Point to the measurements and explain why they represent the intended workload. CI reuses the native smoke results for executable ownership and execution.

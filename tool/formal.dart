@@ -23,6 +23,7 @@ import 'package:dartc_linker/dartc_linker.dart';
 import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
+import 'package:dartc_runtime/dartc_runtime.dart';
 import 'package:dartc_runtime/io_queue.dart';
 import 'package:dartc_x86_64/dartc_x86_64.dart';
 
@@ -33,14 +34,18 @@ part 'formal_io.dart';
 part 'formal_isa.dart';
 part 'formal_leaf.dart';
 part 'formal_loops.dart';
+part 'formal_parallel.dart';
 part 'formal_regions.dart';
 part 'formal_relocations.dart';
+part 'formal_threads.dart';
 part 'formal_x64.dart';
 
 Future<void> main() async {
   final lean = Directory('formal/lean').absolute.path;
   final bin = await setup.lean();
   await _run(['$bin/lake', 'build'], lean);
+  await _checkThreads(lean);
+  await _checkParallel(lean, bin);
   await _checkIsa(lean, bin);
   await _checkX64(lean, bin);
   await _checkLeaves(lean, bin);

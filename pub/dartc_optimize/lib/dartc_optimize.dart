@@ -6,6 +6,8 @@ part 'src/cells.dart';
 part 'src/constructions.dart';
 part 'src/boolean_returns.dart';
 part 'src/leaf_calls.dart';
+part 'src/parallel.dart';
+part 'src/scalars.dart';
 
 extension MirOptimization on MirFunction {
   /// Substitutes effect-free constant results known for this closed program.

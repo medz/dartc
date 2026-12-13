@@ -8,6 +8,9 @@ proof does not cover fails.
 
 | Model | Proves | Checked against |
 | --- | --- | --- |
+| [Scalar call trees](lean/dartc/optimize/scalars.lean) | Accepted control and call edges descend and ordinary callees fit in the declared stack bound | MIR and frame bounds returned by `scalarWork` |
+| [Independent calls](lean/dartc/optimize/parallel.lean) | The values visible after joining agree with serial execution, including a failed start | Original MIR and the entire replacement from `ParallelCalls.schedule` |
+| [Thread lifetime](Threads.tla) | For every interleaving of the supplied traces the caller reads only after publication and a successful join or a synchronous return | Start, worker and finish LIR for five arities including both failure paths |
 | [Native instruction encoding](lean/dartc/isa/encoding.lean) | A64 logical operations apply the requested mask, local branches reach their labels and x86-64 LEA computes the requested address | Instruction bytes, symbols, relocations and the offset map from the ISA assemblers |
 | [Inlined field readers](lean/dartc/optimize/leaf.lean) | Expanding a straight-line scalar leaf preserves the caller's result for every input and fixed heap | The MIR before and after `LeafInliner.inline` and mutations of the expanded body |
 | [x86-64 word selection](lean/dartc/x86_64/selection.lean) | A conditional move selects the requested word after a wrapping sum, and an immediate right shift implements unsigned division by a power of two | Complete leaves from `compileFunction` and mutations of their instruction bytes |
@@ -22,13 +25,40 @@ proof does not cover fails.
 
 Lean proves algorithms, with bit-vector facts by `bv_decide`. A protocol
 between threads gets a TLA+ model when `pub/` implements it, with its
-execution traces checked against the model. `tool/setup.dart` pins Lean by
-version and SHA-256 and installs it into `.dart_tool/tools`;
-`lean/lean-toolchain` names the same Lean for editors.
+execution traces checked against the model. `tool/setup.dart` pins Lean and
+TLC by version and SHA-256 and installs them into `.dart_tool/tools`.
+`lean/lean-toolchain` names the same Lean for editors. TLC needs `java` on
+the path.
 
 ```sh
 dart run tool/formal.dart
 ```
+
+## Native call pairs
+
+[The MIR binding](../tool/formal_parallel.dart) supplies optimized
+countdowns with a tail call or an accumulator loop, a scalar leaf and
+callers with shared and distinct arguments. `scalars.certified` orders edges
+by stack allowance, unsigned counter and remaining forward blocks.
+The guard excludes zero on every repeat, even for wrapping subtraction.
+The checker uses the frame bound from lowering and assumes the ABI honors
+tail transfers. These examples cover single-step loops and scalar arithmetic.
+
+`parallel.accepted_pair` treats operations as deterministic functions of
+their operands. It checks the two call sites, intervening definitions,
+private slots, cost tests, worker address, calls and continuation. It proves
+the same values reach the continuation for either start outcome. MIR
+well-formedness and scalar representations are contracts of the verifier
+and front end. Timing and the profitability decision are measured.
+
+[The runtime binding](../tool/formal_threads.dart) interprets the generated
+LIR with distinct argument, handle and result words. TLC checks all
+interleavings of those traces for successful creation, a short pair,
+creation failure and join failure. It assumes pthread publication at
+creation and completion on successful join. An unsuccessful join must
+abort before the record can be read or released. Target calling conventions
+and actual overlap are exercised by the [native tests](../test/parallel_test.dart)
+and [measurements](../bench/parallel.dart).
 
 ## Native instruction encoding
 

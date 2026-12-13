@@ -63,6 +63,7 @@ part 'src/command.dart';
 part 'src/heap.dart';
 part 'src/initializer_summary.dart';
 part 'src/library_object.dart';
+part 'src/parallel.dart';
 part 'src/program.dart';
 part 'src/returns.dart';
 part 'src/worker.dart';
@@ -74,9 +75,13 @@ final _maxMirValues = maxValues ~/ 2;
 // Minimum original MIR values per automatic worker, measured in #291.
 const _valuesPerWorker = 128;
 
+/// Code and the native imports it introduces.
+typedef CompiledCode = ({List<Fragment> fragments, Set<String> imports});
+
 /// The native bodies and the storage and entries selected for this compilation.
 typedef CompiledFunctions = ({
   List<Fragment> fragments,
+  Set<String> imports,
   int bindingBytes,
   Map<Declaration, String> exports,
   Set<Declaration> total,
@@ -88,6 +93,7 @@ typedef CompiledFunctions = ({
 final class ObjectPlan(
   final Iterable<CompilationUnit> units, {
   required final Target target,
+  bool parallel = false,
   final TopLevelFunctionElement? entry,
   required List<CExport<Object?>> cExports,
   Iterable<CompilationUnit> Function(LibraryElement)? sdkUnits,
@@ -95,6 +101,7 @@ final class ObjectPlan(
   bool? verifiesSsa,
 }) {
   final _functions = <Declaration, MirFunction>{};
+  final Set<Declaration>? _scalars = parallel ? {} : null;
   late final Map<Declaration, BindingInitializer> _initializers;
   late final Set<Declaration> _bridgeAbi;
   late final Map<InterfaceElement, int> _classTags;
@@ -153,6 +160,7 @@ final class ObjectPlan(
       sdkUnits: sdkUnits,
       services: entry == null ? const {} : libraryServices,
       signatures: _signatures,
+      scalarFunctions: _scalars,
     );
     _declarations = mir.declarations;
     _refusals = mir.refusals;
@@ -254,6 +262,9 @@ final class ObjectPlan(
       bridge.values,
       frameBytes: _IntegerFrames(bridge).of,
     ).boundedStack;
+    if (_scalars case final scalars?) {
+      boundedStack.addAll(_boundedScalars(bridge, scalars));
+    }
     bridge.removeWhere((id, _) => !boundedStack.contains(id));
     return bridge;
   }
@@ -296,7 +307,7 @@ final class ObjectPlan(
           )
         : null;
     final bindings = _bindingLayout(selected.values);
-    final functions = await _compile(
+    final (fragments: functions, :imports) = await _compile(
       [root],
       selected,
       bindings: bindings,
@@ -313,6 +324,7 @@ final class ObjectPlan(
         functions,
         root,
         (declaration) => symbols[declaration] ?? _serviceSymbol(declaration),
+        imports: imports,
         needsCount: needsCount,
         lineBytes: lineBytes,
         identifier: identifier,
@@ -357,7 +369,7 @@ final class ObjectPlan(
   }
 
   /// Builds stateless integer callees named by an independently owned caller.
-  Future<List<Fragment>> compileBridge(
+  Future<CompiledCode> compileBridge(
     Iterable<String> names, {
     required bool simplifies,
     int? workers,
@@ -432,7 +444,7 @@ final class ObjectPlan(
     void Function(String?, List<Fragment>)? onBatch,
   }) async {
     final layout = _bindingLayout(bodies.values);
-    final fragments = await _compile(
+    final (:fragments, :imports) = await _compile(
       roots.toList(),
       bodies,
       bindings: layout,
@@ -443,6 +455,7 @@ final class ObjectPlan(
     final (:total, :pure, boundedStack: _) = _integerReturns(bodies.values);
     return (
       fragments: fragments,
+      imports: imports,
       bindingBytes: 8 * layout.length,
       exports: {for (final id in roots) id: ?exports[id]},
       total: total,
@@ -450,7 +463,7 @@ final class ObjectPlan(
     );
   }
 
-  Future<List<Fragment>> _compile(
+  Future<CompiledCode> _compile(
     List<Declaration> pending,
     Map<Declaration, MirFunction> bodies, {
     Map<BindingWord, int> bindings = const {},
@@ -480,50 +493,34 @@ final class ObjectPlan(
       reached[declaration] = next;
       pending.addAll(next.callees.where(bodies.containsKey));
     }
-    final ordered = [
+    final original = [
       for (final declaration in bodies.keys) ?reached[declaration],
     ];
-    if (ordered.isEmpty) return [];
+    if (original.isEmpty) return (fragments: <Fragment>[], imports: <String>{});
+    final helpers = <Fragment>[];
+    final ordered = _scalars == null
+        ? original
+        : _parallelize(original, simplifies, helpers);
     final limit =
         workers ??
         (values ~/ _valuesPerWorker).clamp(1, Platform.numberOfProcessors);
     final count = limit.clamp(1, ordered.length);
-    Future<List<Fragment>> run(int index) async {
-      final bodies = count == 1
-          ? ordered
-          : [for (var i = index; i < ordered.length; i += count) ordered[i]];
-      final names = count == 1
-          ? symbols
-          : <Declaration, String>{
-              for (final body in bodies)
-                body.declaration: symbols[body.declaration]!,
-              for (final body in bodies)
-                for (final callee in body.callees) callee: ?symbols[callee],
-            };
-      final batch = _Batch(
-        target,
-        bodies,
-        names,
-        _literals,
-        bindings,
-        simplifies,
-        needsClassTags,
-        heapCalls,
-        _signatures,
-      );
-      final (worker, fragments) = await Isolate.run(
-        batch.compile,
-        debugName: 'dartc-worker-${index + 1}',
-      );
-      onBatch?.call(worker, fragments);
-      return fragments;
-    }
-
-    if (count == 1) return run(0);
-    final batches = await Future.wait([for (var i = 0; i < count; i++) run(i)]);
-    return [
-      for (var i = 0; i < ordered.length; i++) batches[i % count][i ~/ count],
-    ];
+    final fragments = await _dispatch(
+      ordered,
+      count,
+      bindings,
+      simplifies && _scalars == null,
+      needsClassTags,
+      heapCalls,
+      onBatch,
+    );
+    return (
+      fragments: helpers.isEmpty ? fragments : [...fragments, ...helpers],
+      imports: {
+        if (helpers.isNotEmpty)
+          for (final d in threadImports.keys) d.name,
+      },
+    );
   }
 
   /// The object with the same binding offsets used during instruction selection.
@@ -537,6 +534,7 @@ final class ObjectPlan(
       compilation.pure,
     ),
     bindingBytes: compilation.bindingBytes,
+    imports: compilation.imports,
     allReturn: compilation.exports.keys.every(compilation.total.contains),
   );
 }

@@ -22,6 +22,7 @@ Usage: dartc <source.dart> -o <output> [options]
   --require-ssa        require an executable built entirely with SSA
   --report-backend     report the actual executable backend after writing it
   --no-simplify-mir    disable optional SSA MIR optimization
+  --parallel           run independent SSA work on native threads (experimental)
   --workers <count>    SSA compiler workers (default: automatic, up to host CPUs)
   --asset <id>=<supply>
                        supply a code asset: a library file, which is placed
@@ -81,6 +82,7 @@ final class _Command(
   bool _ssa = true;
   bool _requireSsa = false;
   bool _reportBackend = false;
+  bool _parallel = false;
   int? _workers;
   late final Map<String, CodeSupply> _supplies;
   bool _reportsAssets = false;
@@ -139,6 +141,8 @@ final class _Command(
           _runsHooks = false;
         case '--no-simplify-mir':
           _optimizations.remove(Optimization.simplifyMir);
+        case '--parallel':
+          _parallel = true;
         case '--workers':
           final count = int.tryParse(value('--workers'));
           if (count == null || count < 1) {
@@ -213,6 +217,7 @@ final class _Command(
       checksAssertions: _checksAssertions,
       namesFunctions: _namesFunctions,
       ssa: _ssa,
+      parallel: _parallel,
       workers: _workers,
       optimizations: _optimizations,
     );
@@ -226,6 +231,7 @@ final class _Command(
               _supplies,
               _compileHook,
               ssa: _ssa,
+              parallel: _parallel,
             )
           : null;
       final supplies = hooks?.supplies ?? _supplies;
@@ -276,6 +282,7 @@ final class _Command(
           hostTarget ??
           (throw AssetFailure('dartc builds no programs for this machine.')),
       ssa: _ssa,
+      parallel: _parallel,
     );
     final sources = <String>{};
     final build = await buildExecutable(

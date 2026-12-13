@@ -193,21 +193,47 @@ void _programs(
     }
     final a = built['before'], b = built['after'];
     if (a == null || b == null) continue;
-    if (_same(a, b)) {
-      if (_run(a, program.arguments, null).stdout != expected) {
-        throw StateError('${program.name} printed something else.');
-      }
-      print(
-        '| ${program.name} | ${File(a).lengthSync()} | ${_text(a)} | '
-        '| | | same bytes |',
-      );
-      continue;
-    }
-    final control = '${scratch.path}/${program.name}-control';
-    File(a).copySync(control);
-    final samples = _time([a, b, control], program.arguments, expected, runs);
-    _report(program.name, a, b, samples);
+    compareExecutables(
+      program.name,
+      a,
+      b,
+      program.arguments,
+      expected,
+      scratch,
+      runs: runs,
+    );
   }
+}
+
+/// Use the same rotating control, output check and spread for comparisons
+/// between revisions and between two modes of one compiler.
+void compareExecutables(
+  String name,
+  String before,
+  String after,
+  List<String> arguments,
+  String expected,
+  Directory scratch, {
+  int runs = 11,
+}) {
+  if (_same(before, after)) {
+    if (_run(before, arguments, null).stdout != expected) {
+      throw StateError('$name printed something else.');
+    }
+    print(
+      '| $name | ${File(before).lengthSync()} | ${_text(before)} | '
+      '| | | same bytes |',
+    );
+    return;
+  }
+  final control = File(before).copySync('${scratch.path}/$name-control');
+  final samples = _time(
+    [before, after, control.path],
+    arguments,
+    expected,
+    runs,
+  );
+  _report(name, before, after, samples);
 }
 
 /// Runs each executable once, then [runs] times, rotating which goes first,
@@ -238,7 +264,7 @@ List<({List<int> micros, int rss})> _time(
       if (result.stdout != expected) {
         throw StateError('${executables[i]} printed something else.');
       }
-      final peak = _peak(result.stderr as String);
+      final peak = peakBytes(result.stderr as String);
       if (peak > rss[i]) rss[i] = peak;
     }
   }
@@ -249,7 +275,7 @@ List<({List<int> micros, int rss})> _time(
 }
 
 /// Peak resident bytes from `/usr/bin/time`: bytes on macOS, KiB on Linux.
-int _peak(String report) => Platform.isMacOS
+int peakBytes(String report) => Platform.isMacOS
     ? int.parse(
         RegExp(r'(\d+)\s+maximum resident set size').firstMatch(report)![1]!,
       )

@@ -1,5 +1,54 @@
 part of '../dartc_driver.dart';
 
+extension _Dispatch on ObjectPlan {
+  Future<List<Fragment>> _dispatch(
+    List<MirFunction> ordered,
+    int count,
+    Map<BindingWord, int> bindings,
+    bool simplifies,
+    bool needsClassTags,
+    HeapCalls heapCalls,
+    void Function(String?, List<Fragment>)? onBatch,
+  ) async {
+    Future<List<Fragment>> run(int index) async {
+      final bodies = count == 1
+          ? ordered
+          : [for (var i = index; i < ordered.length; i += count) ordered[i]];
+      final names = count == 1
+          ? symbols
+          : <Declaration, String>{
+              for (final body in bodies)
+                body.declaration: symbols[body.declaration]!,
+              for (final body in bodies)
+                for (final callee in body.callees) callee: ?symbols[callee],
+            };
+      final batch = _Batch(
+        target,
+        bodies,
+        names,
+        _literals,
+        bindings,
+        simplifies,
+        needsClassTags,
+        heapCalls,
+        _signatures,
+      );
+      final (worker, fragments) = await Isolate.run(
+        batch.compile,
+        debugName: 'dartc-worker-${index + 1}',
+      );
+      onBatch?.call(worker, fragments);
+      return fragments;
+    }
+
+    if (count == 1) return run(0);
+    final batches = await Future.wait([for (var i = 0; i < count; i++) run(i)]);
+    return [
+      for (var i = 0; i < ordered.length; i++) batches[i % count][i ~/ count],
+    ];
+  }
+}
+
 Fragment _compileFunction(
   Target target,
   LirFunction function,

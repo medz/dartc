@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:dartc/compiler_api.dart'
-    show CompileOptions, LibraryKind, Optimization, Target;
+    show CompileOptions, LibraryKind, Optimization;
 import 'package:dartc_compiler/emit.dart';
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/lower.dart';
@@ -132,7 +132,7 @@ Future<ExecutableBuild> _executable(
 }) async {
   final target = options.target;
   final plan = wantsSsa
-      ? _plan(program, target, executable: true, verifiesSsa: verifiesSsa)
+      ? _plan(program, options, executable: true, verifiesSsa: verifiesSsa)
       : null;
   final simplifies = options.optimizations.contains(Optimization.simplifyMir);
   final command = await plan?.command(
@@ -173,7 +173,7 @@ Future<ExecutableBuild> _executable(
   var code = _emit(module, options);
   var owned = 0;
   if (plan != null) {
-    final fragments = await plan.compileBridge(
+    final (:fragments, :imports) = await plan.compileBridge(
       code.externals,
       simplifies: simplifies,
       workers: options.workers,
@@ -181,7 +181,7 @@ Future<ExecutableBuild> _executable(
     );
     contract?.checkBodies(plan, fragments);
     owned = fragments.length;
-    code = code.including(fragments);
+    code = code.including(fragments, imports: imports);
   }
   return (
     bytes: linkExecutable(
@@ -199,7 +199,7 @@ Future<ExecutableBuild> _executable(
 
 ObjectPlan _plan(
   SourceProgram program,
-  Target target, {
+  CompileOptions options, {
   bool executable = false,
   List<CExport<SourceUnit>> exports = const [],
   bool? verifiesSsa,
@@ -209,7 +209,8 @@ ObjectPlan _plan(
       if (!library.element.isInSdk)
         for (final unit in library.units) unit.ast,
   ],
-  target: target,
+  target: options.target,
+  parallel: options.parallel,
   entry: executable ? program.main.element.entryPoint : null,
   cExports: exports,
   verifiesSsa: verifiesSsa,
@@ -285,7 +286,7 @@ Future<({Uint8List bytes, String header})> _ssaObject(
   String name,
 ) async {
   final api = libraryInterface(program, options.target);
-  final plan = _plan(program, options.target, exports: api.entries);
+  final plan = _plan(program, options, exports: api.entries);
   final simplifies = options.optimizations.contains(Optimization.simplifyMir);
   var object = await plan.library(
     simplifies: simplifies,
@@ -302,14 +303,14 @@ Future<({Uint8List bytes, String header})> _ssaObject(
       bridge: plan.bridge,
     );
     final code = _emit(module, options);
-    final fragments = await plan.compileBridge(
+    final (:fragments, :imports) = await plan.compileBridge(
       code.externals,
       simplifies: simplifies,
       workers: options.workers,
       onBatch: contract?.onBatch,
     );
     contract?.checkBodies(plan, fragments);
-    object = code.including(fragments);
+    object = code.including(fragments, imports: imports);
   }
   return (
     header: api.header,

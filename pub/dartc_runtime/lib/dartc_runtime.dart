@@ -8,6 +8,7 @@ import 'package:dartc_ir/word_builder.dart';
 
 part 'src/collector.dart';
 part 'src/heap.dart';
+part 'src/threads.dart';
 
 /// A closed program owns one zero-filled block for its root isolate.
 const bindingData = 'dartc.bindings';

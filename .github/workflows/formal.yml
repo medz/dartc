@@ -10,6 +10,8 @@ on:
       - pub/dartc_x86_64/lib/**
       - pub/dartc_linker/lib/**
       - pub/dartc_object/lib/**
+      - pub/dartc_optimize/lib/**
+      - pub/dartc_runtime/lib/src/threads.dart
       - pub/dartc_runtime/lib/io_queue.dart
       - tool/formal*.dart
       - tool/setup.dart
@@ -23,6 +25,8 @@ on:
       - pub/dartc_x86_64/lib/**
       - pub/dartc_linker/lib/**
       - pub/dartc_object/lib/**
+      - pub/dartc_optimize/lib/**
+      - pub/dartc_runtime/lib/src/threads.dart
       - pub/dartc_runtime/lib/io_queue.dart
       - tool/formal*.dart
       - tool/setup.dart

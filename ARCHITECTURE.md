@@ -204,7 +204,9 @@ an FP register and preserve a live double across another call. The AArch64
 The amount of reachable MIR and the host CPU count determine how many nonempty
 worker batches to start. `--workers N` (or `CompileOptions.workers`) requests
 up to N. The driver distributes functions round-robin in declaration order.
-Workers optimize if requested, lower, allocate registers and encode functions.
+Workers normally optimize if requested, lower, allocate registers and encode functions.
+With `--parallel` the driver finishes MIR optimization first so the
+independence analysis sees the precise bodies the workers will lower.
 The driver interleaves their fragments in declaration order.
 [C callers](test/library_test.dart) · [Worker measurements](https://github.com/medz/dartc/pull/291)
 
@@ -503,6 +505,27 @@ The driver supplies the resulting definitions and their dependencies to the
 output stage. The native linker's layout shows which runtime code and data
 occupy space in the executable. A self-contained object or archive includes
 the private definitions reachable from its exports. [Application workloads](bench/README.md) · [Runtime dependency accounting](https://github.com/medz/dartc/issues/274)
+
+## Native execution of independent calls
+
+On macOS ARM64, Linux ARM64 and Linux x64, `--parallel`
+(`CompileOptions.parallel`) lets [the optimizer](pub/dartc_optimize/lib/src/parallel.dart)
+pair calls in a basic block. The [front end](pub/dartc_frontend/lib/dartc_frontend.dart)
+identifies scalar signatures. An integer register alone could hold an address.
+The [call tree analysis](pub/dartc_optimize/lib/src/scalars.dart) requires
+bounded stack, termination and freedom from exceptions and observable effects.
+It accepts forward control flow and countdowns, including optimized sums.
+It excludes indirect calls, bindings and managed heap access. A callee
+that starts a worker cannot itself be sent to one.
+
+Only independent, total argument computations can move ahead of the pair.
+The shorter side must cover thread creation and joining. Unknown counts
+are tested at run time. [The services](pub/dartc_runtime/lib/src/threads.dart)
+lend a stack record to one joinable pthread. It reads scalar arguments and
+stores the first result while the caller computes the second. The caller
+joins before reading the record. On a short pair or failed creation it
+executes both calls in order. No Dart isolate, event source or shared
+collector is involved. Images with no selected pair omit the services.
 
 ## Parallel compilation
 

@@ -9,6 +9,8 @@ import dartc.optimize.mir
 import dartc.optimize.blocks
 import dartc.optimize.heap
 import dartc.optimize.leaf
+import dartc.optimize.scalars
+import dartc.optimize.parallel
 import dartc.optimize.accumulators
 import dartc.optimize.constructions
 import dartc.optimize.regions

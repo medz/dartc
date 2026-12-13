@@ -29,6 +29,9 @@ final class const CompileOptions({
   /// `pub/` refuses.
   final bool ssa = true,
 
+  /// Whether generated SSA code may run independent work on native threads.
+  final bool parallel = false,
+
   /// Maximum compiler workers for an SSA build. By default the driver
   /// chooses batches for the available work up to the host CPU count.
   final int? workers,

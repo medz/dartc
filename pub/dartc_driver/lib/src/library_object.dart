@@ -81,6 +81,7 @@ final class _ScalarEntries(
 NativeObject _libraryObject(
   List<Fragment> bodies,
   _ScalarEntries entries, {
+  required Set<String> imports,
   required int bindingBytes,
   required bool allReturn,
 }) {
@@ -110,6 +111,7 @@ NativeObject _libraryObject(
         ),
     },
     externals: [
+      ...imports,
       if (serialized) ...[_lock.name, _unlock.name],
     ],
     alignment: 4,
