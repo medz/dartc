@@ -12,6 +12,10 @@ on:
         description: Only measure native SSA parallelism and compiler self-builds
         type: boolean
         default: false
+      parallel_base:
+        description: Compiler revision to compare on the same hosts
+        type: string
+        default: fcc45c4cd1f641095023b3b18f56bfc54e7e652c
 
 # The nightly run gets its own group, so a push to main does not cancel it.
 concurrency:
@@ -107,10 +111,10 @@ jobs:
       - run: dart test test/parallel_test.dart -r expanded
       - uses: actions/checkout@v6
         with:
-          ref: fcc45c4cd1f641095023b3b18f56bfc54e7e652c
+          ref: ${{ inputs.parallel_base }}
           path: build/parallel-before
           persist-credentials: false
-      - name: Prepare the compiler with the previous dispatcher
+      - name: Prepare the comparison compiler
         working-directory: build/parallel-before
         run: |
           dart pub get

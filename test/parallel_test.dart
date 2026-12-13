@@ -202,14 +202,16 @@ void main() {
   });
 
   test('only disjoint internal byte ranges can be split', () async {
-    final program = await buildMixed(
-      'test/parallel/transfer.dart',
+    Future<String> compile(String name) => buildMixed(
+      'test/parallel/$name.dart',
       {},
       sdkBodies: {(library: 'dart:_internal', name: 'moveMemory')},
       options: parallel,
     );
+    final program = await compile('transfer');
     await observe(program, '4\n', cpus: 8, joins: 3);
     await observe(program, '4\n', args: ['overlap'], serial: true);
+    await observe(await compile('outside'), '130\n', serial: true);
   });
 
   test(

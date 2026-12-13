@@ -8,6 +8,29 @@ const _sysctl = (library: 'libc', name: 'sysctl');
 const _clock = (library: 'libc', name: 'clock_gettime');
 const _capacity = (library: 'dartc:runtime', name: 'capacity');
 
+/// Work changes every batch. The load average changes over seconds, and
+/// even asking for online CPUs can open a file on Linux. Only the owner
+/// samples the host, at most once a second while the pool is in use.
+(WordBlock, ValueId) _sampleCapacity(
+  WordBuilder f,
+  WordBlock own,
+  ValueId pool,
+  bool linux,
+) {
+  final sample = f.block(), choose = f.block(1);
+  final now = _now(own, linux);
+  own.end = Branch(
+    own.add(SignedLessI64(now, own.read(pool, _nextSample))),
+    choose.edge([own.read(pool, _available)]),
+    sample.edge(),
+  );
+  final slots = sample.call(_capacity, []);
+  sample.write(pool, _available, slots);
+  sample.write(pool, _nextSample, sample.offset(now, 1000000000));
+  sample.end = Jump(choose.edge([slots]));
+  return (choose, choose.parameters.single);
+}
+
 /// Estimate extra workers separately from the running caller. Scale the
 /// CPU set by the host's share of runnable work under contention.
 LirFunction _capacityOf({required bool linux}) {

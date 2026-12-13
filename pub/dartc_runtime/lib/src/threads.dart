@@ -58,7 +58,7 @@ List<LirFunction> threadServices({
   if (maximum != resident) _capacityOf(linux: linux),
   _dispatch(persistent),
   _serialBatch(),
-  _submitBatch(resident, maximum),
+  _submitBatch(resident, maximum, persistent, linux),
   _drainBatch(),
 ];
 
@@ -140,21 +140,21 @@ ValueId _max(WordBlock block, ValueId a, ValueId b) =>
 
 /// Choose a team under both the policy and the amount of useful work.
 /// With concurrent submitters the busy pool stays with the current owner.
-LirFunction _submitBatch(int resident, int? maximum) {
+LirFunction _submitBatch(
+  int resident,
+  int? maximum,
+  bool persistent,
+  bool linux,
+) {
   final f = WordBuilder(_submit), start = f.block(4);
-  final own = f.block(), publish = f.block(), check = f.block();
-  final wait = f.block(), done = f.block(), serial = f.block();
+  final own = f.block(), serial = f.block();
   final [pool, table, count, requested] = start.parameters;
   final zero = start.number(0), one = start.number(1);
   final floor = start.number(resident);
   final demand = start.offset(requested, -1);
-  final budget = maximum == resident
-      ? floor
-      : _max(start, floor, start.call(_capacity, []));
   final limit = maximum == null
       ? demand
       : _min(start, demand, start.number(maximum));
-  final target = _min(start, budget, limit);
   start.lock(pool);
   final unavailable = start.add(
     AddI64(start.read(pool, _closing), start.read(pool, _busy)),
@@ -162,11 +162,22 @@ LirFunction _submitBatch(int resident, int? maximum) {
   start.end = Branch(unavailable, serial.edge(), own.edge());
 
   own.write(pool, _busy, one);
+  final (size, available) = maximum == resident
+      ? (own, floor)
+      : persistent
+      ? _sampleCapacity(f, own, pool, linux)
+      : (own, own.call(_capacity, []));
+  final budget = maximum == resident ? floor : _max(size, floor, available);
+  final target = _min(size, budget, limit);
   // Retire under pressure. A smaller batch only needs fewer wakeups.
-  if (resident != maximum) own.call(_trim, [pool, budget]);
-  final live = own.call(_grow, [pool, target]);
+  if (resident != maximum) size.call(_trim, [pool, budget]);
+  final live = size.call(_grow, [pool, target]);
   // A failed first creation leaves the entire interval with the caller.
-  own.end = Branch(live, publish.edge(), done.edge());
+  final publish = f.block(),
+      check = f.block(),
+      wait = f.block(),
+      done = f.block();
+  size.end = Branch(live, publish.edge(), done.edge());
   final helpers = _min(publish, live, target);
   publish.write(pool, _permits, helpers);
   final width = publish.offset(helpers, 1);

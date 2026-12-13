@@ -514,20 +514,24 @@ and scalar fields. It cannot enter the managed heap, touch bindings,
 invoke unknown code or submit another batch.
 
 [Independent calls](pub/dartc_optimize/lib/src/parallel.dart) in a block
-can share a batch. For `f(n) * 3 + g(n + 1)` the addition in the argument
+can share a batch. [Dart evaluates arguments in source order](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13052-L13057).
+An effect, a possible exception or an unknown call ends the group.
+For `f(n) * 3 + g(n + 1)` the addition in the argument
 runs before launch and the product waits for both results. If that product
 feeds `g`, the calls stay in order. A [counted sum](pub/dartc_optimize/lib/src/reductions.dart)
 can also split on its own when the term depends only on the index and the
 exit returns the unmodified accumulator. The term can call other proven
 scalar functions. For a tail recursion that passes its own accumulator,
 each slice starts at zero and the caller adds the initial value once.
-The partial sums combine with wrapping 64-bit addition. A recurrence that
-uses a previous result to compute the next term keeps its original order.
+The partial sums combine with [wrapping 64-bit addition](src/sdk/std/lib/core/int.dart#L7-L10).
+A recurrence that uses a previous result to compute the next term keeps
+its original order.
 
 [Byte transfers](pub/dartc_runtime/lib/src/transfers.dart) use the same
 scheduler. The SDK checks bounds and representations before lending
 isolate-owned bytes. Only disjoint ranges can split. Overlap retains
-`memmove` semantics. External buffers stay on the calling thread. The
+[`List.setRange` semantics](src/sdk/std/lib/core/list.dart#L811-L817) through a single
+`memmove`. External buffers stay on the calling thread. The
 owner keeps both arrays alive until all slices finish. This relies on
 stable storage throughout the synchronous transfer.
 
@@ -538,7 +542,8 @@ to the caller. Static costs eliminate short calls and dynamic counts set
 useful demand. The [runtime](pub/dartc_runtime/lib/src/threads.dart) limits
 that demand to the configured maximum and the greater of the resident
 count and the [current CPU estimate](pub/dartc_runtime/lib/src/capacity.dart).
-Linux also checks the calling thread's CPU affinity. A single CPU can
+The process samples capacity at most once a second while work is available,
+including the calling thread's CPU affinity on Linux. A single CPU can
 time-share a helper. High load can leave all work with the caller.
 A slow thread start curbs further expansion. Fixed teams skip the queries.
 

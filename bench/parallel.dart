@@ -10,11 +10,16 @@ import 'format.dart';
 
 void main(List<String> arguments) {
   final compiler = File(arguments.first).absolute.path;
+  final previous = arguments.elementAtOrNull(2);
+  final compareNative =
+      previous != null &&
+      (_run(previous, ['--help']).stdout as String).contains('--parallel');
   final scratch = Directory.systemTemp.createTempSync('dartc-parallel-');
   try {
-    String build(String name, String? policy) {
-      final exe = '${scratch.path}/$name-${policy ?? 'serial'}';
-      final result = _run(compiler, [
+    String build(String name, String? policy, {String? before}) {
+      final label = before == null ? policy ?? 'serial' : 'previous';
+      final exe = '${scratch.path}/$name-$label';
+      final result = _run(before ?? compiler, [
         'test/parallel/$name.dart',
         if (name != 'transfer') '--require-ssa',
         '--report-backend',
@@ -23,13 +28,16 @@ void main(List<String> arguments) {
         exe,
       ]);
       final report = (result.stdout as String).split('\n').first;
-      print('$name ${policy ?? 'serial'} `$report`');
+      print('$name $label `$report`');
       return exe;
     }
 
     final probe = _probe(scratch);
     final serial = build('pair', null), parallel = build('pair', 'auto');
     final fixed = build('pair', '1,none');
+    final prior = compareNative
+        ? build('pair', 'auto', before: previous)
+        : null;
     _observe(parallel, probe, 'auto');
     _observe(fixed, probe, 'one helper');
     if (Platform.isLinux) _oneCpu(fixed, probe);
@@ -39,7 +47,7 @@ void main(List<String> arguments) {
     print('');
     print('| Program | File | Text | Time | Spread | Peak RSS | Gain |');
     print('| --- | ---: | ---: | ---: | ---: | ---: | --- |');
-    _pairs(scratch, serial, parallel, fixed);
+    _pairs(scratch, serial, parallel, fixed, prior);
     compareExecutables(
       'alternating',
       batches,
@@ -64,7 +72,7 @@ void main(List<String> arguments) {
         arguments[1],
         scratch,
         probe,
-        arguments.elementAtOrNull(2),
+        compareNative ? null : previous,
       );
     }
   } finally {
@@ -72,17 +80,33 @@ void main(List<String> arguments) {
   }
 }
 
-void _pairs(Directory scratch, String serial, String parallel, String fixed) {
+void _pairs(
+  Directory scratch,
+  String serial,
+  String parallel,
+  String fixed,
+  String? prior,
+) {
   for (final (name, args, n, m, times) in [
     ('small', 2, 100, 100, 1),
     ('uneven', 1, 60000000, 100, 1),
     ('large', 0, 60000000, 60000000, 1),
-    for (final k in [1, 4, 8, 10, 12, 16, 24, 40])
+    for (final k in [1, 4, 8, 10, 12, 14, 16, 20, 24, 40])
       ('${k * 25}k x160', k + 2, k * 25000, k * 25000, 160),
   ]) {
     final sum = (_squares(n) + _squares(m + 1)) * BigInt.from(times);
     final input = List.filled(args, 'x'), output = '${sum.toSigned(64)}\n';
     compareExecutables(name, serial, parallel, input, output, scratch);
+    if (prior != null) {
+      compareExecutables(
+        'previous $name',
+        prior,
+        parallel,
+        input,
+        output,
+        scratch,
+      );
+    }
     if (args == 0 || args == 12) {
       compareExecutables('$name fixed', serial, fixed, input, output, scratch);
     }

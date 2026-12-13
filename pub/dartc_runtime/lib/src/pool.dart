@@ -33,8 +33,8 @@ const _ready = 64, _done = 112;
 const _opened = 160, _closing = 168, _busy = 176;
 const _head = 184, _live = 192;
 const _batch = 200, _unclaimed = 208, _outstanding = 216, _stripes = 224;
-const _permits = 232;
-const threadPoolBytes = 240;
+const _permits = 232, _nextSample = 240, _available = 248;
+const threadPoolBytes = 256;
 
 // Joinable workers in reverse creation order.
 const _owner = 0, _link = 8, _handle = 16, _retire = 24, _nodeBytes = 32;

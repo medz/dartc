@@ -35,6 +35,7 @@ final class _ThreadTrace({
   final _claims = <int>[], _joins = <int>[];
   int _next = 10000, _lock = 0, _created = 0, _called = 0;
   int _close = 0, _waits = 0;
+  int _second = 1, _samples = 0;
   List<int> _expected = const [];
 
   int _space(int bytes) {
@@ -278,6 +279,7 @@ final class _ThreadTrace({
         if (maximum == resident) {
           throw StateError('Fixed team sampled pressure.');
         }
+        _samples++;
         return cpus;
       case 'sched_getaffinity':
         if (failure == 'affinity') return upper + 1;
@@ -289,7 +291,7 @@ final class _ThreadTrace({
         _memory[a[2]] = pressure << 11;
         _memory[a[2] + 16] = 2048;
       case 'clock_gettime':
-        _memory[a.last] = 1;
+        _memory[a.last] = _second;
         _memory[a.last + 8] = failure == 'slow' && _created > 0 ? 1000 : 0;
       case 'abort':
         throw const _JoinFailure();
@@ -373,13 +375,20 @@ final class _ThreadTrace({
 
   void reuse(StringBuffer out) {
     _build(0);
-    for (final (grains, load) in [(5, 0), (2, 0), (4, 7), (5, 0)]) {
+    for (final (grains, load, second) in [
+      (5, 0, 1),
+      (2, 0, 1),
+      (4, 7, 2),
+      (5, 0, 3),
+    ]) {
       pressure = load;
+      _second = second;
       final live = _nodes.length;
       final n = grains * _grain;
       _claims.clear();
       _copies.clear();
       _execute(moveMemory, [4000, 3000, n]);
+      if (_samples != second) throw StateError('Wrong sampling interval.');
       final active = _claims.toSet().length - 1;
       final capacity = cpus * cpus ~/ max(cpus, load + 1);
       final policy =

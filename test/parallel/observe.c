@@ -90,7 +90,9 @@ long CPUS(int name) {
 
 int NOW(clockid_t clock, struct timespec *ts) {
   if (clock == CLOCK_MONOTONIC && getenv("TEST_CPUS")) {
-    ts->tv_sec = 1;
+    // Advance through multiple pressure samples without sleeping.
+    static _Thread_local unsigned ticks;
+    ts->tv_sec = 1 + ticks++ / 32;
     ts->tv_nsec = current && getenv("TEST_LAG") ? 1000000 : 0;
     return 0;
   }
