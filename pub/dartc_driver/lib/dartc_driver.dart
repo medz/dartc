@@ -89,6 +89,7 @@ typedef CompiledFunctions = ({
 final class ObjectPlan(
   final Iterable<CompilationUnit> units, {
   required final Target target,
+  final bool simplifies = true,
   final ({int resident, int? maximum}) parallel = (resident: 0, maximum: 0),
   final TopLevelFunctionElement? entry,
   required List<CExport<Object?>> cExports,
@@ -97,7 +98,7 @@ final class ObjectPlan(
   bool? verifiesSsa,
 }) {
   final _functions = <Declaration, MirFunction>{};
-  final Set<Declaration>? _scalars = parallel.maximum == 0 ? null : {};
+  final _scalars = <Declaration>{};
   late final Map<Declaration, BindingInitializer> _initializers;
   late final Set<Declaration> _bridgeAbi;
   late final Map<InterfaceElement, int> _classTags;
@@ -125,7 +126,7 @@ final class ObjectPlan(
   /// What a separately owned artifact links from this compilation.
   late final Bridge bridge = (
     symbols: .unmodifiable({
-      if (_scalars != null) moveMemory: _serviceSymbol(moveMemory),
+      if (parallel.maximum != 0) moveMemory: _serviceSymbol(moveMemory),
       for (final id in _bridgeEntries)
         declarationOf(_declarations[id]!): symbols[id]!,
     }),
@@ -255,15 +256,31 @@ final class ObjectPlan(
         if (!_reachable(candidates, [e.key]).values.any(_usesHeap))
           e.key: e.value,
     };
-    final boundedStack = _integerReturns(
+    // Decide eligibility on the bodies that will cross the bridge. Both
+    // serial and parallel callers can use a tail transfer or a sum loop.
+    final prepared = {
+      for (final body in _prepare(
+        bridge.keys.toList(),
+        bridge,
+        const {},
+        closed: false,
+      ))
+        body.declaration: body,
+    };
+    final bounded = _integerReturns(
       bridge.values,
-      frameBytes: _IntegerFrames(bridge).of,
+      frameBytes: (id) => _nativeFrame(prepared[id]!),
     ).boundedStack;
-    if (_scalars case final scalars?) {
-      boundedStack.addAll(_boundedScalars(bridge, scalars));
+    final work = scalarWork(
+      prepared.values,
+      scalars: _scalars,
+      frameBytes: _nativeFrame,
+    );
+    for (final MapEntry(:key, :value) in work.entries) {
+      if (value.stackBytes <= _uncheckedStackBytes) bounded.add(key);
     }
-    bridge.removeWhere((id, _) => !boundedStack.contains(id));
-    return bridge;
+    prepared.removeWhere((id, _) => !bounded.contains(id));
+    return prepared;
   }
 
   /// An executable whose reachable bodies can all be compiled here, or why it
@@ -271,7 +288,6 @@ final class ObjectPlan(
   SsaCommandResult command({
     required String identifier,
     required bool namesFunctions,
-    required bool simplifies,
     bool collectsAlways = false,
     SsaCodeContract? contract,
   }) {
@@ -308,7 +324,6 @@ final class ObjectPlan(
       selected,
       bindings: bindings,
       constantResults: simplifies ? constantServiceResults(reached) : const {},
-      simplifies: simplifies,
       heapCalls: heap.isEmpty ? noHeapCalls : _heapCalls(selected),
     );
     contract?.checkBodies(this, functions);
@@ -363,33 +378,26 @@ final class ObjectPlan(
   }
 
   /// Builds stateless integer callees named by an independently owned caller.
-  CompiledCode compileBridge(
-    Iterable<String> names, {
-    required bool simplifies,
-  }) {
+  CompiledCode compileBridge(Iterable<String> names) {
     final imports = names.toSet();
     final roots = _bridgeEntries.where((id) => imports.contains(symbols[id]));
     return _compile(
       roots,
       _reachable(_bridge, roots),
-      simplifies: simplifies,
       checkBridgeStack: true,
       transfers: imports.contains(_serviceSymbol(moveMemory)),
     );
   }
 
   /// Builds a native object only when this compiler owns all of its C entries.
-  NativeObject? library({
-    required bool simplifies,
-    SsaObjectContract? contract,
-  }) {
+  NativeObject? library({SsaObjectContract? contract}) {
     if (!_ownsCEntries) return null;
     final entries = exports.keys;
     final bodies = _select(entries);
     if (!_closed(bodies, entries) || bodies.values.any(_allocates)) {
       return null;
     }
-    final out = _compileSelection(entries, bodies, simplifies: simplifies);
+    final out = _compileSelection(entries, bodies);
     contract?.checkBodies(this, out.fragments);
     return _object(out);
   }
@@ -398,7 +406,6 @@ final class ObjectPlan(
   CompiledFunctions compile({
     Iterable<Declaration> roots = const [],
     bool includeExports = true,
-    required bool simplifies,
   }) {
     final selected = {if (includeExports) ...exports.keys, ...roots};
     final bodies = _select(selected);
@@ -410,21 +417,15 @@ final class ObjectPlan(
     if (bodies.values.any(_allocates)) {
       throw UnsupportedError('Not supported yet: heap objects in a library.');
     }
-    return _compileSelection(selected, bodies, simplifies: simplifies);
+    return _compileSelection(selected, bodies);
   }
 
   CompiledFunctions _compileSelection(
     Iterable<Declaration> roots,
-    Map<Declaration, MirFunction> bodies, {
-    required bool simplifies,
-  }) {
+    Map<Declaration, MirFunction> bodies,
+  ) {
     final layout = _bindingLayout(bodies.values);
-    final (:fragments, :imports) = _compile(
-      roots,
-      bodies,
-      bindings: layout,
-      simplifies: simplifies,
-    );
+    final (:fragments, :imports) = _compile(roots, bodies, bindings: layout);
     final (:total, :pure, boundedStack: _) = _integerReturns(bodies.values);
     return (
       fragments: fragments,
@@ -440,20 +441,21 @@ final class ObjectPlan(
     Iterable<Declaration> roots,
     Map<Declaration, MirFunction> bodies, {
     Map<BindingWord, int> bindings = const {},
-    required bool simplifies,
     Map<Declaration, MirOp> constantResults = const {},
     HeapCalls heapCalls = noHeapCalls,
     bool checkBridgeStack = false,
     bool transfers = false,
   }) {
     final needsClassTags = !simplifies || _tagReaders.any(bodies.containsKey);
-    final ordered = _prepare(
-      roots.toList(),
-      bodies,
-      simplifies,
-      constantResults,
-    );
-    final (scheduled, helpers) = _scalars == null
+    final ordered = checkBridgeStack
+        ? bodies.values.toList()
+        : _prepare(roots.toList(), bodies, constantResults);
+    if (checkBridgeStack) {
+      for (final body in ordered) {
+        _verifyMir(body, .functionOptimization, closed: true);
+      }
+    }
+    final (scheduled, helpers) = parallel.maximum == 0
         ? (ordered, const <Fragment>[])
         : _parallelize(ordered, roots, transfers, checkBridgeStack);
     String symbol(Declaration id) => symbols[id] ?? _serviceSymbol(id);

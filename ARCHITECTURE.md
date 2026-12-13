@@ -278,6 +278,8 @@ MIR mode. A self-call can contribute up to three frames when the signed
 ordering of two parameters moves strictly in one direction at every call.
 A deeper chain uses the compiler that emits stack checks and can handle their
 errors. The stateless bridge uses the same frame allowance below its entry.
+The bridge measures the bodies selected for this build, so a self-call
+turned into a loop takes the same stack in serial and parallel mode.
 It checks the proposed schedule against that allowance too, including
 borrowed records and the longest chain of generated native services. A
 call tree that would exceed the allowance keeps its original bodies.

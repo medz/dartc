@@ -5,9 +5,9 @@ extension _Codegen on ObjectPlan {
   List<MirFunction> _prepare(
     List<Declaration> pending,
     Map<Declaration, MirFunction> bodies,
-    bool simplifies,
-    Map<Declaration, MirOp> constantResults,
-  ) {
+    Map<Declaration, MirOp> constantResults, {
+    bool closed = true,
+  }) {
     final leaves = simplifies ? LeafInliner(bodies) : null;
     final reached = <Declaration, MirFunction>{};
     while (pending.isNotEmpty) {
@@ -17,11 +17,11 @@ extension _Codegen on ObjectPlan {
       final next = (leaves?.inline(body, maxValues: _maxMirValues) ?? body)
           .foldCalls(constantResults);
       if (!identical(next, body)) {
-        _verifyMir(next, .libraryOptimization, closed: true);
+        _verifyMir(next, .libraryOptimization, closed: closed);
       }
       final optimized = simplifies ? next.optimize() : next;
       if (!identical(next, optimized)) {
-        _verifyMir(optimized, .functionOptimization, closed: true);
+        _verifyMir(optimized, .functionOptimization, closed: closed);
       }
       reached[declaration] = optimized;
       pending.addAll(next.callees.where(bodies.containsKey));

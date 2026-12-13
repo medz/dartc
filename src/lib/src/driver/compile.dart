@@ -134,11 +134,9 @@ ExecutableBuild _executable(
   final plan = wantsSsa
       ? _plan(program, options, executable: true, verifiesSsa: verifiesSsa)
       : null;
-  final simplifies = options.optimizations.contains(Optimization.simplifyMir);
   final command = plan?.command(
     identifier: Uri.file(path).pathSegments.last,
     namesFunctions: options.namesFunctions,
-    simplifies: simplifies,
     collectsAlways: options.collectsAlways,
     contract: contract,
   );
@@ -170,7 +168,7 @@ ExecutableBuild _executable(
     assets: assets,
   );
   final code = _emit(module, options);
-  final bridge = plan?.compileBridge(code.externals, simplifies: simplifies);
+  final bridge = plan?.compileBridge(code.externals);
   if (bridge != null) contract?.checkBodies(plan!, bridge.fragments);
   final owned = bridge?.fragments.length ?? 0;
   return (
@@ -201,6 +199,7 @@ ObjectPlan _plan(
         for (final unit in library.units) unit.ast,
   ],
   target: options.target,
+  simplifies: options.optimizations.contains(Optimization.simplifyMir),
   parallel: (
     resident: options.parallel.resident,
     maximum: options.parallel.maximum,
@@ -281,8 +280,7 @@ Future<({Uint8List bytes, String header})> buildLibrary(
 ) {
   final api = libraryInterface(program, options.target);
   final plan = _plan(program, options, exports: api.entries);
-  final simplifies = options.optimizations.contains(Optimization.simplifyMir);
-  var object = plan.library(simplifies: simplifies, contract: contract);
+  var object = plan.library(contract: contract);
   if (object == null) {
     contract?.beforeLegacyCode();
     final module = translateExports(
@@ -293,10 +291,7 @@ Future<({Uint8List bytes, String header})> buildLibrary(
       bridge: plan.bridge,
     );
     final code = _emit(module, options);
-    final (:fragments, :imports) = plan.compileBridge(
-      code.externals,
-      simplifies: simplifies,
-    );
+    final (:fragments, :imports) = plan.compileBridge(code.externals);
     contract?.checkBodies(plan, fragments);
     object = code.including(fragments, imports: imports);
   }

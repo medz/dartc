@@ -201,11 +201,13 @@ void main() {
   }
 
   test('a mixed caller reaches two independent multi-argument calls', () async {
-    final program = await buildMixed('test/parallel/mixed.dart', {
-      'mix',
-      'pair',
-    }, options: parallel);
-    await observe(program, '3360142687732073475\n');
+    for (final options in [null, parallel]) {
+      final program = await buildMixed('test/parallel/mixed.dart', {
+        'mix',
+        'pair',
+      }, options: options);
+      await observe(program, '3360142687732073475\n', serial: options == null);
+    }
   });
 
   test(

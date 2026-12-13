@@ -7,34 +7,6 @@ const _launchNanos = 50 * 1000;
 const _threadCost = _launchNanos * 5;
 const _transferBytes = 2 * 1024 * 1024;
 
-/// A mixed caller chooses its entries before MIR simplification. A counted
-/// tail call must therefore fit the bridge in both modes.
-Iterable<Declaration> _boundedScalars(
-  Map<Declaration, MirFunction> bodies,
-  Set<Declaration> scalars,
-) {
-  Set<Declaration> bounded(Iterable<MirFunction> functions) {
-    final work = scalarWork(
-      functions,
-      scalars: scalars,
-      frameBytes: (body) => integerFrameBound(body.lower()),
-    );
-    return {
-      for (final MapEntry(:key, :value) in work.entries)
-        if (value.stackBytes <= _uncheckedStackBytes) key,
-    };
-  }
-
-  final plain = bounded(bodies.values);
-  final inliner = LeafInliner(bodies);
-  return plain.intersection(
-    bounded([
-      for (final id in plain)
-        inliner.inline(bodies[id]!, maxValues: _maxMirValues).optimize(),
-    ]),
-  );
-}
-
 extension _NativeThreads on ObjectPlan {
   Map<Declaration, int> get _threadImports => threadImports(
     linux: target.system == .linux,
@@ -51,7 +23,7 @@ extension _NativeThreads on ObjectPlan {
     final byId = {for (final body in bodies) body.declaration: body};
     final work = scalarWork(
       bodies,
-      scalars: _scalars!,
+      scalars: _scalars,
       frameBytes: (body) => integerFrameBound(body.lower()),
     );
     final ranges = <Declaration, SumRange>{
@@ -135,7 +107,7 @@ extension _NativeThreads on ObjectPlan {
     final plan = {for (final body in scheduled) body.declaration: body};
     final work = scalarWork(
       original.values,
-      scalars: _scalars!,
+      scalars: _scalars,
       frameBytes: (before) {
         final after = plan[before.declaration]!;
         final frame = integerFrameBound(after.lower(symbol: _serviceSymbol));

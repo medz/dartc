@@ -1,7 +1,4 @@
-int mix(int n, int hash) {
-  if (n < 1) return hash;
-  return mix(n - 1, hash * 31 + n);
-}
+int mix(int n, int hash) => n < 1 ? hash : mix(n - 1, hash * 31 + n);
 
 int pair(int n) {
   final values = (mix(n, 37) * 3 + n, mix(n + 1, 53));

@@ -3,6 +3,14 @@ part of '../dartc_driver.dart';
 // The target's allowance for a chain of unchecked integer frames.
 const _uncheckedStackBytes = 4096;
 
+int _nativeFrame(MirFunction body) => integerFrameBound(
+  body.lower(
+    literal: (_) => '',
+    symbol: (_) => '',
+    bindings: {for (final word in body.bindingWords) word: 0},
+  ),
+);
+
 final class _IntegerFrames(
   final Map<Declaration, MirFunction> bodies, {
   final Map<Declaration, MirOp> constants = const {},
@@ -11,16 +19,9 @@ final class _IntegerFrames(
   late final _inliner = LeafInliner(bodies);
 
   int of(Declaration id) => _frames.putIfAbsent(id, () {
-    int frame(MirFunction body) => integerFrameBound(
-      body.lower(
-        literal: (_) => '',
-        symbol: (_) => '',
-        bindings: {for (final word in body.bindingWords) word: 0},
-      ),
-    );
     final body = bodies[id]!;
-    final plain = frame(body);
-    final optimized = frame(
+    final plain = _nativeFrame(body);
+    final optimized = _nativeFrame(
       _inliner
           .inline(body, maxValues: _maxMirValues)
           .foldCalls(constants)
