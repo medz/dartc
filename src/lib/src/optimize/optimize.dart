@@ -230,9 +230,8 @@ final class _Dispatch(
         constant(object);
       case HirCall(target: final HirFunction target):
         need(target);
-      case HirCall(target: HirLeafFunction(:final creates, :final calls)):
-        creates.forEach(instantiate);
-        calls.forEach(need);
+      case HirCall(target: HirLeafFunction(:final effects)):
+        effects.require(instantiate, need);
       case HirVirtualCall():
         _call(instruction);
       default:

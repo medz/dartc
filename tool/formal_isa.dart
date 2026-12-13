@@ -5,7 +5,7 @@ Future<void> _checkIsa(String lean, String bin) async {
     'import dartc.isa.encoding\nimport dartc.isa.heap\nopen encoding\n',
   );
   final random = Random(363);
-  final heap = _heapWords(out);
+  final heap = _heapWords(out) + _heapBases(out) + _arenaTest(out);
   _rewrote(heap, 'heap memory instructions');
   final logical = _logical(out, random);
   final arm = _armBranches(out, random);
@@ -231,4 +231,104 @@ int _heapWords(StringBuffer out) {
     }
   }
   return total;
+}
+
+/// Both AArch64 hosts use this instruction selector. Test a reverse
+/// pair whose second result can overwrite its input register.
+int _heapBases(StringBuffer out) {
+  const id = (library: 'formal', name: 'heapBase');
+  const isolated = {heapState: 0};
+  var count = 0;
+  for (final offset in [youngCursor, youngLimit, youngEpoch, youngFresh]) {
+    final builder = WordBuilder(id), b = builder.block();
+    final heap = b.add(DataAddress(heapState));
+    b.end = Return(b.add(LoadWord(heap, .word, offset)));
+    final f = builder.finish();
+    verifyLir(f, {id: 0});
+    final a = arm
+        .compileFunction(f, id.name, (d) => d.name, isolated: isolated)
+        .code;
+    final x = compileFunction(
+      f,
+      id.name,
+      (d) => d.name,
+      isolated: isolated,
+    ).code;
+    void check(List<int> arm, List<int> amd, bool yes) => out.writeln(
+      'example : heap_words.readsSlot $arm $amd $offset = $yes := by decide +kernel',
+    );
+    check(a, x, true);
+    if (count == 0) {
+      check([...a]..[0] ^= 32, x, false);
+      check(a, [...x]..[2] ^= 1, false);
+    }
+    count++;
+  }
+  for (final offset in [8, 0]) {
+    final builder = WordBuilder(id), b = builder.block(1);
+    final base = b.parameters.single;
+    final x = b.add(LoadWord(base, .word, offset));
+    final y = b.add(LoadWord(base, .word, 8 - offset));
+    b.end = Return(b.add(SubI64(x, y)));
+    final f = builder.finish();
+    verifyLir(f, {id: 1});
+    final code = arm.compileFunction(f, id.name, (d) => d.name).code;
+    void check(List<int> bytes, bool yes) => out.writeln(
+      'example : heap_words.subtracts $bytes $offset ${8 - offset} = $yes := by decide +kernel',
+    );
+    check(code, true);
+    check([...code]..[4] ^= 32, false);
+    count++;
+  }
+  return count;
+}
+
+/// Use the membership query the message copier calls. Its isolate base
+/// and bounds have the same layout on the two AArch64 hosts.
+int _arenaTest(StringBuffer out) {
+  const isolated = {heapState: 0};
+  LirFunction query(int unit, bool linux) => heapServices(
+    (
+      map: _HeapTrace._map,
+      abort: (library: 'libc', name: 'abort'),
+      anonymous: linux ? 32 : 4096,
+    ),
+    anchor: 'anchor',
+    instructionBytes: unit,
+    everyAllocation: false,
+    remembers: true,
+    entries: {inArena},
+  ).singleWhere((f) => f.declaration == inArena);
+  final x = query(1, true);
+  verifyLir(x, {inArena: 1});
+  final amd = compileFunction(
+    x,
+    'contains',
+    (d) => d.name,
+    isolated: isolated,
+  ).code;
+  var count = 0;
+  for (final linux in [false, true]) {
+    final a = query(4, linux);
+    verifyLir(a, {inArena: 1});
+    final data = ByteData.sublistView(
+      arm
+          .compileFunction(a, 'contains', (d) => d.name, isolated: isolated)
+          .code,
+    );
+    final words = [
+      for (var i = 0; i < data.lengthInBytes; i += 4)
+        data.getUint32(i, .little),
+    ];
+    void check(List<int> w, List<int> b, bool ok) => out.writeln(
+      'example : heap_words.membership $w $b = $ok := by decide +kernel',
+    );
+    check(words, amd, true);
+    if (!linux) {
+      check([...words]..[3] ^= 1 << 10, amd, false);
+      check(words, [...amd]..[24] ^= 1, false);
+    }
+    count++;
+  }
+  return count;
 }

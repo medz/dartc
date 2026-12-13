@@ -1,11 +1,18 @@
 /// Compare generated modes with the same compiler and host.
-/// Usage: dart run bench/parallel.dart dartc [embedded-main.dart [old-dartc [rounds]]]
+/// Usage: dart run bench/parallel.dart dartc [embedded-main.dart [old-dartc [rounds [builder base-root]]]]
 library;
 
 import 'dart:io';
 import 'dart:math';
 
-import 'compare.dart' show compareExecutables, peakBytes;
+import 'answers.dart';
+import 'compare.dart'
+    show
+        benchOrder,
+        compareExecutables,
+        peakBytes,
+        recordMeasurement,
+        textBytes;
 
 void main(List<String> arguments) {
   final compiler = File(arguments.first).absolute.path;
@@ -56,7 +63,7 @@ void main(List<String> arguments) {
       batches,
       seeded,
       [],
-      '-7041138326721916728\n',
+      ExpectedOutput('-7041138326721916728\n'),
       scratch,
     );
     compareExecutables(
@@ -64,24 +71,40 @@ void main(List<String> arguments) {
       group,
       many,
       [],
-      '2659896744639301415\n',
+      ExpectedOutput('2659896744639301415\n'),
       scratch,
     );
-    compareExecutables('copy', copy, ranges, [], '4\n', scratch);
-    compareExecutables('overlap', copy, ranges, ['alias'], '4\n', scratch);
+    final copied = ExpectedOutput('4\n');
+    compareExecutables('copy', copy, ranges, [], copied, scratch);
+    compareExecutables('overlap', copy, ranges, ['alias'], copied, scratch);
     if (arguments.length > 1) {
-      _selfBuild(
-        compiler,
-        arguments[1],
-        scratch,
-        probe,
-        previous,
-        compareNative,
-        int.parse(arguments.elementAtOrNull(3) ?? '1'),
-      );
+      _compilerRuns(arguments, scratch, probe, compiler, compareNative);
     }
   } finally {
     scratch.deleteSync(recursive: true);
+  }
+}
+
+void _compilerRuns(
+  List<String> args,
+  Directory scratch,
+  String probe,
+  String compiler,
+  bool native,
+) {
+  final previous = args.elementAtOrNull(2);
+  final rounds = int.parse(args.elementAtOrNull(3) ?? '1');
+  _selfBuild(
+    compiler,
+    args[1],
+    scratch,
+    probe,
+    previous,
+    native,
+    args.length == 6 ? 1 : rounds,
+  );
+  if (args case [_, _, final old, _, final builder, final base]) {
+    _selfHosts(builder, old, compiler, base, scratch, rounds);
   }
 }
 
@@ -100,7 +123,8 @@ void _pairs(
       ('${k * 25}k x160', k + 2, k * 25000, k * 25000, 160),
   ]) {
     final sum = (_squares(n) + _squares(m + 1)) * BigInt.from(times);
-    final input = List.filled(args, 'x'), output = '${sum.toSigned(64)}\n';
+    final input = List.filled(args, 'x'),
+        output = ExpectedOutput('${sum.toSigned(64)}\n');
     compareExecutables(name, serial, parallel, input, output, scratch);
     if (prior != null) {
       compareExecutables(
@@ -264,7 +288,53 @@ void _selfBuild(
   );
 }
 
-void _measure(String label, String exe, List<String> args) {
+/// Each compiler rebuilds its own sources with the same build driver.
+/// The identical baseline arm controls for run order and thermal drift.
+void _selfHosts(
+  String builder,
+  String previous,
+  String compiler,
+  String base,
+  Directory scratch,
+  int rounds,
+) {
+  print('\n## Self-hosting from each revision\n');
+  final arms = [
+    ('before', base, previous),
+    ('after', Directory.current.path, compiler),
+    ('control', base, previous),
+  ];
+  for (var round = -1; round < rounds; round++) {
+    final order = benchOrder(round < 0 ? 0 : round, arms.length);
+    for (final (position, id) in order.indexed) {
+      final (name, root, exe) = arms[id];
+      final output = '${scratch.path}/self-$id';
+      final report = _measure('$round $name', builder, [
+        '--checkout=${Directory(root).absolute.path}',
+        '--with=${File(exe).absolute.path}',
+        output,
+      ]);
+      _run('cmp', [exe, output]);
+      if (round >= 0) {
+        recordMeasurement('self', name, {
+          'round': round,
+          'position': position,
+          'textBytes': textBytes(output),
+          'fileBytes': File(output).lengthSync(),
+          'rssBytes': report.rss,
+          'nanoseconds': report.elapsed * 1000,
+          'tool': report.summary,
+        });
+      }
+    }
+  }
+}
+
+({int elapsed, int rss, String summary}) _measure(
+  String label,
+  String exe,
+  List<String> args,
+) {
   final watch = Stopwatch()..start();
   final result = _run('/usr/bin/time', [
     Platform.isMacOS ? '-l' : '-v',
@@ -273,12 +343,13 @@ void _measure(String label, String exe, List<String> args) {
   ]);
   watch.stop();
   final rss = peakBytes(result.stderr as String);
-  final report = (result.stdout as String).split('\n').first;
+  final report = (result.stdout as String).trim().split('\n').last;
   print(
     '- $label took ${(watch.elapsedMicroseconds / 1e6).toStringAsFixed(2)} s, '
     '${(rss / (1 << 20)).toStringAsFixed(1)} MiB peak RSS, '
     '${File(args.last).lengthSync()} bytes, `$report`.',
   );
+  return (elapsed: watch.elapsedMicroseconds, rss: rss, summary: report);
 }
 
 ProcessResult _run(

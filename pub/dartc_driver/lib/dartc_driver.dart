@@ -20,7 +20,12 @@ import 'package:dartc_ir/word_builder.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/verify.dart';
 import 'package:dartc_isa/allocation.dart'
-    show callFrameBounds, integerFrameBound, wordServiceFrameBound;
+    show
+        Location,
+        callFrameBounds,
+        integerFrameBound,
+        rootLocations,
+        wordServiceFrameBound;
 import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
@@ -201,7 +206,6 @@ final class ObjectPlan(
     for (final body in _functions.values) {
       for (final block in body.blocks) {
         for (final (_, op) in block.definitions) {
-          if (op is ClassTag) _code._tagReaders.add(body.declaration);
           if (op is StringLiteral) {
             _code._literals.putIfAbsent(
               op.text,
@@ -234,11 +238,14 @@ final class ObjectPlan(
       ))
         body.declaration: body,
     };
-    for (final id in _managedCalls.keys) {
+    final names = <TopLevelFunctionElement, String>{};
+    for (final MapEntry(key: id, value: target) in _managedCalls.entries) {
       if (!_functions.containsKey(id) &&
-          !_functions.containsKey(declarationOf(_managedCalls[id]!))) {
-        _code.imports[id] =
-            'dart.import.${_code.imports.length}.${_managedCalls[id]!.name}';
+          !_functions.containsKey(declarationOf(target))) {
+        _code.imports[id] = names.putIfAbsent(
+          target,
+          () => 'dart.import.${names.length}.${target.name}',
+        );
       }
     }
     final bounded = _boundedBridge(
@@ -311,6 +318,7 @@ final class ObjectPlan(
         namesFunctions: namesFunctions,
         literals: _code._literals,
         bindingBytes: bindings.length * 8,
+        contract: contract,
         layouts: heap.isEmpty ? null : heap,
         collectsAlways: collectsAlways,
       ),
@@ -438,7 +446,18 @@ final class SsaCodeContract({
   required final Set<Declaration> requiredBodies,
   final bool allowsLegacy = false,
   final Set<(Declaration, Declaration)> callsToLegacy = const {},
+  final Set<Declaration> calledFromLegacy = const {},
+  final void Function(int state, int layouts, int stackMaps)? onHeap,
 }) {
+  /// Exact input bytes to the linker, without section padding.
+  void _recordHeap(Map<String, Uint8List> constants, int state) {
+    onHeap?.call(
+      state,
+      constants[heapLayouts]?.length ?? 0,
+      constants[heapSafepoints]?.length ?? 0,
+    );
+  }
+
   /// Refuses machine code from the existing compiler unless it is allowed.
   void beforeLegacyCode() {
     if (!allowsLegacy) {
@@ -452,6 +471,7 @@ final class SsaCodeContract({
     Iterable<Fragment> fragments,
     Map<Declaration, String> aliases, {
     Map<Declaration, String> imported = const {},
+    Iterable<Relocation> callers = const [],
   }) {
     final emitted = {
       for (final fragment in fragments) fragment.symbol: fragment,
@@ -466,6 +486,15 @@ final class SsaCodeContract({
       throw StateError(
         'Missing SSA call from ${caller.name} to the existing compiler’s ${callee.name}.',
       );
+    }
+    for (final body in calledFromLegacy) {
+      final symbol = symbols[body] ?? aliases[body];
+      if (!emitted.containsKey(symbol) ||
+          !callers.any((r) => r.kind.isCall && r.symbol == symbol)) {
+        throw StateError(
+          'Missing call from the existing compiler to SSA ${body.name}.',
+        );
+      }
     }
     for (final body in requiredBodies) {
       final symbol = symbols[body] ?? aliases[body];

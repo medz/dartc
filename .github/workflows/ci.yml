@@ -27,7 +27,7 @@ on:
       parallel_rounds:
         description: Self-build rounds for the native comparison
         type: choice
-        options: ['1', '6']
+        options: ['1', '6', '12']
         default: '1'
 
 # The nightly run gets its own group, so a push to main does not cancel it.
@@ -112,6 +112,8 @@ jobs:
             target: macos_arm64
             sha256: bf41fc639220bcfe68962527370f217e227e0add03bea62391cd743e3674172c
     runs-on: ${{ matrix.runner }}
+    env:
+      DARTC_BENCH_LOG: ${{ github.workspace }}/build/observations.jsonl
     steps:
       - uses: actions/checkout@v6
         with:
@@ -166,16 +168,31 @@ jobs:
         shell: bash
         env:
           BASE: ${{ inputs.parallel_base }}
-        run: dart run tool/heap_bench.dart "$BASE" build/dartc-before build/dartc | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          dart run tool/heap_bench.dart "$BASE" build/dartc-before build/dartc | tee -a "$GITHUB_STEP_SUMMARY" build/heap.log
       - name: Measure native execution and self-hosting
         if: inputs.parallel
         shell: bash
         env:
           ROUNDS: ${{ inputs.parallel_rounds }}
+          HEAP: ${{ inputs.heap }}
         run: |
           entry="$(sed -n 's/^Compiler entry //p' build/compiler.log)"
           test -f "$entry"
-          dart run bench/parallel.dart build/dartc "$entry" build/dartc-before "$ROUNDS" | tee -a "$GITHUB_STEP_SUMMARY"
+          extra=()
+          if [ "$HEAP" = true ]; then
+            extra=(build/dartc-build build/parallel-before)
+          fi
+          dart run bench/parallel.dart build/dartc "$entry" build/dartc-before "$ROUNDS" "${extra[@]}" | tee -a "$GITHUB_STEP_SUMMARY" build/parallel.log
+      - uses: actions/upload-artifact@v7
+        if: always() && inputs.parallel && inputs.heap
+        with:
+          name: heap-${{ matrix.target }}-${{ github.sha }}
+          path: |
+            build/observations.jsonl
+            build/compiler.log
+            build/heap.log
+            build/parallel.log
 
   # co19 through pub/ alone and in the default mixed build, and differential
   # fuzzing, each night or on demand.

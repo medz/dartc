@@ -5,7 +5,9 @@ part of 'formal.dart';
 Future<void> _checkHeap(String lean, String bin) async {
   final lines = [
     'import dartc.runtime.layout',
+    'import dartc.runtime.lifetime',
     'import dartc.runtime.collection',
+    'import dartc.runtime.spans',
     'import dartc.optimize.chains',
     'import dartc.optimize.scalars',
     'open heap_layout',
@@ -18,22 +20,34 @@ Future<void> _checkHeap(String lean, String bin) async {
   _rewrote(batches, 'constructInLoops and NewChain lowering');
   final walks = _checkWalks(lines);
   _rewrote(walks, 'guarded reference walks');
-  final spans = _checkRefills(lines);
+  final spans = _checkRefills(lines) + _spanSearches(lines) + _rewinds(lines);
   _rewrote(spans, 'heapServices refills');
   final traces = _collections(lines);
   _rewrote(traces, 'heapServices and FrameTable');
+  final lifetimes = _lifetimes(lines);
+  _rewrote(lifetimes, 'heapServices weak and native lifetimes');
   final file = File('$lean/.lake/Heap.lean')
     ..writeAsStringSync(lines.join('\n'));
   await _run(['$bin/lake', 'env', '$bin/lean', file.path], lean);
   stdout.writeln(
     'Lean checks $checked layouts, $services native frames, $batches chains, '
     '$walks guarded walks, $spans refills and '
-    '$traces stack and collection traces.',
+    '$traces stack and collection traces, $lifetimes lifetime checks.',
   );
 }
 
+final _attachments = WeakFields.attachment(
+  target: 0,
+  detach: 1,
+  owner: 2,
+  callback: 3,
+  token: 4,
+  charge: 5,
+);
+
 int _checkLayouts(List<String> lines) {
   final random = Random(364);
+  final m = _HeapTrace(4, false);
   var checked = 0;
   for (var sample = 0; sample < 24; sample++) {
     final classes = <int, HeapLayout>{};
@@ -46,14 +60,9 @@ int _checkLayouts(List<String> lines) {
     }
     if (sample.isOdd) {
       classes[11] = HeapLayout(1, [0], stride: sample % 4 == 1 ? 1 : 8);
-      classes[13] = HeapLayout(2, [0], deferred: [1]);
-      classes[14] = HeapLayout(3, [1], deferred: [0, 2]);
-      classes[15] = HeapLayout(
-        8,
-        [6, 7],
-        deferred: [0, 1, 2],
-        resources: [3, 4, 5],
-      );
+      classes[13] = HeapLayout(2, [0], weak: WeakFields.reference(1));
+      classes[14] = HeapLayout(3, [1], weak: WeakFields.property(0, 2));
+      classes[15] = HeapLayout(8, [6, 7], weak: _attachments);
     }
     final data = ByteData.sublistView(HeapLayout.encode(classes));
     final words = [
@@ -65,7 +74,7 @@ int _checkLayouts(List<String> lines) {
       final fields = List.generate(n, heapFormat.offsetOf);
       final shape =
           '⟨$tag, $n, ${layout.references}, ${layout.stride}, '
-          '${layout.deferred}, ${layout.resources}⟩';
+          '${layout.deferred}⟩';
       lines.add(
         'example : accepts $words $shape $bytes $fields = true := by decide +kernel',
       );
@@ -75,13 +84,16 @@ int _checkLayouts(List<String> lines) {
         );
       }
       final length = layout.stride == 0 ? 0 : sample;
-      final aligned = heapFormat.instanceBytes(
-        bytes,
-        length,
-        references: layout.stride == 8,
-      );
+      final address = switch (layout.stride) {
+        1 => m.call(allocateBytes, [tag, length]),
+        8 => m.call(allocateReferences, [tag, length]),
+        _ => m.call(allocateObject, [tag, bytes]),
+      };
+      final aligned =
+          m.load(_HeapTrace._symbols[heapState]! + youngCursor) - address;
+      final count = layout.stride == 0 ? 0 : m.load(address + heapFormat.count);
       lines.add(
-        'example : aligned $shape $length $aligned = true := by decide +kernel',
+        'example : (aligned $shape $length $aligned && decide ($count = $length)) = true := by decide +kernel',
       );
       if (tag == 0) {
         lines.add(
@@ -124,21 +136,21 @@ int _checkHeapFrames(List<String> lines) {
                   untyped: true,
                 )
               : const HeapRoots(),
-          entries: {
-            if (mixed) ...[
-              ...fixedAllocations.values,
-              registerResource,
-              nextAttachment,
-              copyPayload,
-              closeResourcesAtExit,
-            ],
-          },
+          entries: mixed
+              ? {
+                  ...fixedAllocations.values,
+                  allocateBytes,
+                  allocateReferences,
+                  ..._lifetimeEntries,
+                  copyPayload,
+                }
+              : const {},
           layouts: [
             HeapLayout(3, [0, 2]),
             if (mixed) ...[
               HeapLayout(1, [0], stride: 8),
-              HeapLayout(3, [1], deferred: [0, 2]),
-              HeapLayout(8, [6, 7], deferred: [0, 1, 2], resources: [3, 4, 5]),
+              HeapLayout(3, [1], weak: WeakFields.property(0, 2)),
+              HeapLayout(8, [6, 7], weak: _attachments),
             ],
           ],
         );

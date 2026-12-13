@@ -2,6 +2,29 @@ import Std
 
 namespace collection
 
+-- Live locations and both banks on the left are obtained from the code.
+-- The right banks and the sequence of reads come from the map and walker.
+structure FramePlan where
+  live : List Nat
+  inner : List Nat
+  innerMap : List Nat
+  outer : List Nat
+  outerMap : List Nat
+
+def coversFrame (p : FramePlan) (reads : List Nat) : Bool :=
+  decide (p.live.Nodup ∧ p.live.Perm reads ∧
+    p.inner = p.innerMap ∧ p.outer = p.outerMap)
+
+theorem coversFrame_sound {p : FramePlan} {reads : List Nat}
+    (ok : coversFrame p reads = true) :
+    reads.Nodup ∧ (∀ slot, slot ∈ p.live ↔ slot ∈ reads) ∧
+    (∀ i : Nat, p.inner[i]? = p.innerMap[i]?) ∧
+    (∀ i : Nat, p.outer[i]? = p.outerMap[i]?) := by
+  simp only [coversFrame, decide_eq_true_eq] at ok
+  rcases ok with ⟨unique, perm, inner, outer⟩
+  exact ⟨perm.nodup_iff.mp unique, fun _ => perm.mem_iff,
+    fun _ => by rw [inner], fun _ => by rw [outer]⟩
+
 -- The result is observed at the reads of the collector. The input graph
 -- and the locations the caller keeps live are fixed before tracing.
 abbrev Edge := Nat × Nat

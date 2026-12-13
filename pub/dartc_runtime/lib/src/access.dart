@@ -6,7 +6,8 @@ const sizeOfInstance = (library: 'dartc:runtime', name: 'size');
 const numberOfPointers = (library: 'dartc:runtime', name: 'pointers');
 const pointerOffset = (library: 'dartc:runtime', name: 'offset');
 const deferredOffset = (library: 'dartc:runtime', name: 'deferred');
-const hasBytePayload = (library: 'dartc:runtime', name: 'inlineBytes');
+const selfContained = (library: 'dartc:runtime', name: 'selfContained');
+const hasAttachment = (library: 'dartc:runtime', name: 'hasAttachment');
 const copyPayload = (library: 'dartc:runtime', name: 'copyPayload');
 const disposeHeap = (library: 'dartc:runtime', name: 'dispose');
 const _unmap = (library: 'libc', name: 'munmap');
@@ -38,11 +39,13 @@ extension _Memory on WordBlock {
   ValueId alignedBytes(ValueId size) =>
       scaled(add(UnsignedDivideI64(offset(size, 7), number(8))), 8);
 
-  /// A word belongs to this arena only at a naturally aligned address.
-  ValueId remainder(ValueId address) {
-    final scale = number(8);
+  /// With 16-byte granules a rotated distance checks both bounds and
+  /// alignment. Invalid low bits land above every possible mark index.
+  ValueId markIndex(ValueId start, ValueId address, {bool aligned = false}) {
+    final bytes = distance(start, address);
+    if (aligned) return add(UnsignedDivideI64(bytes, number(_granule)));
     return add(
-      SubProductI64(address, add(UnsignedDivideI64(address, scale)), scale),
+      UnsignedDivideI64(add(RotateRightI64(bytes, 3)), number(_granule ~/ 8)),
     );
   }
 
@@ -71,17 +74,14 @@ extension _Memory on WordBlock {
 
 LirFunction _contains() {
   final f = WordBuilder(inArena);
-  final b = f.block(1), test = f.block(), out = f.block();
-  final object = b.parameters.single;
+  final b = f.block(1);
   final h = b.add(DataAddress(heapState));
   final base = b.add(LoadWord(h, .word, _start));
-  b.end = Branch(b.add(SignedLessI64(object, base)), out.edge(), test.edge());
-  final end = test.add(LoadWord(h, .word, _end));
-  final inside = test.add(SignedLessI64(object, end));
-  test.end = Return(
-    test.add(SelectI64(test.remainder(object), test.number(0), inside)),
+  final end = b.add(LoadWord(h, .word, _end));
+  final index = b.markIndex(base, b.parameters.single);
+  b.end = Return(
+    b.add(SignedLessI64(index, b.markIndex(base, end, aligned: true))),
   );
-  out.end = Return(out.number(0));
   return f.finish();
 }
 
@@ -90,7 +90,11 @@ LirFunction _contains() {
 LirFunction _query(Declaration service, _Features features) {
   final f = WordBuilder(service);
   final entry = f.block(
-    service == pointerOffset || service == deferredOffset ? 2 : 1,
+    service == numberOfPointers ||
+            service == pointerOffset ||
+            service == deferredOffset
+        ? 2
+        : 1,
   );
   final object = entry.parameters.first;
   final layout = entry.plan(object);
@@ -99,13 +103,22 @@ LirFunction _query(Declaration service, _Features features) {
   final stride = features.inline
       ? entry.add(LoadWord(extra, .word32))
       : entry.number(0);
+  late final observers = features.weak
+      ? entry.add(LoadWord(extra, .word32, 4))
+      : entry.number(0);
+  late final strong = entry.add(
+    SelectI64(
+      entry.add(EqualI64(stride, entry.number(8))),
+      entry.add(AddI64(count, entry.elements(object, stride))),
+      count,
+    ),
+  );
   if (service == deferredOffset) {
     if (features.weak) {
       final index = entry.parameters.last;
       final hit = f.block(), miss = f.block();
-      final n = entry.add(LoadWord(extra, .word32, 4));
       entry.end = Branch(
-        entry.add(SignedLessI64(index, n)),
+        entry.add(SignedLessI64(index, observers)),
         hit.edge(),
         miss.edge(),
       );
@@ -116,29 +129,59 @@ LirFunction _query(Declaration service, _Features features) {
     }
   } else if (service == sizeOfInstance) {
     entry.end = Return(entry.extent(layout, object, stride));
-  } else if (service == hasBytePayload) {
-    entry.end = Return(entry.add(EqualI64(stride, entry.number(1))));
+  } else if (service == hasAttachment) {
+    entry.end = Return(entry.add(EqualI64(observers, entry.number(3))));
+  } else if (service == selfContained) {
+    final fields = entry.add(AddI64(count, observers));
+    final total = entry.add(AddI64(fields, stride));
+    entry.end = Return(entry.add(EqualI64(total, entry.number(0))));
   } else if (service == numberOfPointers) {
-    final array = entry.add(EqualI64(stride, entry.number(8)));
-    final total = entry.add(AddI64(count, entry.elements(object, stride)));
-    entry.end = Return(entry.add(SelectI64(array, total, count)));
+    final all = entry.add(AddI64(strong, observers));
+    entry.end = Return(
+      entry.add(SelectI64(entry.parameters.last, all, strong)),
+    );
   } else {
-    final index = entry.parameters.last;
-    final field = f.block(), tail = f.block();
-    entry.end = Branch(
-      entry.add(SignedLessI64(index, count)),
-      field.edge(),
-      tail.edge(),
-    );
-    field.end = Return(_word32(field, field.offset(layout, 8), index));
-    tail.end = Return(
-      tail.offset(
-        tail.scaled(tail.add(SubI64(index, count)), 8),
-        heapFormat.payload,
-      ),
-    );
+    _pointerAt(f, entry, layout, count, extra, features.weak ? strong : null);
   }
   return f.finish();
+}
+
+/// Strong fields and inline references come first. Message decoding
+/// visits the deferred entries as well, after allocating every object.
+void _pointerAt(
+  WordBuilder f,
+  WordBlock entry,
+  ValueId layout,
+  ValueId count,
+  ValueId extra,
+  ValueId? strong,
+) {
+  final index = entry.parameters.last;
+  final field = f.block(), more = f.block();
+  entry.end = Branch(
+    entry.add(SignedLessI64(index, count)),
+    field.edge(),
+    more.edge(),
+  );
+  field.end = Return(_word32(field, field.offset(layout, 8), index));
+  var tail = more;
+  if (strong != null) {
+    final weak = f.block();
+    tail = f.block();
+    more.end = Branch(
+      more.add(SignedLessI64(index, strong)),
+      tail.edge(),
+      weak.edge(),
+    );
+    final i = weak.add(SubI64(index, strong));
+    weak.end = Return(_word32(weak, weak.offset(extra, 8), i));
+  }
+  tail.end = Return(
+    tail.offset(
+      tail.scaled(tail.add(SubI64(index, count)), 8),
+      heapFormat.payload,
+    ),
+  );
 }
 
 /// Copy only the scalar payload from a message. An encoded edge is not a
@@ -213,13 +256,13 @@ LirFunction _clonePayload(_Features features) {
   return f.finish(signature: _returnsReference);
 }
 
-LirFunction _dispose() {
+LirFunction _dispose(int bytes) {
   final f = WordBuilder(disposeHeap);
   final b = f.block(), release = f.block(), done = f.block();
   final heap = b.add(DataAddress(heapState));
   final start = b.add(LoadWord(heap, .word, _start));
   b.end = Branch(start, release.edge(), done.edge());
-  release.add(CallDirect(_unmap, [start, release.number(_mapped)]));
+  release.add(CallDirect(_unmap, [start, release.number(bytes)]));
   release.end = Jump(done.edge());
   done.end = Return(done.number(0));
   return f.finish();

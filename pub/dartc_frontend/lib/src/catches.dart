@@ -127,13 +127,17 @@ extension on _Builder {
     }
     final bits = target.library.isInSdk || _binding(target) ? 0 : _catchBits;
     if (bits == 0 || sources.nonthrowingLeaf(target)) {
-      return _define(
-        StaticCall(
-          request(target, types),
-          args,
-          signature: _callSignature(target),
-        ),
-      );
+      final id = request(target, types);
+      // A closed object has the same ABI in both directions. A callee
+      // may own a native callback even when its caller needs only fields.
+      if (target is TopLevelFunctionElement &&
+          !target.library.isInSdk &&
+          _catchBits == 0 &&
+          types.any((t) => t is _Instances) &&
+          _sharedWords(target, types)) {
+        sources.managedCalls[id] = target;
+      }
+      return _define(StaticCall(id, args, signature: _callSignature(target)));
     }
     if (target.returnType.isDartCoreDouble ||
         _recordWidth(target.returnType) != 0) {

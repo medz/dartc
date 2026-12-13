@@ -12,22 +12,22 @@ extension on FunctionEmitter {
   bool _paired((ValueId, WordOp) current, (ValueId, WordOp) next) {
     final (firstId, first) = current;
     final (second, op) = next;
-    final (address, offset, other) = switch ((first, op)) {
+    final (address, offset, other, reverse) = switch ((first, op)) {
       (
         StoreWord(:final address, width: .word, :final offset),
         StoreWord(address: final other, width: .word, offset: final after),
       )
           when after == offset + 8 =>
-        (address, offset, other),
+        (address, offset, other, false),
       (
         LoadWord(:final address, width: .word, :final offset) ||
             LoadReference(:final address, :final offset),
         LoadWord(address: final other, width: .word, offset: final after) ||
             LoadReference(address: final other, offset: final after),
       )
-          when after == offset + 8 =>
-        (address, offset, other),
-      _ => (null, 0, null),
+          when after == offset + 8 || after == offset - 8 =>
+        (address, after < offset ? after : offset, other, after < offset),
+      _ => (null, 0, null, false),
     };
     if (address == null || address != other || offset % 8 != 0) return false;
     if (_allocation.pageBases.contains(address)) return false;
@@ -50,8 +50,9 @@ extension on FunctionEmitter {
     if (one.register == two.register || one.register == at.register) {
       return false;
     }
+    final (lo, hi) = reverse ? (two, one) : (one, two);
     _words.add(
-      pair(one.register, two.register, at.register, offset ~/ 8, load: true),
+      pair(lo.register, hi.register, at.register, offset ~/ 8, load: true),
     );
     return true;
   }

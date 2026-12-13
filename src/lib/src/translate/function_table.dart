@@ -183,17 +183,12 @@ final class FunctionTable(
       symbol,
       function.parameters,
       function.result,
-      [
-        for (final c
-            in _scope.bridge.creates[symbol] ?? const <InterfaceElement>{})
-          _scope.createdClass(c),
-      ],
-      [
-        for (final e
-            in _scope.bridge.requires[symbol] ??
-                const <TopLevelFunctionElement>[])
-          _scope.functionOf(e)!,
-      ],
+      ssa.BridgeEffects(
+        _scope.bridge,
+        symbol,
+        _scope.createdClass,
+        _scope.functionOf,
+      ),
     );
     final entry = HirBlock(function.parameters);
     entry.end(HirReturn(entry.add(HirCall(leaf, entry.parameters))));

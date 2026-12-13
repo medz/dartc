@@ -103,7 +103,8 @@ LirModule lowerProgram(
     else
       ...exports.functions,
   ];
-  final (data, heap) = _data(statics, machine, calls, functions);
+  final called = _called(functions), count = functions.length;
+  final (data, heap) = _data(statics, machine, calls, called);
   final objects = [
     // Keep the stack limit within one load even when there are many globals.
     if (module.stackOverflow != null) stackLimit(),
@@ -111,22 +112,21 @@ LirModule lowerProgram(
   ];
   _finishIsolates(module, symbols, machine, calls, functions, data, objects);
   final stable = _stableSymbols(objects, data);
-  final lowered = LirModule(
+  onSymbols?.call(symbols);
+  return LirModule(
     functions: foldsLir
         ? functions.map(
             (f) => f.dispatchStub == null ? foldFunction(f, stable) : f,
           )
         : functions,
     heap: heap,
-    externals: _externals(module, functions, machine),
+    externals: _externals(module, machine, called, functions.skip(count)),
     data: data,
     tables: [...layout.tables(symbols), if (machine.usesApi) apiTable()],
     statics: objects,
     exports: exports?.names ?? const {},
     entries: _entries(machine),
   );
-  onSymbols?.call(symbols);
-  return lowered;
 }
 
 /// Symbols with stable loads during one pass through a block.
@@ -208,24 +208,22 @@ Map<String, String> _entries(MachineLowering machine) => machine.usesApi
     ? nativePortEntries
     : const {};
 
-Iterable<String> _called(List<LirFunction> functions) sync* {
-  for (final function in functions) {
-    for (final block in function.blocks) {
-      for (final call in block.instructions.whereType<Call>()) {
-        yield call.symbol;
-      }
-      if (block.terminator case Invoke(call: Call(:final symbol))) yield symbol;
-    }
-  }
-}
+Set<String> _called(Iterable<LirFunction> functions) => {
+  for (final function in functions)
+    for (final block in function.blocks) ...[
+      for (final call in block.instructions.whereType<Call>()) call.symbol,
+      if (block.terminator case Invoke(call: Call(:final symbol))) symbol,
+    ],
+};
 
-/// The functions of the system and of C that [functions] call.
+/// The functions of the system and of C called from the program.
 List<LirExternal> _externals(
   HirModule module,
-  List<LirFunction> functions,
   MachineLowering machine,
+  Set<String> called,
+  Iterable<LirFunction> added,
 ) {
-  final called = _called(functions).toSet();
+  called.addAll(_called(added));
   final leaves = {
     for (final function in module.functions)
       for (final block in function.blocks) ...[
@@ -254,11 +252,11 @@ List<LirExternal> _externals(
   StaticData statics,
   MachineLowering machine,
   SystemCalls calls,
-  List<LirFunction> functions,
+  Set<String> called,
 ) {
   final module = statics.module;
   final heap = ManagedHeap.forCalls(
-    _called(functions),
+    called,
     statics.describe,
     globals: globalsSymbol,
     first: firstGlobal,

@@ -21,6 +21,31 @@ const Bridge noBridge = (
   imports: {},
 );
 
+/// One entry can allocate instances needed for dispatch and call back
+/// into other bodies. Resolve their identities while translating the
+/// entry, but only retain them if the call survives optimization.
+final class BridgeEffects<C, F>(
+  Bridge bridge,
+  String symbol,
+  C Function(InterfaceElement) createdClass,
+  F? Function(TopLevelFunctionElement) functionOf,
+) {
+  final List<C> _classes = [
+    for (final c in bridge.creates[symbol] ?? const <InterfaceElement>{})
+      createdClass(c),
+  ];
+  final List<F> _functions = [
+    for (final f
+        in bridge.requires[symbol] ?? const <TopLevelFunctionElement>[])
+      functionOf(f)!,
+  ];
+
+  void require(void Function(C) instantiate, void Function(F) need) {
+    _classes.forEach(instantiate);
+    _functions.forEach(need);
+  }
+}
+
 extension on ObjectPlan {
   Bridge _interface() {
     final byTag = {for (final e in _classTags.entries) e.value: e.key};
@@ -34,10 +59,8 @@ extension on ObjectPlan {
     for (final id in _bridgeEntries) {
       final symbol = symbols[id]!;
       final reachable = _references(_bridge, [id]);
-      final layouts = _heapLayouts(
-        reachable.map((d) => _bridge[d]).nonNulls,
-        _layouts,
-      );
+      final bodies = reachable.map((d) => _bridge[d]).nonNulls;
+      final layouts = _heapLayouts(bodies, _layouts);
       if (!layouts.keys.every(byTag.containsKey)) continue;
       entries[declarationOf(_declarations[id]!)] = symbol;
       if (layouts.isNotEmpty) {
@@ -46,7 +69,7 @@ extension on ObjectPlan {
           tags[byTag[tag]!] = tag;
         }
       }
-      if (reachable.any(_code._tagReaders.contains)) tags.addAll(_classTags);
+      if (bodies.any(_readsTags)) tags.addAll(_classTags);
       for (final callee in reachable) {
         if (_code.imports[callee] case final name?) {
           final target = _managedCalls[callee]!;
@@ -124,6 +147,7 @@ final class BridgeCompiler._(
   CompiledCode compile(
     Iterable<String> names, {
     SsaCodeContract? contract,
+    Iterable<Relocation> callers = const [],
     bool everyAllocation = false,
     Map<String, int> isolated = const {},
   }) {
@@ -147,6 +171,7 @@ final class BridgeCompiler._(
       result.fragments,
       _code.symbols,
       imported: _imports,
+      callers: callers,
     );
     return result;
   }

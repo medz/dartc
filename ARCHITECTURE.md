@@ -232,14 +232,12 @@ functions it supports and the existing compiler handles the remainder.
 When SSA refuses the whole program, the default build uses the existing
 compiler. Callers cannot force that choice.
 
-The existing compiler calls a top-level function that SSA builds when neither
-the function nor what it calls allocates or keeps state. Its parameters and
-result are integers, or objects of user classes that SSA numbers and that no
-enum or class alias implements. The two compilers lay such objects out alike:
-the low 32 bits of the header word hold the class tag, and the fields follow
-in SSA's slots, the superclass's first. The existing compiler gives those
-classes SSA's tags and numbers its other classes around them. It keeps its
-own flags in the high half of the header. [Objects crossing](test/crossing_test.dart)
+A mixed executable can call a supported top-level SSA body and that body
+can call back. The shared signature distinguishes scalar words from live
+references. Both callers use the [same heap](#heap-and-collection) even
+when the other side allocates, mutates the argument or collects before
+returning. The [mixed tests](test/crossing_test.dart) name emitted bodies
+and require relocations for calls back into the other compiler.
 
 | Output on macOS ARM64, Linux ARM64 and Linux x64 | Backend |
 | --- | --- |
@@ -467,8 +465,7 @@ unwritten byte. When the callers
 establish a small upper bound on the UTF-8 length, only that many bytes plus
 the newline need stack storage. `dartc_linker` resolves local
 calls. The platform writes the ELF image or writes and signs the Mach-O image.
-Neither the unrelated C exports nor the existing compiler's startup and heap
-are reachable. [Public library declaration](src/sdk/std/lib/core/print.dart) ·
+The unused C exports, allocator and collector are absent. [Public library declaration](src/sdk/std/lib/core/print.dart) ·
 [Native runs and image sizes](https://github.com/medz/dartc/pull/292)
 
 For the Dart function exported as `math_add`, the front end resolves the
@@ -512,18 +509,30 @@ field order before lowering. It records the classes the callee constructs,
 the fields it writes and the calls it makes back into the caller's code.
 
 Both selectors use [one format](pub/dartc_runtime/lib/src/layout.dart).
-The low 32 bits of a header word select a trace plan. Each field takes a
-word. Inline storage follows a type argument and a count. Each plan gives
+A zero-extended 32-bit tag fills the first word and selects a trace
+plan. Each field takes a word. Inline storage follows a type argument and a count. Each plan gives
 the allocation size before inline storage, the strong offsets, the element
 width and any fields whose liveness requires a separate decision. A byte
 array contributes no element roots. Each instance takes at least 16 bytes,
 so no two objects start in the same mark granule.
 
+When both arms of a tag test read the same first scalar field and
+perform the same arithmetic, the [leaf inliner](pub/dartc_optimize/lib/src/readers.dart)
+can choose the second field by tag. Lowering selects the address before
+loading because the other offset need not exist on this receiver.
+A reachable reader keeps the assigned tags even after inlining.
+
 The [allocator](pub/dartc_runtime/lib/src/heap.dart) reserves one nonmoving
 arena per isolate on first use. A bump within a run of free 128-byte lines
 needs no search. When a request does not fit, the allocator finds another
-run, collects or extends the usable end. Variable-size requests can reuse
-runs skipped by larger requests. A live object cannot cross a free line.
+run, collects or extends the usable end. A skipped run or an unused
+grant tail that can hold an object joins a [size index](pub/dartc_runtime/lib/src/spans.dart).
+Runs below 256 bytes have one head per word of length. Larger runs share
+one head per exponent, ordered by length. Each has room to link to the
+last equal run. A search advances a class or skips a distinct shorter
+length, so duplicates add no steps. Splitting leaves a disjoint suffix
+and the following sweep starts beyond the whole indexed run.
+A live object cannot cross a free line.
 At the end of a free run, the allocator can therefore extend the grant up
 to the first marked granule in the following line. The eight mark bytes
 of one line fit in a word. Lowering initializes each field before
@@ -536,16 +545,15 @@ reference can compute the preceding address in parallel with reading the
 link. It uses that address only on equality. A nonadjacent link, including
 one across a refill, still supplies the next iteration's actual argument.
 
-Objects that are garbage once a stretch of calls ends are given back there,
-by moving the cursor and limit back. Lowering finds the functions that
-retain nothing they allocate: they store references only into objects they
-or their caller allocated, write no library variable, and call only such
-functions. Lowering records the cursor, the limit and the count of
-collections before a stretch of calls to them whose references die within
-it, and afterwards restores the cursor and limit. If a collection ran in the
-stretch, it restores the hole that the last collection left instead:
-everything allocated after it was allocated in the stretch and is unmarked.
-A stretch whose calls all give back what they allocate needs no record.
+[Lowering](pub/dartc_lowering/lib/src/regions.dart) recognizes stretches
+of calls whose results die within the stretch. The callees cannot publish
+what they allocate. Before the first such allocation the caller records
+the cursor and grant number. If the grant is unchanged it can restore the
+cursor on exit. Otherwise all allocations in the last grant belong to
+the stretch, so it can return to the beginning of that grant. A refill
+can put an abandoned suffix into the size index even without a collection.
+Restoring an older limit would make the suffix available twice. The stress
+mode forces each allocation through collection and disables rewinding.
 
 At a call that can collect, each caller describes its live references in
 frame slots and preserved registers. AArch64 uses x19 through x27 and

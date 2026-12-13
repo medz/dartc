@@ -39,6 +39,7 @@ enum Alu(final int bits) {
 }
 
 enum Shift(final int bits) {
+  ror(1),
   shl(4),
   shr(5),
   sar(7),

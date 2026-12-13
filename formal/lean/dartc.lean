@@ -10,6 +10,7 @@ import dartc.optimize.mir
 import dartc.optimize.blocks
 import dartc.optimize.heap
 import dartc.optimize.leaf
+import dartc.optimize.reader
 import dartc.optimize.scalars
 import dartc.optimize.parallel
 import dartc.optimize.reductions
@@ -20,5 +21,7 @@ import dartc.optimize.chains
 import dartc.optimize.regions
 import dartc.runtime.collection
 import dartc.runtime.layout
+import dartc.runtime.lifetime
+import dartc.runtime.spans
 import dartc.runtime.io_queue
 import dartc.runtime.ranges

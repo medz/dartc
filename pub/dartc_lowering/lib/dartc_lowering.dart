@@ -128,7 +128,8 @@ final class _Lowering(
     _heapBase = null;
     _young = {..._youngIn[block.id]!};
     _allocation = null;
-    final regions = _regions[block.id]!, marks = <int, _Mark>{};
+    final regions = everyAllocation ? const <int, int>{} : _regions[block.id]!;
+    final marks = <int, _Mark>{};
     for (final (i, (id, op)) in block.definitions.indexed) {
       if (regions[i] case final end?) marks[end] = _mark();
       final writing = op is WriteField && !_unwritten.containsKey(op.value);
@@ -240,6 +241,19 @@ final class _Lowering(
     _young = {id};
   }
 
+  /// Select the base before the load. Either unchosen field can be
+  /// outside this object, even if its offset is valid in another class.
+  WordOp _taggedLoad(ReadTaggedField field) {
+    final ReadTaggedField(:receiver, :boundary, :below, :otherwise) = field;
+    final tag = _add(LoadWord(receiver, heapFormat.tagWidth));
+    final offset = heapFormat.offsetOf(otherwise);
+    final delta = heapFormat.offsetOf(below) - offset;
+    final alternate = _add(AddI64(receiver, _add(ConstI64(delta))));
+    final test = _add(SignedLessI64(tag, _add(ConstI64(boundary))));
+    final base = _add(SelectI64(test, alternate, receiver));
+    return LoadWord(base, .word, offset);
+  }
+
   void _writeFields(ValueId area, int width, ValueId Function(int) field) {
     for (var i = 0; i < width; i++) {
       _add(StoreWord(area, field(i), .word, 8 * i));
@@ -272,6 +286,7 @@ final class _Lowering(
       8 * slot,
     ),
     ClassTag(:final receiver) => LoadWord(receiver, heapFormat.tagWidth),
+    ReadTaggedField() => _taggedLoad(operation),
     ReadField(:final receiver, :final field, reference: true) => LoadReference(
       receiver,
       heapFormat.offsetOf(field),

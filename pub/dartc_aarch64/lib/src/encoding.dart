@@ -19,6 +19,9 @@ const sp = 31, zero = 31, frame = 29, link = 30;
 /// Floating-point registers follow the 32 general-purpose register numbers.
 const d0 = 32;
 
+int rotateRight(int d, int n, int bits) =>
+    0x93c00000 | n << 16 | bits << 10 | n << 5 | d;
+
 int reverseBits(int d, int n) => 0xdac00000 | n << 5 | d;
 
 int leadingZeros(int d, int n) => 0xdac01000 | n << 5 | d;

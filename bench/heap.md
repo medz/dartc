@@ -12,8 +12,8 @@ drops `StackMap` and `src/lib/lower.dart` drops `classTableSymbol`.
 | Callers | What they use |
 | --- | --- |
 | `driver/compile.dart`, `emit/code.dart`, `emit/emit.dart` | `BridgeCompiler` and `ProgramAssembly.finish` select reachable bodies and services and lay out the final image for executables and libraries. |
-| `emit/function.dart`, `emit/support.dart` | `ProgramAssembly.safepoint` receives final return PCs, live stack and register locations and offsets of saves. Throw targets keep their own table. |
-| `translate/program.dart`, `translate/function_table.dart`, `translate/classes.dart`, `hir/class.dart`, `hir/module.dart`, `optimize/calls.dart`, `optimize/optimize.dart` | The bridge supplies `classTags`, `imports`, `requires`, `creates` and `stores`. Keep imported entry points and constructed classes reachable. A field that SSA writes has no closed set of stores in the other compiler. |
+| `emit/function.dart`, `emit/support.dart` | `ProgramAssembly.frame` receives final return PCs, live stack and register locations and offsets of saves. Throw targets keep their own table. |
+| `translate/program.dart`, `translate/function_table.dart`, `translate/classes.dart`, `hir/class.dart`, `hir/module.dart`, `optimize/calls.dart`, `optimize/optimize.dart` | The bridge supplies `classTags`, `imports`, `BridgeEffects.require` and `stores`. Keep imported entry points and constructed classes reachable. A field that SSA writes has no closed set of stores in the other compiler. |
 | `lower/dispatch.dart`, `lower/function.dart`, `lower/boxes.dart` | `ManagedHeap.format` gives field, header and inline offsets. `HeapEntry.allocation` selects a direct call for fixed or variable storage. Reference stores use `rememberOwner`. |
 | `lower/statics.dart`, `lower/lower.dart`, `lir/module.dart` | `ManagedHeap.forCalls` and `describeClass` supply the root range, suspended frame, class plans and isolate storage used by the linked calls. Static objects use the same format. |
 | `heap/machine.dart`, `hir/machine.dart`, `lower/machine.dart`, `lower/system.dart`, `translate/entry.dart` | Existing intrinsic dispatch uses `HeapEntry` declarations and signatures. Shutdown calls `closeResources` when required. |
@@ -25,7 +25,7 @@ route. They have no allocator, trace loop or private copy of the format.
 | --- | --- |
 | `_internal/internal.dart`, `core/strings.dart`, `typed_data/storage.dart` | `inlineStart` for byte addressing |
 | `core/objects.dart`, `core/traces.dart` | `objectHash` and `frameInfo` |
-| `isolate/copies.dart` | `containsObject`, `instanceBytes`, `strongCount`, `strongOffset`, `weakOffset`, `hasInlineBytes`, `clonePayload` and `rememberOwner` for message transfer |
+| `isolate/copies.dart` | `containsObject`, `instanceBytes`, `edgeCount`, `edgeOffset`, `weakOffset`, `selfContainedMessage`, `attachment`, `clonePayload` and `rememberOwner` for message transfer |
 | `_internal/finalizers.dart`, `isolate/handles.dart`, `isolate/spawning.dart` | `watchNative`, `chargeExternal`, `takeCollected`, `inFinalizer`, `closeResources` and `disposeArena` |
 
 Deleted `blocks.dart`, `cells.dart`, `collector.dart`, `finalizers.dart`,
@@ -52,7 +52,10 @@ dart run tool/heap_bench.dart "$base" build/dartc-before build/dartc
 The manual [CI job](../.github/workflows/ci.yml) runs these checks with
 `parallel` and `heap` selected and `parallel_base` set to the base commit.
 It also exercises parallel, serial and fixed worker counts and reports
-compiler builds. Use at least six rounds to investigate compiler speed.
+compiler builds. Choose 12 self-build rounds. Each compiler recompiles
+its own checkout with the same `tool/build.dart` driver. Each output must
+match its input compiler. A separate run builds the same source with both
+compilers and checks that the parallel and serial compilers agree.
 Choose two revisions supporting `--only-ssa`. The tool checks the strict
 build separately for each revision, including the refusals for applications
 that need code from the existing compiler.
@@ -82,6 +85,88 @@ bytes for each member of the rotation. This is the interval used by the
 original Linux mixed loop. The original list comparison included launching
 the timer from Dart, so compare each candidate with the baseline and
 controls from its own run.
+
+### Raw observations
+
+Set `DARTC_BENCH_LOG` to a fresh JSON Lines file to retain each sample.
+CI uploads it with the logs for each native host and commit. For each
+round, `order` lists the indices into `arms`. The nanoseconds and resident
+bytes in each arm remain in round order. Successive rounds reverse the
+order within pairs. The same build driver measures both self-builds and
+a second baseline. The compiler command and the program have separate
+series. Work is the stated iteration count or one complete invocation
+when a program has no uniform unit of repetition.
+
+`SsaExecutableContract.onHeap` reports the exact state, layout and
+stack-map bytes supplied to the linker, before section padding. The
+contracted build must reproduce the timed image byte for byte. These
+sizes exclude pages the allocator maps at run time. The scalar control
+must report zero for all three.
+
+### Expected outputs
+
+[answers.dart](answers.dart) counts nodes and primes and composes the
+integer recurrence by squaring modulo 2³¹. [heap_bench.dart](../tool/heap_bench.dart)
+sums slot contents, changes of identity and the area at each coordinate. Check each image against the answer before timing it. Agreement
+between revisions alone cannot establish correctness.
+
+Two larger inputs are fixed by the workspace lockfile. For `dart_style`
+concatenate its library files in path order. They are formatted except for
+constructor calls that fit on a line by themselves but overflow with the
+next method. For `markdown` render the changelog as CommonMark and add the
+heading identifiers, links in parentheses and the final newline. From the
+repository root this independent calculation uses Python 3 with
+`markdown-it-py==3.0.0`. It takes no compiler output as input.
+
+```python
+from pathlib import Path
+import hashlib, json, re
+style=Path(next(p['rootUri'] for p in json.loads(Path('.dart_tool/package_config.json').read_text())['packages'] if p['name']=='dart_style').replace('file://',''))
+from markdown_it import MarkdownIt
+md=(style/'CHANGELOG.md').read_text()
+renderer=MarkdownIt('commonmark')
+counts={}
+def tag(m):
+ anchor=re.sub(r'[^a-z0-9 -]','',re.sub('<[^>]*>', '',m[2]).lower()).replace(' ','-')
+ counts[anchor]=i=counts.get(anchor,0)+1
+ if i>1:anchor+=f'-{i}'
+ return f'<h{m[1]} id="{anchor}">{m[2]}</h{m[1]}>'
+expected=re.sub(r'<h(\d)>(.*?)</h\1>',tag,renderer.render(md))+'\n'
+expected=re.sub(r'(?<!["\w>])(https?://[\w./-]+)(?=\))',r'<a href="\1">\1</a>',expected)
+styleText=''.join(p.read_text()for p in sorted((style/'lib').rglob('*.dart')))
+pattern=r'^( *)(var \w+ = \w+\()\n *(.*\)),\n *\)(\..*;)$'
+def collapse(m):
+ line=m[1]+m[2]+m[3]+')'
+ if len(line)<=80 and len(line+m[4])>80:
+  return line+'\n'+m[1]+'    '+m[4]
+ return m[0]
+styled=re.sub(pattern,collapse,styleText,flags=re.M)
+for text in (styleText, styled, md, expected):
+    print(hashlib.sha256(text.encode()).hexdigest())
+```
+
+| Application | SHA-256 of UTF-8 input | SHA-256 of expected stdout |
+| --- | --- | --- |
+| dart_style | `d2fa7164c9e2620a3d0069f51f089fc69dc515917435231019372a08d6bbf908` | `0ec61f26b6236878e8ececa35268d3d94cce96d2cb3bfcd2f38ac71fce2c0c07` |
+| markdown | `4ce98bce6eff252a40301422457a4d74046879e37bdfb87110de4a77d8876031` | `6e906657b228153296009c865a196c319803c1c51cc27b4360d9080f6eb76ad7` |
+
+### SDK measurements
+
+The SDK is used only for black-box performance.
+For each heap workload it builds exactly the same input with dartc and
+`dart compile exe` on the host. After one warmup the runner alternates
+twelve builds with a repeated dartc control and records wall time and peak RSS. It then rotates sixteen
+executions of each product, measuring time, throughput in outer rounds
+per second, peak RSS and text and linked bytes. Text is the native file's
+`__text` or `.text` section as reported by `size`.
+
+A launch failure has no throughput. If the SDK program cannot complete
+the recursive short-list benchmark, the runner preserves its exit status
+and measures a separate source for both compilers that groups 1,000
+rounds at a time. Total lists and nodes remain the same. The original
+Dart program still runs against both native controls.
+
+### Parallel and repeated calls
 
 The worker probe compares the CLI images for `values` and `heap` with
 the named bodies and reverse call from the API. It runs each under

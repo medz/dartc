@@ -3,6 +3,11 @@ part of '../dartc_runtime.dart';
 /// Allocates an object from its class tag and size in bytes when the hole
 /// at the cursor cannot hold it.
 const allocateObject = (library: 'dartc:runtime', name: 'allocate');
+const allocateBytes = (library: 'dartc:runtime', name: 'allocateBytes');
+const allocateReferences = (
+  library: 'dartc:runtime',
+  name: 'allocateReferences',
+);
 const collectGarbage = (library: 'dartc:runtime', name: 'collect');
 
 /// Called after a reference is stored into an object that may be old.
@@ -11,8 +16,8 @@ const rememberStore = (library: 'dartc:runtime', name: 'remember');
 const _nextHole = (library: 'dartc:runtime', name: 'hole');
 
 /// The heap of one isolate. The start of the arena, the cursor,
-/// the limit, the count of collections, the cursor and limit the last
-/// collection left, where the heap ends, the top of the work stack, the
+/// the limit, the count of collections, the base and sequence number
+/// of the active grant, where the heap ends, the top of the work stack, the
 /// bytes the running collection marked, the bytes marked until the last
 /// collection, the bytes that start the next full collection and the bytes
 /// a collection leaves free.
@@ -25,14 +30,22 @@ const heapLayouts = 'dartc.layouts';
 const heapSafepoints = 'dartc.safepoints';
 
 const _scan = 0, _start = 8, _cursor = 16, _limit = 24;
-const _epoch = 32, _fresh = 40;
+const _epoch = 32, _fresh = 40, _grant = 48;
 const _end = 56;
 
-/// Where the cursor, the limit it allocates below, the count of collections
-/// and the cursor and limit the last collection left are kept in
-/// [heapState]. Objects allocated since the last collection are young.
+/// The active run and collection number in [heapState]. A refill may
+/// change the run even when no collection takes place.
 const youngCursor = _cursor, youngLimit = _limit, youngEpoch = _epoch;
-const youngFresh = _fresh;
+const youngFresh = _fresh, youngGrant = _grant;
+
+extension on WordBlock {
+  void grant(ValueId heap, ValueId base) {
+    final sequence = add(LoadWord(heap, .word, _grant));
+    add(StoreWord(heap, base, .word, _cursor));
+    add(StoreWord(heap, base, .word, _fresh));
+    add(StoreWord(heap, offset(sequence, 1), .word, _grant));
+  }
+}
 
 const _workTop = 64, _traced = 72, _old = 80, _threshold = 88;
 const _budget = 96;
@@ -42,9 +55,10 @@ const _free = _spent + 8;
 
 /// Fixed-size plans need no attachment, native or free-run state.
 const fixedHeapBytes = _budget + 8;
-const _radix = 8;
-const heapStateBytes = _free + ((33 - _lineShift) ~/ 3 + 1) * 8;
-const _bucketFor = (library: 'dartc:runtime', name: 'spanClass');
+// Exact classes cover one word of the line map. Longer runs are grouped
+// by exponent and have room for an extra link to skip repeated lengths.
+const _exactShift = 8, _exact = 1 << _exactShift;
+const heapStateBytes = _free + _exact + (34 - _exactShift) * 8;
 const _retry = (library: 'dartc:runtime', name: 'acquire');
 const _reuse = (library: 'dartc:runtime', name: 'refill');
 
@@ -52,9 +66,9 @@ const _reuse = (library: 'dartc:runtime', name: 'refill');
 /// never move. A byte per line after it, in reverse order, tells whether a
 /// marked object lies in the line; a byte per granule after those tells
 /// whether the object starting there is marked. The work stack follows.
-/// Between collections it holds the remembered objects, which are old; a
-/// collection pushes each object it marks once, so it never holds more
-/// entries than the heap holds objects twice, each at least two words.
+/// Between collections it holds remembered owners. During tracing an
+/// object is either waiting for its strong scan or has had that scan
+/// and may be waiting for its weak decision at the opposite end.
 // The compiler alone exceeds a GiB. Keep virtual space for a full live
 // set and growth without committing the reservation up front.
 const _reserve = 1 << 33;
@@ -62,7 +76,8 @@ const _lineShift = 7, _lineBytes = 1 << _lineShift, _granule = 16;
 // One guard word below the last possible line. Keep offsets page aligned.
 const _marks = _reserve + _reserve ~/ _lineBytes + _chunk;
 const _work = _marks + _reserve ~/ _granule;
-const _mapped = _resourceArea + _reserve ~/ 8;
+const _vectorBytes = _reserve ~/ _granule * 8;
+const _workEnd = _work + _vectorBytes;
 
 /// The heap's first size.
 const _chunk = 1 << 16;
@@ -96,13 +111,17 @@ final class _Features(
             ),
       );
   final bool inline = layouts.any((c) => c.stride != 0);
-  final bool weak = layouts.any((c) => c.deferred.isNotEmpty);
+  final bool weak = layouts.any((c) => c.weak != null);
   final bool conditional = layouts.any((c) => c.deferred.length == 2);
-  final HeapLayout? attachments = layouts
-      .where((c) => c.resources.isNotEmpty)
+  final WeakFields? attachment = layouts
+      .map((c) => c.weak)
+      .whereType<WeakFields>()
+      .where((w) => w.native != null)
       .firstOrNull;
   bool get native => entries.contains(registerResource);
   bool get dartEvents => entries.contains(nextAttachment);
+  int get mapped =>
+      _workEnd + (dartEvents ? _vectorBytes : 0) + (native ? _vectorBytes : 0);
 }
 
 /// Native bodies use one cursor, mark set, work area and frame map. Callers
@@ -123,6 +142,8 @@ List<LirFunction> heapServices(
   final inline = initializes && !everyAllocation;
   return [
     if (inline) _reserveInstance(allocateObject, _retry),
+    if (entries.contains(allocateBytes)) _array(allocateBytes, 1),
+    if (entries.contains(allocateReferences)) _array(allocateReferences, 8),
     for (final MapEntry(key: bytes, value: id) in fixedAllocations.entries)
       if (entries.contains(id))
         _reserveInstance(id, inline ? _retry : allocateObject, fixed: bytes),
@@ -135,11 +156,10 @@ List<LirFunction> heapServices(
       capture: frames?._registers,
     ),
     if (remembers) _remember(),
-    _hole(
-      everyAllocation: everyAllocation,
-      extend: features.inline && !everyAllocation,
-    ),
-    if (features.inline && !everyAllocation) ...[_bucket(), _refill()],
+    if (features.inline && !everyAllocation) ...[
+      _refill(),
+    ] else
+      _hole(everyAllocation: everyAllocation),
     frameLookup(instructionBytes, uses: frames),
     _Collector(
       pages,
@@ -149,25 +169,18 @@ List<LirFunction> heapServices(
       features,
       frames ?? FrameUses.all(),
     ).build(),
-    if (features.weak) _survivingValue(),
-    if (features.native) ...[_watch(), _retireResources(features.attachments!)],
-    if (features.dartEvents) _take(),
-    for (final service in [
-      closeResourcesAtExit,
-      runningFinalizer,
-      accountExternal,
-    ])
-      if (entries.contains(service)) _resourceCall(service, features),
+    ..._lifetimeServices(features),
     if (entries.contains(hashAddress)) _identity(),
     if (entries.contains(inArena)) _contains(),
-    if (entries.contains(disposeHeap)) _dispose(),
+    if (entries.contains(disposeHeap)) _dispose(features.mapped),
     if (entries.contains(copyPayload)) _clonePayload(features),
     for (final service in [
       sizeOfInstance,
       numberOfPointers,
       pointerOffset,
       deferredOffset,
-      hasBytePayload,
+      selfContained,
+      hasAttachment,
     ])
       if (entries.contains(service)) _query(service, features),
   ];
@@ -182,6 +195,27 @@ ValueId _line(WordBlock block, ValueId start, ValueId address) => block.add(
     block.number(_lineBytes),
   ),
 );
+
+/// An inline object is ready to scan as soon as its caller receives it.
+/// Only the tag and element count cross the call.
+LirFunction _array(Declaration id, int stride) {
+  final f = WordBuilder(id);
+  final b = f.block(2);
+  final [tag, length] = b.parameters;
+  final payload = stride == 1 ? length : b.scaled(length, stride);
+  final bytes = b.offset(payload, heapFormat.payload);
+  final result = b.add(
+    CallDirect(
+      allocateObject,
+      [tag, bytes],
+      collects: true,
+      signature: _returnsReference,
+    ),
+  );
+  b.add(StoreWord(result, length, .word, heapFormat.count));
+  b.end = Return(result);
+  return f.finish(signature: _returnsReference);
+}
 
 /// Mixed callers let the allocator initialize the payload. Tail-transfer
 /// only a miss, so preserving the register bank costs nothing on a hit.
@@ -204,13 +238,13 @@ LirFunction _reserveInstance(Declaration id, Declaration miss, {int? fixed}) {
     fits.edge(),
   );
   fits.add(StoreWord(heap, after, .word, _cursor));
+  final zero = fixed == null ? null : fits.number(0);
   fits.add(StoreWord(cursor, tag, .word));
   if (fixed == null) {
     _initialize(f, fits, cursor, after);
   } else {
-    final zero = fits.number(0);
     for (var i = 8; i < fixed; i += 8) {
-      fits.add(StoreWord(cursor, zero, .word, i));
+      fits.add(StoreWord(cursor, zero!, .word, i));
     }
     fits.end = Return(cursor);
   }
@@ -335,7 +369,7 @@ void _growArena(
   final last = grown.add(AddI64(start, needed));
   grown.add(StoreWord(heap, last, .word, _end));
   if (reuse case (final base, _, _)) {
-    grown.add(StoreWord(heap, base, .word, _cursor));
+    grown.grant(heap, base);
     grown.charge(heap, base, last);
     grown.add(StoreWord(heap, last, .word, _scan));
   }
@@ -363,15 +397,30 @@ void _initialize(WordBuilder f, WordBlock fits, ValueId cursor, ValueId after) {
 /// there is none. Its argument is a line boundary, except that collecting
 /// before every allocation passes a limit inside a line, which this rounds
 /// up to the next.
-LirFunction _hole({required bool everyAllocation, required bool extend}) {
+LirFunction _hole({required bool everyAllocation}) {
   final f = WordBuilder(_nextHole);
   final entry = f.block(1);
   final heap = entry.add(DataAddress(heapState));
   final start = entry.add(LoadWord(heap, .word, _start));
   final end = entry.add(LoadWord(heap, .word, _end));
-  final lines = entry.offset(start, _marks - 8);
   final from = entry.parameters.single;
   final at = everyAllocation ? entry.offset(from, _lineBytes - 1) : from;
+  final (b, cursor, limit) = _emptyRun(f, entry, start, end, at, extend: false);
+  b.grant(heap, cursor);
+  b.add(StoreWord(heap, limit, .word, _limit));
+  b.end = Return(cursor);
+  return f.finish();
+}
+
+(WordBlock, ValueId, ValueId) _emptyRun(
+  WordBuilder f,
+  WordBlock entry,
+  ValueId start,
+  ValueId end,
+  ValueId at, {
+  required bool extend,
+}) {
+  final lines = entry.offset(start, _marks - 8);
   final stop = entry.add(SubI64(lines, _line(entry, start, end)));
   final begin = entry.add(SubI64(lines, _line(entry, start, at)));
   // Beyond the arena the next byte is neither 0xff nor 0. Both scans
@@ -400,7 +449,6 @@ LirFunction _hole({required bool everyAllocation, required bool extend}) {
   ValueId position(ValueId mark) =>
       b.advance(start, b.distance(mark, lines), _lineBytes);
   final cursor = position(first);
-  b.add(StoreWord(heap, cursor, .word, _cursor));
   var limit = position(last);
   if (extend) {
     final inside = f.block(), done = f.block(1);
@@ -422,9 +470,7 @@ LirFunction _hole({required bool everyAllocation, required bool extend}) {
     b = done;
     limit = done.parameters.single;
   }
-  b.add(StoreWord(heap, limit, .word, _limit));
-  b.end = Return(cursor);
-  return f.finish();
+  return (b, cursor, limit);
 }
 
 /// Adds a marked object, which a young collection does not visit, to the

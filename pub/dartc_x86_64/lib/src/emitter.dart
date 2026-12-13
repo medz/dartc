@@ -40,10 +40,10 @@ Iterable<(ValueId, int)> _arguments(
 
 int _result(CallSignature signature) => signature.returnsDouble ? _xmm : _ax;
 
-const _preserved = [X64Assembler.rbx, 12, 13, 14, 15];
+const preservedWords = [X64Assembler.rbx, 12, 13, 14, 15];
 
 RegisterFile _registers({required bool divides, bool isolated = false}) {
-  final kept = isolated ? _preserved.sublist(0, 4) : _preserved;
+  final kept = isolated ? preservedWords.sublist(0, 4) : preservedWords;
   return RegisterFile(
     words: [
       if (!divides) _ax,
@@ -99,6 +99,8 @@ final class _Emitter(
   late final alloc = RegisterAllocation(
     function,
     _file(function, isolated.isNotEmpty),
+    isolated: isolated,
+    isolate: 15,
   );
   late final labels = {
     for (final block in function.blocks) block.id: CodeLabel(),
@@ -318,6 +320,9 @@ final class _Emitter(
         a.intToFloat(d - _xmm, _read(value, _tmp));
       case SqrtF64(:final value):
         a.sse(.sqrtsd, d - _xmm, _read(value, _floatTemp) - _xmm);
+      case RotateRightI64(:final value, :final bits):
+        _into(d, value);
+        a.shiftImmediate(.ror, d, bits);
       case CountZerosI64(:final value, :final trailing):
         a._countZeros(d, _read(value, _tmp), _other, trailing: trailing);
       case ZeroExtendI32(:final value) || SignExtendI32(:final value):
@@ -344,16 +349,7 @@ final class _Emitter(
           _multiply(d, left, right);
         }
       case UnsignedDivideI64(:final left, :final right):
-        if (_shift(alloc.constants[right]) case final shift?) {
-          _into(d, left);
-          a.shiftImmediate(.shr, d, shift);
-        } else {
-          _into(_ax, left);
-          a
-            ..binary(.xor, _dx, _dx)
-            ..divideUnsigned(_read(right, _other));
-          _copy(d, _ax);
-        }
+        _divide(d, left, right);
       case SubProductI64(:final from, :final left, :final right):
         _multiply(_other, left, right);
         _into(d, from);
@@ -375,7 +371,12 @@ final class _Emitter(
         a.lea(d, Memory(_sp, offset: alloc.buffers[id]!));
       case DataAddress(:final symbol):
         final at = isolated[symbol];
-        a.lea(d, at == null ? Memory.relative(symbol) : Memory(15, offset: at));
+        if (at != 0) {
+          a.lea(
+            d,
+            at == null ? Memory.relative(symbol) : Memory(15, offset: at),
+          );
+        }
       case FrameAddress():
         a.mov(d, _fp);
       case LoadWord(:final address, :final width, :final offset):
@@ -388,6 +389,19 @@ final class _Emitter(
         a.load(d, Memory(_read(address, _tmp), offset: offset));
       case CallAddress() || CallDirect() || StoreWord() || ConstI64():
         throw StateError('Not a computed value: $op');
+    }
+  }
+
+  void _divide(int d, ValueId left, ValueId right) {
+    if (_shift(alloc.constants[right]) case final shift?) {
+      _into(d, left);
+      a.shiftImmediate(.shr, d, shift);
+    } else {
+      _into(_ax, left);
+      a
+        ..binary(.xor, _dx, _dx)
+        ..divideUnsigned(_read(right, _other));
+      _copy(d, _ax);
     }
   }
 

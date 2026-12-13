@@ -1,3 +1,5 @@
+import 'package:dartc_compiler/native.dart' show BridgeEffects;
+
 import 'block.dart';
 import 'class.dart';
 import 'global.dart';
@@ -9,8 +11,7 @@ final class HirLeafFunction(
   @override final String name,
   Iterable<HirType> parameters,
   @override final HirType? result,
-  final List<HirClass> creates,
-  final List<HirFunction> calls,
+  final BridgeEffects<HirClass, HirFunction> effects,
 ) extends HirCallable {
   @override
   final List<HirType> parameters = .unmodifiable(parameters);

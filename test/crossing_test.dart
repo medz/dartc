@@ -10,58 +10,35 @@ import 'support/compile.dart';
 /// Objects that the existing compiler makes cross into functions that `pub/`
 /// builds, and come back.
 void main() {
+  late Directory host;
+  setUpAll(() async {
+    host = Directory.systemTemp.createTempSync('dartc-ownership-');
+    addTearDown(() => host.deleteSync(recursive: true));
+    final cc = await Process.run('cc', [
+      '-Wall',
+      '-Werror',
+      '-fPIC',
+      '-pthread',
+      if (Platform.isMacOS) '-dynamiclib' else '-shared',
+      'test/crossing/ownership.c',
+      '-o',
+      '${host.path}/owner',
+    ]);
+    expect(cc.exitCode, 0, reason: '${cc.stderr}');
+  });
   test(
     'a mixed caller publishes the list built by SSA and reads it back',
     () async {
       final program = await buildMixed(
         'test/crossing/publish.dart',
         const {'install', 'build', 'sum'},
+        calledFromLegacy: const {'install', 'sum'},
         callsToLegacy: const {('install', 'publish')},
       );
       await expectRuns(program, output: '20060080000\n');
     },
   );
 
-  for (final stress in [false, true]) {
-    final mode = stress ? 'collecting before every allocation' : 'normally';
-    final options = CompileOptions(
-      target: target,
-      collectsAlways: stress,
-      parallel: stress ? .auto : .off,
-    );
-    test('weak references, attached data and Dart finalizers $mode', () async {
-      final exe = await buildMixed('test/crossing/lifetimes.dart', {
-        'create',
-      }, options: options);
-      await expectRuns(exe, output: 'ok\n');
-    });
-    test('native roots, callbacks, detach and shutdown $mode', () async {
-      final dir = Directory.systemTemp.createTempSync('dartc-resource-');
-      addTearDown(() => dir.deleteSync(recursive: true));
-      final probe = '${dir.path}/probe.${Platform.isMacOS ? 'dylib' : 'so'}';
-      final cc = await Process.run('cc', [
-        '-Wall',
-        '-Werror',
-        if (Platform.isMacOS) '-dynamiclib' else ...['-shared', '-fPIC'],
-        'test/crossing/resource.c',
-        '-pthread',
-        '-o',
-        probe,
-      ]);
-      expect(cc.exitCode, 0, reason: '${cc.stderr}');
-      final exe = await buildMixed('test/crossing/resources.dart', {
-        'create',
-      }, options: options);
-      final result = await runTestProgram(exe, arguments: [probe]);
-      if (result == null) return;
-      expect(
-        (result.exitCode, result.stdout),
-        (0, 'ok\n'),
-        reason: result.stderr,
-      );
-      expect(result.stderr.split(''), unorderedEquals(['1', '3', '4']));
-    });
-  }
   for (final optimizations in [
     const {...Optimization.values},
     const <Optimization>{},
@@ -74,6 +51,31 @@ void main() {
         optimizations: optimizations,
         collectsAlways: stress,
       );
+      test('weak edges across a mixed allocation$mir$mode', () async {
+        final exe = await buildMixed(
+          'test/crossing/observations.dart',
+          const {'fresh', 'across'},
+          calledFromLegacy: const {'fresh', 'across'},
+          callsToLegacy: const {('across', 'collectInCaller')},
+          options: options,
+        );
+        await expectRuns(exe, output: 'observed\n');
+      });
+      test('native ownership across callbacks and shutdown$mir$mode', () async {
+        final exe = await buildMixed(
+          'test/crossing/ownership.dart',
+          const {'next', 'across'},
+          calledFromLegacy: const {'next', 'across'},
+          callsToLegacy: const {('across', 'nativeCall')},
+          options: options,
+        );
+        final run = await runTestProgram(
+          exe,
+          arguments: ['${host.path}/owner'],
+        );
+        expect(run?.exitCode, 0, reason: run?.stderr);
+        expect(run?.stdout, '924\nbalanced\n');
+      });
       test('values cross in both directions$mir$mode', () async {
         final exe = await buildMixed(
           'test/crossing/values.dart',
@@ -89,6 +91,7 @@ void main() {
               'callback',
             },
           },
+          calledFromLegacy: const {'outer', 'choose'},
           callsToLegacy: const {('outer', 'append')},
           options: options,
         );
@@ -96,24 +99,24 @@ void main() {
       });
 
       test('SSA allocations and mixed roots survive$mir$mode', () async {
-        final exe = await buildMixed('test/crossing/heap.dart', const {
-          'combine',
-          'update',
-          'first',
-        }, options: options);
+        final exe = await buildMixed(
+          'test/crossing/heap.dart',
+          const {'combine', 'update', 'first'},
+          calledFromLegacy: const {'combine', 'update', 'first'},
+          options: options,
+        );
         await expectRuns(exe, output: '16809984\n');
       });
     }
 
     test('objects cross between the two compilers'
         '${optimizations.isEmpty ? ', without optimization' : ''}', () async {
-      final executable = await buildMixed('test/crossing/objects.dart', const {
-        'area',
-        'side',
-        'larger',
-        'second',
-        'link',
-      }, options: CompileOptions(target: target, optimizations: optimizations));
+      final executable = await buildMixed(
+        'test/crossing/objects.dart',
+        const {'area', 'side', 'larger', 'second', 'link'},
+        calledFromLegacy: const {'area', 'side', 'larger', 'second', 'link'},
+        options: CompileOptions(target: target, optimizations: optimizations),
+      );
       await expectRuns(executable, output: '616686296\n');
     });
   }

@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'answers.dart';
 import 'format.dart';
 import 'programs.dart';
 
@@ -99,13 +101,10 @@ void _compare(BenchmarkProgram program, String dartc, Directory scratch) {
     '-o',
     builds.last.executable.path,
   ]);
-  final expected =
-      _run(builds.last.executable.path, program.args).stdout as List<int>;
-  _check(
-    program.name,
-    expected,
-    _run(builds.first.executable.path, program.args),
-  );
+  final expected = benchAnswer(program.name, program.args);
+  for (final build in builds) {
+    _check(program.name, expected, _run(build.executable.path, program.args));
+  }
   for (var round = 0; round < 6; round++) {
     for (final build in round.isEven ? builds : builds.reversed) {
       final exe = build.executable.path;
@@ -168,16 +167,10 @@ ProcessResult _run(String command, List<String> args) {
   return result;
 }
 
-void _check(String name, List<int> expected, ProcessResult result) {
-  final actual = result.stdout as List<int>;
-  if (actual.length == expected.length) {
-    var i = 0;
-    while (i < expected.length && actual[i] == expected[i]) {
-      i++;
-    }
-    if (i == expected.length) return;
+void _check(String name, ExpectedOutput expected, ProcessResult result) {
+  if (!expected.accepts(utf8.decode(result.stdout as List<int>))) {
+    throw StateError('$name produced different output.');
   }
-  throw StateError('$name produced different output.');
 }
 
 double _median(List<int> samples) {

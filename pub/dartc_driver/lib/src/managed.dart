@@ -9,16 +9,19 @@ enum HeapEntry(
   final bool returnsReference = false,
 }) {
   reserve(allocateObject, 2, returnsReference: true),
+  reserveBytes(allocateBytes, 2, returnsReference: true),
+  reserveReferences(allocateReferences, 2, returnsReference: true),
   clonePayload(copyPayload, 2, returnsReference: true),
   rememberOwner(rememberStore, 1, returnsWord: false),
   frameInfo(lookupFrame, 1),
   objectHash(hashAddress, 1),
   containsObject(inArena, 1),
   instanceBytes(sizeOfInstance, 1),
-  strongCount(numberOfPointers, 1),
-  strongOffset(pointerOffset, 2),
+  edgeCount(numberOfPointers, 2),
+  edgeOffset(pointerOffset, 2),
   weakOffset(deferredOffset, 2),
-  hasInlineBytes(hasBytePayload, 1),
+  selfContainedMessage(selfContained, 1),
+  attachment(hasAttachment, 1),
   watchNative(registerResource, 1, returnsWord: false),
   chargeExternal(accountExternal, 1, returnsWord: false),
   takeCollected(nextAttachment, 0, returnsReference: true),
@@ -52,13 +55,13 @@ enum HeapEntry(
 
   static ({String symbol, int words}) allocation(
     int fixed, {
-    required int? length,
-    required bool references,
+    required bool? references,
   }) {
-    final bytes = length == null
-        ? null
-        : heapFormat.instanceBytes(fixed, length, references: references);
-    final entry = _fixed[bytes] ?? entries[reserve.index];
+    final entry = switch (references) {
+      null => _fixed[fixed] ?? entries[reserve.index],
+      true => entries[reserveReferences.index],
+      false => entries[reserveBytes.index],
+    };
     return (symbol: entry.symbol, words: entry.words);
   }
 }
@@ -111,18 +114,74 @@ final class ManagedHeap._({
 
   void describeClass(
     int tag,
-    int fields,
-    List<int> references, {
-    required int stride,
-    required List<int> deferred,
-    required List<int> resources,
+    List<({bool reference, bool weak, bool integer})> fields, {
+    required bool? references,
+    required bool registrations,
   }) {
+    final strong = <int>[], observers = <int>[], nativeWords = <int>[];
+    for (final (i, field) in fields.indexed) {
+      if (field.weak) {
+        observers.add(i);
+      } else if (field.reference) {
+        strong.add(i);
+      } else if (registrations && field.integer) {
+        nativeWords.add(i);
+      }
+    }
     classes[tag] = HeapLayout(
-      fields,
-      references,
-      stride: stride,
-      deferred: deferred,
-      resources: resources,
+      fields.length,
+      strong,
+      stride: switch (references) {
+        null => 0,
+        true => 8,
+        false => 1,
+      },
+      weak: switch ((observers, nativeWords)) {
+        ([], []) => null,
+        ([final target], []) => WeakFields.reference(target),
+        ([final key, final value], []) => WeakFields.property(key, value),
+        (
+          [final target, final detach, final owner],
+          [final callback, final token, final charge],
+        ) =>
+          WeakFields.attachment(
+            target: target,
+            detach: detach,
+            owner: owner,
+            callback: callback,
+            token: token,
+            charge: charge,
+          ),
+        _ => throw StateError('Invalid observer fields for tag $tag'),
+      },
+    );
+  }
+}
+
+/// The target supplies physical locations. Both selectors use the same
+/// register ordinals and measure stack offsets downwards from FP.
+final class ManagedFrame._(
+  final List<Safepoint> _points,
+  final List<int> _bank,
+  int frameBytes,
+  int outgoingWords,
+  Map<int, int> saved,
+) {
+  final int _spillBase = frameBytes - outgoingWords * 8;
+  final Map<int, int> _saves = {
+    for (final (i, reg) in _bank.indexed)
+      if (saved[reg] case final offset?) i: frameBytes - offset,
+  };
+
+  void safepoint(int pc, [List<Location> live = const []]) {
+    final (:slots, :registers) = rootLocations(live, _bank);
+    _points.add(
+      Safepoint(
+        pc,
+        [for (final i in slots.reversed) _spillBase - i * 8],
+        registers: registers,
+        saved: _saves,
+      ),
     );
   }
 }
@@ -133,14 +192,16 @@ final class ManagedHeap._({
 final class ProgramAssembly(final Target target) {
   final _points = <Safepoint>[];
 
-  void safepoint(
-    int offset,
-    List<int> slots, {
-    List<int> registers = const [],
-    Map<int, int> saved = const {},
-  }) {
-    _points.add(Safepoint(offset, slots, registers: registers, saved: saved));
-  }
+  void beforeFrame(int pc) => _points.add(Safepoint(pc, const []));
+
+  ManagedFrame frame(int bytes, int outgoingWords, Map<int, int> saved) =>
+      ManagedFrame._(
+        _points,
+        target.architecture == .arm64 ? preservedWords : x64.preservedWords,
+        bytes,
+        outgoingWords,
+        saved,
+      );
 
   NativeObject finish(
     TextSection prefix, {
@@ -163,6 +224,7 @@ final class ProgramAssembly(final Target target) {
       everyAllocation: heap?.collectsAlways ?? false,
       isolated: isolated,
       contract: contract,
+      callers: prefix.relocations,
     );
     final fragments = [...?bridge?.fragments];
     onBodies?.call(fragments.length);
@@ -206,6 +268,7 @@ final class ProgramAssembly(final Target target) {
         text.symbols[anchor]!,
       );
     }
+    contract?._recordHeap(constants, heap == null ? 0 : ManagedHeap.bytes);
     return NativeObject(
       text,
       externals: imports,

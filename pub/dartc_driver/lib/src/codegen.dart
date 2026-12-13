@@ -11,7 +11,6 @@ final class _Codegen(
   final symbols = <Declaration, String>{};
   final imports = <Declaration, String>{};
   final _literals = <String, String>{};
-  final _tagReaders = <Declaration>{};
   final _scalars = <Declaration>{};
   late final Map<Declaration, int>? _signatures;
 
@@ -62,10 +61,10 @@ final class _Codegen(
     bool transfers = false,
     Map<String, int> isolated = const {},
   }) {
-    final needsClassTags = !simplifies || _tagReaders.any(bodies.containsKey);
     final ordered = checkBridgeStack
         ? bodies.values.toList()
         : _prepare(roots.toList(), bodies, constantResults);
+    final needsClassTags = !simplifies || ordered.any(_readsTags);
     if (checkBridgeStack) {
       for (final body in ordered) {
         _verifyMir(body, .functionOptimization, closed: true);
@@ -160,3 +159,8 @@ Fragment _compileFunction(
     pageStarts: target == .macosArm64 ? const {heapState} : const {},
   ),
 };
+
+/// Inlining can leave the caller as the only reachable user of a tag.
+bool _readsTags(MirFunction body) => body.blocks.any(
+  (b) => b.definitions.any((d) => d.$2 is ClassTag || d.$2 is ReadTaggedField),
+);

@@ -85,6 +85,18 @@ bool _hasBridgeAbi(
 }
 
 extension on _Builder {
+  bool _sharedWords(TopLevelFunctionElement e, List<_Kind> types) {
+    final words = _referenceEntry(e, null);
+    return words != null &&
+        types.length == words.length &&
+        sources.objects.closed(e.returnType) != null &&
+        types.indexed.every(
+          (p) => words[p.$1] == _Value.managed
+              ? p.$2 is _Instances
+              : p.$2 == words[p.$1],
+        );
+  }
+
   /// Use a normal direct call when both signatures describe the same
   /// machine words. No implicit conversion or hidden type argument may be
   /// needed at this boundary.

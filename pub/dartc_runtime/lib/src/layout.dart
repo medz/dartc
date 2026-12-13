@@ -3,7 +3,7 @@ part of '../dartc_runtime.dart';
 /// The shared 64-bit heap ABI. Offsets used for instruction operands and
 /// trace plans are in bytes.
 final class const HeapFormat() {
-  final tagWidth = AccessWidth.word32;
+  final tagWidth = AccessWidth.word;
   static const _word = 8;
   final tag = 0;
   final count = 2 * _word;
@@ -14,32 +14,43 @@ final class const HeapFormat() {
 
   int offsetOf(int field) => _word * (field + 1);
 
-  /// Size passed to an allocation entry when the count is constant.
-  int instanceBytes(int fixed, int length, {required bool references}) {
-    final bytes = fixed + length * (references ? _word : 1);
-    return (bytes + _word - 1) & -_word;
-  }
-
   /// Two objects must never share a mark, including two empty instances.
   int allocationSize(int fields) => fields == 0 ? _granule : offsetOf(fields);
 }
 
 const heapFormat = HeapFormat();
 
-/// A class tag selects one trace plan. The low half of the first word is
-/// the tag. Each field takes a word. Inline storage follows a type parameter
-/// and a count. [stride] is the width of an element, or zero for fixed size.
-///
-/// [deferred] names weak fields in semantic order. A target stands alone,
-/// a key guards a value, and an attachment observes a value, detach key and
-/// owner. An attachment also carries the native call, token and memory charge.
+/// The key and value of a property are both omitted from strong tracing.
+/// Only the key can make the value reachable. A finalization token in Dart
+/// remains an ordinary strong field of its registration.
+final class WeakFields {
+  new reference(int target) : slots = [target], native = null;
+  new property(int key, int value) : slots = [key, value], native = null;
+  new attachment({
+    required int target,
+    required int detach,
+    required int owner,
+    required int callback,
+    required int token,
+    required int charge,
+  }) : slots = [target, detach, owner],
+       native = (callback: callback, token: token, charge: charge);
+
+  final List<int> slots;
+  final ({int callback, int token, int charge})? native;
+}
+
+/// The first word holds a zero-extended 32-bit tag. Each field takes a word.
+/// Inline storage follows a type parameter and a count. [stride] is the
+/// width of an element, or zero for fixed size.
 final class HeapLayout(
   final int fields,
   final List<int> references, {
   final int stride = 0,
-  final List<int> deferred = const [],
-  final List<int> resources = const [],
+  final WeakFields? weak,
 }) {
+  List<int> get deferred => weak?.slots ?? const [];
+
   int get bytes =>
       stride == 0 ? heapFormat.allocationSize(fields) : heapFormat.payload;
 
@@ -61,7 +72,6 @@ final class HeapLayout(
           layout.stride,
           layout.deferred.length,
           ...layout.deferred.map(heapFormat.offsetOf),
-          ...layout.resources.map(heapFormat.offsetOf),
         ],
       ];
       final key = String.fromCharCodes(

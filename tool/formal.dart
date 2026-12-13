@@ -37,10 +37,13 @@ part 'formal_heap.dart';
 part 'formal_io.dart';
 part 'formal_isa.dart';
 part 'formal_leaf.dart';
+part 'formal_lifetime.dart';
 part 'formal_loops.dart';
 part 'formal_parallel.dart';
 part 'formal_regions.dart';
+part 'formal_stack.dart';
 part 'formal_relocations.dart';
+part 'formal_spans.dart';
 part 'formal_threads.dart';
 part 'formal_x64.dart';
 
@@ -397,6 +400,7 @@ String _leanBlocks<O>(FunctionBody<O> body, String Function(O) op) {
 
 /// The arithmetic shared by the service traces below.
 int _calculate(WordOp op, List<int> a) => switch (op) {
+  RotateRightI64(:final bits) => a.single >>> bits | a.single << (64 - bits),
   CountZerosI64(trailing: true) =>
     a.single == 0 ? 64 : ((a.single & -a.single) - 1).bitLength,
   CountZerosI64() => a.single < 0 ? 0 : 64 - a.single.bitLength,
@@ -404,7 +408,10 @@ int _calculate(WordOp op, List<int> a) => switch (op) {
   AddI64() => a.first + a.last,
   SubI64() => a.first - a.last,
   MulI64() => a.first * a.last,
-  UnsignedDivideI64() => a.first ~/ a.last,
+  UnsignedDivideI64() =>
+    (BigInt.from(a.first).toUnsigned(64) ~/ BigInt.from(a.last).toUnsigned(64))
+        .toSigned(64)
+        .toInt(),
   EqualI64() => a.first == a.last ? 1 : 0,
   SignedLessI64() => a.first < a.last ? 1 : 0,
   SelectI64() => a.first != 0 ? a[1] : a[2],

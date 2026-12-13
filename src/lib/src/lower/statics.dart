@@ -159,25 +159,18 @@ final class StaticData(final HirModule module, final ObjectLayout _layout) {
       if (class_ == null) continue;
       heap.describeClass(
         tag,
-        class_.fields.length,
         [
-          for (final (i, field) in class_.fields.indexed)
-            if (field.type == .reference && !field.isWeak) i,
+          for (final field in class_.fields)
+            (
+              reference: field.type == .reference,
+              weak: field.isWeak,
+              integer: field.type == .integer,
+            ),
         ],
-        stride: switch (class_.elements) {
-          .references => 8,
-          .bytes => 1,
-          null => 0,
-        },
-        deferred: [
-          for (final (i, field) in class_.fields.indexed)
-            if (field.isWeak) i,
-        ],
-        resources: [
-          if (class_.weakness == .entries)
-            for (final (i, field) in class_.fields.indexed)
-              if (field.type == .integer) i,
-        ],
+        references: class_.elements == null
+            ? null
+            : class_.elements == .references,
+        registrations: class_.weakness == .entries,
       );
     }
   }

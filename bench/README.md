@@ -2,7 +2,7 @@
 
 We compare executable size, peak memory use and elapsed time for the same programs compiled by dartc and the Dart SDK. With `build/dartc` built, run `dart run bench/run.dart` from the repository root. On Linux, measuring peak memory requires GNU `time` at `/usr/bin/time`.
 
-`dart run bench/compare.dart --with=/path/to/dartc <before> [after] [-- <dartc options>]` compares two commits instead. Use the same verified native seed for both revisions and commit any build-driver source changes first. The comparison builds one native driver from this checkout and uses it to build each compiler from its own worktree under `.dart_tool/compare`. Both revisions must use the current workspace and standalone entry layout. The Dart SDK still prepares dependencies and checks program output. It reports what the build tool tells, then builds every program here with both. It times them alternately with the earlier commit against itself as a control, and prints the `dartc-benchmark` block a pull request carries. A gain counts only when it exceeds the control's by twice the spread. `--runs=<n>` sets the rounds, 11 by default, and `--conformance` adds co19 for both commits with every test whose result changed. Remove a commit's worktree with `git worktree remove` when it is no longer needed.
+`dart run bench/compare.dart --with=/path/to/dartc <before> [after] [-- <dartc options>]` compares two commits instead. Use the same verified native seed for both revisions and commit any build-driver source changes first. The comparison builds one native driver from this checkout and uses it to build each compiler from its own worktree under `.dart_tool/compare`. Both revisions must use the current workspace and standalone entry layout. The Dart SDK prepares dependencies. [Independent answers](heap.md#expected-outputs) check program output. It reports what the build tool tells, then builds every program here with both. It times them alternately with the earlier commit against itself as a control, and prints the `dartc-benchmark` block a pull request carries. A gain counts only when it exceeds the control's by twice the spread. `--runs=<n>` sets the rounds, 11 by default, and `--conformance` adds co19 for both commits with every test whose result changed. Remove a commit's worktree with `git worktree remove` when it is no longer needed.
 
 A program names its arguments on a first line `// Arguments: …`. `lists` and `kept` exercise the heap: lists given back when the calls that build them end, and old objects that come to name young ones.
 
@@ -57,7 +57,7 @@ dart run bench/compare.dart --references "$base" "$work/program" "$work/c" \
 
 Arguments after the expected file go to all programs. Options after `--`
 describe how the Dart program was built. The runner checks exit status and
-exact stdout on warmup and all 11 timed launches. It rotates the programs
+exact stdout on warmup and all 16 timed launches. It alternates the order within pairs and rotates the programs
 with a second copy of C as a noise control. The table reports file and text
 bytes, median elapsed time including process launch, spread and peak RSS.
 Lengthen short workloads and measure the hot work separately. Report the

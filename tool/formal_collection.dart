@@ -6,6 +6,7 @@ final class _HeapTrace(
   final int unit,
   final bool linux, {
   final bool fixed = false,
+  final bool observers = false,
 }) {
   static const _map = (library: 'libc', name: 'mmap');
   static const arena = 1 << 28, frame = 1 << 17, text = 1 << 18;
@@ -20,7 +21,12 @@ final class _HeapTrace(
     2: HeapLayout(1, []),
     3: HeapLayout(0, [], stride: 8),
   };
-  late final classes = fixed ? {1: layouts[1]!, 2: layouts[2]!} : layouts;
+  late final classes = {
+    1: layouts[1]!,
+    2: layouts[2]!,
+    if (!fixed) 3: layouts[3]!,
+    if (observers) ..._observerLayouts,
+  };
   late final code = {
     for (final f in heapServices(
       (
@@ -34,13 +40,22 @@ final class _HeapTrace(
       remembers: true,
       initializes: true,
       layouts: classes.values,
+      entries: {
+        allocateBytes,
+        allocateReferences,
+        if (observers) ..._lifetimeEntries,
+      },
     ))
       f.declaration: f,
   };
   final _memory = <int, int>{};
   final slots = <int>{}, objects = <int, int>{};
   final reads = <int>[], visited = <int>[];
+  final readAt = <int>[];
+  late String framePlan;
   final grants = <int>[];
+  int Function(int, int)? foreign;
+  void Function(int)? observeLoad;
   var _sp = frame;
 
   this {
@@ -74,8 +89,14 @@ final class _HeapTrace(
   }
 
   int _read(int at, AccessWidth width) {
+    observeLoad?.call(at);
     final value = load(at, width.bytes);
-    if (slots.contains(at)) reads.add(objects[value]!);
+    if (at > frame && at < frame + 12288 && (at - frame) % 4096 >= 16) {
+      readAt.add(at - frame);
+    }
+    if (slots.contains(at)) {
+      reads.add(objects[value]!);
+    }
     if (width == heapFormat.tagWidth && objects.containsKey(at)) {
       visited.add(objects[at]!);
     }
@@ -113,6 +134,7 @@ final class _HeapTrace(
             width.bytes,
           ),
           CallDirect(:final target) => call(target, a),
+          CallAddress() => foreign!(a.first, a.last),
           _ => _calculate(op, a),
         };
       }
@@ -133,13 +155,12 @@ final class _HeapTrace(
   }
 
   int allocate(int tag, [int elements = 0]) {
-    final shape = layouts[tag]!;
-    final address = call(allocateObject, [
-      tag,
-      shape.bytes + elements * shape.stride,
-    ]);
-    if (shape.stride != 0) store(address + heapFormat.count, elements);
-    return address;
+    final shape = classes[tag]!;
+    return switch (shape.stride) {
+      1 => call(allocateBytes, [tag, elements]),
+      8 => call(allocateReferences, [tag, elements]),
+      _ => call(allocateObject, [tag, shape.bytes]),
+    };
   }
 }
 
@@ -173,7 +194,10 @@ LirFunction _holding(int live) {
 
 /// Use the offset just after the actual call instruction. Both relocations
 /// start four bytes before that address, including x64's displacement.
-(Safepoint, Safepoint) _emittedFrames(_HeapTrace machine, int n) {
+(Safepoint, Safepoint, _StackEvidence) _emittedFrames(
+  _HeapTrace machine,
+  int n,
+) {
   Fragment emit(LirFunction fn) {
     final isolated = {heapState: 128};
     String name(Declaration d) => d.name;
@@ -214,35 +238,66 @@ LirFunction _holding(int live) {
     return code.safepoints.singleWhere((s) => s.offset == use.offset + 4);
   }
 
-  return (at(collectGarbage), at(allocateObject));
+  return (
+    at(collectGarbage),
+    at(allocateObject),
+    _machineRoots(machine.unit, code, caller),
+  );
+}
+
+enum _Fault() {
+  omit,
+  spill,
+  save,
 }
 
 extension on _HeapTrace {
-  /// Materialize an allocator, its caller and a root at a wide displacement
-  /// in the outer frame. Exercise both a direct and a shared directory.
-  void stack(int live, List<int> addresses, {required bool omit}) {
+  /// Use FP-relative distances from the machine instructions even in
+  /// negative controls. The synthetic outer caller owns a 2 KiB local.
+  void stack(int live, List<int> addresses, {_Fault? fault}) {
     const frame = _HeapTrace.frame, text = _HeapTrace.text;
-    final (inner, caller) = _emittedFrames(this, live);
+    final (inner, caller, machine) = _emittedFrames(this, live);
     final wide = Safepoint(caller.offset + unit * 300, const [2048]);
     final locations = [
-      for (final r in caller.registers) frame + 4096 - inner.saved[r]!,
-      for (final slot in caller.slots) frame + 8192 - slot,
-      frame + 12288 - wide.slots.single,
+      for (final offset in machine.inputs) machine.locations[offset]!,
+      12288 - 2048,
     ];
-    final plans = [inner, caller, wide];
+    final origin = caller.registers.first;
+    final saves = {...inner.saved};
+    final regs = [...caller.registers], spills = [...caller.slots];
+    switch (fault) {
+      case _Fault.omit:
+        (spills.isEmpty ? regs : spills).removeAt(0);
+      case _Fault.spill:
+        spills[0] += 1024;
+      case _Fault.save:
+        saves[origin] = saves[origin]! + 1024;
+      case null:
+        break;
+    }
+    final plans = [
+      Safepoint(
+        inner.offset,
+        inner.slots,
+        registers: inner.registers,
+        saved: saves,
+      ),
+      Safepoint(caller.offset, spills, registers: regs, saved: caller.saved),
+      wide,
+    ];
+    List<int> bank(Map<int, int> values) => [
+      for (var i = 0; i < machine.callee.length; i++) values[i] ?? 0,
+    ];
+    framePlan =
+        '⟨$locations, ${machine.callee}, ${bank(saves)}, '
+        '${machine.caller}, ${bank(caller.saved)}⟩';
     final uses = FrameUses();
     for (final p in plans) {
       uses.include(p.slots, p.registers, p.saved);
     }
     final maps = FrameTable(unit, uses: fixed ? uses : null);
     for (final p in plans) {
-      final drop = omit && p == caller;
-      maps.add(
-        p.offset,
-        drop && p.slots.isNotEmpty ? p.slots.sublist(1) : p.slots,
-        drop && p.slots.isEmpty ? p.registers.sublist(1) : p.registers,
-        p.saved,
-      );
+      maps.add(p.offset, p.slots, p.registers, p.saved);
     }
     if (live > 3) {
       for (var i = 1; i <= 10; i++) {
@@ -261,9 +316,10 @@ extension on _HeapTrace {
       store(record + 8, text + p.offset);
     }
     store(frame + 12288 + 8, text + 0x4000);
+    slots.clear();
     for (final (i, slot) in locations.indexed) {
-      slots.add(slot);
-      store(slot, addresses[i]);
+      slots.add(frame + slot);
+      store(frame + slot, addresses[i]);
     }
   }
 }
@@ -301,7 +357,11 @@ int _collections(List<String> lines) {
   final start = lines.length;
   for (final (unit, linux) in [(4, false), (4, true), (1, true)]) {
     for (final n in [1, 4, 10, 17]) {
-      for (final omit in [false, true]) {
+      for (final fault in [
+        null,
+        _Fault.omit,
+        if (n == 17) ...[_Fault.spill, _Fault.save],
+      ]) {
         final m = _HeapTrace(unit, linux);
         final roots = List.generate(n + 1, (i) => i);
         final a = [
@@ -323,8 +383,11 @@ int _collections(List<String> lines) {
         m.store(a[0] + heapFormat.offsetOf(1), a.last);
         m.store(a[tail] + heapFormat.payload + 8, a[tail + 1]);
         m.store(a[tail + 1] + heapFormat.offsetOf(0), a.first);
-        m.stack(n, a, omit: omit);
-        _observe(lines, m, roots, edges, a, bytes, !omit);
+        m.stack(n, a, fault: fault);
+        _observe(lines, m, roots, edges, a, bytes, fault == null);
+        lines.add(
+          'example : collection.coversFrame ${m.framePlan} ${m.readAt} = ${fault == null} := by decide +kernel',
+        );
         if (m.visited.contains(tail + 2)) throw StateError('Traced scalar.');
       }
     }
@@ -358,7 +421,7 @@ void _oldStore(List<String> lines, _HeapTrace m, Declaration? operation) {
   m.code[_storeBody.declaration] = _storeBody;
   final a = [m.allocate(1), m.allocate(1)];
   m.objects.addAll({a.first: 0, a.last: 1});
-  m.stack(1, a, omit: false);
+  m.stack(1, a);
   m.call(collectGarbage, []);
   m.reads.clear();
   final n = m.visited.length;
@@ -400,13 +463,13 @@ int _checkRefills(List<String> lines) {
     // Keep the prefix through a first walk. Its survivor budget can
     // grow the initial arena. Measure the empty suffix before splitting it.
     m.objects[first] = 0;
-    m.stack(1, [first, first], omit: false);
+    m.stack(1, [first, first]);
     m.call(collectGarbage, []);
     final cap = state(youngLimit);
     array(gap * 128 + offset);
     final second = array(128);
     m.objects[second] = 1;
-    m.stack(1, [first, second], omit: false);
+    m.stack(1, [first, second]);
     final right = second - _HeapTrace.arena;
     final live = [(0, left), (right, right + 128)];
     void check(int lo, int hi, bool valid) {

@@ -28,6 +28,7 @@ final class FunctionEmitter(
 }) {
   late final _allocation = Allocation(
     function,
+    isolated: isolated,
     pageStarts: isolated.isEmpty
         ? pageStarts
         : {...pageStarts, ...isolated.keys},
@@ -345,6 +346,10 @@ final class FunctionEmitter(
         final d = _target(id);
         _words.add(sqrtDouble(d, _read(value, _doubleScratch)));
         _write(id, d);
+      case RotateRightI64(:final value, :final bits):
+        final d = _target(id);
+        _words.add(rotateRight(d, _read(value, _left), bits));
+        _write(id, d);
       case CountZerosI64(:final value, :final trailing):
         final d = _target(id), src = _read(value, _left);
         if (trailing) _words.add(reverseBits(d, src));
@@ -441,7 +446,7 @@ final class FunctionEmitter(
       case StackSpace():
         _relative(d, sp, _bufferBase + _allocation.buffers[id]!);
       case DataAddress(:final symbol) when isolated.containsKey(symbol):
-        _relative(d, 28, isolated[symbol]!);
+        if (isolated[symbol] != 0) _relative(d, 28, isolated[symbol]!);
       case DataAddress(:final symbol):
         final page = pageStarts.contains(symbol) ? const <int>[] : _lows[id];
         _addresses.add(AddressSite(_words.length * 4, symbol, page));

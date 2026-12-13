@@ -10,7 +10,6 @@ structure Shape where
   refs : List Nat
   stride : Nat
   weak : List Nat
-  resources : List Nat
 
 structure Trace where
   bytes : Nat
@@ -33,18 +32,18 @@ def Shape.bytes (s : Shape) : Nat :=
 
 def extensionAt (table : List Nat) (s : Shape) : List Nat :=
   let start := table[s.tag]?.getD 0 / 4 + 2 + s.refs.length
-  (table.drop start).take (2 + s.weak.length + s.resources.length)
+  (table.drop start).take (2 + s.weak.length)
 
 def extended (table : List Nat) (s : Shape) : Bool :=
   decide (extensionAt table s = s.stride :: s.weak.length ::
-    (s.weak ++ s.resources).map (fun i => 8 + i * 8)) &&
-  (s.weak ++ s.resources).all (· < s.fields)
+    s.weak.map (fun i => 8 + i * 8)) &&
+  s.weak.all (· < s.fields)
 
 theorem extended_sound (table : List Nat) (s : Shape)
     (ok : extended table s = true) :
     extensionAt table s = s.stride :: s.weak.length ::
-      (s.weak ++ s.resources).map (fun i => 8 + i * 8) ∧
-    ∀ i ∈ s.weak ++ s.resources, 8 + i * 8 + 8 ≤ s.bytes := by
+      s.weak.map (fun i => 8 + i * 8) ∧
+    ∀ i ∈ s.weak, 8 + i * 8 + 8 ≤ s.bytes := by
   simp only [extended, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at ok
   refine ⟨ok.1, ?_⟩
   intro i hi

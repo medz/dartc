@@ -18,8 +18,19 @@ Map<Declaration, int> _heapFrameBounds({required bool mixed}) {
     layouts: [
       if (mixed) ...[
         HeapLayout(0, [], stride: 8),
-        HeapLayout(2, [], deferred: [0, 1]),
-        HeapLayout(6, [], deferred: [0, 1, 2], resources: [3, 4, 5]),
+        HeapLayout(2, [], weak: WeakFields.property(0, 1)),
+        HeapLayout(
+          6,
+          [],
+          weak: WeakFields.attachment(
+            target: 0,
+            detach: 1,
+            owner: 2,
+            callback: 3,
+            token: 4,
+            charge: 5,
+          ),
+        ),
       ],
     ],
   );
@@ -84,6 +95,7 @@ CommandImage _linkCommand(
   required int? lineBytes,
   required Map<String, String> literals,
   int bindingBytes = 0,
+  SsaCodeContract? contract,
   Map<int, HeapLayout>? layouts,
   bool collectsAlways = false,
 }) {
@@ -120,17 +132,19 @@ CommandImage _linkCommand(
     ?wrapper,
   ]);
   final refs = {for (final r in text.relocations) r.symbol};
+  final constants = {
+    for (final e in literals.entries)
+      if (refs.contains(e.value)) e.value: textConstant(e.key),
+    if (layouts != null)
+      ..._heapConstants(text, target, layouts, frames!, anchor),
+  };
+  contract?._recordHeap(constants, heap ? fixedHeapBytes : 0);
   final bytes = linkNativeExecutable(
     NativeObject(
       text,
       alignment: 8,
       externals: imports,
-      constants: {
-        for (final e in literals.entries)
-          if (refs.contains(e.value)) e.value: textConstant(e.key),
-        if (layouts != null)
-          ..._heapConstants(text, target, layouts, frames!, anchor),
-      },
+      constants: constants,
       zeroFill: {
         if (heap) heapState: fixedHeapBytes,
         if (hookWritable) consoleHookSlot: 8,

@@ -129,13 +129,7 @@ final class FunctionLowering(
       case HirNew(:final target):
         return block.add(layout.allocation(block, target));
       case HirNewArray(:final target, :final length):
-        final made = block.add(
-          layout.allocation(block, target, _value(length)),
-        );
-        block.add(
-          Store(.i64, made, _value(length), offset: ManagedHeap.format.count),
-        );
-        return made;
+        return block.add(layout.allocation(block, target, _value(length)));
       case HirLength() || HirLoadElement() || HirStoreElement():
         return _element(block, instruction);
       case HirNativeFunction(:final name):
@@ -373,16 +367,6 @@ final class FunctionLowering(
     switch (call) {
       case HirNew() || HirNewArray():
         result = _continue(allocate(_block, _call(call)));
-        if (call is HirNewArray) {
-          _block.add(
-            Store(
-              .i64,
-              result,
-              _value(call.length),
-              offset: ManagedHeap.format.count,
-            ),
-          );
-        }
       case HirBox(:final target, :final value):
         result = _continue(
           _boxes.box(

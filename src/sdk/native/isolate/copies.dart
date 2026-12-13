@@ -10,15 +10,16 @@ import 'dart:_heap/layout.dart' show InboxMessage;
 import 'dart:_heap/machine.dart'
     show
         addressOf,
+        attachment,
         clonePayload,
         containsObject,
-        hasInlineBytes,
+        edgeCount,
+        edgeOffset,
         instanceBytes,
         load64,
         rememberOwner,
+        selfContainedMessage,
         store64,
-        strongCount,
-        strongOffset,
         weakOffset;
 import 'dart:_heap/objects.dart'
     show canReceiveNativeMessages, isUnsendable, objectAt, rehashExpando;
@@ -48,7 +49,7 @@ String? _refusal(Object object) {
   if (object is Finalizable) {
     return '(object implements Finalizable - Class: ${objectClassName(object)})';
   }
-  if (isUnsendable(object) || weakOffset(addressOf(object), 2) != 0) {
+  if (isUnsendable(object) || attachment(addressOf(object))) {
     return 'object is unsendable - Class: ${objectClassName(object)} (see '
         'restrictions listed at `SendPort.send()` documentation for more '
         'information)';
@@ -63,10 +64,10 @@ void _check(Object object) {
   }
 }
 
-void _forStrong(int address, void Function(int offset) use) {
-  final count = strongCount(address);
+void _forEdges(int address, bool weak, void Function(int offset) use) {
+  final count = edgeCount(address, weak);
   for (var i = 0; i < count; i++) {
-    use(strongOffset(address, i));
+    use(edgeOffset(address, i));
   }
 }
 
@@ -74,7 +75,7 @@ void _forStrong(int address, void Function(int offset) use) {
 Object? _insideCopy(Object data) {
   if (data is! TypedData) return null;
   final address = addressOf(data);
-  if (strongCount(address) != 0 || hasInlineBytes(address)) return null;
+  if (!selfContainedMessage(address)) return null;
   return switch (data) {
     Int8List() => Int8List.fromList(data),
     Uint8List() => Uint8List.fromList(data),
@@ -165,7 +166,7 @@ final class _Encoder {
       final address = pending.removeLast();
       if (address == 0 || address & 1 != 0 || !_checked.add(address)) continue;
       _check(objectAt(address));
-      _forStrong(address, (offset) {
+      _forEdges(address, false, (offset) {
         final target = load64(address + offset);
         if (!containsObject(target)) pending.add(target);
       });
@@ -229,7 +230,7 @@ final class _Encoder {
       store64(_buffer + start + offset, load64(address + offset));
     }
     // Each reference may allocate, so the address is read again for each.
-    _forStrong(addressOf(object), (offset) {
+    _forEdges(addressOf(object), false, (offset) {
       final value = load64(addressOf(object) + offset);
       store64(_buffer + start + offset, _reference(value));
     });
@@ -343,10 +344,5 @@ void _connect(Object object, int from, Object? Function(int) resolve) {
     rememberOwner(address);
   }
 
-  _forStrong(addressOf(object), set);
-  for (var i = 0; i < 2; i++) {
-    final offset = weakOffset(addressOf(object), i);
-    if (offset == 0) break;
-    set(offset);
-  }
+  _forEdges(addressOf(object), true, set);
 }

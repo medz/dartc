@@ -12,6 +12,25 @@ extension type const Location._(int _code) {
   int get slot => -1 - _code;
 }
 
+/// Number the live word registers in the ABI's preserved bank. Slot
+/// indices remain relative to the spill area until the frame is placed.
+({List<int> slots, List<int> registers}) rootLocations(
+  List<Location> live,
+  List<int> preserved,
+) {
+  final slots = <int>[], bank = <int>[];
+  for (final where in live) {
+    if (where.isRegister) {
+      final index = preserved.indexOf(where.register);
+      assert(index >= 0);
+      bank.add(index);
+    } else {
+      slots.add(where.slot);
+    }
+  }
+  return (slots: slots..sort(), registers: bank..sort());
+}
+
 /// A frame record and at most one word per LIR value, for its spill or a
 /// distinct saved register, plus storage borrowed by callees. Count
 /// even tail transfers and frameless leaves as full calls for this bound.
@@ -113,8 +132,10 @@ final class RegisterFile({
 /// there, so neither has a place.
 base class RegisterAllocation(
   final LirFunction function,
-  final RegisterFile registers,
-) {
+  final RegisterFile registers, {
+  Map<String, int> isolated = const {},
+  int? isolate,
+}) {
   late final blockParameters = {
     for (final block in function.blocks) block.id: block.parameters,
   };
@@ -203,6 +224,9 @@ base class RegisterAllocation(
     _count();
     for (final block in function.blocks) {
       for (final (id, op) in block.definitions) {
+        if (op is DataAddress && isolated[op.symbol] == 0) {
+          locations[id] = .inRegister(isolate!);
+        }
         if (op is StackSpace && uses(id) != 0) {
           buffers[id] = bufferBytes;
           bufferBytes += (op.bytes + 7) & -8;
@@ -281,18 +305,9 @@ base class RegisterAllocation(
 
   void _mapSafepoints(Map<ValueId, List<ValueId>> roots) {
     for (final MapEntry(key: id, value: values) in roots.entries) {
-      final slots = <int>[], bank = <int>[];
-      for (final value in values) {
-        final where = locations[value]!;
-        if (where.isRegister) {
-          final index = registers.preserved.indexOf(where.register);
-          assert(index >= 0);
-          bank.add(index);
-        } else {
-          slots.add(where.slot);
-        }
-      }
-      safepoints[id] = (slots: slots..sort(), registers: bank..sort());
+      safepoints[id] = rootLocations([
+        for (final value in values) locations[value]!,
+      ], registers.preserved);
     }
   }
 
@@ -519,6 +534,7 @@ base class RegisterAllocation(
       });
     final active = <ValueId>[];
     for (final value in order) {
+      if (locations.containsKey(value)) continue;
       final (start, end) = _intervals[value]!;
       active.removeWhere((other) => _intervals[other]!.$2 < start);
       // An interval confined to a block can reuse the register of a value

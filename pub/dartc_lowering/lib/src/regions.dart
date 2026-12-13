@@ -1,10 +1,8 @@
 part of '../dartc_lowering.dart';
 
 /// Objects that are garbage as soon as a stretch of calls ends are given
-/// back then, by moving the cursor and limit back to where they were. No
-/// object moves. When a collection runs during the stretch, what was
-/// allocated after it was allocated in the stretch and is unmarked, so they
-/// go back to the hole that collection left instead.
+/// back by rewinding within the current grant. A refill may have put
+/// the unused part of an earlier grant back on a free list.
 extension MirRegions on MirFunction {
   /// For each block, the stretches of its definitions, by first and last
   /// index, after which nothing allocated since the first is reachable.
@@ -21,8 +19,7 @@ extension MirRegions on MirFunction {
   }
 
   /// Whether every allocation lies in a stretch or is a call to a function
-  /// in [givingBack], so that a call to this function leaves the cursor and
-  /// limit where it found them, or where a collection during it left them.
+  /// in [givingBack], so that the caller need not rewind the cursor.
   bool givesBack(HeapCalls calls, Set<Declaration> givingBack) {
     if (signature.returnsReference || signature.carriesRecords) return false;
     final regions = this.regions(calls);
@@ -115,36 +112,25 @@ Map<int, int> _blockRegions(
   return regions;
 }
 
-/// The cursor and limit where a region starts, and the count of collections
-/// then.
-typedef _Mark = ({ValueId cursor, ValueId limit, ValueId epoch});
+typedef _Mark = ({ValueId cursor, ValueId grant});
 
 extension on _Lowering {
   _Mark _mark() {
     final heap = _add(DataAddress(heapState));
     return (
       cursor: _add(LoadWord(heap, .word, youngCursor)),
-      limit: _add(LoadWord(heap, .word, youngLimit)),
-      epoch: _add(LoadWord(heap, .word, youngEpoch)),
+      grant: _add(LoadWord(heap, .word, youngGrant)),
     );
   }
 
-  /// Moves the cursor and limit back to [mark], or to where the last
-  /// collection left them if one has run since: everything allocated after
-  /// that was allocated in the region and is dead and unmarked.
+  /// Every allocation in a newer grant belongs to the region.
   void _release(_Mark mark) {
     final heap = _add(DataAddress(heapState));
-    final epoch = _add(LoadWord(heap, .word, youngEpoch));
-    final fresh = [
-      for (final word in [0, 8]) _add(LoadWord(heap, .word, youngFresh + word)),
-    ];
-    final kept = [
-      for (final (i, value) in [mark.cursor, mark.limit].indexed)
-        _add(SelectI64(_add(EqualI64(mark.epoch, epoch)), value, fresh[i])),
-    ];
-    for (final (i, value) in kept.indexed) {
-      _add(StoreWord(heap, value, .word, youngCursor + 8 * i));
-    }
+    final grant = _add(LoadWord(heap, .word, youngGrant));
+    final fresh = _add(LoadWord(heap, .word, youngFresh));
+    final same = _add(EqualI64(mark.grant, grant));
+    final cursor = _add(SelectI64(same, mark.cursor, fresh));
+    _add(StoreWord(heap, cursor, .word, youngCursor));
   }
 }
 

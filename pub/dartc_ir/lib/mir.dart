@@ -105,6 +105,15 @@ final class ReadField(
   final bool reference = false,
 }) extends MirOp;
 
+/// A scalar field with one offset below a tag boundary and one above.
+/// The receiver need only have the field selected by its actual class.
+final class ReadTaggedField(
+  final ValueId receiver,
+  final int boundary,
+  final int below,
+  final int otherwise,
+) extends MirOp;
+
 /// A store of a reference must tell the collector when an old object comes
 /// to name a young one.
 final class WriteField(
@@ -200,6 +209,7 @@ bool isNonthrowingScalarOp(MirOp op) => switch (op) {
   WriteCell() ||
   ClassTag() ||
   ReadField() ||
+  ReadTaggedField() ||
   WriteField() ||
   ConstructRecord() ||
   ProjectRecord() ||
@@ -219,7 +229,9 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
   NewCells() ||
   ReadBinding() => const [],
   NewChain(:final length) => [length],
-  ClassTag(:final receiver) || ReadField(:final receiver) => [receiver],
+  ClassTag(:final receiver) ||
+  ReadField(:final receiver) ||
+  ReadTaggedField(:final receiver) => [receiver],
   WriteField(:final receiver, :final value) => [receiver, value],
   ReadCell(:final area) => [area],
   WriteCell(:final area, :final value) => [area, value],
@@ -258,6 +270,13 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
     value(id),
   ),
   ClassTag(:final receiver) => ClassTag(value(receiver)),
+  ReadTaggedField(
+    :final receiver,
+    :final boundary,
+    :final below,
+    :final otherwise,
+  ) =>
+    ReadTaggedField(value(receiver), boundary, below, otherwise),
   ReadField(:final receiver, :final field, :final reference) => ReadField(
     value(receiver),
     field,

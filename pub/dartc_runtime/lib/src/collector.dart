@@ -22,7 +22,7 @@ final class _Collector(
 ) {
   final f = WordBuilder(collectGarbage);
   late final ValueId heap, start, end, marks, bottom;
-  late final ValueId lines, layouts;
+  late final ValueId lines, layouts, granules;
 
   bool get reuse => features.inline && !everyAllocation;
 
@@ -34,7 +34,7 @@ final class _Collector(
     start = entry.add(LoadWord(heap, .word, _start));
     entry.end = Branch(start, young.edge(), first.edge());
 
-    final block = _mapPages(first, pages, first.number(_mapped));
+    final block = _mapPages(first, pages, first.number(features.mapped));
     first.end = Branch(
       first.add(EqualI64(block, first.number(-1))),
       failed.edge(),
@@ -44,6 +44,7 @@ final class _Collector(
     _open(mapped, block);
 
     end = young.add(LoadWord(heap, .word, _end));
+    granules = young.markIndex(start, end, aligned: true);
     marks = young.offset(start, _marks);
     bottom = young.offset(marks, _work - _marks);
     final old = young.add(LoadWord(heap, .word, _old));
@@ -70,9 +71,6 @@ final class _Collector(
     final lineCount = full.add(
       UnsignedDivideI64(capacity, full.number(_lineBytes)),
     );
-    final granules = full.add(
-      UnsignedDivideI64(capacity, full.number(_granule)),
-    );
     _clear(
       full,
       full.add(SubI64(marks, lineCount)),
@@ -84,20 +82,14 @@ final class _Collector(
     full.add(StoreWord(heap, bottom, .word, _workTop));
 
     if (features.weak) {
-      walk.add(
-        StoreWord(heap, walk.offset(start, _pendingArea), .word, _weakTop),
-      );
+      walk.add(StoreWord(heap, walk.offset(start, _workEnd), .word, _waiting));
     }
     late final setup = f.block();
-    _walk(walk, () => _globals(_rootVectors(setup)));
+    _walk(walk, () => _globals(_registrations(setup)));
     final drained = f.block();
     lines = setup.offset(marks, -1);
     layouts = setup.add(DataAddress(heapLayouts));
     setup.end = Jump(_drain(drained).edge());
-    if (features.native) {
-      drained.add(CallDirect(_releaseNative, [drained.number(0)]));
-    }
-
     _resize(drained, old, youngOnly);
     return f.finish();
   }
@@ -105,7 +97,7 @@ final class _Collector(
   void _open(WordBlock mapped, ValueId block) {
     mapped.add(StoreWord(heap, block, .word, _start));
     final last = mapped.offset(block, _chunk);
-    mapped.add(StoreWord(heap, block, .word, _cursor));
+    mapped.grant(heap, block);
     // Collecting before every allocation keeps the limit at the cursor.
     mapped.add(StoreWord(heap, everyAllocation ? block : last, .word, _limit));
     mapped.add(StoreWord(heap, last, .word, _end));
@@ -114,15 +106,14 @@ final class _Collector(
       mapped.add(StoreWord(heap, mapped.number(_chunk), .word, _spent));
     }
     mapped.add(StoreWord(heap, mapped.offset(block, _work), .word, _workTop));
+    for (final (slot, base) in features.vectors) {
+      mapped.add(StoreWord(heap, mapped.offset(block, base), .word, slot));
+    }
     final chunk = mapped.number(_chunk);
     mapped.add(StoreWord(heap, chunk, .word, _budget));
     // A region can start before the arena exists. Its first allocation
     // changes the epoch just as a collection does.
     mapped.add(StoreWord(heap, mapped.number(1), .word, _epoch));
-    mapped.add(StoreWord(heap, block, .word, _fresh));
-    mapped.add(
-      StoreWord(heap, everyAllocation ? block : last, .word, _fresh + 8),
-    );
     mapped.end = Return(mapped.number(0));
   }
 
@@ -174,30 +165,22 @@ final class _Collector(
     if (reuse) {
       _clear(
         sized,
-        sized.offset(heap, _free),
+        sized.offset(heap, _top),
         sized.offset(heap, heapStateBytes),
         finish,
       );
     }
     final stop = finish.add(AddI64(start, bytes));
     finish.add(StoreWord(heap, stop, .word, _end));
-    final cursor = finish.add(CallDirect(_nextHole, [start]));
     if (reuse) {
-      finish.add(StoreWord(heap, finish.number(0), .word, _top));
-      final limit = finish.add(LoadWord(heap, .word, _limit));
-      finish.add(
-        StoreWord(heap, finish.distance(cursor, limit), .word, _spent),
-      );
-      finish.add(StoreWord(heap, limit, .word, _scan));
+      finish.add(StoreWord(heap, start, .word, _scan));
+      finish.add(CallDirect(_reuse, [finish.number(0)]));
     }
-    if (everyAllocation) {
-      finish.add(StoreWord(heap, cursor, .word, _limit));
-    }
-    for (final word in [0, 8]) {
-      final left = word == 0 || everyAllocation
-          ? cursor
-          : finish.add(LoadWord(heap, .word, _limit));
-      finish.add(StoreWord(heap, left, .word, _fresh + word));
+    if (!reuse) {
+      final cursor = finish.add(CallDirect(_nextHole, [start]));
+      if (everyAllocation) {
+        finish.add(StoreWord(heap, cursor, .word, _limit));
+      }
     }
     final epoch = finish.add(LoadWord(heap, .word, _epoch));
     finish.add(StoreWord(heap, finish.offset(epoch, 1), .word, _epoch));
@@ -237,7 +220,7 @@ final class _Collector(
     final remembered = f.block();
     final fields = f.block(), field = f.block(1), each = f.block();
     final top = drain.add(LoadWord(heap, .word, _workTop));
-    final finish = features.weak ? _settle(drain, done) : done;
+    final finish = features.weak ? _resolve(drain, done) : done;
     drain.end = Branch(
       drain.add(SubI64(top, bottom)),
       pop.edge(),
@@ -262,28 +245,31 @@ final class _Collector(
     );
     remembered.add(StoreWord(mark, remembered.number(1), .byte));
 
-    final weak = features.weak ? _defer(object, extra!, fields) : fields;
+    final weak = features.weak ? _observe(object, extra!, fields) : fields;
     final begin = stride == null ? weak : _elements(object, stride, weak);
     remembered.end = Jump(begin.edge());
     _cover(plain, object, layout, stride, begin);
-    fields.end = Jump(field.edge([fields.number(0)]));
-    final n = field.parameters.single;
+    final suffix = features.suffix && features.width != null;
+    final limit = suffix ? count : extra ?? fields.details(layout, count);
+    final first = suffix ? fields.number(0) : fields.offset(layout, 8);
+    fields.end = Jump(field.edge([first]));
+    final p = field.parameters.single;
     field.end = Branch(
-      field.add(SignedLessI64(n, count)),
+      field.add(SignedLessI64(p, limit)),
       each.edge(),
       drain.edge(),
     );
-    final address = features.suffix && features.width != null
+    final address = suffix
         ? each.add(
-            SubI64(each.offset(object, features.width! - 8), each.scaled(n, 8)),
+            SubI64(each.offset(object, features.width! - 8), each.scaled(p, 8)),
           )
-        : each.add(AddI64(object, _word32(each, each.offset(layout, 8), n)));
-    final following = each.offset(n, 1);
+        : each.add(AddI64(object, each.add(LoadWord(p, .word32))));
+    final following = each.offset(p, suffix ? 1 : 4);
     _visit(
       each,
       address,
       field.edge([following]),
-      last: each.add(EqualI64(following, count)),
+      last: (following, limit),
       scan: scan,
     );
     return drain;
@@ -370,33 +356,22 @@ final class _Collector(
     WordBlock at,
     ValueId address,
     Edge next, {
-    ValueId? last,
+    (ValueId, ValueId)? last,
     WordBlock? scan,
   }) {
-    final inside = f.block(), check = f.block(), push = f.block();
+    final check = f.block(), push = f.block();
     final reference = at.add(LoadWord(address, .word));
-    at.end = Branch(
-      at.add(SignedLessI64(reference, start)),
-      next,
-      inside.edge(),
-    );
-    inside.end = Branch(
-      inside.add(SignedLessI64(reference, end)),
-      check.edge(),
-      next,
-    );
-    final aligned = roots.untyped ? f.block() : check;
-    if (aligned != check) {
-      check.end = Branch(check.remainder(reference), next, aligned.edge());
-    }
-    final mark = _markOf(aligned, reference);
-    aligned.end = Branch(aligned.add(LoadWord(mark, .byte)), next, push.edge());
+    final index = at.markIndex(start, reference, aligned: !roots.untyped);
+    at.end = Branch(at.add(SignedLessI64(index, granules)), check.edge(), next);
+    final mark = check.add(AddI64(marks, index));
+    check.end = Branch(check.add(LoadWord(mark, .byte)), next, push.edge());
     push.add(StoreWord(mark, push.number(1), .byte));
     // The last edge needs no pending work. Continue directly at the
     // child without pushing it and immediately popping it again.
     final enqueue = last == null ? push : f.block();
     if (last != null) {
-      push.end = Branch(last, scan!.edge([reference]), enqueue.edge());
+      final done = push.add(EqualI64(last.$1, last.$2));
+      push.end = Branch(done, scan!.edge([reference]), enqueue.edge());
     }
     _push(enqueue.add, heap, reference);
     enqueue.end = Jump(next);

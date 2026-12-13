@@ -11,6 +11,8 @@ proof does not cover fails.
 | [Object layouts](lean/dartc/runtime/layout.lean) | The trace table visits exactly the declared reference fields within the allocation | Field offsets, allocation sizes and the encoded words from `HeapLayout` |
 | [Heap instructions](lean/dartc/isa/heap.lean) | Both selectors count leading and trailing zeros and immediate stores preserve width and value | Complete AArch64 and System V x64 leaves with deliberate encoding errors |
 | [Collection](lean/dartc/runtime/collection.lean) | Every reachable object survives an accepted trace | Emitted call maps and reads, marks and contents from the heap services |
+| [Free runs](lean/dartc/runtime/spans.lean) | Search finds a fit if one exists. Splitting and draining conserve the original bytes and exclude live storage | Real array allocations, observed bucket loads, next grants and lowered region exits |
+| [Conditional edges and finalizers](lean/dartc/runtime/lifetime.lean) | Marking closes the reachable graph without self-supporting keys. Offers are optional and unique. Active native obligations are consumed exactly once | Collector LIR, cleared fields, callback addresses, arguments and charges through two shutdowns |
 | [Walking links](lean/dartc/optimize/chains.lean) | The loop receives the actual link and the other arguments on either edge | Original field reads and the guard and transfers of the lowered loop |
 | [Batched chains](lean/dartc/optimize/chains.lean) | Filling successive grants produces the recursive chain | Construction MIR and the grants, result and words from lowered LIR |
 | [Scalar call trees](lean/dartc/optimize/scalars.lean) | Accepted control and call edges descend and ordinary callees fit in the declared stack bound | MIR and frame bounds returned by `scalarWork` |
@@ -21,6 +23,7 @@ proof does not cover fails.
 | [Native batches](lean/dartc/runtime/ranges.lean) | A claim makes progress, accepted slices cover each index once, wrapping sums commute, split copies cannot overwrite a source byte and team size respects demand and limits | Observations of the scheduler, worker entries and transfer LIR |
 | [Thread lifetime](Threads.tla) | In the explored interleavings each claim has one owner, the caller waits for all publications and shutdown either joins every worker or aborts on a failed join | Claim, join and abort traces of the interpreted native services |
 | [Native instruction encoding](lean/dartc/isa/encoding.lean) | A64 logical operations apply the requested mask, local branches reach their labels and x86-64 LEA computes the requested address | Instruction bytes, symbols, relocations and the offset map from the ISA assemblers |
+| [Reading by class tag](lean/dartc/optimize/reader.lean) | A tag comparison selects the same two operands and operation at the same addresses | Dispatch MIR, the projection from the leaf inliner and its lowered loads |
 | [Inlined field readers](lean/dartc/optimize/leaf.lean) | Expanding a straight-line scalar leaf preserves the caller's result for every input and fixed heap | The MIR before and after `LeafInliner.inline` and mutations of the expanded body |
 | [x86-64 word selection](lean/dartc/x86_64/selection.lean) | A conditional move selects the requested word after a wrapping sum, and an immediate right shift implements unsigned division by a power of two | Complete leaves from `compileFunction` and mutations of their instruction bytes |
 | [ARM64 relocations](lean/dartc/object/relocations.lean) | Moving a scaled immediate into a relocation preserves the address and all other instruction bits | The text and relocations from `TextSection.assemble` and the words from `linkedText` |
@@ -143,6 +146,18 @@ This covers unary leaves with scalar reads, addition and multiplication
 and a straight-line continuation. It assumes valid field accesses and
 excludes writes, frame storage and tail calls.
 
+## Reading fields across a tag test
+
+The same [binding](../tool/formal_leaf.dart) gives the [reader
+checker](lean/dartc/optimize/reader.lean) a two-way dispatch on a single
+receiver. `reader.accepts_sound` compares the two fields and the operation
+for every possible tag. `reader.lowers_sound` decodes the corresponding
+word operations and proves both load addresses for every base and tag.
+The unselected offset can be outside the object. These claims assume
+verified SSA, a zero-extended tag and valid fields for the selected class.
+They cover scalar addition, subtraction and multiplication. Swapping
+the choices or corrupting the displacement fails the check.
+
 ## x86-64 word selection
 
 [The binding](../tool/formal_x64.dart) compiles LIR functions with the
@@ -234,22 +249,46 @@ used for calls. Changing a size without changing the descriptor fails.
 
 [The collection checker](lean/dartc/runtime/collection.lean) proves by
 induction on reachability that an accepted observation includes every root
-and preserves every word of every reachable object. The input graph and
-incoming values are fixed before executing the services. The harness takes
-the safepoints from emitted calls on the three targets. It excludes a
-direct return from a leaf and keeps the allocating call at its final PC.
-It encodes the frames with `FrameTable` and executes the allocator, reader,
-barrier and collector LIR over sparse memory. It checks reads and marks
-and compares objects before collection and after reuse. Cases include a
-cycle, an inline tail, a scalar lookalike and an old owner. A store
-through the runtime and one through a lowered leaf each register the
-owner only once across two writes. Removing a live root or omitting
-the remembered store must fail. Refilling after a collection also checks
-every granted byte against the live intervals and the arena limit. The
-second object starts at different offsets within the next line. Extending
-the first free run one byte into a live header must fail. This checks those
-executions under the interpreter's instruction and page semantics. Source
-liveness for arbitrary programs remains a separate obligation.
+and preserves every word of every reachable object. The graph and incoming
+values are fixed before executing the services. [The machine-code
+reader](../tool/formal_stack.dart) computes live reference inputs by walking
+the LIR uses backward. It decodes the emitted prologue, spills and register
+moves of the caller and the saves of the collecting callee. The call
+opcodes, relocations, argument setup and ABI-preserved registers determine
+which memory addresses the stack walk must read. The caller carries a
+scalar through the same call. The decoder handles the instructions on
+these fixture paths and fails on an unknown encoding.
+
+The harness takes the final call PCs from the assembled section on each
+target. It drops a leaf return, encodes the two frames with `FrameTable`
+and executes the allocator, reader, barrier and collector LIR over sparse
+memory. Lean checks the read locations and the two save banks against the
+independent decode. Omitting a root, moving a spill by 1,024 bytes or
+changing a save location must fail without changing the instructions.
+Object checks include a cycle, an inline tail, a scalar lookalike and an
+old owner. Both the direct barrier and a lowered store remember the old
+owner just once across two writes. Omitting the barrier loses the child.
+
+[Free-run tests](../tool/formal_spans.dart) know the holes from the
+allocations and which objects remain rooted. They observe the first bin
+address and skipped sizes. Monotonicity excludes an earlier size class
+from a successful search. A skipped group contains only shorter runs.
+Each step consumes a group or advances a bounded size index. The tests
+drain the resulting grants, including reinserted tails, without collecting.
+The checker proves disjointness from live storage and coverage of every
+original free byte for those runs. Lowered region exits exercise both an
+unchanged grant and a refill without collection. Stress lowering cannot
+rewind over the allocations.
+
+[Lifetime tests](../tool/formal_lifetime.dart) perturb the order of fields
+and reach a conditional key through another key. A justification order
+proves that nothing in the observed closure depends on itself alone.
+Closure under enabled edges proves completeness. The checks distinguish
+registrations with a shared token, compare actual foreign calls as a
+multiset, and check charge balance and the guard during the callback.
+They assume the interpreter's word, page and call semantics. The native
+tests cover the C ABI and observable callback behavior. Neither check
+requires optional Dart delivery or chooses a time for a collection.
 
 ## Heap instructions
 
@@ -257,10 +296,26 @@ The [instruction checker](lean/dartc/isa/heap.lean) reads the complete leaf
 from each selector. It checks the ABI input register, the AArch64 CLZ
 with or without RBIT, and x64 BSF or BSR with their conditional move
 and the BSR inversion for all 64 possible bit indices and the zero
-case. Both x64 scans set ZF on zero and leave the result unspecified. It also decodes direct x64 stores through the returned address
+case. Both x64 scans set ZF on zero and leave the result unspecified.
+The checker also decodes direct x64 stores through the returned address
 and checks displacement, width and all written bits including sign extension.
 The binding changes a register, the zero result, flags, mask, width,
 displacement and constant in negative controls.
+
+For a heap at offset zero, the ABI keeps the isolate base in x28 on both
+AArch64 hosts and R15 on x64. The binding checks that loads from these
+registers use the cursor, limit, epoch and saved cursor offsets. It also
+decodes AArch64 LDP followed by subtraction in both load orders, including
+a pair whose second load replaces the base. The proof assumes the isolate
+register is reserved on entry and that both words are readable.
+
+The arena membership check rotates a byte distance by three and shifts
+it right by one. A nonzero alignment bit then lands above the largest
+possible mark index. `membership_sound` decodes the query emitted on each
+target and proves its bounds, alignment test and mark index for any
+64-bit input. It assumes a word-aligned arena whose extent is a multiple
+of 16 and at most 8 GiB. This determines which words can be references.
+The root maps and class plans determine which words to examine.
 
 ## Construction in batches
 

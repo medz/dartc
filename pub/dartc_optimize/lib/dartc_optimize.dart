@@ -6,6 +6,7 @@ part 'src/cells.dart';
 part 'src/constructions.dart';
 part 'src/boolean_returns.dart';
 part 'src/leaf_calls.dart';
+part 'src/readers.dart';
 part 'src/parallel.dart';
 part 'src/reductions.dart';
 part 'src/scalars.dart';

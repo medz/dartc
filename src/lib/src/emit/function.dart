@@ -178,7 +178,7 @@ final class FunctionEmitter(
       _frameBytes,
       checksStack: _checksStack,
       // Nothing is saved yet when the frame is checked.
-      onCheck: () => _program.safepoint(_machine.offset, const []),
+      onCheck: () => _program.beforeFrame(_machine.offset),
     );
     _accessSaved(store: true);
   }
@@ -368,12 +368,13 @@ final class FunctionEmitter(
       case CallIndirect():
         _machine.callRegister(_registers.callee);
     }
-    _program.safepoint(
-      _machine.offset,
-      _references(call),
-      registers: _registerReferences(call),
-      saved: _saves,
-    );
+    _frame.safepoint(_machine.offset, [
+      for (final place in _managedAfter(call))
+        if (place case OnStack(:final index))
+          .inSlot(index)
+        else if (place case InRegister(:final number))
+          .inRegister(number),
+    ]);
     if (call.place case final place?) places.add((_machine.offset, place));
   }
 
@@ -383,26 +384,10 @@ final class FunctionEmitter(
       if (value.type == .ref && !_nonHeap.contains(value)) _place(value),
   ];
 
-  /// Where references alive across [call] are on the stack, from the frame
-  /// address.
-  List<int> _references(LirCall call) => [
-    for (final place in _managedAfter(call))
-      if (place case OnStack(:final index))
-        _frameBytes - (_outgoing + index) * 8,
-  ]..sort();
-
-  late final _preserved = _registers.values[RegisterBank.word]!.preserved;
-  List<int> _registerReferences(LirCall call) => [
-    for (final place in _managedAfter(call))
-      if (place case InRegister(:final number)) _preserved.indexOf(number),
-  ]..sort();
-
-  late final _saves = {
+  late final _frame = _program.frame(_frameBytes, _outgoing, {
     for (final (i, register) in _saved.indexed)
-      if (register.bank == RegisterBank.word &&
-          _preserved.contains(register.number))
-        _preserved.indexOf(register.number): _frameBytes - _savedOffset(i),
-  };
+      if (register.bank == RegisterBank.word) register.number: _savedOffset(i),
+  });
 
   /// Whether [block] ends in a call that never returns, and another block of
   /// this function follows: the address it would return to is then in this
@@ -433,7 +418,7 @@ final class FunctionEmitter(
           _between(_place(trace), second, .ref),
         ]);
         _machine.call(throwSymbol, LirSignature([.ref, .ref]));
-        _program.safepoint(_machine.offset, const [], saved: _saves);
+        _frame.safepoint(_machine.offset);
         if (_next == null) _machine.breakpoint();
       case final Invoke invoke:
         _invoke(invoke);

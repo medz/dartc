@@ -2,13 +2,13 @@
 /// Run `dart run tool/heap_bench.dart <base> <old-dartc> <dartc>`.
 library;
 
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:dartc/compiler_api.dart' show Parallelism;
 import 'package:dartc_compiler/driver.dart';
 
+import '../bench/answers.dart';
 import '../bench/compare.dart';
 import '../bench/parallel.dart' show buildProbe, observeBatch;
 import '../bench/run.dart' show BenchmarkProgram, benchmarkPrograms;
@@ -21,6 +21,7 @@ Future<void> main(List<String> args) async {
   requireCommittedSources(Directory.current.path);
   final scratch = Directory('.dart_tool').absolute.createTempSync('heap-');
   try {
+    print('Dart SDK ${Platform.version}');
     print(_run('uname', ['-a']).trim());
     print(_run('clang', ['--version']).split('\n').first);
     print(
@@ -68,6 +69,62 @@ List<BenchmarkProgram> _programs(Directory dir) {
   ];
 }
 
+ExpectedOutput _answer(BenchmarkProgram p) {
+  int squares(int n) => n * (n + 1) * (2 * n + 1) ~/ 6;
+  int wide(int n) => 4 * triangular(n) + 99 * n;
+  return switch (p.name) {
+    'short' => .new('${40000 * triangular(1000)}\n'),
+    'mixed' => .new('${40000 * (triangular(1001) + 1)}\n'),
+    'crossing' => .new('${_objects(20000)}\n'),
+    'many' => .new('${_objects(2000000)}\n'),
+    'scalar' => .new('${squares(100) + squares(101)}\n'),
+    'wide' => .new('${wide(300) + 8 * wide(500)}\n'),
+    'links' => .new('0\n0\n${triangular(2049) + 7 * 2049}\n'),
+    'objects' => .new('${_retained()}\n'),
+    _ => benchAnswer(p.name, p.args),
+  };
+}
+
+// One 100-node list per invocation including the base case. Each other
+// list contributes its triangular sum. The two distinct holders dispatch
+// to 1 and 2 and both retain a three-node chain.
+int _retained() {
+  var total =
+      301 * triangular(100) +
+      triangular(2000) +
+      6 * triangular(4000) +
+      12 +
+      2 * triangular(3);
+  for (var n = 1; n <= 300; n++) {
+    total += triangular(50) + triangular(10) + 30;
+    for (var d = 0; d <= 10; d++) {
+      total += (n + d) * (n < 20 ? n + d : 2 + d);
+    }
+    total += n + triangular(3) + (n < 5 ? n * n : n);
+    total += n < 100
+        ? 7
+        : n < 150
+        ? 6
+        : 10;
+  }
+  return total;
+}
+
+// Sum the scalar observations directly, without constructing a heap.
+int _objects(int count) {
+  var total = 0;
+  for (var i = 0; i < count; i++) {
+    final s = i % 40;
+    final area = i.isEven ? 3 * (i % 50) : s * s;
+    final other = 2 * (i % 60);
+    total += area + (i.isEven ? 0 : s);
+    total += (area > other ? area : other) + (area > 35 ? area : 35);
+    total += (i % 100 == 0 ? -1 : i - 1) + (i % 3 == 0 ? 1 : 3);
+    total += 2 * i + 1;
+  }
+  return total;
+}
+
 final class _Comparison(
   final String base,
   final String previous,
@@ -75,6 +132,8 @@ final class _Comparison(
   final Directory scratch,
   final String timer,
 ) {
+  final _objectTimes = <String, Map<String, double>>{};
+
   String path(String file) => '${scratch.path}/$file';
 
   Future<void> boundary() async {
@@ -106,18 +165,13 @@ final class _Comparison(
   Future<void> compare(BenchmarkProgram p) async {
     final BenchmarkProgram(:name, :entry, :args) = p;
     final source = entry.absolute.path;
-    // The 40,000 recursive calls exceed the VM stack. The published
-    // probe gives the result independently of either compiler.
-    final expected = name == 'short'
-        ? File(referenceSources('bench/lists.md', scratch)('stdout'))
-              .readAsStringSync()
-        : _run(Platform.resolvedExecutable, [source, ...args]);
     print('\n## $name\n');
-    print('Checked stdout SHA-256 `${sha256.convert(utf8.encode(expected))}`.');
     final before = path('before-$name'), after = path('dartc-$name');
     final oldReport = _build(previous, source, before);
-    _checkStrict(previous, p, 'before-$name', oldReport, expected);
     final report = _build(compiler, source, after);
+    final expected = _answer(p);
+    print('Required stdout SHA-256 `${expected.hash}`.');
+    _checkStrict(previous, p, 'before-$name', oldReport, expected);
     final pure = report == 'backend=ssa target=$_host';
     if (const {
           'short',
@@ -132,10 +186,17 @@ final class _Comparison(
       throw StateError('$name requires complete SSA ownership.');
     }
     final strict = _checkStrict(compiler, p, name, report, expected);
-    if (name == 'mixed' || name == 'many' || name == 'crossing') {
-      if (report != 'backend=mixed target=$_host') throw StateError(report);
-      await _contract(name, source, after);
-    }
+    await _contract(name, source, after, backend: report);
+    final rounds = switch (name) {
+      'many' => 2000000,
+      'crossing' => 20000,
+      'short' || 'mixed' => 40000,
+      'kept' => 300,
+      'lists' => 2000,
+      'record_sum' || 'sum' => 4000000,
+      'sieve' => 8,
+      _ => 1,
+    };
     print('\n| Program | File | Text | Time | Spread | Peak RSS | Gain |');
     print('| --- | ---: | ---: | ---: | ---: | ---: | --- |');
     compareExecutables(
@@ -146,12 +207,22 @@ final class _Comparison(
       expected,
       scratch,
       nativeTimer: timer,
+      work: rounds,
     );
     if (name == 'many' || name == 'crossing') {
-      _native(name, after, expected);
+      _objectTimes[name] = _native(name, after, expected.value, rounds);
+      if (_objectTimes.length == 2) {
+        _hot(
+          'objects loop',
+          _objectTimes['crossing']!,
+          _objectTimes['many']!,
+          2000000 - 20000,
+        );
+      }
     }
+    _sdk(name, entry, rounds, expected, args);
     if (name == 'short' || name == 'kept' || name == 'mixed') {
-      await _work(name, entry, strict ?? after, expected);
+      await _work(name, entry, strict ?? after, expected.value);
     }
   }
 
@@ -160,13 +231,13 @@ final class _Comparison(
     BenchmarkProgram program,
     String name,
     String backend,
-    String expected,
+    ExpectedOutput expected,
   ) {
     final strict = path('strict-$name');
     final source = program.entry.absolute.path;
     if (backend == 'backend=ssa target=$_host') {
       _build(tool, source, strict, strict: true);
-      if (_run(strict, program.args) != expected) throw StateError(name);
+      if (!expected.accepts(_run(strict, program.args))) throw StateError(name);
       return strict;
     }
     final refused = Process.runSync(tool, [source, ..._strict, '-o', strict]);
@@ -185,7 +256,8 @@ final class _Comparison(
     String answer,
   ) async {
     final rounds = name == 'kept' ? 300 : 40000;
-    final baseTimes = _native(name, binary, answer);
+    final mixed = name == 'mixed';
+    final baseTimes = _native(name, binary, answer, rounds);
     const factor = 16;
     final count = rounds * factor;
     final batch = File(path('long-$name.dart'))
@@ -195,26 +267,97 @@ final class _Comparison(
     final longer = path('long-$name');
     final report = _build(compiler, batch.path, longer);
     if (_run(longer, const []) != expected) throw StateError(name);
-    final mixed = name == 'mixed';
     if (mixed) {
       if (report != 'backend=mixed target=$_host') throw StateError(report);
-      await _contract(name, batch.path, longer);
     } else {
       if (report != 'backend=ssa target=$_host') throw StateError(report);
       _build(compiler, batch.path, longer, strict: true);
     }
-    final times = _native(name, longer, expected, rounds: (rounds, count));
+    await _contract(name, batch.path, longer, backend: report);
+    final old = path('before-long-$name');
+    final result = _build(previous, batch.path, old);
+    final oracle = ExpectedOutput(expected);
+    _checkStrict(
+      previous,
+      (entry: batch, name: name, args: []),
+      'before-long-$name',
+      result,
+      oracle,
+    );
+    compareExecutables(
+      'long-$name',
+      old,
+      longer,
+      [],
+      oracle,
+      scratch,
+      nativeTimer: timer,
+      work: count,
+    );
+    final times = _native(
+      name,
+      longer,
+      expected,
+      count,
+      rounds: (rounds, count),
+    );
+    _sdk(name, batch, count, oracle, []);
+    _hot(name, baseTimes, times, count - rounds);
+  }
+
+  void _hot(
+    String name,
+    Map<String, double> baseTimes,
+    Map<String, double> times,
+    int extra,
+  ) {
     print('\nAdditional work per round in nanoseconds, excluding fixed costs');
     for (final MapEntry(:key, :value) in times.entries) {
-      final nanos = (value - baseTimes[key]!) * 1000 / (count - rounds);
+      final nanos = (value - baseTimes[key]!) * 1000 / extra;
       print('- $key ${nanos.toStringAsFixed(1)}');
     }
+  }
+
+  void _sdk(
+    String name,
+    File source,
+    int rounds,
+    ExpectedOutput answer,
+    List<String> arguments,
+  ) {
+    bool compare(File input) => compareSdk(
+      compiler,
+      input.absolute.path,
+      timer,
+      scratch,
+      answer,
+      name: '$name-$rounds-${input.uri.pathSegments.last}',
+      arguments: arguments,
+      rounds: rounds,
+      options: name == 'short' || name == 'kept'
+          ? _strict
+          : ['--report-backend'],
+    );
+    if (compare(source) || name != 'short') return;
+    // Keep the original result above. Both compilers get exactly the
+    // same number of lists with fewer outstanding recursive calls.
+    print('Supplemental SDK run in groups of 1000 lists.');
+    final program = source.readAsStringSync().replaceFirst(
+      'repeat($rounds, 1000)',
+      'batches(${rounds ~/ 1000})',
+    );
+    final grouped = File(path('grouped.dart'))
+      ..writeAsStringSync(
+        '$program\nint batches(int n) => n == 0 ? 0 : repeat(1000, 1000) + batches(n - 1);\n',
+      );
+    compare(grouped);
   }
 
   Map<String, double> _native(
     String name,
     String binary,
-    String expected, {
+    String expected,
+    int work, {
     (int, int)? rounds,
   }) {
     final lists = name == 'short';
@@ -255,6 +398,7 @@ final class _Comparison(
       path('c'),
       path('assembly'),
       oracle.path,
+      work: work,
       options: calls || name == 'mixed' ? ['--report-backend'] : _strict,
       nativeTimer: timer,
     );
@@ -275,19 +419,27 @@ Future<void> _contract(
   String source,
   String executable, {
   String policy = '0',
+  String? backend,
 }) async {
   final library = Uri.file(source).toString();
   final bodies = switch (name) {
     'mixed' => {'install', 'build', 'sum'},
     'heap' => {'combine', 'first', 'update'},
     'values' => {'choose', 'outer', 'score'},
-    _ => {'area', 'side', 'larger', 'second', 'link'},
+    'many' || 'crossing' => {'area', 'side', 'larger', 'second', 'link'},
+    _ => <String>{},
   };
   final edge = switch (name) {
     'mixed' => ('install', 'publish'),
     'values' => ('outer', 'append'),
     _ => null,
   };
+  final incoming = switch (name) {
+    'mixed' => {'install', 'sum'},
+    'values' => {'outer', 'choose'},
+    _ => bodies,
+  };
+  late final Map<String, int> metadata;
   final built = await buildExecutable(
     source,
     await packagedSdk(hostTarget!),
@@ -296,7 +448,13 @@ Future<void> _contract(
       parallel: Parallelism.tryParse(policy)!,
     ),
     contract: SsaExecutableContract(
-      allowsLegacy: true,
+      allowsLegacy: backend != 'backend=ssa target=$_host',
+      calledFromLegacy: {
+        for (final fn in incoming) (library: library, name: fn),
+      },
+      onHeap: (state, layouts, maps) {
+        metadata = {'state': state, 'layouts': layouts, 'stackMaps': maps};
+      },
       requiredBodies: {for (final fn in bodies) (library: library, name: fn)},
       callsToLegacy: {
         if (edge case (final from, final to))
@@ -305,10 +463,25 @@ Future<void> _contract(
     ),
   );
   final bytes = File(executable).readAsBytesSync();
-  if (built.backend != .mixed ||
+  if ((bodies.isNotEmpty && built.backend != .mixed) ||
+      (backend != null &&
+          backend != 'backend=${built.backend.name} target=$_host') ||
       sha256.convert(bytes) != sha256.convert(built.bytes)) {
     throw StateError('CLI and contracted API output differ for $name.');
   }
+  final id = File(executable).uri.pathSegments.last;
+  if (name == 'scalar' && metadata.values.any((n) => n != 0)) {
+    throw StateError('Unused heap in scalar command.');
+  }
+  recordMeasurement('metadata', id, {
+    ...metadata,
+    'sha256': sha256.convert(bytes).toString(),
+    'bodies': bodies.toList(),
+    'incoming': incoming.toList(),
+    if (edge != null) 'outgoing': [edge.$1, edge.$2],
+    'policy': policy,
+  });
+  print('Heap metadata in bytes: $metadata.');
   print(
     'Verified ${built.functions} bodies $bodies${edge == null ? '' : ' with ${edge.$1} → ${edge.$2}'}.',
   );

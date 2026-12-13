@@ -90,4 +90,93 @@ theorem writes_sound {code off n v} (ok : writes code off n v = true) :
   refine ⟨_, ok, rfl, rfl, ?_⟩
   rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
 
+-- In an isolated image the heap state at byte zero has an address already
+-- in a reserved register. Decode LDR X0,[Xn,#u] and MOV RAX,[Rn+disp8].
+def armSlot (code : List Nat) : Option (Nat × Nat) := do
+  let [a,b,c,d,0xc0,3,0x5f,0xd6] := code | none
+  let w := little a b c d
+  guard (w / 2^22 = 0xf9400000 / 2^22 ∧ w % 32 = 0)
+  return (w / 32 % 32, (w / 1024 % 4096) * 8)
+
+def x64Slot (code : List Nat) : Option (Nat × Nat) := do
+  let [0x49,0x8b,m,k,0xc3] := code | none
+  guard (m / 8 = 8 ∧ m % 8 ≠ 4 ∧ k < 128)
+  return (8 + m % 8,k)
+
+def readsSlot (arm amd : List Nat) (k : Nat) : Bool :=
+  decide (armSlot arm = some (28,k) ∧ x64Slot amd = some (15,k))
+
+theorem readsSlot_sound (ok : readsSlot arm amd k = true) :
+    armSlot arm = some (28,k) ∧ x64Slot amd = some (15,k) :=
+  of_decide_eq_true ok
+
+-- Decode LDP Xt,Xt2,[X0] followed by SUB X0,Xn,Xm. The pair sees the
+-- original base even when the second result takes its register.
+def difference (code : List Nat) : Option (Nat × Nat) := do
+  let [a,b,c,d,e,f,g,h,0xc0,3,0x5f,0xd6] := code | none
+  let l := little a b c d
+  let s := little e f g h
+  guard (l / 2^15 = 0xa9400000 / 2^15 ∧ l / 32 % 32 = 0)
+  guard (s / 2^21 = 0xcb000000 / 2^21 ∧ s % 32 = 0 ∧ s / 1024 % 64 = 0)
+  let low := l % 32
+  let high := l / 1024 % 32
+  guard (low ≠ high ∧ low ≠ 31 ∧ high ≠ 31)
+  let atReg := fun r => if r = low then some 0 else if r = high then some 8 else none
+  return (← atReg (s / 32 % 32), ← atReg (s / 2^16 % 32))
+
+def subtracts (code : List Nat) (left right : Nat) : Bool :=
+  decide (difference code = some (left,right))
+
+theorem subtracts_sound (ok : subtracts code left right = true) (mem : Nat → BitVec 64) :
+    (difference code).map (fun p => mem p.1 - mem p.2) = some (mem left - mem right) := by
+  simp only [subtracts, decide_eq_true_eq] at ok
+  rw [ok]
+  rfl
+
+-- The same rotation protects roots, weak slots and the membership query.
+-- Decode the isolated query on each platform. The shifts convert an aligned
+-- distance and the byte extent to 16-byte indices for a signed comparison.
+structure Test where
+  rotate : Nat
+  shift : Nat
+  scale : Nat
+  deriving DecidableEq
+
+-- LDR from x28, SUB, ROR, LSR, SUB, LSR, CMP, CSET LT, RET.
+def testArm (code : List Nat) : Option Test := do
+  let [0xf9400781,0xf9401f82,0xcb010000,r,i,0xcb010041,n,
+       0xeb01001f,0x9a9fa7e0,0xd65f03c0] := code | none
+  guard (r / 65536 = 0x93c0 ∧ r % 1024 = 0 ∧ i / 4194304 = 0xd3400000 / 4194304 ∧
+    n / 4194304 = 0xd3400000 / 4194304 ∧ i % 65536 = 0xfc00 ∧ n % 65536 = 0xfc21)
+  return ⟨r / 1024 % 64, i / 65536 % 64, n / 65536 % 64⟩
+
+-- R15 supplies both bounds. RDI receives the index, RAX the limit.
+def testX64 (code : List Nat) : Option Test := do
+  let [0x49,0x8b,0x47,8, 0x49,0x8b,0x77,56,
+       0x49,0x89,0xfa, 0x49,0x29,0xc2, 0x4c,0x89,0xd7,
+       0x48,0xc1,0xcf,r, 0x48,0xc1,0xef,i] := code.take 25 | none
+  let [0x49,0x89,0xf2, 0x49,0x29,0xc2, 0x4c,0x89,0xd0,
+       0x48,0xc1,0xe8,n, 0x48,0x39,0xc7,
+       0x0f,0x9c,0xc0, 0x0f,0xb6,0xc0, 0xc3] := code.drop 25 | none
+  return ⟨r,i,n⟩
+
+abbrev W := BitVec 64
+def Test.index (t : Test) (d : W) := (d.rotateRight t.rotate) >>> t.shift
+
+def membership (arm amd : List Nat) :=
+  decide (testArm arm = some ⟨3,1,4⟩ ∧ testX64 amd = some ⟨3,1,4⟩)
+
+theorem membership_sound (ok : membership arm amd = true) (x start stop : W)
+    (bounds : start ≤ stop) (cap : stop - start ≤ 0x200000000)
+    (base : start &&& 7 = 0) (whole : (stop - start) &&& 15 = 0) :
+    ∃ t, testArm arm = some t ∧ testX64 amd = some t ∧
+      (t.index (x - start)).slt ((stop - start) >>> t.scale) =
+        (decide (start ≤ x) && x.ult stop && (x &&& 7 == 0)) ∧
+      ((t.index (x - start)).slt ((stop - start) >>> t.scale) →
+        t.index (x - start) = (x - start) >>> 4) := by
+  simp only [membership, decide_eq_true_eq] at ok
+  refine ⟨⟨3,1,4⟩, ok.1, ok.2, ?_⟩
+  simp only [Test.index]
+  bv_decide
+
 end heap_words

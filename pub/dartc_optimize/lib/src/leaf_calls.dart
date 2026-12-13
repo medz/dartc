@@ -20,9 +20,32 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
     return _Leaf(body.optimize());
   });
 
+  final _readers = <(MirFunction, int), _Leaf?>{};
+
+  // Look through one dispatch to its leaf implementations. The inner
+  // pass sees only original leaves, so it cannot recurse.
+  _Leaf? _reader(MirFunction? body, int limit) {
+    if (body == null ||
+        body.blocks.length != 4 ||
+        body.blocks.first.definitions.firstOrNull?.$2 is! ClassTag) {
+      return null;
+    }
+    return _readers.putIfAbsent((body, limit), () {
+      final projection = _projectRead(_inline(body, limit, readers: false));
+      return projection == null ? null : _Leaf(projection);
+    });
+  }
+
   /// Inlines small leaf bodies at ordinary and tail calls.
-  /// Only calls in the original function are visited.
-  MirFunction inline(MirFunction function, {required int maxValues}) {
+  MirFunction inline(MirFunction function, {required int maxValues}) =>
+      _reader(function, maxValues)?.body ??
+      _inline(function, maxValues, readers: true);
+
+  MirFunction _inline(
+    MirFunction function,
+    int maxValues, {
+    required bool readers,
+  }) {
     final aliases = <ValueId, ValueId>{};
     final expansions = <ValueId, List<(ValueId, MirOp)>>{};
     final tails = <ValueId, MirFunction>{};
@@ -43,7 +66,9 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
             op.target.library != function.declaration.library) {
           continue;
         }
-        final callee = _leaf(op.target);
+        final callee =
+            (readers ? _reader(_bodies[op.target], maxValues) : null) ??
+            _leaf(op.target);
         if (callee == null) continue;
         if (callee.parameter case final index?) {
           aliases[id] = op.arguments[index];
