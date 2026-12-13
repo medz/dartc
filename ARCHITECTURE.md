@@ -543,8 +543,11 @@ of one line fit in a word. Lowering initializes each field before
 a read or a collecting call. The shared allocation entries clear the
 payload when stores can follow a call. At a repeatedly used allocation
 with up to two field words, the selector can put the bump and stores
-in the caller. A miss branches to the original collecting call after an
-unconditional transfer. The assembler binds that return PC there and maps
+in the caller. A field assigned immediately from a preserved register
+can take that value directly in the hit. A miss branches to the original
+collecting call after an unconditional transfer and writes the field
+from the same register on return. A label or intervening computation
+ends this opportunity. The assembler binds the call's return PC and maps
 it through branch relaxation. The driver orders the resulting safepoints
 by the addresses the collector actually sees.
 

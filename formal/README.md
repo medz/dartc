@@ -9,7 +9,7 @@ proof does not cover fails.
 | Model | Proves | Checked against |
 | --- | --- | --- |
 | [Object layouts](lean/dartc/runtime/layout.lean) | The trace table visits exactly the declared reference fields within the allocation | Field offsets, allocation sizes and the encoded words from `HeapLayout` |
-| [Allocation calls](lean/dartc/isa/allocation.lean) | A hit consumes exactly the tagged and zeroed words. A miss retains the cursor and tag | Final caller instructions, relocation and the frame reader at the relocated return PC |
+| [Allocation calls](lean/dartc/isa/allocation.lean) | A hit initializes the granted words. A miss retains the cursor and tag and repeats stores from preserved registers on return | Final caller instructions, relocation and the frame reader at the relocated return PC |
 | [Heap instructions](lean/dartc/isa/heap.lean) | Both selectors count leading and trailing zeros and immediate stores preserve width and value | Complete AArch64 and System V x64 leaves with deliberate encoding errors |
 | [Collection](lean/dartc/runtime/collection.lean) | Every reachable object survives an accepted trace | Emitted call maps and reads, marks and contents from the heap services |
 | [Free runs](lean/dartc/runtime/spans.lean) | Search finds a fit if one exists. Splitting and draining conserve the original bytes and exclude live storage | Real array allocations, observed bucket loads, next grants and lowered region exits |
@@ -308,11 +308,13 @@ requires optional Dart delivery or chooses a time for a collection.
 [Allocation sites](../tool/formal_allocation.dart) use the call selected
 for the layout of one, two or three fields. Both ARM64 systems and
 Linux x64 build the whole prefix and heap services. The miss branch
-must reach the call relocation and the instruction after the call must
-branch to the end of the hit path. The frame reader must find each
+must reach the call relocation. For each field initialized on the hit
+from a preserved register, the return path must store that register at
+the same offset before branching to the end of the hit. A copy of the
+result cannot supply an initializer. The frame reader must find each
 caller's distinct slot there, even when a preceding branch grows or
 another call precedes the miss in memory. Negative cases change the
-return PC, slot, conditional branch, return branch and zero store.
+return PC, slot, conditional branch, return branch and field stores.
 
 The proof interprets complete instruction forms with the argument and
 return registers of each ABI. It assumes the isolate register addresses

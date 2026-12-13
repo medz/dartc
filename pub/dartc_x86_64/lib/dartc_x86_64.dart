@@ -245,7 +245,12 @@ final class X64Assembler() extends Assembler {
   }
 
   @override
-  void mov(int d, int m) => _reg(0x89, m, d);
+  void mov(int d, int m) {
+    final before = offset;
+    _reg(0x89, m, d);
+    resultMove(d, m, before);
+  }
+
   void extend32(int d, int m, {required bool signed}) =>
       signed ? _reg(0x63, d, m) : _reg(0x8b, d, m, wide: false);
   void moveIf(X64Condition condition, int d, int m) =>
@@ -302,8 +307,21 @@ final class X64Assembler() extends Assembler {
 
   void load(int d, Memory at, {bool float = false}) =>
       _memory(float ? 0xf20f10 : 0x8b, d, at, wide: !float);
-  void store(int s, Memory at, {bool float = false}) =>
-      _memory(float ? 0xf20f11 : 0x89, s, at, wide: !float);
+  @override
+  void storeResult(int source, int field) =>
+      store(source, Memory(0, offset: field));
+  void store(int s, Memory at, {bool float = false}) {
+    if (!float && at.index == null && at._symbol == null && !at._disp32) {
+      if (initialStore(s, at.base, at.offset, preservedWords) case final pos?) {
+        // MOV r64, disp8(RAX). Only REX.R and ModR/M.reg change.
+        final place = pos + (at.offset == 8 ? 0 : 4);
+        _bytes[place] = 0x48 | ((s >> 3) << 2);
+        _bytes[place + 2] = 0x40 | (s & 7) << 3;
+        return;
+      }
+    }
+    _memory(float ? 0xf20f11 : 0x89, s, at, wide: !float);
+  }
 
   void loadWidth(Access width, int d, Memory at) {
     switch (width) {
@@ -389,9 +407,10 @@ final class X64Assembler() extends Assembler {
     store(1, at);
     store(7, Memory(0));
     binary(.xor, 2, 2);
+    final initial = offset;
     store(2, Memory(0, offset: 8));
     if (two) store(2, Memory(0, offset: 16));
-    return callOnMiss(symbol, miss);
+    return callOnMiss(symbol, miss, initial, two);
   }
 
   @override

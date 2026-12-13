@@ -13,26 +13,74 @@ final class Assembly(
   final int Function(int)? finalOffset,
 });
 
+final class _Miss(
+  final String symbol,
+  final CodeLabel entry,
+  final int stores,
+  final bool two,
+) {
+  final resume = CodeLabel(), pc = CodeLabel();
+  int? first, second;
+}
+
 /// A stream of selected instructions with physical register operands.
 /// Targets expose their own arithmetic, conditions and addressing modes.
 abstract base class Assembler() {
   int get offset;
 
-  void bind(CodeLabel label) => label._offset = offset;
+  void bind(CodeLabel label) {
+    _end = -1;
+    label._offset = offset;
+  }
+
   void jump(CodeLabel label);
   void call(String symbol);
 
-  final _misses = <(String, CodeLabel, CodeLabel, CodeLabel)>[];
-  int _emitted = 0;
+  final _misses = <_Miss>[];
+  int _emitted = 0, _end = -1, _base = 0;
 
   /// The unbound return PC identifies the call until both cold placement
   /// and branch relaxation have assigned byte offsets.
-  int callOnMiss(String symbol, CodeLabel miss) {
-    final resume = CodeLabel();
-    bind(resume);
-    _misses.add((symbol, miss, resume, CodeLabel()));
+  int callOnMiss(String symbol, CodeLabel miss, int stores, bool two) {
+    final site = _Miss(symbol, miss, stores, two);
+    bind(site.resume);
+    _misses.add(site);
+    _base = 0;
+    _end = offset;
     return -_misses.length;
   }
+
+  /// Follow a single copy of the object returned in x0 or RAX. A label
+  /// or any other intervening instruction ends the initialization.
+  void resultMove(int to, int from, int before) {
+    if (before == _end && from == 0 && _base == 0) {
+      _end = offset;
+      _base = to;
+    }
+  }
+
+  /// A preserved register holds the same value before and after a miss.
+  /// Replace its zero in the hit and repeat the store just after the call.
+  /// The copied base itself would hold a different value before the move.
+  int? initialStore(int source, int base, int field, List<int> preserved) {
+    if (_end != offset ||
+        _base != base ||
+        source == base ||
+        !preserved.contains(source)) {
+      return null;
+    }
+    final site = _misses.last;
+    if (field == 8 && site.first == null) {
+      site.first = source;
+    } else if (field == 16 && site.two && site.second == null) {
+      site.second = source;
+    } else {
+      return null;
+    }
+    return site.stores;
+  }
+
+  void storeResult(int source, int field);
 
   /// After an unconditional transfer there is no fallthrough into a miss.
   void emitMisses() {
@@ -40,11 +88,13 @@ abstract base class Assembler() {
     final begin = _emitted;
     _emitted = _misses.length;
     for (var i = begin; i < _emitted; i++) {
-      final (symbol, miss, resume, pc) = _misses[i];
-      bind(miss);
-      call(symbol);
-      bind(pc);
-      jump(resume);
+      final site = _misses[i];
+      bind(site.entry);
+      call(site.symbol);
+      bind(site.pc);
+      if (site.first case final source?) storeResult(source, 8);
+      if (site.second case final source?) storeResult(source, 16);
+      jump(site.resume);
     }
   }
 
@@ -58,7 +108,7 @@ abstract base class Assembler() {
   int Function(int)? placements([int Function(int)? adjust]) {
     if (_misses.isEmpty) return adjust;
     return (position) {
-      final pc = position < 0 ? _misses[-position - 1].$4.offset : position;
+      final pc = position < 0 ? _misses[-position - 1].pc.offset : position;
       return adjust?.call(pc) ?? pc;
     };
   }

@@ -2,6 +2,7 @@ import 'package:dartc_isa/dartc_isa.dart';
 import 'package:dartc_object/dartc_object.dart';
 
 import 'src/encoding.dart' as a64;
+import 'src/allocation.dart' show preservedWords;
 
 export 'src/encoding.dart' show Condition;
 
@@ -72,7 +73,12 @@ final class Arm64Assembler() extends Assembler {
   void constant(int d, int value) => _words.addAll(a64.materialize(d, value));
 
   @override
-  void mov(int d, int m) => _emit(a64.move(d, m));
+  void mov(int d, int m) {
+    final before = offset;
+    _emit(a64.move(d, m));
+    if (d != a64.zero) resultMove(d, m, before);
+  }
+
   void add(int d, int n, int m) => _emit(a64.addRegisters(d, n, m));
   void sub(int d, int n, int m) => _emit(a64.subRegisters(d, n, m));
   void mul(int d, int n, int m) => _emit(a64.multiply(d, n, m));
@@ -187,8 +193,24 @@ final class Arm64Assembler() extends Assembler {
 
   void load(int t, int n, int offset, {bool float = false}) =>
       _emit(a64.loadWord(float ? t + a64.d0 : t, n, _scaled(.i64, offset)));
-  void store(int t, int n, int offset, {bool float = false}) =>
-      _emit(a64.store(float ? t + a64.d0 : t, n, _scaled(.i64, offset)));
+  void store(int t, int n, int offset, {bool float = false}) {
+    if (!float && _initialize(t, n, offset)) return;
+    _emit(a64.store(float ? t + a64.d0 : t, n, _scaled(.i64, offset)));
+  }
+
+  @override
+  void storeResult(int source, int field) => store(source, 0, field);
+
+  bool _initialize(int t, int n, int field) {
+    final at = initialStore(t, n, field, preservedWords);
+    if (at == null) return false;
+    if (field == 8) {
+      _words[at] = a64.pair(0, t, 1, 0, load: false);
+    } else {
+      _words[at + 1] = a64.store(t, 1, 2);
+    }
+    return true;
+  }
 
   static bool pairReaches(int offset) =>
       offset % 8 == 0 && offset >= -512 && offset < 512;
@@ -247,6 +269,7 @@ final class Arm64Assembler() extends Assembler {
     int offset, {
     required int scratch,
   }) {
+    if (width == .i64 && _initialize(t, n, offset)) return;
     final scaled = _scaled(width, offset);
     if (width == .f32) {
       _registers(0x1e624000, scratch, t);
@@ -290,10 +313,11 @@ final class Arm64Assembler() extends Assembler {
     cmp(3, 2);
     jumpIf(.hi, miss);
     store(3, 28, cursor);
+    final initial = _words.length;
     pair(0, 31, 1, 0, load: false, float: false);
     if (two) store(31, 1, 16);
     mov(0, 1);
-    return callOnMiss(symbol, miss);
+    return callOnMiss(symbol, miss, initial, two);
   }
 
   @override
