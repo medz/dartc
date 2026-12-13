@@ -16,6 +16,11 @@ on:
         description: Compiler revision to compare on the same hosts
         type: string
         default: fcc45c4cd1f641095023b3b18f56bfc54e7e652c
+      parallel_rounds:
+        description: Self-build rounds for the native comparison
+        type: choice
+        options: ['1', '6']
+        default: '1'
 
 # The nightly run gets its own group, so a push to main does not cancel it.
 concurrency:
@@ -134,8 +139,10 @@ jobs:
           wc -c build/dartc-before build/dartc
       - name: Measure native execution and self-hosting
         shell: bash
+        env:
+          ROUNDS: ${{ inputs.parallel_rounds }}
         run: |
-          dart run bench/parallel.dart build/dartc .dart_tool/dartc/*/main.dart build/dartc-before | tee -a "$GITHUB_STEP_SUMMARY"
+          dart run bench/parallel.dart build/dartc .dart_tool/dartc/*/main.dart build/dartc-before "$ROUNDS" | tee -a "$GITHUB_STEP_SUMMARY"
 
   # co19 through pub/ alone and in the default mixed build, and differential
   # fuzzing, each night or on demand.

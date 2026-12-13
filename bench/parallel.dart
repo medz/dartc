@@ -1,12 +1,11 @@
 /// Compare generated modes with the same compiler and host.
-/// Usage: dart run bench/parallel.dart dartc [embedded-main.dart [old-dartc]]
+/// Usage: dart run bench/parallel.dart dartc [embedded-main.dart [old-dartc [rounds]]]
 library;
 
 import 'dart:io';
 import 'dart:math';
 
 import 'compare.dart' show compareExecutables, peakBytes;
-import 'format.dart';
 
 void main(List<String> arguments) {
   final compiler = File(arguments.first).absolute.path;
@@ -73,6 +72,7 @@ void main(List<String> arguments) {
         scratch,
         probe,
         compareNative ? null : previous,
+        int.parse(arguments.elementAtOrNull(3) ?? '1'),
       );
     }
   } finally {
@@ -181,21 +181,15 @@ void _selfBuild(
   Directory scratch,
   String probe,
   String? previous,
+  int rounds,
 ) {
+  if (rounds < 1) throw ArgumentError.value(rounds, 'rounds');
   print('\n## Compiler self-builds\n');
   final serial = '${scratch.path}/compiler-serial';
   final automatic = '${scratch.path}/compiler-auto';
   final rebuilt = '${scratch.path}/rebuilt';
   final observed = '${scratch.path}/observed';
   final common = [source, '--symbols', '--report-backend'];
-  if (previous != null) {
-    _measure('Previous dispatcher', previous, [
-      ...common,
-      '--workers=2',
-      '-o',
-      '${scratch.path}/previous',
-    ]);
-  }
   _run(compiler, [...common, '--parallel=0', '-o', serial]);
   _measure('Serial compiler', serial, [
     ...common,
@@ -203,13 +197,25 @@ void _selfBuild(
     '-o',
     automatic,
   ]);
-  _measure('Parallel compiler', automatic, [
-    ...common,
-    '--parallel',
-    '-o',
-    rebuilt,
-  ]);
-  _run('cmp', [automatic, rebuilt]);
+  // Alternate which compiler runs first. Compare every result with the
+  // first output from the same revision, outside the timed interval.
+  final baseline = '${scratch.path}/previous';
+  final builds = [
+    if (previous != null)
+      ('Previous dispatcher', previous, '--workers=2', baseline),
+    ('Parallel compiler', automatic, '--parallel', automatic),
+  ];
+  for (var i = 0; i < rounds; i++) {
+    final order = i.isEven ? builds : builds.reversed;
+    for (final (label, exe, flag, reference) in order) {
+      _measure(label, exe, [...common, flag, '-o', rebuilt]);
+      if (i == 0 && reference == baseline) {
+        File(rebuilt).renameSync(baseline);
+      } else {
+        _run('cmp', [reference, rebuilt]);
+      }
+    }
+  }
   final symbol = (_run('nm', [automatic]).stdout as String)
       .split('\n')
       .singleWhere((s) => s.endsWith(' dartc:runtime.worker'));
@@ -244,8 +250,9 @@ void _measure(String label, String exe, List<String> args) {
   final rss = peakBytes(result.stderr as String);
   final report = (result.stdout as String).split('\n').first;
   print(
-    '- $label took ${formatTime(watch.elapsedMicroseconds)}, '
-    '${formatBytes(rss)} peak RSS, ${File(args.last).lengthSync()} bytes, `$report`.',
+    '- $label took ${(watch.elapsedMicroseconds / 1e6).toStringAsFixed(2)} s, '
+    '${(rss / (1 << 20)).toStringAsFixed(1)} MiB peak RSS, '
+    '${File(args.last).lengthSync()} bytes, `$report`.',
   );
 }
 
