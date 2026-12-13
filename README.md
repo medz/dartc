@@ -215,7 +215,8 @@ Functions exported by name are top-level, synchronous and not generic, and have 
 | Linux, glibc 2.34 or later | ARM64 | `linux-arm64` |
 | Linux, glibc 2.34 or later | x86-64 | `linux-x64` |
 
-The default target matches the host. Select another platform with `--target`:
+The CLI targets the host unless you pass `--target`. For example, to
+compile a shared library for Linux ARM64, run
 
 ```sh
 dartc math.dart --kind shared \
@@ -223,6 +224,11 @@ dartc math.dart --kind shared \
 ```
 
 Cross-compilation does not require a matching host. Running or loading the result requires the selected target environment.
+
+In the Dart API, pass `CompileOptions(target: hostTarget!)` to
+`compileProgram` or `compileLibrary` for the current host. Omitting options
+or the `target` argument currently selects `Target.macosArm64`, including
+on Linux. [Target options](pub/dartc/lib/src/api/options.dart)
 
 On all three targets, dartc uses SSA by default for the executable, object and
 static library code it supports. The existing compiler handles the rest and
@@ -283,9 +289,10 @@ program and its build hooks.
 | `--parallel=2,none` | Use up to two helpers, with no adaptive expansion. |
 | `--parallel=2,6` | Keep up to two helpers once needed and expand up to six. |
 
-The API accepts `CompileOptions(parallel: .auto)` or, for the last row,
-`CompileOptions(parallel: Parallelism(2, maximum: 6))`. A ceiling must be
-at least the resident count. For a process with a budget of four CPU
+For a program on this host, use
+`CompileOptions(target: hostTarget!, parallel: .auto)` or, for the last row,
+`CompileOptions(target: hostTarget!, parallel: Parallelism(2, maximum: 6))`.
+A ceiling must be at least the resident count. For a process with a budget of four CPU
 threads, `--parallel=0,3` lets the caller share work with up to three
 helpers. On a single CPU, `--parallel=1,none` allows one helper to
 time-share it. A positive resident count can keep helpers available under

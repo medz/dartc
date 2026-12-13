@@ -18,6 +18,24 @@ the current `build/dartc`. See [native references](README.md#native-references)
 for the measurement protocol and [#285](https://github.com/medz/dartc/issues/285)
 for results.
 
+## Native measurements
+
+On [56260b61](https://github.com/medz/dartc/commit/56260b61c1d95ea0dbd809bfc5f1bd3f52e6678b),
+both default and strict executables reported SSA on all three native hosts.
+All outputs matched. The strict executable missed the C speed requirement
+on each host. Each time is the median of 11 launches. Compare within a row.
+The job links include the control run, spread, toolchain and peak RSS.
+
+| Host | Strict SSA | C | Assembly | SSA time vs C | Text bytes (SSA / C / assembly) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [macos-arm64](https://github.com/medz/dartc/actions/runs/49111393911/job/151071756701) | 113.83 ms | 31.25 ms | 31.57 ms | +264.3% | 2436 / 444 / 192 |
+| [linux-arm64](https://github.com/medz/dartc/actions/runs/49111393911/job/151071757048) | 163.59 ms | 101.52 ms | 84.58 ms | +61.1% | 2604 / 744 / 484 |
+| [linux-x64](https://github.com/medz/dartc/actions/runs/49111393911/job/151071757016) | 139.16 ms | 95.76 ms | 96.16 ms | +45.3% | 3576 / 656 / 405 |
+
+These times include process launch, allocation, list construction, traversal
+and release. Profile those costs separately before attributing the gap to
+a compiler stage.
+
 ## Program and expected output
 
 ```dart program.dart

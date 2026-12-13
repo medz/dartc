@@ -3,12 +3,15 @@
 dartc is an independent ahead-of-time compiler written in Dart. It compiles Dart
 programs to native executables, object files, static libraries and shared libraries.
 
-The planned packages in `pub/` follow this compilation pipeline. [Implementation roadmap](https://github.com/medz/dartc/issues/244)
+The diagram includes planned packages. Today [the driver](pub/dartc_driver/lib/src/codegen.dart)
+calls the ISA backends directly. [Target](pub/dartc/lib/src/api/target.dart)
+belongs to the public compiler API. Introduce a new package only when a
+real caller needs its responsibilities. [Implementation roadmap](https://github.com/medz/dartc/issues/244)
 
 ```text
 dartc CLI / public API
   ▼
-dartc_driver                            select output and target (dartc_target)
+dartc_driver                            select output and target
   ▼
 dartc_frontend                          resolve libraries in their analyzer session
   │  analyzer AST → SSA MIR per function (dartc_ir/mir.dart)
@@ -21,8 +24,8 @@ per-function compilation                preserve stable declaration order
   │  dartc_optimize                     per-function SSA MIR → SSA MIR (optional)
   │  dartc_lowering                     SSA MIR → SSA LIR (dartc_ir/lir.dart)
   │                                     record any dartc_runtime helper references
-  │  dartc_codegen                      emit one function for the selected target
-  │    ├─ native LIR                    optional loop or SLP vectorization
+  │  code generation                    emit one function for the selected target
+  │    ├─ native LIR                    optional loop or SLP vectorization (planned)
   │    │  dartc_aarch64 / dartc_x86_64   select and encode via dartc_isa
   │    └─ dartc_wasm                    structured WebAssembly body (planned)
   │  return function and data fragments with symbolic references
@@ -82,7 +85,7 @@ LIR makes their machine representations, control flow and calls explicit.
 | `dartc_ir` | Owns the two SSA models. `mir.dart` defines Dart operations, effects, values and block parameters. `lir.dart` defines low-level operations and their value types. |
 | `dartc_optimize` | Rewrites SSA MIR at two scopes. A library pass can use visible callee bodies across functions. Local passes optimize a single function. Both are optional and preserve observable results, effects and exceptions. |
 | `dartc_lowering` | Translates MIR into LIR on every build. It chooses value representations for the target and makes required checks, memory accesses, calls and runtime dependencies explicit. |
-| `dartc_codegen` | Compiles one LIR function with the selected backend. On native targets it can vectorize scalar LIR before instruction selection, then allocate registers and emit a relocatable fragment. The WebAssembly backend returns a function body with symbolic references. |
+| `dartc_codegen` (planned) | Share per-function code generation when native vectorization or another target needs it. The driver currently sends LIR to `dartc_aarch64` or `dartc_x86_64`. |
 
 The optimizer imports `package:dartc_ir/mir.dart`. Instruction selection imports
 `package:dartc_ir/lir.dart`. Lowering imports both and consults the target.
@@ -94,7 +97,7 @@ own instructions and SSA value types.
 
 | Package | Responsibility |
 | --- | --- |
-| `dartc_target` | Defines the immutable target description shared by lowering and code generation, including target identity, enabled features, data layout and applicable calling conventions. |
+| `dartc_target` (planned) | Share layout, enabled features and calling conventions when the existing target and ABI interfaces need a common description. |
 | `dartc_isa` | Defines the interface that native backends implement for instruction selection and encoding. It describes register classes and aliases, operand constraints, and the registers an instruction reads or writes, including implicit operands. |
 | `dartc_assets` | Decides where executables find the code assets they reference: reads `--asset` supplies, checks each library against the target, and places it in `lib/` beside the executable for a lookup table that `dart:ffi` consults at run time. |
 | `dartc_hooks` | Runs the build hooks of the packages a program reaches, as `package:hooks` defines the protocol: finds them through pub's package config and graph, has dartc compile each hook for this machine, runs them in dependency order with metadata passed on, keeps executables and outputs while their sources, inputs and dependencies stay the same, and gives their code assets to `dartc_assets` as supplies. |
@@ -107,14 +110,11 @@ own instructions and SSA value types.
 
 A native target pairs an instruction set architecture (ISA) with a platform.
 The driver supplies their implementations to code generation.
-For a macOS ARM64 object, `dartc_driver` selects `dartc_aarch64` and
-`dartc_macos` at the start of compilation. The ISA package supplies AArch64
-instruction constraints. The platform package selects Mach-O and supplies the
-Darwin ARM64 ABI, including argument locations, reserved registers and stack
-alignment. Lowering and code generation read the same `dartc_target`
-description so that separately compiled callers and callees agree
-on data sizes and how to pass arguments. For a final native image the platform
-also supplies layout rules, import rules and an image writer to `dartc_linker`.
+On ARM64, macOS and Linux use `dartc_aarch64`. Linux x64 uses
+`dartc_x86_64`. [Output selection](pub/dartc_driver/lib/src/output.dart)
+chooses Mach-O for macOS and ELF for both Linux targets. The ISA and
+platform contracts together determine argument locations, reserved
+registers, stack alignment and final image layout.
 
 | Package | Responsibility |
 | --- | --- |
@@ -136,6 +136,13 @@ target ABI. Identify the implementation choices these leave open. Design from
 that contract and the capabilities already in `pub/`. A VM patch, a layout
 in `src/` or a historical proposal in an issue can explain a cost or a caller
 to retire. None defines how SSA must represent a value or implement a service.
+
+Check target selection separately from SSA ownership. The CLI uses
+`hostTarget` by default. [The Dart API](pub/dartc/lib/compiler.dart)
+sends the target in [CompileOptions](pub/dartc/lib/src/api/options.dart),
+which currently defaults to macOS ARM64. For a native API run specify
+`target: hostTarget!` and check the output format and architecture. Exercise
+omitted options separately for [release qualification](https://github.com/medz/dartc/issues/275).
 
 Deliver a shared capability together on **macOS ARM64, Linux ARM64 and Linux
 x64**. A platform-specific contract needs the hosts where it applies, including
@@ -362,7 +369,7 @@ named fields in name order. Field expressions still run in source order.
 
 ### Native auto-vectorization
 
-The native vectorizer belongs to `dartc_codegen`. It works on SSA LIR after
+The proposed native vectorizer in #281 would work on SSA LIR after
 lowering has made element widths, loads, stores and checks explicit, and
 before the ISA backend selects instructions. It finds candidate loops in the
 current function's control-flow graph on demand and computes the dependence
