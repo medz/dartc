@@ -31,9 +31,9 @@ int64_t outstanding(void) {
   return acquired - released;
 }
 
-int64_t invoke(Local local) {
+int64_t invoke(Local local, int64_t argument) {
   if (!pthread_equal(owner, pthread_self())) abort();
-  int64_t result = local(4);
+  int64_t result = local(argument);
   return result * 100 + local(-1);
 }
 

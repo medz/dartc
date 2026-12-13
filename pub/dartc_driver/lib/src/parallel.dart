@@ -106,14 +106,13 @@ extension _NativeThreads on _Codegen {
           sumRangeValues * 8,
     )[runRanges]!;
     final plan = {for (final body in scheduled) body.declaration: body};
-    final bounded = _boundedBridge(original, _scalars, imports.keys, (
-      before,
-      calls,
-    ) {
-      final after = plan[before.declaration]!;
-      final frame = _nativeFrame(after, calls);
-      return identical(before, after) ? frame : frame + extra;
-    });
+    final bounded = _boundedBridge(
+      original,
+      _scalars,
+      imports.keys,
+      plan: plan,
+      dispatch: extra,
+    );
     final serial = _references(original, [
       for (final id in original.keys)
         if (!bounded.contains(id)) id,

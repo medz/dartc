@@ -137,20 +137,40 @@ final class _Comparison(
   String path(String file) => '${scratch.path}/$file';
 
   Future<void> boundary() async {
+    final control = File('test/crossing/callback.dart').absolute.path;
+    for (final strict in [false, true]) {
+      final program = path('callback-$strict');
+      final report = _build(compiler, control, program, strict: strict);
+      if (report != 'backend=ssa target=$_host' ||
+          _run(program, []) != '22\n') {
+        throw StateError('Callback control failed.');
+      }
+    }
     final probe = buildProbe(scratch);
+    final owner = path('owner');
+    _run('cc', [
+      '-fPIC',
+      '-pthread',
+      if (Platform.isMacOS) '-dynamiclib' else '-shared',
+      'test/crossing/ownership.c',
+      '-o',
+      owner,
+    ]);
     for (final (name, expected, args) in [
       ('values', 'ok\n', ['parallel']),
+      ('ownership', '906\nbalanced\n', [owner, 'parallel']),
       ('heap', '16809984\n', <String>[]),
     ]) {
       final entry = File('test/crossing/$name.dart');
       print('\n### $name worker ownership\n');
+      var overlapped = false;
       for (final policy in ['0', 'auto', '1,none']) {
         final binary = path('$name-$policy');
         final source = entry.absolute.path;
         final report = _build(compiler, source, binary, policy: policy);
         if (report != 'backend=mixed target=$_host') throw StateError(report);
         await _contract(name, source, binary, policy: policy);
-        observeBatch(
+        final overlap = observeBatch(
           binary,
           probe,
           '$name --parallel=$policy',
@@ -158,6 +178,10 @@ final class _Comparison(
           expected: expected,
           serial: name == 'heap' || policy == '0',
         );
+        if (overlap > 0) overlapped = true;
+      }
+      if (name != 'heap' && !overlapped) {
+        throw StateError('No measured native thread overlap in $name.');
       }
     }
   }
@@ -426,12 +450,14 @@ Future<void> _contract(
     'mixed' => {'install', 'build', 'sum'},
     'heap' => {'combine', 'first', 'update'},
     'values' => {'choose', 'outer', 'score'},
+    'ownership' => {'next', 'across', 'respond'},
     'many' || 'crossing' => {'area', 'side', 'larger', 'second', 'link'},
     _ => <String>{},
   };
   final edge = switch (name) {
     'mixed' => ('install', 'publish'),
     'values' => ('outer', 'append'),
+    'ownership' => ('across', 'nativeCall'),
     _ => null,
   };
   final incoming = switch (name) {

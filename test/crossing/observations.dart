@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ffi';
 
 final class Key(final int id);
 
@@ -53,6 +54,21 @@ WeakReference<Key> release(Key detach) {
 }
 
 void main() {
+  for (final key in <Object>[
+    1,
+    0.25,
+    'key',
+    true,
+    (1, 2),
+    Pointer<Void>.fromAddress(16),
+  ]) {
+    try {
+      WeakReference<Object>(key);
+    } catch (_) {
+      continue;
+    }
+    throw 'invalid weak target';
+  }
   final first = fresh(5);
   final end = connect(first);
   final key = fresh(5);

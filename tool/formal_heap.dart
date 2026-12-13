@@ -159,6 +159,7 @@ int _checkHeapFrames(List<String> lines) {
           indirectBytes: 0,
           frameBytes: wordServiceFrameBound,
         );
+        if (mixed) _ownerFrames(lines, linux, bounds);
         final ids = {
           for (final (i, b) in services.indexed) b.declaration: i + 1,
         };
@@ -209,4 +210,26 @@ int _emittedFrameBytes(LirFunction body, int unit, bool mixed) {
   };
   if (bytes >= 4096) throw StateError('Multiple page adjustments in $sym');
   return bytes + 16;
+}
+
+/// Read both service depths from the emitted call graphs. Include a path
+/// where the barrier is smaller than dispatch and one with a full trace.
+void _ownerFrames(List<String> lines, bool linux, Map<Declaration, int> heap) {
+  final trace = _ThreadTrace(linux: linux, persistent: true).._build(2);
+  final indirect =
+      integerFrameBound(trace._code[_ThreadTrace._whole]!) + sumRangeValues * 8;
+  final dispatch = callFrameBounds(
+    trace._services,
+    indirectBytes: indirect,
+  )[runRanges]!;
+  final bodies = [_squareBody(0), _counted(StringBuffer(), _a, 2, 0, 0, false)];
+  final work = scalarWork(bodies, scalars: {_square, _a}, frameBytes: _frame);
+  final workers = [work[_a]!.stackBytes, work[_square]!.stackBytes];
+  for (final service in [allocateObject, rememberStore]) {
+    final depth = heap[service]!;
+    final peak = ownerCallBound(depth, dispatch, workers);
+    final check = 'scalars.ownerPeak $depth $dispatch $workers';
+    lines.add('example : $check $peak = true := by decide +kernel');
+    lines.add('example : $check ${peak - 1} = false := by decide +kernel');
+  }
 }

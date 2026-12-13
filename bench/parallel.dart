@@ -173,7 +173,7 @@ List<(int, int, int)> _samples(ProcessResult run) => [
 /// One batch, joined in reverse creation order. Count the owner once.
 /// CPU beyond wall time requires simultaneous execution. With P threads
 /// at most P - 1 ns of excess CPU can accrue in one ns of overlap.
-void observeBatch(
+int observeBatch(
   String binary,
   String probe,
   String name, {
@@ -184,14 +184,21 @@ void observeBatch(
   final run = _run(binary, args, _inject(probe));
   if (expected != null && run.stdout != expected) throw StateError(name);
   final samples = _samples(run);
+  recordMeasurement('joins', name, {
+    'serial': serial,
+    'nanoseconds': [
+      for (final (owner, worker, wall) in samples)
+        {'owner': owner, 'worker': worker, 'wall': wall},
+    ],
+  });
   if (serial) {
     if (run.stderr != '') throw StateError('$name: ${run.stderr}');
     print('$name stayed on the owner.');
-    return;
+    return 0;
   }
   if (samples.isEmpty) {
     print('$name ran serially at the sampled pressure.');
-    return;
+    return 0;
   }
   final (caller, _, wall) = samples.last;
   final workers = samples.fold<int>(0, (n, s) => n + s.$2);
@@ -200,6 +207,7 @@ void observeBatch(
     '$name used ${samples.length} helpers. Caller $caller ns, '
     'workers $workers ns, elapsed $wall ns, overlap at least $overlap ns.',
   );
+  return overlap;
 }
 
 /// Demonstrate concurrency with the entire program confined to one CPU.

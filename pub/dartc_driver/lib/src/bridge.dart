@@ -100,12 +100,19 @@ final _managedFrames = _heapFrameBounds(mixed: true);
 Set<Declaration> _boundedBridge(
   Map<Declaration, MirFunction> prepared,
   Set<Declaration> scalars,
-  Iterable<Declaration> guarded,
-  int Function(MirFunction, HeapCalls) bound,
-) {
+  Iterable<Declaration> guarded, {
+  Map<Declaration, MirFunction>? plan,
+  int dispatch = 0,
+}) {
   final calls = _heapCalls(prepared, imports: guarded);
-  int frame(MirFunction f) => bound(f, calls);
-  final work = scalarWork(prepared.values, scalars: scalars, frameBytes: frame);
+  MirFunction code(MirFunction f) => plan?[f.declaration] ?? f;
+  int frame(MirFunction f) => _nativeFrame(code(f), calls);
+  int batch(MirFunction f) => identical(f, code(f)) ? 0 : dispatch;
+  final work = scalarWork(
+    prepared.values,
+    scalars: scalars,
+    frameBytes: (f) => frame(f) + batch(f),
+  );
   final others = prepared.values.where(
     (b) =>
         !work.containsKey(b.declaration) &&
@@ -119,8 +126,16 @@ Set<Declaration> _boundedBridge(
     frameBytes: (id) => frame(prepared[id]!),
     serviceFrames: (id) {
       final body = prepared[id]!;
-      if (_allocates(body)) return _managedFrames[allocateObject]!;
-      return _usesHeap(body) ? _managedFrames[rememberStore]! : 0;
+      final heap = _allocates(body)
+          ? _managedFrames[allocateObject]!
+          : _usesHeap(body)
+          ? _managedFrames[rememberStore]!
+          : 0;
+      final extra = batch(body);
+      if (extra == 0) return heap;
+      return ownerCallBound(heap, extra, [
+        for (final target in body.callees) ?work[target]?.stackBytes,
+      ]);
     },
     knownStackFrames: {
       // A call through a checked entry ends this chain of unchecked frames.

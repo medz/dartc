@@ -24,6 +24,7 @@ import 'package:dartc_isa/allocation.dart'
         Location,
         callFrameBounds,
         integerFrameBound,
+        ownerCallBound,
         rootLocations,
         wordServiceFrameBound;
 import 'package:dartc_lowering/dartc_lowering.dart';
@@ -252,7 +253,6 @@ final class ObjectPlan(
       prepared,
       _code._scalars,
       _code.imports.keys,
-      _nativeFrame,
     );
     prepared.removeWhere((id, _) => !bounded.contains(id));
     return prepared;

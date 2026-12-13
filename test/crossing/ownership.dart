@@ -13,9 +13,22 @@ late final NativeFinalizer cleanup;
 late final Pointer<Void> Function() acquire;
 late final void Function(Pointer<Void>) release;
 late final int Function() outstanding;
-late final int Function(Pointer<NativeFunction<Local>>) invoke;
+late final int Function(Pointer<NativeFunction<Local>>, int) invoke;
 
 final shutdown = Lease();
+
+int sum(int n, int value) {
+  if (n < 1) return value;
+  return sum(n - 1, value + n);
+}
+
+// The two sums can run concurrently. The callback owns the object and
+// the sum difference is n for every positive input.
+int respond(int n) {
+  final original = Number(n);
+  final delta = sum(n, 0) - sum(n - 1, 0);
+  return next(original, delta).value;
+}
 
 void closePair() {
   final key = Number(0);
@@ -31,17 +44,18 @@ void closePair() {
 Number nativeCall(Number n) {
   final hold = Lease();
   final token = acquire();
-  cleanup.attach(hold, token, detach: hold, externalSize: 32);
+  // Finalizable keeps hold alive to block exit even after its last use.
+  cleanup.attach(hold, token, detach: n, externalSize: 32);
   final local = NativeCallable<Local>.isolateLocal((int arg) {
     final result = next(n, arg);
     if (arg < 0) throw result.value;
     return result.value;
   }, exceptionalReturn: -7);
-  final result = invoke(local.nativeFunction);
+  final result = invoke(local.nativeFunction, 4);
   local.close();
   local.close();
   if (outstanding() != 2) throw 'early release';
-  cleanup.detach(hold);
+  cleanup.detach(n);
   release(token);
   return next(n, result);
 }
@@ -52,7 +66,7 @@ Number across(Number sole, Number argument) {
 }
 
 void main(List<String> args) {
-  final lib = DynamicLibrary.open(args.single);
+  final lib = DynamicLibrary.open(args.first);
   final callback = lib.lookup<NativeFunction<Void Function(Pointer<Void>)>>(
     'release',
   );
@@ -67,8 +81,8 @@ void main(List<String> args) {
   );
   invoke = lib
       .lookupFunction<
-        Int64 Function(Pointer<NativeFunction<Local>>),
-        int Function(Pointer<NativeFunction<Local>>)
+        Int64 Function(Pointer<NativeFunction<Local>>, Int64),
+        int Function(Pointer<NativeFunction<Local>>, int)
       >('invoke');
   final post = lib
       .lookupFunction<
@@ -80,6 +94,21 @@ void main(List<String> args) {
     closePair();
   }
   final saved = across(Number(8), Number(5));
+  final reference = WeakReference(saved);
+  final compute = NativeCallable<Local>.isolateLocal(
+    respond,
+    exceptionalReturn: -7,
+  );
+  final count = args.length == 1 ? 11 : 60000000;
+  final result = invoke(compute.nativeFunction, count);
+  compute.close();
+  if (result != 200 * count - 1 || !identical(reference.target, saved)) {
+    throw 'callback lost root';
+  }
+  if (args.length > 1) {
+    print(saved.value);
+    return;
+  }
   late final NativeCallable<Listener> listener;
   listener = NativeCallable<Listener>.listener((int n) {
     print(next(saved, n).value);

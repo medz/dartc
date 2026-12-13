@@ -102,7 +102,10 @@ The proof assumes valid byte ranges held live by the owner.
 [The runtime binding](../tool/formal_threads.dart) interprets the emitted
 LIR with cooperative threads. It also checks the stack bound of each
 service against its direct calls and the maximum adapter frame at indirect
-calls. Reducing the dispatch bound by one byte must fail. The model assumes
+calls. For a managed owner, the [heap binding](../tool/formal_heap.dart)
+checks the maximum of two paths. One calls a heap service. The other
+dispatches and runs a scalar job on the owner. Lean proves the bound covers
+every job and rejects a one-byte reduction. The model assumes
 `integerFrameBound` for a single frame and excludes system library frames.
 The interpreter checks actual intervals, addresses, sizes
 and both published permits and observed claimants. It exercises isolated

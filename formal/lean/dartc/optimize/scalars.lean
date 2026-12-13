@@ -53,6 +53,26 @@ theorem fits (h : edges.all valid = true) (path : Frames edges a n) :
     simp only [valid, decide_eq_true_eq] at ok
     exact Nat.le_trans (Nat.add_le_add_left ih _) ok.2
 
+/-- The calling thread joins one scalar invocation at a time. Its heap
+    services run outside dispatch. Check the least bound on both paths. -/
+def ownerPeak (heap dispatch : Nat) (workers : List Nat) (peak : Nat) : Bool :=
+  decide (peak = max heap (dispatch + workers.foldr Nat.max 0))
+
+theorem ownerPeak_sound (h : ownerPeak heap dispatch workers peak = true) :
+    heap ≤ peak ∧ dispatch ≤ peak ∧ ∀ w ∈ workers, dispatch + w ≤ peak := by
+  simp only [ownerPeak, decide_eq_true_eq] at h
+  subst peak
+  refine ⟨Nat.le_max_left .., Nat.le_trans (Nat.le_add_right ..) (Nat.le_max_right ..), ?_⟩
+  intro w hw
+  apply Nat.le_trans _ (Nat.le_max_right ..)
+  apply Nat.add_le_add_left
+  induction workers with
+  | nil => simp at hw
+  | cons a tail ih =>
+    rcases List.mem_cons.mp hw with rfl | rest
+    · exact Nat.le_max_left ..
+    · exact Nat.le_trans (ih rest) (Nat.le_max_right ..)
+
 inductive Step (edges : List Arc) : State → State → Prop
   | call (e : Arc.call a b frame ∈ edges) : Step edges (b, m) (a, n)
   | flow (e : Arc.flow a b ∈ edges) : Step edges (b, n) (a, n)

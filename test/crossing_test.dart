@@ -64,8 +64,8 @@ void main() {
       test('native ownership across callbacks and shutdown$mir$mode', () async {
         final exe = await buildMixed(
           'test/crossing/ownership.dart',
-          const {'next', 'across'},
-          calledFromLegacy: const {'next', 'across'},
+          const {'next', 'across', 'respond'},
+          calledFromLegacy: const {'next', 'across', 'respond'},
           callsToLegacy: const {('across', 'nativeCall')},
           options: options,
         );
@@ -107,17 +107,28 @@ void main() {
         );
         await expectRuns(exe, output: '16809984\n');
       });
+      test('dispatch and aliases across mixed calls$mir$mode', () async {
+        const bodies = {'area', 'side', 'larger', 'second', 'link'};
+        final exe = await buildMixed(
+          'test/crossing/objects.dart',
+          bodies,
+          calledFromLegacy: bodies,
+          options: options,
+        );
+        await expectRuns(exe, output: '616686296\n');
+      });
     }
-
-    test('objects cross between the two compilers'
-        '${optimizations.isEmpty ? ', without optimization' : ''}', () async {
-      final executable = await buildMixed(
-        'test/crossing/objects.dart',
-        const {'area', 'side', 'larger', 'second', 'link'},
-        calledFromLegacy: const {'area', 'side', 'larger', 'second', 'link'},
-        options: CompileOptions(target: target, optimizations: optimizations),
-      );
-      await expectRuns(executable, output: '616686296\n');
-    });
   }
+
+  test('the C callback body runs through SSA alone', () async {
+    final owner = File('test/crossing/ownership.dart').absolute.uri.toString();
+    final program = await build(
+      'test/crossing/callback.dart',
+      options: CompileOptions(target: target, collectsAlways: true),
+      contract: SsaExecutableContract(
+        requiredBodies: {(library: owner, name: 'respond')},
+      ),
+    );
+    await expectRuns(program, output: '22\n');
+  });
 }

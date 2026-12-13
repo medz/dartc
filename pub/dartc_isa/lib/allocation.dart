@@ -31,6 +31,16 @@ extension type const Location._(int _code) {
   return (slots: slots..sort(), registers: bank..sort());
 }
 
+/// The owner calls the heap and the dispatcher separately. A dispatch
+/// includes at most one synchronous scalar call at any point on this stack.
+int ownerCallBound(int heap, int dispatch, Iterable<int> scalars) {
+  var peak = dispatch > heap ? dispatch : heap;
+  for (final bytes in scalars) {
+    if (dispatch + bytes > peak) peak = dispatch + bytes;
+  }
+  return peak;
+}
+
 /// A frame record and at most one word per LIR value, for its spill or a
 /// distinct saved register, plus storage borrowed by callees. Count
 /// even tail transfers and frameless leaves as full calls for this bound.
