@@ -6,6 +6,9 @@ part 'src/cells.dart';
 part 'src/constructions.dart';
 part 'src/boolean_returns.dart';
 part 'src/leaf_calls.dart';
+part 'src/parallel.dart';
+part 'src/reductions.dart';
+part 'src/scalars.dart';
 
 extension MirOptimization on MirFunction {
   /// Substitutes effect-free constant results known for this closed program.
@@ -45,16 +48,28 @@ extension MirOptimization on MirFunction {
     final projected = constructInLoops(
       accumulateSums(_foldBooleanReturns(_foldLocalValues(this))),
     );
-    final forwards = {
-      for (final block in projected.blocks)
-        if (block.parameters.isEmpty && block.definitions.isEmpty)
-          if (block.end case Jump(:final edge)) block.id: edge,
-    };
-    // A loop leaves a block that only returned the recursive arms' results
-    // without predecessors.
-    if (forwards.isEmpty) return withBlocks(_reachable(projected.blocks));
+    final forwards = <BlockId, Edge>{}, tails = <BlockId, Return>{};
+    _Returns? returning;
+    for (final block in projected.blocks) {
+      if (block.end case Jump(:final edge)) {
+        if (block.parameters.isEmpty && block.definitions.isEmpty) {
+          forwards[block.id] = edge;
+        } else if (block.definitions.lastOrNull
+            case (final id, StaticCall(:final target))
+            when target == declaration &&
+                (returning ??= _Returns(projected)).value(block.end) == id) {
+          // A conditional expression can hide a tail transfer behind a join.
+          // Expose it before bounding the stack for a native worker.
+          tails[block.id] = Return(id);
+        }
+      }
+    }
+    // A loop can leave the recursive arms' old return block unreachable.
+    if (forwards.isEmpty && tails.isEmpty) {
+      return withBlocks(_reachable(projected.blocks));
+    }
     Edge forward(Edge edge) => forwards[edge.block] ?? edge;
-    final forwarded = <BlockId, BasicBlock<MirOp>>{};
+    final forwarded = <BasicBlock<MirOp>>[];
     for (final block in projected.blocks) {
       final end = switch (block.end) {
         Branch(:final condition, :final yes, :final no) => Branch(
@@ -62,18 +77,40 @@ extension MirOptimization on MirFunction {
           forward(yes),
           forward(no),
         ),
-        Jump(:final edge) => Jump(forward(edge)),
+        Jump(:final edge) => tails[block.id] ?? Jump(forward(edge)),
         final Return end => end,
       };
-      forwarded[block.id] = BasicBlock(
-        block.id,
-        block.parameters,
-        block.definitions,
-        end,
+      forwarded.add(
+        BasicBlock(
+          block.id,
+          block.parameters,
+          block.definitions,
+          end,
+          cold: block.cold,
+        ),
       );
     }
-    return withBlocks(_reachable(forwarded.values));
+    return withBlocks(_reachable(forwarded));
   }
+}
+
+/// A result returned directly or passed to a block that just returns it.
+final class _Returns(MirFunction body) {
+  final _blocks = {
+    for (final block in body.blocks)
+      if ((block.definitions, block.parameters, block.end)
+          case ([], [final parameter], Return(:final value))
+          when value == parameter)
+        block.id,
+  };
+
+  ValueId? value(Transfer end) => switch (end) {
+    Return(:final value) => value,
+    Jump(edge: Edge(:final block, arguments: [final value]))
+        when _blocks.contains(block) =>
+      value,
+    _ => null,
+  };
 }
 
 MirFunction _foldLocalValues(MirFunction body) {

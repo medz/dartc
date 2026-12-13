@@ -1,0 +1,267 @@
+/// Compare generated modes with the same compiler and host.
+/// Usage: dart run bench/parallel.dart dartc [embedded-main.dart [old-dartc [rounds]]]
+library;
+
+import 'dart:io';
+import 'dart:math';
+
+import 'compare.dart' show compareExecutables, peakBytes;
+
+void main(List<String> arguments) {
+  final compiler = File(arguments.first).absolute.path;
+  final previous = arguments.elementAtOrNull(2);
+  final compareNative =
+      previous != null &&
+      (_run(previous, ['--help']).stdout as String).contains('--parallel');
+  final scratch = Directory.systemTemp.createTempSync('dartc-parallel-');
+  try {
+    String build(String name, String? policy, {String? before}) {
+      final label = before == null ? policy ?? 'serial' : 'previous';
+      final exe = '${scratch.path}/$name-$label';
+      final result = _run(before ?? compiler, [
+        'test/parallel/$name.dart',
+        if (name != 'transfer') '--require-ssa',
+        '--report-backend',
+        if (policy != null) '--parallel=$policy',
+        '-o',
+        exe,
+      ]);
+      final report = (result.stdout as String).split('\n').first;
+      print('$name $label `$report`');
+      return exe;
+    }
+
+    final probe = _probe(scratch);
+    final serial = build('pair', null), parallel = build('pair', 'auto');
+    final fixed = build('pair', '1,none');
+    final prior = compareNative
+        ? build('pair', 'auto', before: previous)
+        : null;
+    _observe(parallel, probe, 'auto');
+    _observe(fixed, probe, 'one helper');
+    if (Platform.isLinux) _oneCpu(fixed, probe);
+    final group = build('group', null), many = build('group', 'auto');
+    final batches = build('batches', null), seeded = build('batches', 'auto');
+    final copy = build('transfer', null), ranges = build('transfer', 'auto');
+    print('');
+    print('| Program | File | Text | Time | Spread | Peak RSS | Gain |');
+    print('| --- | ---: | ---: | ---: | ---: | ---: | --- |');
+    _pairs(scratch, serial, parallel, fixed, prior);
+    compareExecutables(
+      'alternating',
+      batches,
+      seeded,
+      [],
+      '-7041138326721916728\n',
+      scratch,
+    );
+    compareExecutables(
+      '14 calls',
+      group,
+      many,
+      [],
+      '2659896744639301415\n',
+      scratch,
+    );
+    compareExecutables('copy', copy, ranges, [], '4\n', scratch);
+    compareExecutables('overlap', copy, ranges, ['alias'], '4\n', scratch);
+    if (arguments.length > 1) {
+      _selfBuild(
+        compiler,
+        arguments[1],
+        scratch,
+        probe,
+        compareNative ? null : previous,
+        int.parse(arguments.elementAtOrNull(3) ?? '1'),
+      );
+    }
+  } finally {
+    scratch.deleteSync(recursive: true);
+  }
+}
+
+void _pairs(
+  Directory scratch,
+  String serial,
+  String parallel,
+  String fixed,
+  String? prior,
+) {
+  for (final (name, args, n, m, times) in [
+    ('small', 2, 100, 100, 1),
+    ('uneven', 1, 60000000, 100, 1),
+    ('large', 0, 60000000, 60000000, 1),
+    for (final k in [1, 4, 8, 10, 12, 14, 16, 20, 24, 40])
+      ('${k * 25}k x160', k + 2, k * 25000, k * 25000, 160),
+  ]) {
+    final sum = (_squares(n) + _squares(m + 1)) * BigInt.from(times);
+    final input = List.filled(args, 'x'), output = '${sum.toSigned(64)}\n';
+    compareExecutables(name, serial, parallel, input, output, scratch);
+    if (prior != null) {
+      compareExecutables(
+        'previous $name',
+        prior,
+        parallel,
+        input,
+        output,
+        scratch,
+      );
+    }
+    if (args == 0 || args == 12) {
+      compareExecutables('$name fixed', serial, fixed, input, output, scratch);
+    }
+  }
+}
+
+BigInt _squares(int n) =>
+    BigInt.from(n) *
+    BigInt.from(n + 1) *
+    BigInt.from(n * 2 + 1) ~/
+    BigInt.from(6);
+
+String _probe(Directory scratch) {
+  final probe = '${scratch.path}/observe.${Platform.isMacOS ? 'dylib' : 'so'}';
+  _run('cc', [
+    if (Platform.isMacOS) '-dynamiclib' else ...['-shared', '-fPIC'],
+    'test/parallel/observe.c',
+    if (Platform.isLinux) ...['-ldl', '-pthread'],
+    '-o',
+    probe,
+  ]);
+  return probe;
+}
+
+Map<String, String> _inject(String probe) => {
+  Platform.isMacOS ? 'DYLD_INSERT_LIBRARIES' : 'LD_PRELOAD': probe,
+};
+
+List<(int, int, int)> _samples(ProcessResult run) => [
+  for (final line in (run.stderr as String).split('\n'))
+    if (line.split(' ') case ['joined', final owner, final worker, final wall])
+      (int.parse(owner), int.parse(worker), int.parse(wall)),
+];
+
+/// One batch, joined in reverse creation order. Count the owner once.
+/// CPU beyond wall time requires simultaneous execution. With P threads
+/// at most P - 1 ns of excess CPU can accrue in one ns of overlap.
+void _observe(String binary, String probe, String name) {
+  final samples = _samples(_run(binary, [], _inject(probe)));
+  if (samples.isEmpty) {
+    print('$name ran serially at the sampled pressure.');
+    return;
+  }
+  final (caller, _, wall) = samples.last;
+  final workers = samples.fold<int>(0, (n, s) => n + s.$2);
+  final overlap = max(0, caller + workers - wall) ~/ samples.length;
+  print(
+    '$name used ${samples.length} helpers. Caller $caller ns, '
+    'workers $workers ns, elapsed $wall ns, overlap at least $overlap ns.',
+  );
+}
+
+/// Demonstrate concurrency with the entire program confined to one CPU.
+/// Do not infer simultaneous CPU time from the existence of two threads.
+void _oneCpu(String binary, String probe) {
+  final allowed = File('/proc/self/status')
+      .readAsLinesSync()
+      .firstWhere((line) => line.startsWith('Cpus_allowed_list:'));
+  final cpu = RegExp(r'\d+').firstMatch(allowed)![0]!;
+  final run = _run('taskset', ['-c', cpu, binary], _inject(probe));
+  if (run.stdout != '4722960623380085505\n' || _samples(run).length != 1) {
+    throw StateError('Did not finish on one CPU.');
+  }
+  print('The caller and one helper also ran on Linux CPU $cpu alone.');
+}
+
+/// Compile the same entry with the same settings. Only the program doing
+/// the compilation changes. Probe the generated worker in a separate run.
+void _selfBuild(
+  String compiler,
+  String source,
+  Directory scratch,
+  String probe,
+  String? previous,
+  int rounds,
+) {
+  if (rounds < 1) throw ArgumentError.value(rounds, 'rounds');
+  print('\n## Compiler self-builds\n');
+  final serial = '${scratch.path}/compiler-serial';
+  final automatic = '${scratch.path}/compiler-auto';
+  final rebuilt = '${scratch.path}/rebuilt';
+  final observed = '${scratch.path}/observed';
+  final common = [source, '--symbols', '--report-backend'];
+  _run(compiler, [...common, '--parallel=0', '-o', serial]);
+  _measure('Serial compiler', serial, [
+    ...common,
+    '--parallel',
+    '-o',
+    automatic,
+  ]);
+  // Alternate which compiler runs first. Compare every result with the
+  // first output from the same revision, outside the timed interval.
+  final baseline = '${scratch.path}/previous';
+  final builds = [
+    if (previous != null)
+      ('Previous dispatcher', previous, '--workers=2', baseline),
+    ('Parallel compiler', automatic, '--parallel', automatic),
+  ];
+  for (var i = 0; i < rounds; i++) {
+    final order = i.isEven ? builds : builds.reversed;
+    for (final (label, exe, flag, reference) in order) {
+      _measure(label, exe, [...common, flag, '-o', rebuilt]);
+      if (i == 0 && reference == baseline) {
+        File(rebuilt).renameSync(baseline);
+      } else {
+        _run('cmp', [reference, rebuilt]);
+      }
+    }
+  }
+  final symbol = (_run('nm', [automatic]).stdout as String)
+      .split('\n')
+      .singleWhere((s) => s.endsWith(' dartc:runtime.worker'));
+  final address = int.parse(symbol.split(' ').first, radix: 16);
+  final offset = address - (Platform.isMacOS ? 0x100000000 : 0);
+  final run = _run(
+    automatic,
+    [...common, '--parallel', '-o', observed],
+    {..._inject(probe), 'PROBE_ENTRY': offset.toRadixString(16)},
+  );
+  _run('cmp', [automatic, observed]);
+  final samples = _samples(run);
+  if (samples.isEmpty) throw StateError('No generated worker joined.');
+  final cpu = samples.fold<int>(0, (n, s) => n + s.$2);
+  final hash = (_run('shasum', ['-a', '256', automatic]).stdout as String)
+      .split(' ')
+      .first;
+  print(
+    'The three outputs match. SHA-256 `$hash`. '
+    'Observed ${samples.length} native joins and $cpu ns of worker CPU.',
+  );
+}
+
+void _measure(String label, String exe, List<String> args) {
+  final watch = Stopwatch()..start();
+  final result = _run('/usr/bin/time', [
+    Platform.isMacOS ? '-l' : '-v',
+    exe,
+    ...args,
+  ]);
+  watch.stop();
+  final rss = peakBytes(result.stderr as String);
+  final report = (result.stdout as String).split('\n').first;
+  print(
+    '- $label took ${(watch.elapsedMicroseconds / 1e6).toStringAsFixed(2)} s, '
+    '${(rss / (1 << 20)).toStringAsFixed(1)} MiB peak RSS, '
+    '${File(args.last).lengthSync()} bytes, `$report`.',
+  );
+}
+
+ProcessResult _run(
+  String command,
+  List<String> args, [
+  Map<String, String>? env,
+]) {
+  final result = Process.runSync(command, args, environment: env);
+  if (result.exitCode != 0) throw StateError('$command: ${result.stderr}');
+  return result;
+}

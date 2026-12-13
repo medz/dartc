@@ -29,9 +29,14 @@ void main() {
           ),
       },
     );
-    expect(code.data.alignment, 16);
-    expect(code.data.offsets['data'], 4096);
     expect(code.text.relocations.map((r) => r.addend), [0, 0, 8]);
+    final prefix = NativeObject(code.text, zeroFill: const {'prefix': 4088});
+    final extended = prefix.including([], zeroFill: const {'data': 16});
+    for (final object in [code, extended]) {
+      expect(object.data.alignment, 16);
+      expect(object.data.offsets['data'], 4096);
+      writeElfObject(object, .arm64);
+    }
   });
 
   test('a host linker cannot carry a scaled offset into a shared page', () {
@@ -44,21 +49,26 @@ void main() {
   });
 
   test('a gap before zero-filled data needs no file bytes', () {
-    final code = NativeObject(
-      TextSection(Uint8List(0), const {}, const []),
-      objects: {
-        'x': DataFragment(
-          Uint8List.fromList([1]),
-          const {},
-          writable: true,
-          spacing: 16,
-        ),
-      },
-      zeroFill: const {'y': 8},
-    );
-    expect(code.data.bytes, [1]);
-    expect(code.data.offsets['y'], 16);
-    expect(code.data.memoryBytes, 24);
+    final text = TextSection(Uint8List(0), const {}, const []);
+    final objects = {
+      'x': DataFragment(
+        Uint8List.fromList([1]),
+        const {},
+        writable: true,
+        spacing: 16,
+      ),
+    };
+    const tail = {'y': 8};
+    final prefix = NativeObject(text, objects: objects);
+    expect(prefix.data.memoryBytes, 1);
+    for (final code in [
+      NativeObject(text, objects: objects, zeroFill: tail),
+      prefix.including([], zeroFill: tail),
+    ]) {
+      expect(code.data.bytes, [1]);
+      expect(code.data.offsets['y'], 16);
+      expect(code.data.memoryBytes, 24);
+    }
   });
 
   test('local definitions satisfy imports and the object owns its bytes', () {

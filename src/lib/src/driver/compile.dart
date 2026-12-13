@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:dartc/compiler_api.dart'
-    show CompileOptions, LibraryKind, Optimization, Target;
+    show CompileOptions, LibraryKind, Optimization;
 import 'package:dartc_compiler/emit.dart';
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/lower.dart';
@@ -84,15 +84,14 @@ Future<ExecutableBuild> buildExecutable(
       for (final unit in library.units) unit.path,
   ]);
   final required = requireSsa || contract != null;
-  if (!options.ssa && !required) {
-    return _executable(program, path, options, wantsSsa: false, assets: assets);
-  }
+  final useSsa = options.ssa || required;
+  ExecutableBuild Function() emit;
   try {
-    return await _executable(
+    emit = _prepareExecutable(
       program,
       path,
       options,
-      wantsSsa: true,
+      wantsSsa: useSsa,
       requireSsa: requireSsa,
       contract: contract,
       verifiesSsa: verifiesSsa,
@@ -100,58 +99,52 @@ Future<ExecutableBuild> buildExecutable(
     );
   } on CompileFailure catch (failure) {
     // By default, the existing compiler alone builds what SSA refuses.
-    if (required || !failure.problems.every(_isUnsupported)) rethrow;
-    final legacy = await _executable(
+    if (!useSsa || required || !failure.problems.every(_isUnsupported)) rethrow;
+    emit = _prepareExecutable(
       program,
       path,
       options,
       wantsSsa: false,
       assets: assets,
-    );
-    return (
-      bytes: legacy.bytes,
-      backend: legacy.backend,
-      functions: legacy.functions,
-      fallback: failure.problems.first,
+      problem: failure.problems.first,
     );
   }
+  // Let the resolver's callbacks return before allocating the machine program.
+  return Future.microtask(emit);
 }
 
 bool _isUnsupported(SourceProblem problem) =>
     problem.message.startsWith('Not supported yet: ');
 
-Future<ExecutableBuild> _executable(
+ExecutableBuild Function() _prepareExecutable(
   SourceProgram program,
   String path,
   CompileOptions options, {
   required bool wantsSsa,
+  SourceProblem? problem,
   bool requireSsa = false,
   SsaExecutableContract? contract,
   bool? verifiesSsa,
   AssetDemands? assets,
-}) async {
+}) {
   final target = options.target;
   final plan = wantsSsa
-      ? _plan(program, target, executable: true, verifiesSsa: verifiesSsa)
+      ? _plan(program, options, executable: true, verifiesSsa: verifiesSsa)
       : null;
-  final simplifies = options.optimizations.contains(Optimization.simplifyMir);
-  final command = await plan?.command(
+  final command = plan?.command(
     identifier: Uri.file(path).pathSegments.last,
     namesFunctions: options.namesFunctions,
-    simplifies: simplifies,
     collectsAlways: options.collectsAlways,
-    workers: options.workers,
     contract: contract,
   );
   if (command case SsaCommandImage(image: (:final bytes, :final functions))) {
-    return (
+    return () => (
       bytes: bytes,
       backend: ExecutableBackend.ssa,
       functions: (pub: functions, all: functions),
       fallback: null,
     );
   }
-  SourceProblem? problem;
   if (command case SsaCommandFallback refusal) {
     problem = SourceProblem(
       refusal.position?.path ?? program.main.units.first.path,
@@ -170,36 +163,30 @@ Future<ExecutableBuild> _executable(
     bridge: plan?.bridge ?? noBridge,
     assets: assets,
   );
-  var code = _emit(module, options);
-  var owned = 0;
-  if (plan != null) {
-    final fragments = await plan.compileBridge(
-      code.externals,
-      simplifies: simplifies,
-      workers: options.workers,
-      onBatch: contract?.onBatch,
+  final compiler = plan?.bridgeCompiler(executable: true);
+  return () {
+    final code = _emit(module, options);
+    final bridge = compiler?.compile(code.externals, contract: contract);
+    final owned = bridge?.fragments.length ?? 0;
+    return (
+      bytes: linkExecutable(
+        code,
+        target,
+        entry: entrySymbol,
+        bridge: bridge,
+        identifier: Uri.file(path).pathSegments.last,
+        namesFunctions: options.namesFunctions,
+      ),
+      backend: owned == 0 ? ExecutableBackend.legacy : ExecutableBackend.mixed,
+      functions: (pub: owned, all: code.functionNames.length + owned),
+      fallback: problem,
     );
-    contract?.checkBodies(plan, fragments);
-    owned = fragments.length;
-    code = code.including(fragments);
-  }
-  return (
-    bytes: linkExecutable(
-      code,
-      target,
-      entry: entrySymbol,
-      identifier: Uri.file(path).pathSegments.last,
-      namesFunctions: options.namesFunctions,
-    ),
-    backend: owned == 0 ? ExecutableBackend.legacy : ExecutableBackend.mixed,
-    functions: (pub: owned, all: code.functionNames.length),
-    fallback: problem,
-  );
+  };
 }
 
 ObjectPlan _plan(
   SourceProgram program,
-  Target target, {
+  CompileOptions options, {
   bool executable = false,
   List<CExport<SourceUnit>> exports = const [],
   bool? verifiesSsa,
@@ -209,7 +196,12 @@ ObjectPlan _plan(
       if (!library.element.isInSdk)
         for (final unit in library.units) unit.ast,
   ],
-  target: target,
+  target: options.target,
+  simplifies: options.optimizations.contains(Optimization.simplifyMir),
+  parallel: (
+    resident: options.parallel.resident,
+    maximum: options.parallel.maximum,
+  ),
   entry: executable ? program.main.element.entryPoint : null,
   cExports: exports,
   verifiesSsa: verifiesSsa,
@@ -220,6 +212,8 @@ ObjectPlan _plan(
       .where((l) => l.element.uri == e.uri)
       .expand((l) => l.units.map((u) => u.ast)),
 );
+
+typedef _LibraryBuild = ({Uint8List bytes, String header});
 
 /// Compiles the library at [path], which uses [sdk]. Also gives a header of C
 /// for the functions that it exports.
@@ -239,14 +233,16 @@ Future<({Uint8List bytes, String header})> buildLibrary(
 }) async {
   final program = await loadProgram(path, sdk: sdk);
   if (options.ssa && (kind == .object || kind == .static)) {
+    _LibraryBuild Function()? emit;
     try {
-      return await _ssaObject(program, options, ssaContract, kind, name);
+      emit = _prepareObject(program, options, ssaContract, kind, name);
     } on CompileFailure catch (failure) {
       // By default, the existing compiler alone builds what SSA refuses.
       if (ssaContract != null || !failure.problems.every(_isUnsupported)) {
         rethrow;
       }
     }
+    if (emit != null) return Future.microtask(emit);
   }
   if (ssaContract != null) {
     throw CompileFailure([
@@ -263,56 +259,35 @@ Future<({Uint8List bytes, String header})> buildLibrary(
     target: options.target,
     checksAssertions: options.checksAssertions,
   );
-  final code = _emit(module, options);
-  final bytes = writeNativeLibrary(
-    code,
-    options.target,
-    kind,
-    name: name,
-    installName: installName,
-    namesFunctions: options.namesFunctions,
+  return Future.microtask(
+    () => (
+      bytes: writeNativeLibrary(
+        _emit(module, options),
+        options.target,
+        kind,
+        name: name,
+        installName: installName,
+        namesFunctions: options.namesFunctions,
+      ),
+      header: header,
+    ),
   );
-  return (bytes: bytes, header: header);
 }
 
 /// An object of [program], in which the SSA compiler builds the
 /// functions it supports and this compiler the rest, which may call them.
-Future<({Uint8List bytes, String header})> _ssaObject(
+_LibraryBuild Function() _prepareObject(
   SourceProgram program,
   CompileOptions options,
   SsaObjectContract? contract,
   LibraryKind kind,
   String name,
-) async {
+) {
   final api = libraryInterface(program, options.target);
-  final plan = _plan(program, options.target, exports: api.entries);
-  final simplifies = options.optimizations.contains(Optimization.simplifyMir);
-  var object = await plan.library(
-    simplifies: simplifies,
-    workers: options.workers,
-    contract: contract,
-  );
-  if (object == null) {
-    contract?.beforeLegacyCode();
-    final module = translateExports(
-      program,
-      api.entries,
-      target: options.target,
-      checksAssertions: options.checksAssertions,
-      bridge: plan.bridge,
-    );
-    final code = _emit(module, options);
-    final fragments = await plan.compileBridge(
-      code.externals,
-      simplifies: simplifies,
-      workers: options.workers,
-      onBatch: contract?.onBatch,
-    );
-    contract?.checkBodies(plan, fragments);
-    object = code.including(fragments);
-  }
-  return (
-    header: api.header,
+  final plan = _plan(program, options, exports: api.entries);
+  final header = api.header;
+  _LibraryBuild write(NativeObject object) => (
+    header: header,
     bytes: writeNativeLibrary(
       object,
       options.target,
@@ -321,6 +296,25 @@ Future<({Uint8List bytes, String header})> _ssaObject(
       namesFunctions: options.namesFunctions,
     ),
   );
+  final object = plan.library(contract: contract);
+  if (object != null) return () => write(object);
+  contract?.beforeLegacyCode();
+  final module = translateExports(
+    program,
+    api.entries,
+    target: options.target,
+    checksAssertions: options.checksAssertions,
+    bridge: plan.bridge,
+  );
+  final compiler = plan.bridgeCompiler();
+  return () {
+    final code = _emit(module, options);
+    final (:fragments, :imports) = compiler.compile(
+      code.externals,
+      contract: contract,
+    );
+    return write(code.including(fragments, imports: imports));
+  };
 }
 
 NativeObject _emit(HirModule module, CompileOptions options) {

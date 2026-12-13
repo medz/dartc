@@ -60,6 +60,21 @@ Future<String> lean() async {
 
 Future<void> main() async => stdout.writeln(await lean());
 
+/// The TLA+ model checker for the native thread protocol.
+Future<String> tlc() async {
+  const digest =
+      '936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88';
+  final file = File('${_tools.path}/tla2tools.jar');
+  if (!file.existsSync() ||
+      '${await sha256.bind(file.openRead()).first}' != digest) {
+    await _download(
+      'https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar',
+      digest,
+    );
+  }
+  return file.path;
+}
+
 /// Downloads [url] into the tools directory, and fails unless it has
 /// [digest].
 Future<File> _download(String url, String digest) async {

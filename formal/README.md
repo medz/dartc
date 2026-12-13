@@ -8,6 +8,13 @@ proof does not cover fails.
 
 | Model | Proves | Checked against |
 | --- | --- | --- |
+| [Scalar call trees](lean/dartc/optimize/scalars.lean) | Accepted control and call edges descend and ordinary callees fit in the declared stack bound | MIR and frame bounds returned by `scalarWork` |
+| [Native service frames](lean/dartc/optimize/scalars.lean) | Every active chain of accepted calls fits its entry bound | LIR from `threadServices` and the output of `callFrameBounds` |
+| [Tail returns](lean/dartc/optimize/tails.lean) | Returning a result directly instead of passing it to a return block preserves the result and state | Conditional recursion before and after `MirFunction.optimize` |
+| [Independent calls](lean/dartc/optimize/parallel.lean) | Evaluating independent calls from one snapshot agrees with serial execution | Original MIR and the entire replacement from `ParallelCalls.schedule` |
+| [Range sums](lean/dartc/optimize/reductions.lean) | For the same term and invariant values, partitioning a nonnegative countdown preserves the folded word | Original and specialized MIR from `sumRange` for three guards, both seed positions and up to two captures |
+| [Native batches](lean/dartc/runtime/ranges.lean) | A claim makes progress, accepted slices cover each index once, wrapping sums commute, split copies cannot overwrite a source byte and team size respects demand and limits | Observations of the scheduler, worker entries and transfer LIR |
+| [Thread lifetime](Threads.tla) | In the explored interleavings each claim has one owner, the caller waits for all publications and shutdown either joins every worker or aborts on a failed join | Claim, join and abort traces of the interpreted native services |
 | [Native instruction encoding](lean/dartc/isa/encoding.lean) | A64 logical operations apply the requested mask, local branches reach their labels and x86-64 LEA computes the requested address | Instruction bytes, symbols, relocations and the offset map from the ISA assemblers |
 | [Inlined field readers](lean/dartc/optimize/leaf.lean) | Expanding a straight-line scalar leaf preserves the caller's result for every input and fixed heap | The MIR before and after `LeafInliner.inline` and mutations of the expanded body |
 | [x86-64 word selection](lean/dartc/x86_64/selection.lean) | A conditional move selects the requested word after a wrapping sum, and an immediate right shift implements unsigned division by a power of two | Complete leaves from `compileFunction` and mutations of their instruction bytes |
@@ -22,13 +29,86 @@ proof does not cover fails.
 
 Lean proves algorithms, with bit-vector facts by `bv_decide`. A protocol
 between threads gets a TLA+ model when `pub/` implements it, with its
-execution traces checked against the model. `tool/setup.dart` pins Lean by
-version and SHA-256 and installs it into `.dart_tool/tools`;
-`lean/lean-toolchain` names the same Lean for editors.
+execution traces checked against the model. `tool/setup.dart` pins Lean and
+TLC by version and SHA-256 and installs them into `.dart_tool/tools`.
+`lean/lean-toolchain` names the same Lean for editors. TLC needs `java` on
+the path.
 
 ```sh
 dart run tool/formal.dart
 ```
+
+## Native call groups and ranges
+
+[The MIR binding](../tool/formal_parallel.dart) supplies optimized
+countdowns with a tail call or an accumulator loop, a scalar leaf and
+callers with shared and distinct arguments. For a conditional tail call,
+`tails.sound` uses the MIR semantics to check the transfer through a block
+that only returns its parameter. `scalars.certified` orders edges
+by stack allowance, unsigned counter and remaining forward blocks.
+The guard excludes zero on every repeat, even for wrapping subtraction.
+The checker rejects self calls in bodies with frame storage. It uses the
+frame bound from lowering and assumes the ABI honors accepted tail
+transfers. `scalars.owned` checks that every read or write names a frame
+allocation in that activation and uses a slot below its width. The
+binding supplies the declared widths of cells, instances and records.
+It relies on the front end and lowering for the field layout.
+
+`parallel.split_sound` proves that deferring a result user preserves
+evaluation when it commutes with each definition it crosses.
+The [group checker](lean/dartc/optimize/parallel.lean) applies this twice,
+first to the argument producers, then to the calls. It checks the encoded
+job table, cost tests, private slots, worker addresses and result reads.
+For a range, it follows the entry argument to the tested and decremented
+counter. A dynamic cost test must read that same argument.
+`parallel.accepted_group` proves that evaluating each call on that snapshot
+delivers the same values to the continuation as serial execution. It assumes
+deterministic scalar operations on their operands and relies on MIR verification
+for value representation and dominance. The runtime interpreter and native
+tests exercise serial recovery from a failed thread start.
+
+[Counted sums](lean/dartc/optimize/reductions.lean) check the two versions
+of a canonical accumulator loop. Each slice starts at the comparison, then
+falls through to it after computing a term. A term can be any pure function
+of the index for fixed values of the invariant arguments. The translation
+binding checks the argument slots and exercises addition,
+subtraction, multiplication and a call into the verified scalar graph,
+with signed tests in both directions and a test for equality to zero.
+A tail-recursive sum can take its initial accumulator in either argument
+position. The two-capture case multiplies by a factor and adds a bias.
+The caller adds the seed exactly once, after combining the ranges.
+
+`reductions.sound` and `reductions.seeded_sound` check MIR shapes and
+prove a fold identity for natural-number bounds. They assume that both
+MIR bodies evaluate the same term function with the same captures.
+They do not derive that fact from MIR execution. Only positive counts
+split. An unsplit call retains its original high limit and uses zero as
+the lower bound. Negative counts, including wraparound with an equality
+guard, lie outside the fold identity.
+[Scheduling](lean/dartc/runtime/ranges.lean) proves coverage by descending
+intervals and equality of the partial sums under any completion order in
+64-bit arithmetic. A split transfer visits each destination byte once and
+cannot overlap the source. A single range relies on libc's `memmove`.
+The proof assumes valid byte ranges held live by the owner.
+
+[The runtime binding](../tool/formal_threads.dart) interprets the emitted
+LIR with cooperative threads. It also checks the stack bound of each
+service against its direct calls and the maximum adapter frame at indirect
+calls. Reducing the dispatch bound by one byte must fail. The model assumes
+`integerFrameBound` for a single frame and excludes system library frames.
+The interpreter checks actual intervals, addresses, sizes
+and both published permits and observed claimants. It exercises isolated
+C calls, a process pool across changes in demand and load, slow and failed
+starts, initialization failures and abort on a failed join. A created
+worker's storage can be freed only after a successful join. The interpreter
+yields between work and publication and blocks on condition waits and joins.
+TLC explores alternative claim and completion orders for small batches of
+the observed sizes. A failed join ends in abort and gives no credit for
+a successful join. The model treats mutex sections as atomic and assumes POSIX
+notification and join semantics. Neither model proves OS progress, the
+accuracy of a load estimate or a speedup. The [native tests](../test/parallel_test.dart)
+and [measurements](../bench/parallel.dart) exercise the target ABIs, real
+threads and whole-program costs.
 
 ## Native instruction encoding
 

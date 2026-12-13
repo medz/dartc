@@ -51,6 +51,7 @@ CommandImage _linkCommand(
   List<Fragment> functions,
   Declaration main,
   String Function(Declaration) symbolOf, {
+  required Set<String> imports,
   required String identifier,
   required bool namesFunctions,
   required bool needsCount,
@@ -61,29 +62,23 @@ CommandImage _linkCommand(
   bool collectsAlways = false,
 }) {
   final heap = layouts != null;
-  final called = functions
-      .expand((f) => f.relocations)
-      .map((r) => r.symbol)
-      .toSet();
+  final called = {
+    for (final f in functions)
+      for (final r in f.relocations) r.symbol,
+  };
   final hookWritable = called.contains(_serviceSymbol(setConsoleHook));
   final helpers = _helpers(target, called, lineBytes, heap, collectsAlways);
-  final imports = <String>{};
-  String nativeSymbol(Declaration target) {
-    if (target.library == 'libc') imports.add(target.name);
-    return symbolOf(target);
-  }
-
-  Fragment compile(LirFunction fn) => _compileFunction(
-    target,
-    fn,
-    _serviceSymbol(fn.declaration),
-    nativeSymbol,
-  );
+  Fragment compile(LirFunction fn) =>
+      _compileFunction(target, fn, _serviceSymbol(fn.declaration), (id) {
+        if (id.library == 'libc') imports.add(id.name);
+        return symbolOf(id);
+      });
 
   final ignoreBrokenPipes =
       target.system == .linux && called.contains(_serviceSymbol(consoleLine));
   final wrapped = needsCount || heap || ignoreBrokenPipes;
-  final text = TextSection.assemble([
+  final start = wrapped ? _entry : symbolOf(main);
+  final textFragments = [
     if (wrapped)
       compile(
         _commandEntry(
@@ -95,9 +90,12 @@ CommandImage _linkCommand(
       ),
     ...functions,
     ...helpers.map(compile),
-  ]);
+  ];
+  final (:wrapper, :storage) = _startup(target, start, functions);
+  if (wrapper != null) textFragments.add(wrapper);
+  final text = TextSection.assemble(textFragments);
   final refs = {for (final r in text.relocations) r.symbol};
-  final bytes = linkExecutable(
+  final bytes = linkNativeExecutable(
     NativeObject(
       text,
       alignment: 8,
@@ -114,12 +112,13 @@ CommandImage _linkCommand(
         if (heap) heapState: heapStateBytes,
         if (hookWritable) consoleHookSlot: 8,
         if (bindingBytes != 0) bindingData: bindingBytes,
+        ...storage,
       },
     ),
     target,
     identifier: identifier,
     namesFunctions: namesFunctions,
-    entry: wrapped ? _entry : symbolOf(main),
+    entry: wrapper?.symbol ?? start,
   );
   return (bytes: bytes, functions: text.symbols.length);
 }

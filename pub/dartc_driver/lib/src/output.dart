@@ -20,7 +20,7 @@ Uint8List recursiveMutexFor(Target target) => switch (_elf(target)) {
 };
 
 /// Links the executable for [target] from the program's native object.
-Uint8List linkExecutable(
+Uint8List linkNativeExecutable(
   NativeObject code,
   Target target, {
   required String entry,

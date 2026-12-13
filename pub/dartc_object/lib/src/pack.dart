@@ -30,7 +30,9 @@ final class DataSection._(
   Map<int, String> pointers = const {},
   List<SymbolDifference> differences = const [],
   final int zeroBytes = 0,
+  int next = 0,
 }) {
+  final int _next = next;
   final Uint8List bytes = bytes.asUnmodifiableView();
   final Map<String, int> offsets = .unmodifiable(offsets);
   final Map<int, String> pointers = .unmodifiable(pointers);
@@ -39,6 +41,28 @@ final class DataSection._(
   int get memoryBytes => bytes.length + zeroBytes;
   Uint8List get contents =>
       zeroBytes == 0 ? bytes : (Uint8List(memoryBytes)..setAll(0, bytes));
+
+  /// Append word-aligned storage without moving any existing address.
+  DataSection _extend(Map<String, int> zeroFill, Map<String, int> alignments) {
+    var boundary = alignment;
+    final symbols = {...offsets};
+    var end = max(_next, memoryBytes);
+    zeroFill.forEach((name, length) {
+      final required = max(8, alignments[name] ?? 1);
+      boundary = max(boundary, required);
+      end = aligned(end, required);
+      symbols[name] = end;
+      end += length;
+    });
+    return DataSection._(
+      bytes,
+      symbols,
+      boundary,
+      pointers: pointers,
+      differences: differences,
+      zeroBytes: end - bytes.length,
+    );
+  }
 
   factory _constants(
     Map<String, Uint8List> data,
@@ -121,6 +145,7 @@ final class DataSection._(
       alignment,
       pointers: pointers,
       zeroBytes: end - out.length,
+      next: next,
     );
   }
 }

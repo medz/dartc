@@ -29,11 +29,9 @@ void writeIntoOneByteString(String string, int index, int codePoint) =>
 )
 external int _moveBytes(int target, int source, int length);
 
-/// Copies [length] bytes from the address [source] to [target], which may
-/// overlap.
-void moveMemory(int target, int source, int length) {
-  _moveBytes(target, source, length);
-}
+/// A synchronous transfer of isolate-owned bytes. The ranges may overlap.
+int moveMemory(int target, int source, int length) =>
+    _moveBytes(target, source, length);
 
 @patch
 void copyRangeFromUint8ListToOneByteString(
@@ -44,7 +42,7 @@ void copyRangeFromUint8ListToOneByteString(
   int length,
 ) {
   if (length <= 0) return;
-  moveMemory(
+  _moveBytes(
     addressOf(to) + Objects.elementsOffset + toStart,
     objects.dataAddress(from) + fromStart,
     length,

@@ -149,9 +149,18 @@ Future<Iterable<String>> _compile(
   return depfile.substring(depfile.indexOf(': ') + 2).trim().split(' ');
 }
 
-Future<HookAssets> _run([Map<String, CodeSupply> given = const {}]) {
+Future<HookAssets> _run({
+  Map<String, CodeSupply> given = const {},
+  String parallel = '0',
+}) {
   _compiled = [];
-  return runBuildHooks('${work.path}/main.dart', 'linux_x64', given, _compile);
+  return runBuildHooks(
+    '${work.path}/main.dart',
+    'linux_x64',
+    given,
+    _compile,
+    parallel: parallel,
+  );
 }
 
 void main() {
@@ -190,7 +199,9 @@ void main() {
     // A file that the hook imports from outside lib/ and hook/.
     File('${work.path}/bundles/tool/symbol.dart')
         .writeAsStringSync("const symbol = 'getpid'; // Changed.\n");
-    final third = await _run({'package:reads/getpid': SystemLibrary('libc')});
+    final third = await _run(
+      given: {'package:reads/getpid': SystemLibrary('libc')},
+    );
     expect(_compiled, ['bundles']);
     expect(third.report, [
       'build hook of bundles: ran',
@@ -198,6 +209,10 @@ void main() {
       'package:reads/getpid: --asset replaces the build hook of reads',
     ]);
     expect(third.supplies['package:reads/getpid']!.placement, 'system:libc');
+    for (final policy in ['auto', '1,4']) {
+      await _run(parallel: policy);
+      expect(_compiled, ['bundles', 'reads']);
+    }
   });
 
   test('a failing hook is reported with what it wrote', () async {

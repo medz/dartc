@@ -78,13 +78,7 @@ bool _makesFrameStorage(MirFunction body) => body.blocks.any(
 Map<BlockId, (ValueId, List<ValueId>)>? _recursiveSums(MirFunction body) {
   if (body.signature.carriesRecords || _makesFrameStorage(body)) return null;
   final self = body.declaration;
-  final returning = {
-    for (final block in body.blocks)
-      if ((block.definitions, block.parameters, block.end)
-          case ([], [final parameter], Return(:final value))
-          when value == parameter)
-        block.id,
-  };
+  final returning = _Returns(body);
   final uses = <ValueId, int>{};
   void use(ValueId value) => uses[value] = (uses[value] ?? 0) + 1;
   for (final block in body.blocks) {
@@ -107,13 +101,7 @@ Map<BlockId, (ValueId, List<ValueId>)>? _recursiveSums(MirFunction body) {
     if (definitions.length < 2) continue;
     final (call, callOp) = definitions[definitions.length - 2];
     final (sum, sumOp) = definitions.last;
-    final returned = switch (block.end) {
-      Return(:final value) => value,
-      Jump(edge: Edge(:final block, arguments: [final value]))
-          when returning.contains(block) =>
-        value,
-      _ => null,
-    };
+    final returned = returning.value(block.end);
     if ((callOp, sumOp)
         case (
           StaticCall(:final target, :final arguments),

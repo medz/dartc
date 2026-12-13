@@ -37,12 +37,15 @@ typedef LibraryMir = ({
 /// Builds SSA MIR directly from the resolved [units]. Functions
 /// with constructs this front end does not build are left out, and
 /// `refusals` holds the node where each of them stopped.
+/// [scalarFunctions] receives the declarations with only numeric or
+/// boolean inputs and results, including specialized parameters.
 LibraryMir buildLibraryMir(
   Iterable<CompilationUnit> units, {
   TopLevelFunctionElement? entry,
   Iterable<CompilationUnit> Function(LibraryElement)? sdkUnits,
   Set<Declaration> services = const {},
   Map<Declaration, int>? signatures,
+  Set<Declaration>? scalarFunctions,
 }) {
   final functions = <MirFunction>[];
   final bridgeAbi = <Declaration>{};
@@ -89,16 +92,12 @@ LibraryMir buildLibraryMir(
     final body = sources.build(element, executable, id, types, request);
     if (body == null) continue;
     functions.add(body);
+    _representations(id, types, element, listParameters, scalarFunctions);
     if (id == entryId) command = id;
     if (declared.contains(id) &&
         _hasBridgeAbi(element, body, sources.objects)) {
       bridgeAbi.add(id);
     }
-    final lists = {
-      for (final (i, t) in types.indexed)
-        if (t == _Value.stringList) i,
-    };
-    if (lists.isNotEmpty) listParameters[id] = lists;
   }
   return (
     functions: functions,
@@ -168,6 +167,28 @@ Declaration declarationOf(ExecutableElement element) {
         ? '${owner.displayName}.$member'
         : member,
   );
+}
+
+/// An ABI word can also be an address or a closure context.
+void _representations(
+  Declaration id,
+  List<_Kind> types,
+  ExecutableElement element,
+  Map<Declaration, Set<int>> lists,
+  Set<Declaration>? scalars,
+) {
+  for (final (i, type) in types.indexed) {
+    if (type == _Value.stringList) (lists[id] ??= {}).add(i);
+  }
+  bool scalar(_Kind? type) =>
+      type == _Value.integer ||
+      type == _Value.boolean ||
+      type == _Value.floating;
+  if (scalars != null &&
+      types.every(scalar) &&
+      scalar(_valueType(element.returnType))) {
+    scalars.add(id);
+  }
 }
 
 bool _specialized(_Value? type) => switch (type) {
