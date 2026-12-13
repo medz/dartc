@@ -94,12 +94,12 @@ void main() {
 
   test('native comparisons cover the head, every host and every result', () {
     final head = 'a' * 40, digest = 'b' * 64;
-    String block(String target, {String? after, int? time}) {
+    String block(String target, {String? after, int? time, String? mode}) {
       final record = jsonEncode({
         'before': 'c' * 40,
         'after': after ?? head,
         'target': target,
-        'options': <String>[],
+        'options': [?mode],
         'program': 'lists',
         if (time == null)
           'unchanged': [digest, digest]
@@ -116,9 +116,16 @@ void main() {
 
     final arm = block('macos-arm64') + block('linux-arm64', time: 11);
     final old = block('linux-x64', after: 'd' * 40, time: 12);
-    final complete = arm + block('linux-x64', time: 10);
+    final complete = arm + block('linux-x64', time: 10, mode: '--only-ssa');
     expect(benchmarkErrors(arm + old, head).single, contains('linux-x64'));
     expect(benchmarkErrors(complete, head), isEmpty);
+    for (final mode in ['--no-ssa', '--require-ssa', '--experimental-ssa']) {
+      final invalid = block('linux-x64', mode: mode);
+      expect(
+        benchmarkErrors(arm + invalid, head),
+        contains(startsWith('Missing native evidence')),
+      );
+    }
     final loss = block('linux-x64', time: 14);
     expect(benchmarkErrors(complete + loss, head).single, contains('slower'));
   });
