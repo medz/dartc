@@ -54,6 +54,5 @@ Map<String, Object?> _request(
   'collectsAlways': options.collectsAlways,
   'namesFunctions': options.namesFunctions,
   'ssa': options.ssa,
-  'parallel': options.parallel,
-  'workers': ?options.workers,
+  'parallel': options.parallel.toString(),
 };

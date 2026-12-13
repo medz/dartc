@@ -151,7 +151,7 @@ Future<Iterable<String>> _compile(
 
 Future<HookAssets> _run({
   Map<String, CodeSupply> given = const {},
-  bool parallel = false,
+  String parallel = '0',
 }) {
   _compiled = [];
   return runBuildHooks(
@@ -209,10 +209,10 @@ void main() {
       'package:reads/getpid: --asset replaces the build hook of reads',
     ]);
     expect(third.supplies['package:reads/getpid']!.placement, 'system:libc');
-
-    final parallel = await _run(parallel: true);
-    expect(_compiled, ['bundles', 'reads']);
-    expect(parallel.report, first.report);
+    for (final policy in ['auto', '1,4']) {
+      await _run(parallel: policy);
+      expect(_compiled, ['bundles', 'reads']);
+    }
   });
 
   test('a failing hook is reported with what it wrote', () async {

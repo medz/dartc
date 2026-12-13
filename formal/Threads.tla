@@ -1,51 +1,63 @@
 ------------------------------- MODULE Threads ------------------------------
-EXTENDS Naturals, Sequences, Traces
+EXTENDS Naturals, Sequences, FiniteSets, Traces
 
-\* Caller and worker traces come from the emitted LIR. The only synchronization
-\* is publication at create and the wait for thread exit inside a successful join.
-VARIABLES mode, arity, caller, worker, seen, safe
+\* A mutex protects claim and commit. Computation happens between them.
+\* Explore every distribution of the observed claims, including delayed
+\* workers and the caller taking all the work before a worker wakes.
+VARIABLES run, next, working, pending, results, waiting, read, stopped, joined
 
-Init == \E run \in Runs :
-          /\ mode = run.mode /\ arity = run.arity
-          /\ caller = run.caller /\ worker = run.worker
-          /\ seen = {} /\ safe = TRUE
+Team == 0..run.workers
+Jobs == 1..Len(run.claims)
+Busy == {t \in Team : working[t] # 0}
+InFlight == {working[t] : t \in Busy}
+Finished == read /\ joined = Len(run.joins)
 
-Spawned == "create" \in seen
-Returned == "return" \in seen
-Done == caller = <<>> /\ worker = <<>>
+Init ==
+  /\ run \in Runs
+  /\ next = 1 /\ working = [t \in Team |-> 0] /\ pending = 0
+  /\ results = {} /\ waiting = FALSE /\ read = FALSE
+  /\ stopped = {} /\ joined = 0
 
-Allowed(e, child) ==
-  /\ e \notin seen
-  /\ CASE e = "create"  -> mode \in {"success", "broken"}
-       [] e = "failure" -> mode = "failure"
-       [] e = "first"   -> child = Spawned /\ (Spawned \/ "second" \notin seen)
-       [] e = "publish" -> "first" \in seen /\ "read" \notin seen
-       [] e = "return"  -> "publish" \in seen
-       [] e = "second"  -> Spawned \/ Returned
-       [] e = "handle"  -> Spawned /\ "second" \in seen
-       [] e = "join"    -> "handle" \in seen /\ Returned
-       [] e = "broken"  -> "handle" \in seen /\ mode = "broken"
-       [] e = "abort"   -> "broken" \in seen
-       [] e = "read"    -> /\ "second" \in seen /\ Returned
-                            /\ (Spawned => "join" \in seen)
-       [] OTHER -> FALSE
+Claim(t) ==
+  /\ t \notin Busy /\ next \in Jobs /\ (next = 1 => t = 0)
+  /\ working' = [working EXCEPT ![t] = next]
+  /\ next' = next + 1 /\ pending' = pending + 1
+  /\ UNCHANGED <<run, results, waiting, read, stopped, joined>>
 
-Step(e, child) ==
-  /\ UNCHANGED <<mode, arity>>
-  /\ seen' = seen \cup {e}
-  /\ safe' = (safe /\ Allowed(e, child))
-  /\ IF child THEN /\ worker' = Tail(worker) /\ UNCHANGED caller
-              ELSE /\ caller' = Tail(caller) /\ UNCHANGED worker
+Commit(t) ==
+  /\ t \in Busy
+  /\ working' = [working EXCEPT ![t] = 0]
+  /\ results' = results \cup {working[t]} /\ pending' = pending - 1
+  /\ waiting' = (waiting /\ pending' # 0)
+  /\ UNCHANGED <<run, next, read, stopped, joined>>
+
+Check ==
+  /\ 0 \notin Busy /\ next \notin Jobs /\ ~waiting /\ ~read
+  /\ waiting' = (pending # 0) /\ read' = (pending = 0)
+  /\ UNCHANGED <<run, next, working, pending, results, stopped, joined>>
+
+Retire(t) ==
+  /\ read /\ t # 0 /\ t \notin stopped
+  /\ stopped' = stopped \cup {t}
+  /\ UNCHANGED <<run, next, working, pending, results, waiting, read, joined>>
+
+Join ==
+  /\ read /\ joined < Len(run.joins) /\ run.joins[joined+1] \in stopped
+  /\ joined' = joined + 1
+  /\ UNCHANGED <<run, next, working, pending, results, waiting, read, stopped>>
 
 Next ==
-  \/ /\ caller # <<>> /\ (Head(caller) = "join" => Returned)
-     /\ Step(Head(caller), FALSE)
-  \/ /\ Spawned /\ worker # <<>> /\ Step(Head(worker), TRUE)
-  \/ /\ Done /\ UNCHANGED <<mode, arity, caller, worker, seen, safe>>
+  \/ Check \/ Join
+  \/ \E t \in Team : Claim(t) \/ Commit(t) \/ Retire(t)
+  \/ Finished /\ UNCHANGED <<run, next, working, pending, results, waiting,
+                             read, stopped, joined>>
 
-Correct == safe /\ (Done =>
-    /\ ("failure" \in seen) = (mode = "failure")
-    /\ "second" \in seen
-    /\ IF mode = "broken" THEN "abort" \in seen /\ "read" \notin seen
-                         ELSE "read" \in seen /\ "abort" \notin seen)
+Correct ==
+  /\ Head(run.claims) = 0 /\ \A i \in Jobs : run.claims[i] \in Team
+  /\ \A i \in 1..Len(run.joins) : run.joins[i] + i = run.workers + 1
+  /\ pending = Cardinality(Busy) /\ pending = Cardinality(InFlight)
+  /\ results \cap InFlight = {} /\ results \cup InFlight = 1..(next-1)
+  /\ (waiting => pending # 0 /\ 0 \notin Busy)
+  /\ (read => results = Jobs /\ Busy = {})
+  /\ (Finished /\ ~run.aborted => joined = run.workers /\ stopped = Team \ {0})
 =============================================================================

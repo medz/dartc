@@ -119,8 +119,7 @@ String _parallelOp(MirOp op, [Declaration? self]) {
     IsNull() => other(24),
     StaticCall(:final target) when target == self =>
       '(.call ${_values(mirInputs(op))})',
-    StaticCall(target: startWorker) => other(3),
-    StaticCall(target: finishWorker) => other(7),
+    StaticCall(target: runRanges) => other(3),
     StaticCall(:final target) when _functions.contains(target) => other(
       4 * _functions.indexOf(target) + 1,
     ),
@@ -157,7 +156,7 @@ String _parallelDefs(_Defs defs) =>
     '[${[for (final (id, op) in defs) '(${id.index}, ${_parallelOp(op)})'].join(', ')}]';
 
 /// Vary call arities, shared arguments and static and dynamic cost tests.
-void _checkPair(StringBuffer out, Random rng, int i) {
+void _checkGroup(StringBuffer out, Random rng, int i) {
   const p = ValueId(0), q = ValueId(1), big = ValueId(2);
   const left = ValueId(3), middle = ValueId(4), right = ValueId(5);
   const total = ValueId(6), extra = ValueId(7), scaled = ValueId(8);
@@ -201,47 +200,63 @@ void _checkPair(StringBuffer out, Random rng, int i) {
   ];
   final between = [if (i.isOdd) late.first, ...early, if (i.isOdd) late.last];
   final _Defs post = [(total, IntAdd(i.isOdd ? scaled : left, right))];
+  final _Defs more = [
+    for (var k = 0; k < (i == 23 ? 12 : i % 4); k++)
+      (ValueId(9 + k), StaticCall(_a, args(bodies[1], x))),
+  ];
+  final first = (left, StaticCall(_a, xs)),
+      second = (right, StaticCall(_b, ys));
+  final _Defs original = [first, ...between, second, ...more];
+  final _Defs rest = [first, ...late, second, ...more];
   final caller = MirFunction(_self, [
     BasicBlock(
       BlockId(0),
       [p, q],
-      [
-        ...pre,
-        (left, StaticCall(_a, xs)),
-        ...between,
-        (right, StaticCall(_b, ys)),
-        ...post,
-      ],
+      [...pre, ...original, ...post],
       Return(total),
     ),
   ]);
-  final result = _schedulePair(bodies, caller, work);
-  final pair =
-      '⟨3, 1, ${_values(xs)}, ${_parallelDefs(early)}, 5, 2, ${_values(ys)}⟩';
+  final result = _scheduleGroup(bodies, caller, work);
+  final jobs = [
+    for (final def in [first, second, ...more]) _job(def, work, big),
+  ];
   final facts =
       '[${[for (final f in bodies) _fact(f, work[f.declaration]!)].join(', ')}]';
-  final tests = _values({x, y}..remove(big));
   final check =
-      'accepts $pair [0, 1] ${_parallelDefs(pre)} ${_parallelDefs(between)} '
-      '${_parallelDefs(late)} ${_parallelDefs(post)} '
-      '6 ${caller.valueLimit} $_minimum $tests ${_leanBlocks(caller, _parallelOp)} '
-      '${_leanBlocks(result, _parallelOp)}';
+      'accepts $jobs [0, 1] ${_parallelDefs(pre)} ${_parallelDefs(original)} '
+      '${_parallelDefs(early)} ${_parallelDefs(rest)} ${_parallelDefs(late)} '
+      '${_parallelDefs(post)} 6 ${caller.valueLimit} $_minimum '
+      '${_leanBlocks(caller, _parallelOp)} ${_leanBlocks(result, _parallelOp)}';
   out.writeln(
-    'example : eligible $facts $_stack $pair = true := by decide +kernel',
+    'example : eligible $facts $_stack $jobs = true := by decide +kernel',
   );
   out.writeln('example : $check = true := by decide +kernel');
-  if (i < 2) _brokenPairs(out, facts, check, i);
+  if (i < 2) _brokenGroups(out, facts, check, i);
 }
 
-MirFunction _schedulePair(
+String _job(
+  (ValueId, MirOp) def,
+  Map<Declaration, ScalarWork> work,
+  ValueId constant,
+) {
+  final (id, op) = def;
+  final call = op as StaticCall;
+  final n = call.arguments[work[call.target]!.counter!];
+  final test = n == constant ? 'none' : '(some ${n.index})';
+  return '⟨${id.index}, ${_functions.indexOf(call.target)}, '
+      '${_values(call.arguments)}, $test, false⟩';
+}
+
+MirFunction _scheduleGroup(
   List<MirFunction> bodies,
   MirFunction caller,
-  Map<Declaration, ScalarWork> work,
-) {
+  Map<Declaration, ScalarWork> work, {
+  Set<Declaration> reductions = const {},
+}) {
   final entries = <Declaration, int>{};
   final result = ParallelCalls(
-    start: startWorker,
-    finish: finishWorker,
+    run: runRanges,
+    reductions: reductions,
     worker: (id) {
       final name = (library: 'worker', name: '${_functions.indexOf(id)}');
       entries[name] = 1;
@@ -256,13 +271,12 @@ MirFunction _schedulePair(
     for (final body in [...bodies, caller])
       body.declaration: body.parameters.length,
     ...entries,
-    startWorker: 3,
-    finishWorker: 2,
+    runRanges: 4,
   }, closed: true);
   return result;
 }
 
-void _brokenPairs(StringBuffer out, String facts, String check, int i) {
+void _brokenGroups(StringBuffer out, String facts, String check, int i) {
   if (i == 1) {
     for (final bad in [
       facts.replaceFirst('(.frame [])', '(.new 1)'),
@@ -287,27 +301,107 @@ void _brokenPairs(StringBuffer out, String facts, String check, int i) {
     );
   }
   for (final broken in [
-    check.replaceFirst('.write 7 1 ', '.write 7 0 '),
+    check.replaceFirst('.write 11 0 ', '.write 11 2 '),
     check.replaceFirst('.other 6 []', '.other 10 []'),
-    check.replaceFirst('.other 7 [', '.other 3 ['),
+    check.replaceFirst('.other 3 [', '.other 7 ['),
+    check.replaceFirst('.read 11 1', '.read 11 0'),
     check.replaceAll('.other 12 [0, 1]', '.other 12 [3, 1]'),
   ]) {
     out.writeln('example : $broken = false := by decide +kernel');
   }
 }
 
+/// Exercise the guard rewrite, including the join introduced for a
+/// conditional expression. A single call can now occupy a whole team.
+void _checkReduction(StringBuffer out, String guard, MirOp term) {
+  const n = ValueId(0), limit = ValueId(1), test = ValueId(2);
+  const zero = ValueId(3), value = ValueId(4), one = ValueId(5);
+  const next = ValueId(6),
+      call = ValueId(7),
+      sum = ValueId(8),
+      ret = ValueId(9);
+  final stop = Edge(BlockId(1)), step = Edge(BlockId(2));
+  final body = MirFunction(_a, [
+    BasicBlock(
+      BlockId(0),
+      [n],
+      [
+        (limit, IntLiteral(guard == 'lt' ? 1 : 0)),
+        (
+          test,
+          switch (guard) {
+            'gt' => IntLess(limit, n),
+            'lt' => IntLess(n, limit),
+            _ => WordEquals(n, limit),
+          },
+        ),
+      ],
+      guard == 'gt' ? Branch(test, step, stop) : Branch(test, stop, step),
+    ),
+    BasicBlock(BlockId(1), [], [
+      (zero, IntLiteral(0)),
+    ], Jump(Edge(BlockId(3), [zero]))),
+    BasicBlock(BlockId(2), [], [
+      (value, term),
+      (one, IntLiteral(1)),
+      (next, IntSubtract(n, one)),
+      (call, StaticCall(_a, [next])),
+      (sum, IntAdd(value, call)),
+    ], Jump(Edge(BlockId(3), [sum]))),
+    BasicBlock(BlockId(3), [ret], [], Return(ret)),
+  ]).optimize();
+  final range = sumRange(body, _b)!;
+  verifyMir(range, .functionOptimization, {_b: 2}, closed: true);
+  final before = _leanBlocks(body, _parallelOp);
+  final after = _leanBlocks(range, _parallelOp);
+  _rewrote(before == after ? 0 : 1, 'sumRange');
+  final prefix = 'reductions.accepts .$guard ${_parallelOp(term)} $before';
+  out.writeln('example : $prefix $after = true := by decide +kernel');
+  for (final broken in [
+    after.replaceFirst('18, 0]', '0, 18]').replaceFirst('0, 18]', '0, 1]'),
+    after.replaceFirst('(.add 14 4)', '(.add 14 6)'),
+    after.replaceFirst('(.lit (0))', '(.lit (1))'),
+    after.replaceFirst('(.ret 17)', '(.ret 9)'),
+  ]) {
+    out.writeln('example : $prefix $broken = false := by decide +kernel');
+  }
+
+  final work = scalarWork([body], scalars: {_a}, frameBytes: _frame);
+  final _Defs defs = [
+    (limit, StaticCall(_a, [n])),
+  ];
+  final caller = MirFunction(_self, [
+    BasicBlock(BlockId(0), [n], defs, Return(limit)),
+  ]);
+  final result = _scheduleGroup([body], caller, work, reductions: {_a});
+  final jobs = '[⟨1, 1, [0], some 0, true⟩]';
+  final args = _parallelDefs(defs);
+  final schedule =
+      'accepts $jobs [0] [] $args [] $args [] [] 1 2 $_minimum '
+      '${_leanBlocks(caller, _parallelOp)} ${_leanBlocks(result, _parallelOp)}';
+  out.writeln('example : $schedule = true := by decide +kernel');
+  final wrong = schedule.replaceFirst('.write 5 2 0', '.write 5 2 3');
+  out.writeln('example : $wrong = false := by decide +kernel');
+}
+
 Future<void> _checkParallel(String lean, String bin) async {
   final out = StringBuffer(
-    'import dartc.optimize.parallel\nimport dartc.optimize.tails\nopen parallel mir\n',
+    'import dartc.optimize.parallel\nimport dartc.optimize.tails\nimport dartc.optimize.reductions\nopen parallel mir\n',
   );
   final random = Random(392);
-  const pairs = 24;
-  for (var i = 0; i < pairs; i++) {
-    _checkPair(out, random, i);
+  const groups = 24;
+  for (var i = 0; i < groups; i++) {
+    _checkGroup(out, random, i);
+  }
+  const n = ValueId(0);
+  for (final guard in ['lt', 'gt', 'eq']) {
+    for (final term in [IntAdd(n, n), IntSubtract(n, n), IntMultiply(n, n)]) {
+      _checkReduction(out, guard, term);
+    }
   }
   final file = File('$lean/.lake/Parallel.lean')..writeAsStringSync('$out');
   await _run(['$bin/lake', 'env', '$bin/lean', file.path], lean);
   stdout.writeln(
-    'Lean accepts $pairs native call pairs and their scalar call trees.',
+    'Lean accepts $groups native call groups and nine reductions.',
   );
 }

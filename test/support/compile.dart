@@ -111,6 +111,7 @@ String _written(Uint8List bytes) {
 Future<String> buildMixed(
   String path,
   Set<String> bodies, {
+  Set<({String library, String name})> sdkBodies = const {},
   CompileOptions? options,
 }) async {
   final library = Uri.file(File(path).absolute.path).toString();
@@ -121,6 +122,7 @@ Future<String> buildMixed(
     contract: SsaExecutableContract(
       requiredBodies: {
         for (final name in bodies) (library: library, name: name),
+        ...sdkBodies,
       },
       allowsLegacy: true,
     ),

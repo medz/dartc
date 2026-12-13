@@ -14,7 +14,7 @@ void main(List<String> args) {
   } else if (count == 2) {
     print(pair(100, 100));
   } else {
-    // Amortize process startup while paying for each creation and join.
+    // Amortize process startup and exercise repeated submissions.
     print(repeat(160, (count - 2) * 25000));
   }
 }

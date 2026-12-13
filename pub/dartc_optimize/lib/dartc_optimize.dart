@@ -7,6 +7,7 @@ part 'src/constructions.dart';
 part 'src/boolean_returns.dart';
 part 'src/leaf_calls.dart';
 part 'src/parallel.dart';
+part 'src/reductions.dart';
 part 'src/scalars.dart';
 
 extension MirOptimization on MirFunction {

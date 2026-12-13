@@ -1,8 +1,6 @@
 import dartc.optimize.scalars
 
-/- Two independent total calls, with a stretch of scalar definitions between them.
-   The start and finish services communicate through fresh private cells. Their
-   protocol is checked separately on the emitted LIR. -/
+/- Independent total calls separated by scalar argument producers and result users. -/
 namespace parallel
 open mir
 
@@ -18,29 +16,10 @@ def run (eval : Eval) : Defs → Env → Env
 -- Calls and entry addresses use disjoint encodings of the callee's identity.
 def direct (target : Nat) (args : List Nat) : Op := .other (4 * target + 1) args
 
-structure Pair where
-  x : Nat
-  f : Nat
-  xs : List Nat
-  between : Defs
-  y : Nat
-  g : Nat
-  ys : List Nat
-
 def scalar : Op → Bool
   | .lit _ | .add .. => true
   | .other tag _ => (tag % 4 == 0 && tag ≤ 24) || tag % 4 == 1
   | _ => false
-
-def independent (p : Pair) : Bool :=
-  decide (p.x ≠ p.y ∧ p.x ∉ p.ys) &&
-  p.between.all fun d =>
-    scalar d.2 && decide (p.x ∉ d.2.inputs ∧ d.1 ≠ p.x ∧ d.1 ∉ p.xs)
-
-def right (p : Pair) := (p.y, direct p.g p.ys)
-
-def original (p : Pair) (middle : Defs) : Defs :=
-  (p.x, direct p.f p.xs) :: (middle ++ [right p])
 
 -- Only a total definition that commutes with everything it crosses can
 -- move past the join. In particular the second call cannot consume it.
@@ -54,46 +33,75 @@ def split : Defs → Defs → Defs → Bool
       if early.head? == some d then split ds early.tail late
       else late.head? == some d && free d early && split ds early late.tail
 
--- The guard only chooses the execution order. It cannot supply a result.
-def guard (limit i : Nat) : List Nat → Defs
-  | [] => [(i, .lit 0)]
-  | [n] => [(i, .lit (BitVec.ofNat 64 limit)), (i+1, .other 0 [n, i])]
-  | [n, m] => [(i, .lit (BitVec.ofNat 64 limit)), (i+1, .other 0 [n, i]),
-               (i+2, .other 0 [m, i]), (i+3, .add (i+1) (i+2))]
-  | _ => []
+-- The protocol owns a fresh table of private records. The high limit is
+-- zero for an indivisible call. A reduction uses its sole scalar argument.
+structure Job where
+  out : Nat
+  target : Nat
+  args : List Nat
+  count : Option Nat
+  reduction : Bool
 
-def emitted (p : Pair) (slot limit : Nat) (tests : List Nat) : Defs :=
-  let stores := p.xs.zipIdx.map fun (arg, i) => (slot+i+1, Op.write slot (i+1) arg)
-  let entry := slot + stores.length + 1
-  let check := guard limit (entry+1) tests
-  let status := entry + check.length + 1
-  p.between ++ [(slot, .new (max 2 (p.xs.length+1)))] ++ stores ++
-    [(entry, .other (4*p.f+2) [])] ++ check ++
-    [(status, .other 3 [slot, entry, status-1]),
-     (p.y, direct p.g p.ys), (p.x, .other 7 [slot, status])]
+def Job.call (j : Job) := (j.out, direct j.target j.args)
+
+structure Table where
+  next : Nat
+  width : Nat
+  defs : Defs
+  reads : Defs
+
+def records (slot : Nat) : List Job → Nat → Nat → Nat → Table
+  | [], _, next, width => ⟨next, width, [], []⟩
+  | j :: js, i, atJob, width =>
+    let args := if j.reduction then [] else j.args
+    let upper := if j.reduction then j.args.headD 0 else slot + 3
+    let stores := args.zipIdx.map fun (arg, k) => (atJob+4+k, Op.write atJob (4+k) arg)
+    let stop := atJob + 4 + args.length
+    let guard : Defs := match j.count with
+      | none => []
+      | some n => [(stop+1, .other 0 [n, slot+2]), (stop+2, .other 8 [width, stop+1])]
+    let rest := records slot js (i+1) (stop+1+guard.length)
+      (if j.count.isSome then stop+2 else width)
+    { rest with
+      defs := [(atJob, .new (4+args.length)), (atJob+1, .other (4*j.target+2) []),
+               (atJob+2, .write atJob 0 (atJob+1)), (atJob+3, .write atJob 2 upper)] ++
+               stores ++ [(stop, .write slot i atJob)] ++ guard ++ rest.defs
+      reads := (j.out, .read atJob 1) :: rest.reads }
+
+def emitted (js : List Job) (slot grain : Nat) : Defs :=
+  let zero : Defs := if js.all (·.reduction) then [] else [(slot+3, .lit 0)]
+  let t := records slot js 0 (slot+3+zero.length) (slot+1)
+  [(slot, .new js.length), (slot+1, .lit (BitVec.ofNat 64 js.length)),
+   (slot+2, .lit (BitVec.ofNat 64 grain))] ++ zero ++ t.defs ++
+   [(t.next, .other 3 [slot, slot+1, t.width, slot+2])] ++ t.reads
 
 def block (params : List Nat) (ds : Defs) (out : Nat) : Fn := [⟨0, params, ds, .ret out⟩]
 
-def eligible (fs : List scalars.Fact) (stack : Nat) (p : Pair) : Bool :=
-  let fits := fun name arity => fs.any fun f =>
-    f.name == name && f.bound ≤ stack && f.body.head?.any (·.params.length == arity)
-  scalars.accepts fs && fits p.f p.xs.length && fits p.g p.ys.length
+def eligible (fs : List scalars.Fact) (stack : Nat) (js : List Job) : Bool :=
+  scalars.accepts fs && js.all fun j => fs.any fun f =>
+    f.name == j.target && f.bound ≤ stack && f.body.head?.any (·.params.length == j.args.length)
 
-theorem eligible_terminates (ok : eligible fs stack p = true) :
+theorem eligible_terminates (ok : eligible fs stack js = true) :
     scalars.Arc.unsafeOp ∉ scalars.graph fs ∧
     WellFounded (scalars.Step (scalars.graph fs)) := by
-  simp only [eligible, Bool.and_eq_true] at ok
-  have proof := scalars.certified ok.1.1
+  have proof := scalars.certified (Bool.and_eq_true _ _ |>.mp ok).1
   exact ⟨proof.1, proof.2.1⟩
 
-def accepts (p : Pair) (params : List Nat) (pre middle late post : Defs) (out slot limit : Nat)
-    (tests : List Nat) (before after : Fn) : Bool :=
-  independent p && split (middle ++ [right p]) (p.between ++ [right p]) late &&
-  bounded slot before &&
-  decide (tests.length ≤ 2 ∧ (∀ t ∈ tests, t < slot ∧ t ≠ p.x ∧ t ≠ p.y) ∧
-    (defined before).Nodup ∧ (defined after).Nodup ∧
-    before = block params (pre ++ original p middle ++ post) out ∧
-    after = block params (pre ++ emitted p slot limit tests ++ late ++ post) out)
+def independent (ds : Defs) : Bool :=
+  ds.all fun d => ds.all fun e => decide (d.1 ∉ e.2.inputs)
+
+/-- The first split hoists the argument producers. The second defers
+    users of a result until all the independent calls have returned. -/
+def accepts (js : List Job) (params : List Nat) (pre original early rest late post : Defs)
+    (out slot grain : Nat) (before after : Fn) : Bool :=
+  let calls := js.map Job.call
+  split original early rest && split rest calls late && independent calls &&
+  bounded slot before && !js.isEmpty &&
+  (js.all fun j => (!j.reduction || j.args.length == 1) &&
+    j.count.all (fun n => j.args.contains n)) &&
+  decide (0 < grain ∧ (defined before).Nodup ∧ (defined after).Nodup ∧
+    before = block params (pre ++ original ++ post) out ∧
+    after = block params (pre ++ early ++ emitted js slot grain ++ late ++ post) out)
 
 theorem input (eval : Eval) (h : x ∉ op.inputs) :
     value eval op (upd ρ x v) = value eval op ρ := by
@@ -170,46 +178,45 @@ theorem split_sound (eval : Eval) (ρ : Env) (h : split ds early late = true) :
         rw [run, ih _ tail, defer eval ρ can]
         rfl
 
-/-- What the private result and the caller make visible at the join.
-    A failed start has already run the first call on the caller. -/
-def joined (eval : Eval) (p : Pair) (ρ : Env) (started : Bool) : Env :=
-  let σ := run eval p.between ρ
-  let a := value eval (direct p.f p.xs) σ
-  let b := value eval (direct p.g p.ys) σ
-  if started then upd (upd σ p.y b) p.x a else upd (upd σ p.x a) p.y b
+/-- All workers read the same input environment. Their results become
+    visible in table order, independent of completion order or fallback. -/
+def joined (eval : Eval) (snapshot : Env) : Defs → Env → Env
+  | [], ρ => ρ
+  | (i, op) :: ds, ρ => joined eval snapshot ds (upd ρ i (value eval op snapshot))
 
-theorem accepted_pair
-    (ok : accepts p params pre middle late post out slot limit tests before after = true)
-    (eval : Eval) (ρ : Env) (started : Bool) :
-    before = block params (pre ++ original p middle ++ post) out ∧
-    after = block params (pre ++ emitted p slot limit tests ++ late ++ post) out ∧
-    run eval (original p middle) ρ = run eval late (joined eval p ρ started) := by
-  simp only [accepts, independent, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at ok
-  obtain ⟨⟨⟨⟨⟨ne, unusedY⟩, mid⟩, sep⟩, _⟩, _, _, _, _, old, new⟩ := ok
+theorem simultaneous (eval : Eval) (snapshot ρ : Env)
+    (ind : independent ds = true)
+    (agree : ∀ d ∈ ds, ∀ i ∈ d.2.inputs, ρ i = snapshot i) :
+    run eval ds ρ = joined eval snapshot ds ρ := by
+  simp only [independent, List.all_eq_true, decide_eq_true_eq] at ind
+  induction ds generalizing ρ with
+  | nil => rfl
+  | cons d ds ih =>
+    obtain ⟨i, op⟩ := d
+    have same : value eval op ρ = value eval op snapshot := by
+      unfold value
+      rw [List.map_congr_left (agree (i, op) (by simp))]
+    rw [run, joined, same]
+    refine ih _ ?_ (fun e he d hd =>
+      ind e (List.mem_cons_of_mem _ he) d (List.mem_cons_of_mem _ hd))
+    intro e he x hx
+    have ne : x ≠ i := by
+      rintro rfl
+      exact ind _ (List.mem_cons_self ..) _ (List.mem_cons_of_mem _ he) hx
+    rw [upd_other _ ne]
+    exact agree _ (List.mem_cons_of_mem _ he) x hx
+
+theorem accepted_group
+    (ok : accepts js params pre original early rest late post out slot grain before after = true)
+    (eval : Eval) (ρ : Env) :
+    before = block params (pre ++ original ++ post) out ∧
+    after = block params (pre ++ early ++ emitted js slot grain ++ late ++ post) out ∧
+    run eval original ρ = run eval late
+      (joined eval (run eval early ρ) (js.map Job.call) (run eval early ρ)) := by
+  simp only [accepts, Bool.and_eq_true, decide_eq_true_eq] at ok
+  obtain ⟨⟨⟨⟨⟨⟨h, g⟩, ind⟩, _⟩, _⟩, _⟩, _, _, _, old, new⟩ := ok
   refine ⟨old, new, ?_⟩
-  rw [original, run, split_sound eval _ sep]
-  apply congrArg (run eval late)
-  have keep : value eval (direct p.f p.xs) (run eval p.between ρ) =
-      value eval (direct p.f p.xs) ρ := by
-    unfold value
-    congr 1
-    apply List.map_congr_left
-    intro i hi
-    apply retained
-    intro d hd e
-    exact (mid d hd).2.2.2 (e.symm ▸ hi)
-  have shift : ∀ d ∈ p.between, p.x ∉ d.2.inputs ∧ d.1 ≠ p.x :=
-    fun d hd => ⟨(mid d hd).2.1, (mid d hd).2.2.1⟩
-  have app (ds es : Defs) (σ : Env) :
-      run eval (ds ++ es) σ = run eval es (run eval ds σ) := by
-    induction ds generalizing σ with
-    | nil => rfl
-    | cons d _ ih => cases d; simp only [List.cons_append, run, ih]
-  have unused : p.x ∉ (direct p.g p.ys).inputs := unusedY
-  simp only [right, app, run, move eval _ _ shift, input eval unused,
-    joined, keep]
-  cases started
-  · rfl
-  · exact commute ne _ _ _
+  rw [split_sound eval _ h, split_sound eval _ g]
+  exact congrArg (run eval late) (simultaneous eval _ _ ind (fun _ _ _ _ => rfl))
 
 end parallel

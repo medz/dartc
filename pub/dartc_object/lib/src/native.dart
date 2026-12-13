@@ -127,11 +127,13 @@ final class NativeObject._(
   NativeObject including(
     Iterable<Fragment> functions, {
     Iterable<String> imports = const [],
+    Map<String, int> zeroFill = const {},
   }) {
-    if (functions.isEmpty && imports.isEmpty) return this;
+    if (functions.isEmpty && imports.isEmpty && zeroFill.isEmpty) return this;
     return _withText(
       TextSection.assemble(functions, prefix: text),
       imports: imports.isEmpty ? externals : {...externals, ...imports},
+      storage: zeroFill.isEmpty ? data : data._extend(zeroFill),
     );
   }
 
@@ -145,11 +147,12 @@ final class NativeObject._(
     TextSection section, {
     int? entry,
     Iterable<String>? imports,
+    DataSection? storage,
   }) => NativeObject._(
     section,
     _constants,
     readOnly,
-    data,
+    storage ?? data,
     imports ?? externals,
     exports,
     _buildIdSymbol,

@@ -2,7 +2,13 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dartc/compiler_api.dart'
-    show CompileOptions, LibraryKind, Optimization, hostTarget, writeOutput;
+    show
+        CompileOptions,
+        LibraryKind,
+        Optimization,
+        Parallelism,
+        hostTarget,
+        writeOutput;
 import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/source.dart';
 
@@ -22,8 +28,12 @@ Usage: dartc <source.dart> -o <output> [options]
   --require-ssa        require an executable built entirely with SSA
   --report-backend     report the actual executable backend after writing it
   --no-simplify-mir    disable optional SSA MIR optimization
-  --parallel           run independent SSA work on native threads (experimental)
-  --workers <count>    SSA compiler workers (default: automatic, up to host CPUs)
+  --parallel[=auto]    schedule independent SSA work on native threads
+                       (experimental, off by default). Counts exclude the caller.
+  --parallel=0         disable automatic parallelism
+  --parallel=N,auto    keep N workers on demand and expand automatically
+  --parallel=N,none    use up to N workers without dynamic expansion
+  --parallel=N,M       keep N workers on demand and expand up to M
   --asset <id>=<supply>
                        supply a code asset: a library file, which is placed
                        in lib/ beside the executable, system:<name> or process
@@ -82,8 +92,7 @@ final class _Command(
   bool _ssa = true;
   bool _requireSsa = false;
   bool _reportBackend = false;
-  bool _parallel = false;
-  int? _workers;
+  var _parallel = Parallelism.off;
   late final Map<String, CodeSupply> _supplies;
   bool _reportsAssets = false;
   bool _runsHooks = true;
@@ -142,13 +151,12 @@ final class _Command(
         case '--no-simplify-mir':
           _optimizations.remove(Optimization.simplifyMir);
         case '--parallel':
-          _parallel = true;
-        case '--workers':
-          final count = int.tryParse(value('--workers'));
-          if (count == null || count < 1) {
-            throw _UsageError('--workers requires a positive integer.');
-          }
-          _workers = count;
+          _parallel = argument == '--parallel'
+              ? Parallelism.auto
+              : Parallelism.tryParse(value('--parallel')) ??
+                    (throw _UsageError(
+                      'Invalid --parallel policy: $argument\n$_usage',
+                    ));
         case final name when name.startsWith('-D'):
           _define(argument.substring(2));
         case final name when name.startsWith('-'):
@@ -218,7 +226,6 @@ final class _Command(
       namesFunctions: _namesFunctions,
       ssa: _ssa,
       parallel: _parallel,
-      workers: _workers,
       optimizations: _optimizations,
     );
     final sdk = await _sdk(options);
@@ -231,7 +238,7 @@ final class _Command(
               _supplies,
               _compileHook,
               ssa: _ssa,
-              parallel: _parallel,
+              parallel: _parallel.toString(),
             )
           : null;
       final supplies = hooks?.supplies ?? _supplies;

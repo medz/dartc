@@ -44,7 +44,7 @@ Future<void> main() async {
   final lean = Directory('formal/lean').absolute.path;
   final bin = await setup.lean();
   await _run(['$bin/lake', 'build'], lean);
-  await _checkThreads(lean);
+  await _checkThreads(lean, bin);
   await _checkParallel(lean, bin);
   await _checkIsa(lean, bin);
   await _checkX64(lean, bin);

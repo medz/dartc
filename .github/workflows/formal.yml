@@ -11,8 +11,7 @@ on:
       - pub/dartc_linker/lib/**
       - pub/dartc_object/lib/**
       - pub/dartc_optimize/lib/**
-      - pub/dartc_runtime/lib/src/threads.dart
-      - pub/dartc_runtime/lib/io_queue.dart
+      - pub/dartc_runtime/lib/**
       - tool/formal*.dart
       - tool/setup.dart
       - .github/workflows/formal.yml
@@ -26,8 +25,7 @@ on:
       - pub/dartc_linker/lib/**
       - pub/dartc_object/lib/**
       - pub/dartc_optimize/lib/**
-      - pub/dartc_runtime/lib/src/threads.dart
-      - pub/dartc_runtime/lib/io_queue.dart
+      - pub/dartc_runtime/lib/**
       - tool/formal*.dart
       - tool/setup.dart
       - .github/workflows/formal.yml

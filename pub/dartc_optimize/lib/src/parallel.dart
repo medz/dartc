@@ -1,10 +1,10 @@
 part of '../dartc_optimize.dart';
 
 /// Selects independent work after optimizing the bodies that will run.
-/// The two cost tests never establish safety. Either may veto a safe pair.
+/// Only known total calls are candidates. Costs determine the team size.
 final class ParallelCalls({
-  required final Declaration start,
-  required final Declaration finish,
+  required final Declaration run,
+  final Set<Declaration> reductions = const {},
   required final Declaration Function(Declaration) worker,
   required final int minimumIterations,
   required final int stackBytes,
@@ -45,18 +45,31 @@ final class ParallelCalls({
         return body;
       }
     }
-    final plan = _Pairs(this, body.valueLimit, work, body.parameters.toSet());
+    final plan = _Groups(this, body.valueLimit, work, body.parameters.toSet());
     final blocks = body.blocks.map(plan.block).toList();
     return plan.next == body.valueLimit ? body : body.withBlocks(blocks);
   }
 }
 
-/// Values that must wait for the first result, in a single block.
-final class _Candidate(final int index, final ValueId? count, ValueId result) {
-  final dependent = {result};
+typedef _Job = ({ValueId result, StaticCall call, ValueId? count, bool split});
+
+/// A maximal group of independent calls in one basic block. The early
+/// definitions produce arguments. Late ones transitively use a result.
+final class _Group(final int start) {
+  final jobs = <_Job>[];
+  final dependent = <ValueId>{};
+  var values = 5; // table, length, grain, zero and dispatch
+
+  void add(ValueId id, StaticCall call, ValueId? count, bool split) {
+    jobs.add((result: id, call: call, count: count, split: split));
+    dependent.add(id);
+    // Record, entry, action store, limit store and table store.
+    values += 5 + (split ? 0 : call.arguments.length);
+    if (count != null) values += 2;
+  }
 }
 
-final class _Pairs(
+final class _Groups(
   final ParallelCalls calls,
   int first,
   final Map<Declaration, ScalarWork> work,
@@ -67,7 +80,28 @@ final class _Pairs(
 
   BasicBlock<MirOp> block(BasicBlock<MirOp> block) {
     final definitions = <(ValueId, MirOp)>[];
-    _Candidate? pending;
+    _Group? pending;
+
+    void flush() {
+      final group = pending;
+      pending = null;
+      if (group == null ||
+          group.jobs.length == 1 && !group.jobs.first.split ||
+          next + group.values > calls.maxValues) {
+        return;
+      }
+      final late = <(ValueId, MirOp)>[];
+      final results = group.jobs.map((j) => j.result).toSet();
+      final original = definitions.sublist(group.start);
+      definitions.length = group.start;
+      for (final def in original) {
+        if (results.contains(def.$1)) continue;
+        (group.dependent.contains(def.$1) ? late : definitions).add(def);
+      }
+      _emit(group, definitions);
+      definitions.addAll(late);
+    }
+
     for (final (id, op) in block.definitions) {
       if (op is IntLiteral) _literals[id] = op.value;
       final bounds = op is StaticCall ? work[op.target] : null;
@@ -75,11 +109,12 @@ final class _Pairs(
       if ((_arithmetic(op) || op is ListLength || bounds != null) &&
           inputs.every(safe.contains)) {
         safe.add(id);
-        if (pending != null && inputs.any(pending.dependent.contains)) {
+        if (pending case final group?
+            when inputs.any(group.dependent.contains)) {
           if (op is StaticCall) {
-            pending = null;
+            flush();
           } else {
-            pending.dependent.add(id);
+            group.dependent.add(id);
           }
         }
         if (op is StaticCall && bounds != null) {
@@ -88,21 +123,20 @@ final class _Pairs(
               : op.arguments[bounds.counter!];
           final known = count == null ? bounds.iterations : _literals[count];
           if (known == null || known >= calls.minimumIterations) {
-            final check = known == null ? count : null;
-            if (pending != null) {
-              if (_pair(definitions, pending, (id, op), check)) {
-                pending = null;
-                continue;
-              }
-            }
-            pending = _Candidate(definitions.length, check, id);
+            (pending ??= _Group(definitions.length)).add(
+              id,
+              op,
+              known == null ? count : null,
+              calls.reductions.contains(op.target),
+            );
           }
         }
       } else {
-        pending = null;
+        flush();
       }
       definitions.add((id, op));
     }
+    flush();
     return BasicBlock(
       block.id,
       block.parameters,
@@ -112,53 +146,39 @@ final class _Pairs(
     );
   }
 
-  /// Evaluate independent arguments before launch and defer users of the
-  /// first result until after the join. Keep both groups in source order.
-  bool _pair(
-    List<(ValueId, MirOp)> definitions,
-    _Candidate first,
-    (ValueId, StaticCall) second,
-    ValueId? count,
-  ) {
-    final (result, operation) = definitions[first.index];
-    final call = operation as StaticCall;
-    final arguments = call.arguments;
-    final checks = <ValueId>{?first.count, ?count};
-    // The record, stores, entry, cost test and launch all need fresh names.
-    if (next + arguments.length + 4 + 2 * checks.length > calls.maxValues) {
-      return false;
-    }
-    final between = definitions.sublist(first.index + 1);
-    definitions.length = first.index;
-    final after = <(ValueId, MirOp)>[];
-    for (final def in between) {
-      (first.dependent.contains(def.$1) ? after : definitions).add(def);
-    }
+  void _emit(_Group group, List<(ValueId, MirOp)> definitions) {
     ValueId add(MirOp op) {
       final id = ValueId(next++);
       definitions.add((id, op));
       return id;
     }
 
-    final record = add(NewCells(arguments.isEmpty ? 2 : arguments.length + 1));
-    for (final (i, value) in arguments.indexed) {
-      add(WriteCell(record, i + 1, value));
+    final table = add(NewCells(group.jobs.length));
+    final length = add(IntLiteral(group.jobs.length));
+    final limit = add(IntLiteral(calls.minimumIterations));
+    final zero = group.jobs.every((j) => j.split) ? null : add(IntLiteral(0));
+    var width = length;
+    final reads = <(ValueId, MirOp)>[];
+    for (final (i, job) in group.jobs.indexed) {
+      final args = job.call.arguments;
+      final record = add(NewCells(4 + (job.split ? 0 : args.length)));
+      final entry = add(FunctionReference(calls.worker(job.call.target)));
+      add(WriteCell(record, 0, entry));
+      if (job.split) {
+        add(WriteCell(record, 2, args.single));
+      } else {
+        add(WriteCell(record, 2, zero!));
+        for (final (k, value) in args.indexed) {
+          add(WriteCell(record, k + 4, value));
+        }
+      }
+      add(WriteCell(table, i, record));
+      if (job.count case final count?) {
+        width = add(IntSubtract(width, add(IntLess(count, limit))));
+      }
+      reads.add((job.result, ReadCell(record, 1)));
     }
-    final entry = add(FunctionReference(calls.worker(call.target)));
-    final short = switch (checks.length) {
-      0 => add(IntLiteral(0)),
-      _ => () {
-        final limit = add(IntLiteral(calls.minimumIterations));
-        final tests = [for (final n in checks) add(IntLess(n, limit))];
-        return tests.length == 1
-            ? tests.first
-            : add(IntAdd(tests.first, tests.last));
-      }(),
-    };
-    final status = add(StaticCall(calls.start, [record, entry, short]));
-    definitions.add(second);
-    definitions.add((result, StaticCall(calls.finish, [record, status])));
-    definitions.addAll(after);
-    return true;
+    add(StaticCall(calls.run, [table, length, width, limit]));
+    definitions.addAll(reads);
   }
 }

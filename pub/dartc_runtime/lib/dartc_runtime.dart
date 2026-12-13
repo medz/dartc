@@ -6,9 +6,12 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/word_builder.dart';
 
+part 'src/capacity.dart';
 part 'src/collector.dart';
 part 'src/heap.dart';
+part 'src/pool.dart';
 part 'src/threads.dart';
+part 'src/transfers.dart';
 
 /// A closed program owns one zero-filled block for its root isolate.
 const bindingData = 'dartc.bindings';

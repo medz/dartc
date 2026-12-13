@@ -88,7 +88,7 @@ Future<ExecutableBuild> buildExecutable(
     return _executable(program, path, options, wantsSsa: false, assets: assets);
   }
   try {
-    return await _executable(
+    return _executable(
       program,
       path,
       options,
@@ -101,7 +101,7 @@ Future<ExecutableBuild> buildExecutable(
   } on CompileFailure catch (failure) {
     // By default, the existing compiler alone builds what SSA refuses.
     if (required || !failure.problems.every(_isUnsupported)) rethrow;
-    final legacy = await _executable(
+    final legacy = _executable(
       program,
       path,
       options,
@@ -120,7 +120,7 @@ Future<ExecutableBuild> buildExecutable(
 bool _isUnsupported(SourceProblem problem) =>
     problem.message.startsWith('Not supported yet: ');
 
-Future<ExecutableBuild> _executable(
+ExecutableBuild _executable(
   SourceProgram program,
   String path,
   CompileOptions options, {
@@ -129,18 +129,17 @@ Future<ExecutableBuild> _executable(
   SsaExecutableContract? contract,
   bool? verifiesSsa,
   AssetDemands? assets,
-}) async {
+}) {
   final target = options.target;
   final plan = wantsSsa
       ? _plan(program, options, executable: true, verifiesSsa: verifiesSsa)
       : null;
   final simplifies = options.optimizations.contains(Optimization.simplifyMir);
-  final command = await plan?.command(
+  final command = plan?.command(
     identifier: Uri.file(path).pathSegments.last,
     namesFunctions: options.namesFunctions,
     simplifies: simplifies,
     collectsAlways: options.collectsAlways,
-    workers: options.workers,
     contract: contract,
   );
   if (command case SsaCommandImage(image: (:final bytes, :final functions))) {
@@ -173,11 +172,9 @@ Future<ExecutableBuild> _executable(
   var code = _emit(module, options);
   var owned = 0;
   if (plan != null) {
-    final (:fragments, :imports) = await plan.compileBridge(
+    final (:fragments, :imports) = plan.compileBridge(
       code.externals,
       simplifies: simplifies,
-      workers: options.workers,
-      onBatch: contract?.onBatch,
     );
     contract?.checkBodies(plan, fragments);
     owned = fragments.length;
@@ -210,7 +207,10 @@ ObjectPlan _plan(
         for (final unit in library.units) unit.ast,
   ],
   target: options.target,
-  parallel: options.parallel,
+  parallel: (
+    resident: options.parallel.resident,
+    maximum: options.parallel.maximum,
+  ),
   entry: executable ? program.main.element.entryPoint : null,
   cExports: exports,
   verifiesSsa: verifiesSsa,
@@ -241,7 +241,7 @@ Future<({Uint8List bytes, String header})> buildLibrary(
   final program = await loadProgram(path, sdk: sdk);
   if (options.ssa && (kind == .object || kind == .static)) {
     try {
-      return await _ssaObject(program, options, ssaContract, kind, name);
+      return _ssaObject(program, options, ssaContract, kind, name);
     } on CompileFailure catch (failure) {
       // By default, the existing compiler alone builds what SSA refuses.
       if (ssaContract != null || !failure.problems.every(_isUnsupported)) {
@@ -278,21 +278,17 @@ Future<({Uint8List bytes, String header})> buildLibrary(
 
 /// An object of [program], in which the SSA compiler builds the
 /// functions it supports and this compiler the rest, which may call them.
-Future<({Uint8List bytes, String header})> _ssaObject(
+({Uint8List bytes, String header}) _ssaObject(
   SourceProgram program,
   CompileOptions options,
   SsaObjectContract? contract,
   LibraryKind kind,
   String name,
-) async {
+) {
   final api = libraryInterface(program, options.target);
   final plan = _plan(program, options, exports: api.entries);
   final simplifies = options.optimizations.contains(Optimization.simplifyMir);
-  var object = await plan.library(
-    simplifies: simplifies,
-    workers: options.workers,
-    contract: contract,
-  );
+  var object = plan.library(simplifies: simplifies, contract: contract);
   if (object == null) {
     contract?.beforeLegacyCode();
     final module = translateExports(
@@ -303,11 +299,9 @@ Future<({Uint8List bytes, String header})> _ssaObject(
       bridge: plan.bridge,
     );
     final code = _emit(module, options);
-    final (:fragments, :imports) = await plan.compileBridge(
+    final (:fragments, :imports) = plan.compileBridge(
       code.externals,
       simplifies: simplifies,
-      workers: options.workers,
-      onBatch: contract?.onBatch,
     );
     contract?.checkBodies(plan, fragments);
     object = code.including(fragments, imports: imports);

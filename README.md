@@ -254,13 +254,35 @@ dartc <source.dart> -o <output> [options]
 | `--symbols` | Keep the names of functions, which profilers and debuggers show. |
 | `--no-ssa` | Build with the existing compiler alone. By default the SSA compiler builds the functions it supports and the existing compiler the rest. |
 | `--require-ssa` | Require an executable built entirely with SSA. |
-| `--parallel` | Experimental. Let generated SSA code run independent, sufficiently expensive scalar calls on two native threads. Off by default. |
-| `--workers <count>` | Limit the compiler's own workers. This does not set the generated program's thread count. |
+| `--parallel` | Experimental. Let generated SSA code run independent work on native threads. The work and the CPUs available at run time determine the thread count. Off by default. |
 | `--report-backend` | Report the executable's actual backend and any fallback reason. |
 | `--asset <id>=<supply>` | Supply the code asset that `@Native` functions or `DynamicLibrary.codeAsset` name by `<id>`: a dynamic library file, which is copied to `lib/` beside the executable, `system:<name>` for a library the system loads by name, or `process`. Repeatable. An ID with no supply is looked up in the process. |
 | `--no-hooks` | Run no build hooks. By default dartc compiles and runs the `hook/build.dart` of every package the program depends on, as `dart run` does, with no Dart SDK, and places the code assets they supply; `--asset` wins for the same ID. |
 | `--report-assets` | Report the build hooks that ran or were reused, and each code asset ID the executable references and where it is found. |
 | `--target <target>` | Select an output platform. Defaults to the host. |
+
+### Native parallelism
+
+`--parallel` and `--parallel=auto` let the runtime choose a team on
+macOS ARM64, Linux ARM64 and Linux x64. It starts helpers only when the
+compiler proved independence and the program has enough work. Counts
+exclude the caller, which also works. These options configure the generated
+program and its build hooks.
+
+| Option | Additional native threads |
+| --- | --- |
+| Omitted or `--parallel=0` | Run automatically selected work on the caller alone. |
+| `--parallel=auto` | Adapt to the work, available CPUs and system load. |
+| `--parallel=2,auto` | Keep up to two helpers once needed and expand automatically. |
+| `--parallel=2,none` | Use up to two helpers, with no adaptive expansion. |
+| `--parallel=2,6` | Keep up to two helpers once needed and expand up to six. |
+
+The API accepts `CompileOptions(parallel: .auto)` or, for the last row,
+`CompileOptions(parallel: Parallelism(2, maximum: 6))`. A ceiling must be
+at least the resident count. The compiler no longer takes `--workers`.
+Explicit Dart isolates and the event loop retain their own semantics.
+[Eligible work and scheduling](ARCHITECTURE.md#native-parallelism) ·
+[Native measurements](bench/parallel.md)
 
 Programs that use TLS load system OpenSSL 3 on Linux and system LibreSSL on macOS. Both support ALPN, honor system trust, application-provided roots and client authorities, and verify the peer hostname. On macOS, LibreSSL 48 supports TLS 1.3 and LibreSSL 46 supports TLS 1.2. System LibreSSL can log TLS 1.2 keys and reports a TLS exception if the connection requests TLS 1.3 key logging.
 
@@ -315,10 +337,12 @@ build/dartc-build --checkout="$PWD" --with="$seed"
 build/dartc --help
 ```
 
-The published seed builds the tool and the first new compiler. The tool reads
-and embeds the standard libraries from the named checkout. Neither step runs
-the Dart SDK. A relative seed path is resolved from the caller's directory and
-a relative output path is inside the checkout.
+The seed builds the tool and the first new compiler. The tool embeds the
+standard libraries from the named checkout. It builds dartc with
+`--parallel`. With an older seed, the first new compiler rebuilds itself
+once to enable this option. Both stages report their time and size.
+The build runs without the Dart SDK. A relative seed path is resolved from
+the caller's directory and a relative output path is inside the checkout.
 
 Pass `--release` to have the new compiler build the standalone releases and
 shared compiler libraries for all three targets. The build writes the shared

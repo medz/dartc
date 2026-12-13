@@ -11,7 +11,9 @@ proof does not cover fails.
 | [Scalar call trees](lean/dartc/optimize/scalars.lean) | Accepted control and call edges descend and ordinary callees fit in the declared stack bound | MIR and frame bounds returned by `scalarWork` |
 | [Tail returns](lean/dartc/optimize/tails.lean) | Returning a result directly instead of passing it to a return block preserves the result and state | Conditional recursion before and after `MirFunction.optimize` |
 | [Independent calls](lean/dartc/optimize/parallel.lean) | The values visible after joining agree with serial execution, including a failed start | Original MIR and the entire replacement from `ParallelCalls.schedule` |
-| [Thread lifetime](Threads.tla) | For every interleaving of the supplied traces the caller reads only after publication and a successful join or a synchronous return | Start, worker and finish LIR for five arities including both failure paths |
+| [Range sums](lean/dartc/optimize/reductions.lean) | A countdown with a neutral exit and index-only term yields the same word when partitioned | Original and specialized MIR from `sumRange` for three guards and three terms |
+| [Native batches](lean/dartc/runtime/ranges.lean) | A claim makes progress, accepted slices cover each index once, wrapping sums commute, split copies cannot overwrite a source byte and team size respects demand and limits | Observations of the scheduler, worker entries and transfer LIR |
+| [Thread lifetime](Threads.tla) | In the explored interleavings each claim has one owner, the caller waits for all publications and successful shutdown joins retired workers | Claim, join and abort traces of the interpreted native services |
 | [Native instruction encoding](lean/dartc/isa/encoding.lean) | A64 logical operations apply the requested mask, local branches reach their labels and x86-64 LEA computes the requested address | Instruction bytes, symbols, relocations and the offset map from the ISA assemblers |
 | [Inlined field readers](lean/dartc/optimize/leaf.lean) | Expanding a straight-line scalar leaf preserves the caller's result for every input and fixed heap | The MIR before and after `LeafInliner.inline` and mutations of the expanded body |
 | [x86-64 word selection](lean/dartc/x86_64/selection.lean) | A conditional move selects the requested word after a wrapping sum, and an immediate right shift implements unsigned division by a power of two | Complete leaves from `compileFunction` and mutations of their instruction bytes |
@@ -35,7 +37,7 @@ the path.
 dart run tool/formal.dart
 ```
 
-## Native call pairs
+## Native call groups and ranges
 
 [The MIR binding](../tool/formal_parallel.dart) supplies optimized
 countdowns with a tail call or an accumulator loop, a scalar leaf and
@@ -52,21 +54,38 @@ a parameter. It relies on the front end and lowering for the field layout.
 
 `parallel.split_sound` proves that deferring a result user preserves
 evaluation when it commutes with each definition it crosses.
-`parallel.accepted_pair` treats operations as deterministic functions of
-their operands. It checks the two call sites, intervening definitions,
-private slots, cost tests, worker address, calls and continuation. It proves
-the same values reach the continuation for either start outcome. MIR
-well-formedness and scalar representations are contracts of the verifier
-and front end. Timing and the profitability decision are measured.
+The [group checker](lean/dartc/optimize/parallel.lean) applies this twice,
+first to the argument producers, then to the calls. It checks the encoded
+job table, cost tests, private slots, worker addresses and result reads.
+`parallel.accepted_group` proves that evaluating each call on that snapshot
+delivers the same values to the continuation as serial execution. It assumes
+deterministic scalar operations on their operands and relies on MIR verification
+for value representation and dominance.
 
-[The runtime binding](../tool/formal_threads.dart) interprets the generated
-LIR with distinct argument, handle and result words. TLC checks all
-interleavings of those traces for successful creation, a short pair,
-creation failure and join failure. It assumes pthread publication at
-creation and completion on successful join. An unsuccessful join must
-abort before the record can be read or released. Target calling conventions
-and actual overlap are exercised by the [native tests](../test/parallel_test.dart)
-and [measurements](../bench/parallel.dart).
+[Counted sums](lean/dartc/optimize/reductions.lean) check the two versions
+of a canonical accumulator loop. A term can be any pure function of its
+index in the fold proof. The translation binding exercises addition,
+subtraction and multiplication, with signed tests in both directions
+and a test for equality to zero. Only positive counts split. An unsplit
+call uses the original high limit and zero as the lower bound.
+[Scheduling](lean/dartc/runtime/ranges.lean) proves coverage by descending
+intervals and equality of the partial sums under any completion order in
+64-bit arithmetic. A split transfer visits each destination byte once and
+cannot overlap the source. A single range relies on libc's `memmove`.
+The proof assumes valid byte ranges held live by the owner.
+
+[The runtime binding](../tool/formal_threads.dart) interprets the emitted
+LIR with cooperative threads. It checks actual intervals, addresses, sizes
+and worker counts, including mutations rejected by Lean. It exercises
+isolated C calls and a process pool, initialization failures, slow and
+failed starts, and abort on a failed join. The interpreter yields between
+work and publication and blocks on condition waits and joins. TLC explores
+alternative claim and completion orders for small batches of the observed
+sizes. The model treats mutex sections as atomic and assumes POSIX
+notification and join semantics. Neither model proves OS progress, the
+accuracy of a load estimate or a speedup. The [native tests](../test/parallel_test.dart)
+and [measurements](../bench/parallel.dart) exercise the target ABIs, real
+threads and whole-program costs.
 
 ## Native instruction encoding
 

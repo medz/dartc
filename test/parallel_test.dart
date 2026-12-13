@@ -11,7 +11,7 @@ import 'support/compile.dart';
 void main() {
   late Directory work;
   late String probe;
-  final parallel = CompileOptions(target: target, parallel: true);
+  final parallel = CompileOptions(target: target, parallel: .auto);
   setUpAll(() async {
     work = Directory.systemTemp.createTempSync('dartc-parallel-');
     probe = '${work.path}/observe.${Platform.isMacOS ? 'dylib' : 'so'}';
@@ -34,13 +34,22 @@ void main() {
     List<String> args = const [],
     bool fail = false,
     bool serial = false,
+    int cpus = 2,
+    int? joins,
+    bool partial = false,
+    Object? load,
+    bool lag = false,
   }) async {
     final result = await Process.run(
       program,
       args,
       environment: {
         Platform.isMacOS ? 'DYLD_INSERT_LIBRARIES' : 'LD_PRELOAD': probe,
+        'TEST_CPUS': '$cpus',
+        if (load != null) 'TEST_LOAD': '$load',
+        if (lag) 'TEST_LAG': '1',
         if (fail) 'FAIL_CREATE': '1',
+        if (partial) 'FAIL_CREATE': '3',
       },
     );
     expect(
@@ -52,7 +61,13 @@ void main() {
       expect(result.stderr, fail ? 'create failed\n' : '');
     } else {
       // Distinct OS threads each did work. Timing the overlap belongs in bench.
-      expect(result.stderr, matches(r'^joined [1-9]\d* [1-9]\d* [1-9]\d*\n$'));
+      final lines = LineSplitter.split(result.stderr as String).toList();
+      if (partial) expect(lines.remove('create failed'), isTrue);
+      expect(lines, hasLength(joins ?? 1));
+      expect(
+        lines,
+        everyElement(matches(r'^joined [1-9]\d* [1-9]\d* [1-9]\d*$')),
+      );
     }
   }
 
@@ -68,26 +83,69 @@ void main() {
 
     final program = '${work.path}/pair', errors = StringBuffer();
     final status = await runCommand(
-      [source, '--parallel', '--require-ssa', '--workers=2', '-o', program],
+      [source, '--parallel', '--require-ssa', '-o', program],
       output: StringBuffer(),
       errors: errors,
       sdk: packagedSdkFor,
     );
     expect(status, 0, reason: '$errors');
-    await observe(program, output);
+    for (final (flag, expected) in [('0', serial), ('auto', program)]) {
+      final path = '${work.path}/pair-$flag';
+      final result = await runCommand(
+        [source, '--parallel=$flag', '--require-ssa', '-o', path],
+        output: StringBuffer(),
+        errors: errors,
+        sdk: packagedSdkFor,
+      );
+      expect(result, 0, reason: '$errors');
+      expect(File(path).readAsBytesSync(), File(expected).readAsBytesSync());
+    }
+    await observe(program, output, cpus: 6, joins: 6);
     await observe(program, output, fail: true);
-    await observe(
-      program,
-      '2359680311630391303\n',
-      args: ['one'],
-      serial: true,
-    );
+    await observe(program, '2359680311630391303\n', args: ['one'], joins: 2);
     await observe(program, '686901\n', args: ['one', 'two'], serial: true);
-    final single = await build(
-      source,
-      options: CompileOptions(target: target, parallel: true, workers: 1),
-    );
-    expect(File(single).readAsBytesSync(), File(program).readAsBytesSync());
+    // All 160 batches share one resident worker until contention retires it.
+    for (final load in ['0', '0,1,0']) {
+      await observe(
+        program,
+        '1666686666760000160\n',
+        cpus: 1,
+        load: load,
+        joins: load == '0' ? 1 : 2,
+        args: List.filled(12, 'x'),
+      );
+    }
+  });
+
+  test('work follows the available CPUs and survives a failed split', () async {
+    const source = 'test/parallel/group.dart';
+    const output = '2659896744639301415\n';
+    final program = await build(source, options: parallel);
+    await observe(program, output, cpus: 1);
+    await observe(program, output, cpus: 1, load: 1, serial: true);
+    await observe(program, output, cpus: 3, joins: 3);
+    await observe(program, output, cpus: 8, load: 15, joins: 4);
+    await observe(program, output, cpus: 8, lag: true);
+    await observe(program, output, cpus: 3, partial: true, joins: 2);
+    await observe(program, output, cpus: 20, joins: 13);
+
+    for (final (policy, busy, idle) in [
+      ('2,none', 2, 2),
+      ('2,auto', 2, 8),
+      ('2,4', 2, 4),
+    ]) {
+      final path = '${work.path}/$policy';
+      final errors = StringBuffer();
+      final status = await runCommand(
+        [source, '--parallel=$policy', '--require-ssa', '-o', path],
+        output: StringBuffer(),
+        errors: errors,
+        sdk: packagedSdkFor,
+      );
+      expect(status, 0, reason: '$errors');
+      await observe(path, output, cpus: 1, load: 9, joins: busy);
+      await observe(path, output, cpus: 8, joins: idle);
+    }
   });
 
   test('each call owns its local fields and mutable frame storage', () async {
@@ -122,6 +180,17 @@ void main() {
       'pair',
     }, options: parallel);
     await observe(program, '3360142687732073475\n');
+  });
+
+  test('only disjoint internal byte ranges can be split', () async {
+    final program = await buildMixed(
+      'test/parallel/transfer.dart',
+      {},
+      sdkBodies: {(library: 'dart:_internal', name: 'moveMemory')},
+      options: parallel,
+    );
+    await observe(program, '4\n', cpus: 8, joins: 3);
+    await observe(program, '4\n', args: ['overlap'], serial: true);
   });
 
   test(

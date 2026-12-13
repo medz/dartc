@@ -52,7 +52,7 @@ Future<HookAssets> runBuildHooks(
   Map<String, CodeSupply> given,
   HookCompiler compile, {
   bool ssa = true,
-  bool parallel = false,
+  String parallel = '0',
 }) async {
   final packages = packagesOf(program);
   if (packages == null) return HookAssets(given, []);
@@ -188,7 +188,7 @@ final class _Hook(
   final Packages _packages,
   final String _package,
   final bool _ssa,
-  final bool _parallel,
+  final String _parallel,
 ) {
   late final _kept = _keptFor(_packages, _package);
   late final _executable = File.fromUri(_kept.resolve('hook'));
@@ -238,7 +238,7 @@ final class _Hook(
       'compiler':
           '${Platform.resolvedExecutable} ${compiler.size} ${compiler.modified}',
       'ssa': _ssa,
-      if (_parallel) 'parallel': true,
+      if (_parallel != '0') 'parallel': _parallel,
       'files': {for (final file in files) file: _fingerprint(Uri.file(file))},
     };
   }

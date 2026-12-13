@@ -114,8 +114,7 @@ Future<(Map<String, Object?>, Uint8List?)> _run(
     collectsAlways: request['collectsAlways'] as bool,
     namesFunctions: request['namesFunctions'] as bool,
     ssa: request['ssa'] != false,
-    parallel: request['parallel'] == true,
-    workers: request['workers'] as int?,
+    parallel: Parallelism.tryParse(request['parallel'] as String? ?? '0')!,
   );
   final sdk = sdkOf(options);
   final path = request['path'] as String;

@@ -11,8 +11,10 @@ import dartc.optimize.heap
 import dartc.optimize.leaf
 import dartc.optimize.scalars
 import dartc.optimize.parallel
+import dartc.optimize.reductions
 import dartc.optimize.tails
 import dartc.optimize.accumulators
 import dartc.optimize.constructions
 import dartc.optimize.regions
 import dartc.runtime.io_queue
+import dartc.runtime.ranges

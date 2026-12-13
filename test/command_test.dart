@@ -42,6 +42,24 @@ void main() {
     expect(help.output, startsWith('Usage: dartc <source.dart> -o <output>'));
   });
 
+  test(
+    'invalid worker policies are rejected at the command boundary',
+    () async {
+      for (final option in [
+        '--workers=2',
+        '--parallel=',
+        '--parallel=-1,auto',
+        '--parallel=2,1',
+        '--parallel=1,2,3',
+        '--parallel=1,0x10',
+      ]) {
+        final result = await _dartc(['main.dart', option, '-o', 'unused']);
+        expect(result.code, 64);
+        expect(result.errors, contains(option));
+      }
+    },
+  );
+
   test('a command that cannot be understood is refused', () async {
     final result = await _dartc([source('void main() {}'), '--kind', 'x']);
     expect(result.code, 64);
@@ -216,7 +234,7 @@ void main() => print(add(2, 3));
           ],
           checkOptions: (options) {
             expect(options.ssa, ssa);
-            expect(options.parallel, isTrue);
+            expect(options.parallel, Parallelism.auto);
           },
         );
         expect(built.code, 0, reason: built.errors);

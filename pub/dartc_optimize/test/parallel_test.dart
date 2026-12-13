@@ -6,8 +6,7 @@ import 'package:test/test.dart';
 const _loop = (library: 'test', name: 'loop');
 const _caller = (library: 'test', name: 'caller');
 const _outer = (library: 'test', name: 'outer');
-const _start = (library: 'test', name: 'start');
-const _finish = (library: 'test', name: 'finish');
+const _run = (library: 'test', name: 'run');
 const _worker = (library: 'test', name: 'worker');
 const _n = ValueId(0), _one = ValueId(1), _test = ValueId(2);
 const _a = ValueId(3), _b = ValueId(4), _c = ValueId(5);
@@ -75,8 +74,7 @@ void main() {
     final work = _work(bodies);
     expect(work[_caller], (stackBytes: 64, counter: 0, iterations: 0));
     List<MirFunction> schedule(int bytes) => ParallelCalls(
-      start: _start,
-      finish: _finish,
+      run: _run,
       worker: (target) {
         expect(target, _loop);
         return _worker;
@@ -90,6 +88,6 @@ void main() {
     final [outer, pair, loop] = schedule(96);
     expect(outer, same(bodies.first));
     expect(loop, same(bodies.last));
-    expect(pair.callees, [_worker, _start, _loop, _finish]);
+    expect(pair.callees, [_worker, _run]);
   });
 }

@@ -105,6 +105,16 @@ jobs:
       - run: dart pub get
       - run: dart run patchwork apply analyzer
       - run: dart test test/parallel_test.dart -r expanded
+      - uses: actions/checkout@v6
+        with:
+          ref: fcc45c4cd1f641095023b3b18f56bfc54e7e652c
+          path: build/parallel-before
+          persist-credentials: false
+      - name: Prepare the compiler with the previous dispatcher
+        working-directory: build/parallel-before
+        run: |
+          dart pub get
+          dart run patchwork apply analyzer
       - name: Build this revision with the published native compiler
         shell: bash
         run: |
@@ -115,12 +125,13 @@ jobs:
           tar -xf "$seed/archive.tar.xz" -C "$seed"
           mkdir -p build
           "$seed/dartc" tool/build.dart -o build/dartc-build
+          build/dartc-build --checkout="$PWD/build/parallel-before" --with="$seed/dartc" "$PWD/build/dartc-before"
           build/dartc-build --checkout="$PWD" --with="$seed/dartc"
-          wc -c build/dartc
+          wc -c build/dartc-before build/dartc
       - name: Measure native execution and self-hosting
         shell: bash
         run: |
-          dart run bench/parallel.dart build/dartc .dart_tool/dartc/*/main.dart | tee -a "$GITHUB_STEP_SUMMARY"
+          dart run bench/parallel.dart build/dartc .dart_tool/dartc/*/main.dart build/dartc-before | tee -a "$GITHUB_STEP_SUMMARY"
 
   # co19 through pub/ alone and in the default mixed build, and differential
   # fuzzing, each night or on demand.

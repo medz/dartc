@@ -6,6 +6,9 @@ We compare executable size, peak memory use and elapsed time for the same progra
 
 A program names its arguments on a first line `// Arguments: …`. `lists` and `kept` exercise the heap: lists given back when the calls that build them end, and old objects that come to name young ones.
 
+[Native parallelism](parallel.md) compares the generated serial and threaded
+programs, checks thread overlap and measures a compiler rebuilding itself.
+
 ## Results
 
 On macOS ARM64, `dart_style` formatted its 82 library files and `markdown` rendered the formatter’s changelog. The small programs cover building and dropping lists, old objects refilled with young ones, prime sieving, tree allocation and the same integer sum with and without a record. Memory and time are medians of six runs.

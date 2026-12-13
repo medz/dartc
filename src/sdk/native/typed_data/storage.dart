@@ -16,7 +16,7 @@ import 'dart:_heap/objects.dart'
         storeInt64,
         storeFloat32,
         storeFloat64;
-import 'dart:_internal' show reachabilityFence;
+import 'dart:_internal' show moveMemory, reachabilityFence;
 import 'dart:ffi' show IntPtr, Native, Size;
 
 @Native<IntPtr Function(IntPtr, IntPtr, Size)>(symbol: 'memmove', isLeaf: true)
@@ -47,20 +47,11 @@ class _TypedListBase {
     final to = offsetInBytes + start * size, bytes = count * size;
     if (source._isOutside || target._isOutside) {
       _moveMemory(target._start + to, source._start + first, bytes);
-      reachabilityFence(from);
-      reachabilityFence(this);
-      return;
+    } else {
+      moveMemory(target._start + to, source._start + first, bytes);
     }
-    final isBackward = first < to;
-    var copied = 0;
-    for (; copied + 8 <= bytes; copied += 8) {
-      final at = isBackward ? bytes - 8 - copied : copied;
-      storeInt64(target, to + at, loadInt64(source, first + at));
-    }
-    for (; copied < bytes; copied++) {
-      final at = isBackward ? bytes - 1 - copied : copied;
-      storeUint8(target, to + at, loadUint8(source, first + at));
-    }
+    reachabilityFence(from);
+    reachabilityFence(this);
   }
 
   @patch

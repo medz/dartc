@@ -10,14 +10,14 @@ dartc CLI / public API
   ▼
 dartc_driver                            select output and target (dartc_target)
   ▼
-dartc_frontend                          resolve libraries in front-end isolates
+dartc_frontend                          resolve libraries in their analyzer session
   │  analyzer AST → SSA MIR per function (dartc_ir/mir.dart)
   ▼
 dartc_optimize                          optional MIR pass over one library and its parts
-  │  driver batches the resulting functions with frozen declaration summaries
+  │  fix declaration summaries before optimizing the reachable bodies
   │  when this pass is off, functions are ready as soon as they resolve
   ▼
-compiler worker isolates                each worker runs these stages in order
+per-function compilation                preserve stable declaration order
   │  dartc_optimize                     per-function SSA MIR → SSA MIR (optional)
   │  dartc_lowering                     SSA MIR → SSA LIR (dartc_ir/lir.dart)
   │                                     record any dartc_runtime helper references
@@ -77,7 +77,7 @@ LIR makes their machine representations, control flow and calls explicit.
 | Package | Responsibility |
 | --- | --- |
 | `dartc` | Provides the CLI, public compiler API and interop declarations. The CLI and API submit compilation requests to `dartc_driver`. |
-| `dartc_driver` | Selects the target and output kind, schedules compilation from the program's entry points and gives the workers' results to the selected writer or linker. |
+| `dartc_driver` | Selects the target and output kind, schedules compilation from the program's entry points and passes the ordered fragments to the selected writer or linker. |
 | `dartc_frontend` | Uses analyzer to parse and resolve source. It visits the resolved AST in the owning isolate and emits declarations and function MIR with stable references and source locations. |
 | `dartc_ir` | Owns the two SSA models. `mir.dart` defines Dart operations, effects, values and block parameters. `lir.dart` defines low-level operations and their value types. |
 | `dartc_optimize` | Rewrites SSA MIR at two scopes. A library pass can use visible callee bodies across functions. Local passes optimize a single function. Both are optional and preserve observable results, effects and exceptions. |
@@ -112,7 +112,7 @@ For a macOS ARM64 object, `dartc_driver` selects `dartc_aarch64` and
 instruction constraints. The platform package selects Mach-O and supplies the
 Darwin ARM64 ABI, including argument locations, reserved registers and stack
 alignment. Lowering and code generation read the same `dartc_target`
-description so that a caller and a callee compiled by different workers agree
+description so that separately compiled callers and callees agree
 on data sizes and how to pass arguments. For a final native image the platform
 also supplies layout rules, import rules and an image writer to `dartc_linker`.
 
@@ -201,14 +201,10 @@ travel with function bodies and calls, so the allocator can pass a double in
 an FP register and preserve a live double across another call. The AArch64
 `root` object contains just `fsqrt d0, d0` and `ret`. [Native measurements](https://github.com/medz/dartc/pull/327)
 
-The amount of reachable MIR and the host CPU count determine how many nonempty
-worker batches to start. `--workers N` (or `CompileOptions.workers`) requests
-up to N. The driver distributes functions round-robin in declaration order.
-Workers normally optimize if requested, lower, allocate registers and encode functions.
-With `--parallel` the driver finishes MIR optimization first so the
-independence analysis sees the precise bodies the workers will lower.
-The driver interleaves their fragments in declaration order.
-[C callers](test/library_test.dart) · [Worker measurements](https://github.com/medz/dartc/pull/291)
+The [driver](pub/dartc_driver/lib/src/codegen.dart) optimizes reachable
+MIR before [selecting native work](#native-parallelism). It emits fragments
+in declaration order. The analyzer, its AST and mutable compiler state stay
+with their owner. [C callers](test/library_test.dart)
 
 MIR records a local integer-field literal after evaluating its fields in source
 order. A projection can read that literal directly or through its final local
@@ -506,53 +502,67 @@ output stage. The native linker's layout shows which runtime code and data
 occupy space in the executable. A self-contained object or archive includes
 the private definitions reachable from its exports. [Application workloads](bench/README.md) · [Runtime dependency accounting](https://github.com/medz/dartc/issues/274)
 
-## Native execution of independent calls
+## Native parallelism
 
-On macOS ARM64, Linux ARM64 and Linux x64, `--parallel`
-(`CompileOptions.parallel`) lets [the optimizer](pub/dartc_optimize/lib/src/parallel.dart)
-pair calls in a basic block. The [front end](pub/dartc_frontend/lib/dartc_frontend.dart)
-identifies scalar signatures. An integer register alone could hold an address.
-The [call tree analysis](pub/dartc_optimize/lib/src/scalars.dart) requires
-bounded stack, termination and freedom from exceptions and observable effects.
-It accepts forward control flow and countdowns, including optimized sums.
-It excludes indirect calls, bindings and managed heap access. A callee
-that starts a worker cannot itself be sent to one.
+On macOS ARM64, Linux ARM64 and Linux x64, `--parallel` enables the same
+[analysis](pub/dartc_optimize/lib/src/scalars.dart) on optimized MIR.
+The [front end](pub/dartc_frontend/lib/dartc_frontend.dart) identifies
+scalar signatures. An integer register alone could hold an address.
+The analysis accepts terminating, bounded call trees free of exceptions
+and observable effects. A worker can use its own frame, local records
+and scalar fields. It cannot enter the managed heap, touch bindings,
+invoke unknown code or submit another batch.
 
-Only independent, total argument computations can move ahead of the pair.
-For `f(n) * 3 + g(n + 1)` the addition in the argument runs before launch
-and the product waits until both calls return. If the product instead
-feeds `g`, the calls stay in order.
-The shorter side must cover thread creation and joining. Unknown counts
-are tested at run time. [The services](pub/dartc_runtime/lib/src/threads.dart)
-lend a stack record to one joinable pthread. It reads scalar arguments and
-stores the first result while the caller computes the second. The caller
-joins before reading the record. On a short pair or failed creation it
-executes both calls in order. No Dart isolate, event source or shared
-collector is involved. Images with no selected pair omit the services.
+[Independent calls](pub/dartc_optimize/lib/src/parallel.dart) in a block
+can share a batch. For `f(n) * 3 + g(n + 1)` the addition in the argument
+runs before launch and the product waits for both results. If that product
+feeds `g`, the calls stay in order. A [counted sum](pub/dartc_optimize/lib/src/reductions.dart)
+can also split on its own when the term depends only on the index and the
+exit returns the unmodified accumulator. The partial sums combine with
+wrapping 64-bit addition. A nonlinear recurrence keeps its original order.
 
-## Parallel compilation
+[Byte transfers](pub/dartc_runtime/lib/src/transfers.dart) use the same
+scheduler. The SDK checks bounds and representations before lending
+isolate-owned bytes. Only disjoint ranges can split. Overlap retains
+`memmove` semantics. External buffers stay on the calling thread. The
+owner keeps both arrays alive until all slices finish. This relies on
+stable storage throughout the synchronous transfer.
 
-1. **Resolve and schedule by library.** Each `dartc_frontend` isolate owns its
-   analyzer session and AST, resolves parts with their library and handles
-   cyclic imports together. When a library pass is enabled, the driver
-   schedules it as soon as that library's MIR inputs are complete. The job
-   publishes its transformed bodies and fixed call facts once, before workers
-   lower those functions. Other ready libraries can proceed independently.
-   With the library pass off, a resolved function and its required summaries
-   can go straight to a worker.
-2. **Compile batches of functions.** `dartc_driver` gives a bounded pool of
-   long-lived workers the selected target and batches of ready functions.
-   Each worker runs `dartc_optimize` when requested, then `dartc_lowering`
-   and `dartc_codegen` on the same isolate. Each function receives a fixed
-   set of facts for this build. For example, an open set of call targets
-   uses ordinary dynamic dispatch. References to other functions stay symbolic.
-3. **Assemble the artifact.** The driver orders returned fragments by stable
-   identifiers. `dartc_object` builds the native object consumed by the object
-   writer, archive writer or `dartc_linker`. For WebAssembly, `dartc_wasm`
-   assigns module indices and encodes the bodies and their references. One
-   worker and several workers must produce identical bytes for the same
-   inputs, target and options. Measure compilation wall time and peak RSS on
-   real programs to evaluate parallelism. [One-worker and multi-worker comparison](https://github.com/medz/dartc/issues/278)
+### Scheduling and lifetime
+
+The [policy](pub/dartc/lib/src/api/options.dart) counts helpers in addition
+to the caller. Static costs eliminate short calls and dynamic counts set
+useful demand. The [runtime](pub/dartc_runtime/lib/src/threads.dart) limits
+that demand to the configured maximum and the greater of the resident
+count and the [current CPU estimate](pub/dartc_runtime/lib/src/capacity.dart).
+Linux also checks the calling thread's CPU affinity. A single CPU can
+time-share a helper. High load can leave all work with the caller.
+A slow thread start curbs further expansion. Fixed teams skip the queries.
+
+A [pool](pub/dartc_runtime/lib/src/pool.dart) grows on demand. The caller
+claims the first slice. Each participant then takes more work under a
+mutex and computes outside it. At most four slices per participant per
+range allow faster cores to take more work. The last publication wakes
+the caller. The table and arguments are borrowed only until that barrier.
+Busy callers use the serial path. If no helper starts, all work runs in
+source order. A partial team can finish the batch.
+
+Idle helpers sleep on a condition variable. The next parallel submission
+can retire surplus helpers and join them before reusing the pool. An
+executable registers cleanup at process exit. A C entry uses a scoped
+pool and joins before returning to its host. No helper, pool or thread
+imports are needed for an image with no selected work.
+
+### Self-hosting
+
+Native dartc uses the generated mechanism for its own eligible work,
+including large internal byte transfers. The old isolate dispatcher and
+its worker option are gone. Front-end resolution, heap-dependent compiler
+passes and ordered artifact assembly stay with their owner. The public
+Dart binding can separately isolate a blocking call into the compiler
+library. That boundary has no role in scheduling a batch.
+
+[Measurements and coverage](bench/parallel.md) · [Formal checks](formal/README.md#native-call-groups-and-ranges)
 
 ## Integration with the existing compiler
 
@@ -590,7 +600,7 @@ and the share of functions `pub/` built. For the first native slice, run an ordi
 migrated code and code built by the existing compiler,
 then link the object into its native host. [First native slice](https://github.com/medz/dartc/issues/247)
 
-An object migration test names the Dart bodies the new worker must emit.
+An object migration test names the Dart bodies the SSA compiler must emit.
 The normal library driver checks their fragments, not just the selected mode.
 A pure object rejects legacy machine-code generation. A mixed object may
 keep a legacy C adapter even when its Dart body is new. Keep the expected

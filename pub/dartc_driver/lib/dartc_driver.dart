@@ -1,5 +1,3 @@
-import 'dart:io' show Platform;
-import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:analyzer/dart/ast/ast.dart' show AstNode, CompilationUnit;
@@ -51,8 +49,7 @@ export 'package:dartc_ir/ssa.dart' show Declaration;
 export 'package:dartc_ir/verify.dart' show SsaVerificationError;
 export 'package:dartc_object/dartc_object.dart' show DataFragment, NativeObject;
 
-export 'src/output.dart'
-    show linkExecutable, recursiveMutexFor, writeNativeLibrary;
+export 'src/output.dart' show recursiveMutexFor, writeNativeLibrary;
 
 export 'src/runtime_sources.dart' show readRuntimePatches;
 
@@ -66,14 +63,11 @@ part 'src/library_object.dart';
 part 'src/parallel.dart';
 part 'src/program.dart';
 part 'src/returns.dart';
-part 'src/worker.dart';
+part 'src/codegen.dart';
 
 // Lowering can add a selection per block parameter, a conversion buffer or
 // one binding base per block accessing a variable.
 final _maxMirValues = maxValues ~/ 2;
-
-// Minimum original MIR values per automatic worker, measured in #291.
-const _valuesPerWorker = 128;
 
 /// Code and the native imports it introduces.
 typedef CompiledCode = ({List<Fragment> fragments, Set<String> imports});
@@ -93,7 +87,7 @@ typedef CompiledFunctions = ({
 final class ObjectPlan(
   final Iterable<CompilationUnit> units, {
   required final Target target,
-  bool parallel = false,
+  final ({int resident, int? maximum}) parallel = (resident: 0, maximum: 0),
   final TopLevelFunctionElement? entry,
   required List<CExport<Object?>> cExports,
   Iterable<CompilationUnit> Function(LibraryElement)? sdkUnits,
@@ -101,7 +95,7 @@ final class ObjectPlan(
   bool? verifiesSsa,
 }) {
   final _functions = <Declaration, MirFunction>{};
-  final Set<Declaration>? _scalars = parallel ? {} : null;
+  final Set<Declaration>? _scalars = parallel.maximum == 0 ? null : {};
   late final Map<Declaration, BindingInitializer> _initializers;
   late final Set<Declaration> _bridgeAbi;
   late final Map<InterfaceElement, int> _classTags;
@@ -129,6 +123,7 @@ final class ObjectPlan(
   /// What a separately owned artifact links from this compilation.
   late final Bridge bridge = (
     symbols: .unmodifiable({
+      if (_scalars != null) moveMemory: _serviceSymbol(moveMemory),
       for (final id in _bridgeEntries)
         declarationOf(_declarations[id]!): symbols[id]!,
     }),
@@ -271,14 +266,13 @@ final class ObjectPlan(
 
   /// An executable whose reachable bodies can all be compiled here, or why it
   /// needs the existing compiler.
-  Future<SsaCommandResult> command({
+  SsaCommandResult command({
     required String identifier,
     required bool namesFunctions,
     required bool simplifies,
     bool collectsAlways = false,
-    int? workers,
     SsaCodeContract? contract,
-  }) async {
+  }) {
     final command = _command;
     if (command == null) {
       final element = entry;
@@ -307,15 +301,13 @@ final class ObjectPlan(
           )
         : null;
     final bindings = _bindingLayout(selected.values);
-    final (fragments: functions, :imports) = await _compile(
+    final (fragments: functions, :imports) = _compile(
       [root],
       selected,
       bindings: bindings,
       constantResults: simplifies ? constantServiceResults(reached) : const {},
       simplifies: simplifies,
       heapCalls: heap.isEmpty ? noHeapCalls : _heapCalls(selected),
-      workers: workers,
-      onBatch: contract?.onBatch,
     );
     contract?.checkBodies(this, functions);
     return SsaCommandImage(
@@ -369,11 +361,9 @@ final class ObjectPlan(
   }
 
   /// Builds stateless integer callees named by an independently owned caller.
-  Future<CompiledCode> compileBridge(
+  CompiledCode compileBridge(
     Iterable<String> names, {
     required bool simplifies,
-    int? workers,
-    void Function(String?, List<Fragment>)? onBatch,
   }) {
     final imports = names.toSet();
     final roots = _bridgeEntries.where((id) => imports.contains(symbols[id]));
@@ -381,42 +371,32 @@ final class ObjectPlan(
       roots.toList(),
       _reachable(_bridge, roots),
       simplifies: simplifies,
-      workers: workers,
-      onBatch: onBatch,
+      transfers: imports.contains(_serviceSymbol(moveMemory)),
     );
   }
 
   /// Builds a native object only when this compiler owns all of its C entries.
-  Future<NativeObject?> library({
+  NativeObject? library({
     required bool simplifies,
-    int? workers,
     SsaObjectContract? contract,
-  }) async {
+  }) {
     if (!_ownsCEntries) return null;
     final entries = exports.keys;
     final bodies = _select(entries);
     if (!_closed(bodies, entries) || bodies.values.any(_allocates)) {
       return null;
     }
-    final out = await _compileSelection(
-      entries,
-      bodies,
-      simplifies: simplifies,
-      workers: workers,
-      onBatch: contract?.onBatch,
-    );
+    final out = _compileSelection(entries, bodies, simplifies: simplifies);
     contract?.checkBodies(this, out.fragments);
     return _object(out);
   }
 
   /// Compiles explicitly selected bodies with their own immutable layout.
-  Future<CompiledFunctions> compile({
+  CompiledFunctions compile({
     Iterable<Declaration> roots = const [],
     bool includeExports = true,
     required bool simplifies,
-    int? workers,
-    void Function(String?, List<Fragment>)? onBatch,
-  }) async {
+  }) {
     final selected = {if (includeExports) ...exports.keys, ...roots};
     final bodies = _select(selected);
     if (!_closed(bodies, selected)) {
@@ -427,30 +407,20 @@ final class ObjectPlan(
     if (bodies.values.any(_allocates)) {
       throw UnsupportedError('Not supported yet: heap objects in a library.');
     }
-    return _compileSelection(
-      selected,
-      bodies,
-      simplifies: simplifies,
-      workers: workers,
-      onBatch: onBatch,
-    );
+    return _compileSelection(selected, bodies, simplifies: simplifies);
   }
 
-  Future<CompiledFunctions> _compileSelection(
+  CompiledFunctions _compileSelection(
     Iterable<Declaration> roots,
     Map<Declaration, MirFunction> bodies, {
     required bool simplifies,
-    int? workers,
-    void Function(String?, List<Fragment>)? onBatch,
-  }) async {
+  }) {
     final layout = _bindingLayout(bodies.values);
-    final (:fragments, :imports) = await _compile(
+    final (:fragments, :imports) = _compile(
       roots.toList(),
       bodies,
       bindings: layout,
       simplifies: simplifies,
-      workers: workers,
-      onBatch: onBatch,
     );
     final (:total, :pure, boundedStack: _) = _integerReturns(bodies.values);
     return (
@@ -463,81 +433,39 @@ final class ObjectPlan(
     );
   }
 
-  Future<CompiledCode> _compile(
+  CompiledCode _compile(
     List<Declaration> pending,
     Map<Declaration, MirFunction> bodies, {
     Map<BindingWord, int> bindings = const {},
     required bool simplifies,
     Map<Declaration, MirOp> constantResults = const {},
     HeapCalls heapCalls = noHeapCalls,
-    int? workers,
-    void Function(String?, List<Fragment>)? onBatch,
-  }) async {
-    if (workers != null && workers < 1) {
-      throw RangeError.range(workers, 1, null, 'workers');
-    }
+    bool transfers = false,
+  }) {
     final needsClassTags = !simplifies || _tagReaders.any(bodies.containsKey);
-    final (original, values) = _workerInputs(
-      pending,
-      bodies,
-      simplifies,
-      constantResults,
-    );
-    if (original.isEmpty) return (fragments: <Fragment>[], imports: <String>{});
-    final (ordered, helpers) = _scalars == null
-        ? (original, const <Fragment>[])
-        : _parallelize(original, simplifies);
-    final limit =
-        workers ??
-        (values ~/ _valuesPerWorker).clamp(1, Platform.numberOfProcessors);
-    final count = limit.clamp(1, ordered.length);
-    Future<List<Fragment>> run(int index) async {
-      final bodies = count == 1
-          ? ordered
-          : [for (var i = index; i < ordered.length; i += count) ordered[i]];
-      final names = count == 1
-          ? symbols
-          : <Declaration, String>{
-              for (final body in bodies)
-                body.declaration: symbols[body.declaration]!,
-              for (final body in bodies)
-                for (final callee in body.callees) callee: ?symbols[callee],
-            };
-      final batch = _Batch(
-        target,
-        bodies,
-        names,
-        _literals,
-        bindings,
-        simplifies && _scalars == null,
-        needsClassTags,
-        heapCalls,
-        _signatures,
+    final ordered = _prepare(pending, bodies, simplifies, constantResults);
+    final (scheduled, helpers) = _scalars == null
+        ? (ordered, const <Fragment>[])
+        : _parallelize(ordered, transfers);
+    String symbol(Declaration id) => symbols[id] ?? _serviceSymbol(id);
+    Fragment emit(MirFunction body) {
+      final lir = body.lower(
+        literal: (s) => _literals[s]!,
+        symbol: symbol,
+        bindings: bindings,
+        needsClassTags: needsClassTags,
+        heapCalls: heapCalls,
       );
-      final (worker, fragments) = await Isolate.run(
-        batch.compile,
-        debugName: 'dartc-worker-${index + 1}',
-      );
-      onBatch?.call(worker, fragments);
-      return fragments;
+      if (_signatures case final checked?) verifyLir(lir, checked);
+      return _compileFunction(target, lir, symbols[body.declaration]!, symbol);
     }
 
-    final List<Fragment> fragments;
-    if (count == 1) {
-      fragments = await run(0);
-    } else {
-      final batches = await Future.wait([
-        for (var i = 0; i < count; i++) run(i),
-      ]);
-      fragments = [
-        for (var i = 0; i < ordered.length; i++) batches[i % count][i ~/ count],
-      ];
-    }
     return (
-      fragments: helpers.isEmpty ? fragments : [...fragments, ...helpers],
+      fragments: [...scheduled.map(emit), ...helpers],
       imports: {
         if (helpers.isNotEmpty)
-          for (final d in threadImports.keys) d.name,
+          for (final d in _threadImports.keys) d.name,
+        if (transfers) moveBytes.name,
       },
     );
   }
@@ -567,7 +495,6 @@ bool _closed(
 final class SsaCodeContract({
   required final Set<Declaration> requiredBodies,
   final bool allowsLegacy = false,
-  final void Function(String?, List<Fragment>)? onBatch,
 }) {
   /// Refuses machine code from the existing compiler unless it is allowed.
   void beforeLegacyCode() {
