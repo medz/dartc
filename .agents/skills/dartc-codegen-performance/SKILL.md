@@ -25,6 +25,13 @@ both of the following on macOS ARM64, Linux ARM64 and Linux x64.
 - the whole file size and the text size;
 - the run time and peak RSS on the target CPU.
 
+Check the target independently of the backend. Run the CLI once without
+`--target` and verify the reported host. For an API comparison, pass
+`CompileOptions(target: hostTarget!)` on a supported host. Inspect the
+image format and machine before execution. A Linux run needs ELF for
+the matching architecture. When testing API defaults, also omit the target
+and report what was produced. See [target selection](../../../README.md#supported-platforms).
+
 Record what `tool/build.dart` reports: how long dartc takes to build itself, and how many bytes it writes. If a program is refused, record the diagnostic instead.
 
 `dart run bench/compare.dart --with=/path/to/dartc <parent> <candidate> -- --require-ssa` does this for both commits from their own worktrees and builds, and step 7's timing. It runs `bench/programs` but not the applications. It reports how long a commit's dartc took to build only on the run that builds it; remove the comparison’s cached `build/dartc-…` executable in that worktree to measure again. Programs with the same bytes on both sides run once to check their output and are not timed, because nothing changed. Measure only with a compiler built from the commit: `dart run pub/dartc/bin/dartc.dart` loads the prebuilt `libdartc` in `pub/dartc/native`, which may be older.
@@ -123,7 +130,11 @@ win on another workload or host. Report both the program and its controls.
 
 Report `tool/build.dart` time and bytes before and after separately. Include
 the reference `dartc-benchmark` blocks for the PR head per host, alongside
-the revision comparison. Use unchanged controls only for unaffected output.
+the revision comparison. For a change that leaves generated code unaffected,
+build the same input with both revisions and hash each artifact. Record the
+target, options and both digests. An identical output cannot demonstrate a
+new capability. See the [list measurements](../../../bench/lists.md#native-measurements)
+for an example of reporting a correct result that missed C speed on all hosts.
 `--conformance` lists co19 outcome changes between revisions.
 
 ## Before pushing

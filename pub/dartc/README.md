@@ -36,6 +36,12 @@ Future<void> main() async {
 }
 ```
 
+The command targets the host by default. Pass `target: hostTarget!` as
+above for the same behavior in the Dart API. If you omit the options or
+their target, both `compileProgram` and `compileLibrary` currently select
+`Target.macosArm64` even on Linux. For cross-compilation, pass the
+intended target explicitly, such as `CompileOptions(target: .linuxX64)`.
+
 Use `compileLibrary` for object files and libraries. For functions that a
 native caller can use, import `package:dartc/interop.dart` and annotate them with
 `@Export`.
