@@ -15,12 +15,7 @@ const rememberStore = (library: 'dartc:runtime', name: 'remember');
 
 const _nextHole = (library: 'dartc:runtime', name: 'hole');
 
-/// The heap of one isolate. The start of the arena, the cursor,
-/// the limit, the count of collections, the base and sequence number
-/// of the active grant, where the heap ends, the top of the work stack, the
-/// bytes the running collection marked, the bytes marked until the last
-/// collection, the bytes that start the next full collection and the bytes
-/// a collection leaves free.
+/// The active grant, arena bounds and collection state of one isolate.
 const heapState = 'dartc.heap';
 
 /// Per class tag, the object's words and the fields that hold references.
@@ -30,12 +25,10 @@ const heapLayouts = 'dartc.layouts';
 const heapSafepoints = 'dartc.safepoints';
 
 const _scan = 0, _start = 8, _cursor = 16, _limit = 24;
-const _epoch = 32, _fresh = 40, _grant = 48;
-const _end = 56;
+const _fresh = 32, _grant = 40, _end = 48;
 
-/// The active run and collection number in [heapState]. A refill may
-/// change the run even when no collection takes place.
-const youngCursor = _cursor, youngLimit = _limit, youngEpoch = _epoch;
+/// A refill may change a grant even when no collection takes place.
+const youngCursor = _cursor, youngLimit = _limit;
 const youngFresh = _fresh, youngGrant = _grant;
 
 extension on WordBlock {
@@ -47,10 +40,10 @@ extension on WordBlock {
   }
 }
 
-const _workTop = 64, _traced = 72, _old = 80, _threshold = 88;
-const _budget = 96;
+const _workTop = 56, _traced = 64, _old = 72, _threshold = 80;
+const _budget = 88;
 // Charge grants, independent of a region restoring an earlier cursor.
-const _top = 144, _spent = 152;
+const _top = 136, _spent = 144;
 const _free = _spent + 8;
 
 /// Fixed-size plans need no attachment, native or free-run state.

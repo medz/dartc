@@ -10,8 +10,8 @@ const closeResourcesAtExit = (library: 'dartc:runtime', name: 'shutdown');
 const _liveReference = (library: 'dartc:runtime', name: 'liveReference');
 const _releaseDue = (library: 'dartc:runtime', name: 'release');
 
-const _waiting = 104, _deliveries = 112, _registered = 120;
-const _external = 128, _releasing = 136;
+const _waiting = 96, _deliveries = 104, _registered = 112;
+const _external = 120, _releasing = 128;
 
 extension on _Features {
   /// Each entry represents a distinct object with at least two words.

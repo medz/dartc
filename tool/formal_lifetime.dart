@@ -161,7 +161,7 @@ void _attachmentTrace(List<String> lines, _HeapTrace m) {
   );
 
   _deliveries(lines, m, a, events, marked);
-  int balance() => m.load(_HeapTrace._symbols[heapState]! + 128);
+  int balance() => m.load(_HeapTrace._symbols[heapState]! + 120);
   final remaining = balance();
   final collected = calls.toList();
   List<(int, int)> close() {

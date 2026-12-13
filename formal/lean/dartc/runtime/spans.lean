@@ -70,12 +70,12 @@ theorem bounded {shift n : Nat} (h : n ≤ 2 ^ 33) (line : shift ≤ 33) :
   omega
 
 def route (shift request offset : Nat) (skipped : List Nat) : Bool :=
-  decide (offset = 160 + 8 * slot shift request ∧
+  decide (offset = 152 + 8 * slot shift request ∧
     skipped.Pairwise (· < ·) ∧ ∀ n ∈ skipped, n < request)
 
 theorem route_sound {shift request offset : Nat} {skipped : List Nat}
     (h : route shift request offset skipped = true) :
-    (∀ s, request ≤ s → offset ≤ 160 + 8 * slot shift s) ∧
+    (∀ s, request ≤ s → offset ≤ 152 + 8 * slot shift s) ∧
     skipped.Nodup ∧ ∀ n ∈ skipped, n < request := by
   simp only [route, decide_eq_true_eq] at h
   refine ⟨?_, h.2.1.imp (fun lt => Nat.ne_of_lt lt), h.2.2⟩

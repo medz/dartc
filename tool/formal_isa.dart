@@ -239,7 +239,7 @@ int _heapBases(StringBuffer out) {
   const id = (library: 'formal', name: 'heapBase');
   const isolated = {heapState: 0};
   var count = 0;
-  for (final offset in [youngCursor, youngLimit, youngEpoch, youngFresh]) {
+  for (final offset in [youngCursor, youngLimit, youngFresh, youngGrant]) {
     final builder = WordBuilder(id), b = builder.block();
     final heap = b.add(DataAddress(heapState));
     b.end = Return(b.add(LoadWord(heap, .word, offset)));
@@ -325,6 +325,8 @@ int _arenaTest(StringBuffer out) {
     );
     check(words, amd, true);
     if (!linux) {
+      check([...words]..[1] += 1 << 10, amd, false);
+      check(words, [...amd]..[7] += 8, false);
       check([...words]..[3] ^= 1 << 10, amd, false);
       check(words, [...amd]..[24] ^= 1, false);
     }

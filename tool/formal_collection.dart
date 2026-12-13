@@ -56,7 +56,7 @@ final class _HeapTrace(
   final grants = <int>[];
   int Function(int, int)? foreign;
   void Function(int)? observeLoad;
-  var _sp = frame;
+  var _sp = frame, collections = 0;
 
   this {
     data(heapLayouts, HeapLayout.encode(classes));
@@ -105,6 +105,7 @@ final class _HeapTrace(
 
   int call(Declaration id, List<int> args) {
     if (id == _map) return arena;
+    if (id == collectGarbage) collections++;
     final fn = code[id]!;
     final before = _sp;
     final values = <ValueId, int>{};

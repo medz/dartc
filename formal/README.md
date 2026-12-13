@@ -325,7 +325,7 @@ displacement and constant in negative controls.
 
 For a heap at offset zero, the ABI keeps the isolate base in x28 on both
 AArch64 hosts and R15 on x64. The binding checks that loads from these
-registers use the cursor, limit, epoch and saved cursor offsets. It also
+registers use the cursor, limit, grant number and grant base offsets. It also
 decodes AArch64 LDP followed by subtraction in both load orders, including
 a pair whose second load replaces the base. The proof assumes the isolate
 register is reserved on entry and that both words are readable.

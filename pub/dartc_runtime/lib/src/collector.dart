@@ -111,9 +111,6 @@ final class _Collector(
     }
     final chunk = mapped.number(_chunk);
     mapped.add(StoreWord(heap, chunk, .word, _budget));
-    // A region can start before the arena exists. Its first allocation
-    // changes the epoch just as a collection does.
-    mapped.add(StoreWord(heap, mapped.number(1), .word, _epoch));
     mapped.end = Return(mapped.number(0));
   }
 
@@ -182,8 +179,6 @@ final class _Collector(
         finish.add(StoreWord(heap, cursor, .word, _limit));
       }
     }
-    final epoch = finish.add(LoadWord(heap, .word, _epoch));
-    finish.add(StoreWord(heap, finish.offset(epoch, 1), .word, _epoch));
     finish.end = Return(finish.number(0));
   }
 

@@ -42,7 +42,7 @@ int _spanSearches(List<String> lines) {
       final capacity = state(youngLimit);
       array(capacity - state(youngCursor));
       live.add((tail - base, capacity - base));
-      final epoch = state(youngEpoch);
+      final epoch = m.collections;
 
       // Runs are offered shortest first, newest first for a tie.
       free.sort((a, b) {
@@ -75,7 +75,7 @@ int _spanSearches(List<String> lines) {
         rest.add((lo, hi));
         finish();
       }
-      final same = epoch == state(youngEpoch);
+      final same = epoch == m.collections;
       final consumed = split ? (got.$1, suffix) : got;
       lines.add(
         'example : spans.accepts $request $live $free $got $consumed $rest $same = true := by decide +kernel',
@@ -94,7 +94,7 @@ final class _SpanRoute(List<(int, int)> free) {
 
   void read(int address) {
     final offset = address - _HeapTrace._symbols[heapState]!;
-    if (offset >= 160 && offset < heapStateBytes) _first ??= offset;
+    if (offset >= 152 && offset < heapStateBytes) _first ??= offset;
     if (_lengths[address - _HeapTrace.arena] case final length?) {
       _probes.add(length);
     }
@@ -155,13 +155,13 @@ int _rewinds(List<String> lines) {
       m.objects[live] = 0;
       m.stack(1, [live, live]);
       m.call(collectGarbage, []);
-      final epoch = raw(youngEpoch);
+      final epoch = m.collections;
       array(48);
       m.call(region, [(size - 24) ~/ 8]);
       final cursor = raw(youngCursor), limit = raw(youngLimit);
       final next = array(limit - cursor) - base;
       final tail = size > 80 ? array(80) - base : 0;
-      final same = raw(youngEpoch) == epoch;
+      final same = m.collections == epoch;
       lines.add(
         'example : spans.rewind $size $stress $next ${limit - base} $tail $same = true := by decide +kernel',
       );
