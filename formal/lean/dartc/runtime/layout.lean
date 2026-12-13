@@ -52,6 +52,17 @@ theorem extended_sound (table : List Nat) (s : Shape)
   unfold Shape.bytes
   omega
 
+-- Constant-length callers pass the smallest whole number of words
+-- covering the fixed area and the inline elements.
+def aligned (s : Shape) (length bytes : Nat) : Bool :=
+  decide (bytes = (s.bytes + s.stride * length + 7) / 8 * 8)
+
+theorem aligned_sound {s length bytes} (ok : aligned s length bytes = true) :
+    bytes % 8 = 0 ∧ s.bytes + s.stride * length ≤ bytes ∧
+    bytes < s.bytes + s.stride * length + 8 := by
+  simp only [aligned, decide_eq_true_eq] at ok
+  omega
+
 def accepts (table : List Nat) (shape : Shape) (allocation : Nat)
     (fields : List Nat) : Bool :=
   shape.refs.all (· < shape.fields) &&

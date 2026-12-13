@@ -176,7 +176,15 @@ final class ObjectLayout(final HirModule module) {
                   : length,
             ),
           );
-    final entry = HeapEntry.allocation(length == null ? sizeOf(class_) : null);
+    final entry = HeapEntry.allocation(
+      sizeOf(class_),
+      length: switch (length) {
+        null => 0,
+        ConstInt(:final value) => value,
+        _ => null,
+      },
+      references: class_.elements == .references,
+    );
     return callSystem(entry.symbol, [
       block.add(ConstInt(numberOf(class_)!)),
       if (entry.words == 2) bytes,

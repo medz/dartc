@@ -107,3 +107,72 @@ int _chains(List<String> lines) {
   }
   return checked;
 }
+
+/// Compare ordinary field loads with the generated guard, both transfers
+/// and the cold block. No contiguity premise goes into the checker.
+int _checkWalks(List<String> lines) {
+  var checked = 0;
+  ValueId v(int i) => ValueId(i);
+  BlockId b(int i) => BlockId(i);
+  String encode(Object op) => switch (op) {
+    ReadField(:final receiver, :final field, :final reference) =>
+      '(.other ${reference ? 2 : 1} [${receiver.index}, ${8 + 8 * field}])',
+    LoadReference(:final address, :final offset) =>
+      '(.other 2 [${address.index}, $offset])',
+    LoadWord(:final address, :final offset, width: .word) =>
+      '(.other 1 [${address.index}, $offset])',
+    IntAdd(:final left, :final right) ||
+    AddI64(:final left, :final right) => '(.add ${left.index} ${right.index})',
+    ConstI64(:final bits) => '(.lit ($bits))',
+    EqualI64(:final left, :final right) =>
+      '(.other 0 [${left.index}, ${right.index}])',
+    _ => throw StateError('Unexpected walk operation $op'),
+  };
+
+  for (final (link, data) in [(0, 1), (1, 0), (2, 5), (7, 2)]) {
+    final loop = MirFunction(
+      _self,
+      signature: const CallSignature(references: {0}),
+      [
+        BasicBlock(b(0), [v(0), v(1)], [], Jump(Edge(b(1), [v(0), v(1)]))),
+        BasicBlock(
+          b(1),
+          [v(2), v(3)],
+          [],
+          Branch(v(2), Edge(b(2)), Edge(b(3))),
+        ),
+        BasicBlock(b(2), [], [
+          (v(4), ReadField(v(2), data)),
+          (v(5), ReadField(v(2), link, reference: true)),
+          (v(6), IntAdd(v(3), v(4))),
+        ], Jump(Edge(b(1), [v(5), v(6)]))),
+        BasicBlock(b(3), [], [], Return(v(3))),
+      ],
+    );
+    verifyMir(loop, .functionOptimization, {_self: 2});
+    final code = loop.lower();
+    verifyLir(code, {_self: 2});
+    final base = _leanBlocks(loop, encode);
+    final delta = -(16 + 8 * max(link, data));
+    void check(LirFunction f, List<int> fast, bool ok) => lines.add(
+      'example : chains.guardShape $base ${_leanBlocks(f, encode)} ($delta) '
+      '5 8 $fast [5,6] = $ok := by decide +kernel',
+    );
+    check(code, [8, 6], true);
+    final blocks = [...code.blocks];
+    final step = blocks[2], slow = blocks[3];
+    final branch = step.end as Branch;
+    blocks[2] = BasicBlock(
+      step.id,
+      step.parameters,
+      step.definitions,
+      Branch(branch.condition, Edge(b(1), [v(8), v(4)]), branch.no),
+    );
+    check(code.withBlocks(blocks), [8, 4], false);
+    blocks[2] = step;
+    blocks[3] = BasicBlock(slow.id, [], [], Jump(branch.yes));
+    check(code.withBlocks(blocks), [8, 6], false);
+    checked++;
+  }
+  return checked;
+}

@@ -268,6 +268,15 @@ final class X64Assembler() extends Assembler {
     _int32(value);
   }
 
+  // BSR on zero sets ZF with an undefined destination. Flipping the
+  // low six bits maps bit indices to counts and 127 to 64.
+  void _leadingZeros(int d, int m, int scratch) {
+    constant(scratch, 127);
+    _reg(0x0fbd, d, m);
+    moveIf(.equal, d, scratch);
+    binaryImmediate(.xor, d, 63);
+  }
+
   void tzcnt(int d, int m) => _reg(0xf30fbc, d, m);
   void test(int n, int m) => _reg(0x85, m, n);
   void testByteImmediate(int n, int mask) {
@@ -307,6 +316,17 @@ final class X64Assembler() extends Assembler {
       case .f32:
         _memory(0xf30f10, d, at, wide: false);
         sse(.cvtss2sd, d, d);
+    }
+  }
+
+  // LIR addresses are register based. A 64-bit store sign extends imm32.
+  void _storeImmediate(AccessWidth width, int value, Memory at) {
+    if (width == .byte) {
+      _memory(0xc6, 0, at, wide: false);
+      _byte(value);
+    } else {
+      _memory(0xc7, 0, at, wide: width == .word);
+      _int32(value);
     }
   }
 

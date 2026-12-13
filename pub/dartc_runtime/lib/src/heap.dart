@@ -59,7 +59,8 @@ const _reuse = (library: 'dartc:runtime', name: 'refill');
 // set and growth without committing the reservation up front.
 const _reserve = 1 << 33;
 const _lineShift = 7, _lineBytes = 1 << _lineShift, _granule = 16;
-const _marks = _reserve + _reserve ~/ _lineBytes;
+// One guard word below the last possible line. Keep offsets page aligned.
+const _marks = _reserve + _reserve ~/ _lineBytes + _chunk;
 const _work = _marks + _reserve ~/ _granule;
 const _mapped = _resourceArea + _reserve ~/ 8;
 
@@ -134,10 +135,7 @@ List<LirFunction> heapServices(
       capture: frames?._registers,
     ),
     if (remembers) _remember(),
-    _hole(
-      everyAllocation: everyAllocation,
-      groups: features.inline && !everyAllocation,
-    ),
+    _hole(everyAllocation: everyAllocation),
     if (features.inline && !everyAllocation) ...[_bucket(), _refill()],
     frameLookup(instructionBytes, uses: frames),
     _Collector(
@@ -362,69 +360,48 @@ void _initialize(WordBuilder f, WordBlock fits, ValueId cursor, ValueId after) {
 /// there is none. Its argument is a line boundary, except that collecting
 /// before every allocation passes a limit inside a line, which this rounds
 /// up to the next.
-LirFunction _hole({required bool everyAllocation, required bool groups}) {
+LirFunction _hole({required bool everyAllocation}) {
   final f = WordBuilder(_nextHole);
-  final entry = f.block(1), scan = f.block(1), line = f.block();
-  final run = f.block(1), open = f.block(), found = f.block(1);
+  final entry = f.block(1);
   final heap = entry.add(DataAddress(heapState));
   final start = entry.add(LoadWord(heap, .word, _start));
   final end = entry.add(LoadWord(heap, .word, _end));
-  // Scan the byte map directly. Each loaded word ends at the current
-  // line, and its lower bytes describe the next seven lines.
-  // Bias the pointer to the beginning of a group. Both ISAs then
-  // address its next byte and the entire group from the same base.
   final lines = entry.offset(start, _marks - 8);
   final from = entry.parameters.single;
   final at = everyAllocation ? entry.offset(from, _lineBytes - 1) : from;
   final stop = entry.add(SubI64(lines, _line(entry, start, end)));
-  entry.end = Jump(
-    scan.edge([entry.add(SubI64(lines, _line(entry, start, at)))]),
-  );
-  ValueId advance(WordBlock b, ValueId mark, {required bool occupied}) {
-    final single = b.offset(mark, -1);
-    if (occupied && !groups) return single;
-    final word = b.add(LoadWord(mark, .word));
-    return b.add(
-      SelectI64(
-        occupied ? b.offset(word, 1) : word,
-        single,
-        b.offset(mark, -8),
-      ),
+  final begin = entry.add(SubI64(lines, _line(entry, start, at)));
+  // Beyond the arena the next byte is neither 0xff nor 0. Both scans
+  // stop there, including when the entire last word matches.
+  entry.add(StoreWord(stop, entry.number(1), .byte, 7));
+  var b = entry;
+
+  // The high byte covers the current line. Skip eight equal bytes at a
+  // time and use the first different bit to finish a partial group.
+  ValueId skip(ValueId first, {required bool occupied}) {
+    final group = f.block(1), more = f.block(), last = f.block();
+    b.end = Jump(group.edge([first]));
+    final p = group.parameters.single;
+    final word = group.add(LoadWord(p, .word));
+    final bits = occupied ? group.add(SubI64(group.number(-1), word)) : word;
+    group.end = Branch(bits, last.edge(), more.edge());
+    more.end = Jump(group.edge([more.offset(p, -8)]));
+    b = last;
+    final n = b.add(
+      UnsignedDivideI64(b.add(LeadingZerosI64(bits)), b.number(8)),
     );
+    return b.add(SubI64(p, n));
   }
 
-  final p = scan.parameters.single;
-  scan.end = Branch(
-    scan.add(SignedLessI64(stop, p)),
-    line.edge(),
-    found.edge([stop]),
-  );
-  final following = advance(line, p, occupied: true);
-  line.end = Branch(
-    line.add(LoadWord(p, .byte, 7)),
-    scan.edge([following]),
-    run.edge([groups ? line.offset(p, -1) : following]),
-  );
-  final q = run.parameters.single;
-  run.end = Branch(
-    run.add(SignedLessI64(stop, q)),
-    open.edge(),
-    found.edge([stop]),
-  );
-  open.end = Branch(
-    open.add(LoadWord(q, .byte, 7)),
-    found.edge([q]),
-    run.edge([advance(open, q, occupied: false)]),
-  );
+  final first = skip(begin, occupied: true);
+  final last = skip(first, occupied: false);
+  b.add(StoreWord(stop, b.number(0), .byte, 7));
   ValueId position(ValueId mark) =>
-      found.advance(start, found.distance(mark, lines), _lineBytes);
-  final first = groups
-      ? found.add(SelectI64(found.add(SignedLessI64(stop, p)), p, stop))
-      : p;
+      b.advance(start, b.distance(mark, lines), _lineBytes);
   final cursor = position(first);
-  found.add(StoreWord(heap, cursor, .word, _cursor));
-  found.add(StoreWord(heap, position(found.parameters.single), .word, _limit));
-  found.end = Return(cursor);
+  b.add(StoreWord(heap, cursor, .word, _cursor));
+  b.add(StoreWord(heap, position(last), .word, _limit));
+  b.end = Return(cursor);
   return f.finish();
 }
 

@@ -33,8 +33,9 @@ options. The harness compares the latter outputs byte for byte and repeats
 the build under a probe restricted to the generated worker entry. Timing
 runs use no probe. The baseline compiler can emit different code.
 Set `parallel_base` to a revision with `--parallel` to compare its
-automatic scheduler against the current one on each pair size instead
-of timing the retired dispatcher.
+automatic scheduler against the current one on each pair size and run
+both native compilers on the same entry with `--parallel`. Verify each
+compiler's repeated output against its own first build.
 
 For a repeated comparison with the old dispatcher, set the manual
 workflow's `parallel_rounds` to `6`, or supply the round count locally.

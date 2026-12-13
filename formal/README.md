@@ -9,7 +9,9 @@ proof does not cover fails.
 | Model | Proves | Checked against |
 | --- | --- | --- |
 | [Object layouts](lean/dartc/runtime/layout.lean) | The trace table visits exactly the declared reference fields within the allocation | Field offsets, allocation sizes and the encoded words from `HeapLayout` |
+| [Heap instructions](lean/dartc/isa/heap.lean) | Both selectors count leading zeros and immediate stores preserve width and value | Complete AArch64 and System V x64 leaves with deliberate encoding errors |
 | [Collection](lean/dartc/runtime/collection.lean) | Every reachable object survives an accepted trace | Emitted call maps and reads, marks and contents from the heap services |
+| [Walking links](lean/dartc/optimize/chains.lean) | The loop receives the actual link and the other arguments on either edge | Original field reads and the guard and transfers of the lowered loop |
 | [Batched chains](lean/dartc/optimize/chains.lean) | Filling successive grants produces the recursive chain | Construction MIR and the grants, result and words from lowered LIR |
 | [Scalar call trees](lean/dartc/optimize/scalars.lean) | Accepted control and call edges descend and ordinary callees fit in the declared stack bound | MIR and frame bounds returned by `scalarWork` |
 | [Native service frames](lean/dartc/optimize/scalars.lean) | Every active chain of accepted calls fits its entry bound | Service LIR, `callFrameBounds` and emitted heap frames |
@@ -223,7 +225,8 @@ and fits inside the allocation. Two objects allocated consecutively have
 distinct marks. This assumes that the front end identifies the reference
 fields correctly and that the allocator reserves the requested bytes. The
 extended checks cover inline strides, weak targets, conditional values and
-the callback, token and charge of an attachment. For each native target the
+the callback, token and charge of an attachment. An allocation for a known
+length must cover all elements with less than one word of padding. For each native target the
 harness decodes the emitted service prologues and checks the frame bounds
 used for calls. Changing a size without changing the descriptor fails.
 
@@ -238,9 +241,22 @@ the safepoints from emitted calls on the three targets, encodes them with
 collector LIR over sparse memory. It checks reads and marks, and compares
 objects before collection and after reuse. Cases include a cycle, an inline
 tail, a scalar lookalike and an old owner. Removing a live root or omitting
-the remembered store must fail. This checks those executions under the
-interpreter's instruction and page semantics. It does not establish the
+the remembered store must fail. Refilling after a collection also checks
+every granted byte against the live intervals and the arena limit. Extending
+the first free run one byte into a live header must fail. This checks those
+executions under the interpreter's instruction and page semantics. It does not establish the
 liveness of every possible source program.
+
+## Heap instructions
+
+The [instruction checker](lean/dartc/isa/heap.lean) reads the complete leaf
+from each selector. It checks the ABI input register, the AArch64 CLZ and
+the x64 BSR, conditional move and XOR for all 64 possible bit indices and
+the zero case. It assumes BSR sets ZF on zero and leaves the result
+unspecified. It also decodes direct x64 stores through the returned address
+and checks displacement, width and all written bits including sign extension.
+The binding changes a register, the zero result, flags, mask, width,
+displacement and constant in negative controls.
 
 ## Construction in batches
 
@@ -250,3 +266,10 @@ source and rewritten MIR, the grants, the result and all object words
 written by the lowered LIR. Its model assumes consecutive free storage
 and a finite nonnegative count. Removing a link must fail. The native
 tests also cross a refill boundary and collect between grants.
+
+When following references, the next address can be calculated from the
+previous one only if it equals the link just read. The guard checker reads
+the step, comparison, branch and cold block. It checks that lowering adds
+only arithmetic and a comparison before branching and proves equality of the
+loop arguments on both paths for any values of the two addresses. Changing
+an accumulator or following a prediction after a mismatch must fail.

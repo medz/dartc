@@ -129,7 +129,7 @@ void _receipt(
 
 /// All four programs share the same arguments and output oracle. A second
 /// copy of C measures run-to-run noise in the same rotation.
-void compareReferences(
+Map<String, double> compareReferences(
   String base,
   String program,
   String c,
@@ -169,12 +169,14 @@ void compareReferences(
         i == 0 || i == 3 ? '' : _verdict(samples[0], samples[i], samples[3]),
       );
     }
+    final times = {
+      for (final (i, name) in names.indexed) name: samples[i].median,
+    };
     _receipt(before, after, options, {
       'program': File(program).uri.pathSegments.last,
-      'microseconds': {
-        for (final (i, name) in names.indexed) name: samples[i].median,
-      },
+      'microseconds': times,
     });
+    return times;
   } finally {
     scratch.deleteSync(recursive: true);
   }

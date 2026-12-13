@@ -90,4 +90,52 @@ theorem accepts_sound {f g : Fn} {p : Plan} {base n : Nat}
   rcases ok with ⟨⟨_, _, src, dst, rfl, _, result, words⟩, _⟩
   exact ⟨src, dst, result, words.trans (by simpa [recursive] using fill_correct p base 0 sizes)⟩
 
+-- An adjacent link is a prediction only. The cold transfer must be
+-- exactly the original jump, and the hot one may substitute the proposed
+-- address only for the value compared by the branch.
+def substitutes (seen guess : Nat) : List Nat → List Nat → Bool
+  | [], [] => true
+  | a::xs, b::ys =>
+    decide (a = b ∨ (a = seen ∧ b = guess)) && substitutes seen guess xs ys
+  | _, _ => false
+
+theorem substitutes_sound {seen guess : Nat} {old fast : List Nat} (ρ : Env)
+    (same : ρ seen = ρ guess) (ok : substitutes seen guess old fast = true) :
+    fast.map ρ = old.map ρ := by
+  induction old generalizing fast with
+  | nil => cases fast <;> simp_all [substitutes]
+  | cons a xs ih =>
+    cases fast with
+    | nil => contradiction
+    | cons b ys =>
+      simp only [substitutes, Bool.and_eq_true, decide_eq_true_eq] at ok
+      have tail := ih ok.2
+      rcases ok.1 with h | ⟨rfl,rfl⟩
+      · simp [h, tail]
+      · simp [same, tail]
+
+-- The step prefix uses the same field offsets as ordinary lowering.
+-- The only extra definitions are a constant, an addition and equality.
+def guardShape (original output : Fn) (delta : Word) (seen guess : Nat)
+    (fast slow : List Nat) : Bool :=
+  match original with
+  | [entry, test, ⟨b, params, defs, .jump target args⟩, done] =>
+    decide ((defined output).Nodup ∧ target = test.id ∧ args = slow ∧
+      output = [entry, test,
+       ⟨b, params, defs ++ [(guess-1,.lit delta), (guess,.add 2 (guess-1)),
+         (guess+1,.other 0 [seen,guess])], .branch (guess+1) target fast 4 []⟩,
+       ⟨4, [], [], .jump target slow⟩, done]) && arities output &&
+      substitutes seen guess slow fast
+  | _ => false
+
+theorem guard_sound {original output delta seen guess fast slow}
+    (ok : guardShape original output delta seen guess fast slow = true) (ρ : Env) :
+    (if ρ seen = ρ guess then fast else slow).map ρ = slow.map ρ := by
+  unfold guardShape at ok
+  split at ok
+  · split
+    · exact substitutes_sound ρ (by assumption) (Bool.and_eq_true _ _ |>.mp ok).2
+    · rfl
+  · contradiction
+
 end chains

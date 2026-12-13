@@ -1,6 +1,38 @@
 part of '../dartc_lowering.dart';
 
 extension on _Lowering {
+  /// A run of adjacent instances can be walked without waiting for the
+  /// previous load to produce the next address. Always check the link first.
+  /// The cold edge carries the actual reference, including null at the end.
+  Transfer _walk(Jump back) {
+    final edge = back.edge;
+    for (final (value, op) in _definitions) {
+      if (op is! LoadReference) continue;
+      final i = edge.arguments.indexOf(value);
+      if (i < 0) continue;
+      final test = function.blocks.firstWhere((b) => b.id == edge.block);
+      if (test.end is! Branch ||
+          test.parameters[i] != op.address ||
+          !test.end.edges.any((e) => e.block == _segment)) {
+        continue;
+      }
+      var last = op.offset;
+      for (final (_, read) in _definitions) {
+        if (read case LoadWord(:final address, :final offset)
+            when address == op.address && offset > last) {
+          last = offset;
+        }
+      }
+      final earlier = _add(AddI64(op.address, _add(ConstI64(-last - 8))));
+      final expected = [...edge.arguments]..[i] = earlier;
+      final miss = BlockId(_nextBlock++);
+      _cold.add((_blocks.length + 1, miss, [], back));
+      final equal = _add(EqualI64(value, earlier));
+      return Branch(equal, Edge(test.id, expected), Edge(miss));
+    }
+    return back;
+  }
+
   /// A batch contains only complete objects. Its fields cannot be observed
   /// until construction finishes. Only the head crosses a collecting call.
   Null _chain(ValueId result, NewChain chain) {
@@ -24,7 +56,7 @@ extension on _Lowering {
     final base = fresh();
     _reserve(base, chain.classTag, bytes, batch: true);
     final j = fresh(), previous = fresh(), at = fresh();
-    _split(Jump(Edge(loop, [i, tail, base])), loop, [j, previous, at]);
+    _split(Jump(Edge(loop, [base, tail, i])), loop, [at, previous, j]);
 
     final value = _add(AddI64(j, _add(ConstI64(1))));
     final words = _wordsOf(chain, previous, value);
@@ -49,7 +81,7 @@ extension on _Lowering {
       Branch(
         _add(EqualI64(last, end)),
         Edge(more, [link]),
-        Edge(loop, [last, link, after]),
+        Edge(loop, [after, link, last]),
       ),
       more,
       [head],

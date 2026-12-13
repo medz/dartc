@@ -14,6 +14,12 @@ final class const HeapFormat() {
 
   int offsetOf(int field) => _word * (field + 1);
 
+  /// Size passed to an allocation entry when the count is constant.
+  int instanceBytes(int fixed, int length, {required bool references}) {
+    final bytes = fixed + length * (references ? _word : 1);
+    return (bytes + _word - 1) & -_word;
+  }
+
   /// Two objects must never share a mark, including two empty instances.
   int allocationSize(int fields) => fields == 0 ? _granule : offsetOf(fields);
 }

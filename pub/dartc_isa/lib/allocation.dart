@@ -133,8 +133,9 @@ base class RegisterAllocation(
     final walks = <BlockId, BasicBlock<WordOp>>{};
     if (references.isNotEmpty) {
       for (final b in blocks.skip(1)) {
-        if (b.end case Jump(:final edge)
-            when !b.cold &&
+        if (b.end case Jump(:final edge) || Branch(yes: final edge)
+            when edge.block != b.id &&
+                !b.cold &&
                 b.id != earlyExit &&
                 b.definitions.any((d) => d.$2 is LoadReference)) {
           walks[edge.block] = b;
@@ -142,17 +143,20 @@ base class RegisterAllocation(
       }
     }
     final before = <BlockId, BasicBlock<WordOp>>{};
+    final moved = <BasicBlock<WordOp>>{};
     for (final header in blocks.skip(1)) {
       final step = walks[header.id];
       if (step != null &&
+          !before.containsKey(step.id) &&
+          !moved.contains(header) &&
           !header.cold &&
           header.id != earlyExit &&
           header.end is Branch &&
           header.end.edges.any((e) => e.block == step.id)) {
         before[header.id] = step;
+        moved.add(step);
       }
     }
-    final moved = before.values.toSet();
     return [
       for (final b in blocks)
         if (!b.cold && b.id != earlyExit && !moved.contains(b)) ...[
@@ -183,6 +187,7 @@ base class RegisterAllocation(
 
   final _uses = <ValueId, int>{};
   final _start = <BlockId, int>{}, _end = <BlockId, int>{};
+  final _origin = <ValueId, BlockId>{};
   final _intervals = <ValueId, (int, int)>{};
   final _calls = <ValueId>{};
   final _preserve = <ValueId>{};
@@ -372,10 +377,12 @@ base class RegisterAllocation(
       _start[block.id] = position++;
       for (final parameter in block.parameters) {
         writes.add(parameter);
+        _origin[parameter] = block.id;
         if (uses(parameter) > 0) _extend(parameter, _start[block.id]!);
       }
       for (final (id, operation) in block.definitions) {
         writes.add(id);
+        _origin[id] = block.id;
         if ((operation is CallDirect || operation is CallAddress) &&
             !tailCalls.contains(id)) {
           _calls.add(id);
@@ -512,11 +519,19 @@ base class RegisterAllocation(
       });
     final active = <ValueId>[];
     for (final value in order) {
-      final (start, _) = _intervals[value]!;
+      final (start, end) = _intervals[value]!;
       active.removeWhere((other) => _intervals[other]!.$2 < start);
+      // An interval confined to a block can reuse the register of a value
+      // that bypasses the block. That value can neither be defined here
+      // nor be live on entry, even if its interval spans the whole block.
+      final block = _origin[value]!;
+      final local = _start[block]! <= start && end <= _end[block]!;
       final busy = {
         for (final other in active)
-          if (locations[other]! case final at when at.isRegister) at.register,
+          if (!local ||
+              _origin[other] == block ||
+              _liveIn[block]!.contains(other))
+            if (locations[other]! case final at when at.isRegister) at.register,
       };
       final crosses = _preserve.contains(value);
       final floating = doubles.contains(value);

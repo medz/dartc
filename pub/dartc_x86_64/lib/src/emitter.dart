@@ -239,7 +239,11 @@ final class _Emitter(
     switch (op) {
       case StoreWord(:final address, :final value, :final width, :final offset):
         final at = Memory(_read(address, _tmp), offset: offset);
-        a.storeWidth(_width(width), _read(value, _other), at, scratch: 0);
+        if (_immediate(value) case final bits?) {
+          a._storeImmediate(width, bits, at);
+        } else {
+          a.storeWidth(_width(width), _read(value, _other), at, scratch: 0);
+        }
         return;
       case CallDirect(:final target, :final arguments, :final signature):
         _moveAll([
@@ -314,6 +318,8 @@ final class _Emitter(
         a.intToFloat(d - _xmm, _read(value, _tmp));
       case SqrtF64(:final value):
         a.sse(.sqrtsd, d - _xmm, _read(value, _floatTemp) - _xmm);
+      case LeadingZerosI64(:final value):
+        a._leadingZeros(d, _read(value, _tmp), _other);
       case ZeroExtendI32(:final value) || SignExtendI32(:final value):
         a.extend32(d, _read(value, _tmp), signed: op is SignExtendI32);
       case AddI64(:final left, :final right):

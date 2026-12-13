@@ -3,7 +3,6 @@ part of 'formal.dart';
 /// Decode the words the runtime will read, including gaps between class tags.
 /// The checker also sees the exact sizes and offsets consumed by lowering.
 Future<void> _checkHeap(String lean, String bin) async {
-  final random = Random(364);
   final lines = [
     'import dartc.runtime.layout',
     'import dartc.runtime.collection',
@@ -11,6 +10,30 @@ Future<void> _checkHeap(String lean, String bin) async {
     'import dartc.optimize.scalars',
     'open heap_layout',
   ];
+  final checked = _checkLayouts(lines);
+  _rewrote(checked, 'HeapLayout.encode');
+  final services = _checkHeapFrames(lines);
+  _rewrote(services, 'wordServiceFrameBound');
+  final batches = _chains(lines);
+  _rewrote(batches, 'constructInLoops and NewChain lowering');
+  final walks = _checkWalks(lines);
+  _rewrote(walks, 'guarded reference walks');
+  final spans = _checkRefills(lines);
+  _rewrote(spans, 'heapServices refills');
+  final traces = _collections(lines);
+  _rewrote(traces, 'heapServices and FrameTable');
+  final file = File('$lean/.lake/Heap.lean')
+    ..writeAsStringSync(lines.join('\n'));
+  await _run(['$bin/lake', 'env', '$bin/lean', file.path], lean);
+  stdout.writeln(
+    'Lean checks $checked layouts, $services native frames, $batches chains, '
+    '$walks guarded walks, $spans refills and '
+    '$traces stack and collection traces.',
+  );
+}
+
+int _checkLayouts(List<String> lines) {
+  final random = Random(364);
   var checked = 0;
   for (var sample = 0; sample < 24; sample++) {
     final classes = <int, HeapLayout>{};
@@ -51,7 +74,19 @@ Future<void> _checkHeap(String lean, String bin) async {
           'example : extended $words $shape = true := by decide +kernel',
         );
       }
+      final length = layout.stride == 0 ? 0 : sample;
+      final aligned = heapFormat.instanceBytes(
+        bytes,
+        length,
+        references: layout.stride == 8,
+      );
+      lines.add(
+        'example : aligned $shape $length $aligned = true := by decide +kernel',
+      );
       if (tag == 0) {
+        lines.add(
+          'example : aligned $shape $length ${aligned - 1} = false := by decide +kernel',
+        );
         lines.add(
           'example : accepts $words $shape ${bytes + 8} $fields = false := by decide +kernel',
         );
@@ -59,20 +94,7 @@ Future<void> _checkHeap(String lean, String bin) async {
       checked++;
     }
   }
-  _rewrote(checked, 'HeapLayout.encode');
-  final services = _checkHeapFrames(lines);
-  _rewrote(services, 'wordServiceFrameBound');
-  final batches = _chains(lines);
-  _rewrote(batches, 'constructInLoops and NewChain lowering');
-  final traces = _collections(lines);
-  _rewrote(traces, 'heapServices and FrameTable');
-  final file = File('$lean/.lake/Heap.lean')
-    ..writeAsStringSync(lines.join('\n'));
-  await _run(['$bin/lake', 'env', '$bin/lean', file.path], lean);
-  stdout.writeln(
-    'Lean checks $checked layouts, $services native frames, $batches chains and '
-    '$traces stack and collection traces.',
-  );
+  return checked;
 }
 
 /// Bind the same call-depth proof as the scheduler to the allocator, trace

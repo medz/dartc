@@ -13,6 +13,9 @@ final class SignedI64ToF64(final ValueId value) extends WordOp;
 
 final class SqrtF64(final ValueId value) extends WordOp;
 
+/// Count high zero bits in the unsigned word, including all 64 for zero.
+final class LeadingZerosI64(final ValueId value) extends WordOp;
+
 /// The low 32 bits of [value], extended with zeroes to a word.
 final class ZeroExtendI32(final ValueId value) extends WordOp;
 
@@ -111,6 +114,7 @@ List<ValueId> operandsOf(WordOp operation) => switch (operation) {
   CopyI64(:final value) ||
   SignedI64ToF64(:final value) ||
   SqrtF64(:final value) ||
+  LeadingZerosI64(:final value) ||
   ZeroExtendI32(:final value) ||
   SignExtendI32(:final value) => [value],
   AddI64(:final left, :final right) ||

@@ -46,4 +46,24 @@ theorem accepts_sound {roots : List Nat} {edges : List Edge} {out : Observation}
     | field _ h ih => exact closed _ h ih
   exact ⟨visited, kept _ visited⟩
 
+-- Half-open byte ranges. A successful refill can give any part of its
+-- interval to the caller, so check the limit as well as the actual grant.
+abbrev Span := Nat × Nat
+
+def reusable (capacity : Nat) (live : List Span) (free : Span) : Bool :=
+  decide (free.1 < free.2 ∧ free.2 ≤ capacity) &&
+    live.all (fun r => decide (free.2 ≤ r.1 ∨ r.2 ≤ free.1))
+
+theorem reusable_sound {capacity : Nat} {live : List Span} {free : Span}
+    (ok : reusable capacity live free = true) :
+    free.1 < free.2 ∧ ∀ b, free.1 ≤ b → b < free.2 →
+      b < capacity ∧ ∀ r ∈ live, ¬ (r.1 ≤ b ∧ b < r.2) := by
+  simp only [reusable, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at ok
+  refine ⟨ok.1.1, ?_⟩
+  intro b lo hi
+  refine ⟨Nat.lt_of_lt_of_le hi ok.1.2, ?_⟩
+  intro r hr
+  have := ok.2 r hr
+  omega
+
 end collection

@@ -84,7 +84,7 @@ final class Arm64Assembler() extends Assembler {
   void asr(int d, int n, int m) => _registers(0x9ac02800, d, n, m);
   void trailingZeros(int d, int n) {
     _registers(0xdac00000, d, n); // RBIT
-    _registers(0xdac01000, d, d); // CLZ
+    _emit(a64.leadingZeros(d, d));
   }
 
   void cmp(int n, int m) => _emit(a64.compareRegisters(n, m));

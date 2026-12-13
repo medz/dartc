@@ -155,6 +155,7 @@ final class _Lowering(
     }
     _definitions.addAll(_clearing());
     var end = _lowerTransfer(block.end, _add);
+    if (end is Jump) end = _walk(end);
     if (result != null && end is Return) {
       final source = end.value, fields = _records[source];
       _writeFields(

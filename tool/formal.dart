@@ -382,7 +382,7 @@ String _values(Iterable<ValueId> vs) =>
 
 /// [body] as a Lean list of blocks for the models in `formal/lean`, whose
 /// blocks and transfers have one shape, with each operation as [op] writes it.
-String _leanBlocks(MirFunction body, String Function(MirOp) op) {
+String _leanBlocks<O>(FunctionBody<O> body, String Function(O) op) {
   String edge(Edge e) => '${e.block.index} ${_values(e.arguments)}';
   String end(Transfer t) => switch (t) {
     Return(:final value) => '(.ret ${value.index})',
@@ -397,6 +397,7 @@ String _leanBlocks(MirFunction body, String Function(MirOp) op) {
 
 /// The arithmetic shared by the service traces below.
 int _calculate(WordOp op, List<int> a) => switch (op) {
+  LeadingZerosI64() => a.single < 0 ? 0 : 64 - a.single.bitLength,
   ZeroExtendI32() => a.single.toUnsigned(32),
   AddI64() => a.first + a.last,
   SubI64() => a.first - a.last,

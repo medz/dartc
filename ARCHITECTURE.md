@@ -528,7 +528,10 @@ a read or a collecting call. The shared allocation entries clear the
 payload when stores can follow a call. A chain built solely from a counter,
 constants and the preceding node can reserve several consecutive nodes
 at once. Only the partial head must survive a refill. Collection before
-every allocation limits such a grant to one node.
+every allocation limits such a grant to one node. A loop following a
+reference can compute the preceding address in parallel with reading the
+link. It uses that address only on equality. A nonadjacent link, including
+one across a refill, still supplies the next iteration's actual argument.
 
 Objects that are garbage once a stretch of calls ends are given back there,
 by moving the cursor and limit back. Lowering finds the functions that

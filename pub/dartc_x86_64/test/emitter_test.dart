@@ -1,6 +1,7 @@
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/word_builder.dart';
+import 'package:dartc_isa/dartc_isa.dart';
 import 'package:dartc_x86_64/dartc_x86_64.dart';
 import 'package:test/test.dart';
 
@@ -27,6 +28,33 @@ void main() {
       ..load(X64Assembler.rax, at)
       ..bitsToFloat(15, X64Assembler.rax)
       ..sse(.sqrtsd, 0, 15)
+      ..ret();
+    expect(code.code, expected.finish().text.bytes);
+  });
+
+  test('a reference walk can branch back to its own load', () {
+    const fn = (library: 'test', name: 'walk');
+    final f = WordBuilder(fn);
+    final start = f.block(1), loop = f.block(1), done = f.block();
+    start.end = Jump(loop.edge(start.parameters));
+    final next = loop.add(LoadReference(loop.parameters.single, 8));
+    loop.end = Branch(next, loop.edge([next]), done.edge());
+    done.end = Return(next);
+    final code = compileFunction(
+      f.finish(
+        signature: const CallSignature(references: {0}, returnsReference: true),
+      ),
+      fn.name,
+      (d) => d.name,
+    );
+    final read = CodeLabel();
+    const result = X64Assembler.rax;
+    final expected = X64Assembler()
+      ..mov(result, X64Assembler.rdi)
+      ..bind(read)
+      ..load(result, const Memory(result, offset: 8))
+      ..test(result, result)
+      ..jumpIf(.notEqual, read)
       ..ret();
     expect(code.code, expected.finish().text.bytes);
   });

@@ -1,8 +1,12 @@
 part of 'formal.dart';
 
 Future<void> _checkIsa(String lean, String bin) async {
-  final out = StringBuffer('import dartc.isa.encoding\nopen encoding\n');
+  final out = StringBuffer(
+    'import dartc.isa.encoding\nimport dartc.isa.heap\nopen encoding\n',
+  );
   final random = Random(363);
+  final heap = _heapWords(out);
+  _rewrote(heap, 'heap memory instructions');
   final logical = _logical(out, random);
   final arm = _armBranches(out, random);
   final x86 = _x86Branches(out, random);
@@ -15,7 +19,7 @@ Future<void> _checkIsa(String lean, String bin) async {
   await _run(['$bin/lake', 'env', '$bin/lean', file.path], lean);
   stdout.writeln(
     'Lean accepts $logical masks, $arm A64 and $x86 x86-64 branches, '
-    'and $addresses effective addresses.',
+    '$addresses effective addresses and $heap heap instructions.',
   );
 }
 
@@ -170,4 +174,57 @@ int _x86Branches(StringBuffer out, Random random) {
     );
   }
   return count;
+}
+
+int _heapWords(StringBuffer out) {
+  const id = (library: 'formal', name: 'words');
+  var total = 0;
+  List<int> x64(LirFunction f) {
+    verifyLir(f, {id: f.parameters.length});
+    return compileFunction(f, id.name, (d) => d.name).code;
+  }
+
+  for (var n = 0; n < 6; n++) {
+    final builder = WordBuilder(id), b = builder.block(n + 1);
+    b.end = Return(b.add(LeadingZerosI64(b.parameters.last)));
+    final f = builder.finish();
+    final amd = x64(f),
+        a64 = arm.compileFunction(f, id.name, (d) => d.name).code;
+    void check(List<int> a, List<int> x, bool ok) => out.writeln(
+      'example : heap_words.counts $a $x $n = $ok := by decide +kernel',
+    );
+    check(a64, amd, true);
+    if (n == 0) {
+      check([...a64]..[0] ^= 32, amd, false);
+      // Wrong value for zero, wrong condition and wrong inversion mask.
+      for (final i in [2, 12, 17]) {
+        check(a64, [...amd]..[i] ^= 1, false);
+      }
+    }
+    total++;
+  }
+  final random = Random(364);
+  for (final width in AccessWidth.values) {
+    for (final offset in [0, 8, -128, 128, 65536]) {
+      for (final n in [-0x80000000, random.nextInt(0x80000000), -1]) {
+        final builder = WordBuilder(id), b = builder.block(1);
+        final p = b.parameters.single;
+        b.add(StoreWord(p, b.number(n), width, offset));
+        b.end = Return(p);
+        final code = x64(builder.finish());
+        void check(List<int> bytes, bool ok) => out.writeln(
+          'example : heap_words.writes $bytes ($offset) ${width.bytes} ($n) '
+          '= $ok := by decide +kernel',
+        );
+        check(code, true);
+        if (n == -1 && offset == 8) {
+          for (final i in [3, code.length - 3, code.length - 2]) {
+            check([...code]..[i] ^= 1, false);
+          }
+        }
+        total++;
+      }
+    }
+  }
+  return total;
 }

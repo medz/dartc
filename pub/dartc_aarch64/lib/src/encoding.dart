@@ -19,6 +19,7 @@ const sp = 31, zero = 31, frame = 29, link = 30;
 /// Floating-point registers follow the 32 general-purpose register numbers.
 const d0 = 32;
 
+int leadingZeros(int d, int n) => 0xdac01000 | n << 5 | d;
 int sqrtDouble(int d, int n) => 0x1e61c000 | (n - d0) << 5 | (d - d0);
 int signedToDouble(int d, int n) => 0x9e620000 | n << 5 | (d - d0);
 

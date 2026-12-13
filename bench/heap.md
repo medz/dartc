@@ -4,7 +4,10 @@
 
 The [heap contract](../ARCHITECTURE.md#heap-and-collection) applies to
 both frame types. The following callers under `src/lib/src` now use the
-[driver](../pub/dartc_driver/lib/src/managed.dart).
+[driver](../pub/dartc_driver/lib/src/managed.dart). The established
+`src/lib/native.dart` driver export exposes `HeapEntry` and `ManagedHeap`
+by their public names. It defines no new operation. `src/lib/emit.dart`
+drops `StackMap` and `src/lib/lower.dart` drops `classTableSymbol`.
 
 | Callers | What they use |
 | --- | --- |
@@ -30,7 +33,8 @@ Deleted `blocks.dart`, `cells.dart`, `collector.dart`, `finalizers.dart`,
 `src/lib/src/heap`, the object constants in `layout.dart` and the stack-map
 reader in `returns.dart`. Also removed the old map writer, allocation
 instruction and its translation, verification, rewriting, register hints
-and printing, the runtime dependency entries and the SDK's collector links.
+and printing. `translate/runtime_needs.dart` drops `addAllocation` and its
+lookups for `allocate` and `remember`. The SDK's collector links are gone.
 The return lookup for unwinding, source positions, type tests, arithmetic
 and unrelated machine operations stay with their callers.
 
@@ -49,6 +53,9 @@ The manual [CI job](../.github/workflows/ci.yml) runs these checks with
 `parallel` and `heap` selected and `parallel_base` set to the base commit.
 It also exercises parallel, serial and fixed worker counts and reports
 compiler builds. Use at least six rounds to investigate compiler speed.
+Choose two revisions supporting `--only-ssa`. The tool checks the strict
+build separately for each revision, including the refusals for applications
+that need code from the existing compiler.
 
 * [Short-lived lists](lists.md) repeats 1,000 nodes 40,000 times, with the
   same two native controls as the original three comparisons. Each new
@@ -68,6 +75,24 @@ compiler builds. Use at least six rounds to investigate compiler speed.
   `second` and `link`. The latter performs a reference store.
   The tool rebuilds each mixed input with `SsaExecutableContract` on the host
   and checks the program bytes against the CLI result before timing.
+
+The worker probe compares the CLI images for `values` and `heap` with
+the named bodies and reverse call from the API. It runs each under
+`--parallel=0`, `--parallel=auto` and `--parallel=1,none`. The
+[CPU observer](../test/parallel/observe.c) reports a lower bound for
+overlap between scalar calls while the caller keeps references. It
+requires the allocation and store control to finish with no joins.
+The measured programs themselves run without a probe.
+
+In a second run the tool multiplies the outer count by sixteen in the
+temporary Dart source and in the common C caller. Neither kernel changes.
+Each round contributes the same integer to stdout, including the write
+count of the mixed program. Check that the result scales exactly. Both
+sizes get the full rotation with a second copy of C. Subtract the first
+median from the second and divide by the additional rounds for the cost
+of repeating the hot work. This cancels fixed startup and setup in the
+estimate. Collections, barriers, checks and calls stay in that cost.
+The two original medians and spreads remain visible.
 
 The two controls below share a caller, a mark table, a work stack, slots and
 a token. The hot functions initialize and traverse actual nodes. Both variants

@@ -35,14 +35,14 @@ void main(List<String> arguments) {
       return exe;
     }
 
-    final probe = _probe(scratch);
+    final probe = buildProbe(scratch);
     final serial = build('pair', null), parallel = build('pair', 'auto');
     final fixed = build('pair', '1,none');
     final prior = compareNative
         ? build('pair', 'auto', before: previous)
         : null;
-    _observe(parallel, probe, 'auto');
-    _observe(fixed, probe, 'one helper');
+    observeBatch(parallel, probe, 'auto');
+    observeBatch(fixed, probe, 'one helper');
     if (Platform.isLinux) _oneCpu(fixed, probe);
     final group = build('group', null), many = build('group', 'auto');
     final batches = build('batches', null), seeded = build('batches', 'auto');
@@ -75,7 +75,8 @@ void main(List<String> arguments) {
         arguments[1],
         scratch,
         probe,
-        compareNative ? null : previous,
+        previous,
+        compareNative,
         int.parse(arguments.elementAtOrNull(3) ?? '1'),
       );
     }
@@ -123,7 +124,7 @@ BigInt _squares(int n) =>
     BigInt.from(n * 2 + 1) ~/
     BigInt.from(6);
 
-String _probe(Directory scratch) {
+String buildProbe(Directory scratch) {
   final probe = '${scratch.path}/observe.${Platform.isMacOS ? 'dylib' : 'so'}';
   _run('cc', [
     if (Platform.isMacOS) '-dynamiclib' else ...['-shared', '-fPIC'],
@@ -148,8 +149,22 @@ List<(int, int, int)> _samples(ProcessResult run) => [
 /// One batch, joined in reverse creation order. Count the owner once.
 /// CPU beyond wall time requires simultaneous execution. With P threads
 /// at most P - 1 ns of excess CPU can accrue in one ns of overlap.
-void _observe(String binary, String probe, String name) {
-  final samples = _samples(_run(binary, [], _inject(probe)));
+void observeBatch(
+  String binary,
+  String probe,
+  String name, {
+  List<String> args = const [],
+  String? expected,
+  bool serial = false,
+}) {
+  final run = _run(binary, args, _inject(probe));
+  if (expected != null && run.stdout != expected) throw StateError(name);
+  final samples = _samples(run);
+  if (serial) {
+    if (run.stderr != '') throw StateError('$name: ${run.stderr}');
+    print('$name stayed on the owner.');
+    return;
+  }
   if (samples.isEmpty) {
     print('$name ran serially at the sampled pressure.');
     return;
@@ -185,6 +200,7 @@ void _selfBuild(
   Directory scratch,
   String probe,
   String? previous,
+  bool native,
   int rounds,
 ) {
   if (rounds < 1) throw ArgumentError.value(rounds, 'rounds');
@@ -206,7 +222,12 @@ void _selfBuild(
   final baseline = '${scratch.path}/previous';
   final builds = [
     if (previous != null)
-      ('Previous dispatcher', previous, '--workers=2', baseline),
+      (
+        native ? 'Previous native compiler' : 'Previous dispatcher',
+        previous,
+        native ? '--parallel' : '--workers=2',
+        baseline,
+      ),
     ('Parallel compiler', automatic, '--parallel', automatic),
   ];
   for (var i = 0; i < rounds; i++) {

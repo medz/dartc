@@ -3,6 +3,7 @@ import dartc.lowering.placement
 import dartc.aarch64.arithmetic
 import dartc.aarch64.control
 import dartc.isa.encoding
+import dartc.isa.heap
 import dartc.x86_64.selection
 import dartc.object.relocations
 import dartc.optimize.mir

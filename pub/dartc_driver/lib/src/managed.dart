@@ -50,7 +50,14 @@ enum HeapEntry(
     ..._fixed.values,
   ];
 
-  static ({String symbol, int words}) allocation(int? bytes) {
+  static ({String symbol, int words}) allocation(
+    int fixed, {
+    required int? length,
+    required bool references,
+  }) {
+    final bytes = length == null
+        ? null
+        : heapFormat.instanceBytes(fixed, length, references: references);
     final entry = _fixed[bytes] ?? entries[reserve.index];
     return (symbol: entry.symbol, words: entry.words);
   }
