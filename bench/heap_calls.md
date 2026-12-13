@@ -73,7 +73,7 @@ int main(int argc, char **argv) {
 #ifdef __linux__
   bytes *= 1024;
 #endif
-  fprintf(stderr, "%lld %ld\n", (long long)elapsed, bytes);
+  fprintf(stderr, "\ndartc-time %lld %ld\n", (long long)elapsed, bytes);
   return WEXITSTATUS(status);
 }
 ```

@@ -370,8 +370,9 @@ List<_Sample> _time(
 /// The caller's clock measures fork through wait4, in nanoseconds,
 /// and reports the child's peak resident bytes.
 (int, int) _nativeSample(String report) {
-  final [nanos, bytes] = report.trim().split(' ');
-  return ((int.parse(nanos) / 1000).round(), int.parse(bytes));
+  // The child may also report diagnostics on stderr.
+  final sample = RegExp(r'\ndartc-time (\d+) (\d+)\n$').firstMatch(report)!;
+  return ((int.parse(sample[1]!) / 1000).round(), int.parse(sample[2]!));
 }
 
 final class _Sample(final List<int> micros, final int rss) {
