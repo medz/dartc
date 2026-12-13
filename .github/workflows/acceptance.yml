@@ -28,5 +28,5 @@ jobs:
           sdk: '3.14.0'
       - name: Check the migration boundary and pull request evidence
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
         run: dart tool/acceptance.dart "$BASE"
