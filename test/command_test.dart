@@ -42,23 +42,23 @@ void main() {
     expect(help.output, startsWith('Usage: dartc <source.dart> -o <output>'));
   });
 
-  test(
-    'invalid worker policies are rejected at the command boundary',
-    () async {
-      for (final option in [
-        '--workers=2',
-        '--parallel=',
-        '--parallel=-1,auto',
-        '--parallel=2,1',
-        '--parallel=1,2,3',
-        '--parallel=1,0x10',
-      ]) {
-        final result = await _dartc(['main.dart', option, '-o', 'unused']);
-        expect(result.code, 64);
-        expect(result.errors, contains(option));
-      }
-    },
-  );
+  test('removed switches and invalid worker policies are rejected', () async {
+    for (final option in [
+      '--no-ssa',
+      '--require-ssa',
+      '--experimental-ssa',
+      '--workers=2',
+      '--parallel=',
+      '--parallel=-1,auto',
+      '--parallel=2,1',
+      '--parallel=1,2,3',
+      '--parallel=1,0x10',
+    ]) {
+      final result = await _dartc(['main.dart', option, '-o', 'unused']);
+      expect(result.code, 64);
+      expect(result.errors, contains(option));
+    }
+  });
 
   test('a command that cannot be understood is refused', () async {
     final result = await _dartc([source('void main() {}'), '--kind', 'x']);
@@ -74,7 +74,7 @@ void main() {
       final path = strict ? '$program-strict' : program;
       final built = await _dartc([
         main,
-        if (strict) '--require-ssa',
+        if (strict) '--only-ssa',
         '--report-backend',
         '-o',
         path,
@@ -106,29 +106,24 @@ void main() {
     }, tags: 'native');
   }
 
-  for (final (options, backends) in [
-    (const <String>[], ['legacy', 'mixed']),
-    (['--no-ssa'], ['legacy']),
-  ]) {
-    test('${options.isEmpty ? 'by default' : options.single}, the existing '
-        'compiler builds what pub/ does not support yet, into a directory '
-        'it makes', () async {
+  test(
+    'the default build handles unsupported code and creates its directory',
+    () async {
       final program = '${work.path}/missing/program';
       final built = await _dartc([
         source(
           'void main() { var s = 0; for (var i = 0; i < 3; i++) s += i; }',
         ),
-        ...options,
         '--report-backend',
         '-o',
         program,
       ]);
       expect(built.code, 0, reason: built.errors);
       final backend = RegExp(r'^backend=(\w+) ').firstMatch(built.output)?[1];
-      expect(backend, isIn(backends));
+      expect(backend, isIn(['legacy', 'mixed']));
       expect(File(program).existsSync(), isTrue);
-    });
-  }
+    },
+  );
 
   group('code assets', () {
     late String library;
@@ -228,25 +223,18 @@ void main() => print(add(2, 3));
 ''');
       final out = Directory('${work.path}/out')..createSync();
       final program = '${out.path}/program';
-      for (final (ssa, told) in [
-        (true, 'ran'),
-        (true, 'reused its last output'),
-        (false, 'ran'),
+      for (final (policy, told) in [
+        (Parallelism.auto, 'ran'),
+        (Parallelism.auto, 'reused its last output'),
+        (Parallelism.off, 'ran'),
       ]) {
-        final built = await _dartc(
-          [
-            main,
-            '--parallel',
-            if (!ssa) '--no-ssa',
-            '--report-assets',
-            '-o',
-            program,
-          ],
-          checkOptions: (options) {
-            expect(options.ssa, ssa);
-            expect(options.parallel, Parallelism.auto);
-          },
-        );
+        final built = await _dartc([
+          main,
+          '--parallel=$policy',
+          '--report-assets',
+          '-o',
+          program,
+        ], checkOptions: (options) => expect(options.parallel, policy));
         expect(built.code, 0, reason: built.errors);
         expect(built.output, startsWith('build hook of c_add: $told\n'));
       }
@@ -278,6 +266,7 @@ void main() => print(add(2, 3));
   }, tags: 'native');
 
   for (final (arguments, told) in [
+    (['--only-ssa', '--kind', 'object'], 'are for executables.'),
     (['--asset', 'x'], 'Expected --asset <id>=<supply>: x'),
     (['--asset', 'x=process', '--kind', 'shared'], 'are for executables.'),
     (['--no-hooks', '--kind', 'shared'], 'are for executables.'),
@@ -304,12 +293,7 @@ void main() => print(add(2, 3));
   ]) {
     test('$name is reported at its position, and nothing written', () async {
       final program = '${work.path}/program';
-      final result = await _dartc([
-        source(text),
-        '--require-ssa',
-        '-o',
-        program,
-      ]);
+      final result = await _dartc([source(text), '--only-ssa', '-o', program]);
       expect(result.code, 1);
       expect(result.errors, contains(told));
       expect(File(program).existsSync(), isFalse);

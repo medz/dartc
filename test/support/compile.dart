@@ -48,7 +48,7 @@ Future<String> build(
     path,
     await _sdk,
     options ?? CompileOptions(target: target),
-    requireSsa: true,
+    onlySsa: true,
     contract: contract,
   );
   return _written(built.bytes);
@@ -93,7 +93,7 @@ final class Co19Compiler() {
       await _sdk,
       CompileOptions(target: target),
       program: _entry!.read(),
-      requireSsa: !mixed,
+      onlySsa: !mixed,
     );
     return (
       executable: _written(built.bytes),

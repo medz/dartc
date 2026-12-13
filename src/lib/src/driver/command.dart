@@ -24,8 +24,7 @@ Usage: dartc <source.dart> -o <output> [options]
   -D<name>=<value>     what fromEnvironment knows; also --define <name>=<value>
   --enable-asserts     check assertions
   --symbols            keep the names of functions for profilers and debuggers
-  --no-ssa             build with the existing compiler alone
-  --require-ssa        require an executable built entirely with SSA
+  --only-ssa           require an executable built entirely with SSA
   --report-backend     report the actual executable backend after writing it
   --no-simplify-mir    disable optional SSA MIR optimization
   --parallel[=auto]    schedule independent SSA work on native threads
@@ -89,8 +88,7 @@ final class _Command(
   Target? _target = hostTarget;
   bool _checksAssertions = false;
   bool _namesFunctions = false;
-  bool _ssa = true;
-  bool _requireSsa = false;
+  bool _onlySsa = false;
   bool _reportBackend = false;
   var _parallel = Parallelism.off;
   late final Map<String, CodeSupply> _supplies;
@@ -133,13 +131,8 @@ final class _Command(
           _checksAssertions = true;
         case '--symbols':
           _namesFunctions = true;
-        case '--no-ssa':
-          _ssa = false;
-        // Mixed builds are the default; this stays for existing scripts.
-        case '--experimental-ssa':
-          _ssa = true;
-        case '--require-ssa':
-          _requireSsa = true;
+        case '--only-ssa':
+          _onlySsa = true;
         case '--report-backend':
           _reportBackend = true;
         case '--asset':
@@ -166,10 +159,8 @@ final class _Command(
       }
     }
     if (sources.length != 1 || output == null) throw _UsageError(_usage);
-    if (_kind != null && (_requireSsa || _reportBackend)) {
-      throw _UsageError(
-        '--require-ssa and --report-backend are for executables.',
-      );
+    if (_kind != null && (_onlySsa || _reportBackend)) {
+      throw _UsageError('--only-ssa and --report-backend are for executables.');
     }
     if (_kind != null && (assets.isNotEmpty || _reportsAssets || !_runsHooks)) {
       throw _UsageError(
@@ -224,7 +215,6 @@ final class _Command(
       environment: _environment,
       checksAssertions: _checksAssertions,
       namesFunctions: _namesFunctions,
-      ssa: _ssa,
       parallel: _parallel,
       optimizations: _optimizations,
     );
@@ -237,7 +227,6 @@ final class _Command(
               target.label,
               _supplies,
               _compileHook,
-              ssa: _ssa,
               parallel: _parallel.toString(),
             )
           : null;
@@ -247,7 +236,7 @@ final class _Command(
         _source,
         sdk.withAssets(placements(supplies)),
         options,
-        requireSsa: _requireSsa,
+        onlySsa: _onlySsa,
         contract: contract,
         assets: demands,
       );
@@ -288,7 +277,6 @@ final class _Command(
       target:
           hostTarget ??
           (throw AssetFailure('dartc builds no programs for this machine.')),
-      ssa: _ssa,
       parallel: _parallel,
     );
     final sources = <String>{};

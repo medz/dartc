@@ -53,7 +53,7 @@ void _fromNotes(String base, String notes) {
     final program = path(
       'dartc-${File(notes).uri.pathSegments.last.split('.').first}',
     );
-    const options = ['--require-ssa', '--report-backend'];
+    const options = ['--only-ssa', '--report-backend'];
     for (final strict in [false, true]) {
       final out = strict ? program : path('default');
       final report = _run('build/dartc', [

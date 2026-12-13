@@ -7,7 +7,7 @@ executables ran in a Linux VM on Apple Silicon with glibc 2.41. ARM64 ran
 directly in the VM. x64 ran through Rosetta, so those times include
 translation and cannot predict native x64 speed.
 
-## Reproduce or roll back
+## Reproduce the comparison
 
 Run `dart pub get` and `dart run patchwork apply analyzer` in each revision.
 Set `seed` to the extracted macOS ARM64 compiler in both checkouts.
@@ -38,14 +38,14 @@ for target in linux-arm64 linux-x64; do
 done
 ```
 
-For either target, add `--no-ssa` or set `CompileOptions(target: target, ssa: false)` to
-select the existing compiler. This keeps the shared Linux startup. Rebuild
-the frozen revision above for the original startup and compiler together.
+Rebuild the frozen revision above for the original startup and compiler.
+With the current CLI, add `--only-ssa` to the executable command to reject
+any fallback.
 
 The first controls on each target were the C caller of
 [`step`](../test/library/steps.dart) and `count.dart`.
 The latter printed `-1` and `2` with zero and three arguments.
-The old Linux compiler refused every `--require-ssa` executable with
+The old Linux compiler refused every strict SSA executable with
 `SSA executables require macOS ARM64`. The new one builds `count`, `lists`
 and `kept` in strict mode. Refusals now point to the unsupported source,
 including the nullable local at [objects.dart](../test/crossing/objects.dart#L67)
@@ -144,8 +144,8 @@ mean both values were equal. The first three rows measure linked callers.
   ordinary inlining removed another call inside `area`. In a separate
   21-pair run with symbols, that reduced 51.884 to 40.251 ms on ARM64
   and 85.204 to 69.076 ms on x64. The outer calls still cost about 34%
-  and 31% over the frozen revision in the table. Use `--no-ssa` to
-  retain the old inlining boundary for this workload.
+  and 31% over the frozen revision in the table. The comparison with
+  the earlier inlining boundary is tracked in [#285](https://github.com/medz/dartc/issues/285).
 - `sieve` and `trees` looked slower in both tables. In 31 more pairs
   reversing run order each round, `sieve` took 258.600 (46.561) →
   218.758 (26.257) ms on ARM64 and 232.224 (12.611) → 237.341 (18.105)
@@ -187,7 +187,8 @@ Ownership checks required all four mixed object readers even with
 optimizations disabled. A separate check required `step` in the native
 callback archive. The object program printed 616686296. Forced collection
 ran both collection fixtures in strict SSA mode and printed 55692097
-and 4614300. The object and async programs also ran with `--no-ssa`.
-Both paths use the same Linux entry and recursive mutex. These tests
+and 4614300. At the time of the rollout, we also ran the object and async
+programs with the existing compiler alone. Both paths used the same Linux
+entry and recursive mutex. These tests
 cover the shared versions after removing the duplicates from `src/`.
 A write to /dev/full produced a diagnostic and exit status 1.

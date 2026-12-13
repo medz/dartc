@@ -84,7 +84,7 @@ void main() {
 
     final program = '${work.path}/pair', errors = StringBuffer();
     final status = await runCommand(
-      [source, '--parallel', '--require-ssa', '-o', program],
+      [source, '--parallel', '--only-ssa', '-o', program],
       output: StringBuffer(),
       errors: errors,
       sdk: packagedSdkFor,
@@ -93,7 +93,7 @@ void main() {
     for (final (flag, expected) in [('0', serial), ('auto', program)]) {
       final path = '${work.path}/pair-$flag';
       final result = await runCommand(
-        [source, '--parallel=$flag', '--require-ssa', '-o', path],
+        [source, '--parallel=$flag', '--only-ssa', '-o', path],
         output: StringBuffer(),
         errors: errors,
         sdk: packagedSdkFor,
@@ -138,7 +138,7 @@ void main() {
       final path = '${work.path}/$policy';
       final errors = StringBuffer();
       final status = await runCommand(
-        [source, '--parallel=$policy', '--require-ssa', '-o', path],
+        [source, '--parallel=$policy', '--only-ssa', '-o', path],
         output: StringBuffer(),
         errors: errors,
         sdk: packagedSdkFor,
