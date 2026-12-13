@@ -90,6 +90,13 @@ void main() {
     expect(File(single).readAsBytesSync(), File(program).readAsBytesSync());
   });
 
+  test('each call owns its local fields and mutable frame storage', () async {
+    const source = 'test/parallel/private.dart';
+    const output = '1000001000001\n';
+    await observe(await build(source), output, serial: true);
+    await observe(await build(source, options: parallel), output);
+  });
+
   for (final (name, output) in [
     (
       'serial',
@@ -114,7 +121,7 @@ void main() {
       'mix',
       'pair',
     }, options: parallel);
-    await observe(program, '-4921066517998271559\n');
+    await observe(program, '3360142687732073475\n');
   });
 
   test(

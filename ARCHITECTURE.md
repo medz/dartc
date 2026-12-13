@@ -519,6 +519,9 @@ It excludes indirect calls, bindings and managed heap access. A callee
 that starts a worker cannot itself be sent to one.
 
 Only independent, total argument computations can move ahead of the pair.
+For `f(n) * 3 + g(n + 1)` the addition in the argument runs before launch
+and the product waits until both calls return. If the product instead
+feeds `g`, the calls stay in order.
 The shorter side must cover thread creation and joining. Unknown counts
 are tested at run time. [The services](pub/dartc_runtime/lib/src/threads.dart)
 lend a stack record to one joinable pthread. It reads scalar arguments and

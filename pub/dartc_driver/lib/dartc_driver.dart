@@ -476,44 +476,63 @@ final class ObjectPlan(
     if (workers != null && workers < 1) {
       throw RangeError.range(workers, 1, null, 'workers');
     }
-    final leaves = simplifies ? LeafInliner(bodies) : null;
     final needsClassTags = !simplifies || _tagReaders.any(bodies.containsKey);
-    final reached = <Declaration, MirFunction>{};
-    var values = 0;
-    while (pending.isNotEmpty) {
-      final declaration = pending.removeLast();
-      if (reached.containsKey(declaration)) continue;
-      final body = bodies[declaration]!;
-      values += body.valueLimit;
-      final next = (leaves?.inline(body, maxValues: _maxMirValues) ?? body)
-          .foldCalls(constantResults);
-      if (!identical(next, body)) {
-        _verifyMir(next, .libraryOptimization, closed: true);
-      }
-      reached[declaration] = next;
-      pending.addAll(next.callees.where(bodies.containsKey));
-    }
-    final original = [
-      for (final declaration in bodies.keys) ?reached[declaration],
-    ];
+    final (original, values) = _workerInputs(
+      pending,
+      bodies,
+      simplifies,
+      constantResults,
+    );
     if (original.isEmpty) return (fragments: <Fragment>[], imports: <String>{});
-    final helpers = <Fragment>[];
-    final ordered = _scalars == null
-        ? original
-        : _parallelize(original, simplifies, helpers);
+    final (ordered, helpers) = _scalars == null
+        ? (original, const <Fragment>[])
+        : _parallelize(original, simplifies);
     final limit =
         workers ??
         (values ~/ _valuesPerWorker).clamp(1, Platform.numberOfProcessors);
     final count = limit.clamp(1, ordered.length);
-    final fragments = await _dispatch(
-      ordered,
-      count,
-      bindings,
-      simplifies && _scalars == null,
-      needsClassTags,
-      heapCalls,
-      onBatch,
-    );
+    Future<List<Fragment>> run(int index) async {
+      final bodies = count == 1
+          ? ordered
+          : [for (var i = index; i < ordered.length; i += count) ordered[i]];
+      final names = count == 1
+          ? symbols
+          : <Declaration, String>{
+              for (final body in bodies)
+                body.declaration: symbols[body.declaration]!,
+              for (final body in bodies)
+                for (final callee in body.callees) callee: ?symbols[callee],
+            };
+      final batch = _Batch(
+        target,
+        bodies,
+        names,
+        _literals,
+        bindings,
+        simplifies && _scalars == null,
+        needsClassTags,
+        heapCalls,
+        _signatures,
+      );
+      final (worker, fragments) = await Isolate.run(
+        batch.compile,
+        debugName: 'dartc-worker-${index + 1}',
+      );
+      onBatch?.call(worker, fragments);
+      return fragments;
+    }
+
+    final List<Fragment> fragments;
+    if (count == 1) {
+      fragments = await run(0);
+    } else {
+      final batches = await Future.wait([
+        for (var i = 0; i < count; i++) run(i),
+      ]);
+      fragments = [
+        for (var i = 0; i < ordered.length; i++) batches[i % count][i ~/ count],
+      ];
+    }
     return (
       fragments: helpers.isEmpty ? fragments : [...fragments, ...helpers],
       imports: {

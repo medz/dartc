@@ -36,10 +36,9 @@ Iterable<Declaration> _boundedScalars(
 extension _NativeThreads on ObjectPlan {
   /// Analyze the exact bodies being emitted, including any loop formation.
   /// Only the resulting MIR crosses into the compiler isolates.
-  List<MirFunction> _parallelize(
+  (List<MirFunction>, List<Fragment>) _parallelize(
     List<MirFunction> functions,
     bool simplifies,
-    List<Fragment> helpers,
   ) {
     final bodies = [
       for (final body in functions) simplifies ? body.optimize() : body,
@@ -65,6 +64,7 @@ extension _NativeThreads on ObjectPlan {
       maxValues: _maxMirValues,
     ).schedule(bodies, work);
 
+    final helpers = <Fragment>[];
     if (entries.isNotEmpty) {
       final services = [launchWorker(), awaitWorker(), ...entries.values];
       final signatures = _signatures;
@@ -89,6 +89,6 @@ extension _NativeThreads on ObjectPlan {
     for (final body in scheduled) {
       _verifyMir(body, .functionOptimization, closed: true);
     }
-    return scheduled;
+    return (scheduled, helpers);
   }
 }

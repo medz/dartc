@@ -1,51 +1,34 @@
 part of '../dartc_driver.dart';
 
-extension _Dispatch on ObjectPlan {
-  Future<List<Fragment>> _dispatch(
-    List<MirFunction> ordered,
-    int count,
-    Map<BindingWord, int> bindings,
+extension _WorkerInputs on ObjectPlan {
+  /// Keep the original value count for batching, even if optimization
+  /// removes functions or introduces native helpers.
+  (List<MirFunction>, int) _workerInputs(
+    List<Declaration> pending,
+    Map<Declaration, MirFunction> bodies,
     bool simplifies,
-    bool needsClassTags,
-    HeapCalls heapCalls,
-    void Function(String?, List<Fragment>)? onBatch,
-  ) async {
-    Future<List<Fragment>> run(int index) async {
-      final bodies = count == 1
-          ? ordered
-          : [for (var i = index; i < ordered.length; i += count) ordered[i]];
-      final names = count == 1
-          ? symbols
-          : <Declaration, String>{
-              for (final body in bodies)
-                body.declaration: symbols[body.declaration]!,
-              for (final body in bodies)
-                for (final callee in body.callees) callee: ?symbols[callee],
-            };
-      final batch = _Batch(
-        target,
-        bodies,
-        names,
-        _literals,
-        bindings,
-        simplifies,
-        needsClassTags,
-        heapCalls,
-        _signatures,
-      );
-      final (worker, fragments) = await Isolate.run(
-        batch.compile,
-        debugName: 'dartc-worker-${index + 1}',
-      );
-      onBatch?.call(worker, fragments);
-      return fragments;
+    Map<Declaration, MirOp> constantResults,
+  ) {
+    final leaves = simplifies ? LeafInliner(bodies) : null;
+    final reached = <Declaration, MirFunction>{};
+    var values = 0;
+    while (pending.isNotEmpty) {
+      final declaration = pending.removeLast();
+      if (reached.containsKey(declaration)) continue;
+      final body = bodies[declaration]!;
+      values += body.valueLimit;
+      final next = (leaves?.inline(body, maxValues: _maxMirValues) ?? body)
+          .foldCalls(constantResults);
+      if (!identical(next, body)) {
+        _verifyMir(next, .libraryOptimization, closed: true);
+      }
+      reached[declaration] = next;
+      pending.addAll(next.callees.where(bodies.containsKey));
     }
-
-    if (count == 1) return run(0);
-    final batches = await Future.wait([for (var i = 0; i < count; i++) run(i)]);
-    return [
-      for (var i = 0; i < ordered.length; i++) batches[i % count][i ~/ count],
+    final original = [
+      for (final declaration in bodies.keys) ?reached[declaration],
     ];
+    return (original, values);
   }
 }
 

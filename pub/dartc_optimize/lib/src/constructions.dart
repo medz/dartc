@@ -96,13 +96,7 @@ _constructedCalls(MirFunction body) {
       }
     }
   }
-  final returning = {
-    for (final block in body.blocks)
-      if ((block.definitions, block.parameters, block.end)
-          case ([], [final parameter], Return(:final value))
-          when value == parameter)
-        block.id,
-  };
+  final returning = _Returns(body);
   final calls =
       <BlockId, ({ValueId call, ValueId made, List<ValueId> arguments})>{};
   int? field;
@@ -125,13 +119,7 @@ _constructedCalls(MirFunction body) {
     } else {
       return null;
     }
-    final returned = switch (block.end) {
-      Return(:final value) => value,
-      Jump(edge: Edge(:final block, arguments: [final value]))
-          when returning.contains(block) =>
-        value,
-      _ => null,
-    };
+    final returned = returning.value(block.end);
     if (returned != made) return null;
     final into = _openField(rest.skip(1), made, call, uses);
     if (into == null || (field != null && field != into)) return null;

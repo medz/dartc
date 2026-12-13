@@ -205,13 +205,20 @@ void main() => print(add(2, 3));
         (true, 'reused its last output'),
         (false, 'ran'),
       ]) {
-        final built = await _dartc([
-          main,
-          if (!ssa) '--no-ssa',
-          '--report-assets',
-          '-o',
-          program,
-        ], checkOptions: (options) => expect(options.ssa, ssa));
+        final built = await _dartc(
+          [
+            main,
+            '--parallel',
+            if (!ssa) '--no-ssa',
+            '--report-assets',
+            '-o',
+            program,
+          ],
+          checkOptions: (options) {
+            expect(options.ssa, ssa);
+            expect(options.parallel, isTrue);
+          },
+        );
         expect(built.code, 0, reason: built.errors);
         expect(built.output, startsWith('build hook of c_add: $told\n'));
       }

@@ -37,6 +37,8 @@ typedef LibraryMir = ({
 /// Builds SSA MIR directly from the resolved [units]. Functions
 /// with constructs this front end does not build are left out, and
 /// `refusals` holds the node where each of them stopped.
+/// [scalarFunctions] receives the declarations with only numeric or
+/// boolean inputs and results, including specialized parameters.
 LibraryMir buildLibraryMir(
   Iterable<CompilationUnit> units, {
   TopLevelFunctionElement? entry,

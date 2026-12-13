@@ -4,7 +4,7 @@ int mix(int n, int hash) {
 }
 
 int pair(int n) {
-  final values = (mix(n, 37), mix(n + 1, 53));
+  final values = (mix(n, 37) * 3 + n, mix(n + 1, 53));
   return values.$1 - values.$2;
 }
 

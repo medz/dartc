@@ -27,7 +27,7 @@ int apply(int Function(int) op, int n) => op(n);
 void main(List<String> args) {
   final n = 1000000 + args.length;
   final first = count(n, 0);
-  print(count(first, 3));
+  print(count(first + 2, 1));
   print(count(argument(1), 0) + count(argument(2), 0));
   print(log);
   print(effect(n) + effect(n));

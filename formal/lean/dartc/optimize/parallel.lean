@@ -29,7 +29,7 @@ structure Pair where
 
 def scalar : Op → Bool
   | .lit _ | .add .. => true
-  | .other tag _ => tag % 4 == 0 || tag % 4 == 1
+  | .other tag _ => (tag % 4 == 0 && tag ≤ 24) || tag % 4 == 1
   | _ => false
 
 def independent (p : Pair) : Bool :=
@@ -37,8 +37,22 @@ def independent (p : Pair) : Bool :=
   p.between.all fun d =>
     scalar d.2 && decide (p.x ∉ d.2.inputs ∧ d.1 ≠ p.x ∧ d.1 ∉ p.xs)
 
-def original (p : Pair) : Defs :=
-  (p.x, direct p.f p.xs) :: p.between ++ [(p.y, direct p.g p.ys)]
+def right (p : Pair) := (p.y, direct p.g p.ys)
+
+def original (p : Pair) (middle : Defs) : Defs :=
+  (p.x, direct p.f p.xs) :: (middle ++ [right p])
+
+-- Only a total definition that commutes with everything it crosses can
+-- move past the join. In particular the second call cannot consume it.
+def free (d : Nat × Op) (early : Defs) : Bool :=
+  scalar d.2 && early.all fun e =>
+    decide (d.1 ∉ e.2.inputs ∧ e.1 ≠ d.1 ∧ e.1 ∉ d.2.inputs)
+
+def split : Defs → Defs → Defs → Bool
+  | [], early, late => early.isEmpty && late.isEmpty
+  | d :: ds, early, late =>
+      if early.head? == some d then split ds early.tail late
+      else late.head? == some d && free d early && split ds early late.tail
 
 -- The guard only chooses the execution order. It cannot supply a result.
 def guard (limit i : Nat) : List Nat → Defs
@@ -72,13 +86,14 @@ theorem eligible_terminates (ok : eligible fs stack p = true) :
   have proof := scalars.certified ok.1.1
   exact ⟨proof.1, proof.2.1⟩
 
-def accepts (p : Pair) (params : List Nat) (pre post : Defs) (out slot limit : Nat)
+def accepts (p : Pair) (params : List Nat) (pre middle late post : Defs) (out slot limit : Nat)
     (tests : List Nat) (before after : Fn) : Bool :=
-  independent p && bounded slot before &&
+  independent p && split (middle ++ [right p]) (p.between ++ [right p]) late &&
+  bounded slot before &&
   decide (tests.length ≤ 2 ∧ (∀ t ∈ tests, t < slot ∧ t ≠ p.x ∧ t ≠ p.y) ∧
     (defined before).Nodup ∧ (defined after).Nodup ∧
-    before = block params (pre ++ original p ++ post) out ∧
-    after = block params (pre ++ emitted p slot limit tests ++ post) out)
+    before = block params (pre ++ original p middle ++ post) out ∧
+    after = block params (pre ++ emitted p slot limit tests ++ late ++ post) out)
 
 theorem input (eval : Eval) (h : x ∉ op.inputs) :
     value eval op (upd ρ x v) = value eval op ρ := by
@@ -115,6 +130,46 @@ theorem retained (eval : Eval) (ds : Defs) (ρ : Env)
     rw [run, ih _ (fun d hd => h d (List.mem_cons_of_mem _ hd))]
     exact upd_other ρ (Ne.symm (h (i, op) (by simp)))
 
+theorem defer (eval : Eval) (ρ : Env) (h : free d early = true) :
+    run eval early (upd ρ d.1 (value eval d.2 ρ)) =
+      upd (run eval early ρ) d.1 (value eval d.2 (run eval early ρ)) := by
+  simp only [free, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
+  rw [move eval early ρ (fun e he => ⟨(h.2 e he).1, (h.2 e he).2.1⟩)]
+  congr 1
+  unfold value
+  congr 1
+  apply List.map_congr_left
+  intro i hi
+  symm
+  apply retained
+  intro e he eq
+  exact (h.2 e he).2.2 (eq.symm ▸ hi)
+
+theorem split_sound (eval : Eval) (ρ : Env) (h : split ds early late = true) :
+    run eval ds ρ = run eval late (run eval early ρ) := by
+  induction ds generalizing ρ early late with
+  | nil =>
+    cases early <;> cases late <;> simp_all [split, run]
+  | cons d ds ih =>
+    rw [split] at h
+    split at h
+    · rename_i eq
+      cases early with
+      | nil => contradiction
+      | cons e rest =>
+        simp only [List.head?_cons, beq_iff_eq, Option.some.injEq] at eq
+        subst e
+        exact ih _ h
+    · simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨⟨eq, can⟩, tail⟩ := h
+      cases late with
+      | nil => contradiction
+      | cons e rest =>
+        simp only [List.head?_cons, Option.some.injEq] at eq
+        subst e
+        rw [run, ih _ tail, defer eval ρ can]
+        rfl
+
 /-- What the private result and the caller make visible at the join.
     A failed start has already run the first call on the caller. -/
 def joined (eval : Eval) (p : Pair) (ρ : Env) (started : Bool) : Env :=
@@ -124,14 +179,16 @@ def joined (eval : Eval) (p : Pair) (ρ : Env) (started : Bool) : Env :=
   if started then upd (upd σ p.y b) p.x a else upd (upd σ p.x a) p.y b
 
 theorem accepted_pair
-    (ok : accepts p params pre post out slot limit tests before after = true)
+    (ok : accepts p params pre middle late post out slot limit tests before after = true)
     (eval : Eval) (ρ : Env) (started : Bool) :
-    before = block params (pre ++ original p ++ post) out ∧
-    after = block params (pre ++ emitted p slot limit tests ++ post) out ∧
-    run eval (original p) ρ = joined eval p ρ started := by
+    before = block params (pre ++ original p middle ++ post) out ∧
+    after = block params (pre ++ emitted p slot limit tests ++ late ++ post) out ∧
+    run eval (original p middle) ρ = run eval late (joined eval p ρ started) := by
   simp only [accepts, independent, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at ok
-  obtain ⟨⟨⟨⟨ne, right⟩, mid⟩, _⟩, _, _, _, _, old, new⟩ := ok
+  obtain ⟨⟨⟨⟨⟨ne, unusedY⟩, mid⟩, sep⟩, _⟩, _, _, _, _, old, new⟩ := ok
   refine ⟨old, new, ?_⟩
+  rw [original, run, split_sound eval _ sep]
+  apply congrArg (run eval late)
   have keep : value eval (direct p.f p.xs) (run eval p.between ρ) =
       value eval (direct p.f p.xs) ρ := by
     unfold value
@@ -148,8 +205,8 @@ theorem accepted_pair
     induction ds generalizing σ with
     | nil => rfl
     | cons d _ ih => cases d; simp only [List.cons_append, run, ih]
-  have unused : p.x ∉ (direct p.g p.ys).inputs := right
-  simp only [original, List.cons_append, app, run, move eval _ _ shift, input eval unused,
+  have unused : p.x ∉ (direct p.g p.ys).inputs := unusedY
+  simp only [right, app, run, move eval _ _ shift, input eval unused,
     joined, keep]
   cases started
   · rfl

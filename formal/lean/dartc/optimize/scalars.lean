@@ -22,6 +22,7 @@ structure Point where
 
 inductive Arc where
   | unsafeOp
+  | access (body : Fn) (base : Nat)
   | call (src dst : Point) (frame : Nat)
   | flow (src dst : Point)
   | again (src dst : Point) (g : Guard)
@@ -29,6 +30,7 @@ inductive Arc where
 
 def valid : Arc → Bool
   | .unsafeOp => false
+  | .access body base => body.any fun b => b.defs.any fun d => d.1 == base && d.2.isFrame
   | .call a b frame => decide (0 < frame ∧ frame + b.stack ≤ a.stack)
   | .flow a b => decide (a.stack = b.stack ∧ b.remaining < a.remaining)
   | .again a b _ => decide (a.stack = b.stack)
@@ -134,7 +136,9 @@ def edges (fs : List Fact) (f : Fact) (b : Block) : List Arc := Id.run do
   let mut out := []
   for (id, op) in b.defs do
     match op with
-    | .lit _ | .add .. => pure ()
+    | .lit _ | .add .. | .frame _ => pure ()
+    | .read base _ | .write base .. =>
+      out := .access f.body base :: out
     | .other tag args =>
       if tag % 4 = 1 then
         let some t := fs.find? (·.name == tag / 4) | return [.unsafeOp]
@@ -166,6 +170,18 @@ def graph (fs : List Fact) : List Arc :=
 
 def accepts (fs : List Fact) : Bool :=
   decide ((fs.map (·.name)).Nodup) && (graph fs).all valid
+
+-- The verifier establishes unique definitions and domination. Every base
+-- must be local to this activation, never a parameter or a loaded word.
+theorem owned (h : accepts fs = true) (e : Arc.access body base ∈ graph fs) :
+    ∃ b ∈ body, ∃ args, (base, Op.frame args) ∈ b.defs := by
+  have ok := List.all_eq_true.mp ((Bool.and_eq_true _ _).mp h).2 _ e
+  simp only [valid, List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at ok
+  obtain ⟨b, hb, ⟨i, op⟩, hd, same, frame⟩ := ok
+  change i = base at same
+  subst i
+  cases op <;> simp [Op.isFrame] at frame
+  exact ⟨b, hb, _, hd⟩
 
 theorem certified (h : accepts fs = true) :
     Arc.unsafeOp ∉ graph fs ∧ WellFounded (Step (graph fs)) ∧

@@ -51,7 +51,10 @@ final class ParallelCalls({
   }
 }
 
-typedef _Candidate = ({int index, ValueId? count});
+/// Values that must wait for the first result, in a single block.
+final class _Candidate(final int index, final ValueId? count, ValueId result) {
+  final dependent = {result};
+}
 
 final class _Pairs(
   final ParallelCalls calls,
@@ -72,8 +75,12 @@ final class _Pairs(
       if ((_arithmetic(op) || op is ListLength || bounds != null) &&
           inputs.every(safe.contains)) {
         safe.add(id);
-        if (pending != null && inputs.contains(definitions[pending.index].$1)) {
-          pending = null;
+        if (pending != null && inputs.any(pending.dependent.contains)) {
+          if (op is StaticCall) {
+            pending = null;
+          } else {
+            pending.dependent.add(id);
+          }
         }
         if (op is StaticCall && bounds != null) {
           final count = bounds.counter == null
@@ -88,7 +95,7 @@ final class _Pairs(
                 continue;
               }
             }
-            pending = (index: definitions.length, count: check);
+            pending = _Candidate(definitions.length, check, id);
           }
         }
       } else {
@@ -105,8 +112,8 @@ final class _Pairs(
     );
   }
 
-  /// Only total, independent definitions can intervene. Evaluate them
-  /// before launching so a failed create executes both calls in order.
+  /// Evaluate independent arguments before launch and defer users of the
+  /// first result until after the join. Keep both groups in source order.
   bool _pair(
     List<(ValueId, MirOp)> definitions,
     _Candidate first,
@@ -121,7 +128,12 @@ final class _Pairs(
     if (next + arguments.length + 4 + 2 * checks.length > calls.maxValues) {
       return false;
     }
-    definitions.removeAt(first.index);
+    final between = definitions.sublist(first.index + 1);
+    definitions.length = first.index;
+    final after = <(ValueId, MirOp)>[];
+    for (final def in between) {
+      (first.dependent.contains(def.$1) ? after : definitions).add(def);
+    }
     ValueId add(MirOp op) {
       final id = ValueId(next++);
       definitions.add((id, op));
@@ -146,6 +158,7 @@ final class _Pairs(
     final status = add(StaticCall(calls.start, [record, entry, short]));
     definitions.add(second);
     definitions.add((result, StaticCall(calls.finish, [record, status])));
+    definitions.addAll(after);
     return true;
   }
 }

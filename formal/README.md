@@ -9,6 +9,7 @@ proof does not cover fails.
 | Model | Proves | Checked against |
 | --- | --- | --- |
 | [Scalar call trees](lean/dartc/optimize/scalars.lean) | Accepted control and call edges descend and ordinary callees fit in the declared stack bound | MIR and frame bounds returned by `scalarWork` |
+| [Tail returns](lean/dartc/optimize/tails.lean) | Returning a result directly instead of passing it to a return block preserves the result and state | Conditional recursion before and after `MirFunction.optimize` |
 | [Independent calls](lean/dartc/optimize/parallel.lean) | The values visible after joining agree with serial execution, including a failed start | Original MIR and the entire replacement from `ParallelCalls.schedule` |
 | [Thread lifetime](Threads.tla) | For every interleaving of the supplied traces the caller reads only after publication and a successful join or a synchronous return | Start, worker and finish LIR for five arities including both failure paths |
 | [Native instruction encoding](lean/dartc/isa/encoding.lean) | A64 logical operations apply the requested mask, local branches reach their labels and x86-64 LEA computes the requested address | Instruction bytes, symbols, relocations and the offset map from the ISA assemblers |
@@ -38,12 +39,19 @@ dart run tool/formal.dart
 
 [The MIR binding](../tool/formal_parallel.dart) supplies optimized
 countdowns with a tail call or an accumulator loop, a scalar leaf and
-callers with shared and distinct arguments. `scalars.certified` orders edges
+callers with shared and distinct arguments. For a conditional tail call,
+`tails.sound` uses the MIR semantics to check the transfer through a block
+that only returns its parameter. `scalars.certified` orders edges
 by stack allowance, unsigned counter and remaining forward blocks.
 The guard excludes zero on every repeat, even for wrapping subtraction.
 The checker uses the frame bound from lowering and assumes the ABI honors
-tail transfers. These examples cover single-step loops and scalar arithmetic.
+tail transfers. `scalars.owned` checks that every base used for a read or
+write names a frame allocation in that activation. The binding exercises
+cells, instance fields and records and rejects redirecting an access to
+a parameter. It relies on the front end and lowering for the field layout.
 
+`parallel.split_sound` proves that deferring a result user preserves
+evaluation when it commutes with each definition it crosses.
 `parallel.accepted_pair` treats operations as deterministic functions of
 their operands. It checks the two call sites, intervening definitions,
 private slots, cost tests, worker address, calls and continuation. It proves
