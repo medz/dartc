@@ -128,6 +128,7 @@ Iterable<String> _copies(String base) sync* {
 }
 
 const _hosts = {'macos-arm64', 'linux-arm64', 'linux-x64'};
+const _retiredSsaFlags = {'--no-ssa', '--require-ssa', '--experimental-ssa'};
 final _receipt = RegExp(
   r'^```dartc-benchmark[ \t]*\n([\s\S]*?)^```[ \t]*$',
   multiLine: true,
@@ -165,7 +166,7 @@ Iterable<String> benchmarkErrors(String body, String head) sync* {
           before == head ||
           program.trim().isEmpty ||
           !options.every((o) => o is String) ||
-          options.contains('--no-ssa')) {
+          options.any(_retiredSsaFlags.contains)) {
         yield '$host: invalid benchmark revision, program or options.';
         continue;
       }

@@ -72,12 +72,6 @@ final class const CompileOptions({
   /// like profilers.
   final bool namesFunctions = false,
 
-  /// Whether `pub/` builds the functions it supports in
-  /// executables, object files and static libraries, and the existing
-  /// compiler the rest. The existing compiler builds all of a program that
-  /// `pub/` refuses.
-  final bool ssa = true,
-
   /// Scheduling policy for independent work in generated SSA code.
   final Parallelism parallel = .off,
 });

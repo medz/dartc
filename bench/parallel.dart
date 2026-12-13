@@ -20,13 +20,17 @@ void main(List<String> arguments) {
       final exe = '${scratch.path}/$name-$label';
       final result = _run(before ?? compiler, [
         'test/parallel/$name.dart',
-        if (name != 'transfer') '--require-ssa',
+        if (name != 'transfer' && before == null) '--only-ssa',
         '--report-backend',
         if (policy != null) '--parallel=$policy',
         '-o',
         exe,
       ]);
       final report = (result.stdout as String).split('\n').first;
+      // Earlier compilers can report ownership even when their flags differ.
+      if (name != 'transfer' && !report.startsWith('backend=ssa ')) {
+        throw StateError('$name $label: $report');
+      }
       print('$name $label `$report`');
       return exe;
     }

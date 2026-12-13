@@ -45,7 +45,7 @@ final class Judge(final Directory work) {
         path,
         await _sdk,
         CompileOptions(target: _target),
-        requireSsa: true,
+        onlySsa: true,
       );
       writeProgram(built.bytes, '$path.exe');
     } on CompileFailure catch (failure) {

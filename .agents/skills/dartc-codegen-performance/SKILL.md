@@ -16,8 +16,10 @@ or report its measurements as dartc results.
 ## 1. Baseline
 
 Before editing, build the issue's complete program, `bench/programs` and the
-applications in `bench/run.dart` at the parent commit. Check default selection
-and `--require-ssa --report-backend`. For mixed code and native libraries
+applications in `bench/run.dart` at the parent commit. Read that compiler's
+`--help` for its strict SSA flag. Run with `--report-backend` twice, first
+with default selection and then with that flag. Repeat with the candidate's
+own strict flag (currently `--only-ssa`). For mixed code and native libraries
 require the named SSA bodies and run their callers. Record the actual
 backend for each result. A fallback is a migration baseline only. Measure
 both of the following on macOS ARM64, Linux ARM64 and Linux x64.
@@ -34,7 +36,16 @@ and report what was produced. See [target selection](../../../README.md#supporte
 
 Record what `tool/build.dart` reports: how long dartc takes to build itself, and how many bytes it writes. If a program is refused, record the diagnostic instead.
 
-`dart run bench/compare.dart --with=/path/to/dartc <parent> <candidate> -- --require-ssa` does this for both commits from their own worktrees and builds, and step 7's timing. It runs `bench/programs` but not the applications. It reports how long a commit's dartc took to build only on the run that builds it; remove the comparison’s cached `build/dartc-…` executable in that worktree to measure again. Programs with the same bytes on both sides run once to check their output and are not timed, because nothing changed. Measure only with a compiler built from the commit: `dart run pub/dartc/bin/dartc.dart` loads the prebuilt `libdartc` in `pub/dartc/native`, which may be older.
+Use `dart run bench/compare.dart --with=/path/to/dartc <parent> <candidate> -- --only-ssa`
+for step 7 when both compilers accept that option. Across a flag rename,
+check each strict build separately and compare the default builds with
+their backend reports. The tool builds each commit in its own worktree.
+It runs `bench/programs`. Run the applications separately. It reports build
+time on a fresh build. To measure again, remove the comparison's cached
+`build/dartc-…` executable in that worktree. Programs with identical bytes
+run once to check output and need no timing. Use a compiler built from the
+commit. The bundled `libdartc` used by `dart run pub/dartc/bin/dartc.dart`
+may be older.
 
 ### References
 

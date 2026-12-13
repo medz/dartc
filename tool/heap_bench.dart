@@ -11,7 +11,7 @@ import 'package:dartc_compiler/driver.dart';
 import '../bench/compare.dart';
 import '../bench/run.dart' show BenchmarkProgram, benchmarkPrograms;
 
-const _strict = ['--require-ssa', '--report-backend'];
+const _strict = ['--only-ssa', '--report-backend'];
 final _host = hostTarget!.label.replaceAll('_', '-');
 
 Future<void> main(List<String> args) async {
