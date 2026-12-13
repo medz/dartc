@@ -44,12 +44,12 @@ revision. The separate revision comparison above measures the change.
 
 ```sh
 build/dartc "$work/program.dart" --report-backend -o "$work/default"
-build/dartc "$work/program.dart" --require-ssa --report-backend -o "$work/program"
+build/dartc "$work/program.dart" --only-ssa --report-backend -o "$work/program"
 "$work/default" > "$work/observed" && cmp "$work/expected" "$work/observed"
 clang -O2 -g0 -fwrapv "$work/caller.c" "$work/kernel.c" -o "$work/c"
 clang -O2 -g0 "$work/caller.c" "$work/kernel.s" -o "$work/assembly"
 dart run bench/compare.dart --references "$base" "$work/program" "$work/c" \
-  "$work/assembly" "$work/expected" -- --require-ssa --report-backend
+  "$work/assembly" "$work/expected" -- --only-ssa --report-backend
 ```
 
 Arguments after the expected file go to all programs. Options after `--`

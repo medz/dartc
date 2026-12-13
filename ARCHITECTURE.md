@@ -145,7 +145,7 @@ new target to the same checks when introducing it.
 
 | Claim | Evidence on each host |
 | --- | --- |
-| Executable | Run the ordinary build with `--report-backend` and the strict build with `--require-ssa --report-backend`. Check `backend=ssa`, the target, output and exit status. |
+| Executable | Run the ordinary build with `--report-backend` and the strict build with `--only-ssa --report-backend`. Check `backend=ssa`, the target, output and exit status. |
 | Mixed boundary | Name the bodies in `SsaExecutableContract`. Exercise both call directions and make the caller observe the result. Report the remaining owner and reason. Use a separate strict control for the SSA capability. |
 | Object or static archive | Require the exported Dart bodies in `SsaObjectContract`. Link and run an independent caller with the generated header. Name any remaining adapter. |
 | Shared library | Load it and call its exports. The existing compiler still supplies its bodies. A shared image writer proves no SSA body ownership. |
@@ -220,10 +220,10 @@ result uses a caller-supplied buffer in x8 on AArch64 or the first integer
 argument register on x64. The existing compiler handles signatures beyond
 the SSA register subset. Both compilers use the C headers from `dartc_ffi`.
 
-Mixed builds are the default. SSA builds the functions it supports and the
-existing compiler the rest. When SSA refuses the program, the existing
-compiler builds all of it. `--no-ssa` (`CompileOptions(ssa: false)`) uses the
-existing compiler alone.
+The CLI, Dart API and build hooks use the same selection. SSA builds the
+functions it supports and the existing compiler handles the remainder.
+When SSA refuses the whole program, the default build uses the existing
+compiler. Callers cannot force that choice.
 
 The existing compiler calls a top-level function that SSA builds when neither
 the function nor what it calls allocates or keeps state. Its parameters and
@@ -240,9 +240,9 @@ own flags in the high half of the header. [Objects crossing](test/crossing_test.
 | Object or static library | SSA for a closed artifact. Otherwise mixed, with the existing compiler for the other exports. |
 | Shared library | Existing compiler. |
 
-For an executable, `--require-ssa` refuses fallback before legacy translation. `--report-backend` reports `ssa`, `mixed`, or `legacy`
+For an executable, `--only-ssa` refuses fallback before legacy translation. `--report-backend` reports `ssa`, `mixed`, or `legacy`
 after writing the image, with the fallback reason when applicable.
-[Linux validation and rollback](bench/linux.md)
+[Linux validation](bench/linux.md)
 
 A closed library can also export `double root(double x) => sqrt(x)`.
 The front end recognizes the resolved `dart:math.sqrt` declaration and makes

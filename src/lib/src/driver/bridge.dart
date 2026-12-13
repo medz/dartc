@@ -113,7 +113,6 @@ Future<(Map<String, Object?>, Uint8List?)> _run(
     checksAssertions: request['checksAssertions'] as bool,
     collectsAlways: request['collectsAlways'] as bool,
     namesFunctions: request['namesFunctions'] as bool,
-    ssa: request['ssa'] != false,
     parallel: Parallelism.tryParse(request['parallel'] as String? ?? '0')!,
   );
   final sdk = sdkOf(options);

@@ -406,7 +406,7 @@ measure the contribution of workers in isolation.
 ### Helper count and CPU cost
 
 Each row on the same Mac runs the [14 hashes](../test/parallel/group.dart)
-under the indicated `--parallel` policy with `--require-ssa`. A hash carries
+under the indicated `--parallel` policy in strict SSA mode. A hash carries
 state, so one hash can occupy only one participant. Unlike the sum, this
 test cannot benefit from a specialized range loop. No policy can use more
 than 13 helpers for these 14 jobs.
@@ -537,14 +537,14 @@ The serial program kept the same SSA caller without a worker.
 
 In [the existing benchmarks](programs), `kept` (33142 / 2912 bytes) and
 `lists` (33143 / 2436) produced identical files with the baseline, default
-and automatic builds. Both ran. With `--require-ssa` the same positioned
+and automatic builds. Both ran. Strict SSA builds kept the same positioned
 refusals remained for `record_sum:5:6` and `sum:3:6` (main), `sieve:30:3`
 and `trees:14:3` (for loops), and the [applications](run.dart)
 `format:9:10` (async entry) and `markdown:18:14` (unsupported entry).
 
 ### Compiler output controls
 
-On macOS we also compiled eight programs with `--require-ssa` for each
+On macOS we also compiled eight programs in strict SSA mode for each
 of the three targets. The [base compiler](https://github.com/medz/dartc/commit/fcc45c4cd1f641095023b3b18f56bfc54e7e652c)
 produced identical bytes with `--workers=1` and `--workers=2` in all 24
 comparisons. The current compiler produced identical bytes with the default

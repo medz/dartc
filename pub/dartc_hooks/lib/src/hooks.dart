@@ -39,7 +39,7 @@ const _protocol = 2;
 /// reaches, for programs for [target], named as `Target.label` names it.
 ///
 /// [compile] builds each hook, kept in the workspace's `.dart_tool/dartc/hooks/`
-/// while its sources, compiler, [ssa] and [parallel] modes stay the same.
+/// while its sources, compiler and [parallel] policy stay the same.
 /// A hook runs again only when its input, its executable or a dependency
 /// of its last output has changed. A supply in [given] wins over a
 /// hook's for the same ID, which the hook may supply in any way.
@@ -51,7 +51,6 @@ Future<HookAssets> runBuildHooks(
   String target,
   Map<String, CodeSupply> given,
   HookCompiler compile, {
-  bool ssa = true,
   String parallel = '0',
 }) async {
   final packages = packagesOf(program);
@@ -74,12 +73,7 @@ Future<HookAssets> runBuildHooks(
   final supplies = <String, CodeSupply>{};
   final report = <String>[];
   for (final package in order) {
-    final hook = await _Hook(
-      packages,
-      package,
-      ssa,
-      parallel,
-    ).compiled(compile);
+    final hook = await _Hook(packages, package, parallel).compiled(compile);
     final input = _inputFor(packages, package, code, defines[package], {
       for (final dependency in packages.dependencies[package]!)
         dependency: ?forBuild[dependency],
@@ -187,7 +181,6 @@ BuildInput _inputFor(
 final class _Hook(
   final Packages _packages,
   final String _package,
-  final bool _ssa,
   final String _parallel,
 ) {
   late final _kept = _keptFor(_packages, _package);
@@ -237,7 +230,6 @@ final class _Hook(
     return {
       'compiler':
           '${Platform.resolvedExecutable} ${compiler.size} ${compiler.modified}',
-      'ssa': _ssa,
       if (_parallel != '0') 'parallel': _parallel,
       'files': {for (final file in files) file: _fingerprint(Uri.file(file))},
     };

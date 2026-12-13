@@ -70,7 +70,7 @@ Future<ExecutableBuild> buildExecutable(
   String path,
   SdkSources sdk,
   CompileOptions options, {
-  bool requireSsa = false,
+  bool onlySsa = false,
   SsaExecutableContract? contract,
   bool? verifiesSsa,
   AssetDemands? assets,
@@ -83,28 +83,28 @@ Future<ExecutableBuild> buildExecutable(
     for (final library in program.libraries)
       for (final unit in library.units) unit.path,
   ]);
-  final required = requireSsa || contract != null;
-  final useSsa = options.ssa || required;
   ExecutableBuild Function() emit;
   try {
     emit = _prepareExecutable(
       program,
       path,
       options,
-      wantsSsa: useSsa,
-      requireSsa: requireSsa,
+      onlySsa: onlySsa,
       contract: contract,
       verifiesSsa: verifiesSsa,
       assets: assets,
     );
   } on CompileFailure catch (failure) {
     // By default, the existing compiler alone builds what SSA refuses.
-    if (!useSsa || required || !failure.problems.every(_isUnsupported)) rethrow;
+    if (onlySsa ||
+        contract != null ||
+        !failure.problems.every(_isUnsupported)) {
+      rethrow;
+    }
     emit = _prepareExecutable(
       program,
       path,
       options,
-      wantsSsa: false,
       assets: assets,
       problem: failure.problems.first,
     );
@@ -120,15 +120,14 @@ ExecutableBuild Function() _prepareExecutable(
   SourceProgram program,
   String path,
   CompileOptions options, {
-  required bool wantsSsa,
   SourceProblem? problem,
-  bool requireSsa = false,
+  bool onlySsa = false,
   SsaExecutableContract? contract,
   bool? verifiesSsa,
   AssetDemands? assets,
 }) {
   final target = options.target;
-  final plan = wantsSsa
+  final plan = problem == null
       ? _plan(program, options, executable: true, verifiesSsa: verifiesSsa)
       : null;
   final command = plan?.command(
@@ -152,7 +151,7 @@ ExecutableBuild Function() _prepareExecutable(
       refusal.position?.column ?? 1,
       'Not supported yet: ${refusal.reason}.',
     );
-    if (requireSsa || (contract != null && !contract.allowsLegacy)) {
+    if (onlySsa || (contract != null && !contract.allowsLegacy)) {
       throw CompileFailure([problem.because('this executable requires SSA')]);
     }
   }
@@ -232,7 +231,7 @@ Future<({Uint8List bytes, String header})> buildLibrary(
   SsaObjectContract? ssaContract,
 }) async {
   final program = await loadProgram(path, sdk: sdk);
-  if (options.ssa && (kind == .object || kind == .static)) {
+  if (kind == .object || kind == .static) {
     _LibraryBuild Function()? emit;
     try {
       emit = _prepareObject(program, options, ssaContract, kind, name);

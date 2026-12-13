@@ -44,7 +44,7 @@ macOS ARM64, Linux ARM64 and Linux x64 all select SSA by default for supported e
 
 Exploratory tests build with `pub/` alone through `test/support/compile.dart` and can skip unsupported programs. Only claim an implemented capability when its required tests run.
 
-The `native` tests cover guarantees on each supported host. A refusal or skip cannot establish support. Verify the ordinary command and `--require-ssa --report-backend`, execute the binaries, and require the named SSA bodies for mixed calls and C callers. Run `dart test --tags native`. Keep performance timing out of tests.
+The `native` tests cover guarantees on each supported host. A refusal or skip cannot establish support. Verify the ordinary command and `--only-ssa --report-backend`, execute the binaries, and require the named SSA bodies for mixed calls and C callers. Run `dart test --tags native`. Keep performance timing out of tests.
 
 - The language is co19's: `test/conformance_test.dart` runs it. A run-time test passes by exiting normally, a static error test by being refused at a marked line. `test/conformance_mixed_test.dart` runs it in the default mixed build, to measure how much of each program `pub/` builds.
 - `test/programs` holds what co19 cannot tell: decisions against the official `dart`, each with an `// official:` line, and regressions that fuzzing saves. Each program prints what its `.out` file holds.

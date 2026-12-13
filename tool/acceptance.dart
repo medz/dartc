@@ -164,8 +164,7 @@ Iterable<String> benchmarkErrors(String body, String head) sync* {
       if (!_commit.hasMatch(before) ||
           before == head ||
           program.trim().isEmpty ||
-          !options.every((o) => o is String) ||
-          options.contains('--no-ssa')) {
+          !options.every((o) => o is String)) {
         yield '$host: invalid benchmark revision, program or options.';
         continue;
       }
