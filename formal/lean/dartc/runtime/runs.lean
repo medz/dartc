@@ -112,19 +112,98 @@ theorem continuation (w : BitVec 64) (skip : Nat)
 -- exactly those runs containing a whole empty word.
 def wide (s : Span) : Bool := decide ((s.1 + 1023) / 1024 < s.2 / 1024)
 
-theorem no_omission (s : Span) (fits : 4096 ≤ s.2 - s.1) : wide s = true := by
+theorem no_omission (s : Span) (fits : 2048 ≤ s.2 - s.1) : wide s = true := by
   simp only [wide, decide_eq_true_eq]
   omega
 
-def sweep : List Span → List Span
+-- The longest line-aligned gap without a whole word spans two
+-- partial words. A request larger than it can leave it for later.
+theorem partial_bound (s : Span) (lo : s.1 % 16 = 0) (hi : s.2 % 16 = 0)
+    (short : wide s = false) : s.2 - s.1 ≤ 2016 := by
+  simp only [wide, decide_eq_false_iff_not] at short
+  omega
+
+def straddle (cap left right headGrant tail stop upper first fine high later : Nat) (same : Bool) : Bool :=
+  same && decide (left = 32 ∧ right = 3056 ∧ headGrant = 0 ∧
+    tail = cap ∧ right ≤ cap ∧ cap + 2016 < stop ∧ upper + 2^20 = 2^33 ∧
+    stop ≤ upper ∧ first = upper ∧ fine ≤ left ∧ high = first + 2048 ∧
+    later = 1040 ∧ later + 2016 = right)
+
+theorem straddle_sound
+    (h : straddle cap left right headGrant tail stop upper first fine high later same = true) :
+    same = true ∧ wide (later, right) = false ∧ later + 2016 ≤ first ∧
+    fine < later ∧ stop ≤ first := by
+  simp only [straddle, Bool.and_eq_true, decide_eq_true_eq] at h
+  simp only [wide, decide_eq_false_iff_not]
+  exact ⟨h.1, by omega, by omega, by omega, by omega⟩
+
+-- With the high bit first, a head is a free line with a busy predecessor,
+-- or the first free line at the left boundary of a word. Ignore the
+-- endpoints when looking for two neighbours in the same word.
+def heads (w : BitVec 64) := ~~~w &&& ((w >>> 1) ||| 0x8000000000000000#64)
+
+def starts (w : BitVec 64) :=
+  -1#64 - (w ||| ((w <<< 2) >>> 1))
+
+def singles (w : BitVec 64) :=
+  -1#64 - (w ||| ((-1#64 - (w >>> 1)) ||| (-1#64 - (w <<< 1))))
+
+theorem splitHeads (w : BitVec 64) :
+    ((heads w &&& starts w) ||| singles w) = heads w ∧
+    starts w &&& singles w = 0 ∧
+    singles w = ~~~w &&& (w >>> 1) &&& (w <<< 1) ∧
+    singles w &&& 0x8000000000000001#64 = 0 := by
+  unfold heads starts singles
+  bv_decide
+
+-- The start cursor and the address of the actual bitmap load give
+-- the shift. The mask is the operand passed to the leading-zero count.
+def single (live : List Span) (prior row word mask result next : Nat) : Bool :=
+  let shift := prior - row * 64
+  let bits := singles (BitVec.ofNat 64 word) <<< shift
+  let index := row * 64 + shift + bits.clz.toNat
+  stamp false live row word && decide (shift < 64 ∧ bits ≠ 0#64 ∧
+    mask = bits.toNat ∧ result = index * 16 ∧ next = index + 1)
+
+theorem single_sound (h : single live prior row word observed result next = true) :
+    prior < next ∧ next ≤ (row + 1) * 64 ∧ result + 16 = next * 16 ∧
+    (singles (BitVec.ofNat 64 word) &&& starts (BitVec.ofNat 64 word)) = 0 := by
+  simp only [single, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨_, _, hit, _, ptr, after⟩ := h
+  have lt := BitVec.clz_lt_iff_ne_zero.mpr hit
+  rw [BitVec.lt_def] at lt
+  change (singles (BitVec.ofNat 64 word) <<< (prior - row * 64)).clz.toNat < 64 at lt
+  have pos := BitVec.getLsbD_true_clz_of_ne_zero (by decide) hit
+  simp at pos
+  rw [BitVec.and_comm, (splitHeads _).2.1]
+  refine ⟨by omega, ?_, by omega, rfl⟩
+  omega
+
+-- A failed search consumes the rest of this word. A hit consumes
+-- everything up to and including the selected bit.
+theorem lineProgress (i limit zeros : Nat)
+    (room : i < limit) (word : limit % 64 = 0) (hit : i % 64 + zeros < 64) :
+    i < (i/64 + 1)*64 ∧ (i/64 + 1)*64 ≤ limit ∧
+    i < i + zeros + 1 ∧ i + zeros + 1 ≤ limit := by omega
+
+def ordinary : List Span → List Span
   | [] => []
   | s :: rest => s :: (rest.filter wide ++ rest.filter (fun r => !wide r))
 
-theorem permutation (xs : List Span) : (sweep xs).Perm xs := by
+def immediate (s : Span) : Bool :=
+  decide (s.1 + 16 ≠ s.2 ∨ s.1 % 1024 = 0 ∨ s.2 % 1024 = 0)
+
+def sweep (xs : List Span) :=
+  ordinary (xs.filter immediate) ++ xs.filter (fun s => !immediate s)
+
+theorem ordinary_perm (xs : List Span) : (ordinary xs).Perm xs := by
   cases xs with
   | nil => exact .nil
   | cons x xs =>
     exact .cons x (List.filter_append_perm wide xs)
+
+theorem permutation (xs : List Span) : (sweep xs).Perm xs :=
+  ((ordinary_perm _).append_right _).trans (List.filter_append_perm immediate xs)
 
 def partition (live free got : List Span) (epoch : Bool) : Bool :=
   epoch && decide ((live ++ free).Pairwise Apart ∧
@@ -140,6 +219,21 @@ theorem partition_sound (h : partition live free got epoch = true) :
   refine ⟨eq, ((p.append_left live).pairwise_iff symm).mpr init, ?_⟩
   intro b
   simp only [Covers, p.mem_iff]
+
+def isolated (live free : List Span) (same : Bool) (got : List Span) (cursors : List Nat) :=
+  partition live free got same && decide (
+    cursors = got.map (fun r => if immediate r then 0 else r.2 / 16))
+
+theorem isolated_sound (h : isolated live free same got cursors = true) :
+    same = true ∧ (live ++ got).Pairwise Apart ∧
+    (∀ b, Covers free b ↔ Covers got b) ∧
+    ∀ r ∈ got, immediate r = false → r.2 / 16 ∈ cursors := by
+  obtain ⟨p, steps⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨eq, apart, cover⟩ := partition_sound p
+  refine ⟨eq, apart, cover, ?_⟩
+  intro r mem deferred
+  rw [of_decide_eq_true steps]
+  exact List.mem_map.mpr ⟨r, mem, by simp [deferred]⟩
 
 -- The three sweep cursors cannot move backwards during a collection.
 -- Changing from word to line search or to the upper part of the arena

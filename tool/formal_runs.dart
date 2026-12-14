@@ -58,6 +58,8 @@ int _checkRuns(List<String> lines) {
   final start = lines.length;
   for (final (unit, linux) in [(4, false), (4, true), (1, true)]) {
     _wordSweep(lines, _HeapTrace(unit, linux));
+    _straddle(lines, _HeapTrace(unit, linux));
+    _isolatedLines(lines, _HeapTrace(unit, linux));
     for (final (prefix, stop) in [
       (32, 64),
       (2016, 2048),
@@ -88,6 +90,126 @@ int _checkRuns(List<String> lines) {
     _compactLines(lines, _HeapTrace(unit, linux, fixed: true));
   }
   return lines.length - start;
+}
+
+// The only remaining gap has the last 63 lines of one word and the
+// first 63 of the next. A wide request must leave it intact.
+void _straddle(List<String> lines, _HeapTrace m) {
+  const base = _HeapTrace.arena;
+  final cap = m._relative(youngLimit);
+  m._array(32);
+  final left = m._array(1008);
+  m._array(2016);
+  final right = m._array(cap - 3056);
+  final roots = [base + left, base + right];
+  m.objects.addAll({roots.first: 0, roots.last: 1});
+  m.stack(1, roots);
+  final upper = m.call(allocateObject, [7, 1 << 20]);
+  m.store(upper + heapFormat.count, (1 << 20) - heapFormat.payload);
+  m._collectLive(lines, cap - 2048);
+  final epoch = m.collections;
+  final prefix = m._array(32);
+  final stop = m._relative(48);
+  final first = m._array(2048);
+  final (fine, _, high) = m._sweep;
+  final tail = m._array(2016);
+  m._array(stop - cap - 2016);
+  final later = m._array(2016);
+  final claim =
+      'runs.straddle $cap $left $right $prefix $tail $stop '
+      '${upper - base} $first $fine $high';
+  lines.add(
+    'example : $claim $later ${epoch == m.collections} = true := by decide +kernel',
+  );
+  lines.add('example : $claim $first true = false := by decide +kernel');
+}
+
+// Reach single lines on either side of a word boundary and inside it,
+// separated by live arrays. A two-line run straddles another boundary.
+void _isolatedLines(List<String> lines, _HeapTrace m) {
+  const base = _HeapTrace.arena;
+  int fill(int bytes) => bytes == 16 ? m.allocate(2) - base : m._array(bytes);
+  final roots = <int>[], live = <(int, int)>[], free = <(int, int)>[];
+  var offset = 0, total = 0;
+  void retain(int stop) {
+    if (stop == offset) return;
+    final p = fill(stop - offset);
+    m.objects[base + p] = roots.length;
+    roots.add(base + p);
+    live.add((p, p + stop - offset));
+    total += stop - offset;
+  }
+
+  for (final (i, count) in [
+    (0, 1),
+    (2, 1),
+    (5, 2),
+    (62, 1),
+    (64, 1),
+    (68, 1),
+    (127, 2),
+    (130, 1),
+    (191, 1),
+    (193, 1),
+    (258, 1),
+  ]) {
+    retain(i * 16);
+    final p = fill(count * 16);
+    offset = p + count * 16;
+    free.add((p, offset));
+  }
+  retain(266 * 16);
+  m.stack(roots.length - 1, roots);
+  m._collectLive(lines, total);
+  for (var i = 0; i < 5; i++) {
+    m._stamp(lines, live, i);
+  }
+  free.add((live.last.$2, m._relative(48)));
+  final epoch = m.collections, grants = <(int, int)>[], cursors = <int>[];
+  const position = heapStateBytes - 534 * 8;
+  final bottom = m._state(56);
+  int? row, mask;
+  var scanning = false;
+  m.observeLoad = (owner, at) {
+    if (owner.name != 'refill') return;
+    if (at == _HeapTrace._symbols[heapState]! + position) scanning = true;
+    final distance = bottom - at;
+    if (scanning && distance > 0 && distance <= (1 << 26)) {
+      row = distance ~/ 8 - 1;
+    }
+  };
+  m.observeLeadingZeros = (owner, bits) {
+    if (scanning && owner.name == 'refill') mask = bits;
+  };
+  for (var i = 0; i < free.length; i++) {
+    scanning = false;
+    row = mask = null;
+    final prior = m._state(position);
+    final lo = fill(16);
+    final hi = m._relative(youngLimit);
+    grants.add((lo, hi));
+    cursors.add(m._state(position));
+    if (scanning) {
+      final word = m.load(bottom - 8 * (row! + 1));
+      final check = 'runs.single $live $prior $row ${_nat64(word)}';
+      final result = '$lo ${cursors.last}';
+      lines.add(
+        'example : $check ${_nat64(mask!)} $result = true := by decide +kernel',
+      );
+      lines.add(
+        'example : $check ${_nat64(mask! ^ 1)} $result = false := by decide +kernel',
+      );
+    }
+    if (hi > lo + 16) fill(hi - lo - 16);
+  }
+  final check = 'runs.isolated $live $free ${epoch == m.collections}';
+  lines.add('example : $check $grants $cursors = true := by decide +kernel');
+  lines.add(
+    'example : $check ${[...grants]..last = grants.first} $cursors = false := by decide +kernel',
+  );
+  lines.add(
+    'example : $check $grants ${[...cursors]..last = 0} = false := by decide +kernel',
+  );
 }
 
 // An unchanged old set first leaves a short grant, then a long one.

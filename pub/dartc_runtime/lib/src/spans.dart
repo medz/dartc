@@ -174,7 +174,7 @@ void _insert(
   );
 }
 
-/// A whole empty word provides 1 KiB. A run of 4 KiB or more
+/// A whole empty word provides 1 KiB. A run of 2 KiB or more
 /// necessarily includes one. Sweep those runs first, then smaller ones.
 /// Both cursors stop at the low frontier frozen by the last collection.
 /// The upper cursor advances independently towards the reservation end.
@@ -232,7 +232,7 @@ final class _Refill() {
     final back = sweep.add(LoadWord(heap, .word, _bscan));
     final stop = sweep.offset(start, _reserve);
     final pending = sweep.add(SignedLessI64(back, stop));
-    final small = sweep.add(SignedLessI64(n, sweep.number(_group)));
+    final small = sweep.add(SignedLessI64(n, sweep.number(_wide)));
 
     final ahead = sweep.add(LoadWord(heap, .word, _ahead));
     final floor = sweep.larger(at, ahead);
@@ -252,7 +252,7 @@ final class _Refill() {
     sweep.end = Branch(
       sweep.add(SelectI64(front, front, pending)),
       find.edge(),
-      _remainder().edge(),
+      _singles(_remainder()).edge(),
     );
     // The first request has no width. Start at the first free line.
     // Prefer whole free words once the caller has supplied a width.
@@ -265,6 +265,51 @@ final class _Refill() {
     smallScan.end = Jump(begin.edge([low]));
     _word(large, begin, floor, at);
     _offer(begin, low, high, ahead, far, fine, at);
+  }
+
+  // One free line between two occupied neighbours cannot help a
+  // larger request. The occupancy word itself indexes all such gaps.
+  WordBlock _singles(WordBlock miss) {
+    final probe = f.block(), first = f.block(), scan = f.block(1);
+    final inspect = f.block(),
+        later = f.block(),
+        hit = f.block(),
+        empty = f.block();
+    probe.end = Branch(
+      probe.add(SignedLessI64(probe.number(_granule), n)),
+      miss.edge(),
+      first.edge(),
+    );
+    final limit = first.lineIndex(start, end);
+    final lines = first.offset(start, _work - 8);
+    first.end = Jump(
+      scan.edge([first.add(LoadWord(heap, .word, _singleNext))]),
+    );
+    final i = scan.parameters.single;
+    scan.end = Branch(
+      scan.add(SignedLessI64(i, limit)),
+      inspect.edge(),
+      empty.edge(),
+    );
+    final row = inspect.add(UnsignedDivideI64(i, inspect.number(64)));
+    final ptr = inspect.add(SubI64(lines, inspect.scaled(row, 8)));
+    final word = inspect.add(LoadWord(ptr, .word));
+    ValueId flip(ValueId x) => inspect.add(SubI64(inspect.number(-1), x));
+    final left = inspect.add(UnsignedDivideI64(word, inspect.number(2)));
+    final right = inspect.add(ShiftLeftI64(word, inspect.number(1)));
+    final excluded = inspect.add(
+      OrI64(word, inspect.add(OrI64(flip(left), flip(right)))),
+    );
+    final bits = inspect.add(ShiftLeftI64(flip(excluded), i));
+    inspect.end = Branch(bits, hit.edge(), later.edge());
+    later.end = Jump(scan.edge([later.scaled(later.offset(row, 1), 64)]));
+    final index = hit.add(AddI64(i, hit.add(CountZerosI64(bits))));
+    final at = hit.advance(start, index, _granule);
+    hit.add(StoreWord(heap, hit.offset(index, 1), .word, _singleNext));
+    hit.end = Jump(found.edge([at, hit.offset(at, _granule)]));
+    empty.add(StoreWord(heap, limit, .word, _singleNext));
+    empty.end = Jump(miss.edge());
+    return probe;
   }
 
   // Claim a residue from a fixed-size group only when the sweep and
@@ -376,6 +421,7 @@ final class _Refill() {
       start,
       high,
       begin.parameters.single,
+      upper: far,
     );
     final p = read.larger(head, low);
     final smallPass = read.add(SelectI64(far, read.number(0), fine));
@@ -420,7 +466,7 @@ final class _Refill() {
       save.edge([p, q, available.number(0)]),
       success.edge(),
     );
-    final whole = success.add(SignedLessI64(n, success.number(_group)));
+    final whole = success.add(SignedLessI64(n, success.number(_wide)));
     final hit = found.edge([p, q]);
     success.end = Branch(
       success.add(SelectI64(whole, success.number(0), far)),
@@ -468,6 +514,7 @@ LirFunction _hole({required bool everyAllocation, required bool compact}) {
   ValueId end,
   ValueId at, {
   bool packed = true,
+  ValueId? upper,
 }) {
   final lines = entry.offset(start, _work - 8);
   final stop = entry.add(
@@ -499,7 +546,20 @@ LirFunction _hole({required bool everyAllocation, required bool compact}) {
   entry.end = Jump(scan.edge([base, ?offset]));
   final ptr = scan.parameters.first;
   final word = scan.add(LoadWord(ptr, .word));
-  final holes = scan.add(SubI64(scan.number(-1), word));
+  var occupiedStarts = word;
+  if (upper != null) {
+    // A run of two lines can start where neither bit is set. Keep
+    // both boundary bits eligible without consulting a second word.
+    final adjacent = scan.add(
+      UnsignedDivideI64(
+        scan.add(ShiftLeftI64(word, scan.number(2))),
+        scan.number(2),
+      ),
+    );
+    final blocked = scan.add(OrI64(word, adjacent));
+    occupiedStarts = scan.add(SelectI64(upper, word, blocked));
+  }
+  final holes = scan.add(SubI64(scan.number(-1), occupiedStarts));
   final bits = packed
       ? scan.add(ShiftLeftI64(holes, scan.parameters.last))
       : holes;

@@ -63,6 +63,9 @@ const _buckets = _group ~/ 8 + 34 - _groupShift;
 const _leases = _edge + 8;
 const _occupied = _leases + _slots * 16;
 const _free = _occupied + ((_buckets + 63) ~/ 64) * 8;
+// No free run has length zero. The first index word holds the next
+// granule to consider when looking for an isolated minimum allocation.
+const _singleNext = _free;
 const heapStateBytes = _free + _buckets * 8;
 const _reuse = (library: 'dartc:runtime', name: 'refill');
 
@@ -76,6 +79,7 @@ const _reuse = (library: 'dartc:runtime', name: 'refill');
 // set and growth without committing the reservation up front.
 const _reserve = 1 << 33;
 const _granule = 16;
+const _wide = 2 * 64 * _granule;
 // One guard word below the last possible line. Keep offsets page aligned.
 const _work = _reserve + _reserve ~/ (8 * _granule) + _chunk;
 const _vectorBytes = _reserve ~/ _granule * 8;
@@ -461,7 +465,7 @@ void _growArena(
       _granule * 64,
     );
     final upper = grown.add(SubI64(back, extent));
-    final small = grown.add(SignedLessI64(width, grown.number(_group)));
+    final small = grown.add(SignedLessI64(width, grown.number(_wide)));
     ValueId select(ValueId a, ValueId b) => grown.add(SelectI64(small, a, b));
     final lo = select(base, upper), hi = select(last, back);
     final next = select(last, base);
