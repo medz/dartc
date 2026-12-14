@@ -57,11 +57,31 @@ Future<void> _checkX64(String lean, String bin) async {
     }
     divisions++;
   }
+  final offsets = [-129, -128, 0, 4, 127, 128];
+  for (final offset in offsets) {
+    final f = WordBuilder(id);
+    final b = f.block(1), yes = f.block(), no = f.block();
+    final bit = b.add(LoadWord(b.parameters.single, .byte, offset));
+    b.end = Branch(bit, yes.edge(), no.edge());
+    yes.end = Return(yes.number(1));
+    no.end = Return(no.number(0));
+    final code = emit(f);
+    out.writeln(
+      'example : readFlag $code = some ($offset) := by decide +kernel',
+    );
+    if (offset == 4) {
+      for (final index in [0, 1, 3, 4, 5]) {
+        final broken = [...code]..[index] ^= 1;
+        out.writeln('example : readFlag $broken = none := by decide +kernel');
+      }
+    }
+  }
   _rewrote(selections, 'x64 word selection');
   _rewrote(divisions, 'x64 power-of-two division');
   final file = File('$lean/.lake/Selection.lean')..writeAsStringSync('$out');
   await _run(['$bin/lake', 'env', '$bin/lean', file.path], lean);
   stdout.writeln(
-    'Lean accepts $selections x64 selections and $divisions divisions.',
+    'Lean accepts $selections x64 selections, $divisions divisions and '
+    '${offsets.length} byte tests.',
   );
 }

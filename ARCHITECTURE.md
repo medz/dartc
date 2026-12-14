@@ -511,8 +511,8 @@ the fields it writes and the calls it makes back into the caller's code.
 Both selectors use [one format](pub/dartc_runtime/lib/src/layout.dart).
 Allocation writes a zero-extended 32-bit tag to the entire first word,
 including on reuse. Dispatch and tracing read the low 32 bits. Byte four
-indicates a new, old or remembered object and byte five holds the mark
-color. Each field takes a word. Inline storage follows a type argument and a count. Each plan gives
+arms the write barrier and byte five holds the mark color. Each field
+takes a word. Inline storage follows a type argument and a count. Each plan gives
 the allocation size before inline storage, the strong offsets, the element
 width and any fields whose liveness requires a separate decision. A byte
 array contributes no element roots. Each instance takes at least 16 bytes,
@@ -666,13 +666,16 @@ work stack follows strong fields and reference elements until no new mark
 is set. Each visited object marks every line it spans. Marks survive
 a young collection. A reference store into a marked owner remembers it
 once, so new children survive even when the owner itself needs no tracing.
-The store reads the age directly from the owner and changes old to
-remembered before pushing it. Draining the owner restores its old age.
+Marking sets the barrier flag. The first reference store clears it before
+pushing the owner. A new object also has a clear flag, but can reach the
+work stack only through marking, which sets it first. Thus only remembered
+owners have a clear flag on the stack. Draining one sets its flag again
+without counting its size a second time.
 If the barrier would be a function's only call, lowering emits its mark
 test and the conditional push directly, keeping the function a leaf.
 A full collection switches between colors 1 and 2 and traces from roots
 again. On entry an object has either the last color or zero. Recording
-the new color and old age together makes the first visit distinguishable
+the new color and the barrier flag together makes the first visit distinguishable
 without a second table. Weak targets are tested after strong tracing.
 Growth of the live set and allocation pressure determine when to do this.
 `CompileOptions.collectsAlways` forces collection before each allocation.

@@ -484,6 +484,31 @@ void _oldStore(List<String> lines, _HeapTrace m, Declaration? operation) {
   final a = [m.allocate(1), m.allocate(1)];
   m.objects.addAll({a.first: 0, a.last: 1});
   m.stack(1, a);
+  final index = operation == _storeBody.declaration ? 1 : 0;
+  final owner = a[index], reads = <int>[], pushes = <int>[];
+  final flags = <int>[], colors = <int>[];
+  void sample() {
+    flags.add(m.load(owner + 4, 1));
+    colors.add(m.load(owner + 5, 1));
+  }
+
+  void write(int value) {
+    final stores = <int>[];
+    m.observeStore = (at) {
+      if (at >= m._state(youngCursor)) stores.add(at);
+    };
+    if (operation == _storeBody.declaration) {
+      m.call(_storeBody.declaration, [owner, value]);
+    } else {
+      m.store(owner + heapFormat.offsetOf(0), value);
+      if (remember) m.call(rememberStore, [owner]);
+    }
+    m.observeStore = null;
+    pushes.addAll(stores.map(m.load));
+    sample();
+  }
+
+  write(0);
   final marks = <int>[];
   m.observeMark = marks.add;
   m.call(collectGarbage, []);
@@ -494,27 +519,19 @@ void _oldStore(List<String> lines, _HeapTrace m, Declaration? operation) {
   a.add(m.allocate(2));
   m.objects[a.last] = 2;
   m.store(a.last + heapFormat.offsetOf(0), 42);
-  final index = operation == _storeBody.declaration ? 1 : 0;
-  final owner = a[index], reads = <int>[];
-  final ages = [m.load(owner + 4, 1)];
+  sample();
   m.observeLoad = (_, at) {
     if (at >= _HeapTrace.arena) reads.add(at);
   };
-  for (var i = 0; i < 2; i++) {
-    if (operation == _storeBody.declaration) {
-      m.call(_storeBody.declaration, [owner, a.last]);
-    } else {
-      m.store(owner + heapFormat.offsetOf(0), a.last);
-      if (remember) m.call(rememberStore, [owner]);
-    }
-    ages.add(m.load(owner + 4, 1));
-  }
+  write(a.last);
+  write(a.last);
   m.observeLoad = null;
-  lines.add(
-    'example : collection.barrier ${a.first} ${a[1]} $owner $marks $reads $ages '
-    '= $remember := by decide +kernel',
-  );
   _observe(lines, m, [0, 1], [(index, 2)], a, [32, 32, 16], remember);
+  sample();
+  lines.add(
+    'example : collection.barrier ${a.first} ${a[1]} $owner ${m._state(64)} '
+    '$marks $reads $flags $colors $pushes = $remember := by decide +kernel',
+  );
   if (m.visited.length != n + (remember ? 2 : 0)) {
     throw StateError('Unexpected young trace: ${m.visited.skip(n)}');
   }

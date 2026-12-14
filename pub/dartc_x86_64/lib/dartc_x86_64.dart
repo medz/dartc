@@ -392,6 +392,11 @@ final class X64Assembler() extends Assembler {
   void lea(int d, Memory at) => _memory(0x8d, d, at);
   void compare(int n, Memory at) => _memory(0x3b, n, at);
 
+  void _compareByteToZero(Memory at) {
+    _memory(0x80, 7, at, wide: false);
+    _byte(0);
+  }
+
   void load(int d, Memory at, {bool float = false}) =>
       _memory(float ? 0xf20f10 : 0x8b, d, at, wide: !float);
   @override

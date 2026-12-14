@@ -6,6 +6,19 @@ import 'package:dartc_x86_64/dartc_x86_64.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('a branch that returns the loaded byte must retain its value', () {
+    const id = (library: 'test', name: 'flag');
+    final f = WordBuilder(id);
+    final b = f.block(1), yes = f.block(), no = f.block();
+    final byte = b.add(LoadWord(b.parameters.single, .byte, 4));
+    b.end = Branch(byte, yes.edge(), no.edge());
+    yes.end = Return(byte);
+    no.end = Return(no.number(0));
+    final fn = compileFunction(f.finish(), id.name, (d) => d.name);
+    // MOVZX EAX, byte [RDI+4] before the test of RAX.
+    expect(fn.code.take(4), [0x0f, 0xb6, 0x47, 4]);
+  });
+
   test('a double stored as a word can feed a square root', () {
     const fn = (library: 'test', name: 'root');
     final builder = WordBuilder(fn), block = builder.block(2);

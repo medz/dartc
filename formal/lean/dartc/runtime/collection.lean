@@ -4,13 +4,13 @@ namespace collection
 
 -- Every reference entering a trace names a new object or a survivor
 -- of the preceding full trace. A remembered owner keeps its color.
-def header (tag color age : Nat) := tag + (256 * color + age) * 2^32
+def header (tag color armed : Nat) := tag + (256 * color + armed) * 2^32
 
-theorem header_fields (tag color age : Nat)
-    (small : tag < 2^32) (live : color ≤ 2) (kind : age ≤ 2) :
-    header tag color age < 2^64 ∧ header tag color age % 2^32 = tag ∧
-    header tag color age / 2^32 % 256 = age ∧
-    header tag color age / 2^40 % 256 = color := by
+theorem header_fields (tag color armed : Nat)
+    (small : tag < 2^32) (live : color ≤ 2) (kind : armed ≤ 1) :
+    header tag color armed < 2^64 ∧ header tag color armed % 2^32 = tag ∧
+    header tag color armed / 2^32 % 256 = armed ∧
+    header tag color armed / 2^40 % 256 = color := by
   unfold header
   omega
 
@@ -21,15 +21,33 @@ theorem flip (prior incoming : Nat) (valid : prior = 1 ∨ prior = 2)
     (3 - prior = 1 ∨ 3 - prior = 2) ∧ incoming ≠ 3 - prior ∧
     (incoming = prior ↔ incoming ≠ 0) := by omega
 
--- Both mark writes and repeated barrier reads must name the age byte.
-def barrier (a b owner : Nat) (writes reads ages : List Nat) : Bool :=
-  decide (a + 8 ≤ b ∧ (owner = a ∨ owner = b) ∧ writes = [a+4,b+4] ∧
-    reads = [owner+4,owner+4] ∧ ages = [1,2,2])
+-- Reference writes between traces, starting with a fresh or marked
+-- header. Only the first store into a marked owner can publish work.
+def pushesFor (owner : Nat) : Nat → Nat → List Nat
+  | _, 0 => []
+  | flag, n+1 => (if flag = 0 then [] else [owner]) ++ pushesFor owner 0 n
 
-theorem barrier_sound (h : barrier a b owner writes reads ages = true) :
-    owner + 4 ∈ writes ∧ reads = [owner+4,owner+4] ∧ ages = [1,2,2] := by
-  obtain ⟨_, same, rfl, rfl, rfl⟩ := of_decide_eq_true h
-  rcases same with rfl|rfl <;> simp
+theorem once (owner flag n : Nat) :
+    pushesFor owner flag n = if flag = 0 ∨ n = 0 then [] else [owner] := by
+  induction n generalizing flag with
+  | zero => simp [pushesFor]
+  | succ n ih => simp [pushesFor, ih]
+
+-- A young object cannot enter the work stack until marking sets its
+-- flag. Only a queued old owner can have a clear flag on that stack.
+def barrier (a b owner color : Nat) (writes reads flags colors pushes : List Nat) : Bool :=
+  decide (a + 8 ≤ b ∧ (owner = a ∨ owner = b) ∧ writes = [a+4,b+4] ∧
+    reads = [owner+4,owner+4] ∧ flags = [0,1,0,0,1] ∧
+    (color = 1 ∨ color = 2) ∧ colors = [0,color,color,color,color] ∧
+    pushes = pushesFor owner 0 1 ++ pushesFor owner 1 2)
+
+theorem barrier_sound (h : barrier a b owner c writes reads flags colors pushes = true) :
+    owner + 4 ∈ writes ∧ reads = [owner+4,owner+4] ∧
+    flags = [0,1,0,0,1] ∧ pushes = [owner] ∧
+    colors.tail = List.replicate 4 c ∧ c ≠ 0 := by
+  obtain ⟨_, same, rfl, rfl, rfl, pos, rfl, rfl⟩ := of_decide_eq_true h
+  have nz : c ≠ 0 := by omega
+  rcases same with rfl|rfl <;> simp [nz, once, List.replicate]
 
 -- All n reference fields belong to the caller across this call. The first
 -- is required by its scope, the rest by their explicit post-call uses.

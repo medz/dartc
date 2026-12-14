@@ -84,7 +84,7 @@ final class _Collector(
     full.add(StoreWord(heap, bottom, .word, _workTop));
 
     color = walk.add(LoadWord(heap, .word, _epoch));
-    markedHeader = walk.offset(walk.scaled(color, 256), _survivor);
+    markedHeader = walk.offset(walk.scaled(color, 256), 1);
     if (features.weak) {
       walk.add(StoreWord(heap, walk.offset(start, _workEnd), .word, _waiting));
     }
@@ -267,19 +267,14 @@ final class _Collector(
         ? scan.details(layout, count)
         : null;
     final stride = features.inline ? scan.add(LoadWord(extra!, .word32)) : null;
+    // Marking has armed every new arrival. Only a remembered owner
+    // can already be on the stack when a young collection begins.
     scan.end = Branch(
-      scan.add(
-        EqualI64(
-          scan.add(LoadWord(object, .byte, _age)),
-          scan.number(_survivor),
-        ),
-      ),
+      scan.add(LoadWord(object, .byte, _armed)),
       plain.edge(),
       remembered.edge(),
     );
-    remembered.add(
-      StoreWord(object, remembered.number(_survivor), .byte, _age),
-    );
+    remembered.add(StoreWord(object, remembered.number(1), .byte, _armed));
 
     final weak = features.weak ? _observe(object, extra!, fields) : fields;
     final begin = stride == null ? weak : _elements(object, stride, weak);
@@ -417,7 +412,7 @@ final class _Collector(
     at.end = Branch(inside, check.edge(), next);
     final prior = check.add(LoadWord(reference, .byte, _color));
     check.end = Branch(check.add(EqualI64(prior, color)), next, push.edge());
-    push.add(StoreWord(reference, markedHeader, .word32, _age));
+    push.add(StoreWord(reference, markedHeader, .word32, _armed));
     // The last edge needs no pending work. Continue directly at the
     // child without pushing it and immediately popping it again.
     final enqueue = last == null ? push : f.block();

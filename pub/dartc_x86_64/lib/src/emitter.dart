@@ -116,6 +116,7 @@ final class _Emitter(
     for (final (i, block) in blocks.indexed) {
       a.bind(labels[block.id]!);
       final ops = block.definitions;
+      X64Condition? comparison;
       for (var j = 0; j < ops.length; j++) {
         var (id, op) = ops[j];
         final indexed = op is SubProductI64 && j + 1 < ops.length
@@ -129,6 +130,17 @@ final class _Emitter(
         if (alloc.uses(id) == 0) continue;
         final source =
             indexed ?? Memory(_read(op.address, _tmp), offset: op.offset);
+        // A barrier's last read only decides its outgoing edge. Compare
+        // the byte at the source without copying it into a register.
+        if (block.end case Branch(:final condition)
+            when op.width == .byte &&
+                j + 1 == ops.length &&
+                condition == id &&
+                alloc.uses(id) == 1) {
+          a._compareByteToZero(source);
+          comparison = .notEqual;
+          break;
+        }
         if (op.width == .word &&
             j + 1 < ops.length &&
             _multiplyAt(id, source, ops[j + 1])) {
@@ -143,7 +155,7 @@ final class _Emitter(
         );
         if (!at.isRegister) _store(_tmp, at.slot);
       }
-      _transfer(block.end, blocks.elementAtOrNull(i + 1)?.id);
+      _transfer(block.end, blocks.elementAtOrNull(i + 1)?.id, comparison);
     }
     final assembly = a.finish();
     return Fragment.assembled(symbol, assembly.text, [
@@ -548,7 +560,7 @@ final class _Emitter(
     return .notEqual;
   }
 
-  void _transfer(Transfer end, BlockId? next) {
+  void _transfer(Transfer end, BlockId? next, X64Condition? comparison) {
     switch (end) {
       case Return(:final value):
         if (alloc.tailCalls.contains(value)) return;
@@ -559,7 +571,7 @@ final class _Emitter(
         _moveAll(alloc.edgeMoves(edge));
         if (edge.block != next) a.jump(labels[edge.block]!);
       case Branch(:final condition, :final yes, :final no):
-        final holds = _condition(condition);
+        final holds = comparison ?? _condition(condition);
         final (taken, rest, test) = yes.block == next
             ? (no, yes, holds.inverse)
             : (yes, no, holds);

@@ -92,9 +92,9 @@ const _workEnd = _work + _vectorBytes;
 /// The heap's first size.
 const _chunk = 1 << 16;
 
-// A full tag store resets both bytes. The barrier changes the age
-// without losing the color that a young trace must still recognize.
-const _age = 4, _color = 5, _survivor = 1, _remembered = 2;
+// Marking arms the barrier. The first store clears it without changing
+// the color. A fresh allocation starts with both bytes clear.
+const _armed = 4, _color = 5;
 
 /// The system calls that map pages and that end the process.
 typedef PageServices = ({Declaration map, Declaration abort, int anonymous});
@@ -535,13 +535,10 @@ LirFunction _remember() {
   ValueId heap,
   ValueId object,
 ) {
-  final needed = add(
-    EqualI64(add(LoadWord(object, .byte, _age)), add(ConstI64(_survivor))),
-  );
   return (
-    needed: needed,
+    needed: add(LoadWord(object, .byte, _armed)),
     record: (emit) {
-      emit(StoreWord(object, emit(ConstI64(_remembered)), .byte, _age));
+      emit(StoreWord(object, emit(ConstI64(0)), .byte, _armed));
       _push(emit, heap, object);
     },
   );

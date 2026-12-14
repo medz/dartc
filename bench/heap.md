@@ -123,7 +123,7 @@ must report zero for all three.
 
 The C and assembly controls below and in [mixed calls](heap_calls.md)
 use a separate mark array. Keep their own allocation policy and barrier
-when comparing against an implementation with age and color in the header.
+when comparing against the barrier flag and color in the object header.
 Object counts, live roots, writes and the duty to remember each old owner
 are common to the programs. Record any resulting difference in collection
 frequency and resident bytes.

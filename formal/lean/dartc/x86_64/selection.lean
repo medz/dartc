@@ -69,4 +69,26 @@ theorem divides_sound (h : divides bytes divisor = true) (x : Word) :
     rw [h.2, BitVec.udiv_twoPow_eq_of_lt h.1]
     rfl
 
+-- CMP byte [RDI+disp],0 followed by JE over MOV EAX,1 and RET.
+-- Decode the displacement from the actual memory operand.
+def readFlag (bytes : List Nat) : Option Int := do
+  let 0x80 :: rm :: rest := bytes | none
+  guard (rm % 64 = 0x3f)
+  let n := rest.length - 15
+  guard (rest.drop n = [0,0x74,6,0xb8,1,0,0,0,0xc3,0xb8,0,0,0,0,0xc3])
+  encoding.displacement (rm / 64) (rest.take n)
+
+def flagResult (b : BitVec 8) : Word :=
+  if b - 0 = 0 then 0 else 1
+
+theorem readFlag_sound (h : readFlag bytes = some off)
+    (mem : Int → BitVec 8) (base : Int) :
+    (readFlag bytes).map (fun d => flagResult (mem (base + d))) =
+      some (if (mem (base + off)).zeroExtend 64 = 0 then 0 else 1) := by
+  rw [h, Option.map_some]
+  generalize mem (base + off) = b
+  unfold flagResult
+  congr 1
+  bv_decide
+
 end amd64
