@@ -583,6 +583,10 @@ SSA constructors fill each field before a read or a collecting call.
 They take aligned storage directly, including after a refill. Callers
 that can publish an unfinished object use `HeapEntry.reserve` or a fixed
 width entry. These clear the payload even when reusing a dirty run.
+The driver calls a declared heap entry with its fixed word signature.
+On [System V AMD64](https://gitlab.com/x86-psABIs/x86-64-ABI/-/blob/master/x86-64-ABI/low-level-sys-info.tex)
+only calls that may have variable arguments need a vector register count
+in AL. Other symbols keep their caller's ABI.
 At a repeatedly used allocation
 with up to two field words, the selector can put the bump and stores
 in the caller. A field assigned immediately from a preserved register

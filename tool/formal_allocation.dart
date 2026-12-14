@@ -78,7 +78,7 @@ void _allocationImage(List<String> lines, Target target, int base) {
       weight,
       name,
       1,
-      (s, _) => a.call(s),
+      (s, _) => throw StateError('Expected a fixed heap call to $s'),
     );
     frame.safepoint(pc, [.inSlot(sites.length)]);
     sites.add((from, a.offset, pc, name));

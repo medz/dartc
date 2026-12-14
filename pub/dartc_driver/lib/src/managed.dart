@@ -206,6 +206,10 @@ final class ProgramAssembly(final Target target) {
     S signature,
     void Function(String, S) invoke,
   ) {
+    if (!ManagedHeap._services.contains(symbol)) {
+      invoke(symbol, signature);
+      return code.offset;
+    }
     if (weight != null && weight >= 8) {
       final bytes = HeapEntry._sizes[symbol];
       final base = isolated[heapState];
@@ -222,7 +226,9 @@ final class ProgramAssembly(final Target target) {
         }
       }
     }
-    invoke(symbol, signature);
+    // Heap entries take only fixed word arguments. In particular, there
+    // is no vector argument count in AL as for a variadic AMD64 call.
+    code.call(symbol);
     return code.offset;
   }
 
