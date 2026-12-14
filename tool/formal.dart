@@ -14,7 +14,7 @@ import 'package:dartc_aarch64/assembler.dart';
 import 'package:dartc_aarch64/control.dart';
 import 'package:dartc_aarch64/dartc_aarch64.dart' as arm;
 import 'package:dartc_driver/dartc_driver.dart'
-    show HeapEntry, ManagedHeap, ProgramAssembly;
+    show HeapEntry, ManagedHeap, ProgramAssembly, linkExecutable;
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
@@ -66,7 +66,9 @@ Future<void> main() async {
     ..writeAsStringSync(_relocations());
   _rewrote(_relocated, 'TextSection.assemble');
   await _run(['$bin/lake', 'env', '$bin/lean', relocations.path], lean);
-  stdout.writeln('Lean accepts $_relocated ARM64 load and store relocations.');
+  stdout.writeln(
+    'Lean accepts $_relocated ARM64 relocations and $_images ELF dependency lists.',
+  );
   final io = File('$lean/.lake/IoQueue.lean')..writeAsStringSync(_ioQueues());
   await _run(['$bin/lake', 'env', '$bin/lean', io.path], lean);
   stdout.writeln('Lean accepts the four traces from the I/O queue.');

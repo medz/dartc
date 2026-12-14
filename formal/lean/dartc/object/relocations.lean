@@ -48,4 +48,27 @@ theorem accepted_address {symbol pageSite useSite source normalized address link
     simp only
     omega
 
+-- True denotes an import supplied by libc alone with no dynamic lookup.
+-- Every image also calls __libc_start_main.
+def dependencies (closedImports : List Bool) (needed : List String) : Bool :=
+  decide (needed = if closedImports.all id then ["libc.so.6"]
+                    else ["libc.so.6", "libm.so.6"])
+
+theorem dependencies_sound {closedImports needed}
+    (ok : dependencies closedImports needed = true) :
+    "libc.so.6" ∈ needed ∧ needed.Nodup ∧
+    ("libm.so.6" ∈ needed ↔ false ∈ closedImports) := by
+  unfold dependencies at ok
+  rw [of_decide_eq_true ok]
+  have h : closedImports.all id = true ↔ false ∉ closedImports := by
+    simp only [List.all_eq_true, id_eq]
+    constructor
+    · intro all bad
+      cases all false bad
+    · intro none b mem
+      cases b
+      · exact absurd mem none
+      · rfl
+  split <;> simp_all
+
 end relocations

@@ -30,6 +30,7 @@ proof does not cover fails.
 | [Inlined field readers](lean/dartc/optimize/leaf.lean) | Expanding a straight-line scalar leaf preserves the caller's result for every input and fixed heap | The MIR before and after `LeafInliner.inline` and mutations of the expanded body |
 | [x86-64 word selection](lean/dartc/x86_64/selection.lean) | A conditional move selects the requested word after a wrapping sum, and an immediate right shift implements unsigned division by a power of two | Complete leaves from `compileFunction` and mutations of their instruction bytes |
 | [ARM64 relocations](lean/dartc/object/relocations.lean) | Moving a scaled immediate into a relocation preserves the address and all other instruction bits | The text and relocations from `TextSection.assemble` and the words from `linkedText` |
+| [ELF imports](lean/dartc/object/relocations.lean) | The executable retains libc once and retains libm exactly when required | Dynamic entries read from linked Linux ARM64 and x64 images |
 | [`lean/dartc/aarch64/parallel_moves.lean`](lean/dartc/aarch64/parallel_moves.lean) | Sequencing a parallel assignment realizes it, for every finite plan | What `sequenceMoves` in `pub/dartc_isa` writes for 264 plans |
 | [`lean/dartc/aarch64/arithmetic.lean`](lean/dartc/aarch64/arithmetic.lean) | An accepted ADD, SUB or UBFM adds, multiplies or divides by its constant, for every input | What `addConstant`, `shiftLeft` and `shiftRight` in `pub/dartc_aarch64` write for 434 constants |
 | [`lean/dartc/aarch64/control.lean`](lean/dartc/aarch64/control.lean) | A block's code, run from where it starts, reaches the start of a successor its condition allows, in the state the checker describes there, or restores the frame and leaves, for every input, where calls keep the frame words they are not lent | What `FunctionEmitter` in `pub/dartc_aarch64` writes for 300 functions, and the same code with each control-flow rule broken |
@@ -223,6 +224,16 @@ The Lean model discards self-copies, places a move once its destination is no lo
 An addition of a constant becomes one ADD or SUB when 12 bits of its magnitude, shifted by 12 or not, encode it; a subtraction adds the negation. A multiplication by two to the `k` becomes LSL by `k`, and an unsigned division by it LSR by `k`, both aliases of UBFM. The model decodes the 64-bit forms of ADD and SUB (immediate) and UBFM as the Arm architecture defines them, so LSL and LSR follow from UBFM's fields rather than being assumed. [Encoding](../pub/dartc_aarch64/lib/src/encoding.dart)
 
 `adds_sound`, `multiplies_sound` and `divides_sound` prove that a word their checker accepts for registers and a constant computes the operation for every 64-bit input, with wrapping and unsigned division as in `AddI64`, `MulI64` and `UnsignedDivideI64`. `tool/formal.dart` encodes the edges of each form, every power of two and its negation, and 300 constants from a fixed seed, and has Lean decide each checker in its kernel. [Proof](lean/dartc/aarch64/arithmetic.lean)
+
+## ELF dependencies
+
+The caller supplies the ABI requirement of each import. A closed libc
+service needs only libc. A math call or a dynamic lookup needs the full
+search list. [The binding](../tool/formal_relocations.dart) links calls
+to both kinds of symbols, reads PT_DYNAMIC and maps DT_STRTAB through
+the load segments to find the actual DT_NEEDED names. The proof assumes
+the ELF64 reader and the target's [glibc ABI](https://sourceware.org/pipermail/libc-announce/2021/000032.html).
+It checks the dependencies of executables. Shared libraries keep both.
 
 ## AArch64 load and store relocations
 

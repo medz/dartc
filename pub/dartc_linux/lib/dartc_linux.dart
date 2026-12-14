@@ -69,7 +69,38 @@ final class _ElfImage(
     return bytes - extent >= overhead ? extent : bytes;
   }();
 
-  static const _libraries = ['libc.so.6', 'libm.so.6'];
+  // The executable can omit libm when libc supplies every service.
+  // Keep both for dynamic lookup, foreign imports and shared libraries.
+  static const _libc = {
+    _libcStart,
+    '__errno_location',
+    '__sched_cpucount',
+    'abort',
+    'calloc',
+    'clock_gettime',
+    'exit',
+    'free',
+    'malloc',
+    'memcpy',
+    'memmove',
+    'mmap',
+    'munmap',
+    'perror',
+    'poll',
+    'sched_getaffinity',
+    'signal',
+    'sysconf',
+    'sysinfo',
+    'write',
+    'writev',
+  };
+  static bool _fromLibc(String symbol) =>
+      _libc.contains(symbol) || symbol.startsWith('pthread_');
+
+  late final _libraries = [
+    'libc.so.6',
+    if (entry == null || !_imported.every(_fromLibc)) 'libm.so.6',
+  ];
   late final _imported = code.externals;
   late final _exported = code.exports.keys.toList();
   late final _fixups = [

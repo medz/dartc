@@ -1,6 +1,7 @@
 part of 'formal.dart';
 
 var _relocated = 0;
+var _images = 0;
 
 /// Two uses share one ADRP. Check the actual sites after a prefix, the
 /// normalized instruction and addend, and the displacement after linking.
@@ -54,5 +55,79 @@ String _relocations() {
       }
     }
   }
+  _dependencies(out);
   return out.toString();
+}
+
+void _dependencies(StringBuffer out) {
+  for (final target in [Target.linuxArm64, Target.linuxX64]) {
+    for (final imports in [
+      {
+        'mmap': true,
+        'memmove': true,
+        'pthread_getattr_np': true,
+        'write': true,
+      },
+      {'write': true, 'cos': false},
+      {'dlsym': false},
+    ]) {
+      final Assembler a = target == Target.linuxArm64
+          ? Arm64Assembler()
+          : X64Assembler();
+      for (final symbol in imports.keys) {
+        a.call(symbol);
+      }
+      a.ret();
+      final code = NativeObject(
+        a.finish({'entry': 0}).text,
+        externals: imports.keys,
+      );
+      final image = linkExecutable(
+        code,
+        target,
+        entry: 'entry',
+        identifier: 'imports',
+        namesFunctions: false,
+      );
+      final names = _needed(image).map((n) => '"$n"').toList();
+      out.writeln(
+        'example : dependencies ${imports.values.toList()} $names = true := by decide +kernel',
+      );
+      _images++;
+    }
+  }
+  _rewrote(_images, 'ELF dependencies');
+}
+
+/// Read the program headers as the loader does. Section names and linker
+/// internals play no role in locating the dynamic strings.
+List<String> _needed(Uint8List image) {
+  final elf = ByteData.sublistView(image);
+  int word(int at) => elf.getUint64(at, .little);
+  final headers = [
+    for (var i = 0; i < elf.getUint16(56, .little); i++)
+      word(32) + i * elf.getUint16(54, .little),
+  ];
+  final dynamic = headers.singleWhere((p) => elf.getUint32(p, .little) == 2);
+  final tags = [
+    for (var at = word(dynamic + 8); word(at) != 0; at += 16)
+      (word(at), word(at + 8)),
+  ];
+  final strings = tags.singleWhere((t) => t.$1 == 5).$2;
+  final segment = headers.singleWhere(
+    (p) =>
+        elf.getUint32(p, .little) == 1 &&
+        strings >= word(p + 16) &&
+        strings < word(p + 16) + word(p + 32),
+  );
+  final base = strings - word(segment + 16) + word(segment + 8);
+  return [
+    for (final (kind, offset) in tags)
+      if (kind == 1)
+        String.fromCharCodes(
+          image,
+          base + offset,
+          image.indexOf(0, base + offset),
+        ),
+  ];
 }
