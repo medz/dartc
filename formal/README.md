@@ -405,6 +405,8 @@ from the live intervals, including the compact encoding. It checks the
 prefix before a marked granule, the order of grants, the transfer of a
 remaining group and the growth of the allocation allowance. It compares
 successive traces below, within and above the two-interval ceiling.
+The proof shows that two equal observations reach that ceiling whenever
+at least 32 KiB survives. The binding includes both bends of the curve.
 Before exhaustion both ends must keep their colors on a young pass and
 switch with the heap on the next full pass. Leaving one header or the
 whole heap unchanged fails. The bounds on the prior allowance and the reservation keep

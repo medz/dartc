@@ -573,8 +573,12 @@ At each collection the variable-size heap adds eight times the marked bytes
 to the previous allocation allowance. This is the volume that would bring
 an unchanged live set from a fresh full trace to the next one. Small live
 sets therefore earn space gradually. The ceiling allows two such intervals
-clamped to 512 KiB through 8 MiB, plus one byte per 16 live bytes. It can
-fall after a full trace. The allowance only
+clamped to 512 KiB through 8 MiB, plus one byte per live word. At the
+upper bend (512 KiB live), two equal observations earn exactly 8 MiB.
+The initial 64 KiB pays for the extra eighth. This is the largest
+proportional margin that still reaches the ceiling in two observations
+for every stable live set of at least 32 KiB. The ceiling can fall after
+a full trace. The allowance only
 governs growth after reusable space runs out.
 
 A skipped run or grant tail of at least 16 bytes joins a size index. The

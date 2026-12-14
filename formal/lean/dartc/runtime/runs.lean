@@ -41,19 +41,20 @@ theorem beforeHeader_sound {header start limit : Nat} (h : beforeHeader header s
   intro n aligned fits
   omega
 
--- With a group per possible survivor the demand still fits a word.
--- The ceiling limits headroom independently of the preceding cycle.
-def headroom (live : Nat) := min 8388608 (max 524288 (16 * live)) + live / 16
+-- With at least 32 KiB live, two equal observations always reach the
+-- ceiling, even starting from the first 64 KiB grant.
+def headroom (live : Nat) := min 8388608 (max 524288 (16 * live)) + live / 8
 
 def allowance (prior live budget : Nat) : Bool :=
-  decide (65536 ≤ prior ∧ prior ≤ 8388608 + 2^33 / 16 ∧ live ≤ 2^33 ∧
+  decide (65536 ≤ prior ∧ prior ≤ 8388608 + 2^33 / 8 ∧ live ≤ 2^33 ∧
     budget = min (headroom live) (prior + 8 * live))
 
 theorem allowance_sound (h : allowance prior live budget = true) :
-    65536 ≤ budget ∧ budget ≤ 8388608 + live/16 ∧
-    min prior (524288 + live/16) ≤ budget ∧ 16 * live < 2^63 ∧
+    65536 ≤ budget ∧ budget ≤ 8388608 + live / 8 ∧
+    min prior (524288 + live / 8) ≤ budget ∧ 16 * live < 2^63 ∧
     budget ≤ prior + 8 * live ∧ prior + 8 * live < 2^63 ∧
-    live + budget < 2^63 := by
+    live + budget < 2^63 ∧
+    (32768 ≤ live → min (headroom live) (budget + 8 * live) = headroom live) := by
   obtain ⟨_, _, _, rfl⟩ := of_decide_eq_true h
   unfold headroom
   omega

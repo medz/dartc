@@ -143,14 +143,15 @@ final class _Collector(
 
   /// An unchanged live set earns one full trace interval at a time.
   /// Bound the variable-size reserve to two such intervals, between
-  /// eight chunks and 1/1024 of the arena, plus a byte per live granule.
+  /// eight chunks and 1/1024 of the arena. At the upper bend the initial
+  /// chunk funds one extra byte per live word after two intervals.
   ValueId _allowance(WordBlock b, ValueId marked, ValueId before) {
     final old = b.add(LoadWord(heap, .word, _budget));
     if (!reuse) {
       return b.larger(old, b.scaled(b.add(SubI64(marked, before)), 8));
     }
     final growth = b.add(AddI64(old, b.scaled(marked, 8)));
-    final margin = b.add(UnsignedDivideI64(marked, b.number(_granule)));
+    final margin = b.add(UnsignedDivideI64(marked, b.number(8)));
     final room = b.larger(
       b.number(8 * _chunk),
       b.smaller(b.scaled(marked, 16), b.number(_reserve ~/ 1024)),

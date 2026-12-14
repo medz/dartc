@@ -69,7 +69,7 @@ int _checkRuns(List<String> lines) {
       _firstRun(lines, _HeapTrace(unit, linux), prefix, stop);
     }
     _pressure(lines, _HeapTrace(unit, linux));
-    for (final live in [65536, 524288, 524296]) {
+    for (final live in [32768, 65536, 524288, 524296]) {
       final m = _HeapTrace(unit, linux);
       final root = m.call(allocateObject, [7, live]);
       m.store(root + heapFormat.count, live - heapFormat.payload);
