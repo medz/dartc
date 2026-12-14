@@ -255,14 +255,23 @@ private abbrev narrow (w : BitVec 64) := (w &&& 0xffffffffc0000000#64) = 0
 def selected (d : Nat) (w : BitVec 64) : Int :=
   if narrow w then ↑(w.toNat * multiplier d / scale d) else w.toInt.tdiv d
 
-def guarded (d : Nat) (code : List Nat) : Bool :=
+-- Both paths exit at the same address, even when the jump over the
+-- unused overflow arm has to grow. Measure each displacement from
+-- the end of its own instruction.
+private def skip (n : Nat) : List Nat :=
+  if n < 128 then [0xeb,n] else [0xe9] ++ bytes 4 n
+
+def guarded (d gap : Nat) (code : List Nat) : Bool :=
   let low := [0x49, 0x69, 0xc4] ++ bytes 4 (multiplier d) ++
     [0x48, 0xc1, 0xe8, 31 + d.log2] ++ residual d
-  decide (2^d.log2 < d ∧ d < 2^31 ∧ 31 + d.log2 < 64) &&
-    code == setup d ++ [0x48, 0xa9, 0, 0, 0, 0xc0, 0x74, 7,
-      0x48, 0x99, 0x49, 0xf7, 0xfb, 0xeb, low.length] ++ low
+  let exit := if gap = 0 then [] else skip gap ++ List.replicate gap 0xcc
+  let wide := [0x48, 0x99, 0x49, 0xf7, 0xfb] ++ exit
+  let fast := low ++ skip wide.length
+  decide (2^d.log2 < d ∧ d < 2^31 ∧ 31 + d.log2 < 64 ∧
+    fast.length < 128 ∧ wide.length < 2^31) &&
+    code == setup d ++ [0x48, 0xa9, 0, 0, 0, 0xc0, 0x75, fast.length] ++ fast ++ wide
 
-theorem guarded_sound (h : guarded d code = true) (w : BitVec 64) :
+theorem guarded_sound (h : guarded d gap code = true) (w : BitVec 64) :
     0 < d ∧ multiplier d < 2^31 ∧
     (narrow w → w.toNat * multiplier d < 2^63) ∧
     selected d w = w.toInt.tdiv d ∧

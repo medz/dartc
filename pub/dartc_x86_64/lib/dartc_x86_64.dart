@@ -298,26 +298,29 @@ final class X64Assembler() extends Assembler {
     }
   }
 
-  // TEST RAX,-2^30 and JZ occupy exactly the positive divisor's dead
-  // overflow check and CQO. For 30-bit inputs one low product suffices.
+  int _divisionEnd = -1;
+
+  // TEST RAX,-2^30 and JNZ occupy exactly the positive divisor's dead
+  // overflow check and CQO. Let the low product fall through on a hit.
   void _boundedDivision(int m, int n, int divisor) {
-    final small = CodeLabel(), done = CodeLabel();
-    const test = [0x48, 0xa9, 0, 0, 0, 0xc0, 0x74];
+    final wide = CodeLabel(), done = CodeLabel();
+    const test = [0x48, 0xa9, 0, 0, 0, 0xc0, 0x75];
     for (var i = 0; i < test.length; i++) {
       _bytes.setByte(offset - 8 + i, test[i]);
     }
-    _branches.add(_Branch(offset - 2, 0x74, small));
-    _opcode(0x99, 0, 0);
-    _reg(0xf7, 7, m);
-    _branch(0xeb, done);
-    bind(small);
+    _branches.add(_Branch(offset - 2, 0x75, wide));
     final shift = 30 + divisor.bitLength;
     final factor = (1 << shift) ~/ divisor + 1;
     imulImmediate(rax, n, factor);
     shiftImmediate(.shr, rax, shift);
     imulImmediate(rdx, rax, -divisor);
     binary(.add, rdx, n);
+    _branch(0xeb, done);
+    bind(wide);
+    _opcode(0x99, 0, 0);
+    _reg(0xf7, 7, m);
     bind(done);
+    _divisionEnd = offset;
   }
 
   void idiv(int m) {
@@ -329,12 +332,11 @@ final class X64Assembler() extends Assembler {
         n > 0 &&
         n != rdx) {
       if (reciprocal(divisor) case (final factor, final bits)) {
-        var at = offset - 2;
+        final at = offset - 2;
         if (_branches.lastOrNull case _Branch(:final start, opcode: 0x74)
             when start == _overflowTest && start + 2 == at) {
           _branches.removeLast();
-          if (bits > 0) return _boundedDivision(m, n, divisor);
-          at = start - 4;
+          return _boundedDivision(m, n, divisor);
         }
         _multiplier(at, factor);
         _reg(0xf7, 5, rdx);
@@ -525,6 +527,11 @@ final class X64Assembler() extends Assembler {
   void callLabel(CodeLabel label) => _branch(0xe8, label);
   @override
   void jump(CodeLabel label) {
+    // The narrow path can jump straight to the shared continuation.
+    // Keep the jump here for IDIV and any incoming edge at this PC.
+    if (offset == _divisionEnd) {
+      _branches.last = _Branch(_branches.last.start, 0xeb, label);
+    }
     _branch(0xeb, label);
     emitMisses();
   }

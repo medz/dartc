@@ -70,22 +70,38 @@ int _quotients(StringBuffer out) {
     final x = prepare()
       ..cqo()
       ..idiv(11);
-    final overflow = CodeLabel();
-    final checked = prepare()
-      ..binaryImmediate(.cmp, 11, -1)
-      ..jumpIf(.equal, overflow)
-      ..cqo()
-      ..idiv(11)
-      ..bind(overflow);
     final factor = BigInt.from(m).toUnsigned(64);
-    final code = checked.finish().text.bytes;
-    final test = k == 0 ? 'amd $d $factor $k' : 'guarded $d';
-    out
-      ..writeln(
-        'example : quotient.accepts $d $factor $k '
-        '$arm ${x.finish().text.bytes} = true := by decide +kernel',
-      )
-      ..writeln('example : quotient.$test $code = true := by decide +kernel');
+    out.writeln(
+      'example : quotient.accepts $d $factor $k '
+      '$arm ${x.finish().text.bytes} = true := by decide +kernel',
+    );
+    for (final gap in [
+      0,
+      8,
+      if (d == 3) ...[121, 128],
+    ]) {
+      final overflow = CodeLabel(), done = CodeLabel();
+      final checked = prepare()
+        ..binaryImmediate(.cmp, 11, -1)
+        ..jumpIf(.equal, overflow)
+        ..cqo()
+        ..idiv(11);
+      if (gap > 0) checked.jump(done);
+      checked.bind(overflow);
+      for (var i = 0; i < gap; i++) {
+        checked.breakpoint();
+      }
+      checked.bind(done);
+      final code = checked.finish().text.bytes;
+      final test = 'example : quotient.guarded $d $gap';
+      out.writeln('$test $code = true := by decide +kernel');
+      if (gap == 8 && d == 3) {
+        for (final i in [18, 19, code.length - gap - 8]) {
+          final changed = [...code]..[i] ^= 1;
+          out.writeln('$test $changed = false := by decide +kernel');
+        }
+      }
+    }
     count++;
   }
   return count;
