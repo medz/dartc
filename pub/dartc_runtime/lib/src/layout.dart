@@ -20,26 +20,6 @@ final class const HeapFormat() {
 
 const heapFormat = HeapFormat();
 
-/// The key and value of a property are both omitted from strong tracing.
-/// Only the key can make the value reachable. A finalization token in Dart
-/// remains an ordinary strong field of its registration.
-final class WeakFields {
-  new reference(int target) : slots = [target], native = null;
-  new property(int key, int value) : slots = [key, value], native = null;
-  new attachment({
-    required int target,
-    required int detach,
-    required int owner,
-    required int callback,
-    required int token,
-    required int charge,
-  }) : slots = [target, detach, owner],
-       native = (callback: callback, token: token, charge: charge);
-
-  final List<int> slots;
-  final ({int callback, int token, int charge})? native;
-}
-
 /// The low half of the header holds the tag. Each field takes a word.
 /// Inline storage follows a type parameter and a count. [stride] is the
 /// width of an element, or zero for fixed size.

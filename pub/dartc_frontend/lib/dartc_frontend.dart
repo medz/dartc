@@ -14,6 +14,7 @@ part 'src/entries.dart';
 part 'src/builder.dart';
 part 'src/bindings.dart';
 part 'src/objects.dart';
+part 'src/weak.dart';
 part 'src/invocations.dart';
 part 'src/closures.dart';
 part 'src/function_calls.dart';
@@ -31,7 +32,7 @@ typedef LibraryMir = ({
   Set<Declaration> bridgeAbi,
   Map<Declaration, Set<int>> listParameters,
   Map<Declaration, ExecutableElement> declarations,
-  Map<int, List<int>> layouts,
+  Map<int, InstanceEdges> layouts,
   Map<InterfaceElement, int> classTags,
   Map<ExecutableElement, Set<FieldElement>> stores,
   Map<Declaration, TopLevelFunctionElement> managedCalls,
@@ -166,6 +167,7 @@ void _representations(
 bool _specialized(_Value? type) => switch (type) {
   _Value.object ||
   _Value.instance ||
+  _Value.weakHandle ||
   _Value.invocation ||
   _Value.function ||
   _Value.dynamicValue => true,
@@ -204,7 +206,37 @@ final class _FunctionSources(
   final typeTags = <(DartType, bool), int>{};
 
   /// The reference fields of each constructed class, by class tag.
-  final layouts = <int, List<int>>{};
+  final layouts = <int, InstanceEdges>{};
+
+  // Heap tags follow the classes. Frame closures count from zero and
+  // never share a tag with a closure carrying a heap receiver.
+  final _tags = <int>{};
+  late final _next = [0, objects.classes.length];
+
+  int tag({required bool heap}) {
+    final i = heap ? 1 : 0;
+    while (!_tags.add(_next[i])) {
+      _next[i]++;
+    }
+    return _next[i]++;
+  }
+
+  int _traced(InstanceEdges edges) {
+    final id = tag(heap: true);
+    layouts[id] = edges;
+    return id;
+  }
+
+  late final weakReference = _traced((
+    strong: const [],
+    weak: WeakFields.reference(0),
+  ));
+  late final expando = _traced(const (strong: [0], weak: null));
+  late final property = _traced((
+    strong: [propertyEntry.next],
+    weak: WeakFields.property(propertyEntry.key, propertyEntry.value),
+  ));
+
   final stores = <ExecutableElement, Set<FieldElement>>{};
   final managedCalls = <Declaration, TopLevelFunctionElement>{};
   late final objects = _Objects(units);
@@ -377,6 +409,7 @@ enum _Value() implements _Kind {
   record,
   recordCallback,
   instance,
+  weakHandle,
   managed,
   invocation,
   dynamicValue,
@@ -427,6 +460,12 @@ _Value? _valueType(DartType? type) {
     return .instance;
   }
   if (type.nullabilitySuffix != .none) return null;
+  if (type is InterfaceType &&
+      type.element.library.isDartCore &&
+      (type.element.name == 'WeakReference' ||
+          type.element.name == 'Expando')) {
+    return .weakHandle;
+  }
   if (type.isDartCoreFunction ||
       type is FunctionType &&
           type.typeParameters.isEmpty &&
@@ -490,11 +529,14 @@ CallSignature _callSignature(
   final recordResult = _recordWidth(element.returnType);
   final references = {
     for (final (i, kind) in parameters.indexed)
-      if (kind is _Instances || kind is _Functions) i,
+      if (kind is _Instances || kind is _Functions || kind is _WeakHandle) i,
   };
   final returnsReference =
       element is! ConstructorElement &&
-      _valueType(element.returnType) == _Value.instance;
+      const {
+        _Value.instance,
+        _Value.weakHandle,
+      }.contains(_valueType(element.returnType));
   if (!returnsDouble &&
       recordResult == 0 &&
       references.isEmpty &&
@@ -549,6 +591,7 @@ bool _signature(
           _Value.floating,
           _Value.boolean,
           _Value.instance,
+          _Value.weakHandle,
         }.contains(_resultKind(element)) ||
         _recordWidth(element.returnType) > 0 ||
         _valueType(element.returnType) == _Value.function ||

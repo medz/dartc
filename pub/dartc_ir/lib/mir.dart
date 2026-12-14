@@ -4,6 +4,33 @@ import 'ssa.dart';
 /// as on every native target.
 typedef MirFunction = FunctionBody<MirOp>;
 
+/// An instance's trace uses field indices. Lowering assigns byte offsets.
+typedef InstanceEdges = ({List<int> strong, WeakFields? weak});
+
+/// The key and value of a property are both omitted from strong tracing.
+/// Only the key can make the value reachable. A finalization token in Dart
+/// remains an ordinary strong field of its registration.
+final class WeakFields {
+  new reference(int target) : slots = [target], native = null;
+  new property(int key, int value) : slots = [key, value], native = null;
+  new attachment({
+    required int target,
+    required int detach,
+    required int owner,
+    required int callback,
+    required int token,
+    required int charge,
+  }) : slots = [target, detach, owner],
+       native = (callback: callback, token: token, charge: charge);
+
+  final List<int> slots;
+  final ({int callback, int token, int charge})? native;
+}
+
+/// A chain link is internal to a single Expando. Its successor is strong.
+const propertyEntry = (key: 0, value: 1, next: 2);
+const findProperty = (library: 'dartc:runtime', name: 'findProperty');
+
 sealed class MirOp();
 
 final class IntLiteral(final int value) extends MirOp;

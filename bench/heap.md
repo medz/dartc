@@ -201,8 +201,13 @@ directions. It runs each under
 overlap between scalar calls while the caller keeps references. It
 requires the allocation, store and weak processing controls to finish
 with no joins. A separate ordinary and strict executable calls the same
-weak key constructor and callback body. The surrounding weak and native
-library calls stay in the mixed callers. Timings use no probe.
+weak key constructor and callback body. A second [strict caller](../test/collection/properties.dart)
+passes two Expandos through a call and returns a weak reference. A
+write through the conditional value must be visible through the weak
+handle (41). Replacing the first property yields 23 and removing it
+leaves the other key's 41, giving `41 * 10000 + 23 * 100 + 41`.
+The event-loop and native-library calls stay in the mixed callers.
+Timings use no probe.
 
 In a second run the tool multiplies the outer count by sixteen in the
 temporary Dart source and in the common C caller. Neither kernel changes.

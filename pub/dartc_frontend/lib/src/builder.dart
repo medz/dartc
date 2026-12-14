@@ -123,7 +123,10 @@ final class _Builder(
           kind.targets.singleOrNull != closures.factory(element)) {
         throw const _OutsideSlice();
       }
-    } else if (_resultKind(element) == _Value.instance) {
+    } else if (const {
+      _Value.instance,
+      _Value.weakHandle,
+    }.contains(_resultKind(element))) {
       if (kind == null || !_assignable(element.returnType, kind)) {
         throw const _OutsideSlice();
       }
@@ -334,6 +337,7 @@ final class _Builder(
       _Value.dynamicValue => _dynamicKind(node),
       _Value.function => _functionKind(node),
       _Value.instance => objects.declared(node.staticType!),
+      _Value.weakHandle => _weakKind(node.staticType),
       final value => value,
     },
   };

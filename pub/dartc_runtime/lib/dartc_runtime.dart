@@ -6,6 +6,8 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/word_builder.dart';
 
+export 'package:dartc_ir/mir.dart' show WeakFields;
+
 part 'src/access.dart';
 part 'src/capacity.dart';
 part 'src/collector.dart';
@@ -25,7 +27,12 @@ const bindingData = 'dartc.bindings';
 const consoleLine = (library: 'dart:_internal', name: 'printToConsole');
 const getConsoleHook = (library: 'dart:_internal', name: 'get:printToZone');
 const setConsoleHook = (library: 'dart:_internal', name: 'set:printToZone');
-const libraryServices = {consoleLine, getConsoleHook, setConsoleHook};
+const libraryServices = {
+  consoleLine,
+  getConsoleHook,
+  setConsoleHook,
+  findProperty,
+};
 const decimalText = (library: 'dartc:runtime', name: 'decimalText');
 const consoleHookSlot = 'dartc.consoleHook';
 

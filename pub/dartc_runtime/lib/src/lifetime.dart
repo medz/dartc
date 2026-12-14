@@ -13,6 +13,31 @@ const _releaseDue = (library: 'dartc:runtime', name: 'release');
 const _waiting = 96, _deliveries = 104, _registered = 112;
 const _external = 120, _releasing = 128;
 
+/// Find the matching property or a cleared link to reuse. A cleared
+/// link has a null value as well, so the same search serves reads.
+LirFunction propertySearch() {
+  final f = WordBuilder(findProperty);
+  final entry = f.block(2), loop = f.block(2);
+  final read = f.block(), more = f.block(), hit = f.block(), end = f.block();
+  final [head, key] = entry.parameters;
+  entry.end = Jump(loop.edge([head, entry.number(0)]));
+  final [p, empty] = loop.parameters;
+  loop.end = Branch(p, read.edge(), end.edge());
+  final seen = read.add(
+    LoadReference(p, heapFormat.offsetOf(propertyEntry.key)),
+  );
+  read.end = Branch(read.add(EqualI64(seen, key)), hit.edge(), more.edge());
+  final next = more.add(
+    LoadReference(p, heapFormat.offsetOf(propertyEntry.next)),
+  );
+  more.end = Jump(loop.edge([next, more.add(SelectI64(seen, empty, p))]));
+  hit.end = Return(p);
+  end.end = Return(empty);
+  return f.finish(
+    signature: const CallSignature(references: {0, 1}, returnsReference: true),
+  );
+}
+
 extension on _Features {
   /// Each entry represents a distinct object with at least two words.
   /// The vectors need no growth or allocation during a collection.

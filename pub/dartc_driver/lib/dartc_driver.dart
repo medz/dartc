@@ -117,7 +117,7 @@ final class ObjectPlan(
   late final Set<Declaration> _guards;
   late final Set<Declaration> _typedGuards;
   late final Map<Declaration, ExecutableElement> _declarations;
-  late final Map<int, List<int>> _layouts;
+  late final Map<int, InstanceEdges> _layouts;
   late final Map<Declaration, AstNode> _refusals;
 
   final _abis = <Declaration, NativeSignature>{};

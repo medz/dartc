@@ -196,14 +196,15 @@ final class _Objects(final Iterable<CompilationUnit> units) {
 }
 
 extension on _Builder {
-  _Instances _instanceKind(InstanceCreationExpression node) {
+  _Kind _instanceKind(InstanceCreationExpression node) {
     final c = node.constructorName.element;
     if (c == null ||
-        !c.isGenerative ||
         node.isConst ||
         !_directConstructor(node.constructorName)) {
       throw const _OutsideSlice();
     }
+    if (c.library.isDartCore && executable) return _weakKind(node.staticType);
+    if (!c.isGenerative) throw const _OutsideSlice();
     return objects.of(c.enclosingElement).type;
   }
 
@@ -215,7 +216,9 @@ extension on _Builder {
 
   ValueId _construct(InstanceCreationExpression node) {
     final c = node.constructorName.element!.baseElement;
-    final kind = _instanceKind(node), cls = kind.classes.single;
+    final kind = _instanceKind(node);
+    if (kind is _WeakHandle) return _createHandle(kind, node.argumentList);
+    final cls = (kind as _Instances).classes.single;
     final args = _arguments(node.argumentList);
     final receiver = _newObject(cls);
     _callMember(c, kind, receiver, args);
@@ -224,7 +227,7 @@ extension on _Builder {
 
   /// An object that holds references is traced, so it lives on the heap.
   ValueId _newObject(_Class cls) {
-    sources.layouts[cls.tag] = cls.references;
+    sources.layouts[cls.tag] = (strong: cls.references, weak: null);
     return _define(
       NewInstance(
         cls.tag,
@@ -561,6 +564,9 @@ extension on _Builder {
         );
       case MethodInvocation():
         return _method(node);
+      case AssignmentExpression(leftHandSide: final IndexExpression lhs)
+          when node.operator.lexeme == '=':
+        return _propertyAt(lhs, node.rightHandSide);
       case AssignmentExpression(:final leftHandSide, :final rightHandSide)
           when node.writeElement is SetterElement &&
               _hasReceiver(node.writeElement as SetterElement):
@@ -575,6 +581,9 @@ extension on _Builder {
           when node is CompoundAssignmentExpression:
         return _fieldUpdate(node, operand, operator.lexeme);
       case IndexExpression():
+        if (node.target case final target? when _kind(target) is _WeakHandle) {
+          return _propertyAt(node);
+        }
         return _invocationIndex(node);
       case BinaryExpression(:final leftOperand, :final rightOperand)
           when node.operator.lexeme == '==' &&
@@ -586,6 +595,10 @@ extension on _Builder {
       case SimpleIdentifier() || PrefixedIdentifier() || PropertyAccess():
         final (source, member) = _property(node);
         if (source != null) {
+          if (_kind(source) case _WeakHandle(expando: false)
+              when member.name == 'target') {
+            return _define(ReadField(_expression(source), 0, reference: true));
+          }
           final observation = _invocationProperty(source, member.name);
           if (observation != null) return observation;
         }

@@ -1,6 +1,7 @@
 part of '../dartc_driver.dart';
 
 final _commandServiceFrames = {
+  findProperty: wordServiceFrameBound(propertySearch()),
   consoleLine: consoleFrameBound(),
   getConsoleHook: integerFrameBound(
     consoleHook(getConsoleHook, writable: true),

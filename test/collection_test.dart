@@ -12,6 +12,7 @@ void main() {
   for (final (program, objects, output) in [
     ('links', 'links across multiple refills', '0\n0\n2114568\n'),
     ('objects', 'objects', '55692097\n'),
+    ('properties', 'conditional values and weak handles', '412341\n'),
     ('wide', 'objects wider than a heap line', '4614300\n'),
   ]) {
     for (final collectsAlways in [false, true]) {

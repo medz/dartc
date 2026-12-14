@@ -157,13 +157,19 @@ final class _Comparison(
   String path(String file) => '${scratch.path}/$file';
 
   Future<void> boundary() async {
-    final control = File('test/crossing/callback.dart').absolute.path;
-    for (final strict in [false, true]) {
-      final program = path('callback-$strict');
-      final report = _build(compiler, control, program, strict: strict);
-      if (report != 'backend=ssa target=$_host' ||
-          _run(program, []) != '22\n') {
-        throw StateError('Callback control failed.');
+    for (final (name, answer) in [
+      ('crossing/callback', '22\n'),
+      ('collection/properties', '412341\n'),
+    ]) {
+      final control = File('test/$name.dart').absolute.path;
+      for (final strict in [false, true]) {
+        final program = path('control-$strict');
+        final report = _build(compiler, control, program, strict: strict);
+        if (report != 'backend=ssa target=$_host' ||
+            _run(program, []) != answer) {
+          throw StateError('$name failed.');
+        }
+        print('$name strict=$strict $report');
       }
     }
     final probe = buildProbe(scratch);

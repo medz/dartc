@@ -2,6 +2,68 @@ import Std
 
 namespace lifetime
 
+-- Each link stores an identity key, a conditional value and its
+-- successor. The chain grows only by prepending a fresh allocation.
+-- Lookup consumes one link per step, including cleared properties.
+abbrev Chain := List (Nat × Nat)
+
+def probe (key empty : Nat) : Chain → Nat × List Nat
+  | [] => (empty, [])
+  | (p,k) :: xs =>
+    if k = key then (p, [p+8])
+    else
+      let rest := probe key (if k = 0 then p else empty) xs
+      (rest.1, (p+8) :: (p+24) :: rest.2)
+
+theorem match_found (present : ∃ p, (p,key) ∈ xs) :
+    ((probe key empty xs).1,key) ∈ xs := by
+  induction xs generalizing empty with
+  | nil => simp at present
+  | cons cell xs ih =>
+    rcases cell with ⟨p,k⟩
+    by_cases same : k = key
+    · simp [probe, same]
+    have tail : ∃ q, (q,key) ∈ xs := by
+      simpa [Ne.symm same] using present
+    simp only [probe, same, ↓reduceIte]
+    exact List.mem_cons_of_mem _ (ih tail)
+
+theorem vacancy (absent : ¬ ∃ p, (p,key) ∈ xs) :
+    ((probe key empty xs).1,0) ∈ xs ∨
+    ((probe key empty xs).1 = empty ∧ ¬ ∃ p, (p,0) ∈ xs) := by
+  induction xs generalizing empty with
+  | nil => simp [probe]
+  | cons cell xs ih =>
+    rcases cell with ⟨p,k⟩
+    have tail : ¬ ∃ q, (q,key) ∈ xs := by
+      rintro ⟨q,h⟩
+      exact absent ⟨q,.tail _ h⟩
+    have diff : k ≠ key := by
+      rintro rfl
+      exact absent ⟨p,.head _⟩
+    simp only [probe, diff, ↓reduceIte]
+    rcases ih (empty := if k = 0 then p else empty) tail with free | ⟨result,none⟩
+    · exact .inl (.tail _ free)
+    rw [result]
+    by_cases clear : k = 0
+    · simp [clear]
+    right
+    simp [clear, Ne.symm clear, none]
+
+def search (xs : Chain) (key result : Nat) (loads : List Nat) :=
+  decide (key ≠ 0 ∧ (xs.map Prod.fst).Nodup ∧ 0 ∉ xs.map Prod.fst ∧
+    probe key 0 xs = (result,loads))
+
+theorem search_sound (ok : search xs key result loads = true) :
+    ((∃ p, (p,key) ∈ xs) → (result,key) ∈ xs) ∧
+    ((¬ ∃ p, (p,key) ∈ xs) → (result,0) ∈ xs ∨
+      (result = 0 ∧ ¬ ∃ p, (p,0) ∈ xs)) := by
+  simp only [search, decide_eq_true_eq] at ok
+  have resultEq := congrArg Prod.fst ok.2.2.2
+  change (probe key 0 xs).1 = result at resultEq
+  rw [← resultEq]
+  exact ⟨match_found, vacancy⟩
+
 -- A property contributes an edge only after both its container and key
 -- are reachable. Repeating the container as the key gives a strong edge.
 abbrev Gate := Nat × Nat × Nat

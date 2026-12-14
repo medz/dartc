@@ -15,9 +15,11 @@ Map<Declaration, int> _heapFrameBounds({required bool mixed}) {
       if (mixed) ...[registerResource, nextAttachment],
     },
     layouts: [
+      // Include distinct widths and the multiword occupancy loop.
+      HeapLayout(5, [0]),
+      HeapLayout(3, [2], weak: WeakFields.property(0, 1)),
       if (mixed) ...[
         HeapLayout(0, [], stride: 8),
-        HeapLayout(2, [], weak: WeakFields.property(0, 1)),
         HeapLayout(
           6,
           [],
@@ -59,6 +61,7 @@ List<LirFunction> _helpers(
   bool collectsAlways,
 ) => [
   if (called.contains(_serviceSymbol(decimalText))) formatDecimal(),
+  if (called.contains(_serviceSymbol(findProperty))) propertySearch(),
   if (called.contains(_serviceSymbol(consoleLine)))
     writeConsoleLine(lineBytes, linux: target.system == .linux),
   for (final accessor in [getConsoleHook, setConsoleHook])
@@ -98,13 +101,13 @@ CommandImage _linkCommand(
   Map<int, HeapLayout>? layouts,
   bool collectsAlways = false,
 }) {
-  final heap = layouts != null;
+  final heapBytes = layouts == null ? 0 : fixedHeapBytes(layouts.values);
   final called = {
     for (final f in functions)
       for (final r in f.relocations) r.symbol,
   };
   final hookWritable = called.contains(_serviceSymbol(setConsoleHook));
-  final frames = heap ? _frameUses(functions) : null;
+  final frames = layouts != null ? _frameUses(functions) : null;
   final anchor = functions.first.symbol;
   final helpers = _helpers(
     target,
@@ -137,7 +140,7 @@ CommandImage _linkCommand(
     if (layouts != null)
       ..._heapConstants(text, target, layouts, frames!, anchor),
   };
-  contract?._recordHeap(constants, heap ? fixedHeapBytes : 0);
+  contract?._recordHeap(constants, heapBytes);
   final bytes = linkNativeExecutable(
     NativeObject(
       text,
@@ -145,7 +148,7 @@ CommandImage _linkCommand(
       externals: imports,
       constants: constants,
       zeroFill: {
-        if (heap) heapState: fixedHeapBytes,
+        if (layouts != null) heapState: heapBytes,
         if (hookWritable) consoleHookSlot: 8,
         if (bindingBytes != 0) bindingData: bindingBytes,
         ...storage,

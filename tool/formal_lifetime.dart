@@ -218,9 +218,50 @@ void _deliveries(
   deliver([9], false);
 }
 
+/// Place keys and successor links independently of the search's operands.
+void _properties(List<String> lines, _HeapTrace m) {
+  final body = propertySearch();
+  verifyLir(body, {findProperty: 2});
+  m.code[findProperty] = body;
+  final cells = m.graph([2, 2, 2, 1, 1, 1]);
+  for (final keys in [
+    <int>[],
+    [1],
+    [0, 2],
+    [2, 0, 1],
+    [0, 1, 0],
+    [3, 2, 1],
+  ]) {
+    final chain = <(int, int)>[];
+    var head = 0;
+    for (final (i, k) in keys.indexed) {
+      final p = cells[4 + i];
+      m.store(p + 8, cells[k]);
+      m.store(p + 16, k == 0 ? 0 : cells[3]);
+      m.store(p + 24, head);
+      chain.insert(0, (p, cells[k]));
+      head = p;
+    }
+    for (final key in cells.skip(1).take(3)) {
+      final reads = <int>[];
+      m.observeLoad = (_, address) => reads.add(address);
+      final result = m.call(findProperty, [head, key]);
+      void check(int found, List<int> loads, bool ok) => lines.add(
+        'example : lifetime.search $chain $key $found $loads = $ok := by decide +kernel',
+      );
+      check(result, reads, true);
+      if (keys.length == 3 && key == cells[1]) {
+        check(result == 0 ? head : 0, reads, false);
+        check(result, [...reads]..[0] += 8, false);
+      }
+    }
+  }
+}
+
 int _lifetimes(List<String> lines) {
   final start = lines.length;
   for (final (unit, linux) in [(4, false), (4, true), (1, true)]) {
+    _properties(lines, _HeapTrace(unit, linux, fixed: true));
     _conditionalTrace(lines, _HeapTrace(unit, linux, observers: true));
     _attachmentTrace(lines, _HeapTrace(unit, linux, observers: true));
   }

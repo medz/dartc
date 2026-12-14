@@ -16,7 +16,7 @@ proof does not cover fails.
 | [Linux command stack](lean/dartc/runtime/linux_stack.lean) | The guard lies within the process limit or comes from pthreads. Each acquired descriptor and attribute is released once. | [Driver LIR and calls](../tool/formal_linux.dart) with injected system responses, including errors and a zero descriptor |
 | [Free runs](lean/dartc/runtime/spans.lean) | Search finds a fit if one exists. Splitting and draining conserve the original bytes and exclude live storage | Real array allocations, observed bucket loads, next grants and lowered region exits |
 | [Sweep and allocation groups](lean/dartc/runtime/runs.lean) | The sweep advances, group slots separate widths, transfers conserve bytes and clearing excludes the unused gap | Occupancy words, cursor positions, slot loads, grants and arguments passed to `memset` |
-| [Conditional edges and finalizers](lean/dartc/runtime/lifetime.lean) | Marking closes the reachable graph without self-supporting keys. Offers are optional and unique. Active native obligations are consumed exactly once | Collector LIR, cleared fields, callback addresses, arguments and charges through two shutdowns |
+| [Conditional edges and finalizers](lean/dartc/runtime/lifetime.lean) | Lookup prefers a matching key to an empty slot. Marking closes the reachable graph without self-supporting keys. Offers are optional and unique. Active native obligations are consumed exactly once | Lookup and collector LIR, cleared fields, callback addresses, arguments and charges through two shutdowns |
 | [Walking links](lean/dartc/optimize/chains.lean) | The loop receives the actual link and the other arguments on either edge | Original field reads and the guard and transfers of the lowered loop |
 | [Batched chains](lean/dartc/optimize/chains.lean) | Filling successive grants produces the recursive chain | Construction MIR and the grants, result and words from lowered LIR |
 | [Scalar call trees](lean/dartc/optimize/scalars.lean) | Accepted control and call edges descend and ordinary callees fit in the declared stack bound | MIR and frame bounds returned by `scalarWork` |
@@ -424,7 +424,16 @@ bytes without charging them twice. The binding also records each `memset`
 argument. The checked ranges follow from the pre-collection heap bounds
 and mark origin. The interpreter assumes the C byte-fill contract.
 
-[Lifetime tests](../tool/formal_lifetime.dart) perturb the order of fields
+[Lifetime tests](../tool/formal_lifetime.dart) run the property search
+with distinct addresses and a known chain. Lean checks every key and
+successor load as well as the returned slot. For a non-null key and
+finite, acyclic chain, `search_sound` proves that an existing identity
+wins over every hole. Otherwise a hole is used if one exists. Only a
+fresh allocation is prepended and its successor is never overwritten.
+The proof assumes that a cleared key has a cleared value. The collector
+checks cover this separately.
+
+The tracing cases perturb the order of fields
 and reach a conditional key through another key. A justification order
 proves that nothing in the observed closure depends on itself alone.
 Closure under enabled edges proves completeness. The checks distinguish

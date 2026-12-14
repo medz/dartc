@@ -194,6 +194,7 @@ extension on _Builder {
   }
 
   bool _assignable(DartType type, _Kind actual) {
+    if (actual is _WeakHandle) return actual.type == type;
     if (actual is _Shapes) {
       return actual.choices.every(
         (c) => element.library.typeSystem.isSubtypeOf(c.type, type),

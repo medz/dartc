@@ -17,13 +17,17 @@ bool _usesHeap(MirFunction body) =>
 /// Only classes with surviving heap allocations need a trace description.
 Map<int, HeapLayout> _heapLayouts(
   Iterable<MirFunction> functions,
-  Map<int, List<int>> references,
+  Map<int, InstanceEdges> references,
 ) => {
   for (final body in functions)
     for (final block in body.blocks)
       for (final (_, op) in block.definitions)
         if (op.heapAllocation case (:final tag, :final fields))
-          tag: HeapLayout(fields, references[tag]!),
+          tag: HeapLayout(
+            fields,
+            references[tag]!.strong,
+            weak: references[tag]!.weak,
+          ),
 };
 
 /// What lowering needs to know of calls in a program with a heap.

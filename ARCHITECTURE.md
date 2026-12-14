@@ -674,7 +674,19 @@ The use contributes to live ranges and stack maps and emits no instruction.
 Objects held by these variables remain ordinary strong roots.
 
 [Weak references and attached data](src/sdk/std/lib/core/weak.dart) require
-decisions after tracing. The collector records weak containers in a work
+decisions after tracing. A [closed caller](test/collection/properties.dart)
+can pass an Expando or return a WeakReference of a known object type.
+The handle is an ordinary strong root. The watched field does not keep
+its target alive. Each Expando owns a chain of properties, with a strong
+link to the next and conditional edges for key and value. Lookup checks
+object identity and keeps looking past a cleared link in case a later
+key matches. A write evaluates its operands before looking up the slot.
+On a miss it reuses an empty link or prepends a new one. Search costs at
+most one visit per link and allocates nothing. Removing a property clears
+both conditional edges. Like other heap stores, writes to an old link
+must remember it. The owner alone reads or modifies these chains.
+
+The collector records weak containers in a work
 vector. It follows an Expando value only when its key is alive, repeating
 while a new mark was set. It then clears dead targets and queues eligible
 Dart attachments for the event loop. Dart does not promise a delivery time.
