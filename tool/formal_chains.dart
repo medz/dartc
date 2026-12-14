@@ -33,7 +33,7 @@ MirFunction _building(int tag, int link, List<int> fields) {
   ]);
 }
 
-String _chainOp(MirOp op) => switch (op) {
+String _chainOp(MirOp op, Declaration self) => switch (op) {
   IntLiteral(:final value) => '(.lit $value)',
   WordEquals(:final left, :final right) =>
     '(.other 0 [${left.index}, ${right.index}])',
@@ -41,10 +41,11 @@ String _chainOp(MirOp op) => switch (op) {
     '(.other 1 [${left.index}, ${right.index}])',
   NullLiteral() => '(.other 5 [])',
   StaticCall(
-    target: _self,
+    :final target,
     :final arguments,
     signature: CallSignature(returnsReference: true),
-  ) =>
+  )
+      when target == self =>
     '(.call ${_values(arguments)})',
   NewInstance(:final classTag, :final fields, storage: .heap) =>
     '(.other 2 [$classTag, $fields])',
@@ -57,8 +58,7 @@ String _chainOp(MirOp op) => switch (op) {
   _ => throw StateError('Unexpected construction $op'),
 };
 
-int _chains(List<String> lines) {
-  const signatures = {_self: 1, allocateObject: 2};
+Future<int> _chains(List<String> lines) async {
   final random = Random(285);
   var checked = 0;
   for (final width in [1, 2, 3, 4, 7]) {
@@ -67,46 +67,72 @@ int _chains(List<String> lines) {
       final fields = [
         for (var i = 0; i < width; i++) i == link ? 1 : random.nextInt(3),
       ];
-      final body = _building(tag, link, fields);
-      final loop = constructInLoops(body);
-      verifyMir(body, .frontend, signatures);
-      verifyMir(loop, .functionOptimization, signatures);
-      final checker =
-          'chains.accepts ${_leanBlocks(body, _chainOp)} '
-          '${_leanBlocks(loop, _chainOp)} ⟨$tag, $link, $fields⟩ '
-          '${_HeapTrace.arena}';
-      for (final single in [true, false]) {
-        final code = loop.lower(everyAllocation: single);
-        verifyLir(code, signatures);
-        for (final n in [0, 1, 2, 5, 8]) {
-          final m = _HeapTrace(4, false)..grants.clear();
-          m.code[_self] = code;
-          final bytes = 8 * (width + 1);
-          // A grant can still hold data from the previous collection.
-          for (var i = 0; i < n * bytes; i += 8) {
-            m.store(_HeapTrace.arena + i, -1);
-          }
-          final result = m.call(_self, [n]);
-          final rows = [
-            for (var i = n - 1; i >= 0; i--)
-              for (final at in [_HeapTrace.arena + i * bytes])
-                [for (var j = 0; j < bytes; j += 8) m.load(at + j)],
-          ];
-          final sizes = single ? List.filled(n, 1) : [if (n > 0) n];
-          lines.add(
-            'example : $checker $n $sizes ⟨${m.grants}, $result, $rows⟩ '
-            '= true := by decide +kernel',
-          );
-          if (!single && n == 5) {
-            rows.first[link + 1] = 0;
-            lines.add(
-              'example : $checker $n $sizes ⟨${m.grants}, $result, $rows⟩ '
-              '= false := by decide +kernel',
-            );
-          }
-          checked++;
-        }
+      checked += _checkChain(lines, _building(tag, link, fields));
+    }
+  }
+  for (final (name, entries) in [
+    ('links', ['chain', 'padded']),
+    ('objects', ['build']),
+  ]) {
+    final library = await _userMir('test/collection/$name.dart');
+    final leaves = LeafInliner(library);
+    for (final entry in entries) {
+      final body = library.values.singleWhere(
+        (f) => f.declaration.name == entry,
+      );
+      final expanded = leaves.inline(body, maxValues: arm.maxValues ~/ 2);
+      checked += _checkChain(lines, expanded);
+    }
+  }
+  return checked;
+}
+
+int _checkChain(List<String> lines, MirFunction body) {
+  final self = body.declaration;
+  final signatures = {self: 1, allocateObject: 2};
+  final loop = body.optimize();
+  verifyMir(body, .libraryOptimization, signatures);
+  verifyMir(loop, .functionOptimization, signatures);
+  final NewChain(:classTag, :link, :values) =
+      loop.blocks.single.definitions.single.$2 as NewChain;
+  final width = values.length;
+  final fields = [for (final value in values) value == null ? 0 : value + 1];
+  String op(MirOp op) => _chainOp(op, self);
+  final checker =
+      'chains.accepts ${_leanBlocks(body, op)} '
+      '${_leanBlocks(loop, op)} ⟨$classTag, $link, $fields⟩ '
+      '${_HeapTrace.arena}';
+  var checked = 0;
+  for (final single in [true, false]) {
+    final code = loop.lower(everyAllocation: single);
+    verifyLir(code, signatures);
+    for (final n in [0, 1, 2, 5, 8]) {
+      final m = _HeapTrace(4, false)..grants.clear();
+      m.code[self] = code;
+      final bytes = 8 * (width + 1);
+      // A grant can still hold data from the previous collection.
+      for (var i = 0; i < n * bytes; i += 8) {
+        m.store(_HeapTrace.arena + i, -1);
       }
+      final result = m.call(self, [n]);
+      final rows = [
+        for (var i = n - 1; i >= 0; i--)
+          for (final at in [_HeapTrace.arena + i * bytes])
+            [for (var j = 0; j < bytes; j += 8) m.load(at + j)],
+      ];
+      final sizes = single ? List.filled(n, 1) : [if (n > 0) n];
+      lines.add(
+        'example : $checker $n $sizes ⟨${m.grants}, $result, $rows⟩ '
+        '= true := by decide +kernel',
+      );
+      if (!single && n == 5) {
+        rows.first[link + 1] = 0;
+        lines.add(
+          'example : $checker $n $sizes ⟨${m.grants}, $result, $rows⟩ '
+          '= false := by decide +kernel',
+        );
+      }
+      checked++;
     }
   }
   return checked;

@@ -699,6 +699,17 @@ the other words, including on refill. Each used length through eight total
 words costs one body. The [call check](tool/formal_allocation.dart)
 reads its relocation and finds the live root at the final return address.
 
+A descending call can construct a chain in return order when every step
+only creates a private node, stores constants or the index and links the
+recursive result. A fresh node may be allocated before or after the call.
+No operation can publish or read the partial node. Reordering those private
+allocations preserves distinct identities and all fields. A batch roots its
+previous tail across a refill and writes only fresh receivers. A collection
+before each allocation limits the grant to one node. The
+[checker](formal/lean/dartc/optimize/chains.lean) reads the original branch,
+both exits and all stores independently of the chosen layout. It checks
+the resulting [MIR and lowered words](tool/formal_chains.dart).
+
 The driver uses the fixed word signature for heap entries and for the
 symbols the SSA compiler offers to mixed callers. The same compiler
 selects the reachable entries at final assembly.

@@ -20,10 +20,13 @@ input keeps a single arena and measures the cost of 63 additional calls.
   chain retained across six 4,000-node chains. The first point in an offset
   expression can be scalar. The resulting point is allocated.
 
-One thread owns the arena. The iterative builders for wide and ordinary
-nodes keep pending heads on a root stack until all allocations finish.
-Linking proceeds in reverse order, recording the first store to each
-previously traced object. Collecting a young cohort starts from the roots
+One thread owns the arena. The wide builder keeps pending heads on a
+root stack until all allocations finish. Linking proceeds in reverse order,
+recording the first store to each previously traced object. The builders
+with only index and constant fields can instead fill complete nodes in
+ascending order, keeping the tail alive across grants. That includes the
+padded nodes and the chains of ordinary nodes in the object program.
+The stores through the two holders still require the write barrier. Collecting a young cohort starts from the roots
 and those remembered objects. A full trace instead changes the mark color
 and rebuilds the occupancy map. The trace uses one byte per 256 bytes of
 storage. For the small, densely packed objects a nonempty byte retains
@@ -337,7 +340,7 @@ static int64_t repeat(Arena *h, int n) {
 ```c structures.kernel.c
 #include "structures.h"
 
-#ifdef LINKS
+#ifndef WIDE
 Node *build(Arena *a, int64_t n) {
   Node *next = NULL;
   for (int64_t k=0;k<n;) {
@@ -352,12 +355,13 @@ Node *build(Arena *a, int64_t n) {
     Node *p = (Node *)a->cursor;
     a->cursor += bytes;
     do {
-      *p = (Node){{NODE},next,++k};
+      *p = (Node){.h.tag=NODE,.next=next,.value=++k};
       next = p++;
     } while (k!=end);
   }
   return next;
 }
+#ifdef LINKS
 int64_t check(Node *p,int64_t n) {
   while (p) {
     if (p->value != n) return -1;
@@ -368,16 +372,21 @@ int64_t check(Node *p,int64_t n) {
 }
 Padded *padded(Arena *a, int64_t n) {
   Padded *next = NULL;
-  for (int64_t k=1;k<=n;k++) {
-    if ((size_t)(a->limit-a->cursor) < sizeof(Padded)) {
+  for (int64_t k=0;k<n;) {
+    int64_t end = k+65536/sizeof(Padded);
+    if (end > n) end = n;
+    size_t bytes = (end-k)*sizeof(Padded);
+    if ((size_t)(a->limit-a->cursor) < bytes) {
       *a->roots++ = next;
-      refill(a,sizeof(Padded));
+      refill(a,bytes);
       --a->roots;
     }
     Padded *p = (Padded *)a->cursor;
-    a->cursor += sizeof(Padded);
-    *p = (Padded){{PADDED},k,next,7};
-    next = p;
+    a->cursor += bytes;
+    do {
+      *p = (Padded){.h.tag=PADDED,.value=++k,.next=next,.extra=7};
+      next = p++;
+    } while (k!=end);
   }
   return next;
 }
@@ -386,6 +395,7 @@ int64_t sum(Padded *p) {
   for (;p;p=p->next) value+=p->value+p->extra;
   return value;
 }
+#endif
 #else
 Node *build(Arena *a, int64_t n) {
   void **start = a->roots;
@@ -393,10 +403,8 @@ Node *build(Arena *a, int64_t n) {
     Node *p = reserve(a,sizeof(Node));
     p->h = (Header){NODE};
     p->value = n;
-#ifdef WIDE
     for (int j=0;j<100;j++) p->field[j]=j;
     p->field[57]=3*n;
-#endif
     p->next = NULL;
     *a->roots++ = p;
   }
@@ -409,6 +417,8 @@ Node *build(Arena *a, int64_t n) {
   }
   return next;
 }
+#endif
+#ifndef LINKS
 int64_t sum(Node *p) {
   int64_t value = 0;
   for (;p;p=p->next) {
@@ -451,7 +461,7 @@ int64_t sum(Node *p) {
 .globl NAME(build)
 NAME(build):
   save
-#ifdef LINKS
+#ifndef WIDE
   mov x21,xzr
   mov x22,xzr
   cbz x20,Ldone
@@ -471,8 +481,13 @@ Lready:
   mov x9,#1
 Llink:
   add x22,x22,#1
+#ifdef LINKS
   stp x9,x21,[x8]
   str x22,[x8,#16]
+#else
+  stp x9,x22,[x8]
+  str x21,[x8,#16]
+#endif
   mov x21,x8
   add x8,x8,#24
   cmp x22,x23
@@ -490,40 +505,6 @@ Lmore:
   add x10,x8,x24
   b Lready
 
-.globl NAME(padded)
-NAME(padded):
-  save
-  mov x21,xzr
-  mov x22,xzr
-  cbz x20,Lreturn
-  ldp x8,x9,[x19]
-Lpadded:
-  add x10,x8,#32
-  cmp x10,x9
-  b.hi Lrequest
-Lspace:
-  mov x11,#2
-  mov x12,#7
-  add x22,x22,#1
-  stp x11,x22,[x8]
-  stp x21,x12,[x8,#16]
-  mov x21,x8
-  mov x8,x10
-  cmp x22,x20
-  b.ne Lpadded
-  str x8,[x19]
-Lreturn:
-  mov x0,x21
-  restore
-Lrequest:
-  str x8,[x19]
-  mov x0,x19
-  mov x1,#32
-  bl Lrefill
-  ldp x8,x9,[x19]
-  add x10,x8,#32
-  b Lspace
-
 Lrefill:
   stp x29,x30,[sp,#-16]!
   mov x29,sp
@@ -536,6 +517,48 @@ Lrefill:
   str x8,[x19,#16]
   ldp x29,x30,[sp],#16
   ret
+
+#ifdef LINKS
+.globl NAME(padded)
+NAME(padded):
+  save
+  mov x21,xzr
+  mov x22,xzr
+  cbz x20,Lreturn
+Lpadding:
+  add x23,x22,#2048
+  cmp x23,x20
+  csel x23,x23,x20,lt
+  sub x24,x23,x22
+  lsl x24,x24,#5
+  ldp x8,x9,[x19]
+  add x10,x8,x24
+  cmp x10,x9
+  b.hi Lrequest
+Lspace:
+  str x10,[x19]
+  mov x11,#2
+  mov x12,#7
+Lpadded:
+  add x22,x22,#1
+  stp x11,x22,[x8]
+  stp x21,x12,[x8,#16]
+  mov x21,x8
+  add x8,x8,#32
+  cmp x22,x23
+  b.ne Lpadded
+  cmp x22,x20
+  b.ne Lpadding
+Lreturn:
+  mov x0,x21
+  restore
+Lrequest:
+  mov x0,x19
+  mov x1,x24
+  bl Lrefill
+  ldr x8,[x19]
+  add x10,x8,x24
+  b Lspace
 
 .globl NAME(check)
 NAME(check):
@@ -565,7 +588,16 @@ Ladd:
   add x1,x1,x4
   cbnz x0,Ladd
 #else
-#ifdef WIDE
+.globl NAME(sum)
+NAME(sum):
+  mov x1,xzr
+  cbz x0,Lresult
+Ladd:
+  ldp x2,x0,[x0,#8]
+  add x1,x1,x2
+  cbnz x0,Ladd
+#endif
+#else
 #define WIDTH 824
 #define LAST 816
 #ifdef __APPLE__
@@ -575,10 +607,7 @@ Ladd:
   adrp x24,Lfields
   add x24,x24,:lo12:Lfields
 #endif
-#else
-#define WIDTH 24
-#define LAST 16
-#endif
+
   ldr x21,[x19,#16]
   mov x22,x21
   ldp x8,x9,[x19]
@@ -590,7 +619,6 @@ Lmake:
 Lfill:
   mov x11,#1
   stp x11,x20,[x8]
-#ifdef WIDE
   add x11,x8,#16
   mov x12,x24
   .rept 25
@@ -599,7 +627,6 @@ Lfill:
   .endr
   add x11,x20,x20,lsl #1
   str x11,[x8,#472]
-#endif
   str xzr,[x8,#LAST]
   str x8,[x22],#8
   mov x8,x10
@@ -642,7 +669,6 @@ NAME(sum):
   mov x1,xzr
   cbz x0,Lresult
 Ladd:
-#ifdef WIDE
   ldp x2,x3,[x0,#8]
   ldr x4,[x0,#472]
   ldr x5,[x0,#808]
@@ -650,9 +676,6 @@ Ladd:
   add x2,x2,x3
   add x4,x4,x5
   add x1,x1,x4
-#else
-  ldp x2,x0,[x0,#8]
-#endif
   add x1,x1,x2
   cbnz x0,Ladd
 #endif
@@ -712,7 +735,7 @@ Lfields:
 .globl build
 build:
   save
-#ifdef LINKS
+#ifndef WIDE
   xor r14d,r14d
   xor r15d,r15d
   test r13,r13
@@ -733,8 +756,13 @@ build:
 .Llink:
   inc r15
   mov QWORD PTR [rax],1
+#ifdef LINKS
   mov [rax+8],r14
   mov [rax+16],r15
+#else
+  mov [rax+8],r15
+  mov [rax+16],r14
+#endif
   mov r14,rax
   add rax,24
   cmp r15,rbx
@@ -748,6 +776,7 @@ build:
   more
   jmp .Lpart
 
+#ifdef LINKS
 .globl padded
 padded:
   save
@@ -755,32 +784,36 @@ padded:
   xor r15d,r15d
   test r13,r13
   jz .Lreturn
+.Lparts:
+  lea rbx,[r15+2048]
+  cmp rbx,r13
+  cmovg rbx,r13
+  mov rsi,rbx
+  sub rsi,r15
+  shl rsi,5
   mov rax,[r12]
-  mov rdx,[r12+8]
-.Lpad:
-  lea rcx,[rax+32]
-  cmp rcx,rdx
+  lea rcx,[rax+rsi]
+  cmp rcx,[r12+8]
   ja .LpadMore
+  mov [r12],rcx
+.Lpad:
   inc r15
   mov QWORD PTR [rax],2
   mov [rax+8],r15
   mov [rax+16],r14
   mov QWORD PTR [rax+24],7
   mov r14,rax
-  mov rax,rcx
-  cmp r15,r13
+  add rax,32
+  cmp r15,rbx
   jne .Lpad
-  mov [r12],rax
+  cmp r15,r13
+  jne .Lparts
 .Lreturn:
   mov rax,r14
   restore
 .LpadMore:
-  mov [r12],rax
-  mov esi,32
   more
-  mov rax,[r12]
-  mov rdx,[r12+8]
-  jmp .Lpad
+  jmp .Lparts
 
 .globl check
 check:
@@ -810,14 +843,20 @@ sum:
   add rax,[rdi+24]
   mov rdi,[rdi+16]
 #else
-#ifdef WIDE
+.globl sum
+sum:
+  xor eax,eax
+  test rdi,rdi
+  jz .Lresult
+.Ladd:
+  add rax,[rdi+8]
+  mov rdi,[rdi+16]
+#endif
+#else
 #define WIDTH 824
 #define LAST 816
   lea rbx,[rip+.Lfields]
-#else
-#define WIDTH 24
-#define LAST 16
-#endif
+
   mov r14,[r12+16]
   mov r15,r14
   mov rax,[r12]
@@ -830,7 +869,6 @@ sum:
   ja .Lextend
   mov QWORD PTR [rax],1
   mov [rax+8],r13
-#ifdef WIDE
   xor esi,esi
 .LfieldsCopy:
   movdqa xmm0,[rbx+rsi]
@@ -842,7 +880,6 @@ sum:
   jne .LfieldsCopy
   lea rsi,[r13+r13*2]
   mov [rax+472],rsi
-#endif
   mov QWORD PTR [rax+LAST],0
   mov [r15],rax
   add r15,8
@@ -890,11 +927,9 @@ sum:
   jz .Lresult
 .Ladd:
   add rax,[rdi+8]
-#ifdef WIDE
   add rax,[rdi+16]
   add rax,[rdi+472]
   add rax,[rdi+808]
-#endif
   mov rdi,[rdi+LAST]
 #endif
   test rdi,rdi

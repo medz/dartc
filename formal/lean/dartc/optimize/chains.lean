@@ -3,28 +3,79 @@ import dartc.optimize.blocks
 namespace chains
 open mir
 
--- A field selector is 0 for the incoming index, 1 for zero and 2 for one.
+-- Zero selects the index. A positive selector encodes its predecessor.
 -- The link is a reference, independent of the scalar field selectors.
 structure Plan where
   tag : Nat
   link : Nat
   fields : List Nat
 
-def stores (p : Plan) : List (Nat × Op) :=
+-- Interpret the source step on a symbolic index. There is exactly one
+-- private allocation and one recursive result. Neither can escape except
+-- by the link and the return. The allocation may precede the call.
+inductive Term where
+  | index | smaller | prior | fresh | word (v : Nat)
+  deriving DecidableEq
+
+structure State where
+  env : List (Nat × Term)
+  tag : Option Nat := none
+  cells : List Term := []
+  called : Bool := false
+
+def write (s : State) (o i v : Nat) (ref : Bool) : Option State := do
+  guard (s.env.lookup o = some .fresh ∧ i < s.cells.length)
+  let some value := s.env.lookup v | none
+  match value with
+  | .prior => guard ref
+  | .word x => guard (ref = false ∨ x = 0)
+  | .index => guard (!ref)
+  | _ => failure
+  return { s with cells := s.cells.set i value }
+
+def observe (s : State) (d : Nat × Op) : Option State := do
+  let put := fun t => { s with env := (d.1,t) :: s.env }
+  match d.2 with
+  | .lit bits => return put (.word bits.toNat)
+  | .other 5 [] => return put (.word 0)
+  | .other 1 [x,y] =>
+    guard (s.env.lookup x = some .index ∧ s.env.lookup y = some (.word 1))
+    return put .smaller
+  | .call [x] =>
+    guard (s.called = false ∧ s.env.lookup x = some .smaller)
+    return { put .prior with called := true }
+  | .other 2 [tag,n] =>
+    guard s.tag.isNone
+    return { put .fresh with tag := some tag, cells := List.replicate n (.word 0) }
+  | .other 3 [o,i,v] => write s o i v false
+  | .write o i v => write s o i v true
+  | _ => none
+
+-- Read the branch and both returns independently of the optimized body.
+def readStep (f : Fn) : Option (Nat × Nat × Nat × Nat × List Term) := do
+  let ⟨b,[n],[(z,.lit w),(t,.other 0 [x,y])],.branch c a [] d []⟩ :: _ := f | none
+  guard (w = 0 ∧ c = t ∧ ((x = n ∧ y = z) ∨ (x = z ∧ y = n)))
+  let some ⟨_,[],[(r,.other 5 [])],stop⟩ := mir.find f a | none
+  guard (returned f stop = some r)
+  let some ⟨_,[],ds,finish⟩ := mir.find f d | none
+  let o ← returned f finish
+  let s ← ds.foldlM observe {env := [(n,.index),(z,.word 0)]}
+  guard (s.called = true ∧ s.env.lookup o = some .fresh)
+  let tag ← s.tag
+  return (b,n,o,tag,s.cells)
+
+def terms (p : Plan) : List Term :=
   p.fields.zipIdx.map fun (k,i) =>
-    (8+i, if i = p.link then .write 7 i 6
-          else .other 3 [7, i, if k = 0 then 0 else if k = 1 then 1 else 4])
+    if i = p.link then .prior else if k = 0 then .index else .word (k-1)
 
--- The recursive call returns before the allocation. The only uses of the
--- new object are the stores above and the return.
-def source (p : Plan) : Fn := [
-  ⟨0, [0], [(1, .lit 0), (2, .other 0 [0,1])], .branch 2 1 [] 2 []⟩,
-  ⟨1, [], [(3, .other 5 [])], .ret 3⟩,
-  ⟨2, [], [(4, .lit 1), (5, .other 1 [0,4]), (6, .call [5]),
-    (7, .other 2 [p.tag, p.fields.length])] ++ stores p, .ret 7⟩]
+def value (n tail : Nat) : Term → Nat
+  | .prior => tail
+  | .index => n
+  | .word v => v
+  | _ => 0
 
-def target (p : Plan) : Fn :=
-  [⟨0, [0], [(7, .other 4 (0 :: p.tag :: p.link :: p.fields))], .ret 7⟩]
+def target (b n o : Nat) (p : Plan) : Fn :=
+  [⟨b, [n], [(o, .other 4 (n :: p.tag :: p.link :: p.fields))], .ret o⟩]
 
 def width (p : Plan) := (1 + p.fields.length) * 8
 
@@ -74,21 +125,39 @@ structure Output where
   result : Nat
   words : List (List Nat)
 
+-- The symbolic fields of the source step give exactly the observable
+-- row at every depth, independently of the order of private allocations.
+theorem step_correct (p : Plan) (base n : Nat) :
+    p.tag :: (terms p).map (value (n+1) (head p base n)) = row p base n := by
+  unfold terms row
+  rw [List.map_map]
+  congr 1
+  apply List.map_congr_left
+  rintro ⟨k,i⟩ _
+  by_cases h : i = p.link <;> by_cases hz : k = 0 <;> simp [h,hz,value]
+
 def accepts (f g : Fn) (p : Plan) (base n : Nat)
     (sizes : List Nat) (out : Output) : Bool :=
-  decide ((defined g).Nodup ∧ p.link < p.fields.length ∧
-    f = source p ∧ g = target p ∧ sizes.sum = n ∧
-    out.grants = sizes.map (fun k => k * width p) ∧
-    out.result = head p base n ∧ out.words = fill p base 0 [] sizes) &&
-  p.fields.all (· ≤ 2)
+  match readStep f with
+  | some (b,x,o,tag,cells) =>
+    decide ((defined f).Nodup ∧ (defined g).Nodup ∧ p.link < p.fields.length ∧
+      tag = p.tag ∧ cells = terms p ∧ g = target b x o p ∧ sizes.sum = n ∧
+      out.grants = sizes.map (fun k => k * width p) ∧
+      out.result = head p base n ∧ out.words = fill p base 0 [] sizes)
+  | none => false
 
 theorem accepts_sound {f g : Fn} {p : Plan} {base n : Nat}
     {sizes : List Nat} {out : Output} (ok : accepts f g p base n sizes out = true) :
-    f = source p ∧ g = target p ∧
+    (∃ b x o, readStep f = some (b,x,o,p.tag,terms p) ∧ g = target b x o p) ∧
     out.result = head p base n ∧ out.words = recursive p base n := by
-  simp only [accepts, Bool.and_eq_true, decide_eq_true_eq] at ok
-  rcases ok with ⟨⟨_, _, src, dst, rfl, _, result, words⟩, _⟩
-  exact ⟨src, dst, result, words.trans (by simpa [recursive] using fill_correct p base 0 sizes)⟩
+  unfold accepts at ok
+  split at ok
+  · rename_i b x o tag cells obs
+    simp only [decide_eq_true_eq] at ok
+    rcases ok with ⟨_, _, _, rfl, rfl, dst, rfl, _, result, words⟩
+    exact ⟨⟨b,x,o,obs,dst⟩, result, words.trans
+      (by simpa [recursive] using fill_correct p base 0 sizes)⟩
+  · contradiction
 
 -- An adjacent link is a prediction only. The cold transfer must be
 -- exactly the original jump, and the hot one may substitute the proposed

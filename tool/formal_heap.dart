@@ -28,7 +28,7 @@ Future<void> _checkHeap(String lean, String bin) async {
   _rewrote(sites, 'ProgramAssembly.call and frameLookup');
   final services = _checkHeapFrames(lines);
   _rewrote(services, 'wordServiceFrameBound');
-  final batches = _chains(lines);
+  final batches = await _chains(lines);
   _rewrote(batches, 'constructInLoops and NewChain lowering');
   final walks = _checkWalks(lines);
   _rewrote(walks, 'guarded reference walks');
