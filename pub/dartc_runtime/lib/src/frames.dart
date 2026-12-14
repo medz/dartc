@@ -18,23 +18,16 @@ final class const HeapRoots({
 /// actually live at calls. The allocator captures registers but adds no
 /// roots. A client without caller maps requests the full reader.
 final class FrameUses {
-  new() : _registers = {}, _slots = false, _wide = false, _count = 0;
-  new all() : _registers = null, _slots = true, _wide = true, _count = 0;
+  new() : _registers = {}, _slots = false, _wide = false;
+  new all() : _registers = null, _slots = true, _wide = true;
 
   final Set<int>? _registers;
   bool _slots, _wide;
-  int _count;
-  final _forms = <String>{};
   bool get _saves => _registers?.isNotEmpty ?? true;
-  bool get _links => _index && (_registers?.length ?? 16) > 2;
-  // Each narrow index saves two bytes, each distinct plan needs a
-  // four-byte offset. The alternative lookup costs twelve instructions.
-  bool get _index => _registers == null || _count * 2 > 48 + _forms.length * 4;
+  bool get _links => (_registers?.length ?? 16) > 2;
 
   void include(List<int> slots, List<int> registers, Map<int, int> saved) {
-    _count++;
     _registers!.addAll(registers);
-    _forms.add('$slots $registers $saved');
     _slots |= slots.isNotEmpty;
     _wide |= slots.any(_long) || saved.values.any(_long);
   }
@@ -42,29 +35,39 @@ final class FrameUses {
   static bool _long(int bytes) => bytes >= 8 * FrameTable._wide;
 }
 
-/// The high bits of a return PC identify a slice of one-byte search keys.
-/// Each key selects a shared sequence of roots followed by register saves.
-/// Offsets are relative to the code anchor, in [unit] bytes.
+/// Each slice starts at a known PC. Bytes below 127 advance by a
+/// distance in instruction units and select a plan. A 127 skips that
+/// distance without a plan. High bytes prefix a base-128 plan offset.
 final class FrameTable(final int unit, {FrameUses? uses}) {
+  static const _slice = 2048, _skip = 127;
   final FrameUses _uses = uses ?? FrameUses.all();
   final _starts = <int>[];
   final _keys = BytesBuilder();
   final _programs = BytesBuilder();
-  final _indices = <int>[];
   final _shared = <String, int>{};
   final _saves = <String, int>{};
-  final _addresses = <int>[];
+  int _previous = 0;
+
+  void _prefix(int offset) {
+    if (offset >= 128) _prefix(offset >> 7);
+    _keys.addByte(128 | (offset & 127));
+  }
 
   // Distances are positive word counts. Long distances use a full word32.
   static const _wide = 224, _register = 225, _link = 239, _save = 240;
 
   void add(int pc, List<int> slots, List<int> registers, Map<int, int> saved) {
-    assert(pc >= 0 && pc % unit == 0);
-    final key = pc ~/ unit;
-    while (_starts.length <= key >> 8) {
-      _starts.add(_indices.length);
+    assert(pc >= _previous && pc % unit == 0);
+    while (_starts.length <= pc ~/ _slice) {
+      _previous = _starts.length * _slice;
+      _starts.add(_keys.length);
     }
-    _keys.addByte(key & 255);
+    var gap = (pc - _previous) ~/ unit;
+    _previous = pc;
+    while (gap >= _skip) {
+      _keys.addByte(_skip);
+      gap -= _skip;
+    }
     final ops = <int>[];
     void distance(int bytes) {
       assert(bytes > 0 && bytes % 8 == 0);
@@ -91,73 +94,60 @@ final class FrameTable(final int unit, {FrameUses? uses}) {
       distance(bytes);
     }
     ops.add(0);
-    _indices.add(
-      _shared.putIfAbsent(String.fromCharCodes(ops), () {
-        final id = _addresses.length;
-        _addresses.add(_programs.length);
-        // Most frames use one of very few save sequences. A back reference
-        // to the first occurrence costs five bytes and ends at its stop.
-        if (_uses._links && ops.length - suffix > 5) {
-          final at = _programs.length + suffix;
-          final first = _saves.putIfAbsent(
-            String.fromCharCodes(ops, suffix),
-            () => at,
-          );
-          if (first != at) {
-            ops.length = suffix;
-            ops.add(_link);
-            for (var shift = 0; shift < 32; shift += 8) {
-              ops.add(((at - first) >> shift) & 255);
-            }
+    final offset = _shared.putIfAbsent(String.fromCharCodes(ops), () {
+      final start = _programs.length;
+      // Most frames use one of very few save sequences. A back reference
+      // to the first occurrence costs five bytes and ends at its stop.
+      if (_uses._links && ops.length - suffix > 5) {
+        final at = _programs.length + suffix;
+        final first = _saves.putIfAbsent(
+          String.fromCharCodes(ops, suffix),
+          () => at,
+        );
+        if (first != at) {
+          ops.length = suffix;
+          ops.add(_link);
+          for (var shift = 0; shift < 32; shift += 8) {
+            ops.add(((at - first) >> shift) & 255);
           }
         }
-        _programs.add(ops);
-        return id;
-      }),
-    );
+      }
+      _programs.add(ops);
+      return start;
+    });
+    if (offset != 0) _prefix(offset);
+    _keys.addByte(gap);
   }
 
   Uint8List finish() {
-    final n = _indices.length;
-    final keys = _keys.takeBytes();
-    // A short index saves space only if enough callers share plans.
-    final indirect =
-        _uses._index && _addresses.length <= 65536 && 2 * _addresses.length < n;
-    final column = 4 * (_starts.length + 3) + n;
-    final directory = indirect ? column + n * 2 : 0;
-    final records = indirect
-        ? directory + _addresses.length * 4
-        : column + n * 4;
-    final offsets = indirect ? _addresses : _indices.map((i) => _addresses[i]);
+    final header = 4 * (_starts.length + 2);
     final data = BytesBuilder(copy: false)
       ..add(
-        Uint32List.fromList([_starts.length, directory, ..._starts, n]).buffer
-            .asUint8List(),
+        Uint32List.fromList([
+          _starts.length,
+          for (final start in _starts) header + start,
+          header + _keys.length,
+        ]).buffer.asUint8List(),
       )
-      ..add(keys);
-    if (indirect) data.add(Uint16List.fromList(_indices).buffer.asUint8List());
-    data
-      ..add(
-        Uint32List.fromList([for (final i in offsets) records + i]).buffer
-            .asUint8List(),
-      )
+      ..add(_keys.takeBytes())
       ..add(_programs.takeBytes());
     return data.takeBytes();
   }
 }
 
-/// A slice has at most 256 distinct return addresses. Native callers have
-/// no entry, including callers outside the image on either side.
-LirFunction frameLookup(int unit, {FrameUses? uses}) {
+/// Only the bytes between consecutive slice starts can match the PC.
+/// Each iteration consumes one byte, including an offset digit or skip.
+LirFunction frameLookup(int unit) {
   final f = WordBuilder(lookupFrame);
-  final entry = f.block(1), slice = f.block(), probe = f.block(1);
-  final key = f.block(), hit = f.block(), miss = f.block();
+  final entry = f.block(1), slice = f.block(), probe = f.block(3);
+  final read = f.block(), step = f.block(), hit = f.block();
+  final digit = f.block(), miss = f.block();
   final table = entry.add(DataAddress(heapSafepoints));
   final n = entry.add(LoadWord(table, .word32));
   final pc = entry.add(
     UnsignedDivideI64(entry.parameters.single, entry.number(unit)),
   );
-  final scale = entry.number(256);
+  final scale = entry.number(FrameTable._slice ~/ unit);
   final bucket = entry.add(UnsignedDivideI64(pc, scale));
   entry.end = Branch(
     entry.add(SignedLessI64(bucket, n)),
@@ -165,43 +155,40 @@ LirFunction frameLookup(int unit, {FrameUses? uses}) {
     miss.edge(),
   );
   final low = slice.add(SubProductI64(pc, bucket, scale));
-  final index = slice.offset(table, 8);
-  final keys = slice.add(
-    AddI64(slice.offset(index, 4), slice.add(MulI64(n, slice.number(4)))),
+  final range = slice.advance(table, bucket, 4);
+  final limit = slice.add(LoadWord(range, .word32, 8));
+  final zero = slice.number(0);
+  slice.end = Jump(
+    probe.edge([slice.add(LoadWord(range, .word32, 4)), low, zero]),
   );
-  final range = slice.advance(index, bucket, 4);
-  final limit = slice.add(LoadWord(range, .word32, 4));
-  slice.end = Jump(probe.edge([slice.add(LoadWord(range, .word32))]));
-  final i = probe.parameters.single;
+  final i = probe.parameters.first, remaining = probe.parameters[1];
+  final offset = probe.parameters.last;
   probe.end = Branch(
     probe.add(SignedLessI64(i, limit)),
-    key.edge(),
+    read.edge(),
     miss.edge(),
   );
-  final byte = key.add(LoadWord(key.add(AddI64(keys, i)), .byte));
-  key.end = Branch(
-    key.add(EqualI64(byte, low)),
-    hit.edge(),
-    probe.edge([key.offset(i, 1)]),
+  final byte = read.add(LoadWord(read.add(AddI64(table, i)), .byte));
+  final next = read.offset(i, 1);
+  final radix = read.number(128);
+  read.end = Branch(
+    read.add(SignedLessI64(byte, radix)),
+    step.edge(),
+    digit.edge(),
   );
-  final offsets = hit.add(AddI64(keys, hit.add(LoadWord(keys, .word32, -4))));
-  final direct = uses != null && !uses._index ? hit : f.block();
-  direct.end = Return(direct.add(AddI64(table, _word32(direct, offsets, i))));
-  if (direct != hit) {
-    final directory = hit.add(LoadWord(table, .word32, 4));
-    final indexed = f.block();
-    hit.end = Branch(directory, indexed.edge(), direct.edge());
-    // A 16-bit id is the upper half of the word ending at this index.
-    final word = indexed.advance(indexed.offset(offsets, -2), i, 2);
-    final id = indexed.add(
-      UnsignedDivideI64(
-        indexed.add(LoadWord(word, .word32)),
-        indexed.number(65536),
-      ),
-    );
-    final offset = _word32(indexed, indexed.add(AddI64(table, directory)), id);
-    indexed.end = Return(indexed.add(AddI64(table, offset)));
-  }
+  final value = digit.add(SubI64(byte, radix));
+  final prefix = digit.add(AddI64(digit.add(MulI64(offset, radix)), value));
+  digit.end = Jump(probe.edge([next, remaining, prefix]));
+  final rest = step.add(SubI64(remaining, byte));
+  final skip = step.add(EqualI64(byte, step.number(FrameTable._skip)));
+  step.end = Branch(
+    step.add(SelectI64(skip, byte, rest)),
+    probe.edge([next, rest, zero]),
+    hit.edge(),
+  );
+  final end = hit.advance(table, n, 4);
+  final plans = hit.add(AddI64(table, hit.add(LoadWord(end, .word32, 4))));
+  hit.end = Return(hit.add(AddI64(plans, offset)));
   miss.end = Return(miss.number(0));
   return f.finish();
 }

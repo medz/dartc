@@ -160,7 +160,7 @@ List<LirFunction> heapServices(
       _Refill().build()
     else
       _hole(everyAllocation: everyAllocation, compact: features.compact),
-    frameLookup(instructionBytes, uses: frames),
+    frameLookup(instructionBytes),
     _Collector(
       pages,
       anchor,

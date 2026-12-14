@@ -22,6 +22,7 @@ import dartc.optimize.constructions
 import dartc.optimize.chains
 import dartc.optimize.regions
 import dartc.runtime.collection
+import dartc.runtime.frames
 import dartc.runtime.layout
 import dartc.runtime.lifetime
 import dartc.runtime.runs

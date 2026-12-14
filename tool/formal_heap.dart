@@ -8,6 +8,7 @@ Future<void> _checkHeap(String lean, String bin) async {
     'import dartc.runtime.layout',
     'import dartc.runtime.lifetime',
     'import dartc.runtime.collection',
+    'import dartc.runtime.frames',
     'import dartc.runtime.runs',
     'import dartc.optimize.chains',
     'import dartc.optimize.scalars',
@@ -31,6 +32,8 @@ Future<void> _checkHeap(String lean, String bin) async {
       _rewinds(lines) +
       _checkRuns(lines);
   _rewrote(spans, 'heapServices refills');
+  final lookups = _frameIndex(lines);
+  _rewrote(lookups, 'FrameTable and frameLookup');
   final traces = _collections(lines);
   _rewrote(traces, 'heapServices and FrameTable');
   final lifetimes = _lifetimes(lines);
@@ -41,7 +44,7 @@ Future<void> _checkHeap(String lean, String bin) async {
   stdout.writeln(
     'Lean checks $checked layouts, $grants grants, $sites calls, $services native frames, $batches chains, '
     '$walks guarded walks, $spans refills and '
-    '$traces stack and collection traces, $lifetimes lifetime checks.',
+    '$lookups frame lookups, $traces stack and collection traces, $lifetimes lifetime checks.',
   );
 }
 

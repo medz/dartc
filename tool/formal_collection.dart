@@ -342,16 +342,6 @@ extension on _HeapTrace {
     for (final p in plans) {
       maps.add(p.offset, p.slots, p.registers, p.saved);
     }
-    if (live > 3) {
-      for (var i = 1; i <= 10; i++) {
-        maps.add(
-          wide.offset + i * unit,
-          caller.slots,
-          caller.registers,
-          caller.saved,
-        );
-      }
-    }
     data(heapSafepoints, maps.finish());
     for (final (i, p) in plans.indexed) {
       final record = frame + i * 4096;
@@ -563,6 +553,60 @@ int _checkRefills(List<String> lines) {
     check(next, limit, true);
     check(next, cap + 1, false);
     count += 2;
+  }
+  return count;
+}
+
+/// Cross both radix boundaries using known slot widths. A narrow slot
+/// takes one byte and a wide one takes five. Each plan ends in a stop.
+int _frameIndex(List<String> lines) {
+  final plans = <int, List<int>>{
+    0: [8],
+    2: [for (var i = 1; i <= 125; i++) i * 8],
+    128: [16],
+    130: [8, 16, for (var i = 0; i < 3250; i++) 2048 + i * 8],
+    16383: [],
+    16384: [24],
+  };
+  const slices = [
+    [(0, 0), (126, 2), (253, 128), (254, 130), (509, 16383), (511, 16384)],
+    <(int, int)>[],
+    <(int, int)>[],
+    [(0, 16384), (127, 0), (128, 2)],
+  ];
+  var count = 0;
+  for (final unit in [1, 4]) {
+    final width = 2048 ~/ unit;
+    final machine = _HeapTrace(unit, true);
+    final table = FrameTable(unit);
+    final queries = <int>{width, 2 * width, 4 * width};
+    for (final (i, row) in slices.indexed) {
+      for (final (pc, plan) in row) {
+        final key = i * width + pc;
+        table.add(key * unit, plans[plan]!, const [], const {});
+        queries.addAll([key, key + 1, key + 127]);
+      }
+    }
+    final bytes = table.finish();
+    machine.data(heapSafepoints, bytes);
+    final data = ByteData.sublistView(bytes);
+    final header = 4 * (slices.length + 2);
+    final directory = [
+      for (var i = 0; i < header; i += 4) data.getUint32(i, Endian.little),
+    ];
+    final keys = bytes.sublist(header, bytes.length - 16386);
+    final observed = [
+      for (final pc in queries) (pc, machine.call(lookupFrame, [pc * unit])),
+    ];
+    final results = [
+      for (final (pc, at) in observed)
+        (pc, at == 0 ? 0 : at - _HeapTrace._symbols[heapSafepoints]!),
+    ];
+    final claim = 'frame_index.accepts $width $slices $directory';
+    lines.add('example : $claim $keys $results = true := by decide +kernel');
+    keys[0] ^= 1;
+    lines.add('example : $claim $keys $results = false := by decide +kernel');
+    count += results.length;
   }
   return count;
 }

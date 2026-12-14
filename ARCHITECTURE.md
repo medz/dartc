@@ -622,7 +622,12 @@ A direct relocation to a runtime body with no calls needs no map since
 that body cannot enter the collector. Indirect calls retain their maps.
 [ProgramAssembly](pub/dartc_driver/lib/src/managed.dart) adds the final
 fragment addresses before [FrameTable](pub/dartc_runtime/lib/src/frames.dart)
-indexes those PCs in slices of 256 instruction units. A plan visits slots
+indexes those PCs in 2 KiB slices. Consecutive directory entries bound a
+slice. A byte below 127 advances the PC in instruction units and selects
+a plan. A byte of 127 advances without a match. Higher bytes supply the
+base-128 digits of the plan offset, most significant first. Each step
+consumes one byte. The [lookup proof](formal/lean/dartc/runtime/frames.lean)
+relates the result to the ordered call sites. A plan visits slots
 at word distances below the frame pointer and registers in the nearest
 callee's save area. Only then does it apply this frame's saves for its caller.
 At a native boundary the walker resumes at the suspended Dart frame.
