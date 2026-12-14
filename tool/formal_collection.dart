@@ -55,6 +55,7 @@ final class _HeapTrace(
   final grants = <int>[];
   int Function(int, int)? foreign;
   void Function(int)? observeLoad;
+  void Function(int)? observeMark;
   var _sp = frame, collections = 0;
 
   this {
@@ -70,6 +71,7 @@ final class _HeapTrace(
   }
 
   int store(int at, int value, [int n = 8]) {
+    if (n == 1 && value == 1) observeMark?.call(at);
     if (at == _symbols[heapState]! + youngCursor) {
       grants.add(value - load(at));
     }
@@ -414,7 +416,7 @@ final _storeBody = MirFunction(
   signature: const CallSignature(references: {0, 1}),
 ).lower();
 
-/// The second root is old and untouched. A second full trace or a duplicate
+/// One old root stays untouched. A second full trace or a duplicate
 /// remembered entry would visit an extra object.
 void _oldStore(List<String> lines, _HeapTrace m, Declaration? operation) {
   final remember = operation != null;
@@ -422,21 +424,38 @@ void _oldStore(List<String> lines, _HeapTrace m, Declaration? operation) {
   final a = [m.allocate(1), m.allocate(1)];
   m.objects.addAll({a.first: 0, a.last: 1});
   m.stack(1, a);
+  final marks = <int>[];
+  m.observeMark = marks.add;
   m.call(collectGarbage, []);
+  m.observeMark = null;
+  // The sweep boundary is only marked while the collector is running.
+  marks.removeWhere((at) => m.load(at, 1) != 1);
+  marks.sort();
+  final [table, _] = marks;
   m.reads.clear();
   final n = m.visited.length;
   a.add(m.allocate(2));
   m.objects[a.last] = 2;
   m.store(a.last + heapFormat.offsetOf(0), 42);
+  final index = operation == _storeBody.declaration ? 1 : 0;
+  final owner = a[index], reads = <int>[];
+  m.observeLoad = (at) {
+    if (marks.contains(at)) reads.add(at);
+  };
   for (var i = 0; i < 2; i++) {
     if (operation == _storeBody.declaration) {
-      m.call(_storeBody.declaration, [a.first, a.last]);
+      m.call(_storeBody.declaration, [owner, a.last]);
     } else {
-      m.store(a.first + heapFormat.offsetOf(0), a.last);
-      if (remember) m.call(rememberStore, [a.first]);
+      m.store(owner + heapFormat.offsetOf(0), a.last);
+      if (remember) m.call(rememberStore, [owner]);
     }
   }
-  _observe(lines, m, [0, 1], [(0, 2)], a, [32, 32, 16], remember);
+  m.observeLoad = null;
+  lines.add(
+    'example : collection.barrier ${a.first} $table $owner $reads '
+    '= $remember := by decide +kernel',
+  );
+  _observe(lines, m, [0, 1], [(index, 2)], a, [32, 32, 16], remember);
   if (m.visited.length != n + (remember ? 2 : 0)) {
     throw StateError('Unexpected young trace: ${m.visited.skip(n)}');
   }

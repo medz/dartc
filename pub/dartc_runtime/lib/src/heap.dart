@@ -43,7 +43,7 @@ extension on WordBlock {
   }
 }
 
-const _workTop = 56, _traced = 64, _old = 72, _threshold = 80;
+const _workTop = 56, _basis = 64, _old = 72, _threshold = 80;
 const _budget = 88;
 // Charge grants, independent of a region restoring an earlier cursor.
 const _top = 136, _spent = 144;
@@ -478,11 +478,8 @@ LirFunction _remember() {
   ValueId heap,
   ValueId object,
 ) {
-  final base = add(LoadWord(heap, .word, _start));
-  final granule = add(
-    UnsignedDivideI64(add(SubI64(object, base)), add(ConstI64(_granule))),
-  );
-  final marks = add(AddI64(base, add(ConstI64(_marks))));
+  final marks = add(LoadWord(heap, .word, _basis));
+  final granule = add(UnsignedDivideI64(object, add(ConstI64(_granule))));
   final address = add(AddI64(marks, granule));
   final needed = add(EqualI64(add(LoadWord(address, .byte)), add(ConstI64(1))));
   return (

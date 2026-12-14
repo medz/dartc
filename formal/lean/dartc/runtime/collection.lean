@@ -2,6 +2,29 @@ import Std
 
 namespace collection
 
+-- The arena starts on a page boundary. Fold the start into the table
+-- address once. The owner itself need only be word aligned.
+def markCell (base table owner : Nat) := table + (owner - base) / 16
+
+theorem rebase (base table owner : Nat) (page : base % 16 = 0)
+    (inside : base ≤ owner) (above : base ≤ table) :
+    table - base / 16 + owner / 16 = markCell base table owner := by
+  unfold markCell
+  omega
+
+-- The collector supplies the first mark address, independently of the
+-- address calculation in the barrier. A repeated write must test it again.
+def barrier (base table owner : Nat) (reads : List Nat) : Bool :=
+  decide (base % 16 = 0 ∧ base ≤ owner ∧ base ≤ table ∧
+    reads = List.replicate 2 (markCell base table owner))
+
+theorem barrier_sound {base table owner reads}
+    (ok : barrier base table owner reads = true) :
+    reads = [table - base / 16 + owner / 16, markCell base table owner] := by
+  obtain ⟨page, inside, above, rfl⟩ := of_decide_eq_true ok
+  rw [rebase base table owner page inside above]
+  rfl
+
 -- Live locations and both banks on the left are obtained from the code.
 -- The right banks and the sequence of reads come from the map and walker.
 structure FramePlan where

@@ -62,7 +62,6 @@ final class _Collector(
     final youngOnly = everyAllocation
         ? null
         : young.add(SignedLessI64(live, threshold));
-    young.add(StoreWord(heap, young.number(0), .word, _traced));
     young.end = youngOnly == null
         ? Jump(full.edge())
         : Branch(youngOnly, walk.edge(), full.edge());
@@ -96,6 +95,10 @@ final class _Collector(
 
   void _open(WordBlock mapped, ValueId block) {
     mapped.add(StoreWord(heap, block, .word, _start));
+    // Fold the aligned arena origin into the mark table address once.
+    final base = mapped.offset(block, _marks);
+    final index = mapped.add(UnsignedDivideI64(block, mapped.number(_granule)));
+    mapped.add(StoreWord(heap, mapped.add(SubI64(base, index)), .word, _basis));
     final last = mapped.offset(block, _chunk);
     mapped.grant(heap, block);
     // Collecting before every allocation keeps the limit at the cursor.
@@ -130,13 +133,7 @@ final class _Collector(
 
   void _resize(WordBlock drained, ValueId before, ValueId? youngOnly) {
     final due = f.block(), budgeted = f.block(), sized = f.block();
-    final marked = drained.add(
-      AddI64(
-        drained.add(LoadWord(heap, .word, _old)),
-        drained.add(LoadWord(heap, .word, _traced)),
-      ),
-    );
-    drained.add(StoreWord(heap, marked, .word, _old));
+    final marked = drained.add(LoadWord(heap, .word, _old));
     drained.end = youngOnly == null
         ? Jump(due.edge())
         : Branch(youngOnly, budgeted.edge(), due.edge());
@@ -287,8 +284,8 @@ final class _Collector(
         : plain.offset(plain.add(AddI64(object, bytes)), -1);
     final last = _lineMark(plain, lastByte);
     final first = _lineMark(plain, object);
-    final used = plain.add(LoadWord(heap, .word, _traced));
-    plain.add(StoreWord(heap, plain.add(AddI64(used, bytes)), .word, _traced));
+    final used = plain.add(LoadWord(heap, .word, _old));
+    plain.add(StoreWord(heap, plain.add(AddI64(used, bytes)), .word, _old));
     plain.add(StoreWord(first, plain.number(-1), .byte));
     plain.add(StoreWord(last, plain.number(-1), .byte));
     if (features.compact) {
