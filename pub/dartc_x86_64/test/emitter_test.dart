@@ -83,6 +83,35 @@ void main() {
     expect(code.code, expected.finish().text.bytes);
   });
 
+  test('a nullable field falls through to its non-null value', () {
+    const fn = (library: 'test', name: 'payload');
+    final f = WordBuilder(fn);
+    final b = f.block(1), none = f.block(), read = f.block(), join = f.block(1);
+    final p = b.add(LoadReference(b.parameters.single, 24));
+    b.end = Branch(b.add(EqualI64(p, b.number(0))), none.edge(), read.edge());
+    none.end = Jump(join.edge([none.number(42)]));
+    read.end = Jump(join.edge([read.add(LoadWord(p, .word, 16))]));
+    join.end = Return(join.parameters.single);
+    final code = compileFunction(
+      f.finish(signature: const CallSignature(references: {0})),
+      fn.name,
+      (d) => d.name,
+    );
+    final miss = CodeLabel(), done = CodeLabel();
+    const r = X64Assembler.rax;
+    final expected = X64Assembler()
+      ..load(r, const Memory(X64Assembler.rdi, offset: 24))
+      ..test(r, r)
+      ..jumpIf(.equal, miss)
+      ..load(r, const Memory(r, offset: 16))
+      ..bind(done)
+      ..ret()
+      ..bind(miss)
+      ..constant(r, 42)
+      ..jump(done);
+    expect(code.code, expected.finish().text.bytes);
+  });
+
   test('only a matching result register permits a tail jump', () {
     const fn = (library: 'test', name: 'forward');
     const callee = (library: 'test', name: 'callee');

@@ -355,12 +355,58 @@ int _heapWords(StringBuffer out) {
   return total;
 }
 
+int _nullableLoads(StringBuffer out) {
+  const id = (library: 'formal', name: 'nullable');
+  var count = 0;
+  for (final (link, field, missing) in [
+    (8, 16, -1),
+    (16, 8, -8),
+    (32, 48, -65),
+    (120, 112, -512),
+  ]) {
+    final f = WordBuilder(id);
+    final b = f.block(1), miss = f.block(), read = f.block(), done = f.block(1);
+    final p = b.add(LoadReference(b.parameters.single, link));
+    b.end = Branch(b.add(EqualI64(p, b.number(0))), miss.edge(), read.edge());
+    miss.end = Jump(done.edge([miss.number(missing)]));
+    read.end = Jump(done.edge([read.add(LoadWord(p, .word, field))]));
+    done.end = Return(done.parameters.single);
+    final body = f.finish(signature: const CallSignature(references: {0}));
+    verifyLir(body, {id: 1});
+    final order = [
+      for (final block in Allocation(body).layout()) block.id.index,
+    ];
+    final a = Uint32List.sublistView(
+      arm.compileFunction(body, id.name, (d) => d.name).code,
+    );
+    final x = compileFunction(body, id.name, (d) => d.name).code;
+    void check(List<int> ac, List<int> xc, List<int> blocks, bool ok) =>
+        out.writeln(
+          'example : heap_words.nullable $ac $xc $blocks $link '
+          '$field ($missing) = $ok := by decide +kernel',
+        );
+    check(a, x, order, true);
+    if (count == 0) {
+      check(a, x, [...order]..removeLast(), false);
+      for (final (i, bits) in [1024, 1 << 24, 1024, 1, 32, 1].indexed) {
+        check([...a]..[i] ^= bits, x, order, false);
+      }
+      for (final i in [2, 3, 6, 7, 8, 12, 13, 17, 22]) {
+        check(a, [...x]..[i] ^= 1, order, false);
+      }
+    }
+    count++;
+  }
+  _rewrote(count, 'nullable field reads');
+  return count;
+}
+
 /// Both AArch64 hosts use this instruction selector. Test a reverse
 /// pair whose second result can overwrite its input register.
 int _heapBases(StringBuffer out) {
   const id = (library: 'formal', name: 'heapBase');
   const isolated = {heapState: 0};
-  var count = 0;
+  var count = _nullableLoads(out);
   for (final linux in [false, true]) {
     final body = _HeapTrace(4, linux).code[allocateInitialized]!;
     final fn = arm.compileFunction(

@@ -483,6 +483,16 @@ branch destinations. For a word-aligned payload of at least one word,
 remaining extent, never touches the tag and leaves no uncovered byte.
 The two stores may both clear the first word.
 
+For a null check with a constant default, a common successor lets the
+non-null arm run straight through. A default jump has neither a reference
+load nor a branch, so it cannot participate in the scheduling of reference
+walks. `schedule_sound` proves the stable partition preserves all labelled
+blocks. `nullable_sound` additionally checks the emitted conditional loads
+on both ISAs, including which addresses the caller observes and whether
+the second field is read. This instruction check covers word loads with
+small displacements and negative immediate defaults. It assumes readable
+fields on the traversed path.
+
 The arena membership check rotates a byte distance by three and shifts
 it right by one. A nonzero alignment bit then lands above the largest
 possible mark index. `membership_sound` decodes the query emitted on each

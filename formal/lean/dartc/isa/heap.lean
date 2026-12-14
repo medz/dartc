@@ -261,4 +261,61 @@ theorem clear_done (stop : cursor ≤ base + 16) (p : Nat) (lo : base + 8 ≤ p)
     (hi : p < limit) :
     (base + 8 ≤ p ∧ p < base + 16) ∨ (cursor ≤ p ∧ p < limit) := by omega
 
+-- A default block is a constant jump. It can be neither a walk step
+-- (which reads a reference) nor a loop header (which branches).
+-- Delaying such blocks preserves the entry and every labelled body.
+def schedule (hot : α → Bool) (entry : α) (rest : List α) :=
+  entry :: (rest.filter hot ++ rest.filter fun b => !hot b)
+
+theorem schedule_sound (hot : α → Bool) (entry : α) (rest : List α) :
+    (schedule hot entry rest).Perm (entry :: rest) :=
+  (List.filter_append_perm hot rest).cons entry
+
+-- Decode both reads, the conditional transfer to the default and its
+-- jump back to the shared return. X0 is both argument and result on
+-- AArch64. The first x64 load goes from RDI to RAX.
+structure Lookup where
+  link : Nat
+  field : Nat
+  absent : W
+  deriving DecidableEq
+
+def nullableArm (code : List Nat) : Option Lookup := do
+  let [a,0xb4000060,b,0xd65f03c0,c,0x17fffffe] := code | none
+  let offset := fun w : Nat => w / 1024 % 4096
+  let n := c / 32 % 65536
+  guard (a = 0xf9400000 + offset a * 1024 ∧ b = 0xf9400000 + offset b * 1024 ∧
+    c = 0x92800000 + n * 32)
+  return ⟨offset a * 8,offset b * 8,~~~(BitVec.ofNat 64 n)⟩
+
+def nullableAmd (code : List Nat) : Option Lookup := do
+  let [0x48,0x8b,0x47,a,0x48,0x85,0xc0,0x74,5,0x48,0x8b,0x40,b,0xc3,
+        0x48,0xc7,0xc0,w,x,y,z,0xeb,0xf6] := code | none
+  guard (a < 128 ∧ b < 128)
+  return ⟨a,b,(BitVec.ofNat 32 (little w x y z)).signExtend 64⟩
+
+def observe (base : W) (mem : W → W) (query : Lookup) : List W × W :=
+  let first := base + BitVec.ofNat 64 query.link
+  let ref := mem first
+  let second := ref + BitVec.ofNat 64 query.field
+  if ref = 0 then ([first],query.absent) else ([first,second],mem second)
+
+def nullable (arm amd order : List Nat) (link field : Nat) (missing : Int) : Bool :=
+  let query : Lookup := ⟨link,field,BitVec.ofInt 64 missing⟩
+  decide (order = schedule (· != 1) 0 [1,2,3] ∧
+    nullableArm arm = some query ∧ nullableAmd amd = some query)
+
+theorem nullable_sound (ok : nullable arm amd order link field missing = true)
+    (base : W) (mem : W → W) :
+    order.Perm [0,1,2,3] ∧
+    let first := base + BitVec.ofNat 64 link
+    let ref := mem first
+    let next := ref + BitVec.ofNat 64 field
+    let expected := if ref = 0 then ([first],BitVec.ofInt 64 missing) else ([first,next],mem next)
+    (nullableArm arm).map (observe base mem) = some expected ∧
+    (nullableAmd amd).map (observe base mem) = some expected := by
+  simp only [nullable, decide_eq_true_eq] at ok
+  rw [ok.1,ok.2.1,ok.2.2]
+  exact ⟨schedule_sound _ _ _, rfl, rfl⟩
+
 end heap_words

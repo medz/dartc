@@ -162,7 +162,30 @@ base class RegisterAllocation(
   List<BasicBlock<WordOp>> layout({BlockId? earlyExit}) {
     final blocks = function.blocks;
     final walks = <BlockId, BasicBlock<WordOp>>{};
+    final defaults = <BlockId>{};
     if (references.isNotEmpty) {
+      // Let a non-null reference continue to its field read. A constant
+      // default has no other work to do before its jump to the join.
+      for (var i = 0; i + 2 < blocks.length; i++) {
+        final next = blocks[i + 1], other = blocks[i + 2];
+        if ((blocks[i].end, next.end, other.end)
+            case (
+              Branch(:final condition, :final yes, :final no),
+              Jump(edge: final a),
+              Jump(edge: final b),
+            )
+            when yes.block == next.id &&
+                no.block == other.id &&
+                a.block == b.block &&
+                a.block != other.id &&
+                !other.cold &&
+                next.definitions.every((d) => d.$2 is ConstI64)) {
+          if (comparisons[condition] case EqualI64(:final left, :final right)
+              when references.contains(left) && constants[right] == 0) {
+            defaults.add(next.id);
+          }
+        }
+      }
       for (final b in blocks.skip(1)) {
         if (b.end case Jump(:final edge) || Branch(yes: final edge)
             when edge.block != b.id &&
@@ -188,14 +211,15 @@ base class RegisterAllocation(
         moved.add(step);
       }
     }
+    bool after(BasicBlock<WordOp> b) => b.cold || defaults.contains(b.id);
     return [
       for (final b in blocks)
-        if (!b.cold && b.id != earlyExit && !moved.contains(b)) ...[
+        if (!after(b) && b.id != earlyExit && !moved.contains(b)) ...[
           ?before[b.id],
           b,
         ],
       for (final b in blocks)
-        if (b.cold && b.id != earlyExit) b,
+        if (after(b) && b.id != earlyExit) b,
       if (earlyExit != null) blocks.firstWhere((b) => b.id == earlyExit),
     ];
   }
