@@ -64,7 +64,8 @@ that need code from the existing compiler.
 
 For native references, select only `heap` or append `--references` to
 the command above. This runs all eight shared heap comparisons per host,
-plus the [historical controls](history.md) and 2,000-list input. Every
+plus the [historical controls](history.md), the 2,000-list input and
+[three object programs](structures.md) at one and 64 repetitions. Every
 comparison emits its own receipt. The full run also covers the application
 suite, SDK measurements, parallel ownership and compiler self-builds.
 

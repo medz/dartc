@@ -1,6 +1,14 @@
 part of 'heap_bench.dart';
 
-const _historical = {'lists', 'sum', 'record_sum', 'sieve', 'trees'};
+const _structures = {'wide', 'links', 'objects'};
+const _historical = {
+  'lists',
+  'sum',
+  'record_sum',
+  'sieve',
+  'trees',
+  ..._structures,
+};
 
 /// Keep the input from bench/run.dart intact. A second input scales
 /// transient work while keeping the same startup and retained roots.
@@ -24,7 +32,11 @@ extension on _Comparison {
       return;
     }
 
-    final copies = name == 'trees' ? 4 : 8;
+    final copies = switch (name) {
+      'trees' => 4,
+      _ when _structures.contains(name) => 64,
+      _ => 8,
+    };
     final more = work * copies;
     final source = File(path('long-$name.dart'));
     source.writeAsStringSync(_repeatEntry(p.entry, name, copies));
@@ -71,9 +83,16 @@ extension on _Comparison {
     int work,
     int copies,
   ) {
-    final extract = referenceSources('bench/history.md', scratch);
+    final structure = _structures.contains(p.name);
+    final extract = referenceSources(
+      structure ? 'bench/structures.md' : 'bench/history.md',
+      scratch,
+    );
     final kind = p.name == 'record_sum' ? 'sum' : p.name;
-    final caller = extract('$kind.caller.c');
+    final caller = extract(structure ? 'structures.c' : '$kind.caller.c');
+    if (structure) extract('structures.h');
+    if (kind == 'objects') extract('observations.h');
+    final stem = structure ? 'structures' : kernel;
     if (kind == 'trees') extract('tree.h');
     final arch = _host.split('-').last;
     for (final (tool, source) in [('c', 'kernel.c'), ('assembly', '$arch.S')]) {
@@ -82,11 +101,12 @@ extension on _Comparison {
         '-g0',
         '-fwrapv',
         if (p.name == 'record_sum') '-DRECORD',
-        if (kind == 'sum') '-DREPEATS=$copies',
+        if (structure) '-D${kind.toUpperCase()}',
+        if (kind == 'sum' || structure) '-DREPEATS=$copies',
         if (kind == 'sieve') '-DROUNDS=${4 * copies}',
         if (kind == 'trees') '-DEXTRA=${4 + copies.bitLength - 1}',
         caller,
-        extract('$kernel.$source'),
+        extract('$stem.$source'),
         '-o',
         path(tool),
       ]);
@@ -116,9 +136,9 @@ String _repeatEntry(File source, String name, int copies) => switch (name) {
   _ =>
     '''
 import '${source.absolute.uri}' as original;
-void main(${name == 'sieve' ? '' : 'List<String> args'}) {
+void main(${name == 'sieve' || _structures.contains(name) ? '' : 'List<String> args'}) {
   for (var i = 0; i < $copies; i++) {
-    original.main(${name == 'sieve' ? '' : 'args'});
+    original.main(${name == 'sieve' || _structures.contains(name) ? '' : 'args'});
   }
 }
 ''',

@@ -185,15 +185,7 @@ final class _Comparison(
     print('Required stdout SHA-256 `${expected.hash}`.');
     _checkStrict(previous, p, 'before-$name', oldReport, expected);
     final pure = report == 'backend=ssa target=$_host';
-    if (const {
-          'short',
-          'kept',
-          ..._historical,
-          'objects',
-          'wide',
-          'links',
-          'scalar',
-        }.contains(name) &&
+    if (const {'short', 'kept', ..._historical, 'scalar'}.contains(name) &&
         !pure) {
       throw StateError('$name requires complete SSA ownership.');
     }
