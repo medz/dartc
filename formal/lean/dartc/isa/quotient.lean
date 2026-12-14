@@ -162,10 +162,36 @@ private def load (r : Nat) (code : List Nat) : Option Nat := do
     value := control.wide false true value part pos
   return value.toNat
 
+def corrected (d : Nat) (r : Int) : BitVec 64 :=
+  let w := BitVec.ofInt 64 r
+  w + (BitVec.ofNat 64 d &&& w.sshiftRight 63)
+
+-- MSUB leaves the truncating remainder. The shifted AND selects the
+-- divisor exactly when the remainder is negative, including at -2^63.
+theorem euclidean (pos : 0 < d) (small : d < 2 ^ 31) (x : Int) :
+    corrected d (x.tmod d) = BitVec.ofInt 64 (x % d) := by
+  have p : 0 < (d : Int) := by omega
+  have low := Int.lt_tmod_of_pos x p
+  have high := Int.tmod_lt_of_pos x p
+  have sign (w a : BitVec 64) :
+      (a &&& w.sshiftRight 63) = if w.msb then a else 0 := by bv_decide
+  have fits := BitVec.toInt_ofInt_eq_self (w := 64) (n := x.tmod d)
+    (by decide) (by omega) (by omega)
+  have rem := Int.emod_eq_tmod (a := x) (b := d)
+  have lo := Int.emod_nonneg x (Int.ne_of_gt p)
+  have hi := Int.emod_lt_of_pos x p
+  rw [Int.natAbs_natCast] at rem
+  simp only [corrected, sign, BitVec.msb_eq_toInt, fits, decide_eq_true_eq]
+  split at rem
+  · simp [show ¬ x.tmod d < 0 by omega, rem]
+  · rw [ite_eq_left (by omega), rem, BitVec.ofInt_add, BitVec.ofInt_natCast]
+
 -- X14 holds the divisor, X19 the dividend and X7 the quotient.
+-- X0 receives the remainder. X1 holds the adjustment before ADD.
 def arm (d m k : Nat) (code : List Nat) : Bool :=
   let tail := [0x9b477e67] ++ (if m ≥ bound then [0x8b1300e7] else []) ++
-    (if k = 0 then [] else [0x9340fce7 + k * 65536]) ++ [0xcb93fce7]
+    (if k = 0 then [] else [0x9340fce7 + k * 65536]) ++
+    [0xcb93fce7, 0x9b0ecce0, 0x8a80fdc1, 0x8b010000]
   let split := if d < 65536 ∨ d % 65536 = 0 then 1 else 2
   let endLoad := code.length - tail.length
   let factor := (code.take endLoad).drop split
@@ -198,11 +224,16 @@ theorem sound (ok : accepts d m k a b = true) (x : Int)
     (lo : -(bound : Int) ≤ x) (hi : x < bound) :
     arm d m k a = true ∧ amd d m k b = true ∧ d % base ≠ base - 1 ∧
     (-(bound : Int) ≤ high x m ∧ high x m < bound) ∧
-    divide x m k = x.tdiv d ∧ x + divide x m k * (-(d : Int)) = x.tmod d := by
+    divide x m k = x.tdiv d ∧ x + divide x m k * (-(d : Int)) = x.tmod d ∧
+    corrected d (x + divide x m k * (-(d : Int))) = BitVec.ofInt 64 (x % d) := by
   simp only [accepts, Bool.and_eq_true] at ok
   obtain ⟨⟨⟨⟨hd, _⟩, h⟩, ha⟩, hb⟩ := ok
   have small : d < 2 ^ 31 := of_decide_eq_true hd
   have safe : d % base ≠ base - 1 := by unfold base; omega
-  exact ⟨ha, hb, safe, fits h x lo hi, exact_division h x lo hi⟩
+  have ⟨div, rem⟩ := exact_division h x lo hi
+  have pos : 0 < d := by
+    simp only [valid, Bool.and_eq_true, decide_eq_true_eq] at h
+    exact h.1.1.1.1
+  exact ⟨ha, hb, safe, fits h x lo hi, div, rem, by rw [rem]; exact euclidean pos small x⟩
 
 end quotient

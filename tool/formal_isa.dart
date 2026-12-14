@@ -47,7 +47,17 @@ int _quotients(StringBuffer out) {
     final (m, k) = reciprocal(d)!;
     final a = Arm64Assembler()
       ..constant(14, d)
-      ..sdiv(7, 19, 14);
+      ..sdiv(7, 19, 14)
+      ..msub(0, 7, 14, 19)
+      ..asrImmediate(1, 0, 63);
+    if (Arm64Assembler.maskOf(d) != null) {
+      a.andImmediate(1, 1, d);
+    } else {
+      a
+        ..constant(14, d)
+        ..and(1, 1, 14);
+    }
+    a.add(0, 0, 1);
     final words = ByteData.sublistView(a.finish().text.bytes);
     final arm = [
       for (var i = 0; i < words.lengthInBytes; i += 4)

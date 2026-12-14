@@ -26,7 +26,7 @@ proof does not cover fails.
 | [Native batches](lean/dartc/runtime/ranges.lean) | A claim makes progress, accepted slices cover each index once, wrapping sums commute, split copies cannot overwrite a source byte and team size respects demand and limits | Observations of the scheduler, worker entries and transfer LIR |
 | [Thread lifetime](Threads.tla) | In the explored interleavings each claim has one owner, the caller waits for all publications and shutdown either joins every worker or aborts on a failed join | Claim, join and abort traces of the interpreted native services |
 | [Native instruction encoding](lean/dartc/isa/encoding.lean) | A64 logical operations apply the requested mask, local branches reach their labels and x86-64 LEA computes the requested address | Instruction bytes, symbols, relocations and the offset map from the ISA assemblers |
-| [Signed division](lean/dartc/isa/quotient.lean) | A rounded reciprocal gives the truncating quotient and signed remainder for every 64-bit dividend | A64 words and x86-64 bytes from constant load through division |
+| [Signed division](lean/dartc/isa/quotient.lean) | A rounded reciprocal gives the truncating quotient and signed remainder for every 64-bit dividend. Sign correction gives the Euclidean remainder | A64 words through remainder adjustment and x86-64 bytes through division |
 | [Reading by class tag](lean/dartc/optimize/reader.lean) | A tag comparison or an exact pair selects the same operands and operation | Dispatch MIR, the projection from the leaf inliner and its lowered loads |
 | [Scaled addresses](lean/dartc/optimize/reader.lean) | Subtracting the tag times a stride gives the selected address | Complete AAPCS64 and System V leaves using a shift or signed immediate |
 | [Field products](lean/dartc/optimize/reader.lean) | Multiplying by the selected word gives the wrapped product of the two fields | Complete System V x64 leaves with a base or scaled index, either factor order and signed displacements |
@@ -142,7 +142,12 @@ Splitting the initial scale into 32-bit limbs establishes the division
 invariant. Each doubling preserves it and the search stops by `floor(log2 d)`.
 
 The check reads the actual instruction sequences, including immediate
-loads. On x86-64 a positive divisor cannot equal the all-ones overflow
+loads. On AArch64, MSUB produces the signed remainder. The shifted AND
+selects the original divisor exactly for a negative remainder. Adding it
+gives the Euclidean result required by [num.%](../src/sdk/std/lib/core/num.dart#L126-L152).
+The mask must survive MSUB and ASR, and AND must overwrite the shift result.
+
+On x86-64 a positive divisor cannot equal the all-ones overflow
 operand. MOVABS may replace that adjacent compare, its equality branch
 and CQO. The multiply overwrites RDX and IDIV leaves arithmetic flags
 undefined. The check assumes the ISA semantics of

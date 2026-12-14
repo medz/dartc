@@ -17,6 +17,21 @@ void main() {
     expect(code.getUint32(12, .little), 0x9ace0e73);
   });
 
+  test('a shift stays visible at a label or when its result survives', () {
+    final a = Arm64Assembler()
+      ..constant(14, 40)
+      ..asrImmediate(1, 0, 63)
+      ..bind(CodeLabel())
+      ..and(1, 1, 14)
+      ..constant(14, 40)
+      ..asrImmediate(1, 0, 63)
+      ..and(0, 1, 14);
+    final code = ByteData.sublistView(a.finish().text.bytes);
+    expect(code.getUint32(4, .little), 0x937ffc01);
+    expect(code.getUint32(16, .little), 0x937ffc01);
+    expect(code.getUint32(20, .little), 0x8a0e0020);
+  });
+
   test('every canonical logical immediate round-trips', () {
     var count = 0;
     for (var size = 2; size <= 64; size *= 2) {

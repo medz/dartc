@@ -74,6 +74,7 @@ final class Arm64Assembler() extends Assembler {
 
   @override
   void constant(int d, int value) {
+    if (d != 31 && literalOf(d) == value) return;
     for (final word in a64.materialize(d, value)) {
       _emit(word);
     }
@@ -90,11 +91,16 @@ final class Arm64Assembler() extends Assembler {
   void add(int d, int n, int m) => _emit(a64.addRegisters(d, n, m));
   void sub(int d, int n, int m) => _emit(a64.subRegisters(d, n, m));
   void mul(int d, int n, int m) => _emit(a64.multiply(d, n, m));
-  void msub(int d, int n, int m, int a) =>
-      _emit(a64.subtractProduct(d, n, m, a));
+  void msub(int d, int n, int m, int a) {
+    final before = offset;
+    _emit(a64.subtractProduct(d, n, m, a));
+    keepLiteral(before, d);
+  }
+
   void sdiv(int d, int n, int m) {
     if (d != 31 && n != 31 && m != 31 && n != d && m != d) {
-      if (reciprocal(literalOf(m)) case (final factor, final bits)) {
+      final divisor = literalOf(m);
+      if (reciprocal(divisor) case (final factor, final bits)) {
         if (maskOf(factor - 1) case final mask?) {
           _registers(0xb2000000 | mask << 10, d, 31);
           addSigned(d, d, 1);
@@ -105,6 +111,7 @@ final class Arm64Assembler() extends Assembler {
         if (factor < 0) add(d, d, n);
         if (bits > 0) asrImmediate(d, d, bits);
         _registers(0xcb80fc00, d, d, n);
+        noteLiteral(m, divisor!);
         return;
       }
     }
@@ -112,7 +119,24 @@ final class Arm64Assembler() extends Assembler {
   }
 
   void subExtended(int d, int n, int m) => _registers(0xcb206000, d, n, m);
-  void and(int d, int n, int m) => _registers(0x8a000000, d, n, m);
+  void and(int d, int n, int m) {
+    if (d == n && _shiftedAnd(d, m) || d == m && _shiftedAnd(d, n)) return;
+    _registers(0x8a000000, d, n, m);
+  }
+
+  // The mask is still in a register and no label splits ASR from its
+  // only consumer. Read the original source and replace the shift in place.
+  bool _shiftedAnd(int d, int m) {
+    if (d == 31 || m == 31 || d == m || literalOf(m) == null) return false;
+    final at = offset - 4;
+    final word = _words.readWord(at);
+    if ((word & 0xffc0fc1f) != (0x9340fc00 | d)) return false;
+    final source = (word >> 5) & 31;
+    final shift = (word >> 16) & 63;
+    _words.setWord(at, 0x8a800000 | source << 16 | shift << 10 | m << 5 | d);
+    return true;
+  }
+
   void orr(int d, int n, int m) => _emit(a64.orRegisters(d, n, m));
   void eor(int d, int n, int m) => _registers(0xca000000, d, n, m);
   void lsl(int d, int n, int m) => _emit(a64.shiftLeftRegister(d, n, m));
@@ -161,8 +185,11 @@ final class Arm64Assembler() extends Assembler {
       _emit(a64.shiftLeft(d, n, _shift(count)));
   void lsrImmediate(int d, int n, int count) =>
       _emit(a64.shiftRight(d, n, _shift(count)));
-  void asrImmediate(int d, int n, int count) =>
-      _registers(0x9340fc00 | _shift(count) << 16, d, n);
+  void asrImmediate(int d, int n, int count) {
+    final before = offset;
+    _registers(0x9340fc00 | _shift(count) << 16, d, n);
+    keepLiteral(before, d);
+  }
 
   /// The N, immr and imms fields of a logical immediate. Rotate the first
   /// circular run of ones to bit zero. The next run gives the period.
@@ -186,6 +213,11 @@ final class Arm64Assembler() extends Assembler {
   void _logical(int opcode, int d, int n, int value) {
     final mask = maskOf(value);
     if (mask == null) throw ArgumentError.value(value, 'value');
+    if (opcode == 0x92000000 && d == n) {
+      if (registerForLiteral(value) case final m? when _shiftedAnd(d, m)) {
+        return;
+      }
+    }
     _registers(opcode | mask << 10, d, n);
   }
 

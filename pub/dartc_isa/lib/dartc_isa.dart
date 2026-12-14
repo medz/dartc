@@ -49,6 +49,9 @@ abstract base class Assembler() {
   int? literalOf(int register) =>
       _at == offset && _register == register ? _literal : null;
 
+  int? registerForLiteral(int value) =>
+      _at == offset && _literal == value ? _register : null;
+
   void bind(CodeLabel label) {
     _at = -1;
     _end = -1;
