@@ -192,13 +192,17 @@ final class ManagedFrame._(
 /// Select the required services after the final call graph is known. The
 /// addresses used by the collector include the complete prefix and all
 /// fragments, after the instruction selectors have relaxed branch widths.
-final class ProgramAssembly(final Target target) {
+final class ProgramAssembly(
+  final Target target, {
+  final BridgeCompiler? compiler,
+}) {
   final _points = <Safepoint>[];
+  late final _fixed = {...ManagedHeap._services, ...?compiler?._symbols.values};
 
   /// A loop use weighs eight ordinary uses. Only expand a tag and up to
   /// two payload words at a repeated use. The miss keeps its own return PC
   /// for the GC, exception and source tables.
-  static int call<S>(
+  int call<S>(
     Assembler code,
     Map<String, int> isolated,
     int? weight,
@@ -206,7 +210,7 @@ final class ProgramAssembly(final Target target) {
     S signature,
     void Function(String, S) invoke,
   ) {
-    if (!ManagedHeap._services.contains(symbol)) {
+    if (!_fixed.contains(symbol)) {
       invoke(symbol, signature);
       return code.offset;
     }
@@ -226,8 +230,8 @@ final class ProgramAssembly(final Target target) {
         }
       }
     }
-    // Heap entries take only fixed word arguments. In particular, there
-    // is no vector argument count in AL as for a variadic AMD64 call.
+    // Heap services and mixed entries have a fixed word ABI. Only an
+    // external call that may be variadic needs a vector count in AL.
     code.call(symbol);
     return code.offset;
   }
@@ -255,7 +259,6 @@ final class ProgramAssembly(final Target target) {
     required String anchor,
     required String? buildId,
     ManagedHeap? heap,
-    BridgeCompiler? compiler,
     SsaCodeContract? contract,
     void Function(int)? onBodies,
   }) {

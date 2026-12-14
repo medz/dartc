@@ -365,7 +365,7 @@ final class FunctionEmitter(
     final int pc;
     switch (call) {
       case Call(:final symbol):
-        pc = ProgramAssembly.call(
+        pc = _program.call(
           _machine.assembler,
           _machine.isolated,
           _liveness.intervals[call]?.weight,

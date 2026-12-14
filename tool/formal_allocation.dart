@@ -72,7 +72,7 @@ void _allocationImage(List<String> lines, Target target, int base) {
       throw StateError('Expected a single tag argument for $fields fields');
     }
     final from = a.offset;
-    final pc = ProgramAssembly.call(
+    final pc = assembly.call(
       a,
       isolated,
       weight,

@@ -11,7 +11,7 @@ drops `StackMap` and `src/lib/lower.dart` drops `classTableSymbol`.
 
 | Callers | What they use |
 | --- | --- |
-| `driver/compile.dart`, `emit/code.dart`, `emit/emit.dart` | `BridgeCompiler` and `ProgramAssembly.finish` select reachable bodies and services and lay out the final image for executables and libraries. |
+| `driver/compile.dart`, `emit/code.dart`, `emit/emit.dart` | `ProgramAssembly` receives the `BridgeCompiler` that declares the fixed word calls. Its `finish` selects reachable bodies and services and lays out the final image for executables and libraries. |
 | `emit/function.dart`, `emit/support.dart` | `ProgramAssembly.call` replaces the direct transfer and returns its continuation. The source and exception tables use that PC. `ProgramAssembly.frame` receives the PC, live stack and register locations and offsets of saves. |
 | `translate/program.dart`, `translate/function_table.dart`, `translate/classes.dart`, `hir/class.dart`, `hir/module.dart`, `optimize/calls.dart`, `optimize/optimize.dart` | The bridge supplies `classTags`, `imports`, `BridgeEffects.require` and `stores`. Keep imported entry points and constructed classes reachable. A field that SSA writes has no closed set of stores in the other compiler. |
 | `lower/dispatch.dart`, `lower/function.dart`, `lower/boxes.dart` | `ManagedHeap.format` gives field, header and inline offsets. `HeapEntry.allocation` selects a direct call for fixed or variable storage. Reference stores use `rememberOwner`. |

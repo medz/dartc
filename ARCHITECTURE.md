@@ -587,7 +587,9 @@ SSA constructors fill each field before a read or a collecting call.
 They take aligned storage directly, including after a refill. Callers
 that can publish an unfinished object use `HeapEntry.reserve` or a fixed
 width entry. These clear the payload even when reusing a dirty run.
-The driver calls a declared heap entry with its fixed word signature.
+The driver uses the fixed word signature for heap entries and for the
+symbols the SSA compiler offers to mixed callers. The same compiler
+selects the reachable entries at final assembly.
 On [System V AMD64](https://gitlab.com/x86-psABIs/x86-64-ABI/-/blob/master/x86-64-ABI/low-level-sys-info.tex)
 only calls that may have variable arguments need a vector register count
 in AL. Other symbols keep their caller's ABI.

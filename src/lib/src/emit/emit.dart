@@ -36,7 +36,8 @@ NativeObject emitCode(
   final isolate = _isolateData(module);
   machine.isolated = isolate.offsets;
   final functions = <String, int>{textSymbol: 0};
-  final program = ProgramAssembly(target), targets = <ThrowTarget>[];
+  final program = ProgramAssembly(target, compiler: compiler),
+      targets = <ThrowTarget>[];
   final places = <(int, LirPlace)>[];
   final fixed = fixedRoots(module);
 
@@ -74,7 +75,6 @@ NativeObject emitCode(
     code.text,
     finalOffset: code.finalOffset,
     heap: module.heap,
-    compiler: compiler,
     contract: contract,
     onBodies: onBodies,
     isolated: isolate.offsets,
