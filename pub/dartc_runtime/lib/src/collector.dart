@@ -23,6 +23,7 @@ final class _Collector(
   final f = WordBuilder(collectGarbage);
   late final ValueId heap, start, end, marks, bottom;
   late final ValueId lines, layouts, granules;
+  late final ValueId far;
 
   bool get reuse => features.inline && !everyAllocation;
 
@@ -44,7 +45,15 @@ final class _Collector(
     _open(mapped, block);
 
     end = young.add(LoadWord(heap, .word, _end));
-    granules = young.markIndex(start, end, aligned: true);
+    final low = young.markIndex(start, end, aligned: true);
+    granules = low;
+    if (reuse) {
+      far = young.markIndex(
+        start,
+        young.add(LoadWord(heap, .word, _back)),
+        aligned: true,
+      );
+    }
     marks = young.offset(start, _marks);
     bottom = young.offset(marks, _work - _marks);
     final old = young.add(LoadWord(heap, .word, _old));
@@ -66,16 +75,19 @@ final class _Collector(
         ? Jump(full.edge())
         : Branch(youngOnly, walk.edge(), full.edge());
 
-    final capacity = full.distance(start, end);
-    final lineCount = full.add(
-      UnsignedDivideI64(capacity, full.number(_lineBytes)),
+    final lowStart = full.add(
+      SubI64(
+        marks,
+        full.add(
+          UnsignedDivideI64(
+            full.distance(start, end),
+            full.number(8 * _lineBytes),
+          ),
+        ),
+      ),
     );
-    _clear(
-      full,
-      full.add(SubI64(marks, lineCount)),
-      full.add(AddI64(marks, granules)),
-      walk,
-    );
+    final upper = reuse ? _clearUpper(walk) : walk;
+    _clear(full, lowStart, full.add(AddI64(marks, low)), upper);
     full.add(StoreWord(heap, full.number(0), .word, _old));
     // Marking everything from the roots needs no remembered objects.
     full.add(StoreWord(heap, bottom, .word, _workTop));
@@ -86,11 +98,47 @@ final class _Collector(
     late final setup = f.block();
     _walk(walk, () => _globals(_registrations(setup)));
     final drained = f.block();
-    lines = setup.offset(marks, -1);
+    lines = setup.offset(marks, -8);
     layouts = setup.add(DataAddress(heapLayouts));
     setup.end = Jump(_drain(drained).edge());
     _resize(drained, old, youngOnly);
     return f.finish();
+  }
+
+  /// The two occupied parts share the same mark and line tables.
+  /// Leave the unreached interval between their frontiers untouched.
+  WordBlock _clearUpper(WordBlock walk) {
+    final upper = f.block();
+    final occupancy = f.block(), objects = f.block();
+    final back = upper.add(LoadWord(heap, .word, _back));
+    upper.end = Branch(
+      upper.add(SignedLessI64(back, upper.offset(start, _reserve))),
+      occupancy.edge(),
+      walk.edge(),
+    );
+    _clear(
+      occupancy,
+      occupancy.offset(marks, -_reserve ~/ (8 * _lineBytes)),
+      occupancy.add(
+        SubI64(
+          marks,
+          occupancy.add(
+            UnsignedDivideI64(
+              _line(occupancy, start, back),
+              occupancy.number(8),
+            ),
+          ),
+        ),
+      ),
+      objects,
+    );
+    _clear(
+      objects,
+      objects.add(AddI64(marks, objects.markIndex(start, back, aligned: true))),
+      objects.offset(marks, _reserve ~/ _granule),
+      walk,
+    );
+    return upper;
   }
 
   void _open(WordBlock mapped, ValueId block) {
@@ -105,7 +153,11 @@ final class _Collector(
     mapped.add(StoreWord(heap, everyAllocation ? block : last, .word, _limit));
     mapped.add(StoreWord(heap, last, .word, _end));
     if (reuse) {
+      final back = mapped.offset(block, _reserve);
+      mapped.add(StoreWord(heap, back, .word, _back));
+      mapped.add(StoreWord(heap, back, .word, _bscan));
       mapped.add(StoreWord(heap, last, .word, _scan));
+      mapped.add(StoreWord(heap, last, .word, _edge));
       mapped.add(StoreWord(heap, mapped.number(_chunk), .word, _spent));
     }
     mapped.add(StoreWord(heap, mapped.offset(block, _work), .word, _workTop));
@@ -120,15 +172,13 @@ final class _Collector(
   /// Track the growth of the live set. Variable-size requests can leave
   /// a fragmented arena, so limit their headroom relative to the live set.
   ValueId _allowance(WordBlock b, ValueId marked, ValueId before) {
-    final added = b.add(SubI64(marked, before));
-    final wanted = b.scaled(added, reuse ? 16 : 8);
     final old = b.add(LoadWord(heap, .word, _budget));
-    final goal = b.add(
-      SelectI64(b.add(SignedLessI64(old, wanted)), wanted, old),
-    );
-    if (!reuse) return goal;
-    final quarter = b.add(UnsignedDivideI64(marked, b.number(4)));
-    return _atMost(b, goal, b.offset(quarter, 8 * _chunk));
+    if (!reuse) {
+      return b.larger(old, b.scaled(b.add(SubI64(marked, before)), 8));
+    }
+    final groups = b.scaled(marked, _group ~/ _granule);
+    final margin = b.add(UnsignedDivideI64(marked, b.number(_granule)));
+    return b.smaller(b.offset(margin, 8 * _chunk), b.larger(old, groups));
   }
 
   void _resize(WordBlock drained, ValueId before, ValueId? youngOnly) {
@@ -146,20 +196,23 @@ final class _Collector(
     final budget = _allowance(budgeted, marked, before);
     budgeted.add(StoreWord(heap, budget, .word, _budget));
     budgeted.end = Jump(sized.edge());
-    final needed = sized.chunks(sized.add(AddI64(marked, budget)));
+    final back = reuse
+        ? sized.add(LoadWord(heap, .word, _back))
+        : sized.offset(start, _reserve);
+    final other = sized.distance(back, sized.offset(start, _reserve));
+    final wanted = sized.chunks(sized.add(AddI64(marked, budget)));
+    final needed = reuse ? sized.add(SubI64(wanted, other)) : wanted;
     final current = sized.distance(start, end);
-    final larger = sized.add(
-      SelectI64(sized.add(SignedLessI64(current, needed)), needed, current),
-    );
-    final reserve = sized.number(_reserve);
-    final bytes = sized.add(
-      SelectI64(sized.add(SignedLessI64(reserve, larger)), reserve, larger),
-    );
+    final larger = sized.larger(current, needed);
+    final reserve = reuse
+        ? sized.distance(start, back)
+        : sized.number(_reserve);
+    final bytes = sized.smaller(reserve, larger);
     final finish = reuse ? f.block() : sized;
     if (reuse) {
       _clear(
         sized,
-        sized.offset(heap, _top),
+        sized.offset(heap, _leases),
         sized.offset(heap, heapStateBytes),
         finish,
       );
@@ -167,7 +220,12 @@ final class _Collector(
     final stop = finish.add(AddI64(start, bytes));
     finish.add(StoreWord(heap, stop, .word, _end));
     if (reuse) {
+      finish.add(StoreWord(heap, finish.number(0), .word, _top));
+      finish.add(StoreWord(heap, finish.number(0), .word, _spent));
+      finish.add(StoreWord(heap, back, .word, _bscan));
       finish.add(StoreWord(heap, start, .word, _scan));
+      finish.add(StoreWord(heap, stop, .word, _edge));
+      finish.add(StoreWord(heap, start, .word, _ahead));
       finish.add(CallDirect(_reuse, [finish.number(0)]));
     }
     if (!reuse) {
@@ -176,16 +234,8 @@ final class _Collector(
         finish.add(StoreWord(heap, cursor, .word, _limit));
       }
     }
-    finish.end = Return(finish.number(0));
+    finish.end = Return(youngOnly ?? finish.number(0));
   }
-
-  ValueId _atMost(WordBlock b, ValueId a, ValueId limit) =>
-      b.add(SelectI64(b.add(SignedLessI64(limit, a)), limit, a));
-
-  /// The byte that tells whether a marked object lies in the line of
-  /// [address].
-  ValueId _lineMark(WordBlock block, ValueId address) =>
-      block.add(SubI64(lines, _line(block, start, address)));
 
   /// Zeroes the words from [from] to [to], ending [at], then goes to [next].
   void _clear(WordBlock at, ValueId from, ValueId to, WordBlock next) {
@@ -279,29 +329,56 @@ final class _Collector(
         : features.width != null
         ? plain.number(features.width!)
         : plain.add(LoadWord(layout, .word32));
+    final used = plain.add(LoadWord(heap, .word, _old));
+    plain.add(StoreWord(heap, plain.add(AddI64(used, bytes)), .word, _old));
     final lastByte = features.width != null
         ? plain.offset(object, features.width! - 1)
         : plain.offset(plain.add(AddI64(object, bytes)), -1);
-    final last = _lineMark(plain, lastByte);
-    final first = _lineMark(plain, object);
-    final used = plain.add(LoadWord(heap, .word, _old));
-    plain.add(StoreWord(heap, plain.add(AddI64(used, bytes)), .word, _old));
-    plain.add(StoreWord(first, plain.number(-1), .byte));
-    plain.add(StoreWord(last, plain.number(-1), .byte));
     if (features.compact) {
+      for (final address in [object, lastByte]) {
+        final group = plain.add(
+          UnsignedDivideI64(
+            plain.distance(start, address),
+            plain.number(_lineBytes * 8),
+          ),
+        );
+        final p = plain.add(SubI64(lines, group));
+        plain.add(StoreWord(p, plain.number(-1), .byte, 7));
+      }
       plain.end = Jump(begin.edge());
       return;
     }
-    final marking = f.block(1), line = f.block();
-    plain.end = Jump(marking.edge([plain.offset(last, 1)]));
-    final mark = marking.parameters.single;
-    marking.end = Branch(
-      marking.add(SignedLessI64(mark, first)),
-      line.edge(),
-      begin.edge(),
+    final first = _line(plain, start, object);
+    final last = _line(plain, start, lastByte);
+    final byte = plain.scaled(
+      plain.add(UnsignedDivideI64(last, plain.number(64))),
+      8,
     );
-    line.add(StoreWord(mark, line.number(-1), .byte));
-    line.end = Jump(marking.edge([line.offset(mark, 1)]));
+    final address = plain.add(SubI64(lines, byte));
+    final lastBit = plain.offset(plain.scaled(byte, 8), 63);
+    final lower = plain.add(SubI64(lastBit, last));
+    final upper = plain.offset(plain.add(SubI64(lastBit, first)), 1);
+    final mask = plain.add(ShiftLeftI64(plain.number(-1), lower));
+    final cover = f.block(3),
+        partial = f.block(),
+        fill = f.block(),
+        next = f.block();
+    plain.end = Jump(cover.edge([address, mask, upper]));
+    final [ptr, bottom, count] = cover.parameters;
+    final old = cover.add(LoadWord(ptr, .word));
+    cover.end = Branch(
+      cover.add(SignedLessI64(count, cover.number(64))),
+      partial.edge(),
+      fill.edge(),
+    );
+    final above = partial.add(ShiftLeftI64(partial.number(-1), count));
+    final span = partial.add(SubI64(bottom, above));
+    partial.add(StoreWord(ptr, partial.add(OrI64(old, span)), .word));
+    partial.end = Jump(begin.edge());
+    fill.add(StoreWord(ptr, fill.add(OrI64(old, bottom)), .word));
+    final rest = fill.offset(count, -64);
+    fill.end = Branch(rest, next.edge(), begin.edge());
+    next.end = Jump(cover.edge([next.offset(ptr, 8), next.number(-1), rest]));
   }
 
   WordBlock _elements(ValueId object, ValueId stride, WordBlock done) {
@@ -354,7 +431,23 @@ final class _Collector(
     final check = f.block(), push = f.block();
     final reference = at.add(LoadWord(address, .word));
     final index = at.markIndex(start, reference, aligned: !roots.untyped);
-    at.end = Branch(at.add(SignedLessI64(index, granules)), check.edge(), next);
+    final below = at.add(SignedLessI64(index, granules));
+    if (reuse) {
+      final high = f.block(), other = f.block();
+      at.end = Branch(below, check.edge(), high.edge());
+      high.end = Branch(
+        high.add(SignedLessI64(index, high.number(_reserve ~/ _granule))),
+        other.edge(),
+        next,
+      );
+      other.end = Branch(
+        other.add(SignedLessI64(index, far)),
+        next,
+        check.edge(),
+      );
+    } else {
+      at.end = Branch(below, check.edge(), next);
+    }
     final mark = check.add(AddI64(marks, index));
     check.end = Branch(check.add(LoadWord(mark, .byte)), next, push.edge());
     push.add(StoreWord(mark, push.number(1), .byte));

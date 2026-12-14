@@ -59,13 +59,13 @@ final class _Layout(List<_Branch> branches) {
     return low == 0 ? pc : pc + _changes[low - 1].$2;
   }
 
-  Uint8List encode(List<int> bytes, List<_Branch> branches) {
+  Uint8List encode(CodePages bytes, List<_Branch> branches) {
     final result = Uint8List(bytes.length + growth);
     final data = ByteData.sublistView(result);
     var from = 0, to = 0, change = 0;
     for (final b in branches) {
       final start = to + b.start - from;
-      result.setRange(to, start, bytes, from);
+      bytes.copy(result, to, start, from);
       from = b.end;
       to = start;
       final wide = change < _changes.length && _changes[change].$1 == b.start;
@@ -90,7 +90,7 @@ final class _Layout(List<_Branch> branches) {
       }
       to += width;
     }
-    result.setRange(to, result.length, bytes, from);
+    bytes.copy(result, to, result.length, from);
     return result;
   }
 }

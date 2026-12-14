@@ -41,36 +41,43 @@ enum Neon(final int opcode) {
 /// numbered from zero. Memory displacements and code positions are in bytes.
 final class Arm64Assembler() extends Assembler {
   static const frame = a64.frame, stack = a64.sp;
-  final _words = <int>[];
+  final _words = CodePages();
   final _branches = <(int, CodeLabel, int)>[];
   final _refs = <Relocation>[];
 
   @override
-  int get offset => _words.length * 4;
+  int get offset => _words.length;
 
   @override
   Assembly finish([Map<String, int> symbols = const {}]) {
     endSection();
     for (final (at, label, bits) in _branches) {
-      final distance = (label.offset >> 2) - at;
+      final distance = (label.offset - at) >> 2;
       if (distance.bitLength >= bits) {
-        throw RangeError('Branch at ${at * 4} cannot reach ${label.offset}.');
+        throw RangeError('Branch at $at cannot reach ${label.offset}.');
       }
-      _words[at] |= distance.toUnsigned(bits) << (bits == 19 ? 5 : 0);
+      _words.setWord(
+        at,
+        _words.readWord(at) | distance.toUnsigned(bits) << (bits == 19 ? 5 : 0),
+      );
     }
     return Assembly(
-      TextSection(a64.instructionBytes(_words), symbols, _refs),
+      TextSection.take(_words.bytes(), symbols, _refs),
       finalOffset: placements(),
     );
   }
 
-  void _emit(int word) => _words.add(word);
+  void _emit(int word) => _words.word(word);
 
   void _registers(int opcode, int d, int n, [int m = 0]) =>
       _emit(opcode | m << 16 | n << 5 | d);
 
   @override
-  void constant(int d, int value) => _words.addAll(a64.materialize(d, value));
+  void constant(int d, int value) {
+    for (final word in a64.materialize(d, value)) {
+      _emit(word);
+    }
+  }
 
   @override
   void mov(int d, int m) {
@@ -87,9 +94,9 @@ final class Arm64Assembler() extends Assembler {
   void sdiv(int d, int n, int m) => _registers(0x9ac00c00, d, n, m);
   void subExtended(int d, int n, int m) => _registers(0xcb206000, d, n, m);
   void and(int d, int n, int m) => _registers(0x8a000000, d, n, m);
-  void orr(int d, int n, int m) => _registers(0xaa000000, d, n, m);
+  void orr(int d, int n, int m) => _emit(a64.orRegisters(d, n, m));
   void eor(int d, int n, int m) => _registers(0xca000000, d, n, m);
-  void lsl(int d, int n, int m) => _registers(0x9ac02000, d, n, m);
+  void lsl(int d, int n, int m) => _emit(a64.shiftLeftRegister(d, n, m));
   void lsr(int d, int n, int m) => _registers(0x9ac02400, d, n, m);
   void asr(int d, int n, int m) => _registers(0x9ac02800, d, n, m);
   void trailingZeros(int d, int n) {
@@ -205,9 +212,9 @@ final class Arm64Assembler() extends Assembler {
     final at = initialStore(t, n, field, preservedWords);
     if (at == null) return false;
     if (field == 8) {
-      _words[at] = a64.pair(0, t, 1, 0, load: false);
+      _words.setWord(at, a64.pair(0, t, 1, 0, load: false));
     } else {
-      _words[at + 1] = a64.store(t, 1, 2);
+      _words.setWord(at + 4, a64.store(t, 1, 2));
     }
     return true;
   }
@@ -335,18 +342,18 @@ final class Arm64Assembler() extends Assembler {
 
   @override
   void jump(CodeLabel label) {
-    _branches.add((_words.length, label, 26));
+    _branches.add((offset, label, 26));
     _emit(a64.branch(0));
     emitMisses();
   }
 
   void jumpIfZero(int t, CodeLabel label, {bool isZero = true}) {
-    _branches.add((_words.length, label, 19));
+    _branches.add((offset, label, 19));
     _emit(a64.branchIfZero(t, 0, ifNonzero: !isZero));
   }
 
   void jumpIf(a64.Condition condition, CodeLabel label, {bool holds = true}) {
-    _branches.add((_words.length, label, 19));
+    _branches.add((offset, label, 19));
     _emit(a64.branchIf(holds ? condition : condition.inverse, 0));
   }
 }

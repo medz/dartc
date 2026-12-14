@@ -114,7 +114,7 @@ final class X64Assembler() extends Assembler {
   static const rax = 0, rcx = 1, rdx = 2, rbx = 3, rsp = 4, rbp = 5;
   static const rsi = 6, rdi = 7, r8 = 8, r9 = 9, r10 = 10, r11 = 11;
 
-  final _bytes = <int>[];
+  final _bytes = CodePages();
   final _refs = <Relocation>[];
   final _branches = <_Branch>[];
 
@@ -128,13 +128,13 @@ final class X64Assembler() extends Assembler {
     final code = layout.encode(_bytes, _branches);
     if (layout.growth == 0) {
       return Assembly(
-        TextSection(code, symbols, _refs),
+        TextSection.take(code, symbols, _refs),
         finalOffset: placements(),
       );
     }
     final at = layout.offset;
     return Assembly(
-      TextSection(
+      TextSection.take(
         code,
         {for (final entry in symbols.entries) entry.key: at(entry.value)},
         [
@@ -146,7 +146,7 @@ final class X64Assembler() extends Assembler {
     );
   }
 
-  void _byte(int value) => _bytes.add(value & 255);
+  void _byte(int value) => _bytes.byte(value);
 
   void _int32(int value) {
     _byte(value);
@@ -315,8 +315,8 @@ final class X64Assembler() extends Assembler {
       if (initialStore(s, at.base, at.offset, preservedWords) case final pos?) {
         // MOV r64, disp8(RAX). Only REX.R and ModR/M.reg change.
         final place = pos + (at.offset == 8 ? 0 : 4);
-        _bytes[place] = 0x48 | ((s >> 3) << 2);
-        _bytes[place + 2] = 0x40 | (s & 7) << 3;
+        _bytes.setByte(place, 0x48 | ((s >> 3) << 2));
+        _bytes.setByte(place + 2, 0x40 | (s & 7) << 3);
         return;
       }
     }

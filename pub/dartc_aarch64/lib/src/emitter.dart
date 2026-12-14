@@ -460,6 +460,12 @@ final class FunctionEmitter(
         _emitAccess(address, loadSized(d, base, 8, scaled));
       case FrameAddress():
         _words.add(addImmediate(d, frame, 0));
+      case OrI64(:final left, :final right):
+        _words.add(orRegisters(d, _read(left, _left), _read(right, _right)));
+      case ShiftLeftI64(:final left, :final right):
+        _words.add(
+          shiftLeftRegister(d, _read(left, _left), _read(right, _right)),
+        );
       case SubI64(:final left, :final right):
         _words.add(switch (_immediate(right, negated: true)) {
           final immediate? => addConstant(d, _read(left, _left), immediate),

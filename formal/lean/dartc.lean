@@ -23,6 +23,6 @@ import dartc.optimize.regions
 import dartc.runtime.collection
 import dartc.runtime.layout
 import dartc.runtime.lifetime
-import dartc.runtime.spans
+import dartc.runtime.runs
 import dartc.runtime.io_queue
 import dartc.runtime.ranges

@@ -8,12 +8,13 @@ final class _HeapTrace(
   final bool fixed = false,
   final bool observers = false,
 }) {
+  static const _abort = (library: 'libc', name: 'abort');
   static const _map = (library: 'libc', name: 'mmap');
   static const arena = 1 << 28, frame = 1 << 17, text = 1 << 18;
   static const _symbols = {
     heapState: 4096,
-    heapLayouts: 8192,
-    heapSafepoints: 16384,
+    heapLayouts: 4096 + heapStateBytes,
+    heapSafepoints: 1 << 16,
     'anchor': text,
   };
   static final layouts = {
@@ -25,15 +26,12 @@ final class _HeapTrace(
     1: layouts[1]!,
     2: layouts[2]!,
     if (!fixed) 3: layouts[3]!,
+    if (!fixed) 7: HeapLayout(0, [], stride: 1),
     if (observers) ..._observerLayouts,
   };
   late final code = {
     for (final f in heapServices(
-      (
-        map: _map,
-        abort: (library: 'libc', name: 'abort'),
-        anonymous: linux ? 32 : 4096,
-      ),
+      (map: _map, abort: _abort, anonymous: linux ? 32 : 4096),
       anchor: 'anchor',
       instructionBytes: unit,
       everyAllocation: false,
@@ -42,6 +40,9 @@ final class _HeapTrace(
       entries: {
         allocateBytes,
         allocateReferences,
+        inArena,
+        fixedAllocations[16]!,
+        fixedAllocations[32]!,
         if (observers) ..._lifetimeEntries,
       },
     ))
@@ -105,6 +106,7 @@ final class _HeapTrace(
   }
 
   int call(Declaration id, List<int> args) {
+    if (id == _abort) throw _abort;
     if (id == _map) return arena;
     if (id == collectGarbage) collections++;
     final fn = code[id]!;
@@ -226,8 +228,10 @@ LirFunction _holding(int live) {
   final leaf = raw.relocations.singleWhere(
     (r) => r.kind.isCall && r.symbol == rememberStore.name,
   );
-  final code = raw.withSafepoints(
-    [...raw.safepoints, Safepoint(leaf.offset + 4, const [])],
+  final code = TextSection.assemble(
+    const [],
+    prefix: raw,
+    prefixMaps: [...raw.safepoints, Safepoint(leaf.offset + 4, const [])],
     leaves: {rememberStore.name},
   );
   if (code.safepoints.any((p) => p.offset == leaf.offset + 4)) {
@@ -479,18 +483,28 @@ int _checkRefills(List<String> lines) {
     int array(int bytes) => m.allocate(3, (bytes - heapFormat.payload) ~/ 8);
     final left = prefix * 128 - 8;
     final first = array(left);
-    // Keep the prefix through a first walk. Its survivor budget can
-    // grow the initial arena. Measure the empty suffix before splitting it.
+    // The live bytes increase on both walks. Predict the end of each
+    // arena from the roots rather than using a returned grant as a bound.
+    int capacity(int live) {
+      const chunk = 65536;
+      final demand = max(chunk, live * 4096 ~/ 16);
+      final total = live + min(demand, 8 * chunk + live ~/ 16);
+      return (total + chunk - 1) ~/ chunk * chunk;
+    }
+
     m.objects[first] = 0;
     m.stack(1, [first, first]);
     m.call(collectGarbage, []);
-    final cap = state(youngLimit);
+    if (state(youngLimit) != capacity(left)) {
+      throw StateError('Unexpected first grant after the live prefix.');
+    }
     array(gap * 128 + offset);
     final second = array(128);
     m.objects[second] = 1;
     m.stack(1, [first, second]);
     final right = second - _HeapTrace.arena;
     final live = [(0, left), (right, right + 128)];
+    final cap = capacity(left + 128);
     void check(int lo, int hi, bool valid) {
       lines.add(
         'example : collection.reusable $cap $live ($lo,$hi) = $valid := by decide +kernel',
@@ -504,7 +518,9 @@ int _checkRefills(List<String> lines) {
     check(lo, right + 1, false);
     array(hi - lo);
     final next = m.allocate(2) - _HeapTrace.arena;
-    check(next, state(youngLimit), true);
+    final limit = state(youngLimit);
+    if (limit != cap) throw StateError('Wrong last grant end $limit.');
+    check(next, limit, true);
     check(next, cap + 1, false);
     count += 2;
   }

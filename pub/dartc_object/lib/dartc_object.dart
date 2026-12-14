@@ -97,7 +97,8 @@ final class const Safepoint(
 
 /// Symbol and relocation offsets are in bytes from the start of [bytes].
 /// Each ADRP relocation precedes the relocations that use its page.
-final class TextSection._(
+/// [TextSection.take] transfers ownership of the completed machine code.
+final class TextSection.take(
   Uint8List bytes,
   Map<String, int> symbols,
   Iterable<Relocation> relocations, [
@@ -108,7 +109,7 @@ final class TextSection._(
     Map<String, int> symbols,
     Iterable<Relocation> relocations, [
     Iterable<Safepoint> safepoints = const [],
-  ]) : this._(Uint8List.fromList(bytes), symbols, relocations, safepoints);
+  ]) : this.take(Uint8List.fromList(bytes), symbols, relocations, safepoints);
 
   final Uint8List bytes = bytes.asUnmodifiableView();
   final Map<String, int> symbols = .unmodifiable(symbols);
@@ -153,33 +154,29 @@ final class TextSection._(
     return (addends: addends, alignments: alignments, unencodable: unencodable);
   }();
 
-  /// Finish the frame information after a selector has relaxed its branches.
-  /// A direct call to a leaf cannot have a collector above it. Both the
-  /// ARM64 call and the x64 displacement end four bytes after the relocation.
-  TextSection withSafepoints(
-    Iterable<Safepoint> points, {
+  /// Places functions after [prefix], keeping their references symbolic.
+  factory assemble(
+    Iterable<Fragment> fragments, {
+    TextSection? prefix,
+    Iterable<Safepoint>? prefixMaps,
     Set<String> leaves = const {},
   }) {
-    final skip = {
-      for (final r in relocations)
-        if (r.kind.isCall && r.addend == 0 && leaves.contains(r.symbol))
-          r.offset + 4,
-    };
-    return TextSection._(
-      bytes,
-      symbols,
-      relocations,
-      points.where((p) => !skip.contains(p.offset)),
-    );
-  }
-
-  /// Places functions after [prefix], keeping their references symbolic.
-  factory assemble(Iterable<Fragment> fragments, {TextSection? prefix}) {
     final text = BytesBuilder(copy: false);
     if (prefix != null) text.add(prefix.bytes);
     final definitions = {...?prefix?.symbols};
     final refs = [...?prefix?.relocations];
-    final maps = [...?prefix?.safepoints];
+    // The A64 call and the x64 displacement both end four bytes after
+    // the relocation. A direct leaf cannot collect above the caller.
+    final skip = {
+      if (leaves.isNotEmpty)
+        for (final r in refs)
+          if (r.kind.isCall && r.addend == 0 && leaves.contains(r.symbol))
+            r.offset + 4,
+    };
+    final maps = [
+      for (final p in prefixMaps ?? prefix?.safepoints ?? const <Safepoint>[])
+        if (!skip.contains(p.offset)) p,
+    ];
     for (final fragment in fragments) {
       if (definitions.containsKey(fragment.symbol)) {
         throw StateError('Duplicate text symbol ${fragment.symbol}.');
@@ -202,7 +199,7 @@ final class TextSection._(
       final word = words.getUint32(r.offset, .little);
       words.setUint32(r.offset, word & ~(0xfff << 10), .little);
     }
-    return TextSection._(bytes, definitions, refs, maps);
+    return TextSection.take(bytes, definitions, refs, maps);
   }
 }
 

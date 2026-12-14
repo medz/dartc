@@ -31,6 +31,12 @@ extension _Memory on WordBlock {
   ValueId advance(ValueId base, ValueId index, int stride) =>
       add(AddI64(base, scaled(index, stride)));
 
+  ValueId larger(ValueId a, ValueId b) =>
+      add(SelectI64(add(SignedLessI64(a, b)), b, a));
+
+  ValueId smaller(ValueId a, ValueId b) =>
+      add(SelectI64(add(SignedLessI64(a, b)), a, b));
+
   ValueId chunks(ValueId size) => scaled(
     add(UnsignedDivideI64(offset(size, _chunk - 1), number(_chunk))),
     _chunk,
@@ -47,6 +53,22 @@ extension _Memory on WordBlock {
     return add(
       UnsignedDivideI64(add(RotateRightI64(bytes, 3)), number(_granule ~/ 8)),
     );
+  }
+
+  ValueId containsIndex(
+    ValueId heap,
+    ValueId base,
+    ValueId end,
+    ValueId index,
+    bool reuse,
+  ) {
+    final low = add(SignedLessI64(index, markIndex(base, end, aligned: true)));
+    if (!reuse) return low;
+    final back = add(LoadWord(heap, .word, _back));
+    final first = markIndex(base, back, aligned: true);
+    final cap = add(SelectI64(end, number(_reserve ~/ _granule), number(0)));
+    final high = add(SignedLessI64(index, cap));
+    return add(SelectI64(add(SignedLessI64(index, first)), low, high));
   }
 
   ValueId plan(ValueId object) {
@@ -72,16 +94,14 @@ extension _Memory on WordBlock {
   }
 }
 
-LirFunction _contains() {
+LirFunction _contains(bool reuse) {
   final f = WordBuilder(inArena);
   final b = f.block(1);
   final h = b.add(DataAddress(heapState));
   final base = b.add(LoadWord(h, .word, _start));
   final end = b.add(LoadWord(h, .word, _end));
   final index = b.markIndex(base, b.parameters.single);
-  b.end = Return(
-    b.add(SignedLessI64(index, b.markIndex(base, end, aligned: true))),
-  );
+  b.end = Return(b.containsIndex(h, base, end, index, reuse));
   return f.finish();
 }
 

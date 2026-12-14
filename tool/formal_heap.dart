@@ -8,7 +8,7 @@ Future<void> _checkHeap(String lean, String bin) async {
     'import dartc.runtime.layout',
     'import dartc.runtime.lifetime',
     'import dartc.runtime.collection',
-    'import dartc.runtime.spans',
+    'import dartc.runtime.runs',
     'import dartc.optimize.chains',
     'import dartc.optimize.scalars',
     'open heap_layout',
@@ -25,7 +25,11 @@ Future<void> _checkHeap(String lean, String bin) async {
   _rewrote(batches, 'constructInLoops and NewChain lowering');
   final walks = _checkWalks(lines);
   _rewrote(walks, 'guarded reference walks');
-  final spans = _checkRefills(lines) + _spanSearches(lines) + _rewinds(lines);
+  final spans =
+      _checkRefills(lines) +
+      _spanSearches(lines) +
+      _rewinds(lines) +
+      _checkRuns(lines);
   _rewrote(spans, 'heapServices refills');
   final traces = _collections(lines);
   _rewrote(traces, 'heapServices and FrameTable');

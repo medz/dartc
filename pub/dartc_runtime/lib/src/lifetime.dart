@@ -37,7 +37,7 @@ extension on WordBlock {
 }
 
 /// Constants outside the arena cannot be reclaimed by this collection.
-LirFunction _checkReference() {
+LirFunction _checkReference(bool reuse) {
   final f = WordBuilder(_liveReference);
   final b = f.block(1), check = f.block(), permanent = f.block();
   final value = b.parameters.single;
@@ -46,7 +46,7 @@ LirFunction _checkReference() {
   final end = b.add(LoadWord(heap, .word, _end));
   final index = b.markIndex(start, value);
   b.end = Branch(
-    b.add(SignedLessI64(index, b.markIndex(start, end, aligned: true))),
+    b.containsIndex(heap, start, end, index, reuse),
     check.edge(),
     permanent.edge(),
   );
@@ -196,8 +196,8 @@ extension _Observations on _Collector {
   }
 }
 
-Iterable<LirFunction> _lifetimeServices(_Features features) sync* {
-  if (features.weak) yield _checkReference();
+Iterable<LirFunction> _lifetimeServices(_Features features, bool reuse) sync* {
+  if (features.weak) yield _checkReference(reuse);
   if (features.native) yield _releaseRegistrations(features);
   for (final id in features.entries) {
     if (id != registerResource &&

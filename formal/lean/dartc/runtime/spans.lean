@@ -40,7 +40,7 @@ theorem find_spec (n : Nat) (ss : List Span) :
       rw [h] at ih
       exact ⟨ih.1, (ih.2.cons x).trans (.swap y x _)⟩
 
--- The direct table has one entry per word below a line. All larger
+-- The direct table has one entry per word below its cutoff. Larger
 -- entries are indexed by the exponent of the size in bytes.
 def slot (shift bytes : Nat) : Nat :=
   if bytes < 2 ^ shift then bytes / 8
@@ -69,19 +69,42 @@ theorem bounded {shift n : Nat} (h : n ≤ 2 ^ 33) (line : shift ≤ 33) :
   simp only [slot, Nat.not_lt_of_ge this, ↓reduceIte, bound]
   omega
 
-def route (shift request offset : Nat) (skipped : List Nat) : Bool :=
-  decide (offset = 152 + 8 * slot shift request ∧
-    skipped.Pairwise (· < ·) ∧ ∀ n ∈ skipped, n < request)
+-- The first mask contains nonempty rows. Within a row the most
+-- significant bit represents its lowest class. Reconstruct both levels
+-- from the lengths of the original holes, independently of the links.
+def mask : List Nat → Nat
+  | [] => 0
+  | n :: ns => (1 <<< (63 - n)) ||| mask ns
 
-theorem route_sound {shift request offset : Nat} {skipped : List Nat}
-    (h : route shift request offset skipped = true) :
-    (∀ s, request ≤ s → offset ≤ 152 + 8 * slot shift s) ∧
+abbrev Index := Nat × List Nat
+
+def occupied (sizes : List Nat) : Index :=
+  let slots := sizes.map (slot 12)
+  let row := fun n : Nat => n / 64
+  (mask (slots.map row), (List.range 9).map fun i =>
+    mask ((slots.filter (fun n => row n == i)).map (· % 64)))
+
+theorem fits_index (h : n ≤ 2^33) :
+    slot 12 n / 64 < 9 ∧ slot 12 n < 534 := by
+  have bound := bounded (shift := 12) h (by decide)
+  have size : 2^12 / 8 + (34 - 12 : Nat) = 534 := by decide
+  omega
+
+def route (request offset : Nat) (sizes skipped rest : List Nat) (before after : Index) : Bool :=
+  decide (before = occupied sizes ∧ after = occupied rest ∧
+    (∃ s ∈ sizes, offset = 8 * slot 12 s ∧ slot 12 request ≤ slot 12 s) ∧
+    (∀ s ∈ sizes, slot 12 request ≤ slot 12 s → offset ≤ 8 * slot 12 s) ∧
+    skipped.Pairwise (· < ·) ∧ ∀ n ∈ skipped, n < request ∧ n ∈ sizes)
+
+theorem route_sound
+    (h : route request offset sizes skipped rest before after = true) :
+    before = occupied sizes ∧ after = occupied rest ∧
+    (∀ s ∈ sizes, request ≤ s → offset ≤ 8 * slot 12 s) ∧
     skipped.Nodup ∧ ∀ n ∈ skipped, n < request := by
   simp only [route, decide_eq_true_eq] at h
-  refine ⟨?_, h.2.1.imp (fun lt => Nat.ne_of_lt lt), h.2.2⟩
-  intro s enough
-  rw [h.1]
-  exact Nat.add_le_add_left (Nat.mul_le_mul_left _ (monotone shift enough)) _
+  obtain ⟨initial, final, _, first, increasing, short⟩ := h
+  exact ⟨initial, final, fun s mem le => first s mem (monotone 12 le),
+    increasing.imp (fun lt => Nat.ne_of_lt lt), fun n mem => (short n mem).1⟩
 
 -- A link to the last copy skips exactly the short prefix, including
 -- a group of size one. It never changes the surviving links.

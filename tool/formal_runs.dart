@@ -1,0 +1,208 @@
+part of 'formal.dart';
+
+extension on _HeapTrace {
+  int _state(int offset) => load(_HeapTrace._symbols[heapState]! + offset);
+  int _relative(int offset) => _state(offset) - _HeapTrace.arena;
+  int _array(int bytes) =>
+      allocate(3, (bytes - heapFormat.payload) ~/ 8) - _HeapTrace.arena;
+  (int, int, int) get _sweep => (_relative(0), _relative(168), _relative(160));
+
+  // Locate the line table through the barrier's mark origin. Its contents
+  // must agree with the extents of the actual live allocations.
+  void _stamp(List<String> lines, List<(int, int)> live, int word) {
+    final marks = _state(64) + _HeapTrace.arena ~/ 16;
+    final bits = load(marks - 8 * (word + 1));
+    final check = 'runs.stamp $fixed $live $word';
+    lines.add('example : $check ${_nat64(bits)} = true := by decide +kernel');
+    lines.add(
+      'example : $check ${_nat64(bits ^ 1)} = false := by decide +kernel',
+    );
+  }
+}
+
+BigInt _nat64(int bits) => BigInt.from(bits).toUnsigned(64);
+
+int _checkRuns(List<String> lines) {
+  final start = lines.length;
+  for (final (unit, linux) in [(4, false), (4, true), (1, true)]) {
+    _wordSweep(lines, _HeapTrace(unit, linux));
+    for (final bytes in [32, 40, 48, 56]) {
+      _prefix(lines, _HeapTrace(unit, linux), bytes);
+    }
+    _returnGrant(lines, _HeapTrace(unit, linux));
+    _upperBound(lines, _HeapTrace(unit, linux));
+    _lastPage(lines, _HeapTrace(unit, linux));
+    _compactLines(lines, _HeapTrace(unit, linux, fixed: true));
+  }
+  return lines.length - start;
+}
+
+void _prefix(List<String> lines, _HeapTrace m, int bytes) {
+  m._array(bytes);
+  final root = m.allocate(2);
+  m.objects[root] = 0;
+  m.stack(1, [root, root]);
+  m.call(collectGarbage, []);
+  final start = m._relative(youngCursor), end = m._relative(youngLimit);
+  final claim = 'runs.beforeHeader ${root - _HeapTrace.arena} $start';
+  lines.add('example : $claim $end = true := by decide +kernel');
+  lines.add('example : $claim ${end + 16} = false := by decide +kernel');
+}
+
+/// A small hole remains between two runs containing completely free
+/// words. Consume each whole grant so no free-list search can mask a
+/// duplicate, omission or return across a live boundary.
+void _wordSweep(List<String> lines, _HeapTrace m) {
+  const base = _HeapTrace.arena;
+  final live = <(int, int)>[], free = <(int, int)>[];
+  final roots = <int>[];
+  for (final (space, bytes) in [
+    (128, 128),
+    (256, 1600),
+    (8192, 128),
+    (384, 256),
+    (6144, 128),
+    (512, 128),
+  ]) {
+    final hole = m._array(space);
+    free.add((hole, hole + space));
+    final p = m._array(bytes);
+    live.add((p, p + bytes));
+    m.objects[p + base] = roots.length;
+    roots.add(p + base);
+  }
+  m.stack(roots.length - 1, roots);
+  final prior = m._state(88);
+  m.call(collectGarbage, []);
+  final total = live.fold<int>(0, (n, r) => n + r.$2 - r.$1);
+  lines.add(
+    'example : runs.allowance $prior $total ${m._state(88)} = true := by decide +kernel',
+  );
+  final epoch = m.collections;
+  free.add((live.last.$2, m._relative(48)));
+  for (final i in [0, 1, 5]) {
+    m._stamp(lines, live, i);
+  }
+  final grants = <(int, int)>[];
+  for (var i = 0; i < free.length; i++) {
+    final before = m._sweep;
+    final lo = m._array(24);
+    final hi = m._relative(youngLimit);
+    if (i > 0) {
+      lines.add(
+        'example : runs.advances ${1 << 33} $before ${m._sweep} = true := by decide +kernel',
+      );
+    }
+    grants.add((lo, hi));
+    m._array(hi - lo - 24);
+  }
+  lines.add(
+    'example : runs.partition $live $free $grants ${epoch == m.collections} = true := by decide +kernel',
+  );
+}
+
+void _compactLines(List<String> lines, _HeapTrace m) {
+  const base = _HeapTrace.arena;
+  for (var i = 0; i < 15; i++) {
+    m.allocate(2);
+  }
+  final root = m.allocate(1);
+  m.objects[root] = 0;
+  m.stack(1, [root, root]);
+  m.call(collectGarbage, []);
+  final lo = root - base;
+  final live = [(lo, lo + 32)];
+  m._stamp(lines, live, 0);
+  final grant = (m._relative(youngCursor), m._relative(youngLimit));
+  lines.add(
+    'example : collection.reusable ${m._relative(48)} $live $grant = true := by decide +kernel',
+  );
+}
+
+void _returnGrant(List<String> lines, _HeapTrace m) {
+  final cap = m._relative(youngLimit);
+  final epoch = m.collections;
+  int reserve() => m.call(fixedAllocations[32]!, [1]) - _HeapTrace.arena;
+  final first = reserve();
+  final cut = m._relative(youngLimit);
+  final second = reserve();
+  final front = m._array(cut);
+  final rest = m.allocate(2) - _HeapTrace.arena;
+  final stop = m._relative(youngLimit);
+  final debit = m._state(144);
+  lines.add(
+    'example : runs.transfer $cap 32 $cut $first $second $front $rest $stop $debit ${epoch == m.collections} = true := by decide +kernel',
+  );
+}
+
+// The byte array has no traced elements. Its storage comes from fresh
+// pages, so a count and tag suffice before exposing it to the collector.
+void _upperBound(List<String> lines, _HeapTrace m) {
+  const base = _HeapTrace.arena, bytes = (1 << 20) + 8;
+  final small = m.allocate(2);
+  m.objects[small] = 0;
+  m.stack(1, [small, small]);
+  final wide = m.call(allocateObject, [7, bytes]);
+  m.store(wide + heapFormat.count, bytes - heapFormat.payload);
+  m.objects[wide] = 1;
+  m.stack(1, [small, wide]);
+  m.call(collectGarbage, []);
+  final low = m._relative(48), high = m._relative(152);
+  final probes = [
+    for (final p in [
+      0,
+      low - 8,
+      low,
+      high - 8,
+      high,
+      high + 1,
+      high + 8,
+      (1 << 33) - 8,
+      1 << 33,
+    ])
+      (p, m.call(inArena, [base + p]) != 0),
+  ];
+  final offset = wide - base;
+  lines.add(
+    'example : runs.arena $low $high $bytes $offset $probes = true := by decide +kernel',
+  );
+  final live = [(small - base, small - base + 16), (offset, offset + bytes)];
+  m._stamp(lines, live, offset ~/ 2048);
+  m._stamp(lines, live, ((1 << 33) ~/ 2048) - 1);
+
+  // A request for the whole arena cannot fit around these two live roots.
+  // The first trace is young. Before refusing, retrace both roots in full.
+  final epoch = m.collections;
+  final marks = m._state(64) + base ~/ 16;
+  final walked = <(int, int)>[];
+  m.observeMark = (address) =>
+      walked.add((m.collections - epoch, address - marks));
+  try {
+    m.call(allocateObject, [7, 1 << 33]);
+    throw StateError('Allocation overlapped a live object.');
+  } on Declaration catch (id) {
+    if (id != _HeapTrace._abort) rethrow;
+  }
+  m.observeMark = null;
+  walked.sort((a, b) => a.$2.compareTo(b.$2));
+  lines.add(
+    'example : runs.exhausted ${m.collections - epoch} ${small - base} $offset $walked = true := by decide +kernel',
+  );
+}
+
+// Start a refill with one occupancy word of space left between both ends.
+// No GC is due here. Every allocation and access uses the actual services.
+void _lastPage(List<String> lines, _HeapTrace m) {
+  const state = _HeapTrace._symbols;
+  const base = _HeapTrace.arena;
+  final end = m._relative(48);
+  final high = end + 2048;
+  m._array(end);
+  m.store(state[heapState]! + 152, base + high);
+  m.store(state[heapState]! + 88, 2 * end);
+  final epoch = m.collections;
+  final block = m._array(2048);
+  lines.add(
+    'example : runs.growth $end $high 2048 $block ${m._relative(48)} ${m._relative(152)} ${m.collections == epoch} = true := by decide +kernel',
+  );
+}

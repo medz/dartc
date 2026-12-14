@@ -5,7 +5,8 @@ Future<void> _checkIsa(String lean, String bin) async {
     'import dartc.isa.encoding\nimport dartc.isa.heap\nopen encoding\n',
   );
   final random = Random(363);
-  final heap = _heapWords(out) + _heapBases(out) + _arenaTest(out);
+  final heap =
+      _heapWords(out) + _heapBases(out) + _arenaTest(out) + _bitOperations(out);
   _rewrote(heap, 'heap memory instructions');
   final logical = _logical(out, random);
   final arm = _armBranches(out, random);
@@ -78,11 +79,24 @@ int _logical(StringBuffer out, Random random) {
   return count;
 }
 
+void _padding(StringBuffer out, int op, int length, Iterable<int> words) {
+  final runs = <(int, int)>[];
+  for (final x in words) {
+    if (runs.isNotEmpty && runs.last.$1 == x) {
+      runs.last = (x, runs.last.$2 + 1);
+    } else {
+      runs.add((x, 1));
+    }
+  }
+  out.writeln('example : pad $op $length $runs = true := by decide +kernel');
+}
+
 int _armBranches(StringBuffer out, Random random) {
   var count = 0;
   for (final gap in [
     0,
     1,
+    4093,
     262140,
     for (var i = 0; i < 12; i++) random.nextInt(256),
   ]) {
@@ -101,6 +115,14 @@ int _armBranches(StringBuffer out, Random random) {
     final last = (gap + 3) * 4;
     final text = a.finish({'end': end.offset, 'start': start.offset}).text;
     final words = ByteData.sublistView(text.bytes);
+    if (gap >= 4093) {
+      _padding(
+        out,
+        0xd65f03c0,
+        gap,
+        Iterable.generate(gap, (i) => words.getUint32((i + 2) * 4, .little)),
+      );
+    }
     for (final (pc, op, target, name) in [
       (0, 0x54000001, last, 'end'),
       (4, 0xb4000005, last, 'end'),
@@ -128,6 +150,7 @@ int _x86Branches(StringBuffer out, Random random) {
     (120, 117),
     (120, 118),
     (121, 0),
+    (16381, 32769),
     for (var i = 0; i < 24; i++) (random.nextInt(200), random.nextInt(200)),
   ]) {
     final start = CodeLabel(), middle = CodeLabel(), end = CodeLabel();
@@ -154,6 +177,10 @@ int _x86Branches(StringBuffer out, Random random) {
     final first = lead + second + 5 <= 127 ? 2 : 6;
     final at = first + lead, mid = at + second + 5, last = mid + 5 + tail;
     int mapped(int pc) => code.finalOffset?.call(pc) ?? pc;
+    if (lead > 16380) {
+      _padding(out, 0x90, lead, bytes.getRange(first, at));
+      _padding(out, 0x90, tail, bytes.getRange(mid + 5, last));
+    }
     for (final (pc, op, next, target, actual) in [
       (0, 0x74, first, mid, text.symbols['middle']!),
       (at, 0xeb, at + second, last, text.symbols['end']!),
@@ -172,6 +199,34 @@ int _x86Branches(StringBuffer out, Random random) {
       '${r.offset} = ${mid + 1} ∧ "${r.kind.name}" = "call32" ∧ '
       '"${r.symbol}" = "external" := by decide +kernel',
     );
+  }
+  return count;
+}
+
+/// Passing a live index in RCX also checks the implicit operand of SHL.
+int _bitOperations(StringBuffer out) {
+  const id = (library: 'formal', name: 'occupancy');
+  var count = 0;
+  for (final live in [false, true]) {
+    for (final shift in [false, true]) {
+      final f = WordBuilder(id), b = f.block(live ? 4 : 2);
+      final x = b.parameters.first, y = b.parameters.last;
+      final key = b.add(shift ? ShiftLeftI64(x, y) : OrI64(x, y));
+      b.end = Return(live ? b.add(AddI64(key, y)) : key);
+      final body = f.finish();
+      verifyLir(body, {id: b.parameters.length});
+      String name(Declaration d) => d.name;
+      final bytes = arm.compileFunction(body, id.name, name).code;
+      final a64 = Uint32List.sublistView(bytes);
+      final amd = compileFunction(body, id.name, name).code;
+      void check(List<int> a, List<int> d, bool ok) => out.writeln(
+        'example : heap_words.bits $a $d $shift $live = $ok := by decide +kernel',
+      );
+      check(a64, amd, true);
+      check([...a64]..[0] ^= 1 << 16, amd, false);
+      check(a64, [...amd]..[shift && !live ? 8 : 5] ^= 8, false);
+      count++;
+    }
   }
   return count;
 }

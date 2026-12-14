@@ -44,6 +44,7 @@ part 'formal_leaf.dart';
 part 'formal_lifetime.dart';
 part 'formal_loops.dart';
 part 'formal_parallel.dart';
+part 'formal_runs.dart';
 part 'formal_regions.dart';
 part 'formal_stack.dart';
 part 'formal_relocations.dart';
@@ -405,6 +406,8 @@ String _leanBlocks<O>(FunctionBody<O> body, String Function(O) op) {
 /// The arithmetic shared by the service traces below.
 int _calculate(WordOp op, List<int> a) => switch (op) {
   RotateRightI64(:final bits) => a.single >>> bits | a.single << (64 - bits),
+  ShiftLeftI64() => a.first << (a.last & 63),
+  OrI64() => a.first | a.last,
   CountZerosI64(trailing: true) =>
     a.single == 0 ? 64 : ((a.single & -a.single) - 1).bitLength,
   CountZerosI64() => a.single < 0 ? 0 : 64 - a.single.bitLength,

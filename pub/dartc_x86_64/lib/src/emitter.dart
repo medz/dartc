@@ -370,6 +370,24 @@ final class _Emitter(
         } else {
           a.lea(d, Memory(base, index: _read(right, _other)));
         }
+      case OrI64(:final left, :final right):
+        if (alloc.locations[right] == Location.inRegister(d)) {
+          a.binary(.or, d, _read(left, _other));
+        } else {
+          _into(d, left);
+          a.binary(.or, d, _read(right, _other));
+        }
+      case ShiftLeftI64(:final left, :final right):
+        const cx = X64Assembler.rcx;
+        final count = alloc.locations[right];
+        final save = d != cx && count != const Location.inRegister(cx);
+        final result = d == cx || count == Location.inRegister(d) ? _tmp : d;
+        _into(result, left);
+        if (save) _copy(_other, cx);
+        _into(cx, right);
+        a.shiftByCl(.shl, result);
+        if (save) _copy(cx, _other);
+        _copy(d, result);
       case SubI64(:final left, :final right):
         if (_immediate(right) case final n? when X64Assembler.isImmediate(-n)) {
           a.lea(d, Memory(_read(left, _tmp), offset: -n));

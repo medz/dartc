@@ -142,4 +142,36 @@ theorem address_sound (h : address bytes d operand = true) (regs : Nat → Word)
   rw [h]
   rfl
 
+-- Byte offsets name a unique cell even after earlier pages are full.
+def cell (pc : Nat) := (pc / 16384, pc % 16384)
+
+theorem distinct (h : cell a = cell b) : a = b := by
+  simp only [cell, Prod.mk.injEq] at h
+  omega
+
+theorem whole_word (aligned : pc % 4 = 0) : (cell pc).2 + 4 ≤ 16384 := by
+  unfold cell
+  omega
+
+-- A range between two x64 branches can cross a page. Copying up to
+-- the boundary strictly decreases the unconsumed part on every step.
+theorem fragment (src len : Nat) (more : 0 < len) :
+    let n := min len (16384 - (cell src).2)
+    len - n < len ∧ src + n + (len - n) = src + len ∧
+      ∀ j < n, cell (src+j) = ((cell src).1, (cell src).2+j) := by
+  simp only [cell, Prod.mk.injEq]
+  refine ⟨by omega, by omega, ?_⟩
+  intro j before
+  omega
+
+-- The padding between branch sites is run-length encoded, so a patch
+-- landing in the gap changes the certificate as well as its destination.
+def pad (op len : Nat) (runs : List (Nat × Nat)) : Bool :=
+  decide (runs = [(op,len)])
+
+theorem pad_sound (ok : pad op len runs = true) :
+    runs.flatMap (fun (x,n) => List.replicate n x) = List.replicate len op := by
+  have h := of_decide_eq_true ok
+  simp [h]
+
 end encoding

@@ -531,19 +531,54 @@ receivers still needs the comparison.
 A reachable reader keeps the assigned tags even after inlining.
 
 The [allocator](pub/dartc_runtime/lib/src/heap.dart) reserves one nonmoving
-arena per isolate on first use. A bump within a run of free 128-byte lines
-needs no search. When a request does not fit, the allocator finds another
-run, collects or extends the usable end. A skipped run or an unused
-grant tail that can hold an object joins a [size index](pub/dartc_runtime/lib/src/spans.dart).
-Runs below 256 bytes have one head per word of length. Larger runs share
-one head per exponent, ordered by length. Each has room to link to the
-last equal run. A search advances a class or skips a distinct shorter
-length, so duplicates add no steps. Splitting leaves a disjoint suffix
-and the following sweep starts beyond the whole indexed run.
-A live object cannot cross a free line.
-At the end of a free run, the allocator can therefore extend the grant up
-to the first marked granule in the following line. The eight mark bytes
-of one line fit in a word. Both kinds of frame use the same allocator.
+arena per isolate on first use. Objects with a live mark keep their address.
+Both kinds of frame allocate by advancing the same cursor. When a request
+does not fit, the allocator finds a free run, collects or extends the arena.
+The reservation grows from the low end for small requests. To leave room for
+long inline payloads, requests of 4 KiB or more can extend the upper end
+downwards. Only the two reached portions are candidates for tracing. The
+uncommitted gap between them contributes no objects, marks or roots. A
+young collection cannot by itself establish exhaustion.
+
+An occupancy word describes 64 consecutive 32-byte lines. Each live object
+covers every line from its header through its last byte. At the end of a
+free run, no object crosses into the next line, so the grant may include
+the empty granule before that line's first header. With only small fixed
+instances, marking both endpoints can cover whole groups of eight lines at
+once. Their collector needs no index. A program using only the fixed-size
+services needs 96 bytes of state. The full state takes 12,720 bytes.
+
+The [sweep](pub/dartc_runtime/lib/src/spans.dart) freezes the low end at
+collection. A whole empty word gives 2 KiB. Any run of at least 4 KiB
+contains one, even when it starts partway through a word. Find such words
+first and include adjacent free lines on both sides. The line scan picks
+up smaller holes and skips a previously offered run only if it contains a
+whole word. The two cursors and the upper sweep advance monotonically. New
+growth cannot appear a second time in a sweep. A 4 KiB group split from
+the end of a grant keeps repeated fixed-width allocations together. Up to
+512 tag-indexed groups can be active. Collisions cannot discard a usable
+suffix. The refill can still take the unconsumed part of any group before
+requesting more space.
+
+Many small survivors can separate as many runs even when the total live
+bytes hardly change. The variable-size heap allows room for one group per
+possible survivor, bounded by the live bytes divided by the minimum object
+size. It retains the previous allowance up to a ceiling of 512 KiB plus
+one byte per live granule. This bounds growth without making a sweep walk
+all the small gaps on every chunk of short-lived allocations. The allowance
+only governs growth after the reusable space has run out.
+
+A skipped run or grant tail of at least 16 bytes joins a size index. The
+first two words in free space store a link and the end address. Lengths
+below 4 KiB have exact eight-byte classes. Larger lengths share a class
+per exponent, in increasing order. A third word points to the last run of
+the same length. Two levels of occupancy bits find a nonempty class in
+constant time. Only the requested logarithmic class can contain shorter
+runs. Search and insertion traverse at most its distinct lengths, skipping
+duplicates in one step. Removing a run changes just its incoming link and
+the occupancy bits. A split leaves a disjoint suffix. The next collection
+discards the index, so no unmarked data needs a trace.
+
 SSA constructors fill each field before a read or a collecting call.
 They take aligned storage directly, including after a refill. Callers
 that can publish an unfinished object use `HeapEntry.reserve` or a fixed
@@ -554,9 +589,12 @@ in the caller. A field assigned immediately from a preserved register
 can take that value directly in the hit. A miss branches to the original
 collecting call after an unconditional transfer and writes the field
 from the same register on return. A label or intervening computation
-ends this opportunity. The assembler binds the call's return PC and maps
-it through branch relaxation. The driver orders the resulting safepoints
-by the addresses the collector actually sees.
+ends this opportunity. The [assembler](pub/dartc_isa/lib/dartc_isa.dart)
+holds machine code in 16 KiB pages during emission. It binds the call's
+return PC and maps it through branch relaxation. Text assembly transfers
+the completed bytes and filters direct leaves at the final call offsets.
+The driver orders the resulting safepoints by the addresses the
+collector actually sees.
 
 A chain built solely from a counter,
 constants and the preceding node can reserve several consecutive nodes

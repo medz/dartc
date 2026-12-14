@@ -1,0 +1,189 @@
+import dartc.runtime.spans
+
+namespace runs
+open collection spans
+
+-- One word covers 2048 bytes. In the compact layout covering one
+-- eight-line group at a time may retain neighbours, never a live hole.
+def meets (live : List Span) (lo hi : Nat) : Bool :=
+  live.any fun s => decide (s.1 < hi ∧ lo < s.2)
+
+def line (compact : Bool) (word i : Nat) : Span :=
+  let n := if compact then i / 8 * 8 else i
+  let origin := word * 2048 + n * 32
+  (origin, origin + if compact then 256 else 32)
+
+def stamp (compact : Bool) (live : List Span) (word data : Nat) : Bool :=
+  (List.range 64).all fun i =>
+    let s := line compact word i
+    data.testBit (63 - i) == meets live s.1 s.2
+
+theorem stamp_sound (h : stamp compact live word data = true)
+    {i x : Nat} (bit : i < 64) (addr : x / 32 = word * 64 + i)
+    (inUse : Covers live x) : data.testBit (63 - i) = true := by
+  have eq := List.all_eq_true.mp h i (List.mem_range.mpr bit)
+  simp only [beq_iff_eq] at eq
+  rw [eq]
+  obtain ⟨s, mem, lo, hi⟩ := inUse
+  refine List.any_eq_true.mpr ⟨s, mem, decide_eq_true ?_⟩
+  cases compact <;> simp only [line, Bool.false_eq_true, ↓reduceIte] <;> omega
+
+-- A free line precedes a live header, so no earlier object can run
+-- into the header's line. Only its first mark byte needs inspection.
+def beforeHeader (header start limit : Nat) : Bool :=
+  decide (start = 0 ∧ limit = header / 16 * 16)
+
+theorem beforeHeader_sound (h : beforeHeader header start limit = true) :
+    limit ≤ header ∧ header < limit + 16 ∧
+    ∀ n, n % 16 = 0 → n ≤ header → n ≤ limit := by
+  obtain ⟨_, rfl⟩ := of_decide_eq_true h
+  refine ⟨by omega, by omega, ?_⟩
+  intro n aligned fits
+  omega
+
+-- With a group per possible survivor the demand still fits a word.
+-- The ceiling limits headroom independently of the preceding cycle.
+def allowance (prior live budget : Nat) : Bool :=
+  decide (65536 ≤ prior ∧ live ≤ 2^33 ∧
+    budget = min (524288 + live/16) (max prior (live * 256)))
+
+theorem allowance_sound (h : allowance prior live budget = true) :
+    65536 ≤ budget ∧ budget ≤ 524288 + live/16 ∧
+    min prior (524288 + live/16) ≤ budget ∧
+    live * 256 < 2^63 ∧ live + budget < 2^63 := by
+  obtain ⟨_, _, rfl⟩ := of_decide_eq_true h
+  omega
+
+-- Rounding up the left endpoint and down the right endpoint identifies
+-- exactly those runs containing a whole empty word.
+def wide (s : Span) : Bool := decide ((s.1 + 2047) / 2048 < s.2 / 2048)
+
+theorem no_omission (s : Span) (fits : 4096 ≤ s.2 - s.1) : wide s = true := by
+  simp only [wide, decide_eq_true_eq]
+  omega
+
+def sweep : List Span → List Span
+  | [] => []
+  | s :: rest => s :: (rest.filter wide ++ rest.filter (fun r => !wide r))
+
+theorem permutation (xs : List Span) : (sweep xs).Perm xs := by
+  cases xs with
+  | nil => exact .nil
+  | cons x xs =>
+    exact .cons x (List.filter_append_perm wide xs)
+
+def partition (live free got : List Span) (epoch : Bool) : Bool :=
+  epoch && decide ((live ++ free).Pairwise Apart ∧
+    free.Pairwise (fun a b => a.1 < b.1) ∧ got = sweep free)
+
+theorem partition_sound (h : partition live free got epoch = true) :
+    epoch = true ∧ (live ++ got).Pairwise Apart ∧
+    ∀ b, Covers free b ↔ Covers got b := by
+  simp only [partition, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨eq, init, _, rfl⟩ := h
+  have p := permutation free
+  have symm : ∀ {a b : Span}, Apart a b → Apart b a := fun h => Or.symm h
+  refine ⟨eq, ((p.append_left live).pairwise_iff symm).mpr init, ?_⟩
+  intro b
+  simp only [Covers, p.mem_iff]
+
+-- The three sweep cursors cannot move backwards during a collection.
+-- Changing from word to line search or to the upper part of the arena
+-- consumes the last position in the corresponding interval.
+def advances (last : Nat) (a b : Nat × Nat × Nat) : Bool :=
+  decide (a.1 ≤ b.1 ∧ a.2.1 ≤ b.2.1 ∧ a.2.2 ≤ b.2.2 ∧
+    b.1 ≤ last ∧ b.2.1 ≤ last ∧ b.2.2 ≤ last ∧ a ≠ b)
+
+def remaining (last : Nat) (p : Nat × Nat × Nat) :=
+  last - p.1 + (last - p.2.1) + (last - p.2.2)
+
+theorem progress (h : advances last a b = true) :
+    remaining last b < remaining last a := by
+  obtain ⟨h1, h2, h3, l1, l2, l3, ne⟩ := of_decide_eq_true h
+  simp only [remaining]
+  have d : a.1 ≠ b.1 ∨ a.2.1 ≠ b.2.1 ∨ a.2.2 ≠ b.2.2 := by
+    by_cases x : a.1 = b.1
+    · by_cases y : a.2.1 = b.2.1
+      · exact Or.inr (Or.inr fun z => ne (Prod.ext x (Prod.ext y z)))
+      · exact Or.inr (Or.inl y)
+    · exact Or.inl x
+  omega
+
+-- One grant is split from the high end for a sequence of equal-width
+-- instances. Any unconsumed suffix must still be available to a general
+-- allocation. Charging the transfer twice would shorten the next cycle.
+def transfer (cap width cut first second front rest stop debit : Nat)
+    (same : Bool) : Bool :=
+  same && decide (0 < width ∧ 0 < cut ∧ first = cut ∧ front = 0 ∧
+    second = first + width ∧ rest = second + width ∧ rest < cap ∧
+    stop = cap ∧ debit = cap)
+
+theorem transfer_sound
+    (ok : transfer cap width cut first second front rest stop debit same = true) :
+    same = true ∧ debit = cap ∧
+    let parts := [(front,cut),(first,first+width),(second,second+width),(rest,stop)]
+    parts.Pairwise Apart ∧ ∀ b, Covers parts b ↔ b < cap := by
+  simp only [transfer, Bool.and_eq_true, decide_eq_true_eq] at ok
+  obtain ⟨eq, positive, nonempty, rfl, rfl, rfl, rfl, bound, rfl, rfl⟩ := ok
+  refine ⟨eq, rfl, ?_⟩
+  constructor
+  · simp [Apart] <;> omega
+  · intro b
+    simp only [Covers, List.mem_cons, List.not_mem_nil, or_false, or_and_right,
+      exists_or, exists_eq_left]
+    omega
+
+-- The single reservation grows from both ends. No address in the
+-- intervening unused interval is a root, even on a word boundary.
+def member (low high address : Nat) : Bool :=
+  decide ((address < low ∨ high ≤ address) ∧ address < 2^33 ∧ address % 8 = 0)
+
+def arena (low high bytes base : Nat) (observed : List (Nat × Bool)) : Bool :=
+  decide (low ≤ high ∧ base = high ∧ high % 2048 = 0 ∧
+    base + bytes ≤ 2^33 ∧ 2^33 < base + bytes + 2048) &&
+    observed.all fun (a,inside) => inside == member low high a
+
+theorem arena_sound (h : arena low high bytes base observed = true) :
+    Apart (0,low) (base,base+bytes) ∧ base + bytes ≤ 2^33 ∧
+    ∀ a b, (a,b) ∈ observed → (low ≤ a → a < high → b = false) ∧
+      (base ≤ a → a < base + bytes → a % 8 = 0 → b = true) := by
+  simp only [arena, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
+    Prod.forall, beq_iff_eq] at h
+  obtain ⟨⟨sep, rfl, _, bound, _⟩, seen⟩ := h
+  refine ⟨Or.inl sep, bound, ?_⟩
+  intro a b mem
+  rw [seen a b mem]
+  simp only [member, decide_eq_false_iff_not, decide_eq_true_eq]
+  omega
+
+-- A chunk is a preferred size. Saturate at the other growth frontier
+-- whenever the request still fits. Both ends stay word aligned.
+def extendTo (after high : Nat) := min high ((after + 65535) / 65536 * 65536)
+
+theorem saturation (h : after ≤ high) (aligned : high % 2048 = 0) :
+    after ≤ extendTo after high ∧ extendTo after high ≤ high ∧
+    extendTo after high % 2048 = 0 := by
+  unfold extendTo
+  omega
+
+def growth (low high n result stop back : Nat) (same : Bool) : Bool :=
+  same && decide (low+n ≤ high ∧ high % 2048 = 0 ∧ low = result ∧
+    high = back ∧ stop = extendTo (low+n) high)
+
+theorem growth_sound (h : growth low high n result stop back same = true) :
+    same = true ∧ result+n ≤ stop ∧ stop ≤ back ∧ stop % 2048 = 0 := by
+  simp only [growth, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨eq, room, aligned, rfl, rfl, rfl⟩ := h
+  exact ⟨eq, saturation room aligned⟩
+
+-- Both old roots must be marked anew on the final pass. An early abort,
+-- a second partial pass or a walk that omits one end cannot witness this.
+def exhausted (passes x y : Nat) (writes : List (Nat × Nat)) : Bool :=
+  decide (passes = 2 ∧ x / 16 < y / 16 ∧ writes = [(2,x/16),(2,y/16)])
+
+theorem exhausted_sound (h : exhausted passes x y writes = true) :
+    passes = 2 ∧ ∀ p ∈ [x,y], (passes,p/16) ∈ writes := by
+  obtain ⟨rfl, _, rfl⟩ := of_decide_eq_true h
+  simp
+
+end runs

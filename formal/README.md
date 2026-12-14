@@ -304,6 +304,15 @@ original free byte for those runs. Lowered region exits exercise both an
 unchanged grant and a refill without collection. Stress lowering cannot
 rewind over the allocations.
 
+The [sweep binding](../tool/formal_runs.dart) reads the actual occupancy
+words. [Its checker](lean/dartc/runtime/runs.lean) reconstructs each bit
+from the live intervals, including the compact encoding. It checks the
+prefix before a marked granule, the order of grants, the transfer of a
+remaining group and the headroom ceiling. Each sweep step reduces the sum
+of the remaining cursor distances. Growth at either end leaves a disjoint
+gap. The last partial chunk can be used, and exhaustion after a young
+trace must first repeat the trace with old roots.
+
 [Lifetime tests](../tool/formal_lifetime.dart) perturb the order of fields
 and reach a conditional key through another key. A justification order
 proves that nothing in the observed closure depends on itself alone.

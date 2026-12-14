@@ -282,15 +282,15 @@ final class ProgramAssembly(final Target target) {
         _compileFunction(target, fn, name, symbol, isolated: isolated),
       );
     }
+    final points = finalOffset == null
+        ? _points
+        : ([for (final p in _points) p.at(finalOffset(p.offset))]
+            ..sort((a, b) => a.offset.compareTo(b.offset)));
     final text = TextSection.assemble(
       fragments,
-      prefix: prefix.withSafepoints(
-        finalOffset == null
-            ? _points
-            : ([for (final p in _points) p.at(finalOffset(p.offset))]
-                ..sort((a, b) => a.offset.compareTo(b.offset))),
-        leaves: leaves,
-      ),
+      prefix: prefix,
+      prefixMaps: points,
+      leaves: leaves,
     );
     final needed = {for (final r in text.relocations) r.symbol};
     if (needed.contains(heapLayouts)) {
