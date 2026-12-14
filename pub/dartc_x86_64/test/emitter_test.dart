@@ -32,27 +32,10 @@ void main() {
     expect(code.code, expected.finish().text.bytes);
   });
 
-  test('a field address can subtract a tag still live after the load', () {
-    const fn = (library: 'test', name: 'field');
-    final f = WordBuilder(fn), b = f.block(2);
-    final [base, tag] = b.parameters;
-    final at = b.add(SubProductI64(base, tag, b.number(8)));
-    final field = b.add(LoadWord(at, .word, 24));
-    b.end = Return(b.add(AddI64(field, tag)));
-
-    const index = X64Assembler.r11, result = X64Assembler.rax;
-    final expected = X64Assembler()
-      ..mov(index, X64Assembler.rsi)
-      ..neg(index)
-      ..load(
-        result,
-        const Memory(X64Assembler.rdi, index: index, shift: 3, offset: 24),
-      )
-      ..lea(result, const Memory(result, index: X64Assembler.rsi))
-      ..ret();
-    final code = compileFunction(f.finish(), fn.name, (d) => d.name);
-    expect(code.code, expected.finish().text.bytes);
-  });
+  test(
+    'a field address can subtract a tag still live after the load',
+    _liveIndex,
+  );
 
   test('a reference walk can branch back to its own load', () {
     const fn = (library: 'test', name: 'walk');
@@ -100,6 +83,28 @@ void main() {
     'a widened jump moves the collecting call and its root map together',
     _branchRoots,
   );
+}
+
+void _liveIndex() {
+  const fn = (library: 'test', name: 'field');
+  final f = WordBuilder(fn), b = f.block(2);
+  final [base, tag] = b.parameters;
+  final at = b.add(SubProductI64(base, tag, b.number(8)));
+  final field = b.add(LoadWord(at, .word, 24));
+  b.end = Return(b.add(AddI64(field, tag)));
+
+  const index = X64Assembler.r11, result = X64Assembler.rax;
+  final expected = X64Assembler()
+    ..mov(index, X64Assembler.rsi)
+    ..neg(index)
+    ..load(
+      result,
+      const Memory(X64Assembler.rdi, index: index, shift: 3, offset: 24),
+    )
+    ..lea(result, const Memory(result, index: X64Assembler.rsi))
+    ..ret();
+  final code = compileFunction(f.finish(), fn.name, (d) => d.name);
+  expect(code.code, expected.finish().text.bytes);
 }
 
 void _branchRoots() {
