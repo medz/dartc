@@ -6,7 +6,7 @@ part of 'formal.dart';
 Future<void> _checkIteration(String lean, String bin) async {
   final out = StringBuffer(
     'import dartc.optimize.leaf\nimport dartc.optimize.scalars\n'
-    'import dartc.optimize.affine\nopen mir\n',
+    'import dartc.optimize.affine\nimport dartc.optimize.bytes\nimport dartc.optimize.bounds\nimport dartc.optimize.scans\nopen mir\n',
   );
   for (final name in ['sum', 'record_sum']) {
     final bodies = await _userMir('bench/programs/$name.dart');
@@ -14,6 +14,7 @@ Future<void> _checkIteration(String lean, String bin) async {
   }
   final loops = await _userMir('test/parallel/loops.dart');
   _affineCases(out);
+  await _checkBytes(out);
   _iterationWorker(
     out,
     loops.values.singleWhere((f) => f.declaration.name == 'fold'),

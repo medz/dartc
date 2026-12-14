@@ -29,6 +29,7 @@ final class _Builder(
       sources.discardsResult(element);
   _Iteration? _iteration;
   final _locals = <Element, ValueId>{};
+  final _byteLists = <Element, _ByteList>{};
   final _kinds = <Element, _Kind>{};
   List<ValueId>? _retained;
   late final _Instances _receiverKind;
@@ -231,6 +232,11 @@ final class _Builder(
       final element = variable.declaredFragment!.element;
       final init = variable.initializer;
       if (init == null) throw const _OutsideSlice();
+      if (executable &&
+          init is InstanceCreationExpression &&
+          _localBytes(element, init)) {
+        continue;
+      }
       final original = _kind(init);
       final kind = original == _Value.record && element.type.isDartCoreObject
           ? _shapes(init, original)
@@ -302,6 +308,9 @@ final class _Builder(
         return _readArgument(access);
       }
       if (_parsedArgument(node) case final text?) return _parseArgument(text);
+      if (_byteLists.isNotEmpty && node is! SimpleIdentifier) {
+        if (_byteExpression(node) case final value?) return value;
+      }
       return _expressionBody(node);
     });
   }
@@ -456,8 +465,15 @@ final class _Builder(
         '&' => IntAnd(left, right),
         '==' => WordEquals(left, right),
         '<' => IntLess(left, right),
+        '>' => IntLess(right, left),
+        '<=' => _not(IntLess(right, left)),
+        '>=' => _not(IntLess(left, right)),
+        '!=' => _not(WordEquals(left, right)),
         _ => throw const _OutsideSlice(),
       });
+
+  WordEquals _not(MirOp condition) =>
+      WordEquals(_define(condition), _define(IntLiteral(0)));
 
   ValueId _conditional(ConditionalExpression node) {
     final kind = _kind(node);

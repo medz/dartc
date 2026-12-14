@@ -126,11 +126,7 @@ Set<Declaration> _boundedBridge(
     frameBytes: (id) => frame(prepared[id]!),
     serviceFrames: (id) {
       final body = prepared[id]!;
-      final heap = _allocates(body)
-          ? _managedFrames[allocateObject]!
-          : _usesHeap(body)
-          ? _managedFrames[rememberStore]!
-          : 0;
+      final heap = _heapCallBytes(body, _managedFrames);
       final extra = batch(body);
       if (extra == 0) return heap;
       return ownerCallBound(heap, extra, [

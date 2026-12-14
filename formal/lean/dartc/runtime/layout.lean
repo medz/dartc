@@ -131,4 +131,38 @@ theorem arrayGrant_sound {tag stride count base result cursor words before after
   have small : i < (count * stride + 7) / 8 := by omega
   simp [small]
 
+-- A byte count must not wrap on the way to a grant. The frontend
+-- establishes nonnegative counts before the runtime entry is called.
+def capacity (stride threshold : Nat) (aborted : List Nat) : Bool :=
+  decide ((stride = 1 ∨ stride = 8) ∧ threshold = (2^33-24)/stride ∧
+    threshold+1 ∈ aborted ∧ 2^63-1 ∈ aborted ∧ ∀ c ∈ aborted, threshold < c)
+
+theorem fits (ok : capacity stride threshold aborted = true) (n : Nat) :
+    (n ≤ threshold ↔ 24+8*((stride*n+7)/8) ≤ 2^33) ∧
+    (n ≤ threshold → stride*n+31 < 2^63) ∧
+    (n ∈ aborted → 2^33 < 24+stride*n) := by
+  obtain ⟨width,limit,_,_,stop⟩ := of_decide_eq_true ok
+  refine ⟨?_,?_,?_⟩
+  · rcases width with rfl | rfl <;> simp at limit ⊢ <;> omega
+  · rcases width with rfl | rfl <;> simp at limit ⊢ <;> omega
+  intro mem
+  have hn := stop n mem
+  rcases width with rfl | rfl <;> simp at limit ⊢ <;> omega
+
+-- Compare the complete byte payload and addresses used by the caller.
+def access (n i x result : Nat) (reads : List (Nat × Nat)) (payload : List Nat)
+    (tag count left right : Nat) : Bool :=
+  decide (i < n ∧ reads = [(24+i,1)] ∧ result = x%256 ∧ tag = 7 ∧
+    count = n ∧ left = 211 ∧ right = 137 ∧ payload.length = n) &&
+    (List.range n).all fun k => decide (payload[k]? = some (if k = i then x%256 else 0))
+
+theorem accessed (h : access n i x result reads payload tag count left right = true) :
+    i < n ∧ reads = [(24+i,1)] ∧ payload[i]? = some result ∧ result = x%256 ∧
+    (∀ k < n, k ≠ i → payload[k]? = some 0) ∧ left = 211 ∧ right = 137 := by
+  simp only [access,Bool.and_eq_true,decide_eq_true_eq,List.all_eq_true,List.mem_range] at h
+  obtain ⟨⟨hi,load,r,_,_,before,after,_⟩,atByte⟩ := h
+  refine ⟨hi,load,by simpa [r] using atByte i hi,r,?_,before,after⟩
+  intro k hk diff
+  simpa [diff] using atByte k hk
+
 end heap_layout

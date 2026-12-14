@@ -11,13 +11,14 @@ Map<Declaration, int> _heapFrameBounds({required bool mixed}) {
     roots: mixed
         ? const HeapRoots(globals: '', count: 1, suspended: '', untyped: true)
         : const HeapRoots(),
-    entries: {nextAttachment, registerResource},
+    entries: {nextAttachment, registerResource, allocateBytes},
     layouts: [
       // Include distinct widths and the multiword occupancy loop.
       HeapLayout(5, [0]),
       HeapLayout(3, [2], weak: WeakFields.property(0, 1)),
       if (!mixed) HeapLayout(5, [0, 1], weak: WeakFields.event(2, 3, 4)),
       if (mixed) HeapLayout(0, [], stride: 8),
+      HeapLayout(0, [], stride: 1),
       HeapLayout(6, [], weak: resourceFields),
     ],
   );

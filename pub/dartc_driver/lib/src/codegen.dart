@@ -36,6 +36,7 @@ final class _Codegen(
             setConsoleHook: 1,
             decimalText: 2,
             allocateObject: 2,
+            allocateBytes: 2,
             rememberStore: 1,
           }
         : null;

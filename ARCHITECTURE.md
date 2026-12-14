@@ -525,6 +525,33 @@ that escapes. Parameters only become escaping, so the iteration ends. A
 program without heap objects links no allocator, collector or tables.
 [Escaping objects](https://github.com/medz/dartc/issues/352)
 
+[The prime sieve](bench/programs/sieve.dart) holds a fixed, zero-filled
+list by a final local, reads a flag and marks multiples. A local
+[`List<bool>.filled(n, false)`](src/sdk/std/lib/core/list.dart#L120-L151)
+or [`Uint8List(n)`](src/sdk/std/lib/typed_data/typed_data.dart#L859-L875)
+can use one byte per element when all uses are known. Both use the
+ordinary heap and separate class tags. The array records its element
+count. Its payload contains no references. The constructor rejects a
+negative length and checks the reservation before scaling the count.
+The [index contract](src/sdk/std/lib/core/list.dart#L370-L382) requires
+a nonnegative index strictly below the count. An
+[indexed assignment](third_party/language/specification/dartLangSpec.tex#L16022-L16030)
+evaluates its right side before the call and returns that value even
+when the store keeps just eight bits. Lowering retains the owner across
+calls. A pointer into its payload cannot serve as a root.
+
+The [range analysis](pub/dartc_optimize/lib/src/bounds.dart) follows
+each invariant length separately. An incoming edge can only remove
+facts after the first arrival. This includes the back edge of a loop.
+An index-only continue path that reads a nonzero byte can
+[skip a run](pub/dartc_optimize/lib/src/scans.dart). A word load requires
+eight remaining bytes. The least significant marker identifies the first
+zero on all three little-endian targets. When every write is zero or one
+and the array has no other uses, subtracting the word from eight adjacent
+ones needs no borrow. Otherwise the marker also checks the high bit of
+each original byte. Partial words use individual loads. Both variants
+stay on the owner thread.
+
 [Parameter binding](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12703-L12710)
 gives a callee the caller's values. A
 [generative constructor](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4154-L4157)

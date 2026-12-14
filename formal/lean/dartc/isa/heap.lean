@@ -135,7 +135,7 @@ theorem subtracts_sound (ok : subtracts code left right = true) (mem : Nat → B
 
 -- The same rotation protects roots, weak slots and the membership query.
 -- Decode the isolated query on each platform. The shifts convert an aligned
--- distance and the byte extent to 16-byte indices for a signed comparison.
+-- distance and the byte extent to 32-byte indices for a signed comparison.
 structure Test where
   rotate : Nat
   shift : Nat
@@ -164,18 +164,18 @@ abbrev W := BitVec 64
 def Test.index (t : Test) (d : W) := (d.rotateRight t.rotate) >>> t.shift
 
 def membership (arm amd : List Nat) :=
-  decide (testArm arm = some ⟨3,1,4⟩ ∧ testX64 amd = some ⟨3,1,4⟩)
+  decide (testArm arm = some ⟨3,2,5⟩ ∧ testX64 amd = some ⟨3,2,5⟩)
 
 theorem membership_sound (ok : membership arm amd = true) (x start stop : W)
     (bounds : start ≤ stop) (cap : stop - start ≤ 0x200000000)
-    (base : start &&& 7 = 0) (whole : (stop - start) &&& 15 = 0) :
+    (base : start &&& 7 = 0) (whole : (stop - start) &&& 31 = 0) :
     ∃ t, testArm arm = some t ∧ testX64 amd = some t ∧
       (t.index (x - start)).slt ((stop - start) >>> t.scale) =
         (decide (start ≤ x) && x.ult stop && (x &&& 7 == 0)) ∧
       ((t.index (x - start)).slt ((stop - start) >>> t.scale) →
-        t.index (x - start) = (x - start) >>> 4) := by
+        t.index (x - start) = (x - start) >>> 5) := by
   simp only [membership, decide_eq_true_eq] at ok
-  refine ⟨⟨3,1,4⟩, ok.1, ok.2, ?_⟩
+  refine ⟨⟨3,2,5⟩, ok.1, ok.2, ?_⟩
   simp only [Test.index]
   bv_decide
 
@@ -270,14 +270,25 @@ theorem masking_sound (h : masking arm amd k = true) (x : W) :
 -- The result register is the object address. The first payload word
 -- and the backwards pairs cover the body, even for an odd word count.
 def clearCode (stop pos : Nat) := [
-  0xf900041f, 0x91004000 + stop, 0xeb00001f + pos * 65536 + stop * 32,
-  0x5400008a, 0xa93f7c1f + pos * 32, 0xd1004000 + pos * 33, 0x17fffffc]
+  0xf900041f, 0x91004000 + stop, 0x14000003, 0xa93f7c1f + pos * 32,
+  0xd1004000 + pos * 33, 0xeb00001f + pos * 65536 + stop * 32, 0x54ffffab]
 
 def clear (words : List Nat) : Bool :=
   let stop := (words[1]?).getD 0 % 32
-  let pos := (words[5]?).getD 0 % 32
+  let pos := (words[4]?).getD 0 % 32
   decide (0 < stop ∧ stop < 31 ∧ 0 < pos ∧ pos < 31 ∧ stop ≠ pos ∧
     words = clearCode stop pos)
+
+-- The first jump reaches CMP before either pair store. Only the
+-- signed less-than edge returns to STP.
+theorem clear_control (ok : clear words = true) :
+    (encoding.arm 8 0x14000000 ((words[2]?).getD 0)).map encoding.Relative.destination = some 20 ∧
+    (encoding.arm 24 0x5400000b ((words[6]?).getD 0)).map encoding.Relative.destination = some 12 := by
+  simp only [clear, decide_eq_true_eq] at ok
+  rw [ok.2.2.2.2.2]
+  change (encoding.arm 8 0x14000000 0x14000003).map encoding.Relative.destination = some 20 ∧
+    (encoding.arm 24 0x5400000b 0x54ffffab).map encoding.Relative.destination = some 12
+  decide
 
 -- STP writes the last two remaining words, then the cursor retreats.
 -- All words above it were cleared by previous iterations.

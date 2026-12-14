@@ -12,6 +12,16 @@ extension on FunctionEmitter {
   bool _paired((ValueId, WordOp) current, (ValueId, WordOp) next) {
     final (firstId, first) = current;
     final (second, op) = next;
+    if (_allocation.byteAddress(current, next) case (final base, final index)) {
+      if (op is StoreWord) {
+        _words.add(byteAtIndex(_stored(op.value), base, index, load: false));
+      } else {
+        final d = _target(second);
+        _words.add(byteAtIndex(d, base, index, load: true));
+        _write(second, d);
+      }
+      return true;
+    }
     if ((first, op)
         case (
           SubProductI64(:final from, :final left, :final right),

@@ -29,7 +29,10 @@ extension MirRegions on MirFunction {
           stretches.entries.any((s) => s.key <= i && i <= s.value);
       return block.definitions.indexed.every(
         (d) => switch (d.$2.$2) {
-          NewInstance(storage: .heap) || NewChain() || Invoke() => within(d.$1),
+          NewInstance(storage: .heap) ||
+          NewChain() ||
+          NewByteList() ||
+          Invoke() => within(d.$1),
           StaticCall(:final target) =>
             !calls.collecting.contains(target) ||
                 givingBack.contains(target) ||
@@ -175,7 +178,7 @@ Set<int>? _storedParameters(
   final fresh = {
     for (final block in body.blocks)
       for (final (id, op) in block.definitions)
-        if (op is NewInstance) id,
+        if (op is NewInstance || op is NewByteList) id,
   };
   final stored = <int>{};
   bool into(ValueId object) {

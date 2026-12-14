@@ -278,7 +278,12 @@ final class FunctionEmitter(
 
   void _constant(int register, int bits) {
     final word = register < d0 ? register : _left;
-    _words.addAll(materialize(word, bits));
+    final mask = bits.bitLength > 16 ? Arm64Assembler.maskOf(bits) : null;
+    if (mask != null) {
+      _words.add(moveMask(word, mask));
+    } else {
+      _words.addAll(materialize(word, bits));
+    }
     if (word != register) _words.add(move(register, word));
   }
 

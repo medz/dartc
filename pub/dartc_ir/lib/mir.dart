@@ -145,12 +145,62 @@ final class NewChain(
   final List<int?> values = .unmodifiable(values);
 }
 
+sealed class ByteListOp() extends MirOp;
+
+/// A fixed count of zeroed bytes with no outgoing edges. A successful
+/// allocation fits the address space, including the header and padding.
+final class NewByteList(final int classTag, final ValueId length)
+    extends ByteListOp;
+
+/// First zero at or after start. Stop at length, leaving a start
+/// already beyond the end unchanged.
+final class ScanBytes(
+  final ValueId list,
+  final ValueId start,
+  final ValueId length,
+  final bool binary,
+) extends ByteListOp;
+
+/// Index checks precede access. Stores truncate to the low byte.
+final class ReadByte(final ValueId list, final ValueId index)
+    extends ByteListOp;
+
+final class WriteByte(
+  final ValueId list,
+  final ValueId index,
+  final ValueId value,
+) extends ByteListOp;
+
+ByteListOp _mapByteList(ByteListOp op, ValueId Function(ValueId) value) =>
+    switch (op) {
+      NewByteList(:final classTag, :final length) => NewByteList(
+        classTag,
+        value(length),
+      ),
+      ScanBytes(:final list, :final start, :final length) => ScanBytes(
+        value(list),
+        value(start),
+        value(length),
+        op.binary,
+      ),
+      ReadByte(:final list, :final index) => ReadByte(
+        value(list),
+        value(index),
+      ),
+      WriteByte(:final list, :final index, value: final id) => WriteByte(
+        value(list),
+        value(index),
+        value(id),
+      ),
+    };
+
 extension AllocationSite on MirOp {
   ({int tag, int fields})? get heapAllocation => switch (this) {
     NewInstance(storage: .heap, :final classTag?, :final fields) => (
       tag: classTag,
       fields: fields,
     ),
+    NewByteList(:final classTag) => (tag: classTag, fields: 0),
     NewChain(:final classTag, :final values) => (
       tag: classTag,
       fields: values.length,
@@ -303,6 +353,7 @@ bool isNonthrowingScalarOp(MirOp op) => switch (op) {
   KeepAlive() ||
   NewInstance() ||
   NewChain() ||
+  ByteListOp() ||
   NewCells() ||
   ReadCell() ||
   WriteCell() ||
@@ -327,7 +378,10 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
   NewInstance() ||
   NewCells() ||
   ReadBinding() => const [],
-  NewChain(:final length) => [length],
+  NewChain(:final length) || NewByteList(:final length) => [length],
+  ReadByte(:final list, :final index) => [list, index],
+  ScanBytes(:final list, :final start, :final length) => [list, start, length],
+  WriteByte(:final list, :final index, :final value) => [list, index, value],
   ClassTag(:final receiver) ||
   ReadField(:final receiver) ||
   ReadTaggedField(:final receiver) => [receiver],
@@ -365,6 +419,7 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
   KeepAlive(value: final id) => KeepAlive(value(id)),
   NewChain(:final length, :final classTag, :final link, :final values) =>
     NewChain(value(length), classTag, link, values),
+  ByteListOp() => _mapByteList(op, value),
   ReadCell(:final area, :final slot) => ReadCell(value(area), slot),
   WriteCell(:final area, :final slot, value: final id) => WriteCell(
     value(area),

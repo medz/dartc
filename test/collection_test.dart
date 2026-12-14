@@ -10,11 +10,17 @@ import 'support/compile.dart';
 /// allocation.
 void main() {
   for (final (program, objects, output) in [
+    (
+      'bytes',
+      'fixed byte and Boolean arrays',
+      '7\n518\n7\n-1\n7\n-1\n-1\n-1\n',
+    ),
     ('events', 'active Dart finalizer attachments', '24\n'),
     ('leases', 'native resources kept across scalar work', '202\n'),
     ('links', 'links across multiple refills', '0\n0\n2114568\n'),
     ('objects', 'objects', '55692097\n'),
     ('properties', 'conditional values and weak handles', '412341\n'),
+    ('scan', 'unaligned byte scans', '0\n4\n8\n9\n14\n0\n190\n'),
     ('wide', 'objects wider than a heap line', '4614300\n'),
   ]) {
     for (final collectsAlways in [false, true]) {

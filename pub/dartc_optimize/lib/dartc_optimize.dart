@@ -6,6 +6,8 @@ part 'src/affine.dart';
 part 'src/cells.dart';
 part 'src/constructions.dart';
 part 'src/boolean_returns.dart';
+part 'src/bounds.dart';
+part 'src/scans.dart';
 part 'src/leaf_calls.dart';
 part 'src/readers.dart';
 part 'src/parallel.dart';
@@ -49,7 +51,11 @@ extension MirOptimization on MirFunction {
   MirFunction optimize() {
     final projected = foldIntegerLoops(
       constructInLoops(
-        accumulateSums(_foldBooleanReturns(_foldLocalValues(this))),
+        accumulateSums(
+          _foldBooleanReturns(
+            scanByteRuns(simplifyIndexChecks(_foldLocalValues(this))),
+          ),
+        ),
       ),
     );
     final forwards = <BlockId, Edge>{}, tails = <BlockId, Return>{};

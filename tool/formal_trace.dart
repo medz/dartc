@@ -63,6 +63,7 @@ final class _HeapTrace(
   int Function(String, List<int>)? system;
   Map<String, int> constants = const {};
   void Function(Declaration, int)? observeLoad;
+  void Function(Declaration, int, int)? observeBytes;
   void Function(int)? observeStore;
   void Function(Declaration, int)? observeLeadingZeros;
   void Function(int)? observeMark;
@@ -103,6 +104,7 @@ final class _HeapTrace(
 
   int _read(Declaration owner, int at, AccessWidth width) {
     observeLoad?.call(owner, at);
+    observeBytes?.call(owner, at, width.bytes);
     final value = load(at, width.bytes);
     if (at > frame && at < frame + 12288 && (at - frame) % 4096 >= 16) {
       readAt.add(at - frame);
@@ -148,7 +150,7 @@ final class _HeapTrace(
           ConstI64(:final bits) => bits,
           DataAddress(:final symbol) => _symbols[symbol] ?? constants[symbol]!,
           FrameAddress() => frame,
-          CopyI64() => a.single,
+          CopyI64() || RetainReference() => a.single,
           LoadReference(:final offset) => _read(id, a.single + offset, .word),
           StackSpace(:final bytes) => _sp -= bytes,
           LoadWord(:final offset, :final width) => _read(

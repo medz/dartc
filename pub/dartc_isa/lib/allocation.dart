@@ -120,7 +120,7 @@ base class RegisterAllocation(
       }
     }
     bool after(BasicBlock<WordOp> b) => b.cold || defaults.contains(b.id);
-    return [
+    return _loopOrder([
       for (final b in blocks)
         if (!after(b) && b.id != earlyExit && !moved.contains(b)) ...[
           ?before[b.id],
@@ -129,7 +129,72 @@ base class RegisterAllocation(
       for (final b in blocks)
         if (after(b) && b.id != earlyExit) b,
       if (earlyExit != null) blocks.firstWhere((b) => b.id == earlyExit),
+    ]);
+  }
+
+  // Place the back edge and the loop test together. Put the pair
+  // before the body if an inner branch can continue the loop directly.
+  // Otherwise let the last statement fall through to the pair.
+  List<BasicBlock<WordOp>> _loopOrder(List<BasicBlock<WordOp>> blocks) {
+    if (blocks.length < 4) return blocks;
+    final at = {for (final (i, b) in blocks.indexed) b.id: i};
+    final resumes = {
+      for (final b in blocks)
+        if (b.end is Branch)
+          for (final e in b.end.edges) e.block,
+    };
+    final before = <BlockId, BasicBlock<WordOp>>{};
+    final after = <BlockId, BasicBlock<WordOp>>{};
+    for (var i = 2; i + 1 < blocks.length; i++) {
+      final step = blocks[i];
+      if (step.cold || step.end is! Jump) continue;
+      final j = at[(step.end as Jump).edge.block]!;
+      if (j == 0 || j >= i) continue;
+      final test = blocks[j], end = test.end;
+      if (end is! Branch || test.cold || test.parameters.isEmpty) continue;
+      if (!test.definitions.any((d) => d.$2 is SignedLessI64)) continue;
+      final body = blocks[j + 1].id, exit = blocks[i + 1].id;
+      if (end.yes.block == body && end.no.block == exit ||
+          end.no.block == body && end.yes.block == exit) {
+        if (resumes.contains(step.id)) {
+          before[test.id] = step;
+        } else {
+          after[step.id] = test;
+        }
+      }
+    }
+    if (after.isEmpty && before.isEmpty) return blocks;
+    final moved = {...before.values, ...after.values};
+    return [
+      for (final b in blocks)
+        if (!moved.contains(b)) ...[?before[b.id], b, ?after[b.id]],
     ];
+  }
+
+  /// A single use immediately consumes an address. Use the two input
+  /// registers directly. Neither scratch register is then needed for
+  /// the address, even if the stored value comes from a spill slot.
+  (int, int)? byteAddress((ValueId, WordOp) def, (ValueId, WordOp) next) {
+    final (id, op) = def;
+    if (op is! AddI64 || uses(id) != 1) return null;
+    final address = switch (next.$2) {
+      LoadWord(width: .byte, offset: 0, :final address)
+          when uses(next.$1) != 0 =>
+        address,
+      StoreWord(width: .byte, offset: 0, :final address) => address,
+      _ => null,
+    };
+    if (address != id) return null;
+    final base = locations[op.left], index = locations[op.right];
+    if (base == null ||
+        !base.isRegister ||
+        index == null ||
+        !index.isRegister ||
+        doubles.contains(op.left) ||
+        doubles.contains(op.right)) {
+      return null;
+    }
+    return (base.register, index.register);
   }
 
   /// Calls that can return directly in the caller's result register.

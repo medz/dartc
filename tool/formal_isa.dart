@@ -2,13 +2,15 @@ part of 'formal.dart';
 
 Future<void> _checkIsa(String lean, String bin) async {
   final out = StringBuffer(
-    'import dartc.isa.encoding\nimport dartc.isa.heap\n'
+    'import dartc.isa.encoding\nimport dartc.isa.heap\nimport dartc.isa.bytes\n'
     'import dartc.isa.quotient\nopen encoding\n',
   );
   final random = Random(363);
   final heap =
       _heapWords(out) + _heapBases(out) + _arenaTest(out) + _bitOperations(out);
   _rewrote(heap, 'heap memory instructions');
+  _rewrote(_byteInstructions(out, random), 'indexed byte instructions');
+  _rewrote(await _orderedBlocks(out), 'loop placement');
   final logical = _logical(out, random);
   final arm = _armBranches(out, random);
   final x86 = _x86Branches(out, random);
@@ -459,7 +461,7 @@ int _heapBases(StringBuffer out) {
     final first = code.indexOf(0xf900041f);
     final loop = code.sublist(first, first + 7);
     out.writeln('example : heap_words.clear $loop = true := by decide +kernel');
-    for (final (i, change) in [1, 1024, 32, 32, 1, 8192, 1].indexed) {
+    for (final (i, change) in [1, 1024, 1, 32, 1, 65536, 32].indexed) {
       final wrong = [...loop]..[i] ^= change;
       out.writeln(
         'example : heap_words.clear $wrong = false := by decide +kernel',
@@ -557,6 +559,8 @@ int _arenaTest(StringBuffer out) {
       check(words, [...amd]..[7] += 8, false);
       check([...words]..[3] ^= 1 << 10, amd, false);
       check(words, [...amd]..[24] ^= 1, false);
+      check([...words]..[6] ^= 1 << 16, amd, false);
+      check(words, [...amd]..[37] ^= 1, false);
     }
     count++;
   }

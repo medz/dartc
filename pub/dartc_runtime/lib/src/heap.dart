@@ -154,8 +154,9 @@ List<LirFunction> heapServices(
   final reuse = features.inline && !everyAllocation;
   return [
     _reserveInstance(allocateInitialized),
-    if (entries.contains(allocateBytes)) _array(allocateBytes, 1),
-    if (entries.contains(allocateReferences)) _array(allocateReferences, 8),
+    if (entries.contains(allocateBytes)) _array(pages, allocateBytes, 1),
+    if (entries.contains(allocateReferences))
+      _array(pages, allocateReferences, 8),
     for (final MapEntry(key: n, value: id) in referenceAllocations.entries)
       if (entries.contains(id))
         _reserveInstance(
@@ -208,10 +209,18 @@ const _returnsReference = CallSignature(returnsReference: true);
 
 /// An inline object is ready to scan as soon as its caller receives it.
 /// Only the tag and element count cross the call.
-LirFunction _array(Declaration id, int stride) {
+LirFunction _array(PageServices pages, Declaration id, int stride) {
   final f = WordBuilder(id);
-  final b = f.block(2);
-  final [tag, length] = b.parameters;
+  final entry = f.block(2), b = f.block(), exhausted = f.block();
+  final [tag, length] = entry.parameters;
+  // Test the element count before scaling it or adding the header.
+  final limit = (_reserve - heapFormat.payload) ~/ stride;
+  entry.end = Branch(
+    entry.add(SignedLessI64(entry.number(limit), length)),
+    exhausted.edge(),
+    b.edge(),
+  );
+  _abort(exhausted, pages);
   final payload = stride == 1 ? length : b.scaled(length, stride);
   final bytes = b.offset(payload, heapFormat.payload);
   final result = b.add(

@@ -14,6 +14,7 @@ part 'src/entries.dart';
 part 'src/builder.dart';
 part 'src/loops.dart';
 part 'src/arguments.dart';
+part 'src/bytes.dart';
 part 'src/bindings.dart';
 part 'src/classes.dart';
 part 'src/kinds.dart';
@@ -232,6 +233,8 @@ final class _FunctionSources(
     return id;
   }
 
+  late final byteList = tag(heap: true);
+  late final booleanList = tag(heap: true);
   late final weakReference = _traced((
     strong: const [],
     weak: WeakFields.reference(0),

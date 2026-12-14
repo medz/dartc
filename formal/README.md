@@ -17,6 +17,9 @@ proof does not cover fails.
 | [Free runs](lean/dartc/runtime/spans.lean) | Search finds a fit if one exists. Splitting and draining conserve the original bytes and exclude live storage | Real array allocations, observed bucket loads, next grants and lowered region exits |
 | [Sweep and allocation groups](lean/dartc/runtime/runs.lean) | The sweep advances, group slots separate widths, transfers conserve bytes and clearing excludes the unused gap | Occupancy words, cursor positions, slot loads, grants and arguments passed to `memset` |
 | [Conditional edges and finalizers](lean/dartc/runtime/lifetime.lean) | Lookup prefers a matching key to an empty slot. Marking closes the reachable graph without self-supporting keys. Offers are optional and unique. Active native obligations are consumed exactly once | Lookup and collector LIR, cleared fields, callback addresses, arguments and charges through two shutdowns |
+| [Index checks](lean/dartc/optimize/bounds.lean) | All incoming edges establish the claimed ranges and a folded guard selects the same successor | [MIR before and after simplification](../tool/formal_bytes.dart) |
+| [Byte runs](lean/dartc/optimize/scans.lean) and [word loads](lean/dartc/optimize/bytes.lean) | Only the index advances. The first zero or the end stops a run. Every read fits | Actual MIR, lowered reads and widths in the sieve and generated programs |
+| [Byte instructions](lean/dartc/isa/bytes.lean) | Both ABIs address the same byte and return the same value. Block placement is a permutation | [Machine code for all argument pairs](../tool/formal_byte_isa.dart) and the two sieve loops |
 | [Walking links](lean/dartc/optimize/chains.lean) | The loop receives the actual link and the other arguments on either edge | Original field reads and the guard and transfers of the lowered loop |
 | [Batched chains](lean/dartc/optimize/chains.lean) | Filling successive grants produces the recursive chain | Construction MIR and the grants, result and words from lowered LIR |
 | [Scalar call trees](lean/dartc/optimize/scalars.lean) | Accepted control and call edges descend and ordinary callees fit in the declared stack bound | MIR and frame bounds returned by `scalarWork` |
@@ -83,6 +86,30 @@ steps and the exit test is false, for every initial word. The proof
 projects the low bits through each operation and checks the upper bits
 separately at exit. Changing any emitted literal in the historical cases
 must fail the check.
+
+## Local byte arrays
+
+`bounds.checked` uses the definitions and both transfers of each original
+branch. It interprets comparisons as signed, handles zero tests and binds
+edge arguments simultaneously. At the entry, no facts are given. A
+successful allocation establishes a length in the nonnegative half below
+2^62. [The allocator binding](../tool/formal_heap.dart) checks the exact
+limit for each stride, the over-capacity exit, zero filling, byte stores,
+reads and neighboring words. The index proof assumes verified SSA
+dominance and the equations for the operations it interprets. It checks
+that all effectful operations in retained blocks stay in order. Each join
+can lose only a finite number of facts.
+
+`scan.through` reconstructs the unique path to the load. `scan.back` follows
+the nonzero arm using symbolic expressions, including the other loop
+parameters. An escape or a nonliteral store rules out the flag shortcut.
+The proofs assume a local array has no aliases except those carried by
+MIR uses. `bytes.first` ranges over arbitrary 64-bit words. `bytes.batch`
+relates each whole word to serial steps, and `bytes.checked` checks the
+observed reads and result of the actual LIR, including an empty range.
+The machine checks decode final instruction bytes using argument
+positions from the two calling conventions. They cover the emitted
+operands separately from the register allocator and branch proofs.
 
 ## Native call groups and ranges
 
@@ -545,11 +572,12 @@ small displacements and negative immediate defaults. It assumes readable
 fields on the traversed path.
 
 The arena membership check rotates a byte distance by three and shifts
-it right by one. A nonzero alignment bit then lands above the largest
+it right by two. A nonzero alignment bit then lands above the largest
 possible mark index. `membership_sound` decodes the query emitted on each
 target and proves its bounds, alignment test and mark index for any
 64-bit input. It assumes a word-aligned arena whose extent is a multiple
-of 16 and at most 8 GiB. This determines which words can be references.
+of 32 and at most 8 GiB. Initial capacity and growth advance by whole
+occupancy words. This determines which words can be references.
 The root maps and class plans determine which words to examine.
 
 ## Construction in batches

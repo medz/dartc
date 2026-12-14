@@ -20,21 +20,26 @@ final class _IntegerFrames(
   final _frames = <Declaration, int>{};
   late final _inliner = LeafInliner(bodies);
 
-  int of(Declaration id) => _frames.putIfAbsent(id, () {
+  late final _calls = _heapCalls(bodies);
+
+  int service(Declaration id) => _heapCallBytes(bodies[id]!, _heapFrames);
+  int of(Declaration id) => own(id) + service(id);
+
+  int own(Declaration id) => _frames.putIfAbsent(id, () {
     final body = bodies[id]!;
-    final plain = _nativeFrame(body);
+    final plain = _nativeFrame(body, _calls);
     final optimized = _nativeFrame(
       _inliner
           .inline(body, maxValues: _maxMirValues)
           .foldCalls(constants)
           .optimize(),
+      _calls,
     );
-    return (plain > optimized ? plain : optimized) +
-        (_usesHeap(body) ? _heapFrames : 0);
+    return plain > optimized ? plain : optimized;
   });
 }
 
-final _heapFrames = _heapFrameBounds(mixed: false)[allocateObject]!;
+final _heapFrames = _heapFrameBounds(mixed: false);
 
 extension _BindingPlan on ObjectPlan {
   Map<Declaration, MirFunction> _select(Iterable<Declaration> roots) {
@@ -55,7 +60,8 @@ extension _BindingPlan on ObjectPlan {
     final hasGuards = _guards.any(bodies.containsKey);
     final (:total, :boundedStack, pure: _) = _integerReturns(
       bodies.values,
-      frameBytes: hasGuards ? frames.of : null,
+      frameBytes: hasGuards ? frames.own : null,
+      serviceFrames: hasGuards ? frames.service : null,
     );
     for (final id in _references(bodies, roots)) {
       final init = _initializers[id];
@@ -92,9 +98,13 @@ extension _BindingPlan on ObjectPlan {
       final constants = entry == null
           ? const <Declaration, MirOp>{}
           : constantServiceResults(_references(bodies, roots));
+      // A runtime allocation and a child call use the same caller frame,
+      // but their own frames are never present at the same time.
+      final guarded = _IntegerFrames(bodies, constants: constants);
       final bounded = _integerReturns(
         bodies.values.map((body) => body.foldCalls(constants)),
-        frameBytes: _IntegerFrames(bodies, constants: constants).of,
+        frameBytes: guarded.own,
+        serviceFrames: guarded.service,
         knownStackFrames: entry == null ? const {} : _commandServiceFrames,
       ).boundedStack;
       final unchecked = _references(

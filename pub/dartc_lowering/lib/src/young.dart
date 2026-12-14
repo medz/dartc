@@ -41,7 +41,7 @@ extension on _Lowering {
     var through = young;
     for (final (id, op) in block.definitions) {
       through = switch (op) {
-        NewInstance(storage: .heap) || NewChain() => {id},
+        NewInstance(storage: .heap) || NewChain() || NewByteList() => {id},
         StaticCall(:final target) when heapCalls.collecting.contains(target) =>
           {},
         Invoke() when heapCalls.collecting.isNotEmpty => {},

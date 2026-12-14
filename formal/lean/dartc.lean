@@ -4,6 +4,7 @@ import dartc.aarch64.arithmetic
 import dartc.aarch64.control
 import dartc.isa.allocation
 import dartc.isa.encoding
+import dartc.isa.bytes
 import dartc.isa.heap
 import dartc.isa.quotient
 import dartc.x86_64.selection
@@ -13,6 +14,9 @@ import dartc.optimize.blocks
 import dartc.optimize.heap
 import dartc.optimize.leaf
 import dartc.optimize.affine
+import dartc.optimize.bytes
+import dartc.optimize.bounds
+import dartc.optimize.scans
 import dartc.optimize.reader
 import dartc.optimize.scalars
 import dartc.optimize.parallel

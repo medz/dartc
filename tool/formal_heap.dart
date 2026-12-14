@@ -21,7 +21,7 @@ Future<void> _checkHeap(String lean, String bin) async {
   );
   final checked = _checkLayouts(lines);
   _rewrote(checked, 'HeapLayout.encode');
-  final grants = _grants(lines) + _arrayGrants(lines);
+  final grants = _grants(lines) + _arrayGrants(lines) + _checkedArrays(lines);
   _rewrote(grants, 'instance, byte and reference grants');
   final sites = _allocationSites(lines);
   _rewrote(sites, 'ProgramAssembly.call and frameLookup');
@@ -257,9 +257,10 @@ int _checkHeapFrames(List<String> lines) {
                   ..._lifetimeEntries,
                   copyPayload,
                 }
-              : const {},
+              : const {allocateBytes},
           layouts: [
             HeapLayout(3, [0, 2]),
+            HeapLayout(0, [], stride: 1),
             if (mixed) ...[
               HeapLayout(1, [0], stride: 8),
               HeapLayout(3, [1], weak: WeakFields.property(0, 2)),
@@ -345,4 +346,112 @@ void _ownerFrames(List<String> lines, bool linux, Map<Declaration, int> heap) {
     lines.add('example : $check $peak = true := by decide +kernel');
     lines.add('example : $check ${peak - 1} = false := by decide +kernel');
   }
+}
+
+int _checkedArrays(List<String> lines) {
+  const id = (library: 'check', name: 'indexed');
+  const v = ValueId.new;
+  final f = MirFunction(id, [
+    BasicBlock(
+      BlockId(0),
+      [v(0), v(1), v(2)],
+      [
+        (v(3), NewByteList(7, v(0))),
+        (v(4), WriteByte(v(3), v(1), v(2))),
+        (v(5), ReadByte(v(3), v(1))),
+      ],
+      Return(v(5)),
+    ),
+  ]);
+  final body = f.lower(everyAllocation: true);
+  verifyLir(body, {allocateBytes: 2});
+  var count = 0;
+  final rng = Random(364);
+  for (final (unit, linux) in [(4, false), (4, true), (1, true)]) {
+    final m = _HeapTrace(unit, linux);
+    m.code[id] = body;
+    for (final (key, stride, tag) in [
+      (allocateBytes, 1, 7),
+      (allocateReferences, 8, 3),
+    ]) {
+      _capacity(lines, m, key, stride, tag);
+      count++;
+    }
+    for (final value in [
+      0,
+      -1,
+      128,
+      256,
+      511,
+      0x7fffffffffffffff,
+      -0x8000000000000000,
+    ]) {
+      final size = 1 + rng.nextInt(48), index = rng.nextInt(size);
+      final base = m._state(youngCursor),
+          end = base + 24 + ((size + 7) ~/ 8) * 8;
+      for (var p = base; p < end; p += 8) {
+        m.store(p, -1);
+      }
+      m.store(base - 8, 211);
+      m.store(end, 137);
+      final reads = <(int, int)>[];
+      m.observeBytes = (owner, address, width) {
+        if (owner == id) reads.add((address - base, width));
+      };
+      final result = m.call(id, [size, index, value]);
+      final bytes = [for (var i = 0; i < size; i++) m.load(base + 24 + i, 1)];
+      final x = BigInt.from(value).toUnsigned(64);
+      final claim = 'access $size $index $x $result $reads';
+      final observed =
+          '${m.load(base)} ${m.load(base + 16)} ${m.load(base - 8)} ${m.load(end)}';
+      lines.add(
+        'example : $claim $bytes $observed = true := by decide +kernel',
+      );
+      if (value == -1) {
+        bytes[index] ^= 1;
+        lines.add(
+          'example : $claim $bytes $observed = false := by decide +kernel',
+        );
+      }
+      count++;
+    }
+  }
+  return count;
+}
+
+void _capacity(
+  List<String> lines,
+  _HeapTrace m,
+  Declaration id,
+  int stride,
+  int tag,
+) {
+  final f = m.code[id]!, b = f.blocks.first;
+  final [(limit, constant), (test, condition)] = b.definitions;
+  final bits = (constant as ConstI64).bits;
+  final cmp = condition as SignedLessI64;
+  final branch = b.end as Branch;
+  final failure = f.blocks.singleWhere((b) => b.id == branch.yes.block);
+  if (cmp.left != limit ||
+      cmp.right != b.parameters.last ||
+      branch.condition != test ||
+      (failure.definitions.first.$2 as CallDirect).target !=
+          _HeapTrace._abort) {
+    throw StateError('Array length guard changed.');
+  }
+  const max = 0x7fffffffffffffff;
+  final failed = <int>[];
+  for (final n in [((1 << 33) - 24) ~/ stride + 1, max]) {
+    try {
+      m.call(id, [tag, n]);
+    } on Declaration catch (e) {
+      if (e != _HeapTrace._abort) rethrow;
+      failed.add(n);
+    }
+  }
+  final check = 'capacity $stride $bits';
+  lines.add('example : $check $failed = true := by decide +kernel');
+  lines.add(
+    'example : capacity $stride ${bits + 1} $failed = false := by decide +kernel',
+  );
 }

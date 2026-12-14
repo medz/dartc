@@ -14,6 +14,14 @@ bool _usesHeap(MirFunction body) =>
       ),
     );
 
+int _heapCallBytes(MirFunction body, Map<Declaration, int> frames) {
+  if (!_usesHeap(body)) return 0;
+  if (!_allocates(body)) return frames[rememberStore]!;
+  return body.blocks.any((b) => b.definitions.any((d) => d.$2 is NewByteList))
+      ? frames[allocateBytes]!
+      : frames[allocateObject]!;
+}
+
 /// Only classes with surviving heap allocations need a trace description.
 Map<int, HeapLayout> _heapLayouts(
   Iterable<MirFunction> functions,
@@ -23,11 +31,13 @@ Map<int, HeapLayout> _heapLayouts(
     for (final block in body.blocks)
       for (final (_, op) in block.definitions)
         if (op.heapAllocation case (:final tag, :final fields))
-          tag: HeapLayout(
-            fields,
-            references[tag]!.strong,
-            weak: references[tag]!.weak,
-          ),
+          tag: op is NewByteList
+              ? HeapLayout(0, [], stride: 1)
+              : HeapLayout(
+                  fields,
+                  references[tag]!.strong,
+                  weak: references[tag]!.weak,
+                ),
 };
 
 /// What lowering needs to know of calls in a program with a heap.

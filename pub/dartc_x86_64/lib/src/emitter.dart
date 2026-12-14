@@ -55,10 +55,25 @@ final class _Emitter(
       X64Condition? comparison;
       for (var j = 0; j < ops.length; j++) {
         var (id, op) = ops[j];
-        final indexed = op is SubProductI64 && j + 1 < ops.length
-            ? _indexed(id, op, ops[j + 1])
-            : null;
-        if (indexed != null) (id, op) = ops[++j];
+        Memory? indexed;
+        if (j + 1 < ops.length) {
+          final next = ops[j + 1];
+          if (op is SubProductI64) {
+            indexed = _indexed(id, op, next);
+          } else if (alloc.byteAddress(ops[j], next) case (
+            final base,
+            final index,
+          )) {
+            indexed = Memory(base, index: index);
+          }
+        }
+        if (indexed != null) {
+          (id, op) = ops[++j];
+          if (op is StoreWord) {
+            _storeAt(op.value, op.width, indexed);
+            continue;
+          }
+        }
         if (op is! LoadWord) {
           _operation(id, op);
           continue;
@@ -251,17 +266,21 @@ final class _Emitter(
     return false;
   }
 
+  void _storeAt(ValueId value, AccessWidth width, Memory at) {
+    if (_immediate(value) case final bits?) {
+      a._storeImmediate(width, bits, at);
+    } else {
+      a.storeWidth(_width(width), _read(value, _other), at, scratch: 0);
+    }
+  }
+
   void _operation(ValueId id, WordOp op) {
     switch (op) {
       case RetainReference():
         return;
       case StoreWord(:final address, :final value, :final width, :final offset):
         final at = Memory(_read(address, _tmp), offset: offset);
-        if (_immediate(value) case final bits?) {
-          a._storeImmediate(width, bits, at);
-        } else {
-          a.storeWidth(_width(width), _read(value, _other), at, scratch: 0);
-        }
+        _storeAt(value, width, at);
         return;
       case CallDirect(
         :final target,

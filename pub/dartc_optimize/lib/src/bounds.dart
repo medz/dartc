@@ -1,0 +1,208 @@
+part of '../dartc_optimize.dart';
+
+/// Facts that hold at every arrival, including a loop's back edges.
+/// [small] is a signed upper bound. With [nonnegative] it permits adding
+/// any two such values without wrapping into the negative half.
+enum IndexFact() {
+  nonnegative,
+  small,
+  below,
+}
+
+/// Each analysis follows one invariant length through ordinary integer
+/// operations. [last] names the inclusive upper bound for length = last+1.
+final class IndexRanges._(
+  final MirFunction body,
+  final ValueId length,
+  final ValueId? last,
+  final Map<ValueId, MirOp> _ops,
+) {
+  static const _positive = 1, _small = 2, _below = 4;
+  final _entry = <BlockId, List<int>>{};
+  final _ends = <BlockId, Transfer>{};
+
+  bool holds(BlockId block, ValueId value, IndexFact fact) =>
+      (_entry[block]![value.index] & (1 << fact.index)) != 0;
+
+  static Iterable<IndexRanges> analyze(MirFunction f) sync* {
+    final entry = f.blocks.first;
+    final lengths = {
+      for (final b in f.blocks)
+        for (final (_, op) in b.definitions)
+          if (op is NewByteList) op.length,
+    };
+    if (lengths.isEmpty) return;
+    final ops = {
+      for (final b in f.blocks)
+        for (final (id, op) in b.definitions) id: op,
+    };
+    for (final length in lengths) {
+      if (!entry.parameters.contains(length) &&
+          !entry.definitions.any((d) => d.$1 == length)) {
+        continue;
+      }
+      final last = switch (ops[length]) {
+        IntAdd(:final left, :final right) when _literalIs(ops[right], 1) =>
+          left,
+        _ => null,
+      };
+      yield IndexRanges._(f, length, last, ops).._solve();
+    }
+  }
+
+  // After the first arrival a join can only delete facts. A removed bit
+  // can never return. Revisit a successor only when its input changes.
+  void _solve() {
+    final blocks = {for (final b in body.blocks) b.id: b};
+    final first = body.blocks.first.id;
+    _entry[first] = List.filled(body.valueLimit, 0);
+    final pending = {first};
+    while (pending.isNotEmpty) {
+      final id = pending.first;
+      pending.remove(id);
+      final b = blocks[id]!, facts = _entry[id]!.toList();
+      for (final (v, op) in b.definitions) {
+        facts[v.index] = _define(facts, op);
+      }
+      final end = _test(b.end);
+      _ends[id] = _simplify(facts, end);
+      // Follow both original paths, including a check that will fold.
+      for (final (number, edge) in end.edges.indexed) {
+        final out = facts.toList();
+        if (end is Branch) _assume(out, end, number == 0);
+        final args = [for (final arg in edge.arguments) out[arg.index]];
+        for (final (i, v) in blocks[edge.block]!.parameters.indexed) {
+          out[v.index] = args[i];
+        }
+        if (_merge(edge.block, out)) pending.add(edge.block);
+      }
+    }
+  }
+
+  bool _merge(BlockId id, List<int> values) {
+    final previous = _entry[id];
+    if (previous == null) {
+      _entry[id] = values;
+      return true;
+    }
+    var changed = false;
+    for (var i = 0; i < previous.length; i++) {
+      final both = previous[i] & values[i];
+      if (both == previous[i]) continue;
+      previous[i] = both;
+      changed = true;
+    }
+    return changed;
+  }
+
+  int _define(List<int> facts, MirOp op) {
+    switch (op) {
+      case IntLiteral(:final value):
+        return (value >= 0 ? _positive : 0) | (value < 1 << 62 ? _small : 0);
+      case IntAdd(:final left, :final right):
+        const safe = _positive | _small;
+        return facts[left.index] & facts[right.index] & safe == safe
+            ? _positive
+            : 0;
+      case NewByteList() when op.length == length:
+        facts[length.index] |= _small | _positive;
+        if (last case final stop?) facts[stop.index] |= _small;
+      default:
+        break;
+    }
+    return 0;
+  }
+
+  Transfer _test(Transfer original) {
+    if (original is! Branch) return original;
+    var end = original;
+    // Each zero test uses a strictly earlier definition.
+    while (true) {
+      final op = _ops[end.condition];
+      if (op is! WordEquals || !_literalIs(_ops[op.right], 0)) break;
+      end = Branch(op.left, end.no, end.yes);
+    }
+    return end;
+  }
+
+  void _assume(List<int> facts, Branch end, bool yes) {
+    if (_ops[end.condition] case IntLess(:final left, :final right)) {
+      if (yes && right == length) {
+        facts[left.index] |= _below | (facts[right.index] & _small);
+      }
+      if (!yes && _literalIs(_ops[right], 0)) {
+        facts[left.index] |= _positive;
+      }
+      if (!yes && left == last && facts[left.index] & _small != 0) {
+        facts[right.index] |= _small | _below;
+      }
+    }
+  }
+
+  Transfer _simplify(List<int> facts, Transfer end) {
+    if (end is! Branch) return end;
+    if (_ops[end.condition] case IntLess(:final left, :final right)) {
+      final known = facts[left.index];
+      if (known & _positive != 0 && _literalIs(_ops[right], 0)) {
+        return Jump(end.no);
+      }
+      if (known & _below != 0 && right == length) return Jump(end.yes);
+    }
+    return end;
+  }
+}
+
+MirFunction simplifyIndexChecks(MirFunction f) {
+  final changed = <BlockId, Transfer>{};
+  for (final ranges in IndexRanges.analyze(f)) {
+    for (final b in f.blocks) {
+      final end = ranges._ends[b.id];
+      if (end != null && end != b.end && changed[b.id] is! Jump) {
+        changed[b.id] = end;
+      }
+    }
+  }
+  if (changed.isEmpty) return f;
+  final live = _reachable([
+    for (final b in f.blocks)
+      if (changed[b.id] case final end?)
+        BasicBlock(b.id, b.parameters, b.definitions, end, cold: b.cold)
+      else
+        b,
+  ]).toList();
+  return f.withBlocks(_pruneTests(live));
+}
+
+// Follow all remaining uses, including returns and both sets of edge
+// arguments. The only removable operations are pure tests and literals.
+List<BasicBlock<MirOp>> _pruneTests(List<BasicBlock<MirOp>> blocks) {
+  final tests = <ValueId, MirOp>{}, pending = <ValueId>[];
+  for (final b in blocks) {
+    for (final (v, op) in b.definitions) {
+      if (op is IntLiteral || op is WordEquals || op is IntLess) {
+        tests[v] = op;
+      } else {
+        pending.addAll(mirInputs(op));
+      }
+    }
+    if (b.end case Return(:final value)) pending.add(value);
+    if (b.end case Branch(:final condition)) pending.add(condition);
+    for (final e in b.end.edges) {
+      pending.addAll(e.arguments);
+    }
+  }
+  while (pending.isNotEmpty) {
+    final op = tests.remove(pending.removeLast());
+    if (op != null) pending.addAll(mirInputs(op));
+  }
+  return [
+    for (final b in blocks)
+      BasicBlock(
+        b.id,
+        b.parameters,
+        b.definitions.where((d) => !tests.containsKey(d.$1)),
+        b.end,
+        cold: b.cold,
+      ),
+  ];
+}
