@@ -12,6 +12,7 @@ import dartc.optimize.mir
 import dartc.optimize.blocks
 import dartc.optimize.heap
 import dartc.optimize.leaf
+import dartc.optimize.affine
 import dartc.optimize.reader
 import dartc.optimize.scalars
 import dartc.optimize.parallel

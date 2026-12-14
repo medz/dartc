@@ -5,13 +5,15 @@ part of 'formal.dart';
 /// at the actual call, including the context argument.
 Future<void> _checkIteration(String lean, String bin) async {
   final out = StringBuffer(
-    'import dartc.optimize.leaf\nimport dartc.optimize.scalars\nopen mir\n',
+    'import dartc.optimize.leaf\nimport dartc.optimize.scalars\n'
+    'import dartc.optimize.affine\nopen mir\n',
   );
   for (final name in ['sum', 'record_sum']) {
     final bodies = await _userMir('bench/programs/$name.dart');
     _callbackSite(out, bodies);
   }
   final loops = await _userMir('test/parallel/loops.dart');
+  _affineCases(out);
   _iterationWorker(
     out,
     loops.values.singleWhere((f) => f.declaration.name == 'fold'),
@@ -66,6 +68,7 @@ void _callbackSite(StringBuffer out, Map<Declaration, MirFunction> bodies) {
   final expanded = LeafInliner(bodies)
       .inline(loop, maxValues: loop.valueLimit + bodies[target]!.valueLimit);
   final after = expanded.blocks.singleWhere((b) => b.id == step.id);
+  _checkAffine(out, expanded, after, 31, source: true);
   String expression(BasicBlock<MirOp> block) {
     final end = block.definitions.indexWhere((d) => d.$2 is IntAnd, pos);
     final uses = block.definitions[end].$2 as IntAnd;

@@ -211,6 +211,17 @@ known only on initial entry cannot fold the test on the next iteration.
 In contrast, a binding known to have completed before the first test
 stays bound on every later trip through the same header.
 
+After inlining, a counted loop can have just one scalar update of the
+form `a*x + b*i + c`, with `i` advancing by one. For constant signed bounds
+and a positive representable trip count, compose these updates by squaring.
+A segment of length `n` supplies `i+n` to the next segment. Each composition
+uses the wrapping arithmetic of [int](src/sdk/std/lib/core/int.dart#L9).
+If the update ends in a low-bit mask, all operations preserve that low
+prefix. Reapply the mask on exit. The test and step may contain no other
+effects. The pass retains the final counter and requires that replacing
+the step need no more definitions than it removes. A dynamic trip count
+still allows independent scalar calls to run on separate native threads.
+
 ```text
 entry(x: DartInt, y: DartInt):
   z = int.add x, y

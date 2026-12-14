@@ -73,6 +73,17 @@ from the native loop test. The signed comparison makes the distance to
 the invariant bound a decreasing unsigned word. Swapping operands or
 omitting the increment invalidates the certificate.
 
+[Affine updates](lean/dartc/optimize/affine.lean) checks the preheader,
+test, step and rewritten edge of the two historical callback loops and
+generated recurrences. [The binding](../tool/formal_affine.dart) emits
+their MIR operands. Lean reconstructs both expressions and checks a
+power computed from the high end of the trip count. `affine.checked`
+proves that the result and final counter are reachable by serial signed
+steps and the exit test is false, for every initial word. The proof
+projects the low bits through each operation and checks the upper bits
+separately at exit. Changing any emitted literal in the historical cases
+must fail the check.
+
 ## Native call groups and ranges
 
 [The MIR binding](../tool/formal_parallel.dart) supplies optimized
