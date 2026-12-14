@@ -72,6 +72,31 @@ void main() {
     }
   }
 
+  test('only independent counted loops run on separate workers', () async {
+    for (final policy in ['0', 'auto', '1,none']) {
+      final program = await build(
+        'test/parallel/loops.dart',
+        options: CompileOptions(
+          target: target,
+          parallel: Parallelism.tryParse(policy)!,
+        ),
+      );
+      await observe(
+        program,
+        '1954913424\n',
+        args: ['24000000', '24000001'],
+        serial: policy == '0',
+      );
+      await observe(
+        program,
+        '1910840427\n',
+        args: ['24000000', 'then', '24000001'],
+        serial: true,
+      );
+      await observe(program, '90\n', args: ['-1', '0'], serial: true);
+    }
+  });
+
   test('a scalar pair joins or runs serially when starting fails', () async {
     const source = 'test/parallel/pair.dart';
     const output = '4722960623380085505\n';
@@ -233,10 +258,12 @@ void main() {
 
   test('a mixed caller reaches two independent multi-argument calls', () async {
     for (final options in [null, parallel]) {
-      final program = await buildMixed('test/parallel/mixed.dart', {
-        'mix',
-        'pair',
-      }, options: options);
+      final program = await buildMixed(
+        'test/parallel/mixed.dart',
+        {'mix', 'pair'},
+        calledFromLegacy: {'pair'},
+        options: options,
+      );
       await observe(program, '3360142687732073475\n', serial: options == null);
     }
   });
@@ -246,20 +273,30 @@ void main() {
     () async {
       final input = File('${work.path}/wide.dart');
       final terms = [for (var i = 1; i <= 64; i++) 'mix(n, $i)'];
-      await input.writeAsString('''
+      String source(String conversion) =>
+          '''
 int mix(int n, int h) {
   if (n < 1) return h;
   return mix(n - 1, h * 31 + n);
 }
 int wide(int n) => ${terms.join(' + ')};
 void main() {
-  for (var i = 0; i < 1; i++) print(wide(250000 + i));
+  for (var i = 0; i < 1; i++) print(wide(250000 + i)$conversion);
 }
-''');
-      final program = await buildMixed(input.resolveSymbolicLinksSync(), {
-        'wide',
-        'mix',
-      }, options: parallel);
+''';
+      await input.writeAsString(source(''));
+      await observe(
+        await build(input.resolveSymbolicLinksSync(), options: parallel),
+        '6026643383569069600\n',
+        joins: 2,
+      );
+      await input.writeAsString(source('.toRadixString(10)'));
+      final program = await buildMixed(
+        input.resolveSymbolicLinksSync(),
+        {'wide', 'mix'},
+        calledFromLegacy: {'wide'},
+        options: parallel,
+      );
       await observe(program, '6026643383569069600\n', serial: true);
     },
   );

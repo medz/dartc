@@ -291,10 +291,14 @@ int _bitOperations(StringBuffer out) {
   const id = (library: 'formal', name: 'occupancy');
   var count = 0;
   for (final live in [false, true]) {
-    for (final shift in [false, true]) {
+    for (final kind in ['bor', 'band', 'shift']) {
       final f = WordBuilder(id), b = f.block(live ? 4 : 2);
       final x = b.parameters.first, y = b.parameters.last;
-      final key = b.add(shift ? ShiftLeftI64(x, y) : OrI64(x, y));
+      final key = b.add(switch (kind) {
+        'bor' => OrI64(x, y),
+        'band' => AndI64(x, y),
+        _ => ShiftLeftI64(x, y),
+      });
       b.end = Return(live ? b.add(AddI64(key, y)) : key);
       final body = f.finish();
       verifyLir(body, {id: b.parameters.length});
@@ -303,11 +307,31 @@ int _bitOperations(StringBuffer out) {
       final a64 = Uint32List.sublistView(bytes);
       final amd = compileFunction(body, id.name, name).code;
       void check(List<int> a, List<int> d, bool ok) => out.writeln(
-        'example : heap_words.bits $a $d $shift $live = $ok := by decide +kernel',
+        'example : heap_words.bits $a $d .$kind $live = $ok := by decide +kernel',
       );
       check(a64, amd, true);
       check([...a64]..[0] ^= 1 << 16, amd, false);
-      check(a64, [...amd]..[shift && !live ? 8 : 5] ^= 8, false);
+      check(a64, [...amd]..[kind == 'shift' && !live ? 8 : 5] ^= 8, false);
+      count++;
+    }
+  }
+  for (var bits = 1; bits <= 31; bits++) {
+    for (final k in [(1 << bits) - 1, -1 << bits]) {
+      final f = WordBuilder(id), b = f.block(1);
+      b.end = Return(b.add(AndI64(b.parameters.single, b.number(k))));
+      final body = f.finish();
+      verifyLir(body, {id: 1});
+      String name(Declaration d) => d.name;
+      final a64 = Uint32List.sublistView(
+        arm.compileFunction(body, id.name, name).code,
+      );
+      final amd = compileFunction(body, id.name, name).code;
+      void check(List<int> a, List<int> d, bool ok) => out.writeln(
+        'example : heap_words.masking $a $d (${BigInt.from(k).toUnsigned(64)}) = $ok := by decide +kernel',
+      );
+      check(a64, amd, true);
+      check([...a64]..[0] ^= 1 << 10, amd, false);
+      check(a64, [...amd]..[6] ^= 1, false);
       count++;
     }
   }

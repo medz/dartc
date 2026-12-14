@@ -164,10 +164,10 @@ final class ObjectPlan(
     _layouts = mir.layouts;
     var needsCount = false;
     for (final candidate in mir.functions) {
-      _code._verifyMir(candidate, .frontend, forwardOnly: true);
+      _code._verifyMir(candidate, .frontend, structured: true);
       final body = _pruneIntegerBranches(candidate);
       if (!identical(body, candidate)) {
-        _code._verifyMir(body, .bindingPruning, forwardOnly: true);
+        _code._verifyMir(body, .bindingPruning, structured: true);
       }
       final count = body.parameters.length;
       final fits = switch (target.architecture) {
@@ -289,6 +289,7 @@ final class ObjectPlan(
       return _fallback('SSA cannot emit ${missing.name}', missing);
     }
     final heap = _heapLayouts(selected.values, _layouts);
+    final vector = reached.contains(argumentAt);
     final lineBytes = simplifies && reached.contains(consoleLine)
         ? maxUtf8Argument(
             reached.map((d) => selected[d]).nonNulls,
@@ -301,6 +302,7 @@ final class ObjectPlan(
       [root],
       selected,
       persistent: true,
+      argumentVector: vector,
       everyAllocation: collectsAlways,
       contract: contract,
       bindings: bindings,
@@ -315,7 +317,11 @@ final class ObjectPlan(
         root,
         (declaration) => symbols[declaration] ?? _serviceSymbol(declaration),
         imports: imports,
-        needsCount: needsCount,
+        mode: vector
+            ? .vector
+            : needsCount
+            ? .count
+            : .unused,
         lineBytes: lineBytes,
         identifier: identifier,
         namesFunctions: namesFunctions,

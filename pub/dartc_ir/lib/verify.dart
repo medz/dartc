@@ -45,12 +45,12 @@ void verifyMir(
   MirFunction body,
   SsaPhase phase,
   Map<Declaration, int> signatures, {
-  bool forwardOnly = false,
+  bool structured = false,
   bool closed = false,
 }) {
   final verifier = _Verifier(body, phase);
   final records = _recordWidths(body);
-  verifier.verify(mirInputs, forwardOnly, signatures[body.declaration], (
+  verifier.verify(mirInputs, structured, signatures[body.declaration], (
     block,
     value,
     operation,
@@ -163,7 +163,7 @@ final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
 
   void verify(
     Iterable<ValueId> Function(O) inputs,
-    bool forwardOnly,
+    bool structured,
     int? entryArity,
     void Function(BlockId, ValueId, O) checkOperation,
   ) {
@@ -180,6 +180,11 @@ final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
     for (final (index, block) in body.blocks.indexed) {
       final id = block.id;
       if (id.index < 0) fail('negative block identifier', id);
+      if (structured &&
+          index > 0 &&
+          body.blocks[index - 1].id.index >= id.index) {
+        fail('block identifiers must increase in frontend order', id);
+      }
       if (blocks.containsKey(id)) fail('duplicate block', id);
       blocks[id] = block;
       order[id] = index;
@@ -198,12 +203,6 @@ final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
           fail('edge targets absent block ${edge.block.index}', block.id);
         }
         if (edge.block == entry) fail('edge enters the entry block', block.id);
-        if (forwardOnly && order[edge.block]! <= order[block.id]!) {
-          fail(
-            'edge to ${edge.block.index} violates forward block order',
-            block.id,
-          );
-        }
         _checkEdge(block.id, edge, target);
         predecessors[edge.block]!.add(block.id);
       }
@@ -227,6 +226,11 @@ final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
           break;
       }
       for (final edge in block.end.edges) {
+        if (structured &&
+            order[edge.block]! <= order[id]! &&
+            !_dominates(edge.block, id)) {
+          fail('back edge skips loop header ${edge.block.index}', id);
+        }
         for (final argument in edge.arguments) {
           _use(argument, id, end);
         }
@@ -258,13 +262,17 @@ final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
     final (definedIn, definedAt) = definition;
     if (definedIn == block) {
       if (definedAt < position) return;
-    } else {
-      for (var current = block; _parents[current] != current;) {
-        current = _parents[current]!;
-        if (current == definedIn) return;
-      }
+    } else if (_dominates(definedIn, block)) {
+      return;
     }
     fail('definition does not dominate the use', block, value);
+  }
+
+  bool _dominates(BlockId ancestor, BlockId block) {
+    while (block != ancestor && _parents[block] != block) {
+      block = _parents[block]!;
+    }
+    return block == ancestor;
   }
 
   void call(

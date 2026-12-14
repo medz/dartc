@@ -136,10 +136,15 @@ Iterable<Set<Declaration>> _calleeFirst(
   return groups.reversed;
 }
 
-/// Frontend blocks have forward edges only. Remove known dead branches for
-/// binding and return proofs, keeping a join argument when live edges agree.
+/// A loop header can receive a different value after the first iteration.
+/// Only propagate equal arguments at joins with all predecessors visited.
 MirFunction _pruneIntegerBranches(MirFunction body) {
   if (body.blocks.length == 1) return body;
+  final headers = {
+    for (final block in body.blocks)
+      for (final edge in block.end.edges)
+        if (edge.block.index <= block.id.index) edge.block,
+  };
   final values = <ValueId, int>{};
   final inputs = {
     body.blocks.first.id: List<int?>.filled(body.parameters.length, null),
@@ -150,8 +155,10 @@ MirFunction _pruneIntegerBranches(MirFunction body) {
   for (final block in body.blocks) {
     final arguments = inputs[block.id];
     if (arguments == null) continue;
-    for (final (i, parameter) in block.parameters.indexed) {
-      if (arguments[i] case final value?) values[parameter] = value;
+    if (!headers.contains(block.id)) {
+      for (final (i, parameter) in block.parameters.indexed) {
+        if (arguments[i] case final value?) values[parameter] = value;
+      }
     }
     for (final (id, op) in block.definitions) {
       if (_integerValue(op, valueOf) case final value?) {
@@ -189,12 +196,14 @@ int? _integerValue(MirOp op, int? Function(ValueId) read) => switch (op) {
   IntAdd(:final left, :final right) ||
   IntSubtract(:final left, :final right) ||
   IntMultiply(:final left, :final right) ||
+  IntAnd(:final left, :final right) ||
   WordEquals(:final left, :final right) ||
   IntLess(:final left, :final right) => switch ((read(left), read(right))) {
     (final int a, final int b) => switch (op) {
       IntAdd() => a + b,
       IntSubtract() => a - b,
       IntMultiply() => a * b,
+      IntAnd() => a & b,
       WordEquals() => a == b ? 1 : 0,
       _ => a < b ? 1 : 0,
     },
@@ -214,8 +223,8 @@ bool _meet<K>(Map<K, Set<Declaration>> entries, K key, Set<Declaration> bound) {
   return prior.length != length;
 }
 
-/// The built slice has forward edges only. A join keeps facts shared by all
-/// paths; a getter binds on normal return even if its unbound arm is refused.
+/// Binding is monotone. A back edge to a dominating header can only add
+/// facts to those true on entry, so the first iteration determines the meet.
 /// A write matters here only when some body can invoke that getter.
 ({Set<Declaration> bound, MirFunction body}) _bindingFlow(
   MirFunction body,
@@ -253,7 +262,7 @@ bool _meet<K>(Map<K, Set<Declaration>> entries, K key, Set<Declaration> bound) {
       (returns ??= {...at}).retainAll(at);
     } else {
       for (final edge in block.end.edges) {
-        _meet(inputs, edge.block, at);
+        if (edge.block.index > block.id.index) _meet(inputs, edge.block, at);
       }
     }
     if (visit != null) {

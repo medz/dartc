@@ -60,6 +60,7 @@ bool _arithmetic(MirOp op) => switch (op) {
   IntAdd() ||
   IntSubtract() ||
   IntMultiply() ||
+  IntAnd() ||
   IntLess() ||
   WordEquals() ||
   IsNull() => true,
@@ -107,8 +108,7 @@ _Count? _iterations(MirFunction body, Map<Declaration, ScalarWork> work) {
     seen.add(block.id);
     if (block.end.edges.any((edge) => seen.contains(edge.block)) ||
         block.definitions.any((d) => _self(d.$2, body))) {
-      final counter = _countdown(body);
-      return counter == null ? null : (counter: counter, iterations: 0);
+      return _countedWork(body, allowIncreasing: true);
     }
   }
   final constants = <ValueId, int>{};
@@ -135,7 +135,7 @@ bool _self(MirOp op, MirFunction body) =>
 
 /// A sum loop has an entry supplying the initial accumulator. A direct
 /// tail call instead re-enters the function with no additional stack.
-int? _countdown(MirFunction body) {
+_Count? _countedWork(MirFunction body, {required bool allowIncreasing}) {
   final first = body.blocks.first;
   final entry = first.end;
   final loop = entry is Jump;
@@ -155,10 +155,32 @@ int? _countdown(MirFunction body) {
     return null;
   }
   if (header.definitions.any((d) => _self(d.$2, body))) return null;
-  bool literal(ValueId id, int value) => switch (ops[id]) {
-    IntLiteral(value: final v) => v == value,
-    _ => false,
-  };
+  if (allowIncreasing && loop && body.blocks.length == 4) {
+    final step = body.blocks[2], exit = body.blocks[3];
+    final up = _ascending(first, header, step, ops);
+    if (up != null &&
+        end.no.block == exit.id &&
+        exit.end is Return &&
+        _literalIs(ops[up.start], 0)) {
+      final index = body.parameters.indexOf(up.stop);
+      if (index >= 0) return (counter: index, iterations: 0);
+      if (ops[up.stop] case IntLiteral(:final value)) {
+        return (counter: null, iterations: value < 0 ? 0 : value);
+      }
+    }
+  }
+  final counter = _countdown(body, header, end, ops, loop ? entry.edge : null);
+  return counter == null ? null : (counter: counter, iterations: 0);
+}
+
+int? _countdown(
+  MirFunction body,
+  BasicBlock<MirOp> header,
+  Branch end,
+  Map<ValueId, MirOp> ops,
+  Edge? entry,
+) {
+  bool literal(ValueId id, int value) => _literalIs(ops[id], value);
   final test = ops[end.condition];
   final (ValueId n, bool runsIfTrue) = switch (test) {
     IntLess(:final left, :final right) when literal(right, 1) => (left, false),
@@ -175,7 +197,7 @@ int? _countdown(MirFunction body) {
   };
   final index = header.parameters.indexOf(n);
   if (index < 0) return null;
-  final source = loop ? entry.edge.arguments[index] : n;
+  final source = entry?.arguments[index] ?? n;
   final counter = body.parameters.indexOf(source);
   if (counter < 0) return null;
   bool decreases(List<ValueId> args) => switch (ops[args[index]]) {
@@ -187,7 +209,13 @@ int? _countdown(MirFunction body) {
   final steps = <BlockId, bool>{};
   for (final block in body.blocks.reversed) {
     if (block == header) break;
-    final step = _step(body, block, loop ? header.id : null, steps, decreases);
+    final step = _step(
+      body,
+      block,
+      entry == null ? null : header.id,
+      steps,
+      decreases,
+    );
     if (step == null) return null;
     steps[block.id] = step;
   }
@@ -196,6 +224,39 @@ int? _countdown(MirFunction body) {
       ? counter
       : null;
 }
+
+/// The counter starts with the entry argument. Each trip through the true
+/// arm adds exactly one. Its signed bound must be invariant at the caller.
+({int index, ValueId start, ValueId stop})? _ascending(
+  BasicBlock<MirOp> entry,
+  BasicBlock<MirOp> header,
+  BasicBlock<MirOp> step,
+  Map<ValueId, MirOp> ops,
+) {
+  final start = entry.end, test = header.end, back = step.end;
+  if (start is! Jump ||
+      start.edge.block != header.id ||
+      test is! Branch ||
+      test.yes.block != step.id ||
+      test.no.block == step.id ||
+      back is! Jump ||
+      back.edge.block != header.id) {
+    return null;
+  }
+  final less = ops[test.condition];
+  if (less is! IntLess) return null;
+  final index = header.parameters.indexOf(less.left);
+  if (index < 0) return null;
+  final next = ops[back.edge.arguments[index]];
+  if (next is! IntAdd ||
+      next.left != less.left ||
+      !_literalIs(ops[next.right], 1)) {
+    return null;
+  }
+  return (index: index, start: start.edge.arguments[index], stop: less.right);
+}
+
+bool _literalIs(MirOp? op, int n) => op is IntLiteral && op.value == n;
 
 /// Every path below the test either returns or repeats, never both.
 /// A missing destination in the reverse walk is another cycle.

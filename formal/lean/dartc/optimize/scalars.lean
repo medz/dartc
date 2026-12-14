@@ -155,6 +155,33 @@ def decreases (b : Block) (n next : Nat) : Bool :=
                        (k == n && opAt b a == some (.lit (-1)))
   | _ => false
 
+-- The distance to an invariant bound is a countdown. A true signed
+-- comparison rules out both a zero distance and counter overflow.
+theorem ascending (i stop : Word) (h : i.slt stop = true) :
+    continues .nonzero (stop - i) = true ∧
+    stop - (i + 1) = (stop - i) - 1 ∧
+    (stop - (i + 1)).toNat < (stop - i).toNat ∧
+    (i + 1).slt i = false := by
+  have pos : continues .nonzero (stop - i) = true := by
+    simp only [continues]; bv_decide
+  have dec : stop - (i + 1) = (stop - i) - 1 := by grind
+  exact ⟨pos, dec, by rw [dec]; exact descent pos, by bv_decide⟩
+
+def increasing (first head b : Block) (index n next : Nat) : Option Nat := do
+  let .jump header values := first.term | none
+  guard (header = head.id)
+  let start ← values[index]?
+  guard (opAt first start == some (.lit 0))
+  let .branch c yes _ no _ := head.term | none
+  guard (yes = b.id ∧ no ≠ yes)
+  let .other 0 [counter, stop] ← opAt head c | none
+  guard (counter = n)
+  let .add left right ← opAt b next | none
+  guard (left = n ∧ opAt b right = some (.lit 1))
+  if first.params.contains stop then return stop
+  let .lit _ ← opAt head stop <|> opAt first stop | none
+  return stop
+
 def repeatArc (f : Fact) (b : Block) (to : Nat) (args : List Nat) : Option Arc := do
   let some l := f.loop | none
   let first ← f.body.head?
@@ -163,8 +190,10 @@ def repeatArc (f : Fact) (b : Block) (to : Nat) (args : List Nat) : Option Arc :
     other.id == l.header || !(targets other.term).contains l.step)
   let head ← find f.body l.header
   let n ← head.params[l.index]?
-  let g ← test head l.step n
   let next ← args[l.index]?
+  if (increasing first head b l.index n next).isSome then
+    return .again (point f b.id) (point f to) .nonzero
+  let g ← test head l.step n
   guard (decreases b n next)
   return .again (point f b.id) (point f to) g
 
@@ -183,7 +212,7 @@ def edges (fs : List Fact) (f : Fact) (b : Block) : List Arc := Id.run do
         let some entry := t.body.head? | return [.unsafeOp]
         if entry.params.length != args.length then return [.unsafeOp]
         out := .call here (point t entry.id) f.frame :: out
-      else if tag % 4 != 0 || tag > 24 then return [.unsafeOp]
+      else if tag % 4 != 0 || tag > 28 then return [.unsafeOp]
     | .call args =>
       let some entry := f.body.head? | return [.unsafeOp]
       if b.defs.getLast? != some (id, op) || b.term != .ret id ||

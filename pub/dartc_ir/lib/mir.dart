@@ -36,6 +36,11 @@ final class WeakFields {
 const propertyEntry = (key: 0, value: 1, next: 2);
 const findProperty = (library: 'dartc:runtime', name: 'findProperty');
 
+/// A command borrows its zero-terminated argument bytes until it exits.
+const argumentAt = (library: 'dartc:runtime', name: 'argumentAt');
+const parseArgument = (library: 'dartc:runtime', name: 'parseArgument');
+const commandError = (library: 'dartc:runtime', name: 'commandError');
+
 /// The first field of either the owner or a registration is its successor.
 const eventOwner = (next: 0, callback: 1);
 const eventEntry = (next: 0, token: 1, target: 2, detach: 3, owner: 4);
@@ -100,6 +105,8 @@ final class IntAdd(final ValueId left, final ValueId right) extends MirOp;
 final class IntSubtract(final ValueId left, final ValueId right) extends MirOp;
 
 final class IntMultiply(final ValueId left, final ValueId right) extends MirOp;
+
+final class IntAnd(final ValueId left, final ValueId right) extends MirOp;
 
 final class IntLess(final ValueId left, final ValueId right) extends MirOp;
 
@@ -289,6 +296,7 @@ bool isNonthrowingScalarOp(MirOp op) => switch (op) {
   IntAdd() ||
   IntSubtract() ||
   IntMultiply() ||
+  IntAnd() ||
   WordEquals() ||
   IntLess() ||
   IsNull() ||
@@ -336,6 +344,7 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
   IntAdd(:final left, :final right) ||
   IntSubtract(:final left, :final right) ||
   IntMultiply(:final left, :final right) ||
+  IntAnd(:final left, :final right) ||
   WordEquals(:final left, :final right) ||
   IntLess(:final left, :final right) => [left, right],
   ConstructRecord(:final fields) => fields,
@@ -401,6 +410,7 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
     value(right),
   ),
   IntLess(:final left, :final right) => IntLess(value(left), value(right)),
+  IntAnd(:final left, :final right) => IntAnd(value(left), value(right)),
   IntMultiply(:final left, :final right) => IntMultiply(
     value(left),
     value(right),

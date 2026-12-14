@@ -50,6 +50,9 @@ enum Condition(final int bits) {
 int addRegisters(int d, int n, int m, [int shift = 0]) =>
     0x8b000000 | m << 16 | shift << 10 | n << 5 | d;
 int orRegisters(int d, int n, int m) => 0xaa000000 | m << 16 | n << 5 | d;
+int andRegisters(int d, int n, int m) => 0x8a000000 | m << 16 | n << 5 | d;
+int andImmediate(int d, int n, int mask) =>
+    0x92000000 | mask << 10 | n << 5 | d;
 int shiftLeftRegister(int d, int n, int m) => 0x9ac02000 | m << 16 | n << 5 | d;
 
 int subRegisters(int d, int n, int m, [int shift = 0]) =>

@@ -77,7 +77,7 @@ Future<void> _checkLeaves(String lean, String bin) async {
   );
 }
 
-String _leafMir(MirFunction f) => _leanBlocks(
+String _leafMir(MirFunction f, {Declaration call = _outside}) => _leanBlocks(
   f,
   (op) => switch (op) {
     ReadField(:final receiver, :final field, reference: false) =>
@@ -107,7 +107,10 @@ String _leafMir(MirFunction f) => _leanBlocks(
         otherwise,
         if (pair != null) ...[pair.$1, pair.$2],
       ]})',
-    StaticCall(target: _outside, :final arguments) =>
+    ConstructRecord(:final fields) => '(.frame ${_values(fields)})',
+    ProjectRecord(:final record, :final index) =>
+      '(.other 6 [${record.index}, $index])',
+    StaticCall(:final target, :final arguments) when target == call =>
       '(.call ${_values(arguments)})',
     _ => throw StateError('Unexpected field reader operation: $op'),
   },

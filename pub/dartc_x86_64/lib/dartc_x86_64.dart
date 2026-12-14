@@ -10,6 +10,7 @@ import 'package:dartc_object/dartc_object.dart';
 
 part 'src/branches.dart';
 part 'src/emitter.dart';
+part 'src/registers.dart';
 
 enum X64Condition(final int bits) {
   below(2),

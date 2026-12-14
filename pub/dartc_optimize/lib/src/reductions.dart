@@ -19,7 +19,7 @@ SumRange? sumRange(
   if (body.signature.returnsDouble || body.signature.doubles.isNotEmpty) {
     return null;
   }
-  final counter = _countdown(body);
+  final counter = _countedWork(body, allowIncreasing: false)?.counter;
   if (counter == null) return null;
   final entry = body.blocks.first;
   final tail = entry.end is Branch;

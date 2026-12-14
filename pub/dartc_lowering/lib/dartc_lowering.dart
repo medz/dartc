@@ -32,6 +32,7 @@ extension MirLowering on MirFunction {
     String Function(Declaration)? symbol,
     Map<BindingWord, int> bindings = const {},
     bool needsClassTags = true,
+    bool argumentVector = false,
     bool everyAllocation = false,
     HeapCalls heapCalls = noHeapCalls,
   }) => _Lowering(
@@ -40,6 +41,7 @@ extension MirLowering on MirFunction {
     symbol,
     bindings,
     needsClassTags,
+    argumentVector,
     everyAllocation,
     heapCalls,
   ).build();
@@ -53,6 +55,7 @@ final class _Lowering(
   final String Function(Declaration)? symbol,
   final Map<BindingWord, int> bindings,
   final bool needsClassTags,
+  final bool argumentVector,
   final bool everyAllocation,
   final HeapCalls heapCalls,
 ) {
@@ -331,6 +334,7 @@ final class _Lowering(
     IntAdd(:final left, :final right) => AddI64(left, right),
     IntSubtract(:final left, :final right) => SubI64(left, right),
     IntMultiply(:final left, :final right) => MulI64(left, right),
+    IntAnd(:final left, :final right) => AndI64(left, right),
     WordEquals(:final left, :final right) => EqualI64(left, right),
     ReadBinding(:final word) => LoadWord(
       _bindingAddress(),
@@ -348,7 +352,8 @@ final class _Lowering(
       final fields? => CopyI64(fields[index]),
       null => LoadWord(record, .word, index * 8),
     },
-    ListLength(:final list) => CopyI64(list),
+    ListLength(:final list) =>
+      argumentVector ? LoadWord(list, .word) : CopyI64(list),
     StaticCall(:final target, :final arguments, :final signature) => CallDirect(
       target,
       signature.recordResult == 0
@@ -444,9 +449,8 @@ int? maxUtf8Argument(
   return maximum;
 }
 
-/// A parameter can cross native calls as its length if every observation in
-/// the closed call graph is a length read or forwarding to such a parameter.
-/// Other operations, returns and control-flow edges keep the full list.
+/// Command arguments admit only observation and forwarding. A closed graph
+/// that observes a string also carries the vector alongside the count.
 ListUse listUse(MirFunction body, Map<Declaration, Set<int>> signatures) {
   final indices = signatures[body.declaration];
   if (indices == null) return .unused;
@@ -456,6 +460,8 @@ ListUse listUse(MirFunction body, Map<Declaration, Set<int>> signatures) {
     for (final (_, op) in block.definitions) {
       final allowed = switch (op) {
         ListLength(:final list) => lists.contains(list),
+        StaticCall(target: argumentAt, arguments: [final list, final index]) =>
+          lists.contains(list) && !lists.contains(index),
         StaticCall(:final target, :final arguments) => arguments.indexed.every(
           (arg) =>
               lists.contains(arg.$2) ==

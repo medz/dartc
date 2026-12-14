@@ -8,6 +8,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:analyzer/dart/analysis/analysis_context_collection.dart';
 import 'package:dartc/compiler_api.dart' show Target;
 import 'package:dartc_aarch64/arithmetic.dart';
 import 'package:dartc_aarch64/assembler.dart';
@@ -20,6 +21,7 @@ import 'package:dartc_driver/dartc_driver.dart'
         ProgramAssembly,
         linkExecutable,
         linuxMainStackQuery;
+import 'package:dartc_frontend/dartc_frontend.dart';
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
@@ -39,12 +41,14 @@ import 'package:dartc_x86_64/dartc_x86_64.dart';
 import 'setup.dart' as setup;
 
 part 'formal_allocation.dart';
+part 'formal_arguments.dart';
 part 'formal_chains.dart';
 part 'formal_collection.dart';
 part 'formal_control.dart';
 part 'formal_heap.dart';
 part 'formal_io.dart';
 part 'formal_isa.dart';
+part 'formal_iteration.dart';
 part 'formal_leaf.dart';
 part 'formal_lifetime.dart';
 part 'formal_linux.dart';
@@ -56,6 +60,7 @@ part 'formal_stack.dart';
 part 'formal_relocations.dart';
 part 'formal_spans.dart';
 part 'formal_threads.dart';
+part 'formal_trace.dart';
 part 'formal_x64.dart';
 
 Future<void> main() async {
@@ -69,6 +74,7 @@ Future<void> main() async {
   await _checkIsa(lean, bin);
   await _checkX64(lean, bin);
   await _checkLeaves(lean, bin);
+  await _checkIteration(lean, bin);
   final relocations = File('$lean/.lake/Relocations.lean')
     ..writeAsStringSync(_relocations());
   _rewrote(_relocated, 'TextSection.assemble');
@@ -417,6 +423,7 @@ int _calculate(WordOp op, List<int> a) => switch (op) {
   RotateRightI64(:final bits) => a.single >>> bits | a.single << (64 - bits),
   ShiftLeftI64() => a.first << (a.last & 63),
   OrI64() => a.first | a.last,
+  AndI64() => a.first & a.last,
   CountZerosI64(trailing: true) =>
     a.single == 0 ? 64 : ((a.single & -a.single) - 1).bitLength,
   CountZerosI64() => a.single < 0 ? 0 : 64 - a.single.bitLength,

@@ -267,11 +267,7 @@ List<LirExternal> _externals(
   );
   final data = [
     if (heap != null)
-      LirData(
-        ManagedHeap.storage,
-        List.filled(ManagedHeap.bytes, 0),
-        isolated: true,
-      ),
+      LirData(ManagedHeap.storage, heap.initialState, isolated: true),
     ...statics.tables,
     if (machine.pollsImmediateKill)
       LirData(immediateKillSymbol, List.filled(8, 0), isolated: true),
@@ -341,12 +337,10 @@ LirFunction _startFunction(
   }
   if (machine.writesOutput) ignoreBrokenPipes(start);
   if (module.stackOverflow != null) {
-    setStackLimit(
-      start,
-      system.target.system == .linux
-          ? start.add(callSystem(linuxMainStack, const []))
-          : system.stackStart(start),
-    );
+    final base = system.target.system == .linux
+        ? start.add(callSystem(linuxMainStack, const []))
+        : system.stackStart(start);
+    setStackLimit(start, base);
   }
   final main = Call(symbols[module.main]!, signatureOf(module.main), const []);
   if (module.uncaught case final uncaught?) {

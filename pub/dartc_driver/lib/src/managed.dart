@@ -93,7 +93,7 @@ final class ManagedHeap._({
   final classes = <int, HeapLayout>{};
   static const format = heapFormat;
   static const storage = heapState;
-  static const bytes = heapStateBytes;
+  Uint8List get initialState => Uint8List(heapStateBytes);
   static final _services = {for (final e in HeapEntry.entries) e.symbol};
 
   static ManagedHeap? forCalls(
@@ -297,17 +297,18 @@ final class ProgramAssembly(
       ?stack?.body,
       ..._managedServices(target, heap, used, anchor),
     ];
-    String symbol(Declaration id) {
-      if (id.library == 'libc') imports.add(id.name);
-      return _serviceSymbol(id);
-    }
-
     final leaves = <String>{};
     for (final fn in services) {
-      final name = symbol(fn.declaration);
+      final name = _serviceSymbol(fn.declaration);
       if (_leaf(fn)) leaves.add(name);
       fragments.add(
-        _compileFunction(target, fn, name, symbol, isolated: isolated),
+        _compileService(
+          target,
+          fn,
+          imports,
+          _serviceSymbol,
+          isolated: isolated,
+        ),
       );
     }
     final points = finalOffset == null
@@ -320,18 +321,12 @@ final class ProgramAssembly(
       prefixMaps: points,
       leaves: leaves,
     );
-    final needed = {for (final r in text.relocations) r.symbol};
-    if (needed.contains(heapLayouts)) {
-      constants[heapLayouts] = HeapLayout.encode(heap!.classes);
-    }
-    if (needed.contains(heapSafepoints)) {
-      constants[heapSafepoints] = _safepointTable(
-        text,
-        target,
-        text.symbols[anchor]!,
+    if (heap != null) {
+      constants.addAll(
+        _heapConstants(text, target, heap.classes, null, anchor),
       );
     }
-    contract?._recordHeap(constants, heap == null ? 0 : ManagedHeap.bytes);
+    contract?._recordHeap(constants, heap == null ? 0 : heapStateBytes);
     return NativeObject(
       text,
       externals: imports,

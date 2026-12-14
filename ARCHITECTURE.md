@@ -201,6 +201,16 @@ an SSA value. Branches pass values to successor blocks as arguments. Here the
 parameter of `done` carries the selected value. A loop header can declare its
 parameters before the front end fills in the arguments on the back edge.
 
+For a declaration-style `for` loop, the parameters are the integer locals
+written in the statement. Fallthrough and an unlabelled `continue` pass
+their current values to the update. The next test uses fresh values
+([For loop, lines 18471–18530](third_party/language/specification/dartLangSpec.tex#L18471)).
+The builder refuses a captured counter that would need a new cell per
+iteration. Each back edge returns to a dominating header. An argument
+known only on initial entry cannot fold the test on the next iteration.
+In contrast, a binding known to have completed before the first test
+stays bound on every later trip through the same header.
+
 ```text
 entry(x: DartInt, y: DartInt):
   z = int.add x, y
@@ -440,9 +450,16 @@ the information its loader needs to bind the call. [First linked executable](htt
 
 For an executable the driver starts from the resolved `main`. When it owns
 every reachable body, it can compile a synchronous `void` entry, ordinary
-helpers and argument-list length reads across calls. A use check on MIR must
-establish that the list is unused or observed only by its length throughout
-that closed group. The driver adapts the C argument count when needed.
+helpers and command argument reads across calls. A use check on MIR follows
+the list through the closed group. An unused list needs no entry code.
+Length alone takes one word. For checked element access the entry borrows
+the process vector and passes the count and first argument address in
+two stack words. A borrowed string can feed default-radix `int.parse`.
+It cannot escape or stand for a managed Dart string. This path follows
+the public contracts of [Iterable](src/sdk/std/lib/core/iterable.dart#L655),
+[List](src/sdk/std/lib/core/list.dart#L375) and
+[int.parse](src/sdk/std/lib/core/int.dart#L425), including the hexadecimal
+literal syntax in [lines 9249–9261](third_party/language/specification/dartLangSpec.tex#L9249).
 On Linux, `dartc_linux` supplies the entry that passes the initial stack's
 arguments and the dynamic loader's finalizer to `__libc_start_main`.
 On macOS, LC_MAIN names the C entry directly.

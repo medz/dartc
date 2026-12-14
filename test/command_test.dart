@@ -92,6 +92,56 @@ void main() {
     );
   }, tags: 'native');
 
+  test('a checked argument bounds a loop with a continue edge', () async {
+    final main = source('''
+int odds(List<String> args) {
+  try {
+    final n = int.parse(args.single);
+    var total = 0;
+    for (var i = 0; i < n; i++) {
+      if ((i & 1) == 0) continue;
+      total += i;
+    }
+    return total;
+  } on StateError {
+    return -1;
+  } on FormatException {
+    return -2;
+  }
+}
+void main(List<String> args) => print(odds(args));
+''');
+    final path = '${work.path}/odds';
+    for (final strict in [false, true]) {
+      final result = await _dartc([
+        main,
+        if (strict) '--only-ssa',
+        '--report-backend',
+        '-o',
+        path,
+      ]);
+      expect(result.code, 0, reason: result.errors);
+      expect(result.output, startsWith('backend=ssa '));
+      for (final (args, answer) in [
+        (<String>[], -1),
+        (['0', '1'], -1),
+        (['0x'], -2),
+        (['9223372036854775808'], -2),
+        (['-9223372036854775808'], 0),
+        (['0xffffffffffffffff'], 0),
+        (['+9'], 16),
+        (['0xA'], 25),
+      ]) {
+        final run = await runTestProgram(path, arguments: args);
+        expect(run, (
+          exitCode: 0,
+          stdout: '$answer\n',
+          stderr: '',
+        ), reason: '$args');
+      }
+    }
+  }, tags: 'native');
+
   if (Platform.isLinux) {
     test('print returns when stdout has lost its reader', () async {
       final program = await build(source("void main() => print('hello');"));
@@ -111,9 +161,7 @@ void main() {
     () async {
       final program = '${work.path}/missing/program';
       final built = await _dartc([
-        source(
-          'void main() { var s = 0; for (var i = 0; i < 3; i++) s += i; }',
-        ),
+        source('void main() { var s = 0; do { s++; } while (s < 3); }'),
         '--report-backend',
         '-o',
         program,
@@ -287,8 +335,8 @@ void main() => print(add(2, 3));
     ('an error', "void main() { int x = 'a'; }", 'main.dart:1:23: '),
     (
       'what pub/ does not support yet',
-      'void main() { var s = 0; for (var i = 0; i < 3; i++) s += i; }',
-      'main.dart:1:26: Not supported yet: `for (var i = 0; i < 3; i++) s += i;`',
+      'void main() { var s = 0; do { s++; } while (s < 3); }',
+      'main.dart:1:26: Not supported yet: `do {s++;} while (s < 3);`',
     ),
   ]) {
     test('$name is reported at its position, and nothing written', () async {

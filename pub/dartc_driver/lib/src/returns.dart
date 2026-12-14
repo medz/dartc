@@ -1,6 +1,8 @@
 part of '../dartc_driver.dart';
 
 final _commandServiceFrames = {
+  argumentAt: wordServiceFrameBound(readArgument()),
+  parseArgument: wordServiceFrameBound(parseCommandInteger()),
   findProperty: wordServiceFrameBound(propertySearch()),
   detachEvents: wordServiceFrameBound(eventRemoval()),
   consoleLine: consoleFrameBound(),

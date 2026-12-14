@@ -47,6 +47,12 @@ List<LirFunction> _helpers(
   bool collectsAlways,
 ) => [
   if (called.contains(_serviceSymbol(decimalText))) formatDecimal(),
+  if (called.contains(_serviceSymbol(argumentAt))) readArgument(),
+  if (called.contains(_serviceSymbol(parseArgument))) parseCommandInteger(),
+  if (called.contains(_serviceSymbol(commandError)))
+    failCommand(
+      resources: called.contains(_serviceSymbol(closeResourcesAtExit)),
+    ),
   if (called.contains(_serviceSymbol(findProperty))) propertySearch(),
   if (called.contains(_serviceSymbol(detachEvents))) eventRemoval(),
   if (called.contains(_serviceSymbol(consoleLine)))
@@ -69,26 +75,20 @@ List<LirFunction> _helpers(
     ),
 ];
 
-/// A closed program whose only observable argument-list property is length.
-/// The C entry receives a C int argc and char **argv. The executable name, when
-/// present, is the first argument.
-CommandImage _linkCommand(
-  Target target,
+enum _Arguments() {
+  unused,
+  count,
+  vector,
+}
+
+(LirFunction?, Set<String>) _commandServices(
   List<Fragment> functions,
-  Declaration main,
-  String Function(Declaration) symbolOf, {
-  required Set<String> imports,
-  required String identifier,
-  required bool namesFunctions,
-  required bool needsCount,
-  required int? lineBytes,
-  required Map<String, String> literals,
-  int bindingBytes = 0,
-  SsaCodeContract? contract,
   Map<int, HeapLayout>? layouts,
-  bool collectsAlways = false,
-}) {
-  final heapBytes = layouts == null ? 0 : fixedHeapBytes(layouts.values);
+  Set<String> imports,
+  Declaration main,
+  Target target,
+  _Arguments mode,
+) {
   final events = layouts?.values.any((c) => c.weak?.dartEvent == true) ?? false;
   final called = {
     if (events) _serviceSymbol(nextAttachment),
@@ -101,28 +101,59 @@ CommandImage _linkCommand(
   if (called.contains(_serviceSymbol(registerResource))) {
     called.add(_serviceSymbol(closeResourcesAtExit));
   }
-  final hookWritable = called.contains(_serviceSymbol(setConsoleHook));
-  Fragment compile(LirFunction fn) =>
-      _compileFunction(target, fn, _serviceSymbol(fn.declaration), (id) {
-        if (id.library == 'libc') imports.add(id.name);
-        return symbolOf(id);
-      });
-
   final command = _commandEntry(
     main,
     target,
     called,
-    needsCount: needsCount,
+    mode: mode,
     events: events,
   );
+  return (command, called);
+}
+
+Fragment _compileService(
+  Target target,
+  LirFunction fn,
+  Set<String> imports,
+  String Function(Declaration) symbolOf, {
+  Map<String, int> isolated = const {},
+}) => _compileFunction(target, fn, _serviceSymbol(fn.declaration), (id) {
+  if (id.library == 'libc') imports.add(id.name);
+  return symbolOf(id);
+}, isolated: isolated);
+
+/// A closed command with borrowed arguments.
+/// The C entry receives a C int argc and char **argv. The executable name, when
+/// present, is the first argument.
+CommandImage _linkCommand(
+  Target target,
+  List<Fragment> functions,
+  Declaration main,
+  String Function(Declaration) symbolOf, {
+  required Set<String> imports,
+  required String identifier,
+  required bool namesFunctions,
+  required _Arguments mode,
+  required int? lineBytes,
+  required Map<String, String> literals,
+  int bindingBytes = 0,
+  SsaCodeContract? contract,
+  Map<int, HeapLayout>? layouts,
+  bool collectsAlways = false,
+}) {
+  final heapBytes = layouts == null ? 0 : fixedHeapBytes(layouts.values);
+  final (command, called) = _commandServices(
+    functions,
+    layouts,
+    imports,
+    main,
+    target,
+    mode,
+  );
+  Fragment compile(LirFunction fn) =>
+      _compileService(target, fn, imports, symbolOf);
   final entry = command == null ? null : compile(command);
-  // A dispatch from the command entry has its own return PC, before
-  // the first Dart function. Include it when choosing the frame origin.
-  final mapped = entry != null && entry.safepoints.isNotEmpty
-      ? [entry, ...functions]
-      : functions;
-  final frames = layouts != null ? _frameUses(mapped) : null;
-  final anchor = mapped.first.symbol;
+  final (frames, anchor) = _commandFrames(entry, functions, layouts != null);
   final helpers = _helpers(
     target,
     called,
@@ -156,7 +187,7 @@ CommandImage _linkCommand(
       constants: constants,
       zeroFill: {
         if (layouts != null) heapState: heapBytes,
-        if (hookWritable) consoleHookSlot: 8,
+        if (called.contains(_serviceSymbol(setConsoleHook))) consoleHookSlot: 8,
         if (bindingBytes != 0) bindingData: bindingBytes,
         ...storage,
       },
@@ -169,18 +200,20 @@ CommandImage _linkCommand(
   return (bytes: bytes, functions: text.symbols.length);
 }
 
-/// Passes the argument count when main needs it and installs SIGPIPE policy.
+/// Pass the count or the borrowed vector as needed, and install SIGPIPE policy.
 LirFunction? _commandEntry(
   Declaration main,
   Target target,
   Set<String> called, {
-  required bool needsCount,
+  required _Arguments mode,
   required bool events,
 }) {
   final ignoreBrokenPipes =
       target.system == .linux && called.contains(_serviceSymbol(consoleLine));
   final resources = called.contains(_serviceSymbol(closeResourcesAtExit));
-  if (!needsCount && !ignoreBrokenPipes && !events && !resources) return null;
+  if (mode == .unused && !ignoreBrokenPipes && !events && !resources) {
+    return null;
+  }
   final builder = WordBuilder(_start);
   final block = builder.block(2);
   if (ignoreBrokenPipes) {
@@ -192,11 +225,21 @@ LirFunction? _commandEntry(
   }
   final zero = block.number(0);
   final arguments = <ValueId>[];
-  if (needsCount) {
+  if (mode != .unused) {
     final argc = block.add(ZeroExtendI32(block.parameters.first));
     final count = block.add(AddI64(argc, block.number(-1)));
     final negative = block.add(SignedLessI64(count, zero));
-    arguments.add(block.add(SelectI64(negative, zero, count)));
+    final length = block.add(SelectI64(negative, zero, count));
+    if (mode == .vector) {
+      final list = block.add(StackSpace(16));
+      block.add(StoreWord(list, length, .word));
+      block.add(
+        StoreWord(list, block.offset(block.parameters.last, 8), .word, 8),
+      );
+      arguments.add(list);
+    } else {
+      arguments.add(length);
+    }
   }
   final result = block.add(CallDirect(main, arguments));
   final end = events ? deliverEvents(builder, block) : block;
@@ -215,10 +258,11 @@ Map<String, Uint8List> _heapConstants(
   TextSection text,
   Target target,
   Map<int, HeapLayout> layouts,
-  FrameUses frames,
+  FrameUses? frames,
   String anchor,
 ) => {
-  heapLayouts: HeapLayout.encode(layouts),
+  if (frames != null || text.relocations.any((r) => r.symbol == heapLayouts))
+    heapLayouts: HeapLayout.encode(layouts),
   if (text.relocations.any((r) => r.symbol == heapSafepoints))
     heapSafepoints: _safepointTable(
       text,
@@ -227,6 +271,19 @@ Map<String, Uint8List> _heapConstants(
       frames: frames,
     ),
 };
+
+(FrameUses?, String) _commandFrames(
+  Fragment? entry,
+  List<Fragment> functions,
+  bool heap,
+) {
+  // A dispatch from the command entry has its own return PC, before
+  // the first Dart function. Include it when choosing the frame origin.
+  final mapped = entry != null && entry.safepoints.isNotEmpty
+      ? [entry, ...functions]
+      : functions;
+  return (heap ? _frameUses(mapped) : null, mapped.first.symbol);
+}
 
 FrameUses _frameUses(List<Fragment> functions) {
   final uses = FrameUses();

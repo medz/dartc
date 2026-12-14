@@ -5,6 +5,7 @@ part of 'formal.dart';
 Future<void> _checkHeap(String lean, String bin) async {
   final lines = [
     'import dartc.isa.allocation',
+    'import dartc.runtime.arguments',
     'import dartc.runtime.layout',
     'import dartc.runtime.lifetime',
     'import dartc.runtime.collection',
@@ -14,6 +15,10 @@ Future<void> _checkHeap(String lean, String bin) async {
     'import dartc.optimize.scalars',
     'open heap_layout',
   ];
+  _rewrote(
+    _commandArguments(lines),
+    'checked command vector and integer parsing',
+  );
   final checked = _checkLayouts(lines);
   _rewrote(checked, 'HeapLayout.encode');
   final grants = _grants(lines) + _arrayGrants(lines);

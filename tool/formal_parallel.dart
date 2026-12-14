@@ -117,6 +117,7 @@ String _parallelOp(MirOp op, [Declaration? self]) {
     IntToDouble() => other(16),
     DoubleSqrt() => other(20),
     IsNull() => other(24),
+    IntAnd() => other(28),
     StaticCall(:final target) when target == self =>
       '(.call ${_values(mirInputs(op))})',
     StaticCall(target: runRanges) => other(3),

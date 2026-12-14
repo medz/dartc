@@ -6,10 +6,9 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/word_builder.dart';
 
-export 'package:dartc_ir/mir.dart'
-    show WeakFields, registerResource, accountExternal;
-
 part 'src/access.dart';
+part 'src/arguments.dart';
+part 'src/barrier.dart';
 part 'src/capacity.dart';
 part 'src/collector.dart';
 part 'src/frames.dart';
@@ -29,6 +28,9 @@ const consoleLine = (library: 'dart:_internal', name: 'printToConsole');
 const getConsoleHook = (library: 'dart:_internal', name: 'get:printToZone');
 const setConsoleHook = (library: 'dart:_internal', name: 'set:printToZone');
 const libraryServices = {
+  argumentAt,
+  parseArgument,
+  commandError,
   consoleLine,
   getConsoleHook,
   setConsoleHook,

@@ -4,6 +4,7 @@ import 'package:dartc_isa/allocation.dart';
 import 'package:dartc_isa/moves.dart';
 import 'package:dartc_object/dartc_object.dart';
 
+import '../assembler.dart' show Arm64Assembler;
 import 'allocation.dart';
 import 'encoding.dart';
 
@@ -327,6 +328,39 @@ final class FunctionEmitter(
         null => null,
       };
 
+  void _directCall(ValueId id, CallDirect site) {
+    final CallDirect(:target, :arguments, :signature) = site;
+    final tail = _allocation.tailCalls.contains(id);
+    _moveAll([
+      for (final (argument, register) in argumentRegisters(
+        arguments,
+        signature,
+      ))
+        _allocation.moveOf(argument, .inRegister(register)),
+    ]);
+    if (tail) _restoreFrame();
+    _calls.add(CallSite(_words.length * 4, symbolOf(target)));
+    _words.add(tail ? branch(0) : call(0));
+    _flags = null;
+    _safepoint(id);
+    if (!tail) _write(id, resultRegister(signature));
+  }
+
+  void _indirectCall(ValueId id, CallAddress site) {
+    final CallAddress(:address, :arguments) = site;
+    // x8 holds the target through parallel argument moves.
+    final target = _read(address, 8);
+    if (target != 8) _words.add(move(8, target));
+    _moveAll([
+      for (final (i, a) in arguments.indexed)
+        _allocation.moveOf(a, .inRegister(i)),
+    ]);
+    _words.add(callRegister(8));
+    _flags = null;
+    _safepoint(id);
+    _write(id, 0);
+  }
+
   void _operation(ValueId id, WordOp operation) {
     final isDead =
         _allocation.uses(id) == 0 &&
@@ -387,21 +421,8 @@ final class FunctionEmitter(
           select(d, _read(ifTrue, _left), _read(ifFalse, _right), holds),
         );
         _write(id, d);
-      case CallDirect(:final target, :final arguments, :final signature):
-        final tail = _allocation.tailCalls.contains(id);
-        _moveAll([
-          for (final (argument, register) in argumentRegisters(
-            arguments,
-            signature,
-          ))
-            _allocation.moveOf(argument, .inRegister(register)),
-        ]);
-        if (tail) _restoreFrame();
-        _calls.add(CallSite(_words.length * 4, symbolOf(target)));
-        _words.add(tail ? branch(0) : call(0));
-        _flags = null;
-        _safepoint(id);
-        if (!tail) _write(id, resultRegister(signature));
+      case CallDirect():
+        _directCall(id, operation);
       case ConstI64():
         break;
       default:
@@ -427,18 +448,8 @@ final class FunctionEmitter(
           storeSized(_stored(value), base, width.bytes, scaled),
         );
         return;
-      case CallAddress(:final address, :final arguments):
-        // x8 holds the target through parallel argument moves.
-        final target = _read(address, 8);
-        if (target != 8) _words.add(move(8, target));
-        _moveAll([
-          for (final (i, a) in arguments.indexed)
-            _allocation.moveOf(a, .inRegister(i)),
-        ]);
-        _words.add(callRegister(8));
-        _flags = null;
-        _safepoint(id);
-        _write(id, 0);
+      case CallAddress():
+        _indirectCall(id, op);
         return;
       default:
         break;
@@ -464,6 +475,15 @@ final class FunctionEmitter(
         _words.add(addImmediate(d, frame, 0));
       case OrI64(:final left, :final right):
         _words.add(orRegisters(d, _read(left, _left), _read(right, _right)));
+      case AndI64(:final left, :final right):
+        final n = _read(left, _left);
+        final c = _allocation.constants[right];
+        final mask = c == null ? null : Arm64Assembler.maskOf(c);
+        _words.add(
+          mask == null
+              ? andRegisters(d, n, _read(right, _right))
+              : andImmediate(d, n, mask),
+        );
       case ShiftLeftI64(:final left, :final right):
         _words.add(
           shiftLeftRegister(d, _read(left, _left), _read(right, _right)),

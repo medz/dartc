@@ -48,7 +48,7 @@ extension _BindingPlan on ObjectPlan {
     final bodies = _bindReads(selected, roots, lazy);
     for (final body in bodies.values) {
       if (!identical(body, selected[body.declaration])) {
-        _code._verifyMir(body, .bindingAnalysis, forwardOnly: true);
+        _code._verifyMir(body, .bindingAnalysis, structured: true);
       }
     }
     final frames = _IntegerFrames(bodies);

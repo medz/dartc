@@ -12,7 +12,11 @@ import 'package:dartc_ir/ssa.dart' hide FunctionBody;
 part 'src/libraries.dart';
 part 'src/entries.dart';
 part 'src/builder.dart';
+part 'src/loops.dart';
+part 'src/arguments.dart';
 part 'src/bindings.dart';
+part 'src/classes.dart';
+part 'src/kinds.dart';
 part 'src/objects.dart';
 part 'src/weak.dart';
 part 'src/native.dart';
@@ -403,136 +407,6 @@ final class _FunctionSources(
 }
 
 typedef _Request = Declaration Function(ExecutableElement, List<_Kind>);
-
-sealed class _Kind() {
-  String get key;
-}
-
-/// The value kinds this front end builds.
-enum _Value() implements _Kind {
-  integer,
-  floating,
-  boolean,
-  stringList,
-  string,
-  object,
-  nullValue,
-  callback,
-  record,
-  recordCallback,
-  instance,
-  weakHandle,
-  nativeAddress,
-  nativeCallback,
-  allocate,
-  free,
-  managed,
-  invocation,
-  dynamicValue,
-  symbol,
-  function,
-  context;
-
-  @override
-  String get key => name;
-}
-
-int _recordWidth(DartType? type) {
-  if (type is! RecordType || type.nullabilitySuffix != .none) return 0;
-  bool word(RecordTypeField f) =>
-      f.type.isDartCoreInt && f.type.nullabilitySuffix == .none;
-  if (!type.positionalFields.every(word) || !type.namedFields.every(word)) {
-    return 0;
-  }
-  return type.positionalFields.length + type.namedFields.length;
-}
-
-_Value? _valueType(DartType? type) {
-  if (type == null) return null;
-  if (type is DynamicType) return .dynamicValue;
-  if (type.isDartCoreNull) return .nullValue;
-  if (type.isDartCoreObject) return .object;
-  if (type is FunctionType &&
-      type.typeParameters.isEmpty &&
-      type.formalParameters.length == 1 &&
-      type.formalParameters.single.isRequiredPositional) {
-    final arg = type.formalParameters.single.type;
-    if (type.nullabilitySuffix == .none) {
-      if (_voidPointer(type.returnType) && _int(arg)) return .allocate;
-      if (type.returnType is VoidType && _voidPointer(arg)) return .free;
-    }
-    if (type.returnType is VoidType &&
-        arg.isDartCoreString &&
-        arg.nullabilitySuffix == .none) {
-      return .callback;
-    }
-    if (type.nullabilitySuffix == .none &&
-        type.returnType.isDartCoreInt &&
-        type.returnType.nullabilitySuffix == .none &&
-        _recordWidth(arg) > 0) {
-      return .recordCallback;
-    }
-  }
-  if (type is InterfaceType &&
-      type.element is ClassElement &&
-      !type.element.library.isInSdk &&
-      type.typeArguments.isEmpty) {
-    return .instance;
-  }
-  if (type.nullabilitySuffix != .none) return null;
-  if (_ffi(type, 'NativeFinalizer')) return .weakHandle;
-  if (_voidPointer(type)) return .nativeAddress;
-  if (type is InterfaceType &&
-      _ffi(type, 'Pointer') &&
-      _nativeCallback(type.typeArguments.single)) {
-    return .nativeCallback;
-  }
-  if (type is InterfaceType &&
-      type.element.library.isDartCore &&
-      const {
-        'WeakReference',
-        'Expando',
-        'Finalizer',
-      }.contains(type.element.name)) {
-    return .weakHandle;
-  }
-  if (type.isDartCoreFunction ||
-      type is FunctionType &&
-          type.typeParameters.isEmpty &&
-          (_int(type.returnType) ||
-              type.returnType is InterfaceType &&
-                  type.returnType.nullabilitySuffix == .none &&
-                  _valueType(type.returnType) == _Value.instance) &&
-          type.formalParameters.every((p) => _int(p.type))) {
-    return .function;
-  }
-  if (type.isDartCoreString) return .string;
-  if (type.isDartCoreInt) return .integer;
-  if (type.isDartCoreDouble) return .floating;
-  if (type.isDartCoreBool) return .boolean;
-  if (type.isDartCoreSymbol) return .symbol;
-  if (type is InterfaceType &&
-      type.element is ClassElement &&
-      type.element.library.isDartCore &&
-      type.element.name == 'Invocation') {
-    return .invocation;
-  }
-  if (_recordWidth(type) != 0) return .record;
-  if (type is InterfaceType &&
-      type.isDartCoreList &&
-      type.typeArguments.single.isDartCoreString &&
-      type.typeArguments.single.nullabilitySuffix == .none) {
-    return .stringList;
-  }
-  return null;
-}
-
-bool _int(DartType? type) =>
-    type != null && type.isDartCoreInt && type.nullabilitySuffix == .none;
-
-bool _neverCompletes(Expression expression) =>
-    expression.staticType is NeverType &&
-    expression.staticType!.nullabilitySuffix == .none;
 
 /// The parameters that hold references follow from the kinds a body was
 /// specialized for: an object, or a function value whose context may be a

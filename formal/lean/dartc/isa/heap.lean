@@ -181,8 +181,12 @@ theorem membership_sound (ok : membership arm amd = true) (x start stop : W)
 
 -- The index is either the second argument or the fourth, which is RCX
 -- on System V. Add a live fourth argument after the operation.
+inductive Binary where
+  | shift | bor | band
+  deriving DecidableEq
+
 structure Bits where
-  shift : Bool
+  op : Binary
   fourth : Bool
   deriving DecidableEq
 
@@ -192,33 +196,42 @@ def armBits (code : List Nat) : Option Bits := do
     | [w, 0x8b030000, 0xd65f03c0] => some (w, true)
     | _ => none
   let rm := if live then 3 else 1
-  if w = 0xaa000000 + rm * 65536 then return ⟨false, live⟩
+  if w = 0xaa000000 + rm * 65536 then return ⟨.bor, live⟩
+  if w = 0x8a000000 + rm * 65536 then return ⟨.band, live⟩
   guard (w = 0x9ac02000 + rm * 65536)
-  return ⟨true, live⟩
+  return ⟨.shift, live⟩
 
 def amdBits (code : List Nat) : Option Bits := do
   let 0x48::0x89::0xf8::op := code | none -- RDI to RAX
-  let (shift, live, tail) ← match op with
-    | 0x48::9::0xf0::s => some (false, false, s)
-    | 0x48::9::0xc8::s => some (false, true, s)
-    | 0x48::0xd3::0xe0::s => some (true, true, s)
+  let (kind, live, tail) ← match op with
+    | 0x48::9::0xf0::s => some (Binary.bor, false, s)
+    | 0x48::9::0xc8::s => some (Binary.bor, true, s)
+    | 0x48::0x21::0xf0::s => some (Binary.band, false, s)
+    | 0x48::0x21::0xc8::s => some (Binary.band, true, s)
+    | 0x48::0xd3::0xe0::s => some (Binary.shift, true, s)
     | 0x49::0x89::0xcb::0x48::0x89::0xf1::
-      0x48::0xd3::0xe0::0x4c::0x89::0xd9::s => some (true, false, s)
+      0x48::0xd3::0xe0::0x4c::0x89::0xd9::s => some (Binary.shift, false, s)
     | _ => none
   guard (tail = if live then [0x48,0x8d,4,8,0xc3] else [0xc3])
-  return ⟨shift, live⟩
+  return ⟨kind, live⟩
 
 def Bits.run (op : Bits) (a b c : W) : W :=
   let index := if op.fourth then c else b
-  let r := if op.shift then a <<< (index.toNat % 64) else a ||| index
+  let r := match op.op with
+    | .shift => a <<< (index.toNat % 64)
+    | .bor => a ||| index
+    | .band => a &&& index
   if op.fourth then r + c else r
 
-def bits (arm amd : List Nat) (shift live : Bool) : Bool :=
-  decide (armBits arm = some ⟨shift,live⟩ ∧ amdBits amd = some ⟨shift,live⟩)
+def bits (arm amd : List Nat) (kind : Binary) (live : Bool) : Bool :=
+  decide (armBits arm = some ⟨kind,live⟩ ∧ amdBits amd = some ⟨kind,live⟩)
 
-theorem bits_sound (h : bits arm amd shift live = true) (x y z : W) :
+theorem bits_sound (h : bits arm amd kind live = true) (x y z : W) :
     let r := if live then z else y
-    let value := if shift then x <<< (r &&& 63) else x ||| r
+    let value := match kind with
+      | .shift => x <<< (r &&& 63)
+      | .bor => x ||| r
+      | .band => x &&& r
     let expected := some (if live then value + z else value)
     (armBits arm).map (fun op => op.run x y z) = expected ∧
     (amdBits amd).map (fun op => op.run x y z) = expected := by
@@ -227,7 +240,32 @@ theorem bits_sound (h : bits arm amd shift live = true) (x y z : W) :
   have low (n : W) : n.toNat % 64 = (n &&& 63).toNat := by
     rw [BitVec.toNat_and]
     exact (Nat.and_two_pow_sub_one_eq_mod n.toNat 6).symm
-  simp only [low, BitVec.shiftLeft_eq']
+  cases kind <;> simp only [low, BitVec.shiftLeft_eq']
+
+
+-- A signed immediate in an x64 group-1 operation extends to 64 bits.
+def constantMask (code : List Nat) : Option W := do
+  let 0x48::0x89::0xf8::0x48::op::0xe0::rest := code | none
+  match op, rest with
+  | 0x83, [b, 0xc3] => return (BitVec.ofNat 8 b).signExtend 64
+  | 0x81, [a,b,c,d,0xc3] => return (BitVec.ofNat 32 (little a b c d)).signExtend 64
+  | _, _ => none
+
+def masking (arm amd : List Nat) (k : W) : Bool :=
+  match arm with
+  | [w,0xd65f03c0] => encoding.logical (BitVec.ofNat 32 w) 0 0 .band k &&
+                       decide (constantMask amd = some k)
+  | _ => false
+
+theorem masking_sound (h : masking arm amd k = true) (x : W) :
+    ∃ w, arm = [w,0xd65f03c0] ∧
+      encoding.execute (BitVec.ofNat 32 w) x = some (x &&& k) ∧
+      (constantMask amd).map (fun y => x &&& y) = some (x &&& k) := by
+  unfold masking at h
+  split at h
+  · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    exact ⟨_, rfl, (encoding.logical_sound h.1 x).2, by rw [h.2]; rfl⟩
+  · contradiction
 
 -- The result register is the object address. The first payload word
 -- and the backwards pairs cover the body, even for an odd word count.

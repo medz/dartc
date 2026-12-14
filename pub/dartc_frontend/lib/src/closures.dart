@@ -97,6 +97,31 @@ final class _CapturePlan(
   final Map<LocalFunctionElement, FunctionExpression> literals,
 ) extends _ReachableVisitor {
   final slots = <VariableElement, int>{};
+  final writes = <VariableElement, List<int>>{};
+
+  void _write(CompoundAssignmentExpression e) {
+    if (e.writeElement case final VariableElement v when v is LocalElement) {
+      (writes[v] ??= []).add(e.offset);
+    }
+  }
+
+  @override
+  void visitAssignmentExpression(AssignmentExpression node) {
+    _write(node);
+    super.visitAssignmentExpression(node);
+  }
+
+  @override
+  void visitPrefixExpression(PrefixExpression node) {
+    _write(node);
+    super.visitPrefixExpression(node);
+  }
+
+  @override
+  void visitPostfixExpression(PostfixExpression node) {
+    _write(node);
+    super.visitPostfixExpression(node);
+  }
 
   /// The first use of each captured variable in a closure.
   final uses = <VariableElement, AstNode>{};

@@ -376,42 +376,17 @@ LirFunction _allocate(
     short.end = Branch(start, later.edge(), again.edge());
     final found = later.add(CallDirect(_reuse, [bytes]));
     later.end = Branch(found, retry, exhausted.edge());
-    final enough = exhausted.add(
-      SignedLessI64(
-        exhausted.add(
-          AddI64(bytes, exhausted.add(LoadWord(heap, .word, _spent))),
-        ),
-        exhausted.add(LoadWord(heap, .word, _budget)),
-      ),
+    _allocationPressure(
+      f,
+      exhausted,
+      grow,
+      again,
+      heap,
+      start,
+      end,
+      bytes,
+      collected,
     );
-    final pressure = f.block();
-    exhausted.end = Branch(
-      exhausted.add(SelectI64(collected, collected, enough)),
-      grow.edge(),
-      pressure.edge(),
-    );
-    final threshold = pressure.add(LoadWord(heap, .word, _threshold));
-    final budget = pressure.add(LoadWord(heap, .word, _budget));
-    final large = pressure.add(
-      SignedLessI64(budget, pressure.scaled(bytes, 2)),
-    );
-    final occupied = pressure.add(LoadWord(heap, .word, _old));
-    final roomy = pressure.add(
-      SignedLessI64(
-        pressure.scaled(occupied, 2),
-        pressure.distance(start, end),
-      ),
-    );
-    final trace = pressure.add(SelectI64(large, roomy, large));
-    pressure.add(
-      StoreWord(
-        heap,
-        pressure.add(SelectI64(trace, pressure.number(0), threshold)),
-        .word,
-        _threshold,
-      ),
-    );
-    pressure.end = Jump(again.edge());
   } else {
     short.end = Branch(
       short.add(SignedLessI64(limit, end)),
@@ -439,6 +414,50 @@ LirFunction _allocate(
     again.edge(),
   );
   return f.finish(signature: _returnsReference);
+}
+
+void _allocationPressure(
+  WordBuilder f,
+  WordBlock exhausted,
+  WordBlock grow,
+  WordBlock again,
+  ValueId heap,
+  ValueId start,
+  ValueId end,
+  ValueId bytes,
+  ValueId collected,
+) {
+  final enough = exhausted.add(
+    SignedLessI64(
+      exhausted.add(
+        AddI64(bytes, exhausted.add(LoadWord(heap, .word, _spent))),
+      ),
+      exhausted.add(LoadWord(heap, .word, _budget)),
+    ),
+  );
+  final pressure = f.block();
+  exhausted.end = Branch(
+    exhausted.add(SelectI64(collected, collected, enough)),
+    grow.edge(),
+    pressure.edge(),
+  );
+  final threshold = pressure.add(LoadWord(heap, .word, _threshold));
+  final budget = pressure.add(LoadWord(heap, .word, _budget));
+  final large = pressure.add(SignedLessI64(budget, pressure.scaled(bytes, 2)));
+  final occupied = pressure.add(LoadWord(heap, .word, _old));
+  final roomy = pressure.add(
+    SignedLessI64(pressure.scaled(occupied, 2), pressure.distance(start, end)),
+  );
+  final trace = pressure.add(SelectI64(large, roomy, large));
+  pressure.add(
+    StoreWord(
+      heap,
+      pressure.add(SelectI64(trace, pressure.number(0), threshold)),
+      .word,
+      _threshold,
+    ),
+  );
+  pressure.end = Jump(again.edge());
 }
 
 void _growArena(
@@ -516,44 +535,6 @@ void _initialize(WordBuilder f, WordBlock fits, ValueId cursor, ValueId after) {
   pair.add(StoreWord(at, zero, .word, -8));
   pair.end = Jump(test.edge([pair.offset(at, -16)]));
   done.end = Return(cursor);
-}
-
-/// Adds a marked object, which a young collection does not visit, to the
-/// remembered list once after a reference is stored into it.
-LirFunction _remember() {
-  final f = WordBuilder(rememberStore);
-  final start = f.block(1), add = f.block(), done = f.block();
-  final object = start.parameters.single;
-  final heap = start.add(DataAddress(heapState));
-  final barrier = writeBarrier(start.add, heap, object);
-  start.end = Branch(barrier.needed, add.edge(), done.edge());
-  barrier.record(add.add);
-  add.end = Jump(done.edge());
-  done.end = Return(done.number(0));
-  return f.finish();
-}
-
-/// The mark check and the cold edge of a reference store. Small leaf
-/// functions can keep the store and its barrier in the same frame.
-({ValueId needed, void Function(ValueId Function(WordOp)) record}) writeBarrier(
-  ValueId Function(WordOp) add,
-  ValueId heap,
-  ValueId object,
-) {
-  return (
-    needed: add(LoadWord(object, .byte, _armed)),
-    record: (emit) {
-      emit(StoreWord(object, emit(ConstI64(0)), .byte, _armed));
-      _push(emit, heap, object);
-    },
-  );
-}
-
-/// Pushes [object] on the work stack.
-void _push(ValueId Function(WordOp) add, ValueId heap, ValueId object) {
-  final top = add(LoadWord(heap, .word, _workTop));
-  add(StoreWord(top, object, .word));
-  add(StoreWord(heap, add(AddI64(top, add(ConstI64(8)))), .word, _workTop));
 }
 
 ValueId _mapPages(WordBlock block, PageServices pages, ValueId bytes) =>

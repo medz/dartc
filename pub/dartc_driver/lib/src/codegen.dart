@@ -22,6 +22,9 @@ final class _Codegen(
     _signatures = verifies
         ? {
             consoleLine: 1,
+            argumentAt: 2,
+            parseArgument: 2,
+            commandError: 1,
             findProperty: 2,
             detachEvents: 2,
             detachResources: 2,
@@ -41,7 +44,7 @@ final class _Codegen(
   void _verifyMir(
     MirFunction body,
     SsaPhase phase, {
-    bool forwardOnly = false,
+    bool structured = false,
     bool closed = false,
   }) {
     if (_signatures case final signatures?) {
@@ -49,7 +52,7 @@ final class _Codegen(
         body,
         phase,
         signatures,
-        forwardOnly: forwardOnly,
+        structured: structured,
         closed: closed,
       );
     }
@@ -63,6 +66,7 @@ final class _Codegen(
     HeapCalls heapCalls = noHeapCalls,
     SsaCodeContract? contract,
     bool persistent = false,
+    bool argumentVector = false,
     bool checkBridgeStack = false,
     bool everyAllocation = false,
     bool transfers = false,
@@ -96,6 +100,7 @@ final class _Codegen(
         symbol: symbol,
         bindings: bindings,
         needsClassTags: needsClassTags,
+        argumentVector: argumentVector,
         everyAllocation: everyAllocation,
         heapCalls: heapCalls,
       );

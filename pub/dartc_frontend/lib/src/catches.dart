@@ -3,7 +3,10 @@ part of '../dartc_frontend.dart';
 enum _ExceptionKind() {
   integer,
   missingMethod,
-  typeError;
+  typeError,
+  state,
+  format,
+  range;
 
   int get tag => index + 1;
   int get bit => 1 << index;
@@ -33,6 +36,9 @@ _ExceptionKind? _catchKind(CatchClause clause) {
     'int' => _ExceptionKind.integer,
     'NoSuchMethodError' => _ExceptionKind.missingMethod,
     'TypeError' => _ExceptionKind.typeError,
+    'StateError' => _ExceptionKind.state,
+    'FormatException' => _ExceptionKind.format,
+    'RangeError' => _ExceptionKind.range,
     _ => null,
   };
 }

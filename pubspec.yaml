@@ -21,6 +21,8 @@ dev_dependencies:
     path: src
   dartc_driver:
     path: pub/dartc_driver
+  dartc_frontend:
+    path: pub/dartc_frontend
   dartc_ir:
     path: pub/dartc_ir
   dartc_isa:

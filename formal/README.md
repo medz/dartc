@@ -54,6 +54,25 @@ the path.
 dart run tool/formal.dart
 ```
 
+## Command arguments and loops
+
+[Command parsing](lean/dartc/runtime/arguments.lean) compares the returned
+word with an unbounded interpretation of the signed numeral. It proves
+the overflow cutoffs and that further digits cannot repair overflow.
+[The trace](../tool/formal_arguments.dart) runs the actual argument and
+parse services. It checks the selected pointer, every load through the
+terminator and the output word on success and failure. The ABI provides a
+valid vector of NUL-terminated arguments. String decoding outside this
+restricted use is beyond the proof.
+
+[The source binding](../tool/formal_iteration.dart) resolves user libraries
+and checks the inlined arithmetic consumed at each callback site against
+the original body and argument order. SSA gives each projected record
+field a stable definition. The checker also sees the actual scalar worker
+from the native loop test. The signed comparison makes the distance to
+the invariant bound a decreasing unsigned word. Swapping operands or
+omitting the increment invalidates the certificate.
+
 ## Native call groups and ranges
 
 [The MIR binding](../tool/formal_parallel.dart) supplies optimized

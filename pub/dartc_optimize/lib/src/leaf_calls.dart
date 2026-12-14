@@ -62,14 +62,14 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
       final localCells = <ValueId>{};
       for (final (id, op) in block.definitions) {
         if (op is NewCells) localCells.add(id);
-        if (op is! StaticCall ||
-            op.target.library != function.declaration.library) {
-          continue;
-        }
+        if (op is! StaticCall) continue;
+        final local = op.target.library == function.declaration.library;
         final callee =
-            (readers ? _reader(_bodies[op.target], maxValues) : null) ??
+            (local && readers
+                ? _reader(_bodies[op.target], maxValues)
+                : null) ??
             _leaf(op.target);
-        if (callee == null) continue;
+        if (callee == null || !local && !callee.scalar) continue;
         if (callee.parameter case final index?) {
           aliases[id] = op.arguments[index];
           saved += 2 + op.arguments.length;
@@ -173,6 +173,13 @@ MirFunction _substitute(
 }
 
 final class _Leaf(final MirFunction body) {
+  // A library boundary does not affect a closed arithmetic expression.
+  // Test after removing local record projections, before substituting.
+  late final scalar =
+      body.blocks.length == 1 &&
+      body.blocks.single.end is Return &&
+      body.blocks.single.definitions.every((d) => _arithmetic(d.$2));
+
   /// The callee's parameters already have values at the call site.
   (List<(ValueId, MirOp)>, ValueId) expand(
     List<ValueId> arguments,

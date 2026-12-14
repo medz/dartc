@@ -1,69 +1,5 @@
 part of '../dartc_x86_64.dart';
 
-const _ax = X64Assembler.rax, _dx = X64Assembler.rdx;
-const _sp = X64Assembler.rsp, _fp = X64Assembler.rbp;
-const _tmp = X64Assembler.r10, _other = X64Assembler.r11;
-const _xmm = 32, _floatTemp = _xmm + 15;
-const _words = [
-  X64Assembler.rdi,
-  X64Assembler.rsi,
-  _dx,
-  X64Assembler.rcx,
-  X64Assembler.r8,
-  X64Assembler.r9,
-];
-
-/// The System V register subset. An indirect record result takes RDI.
-bool fitsRegisters(int count, CallSignature signature) {
-  final floats = signature.doubles.length;
-  final result = signature.recordResult == 0 ? 0 : 1;
-  return floats <= 8 && count - floats + result <= _words.length;
-}
-
-Iterable<(ValueId, int)> _arguments(
-  List<ValueId> arguments,
-  CallSignature signature,
-) sync* {
-  final indirect = signature.recordResult != 0;
-  var word = indirect ? 1 : 0, floating = _xmm;
-  for (final (i, value) in arguments.indexed) {
-    yield (
-      value,
-      indirect && i == arguments.length - 1
-          ? _words.first
-          : signature.doubles.contains(i)
-          ? floating++
-          : _words[word++],
-    );
-  }
-}
-
-int _result(CallSignature signature) => signature.returnsDouble ? _xmm : _ax;
-
-const preservedWords = [X64Assembler.rbx, 12, 13, 14, 15];
-
-RegisterFile _registers({required bool divides, bool isolated = false}) {
-  final kept = isolated ? preservedWords.sublist(0, 4) : preservedWords;
-  return RegisterFile(
-    words: [
-      if (!divides) _ax,
-      for (final r in _words)
-        if (!divides || r != _dx) r,
-      ...kept,
-    ],
-    doubles: [for (var r = _xmm; r < _floatTemp; r++) r],
-    preserved: kept,
-    preservedDoubles: const [],
-    arguments: _arguments,
-    result: _result,
-  );
-}
-
-final _ordinary = _registers(divides: false),
-    _division = _registers(divides: true),
-    _local = _registers(divides: false, isolated: true),
-    _localDivision = _registers(divides: true, isolated: true);
-
 /// A constant power of two needs no implicit RDX:RAX dividend.
 int? _shift(int? bits) => bits != null && bits > 0 && bits & (bits - 1) == 0
     ? bits.bitLength - 1
@@ -420,24 +356,11 @@ final class _Emitter(
         } else {
           a.lea(d, Memory(base, index: _read(right, _other)));
         }
-      case OrI64(:final left, :final right):
-        if (alloc.locations[right] == Location.inRegister(d)) {
-          a.binary(.or, d, _read(left, _other));
-        } else {
-          _into(d, left);
-          a.binary(.or, d, _read(right, _other));
-        }
+      case OrI64(:final left, :final right) ||
+          AndI64(:final left, :final right):
+        _logic(d, left, right, op is AndI64 ? Alu.and : Alu.or);
       case ShiftLeftI64(:final left, :final right):
-        const cx = X64Assembler.rcx;
-        final count = alloc.locations[right];
-        final save = d != cx && count != const Location.inRegister(cx);
-        final result = d == cx || count == Location.inRegister(d) ? _tmp : d;
-        _into(result, left);
-        if (save) _copy(_other, cx);
-        _into(cx, right);
-        a.shiftByCl(.shl, result);
-        if (save) _copy(cx, _other);
-        _copy(d, result);
+        _shiftLeft(d, left, right);
       case SubI64(:final left, :final right):
         if (_immediate(right) case final n? when X64Assembler.isImmediate(-n)) {
           a.lea(d, Memory(_read(left, _tmp), offset: -n));
@@ -451,20 +374,7 @@ final class _Emitter(
       case UnsignedDivideI64(:final left, :final right):
         _divide(d, left, right);
       case SubProductI64(:final from, :final left, :final right):
-        if (alloc.constants[right] case final n?
-            when X64Assembler.isImmediate(-n)) {
-          final base = _read(from, _tmp), index = _read(left, _other);
-          if (_shift(-n) case final shift? when shift <= 3) {
-            a.lea(d, Memory(base, index: index, shift: shift));
-          } else {
-            a.imulImmediate(_other, index, -n);
-            a.lea(d, Memory(base, index: _other));
-          }
-        } else {
-          _multiply(_other, left, right);
-          _into(d, from);
-          a.binary(.sub, d, _other);
-        }
+        _subProduct(d, from, left, right);
       case EqualI64() || SignedLessI64():
         final condition = _compare(op);
         a
@@ -499,6 +409,48 @@ final class _Emitter(
           ConstI64() ||
           RetainReference():
         throw StateError('Not a computed value: $op');
+    }
+  }
+
+  void _logic(int d, ValueId left, ValueId right, Alu kind) {
+    if (_immediate(right) case final n? when kind == Alu.and) {
+      _into(d, left);
+      a.binaryImmediate(kind, d, n);
+    } else if (alloc.locations[right] == Location.inRegister(d)) {
+      a.binary(kind, d, _read(left, _other));
+    } else {
+      _into(d, left);
+      a.binary(kind, d, _read(right, _other));
+    }
+  }
+
+  void _shiftLeft(int d, ValueId left, ValueId right) {
+    const cx = X64Assembler.rcx;
+    final count = alloc.locations[right];
+    final save = d != cx && count != const Location.inRegister(cx);
+    final result = d == cx || count == Location.inRegister(d) ? _tmp : d;
+    _into(result, left);
+    if (save) _copy(_other, cx);
+    _into(cx, right);
+    a.shiftByCl(.shl, result);
+    if (save) _copy(cx, _other);
+    _copy(d, result);
+  }
+
+  void _subProduct(int d, ValueId from, ValueId left, ValueId right) {
+    if (alloc.constants[right] case final n?
+        when X64Assembler.isImmediate(-n)) {
+      final base = _read(from, _tmp), index = _read(left, _other);
+      if (_shift(-n) case final shift? when shift <= 3) {
+        a.lea(d, Memory(base, index: index, shift: shift));
+      } else {
+        a.imulImmediate(_other, index, -n);
+        a.lea(d, Memory(base, index: _other));
+      }
+    } else {
+      _multiply(_other, left, right);
+      _into(d, from);
+      a.binary(.sub, d, _other);
     }
   }
 
