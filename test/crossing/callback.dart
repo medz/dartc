@@ -1,6 +1,7 @@
-// The same body called from C can run with the SSA command alone.
+// Run both the weak key constructor and the callback body through SSA.
+import 'observations.dart' show fresh;
 import 'ownership.dart' show respond;
 
 void main(List<String> args) {
-  print(respond(args.length + 11));
+  print(respond(fresh(args.length + 10).id));
 }

@@ -179,10 +179,12 @@ final class _Comparison(
     for (final (name, expected, args) in [
       ('values', 'ok\n', ['parallel']),
       ('ownership', '906\nbalanced\n', [owner, 'parallel']),
+      ('observations', 'observed\n', <String>[]),
       ('heap', '16809984\n', <String>[]),
     ]) {
       final entry = File('test/crossing/$name.dart');
       print('\n### $name worker ownership\n');
+      final independent = name == 'values' || name == 'ownership';
       var overlapped = false;
       for (final policy in ['0', 'auto', '1,none']) {
         final binary = path('$name-$policy');
@@ -196,11 +198,11 @@ final class _Comparison(
           '$name --parallel=$policy',
           args: args,
           expected: expected,
-          serial: name == 'heap' || policy == '0',
+          serial: !independent || policy == '0',
         );
         if (overlap > 0) overlapped = true;
       }
-      if (name != 'heap' && !overlapped) {
+      if (independent && !overlapped) {
         throw StateError('No measured native thread overlap in $name.');
       }
     }
@@ -469,6 +471,7 @@ Future<void> _contract(
     'heap' => {'combine', 'first', 'update'},
     'values' => {'choose', 'outer', 'score'},
     'ownership' => {'next', 'across', 'respond'},
+    'observations' => {'fresh', 'across'},
     'many' || 'crossing' => {'area', 'side', 'larger', 'second', 'link'},
     _ => <String>{},
   };
@@ -476,6 +479,7 @@ Future<void> _contract(
     'mixed' => ('install', 'publish'),
     'values' => ('outer', 'append'),
     'ownership' => ('across', 'nativeCall'),
+    'observations' => ('across', 'collectInCaller'),
     _ => null,
   };
   final incoming = switch (name) {

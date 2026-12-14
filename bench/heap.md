@@ -184,13 +184,16 @@ Dart program still runs against both native controls.
 
 ### Parallel and repeated calls
 
-The worker probe compares the CLI images for `values` and `heap` with
-the named bodies and reverse call from the API. It runs each under
+The worker probe checks the CLI images for `values`, `ownership`,
+`observations` and `heap` against the API with named bodies and call
+directions. It runs each under
 `--parallel=0`, `--parallel=auto` and `--parallel=1,none`. The
 [CPU observer](../test/parallel/observe.c) reports a lower bound for
 overlap between scalar calls while the caller keeps references. It
-requires the allocation and store control to finish with no joins.
-The measured programs themselves run without a probe.
+requires the allocation, store and weak processing controls to finish
+with no joins. A separate ordinary and strict executable calls the same
+weak key constructor and callback body. The surrounding weak and native
+library calls stay in the mixed callers. Timings use no probe.
 
 In a second run the tool multiplies the outer count by sixteen in the
 temporary Dart source and in the common C caller. Neither kernel changes.

@@ -120,13 +120,17 @@ void main() {
     }
   }
 
-  test('the C callback body runs through SSA alone', () async {
-    final owner = File('test/crossing/ownership.dart').absolute.uri.toString();
+  test('the weak key and C callback bodies run through SSA alone', () async {
+    String uri(String name) =>
+        File('test/crossing/$name.dart').absolute.uri.toString();
     final program = await build(
       'test/crossing/callback.dart',
       options: CompileOptions(target: target, collectsAlways: true),
       contract: SsaExecutableContract(
-        requiredBodies: {(library: owner, name: 'respond')},
+        requiredBodies: {
+          (library: uri('observations'), name: 'fresh'),
+          (library: uri('ownership'), name: 'respond'),
+        },
       ),
     );
     await expectRuns(program, output: '22\n');
