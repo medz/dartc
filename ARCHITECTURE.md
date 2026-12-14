@@ -597,7 +597,11 @@ They take aligned storage directly, including after a refill. Callers
 that can publish an unfinished object use `HeapEntry.reserve` or a fixed
 width entry. These clear the payload even when reusing a dirty run.
 An array of references with a known count can use the same fixed-width
-initializer. A call can take the place of the immediately preceding move
+initializer and the group for its total byte size. Counts zero through
+five fit in the existing rows. On a group hit the array advances only
+the group's cursor. On a miss the ordinary initializer still clears
+every element before the count is installed.
+A call can take the place of the immediately preceding move
 to X1 or ESI when the two instructions have equal size and no intervening
 label. The new callee takes only the tag. It writes the count and clears
 the other words, including on refill. Each used length through eight total

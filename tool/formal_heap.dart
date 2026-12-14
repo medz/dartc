@@ -100,13 +100,18 @@ int _arrayGrants(List<String> lines) {
             in known ? referenceAllocations.keys : [0, 1, 2, 7, 8, 9, 31]) {
           final m = _HeapTrace(unit, linux);
           final root = m.allocate(7, 104);
-          final start = root + 128;
+          final extent = 24 + ((stride * length + 7) ~/ 8) * 8;
+          final grouped = known && !cold;
+          // On a hit the first element comes from a whole number of
+          // objects at the high end of the initial 64 KiB grant.
+          final start = grouped
+              ? root + 65536 - (4096 ~/ extent) * extent
+              : root + 128;
           if (cold) {
             m.allocate(7, m._state(youngLimit) - start - 24);
             m.objects[root] = 1;
             m.stack(1, [root, root]);
           }
-          final extent = 24 + ((stride * length + 7) ~/ 8) * 8;
           m.store(start - 8, 531);
           for (var i = 0; i < extent; i += 8) {
             m.store(start + i, 187 + i);
@@ -116,9 +121,12 @@ int _arrayGrants(List<String> lines) {
               ? m.call(referenceAllocations[length]!, [tag])
               : m.allocate(tag, length);
           final words = [for (var i = 0; i < extent; i += 8) m.load(start + i)];
+          final cursor = grouped
+              ? 184 + 16 * ((extent - 16) ~/ 8 * 64 + tag)
+              : youngCursor;
           final claim =
               'arrayGrant $tag $stride $length $start $result '
-              '${m._state(youngCursor)}';
+              '${m._state(cursor)}';
           final guards = '${m.load(start - 8)} ${m.load(start + extent)}';
           lines.add(
             'example : $claim $words $guards = true := by decide +kernel',

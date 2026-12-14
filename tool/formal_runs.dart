@@ -84,6 +84,9 @@ int _checkRuns(List<String> lines) {
     for (var size = 16; size <= 64; size += 8) {
       _returnGrant(lines, _HeapTrace(unit, linux), size);
     }
+    for (final n in referenceAllocations.keys) {
+      _returnGrant(lines, _HeapTrace(unit, linux), 24 + 8 * n, count: n);
+    }
     _upperBound(lines, _HeapTrace(unit, linux), 1 << 20, 1);
     _upperBound(lines, _HeapTrace(unit, linux), 5 << 20, 2);
     _lastPage(lines, _HeapTrace(unit, linux));
@@ -326,19 +329,23 @@ void _compactLines(List<String> lines, _HeapTrace m) {
   );
 }
 
-void _returnGrant(List<String> lines, _HeapTrace m, int width) {
+void _returnGrant(List<String> lines, _HeapTrace m, int width, {int? count}) {
   final cap = m._relative(youngLimit);
   final epoch = m.collections;
   // Exercise both ends of the table and two tags per slot.
   final tag = width == 16 ? 64 : width - 1;
   for (final key in [tag, tag + 64]) {
-    m.classes[key] = HeapLayout(width ~/ 8 - 1, []);
+    m.classes[key] = count == null
+        ? HeapLayout(width ~/ 8 - 1, [])
+        : HeapLayout(0, [], stride: 8);
   }
   m.data(heapLayouts, HeapLayout.encode(m.classes));
   final reads = <int>[];
   m.observeLoad = (_, at) => reads.add(at - _HeapTrace._symbols[heapState]!);
-  int reserve(int key) =>
-      m.call(fixedAllocations[width]!, [key]) - _HeapTrace.arena;
+  final service = count == null
+      ? fixedAllocations[width]!
+      : referenceAllocations[count]!;
+  int reserve(int key) => m.call(service, [key]) - _HeapTrace.arena;
   final first = reserve(tag);
   final cut = m._relative(youngLimit);
   final second = reserve(tag + 64);

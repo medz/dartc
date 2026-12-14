@@ -156,7 +156,12 @@ List<LirFunction> heapServices(
     if (entries.contains(allocateReferences)) _array(allocateReferences, 8),
     for (final MapEntry(key: n, value: id) in referenceAllocations.entries)
       if (entries.contains(id))
-        _reserveInstance(id, fixed: heapFormat.payload + 8 * n, count: n),
+        _reserveInstance(
+          id,
+          fixed: heapFormat.payload + 8 * n,
+          count: n,
+          lease: reuse,
+        ),
     for (final MapEntry(key: bytes, value: id) in fixedAllocations.entries)
       if (entries.contains(id))
         _reserveInstance(id, fixed: bytes, lease: reuse),
