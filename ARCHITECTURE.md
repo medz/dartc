@@ -543,8 +543,10 @@ arms the write barrier and byte five holds the mark color. Each field
 takes a word. Inline storage follows a type argument and a count. Each plan gives
 the allocation size before inline storage, the strong offsets, the element
 width and any fields whose liveness requires a separate decision. A byte
-array contributes no element roots. Each instance takes at least 16 bytes,
-so no two objects start in the same mark granule.
+array contributes no element roots. Every instance takes at least 16 bytes.
+Two small objects may start on the same line. Each has its own color, so
+marking one leaves the other eligible for tracing or weak clearing. Size
+the work stack for the maximum object count, independently of line size.
 
 When both arms of a tag test read the same first scalar field and
 perform the same arithmetic, the [leaf inliner](pub/dartc_optimize/lib/src/readers.dart)
@@ -570,9 +572,11 @@ downwards. Only the two reached portions are candidates for tracing. The
 uncommitted gap between them contributes no objects, marks or roots. A
 young collection cannot by itself establish exhaustion.
 
-An occupancy word describes 64 consecutive 16-byte lines. Each live object
+An occupancy word describes 64 consecutive 32-byte lines. Each live object
 covers every line from its header through its last byte. A grant ends
-before the first occupied line. With only small fixed
+before the first occupied line. Occupancy costs one byte for each 256
+bytes of arena. Rounding each end of a live run to whole lines can keep
+up to 24 unused bytes per end at eight-byte alignment. With only small fixed
 instances, marking both endpoints can cover whole groups of eight lines at
 once. Their collector needs no index. A program using only the fixed-size
 services needs 96 bytes of state. The full state takes 11,696 bytes.
@@ -581,13 +585,13 @@ reached intervals and resets the group and free-run tables with `memset`.
 No clear touches the unused gap between them.
 
 The [sweep](pub/dartc_runtime/lib/src/spans.dart) freezes the low end at
-collection. A whole empty word gives 1 KiB. Any run of at least 2 KiB
+collection. A whole empty word gives 2 KiB. Any run of at least 4 KiB
 contains one, even when it starts partway through a word. Find such words
 first and include adjacent free lines on both sides. The line scan picks
 up smaller holes and skips a previously offered run only if it contains a
-whole word. An isolated 16-byte gap between occupied lines in the same
-word can only satisfy a minimum request. Leave these gaps in the bitmap
-and enumerate them on demand after the other runs. Keep word boundaries
+whole word. Leave an isolated free line between occupied lines in the
+same word in the bitmap. Enumerate these lines on demand for requests
+up to 32 bytes after the other runs. Keep word boundaries
 in the ordinary scan so a run spanning two words stays intact. Each
 cursor advances monotonically. New growth cannot appear a second time
 in a sweep. Each fixed width from two

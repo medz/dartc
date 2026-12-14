@@ -62,13 +62,13 @@ int fixedHeapBytes(Iterable<HeapLayout> layouts) {
 // Four occupancy words cover a group. Every run that wide includes
 // a full word. Use exact eight-byte steps below it and exponents above.
 const _groupShift = 12, _group = 1 << _groupShift;
-const _ways = 64, _slots = ((_lastFixed - _granule) ~/ 8 + 1) * _ways;
+const _ways = 64, _slots = ((_lastFixed - _minimum) ~/ 8 + 1) * _ways;
 const _buckets = _group ~/ 8 + 34 - _groupShift;
 const _leases = _edge + 8;
 const _occupied = _leases + _slots * 16;
 const _free = _occupied + ((_buckets + 63) ~/ 64) * 8;
 // No free run has length zero. The first index word holds the next
-// granule to consider when looking for an isolated minimum allocation.
+// granule to consider when looking for an isolated free line.
 const _singleNext = _free;
 const heapStateBytes = _free + _buckets * 8;
 const _reuse = (library: 'dartc:runtime', name: 'refill');
@@ -82,11 +82,13 @@ const _reuse = (library: 'dartc:runtime', name: 'refill');
 // The compiler alone exceeds a GiB. Keep virtual space for a full live
 // set and growth without committing the reservation up front.
 const _reserve = 1 << 33;
-const _granule = 16;
+// A mark belongs to the object. Occupancy coalesces adjacent bytes
+// only when finding space for subsequent grants.
+const _minimum = 16, _granule = 32;
 const _wide = 2 * 64 * _granule;
 // One guard word below the last possible line. Keep offsets page aligned.
 const _work = _reserve + _reserve ~/ (8 * _granule) + _chunk;
-const _vectorBytes = _reserve ~/ _granule * 8;
+const _vectorBytes = _reserve ~/ _minimum * 8;
 const _workEnd = _work + _vectorBytes;
 
 /// The heap's first size.
@@ -241,7 +243,7 @@ LirFunction _array(Declaration id, int stride) {
   final hash = entry.add(
     SubProductI64(tag, entry.add(UnsignedDivideI64(tag, size)), size),
   );
-  final base = _leases + (fixed - _granule) ~/ 8 * _ways * 16;
+  final base = _leases + (fixed - _minimum) ~/ 8 * _ways * 16;
   final slot = entry.advance(entry.offset(heap, base), hash, 16);
   final current = entry.add(LoadWord(slot, .word));
   final next = entry.add(AddI64(current, bytes));

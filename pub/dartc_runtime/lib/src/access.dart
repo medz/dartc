@@ -45,7 +45,7 @@ extension _Memory on WordBlock {
   ValueId alignedBytes(ValueId size) =>
       scaled(add(UnsignedDivideI64(offset(size, 7), number(8))), 8);
 
-  /// With 16-byte granules a rotated distance checks both bounds and
+  /// With 32-byte granules a rotated distance checks both bounds and
   /// alignment. Invalid low bits land above every possible line index.
   ValueId lineIndex(
     ValueId start,

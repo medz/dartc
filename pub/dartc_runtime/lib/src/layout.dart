@@ -15,7 +15,7 @@ final class const HeapFormat() {
   int offsetOf(int field) => _word * (field + 1);
 
   /// Even an empty instance has room for a free-list link and limit.
-  int allocationSize(int fields) => fields == 0 ? _granule : offsetOf(fields);
+  int allocationSize(int fields) => fields == 0 ? _minimum : offsetOf(fields);
 }
 
 const heapFormat = HeapFormat();
@@ -72,7 +72,7 @@ const _lastFixed = 64;
 /// A small fixed allocation can initialize its payload in a straight line.
 /// Emit one entry per used width up to eight words, all sharing the same miss.
 final fixedAllocations = <int, Declaration>{
-  for (var n = _granule; n <= _lastFixed; n += 8)
+  for (var n = _minimum; n <= _lastFixed; n += 8)
     n: (library: allocateObject.library, name: 'allocate$n'),
 };
 

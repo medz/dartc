@@ -424,14 +424,16 @@ For a nonzero shifted complement the first free bit remains in the
 current word. Shifting past the occupied prefix therefore preserves the
 rest of the word without wrapping the shift count.
 The two partial words at the ends of a line-aligned gap can hold at
-most 2,016 bytes. A 2,048-byte request goes to the upper range while
-a later 2,016-byte request still finds the gap. The two bit masks
+most 4,032 bytes. A 4,096-byte request goes to the upper range while
+a later 4,032-byte request still finds the gap. The two bit masks
 partition all run heads between the immediate scan and the isolated
 line scan. A cursor in the unused zero-length bucket records the next
 line to inspect. The checker drains both scans, including runs on
 word boundaries, and rejects repeated grants and stale cursors.
 [The checker](lean/dartc/runtime/runs.lean) reconstructs each bit
-from the live intervals, including the compact encoding. It checks the
+from the live intervals, including the compact encoding. The collector
+traces two adjacent headers independently even when the two share a bit.
+A 16-byte suffix can satisfy a minimum request in the same sweep. It checks the
 prefix before a marked granule, the order of grants, the transfer of a
 remaining group and the growth of the allocation allowance. It compares
 successive traces below, within and above the two-interval ceiling.

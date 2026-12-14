@@ -3,6 +3,7 @@ part of 'formal.dart';
 const _spanCases = [
   ([768, 128], 512),
   ([128, 128], 32),
+  ([256], 112),
   ([128, 768], 512),
   ([640, 256], 512),
   ([256, 640], 512),
@@ -139,7 +140,8 @@ void _checkSearch(
 ) {
   const base = _HeapTrace.arena;
   int state(int offset) => m.load(_HeapTrace._symbols[heapState]! + offset);
-  int array(int bytes) => m.allocate(3, (bytes - 24) ~/ 8);
+  int array(int bytes) =>
+      bytes == 16 ? m.allocate(2) : m.allocate(3, (bytes - 24) ~/ 8);
   final free = <(int, int)>[], live = <(int, int)>[];
   final roots = <int>[];
   final prefix = max(8192, lengths.reduce(max) + 128);
@@ -194,7 +196,7 @@ void _checkSearch(
 
   if (!split) finish();
   for (var i = 1; i < free.length + (split ? 1 : 0); i++) {
-    final need = split && i == 1 ? got.$2 - suffix + 8 : 24;
+    final need = split && i == 1 ? got.$2 - suffix + 8 : 16;
     final lo = array(need) - base;
     final hi = state(youngLimit) - base;
     rest.add((lo, hi));

@@ -224,6 +224,24 @@ void _observe(
 int _collections(List<String> lines) {
   final start = lines.length;
   for (final (unit, linux) in [(4, false), (4, true), (1, true)]) {
+    // The first two headers share a line. Mark and trace exactly the
+    // selected objects even when the occupied line is the same.
+    for (final roots in [
+      [0, 1],
+      [0, 2],
+      [1, 2],
+    ]) {
+      final m = _HeapTrace(unit, linux);
+      final objects = [for (var i = 0; i < 3; i++) m.allocate(2)];
+      for (final (i, p) in objects.indexed) {
+        if (p != _HeapTrace.arena + i * 16) throw StateError('Not adjacent.');
+        m.objects[p] = i;
+        m.store(p + 8, 700 + i);
+      }
+      m.stack(1, [for (final i in roots) objects[i]]);
+      _observe(lines, m, roots, [], objects, [16, 16, 16], true);
+      m._stamp(lines, [for (final i in roots) (i * 16, i * 16 + 16)], 0);
+    }
     for (final n in [1, 4, 10, 17]) {
       for (final fault in [
         null,
@@ -367,7 +385,7 @@ int _checkRefills(List<String> lines) {
     var budget = chunk;
     int capacity(int live) {
       // The roots here never reach the first 32 KiB of live storage.
-      budget = min(budget + 8 * live, 8 * chunk + live ~/ 16);
+      budget = min(budget + 8 * live, 8 * chunk + live ~/ 8);
       final total = live + budget;
       return (total + chunk - 1) ~/ chunk * chunk;
     }
@@ -393,7 +411,7 @@ int _checkRefills(List<String> lines) {
 
     m.call(collectGarbage, []);
     final lo = state(youngCursor), hi = state(youngLimit);
-    if (hi != right - right % 16) throw StateError('Unused prefix at $hi.');
+    if (hi != right - right % 32) throw StateError('Unused prefix at $hi.');
     check(lo, hi, true);
     check(lo, right + 1, false);
     array(hi - lo);

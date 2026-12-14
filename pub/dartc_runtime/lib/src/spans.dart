@@ -174,7 +174,7 @@ void _insert(
   );
 }
 
-/// A whole empty word provides 1 KiB. A run of 2 KiB or more
+/// A whole empty word provides 2 KiB. A run of 4 KiB or more
 /// necessarily includes one. Sweep those runs first, then smaller ones.
 /// Both cursors stop at the low frontier frozen by the last collection.
 /// The upper cursor advances independently towards the reservation end.
@@ -203,7 +203,7 @@ final class _Refill() {
     entry.end = Branch(
       entry.add(
         SelectI64(
-          entry.add(SignedLessI64(unused, entry.number(_granule))),
+          entry.add(SignedLessI64(unused, entry.number(_minimum))),
           entry.number(0),
           n,
         ),
@@ -334,7 +334,7 @@ final class _Refill() {
     final current = test.add(LoadWord(ptr, .word)),
         limit = test.add(LoadWord(ptr, .word, 8));
     final room = test.distance(current, limit);
-    final extent = test.add(SelectI64(n, n, test.number(_granule)));
+    final extent = test.add(SelectI64(n, n, test.number(_minimum)));
     test.end = Branch(
       test.add(SignedLessI64(room, extent)),
       slots.edge([test.offset(ptr, 16)]),
@@ -441,7 +441,7 @@ final class _Refill() {
         filter = f.block(),
         seen = f.block();
     read.end = Branch(
-      read.add(SignedLessI64(size, read.number(_granule))),
+      read.add(SignedLessI64(size, read.number(_minimum))),
       sweep.edge([next]),
       filter.edge(),
     );
