@@ -15,6 +15,11 @@ void main() {
       'fixed byte and Boolean arrays',
       '7\n518\n7\n-1\n7\n-1\n-1\n-1\n',
     ),
+    (
+      'conditions',
+      'live pairs across conditional evaluations',
+      '-2\n3\n5\n3\n2\n4\n从2到4。\n-9223372036854775808 0 -1\n20\n',
+    ),
     ('events', 'active Dart finalizer attachments', '24\n'),
     ('leases', 'native resources kept across scalar work', '202\n'),
     ('links', 'links across multiple refills', '0\n0\n2114568\n'),

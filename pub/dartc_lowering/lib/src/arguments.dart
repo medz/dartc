@@ -20,6 +20,8 @@ int? maxUtf8Argument(
     for (final block in body.blocks) {
       for (final (id, op) in block.definitions) {
         switch (op) {
+          case IntegerText():
+            sizes[id] = op.maximum;
           case IntToString():
             sizes[id] = maxDecimalBytes;
           case StringLiteral(:final text):

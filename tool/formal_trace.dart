@@ -65,6 +65,8 @@ final class _HeapTrace(
   void Function(Declaration, int)? observeLoad;
   void Function(Declaration, int, int)? observeBytes;
   void Function(int)? observeStore;
+  void Function(int, int)? observeWrite;
+  void Function(Declaration, List<int>, int)? afterCall;
   void Function(Declaration, int)? observeLeadingZeros;
   void Function(int)? observeMark;
   void Function(int)? afterTrace;
@@ -84,6 +86,7 @@ final class _HeapTrace(
 
   int store(int at, int value, [int n = 8]) {
     observeStore?.call(at);
+    observeWrite?.call(at, n);
     if (n == 4) observeMark?.call(at);
     if (at == _symbols[heapState]! + youngCursor) {
       grants.add(value - load(at));
@@ -116,6 +119,12 @@ final class _HeapTrace(
       visited.add(objects[at]!);
     }
     return value;
+  }
+
+  int _direct(Declaration target, List<int> args) {
+    final result = call(target, args);
+    afterCall?.call(target, args, result);
+    return result;
   }
 
   int call(Declaration id, List<int> args) {
@@ -163,7 +172,7 @@ final class _HeapTrace(
             a.last,
             width.bytes,
           ),
-          CallDirect(:final target) => call(target, a),
+          CallDirect(:final target) => _direct(target, a),
           CallAddress() => foreign!(a.first, a.last),
           _ => _calculate(op, a),
         };

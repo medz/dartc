@@ -81,6 +81,14 @@ final class StringLiteral(final String text) extends MirOp;
 /// Converts a native Dart integer to its decimal string.
 final class IntToString(final ValueId value) extends MirOp;
 
+/// Literal text before, between and after decimal integers.
+/// Like IntToString the result is borrowed from the caller's frame.
+final class IntegerText(Iterable<String> literals, Iterable<ValueId> values)
+    extends MirOp {
+  final List<String> literals = .unmodifiable(literals);
+  final List<ValueId> values = .unmodifiable(values);
+}
+
 final class IntToDouble(final ValueId value) extends MirOp;
 
 /// The square root of a double under the dart:math contract.
@@ -99,19 +107,24 @@ final class Invoke(final ValueId function, Iterable<ValueId> arguments)
   final List<ValueId> arguments = .unmodifiable(arguments);
 }
 
+sealed class BinaryWord(final ValueId left, final ValueId right) extends MirOp;
+
 /// The sum, wrapped to 64 bits.
-final class IntAdd(final ValueId left, final ValueId right) extends MirOp;
+final class IntAdd(super.left, super.right) extends BinaryWord;
 
-final class IntSubtract(final ValueId left, final ValueId right) extends MirOp;
+final class IntSubtract(super.left, super.right) extends BinaryWord;
 
-final class IntMultiply(final ValueId left, final ValueId right) extends MirOp;
+final class IntMultiply(super.left, super.right) extends BinaryWord;
 
-final class IntAnd(final ValueId left, final ValueId right) extends MirOp;
+final class IntAnd(super.left, super.right) extends BinaryWord;
 
-final class IntLess(final ValueId left, final ValueId right) extends MirOp;
+/// A checked, nonnegative count. Shifting out all bits yields zero.
+final class IntShiftLeft(super.left, super.right) extends BinaryWord;
+
+final class IntLess(super.left, super.right) extends BinaryWord;
 
 /// Identity of two references, or equality of two unboxed scalar words.
-final class WordEquals(final ValueId left, final ValueId right) extends MirOp;
+final class WordEquals(super.left, super.right) extends BinaryWord;
 
 /// Where a fresh instance lives.
 enum InstanceStorage() {
@@ -347,6 +360,7 @@ bool isNonthrowingScalarOp(MirOp op) => switch (op) {
   IntSubtract() ||
   IntMultiply() ||
   IntAnd() ||
+  IntShiftLeft() ||
   WordEquals() ||
   IntLess() ||
   IsNull() ||
@@ -388,6 +402,7 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
   WriteField(:final receiver, :final value) => [receiver, value],
   ReadCell(:final area) => [area],
   WriteCell(:final area, :final value) => [area, value],
+  IntegerText(:final values) => values,
   WriteBinding(:final value) ||
   KeepAlive(:final value) ||
   IntToString(:final value) ||
@@ -395,12 +410,7 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
   DoubleSqrt(:final value) ||
   IsNull(:final value) => [value],
   Invoke(:final function, :final arguments) => [function, ...arguments],
-  IntAdd(:final left, :final right) ||
-  IntSubtract(:final left, :final right) ||
-  IntMultiply(:final left, :final right) ||
-  IntAnd(:final left, :final right) ||
-  WordEquals(:final left, :final right) ||
-  IntLess(:final left, :final right) => [left, right],
+  BinaryWord(:final left, :final right) => [left, right],
   ConstructRecord(:final fields) => fields,
   ProjectRecord(:final record) => [record],
   ListLength(:final list) => [list],
@@ -452,6 +462,10 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
     WriteField(value(receiver), field, value(id), reference: reference),
   WriteBinding(:final word, value: final id) => WriteBinding(word, value(id)),
   IntToString(value: final arg) => IntToString(value(arg)),
+  IntegerText(:final literals, :final values) => IntegerText(
+    literals,
+    values.map(value),
+  ),
   IntToDouble(value: final arg) => IntToDouble(value(arg)),
   DoubleSqrt(value: final arg) => DoubleSqrt(value(arg)),
   IsNull(value: final arg) => IsNull(value(arg)),
@@ -459,18 +473,8 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
     value(function),
     arguments.map(value),
   ),
-  IntAdd(:final left, :final right) => IntAdd(value(left), value(right)),
-  IntSubtract(:final left, :final right) => IntSubtract(
-    value(left),
-    value(right),
-  ),
-  IntLess(:final left, :final right) => IntLess(value(left), value(right)),
-  IntAnd(:final left, :final right) => IntAnd(value(left), value(right)),
-  IntMultiply(:final left, :final right) => IntMultiply(
-    value(left),
-    value(right),
-  ),
-  WordEquals(:final left, :final right) => WordEquals(
+  BinaryWord(:final left, :final right) => _binary(
+    op,
     value(left),
     value(right),
   ),
@@ -485,4 +489,14 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
     arguments.map(value),
     signature: signature,
   ),
+};
+
+BinaryWord _binary(BinaryWord op, ValueId left, ValueId right) => switch (op) {
+  IntAdd() => IntAdd(left, right),
+  IntSubtract() => IntSubtract(left, right),
+  IntLess() => IntLess(left, right),
+  IntAnd() => IntAnd(left, right),
+  IntShiftLeft() => IntShiftLeft(left, right),
+  IntMultiply() => IntMultiply(left, right),
+  WordEquals() => WordEquals(left, right),
 };

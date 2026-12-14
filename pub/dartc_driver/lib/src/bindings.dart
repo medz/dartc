@@ -4,7 +4,7 @@ part of '../dartc_driver.dart';
 const _uncheckedStackBytes = 4096;
 
 int _nativeFrame(MirFunction body, [HeapCalls calls = noHeapCalls]) =>
-    integerFrameBound(
+    wordServiceFrameBound(
       body.lower(
         heapCalls: calls,
         literal: (_) => '',

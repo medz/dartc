@@ -239,6 +239,23 @@ An AArch64 backend can then select a branch or a conditional select. Exercise
 both branches, zero and the target's integer bounds through an ordinary Dart
 caller with MIR optimization enabled and disabled. [First native compilation slice](https://github.com/medz/dartc/issues/247)
 
+[Short circuit evaluation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16351-L16399)
+sends only one exit of the left operand to the right operand. A condition
+branches directly. A value use joins the true and false constants. A
+[left shift](src/sdk/std/lib/core/int.dart#L142-L159) takes the error edge
+for negative counts and returns zero at or beyond the width of the
+[64-bit word](src/sdk/std/lib/core/int.dart#L9-L11). Neither target can use
+a masked machine count alone.
+
+[Interpolation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9723-L9776)
+evaluates expressions in source order. When all are unboxed integers,
+their [decimal conversions](src/sdk/std/lib/core/int.dart#L391-L396) have
+no user effects. A borrowed UTF-8 view in the caller's frame needs room for
+the literal bytes, at most 20 bytes per integer and a single length word.
+Formatting from the end lets each temporary length word be overwritten
+by the preceding segment. The frame and the deepest individual conversion
+both count toward a typed catch's stack bound.
+
 The SSA driver follows the resolved call edges from the Dart entry or C
 exports before any optional optimization. A separately compiled caller can
 use closed integer functions that do not touch isolate storage through an

@@ -10,6 +10,7 @@ part 'src/regions.dart';
 part 'src/young.dart';
 part 'src/bytes.dart';
 part 'src/arguments.dart';
+part 'src/text.dart';
 
 /// What lowering knows of calls in a program with a heap: those that can
 /// reach the collector, those that retain nothing they allocate, and those
@@ -289,6 +290,20 @@ final class _Lowering(
     return null;
   }
 
+  WordOp _binary(BinaryWord op, ValueId left, ValueId right) => switch (op) {
+    IntAdd() => AddI64(left, right),
+    IntSubtract() => SubI64(left, right),
+    IntMultiply() => MulI64(left, right),
+    IntAnd() => AndI64(left, right),
+    IntShiftLeft() => SelectI64(
+      _add(SignedLessI64(right, _add(ConstI64(64)))),
+      _add(ShiftLeftI64(left, right)),
+      _add(ConstI64(0)),
+    ),
+    WordEquals() => EqualI64(left, right),
+    IntLess() => SignedLessI64(left, right),
+  };
+
   WordOp? _operation(ValueId id, MirOp operation) => switch (operation) {
     KeepAlive(:final value) => RetainReference(value),
     NewChain() => _chain(id, operation),
@@ -323,6 +338,7 @@ final class _Lowering(
     IntToDouble(:final value) => SignedI64ToF64(value),
     DoubleSqrt(:final value) => SqrtF64(value),
     StringLiteral(:final text) => DataAddress(literal!(text)),
+    final IntegerText text => _integerText(text),
     IntToString(:final value) => CallDirect(decimalText, [
       value,
       _add(StackSpace(decimalBufferBytes)),
@@ -335,11 +351,7 @@ final class _Lowering(
       collects: heapCalls.collecting.isNotEmpty,
     ),
     NullLiteral() => ConstI64(0),
-    IntAdd(:final left, :final right) => AddI64(left, right),
-    IntSubtract(:final left, :final right) => SubI64(left, right),
-    IntMultiply(:final left, :final right) => MulI64(left, right),
-    IntAnd(:final left, :final right) => AndI64(left, right),
-    WordEquals(:final left, :final right) => EqualI64(left, right),
+    BinaryWord(:final left, :final right) => _binary(operation, left, right),
     ReadBinding(:final word) => LoadWord(
       _bindingAddress(),
       .word,
@@ -351,7 +363,6 @@ final class _Lowering(
       .word,
       bindings[word]!,
     ),
-    IntLess(:final left, :final right) => SignedLessI64(left, right),
     ProjectRecord(:final record, :final index) => switch (_records[record]) {
       final fields? => CopyI64(fields[index]),
       null => LoadWord(record, .word, index * 8),

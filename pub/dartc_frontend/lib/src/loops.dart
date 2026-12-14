@@ -5,6 +5,41 @@ final class _Iteration(final List<Element> variables, final int retained) {
 }
 
 extension on _Builder {
+  ValueId _booleanValue(Expression node) => _arms(
+    _condition(node),
+    () => _define(IntLiteral(1)),
+    () => _define(IntLiteral(0)),
+  );
+
+  // Defer only the destinations. A logical expression evaluates its
+  // right side along exactly one edge of the left test.
+  _Decision _condition(Expression node) {
+    if (_valueType(node.staticType) != .boolean) throw const _OutsideSlice();
+    if (node is ParenthesizedExpression) return _condition(node.expression);
+    if (node
+        case BinaryExpression(
+          :final leftOperand,
+          :final rightOperand,
+          :final operator,
+        )
+        when operator.lexeme == '||' || operator.lexeme == '&&') {
+      final left = _condition(leftOperand);
+      final next = _current = _block();
+      final right = _condition(rightOperand);
+      final or = operator.lexeme == '||';
+      return (yes, no) {
+        left(or ? yes : next, or ? next : no);
+        right(yes, no);
+      };
+    }
+    return _decision(_expression(node));
+  }
+
+  _Decision _decision(ValueId value) {
+    final test = _current;
+    return (yes, no) => test.end = Branch(value, Edge(yes.id), Edge(no.id));
+  }
+
   // Only locals already in scope can reach a join. Captured writes use
   // the enclosing activation's cells and never become block parameters.
   List<Element> _modified(Statement statement) => [
@@ -61,7 +96,7 @@ extension on _Builder {
   bool _if(IfStatement statement) {
     final test = _condition(statement.expression);
     final yes = _block(), no = _block();
-    _current.end = Branch(test, Edge(yes.id), Edge(no.id));
+    test(yes, no);
     final variables = _modified(statement);
     final before = _values(variables);
     _current = yes;
@@ -98,7 +133,7 @@ extension on _Builder {
     final header = _block(variables.length);
     _current.end = Jump(Edge(header.id, _values(variables)));
     _enter(header, variables, header.parameters);
-    final test = _condition(condition), tested = _current;
+    final test = _condition(condition);
     final body = _block();
     _current = body;
     final outer = _iteration;
@@ -124,7 +159,7 @@ extension on _Builder {
       _current.end = Jump(Edge(header.id, _values(variables)));
     }
     final exit = _block();
-    tested.end = Branch(test, Edge(body.id), Edge(exit.id));
+    test(body, exit);
     _enter(exit, variables, header.parameters);
   }
 }

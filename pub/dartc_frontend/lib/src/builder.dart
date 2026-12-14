@@ -3,6 +3,8 @@ part of '../dartc_frontend.dart';
 bool _recordType(DartType? type) =>
     type is RecordType && type.nullabilitySuffix == .none;
 
+typedef _Decision = void Function(_Block yes, _Block no);
+
 final class _Block(final BlockId id, final List<ValueId> parameters) {
   final definitions = <(ValueId, MirOp)>[];
   late Transfer end;
@@ -270,11 +272,6 @@ final class _Builder(
     return id;
   }
 
-  ValueId _condition(Expression node) {
-    if (_valueType(node.staticType) != .boolean) throw const _OutsideSlice();
-    return _expression(node);
-  }
-
   ValueId _constructRecord(RecordLiteral literal) {
     final type = literal.staticType as RecordType;
     final positional = <ValueId>[], named = <String, ValueId>{};
@@ -316,6 +313,9 @@ final class _Builder(
   }
 
   ValueId _expressionBody(Expression node) => switch (node) {
+    BinaryExpression(:final operator)
+        when operator.lexeme == '||' || operator.lexeme == '&&' =>
+      _booleanValue(node),
     BinaryExpression(
       :final leftOperand,
       rightOperand: ast.NullLiteral(),
@@ -454,6 +454,10 @@ final class _Builder(
   ValueId _binary(BinaryExpression node) {
     final left = _expression(node.leftOperand);
     final right = _expression(node.rightOperand);
+    if (node.operator.lexeme == '<<') {
+      _nonnegative(right);
+      return _define(IntShiftLeft(left, right));
+    }
     return _integerOp(node.operator.lexeme, left, right);
   }
 
@@ -489,7 +493,7 @@ final class _Builder(
         !_neverCompletes(node)) {
       throw const _OutsideSlice();
     }
-    return _choose(
+    return _arms(
       _condition(node.condition),
       () => _joined(node.thenExpression, kind),
       () => _joined(node.elseExpression, kind),
@@ -500,9 +504,15 @@ final class _Builder(
     ValueId test,
     ValueId Function() whenTrue,
     ValueId Function() whenFalse,
+  ) => _arms(_decision(test), whenTrue, whenFalse);
+
+  ValueId _arms(
+    _Decision test,
+    ValueId Function() whenTrue,
+    ValueId Function() whenFalse,
   ) {
     final yes = _block(), no = _block();
-    _current.end = Branch(test, Edge(yes.id), Edge(no.id));
+    test(yes, no);
     _current = yes;
     ValueId? arm(ValueId Function() emit) {
       try {
@@ -523,37 +533,6 @@ final class _Builder(
     final join = _block(1);
     yesExit.end = Jump(Edge(join.id, [a]));
     _current.end = Jump(Edge(join.id, [b]));
-    _current = join;
-    return join.parameters.single;
-  }
-
-  ValueId _interpolation(List<InterpolationElement> parts) {
-    final expressions = <Expression>[];
-    for (final p in parts) {
-      if (p is InterpolationExpression) expressions.add(p.expression);
-      if (p is InterpolationString && p.value.isNotEmpty) {
-        throw const _OutsideSlice();
-      }
-    }
-    if (expressions.length != 1) throw const _OutsideSlice();
-    final e = expressions.single;
-    final value = _expression(e);
-    return switch (_kind(e)) {
-      _Value.string => value,
-      _Value.integer => _define(IntToString(value)),
-      _Value.nullValue => _define(StringLiteral('null')),
-      _Value.boolean => _boolText(value),
-      _ => throw const _OutsideSlice(),
-    };
-  }
-
-  ValueId _boolText(ValueId value) {
-    final yes = _block(), no = _block(), join = _block(1);
-    _current.end = Branch(value, Edge(yes.id), Edge(no.id));
-    _current = yes;
-    yes.end = Jump(Edge(join.id, [_define(StringLiteral('true'))]));
-    _current = no;
-    no.end = Jump(Edge(join.id, [_define(StringLiteral('false'))]));
     _current = join;
     return join.parameters.single;
   }

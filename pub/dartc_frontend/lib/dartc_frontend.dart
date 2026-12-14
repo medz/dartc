@@ -15,6 +15,7 @@ part 'src/builder.dart';
 part 'src/loops.dart';
 part 'src/arguments.dart';
 part 'src/bytes.dart';
+part 'src/text.dart';
 part 'src/bindings.dart';
 part 'src/classes.dart';
 part 'src/kinds.dart';

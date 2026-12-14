@@ -1,11 +1,8 @@
 part of '../dartc_optimize.dart';
 
-/// Turns a function whose calls to itself are only returned after adding a
-/// value computed before the call into a loop. Every block carries the sum
-/// of those values so far, a recursive return jumps back to the body's first
-/// block with the sum grown, and any other return adds the sum. Effects keep
-/// their order, and a wrapped sum is associative and commutative, so the
-/// result is the same; the loop only takes less stack.
+/// Accumulate the addend of a returned recursive call before its back
+/// edge. Only eliminate recursion when every self call has this form.
+/// Addition wraps and is associative, so the order of effects is unchanged.
 MirFunction accumulateSums(MirFunction body) {
   final recursive = _recursiveSums(body);
   if (recursive == null) return body;
@@ -65,15 +62,14 @@ bool _makesFrameStorage(MirFunction body) => body.blocks.any(
   (block) => block.definitions.any(
     (d) => switch (d.$2) {
       NewInstance(:final storage) => storage != .heap,
-      NewCells() || ConstructRecord() => true,
+      NewCells() || ConstructRecord() || IntToString() || IntegerText() => true,
       _ => false,
     },
   ),
 );
 
 /// The blocks that return the sum of a value and a call to the function
-/// itself, with that value and the call's arguments, or null unless every
-/// call to itself is one of them. A block returns a value directly or by
+/// itself, with that value and the call's arguments. A block returns directly or by
 /// passing it to a block that only returns its parameter.
 Map<BlockId, (ValueId, List<ValueId>)>? _recursiveSums(MirFunction body) {
   if (body.signature.carriesRecords || _makesFrameStorage(body)) return null;
@@ -95,9 +91,9 @@ Map<BlockId, (ValueId, List<ValueId>)>? _recursiveSums(MirFunction body) {
   var calls = 0;
   for (final block in body.blocks) {
     final definitions = block.definitions;
-    calls += definitions
-        .where((d) => d.$2 is StaticCall && (d.$2 as StaticCall).target == self)
-        .length;
+    for (final (_, op) in definitions) {
+      if (op is StaticCall && op.target == self) calls++;
+    }
     if (definitions.length < 2) continue;
     final (call, callOp) = definitions[definitions.length - 2];
     final (sum, sumOp) = definitions.last;
@@ -108,7 +104,7 @@ Map<BlockId, (ValueId, List<ValueId>)>? _recursiveSums(MirFunction body) {
           IntAdd(:final left, :final right),
         )
         when target == self && returned == sum && uses[call] == 1) {
-      if (left != right) {
+      if (left != right && (left == call || right == call)) {
         recursive[block.id] = (left == call ? right : left, arguments);
       }
     }

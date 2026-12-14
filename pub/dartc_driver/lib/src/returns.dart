@@ -19,6 +19,7 @@ bool _knownStackOp(MirOp op) =>
     isNonthrowingScalarOp(op) ||
     op is StringLiteral ||
     op is IntToString ||
+    op is IntegerText ||
     op is ListLength ||
     op is FunctionReference;
 
@@ -54,7 +55,9 @@ _integerReturns(
     if (serviceFrames != null) calleePeaks[id] = serviceFrames(id);
     if (knownStackFrames != null) {
       if (body.blocks.any(
-        (b) => b.definitions.any((d) => d.$2 is IntToString),
+        (b) => b.definitions.any(
+          (d) => d.$2 is IntToString || d.$2 is IntegerText,
+        ),
       )) {
         calls.add(decimalText);
       }

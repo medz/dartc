@@ -61,6 +61,7 @@ bool _arithmetic(MirOp op) => switch (op) {
   IntSubtract() ||
   IntMultiply() ||
   IntAnd() ||
+  IntShiftLeft() ||
   IntLess() ||
   WordEquals() ||
   IsNull() => true,

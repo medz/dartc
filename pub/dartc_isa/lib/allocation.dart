@@ -343,12 +343,7 @@ base class RegisterAllocation(
         tailCalls.add(id);
       }
       for (final (id, operation) in block.definitions) {
-        if (operation
-            case SqrtF64() ||
-                SignedI64ToF64() ||
-                CallDirect(signature: CallSignature(returnsDouble: true))) {
-          doubles.add(id);
-        }
+        if (_producesDouble(operation)) doubles.add(id);
         operandsOf(operation).forEach(use);
       }
       switch (block.end) {

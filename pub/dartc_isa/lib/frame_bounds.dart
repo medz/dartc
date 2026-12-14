@@ -28,12 +28,20 @@ int integerFrameBound(LirFunction function) {
   return 16 + ((bytes + 15) & -16);
 }
 
-/// A tighter bound for word-only runtime functions with many blocks.
+bool _producesDouble(WordOp op) =>
+    op is SqrtF64 ||
+    op is SignedI64ToF64 ||
+    (op is CallDirect && op.signature.returnsDouble);
+
+/// A tighter bound for word-only functions with many blocks.
 /// Only values read outside their defining block can span a block
 /// boundary. The scan reuses a spill slot unless all slots are live at
 /// once. Count those values, every value of the largest block and the
 /// entire preserved bank, including any words captured for a stack walk.
 int wordServiceFrameBound(LirFunction body) {
+  if (body.signature.doubles.isNotEmpty || body.signature.returnsDouble) {
+    return integerFrameBound(body);
+  }
   final across = <ValueId>{};
   var largest = 0, buffers = 0;
   for (final block in body.blocks) {
@@ -47,6 +55,7 @@ int wordServiceFrameBound(LirFunction body) {
     }
 
     for (final (_, op) in block.definitions) {
+      if (_producesDouble(op)) return integerFrameBound(body);
       if (op is StackSpace) buffers += (op.bytes + 7) & -8;
       operandsOf(op).forEach(read);
     }

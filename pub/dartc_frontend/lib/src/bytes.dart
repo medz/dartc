@@ -41,12 +41,6 @@ extension on _Builder {
     return true;
   }
 
-  void _nonnegative(ValueId value) {
-    final zero = _define(IntLiteral(0));
-    final negative = _define(IntLess(value, zero));
-    _require(_define(WordEquals(negative, zero)), .range, 'RangeError');
-  }
-
   ValueId? _byteExpression(Expression node) {
     if (node case PrefixedIdentifier(:final prefix, :final identifier)
         when identifier.name == 'length') {

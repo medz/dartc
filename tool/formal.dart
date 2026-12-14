@@ -4,6 +4,7 @@
 /// Usage: `dart run tool/formal.dart`
 library;
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -63,6 +64,7 @@ part 'formal_stack.dart';
 part 'formal_relocations.dart';
 part 'formal_spans.dart';
 part 'formal_threads.dart';
+part 'formal_text.dart';
 part 'formal_trace.dart';
 part 'formal_x64.dart';
 

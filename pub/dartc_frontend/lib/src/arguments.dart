@@ -38,6 +38,12 @@ extension on _Builder {
     return null;
   }
 
+  void _nonnegative(ValueId value) {
+    final zero = _define(IntLiteral(0));
+    final negative = _define(IntLess(value, zero));
+    _require(_define(WordEquals(negative, zero)), .range, 'RangeError');
+  }
+
   void _require(ValueId condition, _ExceptionKind kind, String name) {
     final pass = _block(), fail = _block();
     _current.end = Branch(condition, Edge(pass.id), Edge(fail.id));
