@@ -41,6 +41,30 @@ const eventOwner = (next: 0, callback: 1);
 const eventEntry = (next: 0, token: 1, target: 2, detach: 3, owner: 4);
 const detachEvents = (library: 'dartc:runtime', name: 'detachEvents');
 
+/// A native registration owns an untraced address and a charge. Neither
+/// the owner nor the key keeps the watched object alive.
+const resourceEntry = (
+  target: 0,
+  detach: 1,
+  owner: 2,
+  callback: 3,
+  token: 4,
+  charge: 5,
+);
+final resourceFields = WeakFields.attachment(
+  target: resourceEntry.target,
+  detach: resourceEntry.detach,
+  owner: resourceEntry.owner,
+  callback: resourceEntry.callback,
+  token: resourceEntry.token,
+  charge: resourceEntry.charge,
+);
+const registerResource = (library: 'dartc:runtime', name: 'retainRegistration');
+const detachResources = (library: 'dartc:runtime', name: 'detachResources');
+const accountExternal = (library: 'dartc:runtime', name: 'externalBytes');
+const nativeAllocate = (library: 'libc', name: 'malloc');
+const nativeFree = (library: 'libc', name: 'free');
+
 sealed class MirOp();
 
 final class IntLiteral(final int value) extends MirOp;

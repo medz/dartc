@@ -203,7 +203,9 @@ extension on _Builder {
         !_directConstructor(node.constructorName)) {
       throw const _OutsideSlice();
     }
-    if (c.library.isDartCore && executable) return _weakKind(node.staticType);
+    if (executable && _valueType(node.staticType) == _Value.weakHandle) {
+      return _weakKind(node.staticType);
+    }
     if (!c.isGenerative) throw const _OutsideSlice();
     return objects.of(c.enclosingElement).type;
   }
@@ -431,6 +433,17 @@ extension on _Builder {
 
   ValueId _method(MethodInvocation call) {
     final resolved = call.methodName.element;
+    if (executable &&
+        resolved is MethodElement &&
+        resolved.library.uri.toString() == 'dart:ffi' &&
+        !call.isNullAware &&
+        !call.isCascaded &&
+        call.target != null) {
+      if (resolved.enclosingElement?.name == 'NativeFinalizer') {
+        return _eventCall(call, call.target!);
+      }
+      return _processSymbol(call);
+    }
     if (call.isNullAware ||
         call.isCascaded ||
         call.typeArguments != null ||

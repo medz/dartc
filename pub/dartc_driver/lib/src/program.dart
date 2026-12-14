@@ -11,27 +11,14 @@ Map<Declaration, int> _heapFrameBounds({required bool mixed}) {
     roots: mixed
         ? const HeapRoots(globals: '', count: 1, suspended: '', untyped: true)
         : const HeapRoots(),
-    entries: {nextAttachment, if (mixed) registerResource},
+    entries: {nextAttachment, registerResource},
     layouts: [
       // Include distinct widths and the multiword occupancy loop.
       HeapLayout(5, [0]),
       HeapLayout(3, [2], weak: WeakFields.property(0, 1)),
       if (!mixed) HeapLayout(5, [0, 1], weak: WeakFields.event(2, 3, 4)),
-      if (mixed) ...[
-        HeapLayout(0, [], stride: 8),
-        HeapLayout(
-          6,
-          [],
-          weak: WeakFields.attachment(
-            target: 0,
-            detach: 1,
-            owner: 2,
-            callback: 3,
-            token: 4,
-            charge: 5,
-          ),
-        ),
-      ],
+      if (mixed) HeapLayout(0, [], stride: 8),
+      HeapLayout(6, [], weak: resourceFields),
     ],
   );
   return callFrameBounds(
@@ -108,6 +95,12 @@ CommandImage _linkCommand(
     for (final f in functions)
       for (final r in f.relocations) r.symbol,
   };
+  for (final symbol in [nativeAllocate.name, nativeFree.name]) {
+    if (called.contains(symbol)) imports.add(symbol);
+  }
+  if (called.contains(_serviceSymbol(registerResource))) {
+    called.add(_serviceSymbol(closeResourcesAtExit));
+  }
   final hookWritable = called.contains(_serviceSymbol(setConsoleHook));
   Fragment compile(LirFunction fn) =>
       _compileFunction(target, fn, _serviceSymbol(fn.declaration), (id) {
@@ -186,7 +179,8 @@ LirFunction? _commandEntry(
 }) {
   final ignoreBrokenPipes =
       target.system == .linux && called.contains(_serviceSymbol(consoleLine));
-  if (!needsCount && !ignoreBrokenPipes && !events) return null;
+  final resources = called.contains(_serviceSymbol(closeResourcesAtExit));
+  if (!needsCount && !ignoreBrokenPipes && !events && !resources) return null;
   final builder = WordBuilder(_start);
   final block = builder.block(2);
   if (ignoreBrokenPipes) {
@@ -206,6 +200,7 @@ LirFunction? _commandEntry(
   }
   final result = block.add(CallDirect(main, arguments));
   final end = events ? deliverEvents(builder, block) : block;
+  if (resources) end.add(CallDirect(closeResourcesAtExit, []));
   end.end = Return(result);
   return builder.finish();
 }

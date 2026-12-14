@@ -350,6 +350,7 @@ Iterable<LirFunction> _managedServices(
   bool collectsAlways = false,
 }) {
   final calls = {
+    if (used.contains(_serviceSymbol(detachResources))) detachResources,
     for (final e in HeapEntry.entries)
       if (used.contains(e.symbol)) e.declaration,
   };

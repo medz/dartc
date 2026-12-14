@@ -2,8 +2,6 @@ part of '../dartc_runtime.dart';
 
 /// The owner of a native registration owes one call until detach or release.
 /// A Dart delivery is optional and only becomes available to the event loop.
-const registerResource = (library: 'dartc:runtime', name: 'retainRegistration');
-const accountExternal = (library: 'dartc:runtime', name: 'externalBytes');
 const nextAttachment = (library: 'dartc:runtime', name: 'popDelivery');
 const runningFinalizer = (library: 'dartc:runtime', name: 'insideRelease');
 const closeResourcesAtExit = (library: 'dartc:runtime', name: 'shutdown');
@@ -297,7 +295,10 @@ extension _Observations on _Collector {
 
 Iterable<LirFunction> _lifetimeServices(_Features features, bool reuse) sync* {
   if (features.weak) yield _checkReference(reuse);
-  if (features.native) yield _releaseRegistrations(features);
+  if (features.native) yield _releaseRegistrations(features, detach: false);
+  if (features.entries.contains(detachResources)) {
+    yield _releaseRegistrations(features, detach: true);
+  }
   for (final id in features.entries) {
     if (id != registerResource &&
         id != nextAttachment &&
@@ -347,17 +348,22 @@ Iterable<LirFunction> _lifetimeServices(_Features features, bool reuse) sync* {
 
 /// Compact active registrations in place. The output pointer never passes
 /// the input pointer. Consume a registration before calling arbitrary C.
-LirFunction _releaseRegistrations(_Features features) {
+LirFunction _releaseRegistrations(_Features features, {required bool detach}) {
+  final f = WordBuilder(detach ? detachResources : _releaseDue);
+  final b = f.block(detach ? 2 : 1);
+  if (!features.native) {
+    b.end = Return(b.number(0));
+    return f.finish();
+  }
   final fields = features.attachment!;
   final (:callback, :token, :charge) = fields.native!;
   final target = heapFormat.offsetOf(fields.slots.first);
   final action = heapFormat.offsetOf(callback);
   final external = heapFormat.offsetOf(charge);
-  final f = WordBuilder(_releaseDue);
-  final b = f.block(1), test = f.block(2), read = f.block();
+  final test = f.block(2), read = f.block();
   final active = f.block(),
       keep = f.block(),
-      invoke = f.block(),
+      consume = f.block(),
       done = f.block();
   final h = b.add(DataAddress(heapState));
   final last = b.add(LoadWord(h, .word, _registered));
@@ -382,25 +388,44 @@ LirFunction _releaseRegistrations(_Features features) {
     active.edge(),
     skip,
   );
-  final reachable = active.add(CallDirect(_liveReference, [watched]));
-  final retain = active.add(
-    SelectI64(b.parameters.single, active.number(0), reachable),
-  );
-  active.end = Branch(retain, keep.edge(), invoke.edge());
+  if (detach) {
+    final [owner, key] = b.parameters;
+    ValueId matches(int index, ValueId needle) {
+      final slot = heapFormat.offsetOf(fields.slots[index]);
+      return active.add(
+        EqualI64(active.add(LoadWord(object, .word, slot)), needle),
+      );
+    }
+
+    final hit = active.add(
+      SelectI64(matches(2, owner), matches(1, key), active.number(0)),
+    );
+    active.end = Branch(hit, consume.edge(), keep.edge());
+  } else {
+    final reachable = active.add(CallDirect(_liveReference, [watched]));
+    final retain = active.add(
+      SelectI64(b.parameters.single, active.number(0), reachable),
+    );
+    active.end = Branch(retain, keep.edge(), consume.edge());
+  }
   keep.add(StoreWord(dest, object, .word));
   keep.end = Jump(test.edge([next, keep.offset(dest, 8)]));
-  final zero = invoke.number(0);
-  final arg = invoke.add(LoadWord(object, .word, heapFormat.offsetOf(token)));
-  final total = invoke.add(LoadWord(h, .word, _external));
-  final size = invoke.add(LoadWord(object, .word, external));
-  invoke.add(StoreWord(h, invoke.add(SubI64(total, size)), .word, _external));
+  final zero = consume.number(0);
+  final total = consume.add(LoadWord(h, .word, _external));
+  final size = consume.add(LoadWord(object, .word, external));
+  consume.add(StoreWord(h, consume.add(SubI64(total, size)), .word, _external));
   for (final offset in [action, target, external]) {
-    invoke.add(StoreWord(object, zero, .word, offset));
+    consume.add(StoreWord(object, zero, .word, offset));
   }
-  invoke.add(StoreWord(h, invoke.number(1), .word, _releasing));
-  invoke.add(CallAddress(address, [arg]));
-  invoke.add(StoreWord(h, zero, .word, _releasing));
-  invoke.end = Jump(skip);
+  if (!detach) {
+    final arg = consume.add(
+      LoadWord(object, .word, heapFormat.offsetOf(token)),
+    );
+    consume.add(StoreWord(h, consume.number(1), .word, _releasing));
+    consume.add(CallAddress(address, [arg]));
+    consume.add(StoreWord(h, zero, .word, _releasing));
+  }
+  consume.end = Jump(skip);
   done.add(StoreWord(h, dest, .word, _registered));
   done.end = Return(done.number(0));
   return f.finish();

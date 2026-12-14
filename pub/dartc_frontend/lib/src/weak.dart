@@ -5,6 +5,7 @@ part of '../dartc_frontend.dart';
 final class _WeakHandle(final InterfaceType type) implements _Kind {
   bool get expando => type.element.name == 'Expando';
   bool get finalizer => type.element.name == 'Finalizer';
+  bool get native => type.element.name == 'NativeFinalizer';
   @override
   String get key => type.getDisplayString();
 }
@@ -13,13 +14,24 @@ extension on _Builder {
   _WeakHandle _weakKind(DartType? type) {
     if (type is! InterfaceType ||
         _valueType(type) != _Value.weakHandle ||
-        objects.declared(type.typeArguments.single) == null) {
+        !_ffi(type, 'NativeFinalizer') &&
+            objects.declared(type.typeArguments.single) == null) {
       throw const _OutsideSlice();
     }
     return _WeakHandle(type);
   }
 
   ValueId _createHandle(_WeakHandle handle, ArgumentList list) {
+    if (handle.native) {
+      final arg = list.arguments.single.argumentExpression;
+      if (_kind(arg) != _Value.nativeCallback) throw const _OutsideSlice();
+      final callback = _expression(arg);
+      final owner = _define(
+        NewInstance(sources.nativeFinalizer, 1, storage: .heap),
+      );
+      _define(WriteField(owner, 0, callback));
+      return owner;
+    }
     if (handle.finalizer) {
       final arg = list.arguments.single.argumentExpression.unParenthesized;
       final token = handle.type.typeArguments.single;
@@ -73,7 +85,7 @@ extension on _Builder {
   // A callback becomes eligible through collection, never through attach.
   ValueId _eventCall(MethodInvocation call, Expression target) {
     final handle = _kind(target);
-    if (handle is! _WeakHandle || !handle.finalizer) {
+    if (handle is! _WeakHandle || !handle.finalizer && !handle.native) {
       throw const _OutsideSlice();
     }
     final owner = _expression(target);
@@ -86,13 +98,14 @@ extension on _Builder {
     final watched = object(args.first.argumentExpression);
     if (call.methodName.name == 'detach') {
       return _define(
-        StaticCall(detachEvents, [
+        StaticCall(handle.native ? detachResources : detachEvents, [
           owner,
           watched,
         ], signature: const CallSignature(references: {0, 1})),
       );
     }
     if (call.methodName.name != 'attach') throw const _OutsideSlice();
+    if (handle.native) return _attachNative(call.argumentList, owner, watched);
     final argument = args[1].argumentExpression;
     final kind = _kind(argument);
     if (kind is! _Instances ||

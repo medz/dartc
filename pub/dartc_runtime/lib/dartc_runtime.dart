@@ -6,7 +6,8 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/word_builder.dart';
 
-export 'package:dartc_ir/mir.dart' show WeakFields;
+export 'package:dartc_ir/mir.dart'
+    show WeakFields, registerResource, accountExternal;
 
 part 'src/access.dart';
 part 'src/capacity.dart';
@@ -33,6 +34,11 @@ const libraryServices = {
   setConsoleHook,
   findProperty,
   detachEvents,
+  registerResource,
+  accountExternal,
+  detachResources,
+  nativeAllocate,
+  nativeFree,
 };
 const decimalText = (library: 'dartc:runtime', name: 'decimalText');
 const consoleHookSlot = 'dartc.consoleHook';

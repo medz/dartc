@@ -11,8 +11,6 @@ const _wake = (library: 'libc', name: 'pthread_cond_broadcast');
 const _signal = (library: 'libc', name: 'pthread_cond_signal');
 const _create = (library: 'libc', name: 'pthread_create');
 const _join = (library: 'libc', name: 'pthread_join');
-const _malloc = (library: 'libc', name: 'malloc');
-const _release = (library: 'libc', name: 'free');
 const _abortProcess = (library: 'libc', name: 'abort');
 const onProcessExit = (library: 'libc', name: '__cxa_atexit');
 
@@ -158,7 +156,7 @@ LirFunction _growPool(
     allocate.edge(),
     done.edge(),
   );
-  final node = allocate.call(_malloc, [allocate.number(_nodeBytes)]);
+  final node = allocate.call(nativeAllocate, [allocate.number(_nodeBytes)]);
   allocate.end = Branch(node, spawn.edge(), done.edge());
   spawn.write(node, _owner, pool);
   spawn.write(node, _link, spawn.read(pool, _head));
@@ -171,7 +169,7 @@ LirFunction _growPool(
     node,
   ]);
   spawn.end = Branch(status, release.edge(), add.edge());
-  release.call(_release, [node]);
+  release.call(nativeFree, [node]);
   release.end = Jump(done.edge());
   add.write(pool, _head, node);
   final count = add.offset(live, 1);
@@ -223,7 +221,7 @@ LirFunction _trimPool() {
   join.end = Branch(error, failed.edge(), release.edge());
   failed.end = Return(failed.call(_abortProcess, []));
   final next = release.read(worker, _link);
-  release.call(_release, [worker]);
+  release.call(nativeFree, [worker]);
   release.end = Branch(
     release.add(EqualI64(next, node)),
     lock.edge(),

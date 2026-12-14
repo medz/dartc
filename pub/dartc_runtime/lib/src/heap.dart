@@ -52,8 +52,9 @@ const _top = 136, _spent = 144;
 const _back = 152, _bscan = 160;
 const _ahead = _bscan + 8, _edge = _ahead + 8;
 
-/// Only a program with Dart finalizers needs a pending event cursor.
+/// Omit the trailing cursors and counters when there are no registrations.
 int fixedHeapBytes(Iterable<HeapLayout> layouts) {
+  if (layouts.any((c) => c.weak?.native != null)) return _releasing + 8;
   if (layouts.any((c) => c.weak?.dartEvent == true)) return _deliveries + 8;
   return (layouts.any((c) => c.weak != null) ? _waiting : _budget) + 8;
 }

@@ -703,9 +703,24 @@ After main returns, it removes each pending entry before calling its
 handler. A dispatch can itself collect. Its return address in the command
 entry participates in frame layout even when it precedes all Dart bodies.
 [Dart finalizers](src/sdk/std/lib/core/weak.dart) permit zero deliveries.
+
 [Native attachments](src/sdk/std/lib/ffi/native_finalizer.dart) remain
-rooted until detached or retired. Retirement consumes the callback before
-invoking it, including for outstanding attachments at isolate shutdown.
+rooted until detached or retired. A [closed resource owner](test/collection/leases.dart)
+can obtain the C library's allocation and release functions through
+[`DynamicLibrary.process`](src/sdk/std/lib/ffi/dynamic_library.dart).
+For these known symbols the executable binds the host C calls at link
+time. A size, an address and a callback each occupy one ABI word. Only
+calls can observe these function values. A returned native address and
+the callback are never traced as Dart objects.
+
+The registry holds each obligation independently, including repeated
+registrations of the same token. Detach compares both owner and key
+by identity. The mutator compacts the vector in one forward pass with
+constant extra space. The next write can reach at most the slot just
+read. Cancellation and retirement both erase the obligation and debit
+its external byte charge. Only retirement invokes the callback, after
+consuming it. Normal shutdown closes outstanding registrations after
+the final Dart event, including any made by that event.
 The owner alone allocates, handles roots and accesses managed objects.
 Independent scalar work remains eligible for parallel execution.
 

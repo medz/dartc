@@ -22,6 +22,7 @@ final _observerLayouts = {
 
 const _lifetimeEntries = {
   registerResource,
+  detachResources,
   nextAttachment,
   accountExternal,
   runningFinalizer,
@@ -333,12 +334,96 @@ void _detachTrace(List<String> lines, _HeapTrace m, List<int> keys) {
   }
 }
 
+// A single detach must leave both a different key with the same owner
+// and the same key with a different owner. A second detach is a no-op.
+void _cancelTrace(List<String> lines, _HeapTrace m) {
+  const claims = [
+    (6, 1, 3, 48),
+    (7, 2, 3, 24),
+    (8, 1, 0, 16),
+    (9, 1, 3, 8),
+    (10, 1, 4, 32),
+    (11, 1, 3, 64),
+  ];
+  final a = m.graph([2, 2, 2, 2, 2, for (final _ in claims) 6]);
+  final base = m._state(112);
+  final resources = <String>[];
+  for (final (id, owner, key, bytes) in claims) {
+    final target = id == 7 ? 4 : 5;
+    final active = owner != 1 || key != 3;
+    resources.add('⟨$target, $active, (71,$id), $bytes⟩');
+    final words = [a[target], a[key], a[owner], 71, id, bytes];
+    for (final (i, value) in words.indexed) {
+      m.store(a[id] + 8 * (i + 1), value);
+    }
+    m.call(accountExternal, [bytes]);
+    m.call(registerResource, [a[id]]);
+  }
+  final calls = <(int, int)>[];
+  var guarded = true;
+  m.foreign = (address, token) {
+    guarded &= m.call(runningFinalizer, []) == 1;
+    calls.add((address, token));
+    return 0;
+  };
+  final inspected = <int>[], writes = <(int, int)>[];
+  final stop = m._state(112);
+  m.observeLoad = (body, at) {
+    if (body == detachResources && base <= at && at < stop) {
+      inspected.add(m.name(m.load(at)));
+    }
+  };
+  m.observeStore = (at) {
+    if (base <= at && at < stop) {
+      writes.add(((at - base) ~/ 8, inspected.length));
+    }
+  };
+  m.call(detachResources, [a[1], a[3]]);
+  m.observeLoad = null;
+  m.observeStore = null;
+  final retained = [
+    for (var at = base; at < m._state(112); at += 8) m.name(m.load(at)),
+  ];
+  final cleared = [
+    for (final (id, _, _, _) in claims)
+      if ([8, 32, 48].every((offset) => m.load(a[id] + offset) == 0)) id,
+  ];
+  void check(List<int> ids, List<(int, int)> moves, int bytes, bool ok) {
+    lines.add(
+      'example : lifetime.cancel 1 3 $claims ⟨$inspected,$moves,$ids,$cleared,$bytes,$calls⟩ = $ok := by decide +kernel',
+    );
+  }
+
+  final charge = m._state(120);
+  check(retained, writes, charge, true);
+  check(retained.skip(1).toList(), writes, charge, false);
+  check(retained, [...writes]..[0] = (0, 0), charge, false);
+  check(retained, writes, charge + 8, false);
+  m.call(detachResources, [a[1], a[3]]);
+  m.collect(a, [1, 2, 3, 4]);
+  final remaining = m._state(120);
+  final now = calls.toList();
+  calls.clear();
+  m.call(closeResourcesAtExit, []);
+  final exit = calls.toList();
+  calls.clear();
+  m.call(closeResourcesAtExit, []);
+  final closed = m._state(120);
+  lines.add(
+    'example : lifetime.releases $resources [1,2,3,4] ⟨$now,$exit,$calls,$guarded,$remaining,$closed⟩ = true := by decide +kernel',
+  );
+}
+
 int _lifetimes(List<String> lines) {
   final start = lines.length;
   for (final (unit, linux) in [(4, false), (4, true), (1, true)]) {
     _properties(lines, _HeapTrace(unit, linux, fixed: true));
     _conditionalTrace(lines, _HeapTrace(unit, linux, observers: true));
     _attachmentTrace(lines, _HeapTrace(unit, linux, observers: true));
+    _cancelTrace(
+      lines,
+      _HeapTrace(unit, linux, fixed: true, nativeResources: true),
+    );
     for (final keys in [
       <int>[],
       [2],

@@ -161,6 +161,7 @@ final class _Comparison(
       ('crossing/callback', '22\n'),
       ('collection/properties', '412341\n'),
       ('collection/events', '24\n'),
+      ('collection/leases', '202\n'),
     ]) {
       final control = File('test/$name.dart').absolute.path;
       for (final strict in [false, true]) {
@@ -187,18 +188,15 @@ final class _Comparison(
       ('values', 'ok\n', ['parallel']),
       ('ownership', '906\nbalanced\n', [owner, 'parallel']),
       ('events', '120000012\n', ['parallel']),
+      ('leases', '120000190\n', ['parallel']),
       ('observations', 'observed\n', <String>[]),
       ('heap', '16809984\n', <String>[]),
     ]) {
-      final closed = name == 'events';
+      final closed = name == 'events' || name == 'leases';
       final directory = closed ? 'collection' : 'crossing';
       final entry = File('test/$directory/$name.dart');
       print('\n### $name worker ownership\n');
-      final independent = const {
-        'values',
-        'ownership',
-        'events',
-      }.contains(name);
+      final independent = closed || name == 'values' || name == 'ownership';
       var overlapped = false;
       for (final policy in ['0', 'auto', '1,none']) {
         final binary = path('$name-$policy');

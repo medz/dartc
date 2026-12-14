@@ -15,6 +15,7 @@ part 'src/builder.dart';
 part 'src/bindings.dart';
 part 'src/objects.dart';
 part 'src/weak.dart';
+part 'src/native.dart';
 part 'src/invocations.dart';
 part 'src/closures.dart';
 part 'src/function_calls.dart';
@@ -237,6 +238,8 @@ final class _FunctionSources(
     weak: WeakFields.property(propertyEntry.key, propertyEntry.value),
   ));
   late final finalizer = _traced((strong: [eventOwner.next], weak: null));
+  late final nativeFinalizer = _traced(const (strong: [], weak: null));
+  late final resource = _traced((strong: const [], weak: resourceFields));
   late final event = _traced((
     strong: [eventEntry.next, eventEntry.token],
     weak: WeakFields.event(
@@ -419,6 +422,10 @@ enum _Value() implements _Kind {
   recordCallback,
   instance,
   weakHandle,
+  nativeAddress,
+  nativeCallback,
+  allocate,
+  free,
   managed,
   invocation,
   dynamicValue,
@@ -450,6 +457,10 @@ _Value? _valueType(DartType? type) {
       type.formalParameters.length == 1 &&
       type.formalParameters.single.isRequiredPositional) {
     final arg = type.formalParameters.single.type;
+    if (type.nullabilitySuffix == .none) {
+      if (_voidPointer(type.returnType) && _int(arg)) return .allocate;
+      if (type.returnType is VoidType && _voidPointer(arg)) return .free;
+    }
     if (type.returnType is VoidType &&
         arg.isDartCoreString &&
         arg.nullabilitySuffix == .none) {
@@ -469,6 +480,13 @@ _Value? _valueType(DartType? type) {
     return .instance;
   }
   if (type.nullabilitySuffix != .none) return null;
+  if (_ffi(type, 'NativeFinalizer')) return .weakHandle;
+  if (_voidPointer(type)) return .nativeAddress;
+  if (type is InterfaceType &&
+      _ffi(type, 'Pointer') &&
+      _nativeCallback(type.typeArguments.single)) {
+    return .nativeCallback;
+  }
   if (type is InterfaceType &&
       type.element.library.isDartCore &&
       const {

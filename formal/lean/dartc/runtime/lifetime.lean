@@ -192,6 +192,47 @@ theorem detach_sound {owner key action : Nat} {xs : List Gate} {r : Removal}
   simp [keep] at mem
   exact ⟨id, k, t, mem.1, mem.2, eq⟩
 
+-- Registration identity, finalizer, detachment key and external byte charge.
+abbrev Claim := Nat × Nat × Nat × Nat
+
+def removed (owner key : Nat) (c : Claim) : Bool :=
+  c.2.1 == owner && c.2.2.1 == key
+
+-- The next write goes immediately after the retained prefix. Even if
+-- every item survives it cannot overwrite an item still to be read.
+theorem compact_cursor (owner key : Nat) (past : List Claim) :
+    (past.filter (fun c => !removed owner key c)).length ≤ past.length :=
+  List.length_filter_le _ _
+
+structure Cancellation where
+  inspected : List Nat
+  writes : List (Nat × Nat)
+  retained : List Nat
+  cleared : List Nat
+  charged : Nat
+  calls : List Call
+
+def cancel (owner key : Nat) (xs : List Claim) (r : Cancellation) : Bool :=
+  let kept := xs.filter (fun c => !removed owner key c)
+  decide ((xs.map Prod.fst).Nodup ∧ r.inspected = xs.map Prod.fst ∧
+    r.retained = kept.map Prod.fst ∧
+    r.cleared = (xs.filter (removed owner key)).map Prod.fst ∧
+    r.charged = (kept.map (·.2.2.2)).sum ∧ r.calls = [] ∧
+    r.writes.map Prod.fst = List.range kept.length) &&
+    r.writes.all (fun p => p.1 < p.2 && p.2 ≤ xs.length)
+
+theorem cancel_sound {owner key : Nat} {xs : List Claim} {r : Cancellation}
+    (ok : cancel owner key xs r = true) :
+    r.inspected.Nodup ∧ r.inspected.length = xs.length ∧ r.calls = [] ∧
+    (∀ p ∈ r.writes, p.1 < p.2 ∧ p.2 ≤ xs.length) ∧
+    r.charged = ((xs.filter (fun c => !removed owner key c)).map (·.2.2.2)).sum ∧
+    ∀ id, id ∈ r.retained ↔ ∃ o k n, (id,o,k,n) ∈ xs ∧ (o ≠ owner ∨ k ≠ key) := by
+  simp only [cancel, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at ok
+  obtain ⟨⟨unique, read, retained, _, charge, calls, _⟩, safe⟩ := ok
+  refine ⟨read.symm ▸ unique, by simp [read], calls, safe, charge, ?_⟩
+  intro id
+  simp [retained, removed]
+
 structure Resource where
   target : Nat
   attached : Bool

@@ -35,6 +35,18 @@ bool _certainlyNotInt(_Kind kind) => switch (kind) {
 extension on _Builder {
   ValueId _callExpression(Expression node) {
     switch (node) {
+      case FunctionExpressionInvocation(
+            :final function,
+            argumentList: ArgumentList(arguments: [final Expression argument]),
+          )
+          when executable &&
+              (_kind(function) == _Value.allocate ||
+                  _kind(function) == _Value.free):
+        final expected = _kind(function) == _Value.allocate
+            ? _Value.integer
+            : _Value.nativeAddress;
+        if (_kind(argument) != expected) throw const _OutsideSlice();
+        return _define(Invoke(_expression(function), [_expression(argument)]));
       case SimpleIdentifier(element: final TopLevelFunctionElement target)
           when _signature(target, executable) &&
               (_valueType(node.staticType) == .recordCallback ||

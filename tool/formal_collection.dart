@@ -7,6 +7,7 @@ final class _HeapTrace(
   final bool linux, {
   final bool fixed = false,
   final bool observers = false,
+  final bool nativeResources = false,
 }) {
   static const _abort = (library: 'libc', name: 'abort');
   static const _map = (library: 'libc', name: 'mmap');
@@ -28,6 +29,7 @@ final class _HeapTrace(
     if (!fixed) 3: layouts[3]!,
     if (!fixed) 7: HeapLayout(0, [], stride: 1),
     if (observers) ..._observerLayouts,
+    if (nativeResources) 6: HeapLayout(6, [], weak: resourceFields),
   };
   late final code = {
     for (final f in heapServices(
@@ -43,6 +45,8 @@ final class _HeapTrace(
         inArena,
         ...fixedAllocations.values,
         if (observers) ..._lifetimeEntries,
+        if (nativeResources)
+          ..._lifetimeEntries.where((e) => e != nextAttachment),
       },
     ))
       f.declaration: f,
@@ -58,6 +62,7 @@ final class _HeapTrace(
   int Function(String, List<int>)? system;
   Map<String, int> constants = const {};
   void Function(Declaration, int)? observeLoad;
+  void Function(int)? observeStore;
   void Function(Declaration, int)? observeLeadingZeros;
   void Function(int)? observeMark;
   void Function(int)? afterTrace;
@@ -76,6 +81,7 @@ final class _HeapTrace(
   }
 
   int store(int at, int value, [int n = 8]) {
+    observeStore?.call(at);
     if (n == 4) observeMark?.call(at);
     if (at == _symbols[heapState]! + youngCursor) {
       grants.add(value - load(at));
