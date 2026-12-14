@@ -75,6 +75,14 @@ Future<int> _chains(List<String> lines) async {
     ('objects', ['build']),
   ]) {
     final library = await _userMir('test/collection/$name.dart');
+    if (name == 'links') {
+      _checkJoins(
+        lines,
+        library.values.singleWhere(
+          (f) => f.declaration.name.startsWith('check<'),
+        ),
+      );
+    }
     final leaves = LeafInliner(library);
     for (final entry in entries) {
       final body = library.values.singleWhere(
@@ -85,6 +93,63 @@ Future<int> _chains(List<String> lines) async {
     }
   }
   return checked;
+}
+
+/// Check the source of the recursive result, including both conditional
+/// joins. A store on that path must keep the call from becoming a tail call.
+void _checkJoins(List<String> lines, MirFunction body) {
+  final self = body.declaration;
+  final signatures = {self: body.parameters.length};
+  String encode(MirOp op) => switch (op) {
+    ReadField(:final receiver, :final field, reference: true) =>
+      '(.other 64 [${receiver.index}, $field])',
+    _ => _parallelOp(op, self),
+  };
+  final site = body.blocks.singleWhere(
+    (b) => b.definitions.lastOrNull?.$2 is StaticCall,
+  );
+  final result = site.definitions.last.$1;
+  final Jump(:edge) = site.end as Jump;
+  final optimized = body.optimize();
+  verifyMir(optimized, .functionOptimization, signatures);
+  final before = _leanBlocks(body, encode);
+  final after = _leanBlocks(optimized, encode);
+
+  void check(String f, String g, bool expected) {
+    lines.add(
+      'example : tails.shortcut $f $g ${site.id.index} = $expected := '
+      'by decide +kernel',
+    );
+  }
+
+  check(before, after, true);
+  check(
+    before,
+    after.replaceFirst(
+      '(.ret ${result.index})',
+      '(.ret ${body.parameters.last.index})',
+    ),
+    false,
+  );
+  final withStore = body.withBlocks([
+    for (final b in body.blocks)
+      if (b.id == edge.block)
+        BasicBlock(b.id, b.parameters, [
+          (
+            ValueId(body.valueLimit),
+            WriteField(body.parameters.first, 1, b.parameters.single),
+          ),
+        ], b.end)
+      else
+        b,
+  ]);
+  verifyMir(withStore, .frontend, signatures);
+  final kept = withStore.optimize();
+  verifyMir(kept, .functionOptimization, signatures);
+  if (kept.blocks.singleWhere((b) => b.id == site.id).end is! Jump) {
+    throw StateError('Dropped a write after a recursive call');
+  }
+  check(_leanBlocks(withStore, encode), after, false);
 }
 
 int _checkChain(List<String> lines, MirFunction body) {

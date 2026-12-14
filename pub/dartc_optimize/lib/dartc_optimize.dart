@@ -59,15 +59,14 @@ extension MirOptimization on MirFunction {
       ),
     );
     final forwards = <BlockId, Edge>{}, tails = <BlockId, Return>{};
-    _Returns? returning;
+    late final returning = _Returns(projected, throughJoins: true);
     for (final block in projected.blocks) {
       if (block.end case Jump(:final edge)) {
         if (block.parameters.isEmpty && block.definitions.isEmpty) {
           forwards[block.id] = edge;
         } else if (block.definitions.lastOrNull
             case (final id, StaticCall(:final target))
-            when target == declaration &&
-                (returning ??= _Returns(projected)).value(block.end) == id) {
+            when target == declaration && returning.value(block.end) == id) {
           // A conditional expression can hide a tail transfer behind a join.
           // Expose it before bounding the stack for a native worker.
           tails[block.id] = Return(id);
@@ -104,15 +103,39 @@ extension MirOptimization on MirFunction {
   }
 }
 
-/// A result returned directly or passed to a block that just returns it.
-final class _Returns(MirFunction body) {
-  final _blocks = {
-    for (final block in body.blocks)
-      if ((block.definitions, block.parameters, block.end)
-          case ([], [final parameter], Return(:final value))
-          when value == parameter)
-        block.id,
-  };
+/// A result returned directly or through an identity block. Tail calls
+/// can cross a sequence of such joins. Each join enters the worklist once.
+final class _Returns(MirFunction body, {bool throughJoins = false}) {
+  final _blocks = <BlockId>{};
+
+  this {
+    final incoming = <BlockId, List<BlockId>>{};
+    for (final block in body.blocks) {
+      if (block.definitions.isNotEmpty || block.parameters.length != 1) {
+        continue;
+      }
+      final p = block.parameters.single;
+      switch (block.end) {
+        case Return(:final value) when value == p:
+          _blocks.add(block.id);
+        case Jump(edge: Edge(block: final next, arguments: [final value]))
+            when throughJoins && value == p:
+          (incoming[next] ??= []).add(block.id);
+        default:
+          break;
+      }
+    }
+    if (incoming.isNotEmpty) {
+      final pending = _blocks.toList();
+      while (pending.isNotEmpty) {
+        final previous = incoming[pending.removeLast()];
+        if (previous == null) continue;
+        for (final id in previous) {
+          if (_blocks.add(id)) pending.add(id);
+        }
+      }
+    }
+  }
 
   ValueId? value(Transfer end) => switch (end) {
     Return(:final value) => value,

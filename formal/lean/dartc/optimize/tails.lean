@@ -5,8 +5,45 @@ import dartc.optimize.blocks
 namespace tails
 open mir
 
+-- In a returning sequence each identity block is distinct. Inspect at
+-- most one copy of every block. A cycle has no return to shortcut.
+def through (f : Fn) : Nat → End → Option Nat
+  | 0, _ => none
+  | _+1, .ret v => some v
+  | k+1, .jump b [v] =>
+    match find f b with
+    | some ⟨_,[p],[],u⟩ => if through f k u = some p then some v else none
+    | _ => none
+  | _+1, _ => none
+
+theorem through_run (h : through f k t = some w) (run : Run f step ρ [] t s r s') :
+    r = ρ w ∧ s' = s := by
+  induction k generalizing ρ t w with
+  | zero => simp [through] at h
+  | succ k ih =>
+    unfold through at h
+    split at h
+    · contradiction
+    · cases h; cases run; exact ⟨rfl, rfl⟩
+    · rename_i b v eq
+      cases eq
+      split at h
+      · rename_i id p u found
+        split at h
+        · rename_i next
+          cases h
+          cases run with
+          | jump found' rest =>
+            rw [found] at found'; cases found'
+            simpa [mir.bind, upd_same] using ih next rest
+        · contradiction
+      · contradiction
+    · contradiction
+
+def follows (f : Fn) := through f (f.length + 1)
+
 def agrees (f : Fn) (x y : End) : Bool :=
-  y == x || (returned f x).any (fun v => y == .ret v)
+  y == x || (follows f x).any (fun v => y == .ret v)
 
 def same (f : Fn) (a b : Block) : Bool :=
   decide (b.id = a.id ∧ b.params = a.params ∧ b.defs = a.defs) && agrees f a.term b.term
@@ -16,8 +53,27 @@ def accepts (f g : Fn) : Bool :=
   (f.zip g).all (fun p => same f p.1 p.2)
 
 theorem transfer (h : agrees f x y = true) :
-    y = x ∨ ∃ v, returned f x = some v ∧ y = .ret v := by
-  cases hv : returned f x <;> simpa [agrees, hv] using h
+    y = x ∨ ∃ v, follows f x = some v ∧ y = .ret v := by
+  cases hv : follows f x <;> simpa [agrees, hv] using h
+
+-- Other optimizations may have removed unneeded blocks. Check the
+-- actual source and destination of this particular shortcut by identity.
+def shortcut (f g : Fn) (i : Nat) : Bool :=
+  match find f i, find g i with
+  | some a, some b => same f a b && !(b.term == a.term)
+  | _, _ => false
+
+theorem shortcut_sound (ok : shortcut f g i = true)
+    (ha : find f i = some a) (hb : find g i = some b)
+    (run : Run f step ρ [] a.term s r s') :
+    b.params = a.params ∧ b.defs = a.defs ∧ Run g step ρ [] b.term s r s' := by
+  simp only [shortcut, ha, hb, same, Bool.and_eq_true, decide_eq_true_eq,
+    Bool.not_eq_true', beq_eq_false_iff_ne] at ok
+  obtain ⟨⟨⟨_, pars, defs⟩, h⟩, changed⟩ := ok
+  rcases transfer h with eq | ⟨v,hv,eq⟩
+  · contradiction
+  obtain ⟨rfl,rfl⟩ := through_run hv run
+  exact ⟨pars,defs,eq.symm ▸ Run.ret⟩
 
 theorem shape (ok : accepts f g = true) (m : (a, b) ∈ f.zip g) :
     b.id = a.id ∧ b.params = a.params ∧ b.defs = a.defs ∧ agrees f a.term b.term = true := by
@@ -50,7 +106,7 @@ theorem simulate (ok : accepts f g = true) (run : Run f step ρ ds t s r s') :
   induction run with
   | ret =>
     intro t' h
-    simp [agrees, returned] at h
+    simp [agrees, follows, through] at h
     subst t'
     exact Run.ret
   | jump found rest ih =>
@@ -59,18 +115,18 @@ theorem simulate (ok : accepts f g = true) (run : Run f step ρ ds t s r s') :
     · obtain ⟨b, hb, mem⟩ := lookup ok found
       obtain ⟨_, params, defs, term⟩ := shape ok mem
       exact Run.jump hb (by rw [params, defs]; exact ih _ term)
-    · obtain ⟨rfl, rfl⟩ := returned_run hv (Run.jump found rest)
+    · obtain ⟨rfl, rfl⟩ := through_run hv (Run.jump found rest)
       exact Run.ret
   | yes holds found rest ih =>
     intro t' h
-    simp [agrees, returned] at h
+    simp [agrees, follows, through] at h
     subst t'
     obtain ⟨b, hb, mem⟩ := lookup ok found
     obtain ⟨_, params, defs, term⟩ := shape ok mem
     exact Run.yes holds hb (by rw [params, defs]; exact ih _ term)
   | no fails found rest ih =>
     intro t' h
-    simp [agrees, returned] at h
+    simp [agrees, follows, through] at h
     subst t'
     obtain ⟨b, hb, mem⟩ := lookup ok found
     obtain ⟨_, params, defs, term⟩ := shape ok mem
