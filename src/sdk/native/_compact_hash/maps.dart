@@ -133,8 +133,31 @@ mixin _HashBase {
 // The keys of the old data are different, and already of the type of the keys,
 // as their values are of that of values. They only need places.
 
+/// A map of the keys and values that alternate in the raw array [values] from
+/// [start] to [end], as [createMapFromKeyValueListUnsafe] makes from a list.
+/// It saves copying them into a list first.
+Map<K, V> createMapFromValueRange<K, V>(Object values, int start, int end) =>
+    DefaultMap<K, V>().._populateRange(values, start, end);
+
 @patch
 mixin _LinkedHashMapMixin<K, V> {
+  /// [_populateUnsafe] for the pairs of a raw array from [start] to [end].
+  void _populateRange(Object values, int start, int end) {
+    var size = _roundUpToPowerOfTwo(end - start);
+    if (size < _HashBase._INITIAL_INDEX_SIZE) {
+      size = _HashBase._INITIAL_INDEX_SIZE;
+    }
+    _index = Uint32List(size);
+    _hashMask = _HashBase._indexSizeToHashMask(size);
+    _data = List.filled(size, null);
+    _usedData = 0;
+    _deletedKeys = 0;
+    for (var i = start; i < end; i += 2) {
+      final key = unsafeCast<K>(loadReference(values, i));
+      _set(key, unsafeCast<V>(loadReference(values, i + 1)), _hashCode(key));
+    }
+  }
+
   @patch
   Object? _getValueOrData(Object? key) {
     final index = _index, data = _data;
