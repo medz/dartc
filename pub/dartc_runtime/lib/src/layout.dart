@@ -75,3 +75,10 @@ final fixedAllocations = <int, Declaration>{
   for (var n = _granule; n <= _lastFixed; n += 8)
     n: (library: allocateObject.library, name: 'allocate$n'),
 };
+
+/// A known number of references also gives an exact width. Share the
+/// initializer between call sites, including the count at the array head.
+final referenceAllocations = <int, Declaration>{
+  for (var n = 0; heapFormat.payload + 8 * n <= _lastFixed; n++)
+    n: (library: allocateObject.library, name: 'references$n'),
+};

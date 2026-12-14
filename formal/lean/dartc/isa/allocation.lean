@@ -142,4 +142,37 @@ theorem fits {fields cursor limit tag first last words x y bank}
     rcases n with rfl | rfl <;> simp [payload] <;> omega
   · simp [h] at hit
 
+-- An array call can absorb the move into X1 or ESI. A new incoming edge
+-- makes that argument unknown, even when the previous move looks right.
+-- Target zero consumes the ABI length. The other targets encode n + 1.
+def arguments (a : Bool) (r n : Nat) : List Nat :=
+  if a then [0xd2800060, 0xd2800000 + 32 * n + r]
+  else [0xbf, 3, 0, 0, 0, 0xb8 + r] ++ little n
+
+def arraySite (a incoming : Bool) (r n root target pc : Nat)
+    (code roots : List Nat) : Bool :=
+  let fold := !incoming && r == (if a then 1 else 6) && n < 6
+  let args := arguments a r n
+  let width := if a then 1 else 5
+  let call := if a then [0x94000000] else [0xe8,0,0,0,0]
+  decide (target = (if fold then n + 1 else 0) ∧
+    code = (if fold then args.take width else args) ++ call ∧
+    pc = code.length * (if a then 4 else 1) ∧ roots = [root,0])
+
+theorem arraySite_sound {a incoming r n root target pc code roots}
+    (ok : arraySite a incoming r n root target pc code roots = true)
+    (actual : Nat)
+    (reaches : incoming = false → r = (if a then 1 else 6) → actual = n) :
+    (if target = 0 then actual else target - 1) = actual ∧
+    (target ≠ 0 → incoming = false ∧ actual < 6) ∧
+    pc = code.length * (if a then 4 else 1) ∧ roots = [root,0] := by
+  simp only [arraySite, decide_eq_true_eq, Bool.and_eq_true, Bool.not_eq_true',
+    beq_iff_eq] at ok
+  obtain ⟨dst, _, rfl, rfl⟩ := ok
+  by_cases h : (incoming = false ∧ r = (if a then 1 else 6)) ∧ n < 6
+  · simp only [h] at dst
+    simp [dst, reaches h.1.1 h.1.2, h.1.1, h.2]
+  · simp only [h, ↓reduceIte] at dst
+    simp [dst]
+
 end allocation

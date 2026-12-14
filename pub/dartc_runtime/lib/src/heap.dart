@@ -154,6 +154,9 @@ List<LirFunction> heapServices(
     _reserveInstance(allocateInitialized),
     if (entries.contains(allocateBytes)) _array(allocateBytes, 1),
     if (entries.contains(allocateReferences)) _array(allocateReferences, 8),
+    for (final MapEntry(key: n, value: id) in referenceAllocations.entries)
+      if (entries.contains(id))
+        _reserveInstance(id, fixed: heapFormat.payload + 8 * n, count: n),
     for (final MapEntry(key: bytes, value: id) in fixedAllocations.entries)
       if (entries.contains(id))
         _reserveInstance(id, fixed: bytes, lease: reuse),
@@ -266,7 +269,12 @@ LirFunction _array(Declaration id, int stride) {
 
 /// Share the zeroing loop across widths on a miss. Fixed-size entries
 /// initialize their own payload on a hit.
-LirFunction _reserveInstance(Declaration id, {int? fixed, bool lease = false}) {
+LirFunction _reserveInstance(
+  Declaration id, {
+  int? fixed,
+  int? count,
+  bool lease = false,
+}) {
   final f = WordBuilder(id);
   final entry = f.block(fixed == null ? 2 : 1);
   final hit = f.block(lease ? 2 : 0), fits = f.block(1);
@@ -309,11 +317,14 @@ LirFunction _reserveInstance(Declaration id, {int? fixed, bool lease = false}) {
     slow.end = Jump(clear.edge([result, slow.add(AddI64(result, bytes))]));
     _initialize(f, clear, clear.parameters.first, clear.parameters.last);
   } else {
-    final zero = fits.number(0);
     for (var i = 8; i < fixed; i += 8) {
-      fits.add(StoreWord(cursor, zero, .word, i));
+      final value = i == heapFormat.count ? count ?? 0 : 0;
+      fits.add(StoreWord(cursor, fits.number(value), .word, i));
     }
     fits.end = Return(cursor);
+    if (count != null && count != 0) {
+      slow.add(StoreWord(result, slow.number(count), .word, heapFormat.count));
+    }
     slow.end = Return(result);
   }
   return f.finish(signature: _returnsReference);

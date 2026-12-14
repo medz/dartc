@@ -44,6 +44,7 @@ final class _HeapTrace(
         allocateReferences,
         inArena,
         ...fixedAllocations.values,
+        ...referenceAllocations.values,
         if (observers) ..._lifetimeEntries,
         if (nativeResources)
           ..._lifetimeEntries.where((e) => e != nextAttachment),

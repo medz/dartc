@@ -596,6 +596,14 @@ SSA constructors fill each field before a read or a collecting call.
 They take aligned storage directly, including after a refill. Callers
 that can publish an unfinished object use `HeapEntry.reserve` or a fixed
 width entry. These clear the payload even when reusing a dirty run.
+An array of references with a known count can use the same fixed-width
+initializer. A call can take the place of the immediately preceding move
+to X1 or ESI when the two instructions have equal size and no intervening
+label. The new callee takes only the tag. It writes the count and clears
+the other words, including on refill. Each used length through eight total
+words costs one body. The [call check](tool/formal_allocation.dart)
+reads its relocation and finds the live root at the final return address.
+
 The driver uses the fixed word signature for heap entries and for the
 symbols the SSA compiler offers to mixed callers. The same compiler
 selects the reachable entries at final assembly.

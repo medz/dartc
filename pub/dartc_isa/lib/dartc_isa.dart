@@ -31,11 +31,13 @@ abstract base class Assembler() {
   int get offset;
 
   int _at = -1, _register = -1, _literal = 0;
+  int _move = -1;
 
   /// An immediate stays known through fallthrough instructions that leave
   /// its register alone. Every incoming edge starts at a bound label.
-  void noteLiteral(int register, int value) {
+  void noteLiteral(int register, int value, {int move = -1}) {
     _at = offset;
+    _move = move;
     _register = register;
     _literal = value;
   }
@@ -60,6 +62,17 @@ abstract base class Assembler() {
 
   void jump(CodeLabel label);
   void call(String symbol);
+
+  /// The call takes over the complete move of its second argument.
+  /// A label, another instruction or a different width prevents folding.
+  String? foldArgument(int register, int bytes, Map<int, String> targets) {
+    if (_move < 0 || offset - _move != bytes) return null;
+    final target = targets[literalOf(register)];
+    if (target != null) _at = -1;
+    return target;
+  }
+
+  void callWithLength(String symbol, Map<int, String> targets);
 
   final _misses = <_Miss>[];
   int _emitted = 0, _end = -1, _base = 0;

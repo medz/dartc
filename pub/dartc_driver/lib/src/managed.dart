@@ -42,7 +42,12 @@ enum HeapEntry(
         returnsReference: true,
       ),
   };
+  static final _array = reserveReferences.symbol;
   static final _sizes = {for (final e in _fixed.entries) e.value.symbol: e.key};
+  static final _references = {
+    for (final MapEntry(:key, :value) in referenceAllocations.entries)
+      key: _serviceSymbol(value),
+  };
 
   static final entries = [
     for (final e in values)
@@ -218,6 +223,10 @@ final class ProgramAssembly(
       invoke(symbol, signature);
       return code.offset;
     }
+    if (symbol == HeapEntry._array) {
+      code.callWithLength(symbol, HeapEntry._references);
+      return code.offset;
+    }
     if (weight != null && weight >= 8) {
       final bytes = HeapEntry._sizes[symbol];
       final base = isolated[heapState];
@@ -278,6 +287,7 @@ final class ProgramAssembly(
     imports.addAll(bridge?.imports ?? const {});
     final used = {
       ...imports,
+      for (final r in prefix.relocations) r.symbol,
       for (final f in fragments)
         for (final r in f.relocations) r.symbol,
     };
@@ -353,6 +363,8 @@ Iterable<LirFunction> _managedServices(
     if (used.contains(_serviceSymbol(detachResources))) detachResources,
     for (final e in HeapEntry.entries)
       if (used.contains(e.symbol)) e.declaration,
+    for (final id in referenceAllocations.values)
+      if (used.contains(_serviceSymbol(id))) id,
   };
   if (calls.isEmpty) return const [];
   final pages = _pages(linux: target.system == .linux);

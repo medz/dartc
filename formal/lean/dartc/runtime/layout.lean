@@ -111,4 +111,24 @@ theorem grant_sound {clear tag base result cursor prior words}
   intro i hi
   simp [hi]
 
+-- Stored counts are element counts. The allocation includes all padding.
+def arrayGrant (tag stride count base result cursor : Nat) (words : List Nat)
+    (before after : Nat) : Bool :=
+  let n := (count * stride + 7) / 8
+  decide (tag < 2^32 ∧ (stride = 1 ∨ stride = 8) ∧ result = base ∧
+    cursor = base + 24 + 8 * n ∧ words = tag :: 0 :: count :: List.replicate n 0 ∧
+    before = 531 ∧ after = 719)
+
+theorem arrayGrant_sound {tag stride count base result cursor words before after}
+    (ok : arrayGrant tag stride count base result cursor words before after = true) :
+    result = base ∧ result + 24 + count * stride ≤ cursor ∧
+    cursor < result + 32 + count * stride ∧ words[2]? = some count ∧
+    before = 531 ∧ after = 719 ∧
+    ∀ i, 8*i < count * stride → words[i+3]? = some 0 := by
+  obtain ⟨_, _, rfl, rfl, rfl, rfl, rfl⟩ := of_decide_eq_true ok
+  refine ⟨rfl, by omega, by omega, by simp, rfl, rfl, ?_⟩
+  intro i hi
+  have small : i < (count * stride + 7) / 8 := by omega
+  simp [small]
+
 end heap_layout

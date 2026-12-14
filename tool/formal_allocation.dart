@@ -8,8 +8,93 @@ int _allocationSites(List<String> lines) {
     for (final base in [0, 104, 384]) {
       _allocationImage(lines, target, base);
     }
+    _arraySites(lines, target);
   }
   return lines.length - start;
+}
+
+/// Decode the destination from the relocation, independently of the
+/// operand we supplied. A bound label admits a different incoming count.
+void _arraySites(List<String> lines, Target target) {
+  final arm = target.architecture == .arm64;
+  final Assembler a = arm ? Arm64Assembler() : X64Assembler();
+  final program = ProgramAssembly(target);
+  final frame = program.frame(48, 1, {});
+  final arg = arm ? 1 : 6;
+  final inputs = [
+    for (var n = 0; n <= 6; n++) (arg, n, false),
+    (arg, 2, true),
+    (2, 3, false),
+  ];
+  final symbol = HeapEntry.reserveReferences.symbol;
+  final starts = <int>[];
+  final far = CodeLabel();
+  a.jump(far);
+  for (final (i, (reg, n, incoming)) in inputs.indexed) {
+    starts.add(a.offset);
+    a.constant(arm ? 0 : 7, 3);
+    a.constant(reg, n);
+    if (incoming) a.bind(CodeLabel());
+    final pc = program.call(
+      a,
+      {heapState: 0},
+      1,
+      symbol,
+      2,
+      (s, _) => throw StateError('Expected a heap call to $s'),
+    );
+    frame.safepoint(pc, [.inSlot(i % 4)]);
+  }
+  for (var i = 0; i < 128; i++) {
+    a.breakpoint();
+  }
+  a
+    ..bind(far)
+    ..ret();
+  final built = a.finish({'anchor': 0});
+  final (text, maps) = _finishSites(
+    program,
+    built,
+    {heapState: 0},
+    {3: HeapLayout(0, [], stride: 8)},
+    {symbol},
+  );
+  final trace = _HeapTrace(arm ? 4 : 1, target.system == .linux)
+    ..data(heapSafepoints, maps);
+  final targets = {
+    symbol: 0,
+    for (final MapEntry(key: n, value: id) in referenceAllocations.entries)
+      '${id.library}.${id.name}': n + 1,
+  };
+  final calls = text.relocations
+      .where((r) => r.offset < built.text.bytes.length)
+      .toList();
+  for (final (i, (reg, n, incoming)) in inputs.indexed) {
+    final call = calls[i];
+    if (!text.symbols.containsKey(call.symbol) ||
+        call.kind != (arm ? RelocationKind.call26 : RelocationKind.call32)) {
+      throw StateError('Unresolved array allocation');
+    }
+    final dest = targets[call.symbol]!;
+    final pc = call.offset + 4;
+    final start = built.finalOffset?.call(starts[i]) ?? starts[i];
+    final bytes = Uint8List.sublistView(text.bytes, start, pc);
+    final code = arm ? Uint32List.sublistView(bytes) : bytes;
+    final at = trace.call(lookupFrame, [pc]);
+    final roots = [trace.load(at, 1), trace.load(at + 1, 1)];
+    void check(int dst, int address, bool ok) {
+      lines.add(
+        'example : allocation.arraySite $arm $incoming $reg $n ${5 - i % 4} '
+        '$dst $address $code $roots = $ok := by decide +kernel',
+      );
+    }
+
+    check(dest, pc - start, true);
+    if (n == 2) {
+      check(dest + 1, pc - start, false);
+      check(dest, pc - start + (arm ? 4 : 1), false);
+    }
+  }
 }
 
 typedef _Init = ({int alias, int first, int second});
@@ -93,9 +178,13 @@ void _allocationImage(List<String> lines, Target target, int base) {
     ..ret();
   final built = a.finish({'anchor': 0});
   int finalPc(int pc) => built.finalOffset?.call(pc) ?? pc;
-  final (section, maps) = _finishSites(assembly, built, isolated, inputs, {
-    for (final (_, _, _, symbol) in sites) symbol,
-  });
+  final (section, maps) = _finishSites(
+    assembly,
+    built,
+    isolated,
+    {for (final (fields, _) in inputs) fields: HeapLayout(fields, [])},
+    {for (final (_, _, _, symbol) in sites) symbol},
+  );
   final trace = _HeapTrace(arm ? 4 : 1, target.system == .linux)
     ..data(heapSafepoints, maps);
   for (final (index, (from, to, point, name)) in sites.indexed) {
@@ -143,16 +232,12 @@ Iterable<int> _missCode(Uint8List code, bool arm, int pc, _Init init) {
   ProgramAssembly assembly,
   Assembly built,
   Map<String, int> isolated,
-  List<(int, int)> inputs,
+  Map<int, HeapLayout> classes,
   Set<String> names,
 ) {
   final heap = ManagedHeap.forCalls(
     names,
-    (h) {
-      for (final (fields, _) in inputs) {
-        h.classes[fields] = HeapLayout(fields, []);
-      }
-    },
+    (h) => h.classes.addAll(classes),
     globals: 'globals',
     first: 0,
     count: 0,

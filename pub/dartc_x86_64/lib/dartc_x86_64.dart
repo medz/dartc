@@ -233,6 +233,7 @@ final class X64Assembler() extends Assembler {
 
   @override
   void constant(int d, int value) {
+    final start = offset;
     final zeroExtend = value >= 0 && value < 1 << 32;
     if (!zeroExtend && isImmediate(value)) {
       _reg(0xc7, 0, d);
@@ -242,7 +243,7 @@ final class X64Assembler() extends Assembler {
     _opcode(0xb8 | d & 7, 0, d, wide: !zeroExtend);
     _int32(value);
     if (!zeroExtend) _int32(value >> 32);
-    noteLiteral(d, value);
+    noteLiteral(d, value, move: start);
     _dividend = -1;
   }
 
@@ -501,6 +502,17 @@ final class X64Assembler() extends Assembler {
   void call(String symbol) {
     _byte(0xe8);
     _symbol(.call32, symbol);
+  }
+
+  @override
+  void callWithLength(String symbol, Map<int, String> targets) {
+    final target = foldArgument(rsi, 5, targets);
+    if (target == null) return call(symbol);
+    _bytes.setByte(offset - 5, 0xe8);
+    for (var i = offset - 4; i < offset; i++) {
+      _bytes.setByte(i, 0);
+    }
+    _refs.add(Relocation(offset - 4, .call32, target));
   }
 
   void tailCall(String symbol) {

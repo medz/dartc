@@ -16,8 +16,8 @@ Future<void> _checkHeap(String lean, String bin) async {
   ];
   final checked = _checkLayouts(lines);
   _rewrote(checked, 'HeapLayout.encode');
-  final grants = _grants(lines);
-  _rewrote(grants, 'HeapEntry.reserve and HeapEntry.storage');
+  final grants = _grants(lines) + _arrayGrants(lines);
+  _rewrote(grants, 'instance, byte and reference grants');
   final sites = _allocationSites(lines);
   _rewrote(sites, 'ProgramAssembly.call and frameLookup');
   final services = _checkHeapFrames(lines);
@@ -80,6 +80,58 @@ int _grants(List<String> lines) {
         'example : grant ${!clear} $claim = false := by decide +kernel',
       );
       count++;
+    }
+  }
+  return count;
+}
+
+// Dirty every word and both neighbours. Derive the expected extent from
+// the element type and length, independently of the returned cursor.
+int _arrayGrants(List<String> lines) {
+  var count = 0;
+  for (final (unit, linux) in [(4, false), (4, true), (1, true)]) {
+    for (final cold in [false, true]) {
+      for (final (tag, stride, known) in [
+        (7, 1, false),
+        (3, 8, false),
+        (3, 8, true),
+      ]) {
+        for (final length
+            in known ? referenceAllocations.keys : [0, 1, 2, 7, 8, 9, 31]) {
+          final m = _HeapTrace(unit, linux);
+          final root = m.allocate(7, 104);
+          final start = root + 128;
+          if (cold) {
+            m.allocate(7, m._state(youngLimit) - start - 24);
+            m.objects[root] = 1;
+            m.stack(1, [root, root]);
+          }
+          final extent = 24 + ((stride * length + 7) ~/ 8) * 8;
+          m.store(start - 8, 531);
+          for (var i = 0; i < extent; i += 8) {
+            m.store(start + i, 187 + i);
+          }
+          m.store(start + extent, 719);
+          final result = known
+              ? m.call(referenceAllocations[length]!, [tag])
+              : m.allocate(tag, length);
+          final words = [for (var i = 0; i < extent; i += 8) m.load(start + i)];
+          final claim =
+              'arrayGrant $tag $stride $length $start $result '
+              '${m._state(youngCursor)}';
+          final guards = '${m.load(start - 8)} ${m.load(start + extent)}';
+          lines.add(
+            'example : $claim $words $guards = true := by decide +kernel',
+          );
+          if (length == 1) {
+            words.last = 1;
+            lines.add(
+              'example : $claim $words $guards = false := by decide +kernel',
+            );
+          }
+          count++;
+        }
+      }
     }
   }
   return count;
