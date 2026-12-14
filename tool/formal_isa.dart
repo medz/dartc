@@ -63,20 +63,29 @@ int _quotients(StringBuffer out) {
       for (var i = 0; i < words.lengthInBytes; i += 4)
         words.getUint32(i, .little),
     ];
-    final overflow = CodeLabel();
-    final x = X64Assembler()
+    X64Assembler prepare() => X64Assembler()
       ..constant(11, d)
       ..mov(0, 12)
-      ..mov(10, 2)
+      ..mov(10, 2);
+    final x = prepare()
+      ..cqo()
+      ..idiv(11);
+    final overflow = CodeLabel();
+    final checked = prepare()
       ..binaryImmediate(.cmp, 11, -1)
       ..jumpIf(.equal, overflow)
       ..cqo()
       ..idiv(11)
       ..bind(overflow);
-    out.writeln(
-      'example : quotient.accepts $d ${BigInt.from(m).toUnsigned(64)} $k '
-      '$arm ${x.finish().text.bytes} = true := by decide +kernel',
-    );
+    final factor = BigInt.from(m).toUnsigned(64);
+    final code = checked.finish().text.bytes;
+    final test = k == 0 ? 'amd $d $factor $k' : 'guarded $d';
+    out
+      ..writeln(
+        'example : quotient.accepts $d $factor $k '
+        '$arm ${x.finish().text.bytes} = true := by decide +kernel',
+      )
+      ..writeln('example : quotient.$test $code = true := by decide +kernel');
     count++;
   }
   return count;

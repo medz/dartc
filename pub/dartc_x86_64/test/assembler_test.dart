@@ -16,6 +16,22 @@ void main() {
     }
   });
 
+  test('a second entry at CQO invalidates the dividend and divisor', () {
+    final overflow = CodeLabel(), entry = CodeLabel();
+    final a = X64Assembler()
+      ..jumpIf(.equal, entry)
+      ..constant(11, 50)
+      ..mov(0, 12)
+      ..binaryImmediate(.cmp, 11, -1)
+      ..jumpIf(.equal, overflow)
+      ..bind(entry)
+      ..cqo()
+      ..idiv(11)
+      ..bind(overflow);
+    final bytes = a.finish().text.bytes;
+    expect(bytes.skip(bytes.length - 5), [0x48, 0x99, 0x49, 0xf7, 0xfb]);
+  });
+
   test('mandatory prefixes precede REX and extended register fields', () {
     final a = X64Assembler()
       ..storeWidth(.u8, 6, const Memory(0), scratch: 0)

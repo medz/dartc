@@ -147,13 +147,23 @@ selects the original divisor exactly for a negative remainder. Adding it
 gives the Euclidean result required by [num.%](../src/sdk/std/lib/core/num.dart#L126-L152).
 The mask must survive MSUB and ASR, and AND must overwrite the shift result.
 
-On x86-64 a positive divisor cannot equal the all-ones overflow
-operand. MOVABS may replace that adjacent compare, its equality branch
-and CQO. The multiply overwrites RDX and IDIV leaves arithmetic flags
-undefined. The check assumes the ISA semantics of
-these instructions, including modular multiplication for the low word.
-It checks representative register assignments. The assembler must see
-every incoming edge at a bound label and retain both inputs until use.
+On x86-64 a positive divisor cannot equal the all-ones overflow operand.
+MOVABS can start at CQO or at the adjacent overflow check. The high
+product overwrites RDX. When the full product also needs a shift, the
+eight bytes of that check and CQO can instead hold TEST RAX,−2³⁰ and JZ.
+The sign-extended mask selects exactly the nonnegative 30-bit inputs.
+At scale `s = 2^(30 + bitLength(d))`, the multiplier `⌊s/d⌋ + 1`
+fits the positive immediate and its product with any such input fits
+in one signed word. `guarded_sound` checks the emitted guard, both
+destinations and both paths. Other inputs take CQO and IDIV by the
+same positive divisor. Neither path must preserve arithmetic flags.
+
+The checker assumes the ISA semantics of [TEST](https://www.felixcloutier.com/x86/test),
+[IMUL](https://www.felixcloutier.com/x86/imul) and
+[IDIV](https://www.felixcloutier.com/x86/idiv), including modular
+multiplication for the low word. It checks representative register
+assignments. The assembler must see every incoming edge at a bound
+label and retain both inputs until use.
 
 ## Native instruction encoding
 

@@ -283,15 +283,7 @@ final class X64Assembler() extends Assembler {
   void divideUnsigned(int m) => _reg(0xf7, 6, m);
   int _dividend = -1, _extended = -1, _overflowTest = -1;
 
-  // The high product overwrites RDX. Start MOVABS at CQO, or at the
-  // preceding CMP divisor,-1 and JE when the divisor is known positive.
-  void _multiplier(int factor) {
-    var at = offset - 2;
-    if (_branches.lastOrNull case _Branch(:final start, opcode: 0x74)
-        when start == _overflowTest && start + 2 == at) {
-      _branches.removeLast();
-      at = start - 4;
-    }
+  void _multiplier(int at, int factor) {
     _bytes.setByte(at, 0x48);
     _bytes.setByte(at + 1, 0xba);
     for (var i = 0; i < 8; i++) {
@@ -305,6 +297,28 @@ final class X64Assembler() extends Assembler {
     }
   }
 
+  // TEST RAX,-2^30 and JZ occupy exactly the positive divisor's dead
+  // overflow check and CQO. For 30-bit inputs one low product suffices.
+  void _boundedDivision(int m, int n, int divisor) {
+    final small = CodeLabel(), done = CodeLabel();
+    const test = [0x48, 0xa9, 0, 0, 0, 0xc0, 0x74];
+    for (var i = 0; i < test.length; i++) {
+      _bytes.setByte(offset - 8 + i, test[i]);
+    }
+    _branches.add(_Branch(offset - 2, 0x74, small));
+    _opcode(0x99, 0, 0);
+    _reg(0xf7, 7, m);
+    _branch(0xeb, done);
+    bind(small);
+    final shift = 30 + divisor.bitLength;
+    final factor = (1 << shift) ~/ divisor + 1;
+    imulImmediate(rax, n, factor);
+    shiftImmediate(.shr, rax, shift);
+    imulImmediate(rdx, rax, -divisor);
+    binary(.add, rdx, n);
+    bind(done);
+  }
+
   void idiv(int m) {
     final n = _dividend;
     final divisor = literalOf(m);
@@ -314,7 +328,14 @@ final class X64Assembler() extends Assembler {
         n > 0 &&
         n != rdx) {
       if (reciprocal(divisor) case (final factor, final bits)) {
-        _multiplier(factor);
+        var at = offset - 2;
+        if (_branches.lastOrNull case _Branch(:final start, opcode: 0x74)
+            when start == _overflowTest && start + 2 == at) {
+          _branches.removeLast();
+          if (bits > 0) return _boundedDivision(m, n, divisor);
+          at = start - 4;
+        }
+        _multiplier(at, factor);
         _reg(0xf7, 5, rdx);
         if (factor < 0) binary(.add, rdx, n);
         mov(rax, n);

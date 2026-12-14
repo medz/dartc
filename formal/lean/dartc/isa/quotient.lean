@@ -8,8 +8,8 @@ private abbrev base : Nat := 2 ^ 64
 
 -- Round a scaled reciprocal upward. At the largest magnitude the error
 -- must be at most one unit in the numerator of the original division.
-def valid (d m s : Nat) : Bool :=
-  0 < d && m < base && 0 < s && s < m * d && (m * d - s) * bound ≤ s
+def valid (d m s : Nat) (limit : Nat := bound) : Bool :=
+  0 < d && m < base && 0 < s && s < m * d && (m * d - s) * limit ≤ s
 
 -- The trial shift increases on each continuation. At log2 d even the
 -- largest possible gap fits, and the next doubling is unnecessary.
@@ -53,9 +53,9 @@ theorem result (current : r + d * q = base * 2 ^ k) (small : r < d)
   rw [Nat.mul_right_comm] at e
   exact e
 
-theorem interval (h : valid d m s = true) (y : Nat) (mag : y ≤ bound) :
+theorem interval (h : valid d m s limit = true) (y : Nat) (mag : y ≤ limit) :
     y / d * s ≤ y * m ∧ (0 < y → y / d * s < y * m) ∧
-    y * m ≤ (y / d + 1) * s ∧ (y < bound → y * m < (y / d + 1) * s) := by
+    y * m ≤ (y / d + 1) * s ∧ (y < limit → y * m < (y / d + 1) * s) := by
   simp only [valid, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨hd, _⟩, _⟩, round⟩, error⟩ := h
   have left : (y / d * s) * d ≤ y * s := by
@@ -205,17 +205,88 @@ def arm (d m k : Nat) (code : List Nat) : Bool :=
 private def bytes (n x : Nat) : List Nat :=
   (List.range n).map fun i => x / 256 ^ i % 256
 
+private def setup (d : Nat) :=
+  [0x41, 0xbb] ++ bytes 4 d ++ [0x4c, 0x89, 0xe0, 0x49, 0x89, 0xd2]
+
+private def residual (d : Nat) :=
+  let product := if d ≤ 128 then [0x6b, 0xd0, 256 - d]
+    else [0x69, 0xd0] ++ bytes 4 (2 ^ 32 - d)
+  [0x48] ++ product ++ [0x4c, 1, 0xe2]
+
 -- R11 holds the divisor, R12 the preserved dividend. RAX and RDX
 -- receive quotient and remainder. A positive divisor excludes -1.
 def amd (d m k : Nat) (code : List Nat) : Bool :=
-  let product := if d ≤ 128 then [0x6b, 0xd0, 256 - d]
-    else [0x69, 0xd0] ++ bytes 4 (2 ^ 32 - d)
   let tail := [0x48, 0xba] ++ bytes 8 m ++ [0x48, 0xf7, 0xea] ++
     (if m ≥ bound then [0x4c, 1, 0xe2] else []) ++
     [0x4c, 0x89, 0xe0, 0x48, 0xc1, 0xe8, 63] ++
     (if k = 0 then [] else [0x48, 0xc1, 0xfa, k]) ++
-    [0x48, 1, 0xd0, 0x48] ++ product ++ [0x4c, 1, 0xe2]
-  code == [0x41, 0xbb] ++ bytes 4 d ++ [0x4c, 0x89, 0xe0, 0x49, 0x89, 0xd2] ++ tail
+    [0x48, 1, 0xd0] ++ residual d
+  code == setup d ++ tail
+
+private def scale (d : Nat) := 2 ^ (31 + d.log2)
+private def multiplier (d : Nat) := scale d / d + 1
+
+-- The divisor lies strictly between powers of two. The rounded
+-- multiplier fits IMUL's signed immediate, even at the largest divisor.
+theorem low_factor (lo : 2 ^ d.log2 < d) (hi : d < 2^31) :
+    multiplier d < 2^31 ∧ valid d (multiplier d) (scale d) (2^30) = true := by
+  have pow := Nat.pow_pos (n := d.log2) (by decide : 0 < 2)
+  have pos : 0 < d := by omega
+  have upper : d < 2^(d.log2 + 1) := Nat.lt_log2_self
+  rw [Nat.pow_succ] at upper
+  have s : scale d = 2^31 * 2^d.log2 := Nat.pow_add _ _ _
+  have fits : multiplier d < 2^31 := by
+    have b : scale d / d < 2^31 - 1 := (Nat.div_lt_iff_lt_mul pos).mpr (by omega)
+    unfold multiplier
+    omega
+  have split := Nat.div_add_mod (scale d) d
+  have rest := Nat.mod_lt (scale d) pos
+  have product : multiplier d * d = scale d + (d - scale d % d) := by
+    rw [multiplier, Nat.add_mul, Nat.one_mul, Nat.mul_comm (scale d / d)]
+    omega
+  refine ⟨fits, ?_⟩
+  simp only [valid, base, Bool.and_eq_true, decide_eq_true_eq]
+  omega
+
+-- TEST sign extends its immediate. The zero flag accepts precisely the
+-- unsigned inputs for which the low product contains the entire product.
+private abbrev narrow (w : BitVec 64) := (w &&& 0xffffffffc0000000#64) = 0
+
+def selected (d : Nat) (w : BitVec 64) : Int :=
+  if narrow w then ↑(w.toNat * multiplier d / scale d) else w.toInt.tdiv d
+
+def guarded (d : Nat) (code : List Nat) : Bool :=
+  let low := [0x49, 0x69, 0xc4] ++ bytes 4 (multiplier d) ++
+    [0x48, 0xc1, 0xe8, 31 + d.log2] ++ residual d
+  decide (2^d.log2 < d ∧ d < 2^31 ∧ 31 + d.log2 < 64) &&
+    code == setup d ++ [0x48, 0xa9, 0, 0, 0, 0xc0, 0x74, 7,
+      0x48, 0x99, 0x49, 0xf7, 0xfb, 0xeb, low.length] ++ low
+
+theorem guarded_sound (h : guarded d code = true) (w : BitVec 64) :
+    0 < d ∧ multiplier d < 2^31 ∧
+    (narrow w → w.toNat * multiplier d < 2^63) ∧
+    selected d w = w.toInt.tdiv d ∧
+    w.toInt + selected d w * (-(d : Int)) = w.toInt.tmod d := by
+  simp only [guarded, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨lo, hi, _⟩, _⟩ := h
+  have ⟨fits, valid⟩ := low_factor lo hi
+  have test : narrow w ↔ w < 0x40000000#64 := by unfold narrow; bv_decide
+  rw [BitVec.lt_def] at test
+  change narrow w ↔ w.toNat < 2^30 at test
+  have exactQ : selected d w = w.toInt.tdiv d := by
+    unfold selected
+    split
+    · rename_i small
+      have mag := test.mp small
+      have ⟨low, _, _, high⟩ := interval valid w.toNat (by omega)
+      rw [Nat.div_eq_of_lt_le low (high mag), BitVec.toInt_eq_toNat_of_lt (by omega),
+          Int.ofNat_tdiv]
+    · rfl
+  refine ⟨Nat.lt_of_le_of_lt (Nat.zero_le _) lo, fits, ?_, exactQ, ?_⟩
+  · intro small
+    have := Nat.mul_le_mul (Nat.le_of_lt (test.mp small)) (Nat.le_of_lt fits)
+    omega
+  · rw [exactQ, Int.tmod_def, Int.mul_neg, Int.mul_comm, Int.sub_eq_add_neg]
 
 def accepts (d m k : Nat) (a x : List Nat) : Bool :=
   d < 2 ^ 31 && k < 31 && valid d m (base * 2 ^ k) && arm d m k a && amd d m k x
