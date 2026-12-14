@@ -29,7 +29,7 @@ extension _Memory on WordBlock {
       add(MulI64(offset, number(width)));
   ValueId distance(ValueId base, ValueId address) => add(SubI64(address, base));
   ValueId advance(ValueId base, ValueId index, int stride) =>
-      add(AddI64(base, scaled(index, stride)));
+      add(SubProductI64(base, index, number(-stride)));
 
   ValueId larger(ValueId a, ValueId b) =>
       add(SelectI64(add(SignedLessI64(a, b)), b, a));

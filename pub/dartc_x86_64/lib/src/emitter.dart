@@ -433,9 +433,20 @@ final class _Emitter(
       case UnsignedDivideI64(:final left, :final right):
         _divide(d, left, right);
       case SubProductI64(:final from, :final left, :final right):
-        _multiply(_other, left, right);
-        _into(d, from);
-        a.binary(.sub, d, _other);
+        if (alloc.constants[right] case final n?
+            when X64Assembler.isImmediate(-n)) {
+          final base = _read(from, _tmp), index = _read(left, _other);
+          if (_shift(-n) case final shift? when shift <= 3) {
+            a.lea(d, Memory(base, index: index, shift: shift));
+          } else {
+            a.imulImmediate(_other, index, -n);
+            a.lea(d, Memory(base, index: _other));
+          }
+        } else {
+          _multiply(_other, left, right);
+          _into(d, from);
+          a.binary(.sub, d, _other);
+        }
       case EqualI64() || SignedLessI64():
         final condition = _compare(op);
         a

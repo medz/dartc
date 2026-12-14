@@ -15,6 +15,29 @@ extension on _HeapTrace {
     );
   }
 
+  List<int> _watchLines() {
+    final words = <int>[];
+    final marks = _state(64) + _HeapTrace.arena ~/ 16;
+    final service = fixed ? 'hole' : 'refill';
+    observeLoad = (owner, at) {
+      final delta = marks - at;
+      if (owner.name == service &&
+          delta > 0 &&
+          delta <= (1 << 25) + 8 &&
+          delta % 8 == 0) {
+        words.add(delta ~/ 8 - 1);
+      }
+    };
+    return words;
+  }
+
+  void _checkScan(List<String> lines, int prefix, int stop, List<int> reads) {
+    final grant = (_relative(youngCursor), _relative(youngLimit));
+    final claim = 'runs.scanned $prefix $stop $grant';
+    lines.add('example : $claim $reads = true := by decide +kernel');
+    lines.add('example : $claim ${[0, ...reads]} = false := by decide +kernel');
+  }
+
   // Locate the line table through the barrier's mark origin. Its contents
   // must agree with the extents of the actual live allocations.
   void _stamp(List<String> lines, List<(int, int)> live, int word) {
@@ -34,6 +57,9 @@ int _checkRuns(List<String> lines) {
   final start = lines.length;
   for (final (unit, linux) in [(4, false), (4, true), (1, true)]) {
     _wordSweep(lines, _HeapTrace(unit, linux));
+    for (final (prefix, stop) in [(32, 64), (2016, 2048), (2048, 8224)]) {
+      _firstRun(lines, _HeapTrace(unit, linux), prefix, stop);
+    }
     _pressure(lines, _HeapTrace(unit, linux));
     for (final bytes in [32, 40, 48, 56]) {
       _prefix(lines, _HeapTrace(unit, linux), bytes);
@@ -128,6 +154,20 @@ void _wordSweep(List<String> lines, _HeapTrace m) {
   );
 }
 
+// The two roots delimit the whole initial run. Its last line can be
+// in the word that supplied the first line or beyond several blank words.
+void _firstRun(List<String> lines, _HeapTrace m, int prefix, int stop) {
+  final left = _HeapTrace.arena + m._array(prefix);
+  m._array(stop - prefix);
+  final right = _HeapTrace.arena + m._array(32);
+  m.objects[left] = 0;
+  m.objects[right] = 1;
+  m.stack(1, [left, right]);
+  final reads = m._watchLines();
+  m.call(collectGarbage, []);
+  m._checkScan(lines, prefix, stop, reads);
+}
+
 void _compactLines(List<String> lines, _HeapTrace m) {
   const base = _HeapTrace.arena;
   for (var i = 0; i < 15; i++) {
@@ -136,7 +176,9 @@ void _compactLines(List<String> lines, _HeapTrace m) {
   final root = m.allocate(1);
   m.objects[root] = 0;
   m.stack(1, [root, root]);
+  final reads = m._watchLines();
   m.call(collectGarbage, []);
+  m._checkScan(lines, 512, m._relative(48), reads);
   final lo = root - base;
   final live = [(lo, lo + 32)];
   m._stamp(lines, live, 0);
@@ -156,7 +198,7 @@ void _returnGrant(List<String> lines, _HeapTrace m, int width) {
   }
   m.data(heapLayouts, HeapLayout.encode(m.classes));
   final reads = <int>[];
-  m.observeLoad = (at) => reads.add(at - _HeapTrace._symbols[heapState]!);
+  m.observeLoad = (_, at) => reads.add(at - _HeapTrace._symbols[heapState]!);
   int reserve(int key) =>
       m.call(fixedAllocations[width]!, [key]) - _HeapTrace.arena;
   final first = reserve(tag);

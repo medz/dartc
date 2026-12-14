@@ -255,7 +255,8 @@ int _scaledCode(StringBuffer out) {
       64,
       128,
       256,
-      if (!a64) ...[-129, -128, -8, 127],
+      for (final stride in [1, 2, 4, 8, 16, 32, 256]) -stride,
+      if (!a64) ...[-2147483647, -129, -128, 127, 2147483648],
     ]) {
       final f = WordBuilder(_self), b = f.block(2);
       final [p, tag] = b.parameters;
@@ -271,8 +272,8 @@ int _scaledCode(StringBuffer out) {
         'example : reader.selects $a64 $words ($factor) = $ok := by decide +kernel',
       );
       check(code, true);
-      if (factor == 8) {
-        check([...code]..[a64 ? 0 : 3] ^= a64 ? 1024 : 8, false);
+      if (factor.abs() == 8) {
+        check([...code]..[a64 ? 0 : 3] ^= a64 ? 1024 : 64, false);
         check([...code]..[a64 ? 0 : 2] ^= 1, false);
       }
       count++;

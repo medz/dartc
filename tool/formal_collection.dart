@@ -55,7 +55,7 @@ final class _HeapTrace(
   final grants = <int>[];
   final fills = <(int, int, int)>[];
   int Function(int, int)? foreign;
-  void Function(int)? observeLoad;
+  void Function(Declaration, int)? observeLoad;
   void Function(int)? observeMark;
   var _sp = frame, collections = 0;
 
@@ -90,8 +90,8 @@ final class _HeapTrace(
     return result;
   }
 
-  int _read(int at, AccessWidth width) {
-    observeLoad?.call(at);
+  int _read(Declaration owner, int at, AccessWidth width) {
+    observeLoad?.call(owner, at);
     final value = load(at, width.bytes);
     if (at > frame && at < frame + 12288 && (at - frame) % 4096 >= 16) {
       readAt.add(at - frame);
@@ -134,9 +134,10 @@ final class _HeapTrace(
           DataAddress(:final symbol) => _symbols[symbol]!,
           FrameAddress() => frame,
           CopyI64() => a.single,
-          LoadReference(:final offset) => _read(a.single + offset, .word),
+          LoadReference(:final offset) => _read(id, a.single + offset, .word),
           StackSpace(:final bytes) => _sp -= bytes,
           LoadWord(:final offset, :final width) => _read(
+            id,
             a.single + offset,
             width,
           ),
@@ -481,7 +482,7 @@ void _oldStore(List<String> lines, _HeapTrace m, Declaration? operation) {
   m.store(a.last + heapFormat.offsetOf(0), 42);
   final index = operation == _storeBody.declaration ? 1 : 0;
   final owner = a[index], reads = <int>[];
-  m.observeLoad = (at) {
+  m.observeLoad = (_, at) {
     if (marks.contains(at)) reads.add(at);
   };
   for (var i = 0; i < 2; i++) {

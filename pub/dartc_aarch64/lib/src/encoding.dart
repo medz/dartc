@@ -47,7 +47,8 @@ enum Condition(final int bits) {
   Condition get inverse => values[index ^ 1];
 }
 
-int addRegisters(int d, int n, int m) => 0x8b000000 | m << 16 | n << 5 | d;
+int addRegisters(int d, int n, int m, [int shift = 0]) =>
+    0x8b000000 | m << 16 | shift << 10 | n << 5 | d;
 int orRegisters(int d, int n, int m) => 0xaa000000 | m << 16 | n << 5 | d;
 int shiftLeftRegister(int d, int n, int m) => 0x9ac02000 | m << 16 | n << 5 | d;
 

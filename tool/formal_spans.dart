@@ -63,7 +63,7 @@ int _spanSearches(List<String> lines) {
 
       final route = _SpanRoute(free);
       final occupied = route.index(state);
-      m.observeLoad = route.read;
+      m.observeLoad = (_, at) => route.read(at);
       final got = (array(request) - base, state(youngLimit) - base);
       m.observeLoad = null;
       final claim = route.check(request, got.$1, occupied, route.index(state));

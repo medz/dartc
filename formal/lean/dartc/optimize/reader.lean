@@ -194,46 +194,55 @@ theorem projects_sound (ok : projects after code = true) (p : Word) :
     simp only [BitVec.sub_eq_add_neg, BitVec.add_assoc, h, Indexed.reads, first, op]
   · contradiction
 
--- AAPCS64 SUB X0,X0,X1,LSL #k and RET. On System V IMUL R11,RSI,
--- signed immediate followed by MOV RAX,RDI, SUB RAX,R11 and RET.
+-- AArch64 adds or subtracts a shifted index. System V LEA reads
+-- either RSI with a scale, or the low product in R11.
 inductive Product where
-  | shift (k : Nat)
+  | sub (k : Nat)
+  | add (k : Nat)
   | immediate (value : Word)
 
 def decode (arm : Bool) (code : List Nat) : Option Product := do
   if arm then
     let [op, 0xd65f03c0] := code | none
     let k := op / 1024 % 64
-    guard (op = 0xcb010000 + k * 1024)
-    return .shift k
+    if op = 0xcb010000 + k * 1024 then return .sub k
+    guard (op = 0x8b010000 + k * 1024)
+    return .add k
   else
     match code with
-    | [0x4c,0x6b,0xde,n,0x48,0x89,0xf8,0x4c,0x29,0xd8,0xc3] =>
+    | [0x48,0x8d,4,sib,0xc3] =>
+        guard (sib < 256 ∧ sib % 64 = 0x37)
+        return .add (sib / 64)
+    | [0x4c,0x6b,0xde,n,0x4a,0x8d,4,0x1f,0xc3] =>
+        guard (n < 256)
         return .immediate ((BitVec.ofNat 8 n).signExtend 64)
-    | [0x4c,0x69,0xde,a,b,c,d,0x48,0x89,0xf8,0x4c,0x29,0xd8,0xc3] =>
+    | [0x4c,0x69,0xde,a,b,c,d,0x4a,0x8d,4,0x1f,0xc3] =>
+        guard (a < 256 ∧ b < 256 ∧ c < 256 ∧ d < 256)
         let n := a + 256 * (b + 256 * (c + 256 * d))
         return .immediate ((BitVec.ofNat 32 n).signExtend 64)
     | _ => none
 
 def Product.factor : Product → Word
-  | .shift k => BitVec.twoPow 64 k
-  | .immediate n => n
+  | .sub k => BitVec.twoPow 64 k
+  | .add k => -BitVec.twoPow 64 k
+  | .immediate n => -n
 
-def Product.run (tag : Word) : Product → Word
-  | .shift k => tag <<< k
-  | .immediate n => tag * n
+def Product.run (p tag : Word) : Product → Word
+  | .sub k => p - (tag <<< k)
+  | .add k => p + (tag <<< k)
+  | .immediate n => p + tag * n
 
 def selects (a : Bool) (code : List Nat) (factor : Word) : Bool :=
   decide ((decode a code).map Product.factor = some factor)
 
 theorem selects_sound (ok : selects a code factor = true) (p tag : Word) :
-    (decode a code).map (fun op => p - op.run tag) = some (p - tag * factor) := by
+    (decode a code).map (Product.run p tag) = some (p - tag * factor) := by
   cases h : decode a code with
   | none => simp [selects, h] at ok
   | some op =>
     simp only [selects, h, Option.map_some, decide_eq_true_eq, Option.some.injEq] at ok
     subst factor
-    cases op <;> simp only [Option.map_some, Product.run, Product.factor, BitVec.shiftLeft_eq_mul_twoPow]
+    cases op <;> simp [Product.run, Product.factor, BitVec.sub_eq_add_neg, BitVec.mul_neg]
 
 -- The object is in RDI. The index is either RSI or the word at RDI.
 -- A positive factor needs NEG before the scale in the SIB byte.

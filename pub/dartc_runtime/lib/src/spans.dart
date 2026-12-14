@@ -489,46 +489,50 @@ LirFunction _hole({required bool everyAllocation, required bool compact}) {
     UnsignedDivideI64(entry.distance(start, at), entry.number(width)),
   );
   final keep = packed ? entry.add(LoadWord(stop, .byte, 7)) : entry.number(0);
-  entry.add(StoreWord(stop, entry.number(packed ? 127 : 1), .byte, 7));
-  var b = entry;
-  ValueId skip(ValueId first, {required bool used}) {
-    final index = packed
-        ? b.scaled(b.add(UnsignedDivideI64(first, b.number(64))), 8)
-        : first;
-    final base = b.add(SubI64(lines, index));
-    final offset = packed
-        ? b.add(SubProductI64(first, index, b.number(8)))
-        : null;
-    final group = f.block(packed ? 2 : 1), more = f.block(), finish = f.block();
-    b.end = Jump(group.edge([base, ?offset]));
-    final ptr = group.parameters.first;
-    final word = group.add(LoadWord(ptr, .word));
-    final select = used ? group.add(SubI64(group.number(-1), word)) : word;
-    final bits = packed
-        ? group.add(ShiftLeftI64(select, group.parameters.last))
-        : select;
-    group.end = Branch(bits, finish.edge(), more.edge());
-    more.end = Jump(
-      group.edge([more.offset(ptr, -8), if (packed) more.number(0)]),
-    );
-    b = finish;
-    final count = b.add(CountZerosI64(bits));
-    final n = b.distance(ptr, lines);
-    if (!packed) {
-      return b.add(AddI64(n, b.add(UnsignedDivideI64(count, b.number(8)))));
-    }
-    final bit = b.add(AddI64(group.parameters.last, count));
-    return b.advance(bit, n, 8);
-  }
-
-  final first = skip(i, used: true);
-  final last = skip(first, used: false);
+  // A free bit followed by a busy bit ends both scans, even at capacity.
+  entry.add(StoreWord(stop, entry.number(127), .byte, 7));
+  final index = packed
+      ? entry.scaled(entry.add(UnsignedDivideI64(i, entry.number(64))), 8)
+      : i;
+  final base = entry.add(SubI64(lines, index));
+  final offset = packed
+      ? entry.add(SubProductI64(i, index, entry.number(8)))
+      : null;
+  final scan = f.block(packed ? 2 : 1), next = f.block(), free = f.block();
+  entry.end = Jump(scan.edge([base, ?offset]));
+  final ptr = scan.parameters.first;
+  final word = scan.add(LoadWord(ptr, .word));
+  final holes = scan.add(SubI64(scan.number(-1), word));
+  final bits = packed
+      ? scan.add(ShiftLeftI64(holes, scan.parameters.last))
+      : holes;
+  scan.end = Branch(bits, free.edge(), next.edge());
+  next.end = Jump(
+    scan.edge([next.offset(ptr, -8), if (packed) next.number(0)]),
+  );
+  final count = free.add(CountZerosI64(bits));
+  final bit = packed ? free.add(AddI64(scan.parameters.last, count)) : count;
+  final first = free.advance(bit, free.distance(ptr, lines), 8);
+  // The first free bit belongs to this word. Only an empty suffix
+  // needs a later word to find the end of the run.
+  final rest = free.add(ShiftLeftI64(word, bit));
+  final more = f.block(1);
+  var b = f.block(2);
+  free.end = Branch(rest, b.edge([first, rest]), more.edge([ptr]));
+  final p = more.offset(more.parameters.single, -8);
+  final occupied = more.add(LoadWord(p, .word));
+  final span = more.distance(p, lines);
+  more.end = Branch(
+    occupied,
+    b.edge([more.scaled(span, 8), occupied]),
+    more.edge([p]),
+  );
+  final endCount = b.add(CountZerosI64(b.parameters.last));
+  final last = b.add(AddI64(b.parameters.first, endCount));
   b.add(StoreWord(stop, keep, .byte, 7));
-  final cursor = b.advance(start, first, width);
-  final to = b.advance(start, last, width);
-  var limit = packed
-      ? b.add(SelectI64(b.add(SignedLessI64(end, to)), end, to))
-      : to;
+  final cursor = b.advance(start, first, _lineBytes);
+  final to = b.advance(start, last, _lineBytes);
+  var limit = b.smaller(end, to);
   if (extend) {
     final inside = f.block(), done = f.block(1);
     b.end = Branch(

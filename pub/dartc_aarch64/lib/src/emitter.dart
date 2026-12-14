@@ -487,7 +487,9 @@ final class FunctionEmitter(
       case SubProductI64(:final from, :final left, :final right):
         final x = _read(left, _left);
         final base = _read(from, 8);
-        _words.add(switch (_power(right)) {
+        final factor = _allocation.constants[right] ?? 0;
+        _words.add(switch (exponentOf(factor.abs())) {
+          final shift? when factor < 0 => addRegisters(d, base, x, shift),
           final shift? => subRegisters(d, base, x, shift),
           null => subtractProduct(d, x, _read(right, _right), base),
         });

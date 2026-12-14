@@ -68,6 +68,43 @@ theorem pressure_sound (h : pressure prior old spent live young next = true) :
   obtain ⟨rfl, rfl⟩ := of_decide_eq_true h
   split <;> simp <;> omega
 
+-- A live prefix and the next header (or the sentinel) determine the
+-- first free run. Its endpoint is the first occupied bit after the gap.
+def scanned (low stop : Nat) (grant : Span) (reads : List Nat) : Bool :=
+  decide (low < stop ∧ grant = (low, stop) ∧
+    reads = List.range (stop / 2048 + 1))
+
+theorem scanned_sound (h : scanned low stop grant reads = true) :
+    grant = (low, stop) ∧ reads.Nodup ∧
+    (∀ i, i ∈ reads ↔ 2048 * i ≤ stop) ∧
+    (∀ k, grant.1 ≤ k → k < grant.2 → k / 2048 ∈ reads) := by
+  obtain ⟨_, rfl, rfl⟩ := of_decide_eq_true h
+  refine ⟨rfl, List.nodup_range, ?_, ?_⟩
+  · intro i
+    rw [List.mem_range]
+    omega
+  · simp only [List.mem_range]
+    omega
+
+-- The starting position and the leading occupied bits fit in one
+-- word whenever the shifted complement is nonzero.
+theorem continuation (w : BitVec 64) (skip : Nat)
+    (hit : (~~~w <<< skip) ≠ 0#64) :
+    let count := (~~~w <<< skip).clz.toNat
+    skip + count < 64 ∧ w.getLsbD (63 - (skip + count)) = false ∧
+      w <<< ((skip + count) % 64) = (w <<< skip) <<< count := by
+  have lt := BitVec.clz_lt_iff_ne_zero.mpr hit
+  rw [BitVec.lt_def] at lt
+  change (~~~w <<< skip).clz.toNat < 64 at lt
+  have bit := BitVec.getLsbD_true_clz_of_ne_zero (by decide) hit
+  simp at bit
+  dsimp only
+  have pos : skip + (~~~w <<< skip).clz.toNat < 64 := by omega
+  refine ⟨pos, ?_, ?_⟩
+  · rw [Nat.add_comm, ← Nat.sub_sub]
+    exact bit.2.2
+  · rw [Nat.mod_eq_of_lt pos, BitVec.shiftLeft_add]
+
 -- Rounding up the left endpoint and down the right endpoint identifies
 -- exactly those runs containing a whole empty word.
 def wide (s : Span) : Bool := decide ((s.1 + 2047) / 2048 < s.2 / 2048)

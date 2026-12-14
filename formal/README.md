@@ -28,7 +28,7 @@ proof does not cover fails.
 | [Native instruction encoding](lean/dartc/isa/encoding.lean) | A64 logical operations apply the requested mask, local branches reach their labels and x86-64 LEA computes the requested address | Instruction bytes, symbols, relocations and the offset map from the ISA assemblers |
 | [Signed division](lean/dartc/isa/quotient.lean) | A rounded reciprocal gives the truncating quotient and signed remainder for every 64-bit dividend. Sign correction gives the Euclidean remainder | A64 words through remainder adjustment and x86-64 bytes through division |
 | [Reading by class tag](lean/dartc/optimize/reader.lean) | A tag comparison or an exact pair selects the same operands and operation | Dispatch MIR, the projection from the leaf inliner and its lowered loads |
-| [Scaled addresses](lean/dartc/optimize/reader.lean) | Subtracting the tag times a stride gives the selected address | Complete AAPCS64 and System V leaves using a shift or signed immediate |
+| [Scaled addresses](lean/dartc/optimize/reader.lean) | A signed stride selects the same address modulo 2⁶⁴ | Complete AAPCS64 ADD and SUB leaves and System V LEA leaves with a scaled index or signed IMUL immediate |
 | [Field products](lean/dartc/optimize/reader.lean) | Multiplying by the selected word gives the wrapped product of the two fields | Complete System V x64 leaves with a base or scaled index, either factor order and signed displacements |
 | [Inlined field readers](lean/dartc/optimize/leaf.lean) | Expanding a straight-line scalar leaf preserves the caller's result for every input and fixed heap | The MIR before and after `LeafInliner.inline` and mutations of the expanded body |
 | [x86-64 word selection](lean/dartc/x86_64/selection.lean) | A conditional move selects the requested word after a wrapping sum, and an immediate right shift implements unsigned division by a power of two | Complete leaves from `compileFunction` and mutations of their instruction bytes |
@@ -383,8 +383,13 @@ original free byte for those runs. Lowered region exits exercise both an
 unchanged grant and a refill without collection. Stress lowering cannot
 rewind over the allocations.
 
-The [sweep binding](../tool/formal_runs.dart) reads the actual occupancy
-words. [Its checker](lean/dartc/runtime/runs.lean) reconstructs each bit
+The [sweep binding](../tool/formal_runs.dart) observes the loads made by
+the runtime LIR. Live objects delimit the first gap. The scanner must
+read each word up to the next live line or the sentinel exactly once.
+For a nonzero shifted complement the first free bit remains in the
+current word. Shifting past the occupied prefix therefore preserves the
+rest of the word without wrapping the shift count.
+[The checker](lean/dartc/runtime/runs.lean) reconstructs each bit
 from the live intervals, including the compact encoding. It checks the
 prefix before a marked granule, the order of grants, the transfer of a
 remaining group and the growth of the allocation allowance. One trace
