@@ -29,6 +29,7 @@ final class _Builder(
       sources.discardsResult(element);
   final _locals = <Element, ValueId>{};
   final _kinds = <Element, _Kind>{};
+  List<ValueId>? _retained;
   late final _Instances _receiverKind;
   var _types = const <_Kind>[];
   bool _managed = false;
@@ -84,10 +85,12 @@ final class _Builder(
     if (_hasReceiver(element)) {
       _receiverKind = types.first as _Instances;
       _this = _current.parameters.first;
+      if (_receiverKind.classes.any((c) => objects.finalizable(c.element))) {
+        (_retained ??= []).add(_this);
+      }
     }
     for (final (i, p) in element.formalParameters.indexed) {
-      _locals[p] = _current.parameters[i + offset];
-      _kinds[p] = types[i + offset];
+      _bind(p, types[i + offset], _current.parameters[i + offset]);
     }
     if (types.lastOrNull case final _CatchMode mode) {
       _inherited = mode.bits;
@@ -127,11 +130,32 @@ final class _Builder(
     } else if (kind != _resultKind(element)) {
       throw const _OutsideSlice();
     }
-    final value = _expression(expression, passing: true);
-    _current.end = Return(value);
+    _exit(_expression(expression, passing: true));
   }
 
-  void _finishVoid() => _current.end = Return(_define(NullLiteral()));
+  void _finishVoid() => _exit(_define(NullLiteral()));
+
+  void _bind(VariableElement variable, _Kind kind, ValueId value) {
+    _locals[variable] = value;
+    _kinds[variable] = kind;
+    if ((kind is _Instances || kind == _Value.managed) &&
+        objects.includesFinalizable(variable.type)) {
+      (_retained ??= []).add(value);
+    }
+  }
+
+  void _lastUses([int from = 0]) {
+    final values = _retained;
+    if (values == null) return;
+    for (var i = from; i < values.length; i++) {
+      _define(KeepAlive(values[i]));
+    }
+  }
+
+  void _exit(ValueId result) {
+    _lastUses();
+    _current.end = Return(result);
+  }
 
   /// Whether every path through [statement] returned.
   bool _statement(Statement statement) => _building(statement, () {
@@ -161,7 +185,11 @@ final class _Builder(
       case TryStatement():
         return _tryBody(statement);
       case Block(:final statements):
-        return statements.any(_statement);
+        final start = _retained?.length ?? 0;
+        final exits = statements.any(_statement);
+        if (!exits) _lastUses(start);
+        _retained?.length = start;
+        return exits;
       case VariableDeclarationStatement(:final variables)
           when !variables.isLate:
         for (final variable in variables.variables) {
@@ -191,8 +219,7 @@ final class _Builder(
           if (_cells[element] case final cell?) {
             _define(WriteCell(cell.$1, cell.$2, value));
           }
-          _locals[element] = value;
-          _kinds[element] = kind;
+          _bind(element, kind, value);
         }
         return false;
       case ReturnStatement(expression: final value?):

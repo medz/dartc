@@ -79,6 +79,9 @@ final class LoadWord(
 final class LoadReference(final ValueId address, [final int offset = 0])
     extends WordOp;
 
+/// A use for live ranges and stack maps. It issues no instruction.
+final class RetainReference(final ValueId value) extends WordOp;
+
 final class StoreWord(
   final ValueId address,
   final ValueId value,
@@ -123,6 +126,7 @@ final class CallDirect(
 /// The operands of [operation], in order.
 List<ValueId> operandsOf(WordOp operation) => switch (operation) {
   ConstI64() || StackSpace() || DataAddress() || FrameAddress() => const [],
+  RetainReference(:final value) ||
   CopyI64(:final value) ||
   SignedI64ToF64(:final value) ||
   SqrtF64(:final value) ||

@@ -291,9 +291,14 @@ used for calls. Changing a size without changing the descriptor fails.
 [The collection checker](lean/dartc/runtime/collection.lean) proves by
 induction on reachability that an accepted observation includes every root
 and preserves every word of every reachable object. The graph and incoming
-values are fixed before executing the services. [The machine-code
-reader](../tool/formal_stack.dart) computes live reference inputs by walking
-the LIR uses backward. It decodes the emitted prologue, spills and register
+values are fixed before executing the services. The caller loads a sequence
+of reference fields in MIR. Only the scope of a finalizable variable needs
+the first field. The return expression reads the others after the call.
+[The machine-code reader](../tool/formal_stack.dart) walks uses backward
+after optimization and lowering. Lean checks those inputs against the full
+sequence and requires a distinct read location for each, even if dropping
+a scope use made the map and lowered program agree on a shorter list.
+The reader decodes the emitted prologue, spills and register
 moves of the caller and the saves of the collecting callee. The call
 opcodes, relocations, argument setup and ABI-preserved registers determine
 which memory addresses the stack walk must read. The caller carries a
@@ -306,6 +311,8 @@ and executes the allocator, reader, barrier and collector LIR over sparse
 memory. Lean checks the read locations and the two save banks against the
 independent decode. Omitting a root, moving a spill by 1,024 bytes or
 changing a save location must fail without changing the instructions.
+Another control removes the scope use before optimization and re-emits
+the code and maps. Native ownership tests check the source-to-MIR step.
 Object checks include a cycle, an inline tail, a scalar lookalike and an
 old owner. Both the direct barrier and a lowered store remember the old
 owner just once across two writes. The binding locates the mark table

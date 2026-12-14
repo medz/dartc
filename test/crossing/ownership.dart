@@ -44,11 +44,15 @@ void closePair() {
   release(b);
 }
 
+late final Pointer<Void> ticket;
+
+Number register(Lease hold, Number n) {
+  ticket = acquire();
+  cleanup.attach(hold, ticket, detach: n, externalSize: 32);
+  return n;
+}
+
 Number nativeCall(Number n) {
-  final hold = Lease();
-  final token = acquire();
-  // Finalizable keeps hold alive to block exit even after its last use.
-  cleanup.attach(hold, token, detach: n, externalSize: 32);
   final local = NativeCallable<Local>.isolateLocal((int arg) {
     final result = next(n, arg);
     if (arg < 0) throw result.value;
@@ -59,12 +63,14 @@ Number nativeCall(Number n) {
   local.close();
   if (outstanding() != 2) throw 'early release';
   cleanup.detach(n);
-  release(token);
+  release(ticket);
   return next(n, result);
 }
 
 Number across(Number sole, Number argument) {
-  final result = nativeCall(argument);
+  // Only the scope of this SSA local protects the lease during the callback.
+  final hold = Lease();
+  final result = nativeCall(register(hold, argument));
   return next(sole, result.value);
 }
 

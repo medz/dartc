@@ -25,9 +25,13 @@ theorem barrier_sound {base table owner reads}
   rw [rebase base table owner page inside above]
   rfl
 
+-- All n reference fields belong to the caller across this call. The first
+-- is required by its scope, the rest by their explicit post-call uses.
 -- Live locations and both banks on the left are obtained from the code.
 -- The right banks and the sequence of reads come from the map and walker.
 structure FramePlan where
+  n : Nat
+  inputs : List Nat
   live : List Nat
   inner : List Nat
   innerMap : List Nat
@@ -35,18 +39,25 @@ structure FramePlan where
   outerMap : List Nat
 
 def coversFrame (p : FramePlan) (reads : List Nat) : Bool :=
-  decide (p.live.Nodup ∧ p.live.Perm reads ∧
+  decide (p.inputs = (List.range p.n).map (fun i => 8 * (i + 1)) ∧
+    p.live.length = p.n + 1 ∧ p.live.Nodup ∧ p.live.Perm reads ∧
     p.inner = p.innerMap ∧ p.outer = p.outerMap)
 
 theorem coversFrame_sound {p : FramePlan} {reads : List Nat}
     (ok : coversFrame p reads = true) :
+    (∀ i, i < p.n → p.inputs[i]? = some (8 * (i + 1)) ∧
+      ∃ slot, p.live[i]? = some slot ∧ slot ∈ reads) ∧
     reads.Nodup ∧ (∀ slot, slot ∈ p.live ↔ slot ∈ reads) ∧
     (∀ i : Nat, p.inner[i]? = p.innerMap[i]?) ∧
     (∀ i : Nat, p.outer[i]? = p.outerMap[i]?) := by
   simp only [coversFrame, decide_eq_true_eq] at ok
-  rcases ok with ⟨unique, perm, inner, outer⟩
-  exact ⟨perm.nodup_iff.mp unique, fun _ => perm.mem_iff,
+  rcases ok with ⟨inputs, size, unique, perm, inner, outer⟩
+  refine ⟨?_, perm.nodup_iff.mp unique, fun _ => perm.mem_iff,
     fun _ => by rw [inner], fun _ => by rw [outer]⟩
+  intro i h
+  have inside : i < p.live.length := by omega
+  exact ⟨by simp [inputs, h],
+    p.live[i], List.getElem?_eq_getElem inside, perm.mem_iff.mp (List.getElem_mem inside)⟩
 
 -- The result is observed at the reads of the collector. The input graph
 -- and the locations the caller keeps live are fixed before tracing.

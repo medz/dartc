@@ -475,12 +475,12 @@ Future<void> _contract(
     'many' || 'crossing' => {'area', 'side', 'larger', 'second', 'link'},
     _ => <String>{},
   };
-  final edge = switch (name) {
-    'mixed' => ('install', 'publish'),
-    'values' => ('outer', 'append'),
-    'ownership' => ('across', 'nativeCall'),
-    'observations' => ('across', 'collectInCaller'),
-    _ => null,
+  final edges = switch (name) {
+    'mixed' => [('install', 'publish')],
+    'values' => [('outer', 'append')],
+    'ownership' => [('across', 'register'), ('across', 'nativeCall')],
+    'observations' => [('across', 'collectInCaller')],
+    _ => <(String, String)>[],
   };
   final incoming = switch (name) {
     'mixed' => {'install', 'sum'},
@@ -505,7 +505,7 @@ Future<void> _contract(
       },
       requiredBodies: {for (final fn in bodies) (library: library, name: fn)},
       callsToLegacy: {
-        if (edge case (final from, final to))
+        for (final (from, to) in edges)
           ((library: library, name: from), (library: library, name: to)),
       },
     ),
@@ -526,13 +526,16 @@ Future<void> _contract(
     'sha256': sha256.convert(bytes).toString(),
     'bodies': bodies.toList(),
     'incoming': incoming.toList(),
-    if (edge != null) 'outgoing': [edge.$1, edge.$2],
+    'outgoing': [
+      for (final (from, to) in edges) [from, to],
+    ],
     'policy': policy,
   });
   print('Heap metadata in bytes: $metadata.');
-  print(
-    'Verified ${built.functions} bodies $bodies${edge == null ? '' : ' with ${edge.$1} → ${edge.$2}'}.',
-  );
+  print('Verified ${built.functions} bodies $bodies.');
+  for (final (from, to) in edges) {
+    print('SSA $from → $to in the existing compiler.');
+  }
 }
 
 String _build(

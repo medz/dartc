@@ -170,38 +170,70 @@ final class _HeapTrace(
 
 /// Each load before the call has a use after it. The scalar load is live
 /// too, so tracing every live word cannot pass this case.
-LirFunction _holding(int live) {
-  final f = WordBuilder((library: 'formal', name: 'hold'));
-  final entry = f.block(2), b = f.block(), skipped = f.block();
-  final [base, other] = entry.parameters;
-  entry.end = Branch(base, b.edge(), skipped.edge());
-  skipped.end = Return(skipped.add(LoadWord(other, .word)));
-  final values = [
-    b.add(LoadWord(base, .word)),
-    for (var i = 1; i <= live; i++) b.add(LoadReference(base, 8 * i)),
+/// Only the scope of the first field keeps it alive. The other fields
+/// have explicit uses after the collecting call.
+LirFunction _holding(int live, {required bool retain}) {
+  const id = (library: 'formal', name: 'hold');
+  const base = ValueId(0), other = ValueId(1), skipped = ValueId(2);
+  final ops = <(ValueId, MirOp)>[];
+  ValueId add(MirOp op) {
+    final index = ValueId(ops.length + 3);
+    ops.add((index, op));
+    return index;
+  }
+
+  final scalar = add(ClassTag(base));
+  final fields = [
+    for (var i = 0; i < live; i++) add(ReadField(base, i, reference: true)),
   ];
-  b.add(CallDirect(rememberStore, [other]));
-  var result = b.add(
-    CallDirect(
-      allocateObject,
-      [b.number(1), b.number(32)],
-      collects: true,
-      signature: const CallSignature(returnsReference: true),
+  add(
+    StaticCall(rememberStore, [
+      other,
+    ], signature: const CallSignature(references: {0})),
+  );
+  final object = add(
+    StaticCall(allocateObject, [
+      add(IntLiteral(1)),
+      add(IntLiteral(32)),
+    ], signature: const CallSignature(returnsReference: true)),
+  );
+  var result = add(IntAdd(add(ClassTag(object)), scalar));
+  for (final value in fields.skip(1)) {
+    result = add(IntAdd(result, add(ClassTag(value))));
+  }
+  if (retain) add(KeepAlive(fields.first));
+  final body = MirFunction(id, [
+    BasicBlock(
+      BlockId(0),
+      [base, other],
+      const [],
+      Branch(base, Edge(BlockId(1)), Edge(BlockId(2))),
+    ),
+    BasicBlock(BlockId(1), const [], ops, Return(result)),
+    BasicBlock(BlockId(2), const [], [
+      (skipped, ClassTag(other)),
+    ], Return(skipped)),
+  ], signature: const CallSignature(references: {0, 1}));
+  const arities = {id: 2, rememberStore: 1, allocateObject: 2};
+  verifyMir(body, .frontend, arities);
+  final fn = body.optimize().lower(
+    heapCalls: const (
+      collecting: {allocateObject},
+      retainingNothing: {},
+      givingBack: {},
     ),
   );
-  for (final v in values) {
-    result = b.add(AddI64(result, v));
-  }
-  b.end = Return(result);
-  return f.finish(signature: const CallSignature(references: {1}));
+  verifyLir(fn, arities);
+  return fn;
 }
 
 /// Use the offset just after the actual call instruction. Both relocations
 /// start four bytes before that address, including x64's displacement.
 (Safepoint, Safepoint, _StackEvidence) _emittedFrames(
   _HeapTrace machine,
-  int n,
-) {
+  int n, {
+  required bool retain,
+}) {
   Fragment emit(LirFunction fn) {
     final isolated = {heapState: 128};
     String name(Declaration d) => d.name;
@@ -210,7 +242,7 @@ LirFunction _holding(int live) {
         : compileFunction(fn, fn.declaration.name, name, isolated: isolated);
   }
 
-  final caller = _holding(n);
+  final caller = _holding(n, retain: retain);
   final raw = TextSection.assemble([
     for (final fn in machine.code.values)
       if (fn == machine.code[allocateObject] ||
@@ -255,6 +287,7 @@ enum _Fault() {
   omit,
   spill,
   save,
+  scope,
 }
 
 extension on _HeapTrace {
@@ -262,7 +295,11 @@ extension on _HeapTrace {
   /// negative controls. The synthetic outer caller owns a 2 KiB local.
   void stack(int live, List<int> addresses, {_Fault? fault}) {
     const frame = _HeapTrace.frame, text = _HeapTrace.text;
-    final (inner, caller, machine) = _emittedFrames(this, live);
+    final (inner, caller, machine) = _emittedFrames(
+      this,
+      live,
+      retain: fault != _Fault.scope,
+    );
     final wide = Safepoint(caller.offset + unit * 300, const [2048]);
     final locations = [
       for (final offset in machine.inputs) machine.locations[offset]!,
@@ -278,7 +315,7 @@ extension on _HeapTrace {
         spills[0] += 1024;
       case _Fault.save:
         saves[origin] = saves[origin]! + 1024;
-      case null:
+      case _Fault.scope || null:
         break;
     }
     final plans = [
@@ -295,7 +332,7 @@ extension on _HeapTrace {
       for (var i = 0; i < machine.callee.length; i++) values[i] ?? 0,
     ];
     framePlan =
-        '⟨$locations, ${machine.callee}, ${bank(saves)}, '
+        '⟨$live, ${machine.inputs}, $locations, ${machine.callee}, ${bank(saves)}, '
         '${machine.caller}, ${bank(caller.saved)}⟩';
     final uses = FrameUses();
     for (final p in plans) {
@@ -325,7 +362,10 @@ extension on _HeapTrace {
     slots.clear();
     for (final (i, slot) in locations.indexed) {
       slots.add(frame + slot);
-      store(frame + slot, addresses[i]);
+      final source = i == machine.inputs.length
+          ? live
+          : machine.inputs[i] ~/ 8 - 1;
+      store(frame + slot, addresses[source]);
     }
   }
 }
@@ -366,7 +406,7 @@ int _collections(List<String> lines) {
       for (final fault in [
         null,
         _Fault.omit,
-        if (n == 17) ...[_Fault.spill, _Fault.save],
+        if (n == 17) ...[_Fault.spill, _Fault.save, _Fault.scope],
       ]) {
         final m = _HeapTrace(unit, linux);
         final roots = List.generate(n + 1, (i) => i);

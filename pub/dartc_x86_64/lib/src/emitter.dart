@@ -275,6 +275,8 @@ final class _Emitter(
 
   void _operation(ValueId id, WordOp op) {
     switch (op) {
+      case RetainReference():
+        return;
       case StoreWord(:final address, :final value, :final width, :final offset):
         final at = Memory(_read(address, _tmp), offset: offset);
         if (_immediate(value) case final bits?) {
@@ -437,7 +439,11 @@ final class _Emitter(
         );
       case LoadReference(:final address, :final offset):
         a.load(d, Memory(_read(address, _tmp), offset: offset));
-      case CallAddress() || CallDirect() || StoreWord() || ConstI64():
+      case CallAddress() ||
+          CallDirect() ||
+          StoreWord() ||
+          ConstI64() ||
+          RetainReference():
         throw StateError('Not a computed value: $op');
     }
   }

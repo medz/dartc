@@ -644,6 +644,13 @@ of the live set and allocation pressure determine when to do this.
 `CompileOptions.collectsAlways` forces collection before each allocation.
 Guarded calls include the heap services in their stack bound.
 
+The public [Finalizable contract](src/sdk/std/lib/ffi/native_finalizer.dart)
+extends liveness to scope exit. For a local or parameter with the required
+static type and for a method receiver implementing the marker, the frontend
+emits a final use on each exit, after evaluating the return expression.
+The use contributes to live ranges and stack maps and emits no instruction.
+Objects held by these variables remain ordinary strong roots.
+
 [Weak references and attached data](src/sdk/std/lib/core/weak.dart) require
 decisions after tracing. The collector records weak containers in a work
 vector. It follows an Expando value only when its key is alive, repeating

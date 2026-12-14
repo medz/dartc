@@ -88,6 +88,25 @@ final class _Class(
 }
 
 final class _Objects(final Iterable<CompilationUnit> units) {
+  late final _finalizable = <InterfaceElement, bool>{};
+
+  // dart:ffi Finalizable includes nullable types and FutureOr recursively.
+  bool includesFinalizable(DartType type) => switch (type) {
+    TypeParameterType(:final bound) => includesFinalizable(bound),
+    InterfaceType() when type.isDartAsyncFutureOr => includesFinalizable(
+      type.typeArguments.single,
+    ),
+    InterfaceType() => finalizable(type.element),
+    _ => false,
+  };
+
+  bool finalizable(InterfaceElement type) {
+    bool marker(InterfaceElement e) =>
+        e.name == 'Finalizable' && e.library.uri.toString() == 'dart:ffi';
+    return _finalizable[type] ??=
+        marker(type) || type.allSupertypes.any((t) => marker(t.element));
+  }
+
   late final classes = {
     for (final (tag, node) in _classOrder(units).indexed)
       node.declaredFragment!.element: _Class(node, tag, this),

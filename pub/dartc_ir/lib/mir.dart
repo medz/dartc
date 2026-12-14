@@ -22,6 +22,9 @@ final class DoubleSqrt(final ValueId value) extends MirOp;
 
 final class IsNull(final ValueId value) extends MirOp;
 
+/// A lexical use after the last expression in a Finalizable scope.
+final class KeepAlive(final ValueId value) extends MirOp;
+
 final class FunctionReference(final Declaration target) extends MirOp;
 
 /// Invokes a resolved function value with positional arguments.
@@ -228,6 +231,7 @@ bool isNonthrowingScalarOp(MirOp op) => switch (op) {
   WordEquals() ||
   IntLess() ||
   IsNull() ||
+  KeepAlive() ||
   NewInstance() ||
   NewChain() ||
   NewCells() ||
@@ -262,6 +266,7 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
   ReadCell(:final area) => [area],
   WriteCell(:final area, :final value) => [area, value],
   WriteBinding(:final value) ||
+  KeepAlive(:final value) ||
   IntToString(:final value) ||
   IntToDouble(:final value) ||
   DoubleSqrt(:final value) ||
@@ -287,6 +292,7 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
   NewInstance() ||
   NewCells() ||
   ReadBinding() => op,
+  KeepAlive(value: final id) => KeepAlive(value(id)),
   NewChain(:final length, :final classTag, :final link, :final values) =>
     NewChain(value(length), classTag, link, values),
   ReadCell(:final area, :final slot) => ReadCell(value(area), slot),

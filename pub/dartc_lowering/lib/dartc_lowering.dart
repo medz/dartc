@@ -283,6 +283,7 @@ final class _Lowering(
   }
 
   WordOp? _operation(ValueId id, MirOp operation) => switch (operation) {
+    KeepAlive(:final value) => RetainReference(value),
     NewChain() => _chain(id, operation),
     NewInstance(:final classTag, :final fields, :final storage) => _newInstance(
       id,

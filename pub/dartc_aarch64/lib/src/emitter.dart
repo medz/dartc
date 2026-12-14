@@ -336,6 +336,8 @@ final class FunctionEmitter(
     if (isDead || operation is ConstI64) return;
     if (_allocation.comparisons.containsKey(id)) return;
     switch (operation) {
+      case RetainReference():
+        return;
       case CopyI64(:final value):
         _write(id, _read(value, _left));
       case SignedI64ToF64(:final value):

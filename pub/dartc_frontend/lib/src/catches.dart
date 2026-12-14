@@ -42,6 +42,7 @@ extension on _Builder {
       _inherited | _handlers.keys.fold(0, (bits, k) => bits | k.bit);
 
   void _exceptionExit(_ExceptionKind kind, ValueId value) {
+    _lastUses();
     if (_handlers[kind] case final h?) {
       h.throws.add((_current, value));
     } else if (_inherited & kind.bit != 0) {
@@ -95,8 +96,7 @@ extension on _Builder {
         if (_cells[p] case final cell?) {
           _define(WriteCell(cell.$1, cell.$2, block.parameters.single));
         }
-        _locals[p] = block.parameters.single;
-        _kinds[p] = _Value.integer;
+        _bind(p, _Value.integer, block.parameters.single);
       }
       if (!_statement(h.clause.body)) normal.add(_current);
     }

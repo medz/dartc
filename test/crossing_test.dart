@@ -66,7 +66,10 @@ void main() {
           'test/crossing/ownership.dart',
           const {'next', 'across', 'respond'},
           calledFromLegacy: const {'next', 'across', 'respond'},
-          callsToLegacy: const {('across', 'nativeCall')},
+          callsToLegacy: const {
+            ('across', 'register'),
+            ('across', 'nativeCall'),
+          },
           options: options,
         );
         final run = await runTestProgram(
