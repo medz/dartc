@@ -62,13 +62,20 @@ extension _Memory on WordBlock {
     ValueId index,
     bool reuse,
   ) {
-    final low = add(SignedLessI64(index, markIndex(base, end, aligned: true)));
-    if (!reuse) return low;
+    final low = markIndex(base, end, aligned: true);
+    if (!reuse) return add(SignedLessI64(index, low));
     final back = add(LoadWord(heap, .word, _back));
     final first = markIndex(base, back, aligned: true);
     final cap = add(SelectI64(end, number(_reserve ~/ _granule), number(0)));
-    final high = add(SignedLessI64(index, cap));
-    return add(SelectI64(add(SignedLessI64(index, first)), low, high));
+    return inParts(index, low, first, cap);
+  }
+
+  // The two frontiers never cross. The interval containing an index
+  // determines which exclusive upper bound it must satisfy.
+  ValueId inParts(ValueId index, ValueId low, ValueId high, ValueId cap) {
+    final first = add(SignedLessI64(index, high));
+    final bound = add(SelectI64(first, low, cap));
+    return add(SignedLessI64(index, bound));
   }
 
   ValueId plan(ValueId object) {

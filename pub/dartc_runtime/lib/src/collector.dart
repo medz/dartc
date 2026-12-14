@@ -431,23 +431,10 @@ final class _Collector(
     final check = f.block(), push = f.block();
     final reference = at.add(LoadWord(address, .word));
     final index = at.markIndex(start, reference, aligned: !roots.untyped);
-    final below = at.add(SignedLessI64(index, granules));
-    if (reuse) {
-      final high = f.block(), other = f.block();
-      at.end = Branch(below, check.edge(), high.edge());
-      high.end = Branch(
-        high.add(SignedLessI64(index, high.number(_reserve ~/ _granule))),
-        other.edge(),
-        next,
-      );
-      other.end = Branch(
-        other.add(SignedLessI64(index, far)),
-        next,
-        check.edge(),
-      );
-    } else {
-      at.end = Branch(below, check.edge(), next);
-    }
+    final inside = reuse
+        ? at.inParts(index, granules, far, at.number(_reserve ~/ _granule))
+        : at.add(SignedLessI64(index, granules));
+    at.end = Branch(inside, check.edge(), next);
     final mark = check.add(AddI64(marks, index));
     check.end = Branch(check.add(LoadWord(mark, .byte)), next, push.edge());
     push.add(StoreWord(mark, push.number(1), .byte));

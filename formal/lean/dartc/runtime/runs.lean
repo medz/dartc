@@ -136,10 +136,19 @@ theorem transfer_sound
 -- The single reservation grows from both ends. No address in the
 -- intervening unused interval is a root, even on a word boundary.
 def member (low high address : Nat) : Bool :=
-  decide ((address < low ∨ high ≤ address) ∧ address < 2^33 ∧ address % 8 = 0)
+  let i := address / 16
+  let bound := if i < high / 16 then low / 16 else 2^29
+  decide (i < bound ∧ address % 8 = 0)
+
+theorem member_sound (lo : low % 16 = 0) (hi : high % 16 = 0)
+    (bound : low ≤ 2^33) :
+    member low high a = true ↔
+      (a < low ∨ high ≤ a) ∧ a < 2^33 ∧ a % 8 = 0 := by
+  simp only [member, decide_eq_true_eq]
+  split <;> omega
 
 def arena (low high bytes base : Nat) (observed : List (Nat × Bool)) : Bool :=
-  decide (low ≤ high ∧ base = high ∧ high % 2048 = 0 ∧
+  decide (low ≤ high ∧ base = high ∧ low % 2048 = 0 ∧ high % 2048 = 0 ∧
     base + bytes ≤ 2^33 ∧ 2^33 < base + bytes + 2048) &&
     observed.all fun (a,inside) => inside == member low high a
 
@@ -149,11 +158,13 @@ theorem arena_sound (h : arena low high bytes base observed = true) :
       (base ≤ a → a < base + bytes → a % 8 = 0 → b = true) := by
   simp only [arena, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
     Prod.forall, beq_iff_eq] at h
-  obtain ⟨⟨sep, rfl, _, bound, _⟩, seen⟩ := h
+  obtain ⟨⟨sep, rfl, _, _, bound, _⟩, seen⟩ := h
   refine ⟨Or.inl sep, bound, ?_⟩
   intro a b mem
   rw [seen a b mem]
-  simp only [member, decide_eq_false_iff_not, decide_eq_true_eq]
+  have h := member_sound (a := a) (low := low) (high := base)
+    (by omega) (by omega) (by omega)
+  simp only [← Bool.not_eq_true, h]
   omega
 
 -- A chunk is a preferred size. Saturate at the other growth frontier
