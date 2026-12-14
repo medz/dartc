@@ -13,6 +13,7 @@ import '../bench/compare.dart';
 import '../bench/parallel.dart' show buildProbe, observeBatch;
 import '../bench/run.dart' show BenchmarkProgram, benchmarkPrograms;
 
+part 'heap_history.dart';
 part 'heap_workloads.dart';
 
 const _strict = ['--only-ssa', '--report-backend'];
@@ -57,7 +58,9 @@ Future<void> main(List<String> args) async {
     );
     if (!references) await suite.boundary();
     for (final program in _programs(scratch)) {
-      if (!references || _nativeRounds.containsKey(program.name)) {
+      if (!references ||
+          _nativeRounds.containsKey(program.name) ||
+          _historical.contains(program.name)) {
         await suite.compare(program);
       }
     }
@@ -74,6 +77,7 @@ final class _Comparison(
   final String timer,
   final bool references,
 ) {
+  late final Map<String, double> _listTimes;
   final _objectTimes = <String, Map<String, double>>{};
 
   String path(String file) => '${scratch.path}/$file';
@@ -184,7 +188,7 @@ final class _Comparison(
     if (const {
           'short',
           'kept',
-          'lists',
+          ..._historical,
           'objects',
           'wide',
           'links',
@@ -201,6 +205,7 @@ final class _Comparison(
           'lists' => 2000,
           'record_sum' || 'sum' => 4000000,
           'sieve' => 8,
+          'trees' => 65536 + 4096 + 256 + 16,
           _ => 1,
         };
     print('\n| Program | File | Text | Time | Spread | Peak RSS | Gain |');
@@ -215,6 +220,9 @@ final class _Comparison(
       nativeTimer: timer,
       work: rounds,
     );
+    if (_historical.contains(name)) {
+      await _history(p, strict!, expected.value, rounds);
+    }
     if (name == 'many' || name == 'crossing') {
       _objectTimes[name] = _native(name, after, expected.value, rounds);
       if (_objectTimes.length == 2) {
@@ -264,6 +272,7 @@ final class _Comparison(
     final rounds = _nativeRounds[name]!;
     final mixed = name == 'mixed';
     final baseTimes = _native(name, binary, answer, rounds);
+    if (name == 'short') _listTimes = baseTimes;
     const factor = 16;
     final count = rounds * factor;
     final batch = File(path('long-$name.dart'))

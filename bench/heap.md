@@ -62,10 +62,11 @@ Choose two revisions supporting `--only-ssa`. The tool checks the strict
 build separately for each revision, including the refusals for applications
 that need code from the existing compiler.
 
-For the eight paired native comparisons alone, select only `heap` or
-append `--references` to the command above. This keeps all the input sizes,
-rounds and controls. The full run also covers the application suite, SDK
-measurements, parallel ownership and compiler self-builds.
+For native references, select only `heap` or append `--references` to
+the command above. This runs all eight shared heap comparisons per host,
+plus the [historical controls](history.md) and 2,000-list input. Every
+comparison emits its own receipt. The full run also covers the application
+suite, SDK measurements, parallel ownership and compiler self-builds.
 
 * [Short-lived lists](lists.md) repeats 1,000 nodes 40,000 times, with the
   same two native controls as the original three comparisons. Each new

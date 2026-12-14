@@ -1,0 +1,138 @@
+part of 'heap_bench.dart';
+
+const _historical = {'lists', 'sum', 'record_sum', 'sieve', 'trees'};
+
+/// Keep the input from bench/run.dart intact. A second input scales
+/// transient work while keeping the same startup and retained roots.
+extension on _Comparison {
+  Future<void> _history(
+    BenchmarkProgram p,
+    String binary,
+    String answer,
+    int work,
+  ) async {
+    final name = p.name;
+    if (name == 'lists') {
+      final small = _native(
+        'short',
+        binary,
+        answer,
+        work,
+        rounds: (40000, work),
+      );
+      _hot('historical lists', small, _listTimes, 40000 - work);
+      return;
+    }
+
+    final copies = name == 'trees' ? 4 : 8;
+    final more = work * copies;
+    final source = File(path('long-$name.dart'));
+    source.writeAsStringSync(_repeatEntry(p.entry, name, copies));
+    final expected = _repeatedAnswer(name, answer, copies);
+    final longer = path('long-$name');
+    final before = path('before-long-$name');
+    final old = _build(previous, source.path, before);
+    _checkStrict(
+      previous,
+      (entry: source, name: name, args: p.args),
+      'before-long-$name',
+      old,
+      expected,
+    );
+    final report = _build(compiler, source.path, longer);
+    if (report != 'backend=ssa target=$_host') throw StateError(report);
+    await _contract(name, source.path, longer, backend: report);
+    if (!expected.accepts(_run(longer, p.args))) throw StateError(name);
+    _build(compiler, source.path, longer, strict: true);
+    compareExecutables(
+      'long-$name',
+      before,
+      longer,
+      p.args,
+      expected,
+      scratch,
+      nativeTimer: timer,
+      work: more,
+    );
+    if (!references) _sdk(name, source, more, expected, p.args);
+    final kind = name == 'record_sum' ? 'sum' : name;
+    for (final kernel in [kind, if (kind == 'sieve') 'bytes']) {
+      final short = _reference(p, kernel, binary, answer, work, 1);
+      final long = _reference(p, kernel, longer, expected.value, more, copies);
+      _hot('$name ($kernel)', short, long, more - work);
+    }
+  }
+
+  Map<String, double> _reference(
+    BenchmarkProgram p,
+    String kernel,
+    String binary,
+    String answer,
+    int work,
+    int copies,
+  ) {
+    final extract = referenceSources('bench/history.md', scratch);
+    final kind = p.name == 'record_sum' ? 'sum' : p.name;
+    final caller = extract('$kind.caller.c');
+    if (kind == 'trees') extract('tree.h');
+    final arch = _host.split('-').last;
+    for (final (tool, source) in [('c', 'kernel.c'), ('assembly', '$arch.S')]) {
+      _run('clang', [
+        '-O2',
+        '-g0',
+        '-fwrapv',
+        if (p.name == 'record_sum') '-DRECORD',
+        if (kind == 'sum') '-DREPEATS=$copies',
+        if (kind == 'sieve') '-DROUNDS=${4 * copies}',
+        if (kind == 'trees') '-DEXTRA=${4 + copies.bitLength - 1}',
+        caller,
+        extract('$kernel.$source'),
+        '-o',
+        path(tool),
+      ]);
+      _image(path(tool));
+    }
+    final oracle = File(path('expected'))..writeAsStringSync(answer);
+    if (kernel != kind) binary = File(binary).copySync('$binary-$kernel').path;
+    return compareReferences(
+      base,
+      binary,
+      path('c'),
+      path('assembly'),
+      oracle.path,
+      arguments: p.args,
+      options: _strict,
+      work: work,
+      nativeTimer: timer,
+    );
+  }
+}
+
+String _repeatEntry(File source, String name, int copies) => switch (name) {
+  'trees' => source.readAsStringSync().replaceFirst(
+    'most - depth + 4',
+    'most - depth + ${4 + copies.bitLength - 1}',
+  ),
+  _ =>
+    '''
+import '${source.absolute.uri}' as original;
+void main(${name == 'sieve' ? '' : 'List<String> args'}) {
+  for (var i = 0; i < $copies; i++) {
+    original.main(${name == 'sieve' ? '' : 'args'});
+  }
+}
+''',
+};
+
+ExpectedOutput _repeatedAnswer(String name, String answer, int copies) {
+  if (name != 'trees') return ExpectedOutput(answer * copies);
+  final lines = answer.trim().split('\n');
+  return ExpectedOutput(
+    [
+      for (var d = 4; d <= 16; d += 4)
+        '$d ${copies * ((2 << d) - 1) * (1 << (20 - d))}',
+      lines.last,
+      '',
+    ].join('\n'),
+  );
+}
