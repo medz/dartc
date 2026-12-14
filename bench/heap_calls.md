@@ -167,9 +167,8 @@ static void collect(Obj *local) {
     if (o->tag == LINK || o->tag == NODE) visit(o->tail->next);
   }
   if (full) threshold = 2 * occupied;
-  size_t demand = occupied * (4096 / granule);
   size_t cap = occupied / granule + 8 * chunk;
-  if (budget < demand) budget = demand;
+  budget += 8 * occupied;
   if (budget > cap) budget = cap;
   size_t need = (occupied + budget + chunk - 1) / chunk * chunk;
   if (need > reserve) need = reserve;

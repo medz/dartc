@@ -311,9 +311,8 @@ static void collect(Cell *partial) {
   }
   if (full) threshold = 2 * occupied;
 #ifdef MIXED
-  size_t demand = occupied * (4096 / granule);
   size_t cap = occupied / granule + 8 * chunk;
-  if (budget < demand) budget = demand;
+  budget += 8 * occupied;
   if (budget > cap) budget = cap;
 #else
   if (occupied > before && 8 * (occupied - before) > budget)

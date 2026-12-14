@@ -377,7 +377,10 @@ The [sweep binding](../tool/formal_runs.dart) reads the actual occupancy
 words. [Its checker](lean/dartc/runtime/runs.lean) reconstructs each bit
 from the live intervals, including the compact encoding. It checks the
 prefix before a marked granule, the order of grants, the transfer of a
-remaining group and the headroom ceiling. With the same roots it checks
+remaining group and the growth of the allocation allowance. One trace
+increases the allowance by eight times the live bytes and another hits
+the ceiling. The bounds on the prior allowance and the reservation keep
+the sum within a signed word. With the same roots it checks
 that short and long grants reduce the next full trace threshold or cause
 a full trace and reset it from survivors. Each sweep step reduces the sum
 of the remaining cursor distances. Growth at either end leaves a disjoint

@@ -44,14 +44,15 @@ theorem beforeHeader_sound (h : beforeHeader header start limit = true) :
 -- With a group per possible survivor the demand still fits a word.
 -- The ceiling limits headroom independently of the preceding cycle.
 def allowance (prior live budget : Nat) : Bool :=
-  decide (65536 ≤ prior ∧ live ≤ 2^33 ∧
-    budget = min (524288 + live/16) (max prior (live * 256)))
+  decide (65536 ≤ prior ∧ prior ≤ 524288 + 2^33 / 16 ∧ live ≤ 2^33 ∧
+    budget = min (524288 + live/16) (prior + 8 * live))
 
 theorem allowance_sound (h : allowance prior live budget = true) :
     65536 ≤ budget ∧ budget ≤ 524288 + live/16 ∧
     min prior (524288 + live/16) ≤ budget ∧
-    live * 256 < 2^63 ∧ live + budget < 2^63 := by
-  obtain ⟨_, _, rfl⟩ := of_decide_eq_true h
+    budget ≤ prior + 8 * live ∧ prior + 8 * live < 2^63 ∧
+    live + budget < 2^63 := by
+  obtain ⟨_, _, _, rfl⟩ := of_decide_eq_true h
   omega
 
 -- A grant reduces the distance to a full trace even when the marked

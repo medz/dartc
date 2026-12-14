@@ -176,9 +176,9 @@ final class _Collector(
     if (!reuse) {
       return b.larger(old, b.scaled(b.add(SubI64(marked, before)), 8));
     }
-    final groups = b.scaled(marked, _group ~/ _granule);
+    final growth = b.add(AddI64(old, b.scaled(marked, 8)));
     final margin = b.add(UnsignedDivideI64(marked, b.number(_granule)));
-    return b.smaller(b.offset(margin, 8 * _chunk), b.larger(old, groups));
+    return b.smaller(b.offset(margin, 8 * _chunk), growth);
   }
 
   void _resize(WordBlock drained, ValueId before, ValueId? youngOnly) {

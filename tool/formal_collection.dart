@@ -523,10 +523,11 @@ int _checkRefills(List<String> lines) {
     final first = array(left);
     // The live bytes increase on both walks. Predict the end of each
     // arena from the roots rather than using a returned grant as a bound.
+    const chunk = 65536;
+    var budget = chunk;
     int capacity(int live) {
-      const chunk = 65536;
-      final demand = max(chunk, live * 4096 ~/ 16);
-      final total = live + min(demand, 8 * chunk + live ~/ 16);
+      budget = min(budget + 8 * live, 8 * chunk + live ~/ 16);
+      final total = live + budget;
       return (total + chunk - 1) ~/ chunk * chunk;
     }
 

@@ -7,6 +7,14 @@ extension on _HeapTrace {
       allocate(3, (bytes - heapFormat.payload) ~/ 8) - _HeapTrace.arena;
   (int, int, int) get _sweep => (_relative(0), _relative(168), _relative(160));
 
+  void _collectLive(List<String> lines, int live) {
+    final prior = _state(88);
+    call(collectGarbage, []);
+    lines.add(
+      'example : runs.allowance $prior $live ${_state(88)} = true := by decide +kernel',
+    );
+  }
+
   // Locate the line table through the barrier's mark origin. Its contents
   // must agree with the extents of the actual live allocations.
   void _stamp(List<String> lines, List<(int, int)> live, int word) {
@@ -95,12 +103,8 @@ void _wordSweep(List<String> lines, _HeapTrace m) {
     roots.add(p + base);
   }
   m.stack(roots.length - 1, roots);
-  final prior = m._state(88);
-  m.call(collectGarbage, []);
   final total = live.fold<int>(0, (n, r) => n + r.$2 - r.$1);
-  lines.add(
-    'example : runs.allowance $prior $total ${m._state(88)} = true := by decide +kernel',
-  );
+  m._collectLive(lines, total);
   final epoch = m.collections;
   free.add((live.last.$2, m._relative(48)));
   for (final i in [0, 1, 5]) {
@@ -185,7 +189,7 @@ void _upperBound(List<String> lines, _HeapTrace m) {
   final origin = m._state(64) + base ~/ 16;
   final front = m._relative(48), back = m._relative(152);
   m.fills.clear();
-  m.call(collectGarbage, []);
+  m._collectLive(lines, 16 + bytes);
   final state = _HeapTrace._symbols[heapState]!;
   lines.add(
     'example : runs.clears $state $heapStateBytes $base $origin $front $back '

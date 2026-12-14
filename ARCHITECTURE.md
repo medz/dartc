@@ -564,13 +564,12 @@ tags consume the same number of bytes, so a miss always finds the group
 empty. The refill can also take a group's entire unconsumed suffix for a
 general allocation before requesting more space.
 
-Many small survivors can separate as many runs even when the total live
-bytes hardly change. The variable-size heap allows room for one group per
-possible survivor, bounded by the live bytes divided by the minimum object
-size. It retains the previous allowance up to a ceiling of 512 KiB plus
-one byte per live granule. This bounds growth without making a sweep walk
-all the small gaps on every chunk of short-lived allocations. The allowance
-only governs growth after the reusable space has run out.
+At each collection the variable-size heap adds eight times the marked bytes
+to the previous allocation allowance. This is the volume that would bring
+an unchanged live set from a fresh full trace to the next one. Small live
+sets therefore earn space gradually. The ceiling is 512 KiB plus one byte
+per live granule and can fall after a full trace. The allowance only
+governs growth after reusable space runs out.
 
 A skipped run or grant tail of at least 16 bytes joins a size index. The
 first two words in free space store a link and the end address. Lengths
