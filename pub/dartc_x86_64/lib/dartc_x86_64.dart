@@ -336,6 +336,7 @@ final class X64Assembler() extends Assembler {
   }
 
   void imul(int d, int m) => _reg(0x0faf, d, m);
+  void multiplyAt(int d, Memory m) => _memory(0x0faf, d, m);
   void imulImmediate(int d, int m, int value) {
     if (!isImmediate(value)) throw RangeError.value(value);
     final short = value.bitLength < 8;

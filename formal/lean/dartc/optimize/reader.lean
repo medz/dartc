@@ -240,53 +240,99 @@ theorem selects_sound (ok : selects a code factor = true) (p tag : Word) :
 structure Index where
   loaded : Bool
   negated : Bool
-  scale : Nat
+  scale : Option Nat
   disp : Word
 
-def indexCode (code : List Nat) : Option Index := do
-  let (loaded, negated, reg, rest) ← match code with
-    | 0x48::0x8b::7::0x48::0xf7::0xd8::0x48::0x8b::s => some (true,true,0,s)
-    | 0x48::0x8b::7::0x48::0x8b::s => some (true,false,0,s)
-    | 0x49::0x89::0xf3::0x49::0xf7::0xdb::0x4a::0x8b::s => some (false,true,3,s)
-    | 0x48::0x8b::s => some (false,false,6,s)
-    | _ => none
-  let (sib, disp) ← match rest with
-    | [4,i,0xc3] => some (i, (0 : Word))
-    | [68,i,n,0xc3] => some (i, (BitVec.ofNat 8 n).signExtend 64)
-    | [132,i,a,b,c,d,0xc3] =>
+-- The ModR/M field names RAX, the base is RDI and the next instruction
+-- must be RET. An index requires a SIB byte and the selected register.
+def operand (loaded negated : Bool) (index : Option Nat) (bytes : List Nat) : Option Index := do
+  let modrm :: rest := bytes | none
+  let (scale, tail) ← match index, rest with
+    | some reg, sib::tail =>
+        guard (modrm % 64 = 4 ∧ sib % 64 = reg * 8 + 7 ∧ sib < 256)
+        pure (some (sib / 64), tail)
+    | none, tail =>
+        guard (modrm % 64 = 7)
+        pure (none, tail)
+    | _, _ => none
+  let disp ← match modrm / 64, tail with
+    | 0, [0xc3] => some (0 : Word)
+    | 1, [n,0xc3] => some ((BitVec.ofNat 8 n).signExtend 64)
+    | 2, [a,b,c,d,0xc3] =>
         let n := a + 256 * (b + 256 * (c + 256 * d))
-        some (i, (BitVec.ofNat 32 n).signExtend 64)
-    | _ => none
-  guard (sib % 64 = reg * 8 + 7 ∧ sib < 256)
-  return ⟨loaded, negated, sib / 64, disp⟩
+        some ((BitVec.ofNat 32 n).signExtend 64)
+    | _, _ => none
+  return ⟨loaded, negated, scale, disp⟩
+
+def indexCode : List Nat → Option Index
+  | 0x48::0x8b::7::0x48::0xf7::0xd8::0x48::0x8b::s => operand true true (some 0) s
+  | 0x48::0x8b::7::0x48::0x8b::s => operand true false (some 0) s
+  | 0x49::0x89::0xf3::0x49::0xf7::0xdb::0x4a::0x8b::s => operand false true (some 3) s
+  | 0x48::0x8b::s => operand false false (some 6) s
+  | _ => none
+
+-- Load the first field into RAX. IMUL reads the second factor from
+-- memory. The index is RSI or its negated copy in R11.
+def multiplyCode (code : List Nat) : Option Index := do
+  let 0x48::0x8b::0x47::8::tail := code | none
+  let (loaded, rest) := match tail with
+    | 0x48::0x8b::0x37::s => (true, s)
+    | s => (false, s)
+  match rest with
+  | 0x49::0x89::0xf3::0x49::0xf7::0xdb::0x4a::0x0f::0xaf::s => operand loaded true (some 3) s
+  | 0x48::0x0f::0xaf::m::s => operand loaded false (if m % 64 = 4 then some 6 else none) (m::s)
+  | _ => none
 
 def Index.factor (i : Index) : Word :=
-  let stride := BitVec.twoPow 64 i.scale
-  if i.negated then stride else -stride
+  match i.scale with
+  | none => 0
+  | some k => if i.negated then BitVec.twoPow 64 k else -BitVec.twoPow 64 k
 
 def Index.read (i : Index) (heap : Word → Word) (p tag : Word) : Word :=
   let value := if i.loaded then heap p else tag
   let reg := if i.negated then -value else value
-  heap (p + (reg <<< i.scale) + i.disp)
+  let offset := match i.scale with
+    | none => 0
+    | some k => reg <<< k
+  heap (p + offset + i.disp)
 
-def loads (code : List Nat) (loaded : Bool) (factor disp : Word) : Bool :=
-  decide ((indexCode code).map (fun i => (i.loaded, i.factor, i.disp)) =
-    some (loaded, factor, disp))
+def matchesField (decoded : Option Index) (loaded : Bool) (factor disp : Word) : Bool :=
+  decide (decoded.map (fun i => (i.loaded, i.factor, i.disp)) = some (loaded, factor, disp))
+
+theorem field_sound (h : matchesField decoded loaded factor disp = true)
+    (heap : Word → Word) (p tag : Word) :
+    decoded.map (fun i => i.read heap p tag) =
+      some (heap (p - (if loaded then heap p else tag) * factor + disp)) := by
+  cases decoded with
+  | none => simp [matchesField] at h
+  | some i =>
+    simp only [matchesField, Option.map_some, decide_eq_true_eq, Option.some.injEq,
+      Prod.mk.injEq] at h
+    obtain ⟨rfl,rfl,rfl⟩ := h
+    cases hs : i.scale with
+    | none => simp [Index.read, Index.factor, hs]
+    | some k =>
+      cases hn : i.negated <;>
+        simp [Index.read, Index.factor, hs, hn, -BitVec.mul_twoPow_eq_shiftLeft,
+          BitVec.shiftLeft_eq_mul_twoPow,
+          BitVec.sub_eq_add_neg, BitVec.neg_mul, BitVec.mul_neg]
+
+def loads (code : List Nat) := matchesField (indexCode code)
+def multiplies (code : List Nat) := matchesField (multiplyCode code)
 
 theorem loads_sound (h : loads code loaded factor disp = true)
     (heap : Word → Word) (p tag : Word) :
     (indexCode code).map (fun i => i.read heap p tag) =
-      some (heap (p - (if loaded then heap p else tag) * factor + disp)) := by
-  cases hi : indexCode code with
-  | none => simp [loads, hi] at h
-  | some i =>
-    simp only [loads, hi, Option.map_some, decide_eq_true_eq, Option.some.injEq,
-      Prod.mk.injEq] at h
-    obtain ⟨rfl,rfl,rfl⟩ := h
-    cases hn : i.negated <;>
-      simp [Index.read, Index.factor, hn, -BitVec.mul_twoPow_eq_shiftLeft,
-        BitVec.shiftLeft_eq_mul_twoPow,
-        BitVec.sub_eq_add_neg, BitVec.neg_mul, BitVec.mul_neg]
+      some (heap (p - (if loaded then heap p else tag) * factor + disp)) :=
+  field_sound h heap p tag
+
+theorem multiplies_sound (h : multiplies code loaded factor disp = true)
+    (heap : Word → Word) (p tag : Word) :
+    (multiplyCode code).map (fun i => heap (p + 8) * i.read heap p tag) =
+      some (heap (p + 8) * heap (p - (if loaded then heap p else tag) * factor + disp)) := by
+  have read := field_sound (decoded := multiplyCode code) h heap p tag
+  simpa only [Option.map_map, Function.comp_def, Option.map_some] using
+    congrArg (Option.map (heap (p + 8) * ·)) read
 
 -- LDR X0, [X0, X1 {, LSL #3}], RET. No other registers or extensions.
 def armIndex : List Nat → Option Nat

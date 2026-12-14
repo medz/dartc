@@ -29,6 +29,7 @@ proof does not cover fails.
 | [Signed division](lean/dartc/isa/quotient.lean) | A rounded reciprocal gives the truncating quotient and signed remainder for every 64-bit dividend | A64 words and x86-64 bytes from constant load through division |
 | [Reading by class tag](lean/dartc/optimize/reader.lean) | A tag comparison or an exact pair selects the same operands and operation | Dispatch MIR, the projection from the leaf inliner and its lowered loads |
 | [Scaled addresses](lean/dartc/optimize/reader.lean) | Subtracting the tag times a stride gives the selected address | Complete AAPCS64 and System V leaves using a shift or signed immediate |
+| [Field products](lean/dartc/optimize/reader.lean) | Multiplying by the selected word gives the wrapped product of the two fields | Complete System V x64 leaves with a base or scaled index, either factor order and signed displacements |
 | [Inlined field readers](lean/dartc/optimize/leaf.lean) | Expanding a straight-line scalar leaf preserves the caller's result for every input and fixed heap | The MIR before and after `LeafInliner.inline` and mutations of the expanded body |
 | [x86-64 word selection](lean/dartc/x86_64/selection.lean) | A conditional move selects the requested word after a wrapping sum, and an immediate right shift implements unsigned division by a power of two | Complete leaves from `compileFunction` and mutations of their instruction bytes |
 | [ARM64 relocations](lean/dartc/object/relocations.lean) | Moving a scaled immediate into a relocation preserves the address and all other instruction bits | The text and relocations from `TextSection.assemble` and the words from `linkedText` |
@@ -202,6 +203,12 @@ classes retain their slots. For an adjacent AArch64 load, `armLoad_sound`
 checks the base, index and byte or word scale against the LIR address.
 On x64 an adjacent load can consume the address directly. `loads_sound`
 decodes the source of the index, its sign, the SIB byte and displacement.
+`multiplies_sound` uses that decoder for the memory operand of IMUL.
+The emitter folds a single-use load only if the other factor already
+occupies the result register. The checked leaves use RDI for the base,
+RSI for an argument index or a loaded tag and RAX for the first field
+and the product. The model assumes readable words and the low 64 bits
+of the signed product. A package test keeps the loaded field live.
 For every heap it reads the same word with either a register argument or a
 tag loaded into the result register.
 

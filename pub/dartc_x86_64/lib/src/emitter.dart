@@ -117,14 +117,31 @@ final class _Emitter(
       a.bind(labels[block.id]!);
       final ops = block.definitions;
       for (var j = 0; j < ops.length; j++) {
-        final (id, op) = ops[j];
-        if (op is SubProductI64 &&
-            j + 1 < ops.length &&
-            _indexedLoad(id, op, ops[j + 1])) {
-          j++;
-        } else {
+        var (id, op) = ops[j];
+        final indexed = op is SubProductI64 && j + 1 < ops.length
+            ? _indexed(id, op, ops[j + 1])
+            : null;
+        if (indexed != null) (id, op) = ops[++j];
+        if (op is! LoadWord) {
           _operation(id, op);
+          continue;
         }
+        if (alloc.uses(id) == 0) continue;
+        final source =
+            indexed ?? Memory(_read(op.address, _tmp), offset: op.offset);
+        if (op.width == .word &&
+            j + 1 < ops.length &&
+            _multiplyAt(id, source, ops[j + 1])) {
+          j++;
+          continue;
+        }
+        final at = alloc.locations[id]!;
+        a.loadWidth(
+          _width(op.width),
+          at.isRegister ? at.register : _tmp,
+          source,
+        );
+        if (!at.isRegister) _store(_tmp, at.slot);
       }
       _transfer(block.end, blocks.elementAtOrNull(i + 1)?.id);
     }
@@ -247,13 +264,13 @@ final class _Emitter(
 
   /// Keep the previous instruction's inputs for the adjacent load. Only
   /// the load uses the address, so neither a move nor a spill separates them.
-  bool _indexedLoad(ValueId id, SubProductI64 op, (ValueId, WordOp) next) {
+  Memory? _indexed(ValueId id, SubProductI64 op, (ValueId, WordOp) next) {
     if (next
         case (final out, LoadWord(:final address, width: .word, :final offset))
         when address == id && alloc.uses(id) == 1 && alloc.uses(out) != 0) {
       final factor = alloc.constants[op.right];
       final shift = _shift(factor?.abs());
-      if (shift == null || shift > 3) return false;
+      if (shift == null || shift > 3) return null;
       final place = alloc.locations[out]!;
       final d = place.isRegister ? place.register : _tmp;
       final base = _read(op.from, _tmp);
@@ -266,9 +283,22 @@ final class _Emitter(
         }
         a.neg(index);
       }
-      a.load(d, Memory(base, index: index, shift: shift, offset: offset));
-      if (!place.isRegister) _store(d, place.slot);
-      return true;
+      return Memory(base, index: index, shift: shift, offset: offset);
+    }
+    return null;
+  }
+
+  /// IMUL reads the field once and overwrites the other factor in place.
+  bool _multiplyAt(ValueId field, Memory source, (ValueId, WordOp) next) {
+    if (next case (final out, MulI64(:final left, :final right))
+        when (left == field || right == field) && alloc.uses(field) == 1) {
+      final dst = alloc.locations[out];
+      if (dst != null &&
+          dst.isRegister &&
+          dst == alloc.locations[left == field ? right : left]) {
+        a.multiplyAt(dst.register, source);
+        return true;
+      }
     }
     return false;
   }
@@ -431,15 +461,10 @@ final class _Emitter(
         }
       case FrameAddress():
         a.mov(d, _fp);
-      case LoadWord(:final address, :final width, :final offset):
-        a.loadWidth(
-          _width(width),
-          d,
-          Memory(_read(address, _tmp), offset: offset),
-        );
       case LoadReference(:final address, :final offset):
         a.load(d, Memory(_read(address, _tmp), offset: offset));
-      case CallAddress() ||
+      case LoadWord() ||
+          CallAddress() ||
           CallDirect() ||
           StoreWord() ||
           ConstI64() ||

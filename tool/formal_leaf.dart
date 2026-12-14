@@ -65,13 +65,15 @@ Future<void> _checkLeaves(String lean, String bin) async {
   final scaled = _scaledCode(out), indexed = _indexedCode(out);
   _rewrote(scaled, 'scaled address selection');
   _rewrote(indexed, 'indexed loads');
+  final products = _fieldCode(out, multiply: true);
+  _rewrote(products, 'memory operands of IMUL');
   _classTags(out);
   final projections = _taggedReaders(out);
   final file = File('$lean/.lake/Leaves.lean')..writeAsStringSync('$out');
   await _run(['$bin/lake', 'env', '$bin/lean', file.path], lean);
   stdout.writeln(
     'Lean accepts $checked inlined field readers, $projections tag dispatches, '
-    '$scaled scaled addresses and $indexed indexed loads.',
+    '$scaled scaled addresses, $indexed indexed loads and $products field products.',
   );
 }
 
@@ -299,30 +301,41 @@ int _indexedCode(StringBuffer out) {
     check([...code]..[0] ^= 1 << 16, false);
     count++;
   }
-  for (final loaded in [true, false]) {
-    for (final (i, scale) in [1, 2, 4, 8].indexed) {
-      for (final factor in [scale, -scale]) {
-        final offset = [0, -8, 128, 24][i];
-        final f = WordBuilder(_self), b = f.block(loaded ? 1 : 2);
-        final p = b.parameters.first;
-        final tag = loaded ? b.add(LoadWord(p, .word)) : b.parameters.last;
-        final at = b.add(SubProductI64(p, tag, b.number(factor)));
-        b.end = Return(b.add(LoadWord(at, .word, offset)));
-        final body = f.finish();
-        verifyLir(body, {_self: b.parameters.length});
-        final bytes = compileFunction(body, _self.name, (d) => d.name).code;
-        void check(List<int> code, bool ok) => out.writeln(
-          'example : reader.loads $code $loaded ($factor) ($offset) = $ok := by decide +kernel',
-        );
-        check(bytes, true);
-        if (factor == 8) {
-          check([...bytes]..[bytes.length - 3] ^= 64, false);
-          check([...bytes]..[bytes.length - 2] ^= 8, false);
-          check([...bytes]..[5] ^= 1, false);
-        }
-        count++;
-      }
+  return count + _fieldCode(out, multiply: false);
+}
+
+int _fieldCode(StringBuffer out, {required bool multiply}) {
+  final checker = multiply ? 'multiplies' : 'loads';
+  final cases = [
+    for (final loaded in [true, false])
+      for (final (scale, offset) in [(1, 0), (2, -8), (4, 128), (8, 24)])
+        for (final factor in [scale, -scale]) (loaded, factor, offset),
+    if (multiply)
+      for (final offset in [0, 127, -129]) (false, 0, offset),
+  ];
+  for (final (loaded, factor, offset) in cases) {
+    final f = WordBuilder(_self), b = f.block(loaded || factor == 0 ? 1 : 2);
+    final p = b.parameters.first;
+    final x = multiply ? b.add(LoadWord(p, .word, 8)) : null;
+    final tag = loaded ? b.add(LoadWord(p, .word)) : b.parameters.last;
+    final at = factor == 0 ? p : b.add(SubProductI64(p, tag, b.number(factor)));
+    final y = b.add(LoadWord(at, .word, offset));
+    b.end = Return(
+      x == null ? y : b.add(factor > 0 ? MulI64(y, x) : MulI64(x, y)),
+    );
+    final body = f.finish();
+    verifyLir(body, {_self: b.parameters.length});
+    final bytes = compileFunction(body, _self.name, (d) => d.name).code;
+    void check(List<int> code, bool ok) => out.writeln(
+      'example : reader.$checker $code $loaded ($factor) ($offset) = $ok := by decide +kernel',
+    );
+    check(bytes, true);
+    if (factor == 8) {
+      if (multiply) check([...bytes]..[bytes.length - 5] ^= 1, false);
+      check([...bytes]..[bytes.length - 3] ^= 64, false);
+      check([...bytes]..[bytes.length - 2] ^= 8, false);
+      check([...bytes]..[5] ^= 1, false);
     }
   }
-  return count;
+  return cases.length;
 }
