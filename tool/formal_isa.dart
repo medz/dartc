@@ -2,7 +2,8 @@ part of 'formal.dart';
 
 Future<void> _checkIsa(String lean, String bin) async {
   final out = StringBuffer(
-    'import dartc.isa.encoding\nimport dartc.isa.heap\nopen encoding\n',
+    'import dartc.isa.encoding\nimport dartc.isa.heap\n'
+    'import dartc.isa.quotient\nopen encoding\n',
   );
   final random = Random(363);
   final heap =
@@ -12,6 +13,8 @@ Future<void> _checkIsa(String lean, String bin) async {
   final arm = _armBranches(out, random);
   final x86 = _x86Branches(out, random);
   final addresses = _addresses(out, random);
+  final quotients = _quotients(out);
+  _rewrote(quotients, 'signed constant division');
   _rewrote(logical, 'A64 logical immediates');
   _rewrote(arm, 'Arm64Assembler.finish');
   _rewrote(x86, 'X64Assembler.finish');
@@ -20,8 +23,53 @@ Future<void> _checkIsa(String lean, String bin) async {
   await _run(['$bin/lake', 'env', '$bin/lean', file.path], lean);
   stdout.writeln(
     'Lean accepts $logical masks, $arm A64 and $x86 x86-64 branches, '
-    '$addresses effective addresses and $heap heap instructions.',
+    '$addresses effective addresses, $quotients pairs of signed divisions '
+    'and $heap heap instructions.',
   );
+}
+
+int _quotients(StringBuffer out) {
+  var count = 0;
+  for (final d in [
+    3,
+    5,
+    7,
+    11,
+    40,
+    50,
+    60,
+    100,
+    127,
+    129,
+    0x30000,
+    0x7fffffff,
+  ]) {
+    final (m, k) = reciprocal(d)!;
+    final a = Arm64Assembler()
+      ..constant(14, d)
+      ..sdiv(7, 19, 14);
+    final words = ByteData.sublistView(a.finish().text.bytes);
+    final arm = [
+      for (var i = 0; i < words.lengthInBytes; i += 4)
+        words.getUint32(i, .little),
+    ];
+    final overflow = CodeLabel();
+    final x = X64Assembler()
+      ..constant(11, d)
+      ..mov(0, 12)
+      ..mov(10, 2)
+      ..binaryImmediate(.cmp, 11, -1)
+      ..jumpIf(.equal, overflow)
+      ..cqo()
+      ..idiv(11)
+      ..bind(overflow);
+    out.writeln(
+      'example : quotient.accepts $d ${BigInt.from(m).toUnsigned(64)} $k '
+      '$arm ${x.finish().text.bytes} = true := by decide +kernel',
+    );
+    count++;
+  }
+  return count;
 }
 
 int _addresses(StringBuffer out, Random random) {

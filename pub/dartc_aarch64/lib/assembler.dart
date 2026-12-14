@@ -77,6 +77,7 @@ final class Arm64Assembler() extends Assembler {
     for (final word in a64.materialize(d, value)) {
       _emit(word);
     }
+    noteLiteral(d, value);
   }
 
   @override
@@ -91,7 +92,25 @@ final class Arm64Assembler() extends Assembler {
   void mul(int d, int n, int m) => _emit(a64.multiply(d, n, m));
   void msub(int d, int n, int m, int a) =>
       _emit(a64.subtractProduct(d, n, m, a));
-  void sdiv(int d, int n, int m) => _registers(0x9ac00c00, d, n, m);
+  void sdiv(int d, int n, int m) {
+    if (d != 31 && n != 31 && m != 31 && n != d && m != d) {
+      if (reciprocal(literalOf(m)) case (final factor, final bits)) {
+        if (maskOf(factor - 1) case final mask?) {
+          _registers(0xb2000000 | mask << 10, d, 31);
+          addSigned(d, d, 1);
+        } else {
+          constant(d, factor);
+        }
+        _registers(0x9b407c00, d, n, d);
+        if (factor < 0) add(d, d, n);
+        if (bits > 0) asrImmediate(d, d, bits);
+        _registers(0xcb80fc00, d, d, n);
+        return;
+      }
+    }
+    _registers(0x9ac00c00, d, n, m);
+  }
+
   void subExtended(int d, int n, int m) => _registers(0xcb206000, d, n, m);
   void and(int d, int n, int m) => _registers(0x8a000000, d, n, m);
   void orr(int d, int n, int m) => _emit(a64.orRegisters(d, n, m));

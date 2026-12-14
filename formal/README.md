@@ -24,6 +24,7 @@ proof does not cover fails.
 | [Native batches](lean/dartc/runtime/ranges.lean) | A claim makes progress, accepted slices cover each index once, wrapping sums commute, split copies cannot overwrite a source byte and team size respects demand and limits | Observations of the scheduler, worker entries and transfer LIR |
 | [Thread lifetime](Threads.tla) | In the explored interleavings each claim has one owner, the caller waits for all publications and shutdown either joins every worker or aborts on a failed join | Claim, join and abort traces of the interpreted native services |
 | [Native instruction encoding](lean/dartc/isa/encoding.lean) | A64 logical operations apply the requested mask, local branches reach their labels and x86-64 LEA computes the requested address | Instruction bytes, symbols, relocations and the offset map from the ISA assemblers |
+| [Signed division](lean/dartc/isa/quotient.lean) | A rounded reciprocal gives the truncating quotient and signed remainder for every 64-bit dividend | A64 words and x86-64 bytes from constant load through division |
 | [Reading by class tag](lean/dartc/optimize/reader.lean) | A tag comparison or an exact pair selects the same operands and operation | Dispatch MIR, the projection from the leaf inliner and its lowered loads |
 | [Scaled addresses](lean/dartc/optimize/reader.lean) | Subtracting the tag times a stride gives the selected address | Complete AAPCS64 and System V leaves using a shift or signed immediate |
 | [Inlined field readers](lean/dartc/optimize/leaf.lean) | Expanding a straight-line scalar leaf preserves the caller's result for every input and fixed heap | The MIR before and after `LeafInliner.inline` and mutations of the expanded body |
@@ -122,6 +123,25 @@ notification and join semantics. Neither model proves OS progress, the
 accuracy of a load estimate or a speedup. The [native tests](../test/parallel_test.dart)
 and [measurements](../bench/parallel.dart) exercise the target ABIs, real
 threads and whole-program costs.
+
+## Signed division in mixed calls
+
+The mixed caller computes indices and sizes from a changing signed word.
+For a positive divisor `d`, the checker requires a multiplier `m` whose
+product with the divisor exceeds the scale `s = 2^(64+k)` by a bounded amount.
+The inequalities are
+`0 < m*d - s` and `(m*d - s) * 2^63 ≤ s`.
+The interval is strict on the positive side. On the negative side the
+sign adjustment allows equality at the largest magnitude. The proof covers
+the signed high product, its correction, arithmetic shift and remainder.
+Splitting the initial scale into 32-bit limbs establishes the division
+invariant. Each doubling preserves it and the search stops by `floor(log2 d)`.
+
+The check reads the actual instruction sequences, including immediate
+loads and the overflow branch on x86-64. It assumes the ISA semantics of
+these instructions, including modular multiplication for the low word.
+It checks representative register assignments. The assembler must see
+every incoming edge at a bound label and retain both inputs until use.
 
 ## Native instruction encoding
 

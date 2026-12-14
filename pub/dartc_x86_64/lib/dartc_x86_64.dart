@@ -242,6 +242,8 @@ final class X64Assembler() extends Assembler {
     _opcode(0xb8 | d & 7, 0, d, wide: !zeroExtend);
     _int32(value);
     if (!zeroExtend) _int32(value >> 32);
+    noteLiteral(d, value);
+    _dividend = -1;
   }
 
   @override
@@ -249,6 +251,10 @@ final class X64Assembler() extends Assembler {
     final before = offset;
     _reg(0x89, m, d);
     resultMove(d, m, before);
+    if (keepLiteral(before, d)) {
+      if (d == _dividend) _dividend = -1;
+      if (d == rax) _dividend = m;
+    }
   }
 
   void extend32(int d, int m, {required bool signed}) =>
@@ -258,9 +264,11 @@ final class X64Assembler() extends Assembler {
   void binary(Alu op, int d, int m) => _reg(op.bits << 3 | 1, m, d);
   void binaryImmediate(Alu op, int d, int value) {
     if (!isImmediate(value)) throw RangeError.value(value);
+    final at = offset;
     final short = value.bitLength < 8;
     _reg(short ? 0x83 : 0x81, op.bits, d);
     short ? _byte(value) : _int32(value);
+    if (op == .cmp) keepLiteral(at);
   }
 
   void shiftByCl(Shift op, int d) => _reg(0xd3, op.bits, d);
@@ -271,8 +279,38 @@ final class X64Assembler() extends Assembler {
 
   void neg(int d) => _reg(0xf7, 3, d);
   void divideUnsigned(int m) => _reg(0xf7, 6, m);
-  void idiv(int m) => _reg(0xf7, 7, m);
-  void cqo() => _opcode(0x99, 0, 0);
+  int _dividend = -1, _extended = -1;
+
+  void idiv(int m) {
+    final n = _dividend;
+    final divisor = literalOf(m);
+    if (divisor != null &&
+        offset == _extended &&
+        m != rax &&
+        n > 0 &&
+        n != rdx) {
+      if (reciprocal(divisor) case (final factor, final bits)) {
+        constant(rdx, factor);
+        _reg(0xf7, 5, rdx);
+        if (factor < 0) binary(.add, rdx, n);
+        mov(rax, n);
+        shiftImmediate(.shr, rax, 63);
+        if (bits > 0) shiftImmediate(.sar, rdx, bits);
+        binary(.add, rax, rdx);
+        imulImmediate(rdx, rax, -divisor);
+        binary(.add, rdx, n);
+        return;
+      }
+    }
+    _reg(0xf7, 7, m);
+  }
+
+  void cqo() {
+    final at = offset;
+    _opcode(0x99, 0, 0);
+    if (keepLiteral(at, rdx)) _extended = offset;
+  }
+
   void imul(int d, int m) => _reg(0x0faf, d, m);
   void imulImmediate(int d, int m, int value) {
     if (!isImmediate(value)) throw RangeError.value(value);
@@ -433,8 +471,11 @@ final class X64Assembler() extends Assembler {
     emitMisses();
   }
 
-  void jumpIf(X64Condition condition, CodeLabel label, {bool holds = true}) =>
-      _branch(0x70 | condition.bits ^ (holds ? 0 : 1), label);
+  void jumpIf(X64Condition condition, CodeLabel label, {bool holds = true}) {
+    final at = offset;
+    _branch(0x70 | condition.bits ^ (holds ? 0 : 1), label);
+    keepLiteral(at);
+  }
 
   void _branch(int opcode, CodeLabel label) {
     _branches.add(_Branch(offset, opcode, label));

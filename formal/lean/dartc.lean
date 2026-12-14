@@ -5,6 +5,7 @@ import dartc.aarch64.control
 import dartc.isa.allocation
 import dartc.isa.encoding
 import dartc.isa.heap
+import dartc.isa.quotient
 import dartc.x86_64.selection
 import dartc.object.relocations
 import dartc.optimize.mir

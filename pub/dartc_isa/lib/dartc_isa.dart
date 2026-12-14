@@ -30,7 +30,27 @@ final class _Miss(
 abstract base class Assembler() {
   int get offset;
 
+  int _at = -1, _register = -1, _literal = 0;
+
+  /// An immediate stays known through fallthrough instructions that leave
+  /// its register alone. Every incoming edge starts at a bound label.
+  void noteLiteral(int register, int value) {
+    _at = offset;
+    _register = register;
+    _literal = value;
+  }
+
+  bool keepLiteral(int before, [int? written]) {
+    if (_at != before || _register == written) return false;
+    _at = offset;
+    return true;
+  }
+
+  int? literalOf(int register) =>
+      _at == offset && _register == register ? _literal : null;
+
   void bind(CodeLabel label) {
+    _at = -1;
     _end = -1;
     label._offset = offset;
   }
@@ -195,4 +215,25 @@ final class CodePages() {
     copy(result, 0, length, 0);
     return result;
   }
+}
+
+/// Multiplier and shift for signed division by a positive immediate.
+/// In units of 2^(64+k), round up only once the error on a 63-bit
+/// magnitude is at most 1/d. Each step doubles the scale, so at most
+/// floor(log2 d) steps suffice. Only the low word of q is needed.
+(int, int)? reciprocal(int? d) {
+  if (d == null || d <= 1 || d > 0x7fffffff || (d & (d - 1)) == 0) return null;
+  const unit = 1 << 32;
+  final tail = (unit % d) << 32;
+  var q = ((unit ~/ d) << 32) + tail ~/ d, r = tail % d, k = 0;
+  while (d - r > 2 << k) {
+    q <<= 1;
+    r <<= 1;
+    if (r >= d) {
+      r -= d;
+      q++;
+    }
+    k++;
+  }
+  return (q + 1, k);
 }
