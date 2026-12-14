@@ -31,22 +31,31 @@ List<Item>? held;
 
 void main(List<String> args) {
   final leaf = Leaf(args.length + 7);
-  final root = Root(leaf);
+  final roots = List.generate(2048, (_) => Root(leaf));
   final hash = identityHashCode(leaf);
   var sum = 0;
-  for (var i = 0; i < 4096; i++) {
+  for (var i = 0; i < 2 * roots.length; i++) {
+    final root = roots[i % roots.length];
     final pair = combine(leaf, i);
     sum += update(root, pair);
-    if (i > 0 && held!.single.read() != 2 * i + 6) throw 'global';
-    held = <Item>[pair];
+    if (i > 0 &&
+        (held!.first.read() != 2 * i + 6 || held!.last.read() != 10 - 2 * i)) {
+      throw 'global';
+    }
+    // The global must not keep the young pair in root.value alive.
+    held = <Item>[combine(leaf, i), combine(leaf, -i)];
     final saved = root.value as Pair;
-    if (first(saved).read() != i ||
+    if (identical(saved, held!.first) ||
+        first(saved).read() != i ||
         saved.read() != i * 2 + 8 ||
         !identical((saved.second as Pair).first, leaf) ||
         identityHashCode(leaf) != hash) {
       throw i;
     }
     sum += saved.read();
+  }
+  for (var i = 0; i < roots.length; i++) {
+    if (roots[i].value.read() != 2 * (roots.length + i) + 8) throw 'edge $i';
   }
   print(sum);
 }
