@@ -182,7 +182,7 @@ theorem membership_sound (ok : membership arm amd = true) (x start stop : W)
 -- The index is either the second argument or the fourth, which is RCX
 -- on System V. Add a live fourth argument after the operation.
 inductive Binary where
-  | shift | bor | band
+  | shift | bor | band | xor
   deriving DecidableEq
 
 structure Bits where
@@ -197,6 +197,7 @@ def armBits (code : List Nat) : Option Bits := do
     | _ => none
   let rm := if live then 3 else 1
   if w = 0xaa000000 + rm * 65536 then return ⟨.bor, live⟩
+  if w = 0xca000000 + rm * 65536 then return ⟨.xor, live⟩
   if w = 0x8a000000 + rm * 65536 then return ⟨.band, live⟩
   guard (w = 0x9ac02000 + rm * 65536)
   return ⟨.shift, live⟩
@@ -206,6 +207,8 @@ def amdBits (code : List Nat) : Option Bits := do
   let (kind, live, tail) ← match op with
     | 0x48::9::0xf0::s => some (Binary.bor, false, s)
     | 0x48::9::0xc8::s => some (Binary.bor, true, s)
+    | 0x48::0x31::0xf0::s => some (Binary.xor, false, s)
+    | 0x48::0x31::0xc8::s => some (Binary.xor, true, s)
     | 0x48::0x21::0xf0::s => some (Binary.band, false, s)
     | 0x48::0x21::0xc8::s => some (Binary.band, true, s)
     | 0x48::0xd3::0xe0::s => some (Binary.shift, true, s)
@@ -221,6 +224,7 @@ def Bits.run (op : Bits) (a b c : W) : W :=
     | .shift => a <<< (index.toNat % 64)
     | .bor => a ||| index
     | .band => a &&& index
+    | .xor => a ^^^ index
   if op.fourth then r + c else r
 
 def bits (arm amd : List Nat) (kind : Binary) (live : Bool) : Bool :=
@@ -232,6 +236,7 @@ theorem bits_sound (h : bits arm amd kind live = true) (x y z : W) :
       | .shift => x <<< (r &&& 63)
       | .bor => x ||| r
       | .band => x &&& r
+      | .xor => x ^^^ r
     let expected := some (if live then value + z else value)
     (armBits arm).map (fun op => op.run x y z) = expected ∧
     (amdBits amd).map (fun op => op.run x y z) = expected := by

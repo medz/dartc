@@ -428,6 +428,7 @@ int _calculate(WordOp op, List<int> a) => switch (op) {
   RotateRightI64(:final bits) => a.single >>> bits | a.single << (64 - bits),
   ShiftLeftI64() => a.first << (a.last & 63),
   OrI64() => a.first | a.last,
+  XorI64() => a.first ^ a.last,
   AndI64() => a.first & a.last,
   CountZerosI64(trailing: true) =>
     a.single == 0 ? 64 : ((a.single & -a.single) - 1).bitLength,

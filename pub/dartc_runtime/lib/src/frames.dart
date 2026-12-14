@@ -37,7 +37,8 @@ final class FrameUses {
 
 /// Each slice starts at a known PC. Bytes below 127 advance by a
 /// distance in instruction units and select a plan. A 127 skips that
-/// distance without a plan. High bytes prefix a base-128 plan offset.
+/// distance without a plan. High bytes prefix the XOR of successive plan
+/// offsets, starting at zero in every slice.
 final class FrameTable(final int unit, {FrameUses? uses}) {
   static const _slice = 2048, _skip = 127;
   final FrameUses _uses = uses ?? FrameUses.all();
@@ -46,7 +47,7 @@ final class FrameTable(final int unit, {FrameUses? uses}) {
   final _programs = BytesBuilder();
   final _shared = <String, int>{};
   final _saves = <String, int>{};
-  int _previous = 0;
+  int _previous = 0, _plan = 0;
 
   void _prefix(int offset) {
     if (offset >= 128) _prefix(offset >> 7);
@@ -60,6 +61,7 @@ final class FrameTable(final int unit, {FrameUses? uses}) {
     assert(pc >= _previous && pc % unit == 0);
     while (_starts.length <= pc ~/ _slice) {
       _previous = _starts.length * _slice;
+      _plan = 0;
       _starts.add(_keys.length);
     }
     var gap = (pc - _previous) ~/ unit;
@@ -115,7 +117,8 @@ final class FrameTable(final int unit, {FrameUses? uses}) {
       _programs.add(ops);
       return start;
     });
-    if (offset != 0) _prefix(offset);
+    if (offset != _plan) _prefix(offset ^ _plan);
+    _plan = offset;
     _keys.addByte(gap);
   }
 
@@ -139,7 +142,7 @@ final class FrameTable(final int unit, {FrameUses? uses}) {
 /// Each iteration consumes one byte, including an offset digit or skip.
 LirFunction frameLookup(int unit) {
   final f = WordBuilder(lookupFrame);
-  final entry = f.block(1), slice = f.block(), probe = f.block(3);
+  final entry = f.block(1), slice = f.block(), probe = f.block(4);
   final read = f.block(), step = f.block(), hit = f.block();
   final digit = f.block(), miss = f.block();
   final table = entry.add(DataAddress(heapSafepoints));
@@ -159,10 +162,9 @@ LirFunction frameLookup(int unit) {
   final limit = slice.add(LoadWord(range, .word32, 8));
   final zero = slice.number(0);
   slice.end = Jump(
-    probe.edge([slice.add(LoadWord(range, .word32, 4)), low, zero]),
+    probe.edge([slice.add(LoadWord(range, .word32, 4)), low, zero, zero]),
   );
-  final i = probe.parameters.first, remaining = probe.parameters[1];
-  final offset = probe.parameters.last;
+  final [i, remaining, plan, delta] = probe.parameters;
   probe.end = Branch(
     probe.add(SignedLessI64(i, limit)),
     read.edge(),
@@ -177,13 +179,14 @@ LirFunction frameLookup(int unit) {
     digit.edge(),
   );
   final value = digit.add(SubI64(byte, radix));
-  final prefix = digit.add(AddI64(digit.add(MulI64(offset, radix)), value));
-  digit.end = Jump(probe.edge([next, remaining, prefix]));
+  final prefix = digit.add(AddI64(digit.add(MulI64(delta, radix)), value));
+  digit.end = Jump(probe.edge([next, remaining, plan, prefix]));
+  final offset = step.add(XorI64(plan, delta));
   final rest = step.add(SubI64(remaining, byte));
   final skip = step.add(EqualI64(byte, step.number(FrameTable._skip)));
   step.end = Branch(
     step.add(SelectI64(skip, byte, rest)),
-    probe.edge([next, rest, zero]),
+    probe.edge([next, rest, offset, zero]),
     hit.edge(),
   );
   final end = hit.advance(table, n, 4);

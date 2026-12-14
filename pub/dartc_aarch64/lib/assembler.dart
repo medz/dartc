@@ -139,7 +139,7 @@ final class Arm64Assembler() extends Assembler {
   }
 
   void orr(int d, int n, int m) => _emit(a64.orRegisters(d, n, m));
-  void eor(int d, int n, int m) => _registers(0xca000000, d, n, m);
+  void eor(int d, int n, int m) => _emit(a64.xorRegisters(d, n, m));
   void lsl(int d, int n, int m) => _emit(a64.shiftLeftRegister(d, n, m));
   void lsr(int d, int n, int m) => _registers(0x9ac02400, d, n, m);
   void asr(int d, int n, int m) => _registers(0x9ac02800, d, n, m);

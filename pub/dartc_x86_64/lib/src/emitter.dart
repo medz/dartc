@@ -375,9 +375,12 @@ final class _Emitter(
         } else {
           a.lea(d, Memory(base, index: _read(right, _other)));
         }
-      case OrI64(:final left, :final right) ||
-          AndI64(:final left, :final right):
-        _logic(d, left, right, op is AndI64 ? Alu.and : Alu.or);
+      case XorI64(:final left, :final right):
+        _logic(d, left, right, .xor);
+      case OrI64(:final left, :final right):
+        _logic(d, left, right, .or);
+      case AndI64(:final left, :final right):
+        _logic(d, left, right, .and);
       case ShiftLeftI64(:final left, :final right):
         _shiftLeft(d, left, right);
       case SubI64(:final left, :final right):

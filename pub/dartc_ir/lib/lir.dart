@@ -30,6 +30,8 @@ final class SignExtendI32(final ValueId value) extends WordOp;
 
 final class OrI64(final ValueId left, final ValueId right) extends WordOp;
 
+final class XorI64(final ValueId left, final ValueId right) extends WordOp;
+
 final class AndI64(final ValueId left, final ValueId right) extends WordOp;
 
 /// Shift by the low six bits of the count, discarding overflow.
@@ -142,6 +144,7 @@ List<ValueId> operandsOf(WordOp operation) => switch (operation) {
   EqualI64(:final left, :final right) ||
   ShiftLeftI64(:final left, :final right) ||
   OrI64(:final left, :final right) ||
+  XorI64(:final left, :final right) ||
   AndI64(:final left, :final right) ||
   SubI64(:final left, :final right) ||
   MulI64(:final left, :final right) ||

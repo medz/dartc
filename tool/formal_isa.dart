@@ -293,12 +293,13 @@ int _bitOperations(StringBuffer out) {
   const id = (library: 'formal', name: 'occupancy');
   var count = 0;
   for (final live in [false, true]) {
-    for (final kind in ['bor', 'band', 'shift']) {
+    for (final kind in ['bor', 'band', 'xor', 'shift']) {
       final f = WordBuilder(id), b = f.block(live ? 4 : 2);
       final x = b.parameters.first, y = b.parameters.last;
       final key = b.add(switch (kind) {
         'bor' => OrI64(x, y),
         'band' => AndI64(x, y),
+        'xor' => XorI64(x, y),
         _ => ShiftLeftI64(x, y),
       });
       b.end = Return(live ? b.add(AddI64(key, y)) : key);

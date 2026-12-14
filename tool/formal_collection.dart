@@ -440,7 +440,7 @@ int _frameIndex(List<String> lines) {
     [(0, 0), (126, 2), (253, 128), (254, 130), (509, 16383), (511, 16384)],
     <(int, int)>[],
     <(int, int)>[],
-    [(0, 16384), (127, 0), (128, 2)],
+    [(0, 16384), (127, 16384), (128, 0), (129, 2), (130, 2)],
   ];
   var count = 0;
   for (final unit in [1, 4]) {
@@ -472,7 +472,8 @@ int _frameIndex(List<String> lines) {
     ];
     final claim = 'frame_index.accepts $width $slices $directory';
     lines.add('example : $claim $keys $results = true := by decide +kernel');
-    keys[0] ^= 1;
+    // Corrupt a plan digit while preserving every call distance.
+    keys[keys.indexWhere((b) => b >= 128)] ^= 1;
     lines.add('example : $claim $keys $results = false := by decide +kernel');
     count += results.length;
   }

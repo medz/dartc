@@ -50,6 +50,7 @@ enum Condition(final int bits) {
 int addRegisters(int d, int n, int m, [int shift = 0]) =>
     0x8b000000 | m << 16 | shift << 10 | n << 5 | d;
 int orRegisters(int d, int n, int m) => 0xaa000000 | m << 16 | n << 5 | d;
+int xorRegisters(int d, int n, int m) => 0xca000000 | m << 16 | n << 5 | d;
 int andRegisters(int d, int n, int m) => 0x8a000000 | m << 16 | n << 5 | d;
 int moveMask(int d, int mask) => 0xb20003e0 | mask << 10 | d;
 

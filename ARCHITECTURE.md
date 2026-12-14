@@ -732,7 +732,9 @@ fragment addresses before [FrameTable](pub/dartc_runtime/lib/src/frames.dart)
 indexes those PCs in 2 KiB slices. Consecutive directory entries bound a
 slice. A byte below 127 advances the PC in instruction units and selects
 a plan. A byte of 127 advances without a match. Higher bytes supply the
-base-128 digits of the plan offset, most significant first. Each step
+base-128 digits of the XOR of consecutive plan offsets, most significant
+first. Each slice starts with offset zero. Skips retain the offset and a
+repeated plan needs no prefix. Each step
 consumes one byte. The [lookup proof](formal/lean/dartc/runtime/frames.lean)
 relates the result to the ordered call sites. A plan visits slots
 at word distances below the frame pointer and registers in the nearest

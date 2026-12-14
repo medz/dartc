@@ -426,6 +426,14 @@ final class FunctionEmitter(
           select(d, _read(ifTrue, _left), _read(ifFalse, _right), holds),
         );
         _write(id, d);
+      case StoreWord(:final address, :final value, :final width, :final offset):
+        final (base, scaled) = _memory(address, offset, width);
+        _emitAccess(
+          address,
+          storeSized(_stored(value), base, width.bytes, scaled),
+        );
+      case CallAddress():
+        _indirectCall(id, operation);
       case CallDirect():
         _directCall(id, operation);
       case ConstI64():
@@ -445,20 +453,6 @@ final class FunctionEmitter(
   }
 
   void _nativeOperation(ValueId id, WordOp op) {
-    switch (op) {
-      case StoreWord(:final address, :final value, :final width, :final offset):
-        final (base, scaled) = _memory(address, offset, width);
-        _emitAccess(
-          address,
-          storeSized(_stored(value), base, width.bytes, scaled),
-        );
-        return;
-      case CallAddress():
-        _indirectCall(id, op);
-        return;
-      default:
-        break;
-    }
     final d = _target(id);
     switch (op) {
       case StackSpace():
@@ -480,6 +474,8 @@ final class FunctionEmitter(
         _words.add(addImmediate(d, frame, 0));
       case OrI64(:final left, :final right):
         _words.add(orRegisters(d, _read(left, _left), _read(right, _right)));
+      case XorI64(:final left, :final right):
+        _words.add(xorRegisters(d, _read(left, _left), _read(right, _right)));
       case AndI64(:final left, :final right):
         final n = _read(left, _left);
         final c = _allocation.constants[right];
