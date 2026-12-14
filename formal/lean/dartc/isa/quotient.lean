@@ -180,28 +180,29 @@ private def bytes (n x : Nat) : List Nat :=
   (List.range n).map fun i => x / 256 ^ i % 256
 
 -- R11 holds the divisor, R12 the preserved dividend. RAX and RDX
--- receive quotient and remainder. The comparison excludes -1.
+-- receive quotient and remainder. A positive divisor excludes -1.
 def amd (d m k : Nat) (code : List Nat) : Bool :=
   let product := if d ≤ 128 then [0x6b, 0xd0, 256 - d]
     else [0x69, 0xd0] ++ bytes 4 (2 ^ 32 - d)
-  let tail := [0x48, 0x99, 0x48, 0xba] ++ bytes 8 m ++ [0x48, 0xf7, 0xea] ++
+  let tail := [0x48, 0xba] ++ bytes 8 m ++ [0x48, 0xf7, 0xea] ++
     (if m ≥ bound then [0x4c, 1, 0xe2] else []) ++
     [0x4c, 0x89, 0xe0, 0x48, 0xc1, 0xe8, 63] ++
     (if k = 0 then [] else [0x48, 0xc1, 0xfa, k]) ++
     [0x48, 1, 0xd0, 0x48] ++ product ++ [0x4c, 1, 0xe2]
-  code == [0x41, 0xbb] ++ bytes 4 d ++ [0x4c, 0x89, 0xe0, 0x49, 0x89, 0xd2,
-    0x49, 0x83, 0xfb, 0xff, 0x74, tail.length] ++ tail
+  code == [0x41, 0xbb] ++ bytes 4 d ++ [0x4c, 0x89, 0xe0, 0x49, 0x89, 0xd2] ++ tail
 
 def accepts (d m k : Nat) (a x : List Nat) : Bool :=
   d < 2 ^ 31 && k < 31 && valid d m (base * 2 ^ k) && arm d m k a && amd d m k x
 
 theorem sound (ok : accepts d m k a b = true) (x : Int)
     (lo : -(bound : Int) ≤ x) (hi : x < bound) :
-    arm d m k a = true ∧ amd d m k b = true ∧
+    arm d m k a = true ∧ amd d m k b = true ∧ d % base ≠ base - 1 ∧
     (-(bound : Int) ≤ high x m ∧ high x m < bound) ∧
     divide x m k = x.tdiv d ∧ x + divide x m k * (-(d : Int)) = x.tmod d := by
   simp only [accepts, Bool.and_eq_true] at ok
-  obtain ⟨⟨⟨_, h⟩, ha⟩, hb⟩ := ok
-  exact ⟨ha, hb, fits h x lo hi, exact_division h x lo hi⟩
+  obtain ⟨⟨⟨⟨hd, _⟩, h⟩, ha⟩, hb⟩ := ok
+  have small : d < 2 ^ 31 := of_decide_eq_true hd
+  have safe : d % base ≠ base - 1 := by unfold base; omega
+  exact ⟨ha, hb, safe, fits h x lo hi, exact_division h x lo hi⟩
 
 end quotient

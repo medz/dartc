@@ -268,7 +268,9 @@ final class X64Assembler() extends Assembler {
     final short = value.bitLength < 8;
     _reg(short ? 0x83 : 0x81, op.bits, d);
     short ? _byte(value) : _int32(value);
-    if (op == .cmp) keepLiteral(at);
+    if (op == .cmp && keepLiteral(at) && value == -1 && literalOf(d) != null) {
+      _overflowTest = offset;
+    }
   }
 
   void shiftByCl(Shift op, int d) => _reg(0xd3, op.bits, d);
@@ -279,7 +281,29 @@ final class X64Assembler() extends Assembler {
 
   void neg(int d) => _reg(0xf7, 3, d);
   void divideUnsigned(int m) => _reg(0xf7, 6, m);
-  int _dividend = -1, _extended = -1;
+  int _dividend = -1, _extended = -1, _overflowTest = -1;
+
+  // The high product overwrites RDX. Start MOVABS at CQO, or at the
+  // preceding CMP divisor,-1 and JE when the divisor is known positive.
+  void _multiplier(int factor) {
+    var at = offset - 2;
+    if (_branches.lastOrNull case _Branch(:final start, opcode: 0x74)
+        when start == _overflowTest && start + 2 == at) {
+      _branches.removeLast();
+      at = start - 4;
+    }
+    _bytes.setByte(at, 0x48);
+    _bytes.setByte(at + 1, 0xba);
+    for (var i = 0; i < 8; i++) {
+      final p = at + 2 + i;
+      final byte = factor >> (8 * i);
+      if (p < offset) {
+        _bytes.setByte(p, byte);
+      } else {
+        _byte(byte);
+      }
+    }
+  }
 
   void idiv(int m) {
     final n = _dividend;
@@ -290,7 +314,7 @@ final class X64Assembler() extends Assembler {
         n > 0 &&
         n != rdx) {
       if (reciprocal(divisor) case (final factor, final bits)) {
-        constant(rdx, factor);
+        _multiplier(factor);
         _reg(0xf7, 5, rdx);
         if (factor < 0) binary(.add, rdx, n);
         mov(rax, n);

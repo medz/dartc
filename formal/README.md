@@ -139,7 +139,10 @@ Splitting the initial scale into 32-bit limbs establishes the division
 invariant. Each doubling preserves it and the search stops by `floor(log2 d)`.
 
 The check reads the actual instruction sequences, including immediate
-loads and the overflow branch on x86-64. It assumes the ISA semantics of
+loads. On x86-64 a positive divisor cannot equal the all-ones overflow
+operand. MOVABS may replace that adjacent compare, its equality branch
+and CQO. The multiply overwrites RDX and IDIV leaves arithmetic flags
+undefined. The check assumes the ISA semantics of
 these instructions, including modular multiplication for the low word.
 It checks representative register assignments. The assembler must see
 every incoming edge at a bound label and retain both inputs until use.
