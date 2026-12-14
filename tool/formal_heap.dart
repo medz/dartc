@@ -26,12 +26,14 @@ Future<void> _checkHeap(String lean, String bin) async {
   _rewrote(batches, 'constructInLoops and NewChain lowering');
   final walks = _checkWalks(lines);
   _rewrote(walks, 'guarded reference walks');
-  final spans =
-      _checkRefills(lines) +
-      _spanSearches(lines) +
-      _rewinds(lines) +
-      _checkRuns(lines);
-  _rewrote(spans, 'heapServices refills');
+  final refills = _checkRefills(lines);
+  _rewrote(refills, 'heapServices refills');
+  final spans = _spanSearches(lines);
+  _rewrote(spans, 'free-run search');
+  final rewinds = _rewinds(lines);
+  _rewrote(rewinds, 'allocation region exits');
+  final runs = _checkRuns(lines);
+  _rewrote(runs, 'heap sweep and groups');
   final lookups = _frameIndex(lines);
   _rewrote(lookups, 'FrameTable and frameLookup');
   final traces = _collections(lines);
@@ -43,7 +45,7 @@ Future<void> _checkHeap(String lean, String bin) async {
   await _run(['$bin/lake', 'env', '$bin/lean', file.path], lean);
   stdout.writeln(
     'Lean checks $checked layouts, $grants grants, $sites calls, $services native frames, $batches chains, '
-    '$walks guarded walks, $spans refills and '
+    '$walks guarded walks, $refills refills, $spans searches, $rewinds region exits, $runs sweep checks, '
     '$lookups frame lookups, $traces stack and collection traces, $lifetimes lifetime checks.',
   );
 }

@@ -30,7 +30,9 @@ int _checkRuns(List<String> lines) {
     for (final bytes in [32, 40, 48, 56]) {
       _prefix(lines, _HeapTrace(unit, linux), bytes);
     }
-    _returnGrant(lines, _HeapTrace(unit, linux));
+    for (var size = 16; size <= 64; size += 8) {
+      _returnGrant(lines, _HeapTrace(unit, linux), size);
+    }
     _upperBound(lines, _HeapTrace(unit, linux));
     _lastPage(lines, _HeapTrace(unit, linux));
     _compactLines(lines, _HeapTrace(unit, linux, fixed: true));
@@ -140,19 +142,32 @@ void _compactLines(List<String> lines, _HeapTrace m) {
   );
 }
 
-void _returnGrant(List<String> lines, _HeapTrace m) {
+void _returnGrant(List<String> lines, _HeapTrace m, int width) {
   final cap = m._relative(youngLimit);
   final epoch = m.collections;
-  int reserve() => m.call(fixedAllocations[32]!, [1]) - _HeapTrace.arena;
-  final first = reserve();
+  // Exercise both ends of the table and two tags per slot.
+  final tag = width == 16 ? 64 : width - 1;
+  for (final key in [tag, tag + 64]) {
+    m.classes[key] = HeapLayout(width ~/ 8 - 1, []);
+  }
+  m.data(heapLayouts, HeapLayout.encode(m.classes));
+  final reads = <int>[];
+  m.observeLoad = (at) => reads.add(at - _HeapTrace._symbols[heapState]!);
+  int reserve(int key) =>
+      m.call(fixedAllocations[width]!, [key]) - _HeapTrace.arena;
+  final first = reserve(tag);
   final cut = m._relative(youngLimit);
-  final second = reserve();
+  final second = reserve(tag + 64);
+  m.observeLoad = null;
+  lines.add(
+    'example : runs.group $cap $width $tag $cut $first $second $reads = true := by decide +kernel',
+  );
   final front = m._array(cut);
   final rest = m.allocate(2) - _HeapTrace.arena;
   final stop = m._relative(youngLimit);
   final debit = m._state(144);
   lines.add(
-    'example : runs.transfer $cap 32 $cut $first $second $front $rest $stop $debit ${epoch == m.collections} = true := by decide +kernel',
+    'example : runs.transfer $cap $width $cut $first $second $front $rest $stop $debit ${epoch == m.collections} = true := by decide +kernel',
   );
 }
 
@@ -167,7 +182,15 @@ void _upperBound(List<String> lines, _HeapTrace m) {
   m.store(wide + heapFormat.count, bytes - heapFormat.payload);
   m.objects[wide] = 1;
   m.stack(1, [small, wide]);
+  final origin = m._state(64) + base ~/ 16;
+  final front = m._relative(48), back = m._relative(152);
+  m.fills.clear();
   m.call(collectGarbage, []);
+  final state = _HeapTrace._symbols[heapState]!;
+  lines.add(
+    'example : runs.clears $state $heapStateBytes $base $origin $front $back '
+    '${m.fills} = true := by decide +kernel',
+  );
   final low = m._relative(48), high = m._relative(152);
   final probes = [
     for (final p in [

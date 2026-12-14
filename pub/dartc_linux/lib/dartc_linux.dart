@@ -83,6 +83,7 @@ final class _ElfImage(
     'malloc',
     'memcpy',
     'memmove',
+    'memset',
     'mmap',
     'munmap',
     'perror',

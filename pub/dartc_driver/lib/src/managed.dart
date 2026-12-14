@@ -376,6 +376,7 @@ bool _verifiedHeap(List<LirFunction> functions, PageServices pages) {
     for (final fn in functions) fn.declaration: fn.parameters.length,
     pages.map: 6,
     pages.abort: 0,
+    (library: 'libc', name: 'memset'): 3,
     (library: 'libc', name: 'munmap'): 2,
   };
   for (final fn in functions) {

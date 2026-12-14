@@ -58,7 +58,8 @@ const fixedHeapBytes = _budget + 8;
 // Two occupancy words cover a group. Every run that wide includes
 // a full word. Use exact eight-byte steps below it and exponents above.
 const _groupShift = _lineShift + 7, _group = 1 << _groupShift;
-const _slots = _group ~/ 8, _buckets = _slots + 34 - _groupShift;
+const _ways = 64, _slots = ((_lastFixed - _granule) ~/ 8 + 1) * _ways;
+const _buckets = _group ~/ 8 + 34 - _groupShift;
 const _leases = _edge + 8;
 const _occupied = _leases + _slots * 16;
 const _free = _occupied + ((_buckets + 63) ~/ 64) * 8;
@@ -217,9 +218,8 @@ LirFunction _array(Declaration id, int stride) {
   return f.finish(signature: _returnsReference);
 }
 
-/// Cluster repeated equal-tag allocations by splitting the current
-/// grant at its high end. A collision may use the remaining space but
-/// cannot displace a suffix still large enough to hold an object.
+/// Each width owns a row of groups. All tags sharing a group use
+/// the same width, so the last hit consumes the group exactly.
 (WordBlock, ValueId, ValueId) _groupGrant(
   WordBuilder f,
   WordBlock entry,
@@ -230,11 +230,12 @@ LirFunction _array(Declaration id, int stride) {
   WordBlock give,
   WordBlock fits,
 ) {
-  final size = entry.number(_slots);
+  final size = entry.number(_ways);
   final hash = entry.add(
     SubProductI64(tag, entry.add(UnsignedDivideI64(tag, size)), size),
   );
-  final slot = entry.advance(entry.offset(heap, _leases), hash, 16);
+  final base = _leases + (fixed - _granule) ~/ 8 * _ways * 16;
+  final slot = entry.advance(entry.offset(heap, base), hash, 16);
   final current = entry.add(LoadWord(slot, .word));
   final next = entry.add(AddI64(current, bytes));
   final limit = entry.add(LoadWord(slot, .word, 8));
@@ -250,14 +251,7 @@ LirFunction _array(Declaration id, int stride) {
   final maximum = test.number(_group);
   final raw = test.smaller(left, maximum);
   final short = test.add(SignedLessI64(raw, test.add(AddI64(bytes, bytes))));
-  final occupied = test.add(
-    SignedLessI64(test.offset(current, _granule - 1), limit),
-  );
-  test.end = Branch(
-    test.add(SelectI64(short, short, occupied)),
-    global.edge(),
-    refill.edge(),
-  );
+  test.end = Branch(short, global.edge(), refill.edge());
   final unit = refill.number(fixed);
   final extent = refill.add(
     MulI64(refill.add(UnsignedDivideI64(raw, unit)), unit),

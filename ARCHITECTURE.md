@@ -546,7 +546,10 @@ free run, no object crosses into the next line, so the grant may include
 the empty granule before that line's first header. With only small fixed
 instances, marking both endpoints can cover whole groups of eight lines at
 once. Their collector needs no index. A program using only the fixed-size
-services needs 96 bytes of state. The full state takes 12,720 bytes.
+services needs 96 bytes of state. The full state takes 11,696 bytes.
+At collection the full heap clears the marks and occupancy for the two
+reached intervals and resets the group and free-run tables with `memset`.
+No clear touches the unused gap between them.
 
 The [sweep](pub/dartc_runtime/lib/src/spans.dart) freezes the low end at
 collection. A whole empty word gives 2 KiB. Any run of at least 4 KiB
@@ -554,11 +557,12 @@ contains one, even when it starts partway through a word. Find such words
 first and include adjacent free lines on both sides. The line scan picks
 up smaller holes and skips a previously offered run only if it contains a
 whole word. The two cursors and the upper sweep advance monotonically. New
-growth cannot appear a second time in a sweep. A 4 KiB group split from
-the end of a grant keeps repeated fixed-width allocations together. Up to
-512 tag-indexed groups can be active. Collisions cannot discard a usable
-suffix. The refill can still take the unconsumed part of any group before
-requesting more space.
+growth cannot appear a second time in a sweep. Each fixed width from two
+through eight words has 64 groups indexed by tag. A group takes up to
+4 KiB from the end of a grant, rounded down to whole objects. Colliding
+tags consume the same number of bytes, so a miss always finds the group
+empty. The refill can also take a group's entire unconsumed suffix for a
+general allocation before requesting more space.
 
 Many small survivors can separate as many runs even when the total live
 bytes hardly change. The variable-size heap allows room for one group per

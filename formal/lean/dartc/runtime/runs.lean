@@ -122,6 +122,45 @@ theorem progress (h : advances last a b = true) :
     · exact Or.inl x
   omega
 
+-- Each slot holds one width. A group starts on a whole number of
+-- strides. A general allocation can take its remainder all at once.
+def slot (width tag : Nat) : Nat :=
+  184 + 16 * ((width - 16) / 8 * 64 + tag % 64)
+
+theorem oneWidth {a b u v : Nat} (same : slot a u = slot b v)
+    (lo : 16 ≤ a) (aligned : a % 8 = 0)
+    (lo' : 16 ≤ b) (aligned' : b % 8 = 0) : a = b := by
+  unfold slot at same
+  omega
+
+theorem consume {w p stop : Nat} (room : ∃ k, stop = p + k * w) :
+    (p + w ≤ stop → ∃ k, stop = p + w + k * w) ∧
+    (stop < p + w → p = stop) := by
+  obtain ⟨_|k, rfl⟩ := room
+  · simp only [Nat.zero_mul, Nat.add_zero]
+    exact ⟨fun le => ⟨0, by simp [show w = 0 by omega]⟩, fun _ => True.intro⟩
+  · rw [Nat.succ_mul]
+    exact ⟨fun _ => ⟨k, by omega⟩, by omega⟩
+
+def group (cap width tag cut first second : Nat) (reads : List Nat) : Bool :=
+  let p := slot width tag
+  decide (16 ≤ width ∧ width % 8 = 0 ∧ width ≤ 64 ∧
+    reads = [p, p+8, 24, 16, p, p+8] ∧
+    cap = cut + 4096 / width * width ∧ first = cut ∧ second = first + width)
+
+theorem group_sound (h : group cap width tag cut first second reads = true) :
+    slot width tag + 16 ≤ 184 + 7 * 64 * 16 ∧
+    reads.head? = some (slot width tag) ∧
+    ∃ k, cap = second + width + k * width := by
+  simp only [group, decide_eq_true_eq] at h
+  obtain ⟨lo, aligned, hi, rfl, rfl, rfl, rfl⟩ := h
+  refine ⟨by unfold slot; omega, rfl, ?_⟩
+  have ge : 2 ≤ 4096 / width := (Nat.le_div_iff_mul_le (by omega)).mpr (by omega)
+  refine ⟨4096 / width - 2, ?_⟩
+  have split := congrArg (· * width) (Nat.sub_add_cancel ge)
+  rw [Nat.add_mul] at split
+  omega
+
 -- One grant is split from the high end for a sequence of equal-width
 -- instances. Any unconsumed suffix must still be available to a general
 -- allocation. Charging the transfer twice would shorten the next cycle.
@@ -145,6 +184,35 @@ theorem transfer_sound
     simp only [Covers, List.mem_cons, List.not_mem_nil, or_false, or_and_right,
       exists_or, exists_eq_left]
     omega
+
+-- The clear calls are specified by the reached object intervals, not by
+-- their own lengths. The low marks and low occupancy meet at the origin.
+def clears (state length base origin low high : Nat) (writes : List (Nat × Nat × Nat)) : Bool :=
+  let bins := 4096 / 8 + (33 - 12 + 1)
+  decide (length = 184 + 7 * 64 * 16 + 8 * ((bins + 63) / 64 + bins) ∧
+    state + length ≤ base ∧ origin = base + 2^33 + 2^16 + 2^25 ∧
+    low ≤ high ∧ high ≤ 2^33 ∧ low % 2048 = 0 ∧ high % 2048 = 0 ∧
+    writes = [(origin - low / 256, 0, low / 256 + low / 16),
+              (origin - 2^25, 0, (2^33 - high) / 256),
+              (origin + high / 16, 0, (2^33 - high) / 16),
+              (state + 184, 0, length - 184)])
+
+theorem clears_sound {state length base origin low high writes}
+    (h : clears state length base origin low high writes = true) :
+    writes.map (fun w => (w.1, w.1 + w.2.2)) =
+      [(origin - low / 256, origin + low / 16),
+       (origin - 2^25, origin - high / 256),
+       (origin + high / 16, origin + 2^29), (state + 184, state + length)] ∧
+    ∀ w ∈ writes, w.2.1 = 0 ∧ (w.1 + w.2.2 ≤ base ∨ base + 2^33 ≤ w.1) ∧
+      (w.1 + w.2.2 ≤ origin - high / 256 ∨
+      (origin - low / 256 ≤ w.1 ∧ w.1 + w.2.2 ≤ origin + low / 16) ∨
+      origin + high / 16 ≤ w.1) := by
+  obtain ⟨size, separate, mark, ordered, bound, lo, hi, rfl⟩ := of_decide_eq_true h
+  constructor
+  · simp <;> omega
+  · intro w member
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl|rfl|rfl|rfl <;> simp <;> omega
 
 -- The single reservation grows from both ends. No address in the
 -- intervening unused interval is a root, even on a word boundary.

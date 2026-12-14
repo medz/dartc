@@ -65,6 +65,7 @@ void _dependencies(StringBuffer out) {
       {
         'mmap': true,
         'memmove': true,
+        'memset': true,
         'pthread_getattr_np': true,
         'write': true,
       },

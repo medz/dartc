@@ -10,9 +10,11 @@ proof does not cover fails.
 | --- | --- | --- |
 | [Object layouts](lean/dartc/runtime/layout.lean) | The trace table visits exactly the declared reference fields. Both allocation entries advance by the full object size. Only a caller that initializes every field can receive stale words. | Encoded `HeapLayout` words and actual grants from both entries on a hit and after reclaiming a dead array |
 | [Allocation calls](lean/dartc/isa/allocation.lean) | A hit initializes the granted words. A miss retains the cursor and tag and repeats stores from preserved registers on return | Final caller instructions, relocation and the frame reader at the relocated return PC |
+| [Frame index](lean/dartc/runtime/frames.lean) | A bounded scan finds the same plan as the ordered list of return PCs, including misses | Directory and key bytes from `FrameTable` and addresses returned by the emitted lookup LIR |
 | [Heap instructions](lean/dartc/isa/heap.lean) | Both selectors count leading and trailing zeros and immediate stores preserve width and value | Complete AArch64 and System V x64 leaves with deliberate encoding errors |
 | [Collection](lean/dartc/runtime/collection.lean) | Every reachable object survives an accepted trace | Emitted call maps and reads, marks and contents from the heap services |
 | [Free runs](lean/dartc/runtime/spans.lean) | Search finds a fit if one exists. Splitting and draining conserve the original bytes and exclude live storage | Real array allocations, observed bucket loads, next grants and lowered region exits |
+| [Sweep and allocation groups](lean/dartc/runtime/runs.lean) | The sweep advances, group slots separate widths, transfers conserve bytes and clearing excludes the unused gap | Occupancy words, cursor positions, slot loads, grants and arguments passed to `memset` |
 | [Conditional edges and finalizers](lean/dartc/runtime/lifetime.lean) | Marking closes the reachable graph without self-supporting keys. Offers are optional and unique. Active native obligations are consumed exactly once | Collector LIR, cleared fields, callback addresses, arguments and charges through two shutdowns |
 | [Walking links](lean/dartc/optimize/chains.lean) | The loop receives the actual link and the other arguments on either edge | Original field reads and the guard and transfers of the lowered loop |
 | [Batched chains](lean/dartc/optimize/chains.lean) | Filling successive grants produces the recursive chain | Construction MIR and the grants, result and words from lowered LIR |
@@ -300,6 +302,20 @@ length must cover all elements with less than one word of padding. For each nati
 harness decodes the emitted service prologues and checks the frame bounds
 used for calls. Changing a size without changing the descriptor fails.
 
+## Frame index
+
+`frame_index.lookup` proves lookup by induction over ordered sites within
+one slice. Reading offset digits preserves the PC. Every skip advances by
+127 units without matching a site. The final byte accounts for the rest
+of the distance, even when it is zero. Each step consumes one byte.
+The proof assumes aligned return PCs and table offsets that fit in 32 bits.
+
+[The binding](../tool/formal_collection.dart) uses the known widths of
+frame slots to place plans on both sides of the 128 and 16,384 boundaries.
+It checks directory entries, repeated starts for empty slices, encoded keys
+and observed addresses against those sites for both instruction units.
+The following check establishes what the plans themselves must read.
+
 ## Root and collection traces
 
 [The collection checker](lean/dartc/runtime/collection.lean) proves by
@@ -356,6 +372,15 @@ of the remaining cursor distances. Growth at either end leaves a disjoint
 gap. The last partial chunk can be used, and exhaustion after a young
 trace must first repeat the trace with old roots.
 
+For every fixed width, two colliding tags exercise a group miss and hit.
+The checker compares the addresses read by the allocator with a row and
+column calculated from the public allocation request. Slots cannot alias
+across widths. Consuming one object preserves a whole number of strides,
+so a miss cannot discard a suffix. A general refill takes all remaining
+bytes without charging them twice. The binding also records each `memset`
+argument. The checked ranges follow from the pre-collection heap bounds
+and mark origin. The interpreter assumes the C byte-fill contract.
+
 [Lifetime tests](../tool/formal_lifetime.dart) perturb the order of fields
 and reach a conditional key through another key. A justification order
 proves that nothing in the observed closure depends on itself alone.
@@ -371,7 +396,9 @@ requires optional Dart delivery or chooses a time for a collection.
 [Allocation sites](../tool/formal_allocation.dart) use the call selected
 for the layout of one, two or three fields. Both ARM64 systems and
 Linux x64 build the whole prefix and heap services. The miss branch
-must reach the call relocation. For each field initialized on the hit
+must reach the call relocation. Even a site without an inline hit must
+use the fixed word ABI. The binding fails if a heap call requests the
+caller's generic argument setup. For each field initialized on the hit
 from a preserved register, the return path must store that register at
 the same offset before branching to the end of the hit. A copy of the
 result cannot supply an initializer. The frame reader must find each

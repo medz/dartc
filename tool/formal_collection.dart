@@ -41,8 +41,7 @@ final class _HeapTrace(
         allocateBytes,
         allocateReferences,
         inArena,
-        fixedAllocations[16]!,
-        fixedAllocations[32]!,
+        ...fixedAllocations.values,
         if (observers) ..._lifetimeEntries,
       },
     ))
@@ -54,6 +53,7 @@ final class _HeapTrace(
   final readAt = <int>[];
   late String framePlan;
   final grants = <int>[];
+  final fills = <(int, int, int)>[];
   int Function(int, int)? foreign;
   void Function(int)? observeLoad;
   void Function(int)? observeMark;
@@ -108,6 +108,14 @@ final class _HeapTrace(
   int call(Declaration id, List<int> args) {
     if (id == _abort) throw _abort;
     if (id == _map) return arena;
+    if (id == (library: 'libc', name: 'memset')) {
+      final [address, value, bytes] = args;
+      fills.add((address, value, bytes));
+      for (var i = 0; i < bytes; i++) {
+        _memory[address + i] = value & 255;
+      }
+      return address;
+    }
     if (id == collectGarbage) collections++;
     final fn = code[id]!;
     final before = _sp;

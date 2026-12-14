@@ -87,9 +87,11 @@ final class HeapLayout(
   }
 }
 
+const _lastFixed = 64;
+
 /// A small fixed allocation can initialize its payload in a straight line.
 /// Emit one entry per used width up to eight words, all sharing the same miss.
 final fixedAllocations = <int, Declaration>{
-  for (var n = _granule; n <= 64; n += 8)
+  for (var n = _granule; n <= _lastFixed; n += 8)
     n: (library: allocateObject.library, name: 'allocate$n'),
 };
