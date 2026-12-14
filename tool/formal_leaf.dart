@@ -209,6 +209,17 @@ int _taggedReaders(StringBuffer out) {
           );
       }
       if (checked == 0) {
+        final wide = _leanBlocks(
+          code,
+          (op) => switch (op) {
+            LoadWord(:final address, width: .word32, offset: 0) =>
+              '(.read ${address.index} 0)',
+            _ => _readerWord(op),
+          },
+        );
+        out.writeln(
+          'example : reader.$checker $after $wide = false := by decide +kernel',
+        );
         final reversed = after.replaceFirst(
           ' $key, $below, $above]',
           ' $key, $above, $below]',
@@ -229,6 +240,8 @@ int _taggedReaders(StringBuffer out) {
 }
 
 String _readerWord(WordOp op) => switch (op) {
+  LoadWord(:final address, width: .word32, offset: 0) =>
+    '(.other 7 [${address.index}])',
   LoadWord(:final address, width: .word, :final offset) =>
     '(.read ${address.index} $offset)',
   ConstI64(:final bits) => '(.lit ($bits))',
@@ -308,17 +321,18 @@ int _indexedCode(StringBuffer out) {
 int _fieldCode(StringBuffer out, {required bool multiply}) {
   final checker = multiply ? 'multiplies' : 'loads';
   final cases = [
-    for (final loaded in [true, false])
+    for (final width in [AccessWidth.word32, AccessWidth.word, null])
       for (final (scale, offset) in [(1, 0), (2, -8), (4, 128), (8, 24)])
-        for (final factor in [scale, -scale]) (loaded, factor, offset),
+        for (final factor in [scale, -scale]) (width, factor, offset),
     if (multiply)
-      for (final offset in [0, 127, -129]) (false, 0, offset),
+      for (final offset in [0, 127, -129]) (null, 0, offset),
   ];
-  for (final (loaded, factor, offset) in cases) {
-    final f = WordBuilder(_self), b = f.block(loaded || factor == 0 ? 1 : 2);
+  for (final (width, factor, offset) in cases) {
+    final f = WordBuilder(_self),
+        b = f.block(width != null || factor == 0 ? 1 : 2);
     final p = b.parameters.first;
     final x = multiply ? b.add(LoadWord(p, .word, 8)) : null;
-    final tag = loaded ? b.add(LoadWord(p, .word)) : b.parameters.last;
+    final tag = width == null ? b.parameters.last : b.add(LoadWord(p, width));
     final at = factor == 0 ? p : b.add(SubProductI64(p, tag, b.number(factor)));
     final y = b.add(LoadWord(at, .word, offset));
     b.end = Return(
@@ -328,10 +342,13 @@ int _fieldCode(StringBuffer out, {required bool multiply}) {
     verifyLir(body, {_self: b.parameters.length});
     final bytes = compileFunction(body, _self.name, (d) => d.name).code;
     void check(List<int> code, bool ok) => out.writeln(
-      'example : reader.$checker $code $loaded ($factor) ($offset) = $ok := by decide +kernel',
+      'example : reader.$checker $code ${width?.bytes ?? 0} ($factor) ($offset) = $ok := by decide +kernel',
     );
     check(bytes, true);
     if (factor == 8) {
+      if (width == .word32) {
+        check([...bytes]..insert(multiply ? 4 : 0, 0x48), false);
+      }
       if (multiply) check([...bytes]..[bytes.length - 5] ^= 1, false);
       check([...bytes]..[bytes.length - 3] ^= 64, false);
       check([...bytes]..[bytes.length - 2] ^= 8, false);

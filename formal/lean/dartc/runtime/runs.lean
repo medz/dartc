@@ -3,15 +3,15 @@ import dartc.runtime.spans
 namespace runs
 open collection spans
 
--- One word covers 2048 bytes. In the compact layout covering one
+-- One word covers 1024 bytes. In the compact layout covering one
 -- eight-line group at a time may retain neighbours, never a live hole.
 def meets (live : List Span) (lo hi : Nat) : Bool :=
   live.any fun s => decide (s.1 < hi ∧ lo < s.2)
 
 def line (compact : Bool) (word i : Nat) : Span :=
   let n := if compact then i / 8 * 8 else i
-  let origin := word * 2048 + n * 32
-  (origin, origin + if compact then 256 else 32)
+  let origin := word * 1024 + n * 16
+  (origin, origin + if compact then 128 else 16)
 
 def stamp (compact : Bool) (live : List Span) (word data : Nat) : Bool :=
   (List.range 64).all fun i =>
@@ -19,7 +19,7 @@ def stamp (compact : Bool) (live : List Span) (word data : Nat) : Bool :=
     data.testBit (63 - i) == meets live s.1 s.2
 
 theorem stamp_sound (h : stamp compact live word data = true)
-    {i x : Nat} (bit : i < 64) (addr : x / 32 = word * 64 + i)
+    {i x : Nat} (bit : i < 64) (addr : x / 16 = word * 64 + i)
     (inUse : Covers live x) : data.testBit (63 - i) = true := by
   have eq := List.all_eq_true.mp h i (List.mem_range.mpr bit)
   simp only [beq_iff_eq] at eq
@@ -28,12 +28,12 @@ theorem stamp_sound (h : stamp compact live word data = true)
   refine List.any_eq_true.mpr ⟨s, mem, decide_eq_true ?_⟩
   cases compact <;> simp only [line, Bool.false_eq_true, ↓reduceIte] <;> omega
 
--- A free line precedes a live header, so no earlier object can run
--- into the header's line. Only its first mark byte needs inspection.
+-- The first occupied granule ends the reusable prefix at the largest
+-- aligned boundary that does not include bytes of the live header.
 def beforeHeader (header start limit : Nat) : Bool :=
   decide (start = 0 ∧ limit = header / 16 * 16)
 
-theorem beforeHeader_sound (h : beforeHeader header start limit = true) :
+theorem beforeHeader_sound {header start limit : Nat} (h : beforeHeader header start limit = true) :
     limit ≤ header ∧ header < limit + 16 ∧
     ∀ n, n % 16 = 0 → n ≤ header → n ≤ limit := by
   obtain ⟨_, rfl⟩ := of_decide_eq_true h
@@ -43,16 +43,19 @@ theorem beforeHeader_sound (h : beforeHeader header start limit = true) :
 
 -- With a group per possible survivor the demand still fits a word.
 -- The ceiling limits headroom independently of the preceding cycle.
+def headroom (live : Nat) := min 8388608 (max 524288 (16 * live)) + live / 16
+
 def allowance (prior live budget : Nat) : Bool :=
-  decide (65536 ≤ prior ∧ prior ≤ 524288 + 2^33 / 16 ∧ live ≤ 2^33 ∧
-    budget = min (524288 + live/16) (prior + 8 * live))
+  decide (65536 ≤ prior ∧ prior ≤ 8388608 + 2^33 / 16 ∧ live ≤ 2^33 ∧
+    budget = min (headroom live) (prior + 8 * live))
 
 theorem allowance_sound (h : allowance prior live budget = true) :
-    65536 ≤ budget ∧ budget ≤ 524288 + live/16 ∧
-    min prior (524288 + live/16) ≤ budget ∧
+    65536 ≤ budget ∧ budget ≤ 8388608 + live/16 ∧
+    min prior (524288 + live/16) ≤ budget ∧ 16 * live < 2^63 ∧
     budget ≤ prior + 8 * live ∧ prior + 8 * live < 2^63 ∧
     live + budget < 2^63 := by
   obtain ⟨_, _, _, rfl⟩ := of_decide_eq_true h
+  unfold headroom
   omega
 
 -- A grant reduces the distance to a full trace even when the marked
@@ -72,12 +75,12 @@ theorem pressure_sound (h : pressure prior old spent live young next = true) :
 -- first free run. Its endpoint is the first occupied bit after the gap.
 def scanned (low stop : Nat) (grant : Span) (reads : List Nat) : Bool :=
   decide (low < stop ∧ grant = (low, stop) ∧
-    reads = List.range (stop / 2048 + 1))
+    reads = List.range (stop / 1024 + 1))
 
 theorem scanned_sound (h : scanned low stop grant reads = true) :
     grant = (low, stop) ∧ reads.Nodup ∧
-    (∀ i, i ∈ reads ↔ 2048 * i ≤ stop) ∧
-    (∀ k, grant.1 ≤ k → k < grant.2 → k / 2048 ∈ reads) := by
+    (∀ i, i ∈ reads ↔ 1024 * i ≤ stop) ∧
+    (∀ k, grant.1 ≤ k → k < grant.2 → k / 1024 ∈ reads) := by
   obtain ⟨_, rfl, rfl⟩ := of_decide_eq_true h
   refine ⟨rfl, List.nodup_range, ?_, ?_⟩
   · intro i
@@ -107,7 +110,7 @@ theorem continuation (w : BitVec 64) (skip : Nat)
 
 -- Rounding up the left endpoint and down the right endpoint identifies
 -- exactly those runs containing a whole empty word.
-def wide (s : Span) : Bool := decide ((s.1 + 2047) / 2048 < s.2 / 2048)
+def wide (s : Span) : Bool := decide ((s.1 + 1023) / 1024 < s.2 / 1024)
 
 theorem no_omission (s : Span) (fits : 4096 ≤ s.2 - s.1) : wide s = true := by
   simp only [wide, decide_eq_true_eq]
@@ -223,34 +226,32 @@ theorem transfer_sound
       exists_or, exists_eq_left]
     omega
 
--- The clear calls are specified by the reached object intervals, not by
--- their own lengths. The low marks and low occupancy meet at the origin.
+-- Both clear ranges follow the occupied intervals. They stay below
+-- the work stack, leaving the unreached middle of the bitmap alone.
 def clears (state length base origin low high : Nat) (writes : List (Nat × Nat × Nat)) : Bool :=
   let bins := 4096 / 8 + (33 - 12 + 1)
   decide (length = 184 + 7 * 64 * 16 + 8 * ((bins + 63) / 64 + bins) ∧
-    state + length ≤ base ∧ origin = base + 2^33 + 2^16 + 2^25 ∧
-    low ≤ high ∧ high ≤ 2^33 ∧ low % 2048 = 0 ∧ high % 2048 = 0 ∧
-    writes = [(origin - low / 256, 0, low / 256 + low / 16),
-              (origin - 2^25, 0, (2^33 - high) / 256),
-              (origin + high / 16, 0, (2^33 - high) / 16),
+    state + length ≤ base ∧ origin = base + 2^33 + 2^16 + 2^26 ∧
+    low ≤ high ∧ high ≤ 2^33 ∧ low % 1024 = 0 ∧ high % 1024 = 0 ∧
+    writes = [(origin - low / 128, 0, low / 128),
+              (origin - 2^26, 0, (2^33 - high) / 128),
               (state + 184, 0, length - 184)])
 
 theorem clears_sound {state length base origin low high writes}
     (h : clears state length base origin low high writes = true) :
     writes.map (fun w => (w.1, w.1 + w.2.2)) =
-      [(origin - low / 256, origin + low / 16),
-       (origin - 2^25, origin - high / 256),
-       (origin + high / 16, origin + 2^29), (state + 184, state + length)] ∧
+      [(origin - low / 128, origin),
+       (origin - 2^26, origin - high / 128),
+       (state + 184, state + length)] ∧
     ∀ w ∈ writes, w.2.1 = 0 ∧ (w.1 + w.2.2 ≤ base ∨ base + 2^33 ≤ w.1) ∧
-      (w.1 + w.2.2 ≤ origin - high / 256 ∨
-      (origin - low / 256 ≤ w.1 ∧ w.1 + w.2.2 ≤ origin + low / 16) ∨
-      origin + high / 16 ≤ w.1) := by
+      (w.1 + w.2.2 ≤ origin - high / 128 ∨
+      (origin - low / 128 ≤ w.1 ∧ w.1 + w.2.2 ≤ origin)) := by
   obtain ⟨size, separate, mark, ordered, bound, lo, hi, rfl⟩ := of_decide_eq_true h
   constructor
   · simp <;> omega
   · intro w member
     simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-    rcases member with rfl|rfl|rfl|rfl <;> simp <;> omega
+    rcases member with rfl|rfl|rfl <;> simp <;> omega
 
 -- The single reservation grows from both ends. No address in the
 -- intervening unused interval is a root, even on a word boundary.
@@ -267,8 +268,8 @@ theorem member_sound (lo : low % 16 = 0) (hi : high % 16 = 0)
   split <;> omega
 
 def arena (low high bytes base : Nat) (observed : List (Nat × Bool)) : Bool :=
-  decide (low ≤ high ∧ base = high ∧ low % 2048 = 0 ∧ high % 2048 = 0 ∧
-    base + bytes ≤ 2^33 ∧ 2^33 < base + bytes + 2048) &&
+  decide (low ≤ high ∧ base = high ∧ low % 1024 = 0 ∧ high % 1024 = 0 ∧
+    base + bytes ≤ 2^33 ∧ 2^33 < base + bytes + 1024) &&
     observed.all fun (a,inside) => inside == member low high a
 
 theorem arena_sound (h : arena low high bytes base observed = true) :
@@ -290,30 +291,41 @@ theorem arena_sound (h : arena low high bytes base observed = true) :
 -- whenever the request still fits. Both ends stay word aligned.
 def extendTo (after high : Nat) := min high ((after + 65535) / 65536 * 65536)
 
-theorem saturation (h : after ≤ high) (aligned : high % 2048 = 0) :
+theorem saturation (h : after ≤ high) (aligned : high % 1024 = 0) :
     after ≤ extendTo after high ∧ extendTo after high ≤ high ∧
-    extendTo after high % 2048 = 0 := by
+    extendTo after high % 1024 = 0 := by
   unfold extendTo
   omega
 
 def growth (low high n result stop back : Nat) (same : Bool) : Bool :=
-  same && decide (low+n ≤ high ∧ high % 2048 = 0 ∧ low = result ∧
+  same && decide (low+n ≤ high ∧ high % 1024 = 0 ∧ low = result ∧
     high = back ∧ stop = extendTo (low+n) high)
 
 theorem growth_sound (h : growth low high n result stop back same = true) :
-    same = true ∧ result+n ≤ stop ∧ stop ≤ back ∧ stop % 2048 = 0 := by
+    same = true ∧ result+n ≤ stop ∧ stop ≤ back ∧ stop % 1024 = 0 := by
   simp only [growth, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨eq, room, aligned, rfl, rfl, rfl⟩ := h
   exact ⟨eq, saturation room aligned⟩
 
 -- Both old roots must be marked anew on the final pass. An early abort,
 -- a second partial pass or a walk that omits one end cannot witness this.
-def exhausted (passes x y : Nat) (writes : List (Nat × Nat)) : Bool :=
-  decide (passes = 2 ∧ x / 16 < y / 16 ∧ writes = [(2,x/16),(2,y/16)])
+def exhausted (passes x y : Nat) (writes : List (Nat × Nat))
+    (prior : Nat × Nat × Nat) (traces : List (Nat × Nat × Nat × Nat)) : Bool :=
+  let c := prior.1
+  let d := 3 - c
+  decide ((passes = 1 ∨ passes = 2) ∧ x + 8 ≤ y ∧
+    writes = [(passes,x+4),(passes,y+4)] ∧
+    (c = 1 ∨ c = 2) ∧ prior.2 = (c,c) ∧
+    traces = (if passes = 1 then [] else [(1,c,c,c)]) ++ [(0,d,d,d)])
 
-theorem exhausted_sound (h : exhausted passes x y writes = true) :
-    passes = 2 ∧ ∀ p ∈ [x,y], (passes,p/16) ∈ writes := by
-  obtain ⟨rfl, _, rfl⟩ := of_decide_eq_true h
-  simp
+theorem exhausted_sound (h : exhausted passes x y writes prior traces = true) :
+    passes = traces.length ∧ (∀ p ∈ [x,y], (passes,p+4) ∈ writes) ∧
+    ∃ d, d ≠ prior.1 ∧ (d = 1 ∨ d = 2) ∧
+      traces = (if passes = 1 then [] else [(1,prior.1,prior.2.1,prior.2.2)]) ++
+        [(0,d,d,d)] := by
+  obtain ⟨count, _, rfl, valid, old, rfl⟩ := of_decide_eq_true h
+  obtain ⟨color, fresh, _⟩ := flip prior.1 prior.1 valid (Or.inr rfl)
+  exact ⟨by rcases count with rfl|rfl <;> rfl, by simp,
+         _, Ne.symm fresh, color, by rw [old]⟩
 
 end runs

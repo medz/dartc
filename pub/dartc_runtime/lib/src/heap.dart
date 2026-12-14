@@ -45,7 +45,7 @@ extension on WordBlock {
   }
 }
 
-const _workTop = 56, _basis = 64, _old = 72, _threshold = 80;
+const _workTop = 56, _epoch = 64, _old = 72, _threshold = 80;
 const _budget = 88;
 // Charge grants, independent of a region restoring an earlier cursor.
 const _top = 136, _spent = 144;
@@ -55,9 +55,9 @@ const _ahead = _bscan + 8, _edge = _ahead + 8;
 /// Fixed-size plans need no attachment, native or free-run state.
 const fixedHeapBytes = _budget + 8;
 
-// Two occupancy words cover a group. Every run that wide includes
+// Four occupancy words cover a group. Every run that wide includes
 // a full word. Use exact eight-byte steps below it and exponents above.
-const _groupShift = _lineShift + 7, _group = 1 << _groupShift;
+const _groupShift = 12, _group = 1 << _groupShift;
 const _ways = 64, _slots = ((_lastFixed - _granule) ~/ 8 + 1) * _ways;
 const _buckets = _group ~/ 8 + 34 - _groupShift;
 const _leases = _edge + 8;
@@ -67,27 +67,26 @@ const heapStateBytes = _free + _buckets * 8;
 const _reuse = (library: 'dartc:runtime', name: 'refill');
 
 /// The address space the heap may grow into, reserved once, so objects
-/// never move. Occupancy bits run backwards from the object mark table.
-/// A marked object covers each line it touches. The mark byte for its
-/// starting granule records its age. The work stack follows.
+/// never move. Occupancy bits run backwards from the work stack.
+/// A marked object covers every granule it touches.
 /// Between collections it holds remembered owners. During tracing an
 /// object is either waiting for its strong scan or has had that scan
 /// and may be waiting for its weak decision at the opposite end.
 // The compiler alone exceeds a GiB. Keep virtual space for a full live
 // set and growth without committing the reservation up front.
 const _reserve = 1 << 33;
-const _lineShift = 5, _lineBytes = 1 << _lineShift, _granule = 16;
+const _granule = 16;
 // One guard word below the last possible line. Keep offsets page aligned.
-const _marks = _reserve + _reserve ~/ (8 * _lineBytes) + _chunk;
-const _work = _marks + _reserve ~/ _granule;
+const _work = _reserve + _reserve ~/ (8 * _granule) + _chunk;
 const _vectorBytes = _reserve ~/ _granule * 8;
 const _workEnd = _work + _vectorBytes;
 
 /// The heap's first size.
 const _chunk = 1 << 16;
 
-/// The mark byte of an old object that is remembered.
-const _remembered = 2;
+// A full tag store resets both bytes. The barrier changes the age
+// without losing the color that a young trace must still recognize.
+const _age = 4, _color = 5, _survivor = 1, _remembered = 2;
 
 /// The system calls that map pages and that end the process.
 typedef PageServices = ({Declaration map, Declaration abort, int anonymous});
@@ -104,7 +103,7 @@ final class _Features(
       : null;
   final bool compact =
       layouts.isNotEmpty &&
-      layouts.every((c) => c.stride == 0 && c.bytes <= _lineBytes);
+      layouts.every((c) => c.stride == 0 && c.bytes <= 32);
   final bool suffix =
       layouts.isNotEmpty &&
       layouts.every(
@@ -188,14 +187,6 @@ List<LirFunction> heapServices(
 }
 
 const _returnsReference = CallSignature(returnsReference: true);
-
-/// The line of [address], counted from the heap's [start].
-ValueId _line(WordBlock block, ValueId start, ValueId address) => block.add(
-  UnsignedDivideI64(
-    block.add(SubI64(address, start)),
-    block.number(_lineBytes),
-  ),
-);
 
 /// An inline object is ready to scan as soon as its caller receives it.
 /// Only the tag and element count cross the call.
@@ -464,10 +455,10 @@ void _growArena(
     // before the next chunk at any whole occupancy-word boundary.
     final last = grown.smaller(back, rounded);
     final width = grown.distance(base, after);
-    final k = grown.number(_lineBytes * 64);
+    final k = grown.number(_granule * 64);
     final extent = grown.scaled(
-      grown.add(UnsignedDivideI64(grown.offset(width, _lineBytes * 64 - 1), k)),
-      _lineBytes * 64,
+      grown.add(UnsignedDivideI64(grown.offset(width, _granule * 64 - 1), k)),
+      _granule * 64,
     );
     final upper = grown.add(SubI64(back, extent));
     final small = grown.add(SignedLessI64(width, grown.number(_group)));
@@ -524,14 +515,13 @@ LirFunction _remember() {
   ValueId heap,
   ValueId object,
 ) {
-  final marks = add(LoadWord(heap, .word, _basis));
-  final granule = add(UnsignedDivideI64(object, add(ConstI64(_granule))));
-  final address = add(AddI64(marks, granule));
-  final needed = add(EqualI64(add(LoadWord(address, .byte)), add(ConstI64(1))));
+  final needed = add(
+    EqualI64(add(LoadWord(object, .byte, _age)), add(ConstI64(_survivor))),
+  );
   return (
     needed: needed,
     record: (emit) {
-      emit(StoreWord(address, emit(ConstI64(_remembered)), .byte));
+      emit(StoreWord(object, emit(ConstI64(_remembered)), .byte, _age));
       _push(emit, heap, object);
     },
   );

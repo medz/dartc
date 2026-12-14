@@ -2,28 +2,34 @@ import Std
 
 namespace collection
 
--- The arena starts on a page boundary. Fold the start into the table
--- address once. The owner itself need only be word aligned.
-def markCell (base table owner : Nat) := table + (owner - base) / 16
+-- Every reference entering a trace names a new object or a survivor
+-- of the preceding full trace. A remembered owner keeps its color.
+def header (tag color age : Nat) := tag + (256 * color + age) * 2^32
 
-theorem rebase (base table owner : Nat) (page : base % 16 = 0)
-    (inside : base ≤ owner) (above : base ≤ table) :
-    table - base / 16 + owner / 16 = markCell base table owner := by
-  unfold markCell
+theorem header_fields (tag color age : Nat)
+    (small : tag < 2^32) (live : color ≤ 2) (kind : age ≤ 2) :
+    header tag color age < 2^64 ∧ header tag color age % 2^32 = tag ∧
+    header tag color age / 2^32 % 256 = age ∧
+    header tag color age / 2^40 % 256 = color := by
+  unfold header
   omega
 
--- The collector supplies the first mark address, independently of the
--- address calculation in the barrier. A repeated write must test it again.
-def barrier (base table owner : Nat) (reads : List Nat) : Bool :=
-  decide (base % 16 = 0 ∧ base ≤ owner ∧ base ≤ table ∧
-    reads = List.replicate 2 (markCell base table owner))
+-- Fresh allocation overwrites the whole header. Alternating the two
+-- nonzero colors therefore leaves no incoming object marked in a new pass.
+theorem flip (prior incoming : Nat) (valid : prior = 1 ∨ prior = 2)
+    (formed : incoming = 0 ∨ incoming = prior) :
+    (3 - prior = 1 ∨ 3 - prior = 2) ∧ incoming ≠ 3 - prior ∧
+    (incoming = prior ↔ incoming ≠ 0) := by omega
 
-theorem barrier_sound {base table owner reads}
-    (ok : barrier base table owner reads = true) :
-    reads = [table - base / 16 + owner / 16, markCell base table owner] := by
-  obtain ⟨page, inside, above, rfl⟩ := of_decide_eq_true ok
-  rw [rebase base table owner page inside above]
-  rfl
+-- Both mark writes and repeated barrier reads must name the age byte.
+def barrier (a b owner : Nat) (writes reads ages : List Nat) : Bool :=
+  decide (a + 8 ≤ b ∧ (owner = a ∨ owner = b) ∧ writes = [a+4,b+4] ∧
+    reads = [owner+4,owner+4] ∧ ages = [1,2,2])
+
+theorem barrier_sound (h : barrier a b owner writes reads ages = true) :
+    owner + 4 ∈ writes ∧ reads = [owner+4,owner+4] ∧ ages = [1,2,2] := by
+  obtain ⟨_, same, rfl, rfl, rfl⟩ := of_decide_eq_true h
+  rcases same with rfl|rfl <;> simp
 
 -- All n reference fields belong to the caller across this call. The first
 -- is required by its scope, the rest by their explicit post-call uses.
@@ -73,9 +79,21 @@ structure Observation where
   visited : List Nat
   before : List (List Nat)
   after : List (List Nat)
+  color : Nat
+
+def recolor (color : Nat) : List Nat → List Nat
+  | [] => []
+  | w :: payload => header (w % 2^32) color 1 :: payload
+
+theorem payload_preserved (valid : color = 1 ∨ color = 2) :
+    (recolor color (w :: payload)).tail = payload ∧
+    (recolor color (w :: payload)).head! % 2^32 = w % 2^32 := by
+  have h := header_fields (w % 2^32) color 1 (by omega) (by omega) (by decide)
+  exact ⟨rfl, h.2.1⟩
 
 def Kept (out : Observation) (x : Nat) : Prop :=
-  x < out.before.length ∧ out.after[x]? = out.before[x]?
+  x < out.before.length ∧ (out.color = 1 ∨ out.color = 2) ∧
+    out.after[x]? = out.before[x]?.map (recolor out.color)
 
 instance (out : Observation) (x : Nat) : Decidable (Kept out x) :=
   inferInstanceAs (Decidable (_ ∧ _))

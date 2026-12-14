@@ -66,10 +66,12 @@ final class _FrameImage {
         store(r, bytes - single);
       } else if (!caller) {
         break;
-      } else if (base == 0 && op == 0xa9400000) {
+      } else if (insn & ~31 == 0xb9400000) {
+        registers[r] = 0;
+      } else if (base == 0 && op == 0xa9400000 && offset > 0) {
         registers[r] = offset;
         registers[s] = offset + 8;
-      } else if (base == 0 && op == 0xf9400000) {
+      } else if (base == 0 && op == 0xf9400000 && single > 0) {
         registers[r] = single;
       } else if (insn & 0xff00001f != 0xb4000000 && insn != 0xaa0103e0) {
         throw StateError('Unexpected ARM64 prefix at $pc');
@@ -107,6 +109,15 @@ final class _FrameImage {
         pc += 3;
         continue;
       }
+      // Only the tag at [rdi] is a 32-bit load. Fields are full words.
+      if (caller && (rex == 0x8b || rex == 0x44 && op == 0x8b)) {
+        final high = rex == 0x44;
+        final operand = high ? mod : op;
+        if (operand & 0xc7 != 7) throw StateError('Expected a tag load');
+        registers[((operand >> 3) & 7) + (high ? 8 : 0)] = 0;
+        pc += high ? 3 : 2;
+        continue;
+      }
       if (!caller && (op != 0x89 || mod >> 6 == 3)) break;
       final reg = (rex & 4) * 2 + ((mod >> 3) & 7);
       final base = mod & 7;
@@ -119,7 +130,7 @@ final class _FrameImage {
       if (rex != 0x48 && rex != 0x4c) throw StateError('Unexpected REX');
       if (op == 0x89 && base == 5) {
         store(reg, -disp);
-      } else if (op == 0x8b && base == 7 && caller) {
+      } else if (op == 0x8b && base == 7 && disp > 0 && caller) {
         registers[reg] = disp;
       } else {
         throw StateError('Unexpected x64 prefix at $pc');

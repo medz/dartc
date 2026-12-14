@@ -3,7 +3,7 @@ part of '../dartc_runtime.dart';
 /// The shared 64-bit heap ABI. Offsets used for instruction operands and
 /// trace plans are in bytes.
 final class const HeapFormat() {
-  final tagWidth = AccessWidth.word;
+  final tagWidth = AccessWidth.word32;
   static const _word = 8;
   final tag = 0;
   final count = 2 * _word;
@@ -14,7 +14,7 @@ final class const HeapFormat() {
 
   int offsetOf(int field) => _word * (field + 1);
 
-  /// Two objects must never share a mark, including two empty instances.
+  /// Even an empty instance has room for a free-list link and limit.
   int allocationSize(int fields) => fields == 0 ? _granule : offsetOf(fields);
 }
 
@@ -40,7 +40,7 @@ final class WeakFields {
   final ({int callback, int token, int charge})? native;
 }
 
-/// The first word holds a zero-extended 32-bit tag. Each field takes a word.
+/// The low half of the header holds the tag. Each field takes a word.
 /// Inline storage follows a type parameter and a count. [stride] is the
 /// width of an element, or zero for fixed size.
 final class HeapLayout(

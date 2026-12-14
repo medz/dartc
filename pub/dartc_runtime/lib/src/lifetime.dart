@@ -44,15 +44,17 @@ LirFunction _checkReference(bool reuse) {
   final heap = b.add(DataAddress(heapState));
   final start = b.add(LoadWord(heap, .word, _start));
   final end = b.add(LoadWord(heap, .word, _end));
-  final index = b.markIndex(start, value);
+  final index = b.lineIndex(start, value, checkAlignment: true);
   b.end = Branch(
     b.containsIndex(heap, start, end, index, reuse),
     check.edge(),
     permanent.edge(),
   );
   permanent.end = Return(value);
-  final mark = check.add(AddI64(check.offset(start, _marks), index));
-  final reached = check.add(LoadWord(mark, .byte));
+  final prior = check.add(LoadWord(value, .byte, _color));
+  final reached = check.add(
+    EqualI64(prior, check.add(LoadWord(heap, .word, _epoch))),
+  );
   check.end = Return(check.add(SelectI64(reached, value, check.number(0))));
   return f.finish();
 }

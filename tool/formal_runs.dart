@@ -10,20 +10,21 @@ extension on _HeapTrace {
   void _collectLive(List<String> lines, int live) {
     final prior = _state(88);
     call(collectGarbage, []);
-    lines.add(
-      'example : runs.allowance $prior $live ${_state(88)} = true := by decide +kernel',
-    );
+    final check = 'runs.allowance $prior $live';
+    final next = _state(88);
+    lines.add('example : $check $next = true := by decide +kernel');
+    lines.add('example : $check ${next + 1} = false := by decide +kernel');
   }
 
   List<int> _watchLines() {
     final words = <int>[];
-    final marks = _state(64) + _HeapTrace.arena ~/ 16;
+    final bottom = _state(56);
     final service = fixed ? 'hole' : 'refill';
     observeLoad = (owner, at) {
-      final delta = marks - at;
+      final delta = bottom - at;
       if (owner.name == service &&
           delta > 0 &&
-          delta <= (1 << 25) + 8 &&
+          delta <= (1 << 26) + 8 &&
           delta % 8 == 0) {
         words.add(delta ~/ 8 - 1);
       }
@@ -38,11 +39,11 @@ extension on _HeapTrace {
     lines.add('example : $claim ${[0, ...reads]} = false := by decide +kernel');
   }
 
-  // Locate the line table through the barrier's mark origin. Its contents
+  // An empty work stack ends the occupancy map. Its contents
   // must agree with the extents of the actual live allocations.
   void _stamp(List<String> lines, List<(int, int)> live, int word) {
-    final marks = _state(64) + _HeapTrace.arena ~/ 16;
-    final bits = load(marks - 8 * (word + 1));
+    final bottom = _state(56);
+    final bits = load(bottom - 8 * (word + 1));
     final check = 'runs.stamp $fixed $live $word';
     lines.add('example : $check ${_nat64(bits)} = true := by decide +kernel');
     lines.add(
@@ -57,17 +58,32 @@ int _checkRuns(List<String> lines) {
   final start = lines.length;
   for (final (unit, linux) in [(4, false), (4, true), (1, true)]) {
     _wordSweep(lines, _HeapTrace(unit, linux));
-    for (final (prefix, stop) in [(32, 64), (2016, 2048), (2048, 8224)]) {
+    for (final (prefix, stop) in [
+      (32, 64),
+      (2016, 2048),
+      (2048, 8224),
+      (1008, 1040),
+    ]) {
       _firstRun(lines, _HeapTrace(unit, linux), prefix, stop);
     }
     _pressure(lines, _HeapTrace(unit, linux));
+    for (final live in [65536, 524288, 524296]) {
+      final m = _HeapTrace(unit, linux);
+      final root = m.call(allocateObject, [7, live]);
+      m.store(root + heapFormat.count, live - heapFormat.payload);
+      m.objects[root] = 0;
+      m.stack(1, [root, root]);
+      m._collectLive(lines, live);
+      m._collectLive(lines, live);
+    }
     for (final bytes in [32, 40, 48, 56]) {
       _prefix(lines, _HeapTrace(unit, linux), bytes);
     }
     for (var size = 16; size <= 64; size += 8) {
       _returnGrant(lines, _HeapTrace(unit, linux), size);
     }
-    _upperBound(lines, _HeapTrace(unit, linux));
+    _upperBound(lines, _HeapTrace(unit, linux), 1 << 20, 1);
+    _upperBound(lines, _HeapTrace(unit, linux), 5 << 20, 2);
     _lastPage(lines, _HeapTrace(unit, linux));
     _compactLines(lines, _HeapTrace(unit, linux, fixed: true));
   }
@@ -170,7 +186,7 @@ void _firstRun(List<String> lines, _HeapTrace m, int prefix, int stop) {
 
 void _compactLines(List<String> lines, _HeapTrace m) {
   const base = _HeapTrace.arena;
-  for (var i = 0; i < 15; i++) {
+  for (var i = 0; i < 7; i++) {
     m.allocate(2);
   }
   final root = m.allocate(1);
@@ -178,7 +194,7 @@ void _compactLines(List<String> lines, _HeapTrace m) {
   m.stack(1, [root, root]);
   final reads = m._watchLines();
   m.call(collectGarbage, []);
-  m._checkScan(lines, 512, m._relative(48), reads);
+  m._checkScan(lines, 256, m._relative(48), reads);
   final lo = root - base;
   final live = [(lo, lo + 32)];
   m._stamp(lines, live, 0);
@@ -219,8 +235,9 @@ void _returnGrant(List<String> lines, _HeapTrace m, int width) {
 
 // The byte array has no traced elements. Its storage comes from fresh
 // pages, so a count and tag suffice before exposing it to the collector.
-void _upperBound(List<String> lines, _HeapTrace m) {
-  const base = _HeapTrace.arena, bytes = (1 << 20) + 8;
+void _upperBound(List<String> lines, _HeapTrace m, int extent, int passes) {
+  const base = _HeapTrace.arena;
+  final bytes = extent + 8;
   final small = m.allocate(2);
   m.objects[small] = 0;
   m.stack(1, [small, small]);
@@ -228,7 +245,7 @@ void _upperBound(List<String> lines, _HeapTrace m) {
   m.store(wide + heapFormat.count, bytes - heapFormat.payload);
   m.objects[wide] = 1;
   m.stack(1, [small, wide]);
-  final origin = m._state(64) + base ~/ 16;
+  final origin = m._state(56);
   final front = m._relative(48), back = m._relative(152);
   m.fills.clear();
   m._collectLive(lines, 16 + bytes);
@@ -257,16 +274,24 @@ void _upperBound(List<String> lines, _HeapTrace m) {
     'example : runs.arena $low $high $bytes $offset $probes = true := by decide +kernel',
   );
   final live = [(small - base, small - base + 16), (offset, offset + bytes)];
-  m._stamp(lines, live, offset ~/ 2048);
-  m._stamp(lines, live, ((1 << 33) ~/ 2048) - 1);
+  m._stamp(lines, live, offset ~/ 1024);
+  m._stamp(lines, live, ((1 << 33) ~/ 1024) - 1);
 
   // A request for the whole arena cannot fit around these two live roots.
-  // The first trace is young. Before refusing, retrace both roots in full.
+  // Only the smaller live set leaves more than twice its size free below.
+  // Both cases must finish by retracing both roots in full.
   final epoch = m.collections;
-  final marks = m._state(64) + base ~/ 16;
   final walked = <(int, int)>[];
+  (int, int, int) colors() =>
+      (m._state(64), m.load(small + 5, 1), m.load(wide + 5, 1));
+  final prior = colors();
+  final traces = <(int, int, int, int)>[];
+  m.afterTrace = (young) {
+    final (state, left, right) = colors();
+    traces.add((young, state, left, right));
+  };
   m.observeMark = (address) =>
-      walked.add((m.collections - epoch, address - marks));
+      walked.add((m.collections - epoch, address - base));
   try {
     m.call(allocateObject, [7, 1 << 33]);
     throw StateError('Allocation overlapped a live object.');
@@ -274,10 +299,23 @@ void _upperBound(List<String> lines, _HeapTrace m) {
     if (id != _HeapTrace._abort) rethrow;
   }
   m.observeMark = null;
+  m.afterTrace = null;
+  if (m.collections - epoch != passes) {
+    throw StateError('Expected $passes passes for $bytes bytes, got $traces.');
+  }
   walked.sort((a, b) => a.$2.compareTo(b.$2));
-  lines.add(
-    'example : runs.exhausted ${m.collections - epoch} ${small - base} $offset $walked = true := by decide +kernel',
-  );
+  final check =
+      'runs.exhausted ${m.collections - epoch} ${small - base} $offset $walked $prior';
+  lines.add('example : $check $traces = true := by decide +kernel');
+  final (young, current, left, _) = traces.last;
+  for (final stale in [
+    (young, current, left, prior.$3),
+    (young, prior.$1, prior.$2, prior.$3),
+  ]) {
+    lines.add(
+      'example : $check ${[...traces.take(passes - 1), stale]} = false := by decide +kernel',
+    );
+  }
 }
 
 // Start a refill with one occupancy word of space left between both ends.
@@ -286,13 +324,13 @@ void _lastPage(List<String> lines, _HeapTrace m) {
   const state = _HeapTrace._symbols;
   const base = _HeapTrace.arena;
   final end = m._relative(48);
-  final high = end + 2048;
+  final high = end + 1024;
   m._array(end);
   m.store(state[heapState]! + 152, base + high);
   m.store(state[heapState]! + 88, 2 * end);
   final epoch = m.collections;
-  final block = m._array(2048);
+  final block = m._array(1024);
   lines.add(
-    'example : runs.growth $end $high 2048 $block ${m._relative(48)} ${m._relative(152)} ${m.collections == epoch} = true := by decide +kernel',
+    'example : runs.growth $end $high 1024 $block ${m._relative(48)} ${m._relative(152)} ${m.collections == epoch} = true := by decide +kernel',
   );
 }

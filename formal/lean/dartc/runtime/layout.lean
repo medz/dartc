@@ -94,24 +94,20 @@ theorem accepts_sound (table : List Nat) (shape : Shape) (allocation : Nat)
   unfold Shape.bytes
   omega
 
--- Two successive allocations cannot share a mark byte.
-theorem distinct_marks (a b : Nat) (gap : a + 16 ≤ b) :
-    a / 16 < b / 16 := by omega
-
 -- A constructor that fills every field may keep the old contents private.
 -- The other entry must clear every field before handing the object out.
 def grant (clear : Bool) (tag base result cursor : Nat) (prior words : List Nat) : Bool :=
-  decide (result = base ∧ cursor = base + 8 * (prior.length + 1) ∧
+  decide (tag < 2^32 ∧ result = base ∧ cursor = base + 8 * (prior.length + 1) ∧
     words = tag :: (if clear then List.replicate prior.length 0 else prior))
 
 theorem grant_sound {clear tag base result cursor prior words}
     (ok : grant clear tag base result cursor prior words = true) :
     result = base ∧ cursor = result + 8 * words.length ∧
-    words.head? = some tag ∧
+    words.head? = some tag ∧ tag / 2^32 = 0 ∧
     ∀ i < prior.length, words[i+1]? = if clear then some 0 else prior[i]? := by
   simp only [grant, decide_eq_true_eq] at ok
-  rcases ok with ⟨rfl, rfl, rfl⟩
-  cases clear <;> simp
+  rcases ok with ⟨small, rfl, rfl, rfl⟩
+  cases clear <;> simp [Nat.div_eq_of_lt small]
   intro i hi
   simp [hi]
 

@@ -46,10 +46,14 @@ extension _Memory on WordBlock {
       scaled(add(UnsignedDivideI64(offset(size, 7), number(8))), 8);
 
   /// With 16-byte granules a rotated distance checks both bounds and
-  /// alignment. Invalid low bits land above every possible mark index.
-  ValueId markIndex(ValueId start, ValueId address, {bool aligned = false}) {
+  /// alignment. Invalid low bits land above every possible line index.
+  ValueId lineIndex(
+    ValueId start,
+    ValueId address, {
+    bool checkAlignment = false,
+  }) {
     final bytes = distance(start, address);
-    if (aligned) return add(UnsignedDivideI64(bytes, number(_granule)));
+    if (!checkAlignment) return add(UnsignedDivideI64(bytes, number(_granule)));
     return add(
       UnsignedDivideI64(add(RotateRightI64(bytes, 3)), number(_granule ~/ 8)),
     );
@@ -62,10 +66,10 @@ extension _Memory on WordBlock {
     ValueId index,
     bool reuse,
   ) {
-    final low = markIndex(base, end, aligned: true);
+    final low = lineIndex(base, end);
     if (!reuse) return add(SignedLessI64(index, low));
     final back = add(LoadWord(heap, .word, _back));
-    final first = markIndex(base, back, aligned: true);
+    final first = lineIndex(base, back);
     final cap = add(SelectI64(end, number(_reserve ~/ _granule), number(0)));
     return inParts(index, low, first, cap);
   }
@@ -107,7 +111,7 @@ LirFunction _contains(bool reuse) {
   final h = b.add(DataAddress(heapState));
   final base = b.add(LoadWord(h, .word, _start));
   final end = b.add(LoadWord(h, .word, _end));
-  final index = b.markIndex(base, b.parameters.single);
+  final index = b.lineIndex(base, b.parameters.single, checkAlignment: true);
   b.end = Return(b.containsIndex(h, base, end, index, reuse));
   return f.finish();
 }

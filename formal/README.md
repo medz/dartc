@@ -217,7 +217,9 @@ The binding checks the tag permutation for interleaved sibling groups.
 classes retain their slots. For an adjacent AArch64 load, `armLoad_sound`
 checks the base, index and byte or word scale against the LIR address.
 On x64 an adjacent load can consume the address directly. `loads_sound`
-decodes the source of the index, its sign, the SIB byte and displacement.
+decodes the source and width of the index, its sign, the SIB byte and
+displacement. Inserting a wide load in place of a tag load fails. A tag
+uses only the low 32 bits even after a collection changes the header.
 `multiplies_sound` uses that decoder for the memory operand of IMUL.
 The emitter folds a single-use load only if the other factor already
 occupies the result register. The checked leaves use RDI for the base,
@@ -315,8 +317,9 @@ the timing of the outer event loop.
 For each emitted class tag the checker reads the size and reference offsets
 from the actual little-endian table. It checks them against the field indices
 and the offsets used by lowering. Every accepted visit starts after the header
-and fits inside the allocation. Two objects allocated consecutively have
-distinct marks. This assumes that the front end identifies the reference
+and fits inside the allocation. Overwriting a dirty first word must clear
+both age and color while keeping the tag. A mark preserves the tag. This
+assumes that the front end identifies the reference
 fields correctly and that the allocator reserves the requested bytes. The
 extended checks cover inline strides, weak targets, conditional values and
 the callback, token and charge of an attachment. An allocation for a known
@@ -367,9 +370,9 @@ Another control removes the scope use before optimization and re-emits
 the code and maps. Native ownership tests check the source-to-MIR step.
 Object checks include a cycle, an inline tail, a scalar lookalike and an
 old owner. Both the direct barrier and a lowered store remember the old
-owner just once across two writes. The binding locates the mark table
-from the collector's writes, then checks the two reads of the owner's mark
-independently of the address used by the store. Omitting the barrier loses
+owner just once across two writes. The binding locates the age byte from
+the original allocation and checks the collector's writes, the two barrier
+reads and the resulting age independently. Omitting the barrier loses
 the child.
 
 [Free-run tests](../tool/formal_spans.dart) know the holes from the
@@ -392,9 +395,11 @@ rest of the word without wrapping the shift count.
 [The checker](lean/dartc/runtime/runs.lean) reconstructs each bit
 from the live intervals, including the compact encoding. It checks the
 prefix before a marked granule, the order of grants, the transfer of a
-remaining group and the growth of the allocation allowance. One trace
-increases the allowance by eight times the live bytes and another hits
-the ceiling. The bounds on the prior allowance and the reservation keep
+remaining group and the growth of the allocation allowance. It compares
+successive traces below, within and above the two-interval ceiling.
+Before exhaustion both ends must keep their colors on a young pass and
+switch with the heap on the next full pass. Leaving one header or the
+whole heap unchanged fails. The bounds on the prior allowance and the reservation keep
 the sum within a signed word. With the same roots it checks
 that short and long grants reduce the next full trace threshold or cause
 a full trace and reset it from survivors. Each sweep step reduces the sum

@@ -174,12 +174,12 @@ void _insert(
   );
 }
 
-/// A whole empty word provides 2 KiB. A run of 4 KiB or more
+/// A whole empty word provides 1 KiB. A run of 4 KiB or more
 /// necessarily includes one. Sweep those runs first, then smaller ones.
 /// Both cursors stop at the low frontier frozen by the last collection.
 /// The upper cursor advances independently towards the reservation end.
 final class _Refill() {
-  static const page = 64 * _lineBytes;
+  static const page = 64 * _granule;
   final f = WordBuilder(_reuse);
   late final WordBlock sweep, save, found;
   late final ValueId heap, n, start, end;
@@ -315,7 +315,7 @@ final class _Refill() {
         large.number(page),
       ),
     );
-    final lines = large.offset(start, _marks - 8);
+    final lines = large.offset(start, _work - 8);
     final stopWord = large.add(
       SubI64(
         lines,
@@ -355,7 +355,7 @@ final class _Refill() {
     final index = previous.add(
       SubI64(previous.scaled(previous.distance(word, lines), 8), extra),
     );
-    final left = previous.advance(start, index, _lineBytes);
+    final left = previous.advance(start, index, _granule);
     previous.end = Jump(begin.edge([previous.larger(left, floor)]));
   }
 
@@ -376,7 +376,6 @@ final class _Refill() {
       start,
       high,
       begin.parameters.single,
-      extend: true,
     );
     final p = read.larger(head, low);
     final smallPass = read.add(SelectI64(far, read.number(0), fine));
@@ -446,7 +445,7 @@ LirFunction _hole({required bool everyAllocation, required bool compact}) {
   final start = entry.add(LoadWord(heap, .word, _start));
   final end = entry.add(LoadWord(heap, .word, _end));
   final from = entry.parameters.single;
-  final line = compact ? 8 * _lineBytes : _lineBytes;
+  final line = compact ? 8 * _granule : _granule;
   final at = everyAllocation ? entry.offset(from, line - 1) : from;
   final (b, cursor, limit) = _emptyRun(
     f,
@@ -454,7 +453,6 @@ LirFunction _hole({required bool everyAllocation, required bool compact}) {
     start,
     end,
     at,
-    extend: false,
     packed: !compact,
   );
   b.grant(heap, cursor);
@@ -469,22 +467,21 @@ LirFunction _hole({required bool everyAllocation, required bool compact}) {
   ValueId start,
   ValueId end,
   ValueId at, {
-  required bool extend,
   bool packed = true,
 }) {
-  final lines = entry.offset(start, _marks - 8);
+  final lines = entry.offset(start, _work - 8);
   final stop = entry.add(
     SubI64(
       lines,
       entry.add(
         UnsignedDivideI64(
           entry.distance(start, end),
-          entry.number(8 * _lineBytes),
+          entry.number(8 * _granule),
         ),
       ),
     ),
   );
-  final width = packed ? _lineBytes : 8 * _lineBytes;
+  final width = packed ? _granule : 8 * _granule;
   final i = entry.add(
     UnsignedDivideI64(entry.distance(start, at), entry.number(width)),
   );
@@ -517,7 +514,7 @@ LirFunction _hole({required bool everyAllocation, required bool compact}) {
   // needs a later word to find the end of the run.
   final rest = free.add(ShiftLeftI64(word, bit));
   final more = f.block(1);
-  var b = f.block(2);
+  final b = f.block(2);
   free.end = Branch(rest, b.edge([first, rest]), more.edge([ptr]));
   final p = more.offset(more.parameters.single, -8);
   final occupied = more.add(LoadWord(p, .word));
@@ -530,27 +527,7 @@ LirFunction _hole({required bool everyAllocation, required bool compact}) {
   final endCount = b.add(CountZerosI64(b.parameters.last));
   final last = b.add(AddI64(b.parameters.first, endCount));
   b.add(StoreWord(stop, keep, .byte, 7));
-  final cursor = b.advance(start, first, _lineBytes);
-  final to = b.advance(start, last, _lineBytes);
-  var limit = b.smaller(end, to);
-  if (extend) {
-    final inside = f.block(), done = f.block(1);
-    b.end = Branch(
-      b.add(SignedLessI64(limit, end)),
-      inside.edge(),
-      done.edge([limit]),
-    );
-    // No object crosses the preceding free line. The next occupied
-    // line has a first header, so its empty prefix is free as well.
-    final index = inside.add(
-      UnsignedDivideI64(inside.distance(start, limit), inside.number(_granule)),
-    );
-    final mark = inside.add(AddI64(inside.offset(start, _marks), index));
-    final busy = inside.add(LoadWord(mark, .byte));
-    final last = inside.offset(limit, _granule);
-    inside.end = Jump(done.edge([inside.add(SelectI64(busy, limit, last))]));
-    b = done;
-    limit = done.parameters.single;
-  }
-  return (b, cursor, limit);
+  final cursor = b.advance(start, first, _granule);
+  final to = b.advance(start, last, _granule);
+  return (b, cursor, b.smaller(end, to));
 }

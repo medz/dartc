@@ -119,6 +119,13 @@ contracted build must reproduce the timed image byte for byte. These
 sizes exclude pages the allocator maps at run time. The scalar control
 must report zero for all three.
 
+The C and assembly controls below and in [mixed calls](heap_calls.md)
+use a separate mark array. Keep their own allocation policy and barrier
+when comparing against an implementation with age and color in the header.
+Object counts, live roots, writes and the duty to remember each old owner
+are common to the programs. Record any resulting difference in collection
+frequency and resident bytes.
+
 ### Expected outputs
 
 [answers.dart](answers.dart) counts nodes and primes and composes the

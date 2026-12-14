@@ -118,7 +118,7 @@ structure Addresses where
   op : Arithmetic
 
 def addresses (f : Fn) : Option Addresses := do
-  let [⟨_,[p],[(u,.read a i), (t,.read b 0), (d,.lit delta), (x,.add e g),
+  let [⟨_,[p],[(u,.read a i), (t,.other 7 [b]), (d,.lit delta), (x,.add e g),
     (k,.lit key), (c,.other 3 [l,r]), (m,.other 5 [cond,y,n]),
     (v,.read obj j), (w,op)], .ret out⟩] := f | none
   guard ((defined f).Nodup ∧ p = a ∧ p = b ∧ p = e ∧ d = g ∧ t = l ∧ k = r ∧
@@ -160,7 +160,7 @@ structure Scaled where
   op : Arithmetic
 
 def scaled (f : Fn) : Option Scaled := do
-  let [⟨_,[p],[(u,.read a i), (t,.read b 0), (d,.lit factor),
+  let [⟨_,[p],[(u,.read a i), (t,.other 7 [b]), (d,.lit factor),
         (x,.other 6 [base,tag,step]), (v,.read obj j), (w,op)], .ret out⟩] := f | none
   guard ((defined f).Nodup ∧ p = a ∧ p = b ∧ p = base ∧ t = tag ∧ d = step ∧
     x = obj ∧ w = out)
@@ -244,17 +244,18 @@ theorem selects_sound (ok : selects a code factor = true) (p tag : Word) :
     subst factor
     cases op <;> simp [Product.run, Product.factor, BitVec.sub_eq_add_neg, BitVec.mul_neg]
 
--- The object is in RDI. The index is either RSI or the word at RDI.
+-- The object is in RDI. An index comes from RSI or a load at RDI.
+-- Loading EAX or ESI discards the upper half of the object header.
 -- A positive factor needs NEG before the scale in the SIB byte.
 structure Index where
-  loaded : Bool
+  loaded : Nat
   negated : Bool
   scale : Option Nat
   disp : Word
 
 -- The ModR/M field names RAX, the base is RDI and the next instruction
 -- must be RET. An index requires a SIB byte and the selected register.
-def operand (loaded negated : Bool) (index : Option Nat) (bytes : List Nat) : Option Index := do
+def operand (loaded : Nat) (negated : Bool) (index : Option Nat) (bytes : List Nat) : Option Index := do
   let modrm :: rest := bytes | none
   let (scale, tail) ← match index, rest with
     | some reg, sib::tail =>
@@ -274,10 +275,12 @@ def operand (loaded negated : Bool) (index : Option Nat) (bytes : List Nat) : Op
   return ⟨loaded, negated, scale, disp⟩
 
 def indexCode : List Nat → Option Index
-  | 0x48::0x8b::7::0x48::0xf7::0xd8::0x48::0x8b::s => operand true true (some 0) s
-  | 0x48::0x8b::7::0x48::0x8b::s => operand true false (some 0) s
-  | 0x49::0x89::0xf3::0x49::0xf7::0xdb::0x4a::0x8b::s => operand false true (some 3) s
-  | 0x48::0x8b::s => operand false false (some 6) s
+  | 0x8b::7::0x48::0xf7::0xd8::0x48::0x8b::s => operand 4 true (some 0) s
+  | 0x8b::7::0x48::0x8b::s => operand 4 false (some 0) s
+  | 0x48::0x8b::7::0x48::0xf7::0xd8::0x48::0x8b::s => operand 8 true (some 0) s
+  | 0x48::0x8b::7::0x48::0x8b::s => operand 8 false (some 0) s
+  | 0x49::0x89::0xf3::0x49::0xf7::0xdb::0x4a::0x8b::s => operand 0 true (some 3) s
+  | 0x48::0x8b::s => operand 0 false (some 6) s
   | _ => none
 
 -- Load the first field into RAX. IMUL reads the second factor from
@@ -285,8 +288,9 @@ def indexCode : List Nat → Option Index
 def multiplyCode (code : List Nat) : Option Index := do
   let 0x48::0x8b::0x47::8::tail := code | none
   let (loaded, rest) := match tail with
-    | 0x48::0x8b::0x37::s => (true, s)
-    | s => (false, s)
+    | 0x8b::0x37::s => (4, s)
+    | 0x48::0x8b::0x37::s => (8, s)
+    | s => (0, s)
   match rest with
   | 0x49::0x89::0xf3::0x49::0xf7::0xdb::0x4a::0x0f::0xaf::s => operand loaded true (some 3) s
   | 0x48::0x0f::0xaf::m::s => operand loaded false (if m % 64 = 4 then some 6 else none) (m::s)
@@ -297,21 +301,27 @@ def Index.factor (i : Index) : Word :=
   | none => 0
   | some k => if i.negated then BitVec.twoPow 64 k else -BitVec.twoPow 64 k
 
+def indexValue (width : Nat) (header arg : Word) : Word :=
+  match width with
+  | 4 => header &&& 0xffffffff
+  | 8 => header
+  | _ => arg
+
 def Index.read (i : Index) (heap : Word → Word) (p tag : Word) : Word :=
-  let value := if i.loaded then heap p else tag
+  let value := indexValue i.loaded (heap p) tag
   let reg := if i.negated then -value else value
   let offset := match i.scale with
     | none => 0
     | some k => reg <<< k
   heap (p + offset + i.disp)
 
-def matchesField (decoded : Option Index) (loaded : Bool) (factor disp : Word) : Bool :=
+def matchesField (decoded : Option Index) (loaded : Nat) (factor disp : Word) : Bool :=
   decide (decoded.map (fun i => (i.loaded, i.factor, i.disp)) = some (loaded, factor, disp))
 
 theorem field_sound (h : matchesField decoded loaded factor disp = true)
     (heap : Word → Word) (p tag : Word) :
     decoded.map (fun i => i.read heap p tag) =
-      some (heap (p - (if loaded then heap p else tag) * factor + disp)) := by
+      some (heap (p - indexValue loaded (heap p) tag * factor + disp)) := by
   cases decoded with
   | none => simp [matchesField] at h
   | some i =>
@@ -332,13 +342,13 @@ def multiplies (code : List Nat) := matchesField (multiplyCode code)
 theorem loads_sound (h : loads code loaded factor disp = true)
     (heap : Word → Word) (p tag : Word) :
     (indexCode code).map (fun i => i.read heap p tag) =
-      some (heap (p - (if loaded then heap p else tag) * factor + disp)) :=
+      some (heap (p - indexValue loaded (heap p) tag * factor + disp)) :=
   field_sound h heap p tag
 
 theorem multiplies_sound (h : multiplies code loaded factor disp = true)
     (heap : Word → Word) (p tag : Word) :
     (multiplyCode code).map (fun i => heap (p + 8) * i.read heap p tag) =
-      some (heap (p + 8) * heap (p - (if loaded then heap p else tag) * factor + disp)) := by
+      some (heap (p + 8) * heap (p - indexValue loaded (heap p) tag * factor + disp)) := by
   have read := field_sound (decoded := multiplyCode code) h heap p tag
   simpa only [Option.map_map, Function.comp_def, Option.map_some] using
     congrArg (Option.map (heap (p + 8) * ·)) read

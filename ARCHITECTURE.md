@@ -509,8 +509,10 @@ field order before lowering. It records the classes the callee constructs,
 the fields it writes and the calls it makes back into the caller's code.
 
 Both selectors use [one format](pub/dartc_runtime/lib/src/layout.dart).
-A zero-extended 32-bit tag fills the first word and selects a trace
-plan. Each field takes a word. Inline storage follows a type argument and a count. Each plan gives
+Allocation writes a zero-extended 32-bit tag to the entire first word,
+including on reuse. Dispatch and tracing read the low 32 bits. Byte four
+indicates a new, old or remembered object and byte five holds the mark
+color. Each field takes a word. Inline storage follows a type argument and a count. Each plan gives
 the allocation size before inline storage, the strong offsets, the element
 width and any fields whose liveness requires a separate decision. A byte
 array contributes no element roots. Each instance takes at least 16 bytes,
@@ -540,19 +542,18 @@ downwards. Only the two reached portions are candidates for tracing. The
 uncommitted gap between them contributes no objects, marks or roots. A
 young collection cannot by itself establish exhaustion.
 
-An occupancy word describes 64 consecutive 32-byte lines. Each live object
-covers every line from its header through its last byte. At the end of a
-free run, no object crosses into the next line, so the grant may include
-the empty granule before that line's first header. With only small fixed
+An occupancy word describes 64 consecutive 16-byte lines. Each live object
+covers every line from its header through its last byte. A grant ends
+before the first occupied line. With only small fixed
 instances, marking both endpoints can cover whole groups of eight lines at
 once. Their collector needs no index. A program using only the fixed-size
 services needs 96 bytes of state. The full state takes 11,696 bytes.
-At collection the full heap clears the marks and occupancy for the two
+At full collection the heap clears occupancy for the two
 reached intervals and resets the group and free-run tables with `memset`.
 No clear touches the unused gap between them.
 
 The [sweep](pub/dartc_runtime/lib/src/spans.dart) freezes the low end at
-collection. A whole empty word gives 2 KiB. Any run of at least 4 KiB
+collection. A whole empty word gives 1 KiB. Any run of at least 4 KiB
 contains one, even when it starts partway through a word. Find such words
 first and include adjacent free lines on both sides. The line scan picks
 up smaller holes and skips a previously offered run only if it contains a
@@ -567,8 +568,9 @@ general allocation before requesting more space.
 At each collection the variable-size heap adds eight times the marked bytes
 to the previous allocation allowance. This is the volume that would bring
 an unchanged live set from a fresh full trace to the next one. Small live
-sets therefore earn space gradually. The ceiling is 512 KiB plus one byte
-per live granule and can fall after a full trace. The allowance only
+sets therefore earn space gradually. The ceiling allows two such intervals
+clamped to 512 KiB through 8 MiB, plus one byte per 16 live bytes. It can
+fall after a full trace. The allowance only
 governs growth after reusable space runs out.
 
 A skipped run or grant tail of at least 16 bytes joins a size index. The
@@ -648,13 +650,15 @@ work stack follows strong fields and reference elements until no new mark
 is set. Each visited object marks every line it spans. Marks survive
 a young collection. A reference store into a marked owner remembers it
 once, so new children survive even when the owner itself needs no tracing.
-At arena creation the allocator subtracts the aligned origin in granules
-from the mark table address. A store locates the mark by adding the
-owner address in granules to this constant.
+The store reads the age directly from the owner and changes old to
+remembered before pushing it. Draining the owner restores its old age.
 If the barrier would be a function's only call, lowering emits its mark
 test and the conditional push directly, keeping the function a leaf.
-A full collection clears both tables and traces from roots again. Growth
-of the live set and allocation pressure determine when to do this.
+A full collection switches between colors 1 and 2 and traces from roots
+again. On entry an object has either the last color or zero. Recording
+the new color and old age together makes the first visit distinguishable
+without a second table. Weak targets are tested after strong tracing.
+Growth of the live set and allocation pressure determine when to do this.
 `CompileOptions.collectsAlways` forces collection before each allocation.
 Guarded calls include the heap services in their stack bound.
 

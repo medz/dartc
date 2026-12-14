@@ -57,6 +57,7 @@ final class _HeapTrace(
   int Function(int, int)? foreign;
   void Function(Declaration, int)? observeLoad;
   void Function(int)? observeMark;
+  void Function(int)? afterTrace;
   var _sp = frame, collections = 0;
 
   this {
@@ -72,7 +73,7 @@ final class _HeapTrace(
   }
 
   int store(int at, int value, [int n = 8]) {
-    if (n == 1 && value == 1) observeMark?.call(at);
+    if (n == 4) observeMark?.call(at);
     if (at == _symbols[heapState]! + youngCursor) {
       grants.add(value - load(at));
     }
@@ -154,7 +155,9 @@ final class _HeapTrace(
       final end = block.end;
       if (end is Return) {
         _sp = before;
-        return read(end.value);
+        final result = read(end.value);
+        if (id == collectGarbage) afterTrace?.call(result);
+        return result;
       }
       final edge = switch (end) {
         Jump(:final edge) => edge,
@@ -392,7 +395,7 @@ void _observe(
   final after = _snapshot(m, addresses, bytes);
   lines.add(
     'example : collection.accepts $roots $edges '
-    '⟨${m.reads}, ${m.visited}, $before, $after⟩ = $ok := by decide +kernel',
+    '⟨${m.reads}, ${m.visited}, $before, $after, ${m._state(64)}⟩ = $ok := by decide +kernel',
   );
 }
 
@@ -471,10 +474,7 @@ void _oldStore(List<String> lines, _HeapTrace m, Declaration? operation) {
   m.observeMark = marks.add;
   m.call(collectGarbage, []);
   m.observeMark = null;
-  // The sweep boundary is only marked while the collector is running.
-  marks.removeWhere((at) => m.load(at, 1) != 1);
   marks.sort();
-  final [table, _] = marks;
   m.reads.clear();
   final n = m.visited.length;
   a.add(m.allocate(2));
@@ -482,8 +482,9 @@ void _oldStore(List<String> lines, _HeapTrace m, Declaration? operation) {
   m.store(a.last + heapFormat.offsetOf(0), 42);
   final index = operation == _storeBody.declaration ? 1 : 0;
   final owner = a[index], reads = <int>[];
+  final ages = [m.load(owner + 4, 1)];
   m.observeLoad = (_, at) {
-    if (marks.contains(at)) reads.add(at);
+    if (at >= _HeapTrace.arena) reads.add(at);
   };
   for (var i = 0; i < 2; i++) {
     if (operation == _storeBody.declaration) {
@@ -492,10 +493,11 @@ void _oldStore(List<String> lines, _HeapTrace m, Declaration? operation) {
       m.store(owner + heapFormat.offsetOf(0), a.last);
       if (remember) m.call(rememberStore, [owner]);
     }
+    ages.add(m.load(owner + 4, 1));
   }
   m.observeLoad = null;
   lines.add(
-    'example : collection.barrier ${a.first} $table $owner $reads '
+    'example : collection.barrier ${a.first} ${a[1]} $owner $marks $reads $ages '
     '= $remember := by decide +kernel',
   );
   _observe(lines, m, [0, 1], [(index, 2)], a, [32, 32, 16], remember);
@@ -527,6 +529,7 @@ int _checkRefills(List<String> lines) {
     const chunk = 65536;
     var budget = chunk;
     int capacity(int live) {
+      // The roots here never reach the first 32 KiB of live storage.
       budget = min(budget + 8 * live, 8 * chunk + live ~/ 16);
       final total = live + budget;
       return (total + chunk - 1) ~/ chunk * chunk;

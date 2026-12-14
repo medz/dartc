@@ -66,6 +66,8 @@ int _grants(List<String> lines) {
         m.stack(1, [root, root]);
       }
       const prior = [7, 17, 27];
+      // Reused storage can hold a remembered header of the same color.
+      m.store(start, (m._state(64) << 40) | (2 << 32) | 2);
       for (final (i, word) in prior.indexed) {
         m.store(start + 8 * (i + 1), word);
       }
