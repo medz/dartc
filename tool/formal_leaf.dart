@@ -64,13 +64,14 @@ Future<void> _checkLeaves(String lean, String bin) async {
   _rewrote(checked, 'LeafInliner');
   final scaled = _scaledCode(out), indexed = _indexedCode(out);
   _rewrote(scaled, 'scaled address selection');
-  _rewrote(indexed, 'x64 indexed loads');
+  _rewrote(indexed, 'indexed loads');
+  _classTags(out);
   final projections = _taggedReaders(out);
   final file = File('$lean/.lake/Leaves.lean')..writeAsStringSync('$out');
   await _run(['$bin/lake', 'env', '$bin/lean', file.path], lean);
   stdout.writeln(
     'Lean accepts $checked inlined field readers, $projections tag dispatches, '
-    '$scaled scaled addresses and $indexed x64 indexed loads.',
+    '$scaled scaled addresses and $indexed indexed loads.',
   );
 }
 
@@ -146,6 +147,20 @@ MirFunction _dispatchReader(
   ], signature: const CallSignature(references: {0}));
 }
 
+void _classTags(StringBuffer out) {
+  const shapes = [(null, 0), (1, 2), (2, 2), (1, 1), (null, 0), (1, 1), (2, 0)];
+  final families = [
+    for (final (parent, fields) in shapes) (parent ?? 0, fields),
+  ];
+  void check(List<int> order, bool ok) => out.writeln(
+    'example : reader.tags $families $order = $ok := by decide +kernel',
+  );
+  final ordered = ClassTag.order(shapes);
+  check(ordered, true);
+  check([...ordered]..[1] = ordered[3], false);
+  check(List.generate(ordered.length, (i) => i), false);
+}
+
 int _taggedReaders(StringBuffer out) {
   var checked = 0;
   for (final combine in [IntAdd.new, IntSubtract.new, IntMultiply.new]) {
@@ -153,6 +168,7 @@ int _taggedReaders(StringBuffer out) {
       (2, 0, 1, 0, null, false),
       (17, 2, 2, 7, null, false),
       (2, 0, 1, 0, (1, 2), true),
+      (2, 0, 0, 1, (1, 2), true),
       (7, 2, 4, 1, (3, 9), true),
       (9, 0, 1, 0, (6, 9), false),
       (10, 0, 0, 1, (9, 10), false),
@@ -266,6 +282,23 @@ int _scaledCode(StringBuffer out) {
 /// Use either the argument register or the tag loaded into the result.
 int _indexedCode(StringBuffer out) {
   var count = 0;
+  for (final factor in [-1, -8]) {
+    final f = WordBuilder(_self), b = f.block(2);
+    final [p, tag] = b.parameters;
+    final at = b.add(SubProductI64(p, tag, b.number(factor)));
+    b.end = Return(b.add(LoadWord(at, .word)));
+    final body = f.finish();
+    verifyLir(body, {_self: 2});
+    final bytes = arm.compileFunction(body, _self.name, (d) => d.name).code;
+    final code = Uint32List.sublistView(bytes);
+    void check(List<int> words, bool ok) => out.writeln(
+      'example : reader.armLoad $words ($factor) = $ok := by decide +kernel',
+    );
+    check(code, true);
+    check([...code]..[0] ^= 1 << 12, false);
+    check([...code]..[0] ^= 1 << 16, false);
+    count++;
+  }
   for (final loaded in [true, false]) {
     for (final (i, scale) in [1, 2, 4, 8].indexed) {
       for (final factor in [scale, -scale]) {

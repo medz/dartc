@@ -170,6 +170,10 @@ receiver type, including all possible classes at a mixed entry. The
 separate `selects_sound` theorem checks the scaled subtraction for arbitrary
 64-bit operands from each ABI. It decodes the shift count or sign-extended
 immediate and checks the input registers, result register and return.
+The binding checks the tag permutation for interleaved sibling groups.
+`tags_sound` shows that each declaration appears once and that unrelated
+classes retain their slots. For an adjacent AArch64 load, `armLoad_sound`
+checks the base, index and byte or word scale against the LIR address.
 On x64 an adjacent load can consume the address directly. `loads_sound`
 decodes the source of the index, its sign, the SIB byte and displacement.
 For every heap it reads the same word with either a register argument or a
@@ -284,7 +288,10 @@ independent decode. Omitting a root, moving a spill by 1,024 bytes or
 changing a save location must fail without changing the instructions.
 Object checks include a cycle, an inline tail, a scalar lookalike and an
 old owner. Both the direct barrier and a lowered store remember the old
-owner just once across two writes. Omitting the barrier loses the child.
+owner just once across two writes. The binding locates the mark table
+from the collector's writes, then checks the two reads of the owner's mark
+independently of the address used by the store. Omitting the barrier loses
+the child.
 
 [Free-run tests](../tool/formal_spans.dart) know the holes from the
 allocations and which objects remain rooted. They observe the first bin

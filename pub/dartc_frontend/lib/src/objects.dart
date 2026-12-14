@@ -75,8 +75,7 @@ final class _Class(
     final slots = {
       if (!parent.isDartCoreObject) ...objects.of(parent.element).fields,
     };
-    for (final f in element.fields) {
-      if (f.isStatic || f.isOriginGetterSetter || f.isAbstract) continue;
+    for (final f in _instanceFields(element)) {
       if (f.isLate ||
           f.isExternal ||
           !_int(f.type) && objects.declared(f.type) == null) {
@@ -90,10 +89,7 @@ final class _Class(
 
 final class _Objects(final Iterable<CompilationUnit> units) {
   late final classes = {
-    for (final (tag, node)
-        in units
-            .expand((u) => u.declarations.whereType<ClassDeclaration>())
-            .indexed)
+    for (final (tag, node) in _classOrder(units).indexed)
       node.declaredFragment!.element: _Class(node, tag, this),
   };
 

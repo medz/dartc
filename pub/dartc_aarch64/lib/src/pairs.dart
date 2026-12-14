@@ -5,13 +5,29 @@ extension on FunctionEmitter {
   int _stored(ValueId value) =>
       _allocation.constants[value] == 0 ? zero : _read(value, _right);
 
-  /// Emits two word accesses at neighbouring offsets from one base as one
-  /// pair, and tells whether it did. Two loads pair when both results go to
+  /// Combines an address and its only load or two adjacent word accesses.
+  /// Two loads pair when both results go to
   /// distinct registers and the first does not replace the base, which the
   /// second load would otherwise read.
   bool _paired((ValueId, WordOp) current, (ValueId, WordOp) next) {
     final (firstId, first) = current;
     final (second, op) = next;
+    if ((first, op)
+        case (
+          SubProductI64(:final from, :final left, :final right),
+          LoadWord(:final address, width: .word, offset: 0),
+        )
+        when firstId == address &&
+            _allocation.uses(firstId) == 1 &&
+            _allocation.uses(second) > 0) {
+      final scale = _allocation.constants[right];
+      if (scale != -8 && scale != -1) return false;
+      final d = _target(second);
+      final base = _read(from, _left), index = _read(left, _right);
+      _words.add(loadAtIndex(d, base, index, words: scale == -8));
+      _write(second, d);
+      return true;
+    }
     final (address, offset, other, reverse) = switch ((first, op)) {
       (
         StoreWord(:final address, width: .word, :final offset),

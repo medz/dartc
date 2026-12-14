@@ -522,7 +522,11 @@ can choose the second field by tag. Lowering selects the address before
 loading because the other offset need not exist on this receiver. With
 exactly two possible tags, an integral stride between the two valid
 offsets can replace the comparison. For example, offsets 16 and 8 at
-tags 1 and 2 give the displacement `24 - 8 * tag`. A larger set of
+tags 1 and 2 give the displacement `24 - 8 * tag`. The frontend assigns
+the tags of siblings with a common user superclass by increasing field
+count, breaking ties by declaration order. For offsets 8 and 16 this
+gives `8 * tag`, usable directly by an indexed load. Both dispatch and
+layout registration enumerate classes in tag order. A larger set of
 receivers still needs the comparison.
 A reachable reader keeps the assigned tags even after inlining.
 
@@ -592,6 +596,9 @@ work stack follows strong fields and reference elements until no new mark
 is set. Each visited object marks every line it spans. Marks survive
 a young collection. A reference store into a marked owner remembers it
 once, so new children survive even when the owner itself needs no tracing.
+At arena creation the allocator subtracts the aligned origin in granules
+from the mark table address. A store locates the mark by adding the
+owner address in granules to this constant.
 If the barrier would be a function's only call, lowering emits its mark
 test and the conditional push directly, keeping the function a leaf.
 A full collection clears both tables and traces from roots again. Growth

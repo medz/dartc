@@ -3,6 +3,32 @@ import dartc.optimize.blocks
 namespace reader
 open mir
 
+-- Index by tag to recover the declaration. Family zero has no shared base.
+abbrev Shapes := List (Nat × Nat)
+
+def family (s : Shapes) (i : Nat) : Nat := (s[i]?.getD (0,0)).1
+def width (s : Shapes) (i : Nat) : Nat := (s[i]?.getD (0,0)).2
+
+def precedes (s : Shapes) (a b : Nat) : Bool :=
+  family s a == 0 || family s a != family s b || width s a < width s b ||
+    (width s a == width s b && a < b)
+
+def tags (s : Shapes) (order : List Nat) : Bool :=
+  decide ((List.range s.length).Perm order ∧ order.Pairwise (fun a b => precedes s a b)) &&
+    order.zipIdx.all (fun (i, t) => family s i == family s t && (family s i != 0 || i == t))
+
+theorem tags_sound (h : tags s order = true) :
+    order.Nodup ∧ (∀ i, i ∈ order ↔ i < s.length) ∧
+    order.Pairwise (fun a b => precedes s a b) ∧
+    ∀ p ∈ order.zipIdx, family s p.1 = family s p.2 ∧ (family s p.1 = 0 → p.1 = p.2) := by
+  simp only [tags, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
+    beq_iff_eq, Bool.or_eq_true, bne_iff_ne] at h
+  obtain ⟨⟨perm, sorted⟩, slots⟩ := h
+  refine ⟨perm.nodup_iff.mp List.nodup_range, fun i => perm.mem_iff.symm.trans List.mem_range,
+    sorted, fun p mem => ?_⟩
+  have r := slots p mem
+  exact ⟨r.1, fun eq => r.2.resolve_left (fun ne => ne eq)⟩
+
 -- A scalar result of two reads from one receiver. The tag and the
 -- receiver's fields cannot change during either straight-line arm.
 inductive Arithmetic where
@@ -261,5 +287,24 @@ theorem loads_sound (h : loads code loaded factor disp = true)
       simp [Index.read, Index.factor, hn, -BitVec.mul_twoPow_eq_shiftLeft,
         BitVec.shiftLeft_eq_mul_twoPow,
         BitVec.sub_eq_add_neg, BitVec.neg_mul, BitVec.mul_neg]
+
+-- LDR X0, [X0, X1 {, LSL #3}], RET. No other registers or extensions.
+def armIndex : List Nat → Option Nat
+  | [0xf8616800, 0xd65f03c0] => some 0
+  | [0xf8617800, 0xd65f03c0] => some 3
+  | _ => none
+
+def armLoad (code : List Nat) (factor : Word) : Bool :=
+  decide ((armIndex code).map (fun n => -BitVec.twoPow 64 n) = some factor)
+
+theorem armLoad_sound (h : armLoad code factor = true) (heap : Word → Word) (p tag : Word) :
+    (armIndex code).map (fun n => heap (p + (tag <<< n))) = some (heap (p - tag * factor)) := by
+  cases hi : armIndex code with
+  | none => simp [armLoad, hi] at h
+  | some n =>
+    simp only [armLoad, hi, Option.map_some, decide_eq_true_eq, Option.some.injEq] at h
+    subst factor
+    simp [BitVec.sub_eq_add_neg, BitVec.mul_neg, -BitVec.mul_twoPow_eq_shiftLeft,
+      BitVec.shiftLeft_eq_mul_twoPow]
 
 end reader

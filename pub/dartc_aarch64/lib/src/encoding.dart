@@ -177,6 +177,10 @@ int pair(
     n << 5 |
     (t1 & 31);
 
+/// `ldr Xt, [Xn, Xm, lsl #3]` for a word index, or no shift for bytes.
+int loadAtIndex(int t, int n, int m, {required bool words}) =>
+    0xf8606800 | m << 16 | (words ? 1 << 12 : 0) | n << 5 | t;
+
 /// `str` or `ldr` of one register that moves [n] by [bytes] before or after.
 int indexed(
   int t,

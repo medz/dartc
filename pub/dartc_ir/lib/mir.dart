@@ -98,7 +98,30 @@ final class WriteCell(final ValueId area, final int slot, final ValueId value)
 
 /// When [pair] is present these are the only possible tags.
 final class ClassTag(final ValueId receiver, {final (int, int)? pair})
-    extends MirOp;
+    extends MirOp {
+  /// Declaration indices in tag order. Within a sibling group, put smaller
+  /// layouts first so indexed loads can use a positive stride.
+  static List<int> order<T extends Object>(List<(T?, int)> shapes) {
+    final groups = <T, List<int>>{};
+    final tags = <int>[];
+    for (final (i, (parent, _)) in shapes.indexed) {
+      tags.add(i);
+      if (parent != null) (groups[parent] ??= []).add(i);
+    }
+    for (final slots in groups.values) {
+      if (slots.length == 1) continue;
+      final members = slots.toList()
+        ..sort((a, b) {
+          final width = shapes[a].$2.compareTo(shapes[b].$2);
+          return width == 0 ? a.compareTo(b) : width;
+        });
+      for (final (i, tag) in slots.indexed) {
+        tags[tag] = members[i];
+      }
+    }
+    return tags;
+  }
+}
 
 /// Reads a field, which holds a heap [reference] or a scalar.
 final class ReadField(
