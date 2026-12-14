@@ -36,6 +36,9 @@ void closePair() {
   final a = acquire(), b = acquire();
   cleanup.attach(live, a, detach: key, externalSize: 32);
   cleanup.attach(live, b, detach: key, externalSize: 32);
+  // This registration must survive the other two being detached. It may
+  // be released after block exit or remain outstanding until shutdown.
+  cleanup.attach(live, acquire(), detach: live, externalSize: 32);
   cleanup.detach(key);
   release(a);
   release(b);
@@ -90,9 +93,6 @@ void main(List<String> args) {
         void Function(Pointer<NativeFunction<Listener>>)
       >('post');
   cleanup.attach(shutdown, acquire(), externalSize: 32);
-  for (var i = 0; i < 16; i++) {
-    closePair();
-  }
   final saved = across(Number(8), Number(5));
   final reference = WeakReference(saved);
   final compute = NativeCallable<Local>.isolateLocal(
@@ -105,6 +105,10 @@ void main(List<String> args) {
   if (result != 200 * count - 1 || !identical(reference.target, saved)) {
     throw 'callback lost root';
   }
+  if (outstanding() != 1) throw 'detach';
+  for (var i = 0; i < 16; i++) {
+    closePair();
+  }
   if (args.length > 1) {
     print(saved.value);
     return;
@@ -115,5 +119,4 @@ void main(List<String> args) {
     listener.close();
   });
   post(listener.nativeFunction);
-  if (outstanding() != 1) throw 'detach';
 }

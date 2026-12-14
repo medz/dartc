@@ -26,6 +26,7 @@ int _checkRuns(List<String> lines) {
   final start = lines.length;
   for (final (unit, linux) in [(4, false), (4, true), (1, true)]) {
     _wordSweep(lines, _HeapTrace(unit, linux));
+    _pressure(lines, _HeapTrace(unit, linux));
     for (final bytes in [32, 40, 48, 56]) {
       _prefix(lines, _HeapTrace(unit, linux), bytes);
     }
@@ -35,6 +36,26 @@ int _checkRuns(List<String> lines) {
     _compactLines(lines, _HeapTrace(unit, linux, fixed: true));
   }
   return lines.length - start;
+}
+
+// An unchanged old set first leaves a short grant, then a long one.
+// Check the choice of trace as well as the threshold it leaves behind.
+void _pressure(List<String> lines, _HeapTrace m) {
+  m.allocate(7, 40);
+  final a = m.allocate(1), b = m.allocate(7, 8192);
+  m.objects.addAll({a: 0, b: 1});
+  m.stack(1, [a, b]);
+  for (var i = 0; i < 3; i++) {
+    if (i == 2) m.allocate(7, 1024);
+    final prior = m._state(80), old = m._state(72), spent = m._state(144);
+    final young = m.call(collectGarbage, []);
+    final claim = 'runs.pressure $prior $old $spent ${m._state(72)}';
+    final next = m._state(80);
+    lines.add('example : $claim $young $next = true := by decide +kernel');
+    lines.add(
+      'example : $claim ${1 - young} $next = false := by decide +kernel',
+    );
+  }
 }
 
 void _prefix(List<String> lines, _HeapTrace m, int bytes) {

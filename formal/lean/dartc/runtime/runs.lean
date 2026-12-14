@@ -54,6 +54,19 @@ theorem allowance_sound (h : allowance prior live budget = true) :
   obtain ⟨_, _, rfl⟩ := of_decide_eq_true h
   omega
 
+-- A grant reduces the distance to a full trace even when the marked
+-- set does not grow. The full trace resets the distance from survivors.
+def pressure (prior old spent live young next : Nat) : Bool :=
+  decide (young = (if old + spent / 8 < prior then 1 else 0) ∧
+    next = if young = 1 then prior - spent / 8 else live * 2)
+
+theorem pressure_sound (h : pressure prior old spent live young next = true) :
+    (young = 1 ↔ spent < 8 * (prior - old)) ∧
+    (young = 1 → old < next ∧ (8 ≤ spent → next < prior)) ∧
+    (young ≠ 1 → young = 0 ∧ next = 2 * live) := by
+  obtain ⟨rfl, rfl⟩ := of_decide_eq_true h
+  split <;> simp <;> omega
+
 -- Rounding up the left endpoint and down the right endpoint identifies
 -- exactly those runs containing a whole empty word.
 def wide (s : Span) : Bool := decide ((s.1 + 2047) / 2048 < s.2 / 2048)
