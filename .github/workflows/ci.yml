@@ -163,6 +163,9 @@ jobs:
           BASE: ${{ inputs.parallel_base }}
           NOTES: ${{ inputs.references }}
         run: dart run bench/compare.dart --references "$BASE" "$NOTES" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Measure Linux command entry separately from the steady loop
+        if: inputs.heap && !inputs.parallel && runner.os == 'Linux'
+        run: python3 bench/launch_probe.py build/dartc build/startup.jsonl
       - name: Verify shared heap ownership and compare native programs
         if: inputs.heap
         shell: bash
@@ -195,6 +198,7 @@ jobs:
           name: heap-${{ matrix.target }}-${{ github.sha }}
           path: |
             build/observations.jsonl
+            build/startup.jsonl
             build/compiler.log
             build/heap.log
             build/parallel.log
