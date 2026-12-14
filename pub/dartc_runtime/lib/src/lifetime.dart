@@ -390,16 +390,7 @@ LirFunction _releaseRegistrations(_Features features, {required bool detach}) {
   );
   if (detach) {
     final [owner, key] = b.parameters;
-    ValueId matches(int index, ValueId needle) {
-      final slot = heapFormat.offsetOf(fields.slots[index]);
-      return active.add(
-        EqualI64(active.add(LoadWord(object, .word, slot)), needle),
-      );
-    }
-
-    final hit = active.add(
-      SelectI64(matches(2, owner), matches(1, key), active.number(0)),
-    );
+    final hit = _matchingRegistration(active, fields, object, owner, key);
     active.end = Branch(hit, consume.edge(), keep.edge());
   } else {
     final reachable = active.add(CallDirect(_liveReference, [watched]));
@@ -429,4 +420,23 @@ LirFunction _releaseRegistrations(_Features features, {required bool detach}) {
   done.add(StoreWord(h, dest, .word, _registered));
   done.end = Return(done.number(0));
   return f.finish();
+}
+
+ValueId _matchingRegistration(
+  WordBlock active,
+  WeakFields fields,
+  ValueId object,
+  ValueId owner,
+  ValueId key,
+) {
+  ValueId matches(int index, ValueId needle) {
+    final slot = heapFormat.offsetOf(fields.slots[index]);
+    return active.add(
+      EqualI64(active.add(LoadWord(object, .word, slot)), needle),
+    );
+  }
+
+  return active.add(
+    SelectI64(matches(2, owner), matches(1, key), active.number(0)),
+  );
 }

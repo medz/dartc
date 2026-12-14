@@ -546,19 +546,7 @@ LirFunction _hole({required bool everyAllocation, required bool compact}) {
   entry.end = Jump(scan.edge([base, ?offset]));
   final ptr = scan.parameters.first;
   final word = scan.add(LoadWord(ptr, .word));
-  var occupiedStarts = word;
-  if (upper != null) {
-    // A run of two lines can start where neither bit is set. Keep
-    // both boundary bits eligible without consulting a second word.
-    final adjacent = scan.add(
-      UnsignedDivideI64(
-        scan.add(ShiftLeftI64(word, scan.number(2))),
-        scan.number(2),
-      ),
-    );
-    final blocked = scan.add(OrI64(word, adjacent));
-    occupiedStarts = scan.add(SelectI64(upper, word, blocked));
-  }
+  final occupiedStarts = _occupiedStarts(scan, word, upper);
   final holes = scan.add(SubI64(scan.number(-1), occupiedStarts));
   final bits = packed
       ? scan.add(ShiftLeftI64(holes, scan.parameters.last))
@@ -590,4 +578,18 @@ LirFunction _hole({required bool everyAllocation, required bool compact}) {
   final cursor = b.advance(start, first, _granule);
   final to = b.advance(start, last, _granule);
   return (b, cursor, b.smaller(end, to));
+}
+
+ValueId _occupiedStarts(WordBlock scan, ValueId word, ValueId? upper) {
+  if (upper == null) return word;
+  // A run of two lines can start where neither bit is set. Keep
+  // both boundary bits eligible without consulting a second word.
+  final adjacent = scan.add(
+    UnsignedDivideI64(
+      scan.add(ShiftLeftI64(word, scan.number(2))),
+      scan.number(2),
+    ),
+  );
+  final blocked = scan.add(OrI64(word, adjacent));
+  return scan.add(SelectI64(upper, word, blocked));
 }

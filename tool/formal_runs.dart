@@ -129,6 +129,20 @@ void _straddle(List<String> lines, _HeapTrace m) {
 
 // Reach single lines on either side of a word boundary and inside it,
 // separated by live arrays. A two-line run straddles another boundary.
+const _isolatedHoles = [
+  (0, 1),
+  (2, 1),
+  (5, 2),
+  (62, 1),
+  (64, 1),
+  (68, 1),
+  (127, 2),
+  (130, 1),
+  (191, 1),
+  (193, 1),
+  (258, 1),
+];
+
 void _isolatedLines(List<String> lines, _HeapTrace m) {
   const base = _HeapTrace.arena;
   int fill(int bytes) => bytes == 16 ? m.allocate(2) - base : m._array(bytes);
@@ -143,19 +157,7 @@ void _isolatedLines(List<String> lines, _HeapTrace m) {
     total += stop - offset;
   }
 
-  for (final (i, count) in [
-    (0, 1),
-    (2, 1),
-    (5, 2),
-    (62, 1),
-    (64, 1),
-    (68, 1),
-    (127, 2),
-    (130, 1),
-    (191, 1),
-    (193, 1),
-    (258, 1),
-  ]) {
+  for (final (i, count) in _isolatedHoles) {
     retain(i * 16);
     final p = fill(count * 16);
     offset = p + count * 16;
@@ -384,20 +386,7 @@ void _upperBound(List<String> lines, _HeapTrace m, int extent, int passes) {
     '${m.fills} = true := by decide +kernel',
   );
   final low = m._relative(48), high = m._relative(152);
-  final probes = [
-    for (final p in [
-      0,
-      low - 8,
-      low,
-      high - 8,
-      high,
-      high + 1,
-      high + 8,
-      (1 << 33) - 8,
-      1 << 33,
-    ])
-      (p, m.call(inArena, [base + p]) != 0),
-  ];
+  final probes = _arenaEdges(m, low, high);
   final offset = wide - base;
   lines.add(
     'example : runs.arena $low $high $bytes $offset $probes = true := by decide +kernel',
@@ -462,4 +451,22 @@ void _lastPage(List<String> lines, _HeapTrace m) {
   lines.add(
     'example : runs.growth $end $high 1024 $block ${m._relative(48)} ${m._relative(152)} ${m.collections == epoch} = true := by decide +kernel',
   );
+}
+
+List<(int, bool)> _arenaEdges(_HeapTrace m, int low, int high) {
+  const base = _HeapTrace.arena;
+  return [
+    for (final p in [
+      0,
+      low - 8,
+      low,
+      high - 8,
+      high,
+      high + 1,
+      high + 8,
+      (1 << 33) - 8,
+      1 << 33,
+    ])
+      (p, m.call(inArena, [base + p]) != 0),
+  ];
 }

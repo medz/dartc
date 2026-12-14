@@ -69,6 +69,10 @@ void main() {
     expect(code.code, expected.finish().text.bytes);
   });
 
+  _referenceTests();
+}
+
+void _referenceTests() {
   test('a reference walk can branch back to its own load', () {
     const fn = (library: 'test', name: 'walk');
     final f = WordBuilder(fn);

@@ -32,6 +32,10 @@ void main() {
     expect(code.getUint32(20, .little), 0x8a0e0020);
   });
 
+  _encodingTests();
+}
+
+void _encodingTests() {
   test('every canonical logical immediate round-trips', () {
     var count = 0;
     for (var size = 2; size <= 64; size *= 2) {

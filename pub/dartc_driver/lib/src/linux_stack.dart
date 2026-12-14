@@ -17,23 +17,13 @@ final linuxMainStack = _serviceSymbol(_stackBase);
   final f = WordBuilder(_stackBase);
   final entry = f.block(), range = f.block(), open = f.block();
   final lookup = f.block(), check = f.block(), answer = f.block();
-  final thread = f.block(),
-      get = f.block(),
-      read = f.block(),
-      failed = f.block();
-
-  ValueId call(
-    WordBlock b,
-    String name,
-    List<ValueId> args, {
-    bool variadic = false,
-  }) => b.add(
-    CallDirect((library: 'libc', name: name), args, variadic: variadic),
-  );
-
+  final thread = f.block();
   // rlimit, procmap_query and pthread_attr_t never overlap in time.
   final buffer = entry.add(StackSpace(queryBytes));
-  final limit = call(entry, 'getrlimit', [entry.number(stackLimit), buffer]);
+  final limit = _linuxCall(entry, 'getrlimit', [
+    entry.number(stackLimit),
+    buffer,
+  ]);
   entry.end = Branch(
     entry.add(ZeroExtendI32(limit)),
     thread.edge(),
@@ -52,7 +42,10 @@ final linuxMainStack = _serviceSymbol(_stackBase);
   final path = open.add(DataAddress(_mapsPath));
   final fd = open.add(
     SignExtendI32(
-      call(open, 'open', [path, open.number(closeOnExec)], variadic: true),
+      _linuxCall(open, 'open', [
+        path,
+        open.number(closeOnExec),
+      ], variadic: true),
     ),
   );
   open.end = Branch(
@@ -69,18 +62,32 @@ final linuxMainStack = _serviceSymbol(_stackBase);
   for (final offset in [80, 88, 96]) {
     lookup.add(StoreWord(buffer, zero, .word, offset));
   }
-  final result = call(lookup, 'ioctl', [
+  final result = _linuxCall(lookup, 'ioctl', [
     fd,
     lookup.number(query),
     buffer,
   ], variadic: true);
-  call(lookup, 'close', [fd]);
+  _linuxCall(lookup, 'close', [fd]);
   lookup.end = Branch(
     lookup.add(ZeroExtendI32(result)),
     thread.edge(),
     check.edge(),
   );
+  _mapLimit(check, answer, thread, buffer, size);
+  _pthreadLimit(f, thread, buffer);
+  return (
+    body: f.finish(),
+    data: {_mapsPath: Uint8List.fromList('/proc/self/maps\x00'.codeUnits)},
+  );
+}
 
+void _mapLimit(
+  WordBlock check,
+  WordBlock answer,
+  WordBlock thread,
+  ValueId buffer,
+  ValueId size,
+) {
   final low = check.add(LoadWord(buffer, .word, 24));
   final high = check.add(LoadWord(buffer, .word, 32));
   final page = check.add(LoadWord(buffer, .word, 48));
@@ -99,27 +106,34 @@ final linuxMainStack = _serviceSymbol(_stackBase);
     thread.edge(),
   );
   answer.end = Return(base);
+}
 
+void _pthreadLimit(WordBuilder f, WordBlock thread, ValueId buffer) {
+  final get = f.block(), read = f.block(), failed = f.block();
   // pthread_attr_t occupies 56 bytes on x86-64 and 64 on AArch64.
-  final me = call(thread, 'pthread_self', []);
-  final attr = call(thread, 'pthread_getattr_np', [me, buffer]);
+  final me = _linuxCall(thread, 'pthread_self', []);
+  final attr = _linuxCall(thread, 'pthread_getattr_np', [me, buffer]);
   thread.end = Branch(
     thread.add(ZeroExtendI32(attr)),
     failed.edge(),
     get.edge(),
   );
   final start = get.offset(buffer, 64);
-  final status = call(get, 'pthread_attr_getstack', [
+  final status = _linuxCall(get, 'pthread_attr_getstack', [
     buffer,
     start,
     get.offset(buffer, 72),
   ]);
-  call(get, 'pthread_attr_destroy', [buffer]);
+  _linuxCall(get, 'pthread_attr_destroy', [buffer]);
   get.end = Branch(get.add(ZeroExtendI32(status)), failed.edge(), read.edge());
   read.end = Return(read.add(LoadWord(start, .word)));
-  failed.end = Return(call(failed, 'abort', []));
-  return (
-    body: f.finish(),
-    data: {_mapsPath: Uint8List.fromList('/proc/self/maps\x00'.codeUnits)},
-  );
+  failed.end = Return(_linuxCall(failed, 'abort', []));
 }
+
+ValueId _linuxCall(
+  WordBlock b,
+  String name,
+  List<ValueId> args, {
+  bool variadic = false,
+}) =>
+    b.add(CallDirect((library: 'libc', name: name), args, variadic: variadic));

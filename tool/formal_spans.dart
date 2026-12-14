@@ -24,75 +24,7 @@ int _spanSearches(List<String> lines) {
   final start = lines.length;
   for (final (unit, linux) in [(4, false), (4, true), (1, true)]) {
     for (final (lengths, request) in _spanCases) {
-      final m = _HeapTrace(unit, linux);
-      const base = _HeapTrace.arena;
-      int state(int offset) => m.load(_HeapTrace._symbols[heapState]! + offset);
-      int array(int bytes) => m.allocate(3, (bytes - 24) ~/ 8);
-      final free = <(int, int)>[], live = <(int, int)>[];
-      final roots = <int>[];
-      final prefix = max(8192, lengths.reduce(max) + 128);
-      for (final bytes in [128, ...lengths]) {
-        final first = array(prefix + bytes) - base;
-        final hole = first + prefix;
-        live.add((first, hole));
-        free.add((hole, hole + bytes));
-        final address = array(128);
-        m.objects[address] = roots.length;
-        roots.add(address);
-        live.add((address - base, address - base + 128));
-      }
-      m.stack(roots.length - 1, roots);
-      m.call(collectGarbage, []);
-      for (final (lo, _) in free) {
-        if (array(prefix) - base + prefix != lo) {
-          throw StateError('Grant crosses a live boundary.');
-        }
-      }
-      final tail = array(16384);
-      if (tail != roots.last + 128) throw StateError('Wrong sweep boundary');
-      final capacity = state(youngLimit);
-      array(capacity - state(youngCursor));
-      live.add((tail - base, capacity - base));
-      final epoch = m.collections;
-
-      // Runs are offered shortest first, newest first for a tie.
-      free.sort((a, b) {
-        final order = (a.$2 - a.$1).compareTo(b.$2 - b.$1);
-        return order == 0 ? b.$1.compareTo(a.$1) : order;
-      });
-
-      final route = _SpanRoute(free);
-      final occupied = route.index(state);
-      m.observeLoad = (_, at) => route.read(at);
-      final got = (array(request) - base, state(youngLimit) - base);
-      m.observeLoad = null;
-      final claim = route.check(request, got.$1, occupied, route.index(state));
-      lines.add('example : $claim = true := by decide +kernel');
-      final rest = <(int, int)>[];
-      // A request wider than a remaining suffix must return that suffix
-      // to the chains. Consume the rest of every grant with one allocation.
-      final suffix = state(youngCursor) - base;
-      final split =
-          got.$2 > suffix &&
-          free.any((r) => r != got && r.$2 - r.$1 > got.$2 - suffix);
-      void finish() {
-        final n = state(youngLimit) - state(youngCursor);
-        if (n != 0) array(n);
-      }
-
-      if (!split) finish();
-      for (var i = 1; i < free.length + (split ? 1 : 0); i++) {
-        final need = split && i == 1 ? got.$2 - suffix + 8 : 24;
-        final lo = array(need) - base;
-        final hi = state(youngLimit) - base;
-        rest.add((lo, hi));
-        finish();
-      }
-      final same = epoch == m.collections;
-      final consumed = split ? (got.$1, suffix) : got;
-      lines.add(
-        'example : spans.accepts $request $live $free $got $consumed $rest $same = true := by decide +kernel',
-      );
+      _checkSearch(lines, _HeapTrace(unit, linux), lengths, request);
     }
   }
   return lines.length - start;
@@ -197,4 +129,80 @@ int _rewinds(List<String> lines) {
     }
   }
   return lines.length - count;
+}
+
+void _checkSearch(
+  List<String> lines,
+  _HeapTrace m,
+  List<int> lengths,
+  int request,
+) {
+  const base = _HeapTrace.arena;
+  int state(int offset) => m.load(_HeapTrace._symbols[heapState]! + offset);
+  int array(int bytes) => m.allocate(3, (bytes - 24) ~/ 8);
+  final free = <(int, int)>[], live = <(int, int)>[];
+  final roots = <int>[];
+  final prefix = max(8192, lengths.reduce(max) + 128);
+  for (final bytes in [128, ...lengths]) {
+    final first = array(prefix + bytes) - base;
+    final hole = first + prefix;
+    live.add((first, hole));
+    free.add((hole, hole + bytes));
+    final address = array(128);
+    m.objects[address] = roots.length;
+    roots.add(address);
+    live.add((address - base, address - base + 128));
+  }
+  m.stack(roots.length - 1, roots);
+  m.call(collectGarbage, []);
+  for (final (lo, _) in free) {
+    if (array(prefix) - base + prefix != lo) {
+      throw StateError('Grant crosses a live boundary.');
+    }
+  }
+  final tail = array(16384);
+  if (tail != roots.last + 128) throw StateError('Wrong sweep boundary');
+  final capacity = state(youngLimit);
+  array(capacity - state(youngCursor));
+  live.add((tail - base, capacity - base));
+  final epoch = m.collections;
+
+  // Runs are offered shortest first, newest first for a tie.
+  free.sort((a, b) {
+    final order = (a.$2 - a.$1).compareTo(b.$2 - b.$1);
+    return order == 0 ? b.$1.compareTo(a.$1) : order;
+  });
+
+  final route = _SpanRoute(free);
+  final occupied = route.index(state);
+  m.observeLoad = (_, at) => route.read(at);
+  final got = (array(request) - base, state(youngLimit) - base);
+  m.observeLoad = null;
+  final claim = route.check(request, got.$1, occupied, route.index(state));
+  lines.add('example : $claim = true := by decide +kernel');
+  final rest = <(int, int)>[];
+  // A request wider than a remaining suffix must return that suffix
+  // to the chains. Consume the rest of every grant with one allocation.
+  final suffix = state(youngCursor) - base;
+  final split =
+      got.$2 > suffix &&
+      free.any((r) => r != got && r.$2 - r.$1 > got.$2 - suffix);
+  void finish() {
+    final n = state(youngLimit) - state(youngCursor);
+    if (n != 0) array(n);
+  }
+
+  if (!split) finish();
+  for (var i = 1; i < free.length + (split ? 1 : 0); i++) {
+    final need = split && i == 1 ? got.$2 - suffix + 8 : 24;
+    final lo = array(need) - base;
+    final hi = state(youngLimit) - base;
+    rest.add((lo, hi));
+    finish();
+  }
+  final same = epoch == m.collections;
+  final consumed = split ? (got.$1, suffix) : got;
+  lines.add(
+    'example : spans.accepts $request $live $free $got $consumed $rest $same = true := by decide +kernel',
+  );
 }

@@ -32,6 +32,10 @@ void main() {
     expect(bytes.skip(bytes.length - 5), [0x48, 0x99, 0x49, 0xf7, 0xfb]);
   });
 
+  _encodingTests();
+}
+
+void _encodingTests() {
   test('mandatory prefixes precede REX and extended register fields', () {
     final a = X64Assembler()
       ..storeWidth(.u8, 6, const Memory(0), scratch: 0)

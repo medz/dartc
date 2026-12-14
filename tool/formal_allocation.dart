@@ -45,12 +45,7 @@ void _arraySites(List<String> lines, Target target) {
     );
     frame.safepoint(pc, [.inSlot(i % 4)]);
   }
-  for (var i = 0; i < 128; i++) {
-    a.breakpoint();
-  }
-  a
-    ..bind(far)
-    ..ret();
+  _distantTarget(a, far);
   final built = a.finish({'anchor': 0});
   final (text, maps) = _finishSites(
     program,
@@ -170,12 +165,7 @@ void _allocationImage(List<String> lines, Target target, int base) {
     writes.add(_initializeSite(a, base, writes.length));
     if (base == 0) a.ret();
   }
-  for (var i = 0; i < 128; i++) {
-    a.breakpoint();
-  }
-  a
-    ..bind(far)
-    ..ret();
+  _distantTarget(a, far);
   final built = a.finish({'anchor': 0});
   int finalPc(int pc) => built.finalOffset?.call(pc) ?? pc;
   final (section, maps) = _finishSites(
@@ -303,4 +293,13 @@ void _checkSite(
       false,
     );
   }
+}
+
+void _distantTarget(Assembler a, CodeLabel far) {
+  for (var i = 0; i < 128; i++) {
+    a.breakpoint();
+  }
+  a
+    ..bind(far)
+    ..ret();
 }
