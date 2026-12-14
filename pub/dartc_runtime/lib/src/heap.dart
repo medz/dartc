@@ -220,16 +220,16 @@ LirFunction _array(Declaration id, int stride) {
 /// Cluster repeated equal-tag allocations by splitting the current
 /// grant at its high end. A collision may use the remaining space but
 /// cannot displace a suffix still large enough to hold an object.
-WordBlock _groupGrant(
+(WordBlock, ValueId, ValueId) _groupGrant(
   WordBuilder f,
   WordBlock entry,
   ValueId heap,
   ValueId tag,
   ValueId bytes,
   int fixed,
+  WordBlock give,
   WordBlock fits,
 ) {
-  final global = f.block();
   final size = entry.number(_slots);
   final hash = entry.add(
     SubProductI64(tag, entry.add(UnsignedDivideI64(tag, size)), size),
@@ -238,7 +238,7 @@ WordBlock _groupGrant(
   final current = entry.add(LoadWord(slot, .word));
   final next = entry.add(AddI64(current, bytes));
   final limit = entry.add(LoadWord(slot, .word, 8));
-  final test = f.block(), refill = f.block(), give = f.block(2);
+  final test = f.block(), refill = f.block(), global = f.block();
   entry.end = Branch(
     entry.add(SignedLessI64(limit, next)),
     test.edge(),
@@ -268,28 +268,30 @@ WordBlock _groupGrant(
   refill.end = Jump(give.edge([start, refill.add(AddI64(start, bytes))]));
   give.add(StoreWord(slot, give.parameters.last, .word));
   give.end = Jump(fits.edge([give.parameters.first]));
-  return global;
+  return (global, begin, stop);
 }
 
 /// Share the zeroing loop across widths on a miss. Fixed-size entries
 /// initialize their own payload on a hit.
 LirFunction _reserveInstance(Declaration id, {int? fixed, bool lease = false}) {
   final f = WordBuilder(id);
-  final entry = f.block(fixed == null ? 2 : 1),
-      fits = f.block(1),
-      slow = f.block();
+  final entry = f.block(fixed == null ? 2 : 1);
+  final hit = f.block(lease ? 2 : 0), fits = f.block(1);
   final tag = entry.parameters.first;
   final bytes = fixed == null
       ? entry.alignedBytes(entry.parameters.last)
       : entry.number(fixed);
   final heap = entry.add(DataAddress(heapState));
-  final global = lease
-      ? _groupGrant(f, entry, heap, tag, bytes, fixed!, fits)
-      : entry;
-  final main = global.add(LoadWord(heap, .word, _cursor));
+  final (global, main, limit) = lease
+      ? _groupGrant(f, entry, heap, tag, bytes, fixed!, hit, fits)
+      : (
+          entry,
+          entry.add(LoadWord(heap, .word, _cursor)),
+          entry.add(LoadWord(heap, .word, _limit)),
+        );
   final plus = global.add(AddI64(main, bytes));
-  final limit = global.add(LoadWord(heap, .word, _limit));
-  final give = f.block();
+  final give = lease ? f.block() : hit;
+  final slow = f.block();
   global.end = Branch(
     global.add(SignedLessI64(limit, plus)),
     slow.edge(),
