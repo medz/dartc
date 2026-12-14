@@ -36,8 +36,9 @@ clang -O2 -g0 clock.c -o clock
 ```
 
 The native clock uses the Linux comparison's interval from fork through
-wait4. It reports nanoseconds and peak resident bytes on stderr, preserving
-stdout and the exit status of the program. A process that exits abnormally
+wait4. It reports nanoseconds, peak resident bytes, user and system CPU
+microseconds and minor faults on stderr, preserving stdout and the exit
+status of the program. A process that exits abnormally
 fails the measurement. This excludes the Dart harness's own work to start
 the timer. A batch keeps the parent alive across rotations. Every child
 still gets a fresh fork, exec and wait4, and writes its own complete
@@ -76,7 +77,10 @@ static int measure(char **argv) {
 #ifdef __linux__
   bytes *= 1024;
 #endif
-  fprintf(stderr, "\ndartc-time %lld %ld\n", (long long)elapsed, bytes);
+  fprintf(stderr, "\ndartc-time %lld %ld %lld %lld %ld\n",
+      (long long)elapsed, bytes,
+      use.ru_utime.tv_sec * 1000000LL + use.ru_utime.tv_usec,
+      use.ru_stime.tv_sec * 1000000LL + use.ru_stime.tv_usec, use.ru_minflt);
   return WEXITSTATUS(status);
 }
 

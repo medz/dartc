@@ -22,11 +22,17 @@ List<int> benchOrder(int round, int count) {
 
 const referenceRuns = 16;
 
-typedef _Reading = (int, int);
+final class _Reading(
+  final int ns,
+  final int rss, [
+  final int? user,
+  final int? system,
+  final int? faults,
+]);
 
 /// Keep the samples paired. Only the summary statistics need sorting.
 final class _Sample(final List<_Reading> observations) {
-  late final _micros = [for (final (ns, _) in observations) ns / 1000]..sort();
+  late final _micros = [for (final r in observations) r.ns / 1000]..sort();
 
   double get median =>
       (_micros[(_micros.length - 1) ~/ 2] + _micros[_micros.length ~/ 2]) / 2;
@@ -35,7 +41,7 @@ final class _Sample(final List<_Reading> observations) {
       ? _micros.last - _micros.first
       : _micros[_micros.length - 2] - _micros[1];
 
-  int get rss => observations.map((r) => r.$2).reduce(max);
+  int get rss => observations.map((r) => r.rss).reduce(max);
 
   /// Each batch includes a whole number of rotations. Report cost per
   /// process and the largest resident set seen in any of its launches.
@@ -43,8 +49,10 @@ final class _Sample(final List<_Reading> observations) {
     final groups = <_Reading>[];
     for (var i = 0; i < observations.length; i += count) {
       final group = observations.getRange(i, i + count);
-      final ns = group.fold(0, (sum, r) => sum + r.$1);
-      groups.add(((ns / count).round(), group.map((r) => r.$2).reduce(max)));
+      final ns = group.fold(0, (sum, r) => sum + r.ns);
+      groups.add(
+        _Reading((ns / count).round(), group.map((r) => r.rss).reduce(max)),
+      );
     }
     return _Sample(groups);
   }
@@ -54,8 +62,13 @@ final class _Sample(final List<_Reading> observations) {
     'textBytes': textBytes(path),
     'fileBytes': File(path).lengthSync(),
     'perSecond': work * 1000000 / median,
-    'nanoseconds': observations.map((r) => r.$1).toList(),
-    'rssBytes': observations.map((r) => r.$2).toList(),
+    'nanoseconds': observations.map((r) => r.ns).toList(),
+    'rssBytes': observations.map((r) => r.rss).toList(),
+    if (observations.first.user != null) ...{
+      'userMicros': observations.map((r) => r.user).toList(),
+      'systemMicros': observations.map((r) => r.system).toList(),
+      'minorFaults': observations.map((r) => r.faults).toList(),
+    },
   };
 }
 
@@ -176,7 +189,7 @@ List<_Sample> _time(
         final report = result.stderr as String;
         readings[i].add(
           nativeTimer == null
-              ? (watch.elapsedMicroseconds * 1000, peakBytes(report))
+              ? _Reading(watch.elapsedMicroseconds * 1000, peakBytes(report))
               : _nativeSample(report),
         );
       }
@@ -195,10 +208,15 @@ List<_Sample> _time(
   return samples;
 }
 
-final _nativeReport = RegExp(r'\ndartc-time (\d+) (\d+)\n');
+final _nativeReport = RegExp(r'\ndartc-time (\d+) (\d+) (\d+) (\d+) (\d+)\n');
 
-_Reading _reading(Match sample) =>
-    (int.parse(sample[1]!), int.parse(sample[2]!));
+_Reading _reading(Match sample) => _Reading(
+  int.parse(sample[1]!),
+  int.parse(sample[2]!),
+  int.parse(sample[3]!),
+  int.parse(sample[4]!),
+  int.parse(sample[5]!),
+);
 
 _Reading _nativeSample(String report) =>
     _reading(_nativeReport.allMatches(report).single);
