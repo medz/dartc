@@ -55,6 +55,8 @@ final class _HeapTrace(
   final grants = <int>[];
   final fills = <(int, int, int)>[];
   int Function(int, int)? foreign;
+  int Function(String, List<int>)? system;
+  Map<String, int> constants = const {};
   void Function(Declaration, int)? observeLoad;
   void Function(int)? observeMark;
   void Function(int)? afterTrace;
@@ -107,6 +109,7 @@ final class _HeapTrace(
   }
 
   int call(Declaration id, List<int> args) {
+    if (id.library == 'libc' && system != null) return system!(id.name, args);
     if (id == _abort) throw _abort;
     if (id == _map) return arena;
     if (id == (library: 'libc', name: 'memset')) {
@@ -132,7 +135,7 @@ final class _HeapTrace(
         final a = operandsOf(op).map(read).toList();
         values[v] = switch (op) {
           ConstI64(:final bits) => bits,
-          DataAddress(:final symbol) => _symbols[symbol]!,
+          DataAddress(:final symbol) => _symbols[symbol] ?? constants[symbol]!,
           FrameAddress() => frame,
           CopyI64() => a.single,
           LoadReference(:final offset) => _read(id, a.single + offset, .word),

@@ -116,6 +116,8 @@ final class CallDirect(
   Iterable<ValueId> arguments, {
   final CallSignature signature = const CallSignature(),
   final bool collects = false,
+  // A System V variadic call also passes the number of vector registers.
+  final bool variadic = false,
   // Preserved word registers a stack walk needs in memory, by ABI
   // index. Null requests the complete bank.
   final Set<int>? capture = const {},

@@ -1,8 +1,9 @@
 import 'package:dartc_compiler/lir.dart';
-import 'package:dartc_compiler/native.dart' show HeapEntry;
+import 'package:dartc_compiler/native.dart' show HeapEntry, linuxMainStack;
 
 /// The system functions that lowered code may call.
 final systemFunctions = {
+  linuxMainStack: LirSignature([], .i64),
   for (final service in HeapEntry.entries)
     service.symbol: LirSignature(
       List.filled(service.words, .i64),

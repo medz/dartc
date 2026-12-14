@@ -29,7 +29,7 @@ LirFunction isolateEntry(
   final entry = LirBlock([.ptr]), done = LirBlock([?signature.result]);
   final failed = LirBlock([.ref, .ref]);
   final start = entry.parameters.single;
-  if (checksStack) setStackLimit(entry, system);
+  if (checksStack) setStackLimit(entry, system.stackStart(entry));
   if (setsIsolate) setIsolate(entry, start);
   final call = Call(spawned, signature, [entry.add(Convert(.ptrToInt, start))]);
   entry.end(Invoke(call, LirEdge(done), LirEdge(failed)));

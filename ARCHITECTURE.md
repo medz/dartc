@@ -690,6 +690,25 @@ output stage. The native linker's layout shows which runtime code and data
 occupy space in the executable. A self-contained object or archive includes
 the private definitions reachable from its exports. [Application workloads](bench/README.md) · [Runtime dependency accounting](https://github.com/medz/dartc/issues/274)
 
+### Main stack on Linux
+
+An executable with checked frames must establish a stack limit before
+calling Dart. On Linux the [driver](pub/dartc_driver/lib/src/linux_stack.dart)
+reads [RLIMIT_STACK](https://man7.org/linux/man-pages/man2/getrlimit.2.html)
+and uses the [process map query](https://github.com/torvalds/linux/blob/v6.11/include/uapi/linux/fs.h)
+to find the first mapping covering or following the current frame address
+minus the soft limit. If it contains the frame, nothing separates this
+mapping from the probe. Subtracting the limit in whole pages from the
+mapping's upper bound gives a lower bound at or above the probe. Accept it
+only if it lies at or below the mapping. The caller still reserves 128 KiB
+above this bound and retains its overflow checks.
+
+An unlimited or unusable limit, another mapping in the way, or a failed
+query uses [the thread's attributes](https://man7.org/linux/man-pages/man3/pthread_getattr_np.3.html).
+If neither source yields a bound, startup fails. Exports, C callbacks
+and workers still query their own stacks. The driver includes no map
+path or query code without a call from Linux command entry.
+
 ## Native parallelism
 
 On macOS ARM64, Linux ARM64 and Linux x64, `--parallel` enables the same

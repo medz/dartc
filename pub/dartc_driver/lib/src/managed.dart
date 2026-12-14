@@ -197,7 +197,11 @@ final class ProgramAssembly(
   final BridgeCompiler? compiler,
 }) {
   final _points = <Safepoint>[];
-  late final _fixed = {...ManagedHeap._services, ...?compiler?._symbols.values};
+  late final _fixed = {
+    ...ManagedHeap._services,
+    linuxMainStack,
+    ...?compiler?._symbols.values,
+  };
 
   /// A loop use weighs eight ordinary uses. Only expand a tag and up to
   /// two payload words at a repeated use. The miss keeps its own return PC
@@ -277,7 +281,12 @@ final class ProgramAssembly(
       for (final f in fragments)
         for (final r in f.relocations) r.symbol,
     };
-    final services = _managedServices(target, heap, used, anchor);
+    final stack = used.contains(linuxMainStack) ? linuxMainStackQuery() : null;
+    if (stack != null) constants.addAll(stack.data);
+    final services = [
+      ?stack?.body,
+      ..._managedServices(target, heap, used, anchor),
+    ];
     String symbol(Declaration id) {
       if (id.library == 'libc') imports.add(id.name);
       return _serviceSymbol(id);

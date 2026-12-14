@@ -340,7 +340,14 @@ LirFunction _startFunction(
     start.add(Call(startThreadSymbol, LirSignature([]), []));
   }
   if (machine.writesOutput) ignoreBrokenPipes(start);
-  if (module.stackOverflow != null) setStackLimit(start, system);
+  if (module.stackOverflow != null) {
+    setStackLimit(
+      start,
+      system.target.system == .linux
+          ? start.add(callSystem(linuxMainStack, const []))
+          : system.stackStart(start),
+    );
+  }
   final main = Call(symbols[module.main]!, signatureOf(module.main), const []);
   if (module.uncaught case final uncaught?) {
     final failed = LirBlock([.ref, .ref]);

@@ -17,6 +17,8 @@ drops `StackMap` and `src/lib/lower.dart` drops `classTableSymbol`.
 | `lower/dispatch.dart`, `lower/function.dart`, `lower/boxes.dart` | `ManagedHeap.format` gives field, header and inline offsets. `HeapEntry.allocation` selects a direct call for fixed or variable storage. Reference stores use `rememberOwner`. |
 | `lower/statics.dart`, `lower/lower.dart`, `lir/module.dart` | `ManagedHeap.forCalls` and `describeClass` supply the root range, suspended frame, class plans and isolate storage used by the linked calls. Static objects use the same format. |
 | `heap/machine.dart`, `hir/machine.dart`, `lower/machine.dart`, `lower/system.dart`, `translate/entry.dart` | Existing intrinsic dispatch uses `HeapEntry` declarations and signatures. Shutdown calls `closeResources` when required. |
+| `lower/lower.dart`, `lower/system.dart`, `lower/runtime.dart`, `native.dart` | Linux command entry passes the result of the driver's `linuxMainStack` to the existing guard. The reserve is unchanged. |
+| `lower/exports.dart`, `lower/isolates.dart`, `lower/native_api.dart` | These three other guard callers supply their own existing thread stack queries directly. |
 
 The SDK callers under `src/sdk/native` keep the existing machine-intrinsic
 route. They have no allocator, trace loop or private copy of the format.

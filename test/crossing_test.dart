@@ -39,6 +39,32 @@ void main() {
     },
   );
 
+  test(
+    'the main stack guard follows the process limit across mixed calls',
+    () async {
+      final program = await buildMixed(
+        'test/crossing/stack.dart',
+        const {'advance'},
+        calledFromLegacy: const {'advance'},
+      );
+      Future<int> depth(int kib) async {
+        final run = await Process.run('/bin/sh', [
+          '-c',
+          r'ulimit -S -s "$1" && exec "$2"',
+          'stack',
+          '$kib',
+          program,
+        ]);
+        expect(run.exitCode, 0, reason: '${run.stderr}');
+        return int.parse(run.stdout as String);
+      }
+
+      final small = await depth(512);
+      expect(small, greaterThan(0));
+      expect(await depth(1536), greaterThan(small));
+    },
+  );
+
   for (final optimizations in [
     const {...Optimization.values},
     const <Optimization>{},

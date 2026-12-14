@@ -1,8 +1,6 @@
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/lir.dart';
 
-import 'system_calls.dart';
-
 /// Bytes at the end of the stack for code that does not check it.
 const _reservedBytes = 128 << 10;
 
@@ -23,9 +21,8 @@ LirStatic stackLimit() =>
     LirStatic(stackLimitSymbol, List.filled(8, 0), isolated: true);
 
 /// Finds out how far the stack may reach.
-void setStackLimit(LirBlock block, SystemCalls system) {
+void setStackLimit(LirBlock block, LirValue start) {
   final reserved = block.add(ConstInt(_reservedBytes));
-  final start = system.stackStart(block);
   block.add(
     Store(
       .i64,

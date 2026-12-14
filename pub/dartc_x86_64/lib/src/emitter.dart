@@ -315,11 +315,17 @@ final class _Emitter(
           a.storeWidth(_width(width), _read(value, _other), at, scratch: 0);
         }
         return;
-      case CallDirect(:final target, :final arguments, :final signature):
+      case CallDirect(
+        :final target,
+        :final arguments,
+        :final signature,
+        :final variadic,
+      ):
         _moveAll([
           for (final (value, r) in _arguments(arguments, signature))
             alloc.moveOf(value, .inRegister(r)),
         ]);
+        if (variadic) a.constant(_ax, signature.doubles.length);
         if (alloc.tailCalls.contains(id)) {
           _leave();
           a.tailCall(symbolOf(target));

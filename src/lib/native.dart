@@ -13,6 +13,7 @@ export 'package:dartc_driver/dartc_driver.dart'
         CExport,
         HeaderWriter,
         HeapEntry,
+        linuxMainStack,
         ManagedHeap,
         NativeArray,
         NativeBoolean,

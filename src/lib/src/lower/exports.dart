@@ -104,7 +104,7 @@ LirFunction _enter(
   entry
     ..add(Store(.i64, place, entry.add(IntBinary(.add, depth, one))))
     ..end(Branch(depth, LirEdge(done), LirEdge(first)));
-  if (checksStack) setStackLimit(first, system);
+  if (checksStack) setStackLimit(first, system.stackStart(first));
   if (startsThread) {
     first.add(Call(startThreadSymbol, LirSignature([]), const []));
   }

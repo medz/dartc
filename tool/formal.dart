@@ -14,7 +14,12 @@ import 'package:dartc_aarch64/assembler.dart';
 import 'package:dartc_aarch64/control.dart';
 import 'package:dartc_aarch64/dartc_aarch64.dart' as arm;
 import 'package:dartc_driver/dartc_driver.dart'
-    show HeapEntry, ManagedHeap, ProgramAssembly, linkExecutable;
+    show
+        HeapEntry,
+        ManagedHeap,
+        ProgramAssembly,
+        linkExecutable,
+        linuxMainStackQuery;
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
@@ -42,6 +47,7 @@ part 'formal_io.dart';
 part 'formal_isa.dart';
 part 'formal_leaf.dart';
 part 'formal_lifetime.dart';
+part 'formal_linux.dart';
 part 'formal_loops.dart';
 part 'formal_parallel.dart';
 part 'formal_runs.dart';
@@ -57,6 +63,7 @@ Future<void> main() async {
   final bin = await setup.lean();
   await _run(['$bin/lake', 'build'], lean);
   await _checkHeap(lean, bin);
+  await _checkLinuxStack(lean, bin);
   await _checkThreads(lean, bin);
   await _checkParallel(lean, bin);
   await _checkIsa(lean, bin);
@@ -414,6 +421,7 @@ int _calculate(WordOp op, List<int> a) => switch (op) {
     a.single == 0 ? 64 : ((a.single & -a.single) - 1).bitLength,
   CountZerosI64() => a.single < 0 ? 0 : 64 - a.single.bitLength,
   ZeroExtendI32() => a.single.toUnsigned(32),
+  SignExtendI32() => a.single.toSigned(32),
   AddI64() => a.first + a.last,
   SubI64() => a.first - a.last,
   MulI64() => a.first * a.last,
