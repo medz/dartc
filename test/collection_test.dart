@@ -21,6 +21,7 @@ void main() {
       '-2\n3\n5\n3\n2\n4\n从2到4。\n-9223372036854775808 0 -1\n20\n',
     ),
     ('events', 'active Dart finalizer attachments', '24\n'),
+    ('grants', 'individual objects in the same grant', '41\n73\n'),
     ('leases', 'native resources kept across scalar work', '202\n'),
     ('links', 'links across multiple refills', '0\n0\n2114568\n'),
     ('objects', 'objects', '55692097\n'),

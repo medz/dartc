@@ -87,6 +87,8 @@ final class _Comparison(
       ('crossing/callback', '22\n'),
       ('collection/properties', '412341\n'),
       ('collection/events', '24\n'),
+      ('collection/grants', '41\n73\n'),
+      ('collection/storage', ''),
       ('collection/leases', '202\n'),
     ]) {
       final control = File('test/$name.dart').absolute.path;

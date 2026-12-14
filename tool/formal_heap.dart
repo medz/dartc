@@ -11,6 +11,7 @@ Future<void> _checkHeap(String lean, String bin) async {
     'import dartc.runtime.collection',
     'import dartc.runtime.frames',
     'import dartc.runtime.runs',
+    'import dartc.optimize.grants',
     'import dartc.optimize.chains',
     'import dartc.optimize.tails',
     'import dartc.optimize.scalars',
@@ -21,6 +22,8 @@ Future<void> _checkHeap(String lean, String bin) async {
     'checked command vector and integer parsing',
   );
   await _arrayStorage(lines);
+  await _grantRoots(lines);
+  await _terminalGrants(lines);
   final checked = _checkLayouts(lines);
   _rewrote(checked, 'HeapLayout.encode');
   final grants = _grants(lines) + _arrayGrants(lines) + _checkedArrays(lines);

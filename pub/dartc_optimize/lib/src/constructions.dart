@@ -9,8 +9,8 @@ part of '../dartc_optimize.dart';
 /// the function returns, so the order they are made in cannot be observed,
 /// and the loop takes no stack.
 MirFunction constructInLoops(MirFunction body) {
-  final chain = _chain(body);
-  if (chain != null) return chain;
+  final counted = _countedConstruction(body);
+  if (counted != null) return counted;
   final found = _constructedCalls(body);
   if (found == null) return body;
   final (:calls, :field, :object) = found;
@@ -161,7 +161,7 @@ int? _openField(
 /// A pure descending recursion can build in return order. The only
 /// observation of the fresh object is its return with a completed link.
 /// Even an allocation made on entry can move past the recursive call.
-MirFunction? _chain(MirFunction body) {
+MirFunction? _countedConstruction(MirFunction body) {
   final entry = body.blocks.first;
   final signature = body.signature;
   if (entry.parameters.length != 1 ||
@@ -175,30 +175,38 @@ MirFunction? _chain(MirFunction body) {
   if ((entry.definitions, entry.end)
       case (
         [
-          (final zero, IntLiteral(value: 0)),
+          (final key, IntLiteral(value: final stop)),
           (final test, WordEquals(:final left, :final right)),
         ],
         Branch(:final condition, :final yes, :final no),
       )
       when condition == test &&
-          (left == n && right == zero || right == n && left == zero)) {
+          (left == n && right == key || right == n && left == key)) {
     final base = body.blocks.firstWhere((b) => b.id == yes.block);
     final step = body.blocks.firstWhere((b) => b.id == no.block);
     final returns = _Returns(body);
-    if (base.parameters.isNotEmpty ||
-        step.parameters.isNotEmpty ||
-        base.definitions.length != 1 ||
-        base.definitions.single.$2 is! NullLiteral ||
-        returns.value(base.end) != base.definitions.single.$1) {
+    if (base.parameters.isNotEmpty || step.parameters.isNotEmpty) return null;
+    final result = returns.value(base.end), made = returns.value(step.end);
+    if (made == null || result == null) return null;
+    if (stop == 0 &&
+        base.definitions.length == 1 &&
+        base.definitions.single.$2 is NullLiteral &&
+        result == base.definitions.single.$1) {
+      final chain = _chainStep(body, step, n, key, made);
+      if (chain == null) return null;
+      return body.withBlocks([
+        BasicBlock(entry.id, [n], [(made, chain)], Return(made)),
+      ]);
+    }
+    if (!base.definitions.any((d) => d.$1 == result && d.$2 is NewInstance) ||
+        base.definitions.any(
+          (d) => !_initializer(d.$2) || mirInputs(d.$2).contains(test),
+        )) {
       return null;
     }
-    final made = returns.value(step.end);
-    if (made == null) return null;
-    final chain = _chainStep(body, step, n, zero, made);
-    if (chain == null) return null;
-    return body.withBlocks([
-      BasicBlock(entry.id, [n], [(made, chain)], Return(made)),
-    ]);
+    final delta = _commonShift(body, step, n);
+    if (delta == null) return null;
+    return _terminalCalls(body, base, step, result, made, key, stop + delta);
   }
   return null;
 }
@@ -255,4 +263,97 @@ NewChain? _chainStep(
   }
   if (tag == null || link == null) return null;
   return NewChain(n, tag, link, words);
+}
+
+/// Repeated calls with the same descending argument reach the base case
+/// together. Share the comparison, never the fresh result. Keep the
+/// original path for every other input and expand only the terminal step.
+MirFunction _terminalCalls(
+  MirFunction f,
+  BasicBlock<MirOp> base,
+  BasicBlock<MirOp> step,
+  ValueId result,
+  ValueId made,
+  ValueId key,
+  int threshold,
+) {
+  final entry = f.blocks.first;
+  final n = entry.parameters.single;
+  final Branch(condition: test, :yes, :no) = entry.end as Branch;
+  var next = f.valueLimit;
+  ValueId fresh() => ValueId(next++);
+  final guard = BlockId(
+    f.blocks.map((b) => b.id.index).reduce((a, b) => a > b ? a : b) + 1,
+  );
+  final direct = BlockId(guard.index + 1);
+  final limit = fresh(), last = fresh();
+  final ds = <(ValueId, MirOp)>[];
+  final ids = <ValueId, ValueId>{};
+  void copy(ValueId id, MirOp op) {
+    final actual = mapMirInputs(op, (v) => ids[v] ?? v);
+    final renamed = fresh();
+    ds.add((renamed, actual));
+    ids[id] = renamed;
+  }
+
+  for (final (id, op) in step.definitions) {
+    if (op is StaticCall) {
+      ids[n] = key;
+      for (final (v, init) in base.definitions) {
+        copy(v, init);
+      }
+      ids.remove(n);
+      ids[id] = ids[result]!;
+    } else {
+      copy(id, op);
+    }
+  }
+  return f.withBlocks([
+    BasicBlock(
+      entry.id,
+      entry.parameters,
+      entry.definitions,
+      Branch(test, yes, Edge(guard)),
+    ),
+    BasicBlock(guard, [], [
+      (limit, IntLiteral(threshold)),
+      (last, WordEquals(n, limit)),
+    ], Branch(last, Edge(direct), no)),
+    BasicBlock(direct, [], ds, Return(ids[made] ?? made)),
+    ...f.blocks.skip(1),
+  ]);
+}
+
+bool _initializer(MirOp op) => switch (op) {
+  NullLiteral() ||
+  IntLiteral() ||
+  NewInstance(storage: .heap) ||
+  WriteField() => true,
+  _ => false,
+};
+
+int? _commonShift(MirFunction body, BasicBlock<MirOp> step, ValueId n) {
+  final constants = <ValueId, int>{}, shifts = <ValueId, int>{};
+  var calls = 0;
+  int? delta;
+  for (final (id, op) in step.definitions) {
+    switch (op) {
+      case IntLiteral(:final value):
+        constants[id] = value;
+      case IntSubtract(:final left, :final right)
+          when left == n && constants.containsKey(right):
+        shifts[id] = constants[right]!;
+      case StaticCall(:final target, arguments: [final argument])
+          when target == body.declaration:
+        final offset = shifts[argument];
+        if (offset == null || offset == 0 || delta != null && delta != offset) {
+          return null;
+        }
+        delta = offset;
+        calls++;
+      default:
+        if (!_initializer(op)) return null;
+    }
+  }
+  return calls < 2 ? null : delta;
 }

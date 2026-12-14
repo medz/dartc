@@ -40,6 +40,10 @@ final class ShiftLeftI64(final ValueId left, final ValueId right)
 
 final class AddI64(final ValueId left, final ValueId right) extends WordOp;
 
+/// A complete object's start within an allocation grant. Unlike an
+/// arbitrary byte offset this sum can be a live root at a later call.
+final class ObjectAddress(super.left, super.right) extends AddI64;
+
 final class SubI64(final ValueId left, final ValueId right) extends WordOp;
 
 final class MulI64(final ValueId left, final ValueId right) extends WordOp;

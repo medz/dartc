@@ -75,7 +75,7 @@ extension on _Lowering {
       _storeLinks(at, words);
     }
     final paired = words.length.isOdd;
-    final link = _add(paired ? AddI64(at, width) : CopyI64(at));
+    final link = _add(paired ? ObjectAddress(at, width) : CopyI64(at));
     final after = _add(AddI64(at, paired ? _add(ConstI64(2 * size)) : width));
     _split(
       Branch(
@@ -115,4 +115,43 @@ extension on _Lowering {
       _add(StoreWord(at, word, .word, i * 8));
     }
   }
+}
+
+/// Consecutive fresh instances can take one grant. Between two allocations
+/// permit only scalar computation and stores into this same group. No
+/// safepoint may observe the grant before all its headers are installed.
+typedef _Share = ({ValueId first, int index, int count});
+
+Map<ValueId, _Share> _groups(BasicBlock<MirOp> block) {
+  final groups = <ValueId, _Share>{};
+  final batch = <ValueId>{};
+  var width = 0;
+  void finish() {
+    if (batch.length > 1) {
+      for (final (index, id) in batch.indexed) {
+        groups[id] = (first: batch.first, index: index, count: batch.length);
+      }
+    }
+    batch.clear();
+  }
+
+  for (final (id, op) in block.definitions) {
+    switch (op) {
+      case NewInstance(storage: .heap, :final fields):
+        final bytes = heapFormat.allocationSize(fields);
+        if (width != bytes || batch.length == heapFormat.batchLength(bytes)) {
+          finish();
+        }
+        width = bytes;
+        batch.add(id);
+      case IntLiteral() || NullLiteral() || IntSubtract() || IntAdd():
+        break;
+      case WriteField(:final receiver) when batch.contains(receiver):
+        break;
+      default:
+        finish();
+    }
+  }
+  finish();
+  return groups;
 }

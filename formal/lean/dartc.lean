@@ -25,6 +25,7 @@ import dartc.optimize.tails
 import dartc.optimize.accumulators
 import dartc.optimize.constructions
 import dartc.optimize.chains
+import dartc.optimize.grants
 import dartc.optimize.regions
 import dartc.runtime.arguments
 import dartc.runtime.text

@@ -729,11 +729,22 @@ the completed bytes and filters direct leaves at the final call offsets.
 The driver orders the resulting safepoints by the addresses the
 collector actually sees.
 
-A chain built solely from a counter,
-constants and the preceding node can reserve several consecutive nodes
-at once. Only the partial head must survive a refill. Collection before
-every allocation limits such a grant to one node. A loop following a
-reference can compute the preceding address in parallel with reading the
+Calls that all subtract the same constant from the counter take the
+base arm together at one input. One comparison can expose that step.
+Each call still constructs a distinct object, in the same order. Other
+inputs take the existing arms. Copying stops at the original base arm,
+which has no calls.
+
+Equal-width allocations in a block can share a grant up to one growth
+unit. Only simple integer operations, constants and stores into those
+fresh receivers can intervene. No collection, publication or region exit
+can expose a partial grant. Each start beyond the first is an
+`ObjectAddress`, live through later calls just like the first result.
+The [check](tool/formal_grants.dart) uses the [original constructors and
+actual emitted code](formal/lean/dartc/optimize/grants.lean) to verify
+separate identities, grant bounds and the root that survives a call.
+
+A loop following a reference can compute the preceding address while reading the
 link. It uses that address only on equality. A nonadjacent link, including
 one across a refill, still supplies the next iteration's actual argument.
 

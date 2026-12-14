@@ -260,7 +260,7 @@ base class RegisterAllocation(
       for (final block in function.blocks) {
         for (final (id, operation) in block.definitions) {
           if (switch (operation) {
-            LoadReference() => true,
+            LoadReference() || ObjectAddress() => true,
             CallDirect(:final signature) => signature.returnsReference,
             CopyI64(:final value) => references.contains(value),
             SelectI64(:final ifTrue, :final ifFalse) =>

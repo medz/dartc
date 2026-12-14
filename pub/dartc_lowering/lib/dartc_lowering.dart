@@ -89,6 +89,7 @@ final class _Lowering(
   /// cleared, so each is written zero before anything can read the object
   /// or the collector can trace it.
   final _unwritten = <ValueId, Set<int>>{};
+  late Map<ValueId, _Share> _shares;
 
   /// A MIR block lowers to blocks in order, which an allocation splits; the
   /// cold block that calls the allocator when the hole is full follows the
@@ -136,6 +137,7 @@ final class _Lowering(
     _young = {..._youngIn[block.id]!};
     _allocation = null;
     final regions = everyAllocation ? const <int, int>{} : _regions[block.id]!;
+    _shares = everyAllocation || regions.isNotEmpty ? const {} : _groups(block);
     final marks = <int, _Mark>{};
     for (final (i, (id, op)) in block.definitions.indexed) {
       if (regions[i] case final end?) marks[end] = _mark();
@@ -213,7 +215,21 @@ final class _Lowering(
   }
 
   Null _allocate(ValueId id, int tag, int fields) {
-    _reserve(id, tag, _add(ConstI64(heapFormat.allocationSize(fields))));
+    final bytes = heapFormat.allocationSize(fields);
+    final share = _shares[id];
+    if (share == null) {
+      _reserve(id, tag, _add(ConstI64(bytes)));
+    } else if (share.index == 0) {
+      _reserve(id, tag, _add(ConstI64(share.count * bytes)));
+      _allocation = null;
+    } else {
+      _definitions.add((
+        id,
+        ObjectAddress(share.first, _add(ConstI64(share.index * bytes))),
+      ));
+      _add(StoreWord(id, _add(ConstI64(tag)), .word));
+      _young.add(id);
+    }
     _unwritten[id] = {for (var field = 0; field < fields; field++) field};
   }
 
