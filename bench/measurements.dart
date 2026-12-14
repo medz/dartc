@@ -100,7 +100,7 @@ List<_Sample> _references(
   }
   final period = 2 * paths.length;
   final shortest = initial.map((s) => s.median).reduce(min);
-  final count = period * (300000 / (shortest * period)).ceil();
+  final count = period * (1200000 / (shortest * period)).ceil();
   final extra = run(count);
   print('\n$referenceRuns new batches of $count launches per program\n');
   show([for (final s in extra) s.batches(count)]);
@@ -128,32 +128,58 @@ List<_Sample> _time(
   int work = 1,
 }) {
   final readings = [for (final _ in executables) <_Reading>[]];
-  void check(String executable, ProcessResult result) {
-    if (!expected.accepts(result.stdout as String)) {
+  void check(String executable, String answer) {
+    if (!expected.accepts(answer)) {
       throw StateError('$executable printed something else.');
     }
   }
 
   for (final exe in executables) {
-    check(exe, _run(exe, arguments, null));
+    check(exe, _run(exe, arguments, null).stdout as String);
   }
   final order = List.generate(runs, (r) => benchOrder(r, executables.length));
-  for (final indices in order) {
-    for (final i in indices) {
-      final watch = Stopwatch()..start();
-      final result = _run(nativeTimer ?? '/usr/bin/time', [
-        if (nativeTimer == null) Platform.isMacOS ? '-l' : '-v',
-        executables[i],
-        ...arguments,
+  if (kind == 'extended' && arguments.isEmpty && nativeTimer != null) {
+    // Keep the measuring parent alive for complete rotations. Every child
+    // has a separate fork-to-wait interval, answer and resource reading.
+    for (var first = 0; first < runs; first += referenceRuns) {
+      final indices = order
+          .getRange(first, first + referenceRuns)
+          .expand((p) => p)
+          .toList();
+      final result = _run(nativeTimer, [
+        '--batch',
+        for (final i in indices) executables[i],
       ], null);
-      watch.stop();
-      check(executables[i], result);
-      final report = result.stderr as String;
-      readings[i].add(
-        nativeTimer == null
-            ? (watch.elapsedMicroseconds * 1000, peakBytes(report))
-            : _nativeSample(report),
-      );
+      final answers = (result.stdout as String).split('\x00');
+      final stats = _nativeReport.allMatches(result.stderr as String).toList();
+      if (answers.length != indices.length + 1 ||
+          answers.last.isNotEmpty ||
+          stats.length != indices.length) {
+        throw StateError('Incomplete native measurement for $name.');
+      }
+      for (final (j, i) in indices.indexed) {
+        check(executables[i], answers[j]);
+        readings[i].add(_reading(stats[j]));
+      }
+    }
+  } else {
+    for (final indices in order) {
+      for (final i in indices) {
+        final watch = Stopwatch()..start();
+        final result = _run(nativeTimer ?? '/usr/bin/time', [
+          if (nativeTimer == null) Platform.isMacOS ? '-l' : '-v',
+          executables[i],
+          ...arguments,
+        ], null);
+        watch.stop();
+        check(executables[i], result.stdout as String);
+        final report = result.stderr as String;
+        readings[i].add(
+          nativeTimer == null
+              ? (watch.elapsedMicroseconds * 1000, peakBytes(report))
+              : _nativeSample(report),
+        );
+      }
     }
   }
   final samples = readings.map(_Sample.new).toList();
@@ -169,7 +195,10 @@ List<_Sample> _time(
   return samples;
 }
 
-_Reading _nativeSample(String report) {
-  final sample = RegExp(r'\ndartc-time (\d+) (\d+)\n$').firstMatch(report)!;
-  return (int.parse(sample[1]!), int.parse(sample[2]!));
-}
+final _nativeReport = RegExp(r'\ndartc-time (\d+) (\d+)\n');
+
+_Reading _reading(Match sample) =>
+    (int.parse(sample[1]!), int.parse(sample[2]!));
+
+_Reading _nativeSample(String report) =>
+    _reading(_nativeReport.allMatches(report).single);

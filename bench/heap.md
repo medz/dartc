@@ -105,7 +105,7 @@ when a program has no uniform unit of repetition.
 Each native comparison starts with 16 launches per arm (`native`).
 When the C comparison is inconclusive, measure 16 new batches
 (`extended`). Choose the smallest whole number of eight-round rotations
-that gives the fastest arm at least 300 ms per batch at its initial
+that gives the fastest arm at least 1.2 s per batch at its initial
 median. Keep the input fixed. Every launch starts a fresh process and
 checks its answer. For each batch report elapsed time per launch and
 maximum RSS. Apply the same spread and C control test to those 16
@@ -278,11 +278,13 @@ static void hole(uint8_t *p) {
 #endif
 }
 static void collect(Cell *partial) {
-  size_t extent = end - h.base, before = occupied;
+  size_t extent = end - h.base;
 #ifdef MIXED
   if (threshold > spent / 8) threshold -= spent / 8;
   else threshold = 0;
   spent = 0;
+#else
+  size_t before = occupied;
 #endif
   int full = occupied >= threshold;
   if (full) {
@@ -306,9 +308,10 @@ static void collect(Cell *partial) {
   }
   if (full) threshold = 2 * occupied;
 #ifdef MIXED
-  if (occupied > before && 16 * (occupied - before) > budget)
-    budget = 16 * (occupied - before);
-  if (budget > occupied / 4 + 8 * chunk) budget = occupied / 4 + 8 * chunk;
+  size_t demand = occupied * (4096 / granule);
+  size_t cap = occupied / granule + 8 * chunk;
+  if (budget < demand) budget = demand;
+  if (budget > cap) budget = cap;
 #else
   if (occupied > before && 8 * (occupied - before) > budget)
     budget = 8 * (occupied - before);

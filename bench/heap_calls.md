@@ -39,11 +39,15 @@ The native clock uses the Linux comparison's interval from fork through
 wait4. It reports nanoseconds and peak resident bytes on stderr, preserving
 stdout and the exit status of the program. A process that exits abnormally
 fails the measurement. This excludes the Dart harness's own work to start
-the timer. Use identical timing for every member of a rotation.
+the timer. A batch keeps the parent alive across rotations. Every child
+still gets a fresh fork, exec and wait4, and writes its own complete
+answer. The parent emits a NUL separator after each timed interval. Use
+identical timing for every member of a rotation.
 
 ```c clock.c
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -55,15 +59,14 @@ static int64_t now(void) {
   return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
 }
 
-int main(int argc, char **argv) {
-  if (argc < 2) return 64;
+static int measure(char **argv) {
   int status;
   struct rusage use;
   int64_t start = now();
   pid_t child = fork();
   if (child == -1) return 1;
   if (!child) {
-    execv(argv[1], argv + 1);
+    execv(argv[0], argv);
     _exit(127);
   }
   if (wait4(child, &status, 0, &use) != child) return 1;
@@ -75,6 +78,18 @@ int main(int argc, char **argv) {
 #endif
   fprintf(stderr, "\ndartc-time %lld %ld\n", (long long)elapsed, bytes);
   return WEXITSTATUS(status);
+}
+
+int main(int argc, char **argv) {
+  if (argc < 2) return 64;
+  if (strcmp(argv[1], "--batch")) return measure(argv + 1);
+  for (int i = 2; i < argc; ++i) {
+    char *child[] = {argv[i], NULL};
+    int status = measure(child);
+    if (status) return status;
+    if (write(STDOUT_FILENO, "", 1) != 1) return 1;
+  }
+  return 0;
 }
 ```
 
@@ -123,7 +138,7 @@ static void hole(uint8_t *p) {
   spent += limit - cursor;
 }
 static void collect(Obj *local) {
-  size_t extent = end - heap.base, before = occupied;
+  size_t extent = end - heap.base;
   threshold = threshold <= spent / 8 ? 0 : threshold - spent / 8;
   spent = 0;
   int full = occupied >= threshold;
@@ -148,9 +163,10 @@ static void collect(Obj *local) {
     if (o->tag == LINK || o->tag == NODE) visit(o->tail->next);
   }
   if (full) threshold = 2 * occupied;
-  if (occupied > before && (occupied - before) * 16 > budget)
-    budget = (occupied - before) * 16;
-  if (budget > occupied / 4 + 8 * chunk) budget = occupied / 4 + 8 * chunk;
+  size_t demand = occupied * (4096 / granule);
+  size_t cap = occupied / granule + 8 * chunk;
+  if (budget < demand) budget = demand;
+  if (budget > cap) budget = cap;
   size_t need = (occupied + budget + chunk - 1) / chunk * chunk;
   if (need > reserve) need = reserve;
   if (need > extent) end = heap.base + need;
