@@ -361,6 +361,26 @@ int _heapBases(StringBuffer out) {
   const id = (library: 'formal', name: 'heapBase');
   const isolated = {heapState: 0};
   var count = 0;
+  for (final linux in [false, true]) {
+    final body = _HeapTrace(4, linux).code[allocateInitialized]!;
+    final fn = arm.compileFunction(
+      body,
+      body.declaration.name,
+      (d) => d.name,
+      isolated: isolated,
+    );
+    final code = Uint32List.sublistView(fn.code);
+    final first = code.indexOf(0xf900041f);
+    final loop = code.sublist(first, first + 7);
+    out.writeln('example : heap_words.clear $loop = true := by decide +kernel');
+    for (final (i, change) in [1, 1024, 32, 32, 1, 8192, 1].indexed) {
+      final wrong = [...loop]..[i] ^= change;
+      out.writeln(
+        'example : heap_words.clear $wrong = false := by decide +kernel',
+      );
+    }
+    count++;
+  }
   for (final offset in [youngCursor, youngLimit, youngFresh, youngGrant]) {
     final builder = WordBuilder(id), b = builder.block();
     final heap = b.add(DataAddress(heapState));
@@ -380,7 +400,7 @@ int _heapBases(StringBuffer out) {
       'example : heap_words.readsSlot $arm $amd $offset = $yes := by decide +kernel',
     );
     check(a, x, true);
-    if (count == 0) {
+    if (offset == youngCursor) {
       check([...a]..[0] ^= 32, x, false);
       check(a, [...x]..[2] ^= 1, false);
     }

@@ -11,7 +11,7 @@ proof does not cover fails.
 | [Object layouts](lean/dartc/runtime/layout.lean) | The trace table visits exactly the declared reference fields. Both allocation entries advance by the full object size. Only a caller that initializes every field can receive stale words. | Encoded `HeapLayout` words and actual grants from both entries on a hit and after reclaiming a dead array |
 | [Allocation calls](lean/dartc/isa/allocation.lean) | A hit initializes the granted words. A miss retains the cursor and tag and repeats stores from preserved registers on return | Final caller instructions, relocation and the frame reader at the relocated return PC |
 | [Frame index](lean/dartc/runtime/frames.lean) | A bounded scan finds the same plan as the ordered list of return PCs, including misses | Directory and key bytes from `FrameTable` and addresses returned by the emitted lookup LIR |
-| [Heap instructions](lean/dartc/isa/heap.lean) | Both selectors count leading and trailing zeros and immediate stores preserve width and value | Complete AArch64 and System V x64 leaves with deliberate encoding errors |
+| [Heap instructions](lean/dartc/isa/heap.lean) | Bit scans, immediate stores and paired initialization preserve their word contracts | AArch64 and System V x64 leaves and the ARM64 clear loop with deliberate encoding errors |
 | [Collection](lean/dartc/runtime/collection.lean) | Every reachable object survives an accepted trace | Emitted call maps and reads, marks and contents from the heap services |
 | [Linux command stack](lean/dartc/runtime/linux_stack.lean) | The guard lies within the process limit or comes from pthreads. Each acquired descriptor and attribute is released once. | [Driver LIR and calls](../tool/formal_linux.dart) with injected system responses, including errors and a zero descriptor |
 | [Free runs](lean/dartc/runtime/spans.lean) | Search finds a fit if one exists. Splitting and draining conserve the original bytes and exclude live storage | Real array allocations, observed bucket loads, next grants and lowered region exits |
@@ -474,6 +474,14 @@ registers use the cursor, limit, grant number and grant base offsets. It also
 decodes AArch64 LDP followed by subtraction in both load orders, including
 a pair whose second load replaces the base. The proof assumes the isolate
 register is reserved on entry and that both words are readable.
+
+The initialized allocation service clears the first payload word, then
+works backwards in pairs. On both ARM64 targets the binding checks the
+actual store pair, result and cursor registers, stride, stop and both
+branch destinations. For a word-aligned payload of at least one word,
+`clear_step` and `clear_done` prove that each iteration decreases the
+remaining extent, never touches the tag and leaves no uncovered byte.
+The two stores may both clear the first word.
 
 The arena membership check rotates a byte distance by three and shifts
 it right by one. A nonzero alignment bit then lands above the largest

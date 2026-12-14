@@ -491,8 +491,9 @@ void _initialize(WordBuilder f, WordBlock fits, ValueId cursor, ValueId after) {
   fits.end = Jump(test.edge([after]));
   final at = test.parameters.single;
   test.end = Branch(test.add(SignedLessI64(end, at)), pair.edge(), done.edge());
-  pair.add(StoreWord(at, pair.number(0), .word, -16));
-  pair.add(StoreWord(at, pair.number(0), .word, -8));
+  final zero = pair.number(0);
+  pair.add(StoreWord(at, zero, .word, -16));
+  pair.add(StoreWord(at, zero, .word, -8));
   pair.end = Jump(test.edge([pair.offset(at, -16)]));
   done.end = Return(cursor);
 }

@@ -229,4 +229,36 @@ theorem bits_sound (h : bits arm amd shift live = true) (x y z : W) :
     exact (Nat.and_two_pow_sub_one_eq_mod n.toNat 6).symm
   simp only [low, BitVec.shiftLeft_eq']
 
+-- The result register is the object address. The first payload word
+-- and the backwards pairs cover the body, even for an odd word count.
+def clearCode (stop pos : Nat) := [
+  0xf900041f, 0x91004000 + stop, 0xeb00001f + pos * 65536 + stop * 32,
+  0x5400008a, 0xa93f7c1f + pos * 32, 0xd1004000 + pos * 33, 0x17fffffc]
+
+def clear (words : List Nat) : Bool :=
+  let stop := (words[1]?).getD 0 % 32
+  let pos := (words[5]?).getD 0 % 32
+  decide (0 < stop ∧ stop < 31 ∧ 0 < pos ∧ pos < 31 ∧ stop ≠ pos ∧
+    words = clearCode stop pos)
+
+-- STP writes the last two remaining words, then the cursor retreats.
+-- All words above it were cleared by previous iterations.
+theorem clear_step (h : clear words = true)
+    (more : base + 16 < cursor) (aligned : cursor % 8 = base % 8)
+    (room : cursor ≤ limit) :
+    (∃ stop pos, 0 < stop ∧ stop < 31 ∧ 0 < pos ∧ pos < 31 ∧
+      stop ≠ pos ∧ words = clearCode stop pos) ∧
+    base + 8 ≤ cursor - 16 ∧ cursor - 16 < cursor ∧
+    cursor - 16 ≤ limit ∧ (cursor - 16) % 8 = base % 8 ∧
+    ∀ p, cursor - 16 ≤ p → p < limit →
+      (cursor - 16 ≤ p ∧ p < cursor) ∨ (cursor ≤ p ∧ p < limit) := by
+  simp only [clear, decide_eq_true_eq] at h
+  refine ⟨⟨_, _, h⟩, by omega, by omega, by omega, by omega, ?_⟩
+  intro p lo hi
+  omega
+
+theorem clear_done (stop : cursor ≤ base + 16) (p : Nat) (lo : base + 8 ≤ p)
+    (hi : p < limit) :
+    (base + 8 ≤ p ∧ p < base + 16) ∨ (cursor ≤ p ∧ p < limit) := by omega
+
 end heap_words
