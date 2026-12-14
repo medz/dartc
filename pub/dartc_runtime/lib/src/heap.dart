@@ -52,11 +52,21 @@ const _top = 136, _spent = 144;
 const _back = 152, _bscan = 160;
 const _ahead = _bscan + 8, _edge = _ahead + 8;
 
-/// Omit the trailing cursors and counters when there are no registrations.
-int fixedHeapBytes(Iterable<HeapLayout> layouts) {
-  if (layouts.any((c) => c.weak?.native != null)) return _releasing + 8;
-  if (layouts.any((c) => c.weak?.dartEvent == true)) return _deliveries + 8;
-  return (layouts.any((c) => c.weak != null) ? _waiting : _budget) + 8;
+/// Variable-width objects need a size index when grants survive an allocation.
+/// The linker and the generated services use the same storage decision.
+final class const HeapStorage._(final int bytes, {final bool indexed = false}) {
+  factory(Iterable<HeapLayout> layouts, {required bool everyAllocation}) {
+    if (!everyAllocation && layouts.any((c) => c.stride != 0)) {
+      return const HeapStorage._(heapStateBytes, indexed: true);
+    }
+    if (layouts.any((c) => c.weak?.native != null)) {
+      return const HeapStorage._(_releasing + 8);
+    }
+    if (layouts.any((c) => c.weak?.dartEvent == true)) {
+      return const HeapStorage._(_deliveries + 8);
+    }
+    return ._(layouts.any((c) => c.weak != null) ? _waiting + 8 : _budget + 8);
+  }
 }
 
 // Four occupancy words cover a group. Every run that wide includes
@@ -104,6 +114,7 @@ typedef PageServices = ({Declaration map, Declaration abort, int anonymous});
 final class _Features(
   Iterable<HeapLayout> layouts,
   final Set<Declaration> entries,
+  final HeapStorage storage,
 ) {
   // A row property identical in every emitted descriptor is an immediate.
   final int? width =
@@ -150,8 +161,9 @@ List<LirFunction> heapServices(
   Iterable<HeapLayout> layouts = const [],
   Set<Declaration> entries = const {},
 }) {
-  final features = _Features(layouts, entries);
-  final reuse = features.inline && !everyAllocation;
+  final storage = HeapStorage(layouts, everyAllocation: everyAllocation);
+  final features = _Features(layouts, entries, storage);
+  final reuse = storage.indexed;
   return [
     _reserveInstance(allocateInitialized),
     if (entries.contains(allocateBytes)) _array(pages, allocateBytes, 1),

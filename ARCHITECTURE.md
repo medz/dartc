@@ -668,6 +668,14 @@ duplicates in one step. Removing a run changes just its incoming link and
 the occupancy bits. A split leaves a disjoint suffix. The next collection
 discards the index, so no unmarked data needs a trace.
 
+[HeapStorage](pub/dartc_runtime/lib/src/heap.dart) selects the index and
+reserves its full extent whenever variable-width objects can share a grant.
+With collection before each allocation only the fixed fields used by the
+program need space. The [image check](tool/formal_storage.dart) reads the
+writable zero-fill range in the linked ELF or Mach-O and checks both
+modes against the same extent used in the
+[proof of the collector's stores](formal/lean/dartc/runtime/runs.lean).
+
 SSA constructors fill each field before a read or a collecting call.
 They take aligned storage directly, including after a refill. Callers
 that can publish an unfinished object use `HeapEntry.reserve` or a fixed

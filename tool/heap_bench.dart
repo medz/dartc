@@ -531,7 +531,7 @@ String _run(String command, List<String> args) {
     throw ProcessException(
       command,
       args,
-      result.stderr as String,
+      'exit ${result.exitCode}\n${result.stderr}',
       result.exitCode,
     );
   }

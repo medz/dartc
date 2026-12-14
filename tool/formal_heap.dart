@@ -19,6 +19,7 @@ Future<void> _checkHeap(String lean, String bin) async {
     _commandArguments(lines),
     'checked command vector and integer parsing',
   );
+  await _arrayStorage(lines);
   final checked = _checkLayouts(lines);
   _rewrote(checked, 'HeapLayout.encode');
   final grants = _grants(lines) + _arrayGrants(lines) + _checkedArrays(lines);

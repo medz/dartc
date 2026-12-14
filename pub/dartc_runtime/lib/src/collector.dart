@@ -25,7 +25,7 @@ final class _Collector(
   late final ValueId lines, layouts, granules;
   late final ValueId far, color, markedHeader;
 
-  bool get reuse => features.inline && !everyAllocation;
+  bool get reuse => features.storage.indexed;
 
   LirFunction build() {
     final entry = f.block(), first = f.block(), failed = f.block();

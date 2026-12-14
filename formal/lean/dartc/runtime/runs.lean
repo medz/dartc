@@ -321,11 +321,26 @@ theorem transfer_sound
       exists_or, exists_eq_left]
     omega
 
+-- A command with byte arrays needs indexed storage unless every allocation
+-- collects. The sole writable zero-fill section in this program is heap state.
+def indexedBytes : Nat :=
+  let bins := 4096 / 8 + (33 - 12 + 1)
+  184 + 7 * 64 * 16 + 8 * ((bins + 63) / 64 + bins)
+
+def storage (always : Bool) (lower first count limit : Nat) : Bool :=
+  decide (count = (if always then 96 else indexedBytes) ∧
+    lower ≤ first ∧ first + count ≤ limit)
+
+theorem storage_sound (ok : storage always lower first count limit = true)
+    (i : Nat) (touched : i < if always then 96 else indexedBytes) :
+    lower ≤ first + i ∧ first + i < first + count ∧ first + i < limit := by
+  obtain ⟨size, lo, hi⟩ := of_decide_eq_true ok
+  omega
+
 -- Both clear ranges follow the occupied intervals. They stay below
 -- the work stack, leaving the unreached middle of the bitmap alone.
 def clears (state length base origin low high : Nat) (writes : List (Nat × Nat × Nat)) : Bool :=
-  let bins := 4096 / 8 + (33 - 12 + 1)
-  decide (length = 184 + 7 * 64 * 16 + 8 * ((bins + 63) / 64 + bins) ∧
+  decide (length = indexedBytes ∧
     state + length ≤ base ∧ origin = base + 2^33 + 2^16 + 2^25 ∧
     low ≤ high ∧ high ≤ 2^33 ∧ low % 2048 = 0 ∧ high % 2048 = 0 ∧
     writes = [(origin - low / 256, 0, low / 256),
@@ -342,6 +357,7 @@ theorem clears_sound {state length base origin low high writes}
       (w.1 + w.2.2 ≤ origin - high / 256 ∨
       (origin - low / 256 ≤ w.1 ∧ w.1 + w.2.2 ≤ origin)) := by
   obtain ⟨size, separate, mark, ordered, bound, lo, hi, rfl⟩ := of_decide_eq_true h
+  rw [show indexedBytes = 11696 by decide] at size
   constructor
   · simp <;> omega
   · intro w member

@@ -142,7 +142,9 @@ CommandImage _linkCommand(
   Map<int, HeapLayout>? layouts,
   bool collectsAlways = false,
 }) {
-  final heapBytes = layouts == null ? 0 : fixedHeapBytes(layouts.values);
+  final heapBytes = layouts == null
+      ? 0
+      : HeapStorage(layouts.values, everyAllocation: collectsAlways).bytes;
   final (command, called) = _commandServices(
     functions,
     layouts,

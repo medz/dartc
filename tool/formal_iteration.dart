@@ -25,7 +25,10 @@ Future<void> _checkIteration(String lean, String bin) async {
   stdout.writeln('Lean accepts source loop and callback bindings.');
 }
 
-Future<Map<Declaration, MirFunction>> _userMir(String source) async {
+Future<T> _withEntry<T>(
+  String source,
+  T Function(List<CompilationUnit>, TopLevelFunctionElement) use,
+) async {
   final path = File(source).absolute.path;
   final analysis = AnalysisContextCollection(includedPaths: [path]);
   try {
@@ -34,14 +37,20 @@ Future<Map<Declaration, MirFunction>> _userMir(String source) async {
     final entry = libraries.first.element.topLevelFunctions.singleWhere(
       (f) => f.name == 'main',
     );
-    final mir = buildLibraryMir(
-      [
-        for (final library in libraries)
-          for (final unit in library.units) unit.unit,
-      ],
-      entry: entry,
-      services: libraryServices,
-    );
+    final units = [
+      for (final library in libraries)
+        for (final unit in library.units) unit.unit,
+    ];
+    return use(units, entry);
+  } finally {
+    await analysis.dispose();
+  }
+}
+
+Future<Map<Declaration, MirFunction>> _userMir(String source) => _withEntry(
+  source,
+  (units, entry) {
+    final mir = buildLibraryMir(units, entry: entry, services: libraryServices);
     final result = {for (final f in mir.functions) f.declaration: f};
     for (final f in mir.functions) {
       verifyMir(f, .frontend, {
@@ -50,10 +59,8 @@ Future<Map<Declaration, MirFunction>> _userMir(String source) async {
       }, structured: true);
     }
     return result;
-  } finally {
-    await analysis.dispose();
-  }
-}
+  },
+);
 
 /// Compare the scalar subexpression consumed by the next AND, using
 /// the same free variables on both sides. Read the user closure before

@@ -10,6 +10,9 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:analyzer/dart/analysis/analysis_context_collection.dart';
+import 'package:analyzer/dart/ast/ast.dart' show CompilationUnit;
+import 'package:analyzer/dart/element/element.dart'
+    show TopLevelFunctionElement;
 import 'package:dartc/compiler_api.dart' show Target;
 import 'package:dartc_aarch64/arithmetic.dart';
 import 'package:dartc_aarch64/assembler.dart';
@@ -19,6 +22,9 @@ import 'package:dartc_driver/dartc_driver.dart'
     show
         HeapEntry,
         ManagedHeap,
+        ObjectPlan,
+        SsaCommandFallback,
+        SsaCommandImage,
         ProgramAssembly,
         linkExecutable,
         linuxMainStackQuery;
@@ -61,6 +67,7 @@ part 'formal_parallel.dart';
 part 'formal_runs.dart';
 part 'formal_regions.dart';
 part 'formal_stack.dart';
+part 'formal_storage.dart';
 part 'formal_relocations.dart';
 part 'formal_spans.dart';
 part 'formal_threads.dart';

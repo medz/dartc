@@ -26,6 +26,7 @@ void main() {
     ('objects', 'objects', '55692097\n'),
     ('properties', 'conditional values and weak handles', '412341\n'),
     ('scan', 'unaligned byte scans', '0\n4\n8\n9\n14\n0\n190\n'),
+    ('storage', 'array elements across large allocations', ''),
     ('wide', 'objects wider than a heap line', '4614300\n'),
   ]) {
     for (final collectsAlways in [false, true]) {
