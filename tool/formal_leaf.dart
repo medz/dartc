@@ -4,8 +4,9 @@ part of 'formal.dart';
 /// call. The caller still needs a word that was live across that call.
 Future<void> _checkLeaves(String lean, String bin) async {
   final out = StringBuffer(
-    'import dartc.optimize.leaf\nimport dartc.optimize.reader\nopen leaf mir\n',
+    'import dartc.optimize.leaf\nimport dartc.optimize.reader\nimport dartc.optimize.initialization\nopen leaf mir\n',
   );
+  _rewrote(await _checkInitializers(out), 'inlined initializers');
   final random = Random(273);
   var checked = 0;
   for (var i = 0; i < 24; i++) {

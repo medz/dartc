@@ -4,6 +4,24 @@ part of '../dartc_optimize.dart';
 final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
   final _leaves = <Declaration, _Leaf?>{};
 
+  late final _uses = _callCounts();
+
+  Map<Declaration, int> _callCounts() {
+    final counts = <Declaration, int>{};
+    for (final body in _bodies.values) {
+      for (final b in body.blocks) {
+        for (final (_, op) in b.definitions) {
+          if (op
+              case StaticCall(:final target) ||
+                  FunctionReference(:final target)) {
+            counts[target] = (counts[target] ?? 0) + 1;
+          }
+        }
+      }
+    }
+    return counts;
+  }
+
   _Leaf? _leaf(Declaration target) => _leaves.putIfAbsent(target, () {
     final body = _bodies[target];
     if (body == null ||
@@ -60,7 +78,10 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
       // Expansion copies only the callee's definitions.
       var saved = 0;
       final localCells = <ValueId>{};
+      ValueId? latest;
       for (final (id, op) in block.definitions) {
+        final fresh = latest;
+        latest = op is NewInstance ? id : null;
         if (op is NewCells) localCells.add(id);
         if (op is! StaticCall) continue;
         final local = op.target.library == function.declaration.library;
@@ -81,7 +102,11 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
             when (id != tail ||
                     op.signature.carriesRecords ||
                     op.arguments.any(localCells.contains)) &&
-                inner.length <= 2 + op.arguments.length) {
+                (inner.length <= 2 + op.arguments.length ||
+                    fresh != null &&
+                        op.arguments.firstOrNull == fresh &&
+                        callee.initializes &&
+                        _uses[op.target] == 1)) {
           final (definitions, result) = callee.expand(op.arguments, nextValue);
           expansions[id] = definitions;
           aliases[id] = result;
@@ -179,6 +204,17 @@ final class _Leaf(final MirFunction body) {
       body.blocks.length == 1 &&
       body.blocks.single.end is Return &&
       body.blocks.single.definitions.every((d) => _arithmetic(d.$2));
+
+  // A single call just after allocation can absorb a sequence of stores.
+  // The caller no longer has to clear these fields before entering a leaf.
+  late final initializes = body.blocks.single.definitions.every(
+    (d) => switch (d.$2) {
+      IntLiteral() || NullLiteral() => true,
+      WriteField(:final receiver, reference: false) =>
+        receiver == body.parameters.first,
+      _ => false,
+    },
+  );
 
   /// The callee's parameters already have values at the call site.
   (List<(ValueId, MirOp)>, ValueId) expand(

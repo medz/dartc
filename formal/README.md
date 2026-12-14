@@ -15,6 +15,7 @@ proof does not cover fails.
 | [Collection](lean/dartc/runtime/collection.lean) | Every reachable object survives an accepted trace | Emitted call maps and reads, marks and contents from the heap services |
 | [Linux command stack](lean/dartc/runtime/linux_stack.lean) | The guard lies within the process limit or comes from pthreads. Each acquired descriptor and attribute is released once. | [Driver LIR and calls](../tool/formal_linux.dart) with injected system responses, including errors and a zero descriptor |
 | [Free runs](lean/dartc/runtime/spans.lean) | Search finds a fit if one exists. Splitting and draining conserve the original bytes and exclude live storage | Real array allocations, observed bucket loads, next grants and lowered region exits |
+| [Linked heap storage](lean/dartc/runtime/runs.lean) | The state extent and its last byte fit the writable mapping | The zero-filled sections and load commands in three linked array executables with both collection policies |
 | [Sweep and allocation groups](lean/dartc/runtime/runs.lean) | The sweep advances, group slots separate widths, transfers conserve bytes and clearing excludes the unused gap | Occupancy words, cursor positions, slot loads, grants and arguments passed to `memset` |
 | [Conditional edges and finalizers](lean/dartc/runtime/lifetime.lean) | Lookup prefers a matching key to an empty slot. Marking closes the reachable graph without self-supporting keys. Offers are optional and unique. Active native obligations are consumed exactly once | Lookup and collector LIR, cleared fields, callback addresses, arguments and charges through two shutdowns |
 | [Index checks](lean/dartc/optimize/bounds.lean) | All incoming edges establish the claimed ranges and a folded guard selects the same successor | [MIR before and after simplification](../tool/formal_bytes.dart) |
@@ -35,6 +36,7 @@ proof does not cover fails.
 | [Reading by class tag](lean/dartc/optimize/reader.lean) | A tag comparison or an exact pair selects the same operands and operation | Dispatch MIR, the projection from the leaf inliner and its lowered loads |
 | [Scaled addresses](lean/dartc/optimize/reader.lean) | A signed stride selects the same address modulo 2⁶⁴ | Complete AAPCS64 ADD and SUB leaves and System V LEA leaves with a scaled index or signed IMUL immediate |
 | [Field products](lean/dartc/optimize/reader.lean) | Multiplying by the selected word gives the wrapped product of the two fields | Complete System V x64 leaves with a base or scaled index, either factor order and signed displacements |
+| [Scalar initializers](lean/dartc/optimize/initialization.lean) | Expanding a write-only prefix preserves its heap effect. Publication covers every field | MIR, actual LIR stores and mutations of field offsets, values, receivers and clearing |
 | [Inlined field readers](lean/dartc/optimize/leaf.lean) | Expanding a straight-line scalar leaf preserves the caller's result for every input and fixed heap | The MIR before and after `LeafInliner.inline` and mutations of the expanded body |
 | [x86-64 word selection](lean/dartc/x86_64/selection.lean) | A conditional move selects the requested word after a wrapping sum, and an immediate right shift implements unsigned division by a power of two | Complete leaves from `compileFunction` and mutations of their instruction bytes |
 | [ARM64 relocations](lean/dartc/object/relocations.lean) | Moving a scaled immediate into a relocation preserves the address and all other instruction bits | The text and relocations from `TextSection.assemble` and the words from `linkedText` |
@@ -256,6 +258,20 @@ external call. The proof covers target correctness. It assumes valid register
 numbers and labels bound on instruction boundaries, and leaves layout
 minimality open.
 
+## Scalar initializers
+
+[The binding](../tool/formal_initialization.dart) takes the field writes
+from the real constructor in [wide](../test/collection/wide.dart) and from
+calls with permuted arguments. It compares their ordered effects with the
+expansion and with the word stores at payload offsets in LIR.
+`initialization.preserves` quantifies over the incoming heap and parameters.
+A subsequent write to the same field supersedes a default store when the
+receiver has not been read or exposed. A return must also initialize every
+unwritten slot. In the longer block the check ends at the first instruction
+of the continuation. SSA verification supplies unique definitions.
+The check assumes the fresh allocation succeeds. Calls, reference stores
+and reads in the prefix make the certificate fail.
+
 ## Inlined field readers
 
 Ordinary calls copy the leaf's definitions and use the result directly.
@@ -401,10 +417,24 @@ length must cover all elements with less than one word of padding. For each nati
 harness decodes the emitted service prologues and checks the frame bounds
 used for calls. Changing a size without changing the descriptor fails.
 
+## Linked heap storage
+
+[The image check](../tool/formal_storage.dart) links
+[the array caller](../test/collection/storage.dart) through `ObjectPlan`.
+Its only zero-fill section is heap state. Read the writable loader range
+and the section separately. The size with span reuse follows from the
+number of cursors, bitmap rows and buckets in `runs.indexedBytes`.
+The same expression bounds the collector's actual clearing range in
+`runs.clears`. With collection before every allocation the last word
+in this program is the allocation budget. A truncated mapping or an
+indexed state with only the budget prefix must fail.
+
 ## Frame index
 
 `frame_index.lookup` proves lookup by induction over ordered sites within
-one slice. Reading offset digits preserves the PC. Every skip advances by
+one slice. The previous plan offset starts at zero. The prefix holds
+the XOR of this offset and the next one. Reading digits preserves the PC.
+Equal plans need no digits. A skip preserves the plan and advances by
 127 units without matching a site. The final byte accounts for the rest
 of the distance, even when it is zero. Each step consumes one byte.
 The proof assumes aligned return PCs and table offsets that fit in 32 bits.

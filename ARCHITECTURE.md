@@ -592,6 +592,13 @@ Two small objects may start on the same line. Each has its own color, so
 marking one leaves the other eligible for tracing or weak clearing. Size
 the work stack for the maximum object count, independently of line size.
 
+A single call immediately after allocation can fill fields directly
+when the leaf takes its receiver first and contains only literals and
+scalar field stores on that receiver. The [inliner](pub/dartc_optimize/lib/src/leaf_calls.dart)
+counts uses to avoid duplicating a long initializer. This lets lowering
+omit the default stores that would otherwise precede the call. It clears
+remaining holes before any read, publication or collection.
+
 When both arms of a tag test read the same first scalar field and
 perform the same arithmetic, the [leaf inliner](pub/dartc_optimize/lib/src/readers.dart)
 can choose the second field by tag. Lowering selects the address before

@@ -59,6 +59,7 @@ part 'formal_heap.dart';
 part 'formal_io.dart';
 part 'formal_isa.dart';
 part 'formal_iteration.dart';
+part 'formal_initialization.dart';
 part 'formal_leaf.dart';
 part 'formal_lifetime.dart';
 part 'formal_linux.dart';
