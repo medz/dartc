@@ -10,6 +10,7 @@ import 'support/compile.dart';
 /// allocation.
 void main() {
   for (final (program, objects, output) in [
+    ('events', 'active Dart finalizer attachments', '24\n'),
     ('links', 'links across multiple refills', '0\n0\n2114568\n'),
     ('objects', 'objects', '55692097\n'),
     ('properties', 'conditional values and weak handles', '412341\n'),

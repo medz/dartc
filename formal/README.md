@@ -442,8 +442,16 @@ Closure under enabled edges proves completeness. The checks distinguish
 registrations with a shared token, compare actual foreign calls as a
 multiset, and check charge balance and the guard during the callback.
 They assume the interpreter's word, page and call semantics. The native
-tests cover the C ABI and observable callback behavior. Neither check
-requires optional Dart delivery or chooses a time for a collection.
+tests cover the C ABI and observable callback behavior. They allow zero
+Dart deliveries and leave collection timing open.
+
+The closed dispatch check starts with a known chain. A collection
+makes each registration pending. The checker runs the emitted removal
+and event loop, reads the retained and cleared fields, inspects the
+remembered owners and records indirect calls including their tokens.
+`detach_sound` checks one visit per entry, preservation of all nonmatches
+and cancellation of every match. The dispatcher consumes its own pending
+queue exactly once, including distinct entries sharing the same token.
 
 ## Allocation calls
 

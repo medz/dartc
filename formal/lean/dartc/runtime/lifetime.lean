@@ -150,6 +150,48 @@ theorem deliveries_sound {attached : List Gate} {live offered : List Nat}
 
 abbrev Call := Nat × Nat
 
+-- At each step the current link survives or the preceding link changes.
+-- Either case consumes exactly one input entry, including adjacent matches.
+def rewrites (prev key : Nat) : List Gate → List Nat
+  | [] => []
+  | (id,k,_) :: xs =>
+    if k = key then prev :: rewrites prev key xs else rewrites id key xs
+
+structure Removal where
+  inspected : List Nat
+  retained : List Gate
+  cleared : List Nat
+  recorded : List Nat
+  dispatched : List Call
+
+-- All of these entries are old and pending at the time of detach. The
+-- closed dispatcher consumes the remaining events in any order. Tokens
+-- need not be unique. The language permits a subset of these deliveries.
+def detach (owner key action : Nat) (xs : List Gate) (r : Removal) : Bool :=
+  decide (xs.map Prod.fst).Nodup &&
+  decide (r.inspected = xs.map Prod.fst ∧
+    r.retained = xs.filter (fun e => e.2.1 != key) ∧
+    r.cleared = (xs.filter (fun e => e.2.1 == key)).map Prod.fst) &&
+  (rewrites owner key xs).all (fun p => r.recorded.contains p) &&
+  decide (r.dispatched.Perm (r.retained.map (fun e => (action, e.2.2))))
+
+theorem detach_sound {owner key action : Nat} {xs : List Gate} {r : Removal}
+    (ok : detach owner key action xs r = true) :
+    r.inspected.Nodup ∧ r.inspected.length = xs.length ∧
+    (∀ p ∈ rewrites owner key xs, p ∈ r.recorded) ∧
+    (∀ e, e ∈ r.retained ↔ e ∈ xs ∧ e.2.1 ≠ key) ∧
+    (∀ call ∈ r.dispatched, ∃ id k t, (id,k,t) ∈ xs ∧
+        k ≠ key ∧ (action,t) = call) := by
+  simp only [detach, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
+    List.contains_iff_mem] at ok
+  obtain ⟨⟨⟨unique, inspect, keep, _⟩, marked⟩, calls⟩ := ok
+  refine ⟨inspect.symm ▸ unique, by simp [inspect], marked, ?_, ?_⟩
+  · simp [keep]
+  intro call present
+  obtain ⟨⟨id,k,t⟩, mem, eq⟩ := List.mem_map.mp (calls.mem_iff.mp present)
+  simp [keep] at mem
+  exact ⟨id, k, t, mem.1, mem.2, eq⟩
+
 structure Resource where
   target : Nat
   attached : Bool

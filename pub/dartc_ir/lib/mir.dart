@@ -13,6 +13,9 @@ typedef InstanceEdges = ({List<int> strong, WeakFields? weak});
 final class WeakFields {
   new reference(int target) : slots = [target], native = null;
   new property(int key, int value) : slots = [key, value], native = null;
+  new event(int target, int detach, int owner)
+    : slots = [target, detach, owner],
+      native = null;
   new attachment({
     required int target,
     required int detach,
@@ -25,11 +28,18 @@ final class WeakFields {
 
   final List<int> slots;
   final ({int callback, int token, int charge})? native;
+
+  bool get dartEvent => slots.length == 3 && native == null;
 }
 
 /// A chain link is internal to a single Expando. Its successor is strong.
 const propertyEntry = (key: 0, value: 1, next: 2);
 const findProperty = (library: 'dartc:runtime', name: 'findProperty');
+
+/// The first field of either the owner or a registration is its successor.
+const eventOwner = (next: 0, callback: 1);
+const eventEntry = (next: 0, token: 1, target: 2, detach: 3, owner: 4);
+const detachEvents = (library: 'dartc:runtime', name: 'detachEvents');
 
 sealed class MirOp();
 

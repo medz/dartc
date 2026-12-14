@@ -693,7 +693,16 @@ must remember it. The owner alone reads or modifies these chains.
 The collector records weak containers in a work
 vector. It follows an Expando value only when its key is alive, repeating
 while a new mark was set. It then clears dead targets and queues eligible
-Dart attachments for the event loop. Dart does not promise a delivery time.
+Dart attachments for the event loop. A [closed command](test/collection/events.dart)
+can attach a token of a known user class to a finalizer with a top-level
+callback. Each registration strongly holds its token and successor. Its
+target, detach key and owner are weak. Detach visits each link once, cuts
+out all identity matches and clears the owner to cancel any queued event.
+The predecessor must remember the new link. The command runs in one zone.
+After main returns, it removes each pending entry before calling its
+handler. A dispatch can itself collect. Its return address in the command
+entry participates in frame layout even when it precedes all Dart bodies.
+[Dart finalizers](src/sdk/std/lib/core/weak.dart) permit zero deliveries.
 [Native attachments](src/sdk/std/lib/ffi/native_finalizer.dart) remain
 rooted until detached or retired. Retirement consumes the callback before
 invoking it, including for outstanding attachments at isolate shutdown.

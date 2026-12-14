@@ -206,7 +206,13 @@ passes two Expandos through a call and returns a weak reference. A
 write through the conditional value must be visible through the weak
 handle (41). Replacing the first property yields 23 and removing it
 leaves the other key's 41, giving `41 * 10000 + 23 * 100 + 41`.
-The event-loop and native-library calls stay in the mixed callers.
+The [closed finalizer caller](../test/collection/events.dart) detaches
+two registrations by identity. An optional callback can see only the
+surviving token after the main event completes. The owner holds the
+attachment across the same independent sums as the native callback.
+The command prints 7 + 5 + twice the argument, giving 24 or 120000012.
+Check the latter under all three worker policies, including real overlap.
+Custom zones and native-library calls also run in mixed callers.
 Timings use no probe.
 
 In a second run the tool multiplies the outer count by sixteen in the

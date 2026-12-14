@@ -32,6 +32,7 @@ const libraryServices = {
   getConsoleHook,
   setConsoleHook,
   findProperty,
+  detachEvents,
 };
 const decimalText = (library: 'dartc:runtime', name: 'decimalText');
 const consoleHookSlot = 'dartc.consoleHook';

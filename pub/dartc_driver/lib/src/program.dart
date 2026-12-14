@@ -11,13 +11,12 @@ Map<Declaration, int> _heapFrameBounds({required bool mixed}) {
     roots: mixed
         ? const HeapRoots(globals: '', count: 1, suspended: '', untyped: true)
         : const HeapRoots(),
-    entries: {
-      if (mixed) ...[registerResource, nextAttachment],
-    },
+    entries: {nextAttachment, if (mixed) registerResource},
     layouts: [
       // Include distinct widths and the multiword occupancy loop.
       HeapLayout(5, [0]),
       HeapLayout(3, [2], weak: WeakFields.property(0, 1)),
+      if (!mixed) HeapLayout(5, [0, 1], weak: WeakFields.event(2, 3, 4)),
       if (mixed) ...[
         HeapLayout(0, [], stride: 8),
         HeapLayout(
@@ -62,6 +61,7 @@ List<LirFunction> _helpers(
 ) => [
   if (called.contains(_serviceSymbol(decimalText))) formatDecimal(),
   if (called.contains(_serviceSymbol(findProperty))) propertySearch(),
+  if (called.contains(_serviceSymbol(detachEvents))) eventRemoval(),
   if (called.contains(_serviceSymbol(consoleLine)))
     writeConsoleLine(lineBytes, linux: target.system == .linux),
   for (final accessor in [getConsoleHook, setConsoleHook])
@@ -102,13 +102,34 @@ CommandImage _linkCommand(
   bool collectsAlways = false,
 }) {
   final heapBytes = layouts == null ? 0 : fixedHeapBytes(layouts.values);
+  final events = layouts?.values.any((c) => c.weak?.dartEvent == true) ?? false;
   final called = {
+    if (events) _serviceSymbol(nextAttachment),
     for (final f in functions)
       for (final r in f.relocations) r.symbol,
   };
   final hookWritable = called.contains(_serviceSymbol(setConsoleHook));
-  final frames = layouts != null ? _frameUses(functions) : null;
-  final anchor = functions.first.symbol;
+  Fragment compile(LirFunction fn) =>
+      _compileFunction(target, fn, _serviceSymbol(fn.declaration), (id) {
+        if (id.library == 'libc') imports.add(id.name);
+        return symbolOf(id);
+      });
+
+  final command = _commandEntry(
+    main,
+    target,
+    called,
+    needsCount: needsCount,
+    events: events,
+  );
+  final entry = command == null ? null : compile(command);
+  // A dispatch from the command entry has its own return PC, before
+  // the first Dart function. Include it when choosing the frame origin.
+  final mapped = entry != null && entry.safepoints.isNotEmpty
+      ? [entry, ...functions]
+      : functions;
+  final frames = layouts != null ? _frameUses(mapped) : null;
+  final anchor = mapped.first.symbol;
   final helpers = _helpers(
     target,
     called,
@@ -118,17 +139,10 @@ CommandImage _linkCommand(
     layouts?.values ?? const [],
     collectsAlways,
   );
-  Fragment compile(LirFunction fn) =>
-      _compileFunction(target, fn, _serviceSymbol(fn.declaration), (id) {
-        if (id.library == 'libc') imports.add(id.name);
-        return symbolOf(id);
-      });
-
-  final entry = _commandEntry(main, target, called, needsCount: needsCount);
   final start = entry == null ? symbolOf(main) : _entry;
   final (:wrapper, :storage) = _startup(target, start, functions);
   final text = TextSection.assemble([
-    if (entry != null) compile(entry),
+    ?entry,
     ...functions,
     ...helpers.map(compile),
     ?wrapper,
@@ -168,10 +182,11 @@ LirFunction? _commandEntry(
   Target target,
   Set<String> called, {
   required bool needsCount,
+  required bool events,
 }) {
   final ignoreBrokenPipes =
       target.system == .linux && called.contains(_serviceSymbol(consoleLine));
-  if (!needsCount && !ignoreBrokenPipes) return null;
+  if (!needsCount && !ignoreBrokenPipes && !events) return null;
   final builder = WordBuilder(_start);
   final block = builder.block(2);
   if (ignoreBrokenPipes) {
@@ -189,7 +204,9 @@ LirFunction? _commandEntry(
     final negative = block.add(SignedLessI64(count, zero));
     arguments.add(block.add(SelectI64(negative, zero, count)));
   }
-  block.end = Return(block.add(CallDirect(main, arguments)));
+  final result = block.add(CallDirect(main, arguments));
+  final end = events ? deliverEvents(builder, block) : block;
+  end.end = Return(result);
   return builder.finish();
 }
 

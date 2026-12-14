@@ -23,6 +23,7 @@ final class _Codegen(
         ? {
             consoleLine: 1,
             findProperty: 2,
+            detachEvents: 2,
             getConsoleHook: 0,
             setConsoleHook: 1,
             decimalText: 2,

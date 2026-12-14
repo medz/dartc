@@ -438,6 +438,13 @@ extension on _Builder {
             (resolved is! MethodElement || !_hasReceiver(resolved))) {
       throw const _OutsideSlice();
     }
+    if (call.target case final target?) {
+      if (resolved is MethodElement &&
+          resolved.library.isDartCore &&
+          resolved.enclosingElement?.name == 'Finalizer') {
+        return _eventCall(call, target);
+      }
+    }
     final (kind, receiver) = _receiver(call.target);
     final args = _arguments(call.argumentList);
     if (resolved == null && args.any((a) => a.kind != _Value.integer)) {

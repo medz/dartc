@@ -52,9 +52,11 @@ const _top = 136, _spent = 144;
 const _back = 152, _bscan = 160;
 const _ahead = _bscan + 8, _edge = _ahead + 8;
 
-/// Only weak edges need the observer cursor in a fixed-width program.
-int fixedHeapBytes(Iterable<HeapLayout> layouts) =>
-    (layouts.any((c) => c.weak != null) ? _waiting : _budget) + 8;
+/// Only a program with Dart finalizers needs a pending event cursor.
+int fixedHeapBytes(Iterable<HeapLayout> layouts) {
+  if (layouts.any((c) => c.weak?.dartEvent == true)) return _deliveries + 8;
+  return (layouts.any((c) => c.weak != null) ? _waiting : _budget) + 8;
+}
 
 // Four occupancy words cover a group. Every run that wide includes
 // a full word. Use exact eight-byte steps below it and exponents above.

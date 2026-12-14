@@ -38,6 +38,78 @@ LirFunction propertySearch() {
   );
 }
 
+/// Unlink every match, including entries already awaiting delivery.
+/// A cleared owner cancels the event. No collection can interrupt the walk.
+LirFunction eventRemoval() {
+  final f = WordBuilder(detachEvents);
+  final b = f.block(2), loop = f.block(1), visit = f.block();
+  final unlink = f.block(), remember = f.block();
+  final done = f.block();
+  final [owner, key] = b.parameters;
+  final zero = b.number(0);
+  final heap = b.add(DataAddress(heapState));
+  b.end = Jump(loop.edge([owner]));
+  final prev = loop.parameters.single;
+  final next = heapFormat.offsetOf(eventEntry.next);
+  final item = loop.add(LoadReference(prev, next));
+  loop.end = Branch(item, visit.edge(), done.edge());
+  final token = visit.add(
+    LoadReference(item, heapFormat.offsetOf(eventEntry.detach)),
+  );
+  visit.end = Branch(
+    visit.add(EqualI64(token, key)),
+    unlink.edge(),
+    loop.edge([item]),
+  );
+  final tail = unlink.add(LoadReference(item, next));
+  unlink.add(StoreWord(prev, tail, .word, next));
+  for (final i in [
+    eventEntry.next,
+    eventEntry.token,
+    eventEntry.target,
+    eventEntry.detach,
+    eventEntry.owner,
+  ]) {
+    unlink.add(StoreWord(item, zero, .word, heapFormat.offsetOf(i)));
+  }
+  final barrier = writeBarrier(unlink.add, heap, prev);
+  final again = loop.edge([prev]);
+  unlink.end = Branch(barrier.needed, remember.edge(), again);
+  barrier.record(remember.add);
+  remember.end = Jump(again);
+  done.end = Return(zero);
+  return f.finish(signature: const CallSignature(references: {0, 1}));
+}
+
+/// A closed command has a single zone. Each dispatch starts an event after
+/// main returns. Remove its queue root before the callback can collect.
+WordBlock deliverEvents(WordBuilder builder, WordBlock block) {
+  final poll = builder.block(), check = builder.block(), run = builder.block();
+  final done = builder.block();
+  block.end = Jump(poll.edge());
+  final entry = poll.add(
+    CallDirect(
+      nextAttachment,
+      const [],
+      signature: const CallSignature(returnsReference: true),
+    ),
+  );
+  poll.end = Branch(entry, check.edge(), done.edge());
+  final owner = check.add(
+    LoadReference(entry, heapFormat.offsetOf(eventEntry.owner)),
+  );
+  check.end = Branch(owner, run.edge(), poll.edge());
+  final callback = run.add(
+    LoadWord(owner, .word, heapFormat.offsetOf(eventOwner.callback)),
+  );
+  final token = run.add(
+    LoadReference(entry, heapFormat.offsetOf(eventEntry.token)),
+  );
+  run.add(CallAddress(callback, [token], collects: true));
+  run.end = Jump(poll.edge());
+  return done;
+}
+
 extension on _Features {
   /// Each entry represents a distinct object with at least two words.
   /// The vectors need no growth or allocation during a collection.
@@ -193,7 +265,7 @@ extension _Observations on _Collector {
       expired.end = Jump(next);
       other = property.edge();
     }
-    if (features.attachment != null) {
+    if (features.attachment != null || features.dartEvents) {
       final attachment = f.block(), kind = f.block();
       kind.end = Branch(
         kind.add(EqualI64(count, kind.number(3))),

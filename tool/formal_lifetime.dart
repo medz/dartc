@@ -16,6 +16,8 @@ final _observerLayouts = {
       charge: 0,
     ),
   ),
+  8: HeapLayout(2, [0]),
+  9: HeapLayout(5, [0, 1], weak: WeakFields.event(2, 3, 4)),
 };
 
 const _lifetimeEntries = {
@@ -258,12 +260,97 @@ void _properties(List<String> lines, _HeapTrace m) {
   }
 }
 
+// Make every attachment pending with a real collection. Detaching by
+// identity must cut out adjacent matches and suppress their queued calls.
+void _detachTrace(List<String> lines, _HeapTrace m, List<int> keys) {
+  const action = 413;
+  const command = (library: 'trace', name: 'eventLoop');
+  final f = WordBuilder(command);
+  final b = f.block();
+  final end = deliverEvents(f, b);
+  end.end = Return(end.number(0));
+  for (final body in [eventRemoval(), f.finish()]) {
+    verifyLir(body, {nextAttachment: 0});
+    m.code[body.declaration] = body;
+  }
+  // The first two items have the same token. The keys stay live.
+  final a = m.graph([8, 2, 2, 2, 2, 2, for (final _ in keys) 9]);
+  final chain = [
+    for (final (i, key) in keys.indexed) (7 + i, key, i < 2 ? 5 : 6),
+  ];
+  m.store(a[1] + 8, chain.isEmpty ? 0 : a[7]);
+  m.store(a[1] + 16, action);
+  for (final (id, key, token) in chain) {
+    m.store(a[id] + 8, a.elementAtOrNull(id + 1) ?? 0);
+    m.store(a[id] + 16, a[token]);
+    m.store(a[id] + 24, a[4]);
+    m.store(a[id] + 32, a[key]);
+    m.store(a[id] + 40, a[1]);
+  }
+  m.collect(a, [1, 2, 3]);
+  final start = m._state(56);
+  final inspected = <int>[];
+  m.observeLoad = (body, at) {
+    if (body == detachEvents && m.objects.containsKey(at - 32)) {
+      inspected.add(m.name(at - 32));
+    }
+  };
+  m.call(detachEvents, [a[1], a[2]]);
+  final cleared = [
+    for (final (id, _, _) in chain)
+      if ([8, 16, 24, 32, 40].every((off) => m.load(a[id] + off) == 0)) id,
+  ];
+  final retained = <(int, int, int)>[];
+  final seen = <int>{};
+  for (var p = m.load(a[1] + 8); p != 0; p = m.load(p + 8)) {
+    if (!seen.add(p)) throw StateError('Repeated attachment');
+    retained.add((m.name(p), m.name(m.load(p + 32)), m.name(m.load(p + 16))));
+  }
+  final recorded = [
+    for (var p = start; p < m._state(56); p += 8) m.name(m.load(p)),
+  ];
+  final calls = <(int, int)>[];
+  m.foreign = (address, token) {
+    calls.add((address, m.name(token)));
+    return 0;
+  };
+  m.call(command, []);
+  m.call(command, []);
+  void check(List<int> marks, List<(int, int)> actual, bool valid) {
+    lines.add(
+      'example : lifetime.detach 1 2 $action $chain ⟨$inspected,$retained,$cleared,$marks,$actual⟩ = $valid := by decide +kernel',
+    );
+  }
+
+  check(recorded, calls, true);
+  if (keys.contains(2)) {
+    check([], calls, false);
+    check(recorded, [...calls, (action, 5)], false);
+  }
+  if (calls.isNotEmpty) {
+    check(recorded, calls.skip(1).toList(), false);
+    check(recorded, [...calls]..[0] = (action + 1, calls.first.$2), false);
+  }
+}
+
 int _lifetimes(List<String> lines) {
   final start = lines.length;
   for (final (unit, linux) in [(4, false), (4, true), (1, true)]) {
     _properties(lines, _HeapTrace(unit, linux, fixed: true));
     _conditionalTrace(lines, _HeapTrace(unit, linux, observers: true));
     _attachmentTrace(lines, _HeapTrace(unit, linux, observers: true));
+    for (final keys in [
+      <int>[],
+      [2],
+      [3, 3],
+      [2, 3, 2, 2, 3, 2],
+    ]) {
+      _detachTrace(
+        lines,
+        _HeapTrace(unit, linux, fixed: true, observers: true),
+        keys,
+      );
+    }
   }
   return lines.length - start;
 }

@@ -4,6 +4,7 @@ part of '../dartc_frontend.dart';
 /// The closed program knows the exact handle type before each use.
 final class _WeakHandle(final InterfaceType type) implements _Kind {
   bool get expando => type.element.name == 'Expando';
+  bool get finalizer => type.element.name == 'Finalizer';
   @override
   String get key => type.getDisplayString();
 }
@@ -19,6 +20,27 @@ extension on _Builder {
   }
 
   ValueId _createHandle(_WeakHandle handle, ArgumentList list) {
+    if (handle.finalizer) {
+      final arg = list.arguments.single.argumentExpression.unParenthesized;
+      final token = handle.type.typeArguments.single;
+      if (arg is! SimpleIdentifier || arg.element is! TopLevelFunctionElement) {
+        throw const _OutsideSlice();
+      }
+      final action = arg.element as TopLevelFunctionElement;
+      if (!_signature(action, executable) ||
+          action.returnType is! VoidType ||
+          action.formalParameters.length != 1 ||
+          action.formalParameters.single.type != token) {
+        throw const _OutsideSlice();
+      }
+      final callback = _define(
+        FunctionReference(request(action, [objects.declared(token)!])),
+      );
+      final owner = _define(NewInstance(sources.finalizer, 2, storage: .heap));
+      _putReference(owner, eventOwner.next, _define(NullLiteral()));
+      _define(WriteField(owner, eventOwner.callback, callback));
+      return owner;
+    }
     if (handle.expando) {
       // A literal diagnostic name is unobservable without name or toString.
       if (list.arguments
@@ -46,6 +68,52 @@ extension on _Builder {
 
   void _putReference(ValueId holder, int field, ValueId value) =>
       _define(WriteField(holder, field, value, reference: true));
+
+  // Evaluate the receiver and all arguments before reading the chain.
+  // A callback becomes eligible through collection, never through attach.
+  ValueId _eventCall(MethodInvocation call, Expression target) {
+    final handle = _kind(target);
+    if (handle is! _WeakHandle || !handle.finalizer) {
+      throw const _OutsideSlice();
+    }
+    final owner = _expression(target);
+    final args = call.argumentList.arguments;
+    ValueId object(Expression arg) {
+      if (_kind(arg) case _Instances(nullable: false)) return _expression(arg);
+      throw const _OutsideSlice();
+    }
+
+    final watched = object(args.first.argumentExpression);
+    if (call.methodName.name == 'detach') {
+      return _define(
+        StaticCall(detachEvents, [
+          owner,
+          watched,
+        ], signature: const CallSignature(references: {0, 1})),
+      );
+    }
+    if (call.methodName.name != 'attach') throw const _OutsideSlice();
+    final argument = args[1].argumentExpression;
+    final kind = _kind(argument);
+    if (kind is! _Instances ||
+        !_assignable(handle.type.typeArguments.single, kind)) {
+      throw const _OutsideSlice();
+    }
+    final token = _expression(argument);
+    final key = args.elementAtOrNull(2)?.argumentExpression;
+    final detach = key == null || key is ast.NullLiteral
+        ? _define(NullLiteral())
+        : object(key);
+    final head = _define(ReadField(owner, eventOwner.next, reference: true));
+    final entry = _define(NewInstance(sources.event, 5, storage: .heap));
+    _putReference(entry, eventEntry.next, head);
+    _putReference(entry, eventEntry.target, watched);
+    _putReference(entry, eventEntry.token, token);
+    _putReference(entry, eventEntry.detach, detach);
+    _putReference(entry, eventEntry.owner, owner);
+    _putReference(owner, eventOwner.next, entry);
+    return _define(NullLiteral());
+  }
 
   ValueId _propertyAt(IndexExpression index, [Expression? rhs]) {
     final target = index.target;

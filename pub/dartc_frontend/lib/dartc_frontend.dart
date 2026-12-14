@@ -236,6 +236,15 @@ final class _FunctionSources(
     strong: [propertyEntry.next],
     weak: WeakFields.property(propertyEntry.key, propertyEntry.value),
   ));
+  late final finalizer = _traced((strong: [eventOwner.next], weak: null));
+  late final event = _traced((
+    strong: [eventEntry.next, eventEntry.token],
+    weak: WeakFields.event(
+      eventEntry.target,
+      eventEntry.detach,
+      eventEntry.owner,
+    ),
+  ));
 
   final stores = <ExecutableElement, Set<FieldElement>>{};
   final managedCalls = <Declaration, TopLevelFunctionElement>{};
@@ -462,8 +471,11 @@ _Value? _valueType(DartType? type) {
   if (type.nullabilitySuffix != .none) return null;
   if (type is InterfaceType &&
       type.element.library.isDartCore &&
-      (type.element.name == 'WeakReference' ||
-          type.element.name == 'Expando')) {
+      const {
+        'WeakReference',
+        'Expando',
+        'Finalizer',
+      }.contains(type.element.name)) {
     return .weakHandle;
   }
   if (type.isDartCoreFunction ||

@@ -2,6 +2,7 @@ part of '../dartc_driver.dart';
 
 final _commandServiceFrames = {
   findProperty: wordServiceFrameBound(propertySearch()),
+  detachEvents: wordServiceFrameBound(eventRemoval()),
   consoleLine: consoleFrameBound(),
   getConsoleHook: integerFrameBound(
     consoleHook(getConsoleHook, writable: true),

@@ -160,6 +160,7 @@ final class _Comparison(
     for (final (name, answer) in [
       ('crossing/callback', '22\n'),
       ('collection/properties', '412341\n'),
+      ('collection/events', '24\n'),
     ]) {
       final control = File('test/$name.dart').absolute.path;
       for (final strict in [false, true]) {
@@ -185,19 +186,34 @@ final class _Comparison(
     for (final (name, expected, args) in [
       ('values', 'ok\n', ['parallel']),
       ('ownership', '906\nbalanced\n', [owner, 'parallel']),
+      ('events', '120000012\n', ['parallel']),
       ('observations', 'observed\n', <String>[]),
       ('heap', '16809984\n', <String>[]),
     ]) {
-      final entry = File('test/crossing/$name.dart');
+      final closed = name == 'events';
+      final directory = closed ? 'collection' : 'crossing';
+      final entry = File('test/$directory/$name.dart');
       print('\n### $name worker ownership\n');
-      final independent = name == 'values' || name == 'ownership';
+      final independent = const {
+        'values',
+        'ownership',
+        'events',
+      }.contains(name);
       var overlapped = false;
       for (final policy in ['0', 'auto', '1,none']) {
         final binary = path('$name-$policy');
         final source = entry.absolute.path;
-        final report = _build(compiler, source, binary, policy: policy);
-        if (report != 'backend=mixed target=$_host') throw StateError(report);
-        await _contract(name, source, binary, policy: policy);
+        final report = _build(
+          compiler,
+          source,
+          binary,
+          policy: policy,
+          strict: closed,
+        );
+        final backend = closed ? 'ssa' : 'mixed';
+        if (report != 'backend=$backend target=$_host')
+          throw StateError(report);
+        await _contract(name, source, binary, policy: policy, backend: report);
         final overlap = observeBatch(
           binary,
           probe,
