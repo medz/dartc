@@ -20,6 +20,24 @@ drops `StackMap` and `src/lib/lower.dart` drops `classTableSymbol`.
 | `lower/lower.dart`, `lower/system.dart`, `lower/runtime.dart`, `native.dart` | Linux command entry passes the result of the driver's `linuxMainStack` to the existing guard. The reserve is unchanged. |
 | `lower/exports.dart`, `lower/isolates.dart`, `lower/native_api.dart` | These three other guard callers supply their own existing thread stack queries directly. |
 
+In `lowerProgram`, the symbol set previously local to `_externals` is
+also an input to `_data`. Include a direct call at the end of an invoking
+block as well as an ordinary instruction. Pass the names and
+`statics.describe` to `ManagedHeap.forCalls`. The driver decides whether
+any reached service or shared class needs storage. It supplies the bytes
+and the descriptors for that same heap. Isolate startup needs the isolated
+data list at this point. After `_finishIsolates`, `_externals` adds the
+names from just the appended functions. The other data declarations
+continue to belong to their existing callers. The Linux stack query
+feeds `setStackLimit` at the existing command entry, with the same reserve.
+
+In `_withoutUnused` keep the original entry roots. A reached call from
+`_Dispatch` passes `instantiate` and `need` to `BridgeEffects.require`.
+Only its reached SSA callee can establish the additional dependencies
+there. Once retained, imports have callable addresses and the other
+optimizations treat them as external entries. This keeps a callable
+body from being specialized to just its local callers.
+
 The SDK callers under `src/sdk/native` keep the existing machine-intrinsic
 route. They have no allocator, trace loop or private copy of the format.
 
@@ -29,6 +47,17 @@ route. They have no allocator, trace loop or private copy of the format.
 | `core/objects.dart`, `core/traces.dart` | `objectHash` and `frameInfo` |
 | `isolate/copies.dart` | `containsObject`, `instanceBytes`, `edgeCount`, `edgeOffset`, `weakOffset`, `selfContainedMessage`, `attachment`, `clonePayload` and `rememberOwner` for message transfer |
 | `_internal/finalizers.dart`, `isolate/handles.dart`, `isolate/spawning.dart` | `watchNative`, `chargeExternal`, `takeCollected`, `inFinalizer`, `closeResources` and `disposeArena` |
+
+In `isolate/copies.dart`, `_refusal` queries `attachment`. The fast copy
+test in `_insideCopy` asks `selfContainedMessage`. The existing edge loop
+now takes its count and offsets from `edgeCount` and `edgeOffset`.
+The encoder requests strong edges and uses `weakOffset` for the optional
+fields it records separately. `containsObject` handles membership and
+`instanceBytes` gives the extent. `_decodeObjects` obtains each instance
+from `clonePayload`, then `_connect` asks for all edges and reports the
+receiver of a store to `rememberOwner`. This removes local layout reads,
+payload allocation and the second enumeration of reference fields.
+No message transfer decides how to mark or reclaim a heap object.
 
 Deleted `blocks.dart`, `cells.dart`, `collector.dart`, `finalizers.dart`,
 `heap_state.dart`, `pending.dart`, `sweep.dart` and `weak.dart` under
