@@ -97,7 +97,9 @@ jobs:
           sdk: '3.14.0'
       - run: dart pub get
       - run: dart run patchwork apply analyzer
-      - run: dart test --tags native
+      # A simultaneous fork in another suite can hold the new executable
+      # open for writing until exec. Each program keeps its own workers.
+      - run: dart test --tags native --concurrency=1
 
   # Measure on the target CPU. Leave the timed runs out of the test suite.
   parallel:
@@ -131,7 +133,7 @@ jobs:
       - if: inputs.parallel && !inputs.heap
         run: dart test test/parallel_test.dart -r expanded
       - if: inputs.parallel && inputs.heap
-        run: dart test --tags native -r expanded
+        run: dart test --tags native --concurrency=1 -r expanded
       - uses: actions/checkout@v6
         if: inputs.parallel || inputs.heap
         with:
