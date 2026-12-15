@@ -1,22 +1,24 @@
 part of '../dartc_lowering.dart';
 
 typedef _Area = ({
-  Declaration target,
+  Set<Declaration> targets,
   ValueId first,
   int tag,
   int kept,
   int transient,
 });
 
-/// A caller with a retained result and a sequence of disjoint temporary
-/// results can own a single grant. The builder is private and receives
-/// the address to initialize as a further word argument.
+/// A caller can reserve space for disjoint temporary results and at
+/// most one retained result. Each private builder receives the address
+/// to initialize as a further word argument.
 final class _ConstructionGrants(CallInputs inputs, HeapCalls calls) {
   final sums = <Declaration, _LayerSum>{};
   final owners = <Declaration, _Area>{};
   final builders = <Declaration, _Layers>{};
+  final chains = <Declaration>{};
 
   this {
+    _chains(inputs, calls);
     for (final body in inputs.bodies) {
       final target = body.declaration;
       if (!calls.collecting.contains(target) ||
@@ -46,6 +48,84 @@ final class _ConstructionGrants(CallInputs inputs, HeapCalls calls) {
       builders[target] = shape;
       owners[owner.declaration] = area;
     }
+  }
+
+  // The same buffer suffices for private chains consumed in sequence.
+  void _chains(CallInputs inputs, HeapCalls calls) {
+    final members = <Declaration, Map<Declaration, NewChain>>{};
+    for (final f in inputs.bodies) {
+      if (!f.signature.returnsReference ||
+          !calls.collecting.contains(f.declaration)) {
+        continue;
+      }
+      if (f.blocks
+          case [
+            BasicBlock(
+              parameters: [final n],
+              definitions: [(final id, final NewChain chain)],
+              end: Return(:final value),
+            ),
+          ]
+          when id == value && n == chain.length) {
+        final incoming = inputs._incoming[(f.declaration, n)];
+        if (incoming == null || incoming.isEmpty) continue;
+        final owner = incoming.first.$1;
+        if (incoming.any((arg) => arg.$1 != owner)) continue;
+        (members[owner] ??= {})[f.declaration] = chain;
+      }
+    }
+    if (members.isEmpty) return;
+    for (final body in inputs.bodies) {
+      final group = members[body.declaration];
+      if (group == null ||
+          body.blocks.length != 1 ||
+          body.blocks.single.end is! Return) {
+        continue;
+      }
+      final area = _scratch(body, inputs, calls, group);
+      if (area == null) continue;
+      chains.addAll(group.keys);
+      owners[body.declaration] = area;
+    }
+  }
+
+  static _Area? _scratch(
+    MirFunction f,
+    CallInputs inputs,
+    HeapCalls calls,
+    Map<Declaration, NewChain> group,
+  ) {
+    final b = f.blocks.single;
+    final uses = f.regions(calls)[b.id]!;
+    ValueId? first;
+    var tag = 0, bytes = 0, until = -1;
+    for (final (i, (id, op)) in b.definitions.indexed) {
+      if (!_movesCursor(op, calls)) continue;
+      if (op is! StaticCall) return null;
+      final chain = group[op.target];
+      final end = uses[i];
+      if (chain == null || end == null || i <= until) return null;
+      until = end;
+      final n = inputs._literals[(f.declaration, op.arguments.single)];
+      final stride = heapFormat.allocationSize(chain.values.length);
+      if (n == null || n < 0 || n > heapFormat.groupLength(stride)) {
+        return null;
+      }
+      if (n == 0) continue;
+      if (first == null) {
+        first = id;
+        tag = chain.classTag;
+      }
+      if (n * stride > bytes) bytes = n * stride;
+    }
+    if (first == null) return null;
+    return (
+      targets: group.keys.toSet(),
+      first: first,
+      tag: tag,
+      kept: 0,
+      transient: bytes,
+    );
   }
 
   // Every external argument to a reader must come from this builder.
@@ -134,9 +214,7 @@ final class _ConstructionGrants(CallInputs inputs, HeapCalls calls) {
             if (bytes == null) return null;
             if (bytes > transient) transient = bytes;
           }
-        } else if (op.heapAllocation != null ||
-            op is Invoke ||
-            op is StaticCall && calls.collecting.contains(op.target)) {
+        } else if (_movesCursor(op, calls)) {
           // A collection could reclaim part of the unfinished grant.
           return null;
         }
@@ -148,7 +226,7 @@ final class _ConstructionGrants(CallInputs inputs, HeapCalls calls) {
       return null;
     }
     return (
-      target: target,
+      targets: {target},
       first: first,
       tag: shape.tag,
       kept: kept,
@@ -171,15 +249,18 @@ extension on _Lowering {
           collects: true,
         ),
       );
-      _temporary = _add(ObjectAddress(base, _add(ConstI64(area.kept))));
+      _temporary = area.kept == 0
+          ? base
+          : _add(ObjectAddress(base, _add(ConstI64(area.kept))));
       return CallDirect(call.target, [
         ...call.arguments,
         base,
       ], signature: call.signature);
     }
+    // Before the first positive request only empty chains can run.
     return CallDirect(call.target, [
       ...call.arguments,
-      _temporary!,
+      _temporary ?? _add(ConstI64(0)),
     ], signature: call.signature);
   }
 }

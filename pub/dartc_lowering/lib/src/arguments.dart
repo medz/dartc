@@ -97,9 +97,13 @@ final class CallInputs(
 
   /// The LIR of a private constructor may receive a destination.
   Map<Declaration, int>? arities(Map<Declaration, int>? source) {
-    final builders = _grants?.builders;
-    if (source == null || builders == null || builders.isEmpty) return source;
-    return {...source, for (final name in builders.keys) name: 2};
+    final plans = _grants;
+    if (source == null || plans == null || plans.owners.isEmpty) return source;
+    return {
+      ...source,
+      for (final name in plans.builders.keys) name: 2,
+      for (final name in plans.chains) name: 2,
+    };
   }
 
   late final _incoming = _index();

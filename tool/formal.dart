@@ -77,6 +77,7 @@ part 'formal_loops.dart';
 part 'formal_parallel.dart';
 part 'formal_runs.dart';
 part 'formal_regions.dart';
+part 'formal_reuse.dart';
 part 'formal_stack.dart';
 part 'formal_storage.dart';
 part 'formal_relocations.dart';

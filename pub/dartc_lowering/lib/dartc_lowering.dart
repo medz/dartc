@@ -74,6 +74,10 @@ final class _Lowering(
   late final _area = _grants?.owners[function.declaration];
   late final _grants = everyAllocation ? null : inputs?._grants;
   ValueId? _temporary;
+  late final _destination =
+      _grants?.chains.contains(function.declaration) == true
+      ? ValueId(_next++)
+      : null;
   late var _next = function.valueLimit;
   late final _result = function.signature.recordResult == 0
       ? null
@@ -146,10 +150,10 @@ final class _Lowering(
   ValueId _bindingAddress() => _bindingBase ??= _add(DataAddress(bindingData));
 
   void _block(BasicBlock<MirOp> block) {
-    final result = _result;
+    final extra = _result ?? _destination;
     _segment = block.id;
-    _segmentParameters = result != null && block.id == function.blocks.first.id
-        ? [...block.parameters, result]
+    _segmentParameters = extra != null && block.id == function.blocks.first.id
+        ? [...block.parameters, extra]
         : block.parameters;
     _definitions = [];
     _bindingBase = null;
@@ -167,7 +171,7 @@ final class _Lowering(
       if (regions[i] case final last?) {
         mark ??= _mark();
         until = last;
-      } else if (i > until && mark != null && _movesCursor(op)) {
+      } else if (i > until && mark != null && _movesCursor(op, heapCalls)) {
         mark = null;
       }
       final writing = op is WriteField && !_unwritten.containsKey(op.value);
@@ -196,7 +200,7 @@ final class _Lowering(
     _definitions.addAll(_clearing());
     var end = _lowerTransfer(block.end, _add);
     if (end is Jump) end = _walk(end);
-    if (result != null && end is Return) {
+    if (_result case final result? when end is Return) {
       final source = end.value, fields = _records[source];
       _writeFields(
         result,
@@ -264,7 +268,7 @@ final class _Lowering(
 
   /// Both the bump and the refill paths yield the first byte of a grant.
   /// The batch loop writes a tag at the start of every object itself.
-  void _reserve(ValueId id, int tag, ValueId bytes, {bool batch = false}) {
+  ValueId _reserve(ValueId id, int tag, ValueId bytes, {bool batch = false}) {
     final heap = _heapBase ??= _add(DataAddress(heapState));
     final cursor = _add(LoadWord(heap, .word, youngCursor));
     final after = _add(AddI64(cursor, bytes));
@@ -292,6 +296,7 @@ final class _Lowering(
     _cold.add((_blocks.length, slow, collecting, Jump(Edge(join, [made]))));
     _allocation = (object: id, before: _young, slow: collecting);
     _young = {id};
+    return id;
   }
 
   /// Select the base before the load. Either unchosen field can be
@@ -420,7 +425,7 @@ final class _Lowering(
   };
 
   CallDirect _call(ValueId id, StaticCall call) {
-    if (_area case final area? when area.target == call.target) {
+    if (_area case final area? when area.targets.contains(call.target)) {
       return _constructIn(id, call, area);
     }
     final words = call.signature.recordResult;

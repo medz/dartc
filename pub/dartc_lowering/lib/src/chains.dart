@@ -76,8 +76,8 @@ extension on _Lowering {
       end = _batchEnd(n, i, size, zero);
       bytes = _add(MulI64(_add(SubI64(end, i)), width));
     }
-    final base = fresh();
-    _reserve(base, chain.classTag, bytes, batch: true);
+    final base =
+        _destination ?? _reserve(fresh(), chain.classTag, bytes, batch: true);
     final j = fresh(), previous = fresh(), at = fresh();
     _split(Jump(Edge(loop, [base, tail, i])), loop, [at, previous, j]);
 

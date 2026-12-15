@@ -803,9 +803,15 @@ the request. Keep a single reservation within the smallest growth window
 for variable extents (512 KiB). A zero count returns null without a
 reservation. A known positive count also removes this branch and the
 multiplication. A known even count needs no final unpaired store.
-For [chains with several lengths](test/collection/links.dart), one
-reservation permits a refill before any partial head exists. The program
-still initializes every distinct node. Unknown or larger lengths keep
+For [chains with several lengths](test/collection/links.dart), the
+[caller](pub/dartc_lowering/lib/src/areas.dart) can borrow one grant for
+a sequence of private builders. Every call has a known length in the
+same block. The first positive request reserves the largest extent.
+Successive regions must be disjoint, finish using every result and have
+no intervening collection. A private builder receives the destination
+separately from its return value, the last node it wrote. A zero count
+touches no storage. The program still initializes every distinct node.
+Unknown or larger lengths keep
 the 64 KiB batches and the partial tail in each call's root map.
 A live caller still needs its own roots, as in [kept](bench/programs/kept.dart).
 Stress collection continues to request one object at a time.

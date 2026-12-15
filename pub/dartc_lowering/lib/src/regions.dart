@@ -117,13 +117,13 @@ Map<int, int> _blockRegions(
 
 typedef _Mark = ({ValueId cursor, ValueId grant});
 
-extension on _Lowering {
-  bool _movesCursor(MirOp op) => switch (op) {
-    Invoke() => true,
-    StaticCall(:final target) => heapCalls.collecting.contains(target),
-    _ => op.heapAllocation != null,
-  };
+bool _movesCursor(MirOp op, HeapCalls calls) => switch (op) {
+  Invoke() => true,
+  StaticCall(:final target) => calls.collecting.contains(target),
+  _ => op.heapAllocation != null,
+};
 
+extension on _Lowering {
   _Mark _mark() {
     final heap = _heapBase ?? _add(DataAddress(heapState));
     return (
