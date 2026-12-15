@@ -27,6 +27,8 @@ two coefficients from 1 and 0 at build time. Both kernels still receive
 the parsed seed at run time. Neither the argument nor the expected result
 enters the coefficients. The held-out build invokes the same map eight
 times, each time parsing the argument and printing the result.
+Also measure the [independent command implementations](decimal.md)
+that include digit conversion and descriptor handling in the binary.
 
 ```c sum.caller.c
 #include <errno.h>

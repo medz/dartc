@@ -71,7 +71,7 @@ extension on _Comparison {
     for (final kernel in [
       kind,
       if (kind == 'sieve') ...['bytes', 'pairs', 'masks', 'packed'],
-      if (kind == 'sum') 'affine',
+      if (kind == 'sum') ...['affine', 'decimal'],
       if (kind == 'trees') ...['layers', 'groups'],
       if (kind == 'objects' || kind == 'links') 'whole',
     ]) {
@@ -95,7 +95,12 @@ extension on _Comparison {
       scratch,
     );
     final kind = p.name == 'record_sum' ? 'sum' : p.name;
-    final caller = extract(structure ? 'structures.c' : '$kind.caller.c');
+    final decimal = kernel == 'decimal'
+        ? referenceSources('bench/decimal.md', scratch)
+        : null;
+    final caller =
+        decimal?.call('decimal.caller.c') ??
+        extract(structure ? 'structures.c' : '$kind.caller.c');
     if (structure) extract('structures.h');
     if (kind == 'objects') extract('observations.h');
     final paired = kernel == 'pairs' || kernel == 'masks';
@@ -104,11 +109,11 @@ extension on _Comparison {
         ? 'structures'
         : layers
         ? 'layers'
-        : paired || kernel == 'affine'
+        : paired || kind == 'sum'
         ? kind
         : kernel;
     if (kind == 'trees') extract('tree.h');
-    final fixed = kernel == 'affine'
+    final fixed = kernel == 'affine' || decimal != null
         ? _fixedSum(work ~/ copies)
         : const <String>[];
     final arch = _host.split('-').last;
@@ -125,12 +130,14 @@ extension on _Comparison {
         if (kernel == 'whole') '-DWHOLE',
         if (layers) '-DLAYERS',
         if (kernel == 'groups') '-DGROUPS',
+        if (decimal != null && tool == 'assembly') '-DMANUAL',
         if (structure) '-D${kind.toUpperCase()}',
         if (kind == 'sum' || structure) '-DREPEATS=$copies',
         if (kind == 'sieve') '-DROUNDS=${4 * copies}',
         if (kind == 'trees') '-DEXTRA=${4 + copies.bitLength - 1}',
         caller,
         extract('$stem.$source'),
+        if (decimal != null) decimal('decimal.$source'),
         '-o',
         path(tool),
       ]);
