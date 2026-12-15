@@ -165,4 +165,22 @@ theorem accessed (h : access n i x result reads payload tag count left right = t
   intro k hk diff
   simpa [diff] using atByte k hk
 
+-- Scan order is immaterial. The collector must read every declared
+-- reference word once even when no descriptor is present in the image.
+def scanned (fields : Nat) (refs reads : List Nat) : Bool :=
+  refs.all (· < fields) && decide refs.Nodup &&
+  decide (reads.Perm (refs.map (fun i => 8 + 8 * i)))
+
+theorem scanned_sound (ok : scanned fields refs reads = true) :
+    reads.Nodup ∧ ∀ off, off ∈ reads ↔
+      ∃ i ∈ refs, i < fields ∧ off = 8 + 8 * i := by
+  simp only [scanned, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at ok
+  obtain ⟨⟨bounded, unique⟩, perm⟩ := ok
+  refine ⟨perm.nodup_iff.mpr ?_, ?_⟩
+  · exact unique.map (fun i => 8 + 8 * i) (fun i j ne => by dsimp; omega)
+  intro off
+  rw [perm.mem_iff, List.mem_map]
+  exact ⟨fun ⟨i, hi, h⟩ => ⟨i, hi, bounded i hi, h.symm⟩,
+    fun ⟨i, hi, _, h⟩ => ⟨i, hi, h.symm⟩⟩
+
 end heap_layout

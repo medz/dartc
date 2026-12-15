@@ -804,6 +804,14 @@ At a native boundary the walker resumes at the suspended Dart frame.
 Globals and pending deliveries are roots too. Only references into the
 current arena can mark objects.
 
+For fixed layouts with no weak edges, a common reference count is an
+immediate. A common object size and reference suffix then determine every
+offset, so tracing needs no descriptor. A single strong field can transfer
+straight to its unmarked child. Marking before the transfer still breaks
+cycles. [The checker](tool/formal_collection.dart) compares actual loads in
+the collector to the declared fields, including when the only reference
+moves between different offsets in two classes.
+
 A young collection starts from roots and remembered owners. An explicit
 work stack follows strong fields and reference elements until no new mark
 is set. Each visited object marks every line it spans. Marks survive

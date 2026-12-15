@@ -192,6 +192,60 @@ extension on _HeapTrace {
   }
 }
 
+/// Follow a cycle through inline scan plans and through descriptor loads.
+/// A scalar word holds the address of an unrelated third allocation.
+void _fixedFields(List<String> lines, int unit, bool linux) {
+  for (final (a, b) in [
+    (HeapLayout(3, []), HeapLayout(3, [])),
+    (HeapLayout(2, [1]), HeapLayout(2, [1])),
+    (HeapLayout(2, [0]), HeapLayout(3, [1])),
+    (HeapLayout(2, [0, 1]), HeapLayout(2, [0, 1])),
+    (HeapLayout(4, [1, 2, 3]), HeapLayout(4, [1, 2, 3])),
+    (HeapLayout(3, [0, 2]), HeapLayout(4, [1, 2])),
+  ]) {
+    final m = _HeapTrace(unit, linux, shapes: {1: a, 2: b});
+    final objects = [m.allocate(1), m.allocate(2), m.allocate(1)];
+    final widths = [a.bytes, b.bytes, a.bytes];
+    final offsets = [<int>[], <int>[]], marks = <int>[];
+    final edges = <(int, int)>[];
+    for (final (i, p) in objects.indexed) {
+      m.objects[p] = i;
+      if (i == 2) continue;
+      final shape = i == 0 ? a : b;
+      for (var k = 0; k < shape.fields; k++) {
+        final next = shape.references.contains(k) ? 1 - i : 2;
+        m.store(p + 8 + k * 8, objects[next]);
+      }
+      if (shape.references.isNotEmpty) edges.add((i, 1 - i));
+    }
+    m.stack(1, [objects.first, objects.first]);
+    m.observeBytes = (owner, p, bytes) {
+      if (owner != collectGarbage || bytes != 8) return;
+      for (final (i, reads) in offsets.indexed) {
+        final off = p - objects[i];
+        if (off >= 8 && off < widths[i]) reads.add(off);
+      }
+    };
+    m.observeMark = (at) => marks.add(m.objects[at - 4]!);
+    final before = _snapshot(m, objects, widths);
+    m.call(collectGarbage, []);
+    final after = _snapshot(m, objects, widths);
+    lines.add(
+      'example : collection.accepts [0,0] $edges '
+      '⟨${m.reads}, $marks, $before, $after, ${m._state(64)}⟩ = true := by decide +kernel',
+    );
+    for (final (i, shape) in [a, b].indexed) {
+      final reads = offsets[i];
+      final check = 'scanned ${shape.fields} ${shape.references}';
+      lines.add('example : $check $reads = true := by decide +kernel');
+      if (reads.isNotEmpty) {
+        final shifted = [reads.first + 8, ...reads.skip(1)];
+        lines.add('example : $check $shifted = false := by decide +kernel');
+      }
+    }
+  }
+}
+
 /// Include every word of each object, even fields the collector skips.
 List<List<int>> _snapshot(_HeapTrace m, List<int> objects, List<int> bytes) => [
   for (final (i, address) in objects.indexed)
@@ -224,6 +278,7 @@ void _observe(
 int _collections(List<String> lines) {
   final start = lines.length;
   for (final (unit, linux) in [(4, false), (4, true), (1, true)]) {
+    _fixedFields(lines, unit, linux);
     // The first two headers share a line. Mark and trace exactly the
     // selected objects even when the occupied line is the same.
     for (final roots in [

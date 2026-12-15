@@ -8,7 +8,7 @@ proof does not cover fails.
 
 | Model | Proves | Checked against |
 | --- | --- | --- |
-| [Object layouts](lean/dartc/runtime/layout.lean) | The trace table visits exactly the declared reference fields. Both allocation entries advance by the full object size. Only a caller that initializes every field can receive stale words. | Encoded `HeapLayout` words and actual grants from both entries on a hit and after reclaiming a dead array |
+| [Object layouts](lean/dartc/runtime/layout.lean) | Both constant and indexed scans read exactly the declared reference words. Both allocation entries advance by the full object size. Only a caller that initializes every field can receive stale words. | Actual loads and marks across cycles, encoded `HeapLayout` words and grants from both entries on a hit and after reclaiming a dead array |
 | [Allocation calls](lean/dartc/isa/allocation.lean) | A hit initializes the granted words. A miss retains the cursor and tag and repeats stores from preserved registers on return | Final caller instructions, relocation and the frame reader at the relocated return PC |
 | [Frame index](lean/dartc/runtime/frames.lean) | A bounded scan finds the same plan as the ordered list of return PCs, including misses | Directory and key bytes from `FrameTable` and addresses returned by the emitted lookup LIR |
 | [Heap instructions](lean/dartc/isa/heap.lean) | Bit scans, immediate stores and paired initialization preserve their word contracts | AArch64 and System V x64 leaves and the ARM64 clear loop with deliberate encoding errors |

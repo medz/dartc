@@ -117,6 +117,17 @@ final class _Features(
               (e) => e.$2 == c.fields - c.references.length + e.$1,
             ),
       );
+  final int? arity =
+      layouts.isNotEmpty &&
+          layouts.every(
+            (c) =>
+                c.stride == 0 &&
+                c.weak == null &&
+                c.references.length == layouts.first.references.length,
+          )
+      ? layouts.first.references.length
+      : null;
+  bool get constantPlan => suffix && width != null && arity != null;
   final bool inline = layouts.any((c) => c.stride != 0);
   final bool weak = layouts.any((c) => c.weak != null);
   final bool conditional = layouts.any((c) => c.deferred.length == 2);

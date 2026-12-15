@@ -7,6 +7,7 @@ final class _HeapTrace(
   final bool linux, {
   final bool fixed = false,
   final FrameUses? frames,
+  final Map<int, HeapLayout>? shapes,
   final bool observers = false,
   final bool nativeResources = false,
 }) {
@@ -24,14 +25,16 @@ final class _HeapTrace(
     2: HeapLayout(1, []),
     3: HeapLayout(0, [], stride: 8),
   };
-  late final classes = {
-    1: layouts[1]!,
-    2: layouts[2]!,
-    if (!fixed) 3: layouts[3]!,
-    if (!fixed) 7: HeapLayout(0, [], stride: 1),
-    if (observers) ..._observerLayouts,
-    if (nativeResources) 6: HeapLayout(6, [], weak: resourceFields),
-  };
+  late final classes =
+      shapes ??
+      {
+        1: layouts[1]!,
+        2: layouts[2]!,
+        if (!fixed) 3: layouts[3]!,
+        if (!fixed) 7: HeapLayout(0, [], stride: 1),
+        if (observers) ..._observerLayouts,
+        if (nativeResources) 6: HeapLayout(6, [], weak: resourceFields),
+      };
   late final code = {
     for (final f in heapServices(
       (map: _map, abort: _abort, anonymous: linux ? 32 : 4096),

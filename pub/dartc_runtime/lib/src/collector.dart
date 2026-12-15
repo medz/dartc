@@ -98,7 +98,7 @@ final class _Collector(
     _walk(walk, () => _globals(_registrations(setup)));
     final drained = f.block();
     lines = setup.offset(bottom, -8);
-    layouts = setup.add(DataAddress(heapLayouts));
+    if (!features.constantPlan) layouts = setup.add(DataAddress(heapLayouts));
     setup.end = Jump(_drain(drained).edge());
     _resize(drained, old, youngOnly);
     return f.finish();
@@ -258,7 +258,7 @@ final class _Collector(
     final drain = f.block(), pop = f.block(), scan = f.block(1);
     final plain = f.block();
     final remembered = f.block();
-    final fields = f.block(), field = f.block(1), each = f.block();
+    final fields = features.arity == 0 ? drain : f.block();
     final top = drain.add(LoadWord(heap, .word, _workTop));
     final finish = features.weak ? _resolve(drain, done) : done;
     drain.end = Branch(
@@ -270,11 +270,12 @@ final class _Collector(
     pop.add(StoreWord(heap, popped, .word, _workTop));
     pop.end = Jump(scan.edge([pop.add(LoadWord(popped, .word))]));
     final object = scan.parameters.single;
-    final tag = scan.add(LoadWord(object, heapFormat.tagWidth));
-    final layout = scan.add(AddI64(layouts, _word32(scan, layouts, tag)));
-    final count = scan.add(LoadWord(layout, .word32, 4));
+    final layout = features.constantPlan ? null : _descriptor(scan, object);
+    final count = features.arity == null
+        ? scan.add(LoadWord(layout!, .word32, 4))
+        : scan.number(features.arity!);
     final extra = features.inline || features.weak
-        ? scan.details(layout, count)
+        ? scan.details(layout!, count)
         : null;
     final stride = features.inline ? scan.add(LoadWord(extra!, .word32)) : null;
     // Marking has armed every new arrival. Only a remembered owner
@@ -290,9 +291,20 @@ final class _Collector(
     final begin = stride == null ? weak : _elements(object, stride, weak);
     remembered.end = Jump(begin.edge());
     _cover(plain, object, layout, stride, begin);
+    if (features.arity == 0) return drain;
     final suffix = features.suffix && features.width != null;
-    final limit = suffix ? count : extra ?? fields.details(layout, count);
-    final first = suffix ? fields.number(0) : fields.offset(layout, 8);
+    if (features.arity == 1) {
+      final address = suffix
+          ? fields.offset(object, features.width! - 8)
+          : fields.add(
+              AddI64(object, fields.add(LoadWord(layout!, .word32, 8))),
+            );
+      _visit(fields, address, drain.edge(), scan: scan);
+      return drain;
+    }
+    final field = f.block(1), each = f.block();
+    final limit = suffix ? count : extra ?? fields.details(layout!, count);
+    final first = suffix ? fields.number(0) : fields.offset(layout!, 8);
     fields.end = Jump(field.edge([first]));
     final p = field.parameters.single;
     field.end = Branch(
@@ -316,18 +328,23 @@ final class _Collector(
     return drain;
   }
 
+  ValueId _descriptor(WordBlock scan, ValueId object) {
+    final tag = scan.add(LoadWord(object, heapFormat.tagWidth));
+    return scan.add(AddI64(layouts, _word32(scan, layouts, tag)));
+  }
+
   void _cover(
     WordBlock plain,
     ValueId object,
-    ValueId layout,
+    ValueId? layout,
     ValueId? stride,
     WordBlock begin,
   ) {
     final bytes = stride != null
-        ? plain.extent(layout, object, stride)
+        ? plain.extent(layout!, object, stride)
         : features.width != null
         ? plain.number(features.width!)
-        : plain.add(LoadWord(layout, .word32));
+        : plain.add(LoadWord(layout!, .word32));
     final used = plain.add(LoadWord(heap, .word, _old));
     plain.add(StoreWord(heap, plain.add(AddI64(used, bytes)), .word, _old));
     final lastByte = features.width != null
@@ -425,6 +442,10 @@ final class _Collector(
     push.add(StoreWord(reference, markedHeader, .word32, _armed));
     // The last edge needs no pending work. Continue directly at the
     // child without pushing it and immediately popping it again.
+    if (scan != null && last == null) {
+      push.end = Jump(scan.edge([reference]));
+      return;
+    }
     final enqueue = last == null ? push : f.block();
     if (last != null) {
       final done = push.add(EqualI64(last.$1, last.$2));
