@@ -81,3 +81,76 @@ ListUse listUse(MirFunction body, Map<Declaration, Set<int>> signatures) {
   }
   return uses;
 }
+
+typedef _Input = (Declaration, ValueId);
+
+/// Trace an input through the incoming edges of block and function
+/// parameters. Stop at literals and refuse unknown callers or producers.
+final class CallInputs(
+  final List<MirFunction> bodies,
+  final Iterable<Declaration> roots,
+) {
+  late final _incoming = _index();
+  final _literals = <_Input, int>{};
+
+  Map<_Input, List<_Input>> _index() {
+    final functions = {for (final f in bodies) f.declaration: f};
+    final unknown = roots.toSet();
+    final incoming = <_Input, List<_Input>>{};
+    for (final body in bodies) {
+      final from = body.declaration;
+      void connect(Declaration target, List<ValueId> ps, List<ValueId> vs) {
+        for (final (i, v) in vs.indexed) {
+          (incoming[(target, ps[i])] ??= []).add((from, v));
+        }
+      }
+
+      final blocks = {for (final b in body.blocks) b.id: b.parameters};
+      for (final b in body.blocks) {
+        for (final (id, op) in b.definitions) {
+          if (op case FunctionReference(:final target)) {
+            unknown.add(target);
+          } else if (op case StaticCall(:final target, :final arguments)) {
+            final f = functions[target];
+            if (f != null) connect(target, f.parameters, arguments);
+          } else if (op is IntLiteral) {
+            _literals[(from, id)] = op.value;
+          }
+        }
+        for (final e in b.end.edges) {
+          connect(from, blocks[e.block]!, e.arguments);
+        }
+      }
+    }
+    for (final f in unknown) {
+      for (final p in functions[f]?.parameters ?? const <ValueId>[]) {
+        incoming.remove((f, p));
+      }
+    }
+    return incoming;
+  }
+
+  /// Every reachable definition and incoming parameter in the returned
+  /// set has the same value. Each source list is visited at most once.
+  ({int value, Set<(Declaration, ValueId)> sources})? integer(
+    Declaration owner,
+    ValueId id,
+  ) {
+    final sources = _incoming;
+    final pending = [(owner, id)], seen = <_Input>{};
+    int? known;
+    while (pending.isNotEmpty) {
+      final key = pending.removeLast();
+      if (!seen.add(key)) continue;
+      if (sources[key] case final next?) {
+        pending.addAll(next);
+      } else if (_literals[key] case final value?) {
+        if (known != null && known != value) return null;
+        known = value;
+      } else {
+        return null;
+      }
+    }
+    return known == null ? null : (value: known, sources: seen);
+  }
+}

@@ -734,6 +734,17 @@ before each allocation limits the grant to one node. The
 both exits and all stores independently of the chosen layout. It checks
 the resulting [MIR and lowered words](tool/formal_chains.dart).
 
+In [lists](bench/programs/lists.dart), `repeat` forwards its length on
+every iteration. [CallInputs](pub/dartc_lowering/lib/src/arguments.dart)
+follows actual arguments of direct calls and block transfers, including
+loop back edges. It visits each incoming list at most once per query.
+A parameter of an entry point or an address-taken function is unknown.
+Every producer must be the same integer literal. A positive count that
+fits one grant needs no refill loop and no partial chain at a safepoint.
+An even count also needs no final unpaired store in a loop filling pairs.
+A live caller still needs its own roots, as in [kept](bench/programs/kept.dart).
+Stress collection continues to request one object at a time.
+
 The driver uses the fixed word signature for heap entries and for the
 symbols the SSA compiler offers to mixed callers. The same compiler
 selects the reachable entries at final assembly.

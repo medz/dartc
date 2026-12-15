@@ -39,6 +39,7 @@ extension MirLowering on MirFunction {
     bool argumentVector = false,
     bool everyAllocation = false,
     HeapCalls heapCalls = noHeapCalls,
+    CallInputs? inputs,
   }) => _Lowering(
     this,
     literal,
@@ -48,6 +49,7 @@ extension MirLowering on MirFunction {
     argumentVector,
     everyAllocation,
     heapCalls,
+    inputs,
   ).build();
 }
 
@@ -62,6 +64,7 @@ final class _Lowering(
   final bool argumentVector,
   final bool everyAllocation,
   final HeapCalls heapCalls,
+  final CallInputs? inputs,
 ) {
   late var _next = function.valueLimit;
   late final _result = function.signature.recordResult == 0

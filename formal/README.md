@@ -24,6 +24,7 @@ proof does not cover fails.
 | [Bit stores](lean/dartc/optimize/strides.lean) and [zero counts](lean/dartc/optimize/counts.lean) | Paired addresses fit, masked stores preserve neighboring bytes and a monotone count covers exactly the suffix | [Source loops and lowered memory traces](../tool/formal_counts.dart) including constant and varying strides |
 | [Byte instructions](lean/dartc/isa/bytes.lean) | Both ABIs address the same byte and return the same value. Block placement is a permutation | [Machine code for all argument pairs](../tool/formal_byte_isa.dart) and the two sieve loops |
 | [Walking links](lean/dartc/optimize/chains.lean) | The loop receives the actual link and the other arguments on either edge | Original field reads and the guard and transfers of the lowered loop |
+| [Constant lengths](lean/dartc/lowering/inputs.lean) | All arrivals agree on the length. A refill keeps the tail in the register used by the link store | [MIR arguments, grant bytes and machine continuations](../tool/formal_inputs.dart) |
 | [Batched chains](lean/dartc/optimize/chains.lean) | Filling successive grants produces the recursive chain | Construction MIR and the grants, result and words from lowered LIR |
 | [Scalar call trees](lean/dartc/optimize/scalars.lean) | Accepted control and call edges descend and ordinary callees fit in the declared stack bound | MIR and frame bounds returned by `scalarWork` |
 | [Native service frames](lean/dartc/optimize/scalars.lean) | Every active chain of accepted calls fits its entry bound | Service LIR, `callFrameBounds` and emitted heap frames |
@@ -654,6 +655,20 @@ source and rewritten MIR, the grants, the result and all object words
 written by the lowered LIR. Its model assumes consecutive free storage
 and a finite nonnegative count. Removing a link must fail. The native
 tests also cross a refill boundary and collect between grants.
+
+[Call inputs](lean/dartc/lowering/inputs.lean) reconstructs the sources of
+each parameter from the functions, their call arguments and every transfer.
+Under the verified MIR arities, an arrival follows a finite chain of these
+bindings. Entry arguments, indirect calls and nonliteral operations can
+supply arbitrary words. Induction on arrivals covers cycles without assuming
+how often a loop runs. The [binding](../tool/formal_inputs.dart) also
+executes the lowered builders with room for two grants and checks the
+allocation sizes. The 2,049 padded nodes require a second grant.
+At its call relocation, follow the actual return jump to the fill loop.
+The check decodes the moves of the allocation result and preserved
+reference, and the store at the link offset. It rejects changing the
+root register without changing the count. Instruction boundaries, the
+target ABI and the fixed meanings of the decoded instructions are assumed.
 
 When following references, the next address can be calculated from the
 previous one only if it equals the link just read. The guard checker reads

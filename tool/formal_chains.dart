@@ -168,10 +168,17 @@ int _checkChain(List<String> lines, MirFunction body) {
       '${_leanBlocks(loop, op)} ⟨$classTag, $link, $fields⟩ '
       '${_HeapTrace.arena}';
   var checked = 0;
-  for (final single in [true, false]) {
-    final code = loop.lower(everyAllocation: single);
-    verifyLir(code, signatures);
-    for (final n in [0, 1, 2, 5, 8]) {
+  for (final (single, known) in [
+    (true, false),
+    (false, false),
+    (false, true),
+  ]) {
+    for (final n in known ? [5, 8] : [0, 1, 2, 5, 8]) {
+      final code = loop.lower(
+        everyAllocation: single,
+        inputs: known ? _chainSource(loop, n) : null,
+      );
+      verifyLir(code, signatures);
       final m = _HeapTrace(4, false)..grants.clear();
       m.code[self] = code;
       final bytes = 8 * (width + 1);

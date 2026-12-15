@@ -13,6 +13,7 @@ Future<void> _checkHeap(String lean, String bin) async {
     'import dartc.runtime.runs',
     'import dartc.optimize.grants',
     'import dartc.optimize.chains',
+    'import dartc.lowering.inputs',
     'import dartc.optimize.tails',
     'import dartc.optimize.scalars',
     'open heap_layout',
@@ -32,6 +33,7 @@ Future<void> _checkHeap(String lean, String bin) async {
   _rewrote(sites, 'ProgramAssembly.call and frameLookup');
   final services = _checkHeapFrames(lines);
   _rewrote(services, 'wordServiceFrameBound');
+  _rewrote(await _chainInputs(lines), 'CallInputs and single grants');
   final batches = await _chains(lines);
   _rewrote(batches, 'constructInLoops and NewChain lowering');
   final walks = _checkWalks(lines);

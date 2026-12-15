@@ -95,6 +95,9 @@ final class _Codegen(
           );
     String symbol(Declaration id) =>
         symbols[id] ?? imports[id] ?? _serviceSymbol(id);
+    final inputs = !simplifies || checkBridgeStack || everyAllocation
+        ? null
+        : CallInputs(scheduled, roots);
     Fragment emit(MirFunction body) {
       final lir = body.lower(
         literal: (s) => _literals[s]!,
@@ -104,6 +107,7 @@ final class _Codegen(
         argumentVector: argumentVector,
         everyAllocation: everyAllocation,
         heapCalls: heapCalls,
+        inputs: inputs,
       );
       if (_signatures case final checked?) verifyLir(lir, checked);
       return _compileFunction(
