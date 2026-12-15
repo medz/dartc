@@ -10,8 +10,6 @@ final class const HeapRoots({
   final int first = 0,
   final int count = 0,
   final String? suspended,
-  // Untyped slots can also hold an immediate word.
-  final bool untyped = false,
 });
 
 /// Select the instructions the frame reader needs from the references

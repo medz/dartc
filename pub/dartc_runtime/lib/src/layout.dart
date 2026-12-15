@@ -108,7 +108,6 @@ final class const HeapStorage._(
         !frames._slots &&
         roots.globals == null &&
         roots.suspended == null &&
-        !roots.untyped &&
         !layouts.any((c) => c.weak != null)) {
       return const HeapStorage._(youngGrant + 8, rootless: true);
     }

@@ -270,7 +270,6 @@ int _checkHeapFrames(List<String> lines) {
                   first: 8,
                   count: 2,
                   suspended: 'saved',
-                  untyped: true,
                 )
               : const HeapRoots(),
           entries: mixed

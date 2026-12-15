@@ -89,7 +89,6 @@ final class ManagedHeap._({
 }) {
   final HeapRoots roots = HeapRoots(
     globals: globals,
-    untyped: true,
     first: first,
     count: count,
     suspended: suspended,

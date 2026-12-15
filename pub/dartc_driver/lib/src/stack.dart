@@ -85,7 +85,7 @@ Map<Declaration, int> _heapFrameBounds({required bool mixed}) {
     everyAllocation: false,
     remembers: true,
     roots: mixed
-        ? const HeapRoots(globals: '', count: 1, suspended: '', untyped: true)
+        ? const HeapRoots(globals: '', count: 1, suspended: '')
         : const HeapRoots(),
     entries: {nextAttachment, registerResource, settleResources, allocateBytes},
     layouts: [

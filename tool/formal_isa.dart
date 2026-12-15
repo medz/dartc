@@ -526,7 +526,7 @@ int _heapBases(StringBuffer out) {
 /// and bounds have the same layout on the two AArch64 hosts.
 int _arenaTest(StringBuffer out) {
   const isolated = {heapState: 0};
-  LirFunction query(int unit, bool linux) => heapServices(
+  LirFunction query(int unit, bool linux, bool grant) => heapServices(
     (
       map: _HeapTrace._map,
       abort: (library: 'libc', name: 'abort'),
@@ -536,42 +536,47 @@ int _arenaTest(StringBuffer out) {
     instructionBytes: unit,
     everyAllocation: false,
     remembers: true,
+    frames: grant ? FrameUses() : null,
     entries: {inArena},
   ).singleWhere((f) => f.declaration == inArena);
-  final x = query(1, true);
-  verifyLir(x, {inArena: 1});
-  final amd = compileFunction(
-    x,
-    'contains',
-    (d) => d.name,
-    isolated: isolated,
-  ).code;
   var count = 0;
-  for (final linux in [false, true]) {
-    final a = query(4, linux);
-    verifyLir(a, {inArena: 1});
-    final data = ByteData.sublistView(
-      arm
-          .compileFunction(a, 'contains', (d) => d.name, isolated: isolated)
-          .code,
-    );
-    final words = [
-      for (var i = 0; i < data.lengthInBytes; i += 4)
-        data.getUint32(i, .little),
-    ];
-    void check(List<int> w, List<int> b, bool ok) => out.writeln(
-      'example : heap_words.membership $w $b = $ok := by decide +kernel',
-    );
-    check(words, amd, true);
-    if (!linux) {
-      check([...words]..[1] += 1 << 10, amd, false);
-      check(words, [...amd]..[7] += 8, false);
-      check([...words]..[3] ^= 1 << 10, amd, false);
-      check(words, [...amd]..[24] ^= 1, false);
-      check([...words]..[6] ^= 1 << 16, amd, false);
-      check(words, [...amd]..[37] ^= 1, false);
+  for (final grant in [false, true]) {
+    final offset = grant ? 24 : 48;
+    final x = query(1, true, grant);
+    verifyLir(x, {inArena: 1});
+    final amd = compileFunction(
+      x,
+      'contains',
+      (d) => d.name,
+      isolated: isolated,
+    ).code;
+    for (final linux in [false, true]) {
+      final a = query(4, linux, grant);
+      verifyLir(a, {inArena: 1});
+      final data = ByteData.sublistView(
+        arm
+            .compileFunction(a, 'contains', (d) => d.name, isolated: isolated)
+            .code,
+      );
+      final words = [
+        for (var i = 0; i < data.lengthInBytes; i += 4)
+          data.getUint32(i, .little),
+      ];
+      void check(List<int> w, List<int> b, bool ok) => out.writeln(
+        'example : heap_words.membership $offset $w $b = $ok := by decide +kernel',
+      );
+      check(words, amd, true);
+      if (!linux) {
+        // Change the bound, each rotation and the unsigned condition.
+        for (final (i, bit) in [(1, 10), (3, 10), (5, 10), (7, 15)]) {
+          check([...words]..[i] ^= 1 << bit, amd, false);
+        }
+        for (final (i, mask) in [(7, 8), (20, 1), (33, 1), (38, 14)]) {
+          check(words, [...amd]..[i] ^= mask, false);
+        }
+      }
+      count++;
     }
-    count++;
   }
   return count;
 }

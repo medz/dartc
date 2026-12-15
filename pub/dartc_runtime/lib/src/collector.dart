@@ -22,7 +22,7 @@ final class _Collector(
 ) {
   final f = WordBuilder(collectGarbage);
   late final ValueId heap, start, end, bottom;
-  late final ValueId lines, layouts, granules;
+  late final ValueId lines, layouts, low;
   late final ValueId far, color, markedHeader;
 
   bool get reuse => features.storage.indexed;
@@ -41,9 +41,9 @@ final class _Collector(
     final young = arena.prior;
     end = young.add(LoadWord(heap, .word, _end));
     final full = f.block(), walk = f.block();
-    granules = young.lineIndex(start, end);
+    low = young.wordIndex(start, end);
     if (reuse) {
-      far = young.lineIndex(start, young.add(LoadWord(heap, .word, _back)));
+      far = young.wordIndex(start, young.add(LoadWord(heap, .word, _back)));
     }
     bottom = young.offset(start, _work);
     final old = young.add(LoadWord(heap, .word, _old));
@@ -65,7 +65,8 @@ final class _Collector(
         ? Jump(full.edge())
         : Branch(youngOnly, walk.edge(), full.edge());
 
-    final size = full.add(UnsignedDivideI64(granules, full.number(8)));
+    // A bitmap byte covers eight granules, or _granule words.
+    final size = full.add(UnsignedDivideI64(low, full.number(_granule)));
     final lowStart = full.add(SubI64(bottom, size));
     // Surviving headers carry the preceding color. Fresh headers
     // have neither color, including when an old address was reused.
@@ -98,11 +99,11 @@ final class _Collector(
   WordBlock _clearUpper(WordBlock walk) {
     final upper = f.block(), clear = f.block();
     upper.end = Branch(
-      upper.add(SignedLessI64(far, upper.number(_reserve ~/ _granule))),
+      upper.add(SignedLessI64(far, upper.number(_reserve ~/ 8))),
       clear.edge(),
       walk.edge(),
     );
-    final bytes = clear.add(UnsignedDivideI64(far, clear.number(8)));
+    final bytes = clear.add(UnsignedDivideI64(far, clear.number(_granule)));
     _clear(
       clear,
       clear.offset(bottom, -_reserve ~/ (8 * _granule)),
@@ -417,10 +418,10 @@ final class _Collector(
   }) {
     final check = f.block(), push = f.block();
     final reference = at.add(LoadWord(address, .word));
-    final index = at.lineIndex(start, reference, checkAlignment: roots.untyped);
+    final index = at.wordIndex(start, reference);
     final inside = reuse
-        ? at.inParts(index, granules, far, at.number(_reserve ~/ _granule))
-        : at.add(SignedLessI64(index, granules));
+        ? at.inParts(index, low, far, at.number(_reserve ~/ 8))
+        : at.add(UnsignedLessI64(index, low));
     at.end = Branch(inside, check.edge(), next);
     final prior = check.add(LoadWord(reference, .byte, _color));
     check.end = Branch(check.add(EqualI64(prior, color)), next, push.edge());

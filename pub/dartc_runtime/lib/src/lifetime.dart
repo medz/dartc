@@ -211,9 +211,8 @@ LirFunction _checkReference(bool reuse) {
   final heap = b.add(DataAddress(heapState));
   final start = b.add(LoadWord(heap, .word, _start));
   final end = b.add(LoadWord(heap, .word, _end));
-  final index = b.lineIndex(start, value, checkAlignment: true);
   b.end = Branch(
-    b.containsIndex(heap, start, end, index, reuse),
+    b.contains(heap, start, end, value, reuse),
     check.edge(),
     permanent.edge(),
   );

@@ -934,13 +934,13 @@ the second field is read. This instruction check covers word loads with
 small displacements and negative immediate defaults. It assumes readable
 fields on the traversed path.
 
-The arena membership check rotates a byte distance by three and shifts
-it right by two. A nonzero alignment bit then lands above the largest
-possible mark index. `membership_sound` decodes the query emitted on each
-target and proves its bounds, alignment test and mark index for any
-64-bit input. It assumes a word-aligned arena whose extent is a multiple
-of 32 and at most 8 GiB. Initial capacity and growth advance by whole
-occupancy words. This determines which words can be references.
+Arena membership compares the word offsets of a candidate and the limit.
+Rotating a byte distance by three sends any nonzero low bits above every
+aligned offset. An unsigned comparison excludes those values. The proof
+decodes both the grant limit and the arena end on each target, assuming
+word-aligned bounds. The two-part arena is at most 8 GiB. The same
+comparison works for grants ending inside a mark granule. The bitmap
+still uses one bit per 32 bytes.
 The root maps and class plans determine which words to examine.
 
 ## Construction in batches

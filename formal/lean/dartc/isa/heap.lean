@@ -133,50 +133,64 @@ theorem subtracts_sound (ok : subtracts code left right = true) (mem : Nat → B
   rw [ok]
   rfl
 
--- The same rotation protects roots, weak slots and the membership query.
--- Decode the isolated query on each platform. The shifts convert an aligned
--- distance and the byte extent to 32-byte indices for a signed comparison.
+-- The reservation and an active grant have different upper-bound slots.
+-- Decode the two subtractions, rotations and unsigned comparison.
 structure Test where
-  rotate : Nat
-  shift : Nat
-  scale : Nat
+  stop : Nat
+  candidate : Nat
+  limit : Nat
   deriving DecidableEq
 
--- LDR from x28, SUB, ROR, LSR, SUB, LSR, CMP, CSET LT, RET.
 def testArm (code : List Nat) : Option Test := do
-  let [0xf9400781,0xf9401b82,0xcb010000,r,i,0xcb010041,n,
-       0xeb01001f,0x9a9fa7e0,0xd65f03c0] := code | none
-  guard (r / 65536 = 0x93c0 ∧ r % 1024 = 0 ∧ i / 4194304 = 0xd3400000 / 4194304 ∧
-    n / 4194304 = 0xd3400000 / 4194304 ∧ i % 65536 = 0xfc00 ∧ n % 65536 = 0xfc21)
-  return ⟨r / 1024 % 64, i / 65536 % 64, n / 65536 % 64⟩
+  let [0xf9400781,s,0xcb010000,x,0xcb010041,n,
+       0xeb01001f,0x9a9f27e0,0xd65f03c0] := code | none
+  guard (s / 4194304 = 0xf9400000 / 4194304 ∧ s % 1024 = 0x382 ∧
+         x / 65536 = 0x93c0 ∧ x % 1024 = 0 ∧ n / 65536 = 0x93c1 ∧ n % 1024 = 0x21)
+  return ⟨s / 1024 % 4096 * 8, x / 1024 % 64, n / 1024 % 64⟩
 
--- R15 supplies both bounds. RDI receives the index, RAX the limit.
 def testX64 (code : List Nat) : Option Test := do
-  let [0x49,0x8b,0x47,8, 0x49,0x8b,0x77,48,
+  let [0x49,0x8b,0x47,8, 0x49,0x8b,0x77,s,
        0x49,0x89,0xfa, 0x49,0x29,0xc2, 0x4c,0x89,0xd7,
-       0x48,0xc1,0xcf,r, 0x48,0xc1,0xef,i] := code.take 25 | none
+       0x48,0xc1,0xcf,x] := code.take 21 | none
   let [0x49,0x89,0xf2, 0x49,0x29,0xc2, 0x4c,0x89,0xd0,
-       0x48,0xc1,0xe8,n, 0x48,0x39,0xc7,
-       0x0f,0x9c,0xc0, 0x0f,0xb6,0xc0, 0xc3] := code.drop 25 | none
-  return ⟨r,i,n⟩
+       0x48,0xc1,0xc8,n, 0x48,0x39,0xc7,
+       0x0f,0x92,0xc0, 0x0f,0xb6,0xc0, 0xc3] := code.drop 21 | none
+  return ⟨s,x,n⟩
 
 abbrev W := BitVec 64
-def Test.index (t : Test) (d : W) := (d.rotateRight t.rotate) >>> t.shift
 
-def membership (arm amd : List Nat) :=
-  decide (testArm arm = some ⟨3,2,5⟩ ∧ testX64 amd = some ⟨3,2,5⟩)
+def membership (offset : Nat) (arm amd : List Nat) :=
+  decide ((offset = 24 ∨ offset = 48) ∧
+    testArm arm = some ⟨offset,3,3⟩ ∧ testX64 amd = some ⟨offset,3,3⟩)
 
-theorem membership_sound (ok : membership arm amd = true) (x start stop : W)
-    (bounds : start ≤ stop) (cap : stop - start ≤ 0x200000000)
-    (base : start &&& 7 = 0) (whole : (stop - start) &&& 31 = 0) :
-    ∃ t, testArm arm = some t ∧ testX64 amd = some t ∧
-      (t.index (x - start)).slt ((stop - start) >>> t.scale) =
-        (decide (start ≤ x) && x.ult stop && (x &&& 7 == 0)) ∧
-      ((t.index (x - start)).slt ((stop - start) >>> t.scale) →
-        t.index (x - start) = (x - start) >>> 5) := by
+-- Aligned offsets sort in bytes and words alike. Every immediate tag
+-- moves above the entire reservation under an unsigned comparison.
+theorem below (x n : W) (endAligned : n &&& 7 = 0) :
+    (x.rotateRight 3).ult (n.rotateRight 3) =
+      (x.ult n && (x &&& 7 == 0)) := by
+  bv_decide
+
+theorem split (x low high : W) (order : low ≤ high)
+    (limit : high ≤ 0x200000000) (l : low &&& 7 = 0) (h : high &&& 7 = 0) :
+    (x.rotateRight 3).ult (if (x.rotateRight 3).ult (high.rotateRight 3)
+       then low.rotateRight 3 else 0x40000000) =
+    ((x &&& 7 == 0) && (x.ult low || (decide (high ≤ x) && x.ult 0x200000000))) := by
+  bv_decide
+
+-- The number of bitmap bytes to clear is unchanged.
+theorem mapBytes (n : W) (aligned : n &&& 7 = 0) :
+    (n.rotateRight 3 >>> 5) = ((n >>> 5) >>> 3) := by
+  bv_decide
+
+theorem membership_sound (ok : membership offset arm amd = true) (x start stop : W)
+    (bounds : start ≤ stop) (base : start &&& 7 = 0)
+    (whole : (stop - start) &&& 7 = 0) :
+    ∃ t, testArm arm = some t ∧ testX64 amd = some t ∧ t.stop = offset ∧
+      ((x - start).rotateRight t.candidate).ult ((stop - start).rotateRight t.limit) =
+      (decide (start ≤ x) && x.ult stop && (x &&& 7 == 0)) := by
   simp only [membership, decide_eq_true_eq] at ok
-  refine ⟨⟨3,2,5⟩, ok.1, ok.2, ?_⟩
-  simp only [Test.index]
+  refine ⟨⟨offset,3,3⟩, ok.2.1, ok.2.2, rfl, ?_⟩
+  rw [below _ _ whole]
   bv_decide
 
 -- The index is either the second argument or the fourth, which is RCX

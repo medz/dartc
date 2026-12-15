@@ -45,41 +45,35 @@ extension _Memory on WordBlock {
   ValueId alignedBytes(ValueId size) =>
       scaled(add(UnsignedDivideI64(offset(size, 7), number(8))), 8);
 
-  /// With 32-byte granules a rotated distance checks both bounds and
-  /// alignment. Invalid low bits land above every possible line index.
-  ValueId lineIndex(
-    ValueId start,
-    ValueId address, {
-    bool checkAlignment = false,
-  }) {
-    final bytes = distance(start, address);
-    if (!checkAlignment) return add(UnsignedDivideI64(bytes, number(_granule)));
-    return add(
-      UnsignedDivideI64(add(RotateRightI64(bytes, 3)), number(_granule ~/ 8)),
-    );
-  }
+  ValueId lineIndex(ValueId start, ValueId address) =>
+      add(UnsignedDivideI64(distance(start, address), number(_granule)));
 
-  ValueId containsIndex(
+  /// Heap bounds are word aligned. Rotating a candidate by three leaves
+  /// any low tag bits above every valid word offset.
+  ValueId wordIndex(ValueId start, ValueId address) =>
+      add(RotateRightI64(distance(start, address), 3));
+
+  ValueId contains(
     ValueId heap,
     ValueId base,
     ValueId end,
-    ValueId index,
+    ValueId address,
     bool reuse,
   ) {
-    final low = lineIndex(base, end);
-    if (!reuse) return add(SignedLessI64(index, low));
-    final back = add(LoadWord(heap, .word, _back));
-    final first = lineIndex(base, back);
-    final cap = add(SelectI64(end, number(_reserve ~/ _granule), number(0)));
-    return inParts(index, low, first, cap);
+    final index = wordIndex(base, address);
+    final low = wordIndex(base, end);
+    if (!reuse) return add(UnsignedLessI64(index, low));
+    final high = wordIndex(base, add(LoadWord(heap, .word, _back)));
+    final cap = add(SelectI64(end, number(_reserve ~/ 8), number(0)));
+    return inParts(index, low, high, cap);
   }
 
   // The two frontiers never cross. The interval containing an index
   // determines which exclusive upper bound it must satisfy.
   ValueId inParts(ValueId index, ValueId low, ValueId high, ValueId cap) {
-    final first = add(SignedLessI64(index, high));
+    final first = add(UnsignedLessI64(index, high));
     final bound = add(SelectI64(first, low, cap));
-    return add(SignedLessI64(index, bound));
+    return add(UnsignedLessI64(index, bound));
   }
 
   ValueId plan(ValueId object) {
@@ -110,22 +104,10 @@ LirFunction _contains(HeapStorage storage) {
   final b = f.block(1);
   final h = b.add(DataAddress(heapState));
   final base = b.add(LoadWord(h, .word, _start));
-  final address = b.parameters.single;
-  if (storage._rootless) {
-    // A single grant can end partway through a mark granule.
-    final end = b.add(LoadWord(h, .word, _limit));
-    final offset = b.distance(base, address);
-    ValueId words(ValueId x) => b.add(UnsignedDivideI64(x, b.number(8)));
-    final inside = b.add(
-      SignedLessI64(words(offset), words(b.distance(base, end))),
-    );
-    final unaligned = b.add(AndI64(offset, b.number(7)));
-    b.end = Return(b.add(SelectI64(unaligned, b.number(0), inside)));
-  } else {
-    final end = b.add(LoadWord(h, .word, _end));
-    final index = b.lineIndex(base, address, checkAlignment: true);
-    b.end = Return(b.containsIndex(h, base, end, index, storage.indexed));
-  }
+  final end = b.add(LoadWord(h, .word, storage._rootless ? _limit : _end));
+  b.end = Return(
+    b.contains(h, base, end, b.parameters.single, storage.indexed),
+  );
   return f.finish();
 }
 
