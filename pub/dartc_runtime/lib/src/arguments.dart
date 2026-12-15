@@ -15,7 +15,7 @@ LirFunction readArgument() {
 /// inputs consisting only of a sign or prefix. On failure leave out alone.
 LirFunction parseCommandInteger() {
   final f = WordBuilder(parseArgument);
-  final entry = f.block(2), prefix = f.block(), range = f.block(1);
+  final entry = f.block(2);
   final [source, out] = entry.parameters;
   final zero = entry.number(0), one = entry.number(1);
   ValueId byte(WordBlock b, ValueId at) => b.add(LoadWord(at, .byte));
@@ -24,57 +24,40 @@ LirFunction parseCommandInteger() {
   final negative = eq(entry, first, 45);
   final sign = entry.add(OrI64(negative, eq(entry, first, 43)));
   final start = entry.add(AddI64(source, sign));
-  final leading = byte(entry, start);
-  entry.end = Branch(eq(entry, leading, 48), prefix.edge(), range.edge([zero]));
-  final second = byte(prefix, prefix.offset(start, 1));
-  final lower = prefix.add(OrI64(second, prefix.number(32)));
-  prefix.end = Jump(range.edge([eq(prefix, lower, 120)]));
-
-  // The largest allowed magnitude is 2^63-1 or 2^63 for a decimal
-  // input. Without an explicit radix a hexadecimal literal uses 64 bits.
-  final hex = range.parameters.single;
-  ValueId limit(int h, int d) =>
-      range.add(SelectI64(hex, range.number(h), range.number(d)));
-  final radix = limit(16, 10);
-  final cutoff = limit(0xfffffffffffffff, 922337203685477580);
-  final last = range.add(
-    SelectI64(hex, range.number(15), range.offset(negative, 7)),
-  );
-  final digits = range.advance(start, hex, 2);
+  final range = _radix(f, entry, start, negative);
+  final [digits, radix, cutoff, last] = range.parameters;
   final digit = f.block(3), letter = f.block(), accept = f.block(1);
   final step = f.block(), fail = f.block(), done = f.block();
   range.end = Jump(digit.edge([digits, byte(range, digits), zero]));
   final [p, code, value] = digit.parameters;
   final number = digit.offset(code, -48);
-  ValueId outside(WordBlock b, ValueId n, int width) => b.add(
-    OrI64(
-      b.add(SignedLessI64(n, zero)),
-      b.add(SignedLessI64(b.number(width - 1), n)),
-    ),
-  );
+  // A negative offset or a negative distance to the last digit fails.
+  ValueId outside(WordBlock b, ValueId n, ValueId top) =>
+      b.add(SignedLessI64(b.add(OrI64(n, b.add(SubI64(top, n)))), zero));
   digit.end = Branch(
-    outside(digit, number, 10),
+    outside(digit, number, digit.number(9)),
     letter.edge(),
     accept.edge([number]),
   );
   final alpha = letter.offset(letter.add(OrI64(code, letter.number(32))), -97);
-  final valid = letter.add(SelectI64(outside(letter, alpha, 6), zero, hex));
+  // Letter values start at ten. In decimal the upper offset is -1.
+  final bad = outside(letter, alpha, letter.offset(radix, -11));
   letter.end = Branch(
-    valid,
-    accept.edge([letter.offset(alpha, 10)]),
+    bad,
     fail.edge(),
+    accept.edge([letter.offset(alpha, 10)]),
   );
-
   final x = accept.parameters.single;
-  final excess = accept.add(
+  // Only a prefix equal to the quotient needs the remainder check.
+  final left = accept.add(
     SelectI64(
       accept.add(EqualI64(value, cutoff)),
-      accept.add(SignedLessI64(last, x)),
-      accept.add(SignedLessI64(cutoff, value)),
+      accept.add(SubI64(last, x)),
+      accept.add(SubI64(cutoff, value)),
     ),
   );
   final overflow = accept.add(
-    OrI64(accept.add(SignedLessI64(value, zero)), excess),
+    SignedLessI64(accept.add(OrI64(value, left)), zero),
   );
   accept.end = Branch(overflow, fail.edge(), step.edge());
   final updated = step.add(AddI64(step.add(MulI64(value, radix)), x));
@@ -87,6 +70,50 @@ LirFunction parseCommandInteger() {
   done.add(StoreWord(out, signed, .word));
   done.end = Return(one);
   return f.finish();
+}
+
+// Select the bound with the radix. A hexadecimal magnitude uses all
+// 64 bits. Decimal permits one extra unit on the negative side.
+WordBlock _radix(
+  WordBuilder f,
+  WordBlock entry,
+  ValueId start,
+  ValueId negative,
+) {
+  final prefix = f.block(),
+      decimal = f.block(),
+      base16 = f.block(),
+      range = f.block(4);
+  final leading = entry.add(LoadWord(start, .byte));
+  entry.end = Branch(
+    entry.add(EqualI64(leading, entry.number(48))),
+    prefix.edge(),
+    decimal.edge(),
+  );
+  final second = prefix.add(LoadWord(start, .byte, 1));
+  final lower = prefix.add(OrI64(second, prefix.number(32)));
+  prefix.end = Branch(
+    prefix.add(EqualI64(lower, prefix.number(120))),
+    base16.edge(),
+    decimal.edge(),
+  );
+  base16.end = Jump(
+    range.edge([
+      base16.offset(start, 2),
+      base16.number(16),
+      base16.number(0xfffffffffffffff),
+      base16.number(15),
+    ]),
+  );
+  decimal.end = Jump(
+    range.edge([
+      start,
+      decimal.number(10),
+      decimal.number(922337203685477580),
+      decimal.offset(negative, 7),
+    ]),
+  );
+  return range;
 }
 
 /// An uncaught command error reports the exception and terminates the owner.

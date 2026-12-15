@@ -52,7 +52,9 @@ int _commandArguments(List<String> lines) {
   const first = vector + 256, out = vector + 2048, before = 765;
   final m = _HeapTrace(4, true);
   m.code[argumentAt] = readArgument();
-  m.code[parseArgument] = parseCommandInteger();
+  final parser = parseCommandInteger();
+  _checkParseLoop(lines, parser);
+  m.code[parseArgument] = parser;
   const count = 4;
   m.store(vector, count);
   m.store(vector + 8, pointers);

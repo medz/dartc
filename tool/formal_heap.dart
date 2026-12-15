@@ -8,7 +8,7 @@ Future<void> _checkHeap(String lean, String bin) async {
     'import dartc.object.folding',
     'import dartc.isa.encoding',
     'import dartc.optimize.privateBytes',
-    'import dartc.runtime.arguments',
+    'import dartc.runtime.parse',
     'import dartc.runtime.layout',
     'import dartc.runtime.lifetime',
     'import dartc.runtime.collection',

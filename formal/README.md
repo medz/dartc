@@ -21,6 +21,7 @@ proof does not cover fails.
 | [Conditional edges and finalizers](lean/dartc/runtime/lifetime.lean) | Lookup prefers a matching key to an empty slot. Marking closes the reachable graph without self-supporting keys. Offers are optional and unique. Active native obligations are consumed exactly once | Lookup and collector LIR, cleared fields, callback addresses, arguments and charges through two shutdowns |
 | [Index checks](lean/dartc/optimize/bounds.lean) | All incoming edges establish the claimed ranges and a folded guard selects the same successor | [MIR before and after simplification](../tool/formal_bytes.dart) |
 | [Integer text and decisions](lean/dartc/runtime/text.lean) | Decimal segments round trip, temporary stores fit the frame, logical operands run on their selected edges and large shifts discard every bit. |
+| [Command digits](lean/dartc/runtime/parse.lean) | Every byte decodes in the selected radix and every accepted multiplication fits | [LIR control edges, arithmetic and input positions](../tool/formal_parse.dart) |
 | [Decimal lines](lean/dartc/runtime/lines.lean) | Removing private views preserves observable steps and their order. Partial writes reconstruct the decimal digits and newline | [Source and transformed MIR, system calls from the emitted writer](../tool/formal_lines.dart) |
 | [Byte runs](lean/dartc/optimize/scans.lean) and [word loads](lean/dartc/optimize/bytes.lean) | Only the index advances. The first zero or the end stops a run. Every read fits | Actual MIR, lowered reads and widths in the sieve and generated programs |
 | [Bit stores](lean/dartc/optimize/strides.lean) and [zero counts](lean/dartc/optimize/counts.lean) | Paired addresses fit, masked stores preserve neighboring bytes and a monotone count covers exactly the suffix | [Source loops and lowered memory traces](../tool/formal_counts.dart) including constant and varying strides |
@@ -103,6 +104,12 @@ theorem. The binding checks the frame bounds and the poll arguments.
 [Command parsing](lean/dartc/runtime/arguments.lean) compares the returned
 word with an unbounded interpretation of the signed numeral. It proves
 the overflow cutoffs and that further digits cannot repair overflow.
+[The digit loop](lean/dartc/runtime/parse.lean) checks both classification
+edges for every input byte. For each word and valid digit, the sign of the
+combined distances accepts exactly the unbounded updates within the limit.
+The binding follows the two incoming tuples, operand definitions, success
+and failure edges, and the updated word on the back edge. Its grammar
+covers the loop's decisions and update. The service trace covers the rest.
 [The trace](../tool/formal_arguments.dart) runs the actual argument and
 parse services. It checks the selected pointer, every load through the
 terminator and the output word on success and failure. The ABI provides a

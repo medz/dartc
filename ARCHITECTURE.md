@@ -502,6 +502,12 @@ the public contracts of [Iterable](src/sdk/std/lib/core/iterable.dart#L655),
 [List](src/sdk/std/lib/core/list.dart#L375) and
 [int.parse](src/sdk/std/lib/core/int.dart#L425), including the hexadecimal
 literal syntax in [lines 9249–9261](third_party/language/specification/dartLangSpec.tex#L9249).
+The prefix selects the radix and the quotient and remainder of the maximum
+magnitude. In the shared loop a digit offset must be nonnegative and no
+greater than the last offset. For letters that last offset is the radix
+minus eleven, so decimal has no letters. Before multiplying, an accumulated
+prefix below the quotient always fits and an equal prefix accepts at most
+the remainder. Each accepted digit advances one byte.
 On Linux, `dartc_linux` supplies the entry that passes the initial stack's
 arguments and the dynamic loader's finalizer to `__libc_start_main`.
 On macOS, LC_MAIN names the C entry directly.
