@@ -611,8 +611,12 @@ or edge transfer keeps the original storage. The allocation still uses
 the byte layout, with its physical byte count. The caller checks the
 logical length. Clearing the rounded payload leaves a zero at the first
 unused bit of a partial word. A scan can therefore find the first zero
-in a masked word without a separate partial-word path. Counting the set
-bits and subtracting from the logical suffix also ignores the padding.
+in a masked word without a separate partial-word path. The trailing zero
+count is 64 on a miss. The same addition gives either the hit or the
+next word. Counting the set bits and subtracting from the logical suffix
+also ignores the padding. AArch64 counts eight byte lanes in parallel
+and sums them. The baseline x64 target adds pairs, nibbles and bytes
+within the word and uses a multiply for the sum.
 
 A stride up to 56 can share a word mask across stores. Set positions
 from zero through 56 spaced one stride apart, advancing by the next

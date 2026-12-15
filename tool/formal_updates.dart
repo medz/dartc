@@ -185,3 +185,71 @@ void _updateGuards() {
     }
   }
 }
+
+// Leaf arguments, including the high x64 bank. Neither encoder
+// supplies the source index or the reference population.
+int _populationInstructions(StringBuffer out) {
+  _spilledCount(out);
+  const id = (library: 'formal', name: 'population');
+  var count = 0;
+  for (var i = 0; i < 6; i++) {
+    final f = WordBuilder(id), b = f.block(6);
+    b.end = Return(b.add(PopulationI64(b.parameters[i])));
+    final body = f.finish();
+    verifyLir(body, {id: 6});
+    final a = Uint32List.sublistView(
+      arm.compileFunction(body, id.name, (d) => d.name).code,
+    );
+    final x = compileFunction(body, id.name, (d) => d.name).code;
+    for (final (name, code, edits) in [
+      ('arm', a, [0, 1, 2, 3]),
+      ('amd', x, [2, 9, 12, 25, 35, 38, 49, 62, 68, 81, 87]),
+    ]) {
+      void check(List<int> image, bool ok) {
+        final relation = ok ? '=' : '≠';
+        out.writeln(
+          'example : population.$name $image $relation some $i := by decide +kernel',
+        );
+      }
+
+      check(code, true);
+      if (i == 5) {
+        for (final index in edits) {
+          check([...code]..[index] ^= 1, false);
+        }
+      }
+    }
+    count++;
+  }
+  return count;
+}
+
+// Keep all allocatable words live across the count. The spilled
+// result borrows the return register, which must survive unchanged.
+void _spilledCount(StringBuffer out) {
+  const id = (library: 'formal', name: 'pressure');
+  final f = WordBuilder(id), b = f.block(6), p = b.parameters;
+  final live = [
+    for (var i = 0; i < 24; i++) b.add(AddI64(p[i % 6], b.number(i))),
+  ];
+  final bits = b.add(PopulationI64(p.last));
+  var sum = p.last;
+  for (final v in live) {
+    sum = b.add(AddI64(sum, v));
+  }
+  b.end = Return(b.add(AddI64(sum, bits)));
+  final body = f.finish();
+  verifyLir(body, {id: 6});
+  final x = compileFunction(body, id.name, (d) => d.name).code;
+  final start = x.indexOf(0x66);
+  final end = x.indexOf(0x66, start + 1);
+  if (start < 0 || end <= start) throw StateError("No spilled count");
+  final bytes = x.sublist(start, end + 5);
+  void check(List<int> code, bool ok) => out.writeln(
+    'example : population.spill $code = $ok := by decide +kernel',
+  );
+  check(bytes, true);
+  for (final i in [4, 7, bytes.length - 1]) {
+    check([...bytes]..[i] ^= 1, false);
+  }
+}

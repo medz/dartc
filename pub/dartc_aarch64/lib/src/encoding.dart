@@ -25,6 +25,18 @@ int rotateRight(int d, int n, int bits) =>
 int reverseBits(int d, int n) => 0xdac00000 | n << 5 | d;
 
 int leadingZeros(int d, int n) => 0xdac01000 | n << 5 | d;
+
+/// Count the eight bytes in parallel and add them in the low lane.
+List<int> population(int d, int n, int scratch) {
+  final v = scratch - d0;
+  return [
+    move(scratch, n),
+    0x0e205800 | v << 5 | v, // CNT V.8B, V.8B
+    0x0e31b800 | v << 5 | v, // ADDV B, V.8B
+    0x0e013c00 | v << 5 | d, // UMOV W, V.B[0]
+  ];
+}
+
 int sqrtDouble(int d, int n) => 0x1e61c000 | (n - d0) << 5 | (d - d0);
 int signedToDouble(int d, int n) => 0x9e620000 | n << 5 | (d - d0);
 

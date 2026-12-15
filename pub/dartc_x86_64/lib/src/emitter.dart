@@ -388,6 +388,8 @@ final class _Emitter(
       case RotateRightI64(:final value, :final bits):
         _into(d, value);
         a.shiftImmediate(.ror, d, bits);
+      case PopulationI64(:final value):
+        _population(d, value);
       case CountZerosI64(:final value, :final trailing):
         a._countZeros(d, _read(value, _tmp), _other, trailing: trailing);
       case ZeroExtendI32(:final value) || SignExtendI32(:final value):
@@ -408,13 +410,7 @@ final class _Emitter(
       case ShiftLeftI64(:final left, :final right):
         _shiftLeft(d, left, right);
       case SubI64(:final left, :final right):
-        if (_immediate(right) case final n? when X64Assembler.isImmediate(-n)) {
-          a.lea(d, Memory(_read(left, _tmp), offset: -n));
-        } else {
-          _into(_tmp, left);
-          a.binary(.sub, _tmp, _read(right, _other));
-          _copy(d, _tmp);
-        }
+        _subtract(d, left, right);
       case MulI64(:final left, :final right):
         _multiply(d, left, right);
       case UnsignedDivideI64(:final left, :final right):
@@ -455,6 +451,16 @@ final class _Emitter(
           ConstI64() ||
           RetainReference():
         throw StateError('Not a computed value: $op');
+    }
+  }
+
+  void _subtract(int d, ValueId left, ValueId right) {
+    if (_immediate(right) case final n? when X64Assembler.isImmediate(-n)) {
+      a.lea(d, Memory(_read(left, _tmp), offset: -n));
+    } else {
+      _into(_tmp, left);
+      a.binary(.sub, _tmp, _read(right, _other));
+      _copy(d, _tmp);
     }
   }
 

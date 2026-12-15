@@ -390,23 +390,6 @@ final class FunctionEmitter(
         final d = _target(id);
         _words.add(sqrtDouble(d, _read(value, _doubleScratch)));
         _write(id, d);
-      case RotateRightI64(:final value, :final bits):
-        final d = _target(id);
-        _words.add(rotateRight(d, _read(value, _left), bits));
-        _write(id, d);
-      case CountZerosI64(:final value, :final trailing):
-        final d = _target(id), src = _read(value, _left);
-        if (trailing) _words.add(reverseBits(d, src));
-        _words.add(leadingZeros(d, trailing ? d : src));
-        _write(id, d);
-      case SignExtendI32(:final value):
-        final d = _target(id);
-        _words.add(signExtendWord32(d, _read(value, _left)));
-        _write(id, d);
-      case ZeroExtendI32(:final value):
-        final d = _target(id);
-        _words.add(moveWord32(d, _read(value, _left)));
-        _write(id, d);
       case AddI64(:final left, :final right):
         final d = _target(id);
         if (_immediate(right) case final immediate?) {
@@ -458,6 +441,18 @@ final class FunctionEmitter(
   void _nativeOperation(ValueId id, WordOp op) {
     final d = _target(id);
     switch (op) {
+      case RotateRightI64(:final value, :final bits):
+        _words.add(rotateRight(d, _read(value, _left), bits));
+      case CountZerosI64(:final value, :final trailing):
+        final src = _read(value, _left);
+        if (trailing) _words.add(reverseBits(d, src));
+        _words.add(leadingZeros(d, trailing ? d : src));
+      case SignExtendI32(:final value):
+        _words.add(signExtendWord32(d, _read(value, _left)));
+      case ZeroExtendI32(:final value):
+        _words.add(moveWord32(d, _read(value, _left)));
+      case PopulationI64(:final value):
+        _words.addAll(population(d, _read(value, _left), _doubleScratch));
       case StackSpace():
         _relative(d, sp, _bufferBase + _allocation.buffers[id]!);
       case DataAddress(:final symbol) when isolated.containsKey(symbol):

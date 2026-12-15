@@ -26,6 +26,7 @@ proof does not cover fails.
 | [Byte instructions](lean/dartc/isa/bytes.lean) | Both ABIs address the same byte and return the same value. Block placement is a permutation | [Machine code for all argument pairs](../tool/formal_byte_isa.dart) and the two sieve loops |
 | [Binary storage](lean/dartc/lowering/packed.lean) | Private uses, bounds, search, masks, advancement and population | [MIR uses and LIR memory traces](../tool/formal_packed.dart) for both layouts |
 | [Word updates](lean/dartc/isa/updates.lean) | Same effective address, bits read and written, shift and complement | [Final instructions](../tool/formal_updates.dart) with aliased and distinct argument positions |
+| [Population count](lean/dartc/isa/population.lean) | Both targets count the same bits and the spill sequence restores RAX | [Final code](../tool/formal_updates.dart) for six argument locations and a register-pressure case |
 | [Tail calls](lean/dartc/optimize/walks.lean) | A returning traversal gives the same result and effects after loop conversion | The fresh entry and the original and rewritten definitions and transfers |
 | [Walking links](lean/dartc/optimize/chains.lean) | The loop receives the actual link and the other arguments on either edge | Original field reads and the guard and transfers of the lowered loop |
 | [Bounded lengths](lean/dartc/lowering/inputs.lean) | Every arrival satisfies the bound and the byte product fits a signed word. A refill keeps the tail in the register used by the link store | [MIR arguments, grant bytes and machine continuations](../tool/formal_inputs.dart) |
@@ -217,6 +218,15 @@ positions come from the input function. The decoders assume the platform
 ABI, reserved scratch registers and exclusive access to ordinary memory.
 They cover these complete leaf encodings. They do not infer liveness in
 other functions or establish atomicity for concurrent updates.
+
+`population.eightBytes` checks the sum of eight byte counts, including
+truncation to the low byte. `arm_ok` binds the four instructions using
+the reserved vector register. `amd_ok` executes the scalar masks and
+shifts from the word register containing the chosen argument. `spill_ok`
+checks the alternate register assignment and both moves through XMM15.
+The spill check starts after loading the input and ends before saving
+the result. The proofs assume the integer and vector instruction
+semantics of the selected targets.
 
 ## Native call groups and ranges
 

@@ -447,6 +447,10 @@ int _calculate(WordOp op, List<int> a) => switch (op) {
   OrI64() => a.first | a.last,
   XorI64() => a.first ^ a.last,
   AndI64() => a.first & a.last,
+  PopulationI64() => [
+    for (var i = 0; i < 64; i++)
+      if ((a.single >> i) & 1 != 0) i,
+  ].length,
   CountZerosI64(trailing: true) =>
     a.single == 0 ? 64 : ((a.single & -a.single) - 1).bitLength,
   CountZerosI64() => a.single < 0 ? 0 : 64 - a.single.bitLength,

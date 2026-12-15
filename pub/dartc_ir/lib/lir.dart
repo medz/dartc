@@ -18,6 +18,9 @@ final class RotateRightI64(final ValueId value, final int bits) extends WordOp {
   this : assert(bits >= 0 && bits < 64);
 }
 
+/// The number of set bits in the word.
+final class PopulationI64(final ValueId value) extends WordOp;
+
 /// Count consecutive zeros from either end of the word, 64 for zero.
 final class CountZerosI64(final ValueId value, {final bool trailing = false})
     extends WordOp;
@@ -141,6 +144,7 @@ List<ValueId> operandsOf(WordOp operation) => switch (operation) {
   SignedI64ToF64(:final value) ||
   SqrtF64(:final value) ||
   RotateRightI64(:final value) ||
+  PopulationI64(:final value) ||
   CountZerosI64(:final value) ||
   ZeroExtendI32(:final value) ||
   SignExtendI32(:final value) => [value],

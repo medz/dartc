@@ -54,11 +54,7 @@ extension on _Lowering {
   Null _bitScan(ValueId id, ScanBytes op) {
     BlockId block() => BlockId(_nextBlock++);
     final base = _byteBase(op.list);
-    final test = block(),
-        inspect = block(),
-        miss = block(),
-        hit = block(),
-        done = block();
+    final test = block(), inspect = block(), done = block();
     final i = ValueId(_next++);
     _split(Jump(Edge(test, [op.start])), test, [i]);
     _split(
@@ -70,27 +66,11 @@ extension on _Lowering {
     final mask = _add(ShiftLeftI64(_literal(-1), i));
     final zeros = _add(AndI64(_add(XorI64(word, _literal(-1))), mask));
     final first = _multiple(i, 64);
-    _split(Branch(zeros, Edge(hit), Edge(miss)), miss, []);
-    _split(Jump(Edge(test, [_plus(first, 64)])), hit, []);
+    // Counting a zero word yields 64 and advances to the next word.
     final offset = _add(CountZerosI64(zeros, trailing: true));
-    _split(Jump(Edge(done, [_add(AddI64(first, offset))])), done, [id]);
+    final next = _add(AddI64(first, offset));
+    _split(Branch(zeros, Edge(done, [next]), Edge(test, [next])), done, [id]);
     return null;
-  }
-
-  // Count set bits in pairs, nibbles and bytes. No byte holds more
-  // than eight, so the horizontal sum fits in the high byte.
-  ValueId _ones(ValueId word) {
-    ValueId mask(ValueId v, int c) => _add(AndI64(v, _literal(c)));
-    final pairs = _add(SubI64(word, mask(_down(word, 1), 0x5555555555555555)));
-    const part = 0x3333333333333333;
-    final quarters = _add(
-      AddI64(mask(pairs, part), mask(_down(pairs, 2), part)),
-    );
-    final bytes = mask(
-      _add(AddI64(quarters, _down(quarters, 4))),
-      0x0f0f0f0f0f0f0f0f,
-    );
-    return _down(_add(MulI64(bytes, _literal(0x0101010101010101))), 56);
   }
 
   Null _bitCount(ValueId id, CountZeroBytes op) {
@@ -113,7 +93,8 @@ extension on _Lowering {
     );
     final bits = _add(LoadWord(_bitWord(base, i), .word));
     final next = _plus(_multiple(i, 64), 64);
-    final left = _add(SubI64(result, _ones(_add(AndI64(bits, mask)))));
+    final ones = _add(PopulationI64(_add(AndI64(bits, mask))));
+    final left = _add(SubI64(result, ones));
     _split(Jump(Edge(test, [next, left, _literal(-1)])), done, [id]);
     return null;
   }

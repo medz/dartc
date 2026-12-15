@@ -1,6 +1,40 @@
 part of '../dartc_x86_64.dart';
 
 extension on _Emitter {
+  // POPCNT is optional on the baseline target. Sum pairs, nibbles,
+  // then bytes. Multiplication puts the total in the high byte.
+  void _population(int d, ValueId value) {
+    _into(d, value);
+    final shifted = d == _tmp ? _ax : _tmp;
+    if (d == _tmp) _copy(_floatTemp, _ax);
+    void part(int bits) {
+      a
+        ..mov(shifted, d)
+        ..shiftImmediate(.shr, shifted, bits);
+    }
+
+    part(1);
+    a
+      ..constant(_other, 0x5555555555555555)
+      ..binary(.and, shifted, _other)
+      ..binary(.sub, d, shifted);
+    part(2);
+    a
+      ..constant(_other, 0x3333333333333333)
+      ..binary(.and, shifted, _other)
+      ..binary(.and, d, _other)
+      ..binary(.add, d, shifted);
+    part(4);
+    a
+      ..binary(.add, d, shifted)
+      ..constant(_other, 0x0f0f0f0f0f0f0f0f)
+      ..binary(.and, d, _other)
+      ..constant(_other, 0x0101010101010101)
+      ..imul(d, _other)
+      ..shiftImmediate(.shr, d, 56);
+    if (d == _tmp) _copy(_ax, _floatTemp);
+  }
+
   void _logic(int d, ValueId left, ValueId right, Alu kind) {
     if (_immediate(right) case final n? when kind == Alu.and) {
       _into(d, left);

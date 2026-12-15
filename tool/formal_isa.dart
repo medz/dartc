@@ -3,7 +3,8 @@ part of 'formal.dart';
 Future<void> _checkIsa(String lean, String bin) async {
   final out = StringBuffer(
     'import dartc.isa.encoding\nimport dartc.isa.heap\nimport dartc.isa.bytes\n'
-    'import dartc.isa.quotient\nimport dartc.isa.updates\nopen encoding\n',
+    'import dartc.isa.quotient\nimport dartc.isa.updates\n'
+    'import dartc.isa.population\nopen encoding\n',
   );
   final random = Random(363);
   final heap =
@@ -11,6 +12,7 @@ Future<void> _checkIsa(String lean, String bin) async {
   _rewrote(heap, 'heap memory instructions');
   _rewrote(_byteInstructions(out, random), 'indexed byte instructions');
   _rewrote(_updates(out), 'word updates and bit masks');
+  _rewrote(_populationInstructions(out), 'word populations');
   _rewrote(await _orderedBlocks(out), 'loop placement');
   final logical = _logical(out, random);
   final arm = _armBranches(out, random);
