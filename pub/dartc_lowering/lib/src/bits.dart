@@ -3,7 +3,7 @@ part of '../dartc_lowering.dart';
 /// Pack only arrays used entirely by binary bulk operations. The physical
 /// byte count belongs to the tracing layout. Callers and index checks
 /// continue to use the original element count.
-Set<ValueId> _bitArrays(MirFunction body) {
+Map<ValueId, ValueId?> _bitArrays(MirFunction body) {
   final lengths = <ValueId, ValueId>{
     for (final b in body.blocks)
       for (final (id, op) in b.definitions)
@@ -32,7 +32,19 @@ Set<ValueId> _bitArrays(MirFunction body) {
       }
     }
   }
-  return lengths.keys.toSet();
+  // Keep one bound live when the length is a last index plus one.
+  late final defs = {
+    for (final b in body.blocks)
+      for (final (v, op) in b.definitions) v: op,
+  };
+  ValueId? last(ValueId length) {
+    if (defs[length] case IntAdd(:final left, :final right)) {
+      if (defs[right] case IntLiteral(value: 1)) return left;
+    }
+    return null;
+  }
+
+  return {for (final e in lengths.entries) e.key: last(e.value)};
 }
 
 extension on _Lowering {
@@ -57,8 +69,19 @@ extension on _Lowering {
     final test = block(), inspect = block(), done = block();
     final i = ValueId(_next++);
     _split(Jump(Edge(test, [op.start])), test, [i]);
+    final last = _packed[op.list];
     _split(
-      Branch(_add(SignedLessI64(i, op.length)), Edge(inspect), Edge(done, [i])),
+      last == null
+          ? Branch(
+              _add(SignedLessI64(i, op.length)),
+              Edge(inspect),
+              Edge(done, [i]),
+            )
+          : Branch(
+              _add(SignedLessI64(last, i)),
+              Edge(done, [i]),
+              Edge(inspect),
+            ),
       inspect,
       [],
     );
@@ -79,20 +102,21 @@ extension on _Lowering {
     final base = _byteBase(op.list);
     final i = fresh(), result = fresh(), mask = fresh();
     final test = block(), word = block(), done = block();
-    final rest = _add(SubI64(op.length, op.start));
+    final last = _packed[op.list];
+    final length = last == null ? op.length : _plus(last, 1);
+    final rest = _add(SubI64(length, op.start));
     final head = _add(ShiftLeftI64(_literal(-1), op.start));
-    _split(Jump(Edge(test, [op.start, rest, head])), test, [i, result, mask]);
+    final first = _down(op.start, 6);
+    final end = _down(_plus(last ?? length, last == null ? 63 : 64), 6);
+    _split(Jump(Edge(test, [first, rest, head])), test, [i, result, mask]);
     _split(
-      Branch(
-        _add(SignedLessI64(i, op.length)),
-        Edge(word),
-        Edge(done, [result]),
-      ),
+      Branch(_add(SignedLessI64(i, end)), Edge(word), Edge(done, [result])),
       word,
       [],
     );
-    final bits = _add(LoadWord(_bitWord(base, i), .word));
-    final next = _plus(_multiple(i, 64), 64);
+    final address = _add(SubProductI64(base, i, _literal(-8)));
+    final bits = _add(LoadWord(address, .word));
+    final next = _plus(i, 1);
     final ones = _add(PopulationI64(_add(AndI64(bits, mask))));
     final left = _add(SubI64(result, ones));
     _split(Jump(Edge(test, [next, left, _literal(-1)])), done, [id]);
@@ -104,23 +128,22 @@ extension on _Lowering {
   // Each window starts with the byte containing the current bit. In
   // the worst alignment seven bits of the first byte precede it. A
   // stride through 56 therefore fits at least two marks in one word.
-  ValueId _bitWindows(FillBits op, ValueId base) {
+  ValueId _bitWindows(FillBits op, ValueId base, ValueId one) {
     BlockId block() => BlockId(_nextBlock++);
     ValueId fresh() => ValueId(_next++);
     final form = block(), test = block(), apply = block(), tail = block();
     final offset = fresh(), pattern = fresh(), i = fresh(), start = fresh();
     final step = op.step;
     final bound = _plus(op.last, -63);
-    final sparse = _add(SignedLessI64(_literal(56), step));
-    final small = block();
-    _split(Branch(sparse, Edge(tail, [op.start]), Edge(small)), small, []);
+    // A zero stride keeps writing its first bit in the pair loop.
+    final dense = _add(UnsignedLessI64(_plus(step, -1), _literal(56)));
     final zero = _literal(0);
     _split(
-      Branch(step, Edge(form, [zero, zero]), Edge(tail, [op.start])),
+      Branch(dense, Edge(form, [zero, zero]), Edge(tail, [op.start])),
       form,
       [offset, pattern],
     );
-    final mask = _add(OrI64(pattern, _add(ShiftLeftI64(_literal(1), offset))));
+    final mask = _add(OrI64(pattern, _add(ShiftLeftI64(one, offset))));
     final delta = _add(AddI64(offset, step));
     final fits = _add(SignedLessI64(delta, _literal(57)));
     _split(

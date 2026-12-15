@@ -58,7 +58,7 @@ MirFunction _checkFills(
   return target;
 }
 
-void _checkCounts(
+MirFunction _checkCounts(
   StringBuffer out,
   MirFunction f,
   String Function(MirOp) encode,
@@ -106,6 +106,7 @@ void _checkCounts(
   out.writeln(
     'example : ${check(_leanBlocks(target, wrong))} = false := by decide +kernel',
   );
+  return target;
 }
 
 /// Read the two masks and advance from the edges of the lowered dispatch.

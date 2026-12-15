@@ -40,6 +40,62 @@ theorem window (fits : i + 63 < n) :
     i / 8 + 8 ≤ payload n ∧ i % 8 + 56 < 64 := by
   unfold payload; omega
 
+-- A single unsigned comparison rejects a zero stride, whose
+-- predecessor wraps, as well as every stride too large for two bits.
+theorem dense (d : Word) : d - 1 < 56 ↔ 1 ≤ d ∧ d ≤ 56 := by
+  bv_decide
+
+theorem guarded (i n : Nat) (current : i ≤ 2^36 + 112) (valid : n ≤ 2^36) :
+    let cut := ((n : Int) - 1) - 63
+    (-(2^63) ≤ cut) ∧ cut < 2^63 ∧ i < 2^63 ∧
+    (¬ (cut < i) ↔ i + 63 < n) := by
+  dsimp
+  omega
+
+-- The length is already checked against zero and the backing store.
+-- A wrapped successor of the maximum signed word cannot reach this path.
+theorem inclusive (last i : Word) (valid : 0 ≤ (last+1).toInt)
+    (bounded : (last+1).toInt ≤ 2^36) :
+    (¬ (last.toInt < i.toInt) ↔ i.toInt < (last+1).toInt) ∧
+    (last+64).toInt = (last+1).toInt + 63 := by
+  have positive : ¬ (last+1).slt 0 := by
+    simpa [BitVec.slt_iff_toInt_lt] using valid
+  have ok : ¬ last.saddOverflow 1 := by bv_decide
+  have eq := BitVec.toInt_add_of_not_saddOverflow ok
+  rw [show (1 : Word).toInt = 1 by decide] at eq
+  constructor
+  · omega
+  · rw [show last+64 = last+1+63 by bv_decide]
+    generalize last+1 = n at valid bounded ⊢
+    rw [BitVec.toInt_add_of_not_saddOverflow (by simp [BitVec.saddOverflow]; omega)]
+    rfl
+
+-- Visit the word containing the first index and stop before the
+-- rounded length. Even an empty partial suffix reads only padding.
+theorem suffix (start n : Nat) (inside : start ≤ n) (valid : n ≤ 2^36) :
+    let first := start / 64
+    let stop := (n+63) / 64
+    first ≤ stop ∧ 8 * stop = extent n ∧ stop < 2^63 ∧
+    ∀ i, first ≤ i → i < stop →
+      8 * i + 8 ≤ extent n ∧ stop-(i+1) < stop-i ∧
+      ∀ bit < 64, (start ≤ 64*i+bit ↔ (i = first → start % 64 ≤ bit)) := by
+  unfold extent payload
+  dsimp
+  constructor
+  · omega
+  refine ⟨by omega, by omega, ?_⟩
+  intro i lo hi
+  refine ⟨by omega, by omega, ?_⟩
+  intro bit lane
+  omega
+
+theorem prefixMask (w : Word) (skip bit : Nat) (lane : bit < 64) :
+    (w &&& ((-1 : Word) <<< skip)).getLsbD bit = true ↔
+      skip ≤ bit ∧ w.getLsbD bit = true := by
+  rw [BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft, Bool.and_eq_true]
+  rw [show (-1 : Word) = ~~~(0 : Word) by decide, BitVec.getLsbD_not]
+  simp [lane, show bit-skip < 64 by omega, and_comm]
+
 theorem padding (i n : Nat) (live : i < n) (a : Nat → Bool)
     (clear : ∀ k, n ≤ k → k < 8 * extent n → a k = false)
     (full : ∀ k, i ≤ k → k < i / 64 * 64 + 64 → a k = true) :

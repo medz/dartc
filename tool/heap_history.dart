@@ -57,7 +57,7 @@ extension on _Comparison {
     final kind = name == 'record_sum' ? 'sum' : name;
     for (final kernel in [
       kind,
-      if (kind == 'sieve') ...['bytes', 'pairs', 'masks', 'packed'],
+      if (kind == 'sieve') ...['bytes', 'pairs', 'masks', 'packed', 'triangle'],
       if (kind == 'sum') ...['affine', 'decimal'],
       if (kind == 'trees') ...['layers', 'groups'],
       if (kind == 'objects' || kind == 'links') 'whole',
@@ -91,9 +91,12 @@ extension on _Comparison {
     if (structure) extract('structures.h');
     if (kind == 'objects') extract('observations.h');
     final paired = kernel == 'pairs' || kernel == 'masks';
+    final packed = kernel == 'packed' || kernel == 'triangle';
     final layers = kernel == 'layers' || kernel == 'groups';
     final stem = structure
         ? 'structures'
+        : packed
+        ? 'packed'
         : layers
         ? 'layers'
         : paired || kind == 'sum'
@@ -113,7 +116,8 @@ extension on _Comparison {
         ...fixed,
         if (paired) '-DPAIRS',
         if (kernel == 'masks') '-DMASKS',
-        if (kernel == 'packed') '-DPACKED',
+        if (packed) '-DPACKED',
+        if (kernel == 'triangle') '-DTRIANGLE',
         if (kernel == 'whole') '-DWHOLE',
         if (layers) '-DLAYERS',
         if (kernel == 'groups') '-DGROUPS',

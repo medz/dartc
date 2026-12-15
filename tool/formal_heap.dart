@@ -15,6 +15,7 @@ Future<void> _checkHeap(String lean, String bin) async {
     'import dartc.runtime.frames',
     'import dartc.runtime.descriptors',
     'import dartc.runtime.initial',
+    'import dartc.runtime.soleArray',
     'import dartc.runtime.runs',
     'import dartc.optimize.grants',
     'import dartc.optimize.chains',
@@ -32,6 +33,7 @@ Future<void> _checkHeap(String lean, String bin) async {
   );
   _rewrote(await _foldedBodies(lines), 'private text sharing');
   await _arrayStorage(lines);
+  _arrayRequests(lines);
   await _grantRoots(lines);
   await _terminalGrants(lines);
   _rewrote(await _borrowedChains(lines), 'caller-owned chain storage');

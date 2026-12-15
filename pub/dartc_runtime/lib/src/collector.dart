@@ -464,13 +464,18 @@ final class _Arena(
     opened.add(StoreWord(heap, address, .word, _start));
   }
 
-  /// Only the bounds and grant number can outlive this operation.
-  (WordBlock, ValueId) reissue(ValueId bytes) {
-    final ready = f.block(1), claim = f.block();
-    opened.add(StoreWord(heap, opened.offset(address, _chunk), .word, _limit));
+  (WordBlock, ValueId) base() {
+    final ready = f.block(1);
     opened.end = Jump(ready.edge([address]));
     prior.end = Jump(ready.edge([start]));
-    final base = ready.parameters.single;
+    return (ready, ready.parameters.single);
+  }
+
+  /// Only the bounds and grant number can outlive this operation.
+  (WordBlock, ValueId) reissue(ValueId bytes) {
+    opened.add(StoreWord(heap, opened.offset(address, _chunk), .word, _limit));
+    final (ready, base) = this.base();
+    final claim = f.block();
     ready.end = Branch(
       ready.add(SignedLessI64(ready.number(_reserve), bytes)),
       failed.edge(),

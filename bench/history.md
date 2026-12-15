@@ -157,8 +157,8 @@ there are no remaining stores. Sum the binary bytes of the suffix to
 count its zeros. Adding `-DMASKS` to the paired controls replaces dense
 stores with two masked words. A stride of three visits positions 0, 3,
 6, 9, 12 and 15, so the next position is 18. Check the whole window
-before either load. All versions visit every multiple starting at
-twice each prime. The independent oracle counts
+before either load. These byte controls visit every multiple starting at twice
+each prime. The independent oracle counts
 by least prime factor. The longer input uses thirty-two pairs instead of four.
 
 Also run both one-bit kernels with `-DPACKED`. Keep the byte count in the
@@ -168,6 +168,13 @@ one pattern for every full window. Start the pattern at bit zero and shift
 by the first index modulo eight. The last set bit is at most 56 + 7. Each
 remaining pair, including sparse stores, updates two individually addressed
 bits. Count the trailing zeros as the suffix length minus its population.
+
+Retain this packed traversal from twice the factor. Also measure both
+kernels with `-DPACKED -DTRIANGLE`. Start at the diagonal product and
+advance by twice the factor after row two. Every skipped product also
+belongs to an earlier row. Once the square exceeds the last index, count
+the remaining zeros including the current hit. Keep the same allocation,
+initialization, search, checks, return values and pairs of calls.
 
 ```c sieve.caller.c
 #include <stdint.h>
@@ -657,25 +664,33 @@ int64_t sieve(uint8_t *bytes, int64_t n) {
     }
     i = (i & -64) + __builtin_ctzll(hits);
     if (i > n) return count;
+#ifdef TRIANGLE
+    if (i > 3037000499 || n < i * i) {
+#else
     if (n < i + i) {
+#endif
       int64_t w = i >> 6;
       int64_t ones = __builtin_popcountll(a[w++] >> (i & 63));
       for (; w <= (n >> 6); ++w) ones += __builtin_popcountll(a[w]);
       return count + (n + 1 - i) - ones;
     }
     ++count;
-    int64_t j = i + i;
-    if (i <= 56) {
+#ifdef TRIANGLE
+    int64_t j = i * i, step = i == 2 ? i : 2 * i;
+#else
+    int64_t j = i + i, step = i;
+#endif
+    if (step <= 56) {
       uint64_t pattern = 0;
       int delta = 0;
-      for (; delta <= 56; delta += i) pattern |= UINT64_C(1) << delta;
+      for (; delta <= 56; delta += step) pattern |= UINT64_C(1) << delta;
       for (; j + 63 <= n; j += delta) {
         merge(bytes + (j >> 3), pattern << (j & 7));
       }
     }
-    for (; j <= n - i; j += 2 * i) {
+    for (; j <= n - step; j += 2 * step) {
       mark(a, j);
-      mark(a, j + i);
+      mark(a, j + step);
     }
     if (j <= n) mark(a, j);
   }
@@ -698,6 +713,10 @@ SIEVE:
   mov x4, #-1
   mov x5, #1
   sub x6, x1, #63
+#ifdef TRIANGLE
+  mov w15, #0xf333
+  movk w15, #0xb504, lsl #16
+#endif
 1:
   cmp x2, x1
   b.gt 10f
@@ -721,19 +740,35 @@ SIEVE:
   add x2, x2, x8
   subs x7, x1, x2
   b.lt 10f
+#ifdef TRIANGLE
+  cmp x2, x15
+  b.gt 11f
+  mul x9, x2, x2
+  cmp x9, x1
+  b.gt 11f
+  add x3, x3, #1
+  cmp x2, #2
+  lsl x8, x2, #1
+  csel x16, x2, x8, eq
+  sub x7, x1, x16
+  lsl x8, x16, #1
+#define STEP x16
+#else
   lsl x8, x2, #1
   cmp x8, x1
   b.gt 11f
   add x3, x3, #1
   mov x9, x8
-  cmp x2, #56
+#define STEP x2
+#endif
+  cmp STEP, #56
   b.gt 6f
   mov x10, #0
   mov x11, #0
 4:
   lsl x12, x5, x10
   orr x11, x11, x12
-  add x10, x10, x2
+  add x10, x10, STEP
   cmp x10, #56
   b.le 4b
   cmp x9, x6
@@ -753,7 +788,7 @@ SIEVE:
   b.gt 8f
 7:
   lsr x10, x9, #6
-  add x11, x9, x2
+  add x11, x9, STEP
   ldr x12, [x0, x10, lsl #3]
   lsl x13, x5, x9
   orr x12, x12, x13
@@ -826,6 +861,9 @@ sieve:
   push %rbx
   push %r12
   push %r13
+#ifdef TRIANGLE
+  push %r14
+#endif
   xor %eax, %eax
   mov $2, %ecx
 1:
@@ -854,12 +892,28 @@ sieve:
   mov %rsi, %r9
   sub %rcx, %r9
   jl 10f
+#ifdef TRIANGLE
+  mov %rcx, %rdx
+  imul %rcx, %rdx
+  jo 11f
+  cmp %rsi, %rdx
+  jg 11f
+  inc %rax
+  mov %rcx, %r14
+  lea (%rcx,%rcx), %rbx
+  cmp $2, %rcx
+  cmove %rcx, %rbx
+  mov %rsi, %r9
+  sub %rbx, %r9
+  lea (%rbx,%rbx), %r8
+#else
   lea (%rcx,%rcx), %r8
   cmp %rsi, %r8
   jg 11f
   inc %rax
   mov %r8, %rdx
   mov %rcx, %rbx
+#endif
   cmp $56, %rbx
   jg 6f
   xor %r10d, %r10d
@@ -911,9 +965,16 @@ sieve:
   bts %rdx, %r11
   mov %r11, (%rdi,%r10,8)
 9:
+#ifdef TRIANGLE
+  lea 1(%r14), %rcx
+#else
   lea 1(%rbx), %rcx
+#endif
   jmp 1b
 10:
+#ifdef TRIANGLE
+  pop %r14
+#endif
   pop %r13
   pop %r12
   pop %rbx

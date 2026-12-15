@@ -651,6 +651,18 @@ sum to at most eight per byte. Multiplication by eight adjacent ones
 puts the total in the high byte. The owner subtracts it from the number
 of bytes remaining. A partial group needs only individual byte reads.
 
+[Private product tables](pub/dartc_optimize/lib/src/multiples.dart)
+may omit writes proved redundant at each row. Start at row two. A row
+`i` sets products `i*j` for `j >= 2`. Earlier rows already set every
+product below the diagonal by exchanging the factors. Row two covers
+products with an even factor, so after that row keep every other column
+starting at the diagonal. A traversal that skips marked rows has the
+same coverage because a previous factor covers their products too.
+Check the square before starting a row, guarding multiplication itself
+at the signed word boundary. All observations outside the fill retain
+their order. A count-only suffix may now start when the square passes
+the bound. A changed increment or another writer keeps the full fill.
+
 When [all uses](pub/dartc_lowering/lib/src/bits.dart) of a fresh list
 are binary scans, counts with the original length and constant-bit fills,
 the backing bytes can hold eight elements each. A single individual access
@@ -664,6 +676,13 @@ next word. Counting the set bits and subtracting from the logical suffix
 also ignores the padding. AArch64 counts eight byte lanes in parallel
 and sums them. The baseline x64 target adds pairs, nibbles and bytes
 within the word and uses a multiply for the sum.
+
+For a checked length expressed as the successor of a last index,
+carry the index alone through the scan. An empty list has last index
+minus one. Subtract 63 once from the inclusive bound to guard full
+windows. AArch64 can keep a common shift operand live. On x64, an
+immediate store or a bit set by index needs no register for a copied
+literal. This keeps the offset in a register for the memory update.
 
 A stride up to 56 can share a word mask across stores. Set positions
 from zero through 56 spaced one stride apart, advancing by the next
@@ -806,6 +825,14 @@ inside a 32-byte mark granule.
 A single live slot or register, or incomplete caller information, keeps
 tracing enabled. Collection before every allocation
 also keeps tracing enabled and needs only the fixed state fields.
+
+If a closed command reaches only one variable-length array allocator
+and no other code reads or advances a cursor, the empty-root case can
+use the same arena base on every call. Check the length before scaling
+and map on first use. Write the tag, clear all other words including
+padding, then set the count. No observer reads an old extent or grant
+number. Any incoming heap contract, live reference, exposed state or
+forced collection keeps the ordinary allocation path.
 
 The [image check](tool/formal_storage.dart) compares a live array across
 a second allocation with fresh arrays in a loop. It reads the writable

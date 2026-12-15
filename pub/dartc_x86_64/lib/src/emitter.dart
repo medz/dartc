@@ -32,16 +32,12 @@ final class _Emitter(
   final Map<String, int> isolated,
 ) {
   final a = X64Assembler();
-  late final _copies = <ValueId, int>{
-    for (final b in function.blocks)
-      for (final (id, op) in b.definitions)
-        if (op case CopyI64(:final value)) id: ?alloc.constants[value],
-  };
   late final alloc = RegisterAllocation(
     function,
     _file(function, isolated.isNotEmpty),
     isolated: isolated,
     isolate: 15,
+    immediateCopies: true,
   );
   late final labels = {
     for (final block in function.blocks) block.id: CodeLabel(),
@@ -350,7 +346,7 @@ final class _Emitter(
         break;
     }
     if (alloc.uses(id) == 0 ||
-        op is ConstI64 ||
+        alloc.constants.containsKey(id) ||
         alloc.comparisons.containsKey(id)) {
       return;
     }

@@ -55,6 +55,7 @@ base class RegisterAllocation(
   final RegisterFile registers, {
   Map<String, int> isolated = const {},
   int? isolate,
+  bool immediateCopies = false,
 }) {
   late final blockParameters = {
     for (final block in function.blocks) block.id: block.parameters,
@@ -191,7 +192,7 @@ base class RegisterAllocation(
   final _partners = <ValueId, List<ValueId>>{};
 
   this {
-    _count();
+    _count(immediateCopies);
     for (final block in function.blocks) {
       for (final (id, op) in block.definitions) {
         if (op is DataAddress && isolated[op.symbol] == 0) {
@@ -293,7 +294,7 @@ base class RegisterAllocation(
     return [value];
   }
 
-  void _count() {
+  void _count(bool immediateCopies) {
     void use(ValueId value) => _uses[value] = uses(value) + 1;
     for (final block in function.blocks) {
       if ((block.definitions.lastOrNull, block.end)
@@ -329,6 +330,11 @@ base class RegisterAllocation(
       };
       for (final (id, operation) in block.definitions) {
         if (operation case ConstI64(:final bits)) constants[id] = bits;
+        // Some targets can store a literal directly or synthesize a
+        // single-bit mask with the index alone.
+        if (immediateCopies && operation is CopyI64) {
+          if (constants[operation.value] case final bits?) constants[id] = bits;
+        }
         if (operation is CompareI64 && uses(id) == 1 && tested.contains(id)) {
           comparisons[id] = operation;
         }

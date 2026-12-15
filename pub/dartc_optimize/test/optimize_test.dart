@@ -66,4 +66,58 @@ void main() {
     ]).optimize();
     expect(optimized.blocks.map((b) => b.id), isNot(contains(BlockId(3))));
   });
+
+  test('a second writer can erase the products of an earlier row', () {
+    const v = ValueId.new, b = BlockId.new;
+    // Row two marks six. If row three clears it before filling, the
+    // traversal must keep the original first product of row three.
+    MirFunction table(bool clear) => MirFunction(
+      (library: 'test', name: 'marks'),
+      [
+        BasicBlock(
+          b(0),
+          [v(0)],
+          [
+            (v(1), IntLiteral(1)),
+            (v(2), IntLiteral(2)),
+            (v(3), IntAdd(v(0), v(1))),
+            (v(13), IntLiteral(0)),
+            (v(4), NewByteList(0, v(3))),
+          ],
+          Jump(Edge(b(1), [v(2), v(13)])),
+        ),
+        BasicBlock(
+          b(1),
+          [v(5), v(16)],
+          [
+            (v(15), ReadByte(v(4), v(0))),
+            (v(17), IntAdd(v(16), v(15))),
+            (v(6), IntLess(v(0), v(5))),
+          ],
+          Branch(v(6), Edge(b(6)), Edge(b(2))),
+        ),
+        BasicBlock(b(2), [], [
+          (v(7), IntAdd(v(5), v(5))),
+          if (clear) (v(14), WriteByte(v(4), v(0), v(13))),
+        ], Jump(Edge(b(3), [v(7)]))),
+        BasicBlock(
+          b(3),
+          [v(8)],
+          [(v(9), IntLess(v(0), v(8)))],
+          Branch(v(9), Edge(b(5)), Edge(b(4))),
+        ),
+        BasicBlock(b(4), [], [
+          (v(10), FillBits(v(4), v(8), v(0), v(5), 1)),
+        ], Jump(Edge(b(5)))),
+        BasicBlock(b(5), [], [
+          (v(11), IntLiteral(1)),
+          (v(12), IntAdd(v(5), v(11))),
+        ], Jump(Edge(b(1), [v(12), v(17)]))),
+        BasicBlock(b(6), [], [], Return(v(17))),
+      ],
+    );
+    final single = table(false), shared = table(true);
+    expect(reduceProductWrites(single), isNot(same(single)));
+    expect(reduceProductWrites(shared), same(shared));
+  });
 }

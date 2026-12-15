@@ -375,6 +375,7 @@ Iterable<LirFunction> _managedServices(
     layouts: heap?.classes.values ?? layouts,
     entries: calls,
     grant: grant,
+    ownsCursor: heap == null && !used.contains(heapState),
   );
   assert(_verifiedHeap(functions, pages));
   final bodies = {for (final f in functions) f.declaration: f};

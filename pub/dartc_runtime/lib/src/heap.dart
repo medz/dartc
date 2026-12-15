@@ -159,6 +159,7 @@ List<LirFunction> heapServices(
   Iterable<HeapLayout> layouts = const [],
   Set<Declaration> entries = const {},
   InitialGrant? grant,
+  bool ownsCursor = false,
 }) {
   final storage = HeapStorage(
     layouts,
@@ -168,11 +169,12 @@ List<LirFunction> heapServices(
   );
   final features = _Features(layouts, entries, storage);
   final reuse = storage.indexed;
+  final alone = ownsCursor && storage._rootless && entries.length == 1;
   return [
     _reserveInstance(allocateInitialized),
-    if (entries.contains(allocateBytes)) _array(pages, allocateBytes, 1),
+    if (entries.contains(allocateBytes)) _array(pages, allocateBytes, 1, alone),
     if (entries.contains(allocateReferences))
-      _array(pages, allocateReferences, 8),
+      _array(pages, allocateReferences, 8, alone),
     for (final MapEntry(key: n, value: id) in referenceAllocations.entries)
       if (entries.contains(id))
         _reserveInstance(
@@ -224,28 +226,38 @@ const _returnsReference = CallSignature(returnsReference: true);
 
 /// An inline object is ready to scan as soon as its caller receives it.
 /// Only the tag and element count cross the call.
-LirFunction _array(PageServices pages, Declaration id, int stride) {
+LirFunction _array(PageServices pages, Declaration id, int stride, bool alone) {
   final f = WordBuilder(id);
-  final entry = f.block(2), b = f.block(), exhausted = f.block();
+  final entry = f.block(2), fits = f.block(), exhausted = f.block();
   final [tag, length] = entry.parameters;
   // Test the element count before scaling it or adding the header.
   final limit = (_reserve - heapFormat.payload) ~/ stride;
   entry.end = Branch(
     entry.add(SignedLessI64(entry.number(limit), length)),
     exhausted.edge(),
-    b.edge(),
+    fits.edge(),
   );
   _abort(exhausted, pages);
-  final payload = stride == 1 ? length : b.scaled(length, stride);
-  final bytes = b.alignedBytes(b.offset(payload, heapFormat.payload));
-  final result = b.add(
-    CallDirect(
-      allocateObject,
-      [tag, bytes],
-      collects: true,
-      signature: _returnsReference,
-    ),
-  );
+  final payload = stride == 1 ? length : fits.scaled(length, stride);
+  final bytes = fits.alignedBytes(fits.offset(payload, heapFormat.payload));
+  final WordBlock b;
+  final ValueId result;
+  if (alone) {
+    // Every older allocation is dead. No caller can observe a cursor,
+    // a grant number or a high water mark between these requests.
+    (b, result) = _Arena(f, fits, pages, _reserve).base();
+    b.add(StoreWord(result, tag, .word));
+  } else {
+    b = fits;
+    result = b.add(
+      CallDirect(
+        allocateObject,
+        [tag, bytes],
+        collects: true,
+        signature: _returnsReference,
+      ),
+    );
+  }
   // Clear the type, elements and final padding even on a recycled grant.
   final start = heapFormat.offsetOf(0);
   b.add(

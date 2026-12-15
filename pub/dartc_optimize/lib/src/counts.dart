@@ -1,8 +1,15 @@
 part of '../dartc_optimize.dart';
 
-MirFunction _foldScans(MirFunction f) {
-  final runs = scanByteRuns(f);
-  return identical(runs, f) ? f : countZeroSuffixes(runs);
+MirFunction _byteLoops(MirFunction f) {
+  for (final b in f.blocks) {
+    for (final (_, op) in b.definitions) {
+      if (op is NewByteList) {
+        final runs = fillBitRuns(simplifyIndexChecks(f));
+        return reduceProductWrites(scanByteRuns(runs));
+      }
+    }
+  }
+  return f;
 }
 
 /// Once a test against an invariant holds at a hit, it holds at every

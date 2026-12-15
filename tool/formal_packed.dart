@@ -43,8 +43,13 @@ void _packedPlan(StringBuffer out, MirFunction f, {required bool compact}) {
   }
 }
 
-MirFunction _flagsBody(int bit, {bool individual = false}) {
+MirFunction _flagsBody(
+  int bit, {
+  bool individual = false,
+  bool successor = false,
+}) {
   const v = ValueId.new;
+  final length = successor ? v(16) : v(0);
   return MirFunction(
     (library: 'packed', name: 'flags'),
     [
@@ -52,14 +57,15 @@ MirFunction _flagsBody(int bit, {bool individual = false}) {
         BlockId(0),
         [v(0), v(1), v(2), v(3), v(4)],
         [
-          (v(5), NewByteList(7, v(0))),
           (v(6), IntLiteral(0)),
           (v(7), IntLiteral(1)),
+          if (successor) (length, IntAdd(v(1), v(7))),
+          (v(5), NewByteList(7, length)),
           if (bit == 0) (v(8), FillBits(v(5), v(6), v(1), v(7), 1)),
           (v(9), FillBits(v(5), v(2), v(1), v(3), bit)),
           if (individual) (v(10), WriteByte(v(5), v(2), v(6))),
-          (v(11), ScanBytes(v(5), v(4), v(0), true)),
-          (v(12), CountZeroBytes(v(5), v(4), v(0))),
+          (v(11), ScanBytes(v(5), v(4), length, true)),
+          (v(12), CountZeroBytes(v(5), v(4), length)),
           (v(13), IntLiteral(1024)),
           (v(14), IntMultiply(v(11), v(13))),
           (v(15), IntAdd(v(14), v(12))),
@@ -114,13 +120,17 @@ void _packedTrace(
 void _packedTraces(StringBuffer out) {
   _packedPlan(out, _flagsBody(1, individual: true), compact: false);
   for (final bit in [0, 1]) {
-    final f = _flagsBody(bit);
+    final f = _flagsBody(bit, successor: bit == 1);
     verifyMir(f, .functionOptimization, const {});
     _packedPlan(out, f, compact: true);
     final code = f.lower();
     verifyLir(code, {allocateBytes: 2});
     for (final n in [0, 1, 7, 8, 9, 63, 64, 65, 127, 128, 129]) {
       _packedTrace(out, code, bit, n, 0, 1, n ~/ 2);
+    }
+    // A partial last word may contain only padding after the start.
+    for (final n in [63, 64, 65]) {
+      _packedTrace(out, code, bit, n, 0, 3, n);
     }
     for (final step in [
       2,

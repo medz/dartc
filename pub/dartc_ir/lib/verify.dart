@@ -252,6 +252,8 @@ final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
   bool _hasResult(O op) => switch (op) {
     WriteField() ||
     WriteCell() ||
+    WriteByte() ||
+    FillBits() ||
     KeepAlive() ||
     StoreWord() ||
     RetainReference() => false,

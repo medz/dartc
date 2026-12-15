@@ -10,7 +10,12 @@ Future<void> _checkBytes(StringBuffer out) async {
     final bodies = await _userMir(file);
     for (final name in names) {
       final f = bodies.values.singleWhere((f) => f.declaration.name == name);
-      _checkRanges(out, f, fills: binary);
+      _checkRanges(
+        out,
+        f,
+        fills: binary,
+        products: file == 'bench/programs/sieve.dart',
+      );
       final after = f.optimize();
       verifyMir(after, .functionOptimization, const {});
       final scan = [
@@ -23,6 +28,7 @@ Future<void> _checkBytes(StringBuffer out) async {
       scans[binary] = (scans[binary] ?? 0) + 1;
     }
   }
+  await _tableRows(out);
   final random = Random(364);
   var guards = 0;
   for (var i = 0; i < 24; i++) {
@@ -106,6 +112,7 @@ void _checkRanges(
   MirFunction f, {
   bool control = false,
   bool fills = false,
+  bool products = false,
 }) {
   final range = IndexRanges.analyze(f).single;
   final checked = simplifyIndexChecks(f);
@@ -120,7 +127,11 @@ void _checkRanges(
   _rewrote(f.blocks.length - checked.blocks.length, 'index tests');
   final filled = fills ? _checkFills(out, checked, encode) : checked;
   _checkScan(out, filled, encode, control);
-  if (fills) _checkCounts(out, scanByteRuns(filled), encode);
+  if (fills) {
+    final runs = scanByteRuns(filled);
+    final counted = _checkCounts(out, runs, encode);
+    if (products) _productRows(out, runs, counted, encode);
+  }
   if (!control) return;
   // Supply a different incoming value for the very same proof.
   final first = f.blocks.first;

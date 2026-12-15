@@ -110,6 +110,24 @@ int _bitMasks(StringBuffer out) {
         out.writeln(
           'example : updates.bit $x = some ($i,$high) := by decide +kernel',
         );
+        final a = Uint32List.sublistView(
+          arm.compileFunction(body, id.name, (d) => d.name).code,
+        );
+        out.writeln(
+          'example : updates.armBit $a = some ($i,$high) := by decide +kernel',
+        );
+        if (i == 0 && !high) {
+          // MOV and LSLV agree on the same register, but MOV has
+          // overwritten the incoming shift distance.
+          final alias = [a[0] & ~31, a[1] & ~(31 << 5), a[2]];
+          out.writeln(
+            'example : updates.armBit $alias = none := by decide +kernel',
+          );
+          final redundant = [0xb8, 1, 0, 0, 0, ...x];
+          out.writeln(
+            'example : updates.bit $redundant = none := by decide +kernel',
+          );
+        }
         if (i == 5 && high) {
           for (final n in [1, 3, 5, 6, 8]) {
             final bad = [...x]..[n] ^= 8;

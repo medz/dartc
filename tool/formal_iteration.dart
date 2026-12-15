@@ -5,6 +5,7 @@ part of 'formal.dart';
 /// at the actual call, including the context argument.
 Future<void> _checkIteration(String lean, String bin) async {
   final out = StringBuffer(
+    'import dartc.optimize.multiples\n'
     'import dartc.optimize.scopes\n'
     'import dartc.optimize.products\n'
     'import dartc.optimize.voidExits\nimport dartc.runtime.batches\nimport dartc.runtime.lines\nimport dartc.runtime.text\nimport dartc.optimize.leaf\nimport dartc.optimize.scalars\n'

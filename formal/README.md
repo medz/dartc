@@ -28,6 +28,8 @@ proof does not cover fails.
 | [Byte runs](lean/dartc/optimize/scans.lean) and [word loads](lean/dartc/optimize/bytes.lean) | Only the index advances. The first zero or the end stops a run. Every read fits | Actual MIR, lowered reads and widths in the sieve and generated programs |
 | [Bit stores](lean/dartc/optimize/strides.lean) and [zero counts](lean/dartc/optimize/counts.lean) | Paired addresses fit, masked stores preserve neighboring bytes and a monotone count covers exactly the suffix | [Source loops and lowered memory traces](../tool/formal_counts.dart) including constant and varying strides |
 | [Byte instructions](lean/dartc/isa/bytes.lean) | Both ABIs address the same byte and return the same value. Block placement is a permutation | [Machine code for all argument pairs](../tool/formal_byte_isa.dart) and placement of the sieve and argument loops |
+| [Product table rows](lean/dartc/optimize/multiples.lean) | Every earlier product stays covered after skipping marked rows and writing from the diagonal | [Actual MIR rewrites](../tool/formal_multiples.dart) of plain and filtered traversals, including changes to the guards, square and step |
+| [Single array allocator](lean/dartc/runtime/soleArray.lean) | Each request fits the reservation or fails. Reuse clears all fields and padding before installing the count | [LIR effects](../tool/formal_sole_array.dart) of both array allocators under all three ABIs, including mapping failure, maximum lengths and a missing clear |
 | [Binary storage](lean/dartc/lowering/packed.lean) | Private uses, bounds, search, masks, advancement and population | [MIR uses and LIR memory traces](../tool/formal_packed.dart) for both layouts |
 | [Word updates](lean/dartc/isa/updates.lean) | Same effective address, bits read and written, shift and complement | [Final instructions](../tool/formal_updates.dart) with aliased and distinct argument positions |
 | [Population count](lean/dartc/isa/population.lean) | Both targets count the same bits and the spill sequence restores RAX | [Final code](../tool/formal_updates.dart) for six argument locations and a register-pressure case |
@@ -273,6 +275,10 @@ The reservation covers at most 2³³ bytes, hence at most 2³⁶ elements.
 `padding` and `search` use zero initialization and the first set bit
 of the masked complement. `formed`, `window_bit` and `coverage` establish
 the first unvisited index and the selected columns of each full window.
+`dense` and `guarded` justify the unsigned range check and the
+loop-invariant last full window. `inclusive` reconstructs a length
+from a checked successor, even for the empty array. `suffix` and
+`prefixMask` cover every visited word and the masked first word.
 `pair_progress` distinguishes advancing pairs from zero-stride repetition.
 `population` checks the word sum against the population of a bit vector.
 `agrees` checks actual scalar executions against an elementwise model,
@@ -283,8 +289,11 @@ These traces sample compositions of the local rules.
 AND or OR, and the x64 memory instruction with or without a scaled index.
 It compares their effects at arbitrary argument values and initial memory
 against the unfused address calculation. `clear`, `unique` and `shifted`
-check BIC and the register form of BTS with an optional negation. Argument
-positions come from the input function. The decoders assume the platform
+check BIC and the register form of BTS with an optional negation.
+`armShifted` reads the initial literal and the shift directly from the
+AArch64 words and rules out overwriting the shift input. A redundant
+constant load on x64 or a clobbered shift distance on AArch64 fails.
+Argument positions come from the input function. The decoders assume the platform
 ABI, reserved scratch registers and exclusive access to ordinary memory.
 They cover these complete leaf encodings. They do not infer liveness in
 other functions or establish atomicity for concurrent updates.

@@ -97,14 +97,21 @@ theorem clear (ok : bic a = some (i,j)) (args : Nat → Word) :
   change args j &&& ~~~(args i) = _
   bv_decide
 
--- XOR RAX,RAX on a full word, then the register form of BTS. A copy may
--- already have materialized the literal before clearing the result.
+-- MOVZ or MOVN defines the shifted operand. It may not clobber
+-- the input register. LSLV uses the low six bits of that input.
+def armBit (code : List Nat) : Option (Nat × Bool) := do
+  let [move,op,0xd65f03c0] := code | none
+  let src := move % 32
+  let i := op / 65536 % 32
+  let high := move == 0x92800000 + src
+  guard (i < 8 ∧ src ≠ i ∧ (src < 8 ∨ src = 16))
+  guard (high ∨ move = 0xd2800020 + src)
+  guard (op = 0x9ac02000 + i*65536 + src*32)
+  return (i,high)
+
+-- XOR RAX,RAX and BTS synthesize the mask without a live constant.
 def bit (code : List Nat) : Option (Nat × Bool) := do
-  let body := match code with
-    | 0xb8 :: 1 :: 0 :: 0 :: 0 :: rest => rest
-    | 0x48 :: 0xc7 :: 0xc0 :: 255 :: 255 :: 255 :: 255 :: rest => rest
-    | _ => code
-  let 0x48 :: 0x31 :: 0xc0 :: rex :: 0x0f :: 0xab :: rm :: tail := body | none
+  let 0x48 :: 0x31 :: 0xc0 :: rex :: 0x0f :: 0xab :: rm :: tail := code | none
   guard ((rex = 0x48 ∨ rex = 0x4c) ∧ 192 ≤ rm ∧ rm < 256 ∧ rm % 8 = 0)
   let i ← indexed.argument false ((rm-192)/8 + rex/4%2*8)
   match tail with
@@ -129,5 +136,26 @@ theorem shifted (ok : bit x = some (i,high)) (args : Nat → Word) :
   cases high
   · rfl
   · exact congrArg some BitVec.shiftLeft_neg.symm
+
+def armValue (move op : Nat) (args : Nat → Word) :=
+  let i := op / 65536 % 32
+  let src := op / 32 % 32
+  let n : Word := if move / 32 = 0x92800000 / 32 then -1 else 1
+  let read := fun r => if r = move % 32 then n else args r
+  read src <<< ((read i).toNat % 64)
+
+theorem armShifted (ok : armBit a = some (i,high)) (args : Nat → Word) :
+    ∃ move op, a = [move,op,0xd65f03c0] ∧
+      armValue move op args =
+        (((if high then (-1) else 1) : Word) <<< ((args i).toNat % 64)) := by
+  unfold armBit at ok
+  split at ok <;> try contradiction
+  rename_i move op
+  simp [Option.bind_eq_some_iff,guard] at ok
+  obtain ⟨⟨_,distinct,_⟩,enc,form,rfl,rfl⟩ := ok
+  refine ⟨move,op,rfl,?_⟩
+  have src : op / 32 % 32 = move % 32 := by omega
+  have decode : move / 32 = 0x92800000 / 32 ↔ move = 0x92800000 + move % 32 := by omega
+  simp only [armValue,src,Ne.symm distinct,↓reduceIte,decode,beq_iff_eq]
 
 end updates

@@ -18,7 +18,7 @@ Future<void> _arrayStorage(List<String> lines) async {
           late String metadata;
           final result = plan.command(
             identifier: source,
-            namesFunctions: false,
+            namesFunctions: true,
             collectsAlways: always,
             contract: SsaCodeContract(
               requiredBodies: {declarationOf(entry)},
@@ -29,9 +29,18 @@ Future<void> _arrayStorage(List<String> lines) async {
           if (result case SsaCommandFallback(:final reason)) {
             throw StateError('$source $target always=$always: $reason');
           }
-          final data = ByteData.sublistView(
-            (result as SsaCommandImage).image.bytes,
+          final image = (result as SsaCommandImage).image.bytes;
+          final data = ByteData.sublistView(image);
+          // Read the linked service names, including the terminator.
+          // A prefix match would confuse allocate with allocateBytes.
+          final strings = latin1.decode(image);
+          final arrays = strings.contains('dartc:runtime.allocateBytes\x00');
+          final general = strings.contains('dartc:runtime.allocate\x00');
+          void linked(bool seen, bool expected) => lines.add(
+            'example : sole_array.linked $empty $always $arrays $seen = $expected := by decide +kernel',
           );
+          linked(general, true);
+          linked(!general, false);
           final (lower, start, bytes, end) = target == Target.macosArm64
               ? _machStorage(data)
               : _elfStorage(data);

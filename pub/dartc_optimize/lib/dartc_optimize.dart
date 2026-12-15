@@ -9,6 +9,7 @@ part 'src/boolean_returns.dart';
 part 'src/bounds.dart';
 part 'src/scans.dart';
 part 'src/counts.dart';
+part 'src/multiples.dart';
 part 'src/strides.dart';
 part 'src/leaf_calls.dart';
 part 'src/readers.dart';
@@ -53,11 +54,7 @@ extension MirOptimization on MirFunction {
   /// made around them into loops, and bypasses empty arms of conditionals.
   MirFunction optimize() {
     final loops = constructInLoops(
-      accumulateSums(
-        _foldBooleanReturns(
-          _foldScans(fillBitRuns(simplifyIndexChecks(_foldLocalValues(this)))),
-        ),
-      ),
+      accumulateSums(_foldBooleanReturns(_byteLoops(_foldLocalValues(this)))),
     );
     final folded = foldIntegerLoops(loops);
     final live = identical(folded, loops)

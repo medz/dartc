@@ -9,10 +9,11 @@ extension on _Lowering {
       _ => null,
     };
     final base = _byteBase(op.list);
-    final packed = _packed.contains(op.list);
+    final packed = _packed.containsKey(op.list);
+    final unit = packed ? _add(CopyI64(_literal(1))) : null;
     var start = op.start;
-    if (packed) {
-      start = _bitWindows(op, base);
+    if (unit != null) {
+      start = _bitWindows(op, base, unit);
     } else if (fixed == null || (fixed > 0 && fixed <= 4)) {
       final tail = block();
       if (fixed == null) {
@@ -35,7 +36,7 @@ extension on _Lowering {
     final bound = _add(SubI64(op.last, op.step));
     final delta = _add(AddI64(op.step, op.step));
     final second = packed ? null : _add(AddI64(base, op.step));
-    final value = _add(CopyI64(_literal(packed ? 1 : op.bit)));
+    final value = unit ?? _add(CopyI64(_literal(op.bit)));
     void store(ValueId at, [ValueId? other]) {
       if (packed) {
         _markBits(op.bit, _add(ShiftLeftI64(value, at)), base, at);

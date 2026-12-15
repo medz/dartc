@@ -35,7 +35,7 @@ MirFunction scanByteRuns(MirFunction body) {
           range._ops[load.list] is! NewByteList ||
           (range._ops[load.list] as NewByteList).length != range.length ||
           !_onlyTest(body, read, value) ||
-          !_incrementsOnly(header, index, branch.yes, blocks)) {
+          !_advances(header, index, branch.yes, blocks)) {
         continue;
       }
 
@@ -107,11 +107,24 @@ bool _onlyTest(MirFunction f, BasicBlock<MirOp> read, ValueId value) {
 
 // A zeroed byte array stays binary if the allocation has no aliases
 // and every possible write supplies a literal zero or one.
-bool _binaryBytes(MirFunction f, ValueId list, Map<ValueId, MirOp> ops) {
+// A row proof also needs a single writer. Its other reads may
+// include the search and count introduced by earlier passes.
+bool _binaryBytes(
+  MirFunction f,
+  ValueId list,
+  Map<ValueId, MirOp> ops, {
+  BasicBlock<MirOp>? writer,
+}) {
   for (final b in f.blocks) {
     for (final (_, op) in b.definitions) {
       if (!mirInputs(op).contains(list)) continue;
       if (op is ReadByte && op.list == list) continue;
+      if (writer != null) {
+        if (b == writer) continue;
+        if (op is ScanBytes && op.list == list) continue;
+        if (op is CountZeroBytes && op.list == list) continue;
+        return false;
+      }
       if (op is FillBits && op.list == list) continue;
       if (op is WriteByte &&
           op.list == list &&
@@ -129,14 +142,24 @@ bool _binaryBytes(MirFunction f, ValueId list, Map<ValueId, MirOp> ops) {
   return true;
 }
 
-// Bind parameters simultaneously. The only change on the edge back to
-// the test must be index+1. Every operation on that path must be pure.
-bool _incrementsOnly(
+typedef _RowPath = ({
+  ValueId hit,
+  Set<BlockId> from,
+  Map<BlockId, List<BasicBlock<MirOp>>> incoming,
+});
+
+// Bind parameters simultaneously. A scan can skip only a pure
+// increment. A table row keeps the arithmetic on the return path
+// and can advance from a search hit, with no other incoming edges.
+bool _advances(
   BasicBlock<MirOp> header,
   ValueId index,
   Edge edge,
-  Map<BlockId, BasicBlock<MirOp>> blocks,
-) {
+  Map<BlockId, BasicBlock<MirOp>> blocks, {
+  _RowPath? row,
+}) {
+  var from = row?.from;
+  final source = row?.hit ?? index;
   final visited = <BlockId>{};
   final aliases = <ValueId, ValueId>{};
   ValueId read(ValueId v) => aliases[v] ?? v;
@@ -144,6 +167,15 @@ bool _incrementsOnly(
   while (edge.block != header.id) {
     final b = blocks[edge.block]!;
     if (!visited.add(b.id) || b.end is! Jump) return false;
+    if (row != null) {
+      final incoming = row.incoming[b.id]!;
+      final allowed = from!;
+      if (incoming.length != allowed.length ||
+          incoming.any((p) => !allowed.contains(p.id))) {
+        return false;
+      }
+      from = {b.id};
+    }
     final args = edge.arguments.map(read).toList();
     for (final (i, p) in b.parameters.indexed) {
       aliases[p] = args[i];
@@ -151,10 +183,12 @@ bool _incrementsOnly(
     for (final (v, op) in b.definitions) {
       if (op is IntLiteral && op.value == 1) {
         ones.add(v);
-      } else if (op is IntAdd &&
-          read(op.left) == index &&
-          ones.contains(read(op.right))) {
-        increments.add(v);
+      } else if (op is IntAdd) {
+        if (read(op.left) == source && ones.contains(read(op.right))) {
+          increments.add(v);
+        } else if (row == null) {
+          return false;
+        }
       } else {
         return false;
       }
@@ -163,7 +197,11 @@ bool _incrementsOnly(
   }
   for (final (i, p) in header.parameters.indexed) {
     final v = read(edge.arguments[i]);
-    if (p == index ? !increments.contains(v) : p != v) return false;
+    if (p == index) {
+      if (!increments.contains(v)) return false;
+    } else if (row == null && p != v) {
+      return false;
+    }
   }
   return true;
 }

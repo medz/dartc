@@ -73,7 +73,7 @@ extension on _Emitter {
   void _shiftLeft(int d, ValueId left, ValueId right) {
     // A single bit needs no fixed count register. Negating it gives
     // a high mask with the same number of low zeros.
-    final bits = alloc.constants[left] ?? _copies[left];
+    final bits = alloc.constants[left];
     if (bits == 1 || bits == -1) {
       final index = _read(right, _other);
       final target = index == d ? _tmp : d;
