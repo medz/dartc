@@ -391,6 +391,15 @@ branches over the first return. The checker assumes ordinary ABI entry
 and return and models the integer result. It does not cover arbitrary
 surrounding code or spills.
 
+`series.sound` decodes complete A64 and x64 leaves for adjacent literal
+stores. It compares every field and value with the scalar LIR, including
+wrapping and descending sequences. `lanes` proves that the two lanes,
+advanced by twice the difference, produce the same ordered writes.
+`countdown` justifies the four-pair loop's decreasing counter.
+The operands are valid fields in a single owner-local object. These
+leaves have no floating-point arguments, spills or intervening calls.
+Shifting both generated loops by a word must fail the check.
+
 `address_sound` checks the REX, ModR/M, SIB and
 signed displacement of a 64-bit x86-64 LEA for every register state. It covers
 base-relative operands. Symbol references are left to the linker.

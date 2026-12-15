@@ -88,6 +88,7 @@ part 'formal_threads.dart';
 part 'formal_text.dart';
 part 'formal_trace.dart';
 part 'formal_updates.dart';
+part 'formal_series.dart';
 part 'formal_word_isa.dart';
 part 'formal_x64.dart';
 

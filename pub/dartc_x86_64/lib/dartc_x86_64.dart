@@ -71,6 +71,8 @@ enum Sse(final int opcode, [final int? predicate]) {
   divpd(0x660f5e),
   sqrtpd(0x660f51),
   paddd(0x660ffe),
+  paddq(0x660fd4),
+  punpcklqdq(0x660f6c),
   psubd(0x660ffa),
   pand(0x660fdb),
   por(0x660feb),

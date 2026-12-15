@@ -70,6 +70,11 @@ final class _Emitter(
           j += 3;
           continue;
         }
+        if (alloc.wordSeries(ops, j) case final run?) {
+          _series(run);
+          j += run.groups * 16 - 1;
+          continue;
+        }
         final indexed = _address(ops, j);
         if (indexed != null) {
           (id, op) = ops[++j];
@@ -112,11 +117,8 @@ final class _Emitter(
           continue;
         }
         final at = alloc.locations[id]!;
-        a.loadWidth(
-          _width(op.width),
-          at.isRegister ? at.register : _tmp,
-          source,
-        );
+        final dst = at.isRegister ? at.register : _tmp;
+        a.loadWidth(_width(op.width), dst, source);
         if (!at.isRegister) _store(_tmp, at.slot);
       }
       _transfer(block.end, blocks.elementAtOrNull(i + 1)?.id, comparison);
