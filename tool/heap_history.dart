@@ -55,7 +55,7 @@ extension on _Comparison {
     if (report != 'backend=ssa target=$_host') throw StateError(report);
     await _contract(name, source.path, longer, backend: report);
     if (!expected.accepts(_run(longer, p.args))) throw StateError(name);
-    _build(compiler, source.path, longer, strict: true);
+    _strictImage(source.path, longer);
     compareExecutables(
       'long-$name',
       before,

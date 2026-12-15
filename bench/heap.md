@@ -62,6 +62,13 @@ Choose two revisions supporting `--only-ssa`. The tool checks the strict
 build separately for each revision, including the refusals for applications
 that need code from the existing compiler.
 
+Select `ssa_programs` or pass `--ssa-programs` to compare only complete SSA
+executables. The runner requires the historical programs, object workloads,
+short and retained lists and independent scalar work to use SSA. It compares
+the default and strict SHA-256 digests before timing. Mixed executables
+still run against their independent answers and call contracts. They do not
+contribute SSA performance records.
+
 For native references, select only `heap` or append `--references` to
 the command above. This runs all eight shared heap comparisons per host,
 plus the [historical controls](history.md), the 2,000-list input and

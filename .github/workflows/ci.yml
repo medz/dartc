@@ -20,6 +20,10 @@ on:
         description: Run heap references. Select parallel too for the complete suite
         type: boolean
         default: false
+      ssa_programs:
+        description: Time only fully SSA-compiled heap programs and keep mixed correctness checks
+        type: boolean
+        default: false
       parallel_base:
         description: Compiler revision to compare on the same hosts
         type: string
@@ -169,10 +173,14 @@ jobs:
         env:
           BASE: ${{ inputs.parallel_base }}
           PARALLEL: ${{ inputs.parallel }}
+          SSA_PROGRAMS: ${{ inputs.ssa_programs }}
         run: |
           extra=()
           if [ "$PARALLEL" != true ]; then
             extra=(--references)
+          fi
+          if [ "$SSA_PROGRAMS" = true ]; then
+            extra+=(--ssa-programs)
           fi
           dart run tool/heap_bench.dart "$BASE" build/dartc-before build/dartc "${extra[@]}" | tee -a "$GITHUB_STEP_SUMMARY" build/heap.log
       - name: Measure native execution and self-hosting

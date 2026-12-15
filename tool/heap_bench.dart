@@ -17,6 +17,7 @@ part 'heap_history.dart';
 part 'heap_workloads.dart';
 
 const _strict = ['--only-ssa', '--report-backend'];
+const _ssaPrograms = {'short', 'kept', ..._historical, 'scalar'};
 const _nativeRounds = {
   'many': 2000000,
   'crossing': 20000,
@@ -27,10 +28,10 @@ const _nativeRounds = {
 final _host = hostTarget!.label.replaceAll('_', '-');
 
 Future<void> main(List<String> args) async {
-  final references = args.lastOrNull == '--references';
-  final [base, previous, compiler] = references
-      ? args.sublist(0, args.length - 1)
-      : args;
+  final options = [...args];
+  final references = options.remove('--references');
+  final ssaPrograms = options.remove('--ssa-programs');
+  final [base, previous, compiler] = options;
   requireCommittedSources(Directory.current.path);
   final scratch = Directory('.dart_tool').absolute.createTempSync('heap-');
   try {
@@ -55,6 +56,7 @@ Future<void> main(List<String> args) async {
       scratch,
       timer,
       references,
+      ssaPrograms,
     );
     if (!references) await suite.boundary();
     for (final program in _programs(scratch)) {
@@ -76,11 +78,20 @@ final class _Comparison(
   final Directory scratch,
   final String timer,
   final bool references,
+  final bool ssaPrograms,
 ) {
   late final Map<String, double> _listTimes;
   final _objectTimes = <String, Map<String, double>>{};
 
   String path(String file) => '${scratch.path}/$file';
+
+  void _strictImage(String source, String binary) {
+    final original = _hash(binary);
+    _build(compiler, source, binary, strict: true);
+    if (original != _hash(binary)) {
+      throw StateError('Default and strict SSA images differ for $binary.');
+    }
+  }
 
   void _controls() {
     for (final (name, answer) in [
@@ -89,6 +100,7 @@ final class _Comparison(
       ('collection/events', '24\n'),
       ('collection/grants', '41\n73\n'),
       ('collection/storage', ''),
+      ('collection/renew', ''),
       ('collection/leases', '202\n'),
     ]) {
       final control = File('test/$name.dart').absolute.path;
@@ -187,12 +199,19 @@ final class _Comparison(
     print('Required stdout SHA-256 `${expected.hash}`.');
     _checkStrict(previous, p, 'before-$name', oldReport, expected);
     final pure = report == 'backend=ssa target=$_host';
-    if (const {'short', 'kept', ..._historical, 'scalar'}.contains(name) &&
-        !pure) {
+    if (_ssaPrograms.contains(name) && !pure) {
       throw StateError('$name requires complete SSA ownership.');
     }
     final strict = _checkStrict(compiler, p, name, report, expected);
     await _contract(name, source, after, backend: report);
+    if (strict == null && ssaPrograms) {
+      if (!expected.accepts(_run(after, args))) throw StateError(name);
+      print('Mixed program verified. No SSA timing for $name.');
+      return;
+    }
+    if (strict != null && _hash(strict) != _hash(after)) {
+      throw StateError('Default and strict SSA images differ for $name.');
+    }
     final rounds =
         _nativeRounds[name] ??
         switch (name) {
@@ -207,7 +226,7 @@ final class _Comparison(
     compareExecutables(
       name,
       before,
-      after,
+      strict ?? after,
       args,
       expected,
       scratch,
@@ -280,7 +299,7 @@ final class _Comparison(
       if (report != 'backend=mixed target=$_host') throw StateError(report);
     } else {
       if (report != 'backend=ssa target=$_host') throw StateError(report);
-      _build(compiler, batch.path, longer, strict: true);
+      _strictImage(batch.path, longer);
     }
     await _contract(name, batch.path, longer, backend: report);
     final old = path('before-long-$name');
@@ -343,7 +362,7 @@ final class _Comparison(
       name: '$name-$rounds-${input.uri.pathSegments.last}',
       arguments: arguments,
       rounds: rounds,
-      options: name == 'short' || name == 'kept'
+      options: _ssaPrograms.contains(name) || ssaPrograms
           ? _strict
           : ['--report-backend'],
     );
@@ -416,6 +435,8 @@ final class _Comparison(
 
 /// Compare the CLI artifact with one built under the actual body and call
 /// contract. Naming a function in a symbol table cannot establish a call.
+Digest _hash(String path) => sha256.convert(File(path).readAsBytesSync());
+
 Future<void> _contract(
   String name,
   String source,
