@@ -52,23 +52,6 @@ const _top = 136, _spent = 144;
 const _back = 152, _bscan = 160;
 const _ahead = _bscan + 8, _edge = _ahead + 8;
 
-/// Variable-width objects need a size index when grants survive an allocation.
-/// The linker and the generated services use the same storage decision.
-final class const HeapStorage._(final int bytes, {final bool indexed = false}) {
-  factory(Iterable<HeapLayout> layouts, {required bool everyAllocation}) {
-    if (!everyAllocation && layouts.any((c) => c.stride != 0)) {
-      return const HeapStorage._(heapStateBytes, indexed: true);
-    }
-    if (layouts.any((c) => c.weak?.native != null)) {
-      return const HeapStorage._(_releasing + 8);
-    }
-    if (layouts.any((c) => c.weak?.dartEvent == true)) {
-      return const HeapStorage._(_deliveries + 8);
-    }
-    return ._(layouts.any((c) => c.weak != null) ? _waiting + 8 : _budget + 8);
-  }
-}
-
 // Four occupancy words cover a group. Every run that wide includes
 // a full word. Use exact eight-byte steps below it and exponents above.
 const _groupShift = 12, _group = 1 << _groupShift;
@@ -144,8 +127,11 @@ final class _Features(
       .firstOrNull;
   bool get native => entries.contains(registerResource);
   bool get dartEvents => entries.contains(nextAttachment);
-  int get mapped =>
-      _workEnd + (dartEvents ? _vectorBytes : 0) + (native ? _vectorBytes : 0);
+  int get mapped => storage._rootless
+      ? _reserve
+      : _workEnd +
+            (dartEvents ? _vectorBytes : 0) +
+            (native ? _vectorBytes : 0);
 }
 
 /// Native bodies use one cursor, mark set, work area and frame map. Callers
@@ -161,7 +147,12 @@ List<LirFunction> heapServices(
   Iterable<HeapLayout> layouts = const [],
   Set<Declaration> entries = const {},
 }) {
-  final storage = HeapStorage(layouts, everyAllocation: everyAllocation);
+  final storage = HeapStorage(
+    layouts,
+    everyAllocation: everyAllocation,
+    frames: frames,
+    roots: roots,
+  );
   final features = _Features(layouts, entries, storage);
   final reuse = storage.indexed;
   return [
@@ -180,16 +171,11 @@ List<LirFunction> heapServices(
     for (final MapEntry(key: bytes, value: id) in fixedAllocations.entries)
       if (entries.contains(id))
         _reserveInstance(id, fixed: bytes, lease: reuse),
-    _allocate(
-      pages,
-      everyAllocation: everyAllocation,
-      reuse: reuse,
-      capture: frames?._registers,
-    ),
+    _Allocator(pages, everyAllocation, storage, frames?._registers).build(),
     if (remembers) _remember(),
     if (reuse)
       _Refill().build()
-    else
+    else if (!storage._rootless)
       _hole(everyAllocation: everyAllocation, compact: features.compact),
     frameLookup(instructionBytes),
     _Collector(
@@ -369,187 +355,159 @@ LirFunction _reserveInstance(
 /// A refill can consume a free run, trigger collection or extend the
 /// arena. Exhausting the reservation requires a full trace first.
 /// A stress allocation collects first and consumes its whole grant.
-LirFunction _allocate(
-  PageServices pages, {
-  required bool everyAllocation,
-  required bool reuse,
-  required Set<int>? capture,
-}) {
+final class _Allocator(
+  final PageServices pages,
+  final bool everyAllocation,
+  final HeapStorage storage,
+  final Set<int>? capture,
+) {
   final f = WordBuilder(allocateObject);
-  final entry = f.block(2), attempt = f.block(1), short = f.block();
-  final fits = f.block(), later = f.block(), exhausted = f.block();
-  final again = f.block(), grow = f.block();
-  final [tag, bytes] = entry.parameters;
-  CallDirect collect() =>
-      CallDirect(collectGarbage, [], collects: true, capture: capture);
-  if (everyAllocation) entry.add(collect());
-  final heap = entry.add(DataAddress(heapState));
-  entry.end = Jump(attempt.edge([entry.number(everyAllocation ? 1 : 0)]));
+  late final WordBlock again, grow;
+  late final ValueId heap, bytes, collected, start, end;
+  late final Edge retry;
 
-  final collected = attempt.parameters.single;
-  final cursor = attempt.add(LoadWord(heap, .word, _cursor));
-  final limit = attempt.add(LoadWord(heap, .word, _limit));
-  final after = attempt.add(AddI64(cursor, bytes));
-  attempt.end = Branch(
-    attempt.add(SignedLessI64(limit, after)),
-    short.edge(),
-    fits.edge(),
-  );
-  fits.add(StoreWord(heap, after, .word, _cursor));
-  if (everyAllocation) fits.add(StoreWord(heap, after, .word, _limit));
-  fits.add(StoreWord(cursor, tag, .word));
-  fits.end = Return(cursor);
+  LirFunction build() {
+    final reuse = storage.indexed;
+    final entry = f.block(2), attempt = f.block(1), short = f.block();
+    final fits = f.block(), later = storage._rootless ? null : f.block();
+    final exhausted = later == null ? short : f.block();
+    again = f.block();
+    grow = f.block();
+    final tag = entry.parameters.first;
+    bytes = entry.parameters.last;
+    CallDirect collect() =>
+        CallDirect(collectGarbage, [], collects: true, capture: capture);
+    if (everyAllocation) entry.add(collect());
+    heap = entry.add(DataAddress(heapState));
+    entry.end = Jump(attempt.edge([entry.number(everyAllocation ? 1 : 0)]));
 
-  final start = short.add(LoadWord(heap, .word, _start));
-  final end = short.add(LoadWord(heap, .word, _end));
-  final retry = attempt.edge([collected]);
-  if (reuse) {
+    collected = attempt.parameters.single;
+    final cursor = attempt.add(LoadWord(heap, .word, _cursor));
+    final limit = attempt.add(LoadWord(heap, .word, _limit));
+    final after = attempt.add(AddI64(cursor, bytes));
+    attempt.end = Branch(
+      attempt.add(SignedLessI64(limit, after)),
+      short.edge(),
+      fits.edge(),
+    );
+    fits.add(StoreWord(heap, after, .word, _cursor));
+    if (everyAllocation) fits.add(StoreWord(heap, after, .word, _limit));
+    fits.add(StoreWord(cursor, tag, .word));
+    fits.end = Return(cursor);
+
+    start = short.add(LoadWord(heap, .word, _start));
+    end = short.add(LoadWord(heap, .word, _end));
+    retry = attempt.edge([collected]);
+    if (later != null && reuse) {
+      _tryRefill(short, later, exhausted);
+    } else {
+      if (later != null) {
+        final more = short.add(SignedLessI64(limit, end));
+        short.end = Branch(more, later.edge(), exhausted.edge());
+        later.add(CallDirect(_nextHole, [limit]));
+        later.end = Jump(retry);
+      }
+      exhausted.end = Branch(collected, grow.edge(), again.edge());
+    }
+    // Zero until collection, one after a full walk, two after a young one.
+    final young = again.add(collect());
+    again.end = Jump(attempt.edge([again.offset(young, 1)]));
+    final to = reuse ? grow.add(AddI64(end, bytes)) : after;
+    _growArena(to, reuse ? end : null);
+    return f.finish(signature: _returnsReference);
+  }
+
+  void _tryRefill(WordBlock short, WordBlock later, WordBlock exhausted) {
     short.end = Branch(start, later.edge(), again.edge());
     final found = later.add(CallDirect(_reuse, [bytes]));
     later.end = Branch(found, retry, exhausted.edge());
-    _allocationPressure(
-      f,
-      exhausted,
-      grow,
-      again,
-      heap,
-      start,
-      end,
-      bytes,
-      collected,
-    );
-  } else {
-    short.end = Branch(
-      short.add(SignedLessI64(limit, end)),
-      later.edge(),
-      exhausted.edge(),
-    );
-    later.add(CallDirect(_nextHole, [limit]));
-    later.end = Jump(retry);
-    exhausted.end = Branch(collected, grow.edge(), again.edge());
-  }
-  // Zero until collection, one after a full walk, two after a young one.
-  final young = again.add(collect());
-  again.end = Jump(attempt.edge([again.offset(young, 1)]));
-  final to = reuse ? grow.add(AddI64(end, bytes)) : after;
-  _growArena(
-    f,
-    pages,
-    grow,
-    retry,
-    heap,
-    start,
-    to,
-    reuse ? end : null,
-    collected,
-    again.edge(),
-  );
-  return f.finish(signature: _returnsReference);
-}
-
-void _allocationPressure(
-  WordBuilder f,
-  WordBlock exhausted,
-  WordBlock grow,
-  WordBlock again,
-  ValueId heap,
-  ValueId start,
-  ValueId end,
-  ValueId bytes,
-  ValueId collected,
-) {
-  final enough = exhausted.add(
-    SignedLessI64(
-      exhausted.add(
-        AddI64(bytes, exhausted.add(LoadWord(heap, .word, _spent))),
+    final enough = exhausted.add(
+      SignedLessI64(
+        exhausted.add(
+          AddI64(bytes, exhausted.add(LoadWord(heap, .word, _spent))),
+        ),
+        exhausted.add(LoadWord(heap, .word, _budget)),
       ),
-      exhausted.add(LoadWord(heap, .word, _budget)),
-    ),
-  );
-  final pressure = f.block();
-  exhausted.end = Branch(
-    exhausted.add(SelectI64(collected, collected, enough)),
-    grow.edge(),
-    pressure.edge(),
-  );
-  final threshold = pressure.add(LoadWord(heap, .word, _threshold));
-  final budget = pressure.add(LoadWord(heap, .word, _budget));
-  final large = pressure.add(SignedLessI64(budget, pressure.scaled(bytes, 2)));
-  final occupied = pressure.add(LoadWord(heap, .word, _old));
-  final roomy = pressure.add(
-    SignedLessI64(pressure.scaled(occupied, 2), pressure.distance(start, end)),
-  );
-  final trace = pressure.add(SelectI64(large, roomy, large));
-  pressure.add(
-    StoreWord(
-      heap,
-      pressure.add(SelectI64(trace, pressure.number(0), threshold)),
-      .word,
-      _threshold,
-    ),
-  );
-  pressure.end = Jump(again.edge());
-}
-
-void _growArena(
-  WordBuilder f,
-  PageServices pages,
-  WordBlock grow,
-  Edge resume,
-  ValueId heap,
-  ValueId start,
-  ValueId after,
-  ValueId? base,
-  ValueId collected,
-  Edge collect,
-) {
-  final failed = f.block(), grown = f.block(), stop = f.block();
-  final back = base == null
-      ? grow.offset(start, _reserve)
-      : grow.add(LoadWord(heap, .word, _back));
-  grow.end = Branch(
-    grow.add(SignedLessI64(back, after)),
-    failed.edge(),
-    grown.edge(),
-  );
-  // Retry a partial trace once with the remembered generation included.
-  failed.add(StoreWord(heap, failed.number(0), .word, _threshold));
-  failed.end = Branch(
-    failed.add(EqualI64(collected, failed.number(1))),
-    stop.edge(),
-    collect,
-  );
-  _abort(stop, pages);
-
-  final rounded = grown.add(
-    AddI64(start, grown.chunks(grown.distance(start, after))),
-  );
-  if (base != null) {
-    // Available space need only cover the request. Growth can stop
-    // before the next chunk at any whole occupancy-word boundary.
-    final last = grown.smaller(back, rounded);
-    final width = grown.distance(base, after);
-    final k = grown.number(_granule * 64);
-    final extent = grown.scaled(
-      grown.add(UnsignedDivideI64(grown.offset(width, _granule * 64 - 1), k)),
-      _granule * 64,
     );
-    final upper = grown.add(SubI64(back, extent));
-    final small = grown.add(SignedLessI64(width, grown.number(_wide)));
-    ValueId select(ValueId a, ValueId b) => grown.add(SelectI64(small, a, b));
-    final lo = select(base, upper), hi = select(last, back);
-    final next = select(last, base);
-    grown.grant(heap, lo);
-    grown.charge(heap, lo, hi);
-    grown.add(StoreWord(heap, next, .word, _end));
-    grown.add(StoreWord(heap, select(back, upper), .word, _back));
-
-    grown.add(StoreWord(heap, hi, .word, _limit));
-  } else {
-    grown.add(StoreWord(heap, rounded, .word, _end));
-    grown.add(StoreWord(heap, rounded, .word, _limit));
+    final pressure = f.block();
+    exhausted.end = Branch(
+      exhausted.add(SelectI64(collected, collected, enough)),
+      grow.edge(),
+      pressure.edge(),
+    );
+    final threshold = pressure.add(LoadWord(heap, .word, _threshold));
+    final budget = pressure.add(LoadWord(heap, .word, _budget));
+    final large = pressure.add(
+      SignedLessI64(budget, pressure.scaled(bytes, 2)),
+    );
+    final occupied = pressure.add(LoadWord(heap, .word, _old));
+    final roomy = pressure.add(
+      SignedLessI64(
+        pressure.scaled(occupied, 2),
+        pressure.distance(start, end),
+      ),
+    );
+    final trace = pressure.add(SelectI64(large, roomy, large));
+    pressure.add(
+      StoreWord(
+        heap,
+        pressure.add(SelectI64(trace, pressure.number(0), threshold)),
+        .word,
+        _threshold,
+      ),
+    );
+    pressure.end = Jump(again.edge());
   }
-  grown.end = Jump(resume);
+
+  void _growArena(ValueId after, ValueId? base) {
+    final failed = f.block(), grown = f.block(), stop = f.block();
+    final back = base == null
+        ? grow.offset(start, _reserve)
+        : grow.add(LoadWord(heap, .word, _back));
+    grow.end = Branch(
+      grow.add(SignedLessI64(back, after)),
+      failed.edge(),
+      grown.edge(),
+    );
+    // Retry a partial trace once with the remembered generation included.
+    failed.add(StoreWord(heap, failed.number(0), .word, _threshold));
+    failed.end = Branch(
+      failed.add(EqualI64(collected, failed.number(1))),
+      stop.edge(),
+      again.edge(),
+    );
+    _abort(stop, pages);
+
+    final rounded = grown.add(
+      AddI64(start, grown.chunks(grown.distance(start, after))),
+    );
+    if (base != null) {
+      // Available space need only cover the request. Growth can stop
+      // before the next chunk at any whole occupancy-word boundary.
+      final last = grown.smaller(back, rounded);
+      final width = grown.distance(base, after);
+      final k = grown.number(_granule * 64);
+      final extent = grown.scaled(
+        grown.add(UnsignedDivideI64(grown.offset(width, _granule * 64 - 1), k)),
+        _granule * 64,
+      );
+      final upper = grown.add(SubI64(back, extent));
+      final small = grown.add(SignedLessI64(width, grown.number(_wide)));
+      ValueId select(ValueId a, ValueId b) => grown.add(SelectI64(small, a, b));
+      final lo = select(base, upper), hi = select(last, back);
+      final next = select(last, base);
+      grown.grant(heap, lo);
+      grown.charge(heap, lo, hi);
+      grown.add(StoreWord(heap, next, .word, _end));
+      grown.add(StoreWord(heap, select(back, upper), .word, _back));
+
+      grown.add(StoreWord(heap, hi, .word, _limit));
+    } else {
+      grown.add(StoreWord(heap, rounded, .word, _end));
+      grown.add(StoreWord(heap, rounded, .word, _limit));
+    }
+    grown.end = Jump(retry);
+  }
 }
 
 void _initialize(WordBuilder f, WordBlock fits, ValueId cursor, ValueId after) {

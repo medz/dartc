@@ -321,21 +321,28 @@ theorem transfer_sound
       exists_or, exists_eq_left]
     omega
 
--- A command with byte arrays needs indexed storage unless every allocation
--- collects. The sole writable zero-fill section in this program is heap state.
+-- Use the full index for arrays that can survive ordinary allocation.
+-- The sole writable zero-fill section in these programs is heap state.
 def indexedBytes : Nat :=
   let bins := 4096 / 8 + (33 - 12 + 1)
   184 + 7 * 64 * 16 + 8 * ((bins + 63) / 64 + bins)
 
-def storage (always : Bool) (lower first count limit : Nat) : Bool :=
-  decide (count = (if always then 96 else indexedBytes) ∧
-    lower ≤ first ∧ first + count ≤ limit)
+def storage (always empty : Bool) (lower first count limit state layouts maps : Nat) : Bool :=
+  decide (count = (if always || empty then 96 else indexedBytes) ∧
+    count = state ∧ (layouts = 0 ↔ always = false ∧ empty = true) ∧
+    (maps = 0 ↔ empty = true) ∧ lower ≤ first ∧ first + count ≤ limit)
 
-theorem storage_sound (ok : storage always lower first count limit = true)
-    (i : Nat) (touched : i < if always then 96 else indexedBytes) :
+theorem storage_sound (ok : storage always empty lower first count limit state layouts maps = true)
+    (i : Nat) (touched : i < if always || empty then 96 else indexedBytes) :
     lower ≤ first + i ∧ first + i < first + count ∧ first + i < limit := by
-  obtain ⟨size, lo, hi⟩ := of_decide_eq_true ok
+  obtain ⟨size, _, _, _, lo, hi⟩ := of_decide_eq_true ok
   omega
+
+theorem metadata_sound (ok : storage always empty lower first count limit state layouts maps = true)
+    (live : empty = false) : count = state ∧ 0 < layouts ∧ 0 < maps := by
+  obtain ⟨_, bound, desc, stack, _⟩ := of_decide_eq_true ok
+  simp [live] at desc stack
+  exact ⟨bound, Nat.pos_of_ne_zero desc, Nat.pos_of_ne_zero stack⟩
 
 -- Both clear ranges follow the occupied intervals. They stay below
 -- the work stack, leaving the unreached middle of the bitmap alone.

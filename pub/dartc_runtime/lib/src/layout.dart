@@ -82,3 +82,41 @@ final referenceAllocations = <int, Declaration>{
   for (var n = 0; heapFormat.payload + 8 * n <= _lastFixed; n++)
     n: (library: allocateObject.library, name: 'references$n'),
 };
+
+/// Variable-width objects need a size index when grants survive an allocation.
+/// The linker and the generated services use the same storage decision.
+final class const HeapStorage._(
+  final int bytes, {
+  final bool indexed = false,
+  final bool _rootless = false,
+}) {
+  factory(
+    Iterable<HeapLayout> layouts, {
+    required bool everyAllocation,
+    FrameUses? frames,
+    HeapRoots roots = const HeapRoots(),
+  }) {
+    // A complete set of empty safepoints and no other root sources
+    // leave one free run spanning the entire committed extent.
+    if (!everyAllocation &&
+        frames != null &&
+        !frames._saves &&
+        !frames._slots &&
+        roots.globals == null &&
+        roots.suspended == null &&
+        !roots.untyped &&
+        !layouts.any((c) => c.weak != null)) {
+      return const HeapStorage._(_budget + 8, rootless: true);
+    }
+    if (!everyAllocation && layouts.any((c) => c.stride != 0)) {
+      return const HeapStorage._(heapStateBytes, indexed: true);
+    }
+    if (layouts.any((c) => c.weak?.native != null)) {
+      return const HeapStorage._(_releasing + 8);
+    }
+    if (layouts.any((c) => c.weak?.dartEvent == true)) {
+      return const HeapStorage._(_deliveries + 8);
+    }
+    return ._(layouts.any((c) => c.weak != null) ? _waiting + 8 : _budget + 8);
+  }
+}

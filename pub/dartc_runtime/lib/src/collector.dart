@@ -29,8 +29,7 @@ final class _Collector(
 
   LirFunction build() {
     final entry = f.block(), first = f.block(), failed = f.block();
-    final mapped = f.block(), young = f.block(), full = f.block();
-    final walk = f.block();
+    final mapped = f.block(), young = f.block();
     heap = entry.add(DataAddress(heapState));
     start = entry.add(LoadWord(heap, .word, _start));
     entry.end = Branch(start, young.edge(), first.edge());
@@ -45,6 +44,13 @@ final class _Collector(
     _open(mapped, block);
 
     end = young.add(LoadWord(heap, .word, _end));
+    if (features.storage._rootless) {
+      young.grant(heap, start);
+      young.add(StoreWord(heap, end, .word, _limit));
+      young.end = Return(young.number(0));
+      return f.finish();
+    }
+    final full = f.block(), walk = f.block();
     granules = young.lineIndex(start, end);
     if (reuse) {
       far = young.lineIndex(start, young.add(LoadWord(heap, .word, _back)));
@@ -118,12 +124,16 @@ final class _Collector(
 
   void _open(WordBlock mapped, ValueId block) {
     mapped.add(StoreWord(heap, block, .word, _start));
-    mapped.add(StoreWord(heap, mapped.number(1), .word, _epoch));
     final last = mapped.offset(block, _chunk);
     mapped.grant(heap, block);
     // Collecting before every allocation keeps the limit at the cursor.
     mapped.add(StoreWord(heap, everyAllocation ? block : last, .word, _limit));
     mapped.add(StoreWord(heap, last, .word, _end));
+    if (features.storage._rootless) {
+      mapped.end = Return(mapped.number(0));
+      return;
+    }
+    mapped.add(StoreWord(heap, mapped.number(1), .word, _epoch));
     if (reuse) {
       final back = mapped.offset(block, _reserve);
       mapped.add(StoreWord(heap, back, .word, _back));

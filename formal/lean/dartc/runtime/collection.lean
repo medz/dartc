@@ -159,4 +159,24 @@ theorem reusable_sound {capacity : Nat} {live : List Span} {free : Span}
   have := ok.2 r hr
   omega
 
+-- Roots include all published frames and non-stack owners. A full
+-- collection with no roots can reissue the entire grant, even in the
+-- presence of cycles. A region cannot restore the preceding cursor.
+def reissue (roots : List Nat) (base limit prior cursor fresh stop grant : Nat) : Bool :=
+  decide (roots = [] ∧ base < limit ∧ cursor = base ∧ fresh = base ∧
+    stop = limit ∧ grant = (prior + 1) % 2^64)
+
+theorem reissue_sound {roots base limit prior cursor fresh stop grant}
+    (ok : reissue roots base limit prior cursor fresh stop grant = true)
+    (edges : List Edge) :
+    (∀ x, ¬Reachable roots edges x) ∧
+    (∀ b, cursor ≤ b ∧ b < stop ↔ base ≤ b ∧ b < limit) ∧
+    fresh = cursor ∧ grant ≠ prior := by
+  obtain ⟨rfl, lt, rfl, rfl, rfl, rfl⟩ := of_decide_eq_true ok
+  refine ⟨?_, fun _ => Iff.rfl, rfl, by omega⟩
+  intro x hx
+  induction hx with
+  | root h => simp at h
+  | field _ _ ih => exact ih
+
 end collection

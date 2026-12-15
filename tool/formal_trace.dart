@@ -6,6 +6,7 @@ final class _HeapTrace(
   final int unit,
   final bool linux, {
   final bool fixed = false,
+  final FrameUses? frames,
   final bool observers = false,
   final bool nativeResources = false,
 }) {
@@ -36,6 +37,7 @@ final class _HeapTrace(
       (map: _map, abort: _abort, anonymous: linux ? 32 : 4096),
       anchor: 'anchor',
       instructionBytes: unit,
+      frames: frames,
       everyAllocation: false,
       remembers: true,
       layouts: classes.values,

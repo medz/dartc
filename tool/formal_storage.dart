@@ -1,37 +1,74 @@
 part of 'formal.dart';
 
-/// Read the program the OS loads. Here the sole writable zero-fill
-/// section belongs to the heap. No linker-side size is used as an oracle.
-Future<void> _arrayStorage(
-  List<String> lines,
-) => _withEntry('test/collection/storage.dart', (units, entry) {
-  ObjectPlan make(Target target) =>
-      ObjectPlan(units, target: target, entry: entry, cExports: const []);
-  for (final target in Target.values) {
-    for (final always in [false, true]) {
-      final result = make(target).command(
-        identifier: 'arrays',
-        namesFunctions: false,
-        collectsAlways: always,
-      );
-      if (result case SsaCommandFallback(:final reason)) {
-        throw StateError('$target always=$always: $reason');
+/// In storage.dart the first array supplies the only live reference at the
+/// second allocation. In renew.dart only the integer bound crosses the call.
+/// Read the zero-fill extent from the image the OS loads.
+Future<void> _arrayStorage(List<String> lines) async {
+  for (final empty in [false, true]) {
+    final source = empty ? 'renew' : 'storage';
+    await _withEntry('test/collection/$source.dart', (units, entry) {
+      for (final target in Target.values) {
+        for (final always in [false, true]) {
+          final plan = ObjectPlan(
+            units,
+            target: target,
+            entry: entry,
+            cExports: const [],
+          );
+          late String metadata;
+          final result = plan.command(
+            identifier: source,
+            namesFunctions: false,
+            collectsAlways: always,
+            contract: SsaCodeContract(
+              requiredBodies: {declarationOf(entry)},
+              onHeap: (state, layouts, maps) =>
+                  metadata = '$state $layouts $maps',
+            ),
+          );
+          if (result case SsaCommandFallback(:final reason)) {
+            throw StateError('$source $target always=$always: $reason');
+          }
+          final data = ByteData.sublistView(
+            (result as SsaCommandImage).image.bytes,
+          );
+          final (lower, start, bytes, end) = target == Target.macosArm64
+              ? _machStorage(data)
+              : _elfStorage(data);
+          final claim = 'runs.storage $always $empty $lower $start';
+          void check(int length, int stop, bool expected) => lines.add(
+            'example : $claim $length $stop $metadata = $expected := by decide +kernel',
+          );
+          check(bytes, end, true);
+          check(bytes, start + bytes - 1, false);
+          if (!empty && !always) check(96, end, false);
+        }
       }
-      final data = ByteData.sublistView(
-        (result as SsaCommandImage).image.bytes,
+    });
+  }
+  _reissue(lines);
+}
+
+void _reissue(List<String> lines) {
+  for (final (unit, linux) in [(4, false), (4, true), (1, true)]) {
+    // Saving a callee register does not make it a root.
+    final frames = FrameUses()..include([], [], {0: 32});
+    final m = _HeapTrace(unit, linux, frames: frames);
+    for (final n in [1, 16381, 16382]) {
+      m.allocate(3, n);
+      final limit = m._relative(youngLimit), prior = m._state(youngGrant);
+      m.call(collectGarbage, []);
+      final cursor = m._relative(youngCursor), fresh = m._relative(youngFresh);
+      final stop = m._relative(youngLimit), grant = m._state(youngGrant);
+      void check(List<int> roots, int next, bool expected) => lines.add(
+        'example : collection.reissue $roots 0 $limit $prior $cursor $fresh $stop $next = $expected := by decide +kernel',
       );
-      final (lower, start, bytes, end) = target == Target.macosArm64
-          ? _machStorage(data)
-          : _elfStorage(data);
-      void check(int length, int stop, bool expected) => lines.add(
-        'example : runs.storage $always $lower $start $length $stop = $expected := by decide +kernel',
-      );
-      check(bytes, end, true);
-      check(bytes, start + bytes - 1, false);
-      if (!always) check(96, end, false);
+      check([], grant, true);
+      check([0], grant, false);
+      check([], prior, false);
     }
   }
-});
+}
 
 typedef _Storage = (int, int, int, int);
 

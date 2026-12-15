@@ -691,13 +691,21 @@ duplicates in one step. Removing a run changes just its incoming link and
 the occupancy bits. A split leaves a disjoint suffix. The next collection
 discards the index, so no unmarked data needs a trace.
 
-[HeapStorage](pub/dartc_runtime/lib/src/heap.dart) selects the index and
-reserves its full extent whenever variable-width objects can share a grant.
-With collection before each allocation only the fixed fields used by the
-program need space. The [image check](tool/formal_storage.dart) reads the
-writable zero-fill range in the linked ELF or Mach-O and checks both
-modes against the same extent used in the
-[proof of the collector's stores](formal/lean/dartc/runtime/runs.lean).
+[HeapStorage](pub/dartc_runtime/lib/src/layout.dart) reserves the full index
+when variable-width objects may survive an ordinary allocation. If every
+emitted caller map has no live references and there are no global,
+suspended, untyped or weak roots, nothing can reach a previous allocation.
+A full collection can then grant the committed range again in constant
+time. Advancing the grant number invalidates earlier region cursors.
+Only the arena needs mapping. A single live slot or register, or incomplete
+caller information, keeps tracing enabled. Collection before every allocation
+also keeps tracing enabled and needs only the fixed state fields.
+
+The [image check](tool/formal_storage.dart) compares a live array across
+a second allocation with fresh arrays in a loop. It reads the writable
+zero-fill range in each linked ELF or Mach-O and checks both policies
+against the [collector's stores](formal/lean/dartc/runtime/runs.lean).
+The linker includes descriptors and frame tables only when referenced.
 
 SSA constructors fill each field before a read or a collecting call.
 They take aligned storage directly, including after a refill. Callers

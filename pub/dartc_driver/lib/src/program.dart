@@ -142,9 +142,6 @@ CommandImage _linkCommand(
   Map<int, HeapLayout>? layouts,
   bool collectsAlways = false,
 }) {
-  final heapBytes = layouts == null
-      ? 0
-      : HeapStorage(layouts.values, everyAllocation: collectsAlways).bytes;
   final (command, called) = _commandServices(
     functions,
     layouts,
@@ -156,13 +153,13 @@ CommandImage _linkCommand(
   Fragment compile(LirFunction fn) =>
       _compileService(target, fn, imports, symbolOf);
   final entry = command == null ? null : compile(command);
-  final (frames, anchor) = _commandFrames(entry, functions, layouts != null);
+  final heap = _commandHeap(entry, functions, layouts?.values, collectsAlways);
   final helpers = _helpers(
     target,
     called,
     lineBytes,
-    frames,
-    anchor,
+    heap.frames,
+    heap.anchor,
     layouts?.values ?? const [],
     collectsAlways,
   );
@@ -179,9 +176,9 @@ CommandImage _linkCommand(
     for (final e in literals.entries)
       if (refs.contains(e.value)) e.value: textConstant(e.key),
     if (layouts != null)
-      ..._heapConstants(text, target, layouts, frames!, anchor),
+      ..._heapConstants(text, target, layouts, heap.frames!, heap.anchor),
   };
-  contract?._recordHeap(constants, heapBytes);
+  contract?._recordHeap(constants, heap.bytes);
   final bytes = linkNativeExecutable(
     NativeObject(
       text,
@@ -189,7 +186,7 @@ CommandImage _linkCommand(
       externals: imports,
       constants: constants,
       zeroFill: {
-        if (layouts != null) heapState: heapBytes,
+        if (layouts != null) heapState: heap.bytes,
         if (called.contains(_serviceSymbol(setConsoleHook))) consoleHookSlot: 8,
         if (bindingBytes != 0) bindingData: bindingBytes,
         ...storage,
@@ -264,7 +261,7 @@ Map<String, Uint8List> _heapConstants(
   FrameUses? frames,
   String anchor,
 ) => {
-  if (frames != null || text.relocations.any((r) => r.symbol == heapLayouts))
+  if (text.relocations.any((r) => r.symbol == heapLayouts))
     heapLayouts: HeapLayout.encode(layouts),
   if (text.relocations.any((r) => r.symbol == heapSafepoints))
     heapSafepoints: _safepointTable(
@@ -275,17 +272,22 @@ Map<String, Uint8List> _heapConstants(
     ),
 };
 
-(FrameUses?, String) _commandFrames(
+({FrameUses? frames, String anchor, int bytes}) _commandHeap(
   Fragment? entry,
   List<Fragment> functions,
-  bool heap,
+  Iterable<HeapLayout>? layouts,
+  bool always,
 ) {
   // A dispatch from the command entry has its own return PC, before
   // the first Dart function. Include it when choosing the frame origin.
   final mapped = entry != null && entry.safepoints.isNotEmpty
       ? [entry, ...functions]
       : functions;
-  return (heap ? _frameUses(mapped) : null, mapped.first.symbol);
+  final anchor = mapped.first.symbol;
+  if (layouts == null) return (frames: null, anchor: anchor, bytes: 0);
+  final frames = _frameUses(mapped);
+  final storage = HeapStorage(layouts, everyAllocation: always, frames: frames);
+  return (frames: frames, anchor: anchor, bytes: storage.bytes);
 }
 
 FrameUses _frameUses(List<Fragment> functions) {

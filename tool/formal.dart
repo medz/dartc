@@ -23,6 +23,7 @@ import 'package:dartc_driver/dartc_driver.dart'
         HeapEntry,
         ManagedHeap,
         ObjectPlan,
+        SsaCodeContract,
         SsaCommandFallback,
         SsaCommandImage,
         ProgramAssembly,
