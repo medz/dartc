@@ -809,9 +809,13 @@ The [check](tool/formal_grants.dart) uses the [original constructors and
 actual emitted code](formal/lean/dartc/optimize/grants.lean) to verify
 separate identities, grant bounds and the root that survives a call.
 
-A loop following a reference can compute the preceding address while reading the
-link. It uses that address only on equality. A nonadjacent link, including
-one across a refill, still supplies the next iteration's actual argument.
+A traversal that returns each recursive result directly can reuse its
+frame if no operation borrows storage from it. A fresh entry passes the
+initial arguments to the same block that receives successive links. The
+driver computes allocation effects on the resulting reachable bodies.
+Lowering can compute the preceding address while reading a link. It uses
+that address only on equality. A nonadjacent link, including one across
+a refill, still supplies the next iteration's actual argument.
 
 [Lowering](pub/dartc_lowering/lib/src/regions.dart) recognizes stretches
 of calls whose results die within the stretch. The callees cannot publish
@@ -820,8 +824,11 @@ the cursor and grant number. If the grant is unchanged it can restore the
 cursor on exit. Otherwise all allocations in the last grant belong to
 the stretch, so it can return to the beginning of that grant. A refill
 can put an abandoned suffix into the size index even without a collection.
-Restoring an older limit would make the suffix available twice. The stress
-mode forces each allocation through collection and disables rewinding.
+Restoring an older limit would make the suffix available twice. Within a
+block the restored cursor and current grant can start the next stretch.
+An intervening allocation, indirect call or call that may collect drops
+both values. Stress mode forces each allocation through collection and
+disables rewinding.
 
 At a call that can collect, each caller describes its live references in
 frame slots and preserved registers. AArch64 uses x19 through x27 and

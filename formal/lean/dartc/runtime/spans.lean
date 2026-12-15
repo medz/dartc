@@ -188,4 +188,39 @@ theorem rewind_sound {bytes next limit tail : Nat} {stress same : Bool}
   rcases ok with ⟨rfl, cursor, bound, suffix⟩
   by_cases h : 80 < bytes <;> cases stress <;> simp [h] at cursor suffix ⊢ <;> omega
 
+-- Observe cursor and grant independently on entry and exit of the calls.
+abbrev Mark := Nat × Nat
+
+structure Stretch where
+  start : Mark
+  allocated : Mark
+  fresh : Nat
+  restored : Mark
+
+def restore (saved : Mark) (s : Stretch) : Mark :=
+  (if saved.2 = s.allocated.2 then saved.1 else s.fresh, s.allocated.2)
+
+def complete (s : Stretch) : Bool :=
+  decide (s.restored = restore s.start s ∧ s.fresh ≤ s.restored.1 ∧
+    s.restored.1 ≤ s.allocated.1)
+
+/-- Across an allocation-free interval the reloaded mark would equal
+the two words just used by the preceding rewind. -/
+def consecutive (reuse : Bool) (a b : Stretch) (loads : List Nat) : Bool :=
+  complete a && complete b && decide ((reuse = true → a.restored = b.start) ∧
+    loads = [16,40,40,32] ++ (if reuse then [] else [16,40]) ++ [40,32])
+
+theorem consecutive_sound (ok : consecutive reuse a b loads = true) :
+    (reuse = true → restore a.restored b = b.restored) ∧
+    b.restored.2 = b.allocated.2 ∧
+    (b.start.2 = b.allocated.2 → b.restored.1 = b.start.1) ∧
+    (b.start.2 ≠ b.allocated.2 → b.restored.1 = b.fresh) ∧
+    b.fresh ≤ b.restored.1 ∧ b.restored.1 ≤ b.allocated.1 := by
+  simp only [consecutive, complete, Bool.and_eq_true, decide_eq_true_eq] at ok
+  obtain ⟨⟨_, saved,bounds⟩, clean,_⟩ := ok
+  refine ⟨fun h => by rw [clean h, saved], ?_, ?_, ?_, bounds⟩
+  · rw [saved]; rfl
+  · intro same; simp [saved, restore, same]
+  · intro changed; simp [saved, restore, changed]
+
 end spans

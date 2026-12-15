@@ -84,18 +84,7 @@ int _rewinds(List<String> lines) {
       Return(ValueId(1)),
     ),
   ]);
-  final f = WordBuilder(use);
-  final b = f.block(1);
-  b.add(
-    CallDirect(
-      allocateReferences,
-      [b.number(3), b.parameters.single],
-      collects: true,
-      signature: const CallSignature(returnsReference: true),
-    ),
-  );
-  b.end = Return(b.number(0));
-  final callee = f.finish();
+  final callee = _useSpace(use, true);
 
   for (final stress in [false, true]) {
     for (final size in [32, 144]) {
@@ -129,7 +118,98 @@ int _rewinds(List<String> lines) {
       );
     }
   }
+  for (final n in [1, 8190]) {
+    for (final gap in ['scalar', 'allocating', 'indirect']) {
+      _consecutive(lines, n, gap);
+    }
+  }
   return lines.length - count;
+}
+
+LirFunction _useSpace(Declaration name, bool allocates) {
+  final f = WordBuilder(name), b = f.block(1);
+  if (allocates) {
+    b.add(
+      CallDirect(
+        allocateReferences,
+        [b.number(3), b.parameters.single],
+        collects: true,
+        signature: const CallSignature(returnsReference: true),
+      ),
+    );
+  }
+  b.end = Return(b.number(0));
+  return f.finish();
+}
+
+/// The callee's entry and exit expose the true cursor independent of
+/// any values that the caller saved or reused.
+void _consecutive(List<String> lines, int count, String gap) {
+  const region = (library: 'formal', name: 'pair');
+  const use = (library: 'formal', name: 'transient');
+  const other = (library: 'formal', name: 'interrupt');
+  const v = ValueId.new;
+  final clean = gap == 'scalar';
+  final f = MirFunction(region, [
+    BasicBlock(
+      BlockId(0),
+      [v(0), v(1)],
+      [
+        (v(2), StaticCall(use, [v(0)])),
+        (v(3), IntLiteral(1)),
+        (
+          v(4),
+          gap == 'indirect' ? Invoke(v(1), [v(3)]) : StaticCall(other, [v(3)]),
+        ),
+        (v(5), StaticCall(use, [v(0)])),
+      ],
+      Return(v(5)),
+    ),
+  ]);
+  final signatures = {region: 2, use: 1, other: 1};
+  verifyMir(f, .frontend, signatures);
+  final m = _HeapTrace(4, false).._array(48);
+  m.code[use] = _useSpace(use, true);
+  m.code[other] = _useSpace(other, !clean);
+  final code = f.lower(
+    heapCalls: (
+      collecting: {use, if (!clean) other},
+      retainingNothing: {use},
+      givingBack: {},
+    ),
+  );
+  verifyLir(code, signatures);
+  m.code[region] = code;
+  final heap = _HeapTrace._symbols[heapState]!;
+  String mark() => '(${m.load(heap + 16)}, ${m.load(heap + 40)})';
+  final loads = <int>[], begins = <String>[], ends = <String>[];
+  late String first;
+  m.observeLoad = (owner, at) {
+    if (owner == region) loads.add(at - heap);
+  };
+  m.beforeCall = (d) {
+    if (d == use) begins.add(mark());
+    if (d == other) first = mark();
+  };
+  m.afterCall = (d, _, _) {
+    if (d == use) ends.add('${mark()}, ${m.load(heap + 32)}');
+  };
+  m.foreign = (_, n) {
+    first = mark();
+    return m.call(other, [n]);
+  };
+  m.call(region, [count, 42]);
+  final a = '⟨${begins.first}, ${ends.first}, $first⟩';
+  void check(String b, List<int> reads, bool expected) {
+    lines.add(
+      'example : spans.consecutive $clean $a $b $reads = $expected := by decide +kernel',
+    );
+  }
+
+  final b = '⟨${begins.last}, ${ends.last}, ${mark()}⟩';
+  check(b, loads, true);
+  check(b, loads.skip(2).toList(), false);
+  if (!clean) check('⟨${begins.last}, ${ends.last}, $first⟩', loads, false);
 }
 
 void _checkSearch(

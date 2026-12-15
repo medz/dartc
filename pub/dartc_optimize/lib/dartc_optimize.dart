@@ -62,9 +62,14 @@ extension MirOptimization on MirFunction {
         ),
       ),
     );
+    return _walkTails(projected.shortcutTransfers());
+  }
+
+  /// Bypass empty arms and expose tail returns behind identity joins.
+  MirFunction shortcutTransfers() {
     final forwards = <BlockId, Edge>{}, tails = <BlockId, Return>{};
-    late final returning = _Returns(projected, throughJoins: true);
-    for (final block in projected.blocks) {
+    late final returning = _Returns(this, throughJoins: true);
+    for (final block in blocks) {
       if (block.end case Jump(:final edge)) {
         if (block.parameters.isEmpty && block.definitions.isEmpty) {
           forwards[block.id] = edge;
@@ -79,11 +84,11 @@ extension MirOptimization on MirFunction {
     }
     // A loop can leave the recursive arms' old return block unreachable.
     if (forwards.isEmpty && tails.isEmpty) {
-      return withBlocks(_reachable(projected.blocks));
+      return withBlocks(_reachable(blocks));
     }
     Edge forward(Edge edge) => forwards[edge.block] ?? edge;
     final forwarded = <BasicBlock<MirOp>>[];
-    for (final block in projected.blocks) {
+    for (final block in blocks) {
       final end = switch (block.end) {
         Branch(:final condition, :final yes, :final no) => Branch(
           condition,

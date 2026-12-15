@@ -185,20 +185,22 @@ theorem substitutes_sound {seen guess : Nat} {old fast : List Nat} (ρ : Env)
 
 -- The step prefix uses the same field offsets as ordinary lowering.
 -- The only extra definitions are a constant, an addition and equality.
-def guardShape (original output : Fn) (delta : Word) (seen guess : Nat)
-    (fast slow : List Nat) : Bool :=
-  match original with
-  | [entry, test, ⟨b, params, defs, .jump target args⟩, done] =>
-    decide ((defined output).Nodup ∧ target = test.id ∧ args = slow ∧
-      output = [entry, test,
-       ⟨b, params, defs ++ [(guess-1,.lit delta), (guess,.add 2 (guess-1)),
-         (guess+1,.other 0 [seen,guess])], .branch (guess+1) target fast 4 []⟩,
-       ⟨4, [], [], .jump target slow⟩, done]) && arities output &&
-      substitutes seen guess slow fast
+def guardShape (original output : Fn) (site base miss : Nat)
+    (delta : Word) (seen guess : Nat) (fast slow : List Nat) : Bool :=
+  match find original site with
+  | some ⟨b, params, defs, .jump target args⟩ =>
+    let step : Block :=
+      ⟨b, params, defs ++ [(guess-1,.lit delta), (guess,.add base (guess-1)),
+        (guess+1,.other 0 [seen,guess])], .branch (guess+1) target fast miss []⟩
+    let cold : Block := ⟨miss, [], [], .jump target slow⟩
+    decide ((defined output).Nodup ∧ (output.map Block.id).Nodup ∧ args = slow ∧
+      (∃ d ∈ defs, d.1 = seen ∧ (match d.2 with | .other 2 [x,_] => x == base | _ => false) = true) ∧
+      output = original.flatMap (fun a => if a.id = site then [step, cold] else [a])) &&
+      arities output && substitutes seen guess slow fast
   | _ => false
 
-theorem guard_sound {original output delta seen guess fast slow}
-    (ok : guardShape original output delta seen guess fast slow = true) (ρ : Env) :
+theorem guard_sound {original output site base miss delta seen guess fast slow}
+    (ok : guardShape original output site base miss delta seen guess fast slow = true) (ρ : Env) :
     (if ρ seen = ρ guess then fast else slow).map ρ = slow.map ρ := by
   unfold guardShape at ok
   split at ok

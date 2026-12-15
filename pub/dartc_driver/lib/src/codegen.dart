@@ -60,12 +60,18 @@ final class _Codegen(
     }
   }
 
+  void _verifyPrepared(Iterable<MirFunction> bodies) {
+    for (final body in bodies) {
+      _verifyMir(body, .functionOptimization, closed: true);
+    }
+  }
+
   CompiledCode _compile(
     Iterable<Declaration> roots,
     Map<Declaration, MirFunction> bodies, {
     Map<BindingWord, int> bindings = const {},
     Map<Declaration, MirOp> constantResults = const {},
-    HeapCalls heapCalls = noHeapCalls,
+    bool usesHeap = false,
     SsaCodeContract? contract,
     bool persistent = false,
     bool argumentVector = false,
@@ -74,15 +80,18 @@ final class _Codegen(
     bool transfers = false,
     Map<String, int> isolated = const {},
   }) {
-    final ordered = checkBridgeStack
-        ? bodies.values.toList()
+    final prepared = checkBridgeStack
+        ? bodies
         : _prepare(roots.toList(), bodies, constantResults);
+    final ordered = prepared.values.toList();
     final needsClassTags = !simplifies || ordered.any(_readsTags);
-    if (checkBridgeStack) {
-      for (final body in ordered) {
-        _verifyMir(body, .functionOptimization, closed: true);
-      }
-    }
+    final heapCalls = usesHeap
+        ? _heapCalls(
+            prepared,
+            imports: checkBridgeStack ? imports.keys : const [],
+          )
+        : noHeapCalls;
+    if (checkBridgeStack) _verifyPrepared(ordered);
     final (scheduled, helpers) = parallel.maximum == 0
         ? (ordered, const <Fragment>[])
         : _parallelize(
@@ -99,9 +108,7 @@ final class _Codegen(
     final render = simplifies && persistent && !checkBridgeStack
         ? decimalOutputs(scheduled)
         : const <Declaration, MirFunction>{};
-    for (final body in render.values) {
-      _verifyMir(body, .functionOptimization, closed: true);
-    }
+    _verifyPrepared(render.values);
     final inputs = !simplifies || checkBridgeStack || everyAllocation
         ? null
         : CallInputs(scheduled, roots);
@@ -139,7 +146,7 @@ final class _Codegen(
   }
 
   /// Keep declaration order when inlining removes unreachable callees.
-  List<MirFunction> _prepare(
+  Map<Declaration, MirFunction> _prepare(
     List<Declaration> pending,
     Map<Declaration, MirFunction> bodies,
     Map<Declaration, MirOp> constantResults, {
@@ -163,7 +170,7 @@ final class _Codegen(
       reached[declaration] = optimized;
       pending.addAll(next.callees.where(bodies.containsKey));
     }
-    return [for (final declaration in bodies.keys) ?reached[declaration]];
+    return {for (final d in bodies.keys) d: ?reached[d]};
   }
 }
 

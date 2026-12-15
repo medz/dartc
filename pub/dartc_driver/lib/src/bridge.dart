@@ -169,7 +169,7 @@ final class BridgeCompiler._(
       roots,
       bodies,
       isolated: isolated,
-      heapCalls: _heapCalls(bodies, imports: _code.imports.keys),
+      usesHeap: true,
       persistent: _executable,
       everyAllocation: everyAllocation,
       contract: contract,

@@ -76,6 +76,7 @@ final class _Lowering(
 
   late final _regions = function.regions(heapCalls);
   late final _youngIn = _youngAtEntry();
+  late final _lastFields = _lastReads(function);
   late List<(ValueId, WordOp)> _definitions;
   ValueId? _bindingBase, _heapBase;
 
@@ -142,9 +143,16 @@ final class _Lowering(
     _allocation = null;
     final regions = everyAllocation ? const <int, int>{} : _regions[block.id]!;
     _shares = everyAllocation || regions.isNotEmpty ? const {} : _groups(block);
-    final marks = <int, _Mark>{};
+    if (regions.length > 1) _heapBase = _add(DataAddress(heapState));
+    _Mark? mark;
+    var until = -1;
     for (final (i, (id, op)) in block.definitions.indexed) {
-      if (regions[i] case final end?) marks[end] = _mark();
+      if (regions[i] case final last?) {
+        mark ??= _mark();
+        until = last;
+      } else if (i > until && mark != null && _movesCursor(op)) {
+        mark = null;
+      }
       final writing = op is WriteField && !_unwritten.containsKey(op.value);
       final reads = writing ? [op.value] : mirInputs(op);
       if (op is NewInstance ||
@@ -166,7 +174,7 @@ final class _Lowering(
         _young = {};
         _allocation = null;
       }
-      if (marks.remove(i) case final mark?) _release(mark);
+      if (i == until) mark = _release(mark!);
     }
     _definitions.addAll(_clearing());
     var end = _lowerTransfer(block.end, _add);

@@ -1,5 +1,19 @@
 part of '../dartc_lowering.dart';
 
+/// A value check can precede the link read in a different block.
+/// The largest offset supplies only a guess, never a layout guarantee.
+Map<ValueId, int> _lastReads(MirFunction f) {
+  final offsets = <ValueId, int>{};
+  for (final b in f.blocks) {
+    for (final (_, op) in b.definitions) {
+      if (op is! ReadField) continue;
+      final offset = heapFormat.offsetOf(op.field);
+      if (offset > (offsets[op.receiver] ?? 0)) offsets[op.receiver] = offset;
+    }
+  }
+  return offsets;
+}
+
 extension on _Lowering {
   /// A run of adjacent instances can be walked without waiting for the
   /// previous load to produce the next address. Always check the link first.
@@ -11,18 +25,8 @@ extension on _Lowering {
       final i = edge.arguments.indexOf(value);
       if (i < 0) continue;
       final test = function.blocks.firstWhere((b) => b.id == edge.block);
-      if (test.end is! Branch ||
-          test.parameters[i] != op.address ||
-          !test.end.edges.any((e) => e.block == _segment)) {
-        continue;
-      }
-      var last = op.offset;
-      for (final (_, read) in _definitions) {
-        if (read case LoadWord(:final address, :final offset)
-            when address == op.address && offset > last) {
-          last = offset;
-        }
-      }
+      if (test.end is! Branch || test.parameters[i] != op.address) continue;
+      final last = _lastFields[op.address] ?? op.offset;
       final earlier = _add(AddI64(op.address, _add(ConstI64(-last - 8))));
       final expected = [...edge.arguments]..[i] = earlier;
       final miss = BlockId(_nextBlock++);

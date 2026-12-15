@@ -118,8 +118,14 @@ Map<int, int> _blockRegions(
 typedef _Mark = ({ValueId cursor, ValueId grant});
 
 extension on _Lowering {
+  bool _movesCursor(MirOp op) => switch (op) {
+    Invoke() => true,
+    StaticCall(:final target) => heapCalls.collecting.contains(target),
+    _ => op.heapAllocation != null,
+  };
+
   _Mark _mark() {
-    final heap = _add(DataAddress(heapState));
+    final heap = _heapBase ?? _add(DataAddress(heapState));
     return (
       cursor: _add(LoadWord(heap, .word, youngCursor)),
       grant: _add(LoadWord(heap, .word, youngGrant)),
@@ -127,13 +133,14 @@ extension on _Lowering {
   }
 
   /// Every allocation in a newer grant belongs to the region.
-  void _release(_Mark mark) {
-    final heap = _add(DataAddress(heapState));
+  _Mark _release(_Mark mark) {
+    final heap = _heapBase ?? _add(DataAddress(heapState));
     final grant = _add(LoadWord(heap, .word, youngGrant));
     final fresh = _add(LoadWord(heap, .word, youngFresh));
     final same = _add(EqualI64(mark.grant, grant));
     final cursor = _add(SelectI64(same, mark.cursor, fresh));
     _add(StoreWord(heap, cursor, .word, youngCursor));
+    return (cursor: cursor, grant: grant);
   }
 }
 

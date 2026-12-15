@@ -110,10 +110,10 @@ void _checkJoins(List<String> lines, MirFunction body) {
   );
   final result = site.definitions.last.$1;
   final Jump(:edge) = site.end as Jump;
-  final optimized = body.optimize();
-  verifyMir(optimized, .functionOptimization, signatures);
+  final shortened = body.shortcutTransfers();
+  verifyMir(shortened, .functionOptimization, signatures);
   final before = _leanBlocks(body, encode);
-  final after = _leanBlocks(optimized, encode);
+  final after = _leanBlocks(shortened, encode);
 
   void check(String f, String g, bool expected) {
     lines.add(
@@ -123,6 +123,8 @@ void _checkJoins(List<String> lines, MirFunction body) {
   }
 
   check(before, after, true);
+  _checkBackEdge(lines, body, site.id, encode, shortened);
+
   check(
     before,
     after.replaceFirst(
@@ -150,6 +152,63 @@ void _checkJoins(List<String> lines, MirFunction body) {
     throw StateError('Dropped a write after a recursive call');
   }
   check(_leanBlocks(withStore, encode), after, false);
+}
+
+void _checkBackEdge(
+  List<String> lines,
+  MirFunction body,
+  BlockId site,
+  String Function(MirOp) encode,
+  MirFunction shortened,
+) {
+  final self = body.declaration;
+  final signatures = {self: body.parameters.length};
+  final after = _leanBlocks(shortened, encode);
+  final loop = body.optimize();
+  verifyMir(loop, .functionOptimization, signatures);
+  final back = loop.blocks.singleWhere((b) => b.id == site);
+  final entry = shortened.blocks.first;
+  final Jump(edge: backEdge) = back.end as Jump;
+  void accepts(MirFunction f, bool expected) => lines.add(
+    'example : walks.accepts ${shortened.valueLimit} $after '
+    '${_leanBlocks(f, encode)} = $expected := by decide +kernel',
+  );
+  accepts(loop, true);
+  for (final edge in [
+    Edge(entry.id, backEdge.arguments.reversed),
+    Edge(site, backEdge.arguments),
+  ]) {
+    accepts(
+      loop.withBlocks([
+        for (final b in loop.blocks)
+          if (b == back)
+            BasicBlock(b.id, b.parameters, b.definitions, Jump(edge))
+          else
+            b,
+      ]),
+      false,
+    );
+  }
+  _checkTraversal(lines, loop, back, backEdge);
+
+  final digits = ValueId(body.valueLimit);
+  final withFrame = body.withBlocks([
+    for (final b in body.blocks)
+      if (b == body.blocks.first)
+        BasicBlock(b.id, b.parameters, [
+          (digits, IntToString(body.parameters.last)),
+          (ValueId(body.valueLimit + 1), StaticCall(consoleLine, [digits])),
+          ...b.definitions,
+        ], b.end)
+      else
+        b,
+  ]);
+  verifyMir(withFrame, .frontend, {...signatures, consoleLine: 1});
+  final kept = withFrame.optimize();
+  verifyMir(kept, .functionOptimization, {...signatures, consoleLine: 1});
+  if (!kept.callees.contains(self)) {
+    throw StateError('The loop reuses storage in its own frame.');
+  }
 }
 
 int _checkChain(List<String> lines, MirFunction body) {
@@ -212,25 +271,66 @@ int _checkChain(List<String> lines, MirFunction body) {
 
 /// Compare ordinary field loads with the generated guard, both transfers
 /// and the cold block. No contiguity premise goes into the checker.
+String _walkOp(Object op) => switch (op) {
+  ReadField(:final receiver, :final field, :final reference) =>
+    '(.other ${reference ? 2 : 1} [${receiver.index}, ${8 + 8 * field}])',
+  LoadReference(:final address, :final offset) =>
+    '(.other 2 [${address.index}, $offset])',
+  LoadWord(:final address, :final offset, width: .word) =>
+    '(.other 1 [${address.index}, $offset])',
+  IntAdd(:final left, :final right) ||
+  AddI64(:final left, :final right) => '(.add ${left.index} ${right.index})',
+  IntLiteral(value: final bits) || ConstI64(:final bits) => '(.lit ($bits))',
+  IntSubtract(:final left, :final right) || SubI64(:final left, :final right) =>
+    '(.other 3 [${left.index}, ${right.index}])',
+  WordEquals(:final left, :final right) ||
+  EqualI64(
+    :final left,
+    :final right,
+  ) => '(.other 0 [${left.index}, ${right.index}])',
+  _ => throw StateError('Unexpected walk operation $op'),
+};
+
+// Expand the null test independently. The lowering must preserve the
+// value check and use the loaded link whenever the prediction fails.
+void _checkTraversal(
+  List<String> lines,
+  MirFunction loop,
+  BasicBlock<MirOp> back,
+  Edge edge,
+) {
+  final zero = ValueId(loop.valueLimit);
+  final original = loop.withBlocks([
+    for (final b in loop.blocks)
+      BasicBlock(b.id, b.parameters, [
+        for (final (id, op) in b.definitions)
+          if (op is IsNull) ...[
+            (zero, IntLiteral(0)),
+            (id, WordEquals(op.value, zero)),
+          ] else
+            (id, op),
+      ], b.end),
+  ]);
+  final code = loop.lower();
+  verifyLir(code, {loop.declaration: 2});
+  final base = _leanBlocks(original, _walkOp);
+  final miss = loop.blocks.map((b) => b.id.index).reduce(max) + 1;
+  final seen = edge.arguments.first.index, guess = zero.index + 2;
+  final receiver = loop.blocks[1].parameters.first.index;
+  final fast = [guess, edge.arguments.last.index];
+  final slow = [seen, edge.arguments.last.index];
+  void check(int offset, bool expected) => lines.add(
+    'example : chains.guardShape $base ${_leanBlocks(code, _walkOp)} '
+    '${back.id.index} $receiver $miss ($offset) $seen $guess $fast $slow = $expected := by decide +kernel',
+  );
+  check(-24, true);
+  check(-16, false);
+}
+
 int _checkWalks(List<String> lines) {
   var checked = 0;
   ValueId v(int i) => ValueId(i);
   BlockId b(int i) => BlockId(i);
-  String encode(Object op) => switch (op) {
-    ReadField(:final receiver, :final field, :final reference) =>
-      '(.other ${reference ? 2 : 1} [${receiver.index}, ${8 + 8 * field}])',
-    LoadReference(:final address, :final offset) =>
-      '(.other 2 [${address.index}, $offset])',
-    LoadWord(:final address, :final offset, width: .word) =>
-      '(.other 1 [${address.index}, $offset])',
-    IntAdd(:final left, :final right) ||
-    AddI64(:final left, :final right) => '(.add ${left.index} ${right.index})',
-    ConstI64(:final bits) => '(.lit ($bits))',
-    EqualI64(:final left, :final right) =>
-      '(.other 0 [${left.index}, ${right.index}])',
-    _ => throw StateError('Unexpected walk operation $op'),
-  };
-
   for (final (link, data) in [(0, 1), (1, 0), (2, 5), (7, 2)]) {
     final loop = MirFunction(
       _self,
@@ -254,10 +354,10 @@ int _checkWalks(List<String> lines) {
     verifyMir(loop, .functionOptimization, {_self: 2});
     final code = loop.lower();
     verifyLir(code, {_self: 2});
-    final base = _leanBlocks(loop, encode);
+    final base = _leanBlocks(loop, _walkOp);
     final delta = -(16 + 8 * max(link, data));
     void check(LirFunction f, List<int> fast, bool ok) => lines.add(
-      'example : chains.guardShape $base ${_leanBlocks(f, encode)} ($delta) '
+      'example : chains.guardShape $base ${_leanBlocks(f, _walkOp)} 2 2 4 ($delta) '
       '5 8 $fast [5,6] = $ok := by decide +kernel',
     );
     check(code, [8, 6], true);

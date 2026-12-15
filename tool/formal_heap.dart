@@ -16,6 +16,7 @@ Future<void> _checkHeap(String lean, String bin) async {
     'import dartc.runtime.runs',
     'import dartc.optimize.grants',
     'import dartc.optimize.chains',
+    'import dartc.optimize.walks',
     'import dartc.lowering.inputs',
     'import dartc.optimize.tails',
     'import dartc.optimize.scalars',

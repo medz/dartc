@@ -72,6 +72,7 @@ final class _HeapTrace(
   void Function(Declaration, int, int)? observeBytes;
   void Function(int)? observeStore;
   void Function(int, int)? observeWrite;
+  void Function(Declaration)? beforeCall;
   void Function(Declaration, List<int>, int)? afterCall;
   void Function(Declaration, int)? observeLeadingZeros;
   void Function(int)? observeMark;
@@ -128,6 +129,7 @@ final class _HeapTrace(
   }
 
   int _direct(Declaration target, List<int> args) {
+    beforeCall?.call(target);
     final result = call(target, args);
     afterCall?.call(target, args, result);
     return result;

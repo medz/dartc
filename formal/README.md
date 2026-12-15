@@ -24,6 +24,7 @@ proof does not cover fails.
 | [Byte runs](lean/dartc/optimize/scans.lean) and [word loads](lean/dartc/optimize/bytes.lean) | Only the index advances. The first zero or the end stops a run. Every read fits | Actual MIR, lowered reads and widths in the sieve and generated programs |
 | [Bit stores](lean/dartc/optimize/strides.lean) and [zero counts](lean/dartc/optimize/counts.lean) | Paired addresses fit, masked stores preserve neighboring bytes and a monotone count covers exactly the suffix | [Source loops and lowered memory traces](../tool/formal_counts.dart) including constant and varying strides |
 | [Byte instructions](lean/dartc/isa/bytes.lean) | Both ABIs address the same byte and return the same value. Block placement is a permutation | [Machine code for all argument pairs](../tool/formal_byte_isa.dart) and the two sieve loops |
+| [Tail calls](lean/dartc/optimize/walks.lean) | A returning traversal gives the same result and effects after loop conversion | The fresh entry and the original and rewritten definitions and transfers |
 | [Walking links](lean/dartc/optimize/chains.lean) | The loop receives the actual link and the other arguments on either edge | Original field reads and the guard and transfers of the lowered loop |
 | [Bounded lengths](lean/dartc/lowering/inputs.lean) | Every arrival satisfies the bound and the byte product fits a signed word. A refill keeps the tail in the register used by the link store | [MIR arguments, grant bytes and machine continuations](../tool/formal_inputs.dart) |
 | [Batched chains](lean/dartc/optimize/chains.lean) | Filling successive grants produces the recursive chain | Construction MIR and the grants, result and words from lowered LIR |
@@ -558,8 +559,12 @@ Each step consumes a group or advances a bounded size index. The tests
 drain the resulting grants, including reinserted tails, without collecting.
 The checker proves disjointness from live storage and coverage of every
 original free byte for those runs. Lowered region exits exercise both an
-unchanged grant and a refill without collection. Stress lowering cannot
-rewind over the allocations.
+unchanged grant and a refill without collection. For consecutive regions
+the checker compares the saved pair with the first release and the state
+on arrival at the next allocation. The binding counts loads across an
+intervening scalar call, a collecting call and an indirect call. The
+classification of effects is assumed here. Stress lowering cannot rewind
+over the allocations.
 
 The [sweep binding](../tool/formal_runs.dart) observes the loads made by
 the runtime LIR. Live objects delimit the first gap. The scanner must
@@ -723,6 +728,14 @@ The check decodes the moves of the allocation result and preserved
 reference, and the store at the link offset. It rejects changing the
 root register without changing the count. Instruction boundaries, the
 target ABI and the fixed meanings of the decoded instructions are assumed.
+
+[Tail calls](lean/dartc/optimize/walks.lean) uses the MIR execution
+relation for a terminating run. Under locality of primitive operations,
+the new entry initializes the same arguments and each back edge simulates
+a self call whose result was immediately returned. The [binding](../tool/formal_chains.dart)
+checks both graphs from a compiled traversal. Swapping arguments and
+changing the target must fail. A traversal borrowing frame storage keeps
+its call.
 
 When following references, the next address can be calculated from the
 previous one only if it equals the link just read. The guard checker reads

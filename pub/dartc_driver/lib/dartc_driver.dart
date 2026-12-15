@@ -234,15 +234,12 @@ final class ObjectPlan(
     });
     // Decide eligibility on the bodies that will cross the bridge. Both
     // serial and parallel callers can use a tail transfer or a sum loop.
-    final prepared = {
-      for (final body in _code._prepare(
-        bridge.keys.toList(),
-        bridge,
-        const {},
-        closed: false,
-      ))
-        body.declaration: body,
-    };
+    final prepared = _code._prepare(
+      bridge.keys.toList(),
+      bridge,
+      const {},
+      closed: false,
+    );
     final names = <TopLevelFunctionElement, String>{};
     for (final MapEntry(key: id, value: target) in _managedCalls.entries) {
       if (!_functions.containsKey(id) &&
@@ -308,7 +305,7 @@ final class ObjectPlan(
       contract: contract,
       bindings: bindings,
       constantResults: simplifies ? constantServiceResults(reached) : const {},
-      heapCalls: heap.isEmpty ? noHeapCalls : _heapCalls(selected),
+      usesHeap: heap.isNotEmpty,
     );
     contract?._checkBodies(symbols, functions, bridge.symbols);
     return SsaCommandImage(
