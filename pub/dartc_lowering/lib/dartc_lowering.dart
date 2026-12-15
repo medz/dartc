@@ -116,9 +116,7 @@ final class _Lowering(
   final _cold = <(int, BlockId, List<(ValueId, WordOp)>, Transfer)>[];
   late BlockId _segment;
   late List<ValueId> _segmentParameters;
-  late var _nextBlock =
-      function.blocks.map((b) => b.id.index).reduce((a, b) => a > b ? a : b) +
-      1;
+  late var _nextBlock = function.blockLimit;
 
   LirFunction build() {
     if (_grants?.builders[function.declaration] case final plan?) {

@@ -211,6 +211,21 @@ Future<void> _ownerLoop(List<String> lines) async {
   final back = loop.blocks.singleWhere((b) => b.id == site);
   final entry = shortened.blocks.first;
   final Jump(edge: backEdge) = back.end as Jump;
+  // Shortcuts leave gaps. The new entry puts the highest parameter IDs
+  // first, ahead of the original definitions.
+  for (final f in [shortened, loop]) {
+    final graph = _leanBlocks(f, encode);
+    final b = f.blockLimit, v = f.valueLimit;
+    for (final (blocks, values, ok) in [
+      (b, v, true),
+      (b + 1, v, false),
+      (b, v - 1, false),
+    ]) {
+      lines.add(
+        'example : mir.limits $graph $blocks $values = $ok := by decide +kernel',
+      );
+    }
+  }
   void accepts(MirFunction f, bool expected) => lines.add(
     'example : walks.accepts ${shortened.valueLimit} $after '
     '${_leanBlocks(f, encode)} = $expected := by decide +kernel',

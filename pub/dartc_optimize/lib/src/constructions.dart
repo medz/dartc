@@ -17,9 +17,7 @@ MirFunction constructInLoops(MirFunction body) {
   var next = body.valueLimit;
   ValueId fresh() => ValueId(next++);
   final first = body.blocks.first.id;
-  final entry = BlockId(
-    body.blocks.map((b) => b.id.index).reduce((a, b) => a > b ? a : b) + 1,
-  );
+  final entry = BlockId(body.blockLimit);
   final parameters = [for (final _ in body.parameters) fresh()];
   final holder = fresh();
   Edge carry(Edge edge, ValueId carried, ValueId hole) =>
@@ -282,9 +280,7 @@ MirFunction _terminalCalls(
   final Branch(condition: test, :yes, :no) = entry.end as Branch;
   var next = f.valueLimit;
   ValueId fresh() => ValueId(next++);
-  final guard = BlockId(
-    f.blocks.map((b) => b.id.index).reduce((a, b) => a > b ? a : b) + 1,
-  );
+  final guard = BlockId(f.blockLimit);
   final direct = BlockId(guard.index + 1);
   final limit = fresh(), last = fresh();
   final ds = <(ValueId, MirOp)>[];

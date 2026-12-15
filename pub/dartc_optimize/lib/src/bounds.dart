@@ -12,14 +12,20 @@ enum IndexFact() {
 /// Each analysis follows one invariant length through ordinary integer
 /// operations. [last] names the inclusive upper bound for length = last+1.
 final class IndexRanges._(
-  final MirFunction body,
+  final _LoopGraph _graph,
   final ValueId length,
   final ValueId? last,
-  final Map<ValueId, MirOp> _ops,
 ) {
   static const _positive = 1, _small = 2, _below = 4;
   final _entry = <BlockId, List<int>>{};
   final _ends = <BlockId, Transfer>{};
+
+  MirFunction get body => _graph.body;
+
+  bool _covers(ValueId list) => switch (_graph.ops[list]) {
+    NewByteList(length: final n) => n == length,
+    _ => false,
+  };
 
   bool holds(BlockId block, ValueId value, IndexFact fact) =>
       (_entry[block]![value.index] & (1 << fact.index)) != 0;
@@ -32,10 +38,8 @@ final class IndexRanges._(
           if (op is NewByteList) op.length,
     };
     if (lengths.isEmpty) return;
-    final ops = {
-      for (final b in f.blocks)
-        for (final (id, op) in b.definitions) id: op,
-    };
+    final graph = _LoopGraph(f);
+    final ops = graph.ops;
     for (final length in lengths) {
       if (!entry.parameters.contains(length) &&
           !entry.definitions.any((d) => d.$1 == length)) {
@@ -46,14 +50,14 @@ final class IndexRanges._(
           left,
         _ => null,
       };
-      yield IndexRanges._(f, length, last, ops).._solve();
+      yield IndexRanges._(graph, length, last).._solve();
     }
   }
 
   // After the first arrival a join can only delete facts. A removed bit
   // can never return. Revisit a successor only when its input changes.
   void _solve() {
-    final blocks = {for (final b in body.blocks) b.id: b};
+    final blocks = _graph.blocks;
     final first = body.blocks.first.id;
     _entry[first] = List.filled(body.valueLimit, 0);
     final pending = {first};
@@ -118,19 +122,19 @@ final class IndexRanges._(
     var end = original;
     // Each zero test uses a strictly earlier definition.
     while (true) {
-      final op = _ops[end.condition];
-      if (op is! WordEquals || !_literalIs(_ops[op.right], 0)) break;
+      final op = _graph.ops[end.condition];
+      if (op is! WordEquals || !_literalIs(_graph.ops[op.right], 0)) break;
       end = Branch(op.left, end.no, end.yes);
     }
     return end;
   }
 
   void _assume(List<int> facts, Branch end, bool yes) {
-    if (_ops[end.condition] case IntLess(:final left, :final right)) {
+    if (_graph.ops[end.condition] case IntLess(:final left, :final right)) {
       if (yes && right == length) {
         facts[left.index] |= _below | (facts[right.index] & _small);
       }
-      if (!yes && _literalIs(_ops[right], 0)) {
+      if (!yes && _literalIs(_graph.ops[right], 0)) {
         facts[left.index] |= _positive;
       }
       if (!yes && left == last && facts[left.index] & _small != 0) {
@@ -141,9 +145,9 @@ final class IndexRanges._(
 
   Transfer _simplify(List<int> facts, Transfer end) {
     if (end is! Branch) return end;
-    if (_ops[end.condition] case IntLess(:final left, :final right)) {
+    if (_graph.ops[end.condition] case IntLess(:final left, :final right)) {
       final known = facts[left.index];
-      if (known & _positive != 0 && _literalIs(_ops[right], 0)) {
+      if (known & _positive != 0 && _literalIs(_graph.ops[right], 0)) {
         return Jump(end.no);
       }
       if (known & _below != 0 && right == length) return Jump(end.yes);
@@ -152,7 +156,7 @@ final class IndexRanges._(
   }
 }
 
-MirFunction simplifyIndexChecks(MirFunction f) {
+MirFunction _simplifyIndexChecks(MirFunction f) {
   final changed = <BlockId, Transfer>{};
   for (final ranges in IndexRanges.analyze(f)) {
     for (final b in f.blocks) {

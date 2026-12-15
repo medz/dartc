@@ -226,10 +226,7 @@ MirFunction _substitute(
   }
 
   final blocks = <BasicBlock<MirOp>>[];
-  var nextBlock = function.blocks.fold(
-    0,
-    (limit, b) => b.id.index < limit ? limit : b.id.index + 1,
-  );
+  var nextBlock = function.blockLimit;
   for (final block in function.blocks) {
     final definitions = [
       for (final (id, op) in block.definitions)

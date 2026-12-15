@@ -2,12 +2,10 @@ part of '../dartc_optimize.dart';
 
 /// Form a strided fill only for a local binary list. Keep the entry
 /// test and exit values. The private induction variable can die here.
-MirFunction fillBitRuns(MirFunction f) {
-  late final blocks = {for (final b in f.blocks) b.id: b};
-  late final incoming = _predecessors(f);
+MirFunction _fillBitRuns(MirFunction f) {
   final changed = <BlockId, List<BasicBlock<MirOp>>>{};
   late var next = f.valueLimit;
-  late var label = blocks.keys.fold(0, (n, k) => n > k.index ? n : k.index + 1);
+  late var label = f.blockLimit;
   for (final range in IndexRanges.analyze(f)) {
     for (final h in f.blocks) {
       final test = h.end;
@@ -26,10 +24,10 @@ MirFunction fillBitRuns(MirFunction f) {
           !range.holds(h.id, i, .nonnegative)) {
         continue;
       }
-      final site = _oneByte(range, h, test, blocks, incoming);
+      final site = _oneByte(range, h, test);
       if (site == null) continue;
       final (:step, :data, :value, :literal) = site;
-      if (!_binaryBytes(f, data, range._ops)) continue;
+      if (!range._graph._binaryBytes(data)) continue;
       final fill = BlockId(label++);
       changed[h.id] = [
         BasicBlock(
@@ -59,16 +57,15 @@ MirFunction fillBitRuns(MirFunction f) {
   IndexRanges range,
   BasicBlock<MirOp> h,
   Branch test,
-  Map<BlockId, BasicBlock<MirOp>> blocks,
-  Map<BlockId, List<BasicBlock<MirOp>>> incoming,
 ) {
+  final graph = range._graph;
   final i = h.parameters.single;
   final inside = <BlockId>{};
   final defs = <(ValueId, MirOp)>[];
   var edge = test.no;
   while (edge.block != h.id) {
-    final b = blocks[edge.block]!;
-    if (incoming[b.id]?.length != 1 ||
+    final b = graph.blocks[edge.block]!;
+    if (graph.incoming[b.id]?.length != 1 ||
         !inside.add(b.id) ||
         b.parameters.isNotEmpty ||
         b.end is! Jump) {
@@ -99,8 +96,7 @@ MirFunction fillBitRuns(MirFunction f) {
         index != i ||
         left != i ||
         edge.arguments.single != result ||
-        range._ops[list] is! NewByteList ||
-        (range._ops[list] as NewByteList).length != range.length ||
+        !range._covers(list) ||
         right == i ||
         (literal == null &&
             (!range.holds(h.id, right, .small) ||
@@ -111,7 +107,7 @@ MirFunction fillBitRuns(MirFunction f) {
     if (private.contains(right)) return null;
     if (literal != null) private.add(right);
     if (test.yes.arguments.any(private.contains)) return null;
-    for (final b in blocks.values) {
+    for (final b in graph.blocks.values) {
       if (inside.contains(b.id) || b == h) continue;
       if (b.definitions.any((d) => mirInputs(d.$2).any(private.contains)) ||
           b.end.edges.any((e) => e.arguments.any(private.contains))) {

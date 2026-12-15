@@ -32,12 +32,12 @@ String _strideLoop(MirFunction before, BasicBlock<MirOp> fill) {
       '${v.index},${write.index},${next.index},${result.index}⟩';
 }
 
-MirFunction _checkFills(
+void _checkFills(
   StringBuffer out,
-  MirFunction f,
+  ByteLoops loops,
   String Function(MirOp) encode,
 ) {
-  final target = fillBitRuns(f);
+  final f = loops.checked, target = loops.filled;
   verifyMir(target, .functionOptimization, const {});
   final sites = [
     for (final b in target.blocks)
@@ -55,15 +55,14 @@ MirFunction _checkFills(
       : encode(o);
   final shifted = _leanBlocks(target, bad);
   out.writeln('example : ${check(shifted)} = false := by decide +kernel');
-  return target;
 }
 
-MirFunction _checkCounts(
+void _checkCounts(
   StringBuffer out,
-  MirFunction f,
+  ByteLoops loops,
   String Function(MirOp) encode,
 ) {
-  final target = countZeroSuffixes(f);
+  final f = loops.scanned, target = loops.counted;
   verifyMir(target, .functionOptimization, const {});
   _rewrote(
     target.blocks
@@ -106,7 +105,6 @@ MirFunction _checkCounts(
   out.writeln(
     'example : ${check(_leanBlocks(target, wrong))} = false := by decide +kernel',
   );
-  return target;
 }
 
 /// Read the two masks and advance from the edges of the lowered dispatch.

@@ -622,6 +622,13 @@ evaluates its right side before the call and returns that value even
 when the store keeps just eight bits. Lowering retains the owner across
 calls. A pointer into its payload cannot serve as a root.
 
+[Byte loop optimization](pub/dartc_optimize/lib/dartc_optimize.dart)
+exposes the successive graphs after removing proved checks, forming
+fills, scanning, counting and reducing writes. Each graph indexes its
+blocks, definitions and incoming edges on demand. Counting and write
+reduction both inspect the scan graph, where the fill and the empty
+path still join. The rewritten fill uses the exit selected by counting.
+
 The [range analysis](pub/dartc_optimize/lib/src/bounds.dart) follows
 each invariant length separately. An incoming edge can only remove
 facts after the first arrival. This includes the back edge of a loop.

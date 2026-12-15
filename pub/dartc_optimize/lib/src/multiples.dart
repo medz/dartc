@@ -4,20 +4,16 @@ part of '../dartc_optimize.dart';
 /// already written every product i*j with 2 <= j < i, even if a marked
 /// row was skipped. Row two also covers every product with an even factor.
 /// Outside the fill, the traversal and all reads stay in source order.
-MirFunction reduceProductWrites(MirFunction f) {
-  final counted =
-      f.blocks.any((b) => b.definitions.firstOrNull?.$2 is ScanBytes)
-      ? countZeroSuffixes(f)
-      : f;
-  late final rows = _Rows(f);
+MirFunction _reduceProductWrites(_LoopGraph graph, MirFunction counted) {
+  final f = graph.body;
   late final result = {for (final b in counted.blocks) b.id: b};
   late var next = counted.valueLimit;
-  late var label = result.keys.fold(0, (n, k) => n > k.index ? n : k.index + 1);
+  late var label = counted.blockLimit;
   ValueId fresh() => ValueId(next++);
   final checks = <BlockId, BasicBlock<MirOp>>{};
   for (final b in f.blocks) {
     if (b.definitions case [(final mark, final FillBits op)]) {
-      final guard = rows.guard(b, op);
+      final guard = graph._productGuard(b, op);
       if (guard == null) continue;
       final branch = result[guard.id]!.end as Branch;
       final i = op.step;
@@ -49,17 +45,10 @@ MirFunction reduceProductWrites(MirFunction f) {
   ]);
 }
 
-final class _Rows(final MirFunction body) {
-  late final incoming = _predecessors(body);
-  late final blocks = {for (final b in body.blocks) b.id: b};
-  late final ops = {
-    for (final b in body.blocks)
-      for (final (id, op) in b.definitions) id: op,
-  };
-
+extension on _LoopGraph {
   // A fill and its empty arm join immediately. Walk the uninterrupted
   // row back to its header, then prove the first and next indices.
-  BasicBlock<MirOp>? guard(BasicBlock<MirOp> fill, FillBits op) {
+  BasicBlock<MirOp>? _productGuard(BasicBlock<MirOp> fill, FillBits op) {
     final gate = incoming[fill.id]?.singleOrNull;
     if (gate == null ||
         fill.parameters.isNotEmpty ||
@@ -80,8 +69,8 @@ final class _Rows(final MirFunction body) {
         test.no.block != fill.id ||
         test.yes.block != exit.block ||
         test.yes.arguments.indexed.any((p) => exit.arguments[p.$1] != p.$2) ||
-        !_onlyTest(body, gate, id) ||
-        !_binaryBytes(body, op.list, ops, writer: fill)) {
+        !_onlyTest(gate, id) ||
+        !_binaryBytes(op.list, writer: fill)) {
       return null;
     }
     final source = incoming[gate.id]?.singleOrNull;
@@ -148,8 +137,7 @@ final class _Rows(final MirFunction body) {
         head,
         cursor,
         (fill.end as Jump).edge,
-        blocks,
-        row: (hit: op.step, from: {gate.id, fill.id}, incoming: incoming),
+        row: (hit: op.step, from: {gate.id, fill.id}),
       );
     }
     return false;

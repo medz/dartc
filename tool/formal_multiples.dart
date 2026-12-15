@@ -4,10 +4,10 @@ part of 'formal.dart';
 // output supplies no input labels, offsets, constants or strides.
 void _productRows(
   StringBuffer out,
-  MirFunction before,
-  MirFunction counted,
+  ByteLoops loops,
   String Function(MirOp) encode,
 ) {
+  final before = loops.scanned, counted = loops.counted;
   final defs = {
     for (final b in before.blocks)
       for (final (v, op) in b.definitions) v: op,
@@ -42,7 +42,7 @@ void _productRows(
       '${head.index},${cursor.index},${hit.index},${source.id.index},'
       '${gate.id.index},${row.start.index},${cond.index},${fill.id.index},'
       '${mark.index},${join.block.index},${_values(join.arguments)},${back.id.index}⟩';
-  final target = reduceProductWrites(before);
+  final target = loops.result;
   verifyMir(target, .functionOptimization, const {});
   final extra = counted.blocks.map((b) => b.id.index).reduce(max) + 1;
   final exit =
@@ -81,7 +81,7 @@ void _productRows(
         b,
   ]);
   check(skipped, actual, false);
-  if (reduceProductWrites(skipped).blocks.any(
+  if (optimizeByteLoops(skipped).result.blocks.any(
     (b) => b.definitions.any(
       (d) => d.$2 is FillBits && (d.$2 as FillBits).step != hit,
     ),
@@ -94,7 +94,7 @@ Future<void> _tableRows(StringBuffer out) async {
   final bodies = await _userMir('test/collection/table.dart');
   final f = bodies.values.singleWhere((b) => b.declaration.name == 'weighted');
   final encode = _byteEncoding(f);
-  final checked = simplifyIndexChecks(f);
-  final filled = _checkFills(out, checked, encode);
-  _productRows(out, filled, filled, encode);
+  final loops = optimizeByteLoops(f);
+  _checkFills(out, loops, encode);
+  _productRows(out, loops, encode);
 }

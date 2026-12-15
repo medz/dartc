@@ -115,7 +115,8 @@ void _checkRanges(
   bool products = false,
 }) {
   final range = IndexRanges.analyze(f).single;
-  final checked = simplifyIndexChecks(f);
+  final loops = optimizeByteLoops(f);
+  final checked = loops.checked;
   verifyMir(checked, .functionOptimization, const {});
   final encode = _byteEncoding(f);
   final source = _leanBlocks(f, encode);
@@ -125,13 +126,10 @@ void _checkRanges(
   final check = 'bounds.check $size $claims $source';
   out.writeln('example : $check $dest = true := by decide +kernel');
   _rewrote(f.blocks.length - checked.blocks.length, 'index tests');
-  final filled = fills ? _checkFills(out, checked, encode) : checked;
-  _checkScan(out, filled, encode, control);
-  if (fills) {
-    final runs = scanByteRuns(filled);
-    final counted = _checkCounts(out, runs, encode);
-    if (products) _productRows(out, runs, counted, encode);
-  }
+  if (fills) _checkFills(out, loops, encode);
+  _checkScan(out, loops, encode, control);
+  if (fills) _checkCounts(out, loops, encode);
+  if (products) _productRows(out, loops, encode);
   if (!control) return;
   // Supply a different incoming value for the very same proof.
   final first = f.blocks.first;
@@ -265,12 +263,12 @@ MirFunction _guardedRead(int seed, bool bits) {
 
 void _checkScan(
   StringBuffer out,
-  MirFunction f,
+  ByteLoops loops,
   String Function(MirOp) encode,
   bool control,
 ) {
+  final f = loops.filled, result = loops.scanned;
   final range = IndexRanges.analyze(f).single;
-  final result = scanByteRuns(f);
   verifyMir(result, .functionOptimization, const {});
   final head = result.blocks.singleWhere(
     (b) => b.definitions.any((d) => d.$2 is ScanBytes),

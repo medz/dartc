@@ -80,29 +80,25 @@ _Affine? _formula(
 /// numbers from the removed step. The entry and final test still execute.
 MirFunction foldIntegerLoops(MirFunction f) {
   if (f.blocks.length < 4) return f;
-  late final blocks = {for (final b in f.blocks) b.id: b};
-  late final incoming = _predecessors(f);
-  late final ops = {
-    for (final b in f.blocks)
-      for (final (v, op) in b.definitions) v: op,
-  };
+  final graph = _LoopGraph(f);
   final changes = <BlockId, BasicBlock<MirOp>>{};
   for (final header in f.blocks) {
     final test = header.end;
     if (test is! Branch || header.parameters.length != 2) continue;
-    final step = blocks[test.yes.block]!;
+    final step = graph.blocks[test.yes.block]!;
     final back = step.end;
     if (back is! Jump ||
         back.edge.block != header.id ||
-        incoming[header.id]!.length != 2 ||
-        incoming[step.id]!.length != 1 ||
+        graph.incoming[header.id]!.length != 2 ||
+        graph.incoming[step.id]!.length != 1 ||
         step.parameters.isNotEmpty ||
         header.definitions.any(
           (d) => d.$2 is! IntLess && d.$2 is! IntLiteral,
         )) {
       continue;
     }
-    final entry = incoming[header.id]!.firstWhere((b) => b != step);
+    final entry = graph.incoming[header.id]!.firstWhere((b) => b != step);
+    final ops = graph.ops;
     final loop = _induction(entry, header, step, ops);
     if (loop == null || loop.stride != 1) continue;
     final lo = ops[loop.start], hi = ops[loop.stop];
@@ -150,16 +146,6 @@ MirFunction foldIntegerLoops(MirFunction f) {
   }
   if (changes.isEmpty) return f;
   return f.withBlocks(_reachable(f.blocks.map((b) => changes[b.id] ?? b)));
-}
-
-Map<BlockId, List<BasicBlock<MirOp>>> _predecessors(MirFunction f) {
-  final entries = <BlockId, List<BasicBlock<MirOp>>>{};
-  for (final b in f.blocks) {
-    for (final edge in b.end.edges) {
-      (entries[edge.block] ??= []).add(b);
-    }
-  }
-  return entries;
 }
 
 BasicBlock<MirOp>? _enterLast(

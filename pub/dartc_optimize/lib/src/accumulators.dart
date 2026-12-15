@@ -11,7 +11,7 @@ MirFunction accumulateSums(MirFunction body) {
   final first = body.blocks.first.id;
   Edge carry(Edge edge, ValueId sum) =>
       Edge(edge.block, [...edge.arguments, sum]);
-  final entry = _loopEntry(body);
+  final entry = BlockId(body.blockLimit);
   final parameters = [for (final _ in body.parameters) fresh()];
   final zero = fresh();
   return body.withBlocks([
@@ -140,11 +140,7 @@ MirFunction _walkTails(MirFunction body) {
   var next = body.valueLimit;
   final args = [for (final _ in first.parameters) ValueId(next++)];
   return body.withBlocks([
-    BasicBlock(_loopEntry(body), args, [], Jump(Edge(first.id, args))),
+    BasicBlock(BlockId(body.blockLimit), args, [], Jump(Edge(first.id, args))),
     for (final b in body.blocks) ends[b.id] ?? b,
   ]);
 }
-
-BlockId _loopEntry(MirFunction body) => BlockId(
-  body.blocks.map((b) => b.id.index).reduce((a, b) => a > b ? a : b) + 1,
-);

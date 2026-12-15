@@ -174,6 +174,13 @@ from the native loop test. The signed comparison makes the distance to
 the invariant bound a decreasing unsigned word. Swapping operands or
 omitting the increment invalidates the certificate.
 
+[Fresh numbers](lean/dartc/optimize/blocks.lean) checks the block and
+value limits before and after rewriting a tail call. The [binding](
+../tool/formal_chains.dart) supplies the actual parameters, definitions
+and block IDs. Each limit must exceed every ID in its set. A positive
+limit must also have a predecessor in that set. This works with gaps
+and with a fresh entry before blocks that have smaller IDs.
+
 [Affine updates](lean/dartc/optimize/affine.lean) checks the preheader,
 test, step and rewritten edge of the two historical callback loops and
 generated recurrences. [The binding](../tool/formal_affine.dart) emits

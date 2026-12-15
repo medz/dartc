@@ -21,6 +21,30 @@ def noCalls (ds : List (Nat × Op)) : Bool := ds.all (·.2.isCall == false)
 requires each once. -/
 def defined (f : Fn) : List Nat := f.flatMap fun blk => blk.params ++ blk.defs.map (·.1)
 
+-- Check the observed result without assuming a particular numbering order.
+def exactLimit (ids : List Nat) (n : Nat) : Bool :=
+  ids.all (· < n) && (n == 0 || ids.contains (n - 1))
+
+theorem exactLimit_sound (ok : exactLimit ids n = true) (cap : Nat) :
+    n ≤ cap ↔ ∀ i ∈ ids, i < cap := by
+  simp [exactLimit] at ok
+  constructor
+  · exact fun le i hi => Nat.lt_of_lt_of_le (ok.1 i hi) le
+  · intro upper
+    rcases ok.2 with rfl | last
+    · omega
+    · have := upper _ last
+      omega
+
+def limits (f : Fn) (block value : Nat) : Bool :=
+  exactLimit (f.map Block.id) block && exactLimit (defined f) value
+
+theorem limits_sound (ok : limits f b v = true) (cap : Nat) :
+    (b ≤ cap ↔ ∀ i ∈ f.map Block.id, i < cap) ∧
+    (v ≤ cap ↔ ∀ i ∈ defined f, i < cap) := by
+  simp only [limits, Bool.and_eq_true] at ok
+  exact ⟨exactLimit_sound ok.1 cap, exactLimit_sound ok.2 cap⟩
+
 /-- Every value the function names is below `limit`. -/
 def bounded (limit : Nat) (f : Fn) : Bool :=
   f.all fun blk =>

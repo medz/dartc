@@ -53,9 +53,9 @@ extension MirOptimization on MirFunction {
   /// Folds local projections, turns sums of returned self calls and objects
   /// made around them into loops, and bypasses empty arms of conditionals.
   MirFunction optimize() {
-    final loops = constructInLoops(
-      accumulateSums(_foldBooleanReturns(_byteLoops(_foldLocalValues(this)))),
-    );
+    final locals = _foldLocalValues(this);
+    final branches = _foldBooleanReturns(_byteLoops(locals));
+    final loops = constructInLoops(accumulateSums(branches));
     final folded = foldIntegerLoops(loops);
     final live = identical(folded, loops)
         ? loops
@@ -107,6 +107,62 @@ extension MirOptimization on MirFunction {
       );
     }
     return withBlocks(_reachable(forwarded));
+  }
+}
+
+MirFunction _byteLoops(MirFunction body) {
+  for (final b in body.blocks) {
+    for (final (_, op) in b.definitions) {
+      if (op is NewByteList) return optimizeByteLoops(body).result;
+    }
+  }
+  return body;
+}
+
+typedef ByteLoops = ({
+  MirFunction checked,
+  MirFunction filled,
+  MirFunction scanned,
+  MirFunction counted,
+  MirFunction result,
+});
+
+/// Both final rewrites inspect the scan graph. Counting replaces the
+/// exit that joins the two arms of a fill. Product elimination needs
+/// the original join and redirects the reduced rows to the new exit.
+ByteLoops optimizeByteLoops(MirFunction source) {
+  final checked = _simplifyIndexChecks(source);
+  final filled = _fillBitRuns(checked);
+  final scanned = _scanByteRuns(filled);
+  final graph = _LoopGraph(scanned);
+  final counted = _countZeroSuffixes(graph);
+  return (
+    checked: checked,
+    filled: filled,
+    scanned: scanned,
+    counted: counted,
+    result: _reduceProductWrites(graph, counted),
+  );
+}
+
+/// Index one immutable function. A rewrite starts with a new graph.
+/// Keep parallel edges distinct when checking for a single predecessor.
+final class _LoopGraph(final MirFunction body) {
+  late final blocks = {for (final b in body.blocks) b.id: b};
+  late final ops = {
+    for (final b in body.blocks)
+      for (final (id, op) in b.definitions) id: op,
+  };
+  late final incoming = _predecessors();
+
+  Map<BlockId, List<BasicBlock<MirOp>>> _predecessors() {
+    final entries = <BlockId, List<BasicBlock<MirOp>>>{};
+    for (final b in body.blocks) {
+      for (final edge in b.end.edges) {
+        (entries[edge.block] ??= []).add(b);
+      }
+    }
+    return entries;
   }
 }
 
