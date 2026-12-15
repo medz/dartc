@@ -684,8 +684,11 @@ fields correctly and that the allocator reserves the requested bytes. The
 extended checks cover inline strides, weak targets, conditional values and
 the callback, token and charge of an attachment. An allocation for a known
 length must cover all elements with less than one word of padding. For each native target the
-harness decodes the emitted service prologues and checks the frame bounds
-used for calls. Changing a size without changing the descriptor fails.
+harness decodes the emitted service prologues. It reads direct and tail
+calls from the final relocations. The bound computed from LIR must include
+the largest callee exactly once. A smaller or larger peak fails even when
+the caller has a conservative frame bound. The system ABI and the separate
+bound for indirect calls are assumptions at this boundary.
 
 ## Linked heap storage
 

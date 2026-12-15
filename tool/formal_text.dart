@@ -134,7 +134,7 @@ void _sourceFrames(StringBuffer out, Iterable<MirFunction> bodies) {
       final bound = wordServiceFrameBound(body);
       if (bound < integerFrameBound(body)) tighter++;
       for (final unit in [1, 4]) {
-        final actual = _emittedFrameBytes(body, unit, false);
+        final (actual, _) = _emittedFrame(body, unit, false);
         out.writeln(
           'example : scalars.valid (.call ⟨$bound, 0⟩ ⟨0, 0⟩ $actual) = '
           'true := by decide +kernel',

@@ -92,8 +92,6 @@ extension on ObjectPlan {
   }
 }
 
-final _managedFrames = _heapFrameBounds(mixed: true);
-
 /// A managed caller can have a bounded stack without being a worker. Use
 /// the proven depths of scalar loops as leaves in its ordinary call tree.
 /// Only the scalar analysis can make a body eligible for a worker.
@@ -106,12 +104,12 @@ Set<Declaration> _boundedBridge(
 }) {
   final calls = _heapCalls(prepared, imports: guarded);
   MirFunction code(MirFunction f) => plan?[f.declaration] ?? f;
-  int frame(MirFunction f) => _nativeFrame(code(f), calls);
+  _Frame frame(MirFunction f) => _nativeFrame(code(f), calls, mixed: true);
   int batch(MirFunction f) => identical(f, code(f)) ? 0 : dispatch;
   final work = scalarWork(
     prepared.values,
     scalars: scalars,
-    frameBytes: (f) => frame(f) + batch(f),
+    frameBytes: (f) => frame(f).own + batch(f),
   );
   final others = prepared.values.where(
     (b) =>
@@ -123,15 +121,16 @@ Set<Declaration> _boundedBridge(
   );
   return _integerReturns(
     others,
-    frameBytes: (id) => frame(prepared[id]!),
-    serviceFrames: (id) {
-      final body = prepared[id]!;
-      final heap = _heapCallBytes(body, _managedFrames);
+    frame: (id) {
+      final body = prepared[id]!, size = frame(body);
       final extra = batch(body);
-      if (extra == 0) return heap;
-      return ownerCallBound(heap, extra, [
-        for (final target in body.callees) ?work[target]?.stackBytes,
-      ]);
+      if (extra == 0) return size;
+      return (
+        own: size.own,
+        service: ownerCallBound(size.service, extra, [
+          for (final target in body.callees) ?work[target]?.stackBytes,
+        ]),
+      );
     },
     knownStackFrames: {
       // A call through a checked entry ends this chain of unchecked frames.

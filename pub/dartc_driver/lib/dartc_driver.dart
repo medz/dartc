@@ -22,6 +22,7 @@ import 'package:dartc_ir/verify.dart';
 import 'package:dartc_isa/allocation.dart'
     show
         Location,
+        calleeFrameBound,
         callFrameBounds,
         integerFrameBound,
         ownerCallBound,
@@ -75,6 +76,7 @@ part 'src/library_object.dart';
 part 'src/parallel.dart';
 part 'src/program.dart';
 part 'src/returns.dart';
+part 'src/stack.dart';
 part 'src/codegen.dart';
 
 // Lowering can add a selection per block parameter, a conversion buffer or

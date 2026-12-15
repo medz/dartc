@@ -4,24 +4,6 @@ bool _allocates(MirFunction body) => body.blocks.any(
   (b) => b.definitions.any((d) => d.$2.heapAllocation != null),
 );
 
-/// Whether a body allocates or stores a reference, which may remember the
-/// receiver.
-bool _usesHeap(MirFunction body) =>
-    _allocates(body) ||
-    body.blocks.any(
-      (b) => b.definitions.any(
-        (d) => d.$2 is WriteField && (d.$2 as WriteField).reference,
-      ),
-    );
-
-int _heapCallBytes(MirFunction body, Map<Declaration, int> frames) {
-  if (!_usesHeap(body)) return 0;
-  if (!_allocates(body)) return frames[rememberStore]!;
-  return body.blocks.any((b) => b.definitions.any((d) => d.$2 is NewByteList))
-      ? frames[allocateBytes]!
-      : frames[allocateObject]!;
-}
-
 /// Only classes with surviving heap allocations need a trace description.
 Map<int, HeapLayout> _heapLayouts(
   Iterable<MirFunction> functions,

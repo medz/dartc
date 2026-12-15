@@ -53,6 +53,18 @@ theorem fits (h : edges.all valid = true) (path : Frames edges a n) :
     simp only [valid, decide_eq_true_eq] at ok
     exact Nat.le_trans (Nat.add_le_add_left ih _) ok.2
 
+/-- Direct calls and indirect calls are alternatives in one frame. -/
+def callPeak (calls : List Nat) (bytes : Nat) : Bool :=
+  decide (bytes = calls.foldr Nat.max 0)
+
+theorem callPeak_sound (ok : callPeak calls bytes = true) (limit : Nat) :
+    bytes ≤ limit ↔ ∀ d ∈ calls, d ≤ limit := by
+  simp only [callPeak, decide_eq_true_eq] at ok
+  subst bytes
+  induction calls with
+  | nil => simp
+  | cons d ds ih => simp [Nat.max_le, ih]
+
 /-- The calling thread joins one scalar invocation at a time. Its heap
     services run outside dispatch. Check the least bound on both paths. -/
 def ownerPeak (heap dispatch : Nat) (workers : List Nat) (peak : Nat) : Bool :=
@@ -66,12 +78,9 @@ theorem ownerPeak_sound (h : ownerPeak heap dispatch workers peak = true) :
   intro w hw
   apply Nat.le_trans _ (Nat.le_max_right ..)
   apply Nat.add_le_add_left
-  induction workers with
-  | nil => simp at hw
-  | cons a tail ih =>
-    rcases List.mem_cons.mp hw with rfl | rest
-    · exact Nat.le_max_left ..
-    · exact Nat.le_trans (ih rest) (Nat.le_max_right ..)
+  have ok : callPeak workers (workers.foldr Nat.max 0) = true := by
+    simp [callPeak]
+  exact (callPeak_sound ok _).mp (Nat.le_refl _) w hw
 
 inductive Step (edges : List Arc) : State → State → Prop
   | call (e : Arc.call a b frame ∈ edges) : Step edges (b, m) (a, n)

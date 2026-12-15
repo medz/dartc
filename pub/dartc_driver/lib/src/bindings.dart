@@ -1,46 +1,5 @@
 part of '../dartc_driver.dart';
 
-// The target's allowance for a chain of unchecked integer frames.
-const _uncheckedStackBytes = 4096;
-
-int _nativeFrame(MirFunction body, [HeapCalls calls = noHeapCalls]) =>
-    wordServiceFrameBound(
-      body.lower(
-        heapCalls: calls,
-        literal: (_) => '',
-        symbol: (_) => '',
-        bindings: {for (final word in body.bindingWords) word: 0},
-      ),
-    );
-
-final class _IntegerFrames(
-  final Map<Declaration, MirFunction> bodies, {
-  final Map<Declaration, MirOp> constants = const {},
-}) {
-  final _frames = <Declaration, int>{};
-  late final _inliner = LeafInliner(bodies);
-
-  late final _calls = _heapCalls(bodies);
-
-  int service(Declaration id) => _heapCallBytes(bodies[id]!, _heapFrames);
-  int of(Declaration id) => own(id) + service(id);
-
-  int own(Declaration id) => _frames.putIfAbsent(id, () {
-    final body = bodies[id]!;
-    final plain = _nativeFrame(body, _calls);
-    final optimized = _nativeFrame(
-      _inliner
-          .inline(body, maxValues: _maxMirValues)
-          .foldCalls(constants)
-          .optimize(),
-      _calls,
-    );
-    return plain > optimized ? plain : optimized;
-  });
-}
-
-final _heapFrames = _heapFrameBounds(mixed: false);
-
 extension _BindingPlan on ObjectPlan {
   Map<Declaration, MirFunction> _localBodies(
     Declaration root,
@@ -80,8 +39,7 @@ extension _BindingPlan on ObjectPlan {
     final hasGuards = _guards.any(bodies.containsKey);
     final (:total, :boundedStack, pure: _) = _integerReturns(
       bodies.values,
-      frameBytes: hasGuards ? frames.own : null,
-      serviceFrames: hasGuards ? frames.service : null,
+      frame: hasGuards ? frames.at : null,
     );
     for (final id in _references(bodies, roots)) {
       final init = _initializers[id];
@@ -123,8 +81,7 @@ extension _BindingPlan on ObjectPlan {
       final guarded = _IntegerFrames(bodies, constants: constants);
       final bounded = _integerReturns(
         bodies.values.map((body) => body.foldCalls(constants)),
-        frameBytes: guarded.own,
-        serviceFrames: guarded.service,
+        frame: guarded.at,
         knownStackFrames: entry == null ? const {} : _commandServiceFrames,
       ).boundedStack;
       final unchecked = _references(

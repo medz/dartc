@@ -302,18 +302,29 @@ int _checkHeapFrames(List<String> lines) {
           for (final (i, b) in services.indexed) b.declaration: i + 1,
         };
         String point(Declaration id) => '⟨${bounds[id]}, ${ids[id]}⟩';
+        final symbols = {for (final id in ids.keys) _frameSymbol(id): id};
         final arcs = <String>[];
         for (final body in services) {
-          final frame = _emittedFrameBytes(body, unit, mixed);
+          final (frame, calls) = _emittedFrame(body, unit, mixed);
           final caller = point(body.declaration);
           final local = wordServiceFrameBound(body);
           arcs.add('.call ⟨$local,0⟩ ⟨0,0⟩ $frame');
-          for (final b in body.blocks) {
-            for (final (_, op) in b.definitions) {
-              if (op case CallDirect(:final target)) {
-                final to = bounds.containsKey(target) ? point(target) : '⟨0,0⟩';
-                arcs.add('.call $caller $to $frame');
-              }
+          // Take the targets from the final call and tail-call relocations,
+          // independently of the depth calculation over LIR.
+          final depths = <int>[];
+          for (final r in calls) {
+            if (!r.kind.isCall) continue;
+            final target = symbols[r.symbol];
+            final to = target == null ? '⟨0,0⟩' : point(target);
+            arcs.add('.call $caller $to $frame');
+            depths.add(target == null ? 0 : bounds[target]!);
+          }
+          final peak = bounds[body.declaration]! - local;
+          final check = 'scalars.callPeak $depths';
+          lines.add('example : $check $peak = true := by decide +kernel');
+          if (peak > 0) {
+            for (final wrong in [peak - 1, peak + 1]) {
+              lines.add('example : $check $wrong = false := by decide +kernel');
             }
           }
           count++;
@@ -328,18 +339,28 @@ int _checkHeapFrames(List<String> lines) {
   return count;
 }
 
-int _emittedFrameBytes(LirFunction body, int unit, bool mixed) {
+String _frameSymbol(Declaration id) => '${id.library}.${id.name}';
+
+(int, List<Relocation>) _emittedFrame(LirFunction body, int unit, bool mixed) {
   final isolated = <String, int>{if (mixed) heapState: 128};
-  String name(Declaration d) => d.name;
-  final sym = name(body.declaration);
+  final sym = _frameSymbol(body.declaration);
   if (unit == 4) {
-    final emitter = FunctionEmitter(body, sym, name, isolated: isolated);
-    if (emitter.emit() == null) throw StateError('Branch out of range in $sym');
-    return emitter.recordOffset + 16;
+    final emitter = FunctionEmitter(
+      body,
+      sym,
+      _frameSymbol,
+      isolated: isolated,
+    );
+    final fragment = emitter.emit();
+    if (fragment == null) throw StateError('Branch out of range in $sym');
+    return (emitter.recordOffset + 16, fragment.relocations);
   }
-  final code = compileFunction(body, sym, name, isolated: isolated).code;
-  if (code.first != 0x55) return 16;
-  return _xFrame(ByteData.sublistView(code), 0).size + 16;
+  final fragment = compileFunction(body, sym, _frameSymbol, isolated: isolated);
+  final code = fragment.code;
+  final bytes = code.first == 0x55
+      ? _xFrame(ByteData.sublistView(code), 0).size + 16
+      : 16;
+  return (bytes, fragment.relocations);
 }
 
 /// Read both service depths from the emitted call graphs. Include a path

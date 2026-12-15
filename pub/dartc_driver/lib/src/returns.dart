@@ -1,19 +1,5 @@
 part of '../dartc_driver.dart';
 
-final _commandServiceFrames = {
-  parseArgument: wordServiceFrameBound(parseCommandInteger()),
-  findProperty: wordServiceFrameBound(propertySearch()),
-  detachEvents: wordServiceFrameBound(eventRemoval()),
-  consoleLine: consoleFrameBound(),
-  getConsoleHook: integerFrameBound(
-    consoleHook(getConsoleHook, writable: true),
-  ),
-  setConsoleHook: integerFrameBound(
-    consoleHook(setConsoleHook, writable: true),
-  ),
-  decimalText: integerFrameBound(formatDecimal()),
-};
-
 bool _knownStackOp(MirOp op) =>
     isNonthrowingScalarOp(op) ||
     op is StringLiteral ||
@@ -28,8 +14,7 @@ bool _knownStackOp(MirOp op) =>
 ({Set<Declaration> total, Set<Declaration> pure, Set<Declaration> boundedStack})
 _integerReturns(
   Iterable<MirFunction> functions, {
-  int Function(Declaration)? frameBytes,
-  int Function(Declaration)? serviceFrames,
+  _Frame Function(Declaration)? frame,
   Map<Declaration, int>? knownStackFrames,
 }) {
   // Typed catches keep their exception behavior. They need a stack proof
@@ -52,7 +37,6 @@ _integerReturns(
     )) {
       continue;
     }
-    if (serviceFrames != null) calleePeaks[id] = serviceFrames(id);
     if (knownStackFrames != null) {
       if (body.blocks.any(
         (b) => b.definitions.any(
@@ -85,8 +69,9 @@ _integerReturns(
     final next = ready.removeLast();
     total.add(next);
     var peak = calleePeaks.remove(next) ?? 0;
-    if (frameBytes != null && peak <= _uncheckedStackBytes) {
-      peak += (selfCalls.contains(next) ? 3 : 1) * frameBytes(next);
+    if (frame != null && peak <= _uncheckedStackBytes) {
+      final (:own, :service) = frame(next);
+      peak = max(peak, service) + (selfCalls.contains(next) ? 3 : 1) * own;
       if (peak <= _uncheckedStackBytes) boundedStack.add(next);
     }
     for (final caller in uses[next] ?? const <Declaration>[]) {

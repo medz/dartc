@@ -71,6 +71,26 @@ int wordServiceFrameBound(LirFunction body) {
   return bound < all ? bound : all;
 }
 
+/// Direct and indirect calls in one frame run at different times.
+int calleeFrameBound(
+  LirFunction body, {
+  required int Function(Declaration) direct,
+  required int indirectBytes,
+}) {
+  var peak = 0;
+  for (final block in body.blocks) {
+    for (final (_, op) in block.definitions) {
+      final bytes = switch (op) {
+        CallDirect(:final target) => direct(target),
+        CallAddress() => indirectBytes,
+        _ => 0,
+      };
+      if (bytes > peak) peak = bytes;
+    }
+  }
+  return peak;
+}
+
 /// Stack bounds for an acyclic group of native services. A direct call
 /// outside the group enters the system. [indirectBytes] is the most any
 /// indirect call can add before entering the separately counted Dart code.
@@ -81,24 +101,18 @@ Map<Declaration, int> callFrameBounds(
 }) {
   final bodies = {for (final body in services) body.declaration: body};
   final bounds = <Declaration, int>{};
-  int depth(LirFunction body) {
-    if (bounds[body.declaration] case final bytes?) return bytes;
-    var peak = 0;
-    for (final block in body.blocks) {
-      for (final (_, op) in block.definitions) {
-        final nested = switch (op) {
-          CallDirect(:final target) when bodies.containsKey(target) => depth(
-            bodies[target]!,
-          ),
-          CallAddress() => indirectBytes,
-          _ => 0,
-        };
-        if (nested > peak) peak = nested;
-      }
-    }
-    return bounds[body.declaration] = frameBytes(body) + peak;
+  int depth(Declaration id) {
+    if (bounds[id] case final bytes?) return bytes;
+    final body = bodies[id];
+    if (body == null) return 0;
+    final peak = calleeFrameBound(
+      body,
+      direct: depth,
+      indirectBytes: indirectBytes,
+    );
+    return bounds[id] = frameBytes(body) + peak;
   }
 
-  bodies.values.forEach(depth);
+  bodies.keys.forEach(depth);
   return bounds;
 }
