@@ -170,13 +170,10 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
         latest = op is NewInstance ? id : null;
         if (op is NewCells) localCells.add(id);
         if (op is! StaticCall) continue;
-        final local = op.target.library == function.declaration.library;
         final callee =
-            (local && readers
-                ? _reader(_bodies[op.target], maxValues)
-                : null) ??
+            (readers ? _reader(_bodies[op.target], maxValues) : null) ??
             _leaf(op.target);
-        if (callee == null || !local && !callee.scalar) continue;
+        if (callee == null) continue;
         if (callee.parameter case final index?) {
           aliases[id] = op.arguments[index];
           saved += 2 + op.arguments.length;
@@ -281,13 +278,6 @@ MirFunction _substitute(
 }
 
 final class _Leaf(final MirFunction body) {
-  // A library boundary does not affect a closed arithmetic expression.
-  // Test after removing local record projections, before substituting.
-  late final scalar =
-      body.blocks.length == 1 &&
-      body.blocks.single.end is Return &&
-      body.blocks.single.definitions.every((d) => _arithmetic(d.$2));
-
   // A single call just after allocation can absorb a sequence of stores.
   // The caller no longer has to clear these fields before entering a leaf.
   late final initializes = body.blocks.single.definitions.every(

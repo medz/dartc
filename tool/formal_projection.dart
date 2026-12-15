@@ -39,7 +39,10 @@ final class _LocalEffects(final StringBuffer out) {
     final key = switch (op) {
       StaticCall(:final target, :final signature) => (target, signature),
       IntLiteral(:final value) => (IntLiteral, value),
-      IntAdd() || IntSubtract() || NullLiteral() => op.runtimeType,
+      IntAdd() ||
+      IntSubtract() ||
+      NullLiteral() ||
+      ListLength() => op.runtimeType,
       _ => throw StateError('Unmodelled scalar operation $op'),
     };
     return _tags.putIfAbsent(key, () => 1024 + 2 * _tags.length);
@@ -114,19 +117,25 @@ Future<void> _localProjections(
   Map<Declaration, MirFunction> library,
 ) async {
   final effects = _LocalEffects(out);
-  for (final all in [library, await _userMir('test/parallel/products.dart')]) {
+  for (final all in [
+    library,
+    await _userMir('test/parallel/products.dart'),
+    await _userMir('test/crossing/callback.dart'),
+  ]) {
     final root = all.keys.firstWhere((id) => id.name == 'main');
     final reached = scopeRegistrations(_userCalls(all, root));
     final expanded = LeafInliner(reached)
         .inlineProducts(root, maxValues: arm.maxValues ~/ 2);
-    _expandedProduct(out, reached, expanded);
+    for (final builder in reached.keys) {
+      if (!expanded.containsKey(builder)) {
+        _expandedProduct(out, reached, expanded, builder);
+      }
+    }
     final placed = placeInstances(expanded);
     final leaves = LeafInliner(placed);
     for (final body in placed.values) {
-      final name = body.declaration.name;
-      if (!name.startsWith('exercise<') &&
-          name != 'read' &&
-          name != 'respond') {
+      if (body.blocks.length != 1 ||
+          !body.blocks.single.definitions.any((d) => d.$2 is NewInstance)) {
         continue;
       }
       final f = leaves.inline(body, maxValues: arm.maxValues ~/ 2);
@@ -136,7 +145,7 @@ Future<void> _localProjections(
       effects.calls(f);
     }
   }
-  if (effects.checked != 3) throw StateError('Missing projected calls.');
+  if (effects.checked != 5) throw StateError('Missing projected calls.');
   _scalarCells(effects);
   _rewrote(effects.checked, 'private scalar words and native calls');
 }
@@ -215,8 +224,8 @@ void _expandedProduct(
   StringBuffer out,
   Map<Declaration, MirFunction> before,
   Map<Declaration, MirFunction> after,
+  Declaration builder,
 ) {
-  final builder = before.keys.singleWhere((id) => !after.containsKey(id));
   final caller = before.values.singleWhere((f) => f.callees.contains(builder));
   final factory = before[builder]!;
   final expanded = after[caller.declaration]!;

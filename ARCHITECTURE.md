@@ -396,11 +396,11 @@ the recursive mutex initializer for both paths.
 
 ### Whole-library MIR optimization
 
-The first scope is one Dart library, including its `part` files. When a
-library pass is enabled, `dartc_optimize` sees the available MIR bodies and
-declaration summaries together. It can rewrite a known call using the
-callee's body. Imports and bodies still compiled by `src/` contribute their
-known interfaces. Native exports keep their ABI, and calls with an open set
+Name resolution respects Dart libraries and their `part` files. Once a
+direct call has a resolved target, `dartc_optimize` uses the available MIR
+body for leaf inlining. The same cost and substitution rules apply to an
+imported constructor and a local one. A declaration with only an interface
+cannot be inlined. Native exports keep their ABI, and calls with an open set
 of targets keep their dispatch semantics. [Dart libraries and parts](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L20871-L20883)
 
 For a private helper in a part that returns `(x, y)`, the optimizer substitutes

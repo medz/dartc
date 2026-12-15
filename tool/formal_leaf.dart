@@ -26,7 +26,8 @@ Future<void> _checkLeaves(String lean, String bin) async {
         Return(c),
       ),
     ], signature: signature);
-    final caller = MirFunction(_self, [
+    final owner = i.isOdd ? (library: 'consumer', name: 'caller') : _self;
+    final caller = MirFunction(owner, [
       BasicBlock(
         const BlockId(0),
         [p, a],
@@ -43,7 +44,7 @@ Future<void> _checkLeaves(String lean, String bin) async {
       throw StateError('An ordinary field reader was left out.');
     }
     for (final f in [callee, caller, expanded]) {
-      verifyMir(f, .libraryOptimization, {_outside: 1, _self: 2}, closed: true);
+      verifyMir(f, .libraryOptimization, {_outside: 1, owner: 2}, closed: true);
     }
     final input = '${_leafMir(callee)} ${_leafMir(caller)}';
     final result = _leafMir(expanded);

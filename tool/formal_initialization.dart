@@ -26,7 +26,8 @@ Future<int> _checkInitializers(StringBuffer out) async {
         Return(v(n + 4)),
       ),
     ], signature: sig);
-    final caller = MirFunction(_self, [
+    final owner = k.isEven ? (library: 'consumer', name: 'caller') : _self;
+    final caller = MirFunction(owner, [
       BasicBlock(
         const BlockId(0),
         [v(0), v(1)],
@@ -46,7 +47,7 @@ Future<int> _checkInitializers(StringBuffer out) async {
     ], signature: const CallSignature(returnsReference: true));
     checked += _checkInitializer(
       out,
-      {_self: caller, _outside: callee},
+      {owner: caller, _outside: callee},
       caller,
       control: k == 0,
     );
