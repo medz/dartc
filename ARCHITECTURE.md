@@ -538,9 +538,30 @@ service has other users, a closed program can build the entire line
 backwards in the writer's frame. The digits and newline need at most
 21 bytes. The integer travels to the writer in place of a temporary
 string. Require forward edges throughout each rewritten function so
-a conversion cannot move into a loop. The same digit loop and the same short-write path serve both
-forms. [Public print contract](src/sdk/std/lib/core/print.dart#L7-L18) ·
+a conversion cannot move into a loop. The same digit loop and the same
+short-write path serve both forms.
+[Public print contract](src/sdk/std/lib/core/print.dart#L7-L18) ·
 [Decimal conversion](src/sdk/std/lib/core/int.dart#L391-L396)
+
+A [closed command](test/parallel/output.dart) may repeatedly call one
+function with the same immutable arguments. Derive the exact trip count
+from the signed induction and reject wraparound. Walk the private call
+chain once in reverse. Each path must either report a command error
+or end by sending one unsigned decimal value. Return that value through
+the chain, using a negative result for the error. Eliminate a forwarding
+call when its only result is one of its inputs. Each iteration still
+checks the arguments and runs the computation. With no other effects,
+an error occurs on the first invocation or never.
+
+The owner writes identical lines backwards into at most 3968 bytes of
+its frame. A flushed suffix supplies all subsequent batches, even a
+short final batch. Terminals receive each line immediately. A redirected
+descriptor receives only complete lines per request, with short writes
+resumed from the first missing byte. This preserves order within the
+command. It gives no atomicity across processes beyond the descriptor's
+own guarantee. The terminal query replaces the separate exit dependency
+only for fallible commands. Other commands keep the ordinary writer.
+Heap use, other tasks or an unknown callee preclude this transformation.
 
 `dartc_linker` resolves local
 calls. The platform writes the ELF image or writes and signs the Mach-O image.

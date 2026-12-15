@@ -65,7 +65,7 @@ final class _Codegen(
     }
   }
 
-  CompiledCode _compile(
+  (CompiledCode, _Arguments) _compile(
     Iterable<Declaration> roots,
     Map<Declaration, MirFunction> bodies, {
     Map<BindingWord, int> bindings = const {},
@@ -74,7 +74,7 @@ final class _Codegen(
     InitialGrant? grant,
     SsaCodeContract? contract,
     bool persistent = false,
-    bool argumentVector = false,
+    _Arguments mode = .unused,
     bool checkBridgeStack = false,
     bool everyAllocation = false,
     bool transfers = false,
@@ -92,65 +92,91 @@ final class _Codegen(
           )
         : noHeapCalls;
     if (checkBridgeStack) _verifyPrepared(ordered);
-    final (scheduled, helpers) = parallel.maximum == 0
-        ? (ordered, const <Fragment>[])
-        : _parallelize(
-            ordered,
-            contract == null
-                ? roots
-                : roots.followedBy(contract.requiredBodies),
-            transfers: transfers,
-            checkBridgeStack: checkBridgeStack,
-            persistent: persistent,
-          );
-    String symbol(Declaration id) =>
-        symbols[id] ?? imports[id] ?? _serviceSymbol(id);
-    final functions = _render(scheduled, persistent && !checkBridgeStack);
-    final closed = persistent ? heapCalls : noHeapCalls;
-    final inputs = !simplifies || checkBridgeStack || everyAllocation
-        ? null
-        : CallInputs(functions, roots, closed: closed);
-    final arities = inputs?.arities(_signatures) ?? _signatures;
-    Fragment emit(MirFunction body) {
-      final lir = body.lower(
-        literal: (s) => _literals[s]!,
-        symbol: symbol,
-        bindings: bindings,
-        needsClassTags: needsClassTags,
-        argumentVector: argumentVector,
-        everyAllocation: everyAllocation,
-        heapCalls: heapCalls,
-        inputs: inputs,
-      );
-      if (arities case final checked?) verifyLir(lir, checked);
-      grant?.inspect(lir);
-      return _compileFunction(
-        target,
-        lir,
-        symbols[body.declaration]!,
-        symbol,
-        isolated: isolated,
-      );
+    final (scheduled, helpers) = _parallelize(
+      ordered,
+      roots.followedBy(contract?.requiredBodies ?? const []),
+      transfers: transfers,
+      checkBridgeStack: checkBridgeStack,
+      persistent: persistent,
+    );
+    final (functions, inputs, entry, arities) = _outputs(
+      scheduled,
+      roots,
+      persistent ? heapCalls : noHeapCalls,
+      command: persistent && !checkBridgeStack,
+      analyze: !checkBridgeStack && !everyAllocation,
+      batch: !usesHeap && helpers.isEmpty,
+      mode: mode,
+    );
+    final libraries = helpers.isEmpty
+        ? <String>{}
+        : _workerImports(transfers, persistent);
+    String symbol(Declaration id) {
+      if (id.library == 'libc') libraries.add(id.name);
+      return symbols[id] ?? imports[id] ?? _serviceSymbol(id);
     }
 
-    return (
-      fragments: [...functions.map(emit), ...helpers],
-      imports: {
-        if (helpers.isNotEmpty) ...[
-          for (final d in _threadImports.keys) d.name,
-          if (transfers) moveBytes.name,
-          if (persistent) onProcessExit.name,
-        ],
-      },
+    Fragment emit(LirFunction lir) {
+      if (arities != null) verifyLir(lir, arities);
+      grant?.inspect(lir);
+      final name = symbols[lir.declaration]!;
+      return _compileFunction(target, lir, name, symbol, isolated: isolated);
+    }
+
+    final code = (
+      fragments: [
+        if (entry != null) emit(entry),
+        for (final body in functions)
+          emit(
+            body.lower(
+              literal: (s) => _literals[s]!,
+              symbol: symbol,
+              bindings: bindings,
+              needsClassTags: needsClassTags,
+              argumentVector: mode == .vector,
+              everyAllocation: everyAllocation,
+              heapCalls: heapCalls,
+              inputs: inputs,
+            ),
+          ),
+        ...helpers,
+      ],
+      imports: libraries,
     );
+    return (code, entry == null ? mode : .direct);
   }
 
-  List<MirFunction> _render(List<MirFunction> functions, bool command) {
-    if (!command || !simplifies) return functions;
-    final render = decimalOutputs(functions);
-    if (render.isEmpty) return functions;
-    _verifyPrepared(render.values);
-    return [for (final f in functions) render[f.declaration] ?? f];
+  (Iterable<MirFunction>, CallInputs?, LirFunction?, Map<Declaration, int>?)
+  _outputs(
+    List<MirFunction> bodies,
+    Iterable<Declaration> roots,
+    HeapCalls closed, {
+    required bool command,
+    required bool analyze,
+    required bool batch,
+    required _Arguments mode,
+  }) {
+    if (!simplifies) return (bodies, null, null, _signatures);
+    if (command) {
+      final render = decimalOutputs(bodies);
+      if (render.isNotEmpty) {
+        _verifyPrepared(render.values);
+        bodies = [for (final f in bodies) render[f.declaration] ?? f];
+      }
+    }
+    final inputs = analyze ? CallInputs(bodies, roots, closed: closed) : null;
+    final base = inputs?.arities(_signatures) ?? _signatures;
+    final run = command && inputs != null && batch
+        ? lineCommand(
+            inputs,
+            linux: target.system == .linux,
+            vector: mode == .vector,
+          )
+        : null;
+    if (run == null) return (bodies, inputs, null, base);
+    _verifyPrepared(run.producers.values);
+    final arities = base == null ? null : {...base, ...run.arities};
+    return (run.producers.values, inputs, run.entry, arities);
   }
 
   /// Keep declaration order when inlining removes unreachable callees.

@@ -104,3 +104,176 @@ Map<Declaration, MirFunction> decimalOutputs(Iterable<MirFunction> bodies) {
   }
   return output;
 }
+
+/// Replace a final decimal write by its value through a private acyclic
+/// chain. The only other exit is an uncaught command error. The owner
+/// can use a negative status for failure because every line is unsigned.
+Map<Declaration, MirFunction>? decimalProducers(
+  CallInputs inputs,
+  MirFunction owner,
+  Declaration first,
+) {
+  final bodies = {for (final f in inputs.bodies) f.declaration: f}
+    ..remove(owner.declaration);
+  final chain = <MirFunction>[];
+  var target = first;
+  while (target != decimalLine) {
+    final body = bodies.remove(target);
+    if (body == null) return null;
+    chain.add(body);
+    final next = body.callees
+        .where((d) => d != commandError && d != parseArgument)
+        .singleOrNull;
+    if (next == null) return null;
+    target = next;
+  }
+  // Adding a terminal query only pays for itself when the owner can
+  // also replace the separate exit service on a command error.
+  if (bodies.isNotEmpty ||
+      !chain.any((f) => f.callees.contains(commandError)) ||
+      !_unsignedLines(inputs)) {
+    return null;
+  }
+  final producers = <Declaration, MirFunction>{};
+  final projections = {decimalLine: 0};
+  for (final body in chain.reversed) {
+    final f = _producer(body, projections);
+    if (f == null) return null;
+    final exits = {
+      for (final b in f.blocks)
+        if (b.end case Return(:final value)) value,
+    };
+    if (exits.singleOrNull case final value?
+        when f.parameters.contains(value) &&
+            f.blocks.every(
+              (b) => b.definitions.every(
+                (d) => d.$2 is NullLiteral || d.$2 is IntLiteral,
+              ),
+            )) {
+      projections[f.declaration] = f.parameters.indexOf(value);
+    } else {
+      producers[f.declaration] = f;
+    }
+  }
+  if (!producers.containsKey(first)) return null;
+  return producers;
+}
+
+/// Follow the value of each output back to an unsigned literal or a mask.
+/// Every producer path is forward and the call chain ends at the writer.
+bool _unsignedLines(CallInputs inputs) {
+  final sources = inputs._incoming;
+  final pending = <_Input>[], masks = <_Input, IntAnd>{};
+  for (final body in inputs.bodies) {
+    for (final block in body.blocks) {
+      for (final (id, op) in block.definitions) {
+        if (op is IntAnd) masks[(body.declaration, id)] = op;
+        if (op case StaticCall(target: decimalLine, :final arguments)) {
+          pending.add((body.declaration, arguments.single));
+        }
+      }
+    }
+  }
+  bool fits(_Input key) => switch (inputs._literals[key]) {
+    final n? => n >= 0 && n <= 0xffffffff,
+    _ => false,
+  };
+  final seen = <_Input>{};
+  var bounded = false;
+  while (pending.isNotEmpty) {
+    final key = pending.removeLast();
+    if (!seen.add(key)) continue;
+    if (sources[key] case final next?) {
+      pending.addAll(next);
+      continue;
+    }
+    final mask = masks[key];
+    if (mask == null
+        ? !fits(key)
+        : !fits((key.$1, mask.left)) && !fits((key.$1, mask.right))) {
+      return false;
+    }
+    bounded = true;
+  }
+  return bounded;
+}
+
+/// Acyclic private calls can only inspect immutable inputs or their own
+/// temporaries. A command error precedes the only possible output, so it
+/// either happens on the first invocation or can never happen.
+MirFunction? _producer(MirFunction f, Map<Declaration, int> projections) {
+  final sig = f.signature;
+  if (sig.carriesRecords ||
+      sig.returnsReference ||
+      sig.returnsDouble ||
+      sig.doubles.isNotEmpty) {
+    return null;
+  }
+  final blocks = <BasicBlock<MirOp>>[];
+  final reached = {f.blocks.first.id};
+  final tails = <BlockId>{};
+  for (final b in f.blocks.reversed) {
+    if (b.definitions.every((d) => d.$2 is NullLiteral) &&
+        (b.end is Return ||
+            b.end is Jump && tails.contains((b.end as Jump).edge.block))) {
+      tails.add(b.id);
+    }
+  }
+  var produced = false;
+  for (final b in f.blocks) {
+    if (!reached.contains(b.id)) continue;
+    if (b.end.edges.any((e) => e.block.index <= b.id.index)) return null;
+    final defs = <(ValueId, MirOp)>[];
+    ValueId? result;
+    for (final (id, op) in b.definitions) {
+      if (result != null) {
+        if (op is! NullLiteral) return null;
+        continue;
+      }
+      switch (op) {
+        case StaticCall(:final target) when target != parseArgument:
+          result = id;
+          if (target != commandError) {
+            if (produced) return null;
+            produced = true;
+            if (projections[target] case final parameter?) {
+              result = op.arguments[parameter];
+              continue;
+            }
+          }
+        case BinaryWord() ||
+            IntLiteral() ||
+            NullLiteral() ||
+            StringLiteral() ||
+            ListLength() ||
+            ArgumentAt() ||
+            NewCells() ||
+            ReadCell() ||
+            StaticCall(target: parseArgument):
+          break;
+        default:
+          return null;
+      }
+      defs.add((id, op));
+    }
+    if (result == null) {
+      if (b.end is Return) return null;
+      reached.addAll(b.end.edges.map((e) => e.block));
+    } else if (b.end is! Return &&
+        !(b.end is Jump && tails.contains((b.end as Jump).edge.block))) {
+      return null;
+    }
+    blocks.add(
+      BasicBlock(
+        b.id,
+        b.parameters,
+        defs,
+        result == null ? b.end : Return(result),
+        cold: b.cold,
+      ),
+    );
+  }
+  return produced && reached.length == blocks.length
+      ? f.withBlocks(blocks)
+      : null;
+}

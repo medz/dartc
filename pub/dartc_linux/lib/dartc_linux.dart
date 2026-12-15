@@ -83,6 +83,7 @@ final class _ElfImage(
     'free',
     'getrlimit',
     'ioctl',
+    'isatty',
     'malloc',
     'memcpy',
     'memmove',

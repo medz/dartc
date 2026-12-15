@@ -103,8 +103,8 @@ MirFunction foldIntegerLoops(MirFunction f) {
       continue;
     }
     final entry = incoming[header.id]!.firstWhere((b) => b != step);
-    final loop = _ascending(entry, header, step, ops);
-    if (loop == null) continue;
+    final loop = _induction(entry, header, step, ops);
+    if (loop == null || loop.stride != 1) continue;
     final lo = ops[loop.start], hi = ops[loop.stop];
     if (lo is! IntLiteral || hi is! IntLiteral || lo.value >= hi.value) {
       continue;

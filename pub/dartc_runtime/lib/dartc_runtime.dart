@@ -87,22 +87,36 @@ WordBlock decimalDigits(
   WordBuilder f,
   WordBlock begin,
   ValueId value,
-  ValueId end,
-) {
+  ValueId end, {
+  bool narrow = false,
+}) {
   final digits = f.block(2), sign = f.block(1);
-  final negative = f.block(), finish = f.block(1);
-  final zero = begin.number(0), ten = begin.number(10);
-  final signed = begin.add(SignedLessI64(value, zero));
-  final magnitude = begin.add(
-    SelectI64(signed, begin.add(SubI64(zero, value)), value),
-  );
+  final ten = begin.number(10);
+  ValueId? signed;
+  var magnitude = value;
+  if (!narrow) {
+    final zero = begin.number(0);
+    signed = begin.add(SignedLessI64(value, zero));
+    magnitude = begin.add(
+      SelectI64(signed, begin.add(SubI64(zero, value)), value),
+    );
+  }
   begin.end = Jump(digits.edge([magnitude, end]));
   final [n, next] = digits.parameters;
-  final quotient = digits.add(UnsignedDivideI64(n, ten));
+  final quotient = narrow
+      ? digits.add(
+          UnsignedDivideI64(
+            digits.add(MulI64(n, begin.number(0xcccccccd))),
+            begin.number(1 << 35),
+          ),
+        )
+      : digits.add(UnsignedDivideI64(n, ten));
   final digit = digits.add(SubProductI64(n, quotient, ten));
   final at = digits.offset(next, -1);
   digits.add(StoreWord(at, digits.offset(digit, 48), .byte));
   digits.end = Branch(quotient, digits.edge([quotient, at]), sign.edge([at]));
+  if (signed == null) return sign;
+  final negative = f.block(), finish = f.block(1);
   final first = sign.parameters.single;
   sign.end = Branch(signed, negative.edge(), finish.edge([first]));
   final minus = negative.offset(first, -1);

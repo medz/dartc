@@ -288,12 +288,6 @@ final class ObjectPlan(
     }
     final heap = _heapLayouts(selected.values, _layouts);
     final bodies = reached.map((d) => selected[d]).nonNulls;
-    final vector =
-        needsCount &&
-        bodies.any(
-          (f) =>
-              f.blocks.any((b) => b.definitions.any((d) => d.$2 is ArgumentAt)),
-        );
     final lineBytes = simplifies && reached.contains(consoleLine)
         ? maxUtf8Argument(bodies, consoleLine, 0)
         : null;
@@ -301,11 +295,11 @@ final class ObjectPlan(
     final grant = simplifies && !collectsAlways && heap.isNotEmpty
         ? InitialGrant(root, symbols[root]!)
         : null;
-    final (fragments: functions, :imports) = _code._compile(
+    final (code, mode) = _code._compile(
       [root],
       selected,
       persistent: true,
-      argumentVector: vector,
+      mode: _argumentsOf(bodies, needsCount),
       everyAllocation: collectsAlways,
       contract: contract,
       bindings: bindings,
@@ -313,21 +307,16 @@ final class ObjectPlan(
       usesHeap: heap.isNotEmpty,
       grant: grant,
     );
-    contract?._checkBodies(symbols, functions, bridge.symbols);
+    contract?._checkBodies(symbols, code.fragments, bridge.symbols);
     return SsaCommandImage(
       _linkCommand(
         target,
-        functions,
+        code,
         root,
         (declaration) => symbols[declaration] ?? _serviceSymbol(declaration),
-        imports: imports,
-        mode: vector
-            ? .vector
-            : needsCount
-            ? .count
-            : .unused,
-        lineBytes: lineBytes,
+        mode: mode,
         grant: grant,
+        lineBytes: lineBytes,
         identifier: identifier,
         namesFunctions: namesFunctions,
         literals: _code._literals,
@@ -417,7 +406,7 @@ final class ObjectPlan(
     SsaCodeContract? contract,
   }) {
     final layout = _bindingLayout(bodies.values);
-    final (:fragments, :imports) = _code._compile(
+    final ((:fragments, :imports), _) = _code._compile(
       roots,
       bodies,
       bindings: layout,

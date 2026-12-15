@@ -27,6 +27,7 @@ import 'package:dartc_driver/dartc_driver.dart'
         SsaCommandFallback,
         SsaCommandImage,
         ProgramAssembly,
+        lineCommand,
         linkExecutable,
         linuxMainStackQuery,
         writeDecimalLine;
@@ -74,6 +75,7 @@ part 'formal_iteration.dart';
 part 'formal_initialization.dart';
 part 'formal_leaf.dart';
 part 'formal_lifetime.dart';
+part 'formal_batches.dart';
 part 'formal_lines.dart';
 part 'formal_linux.dart';
 part 'formal_loops.dart';

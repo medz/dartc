@@ -114,7 +114,7 @@ WordBlock _radix(
 }
 
 /// An uncaught command error reports the exception and terminates the owner.
-LirFunction failCommand({required bool resources}) {
+LirFunction failCommand({required bool resources, bool returnToOwner = false}) {
   final f = WordBuilder(commandError);
   final b = f.block(1);
   final message = b.parameters.single;
@@ -125,6 +125,10 @@ LirFunction failCommand({required bool resources}) {
     ),
   );
   if (resources) b.add(CallDirect(closeResourcesAtExit, []));
+  if (returnToOwner) {
+    b.end = Return(b.number(-1));
+    return f.finish();
+  }
   final status = b.number(1);
   b.add(CallDirect((library: 'libc', name: 'exit'), [status]));
   b.end = Return(status);

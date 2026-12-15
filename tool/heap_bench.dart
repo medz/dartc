@@ -94,22 +94,24 @@ final class _Comparison(
   }
 
   void _controls() {
-    for (final (name, answer) in [
-      ('crossing/callback', '22\n'),
-      ('collection/properties', '412341\n'),
-      ('collection/events', '24\n'),
-      ('collection/grants', '41\n73\n'),
-      ('collection/storage', ''),
-      ('collection/renew', ''),
-      ('collection/leases', '202\n'),
-      ('collection/lengths', '3755142\n0\n'),
+    const none = <String>[];
+    for (final (name, answer, args) in [
+      ('crossing/callback', '22\n', none),
+      ('collection/properties', '412341\n', none),
+      ('collection/events', '24\n', none),
+      ('collection/grants', '41\n73\n', none),
+      ('collection/storage', '', none),
+      ('collection/renew', '', none),
+      ('collection/leases', '202\n', none),
+      ('collection/lengths', '3755142\n0\n', none),
+      ('parallel/output', '5\n' * 403, ['0']),
     ]) {
       final control = File('test/$name.dart').absolute.path;
       for (final strict in [false, true]) {
         final program = path('control-$strict');
         final report = _build(compiler, control, program, strict: strict);
         if (report != 'backend=ssa target=$_host' ||
-            _run(program, []) != answer) {
+            _run(program, args) != answer) {
           throw StateError('$name failed.');
         }
         print('$name strict=$strict $report');
@@ -131,6 +133,7 @@ final class _Comparison(
     ]);
     for (final (name, expected, args) in [
       ('loops', '1954913424\n', ['24000000', '24000001']),
+      ('output', '4294967294\n' * 403, ['-1']),
       ('values', 'ok\n', ['parallel']),
       ('ownership', '906\nbalanced\n', [owner, 'parallel']),
       ('events', '120000012\n', ['parallel']),
@@ -140,13 +143,14 @@ final class _Comparison(
     ]) {
       final directory = switch (name) {
         'events' || 'leases' => 'collection',
-        'loops' => 'parallel',
+        'loops' || 'output' => 'parallel',
         _ => 'crossing',
       };
       final closed = directory != 'crossing';
       final entry = File('test/$directory/$name.dart');
       print('\n### $name worker ownership\n');
-      final independent = closed || name == 'values' || name == 'ownership';
+      final independent =
+          closed && name != 'output' || name == 'values' || name == 'ownership';
       var overlapped = false;
       for (final policy in ['0', 'auto', '1,none']) {
         final binary = path('$name-$policy');

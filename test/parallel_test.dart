@@ -72,6 +72,32 @@ void main() {
     }
   }
 
+  test('the owner sends repeated lines and reports the first error', () async {
+    for (final policy in ['0', 'auto', '1,none']) {
+      final program = await build(
+        'test/parallel/output.dart',
+        options: CompileOptions(
+          target: target,
+          parallel: Parallelism.tryParse(policy)!,
+        ),
+      );
+      // 3, 7, ..., 1611. A ten-digit line fills the first buffer.
+      for (final (seed, value) in [('0', 5), ('-1', 4294967294)]) {
+        await observe(program, '$value\n' * 403, args: [seed], serial: true);
+      }
+      for (final (args, error) in [
+        (['x'], 'FormatException'),
+        (<String>[], 'StateError'),
+      ]) {
+        expect(await runTestProgram(program, arguments: args), (
+          exitCode: 1,
+          stdout: '',
+          stderr: 'Unhandled exception: $error\n',
+        ));
+      }
+    }
+  });
+
   test('only independent counted loops run on separate workers', () async {
     for (final policy in ['0', 'auto', '1,none']) {
       final program = await build(

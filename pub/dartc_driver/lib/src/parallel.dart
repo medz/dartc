@@ -21,6 +21,7 @@ extension _NativeThreads on _Codegen {
     required bool checkBridgeStack,
     required bool persistent,
   }) {
+    if (parallel.maximum == 0) return (bodies, const []);
     final byId = {for (final body in bodies) body.declaration: body};
     final work = scalarWork(
       bodies,
@@ -87,6 +88,12 @@ extension _NativeThreads on _Codegen {
     }
     return (scheduled, helpers);
   }
+
+  Set<String> _workerImports(bool transfers, bool persistent) => {
+    for (final id in _threadImports.keys) id.name,
+    if (transfers) moveBytes.name,
+    if (persistent) onProcessExit.name,
+  };
 
   /// A mixed entry was admitted on the original call tree. Charge the
   /// same tree for its new frames, including the caller's dispatch path.

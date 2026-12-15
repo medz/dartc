@@ -46,14 +46,16 @@ List<LirFunction> _helpers(
   FrameUses? frames,
   String anchor,
   Iterable<HeapLayout> layouts,
-  bool collectsAlways,
-) => [
+  bool collectsAlways, {
+  required bool direct,
+}) => [
   if (called.contains(_serviceSymbol(decimalText))) formatDecimal(),
   if (called.contains(_serviceSymbol(decimalLine)))
     writeDecimalLine(linux: target.system == .linux),
   if (called.contains(_serviceSymbol(parseArgument))) parseCommandInteger(),
   if (called.contains(_serviceSymbol(commandError)))
     failCommand(
+      returnToOwner: direct,
       resources: called.contains(_serviceSymbol(closeResourcesAtExit)),
     ),
   if (called.contains(_serviceSymbol(findProperty))) propertySearch(),
@@ -80,15 +82,25 @@ List<LirFunction> _helpers(
 ];
 
 enum _Arguments() {
+  direct,
   unused,
   count,
   vector,
 }
 
+_Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
+  if (!needsCount) return .unused;
+  for (final f in bodies) {
+    for (final b in f.blocks) {
+      if (b.definitions.any((d) => d.$2 is ArgumentAt)) return .vector;
+    }
+  }
+  return .count;
+}
+
 (LirFunction?, Set<String>) _commandServices(
-  List<Fragment> functions,
+  CompiledCode code,
   Map<int, HeapLayout>? layouts,
-  Set<String> imports,
   Declaration main,
   Target target,
   _Arguments mode,
@@ -96,11 +108,11 @@ enum _Arguments() {
   final events = layouts?.values.any((c) => c.weak?.dartEvent == true) ?? false;
   final called = {
     if (events) _serviceSymbol(nextAttachment),
-    for (final f in functions)
+    for (final f in code.fragments)
       for (final r in f.relocations) r.symbol,
   };
   for (final symbol in [nativeAllocate.name, nativeFree.name]) {
-    if (called.contains(symbol)) imports.add(symbol);
+    if (called.contains(symbol)) code.imports.add(symbol);
   }
   if (called.contains(_serviceSymbol(registerResource))) {
     called.add(_serviceSymbol(closeResourcesAtExit));
@@ -131,10 +143,9 @@ Fragment _compileService(
 /// present, is the first argument.
 CommandImage _linkCommand(
   Target target,
-  List<Fragment> functions,
+  CompiledCode code,
   Declaration main,
   String Function(Declaration) symbolOf, {
-  required Set<String> imports,
   required String identifier,
   required bool namesFunctions,
   required _Arguments mode,
@@ -146,14 +157,8 @@ CommandImage _linkCommand(
   Map<int, HeapLayout>? layouts,
   bool collectsAlways = false,
 }) {
-  final (command, called) = _commandServices(
-    functions,
-    layouts,
-    imports,
-    main,
-    target,
-    mode,
-  );
+  final (fragments: functions, :imports) = code;
+  final (command, called) = _commandServices(code, layouts, main, target, mode);
   Fragment compile(LirFunction fn) =>
       _compileService(target, fn, imports, symbolOf);
   final entry = command == null ? null : compile(command);
@@ -167,6 +172,7 @@ CommandImage _linkCommand(
     heap.anchor,
     layouts?.values ?? const [],
     collectsAlways,
+    direct: mode == .direct,
   );
   final start = entry == null ? symbolOf(main) : _entry;
   final (:wrapper, :storage) = _startup(target, start, functions);
@@ -186,19 +192,20 @@ CommandImage _linkCommand(
   };
   final state = refs.contains(heapState) ? heap.bytes : 0;
   contract?._recordHeap(constants, state);
+  final image = NativeObject(
+    text,
+    alignment: 8,
+    externals: imports,
+    constants: constants,
+    zeroFill: {
+      if (state != 0) heapState: state,
+      if (called.contains(_serviceSymbol(setConsoleHook))) consoleHookSlot: 8,
+      if (bindingBytes != 0) bindingData: bindingBytes,
+      ...storage,
+    },
+  );
   final bytes = linkNativeExecutable(
-    NativeObject(
-      text,
-      alignment: 8,
-      externals: imports,
-      constants: constants,
-      zeroFill: {
-        if (state != 0) heapState: state,
-        if (called.contains(_serviceSymbol(setConsoleHook))) consoleHookSlot: 8,
-        if (bindingBytes != 0) bindingData: bindingBytes,
-        ...storage,
-      },
-    ),
+    image,
     target,
     identifier: identifier,
     namesFunctions: namesFunctions,
@@ -215,6 +222,7 @@ LirFunction? _commandEntry(
   required _Arguments mode,
   required bool events,
 }) {
+  if (mode == .direct) return null;
   final ignoreBrokenPipes =
       target.system == .linux &&
       (called.contains(_serviceSymbol(consoleLine)) ||
@@ -225,6 +233,19 @@ LirFunction? _commandEntry(
   }
   final builder = WordBuilder(_start);
   final block = builder.block(2);
+  final arguments = _commandArguments(block, mode, ignoreBrokenPipes);
+  final result = block.add(CallDirect(main, arguments));
+  final end = events ? deliverEvents(builder, block) : block;
+  if (resources) end.add(CallDirect(closeResourcesAtExit, []));
+  end.end = Return(result);
+  return builder.finish();
+}
+
+List<ValueId> _commandArguments(
+  WordBlock block,
+  _Arguments mode,
+  bool ignoreBrokenPipes,
+) {
   if (ignoreBrokenPipes) {
     const signal = (library: 'libc', name: 'signal');
     const sigpipe = 13, ignore = 1;
@@ -250,11 +271,45 @@ LirFunction? _commandEntry(
       arguments.add(length);
     }
   }
-  final result = block.add(CallDirect(main, arguments));
-  final end = events ? deliverEvents(builder, block) : block;
-  if (resources) end.add(CallDirect(closeResourcesAtExit, []));
-  end.end = Return(result);
-  return builder.finish();
+  return arguments;
+}
+
+/// Fuse the only command loop with its sink. The owner retains all calls
+/// and argv checks. No other work or callbacks can observe pending bytes.
+({
+  LirFunction entry,
+  Map<Declaration, MirFunction> producers,
+  Map<Declaration, int> arities,
+})?
+lineCommand(CallInputs inputs, {required bool linux, required bool vector}) {
+  final root = inputs.roots.singleOrNull;
+  if (root == null) return null;
+  final owner = inputs.bodies.firstWhere((f) => f.declaration == root);
+  final loop = repeatedCall(owner);
+  if (loop == null) return null;
+  final producers = decimalProducers(inputs, owner, loop.call.target);
+  if (producers == null) return null;
+  final mode = owner.parameters.isEmpty
+      ? _Arguments.unused
+      : vector
+      ? _Arguments.vector
+      : _Arguments.count;
+  final f = WordBuilder(owner.declaration);
+  final first = f.block(2);
+  final args = _commandArguments(first, mode, linux);
+  final actual = [
+    for (final v in loop.call.arguments)
+      if (loop.literals[v] case final value?)
+        first.number(value)
+      else
+        args[owner.parameters.indexOf(v)],
+  ];
+  emitLineRun(f, first, loop.count, loop.call.target, actual, linux: linux);
+  return (
+    entry: f.finish(),
+    producers: producers,
+    arities: {root: 2, ...lineArities(linux)},
+  );
 }
 
 PageServices _pages({required bool linux}) => (
