@@ -362,37 +362,30 @@ final class FunctionEmitter(
         _between(_place(argument), outgoing[i], argument.type!),
       if (address != null) _between(_place(address), _callee, .ptr),
     ]);
-    final int pc;
     switch (call) {
       case Call(:final symbol):
-        pc = _program.call(
+        _program.call(
           _machine.assembler,
-          _machine.isolated,
-          _liveness.intervals[call]?.weight,
           symbol,
           call.signature,
           _machine.call,
         );
       case CallIndirect():
         _machine.callRegister(_registers.callee);
-        pc = _machine.offset;
     }
+    final pc = _machine.offset;
     _frame.safepoint(pc, [
-      for (final place in _managedAfter(call))
-        if (place case OnStack(:final index))
-          .inSlot(index)
-        else if (place case InRegister(:final number))
-          .inRegister(number),
+      for (final value in _liveness.liveAfter(call))
+        if (value.type == .ref && !_nonHeap.contains(value))
+          ?switch (_place(value)) {
+            OnStack(:final index) => .inSlot(index),
+            InRegister(:final number) => .inRegister(number),
+            IsConstant() => null,
+          },
     ]);
     if (call.place case final place?) places.add((pc, place));
     return pc;
   }
-
-  /// The references alive across [call] that the collector follows.
-  Iterable<Location> _managedAfter(LirCall call) => [
-    for (final value in _liveness.liveAfter(call))
-      if (value.type == .ref && !_nonHeap.contains(value)) _place(value),
-  ];
 
   late final _frame = _program.frame(_frameBytes, _outgoing, {
     for (final (i, register) in _saved.indexed)

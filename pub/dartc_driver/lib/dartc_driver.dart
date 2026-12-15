@@ -10,7 +10,6 @@ import 'package:analyzer/dart/element/element.dart'
         LibraryElement,
         TopLevelFunctionElement;
 import 'package:dartc/compiler_api.dart' show Target;
-import 'package:dartc_aarch64/assembler.dart' show Arm64Assembler;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_ffi/dartc_ffi.dart'
     show CExport, NativeSignature, NativeFloating, NativeInteger, NativeType;

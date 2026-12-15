@@ -9,7 +9,7 @@ proof does not cover fails.
 | Model | Proves | Checked against |
 | --- | --- | --- |
 | [Object layouts](lean/dartc/runtime/layout.lean) | Both constant and indexed scans read exactly the declared reference words. Both allocation entries advance by the full object size. Only a caller that initializes every field can receive stale words. | Actual loads and marks across cycles, encoded `HeapLayout` words and grants from both entries on a hit and after reclaiming a dead array |
-| [Allocation calls](lean/dartc/isa/allocation.lean) | A hit initializes the granted words. A miss retains the cursor and tag and repeats stores from preserved registers on return | Final caller instructions, relocation and the frame reader at the relocated return PC |
+| [Allocation calls](lean/dartc/isa/allocation.lean) | Each direct call supplies the object width or array length under the target ABI | Caller instructions, relocation and the frame reader at the relocated return PC |
 | [Contiguous stores](lean/dartc/isa/series.lean) | Vector lanes preserve field order. A final scalar store clears exactly one word. | [The emitted leaf functions](../tool/formal_series.dart) bind the values, bases, widths and displacements to the original stores. |
 | [Frame index](lean/dartc/runtime/frames.lean) | A bounded scan finds the same plan as the ordered list of return PCs, including misses | Directory and key bytes from `FrameTable` and addresses returned by the emitted lookup LIR |
 | [Frame descriptions](lean/dartc/runtime/descriptors.lean) | Slot and register masks, save locations and visits across frames | Plan bytes and root reads by the collector, including corrupt images |
@@ -868,25 +868,20 @@ a native finalizer reentering Dart.
 
 ## Allocation calls
 
-[Allocation sites](../tool/formal_allocation.dart) use the call selected
-for the layout of one, two or three fields. Both ARM64 systems and
-Linux x64 build the whole prefix and heap services. The miss branch
-must reach the call relocation. Even a site without an inline hit must
-use the fixed word ABI. The binding fails if a heap call requests the
-caller's generic argument setup. For each field initialized on the hit
-from a preserved register, the return path must store that register at
-the same offset before branching to the end of the hit. A copy of the
-result cannot supply an initializer. The frame reader must find each
-caller's distinct slot there, even when a preceding branch grows or
-another call precedes the miss in memory. Negative cases change the
-return PC, slot, conditional branch, return branch and field stores.
+[Allocation sites](../tool/formal_allocation.dart) assemble a caller and
+its reachable services on all three targets. The checker reads each
+relocation, the instructions that supply the tag and optional second
+word, and the root at the relocated return PC. A branch spanning the
+sites forces displacement growth on x64. The fixed entries encode a
+width in bytes or a count of references. Other calls pass the width or
+length in X1 or ESI. A label prevents removal of a preceding move.
+Negative cases change the target, call, return PC and root separately.
 
-The proof interprets complete instruction forms with the argument and
-return registers of each ABI. It assumes the isolate register addresses
-the declared storage, the reservation fits in user space and has one
-owner, and the processor implements the encoded instructions. On overflow
-of the current grant the ordinary allocator receives its original input.
-The collector traces below check that allocator separately.
+The proof derives the size of the requested storage from the field
+count. For arrays, removing a move requires that the register supply
+the same length on every incoming path. It assumes the target ABI and
+the linker's resolution of each call relocation. The collector traces
+below check the allocator separately.
 
 ## Heap instructions
 
@@ -972,13 +967,13 @@ checks reject a later use through an alias, a short reservation even
 when the proposed capacity changes too, a different address, a
 collecting call and returning the beginning of a nontrivial chain.
 
-[Tail calls](lean/dartc/optimize/walks.lean) uses the MIR execution
+[Tail calls](lean/dartc/optimize/walks.lean) use the MIR execution
 relation for a terminating run. Under locality of primitive operations,
 the new entry initializes the same arguments and each back edge simulates
 a self call whose result was immediately returned. The [binding](../tool/formal_chains.dart)
-checks both graphs from a compiled traversal. Swapping arguments and
-changing the target must fail. A traversal borrowing frame storage keeps
-its call.
+checks both graphs for a traversal and an owner held through a resource
+operation. Swapping arguments, changing the target or dropping the
+operation must fail. A traversal borrowing frame storage keeps its call.
 
 When following references, the next address can be calculated from the
 previous one only if it equals the link just read. The guard checker reads

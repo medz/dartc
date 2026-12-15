@@ -127,14 +127,10 @@ final class X64Assembler() extends Assembler {
 
   @override
   Assembly finish([Map<String, int> symbols = const {}]) {
-    endSection();
     final layout = _Layout(_branches);
     final code = layout.encode(_bytes, _branches);
     if (layout.growth == 0) {
-      return Assembly(
-        TextSection.take(code, symbols, _refs),
-        finalOffset: placements(),
-      );
+      return Assembly(TextSection.take(code, symbols, _refs));
     }
     final at = layout.offset;
     return Assembly(
@@ -146,7 +142,7 @@ final class X64Assembler() extends Assembler {
             Relocation(at(r.offset), r.kind, r.symbol, r.addend),
         ],
       ),
-      finalOffset: placements(at),
+      finalOffset: at,
     );
   }
 
@@ -255,7 +251,6 @@ final class X64Assembler() extends Assembler {
   void mov(int d, int m) {
     final before = offset;
     _reg(0x89, m, d);
-    resultMove(d, m, before);
     if (keepLiteral(before, d)) {
       if (d == _dividend) _dividend = -1;
       if (d == rax) _dividend = m;
@@ -405,19 +400,7 @@ final class X64Assembler() extends Assembler {
 
   void load(int d, Memory at, {bool float = false}) =>
       _memory(float ? 0xf20f10 : 0x8b, d, at, wide: !float);
-  @override
-  void storeResult(int source, int field) =>
-      store(source, Memory(0, offset: field));
   void store(int s, Memory at, {bool float = false}) {
-    if (!float && at.index == null && at._symbol == null && !at._disp32) {
-      if (initialStore(s, at.base, at.offset, preservedWords) case final pos?) {
-        // MOV r64, disp8(RAX). Only REX.R and ModR/M.reg change.
-        final place = pos + (at.offset == 8 ? 0 : 4);
-        _bytes.setByte(place, 0x48 | ((s >> 3) << 2));
-        _bytes.setByte(place + 2, 0x40 | (s & 7) << 3);
-        return;
-      }
-    }
     _memory(float ? 0xf20f11 : 0x89, s, at, wide: !float);
   }
 
@@ -486,30 +469,11 @@ final class X64Assembler() extends Assembler {
   void pop(int n) => _opcode(0x58 | n & 7, 0, n, wide: false);
   void leave() => _byte(0xc9);
   @override
-  void ret() {
-    _byte(0xc3);
-    emitMisses();
-  }
+  void ret() => _byte(0xc3);
 
   @override
   void breakpoint() => _byte(0xcc);
   void nop() => _byte(0x90);
-
-  /// The tag in rdi survives the comparison. Return the old cursor in rax.
-  int reserve(String symbol, int cursor, int limit, bool two) {
-    final miss = CodeLabel(), at = Memory(15, offset: cursor);
-    load(0, at);
-    lea(1, Memory(0, offset: two ? 24 : 16));
-    compare(1, Memory(15, offset: limit));
-    jumpIf(.above, miss);
-    store(1, at);
-    store(7, Memory(0));
-    binary(.xor, 2, 2);
-    final initial = offset;
-    store(2, Memory(0, offset: 8));
-    if (two) store(2, Memory(0, offset: 16));
-    return callOnMiss(symbol, miss, initial, two);
-  }
 
   @override
   void call(String symbol) {
@@ -544,7 +508,6 @@ final class X64Assembler() extends Assembler {
       _branches.last = _Branch(_branches.last.start, 0xeb, label);
     }
     _branch(0xeb, label);
-    emitMisses();
   }
 
   void jumpIf(X64Condition condition, CodeLabel label, {bool holds = true}) {

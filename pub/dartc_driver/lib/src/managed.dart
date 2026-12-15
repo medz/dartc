@@ -1,19 +1,32 @@
 part of '../dartc_driver.dart';
 
+/// Managed results must remain visible to the collector across later calls.
+enum HeapResult() {
+  none,
+  word,
+  reference,
+}
+
+typedef HeapCall = ({
+  String symbol,
+  Declaration declaration,
+  int words,
+  HeapResult result,
+});
+
 /// Word calls available to SDK intrinsics and selectors. A declaration
 /// supplies both the symbol at a use and the definition selected at link.
 enum HeapEntry(
   final Declaration declaration,
-  final int words, {
-  final bool returnsWord = true,
-  final bool returnsReference = false,
-}) {
-  reserve(allocateInitialized, 2, returnsReference: true),
-  storage(allocateObject, 2, returnsReference: true),
-  reserveBytes(allocateBytes, 2, returnsReference: true),
-  reserveReferences(allocateReferences, 2, returnsReference: true),
-  clonePayload(copyPayload, 2, returnsReference: true),
-  rememberOwner(rememberStore, 1, returnsWord: false),
+  final int words, [
+  final HeapResult result = .word,
+]) {
+  reserve(allocateInitialized, 2, .reference),
+  storage(allocateObject, 2, .reference),
+  reserveBytes(allocateBytes, 2, .reference),
+  reserveReferences(allocateReferences, 2, .reference),
+  clonePayload(copyPayload, 2, .reference),
+  rememberOwner(rememberStore, 1, .none),
   frameInfo(lookupFrame, 1),
   objectHash(hashAddress, 1),
   containsObject(inArena, 1),
@@ -23,12 +36,12 @@ enum HeapEntry(
   weakOffset(deferredOffset, 2),
   selfContainedMessage(selfContained, 1),
   attachment(hasAttachment, 1),
-  watchNative(registerResource, 1, returnsWord: false),
-  chargeExternal(accountExternal, 1, returnsWord: false),
-  takeCollected(nextAttachment, 0, returnsReference: true),
+  watchNative(registerResource, 1, .none),
+  chargeExternal(accountExternal, 1, .none),
+  takeCollected(nextAttachment, 0, .reference),
   inFinalizer(runningFinalizer, 0),
-  closeResources(closeResourcesAtExit, 0, returnsWord: false),
-  disposeArena(disposeHeap, 0, returnsWord: false);
+  closeResources(closeResourcesAtExit, 0, .none),
+  disposeArena(disposeHeap, 0, .none);
 
   String get symbol => _serviceSymbol(declaration);
 
@@ -38,40 +51,32 @@ enum HeapEntry(
         symbol: _serviceSymbol(value),
         declaration: value,
         words: 1,
-        returnsWord: true,
-        returnsReference: true,
+        result: HeapResult.reference,
       ),
   };
   static final _array = reserveReferences.symbol;
-  static final _sizes = {for (final e in _fixed.entries) e.value.symbol: e.key};
   static final _references = {
     for (final MapEntry(:key, :value) in referenceAllocations.entries)
       key: _serviceSymbol(value),
   };
 
-  static final entries = [
+  static final entries = <HeapCall>[
     for (final e in values)
       (
         symbol: e.symbol,
         declaration: e.declaration,
         words: e.words,
-        returnsWord: e.returnsWord,
-        returnsReference: e.returnsReference,
+        result: e.result,
       ),
     ..._fixed.values,
   ];
 
-  static ({String symbol, int words}) allocation(
-    int fixed, {
-    required bool? references,
-  }) {
-    final entry = switch (references) {
-      null => _fixed[fixed] ?? entries[reserve.index],
-      true => entries[reserveReferences.index],
-      false => entries[reserveBytes.index],
-    };
-    return (symbol: entry.symbol, words: entry.words);
-  }
+  static HeapCall allocation(int fixed, {required bool? references}) =>
+      switch (references) {
+        null => _fixed[fixed] ?? entries[reserve.index],
+        true => entries[reserveReferences.index],
+        false => entries[reserveBytes.index],
+      };
 }
 
 /// A single heap per isolate, including the roots held by the SDK.
@@ -208,45 +213,20 @@ final class ProgramAssembly(
     ...?compiler?._symbols.values,
   };
 
-  /// A loop use weighs eight ordinary uses. Only expand a tag and up to
-  /// two payload words at a repeated use. The miss keeps its own return PC
-  /// for the GC, exception and source tables.
-  int call<S>(
+  /// Emit the call using its declared word or platform convention.
+  void call<S>(
     Assembler code,
-    Map<String, int> isolated,
-    int? weight,
     String symbol,
     S signature,
     void Function(String, S) invoke,
   ) {
     if (!_fixed.contains(symbol)) {
       invoke(symbol, signature);
-      return code.offset;
-    }
-    if (symbol == HeapEntry._array) {
+    } else if (symbol == HeapEntry._array) {
       code.callWithLength(symbol, HeapEntry._references);
-      return code.offset;
+    } else {
+      code.call(symbol);
     }
-    if (weight != null && weight >= 8) {
-      final bytes = HeapEntry._sizes[symbol];
-      final base = isolated[heapState];
-      if (bytes != null &&
-          bytes <= heapFormat.allocationSize(2) &&
-          base != null) {
-        final cursor = base + youngCursor, limit = base + youngLimit;
-        final two = bytes == heapFormat.allocationSize(2);
-        switch (code) {
-          case Arm64Assembler() when Arm64Assembler.reaches(.i64, limit):
-            return code.reserve(symbol, cursor, limit, two);
-          case x64.X64Assembler():
-            return code.reserve(symbol, cursor, limit, two);
-        }
-      }
-    }
-    // Heap services and mixed entries have a fixed word ABI. Only an
-    // external call that may be variadic needs a vector count in AL.
-    code.call(symbol);
-    return code.offset;
   }
 
   void beforeFrame(int pc) => _points.add(Safepoint(pc, const []));
@@ -311,14 +291,13 @@ final class ProgramAssembly(
         ),
       );
     }
-    final points = finalOffset == null
-        ? _points
-        : ([for (final p in _points) p.at(finalOffset(p.offset))]
-            ..sort((a, b) => a.offset.compareTo(b.offset)));
     final text = TextSection.assemble(
       fragments,
       prefix: prefix,
-      prefixMaps: points,
+      // Branch relaxation preserves the order of the emitted calls.
+      prefixMaps: finalOffset == null
+          ? _points
+          : _points.map((p) => p.at(finalOffset(p.offset))),
       leaves: leaves,
     );
     if (heap != null) {

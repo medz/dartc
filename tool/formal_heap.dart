@@ -49,6 +49,7 @@ Future<void> _checkHeap(String lean, String bin) async {
   _rewrote(await _chainInputs(lines), 'CallInputs and single grants');
   final batches = await _chains(lines);
   _rewrote(batches, 'constructInLoops and NewChain lowering');
+  await _ownerLoop(lines);
   final walks = _checkWalks(lines);
   _rewrote(walks, 'guarded reference walks');
   final refills = _checkRefills(lines);

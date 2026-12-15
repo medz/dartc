@@ -7,11 +7,11 @@ final systemFunctions = {
   for (final service in HeapEntry.entries)
     service.symbol: LirSignature(
       List.filled(service.words, .i64),
-      service.returnsReference
-          ? .ref
-          : service.returnsWord
-          ? .i64
-          : null,
+      switch (service.result) {
+        .none => null,
+        .word => .i64,
+        .reference => .ref,
+      },
     ),
   'exit': LirSignature([.i64]),
   'fmod': LirSignature([.f64, .f64], .f64),

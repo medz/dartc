@@ -123,7 +123,15 @@ void _checkJoins(List<String> lines, MirFunction body) {
   }
 
   check(before, after, true);
-  _checkBackEdge(lines, body, site.id, encode, shortened);
+  final (loop, back, step) = _checkBackEdge(
+    lines,
+    body,
+    site.id,
+    encode,
+    shortened,
+    signatures,
+  );
+  _checkTraversal(lines, loop, back, step);
 
   check(
     before,
@@ -154,15 +162,49 @@ void _checkJoins(List<String> lines, MirFunction body) {
   check(_leanBlocks(withStore, encode), after, false);
 }
 
-void _checkBackEdge(
+/// An owner survives each effectful call. Preserve the call itself,
+/// its arguments and the owner on the loop edge.
+Future<void> _ownerLoop(List<String> lines) async {
+  final library = await _userMir('test/collection/anchors.dart');
+  final f = library.values.singleWhere(
+    (f) => f.declaration.name.startsWith('repeat<'),
+  );
+  final site = f.blocks.singleWhere(
+    (b) => b.definitions.any((d) => d.$2 is StaticCall),
+  );
+  final operation = site.definitions
+      .map((d) => d.$2)
+      .whereType<StaticCall>()
+      .singleWhere((op) => op.target != f.declaration);
+  String encode(MirOp op) {
+    if (!identical(op, operation)) return _parallelOp(op, f.declaration);
+    final args = _values(mirInputs(op));
+    return operation.signature.recordResult == 0
+        ? '(.other 100 $args)'
+        : '(.frame $args)';
+  }
+
+  final (
+    _,
+    back,
+    _,
+  ) = _checkBackEdge(lines, f, site.id, encode, f.shortcutTransfers(), {
+    for (final body in library.values) body.declaration: body.parameters.length,
+  });
+  if (back.definitions.where((d) => d.$2 is StaticCall).length != 1) {
+    throw StateError('Expected one resource operation per iteration.');
+  }
+}
+
+(MirFunction, BasicBlock<MirOp>, Edge) _checkBackEdge(
   List<String> lines,
   MirFunction body,
   BlockId site,
   String Function(MirOp) encode,
   MirFunction shortened,
+  Map<Declaration, int> signatures,
 ) {
   final self = body.declaration;
-  final signatures = {self: body.parameters.length};
   final after = _leanBlocks(shortened, encode);
   final loop = body.optimize();
   verifyMir(loop, .functionOptimization, signatures);
@@ -189,8 +231,23 @@ void _checkBackEdge(
       false,
     );
   }
-  _checkTraversal(lines, loop, back, backEdge);
-
+  if (back.definitions.any((d) => d.$2 is StaticCall)) {
+    accepts(
+      loop.withBlocks([
+        for (final b in loop.blocks)
+          if (b == back)
+            BasicBlock(
+              b.id,
+              b.parameters,
+              b.definitions.where((d) => d.$2 is! StaticCall),
+              b.end,
+            )
+          else
+            b,
+      ]),
+      false,
+    );
+  }
   final digits = ValueId(body.valueLimit);
   final withFrame = body.withBlocks([
     for (final b in body.blocks)
@@ -209,6 +266,7 @@ void _checkBackEdge(
   if (!kept.callees.contains(self)) {
     throw StateError('The loop reuses storage in its own frame.');
   }
+  return (loop, back, backEdge);
 }
 
 int _checkChain(List<String> lines, MirFunction body) {

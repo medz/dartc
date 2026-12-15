@@ -60,6 +60,7 @@ bool _makesFrameStorage(MirFunction body) => body.blocks.any(
   (block) => block.definitions.any(
     (d) => switch (d.$2) {
       NewInstance(:final storage) => storage != .heap,
+      StaticCall(:final signature) => signature.recordResult != 0,
       NewCells() || ConstructRecord() || IntToString() || IntegerText() => true,
       _ => false,
     },
@@ -110,8 +111,8 @@ Map<BlockId, (ValueId, List<ValueId>)>? _recursiveSums(MirFunction body) {
   return recursive.isEmpty || calls != recursive.length ? null : recursive;
 }
 
-/// Make the next receiver explicit on the back edge of a traversal.
-/// A borrowed address from this frame cannot survive its reuse.
+/// Carry references on the back edge, including an unchanged owner.
+/// No address borrowed from this frame may survive its reuse.
 MirFunction _walkTails(MirFunction body) {
   final first = body.blocks.first;
   if (body.signature.references.isEmpty ||
@@ -126,17 +127,11 @@ MirFunction _walkTails(MirFunction body) {
       if (op is! StaticCall || op.target != body.declaration) continue;
       final end = b.end;
       if (defs.last.$1 != id || end is! Return || end.value != id) return body;
-      final args = op.arguments;
-      final links = {
-        for (final (value, op) in defs)
-          if (op case ReadField(reference: true)) value,
-      };
-      if (!args.any(links.contains)) return body;
       ends[b.id] = BasicBlock(
         b.id,
         b.parameters,
         defs.take(defs.length - 1),
-        Jump(Edge(first.id, args)),
+        Jump(Edge(first.id, op.arguments)),
         cold: b.cold,
       );
     }

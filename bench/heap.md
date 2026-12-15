@@ -12,11 +12,11 @@ drops `StackMap` and `src/lib/lower.dart` drops `classTableSymbol`.
 | Callers | What they use |
 | --- | --- |
 | `driver/compile.dart`, `emit/code.dart`, `emit/emit.dart` | `ProgramAssembly` receives the `BridgeCompiler` that declares the fixed word calls. Its `finish` selects reachable bodies and services and lays out the final image for executables and libraries. |
-| `emit/function.dart`, `emit/support.dart` | `ProgramAssembly.call` replaces the direct transfer and returns its continuation. The source and exception tables use that PC. `ProgramAssembly.frame` receives the PC, live stack and register locations and offsets of saves. |
+| `emit/function.dart`, `emit/support.dart` | `ProgramAssembly.call` emits the direct transfer. Source and exception tables and `ManagedFrame.safepoint` use the offset immediately after the call. `ProgramAssembly.frame` takes the frame dimensions and save offsets once per function. |
 | `translate/program.dart`, `translate/function_table.dart`, `translate/classes.dart`, `hir/class.dart`, `hir/module.dart`, `optimize/calls.dart`, `optimize/optimize.dart` | The bridge supplies `classTags`, `imports`, `BridgeEffects.require` and `stores`. Keep imported entry points and constructed classes reachable. A field that SSA writes has no closed set of stores in the other compiler. |
 | `lower/dispatch.dart`, `lower/function.dart`, `lower/boxes.dart` | `ManagedHeap.format` gives field, header and inline offsets. `HeapEntry.allocation` selects a direct call for fixed or variable storage. Reference stores use `rememberOwner`. |
 | `lower/statics.dart`, `lower/lower.dart`, `lir/module.dart` | `ManagedHeap.forCalls` and `describeClass` supply the root range, suspended frame, class plans and isolate storage used by the linked calls. Static objects use the same format. |
-| `heap/machine.dart`, `hir/machine.dart`, `lower/machine.dart`, `lower/system.dart`, `translate/entry.dart` | Existing intrinsic dispatch uses `HeapEntry` declarations and signatures. Shutdown calls `closeResources` when required. |
+| `heap/machine.dart`, `hir/machine.dart`, `lower/machine.dart`, `lower/system.dart`, `translate/entry.dart` | Existing intrinsic dispatch uses `HeapEntry` declarations. Each `HeapCall` specifies its word count and a single result kind, either none, scalar or managed reference. Shutdown calls `closeResources` when required. |
 | `lower/lower.dart`, `lower/system.dart`, `lower/runtime.dart`, `native.dart` | Linux command entry passes the result of the driver's `linuxMainStack` to the existing guard. The reserve is unchanged. |
 | `lower/exports.dart`, `lower/isolates.dart`, `lower/native_api.dart` | These three other guard callers supply their own existing thread stack queries directly. |
 

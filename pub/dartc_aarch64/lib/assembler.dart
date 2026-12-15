@@ -2,7 +2,6 @@ import 'package:dartc_isa/dartc_isa.dart';
 import 'package:dartc_object/dartc_object.dart';
 
 import 'src/encoding.dart' as a64;
-import 'src/allocation.dart' show preservedWords;
 
 export 'src/encoding.dart' show Condition;
 
@@ -50,7 +49,6 @@ final class Arm64Assembler() extends Assembler {
 
   @override
   Assembly finish([Map<String, int> symbols = const {}]) {
-    endSection();
     for (final (at, label, bits) in _branches) {
       final distance = (label.offset - at) >> 2;
       if (distance.bitLength >= bits) {
@@ -61,10 +59,7 @@ final class Arm64Assembler() extends Assembler {
         _words.readWord(at) | distance.toUnsigned(bits) << (bits == 19 ? 5 : 0),
       );
     }
-    return Assembly(
-      TextSection.take(_words.bytes(), symbols, _refs),
-      finalOffset: placements(),
-    );
+    return Assembly(TextSection.take(_words.bytes(), symbols, _refs));
   }
 
   void _emit(int word) => _words.word(word);
@@ -83,11 +78,7 @@ final class Arm64Assembler() extends Assembler {
   }
 
   @override
-  void mov(int d, int m) {
-    final before = offset;
-    _emit(a64.move(d, m));
-    if (d != a64.zero) resultMove(d, m, before);
-  }
+  void mov(int d, int m) => _emit(a64.move(d, m));
 
   void add(int d, int n, int m) => _emit(a64.addRegisters(d, n, m));
   void sub(int d, int n, int m) => _emit(a64.subRegisters(d, n, m));
@@ -250,22 +241,7 @@ final class Arm64Assembler() extends Assembler {
   void load(int t, int n, int offset, {bool float = false}) =>
       _emit(a64.loadWord(float ? t + a64.d0 : t, n, _scaled(.i64, offset)));
   void store(int t, int n, int offset, {bool float = false}) {
-    if (!float && _initialize(t, n, offset)) return;
     _emit(a64.store(float ? t + a64.d0 : t, n, _scaled(.i64, offset)));
-  }
-
-  @override
-  void storeResult(int source, int field) => store(source, 0, field);
-
-  bool _initialize(int t, int n, int field) {
-    final at = initialStore(t, n, field, preservedWords);
-    if (at == null) return false;
-    if (field == 8) {
-      _words.setWord(at, a64.pair(0, t, 1, 0, load: false));
-    } else {
-      _words.setWord(at + 4, a64.store(t, 1, 2));
-    }
-    return true;
   }
 
   static bool pairReaches(int offset) =>
@@ -325,7 +301,6 @@ final class Arm64Assembler() extends Assembler {
     int offset, {
     required int scratch,
   }) {
-    if (width == .i64 && _initialize(t, n, offset)) return;
     final scaled = _scaled(width, offset);
     if (width == .f32) {
       _registers(0x1e624000, scratch, t);
@@ -352,29 +327,10 @@ final class Arm64Assembler() extends Assembler {
   void callRegister(int n) => _emit(a64.callRegister(n));
   void jumpRegister(int n) => _registers(0xd61f0000, 0, n);
   @override
-  void ret() {
-    _emit(a64.returnToLink);
-    emitMisses();
-  }
+  void ret() => _emit(a64.returnToLink);
 
   @override
   void breakpoint() => _emit(0xd4200020);
-
-  /// The argument and result share x0. Keep the tag intact on a miss.
-  int reserve(String symbol, int cursor, int limit, bool two) {
-    final miss = CodeLabel();
-    load(1, 28, cursor);
-    load(2, 28, limit);
-    addSigned(3, 1, two ? 24 : 16);
-    cmp(3, 2);
-    jumpIf(.hi, miss);
-    store(3, 28, cursor);
-    final initial = _words.length;
-    pair(0, 31, 1, 0, load: false, float: false);
-    if (two) store(31, 1, 16);
-    mov(0, 1);
-    return callOnMiss(symbol, miss, initial, two);
-  }
 
   @override
   void call(String symbol) {
@@ -401,7 +357,6 @@ final class Arm64Assembler() extends Assembler {
   void jump(CodeLabel label) {
     _branches.add((offset, label, 26));
     _emit(a64.branch(0));
-    emitMisses();
   }
 
   void jumpIfZero(int t, CodeLabel label, {bool isZero = true}) {

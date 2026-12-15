@@ -927,18 +927,12 @@ selects the reachable entries at final assembly.
 On [System V AMD64](https://gitlab.com/x86-psABIs/x86-64-ABI/-/blob/master/x86-64-ABI/low-level-sys-info.tex)
 only calls that may have variable arguments need a vector register count
 in AL. Other symbols keep their caller's ABI.
-At a repeatedly used allocation
-with up to two field words, the selector can put the bump and stores
-in the caller. A field assigned immediately from a preserved register
-can take that value directly in the hit. A miss branches to the original
-collecting call after an unconditional transfer and writes the field
-from the same register on return. A label or intervening computation
-ends this opportunity. The [assembler](pub/dartc_isa/lib/dartc_isa.dart)
-holds machine code in 16 KiB pages during emission. It binds the call's
-return PC and maps it through branch relaxation. Text assembly transfers
-the completed bytes and filters direct leaves at the final call offsets.
-The driver orders the resulting safepoints by the addresses the
-collector actually sees.
+Each allocation calls its selected service directly. Only the service
+advances the cursor and clears storage. The [assembler](pub/dartc_isa/lib/dartc_isa.dart)
+holds machine code in 16 KiB pages during emission. Each return address
+is the end of the emitted call. Branch relaxation maps these addresses
+in order. Text assembly transfers the completed bytes and drops maps for
+direct calls to leaves that cannot collect.
 
 Calls that all subtract the same constant from the counter take the
 base arm together at one input. One comparison can expose that step.
@@ -956,8 +950,10 @@ actual emitted code](formal/lean/dartc/optimize/grants.lean) to verify
 separate identities, grant bounds and the root that survives a call.
 
 A traversal that returns each recursive result directly can reuse its
-frame if no operation borrows storage from it. A fresh entry passes the
-initial arguments to the same block that receives successive links. The
+frame if no operation borrows storage from it, including the hidden
+destination of a record result. The loop can pass the same owner through
+effectful calls or follow links. A fresh entry passes the initial
+arguments to the block that receives each successive set of values. The
 driver computes allocation effects on the resulting reachable bodies.
 Lowering can compute the preceding address while reading a link. It uses
 that address only on equality. A nonadjacent link, including one across
