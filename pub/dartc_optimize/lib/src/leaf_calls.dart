@@ -38,6 +38,92 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
     return _Leaf(body.optimize());
   });
 
+  /// Expose a fresh return value to placement at its only call site.
+  /// No reference can escape a region containing only field reads.
+  Map<Declaration, MirFunction> inlineProducts(
+    Declaration root, {
+    required int maxValues,
+  }) {
+    final expanded = <Declaration, MirFunction>{};
+    final absorbed = <Declaration>{};
+    for (final f in _bodies.values) {
+      if (f.blocks.length != 1 || f.blocks.single.end is! Return) continue;
+      final b = f.blocks.single;
+      final reads = <ValueId>{};
+      final other = <ValueId>{(b.end as Return).value};
+      for (final (_, op) in b.definitions) {
+        if (op case ReadField(:final receiver, reference: false)) {
+          reads.add(receiver);
+        } else {
+          other.addAll(mirInputs(op));
+        }
+      }
+      reads.removeAll(other);
+      if (reads.isEmpty) continue;
+      var next = f.valueLimit;
+      final result = <(ValueId, MirOp)>[];
+      for (final d in b.definitions) {
+        final (id, op) = d;
+        if (op is StaticCall &&
+            reads.contains(id) &&
+            op.target != root &&
+            _uses[op.target] == 1) {
+          final make = _product(op.target);
+          if (make != null && next + make.body.valueLimit <= maxValues) {
+            final (copies, _) = make.expand(
+              op.arguments,
+              next,
+              destination: id,
+            );
+            result.addAll(copies);
+            next += make.body.valueLimit;
+            absorbed.add(op.target);
+            continue;
+          }
+        }
+        result.add(d);
+      }
+      if (next != f.valueLimit) {
+        expanded[f.declaration] = f.withBlocks([
+          BasicBlock(b.id, b.parameters, result, b.end),
+        ]);
+      }
+    }
+    if (expanded.isEmpty) return _bodies;
+    return {
+      for (final e in _bodies.entries)
+        if (!absorbed.contains(e.key)) e.key: expanded[e.key] ?? e.value,
+    };
+  }
+
+  _Leaf? _product(Declaration id) {
+    final f = _bodies[id];
+    if (f == null ||
+        !f.signature.returnsReference ||
+        f.signature.carriesRecords) {
+      return null;
+    }
+    if (f.blocks
+        case [
+          BasicBlock(
+            definitions: [
+              ...final prefix,
+              (final fresh, NewInstance(storage: .unlessEscaping)),
+              (_, StaticCall(:final target, arguments: [final first, ...])),
+            ],
+            end: Return(:final value),
+          ),
+        ]
+        when fresh == value &&
+            first == fresh &&
+            prefix.every((d) => _arithmetic(d.$2) || d.$2 is ReadField) &&
+            _bodies[target]?.blocks.length == 1 &&
+            _leaf(target)?.initializes == true) {
+      return _Leaf(f);
+    }
+    return null;
+  }
+
   final _readers = <(MirFunction, int), _Leaf?>{};
 
   // Look through one dispatch to its leaf implementations. The inner
@@ -219,12 +305,14 @@ final class _Leaf(final MirFunction body) {
   /// The callee's parameters already have values at the call site.
   (List<(ValueId, MirOp)>, ValueId) expand(
     List<ValueId> arguments,
-    int offset,
-  ) {
+    int offset, {
+    ValueId? destination,
+  }) {
     final block = body.blocks.single;
     final inputs = {
       for (final (i, p) in block.parameters.indexed) p: arguments[i],
     };
+    if (destination != null) inputs[(block.end as Return).value] = destination;
     ValueId value(ValueId id) => inputs[id] ?? ValueId(offset + id.index);
     return (
       [

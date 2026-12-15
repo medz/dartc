@@ -247,6 +247,19 @@ void main() {
     );
   });
 
+  test('a private scalar result can travel through its caller', () async {
+    for (final policy in ['0', 'auto', '1,none']) {
+      final program = await build(
+        'test/parallel/products.dart',
+        options: CompileOptions(
+          target: target,
+          parallel: Parallelism.tryParse(policy)!,
+        ),
+      );
+      await observe(program, '2000002\n', serial: policy == '0');
+    }
+  });
+
   for (final (name, output) in [
     (
       'serial',

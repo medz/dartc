@@ -15,6 +15,7 @@ part 'src/readers.dart';
 part 'src/parallel.dart';
 part 'src/reductions.dart';
 part 'src/scalars.dart';
+part 'src/scopes.dart';
 
 extension MirOptimization on MirFunction {
   /// Substitutes effect-free constant results known for this closed program.
@@ -157,12 +158,16 @@ final class _Returns(MirFunction body, {bool throughJoins = false}) {
 
 MirFunction _foldLocalValues(MirFunction body) {
   final cells = <ValueId, BlockId>{};
+  final native = <ValueId, Declaration>{};
   final records = <ValueId, List<ValueId>>{};
   final aliases = <ValueId, ValueId>{};
   for (final block in body.blocks) {
     for (final (id, op) in block.definitions) {
       switch (op) {
-        case NewCells():
+        case FunctionReference(:final target)
+            when target == nativeFree || target == nativeAllocate:
+          native[id] = target;
+        case NewCells() || NewInstance(storage: .frame):
           cells[id] = block.id;
         case ConstructRecord(:final fields):
           records[id] = fields;
@@ -176,7 +181,17 @@ MirFunction _foldLocalValues(MirFunction body) {
       }
     }
   }
-  if (records.isEmpty) return cells.isEmpty ? body : _promoteCells(body, cells);
+  if (records.isEmpty && native.isEmpty) {
+    return cells.isEmpty ? body : _promoteCells(body, cells);
+  }
+  MirOp direct(MirOp op) {
+    if (op case Invoke(:final function, :final arguments)
+        when native.containsKey(function)) {
+      return StaticCall(native[function]!, arguments);
+    }
+    return op;
+  }
+
   final retained = {
     ...body.borrowedArguments,
     if (body.signature.recordResult != 0)
@@ -190,7 +205,7 @@ MirFunction _foldLocalValues(MirFunction body) {
         for (final (id, op) in block.definitions)
           if ((op is! ConstructRecord || retained.contains(id)) &&
               !aliases.containsKey(id))
-            (id, mapMirInputs(op, use)),
+            (id, mapMirInputs(direct(op), use)),
       ], mapTransfer(block.end, use, (id) => id)),
   ]);
   return cells.isEmpty ? projected : _promoteCells(projected, cells);

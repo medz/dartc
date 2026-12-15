@@ -42,8 +42,28 @@ final class _IntegerFrames(
 final _heapFrames = _heapFrameBounds(mixed: false);
 
 extension _BindingPlan on ObjectPlan {
-  Map<Declaration, MirFunction> _select(Iterable<Declaration> roots) {
-    final selected = placeInstances(_reachable(_functions, roots));
+  Map<Declaration, MirFunction> _localBodies(
+    Declaration root,
+    Map<Declaration, MirFunction> reached,
+  ) {
+    final scopes = scopeRegistrations(reached);
+    final locals = LeafInliner(scopes)
+        .inlineProducts(root, maxValues: _maxMirValues);
+    for (final f in locals.values) {
+      if (!identical(f, reached[f.declaration])) {
+        _code._verifyMir(f, .libraryOptimization, structured: true);
+      }
+    }
+    return locals;
+  }
+
+  Map<Declaration, MirFunction> _select(
+    Iterable<Declaration> roots, {
+    bool scope = false,
+  }) {
+    var candidates = _reachable(_functions, roots);
+    if (scope) candidates = _localBodies(roots.single, candidates);
+    final selected = placeInstances(candidates);
     if (_initializers.isEmpty && _guards.isEmpty && _typedGuards.isEmpty) {
       return selected;
     }

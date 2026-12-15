@@ -14,10 +14,11 @@ import '../bench/parallel.dart' show buildProbe, observeBatch;
 import '../bench/run.dart' show BenchmarkProgram, benchmarkPrograms;
 
 part 'heap_history.dart';
+part 'heap_lifetimes.dart';
 part 'heap_workloads.dart';
 
 const _strict = ['--only-ssa', '--report-backend'];
-const _ssaPrograms = {'short', 'kept', ..._historical, 'scalar'};
+const _ssaPrograms = {'short', 'kept', ..._historical, ..._lifetimes, 'scalar'};
 const _nativeRounds = {
   'many': 2000000,
   'crossing': 20000,
@@ -66,6 +67,9 @@ Future<void> main(List<String> args) async {
         await suite.compare(program);
       }
     }
+    for (final name in _lifetimes) {
+      await suite._resources(name);
+    }
   } finally {
     scratch.deleteSync(recursive: true);
   }
@@ -103,6 +107,8 @@ final class _Comparison(
       ('collection/storage', '', none),
       ('collection/renew', '', none),
       ('collection/leases', '202\n', none),
+      ('collection/anchors', '202\n', none),
+      ('parallel/products', '2000002\n', none),
       ('collection/lengths', '3755142\n0\n', none),
       ('parallel/output', '5\n' * 403, ['0']),
     ]) {
@@ -133,17 +139,19 @@ final class _Comparison(
     ]);
     for (final (name, expected, args) in [
       ('loops', '1954913424\n', ['24000000', '24000001']),
+      ('products', '120000002\n', ['parallel']),
       ('output', '4294967294\n' * 403, ['-1']),
       ('values', 'ok\n', ['parallel']),
       ('ownership', '906\nbalanced\n', [owner, 'parallel']),
       ('events', '120000012\n', ['parallel']),
       ('leases', '120000190\n', ['parallel']),
+      ('anchors', '120000190\n', ['parallel']),
       ('observations', 'observed\n', <String>[]),
       ('heap', '16809984\n', <String>[]),
     ]) {
       final directory = switch (name) {
-        'events' || 'leases' => 'collection',
-        'loops' || 'output' => 'parallel',
+        'events' || 'leases' || 'anchors' => 'collection',
+        'loops' || 'output' || 'products' => 'parallel',
         _ => 'crossing',
       };
       final closed = directory != 'crossing';
@@ -197,12 +205,11 @@ final class _Comparison(
     final BenchmarkProgram(:name, :entry, :args) = p;
     final source = entry.absolute.path;
     print('\n## $name\n');
-    final before = path('before-$name'), after = path('dartc-$name');
-    final oldReport = _build(previous, source, before);
-    final report = _build(compiler, source, after);
+    final after = path('dartc-$name');
     final expected = _answer(p);
+    final before = _prior(p, name, expected);
+    final report = _build(compiler, source, after);
     print('Required stdout SHA-256 `${expected.hash}`.');
-    _checkStrict(previous, p, 'before-$name', oldReport, expected);
     final pure = report == 'backend=ssa target=$_host';
     if (_ssaPrograms.contains(name) && !pure) {
       throw StateError('$name requires complete SSA ownership.');
@@ -226,18 +233,7 @@ final class _Comparison(
           'trees' => 65536 + 4096 + 256 + 16,
           _ => 1,
         };
-    print('\n| Program | File | Text | Time | Spread | Peak RSS | Gain |');
-    print('| --- | ---: | ---: | ---: | ---: | ---: | --- |');
-    compareExecutables(
-      name,
-      before,
-      strict ?? after,
-      args,
-      expected,
-      scratch,
-      nativeTimer: timer,
-      work: rounds,
-    );
+    _measureChange(name, before, strict ?? after, args, expected, rounds);
     if (_historical.contains(name)) {
       await _history(p, strict!, expected.value, rounds);
     }
@@ -256,6 +252,52 @@ final class _Comparison(
     if (name == 'short' || name == 'kept' || name == 'mixed') {
       await _work(name, entry, strict ?? after, expected.value);
     }
+  }
+
+  String? _prior(
+    BenchmarkProgram program,
+    String name,
+    ExpectedOutput expected,
+  ) {
+    final id = 'before-$name';
+    final file = path(id);
+    final report = _build(previous, program.entry.absolute.path, file);
+    final strict = _checkStrict(previous, program, id, report, expected);
+    if (!ssaPrograms) return file;
+    if (strict != null) {
+      if (_hash(strict) != _hash(file)) {
+        throw StateError(
+          'Baseline default and strict images differ for $name.',
+        );
+      }
+      return strict;
+    }
+    if (!expected.accepts(_run(file, program.args))) throw StateError(id);
+    print('Baseline $name verified. No pure SSA baseline.');
+    return null;
+  }
+
+  void _measureChange(
+    String name,
+    String? before,
+    String after,
+    List<String> arguments,
+    ExpectedOutput expected,
+    int work,
+  ) {
+    if (before == null) return;
+    print('\n| Program | File | Text | Time | Spread | Peak RSS | Gain |');
+    print('| --- | ---: | ---: | ---: | ---: | ---: | --- |');
+    compareExecutables(
+      name,
+      before,
+      after,
+      arguments,
+      expected,
+      scratch,
+      nativeTimer: timer,
+      work: work,
+    );
   }
 
   String? _checkStrict(
@@ -307,26 +349,13 @@ final class _Comparison(
       _strictImage(batch.path, longer);
     }
     await _contract(name, batch.path, longer, backend: report);
-    final old = path('before-long-$name');
-    final result = _build(previous, batch.path, old);
     final oracle = ExpectedOutput(expected);
-    _checkStrict(
-      previous,
+    final prior = _prior(
       (entry: batch, name: name, args: []),
-      'before-long-$name',
-      result,
-      oracle,
-    );
-    compareExecutables(
       'long-$name',
-      old,
-      longer,
-      [],
       oracle,
-      scratch,
-      nativeTimer: timer,
-      work: count,
     );
+    _measureChange('long-$name', prior, longer, [], oracle, count);
     final times = _native(
       name,
       longer,

@@ -42,13 +42,9 @@ extension on _Comparison {
     source.writeAsStringSync(_repeatEntry(p.entry, name, copies));
     final expected = _repeatedAnswer(name, answer, copies);
     final longer = path('long-$name');
-    final before = path('before-long-$name');
-    final old = _build(previous, source.path, before);
-    _checkStrict(
-      previous,
+    final before = _prior(
       (entry: source, name: name, args: p.args),
-      'before-long-$name',
-      old,
+      'long-$name',
       expected,
     );
     final report = _build(compiler, source.path, longer);
@@ -56,16 +52,7 @@ extension on _Comparison {
     await _contract(name, source.path, longer, backend: report);
     if (!expected.accepts(_run(longer, p.args))) throw StateError(name);
     _strictImage(source.path, longer);
-    compareExecutables(
-      'long-$name',
-      before,
-      longer,
-      p.args,
-      expected,
-      scratch,
-      nativeTimer: timer,
-      work: more,
-    );
+    _measureChange('long-$name', before, longer, p.args, expected, more);
     if (!references) _sdk(name, source, more, expected, p.args);
     final kind = name == 'record_sum' ? 'sum' : name;
     for (final kernel in [

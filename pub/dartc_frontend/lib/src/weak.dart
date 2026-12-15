@@ -27,7 +27,7 @@ extension on _Builder {
       if (_kind(arg) != _Value.nativeCallback) throw const _OutsideSlice();
       final callback = _expression(arg);
       final owner = _define(
-        NewInstance(sources.nativeFinalizer, 1, storage: .heap),
+        NewInstance(sources.nativeFinalizer, 1, storage: .unlessEscaping),
       );
       _define(WriteField(owner, 0, callback));
       return owner;

@@ -84,15 +84,15 @@ extension on _Builder {
       }
     }
     final callback = _define(ReadField(owner, 0));
+    final detach = key ?? _define(NullLiteral());
+    final bytes = charge ?? _define(IntLiteral(0));
     final entry = _define(NewInstance(sources.resource, 6, storage: .heap));
     _putReference(entry, resourceEntry.target, watched);
-    _putReference(entry, resourceEntry.detach, key ?? _define(NullLiteral()));
+    _putReference(entry, resourceEntry.detach, detach);
     _putReference(entry, resourceEntry.owner, owner);
     _define(WriteField(entry, resourceEntry.callback, callback));
     _define(WriteField(entry, resourceEntry.token, address));
-    _define(
-      WriteField(entry, resourceEntry.charge, charge ?? _define(IntLiteral(0))),
-    );
+    _define(WriteField(entry, resourceEntry.charge, bytes));
     final retained = _define(
       StaticCall(registerResource, [
         entry,

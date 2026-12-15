@@ -42,6 +42,9 @@ proof does not cover fails.
 | [Native service frames](lean/dartc/optimize/scalars.lean) | Every active chain of accepted calls fits its entry bound | Service LIR, `callFrameBounds` and emitted heap frames |
 | [Tail returns](lean/dartc/optimize/tails.lean) | Returning a result directly instead of passing it to a return block preserves the result and state | Conditional recursion before and after `MirFunction.optimize` |
 | [Void exits](lean/dartc/optimize/voidExits.lean) | Returning an already produced null word keeps the call, arguments, result and state | The display caller and its sink before and after optimization, with the unlinked transfer instruction for each target |
+| [Private registrations](lean/dartc/optimize/scopes.lean) | At the unique normal exit the survivor list equals that of a registry processing each detach in order | Six stores, exact roots, charges, lexical uses and release calls from the [resource callers](../tool/formal_scopes.dart) |
+| [Factory calls](lean/dartc/optimize/products.lean) | Expanding a factory preserves evaluation order, operands and result under arbitrary assignment of operation results | Two [user calls](../tool/formal_projection.dart) and their actual expansions before placement |
+| [Local words](lean/dartc/optimize/localWords.lean) | Last writes and known native symbols give the same effect trace for arbitrary input values | [Placed bodies](../tool/formal_projection.dart), indirect and direct calls, private cells and fields |
 | [Independent calls](lean/dartc/optimize/parallel.lean) | Evaluating independent calls from one snapshot agrees with serial execution | Original MIR and the entire replacement from `ParallelCalls.schedule` |
 | [Range sums](lean/dartc/optimize/reductions.lean) | For the same term and invariant values, partitioning a nonnegative countdown preserves the folded word | Original and specialized MIR from `sumRange` for three guards, both seed positions and up to two captures |
 | [Native batches](lean/dartc/runtime/ranges.lean) | A claim makes progress, accepted slices cover each index once, wrapping sums commute, split copies cannot overwrite a source byte and team size respects demand and limits | Observations of the scheduler, worker entries and transfer LIR |
@@ -466,6 +469,39 @@ It includes jumps that force other jumps to widen, a local call and a relocated
 external call. The proof covers target correctness. It assumes valid register
 numbers and labels bound on instruction boundaries, and leaves layout
 minimality open.
+
+## Local objects and native obligations
+
+[The scope checker](lean/dartc/optimize/scopes.lean) decodes the original
+entry. It checks a fresh target, a scalar constructor, no use of an
+erased record, the owner of each callback, all six field offsets and
+reference flags, adjacent accounting and the unique lexical exit.
+The frontend's receiver types, SSA dominance and root classification
+remain obligations of their own passes. Each activation has a distinct
+target. The checker rejects transfers back into the entry. Its projection
+leaves every other effect and transfer in place. A reverse traversal
+determines exactly which callbacks to append. Induction on the requests
+equates that list with a forward registry processing detach by identity.
+The callback lemma permits arbitrary state changes and shows that
+successive deliveries preserve both the operands and the return value.
+The public scope guarantee supplies liveness through the lexical use.
+This proof makes no assumption about a particular collection time.
+Unspecialized calls and early shutdown retain the shared registry.
+
+[Expansion](lean/dartc/optimize/products.lean) observes each operation
+and its inputs in evaluation order, giving the factory a separate
+environment. This includes the allocation and constructor. The actual
+caller after expansion must match for every possible assignment to
+the parameters and intermediate results. The check assumes a typed
+straight-line factory and the verifier's use-before-definition rules.
+[Local projection](lean/dartc/optimize/localWords.lean) then checks
+single-block frame objects and cells at the storage chosen by placement.
+Only initialized, in-bounds scalar slots may supply a value. A store
+or lexical use cannot itself supply one. Everything outside those slots
+remains an ordered operation with its operands, including a native call
+whose address becomes a direct symbol. Each observation names its
+result independently, so ignoring an unused foreign result cannot erase
+the call. The verifier checks dominance and the target writer owns the ABI.
 
 ## Scalar initializers
 

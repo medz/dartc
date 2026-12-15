@@ -133,6 +133,12 @@ controls from its own run.
 
 ### Raw observations
 
+With `--ssa-programs`, a revision comparison requires strict SSA images
+at both revisions, each identical to its own default image. A mixed
+baseline still runs the output check. When only the new revision supports
+the whole command, compare it directly with C, assembly and the SDK.
+Mixed callers retain their ownership, edge and worker checks.
+
 Set `DARTC_BENCH_LOG` to a fresh JSON Lines file to retain each sample.
 CI uploads it with the logs for each native host and commit. For each
 round, `order` lists the indices into `arms`. The nanoseconds and resident
@@ -251,6 +257,12 @@ attachment across the same independent sums as the native callback.
 The command prints 7 + 5 + twice the argument, giving 24 or 120000012.
 Check the latter under all three worker policies, including real overlap.
 Custom zones and native-library calls also run in mixed callers.
+The [resource commands](lifetimes.md) keep the same scalar pair next
+to native registrations and exercise both isolated and nested detaches.
+The [factory caller](../test/parallel/products.dart) permits a join
+when a field read leaves no observable address. Passing that address
+through a call in [the serial control](../test/parallel/serial.dart)
+keeps the allocation on the owner.
 Timings use no probe.
 
 In a second run the tool multiplies the outer count by sixteen in the

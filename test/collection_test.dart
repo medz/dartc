@@ -10,6 +10,7 @@ import 'support/compile.dart';
 /// allocation.
 void main() {
   for (final (program, objects, output) in [
+    ('anchors', 'a keyed resource across nested detaches', '202\n'),
     (
       'bytes',
       'fixed byte and Boolean arrays',

@@ -276,7 +276,7 @@ final class ObjectPlan(
       );
     }
     final (:root, :needsCount) = command;
-    final selected = _select([root]);
+    final selected = _select([root], scope: simplifies && !collectsAlways);
     final reached = _references(selected, [root]);
     final missing = reached
         .where(

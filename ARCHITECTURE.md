@@ -1065,6 +1065,26 @@ the final Dart event, including any made by that event.
 The owner alone allocates, handles roots and accesses managed objects.
 Independent scalar work remains eligible for parallel execution.
 
+In an optimized command, a fresh `Finalizable` local can carry its own
+native obligations. The entry executes once, the target cannot escape,
+and a lexical use keeps it alive through the only ordinary exit. An
+attachment either has no key or uses this target. All registrations
+and detaches in the entry name one owner. The last detach cancels
+every preceding keyed attachment, leaving the other callback and token
+pairs in evaluation order. Each surviving pair runs at the end of the
+scope. The external byte hint then needs no registry entry. A command
+that can exit through argument processing keeps the registry, as does
+a build collecting on every allocation. The same registry handles
+targets passed elsewhere or transferred between frames.
+
+Before choosing storage, the command can expose a factory's result
+when the only caller reads its scalar fields. The allocation and
+constructor remain at the call site. After placement, reads of private
+frame slots can use the last stored value in that block. Reading an
+unwritten slot, storing a reference or exposing the address precludes
+that substitution. The thread planner sees the resulting operations.
+Only an independent scalar computation can move to a worker.
+
 For the `markdown` executable, start at `main` and include the required startup
 code. The front end resolves the application and its library dependencies.
 Declarations and MIR record references to functions, initializers and data.

@@ -149,7 +149,7 @@ void verifyLir(LirFunction body, Map<Declaration, int> signatures) {
 }
 
 final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
-  final _definitions = <ValueId, (BlockId, int)>{};
+  final _definitions = <ValueId, (BlockId, int?)>{};
   final _parents = <BlockId, BlockId>{};
 
   Never fail(String reason, [BlockId? block, ValueId? value]) =>
@@ -191,8 +191,8 @@ final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
       for (final parameter in block.parameters) {
         _define(parameter, id, -1);
       }
-      for (final (position, (value, _)) in block.definitions.indexed) {
-        _define(value, id, position);
+      for (final (position, (value, op)) in block.definitions.indexed) {
+        _define(value, id, _hasResult(op) ? position : null);
       }
     }
     final predecessors = {for (final id in blocks.keys) id: <BlockId>[]};
@@ -248,7 +248,17 @@ final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
     );
   }
 
-  void _define(ValueId value, BlockId block, int position) {
+  // These operations have identities for scheduling but no result.
+  bool _hasResult(O op) => switch (op) {
+    WriteField() ||
+    WriteCell() ||
+    KeepAlive() ||
+    StoreWord() ||
+    RetainReference() => false,
+    _ => true,
+  };
+
+  void _define(ValueId value, BlockId block, int? position) {
     if (value.index < 0) fail('negative value identifier', block, value);
     if (_definitions.containsKey(value)) {
       fail('value is defined more than once', block, value);
@@ -260,6 +270,7 @@ final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
     final definition = _definitions[value];
     if (definition == null) fail('value is not defined', block, value);
     final (definedIn, definedAt) = definition;
+    if (definedAt == null) fail('operation has no result', block, value);
     if (definedIn == block) {
       if (definedAt < position) return;
     } else if (_dominates(definedIn, block)) {
