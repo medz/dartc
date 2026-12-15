@@ -138,7 +138,7 @@ int _grantInstruction(Uint8List bytes, int pc) {
   final opcode = bytes[at];
   final prefix = at - pc;
   switch (opcode) {
-    case 0x55 || 0xc9 || 0xc3:
+    case >= 0x50 && <= 0x5f || 0xc9 || 0xc3:
       return prefix + 1;
     case >= 0x70 && <= 0x7f || 0xeb:
       return prefix + 2;
@@ -151,7 +151,7 @@ int _grantInstruction(Uint8List bytes, int pc) {
             0x94 || 0xb6 => 3,
             _ => throw StateError('Unexpected x64 condition at $pc'),
           };
-    case 0x83 || 0xc7 || 0x8b || 0x89 || 0x8d || 0x39 || 0x85:
+    case 0x81 || 0x83 || 0xc7 || 0x8b || 0x89 || 0x8d || 0x39 || 0x85:
       final mode = bytes[at + 1] >> 6, base = bytes[at + 1] & 7;
       final index = mode != 3 && base == 4 ? 1 : 0;
       final disp = switch (mode) {
@@ -161,7 +161,7 @@ int _grantInstruction(Uint8List bytes, int pc) {
         _ => 0,
       };
       final literal = switch (opcode) {
-        0xc7 => 4,
+        0xc7 || 0x81 => 4,
         0x83 => 1,
         _ => 0,
       };

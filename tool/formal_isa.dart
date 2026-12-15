@@ -5,7 +5,7 @@ Future<void> _checkIsa(String lean, String bin) async {
     'import dartc.isa.encoding\nimport dartc.isa.heap\nimport dartc.isa.bytes\n'
     'import dartc.isa.quotient\nimport dartc.isa.updates\n'
     'import dartc.isa.unsigned\nimport dartc.isa.population\n'
-    'import dartc.isa.series\nopen encoding\n',
+    'import dartc.isa.series\nimport dartc.isa.returns\nopen encoding\n',
   );
   final random = Random(363);
   final heap =
@@ -13,6 +13,7 @@ Future<void> _checkIsa(String lean, String bin) async {
   _rewrote(heap, 'heap memory instructions');
   _rewrote(_byteInstructions(out, random), 'indexed byte instructions');
   _rewrote(_unsignedComparisons(out), 'unsigned comparisons');
+  _rewrote(_returnFrames(out), 'native register saves and shared exits');
   _rewrote(_wordSeries(out), 'consecutive field stores');
   _rewrote(_updates(out), 'word updates and bit masks');
   _rewrote(_populationInstructions(out), 'word populations');

@@ -334,17 +334,9 @@ int _emittedFrameBytes(LirFunction body, int unit, bool mixed) {
     if (emitter.emit() == null) throw StateError('Branch out of range in $sym');
     return emitter.recordOffset + 16;
   }
-  // push rbp, mov rbp,rsp, then a signed byte or word adjustment to rsp.
   final code = compileFunction(body, sym, name, isolated: isolated).code;
-  final bytes = switch (code) {
-    [0x55, 0x48, 0x89, 0xe5, 0x48, 0x83, 0xec, final n, ...] => n,
-    [0x55, 0x48, 0x89, 0xe5, 0x48, 0x81, 0xec, ...] => ByteData.sublistView(
-      code,
-    ).getUint32(7, .little),
-    _ => 0,
-  };
-  if (bytes >= 4096) throw StateError('Multiple page adjustments in $sym');
-  return bytes + 16;
+  if (code.first != 0x55) return 16;
+  return _xFrame(ByteData.sublistView(code), 0).size + 16;
 }
 
 /// Read both service depths from the emitted call graphs. Include a path

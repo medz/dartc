@@ -45,6 +45,7 @@ proof does not cover fails.
 | [Native batches](lean/dartc/runtime/ranges.lean) | A claim makes progress, accepted slices cover each index once, wrapping sums commute, split copies cannot overwrite a source byte and team size respects demand and limits | Observations of the scheduler, worker entries and transfer LIR |
 | [Thread lifetime](Threads.tla) | In the explored interleavings each claim has one owner, the caller waits for all publications and shutdown either joins every worker or aborts on a failed join | Claim, join and abort traces of the interpreted native services |
 | [Unsigned comparison](lean/dartc/isa/unsigned.lean) | Subtraction flags give word order, including a reversed comparison. | [Complete A64 and x64 bodies](../tool/formal_word_isa.dart) returning a bit, selecting a word or branching |
+| [Frame exits](lean/dartc/isa/returns.lean) | Save locations, page steps and both relative jumps to the restores | Function bytes and call-site maps on both ISAs |
 | [Native instruction encoding](lean/dartc/isa/encoding.lean) | A64 logical operations apply the requested mask, local branches reach their labels and x86-64 LEA computes the requested address | Instruction bytes, symbols, relocations and the offset map from the ISA assemblers |
 | [Signed division](lean/dartc/isa/quotient.lean) | A rounded reciprocal gives the truncating quotient and signed remainder for every 64-bit dividend. Sign correction gives the Euclidean remainder | A64 words through remainder adjustment and x86-64 bytes through division |
 | [Reading by class tag](lean/dartc/optimize/reader.lean) | A tag comparison or an exact pair selects the same operands and operation | Dispatch MIR, the projection from the leaf inliner and its lowered loads |
@@ -371,6 +372,19 @@ The checker assumes the ISA semantics of [TEST](https://www.felixcloutier.com/x8
 multiplication for the low word. It checks representative register
 assignments. The assembler must see every incoming edge at a bound
 label and retain both inputs until use.
+
+## Frame exits
+
+`native_returns.bounds` and `different` separate saved words below the
+frame record. `probes` partitions local storage into adjustments of at most
+one page. `verified` checks the entry and exit sequences against the same
+layout and both branches against the return address. `backward` proves
+the relative displacements reach that sequence. [The binding](../tool/formal_returns.dart)
+emits three returns after a call with one to four integer arguments still
+live. It checks the x64 register pushes and short and near jumps, large
+AArch64 frames with both paired and single accesses, and both sides of a
+page boundary. It assumes the native instruction semantics and a callee
+that obeys its ABI. It makes no claim about unrelated function bodies.
 
 ## Native instruction encoding
 

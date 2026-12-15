@@ -84,14 +84,12 @@ final class _FrameImage {
   new x64(ByteData code, int start, int end, {required bool caller}) {
     int byte(int pc) => code.getUint8(pc);
     int word(int pc) => code.getInt32(pc, .little);
-    if (word(start).toUnsigned(32) != 0xe5894855 ||
-        byte(start + 4) != 0x48 ||
-        byte(start + 6) != 0xec) {
-      throw StateError('Unknown x64 frame');
+    final prefix = _xFrame(code, start);
+    bytes = prefix.size;
+    for (final (i, reg) in prefix.pushes.indexed) {
+      store(reg, 8 * (i + 1));
     }
-    final short = byte(start + 5) == 0x83;
-    bytes = short ? code.getInt8(start + 7) : word(start + 7);
-    var pc = start + (short ? 8 : 11);
+    var pc = prefix.end;
     while (pc < end) {
       final rex = byte(pc), op = byte(pc + 1), mod = byte(pc + 2);
       if (rex == 0x48 && op == 0x85 && mod == 0xff) {
@@ -196,4 +194,41 @@ _StackEvidence _machineRoots(int unit, TextSection section, LirFunction fn) {
     callee: saved(saves),
     caller: saved(holding),
   );
+}
+
+/// Decode the frame prefix from the machine bytes. Each push is a
+/// store one word below the previous SP, including when locals are empty.
+({int size, int end, List<int> pushes}) _xFrame(ByteData code, int start) {
+  if (code.getUint32(start, .little) != 0xe5894855) {
+    throw StateError('Expected push rbp and mov rbp,rsp');
+  }
+  final pushes = <int>[];
+  var pc = start + 4;
+  int byte(int i) => code.getUint8(pc + i);
+  while (pc < code.lengthInBytes) {
+    final high = byte(0) == 0x41 ? 1 : 0;
+    final op = byte(high);
+    if (op < 0x50 || op > 0x57) break;
+    pushes.add((op & 7) + 8 * high);
+    pc += high + 1;
+  }
+  var size = 8 * pushes.length;
+  while (pc + 3 < code.lengthInBytes &&
+      byte(0) == 0x48 &&
+      (byte(1) == 0x83 || byte(1) == 0x81) &&
+      byte(2) == 0xec) {
+    final short = byte(1) == 0x83;
+    final delta = short ? code.getInt8(pc + 3) : code.getInt32(pc + 3, .little);
+    if (delta <= 0 || delta > 4096) {
+      throw StateError('Invalid frame adjustment');
+    }
+    size += delta;
+    pc += short ? 4 : 7;
+    if (pc + 4 <= code.lengthInBytes &&
+        code.getUint32(pc, .little) == 0x24048948) {
+      pc += 4;
+    }
+  }
+  if (size % 16 != 0) throw StateError('Misaligned frame');
+  return (size: size, end: pc, pushes: pushes);
 }

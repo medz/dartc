@@ -49,6 +49,7 @@ final class _Emitter(
   final points = <Safepoint>[];
   late final bytes =
       (8 * (alloc.saved.length + alloc.slots) + alloc.bufferBytes + 15) & -16;
+  late final localBytes = bytes - 8 * alloc.saved.length;
   late final framed = alloc.calls || bytes != 0;
 
   Fragment emit(String symbol) {
@@ -138,13 +139,13 @@ final class _Emitter(
       a
         ..push(_fp)
         ..mov(_fp, _sp);
-      // Keep each stack adjustment within the guard page.
-      for (var left = bytes; left > 0; left -= 4096) {
+      for (final r in alloc.saved) {
+        a.push(r);
+      }
+      // Each push touches its slot. Probe every further page, in order.
+      for (var left = localBytes; left > 0; left -= 4096) {
         a.binaryImmediate(.sub, _sp, left > 4096 ? 4096 : left);
         if (bytes > 4096) a.store(_ax, const Memory(_sp));
-      }
-      for (final (i, r) in alloc.saved.indexed) {
-        a.store(r, _place(i));
       }
     }
     _moveAll([
@@ -159,10 +160,19 @@ final class _Emitter(
 
   void _leave() {
     if (!framed) return;
-    for (final (i, r) in alloc.saved.indexed) {
-      a.load(r, _place(i));
+    final saved = alloc.saved;
+    // A single load and leave are shorter than resetting SP to pop
+    // one word. Two or more pops recover the cost of the adjustment.
+    if (saved.length < 2) {
+      if (saved.isNotEmpty) a.load(saved.single, _place(0));
+      a.leave();
+      return;
     }
-    a.leave();
+    if (localBytes != 0) a.lea(_sp, _place(saved.length - 1));
+    for (final r in saved.reversed) {
+      a.pop(r);
+    }
+    a.pop(_fp);
   }
 
   // The two temporary locations of the parallel assignment use R10 and R11.
@@ -541,13 +551,22 @@ final class _Emitter(
     return .notEqual;
   }
 
+  CodeLabel? _epilogue;
+
   void _transfer(Transfer end, BlockId? next, X64Condition? comparison) {
     switch (end) {
       case Return(:final value):
         if (alloc.tailCalls.contains(value)) return;
         _into(_result(function.signature), value);
-        _leave();
-        a.ret();
+        if (_epilogue case final label?) {
+          a.jump(label);
+        } else {
+          // Restoring the saved bank and returning take at least five
+          // bytes, even when two pops need no stack adjustment.
+          if (alloc.saved.isNotEmpty) a.bind(_epilogue = CodeLabel());
+          _leave();
+          a.ret();
+        }
       case Jump(:final edge):
         _moveAll(alloc.edgeMoves(edge));
         if (edge.block != next) a.jump(labels[edge.block]!);

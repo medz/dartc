@@ -215,8 +215,8 @@ final class FunctionEmitter(
         );
         if (_extra > 4096) _words.add(store(zero, sp, 0));
       }
-      for (final (i, register) in _allocation.saved.indexed) {
-        _words.add(store(register, sp, i));
+      for (final group in _savedGroups) {
+        _words.add(_access(group, load: false));
       }
     }
     _moveAll([
@@ -246,8 +246,8 @@ final class FunctionEmitter(
             : addImmediate(sp, sp, _extra + 16),
       );
     } else if (_framed) {
-      for (final (i, register) in _allocation.saved.indexed) {
-        _words.add(loadWord(register, sp, i));
+      for (final group in _savedGroups) {
+        _words.add(_access(group, load: true));
       }
       _words
         ..add(addImmediate(sp, frame, 0))
