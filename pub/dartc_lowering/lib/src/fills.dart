@@ -22,36 +22,36 @@ extension on _Lowering {
       _wordFill(op, base, tail, start, fixed);
     }
 
-    // Two independent addresses share one upper bound. The second
-    // address is used only while first <= last - step.
+    // One index addresses both lanes. The second base is invariant,
+    // and is used only while first <= last - step.
     final test = block(),
         both = block(),
         single = block(),
         one = block(),
         end = block();
-    final p = fresh(), q = fresh(), i = fresh();
+    final p = fresh(), i = fresh();
     final bound = _add(SubI64(op.last, op.step));
     final delta = _add(AddI64(op.step, op.step));
-    final second = _add(AddI64(start, op.step));
+    final second = _add(AddI64(base, op.step));
     final value = _add(CopyI64(_add(ConstI64(op.bit))));
-    _split(Jump(Edge(test, [start, second])), test, [p, q]);
+    _split(Jump(Edge(test, [start])), test, [p]);
     _split(
       Branch(_add(SignedLessI64(bound, p)), Edge(single, [p]), Edge(both)),
       both,
       [],
     );
-    void store(ValueId at) =>
-        _add(StoreWord(_add(AddI64(base, at)), value, .byte));
-    store(p);
-    store(q);
-    final a = _add(AddI64(p, delta)), b = _add(AddI64(q, delta));
-    _split(Jump(Edge(test, [a, b])), single, [i]);
+    void store(ValueId data, ValueId at) =>
+        _add(StoreWord(_add(AddI64(data, at)), value, .byte));
+    store(base, p);
+    store(second, p);
+    final next = _add(AddI64(p, delta));
+    _split(Jump(Edge(test, [next])), single, [i]);
     _split(
       Branch(_add(SignedLessI64(op.last, i)), Edge(end), Edge(one)),
       one,
       [],
     );
-    store(i);
+    store(base, i);
     _split(Jump(Edge(end)), end, []);
     return null;
   }

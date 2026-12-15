@@ -35,8 +35,9 @@ extension on _Builder {
     if (!_int(size.staticType)) throw const _OutsideSlice();
     final count = _expression(size);
     _nonnegative(count);
-    final tag = booleans ? sources.booleanList : sources.byteList;
-    final base = _define(NewByteList(tag, count));
+    // Only length and indexed accesses can name this private storage.
+    // The element type governs stores and never enters the trace plan.
+    final base = _define(NewByteList(sources.byteList, count));
     _byteLists[v] = (base: base, count: count, booleans: booleans);
     return true;
   }

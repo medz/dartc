@@ -165,12 +165,13 @@ CommandImage _linkCommand(
   );
   final start = entry == null ? symbolOf(main) : _entry;
   final (:wrapper, :storage) = _startup(target, start, functions);
-  final text = TextSection.assemble([
-    ?entry,
-    ...functions,
-    ...helpers.map(compile),
-    ?wrapper,
-  ]);
+  final text = TextSection.assemble(
+    [?entry, ...functions, ...helpers.map(compile), ?wrapper],
+    privateFunctions: {
+      for (final f in functions)
+        if (f.symbol != start) f.symbol,
+    },
+  );
   final refs = {for (final r in text.relocations) r.symbol};
   final constants = {
     for (final e in literals.entries)

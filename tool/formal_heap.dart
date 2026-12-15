@@ -5,6 +5,9 @@ part of 'formal.dart';
 Future<void> _checkHeap(String lean, String bin) async {
   final lines = [
     'import dartc.isa.allocation',
+    'import dartc.object.folding',
+    'import dartc.isa.encoding',
+    'import dartc.optimize.privateBytes',
     'import dartc.runtime.arguments',
     'import dartc.runtime.layout',
     'import dartc.runtime.lifetime',
@@ -22,6 +25,7 @@ Future<void> _checkHeap(String lean, String bin) async {
     _commandArguments(lines),
     'checked command vector and integer parsing',
   );
+  _rewrote(await _foldedBodies(lines), 'private text sharing');
   await _arrayStorage(lines);
   await _grantRoots(lines);
   await _terminalGrants(lines);

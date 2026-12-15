@@ -84,6 +84,16 @@ theorem checked (ok : check arm amd src = true) (args : Nat → Word) (bytes : W
   rw [a,x]
   exact ⟨rfl,rfl⟩
 
+-- MOVZ with no shift into the integer result register, followed by RET.
+def small (code : List Nat) (n : Nat) : Bool :=
+  decide (n < 65536 ∧ code = [0xd2800000 + n * 32, 0xd65f03c0])
+
+theorem small_sound (ok : small code n = true) :
+    ∃ w, code = [w,0xd65f03c0] ∧ w / 2^21 = 0x694 ∧
+      w % 32 = 0 ∧ w / 32 % 65536 = n := by
+  have ⟨bound, h⟩ := of_decide_eq_true ok
+  exact ⟨_, h, by omega, by omega, by omega⟩
+
 def constant (code : List Nat) (bits : Word) : Bool :=
   match code with
   | [w,0xd65f03c0] => w < 2^32 && logical (BitVec.ofNat 32 w) 0 31 .bor bits

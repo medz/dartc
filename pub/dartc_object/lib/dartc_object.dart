@@ -155,11 +155,14 @@ final class TextSection.take(
   }();
 
   /// Places functions after [prefix], keeping their references symbolic.
+  /// Functions in [privateFunctions] are local to this image and have
+  /// no users outside the supplied text. Only direct calls can share code.
   factory assemble(
     Iterable<Fragment> fragments, {
     TextSection? prefix,
     Iterable<Safepoint>? prefixMaps,
     Set<String> leaves = const {},
+    Set<String> privateFunctions = const {},
   }) {
     final text = BytesBuilder(copy: false);
     if (prefix != null) text.add(prefix.bytes);
@@ -177,12 +180,30 @@ final class TextSection.take(
       for (final p in prefixMaps ?? prefix?.safepoints ?? const <Safepoint>[])
         if (!skip.contains(p.offset)) p,
     ];
-    for (final fragment in fragments) {
+    final bodies = privateFunctions.isEmpty || fragments is List<Fragment>
+        ? fragments
+        : fragments.toList();
+    late final distinct = {
+      for (final r in prefix?.relocations ?? const <Relocation>[])
+        if (!r.kind.isCall || r.addend != 0) r.symbol,
+      for (final f in bodies)
+        for (final r in f.relocations)
+          if (!r.kind.isCall || r.addend != 0) r.symbol,
+    };
+    late final offsets = <_PrivateBody, int>{};
+    for (final fragment in bodies) {
       if (definitions.containsKey(fragment.symbol)) {
         throw StateError('Duplicate text symbol ${fragment.symbol}.');
       }
-      final at = text.length;
+      final share =
+          privateFunctions.contains(fragment.symbol) &&
+          fragment.code.isNotEmpty &&
+          !distinct.contains(fragment.symbol);
+      final at = share
+          ? offsets.putIfAbsent(_PrivateBody(fragment), () => text.length)
+          : text.length;
       definitions[fragment.symbol] = at;
+      if (at < text.length) continue;
       text.add(fragment.code);
       for (final r in fragment.relocations) {
         refs.add(Relocation(at + r.offset, r.kind, r.symbol, r.addend));
@@ -236,4 +257,52 @@ int? arm64LoadScale(int instruction) {
 final class ImageError(final String message) implements Exception {
   @override
   String toString() => 'ImageError: $message';
+}
+
+/// Ignore the name of a private function, never its outgoing references
+/// or the roots at any call. The hash only selects candidates.
+final class _PrivateBody(final Fragment f) {
+  @override
+  int get hashCode => Object.hashAll(f.code);
+
+  static bool _words(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! _PrivateBody) return false;
+    final g = other.f;
+    if (f.relocations.length != g.relocations.length ||
+        f.safepoints.length != g.safepoints.length ||
+        !_words(f.code, g.code)) {
+      return false;
+    }
+    for (var i = 0; i < f.relocations.length; i++) {
+      final a = f.relocations[i], b = g.relocations[i];
+      if (a.kind != b.kind ||
+          a.symbol != b.symbol ||
+          a.offset != b.offset ||
+          a.addend != b.addend) {
+        return false;
+      }
+    }
+    for (var i = 0; i < f.safepoints.length; i++) {
+      final a = f.safepoints[i], b = g.safepoints[i];
+      if (a.offset != b.offset ||
+          !_words(a.slots, b.slots) ||
+          !_words(a.registers, b.registers) ||
+          a.saved.length != b.saved.length) {
+        return false;
+      }
+      for (final key in a.saved.keys) {
+        if (a.saved[key] != b.saved[key]) return false;
+      }
+    }
+    return true;
+  }
 }

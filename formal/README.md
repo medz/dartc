@@ -41,6 +41,7 @@ proof does not cover fails.
 | [Scalar initializers](lean/dartc/optimize/initialization.lean) | Expanding a write-only prefix preserves its heap effect. Publication covers every field | MIR, actual LIR stores and mutations of field offsets, values, receivers and clearing |
 | [Inlined field readers](lean/dartc/optimize/leaf.lean) | Expanding a straight-line scalar leaf preserves the caller's result for every input and fixed heap | The MIR before and after `LeafInliner.inline` and mutations of the expanded body |
 | [x86-64 word selection](lean/dartc/x86_64/selection.lean) | A conditional move selects the requested word after a wrapping sum, and an immediate right shift implements unsigned division by a power of two | Complete leaves from `compileFunction` and mutations of their instruction bytes |
+| [Private arrays](lean/dartc/optimize/privateBytes.lean) and [shared text](lean/dartc/object/folding.lean) | Only byte indexing uses the storage. Shared bodies have identical code, references and roots and admit only direct calls | [Sieve MIR, native fragments and assembled sections](../tool/formal_folding.dart) on all three targets |
 | [ARM64 relocations](lean/dartc/object/relocations.lean) | Moving a scaled immediate into a relocation preserves the address and all other instruction bits | The text and relocations from `TextSection.assemble` and the words from `linkedText` |
 | [ELF imports](lean/dartc/object/relocations.lean) | The executable retains libc once and retains libm exactly when required | Dynamic entries read from linked Linux ARM64 and x64 images |
 | [`lean/dartc/aarch64/parallel_moves.lean`](lean/dartc/aarch64/parallel_moves.lean) | Sequencing a parallel assignment realizes it, for every finite plan | What `sequenceMoves` in `pub/dartc_isa` writes for 264 plans |
@@ -107,7 +108,30 @@ projects the low bits through each operation and checks the upper bits
 separately at exit. Changing any emitted literal in the historical cases
 must fail the check.
 
+## Sharing private code
+
+`folding.body_sound` reads each function back at its actual symbol offset.
+Relocations sit inside the half-open instruction interval. A return PC
+can equal its upper bound. The checker compares these slices with the
+input fragments, including symbol names, addends, stack slots, registers
+and the saved register map. `separate_or_identical` gives disjoint intervals
+or the same start and identical inputs. `no_address` restricts all uses of
+a shared symbol to calls at offset zero. `encoding.branch_sound` decodes
+both linked call instructions and checks their common destination.
+
+The driver supplies the private names of a closed program. This assumes
+no additional references from outside its text, unique symbols and valid
+instruction boundaries. The sieve fragments have normalized page offsets.
+The separate relocation checks cover clearing encoded memory offsets.
+
 ## Local byte arrays
+
+`byteStorage.no_transfer` and `only_indexed` check every use of the private
+array bases in the two sieve functions before optimization. The base never
+enters a terminator, a call, a store as data or a tag query. This uses SSA
+dominance and the semantics of indexed byte operations, which neither
+publish their receiver nor return it. The element type remains a frontend
+check.
 
 `bounds.checked` uses the definitions and both transfers of each original
 branch. It interprets comparisons as signed, handles zero tests and binds
@@ -133,7 +157,10 @@ operands separately from the register allocator and branch proofs.
 
 `strides.checked` reconstructs the original store path through blocks
 with a single incoming edge. It uses the same range and local list
-obligations as the scan. The pair bound guards even the second address.
+obligations as the scan. `strides.pair` guards the second address and
+shows how one index reaches both stores with a fixed second base.
+`indexed.small_sound` and `materialized` decode a copied flag or mask
+written directly to the AArch64 result register.
 `strides.cover` checks the next position for each dense stride and
 `strides.column` relates a mask to each selected byte. The binding reads
 the two masks and advance from the actual LIR edges. It checks the whole

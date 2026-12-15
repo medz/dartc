@@ -378,7 +378,7 @@ final class FunctionEmitter(
       case RetainReference():
         return;
       case CopyI64(:final value):
-        _write(id, _read(value, _left));
+        _write(id, _read(value, _target(id)));
       case SignedI64ToF64(:final value):
         final d = _target(id);
         _words.add(signedToDouble(d, _read(value, _left)));

@@ -57,6 +57,7 @@ part 'formal_byte_isa.dart';
 part 'formal_bytes.dart';
 part 'formal_counts.dart';
 part 'formal_control.dart';
+part 'formal_folding.dart';
 part 'formal_grants.dart';
 part 'formal_heap.dart';
 part 'formal_inputs.dart';

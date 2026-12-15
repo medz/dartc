@@ -450,11 +450,16 @@ its destination, so the emitter uses the operand already there or copies one.
 ## Native objects and linking
 
 Both emitters supply a [native object](pub/dartc_object/lib/src/native.dart).
-The assembler places each fragment once. Its symbols, references and safepoints
-become offsets in a section. Adding a function also resolves any import of
-its name. Each reference in data is either a pointer or a signed distance
-between two symbols. Writers need no knowledge of the Dart objects, dispatch
-tables or runtime services that produced these references.
+The [section assembler](pub/dartc_object/lib/dartc_object.dart) assigns a
+position to each symbol. Only a closed command can offer private functions
+for sharing. Taking an address or targeting an interior offset requires a
+separate body. The assembler compares all bytes, symbolic relocations and
+caller maps before giving two names the same position. It emits that body's
+references and safepoints once. Both calls still execute. Adding a
+function also resolves any import of its name. Each reference in data
+is either a pointer or a signed distance between two symbols. Writers
+need no knowledge of the Dart objects, dispatch tables or runtime
+services that produced these references.
 
 The [driver](pub/dartc_driver/lib/src/output.dart) selects the format using
 the requested target. Object writers emit data sections only for definitions
@@ -547,9 +552,11 @@ list by a final local, reads a flag and marks multiples. A local
 [`List<bool>.filled(n, false)`](src/sdk/std/lib/core/list.dart#L120-L151)
 or [`Uint8List(n)`](src/sdk/std/lib/typed_data/typed_data.dart#L859-L875)
 can use one byte per element when all uses are known. Both use the
-ordinary heap and separate class tags. The array records its element
-count. Its payload contains no references. The constructor rejects a
-negative length and checks the reservation before scaling the count.
+ordinary heap with one layout tag for these private arrays. The binding
+supplies the count directly and accepts only indexed reads and writes of
+the declared element type. The array records its element count. Its payload
+contains no references. The constructor rejects a negative length and
+checks the reservation before scaling the count.
 The [index contract](src/sdk/std/lib/core/list.dart#L370-L382) requires
 a nonnegative index strictly below the count. An
 [indexed assignment](third_party/language/specification/dartLangSpec.tex#L16022-L16030)
@@ -572,9 +579,10 @@ stay on the owner thread.
 For a [private binary list](test/collection/grid.dart), a loop that
 only writes a fixed bit at increasing indices can [fill a progression](
 pub/dartc_optimize/lib/src/strides.dart). No intermediate index may
-escape. A pair of stores shares one comparison with the last index minus
-the stride. At least four stores in sixteen bytes justify two masked
-words. For a stride of three the last selected byte is 15 and the next
+escape. A pair of stores uses one index and two bases one stride apart.
+One comparison with the last index minus the stride guards both stores.
+At least four stores in sixteen bytes justify two masked words.
+For a stride of three the last selected byte is 15 and the next
 index is 18. A zero stride keeps writing at the same position.
 
 An index and its double both increase without overflow in a successful

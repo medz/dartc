@@ -57,8 +57,8 @@ def Relative.destination (r : Relative) : Int :=
 
 -- Check opcodes and isolate the field independently of the assembler.
 def arm (pc opcode word : Nat) : Option Relative :=
-  if opcode = 0x14000000 then
-    if word / 2 ^ 26 = 5 then some ⟨pc, word % 2 ^ 26 * 4, 2 ^ 27⟩ else none
+  if opcode = 0x14000000 ∨ opcode = 0x94000000 then
+    if word / 2 ^ 26 = opcode / 2 ^ 26 then some ⟨pc, word % 2 ^ 26 * 4, 2 ^ 27⟩ else none
   else if word &&& 0xff00001f = opcode then
     some ⟨pc, word / 32 % 2 ^ 19 * 4, 2 ^ 20⟩
   else none

@@ -49,7 +49,17 @@ int _byteInstructions(StringBuffer out, Random random) {
     }
   }
   _byteCandidates();
+  return count + _byteConstants(out);
+}
+
+int _byteConstants(StringBuffer out) {
+  const id = (library: 'formal', name: 'constant');
+  var count = 0;
   for (final bits in [
+    0,
+    1,
+    255,
+    65535,
     0x0101010101010101,
     0x8080808080808080,
     0x5555555555555555,
@@ -57,17 +67,27 @@ int _byteInstructions(StringBuffer out, Random random) {
     0xff00ff00ff00ff00,
     0x0000ffff0000ffff,
   ]) {
-    final f = WordBuilder(id), b = f.block();
-    b.end = Return(b.number(bits));
-    final code = Uint32List.sublistView(
-      arm.compileFunction(f.finish(), id.name, (d) => d.name).code,
-    );
+    final checked = bits.bitLength <= 16 ? 'small' : 'constant';
     void check(List<int> a, bool ok) => out.writeln(
-      'example : indexed.constant $a (${BigInt.from(bits).toUnsigned(64)}) = $ok := by decide +kernel',
+      'example : indexed.$checked $a (${BigInt.from(bits).toUnsigned(64)}) = $ok := by decide +kernel',
     );
+    Uint32List emit(bool copy) {
+      final f = WordBuilder(id), b = f.block();
+      final n = b.number(bits);
+      b.end = Return(copy ? b.add(CopyI64(n)) : n);
+      final body = f.finish();
+      verifyLir(body, {id: 0});
+      return Uint32List.sublistView(
+        arm.compileFunction(body, id.name, (d) => d.name).code,
+      );
+    }
+
+    check(emit(false), true);
+    final code = emit(true);
     check(code, true);
-    check([...code]..[0] ^= 32, false);
-    check([...code]..[0] ^= 1024, false);
+    for (final bit in [0, 5, 10]) {
+      check([...code]..[0] ^= 1 << bit, false);
+    }
     count++;
   }
   return count;

@@ -139,15 +139,15 @@ theorem checked (ok : check s tab f t ls = true) (mem : l ∈ ls)
   contradiction
 
 
--- The second address may wrap on exit. We dereference it only under
--- the pair test, and advance modulo 2^64, exactly as for Dart integers.
+-- A single induction variable can index two bases even if adding the
+-- stride to a machine address wraps. Only the tested pair is accessed.
 theorem pair (p d n : Word) (hp : 0 ≤ p.toInt) (hd : 0 ≤ d.toInt)
     (sd : d.toInt < 2^62) (hn : -1 ≤ n.toInt) (sn : n.toInt < 2^62) :
     ((n-d).toInt < p.toInt ↔ n.toInt < p.toInt+d.toInt) ∧
     (p.toInt ≤ (n-d).toInt →
       p.toInt ≤ n.toInt ∧ (p+d).toInt = p.toInt+d.toInt ∧
       (p+d).toInt ≤ n.toInt ∧ (p+(d+d)).toInt = p.toInt+2*d.toInt ∧
-      p+d+(d+d) = p+(d+d)+d) ∧
+      (∀ base : Word, base+d+p = base+(p+d))) ∧
     ((n-d).toInt < p.toInt → p.toInt ≤ n.toInt → n.toInt < (p+d).toInt) := by
   rw [BitVec.toInt_sub_of_not_ssubOverflow (by simp [BitVec.ssubOverflow]; omega)]
   have sum (h : p.toInt ≤ n.toInt) : (p+d).toInt = p.toInt+d.toInt :=
@@ -155,7 +155,8 @@ theorem pair (p d n : Word) (hp : 0 ≤ p.toInt) (hd : 0 ≤ d.toInt)
   refine ⟨by omega, ?_, ?_⟩
   · intro h
     have bound : p.toInt ≤ n.toInt := by omega
-    refine ⟨bound, sum bound, by rw [sum bound]; omega, ?_, by simp [BitVec.add_assoc]⟩
+    refine ⟨bound, sum bound, by rw [sum bound]; omega, ?_,
+      by intro base; rw [BitVec.add_assoc, BitVec.add_comm d p]⟩
     rw [← BitVec.add_assoc, BitVec.toInt_add_of_not_saddOverflow]
     · rw [sum bound]; omega
     · simp [BitVec.saddOverflow, sum bound]; omega

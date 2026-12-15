@@ -235,7 +235,6 @@ final class _FunctionSources(
   }
 
   late final byteList = tag(heap: true);
-  late final booleanList = tag(heap: true);
   late final weakReference = _traced((
     strong: const [],
     weak: WeakFields.reference(0),
