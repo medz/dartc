@@ -763,9 +763,15 @@ every iteration. [CallInputs](pub/dartc_lowering/lib/src/arguments.dart)
 follows actual arguments of direct calls and block transfers, including
 loop back edges. It visits each incoming list at most once per query.
 A parameter of an entry point or an address-taken function is unknown.
-Every producer must be the same integer literal. A positive count that
-fits one grant needs no refill loop and no partial chain at a safepoint.
-An even count also needs no final unpaired store in a loop filling pairs.
+When all producers are nonnegative literals, their largest value bounds
+the request. Keep a single reservation within the smallest growth window
+for variable extents (512 KiB). A zero count returns null without a
+reservation. A known positive count also removes this branch and the
+multiplication. A known even count needs no final unpaired store.
+For [chains with several lengths](test/collection/links.dart), one
+reservation permits a refill before any partial head exists. The program
+still initializes every distinct node. Unknown or larger lengths keep
+the 64 KiB batches and the partial tail in each call's root map.
 A live caller still needs its own roots, as in [kept](bench/programs/kept.dart).
 Stress collection continues to request one object at a time.
 

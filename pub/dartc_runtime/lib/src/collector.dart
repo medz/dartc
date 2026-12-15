@@ -148,7 +148,7 @@ final class _Collector(
     final growth = b.add(AddI64(old, b.scaled(marked, 8)));
     final margin = b.add(UnsignedDivideI64(marked, b.number(8)));
     final room = b.larger(
-      b.number(8 * _chunk),
+      b.number(_minimumWindow),
       b.smaller(b.scaled(marked, 16), b.number(_reserve ~/ 1024)),
     );
     return b.smaller(b.add(AddI64(margin, room)), growth);

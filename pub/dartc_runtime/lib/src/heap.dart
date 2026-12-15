@@ -86,6 +86,7 @@ const _workEnd = _work + _vectorBytes;
 
 /// The heap's first size.
 const _chunk = 1 << 16;
+const _minimumWindow = 8 * _chunk;
 
 // Marking arms the barrier. The first store clears it without changing
 // the color. A fresh allocation starts with both bytes clear.

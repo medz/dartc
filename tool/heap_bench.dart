@@ -102,6 +102,7 @@ final class _Comparison(
       ('collection/storage', ''),
       ('collection/renew', ''),
       ('collection/leases', '202\n'),
+      ('collection/lengths', '3755142\n0\n'),
     ]) {
       final control = File('test/$name.dart').absolute.path;
       for (final strict in [false, true]) {

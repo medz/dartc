@@ -130,27 +130,30 @@ final class CallInputs(
     return incoming;
   }
 
-  /// Every reachable definition and incoming parameter in the returned
-  /// set has the same value. Each source list is visited at most once.
-  ({int value, Set<(Declaration, ValueId)> sources})? integer(
+  /// The largest of the nonnegative lengths reaching this value, and
+  /// whether all agree. Visit each source list at most once.
+  ({int maximum, bool fixed, Set<(Declaration, ValueId)> sources})? length(
     Declaration owner,
     ValueId id,
   ) {
     final sources = _incoming;
     final pending = [(owner, id)], seen = <_Input>{};
-    int? known;
+    int? maximum;
+    var fixed = true;
     while (pending.isNotEmpty) {
       final key = pending.removeLast();
       if (!seen.add(key)) continue;
       if (sources[key] case final next?) {
         pending.addAll(next);
-      } else if (_literals[key] case final value?) {
-        if (known != null && known != value) return null;
-        known = value;
+      } else if (_literals[key] case final value? when value >= 0) {
+        if (maximum != null && maximum != value) fixed = false;
+        if (maximum == null || value > maximum) maximum = value;
       } else {
         return null;
       }
     }
-    return known == null ? null : (value: known, sources: seen);
+    return maximum == null
+        ? null
+        : (maximum: maximum, fixed: fixed, sources: seen);
   }
 }

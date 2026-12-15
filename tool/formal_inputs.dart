@@ -35,10 +35,12 @@ String _inputProgram(List<MirFunction> bodies, Map<Declaration, int> ids) {
 
 Future<int> _chainInputs(List<String> lines) async {
   var count = 0;
-  for (final (path, builder, expected) in [
-    ('bench/programs/lists.dart', 'build', 1000),
-    ('bench/programs/kept.dart', 'build', 40),
-    ('test/collection/links.dart', 'padded', 2049),
+  for (final (path, builder, lengths) in [
+    ('bench/programs/lists.dart', 'build', [1000]),
+    ('bench/programs/kept.dart', 'build', [40]),
+    ('test/collection/links.dart', 'padded', [2049]),
+    ('test/collection/links.dart', 'chain', [0, 2733]),
+    ('test/collection/objects.dart', 'build', [1, 4, 2000, 4000]),
   ]) {
     final library = await _userMir(path);
     final entry = library.keys.singleWhere((d) => d.name == 'main');
@@ -53,7 +55,8 @@ Future<int> _chainInputs(List<String> lines) async {
     final f = bodies.singleWhere((b) => b.declaration.name == builder);
     final owner = f.declaration;
     final op = f.blocks.single.definitions.single.$2 as NewChain;
-    final actual = inputs.integer(owner, op.length)!;
+    final actual = inputs.length(owner, op.length)!;
+    final expected = lengths.last;
     String key(Declaration d, ValueId v) => '(${ids[d]}, ${v.index})';
     final root = ids[entry]!, which = key(owner, op.length);
     final seen = [for (final (d, v) in actual.sources) key(d, v)];
@@ -65,25 +68,33 @@ Future<int> _chainInputs(List<String> lines) async {
       List<int> roots,
       List<String> sources,
       int n,
-      bool ok,
-    ) => lines.add(
-      'example : inputs.verifies $program $roots $which $sources $n = $ok := by decide +kernel',
+      bool ok, {
+      bool? fixed,
+    }) => lines.add(
+      'example : inputs.verifies $program $roots $which $sources $n '
+      '${fixed ?? actual.fixed} = $ok := by decide +kernel',
     );
-    check([root], seen, actual.value, true);
+    check([root], seen, actual.maximum, true);
     check([root], seen, expected + 1, false);
     check([root, ids[owner]!], seen, expected, false);
     check([root], seen.sublist(0, seen.length - 1), expected, false);
-    if (actual.value != expected) throw StateError('Changed input in $path');
-    if (CallInputs(bodies, [entry, owner]).integer(owner, op.length) != null) {
+    if (lengths.length > 1) check([root], seen, expected, false, fixed: true);
+    if (actual.maximum != expected || actual.fixed != (lengths.length == 1)) {
+      throw StateError('Changed input in $path');
+    }
+    final external = CallInputs(bodies, [entry, owner]);
+    if (external.length(owner, op.length) != null) {
       throw StateError('External call to ${owner.name} can supply any value');
     }
-    _chainGrant(lines, f, inputs, expected, op);
+    for (final n in lengths) {
+      _chainGrant(lines, f, inputs, n, op, whole: true);
+    }
     if (builder == 'padded') {
-      final varying = bodies.singleWhere((b) => b.declaration.name == 'chain');
-      if (inputs.integer(varying.declaration, varying.parameters.single) !=
-          null) {
-        throw StateError('Both the empty and nonempty list call chain.');
-      }
+      // The very same call through an external entry still has to
+      // preserve the tail at the boundary of the first growth unit.
+      _chainGrant(lines, f, external, expected, op, whole: false);
+      const over = 8 * 65536 ~/ 32 + 1;
+      _chainGrant(lines, f, _chainSource(f, over), over, op, whole: false);
     }
     count++;
   }
@@ -97,23 +108,29 @@ void _chainGrant(
   MirFunction f,
   CallInputs inputs,
   int n,
-  NewChain op,
-) {
+  NewChain op, {
+  required bool whole,
+}) {
   final code = f.lower(inputs: inputs);
   verifyLir(code, {f.declaration: 1, allocateObject: 2});
   final width = (op.values.length + 1) * 8, link = (op.link + 1) * 8;
-  final single = width * n <= 65536;
-  // Start with enough committed room for both grants. Rewinding a grant
+  // Start with enough committed room for every grant. Rewinding a grant
   // during a collection is not an allocation by the chain builder.
   final m = _HeapTrace(4, false, frames: FrameUses())
-    .._array(2 * 65536)
+    .._array(max(2 * 65536, n * width))
     ..call(collectGarbage, [])
     ..grants.clear();
   m.code[f.declaration] = code;
-  m.call(f.declaration, [n]);
+  final head = m.call(f.declaration, [n]);
+  if (n == 0) {
+    if (head != 0 || m.grants.isNotEmpty) {
+      throw StateError('Unexpected storage for the empty chain.');
+    }
+    return;
+  }
   final pair = width % 16 != 0 && n.isEven;
   lines.add(
-    'example : inputs.fits $n $width $pair ${m.grants} = $single := by decide +kernel',
+    'example : inputs.fits $n $width $pair ${m.grants} = $whole := by decide +kernel',
   );
   lines.add(
     'example : inputs.conserves $n $width ${m.grants} = true := by decide +kernel',
@@ -134,14 +151,16 @@ void _chainGrant(
         4;
     final point = text.safepoints.singleWhere((p) => p.offset == pc);
     final a64 = target != Target.linuxX64;
-    final resume = single
+    final resume = whole
         ? const <List<int>>[]
         : _chainResume(text.bytes, a64, pc);
     void verify(List<int> regs, bool ok) => lines.add(
-      'example : inputs.keepsTail $n $width $link $a64 $resume $regs ${point.slots} = $ok := by decide +kernel',
+      'example : inputs.keepsTail ${m.grants} $link $a64 $resume $regs ${point.slots} = $ok := by decide +kernel',
     );
     verify(point.registers, true);
-    if (!single) {
+    if (whole) {
+      verify([0], false);
+    } else {
       verify([], false);
       verify([point.registers.single ^ 1], false);
     }

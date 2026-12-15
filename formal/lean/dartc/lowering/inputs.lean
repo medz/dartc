@@ -2,7 +2,7 @@ import dartc.optimize.grants
 
 /- A program is a list of verified MIR bodies. Numbers name functions by
    position. Calls outside the list have no bodies in this graph.
-   Reconstruct all producers before consulting the proposed constant. -/
+   Reconstruct all producers before consulting the proposed bound. -/
 namespace inputs
 open mir
 
@@ -56,38 +56,64 @@ inductive Arrives (g : Graph) : Key → Word → Prop where
   | lit {k w} : (k, .literal w) ∈ g → Arrives g k w
   | pass {a b w} : (b, .fromKey a) ∈ g → Arrives g a w → Arrives g b w
 
-def accepts (g : Graph) (k : Key) (seen : List Key) (n : Word) : Bool :=
-  decide (k ∈ seen ∧ (∃ i ∈ seen, (i, .literal n) ∈ g) ∧
-    ∀ d ∈ g, d.1 ∈ seen → (d.2 = .literal n ∨ ∃ prior ∈ seen, d.2 = .fromKey prior))
+def sourceFits (seen : List Key) (cap : Word) (fixed : Bool) : Source → Bool
+  | .literal x => decide (x.toNat ≤ cap.toNat ∧ (fixed = true → x = cap))
+  | .fromKey k => decide (k ∈ seen)
+  | .unknown => false
 
-theorem accepts_sound {g k seen n w} (ok : accepts g k seen n = true)
-    (arrival : Arrives g k w) : w = n := by
-  obtain ⟨inSet, _, closed⟩ := of_decide_eq_true ok
+def accepts (g : Graph) (k : Key) (seen : List Key) (cap : Word) (fixed : Bool) : Bool :=
+  decide (k ∈ seen ∧ cap.toNat < 2^63 ∧ (∃ i ∈ seen, (i, .literal cap) ∈ g) ∧
+    ∀ d ∈ g, d.1 ∈ seen → sourceFits seen cap fixed d.2 = true)
+
+theorem accepts_sound {g k seen cap fixed w} (ok : accepts g k seen cap fixed = true)
+    (arrival : Arrives g k w) : w.toNat ≤ cap.toNat ∧ (fixed = true → w = cap) := by
+  obtain ⟨inSet, _, _, closed⟩ := of_decide_eq_true ok
   clear ok
   induction arrival with
-  | any h => simpa using closed _ h inSet
-  | lit h => simpa using closed _ h inSet
-  | pass h _ ih =>
-    apply ih
-    simpa using closed _ h inSet
+  | any h => simpa [sourceFits] using closed _ h inSet
+  | lit h => exact of_decide_eq_true (closed _ h inSet)
+  | pass h _ ih => exact ih (of_decide_eq_true (closed _ h inSet))
 
 def verifies (program : List Fn) (roots : List Nat) (k : Key)
-    (seen : List Key) (n : Word) : Bool :=
+    (seen : List Key) (cap : Word) (fixed : Bool) : Bool :=
   program.all (fun f => arities f && decide (defined f).Nodup) &&
-  accepts (graph program roots) k seen n
+  accepts (graph program roots) k seen cap fixed
 
-theorem verifies_sound {p r k seen n w} (ok : verifies p r k seen n = true)
-    (arrival : Arrives (graph p r) k w) : w = n := by
+theorem verifies_sound {p r k seen cap fixed w}
+    (ok : verifies p r k seen cap fixed = true)
+    (arrival : Arrives (graph p r) k w) :
+    w.toNat ≤ cap.toNat ∧ (fixed = true → w = cap) := by
   exact accepts_sound (Bool.and_eq_true_iff.mp ok).2 arrival
+
+def window := 8 * 65536
+
+-- No runtime product can wrap, including when different nonnegative
+-- lengths arrive. A zero-length call makes no reservation.
+theorem extent {p r k seen cap fixed w width}
+    (ok : verifies p r k seen cap fixed = true)
+    (arrival : Arrives (graph p r) k w) (pos : 16 ≤ width)
+    (bounded : cap.toNat ≤ window / width) :
+    w.toNat * width ≤ window ∧ w.toNat * width < 2^63 ∧
+    (BitVec.ofNat 64 w.toNat * BitVec.ofNat 64 width).toNat = w.toNat * width := by
+  have bound : w.toNat * width ≤ window :=
+    (Nat.le_div_iff_mul_le (by omega)).mp (Nat.le_trans (verifies_sound ok arrival).1 bounded)
+  have small : w.toNat * width < 2^63 := Nat.lt_of_le_of_lt bound (by decide)
+  refine ⟨bound, small, ?_⟩
+  simp only [BitVec.toNat_mul, BitVec.toNat_ofNat]
+  rw [← Nat.mul_mod, Nat.mod_eq_of_lt (Nat.lt_trans small (by decide))]
+
+-- Use the measured grant sequence to select the frame obligation.
+def limit (sizes : List Nat) := if sizes.length = 1 then window else 65536
 
 def conserves (n width : Nat) (sizes : List Nat) : Bool :=
   decide (sizes.sum = n * width ∧ 0 < width ∧
-    ∀ s ∈ sizes, 0 < s ∧ s ≤ 65536 ∧ s % width = 0)
+    ∀ s ∈ sizes, 0 < s ∧ s ≤ limit sizes ∧ s % width = 0)
 
 theorem conserves_sound {n width sizes} (ok : conserves n width sizes = true) :
     (sizes.map (· / width)).sum = n := by
   obtain ⟨total, pos, full⟩ := of_decide_eq_true ok
   clear ok
+  generalize limit sizes = cap at full
   have whole : (sizes.map (· / width)).sum * width = sizes.sum := by
     clear total
     induction sizes with
@@ -102,11 +128,11 @@ theorem conserves_sound {n width sizes} (ok : conserves n width sizes = true) :
 -- A grant fits without rounding. For a paired fill the last pair ends
 -- exactly at n, so there can be no write to the next object.
 def fits (n width : Nat) (paired : Bool) (grants : List Nat) : Bool :=
-  decide (0 < n ∧ 16 ≤ width ∧ n * width ≤ 65536 ∧
+  decide (0 < n ∧ 16 ≤ width ∧ n * width ≤ window ∧
     (paired = true → n % 2 = 0) ∧ grants = [n * width])
 
 theorem fits_sound {n width paired grants} (ok : fits n width paired grants = true) :
-    0 < n ∧ grants = [n * width] ∧ n * width ≤ 65536 ∧
+    0 < n ∧ grants = [n * width] ∧ n * width ≤ window ∧
     (paired = true → ∀ i, i % 2 = 0 → i < n →
       (i + 2) * width ≤ n * width) := by
   obtain ⟨pos, _, bound, even, rfl⟩ := of_decide_eq_true ok
@@ -148,18 +174,22 @@ def restored (arm : Bool) (offset r : Nat) : List (List Nat) → Bool
       move == 0xc0 + 8 * (r % 8) && xStore (save % 8) offset rest
   | _ => false
 
-def keepsTail (n width offset : Nat) (arm : Bool) (resume : List (List Nat))
+def keepsTail (sizes : List Nat) (offset : Nat) (arm : Bool) (resume : List (List Nat))
     (regs slots : List Nat) : Bool :=
-  if n * width ≤ 65536 then decide (regs = [] ∧ slots = [])
+  if sizes.length = 1 then decide (regs = [] ∧ slots = [])
   else decide (slots = [] ∧ ∃ p ∈ (grants.bank arm).zipIdx,
           regs = [p.2] ∧ restored arm offset p.1 resume = true)
 
-theorem keepsTail_sound {n width offset arm resume regs slots}
-    (ok : keepsTail n width offset arm resume regs slots = true)
-    (many : 65536 < n * width) :
+theorem noTail {bytes offset arm resume regs slots}
+    (ok : keepsTail [bytes] offset arm resume regs slots = true) : regs = [] ∧ slots = [] := by
+  simpa [keepsTail] using ok
+
+theorem keepsTail_sound {sizes offset arm resume regs slots}
+    (ok : keepsTail sizes offset arm resume regs slots = true)
+    (more : 1 < sizes.length) :
     ∃ r i, (r,i) ∈ (grants.bank arm).zipIdx ∧ regs = [i] ∧
       slots = [] ∧ restored arm offset r resume = true := by
-  simp only [keepsTail, Nat.not_le.mpr many, ↓reduceIte] at ok
+  simp only [keepsTail, Nat.ne_of_gt more, ↓reduceIte] at ok
   obtain ⟨slots, ⟨r,i⟩,mem,one,whereAt⟩ := of_decide_eq_true ok
   exact ⟨r, i, mem, one, slots, whereAt⟩
 

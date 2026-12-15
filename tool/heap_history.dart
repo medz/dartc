@@ -72,6 +72,7 @@ extension on _Comparison {
       kind,
       if (kind == 'sieve') ...['bytes', 'pairs', 'masks'],
       if (kind == 'sum') 'affine',
+      if (kind == 'objects' || kind == 'links') 'whole',
     ]) {
       final short = _reference(p, kernel, binary, answer, work, 1);
       final long = _reference(p, kernel, longer, expected.value, more, copies);
@@ -116,6 +117,7 @@ extension on _Comparison {
         ...fixed,
         if (paired) '-DPAIRS',
         if (kernel == 'masks') '-DMASKS',
+        if (kernel == 'whole') '-DWHOLE',
         if (structure) '-D${kind.toUpperCase()}',
         if (kind == 'sum' || structure) '-DREPEATS=$copies',
         if (kind == 'sieve') '-DROUNDS=${4 * copies}',

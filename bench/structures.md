@@ -13,12 +13,19 @@ input keeps a single arena and measures the cost of 63 additional calls.
 * [Links](../test/collection/links.dart) checks the empty result and the
   order of 2,733 links. A 64 KiB grant fits 2,730 links. It then traverses
   2,049 padded links with the other field order and includes their extra
-  field in the result. Both builders root the tail when obtaining storage.
+  field in the result. Both builders root the tail across each refill.
 * [Objects](../test/collection/objects.dart) holds a chain per outer frame
   through recursive calls. The caller also tests identity, dispatch, the
   captured receiver, holder mutations, short-lived points and a 2,000-node
   chain retained across six 4,000-node chains. The first point in an offset
   expression can be scalar. The resulting point is allocated.
+
+Also run both kernels with `-DWHOLE` for Links and Objects. All counts for
+these private chains are nonnegative and their extents fit 512 KiB. Request
+the full extent once before filling any node. For Links, each chain is
+dead at the next reservation and the arena can immediately reuse the
+storage. Objects retains the other live chains and all holder barriers.
+This second pair keeps the same output, head checks and field writes.
 
 One thread owns the arena. The wide builder keeps pending heads on a
 root stack until all allocations finish. Linking proceeds in reverse order,
@@ -99,7 +106,15 @@ int64_t sum(Node *);
 
 #define SPACE (UINT64_C(1) << 33)
 #define CHUNK 65536
-static uint8_t *base, *end, *lines;
+static uint8_t *base;
+#if defined(LINKS) && defined(WHOLE)
+void refill(Arena *a, size_t bytes) {
+  if (bytes > SPACE) abort();
+  a->cursor = base;
+  a->limit = base+bytes;
+}
+#else
+static uint8_t *end, *lines;
 static size_t live, threshold, budget = CHUNK;
 static uint8_t epoch = 1;
 static void **bottom;
@@ -207,17 +222,27 @@ __attribute__((cold)) void refill(Arena *a, size_t bytes) {
   }
 }
 
+#endif
 #ifdef OBJECTS
 #include "observations.h"
 #endif
 int main(void) {
-  base = mmap(NULL, SPACE + SPACE/256 + SPACE/2, PROT_READ | PROT_WRITE,
+#if defined(LINKS) && defined(WHOLE)
+  const size_t span = SPACE;
+#else
+  const size_t span = SPACE + SPACE/256 + SPACE/2;
+#endif
+  base = mmap(NULL, span, PROT_READ | PROT_WRITE,
               MAP_PRIVATE | MAP_ANON, -1, 0);
   if (base == MAP_FAILED) return 1;
+#if defined(LINKS) && defined(WHOLE)
+  Arena h = {base,base+CHUNK,NULL,NULL};
+#else
   end = base+CHUNK;
   lines = base + SPACE;
   bottom = (void **)(lines + SPACE/256);
   Arena h = {base,end,roots,bottom};
+#endif
   for (int run=0; run<REPEATS; run++) {
 #ifdef WIDE
     Node *kept = build(&h,300);
@@ -344,6 +369,10 @@ static int64_t repeat(Arena *h, int n) {
 Node *build(Arena *a, int64_t n) {
   Node *next = NULL;
   for (int64_t k=0;k<n;) {
+#ifdef WHOLE
+    int64_t end = n;
+    Node *p = reserve(a,n*sizeof(Node));
+#else
     int64_t end = k+65536/sizeof(Node);
     if (end > n) end = n;
     size_t bytes = (end-k)*sizeof(Node);
@@ -354,6 +383,7 @@ Node *build(Arena *a, int64_t n) {
     }
     Node *p = (Node *)a->cursor;
     a->cursor += bytes;
+#endif
     do {
       *p = (Node){.h.tag=NODE,.next=next,.value=++k};
       next = p++;
@@ -373,6 +403,10 @@ int64_t check(Node *p,int64_t n) {
 Padded *padded(Arena *a, int64_t n) {
   Padded *next = NULL;
   for (int64_t k=0;k<n;) {
+#ifdef WHOLE
+    int64_t end = n;
+    Padded *p = reserve(a,n*sizeof(Padded));
+#else
     int64_t end = k+65536/sizeof(Padded);
     if (end > n) end = n;
     size_t bytes = (end-k)*sizeof(Padded);
@@ -383,6 +417,7 @@ Padded *padded(Arena *a, int64_t n) {
     }
     Padded *p = (Padded *)a->cursor;
     a->cursor += bytes;
+#endif
     do {
       *p = (Padded){.h.tag=PADDED,.value=++k,.next=next,.extra=7};
       next = p++;
@@ -458,6 +493,9 @@ int64_t sum(Node *p) {
   ret
 .endm
 
+#ifdef WHOLE
+#define Lrefill NAME(refill)
+#endif
 .globl NAME(build)
 NAME(build):
   save
@@ -466,10 +504,15 @@ NAME(build):
   mov x22,xzr
   cbz x20,Ldone
 Lpart:
+#ifdef WHOLE
+  mov x23,x20
+  mov x24,x20
+#else
   add x23,x22,#2730
   cmp x23,x20
   csel x23,x23,x20,lt
   sub x24,x23,x22
+#endif
   add x24,x24,x24,lsl #1
   lsl x24,x24,#3
   ldp x8,x9,[x19]
@@ -492,8 +535,10 @@ Llink:
   add x8,x8,#24
   cmp x22,x23
   b.ne Llink
+#ifndef WHOLE
   cmp x22,x20
   b.ne Lpart
+#endif
 Ldone:
   mov x0,x21
   restore
@@ -505,6 +550,7 @@ Lmore:
   add x10,x8,x24
   b Lready
 
+#ifndef WHOLE
 Lrefill:
   stp x29,x30,[sp,#-16]!
   mov x29,sp
@@ -517,6 +563,7 @@ Lrefill:
   str x8,[x19,#16]
   ldp x29,x30,[sp],#16
   ret
+#endif
 
 #ifdef LINKS
 .globl NAME(padded)
@@ -526,10 +573,15 @@ NAME(padded):
   mov x22,xzr
   cbz x20,Lreturn
 Lpadding:
+#ifdef WHOLE
+  mov x23,x20
+  mov x24,x20
+#else
   add x23,x22,#2048
   cmp x23,x20
   csel x23,x23,x20,lt
   sub x24,x23,x22
+#endif
   lsl x24,x24,#5
   ldp x8,x9,[x19]
   add x10,x8,x24
@@ -547,8 +599,10 @@ Lpadded:
   add x8,x8,#32
   cmp x22,x23
   b.ne Lpadded
+#ifndef WHOLE
   cmp x22,x20
   b.ne Lpadding
+#endif
 Lreturn:
   mov x0,x21
   restore
@@ -723,6 +777,10 @@ Lfields:
   ret
 .endm
 .macro more
+#ifdef WHOLE
+  mov rdi,r12
+  call refill
+#else
   mov rdx,[r12+16]
   mov [rdx],r14
   add rdx,8
@@ -730,6 +788,7 @@ Lfields:
   mov rdi,r12
   call refill
   sub QWORD PTR [r12+16],8
+#endif
 .endm
 
 .globl build
@@ -741,11 +800,16 @@ build:
   test r13,r13
   jz .Ldone
 .Lpart:
+#ifdef WHOLE
+  mov rbx,r13
+  mov rsi,r13
+#else
   lea rbx,[r15+2730]
   cmp rbx,r13
   cmovg rbx,r13
   mov rsi,rbx
   sub rsi,r15
+#endif
   imul rsi,rsi,24
   mov rax,[r12]
   lea rcx,[rax+rsi]
@@ -767,8 +831,10 @@ build:
   add rax,24
   cmp r15,rbx
   jne .Llink
+#ifndef WHOLE
   cmp r15,r13
   jne .Lpart
+#endif
 .Ldone:
   mov rax,r14
   restore
@@ -785,11 +851,16 @@ padded:
   test r13,r13
   jz .Lreturn
 .Lparts:
+#ifdef WHOLE
+  mov rbx,r13
+  mov rsi,r13
+#else
   lea rbx,[r15+2048]
   cmp rbx,r13
   cmovg rbx,r13
   mov rsi,rbx
   sub rsi,r15
+#endif
   shl rsi,5
   mov rax,[r12]
   lea rcx,[rax+rsi]
@@ -806,8 +877,10 @@ padded:
   add rax,32
   cmp r15,rbx
   jne .Lpad
+#ifndef WHOLE
   cmp r15,r13
   jne .Lparts
+#endif
 .Lreturn:
   mov rax,r14
   restore

@@ -12,6 +12,9 @@ final class const HeapFormat() {
   /// Keep requests inside one growth unit, even for unbounded chains.
   int batchLength(int bytes) => bytes > _chunk ? 1 : _chunk ~/ bytes;
 
+  /// Keep a proven finite group inside the smallest variable growth window.
+  int groupLength(int bytes) => _minimumWindow ~/ bytes;
+
   int offsetOf(int field) => _word * (field + 1);
 
   /// Even an empty instance has room for a free-list link and limit.

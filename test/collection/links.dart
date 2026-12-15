@@ -1,5 +1,5 @@
-// Both field orders and widths cross a grant boundary. The live tail must
-// survive a refill before the next link can be made.
+// Both field orders exceed one growth unit. The caller here supplies
+// bounded lengths. The caller in lengths.dart supplies an external count.
 final class Link(final Link? next, final int value);
 
 final class Wide(final int value, final Wide? next, final int extra);

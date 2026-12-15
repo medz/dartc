@@ -38,20 +38,30 @@ extension on _Lowering {
   Null _chain(ValueId result, NewChain chain) {
     BlockId block() => BlockId(_nextBlock++);
     ValueId fresh() => ValueId(_next++);
-    final miss = block();
-    final loop = block(), more = block(), done = block();
+    final miss = block(), loop = block(), more = block(), done = block();
     final size = heapFormat.allocationSize(chain.values.length);
     final n = chain.length, zero = _add(ConstI64(0));
     final width = _add(ConstI64(size));
-    final count = everyAllocation ? 1 : heapFormat.batchLength(size);
     // Without a refill, no partial chain is live at an allocation.
-    final known = inputs?.integer(function.declaration, n)?.value;
-    final single = known != null && known > 0 && known <= count;
+    final bounds = everyAllocation
+        ? null
+        : inputs?.length(function.declaration, n);
+    final single =
+        bounds != null &&
+        bounds.maximum > 0 &&
+        bounds.maximum <= heapFormat.groupLength(size);
+    final fixed = single && bounds.fixed;
     final ValueId i, tail, end, bytes;
     if (single) {
       i = tail = zero;
-      end = _add(ConstI64(known));
-      bytes = _add(ConstI64(known * size));
+      if (fixed) {
+        end = _add(ConstI64(bounds.maximum));
+        bytes = _add(ConstI64(bounds.maximum * size));
+      } else {
+        _split(Branch(n, Edge(miss), Edge(more, [zero])), miss, []);
+        end = n;
+        bytes = _add(MulI64(n, width));
+      }
     } else {
       i = fresh();
       tail = fresh();
@@ -59,7 +69,7 @@ extension on _Lowering {
         i,
         tail,
       ]);
-      end = _batchEnd(n, i, count, zero);
+      end = _batchEnd(n, i, size, zero);
       bytes = _add(MulI64(_add(SubI64(end, i)), width));
     }
     final base = fresh();
@@ -67,26 +77,16 @@ extension on _Lowering {
     final j = fresh(), previous = fresh(), at = fresh();
     _split(Jump(Edge(loop, [base, tail, i])), loop, [at, previous, j]);
 
-    final value = _add(AddI64(j, _add(ConstI64(1))));
-    final words = _wordsOf(chain, previous, value);
     final head = single ? result : fresh();
-    var last = value;
-    // Where a link occupies an odd number of words, its last write
-    // and the header of the next link share a pair store.
-    if (words.length.isOdd) {
-      if (!single || known.isOdd) {
-        final one = block(), two = block();
-        final alone = _add(EqualI64(value, end));
-        _split(Branch(alone, Edge(one), Edge(two)), one, []);
-        _storeLinks(at, words);
-        _split(Jump(Edge(more, [at])), two, [], cold: true);
-      }
-      last = _add(AddI64(j, _add(ConstI64(2))));
-      _storeLinks(at, [...words, ..._wordsOf(chain, at, last)]);
-    } else {
-      _storeLinks(at, words);
-    }
-    final paired = words.length.isOdd;
+    final (last, paired) = _fillLinks(
+      chain,
+      j,
+      at,
+      previous,
+      end,
+      more,
+      even: fixed && bounds.maximum.isEven,
+    );
     final link = _add(paired ? ObjectAddress(at, width) : CopyI64(at));
     final after = _add(AddI64(at, paired ? _add(ConstI64(2 * size)) : width));
     _split(
@@ -113,10 +113,41 @@ extension on _Lowering {
     _allocation = null;
   }
 
-  ValueId _batchEnd(ValueId n, ValueId i, int count, ValueId zero) {
+  ValueId _batchEnd(ValueId n, ValueId i, int bytes, ValueId zero) {
+    final count = everyAllocation ? 1 : heapFormat.batchLength(bytes);
     final through = _add(AddI64(i, _add(ConstI64(count))));
     final sooner = _add(SelectI64(_add(SignedLessI64(n, through)), n, through));
     return _add(SelectI64(_add(SignedLessI64(n, zero)), through, sooner));
+  }
+
+  (ValueId, bool) _fillLinks(
+    NewChain chain,
+    ValueId j,
+    ValueId at,
+    ValueId previous,
+    ValueId end,
+    BlockId more, {
+    required bool even,
+  }) {
+    final value = _add(AddI64(j, _add(ConstI64(1))));
+    final words = _wordsOf(chain, previous, value);
+    var last = value;
+    // Where a link occupies an odd number of words, its last write
+    // and the header of the next link share a pair store.
+    if (words.length.isOdd) {
+      if (!even) {
+        final one = BlockId(_nextBlock++), two = BlockId(_nextBlock++);
+        final alone = _add(EqualI64(value, end));
+        _split(Branch(alone, Edge(one), Edge(two)), one, []);
+        _storeLinks(at, words);
+        _split(Jump(Edge(more, [at])), two, [], cold: true);
+      }
+      last = _add(AddI64(j, _add(ConstI64(2))));
+      _storeLinks(at, [...words, ..._wordsOf(chain, at, last)]);
+    } else {
+      _storeLinks(at, words);
+    }
+    return (last, words.length.isOdd);
   }
 
   List<ValueId> _wordsOf(NewChain chain, ValueId previous, ValueId value) => [
