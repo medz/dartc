@@ -19,6 +19,7 @@ Future<void> _checkBytes(StringBuffer out) async {
             if (op is ScanBytes) op,
       ].single;
       if (scan.binary != binary) throw StateError('Byte writes in $name.');
+      _packedPlan(out, after, compact: binary);
       scans[binary] = (scans[binary] ?? 0) + 1;
     }
   }
@@ -38,6 +39,7 @@ Future<void> _checkBytes(StringBuffer out) async {
     _scanTraces(out, binary);
   }
   _bitTraces(out);
+  _packedTraces(out);
 }
 
 // The inputs and expected read footprint are independent of the lowered

@@ -8,6 +8,7 @@ import 'package:dartc_isa/moves.dart' hide left, right;
 import 'package:dartc_isa/moves.dart' as moves show left, right;
 import 'package:dartc_object/dartc_object.dart';
 
+part 'src/bits.dart';
 part 'src/branches.dart';
 part 'src/emitter.dart';
 part 'src/registers.dart';
@@ -264,6 +265,7 @@ final class X64Assembler() extends Assembler {
   void moveIf(X64Condition condition, int d, int m) =>
       _reg(0x0f40 | condition.bits, d, m);
   void binary(Alu op, int d, int m) => _reg(op.bits << 3 | 1, m, d);
+  void binaryAt(Alu op, Memory at, int m) => _memory(op.bits << 3 | 1, m, at);
   void binaryImmediate(Alu op, int d, int value) {
     if (!isImmediate(value)) throw RangeError.value(value);
     final at = offset;
@@ -281,6 +283,7 @@ final class X64Assembler() extends Assembler {
     _byte(count);
   }
 
+  void setBit(int d, int index) => _reg(0x0fab, index, d);
   void neg(int d) => _reg(0xf7, 3, d);
   void divideUnsigned(int m) => _reg(0xf7, 6, m);
   int _dividend = -1, _extended = -1, _overflowTest = -1;

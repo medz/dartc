@@ -57,6 +57,7 @@ part 'formal_collection.dart';
 part 'formal_byte_isa.dart';
 part 'formal_bytes.dart';
 part 'formal_counts.dart';
+part 'formal_packed.dart';
 part 'formal_control.dart';
 part 'formal_folding.dart';
 part 'formal_grants.dart';
@@ -81,6 +82,7 @@ part 'formal_spans.dart';
 part 'formal_threads.dart';
 part 'formal_text.dart';
 part 'formal_trace.dart';
+part 'formal_updates.dart';
 part 'formal_x64.dart';
 
 Future<void> main() async {

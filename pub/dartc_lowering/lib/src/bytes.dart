@@ -2,6 +2,12 @@ part of '../dartc_lowering.dart';
 
 extension on _Lowering {
   WordOp? _byteOperation(ValueId id, ByteListOp op) => switch (op) {
+    ScanBytes() when _packed.contains(op.list) => _bitScan(id, op),
+    CountZeroBytes() when _packed.contains(op.list) => _bitCount(id, op),
+    NewByteList() when _packed.contains(id) => _bytes(
+      op.classTag,
+      _down(_plus(op.length, 7), 3),
+    ),
     ScanBytes() => _scan(id, op),
     FillBits() => _fillBits(op),
     CountZeroBytes() => _countZeros(id, op),

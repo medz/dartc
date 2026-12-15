@@ -24,6 +24,8 @@ proof does not cover fails.
 | [Byte runs](lean/dartc/optimize/scans.lean) and [word loads](lean/dartc/optimize/bytes.lean) | Only the index advances. The first zero or the end stops a run. Every read fits | Actual MIR, lowered reads and widths in the sieve and generated programs |
 | [Bit stores](lean/dartc/optimize/strides.lean) and [zero counts](lean/dartc/optimize/counts.lean) | Paired addresses fit, masked stores preserve neighboring bytes and a monotone count covers exactly the suffix | [Source loops and lowered memory traces](../tool/formal_counts.dart) including constant and varying strides |
 | [Byte instructions](lean/dartc/isa/bytes.lean) | Both ABIs address the same byte and return the same value. Block placement is a permutation | [Machine code for all argument pairs](../tool/formal_byte_isa.dart) and the two sieve loops |
+| [Binary storage](lean/dartc/lowering/packed.lean) | Private uses, bounds, search, masks, advancement and population | [MIR uses and LIR memory traces](../tool/formal_packed.dart) for both layouts |
+| [Word updates](lean/dartc/isa/updates.lean) | Same effective address, bits read and written, shift and complement | [Final instructions](../tool/formal_updates.dart) with aliased and distinct argument positions |
 | [Tail calls](lean/dartc/optimize/walks.lean) | A returning traversal gives the same result and effects after loop conversion | The fresh entry and the original and rewritten definitions and transfers |
 | [Walking links](lean/dartc/optimize/chains.lean) | The loop receives the actual link and the other arguments on either edge | Original field reads and the guard and transfers of the lowered loop |
 | [Bounded lengths](lean/dartc/lowering/inputs.lean) | Every arrival satisfies the bound and the byte product fits a signed word. A refill keeps the tail in the register used by the link store | [MIR arguments, grant bytes and machine continuations](../tool/formal_inputs.dart) |
@@ -189,6 +191,32 @@ carry between columns. The memory checker compares the result with
 the sum of the input bytes and requires contiguous in-bounds reads.
 These proofs assume verified SSA, little-endian words and the semantics
 of the scalar LIR operations. They do not prove the entire emitter.
+
+### Private bit arrays
+
+`packed.privateArray` checks every use and outgoing edge against the
+original length. The binding reads the allocation argument independently
+in LIR. A single byte access requires the original length. For packed
+storage, `size`, `word` and `window` bound aligned and unaligned accesses.
+The reservation covers at most 2³³ bytes, hence at most 2³⁶ elements.
+`padding` and `search` use zero initialization and the first set bit
+of the masked complement. `formed`, `window_bit` and `coverage` establish
+the first unvisited index and the selected columns of each full window.
+`pair_progress` distinguishes advancing pairs from zero-stride repetition.
+`population` checks the word sum against the population of a bit vector.
+`agrees` checks actual scalar executions against an elementwise model,
+including the payload, access bounds, padding, first hit and suffix sum.
+These traces sample compositions of the local rules.
+
+`updates.checked` decodes the final AArch64 indexed load and store around
+AND or OR, and the x64 memory instruction with or without a scaled index.
+It compares their effects at arbitrary argument values and initial memory
+against the unfused address calculation. `clear`, `unique` and `shifted`
+check BIC and the register form of BTS with an optional negation. Argument
+positions come from the input function. The decoders assume the platform
+ABI, reserved scratch registers and exclusive access to ordinary memory.
+They cover these complete leaf encodings. They do not infer liveness in
+other functions or establish atomicity for concurrent updates.
 
 ## Native call groups and ranges
 

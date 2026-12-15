@@ -5,6 +5,34 @@ extension on FunctionEmitter {
   int _stored(ValueId value) =>
       _allocation.constants[value] == 0 ? zero : _read(value, _right);
 
+  void _update(({int base, int index, bool words, int mask, bool set}) u) {
+    final change = u.set ? orRegisters : andRegisters;
+    _words
+      ..add(wordAtIndex(_left, u.base, u.index, words: u.words))
+      ..add(change(_left, _left, u.mask))
+      ..add(wordAtIndex(_left, u.base, u.index, words: u.words, load: false));
+  }
+
+  bool _clearBits((ValueId, WordOp) current, (ValueId, WordOp) next) {
+    final (firstId, first) = current;
+    final (second, op) = next;
+    if ((first, op)
+        case (
+          XorI64(:final left, :final right),
+          AndI64(left: final bits, right: final mask),
+        )
+        when bits == firstId &&
+            _allocation.constants[right] == -1 &&
+            _allocation.uses(firstId) == 1 &&
+            _allocation.uses(second) > 0) {
+      final d = _target(second);
+      _words.add(clearBits(d, _read(mask, _left), _read(left, _right)));
+      _write(second, d);
+      return true;
+    }
+    return false;
+  }
+
   /// Combines an address and its only load or two adjacent word accesses.
   /// Two loads pair when both results go to
   /// distinct registers and the first does not replace the base, which the
@@ -12,6 +40,7 @@ extension on FunctionEmitter {
   bool _paired((ValueId, WordOp) current, (ValueId, WordOp) next) {
     final (firstId, first) = current;
     final (second, op) = next;
+    if (_clearBits(current, next)) return true;
     if (_allocation.byteAddress(current, next) case (final base, final index)) {
       if (op is StoreWord) {
         _words.add(byteAtIndex(_stored(op.value), base, index, load: false));
@@ -34,7 +63,7 @@ extension on FunctionEmitter {
       if (scale != -8 && scale != -1) return false;
       final d = _target(second);
       final base = _read(from, _left), index = _read(left, _right);
-      _words.add(loadAtIndex(d, base, index, words: scale == -8));
+      _words.add(wordAtIndex(d, base, index, words: scale == -8));
       _write(second, d);
       return true;
     }

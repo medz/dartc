@@ -142,7 +142,7 @@ runSum:
 
 ## Paired sieves
 
-[Both lists](programs/sieve.dart) have 4,000,001 bytes.
+[Both lists](programs/sieve.dart) have 4,000,001 binary elements.
 Each allocation becomes unreachable on return from its kernel. Reuse one
 reservation and reset the entire payload, alternating the two tags for
 each pair of calls. The last possible store index is four million and
@@ -159,6 +159,14 @@ before either load. All versions visit every multiple starting at
 twice each prime. The independent oracle counts
 by least prime factor. The longer input uses thirty-two pairs instead of four.
 
+Also run both one-bit kernels with `-DPACKED`. Keep the byte count in the
+header and clear the same rounded payload as the compiler. Read whole words
+from aligned positions during the search. At a stride up to 56 precompute
+one pattern for every full window. Start the pattern at bit zero and shift
+by the first index modulo eight. The last set bit is at most 56 + 7. Each
+remaining pair, including sparse stores, updates two individually addressed
+bits. Count the trailing zeros as the suffix length minus its population.
+
 ```c sieve.caller.c
 #include <stdint.h>
 #include <stdio.h>
@@ -174,21 +182,33 @@ by least prime factor. The longer input uses thirty-two pairs instead of four.
 
 typedef struct {
   uint64_t kind, type, count;
+#ifdef PACKED
+  uint64_t data[];
+#else
   uint8_t data[];
+#endif
 } Bytes;
 int64_t sieve(uint8_t *, int64_t);
+
+#ifdef PACKED
+#define COUNT(limit) ((limit) / 8 + 1)
+#define EXTENT(limit) (((limit) / 64 + 1) * 8)
+#else
+#define COUNT(limit) ((limit) + 1)
+#define EXTENT(limit) COUNT(limit)
+#endif
 
 // The sole allocation is unreachable at return. Reuse that space.
 static int64_t run(Bytes *a, int64_t limit, uint64_t tag) {
   a->kind = tag;
   a->type = 0;
-  a->count = limit + 1;
-  memset(a->data, 0, limit + 1);
-  return sieve(a->data, limit);
+  a->count = COUNT(limit);
+  memset(a->data, 0, EXTENT(limit));
+  return sieve((uint8_t *)a->data, limit);
 }
 
 int main(void) {
-  Bytes *a = malloc(sizeof(Bytes) + LIMIT + 1);
+  Bytes *a = malloc(sizeof(Bytes) + EXTENT(LIMIT));
   if (!a) return 1;
   for (int i = 0; i < ROUNDS; ++i) {
     printf("%lld\n", (long long)run(a, LIMIT, 1));
@@ -604,6 +624,333 @@ sieve:
   jle 1b
 4:
   ret
+.section .note.GNU-stack,"",@progbits
+```
+
+```c packed.kernel.c
+#include <stdint.h>
+#include <string.h>
+
+// Wide masks start at a byte boundary and need not be word aligned.
+static inline void merge(uint8_t *p, uint64_t mask) {
+  uint64_t word;
+  memcpy(&word, p, sizeof(word));
+  word |= mask;
+  memcpy(p, &word, sizeof(word));
+}
+
+static inline void mark(uint64_t *a, int64_t i) {
+  a[i >> 6] |= UINT64_C(1) << (i & 63);
+}
+
+int64_t sieve(uint8_t *bytes, int64_t n) {
+  uint64_t *a = (uint64_t *)bytes;
+  int64_t count = 0;
+  for (int64_t i = 2; i <= n; ++i) {
+    uint64_t hits = ~a[i >> 6] & (UINT64_MAX << (i & 63));
+    while (!hits) {
+      i = (i | 63) + 1;
+      if (i > n) return count;
+      hits = ~a[i >> 6];
+    }
+    i = (i & -64) + __builtin_ctzll(hits);
+    if (i > n) return count;
+    if (n < i + i) {
+      int64_t w = i >> 6;
+      int64_t ones = __builtin_popcountll(a[w++] >> (i & 63));
+      for (; w <= (n >> 6); ++w) ones += __builtin_popcountll(a[w]);
+      return count + (n + 1 - i) - ones;
+    }
+    ++count;
+    int64_t j = i + i;
+    if (i <= 56) {
+      uint64_t pattern = 0;
+      int delta = 0;
+      for (; delta <= 56; delta += i) pattern |= UINT64_C(1) << delta;
+      for (; j + 63 <= n; j += delta) {
+        merge(bytes + (j >> 3), pattern << (j & 7));
+      }
+    }
+    for (; j <= n - i; j += 2 * i) {
+      mark(a, j);
+      mark(a, j + i);
+    }
+    if (j <= n) mark(a, j);
+  }
+  return count;
+}
+```
+
+```asm packed.arm64.S
+#ifdef __APPLE__
+#define SIEVE _sieve
+#else
+#define SIEVE sieve
+#endif
+.text
+.p2align 4
+.globl SIEVE
+SIEVE:
+  mov x2, #2
+  mov x3, #0
+  mov x4, #-1
+  mov x5, #1
+  sub x6, x1, #63
+1:
+  cmp x2, x1
+  b.gt 10f
+  lsr x7, x2, #6
+  ldr x8, [x0, x7, lsl #3]
+  lsl x9, x4, x2
+  and x2, x2, #-64
+  bics x8, x9, x8
+  b.ne 3f
+2:
+  add x2, x2, #64
+  cmp x2, x1
+  b.gt 10f
+  lsr x7, x2, #6
+  ldr x8, [x0, x7, lsl #3]
+  mvn x8, x8
+  cbz x8, 2b
+3:
+  rbit x8, x8
+  clz x8, x8
+  add x2, x2, x8
+  subs x7, x1, x2
+  b.lt 10f
+  lsl x8, x2, #1
+  cmp x8, x1
+  b.gt 11f
+  add x3, x3, #1
+  mov x9, x8
+  cmp x2, #56
+  b.gt 6f
+  mov x10, #0
+  mov x11, #0
+4:
+  lsl x12, x5, x10
+  orr x11, x11, x12
+  add x10, x10, x2
+  cmp x10, #56
+  b.le 4b
+  cmp x9, x6
+  b.gt 6f
+5:
+  lsr x12, x9, #3
+  ldr x13, [x0, x12]
+  and x14, x9, #7
+  lsl x14, x11, x14
+  orr x13, x13, x14
+  str x13, [x0, x12]
+  add x9, x9, x10
+  cmp x9, x6
+  b.le 5b
+6:
+  cmp x9, x7
+  b.gt 8f
+7:
+  lsr x10, x9, #6
+  add x11, x9, x2
+  ldr x12, [x0, x10, lsl #3]
+  lsl x13, x5, x9
+  orr x12, x12, x13
+  str x12, [x0, x10, lsl #3]
+  lsr x10, x11, #6
+  ldr x12, [x0, x10, lsl #3]
+  lsl x13, x5, x11
+  add x9, x9, x8
+  orr x12, x12, x13
+  str x12, [x0, x10, lsl #3]
+  cmp x9, x7
+  b.le 7b
+8:
+  cmp x9, x1
+  b.gt 9f
+  lsr x10, x9, #6
+  ldr x12, [x0, x10, lsl #3]
+  lsl x13, x5, x9
+  orr x12, x12, x13
+  str x12, [x0, x10, lsl #3]
+9:
+  add x2, x2, #1
+  b 1b
+10:
+  mov x0, x3
+  ret
+11:
+  add x3, x3, x7
+  add x3, x3, #1
+  lsr x7, x2, #6
+  ldr x8, [x0, x7, lsl #3]
+  lsr x8, x8, x2
+  fmov d0, x8
+  cnt v0.8b, v0.8b
+  addv b0, v0.8b
+  umov w9, v0.b[0]
+  sub x3, x3, x9
+  add x7, x7, #1
+  lsr x10, x1, #6
+  cmp x7, x10
+  b.ge 13f
+12:
+  lsl x11, x7, #3
+  ldr q0, [x0, x11]
+  add x7, x7, #2
+  cnt v0.16b, v0.16b
+  addv b0, v0.16b
+  umov w9, v0.b[0]
+  sub x3, x3, x9
+  cmp x7, x10
+  b.lt 12b
+13:
+  b.gt 10b
+  ldr d0, [x0, x7, lsl #3]
+  cnt v0.8b, v0.8b
+  addv b0, v0.8b
+  umov w9, v0.b[0]
+  sub x0, x3, x9
+  ret
+#ifndef __APPLE__
+.section .note.GNU-stack,"",%progbits
+#endif
+```
+
+```asm packed.x64.S
+.text
+.p2align 4
+.globl sieve
+sieve:
+  push %rbx
+  push %r12
+  push %r13
+  xor %eax, %eax
+  mov $2, %ecx
+1:
+  cmp %rsi, %rcx
+  jg 10f
+  mov %rcx, %r8
+  shr $6, %r8
+  mov (%rdi,%r8,8), %rdx
+  not %rdx
+  mov $-1, %r9
+  shl %cl, %r9
+  and $-64, %rcx
+  and %r9, %rdx
+  jnz 3f
+2:
+  add $64, %rcx
+  cmp %rsi, %rcx
+  jg 10f
+  inc %r8
+  mov (%rdi,%r8,8), %rdx
+  xor $-1, %rdx
+  jz 2b
+3:
+  bsf %rdx, %rdx
+  add %rdx, %rcx
+  mov %rsi, %r9
+  sub %rcx, %r9
+  jl 10f
+  lea (%rcx,%rcx), %r8
+  cmp %rsi, %r8
+  jg 11f
+  inc %rax
+  mov %r8, %rdx
+  mov %rcx, %rbx
+  cmp $56, %rbx
+  jg 6f
+  xor %r10d, %r10d
+  xor %r11d, %r11d
+4:
+  bts %r10, %r11
+  add %rbx, %r10
+  cmp $56, %r10
+  jle 4b
+  lea -63(%rsi), %r12
+  cmp %r12, %rdx
+  jg 6f
+5:
+  mov %rdx, %r13
+  mov %edx, %ecx
+  and $7, %ecx
+  shr $3, %r13
+  mov %r11, %r8
+  shl %cl, %r8
+  or %r8, (%rdi,%r13)
+  add %r10, %rdx
+  cmp %r12, %rdx
+  jle 5b
+  lea (%rbx,%rbx), %r8
+6:
+  cmp %r9, %rdx
+  jg 8f
+7:
+  mov %rdx, %r10
+  shr $6, %r10
+  lea (%rdx,%rbx), %rcx
+  mov (%rdi,%r10,8), %r11
+  bts %rdx, %r11
+  mov %r11, (%rdi,%r10,8)
+  mov %rcx, %r10
+  shr $6, %r10
+  mov (%rdi,%r10,8), %r11
+  bts %rcx, %r11
+  mov %r11, (%rdi,%r10,8)
+  add %r8, %rdx
+  cmp %r9, %rdx
+  jle 7b
+8:
+  cmp %rsi, %rdx
+  jg 9f
+  mov %rdx, %r10
+  shr $6, %r10
+  mov (%rdi,%r10,8), %r11
+  bts %rdx, %r11
+  mov %r11, (%rdi,%r10,8)
+9:
+  lea 1(%rbx), %rcx
+  jmp 1b
+10:
+  pop %r13
+  pop %r12
+  pop %rbx
+  ret
+11:
+  lea 1(%rax,%r9), %rax
+  shr $6, %rsi
+  mov $0x5555555555555555, %r9
+  mov $0x3333333333333333, %r10
+  mov $0x0f0f0f0f0f0f0f0f, %r11
+  mov $0x0101010101010101, %r12
+  mov %rcx, %r8
+  shr $6, %r8
+  mov (%rdi,%r8,8), %rdx
+  shr %cl, %rdx
+  jmp 13f
+12:
+  mov (%rdi,%r8,8), %rdx
+13:
+  mov %rdx, %rcx
+  shr %rcx
+  and %r9, %rcx
+  sub %rcx, %rdx
+  mov %rdx, %rcx
+  shr $2, %rcx
+  and %r10, %rdx
+  and %r10, %rcx
+  add %rcx, %rdx
+  mov %rdx, %rcx
+  shr $4, %rcx
+  add %rcx, %rdx
+  and %r11, %rdx
+  imul %r12, %rdx
+  shr $56, %rdx
+  sub %rdx, %rax
+  inc %r8
+  cmp %rsi, %r8
+  jle 12b
+  jmp 10b
 .section .note.GNU-stack,"",@progbits
 ```
 

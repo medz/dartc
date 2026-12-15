@@ -2,6 +2,7 @@ import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 
 part 'frame_bounds.dart';
+part 'updates.dart';
 
 /// Where a value is kept for all of its life: a register, or a slot of the
 /// frame.

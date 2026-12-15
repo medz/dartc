@@ -32,6 +32,11 @@ final class _Emitter(
   final Map<String, int> isolated,
 ) {
   final a = X64Assembler();
+  late final _copies = <ValueId, int>{
+    for (final b in function.blocks)
+      for (final (id, op) in b.definitions)
+        if (op case CopyI64(:final value)) id: ?alloc.constants[value],
+  };
   late final alloc = RegisterAllocation(
     function,
     _file(function, isolated.isNotEmpty),
@@ -55,18 +60,17 @@ final class _Emitter(
       X64Condition? comparison;
       for (var j = 0; j < ops.length; j++) {
         var (id, op) = ops[j];
-        Memory? indexed;
-        if (j + 1 < ops.length) {
-          final next = ops[j + 1];
-          if (op is SubProductI64) {
-            indexed = _indexed(id, op, next);
-          } else if (alloc.byteAddress(ops[j], next) case (
-            final base,
-            final index,
-          )) {
-            indexed = Memory(base, index: index);
-          }
+        if (alloc.indexedUpdate(ops, j) case final update?) {
+          final at = Memory(
+            update.base,
+            index: update.index,
+            shift: update.words ? 3 : 0,
+          );
+          a.binaryAt(update.set ? .or : .and, at, update.mask);
+          j += 3;
+          continue;
         }
+        final indexed = _address(ops, j);
         if (indexed != null) {
           (id, op) = ops[++j];
           if (op is StoreWord) {
@@ -81,6 +85,15 @@ final class _Emitter(
         if (alloc.uses(id) == 0) continue;
         final source =
             indexed ?? Memory(_read(op.address, _tmp), offset: op.offset);
+        if (alloc.wordUpdate(ops, j) case final update? when indexed == null) {
+          a.binaryAt(
+            update.set ? .or : .and,
+            source,
+            _read(update.mask, _other),
+          );
+          j += 2;
+          continue;
+        }
         // A barrier's last read only decides its outgoing edge. Compare
         // the byte at the source without copying it into a register.
         if (block.end case Branch(:final condition)
@@ -227,6 +240,17 @@ final class _Emitter(
 
   /// Keep the previous instruction's inputs for the adjacent load. Only
   /// the load uses the address, so neither a move nor a spill separates them.
+  Memory? _address(List<(ValueId, WordOp)> ops, int i) {
+    if (i + 1 >= ops.length) return null;
+    final (id, op) = ops[i];
+    final next = ops[i + 1];
+    if (op is SubProductI64) return _indexed(id, op, next);
+    if (alloc.byteAddress(ops[i], next) case (final base, final index)) {
+      return Memory(base, index: index);
+    }
+    return null;
+  }
+
   Memory? _indexed(ValueId id, SubProductI64 op, (ValueId, WordOp) next) {
     if (next
         case (final out, LoadWord(:final address, width: .word, :final offset))
@@ -432,31 +456,6 @@ final class _Emitter(
           RetainReference():
         throw StateError('Not a computed value: $op');
     }
-  }
-
-  void _logic(int d, ValueId left, ValueId right, Alu kind) {
-    if (_immediate(right) case final n? when kind == Alu.and) {
-      _into(d, left);
-      a.binaryImmediate(kind, d, n);
-    } else if (alloc.locations[right] == Location.inRegister(d)) {
-      a.binary(kind, d, _read(left, _other));
-    } else {
-      _into(d, left);
-      a.binary(kind, d, _read(right, _other));
-    }
-  }
-
-  void _shiftLeft(int d, ValueId left, ValueId right) {
-    const cx = X64Assembler.rcx;
-    final count = alloc.locations[right];
-    final save = d != cx && count != const Location.inRegister(cx);
-    final result = d == cx || count == Location.inRegister(d) ? _tmp : d;
-    _into(result, left);
-    if (save) _copy(_other, cx);
-    _into(cx, right);
-    a.shiftByCl(.shl, result);
-    if (save) _copy(cx, _other);
-    _copy(d, result);
   }
 
   void _subProduct(int d, ValueId from, ValueId left, ValueId right) {

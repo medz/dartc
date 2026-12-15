@@ -8,10 +8,12 @@ extension on _Lowering {
       (final step, ConstI64(:final bits)) when step == op.step => bits,
       _ => null,
     };
-    _add(RetainReference(op.list));
-    final base = _payloads[op.list] ?? _payload(op.list);
+    final base = _byteBase(op.list);
+    final packed = _packed.contains(op.list);
     var start = op.start;
-    if (fixed == null || (fixed > 0 && fixed <= 4)) {
+    if (packed) {
+      start = _bitWindows(op, base);
+    } else if (fixed == null || (fixed > 0 && fixed <= 4)) {
       final tail = block();
       if (fixed == null) {
         final small = block();
@@ -22,8 +24,8 @@ extension on _Lowering {
       _wordFill(op, base, tail, start, fixed);
     }
 
-    // One index addresses both lanes. The second base is invariant,
-    // and is used only while first <= last - step.
+    // Guard both writes with a single comparison. A zero step
+    // keeps writing the same element when the body is entered.
     final test = block(),
         both = block(),
         single = block(),
@@ -32,18 +34,25 @@ extension on _Lowering {
     final p = fresh(), i = fresh();
     final bound = _add(SubI64(op.last, op.step));
     final delta = _add(AddI64(op.step, op.step));
-    final second = _add(AddI64(base, op.step));
-    final value = _add(CopyI64(_add(ConstI64(op.bit))));
+    final second = packed ? null : _add(AddI64(base, op.step));
+    final value = _add(CopyI64(_literal(packed ? 1 : op.bit)));
+    void store(ValueId at, [ValueId? other]) {
+      if (packed) {
+        _markBits(op.bit, _add(ShiftLeftI64(value, at)), base, at);
+      } else {
+        final address = _add(AddI64(other ?? base, at));
+        _add(StoreWord(address, value, .byte));
+      }
+    }
+
     _split(Jump(Edge(test, [start])), test, [p]);
     _split(
       Branch(_add(SignedLessI64(bound, p)), Edge(single, [p]), Edge(both)),
       both,
       [],
     );
-    void store(ValueId data, ValueId at) =>
-        _add(StoreWord(_add(AddI64(data, at)), value, .byte));
-    store(base, p);
-    store(second, p);
+    store(p);
+    store(packed ? _add(AddI64(p, op.step)) : p, second);
     final next = _add(AddI64(p, delta));
     _split(Jump(Edge(test, [next])), single, [i]);
     _split(
@@ -51,7 +60,7 @@ extension on _Lowering {
       one,
       [],
     );
-    store(base, i);
+    store(i);
     _split(Jump(Edge(end)), end, []);
     return null;
   }

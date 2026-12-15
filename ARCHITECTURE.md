@@ -604,6 +604,26 @@ sum to at most eight per byte. Multiplication by eight adjacent ones
 puts the total in the high byte. The owner subtracts it from the number
 of bytes remaining. A partial group needs only individual byte reads.
 
+When [all uses](pub/dartc_lowering/lib/src/bits.dart) of a fresh list
+are binary scans, counts with the original length and constant-bit fills,
+the backing bytes can hold eight elements each. A single individual access
+or edge transfer keeps the original storage. The allocation still uses
+the byte layout, with its physical byte count. The caller checks the
+logical length. Clearing the rounded payload leaves a zero at the first
+unused bit of a partial word. A scan can therefore find the first zero
+in a masked word without a separate partial-word path. Counting the set
+bits and subtracting from the logical suffix also ignores the padding.
+
+A stride up to 56 can share a word mask across stores. Set positions
+from zero through 56 spaced one stride apart, advancing by the next
+position after the last one. Even at bit seven within a byte the shifted
+mask fits. Only a full window permits that unaligned store. Remaining
+positions use individually indexed words. Overlapping windows preserve
+unselected bits. The owner thread executes each update without calls.
+The [instruction selector](pub/dartc_isa/lib/updates.dart) can reuse the
+address for a load, a bit operation and a store when no intermediate
+value is needed elsewhere.
+
 [Parameter binding](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12703-L12710)
 gives a callee the caller's values. A
 [generative constructor](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4154-L4157)

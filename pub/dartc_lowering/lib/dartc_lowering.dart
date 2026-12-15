@@ -9,6 +9,7 @@ part 'src/chains.dart';
 part 'src/regions.dart';
 part 'src/young.dart';
 part 'src/bytes.dart';
+part 'src/bits.dart';
 part 'src/fills.dart';
 part 'src/arguments.dart';
 part 'src/text.dart';
@@ -76,6 +77,7 @@ final class _Lowering(
 
   late final _regions = function.regions(heapCalls);
   late final _youngIn = _youngAtEntry();
+  late final _packed = _bitArrays(function);
   late final _lastFields = _lastReads(function);
   late List<(ValueId, WordOp)> _definitions;
   ValueId? _bindingBase, _heapBase;

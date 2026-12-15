@@ -70,7 +70,7 @@ extension on _Comparison {
     final kind = name == 'record_sum' ? 'sum' : name;
     for (final kernel in [
       kind,
-      if (kind == 'sieve') ...['bytes', 'pairs', 'masks'],
+      if (kind == 'sieve') ...['bytes', 'pairs', 'masks', 'packed'],
       if (kind == 'sum') 'affine',
       if (kind == 'objects' || kind == 'links') 'whole',
     ]) {
@@ -117,6 +117,7 @@ extension on _Comparison {
         ...fixed,
         if (paired) '-DPAIRS',
         if (kernel == 'masks') '-DMASKS',
+        if (kernel == 'packed') '-DPACKED',
         if (kernel == 'whole') '-DWHOLE',
         if (structure) '-D${kind.toUpperCase()}',
         if (kind == 'sum' || structure) '-DREPEATS=$copies',

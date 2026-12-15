@@ -102,7 +102,10 @@ final class FunctionEmitter(
       final definitions = block.definitions;
       for (var d = 0; d < definitions.length; d++) {
         final (id, operation) = definitions[d];
-        if (d + 1 < definitions.length &&
+        if (_allocation.indexedUpdate(definitions, d) case final update?) {
+          _update(update);
+          d += 3;
+        } else if (d + 1 < definitions.length &&
             _paired(definitions[d], definitions[d + 1])) {
           d++;
         } else {
