@@ -61,8 +61,14 @@ final class SubProductI64(
   final ValueId right,
 ) extends WordOp;
 
-/// One where [left] equals [right], and otherwise zero.
-final class EqualI64(final ValueId left, final ValueId right) extends WordOp;
+/// One when the comparison holds, otherwise zero.
+sealed class CompareI64(final ValueId left, final ValueId right) extends WordOp;
+
+final class EqualI64(super.left, super.right) extends CompareI64;
+
+final class SignedLessI64(super.left, super.right) extends CompareI64;
+
+final class UnsignedLessI64(super.left, super.right) extends CompareI64;
 
 /// The address of [bytes] bytes in this invocation's frame.
 final class StackSpace(final int bytes) extends WordOp;
@@ -110,9 +116,6 @@ final class CallAddress(
   final List<ValueId> arguments = .unmodifiable(arguments);
 }
 
-final class SignedLessI64(final ValueId left, final ValueId right)
-    extends WordOp;
-
 /// [ifTrue] where [condition] is not zero, and otherwise [ifFalse].
 final class SelectI64(
   final ValueId condition,
@@ -149,7 +152,6 @@ List<ValueId> operandsOf(WordOp operation) => switch (operation) {
   ZeroExtendI32(:final value) ||
   SignExtendI32(:final value) => [value],
   AddI64(:final left, :final right) ||
-  EqualI64(:final left, :final right) ||
   ShiftLeftI64(:final left, :final right) ||
   OrI64(:final left, :final right) ||
   XorI64(:final left, :final right) ||
@@ -157,7 +159,7 @@ List<ValueId> operandsOf(WordOp operation) => switch (operation) {
   SubI64(:final left, :final right) ||
   MulI64(:final left, :final right) ||
   UnsignedDivideI64(:final left, :final right) ||
-  SignedLessI64(:final left, :final right) => [left, right],
+  CompareI64(:final left, :final right) => [left, right],
   SubProductI64(:final from, :final left, :final right) => [from, left, right],
   LoadWord(:final address) || LoadReference(:final address) => [address],
   StoreWord(:final address, :final value) => [address, value],

@@ -122,7 +122,7 @@ final class Arm64Assembler() extends Assembler {
   void subExtended(int d, int n, int m) => _registers(0xcb206000, d, n, m);
   void and(int d, int n, int m) {
     if (d == n && _shiftedAnd(d, m) || d == m && _shiftedAnd(d, n)) return;
-    _registers(0x8a000000, d, n, m);
+    _emit(a64.Logic.and.registers(d, n, m));
   }
 
   // The mask is still in a register and no label splits ASR from its
@@ -138,8 +138,8 @@ final class Arm64Assembler() extends Assembler {
     return true;
   }
 
-  void orr(int d, int n, int m) => _emit(a64.orRegisters(d, n, m));
-  void eor(int d, int n, int m) => _emit(a64.xorRegisters(d, n, m));
+  void orr(int d, int n, int m) => _emit(a64.Logic.orr.registers(d, n, m));
+  void eor(int d, int n, int m) => _emit(a64.Logic.eor.registers(d, n, m));
   void lsl(int d, int n, int m) => _emit(a64.shiftLeftRegister(d, n, m));
   void lsr(int d, int n, int m) => _registers(0x9ac02400, d, n, m);
   void asr(int d, int n, int m) => _registers(0x9ac02800, d, n, m);
@@ -211,23 +211,20 @@ final class Arm64Assembler() extends Assembler {
         (ones - 1);
   }
 
-  void _logical(int opcode, int d, int n, int value) {
+  void _logical(a64.Logic op, int d, int n, int value) {
     final mask = maskOf(value);
     if (mask == null) throw ArgumentError.value(value, 'value');
-    if (opcode == 0x92000000 && d == n) {
+    if (op == .and && d == n) {
       if (registerForLiteral(value) case final m? when _shiftedAnd(d, m)) {
         return;
       }
     }
-    _registers(opcode | mask << 10, d, n);
+    _emit(op.immediate(d, n, mask));
   }
 
-  void andImmediate(int d, int n, int value) =>
-      _logical(0x92000000, d, n, value);
-  void orrImmediate(int d, int n, int value) =>
-      _logical(0xb2000000, d, n, value);
-  void eorImmediate(int d, int n, int value) =>
-      _logical(0xd2000000, d, n, value);
+  void andImmediate(int d, int n, int value) => _logical(.and, d, n, value);
+  void orrImmediate(int d, int n, int value) => _logical(.orr, d, n, value);
+  void eorImmediate(int d, int n, int value) => _logical(.eor, d, n, value);
 
   void fadd(int d, int n, int m) => _registers(0x1e602800, d, n, m);
   void fsub(int d, int n, int m) => _registers(0x1e603800, d, n, m);

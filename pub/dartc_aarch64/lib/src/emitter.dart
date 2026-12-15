@@ -63,7 +63,7 @@ final class FunctionEmitter(
 
   /// The comparison the flags hold, and the condition that tests it. A call
   /// or a block start, which other code may reach, forgets it.
-  ((bool, ValueId, ValueId), Condition)? _flags;
+  ((Condition, ValueId, ValueId), Condition)? _flags;
 
   /// Where each page base's loads and stores are, to add the low bits to.
   late final _lows = {for (final base in _allocation.pageBases) base: <int>[]};
@@ -112,7 +112,7 @@ final class FunctionEmitter(
           _operation(id, operation);
         }
       }
-      _frameless = block.id == early?.exit;
+      _frameless = !_framed || block.id == early?.exit;
       _transfer(switch (early) {
         (:final rest, exit: _, value: _) when i == 0 => Jump(Edge(rest)),
         (:final exit, :final value, rest: _) when exit == block.id => Return(
@@ -401,7 +401,7 @@ final class FunctionEmitter(
         }
         _lastAdd = (id, _words.length - 1);
         _write(id, d);
-      case SignedLessI64() || EqualI64():
+      case CompareI64():
         final d = _target(id);
         _words.add(setIf(d, _compare(operation)));
         _write(id, d);
@@ -438,6 +438,19 @@ final class FunctionEmitter(
     }
   }
 
+  void _logic(Logic logic, int d, ValueId left, ValueId right) {
+    final constants = _allocation.constants;
+    final swap = constants.containsKey(left);
+    final n = _read(swap ? right : left, _left);
+    final other = swap ? left : right, c = constants[other];
+    final mask = c == null ? null : Arm64Assembler.maskOf(c);
+    _words.add(
+      mask == null
+          ? logic.registers(d, n, _read(other, _right))
+          : logic.immediate(d, n, mask),
+    );
+  }
+
   void _nativeOperation(ValueId id, WordOp op) {
     final d = _target(id);
     switch (op) {
@@ -471,18 +484,11 @@ final class FunctionEmitter(
       case FrameAddress():
         _words.add(addImmediate(d, frame, 0));
       case OrI64(:final left, :final right):
-        _words.add(orRegisters(d, _read(left, _left), _read(right, _right)));
+        _logic(.orr, d, left, right);
       case XorI64(:final left, :final right):
-        _words.add(xorRegisters(d, _read(left, _left), _read(right, _right)));
+        _logic(.eor, d, left, right);
       case AndI64(:final left, :final right):
-        final n = _read(left, _left);
-        final c = _allocation.constants[right];
-        final mask = c == null ? null : Arm64Assembler.maskOf(c);
-        _words.add(
-          mask == null
-              ? andRegisters(d, n, _read(right, _right))
-              : andImmediate(d, n, mask),
-        );
+        _logic(.and, d, left, right);
       case ShiftLeftI64(:final left, :final right):
         _words.add(
           shiftLeftRegister(d, _read(left, _left), _read(right, _right)),

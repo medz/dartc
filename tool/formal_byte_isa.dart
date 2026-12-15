@@ -132,25 +132,43 @@ void _byteCandidates() {
 }
 
 Future<int> _orderedBlocks(StringBuffer out) async {
+  bool moved(LirFunction body, {bool backEdge = false}) {
+    final layout = Allocation(body).layout();
+    final src = body.blocks.map((b) => b.id.index).toList();
+    final dst = layout.map((b) => b.id.index).toList();
+    if (!body.blocks.toSet().containsAll(layout)) {
+      throw StateError('Layout rewrote block contents.');
+    }
+    void check(List<int> actual, bool ok) => out.writeln(
+      'example : indexed.ordered $src $actual = $ok := by decide +kernel',
+    );
+    check(dst, true);
+    check([...dst]..removeLast(), false);
+    check([dst[1], dst.first, ...dst.skip(2)], false);
+    if (backEdge) {
+      return body.blocks.indexed.any((pair) {
+        final (i, b) = pair;
+        if (b.end case Branch(:final yes)
+            when src.indexOf(yes.block.index) < i) {
+          return dst.indexOf(b.id.index) + 1 == dst.indexOf(yes.block.index);
+        }
+        return false;
+      });
+    }
+    return dst.indexed.any((p) => src[p.$1] != p.$2);
+  }
+
+  final parser = parseCommandInteger();
+  if (!moved(parser, backEdge: true)) {
+    throw StateError('No conditional loop rotation');
+  }
   final users = await _userMir('bench/programs/sieve.dart');
-  var moved = 0;
+  var count = 0;
   for (final f in users.values) {
     if (f.declaration.name == 'main') continue;
     for (final mir in [f, f.optimize()]) {
-      final body = mir.lower(literal: (text) => text);
-      final layout = Allocation(body).layout();
-      final src = body.blocks.map((b) => b.id.index).toList();
-      final dst = layout.map((b) => b.id.index).toList();
-      if (!body.blocks.toSet().containsAll(layout)) {
-        throw StateError('Layout rewrote block contents.');
-      }
-      void check(List<int> actual, bool ok) => out.writeln(
-        'example : indexed.ordered $src $actual = $ok := by decide +kernel',
-      );
-      check(dst, true);
-      check([...dst]..removeLast(), false);
-      if (src.toString() != dst.toString()) moved++;
+      if (moved(mir.lower(literal: (text) => text))) count++;
     }
   }
-  return moved;
+  return count;
 }

@@ -25,7 +25,7 @@ proof does not cover fails.
 | [Decimal lines](lean/dartc/runtime/lines.lean) | Removing private views preserves observable steps and their order. Partial writes reconstruct the decimal digits and newline | [Source and transformed MIR, system calls from the emitted writer](../tool/formal_lines.dart) |
 | [Byte runs](lean/dartc/optimize/scans.lean) and [word loads](lean/dartc/optimize/bytes.lean) | Only the index advances. The first zero or the end stops a run. Every read fits | Actual MIR, lowered reads and widths in the sieve and generated programs |
 | [Bit stores](lean/dartc/optimize/strides.lean) and [zero counts](lean/dartc/optimize/counts.lean) | Paired addresses fit, masked stores preserve neighboring bytes and a monotone count covers exactly the suffix | [Source loops and lowered memory traces](../tool/formal_counts.dart) including constant and varying strides |
-| [Byte instructions](lean/dartc/isa/bytes.lean) | Both ABIs address the same byte and return the same value. Block placement is a permutation | [Machine code for all argument pairs](../tool/formal_byte_isa.dart) and the two sieve loops |
+| [Byte instructions](lean/dartc/isa/bytes.lean) | Both ABIs address the same byte and return the same value. Block placement is a permutation | [Machine code for all argument pairs](../tool/formal_byte_isa.dart) and placement of the sieve and argument loops |
 | [Binary storage](lean/dartc/lowering/packed.lean) | Private uses, bounds, search, masks, advancement and population | [MIR uses and LIR memory traces](../tool/formal_packed.dart) for both layouts |
 | [Word updates](lean/dartc/isa/updates.lean) | Same effective address, bits read and written, shift and complement | [Final instructions](../tool/formal_updates.dart) with aliased and distinct argument positions |
 | [Population count](lean/dartc/isa/population.lean) | Both targets count the same bits and the spill sequence restores RAX | [Final code](../tool/formal_updates.dart) for six argument locations and a register-pressure case |
@@ -43,6 +43,7 @@ proof does not cover fails.
 | [Range sums](lean/dartc/optimize/reductions.lean) | For the same term and invariant values, partitioning a nonnegative countdown preserves the folded word | Original and specialized MIR from `sumRange` for three guards, both seed positions and up to two captures |
 | [Native batches](lean/dartc/runtime/ranges.lean) | A claim makes progress, accepted slices cover each index once, wrapping sums commute, split copies cannot overwrite a source byte and team size respects demand and limits | Observations of the scheduler, worker entries and transfer LIR |
 | [Thread lifetime](Threads.tla) | In the explored interleavings each claim has one owner, the caller waits for all publications and shutdown either joins every worker or aborts on a failed join | Claim, join and abort traces of the interpreted native services |
+| [Unsigned comparison](lean/dartc/isa/unsigned.lean) | Subtraction flags give word order, including a reversed comparison. | [Complete A64 and x64 bodies](../tool/formal_word_isa.dart) returning a bit, selecting a word or branching |
 | [Native instruction encoding](lean/dartc/isa/encoding.lean) | A64 logical operations apply the requested mask, local branches reach their labels and x86-64 LEA computes the requested address | Instruction bytes, symbols, relocations and the offset map from the ISA assemblers |
 | [Signed division](lean/dartc/isa/quotient.lean) | A rounded reciprocal gives the truncating quotient and signed remainder for every 64-bit dividend. Sign correction gives the Euclidean remainder | A64 words through remainder adjustment and x86-64 bytes through division |
 | [Reading by class tag](lean/dartc/optimize/reader.lean) | A tag comparison or an exact pair selects the same operands and operation | Dispatch MIR, the projection from the leaf inliner and its lowered loads |
@@ -105,10 +106,12 @@ theorem. The binding checks the frame bounds and the poll arguments.
 word with an unbounded interpretation of the signed numeral. It proves
 the overflow cutoffs and that further digits cannot repair overflow.
 [The digit loop](lean/dartc/runtime/parse.lean) checks both classification
-edges for every input byte. For each word and valid digit, the sign of the
-combined distances accepts exactly the unbounded updates within the limit.
-The binding follows the two incoming tuples, operand definitions, success
-and failure edges, and the updated word on the back edge. Its grammar
+edges for every input byte. Unsigned offsets exclude bytes below the
+first digit and letters in base ten. For each accumulator and valid digit
+the quotient and remainder tests accept precisely the unbounded updates
+within the limit. The binding checks both incoming tuples, the first load,
+the decision operands and destinations, and the next address, byte and
+updated word on the back edge. Its grammar
 covers the loop's decisions and update. The service trace covers the rest.
 [The trace](../tool/formal_arguments.dart) runs the actual argument and
 parse services. It checks the selected pointer, every load through the
@@ -365,9 +368,30 @@ label and retain both inputs until use.
 
 ## Native instruction encoding
 
+`indexed.sameBlocks` proves that layout preserves the entry and every
+block exactly once. The binding checks membership by block identity.
+The placement pass scans a finite list once. Each chosen group claims
+disjoint blocks and replaces its members at one of their positions.
+For a conditional latch, it keeps an optional operation adjacent to
+the test so that either path needs only one taken branch.
+Both instruction selectors use this order. The check exercises a
+conditional back edge falling through to its test in the argument
+loop and rejects a missing block or a different entry.
+
 `logical_sound` decodes the size, rotation and repeated run of ones in an
 A64 AND, ORR or EOR immediate. The accepted instruction applies the requested
-operation for every input word. `address_sound` checks the REX, ModR/M, SIB and
+operation for every input word. `logical_swapped` covers a constant on
+the left. The binding checks both the assembler and the instruction chosen
+for a function taking an argument.
+
+`unsignedCmp.sound` decodes both complete leaf bodies and checks their
+operands against the source ABI argument positions. It covers immediates
+on either side, negative one, x64 TEST against zero and conditional
+branches over the first return. The checker assumes ordinary ABI entry
+and return and models the integer result. It does not cover arbitrary
+surrounding code or spills.
+
+`address_sound` checks the REX, ModR/M, SIB and
 signed displacement of a 64-bit x86-64 LEA for every register state. It covers
 base-relative operands. Symbol references are left to the linker.
 

@@ -2,6 +2,7 @@ import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 
 part 'frame_bounds.dart';
+part 'loop_order.dart';
 part 'updates.dart';
 
 /// Where a value is kept for all of its life: a register, or a slot of the
@@ -59,7 +60,7 @@ base class RegisterAllocation(
     for (final block in function.blocks) block.id: block.parameters,
   };
   final constants = <ValueId, int>{};
-  final comparisons = <ValueId, WordOp>{};
+  final comparisons = <ValueId, CompareI64>{};
   final locations = <ValueId, Location>{};
   late final doubles = {
     for (final i in function.signature.doubles) function.parameters[i],
@@ -131,45 +132,6 @@ base class RegisterAllocation(
         if (after(b) && b.id != earlyExit) b,
       if (earlyExit != null) blocks.firstWhere((b) => b.id == earlyExit),
     ]);
-  }
-
-  // Place the back edge and the loop test together. Put the pair
-  // before the body if an inner branch can continue the loop directly.
-  // Otherwise let the last statement fall through to the pair.
-  List<BasicBlock<WordOp>> _loopOrder(List<BasicBlock<WordOp>> blocks) {
-    if (blocks.length < 4) return blocks;
-    final at = {for (final (i, b) in blocks.indexed) b.id: i};
-    final resumes = {
-      for (final b in blocks)
-        if (b.end is Branch)
-          for (final e in b.end.edges) e.block,
-    };
-    final before = <BlockId, BasicBlock<WordOp>>{};
-    final after = <BlockId, BasicBlock<WordOp>>{};
-    for (var i = 2; i + 1 < blocks.length; i++) {
-      final step = blocks[i];
-      if (step.cold || step.end is! Jump) continue;
-      final j = at[(step.end as Jump).edge.block]!;
-      if (j == 0 || j >= i) continue;
-      final test = blocks[j], end = test.end;
-      if (end is! Branch || test.cold || test.parameters.isEmpty) continue;
-      if (!test.definitions.any((d) => d.$2 is SignedLessI64)) continue;
-      final body = blocks[j + 1].id, exit = blocks[i + 1].id;
-      if (end.yes.block == body && end.no.block == exit ||
-          end.no.block == body && end.yes.block == exit) {
-        if (resumes.contains(step.id)) {
-          before[test.id] = step;
-        } else {
-          after[step.id] = test;
-        }
-      }
-    }
-    if (after.isEmpty && before.isEmpty) return blocks;
-    final moved = {...before.values, ...after.values};
-    return [
-      for (final b in blocks)
-        if (!moved.contains(b)) ...[?before[b.id], b, ?after[b.id]],
-    ];
   }
 
   /// A single use immediately consumes an address. Use the two input
@@ -325,9 +287,7 @@ base class RegisterAllocation(
   /// The values that using [value] reads from places.
   Iterable<ValueId> _read(ValueId value) {
     if (constants.containsKey(value)) return const [];
-    if (comparisons[value]
-        case SignedLessI64(:final left, :final right) ||
-            EqualI64(:final left, :final right)) {
+    if (comparisons[value] case CompareI64(:final left, :final right)) {
       return [..._read(left), ..._read(right)];
     }
     return [value];
@@ -369,9 +329,7 @@ base class RegisterAllocation(
       };
       for (final (id, operation) in block.definitions) {
         if (operation case ConstI64(:final bits)) constants[id] = bits;
-        if ((operation is SignedLessI64 || operation is EqualI64) &&
-            uses(id) == 1 &&
-            tested.contains(id)) {
+        if (operation is CompareI64 && uses(id) == 1 && tested.contains(id)) {
           comparisons[id] = operation;
         }
       }

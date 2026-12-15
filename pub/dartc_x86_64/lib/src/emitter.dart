@@ -417,7 +417,7 @@ final class _Emitter(
         _divide(d, left, right);
       case SubProductI64(:final from, :final left, :final right):
         _subProduct(d, from, left, right);
-      case EqualI64() || SignedLessI64():
+      case CompareI64():
         final condition = _compare(op);
         a
           ..setByte(d, condition)
@@ -513,12 +513,8 @@ final class _Emitter(
     _ => null,
   };
 
-  X64Condition _compare(WordOp op) {
-    final (l, r) = switch (op) {
-      EqualI64(:final left, :final right) ||
-      SignedLessI64(:final left, :final right) => (left, right),
-      _ => throw StateError('Not a comparison: $op'),
-    };
+  X64Condition _compare(CompareI64 op) {
+    final l = op.left, r = op.right;
     final n = _read(l, _tmp);
     if (_immediate(r) case final bits?) {
       if (bits == 0) {
@@ -529,7 +525,11 @@ final class _Emitter(
     } else {
       a.binary(.cmp, n, _read(r, _other));
     }
-    return op is EqualI64 ? .equal : .less;
+    return switch (op) {
+      EqualI64() => .equal,
+      SignedLessI64() => .less,
+      UnsignedLessI64() => .below,
+    };
   }
 
   X64Condition _condition(ValueId id) {

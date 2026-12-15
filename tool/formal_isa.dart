@@ -4,17 +4,18 @@ Future<void> _checkIsa(String lean, String bin) async {
   final out = StringBuffer(
     'import dartc.isa.encoding\nimport dartc.isa.heap\nimport dartc.isa.bytes\n'
     'import dartc.isa.quotient\nimport dartc.isa.updates\n'
-    'import dartc.isa.population\nopen encoding\n',
+    'import dartc.isa.unsigned\nimport dartc.isa.population\nopen encoding\n',
   );
   final random = Random(363);
   final heap =
       _heapWords(out) + _heapBases(out) + _arenaTest(out) + _bitOperations(out);
   _rewrote(heap, 'heap memory instructions');
   _rewrote(_byteInstructions(out, random), 'indexed byte instructions');
+  _rewrote(_unsignedComparisons(out), 'unsigned comparisons');
   _rewrote(_updates(out), 'word updates and bit masks');
   _rewrote(_populationInstructions(out), 'word populations');
   _rewrote(await _orderedBlocks(out), 'loop placement');
-  final logical = _logical(out, random);
+  final logical = _logical(out, random) + _logicalOperands(out);
   final arm = _armBranches(out, random);
   final x86 = _x86Branches(out, random);
   final addresses = _addresses(out, random);

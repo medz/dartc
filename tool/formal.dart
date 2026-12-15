@@ -88,6 +88,7 @@ part 'formal_threads.dart';
 part 'formal_text.dart';
 part 'formal_trace.dart';
 part 'formal_updates.dart';
+part 'formal_word_isa.dart';
 part 'formal_x64.dart';
 
 Future<void> main() async {
@@ -470,6 +471,7 @@ int _calculate(WordOp op, List<int> a) => switch (op) {
         .toInt(),
   EqualI64() => a.first == a.last ? 1 : 0,
   SignedLessI64() => a.first < a.last ? 1 : 0,
+  UnsignedLessI64() => (a.first ^ (1 << 63)) < (a.last ^ (1 << 63)) ? 1 : 0,
   SelectI64() => a.first != 0 ? a[1] : a[2],
   SubProductI64() => a.first - a[1] * a[2],
   _ => throw StateError('Unexpected service operation $op'),

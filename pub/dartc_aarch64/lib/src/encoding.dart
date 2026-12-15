@@ -61,14 +61,22 @@ enum Condition(final int bits) {
 
 int addRegisters(int d, int n, int m, [int shift = 0]) =>
     0x8b000000 | m << 16 | shift << 10 | n << 5 | d;
-int orRegisters(int d, int n, int m) => 0xaa000000 | m << 16 | n << 5 | d;
-int xorRegisters(int d, int n, int m) => 0xca000000 | m << 16 | n << 5 | d;
-int clearBits(int d, int n, int m) => 0x8a200000 | m << 16 | n << 5 | d;
-int andRegisters(int d, int n, int m) => 0x8a000000 | m << 16 | n << 5 | d;
-int moveMask(int d, int mask) => 0xb20003e0 | mask << 10 | d;
 
-int andImmediate(int d, int n, int mask) =>
-    0x92000000 | mask << 10 | n << 5 | d;
+enum Logic(final int code) {
+  and(0),
+  orr(1),
+  eor(2);
+
+  int registers(int d, int n, int m) =>
+      0x8a000000 | code << 29 | m << 16 | n << 5 | d;
+
+  int immediate(int d, int n, int mask) =>
+      0x92000000 | code << 29 | mask << 10 | n << 5 | d;
+}
+
+int clearBits(int d, int n, int m) => 0x8a200000 | m << 16 | n << 5 | d;
+int moveMask(int d, int mask) => Logic.orr.immediate(d, 31, mask);
+
 int shiftLeftRegister(int d, int n, int m) => 0x9ac02000 | m << 16 | n << 5 | d;
 
 int subRegisters(int d, int n, int m, [int shift = 0]) =>

@@ -45,6 +45,12 @@ theorem logical_sound (h : logical w d n op mask = true) (x : Word) :
   obtain ⟨⟨regs, opcode⟩, decoded⟩ := h
   exact ⟨regs, by simp [execute, opcode, decoded]⟩
 
+theorem logical_swapped (h : logical w d n op mask = true) (x : Word) :
+    registers w d n = true ∧ execute w x = some (op.apply mask x) := by
+  obtain ⟨r,e⟩ := logical_sound h x
+  refine ⟨r, e.trans ?_⟩
+  cases op <;> simp only [Logic.apply] <;> congr 1 <;> bv_decide
+
 -- A PC-relative displacement in bytes, before sign extension.
 structure Relative where
   origin : Nat

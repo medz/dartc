@@ -25,41 +25,45 @@ LirFunction parseCommandInteger() {
   final sign = entry.add(OrI64(negative, eq(entry, first, 43)));
   final start = entry.add(AddI64(source, sign));
   final range = _radix(f, entry, start, negative);
-  final [digits, radix, cutoff, last] = range.parameters;
+  final [digits, initial, radix, cutoff, last] = range.parameters;
   final digit = f.block(3), letter = f.block(), accept = f.block(1);
-  final step = f.block(), fail = f.block(), done = f.block();
-  range.end = Jump(digit.edge([digits, byte(range, digits), zero]));
+  final near = f.block()..cold = true;
+  final check = f.block()..cold = true;
+  final fail = f.block()..cold = true;
+  final step = f.block(), done = f.block();
+  final letters = range.offset(radix, -10);
+  range.end = Jump(digit.edge([digits, initial, zero]));
   final [p, code, value] = digit.parameters;
   final number = digit.offset(code, -48);
-  // A negative offset or a negative distance to the last digit fails.
-  ValueId outside(WordBlock b, ValueId n, ValueId top) =>
-      b.add(SignedLessI64(b.add(OrI64(n, b.add(SubI64(top, n)))), zero));
+  // An unsigned bound rejects negative offsets as well.
   digit.end = Branch(
-    outside(digit, number, digit.number(9)),
-    letter.edge(),
+    digit.add(UnsignedLessI64(number, digit.number(10))),
     accept.edge([number]),
+    letter.edge(),
   );
   final alpha = letter.offset(letter.add(OrI64(code, letter.number(32))), -97);
-  // Letter values start at ten. In decimal the upper offset is -1.
-  final bad = outside(letter, alpha, letter.offset(radix, -11));
   letter.end = Branch(
-    bad,
-    fail.edge(),
+    letter.add(UnsignedLessI64(alpha, letters)),
     accept.edge([letter.offset(alpha, 10)]),
+    fail.edge(),
   );
   final x = accept.parameters.single;
-  // Only a prefix equal to the quotient needs the remainder check.
-  final left = accept.add(
-    SelectI64(
-      accept.add(EqualI64(value, cutoff)),
-      accept.add(SubI64(last, x)),
-      accept.add(SubI64(cutoff, value)),
-    ),
+  // Only the last admissible prefix needs the remainder check.
+  accept.end = Branch(
+    accept.add(UnsignedLessI64(value, cutoff)),
+    step.edge(),
+    near.edge(),
   );
-  final overflow = accept.add(
-    SignedLessI64(accept.add(OrI64(value, left)), zero),
+  near.end = Branch(
+    near.add(EqualI64(value, cutoff)),
+    check.edge(),
+    fail.edge(),
   );
-  accept.end = Branch(overflow, fail.edge(), step.edge());
+  check.end = Branch(
+    check.add(UnsignedLessI64(last, x)),
+    fail.edge(),
+    step.edge(),
+  );
   final updated = step.add(AddI64(step.add(MulI64(value, radix)), x));
   final next = step.offset(p, 1), ch = byte(step, next);
   step.end = Branch(ch, digit.edge([next, ch, updated]), done.edge());
@@ -83,7 +87,7 @@ WordBlock _radix(
   final prefix = f.block(),
       decimal = f.block(),
       base16 = f.block(),
-      range = f.block(4);
+      range = f.block(5);
   final leading = entry.add(LoadWord(start, .byte));
   entry.end = Branch(
     entry.add(EqualI64(leading, entry.number(48))),
@@ -97,9 +101,11 @@ WordBlock _radix(
     base16.edge(),
     decimal.edge(),
   );
+  final hex = base16.offset(start, 2);
   base16.end = Jump(
     range.edge([
-      base16.offset(start, 2),
+      hex,
+      base16.add(LoadWord(hex, .byte)),
       base16.number(16),
       base16.number(0xfffffffffffffff),
       base16.number(15),
@@ -108,6 +114,7 @@ WordBlock _radix(
   decimal.end = Jump(
     range.edge([
       start,
+      leading,
       decimal.number(10),
       decimal.number(922337203685477580),
       decimal.offset(negative, 7),
