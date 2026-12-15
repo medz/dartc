@@ -213,16 +213,28 @@ final class _Emitter(
   }
 
   void _moveAll(List<Move> plan) {
-    for (final (:from, :bits, :to) in sequenceMoves(plan)) {
-      if (!to.isRegister) {
-        _store(_register(from!), to.slot);
-      } else if (from == null) {
-        _constant(_register(to), bits!);
-      } else if (from.isRegister) {
-        _copy(_register(to), _register(from));
-      } else {
-        _load(_register(to), from.slot);
-      }
+    for (final move in sequenceMoves(plan)) {
+      _move(move);
+    }
+  }
+
+  // On a transfer the preceding condition has already been consumed.
+  // Select operands still use MOV to preserve flags for CMOV.
+  void _move(Move move) {
+    final (:from, :bits, :to) = move;
+    if (!to.isRegister) {
+      _store(_register(from!), to.slot);
+      return;
+    }
+    final d = _register(to);
+    if (from == null && bits == 0 && d < _xmm) {
+      a._reg(0x31, d, d, wide: false);
+    } else if (from == null) {
+      _constant(d, bits!);
+    } else if (from.isRegister) {
+      _copy(d, _register(from));
+    } else {
+      _load(d, from.slot);
     }
   }
 
@@ -560,7 +572,7 @@ final class _Emitter(
     switch (end) {
       case Return(:final value):
         if (alloc.tailCalls.contains(value)) return;
-        _into(_result(function.signature), value);
+        _move(alloc.moveOf(value, .inRegister(_result(function.signature))));
         if (_epilogue case final label?) {
           a.jump(label);
         } else {

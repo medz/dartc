@@ -4,6 +4,7 @@ part of 'formal.dart';
 Future<void> _checkX64(String lean, String bin) async {
   final out = StringBuffer('import dartc.x86_64.selection\nopen amd64\n');
   final selections = _testSelections(out);
+  _checkZeroTransfers(out);
   var divisions = 0;
   for (var k = 0; k < 63; k++) {
     final builder = WordBuilder(_x64Leaf), block = builder.block(1);
@@ -53,6 +54,37 @@ List<int> _emitLeaf(WordBuilder builder) {
   final fn = builder.finish();
   verifyLir(fn, {_x64Leaf: fn.parameters.length});
   return compileFunction(fn, _x64Leaf.name, (d) => d.name).code;
+}
+
+/// Check both register banks, the return register and live condition flags.
+void _checkZeroTransfers(StringBuffer out) {
+  for (final jump in [false, true]) {
+    final f = WordBuilder(_x64Leaf), b = f.block(jump ? 6 : 0);
+    final zero = b.number(0);
+    b.end = Return(
+      jump ? b.add(CallDirect(_x64Leaf, List.filled(6, zero))) : zero,
+    );
+    final code = _emitLeaf(f);
+    void check(List<int> bytes, bool ok) => out.writeln(
+      'example : exitsWithZeros $bytes $jump = $ok := by decide +kernel',
+    );
+    check(code, true);
+    // Change both ModR/M operands together to clear a different register.
+    check([...code]..[1] ^= 9, false);
+    if (jump) check([...code]..[8] ^= 4, false);
+  }
+  for (final keep in [false, true]) {
+    final f = WordBuilder(_x64Leaf), b = f.block(2);
+    final [c, v] = b.parameters;
+    final zero = b.number(0);
+    b.end = Return(b.add(SelectI64(c, keep ? v : zero, keep ? zero : v)));
+    final code = _emitLeaf(f);
+    out.writeln('example : selectZero $code = some $keep := by decide +kernel');
+    if (keep) {
+      final broken = [...code]..replaceRange(3, 8, [0x31, 0xc0]);
+      out.writeln('example : selectZero $broken = none := by decide +kernel');
+    }
+  }
 }
 
 int _testSelections(StringBuffer out) {

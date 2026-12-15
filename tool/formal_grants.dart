@@ -151,7 +151,7 @@ int _grantInstruction(Uint8List bytes, int pc) {
             0x94 || 0xb6 => 3,
             _ => throw StateError('Unexpected x64 condition at $pc'),
           };
-    case 0x81 || 0x83 || 0xc7 || 0x8b || 0x89 || 0x8d || 0x39 || 0x85:
+    case 0x31 || 0x39 || 0x81 || 0x83 || 0x85 || 0x89 || 0x8b || 0x8d || 0xc7:
       final mode = bytes[at + 1] >> 6, base = bytes[at + 1] & 7;
       final index = mode != 3 && base == 4 ? 1 : 0;
       final disp = switch (mode) {
