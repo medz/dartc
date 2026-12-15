@@ -22,6 +22,7 @@ void main() {
     ),
     ('events', 'active Dart finalizer attachments', '24\n'),
     ('grants', 'individual objects in the same grant', '41\n73\n'),
+    ('grid', 'intersecting sets of byte flags', '0\n29\n43\n371\n1551\n'),
     ('leases', 'native resources kept across scalar work', '202\n'),
     ('links', 'links across multiple refills', '0\n0\n2114568\n'),
     ('objects', 'objects', '55692097\n'),

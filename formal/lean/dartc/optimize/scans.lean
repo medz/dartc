@@ -79,20 +79,25 @@ def expected (l : Loop) (x : Nat) : Expr :=
   if x = l.index then .sum (.input x) .one else .input x
 
 -- A simple path visits at most one block per function block id.
-def path (f : Fn) (l : Loop) (syms : Symbols) (dst : Nat) (args : List Nat) :
-    Nat → Bool
-  | 0 => false
+def reach (f : Fn) (goal : Nat) (syms : Symbols) (dst : Nat) (args : List Nat) :
+    Nat → Option Symbols
+  | 0 => none
   | count+1 =>
     match find f dst with
-    | none => false
+    | none => none
     | some b =>
       let inputs := rebind syms b.params args
-      b.params.length == args.length &&
-      if dst = l.header then b.params.all (fun x => decide (inputs x = expected l x))
-      else
-        match b.term, run inputs b.defs with
-        | .jump n ns, some out => path f l out n ns count
-        | _, _ => false
+      if b.params.length ≠ args.length then none else
+      if dst = goal then some inputs else
+      match b.term, run inputs b.defs with
+      | .jump n ns, some out => reach f goal out n ns count
+      | _, _ => none
+
+def path (f : Fn) (l : Loop) (syms : Symbols) (dst : Nat) (args : List Nat)
+    (count : Nat) : Bool :=
+  match reach f l.header syms dst args count, find f l.header with
+  | some inputs, some b => b.params.all (fun x => decide (inputs x = expected l x))
+  | _, _ => false
 
 inductive ToHeader (f : Fn) (head : Nat) :
     Env → Nat → List Nat → Block → Env → Prop where
@@ -102,35 +107,51 @@ inductive ToHeader (f : Fn) (head : Nat) :
       Pure (mir.bind ρ b.params (args.map ρ)) b.defs σ →
       ToHeader f head σ next xs h τ → ToHeader f head ρ dst args h τ
 
-theorem path_sound (ok : path f l syms dst args count = true) (h : agrees ρ syms σ) :
-    ∃ head τ, ToHeader f l.header σ dst args head τ ∧ find f l.header = some head ∧
-      ∀ x ∈ head.params, τ x = if x = l.index then ρ x + 1 else ρ x := by
+theorem reached (ok : reach f goal syms dst args count = some terms) (h : agrees ρ syms σ) :
+    ∃ head τ, ToHeader f goal σ dst args head τ ∧ find f goal = some head ∧
+      agrees ρ terms τ := by
   induction count generalizing syms dst args σ with
   | zero => contradiction
   | succ k ih =>
-    rw [path] at ok
+    rw [reach] at ok
     split at ok
     · contradiction
     rename_i b found
-    have ⟨size,rest⟩ := Bool.and_eq_true_iff.mp ok
+    dsimp only at ok
+    split at ok
+    · contradiction
+    rename_i size
     have init : agrees ρ (rebind syms b.params args) (mir.bind σ b.params (args.map σ)) := by
       intro x
-      rw [source_sound σ (beq_iff_eq.mp size)]
+      rw [source_sound σ (by omega)]
       exact h _
-    split at rest
+    split at ok
     · rename_i test
       subst dst
-      refine ⟨b, _, .arrive found, found, ?_⟩
-      intro x m
-      rw [init x,of_decide_eq_true (List.all_eq_true.mp rest x m)]
-      unfold expected
-      split <;> rfl
-    split at rest
+      cases ok
+      exact ⟨b, _, .arrive found, found, init⟩
+    split at ok
     · rename_i next xs out jump ran
       obtain ⟨τ,steps,eqs⟩ := pure_run init ran
-      obtain ⟨head,finalState,more,atHead,vals⟩ := ih rest eqs
+      obtain ⟨head,finalState,more,atHead,vals⟩ := ih ok eqs
       exact ⟨head,finalState,.jump found jump steps more,atHead,vals⟩
     contradiction
+
+theorem path_sound (ok : path f l syms dst args count = true) (h : agrees ρ syms σ) :
+    ∃ head τ, ToHeader f l.header σ dst args head τ ∧ find f l.header = some head ∧
+      ∀ x ∈ head.params, τ x = if x = l.index then ρ x + 1 else ρ x := by
+  unfold path at ok
+  split at ok
+  · rename_i inputs b done atHead
+    obtain ⟨head,τ,steps,found,eqs⟩ := reached done h
+    rw [atHead] at found
+    cases found
+    refine ⟨_,τ,steps,atHead,?_⟩
+    intro x m
+    rw [eqs x,of_decide_eq_true (List.all_eq_true.mp ok x m)]
+    unfold expected
+    split <;> rfl
+  contradiction
 
 def successors : End → List Nat
   | .branch _ y _ n _ => [y,n]
@@ -212,6 +233,7 @@ def allowed (f : Fn) (array : Nat) (o : Op) : Bool :=
   match o with
   | .other 36 [base,_] => base == array
   | .other 40 [base,_,v] => base == array && literalBit f v
+  | .other 53 [base,_,_,_] | .other 54 [base,_,_,_] => base == array
   | _ => false
 
 def flags (f : Fn) (array : Nat) : Bool :=

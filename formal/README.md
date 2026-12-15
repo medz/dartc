@@ -21,6 +21,7 @@ proof does not cover fails.
 | [Index checks](lean/dartc/optimize/bounds.lean) | All incoming edges establish the claimed ranges and a folded guard selects the same successor | [MIR before and after simplification](../tool/formal_bytes.dart) |
 | [Integer text and decisions](lean/dartc/runtime/text.lean) | Decimal segments round trip, temporary stores fit the frame, logical operands run on their selected edges and large shifts discard every bit. |
 | [Byte runs](lean/dartc/optimize/scans.lean) and [word loads](lean/dartc/optimize/bytes.lean) | Only the index advances. The first zero or the end stops a run. Every read fits | Actual MIR, lowered reads and widths in the sieve and generated programs |
+| [Bit stores](lean/dartc/optimize/strides.lean) and [zero counts](lean/dartc/optimize/counts.lean) | Paired addresses fit, masked stores preserve neighboring bytes and a monotone count covers exactly the suffix | [Source loops and lowered memory traces](../tool/formal_counts.dart) including constant and varying strides |
 | [Byte instructions](lean/dartc/isa/bytes.lean) | Both ABIs address the same byte and return the same value. Block placement is a permutation | [Machine code for all argument pairs](../tool/formal_byte_isa.dart) and the two sieve loops |
 | [Walking links](lean/dartc/optimize/chains.lean) | The loop receives the actual link and the other arguments on either edge | Original field reads and the guard and transfers of the lowered loop |
 | [Batched chains](lean/dartc/optimize/chains.lean) | Filling successive grants produces the recursive chain | Construction MIR and the grants, result and words from lowered LIR |
@@ -128,6 +129,25 @@ observed reads and result of the actual LIR, including an empty range.
 The machine checks decode final instruction bytes using argument
 positions from the two calling conventions. They cover the emitted
 operands separately from the register allocator and branch proofs.
+
+`strides.checked` reconstructs the original store path through blocks
+with a single incoming edge. It uses the same range and local list
+obligations as the scan. The pair bound guards even the second address.
+`strides.cover` checks the next position for each dense stride and
+`strides.column` relates a mask to each selected byte. The binding reads
+the two masks and advance from the actual LIR edges. It checks the whole
+resulting list, the write footprint and the bounds on loads and stores.
+The owner has exclusive access during these loads and stores.
+
+`counts.checked` checks the entry comparison, both destinations and
+the returned sum. `counts.crossed` follows the pure path to the comparison
+and back to the loop, binding edge arguments simultaneously. Only the
+true edge can become a suffix count. `counts.monotone` and `counts.suffix`
+justify later hits. `counts.batch` sums all 64 binary digits with no
+carry between columns. The memory checker compares the result with
+the sum of the input bytes and requires contiguous in-bounds reads.
+These proofs assume verified SSA, little-endian words and the semantics
+of the scalar LIR operations. They do not prove the entire emitter.
 
 ## Native call groups and ranges
 

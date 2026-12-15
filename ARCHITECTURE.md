@@ -569,6 +569,22 @@ ones needs no borrow. Otherwise the marker also checks the high bit of
 each original byte. Partial words use individual loads. Both variants
 stay on the owner thread.
 
+For a [private binary list](test/collection/grid.dart), a loop that
+only writes a fixed bit at increasing indices can [fill a progression](
+pub/dartc_optimize/lib/src/strides.dart). No intermediate index may
+escape. A pair of stores shares one comparison with the last index minus
+the stride. At least four stores in sixteen bytes justify two masked
+words. For a stride of three the last selected byte is 15 and the next
+index is 18. A zero stride keeps writing at the same position.
+
+An index and its double both increase without overflow in a successful
+allocation. Once either exceeds a fixed bound, a path that only
+increments the index and a count per zero can [count the suffix](
+pub/dartc_optimize/lib/src/counts.dart) directly. Eight words of flags
+sum to at most eight per byte. Multiplication by eight adjacent ones
+puts the total in the high byte. The owner subtracts it from the number
+of bytes remaining. A partial group needs only individual byte reads.
+
 [Parameter binding](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12703-L12710)
 gives a callee the caller's values. A
 [generative constructor](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4154-L4157)

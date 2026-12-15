@@ -9,6 +9,7 @@ part 'src/chains.dart';
 part 'src/regions.dart';
 part 'src/young.dart';
 part 'src/bytes.dart';
+part 'src/fills.dart';
 part 'src/arguments.dart';
 part 'src/text.dart';
 

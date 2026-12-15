@@ -174,6 +174,23 @@ final class ScanBytes(
   final bool binary,
 ) extends ByteListOp;
 
+/// Count zeros from an in-bounds index through the last binary byte.
+final class CountZeroBytes(
+  final ValueId list,
+  final ValueId start,
+  final ValueId length,
+) extends ByteListOp;
+
+/// Write a constant bit at each index of an in-bounds progression in
+/// a private binary list. A zero stride repeats the same store forever.
+final class FillBits(
+  final ValueId list,
+  final ValueId start,
+  final ValueId last,
+  final ValueId step,
+  final int bit,
+) extends ByteListOp;
+
 /// Index checks precede access. Stores truncate to the low byte.
 final class ReadByte(final ValueId list, final ValueId index)
     extends ByteListOp;
@@ -184,28 +201,34 @@ final class WriteByte(
   final ValueId value,
 ) extends ByteListOp;
 
-ByteListOp _mapByteList(ByteListOp op, ValueId Function(ValueId) value) =>
-    switch (op) {
-      NewByteList(:final classTag, :final length) => NewByteList(
-        classTag,
-        value(length),
-      ),
-      ScanBytes(:final list, :final start, :final length) => ScanBytes(
-        value(list),
-        value(start),
-        value(length),
-        op.binary,
-      ),
-      ReadByte(:final list, :final index) => ReadByte(
-        value(list),
-        value(index),
-      ),
-      WriteByte(:final list, :final index, value: final id) => WriteByte(
-        value(list),
-        value(index),
-        value(id),
-      ),
-    };
+ByteListOp _mapByteList(
+  ByteListOp op,
+  ValueId Function(ValueId) value,
+) => switch (op) {
+  FillBits(:final list, :final start, :final last, :final step, :final bit) =>
+    FillBits(value(list), value(start), value(last), value(step), bit),
+  NewByteList(:final classTag, :final length) => NewByteList(
+    classTag,
+    value(length),
+  ),
+  ScanBytes(:final list, :final start, :final length) => ScanBytes(
+    value(list),
+    value(start),
+    value(length),
+    op.binary,
+  ),
+  CountZeroBytes(:final list, :final start, :final length) => CountZeroBytes(
+    value(list),
+    value(start),
+    value(length),
+  ),
+  ReadByte(:final list, :final index) => ReadByte(value(list), value(index)),
+  WriteByte(:final list, :final index, value: final id) => WriteByte(
+    value(list),
+    value(index),
+    value(id),
+  ),
+};
 
 extension AllocationSite on MirOp {
   ({int tag, int fields})? get heapAllocation => switch (this) {
@@ -394,7 +417,18 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
   ReadBinding() => const [],
   NewChain(:final length) || NewByteList(:final length) => [length],
   ReadByte(:final list, :final index) => [list, index],
-  ScanBytes(:final list, :final start, :final length) => [list, start, length],
+  ScanBytes(:final list, :final start, :final length) ||
+  CountZeroBytes(
+    :final list,
+    :final start,
+    :final length,
+  ) => [list, start, length],
+  FillBits(:final list, :final start, :final last, :final step) => [
+    list,
+    start,
+    last,
+    step,
+  ],
   WriteByte(:final list, :final index, :final value) => [list, index, value],
   ClassTag(:final receiver) ||
   ReadField(:final receiver) ||

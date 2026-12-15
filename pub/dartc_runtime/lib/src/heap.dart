@@ -234,13 +234,21 @@ LirFunction _array(PageServices pages, Declaration id, int stride) {
   );
   _abort(exhausted, pages);
   final payload = stride == 1 ? length : b.scaled(length, stride);
-  final bytes = b.offset(payload, heapFormat.payload);
+  final bytes = b.alignedBytes(b.offset(payload, heapFormat.payload));
   final result = b.add(
     CallDirect(
-      allocateInitialized,
+      allocateObject,
       [tag, bytes],
       collects: true,
       signature: _returnsReference,
+    ),
+  );
+  // Clear the type, elements and final padding even on a recycled grant.
+  final start = heapFormat.offsetOf(0);
+  b.add(
+    CallDirect(
+      (library: 'libc', name: 'memset'),
+      [b.offset(result, start), b.number(0), b.offset(bytes, -start)],
     ),
   );
   b.add(StoreWord(result, length, .word, heapFormat.count));

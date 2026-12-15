@@ -110,8 +110,15 @@ reservation and reset the entire payload, alternating the two tags for
 each pair of calls. The last possible store index is four million and
 the last increment cannot overflow. The faster search checks a full
 word only when eight initialized bytes remain. All writes are one. Keep
-the plain byte search as an independent comparator. Both versions visit
-every multiple starting at twice each prime. The independent oracle counts
+the plain byte search as an independent comparator. Also measure the
+word search with `-DPAIRS` on both C and assembly. Each pair of stores
+advances by twice the stride. After the first prime above half the limit
+there are no remaining stores. Sum the binary bytes of the suffix to
+count its zeros. Adding `-DMASKS` to the paired controls replaces dense
+stores with two masked words. A stride of three visits positions 0, 3,
+6, 9, 12 and 15, so the next position is 18. Check the whole window
+before either load. All versions visit every multiple starting at
+twice each prime. The independent oracle counts
 by least prime factor. The longer input uses thirty-two pairs instead of four.
 
 ```c sieve.caller.c
@@ -157,6 +164,20 @@ int main(void) {
 #include <stdint.h>
 #include <string.h>
 
+#ifdef MASKS
+static inline int64_t mark(uint8_t *a, int64_t j, int64_t n,
+                           int step, uint64_t lo, uint64_t hi) {
+  for (; j + 15 <= n; j += step) {
+    uint64_t pair[2];
+    memcpy(pair, a + j, 16);
+    pair[0] |= lo;
+    pair[1] |= hi;
+    memcpy(a + j, pair, 16);
+  }
+  return j;
+}
+#endif
+
 int64_t sieve(uint8_t *a, int64_t n) {
   int64_t count = 0;
   for (int64_t i = 2; i <= n; i++) {
@@ -174,8 +195,38 @@ int64_t sieve(uint8_t *a, int64_t n) {
     while (i <= n && a[i]) i++;
     if (i > n) break;
   prime:
+#ifdef PAIRS
+    if (n < i + i) {
+      int64_t ones = 0;
+      for (int64_t j = i; j + 7 <= n; j += 8) {
+        uint64_t word;
+        memcpy(&word, a + j, sizeof word);
+        ones += (word * UINT64_C(0x0101010101010101)) >> 56;
+      }
+      for (int64_t j = i + ((n + 1 - i) & -8); j <= n; j++) ones += a[j];
+      return count + (n + 1 - i) - ones;
+    }
+    count++;
+    int64_t j = i + i;
+#ifdef MASKS
+    if (i <= 4) {
+      const uint64_t even = UINT64_C(0x0001000100010001);
+      const uint64_t third = UINT64_C(0x0001000001000001);
+      const uint64_t fourth = UINT64_C(0x0000000100000001);
+      if (i == 2) j = mark(a, j, n, 16, even, even);
+      if (i == 3) j = mark(a, j, n, 18, third, third << 8);
+      if (i == 4) j = mark(a, j, n, 16, fourth, fourth);
+    }
+#endif
+    for (; j <= n - i; j += 2 * i) {
+      a[j] = 1;
+      a[j + i] = 1;
+    }
+    if (j <= n) a[j] = 1;
+#else
     count++;
     for (int64_t j = i + i; j <= n; j += i) a[j] = 1;
+#endif
   }
   return count;
 }
@@ -209,6 +260,61 @@ SIEVE:
   clz x4, x4
   add x2, x2, x4, lsr #3
 3:
+#ifdef PAIRS
+  add x8, x2, x2
+  cmp x8, x1
+  b.gt 8f
+  add x3, x3, #1
+  mov x4, x8
+#ifdef MASKS
+  cmp x2, #4
+  b.gt 15f
+  mov x12, #16
+  mov x10, #0x0000000100000001
+  b.eq 11f
+  cmp x2, #2
+  mov x10, #0x0001000100010001
+  b.eq 11f
+  mov x12, #18
+  mov x10, #1
+  orr x10, x10, x10, lsl #24
+  orr x10, x10, x10, lsl #48
+  lsl x11, x10, #8
+  b 12f
+11:
+  mov x11, x10
+12:
+  sub x13, x1, #15
+  cmp x4, x13
+  b.gt 15f
+13:
+  add x14, x0, x4
+  ldp x9, x15, [x14]
+  add x4, x4, x12
+  orr x9, x9, x10
+  orr x15, x15, x11
+  stp x9, x15, [x14]
+  cmp x4, x13
+  b.le 13b
+  cmp x4, x1
+  b.gt 6f
+15:
+#endif
+  add x9, x4, x2
+  cmp x9, x1
+  b.gt 10f
+4:
+  strb w5, [x0, x4]
+  strb w5, [x0, x9]
+  add x4, x4, x8
+  add x9, x9, x8
+  cmp x9, x1
+  b.le 4b
+  cmp x4, x1
+  b.gt 6f
+10:
+  strb w5, [x0, x4]
+#else
   add x3, x3, #1
   add x4, x2, x2
   cmp x4, x1
@@ -218,6 +324,7 @@ SIEVE:
   add x4, x4, x2
   cmp x4, x1
   b.le 4b
+#endif
 6:
   add x2, x2, #1
   b 1b
@@ -228,6 +335,27 @@ SIEVE:
   cbz w4, 3b
   add x2, x2, #1
   b 5b
+#ifdef PAIRS
+8:
+  sub x4, x1, x2
+  add x3, x3, x4
+  add x3, x3, #1
+9:
+  cmp x2, x7
+  b.gt 10f
+  ldr x4, [x0, x2]
+  add x2, x2, #8
+  mul x4, x4, x6
+  sub x3, x3, x4, lsr #56
+  b 9b
+10:
+  cmp x2, x1
+  b.gt 7f
+  ldrb w4, [x0, x2]
+  add x2, x2, #1
+  sub x3, x3, x4
+  b 10b
+#endif
 7:
   mov x0, x3
   ret
@@ -259,6 +387,60 @@ sieve:
   shr $3, %rdx
   add %rdx, %rcx
 3:
+#ifdef PAIRS
+  lea (%rcx,%rcx), %r10
+  cmp %rsi, %r10
+  jg 8f
+  inc %rax
+  mov %r10, %rdx
+#ifdef MASKS
+  cmp $4, %rcx
+  jg 15f
+  mov $16, %r8d
+  movabs $0x0000000100000001, %r10
+  je 11f
+  cmp $2, %rcx
+  movabs $0x0001000100010001, %r10
+  je 11f
+  mov $18, %r8d
+  movabs $0x0001000001000001, %r10
+  movabs $0x0100000100000100, %r11
+  jmp 12f
+11:
+  mov %r10, %r11
+12:
+  lea -15(%rsi), %r9
+  cmp %r9, %rdx
+  jg 14f
+13:
+  or %r10, (%rdi,%rdx)
+  or %r11, 8(%rdi,%rdx)
+  add %r8, %rdx
+  cmp %r9, %rdx
+  jle 13b
+14:
+  movabs $0x0101010101010101, %r8
+  lea -7(%rsi), %r9
+  lea (%rcx,%rcx), %r10
+  cmp %rsi, %rdx
+  jg 6f
+15:
+#endif
+  lea (%rdx,%rcx), %r11
+  cmp %rsi, %r11
+  jg 10f
+4:
+  movb $1, (%rdi,%rdx)
+  movb $1, (%rdi,%r11)
+  add %r10, %rdx
+  add %r10, %r11
+  cmp %rsi, %r11
+  jle 4b
+  cmp %rsi, %rdx
+  jg 6f
+10:
+  movb $1, (%rdi,%rdx)
+#else
   inc %rax
   lea (%rcx,%rcx), %rdx
   cmp %rsi, %rdx
@@ -268,6 +450,7 @@ sieve:
   add %rcx, %rdx
   cmp %rsi, %rdx
   jle 4b
+#endif
 6:
   inc %rcx
   jmp 1b
@@ -278,6 +461,27 @@ sieve:
   je 3b
   inc %rcx
   jmp 5b
+#ifdef PAIRS
+8:
+  lea 1(%rax,%rsi), %rax
+  sub %rcx, %rax
+9:
+  cmp %r9, %rcx
+  jg 10f
+  mov (%rdi,%rcx), %rdx
+  add $8, %rcx
+  imul %r8, %rdx
+  shr $56, %rdx
+  sub %rdx, %rax
+  jmp 9b
+10:
+  cmp %rsi, %rcx
+  jg 7f
+  movzbl (%rdi,%rcx), %edx
+  inc %rcx
+  sub %rdx, %rax
+  jmp 10b
+#endif
 7:
   ret
 .section .note.GNU-stack,"",@progbits

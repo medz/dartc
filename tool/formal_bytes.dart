@@ -5,11 +5,12 @@ Future<void> _checkBytes(StringBuffer out) async {
   for (final (file, names, binary) in [
     ('bench/programs/sieve.dart', ['listSieve', 'byteSieve'], true),
     ('test/collection/scan.dart', ['gaps'], false),
+    ('test/collection/grid.dart', ['free'], true),
   ]) {
     final bodies = await _userMir(file);
     for (final name in names) {
       final f = bodies.values.singleWhere((f) => f.declaration.name == name);
-      _checkRanges(out, f);
+      _checkRanges(out, f, fills: binary);
       final after = f.optimize();
       verifyMir(after, .functionOptimization, const {});
       final scan = [
@@ -36,6 +37,7 @@ Future<void> _checkBytes(StringBuffer out) async {
   for (final binary in scans.keys) {
     _scanTraces(out, binary);
   }
+  _bitTraces(out);
 }
 
 // The inputs and expected read footprint are independent of the lowered
@@ -97,7 +99,12 @@ void _scanTraces(StringBuffer out, bool binary) {
   }
 }
 
-void _checkRanges(StringBuffer out, MirFunction f, {bool control = false}) {
+void _checkRanges(
+  StringBuffer out,
+  MirFunction f, {
+  bool control = false,
+  bool fills = false,
+}) {
   final range = IndexRanges.analyze(f).single;
   final checked = simplifyIndexChecks(f);
   verifyMir(checked, .functionOptimization, const {});
@@ -109,7 +116,9 @@ void _checkRanges(StringBuffer out, MirFunction f, {bool control = false}) {
   final check = 'bounds.check $size $claims $source';
   out.writeln('example : $check $dest = true := by decide +kernel');
   _rewrote(f.blocks.length - checked.blocks.length, 'index tests');
-  _checkScan(out, checked, encode, control);
+  final filled = fills ? _checkFills(out, checked, encode) : checked;
+  _checkScan(out, filled, encode, control);
+  if (fills) _checkCounts(out, scanByteRuns(filled), encode);
   if (!control) return;
   // Supply a different incoming value for the very same proof.
   final first = f.blocks.first;
@@ -183,6 +192,9 @@ String Function(MirOp) _byteEncoding(MirFunction f) {
     NewByteList(:final classTag) when classTag == tag => encode(32, op),
     ReadByte() => encode(36, op),
     WriteByte() => encode(40, op),
+    FillBits(bit: 0) => encode(53, op),
+    FillBits(bit: 1) => encode(54, op),
+    CountZeroBytes() => encode(52, op),
     ScanBytes(:final binary) => encode(binary ? 44 : 48, op),
     StaticCall(:final target, :final signature) => opaque((
       target,

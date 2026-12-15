@@ -112,6 +112,7 @@ bool _binaryBytes(MirFunction f, ValueId list, Map<ValueId, MirOp> ops) {
     for (final (_, op) in b.definitions) {
       if (!mirInputs(op).contains(list)) continue;
       if (op is ReadByte && op.list == list) continue;
+      if (op is FillBits && op.list == list) continue;
       if (op is WriteByte &&
           op.list == list &&
           (_literalIs(ops[op.value], 0) || _literalIs(ops[op.value], 1))) {

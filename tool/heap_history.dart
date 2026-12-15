@@ -68,7 +68,10 @@ extension on _Comparison {
     );
     if (!references) _sdk(name, source, more, expected, p.args);
     final kind = name == 'record_sum' ? 'sum' : name;
-    for (final kernel in [kind, if (kind == 'sieve') 'bytes']) {
+    for (final kernel in [
+      kind,
+      if (kind == 'sieve') ...['bytes', 'pairs', 'masks'],
+    ]) {
       final short = _reference(p, kernel, binary, answer, work, 1);
       final long = _reference(p, kernel, longer, expected.value, more, copies);
       _hot('$name ($kernel)', short, long, more - work);
@@ -92,7 +95,12 @@ extension on _Comparison {
     final caller = extract(structure ? 'structures.c' : '$kind.caller.c');
     if (structure) extract('structures.h');
     if (kind == 'objects') extract('observations.h');
-    final stem = structure ? 'structures' : kernel;
+    final paired = kernel == 'pairs' || kernel == 'masks';
+    final stem = structure
+        ? 'structures'
+        : paired
+        ? kind
+        : kernel;
     if (kind == 'trees') extract('tree.h');
     final arch = _host.split('-').last;
     for (final (tool, source) in [('c', 'kernel.c'), ('assembly', '$arch.S')]) {
@@ -101,6 +109,8 @@ extension on _Comparison {
         '-g0',
         '-fwrapv',
         if (p.name == 'record_sum') '-DRECORD',
+        if (paired) '-DPAIRS',
+        if (kernel == 'masks') '-DMASKS',
         if (structure) '-D${kind.toUpperCase()}',
         if (kind == 'sum' || structure) '-DREPEATS=$copies',
         if (kind == 'sieve') '-DROUNDS=${4 * copies}',

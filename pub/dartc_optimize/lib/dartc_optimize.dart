@@ -8,6 +8,8 @@ part 'src/constructions.dart';
 part 'src/boolean_returns.dart';
 part 'src/bounds.dart';
 part 'src/scans.dart';
+part 'src/counts.dart';
+part 'src/strides.dart';
 part 'src/leaf_calls.dart';
 part 'src/readers.dart';
 part 'src/parallel.dart';
@@ -53,7 +55,9 @@ extension MirOptimization on MirFunction {
       constructInLoops(
         accumulateSums(
           _foldBooleanReturns(
-            scanByteRuns(simplifyIndexChecks(_foldLocalValues(this))),
+            _foldScans(
+              fillBitRuns(simplifyIndexChecks(_foldLocalValues(this))),
+            ),
           ),
         ),
       ),

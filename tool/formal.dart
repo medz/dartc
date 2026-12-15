@@ -54,6 +54,7 @@ part 'formal_chains.dart';
 part 'formal_collection.dart';
 part 'formal_byte_isa.dart';
 part 'formal_bytes.dart';
+part 'formal_counts.dart';
 part 'formal_control.dart';
 part 'formal_grants.dart';
 part 'formal_heap.dart';

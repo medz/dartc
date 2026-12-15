@@ -124,7 +124,8 @@ int _arrayGrants(List<String> lines) {
           }
           m.store(start - 8, 531);
           for (var i = 0; i < extent; i += 8) {
-            m.store(start + i, 187 + i);
+            // Dirty all eight bytes, including the final word's padding.
+            m.store(start + i, 0x4142434445464748 + i);
           }
           m.store(start + extent, 719);
           final result = known
