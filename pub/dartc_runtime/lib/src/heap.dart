@@ -37,9 +37,9 @@ const youngCursor = _cursor, youngLimit = _limit;
 const youngFresh = _fresh, youngGrant = _grant;
 
 extension on WordBlock {
-  void grant(ValueId heap, ValueId base) {
+  void grant(ValueId heap, ValueId base, {ValueId? cursor}) {
     final sequence = add(LoadWord(heap, .word, _grant));
-    add(StoreWord(heap, base, .word, _cursor));
+    add(StoreWord(heap, cursor ?? base, .word, _cursor));
     add(StoreWord(heap, base, .word, _fresh));
     add(StoreWord(heap, offset(sequence, 1), .word, _grant));
   }
@@ -379,20 +379,22 @@ final class _Allocator(
 
   LirFunction build() {
     final reuse = storage.indexed;
-    final entry = f.block(2), attempt = f.block(1), short = f.block();
-    final fits = f.block(), later = storage._rootless ? null : f.block();
-    final exhausted = later == null ? short : f.block();
-    again = f.block();
-    grow = f.block();
-    final tag = entry.parameters.first;
-    bytes = entry.parameters.last;
+    final entry = f.block(2);
+    final [tag, request] = entry.parameters;
+    bytes = request;
+    if (storage._rootless) {
+      final arena = _Arena(f, entry, pages, _reserve);
+      final (b, base) = arena.reissue(bytes);
+      _tag(b, base, tag);
+      return f.finish(signature: _returnsReference);
+    }
+
+    final attempt = f.block(1), short = f.block(), fits = f.block();
     CallDirect collect() =>
         CallDirect(collectGarbage, [], collects: true, capture: capture);
     if (everyAllocation) entry.add(collect());
     heap = entry.add(DataAddress(heapState));
     entry.end = Jump(attempt.edge([entry.number(everyAllocation ? 1 : 0)]));
-
-    collected = attempt.parameters.single;
     final cursor = attempt.add(LoadWord(heap, .word, _cursor));
     final limit = attempt.add(LoadWord(heap, .word, _limit));
     final after = attempt.add(AddI64(cursor, bytes));
@@ -403,21 +405,22 @@ final class _Allocator(
     );
     fits.add(StoreWord(heap, after, .word, _cursor));
     if (everyAllocation) fits.add(StoreWord(heap, after, .word, _limit));
-    fits.add(StoreWord(cursor, tag, .word));
-    fits.end = Return(cursor);
+    _tag(fits, cursor, tag);
 
+    final later = f.block(), exhausted = f.block();
+    again = f.block();
+    grow = f.block();
+    collected = attempt.parameters.single;
     start = short.add(LoadWord(heap, .word, _start));
     end = short.add(LoadWord(heap, .word, _end));
     retry = attempt.edge([collected]);
-    if (later != null && reuse) {
+    if (reuse) {
       _tryRefill(short, later, exhausted);
     } else {
-      if (later != null) {
-        final more = short.add(SignedLessI64(limit, end));
-        short.end = Branch(more, later.edge(), exhausted.edge());
-        later.add(CallDirect(_nextHole, [limit]));
-        later.end = Jump(retry);
-      }
+      final more = short.add(SignedLessI64(limit, end));
+      short.end = Branch(more, later.edge(), exhausted.edge());
+      later.add(CallDirect(_nextHole, [limit]));
+      later.end = Jump(retry);
       exhausted.end = Branch(collected, grow.edge(), again.edge());
     }
     // Zero until collection, one after a full walk, two after a young one.
@@ -426,6 +429,11 @@ final class _Allocator(
     final to = reuse ? grow.add(AddI64(end, bytes)) : after;
     _growArena(to, reuse ? end : null);
     return f.finish(signature: _returnsReference);
+  }
+
+  void _tag(WordBlock fits, ValueId cursor, ValueId tag) {
+    fits.add(StoreWord(cursor, tag, .word));
+    fits.end = Return(cursor);
   }
 
   void _tryRefill(WordBlock short, WordBlock later, WordBlock exhausted) {

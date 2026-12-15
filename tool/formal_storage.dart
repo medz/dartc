@@ -41,7 +41,7 @@ Future<void> _arrayStorage(List<String> lines) async {
           );
           check(bytes, end, true);
           check(bytes, start + bytes - 1, false);
-          if (!empty && !always) check(96, end, false);
+          if (!always) check(96, end, false);
         }
       }
     });
@@ -53,6 +53,7 @@ void _reissue(List<String> lines) {
   for (final (unit, linux) in [(4, false), (4, true), (1, true)]) {
     // Saving a callee register does not make it a root.
     final frames = FrameUses()..include([], [], {0: 32});
+    _issued(lines, unit, linux, frames);
     final m = _HeapTrace(unit, linux, frames: frames);
     for (final n in [1, 16381, 16382]) {
       m.allocate(3, n);
@@ -68,6 +69,77 @@ void _reissue(List<String> lines) {
       check([], prior, false);
     }
   }
+}
+
+/// Start without a mapping. Observe the same allocator that the compiled
+/// program calls, including growth and a later, smaller request.
+void _issued(List<String> lines, int unit, bool linux, FrameUses frames) {
+  _HeapTrace fresh() => _HeapTrace(unit, linux, frames: frames, open: false);
+  final m = fresh();
+  final state = _HeapTrace._symbols[heapState]!;
+  final access = <int>[], maps = <int>[], failed = <int>[];
+  void touch(int at, int length) {
+    if (state <= at && at < state + heapStateBytes) {
+      access.add(at - state + length);
+    }
+  }
+
+  m.observeBytes = (_, at, length) => touch(at, length);
+  m.observeWrite = touch;
+  m.afterCall = (target, args, result) {
+    if (target == _HeapTrace._map) maps.add(args[1]);
+  };
+  const capacity = 1 << 33;
+  const requests = [24, 65536, 65544, 16, capacity, capacity + 8];
+  for (final size in requests) {
+    final prior = m._state(youngGrant), high = m._state(48);
+    final last = high == 0 ? 0 : high - _HeapTrace.arena;
+    maps.clear();
+    access.clear();
+    try {
+      const tag = 2;
+      final result = m.call(allocateObject, [tag, size]);
+      final data = [
+        result - _HeapTrace.arena,
+        m.load(result),
+        m._relative(8),
+        m._relative(youngCursor),
+        m._relative(youngLimit),
+        m._relative(youngFresh),
+        m._state(youngGrant),
+        m._relative(48),
+        access,
+        maps,
+      ];
+      void check(List<Object> seen, bool ok) => lines.add(
+        'example : collection.issued $tag $size $prior $last ⟨${seen.join(', ')}⟩ = $ok := by decide +kernel',
+      );
+      check(data, true);
+      if (size == 65544) {
+        check([...data]..[3] = size - 8, false);
+        check([...data]..[8] = [...access, 64], false);
+      }
+    } catch (e) {
+      if (e != _HeapTrace._abort) rethrow;
+      failed.add(size);
+    }
+  }
+  final missing = fresh();
+  missing.system = (name, _) {
+    if (name == _HeapTrace._map.name) return -1;
+    if (name == _HeapTrace._abort.name) throw _HeapTrace._abort;
+    throw StateError(name);
+  };
+  var aborted = false;
+  try {
+    missing.call(allocateObject, [2, 24]);
+  } catch (e) {
+    if (e != _HeapTrace._abort) rethrow;
+    aborted = true;
+  }
+  lines.add(
+    'example : collection.rejected $requests $failed $aborted = true := by decide +kernel',
+  );
 }
 
 typedef _Storage = (int, int, int, int);

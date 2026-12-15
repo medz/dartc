@@ -106,7 +106,7 @@ final class const HeapStorage._(
         roots.suspended == null &&
         !roots.untyped &&
         !layouts.any((c) => c.weak != null)) {
-      return const HeapStorage._(_budget + 8, rootless: true);
+      return const HeapStorage._(_end + 8, rootless: true);
     }
     if (!everyAllocation && layouts.any((c) => c.stride != 0)) {
       return const HeapStorage._(heapStateBytes, indexed: true);

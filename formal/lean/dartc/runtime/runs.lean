@@ -327,13 +327,16 @@ def indexedBytes : Nat :=
   let bins := 4096 / 8 + (33 - 12 + 1)
   184 + 7 * 64 * 16 + 8 * ((bins + 63) / 64 + bins)
 
+def stateBytes (always empty : Bool) :=
+  if always then 96 else if empty then 56 else indexedBytes
+
 def storage (always empty : Bool) (lower first count limit state layouts maps : Nat) : Bool :=
-  decide (count = (if always || empty then 96 else indexedBytes) ∧
+  decide (count = stateBytes always empty ∧
     count = state ∧ (layouts = 0 ↔ always = false ∧ empty = true) ∧
     (maps = 0 ↔ empty = true) ∧ lower ≤ first ∧ first + count ≤ limit)
 
 theorem storage_sound (ok : storage always empty lower first count limit state layouts maps = true)
-    (i : Nat) (touched : i < if always || empty then 96 else indexedBytes) :
+    (i : Nat) (touched : i < stateBytes always empty) :
     lower ≤ first + i ∧ first + i < first + count ∧ first + i < limit := by
   obtain ⟨size, _, _, _, lo, hi⟩ := of_decide_eq_true ok
   omega

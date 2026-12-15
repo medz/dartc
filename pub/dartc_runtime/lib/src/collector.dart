@@ -28,28 +28,18 @@ final class _Collector(
   bool get reuse => features.storage.indexed;
 
   LirFunction build() {
-    final entry = f.block(), first = f.block(), failed = f.block();
-    final mapped = f.block(), young = f.block();
-    heap = entry.add(DataAddress(heapState));
-    start = entry.add(LoadWord(heap, .word, _start));
-    entry.end = Branch(start, young.edge(), first.edge());
-
-    final block = _mapPages(first, pages, first.number(features.mapped));
-    first.end = Branch(
-      first.add(EqualI64(block, first.number(-1))),
-      failed.edge(),
-      mapped.edge(),
-    );
-    _abort(failed, pages);
-    _open(mapped, block);
-
-    end = young.add(LoadWord(heap, .word, _end));
+    final entry = f.block();
+    final arena = _Arena(f, entry, pages, features.mapped);
     if (features.storage._rootless) {
-      young.grant(heap, start);
-      young.add(StoreWord(heap, end, .word, _limit));
-      young.end = Return(young.number(0));
+      final (ready, _) = arena.reissue(entry.number(0));
+      ready.end = Return(ready.number(0));
       return f.finish();
     }
+    heap = arena.heap;
+    start = arena.start;
+    _open(arena.opened, arena.address);
+    final young = arena.prior;
+    end = young.add(LoadWord(heap, .word, _end));
     final full = f.block(), walk = f.block();
     granules = young.lineIndex(start, end);
     if (reuse) {
@@ -123,16 +113,11 @@ final class _Collector(
   }
 
   void _open(WordBlock mapped, ValueId block) {
-    mapped.add(StoreWord(heap, block, .word, _start));
     final last = mapped.offset(block, _chunk);
     mapped.grant(heap, block);
     // Collecting before every allocation keeps the limit at the cursor.
     mapped.add(StoreWord(heap, everyAllocation ? block : last, .word, _limit));
     mapped.add(StoreWord(heap, last, .word, _end));
-    if (features.storage._rootless) {
-      mapped.end = Return(mapped.number(0));
-      return;
-    }
     mapped.add(StoreWord(heap, mapped.number(1), .word, _epoch));
     if (reuse) {
       final back = mapped.offset(block, _reserve);
@@ -453,5 +438,56 @@ final class _Collector(
     }
     _push(enqueue.add, heap, reference);
     enqueue.end = Jump(next);
+  }
+}
+
+/// Both the first collection and later ones operate on one reservation.
+/// A program without live roots can take its entire grant on the miss
+/// edge itself. No call or frame walk is needed to reclaim the old grant.
+final class _Arena(
+  final WordBuilder f,
+  WordBlock entry,
+  PageServices pages,
+  int mapped,
+) {
+  final first = f.block(),
+      failed = f.block(),
+      opened = f.block(),
+      prior = f.block();
+  late final ValueId heap, start, address;
+
+  this {
+    heap = entry.add(DataAddress(heapState));
+    start = entry.add(LoadWord(heap, .word, _start));
+    entry.end = Branch(start, prior.edge(), first.edge());
+    address = _mapPages(first, pages, first.number(mapped));
+    first.end = Branch(
+      first.add(EqualI64(address, first.number(-1))),
+      failed.edge(),
+      opened.edge(),
+    );
+    _abort(failed, pages);
+    opened.add(StoreWord(heap, address, .word, _start));
+  }
+
+  /// Only the bounds and grant number can outlive this operation.
+  (WordBlock, ValueId) reissue(ValueId bytes) {
+    final ready = f.block(2), claim = f.block();
+    opened.end = Jump(ready.edge([address, opened.offset(address, _chunk)]));
+    prior.end = Jump(
+      ready.edge([start, prior.add(LoadWord(heap, .word, _end))]),
+    );
+    final [base, limit] = ready.parameters;
+    ready.end = Branch(
+      ready.add(SignedLessI64(ready.number(_reserve), bytes)),
+      failed.edge(),
+      claim.edge(),
+    );
+    final after = claim.add(AddI64(base, bytes));
+    final high = claim.larger(after, limit);
+    claim.add(StoreWord(heap, high, .word, _end));
+    claim.add(StoreWord(heap, high, .word, _limit));
+    claim.grant(heap, base, cursor: after);
+    return (claim, base);
   }
 }

@@ -450,6 +450,17 @@ The same expression bounds the collector's actual clearing range in
 in this program is the allocation budget. A truncated mapping or an
 indexed state with only the budget prefix must fail.
 
+In [renew](../test/collection/renew.dart) no reference remains live at
+any allocation. With no external or weak roots either, the collector
+can reissue storage on the miss edge. `collection.issued_sound` proves
+that the object fits and that its end partitions the grant into occupied
+and available bytes. The previous cursor cannot be restored. The binding
+starts the allocator without a prior mapping. It observes its system
+requests, state reads and writes, and the header and bounds after a
+growing and then a shrinking request. These include the reservation
+limit, the next word and a failed mapping. It assumes aligned positive
+requests and the target mapping service's contiguous result or error.
+
 ## Frame index
 
 `frame_index.lookup` proves lookup by induction over ordered sites within

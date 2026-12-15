@@ -179,4 +179,49 @@ theorem reissue_sound {roots base limit prior cursor fresh stop grant}
   | root h => simp at h
   | field _ _ ih => exact ih
 
+-- An allocation that cannot retain a prior object can also consume a
+-- prefix while renewing. All addresses below are relative to the mapping.
+structure Issued where
+  result : Nat
+  header : Nat
+  start : Nat
+  cursor : Nat
+  limit : Nat
+  fresh : Nat
+  epoch : Nat
+  high : Nat
+  accesses : List Nat
+  maps : List Nat
+
+def issued (tag size prior last : Nat) (s : Issued) : Bool :=
+  decide (0 < size ∧ size ≤ 2^33 ∧ last ≤ 2^33 ∧
+    s.maps = (if last = 0 then [2^33] else []) ∧
+    (∀ stop ∈ s.accesses, stop ≤ 56) ∧
+    s.result = 0 ∧ s.header = tag ∧ s.start = 0 ∧
+    s.cursor = size ∧ s.fresh = 0 ∧ s.epoch = (prior + 1) % 2^64 ∧
+    s.limit = max (max last 65536) size ∧ s.high = s.limit)
+
+theorem issued_sound {tag size prior last s}
+    (ok : issued tag size prior last s = true) :
+    s.cursor = s.result + size ∧ s.result = s.fresh ∧ s.epoch ≠ prior ∧
+    last ≤ s.limit ∧ s.cursor ≤ s.limit ∧ s.limit ≤ 2^33 ∧
+    (∀ i, i < s.limit ↔ (s.result ≤ i ∧ i < s.cursor) ∨
+                        (s.cursor ≤ i ∧ i < s.high)) ∧
+    (∀ stop ∈ s.accesses, stop ≤ 56) := by
+  obtain ⟨_, cap, priorBound, _, bounded, origin, _, _, next, fresh, epoch, hi, same⟩ :=
+    of_decide_eq_true ok
+  refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, ?_, bounded⟩
+  intro i
+  omega
+
+def rejected (requests failed : List Nat) (mapFailed : Bool) : Bool :=
+  decide (failed = requests.filter (fun n => 2^33 < n) ∧ mapFailed = true)
+
+theorem rejection_sound {requests failed mapFailed}
+    (h : rejected requests failed mapFailed = true) :
+    ∀ n ∈ requests, n ∈ failed ↔ 2^33 < n := by
+  obtain ⟨rfl, _⟩ := of_decide_eq_true h
+  intro n m
+  simp [m]
+
 end collection

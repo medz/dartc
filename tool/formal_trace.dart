@@ -6,6 +6,7 @@ final class _HeapTrace(
   final int unit,
   final bool linux, {
   final bool fixed = false,
+  bool open = true,
   final FrameUses? frames,
   final Map<int, HeapLayout>? shapes,
   final bool observers = false,
@@ -79,7 +80,7 @@ final class _HeapTrace(
 
   this {
     data(heapLayouts, HeapLayout.encode(classes));
-    call(collectGarbage, const []);
+    if (open) call(collectGarbage, const []);
   }
 
   void data(String symbol, Uint8List bytes) {

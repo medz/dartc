@@ -697,8 +697,13 @@ emitted caller map has no live references and there are no global,
 suspended, untyped or weak roots, nothing can reach a previous allocation.
 A full collection can then grant the committed range again in constant
 time. Advancing the grant number invalidates earlier region cursors.
-Only the arena needs mapping. A single live slot or register, or incomplete
-caller information, keeps tracing enabled. Collection before every allocation
+On a miss the allocator can take the requested prefix in that same step.
+The [reservation](pub/dartc_runtime/lib/src/collector.dart) maps only the
+arena on first use. The first and subsequent grants share a check against
+the reservation. The high address covers both the prior extent and this
+request. Only the bounds and grant fields need storage, through byte 55.
+A single live slot or register, or incomplete caller information, keeps
+tracing enabled. Collection before every allocation
 also keeps tracing enabled and needs only the fixed state fields.
 
 The [image check](tool/formal_storage.dart) compares a live array across
