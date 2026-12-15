@@ -981,6 +981,14 @@ checks reject a later use through an alias, a short reservation even
 when the proposed capacity changes too, a different address, a
 collecting call and returning the beginning of a nontrivial chain.
 
+The same reservation pass serves chains and complete trees. For each
+eligible private builder, [oneOwner](lean/dartc/lowering/reuse.lean)
+compares the external clients found in MIR with the arity and each
+destination argument count after lowering. Making the builder a root,
+taking a reference to it or adding another client forces the ordinary
+signature. The separate region and layout checks above and below
+establish which values can share storage and how much they need.
+
 [Tail calls](lean/dartc/optimize/walks.lean) use the MIR execution
 relation for a terminating run. Under locality of primitive operations,
 the new entry initializes the same arguments and each back edge simulates

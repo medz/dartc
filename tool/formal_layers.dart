@@ -42,6 +42,7 @@ Future<int> _layers(List<String> lines) async {
       decimalText: 2,
       commandError: 1,
     };
+    _destinationChecks(lines, bodies, main, make, calls, counts);
     final arities = inputs.arities(counts)!;
     if (arities[builder] != 2) throw StateError('No destination for $builder');
     LirFunction lower(MirFunction f) {

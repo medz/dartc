@@ -33,6 +33,18 @@ Future<int> _borrowedChains(List<String> lines) async {
       if (t.name.startsWith('print<')) t: 1,
     allocateObject: 2,
   };
+  for (final builder in bodies.values) {
+    if (builder.blocks case [BasicBlock(definitions: [(_, NewChain())])]) {
+      _destinationChecks(
+        lines,
+        bodies.values.toList(),
+        main,
+        builder,
+        calls,
+        counts,
+      );
+    }
+  }
   final arities = inputs.arities(counts)!;
   LirFunction lower(MirFunction f) {
     verifyMir(f, .functionOptimization, counts);
@@ -260,4 +272,73 @@ MirFunction _lateUse(
     throw StateError('A later read still needs the original chain.');
   }
   return later;
+}
+
+/// A second client or an exported constructor must keep the ordinary
+/// ABI. Derive the client list directly from MIR, before indexing calls.
+void _destinationChecks(
+  List<String> lines,
+  List<MirFunction> bodies,
+  MirFunction main,
+  MirFunction builder,
+  HeapCalls calls,
+  Map<Declaration, int> counts,
+) {
+  final target = builder.declaration;
+  const peer = (library: 'clients', name: 'other');
+  const v = ValueId(0);
+  final first = main.declaration;
+  for (final (exported, other) in [
+    (false, null),
+    (true, null),
+    (false, MirFunction(peer, main.blocks, signature: main.signature)),
+    (
+      false,
+      MirFunction(peer, [
+        BasicBlock(BlockId(0), [], [(v, FunctionReference(target))], Return(v)),
+      ]),
+    ),
+  ]) {
+    final roots = [first, if (exported) target, if (other != null) peer];
+    final all = [...bodies, ?other];
+    final clients = [main, ?other];
+    final inputs = CallInputs(all, roots, closed: calls);
+    var exposed = roots.contains(target);
+    final arities = inputs.arities({
+      ...counts,
+      if (other != null) peer: other.parameters.length,
+    })!;
+    LirFunction lower(MirFunction f) => f.lower(
+      inputs: inputs,
+      heapCalls: calls,
+      literal: (s) => s,
+      symbol: (d) => d.name,
+    );
+    final n = lower(builder).parameters.length;
+    if (n != arities[target]) {
+      throw StateError('Unmatched reservation for $target');
+    }
+    final users = <int>[];
+    final actual = <(int, int)>[];
+    for (final (i, f) in clients.indexed) {
+      for (final block in f.blocks) {
+        for (final (_, op) in block.definitions) {
+          if (op is FunctionReference && op.target == target) exposed = true;
+          if (op is StaticCall && op.target == target) users.add(i);
+        }
+      }
+      for (final block in lower(f).blocks) {
+        for (final (_, op) in block.definitions) {
+          if (op is CallDirect && op.target == target) {
+            actual.add((i, op.arguments.length));
+          }
+        }
+      }
+    }
+    void check(List<(int, int)> values, bool ok) => lines.add(
+      'example : reuse.destination $exposed $users $n $values = $ok := by decide +kernel',
+    );
+    check(actual, true);
+    check([...actual]..[0] = (actual.first.$1, n == 1 ? 2 : 1), false);
+  }
 }

@@ -18,112 +18,83 @@ final class _ConstructionGrants(CallInputs inputs, HeapCalls calls) {
   final chains = <Declaration>{};
 
   this {
-    _chains(inputs, calls);
-    for (final body in inputs.bodies) {
-      final target = body.declaration;
-      if (!calls.collecting.contains(target) ||
-          !body.signature.returnsReference ||
-          !body.callees.contains(target)) {
-        continue;
-      }
-      final shape = _Layers.recognize(body);
-      if (shape == null) continue;
-      final incoming = inputs._incoming[(target, body.parameters.single)];
-      if (incoming == null) continue;
-      final callers = {
-        for (final (from, _) in incoming)
-          if (from != target) from,
-      };
-      if (callers.length != 1 || !inputs.roots.contains(callers.single)) {
-        continue;
-      }
-      final owner = inputs[callers.single]!;
-      final area = _plan(owner, target, shape, calls);
-      if (area == null) continue;
-      final readers = _readers(inputs, owner, target, shape);
-      if (readers == null) continue;
-      sums.addAll(readers);
-      builders[target] = shape;
-      owners[owner.declaration] = area;
-    }
-  }
-
-  // The same buffer suffices for private chains consumed in sequence.
-  void _chains(CallInputs inputs, HeapCalls calls) {
-    final members = <Declaration, Map<Declaration, NewChain>>{};
+    final groups = <Declaration, Map<Declaration, NewChain>>{};
     for (final f in inputs.bodies) {
+      final target = f.declaration;
       if (!f.signature.returnsReference ||
-          !calls.collecting.contains(f.declaration)) {
+          f.parameters.length != 1 ||
+          !calls.collecting.contains(target)) {
         continue;
       }
+      final n = f.parameters.single;
       if (f.blocks
           case [
             BasicBlock(
-              parameters: [final n],
               definitions: [(final id, final NewChain chain)],
               end: Return(:final value),
             ),
           ]
           when id == value && n == chain.length) {
-        final incoming = inputs._incoming[(f.declaration, n)];
-        if (incoming == null || incoming.isEmpty) continue;
-        final owner = incoming.first.$1;
-        if (incoming.any((arg) => arg.$1 != owner)) continue;
-        (members[owner] ??= {})[f.declaration] = chain;
-      }
-    }
-    if (members.isEmpty) return;
-    for (final body in inputs.bodies) {
-      final group = members[body.declaration];
-      if (group == null ||
-          body.blocks.length != 1 ||
-          body.blocks.single.end is! Return) {
+        final caller = _caller(inputs, target, n);
+        if (caller != null) (groups[caller] ??= {})[target] = chain;
         continue;
       }
-      final area = _scratch(body, inputs, calls, group);
+      if (!f.callees.contains(target)) continue;
+      final shape = _Layers.recognize(f);
+      if (shape == null) continue;
+      final caller = _caller(inputs, target, n);
+      if (caller == null || !inputs.roots.contains(caller)) continue;
+      final owner = inputs[caller]!;
+      final bounds = _LoopBounds(owner);
+      final area = _plan(owner, calls, {target}, (call, block, keep) {
+        final rank = call.arguments.single;
+        final depth = keep ? bounds.literal(rank) : bounds.bound(rank, block);
+        if (depth == null) return null;
+        final bytes = shape.bytes(depth);
+        return bytes == null ? null : (shape.tag, bytes);
+      }, keepFirst: true);
+      if (area == null) continue;
+      final readers = _readers(inputs, owner, target, shape);
+      if (readers == null) continue;
+      sums.addAll(readers);
+      builders[target] = shape;
+      owners[caller] = area;
+    }
+    for (final MapEntry(key: caller, value: group) in groups.entries) {
+      final body = inputs[caller]!;
+      if (body.blocks.length != 1 || body.blocks.single.end is! Return) {
+        continue;
+      }
+      final area = _plan(body, calls, group.keys.toSet(), (call, _, _) {
+        final chain = group[call.target]!;
+        final n = inputs._literals[(caller, call.arguments.single)];
+        final width = heapFormat.allocationSize(chain.values.length);
+        if (n == null || n < 0 || n > heapFormat.groupLength(width)) {
+          return null;
+        }
+        return (chain.classTag, n * width);
+      }, keepFirst: false);
       if (area == null) continue;
       chains.addAll(group.keys);
-      owners[body.declaration] = area;
+      owners[caller] = area;
     }
   }
 
-  static _Area? _scratch(
-    MirFunction f,
+  // A private builder can receive space from exactly one external caller.
+  static Declaration? _caller(
     CallInputs inputs,
-    HeapCalls calls,
-    Map<Declaration, NewChain> group,
+    Declaration target,
+    ValueId n,
   ) {
-    final b = f.blocks.single;
-    final uses = f.regions(calls)[b.id]!;
-    ValueId? first;
-    var tag = 0, bytes = 0, until = -1;
-    for (final (i, (id, op)) in b.definitions.indexed) {
-      if (!_movesCursor(op, calls)) continue;
-      if (op is! StaticCall) return null;
-      final chain = group[op.target];
-      final end = uses[i];
-      if (chain == null || end == null || i <= until) return null;
-      until = end;
-      final n = inputs._literals[(f.declaration, op.arguments.single)];
-      final stride = heapFormat.allocationSize(chain.values.length);
-      if (n == null || n < 0 || n > heapFormat.groupLength(stride)) {
-        return null;
-      }
-      if (n == 0) continue;
-      if (first == null) {
-        first = id;
-        tag = chain.classTag;
-      }
-      if (n * stride > bytes) bytes = n * stride;
+    final incoming = inputs._incoming[(target, n)];
+    if (incoming == null) return null;
+    Declaration? caller;
+    for (final (from, _) in incoming) {
+      if (from == target) continue;
+      if (caller != null && caller != from) return null;
+      caller = from;
     }
-    if (first == null) return null;
-    return (
-      targets: group.keys.toSet(),
-      first: first,
-      tag: tag,
-      kept: 0,
-      transient: bytes,
-    );
+    return caller;
   }
 
   // Every external argument to a reader must come from this builder.
@@ -176,43 +147,43 @@ final class _ConstructionGrants(CallInputs inputs, HeapCalls calls) {
     return sums.isEmpty ? null : sums;
   }
 
+  // Only the first result can outlive its region. Other results share
+  // the suffix of the grant, one at a time. No collection may intervene.
   static _Area? _plan(
     MirFunction body,
-    Declaration target,
-    _Layers shape,
     HeapCalls calls,
-  ) {
+    Set<Declaration> targets,
+    (int, int)? Function(StaticCall, BlockId, bool) extent, {
+    required bool keepFirst,
+  }) {
     final uses = body.regions(calls);
-    final bounds = _LoopBounds(body);
     ValueId? first;
-    var kept = 0, transient = 0;
+    var tag = 0, kept = 0, transient = 0;
     for (final block in body.blocks) {
       final regions = uses[block.id]!;
       var until = -1;
       for (final (i, (id, op)) in block.definitions.indexed) {
-        if (op is StaticCall && op.target == target) {
-          final arg = op.arguments.single;
-          if (first == null) {
-            if (block.id != body.blocks.first.id) return null;
-            final depth = bounds.literal(arg);
-            if (depth == null) return null;
-            final bytes = shape.bytes(depth);
-            if (bytes == null) return null;
-            first = id;
-            kept = bytes;
-          } else {
-            final last = regions[i];
-            if (last == null || i <= until) return null;
-            until = last;
-            final depth = bounds.bound(arg, block.id);
-            if (depth == null) return null;
-            final bytes = shape.bytes(depth);
-            if (bytes == null) return null;
-            if (bytes > transient) transient = bytes;
-          }
-        } else if (_movesCursor(op, calls)) {
-          // A collection could reclaim part of the unfinished grant.
-          return null;
+        if (!_movesCursor(op, calls)) continue;
+        if (op is! StaticCall || !targets.contains(op.target)) return null;
+        final keep = keepFirst && first == null;
+        if (!keep) {
+          final last = regions[i];
+          if (last == null || i <= until) return null;
+          until = last;
+        }
+        final allocation = extent(op, block.id, keep);
+        if (allocation == null) return null;
+        final (kind, bytes) = allocation;
+        if (bytes == 0) continue;
+        if (first == null) {
+          if (block.id != body.blocks.first.id) return null;
+          first = id;
+          tag = kind;
+        }
+        if (keep) {
+          kept = bytes;
+        } else if (bytes > transient) {
+          transient = bytes;
         }
       }
     }
@@ -222,9 +193,9 @@ final class _ConstructionGrants(CallInputs inputs, HeapCalls calls) {
       return null;
     }
     return (
-      targets: {target},
+      targets: targets,
       first: first,
-      tag: shape.tag,
+      tag: tag,
       kept: kept,
       transient: transient,
     );

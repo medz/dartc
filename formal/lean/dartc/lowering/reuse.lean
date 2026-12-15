@@ -4,6 +4,31 @@ import dartc.optimize.regions
 namespace reuse
 open mir
 
+-- Exposing a unary builder or sharing it with another caller must keep
+-- its ordinary arity. Check every external call in the lowered program.
+def privateTo (exposed : Bool) (users : List Nat) : Prop :=
+  exposed = false ∧ users ≠ [] ∧ ∀ u ∈ users, users.head? = some u
+
+instance (e : Bool) (us : List Nat) : Decidable (privateTo e us) := by
+  unfold privateTo
+  infer_instance
+
+def destination (exposed : Bool) (users : List Nat)
+    (params : Nat) (calls : List (Nat × Nat)) : Bool :=
+  let n := if privateTo exposed users then 2 else 1
+  decide (params = n ∧ calls = users.map fun u => (u, n))
+
+theorem oneOwner (h : destination e us n cs = true) :
+    (n = 2 ↔ privateTo e us) ∧ cs = us.map fun u => (u, n) := by
+  unfold destination at h
+  split at h
+  · simp only [decide_eq_true_eq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact ⟨iff_of_true rfl ‹privateTo e us›, rfl⟩
+  · simp only [decide_eq_true_eq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact ⟨iff_of_false (by decide) ‹¬ privateTo e us›, rfl⟩
+
 structure Site where
   start : Nat
   stop : Nat
