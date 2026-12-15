@@ -51,3 +51,56 @@ extension on _Lowering {
     }
   }
 }
+
+/// A private decimal view can be formatted in the writer's frame.
+/// Keep the original program if it needs either service for anything else.
+Map<Declaration, MirFunction> decimalOutputs(Iterable<MirFunction> bodies) {
+  final output = <Declaration, MirFunction>{};
+  for (final body in bodies) {
+    final digits = <ValueId, ValueId>{};
+    var writes = false;
+    for (final b in body.blocks) {
+      for (final (id, op) in b.definitions) {
+        if (op is IntegerText) return const {};
+        if (op is IntToString) digits[id] = op.value;
+        if (op case StaticCall(target: consoleLine)) writes = true;
+        if (op case FunctionReference(target: consoleLine)) return const {};
+      }
+    }
+    if (!writes && digits.isEmpty) continue;
+    if (!writes || digits.isEmpty) return const {};
+    final remaining = digits.keys.toSet();
+    final blocks = <BasicBlock<MirOp>>[];
+    for (final b in body.blocks) {
+      final defs = <(ValueId, MirOp)>[];
+      for (final (id, op) in b.definitions) {
+        if (op case StaticCall(target: consoleLine, :final arguments)) {
+          final text = arguments.single;
+          if (!remaining.remove(text)) return const {};
+          defs.add((id, StaticCall(decimalLine, [digits[text]!])));
+        } else {
+          if (mirInputs(op).any(digits.containsKey)) return const {};
+          if (op is! IntToString) defs.add((id, op));
+        }
+      }
+      if (b.end case Return(:final value) when digits.containsKey(value)) {
+        return const {};
+      }
+      if (b.end case Branch(:final condition)
+          when digits.containsKey(condition)) {
+        return const {};
+      }
+      for (final edge in b.end.edges) {
+        // A loop might execute the writer more often than the conversion.
+        if (edge.block.index <= b.id.index ||
+            edge.arguments.any(digits.containsKey)) {
+          return const {};
+        }
+      }
+      blocks.add(BasicBlock(b.id, b.parameters, defs, b.end, cold: b.cold));
+    }
+    if (remaining.isNotEmpty) return const {};
+    output[body.declaration] = body.withBlocks(blocks);
+  }
+  return output;
+}

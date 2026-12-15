@@ -28,7 +28,8 @@ import 'package:dartc_driver/dartc_driver.dart'
         SsaCommandImage,
         ProgramAssembly,
         linkExecutable,
-        linuxMainStackQuery;
+        linuxMainStackQuery,
+        writeDecimalLine;
 import 'package:dartc_frontend/dartc_frontend.dart';
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/mir.dart';
@@ -67,6 +68,7 @@ part 'formal_iteration.dart';
 part 'formal_initialization.dart';
 part 'formal_leaf.dart';
 part 'formal_lifetime.dart';
+part 'formal_lines.dart';
 part 'formal_linux.dart';
 part 'formal_loops.dart';
 part 'formal_parallel.dart';

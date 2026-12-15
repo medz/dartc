@@ -5,7 +5,7 @@ part of 'formal.dart';
 /// at the actual call, including the context argument.
 Future<void> _checkIteration(String lean, String bin) async {
   final out = StringBuffer(
-    'import dartc.runtime.text\nimport dartc.optimize.leaf\nimport dartc.optimize.scalars\n'
+    'import dartc.runtime.lines\nimport dartc.runtime.text\nimport dartc.optimize.leaf\nimport dartc.optimize.scalars\n'
     'import dartc.optimize.affine\nimport dartc.optimize.bytes\nimport dartc.optimize.bounds\nimport dartc.optimize.scans\nimport dartc.optimize.strides\nimport dartc.optimize.counts\nopen mir\n',
   );
   for (final name in ['sum', 'record_sum']) {
@@ -16,6 +16,8 @@ Future<void> _checkIteration(String lean, String bin) async {
   _affineCases(out);
   await _checkBytes(out);
   await _checkText(out);
+  _lineCalls(out);
+  _rewrote(_lineWrites(out), 'decimal console lines');
   _iterationWorker(
     out,
     loops.values.singleWhere((f) => f.declaration.name == 'fold'),

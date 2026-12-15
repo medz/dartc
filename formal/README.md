@@ -20,6 +20,7 @@ proof does not cover fails.
 | [Conditional edges and finalizers](lean/dartc/runtime/lifetime.lean) | Lookup prefers a matching key to an empty slot. Marking closes the reachable graph without self-supporting keys. Offers are optional and unique. Active native obligations are consumed exactly once | Lookup and collector LIR, cleared fields, callback addresses, arguments and charges through two shutdowns |
 | [Index checks](lean/dartc/optimize/bounds.lean) | All incoming edges establish the claimed ranges and a folded guard selects the same successor | [MIR before and after simplification](../tool/formal_bytes.dart) |
 | [Integer text and decisions](lean/dartc/runtime/text.lean) | Decimal segments round trip, temporary stores fit the frame, logical operands run on their selected edges and large shifts discard every bit. |
+| [Decimal lines](lean/dartc/runtime/lines.lean) | Removing private views preserves observable steps and their order. Partial writes reconstruct the decimal digits and newline | [Source and transformed MIR, system calls from the emitted writer](../tool/formal_lines.dart) |
 | [Byte runs](lean/dartc/optimize/scans.lean) and [word loads](lean/dartc/optimize/bytes.lean) | Only the index advances. The first zero or the end stops a run. Every read fits | Actual MIR, lowered reads and widths in the sieve and generated programs |
 | [Bit stores](lean/dartc/optimize/strides.lean) and [zero counts](lean/dartc/optimize/counts.lean) | Paired addresses fit, masked stores preserve neighboring bytes and a monotone count covers exactly the suffix | [Source loops and lowered memory traces](../tool/formal_counts.dart) including constant and varying strides |
 | [Byte instructions](lean/dartc/isa/bytes.lean) | Both ABIs address the same byte and return the same value. Block placement is a permutation | [Machine code for all argument pairs](../tool/formal_byte_isa.dart) and the two sieve loops |
@@ -77,6 +78,17 @@ nonnegative word. At each tested source body the word-only stack bound
 is checked against both emitted prologues before and after optimization.
 These frame observations rely on the interval allocator reusing spill slots
 and on comparisons remaining in their defining block.
+
+[Decimal lines](lean/dartc/runtime/lines.lean) checks that no transfer or
+other operation observes a removed view. All block paths advance, so a
+conversion cannot move into a loop. It assumes well-formed SSA and
+the value relation established by decimal conversion. At the write site
+the LIR interpreter records the descriptor, the requested bytes and the
+successful prefix at each attempt. It supplies interrupted writes, short
+writes and a full pipe followed by readiness. The checker requires every
+retry to name exactly the unwritten suffix. The operating system's
+eventual readiness and its handling of permanent failures are outside the
+theorem. The binding checks the frame bounds and the poll arguments.
 
 ## Command arguments and loops
 

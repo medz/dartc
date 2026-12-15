@@ -42,6 +42,7 @@ const libraryServices = {
   nativeAllocate,
   nativeFree,
 };
+const decimalLine = (library: 'dartc:runtime', name: 'decimalLine');
 const decimalText = (library: 'dartc:runtime', name: 'decimalText');
 const consoleHookSlot = 'dartc.consoleHook';
 
@@ -69,11 +70,28 @@ const decimalBufferBytes = 8 + maxDecimalBytes;
 /// Digits grow backwards so the loop needs no reversal or size prepass.
 LirFunction formatDecimal() {
   final f = WordBuilder(decimalText);
-  final begin = f.block(2), digits = f.block(2), sign = f.block(1);
-  final negative = f.block(), finish = f.block(1);
+  final begin = f.block(2);
   final [value, buffer] = begin.parameters;
-  final zero = begin.number(0), ten = begin.number(10);
   final end = begin.offset(buffer, decimalBufferBytes);
+  final finish = decimalDigits(f, begin, value, end);
+  final start = finish.parameters.single;
+  final header = finish.offset(start, -8);
+  finish.add(StoreWord(header, finish.add(SubI64(end, start)), .word));
+  finish.end = Return(header);
+  return f.finish();
+}
+
+/// Place the decimal representation immediately before [end]. The
+/// continuation takes the address of its first byte as its only input.
+WordBlock decimalDigits(
+  WordBuilder f,
+  WordBlock begin,
+  ValueId value,
+  ValueId end,
+) {
+  final digits = f.block(2), sign = f.block(1);
+  final negative = f.block(), finish = f.block(1);
+  final zero = begin.number(0), ten = begin.number(10);
   final signed = begin.add(SignedLessI64(value, zero));
   final magnitude = begin.add(
     SelectI64(signed, begin.add(SubI64(zero, value)), value),
@@ -90,11 +108,7 @@ LirFunction formatDecimal() {
   final minus = negative.offset(first, -1);
   negative.add(StoreWord(minus, negative.number(45), .byte));
   negative.end = Jump(finish.edge([minus]));
-  final start = finish.parameters.single;
-  final header = finish.offset(start, -8);
-  finish.add(StoreWord(header, finish.add(SubI64(end, start)), .word));
-  finish.end = Return(header);
-  return f.finish();
+  return finish;
 }
 
 /// A zero-initialized callback slot. A closed program with no reachable setter

@@ -22,6 +22,7 @@ final class _Codegen(
     _signatures = verifies
         ? {
             consoleLine: 1,
+            decimalLine: 1,
             argumentAt: 2,
             parseArgument: 2,
             commandError: 1,
@@ -95,11 +96,17 @@ final class _Codegen(
           );
     String symbol(Declaration id) =>
         symbols[id] ?? imports[id] ?? _serviceSymbol(id);
+    final render = simplifies && persistent && !checkBridgeStack
+        ? decimalOutputs(scheduled)
+        : const <Declaration, MirFunction>{};
+    for (final body in render.values) {
+      _verifyMir(body, .functionOptimization, closed: true);
+    }
     final inputs = !simplifies || checkBridgeStack || everyAllocation
         ? null
         : CallInputs(scheduled, roots);
     Fragment emit(MirFunction body) {
-      final lir = body.lower(
+      final lir = (render[body.declaration] ?? body).lower(
         literal: (s) => _literals[s]!,
         symbol: symbol,
         bindings: bindings,

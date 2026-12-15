@@ -48,6 +48,8 @@ List<LirFunction> _helpers(
   bool collectsAlways,
 ) => [
   if (called.contains(_serviceSymbol(decimalText))) formatDecimal(),
+  if (called.contains(_serviceSymbol(decimalLine)))
+    writeDecimalLine(linux: target.system == .linux),
   if (called.contains(_serviceSymbol(argumentAt))) readArgument(),
   if (called.contains(_serviceSymbol(parseArgument))) parseCommandInteger(),
   if (called.contains(_serviceSymbol(commandError)))
@@ -210,7 +212,9 @@ LirFunction? _commandEntry(
   required bool events,
 }) {
   final ignoreBrokenPipes =
-      target.system == .linux && called.contains(_serviceSymbol(consoleLine));
+      target.system == .linux &&
+      (called.contains(_serviceSymbol(consoleLine)) ||
+          called.contains(_serviceSymbol(decimalLine)));
   final resources = called.contains(_serviceSymbol(closeResourcesAtExit));
   if (mode == .unused && !ignoreBrokenPipes && !events && !resources) {
     return null;

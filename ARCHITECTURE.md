@@ -513,7 +513,18 @@ lines with one `write` and borrows long strings for `writev`. If stdout would
 block, the sink waits for it to become writable and resumes at the first
 unwritten byte. When the callers
 establish a small upper bound on the UTF-8 length, only that many bytes plus
-the newline need stack storage. `dartc_linker` resolves local
+the newline need stack storage.
+
+When every decimal view has just one direct console use and neither
+service has other users, a closed program can build the entire line
+backwards in the writer's frame. The digits and newline need at most
+21 bytes. The integer travels to the writer in place of a temporary
+string. Require forward edges throughout each rewritten function so
+a conversion cannot move into a loop. The same digit loop and the same short-write path serve both
+forms. [Public print contract](src/sdk/std/lib/core/print.dart#L7-L18) ·
+[Decimal conversion](src/sdk/std/lib/core/int.dart#L391-L396)
+
+`dartc_linker` resolves local
 calls. The platform writes the ELF image or writes and signs the Mach-O image.
 The unused C exports, allocator and collector are absent. [Public library declaration](src/sdk/std/lib/core/print.dart) ·
 [Native runs and image sizes](https://github.com/medz/dartc/pull/292)

@@ -130,14 +130,11 @@ const _pipeBuffer = 512;
 LirFunction _boundedLine(int maximum, {required bool linux}) {
   final f = WordBuilder(consoleLine);
   final start = f.block(1), copy = f.block(2), append = f.block();
-  final send = f.block(2), incomplete = f.block(), stalled = f.block();
-  final done = f.block();
   final text = start.parameters.single,
       length = start.add(LoadWord(text, .word));
   final first = start.offset(text, 8),
       buffer = start.add(StackSpace(maximum + 1));
   final end = start.add(AddI64(buffer, length));
-  final zero = start.number(0), one = start.number(1);
   start.end = Branch(length, copy.edge([first, buffer]), append.edge());
   final [src, dst] = copy.parameters;
   copy.add(StoreWord(dst, copy.add(LoadWord(src, .byte)), .byte));
@@ -148,7 +145,31 @@ LirFunction _boundedLine(int maximum, {required bool linux}) {
     append.edge(),
   );
   append.add(StoreWord(end, append.number(10), .byte));
-  append.end = Jump(send.edge([buffer, append.add(AddI64(length, one))]));
+  return _sendLine(f, append, buffer, length, linux);
+}
+
+LirFunction writeDecimalLine({required bool linux}) {
+  final f = WordBuilder(decimalLine);
+  final start = f.block(1);
+  final buffer = start.add(StackSpace(maxDecimalBytes + 1));
+  final end = start.offset(buffer, maxDecimalBytes);
+  start.add(StoreWord(end, start.number(10), .byte));
+  final ready = decimalDigits(f, start, start.parameters.single, end);
+  final first = ready.parameters.single;
+  return _sendLine(f, ready, first, ready.add(SubI64(end, first)), linux);
+}
+
+LirFunction _sendLine(
+  WordBuilder f,
+  WordBlock ready,
+  ValueId buffer,
+  ValueId length,
+  bool linux,
+) {
+  final send = f.block(2), incomplete = f.block(), stalled = f.block();
+  final done = f.block();
+  final zero = ready.number(0), one = ready.number(1);
+  ready.end = Jump(send.edge([buffer, ready.add(AddI64(length, one))]));
   final [at, left] = send.parameters;
   final wrote = send.add(CallDirect(_write, [one, at, left]));
   final remainder = send.add(SubI64(left, wrote));

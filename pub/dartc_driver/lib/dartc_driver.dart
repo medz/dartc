@@ -59,6 +59,7 @@ export 'package:dartc_ir/ssa.dart' show Declaration;
 export 'package:dartc_ir/verify.dart' show SsaVerificationError;
 export 'package:dartc_object/dartc_object.dart' show DataFragment, NativeObject;
 
+export 'src/console.dart' show writeDecimalLine;
 export 'src/output.dart' show recursiveMutexFor, writeNativeLibrary;
 
 export 'src/runtime_sources.dart' show readRuntimePatches;
