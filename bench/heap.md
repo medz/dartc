@@ -143,9 +143,15 @@ Set `DARTC_BENCH_LOG` to a fresh JSON Lines file to retain each sample.
 CI uploads it with the logs for each native host and commit. For each
 round, `order` lists the indices into `arms`. The nanoseconds and resident
 bytes in each arm remain in round order. Successive rounds reverse the
-order within pairs. The same build driver measures both self-builds and
-a second baseline. The compiler command and the program have separate
-series. Work is the stated iteration count or one complete invocation
+order within pairs. Compiler commands and compiled programs have separate
+series. The native compiler measurements use the requested number of
+rounds for both inputs, with a warmup and a duplicate baseline in each.
+In `same-entry` both compilers build the candidate's generated entry
+with symbols. Check the previous compiler against its first output and
+the candidate against the image made by the serial compiler. In `self`
+the same build driver builds each revision from its own checkout and
+compares the result with the compiler it ran. Keep their sizes separate.
+Work is the stated iteration count or one complete invocation
 when a program has no uniform unit of repetition.
 
 Each native comparison starts with 16 launches per arm (`native`).

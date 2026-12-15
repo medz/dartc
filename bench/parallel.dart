@@ -94,15 +94,7 @@ void _compilerRuns(
 ) {
   final previous = args.elementAtOrNull(2);
   final rounds = int.parse(args.elementAtOrNull(3) ?? '1');
-  _selfBuild(
-    compiler,
-    args[1],
-    scratch,
-    probe,
-    previous,
-    native,
-    args.length == 6 ? 1 : rounds,
-  );
+  _selfBuild(compiler, args[1], scratch, probe, previous, native, rounds);
   if (args case [_, _, final old, _, final builder, final base]) {
     _selfHosts(builder, old, compiler, base, scratch, rounds);
   }
@@ -239,7 +231,6 @@ void _selfBuild(
   print('\n## Compiler self-builds\n');
   final serial = '${scratch.path}/compiler-serial';
   final automatic = '${scratch.path}/compiler-auto';
-  final rebuilt = '${scratch.path}/rebuilt';
   final observed = '${scratch.path}/observed';
   final common = [source, '--symbols', '--report-backend'];
   _run(compiler, [...common, '--parallel=0', '-o', serial]);
@@ -249,30 +240,23 @@ void _selfBuild(
     '-o',
     automatic,
   ]);
-  // Alternate which compiler runs first. Compare every result with the
-  // first output from the same revision, outside the timed interval.
-  final baseline = '${scratch.path}/previous';
-  final builds = [
-    if (previous != null)
-      (
-        native ? 'Previous native compiler' : 'Previous dispatcher',
-        previous,
-        native ? '--parallel' : '--workers=2',
-        baseline,
-      ),
-    ('Parallel compiler', automatic, '--parallel', automatic),
-  ];
-  for (var i = 0; i < rounds; i++) {
-    final order = i.isEven ? builds : builds.reversed;
-    for (final (label, exe, flag, reference) in order) {
-      _measure(label, exe, [...common, flag, '-o', rebuilt]);
-      if (i == 0 && reference == baseline) {
-        File(rebuilt).renameSync(baseline);
-      } else {
-        _run('cmp', [reference, rebuilt]);
-      }
-    }
-  }
+  _buildSeries(
+    'same-entry',
+    scratch,
+    rounds,
+    before: previous == null
+        ? null
+        : (
+            exe: previous,
+            args: [...common, native ? '--parallel' : '--workers=2', '-o'],
+            expected: null,
+          ),
+    after: (
+      exe: automatic,
+      args: [...common, '--parallel', '-o'],
+      expected: automatic,
+    ),
+  );
   final symbol = (_run('nm', [automatic]).stdout as String)
       .split('\n')
       .singleWhere((s) => s.endsWith(' dartc:runtime.worker'));
@@ -307,24 +291,57 @@ void _selfHosts(
   int rounds,
 ) {
   print('\n## Self-hosting from each revision\n');
+  _Build revision(String root, String compiler) => (
+    exe: builder,
+    args: [
+      '--checkout=${Directory(root).absolute.path}',
+      '--with=${File(compiler).absolute.path}',
+    ],
+    expected: compiler,
+  );
+
+  _buildSeries(
+    'self',
+    scratch,
+    rounds,
+    before: revision(base, previous),
+    after: revision(Directory.current.path, compiler),
+  );
+}
+
+typedef _Build = ({String exe, List<String> args, String? expected});
+
+/// Each series warms all arms, then rotates both orders of every pair.
+/// The previous compiler's output for a new entry is pinned at warmup.
+void _buildSeries(
+  String kind,
+  Directory scratch,
+  int rounds, {
+  required _Build? before,
+  required _Build after,
+}) {
   final arms = [
-    ('before', base, previous),
-    ('after', Directory.current.path, compiler),
-    ('control', base, previous),
+    if (before != null) ('before', before),
+    ('after', after),
+    if (before != null) ('control', before),
   ];
+  final baseline = '${scratch.path}/$kind-baseline';
   for (var round = -1; round < rounds; round++) {
     final order = benchOrder(round < 0 ? 0 : round, arms.length);
     for (final (position, id) in order.indexed) {
-      final (name, root, exe) = arms[id];
-      final output = '${scratch.path}/self-$id';
-      final report = _measure('$round $name', builder, [
-        '--checkout=${Directory(root).absolute.path}',
-        '--with=${File(exe).absolute.path}',
+      final (name, build) = arms[id];
+      final output = '${scratch.path}/$kind-$id';
+      final report = _measure('$round $name', build.exe, [
+        ...build.args,
         output,
       ]);
-      _run('cmp', [exe, output]);
+      if (round < 0 && name == 'before' && build.expected == null) {
+        File(output).renameSync(baseline);
+      } else {
+        _run('cmp', [build.expected ?? baseline, output]);
+      }
       if (round >= 0) {
-        recordMeasurement('self', name, {
+        recordMeasurement(kind, name, {
           'round': round,
           'position': position,
           'textBytes': textBytes(output),
