@@ -88,8 +88,20 @@ typedef _Input = (Declaration, ValueId);
 /// parameters. Stop at literals and refuse unknown callers or producers.
 final class CallInputs(
   final List<MirFunction> bodies,
-  final Iterable<Declaration> roots,
-) {
+  final Iterable<Declaration> roots, {
+  final HeapCalls closed = noHeapCalls,
+}) {
+  late final _grants = closed.collecting.isEmpty
+      ? null
+      : _ConstructionGrants(this, closed);
+
+  /// The LIR of a private constructor may receive a destination.
+  Map<Declaration, int>? arities(Map<Declaration, int>? source) {
+    final builders = _grants?.builders;
+    if (source == null || builders == null || builders.isEmpty) return source;
+    return {...source, for (final name in builders.keys) name: 2};
+  }
+
   late final _incoming = _index();
   final _literals = <_Input, int>{};
 

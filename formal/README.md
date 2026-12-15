@@ -30,6 +30,7 @@ proof does not cover fails.
 | [Tail calls](lean/dartc/optimize/walks.lean) | A returning traversal gives the same result and effects after loop conversion | The fresh entry and the original and rewritten definitions and transfers |
 | [Walking links](lean/dartc/optimize/chains.lean) | The loop receives the actual link and the other arguments on either edge | Original field reads and the guard and transfers of the lowered loop |
 | [Bounded lengths](lean/dartc/lowering/inputs.lean) | Every arrival satisfies the bound and the byte product fits a signed word. A refill keeps the tail in the register used by the link store | [MIR arguments, grant bytes and machine continuations](../tool/formal_inputs.dart) |
+| [Level construction](lean/dartc/lowering/layers.lean) | Each group covers fresh earlier nodes once, grants do not overlap and the sum preserves wrapping arithmetic. | [The binding](../tool/formal_layers.dart) checks the source arms, caller instructions, writes, reads, identities and results. |
 | [Batched chains](lean/dartc/optimize/chains.lean) | Filling successive grants produces the recursive chain | Construction MIR and the grants, result and words from lowered LIR |
 | [Scalar call trees](lean/dartc/optimize/scalars.lean) | Accepted control and call edges descend and ordinary callees fit in the declared stack bound | MIR and frame bounds returned by `scalarWork` |
 | [Native service frames](lean/dartc/optimize/scalars.lean) | Every active chain of accepted calls fits its entry bound | Service LIR, `callFrameBounds` and emitted heap frames |
@@ -785,3 +786,32 @@ the step, comparison, branch and cold block. It checks that lowering adds
 only arithmetic and a comparison before branching and proves equality of the
 loop arguments on both paths for any values of the two addresses. Changing
 an accumulator or following a prediction after a mismatch must fail.
+
+### Level construction and traversal
+
+[The layer checker](lean/dartc/lowering/layers.lean) gives each node a
+different whole-object slot. For all arities at least two and all finite
+nonnegative ranks, the child intervals exactly partition every slot
+except the root. Each interval precedes its parent. The queue shortens
+by the arity minus one until the cursors meet. After the root, each
+descending group is complete. Updating the lower bound from the first
+child reaches the first leaf and cannot stop earlier. The sum agrees
+with the recursive sum in 64-bit arithmetic, including overflow.
+
+[The binding](../tool/formal_layers.dart) passes the constructor MIR from
+both sides of terminal expansion to an object interpreter. It evaluates
+the two paths through the reader symbolically, including the order and
+multiplicity of the child terms. Lean compares the resulting prediction
+with every store, reference read, slot, result and returned address from
+the lowered code on dirty storage. For each caller Lean reads the actual
+LIR test, transfers, increment, allocation, destination argument and uses.
+A proposed protected region has to be closed under every incoming edge
+except the passing test. An induction on arrivals bounds the rank and
+proves that a temporary cannot reach the retained range or overrun the
+allocation. Negative cases move the encoded offset and its claim together,
+reuse the wrong address, introduce a collection or change a guard.
+
+This relies on verified SSA, the closed direct-call graph, accurate call
+effects, the allocator's contiguous grant and the existing word-operation
+semantics. The interpreter checks the actual finite images. The general
+index and sum theorems do not depend on the tested depths.

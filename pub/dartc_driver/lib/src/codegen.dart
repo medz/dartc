@@ -105,15 +105,16 @@ final class _Codegen(
           );
     String symbol(Declaration id) =>
         symbols[id] ?? imports[id] ?? _serviceSymbol(id);
-    final render = simplifies && persistent && !checkBridgeStack
-        ? decimalOutputs(scheduled)
-        : const <Declaration, MirFunction>{};
-    _verifyPrepared(render.values);
+    final functions = simplifies && persistent && !checkBridgeStack
+        ? _render(scheduled)
+        : scheduled;
+    final closed = persistent ? heapCalls : noHeapCalls;
     final inputs = !simplifies || checkBridgeStack || everyAllocation
         ? null
-        : CallInputs(scheduled, roots);
+        : CallInputs(functions, roots, closed: closed);
+    final arities = inputs?.arities(_signatures) ?? _signatures;
     Fragment emit(MirFunction body) {
-      final lir = (render[body.declaration] ?? body).lower(
+      final lir = body.lower(
         literal: (s) => _literals[s]!,
         symbol: symbol,
         bindings: bindings,
@@ -123,7 +124,7 @@ final class _Codegen(
         heapCalls: heapCalls,
         inputs: inputs,
       );
-      if (_signatures case final checked?) verifyLir(lir, checked);
+      if (arities case final checked?) verifyLir(lir, checked);
       return _compileFunction(
         target,
         lir,
@@ -134,7 +135,7 @@ final class _Codegen(
     }
 
     return (
-      fragments: [...scheduled.map(emit), ...helpers],
+      fragments: [...functions.map(emit), ...helpers],
       imports: {
         if (helpers.isNotEmpty) ...[
           for (final d in _threadImports.keys) d.name,
@@ -143,6 +144,13 @@ final class _Codegen(
         ],
       },
     );
+  }
+
+  List<MirFunction> _render(List<MirFunction> functions) {
+    final render = decimalOutputs(functions);
+    if (render.isEmpty) return functions;
+    _verifyPrepared(render.values);
+    return [for (final f in functions) render[f.declaration] ?? f];
   }
 
   /// Keep declaration order when inlining removes unreachable callees.

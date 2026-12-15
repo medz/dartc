@@ -23,6 +23,11 @@ void main() {
     ('events', 'active Dart finalizer attachments', '24\n'),
     ('grants', 'individual objects in the same grant', '41\n73\n'),
     ('grid', 'intersecting sets of byte flags', '0\n29\n43\n371\n1551\n'),
+    (
+      'layers',
+      'disjoint subtrees and a retained root',
+      '5\n26\n89\n278\n845\n',
+    ),
     ('leases', 'native resources kept across scalar work', '202\n'),
     (
       'lengths',

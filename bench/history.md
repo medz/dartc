@@ -971,7 +971,11 @@ typedef struct node {
   uintptr_t tag;
   struct node *left, *right;
 } Tree;
+#ifdef LAYERS
+Tree *make(int64_t depth, Tree *base);
+#else
 Tree *make(int64_t depth, Tree **cursor);
+#endif
 int64_t count(const Tree *tree);
 ```
 
@@ -989,13 +993,22 @@ int main(void) {
   // The kept and transient trees are the only simultaneous roots.
   Tree *arena = malloc(2 * nodes(MOST) * sizeof(*arena));
   if (!arena) return 1;
+#ifdef LAYERS
+  Tree *kept = make(MOST, arena);
+  Tree *next = kept + 1;
+#else
   Tree *next = arena;
   Tree *kept = make(MOST, &next);
+#endif
   for (int d = 4; d <= MOST; d += 4) {
     int64_t sum = 0;
     for (int i = 0; i < 1 << (MOST - d + EXTRA); i++) {
+#ifdef LAYERS
+      sum += count(make(d, next));
+#else
       Tree *p = next;
       sum += count(make(d, &p));
+#endif
     }
     printf("%d %lld\n", d, (long long)sum);
   }
@@ -1155,4 +1168,199 @@ count:
   pop %rbx
   ret
 .section .note.GNU-stack,"",@progbits
+```
+
+### Level order
+
+Also compile the same caller and both kernels below with `-DLAYERS`,
+then with `-DLAYERS -DGROUPS`. Each complete subtree has either two
+non-null children or two null children, so the first field alone tells
+which. Write all nodes, including both fields and the zero tag, before
+reading any. Visit every node in descending address order. The lowest
+child seen so far sets the end of the walk. The group variant takes out
+the root and visits the remaining nodes in pairs. Every pair has the
+same parent. Neither kernel can inspect the loop bounds in its caller.
+
+```c layers.kernel.c
+#include "tree.h"
+
+Tree *make(int64_t depth, Tree *base) {
+  int64_t leaves = 1LL << depth;
+  for (int64_t i = 0; i < leaves; ++i) base[i] = (Tree){0, 0, 0};
+  Tree *p = base + leaves;
+  for (int64_t j = 0; j < leaves - 1; ++j) {
+    p[j] = (Tree){0, base + 2 * j, base + 2 * j + 1};
+  }
+  return base + (2 * leaves - 2);
+}
+
+int64_t count(const Tree *tree) {
+#ifdef GROUPS
+  const Tree *first = tree->left;
+  if (!first) return 1;
+  int64_t n = 1;
+  do {
+    const Tree *a = tree[-1].left, *b = tree[-2].left;
+    if (a) first = a;
+    if (b) first = b;
+    n += 2;
+    tree -= 2;
+  } while (tree != first);
+  return n;
+#else
+  const Tree *first = tree;
+  int64_t n = 0;
+  for (;;) {
+    if (tree->left) first = tree->left;
+    ++n;
+    if (tree == first) return n;
+    --tree;
+  }
+#endif
+}
+```
+
+```asm layers.arm64.S
+#ifdef __APPLE__
+#define MAKE _make
+#define COUNT _count
+#else
+#define MAKE make
+#define COUNT count
+#endif
+.text
+.p2align 4
+.globl MAKE
+MAKE:
+  mov x2, #1
+  mov x3, #24
+  lsl x2, x2, x0
+  madd x4, x2, x3, x1
+  mov x0, x1
+1:
+  stp xzr, xzr, [x0]
+  str xzr, [x0, #16]
+  add x0, x0, #24
+  cmp x0, x4
+  b.ne 1b
+  sub x0, x0, #24
+  cmp x0, x1
+  b.eq 3f
+2:
+  stp xzr, x1, [x0, #24]
+  add x4, x1, #24
+  str x4, [x0, #40]
+  add x0, x0, #24
+  add x1, x1, #48
+  cmp x0, x1
+  b.ne 2b
+3:
+  ret
+
+.p2align 4
+.globl COUNT
+COUNT:
+#ifdef GROUPS
+  mov x1, x0
+  ldr x2, [x0, #8]
+  mov x0, #1
+  cbz x2, 2f
+1:
+  ldur x3, [x1, #-16]
+  ldur x4, [x1, #-40]
+  sub x1, x1, #48
+  cmp x3, #0
+  csel x2, x3, x2, ne
+  cmp x4, #0
+  csel x2, x4, x2, ne
+  add x0, x0, #2
+  cmp x1, x2
+  b.ne 1b
+2:
+  ret
+#else
+  mov x1, x0
+  mov x2, x0
+  mov x0, #0
+1:
+  ldr x3, [x1, #8]
+  cmp x3, #0
+  csel x2, x3, x2, ne
+  add x0, x0, #1
+  cmp x1, x2
+  sub x1, x1, #24
+  b.ne 1b
+  ret
+#endif
+```
+
+```asm layers.x64.S
+.text
+.p2align 4
+.globl make
+make:
+  mov %edi, %ecx
+  mov $24, %edx
+  shl %cl, %rdx
+  add %rsi, %rdx
+  mov %rsi, %rax
+  pxor %xmm0, %xmm0
+  xor %ecx, %ecx
+1:
+  movdqu %xmm0, (%rax)
+  mov %rcx, 16(%rax)
+  add $24, %rax
+  cmp %rdx, %rax
+  jne 1b
+  sub $24, %rax
+  cmp %rsi, %rax
+  je 3f
+2:
+  mov %rcx, 24(%rax)
+  mov %rsi, 32(%rax)
+  lea 24(%rsi), %rdx
+  mov %rdx, 40(%rax)
+  add $24, %rax
+  add $48, %rsi
+  cmp %rsi, %rax
+  jne 2b
+3:
+  ret
+
+.p2align 4
+.globl count
+count:
+#ifdef GROUPS
+  mov 8(%rdi), %rdx
+  mov $1, %eax
+  test %rdx, %rdx
+  je 2f
+1:
+  mov -16(%rdi), %rcx
+  mov -40(%rdi), %rsi
+  sub $48, %rdi
+  test %rcx, %rcx
+  cmovne %rcx, %rdx
+  test %rsi, %rsi
+  cmovne %rsi, %rdx
+  add $2, %rax
+  cmp %rdx, %rdi
+  jne 1b
+2:
+  ret
+.section .note.GNU-stack,"",@progbits
+#else
+  mov %rdi, %rdx
+  xor %eax, %eax
+1:
+  mov 8(%rdi), %rcx
+  test %rcx, %rcx
+  cmovne %rcx, %rdx
+  inc %rax
+  cmp %rdx, %rdi
+  lea -24(%rdi), %rdi
+  jne 1b
+  ret
+.section .note.GNU-stack,"",@progbits
+#endif
 ```

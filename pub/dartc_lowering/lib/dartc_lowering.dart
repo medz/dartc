@@ -3,8 +3,12 @@ import 'dart:convert';
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
+import 'package:dartc_ir/word_builder.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 
+part 'src/areas.dart';
+part 'src/layers.dart';
+part 'src/layer_sums.dart';
 part 'src/chains.dart';
 part 'src/regions.dart';
 part 'src/young.dart';
@@ -67,6 +71,9 @@ final class _Lowering(
   final HeapCalls heapCalls,
   final CallInputs? inputs,
 ) {
+  late final _area = _grants?.owners[function.declaration];
+  late final _grants = everyAllocation ? null : inputs?._grants;
+  ValueId? _temporary;
   late var _next = function.valueLimit;
   late final _result = function.signature.recordResult == 0
       ? null
@@ -110,6 +117,12 @@ final class _Lowering(
       1;
 
   LirFunction build() {
+    if (_grants?.builders[function.declaration] case final plan?) {
+      return plan.build(function);
+    }
+    if (_grants?.sums[function.declaration] case final sum?) {
+      return sum.build(function);
+    }
     function.blocks.forEach(_block);
     for (final (at, id, definitions, end) in _cold.reversed) {
       _blocks.insert(
@@ -143,7 +156,9 @@ final class _Lowering(
     _heapBase = null;
     _young = {..._youngIn[block.id]!};
     _allocation = null;
-    final regions = everyAllocation ? const <int, int>{} : _regions[block.id]!;
+    final regions = everyAllocation || _area != null
+        ? const <int, int>{}
+        : _regions[block.id]!;
     _shares = everyAllocation || regions.isNotEmpty ? const {} : _groups(block);
     if (regions.length > 1) _heapBase = _add(DataAddress(heapState));
     _Mark? mark;
@@ -400,16 +415,24 @@ final class _Lowering(
     ByteListOp() => _byteOperation(id, operation),
     ListLength(:final list) =>
       argumentVector ? LoadWord(list, .word) : CopyI64(list),
-    StaticCall(:final target, :final arguments, :final signature) => CallDirect(
-      target,
-      signature.recordResult == 0
-          ? arguments
-          : [...arguments, _add(StackSpace(8 * signature.recordResult))],
-      signature: signature,
-      collects: heapCalls.collecting.contains(target),
-    ),
+    StaticCall() => _call(id, operation),
     ConstructRecord(:final fields) => _construct(id, fields),
   };
+
+  CallDirect _call(ValueId id, StaticCall call) {
+    if (_area case final area? when area.target == call.target) {
+      return _constructIn(id, call, area);
+    }
+    final words = call.signature.recordResult;
+    return CallDirect(
+      call.target,
+      words == 0
+          ? call.arguments
+          : [...call.arguments, _add(StackSpace(8 * words))],
+      signature: call.signature,
+      collects: heapCalls.collecting.contains(call.target),
+    );
+  }
 
   Null _writeField(
     ValueId id,

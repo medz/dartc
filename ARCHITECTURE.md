@@ -802,6 +802,29 @@ the 64 KiB batches and the partial tail in each call's root map.
 A live caller still needs its own roots, as in [kept](bench/programs/kept.dart).
 Stress collection continues to request one object at a time.
 
+[Trees](bench/programs/trees.dart) keeps one tree while a loop builds
+and reads other trees. [Generative constructors](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4154-L4157)
+require distinct identities. [Argument evaluation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13052-L13057)
+preserves source order. Only private, effect-free calls that build fresh
+children of equal depth can change their physical construction order.
+[Lowering](pub/dartc_lowering/lib/src/areas.dart) checks all direct calls,
+consumers, loop entries and updates. The entry point takes a single grant
+from the shared allocator, with the retained tree first. Each temporary
+lives through its last reader in one block. Neither a collecting call nor
+an escaping alias can intervene. A private constructor gets the destination
+as an extra word. Public signatures and the mixed boundary are unchanged.
+
+For branching factor `k` and depth `d`, write `k^d` leaves, then append
+one parent per group of `k` consecutive children. Each step reduces the
+pending count by `k-1`. The last node is the root. A read-only integer
+sum can visit the root and each group in reverse address order. The first
+child gives the new lower bound, since all children of a node are absent
+or all are present. Reordering additions preserves the [64-bit result](src/sdk/std/lib/core/int.dart#L7-L10).
+Every node and field is initialized. The owner performs all of this work.
+The [proof](formal/lean/dartc/lowering/layers.lean) covers both the binary
+and the [ternary](test/collection/layers.dart) examples. Collection before
+each allocation keeps the original individual allocations.
+
 The driver uses the fixed word signature for heap entries and for the
 symbols the SSA compiler offers to mixed callers. The same compiler
 selects the reachable entries at final assembly.
