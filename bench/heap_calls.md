@@ -43,7 +43,9 @@ fails the measurement. This excludes the Dart harness's own work to start
 the timer. A batch keeps the parent alive across rotations. Every child
 still gets a fresh fork, exec and wait4, and writes its own complete
 answer. The parent emits a NUL separator after each timed interval. Use
-identical timing for every member of a rotation.
+identical timing for every member of a rotation. In a batch the absolute
+executable paths precede `--`. All arguments after it are passed to each
+child unchanged, including empty strings and further `--` arguments.
 
 ```c clock.c
 #include <stdint.h>
@@ -87,9 +89,12 @@ static int measure(char **argv) {
 int main(int argc, char **argv) {
   if (argc < 2) return 64;
   if (strcmp(argv[1], "--batch")) return measure(argv + 1);
-  for (int i = 2; i < argc; ++i) {
-    char *child[] = {argv[i], NULL};
-    int status = measure(child);
+  int end = 2;
+  while (end < argc && strcmp(argv[end], "--")) ++end;
+  if (end == 2 || end == argc) return 64;
+  for (int i = 2; i < end; ++i) {
+    argv[end] = argv[i];
+    int status = measure(argv + end);
     if (status) return status;
     if (write(STDOUT_FILENO, "", 1) != 1) return 1;
   }

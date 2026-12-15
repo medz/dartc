@@ -151,17 +151,17 @@ List<_Sample> _time(
     check(exe, _run(exe, arguments, null).stdout as String);
   }
   final order = List.generate(runs, (r) => benchOrder(r, executables.length));
-  if (kind == 'extended' && arguments.isEmpty && nativeTimer != null) {
+  if (kind == 'extended' && nativeTimer != null) {
     // Keep the measuring parent alive for complete rotations. Every child
     // has a separate fork-to-wait interval, answer and resource reading.
     for (var first = 0; first < runs; first += referenceRuns) {
-      final indices = order
-          .getRange(first, first + referenceRuns)
-          .expand((p) => p)
-          .toList();
+      final rotations = order.getRange(first, first + referenceRuns);
+      final indices = rotations.expand((p) => p).toList();
       final result = _run(nativeTimer, [
         '--batch',
         for (final i in indices) executables[i],
+        '--',
+        ...arguments,
       ], null);
       final answers = (result.stdout as String).split('\x00');
       final stats = _nativeReport.allMatches(result.stderr as String).toList();
