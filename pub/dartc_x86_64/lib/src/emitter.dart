@@ -72,6 +72,13 @@ final class _Emitter(
           j += run.groups * 16 - 1;
           continue;
         }
+        if (op is InitializeWord) {
+          final end = _clear(ops, j, op);
+          if (end != j) {
+            j = end - 1;
+            continue;
+          }
+        }
         final indexed = _address(ops, j);
         if (indexed != null) {
           (id, op) = ops[++j];

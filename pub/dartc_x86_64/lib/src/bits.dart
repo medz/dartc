@@ -1,6 +1,32 @@
 part of '../dartc_x86_64.dart';
 
 extension on _Emitter {
+  // XMM15 is reserved for the emitter. MOVUPS permits an unaligned
+  // address and MOVSD writes exactly the last word of an odd run.
+  int _clear(List<(ValueId, WordOp)> ops, int i, InitializeWord first) {
+    var j = i;
+    while (j < ops.length) {
+      final op = ops[j].$2;
+      if (op is! InitializeWord ||
+          op.address != first.address ||
+          op.offset != first.offset + 8 * (j - i) ||
+          _immediate(op.value) != 0) {
+        break;
+      }
+      j++;
+    }
+    if (j - i < 2) return i;
+    const zero = _floatTemp - _xmm;
+    final base = _read(first.address, _tmp);
+    Memory at(int k) => Memory(base, offset: first.offset + 8 * (k - i));
+    a.sse(.pxor, zero, zero);
+    for (var k = i; k + 1 < j; k += 2) {
+      a.storeVector(zero, at(k));
+    }
+    if ((j - i).isOdd) a.store(zero, at(j - 1), float: true);
+    return j;
+  }
+
   void _series(WordSeries run) {
     const values = _floatTemp - _xmm, delta = values - 1;
     _constant(_xmm + values, run.start);

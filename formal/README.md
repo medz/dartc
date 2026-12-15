@@ -10,6 +10,7 @@ proof does not cover fails.
 | --- | --- | --- |
 | [Object layouts](lean/dartc/runtime/layout.lean) | Both constant and indexed scans read exactly the declared reference words. Both allocation entries advance by the full object size. Only a caller that initializes every field can receive stale words. | Actual loads and marks across cycles, encoded `HeapLayout` words and grants from both entries on a hit and after reclaiming a dead array |
 | [Allocation calls](lean/dartc/isa/allocation.lean) | A hit initializes the granted words. A miss retains the cursor and tag and repeats stores from preserved registers on return | Final caller instructions, relocation and the frame reader at the relocated return PC |
+| [Contiguous stores](lean/dartc/isa/series.lean) | Vector lanes preserve field order. A final scalar store clears exactly one word. | [The emitted leaf functions](../tool/formal_series.dart) bind the values, bases, widths and displacements to the original stores. |
 | [Frame index](lean/dartc/runtime/frames.lean) | A bounded scan finds the same plan as the ordered list of return PCs, including misses | Directory and key bytes from `FrameTable` and addresses returned by the emitted lookup LIR |
 | [Frame descriptions](lean/dartc/runtime/descriptors.lean) | Slot and register masks, save locations and visits across frames | Plan bytes and root reads by the collector, including corrupt images |
 | [Heap instructions](lean/dartc/isa/heap.lean) | Bit scans, immediate stores and paired initialization preserve their word contracts | AArch64 and System V x64 leaves and the ARM64 clear loop with deliberate encoding errors |
@@ -37,7 +38,7 @@ proof does not cover fails.
 | [Tail calls](lean/dartc/optimize/walks.lean) | A returning traversal gives the same result and effects after loop conversion | The fresh entry and the original and rewritten definitions and transfers |
 | [Walking links](lean/dartc/optimize/chains.lean) | The loop receives the actual link and the other arguments on either edge | Original field reads and the guard and transfers of the lowered loop |
 | [Bounded lengths](lean/dartc/lowering/inputs.lean) | Every arrival satisfies the bound and the byte product fits a signed word. A refill keeps the tail in the register used by the link store | [MIR arguments, grant bytes and machine continuations](../tool/formal_inputs.dart) |
-| [Level construction](lean/dartc/lowering/layers.lean) | Each group covers fresh earlier nodes once, grants do not overlap and the sum preserves wrapping arithmetic. | [The binding](../tool/formal_layers.dart) checks the source arms, caller instructions, writes, reads, identities and results. |
+| [Level construction](lean/dartc/lowering/layers.lean) | Each parent owns a distinct group of earlier nodes. Following first children takes one step per level and preserves the complete wrapping sum. | [The binding](../tool/formal_layers.dart) checks the source arms, caller instructions, writes, read path, identities and results. |
 | [Successive chains](lean/dartc/lowering/reuse.lean) | The maximum extent covers all writes in nonoverlapping regions. Each constructor returns the recursive head. | [The caller](../tool/formal_reuse.dart), recursive source, lowered address arguments, complete write traces and memory images |
 | [Batched chains](lean/dartc/optimize/chains.lean) | Filling successive grants produces the recursive chain | Construction MIR and the grants, result and words from lowered LIR |
 | [Scalar call trees](lean/dartc/optimize/scalars.lean) | Accepted control and call edges descend and ordinary callees fit in the declared stack bound | MIR and frame bounds returned by `scalarWork` |
@@ -465,6 +466,14 @@ advanced by twice the difference, produce the same ordered writes.
 The operands are valid fields in a single owner-local object. These
 leaves have no floating-point arguments, spills or intervening calls.
 Shifting both generated loops by a word must fail the check.
+
+`series.clear.sound` separately checks the System V x64 zero initializer.
+It decodes the argument copy, PXOR, every MOVUPS, the optional final
+MOVSD and RET. Expanding the lanes to individual words must reproduce
+the exact LIR sequence, including its signed displacements. The union
+of bytes written agrees for every base address. The proof assumes valid
+addresses in unpublished owner-local storage and the reserved XMM15.
+Wrong widths, registers, offsets and return instructions are rejected.
 
 `address_sound` checks the REX, ModR/M, SIB and
 signed displacement of a 64-bit x86-64 LEA for every register state. It covers
@@ -984,10 +993,13 @@ an accumulator or following a prediction after a mismatch must fail.
 different whole-object slot. For all arities at least two and all finite
 nonnegative ranks, the child intervals exactly partition every slot
 except the root. Each interval precedes its parent. The queue shortens
-by the arity minus one until the cursors meet. After the root, each
-descending group is complete. Updating the lower bound from the first
-child reaches the first leaf and cannot stop earlier. The sum agrees
-with the recursive sum in 64-bit arithmetic, including overflow.
+by the arity minus one until the cursors meet. After `j` edges the first
+node of the level is exactly the total node count minus the number of
+nodes down to that level. Its first field points to the next such node,
+or holds zero exactly at depth `d`. The accumulator starts with the leaf
+value. Each edge combines as many copies as the arity and adds the parent
+term. The proof equates this recurrence with the sum over all nodes in
+64-bit arithmetic, including overflow.
 
 [The binding](../tool/formal_layers.dart) passes the constructor MIR from
 both sides of terminal expansion to an object interpreter. It evaluates
@@ -999,8 +1011,9 @@ LIR test, transfers, increment, allocation, destination argument and uses.
 A proposed protected region has to be closed under every incoming edge
 except the passing test. An induction on arrivals bounds the rank and
 proves that a temporary cannot reach the retained range or overrun the
-allocation. Negative cases move the encoded offset and its claim together,
-reuse the wrong address, introduce a collection or change a guard.
+allocation. Negative cases skip or repeat the terminal read, move the
+encoded offset and its claim together, reuse the wrong address, introduce
+a collection or change a guard.
 
 This relies on verified SSA, the closed direct-call graph, accurate call
 effects, the allocator's contiguous grant and the existing word-operation

@@ -748,6 +748,12 @@ downwards. Only the two reached portions are candidates for tracing. The
 uncommitted gap between them contributes no objects, marks or roots. A
 young collection cannot by itself establish exhaustion.
 
+Before publishing a fresh allocation the owner can initialize several
+adjacent words together. [`InitializeWord`](pub/dartc_ir/lib/lir.dart)
+marks the exclusive stores. Linux x64 uses the reserved XMM15 for
+two or more contiguous zero words, including an eight-byte tail for
+an odd count. An ordinary store, a gap or a new base ends the run.
+
 An occupancy word describes 64 consecutive 32-byte lines. Each live object
 covers every line from its header through its last byte. A grant ends
 before the first occupied line. Occupancy costs one byte for each 256
@@ -904,10 +910,12 @@ as an extra word. Public signatures and the mixed boundary are unchanged.
 
 For branching factor `k` and depth `d`, write `k^d` leaves, then append
 one parent per group of `k` consecutive children. Each step reduces the
-pending count by `k-1`. The last node is the root. A read-only integer
-sum can visit the root and each group in reverse address order. The first
-child gives the new lower bound, since all children of a node are absent
-or all are present. Reordering additions preserves the [64-bit result](src/sdk/std/lib/core/int.dart#L7-L10).
+pending count by `k-1`. The last node is the root. A [read-only sum](pub/dartc_lowering/lib/src/layer_sums.dart)
+must add every child exactly once and contribute a constant for each
+parent and another for each leaf. All siblings have equal height and
+therefore equal sums. Starting with the leaf value, follow first children
+and apply `s = k * s + parent` once per edge. This counts every term
+with the same [64-bit arithmetic](src/sdk/std/lib/core/int.dart#L7-L10).
 Every node and field is initialized. The owner performs all of this work.
 The [proof](formal/lean/dartc/lowering/layers.lean) covers both the binary
 and the [ternary](test/collection/layers.dart) examples. Collection before

@@ -141,6 +141,8 @@ void _layerImage(
   see(false, data: [...image]..[1] = root);
   see(false, stores: writes.sublist(1));
   see(false, loads: [...reads]..[0] += 8);
+  see(false, loads: [reads.first]);
+  see(false, loads: [...reads, reads.last]);
   see(false, answer: result + 1);
 }
 

@@ -368,9 +368,12 @@ LirFunction _reserveInstance(
     slow.end = Jump(clear.edge([result, slow.add(AddI64(result, bytes))]));
     _initialize(f, clear, clear.parameters.first, clear.parameters.last);
   } else {
+    final zero = fits.number(0);
     for (var i = 8; i < fixed; i += 8) {
-      final value = i == heapFormat.count ? count ?? 0 : 0;
-      fits.add(StoreWord(cursor, fits.number(value), .word, i));
+      final value = i == heapFormat.count && count != null && count != 0
+          ? fits.number(count)
+          : zero;
+      fits.add(InitializeWord(cursor, value, i));
     }
     fits.end = Return(cursor);
     if (count != null && count != 0) {
@@ -563,8 +566,8 @@ void _initialize(WordBuilder f, WordBlock fits, ValueId cursor, ValueId after) {
   final at = test.parameters.single;
   test.end = Branch(test.add(SignedLessI64(end, at)), pair.edge(), done.edge());
   final zero = pair.number(0);
-  pair.add(StoreWord(at, zero, .word, -16));
-  pair.add(StoreWord(at, zero, .word, -8));
+  pair.add(InitializeWord(at, zero, -16));
+  pair.add(InitializeWord(at, zero, -8));
   pair.end = Jump(test.edge([pair.offset(at, -16)]));
   done.end = Return(cursor);
 }

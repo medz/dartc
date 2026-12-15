@@ -106,6 +106,13 @@ final class StoreWord(
   final int offset = 0,
 ]) extends WordOp;
 
+/// One word of an unpublished allocation. Its owner has exclusive
+/// access until initialization finishes, so adjacent stores can join.
+final class InitializeWord(ValueId address, ValueId value, [int offset = 0])
+    extends StoreWord {
+  this : super(address, value, .word, offset);
+}
+
 /// Calls the function at [address]. A call that [collects] can run the
 /// collector before it returns.
 final class CallAddress(

@@ -113,30 +113,42 @@ theorem shift_fits (h : bytes (2^bits) d ≤ 2^33) : bits*d < 64 := by
   have := Nat.pow_le_pow_right (n := 2) (by decide) bad
   omega
 
--- Before visiting node i the lower bound is frontier (i+1).
--- A parent's first child supplies the next bound. Leaves keep it.
+-- Children of each parent occupy consecutive earlier slots.
 def frontier (k d i : Nat) := k * (i-k^d)
 
-theorem initial (k d : Nat) : frontier k d (nodes k d) + 1 = nodes k d := by
-  unfold frontier
-  rw [show nodes k d - k^d = parents k d from Nat.add_sub_cancel_left ..]
-  exact (root k d).symm
+-- At distance j from the root the complete prefix has nodes k j
+-- objects. Its first node is the end of a chain of first children.
+def first (k d j : Nat) := nodes k d - nodes k j
 
-theorem update (k d i : Nat) :
-    (if i < k^d then frontier k d (i+1) else k * (i-k^d)) = frontier k d i := by
-  unfold frontier
-  split
-  next h => rw [Nat.sub_eq_zero_of_le h,Nat.sub_eq_zero_of_le (Nat.le_of_lt h)]
-  next => rfl
-
-theorem stop (h : i < nodes k d) (hk : 2 ≤ k) : i = frontier k d i ↔ i = 0 := by
-  unfold frontier
-  by_cases lt : i < k^d
-  · rw [Nat.sub_eq_zero_of_le (Nat.le_of_lt lt),Nat.mul_zero]
-  · unfold nodes at h
-    have t := stride (d := d) (i := i-k^d) (by omega) hk
+theorem grows (hk : 2 ≤ k) (h : i ≤ d) : nodes k i ≤ nodes k d := by
+  induction h with
+  | refl => exact Nat.le_refl _
+  | @step n _ ih =>
+    rw [next]
+    have inc := Nat.mul_le_mul_right (nodes k n) (show 1 ≤ k by omega)
+    rw [Nat.one_mul] at inc
     omega
 
+theorem first_root (k d : Nat) : first k d 0 = nodes k d - 1 := by
+  simp [first, nodes, parents]
+
+theorem descend (hk : 2 ≤ k) (h : j < d) :
+    k^d ≤ first k d j ∧ first k d j < nodes k d ∧
+    frontier k d (first k d j) = first k d (j+1) := by
+  have bound : nodes k j ≤ parents k d := by
+    cases d with
+    | zero => omega
+    | succ n => rw [by_layer]; exact grows hk (by omega)
+  have pos : 0 < nodes k j := by rw [root]; omega
+  have sum : nodes k d = k^d + parents k d := rfl
+  have diff : first k d j - k^d = parents k d - nodes k j := by unfold first; omega
+  refine ⟨by unfold first; omega, by unfold first; omega, ?_⟩
+  rw [frontier, diff, Nat.mul_sub, first, next, root k d]
+  omega
+
+theorem first_leaf (hk : 2 ≤ k) : first k d d < k^d := by
+  simp only [first, Nat.sub_self]
+  exact Nat.pow_pos (by omega)
 
 -- Addition is modulo 2^64. Children may be visited in any order.
 def recursive (k : Nat) (a b : Word) : Nat → Word
@@ -175,33 +187,42 @@ theorem reduction (k d : Nat) (a b : Word) :
     simp [BitVec.mul_assoc,BitVec.add_assoc]
 
 
--- Take out the root. Every remaining iteration reads a complete
--- group of k nodes, descending from k*(i+1)-1 to k*i. The earlier
--- stop lemma rules out stopping partway through such a group.
-theorem group (hk : 2 ≤ k) (h : i < parents k d) (j : Nat) (hj : j < k) :
-    k*(i+1) - (j+1) = k*i + (k-1-j) ∧
-    k*i + (k-1-j) + 1 < nodes k d ∧
-    (k*i + (k-1-j) = frontier k d (k*i + (k-1-j)) ↔ i = 0 ∧ j+1 = k) := by
-  have lt := (child hk h (show k-1-j < k by omega))
-  have pos := Nat.mul_le_mul_right i hk
-  rw [Nat.mul_succ,stop (Nat.lt_trans lt.1 lt.2) hk]
-  constructor
-  · omega
-  constructor
-  · omega
-  constructor
-  · intro eq; omega
-  · rintro ⟨rfl,eq⟩
-    rw [Nat.mul_zero]
-    omega
+-- Read the leftmost field of the current object, advance once for
+-- a parent, and stop at the first null. The machine accumulator after
+-- j steps equals the value of every subtree of height j.
+def readings (base k d j count : Nat) :=
+  (List.range count).map fun i => grants.start base (width k) (first k d (j+i)) + 8
 
-theorem uniform_sum (k i leaves : Nat) (a : Word) :
-    linear leaves a a (i+k) = linear leaves a a i + BitVec.ofNat 64 k * a := by
-  induction k with
-  | zero => simp
-  | succ k ih =>
-    rw [Nat.add_succ,linear,ih]
-    simp [BitVec.ofNat_add,BitVec.add_mul,BitVec.add_assoc]
+inductive Fold (base k d : Nat) (a b : Word) :
+    Nat → Word → List Nat → Word → Prop where
+  | terminal (h : i < k^d) :
+    Fold base k d a b i s [grants.start base (width k) i + 8] s
+  | parent (h : k^d ≤ i) (bound : i < nodes k d)
+      (more : Fold base k d a b (frontier k d i) (BitVec.ofNat 64 k * s + b) tail r) :
+    Fold base k d a b i s ((grants.start base (width k) i + 8) :: tail) r
+
+theorem walk (hk : 2 ≤ k) (levels : j + n = d) :
+    Fold base k d a b (first k d j) (recursive k a b j)
+      (readings base k d j (n+1)) (recursive k a b d) := by
+  induction n generalizing j with
+  | zero =>
+    simp only [Nat.add_zero] at levels
+    subst j
+    simpa [readings] using
+      (Fold.terminal (base := base) (a := a) (b := b)
+        (s := recursive k a b d) (first_leaf hk))
+  | succ n ih =>
+    obtain ⟨h, lt, eq⟩ := descend hk (show j < d by omega)
+    have rest := ih (j:=j+1) (by omega)
+    rw [recursive, ← eq] at rest
+    have step := Fold.parent h lt rest
+    have path : readings base k d j (n+1+1) =
+        (grants.start base (width k) (first k d j) + 8) :: readings base k d (j+1) (n+1) := by
+      unfold readings
+      rw [List.range_succ_eq_map, List.map_cons, List.map_map]
+      simp [Function.comp_def, Nat.add_assoc, Nat.succ_add]
+    rw [path]
+    exact step
 
 -- Read the constructor before and after terminal-arm expansion. Check
 -- both forms with an independent object interpreter. Fresh object
@@ -293,7 +314,7 @@ def expected (base tag k d : Nat) (a b : Word) : Trace :=
   ⟨grants.start base (width k) (n-1),
     (List.range n).flatMap (slots base tag k d),
     (List.range (n*(k+1))).map (grants.start base 8),
-    (List.range n).reverse.map (fun i => grants.start base (width k) i + 8),
+    readings base k d 0 (d+1),
     linear (k^d) a b n⟩
 
 def accepts (f g r : Fn) (base tag k d : Nat) (t : Trace) : Bool :=
@@ -306,14 +327,19 @@ def accepts (f g r : Fn) (base tag k d : Nat) (t : Trace) : Bool :=
 theorem correct (ok : accepts f g r base tag k d t = true) :
     ∃ a b, reader r k = some (a,b) ∧ constructor f g tag k = true ∧ 2 ≤ k ∧
       0 < base ∧ base + bytes k d < 2^64 ∧ t = expected base tag k d a b ∧
-      t.result = recursive k a b d := by
+      t.result = recursive k a b d ∧
+      Fold base k d a b (nodes k d - 1) a t.reads t.result := by
   unfold accepts at ok
   split at ok
   next => contradiction
   next a b read =>
     simp only [Bool.and_eq_true, decide_eq_true_eq] at ok
     obtain ⟨built,hk,hb,size,rfl⟩ := ok
-    exact ⟨a,b,read,built,hk,hb,size,rfl,reduction k d a b⟩
+    refine ⟨a,b,read,built,hk,hb,size,rfl,reduction k d a b,?_⟩
+    have h := walk (d:=d) (base:=base) (a:=a) (b:=b) hk (Nat.zero_add d)
+    rw [first_root,recursive] at h
+    simp only [expected, reduction]
+    exact h
 
 
 -- Recover the controlling test from emitted word operations. A certificate

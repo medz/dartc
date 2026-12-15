@@ -59,7 +59,7 @@ extension on _Comparison {
       kind,
       if (kind == 'sieve') ...['bytes', 'pairs', 'masks', 'packed', 'triangle'],
       if (kind == 'sum') ...['affine', 'decimal'],
-      if (kind == 'trees') ...['layers', 'groups'],
+      if (kind == 'trees') ...['layers', 'groups', 'fold'],
       if (kind == 'objects' || kind == 'links') 'whole',
     ]) {
       final short = _reference(p, kernel, binary, answer, work, 1);
@@ -92,7 +92,7 @@ extension on _Comparison {
     if (kind == 'objects') extract('observations.h');
     final paired = kernel == 'pairs' || kernel == 'masks';
     final packed = kernel == 'packed' || kernel == 'triangle';
-    final layers = kernel == 'layers' || kernel == 'groups';
+    final layers = const {'layers', 'groups', 'fold'}.contains(kernel);
     final stem = structure
         ? 'structures'
         : packed
@@ -121,6 +121,7 @@ extension on _Comparison {
         if (kernel == 'whole') '-DWHOLE',
         if (layers) '-DLAYERS',
         if (kernel == 'groups') '-DGROUPS',
+        if (kernel == 'fold') '-DFOLD',
         if (decimal != null && tool == 'assembly') '-DMANUAL',
         if (structure) '-D${kind.toUpperCase()}',
         if (kind == 'sum' || structure) '-DREPEATS=$copies',

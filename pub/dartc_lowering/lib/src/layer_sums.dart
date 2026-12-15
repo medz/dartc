@@ -1,9 +1,8 @@
 part of '../dartc_lowering.dart';
 
-/// A read-only sum over a freshly constructed tree. Every child is
-/// visited once and a node contributes a constant, possibly different
-/// for leaves. Nothing else can observe traversal order.
-final class _LayerSum(final _Layers shape, final int leaf, final int inner) {
+/// A read-only sum over a complete tree. The source must add the
+/// contribution of every child exactly once, in any order.
+final class _LayerSum(final int arity, final int leaf, final int inner) {
   static _LayerSum? recognize(MirFunction body, _Layers shape) {
     if (body.parameters.length != 1 ||
         body.signature.returnsReference ||
@@ -49,7 +48,7 @@ final class _LayerSum(final _Layers shape, final int leaf, final int inner) {
     final zero = _total(body.declaration, base, blocks, reads, 0);
     final step = _total(body.declaration, current, blocks, reads, shape.fields);
     if (zero == null || step == null) return null;
-    return _LayerSum(shape, zero, step);
+    return _LayerSum(shape.fields, zero, step);
   }
 
   static int? _total(
@@ -86,40 +85,23 @@ final class _LayerSum(final _Layers shape, final int leaf, final int inner) {
         : null;
   }
 
+  // All children have the same height and the same sum. Start with
+  // the leaf value and apply the parent rule once per non-null edge.
   LirFunction build(MirFunction body) {
     final f = WordBuilder(body.declaration);
     final entry = f.block(1),
-        scan = f.block(3),
-        done = f.block(),
-        single = f.block();
-    final root = entry.parameters.single;
-    final a = entry.number(leaf), b = inner == leaf ? a : entry.number(inner);
-    final firstChild = entry.add(LoadReference(root, heapFormat.offsetOf(0)));
-    entry.end = Branch(
-      firstChild,
-      scan.edge([root, firstChild, b]),
-      single.edge(),
+        scan = f.block(2),
+        step = f.block(),
+        done = f.block();
+    entry.end = Jump(scan.edge([entry.parameters.single, entry.number(leaf)]));
+    final [node, sum] = scan.parameters;
+    final child = scan.add(LoadReference(node, heapFormat.offsetOf(0)));
+    scan.end = Branch(child, step.edge(), done.edge());
+    final all = step.add(MulI64(sum, step.number(arity)));
+    step.end = Jump(
+      scan.edge([child, inner == 0 ? all : step.offset(all, inner)]),
     );
-    single.end = Return(a);
-    final [at, limit, sum] = scan.parameters;
-    final next = scan.offset(at, -shape.fields * shape.width);
-    var first = limit, total = sum;
-    for (var i = shape.fields - 1; i >= 0; i--) {
-      final child = scan.add(
-        LoadReference(next, heapFormat.offsetOf(0) + i * shape.width),
-      );
-      first = scan.add(SelectI64(child, child, first));
-      if (a != b) {
-        total = scan.add(AddI64(total, scan.add(SelectI64(child, b, a))));
-      }
-    }
-    if (a == b) total = scan.offset(total, shape.fields * leaf);
-    scan.end = Branch(
-      scan.add(EqualI64(next, first)),
-      done.edge(),
-      scan.edge([next, first, total]),
-    );
-    done.end = Return(total);
+    done.end = Return(sum);
     return f.finish(signature: body.signature);
   }
 }

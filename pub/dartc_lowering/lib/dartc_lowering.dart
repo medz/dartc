@@ -225,7 +225,7 @@ final class _Lowering(
         for (final field in fields)
           (
             ValueId(_next++),
-            StoreWord(object, zero, .word, heapFormat.offsetOf(field)),
+            InitializeWord(object, zero, heapFormat.offsetOf(field)),
           ),
     ];
     _unwritten.clear();

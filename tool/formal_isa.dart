@@ -15,6 +15,7 @@ Future<void> _checkIsa(String lean, String bin) async {
   _rewrote(_unsignedComparisons(out), 'unsigned comparisons');
   _rewrote(_returnFrames(out), 'native register saves and shared exits');
   _rewrote(_wordSeries(out), 'consecutive field stores');
+  _rewrote(_clearedWords(out), 'x64 initialization stores');
   _rewrote(_updates(out), 'word updates and bit masks');
   _rewrote(_populationInstructions(out), 'word populations');
   _rewrote(await _orderedBlocks(out), 'loop placement');

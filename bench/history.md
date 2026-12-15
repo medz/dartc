@@ -1028,6 +1028,13 @@ There are no stores to the kept tree. The result at depth `d` is
 `(2^(d+1)-1) * 2^(20-d)`, followed by the size of the kept tree.
 The longer input quadruples the transient count at every depth.
 
+The recursive, level and grouped readers are retained. `FOLD` uses the
+same arena, stores and links as `GROUPS`. Every subtree of a given height
+has the same sum, so the first child of each level determines how many
+times to apply the parent rule. The caller still constructs and retains
+every node. Separate translation units without LTO keep the allocation,
+construction and call observable to the reader.
+
 ```c tree.h
 #include <stdint.h>
 typedef struct node {
@@ -1258,7 +1265,11 @@ Tree *make(int64_t depth, Tree *base) {
 }
 
 int64_t count(const Tree *tree) {
-#ifdef GROUPS
+#ifdef FOLD
+  int64_t value = 1;
+  while ((tree = tree->left)) value = value * 2 + 1;
+  return value;
+#elif defined(GROUPS)
   const Tree *first = tree->left;
   if (!first) return 1;
   int64_t n = 1;
@@ -1323,7 +1334,19 @@ MAKE:
 .p2align 4
 .globl COUNT
 COUNT:
-#ifdef GROUPS
+#ifdef FOLD
+  mov x1, x0
+  mov x0, #1
+  ldr x1, [x1, #8]
+  cbz x1, 2f
+1:
+  ldr x1, [x1, #8]
+  add x0, x0, x0
+  add x0, x0, #1
+  cbnz x1, 1b
+2:
+  ret
+#elif defined(GROUPS)
   mov x1, x0
   ldr x2, [x0, #8]
   mov x0, #1
@@ -1393,7 +1416,20 @@ make:
 .p2align 4
 .globl count
 count:
-#ifdef GROUPS
+#ifdef FOLD
+  mov $1, %eax
+  mov 8(%rdi), %rdi
+  test %rdi, %rdi
+  je 2f
+1:
+  mov 8(%rdi), %rdi
+  lea 1(%rax,%rax), %rax
+  test %rdi, %rdi
+  jne 1b
+2:
+  ret
+.section .note.GNU-stack,"",@progbits
+#elif defined(GROUPS)
   mov 8(%rdi), %rdx
   mov $1, %eax
   test %rdx, %rdx

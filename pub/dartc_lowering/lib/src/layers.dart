@@ -166,9 +166,9 @@ extension on _Layers {
         done = f.block(1);
     setup.end = Jump(leaves.edge([base]));
     final at = leaves.parameters.single;
-    leaves.add(StoreWord(at, tagWord, .word));
+    leaves.add(InitializeWord(at, tagWord));
     for (var i = 0; i < fields; i++) {
-      leaves.add(StoreWord(at, nil, .word, heapFormat.offsetOf(i)));
+      leaves.add(InitializeWord(at, nil, heapFormat.offsetOf(i)));
     }
     final next = leaves.offset(at, width);
     leaves.end = Branch(

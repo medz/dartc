@@ -6,6 +6,35 @@ import 'package:dartc_x86_64/dartc_x86_64.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('a zero store outside initialization stays separate', () {
+    const id = (library: 'test', name: 'publish');
+    final f = WordBuilder(id), b = f.block(1);
+    final p = b.parameters.single, zero = b.number(0);
+    b.add(InitializeWord(p, zero));
+    b.add(StoreWord(p, zero, .word, 8));
+    b.end = Return(p);
+    final bytes = compileFunction(f.finish(), id.name, (d) => d.name).code;
+    // The two scalar writes use the returned address in RAX.
+    expect(bytes.skip(3), [
+      0x48,
+      0xc7,
+      0x00,
+      0,
+      0,
+      0,
+      0,
+      0x48,
+      0xc7,
+      0x40,
+      8,
+      0,
+      0,
+      0,
+      0,
+      0xc3,
+    ]);
+  });
+
   test('a branch that returns the loaded byte must retain its value', () {
     const id = (library: 'test', name: 'flag');
     final f = WordBuilder(id);
