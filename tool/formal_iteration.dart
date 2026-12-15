@@ -5,7 +5,7 @@ part of 'formal.dart';
 /// at the actual call, including the context argument.
 Future<void> _checkIteration(String lean, String bin) async {
   final out = StringBuffer(
-    'import dartc.runtime.batches\nimport dartc.runtime.lines\nimport dartc.runtime.text\nimport dartc.optimize.leaf\nimport dartc.optimize.scalars\n'
+    'import dartc.optimize.voidExits\nimport dartc.runtime.batches\nimport dartc.runtime.lines\nimport dartc.runtime.text\nimport dartc.optimize.leaf\nimport dartc.optimize.scalars\n'
     'import dartc.optimize.affine\nimport dartc.optimize.pruning\nimport dartc.optimize.bytes\nimport dartc.optimize.bounds\nimport dartc.optimize.scans\nimport dartc.optimize.strides\nimport dartc.optimize.counts\nimport dartc.lowering.packed\nopen mir\n',
   );
   for (final name in ['sum', 'record_sum']) {

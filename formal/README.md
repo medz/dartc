@@ -41,6 +41,7 @@ proof does not cover fails.
 | [Scalar call trees](lean/dartc/optimize/scalars.lean) | Accepted control and call edges descend and ordinary callees fit in the declared stack bound | MIR and frame bounds returned by `scalarWork` |
 | [Native service frames](lean/dartc/optimize/scalars.lean) | Every active chain of accepted calls fits its entry bound | Service LIR, `callFrameBounds` and emitted heap frames |
 | [Tail returns](lean/dartc/optimize/tails.lean) | Returning a result directly instead of passing it to a return block preserves the result and state | Conditional recursion before and after `MirFunction.optimize` |
+| [Void exits](lean/dartc/optimize/voidExits.lean) | Returning an already produced null word keeps the call, arguments, result and state | The display caller and its sink before and after optimization, with the unlinked transfer instruction for each target |
 | [Independent calls](lean/dartc/optimize/parallel.lean) | Evaluating independent calls from one snapshot agrees with serial execution | Original MIR and the entire replacement from `ParallelCalls.schedule` |
 | [Range sums](lean/dartc/optimize/reductions.lean) | For the same term and invariant values, partitioning a nonnegative countdown preserves the folded word | Original and specialized MIR from `sumRange` for three guards, both seed positions and up to two captures |
 | [Native batches](lean/dartc/runtime/ranges.lean) | A claim makes progress, accepted slices cover each index once, wrapping sums commute, split copies cannot overwrite a source byte and team size respects demand and limits | Observations of the scheduler, worker entries and transfer LIR |
@@ -102,6 +103,18 @@ writes and a full pipe followed by readiness. The checker requires every
 retry to name exactly the unwritten suffix. The operating system's
 eventual readiness and its handling of permanent failures are outside the
 theorem. The binding checks the frame bounds and the poll arguments.
+
+[Void exits](lean/dartc/optimize/voidExits.lean) treats the external
+writers as effectful operations that return zero on normal completion.
+An uncaught error terminates this command. Null is a pure zero word.
+For an internal callee the checker proves the zero result from its MIR
+return sites. It follows every surviving edge, preserving calls and their
+arguments even when an exit block becomes unreachable. The binding uses
+the user display function and a private writer with both local and shared
+exits. It checks the target symbol and the single unlinked branch and
+rejects a linking call. The ABI defines the effect on the return address.
+Service error handling, link displacements and the separate batched entry
+are outside this theorem.
 
 For [repeated output](lean/dartc/runtime/batches.lean), the binding reads
 the two user functions of [the native test](../test/parallel/output.dart)

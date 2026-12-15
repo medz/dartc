@@ -205,3 +205,62 @@ Iterable<BasicBlock<MirOp>> _reachable(Iterable<BasicBlock<MirOp>> blocks) {
   }
   return blocks.where((b) => live.contains(b.id));
 }
+
+/// Reuse a known null word at a void exit. The call and all preceding
+/// effects stay in place. Frame ownership and the ABI still decide
+/// whether allocation can turn this into a tail transfer.
+List<MirFunction> forwardVoidExits(
+  List<MirFunction> bodies, {
+  required Set<Declaration> returnsNull,
+  required Declaration terminates,
+}) {
+  final known = {
+    ...returnsNull,
+    for (final f in bodies)
+      if (_wordResult(f.signature) &&
+          f.blocks.every((b) => b.end is! Return || _voidExit(b, terminates)))
+        f.declaration,
+  };
+  return [for (final f in bodies) _forwardVoid(f, known)];
+}
+
+bool _wordResult(CallSignature s) =>
+    !s.returnsReference && !s.returnsDouble && s.recordResult == 0;
+
+bool _voidExit(BasicBlock<MirOp> b, [Declaration? terminates]) =>
+    switch ((b.definitions.lastOrNull, b.end)) {
+      ((final id, NullLiteral()), Return(:final value)) => id == value,
+      ((final id, StaticCall(:final target)), Return(:final value)) =>
+        id == value && target == terminates,
+      _ => false,
+    };
+
+MirFunction _forwardVoid(MirFunction f, Set<Declaration> known) {
+  if (!_wordResult(f.signature)) return f;
+  late final exits = {
+    for (final b in f.blocks)
+      if (b.definitions.length == 1 && _voidExit(b)) b.id,
+  };
+  List<BasicBlock<MirOp>>? changed;
+  for (final (i, b) in f.blocks.indexed) {
+    final defs = b.definitions;
+    final last = switch (b.end) {
+      Return() when _voidExit(b) => defs.length - 2,
+      Jump(:final edge) when exits.contains(edge.block) => defs.length - 1,
+      _ => -1,
+    };
+    if (last < 0) continue;
+    if (defs[last] case (final id, StaticCall(:final target, :final signature))
+        when known.contains(target) && _wordResult(signature)) {
+      changed ??= [...f.blocks];
+      changed[i] = BasicBlock(
+        b.id,
+        b.parameters,
+        defs.take(last + 1),
+        Return(id),
+        cold: b.cold,
+      );
+    }
+  }
+  return changed == null ? f : f.withBlocks(_reachable(changed));
+}

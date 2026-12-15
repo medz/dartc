@@ -160,9 +160,16 @@ final class _Codegen(
     if (command) {
       final render = decimalOutputs(bodies);
       if (render.isNotEmpty) {
-        _verifyPrepared(render.values);
         bodies = [for (final f in bodies) render[f.declaration] ?? f];
       }
+      if (analyze) {
+        bodies = forwardVoidExits(
+          bodies,
+          returnsNull: const {consoleLine, decimalLine},
+          terminates: commandError,
+        );
+      }
+      if (_signatures != null) _verifyPrepared(bodies);
     }
     final inputs = analyze ? CallInputs(bodies, roots, closed: closed) : null;
     final base = inputs?.arities(_signatures) ?? _signatures;

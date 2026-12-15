@@ -543,6 +543,14 @@ short-write path serve both forms.
 [Public print contract](src/sdk/std/lib/core/print.dart#L7-L18) ·
 [Decimal conversion](src/sdk/std/lib/core/int.dart#L391-L396)
 
+At a void exit, a closed command can reuse a call's null result. Check
+every return of the callee. Each must either return a literal null or
+terminate the command with an uncaught error. The two writers supply the
+same result word on normal completion. Keep the call and all preceding
+effects. Only a final null definition and its return, local or across a
+jump, can disappear. Existing frame and ABI checks still disallow a tail
+transfer when the callee can observe storage in this frame.
+
 A [closed command](test/parallel/output.dart) may repeatedly call one
 function with the same immutable arguments. Derive the exact trip count
 from the signed induction and reject wraparound. Walk the private call

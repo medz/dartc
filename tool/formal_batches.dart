@@ -22,6 +22,7 @@ Future<void> _checkBatches(StringBuffer out) async {
       Return(v(2)),
     ),
   ]);
+  _checkVoidExits(out, display, writer);
   var checked = 0;
   final rand = Random(364);
   for (final (start, stop, stride) in [
