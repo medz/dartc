@@ -93,11 +93,13 @@ extension on _Builder {
     _define(
       WriteField(entry, resourceEntry.charge, charge ?? _define(IntLiteral(0))),
     );
-    if (charge != null) _define(StaticCall(accountExternal, [charge]));
-    return _define(
+    final retained = _define(
       StaticCall(registerResource, [
         entry,
       ], signature: const CallSignature(references: {0})),
     );
+    return charge == null
+        ? retained
+        : _define(StaticCall(accountExternal, [charge]));
   }
 }

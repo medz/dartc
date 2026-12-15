@@ -27,7 +27,7 @@ final class _Codegen(
             commandError: 1,
             findProperty: 2,
             detachEvents: 2,
-            detachResources: 2,
+            settleResources: 3,
             registerResource: 1,
             accountExternal: 1,
             nativeAllocate: 1,

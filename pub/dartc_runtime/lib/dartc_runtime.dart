@@ -38,7 +38,7 @@ const libraryServices = {
   detachEvents,
   registerResource,
   accountExternal,
-  detachResources,
+  settleResources,
   nativeAllocate,
   nativeFree,
 };

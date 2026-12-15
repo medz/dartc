@@ -356,7 +356,7 @@ Iterable<LirFunction> _managedServices(
   InitialGrant? grant,
 }) {
   final calls = {
-    if (used.contains(_serviceSymbol(detachResources))) detachResources,
+    if (used.contains(_serviceSymbol(settleResources))) settleResources,
     for (final e in HeapEntry.entries)
       if (used.contains(e.symbol)) e.declaration,
     for (final id in referenceAllocations.values)

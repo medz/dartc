@@ -64,7 +64,7 @@ final resourceFields = WeakFields.attachment(
   charge: resourceEntry.charge,
 );
 const registerResource = (library: 'dartc:runtime', name: 'retainRegistration');
-const detachResources = (library: 'dartc:runtime', name: 'detachResources');
+const settleResources = (library: 'dartc:runtime', name: 'settleResources');
 const accountExternal = (library: 'dartc:runtime', name: 'externalBytes');
 const nativeAllocate = (library: 'libc', name: 'malloc');
 const nativeFree = (library: 'libc', name: 'free');

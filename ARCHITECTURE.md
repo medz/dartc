@@ -1046,9 +1046,19 @@ the callback are never traced as Dart objects.
 
 The registry holds each obligation independently, including repeated
 registrations of the same token. Detach compares both owner and key
-by identity. The mutator compacts the vector in one forward pass with
-constant extra space. The next write can reach at most the slot just
-read. Cancellation and retirement both erase the obligation and debit
+by identity. The registry stores the length of a prefix whose keys are
+all null. A non-null detach key cannot match this prefix. An append
+leaves its keys unchanged and a weak clear can only extend the safe
+range. A detach reads and compacts the suffix. Collection and shutdown
+start at zero. All three share a single forward walk with two cursors,
+placing each retained null-key entry at the end of the prefix and
+moving any displaced keyed entry to the next free slot. The order of
+independent registrations can change. The next write can reach at most
+the slot just read. The count fits in the high four bytes beside the callback guard.
+Even at the minimum object size the reservation admits at most 2^29
+registrations. A command publishes a charged record and accounts for
+it before any other operation can observe it.
+Cancellation and retirement both erase the obligation and debit
 its external byte charge. Only retirement invokes the callback, after
 consuming it. Normal shutdown closes outstanding registrations after
 the final Dart event, including any made by that event.

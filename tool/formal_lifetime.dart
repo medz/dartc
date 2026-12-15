@@ -22,7 +22,7 @@ final _observerLayouts = {
 
 const _lifetimeEntries = {
   registerResource,
-  detachResources,
+  settleResources,
   nextAttachment,
   accountExternal,
   runningFinalizer,
@@ -334,31 +334,151 @@ void _detachTrace(List<String> lines, _HeapTrace m, List<int> keys) {
   }
 }
 
-// A single detach must leave both a different key with the same owner
-// and the same key with a different owner. A second detach is a no-op.
+/// Decode the three allocations in the source, including intervening
+/// operations. The amount being retained comes from the actual record.
+Future<int> _registrationTrace(List<String> lines) async {
+  final bodies = await _userMir('test/collection/leases.dart');
+  final exercise = bodies.values.singleWhere(
+    (f) => f.declaration.name.startsWith('exercise<'),
+  );
+  final start = lines.length;
+  for (final body in [exercise, exercise.optimize()]) {
+    final literals = <ValueId, int>{}, amounts = <ValueId, int>{};
+    final steps = <String>[];
+    for (final (id, op) in body.blocks.single.definitions) {
+      if (op case IntLiteral(:final value)) literals[id] = value;
+      if (op case WriteField(:final receiver, field: 5, :final value)) {
+        amounts[receiver] = literals[value]!;
+      }
+      steps.add(switch (op) {
+        StaticCall(target: registerResource, arguments: [final record]) =>
+          '.publish ${amounts[record]!}',
+        StaticCall(target: accountExternal, arguments: [final amount]) =>
+          '.account ${literals[amount]!}',
+        _ => '.other',
+      });
+    }
+    final call = steps.indexOf('.account 32');
+    void check(List<String> trace, bool ok) {
+      lines.add(
+        'example : lifetime.charges [32,16,48] $trace = $ok := by decide +kernel',
+      );
+    }
+
+    check(steps, true);
+    check([...steps]..insert(call, '.other'), false);
+    check([...steps]..removeAt(call), false);
+    check([...steps]..[call] = '.account 16', false);
+  }
+  return lines.length - start;
+}
+
+typedef _Claim = (int, int, int, int);
+
+void _cancel(
+  List<String> lines,
+  _HeapTrace m,
+  List<int> a,
+  int base,
+  List<_Claim> claims,
+  int owner,
+  List<(int, int)> calls,
+) {
+  final inspected = <int>[], writes = <(int, int)>[];
+  final stop = m._state(112);
+  int prefix() => m.load(_HeapTrace._symbols[heapState]! + 132, 4);
+  final prior = prefix();
+  final actions = {for (final c in claims) a[c.$1] + 32: c.$1};
+  m.observeLoad = (body, at) {
+    // Reading a registration's action starts a visit. A second
+    // vector load can also occur when displacing a keyed survivor.
+    if (body == settleResources && actions[at] != null) {
+      inspected.add(actions[at]!);
+    }
+  };
+  m.observeStore = (at) {
+    if (base <= at && at < stop) {
+      writes.add(((at - base) ~/ 8, prior + inspected.length));
+    }
+  };
+  m.call(settleResources, [a[owner], a[3], 0]);
+  m.observeLoad = null;
+  m.observeStore = null;
+  final retained = <_Claim>[];
+  for (var at = base; at < m._state(112); at += 8) {
+    final p = m.load(at);
+    retained.add((
+      m.name(p),
+      m.name(m.load(p + 24)),
+      m.name(m.load(p + 16)),
+      m.load(p + 48),
+    ));
+  }
+  final cleared = [
+    for (final (id, _, _, _) in claims)
+      if ([8, 32, 48].every((offset) => m.load(a[id] + offset) == 0)) id,
+  ];
+  final charge = m._state(120);
+  void check(
+    bool ok, {
+    int? limit,
+    int? end,
+    List<_Claim>? ids,
+    List<int>? loads,
+    List<(int, int)>? moves,
+    int? bytes,
+  }) {
+    lines.add(
+      'example : lifetime.cancel $owner 3 ${limit ?? prior} $claims '
+      '⟨${end ?? prefix()},${loads ?? inspected},${moves ?? writes},'
+      '${ids ?? retained},$cleared,${bytes ?? charge},$calls⟩ = $ok := by decide +kernel',
+    );
+  }
+
+  check(true);
+  check(false, end: prefix() + 1);
+  check(false, limit: claims.length + 1);
+  check(false, ids: retained.skip(1).toList());
+  check(false, bytes: charge + 8);
+  if (writes.isNotEmpty) check(false, moves: [...writes]..[0] = (0, 0));
+  if (inspected.isNotEmpty) check(false, loads: inspected.skip(1).toList());
+}
+
+// The first pass exposes a prefix of null keys. Add more matches,
+// collect part of the prefix, then detach using the other owner.
 void _cancelTrace(List<String> lines, _HeapTrace m) {
-  const claims = [
-    (6, 1, 3, 48),
-    (7, 2, 3, 24),
+  const first = [
+    (6, 1, 0, 24),
+    (7, 1, 3, 48),
     (8, 1, 0, 16),
-    (9, 1, 3, 8),
+    (9, 2, 3, 24),
     (10, 1, 4, 32),
     (11, 1, 3, 64),
   ];
-  final a = m.graph([2, 2, 2, 2, 2, for (final _ in claims) 6]);
+  const more = [(12, 1, 3, 8), (13, 1, 3, 32), (14, 1, 0, 64)];
+  final a = m.graph([
+    2,
+    2,
+    2,
+    2,
+    2,
+    for (final _ in [...first, ...more]) 6,
+  ]);
   final base = m._state(112);
   final resources = <String>[];
-  for (final (id, owner, key, bytes) in claims) {
-    final target = id == 7 ? 4 : 5;
-    final active = owner != 1 || key != 3;
-    resources.add('⟨$target, $active, (71,$id), $bytes⟩');
-    final words = [a[target], a[key], a[owner], 71, id, bytes];
-    for (final (i, value) in words.indexed) {
-      m.store(a[id] + 8 * (i + 1), value);
+  void append(List<_Claim> claims) {
+    for (final (id, owner, key, bytes) in claims) {
+      final target = id == 6 || id == 14 ? 4 : 5;
+      resources.add('⟨$target, ${key != 3}, (71,$id), $bytes⟩');
+      final words = [a[target], a[key], a[owner], 71, id, bytes];
+      for (final (i, value) in words.indexed) {
+        m.store(a[id] + 8 * (i + 1), value);
+      }
+      m.call(registerResource, [a[id]]);
+      m.call(accountExternal, [bytes]);
     }
-    m.call(accountExternal, [bytes]);
-    m.call(registerResource, [a[id]]);
   }
+
   final calls = <(int, int)>[];
   var guarded = true;
   m.foreign = (address, token) {
@@ -366,51 +486,37 @@ void _cancelTrace(List<String> lines, _HeapTrace m) {
     calls.add((address, token));
     return 0;
   };
-  final inspected = <int>[], writes = <(int, int)>[];
-  final stop = m._state(112);
-  m.observeLoad = (body, at) {
-    if (body == detachResources && base <= at && at < stop) {
-      inspected.add(m.name(m.load(at)));
-    }
-  };
-  m.observeStore = (at) {
-    if (base <= at && at < stop) {
-      writes.add(((at - base) ~/ 8, inspected.length));
-    }
-  };
-  m.call(detachResources, [a[1], a[3]]);
-  m.observeLoad = null;
-  m.observeStore = null;
-  final retained = [
-    for (var at = base; at < m._state(112); at += 8) m.name(m.load(at)),
-  ];
-  final cleared = [
-    for (final (id, _, _, _) in claims)
-      if ([8, 32, 48].every((offset) => m.load(a[id] + offset) == 0)) id,
-  ];
-  void check(List<int> ids, List<(int, int)> moves, int bytes, bool ok) {
-    lines.add(
-      'example : lifetime.cancel 1 3 $claims ⟨$inspected,$moves,$ids,$cleared,$bytes,$calls⟩ = $ok := by decide +kernel',
-    );
-  }
-
-  final charge = m._state(120);
-  check(retained, writes, charge, true);
-  check(retained.skip(1).toList(), writes, charge, false);
-  check(retained, [...writes]..[0] = (0, 0), charge, false);
-  check(retained, writes, charge + 8, false);
-  m.call(detachResources, [a[1], a[3]]);
-  m.collect(a, [1, 2, 3, 4]);
-  final remaining = m._state(120);
+  append(first);
+  _cancel(lines, m, a, base, first, 1, calls);
+  append(more);
+  _cancel(
+    lines,
+    m,
+    a,
+    base,
+    [first[0], first[2], first[3], first[4], ...more],
+    1,
+    calls,
+  );
+  const roots = [1, 2, 3, 5];
+  m.collect(a, roots);
   final now = calls.toList();
   calls.clear();
+  const cleared = (10, 1, 0, 32);
+  _cancel(lines, m, a, base, [first[2], cleared, first[3]], 2, calls);
+  _cancel(lines, m, a, base, [first[2], cleared], 2, calls);
+  final remaining = m._state(120);
   m.call(closeResourcesAtExit, []);
   final exit = calls.toList();
   calls.clear();
   m.call(closeResourcesAtExit, []);
   final closed = m._state(120);
+  guarded &= m.call(runningFinalizer, []) == 0;
   lines.add(
-    'example : lifetime.releases $resources [1,2,3,4] ⟨$now,$exit,$calls,$guarded,$remaining,$closed⟩ = true := by decide +kernel',
+    'example : lifetime.releases $resources $roots ⟨$now,$exit,$calls,$guarded,$remaining,$closed⟩ = true := by decide +kernel',
+  );
+  lines.add(
+    'example : (${m._state(128)},${m._state(112) - base}) = (0,0) := by decide +kernel',
   );
 }
 

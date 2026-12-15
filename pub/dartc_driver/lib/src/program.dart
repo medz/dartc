@@ -11,7 +11,7 @@ Map<Declaration, int> _heapFrameBounds({required bool mixed}) {
     roots: mixed
         ? const HeapRoots(globals: '', count: 1, suspended: '', untyped: true)
         : const HeapRoots(),
-    entries: {nextAttachment, registerResource, allocateBytes},
+    entries: {nextAttachment, registerResource, settleResources, allocateBytes},
     layouts: [
       // Include distinct widths and the multiword occupancy loop.
       HeapLayout(5, [0]),

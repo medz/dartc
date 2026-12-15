@@ -797,6 +797,21 @@ remembered owners and records indirect calls including their tokens.
 and cancellation of every match. The dispatcher consumes its own pending
 queue exactly once, including distinct entries sharing the same token.
 
+A charged native registration in the [lease program](../test/collection/leases.dart)
+is observed both before and after MIR optimization. `charges_sound`
+pairs each published charge with its immediate accounting operation.
+Neither service can collect or invoke a callback. `prefix_safe`,
+`append_safe`, `clear_safe` and `skip_safe` justify starting a non-null
+key search after a prefix of null keys. `exchange` proves that moving
+a displaced keyed survivor to the tail preserves all obligations.
+`moves_safe` bounds the writes made by a partition. The count fits in 32 bits. `cancel_sound`
+checks the observed vector loads and writes, survivor identities, charge
+and absence of foreign calls. The trace changes owners, appends after
+a detach, collects an object in the skipped region and closes twice.
+The release guard and the count occupy disjoint four-byte fields.
+These checks assume a single mutator and the documented prohibition on
+a native finalizer reentering Dart.
+
 ## Allocation calls
 
 [Allocation sites](../tool/formal_allocation.dart) use the call selected

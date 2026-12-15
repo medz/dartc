@@ -63,7 +63,7 @@ Future<void> _checkHeap(String lean, String bin) async {
   _rewrote(lookups, 'FrameTable and frameLookup');
   final traces = _collections(lines);
   _rewrote(traces, 'heapServices and FrameTable');
-  final lifetimes = _lifetimes(lines);
+  final lifetimes = _lifetimes(lines) + await _registrationTrace(lines);
   _rewrote(lifetimes, 'heapServices weak and native lifetimes');
   final file = File('$lean/.lake/Heap.lean')
     ..writeAsStringSync(lines.join('\n'));

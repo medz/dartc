@@ -98,9 +98,10 @@ extension on _Builder {
     final watched = object(args.first.argumentExpression);
     if (call.methodName.name == 'detach') {
       return _define(
-        StaticCall(handle.native ? detachResources : detachEvents, [
+        StaticCall(handle.native ? settleResources : detachEvents, [
           owner,
           watched,
+          if (handle.native) _define(IntLiteral(0)),
         ], signature: const CallSignature(references: {0, 1})),
       );
     }

@@ -9,7 +9,9 @@ const _liveReference = (library: 'dartc:runtime', name: 'liveReference');
 const _releaseDue = (library: 'dartc:runtime', name: 'release');
 
 const _waiting = 96, _deliveries = 104, _registered = 112;
-const _external = 120, _releasing = 128;
+// One word holds two independent 32-bit fields. At most one registration
+// per two-word object fits in the reservation.
+const _external = 120, _releasing = 128, _unkeyed = 132;
 
 /// Find the matching property or a cleared link to reuse. A cleared
 /// link has a null value as well, so the same search serves reads.
@@ -109,6 +111,15 @@ WordBlock deliverEvents(WordBuilder builder, WordBlock block) {
 }
 
 extension on _Features {
+  ValueId release(WordBlock b, int shutdown) {
+    final mode = b.number(shutdown);
+    if (entries.contains(settleResources)) {
+      final zero = b.number(0);
+      return b.add(CallDirect(settleResources, [zero, zero, mode]));
+    }
+    return b.add(CallDirect(_releaseDue, [mode]));
+  }
+
   /// Each entry represents a distinct object with at least two words.
   /// The vectors need no growth or allocation during a collection.
   List<(int, int)> get vectors => [
@@ -122,6 +133,67 @@ extension on WordBlock {
     final next = add(LoadWord(heap, .word, slot));
     add(StoreWord(next, object, .word));
     add(StoreWord(heap, offset(next, 8), .word, slot));
+  }
+
+  void retire(
+    ValueId h,
+    ValueId object,
+    ValueId zero,
+    int action,
+    int target,
+    int external,
+  ) {
+    final total = add(LoadWord(h, .word, _external));
+    final size = add(LoadWord(object, .word, external));
+    add(StoreWord(h, add(SubI64(total, size)), .word, _external));
+    for (final offset in [action, target, external]) {
+      add(StoreWord(object, zero, .word, offset));
+    }
+  }
+
+  void invoke(
+    ValueId h,
+    ValueId object,
+    ValueId zero,
+    ValueId address,
+    int token,
+  ) {
+    final arg = add(LoadWord(object, .word, heapFormat.offsetOf(token)));
+    add(StoreWord(h, number(1), .word32, _releasing));
+    add(CallAddress(address, [arg]));
+    add(StoreWord(h, zero, .word32, _releasing));
+  }
+
+  ValueId differentKey(
+    WeakFields fields,
+    ValueId object,
+    ValueId owner,
+    ValueId key,
+  ) {
+    final receiver = add(
+      LoadWord(object, .word, heapFormat.offsetOf(fields.slots[2])),
+    );
+    final stored = add(
+      LoadWord(object, .word, heapFormat.offsetOf(fields.slots[1])),
+    );
+    return add(OrI64(add(XorI64(receiver, owner)), add(XorI64(stored, key))));
+  }
+
+  /// Keep unkeyed registrations together. A displaced keyed entry
+  /// moves to the tail of the retained region, never past the reader.
+  ValueId partition(
+    WeakFields fields,
+    ValueId object,
+    ValueId boundary,
+    ValueId dest,
+  ) {
+    final key = add(
+      LoadWord(object, .word, heapFormat.offsetOf(fields.slots[1])),
+    );
+    final slot = add(SelectI64(key, dest, boundary));
+    add(StoreWord(dest, add(LoadWord(slot, .word)), .word));
+    add(StoreWord(slot, object, .word));
+    return add(SelectI64(key, boundary, offset(boundary, 8)));
   }
 
   ValueId alive(ValueId address) =>
@@ -214,7 +286,7 @@ extension _Observations on _Collector {
     var commit = _observers(done, _clearDead);
     if (features.native) {
       final release = f.block();
-      release.add(CallDirect(_releaseDue, [release.number(0)]));
+      features.release(release, 0);
       release.end = Jump(commit.edge());
       commit = release;
     }
@@ -295,9 +367,8 @@ extension _Observations on _Collector {
 
 Iterable<LirFunction> _lifetimeServices(_Features features, bool reuse) sync* {
   if (features.weak) yield _checkReference(reuse);
-  if (features.native) yield _releaseRegistrations(features, detach: false);
-  if (features.entries.contains(detachResources)) {
-    yield _releaseRegistrations(features, detach: true);
+  if (features.native || features.entries.contains(settleResources)) {
+    yield _settle(features);
   }
   for (final id in features.entries) {
     if (id != registerResource &&
@@ -325,7 +396,7 @@ Iterable<LirFunction> _lifetimeServices(_Features features, bool reuse) sync* {
       take.end = Return(take.add(LoadReference(slot, 0)));
       empty.end = Return(zero);
     } else if (id == runningFinalizer) {
-      b.end = Return(b.add(LoadWord(h, .word, _releasing)));
+      b.end = Return(b.add(LoadWord(h, .word32, _releasing)));
     } else {
       if (id == registerResource) {
         b.append(h, _registered, b.parameters.single);
@@ -333,10 +404,12 @@ Iterable<LirFunction> _lifetimeServices(_Features features, bool reuse) sync* {
         final old = b.add(LoadWord(h, .word, _external));
         final total = b.add(AddI64(old, b.parameters.single));
         b.add(StoreWord(h, total, .word, _external));
-      } else if (features.native) {
-        b.add(CallDirect(_releaseDue, [b.number(1)]));
       }
-      b.end = Return(zero);
+      b.end = Return(
+        id == closeResourcesAtExit && features.native
+            ? features.release(b, 1)
+            : zero,
+      );
     }
     yield f.finish(
       signature: id == nextAttachment
@@ -346,11 +419,13 @@ Iterable<LirFunction> _lifetimeServices(_Features features, bool reuse) sync* {
   }
 }
 
-/// Compact active registrations in place. The output pointer never passes
-/// the input pointer. Consume a registration before calling arbitrary C.
-LirFunction _releaseRegistrations(_Features features, {required bool detach}) {
-  final f = WordBuilder(detach ? detachResources : _releaseDue);
-  final b = f.block(detach ? 2 : 1);
+/// Sweep registrations in order. An owner and key select a detach.
+/// Without an owner, release unreachable targets or close everything
+/// at shutdown. Only the releasing path may call back into native code.
+LirFunction _settle(_Features features) {
+  final canDetach = features.entries.contains(settleResources);
+  final f = WordBuilder(canDetach ? settleResources : _releaseDue);
+  final b = f.block(canDetach ? 3 : 1);
   if (!features.native) {
     b.end = Return(b.number(0));
     return f.finish();
@@ -360,83 +435,64 @@ LirFunction _releaseRegistrations(_Features features, {required bool detach}) {
   final target = heapFormat.offsetOf(fields.slots.first);
   final action = heapFormat.offsetOf(callback);
   final external = heapFormat.offsetOf(charge);
-  final test = f.block(2), read = f.block();
-  final active = f.block(),
-      keep = f.block(),
-      consume = f.block(),
-      done = f.block();
+  final test = f.block(canDetach ? 3 : 2), read = f.block();
+  final active = f.block(), keep = f.block();
+  final consume = f.block(), done = f.block();
   final h = b.add(DataAddress(heapState));
+  final zero = b.number(0);
+  final owner = canDetach ? b.parameters[0] : null;
   final last = b.add(LoadWord(h, .word, _registered));
-  final first = b.offset(
-    b.add(LoadWord(h, .word, _start)),
-    features.mapped - _vectorBytes,
-  );
-  b.end = Jump(test.edge([first, first]));
-  final [at, dest] = test.parameters;
-  test.end = Branch(
-    test.add(SignedLessI64(at, last)),
-    read.edge(),
-    done.edge(),
-  );
+  final start = b.add(LoadWord(h, .word, _start));
+  final first = b.offset(start, features.mapped - _vectorBytes);
+  var begin = first;
+  if (owner != null) {
+    final count = b.add(LoadWord(h, .word32, _unkeyed));
+    begin = b.advance(first, b.add(SelectI64(owner, count, zero)), 8);
+  }
+  b.end = Jump(test.edge([begin, begin, if (canDetach) begin]));
+  final [at, dest, ...] = test.parameters;
+  final boundary = canDetach ? test.parameters.last : null;
+  final more = test.add(SignedLessI64(at, last));
+  test.end = Branch(more, read.edge(), done.edge());
   final object = read.add(LoadWord(at, .word));
   final next = read.offset(at, 8);
-  final skip = test.edge([next, dest]);
+  final skip = test.edge([next, dest, ?boundary]);
   final address = read.add(LoadWord(object, .word, action));
   final watched = read.add(LoadWord(object, .word, target));
-  read.end = Branch(
-    read.add(SelectI64(address, watched, read.number(0))),
-    active.edge(),
-    skip,
-  );
-  if (detach) {
-    final [owner, key] = b.parameters;
-    final hit = _matchingRegistration(active, fields, object, owner, key);
-    active.end = Branch(hit, consume.edge(), keep.edge());
-  } else {
-    final reachable = active.add(CallDirect(_liveReference, [watched]));
-    final retain = active.add(
-      SelectI64(b.parameters.single, active.number(0), reachable),
+  final attached = read.add(SelectI64(address, watched, zero));
+  read.end = Branch(attached, active.edge(), skip);
+
+  final after = keep.offset(dest, 8);
+  var trace = active;
+  ValueId? prefix;
+  if (owner != null) {
+    final detach = f.block();
+    trace = f.block();
+    active.end = Branch(owner, detach.edge(), trace.edge());
+    final different = detach.differentKey(
+      fields,
+      object,
+      owner,
+      b.parameters[1],
     );
-    active.end = Branch(retain, keep.edge(), consume.edge());
+    detach.end = Branch(different, keep.edge(), consume.edge());
+    prefix = keep.partition(fields, object, boundary!, dest);
+    final bytes = done.distance(first, boundary);
+    final count = done.add(UnsignedDivideI64(bytes, done.number(8)));
+    done.add(StoreWord(h, count, .word32, _unkeyed));
   }
-  keep.add(StoreWord(dest, object, .word));
-  keep.end = Jump(test.edge([next, keep.offset(dest, 8)]));
-  final zero = consume.number(0);
-  final total = consume.add(LoadWord(h, .word, _external));
-  final size = consume.add(LoadWord(object, .word, external));
-  consume.add(StoreWord(h, consume.add(SubI64(total, size)), .word, _external));
-  for (final offset in [action, target, external]) {
-    consume.add(StoreWord(object, zero, .word, offset));
-  }
-  if (!detach) {
-    final arg = consume.add(
-      LoadWord(object, .word, heapFormat.offsetOf(token)),
-    );
-    consume.add(StoreWord(h, consume.number(1), .word, _releasing));
-    consume.add(CallAddress(address, [arg]));
-    consume.add(StoreWord(h, zero, .word, _releasing));
-  }
-  consume.end = Jump(skip);
+  final check = f.block();
+  trace.end = Branch(b.parameters.last, consume.edge(), check.edge());
+  final reachable = check.add(CallDirect(_liveReference, [watched]));
+  check.end = Branch(reachable, keep.edge(), consume.edge());
+  if (owner == null) keep.add(StoreWord(dest, object, .word));
+  keep.end = Jump(test.edge([next, after, ?prefix]));
+  consume.retire(h, object, zero, action, target, external);
+  final release = owner == null ? consume : f.block();
+  if (owner != null) consume.end = Branch(owner, skip, release.edge());
+  release.invoke(h, object, zero, address, token);
+  release.end = Jump(skip);
   done.add(StoreWord(h, dest, .word, _registered));
-  done.end = Return(done.number(0));
+  done.end = Return(zero);
   return f.finish();
-}
-
-ValueId _matchingRegistration(
-  WordBlock active,
-  WeakFields fields,
-  ValueId object,
-  ValueId owner,
-  ValueId key,
-) {
-  ValueId matches(int index, ValueId needle) {
-    final slot = heapFormat.offsetOf(fields.slots[index]);
-    return active.add(
-      EqualI64(active.add(LoadWord(object, .word, slot)), needle),
-    );
-  }
-
-  return active.add(
-    SelectI64(matches(2, owner), matches(1, key), active.number(0)),
-  );
 }
