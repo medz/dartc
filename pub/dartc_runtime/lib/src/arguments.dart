@@ -1,15 +1,5 @@
 part of '../dartc_runtime.dart';
 
-/// The caller has checked the index against the count in the first word.
-LirFunction readArgument() {
-  final f = WordBuilder(argumentAt);
-  final b = f.block(2);
-  final [list, index] = b.parameters;
-  final data = b.add(LoadWord(list, .word, 8));
-  b.end = Return(b.add(LoadWord(b.advance(data, index, 8), .word)));
-  return f.finish();
-}
-
 /// The default radix of int.parse on a borrowed C argument. Every accepted
 /// digit advances one byte. The terminator is never crossed, including
 /// inputs consisting only of a sign or prefix. On failure leave out alone.

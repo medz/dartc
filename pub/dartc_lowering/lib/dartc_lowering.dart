@@ -420,9 +420,23 @@ final class _Lowering(
     ByteListOp() => _byteOperation(id, operation),
     ListLength(:final list) =>
       argumentVector ? LoadWord(list, .word) : CopyI64(list),
+    ArgumentAt(:final list, :final index) => _argument(list, index),
     StaticCall() => _call(id, operation),
     ConstructRecord(:final fields) => _construct(id, fields),
   };
+
+  late final _bounds = _LoopBounds(function);
+
+  WordOp _argument(ValueId list, ValueId index) {
+    final data = _add(LoadWord(list, .word, 8));
+    if (_bounds.literal(index) case final i? when i < 4096) {
+      return LoadWord(data, .word, i * 8);
+    }
+    return LoadWord(
+      _add(SubProductI64(data, index, _add(ConstI64(-8)))),
+      .word,
+    );
+  }
 
   CallDirect _call(ValueId id, StaticCall call) {
     if (_area case final area? when area.targets.contains(call.target)) {

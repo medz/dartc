@@ -44,23 +44,64 @@ final _argumentInputs = [
     '0x1${String.fromCharCode(byte)}',
 ];
 
-/// Run the actual command services on a vector with distinct pointers.
+LirFunction _readArg(Declaration get, int? index) {
+  const v = ValueId.new;
+  final source = MirFunction(get, [
+    BasicBlock(
+      BlockId(0),
+      [v(0), if (index == null) v(1)],
+      [
+        if (index != null) (v(1), IntLiteral(index)),
+        (v(2), ArgumentAt(v(0), v(1))),
+      ],
+      Return(v(2)),
+    ),
+  ]);
+  verifyMir(source, .functionOptimization, {get: source.parameters.length});
+  final body = source.lower(argumentVector: true);
+  verifyLir(body, {get: body.parameters.length});
+  return body;
+}
+
+/// Run the command access and parser on a vector with distinct pointers.
 /// Only the selected argument may supply digits. Record every load so a
 /// second read after a sign or a truncated prefix cannot escape unnoticed.
 int _commandArguments(List<String> lines) {
-  const vector = 1 << 20, pointers = vector + 128;
-  const first = vector + 256, out = vector + 2048, before = 765;
+  const vector = 1 << 36, pointers = vector + 128;
+  const first = vector + 65536, out = first + 2048, before = 765;
   final m = _HeapTrace(4, true);
-  m.code[argumentAt] = readArgument();
+  const get = (library: 'formal', name: 'borrow');
   final parser = parseCommandInteger();
   _checkParseLoop(lines, parser);
   m.code[parseArgument] = parser;
   const count = 4;
-  m.store(vector, count);
   m.store(vector + 8, pointers);
   for (var i = 0; i < count; i++) {
     m.store(pointers + 8 * i, first + 128 * i);
   }
+  final dynamicIndex = _readArg(get, null);
+  m.store(vector, 4097);
+  for (final i in [0, 1, count - 1, 4095, 4096]) {
+    final at = pointers + 8 * i, expected = first + 128 * i;
+    m.store(at, expected);
+    for (final constant in [false, true]) {
+      final loads = <(int, int)>[], stores = <int>[];
+      m.code[get] = constant ? _readArg(get, i) : dynamicIndex;
+      m.observeBytes = (_, address, width) => loads.add((address, width));
+      m.observeStore = stores.add;
+      final address = m.call(get, [vector, if (!constant) i]);
+      m.observeBytes = null;
+      m.observeStore = null;
+      void check(int key, bool ok) => lines.add(
+        'example : command.access $vector $pointers 4097 $key $address '
+        '$expected $loads $stores = $ok := by decide +kernel',
+      );
+      check(i, true);
+      if (constant && i == 1) check(i + 1, false);
+    }
+  }
+  m.store(vector, count);
+  m.code[get] = dynamicIndex;
   var n = 0;
   for (final input in _argumentInputs) {
     final index = n++ % count, base = first + 128 * index;
@@ -71,7 +112,7 @@ int _commandArguments(List<String> lines) {
       m.store(base + i, b, 1);
     }
     m.store(out, before);
-    final address = m.call(argumentAt, [vector, index]);
+    final address = m.call(get, [vector, index]);
     final reads = <int>[], writes = <int>[];
     m.observeLoad = (_, p) => reads.add(p);
     m.observeStore = writes.add;

@@ -287,13 +287,15 @@ final class ObjectPlan(
       return _fallback('SSA cannot emit ${missing.name}', missing);
     }
     final heap = _heapLayouts(selected.values, _layouts);
-    final vector = reached.contains(argumentAt);
+    final bodies = reached.map((d) => selected[d]).nonNulls;
+    final vector =
+        needsCount &&
+        bodies.any(
+          (f) =>
+              f.blocks.any((b) => b.definitions.any((d) => d.$2 is ArgumentAt)),
+        );
     final lineBytes = simplifies && reached.contains(consoleLine)
-        ? maxUtf8Argument(
-            reached.map((d) => selected[d]).nonNulls,
-            consoleLine,
-            0,
-          )
+        ? maxUtf8Argument(bodies, consoleLine, 0)
         : null;
     final bindings = _bindingLayout(selected.values);
     final grant = simplifies && !collectsAlways && heap.isNotEmpty

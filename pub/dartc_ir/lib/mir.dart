@@ -37,7 +37,6 @@ const propertyEntry = (key: 0, value: 1, next: 2);
 const findProperty = (library: 'dartc:runtime', name: 'findProperty');
 
 /// A command borrows its zero-terminated argument bytes until it exits.
-const argumentAt = (library: 'dartc:runtime', name: 'argumentAt');
 const parseArgument = (library: 'dartc:runtime', name: 'parseArgument');
 const commandError = (library: 'dartc:runtime', name: 'commandError');
 
@@ -325,6 +324,9 @@ final class WriteBinding(final BindingWord word, final ValueId value)
 
 final class ListLength(final ValueId list) extends MirOp;
 
+/// Borrowed string after the caller's count and index checks.
+final class ArgumentAt(final ValueId list, final ValueId index) extends MirOp;
+
 /// Calls a top-level function with positional arguments.
 final class StaticCall(
   final Declaration target,
@@ -448,6 +450,7 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
   ConstructRecord(:final fields) => fields,
   ProjectRecord(:final record) => [record],
   ListLength(:final list) => [list],
+  ArgumentAt(:final list, :final index) => [list, index],
   StaticCall(:final arguments) => arguments,
 };
 
@@ -518,6 +521,10 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
     index,
   ),
   ListLength(:final list) => ListLength(value(list)),
+  ArgumentAt(:final list, :final index) => ArgumentAt(
+    value(list),
+    value(index),
+  ),
   StaticCall(:final target, :final arguments, :final signature) => StaticCall(
     target,
     arguments.map(value),

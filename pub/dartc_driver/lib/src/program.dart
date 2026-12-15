@@ -51,7 +51,6 @@ List<LirFunction> _helpers(
   if (called.contains(_serviceSymbol(decimalText))) formatDecimal(),
   if (called.contains(_serviceSymbol(decimalLine)))
     writeDecimalLine(linux: target.system == .linux),
-  if (called.contains(_serviceSymbol(argumentAt))) readArgument(),
   if (called.contains(_serviceSymbol(parseArgument))) parseCommandInteger(),
   if (called.contains(_serviceSymbol(commandError)))
     failCommand(

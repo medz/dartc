@@ -29,7 +29,6 @@ const consoleLine = (library: 'dart:_internal', name: 'printToConsole');
 const getConsoleHook = (library: 'dart:_internal', name: 'get:printToZone');
 const setConsoleHook = (library: 'dart:_internal', name: 'set:printToZone');
 const libraryServices = {
-  argumentAt,
   parseArgument,
   commandError,
   consoleLine,

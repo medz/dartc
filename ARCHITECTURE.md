@@ -496,7 +496,10 @@ helpers and command argument reads across calls. A use check on MIR follows
 the list through the closed group. An unused list needs no entry code.
 Length alone takes one word. For checked element access the entry borrows
 the process vector and passes the count and first argument address in
-two stack words. A borrowed string can feed default-radix `int.parse`.
+two stack words. The checked access stays in the caller. `ArgumentAt` reads
+the vector pointer and one selected word. A constant index that fits the
+scaled load needs no index register. A borrowed string can feed default-radix
+`int.parse`.
 It cannot escape or stand for a managed Dart string. This path follows
 the public contracts of [Iterable](src/sdk/std/lib/core/iterable.dart#L655),
 [List](src/sdk/std/lib/core/list.dart#L375) and

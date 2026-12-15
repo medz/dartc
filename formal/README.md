@@ -102,6 +102,11 @@ theorem. The binding checks the frame bounds and the poll arguments.
 
 ## Command arguments and loops
 
+`command.borrowed` checks the two loads and absence of writes in the
+lowered argument access. The index has passed its range check and the
+caller owns the descriptor and vector. The binding exercises dynamic
+and constant indices on both sides of the scaled load limit.
+
 [Command parsing](lean/dartc/runtime/arguments.lean) compares the returned
 word with an unbounded interpretation of the signed numeral. It proves
 the overflow cutoffs and that further digits cannot repair overflow.

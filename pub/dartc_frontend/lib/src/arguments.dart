@@ -73,7 +73,7 @@ extension on _Builder {
       _require(valid, .state, 'StateError');
       index = name == 'last' ? _define(IntSubtract(count, one)) : zero;
     }
-    return _define(StaticCall(argumentAt, [list, index]));
+    return _define(ArgumentAt(list, index));
   }
 
   Expression? _parsedArgument(Expression node) => switch (node) {

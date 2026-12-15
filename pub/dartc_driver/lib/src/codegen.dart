@@ -23,7 +23,6 @@ final class _Codegen(
         ? {
             consoleLine: 1,
             decimalLine: 1,
-            argumentAt: 2,
             parseArgument: 2,
             commandError: 1,
             findProperty: 2,

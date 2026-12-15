@@ -53,7 +53,7 @@ ListUse listUse(MirFunction body, Map<Declaration, Set<int>> signatures) {
     for (final (_, op) in block.definitions) {
       final allowed = switch (op) {
         ListLength(:final list) => lists.contains(list),
-        StaticCall(target: argumentAt, arguments: [final list, final index]) =>
+        ArgumentAt(:final list, :final index) =>
           lists.contains(list) && !lists.contains(index),
         StaticCall(:final target, :final arguments) => arguments.indexed.every(
           (arg) =>
@@ -64,6 +64,7 @@ ListUse listUse(MirFunction body, Map<Declaration, Set<int>> signatures) {
       };
       if (!allowed) return .other;
       if (op is ListLength ||
+          op is ArgumentAt ||
           op is StaticCall && op.arguments.any(lists.contains)) {
         uses = .length;
       }

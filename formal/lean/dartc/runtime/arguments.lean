@@ -60,6 +60,20 @@ theorem cutoff (negative hex : Bool) (n d : Nat)
     (if hex then 2^64 - 1 else if negative then 2^63 else 2^63 - 1) := by
   cases hex <;> cases negative <;> simp [admits] at * <;> omega
 
+-- Descriptor and vector are borrowed for the duration of the command.
+-- The source has already checked the index. Only the vector pointer
+-- and the selected element may be read here.
+def access (descriptor data count i actual expected : Nat)
+    (loads : List (Nat × Nat)) (writes : List Nat) : Bool :=
+  decide (i < count ∧ actual = expected ∧
+    loads = [(descriptor+8,8), (data+8*i,8)] ∧ writes = [])
+
+theorem borrowed (h : access desc data count i result expected loads writes = true) :
+    result = expected ∧ loads = [(desc+8,8), (data+8*i,8)] ∧ writes = [] ∧
+    data ≤ data+8*i ∧ data+8*i+8 ≤ data+8*count := by
+  obtain ⟨bound,rfl,rfl,rfl⟩ := of_decide_eq_true h
+  exact ⟨rfl,rfl,rfl,by omega,by omega⟩
+
 def accepts (argv : List (List Nat)) (index address base high status out before : Nat)
     (loads : List Nat) : Bool :=
   match argv[index]? with
