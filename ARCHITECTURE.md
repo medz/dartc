@@ -219,7 +219,11 @@ uses the wrapping arithmetic of [int](src/sdk/std/lib/core/int.dart#L9).
 If the update ends in a low-bit mask, all operations preserve that low
 prefix. Reapply the mask on exit. The test and step may contain no other
 effects. The pass retains the final counter and requires that replacing
-the step need no more definitions than it removes. A dynamic trip count
+the step need no more definitions than it removes. The rewritten exit
+can leave an unused comparison. Follow the inputs of retained operations
+and transfers back through tests and literals. Each visited definition
+leaves the candidate table once. Drop only those still in it.
+A dynamic trip count
 still allows independent scalar calls to run on separate native threads.
 
 ```text
@@ -320,7 +324,12 @@ public `Invocation` or forward it during the same call. Escaping references
 require a different storage lifetime.
 [Native dispatch and C callers](https://github.com/medz/dartc/pull/331)
 
-A function literal can share mutable integer cells with its enclosing
+A [function literal](third_party/language/specification/dartLangSpec.tex#L12195)
+without a captured environment uses the target identity and a zero context.
+[Function equality](src/sdk/std/lib/core/function.dart#L195-L213) permits
+reusing a value across evaluations when the behavior is indistinguishable.
+The target still distinguishes different bodies. The empty context occupies
+no storage in the caller. A literal can share mutable integer cells with its enclosing
 activation and with its siblings. A factory returning a local literal writes
 those cells into storage supplied by the caller. A known function takes its
 context directly. A choice between functions carries a target tag with the

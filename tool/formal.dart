@@ -50,6 +50,7 @@ import 'package:dartc_x86_64/dartc_x86_64.dart';
 import 'setup.dart' as setup;
 
 part 'formal_affine.dart';
+part 'formal_pruning.dart';
 part 'formal_allocation.dart';
 part 'formal_arguments.dart';
 part 'formal_chains.dart';

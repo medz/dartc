@@ -311,7 +311,8 @@ extension on _Builder {
   ValueId _functionValue(Expression node, _Functions kind) {
     if (node is ConstructorReference) return _define(IntLiteral(0));
     if (node is FunctionExpression) {
-      return _context ?? _define(NewCells(0));
+      // The target alone identifies a literal with no captured cells.
+      return _context ?? _define(IntLiteral(0));
     }
     final (source, member) = _property(node);
     if (member.element is TopLevelFunctionElement) {

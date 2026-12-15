@@ -20,6 +20,7 @@ void _checkAffine(
     throw StateError('No single loop removed from ${f.declaration}');
   }
   verifyMir(rewritten, .functionOptimization, const {});
+  _Pruned(rewritten).check(out, faults: source);
   for (final block in f.blocks) {
     if (block != entry &&
         block != test &&

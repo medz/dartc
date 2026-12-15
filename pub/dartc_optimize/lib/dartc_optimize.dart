@@ -51,18 +51,18 @@ extension MirOptimization on MirFunction {
   /// Folds local projections, turns sums of returned self calls and objects
   /// made around them into loops, and bypasses empty arms of conditionals.
   MirFunction optimize() {
-    final projected = foldIntegerLoops(
-      constructInLoops(
-        accumulateSums(
-          _foldBooleanReturns(
-            _foldScans(
-              fillBitRuns(simplifyIndexChecks(_foldLocalValues(this))),
-            ),
-          ),
+    final loops = constructInLoops(
+      accumulateSums(
+        _foldBooleanReturns(
+          _foldScans(fillBitRuns(simplifyIndexChecks(_foldLocalValues(this)))),
         ),
       ),
     );
-    return _walkTails(projected.shortcutTransfers());
+    final folded = foldIntegerLoops(loops);
+    final live = identical(folded, loops)
+        ? loops
+        : folded.withBlocks(pruneUnusedTests(folded.blocks));
+    return _walkTails(live.shortcutTransfers());
   }
 
   /// Bypass empty arms and expose tail returns behind identity joins.

@@ -20,6 +20,7 @@ void main() {
       'live pairs across conditional evaluations',
       '-2\n3\n5\n3\n2\n4\n从2到4。\n-9223372036854775808 0 -1\n20\n',
     ),
+    ('contexts', 'empty, shared and receiver contexts', '108\n16\n19\n'),
     ('events', 'active Dart finalizer attachments', '24\n'),
     ('grants', 'individual objects in the same grant', '41\n73\n'),
     ('grid', 'intersecting sets of byte flags', '0\n29\n43\n371\n1551\n'),

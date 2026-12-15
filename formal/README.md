@@ -28,6 +28,7 @@ proof does not cover fails.
 | [Binary storage](lean/dartc/lowering/packed.lean) | Private uses, bounds, search, masks, advancement and population | [MIR uses and LIR memory traces](../tool/formal_packed.dart) for both layouts |
 | [Word updates](lean/dartc/isa/updates.lean) | Same effective address, bits read and written, shift and complement | [Final instructions](../tool/formal_updates.dart) with aliased and distinct argument positions |
 | [Population count](lean/dartc/isa/population.lean) | Both targets count the same bits and the spill sequence restores RAX | [Final code](../tool/formal_updates.dart) for six argument locations and a register-pressure case |
+| [Unused tests and contexts](lean/dartc/optimize/pruning.lean) | Every returning execution keeps its result and state. An unread context can be zero | [Actual callback operands and pruned MIR](../tool/formal_pruning.dart) |
 | [Tail calls](lean/dartc/optimize/walks.lean) | A returning traversal gives the same result and effects after loop conversion | The fresh entry and the original and rewritten definitions and transfers |
 | [Walking links](lean/dartc/optimize/chains.lean) | The loop receives the actual link and the other arguments on either edge | Original field reads and the guard and transfers of the lowered loop |
 | [Bounded lengths](lean/dartc/lowering/inputs.lean) | Every arrival satisfies the bound and the byte product fits a signed word. A refill keeps the tail in the register used by the link store | [MIR arguments, grant bytes and machine continuations](../tool/formal_inputs.dart) |
@@ -126,6 +127,18 @@ steps and the exit test is false, for every initial word. The proof
 projects the low bits through each operation and checks the upper bits
 separately at exit. Changing any emitted literal in the historical cases
 must fail the check.
+
+[Unused tests](lean/dartc/optimize/pruning.lean) checks the complete
+MIR before and after removing unused tests. Every surviving input, including
+both branch edges, must have a retained definition. The proof projects
+executions through jumps and recursive calls. Abstract steps read only
+their operands and the state. Integer literals and comparisons leave that
+state unchanged. The binding gives every opaque operation its own identity.
+It also follows each historical closure argument from the entry to the
+callback. Lean checks the zero producer and proves that any supplied
+context has the same observable result in that body. The capture analysis
+and the language's permission to share equivalent functions are separate
+frontend obligations.
 
 ## Sharing private code
 

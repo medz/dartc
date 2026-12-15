@@ -6,6 +6,31 @@ import 'package:test/test.dart';
 const _sum = (library: 'test', name: 'sum');
 
 void main() {
+  test('a test used only on the back edge keeps its operands', () {
+    const v = ValueId.new, b = BlockId.new;
+    final blocks = pruneUnusedTests([
+      BasicBlock(
+        b(0),
+        [v(0)],
+        [(v(1), IntLiteral(0))],
+        Jump(Edge(b(1), [v(1)])),
+      ),
+      BasicBlock(
+        b(1),
+        [v(2)],
+        [
+          (v(3), IntLiteral(7)),
+          (v(4), IntLess(v(0), v(3))),
+          (v(5), IntLiteral(9)),
+          (v(6), WordEquals(v(0), v(5))),
+        ],
+        Branch(v(2), Edge(b(2)), Edge(b(1), [v(4)])),
+      ),
+      BasicBlock(b(2), [], [], Return(v(2))),
+    ]);
+    expect(blocks[1].definitions.map((d) => d.$1), [v(3), v(4)]);
+  });
+
   test('a block that only returned what the recursive arms add is removed '
       'once both arms loop', () {
     BasicBlock<MirOp> arm(int id, int added) => BasicBlock(

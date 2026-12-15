@@ -170,12 +170,12 @@ MirFunction simplifyIndexChecks(MirFunction f) {
       else
         b,
   ]).toList();
-  return f.withBlocks(_pruneTests(live));
+  return f.withBlocks(pruneUnusedTests(live));
 }
 
-// Follow all remaining uses, including returns and both sets of edge
-// arguments. The only removable operations are pure tests and literals.
-List<BasicBlock<MirOp>> _pruneTests(List<BasicBlock<MirOp>> blocks) {
+/// Drop unused literal and test chains. Returns, branches and arguments
+/// on every outgoing edge are uses, including those on back edges.
+List<BasicBlock<MirOp>> pruneUnusedTests(List<BasicBlock<MirOp>> blocks) {
   final tests = <ValueId, MirOp>{}, pending = <ValueId>[];
   for (final b in blocks) {
     for (final (v, op) in b.definitions) {
