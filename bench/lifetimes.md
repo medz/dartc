@@ -563,3 +563,370 @@ exercise:
 .size exercise, .-exercise
 .section .note.GNU-stack,"",@progbits
 ```
+
+## Private identities and Dart callbacks
+
+Each input exercises the original operation once or sums 32768 fresh
+instances. The caller runs on one thread. In these three programs no
+reference escapes the operation. The reference programs reserve storage
+for the distinct identities within each invocation. No edge reaches an
+older generation or needs to survive the return. The externally called
+kernel in each case is the same for both lengths.
+
+- [The attached properties](../test/collection/properties.dart) keep
+  a value through two live keys. Reading the weak reference after the
+  mutation gives 41. Replacing and clearing the first binding leaves the
+  other key intact. The result is 41 × 10000 + 23 × 100 + 41. Distinct
+  addresses with the same id must never match. Both kernels follow the
+  current chain through empty slots. The first variant reserves a fresh
+  binding on every insertion. REUSE takes the last empty slot on a miss
+  and supplies no extra space for the second insertion of that key.
+- [The Dart finalizer](../test/collection/events.dart) registers three
+  tokens, detaches twice by identity around a fourth registration and a
+  call, then updates the remaining token. Zero callback deliveries are
+  allowed. The result is 7 + 5 + twice the input, starting at 6.
+- [The callback body](../test/crossing/callback.dart) takes an input
+  starting at 10. The constructor increments it. The sum through a
+  positive integer minus the sum through its predecessor gives that
+  integer. The body adds this difference to its argument. Registration
+  and invocation from C are checked separately by the native caller.
+
+The last two inputs advance by the iteration index modulo eight.
+The runner sets REPEATS and one of PROPERTIES, EVENTS and CALLBACK.
+Compile the caller and kernel as separate translation units with
+`clang -O2 -g0 -fwrapv`. For the independent kernel check, compile the
+chosen kernel twice with PROPERTIES and EVENTS respectively and link
+both objects with `handles.verify.c`. The check enumerates all ordered
+sequences of up to seven entries over three keys and a vacant slot.
+It compares callback values with explicit sums. Repeat with REUSE set
+for the properties kernel and the checker.
+
+```c handles.h
+#include <stdint.h>
+#include <stddef.h>
+
+typedef struct { int64_t id; } Key;
+typedef struct Binding Binding;
+struct Binding { const Key *key; Key *value; Binding *next; };
+typedef struct Event Event;
+struct Event { const Key *key; Event *next; const Key *target; Key *token; };
+_Static_assert(sizeof(void *) == 8 && offsetof(Binding, next) == 16 &&
+               offsetof(Event, next) == 8, "field offsets in the kernels");
+
+Binding *lookup(Binding *, const Key *);
+Event *detach(Event *, const Key *);
+int64_t respond(int64_t n);
+```
+
+```c handles.caller.c
+#include "handles.h"
+#include <stdio.h>
+
+#if defined(PROPERTIES)
+static Key *readAt(Binding *map, Key *key) {
+  Binding *slot = lookup(map, key);
+  return slot ? slot->value : NULL;
+}
+
+static void put(Binding **map, Key *key, Key *value, Binding *space) {
+  Binding *slot = lookup(*map, key);
+  if (!slot) {
+    if (!value) return;
+    slot = space;
+    slot->next = *map;
+    *map = slot;
+  }
+  slot->key = value ? key : NULL;
+  slot->value = value;
+}
+
+static int64_t readId(const Key *x) { return x ? x->id : -1; }
+
+static int64_t exercise(int64_t i) {
+  Key a = {i+3}, b = {a.id}, middle = {17}, value = {40};
+  Key transient = {61}, replacement = {23};
+  Binding *first = NULL, *last = NULL;
+  Binding atA, atMiddle, temporary;
+  put(&last, &middle, &value, &atMiddle);
+  put(&first, &a, &middle, &atA);
+  Key *watch = &value;
+  if (readAt(first, &b)) return 1;
+  if (readAt(last, &a)) return 2;
+  put(&first, &b, &transient, &temporary);
+  put(&first, &b, NULL, NULL);
+  if (readAt(first, &b)) return 6;
+  Key *held = &a, *live = readAt(first, held);
+  if (!live) return 3;
+  Key *found = readAt(last, live);
+  if (!found) return 4;
+  found->id = 41;
+  int64_t observed = readId(watch);
+  put(&first, &a, &replacement, NULL);
+#ifdef REUSE
+  put(&first, &b, found, NULL);
+#else
+  Binding atB;
+  put(&first, &b, found, &atB);
+#endif
+  Key *alias = &b;
+  int64_t other = readId(readAt(first, &a));
+  put(&first, &a, NULL, NULL);
+  if (readAt(first, held)) return 5;
+  return observed*10000 + other*100 + readId(readAt(first, alias));
+}
+#elif defined(EVENTS)
+static int64_t exercise(int64_t i) {
+  Key item = {3}, key = {7}, live = {5};
+  Key a = {11}, ticket = {20}, b = {12}, c = {13};
+  Event first = {&key, NULL, &item, &a};
+  Event second = {&item, &first, &item, &ticket};
+  Event third = {&key, &second, &item, &b};
+  Event *remaining = detach(&third, &key);
+  Event fourth = {&key, remaining, &live, &c};
+  int64_t result = respond(6 + (i & 7));
+  detach(&fourth, &key);
+  ticket.id += 1;
+  return key.id + live.id + result;
+}
+#else
+static int64_t exercise(int64_t i) {
+  Key input = {11 + (i & 7)};
+  return respond(input.id);
+}
+#endif
+
+int main(void) {
+  int64_t total = 0;
+  for (int64_t i = 0; i < REPEATS; ++i) total += exercise(i);
+  printf("%lld\n", (long long)total);
+  return 0;
+}
+```
+
+```c handles.kernel.c
+#include "handles.h"
+
+#ifdef PROPERTIES
+Binding *lookup(Binding *node, const Key *key) {
+  Binding *empty = NULL;
+  for (; node; node = node->next) {
+    if (node->key == key) return node;
+#ifdef REUSE
+    if (!node->key) empty = node;
+#endif
+  }
+  return empty;
+}
+#else
+#ifdef EVENTS
+Event *detach(Event *head, const Key *key) {
+  Event **p = &head;
+  while (*p) {
+    Event *entry = *p;
+    if (entry->key == key) *p = entry->next;
+    else p = &entry->next;
+  }
+  return head;
+}
+#endif
+
+int64_t respond(int64_t n) {
+  return n + (n > 0 ? n : 0);
+}
+#endif
+```
+
+```asm handles.arm64.S
+#ifdef __APPLE__
+#define NAME(x) _##x
+#else
+#define NAME(x) x
+#endif
+.text
+.p2align 2
+#ifdef PROPERTIES
+.globl NAME(lookup)
+NAME(lookup):
+  cbz x0, 2f
+#ifdef REUSE
+  mov x3, xzr
+#endif
+1:
+  ldr x2, [x0]
+  cmp x2, x1
+  b.eq 2f
+#ifdef REUSE
+  cmp x2, #0
+  csel x3, x0, x3, eq
+#endif
+  ldr x0, [x0, #16]
+  cbnz x0, 1b
+#ifdef REUSE
+  mov x0, x3
+#endif
+2:
+  ret
+#else
+#ifdef EVENTS
+.globl NAME(detach)
+NAME(detach):
+  mov x2, x0
+  mov x3, xzr
+  cbz x2, 5f
+1:
+  ldp x4, x5, [x2]
+  cmp x4, x1
+  b.ne 3f
+  cbz x3, 2f
+  str x5, [x3, #8]
+  b 4f
+2:
+  mov x0, x5
+  b 4f
+3:
+  mov x3, x2
+4:
+  mov x2, x5
+  cbnz x2, 1b
+5:
+  ret
+#endif
+
+.globl NAME(respond)
+NAME(respond):
+  cmp x0, #0
+  csel x1, x0, xzr, gt
+  add x0, x0, x1
+  ret
+#endif
+#ifndef __APPLE__
+.section .note.GNU-stack,"",%progbits
+#endif
+```
+
+```asm handles.x64.S
+.text
+#ifdef PROPERTIES
+.globl lookup
+.type lookup,@function
+lookup:
+  movq %rdi, %rax
+  testq %rax, %rax
+  jz 2f
+#ifdef REUSE
+  xorl %edx, %edx
+#endif
+1:
+#ifdef REUSE
+  movq (%rax), %rcx
+  cmpq %rsi, %rcx
+  je 2f
+  testq %rcx, %rcx
+  cmovz %rax, %rdx
+#else
+  cmpq %rsi, (%rax)
+  je 2f
+#endif
+  movq 16(%rax), %rax
+  testq %rax, %rax
+  jnz 1b
+#ifdef REUSE
+  movq %rdx, %rax
+#endif
+2:
+  ret
+.size lookup, .-lookup
+#else
+#ifdef EVENTS
+.globl detach
+.type detach,@function
+detach:
+  movq %rdi, %rax
+  xorl %edx, %edx
+  testq %rdi, %rdi
+  jz 5f
+1:
+  movq 8(%rdi), %rcx
+  cmpq %rsi, (%rdi)
+  jne 3f
+  testq %rdx, %rdx
+  jz 2f
+  movq %rcx, 8(%rdx)
+  jmp 4f
+2:
+  movq %rcx, %rax
+  jmp 4f
+3:
+  movq %rdi, %rdx
+4:
+  movq %rcx, %rdi
+  testq %rdi, %rdi
+  jnz 1b
+5:
+  ret
+.size detach, .-detach
+#endif
+
+.globl respond
+.type respond,@function
+respond:
+  xorl %eax, %eax
+  testq %rdi, %rdi
+  cmovg %rdi, %rax
+  addq %rdi, %rax
+  ret
+.size respond, .-respond
+#endif
+.section .note.GNU-stack,"",@progbits
+```
+
+```c handles.verify.c
+#include "handles.h"
+#include <stdio.h>
+
+int main(void) {
+  Key keys[3] = {{7},{7},{13}}, token = {21};
+  int cases = 0;
+  for (int n = 0, limit = 1; n <= 7; ++n, limit *= 4) {
+    for (int value = 0; value < limit; ++value) {
+      for (int k = 0; k < 3; ++k) {
+        Binding bindings[8];
+        Event entries[8];
+        int labels[7];
+        for (int i = 0, digits = value; i < n; ++i, digits /= 4) {
+          labels[i] = digits % 4;
+          Key *key = labels[i] == 3 ? NULL : keys+labels[i];
+          bindings[i] = (Binding){key,key ? &token : NULL,i+1 < n ? bindings+i+1 : NULL};
+          entries[i] = (Event){key,i+1 < n ? entries+i+1 : NULL,keys,&token};
+        }
+        Binding *first = lookup(n ? bindings : NULL, keys+k);
+        int match = 0;
+        while (match < n && labels[match] != k) ++match;
+#ifdef REUSE
+        if (match == n) {
+          for (int i = 0; i < n; ++i) if (labels[i] == 3) match = i;
+        }
+#endif
+        if (first != (match == n ? NULL : bindings+match)) return 1;
+        Event *next = detach(n ? entries : NULL, keys+k);
+        for (int i = 0; i < n; ++i) {
+          if (labels[i] == k) continue;
+          if (next != entries+i || next->key != (labels[i] == 3 ? NULL : keys+labels[i]) ||
+              next->token != &token || next->target != keys) return 2;
+          next = next->next;
+        }
+        if (next) return 3;
+        ++cases;
+      }
+    }
+  }
+  for (int n = -257; n <= 257; ++n) {
+    int64_t expected = n;
+    for (int j = n; j > 0; --j) expected += j;
+    for (int j = n-1; j > 0; --j) expected -= j;
+    if (respond(n) != expected) return 4;
+  }
+  printf("%d identity cases, 515 callback cases\n", cases);
+  return 0;
+}
+```

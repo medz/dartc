@@ -68,7 +68,7 @@ Future<void> main(List<String> args) async {
       }
     }
     for (final name in _lifetimes) {
-      await suite._resources(name);
+      await suite._lifetime(name);
     }
   } finally {
     scratch.deleteSync(recursive: true);
@@ -89,25 +89,12 @@ final class _Comparison(
 
   String path(String file) => '${scratch.path}/$file';
 
-  void _strictImage(String source, String binary) {
-    final original = _hash(binary);
-    _build(compiler, source, binary, strict: true);
-    if (original != _hash(binary)) {
-      throw StateError('Default and strict SSA images differ for $binary.');
-    }
-  }
-
   void _controls() {
     const none = <String>[];
     for (final (name, answer, args) in [
-      ('crossing/callback', '22\n', none),
-      ('collection/properties', '412341\n', none),
-      ('collection/events', '24\n', none),
       ('collection/grants', '41\n73\n', none),
       ('collection/storage', '', none),
       ('collection/renew', '', none),
-      ('collection/leases', '202\n', none),
-      ('collection/anchors', '202\n', none),
       ('parallel/products', '2000002\n', none),
       ('collection/lengths', '3755142\n0\n', none),
       ('parallel/output', '5\n' * 403, ['0']),
@@ -202,28 +189,9 @@ final class _Comparison(
   }
 
   Future<void> compare(BenchmarkProgram p) async {
-    final BenchmarkProgram(:name, :entry, :args) = p;
-    final source = entry.absolute.path;
+    final name = p.name;
     print('\n## $name\n');
-    final after = path('dartc-$name');
     final expected = _answer(p);
-    final before = _prior(p, name, expected);
-    final report = _build(compiler, source, after);
-    print('Required stdout SHA-256 `${expected.hash}`.');
-    final pure = report == 'backend=ssa target=$_host';
-    if (_ssaPrograms.contains(name) && !pure) {
-      throw StateError('$name requires complete SSA ownership.');
-    }
-    final strict = _checkStrict(compiler, p, name, report, expected);
-    await _contract(name, source, after, backend: report);
-    if (strict == null && ssaPrograms) {
-      if (!expected.accepts(_run(after, args))) throw StateError(name);
-      print('Mixed program verified. No SSA timing for $name.');
-      return;
-    }
-    if (strict != null && _hash(strict) != _hash(after)) {
-      throw StateError('Default and strict SSA images differ for $name.');
-    }
     final rounds =
         _nativeRounds[name] ??
         switch (name) {
@@ -233,12 +201,13 @@ final class _Comparison(
           'trees' => 65536 + 4096 + 256 + 16,
           _ => 1,
         };
-    _measureChange(name, before, strict ?? after, args, expected, rounds);
+    final binary = await _measure(p, name, expected, rounds);
+    if (binary == null) return;
     if (_historical.contains(name)) {
-      await _history(p, strict!, expected.value, rounds);
+      await _history(p, binary, expected.value, rounds);
     }
     if (name == 'many' || name == 'crossing') {
-      _objectTimes[name] = _native(name, after, expected.value, rounds);
+      _objectTimes[name] = _native(name, binary, expected.value, rounds);
       if (_objectTimes.length == 2) {
         _hot(
           'objects loop',
@@ -248,10 +217,41 @@ final class _Comparison(
         );
       }
     }
-    if (!references) _sdk(name, entry, rounds, expected, args);
     if (name == 'short' || name == 'kept' || name == 'mixed') {
-      await _work(name, entry, strict ?? after, expected.value);
+      await _work(name, p.entry, binary, expected.value);
     }
+  }
+
+  Future<String?> _measure(
+    BenchmarkProgram p,
+    String id,
+    ExpectedOutput expected,
+    int work,
+  ) async {
+    final BenchmarkProgram(:name, :entry, :args) = p;
+    final before = _prior(p, id, expected);
+    final source = entry.absolute.path;
+    final product = path(id == name ? 'dartc-$id' : id);
+    final report = _build(compiler, source, product);
+    if (_ssaPrograms.contains(name) && report != 'backend=ssa target=$_host') {
+      throw StateError('$id requires complete SSA ownership.');
+    }
+    print('Required stdout SHA-256 `${expected.hash}`.');
+    if (!expected.accepts(_run(product, args))) throw StateError(id);
+    await _contract(name, source, product, backend: report);
+    final original = _hash(product);
+    final strict = _checkStrict(compiler, p, id, report, expected);
+    if (strict == null && ssaPrograms) {
+      print('Mixed program verified. No SSA timing for $id.');
+      return null;
+    }
+    if (strict != null && _hash(strict) != original) {
+      throw StateError('Default and strict SSA images differ for $id.');
+    }
+    final binary = strict ?? product;
+    _measureChange(id, before, binary, args, expected, work);
+    if (!references) _sdk(name, entry, work, expected, args);
+    return binary;
   }
 
   String? _prior(
@@ -307,7 +307,7 @@ final class _Comparison(
     String backend,
     ExpectedOutput expected,
   ) {
-    final strict = path('strict-$name');
+    final strict = path(name.startsWith('long-') ? name : 'strict-$name');
     final source = program.entry.absolute.path;
     if (backend == 'backend=ssa target=$_host') {
       _build(tool, source, strict, strict: true);
@@ -330,7 +330,6 @@ final class _Comparison(
     String answer,
   ) async {
     final rounds = _nativeRounds[name]!;
-    final mixed = name == 'mixed';
     final baseTimes = _native(name, binary, answer, rounds);
     if (name == 'short') _listTimes = baseTimes;
     const factor = 16;
@@ -339,31 +338,19 @@ final class _Comparison(
       ..writeAsStringSync(_repeat(source, rounds, count));
     final expected = '${factor * int.parse(answer.trim())}\n';
     print('\n### $count rounds\n');
-    final longer = path('long-$name');
-    final report = _build(compiler, batch.path, longer);
-    if (_run(longer, const []) != expected) throw StateError(name);
-    if (mixed) {
-      if (report != 'backend=mixed target=$_host') throw StateError(report);
-    } else {
-      if (report != 'backend=ssa target=$_host') throw StateError(report);
-      _strictImage(batch.path, longer);
-    }
-    await _contract(name, batch.path, longer, backend: report);
-    final oracle = ExpectedOutput(expected);
-    final prior = _prior(
+    final longer = await _measure(
       (entry: batch, name: name, args: []),
       'long-$name',
-      oracle,
+      ExpectedOutput(expected),
+      count,
     );
-    _measureChange('long-$name', prior, longer, [], oracle, count);
     final times = _native(
       name,
-      longer,
+      longer!,
       expected,
       count,
       rounds: (rounds, count),
     );
-    if (!references) _sdk(name, batch, count, oracle, []);
     _hot(name, baseTimes, times, count - rounds);
   }
 
@@ -438,20 +425,34 @@ final class _Comparison(
     if (rounds case (final from, final to)) {
       File(caller).writeAsStringSync(_repeat(File(caller), from, to));
     }
+    return _compareKernels(
+      binary,
+      expected,
+      work,
+      (source) => [if (name == 'mixed') '-DMIXED', caller, extract(source)],
+      options: calls || name == 'mixed' ? ['--report-backend'] : _strict,
+    );
+  }
+
+  Map<String, double> _compareKernels(
+    String binary,
+    String expected,
+    int work,
+    List<String> Function(String) inputs, {
+    List<String> arguments = const [],
+    List<String> options = _strict,
+  }) {
     final arch = _host.split('-').last;
-    final sources = {'c': extract('kernel.c'), 'assembly': extract('$arch.S')};
-    for (final MapEntry(key: key, value: source) in sources.entries) {
+    for (final (tool, ext) in [('c', 'kernel.c'), ('assembly', '$arch.S')]) {
       _run('clang', [
         '-O2',
         '-g0',
         '-fwrapv',
-        if (name == 'mixed') '-DMIXED',
-        caller,
-        source,
+        ...inputs(ext),
         '-o',
-        path(key),
+        path(tool),
       ]);
-      _image(path(key));
+      _image(path(tool));
     }
     final oracle = File(path('expected'))..writeAsStringSync(expected);
     return compareReferences(
@@ -461,7 +462,8 @@ final class _Comparison(
       path('assembly'),
       oracle.path,
       work: work,
-      options: calls || name == 'mixed' ? ['--report-backend'] : _strict,
+      options: options,
+      arguments: arguments,
       nativeTimer: timer,
     );
   }

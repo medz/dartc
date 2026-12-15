@@ -41,19 +41,12 @@ extension on _Comparison {
     final source = File(path('long-$name.dart'));
     source.writeAsStringSync(_repeatEntry(p.entry, name, copies));
     final expected = _repeatedAnswer(name, answer, copies);
-    final longer = path('long-$name');
-    final before = _prior(
+    final longer = await _measure(
       (entry: source, name: name, args: p.args),
       'long-$name',
       expected,
+      more,
     );
-    final report = _build(compiler, source.path, longer);
-    if (report != 'backend=ssa target=$_host') throw StateError(report);
-    await _contract(name, source.path, longer, backend: report);
-    if (!expected.accepts(_run(longer, p.args))) throw StateError(name);
-    _strictImage(source.path, longer);
-    _measureChange('long-$name', before, longer, p.args, expected, more);
-    if (!references) _sdk(name, source, more, expected, p.args);
     final kind = name == 'record_sum' ? 'sum' : name;
     for (final kernel in [
       kind,
@@ -63,7 +56,7 @@ extension on _Comparison {
       if (kind == 'objects' || kind == 'links') 'whole',
     ]) {
       final short = _reference(p, kernel, binary, answer, work, 1);
-      final long = _reference(p, kernel, longer, expected.value, more, copies);
+      final long = _reference(p, kernel, longer!, expected.value, more, copies);
       _hot('$name ($kernel)', short, long, more - work);
     }
   }
@@ -106,12 +99,12 @@ extension on _Comparison {
     final fixed = kernel == 'affine' || decimal != null
         ? _fixedSum(work ~/ copies)
         : const <String>[];
-    final arch = _host.split('-').last;
-    for (final (tool, source) in [('c', 'kernel.c'), ('assembly', '$arch.S')]) {
-      _run('clang', [
-        '-O2',
-        '-g0',
-        '-fwrapv',
+    if (kernel != kind) binary = File(binary).copySync('$binary-$kernel').path;
+    return _compareKernels(
+      binary,
+      answer,
+      work,
+      (source) => [
         if (p.name == 'record_sum') '-DRECORD',
         ...fixed,
         if (paired) '-DPAIRS',
@@ -122,7 +115,7 @@ extension on _Comparison {
         if (layers) '-DLAYERS',
         if (kernel == 'groups') '-DGROUPS',
         if (kernel == 'fold') '-DFOLD',
-        if (decimal != null && tool == 'assembly') '-DMANUAL',
+        if (decimal != null && source.endsWith('.S')) '-DMANUAL',
         if (structure) '-D${kind.toUpperCase()}',
         if (kind == 'sum' || structure) '-DREPEATS=$copies',
         if (kind == 'sieve') '-DROUNDS=${4 * copies}',
@@ -130,23 +123,8 @@ extension on _Comparison {
         caller,
         extract('$stem.$source'),
         if (decimal != null) decimal('decimal.$source'),
-        '-o',
-        path(tool),
-      ]);
-      _image(path(tool));
-    }
-    final oracle = File(path('expected'))..writeAsStringSync(answer);
-    if (kernel != kind) binary = File(binary).copySync('$binary-$kernel').path;
-    return compareReferences(
-      base,
-      binary,
-      path('c'),
-      path('assembly'),
-      oracle.path,
+      ],
       arguments: p.args,
-      options: _strict,
-      work: work,
-      nativeTimer: timer,
     );
   }
 }
