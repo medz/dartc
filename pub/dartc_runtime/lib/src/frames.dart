@@ -23,30 +23,37 @@ final class FrameUses {
 
   final Set<int>? _registers;
   bool _slots, _wide;
+  int _large = 0;
+  bool get _compact => _registers?.any((r) => r < 4) ?? true;
+  bool get _explicit =>
+      _registers?.any((r) => r >= 4 || (_large & (1 << r)) != 0) ?? true;
   bool get _saves => _registers?.isNotEmpty ?? true;
-  bool get _links => (_registers?.length ?? 16) > 2;
+  bool get _masks => _slots && _saves;
 
   void include(List<int> slots, List<int> registers, Map<int, int> saved) {
     _registers!.addAll(registers);
     _slots |= slots.isNotEmpty;
+    for (final MapEntry(key: r, value: d) in saved.entries) {
+      if (d > 128) _large |= 1 << r;
+    }
     _wide |= slots.any(_long) || saved.values.any(_long);
   }
 
-  static bool _long(int bytes) => bytes >= 8 * FrameTable._wide;
+  static bool _long(int bytes) => bytes >= 8 * FrameTable._group;
 }
 
-/// Each slice starts at a known PC. Bytes below 127 advance by a
-/// distance in instruction units and select a plan. A 127 skips that
-/// distance without a plan. High bytes prefix the XOR of successive plan
-/// offsets, starting at zero in every slice.
+/// A digit with its high bit set contributes seven bits to the XOR of
+/// consecutive program offsets. The terminal byte shares its seven bits
+/// between a PC gap and the offset bits left free by instruction alignment.
+/// The largest gap alone advances without pointing to a program.
 final class FrameTable(final int unit, {FrameUses? uses}) {
-  static const _slice = 2048, _skip = 127;
+  static const _slice = 2048;
+  late final _skip = 127 ~/ unit;
   final FrameUses _uses = uses ?? FrameUses.all();
   final _starts = <int>[];
   final _keys = BytesBuilder();
   final _programs = BytesBuilder();
   final _shared = <String, int>{};
-  final _saves = <String, int>{};
   int _previous = 0, _plan = 0;
 
   void _prefix(int offset) {
@@ -55,7 +62,12 @@ final class FrameTable(final int unit, {FrameUses? uses}) {
   }
 
   // Distances are positive word counts. Long distances use a full word32.
-  static const _wide = 224, _register = 225, _link = 239, _save = 240;
+  static const _group = 64,
+      _bank = 128,
+      _wide = 160,
+      _register = 161,
+      _save = 176,
+      _compact = 192;
 
   void add(int pc, List<int> slots, List<int> registers, Map<int, int> saved) {
     assert(pc >= _previous && pc % unit == 0);
@@ -70,56 +82,95 @@ final class FrameTable(final int unit, {FrameUses? uses}) {
       _keys.addByte(_skip);
       gap -= _skip;
     }
-    final ops = <int>[];
-    void distance(int bytes) {
-      assert(bytes > 0 && bytes % 8 == 0);
-      final words = bytes ~/ 8;
-      if (words < _wide) {
-        ops.add(words);
-      } else {
-        assert(_uses._wide);
-        ops.add(_wide);
-        for (var shift = 0; shift < 32; shift += 8) {
-          ops.add((words >> shift) & 255);
-        }
-      }
-    }
-
-    slots.forEach(distance);
-    for (final r in registers) {
-      ops.add(_register + r);
-    }
-    final suffix = ops.length;
-    for (final MapEntry(key: r, value: bytes) in saved.entries) {
-      if (!(_uses._registers?.contains(r) ?? true)) continue;
-      ops.add(_save + r);
-      distance(bytes);
-    }
-    ops.add(0);
+    final ops = _description(slots, registers, saved);
     final offset = _shared.putIfAbsent(String.fromCharCodes(ops), () {
       final start = _programs.length;
-      // Most frames use one of very few save sequences. A back reference
-      // to the first occurrence costs five bytes and ends at its stop.
-      if (_uses._links && ops.length - suffix > 5) {
-        final at = _programs.length + suffix;
-        final first = _saves.putIfAbsent(
-          String.fromCharCodes(ops, suffix),
-          () => at,
-        );
-        if (first != at) {
-          ops.length = suffix;
-          ops.add(_link);
-          for (var shift = 0; shift < 32; shift += 8) {
-            ops.add(((at - first) >> shift) & 255);
-          }
-        }
-      }
       _programs.add(ops);
       return start;
     });
-    if (offset != _plan) _prefix(offset ^ _plan);
+    final xor = offset ^ _plan;
+    if (xor >= unit) _prefix(xor ~/ unit);
     _plan = offset;
-    _keys.addByte(gap);
+    _keys.addByte(gap + (xor % unit) * (_skip + 1));
+  }
+
+  List<int> _description(
+    List<int> slots,
+    List<int> registers,
+    Map<int, int> saved,
+  ) {
+    final ops = <int>[];
+    for (var i = 0; i < slots.length;) {
+      final first = slots[i++];
+      final start = first ~/ 8;
+      if (_uses._masks && start <= _bank - _group && i + 1 < slots.length) {
+        var mask = 1, j = i;
+        while (j < slots.length &&
+            slots[j] > slots[j - 1] &&
+            slots[j] < first + 64) {
+          mask |= 1 << ((slots[j++] - first) ~/ 8);
+        }
+        if (j > i + 1) {
+          ops.add(_group + start - 1);
+          ops.add(mask);
+          i = j;
+          continue;
+        }
+      }
+      _distance(ops, first);
+    }
+    if (_uses._masks && _dense(saved, registers)) {
+      var mask = 0;
+      for (final r in registers) {
+        mask |= 1 << r;
+      }
+      ops.add(_bank + saved.length * 2 + (mask >> 8));
+      ops.add(mask & 255);
+      return ops;
+    }
+    for (final r in registers) {
+      ops.add(_register + r);
+    }
+    for (final MapEntry(key: r, value: bytes) in saved.entries) {
+      if (!(_uses._registers?.contains(r) ?? true)) continue;
+      if (r < 4 && bytes <= 128) {
+        assert(bytes > 0 && bytes % 8 == 0);
+        ops.add(_compact + (bytes ~/ 8 - 1) * 4 + r);
+        continue;
+      }
+      assert(_uses._explicit);
+      ops.add(_save + r);
+      _distance(ops, bytes);
+    }
+    ops.add(0);
+    return ops;
+  }
+
+  static bool _dense(Map<int, int> saved, List<int> regs) {
+    if (saved.length >= 16 || saved.isEmpty && regs.length < 2) return false;
+    for (var i = 0; i < saved.length; i++) {
+      if (saved[i] != (saved.length - i) * 8) return false;
+    }
+    var last = -1;
+    for (final r in regs) {
+      if (r <= last || r >= 9) return false;
+      last = r;
+    }
+    return true;
+  }
+
+  void _distance(List<int> ops, int bytes) {
+    assert(bytes > 0 && bytes % 8 == 0);
+    final words = bytes ~/ 8;
+    if (words < _group) {
+      ops.add(words);
+    } else {
+      assert(_uses._wide);
+      ops.add(_wide);
+      for (var shift = 0; shift < 32; shift += 8) {
+        ops.add((words >> shift) & 255);
+      }
+    }
   }
 
   Uint8List finish() {
@@ -173,17 +224,23 @@ LirFunction frameLookup(int unit) {
   final byte = read.add(LoadWord(read.add(AddI64(table, i)), .byte));
   final next = read.offset(i, 1);
   final radix = read.number(128);
+  final joined = read.add(AddI64(byte, read.add(MulI64(delta, radix))));
   read.end = Branch(
     read.add(SignedLessI64(byte, radix)),
     step.edge(),
     digit.edge(),
   );
-  final value = digit.add(SubI64(byte, radix));
-  final prefix = digit.add(AddI64(digit.add(MulI64(delta, radix)), value));
+  final prefix = digit.add(SubI64(joined, radix));
   digit.end = Jump(probe.edge([next, remaining, plan, prefix]));
-  final offset = step.add(XorI64(plan, delta));
-  final rest = step.add(SubI64(remaining, byte));
-  final skip = step.add(EqualI64(byte, step.number(FrameTable._skip)));
+  final span = 128 ~/ unit;
+  final limitGap = step.number(span - 1);
+  final gap = unit == 1 ? byte : step.add(AndI64(byte, limitGap));
+  final key = unit == 1
+      ? delta
+      : step.add(UnsignedDivideI64(joined, step.number(span)));
+  final offset = step.add(XorI64(plan, key));
+  final rest = step.add(SubI64(remaining, gap));
+  final skip = step.add(EqualI64(byte, limitGap));
   step.end = Branch(
     step.add(SelectI64(skip, byte, rest)),
     probe.edge([next, rest, offset, zero]),
@@ -227,22 +284,26 @@ extension _Frames on _Collector {
 
     final at = op.parameters.single;
     final code = op.add(LoadWord(at, .byte));
-    op.end = Branch(code, action.edge(), next.edge());
-    final read = f.block(2);
+    final decode = frames._masks ? f.block() : action;
+    op.end = Branch(code, decode.edge(), next.edge());
+    if (frames._masks) {
+      _masks(decode, action, caller, bank!, at, code, op, next);
+    }
+    final read = frames._slots || frames._explicit ? f.block(2) : null;
     if (bank == null) {
-      action.end = Jump(read.edge([at, action.number(0)]));
+      action.end = Jump(read!.edge([at, action.number(0)]));
     } else {
       final reg = frames._slots ? f.block() : action;
       if (frames._slots) {
         action.end = Branch(
           action.add(SignedLessI64(code, action.number(FrameTable._register))),
-          read.edge([at, action.number(0)]),
+          read!.edge([at, action.number(0)]),
           reg.edge(),
         );
       }
-      _register(reg, bank, at, code, op, visit, read);
+      _register(reg, bank, caller, at, code, op, visit, read);
     }
-    _distance(read, caller, op, visit);
+    if (read != null) _distance(read, caller, op, visit);
     final [addressOfRoot, following] = visit.parameters;
     _visit(visit, addressOfRoot, resumeFrame.edge());
     resumeFrame.end = Jump(op.edge([following]));
@@ -259,31 +320,78 @@ extension _Frames on _Collector {
     }
   }
 
-  void _register(
-    WordBlock reg,
+  void _masks(
+    WordBlock decode,
+    WordBlock plain,
+    ValueId caller,
     ValueId bank,
     ValueId at,
     ValueId code,
     WordBlock op,
+    WordBlock next,
+  ) {
+    final mask = f.block(),
+        loop = f.block(1),
+        take = f.block(),
+        slot = f.block();
+    final register = f.block(), mark = f.block(1), end = f.block();
+    final restore = f.block(2), write = f.block();
+    final index = decode.offset(code, -FrameTable._group);
+    decode.end = Branch(
+      decode.add(
+        UnsignedLessI64(
+          index,
+          decode.number(FrameTable._wide - FrameTable._group),
+        ),
+      ),
+      mask.edge(),
+      plain.edge(),
+    );
+    final slots = mask.add(SignedLessI64(code, mask.number(FrameTable._bank)));
+    final tail = mask.offset(code, -FrameTable._bank);
+    final bit = mask.add(AndI64(tail, mask.number(1)));
+    final high = mask.add(
+      SelectI64(slots, mask.number(0), mask.scaled(bit, 256)),
+    );
+    final low = mask.add(LoadWord(at, .byte, 1));
+    mask.end = Jump(loop.edge([mask.add(OrI64(high, low))]));
+    final bits = loop.parameters.single;
+    loop.end = Branch(bits, take.edge(), end.edge());
+    final i = take.add(CountZerosI64(bits, trailing: true));
+    final more = take.add(AndI64(bits, take.offset(bits, -1)));
+    take.end = Branch(slots, slot.edge(), register.edge());
+    final word = slot.add(AddI64(i, slot.offset(index, 1)));
+    slot.end = Jump(mark.edge([slot.advance(caller, word, -8)]));
+    final ptr = register.advance(bank, i, 8);
+    register.end = Jump(mark.edge([register.add(LoadWord(ptr, .word))]));
+    _visit(mark, mark.parameters.single, loop.edge([more]));
+    final n = end.add(UnsignedDivideI64(tail, end.number(2)));
+    end.end = Branch(
+      slots,
+      op.edge([end.offset(at, 2)]),
+      restore.edge([n, caller]),
+    );
+    final [left, p] = restore.parameters;
+    restore.end = Branch(left, write.edge(), next.edge());
+    final j = write.offset(left, -1), source = write.offset(p, -8);
+    write.add(StoreWord(write.advance(bank, j, 8), source, .word));
+    write.end = Jump(restore.edge([j, source]));
+  }
+
+  void _register(
+    WordBlock reg,
+    ValueId bank,
+    ValueId caller,
+    ValueId at,
+    ValueId code,
+    WordBlock op,
     WordBlock visit,
-    WordBlock read,
+    WordBlock? read,
   ) {
     final advance = reg.offset(at, 1);
-    final location = frames._links ? f.block() : reg;
-    if (frames._links) {
-      final jump = f.block();
-      reg.end = Branch(
-        reg.add(EqualI64(code, reg.number(FrameTable._link))),
-        jump.edge(),
-        location.edge(),
-      );
-      jump.end = Jump(
-        op.edge([jump.add(SubI64(at, jump.add(LoadWord(advance, .word32))))]),
-      );
-    }
     final restore = f.block(), record = f.block();
-    location.end = Branch(
-      location.add(SignedLessI64(code, location.number(FrameTable._save))),
+    reg.end = Branch(
+      reg.add(SignedLessI64(code, reg.number(FrameTable._save))),
       restore.edge(),
       record.edge(),
     );
@@ -293,7 +401,40 @@ extension _Frames on _Collector {
     restore.end = Jump(
       visit.edge([restore.add(LoadWord(source, .word)), advance]),
     );
-    record.end = Jump(read.edge([advance, address(record, FrameTable._save)]));
+    if (frames._explicit) {
+      final wide = frames._compact ? f.block() : record;
+      if (frames._compact) {
+        final small = f.block();
+        record.end = Branch(
+          record.add(SignedLessI64(code, record.number(FrameTable._compact))),
+          wide.edge(),
+          small.edge(),
+        );
+        _shortSave(small, bank, caller, code, advance, op);
+      }
+      wide.end = Jump(read!.edge([advance, address(wide, FrameTable._save)]));
+    } else {
+      _shortSave(record, bank, caller, code, advance, op);
+    }
+  }
+
+  void _shortSave(
+    WordBlock b,
+    ValueId bank,
+    ValueId caller,
+    ValueId code,
+    ValueId advance,
+    WordBlock op,
+  ) {
+    final r = b.add(AndI64(code, b.number(3)));
+    final k = b.add(UnsignedDivideI64(code, b.number(4)));
+    final addr = b.advance(
+      caller,
+      b.offset(k, 1 - FrameTable._compact ~/ 4),
+      -8,
+    );
+    b.add(StoreWord(b.advance(bank, r, 8), addr, .word));
+    b.end = Jump(op.edge([advance]));
   }
 
   void _distance(

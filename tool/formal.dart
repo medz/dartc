@@ -56,6 +56,7 @@ part 'formal_arguments.dart';
 part 'formal_parse.dart';
 part 'formal_chains.dart';
 part 'formal_collection.dart';
+part 'formal_descriptors.dart';
 part 'formal_byte_isa.dart';
 part 'formal_bytes.dart';
 part 'formal_counts.dart';

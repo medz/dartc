@@ -921,15 +921,25 @@ that body cannot enter the collector. Indirect calls retain their maps.
 [ProgramAssembly](pub/dartc_driver/lib/src/managed.dart) adds the final
 fragment addresses before [FrameTable](pub/dartc_runtime/lib/src/frames.dart)
 indexes those PCs in 2 KiB slices. Consecutive directory entries bound a
-slice. A byte below 127 advances the PC in instruction units and selects
-a plan. A byte of 127 advances without a match. Higher bytes supply the
-base-128 digits of the XOR of consecutive plan offsets, most significant
-first. Each slice starts with offset zero. Skips retain the offset and a
-repeated plan needs no prefix. Each step
-consumes one byte. The [lookup proof](formal/lean/dartc/runtime/frames.lean)
+slice. A high bit starts or extends the seven-bit digits of the XOR
+between successive plan offsets. Its low two bits fit in the terminal
+byte on ARM64, where one slice has 512 aligned return addresses. The
+remaining five bits give the PC gap in instructions. On x64 the terminal
+spends all seven bits on the gap. A terminal of 31 or 127 respectively
+skips that distance without selecting a plan. The prefix is empty for a
+repeated plan. Each step consumes one byte. The [lookup proof](formal/lean/dartc/runtime/frames.lean)
 relates the result to the ordered call sites. A plan visits slots
 at word distances below the frame pointer and registers in the nearest
 callee's save area. Only then does it apply this frame's saves for its caller.
+
+Distinct plans share a single byte pool. Runs of three or more nearby
+slots fit in two bytes, a starting word and an eight-bit set. Register
+roots and a contiguous save area can end the plan together, in a
+nine-bit set and a four-bit count. Each set visit clears its lowest bit.
+Small individual saves pack a register number and a word offset together.
+Scattered and distant slots keep their full locations. A known set of
+frame uses lets the compiler omit operations the reader cannot encounter.
+
 At a native boundary the walker resumes at the suspended Dart frame.
 Globals and pending deliveries are roots too. Only references into the
 current arena can mark objects.

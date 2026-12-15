@@ -11,6 +11,7 @@ proof does not cover fails.
 | [Object layouts](lean/dartc/runtime/layout.lean) | Both constant and indexed scans read exactly the declared reference words. Both allocation entries advance by the full object size. Only a caller that initializes every field can receive stale words. | Actual loads and marks across cycles, encoded `HeapLayout` words and grants from both entries on a hit and after reclaiming a dead array |
 | [Allocation calls](lean/dartc/isa/allocation.lean) | A hit initializes the granted words. A miss retains the cursor and tag and repeats stores from preserved registers on return | Final caller instructions, relocation and the frame reader at the relocated return PC |
 | [Frame index](lean/dartc/runtime/frames.lean) | A bounded scan finds the same plan as the ordered list of return PCs, including misses | Directory and key bytes from `FrameTable` and addresses returned by the emitted lookup LIR |
+| [Frame descriptions](lean/dartc/runtime/descriptors.lean) | Slot and register masks, save locations and visits across frames | Plan bytes and root reads by the collector, including corrupt images |
 | [Heap instructions](lean/dartc/isa/heap.lean) | Bit scans, immediate stores and paired initialization preserve their word contracts | AArch64 and System V x64 leaves and the ARM64 clear loop with deliberate encoding errors |
 | [Collection](lean/dartc/runtime/collection.lean) | Every reachable object survives an accepted trace | Emitted call maps and reads, marks and contents from the heap services |
 | [Linux command stack](lean/dartc/runtime/linux_stack.lean) | The guard lies within the process limit or comes from pthreads. Each acquired descriptor and attribute is released once. | [Driver LIR and calls](../tool/formal_linux.dart) with injected system responses, including errors and a zero descriptor |
@@ -608,17 +609,28 @@ the target mapping service's contiguous result or error.
 
 `frame_index.lookup` proves lookup by induction over ordered sites within
 one slice. The previous plan offset starts at zero. The prefix holds
-the XOR of this offset and the next one. Reading digits preserves the PC.
-Equal plans need no digits. A skip preserves the plan and advances by
-127 units without matching a site. The final byte accounts for the rest
-of the distance, even when it is zero. Each step consumes one byte.
+the high digits of the XOR between this offset and the next one.
+Reading digits preserves the PC. The terminal contributes the low
+two bits on ARM64 and none on x64. A skip preserves the plan and
+advances by 31 or 127 units respectively without matching a site.
+The final byte accounts for the rest of the distance, even when
+it is zero. Each step consumes one byte.
 The proof assumes aligned return PCs and table offsets that fit in 32 bits.
 
 [The binding](../tool/formal_collection.dart) uses the known widths of
 frame slots to place plans on both sides of the 128 and 16,384 boundaries.
 It checks directory entries, repeated starts for empty slices, encoded keys
 and observed addresses against those sites for both instruction units.
-The following check establishes what the plans themselves must read.
+
+`frame_code.maskStep` proves progress and enumeration order for every
+nonempty set of up to nine bits. `frame_code.checked` checks the actual
+plan bytes against slot, register and save operations, then the addresses
+the collector reads across three frames. [The binding](../tool/formal_descriptors.dart)
+exercises both the full reader and the subset selected by live uses.
+It swaps two bits, moves saves, changes a bank count and truncates a
+plan. The inputs here describe frames directly. The following check
+derives locations independently from emitted machine code.
+
 
 ## Root and collection traces
 

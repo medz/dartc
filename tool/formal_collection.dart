@@ -485,7 +485,12 @@ int _checkRefills(List<String> lines) {
 int _frameIndex(List<String> lines) {
   final plans = <int, List<int>>{
     0: [8],
-    2: [for (var i = 1; i <= 125; i++) i * 8],
+    // Seven pairs cover slots 1..56. One more slot and 22
+    // wide offsets make 125 bytes before the stop.
+    2: [
+      for (var i = 1; i <= 57; i++) i * 8,
+      for (var i = 128; i < 150; i++) i * 8,
+    ],
     128: [16],
     130: [8, 16, for (var i = 0; i < 3250; i++) 2048 + i * 8],
     16383: [],
@@ -525,7 +530,7 @@ int _frameIndex(List<String> lines) {
       for (final (pc, at) in observed)
         (pc, at == 0 ? 0 : at - _HeapTrace._symbols[heapSafepoints]!),
     ];
-    final claim = 'frame_index.accepts $width $slices $directory';
+    final claim = 'frame_index.accepts ${unit == 4} $slices $directory';
     lines.add('example : $claim $keys $results = true := by decide +kernel');
     // Corrupt a plan digit while preserving every call distance.
     keys[keys.indexWhere((b) => b >= 128)] ^= 1;

@@ -2,69 +2,89 @@ import Std
 
 namespace frame_index
 
--- One slice begins at PC zero in instruction units. The scan consumes
--- exactly one byte per step, even in an empty interval between calls.
-def scan (pc atPC prev acc : Nat) : List Nat → Option Nat
+def unit (arm : Bool) : Nat := if arm then 4 else 1
+def span (arm : Bool) : Nat := 128 / unit arm
+
+-- The low part of a terminal byte is the PC distance, and its high
+-- part completes the XOR of two plan offsets.
+def scan (arm : Bool) (pc atPC prev acc : Nat) : List Nat → Option Nat
   | [] => none
   | b :: bs =>
     if b < 128 then
-      if b ≠ 127 ∧ pc = atPC + b then some (prev ^^^ acc)
-      else scan pc (atPC + b) (prev ^^^ acc) 0 bs
-    else scan pc atPC prev (acc * 128 + (b - 128)) bs
+      let next := atPC + b % span arm
+      let atKey := prev ^^^ (acc * unit arm + b / span arm)
+      if b ≠ span arm - 1 ∧ pc = next then some atKey
+      else scan arm pc next atKey 0 bs
+    else scan arm pc atPC prev (acc * 128 + (b - 128)) bs
 
 def digits (n : Nat) : List Nat :=
   if n = 0 then [] else digits (n / 128) ++ [128 + n % 128]
 termination_by n
 
-theorem readDigits (pc atPC prev n : Nat) (bs : List Nat) :
-    scan pc atPC prev 0 (digits n ++ bs) = scan pc atPC prev n bs := by
+theorem readDigits (arm : Bool) (pc atPC prev n : Nat) (bs : List Nat) :
+    scan arm pc atPC prev 0 (digits n ++ bs) = scan arm pc atPC prev n bs := by
   rw [digits]
   split
   · subst n
     rfl
-  · rw [List.append_assoc, readDigits pc atPC prev (n / 128)]
+  · rw [List.append_assoc, readDigits arm pc atPC prev (n / 128)]
     simp only [List.cons_append, List.nil_append, scan, show ¬128 + n % 128 < 128 by omega,
       ↓reduceIte]
     rw [show n / 128 * 128 + (128 + n % 128 - 128) = n by omega]
 termination_by n
 
-theorem skip (pc atPC prev n : Nat) (bs : List Nat) :
-    scan pc atPC prev 0 (List.replicate n 127 ++ bs) =
-    scan pc (atPC + n * 127) prev 0 bs := by
+theorem skip (arm : Bool) (pc atPC prev n : Nat) (bs : List Nat) :
+    scan arm pc atPC prev 0 (List.replicate n (span arm - 1) ++ bs) =
+    scan arm pc (atPC + n * (span arm - 1)) prev 0 bs := by
   induction n generalizing atPC with
   | zero => simp
   | succ n ih =>
     rw [List.replicate_succ, List.cons_append, scan]
-    simp only [show 127 < (128 : Nat) by decide, ↓reduceIte, ne_eq, not_true_eq_false,
-      false_and, Nat.xor_zero, ih]
-    congr 1
-    omega
+    have h : span arm - 1 < span arm := by cases arm <;> decide
+    have lr : span arm - 1 < 128 := by cases arm <;> decide
+    simp only [lr, ↓reduceIte, ne_eq, not_true_eq_false, false_and,
+      Nat.mod_eq_of_lt h, Nat.div_eq_of_lt h, Nat.zero_mul, Nat.add_zero, Nat.xor_zero, ih]
+    rw [Nat.succ_mul, Nat.add_right_comm, Nat.add_assoc]
 
-def record (gap prev offset : Nat) : List Nat :=
-  List.replicate (gap / 127) 127 ++ (digits (prev ^^^ offset) ++ [gap % 127])
+def record (arm : Bool) (gap prev offset : Nat) : List Nat :=
+  let r := span arm
+  let change := prev ^^^ offset
+  List.replicate (gap / (r-1)) (r-1) ++
+    (digits (change / unit arm) ++ [gap % (r-1) + change % unit arm * r])
 
-theorem readRecord (pc atPC gap prev offset : Nat) (bs : List Nat) :
-    scan pc atPC prev 0 (record gap prev offset ++ bs) =
-    if pc = atPC + gap then some offset else scan pc (atPC + gap) offset 0 bs := by
-  rw [record, List.append_assoc, skip, List.append_assoc, readDigits]
-  simp only [List.cons_append, List.nil_append, scan, show gap % 127 < 128 by omega,
-    ne_eq, show ¬gap % 127 = 127 by omega, not_false_eq_true, true_and, ↓reduceIte,
-    ← Nat.xor_assoc, Nat.xor_self, Nat.zero_xor,
-    show atPC + gap / 127 * 127 + gap % 127 = atPC + gap by omega]
+theorem readRecord (arm : Bool) (pc atPC gap prev offset : Nat) (bs : List Nat) :
+    scan arm pc atPC prev 0 (record arm gap prev offset ++ bs) =
+    if pc = atPC + gap then some offset else scan arm pc (atPC + gap) offset 0 bs := by
+  unfold record
+  dsimp only
+  rw [List.append_assoc, skip, List.append_assoc, readDigits, List.cons_append, List.nil_append, scan]
+  let u := unit arm
+  let r := span arm
+  let change := prev ^^^ offset
+  let last := gap % (r-1) + change % u * r
+  have h : last < 128 ∧ last ≠ r-1 ∧
+      atPC + gap / (r-1) * (r-1) + last % r = atPC + gap ∧
+      change / u * u + last / r = change := by
+    cases arm <;> simp [last,r,u,span,unit] <;> omega
+  dsimp only [last, r, u, change] at h
+  have different := h.2.1
+  unfold Ne at different
+  simp only [h.1, ↓reduceIte, ne_eq, different, not_false_eq_true, h.2.2.1, h.2.2.2, true_and,
+    ← Nat.xor_assoc, Nat.xor_self, Nat.zero_xor]
 
 abbrev Site := Nat × Nat
 
-def encode (atPC prev : Nat) : List Site → List Nat
+def encode (arm : Bool) (atPC prev : Nat) : List Site → List Nat
   | [] => []
-  | (pc, offset) :: tail => record (pc - atPC) prev offset ++ encode pc offset tail
+  | (pc, offset) :: tail => record arm (pc - atPC) prev offset ++ encode arm pc offset tail
 
 def ordered (atPC : Nat) : List Site → Prop
   | [] => True
   | (pc, _) :: tail => atPC ≤ pc ∧ ordered pc tail
 
 -- First matching call wins. The same plan can belong to many calls.
-theorem lookup (pc atPC prev : Nat) (sites : List Site) (h : ordered atPC sites) :
-    scan pc atPC prev 0 (encode atPC prev sites) = sites.lookup pc := by
+theorem lookup (arm : Bool) (pc atPC prev : Nat) (sites : List Site) (h : ordered atPC sites) :
+    scan arm pc atPC prev 0 (encode arm atPC prev sites) = sites.lookup pc := by
   induction sites generalizing atPC prev with
   | nil => rfl
   | cons s tail ih =>
@@ -87,20 +107,20 @@ def answer (width origin : Nat) (rows : List (List Site)) (pc : Nat) : Nat :=
   | none => 0
   | some off => origin + off
 
-def accepts (width : Nat) (rows : List (List Site)) (directory bytes : List Nat)
+def accepts (arm : Bool) (rows : List (List Site)) (directory bytes : List Nat)
     (probes : List Site) : Bool :=
-  let parts := rows.map (encode 0 0)
+  let parts := rows.map (encode arm 0 0)
   let base := 4 * (rows.length + 2)
   directory == rows.length :: starts base parts &&
     bytes == parts.flatten &&
-    probes.all fun q => q.2 == answer width (base + bytes.length) rows q.1
+    probes.all fun q => q.2 == answer (2048 / unit arm) (base + bytes.length) rows q.1
 
-theorem checked {width rows directory bytes probes}
-    (h : accepts width rows directory bytes probes = true) :
-    directory = rows.length :: starts (4 * (rows.length + 2)) (rows.map (encode 0 0)) ∧
-    bytes = (rows.map (encode 0 0)).flatten ∧
+theorem checked {arm rows directory bytes probes}
+    (h : accepts arm rows directory bytes probes = true) :
+    directory = rows.length :: starts (4 * (rows.length + 2)) (rows.map (encode arm 0 0)) ∧
+    bytes = (rows.map (encode arm 0 0)).flatten ∧
     ∀ pc result, (pc, result) ∈ probes →
-      result = answer width (4 * (rows.length + 2) + bytes.length) rows pc := by
+      result = answer (2048 / unit arm) (4 * (rows.length + 2) + bytes.length) rows pc := by
   simp [accepts, List.all_eq_true] at h
   exact ⟨h.1.1, h.1.2, h.2⟩
 
