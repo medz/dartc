@@ -292,12 +292,12 @@ var _programs = 0, _frames = 0;
 /// places for each program that a fixed seed generates.
 String _placements() {
   final lines = ['import dartc.lowering.placement', 'open placement'];
-  final random = Random(2);
+  final random = Random(2), controls = <String>[];
   for (; _programs < 300; _programs++) {
-    final graph = _graph(placeInstances(_program(random)));
-    lines.add('example : accepts $graph = true := by decide +kernel');
+    _graph(_program(random), lines, controls);
   }
-  return '${lines.join('\n')}\n';
+  _rewrote(controls.length, 'placement controls');
+  return '${[...lines, ...controls].join('\n')}\n';
 }
 
 /// Up to three functions that make instances, call one another and a
@@ -310,8 +310,8 @@ Map<Declaration, MirFunction> _program(Random random) {
       (library: 'formal', name: 'f$f'),
   ];
   final arity = {for (final id in ids) id: random.nextInt(3), outside: 2};
-  var next = 0;
   MirFunction function(Declaration id) {
+    var next = 0;
     final blocks = 1 + random.nextInt(3);
     final parameters = [
       for (var b = 0; b < blocks; b++)
@@ -376,22 +376,39 @@ Map<Declaration, MirFunction> _program(Random random) {
 /// which this tells from the MIR apart from [placeInstances]. A value
 /// returned, stored, passed to an invocation or a record, or passed to a
 /// function outside the program is a sink.
-String _graph(Map<Declaration, MirFunction> program) {
-  final index = {for (final (i, id) in program.keys.indexed) id: i};
-  final frames = <int>[], flows = <(int, int)>[], sinks = <int>[];
+void _graph(
+  Map<Declaration, MirFunction> program,
+  List<String> lines,
+  List<String> controls,
+) {
+  final result = placeInstances(program);
+  final index = <Declaration, int>{};
+  var start = 0;
+  for (final f in program.values) {
+    index[f.declaration] = start;
+    start += f.valueLimit;
+  }
+  final frame = <int, bool>{}, flows = <(int, int)>[], sinks = <int>[];
   for (final MapEntry(key: id, value: body) in program.entries) {
-    int at(ValueId value) => 1000 * index[id]! + value.index;
+    int at(ValueId value) => index[id]! + value.index;
+    final chosen = result[id]!.indexDefinitions();
     final parameters = {for (final b in body.blocks) b.id: b.parameters};
     for (final block in body.blocks) {
       for (final (defined, op) in block.definitions) {
         switch (op) {
-          case NewInstance(storage: .frame):
-            frames.add(at(defined));
+          case NewInstance(storage: .unlessEscaping):
+            final placed = chosen[defined] as NewInstance;
+            if (placed.classTag != op.classTag ||
+                placed.fields != op.fields ||
+                placed.storage == InstanceStorage.unlessEscaping) {
+              throw StateError('Invalid placement at $id/$defined');
+            }
+            frame[at(defined)] = placed.storage == InstanceStorage.frame;
           case StaticCall(:final target, :final arguments):
             for (final (i, argument) in arguments.indexed) {
               if (program[target] case final callee?) {
                 final parameter = callee.parameters[i].index;
-                flows.add((at(argument), 1000 * index[target]! + parameter));
+                flows.add((at(argument), index[target]! + parameter));
               } else {
                 sinks.add(at(argument));
               }
@@ -414,16 +431,57 @@ String _graph(Map<Declaration, MirFunction> program) {
       }
     }
   }
-  _frames += frames.length;
-  final held = {...frames}, pending = [...frames];
-  while (pending.isNotEmpty) {
-    final from = pending.removeLast();
-    for (final (a, b) in flows) {
-      if (a == from && held.add(b)) pending.add(b);
+  // Walk forward from each allocation, independently of the pass that
+  // walks back from sinks. Give Lean the edges of a path for every
+  // candidate assigned to the heap, including direct returns.
+  List<int>? path(int site) {
+    final seen = {site: <int>[]}, pending = [site];
+    while (pending.isNotEmpty) {
+      final from = pending.removeLast();
+      if (sinks.contains(from)) return seen[from];
+      for (final (a, b) in flows) {
+        if (a != from || seen.containsKey(b)) continue;
+        seen[b] = [...seen[a]!, b];
+        pending.add(b);
+      }
+    }
+    return null;
+  }
+
+  void check([int? flip]) {
+    final frames = <int>[], sites = <String>[];
+    for (final MapEntry(:key, :value) in frame.entries) {
+      if (value != (key == flip)) {
+        frames.add(key);
+        sites.add('($key, none)');
+      } else {
+        sites.add('($key, some ${path(key) ?? <int>[]})');
+      }
+    }
+    final held = {...frames}, pending = [...frames];
+    while (pending.isNotEmpty) {
+      final from = pending.removeLast();
+      for (final (a, b) in flows) {
+        if (a == from && held.add(b)) pending.add(b);
+      }
+    }
+    if (flip == null) _frames += frames.length;
+    (flip == null ? lines : controls).add(
+      'example : places ⟨$frames, $flows, $sinks⟩ ${[...held]} $sites '
+      '= ${flip == null} := by decide +kernel',
+    );
+  }
+
+  check();
+  if (controls.isEmpty && frame.containsValue(true)) {
+    final escapes = frame.keys.where(
+      (v) => !frame[v]! && (path(v)?.isNotEmpty ?? false),
+    );
+    if (escapes.isNotEmpty) {
+      check(escapes.first);
+      check(frame.keys.firstWhere((v) => frame[v]!));
     }
   }
-  return '⟨$frames, [${flows.map((f) => '(${f.$1}, ${f.$2})').join(', ')}], '
-      '$sinks⟩ ${[...held]}';
 }
 
 Future<void> _run(List<String> command, String directory) async {

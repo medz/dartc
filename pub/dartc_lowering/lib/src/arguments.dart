@@ -85,6 +85,42 @@ ListUse listUse(MirFunction body, Map<Declaration, Set<int>> signatures) {
 
 typedef _Input = (Declaration, ValueId);
 
+// Both escape analysis and length inference follow arguments back
+// through parameters. Index resolved calls here and let the analysis
+// handle calls outside the program along with other local definitions.
+Map<_Input, List<_Input>> _argumentSources(
+  Map<Declaration, MirFunction> bodies,
+  void Function(Declaration, ValueId, MirOp) visitLocal,
+) {
+  final incoming = <_Input, List<_Input>>{};
+  for (final body in bodies.values) {
+    final from = body.declaration;
+    void connect(Declaration target, List<ValueId> ps, List<ValueId> vs) {
+      for (final (i, v) in vs.indexed) {
+        (incoming[(target, ps[i])] ??= []).add((from, v));
+      }
+    }
+
+    final blocks = body.indexBlocks();
+    for (final b in body.blocks) {
+      for (final (id, op) in b.definitions) {
+        if (op case StaticCall(:final target, :final arguments)) {
+          final f = bodies[target];
+          if (f != null) {
+            connect(target, f.parameters, arguments);
+            continue;
+          }
+        }
+        visitLocal(from, id, op);
+      }
+      for (final e in b.end.edges) {
+        connect(from, blocks[e.block]!.parameters, e.arguments);
+      }
+    }
+  }
+  return incoming;
+}
+
 /// Trace an input through the incoming edges of block and function
 /// parameters. Stop at literals and refuse unknown callers or producers.
 final class CallInputs(
@@ -115,32 +151,10 @@ final class CallInputs(
 
   Map<_Input, List<_Input>> _index() {
     final unknown = roots.toSet();
-    final incoming = <_Input, List<_Input>>{};
-    for (final body in bodies) {
-      final from = body.declaration;
-      void connect(Declaration target, List<ValueId> ps, List<ValueId> vs) {
-        for (final (i, v) in vs.indexed) {
-          (incoming[(target, ps[i])] ??= []).add((from, v));
-        }
-      }
-
-      final blocks = body.indexBlocks();
-      for (final b in body.blocks) {
-        for (final (id, op) in b.definitions) {
-          if (op case FunctionReference(:final target)) {
-            unknown.add(target);
-          } else if (op case StaticCall(:final target, :final arguments)) {
-            final f = this[target];
-            if (f != null) connect(target, f.parameters, arguments);
-          } else if (op is IntLiteral) {
-            _literals[(from, id)] = op.value;
-          }
-        }
-        for (final e in b.end.edges) {
-          connect(from, blocks[e.block]!.parameters, e.arguments);
-        }
-      }
-    }
+    final incoming = _argumentSources(_functions, (from, id, op) {
+      if (op is FunctionReference) unknown.add(op.target);
+      if (op is IntLiteral) _literals[(from, id)] = op.value;
+    });
     for (final f in unknown) {
       for (final p in this[f]?.parameters ?? const <ValueId>[]) {
         incoming.remove((f, p));

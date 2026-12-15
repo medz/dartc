@@ -495,92 +495,70 @@ Transfer _lowerTransfer(Transfer end, ValueId Function(WordOp) add) {
   return end;
 }
 
-/// Decides where each instance that may stay in its frame lives. An instance
-/// moves to the heap when it can outlive the activation that creates it: it
-/// is returned, stored, passed to a callback or an unknown callee, or passed
-/// to a parameter that escapes. Parameters start as not escaping and only
-/// become escaping, so the iteration over the closed bodies ends.
+/// A returned, stored or externally passed value may outlive its frame.
+/// Follow its sources across calls and branches. Each value enters the
+/// queue at most once, even when several functions call one another.
 Map<Declaration, MirFunction> placeInstances(
   Map<Declaration, MirFunction> bodies,
 ) {
-  final escaping = <Declaration, Set<ValueId>>{};
-  bool escapes(Declaration callee, int parameter) {
-    final body = bodies[callee];
-    return body == null ||
-        (escaping[callee]?.contains(body.parameters[parameter]) ?? false);
-  }
-
-  for (var changed = true; changed;) {
-    changed = false;
-    for (final body in bodies.values) {
-      final found = _escaping(body, escapes);
-      if (found.length != (escaping[body.declaration]?.length ?? 0)) {
-        escaping[body.declaration] = found;
-        changed = true;
-      }
-    }
-  }
-  return {
-    for (final MapEntry(key: id, value: body) in bodies.entries)
-      id: _placed(body, escaping[id] ?? const {}),
+  final candidates = {
+    for (final f in bodies.values)
+      if (_needsPlacement(f)) f.declaration,
   };
-}
+  if (candidates.isEmpty) return bodies;
 
-Set<ValueId> _escaping(
-  MirFunction body,
-  bool Function(Declaration, int) escapes,
-) {
-  final found = <ValueId>{}, pending = <ValueId>[];
-  void add(ValueId value) {
-    if (found.add(value)) pending.add(value);
+  final escaping = <_Input>{}, pending = <_Input>[];
+  void add(_Input value) {
+    if (escaping.add(value)) pending.add(value);
   }
 
-  final incoming = <ValueId, List<ValueId>>{};
-  for (final block in body.blocks) {
-    for (final (_, op) in block.definitions) {
-      switch (op) {
-        case StaticCall(:final target, :final arguments):
-          for (final (i, argument) in arguments.indexed) {
-            if (escapes(target, i)) add(argument);
-          }
-        case WriteField(:final value) ||
-            WriteCell(:final value) ||
-            WriteBinding(:final value):
-          add(value);
-        case Invoke(:final arguments):
-          arguments.forEach(add);
-        case ConstructRecord(:final fields):
-          fields.forEach(add);
-        default:
-          break;
-      }
+  final incoming = _argumentSources(bodies, (from, _, op) {
+    switch (op) {
+      case WriteField(:final value) ||
+          WriteCell(:final value) ||
+          WriteBinding(:final value):
+        add((from, value));
+      case StaticCall(:final arguments) ||
+          Invoke(:final arguments) ||
+          ConstructRecord(fields: final arguments):
+        for (final v in arguments) {
+          add((from, v));
+        }
+      default:
+        break;
     }
-    if (block.end case Return(:final value)) add(value);
-    for (final edge in block.end.edges) {
-      final parameters = body.blocks
-          .firstWhere((b) => b.id == edge.block)
-          .parameters;
-      for (final (i, argument) in edge.arguments.indexed) {
-        (incoming[parameters[i]] ??= []).add(argument);
-      }
+  });
+  for (final f in bodies.values) {
+    for (final block in f.blocks) {
+      if (block.end case Return(:final value)) add((f.declaration, value));
     }
   }
   while (pending.isNotEmpty) {
     incoming[pending.removeLast()]?.forEach(add);
   }
-  return found;
+  return {
+    ...bodies,
+    for (final id in candidates) id: _placed(bodies[id]!, escaping),
+  };
 }
 
-MirFunction _placed(MirFunction body, Set<ValueId> escaping) {
-  var changed = false;
+bool _needsPlacement(MirFunction body) {
+  for (final b in body.blocks) {
+    for (final (_, op) in b.definitions) {
+      if (op case NewInstance(storage: .unlessEscaping)) return true;
+    }
+  }
+  return false;
+}
+
+MirFunction _placed(MirFunction body, Set<_Input> escaping) {
   MirOp place(ValueId id, MirOp op) {
     if (op case NewInstance(
       :final classTag,
       :final fields,
       storage: .unlessEscaping,
     )) {
-      changed = true;
-      final storage = escaping.contains(id)
+      final storage = escaping.contains((body.declaration, id))
           ? InstanceStorage.heap
           : InstanceStorage.frame;
       return NewInstance(classTag, fields, storage: storage);
@@ -588,11 +566,10 @@ MirFunction _placed(MirFunction body, Set<ValueId> escaping) {
     return op;
   }
 
-  final blocks = [
+  return body.withBlocks([
     for (final block in body.blocks)
       BasicBlock(block.id, block.parameters, [
         for (final (id, op) in block.definitions) (id, place(id, op)),
       ], block.end),
-  ];
-  return changed ? body.withBlocks(blocks) : body;
+  ]);
 }

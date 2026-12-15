@@ -8,6 +8,7 @@ proof does not cover fails.
 
 | Model | Proves | Checked against |
 | --- | --- | --- |
+| [Placement](lean/dartc/lowering/placement.lean) | Each candidate stays in the frame exactly when its address reaches no escaping use | Forward paths in the original MIR, storage chosen by `placeInstances` and a reversal of each decision kind |
 | [Object layouts](lean/dartc/runtime/layout.lean) | Both constant and indexed scans read exactly the declared reference words. Both allocation entries advance by the full object size. Only a caller that initializes every field can receive stale words. | Actual loads and marks across cycles, encoded `HeapLayout` words and grants from both entries on a hit and after reclaiming a dead array |
 | [Allocation calls](lean/dartc/isa/allocation.lean) | Each direct call supplies the object width or array length under the target ABI | Caller instructions, relocation and the frame reader at the relocated return PC |
 | [Contiguous stores](lean/dartc/isa/series.lean) | Vector lanes preserve field order. A final scalar store clears exactly one word. | [The emitted leaf functions](../tool/formal_series.dart) bind the values, bases, widths and displacements to the original stores. |

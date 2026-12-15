@@ -598,11 +598,14 @@ of storage belongs to the compiler. [Dart specification, function closurization]
 
 An instance lives in its caller's frame unless it can outlive the call that
 creates it. The front end puts an object with reference fields on the heap.
-For the others, the driver follows the closed program's MIR: an instance
-escapes when it is returned, stored in a field, a cell, a record or a
-binding, passed to a callback or an unknown callee, or passed to a parameter
-that escapes. Parameters only become escaping, so the iteration ends. A
-program without heap objects links no allocator, collector or tables.
+For other instances, a return, a store, a record, a callback or an
+unknown call can expose an address. Starting at these uses, lowering
+follows each parameter back to its arguments across calls and branches.
+Each value enters the queue at most once. This takes linear space and
+expected linear time in MIR values and uses, including recursive calls.
+Length inference uses the same argument index but excludes parameters
+with unknown callers. A program without heap objects links no allocator,
+collector or tables.
 [Escaping objects](https://github.com/medz/dartc/issues/352)
 
 [The prime sieve](bench/programs/sieve.dart) holds a fixed, zero-filled
