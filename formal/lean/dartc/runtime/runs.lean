@@ -328,7 +328,7 @@ def indexedBytes : Nat :=
   184 + 7 * 64 * 16 + 8 * ((bins + 63) / 64 + bins)
 
 def stateBytes (always empty : Bool) :=
-  if always then 96 else if empty then 56 else indexedBytes
+  if always then 96 else if empty then 48 else indexedBytes
 
 def storage (always empty : Bool) (lower first count limit state layouts maps : Nat) : Bool :=
   decide (count = stateBytes always empty ∧

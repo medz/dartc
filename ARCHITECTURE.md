@@ -719,8 +719,11 @@ time. Advancing the grant number invalidates earlier region cursors.
 On a miss the allocator can take the requested prefix in that same step.
 The [reservation](pub/dartc_runtime/lib/src/collector.dart) maps only the
 arena on first use. The first and subsequent grants share a check against
-the reservation. The high address covers both the prior extent and this
-request. Only the bounds and grant fields need storage, through byte 55.
+the reservation. The grant limit covers both the prior extent and this
+request. No other free runs compete for that range, so the same word
+serves as the arena bound. State ends at the grant number, byte 47.
+The range test compares word offsets because the final grant can end
+inside a 32-byte mark granule.
 A single live slot or register, or incomplete caller information, keeps
 tracing enabled. Collection before every allocation
 also keeps tracing enabled and needs only the fixed state fields.

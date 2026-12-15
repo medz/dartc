@@ -71,6 +71,26 @@ void _reissue(List<String> lines) {
   }
 }
 
+List<(BigInt, bool)> _grantAddresses(_HeapTrace m, int size, int limit) {
+  final positions = {
+    -8,
+    0,
+    size - 8,
+    limit - 16,
+    limit - 8,
+    limit - 7,
+    limit,
+    limit + 8,
+  };
+  return [
+    for (final n in positions)
+      (
+        BigInt.from(n).toUnsigned(64),
+        m.call(inArena, [_HeapTrace.arena + n]) != 0,
+      ),
+  ];
+}
+
 /// Start without a mapping. Observe the same allocator that the compiled
 /// program calls, including growth and a later, smaller request.
 void _issued(List<String> lines, int unit, bool linux, FrameUses frames) {
@@ -90,15 +110,18 @@ void _issued(List<String> lines, int unit, bool linux, FrameUses frames) {
     if (target == _HeapTrace._map) maps.add(args[1]);
   };
   const capacity = 1 << 33;
-  const requests = [24, 65536, 65544, 16, capacity, capacity + 8];
+  const requests = [24, 65536, 65544, 65552, 16, capacity, capacity + 8];
+  var last = 0;
   for (final size in requests) {
-    final prior = m._state(youngGrant), high = m._state(48);
-    final last = high == 0 ? 0 : high - _HeapTrace.arena;
+    final prior = m._state(youngGrant);
     maps.clear();
     access.clear();
     try {
       const tag = 2;
       final result = m.call(allocateObject, [tag, size]);
+      // Locate both ends independently of the runtime's limit word.
+      final limit = max(max(last, 65536), size);
+      final probes = _grantAddresses(m, size, limit);
       final data = [
         result - _HeapTrace.arena,
         m.load(result),
@@ -107,7 +130,7 @@ void _issued(List<String> lines, int unit, bool linux, FrameUses frames) {
         m._relative(youngLimit),
         m._relative(youngFresh),
         m._state(youngGrant),
-        m._relative(48),
+        probes,
         access,
         maps,
       ];
@@ -117,8 +140,14 @@ void _issued(List<String> lines, int unit, bool linux, FrameUses frames) {
       check(data, true);
       if (size == 65544) {
         check([...data]..[3] = size - 8, false);
-        check([...data]..[8] = [...access, 64], false);
+        check([...data]..[8] = [...access, 56], false);
+        final tail = BigInt.from(limit - 8);
+        final bad = [
+          for (final (p, inside) in probes) (p, p != tail && inside),
+        ];
+        check([...data]..[7] = bad, false);
       }
+      last = limit;
     } catch (e) {
       if (e != _HeapTrace._abort) rethrow;
       failed.add(size);

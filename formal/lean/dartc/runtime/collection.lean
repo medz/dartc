@@ -189,30 +189,47 @@ structure Issued where
   limit : Nat
   fresh : Nat
   epoch : Nat
-  high : Nat
+  probes : List (Nat × Bool)
   accesses : List Nat
   maps : List Nat
+
+-- The distance is the unsigned result of subtracting the base.
+-- Dividing by eight leaves a nonnegative signed quotient even for
+-- addresses below the base, whose distance wraps around.
+def inside (limit distance : Nat) : Bool :=
+  decide (distance % 8 = 0 ∧ distance / 8 < limit / 8)
+
+theorem inside_sound (aligned : limit % 8 = 0) (word : distance < 2^64) :
+    distance / 8 < 2^63 ∧
+    (inside limit distance = true ↔ distance % 8 = 0 ∧ distance < limit) := by
+  simp only [inside, decide_eq_true_eq]
+  omega
 
 def issued (tag size prior last : Nat) (s : Issued) : Bool :=
   decide (0 < size ∧ size ≤ 2^33 ∧ last ≤ 2^33 ∧
     s.maps = (if last = 0 then [2^33] else []) ∧
-    (∀ stop ∈ s.accesses, stop ≤ 56) ∧
+    (∀ stop ∈ s.accesses, stop ≤ 48) ∧
     s.result = 0 ∧ s.header = tag ∧ s.start = 0 ∧
     s.cursor = size ∧ s.fresh = 0 ∧ s.epoch = (prior + 1) % 2^64 ∧
-    s.limit = max (max last 65536) size ∧ s.high = s.limit)
+    s.limit = max (max last 65536) size ∧ s.limit % 8 = 0 ∧
+    ∀ p ∈ s.probes, p.1 < 2^64 ∧ p.2 = inside s.limit p.1)
 
 theorem issued_sound {tag size prior last s}
     (ok : issued tag size prior last s = true) :
     s.cursor = s.result + size ∧ s.result = s.fresh ∧ s.epoch ≠ prior ∧
     last ≤ s.limit ∧ s.cursor ≤ s.limit ∧ s.limit ≤ 2^33 ∧
-    (∀ i, i < s.limit ↔ (s.result ≤ i ∧ i < s.cursor) ∨
-                        (s.cursor ≤ i ∧ i < s.high)) ∧
-    (∀ stop ∈ s.accesses, stop ≤ 56) := by
-  obtain ⟨_, cap, priorBound, _, bounded, origin, _, _, next, fresh, epoch, hi, same⟩ :=
+    (∀ i, i < max (max last 65536) size ↔ (s.result ≤ i ∧ i < s.cursor) ∨
+                        (s.cursor ≤ i ∧ i < s.limit)) ∧
+    (∀ stop ∈ s.accesses, stop ≤ 48) ∧
+    (∀ p ∈ s.probes, p.2 = true ↔ p.1 % 8 = 0 ∧ p.1 < s.limit) := by
+  obtain ⟨_, cap, priorBound, _, bounded, origin, _, _, next, fresh, epoch, hi, align, seen⟩ :=
     of_decide_eq_true ok
-  refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, ?_, bounded⟩
-  intro i
-  omega
+  refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, ?_, bounded, ?_⟩
+  · intro i; omega
+  · intro p member
+    obtain ⟨word, test⟩ := seen p member
+    rw [test]
+    exact (inside_sound align word).2
 
 def rejected (requests failed : List Nat) (mapFailed : Bool) : Bool :=
   decide (failed = requests.filter (fun n => 2^33 < n) ∧ mapFailed = true)

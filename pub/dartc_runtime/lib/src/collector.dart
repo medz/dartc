@@ -472,20 +472,18 @@ final class _Arena(
 
   /// Only the bounds and grant number can outlive this operation.
   (WordBlock, ValueId) reissue(ValueId bytes) {
-    final ready = f.block(2), claim = f.block();
-    opened.end = Jump(ready.edge([address, opened.offset(address, _chunk)]));
-    prior.end = Jump(
-      ready.edge([start, prior.add(LoadWord(heap, .word, _end))]),
-    );
-    final [base, limit] = ready.parameters;
+    final ready = f.block(1), claim = f.block();
+    opened.add(StoreWord(heap, opened.offset(address, _chunk), .word, _limit));
+    opened.end = Jump(ready.edge([address]));
+    prior.end = Jump(ready.edge([start]));
+    final base = ready.parameters.single;
     ready.end = Branch(
       ready.add(SignedLessI64(ready.number(_reserve), bytes)),
       failed.edge(),
       claim.edge(),
     );
     final after = claim.add(AddI64(base, bytes));
-    final high = claim.larger(after, limit);
-    claim.add(StoreWord(heap, high, .word, _end));
+    final high = claim.larger(after, claim.add(LoadWord(heap, .word, _limit)));
     claim.add(StoreWord(heap, high, .word, _limit));
     claim.grant(heap, base, cursor: after);
     return (claim, base);

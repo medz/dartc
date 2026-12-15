@@ -200,7 +200,7 @@ List<LirFunction> heapServices(
     ).build(),
     ..._lifetimeServices(features, reuse),
     if (entries.contains(hashAddress)) _identity(),
-    if (entries.contains(inArena)) _contains(reuse),
+    if (entries.contains(inArena)) _contains(storage),
     if (entries.contains(disposeHeap)) _dispose(features.mapped),
     if (entries.contains(copyPayload)) _clonePayload(features),
     for (final service in [

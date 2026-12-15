@@ -497,9 +497,13 @@ that the object fits and that its end partitions the grant into occupied
 and available bytes. The previous cursor cannot be restored. The binding
 starts the allocator without a prior mapping. It observes its system
 requests, state reads and writes, and the header and bounds after a
-growing and then a shrinking request. These include the reservation
-limit, the next word and a failed mapping. It assumes aligned positive
-requests and the target mapping service's contiguous result or error.
+growing and then a shrinking request. It derives the bound from the
+request sequence and probes both ends through the generated range
+test. The last two words of a partial granule must remain accessible.
+The unsigned distance in words fits a positive signed range even when
+subtraction wraps. The checks include the reservation limit, the next
+word and a failed mapping. They assume aligned positive requests and
+the target mapping service's contiguous result or error.
 
 ## Frame index
 

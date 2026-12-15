@@ -105,14 +105,27 @@ extension _Memory on WordBlock {
   }
 }
 
-LirFunction _contains(bool reuse) {
+LirFunction _contains(HeapStorage storage) {
   final f = WordBuilder(inArena);
   final b = f.block(1);
   final h = b.add(DataAddress(heapState));
   final base = b.add(LoadWord(h, .word, _start));
-  final end = b.add(LoadWord(h, .word, _end));
-  final index = b.lineIndex(base, b.parameters.single, checkAlignment: true);
-  b.end = Return(b.containsIndex(h, base, end, index, reuse));
+  final address = b.parameters.single;
+  if (storage._rootless) {
+    // A single grant can end partway through a mark granule.
+    final end = b.add(LoadWord(h, .word, _limit));
+    final offset = b.distance(base, address);
+    ValueId words(ValueId x) => b.add(UnsignedDivideI64(x, b.number(8)));
+    final inside = b.add(
+      SignedLessI64(words(offset), words(b.distance(base, end))),
+    );
+    final unaligned = b.add(AndI64(offset, b.number(7)));
+    b.end = Return(b.add(SelectI64(unaligned, b.number(0), inside)));
+  } else {
+    final end = b.add(LoadWord(h, .word, _end));
+    final index = b.lineIndex(base, address, checkAlignment: true);
+    b.end = Return(b.containsIndex(h, base, end, index, storage.indexed));
+  }
   return f.finish();
 }
 
