@@ -34,9 +34,9 @@ on:
         options: ['1', '6', '12']
         default: '1'
 
-# The nightly run gets its own group, so a push to main does not cancel it.
+# Keep paired measurements running when a different revision is dispatched.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}${{ inputs.heap && !inputs.parallel && '-heap-references' || '' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}${{ inputs.heap && format('-heap-{0}-{1}', github.sha, inputs.parallel) || '' }}
   cancel-in-progress: true
 
 permissions:
@@ -114,7 +114,7 @@ jobs:
           - runner: ubuntu-24.04-arm
             target: linux_arm64
             sha256: 8a337cbb65ef355209b6d7044b8cece5b185da8aa62e018a7c819e131dc21673
-          - runner: macos-latest
+          - runner: ${{ inputs.heap && 'macos-15' || 'macos-latest' }}
             target: macos_arm64
             sha256: bf41fc639220bcfe68962527370f217e227e0add03bea62391cd743e3674172c
     runs-on: ${{ matrix.runner }}
