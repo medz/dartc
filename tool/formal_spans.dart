@@ -34,8 +34,8 @@ int _spanSearches(List<String> lines) {
 /// The first table access selects a size class. The mapped end of a
 /// shorter run reveals each inspected size, independently of the table.
 final class _SpanRoute(List<(int, int)> free) {
-  // Exact heads for 8-byte steps below 4 KiB, then exponents 12 to 33.
-  static const _table = heapStateBytes - 534 * 8;
+  // The grant slots and nine row masks precede the head table.
+  static const _table = 184 + 7 * 64 * 16 + 9 * 8;
   String index(int Function(int) state) {
     final rows = [for (var i = 9; i > 0; i--) _nat64(state(_table - i * 8))];
     return '(${_nat64(state(136))}, $rows)';
@@ -54,7 +54,14 @@ final class _SpanRoute(List<(int, int)> free) {
     }
   }
 
-  String check(int bytes, int result, String occupied, String remaining) {
+  void check(
+    List<String> lines,
+    int bytes,
+    int result,
+    String occupied,
+    int Function(int) state, {
+    required bool controls,
+  }) {
     final skipped = [
       for (final (at, n) in _probes)
         if (at != result) n,
@@ -63,8 +70,16 @@ final class _SpanRoute(List<(int, int)> free) {
       for (final e in _lengths.entries)
         if (e.key != result + 8) e.value,
     ];
-    return 'spans.route $bytes ${_first!} ${_lengths.values.toList()} '
-        '$skipped $rest $occupied $remaining';
+    void record(int offset, String remaining, bool ok) => lines.add(
+      'example : spans.route $bytes $offset ${_lengths.values.toList()} '
+      '$skipped $rest $occupied $remaining = $ok := by decide +kernel',
+    );
+    final remaining = index(state);
+    record(_first!, remaining, true);
+    if (controls) {
+      record(_first! + 8, remaining, false);
+      record(_first!, index((i) => i == 136 ? state(i) ^ 1 : state(i)), false);
+    }
   }
 }
 
@@ -260,8 +275,14 @@ void _checkSearch(
   m.observeLoad = (_, at) => route.read(at);
   final got = (array(request) - base, state(youngLimit) - base);
   m.observeLoad = null;
-  final claim = route.check(request, got.$1, occupied, route.index(state));
-  lines.add('example : $claim = true := by decide +kernel');
+  route.check(
+    lines,
+    request,
+    got.$1,
+    occupied,
+    state,
+    controls: identical(lengths, _spanCases.first.$1),
+  );
   final rest = <(int, int)>[];
   // A request wider than a remaining suffix must return that suffix
   // to the chains. Consume the rest of every grant with one allocation.

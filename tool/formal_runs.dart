@@ -171,7 +171,7 @@ void _isolatedLines(List<String> lines, _HeapTrace m) {
   }
   free.add((live.last.$2, m._relative(48)));
   final epoch = m.collections, grants = <(int, int)>[], cursors = <int>[];
-  const position = heapStateBytes - 534 * 8;
+  const position = _SpanRoute._table;
   final bottom = m._state(56);
   int? row, mask;
   var scanning = false;
