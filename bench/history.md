@@ -20,6 +20,14 @@ it at every invocation. The held-out run calls the original entry eight
 times in one process. The independent oracle composes affine maps, with
 the mask applied to the low 31 bits in each step.
 
+Keep the literal loop. Also compare the optimized fixed-count form on
+both targets. Advancing `v = a * seed + b` by one step replaces `a` with
+`31 * a` and `b` with `31 * b + i`, modulo 2³¹. The runner iterates these
+two coefficients from 1 and 0 at build time. Both kernels still receive
+the parsed seed at run time. Neither the argument nor the expected result
+enters the coefficients. The held-out build invokes the same map eight
+times, each time parsing the argument and printing the result.
+
 ```c sum.caller.c
 #include <errno.h>
 #include <inttypes.h>
@@ -28,7 +36,11 @@ the mask applied to the low 31 bits in each step.
 #ifndef COUNT
 #define COUNT 4000000
 #endif
+#ifdef FIXED_FACTOR
+int64_t runSum(int64_t);
+#else
 int64_t runSum(int64_t, int64_t);
+#endif
 int main(int argc, char **argv) {
   for (int i = 0; i < REPEATS; ++i) {
     if (argc != 2) return 1;
@@ -36,7 +48,11 @@ int main(int argc, char **argv) {
     errno = 0;
     int64_t seed = strtoll(argv[1], &end, 10);
     if (errno || end == argv[1] || *end) return 1;
+#ifdef FIXED_FACTOR
+    printf("%" PRId64 "\n", runSum(seed));
+#else
     printf("%" PRId64 "\n", runSum(seed, COUNT));
+#endif
   }
 }
 ```
@@ -51,11 +67,18 @@ static int64_t combine(int64_t a, int64_t b) {
   return a + b;
 #endif
 }
+#ifdef FIXED_FACTOR
+int64_t runSum(int64_t value) {
+  uint32_t scaled = (uint32_t)value * FIXED_FACTOR;
+  return combine(scaled, FIXED_BIAS) & 0x7fffffff;
+}
+#else
 int64_t runSum(int64_t value, int64_t n) {
   for (int64_t i = 0; i < n; ++i)
     value = combine((value * 31) & 0x7fffffff, i) & 0x7fffffff;
   return value;
 }
+#endif
 ```
 
 ```asm sum.arm64.S
@@ -68,6 +91,14 @@ int64_t runSum(int64_t value, int64_t n) {
 .p2align 2
 .globl SUM
 SUM:
+#ifdef FIXED_FACTOR
+  mov w1,#(FIXED_FACTOR & 65535)
+  movk w1,#(FIXED_FACTOR >> 16),lsl #16
+  mov w2,#(FIXED_BIAS & 65535)
+  movk w2,#(FIXED_BIAS >> 16),lsl #16
+  madd w0,w0,w1,w2
+  and w0,w0,#0x7fffffff
+#else
   cmp x1,#0
   b.le 2f
   mov x2,#0
@@ -79,6 +110,7 @@ SUM:
   cmp x2,x1
   b.lt 1b
 2:
+#endif
   ret
 ```
 
@@ -86,6 +118,11 @@ SUM:
 .text
 .globl runSum
 runSum:
+#ifdef FIXED_FACTOR
+  imul $(FIXED_FACTOR),%edi,%eax
+  add $(FIXED_BIAS),%eax
+  and $0x7fffffff,%eax
+#else
   mov %rdi,%rax
   test %rsi,%rsi
   jle 2f
@@ -98,6 +135,7 @@ runSum:
   cmp %rsi,%rcx
   jl 1b
 2:
+#endif
   ret
 .section .note.GNU-stack,"",@progbits
 ```

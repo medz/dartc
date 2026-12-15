@@ -71,6 +71,7 @@ extension on _Comparison {
     for (final kernel in [
       kind,
       if (kind == 'sieve') ...['bytes', 'pairs', 'masks'],
+      if (kind == 'sum') 'affine',
     ]) {
       final short = _reference(p, kernel, binary, answer, work, 1);
       final long = _reference(p, kernel, longer, expected.value, more, copies);
@@ -98,10 +99,13 @@ extension on _Comparison {
     final paired = kernel == 'pairs' || kernel == 'masks';
     final stem = structure
         ? 'structures'
-        : paired
+        : paired || kernel == 'affine'
         ? kind
         : kernel;
     if (kind == 'trees') extract('tree.h');
+    final fixed = kernel == 'affine'
+        ? _fixedSum(work ~/ copies)
+        : const <String>[];
     final arch = _host.split('-').last;
     for (final (tool, source) in [('c', 'kernel.c'), ('assembly', '$arch.S')]) {
       _run('clang', [
@@ -109,6 +113,7 @@ extension on _Comparison {
         '-g0',
         '-fwrapv',
         if (p.name == 'record_sum') '-DRECORD',
+        ...fixed,
         if (paired) '-DPAIRS',
         if (kernel == 'masks') '-DMASKS',
         if (structure) '-D${kind.toUpperCase()}',
@@ -136,6 +141,17 @@ extension on _Comparison {
       nativeTimer: timer,
     );
   }
+}
+
+// Specialize only the trip count. Advance the coefficients one step at
+// a time, independently of both the optimizer and the answer calculation.
+List<String> _fixedSum(int count) {
+  var factor = 1, bias = 0;
+  for (var i = 0; i < count; i++) {
+    factor = (factor * 31) & 0x7fffffff;
+    bias = (bias * 31 + i) & 0x7fffffff;
+  }
+  return ['-DFIXED_FACTOR=$factor', '-DFIXED_BIAS=$bias'];
 }
 
 String _repeatEntry(File source, String name, int copies) => switch (name) {
