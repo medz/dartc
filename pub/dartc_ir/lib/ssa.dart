@@ -38,6 +38,17 @@ final class FunctionBody<O>(
   /// The parameters of the function, which are those of its first block.
   List<ValueId> get parameters => blocks.first.parameters;
 
+  /// Fresh indices in definition order. A rewrite can replace entries
+  /// without affecting the body or a concurrent analysis.
+  Map<BlockId, BasicBlock<O>> indexBlocks() => {
+    for (final b in blocks) b.id: b,
+  };
+
+  Map<ValueId, O> indexDefinitions() => {
+    for (final b in blocks)
+      for (final (id, op) in b.definitions) id: op,
+  };
+
   /// First block number available to a transformation.
   int get blockLimit {
     var limit = 0;

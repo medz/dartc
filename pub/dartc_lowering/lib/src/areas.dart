@@ -37,9 +37,7 @@ final class _ConstructionGrants(CallInputs inputs, HeapCalls calls) {
       if (callers.length != 1 || !inputs.roots.contains(callers.single)) {
         continue;
       }
-      final owner = inputs.bodies.firstWhere(
-        (f) => f.declaration == callers.single,
-      );
+      final owner = inputs[callers.single]!;
       final area = _plan(owner, target, shape, calls);
       if (area == null) continue;
       final readers = _readers(inputs, owner, target, shape);
@@ -159,9 +157,7 @@ final class _ConstructionGrants(CallInputs inputs, HeapCalls calls) {
         if (op is! StaticCall || op.arguments.length != 1) return null;
         final target = op.target;
         if (sums.containsKey(target)) continue;
-        final body = inputs.bodies
-            .where((f) => f.declaration == target)
-            .firstOrNull;
+        final body = inputs[target];
         if (body == null) return null;
         final sum = _LayerSum.recognize(body, shape);
         if (sum == null) return null;
@@ -269,7 +265,7 @@ extension on _Lowering {
 /// last test. Check all initial values and every update, including the
 /// one that first exceeds the upper bound.
 final class _LoopBounds(final MirFunction body) {
-  late final _blocks = {for (final b in body.blocks) b.id: b};
+  late final _blocks = body.indexBlocks();
   late final _defs = {
     for (final b in body.blocks)
       for (final (id, op) in b.definitions) id: (b.id, op),

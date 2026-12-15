@@ -12,7 +12,7 @@ final class _LayerSum(final int arity, final int leaf, final int inner) {
       return null;
     }
     final root = body.parameters.single;
-    final blocks = {for (final b in body.blocks) b.id: b};
+    final blocks = body.indexBlocks();
     final reads = <ValueId, int>{};
     final seen = <BlockId>{};
     var current = body.blocks.first;

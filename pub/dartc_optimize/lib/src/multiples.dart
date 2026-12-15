@@ -6,7 +6,7 @@ part of '../dartc_optimize.dart';
 /// Outside the fill, the traversal and all reads stay in source order.
 MirFunction _reduceProductWrites(_LoopGraph graph, MirFunction counted) {
   final f = graph.body;
-  late final result = {for (final b in counted.blocks) b.id: b};
+  late final result = counted.indexBlocks();
   late var next = counted.valueLimit;
   late var label = counted.blockLimit;
   ValueId fresh() => ValueId(next++);

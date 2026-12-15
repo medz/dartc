@@ -7,7 +7,7 @@ extension on _Lowering {
   /// what the first path to its head brings and keeping only what every
   /// path brings, so the sets only shrink and the iteration ends.
   Map<BlockId, Set<ValueId>> _youngAtEntry() {
-    final blocks = {for (final block in function.blocks) block.id: block};
+    final blocks = function.indexBlocks();
     final entry = <BlockId, Set<ValueId>>{function.blocks.first.id: {}};
     for (var changed = true; changed;) {
       changed = false;

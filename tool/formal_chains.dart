@@ -196,6 +196,35 @@ Future<void> _ownerLoop(List<String> lines) async {
   }
 }
 
+/// Assign identity numbers by walking the original definitions. Read the
+/// proposed keys and values separately, including their iteration order.
+void _checkIndex<T extends Object>(
+  List<String> lines,
+  List<(int, T)> source,
+  List<(int, T)> table, {
+  bool swap = false,
+}) {
+  final ids = Map<T, int>.identity();
+  for (final (i, (_, value)) in source.indexed) {
+    ids[value] = i;
+  }
+  List<(int, int)> encode(List<(int, T)> items) => [
+    for (final (k, v) in items) (k, ids[v]!),
+  ];
+  final original = encode(source), observed = encode(table);
+  void check(bool ok) => lines.add(
+    'example : mir.indexMatches $original $observed = $ok := by decide +kernel',
+  );
+  check(true);
+  if (swap) {
+    final (a, x) = observed.first;
+    final (b, y) = observed.last;
+    observed.first = (a, y);
+    observed.last = (b, x);
+    check(false);
+  }
+}
+
 (MirFunction, BasicBlock<MirOp>, Edge) _checkBackEdge(
   List<String> lines,
   MirFunction body,
@@ -215,6 +244,19 @@ Future<void> _ownerLoop(List<String> lines) async {
   // first, ahead of the original definitions.
   for (final f in [shortened, loop]) {
     final graph = _leanBlocks(f, encode);
+    _checkIndex(
+      lines,
+      [for (final b in f.blocks) (b.id.index, b)],
+      [for (final e in f.indexBlocks().entries) (e.key.index, e.value)],
+    );
+    _checkIndex(
+      lines,
+      [
+        for (final b in f.blocks)
+          for (final (id, op) in b.definitions) (id.index, op),
+      ],
+      [for (final e in f.indexDefinitions().entries) (e.key.index, e.value)],
+    );
     final b = f.blockLimit, v = f.valueLimit;
     for (final (blocks, values, ok) in [
       (b, v, true),

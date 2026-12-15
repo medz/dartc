@@ -148,11 +148,8 @@ ByteLoops optimizeByteLoops(MirFunction source) {
 /// Index one immutable function. A rewrite starts with a new graph.
 /// Keep parallel edges distinct when checking for a single predecessor.
 final class _LoopGraph(final MirFunction body) {
-  late final blocks = {for (final b in body.blocks) b.id: b};
-  late final ops = {
-    for (final b in body.blocks)
-      for (final (id, op) in b.definitions) id: op,
-  };
+  late final blocks = body.indexBlocks();
+  late final ops = body.indexDefinitions();
   late final incoming = _predecessors();
 
   Map<BlockId, List<BasicBlock<MirOp>>> _predecessors() {

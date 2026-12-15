@@ -21,6 +21,29 @@ def noCalls (ds : List (Nat × Op)) : Bool := ds.all (·.2.isCall == false)
 requires each once. -/
 def defined (f : Fn) : List Nat := f.flatMap fun blk => blk.params ++ blk.defs.map (·.1)
 
+-- The table preserves order as well as contents. A lookup returns exactly
+-- the definition associated with that ID, including across numbering gaps.
+def indexMatches (source table : List (Nat × Nat)) : Bool :=
+  decide (table = source ∧ (source.map Prod.fst).Nodup)
+
+theorem indexMatches_sound {source table : List (Nat × Nat)}
+    (ok : indexMatches source table = true) (k x : Nat) :
+    table.lookup k = some x ↔ (k, x) ∈ source := by
+  unfold indexMatches at ok
+  obtain ⟨rfl, distinct⟩ := of_decide_eq_true ok
+  clear ok
+  induction table with
+  | nil => simp
+  | cons p rest ih =>
+    obtain ⟨a, y⟩ := p
+    simp only [List.map_cons, List.nodup_cons] at distinct
+    by_cases eq : k = a
+    · subst k
+      have absent : (a, x) ∉ rest :=
+        fun h => distinct.1 (List.mem_map.mpr ⟨_, h, rfl⟩)
+      simp [List.lookup, absent, eq_comm]
+    · simp [List.lookup, eq, beq_eq_false_iff_ne.mpr eq, ih distinct.2]
+
 -- Check the observed result without assuming a particular numbering order.
 def exactLimit (ids : List Nat) (n : Nat) : Bool :=
   ids.all (· < n) && (n == 0 || ids.contains (n - 1))

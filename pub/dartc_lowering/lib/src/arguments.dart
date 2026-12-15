@@ -107,11 +107,13 @@ final class CallInputs(
     };
   }
 
+  late final _functions = {for (final f in bodies) f.declaration: f};
+  MirFunction? operator [](Declaration id) => _functions[id];
+
   late final _incoming = _index();
   final _literals = <_Input, int>{};
 
   Map<_Input, List<_Input>> _index() {
-    final functions = {for (final f in bodies) f.declaration: f};
     final unknown = roots.toSet();
     final incoming = <_Input, List<_Input>>{};
     for (final body in bodies) {
@@ -122,25 +124,25 @@ final class CallInputs(
         }
       }
 
-      final blocks = {for (final b in body.blocks) b.id: b.parameters};
+      final blocks = body.indexBlocks();
       for (final b in body.blocks) {
         for (final (id, op) in b.definitions) {
           if (op case FunctionReference(:final target)) {
             unknown.add(target);
           } else if (op case StaticCall(:final target, :final arguments)) {
-            final f = functions[target];
+            final f = this[target];
             if (f != null) connect(target, f.parameters, arguments);
           } else if (op is IntLiteral) {
             _literals[(from, id)] = op.value;
           }
         }
         for (final e in b.end.edges) {
-          connect(from, blocks[e.block]!, e.arguments);
+          connect(from, blocks[e.block]!.parameters, e.arguments);
         }
       }
     }
     for (final f in unknown) {
-      for (final p in functions[f]?.parameters ?? const <ValueId>[]) {
+      for (final p in this[f]?.parameters ?? const <ValueId>[]) {
         incoming.remove((f, p));
       }
     }

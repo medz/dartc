@@ -284,7 +284,7 @@ List<ValueId> _commandArguments(
 lineCommand(CallInputs inputs, {required bool linux, required bool vector}) {
   final root = inputs.roots.singleOrNull;
   if (root == null) return null;
-  final owner = inputs.bodies.firstWhere((f) => f.declaration == root);
+  final owner = inputs[root]!;
   final loop = repeatedCall(owner);
   if (loop == null) return null;
   final producers = decimalProducers(inputs, owner, loop.call.target);

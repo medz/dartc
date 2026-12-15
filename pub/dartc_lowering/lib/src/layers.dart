@@ -27,7 +27,7 @@ final class _Layers(final int tag, final int fields) {
       return null;
     }
     final rank = body.parameters.single;
-    final blocks = {for (final block in body.blocks) block.id: block};
+    final blocks = body.indexBlocks();
     (BasicBlock<MirOp>, BasicBlock<MirOp>)? split(
       BasicBlock<MirOp> block,
       int n,

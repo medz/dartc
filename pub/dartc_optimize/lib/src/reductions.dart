@@ -36,7 +36,7 @@ SumRange? sumRange(
   final ascending = compare is IntLess && compare.right == index;
   final stepEdge = ascending ? test.yes : test.no;
   final exitEdge = ascending ? test.no : test.yes;
-  final blocks = {for (final block in body.blocks) block.id: block};
+  final blocks = body.indexBlocks();
   final step = blocks[stepEdge.block]!;
   final terms = header.definitions.take(header.definitions.length - 1).toList();
   final next = _sumStep(step, terms, tail ? body.declaration : null, header.id);

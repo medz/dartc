@@ -147,10 +147,7 @@ _Count? _countedWork(MirFunction body, {required bool allowIncreasing}) {
   final header = loop ? body.blocks[1] : first;
   final end = header.end;
   if (end is! Branch) return null;
-  final ops = {
-    for (final block in body.blocks)
-      for (final (id, op) in block.definitions) id: op,
-  };
+  final ops = body.indexDefinitions();
   if (ops.values.any((op) => _self(op, body)) &&
       (loop || _makesFrameStorage(body))) {
     return null;

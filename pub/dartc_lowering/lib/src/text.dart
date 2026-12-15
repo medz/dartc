@@ -113,13 +113,12 @@ Map<Declaration, MirFunction>? decimalProducers(
   MirFunction owner,
   Declaration first,
 ) {
-  final bodies = {for (final f in inputs.bodies) f.declaration: f}
-    ..remove(owner.declaration);
+  final seen = {owner.declaration};
   final chain = <MirFunction>[];
   var target = first;
   while (target != decimalLine) {
-    final body = bodies.remove(target);
-    if (body == null) return null;
+    final body = inputs[target];
+    if (body == null || !seen.add(target)) return null;
     chain.add(body);
     final next = body.callees
         .where((d) => d != commandError && d != parseArgument)
@@ -129,7 +128,7 @@ Map<Declaration, MirFunction>? decimalProducers(
   }
   // Adding a terminal query only pays for itself when the owner can
   // also replace the separate exit service on a command error.
-  if (bodies.isNotEmpty ||
+  if (seen.length != inputs.bodies.length ||
       !chain.any((f) => f.callees.contains(commandError)) ||
       !_unsignedLines(inputs)) {
     return null;

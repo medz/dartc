@@ -131,7 +131,7 @@ bool _orderedCalls(
 ) {
   final firstIndex = body.parameters.indexOf(first);
   final secondIndex = body.parameters.indexOf(second);
-  final blocks = {for (final block in body.blocks) block.id: block};
+  final blocks = body.indexBlocks();
   var rises = true, falls = true;
   for (final order in const [-1, 0, 1]) {
     int? compare(ValueId left, ValueId right) {

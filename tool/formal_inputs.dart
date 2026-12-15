@@ -52,6 +52,9 @@ Future<int> _chainInputs(List<String> lines) async {
     ];
     final ids = {for (final (i, b) in bodies.indexed) b.declaration: i};
     final inputs = CallInputs(bodies, [entry]);
+    _checkIndex(lines, bodies.indexed.toList(), [
+      for (final e in ids.entries) (e.value, inputs[e.key]!),
+    ], swap: count == 0);
     final f = bodies.singleWhere((b) => b.declaration.name == builder);
     final owner = f.declaration;
     final op = f.blocks.single.definitions.single.$2 as NewChain;
