@@ -296,6 +296,9 @@ final class ObjectPlan(
           )
         : null;
     final bindings = _bindingLayout(selected.values);
+    final grant = simplifies && !collectsAlways && heap.isNotEmpty
+        ? InitialGrant(root, symbols[root]!)
+        : null;
     final (fragments: functions, :imports) = _code._compile(
       [root],
       selected,
@@ -306,6 +309,7 @@ final class ObjectPlan(
       bindings: bindings,
       constantResults: simplifies ? constantServiceResults(reached) : const {},
       usesHeap: heap.isNotEmpty,
+      grant: grant,
     );
     contract?._checkBodies(symbols, functions, bridge.symbols);
     return SsaCommandImage(
@@ -321,6 +325,7 @@ final class ObjectPlan(
             ? .count
             : .unused,
         lineBytes: lineBytes,
+        grant: grant,
         identifier: identifier,
         namesFunctions: namesFunctions,
         literals: _code._literals,

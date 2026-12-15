@@ -353,6 +353,7 @@ Iterable<LirFunction> _managedServices(
   FrameUses? frames,
   Iterable<HeapLayout> layouts = const [],
   bool collectsAlways = false,
+  InitialGrant? grant,
 }) {
   final calls = {
     if (used.contains(_serviceSymbol(detachResources))) detachResources,
@@ -373,6 +374,7 @@ Iterable<LirFunction> _managedServices(
     remembers: calls.contains(rememberStore),
     layouts: heap?.classes.values ?? layouts,
     entries: calls,
+    grant: grant,
   );
   assert(_verifiedHeap(functions, pages));
   final bodies = {for (final f in functions) f.declaration: f};

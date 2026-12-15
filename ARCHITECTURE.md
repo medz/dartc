@@ -740,6 +740,14 @@ emitted caller map has no live references and there are no global,
 suspended, untyped or weak roots, nothing can reach a previous allocation.
 A full collection can then grant the committed range again in constant
 time. Advancing the grant number invalidates earlier region cursors.
+
+A closed command with just one constant request can omit the cursor too.
+[InitialGrant](pub/dartc_runtime/lib/src/initial.dart) checks all lowered
+bodies. Only the command entry block may request space. No edge may
+return there and no call or address may re-enter the command, trigger
+another collection or expose its state. With empty caller maps and just
+the allocator among the heap services, its first mapping covers exactly
+the request. The link keeps state only when an instruction refers to it.
 On a miss the allocator can take the requested prefix in that same step.
 The [reservation](pub/dartc_runtime/lib/src/collector.dart) maps only the
 arena on first use. The first and subsequent grants share a check against

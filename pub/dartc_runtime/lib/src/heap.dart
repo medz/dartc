@@ -158,6 +158,7 @@ List<LirFunction> heapServices(
   HeapRoots roots = const HeapRoots(),
   Iterable<HeapLayout> layouts = const [],
   Set<Declaration> entries = const {},
+  InitialGrant? grant,
 }) {
   final storage = HeapStorage(
     layouts,
@@ -183,7 +184,11 @@ List<LirFunction> heapServices(
     for (final MapEntry(key: bytes, value: id) in fixedAllocations.entries)
       if (entries.contains(id))
         _reserveInstance(id, fixed: bytes, lease: reuse),
-    _Allocator(pages, everyAllocation, storage, frames?._registers).build(),
+    _Allocator(pages, everyAllocation, storage, frames?._registers).build(
+      grant?.bytes != null &&
+          entries.length == 1 &&
+          entries.contains(allocateObject),
+    ),
     if (remembers) _remember(),
     if (reuse)
       _Refill().build()
@@ -378,11 +383,17 @@ final class _Allocator(
   late final ValueId heap, bytes, collected, start, end;
   late final Edge retry;
 
-  LirFunction build() {
+  LirFunction build(bool initial) {
     final reuse = storage.indexed;
     final entry = f.block(2);
     final [tag, request] = entry.parameters;
     bytes = request;
+    if (storage._rootless && initial) {
+      final opened = f.block();
+      final address = _openArena(entry, pages, bytes, f.block(), opened);
+      _tag(opened, address, tag);
+      return f.finish(signature: _returnsReference);
+    }
     if (storage._rootless) {
       final arena = _Arena(f, entry, pages, _reserve);
       final (b, base) = arena.reissue(bytes);

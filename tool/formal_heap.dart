@@ -13,6 +13,7 @@ Future<void> _checkHeap(String lean, String bin) async {
     'import dartc.runtime.lifetime',
     'import dartc.runtime.collection',
     'import dartc.runtime.frames',
+    'import dartc.runtime.initial',
     'import dartc.runtime.runs',
     'import dartc.optimize.grants',
     'import dartc.optimize.chains',

@@ -13,6 +13,7 @@ part 'src/capacity.dart';
 part 'src/collector.dart';
 part 'src/frames.dart';
 part 'src/heap.dart';
+part 'src/initial.dart';
 part 'src/layout.dart';
 part 'src/lifetime.dart';
 part 'src/pool.dart';

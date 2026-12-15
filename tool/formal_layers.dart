@@ -58,7 +58,9 @@ Future<int> _layers(List<String> lines) async {
         .whereType<NewInstance>()
         .first;
     final k = allocation.fields, tag = allocation.classTag!;
-    _layerCaller(lines, lower(main), builder, reader, k, tag, high);
+    final entry = lower(main);
+    _layerCaller(lines, entry, builder, reader, k, tag, high);
+    _initialCases(lines, entry, [grow, fold], k, tag);
     String node(MirOp op) => _chainOp(op, builder);
     final name = 'tree$k';
     lines.add(

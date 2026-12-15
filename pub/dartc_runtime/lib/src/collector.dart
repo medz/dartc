@@ -460,13 +460,7 @@ final class _Arena(
     heap = entry.add(DataAddress(heapState));
     start = entry.add(LoadWord(heap, .word, _start));
     entry.end = Branch(start, prior.edge(), first.edge());
-    address = _mapPages(first, pages, first.number(mapped));
-    first.end = Branch(
-      first.add(EqualI64(address, first.number(-1))),
-      failed.edge(),
-      opened.edge(),
-    );
-    _abort(failed, pages);
+    address = _openArena(first, pages, first.number(mapped), failed, opened);
     opened.add(StoreWord(heap, address, .word, _start));
   }
 
@@ -488,4 +482,21 @@ final class _Arena(
     claim.grant(heap, base, cursor: after);
     return (claim, base);
   }
+}
+
+ValueId _openArena(
+  WordBlock first,
+  PageServices pages,
+  ValueId bytes,
+  WordBlock failed,
+  WordBlock opened,
+) {
+  final address = _mapPages(first, pages, bytes);
+  first.end = Branch(
+    first.add(EqualI64(address, first.number(-1))),
+    failed.edge(),
+    opened.edge(),
+  );
+  _abort(failed, pages);
+  return address;
 }

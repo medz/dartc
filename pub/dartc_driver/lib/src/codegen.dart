@@ -72,6 +72,7 @@ final class _Codegen(
     Map<BindingWord, int> bindings = const {},
     Map<Declaration, MirOp> constantResults = const {},
     bool usesHeap = false,
+    InitialGrant? grant,
     SsaCodeContract? contract,
     bool persistent = false,
     bool argumentVector = false,
@@ -105,9 +106,7 @@ final class _Codegen(
           );
     String symbol(Declaration id) =>
         symbols[id] ?? imports[id] ?? _serviceSymbol(id);
-    final functions = simplifies && persistent && !checkBridgeStack
-        ? _render(scheduled)
-        : scheduled;
+    final functions = _render(scheduled, persistent && !checkBridgeStack);
     final closed = persistent ? heapCalls : noHeapCalls;
     final inputs = !simplifies || checkBridgeStack || everyAllocation
         ? null
@@ -125,6 +124,7 @@ final class _Codegen(
         inputs: inputs,
       );
       if (arities case final checked?) verifyLir(lir, checked);
+      grant?.inspect(lir);
       return _compileFunction(
         target,
         lir,
@@ -146,7 +146,8 @@ final class _Codegen(
     );
   }
 
-  List<MirFunction> _render(List<MirFunction> functions) {
+  List<MirFunction> _render(List<MirFunction> functions, bool command) {
+    if (!command || !simplifies) return functions;
     final render = decimalOutputs(functions);
     if (render.isEmpty) return functions;
     _verifyPrepared(render.values);

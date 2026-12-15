@@ -42,6 +42,7 @@ List<LirFunction> _helpers(
   Target target,
   Set<String> called,
   int? lineBytes,
+  InitialGrant? grant,
   FrameUses? frames,
   String anchor,
   Iterable<HeapLayout> layouts,
@@ -75,6 +76,7 @@ List<LirFunction> _helpers(
       frames: frames,
       layouts: layouts,
       collectsAlways: collectsAlways,
+      grant: grant,
     ),
 ];
 
@@ -138,6 +140,7 @@ CommandImage _linkCommand(
   required bool namesFunctions,
   required _Arguments mode,
   required int? lineBytes,
+  required InitialGrant? grant,
   required Map<String, String> literals,
   int bindingBytes = 0,
   SsaCodeContract? contract,
@@ -160,6 +163,7 @@ CommandImage _linkCommand(
     target,
     called,
     lineBytes,
+    grant,
     heap.frames,
     heap.anchor,
     layouts?.values ?? const [],
@@ -181,7 +185,8 @@ CommandImage _linkCommand(
     if (layouts != null)
       ..._heapConstants(text, target, layouts, heap.frames!, heap.anchor),
   };
-  contract?._recordHeap(constants, heap.bytes);
+  final state = refs.contains(heapState) ? heap.bytes : 0;
+  contract?._recordHeap(constants, state);
   final bytes = linkNativeExecutable(
     NativeObject(
       text,
@@ -189,7 +194,7 @@ CommandImage _linkCommand(
       externals: imports,
       constants: constants,
       zeroFill: {
-        if (layouts != null) heapState: heap.bytes,
+        if (state != 0) heapState: state,
         if (called.contains(_serviceSymbol(setConsoleHook))) consoleHookSlot: 8,
         if (bindingBytes != 0) bindingData: bindingBytes,
         ...storage,
