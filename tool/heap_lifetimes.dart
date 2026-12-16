@@ -81,7 +81,9 @@ String _resourceInput(File entry, int n) {
 String _iterativeCaller(File entry) {
   final source = relocatedInput(entry);
   const call = 'repeat(release,';
-  final start = call.allMatches(source).single.start;
+  // The recursive declaration can be local or imported. Only main changes.
+  final main = 'void main('.allMatches(source).single.start;
+  final start = call.allMatches(source, main).single.start;
   return '''
 ${source.replaceRange(start, start + call.length, 'iterate(release,')}
 int iterate(NativeFinalizer release, int n, int total) {
