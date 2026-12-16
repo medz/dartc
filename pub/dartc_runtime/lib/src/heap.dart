@@ -52,10 +52,10 @@ const _top = 136, _spent = 144;
 const _back = 152, _bscan = 160;
 const _ahead = _bscan + 8, _edge = _ahead + 8;
 
-// Four occupancy words cover a group. Every run that wide includes
-// a full word. Use exact eight-byte steps below it and exponents above.
+// A group spans two words of occupancy bits. Even unaligned it
+// includes a full word. Index shorter runs in exact eight-byte steps.
 const _groupShift = 12, _group = 1 << _groupShift;
-const _ways = 64, _slots = ((_lastFixed - _minimum) ~/ 8 + 1) * _ways;
+const _ways = 1 << 6, _slots = ((_lastFixed - _minimum) ~/ 8 + 1) * _ways;
 const _buckets = _group ~/ 8 + 34 - _groupShift;
 const _leases = _edge + 8;
 const _occupied = _leases + _slots * 16;
@@ -293,15 +293,12 @@ LirFunction _array(PageServices pages, Declaration id, int stride, bool alone) {
   WordBlock give,
   WordBlock fits,
 ) {
-  final size = entry.number(_ways);
-  final hash = entry.add(
-    SubProductI64(tag, entry.add(UnsignedDivideI64(tag, size)), size),
-  );
+  final hash = entry.add(AndI64(tag, entry.number(_ways - 1)));
   final base = _leases + (fixed - _minimum) ~/ 8 * _ways * 16;
   final slot = entry.advance(entry.offset(heap, base), hash, 16);
   final current = entry.add(LoadWord(slot, .word));
-  final next = entry.add(AddI64(current, bytes));
   final limit = entry.add(LoadWord(slot, .word, 8));
+  final next = entry.add(AddI64(current, bytes));
   final test = f.block(), refill = f.block(), global = f.block();
   entry.end = Branch(
     entry.add(SignedLessI64(limit, next)),
@@ -313,11 +310,10 @@ LirFunction _array(PageServices pages, Declaration id, int stride, bool alone) {
   final left = test.distance(begin, stop);
   final maximum = test.number(_group);
   final raw = test.smaller(left, maximum);
-  final short = test.add(SignedLessI64(raw, test.add(AddI64(bytes, bytes))));
+  final short = test.add(SignedLessI64(raw, test.number(2 * fixed)));
   test.end = Branch(short, global.edge(), refill.edge());
-  final unit = refill.number(fixed);
   final extent = refill.add(
-    MulI64(refill.add(UnsignedDivideI64(raw, unit)), unit),
+    MulI64(refill.add(UnsignedDivideI64(raw, bytes)), bytes),
   );
   final start = refill.add(SubI64(stop, extent));
   refill.add(StoreWord(heap, start, .word, _limit));

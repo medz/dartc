@@ -1,4 +1,4 @@
-import Std
+import dartc.isa.encoding
 
 namespace allocation
 
@@ -66,5 +66,31 @@ theorem arraySite_sound {a incoming r n root target pc code roots}
     simp [dst, reaches h.1.1 h.1.2, h.1.1, h.2]
   · simp only [h, ↓reduceIte] at dst
     simp [dst]
+
+-- Match the allocation entry through the two slot loads. X28 and R15
+-- hold the isolate base. A non-leaf entry first saves its frame pointer.
+def groupMask (arm : Bool) (row : Nat) (code : List Nat) : Option (BitVec 64) := do
+  let prologue := if arm then [0xa9bf7bfd,0x910003fd] else [0x55,0x48,0x89,0xe5]
+  let body := if code.take prologue.length = prologue then code.drop prologue.length else code
+  if arm then
+    let op::rest := body | none
+    let word := BitVec.ofNat 32 op
+    guard (arithmetic.registers word 1 0 && encoding.operation word == some .band)
+    -- Address the row in X2, add X1 shifted by four, load X2/X3.
+    let base := if row < 4096 then [0x91000382 + row*1024]
+                else [0xd2800011 + row*32,0x8b110382]
+    guard (rest.take (base.length + 2) = base ++ [0x8b011041,0xa9400c22])
+    encoding.immediate word
+  else
+    let 0x48::0x89::dst::0x48::0x83::modrm::k::rest := body | none
+    -- RDI supplies the tag. IMUL by 16 puts the column in R11.
+    let (reg,base,loads) ← match dst with
+      | 0xf8 => some (0,0xb7,[0x04,0x1e,0x48,0x8b,0x30,0x48,0x8b,0x50,8])
+      | 0xfe => some (6,0x8f,[0x34,0x19,0x48,0x8b,0x0e,0x4c,0x8b,0x46,8])
+      | _ => none
+    let access := [0x49,0x8d,base] ++ little row ++
+                  [0x4c,0x6b,0xd8+reg,16,0x4a,0x8d] ++ loads
+    guard (modrm = 0xe0 + reg ∧ rest.take access.length = access)
+    return (BitVec.ofNat 8 k).signExtend 64
 
 end allocation

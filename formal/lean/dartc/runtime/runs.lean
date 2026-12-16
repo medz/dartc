@@ -1,4 +1,5 @@
 import dartc.runtime.spans
+import dartc.isa.allocation
 
 namespace runs
 open collection spans
@@ -278,19 +279,25 @@ theorem consume {w p stop : Nat} (room : ∃ k, stop = p + k * w) :
   · rw [Nat.succ_mul]
     exact ⟨fun _ => ⟨k, by omega⟩, by omega⟩
 
-def group (cap width tag cut first second : Nat) (reads : List Nat) : Bool :=
+def group (cap width tag cut first second : Nat) (arm : Bool) (code reads : List Nat) : Bool :=
   let p := slot width tag
   decide (16 ≤ width ∧ width % 8 = 0 ∧ width ≤ 64 ∧
+    allocation.groupMask arm (slot width 0) code = some 63 ∧
     reads = [p, p+8, 24, 16, p, p+8] ∧
     cap = cut + 4096 / width * width ∧ first = cut ∧ second = first + width)
 
-theorem group_sound (h : group cap width tag cut first second reads = true) :
+theorem group_sound (h : group cap width tag cut first second arm code reads = true) :
+    (∀ t : BitVec 64, (allocation.groupMask arm (slot width 0) code).map
+      (fun bits => (t &&& bits).toNat) = some (t.toNat % 64)) ∧
     slot width tag + 16 ≤ 184 + 7 * 64 * 16 ∧
     reads.head? = some (slot width tag) ∧
     ∃ k, cap = second + width + k * width := by
   simp only [group, decide_eq_true_eq] at h
-  obtain ⟨lo, aligned, hi, rfl, rfl, rfl, rfl⟩ := h
-  refine ⟨by unfold slot; omega, rfl, ?_⟩
+  obtain ⟨lo, aligned, hi, decoded, rfl, rfl, rfl, rfl⟩ := h
+  refine ⟨?_, by unfold slot; omega, rfl, ?_⟩
+  · intro t
+    rw [decoded, Option.map_some, BitVec.toNat_and]
+    exact congrArg some (Nat.and_two_pow_sub_one_eq_mod t.toNat 6)
   have ge : 2 ≤ 4096 / width := (Nat.le_div_iff_mul_le (by omega)).mpr (by omega)
   refine ⟨4096 / width - 2, ?_⟩
   have split := congrArg (· * width) (Nat.sub_add_cancel ge)

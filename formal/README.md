@@ -22,6 +22,7 @@ proof does not cover fails.
 | [Free runs](lean/dartc/runtime/spans.lean) | Search finds a fit if one exists. Splitting and draining conserve the original bytes and exclude live storage | Real array allocations, observed bucket loads, next grants and lowered region exits |
 | [Linked heap storage](lean/dartc/runtime/runs.lean) | The state fits the mapping. A sole live array keeps its descriptors and maps. An empty root set allows a fresh grant of the entire range | Linked images for both programs and policies on all three targets, plus observed cursor, limit and grant before and after a full collection |
 | [Sweep and allocation groups](lean/dartc/runtime/runs.lean) | The sweep advances, group slots separate widths, transfers conserve bytes and clearing excludes the unused gap | Occupancy words, cursor positions, slot loads, grants and arguments passed to `memset` |
+| [Allocation group entry](lean/dartc/isa/allocation.lean) | The instructions select the requested row and mask the tag to its column | Every fixed instance and reference allocation through both slot loads |
 | [Conditional edges and finalizers](lean/dartc/runtime/lifetime.lean) | Lookup prefers a matching key to an empty slot. Marking closes the reachable graph without self-supporting keys. Offers are optional and unique. Active native obligations are consumed exactly once | Lookup and collector LIR, cleared fields, callback addresses, arguments and charges through two shutdowns |
 | [Index checks](lean/dartc/optimize/bounds.lean) | All incoming edges establish the claimed ranges and a folded guard selects the same successor | [MIR before and after simplification](../tool/formal_bytes.dart) |
 | [Integer text and decisions](lean/dartc/runtime/text.lean) | Decimal segments round trip, temporary stores fit the frame, logical operands run on their selected edges and large shifts discard every bit. |
@@ -871,9 +872,13 @@ trace must first repeat the trace with old roots.
 
 For every fixed width, two colliding tags exercise a group miss and hit.
 The checker compares the addresses read by the allocator with a row and
-column calculated from the public allocation request. Slots cannot alias
-across widths. Consuming one object preserves a whole number of strides,
-so a miss cannot discard a suffix. A general refill takes all remaining
+column calculated from the public allocation request. It decodes the native
+entry through the two slot loads and rejects a changed mask, row or load
+offset. `runs.group_sound` proves the decoded mask selects the remainder
+for every tag. This assumes the ABI tag register and isolate base, and
+the usual address arithmetic on mapped slots. Slots cannot alias across
+widths. Consuming one object preserves a whole number of strides, so a
+miss cannot discard a suffix. A general refill takes all remaining
 bytes without charging them twice. The binding also records each `memset`
 argument. The checked ranges follow from the pre-collection heap bounds
 and mark origin. The interpreter assumes the C byte-fill contract.

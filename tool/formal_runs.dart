@@ -352,9 +352,28 @@ void _returnGrant(List<String> lines, _HeapTrace m, int width, {int? count}) {
   final cut = m._relative(youngLimit);
   final second = reserve(tag + 64);
   m.observeLoad = null;
-  lines.add(
-    'example : runs.group $cap $width $tag $cut $first $second $reads = true := by decide +kernel',
+  final a64 = m.unit == 4;
+  final fragment = (a64 ? arm.compileFunction : compileFunction)(
+    m.code[service]!,
+    service.name,
+    (d) => d.name,
+    isolated: {heapState: 0},
   );
+  // Entry through both loads, including the optional frame record.
+  final start = (count ?? 0) == 0 ? 0 : (a64 ? 2 : 4);
+  final code = a64
+      ? Uint32List.sublistView(fragment.code)
+            .take(start + (width < 48 ? 4 : 5))
+            .toList()
+      : fragment.code.take(start + 29).toList();
+  final check = 'runs.group $cap $width $tag $cut $first $second $a64';
+  void emit(List<int> words, bool ok) =>
+      lines.add('example : $check $words $reads = $ok := by decide +kernel');
+  emit(code, true);
+  // Change the mask, the row address and the final load independently.
+  emit([...code]..[start + (a64 ? 0 : 6)] ^= a64 ? 1 << 10 : 1, false);
+  emit([...code]..[start + (a64 ? 1 : 10)] ^= a64 ? 1 << 10 : 8, false);
+  emit([...code]..[code.length - 1] ^= a64 ? 1 << 15 : 8, false);
   final front = m._array(cut);
   final rest = m.allocate(2) - _HeapTrace.arena;
   final stop = m._relative(youngLimit);
