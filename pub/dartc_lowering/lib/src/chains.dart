@@ -110,7 +110,7 @@ extension on _Lowering {
         [result],
       );
     }
-    _young = {result};
+    _covered = {result};
     _allocation = null;
   }
 
@@ -169,36 +169,38 @@ extension on _Lowering {
   }
 }
 
-/// Consecutive fresh instances can take one grant. Between two allocations
-/// permit only scalar computation and stores into this same group. No
-/// safepoint may observe the grant before all its headers are installed.
-typedef _Share = ({ValueId first, int index, int count});
+/// Place adjacent instances in one grant. Field loads and stores cannot
+/// collect. A store to an earlier receiver still uses the ordinary barrier.
+typedef _Share = ({ValueId first, int offset, int bytes});
 
 Map<ValueId, _Share> _groups(BasicBlock<MirOp> block) {
   final groups = <ValueId, _Share>{};
-  final batch = <ValueId>{};
-  var width = 0;
+  final offsets = <ValueId, int>{};
+  var bytes = 0;
   void finish() {
-    if (batch.length > 1) {
-      for (final (index, id) in batch.indexed) {
-        groups[id] = (first: batch.first, index: index, count: batch.length);
-      }
+    if (offsets.length > 1) {
+      final first = offsets.keys.first;
+      offsets.forEach((id, offset) {
+        groups[id] = (first: first, offset: offset, bytes: bytes);
+      });
     }
-    batch.clear();
+    offsets.clear();
+    bytes = 0;
   }
 
   for (final (id, op) in block.definitions) {
     switch (op) {
       case NewInstance(storage: .heap, :final fields):
-        final bytes = heapFormat.allocationSize(fields);
-        if (width != bytes || batch.length == heapFormat.batchLength(bytes)) {
-          finish();
-        }
-        width = bytes;
-        batch.add(id);
-      case IntLiteral() || NullLiteral() || IntSubtract() || IntAdd():
-        break;
-      case WriteField(:final receiver) when batch.contains(receiver):
+        final size = heapFormat.allocationSize(fields);
+        if (bytes + size > heapFormat.batchBytes) finish();
+        offsets[id] = bytes;
+        bytes += size;
+      case IntLiteral() ||
+          NullLiteral() ||
+          IntSubtract() ||
+          IntAdd() ||
+          ReadField() ||
+          WriteField():
         break;
       default:
         finish();

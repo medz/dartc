@@ -85,12 +85,12 @@ final class _Lowering(
   late List<(ValueId, WordOp)> _definitions;
   ValueId? _bindingBase, _heapBase;
 
-  /// Objects allocated since the last operation that can collect. They are
-  /// young, so storing into one never needs the collector to remember it.
-  var _young = <ValueId>{};
+  /// A young receiver or one already recorded needs no further barrier
+  /// until the next operation that can collect.
+  var _covered = <ValueId>{};
 
   /// The block's last allocation since anything collected: the object, the
-  /// objects young just before it, and the definitions and result of its
+  /// receivers covered just before it, and the definitions and result of its
   /// path that collects.
   ({ValueId object, Set<ValueId> before, List<(ValueId, WordOp)> slow})?
   _allocation;
@@ -168,7 +168,7 @@ final class _Lowering(
     );
     _bindingBase = null;
     _heapBase = null;
-    _young = {..._youngIn[block.id]!};
+    _covered = {..._youngIn[block.id]!};
     _allocation = null;
     final regions = everyAllocation || _area != null
         ? const <int, int>{}
@@ -202,7 +202,7 @@ final class _Lowering(
         _definitions.insertAll(before, _clearing());
       }
       if (word case CallDirect(collects: true) || CallAddress(collects: true)) {
-        _young = {};
+        _covered = {};
         _allocation = null;
       }
       if (i == until) mark = _release(mark!);
@@ -257,20 +257,16 @@ final class _Lowering(
   }
 
   Null _allocate(ValueId id, int tag, int fields) {
-    final bytes = heapFormat.allocationSize(fields);
     final share = _shares[id];
     if (share == null) {
-      _reserve(id, tag, _number(bytes));
-    } else if (share.index == 0) {
-      _reserve(id, tag, _number(share.count * bytes));
+      _reserve(id, tag, _number(heapFormat.allocationSize(fields)));
+    } else if (share.offset == 0) {
+      _reserve(id, tag, _number(share.bytes));
       _allocation = null;
     } else {
-      _definitions.add((
-        id,
-        ObjectAddress(share.first, _number(share.index * bytes)),
-      ));
+      _definitions.add((id, ObjectAddress(share.first, _number(share.offset))));
       _add(StoreWord(id, _number(tag), .word));
-      _young.add(id);
+      _covered.add(id);
     }
     _unwritten[id] = {for (var field = 0; field < fields; field++) field};
   }
@@ -303,8 +299,8 @@ final class _Lowering(
       ),
     ];
     _cold.add((_blocks.length, slow, collecting, Jump(Edge(join, [made]))));
-    _allocation = (object: id, before: _young, slow: collecting);
-    _young = {id};
+    _allocation = (object: id, before: _covered, slow: collecting);
+    _covered = {id};
     return id;
   }
 
@@ -468,7 +464,7 @@ final class _Lowering(
       id,
       StoreWord(receiver, value, .word, heapFormat.offsetOf(field)),
     ));
-    if (reference && !_young.contains(receiver)) _remember(receiver, value);
+    if (reference && _covered.add(receiver)) _remember(receiver, value);
   }
 
   WordOp? _newInstance(

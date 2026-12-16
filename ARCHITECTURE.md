@@ -946,10 +946,10 @@ Each call still constructs a distinct object, in the same order. Other
 inputs take the existing arms. Copying stops at the original base arm,
 which has no calls.
 
-Equal-width allocations in a block can share a grant up to one growth
-unit. Only simple integer operations, constants and stores into those
-fresh receivers can intervene. No collection, publication or region exit
-can expose a partial grant. Each start beyond the first is an
+Fixed-size objects in a block can share one grant up to a growth unit.
+Each object begins at the sum of the preceding sizes. Constants, simple
+integer operations and field accesses can intervene. No collection or
+region exit can observe a partial grant. Each start beyond the first is an
 `ObjectAddress`, live through later calls just like the first result.
 The [check](tool/formal_grants.dart) uses the [original constructors and
 actual emitted code](formal/lean/dartc/optimize/grants.lean) to verify
@@ -1032,7 +1032,9 @@ Marking sets the barrier flag. The first reference store clears it before
 pushing the owner. A new object also has a clear flag, but can reach the
 work stack only through marking, which sets it first. Thus only remembered
 owners have a clear flag on the stack. Draining one sets its flag again
-without counting its size a second time.
+without counting its size a second time. Within a block, further stores
+through the same SSA value can skip the flag check until a possible
+collection. Aliases retain their own checks.
 If the barrier would be a function's only call, lowering emits its mark
 test and the conditional push directly, keeping the function a leaf.
 A full collection switches between colors 1 and 2 and traces from roots
@@ -1054,11 +1056,11 @@ Objects held by these variables remain ordinary strong roots.
 decisions after tracing. A [closed caller](test/collection/properties.dart)
 can pass an Expando or return a WeakReference of a known object type.
 The handle is an ordinary strong root. The watched field does not keep
-its target alive. Each Expando owns a chain of properties, with a strong
-link to the next and conditional edges for key and value. Lookup checks
+its target alive. Each Expando is the first link in a chain of properties.
+Every link has a strong successor and conditional key and value. Lookup checks
 object identity and keeps looking past a cleared link in case a later
 key matches. A write evaluates its operands before looking up the slot.
-On a miss it reuses an empty link or prepends a new one. Search costs at
+On a miss it reuses an empty link or inserts one after the owner. Search costs at
 most one visit per link and allocates nothing. Removing a property clears
 both conditional edges. Like other heap stores, writes to an old link
 must remember it. The owner alone reads or modifies these chains.

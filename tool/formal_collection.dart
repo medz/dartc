@@ -419,10 +419,12 @@ final _storeBody = MirFunction(
       BlockId(0),
       [ValueId(0), ValueId(1)],
       [
-        (ValueId(2), WriteField(ValueId(0), 0, ValueId(1), reference: true)),
-        (ValueId(3), IntLiteral(0)),
+        (ValueId(2), NullLiteral()),
+        (ValueId(3), WriteField(ValueId(0), 2, ValueId(2), reference: true)),
+        (ValueId(4), WriteField(ValueId(0), 0, ValueId(1), reference: true)),
+        (ValueId(5), IntLiteral(0)),
       ],
-      Return(ValueId(3)),
+      Return(ValueId(5)),
     ),
   ],
   signature: const CallSignature(references: {0, 1}),
@@ -438,7 +440,7 @@ void _oldStore(List<String> lines, _HeapTrace m, Declaration? operation) {
   m.stack(1, a);
   final index = operation == _storeBody.declaration ? 1 : 0;
   final owner = a[index], reads = <int>[], pushes = <int>[];
-  final flags = <int>[], colors = <int>[];
+  final flags = <int>[], colors = <int>[], fields = <int>[];
   void sample() {
     flags.add(m.load(owner + 4, 1));
     colors.add(m.load(owner + 5, 1));
@@ -448,6 +450,7 @@ void _oldStore(List<String> lines, _HeapTrace m, Declaration? operation) {
     final stores = <int>[];
     m.observeStore = (at) {
       if (at >= m._state(youngCursor)) stores.add(at);
+      if (at >= owner + 8 && at < owner + 32) fields.add(at);
     };
     if (operation == _storeBody.declaration) {
       m.call(_storeBody.declaration, [owner, value]);
@@ -482,7 +485,7 @@ void _oldStore(List<String> lines, _HeapTrace m, Declaration? operation) {
   sample();
   lines.add(
     'example : collection.barrier ${a.first} ${a[1]} $owner ${m._state(64)} '
-    '$marks $reads $flags $colors $pushes = $remember := by decide +kernel',
+    '${operation == _storeBody.declaration} $fields $marks $reads $flags $colors $pushes = $remember := by decide +kernel',
   );
   if (m.visited.length != n + (remember ? 2 : 0)) {
     throw StateError('Unexpected young trace: ${m.visited.skip(n)}');

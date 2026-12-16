@@ -32,9 +32,12 @@ final class WeakFields {
   bool get dartEvent => slots.length == 3 && native == null;
 }
 
-/// A chain link is internal to a single Expando. Its successor is strong.
+/// An Expando and its successors each hold one conditional property.
 const propertyEntry = (key: 0, value: 1, next: 2);
-const findProperty = (library: 'dartc:runtime', name: 'findProperty');
+const readProperty = (library: 'dartc:runtime', name: 'readProperty');
+const updateProperty = (library: 'dartc:runtime', name: 'updateProperty');
+const propertyRead = CallSignature(references: {0, 1}, returnsReference: true);
+const propertyUpdate = CallSignature(references: {0, 1, 2});
 
 /// A command borrows its zero-terminated argument bytes until it exits.
 const parseArgument = (library: 'dartc:runtime', name: 'parseArgument');

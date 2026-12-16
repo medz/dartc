@@ -61,7 +61,10 @@ final class _IntegerFrames(
 
 final _commandServiceFrames = {
   parseArgument: wordServiceFrameBound(parseCommandInteger()),
-  findProperty: wordServiceFrameBound(propertySearch()),
+  readProperty: wordServiceFrameBound(propertyAccess(write: false)),
+  updateProperty:
+      wordServiceFrameBound(propertyAccess(write: true)) +
+      _heapFrames[allocateObject]!,
   detachEvents: wordServiceFrameBound(eventRemoval()),
   consoleLine: consoleFrameBound(),
   getConsoleHook: integerFrameBound(

@@ -33,19 +33,28 @@ theorem once (owner flag n : Nat) :
   | zero => simp [pushesFor]
   | succ n ih => simp [pushesFor, ih]
 
+-- Once the first store has run, any number of stores through the
+-- same receiver before collection leave the work stack unchanged.
+theorem coalesce (owner flag n : Nat) :
+    pushesFor owner flag (n+1) = pushesFor owner flag 1 := by simp [once]
+
 -- A young object cannot enter the work stack until marking sets its
 -- flag. Only a queued old owner can have a clear flag on that stack.
-def barrier (a b owner color : Nat) (writes reads flags colors pushes : List Nat) : Bool :=
+def barrier (a b owner color : Nat) (paired : Bool)
+    (fields writes reads flags colors pushes : List Nat) : Bool :=
+  let unit := if paired then [owner+24,owner+8] else [owner+8]
   decide (a + 8 ≤ b ∧ (owner = a ∨ owner = b) ∧ writes = [a+4,b+4] ∧
+    fields = unit ++ unit ++ unit ∧
     reads = [owner+4,owner+4] ∧ flags = [0,1,0,0,1] ∧
     (color = 1 ∨ color = 2) ∧ colors = [0,color,color,color,color] ∧
     pushes = pushesFor owner 0 1 ++ pushesFor owner 1 2)
 
-theorem barrier_sound (h : barrier a b owner c writes reads flags colors pushes = true) :
+theorem barrier_sound
+    (h : barrier a b owner c pair fields writes reads flags colors pushes = true) :
     owner + 4 ∈ writes ∧ reads = [owner+4,owner+4] ∧
     flags = [0,1,0,0,1] ∧ pushes = [owner] ∧
     colors.tail = List.replicate 4 c ∧ c ≠ 0 := by
-  obtain ⟨_, same, rfl, rfl, rfl, pos, rfl, rfl⟩ := of_decide_eq_true h
+  obtain ⟨_, same, rfl, _, rfl, rfl, pos, rfl, rfl⟩ := of_decide_eq_true h
   have nz : c ≠ 0 := by omega
   rcases same with rfl|rfl <;> simp [nz, once, List.replicate]
 

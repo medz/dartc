@@ -157,9 +157,33 @@ def direct (p : Plan) : Option Result :=
 
 def extent (o : Obj) : Nat := (1 + max 1 o.fields.length) * 8
 
+-- A member begins at the sum of its predecessors' widths. Its end
+-- is exactly the next start, regardless of the order of object sizes.
+def offset (h : List Obj) (i : Nat) := ((h.take i).map extent).sum
+
+theorem adjacent {h : List Obj} (atIndex : i < h.length) :
+    offset h (i+1) = offset h i + extent h[i] := by
+  unfold offset
+  rw [List.take_succ_eq_append_getElem atIndex, List.map_append, List.sum_append]
+  simp
+
+theorem partition {h : List Obj} (earlier : i < j) (inside : j ≤ h.length) :
+    offset h i + extent (h.get ⟨i,by omega⟩) ≤ offset h j ∧
+    offset h j ≤ (h.map extent).sum := by
+  have mono {a b : Nat} (le : a ≤ b) (bound : b ≤ h.length) : offset h a ≤ offset h b := by
+    induction le with
+    | refl => exact Nat.le_refl _
+    | @step k _ ih =>
+      rw [adjacent (show k < h.length by omega)]
+      exact Nat.le_trans (ih (by omega)) (Nat.le_add_right _ _)
+  constructor
+  · have eq := adjacent (show i < h.length by omega)
+    exact eq ▸ mono earlier inside
+  · simpa [offset] using mono inside (Nat.le_refl _)
+
 def word (base : Nat) (h : List Obj) : Atom → Nat
   | .scalar w => w.toNat
-  | .ref i => base + ((h.take i).map extent).sum
+  | .ref i => base + offset h i
 
 def image (base : Nat) (h : List Obj) :=
   h.flatMap fun o => o.tag :: o.fields.map (word base h)

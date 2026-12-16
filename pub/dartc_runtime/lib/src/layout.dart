@@ -11,7 +11,8 @@ final class const HeapFormat() {
   final payload = 3 * _word;
 
   /// Keep requests inside one growth unit, even for unbounded chains.
-  int batchLength(int bytes) => bytes > _chunk ? 1 : _chunk ~/ bytes;
+  final batchBytes = _chunk;
+  int batchLength(int bytes) => bytes > batchBytes ? 1 : batchBytes ~/ bytes;
 
   /// Keep a proven finite group inside the smallest variable growth window.
   int groupLength(int bytes) => _minimumWindow ~/ bytes;

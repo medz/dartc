@@ -64,6 +64,7 @@ Set<Declaration> _collecting(
   final pending = [
     // The call itself needs a map as well as the callers of this body.
     ...imports.where(callers.containsKey),
+    if (callers.containsKey(updateProperty)) updateProperty,
     for (final MapEntry(key: id, value: body) in bodies.entries)
       if (_allocates(body) ||
           body.blocks.any((b) => b.definitions.any((d) => d.$2 is Invoke)))

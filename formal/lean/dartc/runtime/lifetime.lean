@@ -3,7 +3,7 @@ import Std
 namespace lifetime
 
 -- Each link stores an identity key, a conditional value and its
--- successor. The chain grows only by prepending a fresh allocation.
+-- successor. Growth preserves the address of the first link.
 -- Lookup consumes one link per step, including cleared properties.
 abbrev Chain := List (Nat × Nat)
 
@@ -50,19 +50,57 @@ theorem vacancy (absent : ¬ ∃ p, (p,key) ∈ xs) :
     right
     simp [clear, Ne.symm clear, none]
 
-def search (xs : Chain) (key result : Nat) (loads : List Nat) :=
-  decide (key ≠ 0 ∧ (xs.map Prod.fst).Nodup ∧ 0 ∉ xs.map Prod.fst ∧
-    probe key 0 xs = (result,loads))
+-- The stable first cell is the owner. A full table grows behind it.
+-- Each input cell gives its address, key and value before the operation.
+abbrev Table := List (Nat × Nat × Nat)
+def keys (xs : Table) : Chain := xs.map fun (p,k,_) => (p,k)
 
-theorem search_sound (ok : search xs key result loads = true) :
-    ((∃ p, (p,key) ∈ xs) → (result,key) ∈ xs) ∧
-    ((¬ ∃ p, (p,key) ∈ xs) → (result,0) ∈ xs ∨
-      (result = 0 ∧ ¬ ∃ p, (p,0) ∈ xs)) := by
-  simp only [search, decide_eq_true_eq] at ok
-  have resultEq := congrArg Prod.fst ok.2.2.2
-  change (probe key 0 xs).1 = result at resultEq
-  rw [← resultEq]
-  exact ⟨match_found, vacancy⟩
+structure Access where
+  old : Nat
+  reads : List Nat
+  updates : List Nat
+  writes : List (Nat × Nat × Nat)
+  grants : List Nat
+  remembered : List Nat
+  deriving DecidableEq
+
+def readValue (xs : Table) (key : Nat) : Nat :=
+  ((xs.map fun (_,k,v) => (k,v)).lookup key).getD 0
+
+def edit (xs : Table) (key value fresh slot : Nat) (loads : List Nat) : Access :=
+  let head := (xs.headD (0,0,0)).1
+  let next := (xs.tail.headD (0,0,0)).1
+  let old := readValue xs key
+  let reads := if old = 0 then loads else loads ++ [slot+16]
+  if slot = 0 ∧ value = 0 then ⟨old,reads,loads,[],[],[]⟩ else
+  let link := if slot = 0 then fresh else slot
+  let owner := if slot = 0 then head else slot
+  let newKey := if value = 0 then 0 else key
+  let links := if slot = 0 then
+    [(fresh,8,1), (fresh+24,8,next), (head+24,8,fresh)] else []
+  let visits := if slot = 0 then [head,head+24] else []
+  ⟨old,reads,loads ++ visits ++ [owner+4],
+    links ++ [(link+8,8,newKey), (link+16,8,value), (owner+4,1,0)],
+    if slot = 0 then [32] else [], [owner]⟩
+
+def access (xs : Table) (key value fresh : Nat) (trace : Access) :=
+  let route := probe key 0 (keys xs)
+  decide (key ≠ 0 ∧ xs ≠ [] ∧ ((keys xs).map Prod.fst).Nodup ∧
+    xs.all (fun (p,k,v) => decide (0 < p ∧ p+32 ≤ fresh ∧ (k = 0 ↔ v = 0))) ∧
+    trace = edit xs key value fresh route.1 route.2)
+
+theorem access_sound (ok : access xs key value fresh trace = true) :
+    ∃ slot, ((∃ p, (p,key) ∈ keys xs) → (slot,key) ∈ keys xs) ∧
+      ((¬ ∃ p, (p,key) ∈ keys xs) → (slot,0) ∈ keys xs ∨
+        (slot = 0 ∧ ¬ ∃ p, (p,0) ∈ keys xs)) ∧
+      trace.old = readValue xs key ∧
+      trace.grants = (if slot = 0 ∧ value ≠ 0 then [32] else []) ∧
+      trace.remembered.length = (if slot = 0 ∧ value = 0 then 0 else 1) := by
+  simp only [access, decide_eq_true_eq] at ok
+  refine ⟨_, match_found (empty := 0), vacancy, ?_⟩
+  rw [ok.2.2.2.2]
+  by_cases z : (probe key 0 (keys xs)).1 = 0 <;>
+    by_cases n : value = 0 <;> simp [edit,z,n]
 
 -- A property contributes an edge only after both its container and key
 -- are reachable. Repeating the container as the key gives a strong edge.

@@ -7,7 +7,6 @@ String _serviceSymbol(Declaration d) =>
 typedef CommandImage = ({Uint8List bytes, int functions});
 
 const _start = (library: 'dartc', name: 'start');
-final _entry = _serviceSymbol(_start);
 
 List<LirFunction> _helpers(
   Target target,
@@ -24,7 +23,10 @@ List<LirFunction> _helpers(
       returnToOwner: direct,
       resources: called.contains(_serviceSymbol(closeResourcesAtExit)),
     ),
-  if (called.contains(_serviceSymbol(findProperty))) propertySearch(),
+  if (called.contains(_serviceSymbol(readProperty)))
+    propertyAccess(write: false),
+  if (called.contains(_serviceSymbol(updateProperty)))
+    propertyAccess(write: true),
   if (called.contains(_serviceSymbol(detachEvents))) eventRemoval(),
   if (called.contains(_serviceSymbol(consoleLine)))
     writeConsoleLine(lineBytes, linux: target.system == .linux),
@@ -53,12 +55,14 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
   return .count;
 }
 
-(LirFunction?, Set<String>) _commandServices(
+(Fragment?, Set<String>, List<Fragment>) _commandServices(
   CompiledCode code,
   Map<int, HeapLayout>? layouts,
   Declaration main,
   Target target,
   _Arguments mode,
+  int? lineBytes,
+  Fragment Function(LirFunction) compile,
 ) {
   final events = layouts?.values.any((c) => c.weak?.dartEvent == true) ?? false;
   final called = {
@@ -79,7 +83,17 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
     mode: mode,
     events: events,
   );
-  return (command, called);
+  final entry = command == null ? null : compile(command);
+  final bodies = [?entry, ...code.fragments];
+  // Runtime helpers can also allocate. Include their calls and maps
+  // before selecting the collector and its frame reader.
+  final helpers = _helpers(target, called, lineBytes, direct: mode == .direct);
+  for (final helper in helpers) {
+    final f = compile(helper);
+    called.addAll(f.relocations.map((r) => r.symbol));
+    bodies.add(f);
+  }
+  return (entry, called, bodies);
 }
 
 Fragment _compileService(
@@ -93,9 +107,7 @@ Fragment _compileService(
   return symbolOf(id);
 }, isolated: isolated);
 
-/// A closed command with borrowed arguments.
-/// The C entry receives a C int argc and char **argv. The executable name, when
-/// present, is the first argument.
+/// Link a closed command with borrowed arguments.
 CommandImage _linkCommand(
   Target target,
   CompiledCode code,
@@ -113,28 +125,33 @@ CommandImage _linkCommand(
   bool collectsAlways = false,
 }) {
   final (fragments: functions, :imports) = code;
-  final (command, called) = _commandServices(code, layouts, main, target, mode);
   Fragment compile(LirFunction fn) =>
       _compileService(target, fn, imports, symbolOf);
-  final entry = command == null ? null : compile(command);
-  // Dispatch can collect before the first Dart function.
-  final mapped = entry != null && entry.safepoints.isNotEmpty
-      ? [entry].followedBy(functions)
-      : functions;
-  final anchor = mapped.first.symbol;
+  final (entry, called, bodies) = _commandServices(
+    code,
+    layouts,
+    main,
+    target,
+    mode,
+    lineBytes,
+    compile,
+  );
+  final mapsEntry = entry != null && entry.safepoints.isNotEmpty;
+  final anchor = (mapsEntry ? entry : functions.first).symbol;
   final heap = layouts == null
       ? null
-      : _commandHeap(mapped, layouts.values, collectsAlways);
-  final helpers = [
-    ..._helpers(target, called, lineBytes, direct: mode == .direct),
-    if (heap != null)
-      ..._managedServices(target, heap, called, anchor, grant: grant),
-  ];
-  final start = entry == null ? symbolOf(main) : _entry;
+      : _commandHeap(bodies, layouts.values, collectsAlways);
+  if (heap != null) {
+    bodies.addAll(
+      _managedServices(target, heap, called, anchor, grant: grant).map(compile),
+    );
+  }
+  final start = entry?.symbol ?? symbolOf(main);
   final (:wrapper, :storage) = _startup(target, start, functions);
   late final frames = _frameTable(target, heap?.frames);
+  if (wrapper != null) bodies.add(wrapper);
   final text = TextSection.assemble(
-    [?entry, ...functions, ...helpers.map(compile), ?wrapper],
+    bodies,
     frames: heap == null ? null : (anchor: anchor, add: frames.add),
     privateFunctions: {
       for (final f in functions)
@@ -171,7 +188,8 @@ CommandImage _linkCommand(
   return (bytes: bytes, functions: text.symbols.length);
 }
 
-/// Pass the count or the borrowed vector as needed, and install SIGPIPE policy.
+/// The C entry receives int argc and char **argv. Exclude the executable
+/// name when passing the count or the borrowed vector to the Dart entry.
 LirFunction? _commandEntry(
   Declaration main,
   Target target,

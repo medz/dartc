@@ -240,7 +240,6 @@ final class _FunctionSources(
     strong: const [],
     weak: WeakFields.reference(0),
   ));
-  late final expando = _traced(const (strong: [0], weak: null));
   late final property = _traced((
     strong: [propertyEntry.next],
     weak: WeakFields.property(propertyEntry.key, propertyEntry.value),

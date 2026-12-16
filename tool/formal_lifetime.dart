@@ -222,40 +222,70 @@ void _deliveries(
 }
 
 /// Place keys and successor links independently of the search's operands.
+/// Observe the first link, cleared links and a full chain. Give each
+/// occupied slot a distinct value and arm every pre-existing receiver.
 void _properties(List<String> lines, _HeapTrace m) {
-  final body = propertySearch();
-  verifyLir(body, {findProperty: 2});
-  m.code[findProperty] = body;
-  final cells = m.graph([2, 2, 2, 1, 1, 1]);
+  for (final write in [false, true]) {
+    final body = propertyAccess(write: write);
+    verifyLir(body, {readProperty: 2, updateProperty: 3, allocateObject: 2});
+    m.code[body.declaration] = body;
+  }
+  final cells = m.graph([2, 2, 2, 1, 1, 1, 2, 2, 2, 2]);
   for (final keys in [
-    <int>[],
+    [0],
     [1],
     [0, 2],
     [2, 0, 1],
     [0, 1, 0],
     [3, 2, 1],
   ]) {
-    final chain = <(int, int)>[];
-    var head = 0;
-    for (final (i, k) in keys.indexed) {
-      final p = cells[4 + i];
-      m.store(p + 8, cells[k]);
-      m.store(p + 16, k == 0 ? 0 : cells[3]);
-      m.store(p + 24, head);
-      chain.insert(0, (p, cells[k]));
-      head = p;
-    }
+    final chain = [
+      for (final (i, k) in keys.indexed)
+        (cells[i + 4], cells[k], k == 0 ? 0 : cells[i + 7]),
+    ];
+    final head = chain.first.$1;
     for (final key in cells.skip(1).take(3)) {
-      final reads = <int>[];
-      m.observeLoad = (_, address) => reads.add(address);
-      final result = m.call(findProperty, [head, key]);
-      void check(int found, List<int> loads, bool ok) => lines.add(
-        'example : lifetime.search $chain $key $found $loads = $ok := by decide +kernel',
-      );
-      check(result, reads, true);
-      if (keys.length == 3 && key == cells[1]) {
-        check(result == 0 ? head : 0, reads, false);
-        check(result, [...reads]..[0] += 8, false);
+      for (final value in [0, cells.last]) {
+        var next = 0;
+        for (final (p, k, v) in chain.reversed) {
+          m.store(p + 4, 1, 1);
+          m.store(p + 8, k);
+          m.store(p + 16, v);
+          m.store(p + 24, next);
+          next = p;
+        }
+        final fresh = m._state(youngCursor), base = m._state(56);
+        final read = <int>[], update = <int>[], writes = <(int, int)>[];
+        m.grants.clear();
+        m.observeLoad = (id, at) {
+          if (id == readProperty) read.add(at);
+          if (id == updateProperty && at >= _HeapTrace.arena) update.add(at);
+        };
+        m.observeWrite = (at, n) {
+          if (at >= _HeapTrace.arena && at < fresh + 32) writes.add((at, n));
+        };
+        final old = m.call(readProperty, [head, key]);
+        m.call(updateProperty, [head, key, value]);
+        m.observeLoad = null;
+        m.observeWrite = null;
+        final effects = [for (final (at, n) in writes) (at, n, m.load(at, n))];
+        final pushes = [for (var p = base; p < m._state(56); p += 8) m.load(p)];
+        void check(
+          bool ok, {
+          int? prior,
+          List<int>? loads,
+          bool omit = false,
+        }) => lines.add(
+          'example : lifetime.access $chain $key $value $fresh '
+          '⟨${prior ?? old},${loads ?? read},$update,$effects,${m.grants},'
+          '${omit ? [] : pushes}⟩ = $ok := by decide +kernel',
+        );
+        check(true);
+        if (keys.length == 3 && key == cells[1] && value != 0) {
+          check(false, prior: old == 0 ? head : 0);
+          check(false, loads: [...read]..[0] += 8);
+          check(false, omit: true);
+        }
       }
     }
   }
@@ -523,7 +553,17 @@ void _cancelTrace(List<String> lines, _HeapTrace m) {
 int _lifetimes(List<String> lines) {
   final start = lines.length;
   for (final (unit, linux) in [(4, false), (4, true), (1, true)]) {
-    _properties(lines, _HeapTrace(unit, linux, fixed: true));
+    _properties(
+      lines,
+      _HeapTrace(
+        unit,
+        linux,
+        shapes: {
+          1: HeapLayout(3, [2], weak: WeakFields.property(0, 1)),
+          2: HeapLayout(1, []),
+        },
+      ),
+    );
     _conditionalTrace(lines, _HeapTrace(unit, linux, observers: true));
     _attachmentTrace(lines, _HeapTrace(unit, linux, observers: true));
     _cancelTrace(

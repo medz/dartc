@@ -13,29 +13,66 @@ const _waiting = 96, _deliveries = 104, _registered = 112;
 // per two-word object fits in the reservation.
 const _external = 120, _releasing = 128, _unkeyed = 132;
 
-/// Find the matching property or a cleared link to reuse. A cleared
-/// link has a null value as well, so the same search serves reads.
-LirFunction propertySearch() {
-  final f = WordBuilder(findProperty);
-  final entry = f.block(2), loop = f.block(2);
+/// The first link is stable. Search the whole chain before reusing a
+/// vacant link. Only a new, non-null association can grow the chain.
+LirFunction propertyAccess({required bool write}) {
+  final f = WordBuilder(write ? updateProperty : readProperty);
+  final entry = f.block(write ? 3 : 2), loop = f.block(write ? 2 : 1);
   final read = f.block(), more = f.block(), hit = f.block(), end = f.block();
-  final [head, key] = entry.parameters;
-  entry.end = Jump(loop.edge([head, entry.number(0)]));
-  final [p, empty] = loop.parameters;
+  final head = entry.parameters.first, key = entry.parameters[1];
+  final zero = entry.number(0);
+  entry.end = Jump(loop.edge([head, if (write) zero]));
+  final p = loop.parameters.first;
   loop.end = Branch(p, read.edge(), end.edge());
-  final seen = read.add(
-    LoadReference(p, heapFormat.offsetOf(propertyEntry.key)),
-  );
+  final nextAt = heapFormat.offsetOf(propertyEntry.next);
+  final keyAt = heapFormat.offsetOf(propertyEntry.key);
+  final valueAt = heapFormat.offsetOf(propertyEntry.value);
+  final seen = read.add(LoadReference(p, keyAt));
   read.end = Branch(read.add(EqualI64(seen, key)), hit.edge(), more.edge());
-  final next = more.add(
-    LoadReference(p, heapFormat.offsetOf(propertyEntry.next)),
-  );
+  final next = more.add(LoadReference(p, nextAt));
+  if (!write) {
+    more.end = Jump(loop.edge([next]));
+    hit.end = Return(hit.add(LoadReference(p, valueAt)));
+    end.end = Return(zero);
+    return f.finish(signature: propertyRead);
+  }
+
+  final empty = loop.parameters.last, value = entry.parameters.last;
   more.end = Jump(loop.edge([next, more.add(SelectI64(seen, empty, p))]));
-  hit.end = Return(p);
-  end.end = Return(empty);
-  return f.finish(
-    signature: const CallSignature(references: {0, 1}, returnsReference: true),
+  final store = f.block(2),
+      miss = f.block(),
+      grow = f.block(),
+      push = f.block(),
+      done = f.block();
+  hit.end = Jump(store.edge([p, p]));
+  end.end = Branch(empty, store.edge([empty, empty]), miss.edge());
+  miss.end = Branch(value, grow.edge(), done.edge());
+  final tag = grow.add(LoadWord(head, heapFormat.tagWidth, heapFormat.tag));
+  final size = grow.number(heapFormat.allocationSize(3));
+  final cell = grow.add(
+    CallDirect(
+      allocateObject,
+      [tag, size],
+      collects: true,
+      signature: _returnsReference,
+    ),
   );
+  final tail = grow.add(LoadReference(head, nextAt));
+  grow.add(StoreWord(cell, tail, .word, nextAt));
+  grow.add(StoreWord(head, cell, .word, nextAt));
+  grow.end = Jump(store.edge([cell, head]));
+
+  final [link, owner] = store.parameters;
+  final index = store.add(SelectI64(value, key, zero));
+  store.add(StoreWord(link, index, .word, keyAt));
+  store.add(StoreWord(link, value, .word, valueAt));
+  final heap = store.add(DataAddress(heapState));
+  final barrier = writeBarrier(store.add, heap, owner);
+  store.end = Branch(barrier.needed, push.edge(), done.edge());
+  barrier.record(push.add);
+  push.end = Jump(done.edge());
+  done.end = Return(zero);
+  return f.finish(signature: propertyUpdate);
 }
 
 /// Unlink every match, including entries already awaiting delivery.

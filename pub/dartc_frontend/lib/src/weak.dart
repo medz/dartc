@@ -57,9 +57,8 @@ extension on _Builder {
       // A literal diagnostic name is unobservable without name or toString.
       if (list.arguments
           case [] || [SimpleStringLiteral() || ast.NullLiteral()]) {
-        final owner = _define(NewInstance(sources.expando, 1, storage: .heap));
-        _putReference(owner, 0, _define(NullLiteral()));
-        return owner;
+        // The first link is the Expando itself. All three fields start null.
+        return _define(NewInstance(sources.property, 3, storage: .heap));
       }
       throw const _OutsideSlice();
     }
@@ -141,52 +140,21 @@ extension on _Builder {
     }
     final owner = _expression(target);
     final key = _expression(index.index);
-    // The right operand may itself change the chain before this search.
-    final value = rhs == null ? null : _expression(rhs);
-    final head = _define(ReadField(owner, 0, reference: true));
-    final slot = _define(
-      StaticCall(
-        findProperty,
-        [head, key],
-        signature: const CallSignature(
-          references: {0, 1},
-          returnsReference: true,
-        ),
-      ),
-    );
-    final absent = _define(IsNull(slot));
-    if (value == null) {
-      return _choose(
-        absent,
-        () => _define(NullLiteral()),
-        () => _define(ReadField(slot, propertyEntry.value, reference: true)),
+    if (rhs == null) {
+      return _define(
+        StaticCall(readProperty, [owner, key], signature: propertyRead),
       );
     }
-
-    ValueId remove() => _choose(absent, () => value, () {
-      _putReference(slot, propertyEntry.key, value);
-      _putReference(slot, propertyEntry.value, value);
-      return value;
-    });
-
-    ValueId set() {
-      final link = _choose(absent, () {
-        final link = _define(NewInstance(sources.property, 3, storage: .heap));
-        _putReference(link, propertyEntry.next, head);
-        _putReference(owner, 0, link);
-        return link;
-      }, () => slot);
-      _putReference(link, propertyEntry.key, key);
-      _putReference(link, propertyEntry.value, value);
-      return value;
-    }
-
-    final kind = _kind(rhs!);
-    if (kind == _Value.nullValue) return remove();
-    if (kind is! _Instances ||
-        !_assignable(handle.type.typeArguments.single, kind.nonNull)) {
+    // The right operand can change the chain. Search only after evaluation.
+    final value = _expression(rhs);
+    final kind = _kind(rhs);
+    if (kind != _Value.nullValue &&
+        (kind is! _Instances ||
+            !_assignable(handle.type.typeArguments.single, kind.nonNull))) {
       throw const _OutsideSlice();
     }
-    return kind.nullable ? _choose(_define(IsNull(value)), remove, set) : set();
+    final args = [owner, key, value];
+    _define(StaticCall(updateProperty, args, signature: propertyUpdate));
+    return value;
   }
 }

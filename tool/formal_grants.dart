@@ -257,7 +257,7 @@ MirFunction _multipleCalls({bool unequal = false}) {
       Branch(v(2), Edge(BlockId(1)), Edge(BlockId(2))),
     ),
     BasicBlock(BlockId(1), [], [
-      (v(3), NewInstance(1, 3, storage: .heap)),
+      (v(3), NewInstance(1, 1, storage: .heap)),
       (v(4), WriteField(v(3), 0, v(0))),
     ], Return(v(3))),
     BasicBlock(BlockId(2), [], step, Return(parent)),
