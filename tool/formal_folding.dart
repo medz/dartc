@@ -71,7 +71,7 @@ void _sharedCalls(List<String> lines, TextSection text, Set<String> names) {
   for (final r in text.relocations) {
     addresses.putIfAbsent(r.symbol, () => 0x4000 + 16 * addresses.length);
   }
-  final bytes = NativeObject(text).linkedText(0, addresses);
+  final bytes = _relocatedText(text, addresses);
   final words = ByteData.sublistView(bytes);
   final entry = addresses[names.first]!;
   for (final name in names) {

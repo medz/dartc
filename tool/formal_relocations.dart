@@ -3,6 +3,14 @@ part of 'formal.dart';
 var _relocated = 0;
 var _images = 0;
 
+Uint8List _relocatedText(TextSection text, Map<String, int> symbols) {
+  final bytes = Uint8List.fromList(text.bytes);
+  NativeObject(
+    text,
+  ).relocate(bytes, symbols, textOffset: 0, textAddress: 0, constantsOffset: 0);
+  return bytes;
+}
+
 /// Two uses share one ADRP. Check the actual sites after a prefix, the
 /// normalized instruction and addend, and the displacement after linking.
 String _relocations() {
@@ -40,7 +48,7 @@ String _relocations() {
       ], prefix: prefix);
       final normalized = ByteData.sublistView(text.bytes);
       final linked = ByteData.sublistView(
-        NativeObject(text).linkedText(0, {site.symbol: address}),
+        _relocatedText(text, {site.symbol: address}),
       );
       final [high, first, second] = text.relocations;
       for (final (low, use) in [(first, 4), (second, 8)]) {

@@ -349,46 +349,40 @@ final class _ElfImage(
     return Uint8List(0);
   }
 
-  Uint8List _constants() {
-    final bytes = code.linkedConstants(addresses);
-    if (_packed case final packed?) {
-      return (BytesBuilder(copy: false)
-            ..add(bytes)
-            ..add(packed.tape(_fixupAddress, _fixupValue)))
-          .takeBytes();
-    }
-    return bytes;
-  }
-
   Uint8List build() {
     _loadedSections();
-    final contents = {
-      if (entry != null) 'interp': _interpreter,
-      'note': _note,
-      'hash': hash,
-      'dynsym': encodeElfSymbols(_symbols, names),
-      'dynstr': _nameBytes,
-      'rela': _relocations(),
-      'constants': _constants(),
-      'text': code.linkedText(layout['text'].address, addresses),
-      'stubs': machine.stubs(
+    final out = file.out;
+    _writeSegments(out);
+    void section(String name, Uint8List bytes) {
+      out
+        ..zeros(layout[name].offset - out.length)
+        ..view(bytes);
+    }
+
+    if (entry != null) section('interp', _interpreter);
+    section('note', _note);
+    section('hash', hash);
+    section('dynsym', encodeElfSymbols(_symbols, names));
+    section('dynstr', _nameBytes);
+    section('rela', _relocations());
+    section('constants', constants.bytes);
+    if (_packed case final packed?) {
+      out.view(packed.tape(_fixupAddress, _fixupValue));
+    }
+    section('text', code.text.bytes);
+    section(
+      'stubs',
+      machine.stubs(
         _imported,
         layout['stubs'].address,
         layout['slots'].address,
       ),
-      'fixupCode': _fixupCode(),
-      'dynamic': _dynamic(),
-      'slots': Uint8List(_imported.length * 8),
-      'constObjects': constObjects.bytes,
-      'data': Uint8List.sublistView(data.bytes, 0, backedBytes),
-    };
-    final out = file.out;
-    _writeSegments(out);
-    contents.forEach((name, bytes) {
-      out
-        ..zeros(layout[name].offset - out.length)
-        ..bytes(bytes);
-    });
+    );
+    section('fixupCode', _fixupCode());
+    section('dynamic', _dynamic());
+    section('slots', Uint8List(_imported.length * 8));
+    section('constObjects', constObjects.bytes);
+    section('data', Uint8List.sublistView(data.bytes, 0, backedBytes));
     if (namesFunctions) {
       file.append(
         '.symtab',
@@ -401,7 +395,15 @@ final class _ElfImage(
       );
       file.append('.strtab', 3, _toolSymbols.names);
     }
-    return file.finish();
+    final bytes = file.finish();
+    code.relocate(
+      bytes,
+      addresses,
+      textOffset: layout['text'].offset,
+      textAddress: layout['text'].address,
+      constantsOffset: layout['constants'].offset,
+    );
+    return bytes;
   }
 
   void _writeSegments(ByteWriter out) {

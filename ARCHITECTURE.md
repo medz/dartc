@@ -470,6 +470,12 @@ is either a pointer or a signed distance between two symbols. Writers
 need no knowledge of the Dart objects, dispatch tables or runtime
 services that produced these references.
 
+The native linkers place each unmodified section in the final byte buffer.
+The [relocator](pub/dartc_linker/lib/dartc_linker.dart) patches bounded
+views at the assigned file offsets, using the virtual address for each
+instruction. ELF can append its fixup tape after the constants. Mach-O
+signs the image after relocation. The original object stays immutable.
+
 The [driver](pub/dartc_driver/lib/src/output.dart) selects the format using
 the requested target. Object writers emit data sections only for definitions
 they contain. Final linkers assign addresses to the same sections, including

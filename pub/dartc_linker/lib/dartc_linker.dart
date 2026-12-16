@@ -26,32 +26,40 @@ extension ImageSections on NativeObject {
       for (final MapEntry(:key, :value) in offsets.entries) key: start + value,
   };
 
-  Uint8List linkedConstants(Map<String, int> symbols) {
-    if (constants.differences.isEmpty) return constants.bytes;
-    final bytes = Uint8List.fromList(constants.bytes);
-    final words = ByteData.sublistView(bytes);
+  /// Resolve the copies of text and constants in their final file slots.
+  /// The symbolic object remains available for another link.
+  void relocate(
+    Uint8List file,
+    Map<String, int> symbols, {
+    required int textOffset,
+    required int textAddress,
+    required int constantsOffset,
+  }) {
+    final data = ByteData.sublistView(
+      file,
+      constantsOffset,
+      constantsOffset + constants.bytes.length,
+    );
     for (final (:offset, :base, :target) in constants.differences) {
       final address = symbolAddress(symbols, target);
-      words.setUint32(
+      data.setUint32(
         offset,
         _signed(address - symbolAddress(symbols, base), 32, target),
         .little,
       );
     }
-    return bytes;
-  }
-
-  /// Resolves text references after the platform has assigned addresses.
-  Uint8List linkedText(int address, Map<String, int> symbols) {
-    final bytes = Uint8List.fromList(text.bytes);
-    final words = ByteData.sublistView(bytes);
+    final words = ByteData.sublistView(
+      file,
+      textOffset,
+      textOffset + text.bytes.length,
+    );
     for (final Relocation(:offset, :kind, :symbol, :addend)
         in text.relocations) {
       final base = symbolAddress(symbols, symbol);
-      final target = base + addend, at = address + offset;
+      final target = base + addend, at = textAddress + offset;
       switch (kind) {
         case .call26:
-          bindArm64Branch(words, offset, target - address, symbol);
+          bindArm64Branch(words, offset, target - textAddress, symbol);
         case .page21:
           final word = words.getUint32(offset, .little);
           words.setUint32(
@@ -81,7 +89,6 @@ extension ImageSections on NativeObject {
           );
       }
     }
-    return bytes;
   }
 
   /// One past the last initialized byte. An in-place fixup needs a

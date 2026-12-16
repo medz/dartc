@@ -18,7 +18,10 @@ final class ByteWriter(final Endian endian) {
   void u32(int value) => _word(4, (data) => data.setUint32(0, value, endian));
   void u64(int value) => _word(8, (data) => data.setUint64(0, value, endian));
 
-  void bytes(List<int> values) => _bytes.add(Uint8List.fromList(values));
+  void bytes(List<int> values) => view(Uint8List.fromList(values));
+
+  /// Borrow an immutable section until [finish] assembles the file.
+  void view(Uint8List section) => _bytes.add(section);
 
   /// Writes [value] followed by zeros, filling exactly [size] bytes.
   void text(String value, int size) {
@@ -28,7 +31,7 @@ final class ByteWriter(final Endian endian) {
     zeros(size - encoded.length);
   }
 
-  void zeros(int count) => bytes(Uint8List(count));
+  void zeros(int count) => view(Uint8List(count));
 
   /// Adds zeros up to the next multiple of [alignment].
   void align(int alignment) => zeros(-length % alignment);

@@ -160,8 +160,6 @@ Uint8List _link(
 ) {
   final contents = _Contents(code, kind);
   final layout = contents.layout, symbols = contents.symbols;
-  final constants = code.linkedConstants(symbols);
-  final text = code.linkedText(layout.textOffset, symbols);
   final entry = switch (kind) {
     MachoExecutable(:final entry) =>
       symbols[entry] ?? (throw ImageError('No entry function $entry.')),
@@ -180,11 +178,10 @@ Uint8List _link(
     links: links,
     base: base,
     entryOffset: entry,
-    uuid: code.buildId,
+    code: code,
+    symbols: symbols,
     identifier: identifier,
-    text: text,
     stubs: stubs,
-    constants: constants,
     segments: contents.fixed,
   );
 }
