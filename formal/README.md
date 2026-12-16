@@ -719,6 +719,11 @@ The same expression bounds the collector's actual clearing range in
 in this program is the allocation budget. A truncated mapping or an
 indexed state with only the budget prefix must fail.
 
+For Mach-O the same walk reads every `LC_BUILD_VERSION` command.
+Lean checks the six words against `mach-o/loader.h` for one macOS
+command, minimum system 11.0, SDK 27.3 and no tool entries. The OS
+behavior selected by those fields is measured on the native host.
+
 In [renew](../test/collection/renew.dart) no reference remains live at
 any allocation. With no external or weak roots either, the collector
 can reissue storage on the miss edge. `collection.issued_sound` proves

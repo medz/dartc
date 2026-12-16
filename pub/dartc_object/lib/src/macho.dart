@@ -47,6 +47,15 @@ Uint8List writeMachoObject(NativeObject code) {
   return _ObjectWriter(code).write();
 }
 
+/// Objects and linked images target the same macOS ABI on every build host.
+void writeMachoBuildVersion(ByteWriter out) => out
+  ..u32(0x32) // LC_BUILD_VERSION.
+  ..u32(24)
+  ..u32(1) // PLATFORM_MACOS.
+  ..u32(11 << 16) // Minimum system.
+  ..u32(27 << 16 | 3 << 8) // Target SDK.
+  ..u32(0);
+
 final class _ObjectWriter(final NativeObject code) {
   late final _references = [
     for (final r in code.text.relocations)
@@ -275,13 +284,8 @@ final class _ObjectWriter(final NativeObject code) {
   }) {
     final external = code.exports.length, undefined = code.externals.length;
     final local = _symbols.length - external - undefined;
+    writeMachoBuildVersion(out);
     out
-      ..u32(0x32) // LC_BUILD_VERSION: macOS 11, no tools.
-      ..u32(24)
-      ..u32(1)
-      ..u32(11 << 16)
-      ..u32(11 << 16)
-      ..u32(0)
       ..u32(0x2) // LC_SYMTAB.
       ..u32(24)
       ..u32(symbolOffset)

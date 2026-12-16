@@ -476,6 +476,12 @@ views at the assigned file offsets, using the virtual address for each
 instruction. ELF can append its fixup tape after the constants. Mach-O
 signs the image after relocation. The original object stays immutable.
 
+Mach-O objects, libraries and executables use the same
+[build version](pub/dartc_object/lib/src/macho.dart). The minimum system is
+macOS 11.0. The target SDK ABI is macOS 27.3. System libraries can use this
+field to select compatibility behavior. Both versions are fixed for the
+target so a Linux host writes the same command as a macOS host.
+
 The [driver](pub/dartc_driver/lib/src/output.dart) selects the format using
 the requested target. Object writers emit data sections only for definitions
 they contain. Final linkers assign addresses to the same sections, including

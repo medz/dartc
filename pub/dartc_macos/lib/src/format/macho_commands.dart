@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:dartc_object/bytes.dart';
+import 'package:dartc_object/dartc_object.dart' show writeMachoBuildVersion;
 
 import 'layout.dart';
 import 'link_tables.dart';
@@ -304,13 +305,8 @@ void _writeLoaderCommands(
   out
     ..u32(0x1b) // LC_UUID.
     ..u32(24)
-    ..bytes(uuid)
-    ..u32(0x32) // LC_BUILD_VERSION: macOS 11, no tools.
-    ..u32(24)
-    ..u32(1)
-    ..u32(11 << 16)
-    ..u32(11 << 16)
-    ..u32(0);
+    ..bytes(uuid);
+  writeMachoBuildVersion(out);
   if (kind is MachoExecutable) {
     out
       ..u32(0x80000028) // LC_MAIN.

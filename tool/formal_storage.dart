@@ -42,7 +42,7 @@ Future<void> _arrayStorage(List<String> lines) async {
           linked(general, true);
           linked(!general, false);
           final (lower, start, bytes, end) = target == Target.macosArm64
-              ? _machStorage(data)
+              ? _machStorage(data, lines)
               : _elfStorage(data);
           final claim = 'runs.storage $always $empty $lower $start';
           void check(int length, int stop, bool expected) => lines.add(
@@ -200,12 +200,16 @@ _Storage _elfStorage(ByteData data) {
   return (base + u64(load + 32), address, u64(bss + 32), base + u64(load + 40));
 }
 
-_Storage _machStorage(ByteData data) {
+_Storage _machStorage(ByteData data, List<String> lines) {
   int u32(int at) => data.getUint32(at, .little);
   int u64(int at) => data.getUint64(at, .little);
   final ranges = <_Storage>[];
+  final versions = <List<int>>[];
   var p = 32;
   for (var i = 0; i < u32(16); i++) {
+    if (u32(p) == 0x32) {
+      versions.add([for (var j = 0; j < 24; j += 4) u32(p + j)]);
+    }
     if (u32(p) == 0x19 && u32(p + 60) & 2 != 0) {
       final base = u64(p + 24);
       for (var j = 0; j < u32(p + 64); j++) {
@@ -222,5 +226,10 @@ _Storage _machStorage(ByteData data) {
     }
     p += u32(p + 4);
   }
+  // mach-o/loader.h defines six words for a build version without tools.
+  lines.add(
+    'example : ($versions : List (List Nat)) = '
+    '[[0x32, 24, 1, 0x000b0000, 0x001b0300, 0]] := by decide +kernel',
+  );
   return ranges.single;
 }
