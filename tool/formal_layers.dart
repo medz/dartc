@@ -31,7 +31,6 @@ Future<int> _layers(List<String> lines) async {
     final calls = (
       collecting: {builder, owner},
       retainingNothing: {reader, builder},
-      givingBack: <Declaration>{},
     );
     final inputs = CallInputs(_byDeclaration(bodies), [owner], closed: calls);
     final counts = {

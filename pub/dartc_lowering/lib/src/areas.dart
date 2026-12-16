@@ -120,7 +120,7 @@ final class _ConstructionGrants(CallInputs inputs, HeapCalls calls) {
     ValueId? first;
     var kept = 0, transient = 0;
     for (final block in body.blocks) {
-      final regions = uses[block.id]!;
+      final regions = uses[block.id];
       var until = -1;
       for (final (i, (id, op)) in block.definitions.indexed) {
         if (!_movesCursor(op, calls)) continue;
@@ -137,7 +137,7 @@ final class _ConstructionGrants(CallInputs inputs, HeapCalls calls) {
           first = id;
           kept = bytes;
         } else {
-          final last = regions[i];
+          final last = regions?[i];
           if (last == null || i <= until) return null;
           until = last;
           if (bytes > transient) transient = bytes;

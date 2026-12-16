@@ -16,20 +16,13 @@ part 'src/bits.dart';
 part 'src/arguments.dart';
 part 'src/text.dart';
 
-/// What lowering knows of calls in a program with a heap: those that can
-/// reach the collector, those that retain nothing they allocate, and those
-/// that give back what they allocate before they return.
+/// Calls that may collect and calls that cannot publish their allocations.
 typedef HeapCalls = ({
   Set<Declaration> collecting,
   Set<Declaration> retainingNothing,
-  Set<Declaration> givingBack,
 });
 
-const HeapCalls noHeapCalls = (
-  collecting: {},
-  retainingNothing: {},
-  givingBack: {},
-);
+const HeapCalls noHeapCalls = (collecting: {}, retainingNothing: {});
 
 extension MirLowering on MirFunction {
   /// This function in 64-bit machine words. A branch whose edges reach the
@@ -172,7 +165,7 @@ final class _Lowering(
     _allocation = null;
     final regions = everyAllocation || _area != null
         ? const <int, int>{}
-        : _regions[block.id]!;
+        : _regions[block.id] ?? const <int, int>{};
     _shares = everyAllocation || regions.isNotEmpty ? const {} : _groups(block);
     if (regions.length > 1) _heapBase = _add(DataAddress(heapState));
     _Mark? mark;

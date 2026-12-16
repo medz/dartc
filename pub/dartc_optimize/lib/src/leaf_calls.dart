@@ -75,7 +75,7 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
         for (final (_, op) in block.definitions) {
           if (op is! ReadField) mirInputs(op).forEach(calls.remove);
         }
-        _excludeEscapes(block.end, calls);
+        block.end.inputs.forEach(calls.remove);
       }
 
       var next = f.valueLimit;

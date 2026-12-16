@@ -107,11 +107,7 @@ int _rewinds(List<String> lines) {
       final m = _HeapTrace(4, false);
       m.code[use] = callee;
       m.code[region] = caller.lower(
-        heapCalls: const (
-          collecting: {use},
-          retainingNothing: {use},
-          givingBack: {},
-        ),
+        heapCalls: const (collecting: {use}, retainingNothing: {use}),
         everyAllocation: stress,
       );
       const base = _HeapTrace.arena;
@@ -179,7 +175,6 @@ void _rememberedRegion(
   final calls = (
     collecting: {use, caller.declaration},
     retainingNothing: stores.keys.where((d) => stores[d]!.isEmpty).toSet(),
-    givingBack: <Declaration>{},
   );
   for (final f in bodies.values) {
     verifyMir(f, .frontend, {for (final d in bodies.keys) d: 1});
@@ -264,11 +259,7 @@ void _consecutive(List<String> lines, int count, String gap) {
   m.code[use] = _useSpace(use, true);
   m.code[other] = _useSpace(other, !clean);
   final code = f.lower(
-    heapCalls: (
-      collecting: {use, if (!clean) other},
-      retainingNothing: {use},
-      givingBack: {},
-    ),
+    heapCalls: (collecting: {use, if (!clean) other}, retainingNothing: {use}),
   );
   verifyLir(code, signatures);
   m.code[region] = code;

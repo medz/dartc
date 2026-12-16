@@ -96,6 +96,17 @@ final class Edge(
 }
 
 sealed class Transfer() {
+  /// Every value read by the terminator, including outgoing arguments.
+  List<ValueId> get inputs => switch (this) {
+    Return(:final value) => [value],
+    Jump(:final edge) => edge.arguments,
+    Branch(:final condition, :final yes, :final no) => [
+      condition,
+      ...yes.arguments,
+      ...no.arguments,
+    ],
+  };
+
   /// The edges that leave the block.
   List<Edge> get edges => const [];
 }

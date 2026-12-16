@@ -5,14 +5,11 @@ const _outsideCall = (library: 'formal', name: 'outside');
 var _regionPrograms = 0, _retaining = 0, _stretches = 0;
 
 /// A Lean file in which the proved checker must accept what
-/// [storedParameters] and [MirRegions.regions] find for programs that a
-/// fixed seed generates. Regions are found as if every call could collect
-/// and none gave back, which finds the most; those sets only narrow them.
-String _regions() {
+/// [storedParameters] and [MirRegions.regions] find. Treat every call as
+/// potentially collecting so even nonallocating calls are checked.
+Future<String> _regions() async {
   final lines = ['import dartc.optimize.regions', 'open regions'];
-  final random = Random(6);
-  for (var i = 0; i < 200; i++) {
-    final bodies = _heapProgram(random);
+  void check(Map<Declaration, MirFunction> bodies, {bool shorten = false}) {
     final stored = storedParameters(bodies);
     final retaining = {
       for (final MapEntry(key: id, value: s) in stored.entries)
@@ -21,7 +18,6 @@ String _regions() {
     final calls = (
       collecting: bodies.keys.toSet(),
       retainingNothing: retaining,
-      givingBack: <Declaration>{},
     );
     final number = {for (final (i, id) in bodies.keys.indexed) id: i};
     final regions = [
@@ -29,7 +25,7 @@ String _regions() {
         for (final MapEntry(key: block, value: stretches)
             in body.regions(calls).entries)
           for (final MapEntry(key: start, value: end) in stretches.entries)
-            '(${number[id]}, ${block.index}, $start, $end)',
+            (number[id]!, block.index, start, end),
     ];
     _regionPrograms++;
     _retaining += retaining.length;
@@ -40,13 +36,24 @@ String _regions() {
     ];
     final writes = [
       for (final MapEntry(key: id, value: s) in stored.entries)
-        '(${number[id]}, [${s.join(', ')}])',
+        (number[id]!, s.toList()),
     ];
-    lines.add(
-      'example : regionsOk [${program.join(', ')}] [${writes.join(', ')}] '
-      '[${retaining.map((id) => number[id]).join(', ')}] '
-      '[${regions.join(', ')}] = true := by decide +kernel',
-    );
+    final checker =
+        'regionsOk $program $writes ${retaining.map((id) => number[id]).toList()}';
+    lines.add('example : $checker $regions = true := by decide +kernel');
+    if (shorten) {
+      // Reclaiming a list before its reader runs would leave a dangling input.
+      final (f, b, s, _) = regions.firstWhere((r) => r.$4 > r.$3);
+      lines.add(
+        'example : $checker [($f,$b,$s,$s)] = false := by decide +kernel',
+      );
+    }
+  }
+
+  check(await _userMir('bench/programs/lists.dart'), shorten: true);
+  final random = Random(6);
+  for (var i = 0; i < 200; i++) {
+    check(_heapProgram(random));
   }
   return '${lines.join('\n')}\n';
 }

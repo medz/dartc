@@ -43,7 +43,7 @@ Future<void> _grantRoots(List<String> lines) async {
     throw StateError('Expected live grant member.');
   }
   final code = body.lower(
-    heapCalls: (collecting: {chain}, retainingNothing: {}, givingBack: {}),
+    heapCalls: (collecting: {chain}, retainingNothing: {}),
   );
   verifyLir(code, counts);
   final broken = code.withBlocks([
@@ -198,7 +198,7 @@ void _grantTrace(List<String> lines, MirFunction source, int input) {
   for (final single in [false, true]) {
     final code = optimized.lower(
       everyAllocation: single,
-      heapCalls: (collecting: {id}, retainingNothing: {}, givingBack: {}),
+      heapCalls: (collecting: {id}, retainingNothing: {}),
     );
     verifyLir(code, arities);
     final m = _HeapTrace(4, false)..grants.clear();

@@ -93,11 +93,7 @@ LirFunction _holding(int live, {required bool retain}) {
   const arities = {id: 2, rememberStore: 1, allocateObject: 2};
   verifyMir(body, .frontend, arities);
   final fn = body.optimize().lower(
-    heapCalls: const (
-      collecting: {allocateObject},
-      retainingNothing: {},
-      givingBack: {},
-    ),
+    heapCalls: const (collecting: {allocateObject}, retainingNothing: {}),
   );
   verifyLir(fn, arities);
   final loads = fn.indexDefinitions().values.whereType<LoadWord>();

@@ -1,21 +1,5 @@
 part of '../dartc_optimize.dart';
 
-void _excludeEscapes<T>(Transfer end, Map<ValueId, T> cells) {
-  switch (end) {
-    case Return(:final value):
-      cells.remove(value);
-    case Branch(:final condition):
-      cells.remove(condition);
-    default:
-      break;
-  }
-  for (final edge in end.edges) {
-    for (final value in edge.arguments) {
-      cells.remove(value);
-    }
-  }
-}
-
 /// Replace reads with the last store when every access is in the allocating
 /// block and no instruction observes the address. A private scalar product
 /// has no registration or reachable reference for KeepAlive to protect.
@@ -58,7 +42,7 @@ MirFunction _promoteCells(MirFunction body, Map<ValueId, BlockId> cells) {
           }
       }
     }
-    _excludeEscapes(block.end, cells);
+    block.end.inputs.forEach(cells.remove);
   }
   if (cells.isEmpty) return body;
   final aliases = {

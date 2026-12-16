@@ -967,7 +967,12 @@ a refill, still supplies the next iteration's actual argument.
 
 [Lowering](pub/dartc_lowering/lib/src/regions.dart) recognizes stretches
 of calls whose results die within the stretch. The callees cannot publish
-what they allocate. Before the first such allocation the caller records
+what they allocate. A transfer or any use in another block rules out a
+local last use. The latest use of any returned reference bounds the
+stretch. The [checker](formal/lean/dartc/optimize/regions.lean) reads
+the other blocks and transfers independently.
+
+Before the first such allocation the caller records
 the cursor and grant number. If the grant is unchanged it can restore the
 cursor on exit. A different grant keeps its current cursor. After a
 collection, a remembered owner can still reference a new child even if

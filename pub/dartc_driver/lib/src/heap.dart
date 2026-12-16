@@ -27,7 +27,7 @@ HeapCalls _heapCalls(
   Map<Declaration, MirFunction> bodies, {
   Iterable<Declaration> imports = const [],
 }) {
-  final calls = (
+  return (
     collecting: _collecting(bodies, imports),
     retainingNothing: {
       for (final MapEntry(key: id, value: stored) in storedParameters(
@@ -35,17 +35,7 @@ HeapCalls _heapCalls(
       ).entries)
         if (stored.isEmpty) id,
     },
-    givingBack: <Declaration>{},
   );
-  // A function joins once its callees have, so the set only grows.
-  final giving = calls.givingBack;
-  for (var before = -1; before != giving.length;) {
-    before = giving.length;
-    for (final MapEntry(key: id, value: body) in bodies.entries) {
-      if (!giving.contains(id) && body.givesBack(calls, giving)) giving.add(id);
-    }
-  }
-  return calls;
 }
 
 /// The functions whose calls can reach the collector: those that allocate

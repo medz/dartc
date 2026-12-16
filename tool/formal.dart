@@ -165,7 +165,7 @@ Future<void> main() async {
     'rejects it with each rule broken: ${_ruleCounts.entries.map((e) => '${e.value} ${e.key}').join(', ')}.',
   );
   final regions = File('$lean/.lake/Regions.lean')
-    ..writeAsStringSync(_regions());
+    ..writeAsStringSync(await _regions());
   _rewrote(_retaining, 'storedParameters');
   _rewrote(_stretches, 'regions');
   await _run(['$bin/lake', 'env', '$bin/lean', regions.path], lean);
