@@ -364,7 +364,8 @@ extension _Observations on _Collector {
   }
 }
 
-Iterable<LirFunction> _lifetimeServices(_Features features, bool reuse) sync* {
+Iterable<LirFunction> _lifetimeServices(_Features features) sync* {
+  final reuse = features.plan.indexed;
   if (features.weak) yield _checkReference(reuse);
   if (features.native || features.entries.contains(settleResources)) {
     yield _settle(features);

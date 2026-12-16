@@ -15,22 +15,23 @@ part of '../dartc_runtime.dart';
 final class _Collector(
   final PageServices pages,
   final String anchor,
-  final bool everyAllocation,
-  final HeapRoots roots,
   final _Features features,
-  final FrameUses frames,
 ) {
+  bool get everyAllocation => features.plan.everyAllocation;
+  HeapRoots get roots => features.plan.roots;
+  final FrameUses frames = features.plan.frames ?? FrameUses.all();
+
   final f = WordBuilder(collectGarbage);
   late final ValueId heap, start, end, bottom;
   late final ValueId lines, layouts, low;
   late final ValueId far, color, markedHeader;
 
-  bool get reuse => features.storage.indexed;
+  bool get reuse => features.plan.indexed;
 
   LirFunction build() {
     final entry = f.block();
     final arena = _Arena(f, entry, pages, features.mapped);
-    if (features.storage._rootless) {
+    if (features.plan._rootless) {
       final (ready, _) = arena.reissue(entry.number(0));
       ready.end = Return(ready.number(0));
       return f.finish();

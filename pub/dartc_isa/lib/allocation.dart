@@ -1,5 +1,6 @@
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
+import 'package:dartc_object/dartc_object.dart' show Safepoint;
 
 part 'frame_bounds.dart';
 part 'loop_order.dart';
@@ -16,23 +17,36 @@ extension type const Location._(int _code) {
   int get slot => -1 - _code;
 }
 
-/// Number the live word registers in the ABI's preserved bank. Slot
-/// indices remain relative to the spill area until the frame is placed.
-({List<int> slots, List<int> registers}) rootLocations(
-  List<Location> live,
-  List<int> preserved,
+/// Order slots by their final distance from FP, whichever way the
+/// spill area grows. Register indices follow the preserved bank.
+final class ManagedFrame(
+  final List<Safepoint> _points,
+  final List<int> _bank,
+  final Map<int, int> _saved,
+  final int Function(int) _distance,
 ) {
-  final slots = <int>[], bank = <int>[];
-  for (final where in live) {
-    if (where.isRegister) {
-      final index = preserved.indexOf(where.register);
-      assert(index >= 0);
-      bank.add(index);
-    } else {
-      slots.add(where.slot);
+  void safepoint(int pc, [List<Location> live = const []]) {
+    List<int>? slots, registers;
+    for (final at in live) {
+      if (at.isRegister) {
+        final index = _bank.indexOf(at.register);
+        assert(index >= 0);
+        (registers ??= []).add(index);
+      } else {
+        (slots ??= []).add(_distance(at.slot));
+      }
     }
+    slots?.sort();
+    registers?.sort();
+    _points.add(
+      Safepoint(
+        pc,
+        slots ?? const [],
+        registers: registers ?? const [],
+        saved: _saved,
+      ),
+    );
   }
-  return (slots: slots..sort(), registers: bank..sort());
 }
 
 /// Physical registers available to the scan and the calling convention
@@ -168,7 +182,7 @@ base class RegisterAllocation(
   final references = <ValueId>{};
 
   /// References live across a collecting call, in slots and preserved words.
-  final safepoints = <ValueId, ({List<int> slots, List<int> registers})>{};
+  final safepoints = <ValueId, List<Location>>{};
 
   /// The preserved registers that the function uses.
   final saved = <int>[];
@@ -276,9 +290,7 @@ base class RegisterAllocation(
 
   void _mapSafepoints(Map<ValueId, List<ValueId>> roots) {
     for (final MapEntry(key: id, value: values) in roots.entries) {
-      safepoints[id] = rootLocations([
-        for (final value in values) locations[value]!,
-      ], registers.preserved);
+      safepoints[id] = [for (final value in values) locations[value]!];
     }
   }
 

@@ -79,25 +79,32 @@ final _managedFrames = _heapFrameBounds(mixed: true);
 /// Include each optional root source, trace step and release on the
 /// longest call path. Varying offsets and layout counts are data.
 Map<Declaration, int> _heapFrameBounds({required bool mixed}) {
-  final services = heapServices(
-    _pages(linux: false),
-    anchor: '',
-    everyAllocation: false,
-    remembers: true,
-    roots: mixed
-        ? const HeapRoots(globals: '', count: 1, suspended: '')
-        : const HeapRoots(),
-    entries: {nextAttachment, registerResource, settleResources, allocateBytes},
-    layouts: [
-      // Include distinct widths and the multiword occupancy loop.
-      HeapLayout(5, [0]),
-      HeapLayout(3, [2], weak: WeakFields.property(0, 1)),
-      if (!mixed) HeapLayout(5, [0, 1], weak: WeakFields.event(2, 3, 4)),
-      if (mixed) HeapLayout(0, [], stride: 8),
-      HeapLayout(0, [], stride: 1),
-      HeapLayout(6, [], weak: resourceFields),
-    ],
-  );
+  final services =
+      HeapPlan(
+        [
+          // Include distinct widths and the multiword occupancy loop.
+          HeapLayout(5, [0]),
+          HeapLayout(3, [2], weak: WeakFields.property(0, 1)),
+          if (!mixed) HeapLayout(5, [0, 1], weak: WeakFields.event(2, 3, 4)),
+          if (mixed) HeapLayout(0, [], stride: 8),
+          HeapLayout(0, [], stride: 1),
+          HeapLayout(6, [], weak: resourceFields),
+        ],
+        everyAllocation: false,
+        roots: mixed
+            ? const HeapRoots(globals: '', count: 1, suspended: '')
+            : const HeapRoots(),
+      ).services(
+        _pages(linux: false),
+        anchor: '',
+        entries: {
+          rememberStore,
+          nextAttachment,
+          registerResource,
+          settleResources,
+          allocateBytes,
+        },
+      );
   return callFrameBounds(
     services,
     indirectBytes: 0,

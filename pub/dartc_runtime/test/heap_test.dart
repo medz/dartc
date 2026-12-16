@@ -8,7 +8,7 @@ void main() {
       FrameUses? frames, {
       HeapRoots roots = const HeapRoots(),
       bool resources = false,
-    }) => HeapStorage(
+    }) => HeapPlan(
       [
         HeapLayout(0, [], stride: 1),
         if (resources) HeapLayout(6, [], weak: resourceFields),

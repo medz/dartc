@@ -61,11 +61,19 @@ structure FramePlan where
   innerMap : List Nat
   outer : List Nat
   outerMap : List Nat
+  slots : List Nat
+
+-- The middle frame lies between two frame records, 4096 bytes apart.
+-- Only locations there are spills. The other references live in the
+-- callee's saves or in the synthetic outer caller.
+def spillDistances (live : List Nat) : List Nat :=
+  (live.filter (fun addr => 4096 < addr && addr < 8192)).map (8192 - ·)
 
 def coversFrame (p : FramePlan) (reads : List Nat) : Bool :=
   decide (p.inputs = (List.range p.n).map (fun i => 8 * (i + 1)) ∧
     p.live.length = p.n + 1 ∧ p.live.Nodup ∧ p.live.Perm reads ∧
-    p.inner = p.innerMap ∧ p.outer = p.outerMap)
+    p.inner = p.innerMap ∧ p.outer = p.outerMap ∧
+    p.slots.Pairwise (· < ·) ∧ p.slots.Perm (spillDistances p.live))
 
 theorem coversFrame_sound {p : FramePlan} {reads : List Nat}
     (ok : coversFrame p reads = true) :
@@ -73,11 +81,13 @@ theorem coversFrame_sound {p : FramePlan} {reads : List Nat}
       ∃ slot, p.live[i]? = some slot ∧ slot ∈ reads) ∧
     reads.Nodup ∧ (∀ slot, slot ∈ p.live ↔ slot ∈ reads) ∧
     (∀ i : Nat, p.inner[i]? = p.innerMap[i]?) ∧
-    (∀ i : Nat, p.outer[i]? = p.outerMap[i]?) := by
+    (∀ i : Nat, p.outer[i]? = p.outerMap[i]?) ∧
+    p.slots.Pairwise (· < ·) ∧
+    (∀ d, d ∈ p.slots ↔ d ∈ spillDistances p.live) := by
   simp only [coversFrame, decide_eq_true_eq] at ok
-  rcases ok with ⟨inputs, size, unique, perm, inner, outer⟩
+  rcases ok with ⟨inputs, size, unique, perm, inner, outer, ordered, spills⟩
   refine ⟨?_, perm.nodup_iff.mp unique, fun _ => perm.mem_iff,
-    fun _ => by rw [inner], fun _ => by rw [outer]⟩
+    fun _ => by rw [inner], fun _ => by rw [outer], ordered, fun _ => spills.mem_iff⟩
   intro i h
   have inside : i < p.live.length := by omega
   exact ⟨by simp [inputs, h],

@@ -95,23 +95,109 @@ const _armed = 4, _color = 5;
 /// The system calls that map pages and that end the process.
 typedef PageServices = ({Declaration map, Declaration abort, int anonymous});
 
-final class _Features(
-  Iterable<HeapLayout> layouts,
-  final Set<Declaration> entries,
-  final HeapStorage storage,
-) {
+/// The complete set of layouts and root sources determines both the
+/// reserved bytes and the code that may access them.
+final class HeapPlan(
+  final Iterable<HeapLayout> layouts, {
+  required final bool everyAllocation,
+  final FrameUses? frames,
+  final HeapRoots roots = const HeapRoots(),
+}) {
+  // No root can survive a call. A full trace would yield one free run.
+  final bool _rootless =
+      !everyAllocation &&
+      frames != null &&
+      !frames._saves &&
+      !frames._slots &&
+      roots.globals == null &&
+      roots.suspended == null &&
+      !layouts.any((c) => c.weak != null);
+
+  late final bool indexed =
+      !_rootless && !everyAllocation && layouts.any((c) => c.stride != 0);
+
+  int get bytes {
+    if (_rootless) return youngGrant + 8;
+    if (indexed) return heapStateBytes;
+    if (layouts.any((c) => c.weak?.native != null)) return _releasing + 8;
+    if (layouts.any((c) => c.weak?.dartEvent == true)) return _deliveries + 8;
+    return layouts.any((c) => c.weak != null) ? _waiting + 8 : _budget + 8;
+  }
+
+  /// Native bodies use one cursor, mark set, work area and frame map. Callers
+  /// with partially initialized instances require a zeroed payload.
+  List<LirFunction> services(
+    PageServices pages, {
+    required String anchor,
+    int instructionBytes = 4,
+    required Set<Declaration> entries,
+    InitialGrant? grant,
+    bool ownsCursor = false,
+  }) {
+    final features = _Features(this, entries);
+    final alone = ownsCursor && _rootless && entries.length == 1;
+    return [
+      _reserveInstance(allocateInitialized),
+      if (entries.contains(allocateBytes))
+        _array(pages, allocateBytes, 1, alone),
+      if (entries.contains(allocateReferences))
+        _array(pages, allocateReferences, 8, alone),
+      for (final MapEntry(key: n, value: id) in referenceAllocations.entries)
+        if (entries.contains(id))
+          _reserveInstance(
+            id,
+            fixed: heapFormat.payload + 8 * n,
+            count: n,
+            lease: indexed,
+          ),
+      for (final MapEntry(key: bytes, value: id) in fixedAllocations.entries)
+        if (entries.contains(id))
+          _reserveInstance(id, fixed: bytes, lease: indexed),
+      _Allocator(pages, this).build(
+        grant?.bytes != null &&
+            entries.length == 1 &&
+            entries.contains(allocateObject),
+      ),
+      if (entries.contains(rememberStore)) _remember(),
+      if (indexed)
+        _Refill().build()
+      else if (!_rootless)
+        _hole(everyAllocation: everyAllocation, compact: features.compact),
+      frameLookup(instructionBytes),
+      _Collector(pages, anchor, features).build(),
+      ..._lifetimeServices(features),
+      if (entries.contains(hashAddress)) _identity(),
+      if (entries.contains(inArena)) _contains(this),
+      if (entries.contains(disposeHeap)) _dispose(features.mapped),
+      if (entries.contains(copyPayload)) _clonePayload(features),
+      for (final service in [
+        sizeOfInstance,
+        numberOfPointers,
+        pointerOffset,
+        deferredOffset,
+        selfContained,
+        hasAttachment,
+      ])
+        if (entries.contains(service)) _query(service, features),
+    ];
+  }
+}
+
+final class _Features(final HeapPlan plan, final Set<Declaration> entries) {
   // A row property identical in every emitted descriptor is an immediate.
   final int? width =
-      layouts.isNotEmpty &&
-          layouts.every((c) => c.stride == 0 && c.bytes == layouts.first.bytes)
-      ? layouts.first.bytes
+      plan.layouts.isNotEmpty &&
+          plan.layouts.every(
+            (c) => c.stride == 0 && c.bytes == plan.layouts.first.bytes,
+          )
+      ? plan.layouts.first.bytes
       : null;
   final bool compact =
-      layouts.isNotEmpty &&
-      layouts.every((c) => c.stride == 0 && c.bytes <= 32);
+      plan.layouts.isNotEmpty &&
+      plan.layouts.every((c) => c.stride == 0 && c.bytes <= 32);
   final bool suffix =
-      layouts.isNotEmpty &&
-      layouts.every(
+      plan.layouts.isNotEmpty &&
+      plan.layouts.every(
         (c) =>
             c.stride == 0 &&
             c.references.indexed.every(
@@ -119,107 +205,31 @@ final class _Features(
             ),
       );
   final int? arity =
-      layouts.isNotEmpty &&
-          layouts.every(
+      plan.layouts.isNotEmpty &&
+          plan.layouts.every(
             (c) =>
                 c.stride == 0 &&
                 c.weak == null &&
-                c.references.length == layouts.first.references.length,
+                c.references.length == plan.layouts.first.references.length,
           )
-      ? layouts.first.references.length
+      ? plan.layouts.first.references.length
       : null;
   bool get constantPlan => suffix && width != null && arity != null;
-  final bool inline = layouts.any((c) => c.stride != 0);
-  final bool weak = layouts.any((c) => c.weak != null);
-  final bool conditional = layouts.any((c) => c.deferred.length == 2);
-  final WeakFields? attachment = layouts
+  final bool inline = plan.layouts.any((c) => c.stride != 0);
+  final bool weak = plan.layouts.any((c) => c.weak != null);
+  final bool conditional = plan.layouts.any((c) => c.deferred.length == 2);
+  final WeakFields? attachment = plan.layouts
       .map((c) => c.weak)
       .whereType<WeakFields>()
       .where((w) => w.native != null)
       .firstOrNull;
   bool get native => entries.contains(registerResource);
   bool get dartEvents => entries.contains(nextAttachment);
-  int get mapped => storage._rootless
+  int get mapped => plan._rootless
       ? _reserve
       : _workEnd +
             (dartEvents ? _vectorBytes : 0) +
             (native ? _vectorBytes : 0);
-}
-
-/// Native bodies use one cursor, mark set, work area and frame map. Callers
-/// with partially initialized instances require a zeroed payload.
-List<LirFunction> heapServices(
-  PageServices pages, {
-  required String anchor,
-  required bool everyAllocation,
-  required bool remembers,
-  int instructionBytes = 4,
-  FrameUses? frames,
-  HeapRoots roots = const HeapRoots(),
-  Iterable<HeapLayout> layouts = const [],
-  Set<Declaration> entries = const {},
-  InitialGrant? grant,
-  bool ownsCursor = false,
-}) {
-  final storage = HeapStorage(
-    layouts,
-    everyAllocation: everyAllocation,
-    frames: frames,
-    roots: roots,
-  );
-  final features = _Features(layouts, entries, storage);
-  final reuse = storage.indexed;
-  final alone = ownsCursor && storage._rootless && entries.length == 1;
-  return [
-    _reserveInstance(allocateInitialized),
-    if (entries.contains(allocateBytes)) _array(pages, allocateBytes, 1, alone),
-    if (entries.contains(allocateReferences))
-      _array(pages, allocateReferences, 8, alone),
-    for (final MapEntry(key: n, value: id) in referenceAllocations.entries)
-      if (entries.contains(id))
-        _reserveInstance(
-          id,
-          fixed: heapFormat.payload + 8 * n,
-          count: n,
-          lease: reuse,
-        ),
-    for (final MapEntry(key: bytes, value: id) in fixedAllocations.entries)
-      if (entries.contains(id))
-        _reserveInstance(id, fixed: bytes, lease: reuse),
-    _Allocator(pages, everyAllocation, storage, frames?._registers).build(
-      grant?.bytes != null &&
-          entries.length == 1 &&
-          entries.contains(allocateObject),
-    ),
-    if (remembers) _remember(),
-    if (reuse)
-      _Refill().build()
-    else if (!storage._rootless)
-      _hole(everyAllocation: everyAllocation, compact: features.compact),
-    frameLookup(instructionBytes),
-    _Collector(
-      pages,
-      anchor,
-      everyAllocation,
-      roots,
-      features,
-      frames ?? FrameUses.all(),
-    ).build(),
-    ..._lifetimeServices(features, reuse),
-    if (entries.contains(hashAddress)) _identity(),
-    if (entries.contains(inArena)) _contains(storage),
-    if (entries.contains(disposeHeap)) _dispose(features.mapped),
-    if (entries.contains(copyPayload)) _clonePayload(features),
-    for (final service in [
-      sizeOfInstance,
-      numberOfPointers,
-      pointerOffset,
-      deferredOffset,
-      selfContained,
-      hasAttachment,
-    ])
-      if (entries.contains(service)) _query(service, features),
-  ];
 }
 
 const _returnsReference = CallSignature(returnsReference: true);
@@ -387,29 +397,26 @@ LirFunction _reserveInstance(
 /// A refill can consume a free run, trigger collection or extend the
 /// arena. Exhausting the reservation requires a full trace first.
 /// A stress allocation collects first and consumes its whole grant.
-final class _Allocator(
-  final PageServices pages,
-  final bool everyAllocation,
-  final HeapStorage storage,
-  final Set<int>? capture,
-) {
+final class _Allocator(final PageServices pages, final HeapPlan plan) {
+  bool get everyAllocation => plan.everyAllocation;
+  Set<int>? get capture => plan.frames?._registers;
   final f = WordBuilder(allocateObject);
   late final WordBlock again, grow;
   late final ValueId heap, bytes, collected, start, end;
   late final Edge retry;
 
   LirFunction build(bool initial) {
-    final reuse = storage.indexed;
+    final reuse = plan.indexed;
     final entry = f.block(2);
     final [tag, request] = entry.parameters;
     bytes = request;
-    if (storage._rootless && initial) {
+    if (plan._rootless && initial) {
       final opened = f.block();
       final address = _openArena(entry, pages, bytes, f.block(), opened);
       _tag(opened, address, tag);
       return f.finish(signature: _returnsReference);
     }
-    if (storage._rootless) {
+    if (plan._rootless) {
       final arena = _Arena(f, entry, pages, _reserve);
       final (b, base) = arena.reissue(bytes);
       _tag(b, base, tag);

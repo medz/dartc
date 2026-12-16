@@ -257,22 +257,20 @@ final class FunctionEmitter(
 
   int _slot(Location at) => _allocation.saved.length + at.slot;
 
-  late final _saved = {
-    for (final (i, reg) in _allocation.saved.indexed)
-      if (reg < d0)
-        _allocation.registers.preserved.indexOf(reg): _extra - 8 * i,
-  };
+  late final _frame = ManagedFrame(
+    _safepoints,
+    _allocation.registers.preserved,
+    {
+      for (final (i, reg) in _allocation.saved.indexed)
+        if (reg < d0)
+          _allocation.registers.preserved.indexOf(reg): _extra - 8 * i,
+    },
+    (slot) => _extra - 8 * _slot(.inSlot(slot)),
+  );
 
   void _safepoint(ValueId call) {
-    if (_allocation.safepoints[call] case (:final slots, :final registers)) {
-      _safepoints.add(
-        Safepoint(
-          _words.length * 4,
-          [for (final slot in slots) _extra - 8 * _slot(.inSlot(slot))],
-          registers: registers,
-          saved: _saved,
-        ),
-      );
+    if (_allocation.safepoints[call] case final live?) {
+      _frame.safepoint(_words.length * 4, live);
     }
   }
 

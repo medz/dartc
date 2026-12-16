@@ -14,21 +14,24 @@ void _arrayRequests(List<String> lines) {
         (<int>[], false, false, true),
       ]) {
         final frames = FrameUses()..include(roots, [], {});
-        final fn = heapServices(
-          (
-            map: _HeapTrace._map,
-            abort: _HeapTrace._abort,
-            anonymous: linux ? 32 : 4096,
-          ),
-          anchor: 'anchor',
-          everyAllocation: stress,
-          remembers: false,
-          ownsCursor: !external,
-          frames: frames,
-          instructionBytes: unit,
-          layouts: [HeapLayout(0, [], stride: stride)],
-          entries: {target, if (other) allocateObject},
-        ).singleWhere((f) => f.declaration == target);
+        final fn =
+            HeapPlan(
+                  [HeapLayout(0, [], stride: stride)],
+                  everyAllocation: stress,
+                  frames: frames,
+                )
+                .services(
+                  (
+                    map: _HeapTrace._map,
+                    abort: _HeapTrace._abort,
+                    anonymous: linux ? 32 : 4096,
+                  ),
+                  anchor: 'anchor',
+                  ownsCursor: !external,
+                  instructionBytes: unit,
+                  entries: {target, if (other) allocateObject},
+                )
+                .singleWhere((f) => f.declaration == target);
         final calls = fn.blocks
             .expand((b) => b.definitions)
             .map((d) => d.$2)

@@ -379,21 +379,14 @@ final class _Emitter(
     if (!at.isRegister) _store(d, at.slot);
   }
 
-  late final _saved = {
+  late final _frame = ManagedFrame(points, alloc.registers.preserved, {
     for (final (i, reg) in alloc.saved.indexed)
       alloc.registers.preserved.indexOf(reg): -_place(i).offset,
-  };
+  }, (slot) => -_slot(slot).offset);
 
   void _called(ValueId id, int r) {
-    if (alloc.safepoints[id] case (:final slots, :final registers)) {
-      points.add(
-        Safepoint(
-          a.offset,
-          [for (final slot in slots) -_slot(slot).offset],
-          registers: registers,
-          saved: _saved,
-        ),
-      );
+    if (alloc.safepoints[id] case final live?) {
+      _frame.safepoint(a.offset, live);
     }
     _write(id, r);
   }

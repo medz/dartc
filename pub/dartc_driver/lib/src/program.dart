@@ -12,12 +12,7 @@ final _entry = _serviceSymbol(_start);
 List<LirFunction> _helpers(
   Target target,
   Set<String> called,
-  int? lineBytes,
-  InitialGrant? grant,
-  FrameUses? frames,
-  String anchor,
-  Iterable<HeapLayout> layouts,
-  bool collectsAlways, {
+  int? lineBytes, {
   required bool direct,
 }) => [
   if (called.contains(_serviceSymbol(decimalText))) formatDecimal(),
@@ -39,17 +34,6 @@ List<LirFunction> _helpers(
         accessor,
         writable: called.contains(_serviceSymbol(setConsoleHook)),
       ),
-  if (frames != null)
-    ..._managedServices(
-      target,
-      null,
-      called,
-      anchor,
-      frames: frames,
-      layouts: layouts,
-      collectsAlways: collectsAlways,
-      grant: grant,
-    ),
 ];
 
 enum _Arguments() {
@@ -133,18 +117,24 @@ CommandImage _linkCommand(
   Fragment compile(LirFunction fn) =>
       _compileService(target, fn, imports, symbolOf);
   final entry = command == null ? null : compile(command);
-  final heap = _commandHeap(entry, functions, layouts?.values, collectsAlways);
-  final helpers = _helpers(
-    target,
-    called,
-    lineBytes,
-    grant,
-    heap.frames,
-    heap.anchor,
-    layouts?.values ?? const [],
-    collectsAlways,
-    direct: mode == .direct,
-  );
+  // A dispatch from the command entry has its own return PC, before
+  // the first Dart function. Include it when choosing the frame origin.
+  final mapped = entry != null && entry.safepoints.isNotEmpty
+      ? [entry, ...functions]
+      : functions;
+  final anchor = mapped.first.symbol;
+  final heap = layouts == null
+      ? null
+      : HeapPlan(
+          layouts.values,
+          everyAllocation: collectsAlways,
+          frames: _frameUses(mapped),
+        );
+  final helpers = [
+    ..._helpers(target, called, lineBytes, direct: mode == .direct),
+    if (heap != null)
+      ..._managedServices(target, heap, called, anchor, grant: grant),
+  ];
   final start = entry == null ? symbolOf(main) : _entry;
   final (:wrapper, :storage) = _startup(target, start, functions);
   final text = TextSection.assemble(
@@ -159,9 +149,9 @@ CommandImage _linkCommand(
     for (final e in literals.entries)
       if (refs.contains(e.value)) e.value: textConstant(e.key),
     if (layouts != null)
-      ..._heapConstants(text, target, layouts, heap.frames!, heap.anchor),
+      ..._heapConstants(text, target, layouts, heap!.frames, anchor),
   };
-  final state = refs.contains(heapState) ? heap.bytes : 0;
+  final state = refs.contains(heapState) ? heap!.bytes : 0;
   contract?._recordHeap(constants, state);
   final image = NativeObject(
     text,
@@ -306,24 +296,6 @@ Map<String, Uint8List> _heapConstants(
       frames: frames,
     ),
 };
-
-({FrameUses? frames, String anchor, int bytes}) _commandHeap(
-  Fragment? entry,
-  List<Fragment> functions,
-  Iterable<HeapLayout>? layouts,
-  bool always,
-) {
-  // A dispatch from the command entry has its own return PC, before
-  // the first Dart function. Include it when choosing the frame origin.
-  final mapped = entry != null && entry.safepoints.isNotEmpty
-      ? [entry, ...functions]
-      : functions;
-  final anchor = mapped.first.symbol;
-  if (layouts == null) return (frames: null, anchor: anchor, bytes: 0);
-  final frames = _frameUses(mapped);
-  final storage = HeapStorage(layouts, everyAllocation: always, frames: frames);
-  return (frames: frames, anchor: anchor, bytes: storage.bytes);
-}
 
 FrameUses _frameUses(List<Fragment> functions) {
   final uses = FrameUses();

@@ -816,7 +816,7 @@ duplicates in one step. Removing a run changes just its incoming link and
 the occupancy bits. A split leaves a disjoint suffix. The next collection
 discards the index, so no unmarked data needs a trace.
 
-[HeapStorage](pub/dartc_runtime/lib/src/layout.dart) reserves the full index
+[HeapPlan](pub/dartc_runtime/lib/src/heap.dart) reserves the full index
 when variable-width objects may survive an ordinary allocation. If every
 emitted caller map has no live references and there are no global,
 suspended, untyped or weak roots, nothing can reach a previous allocation.
@@ -986,6 +986,9 @@ At a call that can collect, each caller describes its live references in
 frame slots and preserved registers. AArch64 uses x19 through x27 and
 mixed x64 uses rbx and r12 through r14. Mixed code reserves x28 or r15
 for the isolate. Both emitters report the return PC after branch relaxation.
+[ManagedFrame](pub/dartc_isa/lib/allocation.dart) uses each selector's
+slot address calculation to order the live distances below FP. Consecutive
+distances can share one mask even when slot indices run the other way.
 A direct relocation to a runtime body with no calls needs no map since
 that body cannot enter the collector. Indirect calls retain their maps.
 [ProgramAssembly](pub/dartc_driver/lib/src/managed.dart) adds the final

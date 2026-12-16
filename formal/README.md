@@ -778,6 +778,11 @@ which memory addresses the stack walk must read. The caller carries a
 scalar through the same call. The decoder handles the instructions on
 these fixture paths and fails on an unknown encoding.
 
+The checker projects the spills in the middle frame from the locations
+derived from instructions. It requires exactly those FP distances in
+increasing order. Changing the first or last distance separately tests the
+address check. Reversing the list alone tests the order used by slot masks.
+
 The harness takes the final call PCs from the assembled section on each
 target. It drops a leaf return, encodes the two frames with `FrameTable`
 and executes the allocator, reader, barrier and collector LIR over sparse

@@ -118,6 +118,7 @@ LirFunction _holding(int live, {required bool retain}) {
 enum _Fault() {
   omit,
   spill,
+  lastSpill,
   save,
   scope,
 }
@@ -145,6 +146,8 @@ extension on _HeapTrace {
         (spills.isEmpty ? regs : spills).removeAt(0);
       case _Fault.spill:
         spills[0] += 1024;
+      case _Fault.lastSpill:
+        spills.last += 1024;
       case _Fault.save:
         saves[origin] = saves[origin]! + 1024;
       case _Fault.scope || null:
@@ -165,7 +168,7 @@ extension on _HeapTrace {
     ];
     framePlan =
         '⟨$live, ${machine.inputs}, $locations, ${machine.callee}, ${bank(saves)}, '
-        '${machine.caller}, ${bank(caller.saved)}⟩';
+        '${machine.caller}, ${bank(caller.saved)}, $spills⟩';
     final uses = FrameUses();
     for (final p in plans) {
       uses.include(p.slots, p.registers, p.saved);
@@ -301,7 +304,12 @@ int _collections(List<String> lines) {
       for (final fault in [
         null,
         _Fault.omit,
-        if (n == 17) ...[_Fault.spill, _Fault.save, _Fault.scope],
+        if (n == 17) ...[
+          _Fault.spill,
+          _Fault.lastSpill,
+          _Fault.save,
+          _Fault.scope,
+        ],
       ]) {
         final m = _HeapTrace(unit, linux);
         final roots = List.generate(n + 1, (i) => i);
@@ -329,6 +337,13 @@ int _collections(List<String> lines) {
         lines.add(
           'example : collection.coversFrame ${m.framePlan} ${m.readAt} = ${fault == null} := by decide +kernel',
         );
+        if (n == 17 && fault == null) {
+          lines.add(
+            'example : (let p : collection.FramePlan := ${m.framePlan}; '
+            'collection.coversFrame { p with slots := p.slots.reverse } '
+            '${m.readAt}) = false := by decide +kernel',
+          );
+        }
         if (m.visited.contains(tail + 2)) throw StateError('Traced scalar.');
       }
     }

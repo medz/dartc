@@ -526,19 +526,23 @@ int _heapBases(StringBuffer out) {
 /// and bounds have the same layout on the two AArch64 hosts.
 int _arenaTest(StringBuffer out) {
   const isolated = {heapState: 0};
-  LirFunction query(int unit, bool linux, bool grant) => heapServices(
-    (
-      map: _HeapTrace._map,
-      abort: (library: 'libc', name: 'abort'),
-      anonymous: linux ? 32 : 4096,
-    ),
-    anchor: 'anchor',
-    instructionBytes: unit,
-    everyAllocation: false,
-    remembers: true,
-    frames: grant ? FrameUses() : null,
-    entries: {inArena},
-  ).singleWhere((f) => f.declaration == inArena);
+  LirFunction query(int unit, bool linux, bool grant) =>
+      HeapPlan(
+            const [],
+            everyAllocation: false,
+            frames: grant ? FrameUses() : null,
+          )
+          .services(
+            (
+              map: _HeapTrace._map,
+              abort: (library: 'libc', name: 'abort'),
+              anonymous: linux ? 32 : 4096,
+            ),
+            anchor: 'anchor',
+            instructionBytes: unit,
+            entries: {rememberStore, inArena},
+          )
+          .singleWhere((f) => f.declaration == inArena);
   var count = 0;
   for (final grant in [false, true]) {
     final offset = grant ? 24 : 48;

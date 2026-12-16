@@ -53,7 +53,7 @@ Future<void> _checkHeap(String lean, String bin) async {
   final walks = _checkWalks(lines);
   _rewrote(walks, 'guarded reference walks');
   final refills = _checkRefills(lines);
-  _rewrote(refills, 'heapServices refills');
+  _rewrote(refills, 'HeapPlan.services refills');
   final spans = _spanSearches(lines);
   _rewrote(spans, 'free-run search');
   final rewinds = _rewinds(lines);
@@ -254,43 +254,45 @@ int _checkHeapFrames(List<String> lines) {
   for (final (unit, linux) in [(4, false), (4, true), (1, true)]) {
     for (final mixed in [false, true]) {
       for (final stress in [false, true]) {
-        final services = heapServices(
-          (
-            map: _HeapTrace._map,
-            abort: (library: 'libc', name: 'abort'),
-            anonymous: linux ? 32 : 4096,
-          ),
-          anchor: 'anchor',
-          instructionBytes: unit,
-          remembers: true,
-          everyAllocation: stress,
-          roots: mixed
-              ? const HeapRoots(
-                  globals: 'globals',
-                  first: 8,
-                  count: 2,
-                  suspended: 'saved',
-                )
-              : const HeapRoots(),
-          entries: mixed
-              ? {
-                  ...fixedAllocations.values,
-                  allocateBytes,
-                  allocateReferences,
-                  ..._lifetimeEntries,
-                  copyPayload,
-                }
-              : const {allocateBytes},
-          layouts: [
-            HeapLayout(3, [0, 2]),
-            HeapLayout(0, [], stride: 1),
-            if (mixed) ...[
-              HeapLayout(1, [0], stride: 8),
-              HeapLayout(3, [1], weak: WeakFields.property(0, 2)),
-              HeapLayout(8, [6, 7], weak: _attachments),
-            ],
-          ],
-        );
+        final services =
+            HeapPlan(
+              [
+                HeapLayout(3, [0, 2]),
+                HeapLayout(0, [], stride: 1),
+                if (mixed) ...[
+                  HeapLayout(1, [0], stride: 8),
+                  HeapLayout(3, [1], weak: WeakFields.property(0, 2)),
+                  HeapLayout(8, [6, 7], weak: _attachments),
+                ],
+              ],
+              everyAllocation: stress,
+              roots: mixed
+                  ? const HeapRoots(
+                      globals: 'globals',
+                      first: 8,
+                      count: 2,
+                      suspended: 'saved',
+                    )
+                  : const HeapRoots(),
+            ).services(
+              (
+                map: _HeapTrace._map,
+                abort: (library: 'libc', name: 'abort'),
+                anonymous: linux ? 32 : 4096,
+              ),
+              anchor: 'anchor',
+              instructionBytes: unit,
+              entries: mixed
+                  ? {
+                      rememberStore,
+                      ...fixedAllocations.values,
+                      allocateBytes,
+                      allocateReferences,
+                      ..._lifetimeEntries,
+                      copyPayload,
+                    }
+                  : const {rememberStore, allocateBytes},
+            );
         final bounds = callFrameBounds(
           services,
           indirectBytes: 0,

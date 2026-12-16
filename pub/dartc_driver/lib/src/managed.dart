@@ -170,34 +170,6 @@ final class ManagedHeap._({
   }
 }
 
-/// The target supplies physical locations. Both selectors use the same
-/// register ordinals and measure stack offsets downwards from FP.
-final class ManagedFrame._(
-  final List<Safepoint> _points,
-  final List<int> _bank,
-  int frameBytes,
-  int outgoingWords,
-  Map<int, int> saved,
-) {
-  final int _spillBase = frameBytes - outgoingWords * 8;
-  final Map<int, int> _saves = {
-    for (final (i, reg) in _bank.indexed)
-      if (saved[reg] case final offset?) i: frameBytes - offset,
-  };
-
-  void safepoint(int pc, [List<Location> live = const []]) {
-    final (:slots, :registers) = rootLocations(live, _bank);
-    _points.add(
-      Safepoint(
-        pc,
-        [for (final i in slots.reversed) _spillBase - i * 8],
-        registers: registers,
-        saved: _saves,
-      ),
-    );
-  }
-}
-
 /// Select the required services after the final call graph is known. The
 /// addresses used by the collector include the complete prefix and all
 /// fragments, after the instruction selectors have relaxed branch widths.
@@ -230,14 +202,16 @@ final class ProgramAssembly(
 
   void beforeFrame(int pc) => _points.add(Safepoint(pc, const []));
 
-  ManagedFrame frame(int bytes, int outgoingWords, Map<int, int> saved) =>
-      ManagedFrame._(
-        _points,
-        target.architecture == .arm64 ? preservedWords : x64.preservedWords,
-        bytes,
-        outgoingWords,
-        saved,
-      );
+  ManagedFrame frame(int bytes, int outgoingWords, Map<int, int> saved) {
+    final bank = target.architecture == .arm64
+        ? preservedWords
+        : x64.preservedWords;
+    final base = bytes - outgoingWords * 8;
+    return ManagedFrame(_points, bank, {
+      for (final (i, reg) in bank.indexed)
+        if (saved[reg] case final offset?) i: bytes - offset,
+    }, (slot) => base - 8 * slot);
+  }
 
   NativeObject finish(
     TextSection prefix, {
@@ -274,7 +248,17 @@ final class ProgramAssembly(
     if (stack != null) constants.addAll(stack.data);
     final services = [
       ?stack?.body,
-      ..._managedServices(target, heap, used, anchor),
+      if (heap != null)
+        ..._managedServices(
+          target,
+          HeapPlan(
+            heap.classes.values,
+            everyAllocation: heap.collectsAlways,
+            roots: heap.roots,
+          ),
+          used,
+          anchor,
+        ),
     ];
     final leaves = <String>{};
     for (final fn in services) {
@@ -325,12 +309,9 @@ bool _leaf(LirFunction fn) => fn.blocks.every(
 
 Iterable<LirFunction> _managedServices(
   Target target,
-  ManagedHeap? heap,
+  HeapPlan plan,
   Set<String> used,
   String anchor, {
-  FrameUses? frames,
-  Iterable<HeapLayout> layouts = const [],
-  bool collectsAlways = false,
   InitialGrant? grant,
 }) {
   final calls = {
@@ -342,18 +323,13 @@ Iterable<LirFunction> _managedServices(
   };
   if (calls.isEmpty) return const [];
   final pages = _pages(linux: target.system == .linux);
-  final functions = heapServices(
+  final functions = plan.services(
     pages,
     anchor: anchor,
-    everyAllocation: heap?.collectsAlways ?? collectsAlways,
     instructionBytes: target.architecture == .arm64 ? 4 : 1,
-    frames: frames,
-    roots: heap?.roots ?? const HeapRoots(),
-    remembers: calls.contains(rememberStore),
-    layouts: heap?.classes.values ?? layouts,
     entries: calls,
     grant: grant,
-    ownsCursor: heap == null && !used.contains(heapState),
+    ownsCursor: !used.contains(heapState),
   );
   assert(_verifiedHeap(functions, pages));
   final bodies = {for (final f in functions) f.declaration: f};

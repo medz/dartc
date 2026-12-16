@@ -99,15 +99,13 @@ extension _Memory on WordBlock {
   }
 }
 
-LirFunction _contains(HeapStorage storage) {
+LirFunction _contains(HeapPlan plan) {
   final f = WordBuilder(inArena);
   final b = f.block(1);
   final h = b.add(DataAddress(heapState));
   final base = b.add(LoadWord(h, .word, _start));
-  final end = b.add(LoadWord(h, .word, storage._rootless ? _limit : _end));
-  b.end = Return(
-    b.contains(h, base, end, b.parameters.single, storage.indexed),
-  );
+  final end = b.add(LoadWord(h, .word, plan._rootless ? _limit : _end));
+  b.end = Return(b.contains(h, base, end, b.parameters.single, plan.indexed));
   return f.finish();
 }
 

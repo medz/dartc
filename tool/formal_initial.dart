@@ -90,20 +90,20 @@ void _initialMapping(
   int unit,
   bool linux,
 ) {
-  final service = heapServices(
-    (
-      map: _HeapTrace._map,
-      abort: _HeapTrace._abort,
-      anonymous: linux ? 32 : 4096,
-    ),
-    anchor: 'anchor',
-    everyAllocation: false,
-    remembers: false,
-    instructionBytes: unit,
-    frames: FrameUses(),
-    entries: {allocateObject},
-    grant: grant,
-  ).singleWhere((f) => f.declaration == allocateObject);
+  final service =
+      HeapPlan(const [], everyAllocation: false, frames: FrameUses())
+          .services(
+            (
+              map: _HeapTrace._map,
+              abort: _HeapTrace._abort,
+              anonymous: linux ? 32 : 4096,
+            ),
+            anchor: 'anchor',
+            instructionBytes: unit,
+            entries: {allocateObject},
+            grant: grant,
+          )
+          .singleWhere((f) => f.declaration == allocateObject);
   for (final base in [_HeapTrace.arena, -1]) {
     final memory = _HeapTrace(unit, linux, open: false);
     memory.code[allocateObject] = service;

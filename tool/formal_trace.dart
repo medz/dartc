@@ -37,25 +37,27 @@ final class _HeapTrace(
         if (nativeResources) 6: HeapLayout(6, [], weak: resourceFields),
       };
   late final code = {
-    for (final f in heapServices(
-      (map: _map, abort: _abort, anonymous: linux ? 32 : 4096),
-      anchor: 'anchor',
-      instructionBytes: unit,
-      frames: frames,
-      everyAllocation: false,
-      remembers: true,
-      layouts: classes.values,
-      entries: {
-        allocateBytes,
-        allocateReferences,
-        inArena,
-        ...fixedAllocations.values,
-        ...referenceAllocations.values,
-        if (observers) ..._lifetimeEntries,
-        if (nativeResources)
-          ..._lifetimeEntries.where((e) => e != nextAttachment),
-      },
-    ))
+    for (final f
+        in HeapPlan(
+          classes.values,
+          everyAllocation: false,
+          frames: frames,
+        ).services(
+          (map: _map, abort: _abort, anonymous: linux ? 32 : 4096),
+          anchor: 'anchor',
+          instructionBytes: unit,
+          entries: {
+            rememberStore,
+            allocateBytes,
+            allocateReferences,
+            inArena,
+            ...fixedAllocations.values,
+            ...referenceAllocations.values,
+            if (observers) ..._lifetimeEntries,
+            if (nativeResources)
+              ..._lifetimeEntries.where((e) => e != nextAttachment),
+          },
+        ))
       f.declaration: f,
   };
   final _memory = <int, int>{};

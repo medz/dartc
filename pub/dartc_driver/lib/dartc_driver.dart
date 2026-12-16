@@ -21,12 +21,11 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/verify.dart';
 import 'package:dartc_isa/allocation.dart'
     show
-        Location,
+        ManagedFrame,
         calleeFrameBound,
         callFrameBounds,
         integerFrameBound,
         ownerCallBound,
-        rootLocations,
         wordServiceFrameBound;
 import 'package:dartc_isa/dartc_isa.dart' show Assembler;
 import 'package:dartc_lowering/dartc_lowering.dart';
@@ -40,6 +39,7 @@ import 'src/output.dart';
 
 export 'package:dartc_aarch64/assembler.dart'
     show Arm64Assembler, Condition, Neon;
+export 'package:dartc_isa/allocation.dart' show ManagedFrame;
 export 'package:dartc_isa/dartc_isa.dart' show Access, Assembler, CodeLabel;
 export 'package:dartc_x86_64/dartc_x86_64.dart'
     show Alu, Memory, Shift, Sse, X64Assembler, X64Condition;
