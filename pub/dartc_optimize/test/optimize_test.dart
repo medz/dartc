@@ -117,7 +117,7 @@ void main() {
       ],
     );
     final single = table(false), shared = table(true);
-    expect(optimizeByteLoops(single).result, isNot(same(single)));
-    expect(optimizeByteLoops(shared).result, same(shared));
+    expect(optimizeByteLoops(single), isNot(same(single)));
+    expect(optimizeByteLoops(shared), same(shared));
   });
 }

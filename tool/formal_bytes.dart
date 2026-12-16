@@ -1,5 +1,11 @@
 part of 'formal.dart';
 
+List<MirFunction> _byteGraphs(MirFunction body) {
+  final graphs = <MirFunction>[];
+  final result = optimizeByteLoops(body, onIntermediate: graphs.add);
+  return graphs..add(result);
+}
+
 Future<void> _checkBytes(StringBuffer out) async {
   final scans = <bool, int>{};
   for (final (file, names, binary) in [
@@ -115,8 +121,7 @@ void _checkRanges(
   bool products = false,
 }) {
   final range = IndexRanges.analyze(f).single;
-  final loops = optimizeByteLoops(f);
-  final checked = loops.checked;
+  final [checked, filled, scanned, counted, result] = _byteGraphs(f);
   verifyMir(checked, .functionOptimization, const {});
   final encode = _byteEncoding(f);
   final source = _leanBlocks(f, encode);
@@ -126,10 +131,10 @@ void _checkRanges(
   final check = 'bounds.check $size $claims $source';
   out.writeln('example : $check $dest = true := by decide +kernel');
   _rewrote(f.blocks.length - checked.blocks.length, 'index tests');
-  if (fills) _checkFills(out, loops, encode);
-  _checkScan(out, loops, encode, control);
-  if (fills) _checkCounts(out, loops, encode);
-  if (products) _productRows(out, loops, encode);
+  if (fills) _checkFills(out, checked, filled, encode);
+  _checkScan(out, filled, scanned, encode, control);
+  if (fills) _checkCounts(out, scanned, counted, encode);
+  if (products) _productRows(out, scanned, counted, result, encode);
   if (!control) return;
   // Supply a different incoming value for the very same proof.
   final first = f.blocks.first;
@@ -263,11 +268,11 @@ MirFunction _guardedRead(int seed, bool bits) {
 
 void _checkScan(
   StringBuffer out,
-  ByteLoops loops,
+  MirFunction f,
+  MirFunction result,
   String Function(MirOp) encode,
   bool control,
 ) {
-  final f = loops.filled, result = loops.scanned;
   final range = IndexRanges.analyze(f).single;
   verifyMir(result, .functionOptimization, const {});
   final head = result.blocks.singleWhere(

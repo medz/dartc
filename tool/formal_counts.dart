@@ -34,10 +34,10 @@ String _strideLoop(MirFunction before, BasicBlock<MirOp> fill) {
 
 void _checkFills(
   StringBuffer out,
-  ByteLoops loops,
+  MirFunction f,
+  MirFunction target,
   String Function(MirOp) encode,
 ) {
-  final f = loops.checked, target = loops.filled;
   verifyMir(target, .functionOptimization, const {});
   final sites = [
     for (final b in target.blocks)
@@ -59,10 +59,10 @@ void _checkFills(
 
 void _checkCounts(
   StringBuffer out,
-  ByteLoops loops,
+  MirFunction f,
+  MirFunction target,
   String Function(MirOp) encode,
 ) {
-  final f = loops.scanned, target = loops.counted;
   verifyMir(target, .functionOptimization, const {});
   _rewrote(
     target.blocks

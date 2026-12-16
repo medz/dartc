@@ -113,36 +113,30 @@ extension MirOptimization on MirFunction {
 MirFunction _byteLoops(MirFunction body) {
   for (final b in body.blocks) {
     for (final (_, op) in b.definitions) {
-      if (op is NewByteList) return optimizeByteLoops(body).result;
+      if (op is NewByteList) return optimizeByteLoops(body);
     }
   }
   return body;
 }
 
-typedef ByteLoops = ({
-  MirFunction checked,
-  MirFunction filled,
-  MirFunction scanned,
-  MirFunction counted,
-  MirFunction result,
-});
-
-/// Both final rewrites inspect the scan graph. Counting replaces the
-/// exit that joins the two arms of a fill. Product elimination needs
-/// the original join and redirects the reduced rows to the new exit.
-ByteLoops optimizeByteLoops(MirFunction source) {
-  final checked = _simplifyIndexChecks(source);
-  final filled = _fillBitRuns(checked);
-  final scanned = _scanByteRuns(filled);
-  final graph = _LoopGraph(scanned);
-  final counted = _countZeroSuffixes(graph);
-  return (
-    checked: checked,
-    filled: filled,
-    scanned: scanned,
-    counted: counted,
-    result: _reduceProductWrites(graph, counted),
-  );
+/// Only the result is needed in production. [onIntermediate] observes
+/// the graphs after checking indices, filling, scanning and counting.
+/// Counting changes the exit, so the last two passes both inspect the
+/// join before counting.
+MirFunction optimizeByteLoops(
+  MirFunction body, {
+  void Function(MirFunction)? onIntermediate,
+}) {
+  body = _simplifyIndexChecks(body);
+  onIntermediate?.call(body);
+  body = _fillBitRuns(body);
+  onIntermediate?.call(body);
+  body = _scanByteRuns(body);
+  onIntermediate?.call(body);
+  final graph = _LoopGraph(body);
+  body = _countZeroSuffixes(graph);
+  onIntermediate?.call(body);
+  return _reduceProductWrites(graph, body);
 }
 
 /// Index one immutable function. A rewrite starts with a new graph.
