@@ -1,6 +1,6 @@
 part of '../dartc_optimize.dart';
 
-void _excludeEscapes(Transfer end, Map<ValueId, BlockId> cells) {
+void _excludeEscapes<T>(Transfer end, Map<ValueId, T> cells) {
   switch (end) {
     case Return(:final value):
       cells.remove(value);

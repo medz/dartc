@@ -38,90 +38,59 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
     return _Leaf(body.optimize());
   });
 
-  /// Expose a fresh return value to placement at its only call site.
-  /// No reference can escape a region containing only field reads.
+  /// Bring a fresh result into its sole caller before placement. Leave
+  /// the producers themselves unchanged so a copied call retains its target.
   Map<Declaration, MirFunction> inlineProducts(
     Declaration root, {
     required int maxValues,
   }) {
-    final expanded = <Declaration, MirFunction>{};
-    final absorbed = <Declaration>{};
+    final makers = <Declaration, _Leaf>{};
     for (final f in _bodies.values) {
-      if (f.blocks.length != 1 || f.blocks.single.end is! Return) continue;
-      final b = f.blocks.single;
-      final reads = <ValueId>{};
-      final other = <ValueId>{(b.end as Return).value};
-      for (final (_, op) in b.definitions) {
-        if (op case ReadField(:final receiver, reference: false)) {
-          reads.add(receiver);
-        } else {
-          other.addAll(mirInputs(op));
-        }
+      final id = f.declaration;
+      if (id == root ||
+          !f.signature.returnsReference ||
+          f.signature.carriesRecords ||
+          _uses[id] != 1) {
+        continue;
       }
-      reads.removeAll(other);
-      if (reads.isEmpty) continue;
-      var next = f.valueLimit;
-      final result = <(ValueId, MirOp)>[];
-      for (final d in b.definitions) {
-        final (id, op) = d;
-        if (op is StaticCall &&
-            reads.contains(id) &&
-            op.target != root &&
-            _uses[op.target] == 1) {
-          final make = _product(op.target);
-          if (make != null && next + make.body.valueLimit <= maxValues) {
-            final (copies, _) = make.expand(
-              op.arguments,
-              next,
-              destination: id,
-            );
-            result.addAll(copies);
-            next += make.body.valueLimit;
-            absorbed.add(op.target);
-            continue;
-          }
-        }
-        result.add(d);
-      }
-      if (next != f.valueLimit) {
-        expanded[f.declaration] = f.withBlocks([
-          BasicBlock(b.id, b.parameters, result, b.end),
-        ]);
+      if (f.blocks
+          case [BasicBlock(:final definitions, end: Return(:final value))]
+          when definitions.any((d) => d.$1 == value && d.$2 is NewInstance)) {
+        makers[id] = _Leaf(f);
       }
     }
-    if (expanded.isEmpty) return _bodies;
-    return {
-      for (final e in _bodies.entries)
-        if (!absorbed.contains(e.key)) e.key: expanded[e.key] ?? e.value,
-    };
-  }
+    if (makers.isEmpty) return _bodies;
+    final result = {..._bodies};
+    for (final f in _bodies.values) {
+      if (makers.containsKey(f.declaration)) continue;
+      final calls = <ValueId, (StaticCall, _Leaf)>{
+        for (final block in f.blocks)
+          for (final (id, op) in block.definitions)
+            if (op is StaticCall)
+              if (makers[op.target] case final make?) id: (op, make),
+      };
+      if (calls.isEmpty) continue;
+      // A forwarded address must remain visible to the thread planner.
+      for (final block in f.blocks) {
+        for (final (_, op) in block.definitions) {
+          if (op is! ReadField) mirInputs(op).forEach(calls.remove);
+        }
+        _excludeEscapes(block.end, calls);
+      }
 
-  _Leaf? _product(Declaration id) {
-    final f = _bodies[id];
-    if (f == null ||
-        !f.signature.returnsReference ||
-        f.signature.carriesRecords) {
-      return null;
+      var next = f.valueLimit;
+      final copies = <ValueId, List<(ValueId, MirOp)>>{};
+      for (final MapEntry(key: id, value: (op, make)) in calls.entries) {
+        if (next + make.body.valueLimit > maxValues) continue;
+        copies[id] = make.expand(op.arguments, next, destination: id).$1;
+        result.remove(op.target);
+        next += make.body.valueLimit;
+      }
+      if (copies.isNotEmpty) {
+        result[f.declaration] = _substitute(f, copies, next);
+      }
     }
-    if (f.blocks
-        case [
-          BasicBlock(
-            definitions: [
-              ...final prefix,
-              (final fresh, NewInstance(storage: .unlessEscaping)),
-              (_, StaticCall(:final target, arguments: [final first, ...])),
-            ],
-            end: Return(:final value),
-          ),
-        ]
-        when fresh == value &&
-            first == fresh &&
-            prefix.every((d) => _arithmetic(d.$2) || d.$2 is ReadField) &&
-            _bodies[target]?.blocks.length == 1 &&
-            _leaf(target)?.initializes == true) {
-      return _Leaf(f);
-    }
-    return null;
+    return result;
   }
 
   final _readers = <(MirFunction, int), _Leaf?>{};
@@ -230,17 +199,23 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
       }
     }
     if (aliases.isEmpty && tails.isEmpty) return function;
-    return _substitute(function, aliases, tails, expansions, nextValue);
+    return _substitute(
+      function,
+      expansions,
+      nextValue,
+      aliases: aliases,
+      tails: tails,
+    );
   }
 }
 
 MirFunction _substitute(
   MirFunction function,
-  Map<ValueId, ValueId> aliases,
-  Map<ValueId, MirFunction> tails,
   Map<ValueId, List<(ValueId, MirOp)>> expansions,
-  int offset,
-) {
+  int offset, {
+  Map<ValueId, ValueId> aliases = const {},
+  Map<ValueId, MirFunction> tails = const {},
+}) {
   ValueId use(ValueId value) {
     for (var parent = aliases[value]; parent != null; parent = aliases[value]) {
       final next = aliases[parent] ?? parent;
@@ -250,16 +225,17 @@ MirFunction _substitute(
     return value;
   }
 
+  MirOp rename(MirOp op) => aliases.isEmpty ? op : mapMirInputs(op, use);
+
   final blocks = <BasicBlock<MirOp>>[];
   var nextBlock = function.blockLimit;
   for (final block in function.blocks) {
     final definitions = [
       for (final (id, op) in block.definitions)
         if (expansions[id] case final inner?)
-          for (final (value, instruction) in inner)
-            (value, mapMirInputs(instruction, use))
+          for (final (value, instruction) in inner) (value, rename(instruction))
         else if (!aliases.containsKey(id) && !tails.containsKey(id))
-          (id, mapMirInputs(op, use)),
+          (id, rename(op)),
     ];
     final tail = tails[block.definitions.lastOrNull?.$1];
     if (tail == null) {
@@ -268,7 +244,8 @@ MirFunction _substitute(
           block.id,
           block.parameters,
           definitions,
-          mapTransfer(block.end, use, (id) => id),
+          aliases.isEmpty ? block.end : mapTransfer(block.end, use, (id) => id),
+          cold: block.cold,
         ),
       );
       continue;

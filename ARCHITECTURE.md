@@ -1121,11 +1121,14 @@ that can exit through argument processing keeps the registry, as does
 a build collecting on every allocation. The same registry handles
 targets passed elsewhere or transferred between frames.
 
-Before choosing storage, the command can expose a factory's result
-when the only caller reads its scalar fields. The allocation and
-constructor remain at the call site. After placement, reads of private
-frame slots can use the last stored value in that block. Reading an
-unwritten slot, storing a reference or exposing the address precludes
+Before choosing storage, the command can expand a single-block factory
+at its sole direct call if only field reads use the result. Forwarded
+addresses stay visible to thread planning. The result keeps the call's
+value number. The [checker](formal/lean/dartc/optimize/products.lean)
+compares the ordered effects and result for arbitrary inputs and checks
+that all other instructions and edges stay intact. After placement, reads
+of private frame slots can use the last stored value in that block. Reading
+an unwritten slot, storing a reference or exposing the address precludes
 that substitution. The thread planner sees the resulting operations.
 Only an independent scalar computation can move to a worker.
 

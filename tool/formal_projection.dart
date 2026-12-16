@@ -116,21 +116,32 @@ Future<void> _localProjections(
   StringBuffer out,
   Map<Declaration, MirFunction> library,
 ) async {
+  Map<Declaration, MirFunction> verify(Map<Declaration, MirFunction> all) {
+    final root = all.keys.firstWhere((id) => id.name == 'main');
+    final reached = scopeRegistrations(_userCalls(all, root));
+    final expanded = LeafInliner(reached)
+        .inlineProducts(root, maxValues: arm.maxValues ~/ 2);
+    _rewrote(
+      reached.length - expanded.length,
+      'factory expansion in ${root.library}',
+    );
+    for (final builder in reached.keys) {
+      if (!expanded.containsKey(builder)) {
+        _expandedProduct(out, reached, expanded, builder);
+      }
+    }
+    return expanded;
+  }
+
+  verify(await _userMir('test/collection/objects.dart'));
+  verify(await _userMir('test/collection/properties.dart'));
   final effects = _LocalEffects(out);
   for (final all in [
     library,
     await _userMir('test/parallel/products.dart'),
     await _userMir('test/crossing/callback.dart'),
   ]) {
-    final root = all.keys.firstWhere((id) => id.name == 'main');
-    final reached = scopeRegistrations(_userCalls(all, root));
-    final expanded = LeafInliner(reached)
-        .inlineProducts(root, maxValues: arm.maxValues ~/ 2);
-    for (final builder in reached.keys) {
-      if (!expanded.containsKey(builder)) {
-        _expandedProduct(out, reached, expanded, builder);
-      }
-    }
+    final expanded = verify(all);
     final placed = placeInstances(expanded);
     final leaves = LeafInliner(placed);
     for (final body in placed.values) {
@@ -218,8 +229,7 @@ void _scalarCells(_LocalEffects effects) {
   }
 }
 
-/// Bind each factory that vanished at its sole field-reading caller.
-/// Instruction names include the initialized class and call signature.
+/// Check the copied instructions and the whole control flow around each removed call.
 void _expandedProduct(
   StringBuffer out,
   Map<Declaration, MirFunction> before,
@@ -229,43 +239,55 @@ void _expandedProduct(
   final caller = before.values.singleWhere((f) => f.callees.contains(builder));
   final factory = before[builder]!;
   final expanded = after[caller.declaration]!;
-  final tag = factory.blocks.single.definitions
-      .map((d) => d.$2)
-      .whereType<NewInstance>()
-      .single
-      .classTag;
+  verifyMir(expanded, .libraryOptimization, {
+    for (final d in after.values) d.declaration: d.parameters.length,
+  }, structured: true);
+  final (index, at) = [
+    for (final (i, b) in caller.blocks.indexed)
+      for (final (j, (_, op)) in b.definitions.indexed)
+        if (op is StaticCall && op.target == builder) (i, j),
+  ].single;
   final keys = <Object, int>{};
+  int number(Object key) => keys.putIfAbsent(key, () => keys.length);
   String encode(MirOp op) {
     final args = _values(mirInputs(op));
-    switch (op) {
-      case StaticCall(:final target) when target == builder:
-        return '(.call $args)';
-      case ReadField(:final receiver, :final field, reference: false):
-        return '(.read ${receiver.index} $field)';
-      case NewInstance(:final fields, :final classTag, storage: .unlessEscaping)
-          when classTag == tag:
-        return '(.new $fields)';
-      default:
-        final key = switch (op) {
-          StaticCall(:final target, :final signature) => (target, signature),
-          IntLiteral(:final value) => (IntLiteral, value),
-          IntAdd() || IntSubtract() => op.runtimeType,
-          _ => op,
-        };
-        return '(.other ${keys.putIfAbsent(key, () => keys.length)} $args)';
+    if (op is StaticCall && op.target == builder) return '(.call $args)';
+    if (op is NewInstance) {
+      return '(.new ${number((op.classTag, op.fields, op.storage))})';
     }
+    if (op is ReadField) {
+      return '(.read ${op.receiver.index} ${number((op.field, op.reference))})';
+    }
+    final key = switch (op) {
+      StaticCall(:final target, :final signature) => (target, signature),
+      WriteField(:final field, :final reference) => (
+        WriteField,
+        field,
+        reference,
+      ),
+      IntLiteral(:final value) => (IntLiteral, value),
+      BinaryWord() => op.runtimeType,
+      _ => op,
+    };
+    return '(.other ${number(key)} $args)';
   }
 
-  void check(MirFunction g, bool valid) {
+  void check(MirFunction body, bool valid) {
     out.writeln(
       'example : products.accepts ${_leanBlocks(caller, encode)} '
-      '${_leanBlocks(factory, encode)} ${_leanBlocks(g, encode)} = $valid := by decide +kernel',
+      '${_leanBlocks(factory, encode)} ${_leanBlocks(body, encode)} = $valid := by decide +kernel',
     );
   }
 
   check(expanded, true);
   check(caller, false);
-  _productFaults(expanded, check);
+  _productFaults(
+    expanded,
+    index,
+    at,
+    factory.blocks.single.definitions.length,
+    check,
+  );
   final original = LeafInliner(before)
       .inlineProducts(caller.declaration, maxValues: caller.valueLimit);
   if (original[caller.declaration] != caller || original[builder] != factory) {
@@ -275,37 +297,33 @@ void _expandedProduct(
 
 void _productFaults(
   MirFunction expanded,
+  int index,
+  int at,
+  int length,
   void Function(MirFunction, bool) check,
 ) {
-  final b = expanded.blocks.single;
-  final ds = b.definitions;
-  final index = ds.lastIndexWhere((d) => d.$2 is NewInstance);
-  final (fresh, newOp) = ds[index];
-  final (site, init) = ds[index + 1];
-  final call = init as StaticCall;
-  final create = newOp as NewInstance;
-  for (final replacement in <List<_MirDef>>[
-    [ds[index]],
-    [
-      (fresh, NewInstance(create.classTag, create.fields, storage: .heap)),
-      ds[index + 1],
-    ],
-    [
-      ds[index],
-      (
-        site,
-        StaticCall(
-          call.target,
-          call.arguments.reversed,
-          signature: call.signature,
-        ),
-      ),
-    ],
-  ]) {
-    final wrong = [...ds]..replaceRange(index, index + 2, replacement);
-    check(
-      expanded.withBlocks([BasicBlock(b.id, b.parameters, wrong, b.end)]),
-      false,
-    );
+  final b = expanded.blocks[index];
+  final slice = b.definitions.sublist(at, at + length);
+  final i = slice.indexWhere((d) => d.$2 is NewInstance);
+  final create = slice[i].$2 as NewInstance;
+  final j = slice.indexWhere((d) => d.$2 is StaticCall);
+  final call = slice[j].$2 as StaticCall;
+  void change(int offset, MirOp? op) {
+    final wrong = [...b.definitions]
+      ..replaceRange(at + offset, at + offset + 1, [
+        if (op != null) (slice[offset].$1, op),
+      ]);
+    final block = BasicBlock(b.id, b.parameters, wrong, b.end);
+    check(expanded.withBlocks([...expanded.blocks]..[index] = block), false);
   }
+
+  change(j, null);
+  change(
+    i,
+    NewInstance(create.classTag, create.fields + 1, storage: create.storage),
+  );
+  change(
+    j,
+    StaticCall(call.target, call.arguments.reversed, signature: call.signature),
+  );
 }

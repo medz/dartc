@@ -39,78 +39,69 @@ theorem enter_map (φ : α → β) (ρ : Nat → α) (ps xs) :
       exact (change_set φ _ _ _).symm
 
 structure Input where
-  first : List Line
   arguments : List Nat
   target : Nat
-  last : List Line
-  answer : Nat
   parameters : List Nat
   body : List Line
   fresh : Nat
+  copy : List Line
 
-def before (ρ result : Nat → α) (x : Input) : Trace α :=
-  let a := run result 0 ρ x.first
-  let b := run result a.1 (leaf.enter a.2.1 x.parameters x.arguments) x.body
-  let c := run result b.1 (set a.2.1 x.target (b.2.1 x.fresh)) x.last
-  (c.2.1 x.answer, a.2.2 ++ b.2.2 ++ c.2.2)
-
-def after (ρ result : Nat → α) (ds : List Line) (answer : Nat) : Trace α :=
+def observe (ρ result : Nat → α) (ds : List Line) (answer : Nat) : Trace α :=
   let a := run result 0 ρ ds
   (a.2.1 answer,a.2.2)
 
+def before (ρ result : Nat → α) (x : Input) : Trace α :=
+  observe (leaf.enter ρ x.parameters x.arguments) result x.body x.fresh
+
+def after (ρ result : Nat → α) (x : Input) : Trace α :=
+  observe ρ result x.copy x.target
+
 theorem before_map (φ : α → β) (ρ result : Nat → α) (x : Input) :
     before (φ ∘ ρ) (φ ∘ result) x = convert φ (before ρ result x) := by
-  simp only [before, run_map, liftState, enter_map, Function.comp_apply,
-    ← change_set, convert, List.map_append]
+  simp only [before, observe, enter_map, run_map, liftState, convert, Function.comp_apply]
 
-theorem after_map (φ : α → β) (ρ result : Nat → α) (ds r) :
-    after (φ ∘ ρ) (φ ∘ result) ds r = convert φ (after ρ result ds r) := by
-  simp only [after, run_map, liftState, convert, Function.comp_apply]
+theorem after_map (φ : α → β) (ρ result : Nat → α) (x : Input) :
+    after (φ ∘ ρ) (φ ∘ result) x = convert φ (after ρ result x) := by
+  simp only [after, observe, run_map, liftState, convert, Function.comp_apply]
 
 def line : D → Option Line
   | (x,.other op args) => some (x,4*op+3,args)
-  | (x,.read a k) => some (x,4*k+1,[a])
+  | (x,.read p field) => some (x,4*field+1,[p])
   | (x,.new shape) => some (x,2*shape,[])
   | _ => none
 
-def readOnly (target fields : Nat) (d : D) : Bool :=
-  match d.2 with
-  | .read x k => x != target || k < fields
-  | op => !op.inputs.contains target
-
-def splitCall (caller factory : Fn) : Option Input := do
-  let [⟨_,_,ds,.ret answer⟩] := caller | none
+-- Only the call is replaced. Its name still supplies every use in this
+-- block and its successors. SSA verification checks freshness across blocks.
+def splitCall (caller factory expanded : Fn) : Option Input := do
+  let (pre,a::post) := caller.span fun blk => !blk.defs.any (·.2.isCall) | none
+  let some b := expanded[pre.length]? | none
   let [⟨_,params,inner,.ret fresh⟩] := factory | none
-  let (l,(dest,.call args)::r) := ds.span fun d => !d.2.isCall | none
-  let (_,.other _ (self::_))::(obj,.new shape)::_ := inner.reverse | none
-  guard (self == obj && obj == fresh && params.length == args.length)
-  guard (answer != dest && r.all (readOnly dest shape))
-  guard ((defined caller).Nodup && (defined factory).Nodup)
-  return ⟨← l.mapM line,args,dest,← r.mapM line,answer,params,← inner.mapM line,fresh⟩
-
-def assembled (expanded : Fn) : Option (List Line × Nat) := do
-  let [⟨_,_,ds,.ret answer⟩] := expanded | none
-  guard (defined expanded).Nodup
-  return (← ds.mapM line,answer)
+  let (l,(dest,.call args)::r) := a.defs.span fun d => !d.2.isCall | none
+  guard (params.length == args.length && inner.any (fun d =>
+    d.1 == fresh && match d.2 with | .new _ => true | _ => false))
+  guard ((defined caller).Nodup && (defined factory).Nodup && (defined expanded).Nodup)
+  let mid := (b.defs.drop l.length).take inner.length
+  guard (caller.all fun blk => !blk.term.inputs.contains dest && blk.defs.all fun d =>
+    match d.2 with | .read .. => true | op => !op.inputs.contains dest)
+  guard (expanded = pre ++ {a with defs := l ++ mid ++ r} :: post)
+  return ⟨args,dest,params,← inner.mapM line,fresh,← mid.mapM line⟩
 
 -- Every instruction receives a separate possible result. The trace
 -- therefore checks evaluation order as well as formal/actual bindings.
 def accepts (caller factory expanded : Fn) : Bool :=
-  match splitCall caller factory, assembled expanded with
-  | some x, some (ds,r) =>
-    decide (caller.head?.map (·.params) = expanded.head?.map (·.params) ∧
-      before Sum.inl Sum.inr x = after Sum.inl Sum.inr ds r)
-  | _,_ => false
+  match splitCall caller factory expanded with
+  | some x => decide (before Sum.inl Sum.inr x = after Sum.inl Sum.inr x)
+  | none => false
 
 theorem sound (ok : accepts caller factory expanded = true) (ρ : Env)
     (result : Nat → Word) :
-    ∃ x ds r, splitCall caller factory = some x ∧ assembled expanded = some (ds,r) ∧
-      before ρ result x = after ρ result ds r := by
+    ∃ x, splitCall caller factory expanded = some x ∧
+      before ρ result x = after ρ result x := by
   unfold accepts at ok
   split at ok
-  · rename_i x ds r hp hq
-    refine ⟨x,ds,r,hp,hq,?_⟩
-    have t := congrArg (convert (Sum.elim ρ result)) (of_decide_eq_true ok).2
+  · rename_i x hp
+    refine ⟨x,hp,?_⟩
+    have t := congrArg (convert (Sum.elim ρ result)) (of_decide_eq_true ok)
     rw [← before_map, ← after_map] at t
     exact t
   · contradiction
