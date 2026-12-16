@@ -259,8 +259,8 @@ theorem transfer_sound
 -- Use the full index for arrays that can survive ordinary allocation.
 -- The sole writable zero-fill section in these programs is heap state.
 def indexedBytes : Nat :=
-  let bins := 4096 / 8 + (33 - 12 + 1)
-  176 + 7 * 64 * 16 + 8 * ((bins + 63) / 64 + bins)
+  let bins := 256 / 8 + (33 - 8 + 1)
+  176 + 7 * 64 * 16 + 8 * bins
 
 def stateBytes (always empty : Bool) :=
   if always then 88 else if empty then 40 else indexedBytes
@@ -302,7 +302,7 @@ theorem clears_sound {state length base origin low high writes}
       (w.1 + w.2.2 ≤ origin - high / 256 ∨
       (origin - low / 256 ≤ w.1 ∧ w.1 + w.2.2 ≤ origin)) := by
   obtain ⟨size, separate, mark, ordered, bound, lo, hi, rfl⟩ := of_decide_eq_true h
-  rw [show indexedBytes = 11688 by decide] at size
+  rw [show indexedBytes = 7808 by decide] at size
   constructor
   · simp <;> omega
   · intro w member

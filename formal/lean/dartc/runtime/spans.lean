@@ -69,19 +69,16 @@ theorem bounded {shift n : Nat} (h : n ≤ 2 ^ 33) (line : shift ≤ 33) :
   simp only [slot, Nat.not_lt_of_ge this, ↓reduceIte, bound]
   omega
 
--- The first mask contains nonempty rows. Within a row the most
--- significant bit represents its lowest class. Reconstruct both levels
--- from the lengths of the original holes, independently of the links.
+-- Recover the single occupancy word from the input lengths. The high
+-- bit names the smallest class. Leave room to resume after the last.
 def mask : List Nat → Nat
   | [] => 0
   | n :: ns => (1 <<< (63 - n)) ||| mask ns
 
-abbrev Index := Nat × List Nat
-
 theorem fits_index (h : n ≤ 2^33) :
-    slot 12 n / 64 < 9 ∧ slot 12 n < 534 := by
-  have bound := bounded (shift := 12) h (by decide)
-  have size : 2^12 / 8 + (34 - 12 : Nat) = 534 := by decide
+    slot 8 n < 58 ∧ slot 8 n + 1 < 64 := by
+  have bound := bounded (shift := 8) h (by decide)
+  have size : 2^8 / 8 + (34 - 8 : Nat) = 58 := by decide
   omega
 
 def shifted (word start : Nat) := (word <<< start) % 2^64
@@ -141,134 +138,41 @@ theorem word_search (small : ∀ i ∈ ids, i < 64) (start : Nat) :
       have h := (Nat.le_log2 ne).mpr (Nat.ge_two_pow_of_testBit (set i mem lo))
       omega
 
-def columns (ids : List Nat) (row : Nat) :=
-  (ids.filter (fun i => i / 64 == row)).map (· % 64)
+def occupied (sizes : List Nat) := mask (sizes.map (slot 8))
 
-def directory (ids : List Nat) : Index :=
-  (mask (ids.map (· / 64)), (List.range 9).map fun row => mask (columns ids row))
+-- Only a wide run has room for the extra link used to skip a group.
+-- An aligned request never skips a shorter run in an exact class.
+theorem has_link (aligned : request % 8 = 0) (lt : n < request)
+    (same : slot 8 n = slot 8 request) : 256 ≤ n := by
+  apply Nat.le_of_not_gt
+  intro small
+  simp only [slot, show 2^8 = (256 : Nat) by decide, ite_eq_left small] at same
+  split at same <;> omega
 
-theorem column_spec {i row : Nat} :
-    i ∈ columns ids row ↔ i < 64 ∧ row * 64 + i ∈ ids := by
-  simp only [columns, List.mem_map, List.mem_filter, beq_iff_eq]
-  constructor
-  · rintro ⟨j, ⟨mem, rfl⟩, rfl⟩
-    exact ⟨by omega, by rwa [show j / 64 * 64 + j % 64 = j by omega]⟩
-  · rintro ⟨small, mem⟩
-    exact ⟨_, ⟨mem, by omega⟩, by omega⟩
-
-theorem row_search (ids : List Nat) (col : Nat) (valid : row < 9) :
-    First (columns ids row) col (earliestIn ((directory ids).2[row]?.getD 0) col) := by
-  have get : (directory ids).2[row]? = some (mask (columns ids row)) := by
-    simp [directory, valid]
-  rw [get]
-  exact word_search (fun _ mem => (column_spec.mp mem).1) _
-
-def firstClass (index : Index) (start : Nat) : Option Nat :=
-  let row := start / 64
-  let find := fun i j => (earliestIn (index.2[i]?.getD 0) j).map (i * 64 + ·)
-  match find row (start % 64) with
-  | some i => some i
-  | none => (earliestIn index.1 (row + 1)).bind (fun i => find i 0)
--- At most three words are tested. A miss in the current row
--- consults the directory and then the first nonempty later row.
-theorem firstClass_sound
-    (bound : ∀ i ∈ ids, i / 64 < 9) (valid : start / 64 < 9) :
-    First ids start (firstClass (directory ids) start) := by
-  let row := start / 64
-  let col := start % 64
-  let table := directory ids
-  let locate := fun (r c : Nat) => earliestIn (table.2[r]?.getD 0) c
-  have current : First (columns ids row) col (locate row col) := row_search ids _ valid
-  have top : First (ids.map (· / 64)) (row + 1) (earliestIn table.1 (row + 1)) := by
-    apply word_search
-    intro i mem
-    obtain ⟨j, hj, rfl⟩ := List.mem_map.mp mem
-    have := bound j hj
-    omega
-  have inside (i : Nat) (mem : i ∈ ids) : i % 64 ∈ columns ids (i / 64) := by
-    exact column_spec.mpr ⟨by omega, by rwa [show i / 64 * 64 + i % 64 = i by omega]⟩
-  change First ids start (match (locate row col).map (row * 64 + ·) with
-    | some i => some i
-    | none => (earliestIn table.1 (row + 1)).bind (fun i => (locate i 0).map (i * 64 + ·)))
-  cases h : locate row col with
-  | some n =>
-    rw [h, First] at current
-    have pair := column_spec.mp current.1
-    refine ⟨pair.2, by dsimp [row, col] at *; omega, ?_⟩
-    intro j mem ge
-    by_cases eq : j / 64 = row
-    · have test := inside j mem
-      rw [eq] at test
-      have := current.2.2 _ test (by dsimp [row, col] at *; omega)
-      dsimp [row] at *
-      omega
-    · dsimp [row] at *
-      omega
-  | none =>
-    rw [h, First] at current
-    have beyond (i : Nat) (mem : i ∈ ids) (ge : start ≤ i) : row < i / 64 := by
-      by_cases eq : i / 64 = row
-      · have test := inside i mem
-        rw [eq] at test
-        have := current _ test
-        dsimp [row, col] at *
-        omega
-      · dsimp [row] at *
-        omega
-    cases t : earliestIn table.1 (row + 1) with
-    | none =>
-      rw [t, First] at top
-      intro i mem
-      have := top _ (List.mem_map_of_mem mem)
-      exact Nat.lt_of_not_ge fun ge => Nat.not_lt_of_ge (beyond i mem ge) this
-    | some r =>
-      rw [t, First] at top
-      obtain ⟨j, mem, rfl⟩ := List.mem_map.mp top.1
-      have next : First (columns ids (j / 64)) 0 (locate (j / 64) 0) := row_search ids _ (bound _ mem)
-      cases n : locate (j / 64) 0 with
-      | none =>
-        rw [n, First] at next
-        have := next _ (inside j mem)
-        omega
-      | some k =>
-        rw [n, First] at next
-        change First ids start ((locate (j / 64) 0).map (j / 64 * 64 + ·))
-        rw [n]
-        have pair := column_spec.mp next.1
-        refine ⟨pair.2, by dsimp [row] at *; omega, ?_⟩
-        intro i hmem hi
-        change j / 64 * 64 + k ≤ i
-        have := top.2.2 _ (List.mem_map_of_mem hmem) (beyond _ hmem hi)
-        by_cases eq : i / 64 = j / 64
-        · have test := inside i hmem
-          rw [eq] at test
-          have := next.2.2 _ test (Nat.zero_le _)
-          omega
-        · omega
-
-def occupied (sizes : List Nat) := directory (sizes.map (slot 12))
-
-def route (request offset : Nat) (sizes skipped rest : List Nat) (before after : Index) : Bool :=
+def route (request offset : Nat) (sizes skipped rest : List Nat) (before after : Nat) : Bool :=
   decide (before = occupied sizes ∧ after = occupied rest ∧ request ≤ 2^33 ∧
     (∀ n ∈ sizes, n ≤ 2^33) ∧
-    (firstClass before (slot 12 request)).map (8 * ·) = some offset ∧
-    skipped.Pairwise (· < ·) ∧ ∀ n ∈ skipped, n < request ∧ n ∈ sizes)
+    (earliestIn before (slot 8 request)).map (8 * ·) = some offset ∧
+    request % 8 = 0 ∧ skipped.Pairwise (· < ·) ∧
+    (∀ n ∈ skipped, n ∈ sizes ∧ n < request ∧ slot 8 n = slot 8 request) ∧
+    ∀ n ∈ sizes, n < request → slot 8 n = slot 8 request → n ∈ skipped)
 
 theorem route_sound
     (h : route request offset sizes skipped rest before after = true) :
     before = occupied sizes ∧ after = occupied rest ∧
-    (∃ s ∈ sizes, offset = 8 * slot 12 s ∧ slot 12 request ≤ slot 12 s) ∧
-    (∀ s ∈ sizes, request ≤ s → offset ≤ 8 * slot 12 s) ∧
-    skipped.Nodup ∧ ∀ n ∈ skipped, n < request := by
+    (∃ s ∈ sizes, offset = 8 * slot 8 s ∧ slot 8 request ≤ slot 8 s) ∧
+    (∀ s ∈ sizes, request ≤ s → offset ≤ 8 * slot 8 s) ∧
+    skipped.Nodup ∧ (∀ n ∈ skipped, 256 ≤ n ∧ n < request) ∧
+    ∀ n ∈ sizes, n < request → slot 8 n = slot 8 request → n ∈ skipped := by
   simp only [route, decide_eq_true_eq] at h
-  obtain ⟨rfl, rfl, size, small, found, increasing, short⟩ := h
-  have bound : ∀ i ∈ sizes.map (slot 12), i / 64 < 9 := by
+  obtain ⟨rfl, rfl, size, small, found, aligned, increasing, short, allShort⟩ := h
+  have bound : ∀ i ∈ sizes.map (slot 8), i < 64 := by
     intro i hi
     obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hi
-    exact (fits_index (small x hx)).1
-  have first := firstClass_sound bound (fits_index size).1
+    exact Nat.lt_trans (fits_index (small x hx)).1 (by decide)
+  have first := word_search bound (slot 8 request)
   unfold occupied at found
-  cases eq : firstClass (directory (sizes.map (slot 12))) (slot 12 request) with
+  cases eq : earliestIn (mask (sizes.map (slot 8))) (slot 8 request) with
   | none => simp [eq] at found
   | some i =>
     rw [eq, First] at first
@@ -276,9 +180,12 @@ theorem route_sound
     obtain ⟨s, mem, rfl⟩ := List.mem_map.mp first.1
     subst offset
     refine ⟨rfl, rfl, ⟨s, mem, rfl, first.2.1⟩, ?_,
-      increasing.imp (fun lt => Nat.ne_of_lt lt), fun n h => (short n h).1⟩
+      increasing.imp (fun lt => Nat.ne_of_lt lt), ?_, allShort⟩
     intro x hx le
-    exact Nat.mul_le_mul_left _ (first.2.2 _ (List.mem_map.mpr ⟨x, hx, rfl⟩) (monotone 12 le))
+    exact Nat.mul_le_mul_left _ (first.2.2 _ (List.mem_map.mpr ⟨x, hx, rfl⟩) (monotone 8 le))
+    intro n h
+    obtain ⟨_, lt, same⟩ := short n h
+    exact ⟨has_link aligned lt same, lt⟩
 
 -- A link to the last copy skips exactly the short prefix, including
 -- a group of size one. It never changes the surviving links.

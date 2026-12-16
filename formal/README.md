@@ -842,12 +842,14 @@ the child.
 
 [Free-run tests](../tool/formal_spans.dart) know the holes from the
 allocations and which objects remain rooted. They observe the first bin
-address and skipped sizes. The directory is reconstructed from those
-holes. For each row the highest remaining bit selects its first eligible
-class. A miss searches higher rows, so three word probes suffice even
-when no class remains. The checker rejects a wrong head offset and a
-changed occupancy bit. Monotonicity excludes an earlier size class from
-a successful search. A skipped group contains only shorter runs.
+address and skipped sizes. The mask is reconstructed from those
+holes. The highest remaining bit selects the first eligible class. The
+largest class and the next search position fit in the 64-bit word.
+The checker rejects a wrong head offset and a changed occupancy bit.
+Monotonicity excludes an earlier size class from a successful search.
+The observed skips cover each distinct shorter size in the requested
+class once. For an aligned request, each has space for the third word
+that links to the last run of its size.
 Each step consumes a group or advances a bounded size index. The tests
 drain the resulting grants, including reinserted tails, without collecting.
 The checker proves disjointness from live storage and coverage of every

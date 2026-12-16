@@ -795,7 +795,7 @@ bytes of arena. Rounding each end of a live run to whole lines can keep
 up to 24 unused bytes per end at eight-byte alignment. With only small fixed
 instances, marking both endpoints can cover whole groups of eight lines at
 once. Their collector needs no index. A program using only the fixed-size
-services needs 88 bytes of state. The full state takes 11,688 bytes.
+services needs 88 bytes of state. The full state takes 7,808 bytes.
 At full collection the heap clears occupancy for the two
 reached intervals and resets the group and free-run tables with `memset`.
 No clear touches the unused gap between them.
@@ -829,13 +829,15 @@ governs growth after reusable space runs out.
 
 A skipped run or grant tail of at least 16 bytes joins a size index. The
 first two words in free space store a link and the end address. Lengths
-below 4 KiB have exact eight-byte classes. Larger lengths share a class
-per exponent, in increasing order. A third word points to the last run of
-the same length. Two levels of occupancy bits find a nonempty class in
-constant time. Only the requested logarithmic class can contain shorter
-runs. Search and insertion traverse at most its distinct lengths, skipping
-duplicates in one step. Removing a run changes just its incoming link and
-the occupancy bits. A split leaves a disjoint suffix. The next collection
+below 256 bytes have exact eight-byte classes. Larger lengths share a
+class per exponent, in increasing order. A third word points to the last
+run of the same length. The 58 classes and the position just past them
+fit in one word. Shifting and counting leading zeros finds the first
+nonempty class in constant time. Only the requested class can contain a
+run too short to use. Search and insertion examine at most one run per
+distinct length in that class. Each skip consumes a length or advances to
+a higher class. Removing a run changes just its incoming link and the
+occupancy bit. A split leaves a disjoint suffix. The next collection
 discards the index, so no unmarked data needs a trace.
 
 [HeapPlan](pub/dartc_runtime/lib/src/heap.dart) reserves the full index

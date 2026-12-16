@@ -51,14 +51,13 @@ const _top = 128, _spent = 136;
 const _back = 144, _bscan = 152;
 const _ahead = _bscan + 8, _edge = _ahead + 8;
 
-// A group spans two words of occupancy bits. Even unaligned it
-// includes a full word. Index shorter runs in exact eight-byte steps.
-const _groupShift = 12, _group = 1 << _groupShift;
+// The largest power-of-two cutoff whose classes fit in one word.
+// Short runs have one class per word. Wider runs share an exponent.
+const _bucketShift = 8, _cutoff = 1 << _bucketShift;
 const _ways = 1 << 6, _slots = ((_lastFixed - _minimum) ~/ 8 + 1) * _ways;
-const _buckets = _group ~/ 8 + 34 - _groupShift;
+const _buckets = _cutoff ~/ 8 + 34 - _bucketShift;
 const _leases = _edge + 8;
-const _occupied = _leases + _slots * 16;
-const _free = _occupied + ((_buckets + 63) ~/ 64) * 8;
+const _free = _leases + _slots * 16;
 const heapStateBytes = _free + _buckets * 8;
 const _reuse = (library: 'dartc:runtime', name: 'refill');
 
@@ -304,7 +303,7 @@ LirFunction _array(PageServices pages, Declaration id, int stride, bool alone) {
   final stop = test.add(LoadWord(heap, .word, _limit));
   final begin = test.add(LoadWord(heap, .word, _cursor));
   final left = test.distance(begin, stop);
-  final maximum = test.number(_group);
+  final maximum = test.number(_wide);
   final raw = test.smaller(left, maximum);
   final short = test.add(SignedLessI64(raw, test.number(2 * fixed)));
   test.end = Branch(short, global.edge(), refill.edge());

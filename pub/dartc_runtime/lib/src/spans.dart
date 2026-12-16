@@ -8,19 +8,19 @@ extension on WordBlock {
 
   ValueId bucket(ValueId bytes) {
     final row = add(
-      SubI64(number(_group ~/ 8 + 63 - _groupShift), add(CountZerosI64(bytes))),
+      SubI64(
+        number(_cutoff ~/ 8 + 63 - _bucketShift),
+        add(CountZerosI64(bytes)),
+      ),
     );
     final small = add(UnsignedDivideI64(bytes, number(8)));
     return add(
-      SelectI64(add(SignedLessI64(bytes, number(_group))), small, row),
+      SelectI64(add(SignedLessI64(bytes, number(_cutoff))), small, row),
     );
   }
 
   ValueId head(ValueId heap, ValueId ordinal) =>
       advance(offset(heap, _free), ordinal, 8);
-  ValueId page(ValueId ordinal) => add(UnsignedDivideI64(ordinal, number(64)));
-  ValueId bitmap(ValueId heap, ValueId index) =>
-      advance(offset(heap, _occupied), index, 8);
   ValueId bit(ValueId ordinal) =>
       add(ShiftLeftI64(number(1), add(SubI64(number(63), ordinal))));
 }
@@ -57,66 +57,33 @@ void _takeSpan(
   Edge miss,
   WordBlock found,
 ) {
-  final bucket = f.block(),
-      seek = f.block(1),
-      select = f.block(1),
-      check = f.block(2),
-      pop = f.block(2);
+  final bucket = f.block(), seek = f.block(1), select = f.block();
+  final check = f.block(2), pop = f.block(2);
   final top = entry.add(LoadWord(heap, .word, _top));
   entry.end = Branch(top, bucket.edge(), miss);
-  final first = bucket.bucket(n);
-  bucket.end = Jump(seek.edge([first]));
+  bucket.end = Jump(seek.edge([bucket.bucket(n)]));
   final from = seek.parameters.single;
-  final row = seek.page(from);
-  // Search the requested row directly. Only a miss needs the summary,
-  // and then the selected row has no classes to exclude.
-  final here = seek.add(LoadWord(seek.bitmap(heap, row), .word));
-  final bits = seek.add(ShiftLeftI64(here, from));
-  final skip = f.block(), later = f.block(), hit = f.block();
-  seek.end = Branch(bits, hit.edge(), skip.edge());
-  hit.end = Jump(
-    select.edge([hit.add(AddI64(from, hit.add(CountZerosI64(bits))))]),
-  );
-  final next = skip.offset(row, 1);
-  final rest = skip.add(ShiftLeftI64(top, next));
-  skip.end = Branch(rest, later.edge(), miss);
-  final following = later.add(AddI64(next, later.add(CountZerosI64(rest))));
-  final available = later.add(LoadWord(later.bitmap(heap, following), .word));
-  final index = later.add(
-    AddI64(later.scaled(following, 64), later.add(CountZerosI64(available))),
-  );
-  later.end = Jump(select.edge([index]));
-  final idx = select.parameters.single;
+  final bits = seek.add(ShiftLeftI64(top, from));
+  seek.end = Branch(bits, select.edge(), miss);
+  final idx = select.add(AddI64(from, select.add(CountZerosI64(bits))));
   final slot = select.head(heap, idx);
-  final inClass = select.add(EqualI64(first, idx));
-  final separate = select.add(SignedLessI64(n, select.number(_group)));
-  final need = select.add(SelectI64(separate, select.number(0), inClass));
-  final inspect = f.block(), direct = f.block();
-  select.end = Branch(need, inspect.edge(), direct.edge());
-  direct.end = Jump(pop.edge([slot, direct.add(LoadWord(slot, .word))]));
-  _position(f, inspect, slot, n, check);
+  _position(f, select, slot, n, check);
   final [link, foundAt] = check.parameters;
   check.end = Branch(
     foundAt,
     pop.edge([link, foundAt]),
-    seek.edge([check.offset(first, 1)]),
+    seek.edge([check.offset(idx, 1)]),
   );
   final [prev, run] = pop.parameters;
   final after = pop.add(LoadWord(run, .word));
   pop.add(StoreWord(prev, after, .word));
   final occupied = pop.add(LoadWord(slot, .word));
-  final clear = f.block(), last = f.block();
+  final clear = f.block();
   final take = found.edge([run, pop.add(LoadWord(run, .word, 8))]);
   pop.end = Branch(occupied, take, clear.edge());
-  final r = clear.page(idx);
-  final mask = clear.bitmap(heap, r);
-  final word = clear.add(LoadWord(mask, .word));
-  final marked = clear.add(SubI64(word, clear.bit(idx)));
-  clear.add(StoreWord(mask, marked, .word));
-  clear.end = Branch(marked, take, last.edge());
-  final empty = last.add(SubI64(top, last.bit(r)));
-  last.add(StoreWord(heap, empty, .word, _top));
-  last.end = Jump(take);
+  final empty = clear.add(SubI64(top, clear.bit(idx)));
+  clear.add(StoreWord(heap, empty, .word, _top));
+  clear.end = Jump(take);
 }
 
 void _insert(
@@ -134,16 +101,14 @@ void _insert(
   final old = save.add(LoadWord(slot, .word));
   save.end = Branch(old, insert.edge(), mark.edge());
   final top = mark.add(LoadWord(heap, .word, _top));
-  final r = mark.page(ordinal);
-  final map = mark.bitmap(heap, r);
-  final word = mark.add(LoadWord(map, .word));
-  mark.add(StoreWord(map, mark.add(OrI64(word, mark.bit(ordinal))), .word));
-  mark.add(StoreWord(heap, mark.add(OrI64(top, mark.bit(r))), .word, _top));
+  mark.add(
+    StoreWord(heap, mark.add(OrI64(top, mark.bit(ordinal))), .word, _top),
+  );
   mark.end = Jump(insert.edge());
   insert.add(StoreWord(begin, stop, .word, 8));
   final small = f.block(), large = f.block(), push = f.block(2);
   insert.end = Branch(
-    insert.add(SignedLessI64(length, insert.number(_group))),
+    insert.add(SignedLessI64(length, insert.number(_cutoff))),
     small.edge(),
     large.edge(),
   );
@@ -276,13 +241,13 @@ final class _Refill() {
         test = f.block(),
         take = f.block();
     probe.end = Branch(
-      probe.add(SignedLessI64(probe.number(_group), n)),
+      probe.add(SignedLessI64(probe.number(_wide), n)),
       miss,
       slots.edge([probe.offset(heap, _leases)]),
     );
     final ptr = slots.parameters.single;
     slots.end = Branch(
-      slots.add(SignedLessI64(ptr, slots.offset(heap, _occupied))),
+      slots.add(SignedLessI64(ptr, slots.offset(heap, _free))),
       test.edge(),
       miss,
     );

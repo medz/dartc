@@ -34,13 +34,9 @@ int _spanSearches(List<String> lines) {
 /// The first table access selects a size class. The mapped end of a
 /// shorter run reveals each inspected size, independently of the table.
 final class _SpanRoute(List<(int, int)> free) {
-  // The grant slots and nine row masks precede the head table.
-  static const _table = 176 + 7 * 64 * 16 + 9 * 8;
-  String index(int Function(int) state, {bool flip = false}) {
-    final rows = [for (var i = 9; i > 0; i--) _nat64(state(_table - i * 8))];
-    final top = state(128);
-    return '(${_nat64(flip ? top ^ 1 : top)}, $rows)';
-  }
+  static const _table = 176 + 7 * 64 * 16;
+  String index(int Function(int) state, {bool flip = false}) =>
+      _nat64(state(128) ^ (flip ? 1 : 0)).toString();
 
   final _lengths = {for (final (lo, hi) in free) lo + 8: hi - lo};
   final _probes = <(int, int)>[];
