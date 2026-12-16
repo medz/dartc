@@ -10,7 +10,7 @@ proof does not cover fails.
 | --- | --- | --- |
 | [Placement](lean/dartc/lowering/placement.lean) | Each candidate stays in the frame exactly when its address reaches no escaping use | Forward paths in the original MIR, storage chosen by `placeInstances` and a reversal of each decision kind |
 | [Object layouts](lean/dartc/runtime/layout.lean) | Both constant and indexed scans read exactly the declared reference words. Both allocation entries advance by the full object size. Only a caller that initializes every field can receive stale words. | Actual loads and marks across cycles, encoded `HeapLayout` words and grants from both entries on a hit and after reclaiming a dead array |
-| [Allocation calls](lean/dartc/isa/allocation.lean) | Each direct call supplies the object width or array length under the target ABI | Caller instructions, relocation and the frame reader at the relocated return PC |
+| [Allocation calls](lean/dartc/isa/allocation.lean) | Each direct call supplies the object width or array length under the target ABI | Caller instructions, relocation, final layout table and the frame reader at the relocated return PC |
 | [Contiguous stores](lean/dartc/isa/series.lean) | Vector lanes preserve field order. A final scalar store clears exactly one word. | [The emitted leaf functions](../tool/formal_series.dart) bind the values, bases, widths and displacements to the original stores. |
 | [Frame index](lean/dartc/runtime/frames.lean) | A bounded scan finds the same plan as the ordered list of return PCs, including misses | Directory and key bytes from `FrameTable` and addresses returned by the emitted lookup LIR |
 | [Frame descriptions](lean/dartc/runtime/descriptors.lean) | Slot and register masks, save locations and visits across frames | Plan bytes and root reads by the collector, including corrupt images |
@@ -903,7 +903,11 @@ a native finalizer reentering Dart.
 ## Allocation calls
 
 [Allocation sites](../tool/formal_allocation.dart) assemble a caller and
-its reachable services on all three targets. The checker reads each
+its reachable services on all three targets. They describe the source
+fields through the driver and read the resulting object constants. The
+layout checker compares the table to the declared field positions and
+inline stride. Moving one strong offset by one word fails even when the
+field count is unchanged. The instruction checker reads each
 relocation, the instructions that supply the tag and optional second
 word, and the root at the relocated return PC. A branch spanning the
 sites forces displacement growth on x64. The fixed entries encode a

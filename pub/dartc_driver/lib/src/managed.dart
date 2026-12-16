@@ -71,6 +71,11 @@ enum HeapEntry(
     ..._fixed.values,
   ];
 
+  static final _services = {
+    for (final e in entries) e.symbol: e.declaration,
+    for (final id in referenceAllocations.values) _serviceSymbol(id): id,
+  };
+
   static HeapCall allocation(int fixed, {required bool? references}) =>
       switch (references) {
         null => _fixed[fixed] ?? entries[reserve.index],
@@ -80,25 +85,11 @@ enum HeapEntry(
 }
 
 /// A single heap per isolate, including the roots held by the SDK.
-final class ManagedHeap._({
-  required String globals,
-  required int first,
-  required int count,
-  required String? suspended,
-  required final bool collectsAlways,
-}) {
-  final HeapRoots roots = HeapRoots(
-    globals: globals,
-    first: first,
-    count: count,
-    suspended: suspended,
-  );
-
-  final classes = <int, HeapLayout>{};
+final class ManagedHeap._(final HeapRoots _roots, final bool _collectsAlways) {
+  final _classes = <int, HeapLayout>{};
   static const format = heapFormat;
   static const storage = heapState;
   Uint8List get initialState => Uint8List(heapStateBytes);
-  static final _services = {for (final e in HeapEntry.entries) e.symbol};
 
   static ManagedHeap? forCalls(
     Iterable<String> calls,
@@ -110,16 +101,16 @@ final class ManagedHeap._({
     required bool collectsAlways,
     required bool sharedClasses,
   }) {
-    if (!sharedClasses && !calls.any(_services.contains)) {
+    if (!sharedClasses && !calls.any(HeapEntry._services.containsKey)) {
       return null;
     }
-    final heap = ManagedHeap._(
+    final roots = HeapRoots(
       globals: globals,
       first: first,
       count: count,
       suspended: suspended,
-      collectsAlways: collectsAlways,
     );
+    final heap = ManagedHeap._(roots, collectsAlways);
     describe(heap);
     return heap;
   }
@@ -140,7 +131,7 @@ final class ManagedHeap._({
         nativeWords.add(i);
       }
     }
-    classes[tag] = HeapLayout(
+    _classes[tag] = HeapLayout(
       fields.length,
       strong,
       stride: switch (references) {
@@ -179,7 +170,7 @@ final class ProgramAssembly(
 }) {
   final _points = <Safepoint>[];
   late final _fixed = {
-    ...ManagedHeap._services,
+    ...HeapEntry._services.keys,
     linuxMainStack,
     ...?compiler?._symbols.values,
   };
@@ -230,7 +221,7 @@ final class ProgramAssembly(
   }) {
     final bridge = compiler?.compile(
       imports,
-      everyAllocation: heap?.collectsAlways ?? false,
+      everyAllocation: heap?._collectsAlways ?? false,
       isolated: isolated,
       contract: contract,
       callers: prefix.relocations,
@@ -252,9 +243,9 @@ final class ProgramAssembly(
         ..._managedServices(
           target,
           HeapPlan(
-            heap.classes.values,
-            everyAllocation: heap.collectsAlways,
-            roots: heap.roots,
+            heap._classes.values,
+            everyAllocation: heap._collectsAlways,
+            roots: heap._roots,
           ),
           used,
           anchor,
@@ -285,7 +276,7 @@ final class ProgramAssembly(
     );
     if (heap != null) {
       constants.addAll(
-        _heapConstants(text, target, heap.classes, null, anchor),
+        _heapConstants(text, target, heap._classes, null, anchor),
       );
     }
     contract?._recordHeap(constants, heap == null ? 0 : heapStateBytes);
@@ -316,10 +307,8 @@ Iterable<LirFunction> _managedServices(
 }) {
   final calls = {
     if (used.contains(_serviceSymbol(settleResources))) settleResources,
-    for (final e in HeapEntry.entries)
-      if (used.contains(e.symbol)) e.declaration,
-    for (final id in referenceAllocations.values)
-      if (used.contains(_serviceSymbol(id))) id,
+    for (final MapEntry(:key, :value) in HeapEntry._services.entries)
+      if (used.contains(key)) value,
   };
   if (calls.isEmpty) return const [];
   final pages = _pages(linux: target.system == .linux);

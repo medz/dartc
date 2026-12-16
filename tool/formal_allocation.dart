@@ -23,22 +23,20 @@ void _allocationImage(List<String> lines, Target target) {
     for (final n in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 15]) (false, arg, n, false),
   ];
   final names = <String>{};
-  final classes = {3: HeapLayout(0, [], stride: 8)};
+  final fields = <int>{};
   final starts = <int>[];
   final far = CodeLabel();
   a.jump(far);
   for (final (i, (array, reg, n, incoming)) in inputs.indexed) {
     starts.add(a.offset);
     final tag = array ? 3 : n + 4;
-    final layout = classes.putIfAbsent(tag, () => HeapLayout(n, []));
-    final entry = HeapEntry.allocation(
-      layout.bytes,
-      references: array ? true : null,
-    );
+    if (!array) fields.add(n);
+    final width = array ? heapFormat.payload : heapFormat.allocationSize(n);
+    final entry = HeapEntry.allocation(width, references: array ? true : null);
     if (entry.result != .reference) throw StateError('Unrooted allocation');
     names.add(entry.symbol);
     a.constant(arm ? 0 : 7, tag);
-    if (entry.words == 2) a.constant(reg, array ? n : layout.bytes);
+    if (entry.words == 2) a.constant(reg, array ? n : width);
     if (incoming) a.bind(CodeLabel());
     program.call(
       a,
@@ -54,8 +52,9 @@ void _allocationImage(List<String> lines, Target target) {
     program,
     built,
     {heapState: 0},
-    classes,
+    fields,
     names,
+    lines,
   );
   final trace = _HeapTrace(arm ? 4 : 1, target.system == .linux)
     ..data(heapSafepoints, maps);
@@ -124,12 +123,26 @@ int _encodedSize(String symbol, String operation) {
   ProgramAssembly assembly,
   Assembly built,
   Map<String, int> isolated,
-  Map<int, HeapLayout> classes,
+  Set<int> widths,
   Set<String> names,
+  List<String> lines,
 ) {
   final heap = ManagedHeap.forCalls(
     names,
-    (h) => h.classes.addAll(classes),
+    (heap) {
+      heap.describeClass(3, [], references: true, registrations: false);
+      for (final n in widths) {
+        heap.describeClass(
+          n + 4,
+          [
+            for (var i = 0; i < n; i++)
+              (reference: i.isEven, weak: false, integer: i.isOdd),
+          ],
+          references: null,
+          registrations: false,
+        );
+      }
+    },
     globals: 'globals',
     first: 0,
     count: 0,
@@ -151,6 +164,33 @@ int _encodedSize(String symbol, String operation) {
     buildId: null,
     heap: heap,
   );
+  // Read the table selected by the final relocations. Derive the strong
+  // offsets from the input fields, independently of the descriptor.
+  final table = ByteData.sublistView(data[heapLayouts]!);
+  final words = [
+    for (var i = 0; i < table.lengthInBytes; i += 4)
+      table.getUint32(i, .little),
+  ];
+  void check(int tag, int n, int stride, int bytes) {
+    final refs = [for (var i = 0; i < n; i += 2) i];
+    final shape = '⟨$tag, $n, $refs, $stride, []⟩';
+    final offsets = List.generate(n, heapFormat.offsetOf);
+    lines.add(
+      'example : accepts $words $shape $bytes $offsets = true := by decide +kernel',
+    );
+    lines.add('example : extended $words $shape = true := by decide +kernel');
+    if (n == 3) {
+      final other = [...words]..[words[tag] ~/ 4 + 2] += 8;
+      lines.add(
+        'example : accepts $other $shape $bytes $offsets = false := by decide +kernel',
+      );
+    }
+  }
+
+  check(3, 0, 8, heapFormat.payload);
+  for (final n in widths) {
+    check(n + 4, n, 0, heapFormat.allocationSize(n));
+  }
   return (object.text, data[heapSafepoints]!);
 }
 
