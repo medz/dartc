@@ -112,10 +112,16 @@ extension on _Emitter {
     const cx = X64Assembler.rcx;
     final count = alloc.locations[right];
     final save = d != cx && count != const Location.inRegister(cx);
-    final result = d == cx || count == Location.inRegister(d) ? _tmp : d;
-    _into(result, left);
+    // A dying count can share the result. Read it before writing the
+    // destination, unless moving it to RCX would overwrite the input.
+    final aliases = count == Location.inRegister(d);
+    final early =
+        aliases && alloc.locations[left] != const Location.inRegister(cx);
+    final result = d == cx || (aliases && !early) ? _tmp : d;
+    if (!early) _into(result, left);
     if (save) _copy(_other, cx);
     _into(cx, right);
+    if (early) _into(result, left);
     a.shiftByCl(.shl, result);
     if (save) _copy(cx, _other);
     _copy(d, result);

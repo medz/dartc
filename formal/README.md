@@ -14,7 +14,7 @@ proof does not cover fails.
 | [Contiguous stores](lean/dartc/isa/series.lean) | Vector lanes preserve field order. A final scalar store clears exactly one word. | [The emitted leaf functions](../tool/formal_series.dart) bind the values, bases, widths and displacements to the original stores. |
 | [Frame index](lean/dartc/runtime/frames.lean) | A bounded scan finds the same plan as the ordered list of return PCs, including misses | Directory and key bytes from `FrameTable` and addresses returned by the emitted lookup LIR |
 | [Frame descriptions](lean/dartc/runtime/descriptors.lean) | Slot and register masks, save locations and visits across frames | Plan bytes and root reads by the collector, including corrupt images |
-| [Heap instructions](lean/dartc/isa/heap.lean) | Bit scans, immediate stores and paired initialization preserve their word contracts | AArch64 and System V x64 leaves and the ARM64 clear loop with deliberate encoding errors |
+| [Heap instructions](lean/dartc/isa/heap.lean) | Bit scans, shifts, immediate stores and paired initialization preserve their word contracts | AArch64 and System V x64 leaves and the ARM64 clear loop with deliberate encoding errors |
 | [Collection](lean/dartc/runtime/collection.lean) | Every reachable object survives an accepted trace | Emitted call maps and reads, marks and contents from the heap services |
 | [Linux command stack](lean/dartc/runtime/linux_stack.lean) | The guard lies within the process limit or comes from pthreads. Each acquired descriptor and attribute is released once. | [Driver LIR and calls](../tool/formal_linux.dart) with injected system responses, including errors and a zero descriptor |
 | [Single reservation](lean/dartc/runtime/initial.lean) | Across any finite path at most one request executes. A successful mapping contains its header and a failed one receives no writes. | [Actual command and allocator LIR](../tool/formal_initial.dart), with every edge, page arguments, writes, aborts and returned addresses |
@@ -928,6 +928,15 @@ The checker also decodes direct x64 stores through the returned address
 and checks displacement, width and all written bits including sign extension.
 The binding changes a register, the zero result, flags, mask, width,
 displacement and constant in negative controls.
+
+For x64 shifts the binding passes the result to one of four word
+arguments in a tail call. The checker follows register moves and SHL
+through the emitted bytes up to the jump. The result must use the
+low six bits of the original count, and each other argument must keep
+its input value. R10 and R11 are scratch registers. The binding checks
+the jump relocation and rejects clobbering a live argument even when
+the shifted result is correct. The proof assumes the System V register
+assignment and a linker that resolves the recorded tail jump.
 
 For a heap at offset zero, the ABI keeps the isolate base in x28 on both
 AArch64 hosts and R15 on x64. The binding checks that loads from these

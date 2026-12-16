@@ -262,6 +262,50 @@ theorem bits_sound (h : bits arm amd kind live = true) (x y z : W) :
   cases kind <;> simp only [low, BitVec.shiftLeft_eq']
 
 
+-- The destination of a variable shift may be the dying count, RCX or
+-- neither. Track the incoming registers through MOV and SHL up to the
+-- outgoing tail call, including the other arguments that remain live.
+inductive Operand where
+  | source (r : Nat)
+  | shifted (value count : Operand)
+  deriving DecidableEq
+
+def Operand.eval (r : Nat → W) : Operand → W
+  | .source k => r k
+  | .shifted v c => v.eval r <<< ((c.eval r).toNat % 64)
+
+def shiftArgs := [7,6,2,1]
+
+def transfer (v : Nat → Operand) : List Nat → Option (List Operand)
+  | [0xe9,0,0,0,0] => some (shiftArgs.map v)
+  | rex::op::rm::rest => do
+    guard (0x48 ≤ rex ∧ rex ≤ 0x4f ∧ 0xc0 ≤ rm ∧ rm < 256)
+    let d := rm % 8 + 8 * (rex % 2)
+    guard (d ∈ shiftArgs ∨ d = 10 ∨ d = 11)
+    let x ← match op with
+      | 0x89 => some (v (rm / 8 % 8 + 8 * (rex / 4 % 2)))
+      | 0xd3 => if rm / 8 % 8 = 4 then some (.shifted (v d) (v 1)) else none
+      | _ => none
+    transfer (fun i => if i = d then x else v i) rest
+  | _ => none
+
+def passesShift (code : List Nat) (a b d : Nat) : Bool :=
+  decide (d ∈ shiftArgs ∧ transfer .source code = some (shiftArgs.map fun i =>
+    if i = d then .shifted (.source a) (.source b) else .source i))
+
+theorem passesShift_sound (h : passesShift code a b d = true) (r : Nat → W) :
+    (transfer .source code).map (List.map (Operand.eval r)) =
+      some (shiftArgs.map fun i => if i = d then r a <<< (r b &&& 63) else r i) := by
+  have low : (r b).toNat % 64 = (r b &&& 63).toNat := by
+    rw [BitVec.toNat_and]
+    exact (Nat.and_two_pow_sub_one_eq_mod (r b).toNat 6).symm
+  simp only [passesShift, decide_eq_true_eq] at h
+  rw [h.2, Option.map_some, List.map_map]
+  congr 2
+  funext i
+  simp only [Function.comp_apply]
+  split <;> simp only [Operand.eval, low, BitVec.shiftLeft_eq']
+
 -- A signed immediate in an x64 group-1 operation extends to 64 bits.
 def constantMask (code : List Nat) : Option W := do
   let 0x48::0x89::0xf8::0x48::op::0xe0::rest := code | none

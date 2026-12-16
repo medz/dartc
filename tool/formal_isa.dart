@@ -10,6 +10,7 @@ Future<void> _checkIsa(String lean, String bin) async {
   final random = Random(363);
   final heap =
       _heapWords(out) + _heapBases(out) + _arenaTest(out) + _bitOperations(out);
+  _rewrote(_shiftArguments(out), 'x64 shift operands across a tail call');
   _rewrote(heap, 'heap memory instructions');
   _rewrote(_byteInstructions(out, random), 'indexed byte instructions');
   _rewrote(_unsignedComparisons(out), 'unsigned comparisons');
@@ -294,6 +295,44 @@ int _x86Branches(StringBuffer out, Random random) {
     );
   }
   return count;
+}
+
+// The result replaces one argument of a tail call. RCX, the hardware
+// shift count, is also the fourth argument in the target ABI.
+int _shiftArguments(StringBuffer out) {
+  const id = (library: 'formal', name: 'moveCount');
+  const sink = (library: 'formal', name: 'receive');
+  const registers = [7, 6, 2, 1];
+  final cases = [
+    for (final x in [0, 1, 3])
+      for (final y in [1, 3])
+        for (final d in [0, 1, 3]) (x, y, d),
+  ];
+  for (final (x, y, d) in cases) {
+    final f = WordBuilder(id), b = f.block(registers.length);
+    final args = [...b.parameters];
+    args[d] = b.add(ShiftLeftI64(args[x], args[y]));
+    b.end = Return(b.add(CallDirect(sink, args)));
+    final body = f.finish();
+    verifyLir(body, {id: 4, sink: 4});
+    final text = compileFunction(body, id.name, (d) => d.name);
+    final jump = text.relocations.single;
+    if (jump.symbol != sink.name || jump.offset != text.code.length - 4) {
+      throw StateError('Shift result did not reach the tail call');
+    }
+    void check(List<int> bytes, bool valid) => out.writeln(
+      'example : heap_words.passesShift $bytes '
+      '${registers[x]} ${registers[y]} ${registers[d]} = $valid := by decide +kernel',
+    );
+    final code = text.code;
+    check(code, true);
+    check([...code]..[code.indexOf(0xd3) + 1] ^= 1, false);
+    if (d == y && d == 1) {
+      // Overwrite the live fourth argument with the correct result.
+      check([...code]..insertAll(jump.offset - 1, [0x48, 0x89, 0xf1]), false);
+    }
+  }
+  return cases.length;
 }
 
 /// Passing a live index in RCX also checks the implicit operand of SHL.
