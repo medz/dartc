@@ -87,17 +87,6 @@ final class _RegistrationSite(
   late final mir = _ResourceMir(ctor.declaration);
   int count = 0;
 
-  MirFunction _edit(
-    MirFunction f,
-    Iterable<_MirDef> Function(_MirDef) change,
-  ) => f.withBlocks([
-    for (final b in f.blocks)
-      BasicBlock(b.id, b.parameters, b.definitions.expand(change), b.end),
-  ]);
-
-  MirFunction _change(MirFunction f, MirOp from, MirOp? to) =>
-      _edit(f, (d) => d.$2 == from ? [if (to != null) (d.$1, to)] : [d]);
-
   MirFunction _resolve(MirFunction f) {
     final selected = scopeRegistrations({...library, f.declaration: f});
     final result = selected[f.declaration]!;

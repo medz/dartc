@@ -13,6 +13,8 @@ import '../bench/compare.dart';
 import '../bench/parallel.dart' show buildProbe, observeBatch;
 import '../bench/run.dart' show BenchmarkProgram, benchmarkPrograms;
 
+import 'heap_inputs.dart';
+
 part 'heap_history.dart';
 part 'heap_lifetimes.dart';
 part 'heap_workloads.dart';

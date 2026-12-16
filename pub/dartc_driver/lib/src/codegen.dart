@@ -20,25 +20,14 @@ final class _Codegen(
     assert(asserts = true);
     final verifies = verifiesSsa ?? asserts;
     _signatures = verifies
-        ? {
-            consoleLine: 1,
+        ? Map.of(const {
+            ...libraryServices,
             decimalLine: 1,
-            parseArgument: 2,
-            commandError: 1,
-            findProperty: 2,
-            detachEvents: 2,
-            settleResources: 3,
-            registerResource: 1,
-            accountExternal: 1,
-            nativeAllocate: 1,
-            nativeFree: 1,
-            getConsoleHook: 0,
-            setConsoleHook: 1,
             decimalText: 2,
             allocateObject: 2,
             allocateBytes: 2,
             rememberStore: 1,
-          }
+          })
         : null;
   }
 
@@ -80,9 +69,17 @@ final class _Codegen(
     bool transfers = false,
     Map<String, int> isolated = const {},
   }) {
-    final prepared = checkBridgeStack
+    var prepared = checkBridgeStack
         ? bodies
         : _prepare(roots.toList(), bodies, constantResults);
+    if (simplifies && !checkBridgeStack) {
+      final folded = LeafInliner(prepared)
+          .inlineDifferences(maxValues: _maxMirValues);
+      if (folded.isNotEmpty) {
+        _verifyPrepared(folded.values);
+        prepared = _reachable({...prepared, ...folded}, roots);
+      }
+    }
     final ordered = prepared.values.toList();
     final needsClassTags = !simplifies || ordered.any(_readsTags);
     final heapCalls = usesHeap

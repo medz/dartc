@@ -555,7 +555,7 @@ void _checkSeeded(StringBuffer out, String guard, bool swapped, int captures) {
 
 Future<void> _checkParallel(String lean, String bin) async {
   final out = StringBuffer(
-    'import dartc.optimize.parallel\nimport dartc.optimize.tails\nimport dartc.optimize.reductions\nopen parallel mir\n',
+    'import dartc.optimize.parallel\nimport dartc.optimize.tails\nimport dartc.optimize.differences\nopen parallel mir\n',
   );
   final random = Random(392);
   const groups = 24;
@@ -578,6 +578,7 @@ Future<void> _checkParallel(String lean, String bin) async {
       _checkReduction(out, guard, term);
     }
   }
+  await _differences(out);
   final file = File('$lean/.lake/Parallel.lean')..writeAsStringSync('$out');
   await _run(['$bin/lake', 'env', '$bin/lean', file.path], lean);
   stdout.writeln('Lean accepts $groups native call groups and 33 reductions.');

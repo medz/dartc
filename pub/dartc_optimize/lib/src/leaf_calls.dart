@@ -135,21 +135,51 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
       return null;
     }
     return _readers.putIfAbsent((body, limit), () {
-      final projection = _projectRead(_inline(body, limit, readers: false));
+      final projection = _projectRead(
+        _inline(body, limit, (c) => _leaf(c.target)),
+      );
       return projection == null ? null : _Leaf(projection);
     });
+  }
+
+  /// An adjacent difference is a leaf only where the counter is positive.
+  Map<Declaration, MirFunction> inlineDifferences({required int maxValues}) {
+    final forms = <Declaration, (int, _Leaf)>{
+      for (final f in _bodies.values)
+        if (f.blocks.length == 1 && f.blocks.single.end is Return)
+          f.declaration: ?_difference(f, _bodies),
+    };
+    if (forms.isEmpty) return const {};
+    final result = <Declaration, MirFunction>{};
+    for (final f in _bodies.values) {
+      if (!f.callees.any(forms.containsKey)) continue;
+      final bounds = _bounds(f);
+      final next = _inline(f, maxValues, (call) {
+        final form = forms[call.target];
+        if (form == null) return null;
+        final (slot, leaf) = form;
+        return (bounds[call.arguments[slot]]?.$1 ?? 0) > 0 ? leaf : null;
+      });
+      if (!identical(next, f)) result[f.declaration] = next;
+    }
+    return result;
   }
 
   /// Inlines small leaf bodies at ordinary and tail calls.
   MirFunction inline(MirFunction function, {required int maxValues}) =>
       _reader(function, maxValues)?.body ??
-      _inline(function, maxValues, readers: true);
+      _inline(
+        function,
+        maxValues,
+        (call) =>
+            _reader(_bodies[call.target], maxValues) ?? _leaf(call.target),
+      );
 
   MirFunction _inline(
     MirFunction function,
-    int maxValues, {
-    required bool readers,
-  }) {
+    int maxValues,
+    _Leaf? Function(StaticCall) select,
+  ) {
     final aliases = <ValueId, ValueId>{};
     final expansions = <ValueId, List<(ValueId, MirOp)>>{};
     final tails = <ValueId, MirFunction>{};
@@ -170,9 +200,7 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
         latest = op is NewInstance ? id : null;
         if (op is NewCells) localCells.add(id);
         if (op is! StaticCall) continue;
-        final callee =
-            (readers ? _reader(_bodies[op.target], maxValues) : null) ??
-            _leaf(op.target);
+        final callee = select(op);
         if (callee == null) continue;
         if (callee.parameter case final index?) {
           aliases[id] = op.arguments[index];

@@ -28,19 +28,21 @@ const bindingData = 'dartc.bindings';
 const consoleLine = (library: 'dart:_internal', name: 'printToConsole');
 const getConsoleHook = (library: 'dart:_internal', name: 'get:printToZone');
 const setConsoleHook = (library: 'dart:_internal', name: 'set:printToZone');
+
+/// Word counts of calls implemented by the runtime at the library boundary.
 const libraryServices = {
-  parseArgument,
-  commandError,
-  consoleLine,
-  getConsoleHook,
-  setConsoleHook,
-  findProperty,
-  detachEvents,
-  registerResource,
-  accountExternal,
-  settleResources,
-  nativeAllocate,
-  nativeFree,
+  parseArgument: 2,
+  commandError: 1,
+  consoleLine: 1,
+  getConsoleHook: 0,
+  setConsoleHook: 1,
+  findProperty: 2,
+  detachEvents: 2,
+  registerResource: 1,
+  accountExternal: 1,
+  settleResources: 3,
+  nativeAllocate: 1,
+  nativeFree: 1,
 };
 const decimalLine = (library: 'dartc:runtime', name: 'decimalLine');
 const decimalText = (library: 'dartc:runtime', name: 'decimalText');

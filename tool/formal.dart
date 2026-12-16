@@ -48,6 +48,7 @@ import 'package:dartc_runtime/dartc_runtime.dart';
 import 'package:dartc_runtime/io_queue.dart';
 import 'package:dartc_x86_64/dartc_x86_64.dart';
 
+import 'heap_inputs.dart';
 import 'setup.dart' as setup;
 
 part 'formal_affine.dart';
@@ -83,6 +84,7 @@ part 'formal_scopes.dart';
 part 'formal_projection.dart';
 part 'formal_linux.dart';
 part 'formal_loops.dart';
+part 'formal_differences.dart';
 part 'formal_parallel.dart';
 part 'formal_runs.dart';
 part 'formal_regions.dart';
@@ -498,6 +500,15 @@ Future<void> _run(List<String> command, String directory) async {
 /// Value numbers as a Lean list.
 String _values(Iterable<ValueId> vs) =>
     '[${vs.map((v) => v.index).join(', ')}]';
+
+MirFunction _edit(MirFunction f, Iterable<_MirDef> Function(_MirDef) change) =>
+    f.withBlocks([
+      for (final b in f.blocks)
+        BasicBlock(b.id, b.parameters, b.definitions.expand(change), b.end),
+    ]);
+
+MirFunction _change(MirFunction f, MirOp from, MirOp? to) =>
+    _edit(f, (d) => d.$2 == from ? [if (to != null) (d.$1, to)] : [d]);
 
 /// [body] as a Lean list of blocks for the models in `formal/lean`, whose
 /// blocks and transfers have one shape, with each operation as [op] writes it.

@@ -54,7 +54,7 @@ LibraryMir buildLibraryMir(
   Iterable<CompilationUnit> units, {
   TopLevelFunctionElement? entry,
   Iterable<CompilationUnit> Function(LibraryElement)? sdkUnits,
-  Set<Declaration> services = const {},
+  Map<Declaration, int> services = const {},
   Map<Declaration, int>? signatures,
   Set<Declaration>? scalarFunctions,
 }) {
@@ -69,8 +69,9 @@ LibraryMir buildLibraryMir(
   final executable = entry != null;
   Declaration request(ExecutableElement e, List<_Kind> args) {
     final id = _instance(e, args);
-    signatures?[id] = args.length;
-    if (!services.contains(id) && !declarations.containsKey(id)) {
+    final external = services[id];
+    signatures?[id] = external ?? args.length;
+    if (external == null && !declarations.containsKey(id)) {
       declarations[id] = e;
       pending[id] = (e, args);
     }

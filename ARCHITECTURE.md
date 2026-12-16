@@ -1182,6 +1182,13 @@ The partial sums combine with [wrapping 64-bit addition](src/sdk/std/lib/core/in
 A recurrence that uses a previous result to compute the next term keeps
 its original order.
 
+Before scheduling, the same recurrence analysis can eliminate two adjacent
+sums. With equal seeds and invariant arguments, `S(n) - S(n - 1)` is the
+last term for positive `n`. If that term is the index or an invariant
+argument, the inliner can use its value directly. Literals, masks and
+non-overflowing additions can establish the positive bound at a call.
+Other callers retain both sums and remain eligible for parallel execution.
+
 [Byte transfers](pub/dartc_runtime/lib/src/transfers.dart) use the same
 scheduler. The SDK checks bounds and representations before lending
 isolate-owned bytes. Only disjoint ranges can split. Overlap retains

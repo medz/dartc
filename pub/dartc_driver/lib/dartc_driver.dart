@@ -281,7 +281,7 @@ final class ObjectPlan(
     final reached = _references(selected, [root]);
     final missing = reached
         .where(
-          (id) => !selected.containsKey(id) && !libraryServices.contains(id),
+          (id) => !selected.containsKey(id) && !libraryServices.containsKey(id),
         )
         .firstOrNull;
     if (missing != null) {

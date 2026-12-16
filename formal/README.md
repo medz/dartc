@@ -51,6 +51,7 @@ proof does not cover fails.
 | [Local words](lean/dartc/optimize/localWords.lean) | Last writes and known native symbols give the same effect trace for arbitrary input values | [Placed bodies](../tool/formal_projection.dart), indirect and direct calls, private cells and fields |
 | [Independent calls](lean/dartc/optimize/parallel.lean) | Evaluating independent calls from one snapshot agrees with serial execution | Original MIR and the entire replacement from `ParallelCalls.schedule` |
 | [Range sums](lean/dartc/optimize/reductions.lean) | For the same term and invariant values, partitioning a nonnegative countdown preserves the folded word | Original and specialized MIR from `sumRange` for three guards, both seed positions and up to two captures |
+| [Adjacent sums](lean/dartc/optimize/differences.lean) | At a positive bound the difference is the last term, preserving observable operations and their arguments | `LeafInliner.inlineDifferences` on callback and finalizer calls, all three guards, both seed positions and invariant terms |
 | [Native batches](lean/dartc/runtime/ranges.lean) | A claim makes progress, accepted slices cover each index once, wrapping sums commute, split copies cannot overwrite a source byte and team size respects demand and limits | Observations of the scheduler, worker entries and transfer LIR |
 | [Thread lifetime](Threads.tla) | In the explored interleavings each claim has one owner, the caller waits for all publications and shutdown either joins every worker or aborts on a failed join | Claim, join and abort traces of the interpreted native services |
 | [Unsigned comparison](lean/dartc/isa/unsigned.lean) | Subtraction flags give word order, including a reversed comparison. | [Complete A64 and x64 bodies](../tool/formal_word_isa.dart) returning a bit, selecting a word or branching |
@@ -363,6 +364,19 @@ They do not derive that fact from MIR execution. Only positive counts
 split. An unsplit call retains its original high limit and uses zero as
 the lower bound. Negative counts, including wraparound with an equality
 guard, lie outside the fold identity.
+
+[`differences.sound`](lean/dartc/optimize/differences.lean) checks the
+countdown, the calling expression and the caller on both sides of inlining.
+The checker evaluates straight-line MIR symbolically. Each opaque effect
+gets the same arbitrary result at the same position in the two traces.
+The proof preserves all effect identities, operand values and the returned
+word. It relies on the counted loop's fold interpretation above, MIR typing,
+and the binding distinguishing effect payloads, including reference stores.
+An AND mask limits an unknown word. Addition must stay in the nonnegative
+signed half, and the larger bound must be strictly positive. The binding
+mutates both sides to the same invalid input, changes the step, seed,
+operand order or result, and removes or reclassifies a reference store.
+
 [Scheduling](lean/dartc/runtime/ranges.lean) proves coverage by descending
 intervals and equality of the partial sums under any completion order in
 64-bit arithmetic. A split transfer visits each destination byte once and
