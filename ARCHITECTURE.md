@@ -773,7 +773,7 @@ bytes of arena. Rounding each end of a live run to whole lines can keep
 up to 24 unused bytes per end at eight-byte alignment. With only small fixed
 instances, marking both endpoints can cover whole groups of eight lines at
 once. Their collector needs no index. A program using only the fixed-size
-services needs 96 bytes of state. The full state takes 11,696 bytes.
+services needs 88 bytes of state. The full state takes 11,688 bytes.
 At full collection the heap clears occupancy for the two
 reached intervals and resets the group and free-run tables with `memset`.
 No clear touches the unused gap between them.
@@ -837,7 +837,7 @@ The [reservation](pub/dartc_runtime/lib/src/collector.dart) maps only the
 arena on first use. The first and subsequent grants share a check against
 the reservation. The grant limit covers both the prior extent and this
 request. No other free runs compete for that range, so the same word
-serves as the arena bound. State ends at the grant number, byte 47.
+serves as the arena bound. State ends at the grant number, byte 39.
 The range test compares word offsets because the final grant can end
 inside a 32-byte mark granule.
 A single live slot or register, or incomplete caller information, keeps
@@ -969,10 +969,10 @@ a refill, still supplies the next iteration's actual argument.
 of calls whose results die within the stretch. The callees cannot publish
 what they allocate. Before the first such allocation the caller records
 the cursor and grant number. If the grant is unchanged it can restore the
-cursor on exit. Otherwise all allocations in the last grant belong to
-the stretch, so it can return to the beginning of that grant. A refill
-can put an abandoned suffix into the size index even without a collection.
-Restoring an older limit would make the suffix available twice. Within a
+cursor on exit. A different grant keeps its current cursor. After a
+collection, a remembered owner can still reference a new child even if
+the program has dropped both. A refill without collection can put the
+old suffix in the size index, so it cannot be given back twice. Within a
 block the restored cursor and current grant can start the next stretch.
 An intervening allocation, indirect call or call that may collect drops
 both values. Stress mode forces each allocation through collection and

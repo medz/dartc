@@ -5,20 +5,20 @@ extension on _HeapTrace {
   int _relative(int offset) => _state(offset) - _HeapTrace.arena;
   int _array(int bytes) =>
       allocate(3, (bytes - heapFormat.payload) ~/ 8) - _HeapTrace.arena;
-  (int, int, int) get _sweep => (_relative(0), _relative(168), _relative(160));
+  (int, int, int) get _sweep => (_relative(0), _relative(160), _relative(152));
 
   void _collectLive(List<String> lines, int live) {
-    final prior = _state(88);
+    final prior = _state(80);
     call(collectGarbage, []);
     final check = 'runs.allowance $prior $live';
-    final next = _state(88);
+    final next = _state(80);
     lines.add('example : $check $next = true := by decide +kernel');
     lines.add('example : $check ${next + 1} = false := by decide +kernel');
   }
 
   List<int> _watchLines() {
     final words = <int>[];
-    final bottom = _state(56);
+    final bottom = _state(48);
     final service = fixed ? 'hole' : 'refill';
     observeLoad = (owner, at) {
       final delta = bottom - at;
@@ -42,7 +42,7 @@ extension on _HeapTrace {
   // An empty work stack ends the occupancy map. Its contents
   // must agree with the extents of the actual live allocations.
   void _stamp(List<String> lines, List<(int, int)> live, int word) {
-    final bottom = _state(56);
+    final bottom = _state(48);
     final bits = load(bottom - 8 * (word + 1));
     final check = 'runs.stamp $fixed $live $word';
     lines.add('example : $check ${_nat64(bits)} = true := by decide +kernel');
@@ -112,7 +112,7 @@ void _straddle(List<String> lines, _HeapTrace m) {
   m._collectLive(lines, cap - 4096);
   final epoch = m.collections;
   final prefix = m._array(64);
-  final stop = m._relative(48);
+  final stop = m._relative(40);
   final first = m._array(4096);
   final (fine, _, high) = m._sweep;
   final tail = m._array(4032);
@@ -169,10 +169,10 @@ void _isolatedLines(List<String> lines, _HeapTrace m) {
   for (var i = 0; i < 5; i++) {
     m._stamp(lines, live, i);
   }
-  free.add((live.last.$2, m._relative(48)));
+  free.add((live.last.$2, m._relative(40)));
   final epoch = m.collections, grants = <(int, int)>[], cursors = <int>[];
   const position = _SpanRoute._table;
-  final bottom = m._state(56);
+  final bottom = m._state(48);
   int? row, mask;
   var scanning = false;
   m.observeLoad = (owner, at) {
@@ -226,10 +226,10 @@ void _pressure(List<String> lines, _HeapTrace m) {
   m.stack(1, [a, b]);
   for (var i = 0; i < 3; i++) {
     if (i == 2) m.allocate(7, 1024);
-    final prior = m._state(80), old = m._state(72), spent = m._state(144);
+    final prior = m._state(72), old = m._state(64), spent = m._state(136);
     final young = m.call(collectGarbage, []);
-    final claim = 'runs.pressure $prior $old $spent ${m._state(72)}';
-    final next = m._state(80);
+    final claim = 'runs.pressure $prior $old $spent ${m._state(64)}';
+    final next = m._state(72);
     lines.add('example : $claim $young $next = true := by decide +kernel');
     lines.add(
       'example : $claim ${1 - young} $next = false := by decide +kernel',
@@ -275,7 +275,7 @@ void _wordSweep(List<String> lines, _HeapTrace m) {
   final total = live.fold<int>(0, (n, r) => n + r.$2 - r.$1);
   m._collectLive(lines, total);
   final epoch = m.collections;
-  free.add((live.last.$2, m._relative(48)));
+  free.add((live.last.$2, m._relative(40)));
   for (final i in [0, 1, 5]) {
     m._stamp(lines, live, i);
   }
@@ -321,13 +321,13 @@ void _compactLines(List<String> lines, _HeapTrace m) {
   m.stack(1, [root, root]);
   final reads = m._watchLines();
   m.call(collectGarbage, []);
-  m._checkScan(lines, 256, m._relative(48), reads);
+  m._checkScan(lines, 256, m._relative(40), reads);
   final lo = root - base;
   final live = [(lo, lo + 32)];
   m._stamp(lines, live, 0);
   final grant = (m._relative(youngCursor), m._relative(youngLimit));
   lines.add(
-    'example : collection.reusable ${m._relative(48)} $live $grant = true := by decide +kernel',
+    'example : collection.reusable ${m._relative(40)} $live $grant = true := by decide +kernel',
   );
 }
 
@@ -377,7 +377,7 @@ void _returnGrant(List<String> lines, _HeapTrace m, int width, {int? count}) {
   final front = m._array(cut);
   final rest = m.allocate(2) - _HeapTrace.arena;
   final stop = m._relative(youngLimit);
-  final debit = m._state(144);
+  final debit = m._state(136);
   lines.add(
     'example : runs.transfer $cap $width $cut $first $second $front $rest $stop $debit ${epoch == m.collections} = true := by decide +kernel',
   );
@@ -395,8 +395,8 @@ void _upperBound(List<String> lines, _HeapTrace m, int extent, int passes) {
   m.store(wide + heapFormat.count, bytes - heapFormat.payload);
   m.objects[wide] = 1;
   m.stack(1, [small, wide]);
-  final origin = m._state(56);
-  final front = m._relative(48), back = m._relative(152);
+  final origin = m._state(48);
+  final front = m._relative(40), back = m._relative(144);
   m.fills.clear();
   m._collectLive(lines, 16 + bytes);
   final state = _HeapTrace._symbols[heapState]!;
@@ -404,7 +404,7 @@ void _upperBound(List<String> lines, _HeapTrace m, int extent, int passes) {
     'example : runs.clears $state $heapStateBytes $base $origin $front $back '
     '${m.fills} = true := by decide +kernel',
   );
-  final low = m._relative(48), high = m._relative(152);
+  final low = m._relative(40), high = m._relative(144);
   final probes = _arenaEdges(m, low, high);
   final offset = wide - base;
   lines.add(
@@ -420,7 +420,7 @@ void _upperBound(List<String> lines, _HeapTrace m, int extent, int passes) {
   final epoch = m.collections;
   final walked = <(int, int)>[];
   (int, int, int) colors() =>
-      (m._state(64), m.load(small + 5, 1), m.load(wide + 5, 1));
+      (m._state(56), m.load(small + 5, 1), m.load(wide + 5, 1));
   final prior = colors();
   final traces = <(int, int, int, int)>[];
   m.afterTrace = (young) {
@@ -460,15 +460,15 @@ void _upperBound(List<String> lines, _HeapTrace m, int extent, int passes) {
 void _lastPage(List<String> lines, _HeapTrace m) {
   const state = _HeapTrace._symbols;
   const base = _HeapTrace.arena;
-  final end = m._relative(48);
+  final end = m._relative(40);
   final high = end + 2048;
   m._array(end);
-  m.store(state[heapState]! + 152, base + high);
-  m.store(state[heapState]! + 88, 2 * end);
+  m.store(state[heapState]! + 144, base + high);
+  m.store(state[heapState]! + 80, 2 * end);
   final epoch = m.collections;
   final block = m._array(1024);
   lines.add(
-    'example : runs.growth $end $high 1024 $block ${m._relative(48)} ${m._relative(152)} ${m.collections == epoch} = true := by decide +kernel',
+    'example : runs.growth $end $high 1024 $block ${m._relative(40)} ${m._relative(144)} ${m.collections == epoch} = true := by decide +kernel',
   );
 }
 

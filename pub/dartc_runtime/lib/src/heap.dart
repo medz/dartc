@@ -30,26 +30,25 @@ const heapLayouts = 'dartc.layouts';
 const heapSafepoints = 'dartc.safepoints';
 
 const _scan = 0, _start = 8, _cursor = 16, _limit = 24;
-const _fresh = 32, _grant = 40, _end = 48;
+const _grant = 32, _end = 40;
 
 /// A refill may change a grant even when no collection takes place.
 const youngCursor = _cursor, youngLimit = _limit;
-const youngFresh = _fresh, youngGrant = _grant;
+const youngGrant = _grant;
 
 extension on WordBlock {
-  void grant(ValueId heap, ValueId base, {ValueId? cursor}) {
+  void grant(ValueId heap, ValueId cursor) {
     final sequence = add(LoadWord(heap, .word, _grant));
-    add(StoreWord(heap, cursor ?? base, .word, _cursor));
-    add(StoreWord(heap, base, .word, _fresh));
+    add(StoreWord(heap, cursor, .word, _cursor));
     add(StoreWord(heap, offset(sequence, 1), .word, _grant));
   }
 }
 
-const _workTop = 56, _epoch = 64, _old = 72, _threshold = 80;
-const _budget = 88;
+const _workTop = 48, _epoch = 56, _old = 64, _threshold = 72;
+const _budget = 80;
 // Charge grants, independent of a region restoring an earlier cursor.
-const _top = 136, _spent = 144;
-const _back = 152, _bscan = 160;
+const _top = 128, _spent = 136;
+const _back = 144, _bscan = 152;
 const _ahead = _bscan + 8, _edge = _ahead + 8;
 
 // A group spans two words of occupancy bits. Even unaligned it

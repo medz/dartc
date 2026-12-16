@@ -50,7 +50,7 @@ Future<void> _arrayStorage(List<String> lines) async {
           );
           check(bytes, end, true);
           check(bytes, start + bytes - 1, false);
-          if (!always) check(96, end, false);
+          if (!always) check(88, end, false);
         }
       }
     });
@@ -68,10 +68,10 @@ void _reissue(List<String> lines) {
       m.allocate(3, n);
       final limit = m._relative(youngLimit), prior = m._state(youngGrant);
       m.call(collectGarbage, []);
-      final cursor = m._relative(youngCursor), fresh = m._relative(youngFresh);
+      final cursor = m._relative(youngCursor);
       final stop = m._relative(youngLimit), grant = m._state(youngGrant);
       void check(List<int> roots, int next, bool expected) => lines.add(
-        'example : collection.reissue $roots 0 $limit $prior $cursor $fresh $stop $next = $expected := by decide +kernel',
+        'example : collection.reissue $roots 0 $limit $prior $cursor $stop $next = $expected := by decide +kernel',
       );
       check([], grant, true);
       check([0], grant, false);
@@ -137,7 +137,6 @@ void _issued(List<String> lines, int unit, bool linux, FrameUses frames) {
         m._relative(8),
         m._relative(youngCursor),
         m._relative(youngLimit),
-        m._relative(youngFresh),
         m._state(youngGrant),
         probes,
         access,
@@ -149,12 +148,12 @@ void _issued(List<String> lines, int unit, bool linux, FrameUses frames) {
       check(data, true);
       if (size == 65544) {
         check([...data]..[3] = size - 8, false);
-        check([...data]..[8] = [...access, 56], false);
+        check([...data]..[7] = [...access, 48], false);
         final tail = BigInt.from(limit - 8);
         final bad = [
           for (final (p, inside) in probes) (p, p != tail && inside),
         ];
-        check([...data]..[7] = bad, false);
+        check([...data]..[6] = bad, false);
       }
       last = limit;
     } catch (e) {

@@ -35,10 +35,11 @@ int _spanSearches(List<String> lines) {
 /// shorter run reveals each inspected size, independently of the table.
 final class _SpanRoute(List<(int, int)> free) {
   // The grant slots and nine row masks precede the head table.
-  static const _table = 184 + 7 * 64 * 16 + 9 * 8;
-  String index(int Function(int) state) {
+  static const _table = 176 + 7 * 64 * 16 + 9 * 8;
+  String index(int Function(int) state, {bool flip = false}) {
     final rows = [for (var i = 9; i > 0; i--) _nat64(state(_table - i * 8))];
-    return '(${_nat64(state(136))}, $rows)';
+    final top = state(128);
+    return '(${_nat64(flip ? top ^ 1 : top)}, $rows)';
   }
 
   final _lengths = {for (final (lo, hi) in free) lo + 8: hi - lo};
@@ -78,7 +79,7 @@ final class _SpanRoute(List<(int, int)> free) {
     record(_first!, remaining, true);
     if (controls) {
       record(_first! + 8, remaining, false);
-      record(_first!, index((i) => i == 136 ? state(i) ^ 1 : state(i)), false);
+      record(_first!, index(state, flip: true), false);
     }
   }
 }
@@ -133,12 +134,88 @@ int _rewinds(List<String> lines) {
       );
     }
   }
+  for (final (unit, linux) in [(4, false), (4, true), (1, true)]) {
+    _rememberedRegion(lines, caller, use, _HeapTrace(unit, linux, fixed: true));
+  }
   for (final n in [1, 8190]) {
     for (final gap in ['scalar', 'allocating', 'indirect']) {
       _consecutive(lines, n, gap);
     }
   }
   return lines.length - count;
+}
+
+/// A local owner survives collection while constructing its child. Its
+/// queued store must keep naming that child even after the call returns.
+void _rememberedRegion(
+  List<String> lines,
+  MirFunction caller,
+  Declaration use,
+  _HeapTrace m,
+) {
+  const scalar = (library: 'formal', name: 'identity');
+  const v = ValueId.new;
+  final inside = MirFunction(use, [
+    BasicBlock(
+      BlockId(0),
+      [v(0)],
+      [
+        (v(1), NewInstance(1, 3, storage: .heap)),
+        (v(2), StaticCall(scalar, [v(0)])),
+        (v(3), NewInstance(2, 1, storage: .heap)),
+        (v(4), WriteField(v(3), 0, v(2))),
+        (v(5), WriteField(v(1), 0, v(3), reference: true)),
+        (v(6), ReadField(v(1), 0, reference: true)),
+        (v(7), ReadField(v(6), 0)),
+      ],
+      Return(v(7)),
+    ),
+  ]);
+  final id = MirFunction(scalar, [
+    BasicBlock(BlockId(0), [v(0)], [], Return(v(0))),
+  ]);
+  final bodies = {caller.declaration: caller, use: inside, scalar: id};
+  final stores = storedParameters(bodies);
+  final calls = (
+    collecting: {use, caller.declaration},
+    retainingNothing: stores.keys.where((d) => stores[d]!.isEmpty).toSet(),
+    givingBack: <Declaration>{},
+  );
+  for (final f in bodies.values) {
+    verifyMir(f, .frontend, {for (final d in bodies.keys) d: 1});
+    m.code[f.declaration] = f.lower(heapCalls: calls);
+  }
+  if (caller.regions(calls).values.single[0] != 0) {
+    throw StateError('Caller did not reserve a region.');
+  }
+
+  // Leave room only for the owner. The next allocation must collect.
+  final keep = m.allocate(1);
+  final spare = m._state(24) - m._state(16) - 32;
+  for (var bytes = 0; bytes < spare; bytes += 32) {
+    m.allocate(1);
+  }
+  final owner = m._state(16), prior = m._state(32), top = m._state(48);
+  m.objects.addAll({keep: keep, owner: owner});
+  m.stack(1, [keep, owner]);
+  late int child;
+  m.afterCall = (d, args, p) {
+    if (d == allocateObject && args.first == 2) child = p;
+  };
+  final got = m.call(caller.declaration, [73]);
+  final grant = m._state(32), cursor = m._state(16);
+  final queued = [for (var i = top; i < m._state(48); i += 8) m.load(i)];
+  m.stack(1, [keep, keep]);
+  final next = m.allocate(2);
+  m.objects.addAll({child: child, next: next});
+  m.visited.clear();
+  final young = m.call(collectGarbage, []);
+  void check(int at, bool expected) => lines.add(
+    'example : spans.remembered $prior $grant $owner $child ${m.load(owner + 8)} '
+    '$got $queued $cursor $at $young ${m.visited} = $expected := by decide +kernel',
+  );
+  check(next, true);
+  check(child, false);
 }
 
 LirFunction _useSpace(Declaration name, bool allocates) {
@@ -196,7 +273,7 @@ void _consecutive(List<String> lines, int count, String gap) {
   verifyLir(code, signatures);
   m.code[region] = code;
   final heap = _HeapTrace._symbols[heapState]!;
-  String mark() => '(${m.load(heap + 16)}, ${m.load(heap + 40)})';
+  String mark() => '(${m.load(heap + 16)}, ${m.load(heap + 32)})';
   final loads = <int>[], begins = <String>[], ends = <String>[];
   late String first;
   m.observeLoad = (owner, at) {
@@ -207,7 +284,7 @@ void _consecutive(List<String> lines, int count, String gap) {
     if (d == other) first = mark();
   };
   m.afterCall = (d, _, _) {
-    if (d == use) ends.add('${mark()}, ${m.load(heap + 32)}');
+    if (d == use) ends.add(mark());
   };
   m.foreign = (_, n) {
     first = mark();

@@ -8,10 +8,10 @@ const closeResourcesAtExit = (library: 'dartc:runtime', name: 'shutdown');
 const _liveReference = (library: 'dartc:runtime', name: 'liveReference');
 const _releaseDue = (library: 'dartc:runtime', name: 'release');
 
-const _waiting = 96, _deliveries = 104, _registered = 112;
+const _waiting = 88, _deliveries = 96, _registered = 104;
 // One word holds two independent 32-bit fields. At most one registration
 // per two-word object fits in the reservation.
-const _external = 120, _releasing = 128, _unkeyed = 132;
+const _external = 112, _releasing = 120, _unkeyed = 124;
 
 /// The first link is stable. Search the whole chain before reusing a
 /// vacant link. Only a new, non-null association can grow the chain.

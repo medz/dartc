@@ -160,7 +160,7 @@ def testX64 (code : List Nat) : Option Test := do
 abbrev W := BitVec 64
 
 def membership (offset : Nat) (arm amd : List Nat) :=
-  decide ((offset = 24 ∨ offset = 48) ∧
+  decide ((offset = 24 ∨ offset = 40) ∧
     testArm arm = some ⟨offset,3,3⟩ ∧ testX64 amd = some ⟨offset,3,3⟩)
 
 -- Aligned offsets sort in bytes and words alike. Every immediate tag

@@ -135,7 +135,7 @@ int _arenaTest(StringBuffer out) {
           .singleWhere((f) => f.declaration == inArena);
   var count = 0;
   for (final grant in [false, true]) {
-    final offset = grant ? 24 : 48;
+    final offset = grant ? 24 : 40;
     final x = query(1, true, grant);
     verifyLir(x, {inArena: 1});
     final amd = compileFunction(

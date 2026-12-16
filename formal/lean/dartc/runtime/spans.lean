@@ -342,14 +342,14 @@ theorem accepts_sound {n : Nat} {live free : List Span} {got used : Span}
   · simp only [List.not_mem_nil, false_and, exists_false, or_false]
     omega
 
--- The last run is returned only as far as allocations that die at exit.
+-- Only the same grant can be rewound at exit.
 -- No subsequent allocation can overwrite the earlier live prefix, the
 -- rooted object at [128,256), or the suffix given back to another chain.
 def rewind (bytes : Nat) (stress : Bool) (next limit tail : Nat)
     (sameEpoch : Bool) : Bool :=
   let moved := 80 < bytes
   let first := if moved then 256 else 48
-  sameEpoch && decide (next = first + (if stress then bytes else 0) ∧
+  sameEpoch && decide (next = first + (if stress || moved then bytes else 0) ∧
     next < limit ∧ (if moved then tail = 48 else limit = 128))
 
 theorem rewind_sound {bytes next limit tail : Nat} {stress same : Bool}
@@ -357,10 +357,23 @@ theorem rewind_sound {bytes next limit tail : Nat} {stress same : Bool}
     same = true ∧ next < limit ∧ Apart (next,limit) (0,48) ∧
     Apart (next,limit) (128,256) ∧
     (80 < bytes → tail = 48 ∧ Apart (next,limit) (tail,tail+80)) ∧
-    (stress = true → (if 80 < bytes then 256 else 48) + bytes ≤ next) := by
+    ((stress = true ∨ 80 < bytes) → (if 80 < bytes then 256 else 48) + bytes ≤ next) := by
   simp only [rewind, Bool.and_eq_true, decide_eq_true_eq, Apart] at ok ⊢
   rcases ok with ⟨rfl, cursor, bound, suffix⟩
   by_cases h : 80 < bytes <;> cases stress <;> simp [h] at cursor suffix ⊢ <;> omega
+
+-- Leaving a region does not discharge the collector's queued edge.
+-- Both objects have fixed independent extents in this construction.
+def remembered (prior grant owner child edge result : Nat) (queue : List Nat)
+    (cursor next young : Nat) (seen : List Nat) : Bool :=
+  decide (prior ≠ grant ∧ queue = [owner] ∧ edge = child ∧ result = 73 ∧
+    cursor = child + 16 ∧ next = cursor ∧ young = 1 ∧ seen = [owner,child])
+
+theorem remembered_sound
+    (ok : remembered prior grant owner child edge result queue cursor next young seen = true) :
+    Apart (edge,edge+16) (next,next+16) ∧ owner ∈ queue ∧ edge ∈ seen := by
+  obtain ⟨_,rfl,rfl,_,rfl,rfl,_,rfl⟩ := of_decide_eq_true ok
+  simp [Apart]
 
 -- Observe cursor and grant independently on entry and exit of the calls.
 abbrev Mark := Nat × Nat
@@ -368,28 +381,26 @@ abbrev Mark := Nat × Nat
 structure Stretch where
   start : Mark
   allocated : Mark
-  fresh : Nat
   restored : Mark
 
 def restore (saved : Mark) (s : Stretch) : Mark :=
-  (if saved.2 = s.allocated.2 then saved.1 else s.fresh, s.allocated.2)
+  (if saved.2 = s.allocated.2 then saved.1 else s.allocated.1, s.allocated.2)
 
 def complete (s : Stretch) : Bool :=
-  decide (s.restored = restore s.start s ∧ s.fresh ≤ s.restored.1 ∧
-    s.restored.1 ≤ s.allocated.1)
+  decide (s.restored = restore s.start s ∧ s.restored.1 ≤ s.allocated.1)
 
 /-- Across an allocation-free interval the reloaded mark would equal
 the two words just used by the preceding rewind. -/
 def consecutive (reuse : Bool) (a b : Stretch) (loads : List Nat) : Bool :=
   complete a && complete b && decide ((reuse = true → a.restored = b.start) ∧
-    loads = [16,40,40,32] ++ (if reuse then [] else [16,40]) ++ [40,32])
+    loads = [16,32,32,16] ++ (if reuse then [] else [16,32]) ++ [32,16])
 
 theorem consecutive_sound (ok : consecutive reuse a b loads = true) :
     (reuse = true → restore a.restored b = b.restored) ∧
     b.restored.2 = b.allocated.2 ∧
     (b.start.2 = b.allocated.2 → b.restored.1 = b.start.1) ∧
-    (b.start.2 ≠ b.allocated.2 → b.restored.1 = b.fresh) ∧
-    b.fresh ≤ b.restored.1 ∧ b.restored.1 ≤ b.allocated.1 := by
+    (b.start.2 ≠ b.allocated.2 → b.restored.1 = b.allocated.1) ∧
+    b.restored.1 ≤ b.allocated.1 := by
   simp only [consecutive, complete, Bool.and_eq_true, decide_eq_true_eq] at ok
   obtain ⟨⟨_, saved,bounds⟩, clean,_⟩ := ok
   refine ⟨fun h => by rw [clean h, saved], ?_, ?_, ?_, bounds⟩

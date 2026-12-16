@@ -94,7 +94,7 @@ int _grants(List<String> lines) {
       }
       const prior = [7, 17, 27];
       // Reused storage can hold a marked header of the same color.
-      m.store(start, (m._state(64) << 40) | (1 << 32) | 2);
+      m.store(start, (m._state(56) << 40) | (1 << 32) | 2);
       for (final (i, word) in prior.indexed) {
         m.store(start + 8 * (i + 1), word);
       }
@@ -150,7 +150,7 @@ int _arrayGrants(List<String> lines) {
               : m.allocate(tag, length);
           final words = [for (var i = 0; i < extent; i += 8) m.load(start + i)];
           final cursor = grouped
-              ? 184 + 16 * ((extent - 16) ~/ 8 * 64 + tag)
+              ? 176 + 16 * ((extent - 16) ~/ 8 * 64 + tag)
               : youngCursor;
           final claim =
               'arrayGrant $tag $stride $length $start $result '

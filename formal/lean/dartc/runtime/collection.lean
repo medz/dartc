@@ -207,18 +207,18 @@ theorem reusable_sound {capacity : Nat} {live : List Span} {free : Span}
 -- Roots include all published frames and non-stack owners. A full
 -- collection with no roots can reissue the entire grant, even in the
 -- presence of cycles. A region cannot restore the preceding cursor.
-def reissue (roots : List Nat) (base limit prior cursor fresh stop grant : Nat) : Bool :=
-  decide (roots = [] ∧ base < limit ∧ cursor = base ∧ fresh = base ∧
+def reissue (roots : List Nat) (base limit prior cursor stop grant : Nat) : Bool :=
+  decide (roots = [] ∧ base < limit ∧ cursor = base ∧
     stop = limit ∧ grant = (prior + 1) % 2^64)
 
-theorem reissue_sound {roots base limit prior cursor fresh stop grant}
-    (ok : reissue roots base limit prior cursor fresh stop grant = true)
+theorem reissue_sound {roots base limit prior cursor stop grant}
+    (ok : reissue roots base limit prior cursor stop grant = true)
     (edges : List Edge) :
     (∀ x, ¬Reachable roots edges x) ∧
     (∀ b, cursor ≤ b ∧ b < stop ↔ base ≤ b ∧ b < limit) ∧
-    fresh = cursor ∧ grant ≠ prior := by
-  obtain ⟨rfl, lt, rfl, rfl, rfl, rfl⟩ := of_decide_eq_true ok
-  refine ⟨?_, fun _ => Iff.rfl, rfl, by omega⟩
+    grant ≠ prior := by
+  obtain ⟨rfl, lt, rfl, rfl, rfl⟩ := of_decide_eq_true ok
+  refine ⟨?_, fun _ => Iff.rfl, by omega⟩
   intro x hx
   induction hx with
   | root h => simp at h
@@ -232,7 +232,6 @@ structure Issued where
   start : Nat
   cursor : Nat
   limit : Nat
-  fresh : Nat
   epoch : Nat
   probes : List (Nat × Bool)
   accesses : List Nat
@@ -253,21 +252,21 @@ theorem inside_sound (aligned : limit % 8 = 0) (word : distance < 2^64) :
 def issued (tag size prior last : Nat) (s : Issued) : Bool :=
   decide (0 < size ∧ size ≤ 2^33 ∧ last ≤ 2^33 ∧
     s.maps = (if last = 0 then [2^33] else []) ∧
-    (∀ stop ∈ s.accesses, stop ≤ 48) ∧
+    (∀ stop ∈ s.accesses, stop ≤ 40) ∧
     s.result = 0 ∧ s.header = tag ∧ s.start = 0 ∧
-    s.cursor = size ∧ s.fresh = 0 ∧ s.epoch = (prior + 1) % 2^64 ∧
+    s.cursor = size ∧ s.epoch = (prior + 1) % 2^64 ∧
     s.limit = max (max last 65536) size ∧ s.limit % 8 = 0 ∧
     ∀ p ∈ s.probes, p.1 < 2^64 ∧ p.2 = inside s.limit p.1)
 
 theorem issued_sound {tag size prior last s}
     (ok : issued tag size prior last s = true) :
-    s.cursor = s.result + size ∧ s.result = s.fresh ∧ s.epoch ≠ prior ∧
+    s.cursor = s.result + size ∧ s.result = s.start ∧ s.epoch ≠ prior ∧
     last ≤ s.limit ∧ s.cursor ≤ s.limit ∧ s.limit ≤ 2^33 ∧
     (∀ i, i < max (max last 65536) size ↔ (s.result ≤ i ∧ i < s.cursor) ∨
                         (s.cursor ≤ i ∧ i < s.limit)) ∧
-    (∀ stop ∈ s.accesses, stop ≤ 48) ∧
+    (∀ stop ∈ s.accesses, stop ≤ 40) ∧
     (∀ p ∈ s.probes, p.2 = true ↔ p.1 % 8 = 0 ∧ p.1 < s.limit) := by
-  obtain ⟨_, cap, priorBound, _, bounded, origin, _, _, next, fresh, epoch, hi, align, seen⟩ :=
+  obtain ⟨_, cap, priorBound, _, bounded, origin, _, _, next, epoch, hi, align, seen⟩ :=
     of_decide_eq_true ok
   refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, ?_, bounded, ?_⟩
   · intro i; omega

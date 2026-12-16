@@ -517,7 +517,7 @@ int _heapBases(StringBuffer out) {
     }
     count++;
   }
-  for (final offset in [youngCursor, youngLimit, youngFresh, youngGrant]) {
+  for (final offset in [youngCursor, youngLimit, youngGrant]) {
     final builder = WordBuilder(id), b = builder.block();
     final heap = b.add(DataAddress(heapState));
     b.end = Return(b.add(LoadWord(heap, .word, offset)));

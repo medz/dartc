@@ -293,7 +293,7 @@ void _fixedFields(List<String> lines, int unit, bool linux) {
     final after = _snapshot(m, objects, widths);
     lines.add(
       'example : collection.accepts [0,0] $edges '
-      '⟨${m.reads}, $marks, $before, $after, ${m._state(64)}⟩ = true := by decide +kernel',
+      '⟨${m.reads}, $marks, $before, $after, ${m._state(56)}⟩ = true := by decide +kernel',
     );
     for (final (i, shape) in [a, b].indexed) {
       final reads = offsets[i];
@@ -330,7 +330,7 @@ void _observe(
   final after = _snapshot(m, addresses, bytes);
   lines.add(
     'example : collection.accepts $roots $edges '
-    '⟨${m.reads}, ${m.visited}, $before, $after, ${m._state(64)}⟩ = $ok := by decide +kernel',
+    '⟨${m.reads}, ${m.visited}, $before, $after, ${m._state(56)}⟩ = $ok := by decide +kernel',
   );
 }
 
@@ -484,7 +484,7 @@ void _oldStore(List<String> lines, _HeapTrace m, Declaration? operation) {
   _observe(lines, m, [0, 1], [(index, 2)], a, [32, 32, 16], remember);
   sample();
   lines.add(
-    'example : collection.barrier ${a.first} ${a[1]} $owner ${m._state(64)} '
+    'example : collection.barrier ${a.first} ${a[1]} $owner ${m._state(56)} '
     '${operation == _storeBody.declaration} $fields $marks $reads $flags $colors $pushes = $remember := by decide +kernel',
   );
   if (m.visited.length != n + (remember ? 2 : 0)) {

@@ -262,7 +262,7 @@ theorem progress (h : advances last a b = true) :
 -- Each slot holds one width. A group starts on a whole number of
 -- strides. A general allocation can take its remainder all at once.
 def slot (width tag : Nat) : Nat :=
-  184 + 16 * ((width - 16) / 8 * 64 + tag % 64)
+  176 + 16 * ((width - 16) / 8 * 64 + tag % 64)
 
 theorem oneWidth {a b u v : Nat} (same : slot a u = slot b v)
     (lo : 16 ≤ a) (aligned : a % 8 = 0)
@@ -289,7 +289,7 @@ def group (cap width tag cut first second : Nat) (arm : Bool) (code reads : List
 theorem group_sound (h : group cap width tag cut first second arm code reads = true) :
     (∀ t : BitVec 64, (allocation.groupMask arm (slot width 0) code).map
       (fun bits => (t &&& bits).toNat) = some (t.toNat % 64)) ∧
-    slot width tag + 16 ≤ 184 + 7 * 64 * 16 ∧
+    slot width tag + 16 ≤ 176 + 7 * 64 * 16 ∧
     reads.head? = some (slot width tag) ∧
     ∃ k, cap = second + width + k * width := by
   simp only [group, decide_eq_true_eq] at h
@@ -332,10 +332,10 @@ theorem transfer_sound
 -- The sole writable zero-fill section in these programs is heap state.
 def indexedBytes : Nat :=
   let bins := 4096 / 8 + (33 - 12 + 1)
-  184 + 7 * 64 * 16 + 8 * ((bins + 63) / 64 + bins)
+  176 + 7 * 64 * 16 + 8 * ((bins + 63) / 64 + bins)
 
 def stateBytes (always empty : Bool) :=
-  if always then 96 else if empty then 48 else indexedBytes
+  if always then 88 else if empty then 40 else indexedBytes
 
 def storage (always empty : Bool) (lower first count limit state layouts maps : Nat) : Bool :=
   decide (count = stateBytes always empty ∧
@@ -362,19 +362,19 @@ def clears (state length base origin low high : Nat) (writes : List (Nat × Nat 
     low ≤ high ∧ high ≤ 2^33 ∧ low % 2048 = 0 ∧ high % 2048 = 0 ∧
     writes = [(origin - low / 256, 0, low / 256),
               (origin - 2^25, 0, (2^33 - high) / 256),
-              (state + 184, 0, length - 184)])
+              (state + 176, 0, length - 176)])
 
 theorem clears_sound {state length base origin low high writes}
     (h : clears state length base origin low high writes = true) :
     writes.map (fun w => (w.1, w.1 + w.2.2)) =
       [(origin - low / 256, origin),
        (origin - 2^25, origin - high / 256),
-       (state + 184, state + length)] ∧
+       (state + 176, state + length)] ∧
     ∀ w ∈ writes, w.2.1 = 0 ∧ (w.1 + w.2.2 ≤ base ∨ base + 2^33 ≤ w.1) ∧
       (w.1 + w.2.2 ≤ origin - high / 256 ∨
       (origin - low / 256 ≤ w.1 ∧ w.1 + w.2.2 ≤ origin)) := by
   obtain ⟨size, separate, mark, ordered, bound, lo, hi, rfl⟩ := of_decide_eq_true h
-  rw [show indexedBytes = 11696 by decide] at size
+  rw [show indexedBytes = 11688 by decide] at size
   constructor
   · simp <;> omega
   · intro w member

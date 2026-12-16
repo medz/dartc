@@ -164,7 +164,7 @@ void _attachmentTrace(List<String> lines, _HeapTrace m) {
   );
 
   _deliveries(lines, m, a, events, marked);
-  int balance() => m.load(_HeapTrace._symbols[heapState]! + 120);
+  int balance() => m.load(_HeapTrace._symbols[heapState]! + 112);
   final remaining = balance();
   final collected = calls.toList();
   List<(int, int)> close() {
@@ -254,7 +254,7 @@ void _properties(List<String> lines, _HeapTrace m) {
           m.store(p + 24, next);
           next = p;
         }
-        final fresh = m._state(youngCursor), base = m._state(56);
+        final fresh = m._state(youngCursor), base = m._state(48);
         final read = <int>[], update = <int>[], writes = <(int, int)>[];
         m.grants.clear();
         m.observeLoad = (id, at) {
@@ -269,7 +269,7 @@ void _properties(List<String> lines, _HeapTrace m) {
         m.observeLoad = null;
         m.observeWrite = null;
         final effects = [for (final (at, n) in writes) (at, n, m.load(at, n))];
-        final pushes = [for (var p = base; p < m._state(56); p += 8) m.load(p)];
+        final pushes = [for (var p = base; p < m._state(48); p += 8) m.load(p)];
         void check(
           bool ok, {
           int? prior,
@@ -319,7 +319,7 @@ void _detachTrace(List<String> lines, _HeapTrace m, List<int> keys) {
     m.store(a[id] + 40, a[1]);
   }
   m.collect(a, [1, 2, 3]);
-  final start = m._state(56);
+  final start = m._state(48);
   final inspected = <int>[];
   m.observeLoad = (body, at) {
     if (body == detachEvents && m.objects.containsKey(at - 32)) {
@@ -338,7 +338,7 @@ void _detachTrace(List<String> lines, _HeapTrace m, List<int> keys) {
     retained.add((m.name(p), m.name(m.load(p + 32)), m.name(m.load(p + 16))));
   }
   final recorded = [
-    for (var p = start; p < m._state(56); p += 8) m.name(m.load(p)),
+    for (var p = start; p < m._state(48); p += 8) m.name(m.load(p)),
   ];
   final calls = <(int, int)>[];
   m.foreign = (address, token) {
@@ -415,8 +415,8 @@ void _cancel(
   List<(int, int)> calls,
 ) {
   final inspected = <int>[], writes = <(int, int)>[];
-  final stop = m._state(112);
-  int prefix() => m.load(_HeapTrace._symbols[heapState]! + 132, 4);
+  final stop = m._state(104);
+  int prefix() => m.load(_HeapTrace._symbols[heapState]! + 124, 4);
   final prior = prefix();
   final actions = {for (final c in claims) a[c.$1] + 32: c.$1};
   m.observeLoad = (body, at) {
@@ -435,7 +435,7 @@ void _cancel(
   m.observeLoad = null;
   m.observeStore = null;
   final retained = <_Claim>[];
-  for (var at = base; at < m._state(112); at += 8) {
+  for (var at = base; at < m._state(104); at += 8) {
     final p = m.load(at);
     retained.add((
       m.name(p),
@@ -448,7 +448,7 @@ void _cancel(
     for (final (id, _, _, _) in claims)
       if ([8, 32, 48].every((offset) => m.load(a[id] + offset) == 0)) id,
   ];
-  final charge = m._state(120);
+  final charge = m._state(112);
   void check(
     bool ok, {
     int? limit,
@@ -494,7 +494,7 @@ void _cancelTrace(List<String> lines, _HeapTrace m) {
     2,
     for (final _ in [...first, ...more]) 6,
   ]);
-  final base = m._state(112);
+  final base = m._state(104);
   final resources = <String>[];
   void append(List<_Claim> claims) {
     for (final (id, owner, key, bytes) in claims) {
@@ -535,18 +535,18 @@ void _cancelTrace(List<String> lines, _HeapTrace m) {
   const cleared = (10, 1, 0, 32);
   _cancel(lines, m, a, base, [first[2], cleared, first[3]], 2, calls);
   _cancel(lines, m, a, base, [first[2], cleared], 2, calls);
-  final remaining = m._state(120);
+  final remaining = m._state(112);
   m.call(closeResourcesAtExit, []);
   final exit = calls.toList();
   calls.clear();
   m.call(closeResourcesAtExit, []);
-  final closed = m._state(120);
+  final closed = m._state(112);
   guarded &= m.call(runningFinalizer, []) == 0;
   lines.add(
     'example : lifetime.releases $resources $roots ⟨$now,$exit,$calls,$guarded,$remaining,$closed⟩ = true := by decide +kernel',
   );
   lines.add(
-    'example : (${m._state(128)},${m._state(112) - base}) = (0,0) := by decide +kernel',
+    'example : (${m._state(120)},${m._state(104) - base}) = (0,0) := by decide +kernel',
   );
 }
 

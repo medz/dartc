@@ -132,13 +132,14 @@ extension on _Lowering {
     );
   }
 
-  /// Every allocation in a newer grant belongs to the region.
+  /// After a collection a remembered owner may still point into the
+  /// new grant. A refill can also put the old suffix on the free list.
   _Mark _release(_Mark mark) {
     final heap = _heapBase ?? _add(DataAddress(heapState));
     final grant = _add(LoadWord(heap, .word, youngGrant));
-    final fresh = _add(LoadWord(heap, .word, youngFresh));
+    final current = _add(LoadWord(heap, .word, youngCursor));
     final same = _add(EqualI64(mark.grant, grant));
-    final cursor = _add(SelectI64(same, mark.cursor, fresh));
+    final cursor = _add(SelectI64(same, mark.cursor, current));
     _add(StoreWord(heap, cursor, .word, youngCursor));
     return (cursor: cursor, grant: grant);
   }

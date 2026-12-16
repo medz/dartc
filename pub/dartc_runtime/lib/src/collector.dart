@@ -481,7 +481,7 @@ final class _Arena(
     final after = claim.add(AddI64(base, bytes));
     final high = claim.larger(after, claim.add(LoadWord(heap, .word, _limit)));
     claim.add(StoreWord(heap, high, .word, _limit));
-    claim.grant(heap, base, cursor: after);
+    claim.grant(heap, after);
     return (claim, base);
   }
 }
