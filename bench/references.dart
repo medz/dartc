@@ -101,53 +101,55 @@ void _fromNotes(String base, String notes) {
 /// Compare public compiler commands and their products separately. The
 /// caller supplies an answer independent of both implementations.
 bool compareSdk(
-  String compiler,
+  ({String current, String previous}) compilers,
   String source,
   String timer,
   Directory scratch,
   ExpectedOutput answer, {
   required String name,
+  required String sourceSha256,
   required int rounds,
   required List<String> options,
   List<String> arguments = const [],
 }) {
-  final dartc = [compiler, source, ...options];
-  final builds = [
-    (name: 'dartc', command: dartc),
-    (
-      name: 'SDK',
-      command: [Platform.resolvedExecutable, 'compile', 'exe', source],
-    ),
-    (name: 'control', command: dartc),
-  ];
-  final apps = [for (final b in builds) '${scratch.path}/app-${b.name}'];
-  final labels = [for (final b in builds) b.name];
-  final times = [for (final _ in builds) <_Reading>[]];
-  final order = List.generate(12, (n) => benchOrder(n, builds.length));
-  print('\n### Public compiler commands for $rounds rounds\n');
-  for (var n = -1; n < order.length; n++) {
-    for (final i in n < 0 ? [0, 1, 2] : order[n]) {
-      final result = _run(timer, [...builds[i].command, '-o', apps[i]], null);
-      if (i != 1 &&
-          !(result.stdout as String).contains('target=${_target()}')) {
-        throw StateError('Compiler selected a different target.');
-      }
-      if (n >= 0) times[i].add(_nativeSample(result.stderr as String));
-    }
-  }
-  final buildsTimed = times.map(_Sample.new).toList();
+  String app(String label) => '${scratch.path}/app-$label';
+  final dartc = [compilers.current, source, ...options];
+  final previous = [compilers.previous, source, ...options];
+  final strict = options.contains('--only-ssa');
+  final refusal = strict
+      ? _probeBaseline(previous, app('before'), arguments, answer)
+      : null;
+  final commands = {
+    'dartc': dartc,
+    'SDK': [Platform.resolvedExecutable, 'compile', 'exe', source],
+    'control': dartc,
+    if (strict && refusal == null) 'before': previous,
+  };
+  final compilersTimed = commands.keys.toList();
+  print('\n### Public compiler commands for $name\n');
+  final (order, times) = _buildTimes(timer, [
+    for (final label in compilersTimed) [...commands[label]!, '-o', app(label)],
+  ], strict: strict);
   recordMeasurement('compiler', name, {
     'order': order,
     'options': options,
+    'sourceSha256': sourceSha256,
+    'expectedSha256': answer.hash,
+    'refusal': ?refusal,
     'arms': [
-      for (final (i, t) in buildsTimed.indexed) t.report(labels[i], apps[i], 1),
+      for (final (i, label) in compilersTimed.indexed)
+        times[i].report(label, app(label), 1),
     ],
   });
   print('| Compiler | Build µs | Spread µs | Peak RSS B |');
   print('| --- | ---: | ---: | ---: |');
-  for (final (i, t) in buildsTimed.indexed) {
-    print('| ${labels[i]} | ${t.median} | ${t.spread} | ${t.rss} |');
+  for (final (i, t) in times.indexed) {
+    print('| ${compilersTimed[i]} | ${t.median} | ${t.spread} | ${t.rss} |');
   }
+
+  // Executables are compared with the baseline separately.
+  final labels = compilersTimed.take(3).toList();
+  final apps = labels.map(app).toList();
   final sdk = Process.runSync(apps[1], arguments);
   if (sdk.exitCode != 0) {
     print(
@@ -170,6 +172,67 @@ bool compareSdk(
   );
   _applicationRows(apps, labels, samples, rounds);
   return true;
+}
+
+void _checkReport(ProcessResult result, {required bool strict}) {
+  final report = (result.stdout as String).trim().split('\n').first;
+  final target = 'target=${_target()}';
+  if (!report.endsWith(' $target') ||
+      strict && report != 'backend=ssa $target') {
+    throw StateError('Unexpected compiler report: $report');
+  }
+}
+
+// The baseline warm-up doubles as its capability check. A refusal has no time.
+String? _probeBaseline(
+  List<String> command,
+  String output,
+  List<String> arguments,
+  ExpectedOutput answer,
+) {
+  final result = Process.runSync(command.first, [
+    ...command.skip(1),
+    '-o',
+    output,
+  ]);
+  if (result.exitCode != 0) {
+    final message = result.stderr as String;
+    final refusal = message
+        .split('\n')
+        .where((s) => s.contains('Not supported yet:'))
+        .firstOrNull;
+    if (refusal == null) throw StateError(message);
+    print('Baseline SSA refusal: $refusal');
+    return refusal;
+  }
+  _checkReport(result, strict: true);
+  if (!answer.accepts(_run(output, arguments, null).stdout as String)) {
+    throw StateError('Unexpected baseline output for ${command[1]}');
+  }
+  return null;
+}
+
+(List<List<int>>, List<_Sample>) _buildTimes(
+  String timer,
+  List<List<String>> builds, {
+  required bool strict,
+}) {
+  final times = [for (final _ in builds) <_Reading>[]];
+  final order = List.generate(12, (n) {
+    final row = benchOrder(n, 3);
+    // Preserve the three-way schedule. Each compiler occupies each position
+    // three times, and every ordered pair is adjacent three times.
+    if (builds.length == 4) row.insert(const [0, 3, 2, 1][n % 4], 3);
+    return row;
+  });
+  for (var n = -1; n < order.length; n++) {
+    for (final i in n < 0 ? [0, 1, 2] : order[n]) {
+      final result = _run(timer, builds[i], null);
+      if (i != 1) _checkReport(result, strict: strict);
+      if (n >= 0) times[i].add(_nativeSample(result.stderr as String));
+    }
+  }
+  return (order, times.map(_Sample.new).toList());
 }
 
 void _applicationRows(

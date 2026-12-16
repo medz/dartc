@@ -376,12 +376,13 @@ final class _Comparison(
     List<String> arguments,
   ) {
     bool compare(File input) => compareSdk(
-      compiler,
+      (current: compiler, previous: previous),
       input.absolute.path,
       timer,
       scratch,
       answer,
       name: '$name-$rounds-${input.uri.pathSegments.last}',
+      sourceSha256: _hash(input.path).toString(),
       arguments: arguments,
       rounds: rounds,
       options: _ssaPrograms.contains(name) || ssaPrograms
@@ -398,8 +399,7 @@ final class _Comparison(
       return;
     }
     if (name != 'short') return;
-    // Keep the original result above. Both compilers get exactly the
-    // same number of lists with fewer outstanding recursive calls.
+    // Keep the original result. Group the same lists in shallower calls.
     print('Supplemental SDK run in groups of 1000 lists.');
     final program = source.readAsStringSync().replaceFirst(
       'repeat($rounds, 1000)',

@@ -227,11 +227,16 @@ for text in (styleText, styled, md, expected):
 
 ### SDK measurements
 
-The SDK is used only for black-box performance.
-For each heap workload it builds exactly the same input with dartc and
-`dart compile exe` on the host. After one warmup the runner alternates
-twelve builds with a repeated dartc control and records wall time and peak RSS. It then rotates sixteen
-executions of each product, measuring time, throughput in outer rounds
+With `--ssa-programs`, compare both dartc revisions and `dart compile exe`
+on the same source and host. Record the input digest and the independent
+answer digest. Check `--only-ssa --report-backend` on every dartc build.
+If the old compiler refuses the program, record the diagnostic and omit
+its timing. After one warmup rotate twelve builds, including a duplicate
+of the current compiler. Measure wall time and peak RSS for the whole
+command. Report compiler self-builds separately.
+
+The SDK is used only for black-box performance. Rotate sixteen executions
+of the current products, measuring time, throughput in outer rounds
 per second, peak RSS and text and linked bytes. Text is the native file's
 `__text` or `.text` section as reported by `size`.
 
