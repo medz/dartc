@@ -365,13 +365,7 @@ final class FunctionEmitter(
   }
 
   void _operation(ValueId id, WordOp operation) {
-    final isDead =
-        _allocation.uses(id) == 0 &&
-        operation is! CallDirect &&
-        operation is! CallAddress &&
-        operation is! StoreWord;
-    if (isDead || operation is ConstI64) return;
-    if (_allocation.comparisons.containsKey(id)) return;
+    if (!_allocation.needed(id, operation)) return;
     switch (operation) {
       case RetainReference():
         return;

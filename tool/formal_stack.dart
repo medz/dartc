@@ -9,9 +9,12 @@ List<int> _liveInputs(LirFunction fn) {
   final used = {(block.end as Return).value};
   late Set<ValueId> live;
   for (final (id, op) in block.definitions.reversed) {
-    used.remove(id);
+    if (!used.remove(id) && (op is LoadWord || op is LoadReference)) continue;
     if (op case CallDirect(collects: true)) live = {...used};
     used.addAll(operandsOf(op));
+  }
+  if (fn.parameters.any(live.contains)) {
+    throw StateError('Unexpected live parameter');
   }
   return [
     for (final (id, op) in block.definitions)

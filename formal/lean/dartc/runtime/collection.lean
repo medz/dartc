@@ -49,6 +49,32 @@ theorem barrier_sound (h : barrier a b owner c writes reads flags colors pushes 
   have nz : c ≠ 0 := by omega
   rcases same with rfl|rfl <;> simp [nz, once, List.replicate]
 
+-- For a sequence of word operations with no deferred comparisons or
+-- rematerialized literals, a result can disappear only when nothing
+-- reads it and the operation has no effect or lifetime obligation.
+def needed (defs reads effects kept : List Nat) : Bool :=
+  decide (kept = defs.filter fun d => decide (d ∈ reads ∨ d ∈ effects))
+
+theorem needed_sound {defs reads effects kept : List Nat}
+    (h : needed defs reads effects kept = true) :
+    kept.Sublist defs ∧
+    (∀ i ∈ defs, i ∈ kept ↔ i ∈ reads ∨ i ∈ effects) ∧
+    ∀ (before after : Nat → BitVec 64),
+      (∀ i, i ∉ defs ∨ i ∈ kept → before i = after i) →
+      reads.map before = reads.map after := by
+  unfold needed at h
+  have eq := of_decide_eq_true h
+  refine ⟨by rw [eq]; exact List.filter_sublist, ?_, ?_⟩
+  · intro i hi
+    simp [eq, hi]
+  · intro before after same
+    apply List.map_congr_left
+    intro i read
+    apply same
+    by_cases defined : i ∈ defs
+    · exact Or.inr (by simp [eq, defined, read])
+    · exact Or.inl defined
+
 -- All n reference fields belong to the caller across this call. The first
 -- is required by its scope, the rest by their explicit post-call uses.
 -- Live locations and both banks on the left are obtained from the code.

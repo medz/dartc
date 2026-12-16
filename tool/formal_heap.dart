@@ -64,6 +64,7 @@ Future<void> _checkHeap(String lean, String bin) async {
   _rewrote(projections, 'FrameTable and native root locations');
   final lookups = _frameIndex(lines);
   _rewrote(lookups, 'FrameTable and frameLookup');
+  _rewrote(_operandUses(lines), 'RegisterAllocation.needed');
   final traces = _collections(lines);
   _rewrote(traces, 'heapServices and FrameTable');
   final lifetimes = _lifetimes(lines) + await _registrationTrace(lines);

@@ -37,9 +37,9 @@ def xreg (op r : Nat) :=
   (if r ≥ 8 then [0x41] else []) ++ [op + r % 8]
 
 def xenter (rs : List Nat) (frame : Nat) :=
-  let adjust := steps (frame - rs.length * 8)
+  let n := frame - rs.length * 8
   [0x55,0x48,0x89,0xe5] ++ rs.flatMap (xreg 0x50) ++
-    adjust.flatMap fun d =>
+    if n = 8 then [0x50] else (steps n).flatMap fun d =>
       (if d ≤ 127 then [0x48,0x83,0xec,d] else [0x48,0x81,0xec] ++ le32 d) ++
       if frame > 4096 then [0x48,0x89,0x04,0x24] else []
 
@@ -47,8 +47,22 @@ def xleave (rs : List Nat) (frame : Nat) :=
   if rs.length = 1 then [0x48,0x8b,0x5d,0xf8,0xc9,0xc3]
   else
     let n := rs.length * 8
-    (if n = frame then [] else [0x48,0x8d,0x65,256-n]) ++
+    (if n = frame then [] else if frame = n + 8 then [0x41,0x5b]
+     else [0x48,0x8d,0x65,256-n]) ++
       rs.reverse.flatMap (xreg 0x58) ++ [0x5d,0xc3]
+
+-- PUSH RAX writes the last word, below every save. POP R11 may
+-- discard any contents there, including a local last used at exit.
+theorem singleWord {n bytes : Nat} (h : space n bytes - n * 8 = 8)
+    (regs : Nat → BitVec 64) (word : BitVec 64) :
+    space n bytes = n * 8 + 8 ∧ bytes ≤ 8 ∧
+    (∀ i < n, address false (space n bytes) i + 8 ≤ space n bytes) ∧
+    ∀ r ≠ 11, (if r = 11 then word else regs r) = regs r := by
+  unfold space at *
+  simp only [address, Bool.false_eq_true, ↓reduceIte]
+  refine ⟨by omega, by omega, by intros; omega, ?_⟩
+  intro r hr
+  exact ite_eq_right hr
 
 -- The saved bank in this fixture consists of consecutive integer
 -- registers starting at x19. A final odd register needs a single access.

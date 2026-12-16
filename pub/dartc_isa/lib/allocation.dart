@@ -280,7 +280,7 @@ base class RegisterAllocation(
             roots[id] = live.where(references.contains).toList();
           }
         }
-        if (!comparisons.containsKey(id)) {
+        if (needed(id, operation)) {
           live.addAll(operandsOf(operation).expand(_read));
         }
       }
@@ -296,6 +296,18 @@ base class RegisterAllocation(
 
   /// How often [value] is used.
   int uses(ValueId value) => _uses[value] ?? 0;
+
+  /// Whether this definition needs its operands here. Calls, writes and
+  /// explicit keeps matter even when their result is unused. Constants
+  /// and folded comparisons are evaluated at their uses.
+  bool needed(ValueId id, WordOp op) =>
+      op is CallDirect ||
+      op is CallAddress ||
+      op is StoreWord ||
+      op is RetainReference ||
+      uses(id) != 0 &&
+          !constants.containsKey(id) &&
+          !comparisons.containsKey(id);
 
   /// The values that using [value] reads from places.
   Iterable<ValueId> _read(ValueId value) {
@@ -391,14 +403,12 @@ base class RegisterAllocation(
             }
           }
         }
-        if (!comparisons.containsKey(id)) {
+        if (needed(id, operation)) {
           for (final value in operandsOf(operation).expand(_read)) {
             reads.add(value);
             _extend(value, position);
           }
-        }
-        if (uses(id) > 0 && !constants.containsKey(id)) {
-          _extend(id, position + 1);
+          if (uses(id) != 0) _extend(id, position + 1);
         }
         position += 2;
       }

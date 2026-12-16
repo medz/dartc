@@ -15,6 +15,7 @@ proof does not cover fails.
 | [Frame index](lean/dartc/runtime/frames.lean) | A bounded scan finds the same plan as the ordered list of return PCs, including misses | Directory and key bytes from `FrameTable` and addresses returned by the emitted lookup LIR |
 | [Frame descriptions](lean/dartc/runtime/descriptors.lean) | Slot and register masks, save locations and visits across frames | Plan bytes and root reads by the collector, including corrupt images |
 | [Heap instructions](lean/dartc/isa/heap.lean) | Bit scans, shifts, immediate stores and paired initialization preserve their word contracts | AArch64 and System V x64 leaves and the ARM64 clear loop with deliberate encoding errors |
+| [Operand uses](lean/dartc/runtime/collection.lean) | Discarded results preserve reads and required actions | Definitions selected by register allocation |
 | [Collection](lean/dartc/runtime/collection.lean) | Every reachable object survives an accepted trace | Emitted call maps and reads, marks and contents from the heap services |
 | [Linux command stack](lean/dartc/runtime/linux_stack.lean) | The guard lies within the process limit or comes from pthreads. Each acquired descriptor and attribute is released once. | [Driver LIR and calls](../tool/formal_linux.dart) with injected system responses, including errors and a zero descriptor |
 | [Single reservation](lean/dartc/runtime/initial.lean) | Across any finite path at most one request executes. A successful mapping contains its header and a failed one receives no writes. | [Actual command and allocator LIR](../tool/formal_initial.dart), with every edge, page arguments, writes, aborts and returned addresses |
@@ -448,7 +449,13 @@ label and retain both inputs until use.
 frame record. `probes` partitions local storage into adjustments of at most
 one page. `verified` checks the entry and exit sequences against the same
 layout and both branches against the return address. `backward` proves
-the relative displacements reach that sequence. [The binding](../tool/formal_returns.dart)
+the relative displacements reach that sequence. On System V AMD64 one
+word of local storage or alignment can be pushed below the saves.
+`singleWord` separates its address from all saves. Discarding it into
+[R11](https://gitlab.com/x86-psABIs/x86-64-ABI/-/blob/master/x86-64-ABI/low-level-sys-info.tex)
+leaves the result and tail arguments intact. The checker rejects a
+different push, a pop into RAX and a spurious save in the map.
+[The binding](../tool/formal_returns.dart)
 emits three returns after a call with one to four integer arguments still
 live. It checks the x64 register pushes and short and near jumps, large
 AArch64 frames with both paired and single accesses, and both sides of a
@@ -777,6 +784,19 @@ opcodes, relocations, argument setup and ABI-preserved registers determine
 which memory addresses the stack walk must read. The caller carries a
 scalar through the same call. The decoder handles the instructions on
 these fixture paths and fails on an unknown encoding.
+
+A result that is never read needs no location. Calls, stores and
+explicit lifetime uses still consume operands even when they have no
+reader. For ordinary word definitions [the checker](../tool/formal_collection.dart)
+gets the reads and effects from a caller and the selected definitions
+from `RegisterAllocation`. `collection.needed_sound` proves that it keeps
+exactly the reads and required actions in their original order. Changing
+only discarded words preserves the entire sequence of operand values.
+This assumes a verified body and effect-free ordinary operations on
+valid inputs. Constants and comparisons deferred to their users are
+outside this lemma. The stack test also puts a discarded field read
+after a collecting call. The earlier argument must not survive for that
+read, while an explicit lifetime still keeps a field alive.
 
 The checker projects the spills in the middle frame from the locations
 derived from instructions. It requires exactly those FP distances in

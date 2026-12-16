@@ -1,5 +1,46 @@
 part of 'formal.dart';
 
+// A word with no consumer, the result of a load with two consumers
+// and a returned word exercise the same selector used for call roots.
+int _operandUses(List<String> lines) {
+  const name = (library: 'formal', name: 'operations');
+  const sink = (library: 'formal', name: 'observe');
+  final f = WordBuilder(name), b = f.block(4);
+  final [owner, addr, callback, x] = b.parameters;
+  final ignored = b.add(LoadReference(owner, 8));
+  final data = b.add(LoadWord(addr, .word));
+  final sum = b.add(AddI64(x, data));
+  final actions = [
+    b.add(CallDirect(sink, [data])),
+    b.add(StoreWord(addr, x, .word)),
+    b.add(RetainReference(owner)),
+    b.add(CallAddress(callback, [x])),
+  ];
+  b.end = Return(sum);
+  final body = f.finish(signature: const CallSignature(references: {0}));
+  verifyLir(body, {name: 4, sink: 1});
+  final alloc = Allocation(body);
+  final ops = body.blocks.single.definitions;
+  final defs = [for (final (id, _) in ops) id.index];
+  // Use the caller's operands, independent of the allocator's use counts.
+  final inputs = [owner, addr, x, data, data, addr, x, owner, callback, x, sum];
+  final reads = [for (final v in inputs) v.index];
+  final kept = [
+    for (final (id, op) in ops)
+      if (alloc.needed(id, op)) id.index,
+  ];
+  final events = [for (final v in actions) v.index];
+  void check(List<int> actual, bool ok) => lines.add(
+    'example : collection.needed $defs $reads $events $actual = $ok := by decide +kernel',
+  );
+  check(kept, true);
+  for (final v in kept) {
+    check([...kept]..remove(v), false);
+  }
+  check([ignored.index, ...kept], false);
+  return kept.length;
+}
+
 /// Each load before the call has a use after it. The scalar load is live
 /// too, so tracing every live word cannot pass this case.
 /// Only the scope of the first field keeps it alive. The other fields
@@ -33,6 +74,9 @@ LirFunction _holding(int live, {required bool retain}) {
   for (final value in fields.skip(1)) {
     result = add(IntAdd(result, add(ClassTag(value))));
   }
+  // An unused read of the earlier argument must not keep it alive.
+  // The first field has an explicit lifetime through the call.
+  add(ReadField(other, 0));
   if (retain) add(KeepAlive(fields.first));
   final body = MirFunction(id, [
     BasicBlock(
@@ -56,6 +100,12 @@ LirFunction _holding(int live, {required bool retain}) {
     ),
   );
   verifyLir(fn, arities);
+  final loads = fn.indexDefinitions().values.whereType<LoadWord>();
+  if (!loads.any(
+    (op) => op.address == fn.parameters.last && op.width == .word,
+  )) {
+    throw StateError('Missing discarded load');
+  }
   return fn;
 }
 

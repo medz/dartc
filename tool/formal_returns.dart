@@ -33,8 +33,11 @@ LirFunction _returnArms(int count, int size, int gap) {
 int _returnFrames(StringBuffer out) {
   var checked = 0;
   for (final (n, size, gap) in [
+    (1, 0, 0),
     (1, 16, 0),
     (2, 0, 0),
+    (3, 0, 0),
+    (3, 8, 0),
     (3, 104, 0),
     (4, 128, 0),
     (1, 512, 0),
@@ -73,6 +76,12 @@ int _returnFrames(StringBuffer out) {
         '$locations $image = $ok := by decide +kernel',
       );
       emit(code, saved, true);
+      if (!a64 && n == 3 && size <= 8) {
+        // PUSH after RBX, R12 and R13. POP into RAX would lose the result.
+        emit([...code]..[9] ^= 1, saved, false);
+        emit([...code]..setRange(start, start + 2, [0x58, 0x90]), saved, false);
+        emit(code, [...saved, 32], false);
+      }
       if (gap != 0) {
         final bad = [...code];
         bad[start + (a64 ? 0 : 5)] ^= 1;

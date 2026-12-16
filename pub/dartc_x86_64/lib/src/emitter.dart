@@ -87,11 +87,11 @@ final class _Emitter(
             continue;
           }
         }
+        if (!alloc.needed(id, op)) continue;
         if (op is! LoadWord) {
           _operation(id, op);
           continue;
         }
-        if (alloc.uses(id) == 0) continue;
         final source =
             indexed ?? Memory(_read(op.address, _tmp), offset: op.offset);
         if (alloc.wordUpdate(ops, j) case final update? when indexed == null) {
@@ -145,10 +145,14 @@ final class _Emitter(
       for (final r in alloc.saved) {
         a.push(r);
       }
-      // Each push touches its slot. Probe every further page, in order.
-      for (var left = localBytes; left > 0; left -= 4096) {
-        a.binaryImmediate(.sub, _sp, left > 4096 ? 4096 : left);
-        if (bytes > 4096) a.store(_ax, const Memory(_sp));
+      // PUSH reserves and touches a single word in one byte.
+      if (localBytes == 8) {
+        a.push(_ax);
+      } else {
+        for (var left = localBytes; left > 0; left -= 4096) {
+          a.binaryImmediate(.sub, _sp, left > 4096 ? 4096 : left);
+          if (bytes > 4096) a.store(_ax, const Memory(_sp));
+        }
       }
     }
     _moveAll([
@@ -171,7 +175,12 @@ final class _Emitter(
       a.leave();
       return;
     }
-    if (localBytes != 0) a.lea(_sp, _place(saved.length - 1));
+    // R11 is scratch, including on a tail transfer. Preserve RAX.
+    if (localBytes == 8) {
+      a.pop(_other);
+    } else if (localBytes != 0) {
+      a.lea(_sp, _place(saved.length - 1));
+    }
     for (final r in saved.reversed) {
       a.pop(r);
     }
@@ -363,11 +372,6 @@ final class _Emitter(
         return;
       default:
         break;
-    }
-    if (alloc.uses(id) == 0 ||
-        alloc.constants.containsKey(id) ||
-        alloc.comparisons.containsKey(id)) {
-      return;
     }
     final at = alloc.locations[id]!;
     final d = at.isRegister
