@@ -295,7 +295,7 @@ final class ObjectPlan(
     final grant = simplifies && !collectsAlways && heap.isNotEmpty
         ? InitialGrant(root, symbols[root]!)
         : null;
-    final (code, mode) = _code._compile(
+    final (code, mode, frames) = _code._compile(
       [root],
       selected,
       persistent: true,
@@ -322,7 +322,7 @@ final class ObjectPlan(
         literals: _code._literals,
         bindingBytes: bindings.length * 8,
         contract: contract,
-        layouts: heap.isEmpty ? null : heap,
+        layouts: heap.isEmpty || frames ? null : heap,
         collectsAlways: collectsAlways,
       ),
     );
@@ -406,7 +406,7 @@ final class ObjectPlan(
     SsaCodeContract? contract,
   }) {
     final layout = _bindingLayout(bodies.values);
-    final ((:fragments, :imports), _) = _code._compile(
+    final ((:fragments, :imports), _, _) = _code._compile(
       roots,
       bodies,
       bindings: layout,

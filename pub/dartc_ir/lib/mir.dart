@@ -544,3 +544,34 @@ BinaryWord _binary(BinaryWord op, ValueId left, ValueId right) => switch (op) {
   IntMultiply() => IntMultiply(left, right),
   WordEquals() => WordEquals(left, right),
 };
+
+/// The candidates whose dependencies are all available, callees first.
+/// Each ready declaration removes its edges once. Unknown callees and
+/// cycles keep their dependents out of the order.
+Set<Declaration> calleeOrder(
+  Set<Declaration> candidates,
+  Iterable<Declaration> Function(Declaration) dependencies,
+) {
+  final counts = <Declaration, int>{},
+      users = <Declaration, List<Declaration>>{};
+  final ready = <Declaration>[], acyclic = <Declaration>{};
+  for (final id in candidates) {
+    var count = 0;
+    for (final callee in dependencies(id)) {
+      (users[callee] ??= []).add(id);
+      count++;
+    }
+    counts[id] = count;
+    if (count == 0) ready.add(id);
+  }
+  while (ready.isNotEmpty) {
+    final id = ready.removeLast();
+    acyclic.add(id);
+    for (final user in users[id] ?? const <Declaration>[]) {
+      final left = counts[user]! - 1;
+      counts[user] = left;
+      if (left == 0) ready.add(user);
+    }
+  }
+  return acyclic;
+}

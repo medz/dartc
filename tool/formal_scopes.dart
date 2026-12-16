@@ -246,3 +246,42 @@ final class _RegistrationSite(
     _emit(f, _change(g, lastRelease, null), false);
   }
 }
+
+/// Decode the three allocations in the source, including intervening
+/// operations. The amount being retained comes from the actual record.
+Future<int> _registrationTrace(List<String> lines) async {
+  final bodies = await _userMir('test/collection/leases.dart');
+  final exercise = bodies.values.singleWhere(
+    (f) => f.declaration.name.startsWith('exercise<'),
+  );
+  final start = lines.length;
+  for (final body in [exercise, exercise.optimize()]) {
+    final literals = <ValueId, int>{}, amounts = <ValueId, int>{};
+    final steps = <String>[];
+    for (final (id, op) in body.blocks.single.definitions) {
+      if (op case IntLiteral(:final value)) literals[id] = value;
+      if (op case WriteField(:final receiver, field: 5, :final value)) {
+        amounts[receiver] = literals[value]!;
+      }
+      steps.add(switch (op) {
+        StaticCall(target: registerResource, arguments: [final record]) =>
+          '.publish ${amounts[record]!}',
+        StaticCall(target: accountExternal, arguments: [final amount]) =>
+          '.account ${literals[amount]!}',
+        _ => '.other',
+      });
+    }
+    final call = steps.indexOf('.account 32');
+    void check(List<String> trace, bool ok) {
+      lines.add(
+        'example : lifetime.charges [32,16,48] $trace = $ok := by decide +kernel',
+      );
+    }
+
+    check(steps, true);
+    check([...steps]..insert(call, '.other'), false);
+    check([...steps]..removeAt(call), false);
+    check([...steps]..[call] = '.account 16', false);
+  }
+  return lines.length - start;
+}

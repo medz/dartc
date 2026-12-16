@@ -15,9 +15,16 @@ const _external = 112, _releasing = 120, _unkeyed = 124;
 
 /// The first link is stable. Search the whole chain before reusing a
 /// vacant link. Only a new, non-null association can grow the chain.
-LirFunction propertyAccess({required bool write}) {
+LirFunction propertyAccess({required bool write, bool local = false}) {
   final f = WordBuilder(write ? updateProperty : readProperty);
-  final entry = f.block(write ? 3 : 2), loop = f.block(write ? 2 : 1);
+  final entry = f.block(
+        !write
+            ? 2
+            : local
+            ? 4
+            : 3,
+      ),
+      loop = f.block(write ? 2 : 1);
   final read = f.block(), more = f.block(), hit = f.block(), end = f.block();
   final head = entry.parameters.first, key = entry.parameters[1];
   final zero = entry.number(0);
@@ -37,10 +44,10 @@ LirFunction propertyAccess({required bool write}) {
     return f.finish(signature: propertyRead);
   }
 
-  final empty = loop.parameters.last, value = entry.parameters.last;
+  final empty = loop.parameters.last, value = entry.parameters[2];
   more.end = Jump(loop.edge([next, more.add(SelectI64(seen, empty, p))]));
   final store = f.block(1), miss = f.block(), grow = f.block();
-  final mark = f.block(1), push = f.block(), done = f.block();
+  final mark = f.block(1), push = local ? null : f.block(), done = f.block();
   hit.end = Jump(store.edge([p]));
   end.end = Branch(empty, store.edge([empty]), miss.edge());
   miss.end = Branch(value, grow.edge(), done.edge());
@@ -50,16 +57,21 @@ LirFunction propertyAccess({required bool write}) {
   store.add(StoreWord(link, value, .word, valueAt));
   store.end = Jump(mark.edge([link]));
 
-  final tag = grow.add(LoadWord(head, heapFormat.tagWidth, heapFormat.tag));
-  final size = grow.number(heapFormat.allocationSize(3));
-  final cell = grow.add(
-    CallDirect(
-      allocateObject,
-      [tag, size],
-      collects: true,
-      signature: _returnsReference,
-    ),
-  );
+  final ValueId cell;
+  if (local) {
+    cell = entry.parameters.last;
+  } else {
+    final tag = grow.add(LoadWord(head, heapFormat.tagWidth, heapFormat.tag));
+    final size = grow.number(heapFormat.allocationSize(3));
+    cell = grow.add(
+      CallDirect(
+        allocateObject,
+        [tag, size],
+        collects: true,
+        signature: _returnsReference,
+      ),
+    );
+  }
   final tail = grow.add(LoadReference(head, nextAt));
   grow.add(StoreWord(cell, key, .word, keyAt));
   grow.add(StoreWord(cell, value, .word, valueAt));
@@ -67,25 +79,19 @@ LirFunction propertyAccess({required bool write}) {
   grow.add(StoreWord(head, cell, .word, nextAt));
   grow.end = Jump(mark.edge([head]));
 
-  final heap = mark.add(DataAddress(heapState));
-  final barrier = writeBarrier(mark.add, heap, mark.parameters.single);
-  mark.end = Branch(barrier.needed, push.edge(), done.edge());
-  barrier.record(push.add);
-  push.end = Jump(done.edge());
+  _afterStore(mark, mark.parameters.single, push, done.edge());
   done.end = Return(zero);
   return f.finish(signature: propertyUpdate);
 }
 
 /// Unlink every match, including entries already awaiting delivery.
 /// A cleared owner cancels the event. No collection can interrupt the walk.
-LirFunction eventRemoval() {
+LirFunction eventRemoval({bool local = false}) {
   final f = WordBuilder(detachEvents);
   final b = f.block(2), loop = f.block(1), visit = f.block();
-  final unlink = f.block(), remember = f.block();
-  final done = f.block();
+  final unlink = f.block(), push = local ? null : f.block(), done = f.block();
   final [owner, key] = b.parameters;
   final zero = b.number(0);
-  final heap = b.add(DataAddress(heapState));
   b.end = Jump(loop.edge([owner]));
   final prev = loop.parameters.single;
   final next = heapFormat.offsetOf(eventEntry.next);
@@ -110,11 +116,7 @@ LirFunction eventRemoval() {
   ]) {
     unlink.add(StoreWord(item, zero, .word, heapFormat.offsetOf(i)));
   }
-  final barrier = writeBarrier(unlink.add, heap, prev);
-  final again = loop.edge([prev]);
-  unlink.end = Branch(barrier.needed, remember.edge(), again);
-  barrier.record(remember.add);
-  remember.end = Jump(again);
+  _afterStore(unlink, prev, push, loop.edge([prev]));
   done.end = Return(zero);
   return f.finish(signature: const CallSignature(references: {0, 1}));
 }

@@ -9,6 +9,7 @@ proof does not cover fails.
 | Model | Proves | Checked against |
 | --- | --- | --- |
 | [Placement](lean/dartc/lowering/placement.lean) | Each candidate stays in the frame exactly when its address reaches no escaping use | Forward paths in the original MIR, storage chosen by `placeInstances` and a reversal of each decision kind |
+| [Call destinations](lean/dartc/lowering/destinations.lean) | Private calls fit in disjoint slices and reference boundaries borrow from the owner | MIR, lowered operands and all instructions of the native caller on each target |
 | [Object layouts](lean/dartc/runtime/layout.lean) | Both constant and indexed scans read exactly the declared reference words. Both allocation entries advance by the full object size. Only a caller that initializes every field can receive stale words. | Actual loads and marks across cycles, encoded `HeapLayout` words and grants from both entries on a hit and after reclaiming a dead array |
 | [Allocation calls](lean/dartc/isa/allocation.lean) | Each direct call supplies the object width or array length under the target ABI | Caller instructions, relocation, final layout table and the frame reader at the relocated return PC |
 | [Contiguous stores](lean/dartc/isa/series.lean) | Vector lanes preserve field order. A final scalar store clears exactly one word. | [The emitted leaf functions](../tool/formal_series.dart) bind the values, bases, widths and displacements to the original stores. |
@@ -515,6 +516,27 @@ numbers and labels bound on instruction boundaries, and leaves layout
 minimality open.
 
 ## Local objects and native obligations
+
+[Call destinations](lean/dartc/lowering/destinations.lean) reconstructs
+space requirements from the MIR of the existing repeated property operation.
+The read service asks for no bytes and the write service for one possible
+three-field link. These widths precede all Dart calls in the certificate.
+Lean checks the order, ownership, forward transfers at storage sites,
+original operands, result identities, actual addresses and return values.
+A prefix sum bounds each interval independently of the compiler's plan.
+Nested calls receive their own subintervals. The native binding includes
+the enclosing stack adjustment, first object, outgoing addresses, moves,
+direct call and return on AArch64 and System V x64. Moving the destination
+one word, overlapping slots, changing the base, publishing a reference
+from an entry or dropping a reservation fails the check.
+
+This check assumes typed MIR, verified control flow and the platform's
+ordinary stack discipline. It covers a closed graph of fixed instances
+and direct calls. Independent rejection probes cover escaping or repeated
+calls. The [lifetime checker](lean/dartc/runtime/lifetime.lean) checks both
+versions of the property and detach services. The private version must
+neither allocate a managed link nor record a barrier or deliver an event.
+The managed trace still requires the remembered edges and queued events.
 
 [The scope checker](lean/dartc/optimize/scopes.lean) decodes the original
 entry. It checks a fresh target, a scalar constructor, no use of an

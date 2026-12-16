@@ -13,6 +13,7 @@ List<LirFunction> _helpers(
   Set<String> called,
   int? lineBytes, {
   required bool direct,
+  required bool local,
 }) => [
   if (called.contains(_serviceSymbol(decimalText))) formatDecimal(),
   if (called.contains(_serviceSymbol(decimalLine)))
@@ -26,8 +27,8 @@ List<LirFunction> _helpers(
   if (called.contains(_serviceSymbol(readProperty)))
     propertyAccess(write: false),
   if (called.contains(_serviceSymbol(updateProperty)))
-    propertyAccess(write: true),
-  if (called.contains(_serviceSymbol(detachEvents))) eventRemoval(),
+    propertyAccess(write: true, local: local),
+  if (called.contains(_serviceSymbol(detachEvents))) eventRemoval(local: local),
   if (called.contains(_serviceSymbol(consoleLine)))
     writeConsoleLine(lineBytes, linux: target.system == .linux),
   for (final accessor in [getConsoleHook, setConsoleHook])
@@ -87,7 +88,13 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
   final bodies = [?entry, ...code.fragments];
   // Runtime helpers can also allocate. Include their calls and maps
   // before selecting the collector and its frame reader.
-  final helpers = _helpers(target, called, lineBytes, direct: mode == .direct);
+  final helpers = _helpers(
+    target,
+    called,
+    lineBytes,
+    direct: mode == .direct,
+    local: layouts == null,
+  );
   for (final helper in helpers) {
     final f = compile(helper);
     called.addAll(f.relocations.map((r) => r.symbol));

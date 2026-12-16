@@ -54,7 +54,7 @@ final class _Codegen(
     }
   }
 
-  (CompiledCode, _Arguments) _compile(
+  (CompiledCode, _Arguments, bool) _compile(
     Iterable<Declaration> roots,
     Map<Declaration, MirFunction> bodies, {
     Map<BindingWord, int> bindings = const {},
@@ -131,7 +131,7 @@ final class _Codegen(
       ],
       imports: libraries,
     );
-    return (code, entry == null ? mode : .direct);
+    return (code, entry == null ? mode : .direct, inputs?.frameOnly ?? false);
   }
 
   (Iterable<MirFunction>, CallInputs?, LirFunction?, Map<Declaration, int>?)
@@ -157,7 +157,14 @@ final class _Codegen(
       }
       if (_signatures != null) _verifyPrepared(bodies.values);
     }
-    final inputs = analyze ? CallInputs(bodies, roots, closed: closed) : null;
+    final inputs = analyze
+        ? CallInputs(
+            bodies,
+            roots,
+            closed: closed,
+            frameBytes: command ? _uncheckedStackBytes : 0,
+          )
+        : null;
     final base = inputs?.arities(_signatures) ?? _signatures;
     final run = command && inputs != null && batch
         ? lineCommand(

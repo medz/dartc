@@ -224,10 +224,14 @@ void _deliveries(
 /// Place keys and successor links independently of the search's operands.
 /// Observe the first link, cleared links and a full chain. Give each
 /// occupied slot a distinct value and arm every pre-existing receiver.
-void _properties(List<String> lines, _HeapTrace m) {
+void _properties(List<String> lines, _HeapTrace m, bool local) {
   for (final write in [false, true]) {
-    final body = propertyAccess(write: write);
-    verifyLir(body, {readProperty: 2, updateProperty: 3, allocateObject: 2});
+    final body = propertyAccess(write: write, local: local);
+    verifyLir(body, {
+      readProperty: 2,
+      updateProperty: local ? 4 : 3,
+      allocateObject: 2,
+    });
     m.code[body.declaration] = body;
   }
   final cells = m.graph([2, 2, 2, 1, 1, 1, 2, 2, 2, 2]);
@@ -265,7 +269,7 @@ void _properties(List<String> lines, _HeapTrace m) {
           if (at >= _HeapTrace.arena && at < fresh + 32) writes.add((at, n));
         };
         final old = m.call(readProperty, [head, key]);
-        m.call(updateProperty, [head, key, value]);
+        m.call(updateProperty, [head, key, value, if (local) fresh]);
         m.observeLoad = null;
         m.observeWrite = null;
         final effects = [for (final (at, n) in writes) (at, n, m.load(at, n))];
@@ -274,40 +278,45 @@ void _properties(List<String> lines, _HeapTrace m) {
           bool ok, {
           int? prior,
           List<int>? loads,
-          bool omit = false,
+          List<int>? marks,
           List<(int, int, int)>? writes,
         }) => lines.add(
-          'example : lifetime.access $chain $key $value $fresh '
+          'example : lifetime.access $local $chain $key $value $fresh '
           '⟨${prior ?? old},${loads ?? read},$update,${writes ?? effects},${m.grants},'
-          '${omit ? [] : pushes}⟩ = $ok := by decide +kernel',
+          '${marks ?? pushes}⟩ = $ok := by decide +kernel',
         );
         check(true);
-        if (m.grants.isNotEmpty) {
+        if (effects.any((w) => w.$1 == head + 24 && w.$3 == fresh)) {
           // Publishing an uninitialized cell must fail even with identical final bytes.
           final early = [...effects];
-          early.insert(1, early.removeAt(4));
+          early.insert(local ? 0 : 1, early.removeAt(local ? 3 : 4));
           check(false, writes: early);
         }
         if (keys.length == 3 && key == cells[1] && value != 0) {
           check(false, prior: old == 0 ? head : 0);
           check(false, loads: [...read]..[0] += 8);
-          check(false, omit: true);
+          check(false, marks: local ? [head] : []);
         }
       }
     }
   }
 }
 
-// Make every attachment pending with a real collection. Detaching by
-// identity must cut out adjacent matches and suppress their queued calls.
-void _detachTrace(List<String> lines, _HeapTrace m, List<int> keys) {
+// In the heap case make each attachment pending with a real collection.
+// A frame has the same unlinking obligations without a delivery queue.
+void _detachTrace(
+  List<String> lines,
+  _HeapTrace m,
+  List<int> keys,
+  bool local,
+) {
   const action = 413;
   const command = (library: 'trace', name: 'eventLoop');
   final f = WordBuilder(command);
   final b = f.block();
   final end = deliverEvents(f, b);
   end.end = Return(end.number(0));
-  for (final body in [eventRemoval(), f.finish()]) {
+  for (final body in [eventRemoval(local: local), if (!local) f.finish()]) {
     verifyLir(body, {nextAttachment: 0});
     m.code[body.declaration] = body;
   }
@@ -325,7 +334,7 @@ void _detachTrace(List<String> lines, _HeapTrace m, List<int> keys) {
     m.store(a[id] + 32, a[key]);
     m.store(a[id] + 40, a[1]);
   }
-  m.collect(a, [1, 2, 3]);
+  if (!local) m.collect(a, [1, 2, 3]);
   final start = m._state(48);
   final inspected = <int>[];
   m.observeLoad = (body, at) {
@@ -352,62 +361,25 @@ void _detachTrace(List<String> lines, _HeapTrace m, List<int> keys) {
     calls.add((address, m.name(token)));
     return 0;
   };
-  m.call(command, []);
-  m.call(command, []);
+  if (!local) {
+    m.call(command, []);
+    m.call(command, []);
+  }
   void check(List<int> marks, List<(int, int)> actual, bool valid) {
     lines.add(
-      'example : lifetime.detach 1 2 $action $chain ⟨$inspected,$retained,$cleared,$marks,$actual⟩ = $valid := by decide +kernel',
+      'example : lifetime.detach $local 1 2 $action $chain ⟨$inspected,$retained,$cleared,$marks,$actual⟩ = $valid := by decide +kernel',
     );
   }
 
   check(recorded, calls, true);
   if (keys.contains(2)) {
-    check([], calls, false);
+    check(local ? [1] : [], calls, false);
     check(recorded, [...calls, (action, 5)], false);
   }
   if (calls.isNotEmpty) {
     check(recorded, calls.skip(1).toList(), false);
     check(recorded, [...calls]..[0] = (action + 1, calls.first.$2), false);
   }
-}
-
-/// Decode the three allocations in the source, including intervening
-/// operations. The amount being retained comes from the actual record.
-Future<int> _registrationTrace(List<String> lines) async {
-  final bodies = await _userMir('test/collection/leases.dart');
-  final exercise = bodies.values.singleWhere(
-    (f) => f.declaration.name.startsWith('exercise<'),
-  );
-  final start = lines.length;
-  for (final body in [exercise, exercise.optimize()]) {
-    final literals = <ValueId, int>{}, amounts = <ValueId, int>{};
-    final steps = <String>[];
-    for (final (id, op) in body.blocks.single.definitions) {
-      if (op case IntLiteral(:final value)) literals[id] = value;
-      if (op case WriteField(:final receiver, field: 5, :final value)) {
-        amounts[receiver] = literals[value]!;
-      }
-      steps.add(switch (op) {
-        StaticCall(target: registerResource, arguments: [final record]) =>
-          '.publish ${amounts[record]!}',
-        StaticCall(target: accountExternal, arguments: [final amount]) =>
-          '.account ${literals[amount]!}',
-        _ => '.other',
-      });
-    }
-    final call = steps.indexOf('.account 32');
-    void check(List<String> trace, bool ok) {
-      lines.add(
-        'example : lifetime.charges [32,16,48] $trace = $ok := by decide +kernel',
-      );
-    }
-
-    check(steps, true);
-    check([...steps]..insert(call, '.other'), false);
-    check([...steps]..removeAt(call), false);
-    check([...steps]..[call] = '.account 16', false);
-  }
-  return lines.length - start;
 }
 
 typedef _Claim = (int, int, int, int);
@@ -560,34 +532,38 @@ void _cancelTrace(List<String> lines, _HeapTrace m) {
 int _lifetimes(List<String> lines) {
   final start = lines.length;
   for (final (unit, linux) in [(4, false), (4, true), (1, true)]) {
-    _properties(
-      lines,
-      _HeapTrace(
-        unit,
-        linux,
-        shapes: {
-          1: HeapLayout(3, [2], weak: WeakFields.property(0, 1)),
-          2: HeapLayout(1, []),
-        },
-      ),
-    );
     _conditionalTrace(lines, _HeapTrace(unit, linux, observers: true));
     _attachmentTrace(lines, _HeapTrace(unit, linux, observers: true));
     _cancelTrace(
       lines,
       _HeapTrace(unit, linux, fixed: true, nativeResources: true),
     );
-    for (final keys in [
-      <int>[],
-      [2],
-      [3, 3],
-      [2, 3, 2, 2, 3, 2],
-    ]) {
-      _detachTrace(
+    for (final local in [false, true]) {
+      _properties(
         lines,
-        _HeapTrace(unit, linux, fixed: true, observers: true),
-        keys,
+        _HeapTrace(
+          unit,
+          linux,
+          shapes: {
+            1: HeapLayout(3, [2], weak: WeakFields.property(0, 1)),
+            2: HeapLayout(1, []),
+          },
+        ),
+        local,
       );
+      for (final keys in [
+        <int>[],
+        [2],
+        [3, 3],
+        [2, 3, 2, 2, 3, 2],
+      ]) {
+        _detachTrace(
+          lines,
+          _HeapTrace(unit, linux, fixed: true, observers: true),
+          keys,
+          local,
+        );
+      }
     }
   }
   return lines.length - start;

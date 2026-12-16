@@ -21,6 +21,7 @@ Future<void> _checkHeap(String lean, String bin) async {
     'import dartc.optimize.chains',
     'import dartc.optimize.walks',
     'import dartc.lowering.inputs',
+    'import dartc.lowering.destinations',
     'import dartc.lowering.layers',
     'import dartc.optimize.tails',
     'import dartc.optimize.scalars',
@@ -33,6 +34,7 @@ Future<void> _checkHeap(String lean, String bin) async {
   _rewrote(await _foldedBodies(lines), 'private text sharing');
   await _arrayStorage(lines);
   _arrayRequests(lines);
+  _rewrote(await _destinations(lines), 'private call destinations');
   await _grantRoots(lines);
   await _terminalGrants(lines);
   _rewrote(await _layers(lines), 'level construction and traversal');

@@ -67,39 +67,41 @@ structure Access where
 def readValue (xs : Table) (key : Nat) : Nat :=
   ((xs.map fun (_,k,v) => (k,v)).lookup key).getD 0
 
-def edit (xs : Table) (key value fresh slot : Nat) (loads : List Nat) : Access :=
+def edit (frame : Bool) (xs : Table) (key value fresh slot : Nat) (loads : List Nat) : Access :=
   let head := (xs.headD (0,0,0)).1
   let next := (xs.tail.headD (0,0,0)).1
   let old := readValue xs key
   let reads := if old = 0 then loads else loads ++ [slot+16]
   if slot = 0 ∧ value = 0 then ⟨old,reads,loads,[],[],[]⟩ else
   if slot = 0 then
+    let fields := [(fresh+8,8,key), (fresh+16,8,value), (fresh+24,8,next), (head+24,8,fresh)]
+    if frame then ⟨old,reads,loads ++ [head+24],fields,[],[]⟩ else
     ⟨old,reads,loads ++ [head,head+24,head+4],
-      [(fresh,8,1), (fresh+8,8,key), (fresh+16,8,value), (fresh+24,8,next),
-       (head+24,8,fresh), (head+4,1,0)], [32], [head]⟩
+      [(fresh,8,1)] ++ fields ++ [(head+4,1,0)], [32], [head]⟩
   else
     let newKey := if value = 0 then 0 else key
-    ⟨old,reads,loads ++ [slot+4],
-      [(slot+8,8,newKey), (slot+16,8,value), (slot+4,1,0)], [], [slot]⟩
+    let fields := [(slot+8,8,newKey), (slot+16,8,value)]
+    if frame then ⟨old,reads,loads,fields,[],[]⟩ else
+    ⟨old,reads,loads ++ [slot+4], fields ++ [(slot+4,1,0)], [], [slot]⟩
 
-def access (xs : Table) (key value fresh : Nat) (trace : Access) :=
+def access (frame : Bool) (xs : Table) (key value fresh : Nat) (trace : Access) :=
   let route := probe key 0 (keys xs)
   decide (key ≠ 0 ∧ xs ≠ [] ∧ ((keys xs).map Prod.fst).Nodup ∧
     xs.all (fun (p,k,v) => decide (0 < p ∧ p+32 ≤ fresh ∧ (k = 0 ↔ v = 0))) ∧
-    trace = edit xs key value fresh route.1 route.2)
+    trace = edit frame xs key value fresh route.1 route.2)
 
-theorem access_sound (ok : access xs key value fresh trace = true) :
+theorem access_sound (ok : access frame xs key value fresh trace = true) :
     ∃ slot, ((∃ p, (p,key) ∈ keys xs) → (slot,key) ∈ keys xs) ∧
       ((¬ ∃ p, (p,key) ∈ keys xs) → (slot,0) ∈ keys xs ∨
         (slot = 0 ∧ ¬ ∃ p, (p,0) ∈ keys xs)) ∧
       trace.old = readValue xs key ∧
-      trace.grants = (if slot = 0 ∧ value ≠ 0 then [32] else []) ∧
-      trace.remembered.length = (if slot = 0 ∧ value = 0 then 0 else 1) := by
+      trace.grants = (if frame = false ∧ slot = 0 ∧ value ≠ 0 then [32] else []) ∧
+      trace.remembered.length = (if frame = true ∨ slot = 0 ∧ value = 0 then 0 else 1) := by
   simp only [access, decide_eq_true_eq] at ok
   refine ⟨_, match_found (empty := 0), vacancy, ?_⟩
   rw [ok.2.2.2.2]
   by_cases z : (probe key 0 (keys xs)).1 = 0 <;>
-    by_cases n : value = 0 <;> simp [edit,z,n]
+    by_cases n : value = 0 <;> cases frame <;> simp [edit,z,n]
 
 -- A property contributes an edge only after both its container and key
 -- are reachable. Repeating the container as the key gives a strong edge.
@@ -201,30 +203,38 @@ structure Removal where
   recorded : List Nat
   dispatched : List Call
 
--- All of these entries are old and pending at the time of detach. The
--- closed dispatcher consumes the remaining events in any order. Tokens
--- need not be unique. The language permits a subset of these deliveries.
-def detach (owner key action : Nat) (xs : List Gate) (r : Removal) : Bool :=
+-- The managed trace starts with old, pending entries. The frame trace
+-- has no collection, pending entries or dispatch. Tokens can repeat.
+def detach (frame : Bool) (owner key action : Nat) (xs : List Gate) (r : Removal) : Bool :=
   decide (xs.map Prod.fst).Nodup &&
   decide (r.inspected = xs.map Prod.fst ∧
     r.retained = xs.filter (fun e => e.2.1 != key) ∧
     r.cleared = (xs.filter (fun e => e.2.1 == key)).map Prod.fst) &&
-  (rewrites owner key xs).all (fun p => r.recorded.contains p) &&
-  decide (r.dispatched.Perm (r.retained.map (fun e => (action, e.2.2))))
+  if frame then decide (r.recorded = [] ∧ r.dispatched = []) else
+    (rewrites owner key xs).all (fun p => r.recorded.contains p) &&
+    decide (r.dispatched.Perm (r.retained.map (fun e => (action, e.2.2))))
 
 theorem detach_sound {owner key action : Nat} {xs : List Gate} {r : Removal}
-    (ok : detach owner key action xs r = true) :
+    (ok : detach frame owner key action xs r = true) :
     r.inspected.Nodup ∧ r.inspected.length = xs.length ∧
-    (∀ p ∈ rewrites owner key xs, p ∈ r.recorded) ∧
+    (if frame then r.recorded = [] ∧ r.dispatched = []
+      else ∀ p ∈ rewrites owner key xs, p ∈ r.recorded) ∧
     (∀ e, e ∈ r.retained ↔ e ∈ xs ∧ e.2.1 ≠ key) ∧
     (∀ call ∈ r.dispatched, ∃ id k t, (id,k,t) ∈ xs ∧
         k ≠ key ∧ (action,t) = call) := by
-  simp only [detach, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
-    List.contains_iff_mem] at ok
-  obtain ⟨⟨⟨unique, inspect, keep, _⟩, marked⟩, calls⟩ := ok
-  refine ⟨inspect.symm ▸ unique, by simp [inspect], marked, ?_, ?_⟩
-  · simp [keep]
+  simp only [detach, Bool.and_eq_true, decide_eq_true_eq] at ok
+  obtain ⟨⟨unique, inspect, keep, _⟩, effects⟩ := ok
+  refine ⟨inspect.symm ▸ unique, by simp [inspect], ?_, by simp [keep], ?_⟩
+  · cases frame <;> simp [List.all_eq_true] at effects ⊢
+    · exact effects.1
+    · exact effects
   intro call present
+  cases frame
+  case true =>
+    simp at effects
+    simp [effects.2] at present
+  simp only [Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq] at effects
+  have calls := effects.2
   obtain ⟨⟨id,k,t⟩, mem, eq⟩ := List.mem_map.mp (calls.mem_iff.mp present)
   simp [keep] at mem
   exact ⟨id, k, t, mem.1, mem.2, eq⟩

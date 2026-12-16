@@ -127,16 +127,25 @@ final class CallInputs(
   final Map<Declaration, MirFunction> _functions,
   final Iterable<Declaration> roots, {
   final HeapCalls closed = noHeapCalls,
+  final int frameBytes = 0,
 }) {
-  late final _grants = closed.collecting.isEmpty
+  late final _destinations = frameBytes == 0 || closed.collecting.isEmpty
+      ? null
+      : _frameDestinations(this, frameBytes);
+
+  /// All storage for this closed command dies with its owning calls.
+  bool get frameOnly => _destinations != null;
+
+  late final _grants = frameOnly || closed.collecting.isEmpty
       ? null
       : _ConstructionGrants(this, closed);
 
   /// The LIR of a private constructor may receive a destination.
   Map<Declaration, int>? arities(Map<Declaration, int>? source) {
-    final plans = _grants;
-    if (source == null || plans == null || plans.owners.isEmpty) return source;
-    return {...source, for (final name in plans.builders.keys) name: 2};
+    if (source == null) return null;
+    final extra = _destinations?.keys ?? _grants?.builders.keys;
+    if (extra == null || extra.isEmpty) return source;
+    return {...source, for (final id in extra) id: source[id]! + 1};
   }
 
   Iterable<MirFunction> get bodies => _functions.values;
@@ -185,4 +194,100 @@ final class CallInputs(
         ? null
         : (maximum: maximum, fixed: fixed, sources: seen);
   }
+}
+
+/// No mutable inputs except declared references. Cell storage, including
+/// the scalar worker table, must be local to the activation using it.
+bool _privateCalls(CallInputs inputs) {
+  final collecting = inputs.closed.collecting;
+  const services = {
+    consoleLine,
+    decimalLine,
+    readProperty,
+    updateProperty,
+    detachEvents,
+    runRanges,
+  };
+  for (final f in inputs.bodies) {
+    if (f.signature.carriesRecords) return false;
+    final tracked = collecting.contains(f.declaration);
+    final cells = <ValueId>{};
+    for (final b in f.blocks) {
+      for (final (id, op) in b.definitions) {
+        switch (op) {
+          case NewInstance(storage: .heap) when !tracked:
+          case StaticCall(:final target)
+              when (!tracked && collecting.contains(target)) ||
+                  (target == updateProperty && !collecting.contains(target)):
+            return false;
+          case NewCells():
+            cells.add(id);
+          case ReadCell(:final area) || WriteCell(:final area)
+              when !cells.contains(area):
+          case Invoke() ||
+              KeepAlive() ||
+              NewChain() ||
+              ByteListOp() ||
+              ReadBinding() ||
+              WriteBinding():
+          case FunctionReference(:final target)
+              when collecting.contains(target):
+          case StaticCall(:final target)
+              when inputs[target] == null && !services.contains(target):
+            return false;
+          default:
+            break;
+        }
+      }
+    }
+  }
+
+  return true;
+}
+
+/// Each site needs its own space. A call with reference inputs or output
+/// borrows from its caller. Otherwise no object can leave its activation.
+/// Charge each owner's space once, even for mutually exclusive paths.
+Map<Declaration, int>? _frameDestinations(CallInputs inputs, int available) {
+  final collecting = inputs.closed.collecting;
+  if (!_privateCalls(inputs)) return null;
+  final local = collecting.where(inputs._functions.containsKey).toSet();
+  final order = calleeOrder(
+    local,
+    (id) => inputs[id]!.callees.where(local.contains),
+  );
+  if (order.length != local.length) return null;
+  final borrowed = {
+    if (collecting.contains(updateProperty))
+      updateProperty: heapFormat.allocationSize(3),
+  };
+  for (final id in order) {
+    final f = inputs[id]!;
+    var bytes = 0;
+    final seen = <BlockId>{};
+    var loop = false;
+    for (final b in f.blocks) {
+      seen.add(b.id);
+      loop |= b.end.edges.any((e) => seen.contains(e.block));
+      for (final (_, op) in b.definitions) {
+        bytes += switch (op) {
+          NewInstance(storage: .heap, :final fields) =>
+            heapFormat.allocationSize(fields),
+          StaticCall(:final target) => borrowed[target] ?? 0,
+          _ => 0,
+        };
+        if (bytes > available) return null;
+      }
+    }
+    if (bytes == 0) continue;
+    if (loop) return null;
+    if (f.signature.references.isEmpty && !f.signature.returnsReference) {
+      available -= bytes;
+    } else {
+      // The common register ABI has six word arguments.
+      if (inputs.roots.contains(id) || f.parameters.length >= 6) return null;
+      borrowed[id] = bytes;
+    }
+  }
+  return borrowed;
 }

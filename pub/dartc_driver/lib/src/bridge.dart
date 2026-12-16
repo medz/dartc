@@ -164,7 +164,7 @@ final class BridgeCompiler._(
     final imports = names.toSet();
     final roots = _entries.where((id) => imports.contains(_code.symbols[id]));
     final bodies = _reachable(_bodies, roots);
-    final (result, _) = _code._compile(
+    final (result, _, _) = _code._compile(
       roots,
       bodies,
       isolated: isolated,

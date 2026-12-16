@@ -44,7 +44,7 @@ extension MirLowering on MirFunction {
     needsClassTags,
     argumentVector,
     everyAllocation,
-    heapCalls,
+    !everyAllocation && inputs?.frameOnly == true ? noHeapCalls : heapCalls,
     inputs,
   ).build();
 }
@@ -66,7 +66,13 @@ final class _Lowering(
   late final _grants = everyAllocation ? null : inputs?._grants;
   late final ValueId _temporary;
   late var _next = function.valueLimit;
-  late final _result = function.signature.recordResult == 0 ? null : _fresh();
+  late final _frames = everyAllocation ? null : inputs?._destinations;
+  late final _result =
+      function.signature.recordResult != 0 ||
+          _frames?[function.declaration] != null
+      ? _fresh()
+      : null;
+  var _consumed = 0;
   final _records = <ValueId, List<ValueId>>{};
   final _payloads = <ValueId, ValueId>{};
   late final _borrowed = function.borrowedArguments.toSet();
@@ -161,12 +167,14 @@ final class _Lowering(
     );
     _bindingBase = null;
     _heapBase = null;
-    _covered = {..._youngIn[block.id]!};
+    _covered = _frames == null ? {..._youngIn[block.id]!} : {};
     _allocation = null;
     final regions = everyAllocation || _area != null
         ? const <int, int>{}
         : _regions[block.id] ?? const <int, int>{};
-    _shares = everyAllocation || regions.isNotEmpty ? const {} : _groups(block);
+    _shares = everyAllocation || _frames != null || regions.isNotEmpty
+        ? const {}
+        : _groups(block);
     if (regions.length > 1) _heapBase = _add(DataAddress(heapState));
     _Mark? mark;
     var until = -1;
@@ -203,7 +211,8 @@ final class _Lowering(
     _definitions.addAll(_clearing());
     var end = _lowerTransfer(block.end, _add);
     if (end is Jump) end = _walk(end);
-    if (_result case final result? when end is Return) {
+    if (_result case final result?
+        when end is Return && function.signature.recordResult != 0) {
       final source = end.value, fields = _records[source];
       _writeFields(
         result,
@@ -261,7 +270,6 @@ final class _Lowering(
       _add(StoreWord(id, _number(tag), .word));
       _covered.add(id);
     }
-    _unwritten[id] = {for (var field = 0; field < fields; field++) field};
   }
 
   /// Both the bump and the refill paths yield the first byte of a grant.
@@ -431,16 +439,21 @@ final class _Lowering(
     return LoadWord(_add(SubProductI64(data, index, _number(-8))), .word);
   }
 
+  WordOp _space(int bytes) {
+    if (_frames == null || _result == null) return StackSpace(bytes);
+    final offset = _consumed;
+    _consumed += bytes;
+    return ObjectAddress(_result, _number(offset));
+  }
+
   CallDirect _call(ValueId id, StaticCall call) {
     if (_area case final area? when area.target == call.target) {
       return _constructIn(id, call, area);
     }
-    final words = call.signature.recordResult;
+    final bytes = _frames?[call.target] ?? 8 * call.signature.recordResult;
     return CallDirect(
       call.target,
-      words == 0
-          ? call.arguments
-          : [...call.arguments, _add(StackSpace(8 * words))],
+      bytes == 0 ? call.arguments : [...call.arguments, _add(_space(bytes))],
       signature: call.signature,
       collects: heapCalls.collecting.contains(call.target),
     );
@@ -457,7 +470,9 @@ final class _Lowering(
       id,
       StoreWord(receiver, value, .word, heapFormat.offsetOf(field)),
     ));
-    if (reference && _covered.add(receiver)) _remember(receiver, value);
+    if (reference && _frames == null && _covered.add(receiver)) {
+      _remember(receiver, value);
+    }
   }
 
   WordOp? _newInstance(
@@ -466,8 +481,13 @@ final class _Lowering(
     int fields,
     InstanceStorage storage,
   ) {
-    if (storage == .heap) return _allocate(id, tag!, fields);
-    _definitions.add((id, StackSpace(heapFormat.offsetOf(fields))));
+    if (storage == .heap) {
+      _unwritten[id] = {for (var i = 0; i < fields; i++) i};
+      if (_frames == null) return _allocate(id, tag!, fields);
+      _definitions.add((id, _space(heapFormat.allocationSize(fields))));
+    } else {
+      _definitions.add((id, StackSpace(heapFormat.offsetOf(fields))));
+    }
     if (needsClassTags && tag != null) {
       _add(StoreWord(id, _number(tag), .word));
     }

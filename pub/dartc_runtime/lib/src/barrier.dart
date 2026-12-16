@@ -4,15 +4,23 @@ part of '../dartc_runtime.dart';
 /// remembered list once after a reference is stored into it.
 LirFunction _remember() {
   final f = WordBuilder(rememberStore);
-  final start = f.block(1), add = f.block(), done = f.block();
-  final object = start.parameters.single;
-  final heap = start.add(DataAddress(heapState));
-  final barrier = writeBarrier(start.add, heap, object);
-  start.end = Branch(barrier.needed, add.edge(), done.edge());
-  barrier.record(add.add);
-  add.end = Jump(done.edge());
+  final start = f.block(1), push = f.block(), done = f.block();
+  _afterStore(start, start.parameters.single, push, done.edge());
   done.end = Return(done.number(0));
   return f.finish();
+}
+
+/// Only stores to managed objects can create a remembered edge.
+void _afterStore(WordBlock store, ValueId object, WordBlock? push, Edge next) {
+  if (push == null) {
+    store.end = Jump(next);
+    return;
+  }
+  final heap = store.add(DataAddress(heapState));
+  final barrier = writeBarrier(store.add, heap, object);
+  store.end = Branch(barrier.needed, push.edge(), next);
+  barrier.record(push.add);
+  push.end = Jump(next);
 }
 
 /// The mark check and the cold edge of a reference store. Small leaf

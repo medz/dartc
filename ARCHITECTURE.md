@@ -614,6 +614,28 @@ with unknown callers. A program without heap objects links no allocator,
 collector or tables.
 [Escaping objects](https://github.com/medz/dartc/issues/352)
 
+A closed command can also keep an entire group of allocations in a
+caller's frame. For example, [an attached value](test/collection/properties.dart)
+can return through a helper or remain visible through an alias while its
+caller is active. The [call analysis](pub/dartc_lowering/lib/src/arguments.dart)
+orders allocating callees before their callers. An activation with reference
+arguments or a reference result borrows a distinct slice for each call.
+The outer owner has neither. Each allocation uses the ordinary field
+offsets. Each property update has space for one additional link. No
+collection or generation boundary intervenes. An unreachable Dart
+finalizer need not deliver an event. The operations on the registration
+list still take place.
+
+This placement requires local cells, direct calls and no access to mutable
+global or foreign state. A site with storage must run at most once per
+activation. A cycle among allocating callees, a backward edge in a body
+with storage or total additional storage above 4 KiB keeps the normal heap.
+The bound counts each owner once and charges every borrowed range to
+its owner. A loop may call the owner again after it returns. The scalar
+worker table stays local and workers never receive a managed operand.
+Mixed code, external roots, native resources, forced collection and
+unoptimized commands keep the ordinary protocol.
+
 [The prime sieve](bench/programs/sieve.dart) holds a fixed, zero-filled
 list by a final local, reads a flag and marks multiples. A local
 [`List<bool>.filled(n, false)`](src/sdk/std/lib/core/list.dart#L120-L151)
