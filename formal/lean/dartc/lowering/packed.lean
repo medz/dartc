@@ -179,12 +179,6 @@ theorem coverage (h : Formed d k m) (positive : 0 < d) (small : d ≤ 56)
     rw [Nat.add_sub_of_le (by omega), Nat.mod_eq_of_lt (show j - offset < d by omega)] at eq
     omega
 
--- Positive steps cannot loop on the same word. For a zero step the
--- pair loop keeps writing the same value and repeats without exiting.
-theorem pair_progress (i d n : Nat) (enters : i + d < n) (cap : n ≤ 2^36) :
-    i + 2*d < 2^63 ∧ (d = 0 → i + 2*d = i) ∧
-    (0 < d → n - (i + 2*d) < n - i) := by omega
-
 def bytesOnes (w : Word) :=
   let p := w - ((w >>> 1) &&& 0x5555555555555555)
   let n := (p &&& 0x3333333333333333) + ((p >>> 2) &&& 0x3333333333333333)

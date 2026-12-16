@@ -30,7 +30,7 @@ proof does not cover fails.
 | [Decimal lines](lean/dartc/runtime/lines.lean) | Removing private views preserves observable steps and their order. Partial writes reconstruct the decimal digits and newline | [Source and transformed MIR, system calls from the emitted writer](../tool/formal_lines.dart) |
 | [Repeated output](lean/dartc/runtime/batches.lean) | A signed induction visits exactly the counted inputs. Replacing a terminal send preserves its argument. The written prefixes concatenate to exactly that many lines | [Caller, product MIR, argument checks and requests from the generated command](../tool/formal_batches.dart) |
 | [Byte runs](lean/dartc/optimize/scans.lean) and [word loads](lean/dartc/optimize/bytes.lean) | Only the index advances. The first zero or the end stops a run. Every read fits | Actual MIR, lowered reads and widths in the sieve and generated programs |
-| [Bit stores](lean/dartc/optimize/strides.lean) and [zero counts](lean/dartc/optimize/counts.lean) | Paired addresses fit, masked stores preserve neighboring bytes and a monotone count covers exactly the suffix | [Source loops and lowered memory traces](../tool/formal_counts.dart) including constant and varying strides |
+| [Bit stores](lean/dartc/optimize/strides.lean) and [zero counts](lean/dartc/optimize/counts.lean) | Each checked stride fits, writes select exactly the expected positions and a monotone count covers the suffix | [Source loops and lowered memory traces](../tool/formal_counts.dart) including constant and varying strides |
 | [Byte instructions](lean/dartc/isa/bytes.lean) | Both ABIs address the same byte and return the same value. Block placement is a permutation | [Machine code for all argument pairs](../tool/formal_byte_isa.dart) and placement of the sieve and argument loops |
 | [Product table rows](lean/dartc/optimize/multiples.lean) | Every earlier product stays covered after skipping marked rows and writing from the diagonal | [Actual MIR rewrites](../tool/formal_multiples.dart) of plain and filtered traversals, including changes to the guards, square and step |
 | [Single array allocator](lean/dartc/runtime/soleArray.lean) | Each request fits the reservation or fails. Reuse clears all fields and padding before installing the count | [LIR effects](../tool/formal_sole_array.dart) of both array allocators under all three ABIs, including mapping failure, maximum lengths and a missing clear |
@@ -257,23 +257,21 @@ operands separately from the register allocator and branch proofs.
 
 `strides.checked` reconstructs the original store path through blocks
 with a single incoming edge. It uses the same range and local list
-obligations as the scan. `strides.pair` guards the second address and
-shows how one index reaches both stores with a fixed second base.
-`indexed.small_sound` and `materialized` decode a copied flag or mask
-written directly to the AArch64 result register.
-`strides.cover` checks the next position for each dense stride and
-`strides.column` relates a mask to each selected byte. The binding reads
-the two masks and advance from the actual LIR edges. It checks the whole
-resulting list, the write footprint and the bounds on loads and stores.
+obligations as the scan. `strides.progress` covers the signed addition
+and distinguishes positive strides from zero-stride repetition.
+`strides.verified` checks the entire list and the exact sequence of
+one-byte writes from lowered code. `indexed.small_sound` and
+`materialized` decode a copied flag or mask written directly to
+the AArch64 result register.
 The owner has exclusive access during these loads and stores.
 
 `counts.checked` checks the entry comparison, both destinations and
 the returned sum. `counts.crossed` follows the pure path to the comparison
 and back to the loop, binding edge arguments simultaneously. Only the
 true edge can become a suffix count. `counts.monotone` and `counts.suffix`
-justify later hits. `counts.batch` sums all 64 binary digits with no
-carry between columns. The memory checker compares the result with
-the sum of the input bytes and requires contiguous in-bounds reads.
+justify later hits. `counts.subtract` relates successive subtractions
+to the sum. The checker verifies the count and the exact sequence of
+one-byte reads from the first index to the end.
 These proofs assume verified SSA, little-endian words and the semantics
 of the scalar LIR operations. They do not prove the entire emitter.
 
@@ -291,7 +289,6 @@ the first unvisited index and the selected columns of each full window.
 loop-invariant last full window. `inclusive` reconstructs a length
 from a checked successor, even for the empty array. `suffix` and
 `prefixMask` cover every visited word and the masked first word.
-`pair_progress` distinguishes advancing pairs from zero-stride repetition.
 `population` checks the word sum against the population of a bit vector.
 `agrees` checks actual scalar executions against an elementwise model,
 including the payload, access bounds, padding, first hit and suffix sum.

@@ -3,47 +3,6 @@ import dartc.optimize.scans
 namespace counts
 open mir bytes
 
--- In a binary word each column of the product counts a prefix.
-def total (w : Word) := w >>> 56
-def digits (w : Word) :=
-  lane w 0 + lane w 1 + lane w 2 + lane w 3 +
-  lane w 4 + lane w 5 + lane w 6 + lane w 7
-
-def narrow (w : Word) := w &&& 0xf0f0f0f0f0f0f0f0 = 0
-
-theorem prefix_sum (w : Word) (ok : binary w) :
-    narrow (w * ones) ∧ total (w * ones) = digits w := by
-  unfold binary ones at ok
-  unfold narrow total digits lane ones
-  bv_decide
-
--- Even adding eight such products cannot carry into another column.
-theorem combine {a b c d e f g h : Word}
-    (ha : narrow a) (hb : narrow b) (hc : narrow c) (hd : narrow d)
-    (he : narrow e) (hf : narrow f) (hg : narrow g) (hh : narrow h) :
-    total (a+b+c+d+e+f+g+h) =
-    total a + total b + total c + total d + total e + total f + total g + total h := by
-  unfold narrow at *
-  unfold total
-  bv_decide
-
-theorem batch {a b c d e f g h : Word}
-    (ha : binary a) (hb : binary b) (hc : binary c) (hd : binary d)
-    (he : binary e) (hf : binary f) (hg : binary g) (hh : binary h) :
-    total ((a+b+c+d+e+f+g+h)*ones) =
-    digits a + digits b + digits c + digits d + digits e + digits f + digits g + digits h := by
-  obtain ⟨na, ea⟩ := prefix_sum _ ha
-  obtain ⟨nb, eb⟩ := prefix_sum _ hb
-  obtain ⟨nc, ec⟩ := prefix_sum _ hc
-  obtain ⟨nd, ed⟩ := prefix_sum _ hd
-  obtain ⟨ne, ee⟩ := prefix_sum _ he
-  obtain ⟨nf, ef⟩ := prefix_sum _ hf
-  obtain ⟨ng, eg⟩ := prefix_sum _ hg
-  obtain ⟨nh, eh⟩ := prefix_sum _ hh
-  simp only [BitVec.add_mul]
-  rw [combine na nb nc nd ne nf ng nh, ea, eb, ec, ed, ee, ef, eg, eh]
-
-
 -- The gate compares an invariant with either the hit or twice the hit.
 -- The immutable suffix is consumed in increasing index order.
 def key (twice : Bool) (i : Int) := if twice then i+i else i
@@ -86,37 +45,28 @@ theorem suffix (test : cut < key twice i) (bits : ∀ x ∈ xs, x = (0 : Word) �
         bv_decide
       rw [eq]; exact .skip (rest _)
 
-def access (n : Nat) : Nat → List (Nat × Nat) → Bool
-  | j, [] => j == n
-  | j, (i,w)::xs => decide (j = i ∧ i+w ≤ n ∧ (w = 1 ∨ w = 8)) && access n (j+w) xs
+-- Byte storage subtracts each flag from the initial suffix length.
+theorem subtract (xs : List Word) (s : Word) :
+    xs.foldl (· - ·) s = s - xs.sum := by
+  induction xs generalizing s with
+  | nil => simp
+  | cons x xs ih =>
+    rw [List.foldl_cons,ih,List.sum_cons]
+    bv_decide
 
-theorem extent (ok : access n j xs = true) :
-    j + (xs.map Prod.snd).sum = n ∧ ∀ p ∈ xs, j ≤ p.1 ∧ p.1+p.2 ≤ n := by
-  induction xs generalizing j with
-  | nil => simpa [access] using ok
-  | cons p ps ih =>
-    obtain ⟨i,w⟩ := p
-    simp only [access,Bool.and_eq_true,decide_eq_true_eq] at ok
-    obtain ⟨⟨rfl,limit,_⟩,ok⟩ := ok
-    obtain ⟨eq,valid⟩ := ih ok
-    refine ⟨by simpa [Nat.add_assoc] using eq,?_⟩
-    intro p hp
-    rcases List.mem_cons.mp hp with rfl|m
-    · exact ⟨Nat.le_refl _,limit⟩
-    have := valid p m
-    exact ⟨by omega,this.2⟩
+def addresses (start n : Nat) := (List.range' start (n-start)).map fun i => (i,1)
 
 def trace (xs : List Word) (j : Nat) (result : Word) (reads : List (Nat × Nat)) :=
   decide (result = zeros (xs.drop j)) &&
-    xs.all (fun x => x == 0 || x == 1) && access xs.length j reads
+    xs.all (fun x => x == 0 || x == 1) && decide (j ≤ xs.length ∧ reads = addresses j xs.length)
 
 theorem verified (ok : trace xs j r reads = true) (test : cut < key twice (Int.ofNat j)) (s : Word) :
     Suffix twice cut (Int.ofNat j) (xs.drop j) s (s+r) ∧
-    j + (reads.map Prod.snd).sum = xs.length ∧ ∀ p ∈ reads, j ≤ p.1 ∧ p.1+p.2 ≤ xs.length := by
+    j ≤ xs.length ∧ reads = addresses j xs.length := by
   simp only [trace,Bool.and_eq_true,decide_eq_true_eq,List.all_eq_true,
     Bool.or_eq_true,beq_iff_eq] at ok
   rw [ok.1.1]
-  exact ⟨suffix test (fun x m => ok.1.2 x (List.mem_of_mem_drop m)) _, extent ok.2⟩
+  exact ⟨suffix test (fun x m => ok.1.2 x (List.mem_of_mem_drop m)) _,ok.2⟩
 
 
 open bounds scan

@@ -107,34 +107,6 @@ void _checkCounts(
   );
 }
 
-/// Read the two masks and advance from the edges of the lowered dispatch.
-/// Reversing the high and low masks can preserve the total bit count.
-void _maskEdges(StringBuffer out, LirFunction f, bool one) {
-  final defs = {
-    for (final b in f.blocks)
-      for (final (v, o) in b.definitions) v: o,
-  };
-  int value(ValueId v) => (defs[v] as ConstI64).bits;
-  final seen = <int>{};
-  for (final b in f.blocks) {
-    if (b.end case Branch(:final condition, :final yes)
-        when yes.arguments.length == 3) {
-      final step = value((defs[condition] as EqualI64).right);
-      final [lo, hi, advance] = yes.arguments.map(value).toList();
-      final check = 'strides.masks $one $step ($lo) ($hi)';
-      out.writeln('example : $check $advance = true := by decide +kernel');
-      if (step == 3) {
-        out.writeln('example : $check 16 = false := by decide +kernel');
-        out.writeln(
-          'example : strides.masks $one $step ($hi) ($lo) $advance = false := by decide +kernel',
-        );
-      }
-      seen.add(step);
-    }
-  }
-  if (seen.length != 4) throw StateError('Missing stride guards $seen');
-}
-
 void _bitTraces(StringBuffer out) {
   const count = (library: 'check', name: 'zeros');
   const fill = (library: 'check', name: 'flags');
@@ -150,7 +122,6 @@ void _bitTraces(StringBuffer out) {
     for (final fixed in [false, true]) {
       final flags = _fillLir(fill, bit, fixed);
       m.code[fill] = flags;
-      if (!fixed) _maskEdges(out, flags, bit == 1);
       for (final step in fixed ? [3] : [1, 2, 3, 4, 5, 17, (1 << 62) - 1]) {
         for (final rest in [15, 16, 17, 66]) {
           final start = random.nextInt(8), length = start + rest;

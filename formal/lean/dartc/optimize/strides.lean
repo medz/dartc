@@ -139,91 +139,34 @@ theorem checked (ok : check s tab f t ls = true) (mem : l ∈ ls)
   contradiction
 
 
--- A single induction variable can index two bases even if adding the
--- stride to a machine address wraps. Only the tested pair is accessed.
-theorem pair (p d n : Word) (hp : 0 ≤ p.toInt) (hd : 0 ≤ d.toInt)
-    (sd : d.toInt < 2^62) (hn : -1 ≤ n.toInt) (sn : n.toInt < 2^62) :
-    ((n-d).toInt < p.toInt ↔ n.toInt < p.toInt+d.toInt) ∧
-    (p.toInt ≤ (n-d).toInt →
-      p.toInt ≤ n.toInt ∧ (p+d).toInt = p.toInt+d.toInt ∧
-      (p+d).toInt ≤ n.toInt ∧ (p+(d+d)).toInt = p.toInt+2*d.toInt ∧
-      (∀ base : Word, base+d+p = base+(p+d))) ∧
-    ((n-d).toInt < p.toInt → p.toInt ≤ n.toInt → n.toInt < (p+d).toInt) := by
-  rw [BitVec.toInt_sub_of_not_ssubOverflow (by simp [BitVec.ssubOverflow]; omega)]
-  have sum (h : p.toInt ≤ n.toInt) : (p+d).toInt = p.toInt+d.toInt :=
-    BitVec.toInt_add_of_not_saddOverflow (by simp [BitVec.saddOverflow]; omega)
-  refine ⟨by omega, ?_, ?_⟩
-  · intro h
-    have bound : p.toInt ≤ n.toInt := by omega
-    refine ⟨bound, sum bound, by rw [sum bound]; omega, ?_,
-      by intro base; rw [BitVec.add_assoc, BitVec.add_comm d p]⟩
-    rw [← BitVec.add_assoc, BitVec.toInt_add_of_not_saddOverflow]
-    · rw [sum bound]; omega
-    · simp [BitVec.saddOverflow, sum bound]; omega
-  · intro h bound; rw [sum bound]; omega
-
--- At zero neither program has a terminating step. At a positive
--- stride each store decreases the remaining length or leaves the list.
-theorem progress (p d n : Nat) (h : p < n) :
-    (d = 0 ∧ p+d = p) ∨ n-(p+d) < n-p := by omega
-
-def width (d : Nat) := ((16 + d - 1) / d) * d
-
-theorem cover (d : Nat) (s : 1 ≤ d) (small : d ≤ 4) :
-    16 ≤ width d ∧ width d ≤ 18 ∧ width d % d = 0 ∧
-    ∀ k < width d, k % d = 0 → k < 16 := by
-  have : d = 1 ∨ d = 2 ∨ d = 3 ∨ d = 4 := by omega
-  rcases this with rfl|rfl|rfl|rfl <;> simp [width] <;> omega
-
-theorem following {d j : Nat} (s : 1 ≤ d) (small : d ≤ 4) :
-    (width d + j) % d = j % d := by
-  rw [Nat.add_mod, (cover d s small).2.2.1, Nat.zero_add, Nat.mod_mod]
-
-def combine (bit : Bool) (w mask : Word) := if bit then w ||| mask else w &&& mask
-
-def maskOk (d off : Nat) (one : Bool) (m : Word) : Bool :=
-  (List.range 8).all fun k =>
-    let flag : Word := if (off+k) % d = 0 then 1 else 0
-    decide (bytes.lane m (BitVec.ofNat 64 k) = if one then flag else ~~~flag &&& 255)
-
-theorem column (ok : maskOk d off bit mask = true) (w : Word)
-    (bits : bytes.binary w) (k : Nat) (hk : k < 8) :
-    let j := BitVec.ofNat 64 k
-    bytes.lane (combine bit w mask) j =
-      if (off+k) % d = 0 then (if bit then 1 else 0) else bytes.lane w j := by
-  have h := of_decide_eq_true (List.all_eq_true.mp ok k (List.mem_range.mpr hk))
-  have small : BitVec.ofNat 64 k < (8 : Word) := by
-    change k % 2^64 < 8
-    omega
-  have f := bytes.flags _ _ bits small
-  generalize BitVec.ofNat 64 k = j at h f ⊢
-  unfold bytes.lane at *
-  unfold combine
-  cases bit <;> by_cases eq : (off+k) % d = 0 <;> simp only [eq, ↓reduceIte, Bool.false_eq_true] at h ⊢ <;> bv_decide
-
-def masks (bit : Bool) (d : Nat) (lo hi : Word) (step : Nat) : Bool :=
-  decide (1 ≤ d ∧ d ≤ 4 ∧ step = width d) && maskOk d 0 bit lo && maskOk d 8 bit hi
+-- The checked step and the allocation bound leave one bit for the sum.
+-- A zero stride keeps writing the same bit whenever the source loop does.
+theorem progress (i d n : Word) (hi : 0 ≤ i.toInt) (hd : 0 ≤ d.toInt)
+    (step : d.toInt < 2^62) (bound : n.toInt < 2^62) (enters : i.toInt ≤ n.toInt) :
+    (i+d).toInt = i.toInt + d.toInt ∧
+    ((d.toInt = 0 ∧ (i+d).toInt = i.toInt) ∨
+      (0 < d.toInt ∧ n.toInt - (i+d).toInt < n.toInt - i.toInt)) := by
+  rw [BitVec.toInt_add_of_not_saddOverflow (by simp [BitVec.saddOverflow]; omega)]
+  omega
 
 def correct (old new : List Word) (start d : Nat) (bit : Word) : Bool :=
   decide (d > 0 ∧ new.length = old.length ∧ (bit = 0 ∨ bit = 1)) &&
   (List.range old.length).all fun j =>
     decide (bytes.get new j = if start ≤ j ∧ (j-start) % d = 0 then bit else bytes.get old j)
 
+def positions (size start d : Nat) :=
+  ((List.range size).filter fun i => decide (start ≤ i ∧ (i-start) % d = 0)).map
+    fun i => (i,1)
+
 def trace (old new : List Word) (start d : Nat) (bit : Word)
     (reads writes : List (Nat × Nat)) : Bool :=
-  correct old new start d bit &&
-  (reads ++ writes).all (fun l => decide (l.1+l.2 ≤ old.length)) &&
-  (List.range (old.length-start)).all fun j =>
-    decide (j%d ≠ 0) || writes.any fun w => decide (w.1 ≤ start+j ∧ start+j < w.1+w.2)
+  correct old new start d bit && decide (reads = [] ∧ writes = positions old.length start d)
 
 theorem verified (ok : trace old new start d bit reads writes = true) :
     (∀ j < old.length, bytes.get new j =
       if start ≤ j ∧ (j-start) % d = 0 then bit else bytes.get old j) ∧
-    (∀ w ∈ reads ++ writes, w.1+w.2 ≤ old.length) ∧
-    ∀ j < old.length-start, j % d = 0 →
-      ∃ w ∈ writes, w.1 ≤ start+j ∧ start+j < w.1+w.2 := by
-  simp only [trace,correct,Bool.and_eq_true,List.all_eq_true,List.any_eq_true,
-    List.mem_range,decide_eq_true_eq,Bool.or_eq_true] at ok
-  exact ⟨ok.1.1.2,ok.1.2,fun j h z => (ok.2 j h).resolve_left (fun nz => nz z)⟩
+    reads = [] ∧ writes = positions old.length start d := by
+  simp only [trace,correct,Bool.and_eq_true,List.all_eq_true,List.mem_range,decide_eq_true_eq] at ok
+  exact ⟨ok.1.2,ok.2⟩
 
 end strides

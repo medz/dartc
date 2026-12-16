@@ -647,19 +647,15 @@ stay on the owner thread.
 For a [private binary list](test/collection/grid.dart), a loop that
 only writes a fixed bit at increasing indices can [fill a progression](
 pub/dartc_optimize/lib/src/strides.dart). No intermediate index may
-escape. A pair of stores uses one index and two bases one stride apart.
-One comparison with the last index minus the stride guards both stores.
-At least four stores in sixteen bytes justify two masked words.
-For a stride of three the last selected byte is 15 and the next
-index is 18. A zero stride keeps writing at the same position.
+escape. Each iteration compares the current index with the inclusive
+bound, writes one flag and advances. A zero stride keeps writing the
+same position. Packed storage can handle the full windows described below.
 
 An index and its double both increase without overflow in a successful
 allocation. Once either exceeds a fixed bound, a path that only
 increments the index and a count per zero can [count the suffix](
-pub/dartc_optimize/lib/src/counts.dart) directly. Eight words of flags
-sum to at most eight per byte. Multiplication by eight adjacent ones
-puts the total in the high byte. The owner subtracts it from the number
-of bytes remaining. A partial group needs only individual byte reads.
+pub/dartc_optimize/lib/src/counts.dart) directly. For byte storage start
+with the number of remaining bytes and subtract each flag once.
 
 [Private product tables](pub/dartc_optimize/lib/src/multiples.dart)
 may omit writes proved redundant at each row. Start at row two. A row

@@ -14,7 +14,6 @@ part 'src/regions.dart';
 part 'src/young.dart';
 part 'src/bytes.dart';
 part 'src/bits.dart';
-part 'src/fills.dart';
 part 'src/arguments.dart';
 part 'src/text.dart';
 
@@ -75,13 +74,9 @@ final class _Lowering(
   late final _grants = everyAllocation ? null : inputs?._grants;
   ValueId? _temporary;
   late final _destination =
-      _grants?.chains.contains(function.declaration) == true
-      ? ValueId(_next++)
-      : null;
+      _grants?.chains.contains(function.declaration) == true ? _fresh() : null;
   late var _next = function.valueLimit;
-  late final _result = function.signature.recordResult == 0
-      ? null
-      : ValueId(_next++);
+  late final _result = function.signature.recordResult == 0 ? null : _fresh();
   final _records = <ValueId, List<ValueId>>{};
   final _payloads = <ValueId, ValueId>{};
   late final _borrowed = function.borrowedArguments.toSet();
@@ -139,8 +134,15 @@ final class _Lowering(
     );
   }
 
+  // New identifiers start beyond the original MIR blocks and values.
+  BlockId _label() => BlockId(_nextBlock++);
+  ValueId _fresh() => ValueId(_next++);
+
+  ValueId _number(int n) => _add(ConstI64(n));
+  ValueId _offset(ValueId base, int n) => _add(AddI64(base, _number(n)));
+
   ValueId _add(WordOp op) {
-    final id = ValueId(_next++);
+    final id = _fresh();
     _definitions.add((id, op));
     return id;
   }
@@ -216,15 +218,12 @@ final class _Lowering(
       _unwritten.clear();
       return const [];
     }
-    final zero = ValueId(_next++);
+    final zero = _fresh();
     final stores = [
       (zero, ConstI64(0)),
       for (final MapEntry(key: object, value: fields) in _unwritten.entries)
         for (final field in fields)
-          (
-            ValueId(_next++),
-            InitializeWord(object, zero, heapFormat.offsetOf(field)),
-          ),
+          (_fresh(), InitializeWord(object, zero, heapFormat.offsetOf(field))),
     ];
     _unwritten.clear();
     return stores;
@@ -249,16 +248,16 @@ final class _Lowering(
     final bytes = heapFormat.allocationSize(fields);
     final share = _shares[id];
     if (share == null) {
-      _reserve(id, tag, _add(ConstI64(bytes)));
+      _reserve(id, tag, _number(bytes));
     } else if (share.index == 0) {
-      _reserve(id, tag, _add(ConstI64(share.count * bytes)));
+      _reserve(id, tag, _number(share.count * bytes));
       _allocation = null;
     } else {
       _definitions.add((
         id,
-        ObjectAddress(share.first, _add(ConstI64(share.index * bytes))),
+        ObjectAddress(share.first, _number(share.index * bytes)),
       ));
-      _add(StoreWord(id, _add(ConstI64(tag)), .word));
+      _add(StoreWord(id, _number(tag), .word));
       _young.add(id);
     }
     _unwritten[id] = {for (var field = 0; field < fields; field++) field};
@@ -272,13 +271,13 @@ final class _Lowering(
     final after = _add(AddI64(cursor, bytes));
     final limit = _add(LoadWord(heap, .word, youngLimit));
     final full = _add(SignedLessI64(limit, after));
-    final fast = BlockId(_nextBlock++), slow = BlockId(_nextBlock++);
-    final join = BlockId(_nextBlock++);
+    final fast = _label(), slow = _label();
+    final join = _label();
     _split(Branch(full, Edge(slow), Edge(fast)), fast, const []);
     _add(StoreWord(heap, after, .word, youngCursor));
-    if (!batch) _add(StoreWord(cursor, _add(ConstI64(tag)), .word));
+    if (!batch) _add(StoreWord(cursor, _number(tag), .word));
     _split(Jump(Edge(join, [cursor])), join, [id]);
-    final tagged = ValueId(_next++), made = ValueId(_next++);
+    final tagged = _fresh(), made = _fresh();
     final collecting = <(ValueId, WordOp)>[
       (tagged, ConstI64(tag)),
       (
@@ -311,14 +310,12 @@ final class _Lowering(
       final step = delta ~/ (hi - lo);
       final displacement = offset + hi * step;
       if (displacement >= 0 && displacement < 32768) {
-        final address = _add(
-          SubProductI64(receiver, tag, _add(ConstI64(step))),
-        );
+        final address = _add(SubProductI64(receiver, tag, _number(step)));
         return LoadWord(address, .word, displacement);
       }
     }
-    final alternate = _add(AddI64(receiver, _add(ConstI64(delta))));
-    final test = _add(SignedLessI64(tag, _add(ConstI64(boundary))));
+    final alternate = _offset(receiver, delta);
+    final test = _add(SignedLessI64(tag, _number(boundary)));
     final base = _add(SelectI64(test, alternate, receiver));
     return LoadWord(base, .word, offset);
   }
@@ -344,9 +341,9 @@ final class _Lowering(
     IntMultiply() => MulI64(left, right),
     IntAnd() => AndI64(left, right),
     IntShiftLeft() => SelectI64(
-      _add(SignedLessI64(right, _add(ConstI64(64)))),
+      _add(SignedLessI64(right, _number(64))),
       _add(ShiftLeftI64(left, right)),
-      _add(ConstI64(0)),
+      _number(0),
     ),
     WordEquals() => EqualI64(left, right),
     IntLess() => SignedLessI64(left, right),
@@ -391,7 +388,7 @@ final class _Lowering(
       value,
       _add(StackSpace(decimalBufferBytes)),
     ]),
-    IsNull(:final value) => EqualI64(value, _add(ConstI64(0))),
+    IsNull(:final value) => EqualI64(value, _number(0)),
     FunctionReference(:final target) => DataAddress(symbol!(target)),
     Invoke(:final function, :final arguments) => CallAddress(
       function,
@@ -430,10 +427,7 @@ final class _Lowering(
     if (_bounds.literal(index) case final i? when i < 4096) {
       return LoadWord(data, .word, i * 8);
     }
-    return LoadWord(
-      _add(SubProductI64(data, index, _add(ConstI64(-8)))),
-      .word,
-    );
+    return LoadWord(_add(SubProductI64(data, index, _number(-8))), .word);
   }
 
   CallDirect _call(ValueId id, StaticCall call) {
@@ -474,7 +468,7 @@ final class _Lowering(
     if (storage == .heap) return _allocate(id, tag!, fields);
     _definitions.add((id, StackSpace(heapFormat.offsetOf(fields))));
     if (needsClassTags && tag != null) {
-      _add(StoreWord(id, _add(ConstI64(tag)), .word));
+      _add(StoreWord(id, _number(tag), .word));
     }
     return null;
   }

@@ -27,9 +27,9 @@ extension on _Lowering {
       final test = function.blocks.firstWhere((b) => b.id == edge.block);
       if (test.end is! Branch || test.parameters[i] != op.address) continue;
       final last = _lastFields[op.address] ?? op.offset;
-      final earlier = _add(AddI64(op.address, _add(ConstI64(-last - 8))));
+      final earlier = _offset(op.address, -last - 8);
       final expected = [...edge.arguments]..[i] = earlier;
-      final miss = BlockId(_nextBlock++);
+      final miss = _label();
       _cold.add((_blocks.length + 1, miss, [], back));
       final equal = _add(EqualI64(value, earlier));
       return Branch(equal, Edge(test.id, expected), Edge(miss));
@@ -40,12 +40,10 @@ extension on _Lowering {
   /// A batch contains only complete objects. Its fields cannot be observed
   /// until construction finishes. Only the head crosses a collecting call.
   Null _chain(ValueId result, NewChain chain) {
-    BlockId block() => BlockId(_nextBlock++);
-    ValueId fresh() => ValueId(_next++);
-    final miss = block(), loop = block(), more = block(), done = block();
+    final miss = _label(), loop = _label(), more = _label(), done = _label();
     final size = heapFormat.allocationSize(chain.values.length);
-    final n = chain.length, zero = _add(ConstI64(0));
-    final width = _add(ConstI64(size));
+    final n = chain.length, zero = _number(0);
+    final width = _number(size);
     // Without a refill, no partial chain is live at an allocation.
     final bounds = everyAllocation
         ? null
@@ -59,16 +57,16 @@ extension on _Lowering {
     if (single) {
       i = tail = zero;
       if (fixed) {
-        end = _add(ConstI64(bounds.maximum));
-        bytes = _add(ConstI64(bounds.maximum * size));
+        end = _number(bounds.maximum);
+        bytes = _number(bounds.maximum * size);
       } else {
         _split(Branch(n, Edge(miss), Edge(more, [zero])), miss, []);
         end = n;
         bytes = _add(MulI64(n, width));
       }
     } else {
-      i = fresh();
-      tail = fresh();
+      i = _fresh();
+      tail = _fresh();
       _split(Branch(n, Edge(miss, [zero, zero]), Edge(done, [zero])), miss, [
         i,
         tail,
@@ -77,11 +75,11 @@ extension on _Lowering {
       bytes = _add(MulI64(_add(SubI64(end, i)), width));
     }
     final base =
-        _destination ?? _reserve(fresh(), chain.classTag, bytes, batch: true);
-    final j = fresh(), previous = fresh(), at = fresh();
+        _destination ?? _reserve(_fresh(), chain.classTag, bytes, batch: true);
+    final j = _fresh(), previous = _fresh(), at = _fresh();
     _split(Jump(Edge(loop, [base, tail, i])), loop, [at, previous, j]);
 
-    final head = single ? result : fresh();
+    final head = single ? result : _fresh();
     final (last, paired) = _fillLinks(
       chain,
       j,
@@ -92,7 +90,7 @@ extension on _Lowering {
       even: fixed && bounds.maximum.isEven,
     );
     final link = _add(paired ? ObjectAddress(at, width) : CopyI64(at));
-    final after = _add(AddI64(at, paired ? _add(ConstI64(2 * size)) : width));
+    final after = _add(AddI64(at, paired ? _number(2 * size) : width));
     _split(
       Branch(
         _add(EqualI64(last, end)),
@@ -119,7 +117,7 @@ extension on _Lowering {
 
   ValueId _batchEnd(ValueId n, ValueId i, int bytes, ValueId zero) {
     final count = everyAllocation ? 1 : heapFormat.batchLength(bytes);
-    final through = _add(AddI64(i, _add(ConstI64(count))));
+    final through = _offset(i, count);
     final sooner = _add(SelectI64(_add(SignedLessI64(n, through)), n, through));
     return _add(SelectI64(_add(SignedLessI64(n, zero)), through, sooner));
   }
@@ -133,20 +131,20 @@ extension on _Lowering {
     BlockId more, {
     required bool even,
   }) {
-    final value = _add(AddI64(j, _add(ConstI64(1))));
+    final value = _offset(j, 1);
     final words = _wordsOf(chain, previous, value);
     var last = value;
     // Where a link occupies an odd number of words, its last write
     // and the header of the next link share a pair store.
     if (words.length.isOdd) {
       if (!even) {
-        final one = BlockId(_nextBlock++), two = BlockId(_nextBlock++);
+        final one = _label(), two = _label();
         final alone = _add(EqualI64(value, end));
         _split(Branch(alone, Edge(one), Edge(two)), one, []);
         _storeLinks(at, words);
         _split(Jump(Edge(more, [at])), two, [], cold: true);
       }
-      last = _add(AddI64(j, _add(ConstI64(2))));
+      last = _offset(j, 2);
       _storeLinks(at, [...words, ..._wordsOf(chain, at, last)]);
     } else {
       _storeLinks(at, words);
@@ -155,14 +153,14 @@ extension on _Lowering {
   }
 
   List<ValueId> _wordsOf(NewChain chain, ValueId previous, ValueId value) => [
-    _add(ConstI64(chain.classTag)),
+    _number(chain.classTag),
     for (final (field, word) in chain.values.indexed)
       if (field == chain.link)
         previous
       else if (word == null)
         value
       else
-        _add(ConstI64(word)),
+        _number(word),
   ];
 
   void _storeLinks(ValueId at, List<ValueId> words) {
