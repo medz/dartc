@@ -45,14 +45,17 @@ enum HeapEntry(
 
   String get symbol => _serviceSymbol(declaration);
 
+  static HeapCall _call(Declaration id, int words, HeapResult result) => (
+    symbol: _serviceSymbol(id),
+    declaration: id,
+    words: words,
+    result: result,
+  );
+
+  // A known width or element count leaves only the tag to pass.
   static final _fixed = {
     for (final MapEntry(:key, :value) in fixedAllocations.entries)
-      key: (
-        symbol: _serviceSymbol(value),
-        declaration: value,
-        words: 1,
-        result: HeapResult.reference,
-      ),
+      key: _call(value, 1, .reference),
   };
   static final _array = reserveReferences.symbol;
   static final _references = {
@@ -61,20 +64,10 @@ enum HeapEntry(
   };
 
   static final entries = <HeapCall>[
-    for (final e in values)
-      (
-        symbol: e.symbol,
-        declaration: e.declaration,
-        words: e.words,
-        result: e.result,
-      ),
+    for (final e in values) _call(e.declaration, e.words, e.result),
     ..._fixed.values,
+    for (final id in referenceAllocations.values) _call(id, 1, .reference),
   ];
-
-  static final _services = {
-    for (final e in entries) e.symbol: e.declaration,
-    for (final id in referenceAllocations.values) _serviceSymbol(id): id,
-  };
 
   static HeapCall allocation(int fixed, {required bool? references}) =>
       switch (references) {
@@ -92,7 +85,7 @@ final class ManagedHeap._(final HeapRoots _roots, final bool _collectsAlways) {
   Uint8List get initialState => Uint8List(heapStateBytes);
 
   static ManagedHeap? forCalls(
-    Iterable<String> calls,
+    Set<String> calls,
     void Function(ManagedHeap) describe, {
     required String globals,
     required int first,
@@ -101,7 +94,8 @@ final class ManagedHeap._(final HeapRoots _roots, final bool _collectsAlways) {
     required bool collectsAlways,
     required bool sharedClasses,
   }) {
-    if (!sharedClasses && !calls.any(HeapEntry._services.containsKey)) {
+    if (!sharedClasses &&
+        !HeapEntry.entries.any((e) => calls.contains(e.symbol))) {
       return null;
     }
     final roots = HeapRoots(
@@ -170,7 +164,7 @@ final class ProgramAssembly(
 }) {
   final _points = <Safepoint>[];
   late final _fixed = {
-    ...HeapEntry._services.keys,
+    for (final e in HeapEntry.entries) e.symbol,
     linuxMainStack,
     ...?compiler?._symbols.values,
   };
@@ -307,8 +301,8 @@ Iterable<LirFunction> _managedServices(
 }) {
   final calls = {
     if (used.contains(_serviceSymbol(settleResources))) settleResources,
-    for (final MapEntry(:key, :value) in HeapEntry._services.entries)
-      if (used.contains(key)) value,
+    for (final e in HeapEntry.entries)
+      if (used.contains(e.symbol)) e.declaration,
   };
   if (calls.isEmpty) return const [];
   final pages = _pages(linux: target.system == .linux);
