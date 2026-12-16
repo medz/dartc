@@ -12,40 +12,32 @@ Map<Declaration, ScalarWork> scalarWork(
   required Set<Declaration> scalars,
   required int Function(MirFunction) frameBytes,
 }) {
-  final waiting = <Declaration, List<MirFunction>>{};
-  final missing = <Declaration, int>{};
-  final ready = <MirFunction>[];
-  for (final body in functions) {
-    final id = body.declaration;
-    if (!scalars.contains(id) || !_local(body)) continue;
-    final calls = body.callees.toSet()..remove(id);
-    if (calls.isEmpty) ready.add(body);
-    missing[id] = calls.length;
-    for (final target in calls) {
-      (waiting[target] ??= []).add(body);
-    }
-  }
+  final bodies = {
+    for (final f in functions)
+      if (scalars.contains(f.declaration) && _local(f)) f.declaration: f,
+  };
+  final order = calleeOrder(
+    bodies.keys,
+    (id) => bodies[id]!.callees..remove(id),
+  );
   final work = <Declaration, ScalarWork>{};
-  while (ready.isNotEmpty) {
-    final body = ready.removeLast(), id = body.declaration;
-    final counts = _iterations(body, work);
-    if (counts == null) continue;
+  next:
+  for (final id in order) {
+    final body = bodies[id]!;
     var peak = 0;
     for (final target in body.callees) {
       if (target == id) continue;
-      final bytes = work[target]!.stackBytes;
-      if (bytes > peak) peak = bytes;
+      final child = work[target];
+      if (child == null) continue next;
+      if (child.stackBytes > peak) peak = child.stackBytes;
     }
+    final counts = _iterations(body, work);
+    if (counts == null) continue;
     work[id] = (
       stackBytes: frameBytes(body) + peak,
       counter: counts.counter,
       iterations: counts.iterations,
     );
-    for (final caller in waiting[id] ?? const <MirFunction>[]) {
-      final left = missing[caller.declaration]! - 1;
-      missing[caller.declaration] = left;
-      if (left == 0) ready.add(caller);
-    }
   }
   return work;
 }

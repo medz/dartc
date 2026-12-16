@@ -255,48 +255,13 @@ final class ReadCell(final ValueId area, final int slot) extends MirOp;
 final class WriteCell(final ValueId area, final int slot, final ValueId value)
     extends MirOp;
 
-/// When [pair] is present these are the only possible tags.
-final class ClassTag(final ValueId receiver, {final (int, int)? pair})
-    extends MirOp {
-  /// Declaration indices in tag order. Within a sibling group, put smaller
-  /// layouts first so indexed loads can use a positive stride.
-  static List<int> order<T extends Object>(List<(T?, int)> shapes) {
-    final groups = <T, List<int>>{};
-    final tags = <int>[];
-    for (final (i, (parent, _)) in shapes.indexed) {
-      tags.add(i);
-      if (parent != null) (groups[parent] ??= []).add(i);
-    }
-    for (final slots in groups.values) {
-      if (slots.length == 1) continue;
-      final members = slots.toList()
-        ..sort((a, b) {
-          final width = shapes[a].$2.compareTo(shapes[b].$2);
-          return width == 0 ? a.compareTo(b) : width;
-        });
-      for (final (i, tag) in slots.indexed) {
-        tags[tag] = members[i];
-      }
-    }
-    return tags;
-  }
-}
+final class ClassTag(final ValueId receiver) extends MirOp;
 
 /// Reads a field, which holds a heap [reference] or a scalar.
 final class ReadField(
   final ValueId receiver,
   final int field, {
   final bool reference = false,
-}) extends MirOp;
-
-/// A scalar field with one offset below a tag boundary and one above.
-/// The receiver need only have the field selected by its actual class.
-final class ReadTaggedField(
-  final ValueId receiver,
-  final int boundary,
-  final int below,
-  final int otherwise, {
-  final (int, int)? pair,
 }) extends MirOp;
 
 /// A store of a reference must tell the collector when an old object comes
@@ -368,8 +333,8 @@ extension MirCalls on MirFunction {
     }
   }
 
-  /// The functions that this one calls.
-  Iterable<Declaration> get callees => {
+  /// A fresh set of the declarations this function calls or references.
+  Set<Declaration> get callees => {
     for (final block in blocks)
       for (final (_, operation) in block.definitions)
         if (operation
@@ -401,7 +366,6 @@ bool isNonthrowingScalarOp(MirOp op) => switch (op) {
   WriteCell() ||
   ClassTag() ||
   ReadField() ||
-  ReadTaggedField() ||
   WriteField() ||
   ConstructRecord() ||
   ProjectRecord() ||
@@ -435,9 +399,7 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
     step,
   ],
   WriteByte(:final list, :final index, :final value) => [list, index, value],
-  ClassTag(:final receiver) ||
-  ReadField(:final receiver) ||
-  ReadTaggedField(:final receiver) => [receiver],
+  ClassTag(:final receiver) || ReadField(:final receiver) => [receiver],
   WriteField(:final receiver, :final value) => [receiver, value],
   ReadCell(:final area) => [area],
   WriteCell(:final area, :final value) => [area, value],
@@ -476,18 +438,7 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
     slot,
     value(id),
   ),
-  ClassTag(:final receiver, :final pair) => ClassTag(
-    value(receiver),
-    pair: pair,
-  ),
-  ReadTaggedField(
-    :final receiver,
-    :final boundary,
-    :final below,
-    :final otherwise,
-    :final pair,
-  ) =>
-    ReadTaggedField(value(receiver), boundary, below, otherwise, pair: pair),
+  ClassTag(:final receiver) => ClassTag(value(receiver)),
   ReadField(:final receiver, :final field, :final reference) => ReadField(
     value(receiver),
     field,
@@ -549,7 +500,7 @@ BinaryWord _binary(BinaryWord op, ValueId left, ValueId right) => switch (op) {
 /// Each ready declaration removes its edges once. Unknown callees and
 /// cycles keep their dependents out of the order.
 Set<Declaration> calleeOrder(
-  Set<Declaration> candidates,
+  Iterable<Declaration> candidates,
   Iterable<Declaration> Function(Declaration) dependencies,
 ) {
   final counts = <Declaration, int>{},

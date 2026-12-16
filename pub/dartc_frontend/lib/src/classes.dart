@@ -108,7 +108,10 @@ final class _Objects(final Iterable<CompilationUnit> units) {
   }
 
   late final classes = {
-    for (final (tag, node) in _classOrder(units).indexed)
+    for (final (tag, node)
+        in units
+            .expand((u) => u.declarations.whereType<ClassDeclaration>())
+            .indexed)
       node.declaredFragment!.element: _Class(node, tag, this),
   };
 

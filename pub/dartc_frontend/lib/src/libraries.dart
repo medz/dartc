@@ -4,22 +4,6 @@ Iterable<FieldElement> _instanceFields(InterfaceElement element) => element
     .fields
     .where((f) => !f.isStatic && !f.isOriginGetterSetter && !f.isAbstract);
 
-/// Keep enumeration in tag order for dispatch and the shared layout table.
-List<ClassDeclaration> _classOrder(Iterable<CompilationUnit> units) {
-  final nodes = units
-      .expand((u) => u.declarations.whereType<ClassDeclaration>())
-      .toList();
-  (InterfaceElement?, int) shape(ClassDeclaration node) {
-    final element = node.declaredFragment!.element;
-    final base = element.supertype;
-    if (base == null || base.isDartCoreObject) return (null, 0);
-    return (base.element, _instanceFields(element).length);
-  }
-
-  final order = ClassTag.order(nodes.map(shape).toList());
-  return [for (final i in order) nodes[i]];
-}
-
 /// Resolves independent entry points in one analyzer session. Only imported
 /// libraries are shared. Each entry starts with its own reachable set.
 final class LibraryResolver(final AnalysisSession _session) {

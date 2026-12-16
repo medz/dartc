@@ -172,10 +172,9 @@ extension on _Builder {
   ) {
     final classes = kind.classes;
     final targets = [for (final c in classes) lookup(c).baseElement];
-    final pair = classes.length == 2 ? (classes[0].tag, classes[1].tag) : null;
     return _selectByTag(
       targets.length,
-      () => _define(ClassTag(receiver, pair: pair)),
+      () => _define(ClassTag(receiver)),
       (i) => classes[i].tag,
       (lo, hi) {
         final first = targets[lo];

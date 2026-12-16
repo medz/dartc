@@ -12,7 +12,6 @@ part 'src/counts.dart';
 part 'src/multiples.dart';
 part 'src/strides.dart';
 part 'src/leaf_calls.dart';
-part 'src/readers.dart';
 part 'src/parallel.dart';
 part 'src/reductions.dart';
 part 'src/scalars.dart';

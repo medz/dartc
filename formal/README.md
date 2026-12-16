@@ -12,7 +12,7 @@ proof does not cover fails.
 | [Call destinations](lean/dartc/lowering/destinations.lean) | Private calls fit in disjoint slices and reference boundaries borrow from the owner | MIR, lowered operands and all instructions of the native caller on each target |
 | [Object layouts](lean/dartc/runtime/layout.lean) | Both constant and indexed scans read exactly the declared reference words. Both allocation entries advance by the full object size. Only a caller that initializes every field can receive stale words. | Actual loads and marks across cycles, encoded `HeapLayout` words and grants from both entries on a hit and after reclaiming a dead array |
 | [Allocation calls](lean/dartc/isa/allocation.lean) | Each direct call supplies the object width or array length under the target ABI | Caller instructions, relocation, final layout table and the frame reader at the relocated return PC |
-| [Contiguous stores](lean/dartc/isa/series.lean) | Vector lanes preserve field order. A final scalar store clears exactly one word. | [The emitted leaf functions](../tool/formal_series.dart) bind the values, bases, widths and displacements to the original stores. |
+| [Contiguous stores](lean/dartc/isa/series.lean) | Adjacent zero stores clear exactly the words in the LIR. | [The emitted leaf functions](../tool/formal_series.dart) bind the values, bases, widths and displacements to the original stores. |
 | [Frame index](lean/dartc/runtime/frames.lean) | A bounded scan finds the same plan as the ordered list of return PCs, including misses | Directory and key bytes from `FrameTable` and addresses returned by the emitted lookup LIR |
 | [Frame descriptions](lean/dartc/runtime/descriptors.lean) | Slot and register masks, save locations and visits across frames | Plan bytes and root reads by the collector, including corrupt images |
 | [Heap instructions](lean/dartc/isa/heap.lean) | Bit scans, shifts, immediate stores and paired initialization preserve their word contracts | AArch64 and System V x64 leaves and the ARM64 clear loop with deliberate encoding errors |
@@ -60,7 +60,6 @@ proof does not cover fails.
 | [Frame exits](lean/dartc/isa/returns.lean) | Save locations, page steps and both relative jumps to the restores | Function bytes and call-site maps on both ISAs |
 | [Native instruction encoding](lean/dartc/isa/encoding.lean) | A64 logical operations apply the requested mask, local branches reach their labels and x86-64 LEA computes the requested address | Instruction bytes, symbols, relocations and the offset map from the ISA assemblers |
 | [Signed division](lean/dartc/isa/quotient.lean) | A rounded reciprocal gives the truncating quotient and signed remainder for every 64-bit dividend. Sign correction gives the Euclidean remainder | A64 words through remainder adjustment and x86-64 bytes through division |
-| [Reading by class tag](lean/dartc/optimize/reader.lean) | A tag comparison or an exact pair selects the same operands and operation | Dispatch MIR, the projection from the leaf inliner and its lowered loads |
 | [Scaled addresses](lean/dartc/optimize/reader.lean) | A signed stride selects the same address modulo 2⁶⁴ | Complete AAPCS64 ADD and SUB leaves and System V LEA leaves with a scaled index or signed IMUL immediate |
 | [Field products](lean/dartc/optimize/reader.lean) | Multiplying by the selected word gives the wrapped product of the two fields | Complete System V x64 leaves with a base or scaled index, either factor order and signed displacements |
 | [Scalar initializers](lean/dartc/optimize/initialization.lean) | Expanding a write-only prefix preserves its heap effect. Publication covers every field | Local and imported constructors, actual LIR stores and mutations of field offsets, values, receivers and clearing |
@@ -485,16 +484,7 @@ branches over the first return. The checker assumes ordinary ABI entry
 and return and models the integer result. It does not cover arbitrary
 surrounding code or spills.
 
-`series.sound` decodes complete A64 and x64 leaves for adjacent literal
-stores. It compares every field and value with the scalar LIR, including
-wrapping and descending sequences. `lanes` proves that the two lanes,
-advanced by twice the difference, produce the same ordered writes.
-`countdown` justifies the four-pair loop's decreasing counter.
-The operands are valid fields in a single owner-local object. These
-leaves have no floating-point arguments, spills or intervening calls.
-Shifting both generated loops by a word must fail the check.
-
-`series.clear.sound` separately checks the System V x64 zero initializer.
+`series.clear.sound` checks the System V x64 zero initializer.
 It decodes the argument copy, PXOR, every MOVUPS, the optional final
 MOVSD and RET. Expanding the lanes to individual words must reproduce
 the exact LIR sequence, including its signed displacements. The union
@@ -594,28 +584,14 @@ This covers unary leaves with scalar reads, addition and multiplication
 and a straight-line continuation. It assumes valid field accesses and
 excludes writes, frame storage and tail calls.
 
-## Reading fields across a tag test
+## Indexed field reads
 
-The same [binding](../tool/formal_leaf.dart) gives the [reader
-checker](lean/dartc/optimize/reader.lean) a two-way dispatch on a single
-receiver. `reader.accepts_sound` compares the two fields and the operation
-for every possible tag. `reader.lowers_sound` decodes the corresponding
-word operations and proves both load addresses for every base and tag.
-The unselected offset can be outside the object. These claims assume
-verified SSA, a zero-extended tag and valid fields for the selected class.
-They cover scalar addition, subtraction and multiplication. Swapping
-the choices or corrupting the displacement fails the check.
-
-When the input type admits exactly two tags, the binding also checks
-that both survive inlining. `projects_sound` checks the resulting address
-for each admitted tag and every object base. It relies on the frontend's
-receiver type, including all possible classes at a mixed entry. The
-separate `selects_sound` theorem checks the scaled subtraction for arbitrary
+[The binding](../tool/formal_leaf.dart) compiles address calculations
+and loads. The [reader checker](lean/dartc/optimize/reader.lean)
+proves in `selects_sound` that scaled subtraction works for arbitrary
 64-bit operands from each ABI. It decodes the shift count or sign-extended
 immediate and checks the input registers, result register and return.
-The binding checks the tag permutation for interleaved sibling groups.
-`tags_sound` shows that each declaration appears once and that unrelated
-classes retain their slots. For an adjacent AArch64 load, `armLoad_sound`
+For an adjacent AArch64 load, `armLoad_sound`
 checks the base, index and byte or word scale against the LIR address.
 On x64 an adjacent load can consume the address directly. `loads_sound`
 decodes the source and width of the index, its sign, the SIB byte and

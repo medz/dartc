@@ -21,12 +21,11 @@ _integerReturns(
   // without claiming the console and string operations are pure or total.
   final stackOnly = knownStackFrames != null;
   final allows = stackOnly ? _knownStackOp : isNonthrowingScalarOp;
-  final uses = <Declaration, List<Declaration>>{};
-  final missing = <Declaration, int>{}, ready = <Declaration>[];
+  final dependencies = <Declaration, Set<Declaration>>{};
   final stateful = <Declaration>{}, selfCalls = <Declaration>{};
   final calleePeaks = <Declaration, int>{};
   for (final body in functions) {
-    final calls = body.callees.toSet(), id = body.declaration;
+    final calls = body.callees, id = body.declaration;
     // A loop reuses the same native frame. Termination and the ordering
     // argument for recursive calls still require a forward graph.
     final forward = !stackOnly || calls.contains(id);
@@ -58,29 +57,24 @@ _integerReturns(
       selfCalls.add(id);
     }
     if (body.bindingWords.isNotEmpty) stateful.add(id);
-    if (calls.isEmpty) ready.add(id);
-    missing[id] = calls.length;
-    for (final target in calls) {
-      (uses[target] ??= []).add(id);
-    }
+    dependencies[id] = calls;
   }
-  final total = <Declaration>{}, boundedStack = <Declaration>{};
-  while (ready.isNotEmpty) {
-    final next = ready.removeLast();
-    total.add(next);
-    var peak = calleePeaks.remove(next) ?? 0;
-    if (frame != null && peak <= _uncheckedStackBytes) {
+  final total = calleeOrder(dependencies.keys, (id) => dependencies[id]!);
+  final boundedStack = <Declaration>{};
+  for (final next in total) {
+    final calls = dependencies.remove(next)!;
+    if (calls.any(stateful.contains)) stateful.add(next);
+    if (frame == null) continue;
+    var peak = calleePeaks[next] ?? 0;
+    for (final callee in calls) {
+      peak = max(peak, calleePeaks[callee]!);
+    }
+    if (peak <= _uncheckedStackBytes) {
       final (:own, :service) = frame(next);
       peak = max(peak, service) + (selfCalls.contains(next) ? 3 : 1) * own;
       if (peak <= _uncheckedStackBytes) boundedStack.add(next);
     }
-    for (final caller in uses[next] ?? const <Declaration>[]) {
-      if (stateful.contains(next)) stateful.add(caller);
-      if (peak > (calleePeaks[caller] ?? 0)) calleePeaks[caller] = peak;
-      final left = missing[caller]! - 1;
-      missing[caller] = left;
-      if (left == 0) ready.add(caller);
-    }
+    calleePeaks[next] = peak;
   }
   return (
     total: stackOnly ? const {} : total,

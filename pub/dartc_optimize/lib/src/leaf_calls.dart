@@ -93,24 +93,6 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
     return result;
   }
 
-  final _readers = <(MirFunction, int), _Leaf?>{};
-
-  // Look through one dispatch to its leaf implementations. The inner
-  // pass sees only original leaves, so it cannot recurse.
-  _Leaf? _reader(MirFunction? body, int limit) {
-    if (body == null ||
-        body.blocks.length != 4 ||
-        body.blocks.first.definitions.firstOrNull?.$2 is! ClassTag) {
-      return null;
-    }
-    return _readers.putIfAbsent((body, limit), () {
-      final projection = _projectRead(
-        _inline(body, limit, (c) => _leaf(c.target)),
-      );
-      return projection == null ? null : _Leaf(projection);
-    });
-  }
-
   /// An adjacent difference is a leaf only where the counter is positive.
   Map<Declaration, MirFunction> inlineDifferences({required int maxValues}) {
     final forms = <Declaration, (int, _Leaf)>{
@@ -136,13 +118,7 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
 
   /// Inlines small leaf bodies at ordinary and tail calls.
   MirFunction inline(MirFunction function, {required int maxValues}) =>
-      _reader(function, maxValues)?.body ??
-      _inline(
-        function,
-        maxValues,
-        (call) =>
-            _reader(_bodies[call.target], maxValues) ?? _leaf(call.target),
-      );
+      _inline(function, maxValues, (call) => _leaf(call.target));
 
   MirFunction _inline(
     MirFunction function,

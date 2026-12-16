@@ -18,30 +18,7 @@ extension on FunctionEmitter {
       _update(update);
       return 4;
     }
-    if (_allocation.wordSeries(defs, i) case final run?) {
-      _series(run);
-      return run.groups * 16;
-    }
     return i + 1 < defs.length && _paired(defs[i], defs[i + 1]) ? 2 : 0;
-  }
-
-  void _series(WordSeries run) {
-    _constant(_right, run.start);
-    _words.add(move(_doubleScratch, _right));
-    _constant(_right, run.start + run.step);
-    _words.add(0x4e181c00 | _right << 5 | 31); // ins v31.d[1], x17
-    _constant(_right, run.step * 2);
-    _words.add(0x4e080c00 | _right << 5 | 30); // dup v30.2d, x17
-    _words.add(addImmediate(_left, run.base, run.offset));
-    _constant(_right, run.groups);
-    final top = _words.length;
-    for (var i = 0; i < 4; i++) {
-      _words
-        ..add(0x3c810400 | _left << 5 | 31) // str q31, [x16], #16
-        ..add(0x4efe87ff); // add v31.2d, v31.2d, v30.2d
-    }
-    _words.add(subImmediate(_right, _right, 1));
-    _words.add(branchIfZero(_right, top - _words.length, ifNonzero: true));
   }
 
   bool _clearBits((ValueId, WordOp) current, (ValueId, WordOp) next) {

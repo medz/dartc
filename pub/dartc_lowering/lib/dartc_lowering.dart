@@ -305,30 +305,6 @@ final class _Lowering(
     return id;
   }
 
-  /// Select the base before the load. Either unchosen field can be
-  /// outside this object, even if its offset is valid in another class.
-  WordOp _taggedLoad(ReadTaggedField field) {
-    final ReadTaggedField(:receiver, :boundary, :below, :otherwise) = field;
-    final tag = _add(LoadWord(receiver, heapFormat.tagWidth));
-    final offset = heapFormat.offsetOf(otherwise);
-    final delta = heapFormat.offsetOf(below) - offset;
-    // With two possible tags the two valid offsets may lie on a single
-    // word-stride line. A shifted subtraction then needs no comparison.
-    if (field.pair case (final lo, final hi)
-        when lo < boundary && hi >= boundary && delta % (hi - lo) == 0) {
-      final step = delta ~/ (hi - lo);
-      final displacement = offset + hi * step;
-      if (displacement >= 0 && displacement < 32768) {
-        final address = _add(SubProductI64(receiver, tag, _number(step)));
-        return LoadWord(address, .word, displacement);
-      }
-    }
-    final alternate = _offset(receiver, delta);
-    final test = _add(SignedLessI64(tag, _number(boundary)));
-    final base = _add(SelectI64(test, alternate, receiver));
-    return LoadWord(base, .word, offset);
-  }
-
   void _writeFields(ValueId area, int width, ValueId Function(int) field) {
     for (var i = 0; i < width; i++) {
       _add(StoreWord(area, field(i), .word, 8 * i));
@@ -376,7 +352,6 @@ final class _Lowering(
       8 * slot,
     ),
     ClassTag(:final receiver) => LoadWord(receiver, heapFormat.tagWidth),
-    ReadTaggedField() => _taggedLoad(operation),
     ReadField(:final receiver, :final field, reference: true) => LoadReference(
       receiver,
       heapFormat.offsetOf(field),

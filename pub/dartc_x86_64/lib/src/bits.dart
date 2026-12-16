@@ -12,10 +12,6 @@ extension on _Emitter {
       a.binaryAt(update.set ? .or : .and, at, update.mask);
       return i + 4;
     }
-    if (alloc.wordSeries(ops, i) case final run?) {
-      _series(run);
-      return i + run.groups * 16;
-    }
     final op = ops[i].$2;
     return op is InitializeWord ? _clear(ops, i, op) : i;
   }
@@ -44,29 +40,6 @@ extension on _Emitter {
     }
     if ((j - i).isOdd) a.store(zero, at(j - 1), float: true);
     return j;
-  }
-
-  void _series(WordSeries run) {
-    const values = _floatTemp - _xmm, delta = values - 1;
-    _constant(_xmm + values, run.start);
-    _constant(_xmm + delta, run.start + run.step);
-    a.sse(.punpcklqdq, values, delta);
-    _constant(_xmm + delta, run.step * 2);
-    final top = CodeLabel();
-    a
-      ..sse(.punpcklqdq, delta, delta)
-      ..lea(_tmp, Memory(run.base, offset: run.offset))
-      ..constant(_other, run.groups)
-      ..bind(top);
-    for (var i = 0; i < 4; i++) {
-      a
-        ..storeVector(values, Memory(_tmp, offset: i * 16))
-        ..sse(.paddq, values, delta);
-    }
-    a
-      ..binaryImmediate(.add, _tmp, 64)
-      ..binaryImmediate(.sub, _other, 1)
-      ..jumpIf(.notEqual, top);
   }
 
   // POPCNT is optional on the baseline target. Sum pairs, nibbles,

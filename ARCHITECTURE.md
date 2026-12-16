@@ -758,19 +758,10 @@ counts uses to avoid duplicating a long initializer. This lets lowering
 omit the default stores that would otherwise precede the call. It clears
 remaining holes before any read, publication or collection.
 
-When both arms of a tag test read the same first scalar field and
-perform the same arithmetic, the [leaf inliner](pub/dartc_optimize/lib/src/readers.dart)
-can choose the second field by tag. Lowering selects the address before
-loading because the other offset need not exist on this receiver. With
-exactly two possible tags, an integral stride between the two valid
-offsets can replace the comparison. For example, offsets 16 and 8 at
-tags 1 and 2 give the displacement `24 - 8 * tag`. The frontend assigns
-the tags of siblings with a common user superclass by increasing field
-count, breaking ties by declaration order. For offsets 8 and 16 this
-gives `8 * tag`, usable directly by an indexed load. Both dispatch and
-layout registration enumerate classes in tag order. A larger set of
-receivers still needs the comparison.
-A reachable reader keeps the assigned tags even after inlining.
+Classes take tags in declaration order across the resolved units.
+A dispatch partitions the possible receivers in tag order, evaluating
+arguments once. Each implementation reads its own fields. Their offsets
+depend on the class layout, never on an arithmetic relation between tags.
 
 The [allocator](pub/dartc_runtime/lib/src/heap.dart) reserves one nonmoving
 arena per isolate on first use. Objects with a live mark keep their address.
