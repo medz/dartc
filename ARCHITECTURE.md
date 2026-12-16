@@ -987,10 +987,12 @@ slot address calculation to order the live distances below FP. Consecutive
 distances can share one mask even when slot indices run the other way.
 A direct relocation to a runtime body with no calls needs no map since
 that body cannot enter the collector. Indirect calls retain their maps.
-[ProgramAssembly](pub/dartc_driver/lib/src/managed.dart) adds the final
-fragment addresses before [FrameTable](pub/dartc_runtime/lib/src/frames.dart)
-indexes those PCs in 2 KiB slices. Consecutive directory entries bound a
-slice. A high bit starts or extends the seven-bit digits of the XOR
+During final assembly, [TextSection](pub/dartc_object/lib/dartc_object.dart)
+passes each return PC relative to the text anchor and its live locations
+directly to [FrameTable](pub/dartc_runtime/lib/src/frames.dart). This avoids
+keeping a second list of relocated maps. Relocatable objects keep their
+section-relative maps. Consecutive directory entries bound a 2 KiB slice.
+A high bit starts or extends the seven-bit digits of the XOR
 between successive plan offsets. Its low two bits fit in the terminal
 byte on ARM64, where one slice has 512 aligned return addresses. The
 remaining five bits give the PC gap in instructions. On x64 the terminal

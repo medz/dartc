@@ -76,10 +76,13 @@ extension _Memory on WordBlock {
     return add(UnsignedLessI64(index, bound));
   }
 
-  ValueId plan(ValueId object) {
-    final table = add(DataAddress(heapLayouts));
+  ValueId word32(ValueId base, ValueId index) =>
+      add(LoadWord(add(AddI64(base, add(MulI64(index, number(4))))), .word32));
+
+  ValueId plan(ValueId object, [ValueId? table]) {
+    table ??= add(DataAddress(heapLayouts));
     final tag = add(LoadWord(object, heapFormat.tagWidth));
-    return add(AddI64(table, _word32(this, table, tag)));
+    return add(AddI64(table, word32(table, tag)));
   }
 
   ValueId details(ValueId layout, ValueId count) =>
@@ -146,7 +149,7 @@ LirFunction _query(Declaration service, _Features features) {
         hit.edge(),
         miss.edge(),
       );
-      hit.end = Return(_word32(hit, hit.offset(extra, 8), index));
+      hit.end = Return(hit.word32(hit.offset(extra, 8), index));
       miss.end = Return(miss.number(0));
     } else {
       entry.end = Return(entry.number(0));
@@ -187,7 +190,7 @@ void _pointerAt(
     field.edge(),
     more.edge(),
   );
-  field.end = Return(_word32(field, field.offset(layout, 8), index));
+  field.end = Return(field.word32(field.offset(layout, 8), index));
   var tail = more;
   if (strong != null) {
     final weak = f.block();
@@ -198,7 +201,7 @@ void _pointerAt(
       weak.edge(),
     );
     final i = weak.add(SubI64(index, strong));
-    weak.end = Return(_word32(weak, weak.offset(extra, 8), i));
+    weak.end = Return(weak.word32(weak.offset(extra, 8), i));
   }
   tail.end = Return(
     tail.offset(
@@ -268,7 +271,7 @@ LirFunction _clonePayload(_Features features) {
       weak.edge(),
       finish.edge(),
     );
-    final offset = _word32(weak, weak.offset(details, 8), n);
+    final offset = weak.word32(weak.offset(details, 8), n);
     weak.add(
       StoreWord(weak.add(AddI64(object, offset)), weak.number(0), .word),
     );

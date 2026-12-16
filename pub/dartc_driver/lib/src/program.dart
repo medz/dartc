@@ -117,19 +117,14 @@ CommandImage _linkCommand(
   Fragment compile(LirFunction fn) =>
       _compileService(target, fn, imports, symbolOf);
   final entry = command == null ? null : compile(command);
-  // A dispatch from the command entry has its own return PC, before
-  // the first Dart function. Include it when choosing the frame origin.
+  // Dispatch can collect before the first Dart function.
   final mapped = entry != null && entry.safepoints.isNotEmpty
-      ? [entry, ...functions]
+      ? [entry].followedBy(functions)
       : functions;
   final anchor = mapped.first.symbol;
   final heap = layouts == null
       ? null
-      : HeapPlan(
-          layouts.values,
-          everyAllocation: collectsAlways,
-          frames: _frameUses(mapped),
-        );
+      : _commandHeap(mapped, layouts.values, collectsAlways);
   final helpers = [
     ..._helpers(target, called, lineBytes, direct: mode == .direct),
     if (heap != null)
@@ -137,21 +132,22 @@ CommandImage _linkCommand(
   ];
   final start = entry == null ? symbolOf(main) : _entry;
   final (:wrapper, :storage) = _startup(target, start, functions);
+  late final frames = _frameTable(target, heap?.frames);
   final text = TextSection.assemble(
     [?entry, ...functions, ...helpers.map(compile), ?wrapper],
+    frames: heap == null ? null : (anchor: anchor, add: frames.add),
     privateFunctions: {
       for (final f in functions)
         if (f.symbol != start) f.symbol,
     },
   );
-  final refs = {for (final r in text.relocations) r.symbol};
+  called.addAll(text.relocations.map((r) => r.symbol));
   final constants = {
     for (final e in literals.entries)
-      if (refs.contains(e.value)) e.value: textConstant(e.key),
-    if (layouts != null)
-      ..._heapConstants(text, target, layouts, heap!.frames, anchor),
+      if (called.contains(e.value)) e.value: textConstant(e.key),
+    if (layouts != null) ..._heapConstants(text, layouts, frames),
   };
-  final state = refs.contains(heapState) ? heap!.bytes : 0;
+  final state = called.contains(heapState) ? heap!.bytes : 0;
   contract?._recordHeap(constants, state);
   final image = NativeObject(
     text,
@@ -279,43 +275,30 @@ PageServices _pages({required bool linux}) => (
   anonymous: linux ? 0x20 : 0x1000, // MAP_ANONYMOUS
 );
 
+FrameTable _frameTable(Target target, FrameUses? uses) =>
+    FrameTable(target.architecture == .arm64 ? 4 : 1, uses: uses);
+
 Map<String, Uint8List> _heapConstants(
   TextSection text,
-  Target target,
   Map<int, HeapLayout> layouts,
-  FrameUses? frames,
-  String anchor,
+  FrameTable frames,
 ) => {
   if (text.relocations.any((r) => r.symbol == heapLayouts))
     heapLayouts: HeapLayout.encode(layouts),
   if (text.relocations.any((r) => r.symbol == heapSafepoints))
-    heapSafepoints: _safepointTable(
-      text,
-      target,
-      text.symbols[anchor]!,
-      frames: frames,
-    ),
+    heapSafepoints: frames.finish(),
 };
 
-FrameUses _frameUses(List<Fragment> functions) {
+HeapPlan _commandHeap(
+  Iterable<Fragment> functions,
+  Iterable<HeapLayout> layouts,
+  bool everyAllocation,
+) {
   final uses = FrameUses();
   for (final f in functions) {
     for (final p in f.safepoints) {
       uses.include(p.slots, p.registers, p.saved);
     }
   }
-  return uses;
-}
-
-Uint8List _safepointTable(
-  TextSection text,
-  Target target,
-  int anchor, {
-  FrameUses? frames,
-}) {
-  final table = FrameTable(target.architecture == .arm64 ? 4 : 1, uses: frames);
-  for (final point in text.safepoints) {
-    table.add(point.offset - anchor, point.slots, point.registers, point.saved);
-  }
-  return table.finish();
+  return HeapPlan(layouts, everyAllocation: everyAllocation, frames: uses);
 }

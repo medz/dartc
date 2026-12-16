@@ -84,6 +84,12 @@ final class ManagedHeap._(final HeapRoots _roots, final bool _collectsAlways) {
   static const storage = heapState;
   Uint8List get initialState => Uint8List(heapStateBytes);
 
+  HeapPlan get _plan => HeapPlan(
+    _classes.values,
+    everyAllocation: _collectsAlways,
+    roots: _roots,
+  );
+
   static ManagedHeap? forCalls(
     Set<String> calls,
     void Function(ManagedHeap) describe, {
@@ -163,11 +169,16 @@ final class ProgramAssembly(
   final BridgeCompiler? compiler,
 }) {
   final _points = <Safepoint>[];
-  late final _fixed = {
+  static final _services = {
     for (final e in HeapEntry.entries) e.symbol,
     linuxMainStack,
-    ...?compiler?._symbols.values,
   };
+  static final _requests = {
+    ..._services,
+    heapState,
+    _serviceSymbol(settleResources),
+  };
+  late final _fixed = {..._services, ...?compiler?._symbols.values};
 
   /// Emit the call using its declared word or platform convention.
   void call<S>(
@@ -198,6 +209,22 @@ final class ProgramAssembly(
     }, (slot) => base - 8 * slot);
   }
 
+  // Bound the set by the runtime interface, not the application symbol count.
+  static Set<String> _requested(
+    Set<String> imports,
+    TextSection prefix,
+    List<Fragment> fragments,
+  ) {
+    final used = _requests.intersection(imports);
+    final references = prefix.relocations.followedBy(
+      fragments.expand((f) => f.relocations),
+    );
+    for (final r in references) {
+      if (_requests.contains(r.symbol)) used.add(r.symbol);
+    }
+    return used;
+  }
+
   NativeObject finish(
     TextSection prefix, {
     required int Function(int)? finalOffset,
@@ -223,27 +250,12 @@ final class ProgramAssembly(
     final fragments = [...?bridge?.fragments];
     onBodies?.call(fragments.length);
     imports.addAll(bridge?.imports ?? const {});
-    final used = {
-      ...imports,
-      for (final r in prefix.relocations) r.symbol,
-      for (final f in fragments)
-        for (final r in f.relocations) r.symbol,
-    };
+    final used = _requested(imports, prefix, fragments);
     final stack = used.contains(linuxMainStack) ? linuxMainStackQuery() : null;
     if (stack != null) constants.addAll(stack.data);
     final services = [
       ?stack?.body,
-      if (heap != null)
-        ..._managedServices(
-          target,
-          HeapPlan(
-            heap._classes.values,
-            everyAllocation: heap._collectsAlways,
-            roots: heap._roots,
-          ),
-          used,
-          anchor,
-        ),
+      if (heap != null) ..._managedServices(target, heap._plan, used, anchor),
     ];
     final leaves = <String>{};
     for (final fn in services) {
@@ -259,9 +271,11 @@ final class ProgramAssembly(
         ),
       );
     }
+    late final frames = _frameTable(target, null);
     final text = TextSection.assemble(
       fragments,
       prefix: prefix,
+      frames: heap == null ? null : (anchor: anchor, add: frames.add),
       // Branch relaxation preserves the order of the emitted calls.
       prefixMaps: finalOffset == null
           ? _points
@@ -269,9 +283,7 @@ final class ProgramAssembly(
       leaves: leaves,
     );
     if (heap != null) {
-      constants.addAll(
-        _heapConstants(text, target, heap._classes, null, anchor),
-      );
+      constants.addAll(_heapConstants(text, heap._classes, frames));
     }
     contract?._recordHeap(constants, heap == null ? 0 : heapStateBytes);
     return NativeObject(

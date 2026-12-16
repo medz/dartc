@@ -125,6 +125,7 @@ LirFunction _holding(int live, {required bool retain}) {
   }
 
   final caller = _holding(n, retain: retain);
+  const origin = 0x400;
   final raw = TextSection.assemble([
     for (final fn in machine.code.values)
       if (fn == machine.code[allocateObject] ||
@@ -137,25 +138,32 @@ LirFunction _holding(int live, {required bool retain}) {
           ))
         emit(fn),
     emit(caller),
-  ], prefix: TextSection(Uint8List(0x400), const {}, const []));
+  ], prefix: TextSection(Uint8List(origin), const {'base': origin}, const []));
   // A caller that reports every call also supplies a return to a leaf.
   final leaf = raw.relocations.singleWhere(
     (r) => r.kind.isCall && r.symbol == rememberStore.name,
   );
+  final points = <Safepoint>[];
   final code = TextSection.assemble(
     const [],
     prefix: raw,
+    frames: (
+      anchor: 'base',
+      add: (pc, slots, registers, saved) => points.add(
+        Safepoint(origin + pc, slots, registers: registers, saved: saved),
+      ),
+    ),
     prefixMaps: [...raw.safepoints, Safepoint(leaf.offset + 4, const [])],
     leaves: {rememberStore.name},
   );
-  if (code.safepoints.any((p) => p.offset == leaf.offset + 4)) {
+  if (points.any((p) => p.offset == leaf.offset + 4)) {
     throw StateError('Return from a leaf retained.');
   }
   Safepoint at(Declaration target) {
     final use = code.relocations.singleWhere(
       (r) => r.kind.isCall && r.symbol == target.name,
     );
-    return code.safepoints.singleWhere((s) => s.offset == use.offset + 4);
+    return points.singleWhere((s) => s.offset == use.offset + 4);
   }
 
   return (
@@ -479,70 +487,6 @@ void _oldStore(List<String> lines, _HeapTrace m, Declaration? operation) {
   if (m.visited.length != n + (remember ? 2 : 0)) {
     throw StateError('Unexpected young trace: ${m.visited.skip(n)}');
   }
-}
-
-/// Build two live ranges separated by a dead array. Fill the first grant,
-/// then take the next one up to the end of the arena. A one-byte overlap
-/// would corrupt the second live header on the following allocation.
-int _checkRefills(List<String> lines) {
-  var count = 0;
-  for (final (prefix, gap, offset) in [
-    (1, 1, 0),
-    (7, 8, 8),
-    (8, 9, 48),
-    (9, 7, 112),
-    (17, 15, 120),
-  ]) {
-    final m = _HeapTrace(4, false);
-    int state(int offset) =>
-        m.load(_HeapTrace._symbols[heapState]! + offset) - _HeapTrace.arena;
-    int array(int bytes) => m.allocate(3, (bytes - heapFormat.payload) ~/ 8);
-    final left = prefix * 128 - 8;
-    final first = array(left);
-    // The live bytes increase on both walks. Predict the end of each
-    // arena from the roots rather than using a returned grant as a bound.
-    const chunk = 65536;
-    var budget = chunk;
-    int capacity(int live) {
-      // The roots here never reach the first 32 KiB of live storage.
-      budget = min(budget + 8 * live, 8 * chunk + live ~/ 8);
-      final total = live + budget;
-      return (total + chunk - 1) ~/ chunk * chunk;
-    }
-
-    m.objects[first] = 0;
-    m.stack(1, [first, first]);
-    m.call(collectGarbage, []);
-    if (state(youngLimit) != capacity(left)) {
-      throw StateError('Unexpected first grant after the live prefix.');
-    }
-    array(gap * 128 + offset);
-    final second = array(128);
-    m.objects[second] = 1;
-    m.stack(1, [first, second]);
-    final right = second - _HeapTrace.arena;
-    final live = [(0, left), (right, right + 128)];
-    final cap = capacity(left + 128);
-    void check(int lo, int hi, bool valid) {
-      lines.add(
-        'example : collection.reusable $cap $live ($lo,$hi) = $valid := by decide +kernel',
-      );
-    }
-
-    m.call(collectGarbage, []);
-    final lo = state(youngCursor), hi = state(youngLimit);
-    if (hi != right - right % 32) throw StateError('Unused prefix at $hi.');
-    check(lo, hi, true);
-    check(lo, right + 1, false);
-    array(hi - lo);
-    final next = m.allocate(2) - _HeapTrace.arena;
-    final limit = state(youngLimit);
-    if (limit != cap) throw StateError('Wrong last grant end $limit.');
-    check(next, limit, true);
-    check(next, cap + 1, false);
-    count += 2;
-  }
-  return count;
 }
 
 /// Cross both radix boundaries using known slot widths. A narrow slot

@@ -1,6 +1,25 @@
 part of '../dartc_x86_64.dart';
 
 extension on _Emitter {
+  // Return the first unconsumed definition.
+  int _memoryRun(List<(ValueId, WordOp)> ops, int i) {
+    if (alloc.indexedUpdate(ops, i) case final update?) {
+      final at = Memory(
+        update.base,
+        index: update.index,
+        shift: update.words ? 3 : 0,
+      );
+      a.binaryAt(update.set ? .or : .and, at, update.mask);
+      return i + 4;
+    }
+    if (alloc.wordSeries(ops, i) case final run?) {
+      _series(run);
+      return i + run.groups * 16;
+    }
+    final op = ops[i].$2;
+    return op is InitializeWord ? _clear(ops, i, op) : i;
+  }
+
   // XMM15 is reserved for the emitter. MOVUPS permits an unaligned
   // address and MOVSD writes exactly the last word of an odd run.
   int _clear(List<(ValueId, WordOp)> ops, int i, InitializeWord first) {

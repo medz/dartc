@@ -780,7 +780,10 @@ moves of the caller and the saves of the collecting callee. The call
 opcodes, relocations, argument setup and ABI-preserved registers determine
 which memory addresses the stack walk must read. The caller carries a
 scalar through the same call. The decoder handles the instructions on
-these fixture paths and fails on an unknown encoding.
+these fixture paths and fails on an unknown encoding. The fixture places
+the text anchor after a 1024-byte prefix. It adds that known length to
+each streamed PC and matches it to the return address in the assembled
+code. A direct call to a leaf must leave no map.
 
 A result that is never read needs no location. Calls, stores and
 explicit lifetime uses still consume operands even when they have no

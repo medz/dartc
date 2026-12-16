@@ -257,7 +257,7 @@ final class _Collector(
     pop.add(StoreWord(heap, popped, .word, _workTop));
     pop.end = Jump(scan.edge([pop.add(LoadWord(popped, .word))]));
     final object = scan.parameters.single;
-    final layout = features.constantPlan ? null : _descriptor(scan, object);
+    final layout = features.constantPlan ? null : scan.plan(object, layouts);
     final count = features.arity == null
         ? scan.add(LoadWord(layout!, .word32, 4))
         : scan.number(features.arity!);
@@ -313,11 +313,6 @@ final class _Collector(
       scan: scan,
     );
     return drain;
-  }
-
-  ValueId _descriptor(WordBlock scan, ValueId object) {
-    final tag = scan.add(LoadWord(object, heapFormat.tagWidth));
-    return scan.add(AddI64(layouts, _word32(scan, layouts, tag)));
   }
 
   void _cover(

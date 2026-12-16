@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
-import 'package:dartc_ir/word_builder.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 
 part 'src/areas.dart';
@@ -113,12 +112,12 @@ final class _Lowering(
 
   LirFunction build() {
     if (_grants?.builders[function.declaration] case final plan?) {
-      return plan.build(function);
+      _layers(plan);
+    } else if (_grants?.sums[function.declaration] case final sum?) {
+      _layerSum(sum);
+    } else {
+      function.blocks.forEach(_block);
     }
-    if (_grants?.sums[function.declaration] case final sum?) {
-      return sum.build(function);
-    }
-    function.blocks.forEach(_block);
     for (final (at, id, definitions, end) in _cold.reversed) {
       _blocks.insert(
         at,
@@ -147,12 +146,26 @@ final class _Lowering(
 
   ValueId _bindingAddress() => _bindingBase ??= _add(DataAddress(bindingData));
 
-  void _block(BasicBlock<MirOp> block) {
-    _segment = block.id;
-    _segmentParameters = _result != null && block.id == function.blocks.first.id
-        ? [...block.parameters, _result]
-        : block.parameters;
+  // A complete replacement keeps no MIR labels or values.
+  List<ValueId> _entry(int count) {
+    _next = _nextBlock = 0;
+    _begin(_label(), [for (var i = 0; i < count; i++) _fresh()]);
+    return _segmentParameters;
+  }
+
+  void _begin(BlockId id, List<ValueId> parameters) {
+    _segment = id;
+    _segmentParameters = parameters;
     _definitions = [];
+  }
+
+  void _block(BasicBlock<MirOp> block) {
+    _begin(
+      block.id,
+      _result != null && block.id == function.blocks.first.id
+          ? [...block.parameters, _result]
+          : block.parameters,
+    );
     _bindingBase = null;
     _heapBase = null;
     _young = {..._youngIn[block.id]!};
@@ -206,7 +219,7 @@ final class _Lowering(
       );
       end = Return(result);
     }
-    _blocks.add(BasicBlock(_segment, _segmentParameters, _definitions, end));
+    _end(end);
   }
 
   /// Writes zero to every field of a new object not yet written.
@@ -233,12 +246,14 @@ final class _Lowering(
     List<ValueId> parameters, {
     bool cold = false,
   }) {
+    _end(end, cold: cold);
+    _begin(next, parameters);
+  }
+
+  void _end(Transfer end, {bool cold = false}) {
     _blocks.add(
       BasicBlock(_segment, _segmentParameters, _definitions, end, cold: cold),
     );
-    _segment = next;
-    _segmentParameters = parameters;
-    _definitions = [];
   }
 
   Null _allocate(ValueId id, int tag, int fields) {

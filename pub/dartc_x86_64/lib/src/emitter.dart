@@ -57,27 +57,10 @@ final class _Emitter(
       X64Condition? comparison;
       for (var j = 0; j < ops.length; j++) {
         var (id, op) = ops[j];
-        if (alloc.indexedUpdate(ops, j) case final update?) {
-          final at = Memory(
-            update.base,
-            index: update.index,
-            shift: update.words ? 3 : 0,
-          );
-          a.binaryAt(update.set ? .or : .and, at, update.mask);
-          j += 3;
+        final after = _memoryRun(ops, j);
+        if (after != j) {
+          j = after - 1;
           continue;
-        }
-        if (alloc.wordSeries(ops, j) case final run?) {
-          _series(run);
-          j += run.groups * 16 - 1;
-          continue;
-        }
-        if (op is InitializeWord) {
-          final end = _clear(ops, j, op);
-          if (end != j) {
-            j = end - 1;
-            continue;
-          }
         }
         final indexed = _address(ops, j);
         if (indexed != null) {

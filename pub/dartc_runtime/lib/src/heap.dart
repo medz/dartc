@@ -592,10 +592,3 @@ void _abort(WordBlock block, PageServices pages) {
   block.add(CallDirect(pages.abort, []));
   block.end = Return(block.number(0));
 }
-
-ValueId _word32(WordBlock block, ValueId base, ValueId index) => block.add(
-  LoadWord(
-    block.add(AddI64(base, block.add(MulI64(index, block.number(4))))),
-    .word32,
-  ),
-);

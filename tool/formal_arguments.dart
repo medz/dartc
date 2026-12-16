@@ -72,6 +72,7 @@ int _commandArguments(List<String> lines) {
   final m = _HeapTrace(4, true);
   const get = (library: 'formal', name: 'borrow');
   final parser = parseCommandInteger();
+  verifyLir(parser, {parseArgument: 2});
   _checkParseLoop(lines, parser);
   m.code[parseArgument] = parser;
   const count = 4;

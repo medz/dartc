@@ -432,6 +432,16 @@ void _graph(
       }
     }
   }
+  _placementPaths(lines, controls, frame, flows, sinks);
+}
+
+void _placementPaths(
+  List<String> lines,
+  List<String> controls,
+  Map<int, bool> frame,
+  List<(int, int)> flows,
+  List<int> sinks,
+) {
   // Walk forward from each allocation, independently of the pass that
   // walks back from sinks. Give Lean the edges of a path for every
   // candidate assigned to the heap, including direct returns.

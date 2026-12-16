@@ -79,25 +79,7 @@ void main() {
     _liveIndex,
   );
 
-  test('a field used after a product still has its own register', () {
-    const fn = (library: 'test', name: 'product');
-    final f = WordBuilder(fn), b = f.block(1);
-    final p = b.parameters.single;
-    final x = b.add(LoadWord(p, .word, 8));
-    final y = b.add(LoadWord(p, .word, 16));
-    b.end = Return(b.add(AddI64(b.add(MulI64(x, y)), y)));
-
-    const result = X64Assembler.rax, base = X64Assembler.rdi;
-    final expected = X64Assembler()
-      ..load(result, const Memory(base, offset: 8))
-      ..load(base, const Memory(base, offset: 16))
-      ..imul(result, base)
-      ..lea(result, const Memory(result, index: base))
-      ..ret();
-    final code = compileFunction(f.finish(), fn.name, (d) => d.name);
-    expect(code.code, expected.finish().text.bytes);
-  });
-
+  test('a field used after a product still has its own register', _liveProduct);
   _referenceTests();
 }
 
@@ -177,6 +159,25 @@ void _referenceTests() {
     'a widened jump moves the collecting call and its root map together',
     _branchRoots,
   );
+}
+
+void _liveProduct() {
+  const fn = (library: 'test', name: 'product');
+  final f = WordBuilder(fn), b = f.block(1);
+  final p = b.parameters.single;
+  final x = b.add(LoadWord(p, .word, 8));
+  final y = b.add(LoadWord(p, .word, 16));
+  b.end = Return(b.add(AddI64(b.add(MulI64(x, y)), y)));
+
+  const result = X64Assembler.rax, base = X64Assembler.rdi;
+  final expected = X64Assembler()
+    ..load(result, const Memory(base, offset: 8))
+    ..load(base, const Memory(base, offset: 16))
+    ..imul(result, base)
+    ..lea(result, const Memory(result, index: base))
+    ..ret();
+  final code = compileFunction(f.finish(), fn.name, (d) => d.name);
+  expect(code.code, expected.finish().text.bytes);
 }
 
 void _liveIndex() {

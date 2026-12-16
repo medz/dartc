@@ -253,45 +253,7 @@ int _checkHeapFrames(List<String> lines) {
   for (final (unit, linux) in [(4, false), (4, true), (1, true)]) {
     for (final mixed in [false, true]) {
       for (final stress in [false, true]) {
-        final services =
-            HeapPlan(
-              [
-                HeapLayout(3, [0, 2]),
-                HeapLayout(0, [], stride: 1),
-                if (mixed) ...[
-                  HeapLayout(1, [0], stride: 8),
-                  HeapLayout(3, [1], weak: WeakFields.property(0, 2)),
-                  HeapLayout(8, [6, 7], weak: _attachments),
-                ],
-              ],
-              everyAllocation: stress,
-              roots: mixed
-                  ? const HeapRoots(
-                      globals: 'globals',
-                      first: 8,
-                      count: 2,
-                      suspended: 'saved',
-                    )
-                  : const HeapRoots(),
-            ).services(
-              (
-                map: _HeapTrace._map,
-                abort: (library: 'libc', name: 'abort'),
-                anonymous: linux ? 32 : 4096,
-              ),
-              anchor: 'anchor',
-              instructionBytes: unit,
-              entries: mixed
-                  ? {
-                      rememberStore,
-                      ...fixedAllocations.values,
-                      allocateBytes,
-                      allocateReferences,
-                      ..._lifetimeEntries,
-                      copyPayload,
-                    }
-                  : const {rememberStore, allocateBytes},
-            );
+        final services = _frameServices(unit, linux, mixed, stress);
         final bounds = callFrameBounds(
           services,
           indirectBytes: 0,
@@ -492,3 +454,48 @@ void _capacity(
     'example : capacity $stride ${bits + 1} $failed = false := by decide +kernel',
   );
 }
+
+List<LirFunction> _frameServices(
+  int unit,
+  bool linux,
+  bool mixed,
+  bool stress,
+) =>
+    HeapPlan(
+      [
+        HeapLayout(3, [0, 2]),
+        HeapLayout(0, [], stride: 1),
+        if (mixed) ...[
+          HeapLayout(1, [0], stride: 8),
+          HeapLayout(3, [1], weak: WeakFields.property(0, 2)),
+          HeapLayout(8, [6, 7], weak: _attachments),
+        ],
+      ],
+      everyAllocation: stress,
+      roots: mixed
+          ? const HeapRoots(
+              globals: 'globals',
+              first: 8,
+              count: 2,
+              suspended: 'saved',
+            )
+          : const HeapRoots(),
+    ).services(
+      (
+        map: _HeapTrace._map,
+        abort: (library: 'libc', name: 'abort'),
+        anonymous: linux ? 32 : 4096,
+      ),
+      anchor: 'anchor',
+      instructionBytes: unit,
+      entries: mixed
+          ? {
+              rememberStore,
+              ...fixedAllocations.values,
+              allocateBytes,
+              allocateReferences,
+              ..._lifetimeEntries,
+              copyPayload,
+            }
+          : const {rememberStore, allocateBytes},
+    );

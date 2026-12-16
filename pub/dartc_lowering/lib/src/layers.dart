@@ -147,74 +147,75 @@ enum _Construction() {
   expanded,
 }
 
-extension on _Layers {
-  // Make all leaves first. A contiguous group of children then gets
-  // one parent at the opposite end of the range. The only node left
-  // when the two cursors meet is the root.
-  LirFunction build(MirFunction body) {
-    final f = WordBuilder(body.declaration);
-    final entry = f.block(2);
-    final [depth, base] = entry.parameters;
-    final tagWord = entry.number(tag), nil = entry.number(0);
-    final (setup, n) = _leaves(f, entry, depth);
-    final end = setup.add(
-      AddI64(base, setup.add(MulI64(n, setup.number(width)))),
-    );
-    final leaves = f.block(1),
-        pivot = f.block(),
-        parent = f.block(2),
-        done = f.block(1);
-    setup.end = Jump(leaves.edge([base]));
-    final at = leaves.parameters.single;
-    leaves.add(InitializeWord(at, tagWord));
+extension on _Lowering {
+  // Each group of children gets a parent at the opposite end of the range.
+  // The only node left when the two cursors meet is the root.
+  void _layers(_Layers shape) {
+    final _Layers(:tag, :fields, :width) = shape;
+    final [depth, base] = _entry(2);
+    final tagWord = _number(tag), nil = _number(0);
+    final count = _leaves(fields, depth);
+    final end = _add(AddI64(base, _add(MulI64(count, _number(width)))));
+    final leaves = _label(),
+        pivot = _label(),
+        parent = _label(),
+        done = _label();
+    final at = _fresh();
+    _split(Jump(Edge(leaves, [base])), leaves, [at]);
+    _add(InitializeWord(at, tagWord));
     for (var i = 0; i < fields; i++) {
-      leaves.add(InitializeWord(at, nil, heapFormat.offsetOf(i)));
+      _add(InitializeWord(at, nil, heapFormat.offsetOf(i)));
     }
-    final next = leaves.offset(at, width);
-    leaves.end = Branch(
-      leaves.add(EqualI64(next, end)),
-      pivot.edge(),
-      leaves.edge([next]),
+    final next = _offset(at, width);
+    _split(
+      Branch(_add(EqualI64(next, end)), Edge(pivot), Edge(leaves, [next])),
+      pivot,
+      const [],
     );
-    final last = pivot.offset(end, -width);
-    pivot.end = Branch(
-      pivot.add(EqualI64(base, last)),
-      done.edge([base]),
-      parent.edge([base, last]),
+    final last = _offset(end, -width);
+    final child = _fresh(), tail = _fresh();
+    _split(
+      Branch(
+        _add(EqualI64(base, last)),
+        Edge(done, [base]),
+        Edge(parent, [base, last]),
+      ),
+      parent,
+      [child, tail],
     );
-    final [child, tail] = parent.parameters;
-    final root = parent.offset(tail, width);
-    parent.add(StoreWord(root, tagWord, .word));
+    final root = _offset(tail, width);
+    _add(StoreWord(root, tagWord, .word));
     for (var i = 0; i < fields; i++) {
-      final value = i == 0 ? child : parent.offset(child, i * width);
-      parent.add(StoreWord(root, value, .word, heapFormat.offsetOf(i)));
+      final value = i == 0 ? child : _offset(child, i * width);
+      _add(StoreWord(root, value, .word, heapFormat.offsetOf(i)));
     }
-    final following = parent.offset(child, fields * width);
-    parent.end = Branch(
-      parent.add(EqualI64(following, root)),
-      done.edge([root]),
-      parent.edge([following, root]),
+    final following = _offset(child, fields * width), result = _fresh();
+    _split(
+      Branch(
+        _add(EqualI64(following, root)),
+        Edge(done, [root]),
+        Edge(parent, [following, root]),
+      ),
+      done,
+      [result],
     );
-    done.end = Return(done.parameters.single);
-    return f.finish(signature: body.signature);
+    _end(Return(result));
   }
 
-  (WordBlock, ValueId) _leaves(WordBuilder f, WordBlock entry, ValueId depth) {
-    final one = entry.number(1);
+  ValueId _leaves(int fields, ValueId depth) {
+    final one = _number(1);
     if (fields & (fields - 1) == 0) {
       final power = fields.bitLength - 1;
-      final bits = power == 1
-          ? depth
-          : entry.add(MulI64(depth, entry.number(power)));
-      return (entry, entry.add(ShiftLeftI64(one, bits)));
+      final bits = power == 1 ? depth : _add(MulI64(depth, _number(power)));
+      return _add(ShiftLeftI64(one, bits));
     }
-    final test = f.block(2), step = f.block(), exit = f.block();
-    entry.end = Jump(test.edge([depth, one]));
-    final [n, size] = test.parameters;
-    test.end = Branch(n, step.edge(), exit.edge());
-    final next = step.add(MulI64(size, step.number(fields)));
-    step.end = Jump(test.edge([step.offset(n, -1), next]));
-    return (exit, size);
+    final test = _label(), step = _label(), exit = _label();
+    final n = _fresh(), size = _fresh();
+    _split(Jump(Edge(test, [depth, one])), test, [n, size]);
+    _split(Branch(n, Edge(step), Edge(exit)), step, const []);
+    final next = _add(MulI64(size, _number(fields)));
+    _split(Jump(Edge(test, [_offset(n, -1), next])), exit, const []);
+    return size;
   }
 }
 

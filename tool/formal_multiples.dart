@@ -70,16 +70,7 @@ void _productRows(
   ]) {
     check(before, _leanBlocks(target, (op) => encode(fault(op))), false);
   }
-  final skipped = before.withBlocks([
-    for (final b in blocks)
-      if (b == back)
-        BasicBlock(b.id, b.parameters, [
-          for (final (v, o) in b.definitions)
-            (v, o is IntLiteral && o.value == 1 ? IntLiteral(2) : o),
-        ], b.end)
-      else
-        b,
-  ]);
+  final skipped = _skipProductRow(before, back);
   check(skipped, actual, false);
   if (optimizeByteLoops(skipped).blocks.any(
     (b) => b.definitions.any(
@@ -98,3 +89,15 @@ Future<void> _tableRows(StringBuffer out) async {
   _checkFills(out, checked, filled, encode);
   _productRows(out, scanned, counted, result, encode);
 }
+
+MirFunction _skipProductRow(MirFunction before, BasicBlock<MirOp> back) =>
+    before.withBlocks([
+      for (final b in before.blocks)
+        if (b == back)
+          BasicBlock(b.id, b.parameters, [
+            for (final (v, o) in b.definitions)
+              (v, o is IntLiteral && o.value == 1 ? IntLiteral(2) : o),
+          ], b.end)
+        else
+          b,
+    ]);

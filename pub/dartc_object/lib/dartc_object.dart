@@ -95,6 +95,19 @@ final class const Safepoint(
       Safepoint(pc, slots, registers: registers, saved: saved);
 }
 
+/// A final link can consume the roots as soon as their PCs are known.
+/// The anchor precedes the first caller and need not start the section.
+typedef FrameOutput = ({
+  String anchor,
+  void Function(
+    int pc,
+    List<int> slots,
+    List<int> registers,
+    Map<int, int> saved,
+  )
+  add,
+});
+
 /// Symbol and relocation offsets are in bytes from the start of [bytes].
 /// Each ADRP relocation precedes the relocations that use its page.
 /// [TextSection.take] transfers ownership of the completed machine code.
@@ -161,6 +174,7 @@ final class TextSection.take(
     Iterable<Fragment> fragments, {
     TextSection? prefix,
     Iterable<Safepoint>? prefixMaps,
+    FrameOutput? frames,
     Set<String> leaves = const {},
     Set<String> privateFunctions = const {},
   }) {
@@ -176,10 +190,19 @@ final class TextSection.take(
           if (r.kind.isCall && r.addend == 0 && leaves.contains(r.symbol))
             r.offset + 4,
     };
-    final maps = [
-      for (final p in prefixMaps ?? prefix?.safepoints ?? const <Safepoint>[])
-        if (!skip.contains(p.offset)) p,
-    ];
+    final maps = <Safepoint>[];
+    late final origin = definitions[frames!.anchor]!;
+    void record(int pc, Safepoint p) {
+      if (frames == null) {
+        maps.add(pc == p.offset ? p : p.at(pc));
+      } else {
+        frames.add(pc - origin, p.slots, p.registers, p.saved);
+      }
+    }
+
+    for (final p in prefixMaps ?? prefix?.safepoints ?? const <Safepoint>[]) {
+      if (!skip.contains(p.offset)) record(p.offset, p);
+    }
     final bodies = privateFunctions.isEmpty || fragments is List<Fragment>
         ? fragments
         : fragments.toList();
@@ -209,7 +232,7 @@ final class TextSection.take(
         refs.add(Relocation(at + r.offset, r.kind, r.symbol, r.addend));
       }
       for (final point in fragment.safepoints) {
-        maps.add(point.at(at + point.offset));
+        record(at + point.offset, point);
       }
     }
     // A symbolic address carries its full byte addend in the relocation.

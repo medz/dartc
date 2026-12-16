@@ -84,24 +84,21 @@ final class _LayerSum(final int arity, final int leaf, final int inner) {
         ? total
         : null;
   }
+}
 
-  // All children have the same height and the same sum. Start with
-  // the leaf value and apply the parent rule once per non-null edge.
-  LirFunction build(MirFunction body) {
-    final f = WordBuilder(body.declaration);
-    final entry = f.block(1),
-        scan = f.block(2),
-        step = f.block(),
-        done = f.block();
-    entry.end = Jump(scan.edge([entry.parameters.single, entry.number(leaf)]));
-    final [node, sum] = scan.parameters;
-    final child = scan.add(LoadReference(node, heapFormat.offsetOf(0)));
-    scan.end = Branch(child, step.edge(), done.edge());
-    final all = step.add(MulI64(sum, step.number(arity)));
-    step.end = Jump(
-      scan.edge([child, inner == 0 ? all : step.offset(all, inner)]),
-    );
-    done.end = Return(sum);
-    return f.finish(signature: body.signature);
+extension on _Lowering {
+  // All children have the same height and the same sum. Start at the
+  // leaf value and apply the parent rule once per non-null edge.
+  void _layerSum(_LayerSum plan) {
+    final root = _entry(1).single;
+    final scan = _label(), step = _label(), done = _label();
+    final node = _fresh(), sum = _fresh();
+    _split(Jump(Edge(scan, [root, _number(plan.leaf)])), scan, [node, sum]);
+    final child = _add(LoadReference(node, heapFormat.offsetOf(0)));
+    _split(Branch(child, Edge(step), Edge(done)), step, const []);
+    final all = _add(MulI64(sum, _number(plan.arity)));
+    final value = plan.inner == 0 ? all : _offset(all, plan.inner);
+    _split(Jump(Edge(scan, [child, value])), done, const []);
+    _end(Return(sum));
   }
 }

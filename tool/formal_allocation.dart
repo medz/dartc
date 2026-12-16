@@ -58,6 +58,18 @@ void _allocationImage(List<String> lines, Target target) {
   );
   final trace = _HeapTrace(arm ? 4 : 1, target.system == .linux)
     ..data(heapSafepoints, maps);
+  _checkSites(lines, inputs, starts, built, text, trace);
+}
+
+void _checkSites(
+  List<String> lines,
+  List<(bool, int, int, bool)> inputs,
+  List<int> starts,
+  Assembly built,
+  TextSection text,
+  _HeapTrace trace,
+) {
+  final arm = trace.unit == 4;
   // Read the destination after relaxation. The expected width comes
   // from the field count and the ABI, independently of the selector.
   final calls = text.relocations

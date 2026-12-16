@@ -69,17 +69,9 @@ final class _Codegen(
     bool transfers = false,
     Map<String, int> isolated = const {},
   }) {
-    var prepared = checkBridgeStack
+    final prepared = checkBridgeStack
         ? bodies
-        : _prepare(roots.toList(), bodies, constantResults);
-    if (simplifies && !checkBridgeStack) {
-      final folded = LeafInliner(prepared)
-          .inlineDifferences(maxValues: _maxMirValues);
-      if (folded.isNotEmpty) {
-        _verifyPrepared(folded.values);
-        prepared = _reachable({...prepared, ...folded}, roots);
-      }
-    }
+        : _prepare(roots, bodies, constantResults);
     final needsClassTags = !simplifies || prepared.values.any(_readsTags);
     final heapCalls = usesHeap
         ? _heapCalls(
@@ -182,11 +174,12 @@ final class _Codegen(
 
   /// Keep declaration order when inlining removes unreachable callees.
   Map<Declaration, MirFunction> _prepare(
-    List<Declaration> pending,
+    Iterable<Declaration> roots,
     Map<Declaration, MirFunction> bodies,
     Map<Declaration, MirOp> constantResults, {
     bool closed = true,
   }) {
+    final pending = roots.toList();
     final leaves = simplifies ? LeafInliner(bodies) : null;
     final reached = <Declaration, MirFunction>{};
     while (pending.isNotEmpty) {
@@ -205,7 +198,14 @@ final class _Codegen(
       reached[declaration] = optimized;
       pending.addAll(next.callees.where(bodies.containsKey));
     }
-    return {for (final d in bodies.keys) d: ?reached[d]};
+    final prepared = {for (final d in bodies.keys) d: ?reached[d]};
+    if (!closed || !simplifies) return prepared;
+    final folded = LeafInliner(prepared)
+        .inlineDifferences(maxValues: _maxMirValues);
+    if (folded.isEmpty) return prepared;
+    _verifyPrepared(folded.values);
+    prepared.addAll(folded);
+    return _reachable(prepared, roots);
   }
 }
 

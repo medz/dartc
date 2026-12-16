@@ -240,34 +240,8 @@ void _checkIndex<T extends Object>(
   final back = loop.blocks.singleWhere((b) => b.id == site);
   final entry = shortened.blocks.first;
   final Jump(edge: backEdge) = back.end as Jump;
-  // Shortcuts leave gaps. The new entry puts the highest parameter IDs
-  // first, ahead of the original definitions.
-  for (final f in [shortened, loop]) {
-    final graph = _leanBlocks(f, encode);
-    _checkIndex(
-      lines,
-      [for (final b in f.blocks) (b.id.index, b)],
-      [for (final e in f.indexBlocks().entries) (e.key.index, e.value)],
-    );
-    _checkIndex(
-      lines,
-      [
-        for (final b in f.blocks)
-          for (final (id, op) in b.definitions) (id.index, op),
-      ],
-      [for (final e in f.indexDefinitions().entries) (e.key.index, e.value)],
-    );
-    final b = f.blockLimit, v = f.valueLimit;
-    for (final (blocks, values, ok) in [
-      (b, v, true),
-      (b + 1, v, false),
-      (b, v - 1, false),
-    ]) {
-      lines.add(
-        'example : mir.limits $graph $blocks $values = $ok := by decide +kernel',
-      );
-    }
-  }
+  _checkMirIndices(lines, shortened, encode);
+  _checkMirIndices(lines, loop, encode);
   void accepts(MirFunction f, bool expected) => lines.add(
     'example : walks.accepts ${shortened.valueLimit} $after '
     '${_leanBlocks(f, encode)} = $expected := by decide +kernel',
@@ -492,4 +466,38 @@ int _checkWalks(List<String> lines) {
     checked++;
   }
   return checked;
+}
+
+void _checkMirIndices(
+  List<String> lines,
+  MirFunction f,
+  String Function(MirOp) encode,
+) {
+  // Shortcuts leave gaps. The new entry puts the highest parameter IDs
+  // first, ahead of the original definitions.
+
+  final graph = _leanBlocks(f, encode);
+  _checkIndex(
+    lines,
+    [for (final b in f.blocks) (b.id.index, b)],
+    [for (final e in f.indexBlocks().entries) (e.key.index, e.value)],
+  );
+  _checkIndex(
+    lines,
+    [
+      for (final b in f.blocks)
+        for (final (id, op) in b.definitions) (id.index, op),
+    ],
+    [for (final e in f.indexDefinitions().entries) (e.key.index, e.value)],
+  );
+  final b = f.blockLimit, v = f.valueLimit;
+  for (final (blocks, values, ok) in [
+    (b, v, true),
+    (b + 1, v, false),
+    (b, v - 1, false),
+  ]) {
+    lines.add(
+      'example : mir.limits $graph $blocks $values = $ok := by decide +kernel',
+    );
+  }
 }

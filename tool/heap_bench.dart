@@ -1,4 +1,3 @@
-/// Time the shared heap with the two compilers built on this host.
 /// Run `dart run tool/heap_bench.dart <base> <old-dartc> <dartc>`.
 library;
 

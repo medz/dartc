@@ -39,7 +39,6 @@ import 'src/output.dart';
 
 export 'package:dartc_aarch64/assembler.dart'
     show Arm64Assembler, Condition, Neon;
-export 'package:dartc_isa/allocation.dart' show ManagedFrame;
 export 'package:dartc_isa/dartc_isa.dart' show Access, Assembler, CodeLabel;
 export 'package:dartc_x86_64/dartc_x86_64.dart'
     show Alu, Memory, Shift, Sse, X64Assembler, X64Condition;
@@ -236,7 +235,7 @@ final class ObjectPlan(
     // Decide eligibility on the bodies that will cross the bridge. Both
     // serial and parallel callers can use a tail transfer or a sum loop.
     final prepared = _code._prepare(
-      bridge.keys.toList(),
+      bridge.keys,
       bridge,
       const {},
       closed: false,

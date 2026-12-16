@@ -1,6 +1,5 @@
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
-import 'package:dartc_ir/word_builder.dart';
 import 'package:dartc_isa/allocation.dart';
 import 'package:dartc_object/dartc_object.dart' show Safepoint;
 import 'package:test/test.dart';
@@ -34,12 +33,20 @@ void main() {
   test('a nested call extends a frame, consecutive calls share space', () {
     const run = (library: 'example', name: 'run');
     const invoke = (library: 'example', name: 'invoke');
-    final helper = WordBuilder(invoke), caller = WordBuilder(run);
-    final child = helper.block(1), root = caller.block(1);
-    child.end = Return(child.add(CallAddress(child.parameters.single, [])));
-    root.add(CallDirect(invoke, root.parameters));
-    root.end = Return(root.add(CallAddress(root.parameters.single, [])));
-    final a = caller.finish(), b = helper.finish();
+    const address = ValueId(0), result = ValueId(1);
+    LirFunction fn(Declaration name, List<(ValueId, WordOp)> prefix) =>
+        LirFunction(name, [
+          BasicBlock(
+            const BlockId(0),
+            [address],
+            [...prefix, (result, CallAddress(address, []))],
+            Return(result),
+          ),
+        ]);
+    final a = fn(run, [
+      (const ValueId(2), CallDirect(invoke, [address])),
+    ]);
+    final b = fn(invoke, const []);
     const callback = 48;
     final nested = integerFrameBound(b) + callback;
     final depths = callFrameBounds([a, b], indirectBytes: callback);
