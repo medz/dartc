@@ -121,6 +121,9 @@ final class X64Assembler() extends Assembler {
   final _branches = <_Branch>[];
 
   @override
+  List<int> get preserved => preservedWords;
+
+  @override
   int get offset => _bytes.length;
 
   @override
@@ -128,7 +131,7 @@ final class X64Assembler() extends Assembler {
     final layout = _Layout(_branches);
     final code = layout.encode(_bytes, _branches);
     if (layout.growth == 0) {
-      return Assembly(TextSection.take(code, symbols, _refs));
+      return Assembly(TextSection.take(code, symbols, _refs, safepoints));
     }
     final at = layout.offset;
     return Assembly(
@@ -139,6 +142,7 @@ final class X64Assembler() extends Assembler {
           for (final r in _refs)
             Relocation(at(r.offset), r.kind, r.symbol, r.addend),
         ],
+        [for (final p in safepoints) p.at(at(p.offset))],
       ),
       finalOffset: at,
     );
@@ -231,7 +235,6 @@ final class X64Assembler() extends Assembler {
 
   @override
   void constant(int d, int value) {
-    final start = offset;
     final zeroExtend = value >= 0 && value < 1 << 32;
     if (!zeroExtend && isImmediate(value)) {
       _reg(0xc7, 0, d);
@@ -241,7 +244,7 @@ final class X64Assembler() extends Assembler {
     _opcode(0xb8 | d & 7, 0, d, wide: !zeroExtend);
     _int32(value);
     if (!zeroExtend) _int32(value >> 32);
-    noteLiteral(d, value, move: start);
+    noteLiteral(d, value);
     _dividend = -1;
   }
 
@@ -477,17 +480,6 @@ final class X64Assembler() extends Assembler {
   void call(String symbol) {
     _byte(0xe8);
     _symbol(.call32, symbol);
-  }
-
-  @override
-  void callWithLength(String symbol, Map<int, String> targets) {
-    final target = foldArgument(rsi, 5, targets);
-    if (target == null) return call(symbol);
-    _bytes.setByte(offset - 5, 0xe8);
-    for (var i = offset - 4; i < offset; i++) {
-      _bytes.setByte(i, 0);
-    }
-    _refs.add(Relocation(offset - 4, .call32, target));
   }
 
   void tailCall(String symbol) {

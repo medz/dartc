@@ -17,7 +17,6 @@ final class FunctionEmitter(
   final LirFunction function,
   final Machine _machine,
   final Set<String> _fixedRoots,
-  final ProgramAssembly _program,
 ) {
   final _labels = <LirBlock, CodeLabel>{};
   late final _registers = _machine.registers;
@@ -178,7 +177,8 @@ final class FunctionEmitter(
       _frameBytes,
       checksStack: _checksStack,
       // Nothing is saved yet when the frame is checked.
-      onCheck: () => _program.beforeFrame(_machine.offset),
+      onCheck: () =>
+          _machine.assembler.safepoints.add(.new(_machine.offset, const [])),
     );
     _accessSaved(store: true);
   }
@@ -364,12 +364,7 @@ final class FunctionEmitter(
     ]);
     switch (call) {
       case Call(:final symbol):
-        _program.call(
-          _machine.assembler,
-          symbol,
-          call.signature,
-          _machine.call,
-        );
+        _machine.call(symbol, call.signature);
       case CallIndirect():
         _machine.callRegister(_registers.callee);
     }
@@ -387,10 +382,11 @@ final class FunctionEmitter(
     return pc;
   }
 
-  late final _frame = _program.frame(_frameBytes, _outgoing, {
+  late final _frame = _machine.assembler.managedFrame({
     for (final (i, register) in _saved.indexed)
-      if (register.bank == RegisterBank.word) register.number: _savedOffset(i),
-  });
+      if (register.bank == RegisterBank.word)
+        register.number: _frameBytes - _savedOffset(i),
+  }, (slot) => _frameBytes - 8 * (_outgoing + slot));
 
   /// Whether [block] ends in a call that never returns, and another block of
   /// this function follows: the address it would return to is then in this

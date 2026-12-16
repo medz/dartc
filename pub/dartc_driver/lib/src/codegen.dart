@@ -20,14 +20,12 @@ final class _Codegen(
     assert(asserts = true);
     final verifies = verifiesSsa ?? asserts;
     _signatures = verifies
-        ? Map.of(const {
+        ? {
             ...libraryServices,
             decimalLine: 1,
             decimalText: 2,
-            allocateObject: 2,
-            allocateBytes: 2,
-            rememberStore: 1,
-          })
+            for (final e in HeapEntry.values) e.declaration: e.words,
+          }
         : null;
   }
 
@@ -56,43 +54,36 @@ final class _Codegen(
 
   (CompiledCode, _Arguments, bool) _compile(
     Iterable<Declaration> roots,
-    Map<Declaration, MirFunction> bodies, {
+    Map<Declaration, MirFunction> prepared, {
     Map<BindingWord, int> bindings = const {},
-    Map<Declaration, MirOp> constantResults = const {},
     bool usesHeap = false,
     InitialGrant? grant,
     SsaCodeContract? contract,
     bool persistent = false,
     _Arguments mode = .unused,
-    bool checkBridgeStack = false,
+    bool open = false,
     bool everyAllocation = false,
     bool transfers = false,
     Map<String, int> isolated = const {},
   }) {
-    final prepared = checkBridgeStack
-        ? bodies
-        : _prepare(roots, bodies, constantResults);
     final needsClassTags = !simplifies || prepared.values.any(_readsTags);
     final heapCalls = usesHeap
-        ? _heapCalls(
-            prepared,
-            imports: checkBridgeStack ? imports.keys : const [],
-          )
+        ? _heapCalls(prepared, imports: imports.keys)
         : noHeapCalls;
-    if (checkBridgeStack) _verifyPrepared(prepared.values);
+    if (open) _verifyPrepared(prepared.values);
     final (scheduled, helpers) = _parallelize(
       prepared,
       roots.followedBy(contract?.requiredBodies ?? const []),
       transfers: transfers,
-      checkBridgeStack: checkBridgeStack,
+      open: open,
       persistent: persistent,
     );
     final (functions, inputs, entry, arities) = _outputs(
       scheduled,
       roots,
       persistent ? heapCalls : noHeapCalls,
-      command: persistent && !checkBridgeStack,
-      analyze: !checkBridgeStack && !everyAllocation,
+      command: persistent && !open,
+      analyze: !open && !everyAllocation,
       batch: !usesHeap && helpers.isEmpty,
       mode: mode,
     );

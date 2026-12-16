@@ -154,25 +154,47 @@ final class StaticData(final HirModule module, final ObjectLayout _layout) {
     }
   }
 
-  void describe(ManagedHeap heap) {
-    for (final (tag, class_) in _layout.classes.indexed) {
-      if (class_ == null) continue;
-      heap.describeClass(
-        tag,
-        [
-          for (final field in class_.fields)
-            (
-              reference: field.type == .reference,
-              weak: field.isWeak,
-              integer: field.type == .integer,
+  ManagedHeap heap(bool everyAllocation, String? suspended) {
+    int slot(HirClass c, HirObserver role) =>
+        c.fields.indexed.singleWhere((p) => p.$2.observer == role).$1;
+    return ManagedHeap(
+      {
+        for (final (tag, c) in _layout.classes.indexed)
+          if (c != null)
+            tag: .new(
+              c.fields.length,
+              [
+                for (final (i, field) in c.fields.indexed)
+                  if (field.type == .reference && !field.isWeak) i,
+              ],
+              stride: switch (c.elements) {
+                null => 0,
+                .references => 8,
+                .bytes => 1,
+              },
+              weak: switch (c.weakness) {
+                null => null,
+                .references => .reference(slot(c, .target)),
+                .properties => .property(slot(c, .key), slot(c, .value)),
+                .entries => .attachment(
+                  target: slot(c, .target),
+                  detach: slot(c, .detach),
+                  owner: slot(c, .owner),
+                  callback: slot(c, .callback),
+                  token: slot(c, .token),
+                  charge: slot(c, .charge),
+                ),
+              },
             ),
-        ],
-        references: class_.elements == null
-            ? null
-            : class_.elements == .references,
-        registrations: class_.weakness == .entries,
-      );
-    }
+      },
+      roots: .new(
+        globals: rootCount == 0 ? null : globalsSymbol,
+        first: firstGlobal,
+        count: rootCount,
+        suspended: suspended,
+      ),
+      everyAllocation: everyAllocation,
+    );
   }
 }
 

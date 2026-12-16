@@ -6,8 +6,6 @@ import 'package:dartc_object/dartc_object.dart';
 
 import 'src/emitter.dart';
 
-export 'src/allocation.dart' show preservedWords;
-
 /// The most parameters of a function here, which are those passed in
 /// registers.
 const maxParameters = 8;

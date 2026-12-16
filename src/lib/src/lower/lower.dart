@@ -120,7 +120,7 @@ LirModule lowerProgram(
           )
         : functions,
     heap: heap,
-    externals: _externals(module, machine, called, functions.skip(count)),
+    externals: _externals(machine, called, functions.skip(count)),
     data: data,
     tables: [...layout.tables(symbols), if (machine.usesApi) apiTable()],
     statics: objects,
@@ -218,28 +218,16 @@ Set<String> _called(Iterable<LirFunction> functions) => {
 
 /// The functions of the system and of C called from the program.
 List<LirExternal> _externals(
-  HirModule module,
   MachineLowering machine,
   Set<String> called,
   Iterable<LirFunction> added,
 ) {
   called.addAll(_called(added));
-  final leaves = {
-    for (final function in module.functions)
-      for (final block in function.blocks) ...[
-        for (final instruction in block.instructions)
-          if (instruction case HirCall(:final HirLeafFunction target)) target,
-        if (block.terminator case HirInvoke(
-          call: HirCall(:final HirLeafFunction target),
-        ))
-          target,
-      ],
-  };
   return [
     for (final MapEntry(key: name, value: signature) in systemFunctions.entries)
       if (called.contains(name))
         LirExternal(name, signature, readsObjects: signature.result == .ref),
-    for (final leaf in leaves)
+    for (final leaf in machine.dartFunctions.values)
       LirExternal(leaf.name, signatureOf(leaf), readsObjects: true),
     for (final name in machine.nativeFunctions)
       if (!called.contains(name)) LirExternal(name, LirSignature([])),
@@ -255,19 +243,18 @@ List<LirExternal> _externals(
   Set<String> called,
 ) {
   final module = statics.module;
-  final heap = ManagedHeap.forCalls(
-    called,
-    statics.describe,
-    globals: globalsSymbol,
-    first: firstGlobal,
-    count: statics.rootCount,
-    suspended: machine.keepsNativeFrame ? nativeFrameSymbol : null,
-    collectsAlways: machine.collectsAlways,
-    sharedClasses: module.fixedNumbers.isNotEmpty,
-  );
+  final needsHeap =
+      HeapEntry.values.any((e) => called.contains(e.symbol)) ||
+      machine.dartFunctions.values.any((f) => f.creates.isNotEmpty);
+  final heap = needsHeap
+      ? statics.heap(
+          machine.collectsAlways,
+          machine.keepsNativeFrame ? nativeFrameSymbol : null,
+        )
+      : null;
   final data = [
     if (heap != null)
-      LirData(ManagedHeap.storage, heap.initialState, isolated: true),
+      LirData(ManagedHeap.storage, List.filled(heap.bytes, 0), isolated: true),
     ...statics.tables,
     if (machine.pollsImmediateKill)
       LirData(immediateKillSymbol, List.filled(8, 0), isolated: true),

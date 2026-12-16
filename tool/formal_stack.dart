@@ -1,5 +1,68 @@
 part of 'formal.dart';
 
+/// Derive the expected argument and field from the source. Read the actual
+/// operand after lowering and the set used to filter live call roots.
+Future<int> _referenceArguments(List<String> lines) async {
+  final expected = {
+    ('compare', 'Offset.apply'): (0, 2),
+    ('torn', 'Square.area'): (0, 1),
+    ('torn', 'Rect.area'): (0, 1),
+    ('sum', 'sum'): (1, 1),
+    ('kinds', 'sum'): (0, 2),
+  };
+  var checked = 0;
+  String name(Declaration d) => d.name.split('<').first;
+  for (final path in ['contexts', 'objects']) {
+    final functions = await _userMir('test/collection/$path.dart');
+    final placed = placeInstances(functions);
+    for (final f in functions.values) {
+      late final code = placed[f.declaration]!.lower();
+      late final words = code.indexDefinitions();
+      late final tracked = Allocation(code).references
+          .map((v) => v.index)
+          .toList();
+      final source = f.indexDefinitions();
+      for (final MapEntry(key: id, value: op) in source.entries) {
+        if (op is! StaticCall) continue;
+        final pair = (name(f.declaration), name(op.target));
+        if (expected[pair] case (final field, final count)) {
+          expected[pair] = (field, count - 1);
+          final read = source[op.arguments.first] as ReadField;
+          final call = words[id] as CallDirect;
+          if (call.target != op.target) throw StateError('Changed call $pair');
+          final value = call.arguments.first;
+          final offset = switch (words[value]) {
+            LoadReference(:final offset) => offset,
+            _ => 0,
+          };
+          final input = '$field ${read.field} ${read.reference}';
+          final ref = functions[op.target]!.signature.references.contains(0);
+          final mir = op.signature.references.contains(0);
+          final lir = call.signature.references.contains(0);
+          void check(
+            int at,
+            bool supplied,
+            List<int> roots,
+            bool ok,
+          ) => lines.add(
+            'example : collection.referenceCall $input $at $ref $mir $supplied '
+            '${value.index} $roots = $ok := by decide +kernel',
+          );
+          check(offset, lir, tracked, true);
+          check(offset + 8, lir, tracked, false);
+          check(offset, false, tracked, false);
+          check(offset, lir, [...tracked]..remove(value.index), false);
+          checked++;
+        }
+      }
+    }
+  }
+  if (expected.values.any((v) => v.$2 != 0)) {
+    throw StateError('Missing or extra field arguments: $expected');
+  }
+  return checked;
+}
+
 /// The holding block has a single return. Walk its uses backwards. The
 /// scalar lookalike and the other argument of the earlier call are not roots.
 List<int> _liveInputs(LirFunction fn) {

@@ -106,21 +106,20 @@ void main() {
         expect(run?.stdout, '924\nbalanced\n');
       });
       test('values cross in both directions$mir$mode', () async {
+        const bodies = {
+          'outer',
+          'choose',
+          'number',
+          'flag',
+          'text',
+          'optional',
+          'recordValue',
+          'callback',
+        };
         final exe = await buildMixed(
           'test/crossing/values.dart',
-          {
-            'outer',
-            'choose',
-            if (optimizations.isEmpty) ...{
-              'number',
-              'flag',
-              'text',
-              'optional',
-              'recordValue',
-              'callback',
-            },
-          },
-          calledFromLegacy: const {'outer', 'choose'},
+          bodies,
+          calledFromLegacy: bodies,
           callsToLegacy: const {('outer', 'append')},
           options: options,
         );
@@ -135,6 +134,15 @@ void main() {
           options: options,
         );
         await expectRuns(exe, output: '16809984\n');
+      });
+      test('an inlined constructor can change dispatch$mir$mode', () async {
+        final exe = await buildMixed(
+          'test/crossing/inlined.dart',
+          const {'make'},
+          calledFromLegacy: const {'make'},
+          options: options,
+        );
+        await expectRuns(exe, output: '11\n22\n');
       });
       test('dispatch and aliases across mixed calls$mir$mode', () async {
         const bodies = {'area', 'side', 'larger', 'second', 'link'};

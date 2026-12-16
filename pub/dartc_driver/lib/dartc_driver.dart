@@ -1,10 +1,9 @@
 import 'dart:math' show max;
 import 'dart:typed_data';
 
-import 'package:analyzer/dart/ast/ast.dart' show AstNode, CompilationUnit;
+import 'package:analyzer/dart/ast/ast.dart' show CompilationUnit;
 import 'package:analyzer/dart/element/element.dart'
     show
-        ExecutableElement,
         FieldElement,
         InterfaceElement,
         LibraryElement,
@@ -21,13 +20,11 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/verify.dart';
 import 'package:dartc_isa/allocation.dart'
     show
-        ManagedFrame,
         calleeFrameBound,
         callFrameBounds,
         integerFrameBound,
         ownerCallBound,
         wordServiceFrameBound;
-import 'package:dartc_isa/dartc_isa.dart' show Assembler;
 import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
@@ -59,7 +56,8 @@ export 'package:dartc_ir/verify.dart' show SsaVerificationError;
 export 'package:dartc_object/dartc_object.dart' show DataFragment, NativeObject;
 
 export 'src/console.dart' show writeDecimalLine;
-export 'src/output.dart' show recursiveMutexFor, writeNativeLibrary;
+export 'src/output.dart'
+    show linkNativeExecutable, recursiveMutexFor, writeNativeLibrary;
 
 export 'src/runtime_sources.dart' show readRuntimePatches;
 
@@ -95,8 +93,8 @@ typedef CompiledFunctions = ({
   Set<Declaration> pure,
 });
 
-/// The closed groups of native functions the front-end isolate can build from
-/// the resolved libraries. Mixed callers can enter through the integer ABI.
+/// Selects closed commands, C exports and separately callable Dart functions
+/// from a single set of resolved libraries.
 final class ObjectPlan(
   Iterable<CompilationUnit> units, {
   required final Target target,
@@ -110,16 +108,7 @@ final class ObjectPlan(
 }) {
   final _functions = <Declaration, MirFunction>{};
   late final _Codegen _code;
-  late final Map<Declaration, BindingInitializer> _initializers;
-  late final Set<Declaration> _bridgeAbi;
-  late final Map<Declaration, TopLevelFunctionElement> _managedCalls;
-  late final Map<InterfaceElement, int> _classTags;
-  late final Map<ExecutableElement, Set<FieldElement>> _stores;
-  late final Set<Declaration> _guards;
-  late final Set<Declaration> _typedGuards;
-  late final Map<Declaration, ExecutableElement> _declarations;
-  late final Map<int, InstanceEdges> _layouts;
-  late final Map<Declaration, AstNode> _refusals;
+  late final LibraryMir _mir;
 
   final _abis = <Declaration, NativeSignature>{};
   late final bool _ownsCEntries;
@@ -131,20 +120,6 @@ final class ObjectPlan(
   /// The C name of each exported function.
   final exports = <Declaration, String>{};
 
-  late final _bridge = _sharedBodies();
-
-  /// What a separately owned artifact links from this compilation.
-  late final Bridge bridge = _interface();
-
-  // A body that only routes arguments is cheaper at the call site. Making
-  // it an external call also hides the identity of a returned callback.
-  late final _bridgeEntries = [
-    for (final MapEntry(:key, :value) in _bridge.entries)
-      if (_bridgeAbi.contains(key) &&
-          (!simplifies || value.blocks.any((b) => b.definitions.isNotEmpty)))
-        key,
-  ];
-
   this {
     _code = _Codegen(
       target,
@@ -152,7 +127,7 @@ final class ObjectPlan(
       simplifies: simplifies,
       verifiesSsa: verifiesSsa,
     );
-    final mir = buildLibraryMir(
+    _mir = LibraryMir(
       units,
       entry: entry,
       sdkUnits: sdkUnits,
@@ -160,11 +135,21 @@ final class ObjectPlan(
       signatures: _code._signatures,
       scalarFunctions: _code._scalars,
     );
-    _declarations = mir.declarations;
-    _refusals = mir.refusals;
-    _layouts = mir.layouts;
-    var needsCount = false;
-    for (final candidate in mir.functions) {
+    _accept(entry == null ? _mir.library() : _mir.command());
+    for (final export in cExports) {
+      final id = declarationOf(export.element);
+      if (!symbols.containsKey(id)) continue;
+      final abi = export.signature;
+      if (!_ScalarEntries.supports(abi)) continue;
+      exports[id] = export.name;
+      _abis[id] = abi;
+    }
+    _ownsCEntries = exports.isNotEmpty && exports.length == cExports.length;
+  }
+
+  void _accept(Iterable<MirFunction> functions) {
+    final root = entry == null ? null : declarationOf(entry!);
+    for (final candidate in functions) {
       _code._verifyMir(candidate, .frontend, structured: true);
       final body = _pruneIntegerBranches(candidate);
       if (!identical(body, candidate)) {
@@ -179,36 +164,15 @@ final class ObjectPlan(
         continue;
       }
       if (entry != null) {
-        final use = listUse(body, mir.listParameters);
+        final use = listUse(body, _mir.listParameters);
         if (use == .other) continue;
-        if (body.declaration == mir.command) needsCount = use == .length;
+        if (body.declaration == root) {
+          _command = (root: root!, needsCount: use == .length);
+        }
       }
-      _functions[body.declaration] = body;
-    }
-    _initializers = mir.initializers;
-    _bridgeAbi = mir.bridgeAbi;
-    _classTags = mir.classTags;
-    _managedCalls = mir.managedCalls;
-    _stores = mir.stores;
-    _guards = mir.guarded;
-    _typedGuards = mir.typedGuards;
-    if (mir.command case final root?) {
-      _command = (root: root, needsCount: needsCount);
-    }
-    _nameFunctions();
-    for (final export in cExports) {
-      final id = declarationOf(export.element);
-      if (!symbols.containsKey(id)) continue;
-      final abi = export.signature;
-      if (!_ScalarEntries.supports(abi)) continue;
-      exports[id] = export.name;
-      _abis[id] = abi;
-    }
-    _ownsCEntries = exports.isNotEmpty && exports.length == cExports.length;
-  }
-
-  void _nameFunctions() {
-    for (final body in _functions.values) {
+      final id = body.declaration;
+      _functions[id] = body;
+      symbols[id] = 'ssa.${symbols.length}.${id.name}';
       for (final block in body.blocks) {
         for (final (_, op) in block.definitions) {
           if (op is StringLiteral) {
@@ -220,44 +184,11 @@ final class ObjectPlan(
         }
       }
     }
-    for (final (i, declaration) in _functions.keys.indexed) {
-      symbols[declaration] = 'ssa.$i.${declaration.name}';
-    }
   }
 
-  /// A mixed body may share the heap. Global binding storage and unbounded
-  /// stacks still require a program-wide owner.
-  Map<Declaration, MirFunction> _sharedBodies() {
-    final bridge = placeInstances({
-      for (final e in _functions.entries)
-        if (e.value.bindingWords.isEmpty) e.key: e.value,
-    });
-    // Decide eligibility on the bodies that will cross the bridge. Both
-    // serial and parallel callers can use a tail transfer or a sum loop.
-    final prepared = _code._prepare(
-      bridge.keys,
-      bridge,
-      const {},
-      closed: false,
-    );
-    final names = <TopLevelFunctionElement, String>{};
-    for (final MapEntry(key: id, value: target) in _managedCalls.entries) {
-      if (!_functions.containsKey(id) &&
-          !_functions.containsKey(declarationOf(target))) {
-        _code.imports[id] = names.putIfAbsent(
-          target,
-          () => 'dart.import.${names.length}.${target.name}',
-        );
-      }
-    }
-    final bounded = _boundedBridge(
-      prepared,
-      _code._scalars,
-      _code.imports.keys,
-    );
-    prepared.removeWhere((id, _) => !bounded.contains(id));
-    return prepared;
-  }
+  Map<Declaration, String> _aliases(Iterable<Declaration> ids) => {
+    for (final id in ids) declarationOf(_mir.declarations[id]!): symbols[id]!,
+  };
 
   /// An executable whose reachable bodies can all be compiled here, or why it
   /// needs the existing compiler.
@@ -286,52 +217,28 @@ final class ObjectPlan(
     if (missing != null) {
       return _fallback('SSA cannot emit ${missing.name}', missing);
     }
-    final heap = _heapLayouts(selected.values, _layouts);
-    final bodies = reached.map((d) => selected[d]).nonNulls;
-    final lineBytes = simplifies && reached.contains(consoleLine)
-        ? maxUtf8Argument(bodies, consoleLine, 0)
-        : null;
-    final bindings = _bindingLayout(selected.values);
-    final grant = simplifies && !collectsAlways && heap.isNotEmpty
-        ? InitialGrant(root, symbols[root]!)
-        : null;
-    final (code, mode, frames) = _code._compile(
+    final prepared = _code._prepare(
       [root],
       selected,
-      persistent: true,
-      mode: _argumentsOf(bodies, needsCount),
-      everyAllocation: collectsAlways,
-      contract: contract,
-      bindings: bindings,
-      constantResults: simplifies ? constantServiceResults(reached) : const {},
-      usesHeap: heap.isNotEmpty,
-      grant: grant,
+      simplifies ? constantServiceResults(reached) : const {},
     );
-    contract?._checkBodies(symbols, code.fragments, bridge.symbols);
-    return SsaCommandImage(
-      _linkCommand(
-        target,
-        code,
-        root,
-        (declaration) => symbols[declaration] ?? _serviceSymbol(declaration),
-        mode: mode,
-        grant: grant,
-        lineBytes: lineBytes,
-        identifier: identifier,
-        namesFunctions: namesFunctions,
-        literals: _code._literals,
-        bindingBytes: bindings.length * 8,
-        contract: contract,
-        layouts: heap.isEmpty || frames ? null : heap,
-        collectsAlways: collectsAlways,
-      ),
+    return _code._command(
+      root,
+      prepared,
+      _heapLayouts(prepared.values, _mir.layouts),
+      needsCount: needsCount,
+      identifier: identifier,
+      namesFunctions: namesFunctions,
+      collectsAlways: collectsAlways,
+      contract: contract,
+      aliases: contract == null ? const {} : _aliases(prepared.keys),
     );
   }
 
   /// Where and why [declaration] was left out, or [reason] at its name.
   SsaCommandFallback _fallback(String reason, Declaration? declaration) {
     if (declaration == null) return SsaCommandFallback(reason);
-    if (_refusals[declaration] case final node?) {
+    if (_mir.refusals[declaration] case final node?) {
       final unit = node.root as CompilationUnit;
       final at = unit.lineInfo.getLocation(node.offset);
       final text = node.toSource().split('\n').first;
@@ -344,7 +251,7 @@ final class ObjectPlan(
         ),
       );
     }
-    final fragment = (_declarations[declaration] ?? entry)?.firstFragment;
+    final fragment = (_mir.declarations[declaration] ?? entry)?.firstFragment;
     if (fragment == null) {
       return SsaCommandFallback('$reason in ${declaration.library}');
     }
@@ -359,16 +266,6 @@ final class ObjectPlan(
     ));
   }
 
-  /// Retain just the native code needed after the other emitter runs.
-  BridgeCompiler bridgeCompiler({bool executable = false}) => BridgeCompiler._(
-    _code,
-    _bridge,
-    _bridgeEntries,
-    bridge.symbols,
-    {for (final e in bridge.imports.entries) declarationOf(e.key): e.value},
-    executable,
-  );
-
   /// Builds a native object only when this compiler owns all of its C entries.
   NativeObject? library({SsaObjectContract? contract}) {
     if (!_ownsCEntries) return null;
@@ -378,7 +275,7 @@ final class ObjectPlan(
       return null;
     }
     final out = _compileSelection(entries, bodies, contract: contract);
-    contract?._checkBodies(symbols, out.fragments, bridge.symbols);
+    contract?._checkBodies(symbols, out.fragments, _aliases(bodies.keys));
     return _object(out);
   }
 
@@ -408,7 +305,7 @@ final class ObjectPlan(
     final layout = _bindingLayout(bodies.values);
     final ((:fragments, :imports), _, _) = _code._compile(
       roots,
-      bodies,
+      _code._prepare(roots, bodies, const {}),
       bindings: layout,
       contract: contract,
     );

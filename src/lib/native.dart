@@ -9,7 +9,6 @@ export 'src/native/passing.dart';
 
 export 'package:dartc_driver/dartc_driver.dart'
     show
-        BridgeEffects,
         CExport,
         HeaderWriter,
         HeapEntry,

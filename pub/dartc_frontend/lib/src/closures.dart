@@ -28,20 +28,20 @@ _Functions _functions(Iterable<_Target> targets) => _Functions(
   targets.toSet().toList()..sort((a, b) => a.tag.compareTo(b.tag)),
 );
 
-final class _Closures(final _FunctionSources sources) {
+final class _Closures(final LibraryMir sources) {
   final literals = <LocalFunctionElement, FunctionExpression>{};
   final _targets = <(ExecutableElement, _Class?), _Target>{};
   final _plans = <ExecutableElement, _CapturePlan>{};
 
   _Target target(ExecutableElement element, [_Class? receiver]) =>
-      _targets.putIfAbsent((
-        element,
-        receiver,
-      ), () => _Target(element, receiver, sources.tag(heap: receiver != null)));
+      _targets.putIfAbsent(
+        (element, receiver),
+        () => _Target(element, receiver, sources._tag(heap: receiver != null)),
+      );
 
   _CapturePlan plan(ExecutableElement owner) => _plans.putIfAbsent(owner, () {
     final result = _CapturePlan(owner, literals);
-    final body = sources.bodyOf(owner);
+    final body = sources._bodyOf(owner);
     if (body != null && !owner.library.isInSdk) {
       if (body is ExpressionFunctionBody) result.returned(body.expression);
       body.accept(result);
@@ -214,7 +214,7 @@ final class _FreeVariables(
 }
 
 extension on _Builder {
-  _Closures get closures => sources.closures;
+  _Closures get closures => sources._closures;
 
   void _contexts() {
     final count = element.formalParameters.length;

@@ -48,7 +48,7 @@ final class ProgramTranslator(
   final SourceProgram program,
   @override final Target target, {
   @override required final bool checksAssertions,
-  @override final ssa.Bridge bridge = ssa.noBridge,
+  @override final ssa.DartLibrary? linked,
 
   /// Where to record why functions are part of the program, if anywhere.
   final Reasons? reasons,
@@ -66,8 +66,8 @@ final class ProgramTranslator(
   ]);
   late final _classes = ClassTable(
     _declarations,
-    bridge.classTags,
-    bridge.stores,
+    linked?.classTags ?? const {},
+    linked?.stores ?? const {},
   );
   late final _dispatch = DispatchBuilder(this, _declarations, _unit);
   @override

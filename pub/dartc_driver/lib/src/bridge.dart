@@ -1,101 +1,165 @@
 part of '../dartc_driver.dart';
 
-/// Layout facts for calls across the two backends. The caller must keep
-/// dispatch targets for classes instantiated only by its callees. Field
-/// analyses must also include stores performed outside the caller.
-typedef Bridge = ({
-  Map<Declaration, String> symbols,
-  Map<InterfaceElement, int> classTags,
-  Map<String, Set<InterfaceElement>> creates,
-  Set<FieldElement> stores,
-  Map<String, List<TopLevelFunctionElement>> requires,
-  Map<TopLevelFunctionElement, String> imports,
+/// Classes instantiated and Dart callees required by one public function.
+typedef DartEntry = ({
+  String symbol,
+  List<InterfaceElement> creates,
+  List<TopLevelFunctionElement> calls,
 });
 
-const Bridge noBridge = (
-  symbols: {},
-  classTags: {},
-  creates: {},
-  stores: {},
-  requires: {},
-  imports: {},
-);
+/// A separately compiled Dart library. Only `emit` is needed after its
+/// caller has resolved the declarations and chosen the live imports.
+typedef DartLibrary = ({
+  Map<Declaration, DartEntry> entries,
+  Map<InterfaceElement, int> classTags,
+  Set<FieldElement> stores,
+  Map<TopLevelFunctionElement, String> imports,
+  EmitDart emit,
+});
 
-/// One entry can allocate instances needed for dispatch and call back
-/// into other bodies. Resolve their identities while translating the
-/// entry, but only retain them if the call survives optimization.
-final class BridgeEffects<C, F>(
-  Bridge bridge,
-  String symbol,
-  C Function(InterfaceElement) createdClass,
-  F? Function(TopLevelFunctionElement) functionOf,
-) {
-  final List<C> _classes = [
-    for (final c in bridge.creates[symbol] ?? const <InterfaceElement>{})
-      createdClass(c),
-  ];
-  final List<F> _functions = [
-    for (final f
-        in bridge.requires[symbol] ?? const <TopLevelFunctionElement>[])
-      functionOf(f)!,
-  ];
+typedef EmitDart = CompiledCode Function(
+  TextSection callers, {
+  required Map<String, int> isolated,
+  required bool everyAllocation,
+  SsaCodeContract? contract,
+});
 
-  void require(void Function(C) instantiate, void Function(F) need) {
-    _classes.forEach(instantiate);
-    _functions.forEach(need);
+extension DartLinkage on ObjectPlan {
+  /// Prepare functions whose callers own binding storage and check the
+  /// stack. Only bounded call trees may be entered without another check.
+  DartLibrary open() {
+    if (entry != null) _accept(_mir.library());
+    final candidates = placeInstances({
+      for (final e in _functions.entries)
+        if (e.value.bindingWords.isEmpty) e.key: e.value,
+    });
+    final prepared = _code._prepare(
+      candidates.keys,
+      candidates,
+      const {},
+      closed: false,
+    );
+    final names = <TopLevelFunctionElement, String>{};
+    for (final MapEntry(key: id, value: target) in _mir.managedCalls.entries) {
+      if (!_functions.containsKey(id) &&
+          !_functions.containsKey(declarationOf(target))) {
+        _code.imports[id] = names.putIfAbsent(
+          target,
+          () => 'dart.import.${names.length}.${target.name}',
+        );
+      }
+    }
+    final bounded = _boundedEntries(
+      prepared,
+      _code._scalars,
+      _code.imports.keys,
+    );
+    prepared.removeWhere((id, _) => !bounded.contains(id));
+    return _exports(prepared);
+  }
+
+  DartLibrary _exports(Map<Declaration, MirFunction> prepared) {
+    final byTag = {for (final e in _mir.classTags.entries) e.value: e.key};
+    final tags = <InterfaceElement, int>{};
+    final entries = <Declaration, DartEntry>{};
+    final imports = <TopLevelFunctionElement, String>{};
+    final roots = <String, Declaration>{};
+    if (parallel.maximum != 0) {
+      entries[moveMemory] = (
+        symbol: _serviceSymbol(moveMemory),
+        creates: const [],
+        calls: const [],
+      );
+    }
+    for (final MapEntry(key: id, value: body) in prepared.entries) {
+      if (!_mir.callable(body)) continue;
+      final reachable = _references(prepared, [id]);
+      final bodies = reachable.map((d) => prepared[d]).nonNulls;
+      final layouts = _heapLayouts(bodies, _mir.layouts);
+      if (!layouts.keys.every(byTag.containsKey)) continue;
+      for (final tag in layouts.keys) {
+        tags[byTag[tag]!] = tag;
+      }
+      if (bodies.any(_readsTags)) tags.addAll(_mir.classTags);
+      final calls = <TopLevelFunctionElement>[];
+      for (final callee in reachable) {
+        if (_code.imports[callee] case final symbol?) {
+          final target = _mir.managedCalls[callee]!;
+          imports[target] = symbol;
+          calls.add(target);
+        }
+      }
+      final symbol = symbols[id]!;
+      roots[symbol] = id;
+      entries[declarationOf(_mir.declarations[id]!)] = (
+        symbol: symbol,
+        creates: [for (final tag in layouts.keys) byTag[tag]!],
+        calls: calls,
+      );
+    }
+    // A store survives inlining even when its constructor no longer has
+    // a call site. Follow the original callees for source-level effects.
+    return (
+      entries: entries,
+      classTags: tags,
+      stores: {
+        for (final id in _references(_functions, roots.values))
+          ...?_mir.stores[_mir.declarations[id]],
+      },
+      imports: imports,
+      emit: _code._emitDart(
+        _reachable(prepared, roots.values),
+        roots,
+        {for (final e in entries.entries) e.key: e.value.symbol},
+        {for (final e in imports.entries) declarationOf(e.key): e.value},
+        persistent: entry != null,
+      ),
+    );
   }
 }
 
-extension on ObjectPlan {
-  Bridge _interface() {
-    final byTag = {for (final e in _classTags.entries) e.value: e.key};
-    final creates = <String, Set<InterfaceElement>>{};
-    final stores = <FieldElement>{};
-    final tags = <InterfaceElement, int>{};
-    final entries = <Declaration, String>{};
-    final requires = <String, List<TopLevelFunctionElement>>{};
-    final imports = <TopLevelFunctionElement, String>{};
-    if (parallel.maximum != 0) entries[moveMemory] = _serviceSymbol(moveMemory);
-    for (final id in _bridgeEntries) {
-      final symbol = symbols[id]!;
-      final reachable = _references(_bridge, [id]);
-      final bodies = reachable.map((d) => _bridge[d]).nonNulls;
-      final layouts = _heapLayouts(bodies, _layouts);
-      if (!layouts.keys.every(byTag.containsKey)) continue;
-      entries[declarationOf(_declarations[id]!)] = symbol;
-      if (layouts.isNotEmpty) {
-        creates[symbol] = {for (final tag in layouts.keys) byTag[tag]!};
-        for (final tag in layouts.keys) {
-          tags[byTag[tag]!] = tag;
-        }
-      }
-      if (bodies.any(_readsTags)) tags.addAll(_classTags);
-      for (final callee in reachable) {
-        if (_code.imports[callee] case final name?) {
-          final target = _managedCalls[callee]!;
-          imports[target] = name;
-          (requires[symbol] ??= []).add(target);
-        }
-        if (_stores[_declarations[callee]] case final fields?) {
-          stores.addAll(fields);
-        }
-      }
+extension on _Codegen {
+  /// This closure captures native symbols and prepared MIR only.
+  EmitDart _emitDart(
+    Map<Declaration, MirFunction> bodies,
+    Map<String, Declaration> entries,
+    Map<Declaration, String> aliases,
+    Map<Declaration, String> imported, {
+    required bool persistent,
+  }) => (callers, {required isolated, required everyAllocation, contract}) {
+    final roots = <Declaration>{};
+    final move = _serviceSymbol(moveMemory);
+    var transfers = false;
+    for (final r in callers.relocations) {
+      if (entries[r.symbol] case final id?) roots.add(id);
+      if (r.symbol == move) transfers = true;
     }
-    return (
-      symbols: entries,
-      classTags: tags,
-      creates: creates,
-      stores: stores,
-      requires: requires,
-      imports: imports,
+    final (code, _, _) = _compile(
+      roots,
+      _reachable(bodies, roots),
+      isolated: isolated,
+      usesHeap: true,
+      persistent: persistent,
+      everyAllocation: everyAllocation,
+      contract: contract,
+      open: true,
+      transfers: transfers,
     );
-  }
+    contract?._checkBodies(
+      aliases,
+      code.fragments,
+      symbols,
+      imported: imported,
+      callers: callers.relocations,
+    );
+    return code;
+  };
 }
 
 /// A managed caller can have a bounded stack without being a worker. Use
 /// the proven depths of scalar loops as leaves in its ordinary call tree.
 /// Only the scalar analysis can make a body eligible for a worker.
-Set<Declaration> _boundedBridge(
+Set<Declaration> _boundedEntries(
   Map<Declaration, MirFunction> prepared,
   Set<Declaration> scalars,
   Iterable<Declaration> guarded, {
@@ -104,7 +168,7 @@ Set<Declaration> _boundedBridge(
 }) {
   final calls = _heapCalls(prepared, imports: guarded);
   MirFunction code(MirFunction f) => plan?[f.declaration] ?? f;
-  _Frame frame(MirFunction f) => _nativeFrame(code(f), calls, mixed: true);
+  _Frame frame(MirFunction f) => _nativeFrame(code(f), calls);
   int batch(MirFunction f) => identical(f, code(f)) ? 0 : dispatch;
   final work = scalarWork(
     prepared.values,
@@ -141,48 +205,4 @@ Set<Declaration> _boundedBridge(
     for (final MapEntry(:key, :value) in work.entries)
       if (value.stackBytes <= _uncheckedStackBytes) key,
   ]);
-}
-
-/// Selects bridge bodies after the mixed caller has eliminated unused calls.
-/// The source resolver and the rest of its compilation plan can be released
-/// before the caller starts generating machine code.
-final class BridgeCompiler._(
-  final _Codegen _code,
-  final Map<Declaration, MirFunction> _bodies,
-  final Iterable<Declaration> _entries,
-  final Map<Declaration, String> _symbols,
-  final Map<Declaration, String> _imports,
-  final bool _executable,
-) {
-  CompiledCode compile(
-    Iterable<String> names, {
-    SsaCodeContract? contract,
-    Iterable<Relocation> callers = const [],
-    bool everyAllocation = false,
-    Map<String, int> isolated = const {},
-  }) {
-    final imports = names.toSet();
-    final roots = _entries.where((id) => imports.contains(_code.symbols[id]));
-    final bodies = _reachable(_bodies, roots);
-    final (result, _, _) = _code._compile(
-      roots,
-      bodies,
-      isolated: isolated,
-      usesHeap: true,
-      persistent: _executable,
-      everyAllocation: everyAllocation,
-      contract: contract,
-      checkBridgeStack: true,
-      transfers: imports.contains(_serviceSymbol(moveMemory)),
-    );
-    // The declared entry can differ from a local specialization of it.
-    contract?._checkBodies(
-      _symbols,
-      result.fragments,
-      _code.symbols,
-      imported: _imports,
-      callers: callers,
-    );
-    return result;
-  }
 }

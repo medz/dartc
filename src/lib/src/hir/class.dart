@@ -8,15 +8,27 @@ final class HirField(
   final HirType type, {
   final bool isFinal = false,
 
-  /// Whether objects do not keep what it refers to.
-  final bool isWeak = false,
+  /// The slot's role in a weak reference, property or registration.
+  final HirObserver? observer,
 
   /// Whether Dart stores describe all changes to this field.
   final bool hasKnownStores = false,
-});
+}) {
+  bool get isWeak => type == .reference && observer != null;
+}
 
-/// What the collector does with objects that do not keep all that they refer
-/// to. Their weak fields and integers have an order that it knows.
+enum HirObserver() {
+  target,
+  key,
+  value,
+  detach,
+  owner,
+  callback,
+  token,
+  charge,
+}
+
+/// How the collector treats the named observer slots.
 enum HirWeakness() {
   references,
   properties,
@@ -79,7 +91,10 @@ final class HirClass(
   final List<HirField> ownFields = .unmodifiable(ownFields);
 
   /// Every field of an object, starting with the superclass's.
-  List<HirField> get fields => [...?superclass?.fields, ...ownFields];
+  late final List<HirField> fields = switch (superclass) {
+    null => ownFields,
+    final parent => .unmodifiable([...parent.fields, ...ownFields]),
+  };
 }
 
 /// A question about the class of an object, told apart by itself.

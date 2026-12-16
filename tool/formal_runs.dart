@@ -81,12 +81,6 @@ int _checkRuns(List<String> lines) {
     for (final bytes in [32, 40, 48, 56]) {
       _prefix(lines, _HeapTrace(unit, linux), bytes);
     }
-    for (var size = 16; size <= 64; size += 8) {
-      _returnGrant(lines, _HeapTrace(unit, linux), size);
-    }
-    for (final n in referenceAllocations.keys) {
-      _returnGrant(lines, _HeapTrace(unit, linux), 24 + 8 * n, count: n);
-    }
     _upperBound(lines, _HeapTrace(unit, linux), 1 << 20, 1);
     _upperBound(lines, _HeapTrace(unit, linux), 5 << 20, 2);
     _lastPage(lines, _HeapTrace(unit, linux));
@@ -303,58 +297,6 @@ void _compactLines(List<String> lines, _HeapTrace m) {
   final grant = (m._relative(youngCursor), m._relative(youngLimit));
   lines.add(
     'example : collection.reusable ${m._relative(40)} $live $grant = true := by decide +kernel',
-  );
-}
-
-void _returnGrant(List<String> lines, _HeapTrace m, int width, {int? count}) {
-  final cap = m._relative(youngLimit);
-  final epoch = m.collections;
-  // Exercise both ends of the table and two tags per slot.
-  final tag = width == 16 ? 64 : width - 1;
-  for (final key in [tag, tag + 64]) {
-    m.classes[key] = count == null
-        ? HeapLayout(width ~/ 8 - 1, [])
-        : HeapLayout(0, [], stride: 8);
-  }
-  m.data(heapLayouts, HeapLayout.encode(m.classes));
-  final reads = <int>[];
-  m.observeLoad = (_, at) => reads.add(at - _HeapTrace._symbols[heapState]!);
-  final service = count == null
-      ? fixedAllocations[width]!
-      : referenceAllocations[count]!;
-  int reserve(int key) => m.call(service, [key]) - _HeapTrace.arena;
-  final first = reserve(tag);
-  final cut = m._relative(youngLimit);
-  final second = reserve(tag + 64);
-  m.observeLoad = null;
-  final a64 = m.unit == 4;
-  final fragment = (a64 ? arm.compileFunction : compileFunction)(
-    m.code[service]!,
-    service.name,
-    (d) => d.name,
-    isolated: {heapState: 0},
-  );
-  // Entry through both loads, including the optional frame record.
-  final start = (count ?? 0) == 0 ? 0 : (a64 ? 2 : 4);
-  final code = a64
-      ? Uint32List.sublistView(fragment.code)
-            .take(start + (width < 48 ? 4 : 5))
-            .toList()
-      : fragment.code.take(start + 29).toList();
-  final check = 'runs.group $cap $width $tag $cut $first $second $a64';
-  void emit(List<int> words, bool ok) =>
-      lines.add('example : $check $words $reads = $ok := by decide +kernel');
-  emit(code, true);
-  // Change the mask, the row address and the final load independently.
-  emit([...code]..[start + (a64 ? 0 : 6)] ^= a64 ? 1 << 10 : 1, false);
-  emit([...code]..[start + (a64 ? 1 : 10)] ^= a64 ? 1 << 10 : 8, false);
-  emit([...code]..[code.length - 1] ^= a64 ? 1 << 15 : 8, false);
-  final front = m._array(cut);
-  final rest = m.allocate(2) - _HeapTrace.arena;
-  final stop = m._relative(youngLimit);
-  final debit = m._state(136);
-  lines.add(
-    'example : runs.transfer $cap $width $cut $first $second $front $rest $stop $debit ${epoch == m.collections} = true := by decide +kernel',
   );
 }
 

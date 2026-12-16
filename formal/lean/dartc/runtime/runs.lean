@@ -1,5 +1,4 @@
 import dartc.runtime.spans
-import dartc.isa.allocation
 
 namespace runs
 open collection spans
@@ -187,80 +186,11 @@ theorem progress (h : advances last a b = true) :
     · exact Or.inl x
   omega
 
--- Each slot holds one width. A group starts on a whole number of
--- strides. A general allocation can take its remainder all at once.
-def slot (width tag : Nat) : Nat :=
-  176 + 16 * ((width - 16) / 8 * 64 + tag % 64)
-
-theorem oneWidth {a b u v : Nat} (same : slot a u = slot b v)
-    (lo : 16 ≤ a) (aligned : a % 8 = 0)
-    (lo' : 16 ≤ b) (aligned' : b % 8 = 0) : a = b := by
-  unfold slot at same
-  omega
-
-theorem consume {w p stop : Nat} (room : ∃ k, stop = p + k * w) :
-    (p + w ≤ stop → ∃ k, stop = p + w + k * w) ∧
-    (stop < p + w → p = stop) := by
-  obtain ⟨_|k, rfl⟩ := room
-  · simp only [Nat.zero_mul, Nat.add_zero]
-    exact ⟨fun le => ⟨0, by simp [show w = 0 by omega]⟩, fun _ => True.intro⟩
-  · rw [Nat.succ_mul]
-    exact ⟨fun _ => ⟨k, by omega⟩, by omega⟩
-
-def group (cap width tag cut first second : Nat) (arm : Bool) (code reads : List Nat) : Bool :=
-  let p := slot width tag
-  decide (16 ≤ width ∧ width % 8 = 0 ∧ width ≤ 64 ∧
-    allocation.groupMask arm (slot width 0) code = some 63 ∧
-    reads = [p, p+8, 24, 16, p, p+8] ∧
-    cap = cut + 4096 / width * width ∧ first = cut ∧ second = first + width)
-
-theorem group_sound (h : group cap width tag cut first second arm code reads = true) :
-    (∀ t : BitVec 64, (allocation.groupMask arm (slot width 0) code).map
-      (fun bits => (t &&& bits).toNat) = some (t.toNat % 64)) ∧
-    slot width tag + 16 ≤ 176 + 7 * 64 * 16 ∧
-    reads.head? = some (slot width tag) ∧
-    ∃ k, cap = second + width + k * width := by
-  simp only [group, decide_eq_true_eq] at h
-  obtain ⟨lo, aligned, hi, decoded, rfl, rfl, rfl, rfl⟩ := h
-  refine ⟨?_, by unfold slot; omega, rfl, ?_⟩
-  · intro t
-    rw [decoded, Option.map_some, BitVec.toNat_and]
-    exact congrArg some (Nat.and_two_pow_sub_one_eq_mod t.toNat 6)
-  have ge : 2 ≤ 4096 / width := (Nat.le_div_iff_mul_le (by omega)).mpr (by omega)
-  refine ⟨4096 / width - 2, ?_⟩
-  have split := congrArg (· * width) (Nat.sub_add_cancel ge)
-  rw [Nat.add_mul] at split
-  omega
-
--- One grant is split from the high end for a sequence of equal-width
--- instances. Any unconsumed suffix must still be available to a general
--- allocation. Charging the transfer twice would shorten the next cycle.
-def transfer (cap width cut first second front rest stop debit : Nat)
-    (same : Bool) : Bool :=
-  same && decide (0 < width ∧ 0 < cut ∧ first = cut ∧ front = 0 ∧
-    second = first + width ∧ rest = second + width ∧ rest < cap ∧
-    stop = cap ∧ debit = cap)
-
-theorem transfer_sound
-    (ok : transfer cap width cut first second front rest stop debit same = true) :
-    same = true ∧ debit = cap ∧
-    let parts := [(front,cut),(first,first+width),(second,second+width),(rest,stop)]
-    parts.Pairwise Apart ∧ ∀ b, Covers parts b ↔ b < cap := by
-  simp only [transfer, Bool.and_eq_true, decide_eq_true_eq] at ok
-  obtain ⟨eq, positive, nonempty, rfl, rfl, rfl, rfl, bound, rfl, rfl⟩ := ok
-  refine ⟨eq, rfl, ?_⟩
-  constructor
-  · simp [Apart] <;> omega
-  · intro b
-    simp only [Covers, List.mem_cons, List.not_mem_nil, or_false, or_and_right,
-      exists_or, exists_eq_left]
-    omega
-
 -- Use the full index for arrays that can survive ordinary allocation.
 -- The sole writable zero-fill section in these programs is heap state.
 def indexedBytes : Nat :=
   let bins := 256 / 8 + (33 - 8 + 1)
-  176 + 7 * 64 * 16 + 8 * bins
+  176 + 8 * bins
 
 def stateBytes (always empty : Bool) :=
   if always then 88 else if empty then 40 else indexedBytes
@@ -302,7 +232,7 @@ theorem clears_sound {state length base origin low high writes}
       (w.1 + w.2.2 ≤ origin - high / 256 ∨
       (origin - low / 256 ≤ w.1 ∧ w.1 + w.2.2 ≤ origin)) := by
   obtain ⟨size, separate, mark, ordered, bound, lo, hi, rfl⟩ := of_decide_eq_true h
-  rw [show indexedBytes = 7808 by decide] at size
+  rw [show indexedBytes = 640 by decide] at size
   constructor
   · simp <;> omega
   · intro w member

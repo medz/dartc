@@ -346,6 +346,9 @@ final class FunctionLowering(
           values,
         );
       case HirCall(:final target, :final arguments):
+        if (target is HirLeafFunction) {
+          machine.dartFunctions[target.name] = target;
+        }
         return Call(
           target is HirLeafFunction ? target.name : symbols[target]!,
           signatureOf(target),

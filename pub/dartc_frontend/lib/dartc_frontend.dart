@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:analyzer/dart/analysis/results.dart' show ResolvedLibraryResult;
 import 'package:analyzer/dart/analysis/session.dart' show AnalysisSession;
 import 'package:analyzer/dart/ast/ast.dart'
@@ -27,104 +29,6 @@ part 'src/closures.dart';
 part 'src/function_calls.dart';
 part 'src/catches.dart';
 part 'src/type_tests.dart';
-
-/// The compiled Dart bodies and the facts discovered while building them.
-typedef LibraryMir = ({
-  List<MirFunction> functions,
-  Set<Declaration> guarded,
-  Set<Declaration> typedGuards,
-  Map<Declaration, BindingInitializer> initializers,
-  Declaration? command,
-  Map<Declaration, AstNode> refusals,
-  Set<Declaration> bridgeAbi,
-  Map<Declaration, Set<int>> listParameters,
-  Map<Declaration, ExecutableElement> declarations,
-  Map<int, InstanceEdges> layouts,
-  Map<InterfaceElement, int> classTags,
-  Map<ExecutableElement, Set<FieldElement>> stores,
-  Map<Declaration, TopLevelFunctionElement> managedCalls,
-});
-
-/// Builds SSA MIR directly from the resolved [units]. Functions
-/// with constructs this front end does not build are left out, and
-/// `refusals` holds the node where each of them stopped.
-/// [scalarFunctions] receives the declarations with only numeric or
-/// boolean inputs and results, including specialized parameters.
-LibraryMir buildLibraryMir(
-  Iterable<CompilationUnit> units, {
-  TopLevelFunctionElement? entry,
-  Iterable<CompilationUnit> Function(LibraryElement)? sdkUnits,
-  Map<Declaration, int> services = const {},
-  Map<Declaration, int>? signatures,
-  Set<Declaration>? scalarFunctions,
-}) {
-  final functions = <MirFunction>[];
-  final bridgeAbi = <Declaration>{};
-  // Bodies whose parameters have the representations of their declarations.
-  final declared = <Declaration>{};
-  final listParameters = <Declaration, Set<int>>{};
-  final sources = _FunctionSources(units, sdkUnits, entry);
-  final pending = <Declaration, (ExecutableElement, List<_Kind>)>{};
-  final declarations = <Declaration, ExecutableElement>{};
-  final executable = entry != null;
-  Declaration request(ExecutableElement e, List<_Kind> args) {
-    final id = _instance(e, args);
-    final external = services[id];
-    signatures?[id] = external ?? args.length;
-    if (external == null && !declarations.containsKey(id)) {
-      declarations[id] = e;
-      pending[id] = (e, args);
-    }
-    return id;
-  }
-
-  for (final variable
-      in sources.variables.keys.whereType<TopLevelVariableElement>()) {
-    final getter = variable.getter;
-    if (!variable.isConst && getter != null && _binding(getter)) {
-      request(getter, []);
-    }
-  }
-  for (final node in sources.userFunctions) {
-    final e = node.declaredFragment!.element;
-    if (e is! TopLevelFunctionElement) continue;
-    for (final types in sources._entries(e, executable)) {
-      declared.add(request(e, types));
-    }
-  }
-  final entryId = entry != null && _commandSignature(entry)
-      ? declarationOf(entry)
-      : null;
-  Declaration? command;
-  while (pending.isNotEmpty) {
-    final id = pending.keys.first;
-    final (element, types) = pending.remove(id)!;
-    final body = sources.build(element, executable, id, types, request);
-    if (body == null) continue;
-    functions.add(body);
-    _representations(id, types, element, listParameters, scalarFunctions);
-    if (id == entryId) command = id;
-    if (declared.contains(id) &&
-        _hasBridgeAbi(element, body, sources.objects, types)) {
-      bridgeAbi.add(id);
-    }
-  }
-  return (
-    functions: functions,
-    guarded: sources.guarded,
-    typedGuards: sources.typedGuards,
-    initializers: sources.initializers,
-    command: command,
-    refusals: sources.refusals,
-    bridgeAbi: bridgeAbi,
-    listParameters: listParameters,
-    declarations: declarations,
-    layouts: sources.layouts,
-    classTags: sources.objects.tags,
-    stores: sources.stores,
-    managedCalls: sources.managedCalls,
-  );
-}
 
 /// The declaration that MIR calls [element] by.
 Declaration declarationOf(ExecutableElement element) {
@@ -203,15 +107,87 @@ Declaration _instance(ExecutableElement e, List<_Kind> types) {
       : (library: id.library, name: '${id.name}<${representations.join(',')}>');
 }
 
-final class _FunctionSources(
-  final Iterable<CompilationUnit> units,
-  final Iterable<CompilationUnit> Function(LibraryElement)? _sdkUnits,
+/// Requests from a command and from a separately compiled caller share
+/// one queue. Each specialization enters it once, including refused bodies.
+final class LibraryMir(
+  final Iterable<CompilationUnit> units, {
   final TopLevelFunctionElement? entry,
-) {
+  final Iterable<CompilationUnit> Function(LibraryElement)? sdkUnits,
+  final Map<Declaration, int> services = const {},
+  final Map<Declaration, int>? signatures,
+  final Set<Declaration>? scalarFunctions,
+}) {
+  final _pending = Queue<(Declaration, List<_Kind>)>();
+  final declarations = <Declaration, ExecutableElement>{};
+  final listParameters = <Declaration, Set<int>>{};
+  final _declared = <Declaration, bool>{};
+  Map<InterfaceElement, int> get classTags => _objects.tags;
+
+  Declaration _request(ExecutableElement e, List<_Kind> args) {
+    final id = _instance(e, args);
+    final external = services[id];
+    signatures?[id] = external ?? args.length;
+    if (external == null && !declarations.containsKey(id)) {
+      declarations[id] = e;
+      _pending.add((id, args));
+    }
+    return id;
+  }
+
+  /// A closed command requests no other public entries.
+  List<MirFunction> command() {
+    final main = entry!;
+    if (!_commandSignature(main)) return const [];
+    final kinds = _declaredKinds(main, _objects);
+    if (kinds == null) return const [];
+    _request(main, kinds);
+    return _buildPending();
+  }
+
+  /// Add public entries without rebuilding a command's dependencies.
+  List<MirFunction> library() {
+    for (final variable
+        in _variables.keys.whereType<TopLevelVariableElement>()) {
+      final getter = variable.getter;
+      if (!variable.isConst && getter != null && _binding(getter)) {
+        _request(getter, []);
+      }
+    }
+    for (final node in _userFunctions) {
+      final e = node.declaredFragment!.element;
+      if (e is! TopLevelFunctionElement) continue;
+      for (final types in _entries(e, entry != null)) {
+        _declared[_request(e, types)] = types.contains(_Value.managed);
+      }
+    }
+    return _buildPending();
+  }
+
+  /// Only an entry using the declared representations can be called by name.
+  bool callable(MirFunction body) {
+    final id = body.declaration;
+    final managed = _declared[id];
+    return managed != null &&
+        _hasDeclaredAbi(declarations[id]!, body, _objects, managed);
+  }
+
+  List<MirFunction> _buildPending() {
+    final functions = <MirFunction>[];
+    while (_pending.isNotEmpty) {
+      final (id, types) = _pending.removeFirst();
+      final element = declarations[id]!;
+      final body = _build(element, entry != null, id, types, _request);
+      if (body == null) continue;
+      functions.add(body);
+      _representations(id, types, element, listParameters, scalarFunctions);
+    }
+    return functions;
+  }
+
   /// Where the building of each function that was left out stopped.
   final refusals = <Declaration, AstNode>{};
 
-  final typeTags = <(DartType, bool), int>{};
+  final _typeTags = <(DartType, bool), int>{};
 
   /// The reference fields of each constructed class, by class tag.
   final layouts = <int, InstanceEdges>{};
@@ -219,9 +195,9 @@ final class _FunctionSources(
   // Heap tags follow the classes. Frame closures count from zero and
   // never share a tag with a closure carrying a heap receiver.
   final _tags = <int>{};
-  late final _next = [0, objects.classes.length];
+  late final _next = [0, _objects.classes.length];
 
-  int tag({required bool heap}) {
+  int _tag({required bool heap}) {
     final i = heap ? 1 : 0;
     while (!_tags.add(_next[i])) {
       _next[i]++;
@@ -230,24 +206,24 @@ final class _FunctionSources(
   }
 
   int _traced(InstanceEdges edges) {
-    final id = tag(heap: true);
+    final id = _tag(heap: true);
     layouts[id] = edges;
     return id;
   }
 
-  late final byteList = tag(heap: true);
-  late final weakReference = _traced((
+  late final _byteList = _tag(heap: true);
+  late final _weakReference = _traced((
     strong: const [],
     weak: WeakFields.reference(0),
   ));
-  late final property = _traced((
+  late final _property = _traced((
     strong: [propertyEntry.next],
     weak: WeakFields.property(propertyEntry.key, propertyEntry.value),
   ));
-  late final finalizer = _traced((strong: [eventOwner.next], weak: null));
-  late final nativeFinalizer = _traced(const (strong: [], weak: null));
-  late final resource = _traced((strong: const [], weak: resourceFields));
-  late final event = _traced((
+  late final _finalizer = _traced((strong: [eventOwner.next], weak: null));
+  late final _nativeFinalizer = _traced(const (strong: [], weak: null));
+  late final _resource = _traced((strong: const [], weak: resourceFields));
+  late final _event = _traced((
     strong: [eventEntry.next, eventEntry.token],
     weak: WeakFields.event(
       eventEntry.target,
@@ -258,20 +234,20 @@ final class _FunctionSources(
 
   final stores = <ExecutableElement, Set<FieldElement>>{};
   final managedCalls = <Declaration, TopLevelFunctionElement>{};
-  late final objects = _Objects(units);
-  late final closures = _Closures(this);
-  late final userFunctions = _functions(units).toList();
+  late final _objects = _Objects(units);
+  late final _closures = _Closures(this);
+  late final _userFunctions = _functions(units).toList();
   final guarded = <Declaration>{};
   final typedGuards = <Declaration>{};
   late final initializers = {
-    for (final MapEntry(key: variable, value: node) in variables.entries)
+    for (final MapEntry(key: variable, value: node) in _variables.entries)
       if (variable is TopLevelVariableElement &&
           !variable.isConst &&
           _int(variable.type))
         if (node.initializer case final init?)
           declarationOf(variable.getter!): BindingInitializer(variable, init),
   };
-  late final variables = {
+  late final _variables = {
     for (final unit in units)
       for (final group
           in unit.declarations.whereType<TopLevelVariableDeclaration>())
@@ -279,11 +255,11 @@ final class _FunctionSources(
           v.declaredFragment!.element: v,
   };
   late final _nodes = {
-    for (final n in userFunctions) n.declaredFragment!.element: n,
+    for (final n in _userFunctions) n.declaredFragment!.element: n,
   };
   final _read = <LibraryElement>{};
 
-  MirFunction? build(
+  MirFunction? _build(
     ExecutableElement element,
     bool executable,
     Declaration id,
@@ -292,7 +268,7 @@ final class _FunctionSources(
   ) {
     final builder = _Builder(element, executable, request, this);
     if (element.library.isInSdk && _read.add(element.library)) {
-      for (final n in _functions(_sdkUnits?.call(element.library) ?? [])) {
+      for (final n in _functions(sdkUnits?.call(element.library) ?? [])) {
         _nodes[n.declaredFragment!.element] = n;
       }
     }
@@ -304,7 +280,7 @@ final class _FunctionSources(
             variable: final TopLevelVariableElement variable,
           )
           when _int(variable.type)) {
-        final init = variables[variable]?.initializer;
+        final init = _variables[variable]?.initializer;
         if (init == null) return null;
         final getter = declarationOf(variable.getter!);
         final binding = initializers[getter];
@@ -318,10 +294,10 @@ final class _FunctionSources(
       if (element is ConstructorElement) {
         function = builder.constructor(id, types, element);
       } else {
-        final body = bodyOf(element);
+        final body = _bodyOf(element);
         if (body == null) return null;
         if (!types.contains(_Value.managed) &&
-                !signature(element, executable) ||
+                !_canBuild(element, executable) ||
             body.isAsynchronous ||
             body.isGenerator) {
           refusals[id] = body.parent!;
@@ -341,20 +317,20 @@ final class _FunctionSources(
   }
 
   /// Whether [element] has parameters and a result this front end builds.
-  bool signature(ExecutableElement element, bool executable) =>
-      _signature(element, executable, resultUnused: discardsResult(element));
+  bool _canBuild(ExecutableElement element, bool executable) =>
+      _signature(element, executable, resultUnused: _discardsResult(element));
 
   /// Whether [element] is an entry point whose `dynamic` result is built as
   /// none, since nothing uses it. Calls in the program still refuse it.
   /// [Scripts](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L20957-L20963)
-  bool discardsResult(ExecutableElement element) =>
+  bool _discardsResult(ExecutableElement element) =>
       element == entry && element.returnType is DynamicType;
 
-  FunctionBody? bodyOf(ExecutableElement e) => switch (e) {
-    LocalFunctionElement() => closures.literals[e]?.body,
+  FunctionBody? _bodyOf(ExecutableElement e) => switch (e) {
+    LocalFunctionElement() => _closures.literals[e]?.body,
     ConstructorElement() =>
-      objects.of(e.enclosingElement).constructors[e]?.body,
-    _ when e.enclosingElement is InterfaceElement => objects.methods[e]?.body,
+      _objects.of(e.enclosingElement).constructors[e]?.body,
+    _ when e.enclosingElement is InterfaceElement => _objects.methods[e]?.body,
     _ => _nodes[e]?.functionExpression.body,
   };
 
@@ -362,9 +338,9 @@ final class _FunctionSources(
 
   // These nodes lower to scalar MIR with no calls, reads of nonlocal state,
   // or operations that report an exception.
-  bool nonthrowingLeaf(ExecutableElement e) =>
+  bool _nonthrowingLeaf(ExecutableElement e) =>
       _nonthrowingLeaves.putIfAbsent(e, () {
-        final result = switch (bodyOf(e)) {
+        final result = switch (_bodyOf(e)) {
           ExpressionFunctionBody(:final expression) => expression,
           BlockFunctionBody(
             block: Block(statements: [ReturnStatement(:final expression)]),
@@ -416,9 +392,9 @@ typedef _Request = Declaration Function(ExecutableElement, List<_Kind>);
 /// receiver or a packed receiver. Other contexts are frame addresses, which
 /// the collector passes over.
 CallSignature _callSignature(
-  ExecutableElement element, [
-  List<_Kind> parameters = const [],
-]) {
+  ExecutableElement element,
+  List<_Kind> parameters,
+) {
   if (parameters.contains(_Value.managed)) {
     return CallSignature(
       references: {

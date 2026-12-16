@@ -164,14 +164,14 @@ final class ObjectLayout(final HirModule module) {
   int? numberOf(HirClass class_) => _classNumbers[class_];
 
   Call allocation(LirBlock block, HirClass class_, [LirValue? length]) {
-    final fixed = sizeOf(class_);
-    final entry = HeapEntry.allocation(
-      fixed,
-      references: length == null ? null : class_.elements == .references,
-    );
+    final entry = length == null
+        ? HeapEntry.reserve
+        : class_.elements == .references
+        ? HeapEntry.reserveReferences
+        : HeapEntry.reserveBytes;
     return callSystem(entry.symbol, [
       block.add(ConstInt(numberOf(class_)!)),
-      if (entry.words == 2) length ?? block.add(ConstInt(fixed)),
+      length ?? block.add(ConstInt(sizeOf(class_))),
     ]);
   }
 

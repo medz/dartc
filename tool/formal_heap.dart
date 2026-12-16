@@ -43,7 +43,7 @@ Future<void> _checkHeap(String lean, String bin) async {
   final grants = _grants(lines) + _arrayGrants(lines) + _checkedArrays(lines);
   _rewrote(grants, 'instance, byte and reference grants');
   final sites = _allocationSites(lines);
-  _rewrote(sites, 'ProgramAssembly.call and frameLookup');
+  _rewrote(sites, 'allocation arguments and return PCs');
   final services = _checkHeapFrames(lines);
   _rewrote(services, 'wordServiceFrameBound');
   _rewrote(await _chainInputs(lines), 'CallInputs and single grants');
@@ -59,11 +59,13 @@ Future<void> _checkHeap(String lean, String bin) async {
   final rewinds = _rewinds(lines);
   _rewrote(rewinds, 'allocation region exits');
   final runs = _checkRuns(lines);
-  _rewrote(runs, 'heap sweep and groups');
+  _rewrote(runs, 'heap sweep and growth');
   final projections = _descriptorChecks(lines);
   _rewrote(projections, 'FrameTable and native root locations');
   final lookups = _frameIndex(lines);
   _rewrote(lookups, 'FrameTable and frameLookup');
+  final arguments = await _referenceArguments(lines);
+  _rewrote(arguments, 'managed field arguments');
   _rewrote(_operandUses(lines), 'RegisterAllocation.needed');
   final traces = _collections(lines);
   _rewrote(traces, 'heapServices and FrameTable');
@@ -75,7 +77,7 @@ Future<void> _checkHeap(String lean, String bin) async {
   stdout.writeln(
     'Lean checks $checked layouts, $grants grants, $sites calls, $services native frames, $batches chains, '
     '$walks guarded walks, $refills refills, $spans searches, $rewinds region exits, $runs sweep checks, '
-    '$projections frame descriptors, $lookups frame lookups, $traces stack and collection traces, $lifetimes lifetime checks.',
+    '$arguments field arguments, $projections frame descriptors, $lookups frame lookups, $traces stack and collection traces, $lifetimes lifetime checks.',
   );
 }
 
@@ -120,22 +122,12 @@ int _arrayGrants(List<String> lines) {
   var count = 0;
   for (final (unit, linux) in [(4, false), (4, true), (1, true)]) {
     for (final cold in [false, true]) {
-      for (final (tag, stride, known) in [
-        (7, 1, false),
-        (3, 8, false),
-        (3, 8, true),
-      ]) {
-        for (final length
-            in known ? referenceAllocations.keys : [0, 1, 2, 7, 8, 9, 31]) {
+      for (final (tag, stride) in [(7, 1), (3, 8)]) {
+        for (final length in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 31]) {
           final m = _HeapTrace(unit, linux);
           final root = m.allocate(7, 104);
           final extent = 24 + ((stride * length + 7) ~/ 8) * 8;
-          final grouped = known && !cold;
-          // On a hit the first element comes from a whole number of
-          // objects at the high end of the initial 64 KiB grant.
-          final start = grouped
-              ? root + 65536 - (4096 ~/ extent) * extent
-              : root + 128;
+          final start = root + 128;
           if (cold) {
             m.allocate(7, m._state(youngLimit) - start - 24);
             m.objects[root] = 1;
@@ -147,16 +139,11 @@ int _arrayGrants(List<String> lines) {
             m.store(start + i, 0x4142434445464748 + i);
           }
           m.store(start + extent, 719);
-          final result = known
-              ? m.call(referenceAllocations[length]!, [tag])
-              : m.allocate(tag, length);
+          final result = m.allocate(tag, length);
           final words = [for (var i = 0; i < extent; i += 8) m.load(start + i)];
-          final cursor = grouped
-              ? 176 + 16 * ((extent - 16) ~/ 8 * 64 + tag)
-              : youngCursor;
           final claim =
               'arrayGrant $tag $stride $length $start $result '
-              '${m._state(cursor)}';
+              '${m._state(youngCursor)}';
           final guards = '${m.load(start - 8)} ${m.load(start + extent)}';
           lines.add(
             'example : $claim $words $guards = true := by decide +kernel',
@@ -493,7 +480,7 @@ List<LirFunction> _frameServices(
       entries: mixed
           ? {
               rememberStore,
-              ...fixedAllocations.values,
+              allocateInitialized,
               allocateBytes,
               allocateReferences,
               ..._lifetimeEntries,

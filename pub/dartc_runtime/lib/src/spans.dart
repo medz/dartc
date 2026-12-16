@@ -217,7 +217,7 @@ final class _Refill() {
     sweep.end = Branch(
       sweep.add(SelectI64(front, front, pending)),
       find.edge(),
-      _remainder().edge(),
+      found.edge([end, end]),
     );
     // The first request has no width. Start at the first free line.
     // Prefer whole free words once the caller has supplied a width.
@@ -230,40 +230,6 @@ final class _Refill() {
     smallScan.end = Jump(begin.edge([low]));
     _word(large, begin, floor, at);
     _offer(begin, low, high, ahead, far, fine, at);
-  }
-
-  // Claim a residue from a fixed-size group only when the sweep and
-  // size index are exhausted. The caller charges its new grant once.
-  WordBlock _remainder() {
-    final miss = found.edge([end, end]);
-    final probe = f.block(),
-        slots = f.block(1),
-        test = f.block(),
-        take = f.block();
-    probe.end = Branch(
-      probe.add(SignedLessI64(probe.number(_wide), n)),
-      miss,
-      slots.edge([probe.offset(heap, _leases)]),
-    );
-    final ptr = slots.parameters.single;
-    slots.end = Branch(
-      slots.add(SignedLessI64(ptr, slots.offset(heap, _free))),
-      test.edge(),
-      miss,
-    );
-    final current = test.add(LoadWord(ptr, .word)),
-        limit = test.add(LoadWord(ptr, .word, 8));
-    final room = test.distance(current, limit);
-    final extent = test.add(SelectI64(n, n, test.number(_minimum)));
-    test.end = Branch(
-      test.add(SignedLessI64(room, extent)),
-      slots.edge([test.offset(ptr, 16)]),
-      take.edge(),
-    );
-    take.add(StoreWord(ptr, limit, .word));
-    take.charge(heap, limit, current);
-    take.end = Jump(found.edge([current, limit]));
-    return probe;
   }
 
   // Include the free suffix of the preceding word without going

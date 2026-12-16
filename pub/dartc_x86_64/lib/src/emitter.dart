@@ -42,7 +42,6 @@ final class _Emitter(
   late final labels = {
     for (final block in function.blocks) block.id: CodeLabel(),
   };
-  final points = <Safepoint>[];
   late final bytes =
       (8 * (alloc.saved.length + alloc.slots) + alloc.bufferBytes + 15) & -16;
   late final localBytes = bytes - 8 * alloc.saved.length;
@@ -110,11 +109,7 @@ final class _Emitter(
       }
       _transfer(block.end, blocks.elementAtOrNull(i + 1)?.id, comparison);
     }
-    final assembly = a.finish();
-    return Fragment.assembled(symbol, assembly.text, [
-      for (final p in points)
-        p.at(assembly.finalOffset?.call(p.offset) ?? p.offset),
-    ]);
+    return Fragment.assembled(symbol, a.finish().text);
   }
 
   Memory _place(int index) => Memory(_fp, offset: -8 * (index + 1));
@@ -366,9 +361,8 @@ final class _Emitter(
     if (!at.isRegister) _store(d, at.slot);
   }
 
-  late final _frame = ManagedFrame(points, alloc.registers.preserved, {
-    for (final (i, reg) in alloc.saved.indexed)
-      alloc.registers.preserved.indexOf(reg): -_place(i).offset,
+  late final _frame = a.managedFrame({
+    for (final (i, reg) in alloc.saved.indexed) reg: -_place(i).offset,
   }, (slot) => -_slot(slot).offset);
 
   void _called(ValueId id, int r) {

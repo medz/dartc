@@ -222,9 +222,6 @@ extension on _Builder {
       if (!_signature(target, executable) || !_int(target.returnType)) {
         throw const _OutsideSlice();
       }
-      final context = kind.targets.length == 1
-          ? value
-          : _define(ReadField(value, 0));
       return _staticCall(
         target,
         [
@@ -235,7 +232,10 @@ extension on _Builder {
           for (final a in bound) a.kind,
         ],
         [
-          if (t.receiver != null || target is LocalFunctionElement) context,
+          if (t.receiver != null || target is LocalFunctionElement)
+            kind.targets.length == 1
+                ? value
+                : _define(ReadField(value, 0, reference: t.receiver != null)),
           for (final a in bound) a.value,
         ],
       );

@@ -55,8 +55,8 @@ final class Fragment._(
        );
 
   /// A single function with its references already expressed as relocations.
-  new assembled(String symbol, TextSection text, [Iterable<Safepoint>? maps])
-    : this._(symbol, text.bytes, text.relocations, maps ?? text.safepoints);
+  new assembled(String symbol, TextSection text)
+    : this._(symbol, text.bytes, text.relocations, text.safepoints);
 
   final List<Safepoint> safepoints = .unmodifiable(safepoints);
 
@@ -173,7 +173,6 @@ final class TextSection.take(
   factory assemble(
     Iterable<Fragment> fragments, {
     TextSection? prefix,
-    Iterable<Safepoint>? prefixMaps,
     FrameOutput? frames,
     Set<String> leaves = const {},
     Set<String> privateFunctions = const {},
@@ -200,7 +199,7 @@ final class TextSection.take(
       }
     }
 
-    for (final p in prefixMaps ?? prefix?.safepoints ?? const <Safepoint>[]) {
+    for (final p in prefix?.safepoints ?? const <Safepoint>[]) {
       if (!skip.contains(p.offset)) record(p.offset, p);
     }
     final bodies = privateFunctions.isEmpty || fragments is List<Fragment>

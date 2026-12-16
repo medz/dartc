@@ -36,16 +36,21 @@ class FinalizerBase {
 @patch
 @pragma('dartc:weak', 'entries')
 class FinalizerEntry {
-  // The collector knows the order of these.
-  @pragma('dartc:weak')
-  Object? _value, _detach;
+  @pragma('dartc:weak', 'target')
+  Object? _value;
+  @pragma('dartc:weak', 'detach')
+  Object? _detach;
 
   /// Whose entry this is.
-  @pragma('dartc:weak')
+  @pragma('dartc:weak', 'owner')
   FinalizerBase? finalizer;
 
   /// The function of C to call, or 0, and what it takes.
-  int function = 0, argument = 0;
+  @pragma('dartc:weak', 'callback')
+  int function = 0;
+  @pragma('dartc:weak', 'token')
+  int argument = 0;
+  @pragma('dartc:weak', 'charge')
   int _externalSize = 0;
   Object? _token;
   FinalizerEntry? _next;

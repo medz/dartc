@@ -774,6 +774,15 @@ and preserves every word of every reachable object. The graph and incoming
 values are fixed before executing the services. The caller loads a sequence
 of reference fields in MIR. Only the scope of a finalizable variable needs
 the first field. The return expression reads the others after the call.
+
+For instance method tear-offs and object fields passed to a call,
+[the binding](../tool/formal_stack.dart) follows the first argument
+through the source field, MIR and LIR signatures, load offset, and the
+allocator's reference set. The expected field and call counts come
+from the two Dart programs. `collection.referenceCall_sound` shows the
+operand survives filtering whenever it is live. Separate changes to
+the offset, signature and tracked set must fail.
+
 [The machine-code reader](../tool/formal_stack.dart) walks uses backward
 after optimization and lowering. Lean checks those inputs against the full
 sequence and requires a distinct read location for each, even if dropping
@@ -859,8 +868,8 @@ disjointness from every live object.
 from the live intervals, including the compact encoding. The collector
 traces two adjacent headers independently even when the two share a bit.
 A 16-byte suffix can satisfy a minimum request in the same sweep. It checks the
-prefix before a marked granule, the order of grants, the transfer of a
-remaining group and the growth of the allocation allowance. It compares
+prefix before a marked granule, the order of grants and the growth of
+the allocation allowance. It compares
 successive traces below, within and above the two-interval ceiling.
 The proof shows that two equal observations reach that ceiling whenever
 at least 32 KiB survives. The binding includes both bends of the curve.
@@ -874,16 +883,7 @@ of the remaining cursor distances. Growth at either end leaves a disjoint
 gap. The last partial chunk can be used, and exhaustion after a young
 trace must first repeat the trace with old roots.
 
-For every fixed width, two colliding tags exercise a group miss and hit.
-The checker compares the addresses read by the allocator with a row and
-column calculated from the public allocation request. It decodes the native
-entry through the two slot loads and rejects a changed mask, row or load
-offset. `runs.group_sound` proves the decoded mask selects the remainder
-for every tag. This assumes the ABI tag register and isolate base, and
-the usual address arithmetic on mapped slots. Slots cannot alias across
-widths. Consuming one object preserves a whole number of strides, so a
-miss cannot discard a suffix. A general refill takes all remaining
-bytes without charging them twice. The binding also records each `memset`
+The binding also records each `memset`
 argument. The checked ranges follow from the pre-collection heap bounds
 and mark origin. The interpreter assumes the C byte-fill contract.
 
@@ -937,18 +937,13 @@ fields through the driver and read the resulting object constants. The
 layout checker compares the table to the declared field positions and
 inline stride. Moving one strong offset by one word fails even when the
 field count is unchanged. The instruction checker reads each
-relocation, the instructions that supply the tag and optional second
-word, and the root at the relocated return PC. A branch spanning the
-sites forces displacement growth on x64. The fixed entries encode a
-width in bytes or a count of references. Other calls pass the width or
-length in X1 or ESI. A label prevents removal of a preceding move.
-Negative cases change the target, call, return PC and root separately.
-
-The proof derives the size of the requested storage from the field
-count. For arrays, removing a move requires that the register supply
-the same length on every incoming path. It assumes the target ABI and
-the linker's resolution of each call relocation. The collector traces
-below check the allocator separately.
+relocation, the instructions that supply the tag and second argument,
+and the root at the relocated return PC. A branch spanning the sites
+forces displacement growth on x64. The expected size of an instance
+comes from the number of fields. Array calls pass the element count.
+Negative cases change the target, arguments, call, return PC and root
+separately. The proof assumes the target ABI and relocation resolution.
+The collector traces check the allocator separately.
 
 ## Heap instructions
 

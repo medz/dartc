@@ -84,6 +84,23 @@ theorem needed_sound {defs reads effects kept : List Nat}
     · exact Or.inr (by simp [eq, defined, read])
     · exact Or.inl defined
 
+-- A receiver or a field supplied as a managed argument must be loaded
+-- from the source field. If it stays live it survives root selection.
+def referenceCall (field actual : Nat) (read : Bool) (offset : Nat)
+    (callee mir lir : Bool) (arg : Nat) (tracked : List Nat) : Bool :=
+  decide (field = actual ∧ read = true ∧ offset = 8 * (actual + 1) ∧
+    callee = true ∧ mir = true ∧ lir = true ∧ arg ∈ tracked)
+
+theorem referenceCall_sound {field actual offset arg : Nat}
+    {read callee mir lir : Bool} {tracked : List Nat}
+    (h : referenceCall field actual read offset callee mir lir arg tracked = true)
+    (live : List Nat) (used : arg ∈ live) :
+    offset = 8 * (field + 1) ∧ callee = mir ∧ mir = lir ∧ lir = true ∧
+    arg ∈ live.filter (fun v => decide (v ∈ tracked)) := by
+  unfold referenceCall at h
+  obtain ⟨rfl, _, rfl, rfl, rfl, rfl, member⟩ := of_decide_eq_true h
+  simp [used, member]
+
 -- All n reference fields belong to the caller across this call. The first
 -- is required by its scope, the rest by their explicit post-call uses.
 -- Live locations and both banks on the left are obtained from the code.

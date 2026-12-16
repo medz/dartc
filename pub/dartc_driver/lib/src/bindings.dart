@@ -23,11 +23,13 @@ extension _BindingPlan on ObjectPlan {
     var candidates = _reachable(_functions, roots);
     if (scope) candidates = _localBodies(roots.single, candidates);
     final selected = placeInstances(candidates);
-    if (_initializers.isEmpty && _guards.isEmpty && _typedGuards.isEmpty) {
+    if (_mir.initializers.isEmpty &&
+        _mir.guarded.isEmpty &&
+        _mir.typedGuards.isEmpty) {
       return selected;
     }
-    final lazy = _initializers.keys
-        .where((d) => !_initializers[d]!.startsAtZero)
+    final lazy = _mir.initializers.keys
+        .where((d) => !_mir.initializers[d]!.startsAtZero)
         .toSet();
     final bodies = _bindReads(selected, roots, lazy);
     for (final body in bodies.values) {
@@ -36,13 +38,13 @@ extension _BindingPlan on ObjectPlan {
       }
     }
     final frames = _IntegerFrames(bodies);
-    final hasGuards = _guards.any(bodies.containsKey);
+    final hasGuards = _mir.guarded.any(bodies.containsKey);
     final (:total, :boundedStack, pure: _) = _integerReturns(
       bodies.values,
       frame: hasGuards ? frames.at : null,
     );
     for (final id in _references(bodies, roots)) {
-      final init = _initializers[id];
+      final init = _mir.initializers[id];
       if (init == null || total.contains(id)) continue;
       final reached = _references(bodies, [id]);
       if (reached.any(
@@ -67,10 +69,10 @@ extension _BindingPlan on ObjectPlan {
         roots.where((root) => !boundedStack.contains(root)),
       );
       bodies.removeWhere(
-        (id, _) => _guards.contains(id) && unchecked.contains(id),
+        (id, _) => _mir.guarded.contains(id) && unchecked.contains(id),
       );
     }
-    if (_typedGuards.any(bodies.containsKey)) {
+    if (_mir.typedGuards.any(bodies.containsKey)) {
       // A closed command's console hook cannot be called when it remains null.
       // Analyze the live call edges, but count frames in both emission modes.
       final constants = entry == null
@@ -89,7 +91,7 @@ extension _BindingPlan on ObjectPlan {
         roots.where((root) => !bounded.contains(root)),
       );
       bodies.removeWhere(
-        (id, _) => _typedGuards.contains(id) && unchecked.contains(id),
+        (id, _) => _mir.typedGuards.contains(id) && unchecked.contains(id),
       );
     }
     return bodies;
@@ -142,13 +144,13 @@ extension _BindingPlan on ObjectPlan {
       lazy: lazy,
       finals: {
         for (final id in reached)
-          if (_initializers[id]?.isFinal ?? false) id,
+          if (_mir.initializers[id]?.isFinal ?? false) id,
       },
       stackBytes: _uncheckedStackBytes,
       frameBytes: frames.of,
     );
     if (finalGetter != null) {
-      final reentered = _initializers[finalGetter]!;
+      final reentered = _mir.initializers[finalGetter]!;
       _refuse(
         reentered,
         'reentrant initialization of final variable ${reentered.name}',

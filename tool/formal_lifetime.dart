@@ -302,6 +302,15 @@ void _properties(List<String> lines, _HeapTrace m, bool local) {
   }
 }
 
+const _dispatchCommand = (library: 'trace', name: 'eventLoop');
+
+LirFunction _dispatchPending() {
+  final f = WordBuilder(_dispatchCommand);
+  final end = deliverEvents(f, f.block());
+  end.end = Return(end.number(0));
+  return f.finish();
+}
+
 // In the heap case make each attachment pending with a real collection.
 // A frame has the same unlinking obligations without a delivery queue.
 void _detachTrace(
@@ -311,15 +320,6 @@ void _detachTrace(
   bool local,
 ) {
   const action = 413;
-  const command = (library: 'trace', name: 'eventLoop');
-  final f = WordBuilder(command);
-  final b = f.block();
-  final end = deliverEvents(f, b);
-  end.end = Return(end.number(0));
-  for (final body in [eventRemoval(local: local), if (!local) f.finish()]) {
-    verifyLir(body, {nextAttachment: 0});
-    m.code[body.declaration] = body;
-  }
   // The first two items have the same token. The keys stay live.
   final a = m.graph([8, 2, 2, 2, 2, 2, for (final _ in keys) 9]);
   final chain = [
@@ -336,11 +336,12 @@ void _detachTrace(
   }
   if (!local) m.collect(a, [1, 2, 3]);
   final start = m._state(48);
-  final inspected = <int>[];
+  final inspected = <int>[], links = <int>[];
+  final entries = {for (final (id, _, _) in chain) a[id]};
   m.observeLoad = (body, at) {
-    if (body == detachEvents && m.objects.containsKey(at - 32)) {
-      inspected.add(m.name(at - 32));
-    }
+    if (body != detachEvents) return;
+    if (at - 8 == a[1] || entries.contains(at - 8)) links.add(m.name(at - 8));
+    if (entries.contains(at - 32)) inspected.add(m.name(at - 32));
   };
   m.call(detachEvents, [a[1], a[2]]);
   final cleared = [
@@ -362,16 +363,22 @@ void _detachTrace(
     return 0;
   };
   if (!local) {
-    m.call(command, []);
-    m.call(command, []);
+    m.call(_dispatchCommand, []);
+    m.call(_dispatchCommand, []);
   }
-  void check(List<int> marks, List<(int, int)> actual, bool valid) {
+  void check(
+    List<int> marks,
+    List<(int, int)> actual,
+    bool valid, [
+    List<int>? reads,
+  ]) {
     lines.add(
-      'example : lifetime.detach $local 1 2 $action $chain ⟨$inspected,$retained,$cleared,$marks,$actual⟩ = $valid := by decide +kernel',
+      'example : lifetime.detach $local 1 2 $action $chain ⟨${reads ?? links},$inspected,$retained,$cleared,$marks,$actual⟩ = $valid := by decide +kernel',
     );
   }
 
   check(recorded, calls, true);
+  check(recorded, calls, false, [1, ...links]);
   if (keys.contains(2)) {
     check(local ? [1] : [], calls, false);
     check(recorded, [...calls, (action, 5)], false);
@@ -551,18 +558,24 @@ int _lifetimes(List<String> lines) {
         ),
         local,
       );
+      final handlers = [
+        eventRemoval(local: local),
+        if (!local) _dispatchPending(),
+      ];
+      for (final body in handlers) {
+        verifyLir(body, {nextAttachment: 0});
+      }
       for (final keys in [
         <int>[],
         [2],
         [3, 3],
         [2, 3, 2, 2, 3, 2],
       ]) {
-        _detachTrace(
-          lines,
-          _HeapTrace(unit, linux, fixed: true, observers: true),
-          keys,
-          local,
-        );
+        final m = _HeapTrace(unit, linux, fixed: true, observers: true);
+        for (final body in handlers) {
+          m.code[body.declaration] = body;
+        }
+        _detachTrace(lines, m, keys, local);
       }
     }
   }

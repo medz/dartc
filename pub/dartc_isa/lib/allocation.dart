@@ -22,9 +22,13 @@ extension type const Location._(int _code) {
 final class ManagedFrame(
   final List<Safepoint> _points,
   final List<int> _bank,
-  final Map<int, int> _saved,
+  Map<int, int> saved,
   final int Function(int) _distance,
 ) {
+  final Map<int, int> _saved = {
+    for (final (i, reg) in _bank.indexed) i: ?saved[reg],
+  };
+
   void safepoint(int pc, [List<Location> live = const []]) {
     List<int>? slots, registers;
     for (final at in live) {

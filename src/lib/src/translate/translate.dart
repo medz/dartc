@@ -17,14 +17,14 @@ HirModule translateProgram(
   Target target = .macosArm64,
   bool checksAssertions = false,
   Reasons? reasons,
-  ssa.Bridge bridge = ssa.noBridge,
+  ssa.DartLibrary? linked,
   ssa.AssetDemands? assets,
 }) => ProgramTranslator(
   program,
   target,
   checksAssertions: checksAssertions,
   reasons: reasons,
-  bridge: bridge,
+  linked: linked,
   assets: assets,
 ).translate();
 
@@ -55,12 +55,12 @@ HirModule translateExports(
   List<CExport<SourceUnit>> entries, {
   required Target target,
   required bool checksAssertions,
-  ssa.Bridge bridge = ssa.noBridge,
+  ssa.DartLibrary? linked,
 }) => ProgramTranslator(
   program,
   target,
   checksAssertions: checksAssertions,
-  bridge: bridge,
+  linked: linked,
 ).translateExports(entries);
 
 /// Compiles the library and writes the full C header.

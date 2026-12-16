@@ -95,7 +95,7 @@ void _dependencies(StringBuffer out) {
         a.finish({'entry': 0}).text,
         externals: imports.keys,
       );
-      final image = linkExecutable(
+      final image = linkNativeExecutable(
         code,
         target,
         entry: 'entry',

@@ -12,7 +12,7 @@ void main() {
       final frame = ManagedFrame(
         points,
         [19, 20, 21],
-        {1: 16},
+        {20: 16},
         (i) => 96 - 8 * i,
       );
       frame.safepoint(36, [

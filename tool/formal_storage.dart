@@ -29,7 +29,7 @@ Future<void> _arrayStorage(List<String> lines) async {
           if (result case SsaCommandFallback(:final reason)) {
             throw StateError('$source $target always=$always: $reason');
           }
-          final image = (result as SsaCommandImage).image.bytes;
+          final image = (result as SsaCommand).emit().bytes;
           final data = ByteData.sublistView(image);
           // Read the linked service names, including the terminator.
           // A prefix match would confuse allocate with allocateBytes.

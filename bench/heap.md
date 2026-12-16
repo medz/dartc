@@ -11,35 +11,31 @@ drops `StackMap` and `src/lib/lower.dart` drops `classTableSymbol`.
 
 | Callers | What they use |
 | --- | --- |
-| `driver/compile.dart`, `emit/code.dart`, `emit/emit.dart` | `ProgramAssembly` receives the `BridgeCompiler` that declares the fixed word calls. Its `finish` selects reachable bodies and services and lays out the final image for executables and libraries. |
-| `emit/function.dart`, `emit/support.dart` | `ProgramAssembly.call` emits the direct transfer. Source and exception tables and `ManagedFrame.safepoint` use the offset immediately after the call. `ProgramAssembly.frame` takes the frame dimensions and save offsets once per function. |
-| `translate/program.dart`, `translate/function_table.dart`, `translate/classes.dart`, `hir/class.dart`, `hir/module.dart`, `optimize/calls.dart`, `optimize/optimize.dart` | The bridge supplies `classTags`, `imports`, `BridgeEffects.require` and `stores`. Keep imported entry points and constructed classes reachable. A field that SSA writes has no closed set of stores in the other compiler. |
-| `lower/dispatch.dart`, `lower/function.dart`, `lower/boxes.dart` | `ManagedHeap.format` gives field, header and inline offsets. `HeapEntry.allocation` selects a direct call for fixed or variable storage. Reference stores use `rememberOwner`. |
-| `lower/statics.dart`, `lower/lower.dart`, `lir/module.dart` | `ManagedHeap.forCalls` and `describeClass` supply the root range, suspended frame, class plans and isolate storage used by the linked calls. Static objects use the same format. |
-| `heap/machine.dart`, `hir/machine.dart`, `lower/machine.dart`, `lower/system.dart`, `translate/entry.dart` | Existing intrinsic dispatch uses `HeapEntry` declarations. Each `HeapCall` specifies its word count and a single result kind, either none, scalar or managed reference. Shutdown calls `closeResources` when required. |
+| `driver/compile.dart`, `emit/code.dart`, `emit/emit.dart` | `ObjectPlan.command` prepares a closed command. When callers need separately compiled Dart functions, `ObjectPlan.open` exposes their declarations. The actual caller relocations select their code. Both paths use `assembleProgram`. |
+| `emit/function.dart`, `emit/support.dart`, `emit/x64/machine.dart`, `lir/value.dart` | The caller emits its own transfers and supplies save and spill distances from FP to `managedFrame`. Source and exception tables and `ManagedFrame.safepoint` use the PC after the call. Variable-argument calls carry that fact in their signatures. |
+| `translate/program.dart`, `translate/function_table.dart`, `translate/classes.dart`, `hir/class.dart`, `hir/module.dart`, `optimize/calls.dart`, `optimize/optimize.dart` | The library supplies class tags, imports, instantiated classes and field writes. The caller owns the references to its own declarations and follows them during reachability analysis. |
+| `lower/dispatch.dart`, `lower/function.dart`, `lower/boxes.dart` | `ManagedHeap.format` gives field, header and inline offsets. The caller supplies a tag and an instance size or array length to the appropriate `HeapEntry`. Reference stores use `rememberOwner`. |
+| `lower/statics.dart`, `lower/lower.dart`, `lir/module.dart` | The caller declares the global root range, suspended frame, field roles and class numbers. `ManagedHeap` selects services, descriptors and the storage required for those roots and layouts. |
+| `heap/machine.dart`, `hir/machine.dart`, `lower/machine.dart`, `lower/system.dart`, `translate/entry.dart` | Existing intrinsic dispatch consumes each `HeapEntry` declaration, word count and result kind. Shutdown calls `closeResources` when required. |
 | `lower/lower.dart`, `lower/system.dart`, `lower/runtime.dart`, `native.dart` | Linux command entry passes the result of the driver's `linuxMainStack` to the existing guard. The reserve is unchanged. |
 | `lower/exports.dart`, `lower/isolates.dart`, `lower/native_api.dart` | These three other guard callers supply their own existing thread stack queries directly. |
 
-In `lowerProgram`, the symbol set previously local to `_externals` is
-also an input to `_data`. Include a direct call at the end of an invoking
-block as well as an ordinary instruction. Pass the names and
-`statics.describe` to `ManagedHeap.forCalls`. The driver decides whether
-any reached service or shared class needs storage. It supplies the bytes
-and the descriptors for that same heap. Isolate startup needs the isolated
-data list at this point. After `_finishIsolates`, `_externals` adds the
-names from just the appended functions. The other data declarations
-continue to belong to their existing callers. The Linux stack query
-feeds `setStackLimit` at the existing command entry, with the same reserve.
+Lowering records direct Dart callees while building calls, including
+those that can throw. A reached heap service or a called function that
+creates managed objects requires storage. Isolate startup uses that size.
+Assembling the image selects only services reached by the generated code.
 
-In `_withoutUnused` keep the original entry roots. A reached call from
-`_Dispatch` passes `instantiate` and `need` to `BridgeEffects.require`.
-Only its reached SSA callee can establish the additional dependencies
-there. Once retained, imports have callable addresses and the other
-optimizations treat them as external entries. This keeps a callable
-body from being specialized to just its local callers.
+The driver follows the original call graph to identify field writes. In
+[the inlining case](../test/crossing/inlined.dart), `make` still stores a
+`Second` after its constructor call disappears. The caller cannot infer
+that the field always holds a `First`. The caller also retains the classes
+and imported functions of each reached entry. Imported functions can
+receive values from code outside the caller's optimizer.
 
 The SDK callers under `src/sdk/native` keep the existing machine-intrinsic
-route. They have no allocator, trace loop or private copy of the format.
+route. The weak-reference, property and registration fields declare their
+roles explicitly. Callers have no allocator, trace loop or private copy
+of the format.
 
 | Callers | Operations |
 | --- | --- |

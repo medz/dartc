@@ -262,8 +262,7 @@ final class FunctionEmitter(
     _allocation.registers.preserved,
     {
       for (final (i, reg) in _allocation.saved.indexed)
-        if (reg < d0)
-          _allocation.registers.preserved.indexOf(reg): _extra - 8 * i,
+        if (reg < d0) reg: _extra - 8 * i,
     },
     (slot) => _extra - 8 * _slot(.inSlot(slot)),
   );

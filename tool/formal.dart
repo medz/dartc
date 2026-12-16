@@ -25,10 +25,10 @@ import 'package:dartc_driver/dartc_driver.dart'
         ObjectPlan,
         SsaCodeContract,
         SsaCommandFallback,
-        SsaCommandImage,
-        ProgramAssembly,
+        SsaCommand,
+        assembleProgram,
         lineCommand,
-        linkExecutable,
+        linkNativeExecutable,
         linuxMainStackQuery,
         writeDecimalLine;
 import 'package:dartc_frontend/dartc_frontend.dart';

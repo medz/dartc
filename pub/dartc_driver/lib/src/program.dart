@@ -145,52 +145,48 @@ CommandImage _linkCommand(
   );
   final mapsEntry = entry != null && entry.safepoints.isNotEmpty;
   final anchor = (mapsEntry ? entry : functions.first).symbol;
-  final heap = layouts == null
-      ? null
-      : _commandHeap(bodies, layouts.values, collectsAlways);
-  if (heap != null) {
-    bodies.addAll(
-      _managedServices(target, heap, called, anchor, grant: grant).map(compile),
-    );
-  }
   final start = entry?.symbol ?? symbolOf(main);
-  final (:wrapper, :storage) = _startup(target, start, functions);
-  late final frames = _frameTable(target, heap?.frames);
-  if (wrapper != null) bodies.add(wrapper);
-  final text = TextSection.assemble(
-    bodies,
-    frames: heap == null ? null : (anchor: anchor, add: frames.add),
+  final image = assembleProgram(
+    target,
+    (fragments: bodies, imports: imports),
+    anchor: anchor,
+    entry: start,
+    heap: layouts == null
+        ? null
+        : ManagedHeap(
+            layouts,
+            everyAllocation: collectsAlways,
+            frames: _frameUses(bodies),
+          ),
+    grant: grant,
+    contract: contract,
     privateFunctions: {
       for (final f in functions)
         if (f.symbol != start) f.symbol,
     },
   );
-  called.addAll(text.relocations.map((r) => r.symbol));
-  final constants = {
-    for (final e in literals.entries)
-      if (called.contains(e.value)) e.value: textConstant(e.key),
-    if (layouts != null) ..._heapConstants(text, layouts, frames),
-  };
-  final state = called.contains(heapState) ? heap!.bytes : 0;
-  contract?._recordHeap(constants, state);
-  final image = NativeObject(
+  final text = image.text;
+  final object = NativeObject(
     text,
     alignment: 8,
     externals: imports,
-    constants: constants,
+    constants: {
+      for (final e in literals.entries)
+        if (called.contains(e.value)) e.value: textConstant(e.key),
+      ...image.constants,
+    },
     zeroFill: {
-      if (state != 0) heapState: state,
       if (called.contains(_serviceSymbol(setConsoleHook))) consoleHookSlot: 8,
       if (bindingBytes != 0) bindingData: bindingBytes,
-      ...storage,
+      ...image.zeroFill,
     },
   );
   final bytes = linkNativeExecutable(
-    image,
+    object,
     target,
     identifier: identifier,
     namesFunctions: namesFunctions,
-    entry: wrapper?.symbol ?? start,
+    entry: image.entry!,
   );
   return (bytes: bytes, functions: text.symbols.length);
 }
@@ -300,30 +296,12 @@ PageServices _pages({required bool linux}) => (
   anonymous: linux ? 0x20 : 0x1000, // MAP_ANONYMOUS
 );
 
-FrameTable _frameTable(Target target, FrameUses? uses) =>
-    FrameTable(target.architecture == .arm64 ? 4 : 1, uses: uses);
-
-Map<String, Uint8List> _heapConstants(
-  TextSection text,
-  Map<int, HeapLayout> layouts,
-  FrameTable frames,
-) => {
-  if (text.relocations.any((r) => r.symbol == heapLayouts))
-    heapLayouts: HeapLayout.encode(layouts),
-  if (text.relocations.any((r) => r.symbol == heapSafepoints))
-    heapSafepoints: frames.finish(),
-};
-
-HeapPlan _commandHeap(
-  Iterable<Fragment> functions,
-  Iterable<HeapLayout> layouts,
-  bool everyAllocation,
-) {
+FrameUses _frameUses(Iterable<Fragment> functions) {
   final uses = FrameUses();
   for (final f in functions) {
     for (final p in f.safepoints) {
       uses.include(p.slots, p.registers, p.saved);
     }
   }
-  return HeapPlan(layouts, everyAllocation: everyAllocation, frames: uses);
+  return uses;
 }

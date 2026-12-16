@@ -7,7 +7,7 @@ typedef _Frame = ({int own, int service});
 
 /// Use the same lowered calls as the frame calculation. Lowering can
 /// reserve a group of objects on behalf of a callee or omit a barrier.
-_Frame _nativeFrame(MirFunction body, HeapCalls calls, {bool mixed = false}) {
+_Frame _nativeFrame(MirFunction body, HeapCalls calls) {
   final code = body.lower(
     heapCalls: calls,
     literal: (_) => '',
@@ -20,9 +20,7 @@ _Frame _nativeFrame(MirFunction body, HeapCalls calls, {bool mixed = false}) {
       code,
       indirectBytes: 0,
       direct: (id) => switch (id) {
-        allocateObject ||
-        allocateBytes ||
-        rememberStore => (mixed ? _managedFrames : _heapFrames)[id]!,
+        allocateObject || allocateBytes || rememberStore => _heapFrames[id]!,
         _ => 0,
       },
     ),
@@ -76,27 +74,24 @@ final _commandServiceFrames = {
   decimalText: integerFrameBound(formatDecimal()),
 };
 
-final _heapFrames = _heapFrameBounds(mixed: false);
-final _managedFrames = _heapFrameBounds(mixed: true);
+final _heapFrames = _heapFrameBounds();
 
 /// Include each optional root source, trace step and release on the
 /// longest call path. Varying offsets and layout counts are data.
-Map<Declaration, int> _heapFrameBounds({required bool mixed}) {
+Map<Declaration, int> _heapFrameBounds() {
   final services =
       HeapPlan(
         [
           // Include distinct widths and the multiword occupancy loop.
           HeapLayout(5, [0]),
           HeapLayout(3, [2], weak: WeakFields.property(0, 1)),
-          if (!mixed) HeapLayout(5, [0, 1], weak: WeakFields.event(2, 3, 4)),
-          if (mixed) HeapLayout(0, [], stride: 8),
+          HeapLayout(5, [0, 1], weak: WeakFields.event(2, 3, 4)),
+          HeapLayout(0, [], stride: 8),
           HeapLayout(0, [], stride: 1),
           HeapLayout(6, [], weak: resourceFields),
         ],
         everyAllocation: false,
-        roots: mixed
-            ? const HeapRoots(globals: '', count: 1, suspended: '')
-            : const HeapRoots(),
+        roots: const HeapRoots(globals: '', count: 1, suspended: ''),
       ).services(
         _pages(linux: false),
         anchor: '',

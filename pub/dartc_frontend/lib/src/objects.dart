@@ -45,9 +45,10 @@ extension on _Builder {
   }
 
   void _write(ValueId receiver, FieldElement field, ValueId value) {
-    (sources.stores[element] ??= {}).add(field.baseElement);
     final slot = objects.slot(field);
-    _define(WriteField(receiver, slot, value, reference: !_int(field.type)));
+    final reference = !_int(field.type);
+    if (reference) (sources.stores[element] ??= {}).add(field.baseElement);
+    _define(WriteField(receiver, slot, value, reference: reference));
   }
 
   MirFunction constructor(

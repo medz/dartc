@@ -35,7 +35,7 @@ final class GlobalVariable(
 /// Asking for something makes it part of the program.
 abstract interface class ProgramScope() {
   /// What this program links from code compiled by `pub/`.
-  ssa.Bridge get bridge;
+  ssa.DartLibrary? get linked;
 
   /// The functions compiled elsewhere that C calls as they are.
 

@@ -13,17 +13,15 @@ import 'stack_maps.dart';
 import 'support.dart';
 import 'x64/machine.dart';
 
-/// Translates a module to machine code, throwing `EmitUnsupported` where it
-/// cannot.
-///
-/// External functions are C functions taking and returning 64-bit words; their
-/// convention agrees with the one used between functions here.
-NativeObject emitCode(
+typedef EmittedCode = ({NativeObject object, String? entry, int owned});
+
+/// Emit the caller first so its relocations select the Dart functions.
+EmittedCode emitCode(
   LirModule module, {
   Target target = .macosArm64,
-  BridgeCompiler? compiler,
+  EmitDart? compiler,
+  String? entry,
   SsaCodeContract? contract,
-  void Function(int)? onBodies,
 }) {
   verifyModule(module);
   checkSupported(module);
@@ -31,13 +29,12 @@ NativeObject emitCode(
   final armStubs = <String, int>{};
   final machine = switch (target.architecture) {
     .arm64 => Arm64Machine(Arm64Assembler(), armStubs),
-    .x64 => X64Machine(X64Assembler(), Set.of(externals)),
+    .x64 => X64Machine(X64Assembler()),
   };
   final isolate = _isolateData(module);
   machine.isolated = isolate.offsets;
   final functions = <String, int>{textSymbol: 0};
-  final program = ProgramAssembly(target, compiler: compiler),
-      targets = <ThrowTarget>[];
+  final targets = <ThrowTarget>[];
   final places = <(int, LirPlace)>[];
   final fixed = fixedRoots(module);
 
@@ -52,7 +49,7 @@ NativeObject emitCode(
       machine.emitDispatchStub(dispatch);
       continue;
     }
-    final emitter = FunctionEmitter(function, machine, fixed, program)..emit();
+    final emitter = FunctionEmitter(function, machine, fixed)..emit();
     places.addAll(emitter.places);
     targets.addAll(emitter.throwTargets);
   }
@@ -61,31 +58,36 @@ NativeObject emitCode(
   if (code.finalOffset case final offset?) {
     _relocate(offset, targets, places);
   }
-  final data = {
-    ..._constants(module),
-    if (_uses(module, handlerSymbol))
-      handlerSymbol: encodeThrowTargets(targets),
-    if (_uses(module, placesSymbol)) placesSymbol: encodePlaces(places),
-  };
-  final tables = {
-    for (final table in module.tables) table.name: table.functions,
-  };
-  final objects = _objects(module, isolate.object, target.system);
-  return program.finish(
+  final selected = compiler?.call(
     code.text,
-    finalOffset: code.finalOffset,
+    isolated: isolate.offsets,
+    everyAllocation: module.heap?.everyAllocation ?? false,
+    contract: contract,
+  );
+  final owned = selected?.fragments.length ?? 0;
+  if (selected != null) externals.addAll(selected.imports);
+  final image = assembleProgram(
+    target,
+    (fragments: selected?.fragments ?? [], imports: externals),
+    entry: entry,
+    prefix: code.text,
     heap: module.heap,
     contract: contract,
-    onBodies: onBodies,
     isolated: isolate.offsets,
-    imports: externals,
-    constants: data,
-    tables: tables,
-    objects: objects,
-    buildId: _uses(module, buildIdSymbol) ? buildIdSymbol : null,
     anchor: textSymbol,
+  );
+  final object = NativeObject(
+    image.text,
+    externals: externals,
+    constants: _constants(module, targets, places)..addAll(image.constants),
+    zeroFill: image.zeroFill,
+    tables: {for (final t in module.tables) t.name: t.functions},
+    objects: _objects(module, isolate.object, target.system),
+    buildIdSymbol: _uses(module, buildIdSymbol) ? buildIdSymbol : null,
+    textSymbol: textSymbol,
     exports: {for (final name in module.exports.keys) name: _exported(name)},
   );
+  return (object: object, entry: image.entry, owned: owned);
 }
 
 /// Gives ARM64 calls their dispatch targets before choosing a call form.
@@ -122,9 +124,15 @@ void _relocate(
 }
 
 /// The bytes of [module] that never change.
-Map<String, Uint8List> _constants(LirModule module) => {
+Map<String, Uint8List> _constants(
+  LirModule module,
+  List<ThrowTarget> targets,
+  List<(int, LirPlace)> places,
+) => {
   for (final data in module.data)
     if (!data.writable) data.name: data.bytes,
+  if (_uses(module, handlerSymbol)) handlerSymbol: encodeThrowTargets(targets),
+  if (_uses(module, placesSymbol)) placesSymbol: encodePlaces(places),
 };
 
 /// The objects of [module] that exist from the start, with [isolate], the data

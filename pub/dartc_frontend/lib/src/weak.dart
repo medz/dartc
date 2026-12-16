@@ -27,7 +27,7 @@ extension on _Builder {
       if (_kind(arg) != _Value.nativeCallback) throw const _OutsideSlice();
       final callback = _expression(arg);
       final owner = _define(
-        NewInstance(sources.nativeFinalizer, 1, storage: .unlessEscaping),
+        NewInstance(sources._nativeFinalizer, 1, storage: .unlessEscaping),
       );
       _define(WriteField(owner, 0, callback));
       return owner;
@@ -48,7 +48,7 @@ extension on _Builder {
       final callback = _define(
         FunctionReference(request(action, [objects.declared(token)!])),
       );
-      final owner = _define(NewInstance(sources.finalizer, 2, storage: .heap));
+      final owner = _define(NewInstance(sources._finalizer, 2, storage: .heap));
       _putReference(owner, eventOwner.next, _define(NullLiteral()));
       _define(WriteField(owner, eventOwner.callback, callback));
       return owner;
@@ -58,7 +58,7 @@ extension on _Builder {
       if (list.arguments
           case [] || [SimpleStringLiteral() || ast.NullLiteral()]) {
         // The first link is the Expando itself. All three fields start null.
-        return _define(NewInstance(sources.property, 3, storage: .heap));
+        return _define(NewInstance(sources._property, 3, storage: .heap));
       }
       throw const _OutsideSlice();
     }
@@ -71,7 +71,7 @@ extension on _Builder {
     }
     final target = _expression(arg);
     final result = _define(
-      NewInstance(sources.weakReference, 1, storage: .heap),
+      NewInstance(sources._weakReference, 1, storage: .heap),
     );
     _putReference(result, 0, target);
     return result;
@@ -118,7 +118,7 @@ extension on _Builder {
         ? _define(NullLiteral())
         : object(key);
     final head = _define(ReadField(owner, eventOwner.next, reference: true));
-    final entry = _define(NewInstance(sources.event, 5, storage: .heap));
+    final entry = _define(NewInstance(sources._event, 5, storage: .heap));
     _putReference(entry, eventEntry.next, head);
     _putReference(entry, eventEntry.target, watched);
     _putReference(entry, eventEntry.token, token);

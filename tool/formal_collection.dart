@@ -142,14 +142,16 @@ LirFunction _holding(int live, {required bool retain}) {
   final points = <Safepoint>[];
   final code = TextSection.assemble(
     const [],
-    prefix: raw,
+    prefix: TextSection.take(raw.bytes, raw.symbols, raw.relocations, [
+      ...raw.safepoints,
+      Safepoint(leaf.offset + 4, const []),
+    ]),
     frames: (
       anchor: 'base',
       add: (pc, slots, registers, saved) => points.add(
         Safepoint(origin + pc, slots, registers: registers, saved: saved),
       ),
     ),
-    prefixMaps: [...raw.safepoints, Safepoint(leaf.offset + 4, const [])],
     leaves: {rememberStore.name},
   );
   if (points.any((p) => p.offset == leaf.offset + 4)) {

@@ -54,10 +54,8 @@ const _ahead = _bscan + 8, _edge = _ahead + 8;
 // The largest power-of-two cutoff whose classes fit in one word.
 // Short runs have one class per word. Wider runs share an exponent.
 const _bucketShift = 8, _cutoff = 1 << _bucketShift;
-const _ways = 1 << 6, _slots = ((_lastFixed - _minimum) ~/ 8 + 1) * _ways;
 const _buckets = _cutoff ~/ 8 + 34 - _bucketShift;
-const _leases = _edge + 8;
-const _free = _leases + _slots * 16;
+const _free = _edge + 8;
 const heapStateBytes = _free + _buckets * 8;
 const _reuse = (library: 'dartc:runtime', name: 'refill');
 
@@ -132,22 +130,11 @@ final class HeapPlan(
     final features = _Features(this, entries);
     final alone = ownsCursor && _rootless && entries.length == 1;
     return [
-      _reserveInstance(allocateInitialized),
+      _reserveInstance(),
       if (entries.contains(allocateBytes))
         _array(pages, allocateBytes, 1, alone),
       if (entries.contains(allocateReferences))
         _array(pages, allocateReferences, 8, alone),
-      for (final MapEntry(key: n, value: id) in referenceAllocations.entries)
-        if (entries.contains(id))
-          _reserveInstance(
-            id,
-            fixed: heapFormat.payload + 8 * n,
-            count: n,
-            lease: indexed,
-          ),
-      for (final MapEntry(key: bytes, value: id) in fixedAllocations.entries)
-        if (entries.contains(id))
-          _reserveInstance(id, fixed: bytes, lease: indexed),
       _Allocator(pages, this).build(
         grant?.bytes != null &&
             entries.length == 1 &&
@@ -276,112 +263,21 @@ LirFunction _array(PageServices pages, Declaration id, int stride, bool alone) {
   return f.finish(signature: _returnsReference);
 }
 
-/// Each width owns a row of groups. All tags sharing a group use
-/// the same width, so the last hit consumes the group exactly.
-(WordBlock, ValueId, ValueId) _groupGrant(
-  WordBuilder f,
-  WordBlock entry,
-  ValueId heap,
-  ValueId tag,
-  ValueId bytes,
-  int fixed,
-  WordBlock give,
-  WordBlock fits,
-) {
-  final hash = entry.add(AndI64(tag, entry.number(_ways - 1)));
-  final base = _leases + (fixed - _minimum) ~/ 8 * _ways * 16;
-  final slot = entry.advance(entry.offset(heap, base), hash, 16);
-  final current = entry.add(LoadWord(slot, .word));
-  final limit = entry.add(LoadWord(slot, .word, 8));
-  final next = entry.add(AddI64(current, bytes));
-  final test = f.block(), refill = f.block(), global = f.block();
-  entry.end = Branch(
-    entry.add(SignedLessI64(limit, next)),
-    test.edge(),
-    give.edge([current, next]),
-  );
-  final stop = test.add(LoadWord(heap, .word, _limit));
-  final begin = test.add(LoadWord(heap, .word, _cursor));
-  final left = test.distance(begin, stop);
-  final maximum = test.number(_wide);
-  final raw = test.smaller(left, maximum);
-  final short = test.add(SignedLessI64(raw, test.number(2 * fixed)));
-  test.end = Branch(short, global.edge(), refill.edge());
-  final extent = refill.add(
-    MulI64(refill.add(UnsignedDivideI64(raw, bytes)), bytes),
-  );
-  final start = refill.add(SubI64(stop, extent));
-  refill.add(StoreWord(heap, start, .word, _limit));
-  refill.add(StoreWord(slot, stop, .word, 8));
-  refill.end = Jump(give.edge([start, refill.add(AddI64(start, bytes))]));
-  give.add(StoreWord(slot, give.parameters.last, .word));
-  give.end = Jump(fits.edge([give.parameters.first]));
-  return (global, begin, stop);
-}
-
-/// Share the zeroing loop across widths on a miss. Fixed-size entries
-/// initialize their own payload on a hit.
-LirFunction _reserveInstance(
-  Declaration id, {
-  int? fixed,
-  int? count,
-  bool lease = false,
-}) {
-  final f = WordBuilder(id);
-  final entry = f.block(fixed == null ? 2 : 1);
-  final hit = f.block(lease ? 2 : 0), fits = f.block(1);
-  final tag = entry.parameters.first;
-  final bytes = fixed == null
-      ? entry.alignedBytes(entry.parameters.last)
-      : entry.number(fixed);
-  final heap = entry.add(DataAddress(heapState));
-  final (global, main, limit) = lease
-      ? _groupGrant(f, entry, heap, tag, bytes, fixed!, hit, fits)
-      : (
-          entry,
-          entry.add(LoadWord(heap, .word, _cursor)),
-          entry.add(LoadWord(heap, .word, _limit)),
-        );
-  final plus = global.add(AddI64(main, bytes));
-  final give = lease ? f.block() : hit;
-  final slow = f.block();
-  global.end = Branch(
-    global.add(SignedLessI64(limit, plus)),
-    slow.edge(),
-    give.edge(),
-  );
-  give.add(StoreWord(heap, plus, .word, _cursor));
-  give.end = Jump(fits.edge([main]));
-  final cursor = fits.parameters.single;
-  final after = fits.add(AddI64(cursor, bytes));
-  fits.add(StoreWord(cursor, tag, .word));
-  final result = slow.add(
+/// A caller may publish the object before initializing every field.
+LirFunction _reserveInstance() {
+  final f = WordBuilder(allocateInitialized);
+  final entry = f.block(2);
+  final [tag, request] = entry.parameters;
+  final bytes = entry.alignedBytes(request);
+  final result = entry.add(
     CallDirect(
-      fixed == null ? allocateObject : allocateInitialized,
+      allocateObject,
       [tag, bytes],
       collects: true,
       signature: _returnsReference,
     ),
   );
-  if (fixed == null) {
-    final clear = f.block(2);
-    fits.end = Jump(clear.edge([cursor, after]));
-    slow.end = Jump(clear.edge([result, slow.add(AddI64(result, bytes))]));
-    _initialize(f, clear, clear.parameters.first, clear.parameters.last);
-  } else {
-    final zero = fits.number(0);
-    for (var i = 8; i < fixed; i += 8) {
-      final value = i == heapFormat.count && count != null && count != 0
-          ? fits.number(count)
-          : zero;
-      fits.add(InitializeWord(cursor, value, i));
-    }
-    fits.end = Return(cursor);
-    if (count != null && count != 0) {
-      slow.add(StoreWord(result, slow.number(count), .word, heapFormat.count));
-    }
-    slow.end = Return(result);
-  }
+  _initialize(f, entry, result, entry.add(AddI64(result, bytes)));
   return f.finish(signature: _returnsReference);
 }
 

@@ -36,6 +36,7 @@ final class MachineLowering(
   /// Whether it calls functions of C, and which ones it names.
   bool callsNative = false;
   final nativeFunctions = <String>{};
+  final dartFunctions = <String, HirLeafFunction>{};
 
   /// The address of the function of C called [name].
   LirValue nativeFunction(LirBlock block, String name) {

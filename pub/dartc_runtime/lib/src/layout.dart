@@ -71,19 +71,3 @@ final class HeapLayout(
     return Uint32List.fromList(words).buffer.asUint8List();
   }
 }
-
-const _lastFixed = 64;
-
-/// A small fixed allocation can initialize its payload in a straight line.
-/// Emit one entry per used width up to eight words, all sharing the same miss.
-final fixedAllocations = <int, Declaration>{
-  for (var n = _minimum; n <= _lastFixed; n += 8)
-    n: (library: allocateObject.library, name: 'allocate$n'),
-};
-
-/// A known number of references also gives an exact width. Share the
-/// initializer between call sites, including the count at the array head.
-final referenceAllocations = <int, Declaration>{
-  for (var n = 0; heapFormat.payload + 8 * n <= _lastFixed; n++)
-    n: (library: allocateObject.library, name: 'references$n'),
-};

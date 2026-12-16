@@ -18,7 +18,7 @@ extension _NativeThreads on _Codegen {
     Map<Declaration, MirFunction> bodies,
     Iterable<Declaration> roots, {
     required bool transfers,
-    required bool checkBridgeStack,
+    required bool open,
     required bool persistent,
   }) {
     if (parallel.maximum == 0) return (bodies, const []);
@@ -63,8 +63,8 @@ extension _NativeThreads on _Codegen {
       // A slow start stops further expansion for this batch.
       launchNanos: 5 * _launchNanos,
     );
-    if (checkBridgeStack && entries.isNotEmpty) {
-      _fitBridge(bodies, scheduled, entries, runtime);
+    if (open && entries.isNotEmpty) {
+      _fitEntries(bodies, scheduled, entries, runtime);
     }
     // An adapter for a range bypasses the original function. Keep that
     // function only if another caller or an external entry still needs it.
@@ -92,10 +92,10 @@ extension _NativeThreads on _Codegen {
     if (persistent) onProcessExit.name,
   };
 
-  /// A mixed entry was admitted on the original call tree. Charge the
+  /// A public entry was admitted on the original call tree. Charge the
   /// same tree for its new frames, including the caller's dispatch path.
   /// Keep the original bodies below any entry outside the allowance.
-  void _fitBridge(
+  void _fitEntries(
     Map<Declaration, MirFunction> original,
     Map<Declaration, MirFunction> scheduled,
     Map<Declaration, LirFunction> entries,
@@ -109,7 +109,7 @@ extension _NativeThreads on _Codegen {
           entries.values.map(integerFrameBound).reduce(max) +
           sumRangeValues * 8,
     )[runRanges]!;
-    final bounded = _boundedBridge(
+    final bounded = _boundedEntries(
       original,
       _scalars,
       imports.keys,
@@ -170,47 +170,15 @@ extension _NativeThreads on _Codegen {
 
 /// Include process startup in the same assembly as the generated functions.
 /// A mixed build can have megabytes of text and relocations in its prefix.
-({Fragment? wrapper, Map<String, int> storage}) _startup(
-  Target target,
-  String entry,
-  List<Fragment> functions,
-) {
+Fragment? _startup(Target target, String entry, List<Fragment> functions) {
   final dispatch = _serviceSymbol(runRanges);
   if (!functions.any((f) => f.symbol == dispatch)) {
-    return (wrapper: null, storage: const {});
+    return null;
   }
-  final wrapper = _compileFunction(
+  return _compileFunction(
     target,
     threadEntry(_serviceSymbol),
     _serviceSymbol(threadMain),
     (id) => id == threadBody ? entry : _serviceSymbol(id),
-  );
-  return (wrapper: wrapper, storage: {threadPool: threadPoolBytes});
-}
-
-/// Add the selected SSA bodies to an executable owned by a mixed caller.
-Uint8List linkExecutable(
-  NativeObject code,
-  Target target, {
-  required String entry,
-  required String identifier,
-  required bool namesFunctions,
-}) {
-  if (code.text.symbols.containsKey(_serviceSymbol(runRanges))) {
-    final wrapper = _compileFunction(
-      target,
-      threadEntry(_serviceSymbol),
-      _serviceSymbol(threadMain),
-      (id) => id == threadBody ? entry : _serviceSymbol(id),
-    );
-    code = code.including([wrapper], zeroFill: {threadPool: threadPoolBytes});
-    entry = wrapper.symbol;
-  }
-  return linkNativeExecutable(
-    code,
-    target,
-    entry: entry,
-    identifier: identifier,
-    namesFunctions: namesFunctions,
   );
 }

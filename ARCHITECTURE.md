@@ -269,6 +269,14 @@ result uses a caller-supplied buffer in x8 on AArch64 or the first integer
 argument register on x64. The existing compiler handles signatures beyond
 the SSA register subset. Both compilers use the C headers from `dartc_ffi`.
 
+A command starts with its entry and queues each requested specialization
+once. Only an [open library](pub/dartc_driver/lib/src/bridge.dart) needs
+independently callable entries, class tags shared with its clients and
+Dart imports. It follows the original call graph for field stores. A
+constructor can disappear during inlining while its write still changes
+a client's dispatch. Reachable emitted code determines the actual symbols
+and relocations. The client owns its own dependency graph.
+
 The CLI, Dart API and build hooks use the same selection. SSA builds the
 functions it supports and the existing compiler handles the remainder.
 When SSA refuses the whole program, the default build uses the existing
@@ -379,8 +387,8 @@ termination and at most 4 KiB of native frames from the artifact root in either
 MIR mode. A self-call can contribute up to three frames when the signed
 ordering of two parameters moves strictly in one direction at every call.
 A deeper chain uses the compiler that emits stack checks and can handle their
-errors. The stateless bridge uses the same frame allowance below its entry.
-The bridge measures the bodies selected for this build, so a self-call
+errors. An open library uses the same frame allowance below its entry.
+The driver measures the bodies selected for this build, so a self-call
 turned into a loop takes the same stack in serial and parallel mode.
 It checks the proposed schedule against that allowance too, including
 borrowed records and the longest chain of generated native services. A
@@ -792,9 +800,9 @@ bytes of arena. Rounding each end of a live run to whole lines can keep
 up to 24 unused bytes per end at eight-byte alignment. With only small fixed
 instances, marking both endpoints can cover whole groups of eight lines at
 once. Their collector needs no index. A program using only the fixed-size
-services needs 88 bytes of state. The full state takes 7,808 bytes.
-At full collection the heap clears occupancy for the two
-reached intervals and resets the group and free-run tables with `memset`.
+services needs 88 bytes of state. The full state takes 640 bytes,
+including 58 free-list heads. At full collection the heap clears occupancy
+for the two reached intervals and resets the free-run table with `memset`.
 No clear touches the unused gap between them.
 
 The [sweep](pub/dartc_runtime/lib/src/spans.dart) freezes the low end at
@@ -805,12 +813,7 @@ up smaller holes and skips a previously offered run only if it contains a
 whole word. A single free line can hold both words of a free-list entry.
 Like all other runs, it remains available in the size index when too
 small for the current request. Each cursor advances monotonically. New
-growth cannot appear a second time in a sweep. Each fixed width from two
-through eight words has 64 groups indexed by tag. A group takes up to
-4 KiB from the end of a grant, rounded down to whole objects. Colliding
-tags consume the same number of bytes, so a miss always finds the group
-empty. The refill can also take a group's entire unconsumed suffix for a
-general allocation before requesting more space.
+growth cannot appear a second time in a sweep.
 
 At each collection the variable-size heap adds eight times the marked bytes
 to the previous allocation allowance. This is the volume that would bring
@@ -879,19 +882,11 @@ The linker includes descriptors and frame tables only when referenced.
 
 SSA constructors fill each field before a read or a collecting call.
 They take aligned storage directly, including after a refill. Callers
-that can publish an unfinished object use `HeapEntry.reserve` or a fixed
-width entry. These clear the payload even when reusing a dirty run.
-An array of references with a known count can use the same fixed-width
-initializer and the group for its total byte size. Counts zero through
-five fit in the existing rows. On a group hit the array advances only
-the group's cursor. On a miss the ordinary initializer still clears
-every element before the count is installed.
-A call can take the place of the immediately preceding move
-to X1 or ESI when the two instructions have equal size and no intervening
-label. The new callee takes only the tag. It writes the count and clears
-the other words, including on refill. Each used length through eight total
-words costs one body. The [call check](tool/formal_allocation.dart)
-reads its relocation and finds the live root at the final return address.
+that can publish an unfinished object use `HeapEntry.reserve` to clear
+the payload even when reusing a dirty run. Each allocator receives the
+tag and either the instance size in bytes or the array length. The
+[call check](tool/formal_allocation.dart) decodes the arguments and
+relocation and finds the live root at the final return address.
 
 A descending call can construct a chain in return order when every step
 only creates a private node, stores constants or the index and links the
@@ -946,9 +941,11 @@ The [proof](formal/lean/dartc/lowering/layers.lean) covers both the binary
 and the [ternary](test/collection/layers.dart) examples. Collection before
 each allocation keeps the original individual allocations.
 
-The driver uses the fixed word signature for heap entries and for the
-symbols the SSA compiler offers to mixed callers. The same compiler
-selects the reachable entries at final assembly.
+Each `HeapEntry` declares one service signature. A program describes
+its classes by tag and identifies strong fields, weak roles and root
+sources explicitly. The [driver](pub/dartc_driver/lib/src/program.dart)
+assembles the same startup, reachable services and storage for commands
+with or without separately compiled callers.
 On [System V AMD64](https://gitlab.com/x86-psABIs/x86-64-ABI/-/blob/master/x86-64-ABI/low-level-sys-info.tex)
 only calls that may have variable arguments need a vector register count
 in AL. Other symbols keep their caller's ABI.

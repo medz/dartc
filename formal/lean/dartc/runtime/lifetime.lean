@@ -197,6 +197,7 @@ def rewrites (prev key : Nat) : List Gate → List Nat
     if k = key then prev :: rewrites prev key xs else rewrites id key xs
 
 structure Removal where
+  links : List Nat
   inspected : List Nat
   retained : List Gate
   cleared : List Nat
@@ -207,15 +208,17 @@ structure Removal where
 -- has no collection, pending entries or dispatch. Tokens can repeat.
 def detach (frame : Bool) (owner key action : Nat) (xs : List Gate) (r : Removal) : Bool :=
   decide (xs.map Prod.fst).Nodup &&
-  decide (r.inspected = xs.map Prod.fst ∧
+  decide (r.links = owner :: xs.map Prod.fst ∧ r.inspected = xs.map Prod.fst ∧
     r.retained = xs.filter (fun e => e.2.1 != key) ∧
-    r.cleared = (xs.filter (fun e => e.2.1 == key)).map Prod.fst) &&
+    r.cleared = (if frame then [] else (xs.filter (fun e => e.2.1 == key)).map Prod.fst)) &&
   if frame then decide (r.recorded = [] ∧ r.dispatched = []) else
     (rewrites owner key xs).all (fun p => r.recorded.contains p) &&
     decide (r.dispatched.Perm (r.retained.map (fun e => (action, e.2.2))))
 
 theorem detach_sound {owner key action : Nat} {xs : List Gate} {r : Removal}
     (ok : detach frame owner key action xs r = true) :
+    r.links = owner :: r.inspected ∧
+    r.cleared = (if frame then [] else (xs.filter (fun e => e.2.1 == key)).map Prod.fst) ∧
     r.inspected.Nodup ∧ r.inspected.length = xs.length ∧
     (if frame then r.recorded = [] ∧ r.dispatched = []
       else ∀ p ∈ rewrites owner key xs, p ∈ r.recorded) ∧
@@ -223,8 +226,9 @@ theorem detach_sound {owner key action : Nat} {xs : List Gate} {r : Removal}
     (∀ call ∈ r.dispatched, ∃ id k t, (id,k,t) ∈ xs ∧
         k ≠ key ∧ (action,t) = call) := by
   simp only [detach, Bool.and_eq_true, decide_eq_true_eq] at ok
-  obtain ⟨⟨unique, inspect, keep, _⟩, effects⟩ := ok
-  refine ⟨inspect.symm ▸ unique, by simp [inspect], ?_, by simp [keep], ?_⟩
+  obtain ⟨⟨unique, links, inspect, keep, cleared⟩, effects⟩ := ok
+  refine ⟨by rw [links, inspect], cleared, inspect.symm ▸ unique,
+    by simp [inspect], ?_, by simp [keep], ?_⟩
   · cases frame <;> simp [List.all_eq_true] at effects ⊢
     · exact effects.1
     · exact effects

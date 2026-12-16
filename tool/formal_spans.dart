@@ -34,7 +34,7 @@ int _spanSearches(List<String> lines) {
 /// The first table access selects a size class. The mapped end of a
 /// shorter run reveals each inspected size, independently of the table.
 final class _SpanRoute(List<(int, int)> free) {
-  static const _table = 176 + 7 * 64 * 16;
+  static const _table = 176;
   String index(int Function(int) state, {bool flip = false}) =>
       _nat64(state(128) ^ (flip ? 1 : 0)).toString();
 
@@ -189,11 +189,12 @@ void _rememberedRegion(
   final owner = m._state(16), prior = m._state(32), top = m._state(48);
   m.objects.addAll({keep: keep, owner: owner});
   m.stack(1, [keep, owner]);
-  late int child;
+  late final int child;
   m.afterCall = (d, args, p) {
     if (d == allocateObject && args.first == 2) child = p;
   };
   final got = m.call(caller.declaration, [73]);
+  m.afterCall = null;
   final grant = m._state(32), cursor = m._state(16);
   final queued = [for (var i = top; i < m._state(48); i += 8) m.load(i)];
   m.stack(1, [keep, keep]);

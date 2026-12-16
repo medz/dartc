@@ -4,10 +4,10 @@
 @pragma('dartc:weak', 'properties')
 class _WeakProperty {
   @patch
-  @pragma('dartc:weak')
+  @pragma('dartc:weak', 'key')
   var key;
   @patch
-  @pragma('dartc:weak')
+  @pragma('dartc:weak', 'value')
   var value;
 }
 
@@ -15,7 +15,7 @@ class _WeakProperty {
 @pragma('dartc:weak', 'references')
 class _WeakReference<T> {
   @patch
-  @pragma('dartc:weak')
+  @pragma('dartc:weak', 'target')
   T? target;
 
   @patch

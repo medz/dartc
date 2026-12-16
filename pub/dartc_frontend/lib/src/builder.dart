@@ -14,9 +14,9 @@ final class _Builder(
   final ExecutableElement element,
   final bool executable,
   final _Request request,
-  final _FunctionSources sources,
+  final LibraryMir sources,
 ) {
-  _Objects get objects => sources.objects;
+  _Objects get objects => sources._objects;
   final _cells = <Element, (ValueId, int)>{};
   ValueId? _context, _exceptionOut;
   int _inherited = 0;
@@ -28,7 +28,7 @@ final class _Builder(
   bool get _void =>
       element is ConstructorElement ||
       element.returnType is VoidType ||
-      sources.discardsResult(element);
+      sources._discardsResult(element);
   _Iteration? _iteration;
   final _locals = <Element, ValueId>{};
   final _byteLists = <Element, _ByteList>{};

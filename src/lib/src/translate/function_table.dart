@@ -81,7 +81,7 @@ final class FunctionTable(
         !RuntimeLinks.isRuntime(element.library),
         level?.isMixin == true ? _mixinMembers[element] ??= Object() : null,
         _declarations.pragmaOf(element, 'vm:never-inline') != null,
-        _scope.bridge.imports[element],
+        _scope.linked?.imports[element],
       );
       _scope.schedule(function, () => _translate(element, level, by));
       _all.add(function);
@@ -112,7 +112,7 @@ final class FunctionTable(
     final (unit, node) = declared ?? _declarations[owner as InterfaceElement]!;
     final function = _functions[(element, level)]!;
     final leaf = element is TopLevelFunctionElement
-        ? _scope.bridge.symbols[ssa.declarationOf(element)]
+        ? _scope.linked?.entries[ssa.declarationOf(element)]
         : null;
     if (leaf != null) return _forward(function, leaf);
     final builder = FunctionBuilder(
@@ -177,18 +177,13 @@ final class FunctionTable(
     builder.finish();
   }
 
-  /// Makes [function] call the function compiled elsewhere as [symbol].
-  void _forward(HirFunction function, String symbol) {
+  void _forward(HirFunction function, ssa.DartEntry target) {
     final leaf = HirLeafFunction(
-      symbol,
+      target.symbol,
       function.parameters,
       function.result,
-      ssa.BridgeEffects(
-        _scope.bridge,
-        symbol,
-        _scope.createdClass,
-        _scope.functionOf,
-      ),
+      [for (final c in target.creates) _scope.createdClass(c)],
+      [for (final f in target.calls) _scope.functionOf(f)!],
     );
     final entry = HirBlock(function.parameters);
     entry.end(HirReturn(entry.add(HirCall(leaf, entry.parameters))));

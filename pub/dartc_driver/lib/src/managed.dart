@@ -7,13 +7,6 @@ enum HeapResult() {
   reference,
 }
 
-typedef HeapCall = ({
-  String symbol,
-  Declaration declaration,
-  int words,
-  HeapResult result,
-});
-
 /// Word calls available to SDK intrinsics and selectors. A declaration
 /// supplies both the symbol at a use and the definition selected at link.
 enum HeapEntry(
@@ -40,308 +33,159 @@ enum HeapEntry(
   chargeExternal(accountExternal, 1, .none),
   takeCollected(nextAttachment, 0, .reference),
   inFinalizer(runningFinalizer, 0),
+  settle(settleResources, 3, .none),
   closeResources(closeResourcesAtExit, 0, .none),
   disposeArena(disposeHeap, 0, .none);
 
   String get symbol => _serviceSymbol(declaration);
-
-  static HeapCall _call(Declaration id, int words, HeapResult result) => (
-    symbol: _serviceSymbol(id),
-    declaration: id,
-    words: words,
-    result: result,
-  );
-
-  // A known width or element count leaves only the tag to pass.
-  static final _fixed = {
-    for (final MapEntry(:key, :value) in fixedAllocations.entries)
-      key: _call(value, 1, .reference),
-  };
-  static final _array = reserveReferences.symbol;
-  static final _references = {
-    for (final MapEntry(:key, :value) in referenceAllocations.entries)
-      key: _serviceSymbol(value),
-  };
-
-  static final entries = <HeapCall>[
-    for (final e in values) _call(e.declaration, e.words, e.result),
-    ..._fixed.values,
-    for (final id in referenceAllocations.values) _call(id, 1, .reference),
-  ];
-
-  static HeapCall allocation(int fixed, {required bool? references}) =>
-      switch (references) {
-        null => _fixed[fixed] ?? entries[reserve.index],
-        true => entries[reserveReferences.index],
-        false => entries[reserveBytes.index],
-      };
 }
 
-/// A single heap per isolate, including the roots held by the SDK.
-final class ManagedHeap._(final HeapRoots _roots, final bool _collectsAlways) {
-  final _classes = <int, HeapLayout>{};
+/// The tag table is shared by all code in an image. Each instance of the
+/// program needs its own writable storage. Closed commands can specialize
+/// the frame reader to the roots in their machine code.
+final class ManagedHeap(
+  final Map<int, HeapLayout> classes, {
+  final bool everyAllocation = false,
+  HeapRoots roots = const HeapRoots(),
+  FrameUses? frames,
+}) {
   static const format = heapFormat;
   static const storage = heapState;
-  Uint8List get initialState => Uint8List(heapStateBytes);
-
-  HeapPlan get _plan => HeapPlan(
-    _classes.values,
-    everyAllocation: _collectsAlways,
-    roots: _roots,
+  final HeapPlan _plan = HeapPlan(
+    classes.values,
+    everyAllocation: everyAllocation,
+    roots: roots,
+    frames: frames,
   );
 
-  static ManagedHeap? forCalls(
-    Set<String> calls,
-    void Function(ManagedHeap) describe, {
-    required String globals,
-    required int first,
-    required int count,
-    required String? suspended,
-    required bool collectsAlways,
-    required bool sharedClasses,
-  }) {
-    if (!sharedClasses &&
-        !HeapEntry.entries.any((e) => calls.contains(e.symbol))) {
-      return null;
-    }
-    final roots = HeapRoots(
-      globals: globals,
-      first: first,
-      count: count,
-      suspended: suspended,
-    );
-    final heap = ManagedHeap._(roots, collectsAlways);
-    describe(heap);
-    return heap;
-  }
+  int get bytes => _plan.bytes;
 
-  void describeClass(
-    int tag,
-    List<({bool reference, bool weak, bool integer})> fields, {
-    required bool? references,
-    required bool registrations,
+  Iterable<LirFunction> _services(
+    Target target,
+    Set<String> used,
+    String anchor, {
+    InitialGrant? grant,
   }) {
-    final strong = <int>[], observers = <int>[], nativeWords = <int>[];
-    for (final (i, field) in fields.indexed) {
-      if (field.weak) {
-        observers.add(i);
-      } else if (field.reference) {
-        strong.add(i);
-      } else if (registrations && field.integer) {
-        nativeWords.add(i);
+    final calls = {
+      for (final e in HeapEntry.values)
+        if (used.contains(e.symbol)) e.declaration,
+    };
+    if (calls.isEmpty) return const [];
+    final pages = _pages(linux: target.system == .linux);
+    final functions = _plan.services(
+      pages,
+      anchor: anchor,
+      instructionBytes: target.architecture == .arm64 ? 4 : 1,
+      entries: calls,
+      grant: grant,
+      ownsCursor: !used.contains(heapState),
+    );
+    assert(_verifiedHeap(functions, pages));
+    final bodies = {for (final f in functions) f.declaration: f};
+    final work = calls.toList();
+    while (work.isNotEmpty) {
+      final f = bodies[work.removeLast()]!;
+      for (final b in f.blocks) {
+        for (final (_, op) in b.definitions) {
+          if (op case CallDirect(:final target)
+              when bodies.containsKey(target) && calls.add(target)) {
+            work.add(target);
+          }
+        }
       }
     }
-    _classes[tag] = HeapLayout(
-      fields.length,
-      strong,
-      stride: switch (references) {
-        null => 0,
-        true => 8,
-        false => 1,
-      },
-      weak: switch ((observers, nativeWords)) {
-        ([], []) => null,
-        ([final target], []) => WeakFields.reference(target),
-        ([final key, final value], []) => WeakFields.property(key, value),
-        (
-          [final target, final detach, final owner],
-          [final callback, final token, final charge],
-        ) =>
-          WeakFields.attachment(
-            target: target,
-            detach: detach,
-            owner: owner,
-            callback: callback,
-            token: token,
-            charge: charge,
-          ),
-        _ => throw StateError('Invalid observer fields for tag $tag'),
-      },
-    );
+    return functions.where((f) => calls.contains(f.declaration));
   }
+
+  Map<String, Uint8List> _constants(TextSection text, FrameTable frames) => {
+    if (text.relocations.any((r) => r.symbol == heapLayouts))
+      heapLayouts: HeapLayout.encode(classes),
+    if (text.relocations.any((r) => r.symbol == heapSafepoints))
+      heapSafepoints: frames.finish(),
+  };
 }
 
-/// Select the required services after the final call graph is known. The
-/// addresses used by the collector include the complete prefix and all
-/// fragments, after the instruction selectors have relaxed branch widths.
-final class ProgramAssembly(
-  final Target target, {
-  final BridgeCompiler? compiler,
+final _requests = {
+  for (final e in HeapEntry.values) e.symbol,
+  linuxMainStack,
+  heapState,
+};
+
+/// Consume the selected functions, including any startup and library
+/// helpers. Place all code once, then encode return PCs in the final layout.
+({
+  TextSection text,
+  String? entry,
+  Map<String, Uint8List> constants,
+  Map<String, int> zeroFill,
+})
+assembleProgram(
+  Target target,
+  CompiledCode code, {
+  required String anchor,
+  String? entry,
+  TextSection? prefix,
+  ManagedHeap? heap,
+  InitialGrant? grant,
+  Map<String, int> isolated = const {},
+  Set<String> privateFunctions = const {},
+  SsaCodeContract? contract,
 }) {
-  final _points = <Safepoint>[];
-  static final _services = {
-    for (final e in HeapEntry.entries) e.symbol,
-    linuxMainStack,
+  final (:fragments, :imports) = code;
+  final used = _requests.intersection(imports);
+  for (final r in (prefix?.relocations ?? const <Relocation>[]).followedBy(
+    fragments.expand((f) => f.relocations),
+  )) {
+    if (_requests.contains(r.symbol)) used.add(r.symbol);
+  }
+  final stack = used.contains(linuxMainStack) ? linuxMainStackQuery() : null;
+  final leaves = <String>{};
+  for (final fn in [
+    ?stack?.body,
+    if (heap != null) ...heap._services(target, used, anchor, grant: grant),
+  ]) {
+    if (prefix != null && _leaf(fn)) leaves.add(_serviceSymbol(fn.declaration));
+    fragments.add(
+      _compileService(target, fn, imports, _serviceSymbol, isolated: isolated),
+    );
+  }
+  final wrapper = entry == null ? null : _startup(target, entry, fragments);
+  if (wrapper != null) fragments.add(wrapper);
+  late final frames = FrameTable(
+    target.architecture == .arm64 ? 4 : 1,
+    uses: heap!._plan.frames,
+  );
+  final text = TextSection.assemble(
+    fragments,
+    prefix: prefix,
+    frames: heap == null ? null : (anchor: anchor, add: frames.add),
+    leaves: leaves,
+    privateFunctions: privateFunctions,
+  );
+  final constants = {
+    ...?stack?.data,
+    if (heap != null) ...heap._constants(text, frames),
   };
-  static final _requests = {
-    ..._services,
-    heapState,
-    _serviceSymbol(settleResources),
-  };
-  late final _fixed = {..._services, ...?compiler?._symbols.values};
-
-  /// Emit the call using its declared word or platform convention.
-  void call<S>(
-    Assembler code,
-    String symbol,
-    S signature,
-    void Function(String, S) invoke,
-  ) {
-    if (!_fixed.contains(symbol)) {
-      invoke(symbol, signature);
-    } else if (symbol == HeapEntry._array) {
-      code.callWithLength(symbol, HeapEntry._references);
-    } else {
-      code.call(symbol);
-    }
-  }
-
-  void beforeFrame(int pc) => _points.add(Safepoint(pc, const []));
-
-  ManagedFrame frame(int bytes, int outgoingWords, Map<int, int> saved) {
-    final bank = target.architecture == .arm64
-        ? preservedWords
-        : x64.preservedWords;
-    final base = bytes - outgoingWords * 8;
-    return ManagedFrame(_points, bank, {
-      for (final (i, reg) in bank.indexed)
-        if (saved[reg] case final offset?) i: bytes - offset,
-    }, (slot) => base - 8 * slot);
-  }
-
-  // Bound the set by the runtime interface, not the application symbol count.
-  static Set<String> _requested(
-    Set<String> imports,
-    TextSection prefix,
-    List<Fragment> fragments,
-  ) {
-    final used = _requests.intersection(imports);
-    final references = prefix.relocations.followedBy(
-      fragments.expand((f) => f.relocations),
-    );
-    for (final r in references) {
-      if (_requests.contains(r.symbol)) used.add(r.symbol);
-    }
-    return used;
-  }
-
-  NativeObject finish(
-    TextSection prefix, {
-    required int Function(int)? finalOffset,
-    required Set<String> imports,
-    required Map<String, Uint8List> constants,
-    required Map<String, List<String>> tables,
-    required Map<String, DataFragment> objects,
-    required Map<String, int> isolated,
-    required Map<String, String> exports,
-    required String anchor,
-    required String? buildId,
-    ManagedHeap? heap,
-    SsaCodeContract? contract,
-    void Function(int)? onBodies,
-  }) {
-    final bridge = compiler?.compile(
-      imports,
-      everyAllocation: heap?._collectsAlways ?? false,
-      isolated: isolated,
-      contract: contract,
-      callers: prefix.relocations,
-    );
-    final fragments = [...?bridge?.fragments];
-    onBodies?.call(fragments.length);
-    imports.addAll(bridge?.imports ?? const {});
-    final used = _requested(imports, prefix, fragments);
-    final stack = used.contains(linuxMainStack) ? linuxMainStackQuery() : null;
-    if (stack != null) constants.addAll(stack.data);
-    final services = [
-      ?stack?.body,
-      if (heap != null) ..._managedServices(target, heap._plan, used, anchor),
-    ];
-    final leaves = <String>{};
-    for (final fn in services) {
-      final name = _serviceSymbol(fn.declaration);
-      if (_leaf(fn)) leaves.add(name);
-      fragments.add(
-        _compileService(
-          target,
-          fn,
-          imports,
-          _serviceSymbol,
-          isolated: isolated,
-        ),
-      );
-    }
-    late final frames = _frameTable(target, null);
-    final text = TextSection.assemble(
-      fragments,
-      prefix: prefix,
-      frames: heap == null ? null : (anchor: anchor, add: frames.add),
-      // Branch relaxation preserves the order of the emitted calls.
-      prefixMaps: finalOffset == null
-          ? _points
-          : _points.map((p) => p.at(finalOffset(p.offset))),
-      leaves: leaves,
-    );
-    if (heap != null) {
-      constants.addAll(_heapConstants(text, heap._classes, frames));
-    }
-    contract?._recordHeap(constants, heap == null ? 0 : heapStateBytes);
-    return NativeObject(
-      text,
-      externals: imports,
-      constants: constants,
-      tables: tables,
-      objects: objects,
-      buildIdSymbol: buildId,
-      textSymbol: anchor,
-      exports: exports,
-    );
-  }
+  final embedded = isolated.containsKey(heapState);
+  final state = embedded || text.relocations.any((r) => r.symbol == heapState)
+      ? heap!.bytes
+      : 0;
+  contract?._recordHeap(constants, state);
+  return (
+    text: text,
+    entry: wrapper?.symbol ?? entry,
+    constants: constants,
+    zeroFill: {
+      if (!embedded && state != 0) heapState: state,
+      if (wrapper != null) threadPool: threadPoolBytes,
+    },
+  );
 }
 
 bool _leaf(LirFunction fn) => fn.blocks.every(
   (b) =>
       b.definitions.every((d) => d.$2 is! CallDirect && d.$2 is! CallAddress),
 );
-
-Iterable<LirFunction> _managedServices(
-  Target target,
-  HeapPlan plan,
-  Set<String> used,
-  String anchor, {
-  InitialGrant? grant,
-}) {
-  final calls = {
-    if (used.contains(_serviceSymbol(settleResources))) settleResources,
-    for (final e in HeapEntry.entries)
-      if (used.contains(e.symbol)) e.declaration,
-  };
-  if (calls.isEmpty) return const [];
-  final pages = _pages(linux: target.system == .linux);
-  final functions = plan.services(
-    pages,
-    anchor: anchor,
-    instructionBytes: target.architecture == .arm64 ? 4 : 1,
-    entries: calls,
-    grant: grant,
-    ownsCursor: !used.contains(heapState),
-  );
-  assert(_verifiedHeap(functions, pages));
-  final bodies = {for (final f in functions) f.declaration: f};
-  final work = calls.toList();
-  while (work.isNotEmpty) {
-    final f = bodies[work.removeLast()]!;
-    for (final b in f.blocks) {
-      for (final (_, op) in b.definitions) {
-        if (op case CallDirect(:final target)
-            when bodies.containsKey(target) && calls.add(target)) {
-          work.add(target);
-        }
-      }
-    }
-  }
-  return functions.where((f) => calls.contains(f.declaration));
-}
 
 bool _verifiedHeap(List<LirFunction> functions, PageServices pages) {
   final signatures = {
@@ -352,6 +196,13 @@ bool _verifiedHeap(List<LirFunction> functions, PageServices pages) {
     (library: 'libc', name: 'munmap'): 2,
   };
   for (final fn in functions) {
+    for (final entry in HeapEntry.values) {
+      if (entry.declaration != fn.declaration) continue;
+      if (entry.words != fn.parameters.length ||
+          (entry.result == .reference) != fn.signature.returnsReference) {
+        throw StateError('Wrong heap signature for ${entry.symbol}');
+      }
+    }
     verifyLir(fn, signatures);
   }
   return true;

@@ -86,7 +86,7 @@ extension on _Builder {
     final callback = _define(ReadField(owner, 0));
     final detach = key ?? _define(NullLiteral());
     final bytes = charge ?? _define(IntLiteral(0));
-    final entry = _define(NewInstance(sources.resource, 6, storage: .heap));
+    final entry = _define(NewInstance(sources._resource, 6, storage: .heap));
     _putReference(entry, resourceEntry.target, watched);
     _putReference(entry, resourceEntry.detach, detach);
     _putReference(entry, resourceEntry.owner, owner);

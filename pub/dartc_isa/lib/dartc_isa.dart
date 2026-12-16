@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import 'package:dartc_object/dartc_object.dart';
 
+import 'allocation.dart' show ManagedFrame;
+
 /// A position in one instruction stream, bound once, in bytes.
 final class CodeLabel() {
   late final int _offset;
@@ -19,15 +21,19 @@ final class Assembly(
 /// Targets expose their own arithmetic, conditions and addressing modes.
 abstract base class Assembler() {
   int get offset;
+  List<int> get preserved;
+  final safepoints = <Safepoint>[];
+
+  /// Saved word registers and spills use positive distances from FP.
+  ManagedFrame managedFrame(Map<int, int> saved, int Function(int) distance) =>
+      ManagedFrame(safepoints, preserved, saved, distance);
 
   int _at = -1, _register = -1, _literal = 0;
-  int _move = -1;
 
   /// An immediate stays known through fallthrough instructions that leave
   /// its register alone. Every incoming edge starts at a bound label.
-  void noteLiteral(int register, int value, {int move = -1}) {
+  void noteLiteral(int register, int value) {
     _at = offset;
-    _move = move;
     _register = register;
     _literal = value;
   }
@@ -51,17 +57,6 @@ abstract base class Assembler() {
 
   void jump(CodeLabel label);
   void call(String symbol);
-
-  /// The call takes over the complete move of its second argument.
-  /// A label, another instruction or a different width prevents folding.
-  String? foldArgument(int register, int bytes, Map<int, String> targets) {
-    if (_move < 0 || offset - _move != bytes) return null;
-    final target = targets[literalOf(register)];
-    if (target != null) _at = -1;
-    return target;
-  }
-
-  void callWithLength(String symbol, Map<int, String> targets);
 
   void ret();
   void breakpoint();

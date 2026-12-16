@@ -286,7 +286,10 @@ final class ClassTable(
       name,
       type,
       isFinal: element.isFinal && !element.isLate,
-      isWeak: _declarations.pragmaOf(element, 'dartc:weak') != null,
+      observer: switch (_declarations.pragmaOf(element, 'dartc:weak')) {
+        final name? => HirObserver.values.byName(name),
+        null => null,
+      },
       hasKnownStores: type == .reference && !_externalStores.contains(element),
     );
     final isSet = element.isLate ? HirField('$name is set', .boolean) : null;

@@ -132,7 +132,7 @@ extension on _Builder {
       args = [...args, area];
     }
     final bits = target.library.isInSdk || _binding(target) ? 0 : _catchBits;
-    if (bits == 0 || sources.nonthrowingLeaf(target)) {
+    if (bits == 0 || sources._nonthrowingLeaf(target)) {
       final id = request(target, types);
       // A closed object has the same ABI in both directions. A callee
       // may own a native callback even when its caller needs only fields.
@@ -143,7 +143,9 @@ extension on _Builder {
           _sharedWords(target, types)) {
         sources.managedCalls[id] = target;
       }
-      return _define(StaticCall(id, args, signature: _callSignature(target)));
+      return _define(
+        StaticCall(id, args, signature: _callSignature(target, types)),
+      );
     }
     if (target.returnType.isDartCoreDouble ||
         _recordWidth(target.returnType) != 0) {
@@ -157,7 +159,7 @@ extension on _Builder {
       StaticCall(request(target, [...types, _CatchMode(bits)]), [
         ...args,
         status,
-      ], signature: _callSignature(target)),
+      ], signature: _callSignature(target, types)),
     );
     final tag = _define(ReadCell(status, 0));
     final failures = [

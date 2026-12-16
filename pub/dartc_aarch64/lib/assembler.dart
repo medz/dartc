@@ -1,6 +1,7 @@
 import 'package:dartc_isa/dartc_isa.dart';
 import 'package:dartc_object/dartc_object.dart';
 
+import 'src/allocation.dart' show preservedWords;
 import 'src/encoding.dart' as a64;
 
 export 'src/encoding.dart' show Condition;
@@ -45,6 +46,9 @@ final class Arm64Assembler() extends Assembler {
   final _refs = <Relocation>[];
 
   @override
+  List<int> get preserved => preservedWords;
+
+  @override
   int get offset => _words.length;
 
   @override
@@ -59,7 +63,9 @@ final class Arm64Assembler() extends Assembler {
         _words.readWord(at) | distance.toUnsigned(bits) << (bits == 19 ? 5 : 0),
       );
     }
-    return Assembly(TextSection.take(_words.bytes(), symbols, _refs));
+    return Assembly(
+      TextSection.take(_words.bytes(), symbols, _refs, safepoints),
+    );
   }
 
   void _emit(int word) => _words.word(word);
@@ -70,11 +76,10 @@ final class Arm64Assembler() extends Assembler {
   @override
   void constant(int d, int value) {
     if (d != 31 && literalOf(d) == value) return;
-    final start = offset;
     for (final word in a64.materialize(d, value)) {
       _emit(word);
     }
-    noteLiteral(d, value, move: start);
+    noteLiteral(d, value);
   }
 
   @override
@@ -336,14 +341,6 @@ final class Arm64Assembler() extends Assembler {
   void call(String symbol) {
     _refs.add(Relocation(offset, .call26, symbol));
     _emit(a64.call(0));
-  }
-
-  @override
-  void callWithLength(String symbol, Map<int, String> targets) {
-    final target = foldArgument(1, 4, targets);
-    if (target == null) return call(symbol);
-    _words.setWord(offset - 4, a64.call(0));
-    _refs.add(Relocation(offset - 4, .call26, target));
   }
 
   void address(int d, String symbol) {

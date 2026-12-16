@@ -21,7 +21,7 @@ final class _Shapes(final List<_Witness> choices, {required final bool boxed})
 extension on _Builder {
   _Shapes _shape(DartType type, {required bool boxed, bool freshList = false}) {
     type = type.extensionTypeErasure;
-    final tags = sources.typeTags;
+    final tags = sources._typeTags;
     return _Shapes([
       (
         type: type,

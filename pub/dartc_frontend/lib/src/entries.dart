@@ -1,11 +1,11 @@
 part of '../dartc_frontend.dart';
 
-extension on _FunctionSources {
+extension on LibraryMir {
   Iterable<List<_Kind>> _entries(
     TopLevelFunctionElement e,
     bool executable,
   ) sync* {
-    final kinds = signature(e, executable) ? _declaredKinds(e, objects) : null;
+    final kinds = _canBuild(e, executable) ? _declaredKinds(e, _objects) : null;
     if (kinds != null) yield kinds;
     if (_referenceEntry(e, kinds) case final shared?) yield shared;
   }
@@ -63,12 +63,11 @@ List<_Kind>? _referenceEntry(TopLevelFunctionElement e, List<_Kind>? local) {
   return types;
 }
 
-/// A bridge entry must use the representation its callers know.
-bool _hasBridgeAbi(
+bool _hasDeclaredAbi(
   ExecutableElement e,
   MirFunction body,
   _Objects objects,
-  List<_Kind> types,
+  bool managed,
 ) {
   bool passes(DartType type) =>
       _representation(type) != .managed || objects.closed(type) != null;
@@ -76,7 +75,7 @@ bool _hasBridgeAbi(
       !e.library.isInSdk &&
       body.parameters.length == e.formalParameters.length &&
       e.formalParameters.every((p) => p.isRequiredPositional) &&
-      (types.contains(_Value.managed) ||
+      (managed ||
           passes(e.returnType) &&
               e.formalParameters.every((p) => passes(p.type))) &&
       body.blocks.every(
@@ -89,7 +88,7 @@ extension on _Builder {
     final words = _referenceEntry(e, null);
     return words != null &&
         types.length == words.length &&
-        sources.objects.closed(e.returnType) != null &&
+        sources._objects.closed(e.returnType) != null &&
         types.indexed.every(
           (p) => words[p.$1] == _Value.managed
               ? p.$2 is _Instances

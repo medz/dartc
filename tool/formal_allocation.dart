@@ -1,6 +1,6 @@
 part of 'formal.dart';
 
-/// Exercise each private allocation entry and both sides of the cutoff.
+/// Bind both allocation calls to their physical argument registers.
 /// Each return PC must find the root selected at that call site.
 int _allocationSites(List<String> lines) {
   final start = lines.length;
@@ -13,49 +13,32 @@ int _allocationSites(List<String> lines) {
 void _allocationImage(List<String> lines, Target target) {
   final arm = target.architecture == .arm64;
   final Assembler a = arm ? Arm64Assembler() : X64Assembler();
-  final program = ProgramAssembly(target);
-  final frame = program.frame(48, 1, {});
-  final arg = arm ? 1 : 6;
+  final frame = a.managedFrame({}, (slot) => 40 - 8 * slot);
   final inputs = [
-    for (var n = 0; n <= 6; n++) (true, arg, n, false),
-    (true, arg, 2, true),
-    (true, 2, 3, false),
-    for (final n in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 15]) (false, arg, n, false),
+    for (final array in [true, false])
+      for (final n in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 15]) (array, n),
   ];
-  final names = <String>{};
   final fields = <int>{};
   final starts = <int>[];
   final far = CodeLabel();
   a.jump(far);
-  for (final (i, (array, reg, n, incoming)) in inputs.indexed) {
+  for (final (i, (array, n)) in inputs.indexed) {
     starts.add(a.offset);
     final tag = array ? 3 : n + 4;
     if (!array) fields.add(n);
     final width = array ? heapFormat.payload : heapFormat.allocationSize(n);
-    final entry = HeapEntry.allocation(width, references: array ? true : null);
-    if (entry.result != .reference) throw StateError('Unrooted allocation');
-    names.add(entry.symbol);
+    final entry = array ? HeapEntry.reserveReferences : HeapEntry.reserve;
+    if (entry.result != .reference || entry.words != 2) {
+      throw StateError('Wrong allocation signature');
+    }
     a.constant(arm ? 0 : 7, tag);
-    if (entry.words == 2) a.constant(reg, array ? n : width);
-    if (incoming) a.bind(CodeLabel());
-    program.call(
-      a,
-      entry.symbol,
-      entry.words,
-      (s, _) => throw StateError('Expected a heap call to $s'),
-    );
+    a.constant(arm ? 1 : 6, array ? n : width);
+    a.call(entry.symbol);
     frame.safepoint(a.offset, [.inSlot(i % 4)]);
   }
   _distantTarget(a, far);
   final built = a.finish({'anchor': 0});
-  final (text, maps) = _finishSites(
-    program,
-    built,
-    {heapState: 0},
-    fields,
-    names,
-    lines,
-  );
+  final (text, maps) = _finishSites(target, built, fields, lines);
   final trace = _HeapTrace(arm ? 4 : 1, target.system == .linux)
     ..data(heapSafepoints, maps);
   _checkSites(lines, inputs, starts, built, text, trace);
@@ -63,7 +46,7 @@ void _allocationImage(List<String> lines, Target target) {
 
 void _checkSites(
   List<String> lines,
-  List<(bool, int, int, bool)> inputs,
+  List<(bool, int)> inputs,
   List<int> starts,
   Assembly built,
   TextSection text,
@@ -76,40 +59,33 @@ void _checkSites(
       .where((r) => r.offset < built.text.bytes.length)
       .toList();
   if (calls.length != inputs.length) throw StateError('Missing allocation');
-  for (final (i, (array, reg, n, incoming)) in inputs.indexed) {
+  for (final (i, (array, n)) in inputs.indexed) {
     final call = calls[i];
     if (call.addend != 0 ||
         !text.symbols.containsKey(call.symbol) ||
         call.kind != (arm ? RelocationKind.call26 : RelocationKind.call32)) {
       throw StateError('Unresolved allocation');
     }
-    final symbol = call.symbol;
-    final int dest;
-    if (array) {
-      dest = symbol == 'dartc:runtime.allocateReferences'
-          ? 0
-          : _encodedSize(symbol, 'references') + 1;
-    } else {
-      dest = symbol == 'dartc:runtime.initialize'
-          ? 0
-          : _encodedSize(symbol, 'allocate');
-    }
+    final dest = switch (call.symbol) {
+      'dartc:runtime.allocateReferences' => true,
+      'dartc:runtime.initialize' => false,
+      _ => throw StateError('Unexpected allocation symbol ${call.symbol}'),
+    };
     final pc = call.offset + 4;
     final start = built.finalOffset?.call(starts[i]) ?? starts[i];
     final bytes = Uint8List.sublistView(text.bytes, start, pc);
     final code = arm ? Uint32List.sublistView(bytes) : bytes;
     final at = trace.call(lookupFrame, [pc]);
     final roots = [trace.load(at, 1), trace.load(at + 1, 1)];
-    final site = array ? 'arraySite $arm $incoming $reg' : 'fixedSite $arm';
     void check(
       bool ok, {
-      int? target,
+      bool? target,
       int? address,
       List<int>? words,
       List<int>? live,
     }) {
       lines.add(
-        'example : allocation.$site $n ${5 - i % 4} '
+        'example : allocation.site $arm $array $n ${5 - i % 4} '
         '${target ?? dest} ${address ?? pc - start} ${words ?? code} '
         '${live ?? roots} = $ok := by decide +kernel',
       );
@@ -117,7 +93,8 @@ void _checkSites(
 
     check(true);
     if (n == 2 || n == 8) {
-      check(false, target: dest + 1);
+      check(false, target: !dest);
+      check(false, words: [...code]..[arm ? 1 : 5] ^= 1);
       check(false, address: pc - start + (arm ? 4 : 1));
       check(false, words: [...code]..last ^= 1);
       check(false, live: [roots.first + 1, 0]);
@@ -125,57 +102,26 @@ void _checkSites(
   }
 }
 
-int _encodedSize(String symbol, String operation) {
-  final prefix = 'dartc:runtime.$operation';
-  if (!symbol.startsWith(prefix)) throw StateError('Unexpected entry $symbol');
-  return int.parse(symbol.substring(prefix.length));
-}
-
 (TextSection, Uint8List) _finishSites(
-  ProgramAssembly assembly,
+  Target target,
   Assembly built,
-  Map<String, int> isolated,
   Set<int> widths,
-  Set<String> names,
   List<String> lines,
 ) {
-  final heap = ManagedHeap.forCalls(
-    names,
-    (heap) {
-      heap.describeClass(3, [], references: true, registrations: false);
-      for (final n in widths) {
-        heap.describeClass(
-          n + 4,
-          [
-            for (var i = 0; i < n; i++)
-              (reference: i.isEven, weak: false, integer: i.isOdd),
-          ],
-          references: null,
-          registrations: false,
-        );
-      }
-    },
-    globals: 'globals',
-    first: 0,
-    count: 0,
-    suspended: null,
-    collectsAlways: false,
-    sharedClasses: true,
-  );
-  final data = <String, Uint8List>{};
-  final object = assembly.finish(
-    built.text,
-    finalOffset: built.finalOffset,
-    imports: names,
-    constants: data,
-    tables: {},
-    objects: {},
-    isolated: isolated,
-    exports: {},
+  final heap = ManagedHeap({
+    3: HeapLayout(0, [], stride: 8),
+    for (final n in widths)
+      n + 4: HeapLayout(n, [for (var i = 0; i < n; i += 2) i]),
+  });
+  final object = assembleProgram(
+    target,
+    (fragments: [], imports: <String>{}),
+    prefix: built.text,
+    isolated: {heapState: 0},
     anchor: 'anchor',
-    buildId: null,
     heap: heap,
   );
+  final data = object.constants;
   // Read the table selected by the final relocations. Derive the strong
   // offsets from the input fields, independently of the descriptor.
   final table = ByteData.sublistView(data[heapLayouts]!);

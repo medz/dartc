@@ -88,35 +88,37 @@ LirFunction propertyAccess({required bool write, bool local = false}) {
 /// A cleared owner cancels the event. No collection can interrupt the walk.
 LirFunction eventRemoval({bool local = false}) {
   final f = WordBuilder(detachEvents);
-  final b = f.block(2), loop = f.block(1), visit = f.block();
+  final b = f.block(2), loop = f.block(2), visit = f.block();
   final unlink = f.block(), push = local ? null : f.block(), done = f.block();
   final [owner, key] = b.parameters;
   final zero = b.number(0);
-  b.end = Jump(loop.edge([owner]));
-  final prev = loop.parameters.single;
   final next = heapFormat.offsetOf(eventEntry.next);
-  final item = loop.add(LoadReference(prev, next));
+  b.end = Jump(loop.edge([owner, b.add(LoadReference(owner, next))]));
+  final [prev, item] = loop.parameters;
   loop.end = Branch(item, visit.edge(), done.edge());
+  final tail = visit.add(LoadReference(item, next));
   final token = visit.add(
     LoadReference(item, heapFormat.offsetOf(eventEntry.detach)),
   );
   visit.end = Branch(
     visit.add(EqualI64(token, key)),
     unlink.edge(),
-    loop.edge([item]),
+    loop.edge([item, tail]),
   );
-  final tail = unlink.add(LoadReference(item, next));
   unlink.add(StoreWord(prev, tail, .word, next));
-  for (final i in [
-    eventEntry.next,
-    eventEntry.token,
-    eventEntry.target,
-    eventEntry.detach,
-    eventEntry.owner,
-  ]) {
-    unlink.add(StoreWord(item, zero, .word, heapFormat.offsetOf(i)));
+  // Only a queued delivery can still name an unlinked entry.
+  if (!local) {
+    for (final i in [
+      eventEntry.next,
+      eventEntry.token,
+      eventEntry.target,
+      eventEntry.detach,
+      eventEntry.owner,
+    ]) {
+      unlink.add(StoreWord(item, zero, .word, heapFormat.offsetOf(i)));
+    }
   }
-  _afterStore(unlink, prev, push, loop.edge([prev]));
+  _afterStore(unlink, prev, push, loop.edge([prev, tail]));
   done.end = Return(zero);
   return f.finish(signature: const CallSignature(references: {0, 1}));
 }

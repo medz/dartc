@@ -187,7 +187,7 @@ final class _Collector(
     if (reuse) {
       _clear(
         sized,
-        sized.offset(heap, _leases),
+        sized.offset(heap, _free),
         sized.offset(heap, heapStateBytes),
         finish,
       );

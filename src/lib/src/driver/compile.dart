@@ -10,15 +10,15 @@ import 'package:dartc_compiler/source.dart';
 import 'package:dartc_compiler/translate.dart';
 import 'package:dartc_driver/dartc_driver.dart'
     show
-        BridgeCompiler,
+        DartLinkage,
+        EmitDart,
         CExport,
-        linkExecutable,
+        linkNativeExecutable,
         writeNativeLibrary,
         ObjectPlan,
-        noBridge,
         SsaCodeContract,
         SsaCommandFallback,
-        SsaCommandImage,
+        SsaCommand,
         AssetDemands,
         SsaObjectContract;
 
@@ -137,13 +137,16 @@ ExecutableBuild Function() _prepareExecutable(
     collectsAlways: options.collectsAlways,
     contract: contract,
   );
-  if (command case SsaCommandImage(image: (:final bytes, :final functions))) {
-    return () => (
-      bytes: bytes,
-      backend: ExecutableBackend.ssa,
-      functions: (pub: functions, all: functions),
-      fallback: null,
-    );
+  if (command case SsaCommand(:final emit)) {
+    return () {
+      final (:bytes, :functions) = emit();
+      return (
+        bytes: bytes,
+        backend: ExecutableBackend.ssa,
+        functions: (pub: functions, all: functions),
+        fallback: null,
+      );
+    };
   }
   if (command case SsaCommandFallback refusal) {
     problem = SourceProblem(
@@ -156,28 +159,28 @@ ExecutableBuild Function() _prepareExecutable(
       throw CompileFailure([problem.because('this executable requires SSA')]);
     }
   }
+  final linked = plan?.open();
   final module = translateProgram(
     program,
     target: target,
     checksAssertions: options.checksAssertions,
-    bridge: plan?.bridge ?? noBridge,
+    linked: linked,
     assets: assets,
   );
-  final compiler = plan?.bridgeCompiler(executable: true);
+  final compiler = linked?.emit;
   return () {
-    var owned = 0;
-    final code = _emit(
+    final (object: code, :entry, :owned) = _emit(
       module,
       options,
       compiler: compiler,
       contract: contract,
-      onBodies: (count) => owned = count,
+      entry: entrySymbol,
     );
     return (
-      bytes: linkExecutable(
+      bytes: linkNativeExecutable(
         code,
         target,
-        entry: entrySymbol,
+        entry: entry!,
         identifier: Uri.file(path).pathSegments.last,
         namesFunctions: options.namesFunctions,
       ),
@@ -266,7 +269,7 @@ Future<({Uint8List bytes, String header})> buildLibrary(
   return Future.microtask(
     () => (
       bytes: writeNativeLibrary(
-        _emit(module, options),
+        _emit(module, options).object,
         options.target,
         kind,
         name: name,
@@ -303,24 +306,26 @@ _LibraryBuild Function() _prepareObject(
   final object = plan.library(contract: contract);
   if (object != null) return () => write(object);
   contract?.beforeLegacyCode();
+  final linked = plan.open();
   final module = translateExports(
     program,
     api.entries,
     target: options.target,
     checksAssertions: options.checksAssertions,
-    bridge: plan.bridge,
+    linked: linked,
   );
-  final compiler = plan.bridgeCompiler();
-  return () =>
-      write(_emit(module, options, compiler: compiler, contract: contract));
+  final compiler = linked.emit;
+  return () => write(
+    _emit(module, options, compiler: compiler, contract: contract).object,
+  );
 }
 
-NativeObject _emit(
+EmittedCode _emit(
   HirModule module,
   CompileOptions options, {
-  BridgeCompiler? compiler,
+  EmitDart? compiler,
   SsaCodeContract? contract,
-  void Function(int)? onBodies,
+  String? entry,
 }) {
   final optimizesLowering = options.optimizations.contains(
     Optimization.foldLir,
@@ -336,6 +341,6 @@ NativeObject _emit(
     target: options.target,
     compiler: compiler,
     contract: contract,
-    onBodies: onBodies,
+    entry: entry,
   );
 }

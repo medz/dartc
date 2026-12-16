@@ -57,12 +57,15 @@ Future<T> _withEntry<T>(
 Future<Map<Declaration, MirFunction>> _userMir(String source) => _withEntry(
   source,
   (units, entry) {
-    final mir = buildLibraryMir(units, entry: entry, services: libraryServices);
-    final result = {for (final f in mir.functions) f.declaration: f};
-    for (final f in mir.functions) {
+    final functions = LibraryMir(
+      units,
+      entry: entry,
+      services: libraryServices,
+    ).command();
+    final result = {for (final f in functions) f.declaration: f};
+    for (final f in functions) {
       verifyMir(f, .frontend, {
-        for (final body in mir.functions)
-          body.declaration: body.parameters.length,
+        for (final body in functions) body.declaration: body.parameters.length,
       }, structured: true);
     }
     return result;
