@@ -14,17 +14,16 @@ extension _NativeThreads on _Codegen {
   );
 
   /// Analyze the exact bodies being emitted, including any loop formation.
-  (List<MirFunction>, List<Fragment>) _parallelize(
-    List<MirFunction> bodies,
+  (Map<Declaration, MirFunction>, List<Fragment>) _parallelize(
+    Map<Declaration, MirFunction> bodies,
     Iterable<Declaration> roots, {
     required bool transfers,
     required bool checkBridgeStack,
     required bool persistent,
   }) {
     if (parallel.maximum == 0) return (bodies, const []);
-    final byId = {for (final body in bodies) body.declaration: body};
     final work = scalarWork(
-      bodies,
+      bodies.values,
       scalars: _scalars,
       frameBytes: (body) => integerFrameBound(body.lower()),
     );
@@ -32,8 +31,8 @@ extension _NativeThreads on _Codegen {
       for (final MapEntry(key: id, value: bounds) in work.entries)
         if (bounds.counter != null &&
             bounds.stackBytes + sumRangeValues * 8 <= _uncheckedStackBytes &&
-            byId[id]!.valueLimit + sumRangeValues <= _maxMirValues)
-          id: ?sumRange(byId[id]!, (
+            bodies[id]!.valueLimit + sumRangeValues <= _maxMirValues)
+          id: ?sumRange(bodies[id]!, (
             library: 'dartc:sum',
             name: symbols[id]!,
           ), work: work),
@@ -42,7 +41,7 @@ extension _NativeThreads on _Codegen {
     Declaration worker(Declaration id) => entries.putIfAbsent(id, () {
       final entry = (library: 'dartc:worker', name: symbols[id]!);
       final range = ranges[id]?.body;
-      return workerEntry(entry, range ?? byId[id]!, reduction: range != null);
+      return workerEntry(entry, range ?? bodies[id]!, reduction: range != null);
     }).declaration;
 
     final scheduled = ParallelCalls(
@@ -65,14 +64,14 @@ extension _NativeThreads on _Codegen {
       launchNanos: 5 * _launchNanos,
     );
     if (checkBridgeStack && entries.isNotEmpty) {
-      _fitBridge(byId, scheduled, entries, runtime);
+      _fitBridge(bodies, scheduled, entries, runtime);
     }
     // An adapter for a range bypasses the original function. Keep that
     // function only if another caller or an external entry still needs it.
     if (entries.keys.any(ranges.containsKey)) {
       final live = _references(
         {
-          for (final body in scheduled) body.declaration: body,
+          ...scheduled,
           for (final range in ranges.values) range.body.declaration: range.body,
         },
         [
@@ -80,12 +79,10 @@ extension _NativeThreads on _Codegen {
           for (final id in entries.keys) ranges[id]?.body.declaration ?? id,
         ],
       );
-      scheduled.removeWhere((body) => !live.contains(body.declaration));
+      scheduled.removeWhere((id, _) => !live.contains(id));
     }
     final helpers = _threadCode(entries, ranges, transfers, runtime);
-    for (final body in scheduled) {
-      _verifyMir(body, .functionOptimization, closed: true);
-    }
+    _verifyPrepared(scheduled.values);
     return (scheduled, helpers);
   }
 
@@ -100,7 +97,7 @@ extension _NativeThreads on _Codegen {
   /// Keep the original bodies below any entry outside the allowance.
   void _fitBridge(
     Map<Declaration, MirFunction> original,
-    List<MirFunction> scheduled,
+    Map<Declaration, MirFunction> scheduled,
     Map<Declaration, LirFunction> entries,
     List<LirFunction> runtime,
   ) {
@@ -112,12 +109,11 @@ extension _NativeThreads on _Codegen {
           entries.values.map(integerFrameBound).reduce(max) +
           sumRangeValues * 8,
     )[runRanges]!;
-    final plan = {for (final body in scheduled) body.declaration: body};
     final bounded = _boundedBridge(
       original,
       _scalars,
       imports.keys,
-      plan: plan,
+      plan: scheduled,
       dispatch: extra,
     );
     final serial = _references(original, [
@@ -125,12 +121,10 @@ extension _NativeThreads on _Codegen {
         if (!bounded.contains(id)) id,
     ]);
     if (serial.isEmpty) return;
-    for (final (i, body) in scheduled.indexed) {
-      if (serial.contains(body.declaration)) {
-        scheduled[i] = original[body.declaration]!;
-      }
-    }
-    final used = {for (final body in scheduled) ...body.callees};
+    scheduled.updateAll(
+      (id, body) => serial.contains(id) ? original[id]! : body,
+    );
+    final used = {for (final body in scheduled.values) ...body.callees};
     entries.removeWhere((_, f) => !used.contains(f.declaration));
   }
 

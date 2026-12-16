@@ -26,7 +26,7 @@ Future<int> _borrowedChains(List<String> lines) async {
   );
   final bodies = {for (final b in src.values) b.declaration: b.optimize()};
   final main = bodies[entry]!;
-  final inputs = CallInputs(bodies.values.toList(), [entry], closed: calls);
+  final inputs = CallInputs(bodies, [entry], closed: calls);
   final counts = {
     for (final b in library.values) b.declaration: b.parameters.length,
     for (final t in main.callees)
@@ -264,9 +264,11 @@ MirFunction _lateUse(
     ], b.end),
   ]);
   verifyMir(later, .functionOptimization, arities);
-  final inputs = CallInputs({...bodies, f.declaration: later}.values.toList(), [
-    f.declaration,
-  ], closed: calls);
+  final inputs = CallInputs(
+    {...bodies, f.declaration: later},
+    [f.declaration],
+    closed: calls,
+  );
   final actual = inputs.arities(arities)!;
   if (calls.collecting.any((t) => actual[t] != arities[t])) {
     throw StateError('A later read still needs the original chain.');
@@ -302,7 +304,7 @@ void _destinationChecks(
     final roots = [first, if (exported) target, if (other != null) peer];
     final all = [...bodies, ?other];
     final clients = [main, ?other];
-    final inputs = CallInputs(all, roots, closed: calls);
+    final inputs = CallInputs(_byDeclaration(all), roots, closed: calls);
     var exposed = roots.contains(target);
     final arities = inputs.arities({
       ...counts,

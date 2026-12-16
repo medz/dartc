@@ -37,7 +37,7 @@ void _checkVoidExits(
       [display, w],
       returnsNull: const {decimalLine, consoleLine},
       terminates: commandError,
-    );
+    ).values.toList();
     for (final body in [w, sink, display, actual]) {
       verifyMir(body, .functionOptimization, {
         decimalLine: 1,

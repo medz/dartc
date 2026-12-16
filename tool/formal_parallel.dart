@@ -278,7 +278,7 @@ MirFunction _scheduleGroup(
     minimumIterations: _minimum,
     stackBytes: _stack,
     maxValues: 4096,
-  ).schedule([...bodies, caller], work).last;
+  ).schedule(_byDeclaration([...bodies, caller]), work)[caller.declaration]!;
   _rewrote(entries.length, 'ParallelCalls.schedule');
   verifyMir(result, .functionOptimization, {
     for (final body in [...bodies, caller])

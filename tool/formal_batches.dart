@@ -34,7 +34,9 @@ Future<void> _checkBatches(StringBuffer out) async {
     final caller = _progression(original, start, stop, stride);
     final loop = repeatedCall(caller)!;
     _checkSchedule(out, caller, loop, display.declaration, start, stop, stride);
-    final inputs = CallInputs([caller, display, writer], [caller.declaration]);
+    final inputs = CallInputs(_byDeclaration([caller, display, writer]), [
+      caller.declaration,
+    ]);
     for (final target in Target.values) {
       final linux = target != Target.macosArm64;
       final plan = lineCommand(inputs, linux: linux, vector: true)!;
@@ -195,7 +197,9 @@ void _refuseBatches(MirFunction f, MirFunction display, MirFunction writer) {
           (id, o is IntAnd ? IntAdd(o.left, o.right) : o),
       ], b.end),
   ]);
-  final inputs = CallInputs([f, unsafe, writer], [f.declaration]);
+  final inputs = CallInputs(_byDeclaration([f, unsafe, writer]), [
+    f.declaration,
+  ]);
   if (lineCommand(inputs, linux: false, vector: true) != null) {
     throw StateError('Unbounded result aliases a command error.');
   }

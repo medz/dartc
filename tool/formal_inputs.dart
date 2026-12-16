@@ -1,5 +1,9 @@
 part of 'formal.dart';
 
+Map<Declaration, MirFunction> _byDeclaration(Iterable<MirFunction> bodies) => {
+  for (final f in bodies) f.declaration: f,
+};
+
 /// Give the generated recursive examples a known caller too, checking
 /// all the field loads from both even and odd batch sizes on dirty memory.
 CallInputs _chainSource(MirFunction loop, int n) {
@@ -14,7 +18,7 @@ CallInputs _chainSource(MirFunction loop, int n) {
     ], Return(result)),
   ]);
   verifyMir(caller, .functionOptimization, {_outside: 0, loop.declaration: 1});
-  return CallInputs([caller, loop], [_outside]);
+  return CallInputs(_byDeclaration([caller, loop]), [_outside]);
 }
 
 /// Encode the original incoming arguments, never the incoming-edge index
@@ -51,7 +55,7 @@ Future<int> _chainInputs(List<String> lines) async {
           leaves.inline(body, maxValues: arm.maxValues ~/ 2).optimize(),
     ];
     final ids = {for (final (i, b) in bodies.indexed) b.declaration: i};
-    final inputs = CallInputs(bodies, [entry]);
+    final inputs = CallInputs(_byDeclaration(bodies), [entry]);
     _checkIndex(lines, bodies.indexed.toList(), [
       for (final e in ids.entries) (e.value, inputs[e.key]!),
     ], swap: count == 0);
@@ -85,7 +89,7 @@ Future<int> _chainInputs(List<String> lines) async {
     if (actual.maximum != expected || actual.fixed != (lengths.length == 1)) {
       throw StateError('Changed input in $path');
     }
-    final external = CallInputs(bodies, [entry, owner]);
+    final external = CallInputs(_byDeclaration(bodies), [entry, owner]);
     if (external.length(owner, op.length) != null) {
       throw StateError('External call to ${owner.name} can supply any value');
     }

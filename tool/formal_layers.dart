@@ -33,7 +33,7 @@ Future<int> _layers(List<String> lines) async {
       retainingNothing: {reader, builder},
       givingBack: <Declaration>{},
     );
-    final inputs = CallInputs(bodies, [owner], closed: calls);
+    final inputs = CallInputs(_byDeclaration(bodies), [owner], closed: calls);
     final counts = {
       for (final f in library.values) f.declaration: f.parameters.length,
       for (final f in main.callees)

@@ -80,17 +80,16 @@ final class _Codegen(
         prepared = _reachable({...prepared, ...folded}, roots);
       }
     }
-    final ordered = prepared.values.toList();
-    final needsClassTags = !simplifies || ordered.any(_readsTags);
+    final needsClassTags = !simplifies || prepared.values.any(_readsTags);
     final heapCalls = usesHeap
         ? _heapCalls(
             prepared,
             imports: checkBridgeStack ? imports.keys : const [],
           )
         : noHeapCalls;
-    if (checkBridgeStack) _verifyPrepared(ordered);
+    if (checkBridgeStack) _verifyPrepared(prepared.values);
     final (scheduled, helpers) = _parallelize(
-      ordered,
+      prepared,
       roots.followedBy(contract?.requiredBodies ?? const []),
       transfers: transfers,
       checkBridgeStack: checkBridgeStack,
@@ -145,7 +144,7 @@ final class _Codegen(
 
   (Iterable<MirFunction>, CallInputs?, LirFunction?, Map<Declaration, int>?)
   _outputs(
-    List<MirFunction> bodies,
+    Map<Declaration, MirFunction> bodies,
     Iterable<Declaration> roots,
     HeapCalls closed, {
     required bool command,
@@ -153,20 +152,18 @@ final class _Codegen(
     required bool batch,
     required _Arguments mode,
   }) {
-    if (!simplifies) return (bodies, null, null, _signatures);
+    if (!simplifies) return (bodies.values, null, null, _signatures);
     if (command) {
-      final render = decimalOutputs(bodies);
-      if (render.isNotEmpty) {
-        bodies = [for (final f in bodies) render[f.declaration] ?? f];
-      }
+      final render = decimalOutputs(bodies.values);
+      if (render.isNotEmpty) bodies = {...bodies, ...render};
       if (analyze) {
         bodies = forwardVoidExits(
-          bodies,
+          bodies.values,
           returnsNull: const {consoleLine, decimalLine},
           terminates: commandError,
         );
       }
-      if (_signatures != null) _verifyPrepared(bodies);
+      if (_signatures != null) _verifyPrepared(bodies.values);
     }
     final inputs = analyze ? CallInputs(bodies, roots, closed: closed) : null;
     final base = inputs?.arities(_signatures) ?? _signatures;
@@ -177,7 +174,7 @@ final class _Codegen(
             vector: mode == .vector,
           )
         : null;
-    if (run == null) return (bodies, inputs, null, base);
+    if (run == null) return (bodies.values, inputs, null, base);
     _verifyPrepared(run.producers.values);
     final arities = base == null ? null : {...base, ...run.arities};
     return (run.producers.values, inputs, run.entry, arities);

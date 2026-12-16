@@ -124,7 +124,7 @@ Map<_Input, List<_Input>> _argumentSources(
 /// Trace an input through the incoming edges of block and function
 /// parameters. Stop at literals and refuse unknown callers or producers.
 final class CallInputs(
-  final List<MirFunction> bodies,
+  final Map<Declaration, MirFunction> _functions,
   final Iterable<Declaration> roots, {
   final HeapCalls closed = noHeapCalls,
 }) {
@@ -143,7 +143,7 @@ final class CallInputs(
     };
   }
 
-  late final _functions = {for (final f in bodies) f.declaration: f};
+  Iterable<MirFunction> get bodies => _functions.values;
   MirFunction? operator [](Declaration id) => _functions[id];
 
   late final _incoming = _index();

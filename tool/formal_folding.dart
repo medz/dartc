@@ -24,7 +24,7 @@ Future<int> _foldedBodies(List<String> lines) async {
     for (final body in lib.values)
       inline.inline(body, maxValues: arm.maxValues ~/ 2).optimize(),
   ];
-  final inputs = CallInputs(bodies, [main]);
+  final inputs = CallInputs(_byDeclaration(bodies), [main]);
   final functions = [
     for (final body in bodies)
       body.lower(inputs: inputs, needsClassTags: false, literal: (s) => s),
