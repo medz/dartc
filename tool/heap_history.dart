@@ -59,6 +59,49 @@ extension on _Comparison {
       final long = _reference(p, kernel, longer!, expected.value, more, copies);
       _hot('$name ($kernel)', short, long, more - work);
     }
+    if (kind == 'sieve' && _host == 'linux-x64') {
+      _sievePhases(answer, 4);
+      _sievePhases(expected.value, 4 * copies);
+    }
+  }
+
+  // Separate diagnostics after the uninstrumented comparisons.
+  void _sievePhases(String answer, int rounds) {
+    final read = referenceSources('bench/history.md', scratch);
+    for (final (name, kernel) in [('C', 'kernel.c'), ('ASM', 'x64.S')]) {
+      _run('clang', [
+        '-O2',
+        '-g0',
+        '-fwrapv',
+        '-DROUNDS=$rounds',
+        '-DPACKED',
+        '-DTRIANGLE',
+        '-DPHASES',
+        read('sieve.caller.c'),
+        read('packed.$kernel'),
+        '-o',
+        path(name),
+      ]);
+    }
+    File(path('C')).copySync(path('control'));
+    const pairs = ['C', 'ASM', 'control'];
+    print('Sieve phases, $rounds pairs. Mark and count in nanoseconds.');
+    for (var i = -1; i < 24; i++) {
+      final row = [
+        for (var j = 0; j < 3; j++) pairs[(i ~/ 2 + (i.isEven ? j : -j)) % 3],
+      ];
+      for (final name in row) {
+        final result = _run(path(name), const []);
+        if (!result.startsWith(answer)) throw StateError('Sieve phases: $name');
+        final [mark, count] = result
+            .substring(answer.length)
+            .trim()
+            .split(' ')
+            .map(int.parse)
+            .toList();
+        print('sieve-phases $rounds $i $name $mark $count');
+      }
+    }
   }
 
   Map<String, double> _reference(
