@@ -275,12 +275,19 @@ void _properties(List<String> lines, _HeapTrace m) {
           int? prior,
           List<int>? loads,
           bool omit = false,
+          List<(int, int, int)>? writes,
         }) => lines.add(
           'example : lifetime.access $chain $key $value $fresh '
-          '⟨${prior ?? old},${loads ?? read},$update,$effects,${m.grants},'
+          '⟨${prior ?? old},${loads ?? read},$update,${writes ?? effects},${m.grants},'
           '${omit ? [] : pushes}⟩ = $ok := by decide +kernel',
         );
         check(true);
+        if (m.grants.isNotEmpty) {
+          // Publishing an uninitialized cell must fail even with identical final bytes.
+          final early = [...effects];
+          early.insert(1, early.removeAt(4));
+          check(false, writes: early);
+        }
         if (keys.length == 3 && key == cells[1] && value != 0) {
           check(false, prior: old == 0 ? head : 0);
           check(false, loads: [...read]..[0] += 8);

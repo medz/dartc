@@ -73,15 +73,14 @@ def edit (xs : Table) (key value fresh slot : Nat) (loads : List Nat) : Access :
   let old := readValue xs key
   let reads := if old = 0 then loads else loads ++ [slot+16]
   if slot = 0 ∧ value = 0 then ⟨old,reads,loads,[],[],[]⟩ else
-  let link := if slot = 0 then fresh else slot
-  let owner := if slot = 0 then head else slot
-  let newKey := if value = 0 then 0 else key
-  let links := if slot = 0 then
-    [(fresh,8,1), (fresh+24,8,next), (head+24,8,fresh)] else []
-  let visits := if slot = 0 then [head,head+24] else []
-  ⟨old,reads,loads ++ visits ++ [owner+4],
-    links ++ [(link+8,8,newKey), (link+16,8,value), (owner+4,1,0)],
-    if slot = 0 then [32] else [], [owner]⟩
+  if slot = 0 then
+    ⟨old,reads,loads ++ [head,head+24,head+4],
+      [(fresh,8,1), (fresh+8,8,key), (fresh+16,8,value), (fresh+24,8,next),
+       (head+24,8,fresh), (head+4,1,0)], [32], [head]⟩
+  else
+    let newKey := if value = 0 then 0 else key
+    ⟨old,reads,loads ++ [slot+4],
+      [(slot+8,8,newKey), (slot+16,8,value), (slot+4,1,0)], [], [slot]⟩
 
 def access (xs : Table) (key value fresh : Nat) (trace : Access) :=
   let route := probe key 0 (keys xs)

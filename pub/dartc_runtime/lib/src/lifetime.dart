@@ -39,14 +39,17 @@ LirFunction propertyAccess({required bool write}) {
 
   final empty = loop.parameters.last, value = entry.parameters.last;
   more.end = Jump(loop.edge([next, more.add(SelectI64(seen, empty, p))]));
-  final store = f.block(2),
-      miss = f.block(),
-      grow = f.block(),
-      push = f.block(),
-      done = f.block();
-  hit.end = Jump(store.edge([p, p]));
-  end.end = Branch(empty, store.edge([empty, empty]), miss.edge());
+  final store = f.block(1), miss = f.block(), grow = f.block();
+  final mark = f.block(1), push = f.block(), done = f.block();
+  hit.end = Jump(store.edge([p]));
+  end.end = Branch(empty, store.edge([empty]), miss.edge());
   miss.end = Branch(value, grow.edge(), done.edge());
+  final link = store.parameters.single;
+  final index = store.add(SelectI64(value, key, zero));
+  store.add(StoreWord(link, index, .word, keyAt));
+  store.add(StoreWord(link, value, .word, valueAt));
+  store.end = Jump(mark.edge([link]));
+
   final tag = grow.add(LoadWord(head, heapFormat.tagWidth, heapFormat.tag));
   final size = grow.number(heapFormat.allocationSize(3));
   final cell = grow.add(
@@ -58,17 +61,15 @@ LirFunction propertyAccess({required bool write}) {
     ),
   );
   final tail = grow.add(LoadReference(head, nextAt));
+  grow.add(StoreWord(cell, key, .word, keyAt));
+  grow.add(StoreWord(cell, value, .word, valueAt));
   grow.add(StoreWord(cell, tail, .word, nextAt));
   grow.add(StoreWord(head, cell, .word, nextAt));
-  grow.end = Jump(store.edge([cell, head]));
+  grow.end = Jump(mark.edge([head]));
 
-  final [link, owner] = store.parameters;
-  final index = store.add(SelectI64(value, key, zero));
-  store.add(StoreWord(link, index, .word, keyAt));
-  store.add(StoreWord(link, value, .word, valueAt));
-  final heap = store.add(DataAddress(heapState));
-  final barrier = writeBarrier(store.add, heap, owner);
-  store.end = Branch(barrier.needed, push.edge(), done.edge());
+  final heap = mark.add(DataAddress(heapState));
+  final barrier = writeBarrier(mark.add, heap, mark.parameters.single);
+  mark.end = Branch(barrier.needed, push.edge(), done.edge());
   barrier.record(push.add);
   push.end = Jump(done.edge());
   done.end = Return(zero);
