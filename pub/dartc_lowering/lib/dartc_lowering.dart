@@ -72,9 +72,7 @@ final class _Lowering(
 ) {
   late final _area = _grants?.owners[function.declaration];
   late final _grants = everyAllocation ? null : inputs?._grants;
-  ValueId? _temporary;
-  late final _destination =
-      _grants?.chains.contains(function.declaration) == true ? _fresh() : null;
+  late final ValueId _temporary;
   late var _next = function.valueLimit;
   late final _result = function.signature.recordResult == 0 ? null : _fresh();
   final _records = <ValueId, List<ValueId>>{};
@@ -150,10 +148,9 @@ final class _Lowering(
   ValueId _bindingAddress() => _bindingBase ??= _add(DataAddress(bindingData));
 
   void _block(BasicBlock<MirOp> block) {
-    final extra = _result ?? _destination;
     _segment = block.id;
-    _segmentParameters = extra != null && block.id == function.blocks.first.id
-        ? [...block.parameters, extra]
+    _segmentParameters = _result != null && block.id == function.blocks.first.id
+        ? [...block.parameters, _result]
         : block.parameters;
     _definitions = [];
     _bindingBase = null;
@@ -431,7 +428,7 @@ final class _Lowering(
   }
 
   CallDirect _call(ValueId id, StaticCall call) {
-    if (_area case final area? when area.targets.contains(call.target)) {
+    if (_area case final area? when area.target == call.target) {
       return _constructIn(id, call, area);
     }
     final words = call.signature.recordResult;

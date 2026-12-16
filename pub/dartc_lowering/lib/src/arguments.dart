@@ -136,11 +136,7 @@ final class CallInputs(
   Map<Declaration, int>? arities(Map<Declaration, int>? source) {
     final plans = _grants;
     if (source == null || plans == null || plans.owners.isEmpty) return source;
-    return {
-      ...source,
-      for (final name in plans.builders.keys) name: 2,
-      for (final name in plans.chains) name: 2,
-    };
+    return {...source, for (final name in plans.builders.keys) name: 2};
   }
 
   Iterable<MirFunction> get bodies => _functions.values;

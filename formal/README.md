@@ -42,7 +42,6 @@ proof does not cover fails.
 | [Walking links](lean/dartc/optimize/chains.lean) | The loop receives the actual link and the other arguments on either edge | Original field reads and the guard and transfers of the lowered loop |
 | [Bounded lengths](lean/dartc/lowering/inputs.lean) | Every arrival satisfies the bound and the byte product fits a signed word. A refill keeps the tail in the register used by the link store | [MIR arguments, grant bytes and machine continuations](../tool/formal_inputs.dart) |
 | [Level construction](lean/dartc/lowering/layers.lean) | Each parent owns a distinct group of earlier nodes. Following first children takes one step per level and preserves the complete wrapping sum. | [The binding](../tool/formal_layers.dart) checks the source arms, caller instructions, writes, read path, identities and results. |
-| [Successive chains](lean/dartc/lowering/reuse.lean) | The maximum extent covers all writes in nonoverlapping regions. Each constructor returns the recursive head. | [The caller](../tool/formal_reuse.dart), recursive source, lowered address arguments, complete write traces and memory images |
 | [Batched chains](lean/dartc/optimize/chains.lean) | Filling successive grants produces the recursive chain | Construction MIR and the grants, result and words from lowered LIR |
 | [Scalar call trees](lean/dartc/optimize/scalars.lean) | Accepted control and call edges descend and ordinary callees fit in the declared stack bound | MIR and frame bounds returned by `scalarWork` |
 | [Native service frames](lean/dartc/optimize/scalars.lean) | Every active chain of accepted calls fits its entry bound | Service LIR, `callFrameBounds` and emitted heap frames |
@@ -1025,19 +1024,7 @@ reference, and the store at the link offset. It rejects changing the
 root register without changing the count. Instruction boundaries, the
 target ABI and the fixed meanings of the decoded instructions are assumed.
 
-For [successive chains](lean/dartc/lowering/reuse.lean) the region
-checker sees the original recursive functions, before converting them
-to loops. Its last-use and retention obligations justify reuse at each
-boundary. The caller checker verifies the size of the reservation and
-every destination argument. The [binding](../tool/formal_reuse.dart)
-executes the lowered constructors on dirty storage. Concatenating the
-checked pieces gives every word of the chain in allocation order. The
-checks reject a later use through an alias, a short reservation even
-when the proposed capacity changes too, a different address, a
-collecting call and returning the beginning of a nontrivial chain.
-
-The same reservation pass serves chains and complete trees. For each
-eligible private builder, [oneOwner](lean/dartc/lowering/reuse.lean)
+For complete trees, [oneOwner](lean/dartc/lowering/layers.lean)
 compares the external clients found in MIR with the arity and each
 destination argument count after lowering. Making the builder a root,
 taking a reference to it or adding another client forces the ordinary

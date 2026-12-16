@@ -1,24 +1,21 @@
 part of '../dartc_lowering.dart';
 
 typedef _Area = ({
-  Set<Declaration> targets,
+  Declaration target,
   ValueId first,
   int tag,
   int kept,
   int transient,
 });
 
-/// A caller can reserve space for disjoint temporary results and at
-/// most one retained result. Each private builder receives the address
-/// to initialize as a further word argument.
+/// The entry can keep the first tree and reuse a second region
+/// between disjoint traversals of trees built by the same function.
 final class _ConstructionGrants(CallInputs inputs, HeapCalls calls) {
   final sums = <Declaration, _LayerSum>{};
   final owners = <Declaration, _Area>{};
   final builders = <Declaration, _Layers>{};
-  final chains = <Declaration>{};
 
   this {
-    final groups = <Declaration, Map<Declaration, NewChain>>{};
     for (final f in inputs.bodies) {
       final target = f.declaration;
       if (!f.signature.returnsReference ||
@@ -27,55 +24,18 @@ final class _ConstructionGrants(CallInputs inputs, HeapCalls calls) {
         continue;
       }
       final n = f.parameters.single;
-      if (f.blocks
-          case [
-            BasicBlock(
-              definitions: [(final id, final NewChain chain)],
-              end: Return(:final value),
-            ),
-          ]
-          when id == value && n == chain.length) {
-        final caller = _caller(inputs, target, n);
-        if (caller != null) (groups[caller] ??= {})[target] = chain;
-        continue;
-      }
       if (!f.callees.contains(target)) continue;
       final shape = _Layers.recognize(f);
       if (shape == null) continue;
       final caller = _caller(inputs, target, n);
       if (caller == null || !inputs.roots.contains(caller)) continue;
       final owner = inputs[caller]!;
-      final bounds = _LoopBounds(owner);
-      final area = _plan(owner, calls, {target}, (call, block, keep) {
-        final rank = call.arguments.single;
-        final depth = keep ? bounds.literal(rank) : bounds.bound(rank, block);
-        if (depth == null) return null;
-        final bytes = shape.bytes(depth);
-        return bytes == null ? null : (shape.tag, bytes);
-      }, keepFirst: true);
+      final area = _plan(owner, calls, target, shape);
       if (area == null) continue;
       final readers = _readers(inputs, owner, target, shape);
       if (readers == null) continue;
       sums.addAll(readers);
       builders[target] = shape;
-      owners[caller] = area;
-    }
-    for (final MapEntry(key: caller, value: group) in groups.entries) {
-      final body = inputs[caller]!;
-      if (body.blocks.length != 1 || body.blocks.single.end is! Return) {
-        continue;
-      }
-      final area = _plan(body, calls, group.keys.toSet(), (call, _, _) {
-        final chain = group[call.target]!;
-        final n = inputs._literals[(caller, call.arguments.single)];
-        final width = heapFormat.allocationSize(chain.values.length);
-        if (n == null || n < 0 || n > heapFormat.groupLength(width)) {
-          return null;
-        }
-        return (chain.classTag, n * width);
-      }, keepFirst: false);
-      if (area == null) continue;
-      chains.addAll(group.keys);
       owners[caller] = area;
     }
   }
@@ -152,38 +112,35 @@ final class _ConstructionGrants(CallInputs inputs, HeapCalls calls) {
   static _Area? _plan(
     MirFunction body,
     HeapCalls calls,
-    Set<Declaration> targets,
-    (int, int)? Function(StaticCall, BlockId, bool) extent, {
-    required bool keepFirst,
-  }) {
+    Declaration target,
+    _Layers shape,
+  ) {
     final uses = body.regions(calls);
+    final bounds = _LoopBounds(body);
     ValueId? first;
-    var tag = 0, kept = 0, transient = 0;
+    var kept = 0, transient = 0;
     for (final block in body.blocks) {
       final regions = uses[block.id]!;
       var until = -1;
       for (final (i, (id, op)) in block.definitions.indexed) {
         if (!_movesCursor(op, calls)) continue;
-        if (op is! StaticCall || !targets.contains(op.target)) return null;
-        final keep = keepFirst && first == null;
-        if (!keep) {
-          final last = regions[i];
-          if (last == null || i <= until) return null;
-          until = last;
-        }
-        final allocation = extent(op, block.id, keep);
-        if (allocation == null) return null;
-        final (kind, bytes) = allocation;
-        if (bytes == 0) continue;
+        if (op is! StaticCall || op.target != target) return null;
+        final rank = op.arguments.single;
+        final depth = first == null
+            ? bounds.literal(rank)
+            : bounds.bound(rank, block.id);
+        if (depth == null) return null;
+        final bytes = shape.bytes(depth);
+        if (bytes == null) return null;
         if (first == null) {
           if (block.id != body.blocks.first.id) return null;
           first = id;
-          tag = kind;
-        }
-        if (keep) {
           kept = bytes;
-        } else if (bytes > transient) {
-          transient = bytes;
+        } else {
+          final last = regions[i];
+          if (last == null || i <= until) return null;
+          until = last;
+          if (bytes > transient) transient = bytes;
         }
       }
     }
@@ -193,9 +150,9 @@ final class _ConstructionGrants(CallInputs inputs, HeapCalls calls) {
       return null;
     }
     return (
-      targets: targets,
+      target: target,
       first: first,
-      tag: tag,
+      tag: shape.tag,
       kept: kept,
       transient: transient,
     );
@@ -204,30 +161,23 @@ final class _ConstructionGrants(CallInputs inputs, HeapCalls calls) {
 
 extension on _Lowering {
   CallDirect _constructIn(ValueId id, StaticCall call, _Area area) {
+    final ValueId destination;
     if (id == area.first) {
-      final base = _add(
+      destination = _add(
         CallDirect(
           allocateObject,
-          [
-            _add(ConstI64(area.tag)),
-            _add(ConstI64(area.kept + area.transient)),
-          ],
+          [_number(area.tag), _number(area.kept + area.transient)],
           signature: const CallSignature(returnsReference: true),
           collects: true,
         ),
       );
-      _temporary = area.kept == 0
-          ? base
-          : _add(ObjectAddress(base, _add(ConstI64(area.kept))));
-      return CallDirect(call.target, [
-        ...call.arguments,
-        base,
-      ], signature: call.signature);
+      _temporary = _add(ObjectAddress(destination, _number(area.kept)));
+    } else {
+      destination = _temporary;
     }
-    // Before the first positive request only empty chains can run.
     return CallDirect(call.target, [
       ...call.arguments,
-      _temporary ?? _add(ConstI64(0)),
+      destination,
     ], signature: call.signature);
   }
 }

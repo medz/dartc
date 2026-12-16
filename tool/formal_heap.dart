@@ -22,7 +22,6 @@ Future<void> _checkHeap(String lean, String bin) async {
     'import dartc.optimize.walks',
     'import dartc.lowering.inputs',
     'import dartc.lowering.layers',
-    'import dartc.lowering.reuse',
     'import dartc.optimize.tails',
     'import dartc.optimize.scalars',
     'open heap_layout',
@@ -36,7 +35,6 @@ Future<void> _checkHeap(String lean, String bin) async {
   _arrayRequests(lines);
   await _grantRoots(lines);
   await _terminalGrants(lines);
-  _rewrote(await _borrowedChains(lines), 'caller-owned chain storage');
   _rewrote(await _layers(lines), 'level construction and traversal');
   final checked = _checkLayouts(lines);
   _rewrote(checked, 'HeapLayout.encode');
