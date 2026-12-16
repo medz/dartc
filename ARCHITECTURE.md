@@ -783,12 +783,10 @@ collection. A whole empty word gives 2 KiB. Any run of at least 4 KiB
 contains one, even when it starts partway through a word. Find such words
 first and include adjacent free lines on both sides. The line scan picks
 up smaller holes and skips a previously offered run only if it contains a
-whole word. Leave an isolated free line between occupied lines in the
-same word in the bitmap. Enumerate these lines on demand for requests
-up to 32 bytes after the other runs. Keep word boundaries
-in the ordinary scan so a run spanning two words stays intact. Each
-cursor advances monotonically. New growth cannot appear a second time
-in a sweep. Each fixed width from two
+whole word. A single free line can hold both words of a free-list entry.
+Like all other runs, it remains available in the size index when too
+small for the current request. Each cursor advances monotonically. New
+growth cannot appear a second time in a sweep. Each fixed width from two
 through eight words has 64 groups indexed by tag. A group takes up to
 4 KiB from the end of a grant, rounded down to whole objects. Colliding
 tags consume the same number of bytes, so a miss always finds the group

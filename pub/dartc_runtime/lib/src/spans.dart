@@ -252,7 +252,7 @@ final class _Refill() {
     sweep.end = Branch(
       sweep.add(SelectI64(front, front, pending)),
       find.edge(),
-      _singles(_remainder()).edge(),
+      _remainder().edge(),
     );
     // The first request has no width. Start at the first free line.
     // Prefer whole free words once the caller has supplied a width.
@@ -265,51 +265,6 @@ final class _Refill() {
     smallScan.end = Jump(begin.edge([low]));
     _word(large, begin, floor, at);
     _offer(begin, low, high, ahead, far, fine, at);
-  }
-
-  // One free line between two occupied neighbours cannot help a
-  // larger request. The occupancy word itself indexes all such gaps.
-  WordBlock _singles(WordBlock miss) {
-    final probe = f.block(), first = f.block(), scan = f.block(1);
-    final inspect = f.block(),
-        later = f.block(),
-        hit = f.block(),
-        empty = f.block();
-    probe.end = Branch(
-      probe.add(SignedLessI64(probe.number(_granule), n)),
-      miss.edge(),
-      first.edge(),
-    );
-    final limit = first.lineIndex(start, end);
-    final lines = first.offset(start, _work - 8);
-    first.end = Jump(
-      scan.edge([first.add(LoadWord(heap, .word, _singleNext))]),
-    );
-    final i = scan.parameters.single;
-    scan.end = Branch(
-      scan.add(SignedLessI64(i, limit)),
-      inspect.edge(),
-      empty.edge(),
-    );
-    final row = inspect.add(UnsignedDivideI64(i, inspect.number(64)));
-    final ptr = inspect.add(SubI64(lines, inspect.scaled(row, 8)));
-    final word = inspect.add(LoadWord(ptr, .word));
-    ValueId flip(ValueId x) => inspect.add(SubI64(inspect.number(-1), x));
-    final left = inspect.add(UnsignedDivideI64(word, inspect.number(2)));
-    final right = inspect.add(ShiftLeftI64(word, inspect.number(1)));
-    final excluded = inspect.add(
-      OrI64(word, inspect.add(OrI64(flip(left), flip(right)))),
-    );
-    final bits = inspect.add(ShiftLeftI64(flip(excluded), i));
-    inspect.end = Branch(bits, hit.edge(), later.edge());
-    later.end = Jump(scan.edge([later.scaled(later.offset(row, 1), 64)]));
-    final index = hit.add(AddI64(i, hit.add(CountZerosI64(bits))));
-    final at = hit.advance(start, index, _granule);
-    hit.add(StoreWord(heap, hit.offset(index, 1), .word, _singleNext));
-    hit.end = Jump(found.edge([at, hit.offset(at, _granule)]));
-    empty.add(StoreWord(heap, limit, .word, _singleNext));
-    empty.end = Jump(miss.edge());
-    return probe;
   }
 
   // Claim a residue from a fixed-size group only when the sweep and
@@ -421,7 +376,6 @@ final class _Refill() {
       start,
       high,
       begin.parameters.single,
-      upper: far,
     );
     final p = read.larger(head, low);
     final smallPass = read.add(SelectI64(far, read.number(0), fine));
@@ -514,7 +468,6 @@ LirFunction _hole({required bool everyAllocation, required bool compact}) {
   ValueId end,
   ValueId at, {
   bool packed = true,
-  ValueId? upper,
 }) {
   final lines = entry.offset(start, _work - 8);
   final stop = entry.add(
@@ -546,8 +499,7 @@ LirFunction _hole({required bool everyAllocation, required bool compact}) {
   entry.end = Jump(scan.edge([base, ?offset]));
   final ptr = scan.parameters.first;
   final word = scan.add(LoadWord(ptr, .word));
-  final occupiedStarts = _occupiedStarts(scan, word, upper);
-  final holes = scan.add(SubI64(scan.number(-1), occupiedStarts));
+  final holes = scan.add(SubI64(scan.number(-1), word));
   final bits = packed
       ? scan.add(ShiftLeftI64(holes, scan.parameters.last))
       : holes;
@@ -578,18 +530,4 @@ LirFunction _hole({required bool everyAllocation, required bool compact}) {
   final cursor = b.advance(start, first, _granule);
   final to = b.advance(start, last, _granule);
   return (b, cursor, b.smaller(end, to));
-}
-
-ValueId _occupiedStarts(WordBlock scan, ValueId word, ValueId? upper) {
-  if (upper == null) return word;
-  // A run of two lines can start where neither bit is set. Keep
-  // both boundary bits eligible without consulting a second word.
-  final adjacent = scan.add(
-    UnsignedDivideI64(
-      scan.add(ShiftLeftI64(word, scan.number(2))),
-      scan.number(2),
-    ),
-  );
-  final blocked = scan.add(OrI64(word, adjacent));
-  return scan.add(SelectI64(upper, word, blocked));
 }

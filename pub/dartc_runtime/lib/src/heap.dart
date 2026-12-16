@@ -59,9 +59,6 @@ const _buckets = _group ~/ 8 + 34 - _groupShift;
 const _leases = _edge + 8;
 const _occupied = _leases + _slots * 16;
 const _free = _occupied + ((_buckets + 63) ~/ 64) * 8;
-// No free run has length zero. The first index word holds the next
-// granule to consider when looking for an isolated free line.
-const _singleNext = _free;
 const heapStateBytes = _free + _buckets * 8;
 const _reuse = (library: 'dartc:runtime', name: 'refill');
 

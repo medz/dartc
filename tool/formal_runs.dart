@@ -170,51 +170,7 @@ void _isolatedLines(List<String> lines, _HeapTrace m) {
     m._stamp(lines, live, i);
   }
   free.add((live.last.$2, m._relative(40)));
-  final epoch = m.collections, grants = <(int, int)>[], cursors = <int>[];
-  const position = _SpanRoute._table;
-  final bottom = m._state(48);
-  int? row, mask;
-  var scanning = false;
-  m.observeLoad = (owner, at) {
-    if (owner.name != 'refill') return;
-    if (at == _HeapTrace._symbols[heapState]! + position) scanning = true;
-    final distance = bottom - at;
-    if (scanning && distance > 0 && distance <= (1 << 25)) {
-      row = distance ~/ 8 - 1;
-    }
-  };
-  m.observeLeadingZeros = (owner, bits) {
-    if (scanning && owner.name == 'refill') mask = bits;
-  };
-  for (var i = 0; i < free.length; i++) {
-    scanning = false;
-    row = mask = null;
-    final prior = m._state(position);
-    final lo = fill(32);
-    final hi = m._relative(youngLimit);
-    grants.add((lo, hi));
-    cursors.add(m._state(position));
-    if (scanning) {
-      final word = m.load(bottom - 8 * (row! + 1));
-      final check = 'runs.single $live $prior $row ${_nat64(word)}';
-      final result = '$lo ${cursors.last}';
-      lines.add(
-        'example : $check ${_nat64(mask!)} $result = true := by decide +kernel',
-      );
-      lines.add(
-        'example : $check ${_nat64(mask! ^ 1)} $result = false := by decide +kernel',
-      );
-    }
-    if (hi > lo + 32) fill(hi - lo - 32);
-  }
-  final check = 'runs.isolated $live $free ${epoch == m.collections}';
-  lines.add('example : $check $grants $cursors = true := by decide +kernel');
-  lines.add(
-    'example : $check ${[...grants]..last = grants.first} $cursors = false := by decide +kernel',
-  );
-  lines.add(
-    'example : $check $grants ${[...cursors]..last = 0} = false := by decide +kernel',
-  );
+  _drain(lines, m, live, free, 32);
 }
 
 // An unchanged old set first leaves a short grant, then a long one.
@@ -274,26 +230,45 @@ void _wordSweep(List<String> lines, _HeapTrace m) {
   m.stack(roots.length - 1, roots);
   final total = live.fold<int>(0, (n, r) => n + r.$2 - r.$1);
   m._collectLive(lines, total);
-  final epoch = m.collections;
   free.add((live.last.$2, m._relative(40)));
   for (final i in [0, 1, 5]) {
     m._stamp(lines, live, i);
   }
+  _drain(lines, m, live, free, 24);
+}
+
+// Consume each entire grant. No index lookup can conceal a gap in the
+// sweep, and the cursors must advance on every refill.
+void _drain(
+  List<String> lines,
+  _HeapTrace m,
+  List<(int, int)> live,
+  List<(int, int)> free,
+  int bytes,
+) {
+  final epoch = m.collections;
   final grants = <(int, int)>[];
   for (var i = 0; i < free.length; i++) {
     final before = m._sweep;
-    final lo = m._array(24);
+    final lo = m._array(bytes);
     final hi = m._relative(youngLimit);
     if (i > 0) {
-      lines.add(
-        'example : runs.advances ${1 << 33} $before ${m._sweep} = true := by decide +kernel',
-      );
+      final step = 'runs.advances ${1 << 33} $before';
+      lines.add('example : $step ${m._sweep} = true := by decide +kernel');
+      if (i == 1) {
+        lines.add('example : $step $before = false := by decide +kernel');
+      }
     }
     grants.add((lo, hi));
-    m._array(hi - lo - 24);
+    if (hi > lo + bytes) m._array(hi - lo - bytes);
   }
+  final check = 'runs.partition $live $free';
+  final same = epoch == m.collections;
+  final duplicate = [...grants]..last = grants.first;
+  lines.add('example : $check $grants $same = true := by decide +kernel');
+  lines.add('example : $check $duplicate $same = false := by decide +kernel');
   lines.add(
-    'example : runs.partition $live $free $grants ${epoch == m.collections} = true := by decide +kernel',
+    'example : $check ${grants.skip(1).toList()} $same = false := by decide +kernel',
   );
 }
 

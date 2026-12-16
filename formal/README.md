@@ -845,11 +845,11 @@ current word. Shifting past the occupied prefix therefore preserves the
 rest of the word without wrapping the shift count.
 The two partial words at the ends of a line-aligned gap can hold at
 most 4,032 bytes. A 4,096-byte request goes to the upper range while
-a later 4,032-byte request still finds the gap. The two bit masks
-partition all run heads between the immediate scan and the isolated
-line scan. A cursor in the unused zero-length bucket records the next
-line to inspect. The checker drains both scans, including runs on
-word boundaries, and rejects repeated grants and stale cursors.
+a later 4,032-byte request still finds the gap. Draining whole grants
+must return every gap once, including isolated lines and runs spanning
+word boundaries. The checker rejects omissions, repeated grants and
+stalled cursors. A permutation preserves the original free bytes and
+disjointness from every live object.
 [The checker](lean/dartc/runtime/runs.lean) reconstructs each bit
 from the live intervals, including the compact encoding. The collector
 traces two adjacent headers independently even when the two share a bit.

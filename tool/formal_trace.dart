@@ -76,7 +76,6 @@ final class _HeapTrace(
   void Function(int, int)? observeWrite;
   void Function(Declaration)? beforeCall;
   void Function(Declaration, List<int>, int)? afterCall;
-  void Function(Declaration, int)? observeLeadingZeros;
   void Function(int)? observeMark;
   void Function(int)? afterTrace;
   var _sp = frame, collections = 0;
@@ -162,9 +161,6 @@ final class _HeapTrace(
       }
       for (final (v, op) in block.definitions) {
         final a = operandsOf(op).map(read).toList();
-        if (op case CountZerosI64(trailing: false)) {
-          observeLeadingZeros?.call(id, a.single);
-        }
         values[v] = switch (op) {
           ConstI64(:final bits) => bits,
           DataAddress(:final symbol) => _symbols[symbol] ?? constants[symbol]!,
