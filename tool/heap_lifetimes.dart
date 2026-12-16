@@ -77,6 +77,22 @@ String _resourceInput(File entry, int n) {
   );
 }
 
+// Keep the original finalizer, witness, exercise order and argument values.
+String _iterativeCaller(File entry) {
+  final source = relocatedInput(entry);
+  const call = 'repeat(release,';
+  final start = call.allMatches(source).single.start;
+  return '''
+${source.replaceRange(start, start + call.length, 'iterate(release,')}
+int iterate(NativeFinalizer release, int n, int total) {
+  for (var i = n; i > 0; i--) {
+    total = total + exercise(release, i - 1);
+  }
+  return total;
+}
+''';
+}
+
 // The callback adds n to itself. A full period offsets n by 0 through 7.
 // A tail of r terms is short of the period average by r(8 - r).
 ExpectedOutput _lifetimeAnswer(String name, int n) {

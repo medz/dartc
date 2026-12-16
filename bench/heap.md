@@ -241,6 +241,12 @@ and measures a separate source for both compilers that groups 1,000
 rounds at a time. Total lists and nodes remain the same. The original
 Dart program still runs against both native controls.
 
+When a recursive resource caller exits unsuccessfully, also measure both
+compilers on a separate iterative caller. It passes the same finalizer,
+visits the same IDs in descending order and leaves the witness live
+through the last operation. Report this pair under its own source name.
+The recursive row keeps its exit status and has no SDK timing.
+
 ### Parallel and repeated calls
 
 The worker probe checks the CLI images for `values`, `ownership`,

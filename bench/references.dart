@@ -150,9 +150,8 @@ bool compareSdk(
   }
   final sdk = Process.runSync(apps[1], arguments);
   if (sdk.exitCode != 0) {
-    final message = (sdk.stderr as String).trim().split('\n').take(2).join(' ');
     print(
-      'SDK program exited ${sdk.exitCode}. $message '
+      'SDK program exited ${sdk.exitCode}. '
       'Text ${textBytes(apps[1])} B, file ${File(apps[1]).lengthSync()} B.',
     );
     recordMeasurement('sdk-exit', name, {'status': sdk.exitCode});

@@ -389,7 +389,16 @@ final class _Comparison(
           ? _strict
           : ['--report-backend'],
     );
-    if (compare(source) || name != 'short') return;
+    if (compare(source)) return;
+    if (_resources.contains(name)) {
+      print('Supplemental SDK run with an iterative caller.');
+      compare(
+        File(path('iterative-$name.dart'))
+          ..writeAsStringSync(_iterativeCaller(source)),
+      );
+      return;
+    }
+    if (name != 'short') return;
     // Keep the original result above. Both compilers get exactly the
     // same number of lists with fewer outstanding recursive calls.
     print('Supplemental SDK run in groups of 1000 lists.');
