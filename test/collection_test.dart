@@ -59,8 +59,6 @@ void main() {
           ),
           output: output,
         ),
-        // Scanning the live heap at every allocation can exceed 30s on CI.
-        timeout: collectsAlways ? const Timeout.factor(3) : null,
       );
     }
   }
