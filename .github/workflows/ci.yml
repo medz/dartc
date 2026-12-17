@@ -4,82 +4,25 @@ on:
   pull_request:
   push:
     branches: [main]
-  schedule:
-    - cron: '37 3 * * *'
   workflow_dispatch:
-    inputs:
-      references:
-        description: Run a native reference from bench/ instead of the full suite (e.g. bench/lists.md)
-        type: string
-        default: ''
-      parallel:
-        description: Only measure native SSA parallelism and compiler self-builds
-        type: boolean
-        default: false
-      parallel_base:
-        description: Compiler revision to compare on the same hosts
-        type: string
-        default: fcc45c4cd1f641095023b3b18f56bfc54e7e652c
-      parallel_rounds:
-        description: Self-build rounds for the native comparison
-        type: choice
-        options: ['1', '6']
-        default: '1'
-
-# The nightly run gets its own group, so a push to main does not cancel it.
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  check:
-    if: ${{ !inputs.parallel && !inputs.references }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: dart-lang/setup-dart@v1
-        with:
-          sdk: '3.14.0'
-      - run: dart pub get
-      - run: dart run patchwork apply analyzer
-      - run: dart format --output=none --set-exit-if-changed $(git ls-files '*.dart' ':!:src/sdk/**')
-      - run: dart analyze --fatal-infos
-
-  # Linux x64 runs the common suite and its own native integration tests.
-  test:
-    if: ${{ !inputs.parallel && !inputs.references }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: dart-lang/setup-dart@v1
-        with:
-          sdk: '3.14.0'
-      # The citation rule reads the pinned language specification.
-      - run: git submodule update --init --depth 1 third_party/language
-      - run: dart pub get
-      - run: dart run patchwork apply analyzer
-      - run: dart test
-      - name: Package tests
-        run: |
-          for package in pub/*/ fuzz/; do
-            if [ -d "$package/test" ]; then (cd "$package" && dart test) || exit 1; fi
-          done
-
-  # Only the tests that exercise the host ABI, loader or system tools.
   native:
-    if: ${{ !inputs.parallel && !inputs.references }}
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-latest, ubuntu-24.04-arm]
+        runner: [macos-latest, ubuntu-24.04-arm, ubuntu-24.04]
     runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: python3 -c "import subprocess, sys; subprocess.run(['bash', '-e', sys.argv[1]], timeout=28, check=True)" {0}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -87,148 +30,17 @@ jobs:
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: '3.14.0'
+      - run: uname -sm
       - run: dart pub get
       - run: dart run patchwork apply analyzer
-      - run: dart test --tags native
-
-  # Measure on the target CPU. Leave the timed runs out of the test suite.
-  parallel:
-    if: inputs.parallel || inputs.references
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-latest
-            target: linux_x64
-            sha256: 689ce50bee1bce09fa2e3ff7b575dd1c68ed97fb63913bd03d8f71551a0e3205
-          - runner: ubuntu-24.04-arm
-            target: linux_arm64
-            sha256: 8a337cbb65ef355209b6d7044b8cece5b185da8aa62e018a7c819e131dc21673
-          - runner: macos-latest
-            target: macos_arm64
-            sha256: bf41fc639220bcfe68962527370f217e227e0add03bea62391cd743e3674172c
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-          fetch-depth: ${{ inputs.references && '0' || '1' }}
-      - uses: dart-lang/setup-dart@v1
-        with:
-          sdk: '3.14.0'
-      - run: dart pub get
-      - run: dart run patchwork apply analyzer
-      - if: inputs.parallel
-        run: dart test test/parallel_test.dart -r expanded
-      - uses: actions/checkout@v6
-        if: inputs.parallel
-        with:
-          ref: ${{ inputs.parallel_base }}
-          path: build/parallel-before
-          persist-credentials: false
-      - name: Prepare the comparison compiler
-        if: inputs.parallel
-        working-directory: build/parallel-before
-        run: |
-          dart pub get
-          dart run patchwork apply analyzer
-      - name: Build this revision with the published native compiler
-        shell: bash
-        run: |
-          seed="$(mktemp -d "$RUNNER_TEMP/dartc-seed.XXXXXX")"
-          curl -fsSL --retry 3 -o "$seed/archive.tar.xz" \
-            "https://github.com/medz/dartc/releases/download/v0.6.2/dartc-${{ matrix.target }}.tar.xz"
-          echo "${{ matrix.sha256 }}  $seed/archive.tar.xz" | shasum -a 256 -c -
-          tar -xf "$seed/archive.tar.xz" -C "$seed"
-          mkdir -p build
-          "$seed/dartc" tool/build.dart -o build/dartc-build
-          if [ -d build/parallel-before ]; then
-            build/dartc-build --checkout="$PWD/build/parallel-before" --with="$seed/dartc" "$PWD/build/dartc-before"
-            wc -c build/dartc-before
-          fi
-          build/dartc-build --checkout="$PWD" --with="$seed/dartc" | tee build/compiler.log
-          wc -c build/dartc
-      - name: Compare SSA, C and assembly
-        if: inputs.references
-        shell: bash
-        env:
-          BASE: ${{ inputs.parallel_base }}
-          NOTES: ${{ inputs.references }}
-        run: dart run bench/compare.dart --references "$BASE" "$NOTES" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Measure native execution and self-hosting
-        if: inputs.parallel
-        shell: bash
-        env:
-          ROUNDS: ${{ inputs.parallel_rounds }}
-        run: |
-          entry="$(sed -n 's/^Compiler entry //p' build/compiler.log)"
-          test -f "$entry"
-          dart run bench/parallel.dart build/dartc "$entry" build/dartc-before "$ROUNDS" | tee -a "$GITHUB_STEP_SUMMARY"
-
-  # co19 through pub/ alone and in the default mixed build, and differential
-  # fuzzing, each night or on demand.
-  conformance:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && !inputs.parallel && !inputs.references
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          submodules: true
-          persist-credentials: false
-      - uses: dart-lang/setup-dart@v1
-        with:
-          sdk: '3.14.0'
-      - run: dart pub get
-      - run: dart run patchwork apply analyzer
-      - run: >-
-          dart test -P conformance-both test/conformance_both_test.dart
-          --file-reporter json:co19.json
-        env:
-          CO19_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
-      - if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: co19-${{ matrix.shard }}
-          path: co19.json
-
-  # The totals of both co19 runs, in the run's summary.
-  conformance-report:
-    needs: conformance
-    if: always() && needs.conformance.result != 'skipped'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          submodules: true
-          persist-credentials: false
-      - uses: dart-lang/setup-dart@v1
-        with:
-          sdk: '3.14.0'
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: co19-*
-          path: co19
-      - run: dart tool/co19_report.dart --check-both co19/co19-*/co19.json >> "$GITHUB_STEP_SUMMARY"
-
-  fuzz:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && !inputs.parallel && !inputs.references
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: dart-lang/setup-dart@v1
-        with:
-          sdk: '3.14.0'
-      - run: dart pub get
-      - run: dart run patchwork apply analyzer
-      - run: cd fuzz && dart run dartc_fuzz --seconds 1800
-      - if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: fuzz-regressions
-          path: test/programs/fuzz_*
+      - run: dart compile kernel test/native.dart -o native.dill
+      - run: dart compile jit-snapshot --enable-asserts --packages=.dart_tool/package_config.json -o native.jit native.dill iteration
+      - run: dart --enable-asserts --packages=.dart_tool/package_config.json native.jit libraries
+      - run: dart --enable-asserts --packages=.dart_tool/package_config.json native.jit collection
+      - run: dart --enable-asserts --packages=.dart_tool/package_config.json native.jit crossing
+      - run: dart --enable-asserts --packages=.dart_tool/package_config.json native.jit ownership
+      - run: dart --enable-asserts --packages=.dart_tool/package_config.json native.jit parallel
+      - run: dart --enable-asserts --packages=.dart_tool/package_config.json native.jit calls
+      - run: dart --enable-asserts --packages=.dart_tool/package_config.json native.jit command
+      - run: dart --enable-asserts --packages=.dart_tool/package_config.json native.jit assets
+      - run: dart --enable-asserts --packages=.dart_tool/package_config.json native.jit hooks

@@ -11,9 +11,6 @@ typedef Move = ({Location? from, int? bits, Location to});
 /// Writes in order that perform [moves] as if at once, each to a register or
 /// slot from one of them or of a constant. A cycle goes through [left], and a
 /// move between slots through [right]. Constants are made last.
-///
-/// `dart run tool/formal.dart` checks what this writes with the checker that
-/// formal/lean/dartc/aarch64/parallel_moves.lean proves.
 List<Move> sequenceMoves(List<Move> moves) {
   final writes = <Move>[];
   void place(Location from, Location to) {

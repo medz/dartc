@@ -4,7 +4,13 @@ import 'package:dartc_linker/dartc_linker.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:test/test.dart';
 
+ByteData _link(NativeObject code, Map<String, int> symbols, {int address = 0}) {
+  return ByteData.sublistView(code.linkedText(symbols, address));
+}
+
 void main() {
+  test('x64 displacement crossing a chunk boundary', _splitDisplacement);
+
   test('each low uses the page of the ADRP feeding its register', () {
     final text = ByteData(16)
       ..setUint32(0, 0x90000001, .little) // adrp x1, data+9
@@ -19,9 +25,7 @@ void main() {
         Relocation(12, .pageOffset12, 'data', 8),
       ]),
     );
-    final words = ByteData.sublistView(
-      code.linkedText(0x2000, {'data': 0xff8}),
-    );
+    final words = _link(code, {'data': 0xff8}, address: 0x2000);
     expect(words.getUint32(0, .little), 0xf0ffffe1);
     expect(words.getUint32(4, .little), 0xd0ffffe2);
     expect(words.getUint32(8, .little), 0x91000420);
@@ -43,14 +47,11 @@ void main() {
     }
 
     final byte = load(0x39400420);
-    final last = byte.linkedText(0, {'data': 0xffe});
-    expect(ByteData.sublistView(last).getUint32(4, .little), 0x397ffc20);
-    expect(
-      () => byte.linkedText(0, {'data': 0xfff}),
-      throwsA(isA<ImageError>()),
-    );
+    final last = _link(byte, {'data': 0xffe});
+    expect(last.getUint32(4, .little), 0x397ffc20);
+    expect(() => _link(byte, {'data': 0xfff}), throwsA(isA<ImageError>()));
     final word = load(0xf9400420);
-    expect(() => word.linkedText(0, {'data': 1}), throwsA(isA<ImageError>()));
+    expect(() => _link(word, {'data': 1}), throwsA(isA<ImageError>()));
   });
 
   test('a difference reports an unresolved base by name', () {
@@ -71,4 +72,26 @@ void main() {
       ),
     );
   });
+}
+
+void _splitDisplacement() {
+  const boundary = 64 * 1024;
+  final code = NativeObject(
+    TextSection(Uint8List(boundary + 8), const {}, [
+      Relocation(boundary + 3, .call32, 'later'),
+      Relocation(boundary - 2, .relative32, 'here'),
+    ]),
+  );
+  final symbols = {'here': boundary + 8};
+  final chunks = code.textChunks(symbols, 0).iterator;
+  expect(chunks.moveNext(), isTrue);
+  expect(
+    ByteData.sublistView(chunks.current).getInt32(boundary - 2, .little),
+    6,
+  );
+  symbols['later'] = boundary;
+  expect(chunks.moveNext(), isTrue);
+  expect(ByteData.sublistView(chunks.current).getInt32(1, .little), -7);
+  expect(chunks.moveNext(), isFalse);
+  expect(code.text.bytes[boundary - 2], 0);
 }

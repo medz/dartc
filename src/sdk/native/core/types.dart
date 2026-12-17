@@ -17,6 +17,7 @@ class _AbstractType {
 }
 
 @patch
+@pragma('dartc:role', 'type')
 class _Type {
   final RuntimeType _own;
   const _Type._of(this._own);

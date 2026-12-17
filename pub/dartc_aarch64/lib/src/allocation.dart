@@ -9,7 +9,7 @@ import 'encoding.dart' show d0;
 const _volatile = [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15];
 
 /// Registers that a call keeps. x28 is kept as well, by not using it.
-const _preserved = [19, 20, 21, 22, 23, 24, 25, 26, 27];
+const preservedWords = [19, 20, 21, 22, 23, 24, 25, 26, 27];
 
 // d8 through d15 preserve their low 64 bits. d31 is scratch for spills.
 final _preservedDoubles = [for (var i = 8; i < 16; i++) d0 + i];
@@ -17,7 +17,7 @@ final _volatileDoubles = [
   for (var i = 0; i < 31; i++)
     if (i < 8 || i >= 16) d0 + i,
 ];
-final _wordRegisters = [..._volatile, ..._preserved];
+final _wordRegisters = [..._volatile, ...preservedWords];
 final _doubleRegisters = [..._volatileDoubles, ..._preservedDoubles];
 
 /// AAPCS64 assigns integer and floating-point arguments independently.
@@ -42,7 +42,7 @@ int resultRegister(CallSignature signature) => signature.returnsDouble ? d0 : 0;
 final _registers = RegisterFile(
   words: _wordRegisters,
   doubles: _doubleRegisters,
-  preserved: _preserved,
+  preserved: preservedWords,
   preservedDoubles: _preservedDoubles,
   arguments: argumentRegisters,
   result: resultRegister,
@@ -51,8 +51,9 @@ final _registers = RegisterFile(
 final class Allocation(
   LirFunction function, {
   Set<String> pageStarts = const {},
+  Map<String, int> isolated = const {},
 }) extends RegisterAllocation {
-  this : super(function, _registers) {
+  this : super(function, _registers, isolated: isolated, isolate: 28) {
     _pages(pageStarts);
   }
 

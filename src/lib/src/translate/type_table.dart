@@ -383,23 +383,28 @@ final class TypeTable(
         : builder.add(HirLoad(_field('TypeList', 'head'), rest));
   }
 
-  /// Reuses the receiver's complete type argument list in declaration order.
-  HirValue? _receiverArguments(FunctionBuilder builder, List<DartType> types) {
-    final receiver = builder.receiver, level = builder.level;
-    if (receiver == null || level == null || level.isMixin) return null;
-    final owner = level.class_, parameters = owner.typeParameters;
-    // A constructor can receive its arguments before storing them on the object.
-    if (parameters.length != types.length || builder.typesOf(owner) != null) {
-      return null;
-    }
-    for (var i = 0; i < types.length; i++) {
-      final type = types[i];
+  /// The list in reach that already holds [types]: the type parameters of one
+  /// declaration, all of them in order.
+  HirValue? _givenArguments(FunctionBuilder builder, List<DartType> types) {
+    final owner = switch (types.firstOrNull) {
+      TypeParameterType(:final element) => element.enclosingElement,
+      _ => null,
+    };
+    if (owner is! TypeParameterizedElement) return null;
+    final parameters = owner.typeParameters;
+    if (parameters.length != types.length) return null;
+    for (final (i, type) in types.indexed) {
       if (type is! TypeParameterType ||
           type.element != parameters[i] ||
           type.nullabilitySuffix != .none) {
         return null;
       }
     }
+    // A constructor can receive its arguments before storing them on the object.
+    if (builder.typesOf(owner) case final list?) return list;
+    final receiver = builder.receiver, level = builder.level;
+    if (receiver == null || level == null || level.isMixin) return null;
+    if (owner != level.class_) return null;
     final field = _classes.argumentsOf(level);
     return field == null ? null : builder.add(HirLoad(field, receiver));
   }
@@ -407,7 +412,7 @@ final class TypeTable(
   /// The list of [types], or null if one of them is generic.
   HirValue? listValue(FunctionBuilder builder, List<DartType> types) {
     if (list(types) case final found?) return builder.add(found.instruction);
-    if (_receiverArguments(builder, types) case final arguments?) {
+    if (_givenArguments(builder, types) case final arguments?) {
       return arguments;
     }
     HirValue? result;

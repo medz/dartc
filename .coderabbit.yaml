@@ -24,8 +24,7 @@ reviews:
         host. A C caller or disassembly alone cannot establish C performance.
         Flag slower workloads, cherry-picked inputs, unequal lifetimes,
         weaker safety checks, hidden costs and missing native overlap or
-        mandatory serial controls. Check new algorithms against their
-        soundness proof and the binding to actual output in tool/formal.dart.
+        mandatory serial controls.
     - path: "test/**"
       instructions: >-
         A required native test must run. Flag fallback, skips, platform

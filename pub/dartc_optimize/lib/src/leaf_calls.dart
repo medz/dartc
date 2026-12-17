@@ -4,6 +4,24 @@ part of '../dartc_optimize.dart';
 final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
   final _leaves = <Declaration, _Leaf?>{};
 
+  late final _uses = _callCounts();
+
+  Map<Declaration, int> _callCounts() {
+    final counts = <Declaration, int>{};
+    for (final body in _bodies.values) {
+      for (final b in body.blocks) {
+        for (final (_, op) in b.definitions) {
+          if (op
+              case StaticCall(:final target) ||
+                  FunctionReference(:final target)) {
+            counts[target] = (counts[target] ?? 0) + 1;
+          }
+        }
+      }
+    }
+    return counts;
+  }
+
   _Leaf? _leaf(Declaration target) => _leaves.putIfAbsent(target, () {
     final body = _bodies[target];
     if (body == null ||
@@ -20,9 +38,93 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
     return _Leaf(body.optimize());
   });
 
+  /// Bring a fresh result into its sole caller before placement. Leave
+  /// the producers themselves unchanged so a copied call retains its target.
+  Map<Declaration, MirFunction> inlineProducts(
+    Declaration root, {
+    required int maxValues,
+  }) {
+    final makers = <Declaration, _Leaf>{};
+    for (final f in _bodies.values) {
+      final id = f.declaration;
+      if (id == root ||
+          !f.signature.returnsReference ||
+          f.signature.carriesRecords ||
+          _uses[id] != 1) {
+        continue;
+      }
+      if (f.blocks
+          case [BasicBlock(:final definitions, end: Return(:final value))]
+          when definitions.any((d) => d.$1 == value && d.$2 is NewInstance)) {
+        makers[id] = _Leaf(f);
+      }
+    }
+    if (makers.isEmpty) return _bodies;
+    final result = {..._bodies};
+    for (final f in _bodies.values) {
+      if (makers.containsKey(f.declaration)) continue;
+      final calls = <ValueId, (StaticCall, _Leaf)>{
+        for (final block in f.blocks)
+          for (final (id, op) in block.definitions)
+            if (op is StaticCall)
+              if (makers[op.target] case final make?) id: (op, make),
+      };
+      if (calls.isEmpty) continue;
+      // A forwarded address must remain visible to the thread planner.
+      for (final block in f.blocks) {
+        for (final (_, op) in block.definitions) {
+          if (op is! ReadField) mirInputs(op).forEach(calls.remove);
+        }
+        block.end.inputs.forEach(calls.remove);
+      }
+
+      var next = f.valueLimit;
+      final copies = <ValueId, List<(ValueId, MirOp)>>{};
+      for (final MapEntry(key: id, value: (op, make)) in calls.entries) {
+        if (next + make.body.valueLimit > maxValues) continue;
+        copies[id] = make.expand(op.arguments, next, destination: id).$1;
+        result.remove(op.target);
+        next += make.body.valueLimit;
+      }
+      if (copies.isNotEmpty) {
+        result[f.declaration] = _substitute(f, copies, next);
+      }
+    }
+    return result;
+  }
+
+  /// An adjacent difference is a leaf only where the counter is positive.
+  Map<Declaration, MirFunction> inlineDifferences({required int maxValues}) {
+    final forms = <Declaration, (int, _Leaf)>{
+      for (final f in _bodies.values)
+        if (f.blocks.length == 1 && f.blocks.single.end is Return)
+          f.declaration: ?_difference(f, _bodies),
+    };
+    if (forms.isEmpty) return const {};
+    final result = <Declaration, MirFunction>{};
+    for (final f in _bodies.values) {
+      if (!f.callees.any(forms.containsKey)) continue;
+      final bounds = _bounds(f);
+      final next = _inline(f, maxValues, (call) {
+        final form = forms[call.target];
+        if (form == null) return null;
+        final (slot, leaf) = form;
+        return (bounds[call.arguments[slot]]?.$1 ?? 0) > 0 ? leaf : null;
+      });
+      if (!identical(next, f)) result[f.declaration] = next;
+    }
+    return result;
+  }
+
   /// Inlines small leaf bodies at ordinary and tail calls.
-  /// Only calls in the original function are visited.
-  MirFunction inline(MirFunction function, {required int maxValues}) {
+  MirFunction inline(MirFunction function, {required int maxValues}) =>
+      _inline(function, maxValues, (call) => _leaf(call.target));
+
+  MirFunction _inline(
+    MirFunction function,
+    int maxValues,
+    _Leaf? Function(StaticCall) select,
+  ) {
     final aliases = <ValueId, ValueId>{};
     final expansions = <ValueId, List<(ValueId, MirOp)>>{};
     final tails = <ValueId, MirFunction>{};
@@ -37,13 +139,13 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
       // Expansion copies only the callee's definitions.
       var saved = 0;
       final localCells = <ValueId>{};
+      ValueId? latest;
       for (final (id, op) in block.definitions) {
+        final fresh = latest;
+        latest = op is NewInstance ? id : null;
         if (op is NewCells) localCells.add(id);
-        if (op is! StaticCall ||
-            op.target.library != function.declaration.library) {
-          continue;
-        }
-        final callee = _leaf(op.target);
+        if (op is! StaticCall) continue;
+        final callee = select(op);
         if (callee == null) continue;
         if (callee.parameter case final index?) {
           aliases[id] = op.arguments[index];
@@ -56,7 +158,11 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
             when (id != tail ||
                     op.signature.carriesRecords ||
                     op.arguments.any(localCells.contains)) &&
-                inner.length <= 2 + op.arguments.length) {
+                (inner.length <= 2 + op.arguments.length ||
+                    fresh != null &&
+                        op.arguments.firstOrNull == fresh &&
+                        callee.initializes &&
+                        _uses[op.target] == 1)) {
           final (definitions, result) = callee.expand(op.arguments, nextValue);
           expansions[id] = definitions;
           aliases[id] = result;
@@ -69,17 +175,23 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
       }
     }
     if (aliases.isEmpty && tails.isEmpty) return function;
-    return _substitute(function, aliases, tails, expansions, nextValue);
+    return _substitute(
+      function,
+      expansions,
+      nextValue,
+      aliases: aliases,
+      tails: tails,
+    );
   }
 }
 
 MirFunction _substitute(
   MirFunction function,
-  Map<ValueId, ValueId> aliases,
-  Map<ValueId, MirFunction> tails,
   Map<ValueId, List<(ValueId, MirOp)>> expansions,
-  int offset,
-) {
+  int offset, {
+  Map<ValueId, ValueId> aliases = const {},
+  Map<ValueId, MirFunction> tails = const {},
+}) {
   ValueId use(ValueId value) {
     for (var parent = aliases[value]; parent != null; parent = aliases[value]) {
       final next = aliases[parent] ?? parent;
@@ -89,19 +201,17 @@ MirFunction _substitute(
     return value;
   }
 
+  MirOp rename(MirOp op) => aliases.isEmpty ? op : mapMirInputs(op, use);
+
   final blocks = <BasicBlock<MirOp>>[];
-  var nextBlock = function.blocks.fold(
-    0,
-    (limit, b) => b.id.index < limit ? limit : b.id.index + 1,
-  );
+  var nextBlock = function.blockLimit;
   for (final block in function.blocks) {
     final definitions = [
       for (final (id, op) in block.definitions)
         if (expansions[id] case final inner?)
-          for (final (value, instruction) in inner)
-            (value, mapMirInputs(instruction, use))
+          for (final (value, instruction) in inner) (value, rename(instruction))
         else if (!aliases.containsKey(id) && !tails.containsKey(id))
-          (id, mapMirInputs(op, use)),
+          (id, rename(op)),
     ];
     final tail = tails[block.definitions.lastOrNull?.$1];
     if (tail == null) {
@@ -110,7 +220,8 @@ MirFunction _substitute(
           block.id,
           block.parameters,
           definitions,
-          mapTransfer(block.end, use, (id) => id),
+          aliases.isEmpty ? block.end : mapTransfer(block.end, use, (id) => id),
+          cold: block.cold,
         ),
       );
       continue;
@@ -148,15 +259,28 @@ MirFunction _substitute(
 }
 
 final class _Leaf(final MirFunction body) {
+  // A single call just after allocation can absorb a sequence of stores.
+  // The caller no longer has to clear these fields before entering a leaf.
+  late final initializes = body.blocks.single.definitions.every(
+    (d) => switch (d.$2) {
+      IntLiteral() || NullLiteral() => true,
+      WriteField(:final receiver, reference: false) =>
+        receiver == body.parameters.first,
+      _ => false,
+    },
+  );
+
   /// The callee's parameters already have values at the call site.
   (List<(ValueId, MirOp)>, ValueId) expand(
     List<ValueId> arguments,
-    int offset,
-  ) {
+    int offset, {
+    ValueId? destination,
+  }) {
     final block = body.blocks.single;
     final inputs = {
       for (final (i, p) in block.parameters.indexed) p: arguments[i],
     };
+    if (destination != null) inputs[(block.end as Return).value] = destination;
     ValueId value(ValueId id) => inputs[id] ?? ValueId(offset + id.index);
     return (
       [

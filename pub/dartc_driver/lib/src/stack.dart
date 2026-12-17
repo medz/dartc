@@ -1,0 +1,99 @@
+part of '../dartc_driver.dart';
+
+// The target's allowance for a chain of unchecked integer frames.
+const _uncheckedStackBytes = 4096;
+
+typedef _Frame = ({int own, int service});
+
+/// Use the same lowered calls as the frame calculation. Lowering can
+/// reserve a group of objects on behalf of a callee or omit a barrier.
+_Frame _nativeFrame(MirFunction body, HeapCalls calls) {
+  final code = body.lower(
+    heapCalls: calls,
+    literal: (_) => '',
+    symbol: (_) => '',
+    bindings: {for (final word in body.bindingWords) word: 0},
+  );
+  return (
+    own: wordServiceFrameBound(code),
+    service: calleeFrameBound(
+      code,
+      indirectBytes: 0,
+      direct: (id) => switch (id) {
+        allocateObject || allocateBytes || rememberStore => _heapFrames[id]!,
+        _ => 0,
+      },
+    ),
+  );
+}
+
+final class _IntegerFrames(final Map<Declaration, MirFunction> bodies) {
+  final _frames = <Declaration, _Frame>{};
+  late final _inliner = LeafInliner(bodies);
+  late final _calls = _heapCalls(bodies);
+
+  int of(Declaration id) {
+    final frame = at(id);
+    return frame.own + frame.service;
+  }
+
+  _Frame at(Declaration id) => _frames.putIfAbsent(id, () {
+    final body = bodies[id]!;
+    final plain = _nativeFrame(body, _calls);
+    final optimized = _nativeFrame(
+      _inliner.inline(body, maxValues: _maxMirValues).optimize(),
+      _calls,
+    );
+    return (
+      own: max(plain.own, optimized.own),
+      service: max(plain.service, optimized.service),
+    );
+  });
+}
+
+final _commandServiceFrames = {
+  parseArgument: wordServiceFrameBound(parseCommandInteger()),
+  readProperty: wordServiceFrameBound(propertyAccess(write: false)),
+  updateProperty:
+      wordServiceFrameBound(propertyAccess(write: true)) +
+      _heapFrames[allocateObject]!,
+  detachEvents: wordServiceFrameBound(eventRemoval()),
+  consoleLine: consoleFrameBound(),
+  decimalText: integerFrameBound(formatDecimal()),
+};
+
+final _heapFrames = _heapFrameBounds();
+
+/// Include each optional root source, trace step and release on the
+/// longest call path. Varying offsets and layout counts are data.
+Map<Declaration, int> _heapFrameBounds() {
+  final services =
+      HeapPlan(
+        [
+          // Include distinct widths and the multiword occupancy loop.
+          HeapLayout(5, [0]),
+          HeapLayout(3, [2], weak: WeakFields.property(0, 1)),
+          HeapLayout(5, [0, 1], weak: WeakFields.event(2, 3, 4)),
+          HeapLayout(0, [], stride: 8),
+          HeapLayout(0, [], stride: 1),
+          HeapLayout(6, [], weak: resourceFields),
+        ],
+        everyAllocation: false,
+        roots: const HeapRoots(globals: '', count: 1, suspended: ''),
+      ).services(
+        _pages(linux: false),
+        anchor: '',
+        entries: {
+          rememberStore,
+          nextAttachment,
+          registerResource,
+          settleResources,
+          allocateBytes,
+        },
+      );
+  return callFrameBounds(
+    services,
+    indirectBytes: 0,
+    frameBytes: wordServiceFrameBound,
+  );
+}

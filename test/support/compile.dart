@@ -15,6 +15,8 @@ import 'package:dartc_compiler/driver.dart'
         SsaExecutableContract,
         buildExecutable,
         packagedSdk,
+        packagedSdkFor,
+        runCommand,
         writeProgram;
 import 'package:dartc_compiler/source.dart' show SourceProgram, SourceSnapshot;
 import 'package:test/test.dart';
@@ -35,6 +37,22 @@ export 'package:dartc_compiler/driver.dart'
 final target = hostTarget!;
 final _sdk = packagedSdk(target);
 
+SourceSnapshot? _analysis;
+
+/// The checkout's programs share one analysis of the libraries. Files that
+/// a test writes can change, so the build reads those itself.
+Future<SourceProgram?> _checkout(String path) async {
+  final file = File(path).resolveSymbolicLinksSync();
+  final root = Directory.current.resolveSymbolicLinksSync();
+  if (!file.startsWith('$root/')) return null;
+  final analysis = _analysis ??= SourceSnapshot(
+    file,
+    await _sdk,
+    File.fromUri((await Isolate.packageConfig)!).path,
+  );
+  return analysis.load(file);
+}
+
 /// Builds the program at [path] into a temporary directory.
 ///
 /// Throws [CompileFailure] if the program has an error or `pub/` does not
@@ -48,6 +66,7 @@ Future<String> build(
     path,
     await _sdk,
     options ?? CompileOptions(target: target),
+    program: await _checkout(path),
     onlySsa: true,
     contract: contract,
   );
@@ -117,7 +136,9 @@ String _written(Uint8List bytes) {
 Future<String> buildMixed(
   String path,
   Set<String> bodies, {
-  Set<({String library, String name})> sdkBodies = const {},
+  Set<({String library, String name})> services = const {},
+  Set<(String, String)> callsToLegacy = const {},
+  Set<String> calledFromLegacy = const {},
   CompileOptions? options,
 }) async {
   final library = Uri.file(File(path).absolute.path).toString();
@@ -125,10 +146,18 @@ Future<String> buildMixed(
     path,
     await _sdk,
     options ?? CompileOptions(target: target),
+    program: await _checkout(path),
     contract: SsaExecutableContract(
       requiredBodies: {
         for (final name in bodies) (library: library, name: name),
-        ...sdkBodies,
+        ...services,
+      },
+      calledFromLegacy: {
+        for (final name in calledFromLegacy) (library: library, name: name),
+      },
+      callsToLegacy: {
+        for (final (from, to) in callsToLegacy)
+          ((library: library, name: from), (library: library, name: to)),
       },
       allowsLegacy: true,
     ),
@@ -200,3 +229,23 @@ Future<T?> unlessUnsupported<T>(Future<T> build) async {
 /// Whether [problem] says what `pub/` does not support yet.
 bool isUnsupported(SourceProblem problem) =>
     problem.message.startsWith('Not supported yet: ');
+
+typedef CommandResult = ({int code, String output, String errors});
+
+/// Runs the `dartc` command with [arguments].
+Future<CommandResult> command(
+  List<String> arguments, {
+  void Function(CompileOptions)? checkOptions,
+}) async {
+  final output = StringBuffer(), errors = StringBuffer();
+  final code = await runCommand(
+    arguments,
+    output: output,
+    errors: errors,
+    sdk: (options) {
+      checkOptions?.call(options);
+      return packagedSdkFor(options);
+    },
+  );
+  return (code: code, output: '$output', errors: '$errors');
+}

@@ -1,60 +1,54 @@
 part of '../dartc_optimize.dart';
 
-/// Replace reads of a local cell with its last stored value when every use is
-/// in the allocating block and no instruction observes or publishes its address.
+/// Replace reads with the last store when every access is in the allocating
+/// block and no instruction observes the address. A private scalar product
+/// has no registration or reachable reference for KeepAlive to protect.
 MirFunction _promoteCells(MirFunction body, Map<ValueId, BlockId> cells) {
   final writes = <(ValueId, int), ValueId>{};
+  final candidates = <(ValueId, ValueId, ValueId)>[];
   for (final block in body.blocks) {
-    for (final (_, op) in block.definitions) {
+    for (final (id, op) in block.definitions) {
       switch (op) {
-        case ReadCell(:final area, :final slot):
-          if (cells[area] != block.id || !writes.containsKey((area, slot))) {
+        case ReadCell(:final area, :final slot) ||
+            ReadField(
+              receiver: final area,
+              field: final slot,
+              reference: false,
+            ):
+          final value = writes[(area, slot)];
+          if (cells[area] == block.id && value != null) {
+            candidates.add((area, id, value));
+          } else {
             cells.remove(area);
           }
-        case WriteCell(:final area, :final slot, :final value):
+        case WriteCell(:final area, :final slot, :final value) ||
+            WriteField(
+              receiver: final area,
+              field: final slot,
+              reference: false,
+              :final value,
+            ):
           cells.remove(value);
           if (cells[area] == block.id) {
             writes[(area, slot)] = value;
           } else {
             cells.remove(area);
           }
+        case KeepAlive():
+          break;
         default:
           for (final input in mirInputs(op)) {
             cells.remove(input);
           }
       }
     }
-    switch (block.end) {
-      case Return(:final value):
-        cells.remove(value);
-      case Branch(:final condition):
-        cells.remove(condition);
-      default:
-        break;
-    }
-    for (final e in block.end.edges) {
-      for (final v in e.arguments) {
-        cells.remove(v);
-      }
-    }
+    block.end.inputs.forEach(cells.remove);
   }
   if (cells.isEmpty) return body;
-  writes.clear();
-  final aliases = <ValueId, ValueId>{};
-  for (final block in body.blocks) {
-    for (final (id, op) in block.definitions) {
-      switch (op) {
-        case ReadCell(:final area, :final slot) when cells.containsKey(area):
-          aliases[id] = writes[(area, slot)]!;
-        case WriteCell(:final area, :final slot, :final value)
-            when cells.containsKey(area):
-          writes[(area, slot)] = value;
-          aliases[id] = value;
-        default:
-          break;
-      }
-    }
-  }
+  final aliases = {
+    for (final (area, id, value) in candidates)
+      if (cells.containsKey(area)) id: value,
+  };
   ValueId use(ValueId id) {
     var source = id;
     for (var next = aliases[source]; next != null; next = aliases[source]) {
@@ -72,7 +66,14 @@ MirFunction _promoteCells(MirFunction body, Map<ValueId, BlockId> cells) {
     for (final b in body.blocks)
       BasicBlock(b.id, b.parameters, [
         for (final (id, op) in b.definitions)
-          if (!cells.containsKey(id) && !aliases.containsKey(id))
+          if (!cells.containsKey(id) &&
+              !aliases.containsKey(id) &&
+              !cells.containsKey(switch (op) {
+                WriteCell(:final area) => area,
+                WriteField(:final receiver) => receiver,
+                KeepAlive(:final value) => value,
+                _ => null,
+              }))
             (id, mapMirInputs(op, use)),
       ], mapTransfer(b.end, use, (id) => id)),
   ]);

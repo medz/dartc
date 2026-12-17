@@ -21,7 +21,7 @@ final class _Shapes(final List<_Witness> choices, {required final bool boxed})
 extension on _Builder {
   _Shapes _shape(DartType type, {required bool boxed, bool freshList = false}) {
     type = type.extensionTypeErasure;
-    final tags = sources.typeTags;
+    final tags = sources._typeTags;
     return _Shapes([
       (
         type: type,
@@ -194,6 +194,7 @@ extension on _Builder {
   }
 
   bool _assignable(DartType type, _Kind actual) {
+    if (actual is _WeakHandle) return actual.type == type;
     if (actual is _Shapes) {
       return actual.choices.every(
         (c) => element.library.typeSystem.isSubtypeOf(c.type, type),

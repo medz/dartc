@@ -1,10 +1,10 @@
 // Isolates other than the first, each on a thread of its own with a copy of
 // the data that each isolate has, and so a heap of its own.
-import 'dart:_heap/collector.dart' show releaseHeap;
 import 'dart:_heap/objects.dart'
     show endEvents, isolateEntry, newIsolate, runEvents;
-import 'dart:_heap/program.dart' show beforeEnd, calledName;
-import 'dart:_heap/machine.dart' show frameAddress, load64, store64;
+import 'dart:_heap/program.dart' show calledName;
+import 'dart:_heap/machine.dart'
+    show frameAddress, load64, store64, closeResources, disposeArena;
 import 'dart:_internal'
     show EventOrder, isFirstIsolate, nativeThreadBytes, startNativeThread;
 
@@ -118,11 +118,11 @@ void _runSpawned(int start) {
     }
     endEvents();
   }
-  beforeEnd();
+  closeResources();
   // Those told that it ended find it ended.
   _Inbox.current.close();
   _tellExit();
-  releaseHeap();
+  disposeArena();
 }
 
 /// What the isolate that [readyPort] is for tells about itself.

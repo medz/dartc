@@ -29,7 +29,7 @@ LirFunction isolateEntry(
   final entry = LirBlock([.ptr]), done = LirBlock([?signature.result]);
   final failed = LirBlock([.ref, .ref]);
   final start = entry.parameters.single;
-  if (checksStack) setStackLimit(entry, system);
+  if (checksStack) setStackLimit(entry, system.stackStart(entry));
   if (setsIsolate) setIsolate(entry, start);
   final call = Call(spawned, signature, [entry.add(Convert(.ptrToInt, start))]);
   entry.end(Invoke(call, LirEdge(done), LirEdge(failed)));
@@ -53,13 +53,9 @@ LirFunction isolateEntry(
   );
 }
 
-/// The bytes of the data that each isolate has, at the start, among [data]
-/// and [statics]; and the function at [newIsolateSymbol] that copies them.
-({LirStatic template, LirFunction function}) isolateTemplate(
-  Iterable<LirData> data,
-  Iterable<LirStatic> statics,
-) {
-  final (:bytes, :references, offsets: _) = isolateData(data, statics);
+/// New isolates start with the same bytes and static references as the first.
+({LirStatic template, LirFunction function}) isolateTemplate(IsolateData data) {
+  final IsolateData(:bytes, :references) = data;
   final entry = LirBlock(), copy = LirBlock(), done = LirBlock([.ptr]);
   final size = entry.add(ConstInt(bytes.length));
   final made = entry.add(callSystem('malloc', [size]));

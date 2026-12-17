@@ -3,12 +3,14 @@ import 'package:dartc_compiler/hir.dart';
 
 /// What of the code that starts at [entry] is needed.
 List<HirBlock> removeDead(HirBlock entry) {
-  final blocks = reversePostorder(
-    entry,
-    (block) => block.terminator!.edges.map((edge) => edge.target),
-  );
+  final blocks = entry.terminator!.edges.isEmpty
+      ? [entry]
+      : reversePostorder(
+          entry,
+          (block) => block.terminator!.edges.map((edge) => edge.target),
+        );
   final needed = Set<HirValue>.identity();
-  final stores = <HirValue, List<HirInstruction>>{};
+  late final stores = <HirNew, List<HirInstruction>>{};
   final pending = <HirValue>[];
   void need(HirValue value) {
     if (needed.add(value)) pending.add(value);
@@ -36,7 +38,7 @@ List<HirBlock> removeDead(HirBlock entry) {
     final value = pending.removeLast();
     if (value is HirInstruction) value.inputs.forEach(need);
     // What objects hold matters if they do.
-    stores[value]?.forEach(need);
+    if (value is HirNew) stores[value]?.forEach(need);
   }
   for (final block in blocks) {
     block.instructions.retainWhere(needed.contains);

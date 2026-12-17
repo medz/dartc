@@ -1,6 +1,8 @@
 @Tags(['native'])
 library;
 
+import 'dart:io';
+
 import 'package:test/test.dart';
 
 import 'support/compile.dart';
@@ -8,19 +10,96 @@ import 'support/compile.dart';
 /// Objects that the existing compiler makes cross into functions that `pub/`
 /// builds, and come back.
 void main() {
-  for (final optimizations in [
-    const {...Optimization.values},
-    const <Optimization>{},
-  ]) {
-    test('objects cross between the two compilers'
-        '${optimizations.isEmpty ? ', without optimization' : ''}', () async {
-      final executable = await buildMixed('test/crossing/objects.dart', const {
-        'area',
-        'side',
-        'larger',
-        'second',
-      }, options: CompileOptions(target: target, optimizations: optimizations));
-      await expectRuns(executable, output: '616686296\n');
+  test(
+    'a mixed caller publishes the list built by SSA and reads it back',
+    () async {
+      final program = await buildMixed(
+        'test/crossing/publish.dart',
+        const {'install', 'build', 'sum'},
+        calledFromLegacy: const {'install', 'sum'},
+        callsToLegacy: const {('install', 'publish')},
+      );
+      await expectRuns(program, output: '20060080000\n');
+    },
+  );
+
+  test(
+    'the main stack guard follows the process limit across mixed calls',
+    () async {
+      final program = await buildMixed(
+        'test/crossing/stack.dart',
+        const {'advance'},
+        calledFromLegacy: const {'advance'},
+      );
+      Future<int> depth(int kib) async {
+        final run = await Process.run('/bin/sh', [
+          '-c',
+          r'ulimit -S -s "$1" && exec "$2"',
+          'stack',
+          '$kib',
+          program,
+        ]);
+        expect(run.exitCode, 0, reason: '${run.stderr}');
+        return int.parse(run.stdout as String);
+      }
+
+      final small = await depth(512);
+      expect(small, greaterThan(0));
+      expect(await depth(1536), greaterThan(small));
+    },
+  );
+
+  for (final stress in [false, true]) {
+    final mode = stress ? ', collecting at each allocation' : '';
+    final options = CompileOptions(target: target, collectsAlways: stress);
+    test('values cross in both directions$mode', () async {
+      const bodies = {
+        'outer',
+        'choose',
+        'number',
+        'flag',
+        'text',
+        'optional',
+        'recordValue',
+        'callback',
+      };
+      final exe = await buildMixed(
+        'test/crossing/values.dart',
+        bodies,
+        calledFromLegacy: bodies,
+        callsToLegacy: const {('outer', 'append')},
+        options: options,
+      );
+      await expectRuns(exe, output: 'ok\n');
+    });
+
+    test('SSA allocations and mixed roots survive$mode', () async {
+      final exe = await buildMixed(
+        'test/crossing/heap.dart',
+        const {'combine', 'update', 'first'},
+        calledFromLegacy: const {'combine', 'update', 'first'},
+        options: options,
+      );
+      await expectRuns(exe, output: '16809984\n');
+    });
+    test('an inlined constructor can change dispatch$mode', () async {
+      final exe = await buildMixed(
+        'test/crossing/inlined.dart',
+        const {'make'},
+        calledFromLegacy: const {'make'},
+        options: options,
+      );
+      await expectRuns(exe, output: '11\n22\n');
+    });
+    test('dispatch and aliases across mixed calls$mode', () async {
+      const bodies = {'area', 'side', 'larger', 'second', 'link'};
+      final exe = await buildMixed(
+        'test/crossing/objects.dart',
+        bodies,
+        calledFromLegacy: bodies,
+        options: options,
+      );
+      await expectRuns(exe, output: '616686296\n');
     });
   }
 }

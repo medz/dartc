@@ -37,6 +37,7 @@ class _Array<E> {
 
 @patch
 @pragma('dartc:elements', 'references')
+@pragma('dartc:role', 'list')
 class _List<E> {
   static const _maxLength = 576460752303423487;
 
@@ -57,6 +58,7 @@ class _List<E> {
 
 @patch
 @pragma('dartc:elements', 'references')
+@pragma('dartc:role', 'constantList')
 class _ImmutableList<E> {
   @patch
   factory _ImmutableList._from(List from, int offset, int length) {
@@ -69,6 +71,7 @@ class _ImmutableList<E> {
 }
 
 @patch
+@pragma('dartc:role', 'growableList')
 class _GrowableList<T> {
   _List _data;
   int _length = 0;

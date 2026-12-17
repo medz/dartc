@@ -1,4 +1,8 @@
+import 'dart:typed_data';
+
 import 'package:dartc_object/dartc_object.dart';
+
+import 'allocation.dart' show ManagedFrame;
 
 /// A position in one instruction stream, bound once, in bytes.
 final class CodeLabel() {
@@ -17,10 +21,43 @@ final class Assembly(
 /// Targets expose their own arithmetic, conditions and addressing modes.
 abstract base class Assembler() {
   int get offset;
+  List<int> get preserved;
+  final safepoints = <Safepoint>[];
 
-  void bind(CodeLabel label) => label._offset = offset;
+  /// Saved word registers and spills use positive distances from FP.
+  ManagedFrame managedFrame(Map<int, int> saved, int Function(int) distance) =>
+      ManagedFrame(safepoints, preserved, saved, distance);
+
+  int _at = -1, _register = -1, _literal = 0;
+
+  /// An immediate stays known through fallthrough instructions that leave
+  /// its register alone. Every incoming edge starts at a bound label.
+  void noteLiteral(int register, int value) {
+    _at = offset;
+    _register = register;
+    _literal = value;
+  }
+
+  bool keepLiteral(int before, [int? written]) {
+    if (_at != before || _register == written) return false;
+    _at = offset;
+    return true;
+  }
+
+  int? literalOf(int register) =>
+      _at == offset && _register == register ? _literal : null;
+
+  int? registerForLiteral(int value) =>
+      _at == offset && _literal == value ? _register : null;
+
+  void bind(CodeLabel label) {
+    _at = -1;
+    label._offset = offset;
+  }
+
   void jump(CodeLabel label);
   void call(String symbol);
+
   void ret();
   void breakpoint();
   void constant(int register, int value);
@@ -43,4 +80,83 @@ enum Access(final int bytes) {
   i64(8),
   f32(4),
   f64(8),
+}
+
+/// Mutable text during emission and branch relaxation. Bytes and A64
+/// words occupy their actual width. Offsets stay valid as the code grows.
+final class CodePages() {
+  static const _shift = 14, _size = 1 << _shift, _mask = _size - 1;
+  final _chunks = <(Uint8List, ByteData)>[];
+  int _next = 0;
+  int get length => _next;
+  late Uint8List _tail;
+  late ByteData _data;
+
+  void _grow() {
+    _tail = Uint8List(_size);
+    _data = ByteData.sublistView(_tail);
+    _chunks.add((_tail, _data));
+  }
+
+  void byte(int x) {
+    final offset = _next & _mask;
+    if (offset == 0) {
+      _grow();
+    }
+    _tail[offset] = x;
+    _next++;
+  }
+
+  void word(int x) {
+    final offset = _next & _mask;
+    if (offset == 0) {
+      _grow();
+    }
+    _data.setUint32(offset, x, .little);
+    _next += 4;
+  }
+
+  void setByte(int i, int v) => _chunks[i >>> _shift].$1[i & _mask] = v;
+
+  int readWord(int i) => _chunks[i >>> _shift].$2.getUint32(i & _mask, .little);
+  void setWord(int i, int v) =>
+      _chunks[i >>> _shift].$2.setUint32(i & _mask, v, .little);
+
+  void copy(Uint8List out, int start, int end, int source) {
+    while (start < end) {
+      final page = _chunks[source >>> _shift].$1;
+      final skip = source & _mask;
+      final n = end - start < _size - skip ? end - start : _size - skip;
+      out.setRange(start, start + n, page, skip);
+      start += n;
+      source += n;
+    }
+  }
+
+  Uint8List bytes() {
+    final result = Uint8List(length);
+    copy(result, 0, length, 0);
+    return result;
+  }
+}
+
+/// Multiplier and shift for signed division by a positive immediate.
+/// In units of 2^(64+k), round up only once the error on a 63-bit
+/// magnitude is at most 1/d. Each step doubles the scale, so at most
+/// floor(log2 d) steps suffice. Only the low word of q is needed.
+(int, int)? reciprocal(int? d) {
+  if (d == null || d <= 1 || d > 0x7fffffff || (d & (d - 1)) == 0) return null;
+  const unit = 1 << 32;
+  final tail = (unit % d) << 32;
+  var q = ((unit ~/ d) << 32) + tail ~/ d, r = tail % d, k = 0;
+  while (d - r > 2 << k) {
+    q <<= 1;
+    r <<= 1;
+    if (r >= d) {
+      r -= d;
+      q++;
+    }
+    k++;
+  }
+  return (q + 1, k);
 }

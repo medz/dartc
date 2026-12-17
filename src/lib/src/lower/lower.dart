@@ -1,4 +1,3 @@
-import 'package:dartc_compiler/heap.dart' show CallBlock, outputBufferBytes;
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/lir.dart';
 import 'package:dartc_compiler/native.dart';
@@ -25,10 +24,6 @@ import 'system_calls.dart';
 /// It may take the number of arguments and their address.
 const entrySymbol = '.start';
 
-/// The symbol of each function of [module], including shared mixin bodies.
-Map<HirFunction, String> functionSymbols(HirModule module) =>
-    _symbols(module, sharedMixinBodies(module, ObjectLayout(module)));
-
 Map<HirFunction, String> _symbols(
   HirModule module,
   Map<HirFunction, HirFunction> shared,
@@ -36,9 +31,7 @@ Map<HirFunction, String> _symbols(
   final names = {
     for (final (i, function) in module.functions.indexed)
       if (!shared.containsKey(function))
-        function: function == module.allocate
-            ? allocateSymbol
-            : 'dart.$i.${function.name}',
+        function: function.linkedAs ?? 'dart.$i.${function.name}',
   };
   for (final MapEntry(:key, :value) in shared.entries) {
     names[key] = names[value]!;
@@ -54,116 +47,132 @@ const _uncaughtCode = 255;
 ///
 /// If [collectsAlways], its collector runs before every allocation.
 /// [sharesDispatch] shares repeated virtual calls for native emission.
-/// [onSymbols] receives the names used by calls and dispatch tables.
+/// Each function gives up its body once its instructions have been lowered.
 LirModule lowerProgram(
   HirModule module, {
   bool collectsAlways = false,
   bool foldsLir = false,
   bool sharesDispatch = false,
   required Target target,
-  void Function(Map<HirFunction, String>)? onSymbols,
 }) {
-  verifyHir(module);
+  final output = LirModule();
+  output.functions = _lower(
+    module,
+    output,
+    target,
+    collectsAlways,
+    foldsLir,
+    sharesDispatch,
+  );
+  return output;
+}
+
+Stream<LirFunction> _lower(
+  HirModule module,
+  LirModule output,
+  Target target,
+  bool collectsAlways,
+  bool foldsLir,
+  bool sharesDispatch,
+) async* {
+  assert(verifyHir(module));
   final layout = ObjectLayout(module);
   final shared = sharedMixinBodies(module, layout);
   final symbols = _symbols(module, shared);
-  final statics = StaticData(module, layout);
-  final calls = SystemCalls.of(target);
+  if (module.stackOverflow != null) output.addObject(stackLimit());
+  final statics = StaticData(module, layout, output);
+  final calls = SystemCalls.of(target, output);
   final machine = MachineLowering(
-    statics,
     calls,
     collectsAlways: collectsAlways,
     hasNativeMessageEntry: module.hasNativeMessageEntry,
     pollsImmediateKill: module.handleImmediateKill != null,
   );
+  if (machine.pollsImmediateKill) {
+    output.reserve(immediateKillSymbol, 8);
+    output.stable.remove(immediateKillSymbol);
+  }
   final physical = module.functions.where((f) => !shared.containsKey(f));
   final dispatch = sharesDispatch
       ? SharedDispatch(layout, physical, shared)
       : null;
-  final bodies = [
-    for (final function in physical)
-      FunctionLowering(
-        function,
-        symbols,
-        layout,
-        statics,
-        machine,
-        dispatch,
-      ).lower(),
-  ];
+  for (final alias in shared.keys) {
+    alias.releaseBody();
+  }
+  final called = <String>{};
+  LirFunction ready(LirFunction body) {
+    _noteCalls(body, called);
+    return foldsLir ? foldFunction(body, output.stable) : body;
+  }
+
+  for (final f in physical) {
+    final body = FunctionLowering(
+      f,
+      symbols,
+      layout,
+      statics,
+      machine,
+      dispatch,
+    ).lower();
+    dispatch?.release(f);
+    f.releaseBody();
+    // A dispatch stub must precede its first call on ARM64.
+    if (dispatch != null && dispatch.pending.isNotEmpty) {
+      for (final stub in dispatch.pending) {
+        yield stub;
+      }
+      dispatch.pending.clear();
+    }
+    yield ready(body);
+  }
+  final support = _support(module, symbols, layout, machine, calls);
+  _data(statics, machine, calls, called);
+  _finishIsolates(module, symbols, machine, calls, support);
+  for (final f in support) {
+    yield ready(f);
+  }
+  output.stable.clear();
+  output.tables = [...layout.tables(symbols), if (machine.usesApi) apiTable()];
+  output.entries = _entries(machine);
+  output.externals = _externals(machine, called);
+}
+
+/// Native support requested while lowering the Dart bodies.
+List<LirFunction> _support(
+  HirModule module,
+  Map<HirFunction, String> symbols,
+  ObjectLayout layout,
+  MachineLowering machine,
+  SystemCalls calls,
+) {
   final usesThread = machine.usesApi || module.callback != null;
   final exports = module.exports.isEmpty
       ? null
       : _exports(module, symbols, calls, startsThread: usesThread);
-  final functions = [
-    ...bodies,
+  calls.output.exports = exports?.names ?? const {};
+  return [
     ...layout.functions,
-    ...?dispatch?.functions,
     ...runtimeFunctions(module, symbols),
-    ..._machineFunctions(module, symbols, machine, calls, usesThread),
+    if (machine.writesOutput) writeFunction(calls),
+    if (machine.resolvesHosts) lookupEntry(calls.target.system),
+    if (module.callback case final callback?)
+      ...callbackFunctions(symbols[callback]!, signatureOf(callback), calls),
+    if (machine.usesNativePorts) ...nativePortFunctions(calls),
+    if (module.spawned case final spawned?)
+      isolateEntry(
+        symbols[spawned]!,
+        signatureOf(spawned),
+        checksStack: module.stackOverflow != null,
+        system: calls,
+        setsIsolate: usesThread,
+        hasCallbacks: module.callback != null,
+      ),
     if (exports == null)
       _startFunction(module, symbols, machine, calls)
     else
       ...exports.functions,
   ];
-  final data = _data(module, statics, machine, calls, exports != null);
-  final objects = [
-    // Keep the stack limit within one load even when there are many globals.
-    if (module.stackOverflow != null) stackLimit(),
-    ...statics.objects,
-  ];
-  _finishIsolates(module, symbols, machine, calls, functions, data, objects);
-  final stable = _stableSymbols(objects, data);
-  final lowered = LirModule(
-    functions: foldsLir
-        ? functions.map(
-            (f) => f.dispatchStub == null ? foldFunction(f, stable) : f,
-          )
-        : functions,
-    externals: _externals(module, functions, machine),
-    data: data,
-    tables: [...layout.tables(symbols), if (machine.usesApi) apiTable()],
-    statics: objects,
-    exports: exports?.names ?? const {},
-    entries: _entries(machine),
-  );
-  onSymbols?.call(symbols);
-  return lowered;
 }
-
-/// Symbols with stable loads during one pass through a block.
-Set<String> _stableSymbols(List<LirStatic> objects, List<LirData> data) => {
-  for (final object in objects)
-    if (!object.writable || object.isolated) object.name,
-  for (final bytes in data)
-    if ((!bytes.writable || bytes.isolated) &&
-        bytes.name != immediateKillSymbol)
-      bytes.name,
-};
-
-/// Native support requested while lowering the Dart bodies.
-List<LirFunction> _machineFunctions(
-  HirModule module,
-  Map<HirFunction, String> symbols,
-  MachineLowering machine,
-  SystemCalls calls,
-  bool usesThread,
-) => [
-  if (machine.writesOutput) writeFunction(calls),
-  if (machine.resolvesHosts) lookupEntry(calls.target.system),
-  if (module.callback case final callback?)
-    ...callbackFunctions(symbols[callback]!, signatureOf(callback), calls),
-  if (machine.usesNativePorts) ...nativePortFunctions(calls),
-  if (module.spawned case final spawned?)
-    isolateEntry(
-      symbols[spawned]!,
-      signatureOf(spawned),
-      checksStack: module.stackOverflow != null,
-      system: calls,
-      setsIsolate: usesThread,
-      hasCallbacks: module.callback != null,
-    ),
-];
 
 /// Installs isolate startup using the complete set of writable objects.
 void _finishIsolates(
@@ -172,9 +181,8 @@ void _finishIsolates(
   MachineLowering machine,
   SystemCalls calls,
   List<LirFunction> functions,
-  List<LirData> data,
-  List<LirStatic> objects,
 ) {
+  final output = calls.output;
   if (machine.usesApi) {
     final api = module.api!;
     functions.addAll(
@@ -186,20 +194,18 @@ void _finishIsolates(
     );
   }
   if (machine.usesApi || module.callback != null) {
-    data.addAll(isolateThreadData());
+    isolateThreadData().forEach(output.addData);
     functions.add(
       startIsolateThread(
-        hasIsolated:
-            data.any((data) => data.isolated) ||
-            objects.any((object) => object.isolated),
+        hasIsolated: output.isolate.offsets.isNotEmpty,
         usesApi: machine.usesApi,
       ),
     );
   }
   if (module.spawned != null) {
-    final (:template, :function) = isolateTemplate(data, objects);
+    final (:template, :function) = isolateTemplate(output.isolate);
     functions.add(function);
-    objects.add(template);
+    output.addObject(template);
   }
 }
 
@@ -210,32 +216,24 @@ Map<String, String> _entries(MachineLowering machine) => machine.usesApi
     ? nativePortEntries
     : const {};
 
-/// The functions of the system and of C that [functions] call.
-List<LirExternal> _externals(
-  HirModule module,
-  List<LirFunction> functions,
-  MachineLowering machine,
-) {
-  final called = {
-    for (final function in functions)
-      for (final block in function.blocks)
-        for (final call in block.instructions.whereType<Call>()) call.symbol,
-  };
-  final leaves = {
-    for (final function in module.functions)
-      for (final block in function.blocks) ...[
-        for (final instruction in block.instructions)
-          if (instruction case HirCall(:final HirLeafFunction target)) target,
-        if (block.terminator case HirInvoke(
-          call: HirCall(:final HirLeafFunction target),
-        ))
-          target,
-      ],
-  };
+void _noteCalls(LirFunction function, Set<String> called) {
+  for (final block in function.blocks) {
+    for (final instruction in block.instructions) {
+      if (instruction is Call) called.add(instruction.symbol);
+    }
+    if (block.terminator case Invoke(call: Call(:final symbol))) {
+      called.add(symbol);
+    }
+  }
+}
+
+/// The functions of the system and of C called from the program.
+List<LirExternal> _externals(MachineLowering machine, Set<String> called) {
   return [
     for (final MapEntry(key: name, value: signature) in systemFunctions.entries)
-      if (called.contains(name)) LirExternal(name, signature),
-    for (final leaf in leaves)
+      if (called.contains(name))
+        LirExternal(name, signature, readsObjects: signature.result == .ref),
+    for (final leaf in machine.dartFunctions.values)
       LirExternal(leaf.name, signatureOf(leaf), readsObjects: true),
     for (final name in machine.nativeFunctions)
       if (!called.contains(name)) LirExternal(name, LirSignature([])),
@@ -244,32 +242,37 @@ List<LirExternal> _externals(
 }
 
 /// The data that the program needs, once its functions are lowered.
-List<LirData> _data(
-  HirModule module,
+void _data(
   StaticData statics,
   MachineLowering machine,
   SystemCalls calls,
-  bool isLibrary,
-) => [
-  ...statics.tables,
-  if (machine.pollsImmediateKill)
-    LirData(immediateKillSymbol, List.filled(8, 0), isolated: true),
-  if (machine.usesBuffer)
-    LirData(bufferSymbol, List.filled(outputBufferBytes, 0), isolated: true),
-  if (isLibrary) ...exportData(calls),
-  ...calls.data,
-  if (module.callback != null) ...[...callbackData(calls), callbackMessage],
-  if (machine.usesPortRegistry || machine.usesNativePorts) portRegistry(calls),
-  if (machine.usesNativePorts) ...nativePortData(),
-  if (machine.usesApi) ...apiData(),
-  if (machine.keepsNativeFrame)
-    LirData(nativeFrameSymbol, List.filled(8, 0), isolated: true),
-  if (machine.callsNative)
-    LirData(callBlockSymbol, List.filled(CallBlock.size, 0), isolated: true),
-  if (machine.usesProcess)
-    LirData(processSymbol, List.filled(processBytes, 0), writable: true),
-  if (module.allocate != null) statics.classTable(),
-];
+  Set<String> called,
+) {
+  final module = statics.module;
+  final needsHeap =
+      HeapEntry.values.any((e) => called.contains(e.symbol)) ||
+      machine.dartFunctions.values.any((f) => f.creates.isNotEmpty);
+  final output = statics.output;
+  if (needsHeap) {
+    final heap = statics.heap(
+      machine.collectsAlways,
+      machine.keepsNativeFrame ? nativeFrameSymbol : null,
+    );
+    output.heap = heap;
+    output.reserve(ManagedHeap.storage, heap.bytes);
+  }
+  <LirData>[
+    ...statics.tables,
+    if (module.exports.isNotEmpty) ...exportData(calls),
+    if (module.callback != null) ...[...callbackData(calls), callbackMessage],
+    if (machine.usesPortRegistry || machine.usesNativePorts)
+      portRegistry(calls),
+    if (machine.usesNativePorts) ...nativePortData(),
+    if (machine.usesApi) ...apiData(),
+    if (machine.usesProcess)
+      LirData(processSymbol, List.filled(processBytes, 0), writable: true),
+  ].forEach(output.addData);
+}
 
 ({List<LirFunction> functions, Map<String, String> names}) _exports(
   HirModule module,
@@ -317,7 +320,12 @@ LirFunction _startFunction(
     start.add(Call(startThreadSymbol, LirSignature([]), []));
   }
   if (machine.writesOutput) ignoreBrokenPipes(start);
-  if (module.stackOverflow != null) setStackLimit(start, system);
+  if (module.stackOverflow != null) {
+    final base = system.target.system == .linux
+        ? start.add(callSystem(linuxMainStack, const []))
+        : system.stackStart(start);
+    setStackLimit(start, base);
+  }
   final main = Call(symbols[module.main]!, signatureOf(module.main), const []);
   if (module.uncaught case final uncaught?) {
     final failed = LirBlock([.ref, .ref]);

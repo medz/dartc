@@ -1,5 +1,9 @@
 part of '../dartc_frontend.dart';
 
+Iterable<FieldElement> _instanceFields(InterfaceElement element) => element
+    .fields
+    .where((f) => !f.isStatic && !f.isOriginGetterSetter && !f.isAbstract);
+
 /// Resolves independent entry points in one analyzer session. Only imported
 /// libraries are shared. Each entry starts with its own reachable set.
 final class LibraryResolver(final AnalysisSession _session) {

@@ -73,7 +73,7 @@ void main() {
     ];
     final work = _work(bodies);
     expect(work[_caller], (stackBytes: 64, counter: 0, iterations: 0));
-    List<MirFunction> schedule(int bytes) => ParallelCalls(
+    Map<Declaration, MirFunction> schedule(int bytes) => ParallelCalls(
       run: _run,
       worker: (target) {
         expect(target, _loop);
@@ -82,10 +82,10 @@ void main() {
       minimumIterations: 100,
       stackBytes: bytes,
       maxValues: 100,
-    ).schedule(bodies, work);
+    ).schedule({for (final f in bodies) f.declaration: f}, work);
 
-    expect(schedule(31), bodies);
-    final [outer, pair, loop] = schedule(96);
+    expect(schedule(31).values, bodies);
+    final [outer, pair, loop] = schedule(96).values.toList();
     expect(outer, same(bodies.first));
     expect(loop, same(bodies.last));
     expect(pair.callees, [_worker, _run]);

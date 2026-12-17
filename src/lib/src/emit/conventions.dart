@@ -20,7 +20,6 @@ Map<LirValue, List<int>> conventionalRegisters(
     final locations = registers.argumentLocations(call.signature, .outgoing);
     final arguments = switch (call) {
       Call(:final arguments) || CallIndirect(:final arguments) => arguments,
-      Alloc(:final size) => [size],
     };
     for (final (i, argument) in arguments.indexed) {
       want(argument, locations[i]);

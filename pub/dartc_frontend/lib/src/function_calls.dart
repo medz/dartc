@@ -35,6 +35,18 @@ bool _certainlyNotInt(_Kind kind) => switch (kind) {
 extension on _Builder {
   ValueId _callExpression(Expression node) {
     switch (node) {
+      case FunctionExpressionInvocation(
+            :final function,
+            argumentList: ArgumentList(arguments: [final Expression argument]),
+          )
+          when executable &&
+              (_kind(function) == _Value.allocate ||
+                  _kind(function) == _Value.free):
+        final expected = _kind(function) == _Value.allocate
+            ? _Value.integer
+            : _Value.nativeAddress;
+        if (_kind(argument) != expected) throw const _OutsideSlice();
+        return _define(Invoke(_expression(function), [_expression(argument)]));
       case SimpleIdentifier(element: final TopLevelFunctionElement target)
           when _signature(target, executable) &&
               (_valueType(node.staticType) == .recordCallback ||
@@ -210,9 +222,6 @@ extension on _Builder {
       if (!_signature(target, executable) || !_int(target.returnType)) {
         throw const _OutsideSlice();
       }
-      final context = kind.targets.length == 1
-          ? value
-          : _define(ReadField(value, 0));
       return _staticCall(
         target,
         [
@@ -223,7 +232,10 @@ extension on _Builder {
           for (final a in bound) a.kind,
         ],
         [
-          if (t.receiver != null || target is LocalFunctionElement) context,
+          if (t.receiver != null || target is LocalFunctionElement)
+            kind.targets.length == 1
+                ? value
+                : _define(ReadField(value, 0, reference: t.receiver != null)),
           for (final a in bound) a.value,
         ],
       );
@@ -309,6 +321,12 @@ extension on _Builder {
   }
 
   ValueId _call(TopLevelFunctionElement target, ArgumentList list) {
+    // Only a closed command in the root zone owns its console. Open
+    // callers can install Zone.print and must dispatch through that zone.
+    if (executable && target.name == 'print' && target.library.isDartCore) {
+      final text = _asText(list.arguments.single.argumentExpression);
+      return _define(StaticCall(consoleLine, [text]));
+    }
     if (target.name == 'identical' && target.library.isDartCore) {
       final a = list.arguments[0].argumentExpression,
           b = list.arguments[1].argumentExpression;
@@ -349,6 +367,9 @@ extension on _Builder {
           _ => throw const _OutsideSlice(),
         }),
       );
+    }
+    if ((_managed ? _referenceEntry(target, null) : null) case final kinds?) {
+      return _managedCall(target, list, kinds);
     }
     if (!_signature(target, executable)) throw const _OutsideSlice();
     if (target.formalParameters.any((p) => !p.isRequiredPositional)) {

@@ -945,6 +945,19 @@ index 6bc249928a00ee4a0ef15d985176fc1d429e0fad..b8d1f22910281d5812e72983b79bbdb6
          return false;
        }
      }
+diff --git a/lib/src/dart/resolver/ast_resolver.dart b/lib/src/dart/resolver/ast_resolver.dart
+--- a/lib/src/dart/resolver/ast_resolver.dart
++++ b/lib/src/dart/resolver/ast_resolver.dart
+@@ -59,7 +59,8 @@
+       libraryResolutionContext: libraryResolutionContext,
+       typeSystemOperations: typeSystemOperations,
+       testingData: testingData,
+-      enableFlowAnalysisLog: true,
++      // Nothing asks for types at offsets, and the log keeps every state.
++      enableFlowAnalysisLog: false,
+       enclosingClassElement: null,
+       enclosingExecutableElement: null,
+     );
 diff --git a/lib/src/dart/resolver/binary_expression_resolver.dart b/lib/src/dart/resolver/binary_expression_resolver.dart
 index d55f3b77c41e9fcedebd3306d71b1d9ca48ed772..e3c46e4762c7f96bf87e874b7f8afccddb093c88 100644
 --- a/lib/src/dart/resolver/binary_expression_resolver.dart

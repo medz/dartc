@@ -1,0 +1,201 @@
+part of '../dartc_frontend.dart';
+
+sealed class _Kind() {
+  String get key;
+}
+
+/// The value kinds this front end builds.
+enum _Value() implements _Kind {
+  integer,
+  floating,
+  boolean,
+  stringList,
+  argument,
+  string,
+  object,
+  nullValue,
+  callback,
+  record,
+  recordCallback,
+  instance,
+  weakHandle,
+  nativeAddress,
+  nativeCallback,
+  allocate,
+  free,
+  managed,
+  invocation,
+  dynamicValue,
+  symbol,
+  function,
+  context;
+
+  @override
+  String get key => name;
+}
+
+int _recordWidth(DartType? type) {
+  if (type is! RecordType || type.nullabilitySuffix != .none) return 0;
+  bool word(RecordTypeField f) =>
+      f.type.isDartCoreInt && f.type.nullabilitySuffix == .none;
+  if (!type.positionalFields.every(word) || !type.namedFields.every(word)) {
+    return 0;
+  }
+  return type.positionalFields.length + type.namedFields.length;
+}
+
+_Value? _valueType(DartType? type) {
+  if (type == null) return null;
+  if (type is DynamicType) return .dynamicValue;
+  if (type.isDartCoreNull) return .nullValue;
+  if (type.isDartCoreObject) return .object;
+  if (type is FunctionType &&
+      type.typeParameters.isEmpty &&
+      type.formalParameters.length == 1 &&
+      type.formalParameters.single.isRequiredPositional) {
+    final arg = type.formalParameters.single.type;
+    if (type.nullabilitySuffix == .none) {
+      if (_voidPointer(type.returnType) && _int(arg)) return .allocate;
+      if (type.returnType is VoidType && _voidPointer(arg)) return .free;
+    }
+    if (type.returnType is VoidType &&
+        arg.isDartCoreString &&
+        arg.nullabilitySuffix == .none) {
+      return .callback;
+    }
+    if (type.nullabilitySuffix == .none &&
+        type.returnType.isDartCoreInt &&
+        type.returnType.nullabilitySuffix == .none &&
+        _recordWidth(arg) > 0) {
+      return .recordCallback;
+    }
+  }
+  if (type is InterfaceType &&
+      type.element is ClassElement &&
+      !type.element.library.isInSdk &&
+      type.typeArguments.isEmpty) {
+    return .instance;
+  }
+  if (type.nullabilitySuffix != .none) return null;
+  if (_ffi(type, 'NativeFinalizer')) return .weakHandle;
+  if (_voidPointer(type)) return .nativeAddress;
+  if (type is InterfaceType &&
+      _ffi(type, 'Pointer') &&
+      _nativeCallback(type.typeArguments.single)) {
+    return .nativeCallback;
+  }
+  if (type is InterfaceType &&
+      type.element.library.isDartCore &&
+      const {
+        'WeakReference',
+        'Expando',
+        'Finalizer',
+      }.contains(type.element.name)) {
+    return .weakHandle;
+  }
+  if (type.isDartCoreFunction ||
+      type is FunctionType &&
+          type.typeParameters.isEmpty &&
+          (_int(type.returnType) ||
+              type.returnType is InterfaceType &&
+                  type.returnType.nullabilitySuffix == .none &&
+                  _valueType(type.returnType) == _Value.instance) &&
+          type.formalParameters.every((p) => _int(p.type))) {
+    return .function;
+  }
+  if (type.isDartCoreString) return .string;
+  if (type.isDartCoreInt) return .integer;
+  if (type.isDartCoreDouble) return .floating;
+  if (type.isDartCoreBool) return .boolean;
+  if (type.isDartCoreSymbol) return .symbol;
+  if (type is InterfaceType &&
+      type.element is ClassElement &&
+      type.element.library.isDartCore &&
+      type.element.name == 'Invocation') {
+    return .invocation;
+  }
+  if (_recordWidth(type) != 0) return .record;
+  if (type is InterfaceType &&
+      type.isDartCoreList &&
+      type.typeArguments.single.isDartCoreString &&
+      type.typeArguments.single.nullabilitySuffix == .none) {
+    return .stringList;
+  }
+  return null;
+}
+
+bool _int(DartType? type) =>
+    type != null && type.isDartCoreInt && type.nullabilitySuffix == .none;
+
+bool _neverCompletes(Expression expression) =>
+    expression.staticType is NeverType &&
+    expression.staticType!.nullabilitySuffix == .none;
+
+extension on _Builder {
+  _Kind? _kind(Expression node) => switch (node) {
+    PrefixedIdentifier() ||
+    PropertyAccess() ||
+    IndexExpression() when _argumentAccess(node) != null => _Value.argument,
+    ListLiteral() => _listShape(node),
+    AssignmentExpression(:final rightHandSide, :final operator)
+        when operator.lexeme == '=' =>
+      _kind(rightHandSide),
+    PrefixedIdentifier(:final prefix)
+        when _recordType(prefix.staticType) && _kind(prefix) is _Shapes =>
+      _Value.integer,
+    PropertyAccess(target: final target?)
+        when _recordType(target.staticType) && _kind(target) is _Shapes =>
+      _Value.integer,
+    AsExpression(:final expression, :final type) => switch (_shapes(
+      expression,
+      _kind(expression),
+    )) {
+      final shapes? => _narrow(shapes, type.type!),
+      null => _valueType(node.staticType),
+    },
+    SimpleIdentifier(:final element) when _kinds.containsKey(element) =>
+      switch (_kinds[element]) {
+        final _Shapes shapes => _narrow(shapes, node.staticType!),
+        // Promotion past a null test leaves the same reference.
+        final _Instances instances
+            when this.element.library.typeSystem.isNonNullable(
+              node.staticType!,
+            ) =>
+          instances.nonNull,
+        final kind => kind,
+      },
+    ParenthesizedExpression(:final expression) => _kind(expression),
+    ThisExpression() ||
+    SuperExpression() when _hasReceiver(element) => _receiverKind,
+    InstanceCreationExpression() => _instanceKind(node),
+    FunctionExpressionInvocation(:final function) => switch (_kind(function)) {
+      final _Functions f => _invokedKind(f),
+      _ => _valueType(node.staticType),
+    },
+    MethodInvocation(
+      methodName: SimpleIdentifier(
+        element: final TopLevelFunctionElement callee,
+      ),
+    )
+        when _managed && _referenceEntry(callee, null) != null =>
+      _Value.managed,
+    MethodInvocation(
+      target: final target?,
+      methodName: SimpleIdentifier(name: 'call'),
+    )
+        when _valueType(node.staticType) == _Value.instance =>
+      switch (_kind(target)) {
+        final _Functions f => _invokedKind(f),
+        _ => null,
+      },
+    ConditionalExpression(:final thenExpression, :final elseExpression) =>
+      _conditionalKind(thenExpression, elseExpression),
+    _ => switch (_valueType(node.staticType)) {
+      _Value.dynamicValue => _dynamicKind(node),
+      _Value.function => _functionKind(node),
+      _Value.instance => objects.declared(node.staticType!),
+      _Value.weakHandle => _weakKind(node.staticType),
+      final value => value,
+    },
+  };
+}

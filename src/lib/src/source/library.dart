@@ -62,44 +62,36 @@ final class _SdkLibrary(
 /// [libraries] starts with the one holding `main` and includes every library
 /// reached outside the SDK. Of the SDK, [sdk] has those that can be compiled
 /// and are reached, and the runtime.
-final class SourceProgram(
-  Iterable<SourceLibrary> libraries,
-  Iterable<SourceLibrary> sdk,
-) {
-  final List<SourceLibrary> libraries = .unmodifiable(libraries);
-  final List<SourceLibrary> sdk = .unmodifiable(sdk);
+final class SourceProgram._(
+  final List<SourceLibrary> libraries, [
+  final List<SourceLibrary> sdk = const [],
+]) {
   SourceLibrary get main => libraries.first;
 }
 
 /// Resolves the program at [path] against the libraries of [sdk], and its
 /// packages with the package configuration file [packages], if given.
 ///
+/// [needsRuntime] inspects the checked source before any runtime libraries
+/// are prepared. The same analysis supplies them if requested.
 /// Throws [CompileFailure] if it, or any library it reaches outside the SDK,
 /// has a static error.
 Future<SourceProgram> loadProgram(
   String path, {
   required SdkSources sdk,
   String? packages,
+  Future<bool> Function(SourceProgram)? needsRuntime,
 }) async {
   final file = File(path);
   if (!file.existsSync()) {
     throw CompileFailure([SourceProblem(path, 1, 1, 'File not found.')]);
   }
   final resolved = file.resolveSymbolicLinksSync();
-  var analysis = Analysis.of(resolved, sdk, packages);
-  var isRight = false;
+  final analysis = Analysis(resolved, sdk, packages);
   try {
-    var libraries = await analysis.resolve(resolved);
-    if (libraries == null) {
-      await analysis.close();
-      analysis = Analysis(resolved, sdk, packages);
-      libraries = (await analysis.resolve(resolved))!;
-    }
-    final program = _checked(libraries);
-    isRight = true;
-    return program;
+    return await _read(analysis, resolved, needsRuntime: needsRuntime);
   } finally {
-    await (isRight ? analysis.keep() : analysis.close());
+    await analysis.close();
   }
 }
 
@@ -107,18 +99,24 @@ Future<SourceProgram> loadProgram(
 final class SourceSnapshot(String root, SdkSources sdk, String packages) {
   final _analysis = Analysis(root, sdk, packages);
 
-  Future<SourceProgram> load(String path) async =>
-      _checked(await _analysis.readFixed(path));
+  Future<SourceProgram> load(String path) =>
+      _read(_analysis, path, fixed: true);
 
   Future<void> close() => _analysis.close();
 }
 
-/// The program that [libraries] are, if they have no errors.
-SourceProgram _checked(ResolvedLibraries libraries) {
+/// Check every reachable source unit before asking which bodies to build.
+Future<SourceProgram> _read(
+  Analysis analysis,
+  String path, {
+  bool fixed = false,
+  Future<bool> Function(SourceProgram)? needsRuntime,
+}) async {
+  final libraries = await analysis.resolve(path, fixed: fixed);
   SourceUnit unitOf(ResolvedUnitResult result) =>
       SourceUnit(result.path, result.unit, result.content, result.lineInfo);
   final problems = [
-    for (final library in libraries.own)
+    for (final library in libraries)
       for (final unit in library.units)
         for (final diagnostic in unit.diagnostics)
           if (diagnostic.severity == Severity.error)
@@ -127,8 +125,19 @@ SourceProgram _checked(ResolvedLibraries libraries) {
   if (problems.isNotEmpty) throw CompileFailure(problems);
   SourceLibrary library(ResolvedLibraryResult result) =>
       SourceLibrary(result.element, result.units.map(unitOf));
-  return SourceProgram(libraries.own.map(library), [
-    for (final sdk in libraries.sdk)
-      _SdkLibrary(sdk.element, () => List.unmodifiable(sdk.read().map(unitOf))),
-  ]);
+  final own = List<SourceLibrary>.unmodifiable(libraries.map(library));
+  if (needsRuntime != null) {
+    final source = SourceProgram._(own);
+    if (!await needsRuntime(source)) return source;
+  }
+  return SourceProgram._(
+    own,
+    List.unmodifiable([
+      for (final sdk in await analysis.runtime(libraries))
+        _SdkLibrary(
+          sdk.element,
+          () => List.unmodifiable(sdk.read().map(unitOf)),
+        ),
+    ]),
+  );
 }

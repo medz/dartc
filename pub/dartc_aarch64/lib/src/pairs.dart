@@ -5,29 +5,92 @@ extension on FunctionEmitter {
   int _stored(ValueId value) =>
       _allocation.constants[value] == 0 ? zero : _read(value, _right);
 
-  /// Emits two word accesses at neighbouring offsets from one base as one
-  /// pair, and tells whether it did. Two loads pair when both results go to
+  void _update(({int base, int index, bool words, int mask, bool set}) u) {
+    final change = u.set ? Logic.orr : Logic.and;
+    _words
+      ..add(wordAtIndex(_left, u.base, u.index, words: u.words))
+      ..add(change.registers(_left, _left, u.mask))
+      ..add(wordAtIndex(_left, u.base, u.index, words: u.words, load: false));
+  }
+
+  int _combine(List<(ValueId, WordOp)> defs, int i) {
+    if (_allocation.indexedUpdate(defs, i) case final update?) {
+      _update(update);
+      return 4;
+    }
+    return i + 1 < defs.length && _paired(defs[i], defs[i + 1]) ? 2 : 0;
+  }
+
+  bool _clearBits((ValueId, WordOp) current, (ValueId, WordOp) next) {
+    final (firstId, first) = current;
+    final (second, op) = next;
+    if ((first, op)
+        case (
+          XorI64(:final left, :final right),
+          AndI64(left: final bits, right: final mask),
+        )
+        when bits == firstId &&
+            _allocation.constants[right] == -1 &&
+            _allocation.uses(firstId) == 1 &&
+            _allocation.uses(second) > 0) {
+      final d = _target(second);
+      _words.add(clearBits(d, _read(mask, _left), _read(left, _right)));
+      _write(second, d);
+      return true;
+    }
+    return false;
+  }
+
+  /// Combines an address and its only load or two adjacent word accesses.
+  /// Two loads pair when both results go to
   /// distinct registers and the first does not replace the base, which the
   /// second load would otherwise read.
   bool _paired((ValueId, WordOp) current, (ValueId, WordOp) next) {
     final (firstId, first) = current;
     final (second, op) = next;
-    final (address, offset, other) = switch ((first, op)) {
+    if (_clearBits(current, next)) return true;
+    if (_allocation.byteAddress(current, next) case (final base, final index)) {
+      if (op is StoreWord) {
+        _words.add(byteAtIndex(_stored(op.value), base, index, load: false));
+      } else {
+        final d = _target(second);
+        _words.add(byteAtIndex(d, base, index, load: true));
+        _write(second, d);
+      }
+      return true;
+    }
+    if ((first, op)
+        case (
+          SubProductI64(:final from, :final left, :final right),
+          LoadWord(:final address, width: .word, offset: 0),
+        )
+        when firstId == address &&
+            _allocation.uses(firstId) == 1 &&
+            _allocation.uses(second) > 0) {
+      final scale = _allocation.constants[right];
+      if (scale != -8 && scale != -1) return false;
+      final d = _target(second);
+      final base = _read(from, _left), index = _read(left, _right);
+      _words.add(wordAtIndex(d, base, index, words: scale == -8));
+      _write(second, d);
+      return true;
+    }
+    final (address, offset, other, reverse) = switch ((first, op)) {
       (
         StoreWord(:final address, width: .word, :final offset),
         StoreWord(address: final other, width: .word, offset: final after),
       )
           when after == offset + 8 =>
-        (address, offset, other),
+        (address, offset, other, false),
       (
         LoadWord(:final address, width: .word, :final offset) ||
             LoadReference(:final address, :final offset),
         LoadWord(address: final other, width: .word, offset: final after) ||
             LoadReference(address: final other, offset: final after),
       )
-          when after == offset + 8 =>
-        (address, offset, other),
-      _ => (null, 0, null),
+          when after == offset + 8 || after == offset - 8 =>
+        (address, after < offset ? after : offset, other, after < offset),
+      _ => (null, 0, null, false),
     };
     if (address == null || address != other || offset % 8 != 0) return false;
     if (_allocation.pageBases.contains(address)) return false;
@@ -50,8 +113,9 @@ extension on FunctionEmitter {
     if (one.register == two.register || one.register == at.register) {
       return false;
     }
+    final (lo, hi) = reverse ? (two, one) : (one, two);
     _words.add(
-      pair(one.register, two.register, at.register, offset ~/ 8, load: true),
+      pair(lo.register, hi.register, at.register, offset ~/ 8, load: true),
     );
     return true;
   }

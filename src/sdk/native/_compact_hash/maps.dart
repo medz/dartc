@@ -73,6 +73,7 @@ Uint32List get _uninitializedIndex => _noIndex;
 List get _uninitializedData => _noData;
 
 @patch
+@pragma('dartc:role', 'constantMap')
 final class _ConstMap<K, V> {
   /// Has the keys and values of [map].
   _ConstMap._of(Map<K, V> map) {
@@ -365,3 +366,7 @@ mixin _OperatorEqualsAndHashCode {
   bool _equals(Object? e1, Object? e2) =>
       e1 is int && e2 is int ? e1 == e2 : e1 == e2;
 }
+
+@patch
+@pragma('dartc:role', 'constantSet')
+class _ConstSet {}

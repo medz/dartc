@@ -11,76 +11,112 @@ final class LirError(final String message) implements Exception {
   String toString() => 'LirError: $message';
 }
 
-/// Throws [LirError] unless [module] satisfies every LIR rule.
-void verifyModule(LirModule module) {
-  final names = {
-    textSymbol,
-    stackMapSymbol,
-    handlerSymbol,
-    placesSymbol,
-    buildIdSymbol,
-    callbacksSymbol,
-    isolateSymbol,
-    ...module.entries.keys,
-  };
-  for (final name in [
-    ...module.functions.map((function) => function.name),
-    ...module.externals.map((external) => external.name),
-    ...module.data.map((data) => data.name),
-    ...module.tables.map((table) => table.name),
-    ...module.statics.map((object) => object.name),
-  ]) {
-    if (!names.add(name)) throw LirError('Duplicate symbol: $name');
+/// Check local invariants while a body is available. Only names and
+/// signatures survive until all forward declarations have arrived.
+final class LirVerifier() {
+  final _signatures = <String, LirSignature>{};
+  final _calls = <String, LirSignature>{};
+  final _symbols = <String>{}, _objects = <String>{};
+  bool _checksStack = false;
+
+  bool check(LirFunction function) {
+    if (_signatures.containsKey(function.name)) {
+      throw LirError('Duplicate symbol: ${function.name}');
+    }
+    _signatures[function.name] = function.signature;
+    if (function.checksStack) _checksStack = true;
+    _FunctionVerifier(this, function).run();
+    return true;
   }
-  final objects = {for (final object in module.statics) object.name};
-  // Each isolate has its own copy of what is isolated, so no address of one
-  // copy can be stored.
-  final shared = {
-    for (final object in module.statics)
-      if (!object.isolated) object.name,
-  };
-  for (final LirStatic(:name, :bytes, :references) in module.statics) {
-    references.forEach((offset, target) {
-      Never fail(String message) => throw LirError('$name: $message');
-      if (!shared.contains(target)) fail('unknown shared object $target');
-      if (offset < 0 || offset % 8 != 0 || offset + 8 > bytes.length) {
-        fail('no reference fits at $offset');
-      }
-      for (var i = offset; i < offset + 8; i++) {
-        if (bytes[i] != 0) fail('bytes where a reference belongs');
+
+  bool finish(LirModule module) {
+    final names = {
+      textSymbol,
+      handlerSymbol,
+      placesSymbol,
+      buildIdSymbol,
+      callbacksSymbol,
+      isolateSymbol,
+      ...module.entries.keys,
+    };
+    for (final name in [
+      ..._signatures.keys,
+      ...module.externals.map((external) => external.name),
+      ...module.data.map((data) => data.name),
+      ...module.tables.map((table) => table.name),
+      ...module.statics.map((object) => object.name),
+    ]) {
+      if (!names.add(name)) throw LirError('Duplicate symbol: $name');
+    }
+    for (final external in module.externals) {
+      _signatures[external.name] = external.signature;
+    }
+    _calls.forEach((symbol, signature) {
+      final declared = _signatures[symbol];
+      if (declared == null) throw LirError('unknown callee $symbol');
+      if (declared != signature) {
+        throw LirError('$symbol has signature $declared');
       }
     });
-  }
-  for (final table in module.tables) {
-    for (final function in table.functions) {
-      if (module.signatures.containsKey(function)) continue;
-      if (module.entries.containsKey(function)) continue;
-      throw LirError('${table.name}: unknown function $function');
+    for (final symbol in _symbols) {
+      if (!names.contains(symbol)) throw LirError('unknown symbol $symbol');
     }
+    final objects = {for (final object in module.statics) object.name};
+    for (final object in _objects) {
+      if (!objects.contains(object)) throw LirError('unknown object $object');
+    }
+    _verifyStatics(module);
+    for (final table in module.tables) {
+      for (final function in table.functions) {
+        if (_signatures.containsKey(function)) continue;
+        if (module.entries.containsKey(function)) continue;
+        throw LirError('${table.name}: unknown function $function');
+      }
+    }
+    for (final MapEntry(key: name, value: function) in [
+      ...module.exports.entries,
+      ...module.entries.entries,
+    ]) {
+      if (_signatures[function] == LirSignature([.ptr, .ptr])) continue;
+      throw LirError('$name: no function $function');
+    }
+    final hasStackLimit = module.statics.any(
+      (object) =>
+          object.name == stackLimitSymbol &&
+          object.isolated &&
+          object.bytes.length >= 8,
+    );
+    if (_checksStack) {
+      if (_signatures[stackOverflowSymbol] != LirSignature([])) {
+        throw LirError('nothing to call when the stack overflows');
+      }
+      if (!hasStackLimit) throw LirError('no stack limit to check');
+    }
+    return true;
   }
-  for (final MapEntry(key: name, value: function) in [
-    ...module.exports.entries,
-    ...module.entries.entries,
-  ]) {
-    if (module.signatures[function] == LirSignature([.ptr, .ptr])) continue;
-    throw LirError('$name: no function $function');
-  }
-  final hasStackLimit = module.statics.any(
-    (object) =>
-        object.name == stackLimitSymbol &&
-        object.writable &&
-        object.bytes.length >= 8,
-  );
-  for (final function in module.functions) {
-    _FunctionVerifier(module, names, objects, hasStackLimit, function).run();
+
+  void _verifyStatics(LirModule module) {
+    final shared = {
+      for (final object in module.statics)
+        if (!object.isolated) object.name,
+    };
+    for (final LirStatic(:name, :bytes, :references) in module.statics) {
+      references.forEach((offset, target) {
+        Never fail(String message) => throw LirError('$name: $message');
+        if (!shared.contains(target)) fail('unknown shared object $target');
+        if (offset < 0 || offset % 8 != 0 || offset + 8 > bytes.length) {
+          fail('no reference fits at $offset');
+        }
+        for (var i = offset; i < offset + 8; i++) {
+          if (bytes[i] != 0) fail('bytes where a reference belongs');
+        }
+      });
+    }
   }
 }
 
 final class _FunctionVerifier(
-  final LirModule module,
-  final Set<String> symbols,
-  final Set<String> objects,
-  final bool hasStackLimit,
+  final LirVerifier module,
   final LirFunction function,
 ) {
   final _blockOf = <LirValue, LirBlock>{};
@@ -108,12 +144,6 @@ final class _FunctionVerifier(
   }
 
   void _checkShape() {
-    if (function.checksStack) {
-      if (module.signatures[stackOverflowSymbol] != LirSignature([])) {
-        _fail('nothing to call when the stack overflows');
-      }
-      if (!hasStackLimit) _fail('no stack limit to check');
-    }
     if (function.blocks.isEmpty) _fail('no blocks');
     if (function.blocks.toSet().length != function.blocks.length) {
       _fail('a block is listed twice');
@@ -183,9 +213,9 @@ final class _FunctionVerifier(
       case ConstInt() || ConstFloat() || ConstNull() || FrameAddress():
         break;
       case SymbolAddress(:final symbol):
-        if (!symbols.contains(symbol)) _fail('unknown symbol $symbol');
+        module._symbols.add(symbol);
       case StaticObject(:final symbol):
-        if (!objects.contains(symbol)) _fail('unknown object $symbol');
+        module._objects.add(symbol);
       case Resume(:final frame, :final code, :final exception, :final trace):
         _expect(frame, .i64, 'frame');
         _expect(code, .i64, 'code');
@@ -247,15 +277,12 @@ final class _FunctionVerifier(
   void _checkCall(LirCall call) {
     switch (call) {
       case Call(:final symbol, :final signature, :final arguments):
-        final declared = module.signatures[symbol];
-        if (declared == null) _fail('unknown callee $symbol');
+        final declared = module._calls[symbol] ??= signature;
         if (declared != signature) _fail('$symbol has signature $declared');
         _checkArguments(signature.parameters, arguments, 'call to $symbol');
       case CallIndirect(:final address, :final signature, :final arguments):
         _expect(address, .ptr, 'callee address');
         _checkArguments(signature.parameters, arguments, 'indirect call');
-      case Alloc(:final size):
-        _expect(size, .i64, 'allocation size');
     }
   }
 

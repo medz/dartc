@@ -18,10 +18,12 @@ import 'dart:ffi' show Abi;
 import 'dart:io';
 import 'dart:math';
 
+import 'answers.dart';
 import 'format.dart';
 import 'programs.dart';
 
 part 'references.dart';
+part 'measurements.dart';
 
 const _usage =
     'Usage: dart run bench/compare.dart --with=<seed> <before> [after] [--runs=<n>] '
@@ -37,7 +39,7 @@ Future<void> main(List<String> arguments) async {
   final own = split < 0 ? arguments : arguments.sublist(0, split);
   final options = split < 0 ? <String>[] : arguments.sublist(split + 1);
   if (own.firstOrNull == '--references') {
-    _requireCommittedSources(_repository());
+    requireCommittedSources(_repository());
     _referenceCommand(own, split, options);
     return;
   }
@@ -70,7 +72,7 @@ Future<void> main(List<String> arguments) async {
     exit(64);
   }
   final repository = _repository();
-  _requireCommittedSources(repository);
+  requireCommittedSources(repository);
   final scratch = Directory('$repository/.dart_tool')
       .createTempSync('compare-');
   try {
@@ -89,7 +91,7 @@ Future<void> main(List<String> arguments) async {
   }
 }
 
-void _requireCommittedSources(String repository) {
+void requireCommittedSources(String repository) {
   final changes =
       _run('git', [
             'status',
@@ -129,7 +131,7 @@ void _receipt(
 
 /// All four programs share the same arguments and output oracle. A second
 /// copy of C measures run-to-run noise in the same rotation.
-void compareReferences(
+Map<String, double> compareReferences(
   String base,
   String program,
   String c,
@@ -137,6 +139,8 @@ void compareReferences(
   String oracle, {
   List<String> arguments = const [],
   required List<String> options,
+  String? nativeTimer,
+  int work = 1,
 }) {
   String revision(String ref) =>
       (_run('git', [
@@ -148,7 +152,7 @@ void compareReferences(
               as String)
           .trim();
   final before = revision(base), after = revision('HEAD');
-  final expected = File(oracle).readAsStringSync();
+  final expected = ExpectedOutput(File(oracle).readAsStringSync());
   final scratch = Directory.systemTemp.createTempSync('dartc-references-');
   try {
     final paths = [
@@ -157,24 +161,25 @@ void compareReferences(
       File(assembly).absolute.path,
       File(c).copySync('${scratch.path}/control').path,
     ];
-    final samples = _time(paths, arguments, expected, 11);
     const names = ['c', 'dartc', 'assembly', 'control'];
-    print('| Program | File | Text | Time | Spread | Peak RSS | vs C |');
-    print('| --- | ---: | ---: | ---: | ---: | ---: | --- |');
-    for (final (i, name) in names.indexed) {
-      _row(
-        name,
-        paths[i],
-        samples[i],
-        i == 0 || i == 3 ? '' : _verdict(samples[0], samples[i], samples[3]),
-      );
-    }
-    _receipt(before, after, options, {
-      'program': File(program).uri.pathSegments.last,
-      'microseconds': {
-        for (final (i, name) in names.indexed) name: samples[i].median,
-      },
-    });
+    final name = File(program).uri.pathSegments.last;
+    final samples = _references(
+      paths,
+      names,
+      arguments,
+      expected,
+      nativeTimer,
+      name,
+      work,
+    );
+    final times = {
+      for (final (i, name) in names.indexed) name: samples[i].median,
+    };
+    _receipt(before, after, options, {'program': name, 'microseconds': times});
+    print(
+      'Work/s: ${names.indexed.map((e) => "${e.$2} ${(work * 1000000 / samples[e.$1].median).round()}").join(", ")}',
+    );
+    return times;
   } finally {
     scratch.deleteSync(recursive: true);
   }
@@ -252,9 +257,7 @@ void _programs(
     Uri.directory('${_repository()}/bench/programs'),
   )) {
     final source = File.fromUri(program.uri).path;
-    final expected =
-        _run('dart', ['run', source, ...program.arguments], scratch.path).stdout
-            as String;
+    final expected = benchAnswer(program.name, program.arguments);
     final built = <String, String?>{};
     for (final side in [before, after]) {
       final out = '${scratch.path}/${program.name}-${side.name}';
@@ -293,16 +296,18 @@ void compareExecutables(
   String before,
   String after,
   List<String> arguments,
-  String expected,
+  ExpectedOutput expected,
   Directory scratch, {
-  int runs = 11,
+  int runs = referenceRuns,
+  int work = 1,
+  String? nativeTimer,
 }) {
-  if (_same(before, after)) {
-    if (_run(before, arguments, null).stdout != expected) {
+  if (nativeTimer == null && _same(before, after)) {
+    if (!expected.accepts(_run(before, arguments, null).stdout as String)) {
       throw StateError('$name printed something else.');
     }
     print(
-      '| $name | ${File(before).lengthSync()} | ${_text(before)} | '
+      '| $name | ${File(before).lengthSync()} | ${textBytes(before)} | '
       '| | | same bytes |',
     );
     return;
@@ -313,57 +318,13 @@ void compareExecutables(
     arguments,
     expected,
     runs,
+    nativeTimer,
+    name: name,
+    labels: const ['before', 'after', 'control'],
+    kind: 'revisions',
+    work: work,
   );
   _report(name, before, after, samples);
-}
-
-/// Runs each executable once, then [runs] times, rotating which goes first,
-/// and checks that each prints [expected].
-List<_Sample> _time(
-  List<String> executables,
-  List<String> arguments,
-  String expected,
-  int runs,
-) {
-  final micros = [for (final _ in executables) <int>[]];
-  final rss = [for (final _ in executables) 0];
-  // The first launch of a new executable also pays for checking its
-  // signature, so it is not timed.
-  for (final executable in executables) {
-    if (_run(executable, arguments, null).stdout != expected) {
-      throw StateError('$executable printed something else.');
-    }
-  }
-  for (var round = 0; round < runs; round++) {
-    for (var k = 0; k < executables.length; k++) {
-      final i = (round + k) % executables.length;
-      final watch = Stopwatch()..start();
-      final result = _run('/usr/bin/time', [
-        Platform.isMacOS ? '-l' : '-v',
-        executables[i],
-        ...arguments,
-      ], null);
-      micros[i].add(watch.elapsedMicroseconds);
-      if (result.stdout != expected) {
-        throw StateError('${executables[i]} printed something else.');
-      }
-      final peak = peakBytes(result.stderr as String);
-      if (peak > rss[i]) rss[i] = peak;
-    }
-  }
-  return [
-    for (var i = 0; i < executables.length; i++)
-      _Sample(micros[i]..sort(), rss[i]),
-  ];
-}
-
-final class _Sample(final List<int> micros, final int rss) {
-  double get median =>
-      (micros[(micros.length - 1) ~/ 2] + micros[micros.length ~/ 2]) / 2;
-
-  int get spread => micros.length < 4
-      ? micros.last - micros.first
-      : micros[micros.length - 2] - micros[1];
 }
 
 /// Peak resident bytes from `/usr/bin/time`: bytes on macOS, KiB on Linux.
@@ -400,7 +361,7 @@ String _verdict(_Sample b, _Sample a, _Sample c) {
 
 void _row(String name, String file, _Sample sample, String verdict) {
   print(
-    '| $name | ${File(file).lengthSync()} | ${_text(file)} | '
+    '| $name | ${File(file).lengthSync()} | ${textBytes(file)} | '
     '${formatTime(sample.median)} | ${formatTime(sample.spread)} | '
     '${formatBytes(sample.rss)} | $verdict |',
   );
@@ -417,7 +378,7 @@ bool _same(String a, String b) {
 }
 
 /// The bytes of the executable's code section.
-int _text(String file) {
+int textBytes(String file) {
   final report =
       _run('size', [if (Platform.isMacOS) '-m' else '-A', file], null).stdout
           as String;

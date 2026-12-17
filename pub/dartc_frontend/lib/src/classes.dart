@@ -1,0 +1,199 @@
+part of '../dartc_frontend.dart';
+
+/// The concrete classes a reference can denote, and whether it can be null.
+/// Construction supplies a singleton, a conditional takes the union, and calls
+/// carry that evidence. A reference of unknown origin can denote every class
+/// of its static type.
+final class _Instances(
+  final List<_Class> classes, {
+  final bool nullable = false,
+}) implements _Kind {
+  @override
+  String get key =>
+      '${classes.map((c) => '${c.element.name}@${c.tag}').join('|')}'
+      '${nullable ? '?' : ''}';
+
+  _Instances get nonNull => nullable ? _Instances(classes) : this;
+
+  @override
+  bool operator ==(Object other) => other is _Instances && other.key == key;
+
+  @override
+  int get hashCode => key.hashCode;
+}
+
+_Kind? _joinKinds(_Kind? a, _Kind? b) {
+  if (a == b) return a;
+  if (a is _Functions && b is _Functions) {
+    return _functions([...a.targets, ...b.targets]);
+  }
+  if (a == _Value.nullValue && b is _Instances) {
+    return _Instances(b.classes, nullable: true);
+  }
+  if (b == _Value.nullValue && a is _Instances) {
+    return _Instances(a.classes, nullable: true);
+  }
+  if (a is! _Instances || b is! _Instances) return null;
+  return _Instances(
+    ({...a.classes, ...b.classes}.toList())
+      ..sort((a, b) => a.tag.compareTo(b.tag)),
+    nullable: a.nullable || b.nullable,
+  );
+}
+
+final class _Class(
+  final ClassDeclaration node,
+  final int tag,
+  final _Objects objects,
+) {
+  late final type = _Instances([this]);
+  late final element = node.declaredFragment!.element;
+  late final fields = _fields();
+
+  /// The slots of fields that hold references.
+  late final references = [
+    for (final MapEntry(key: field, value: slot) in fields.entries)
+      if (!_int(field.type)) slot,
+  ];
+  late final constructors = {
+    for (final c in node.body.members.whereType<ConstructorDeclaration>())
+      c.declaredFragment!.element: (body: c.body, initializers: c.initializers),
+    if (node.namePart case final PrimaryConstructorDeclaration c)
+      c.declaredFragment!.element: (
+        body: c.body?.body,
+        initializers: c.body?.initializers ?? const <ConstructorInitializer>[],
+      ),
+  };
+
+  Map<FieldElement, int> _fields() {
+    final parent = element.supertype;
+    if (element.typeParameters.isNotEmpty ||
+        element.mixins.isNotEmpty ||
+        parent == null) {
+      throw const _OutsideSlice();
+    }
+    final slots = {
+      if (!parent.isDartCoreObject) ...objects.of(parent.element).fields,
+    };
+    for (final f in _instanceFields(element)) {
+      if (f.isLate ||
+          f.isExternal ||
+          !_int(f.type) && objects.declared(f.type) == null) {
+        throw const _OutsideSlice();
+      }
+      slots[f] = slots.length;
+    }
+    return slots;
+  }
+}
+
+final class _Objects(final Iterable<CompilationUnit> units) {
+  late final _finalizable = <InterfaceElement, bool>{};
+
+  // dart:ffi Finalizable includes nullable types and FutureOr recursively.
+  bool includesFinalizable(DartType type) => switch (type) {
+    TypeParameterType(:final bound) => includesFinalizable(bound),
+    InterfaceType() when type.isDartAsyncFutureOr => includesFinalizable(
+      type.typeArguments.single,
+    ),
+    InterfaceType() => finalizable(type.element),
+    _ => false,
+  };
+
+  bool finalizable(InterfaceElement type) {
+    bool marker(InterfaceElement e) =>
+        e.name == 'Finalizable' && e.library.uri.toString() == 'dart:ffi';
+    return _finalizable[type] ??=
+        marker(type) || type.allSupertypes.any((t) => marker(t.element));
+  }
+
+  late final classes = {
+    for (final (tag, node)
+        in units
+            .expand((u) => u.declarations.whereType<ClassDeclaration>())
+            .indexed)
+      node.declaredFragment!.element: _Class(node, tag, this),
+  };
+
+  /// The tag of each class.
+  late final tags = {for (final c in classes.values) c.element: c.tag};
+
+  late final methods = {
+    for (final c in classes.values)
+      for (final m in c.node.body.members.whereType<MethodDeclaration>())
+        m.declaredFragment!.element: m,
+  };
+  final _symbols = <(String, String), int>{};
+  int symbol(String name, LibraryElement library) => _symbols.putIfAbsent((
+    name.startsWith('_') ? '${library.uri}' : '',
+    name,
+  ), () => _symbols.length);
+
+  /// What a reference of [type] can denote, if it is a closed user class
+  /// that some concrete class implements.
+  _Instances? declared(DartType type) {
+    if (type is! InterfaceType || type.typeArguments.isNotEmpty) return null;
+    final bound = type.element;
+    if (!classes.containsKey(bound)) return null;
+    final concrete = [
+      for (final c in classes.values)
+        if (!c.element.isAbstract &&
+            (c.element == bound ||
+                c.element.allSupertypes.any((s) => s.element == bound)))
+          c,
+    ];
+    if (concrete.isEmpty) return null;
+    return _Instances(concrete, nullable: type.nullabilitySuffix != .none);
+  }
+
+  /// What a reference of [type] can denote when code compiled elsewhere
+  /// passes it: [declared], unless a class this front end does not number,
+  /// such as an enum, implements the type or a type that its objects reach
+  /// through fields.
+  _Instances? closed(DartType type) => _closed(type, {});
+
+  _Instances? _closed(DartType type, Set<InterfaceElement> seen) {
+    final kind = declared(type);
+    if (kind == null) return null;
+    final bound = (type as InterfaceType).element;
+    if (_unnumbered.any(
+      (other) => other.allSupertypes.any((s) => s.element == bound),
+    )) {
+      return null;
+    }
+    if (!seen.add(bound)) return kind;
+    try {
+      for (final c in kind.classes) {
+        for (final field in c.fields.keys) {
+          if (!_int(field.type) && _closed(field.type, seen) == null) {
+            return null;
+          }
+        }
+      }
+    } on _OutsideSlice {
+      return null;
+    }
+    return kind;
+  }
+
+  /// Enums and class type aliases, which this front end does not number.
+  late final _unnumbered = [
+    for (final node in units.expand((u) => u.declarations))
+      if (switch (node) {
+            EnumDeclaration(:final declaredFragment) =>
+              declaredFragment?.element,
+            ClassTypeAlias(:final declaredFragment) =>
+              declaredFragment?.element,
+            _ => null,
+          }
+          case final InterfaceElement element)
+        element,
+  ];
+
+  _Class of(InterfaceElement element) =>
+      classes[element] ?? (throw const _OutsideSlice());
+
+  int slot(FieldElement f) =>
+      of(f.enclosingElement as InterfaceElement).fields[f.baseElement] ??
+      (throw const _OutsideSlice());
+}

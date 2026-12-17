@@ -1,4 +1,4 @@
-import 'dart:_heap/machine.dart' show addressOf;
+import 'dart:_heap/machine.dart' show addressOf, inlineStart;
 import 'dart:_heap/objects.dart'
     show
         loadInt8,
@@ -78,7 +78,7 @@ class _TypedListBase {
 @patch
 class _TypedList {
   /// Where the first byte is.
-  int get _start => addressOf(this) + 24;
+  int get _start => addressOf(this) + inlineStart();
 
   /// Whether the bytes live outside the Dart heap.
   bool get _isOutside => false;

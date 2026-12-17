@@ -2,12 +2,12 @@
 
 We compare executable size, peak memory use and elapsed time for the same programs compiled by dartc and the Dart SDK. With `build/dartc` built, run `dart run bench/run.dart` from the repository root. On Linux, measuring peak memory requires GNU `time` at `/usr/bin/time`.
 
-`dart run bench/compare.dart --with=/path/to/dartc <before> [after] [-- <dartc options>]` compares two commits instead. Use the same verified native seed for both revisions and commit any build-driver source changes first. The comparison builds one native driver from this checkout and uses it to build each compiler from its own worktree under `.dart_tool/compare`. Both revisions must use the current workspace and standalone entry layout. The Dart SDK still prepares dependencies and checks program output. It reports what the build tool tells, then builds every program here with both. It times them alternately with the earlier commit against itself as a control, and prints the `dartc-benchmark` block a pull request carries. A gain counts only when it exceeds the control's by twice the spread. `--runs=<n>` sets the rounds, 11 by default, and `--conformance` adds co19 for both commits with every test whose result changed. Remove a commit's worktree with `git worktree remove` when it is no longer needed.
+`dart run bench/compare.dart --with=/path/to/dartc <before> [after] [-- <dartc options>]` compares two commits instead. Use the same verified native seed for both revisions and commit any build-driver source changes first. The comparison builds one native driver from this checkout and uses it to build each compiler from its own worktree under `.dart_tool/compare`. Both revisions must use the current workspace and standalone entry layout. The Dart SDK prepares dependencies. [Independent answers](answers.dart) check program output. It reports what the build tool tells, then builds every program here with both. It times them alternately with the earlier commit against itself as a control. A gain counts only when it exceeds the control's by twice the spread. `--runs=<n>` sets the rounds, 11 by default, and `--conformance` adds co19 for both commits with every test whose result changed. Remove a commit's worktree with `git worktree remove` when it is no longer needed.
 
 A program names its arguments on a first line `// Arguments: …`. `lists` and `kept` exercise the heap: lists given back when the calls that build them end, and old objects that come to name young ones.
 
-[Native parallelism](parallel.md) compares the generated serial and threaded
-programs, checks thread overlap and measures a compiler rebuilding itself.
+[Native parallelism](parallel.md) records earlier measurements of the
+generated serial and threaded programs.
 
 ## Native references
 
@@ -31,11 +31,11 @@ stdout, common caller, C function and two assembly variants. Only run
 trusted notes. The tool builds the sources in a temporary directory, checks
 both SSA executables and measures the strict one.
 
-On the [manual CI workflow](../.github/workflows/ci.yml), set `references`
-to the path of reviewed notes in the checkout, such as `bench/lists.md`,
-and `parallel_base` to the full base commit. This builds the current
-compiler on each native runner, then records one comparison per host in
-the job summaries. This mode collects evidence, including regressions.
+[Native sources](native/) pair a common caller with a C or assembly kernel.
+Compile both with `clang -O2 -g0 -fwrapv` and select `arm64.S` or `x64.S` for the
+target. For [historical programs](native/history/), set `REPEATS` to 1 or 8,
+`ROUNDS` to 4 or 32 and `EXTRA` to 4 or 6. Mixed calls are checked for
+correctness separately.
 
 For custom callers, with the two controls and an independent expected stdout file
 in `$work`, run the following at the candidate commit. Set `base` to the
@@ -54,37 +54,54 @@ dart run bench/compare.dart --references "$base" "$work/program" "$work/c" \
 
 Arguments after the expected file go to all programs. Options after `--`
 describe how the Dart program was built. The runner checks exit status and
-exact stdout on warmup and all 11 timed launches. It rotates the programs
+exact stdout on warmup and every timed launch. It alternates the order within pairs and rotates the programs
 with a second copy of C as a noise control. The table reports file and text
 bytes, median elapsed time including process launch, spread and peak RSS.
 Lengthen short workloads and measure the hot work separately. Report the
 CPU, OS, tools, flags, input and repetitions. Show each loss and inconclusive
 case. A speedup needs the control and spread test above.
 
-### Pull requests
+## Expected outputs
 
-For changes to production Dart under `pub/`, paste the printed
-`dartc-benchmark` blocks in the PR body. Use the full `before` hash, the
-current PR head as `after`, `target`, `options` (an array, empty for
-defaults), `program` and positive `microseconds` medians for `dartc`,
-`c`, `assembly` and `control`. Compare each affected workload on each host.
-The median must be at least as fast as C. Rerun noisy or inconclusive cases
-before claiming parity. Include the measurements and commands alongside.
+Two larger inputs are fixed by the workspace lockfile. For `dart_style`
+concatenate its library files in path order. They are formatted except for
+constructor calls that fit on a line by themselves but overflow with the
+next method. For `markdown` render the changelog as CommonMark and add the
+heading identifiers, links in parentheses and the final newline. From the
+repository root this independent calculation uses Python 3 with
+`markdown-it-py==3.0.0`. It takes no compiler output as input.
 
-Only for **unaffected output**, replace `microseconds` with
-`"unchanged": ["<before SHA-256>", "<after SHA-256>"]` in a control's
-block. Hash the two actual artifacts and explain why their identical bytes
-cover that host. This cannot qualify a new capability. A compiler-only change
-also needs its own build measurements.
+```python
+from pathlib import Path
+import hashlib, json, re
+style=Path(next(p['rootUri'] for p in json.loads(Path('.dart_tool/package_config.json').read_text())['packages'] if p['name']=='dart_style').replace('file://',''))
+from markdown_it import MarkdownIt
+md=(style/'CHANGELOG.md').read_text()
+renderer=MarkdownIt('commonmark')
+counts={}
+def tag(m):
+ anchor=re.sub(r'[^a-z0-9 -]','',re.sub('<[^>]*>', '',m[2]).lower()).replace(' ','-')
+ counts[anchor]=i=counts.get(anchor,0)+1
+ if i>1:anchor+=f'-{i}'
+ return f'<h{m[1]} id="{anchor}">{m[2]}</h{m[1]}>'
+expected=re.sub(r'<h(\d)>(.*?)</h\1>',tag,renderer.render(md))+'\n'
+expected=re.sub(r'(?<!["\w>])(https?://[\w./-]+)(?=\))',r'<a href="\1">\1</a>',expected)
+styleText=''.join(p.read_text()for p in sorted((style/'lib').rglob('*.dart')))
+pattern=r'^( *)(var \w+ = \w+\()\n *(.*\)),\n *\)(\..*;)$'
+def collapse(m):
+ line=m[1]+m[2]+m[3]+')'
+ if len(line)<=80 and len(line+m[4])>80:
+  return line+'\n'+m[1]+'    '+m[4]
+ return m[0]
+styled=re.sub(pattern,collapse,styleText,flags=re.M)
+for text in (styleText, styled, md, expected):
+    print(hashlib.sha256(text.encode()).hexdigest())
+```
 
-Run `dart tool/acceptance.dart "$base" pr.md` locally after committing.
-CI reports changes to old callers, rejects new files or growth in `src/`,
-and flags [copies detected by
-Git](https://git-scm.com/docs/git-diff).
-On ready PRs it checks the reported numbers and host coverage again when the
-description or head changes. Review still checks independent design, the
-actual artifacts and SSA ownership, equivalent work and reproducibility.
-Keep timing out of unit tests.
+| Application | SHA-256 of UTF-8 input | SHA-256 of expected stdout |
+| --- | --- | --- |
+| dart_style | `d2fa7164c9e2620a3d0069f51f089fc69dc515917435231019372a08d6bbf908` | `0ec61f26b6236878e8ececa35268d3d94cce96d2cb3bfcd2f38ac71fce2c0c07` |
+| markdown | `4ce98bce6eff252a40301422457a4d74046879e37bdfb87110de4a77d8876031` | `6e906657b228153296009c865a196c319803c1c51cc27b4360d9080f6eb76ad7` |
 
 ## Results
 

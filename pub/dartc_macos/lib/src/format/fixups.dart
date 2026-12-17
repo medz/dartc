@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' show max, min;
 import 'dart:typed_data';
 
 import 'package:dartc_object/bytes.dart';
@@ -41,38 +42,51 @@ final class FixedSegment({
   required final int number,
   required final int offset,
   required final Uint8List bytes,
+  final int prefix = 0,
   required final Map<int, Fixup> fixups,
 }) {
   late final List<int> _positions = fixups.keys.toList()..sort();
 
-  /// Writes the fixups, each leading to the next in its page.
-  void link(int pageBytes) {
-    final words = ByteData.sublistView(bytes);
-    for (final (i, at) in _positions.indexed) {
-      final next = _positions.elementAtOrNull(i + 1);
-      // Each eight-byte pointer must fit on its page at a four-byte stride.
-      if (at < 0 ||
-          at % 4 != 0 ||
-          at + 8 > (next ?? bytes.length) ||
-          at % pageBytes + 8 > pageBytes) {
-        throw ImageError(
-          'Cannot encode Mach-O pointer at byte ${offset + at}.',
+  int get _length => prefix + bytes.length;
+
+  /// Patch a single page before signing and writing it.
+  Iterable<Uint8List> pages(int pageBytes) sync* {
+    var index = 0;
+    for (var start = 0; start < _length; start += pageBytes) {
+      final page = Uint8List(pageBytes);
+      final from = max(start, prefix), end = min(start + pageBytes, _length);
+      if (from < end) {
+        page.setRange(from - start, end - start, bytes, from - prefix);
+      }
+      final words = ByteData.sublistView(page);
+      while (index < _positions.length && _positions[index] < end) {
+        final at = _positions[index++];
+        final next = _positions.elementAtOrNull(index);
+        // Distances within the page are in units of four bytes.
+        final distance = next == null || next >= end ? 0 : (next - at) ~/ 4;
+        words.setUint64(
+          at - start,
+          fixups[at]!._bits | distance << 51,
+          .little,
         );
       }
-      final isLast = next == null || next ~/ pageBytes != at ~/ pageBytes;
-      // Distances are in units of four bytes.
-      final distance = isLast ? 0 : (next - at) ~/ 4;
-      words.setUint64(at, fixups[at]!._bits | distance << 51, .little);
+      yield page;
     }
   }
 
   /// Where each page's first fixup is, or 0xffff for none.
   List<int> _starts(int pageBytes) {
-    final starts = List.filled(
-      (bytes.length + pageBytes - 1) ~/ pageBytes,
-      0xffff,
-    );
-    for (final at in _positions) {
+    final starts = List.filled((_length + pageBytes - 1) ~/ pageBytes, 0xffff);
+    for (final (i, at) in _positions.indexed) {
+      final next = _positions.elementAtOrNull(i + 1);
+      if (at < 0 ||
+          at % 4 != 0 ||
+          at + 8 > (next ?? _length) ||
+          at % pageBytes + 8 > pageBytes) {
+        throw ImageError(
+          'Cannot encode Mach-O pointer at byte ${offset + at}.',
+        );
+      }
       final page = at ~/ pageBytes;
       if (starts[page] == 0xffff) starts[page] = at % pageBytes;
     }

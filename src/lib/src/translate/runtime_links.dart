@@ -4,6 +4,7 @@ import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/source.dart';
 
 import 'constant_table.dart';
+import 'types.dart';
 
 /// What the runtime has for programs.
 final class RuntimeLinks(
@@ -13,6 +14,7 @@ final class RuntimeLinks(
   final ConstantTable _constants,
 ) {
   final _exhaustions = <String, HirFunction>{};
+  final _heapClasses = <String, ClassElement>{};
   HirConstObject? _emptyTrace;
 
   /// Functions made here.
@@ -33,19 +35,20 @@ final class RuntimeLinks(
   LibraryElement library(String uri) => _libraryIfReached(uri)!;
 
   /// The library at [uri], if the program reaches it.
-  LibraryElement? _libraryIfReached(String uri) => _program.sdk
-      .map((library) => library.element)
-      .where((library) => '${library.uri}' == uri)
-      .firstOrNull;
+  LibraryElement? _libraryIfReached(String uri) => _libraries[uri];
 
-  Iterable<LibraryElement> get _heap =>
-      _program.sdk.map((library) => library.element).where(isRuntime);
+  late final _libraries = {
+    for (final SourceLibrary(:element) in _program.sdk)
+      '${element.uri}': element,
+  };
+
+  late final _heap = _libraries.values.where(isRuntime).toList();
 
   LibraryElement get async => library('dart:async');
 
   /// What lets work be done later, each of which needs the event loop.
-  List<ExecutableElement> get schedulers => [
-    async.getClass('_AsyncRun')!.getMethod('_scheduleImmediate')!,
+  late final List<ExecutableElement> schedulers = [
+    async.methodForRole('scheduleImmediate'),
     async.getTopLevelFunction('_registerEvents')!,
   ];
 
@@ -55,10 +58,8 @@ final class RuntimeLinks(
       ?.getMethod('kill');
 
   /// What sets the code that the program ends with, if it can.
-  ExecutableElement? get setExitCode =>
-      _libraryIfReached('dart:io')
-          ?.getClass('_ProcessUtils')!
-          .getMethod('_setExitCode')!;
+  late final ExecutableElement? setExitCode = _libraryIfReached('dart:io')
+      ?.methodForRole('setExitCode');
 
   /// What gives `Uri.base`: `dart:io` if the program reaches it, as its
   /// overrides can give another directory, or else `dart:core`.
@@ -92,8 +93,10 @@ final class RuntimeLinks(
       !function.isExternal ||
       '${function.library.uri}' == 'dart:_heap/program.dart';
 
-  ClassElement heapClass(String name) =>
-      _heap.map((library) => library.getClass(name)).nonNulls.first;
+  ClassElement heapClass(String name) => _heapClasses[name] ??= _heap
+      .map((library) => library.getClass(name))
+      .nonNulls
+      .first;
 
   /// A function that throws a constant of the class called [name], as nothing
   /// more can be created then.
@@ -113,7 +116,12 @@ final class RuntimeLinks(
 
   /// The stack trace of what is thrown, which is empty yet.
   HirInstruction get _trace {
-    final class_ = _createdClass(_core.getClass('_StringStackTrace')!);
+    final factory = _core
+        .getClass('StackTrace')!
+        .getNamedConstructor('fromString')!;
+    final class_ = _createdClass(
+      factory.redirectedConstructor!.enclosingElement,
+    );
     return HirStatic(
       _emptyTrace ??= HirConstObject(class_, {
         class_.fields.single: _constants.text(''),

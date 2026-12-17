@@ -1,9 +1,15 @@
+import 'package:dartc_compiler/native.dart' show HeapEntry;
+
 import 'value.dart';
 
 /// Operations of the machine, which only the runtime uses.
 ///
 /// Each is named after a function of the runtime's source.
-enum HirMachineOp(final List<HirType> parameters, final HirType? result) {
+enum HirMachineOp(
+  final List<HirType> parameters,
+  final HirType? result, [
+  final HeapEntry? service,
+]) {
   load64([.integer], .integer),
   store64([.integer, .integer], null),
   load32([.integer], .integer),
@@ -82,16 +88,29 @@ enum HirMachineOp(final List<HirType> parameters, final HirType? result) {
   resume([.integer, .integer, .reference, .reference], null),
   frameAddress([], .integer),
   codeStart([], .integer),
-  stackMaps([], .integer),
+  frameInfo([.integer], .integer, .frameInfo),
   sourcePlaces([], .integer),
 
   /// Where the 16 bytes that identify the program are, or 0.
   buildIdentity([], .integer),
   handlers([], .integer),
-  classTable([], .integer),
-  globalRoots([], .integer),
-  globalRootCount([], .integer),
-  collectsAlways([], .boolean),
+  inlineStart([], .integer),
+  clonePayload([.integer, .integer], .reference, .clonePayload),
+  rememberOwner([.integer], null, .rememberOwner),
+  objectHash([.integer], .integer, .objectHash),
+  containsObject([.integer], .boolean, .containsObject),
+  instanceBytes([.integer], .integer, .instanceBytes),
+  edgeCount([.integer, .boolean], .integer, .edgeCount),
+  edgeOffset([.integer, .integer], .integer, .edgeOffset),
+  weakOffset([.integer, .integer], .integer, .weakOffset),
+  selfContainedMessage([.integer], .boolean, .selfContainedMessage),
+  attachment([.integer], .boolean, .attachment),
+  watchNative([.integer], null, .watchNative),
+  chargeExternal([.integer], null, .chargeExternal),
+  takeCollected([], .reference, .takeCollected),
+  inFinalizer([], .boolean, .inFinalizer),
+  closeResources([], null, .closeResources),
+  disposeArena([], null, .disposeArena),
   isSame([.reference, .reference], .boolean),
   classNumber([.reference], .integer),
   addressOf([.reference], .integer),

@@ -26,63 +26,75 @@ extension ImageSections on NativeObject {
       for (final MapEntry(:key, :value) in offsets.entries) key: start + value,
   };
 
-  Uint8List linkedConstants(Map<String, int> symbols) {
-    if (constants.differences.isEmpty) return constants.bytes;
-    final bytes = Uint8List.fromList(constants.bytes);
-    final words = ByteData.sublistView(bytes);
-    for (final (:offset, :base, :target) in constants.differences) {
+  /// A link borrows sections that need no patching. The symbolic input
+  /// remains available to another link.
+  Uint8List linkedConstants(Map<String, int> symbols) =>
+      constants.differences.isEmpty
+      ? constants.bytes
+      : ByteImage(constantChunks(symbols), constants.bytes.length).bytes;
+
+  Iterable<Uint8List> constantChunks(Map<String, int> symbols) => _relocate(
+    constants.bytes,
+    constants.differences,
+    (site) => site.offset,
+    (data, start, site) {
+      final (:offset, :base, :target) = site;
       final address = symbolAddress(symbols, target);
-      words.setUint32(
-        offset,
+      data.setUint32(
+        offset - start,
         _signed(address - symbolAddress(symbols, base), 32, target),
         .little,
       );
-    }
-    return bytes;
-  }
+    },
+  );
 
-  /// Resolves text references after the platform has assigned addresses.
-  Uint8List linkedText(int address, Map<String, int> symbols) {
-    final bytes = Uint8List.fromList(text.bytes);
-    final words = ByteData.sublistView(bytes);
-    for (final Relocation(:offset, :kind, :symbol, :addend)
-        in text.relocations) {
-      final base = symbolAddress(symbols, symbol);
-      final target = base + addend, at = address + offset;
-      switch (kind) {
-        case .call26:
-          bindArm64Branch(words, offset, target - address, symbol);
-        case .page21:
-          final word = words.getUint32(offset, .little);
-          words.setUint32(
-            offset,
-            word | arm64PageField(at, target, symbol),
-            .little,
-          );
-        case .pageOffset12:
-          // The ADRP selects the page. Scaled accesses can reach beyond it.
-          final word = words.getUint32(offset, .little);
-          final page = (base + text.pageAddend(offset)) & ~0xfff;
-          final scale = arm64LoadScale(word) ?? 0;
-          final low = target - page;
-          if (low < 0 || low >= 4096 << scale || low % (1 << scale) != 0) {
-            throw ImageError('Cannot encode ARM64 offset $low for $symbol.');
-          }
-          words.setUint32(
-            offset,
-            (word & ~(0xfff << 10)) | (low >> scale) << 10,
-            .little,
-          );
-        case .call32 || .relative32:
-          words.setUint32(
-            offset,
-            _signed(target - (at + 4), 32, symbol),
-            .little,
-          );
-      }
-    }
-    return bytes;
-  }
+  Uint8List linkedText(Map<String, int> symbols, int textAddress) =>
+      text.relocations.isEmpty
+      ? text.bytes
+      : ByteImage(textChunks(symbols, textAddress), text.bytes.length).bytes;
+
+  Iterable<Uint8List> textChunks(Map<String, int> symbols, int textAddress) =>
+      _relocate(text.bytes, text.relocations, (site) => site.offset, (
+        words,
+        start,
+        site,
+      ) {
+        final Relocation(:offset, :kind, :symbol, :addend) = site;
+        final local = offset - start;
+        final base = symbolAddress(symbols, symbol);
+        final target = base + addend, at = textAddress + offset;
+        switch (kind) {
+          case .call26:
+            bindArm64Branch(words, local, target - textAddress - start, symbol);
+          case .page21:
+            final word = words.getUint32(local, .little);
+            words.setUint32(
+              local,
+              word | arm64PageField(at, target, symbol),
+              .little,
+            );
+          case .pageOffset12:
+            // The ADRP selects the page. Scaled accesses can reach beyond it.
+            final word = words.getUint32(local, .little);
+            final page = (base + text.pageAddend(offset)) & ~0xfff;
+            final scale = arm64LoadScale(word) ?? 0;
+            final low = target - page;
+            if (low < 0 || low >= 4096 << scale || low % (1 << scale) != 0) {
+              throw ImageError('Cannot encode ARM64 offset $low for $symbol.');
+            }
+            words.setUint32(
+              local,
+              (word & ~(0xfff << 10)) | (low >> scale) << 10,
+              .little,
+            );
+          case .call32 || .relative32:
+            words.setUint32(
+              local,
+              _signed(target - (at + 4), 32, symbol),
+              .little,
+            );
+        }
+      });
 
   /// One past the last initialized byte. An in-place fixup needs a
   /// file-backed word even if all its bits are initially zero.
@@ -104,6 +116,56 @@ extension ImageSections on NativeObject {
       }
     }
     return end;
+  }
+}
+
+/// Relocations can arrive in instruction-selection order. Bucket them once
+/// by file offset and only copy the current chunk if it needs patching.
+Iterable<Uint8List> _relocate<T>(
+  Uint8List bytes,
+  List<T> sites,
+  int Function(T) offset,
+  void Function(ByteData, int, T) patch,
+) sync* {
+  if (sites.isEmpty) {
+    yield bytes;
+    return;
+  }
+  const width = 64 * 1024;
+  final groups = List<List<T>?>.filled(
+    (bytes.length + width - 1) ~/ width,
+    null,
+  );
+  if (bytes.length <= width) {
+    groups[0] = sites;
+  } else {
+    for (final site in sites) {
+      (groups[offset(site) ~/ width] ??= []).add(site);
+    }
+  }
+  var start = 0;
+  for (var index = 0; start < bytes.length; index++) {
+    final group = groups[index];
+    groups[index] = null;
+    var end = (index + 1) * width;
+    if (end > bytes.length) end = bytes.length;
+    if (group == null) {
+      yield Uint8List.sublistView(bytes, start, end);
+    } else {
+      // An unaligned x64 displacement can straddle the nominal boundary.
+      for (final site in group) {
+        final limit = offset(site) + 4;
+        if (limit > end) end = limit;
+      }
+      final chunk = Uint8List(end - start)
+        ..setRange(0, end - start, bytes, start);
+      final words = ByteData.sublistView(chunk);
+      for (final site in group) {
+        patch(words, start, site);
+      }
+      yield chunk;
+    }
+    start = end;
   }
 }
 

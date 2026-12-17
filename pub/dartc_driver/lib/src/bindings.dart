@@ -1,62 +1,50 @@
 part of '../dartc_driver.dart';
 
-// The target's allowance for a chain of unchecked integer frames.
-const _uncheckedStackBytes = 4096;
-
-int _nativeFrame(MirFunction body) => integerFrameBound(
-  body.lower(
-    literal: (_) => '',
-    symbol: (_) => '',
-    bindings: {for (final word in body.bindingWords) word: 0},
-  ),
-);
-
-final class _IntegerFrames(
-  final Map<Declaration, MirFunction> bodies, {
-  final Map<Declaration, MirOp> constants = const {},
-}) {
-  final _frames = <Declaration, int>{};
-  late final _inliner = LeafInliner(bodies);
-
-  int of(Declaration id) => _frames.putIfAbsent(id, () {
-    final body = bodies[id]!;
-    final plain = _nativeFrame(body);
-    final optimized = _nativeFrame(
-      _inliner
-          .inline(body, maxValues: _maxMirValues)
-          .foldCalls(constants)
-          .optimize(),
-    );
-    return (plain > optimized ? plain : optimized) +
-        (_usesHeap(body) ? _heapFrames : 0);
-  });
-}
-
-final _heapFrames = _heapFrameBound();
-
 extension _BindingPlan on ObjectPlan {
-  Map<Declaration, MirFunction> _select(Iterable<Declaration> roots) {
-    final selected = placeInstances(_reachable(_functions, roots));
-    if (_initializers.isEmpty && _guards.isEmpty && _typedGuards.isEmpty) {
+  Map<Declaration, MirFunction> _localBodies(
+    Declaration root,
+    Map<Declaration, MirFunction> reached,
+  ) {
+    final scopes = scopeRegistrations(reached);
+    final locals = LeafInliner(scopes)
+        .inlineProducts(root, maxValues: _maxMirValues);
+    for (final f in locals.values) {
+      if (!identical(f, reached[f.declaration])) {
+        _code._verifyMir(f, .libraryOptimization, structured: true);
+      }
+    }
+    return locals;
+  }
+
+  Map<Declaration, MirFunction> _select(
+    Iterable<Declaration> roots, {
+    bool scope = false,
+  }) {
+    var candidates = _reachable(_functions, roots);
+    if (scope) candidates = _localBodies(roots.single, candidates);
+    final selected = placeInstances(candidates);
+    if (_mir.initializers.isEmpty &&
+        _mir.guarded.isEmpty &&
+        _mir.typedGuards.isEmpty) {
       return selected;
     }
-    final lazy = _initializers.keys
-        .where((d) => !_initializers[d]!.startsAtZero)
+    final lazy = _mir.initializers.keys
+        .where((d) => !_mir.initializers[d]!.startsAtZero)
         .toSet();
     final bodies = _bindReads(selected, roots, lazy);
     for (final body in bodies.values) {
       if (!identical(body, selected[body.declaration])) {
-        _code._verifyMir(body, .bindingAnalysis, forwardOnly: true);
+        _code._verifyMir(body, .bindingAnalysis, structured: true);
       }
     }
     final frames = _IntegerFrames(bodies);
-    final hasGuards = _guards.any(bodies.containsKey);
+    final hasGuards = _mir.guarded.any(bodies.containsKey);
     final (:total, :boundedStack, pure: _) = _integerReturns(
       bodies.values,
-      frameBytes: hasGuards ? frames.of : null,
+      frame: hasGuards ? frames.at : null,
     );
     for (final id in _references(bodies, roots)) {
-      final init = _initializers[id];
+      final init = _mir.initializers[id];
       if (init == null || total.contains(id)) continue;
       final reached = _references(bodies, [id]);
       if (reached.any(
@@ -81,26 +69,23 @@ extension _BindingPlan on ObjectPlan {
         roots.where((root) => !boundedStack.contains(root)),
       );
       bodies.removeWhere(
-        (id, _) => _guards.contains(id) && unchecked.contains(id),
+        (id, _) => _mir.guarded.contains(id) && unchecked.contains(id),
       );
     }
-    if (_typedGuards.any(bodies.containsKey)) {
-      // A closed command's console hook cannot be called when it remains null.
-      // Analyze the live call edges, but count frames in both emission modes.
-      final constants = entry == null
-          ? const <Declaration, MirOp>{}
-          : constantServiceResults(_references(bodies, roots));
+    if (_mir.typedGuards.any(bodies.containsKey)) {
+      // A runtime allocation and a child call use the same caller frame,
+      // but their own frames are never present at the same time.
       final bounded = _integerReturns(
-        bodies.values.map((body) => body.foldCalls(constants)),
-        frameBytes: _IntegerFrames(bodies, constants: constants).of,
-        knownStackFrames: entry == null ? const {} : _commandServiceFrames,
+        bodies.values,
+        frame: frames.at,
+        knownStackFrames: _mir.entry == null ? const {} : _commandServiceFrames,
       ).boundedStack;
       final unchecked = _references(
         bodies,
         roots.where((root) => !bounded.contains(root)),
       );
       bodies.removeWhere(
-        (id, _) => _typedGuards.contains(id) && unchecked.contains(id),
+        (id, _) => _mir.typedGuards.contains(id) && unchecked.contains(id),
       );
     }
     return bodies;
@@ -153,13 +138,13 @@ extension _BindingPlan on ObjectPlan {
       lazy: lazy,
       finals: {
         for (final id in reached)
-          if (_initializers[id]?.isFinal ?? false) id,
+          if (_mir.initializers[id]?.isFinal ?? false) id,
       },
       stackBytes: _uncheckedStackBytes,
       frameBytes: frames.of,
     );
     if (finalGetter != null) {
-      final reentered = _initializers[finalGetter]!;
+      final reentered = _mir.initializers[finalGetter]!;
       _refuse(
         reentered,
         'reentrant initialization of final variable ${reentered.name}',
@@ -173,13 +158,10 @@ extension _BindingPlan on ObjectPlan {
     }
   }
 
-  Never _refuse(BindingInitializer init, String reason) {
-    final message = 'Not supported yet: $reason.';
-    if (refuseInitializer case final refuse?) refuse(init, message);
-    throw UnsupportedError(
-      '${init.path}:${init.line}:${init.column}: $message',
-    );
-  }
+  Never _refuse(BindingInitializer init, String reason) => throw SsaRefusal(
+    reason,
+    (path: init.path, line: init.line, column: init.column),
+  );
 }
 
 Set<Declaration> _references(

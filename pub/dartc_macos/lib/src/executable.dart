@@ -3,7 +3,6 @@ import 'dart:typed_data';
 
 import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_linker/dartc_linker.dart';
-import 'package:dartc_object/bytes.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_object/macho_symbols.dart';
 
@@ -78,18 +77,14 @@ final class _Contents(final NativeObject code, final MachoKind kind) {
       },
   };
 
-  /// The segments with fixups, linked.
+  /// The segments with fixups.
   late final fixed = [
     if (layout.hasDataConst)
       FixedSegment(
         number: layout.firstData,
         offset: layout.dataConstOffset,
-        bytes:
-            (ByteWriter(.little)
-                  ..zeros(layout.constObjectsOffset - layout.dataConstOffset)
-                  ..bytes(constObjects.bytes)
-                  ..align(pageBytes))
-                .finish(),
+        prefix: layout.constObjectsOffset - layout.dataConstOffset,
+        bytes: constObjects.bytes,
         fixups: {
           for (var i = 0; i < layout.importCount; i++) i * 8: Bind(i),
           ...references(
@@ -97,18 +92,14 @@ final class _Contents(final NativeObject code, final MachoKind kind) {
             layout.constObjectsOffset - layout.dataConstOffset,
           ),
         },
-      )..link(pageBytes),
+      ),
     if (backedBytes != 0)
       FixedSegment(
         number: layout.firstData + (layout.hasDataConst ? 1 : 0),
         offset: layout.dataOffset,
-        bytes:
-            (ByteWriter(.little)
-                  ..bytes(Uint8List.sublistView(data.bytes, 0, backedBytes))
-                  ..align(pageBytes))
-                .finish(),
+        bytes: Uint8List.sublistView(data.bytes, 0, backedBytes),
         fixups: references(data, 0),
-      )..link(pageBytes),
+      ),
   ];
 
   /// The loader's table of fixups.
@@ -132,7 +123,7 @@ final class _Contents(final NativeObject code, final MachoKind kind) {
 /// the program in its signature. External functions are bound to the system
 /// library when it starts. With [namesFunctions], tools like profilers find the
 /// name of every function.
-Uint8List linkMacho(
+ByteImage linkMacho(
   NativeObject code, {
   required String entry,
   required String identifier,
@@ -150,9 +141,9 @@ Uint8List linkMachoLibrary(
   required String name,
   required String identifier,
   bool namesFunctions = false,
-}) => _link(code, MachoLibrary(name), identifier, namesFunctions);
+}) => _link(code, MachoLibrary(name), identifier, namesFunctions).bytes;
 
-Uint8List _link(
+ByteImage _link(
   NativeObject code,
   MachoKind kind,
   String identifier,
@@ -160,8 +151,6 @@ Uint8List _link(
 ) {
   final contents = _Contents(code, kind);
   final layout = contents.layout, symbols = contents.symbols;
-  final constants = code.linkedConstants(symbols);
-  final text = code.linkedText(layout.textOffset, symbols);
   final entry = switch (kind) {
     MachoExecutable(:final entry) =>
       symbols[entry] ?? (throw ImageError('No entry function $entry.')),
@@ -180,11 +169,10 @@ Uint8List _link(
     links: links,
     base: base,
     entryOffset: entry,
-    uuid: code.buildId,
+    code: code,
+    symbols: symbols,
     identifier: identifier,
-    text: text,
     stubs: stubs,
-    constants: constants,
     segments: contents.fixed,
   );
 }

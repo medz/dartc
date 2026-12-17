@@ -88,39 +88,37 @@ final class Interval(final LirValue value, final int start) {
 /// 2n + 1, so a result may reuse the location of an operand that dies there.
 /// Block parameters are written at their block's first position.
 final class Liveness(final LirFunction function, final Selection selection) {
-  final List<LirBlock> order = _orderOf(function);
-  late final Map<LirBlock, int> _depths = _depthsOf(function);
+  late final List<LirBlock> order;
 
   /// The values that should be where a value is.
   final related = <LirValue, List<LirValue>>{};
-
   final intervals = <LirValue, Interval>{};
   final _liveIn = <LirBlock, Set<LirValue>>{};
-  final _liveAfter = <LirCall, Set<LirValue>>{};
+  final _liveAfter = <LirCall, List<LirValue>>{};
 
   this {
+    final Map<LirBlock, int> weights;
+    if (function.blocks.length == 1) {
+      order = function.blocks;
+      weights = const {};
+    } else {
+      final all = reversePostorder(
+        function.entry,
+        (block) => block.terminator!.edges.map((edge) => edge.target),
+      );
+      order = _orderOf(all);
+      weights = _weights(all);
+    }
     _solve();
-    _recordCalls();
-    _buildIntervals();
-    for (final MapEntry(key: call, value: live) in _liveAfter.entries) {
+    _buildIntervals(weights);
+    _liveAfter.forEach((call, live) {
       final isNative = call is Call && call.symbol == callNativeSymbol;
       for (final value in live) {
         intervals[value]!
           ..crossesCall = true
           ..crossesNative |= isNative;
       }
-    }
-    _relate();
-    for (final block in order) {
-      if (block.terminator case Invoke(:final onThrow)) {
-        for (final value in [
-          ..._kept(onThrow.arguments),
-          ...?_liveIn[onThrow.target],
-        ]) {
-          intervals[value]!.crossesThrow = true;
-        }
-      }
-    }
+    });
   }
 
   /// The values from earlier blocks that are used on paths from [block].
@@ -133,150 +131,119 @@ final class Liveness(final LirFunction function, final Selection selection) {
   ];
 
   /// The values that exist before [call] and are used after it.
-  Set<LirValue> liveAfter(LirCall call) => _liveAfter[call]!;
+  List<LirValue> liveAfter(LirCall call) => _liveAfter[call]!;
 
-  static List<LirBlock> _orderOf(LirFunction function) {
-    Iterable<LirBlock> successors(LirBlock block) =>
-        block.terminator!.edges.map((edge) => edge.target);
-    final all = reversePostorder(function.entry, successors);
-    // Blocks that only lead to throws, or that only throws lead to.
+  static List<LirBlock> _orderOf(List<LirBlock> all) {
     final cold = <LirBlock>{};
+    var invokes = false;
     for (final block in all.reversed) {
-      final next = successors(block);
-      final isEnd = block.terminator is! Return && next.isEmpty;
-      if (isEnd || next.isNotEmpty && next.every(cold.contains)) {
+      final end = block.terminator!;
+      if (end is Invoke) invokes = true;
+      if (end is! Return && end.edges.every((e) => cold.contains(e.target))) {
         cold.add(block);
       }
     }
-    final usual = reversePostorder(
-      function.entry,
-      (block) => switch (block.terminator!) {
-        Invoke(:final onReturn) => [onReturn.target],
-        final end => end.edges.map((edge) => edge.target),
-      },
-    ).toSet();
-    bool isLast(LirBlock block) =>
-        block != function.entry &&
-        (cold.contains(block) || !usual.contains(block));
-    return [...all.where((block) => !isLast(block)), ...all.where(isLast)];
-  }
-
-  void _relate() {
-    void relate(LirValue a, LirValue b) {
-      (related[a] ??= []).add(b);
-      (related[b] ??= []).add(a);
-    }
-
-    for (final block in order) {
-      final end = block.terminator!;
-      for (final edge in end.edges) {
-        final parameters = edge.target.parameters;
-        final implicit = parameters.length - edge.arguments.length;
-        for (final (i, argument) in edge.arguments.indexed) {
-          relate(parameters[implicit + i], argument);
+    // Only a handler can reach blocks left out of normal control flow.
+    if (invokes) {
+      final usual = {all.first}, pending = [all.first];
+      while (pending.isNotEmpty) {
+        final end = pending.removeLast().terminator!;
+        for (final edge in end.edges) {
+          if (end is Invoke && edge == end.onThrow) continue;
+          if (usual.add(edge.target)) pending.add(edge.target);
         }
       }
-    }
-  }
-
-  List<LirValue> _kept(Iterable<LirValue> values) => [
-    for (final value in values)
-      if (!selection.isFolded(value)) value,
-  ];
-
-  List<LirValue> _inputsOf(LirInstruction instruction) =>
-      _kept(selection.inputsOf(instruction));
-
-  /// What the end of [block] uses, after a call it makes.
-  List<LirValue> _endUses(LirBlock block) => _kept([
-    ...selection.endInputsOf(block.terminator!),
-    for (final edge in block.terminator!.edges) ...edge.arguments,
-  ]);
-
-  /// The call that ends [block], if there is one.
-  static LirCall? _endCall(LirBlock block) => switch (block.terminator) {
-    Invoke(:final call) => call,
-    _ => null,
-  };
-
-  Set<LirValue> _liveOut(LirBlock block) => {
-    for (final edge in block.terminator!.edges) ...?_liveIn[edge.target],
-  };
-
-  /// Whether some block comes after one that it leads to, as in loops.
-  bool _goesBack() {
-    final seen = <LirBlock>{};
-    for (final block in order) {
-      seen.add(block);
-      if (block.terminator!.edges.any((edge) => seen.contains(edge.target))) {
-        return true;
+      for (final block in all) {
+        if (!usual.contains(block)) cold.add(block);
       }
     }
-    return false;
+    cold.remove(all.first);
+    if (cold.isEmpty) return all;
+    return [
+      ...all.where((block) => !cold.contains(block)),
+      ...all.where(cold.contains),
+    ];
   }
 
-  /// Grows live-in sets until stable; each is bounded by the value count.
-  void _solve() {
-    // Otherwise once is enough.
-    final repeats = _goesBack();
-    bool changed;
-    do {
-      changed = false;
-      for (final block in order.reversed) {
-        final live = _liveOut(block)..addAll(_endUses(block));
-        if (_endCall(block) case final call?) live.addAll(_inputsOf(call));
-        for (final instruction in block.instructions.reversed) {
-          live.remove(instruction);
-          if (!selection.isFolded(instruction)) {
-            live.addAll(_inputsOf(instruction));
-          }
-        }
-        live.removeAll(block.parameters);
-        if (live.length != _liveIn[block]?.length) {
-          _liveIn[block] = live;
-          changed = repeats;
-        }
-      }
-    } while (changed);
-  }
-
-  /// Finds what is alive at each call, now that live-in sets are stable.
-  void _recordCalls() {
-    for (final block in order) {
-      final live = _liveOut(block)..addAll(_endUses(block));
-      if (_endCall(block) case final call?) {
-        _liveAfter[call] = Set.of(live);
-        live.addAll(_inputsOf(call));
-      }
-      for (final instruction in block.instructions.reversed) {
-        live.remove(instruction);
-        if (instruction is LirCall) _liveAfter[instruction] = Set.of(live);
-        if (!selection.isFolded(instruction)) {
-          live.addAll(_inputsOf(instruction));
-        }
-      }
-    }
-  }
-
-  /// How many loops each block is in. A loop runs from the target of an edge
-  /// back in reverse postorder to its source.
-  static Map<LirBlock, int> _depthsOf(LirFunction function) {
-    final all = reversePostorder(
-      function.entry,
-      (block) => block.terminator!.edges.map((edge) => edge.target),
-    );
-    final numbers = {for (final (i, block) in all.indexed) block: i};
-    final changes = List.filled(all.length + 1, 0);
-    for (final (i, block) in all.indexed) {
+  /// Each loop around a use makes it count eight times as much.
+  static Map<LirBlock, int> _weights(List<LirBlock> all) {
+    final rank = <LirBlock, int>{};
+    List<int>? changes;
+    for (var i = 0; i < all.length; i++) {
+      final block = all[i];
+      rank[block] = i;
       for (final edge in block.terminator!.edges) {
-        final target = numbers[edge.target]!;
-        if (target > i) continue;
+        final target = rank[edge.target];
+        if (target == null) continue;
+        changes ??= List.filled(all.length + 1, 0);
         changes[target]++;
         changes[i + 1]--;
       }
     }
+    if (changes == null) return const {};
     var depth = 0;
-    return {for (final (i, block) in all.indexed) block: depth += changes[i]};
+    for (final (i, block) in all.indexed) {
+      depth += changes[i];
+      rank[block] = 1 << 3 * min(depth, 6);
+    }
+    return rank;
+  }
+
+  void _read(Set<LirValue> live, List<LirValue> inputs) {
+    for (final value in inputs) {
+      if (!selection.isFolded(value)) live.add(value);
+    }
+  }
+
+  /// Work backwards. A successor is already current unless its edge goes
+  /// back in emission order. Revisit that edge only when its target gains
+  /// live values. Sets only grow and each value is defined once.
+  void _solve() {
+    Map<LirBlock, int>? back;
+    var restart = order.length - 1;
+    while (restart >= 0) {
+      var next = -1;
+      for (var i = restart; i >= 0; i--) {
+        final block = order[i], end = block.terminator!;
+        final live = <LirValue>{};
+        for (final edge in end.edges) {
+          final incoming = _liveIn[edge.target];
+          if (incoming == null) {
+            (back ??= {})[edge.target] ??= i;
+          } else {
+            live.addAll(incoming);
+          }
+        }
+        _read(live, selection.endInputsOf(end));
+        for (final edge in end.edges) {
+          _read(live, edge.arguments);
+        }
+        if (end is Invoke) _before(live, end.call);
+        for (final instruction in block.instructions.reversed) {
+          if (selection.isFolded(instruction)) continue;
+          live.remove(instruction);
+          _before(live, instruction);
+        }
+        live.removeAll(block.parameters);
+        if (live.length != _liveIn[block]?.length) {
+          _liveIn[block] = live;
+          final source = back?[block];
+          if (source != null && live.isNotEmpty && source > next) next = source;
+        }
+      }
+      restart = next;
+    }
+  }
+
+  /// After killing the result and before adding the operands, the remaining
+  /// values are precisely those that must survive a call.
+  void _before(Set<LirValue> live, LirInstruction instruction) {
+    if (instruction is LirCall) {
+      _liveAfter[instruction] = live.isEmpty
+          ? const []
+          : live.toList(growable: false);
+    }
+    _read(live, selection.inputsOf(instruction));
   }
 
   int _blockNumber = 0;
@@ -290,38 +257,55 @@ final class Liveness(final LirFunction function, final Selection selection) {
   void _use(LirValue value, int position) =>
       _include(value, position).weight += _useWeight;
 
-  void _buildIntervals() {
+  void _useInputs(List<LirValue> values, int position) {
+    for (final value in values) {
+      if (!selection.isFolded(value)) _use(value, position);
+    }
+  }
+
+  void _buildIntervals(Map<LirBlock, int> weights) {
     var position = 0;
     for (final (number, block) in order.indexed) {
       _blockNumber = number;
-      // Each loop around a use makes it count eight times as much.
-      _useWeight = 1 << 3 * min(_depths[block]!, 6);
-      for (final value in [
-        ..._liveIn[block]!,
-        ...block.parameters.where(selection.isUsed),
-      ]) {
+      _useWeight = weights[block] ?? 1;
+      for (final value in _liveIn[block]!) {
         _include(value, position);
+      }
+      for (final value in block.parameters) {
+        if (selection.isUsed(value)) _include(value, position);
       }
       for (final instruction in block.instructions) {
         position += 2;
         if (selection.isFolded(instruction)) continue;
-        for (final input in _inputsOf(instruction)) {
-          _use(input, position);
-        }
+        _useInputs(selection.inputsOf(instruction), position);
         if (selection.isUsed(instruction)) _use(instruction, position + 1);
       }
       position += 2;
-      if (_endCall(block) case final call?) {
-        for (final input in _inputsOf(call)) {
-          _use(input, position);
-        }
+      final end = block.terminator!;
+      if (end is Invoke) {
+        _useInputs(selection.inputsOf(end.call), position);
         position += 2;
       }
-      for (final value in _endUses(block)) {
-        _use(value, position);
+      _useInputs(selection.endInputsOf(end), position);
+      for (final edge in end.edges) {
+        final parameters = edge.target.parameters;
+        final implicit = parameters.length - edge.arguments.length;
+        final caught = end is Invoke && edge == end.onThrow;
+        for (final (i, argument) in edge.arguments.indexed) {
+          final parameter = parameters[implicit + i];
+          (related[parameter] ??= []).add(argument);
+          (related[argument] ??= []).add(parameter);
+          if (selection.isFolded(argument)) continue;
+          _use(argument, position);
+          if (caught) intervals[argument]!.crossesThrow = true;
+        }
       }
-      for (final value in _liveOut(block)) {
-        _include(value, position);
+      for (final edge in end.edges) {
+        final caught = end is Invoke && edge == end.onThrow;
+        for (final value in _liveIn[edge.target]!) {
+          final interval = _include(value, position);
+          if (caught) interval.crossesThrow = true;
+        }
       }
       position += 2;
     }

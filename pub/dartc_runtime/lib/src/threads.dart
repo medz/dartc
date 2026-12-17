@@ -5,15 +5,12 @@ const _serial = (library: 'dartc:runtime', name: 'serialBatch');
 const _submit = (library: 'dartc:runtime', name: 'submit');
 const _drain = (library: 'dartc:runtime', name: 'drain');
 
-Map<Declaration, int> threadImports({
-  required bool linux,
-  required bool adaptive,
-}) => {
+const _teamImports = {
   _create: 4,
   _join: 2,
   _abortProcess: 0,
-  _malloc: 1,
-  _release: 1,
+  nativeAllocate: 1,
+  nativeFree: 1,
   _mutexInit: 2,
   _mutexDestroy: 1,
   _mutexLock: 1,
@@ -23,12 +20,19 @@ Map<Declaration, int> threadImports({
   _wake: 1,
   _signal: 1,
   _wait: 2,
-  if (adaptive) ...{
-    _sysconf: 1,
-    _clock: 2,
-    if (linux) ...{_affinity: 3, _cpuCount: 2, _sysinfo: 1} else _sysctl: 6,
-  },
 };
+const _adaptiveImports = {..._teamImports, _sysconf: 1, _clock: 2};
+
+/// The same declarations name the imports and check calls in a team.
+Map<Declaration, int> threadImports({
+  required bool linux,
+  required bool adaptive,
+}) {
+  if (!adaptive) return _teamImports;
+  return linux
+      ? const {..._adaptiveImports, _affinity: 3, _cpuCount: 2, _sysinfo: 1}
+      : const {..._adaptiveImports, _sysctl: 6};
+}
 
 /// A record holds an entry, result, upper limit, remaining slice count and
 /// scalar arguments. The caller lends it to a batch until completion.

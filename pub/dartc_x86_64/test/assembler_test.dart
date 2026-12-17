@@ -3,6 +3,39 @@ import 'package:dartc_x86_64/dartc_x86_64.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('IDIV needs both original operands and a signed high half', () {
+    for (final overwritten in [11, 12, 2]) {
+      final a = X64Assembler()
+        ..constant(11, 3)
+        ..mov(0, 12)
+        ..mov(overwritten, 10);
+      if (overwritten != 2) a.cqo();
+      final start = a.offset;
+      a.idiv(11);
+      expect(a.finish().text.bytes.skip(start), [0x49, 0xf7, 0xfb]);
+    }
+  });
+
+  test('a second entry at CQO invalidates the dividend and divisor', () {
+    final overflow = CodeLabel(), entry = CodeLabel();
+    final a = X64Assembler()
+      ..jumpIf(.equal, entry)
+      ..constant(11, 50)
+      ..mov(0, 12)
+      ..binaryImmediate(.cmp, 11, -1)
+      ..jumpIf(.equal, overflow)
+      ..bind(entry)
+      ..cqo()
+      ..idiv(11)
+      ..bind(overflow);
+    final bytes = a.finish().text.bytes;
+    expect(bytes.skip(bytes.length - 5), [0x48, 0x99, 0x49, 0xf7, 0xfb]);
+  });
+
+  _encodingTests();
+}
+
+void _encodingTests() {
   test('mandatory prefixes precede REX and extended register fields', () {
     final a = X64Assembler()
       ..storeWidth(.u8, 6, const Memory(0), scratch: 0)

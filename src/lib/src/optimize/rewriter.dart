@@ -2,6 +2,7 @@ import 'package:dartc_compiler/graph.dart';
 import 'package:dartc_compiler/hir.dart';
 
 import 'cold.dart';
+import 'dead.dart';
 import 'emitter.dart';
 import 'facts.dart';
 import 'threading.dart';
@@ -10,13 +11,10 @@ import 'threading.dart';
 abstract interface class CallPolicy() {
   /// What [call] calls where its receiver is of some of [classes], if those are
   /// known, or of any class.
-  Targets targetsOf(HirVirtualCall call, Set<HirClass>? classes);
+  HirFunction? targetOf(HirVirtualCall call, Set<HirClass>? classes);
 
   /// The proven class of every result from [callee], if known.
   HirClass? resultClassOf(HirFunction callee, List<HirValue> arguments);
-
-  /// Whether integers without an object can receive calls of [selector].
-  bool mayBeInteger(HirSelector selector);
 
   /// Whether calls of the runtime's test of types are answered where the
   /// class of the object decides them.
@@ -32,19 +30,8 @@ abstract interface class CallPolicy() {
     bool Function(int parameter) isKnown,
     List<HirValue> arguments, {
     required bool cold,
-    bool onlyLeaves,
   });
 }
-
-/// What a call calls for objects of some classes, and for all others, if that
-/// is known. Nothing else can be called if that is all. Where guarded, a
-/// class is told apart only if that removes the call, as when it is not all.
-typedef Targets = ({
-  List<(HirClass, HirFunction)> first,
-  HirFunction? rest,
-  bool isAll,
-  bool guarded,
-});
 
 /// Where calls that throw continue, with what is given after the exception and
 /// its trace.
@@ -63,10 +50,10 @@ List<HirBlock> rewrite(
   HirClass? receiver, [
   Map<HirVirtualCall, Object> literalCalls = const {},
   Map<HirParameter, bool> entryBooleans = const {},
-  Map<HirField, Set<HirClass>> fieldClasses = const {},
 ]) {
-  final emitter = Emitter(module, literalCalls, fieldClasses);
-  final entry = emitter.newBlock(function.parameters);
+  threadJumps(function.blocks);
+  final emitter = Emitter(module, literalCalls);
+  final entry = HirBlock(function.parameters);
   final scope = Scope();
   if (receiver != null) scope.setClasses(entry.parameters.first, {receiver});
   emitter.place = (block: entry, scope: scope, memory: Memory());
@@ -87,7 +74,7 @@ List<HirBlock> rewrite(
     handler: null,
     onReturn: (value) => emitter.end(HirReturn(value)),
   ).copy(arguments);
-  return emitter.blocks;
+  return removeDead(entry);
 }
 
 /// Adds the body of a function at a place.
@@ -100,7 +87,7 @@ final class _BodyCopy(
   required final List<HirFunction> around,
 
   /// Where the call is that this body replaces, if it does.
-  final HirPlace? site,
+  final CallPlace? site,
   required final Handler? handler,
 
   /// Goes on with what the function returns.
@@ -138,8 +125,9 @@ final class _BodyCopy(
   /// that block's parameters first.
   HirEdge _past(HirEdge edge) {
     final passed = edge.target;
-    final (:branch, :using) = _decided[passed] ?? (branch: null, using: null);
-    if (branch == null) return edge;
+    final decision = _decided[passed];
+    if (decision == null) return edge;
+    final (:branch, :using) = decision;
     final index = passed.parameters.indexOf(branch.condition as HirParameter);
     final way = (edge.arguments[index] as HirConst).value == true
         ? branch.ifTrue
@@ -159,47 +147,51 @@ final class _BodyCopy(
 
   /// The parameters of [block], after those of a block that edges go past to
   /// it.
-  List<HirParameter> _parametersOf(HirBlock block) => [
-    ...?_passed[block]?.parameters,
-    ...block.parameters,
-  ];
+  List<HirParameter> _parametersOf(HirBlock block) {
+    final before = _passed[block];
+    return before == null
+        ? block.parameters
+        : [...before.parameters, ...block.parameters];
+  }
 
   /// The new blocks of those that several edges enter.
-  final _merges = <HirBlock, HirBlock>{};
+  late final _merges = <HirBlock, HirBlock>{};
 
   /// Where blocks go on that one edge enters.
-  final _places = <HirBlock, Place>{};
+  late final _places = <HirBlock, Place>{};
 
   /// What is known at the end of blocks.
-  final _ends = <HirBlock, Scope>{};
+  late final _ends = <HirBlock, Scope>{};
 
   void copy(List<HirValue> arguments) {
-    for (final (i, parameter) in _function.entry.parameters.indexed) {
-      _values[parameter] = arguments[i];
+    final parameters = _function.entry.parameters;
+    for (var i = 0; i < parameters.length; i++) {
+      _values[parameters[i]] = arguments[i];
     }
-    for (final block in _dominators.order) {
+    final blocks = _function.blocks;
+    final order = blocks.length == 1 ? blocks : _dominators.order;
+    final cold = coldBlocks(order);
+    for (final block in order) {
       if (!_enter(block)) continue;
-      _isCold = _cold.contains(block);
+      _isCold = cold.contains(block);
       for (final instruction in block.instructions) {
         final value = _add(instruction);
         if (!_emitter.isReachable) break;
         if (value != null) _values[instruction] = value;
       }
       if (!_emitter.isReachable) continue;
-      _ends[block] = _emitter.place!.scope;
-      _terminate(block.terminator!);
+      final end = block.terminator!;
+      if (end.edges.isNotEmpty) _ends[block] = _emitter.place!.scope;
+      _terminate(end);
     }
   }
-
-  /// The blocks after which only throws come, which are not worth much code.
-  late final _cold = coldBlocks(_dominators.order);
 
   bool _isCold = false;
 
   /// Goes to where [block] is, if it can be reached.
   bool _enter(HirBlock block) {
     if (block == _function.entry) return true;
-    if (_places[block] case final place?) {
+    if (_places.remove(block) case final place?) {
       _emitter.place = place;
       return true;
     }
@@ -232,20 +224,18 @@ final class _BodyCopy(
   }
 
   HirValue? _add(HirInstruction instruction) {
+    if (instruction is HirVirtualCall) {
+      if (_emitter.literalResult(instruction) case final result?) return result;
+    }
     final copy = copyInstruction(instruction, _of);
     if (copy is HirCalling) {
-      if (instruction is HirVirtualCall) {
-        if (_emitter.literalResult(instruction) case final result?) {
-          return result;
-        }
-      }
       return _call(copy..place = _within(copy.place));
     }
     return _emitter.add(copy);
   }
 
   /// [place] in this body, where it replaces a call.
-  HirPlace? _within(HirPlace? place) =>
+  CallPlace? _within(CallPlace? place) =>
       site == null ? place : place?.within(site!) ?? site;
 
   /// Makes [call] and goes on after it, if code comes there.
@@ -253,11 +243,8 @@ final class _BodyCopy(
     final ending = handler ?? this.handler;
     if (call is HirVirtualCall) {
       final classes = _emitter.classesOf(call.receiver);
-      final targets = _policy.targetsOf(call, classes);
-      if (_isCold && targets.first.isNotEmpty) return _make(call, ending);
-      return targets.first.isEmpty
-          ? _callRest(call, targets, ending)
-          : _choose(call, targets, ending);
+      final target = _policy.targetOf(call, classes);
+      if (target != null) return _callFor(call, target, ending);
     }
     if (call is HirCall) {
       if (_policy.decidesTypes) {
@@ -265,47 +252,27 @@ final class _BodyCopy(
       }
       final target = call.target;
       if (target is HirFunction) {
-        return _callDirectly(target, call.arguments, ending, call.place);
+        return _callFor(call, target, ending);
       }
     }
     return _make(call, ending);
   }
 
-  HirValue? _callRest(HirVirtualCall call, Targets targets, Handler? ending) =>
-      targets.rest == null
-      ? _make(call, ending)
-      : _callFor(call, targets.rest!, ending);
-
-  /// Calls [target] for [call]. Where only what fields hold in the whole
-  /// program tells it, only leaves are inlined: what is known here is worth
-  /// more code.
-  HirValue? _callFor(HirVirtualCall call, HirFunction target, Handler? end) =>
-      _callDirectly(
-        target,
-        call.inputs,
-        end,
-        call.place,
-        onlyLeaves: _emitter.knowsOnlyFromFields(call.receiver),
-      );
-
-  HirValue? _callDirectly(
-    HirFunction target,
-    List<HirValue> arguments,
-    Handler? ending,
-    HirPlace? place, {
-    bool onlyLeaves = false,
-  }) {
+  HirValue? _callFor(HirCalling call, HirFunction target, Handler? ending) {
+    final arguments = call.inputs;
     if (_policy.inlines(
       target,
       around,
       (i) => _isKnown(arguments[i]),
       arguments,
       cold: _isCold,
-      onlyLeaves: onlyLeaves,
     )) {
-      return _inline(target, arguments, ending, place);
+      return _inline(target, arguments, ending, call.place);
     }
-    final result = _make(HirCall(target, arguments)..place = place, ending);
+    final direct = call is HirCall
+        ? call
+        : (HirCall(target, arguments)..place = call.place);
+    final result = _make(direct, ending);
     if (result?.type == HirType.reference) {
       if (_policy.resultClassOf(target, arguments) case final made?) {
         return _emitter.add(HirRefine(result!, {made}));
@@ -319,93 +286,14 @@ final class _BodyCopy(
       value is HirConst ||
       value.type == .reference && _emitter.classesOf(value)?.length == 1;
 
-  /// Makes [call] for each of the classes of [targets] apart.
-  HirValue? _choose(HirVirtualCall call, Targets targets, Handler? ending) {
-    final scope = _emitter.place!.scope;
-    // Classes that only fields tell are told apart like those of a bound.
-    final speculates =
-        !targets.isAll ||
-        targets.guarded ||
-        _emitter.knowsOnlyFromFields(call.receiver);
-    final results = <(Place, HirValue?)>[];
-    void collect(HirValue? value) {
-      if (_emitter.place case final place?) results.add((place, value));
-    }
-
-    var dropped = false;
-    for (final (class_, target) in targets.first) {
-      final test = HirHasClass(
-        class_,
-        call.receiver,
-        mayBeInteger: _policy.mayBeInteger(call.selector),
-      );
-      if (_emitter.holds(test) case final holds?) {
-        if (!holds) continue;
-        collect(_callFor(call, target, ending));
-        return _merge(results, call.type, scope);
-      }
-      final before = _emitter.place!;
-      Place placeOf(HirBlock block, {required bool holds}) => (
-        block: block,
-        scope: _emitter.scopeAfter(before.scope, block, test, holds: holds),
-        memory: before.memory.copy(),
-      );
-      final first = _emitter.blocks.length;
-      final here = _emitter.newBlock(), elsewhere = _emitter.newBlock();
-      _emitter.place = placeOf(here, holds: true);
-      final result = _callFor(call, target, ending);
-      // The fallback still needs the virtual call. Pay for a speculative
-      // branch only when its specialized body removes the call outright.
-      if (speculates && !_straightLine(here)) {
-        _emitter.discardFrom(first);
-        _emitter.place = before;
-        dropped = true;
-        continue;
-      }
-      collect(result);
-      _emitter.place = before;
-      final condition = _emitter.add(test);
-      _emitter.end(HirBranch(condition, HirEdge(here), HirEdge(elsewhere)));
-      _emitter.place = placeOf(elsewhere, holds: false);
-    }
-    if (_emitter.isReachable) {
-      if (targets.rest == null && targets.isAll && !dropped) {
-        _emitter.end(HirUnreachable());
-      } else {
-        // A class left out may have another function than the rest.
-        collect(
-          dropped ? _make(call, ending) : _callRest(call, targets, ending),
-        );
-      }
-    }
-    return _merge(results, call.type, scope);
-  }
-
-  bool _straightLine(HirBlock start) =>
-      _emitter.place?.block == start &&
-      start.instructions.every(
-        (instruction) => switch (instruction) {
-          HirCalling() || HirMachine() => false,
-          HirStore(:final field) => field.type != .reference,
-          HirStoreElement(:final element) => element != .reference,
-          _ => true,
-        },
-      );
-
   /// Makes [made], which is not replaced.
   HirValue? _make(HirCalling made, Handler? ending) {
     if (ending == null) return _emitter.add(made);
     final Place(:scope, :memory, block: _) = _emitter.place!;
-    final next = _emitter.newBlock([?made.type]);
-    _emitter
-      ..addOutside(made)
-      ..end(
-        HirInvoke(
-          made,
-          HirEdge(next),
-          HirEdge(ending.target, ending.arguments),
-        ),
-      );
+    final next = HirBlock([?made.type]);
+    _emitter.end(
+      HirInvoke(made, HirEdge(next), HirEdge(ending.target, ending.arguments)),
+    );
     memory.clear();
     _emitter.place = (block: next, scope: Scope(scope), memory: memory);
     return next.parameters.firstOrNull;
@@ -415,7 +303,7 @@ final class _BodyCopy(
     HirFunction callee,
     List<HirValue> arguments,
     Handler? handler,
-    HirPlace? place,
+    CallPlace? place,
   ) {
     final scope = _emitter.place!.scope;
     final returns = <(Place, HirValue?)>[];
@@ -446,7 +334,7 @@ final class _BodyCopy(
       _emitter.place = place;
       return value;
     }
-    final after = _emitter.newBlock([?type]);
+    final after = HirBlock([?type]);
     for (final (place, value) in ways) {
       place.block.end(HirJump(HirEdge(after, [?value])));
     }
@@ -455,29 +343,42 @@ final class _BodyCopy(
   }
 
   /// The new block of [target], which several edges enter.
-  HirBlock _mergeOf(HirBlock target) => _merges[target] ??= _emitter.newBlock([
+  HirBlock _mergeOf(HirBlock target) => _merges[target] ??= HirBlock([
     for (final parameter in _parametersOf(target))
       if (!_aliases.containsKey(parameter)) parameter.type,
   ]);
 
-  List<HirValue> _mergeArguments(HirBlock target, List<HirValue> arguments) => [
-    for (final (i, parameter) in _parametersOf(target).indexed)
-      if (!_aliases.containsKey(parameter)) arguments[i],
-  ];
+  List<HirValue> _mergeArguments(
+    HirBlock target,
+    List<HirValue> arguments, [
+    int implicit = 0,
+  ]) {
+    if (arguments.isEmpty) return const [];
+    final parameters = _parametersOf(target);
+    return [
+      for (var i = 0; i < arguments.length; i++)
+        if (!_aliases.containsKey(parameters[implicit + i])) arguments[i],
+    ];
+  }
 
   bool _hasOneEntry(HirBlock block) => _entering[block] == 1;
 
-  void _bind(HirBlock target, Iterable<HirValue> arguments) {
+  void _bind(HirBlock target, List<HirValue> arguments) {
+    if (arguments.isEmpty) return;
     final parameters = _parametersOf(target);
-    for (final (i, argument) in arguments.indexed) {
-      _values[parameters[i]] = argument;
+    for (var i = 0; i < arguments.length; i++) {
+      _values[parameters[i]] = arguments[i];
     }
   }
+
+  List<HirValue> _arguments(HirEdge edge) => edge.arguments.isEmpty
+      ? const []
+      : [for (final value in edge.arguments) _of(value)];
 
   /// Goes on along [edge] from here.
   void _jump(HirEdge edge) {
     final past = _past(edge);
-    _goTo(past.target, past.arguments.map(_of).toList());
+    _goTo(past.target, _arguments(past));
   }
 
   /// Goes on at [target] from here.
@@ -496,15 +397,15 @@ final class _BodyCopy(
   /// block that ends here.
   HirEdge _edge(HirEdge given, {HirValue? condition, bool holds = true}) {
     final edge = _past(given), target = edge.target;
-    final arguments = edge.arguments.map(_of).toList();
+    final arguments = _arguments(edge);
     if (!_hasOneEntry(target)) {
       return HirEdge(_mergeOf(target), _mergeArguments(target, arguments));
     }
     final Place(:scope, :memory, block: _) = _emitter.place!;
-    final next = _emitter.newBlock();
+    final next = HirBlock();
     _bind(target, arguments);
     final inner = _emitter.scopeAfter(scope, next, condition, holds: holds);
-    _places[target] = (block: next, scope: inner, memory: memory.copy());
+    _places[target] = (block: next, scope: inner, memory: Memory(memory));
     return HirEdge(next);
   }
 
@@ -570,16 +471,17 @@ final class _BodyCopy(
   /// Where what [edge] catches goes on.
   Handler _handler(HirEdge edge) {
     final target = edge.target;
-    final arguments = edge.arguments.map(_of).toList();
-    final thrown = target.parameters.take(2).toList();
+    final arguments = _arguments(edge);
     if (!_hasOneEntry(target)) {
-      // What is thrown is never always the same.
-      final given = _mergeArguments(target, [...thrown, ...arguments]);
-      return (target: _mergeOf(target), arguments: given.sublist(2));
+      // Exception and trace are supplied by the throw, not by the edge.
+      return (
+        target: _mergeOf(target),
+        arguments: _mergeArguments(target, arguments, 2),
+      );
     }
     // Several calls may be made there, so only what dominates all is known.
     final scope = _emitter.place!.scope;
-    final next = _emitter.newBlock(const [.reference, .reference]);
+    final next = HirBlock(const [.reference, .reference]);
     _bind(target, [...next.parameters, ...arguments]);
     _places[target] = (block: next, scope: Scope(scope), memory: Memory());
     return (target: next, arguments: const []);

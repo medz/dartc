@@ -1,194 +1,17 @@
 part of '../dartc_frontend.dart';
 
-/// The concrete classes a reference can denote, and whether it can be null.
-/// Construction supplies a singleton, a conditional takes the union, and calls
-/// carry that evidence. A reference of unknown origin can denote every class
-/// of its static type.
-final class _Instances(
-  final List<_Class> classes, {
-  final bool nullable = false,
-}) implements _Kind {
-  @override
-  String get key =>
-      '${classes.map((c) => '${c.element.name}@${c.tag}').join('|')}'
-      '${nullable ? '?' : ''}';
-
-  _Instances get nonNull => nullable ? _Instances(classes) : this;
-
-  @override
-  bool operator ==(Object other) => other is _Instances && other.key == key;
-
-  @override
-  int get hashCode => key.hashCode;
-}
-
-_Kind? _joinKinds(_Kind? a, _Kind? b) {
-  if (a == b) return a;
-  if (a is _Functions && b is _Functions) {
-    return _functions([...a.targets, ...b.targets]);
-  }
-  if (a == _Value.nullValue && b is _Instances) {
-    return _Instances(b.classes, nullable: true);
-  }
-  if (b == _Value.nullValue && a is _Instances) {
-    return _Instances(a.classes, nullable: true);
-  }
-  if (a is! _Instances || b is! _Instances) return null;
-  return _Instances(
-    ({...a.classes, ...b.classes}.toList())
-      ..sort((a, b) => a.tag.compareTo(b.tag)),
-    nullable: a.nullable || b.nullable,
-  );
-}
-
-final class _Class(
-  final ClassDeclaration node,
-  final int tag,
-  final _Objects objects,
-) {
-  late final type = _Instances([this]);
-  late final element = node.declaredFragment!.element;
-  late final fields = _fields();
-
-  /// The slots of fields that hold references.
-  late final references = [
-    for (final MapEntry(key: field, value: slot) in fields.entries)
-      if (!_int(field.type)) slot,
-  ];
-  late final constructors = {
-    for (final c in node.body.members.whereType<ConstructorDeclaration>())
-      c.declaredFragment!.element: (body: c.body, initializers: c.initializers),
-    if (node.namePart case final PrimaryConstructorDeclaration c)
-      c.declaredFragment!.element: (
-        body: c.body?.body,
-        initializers: c.body?.initializers ?? const <ConstructorInitializer>[],
-      ),
-  };
-
-  Map<FieldElement, int> _fields() {
-    final parent = element.supertype;
-    if (element.typeParameters.isNotEmpty ||
-        element.mixins.isNotEmpty ||
-        parent == null) {
-      throw const _OutsideSlice();
-    }
-    final slots = {
-      if (!parent.isDartCoreObject) ...objects.of(parent.element).fields,
-    };
-    for (final f in element.fields) {
-      if (f.isStatic || f.isOriginGetterSetter || f.isAbstract) continue;
-      if (f.isLate ||
-          f.isExternal ||
-          !_int(f.type) && objects.declared(f.type) == null) {
-        throw const _OutsideSlice();
-      }
-      slots[f] = slots.length;
-    }
-    return slots;
-  }
-}
-
-final class _Objects(final Iterable<CompilationUnit> units) {
-  late final classes = {
-    for (final (tag, node)
-        in units
-            .expand((u) => u.declarations.whereType<ClassDeclaration>())
-            .indexed)
-      node.declaredFragment!.element: _Class(node, tag, this),
-  };
-
-  /// The tag of each class.
-  late final tags = {for (final c in classes.values) c.element: c.tag};
-
-  late final methods = {
-    for (final c in classes.values)
-      for (final m in c.node.body.members.whereType<MethodDeclaration>())
-        m.declaredFragment!.element: m,
-  };
-  final _symbols = <(String, String), int>{};
-  int symbol(String name, LibraryElement library) => _symbols.putIfAbsent((
-    name.startsWith('_') ? '${library.uri}' : '',
-    name,
-  ), () => _symbols.length);
-
-  /// What a reference of [type] can denote, if it is a closed user class
-  /// that some concrete class implements.
-  _Instances? declared(DartType type) {
-    if (type is! InterfaceType || type.typeArguments.isNotEmpty) return null;
-    final bound = type.element;
-    if (!classes.containsKey(bound)) return null;
-    final concrete = [
-      for (final c in classes.values)
-        if (!c.element.isAbstract &&
-            (c.element == bound ||
-                c.element.allSupertypes.any((s) => s.element == bound)))
-          c,
-    ];
-    if (concrete.isEmpty) return null;
-    return _Instances(concrete, nullable: type.nullabilitySuffix != .none);
-  }
-
-  /// What a reference of [type] can denote when code compiled elsewhere
-  /// passes it: [declared], unless a class this front end does not number,
-  /// such as an enum, implements the type or a type that its objects reach
-  /// through fields.
-  _Instances? closed(DartType type) => _closed(type, {});
-
-  _Instances? _closed(DartType type, Set<InterfaceElement> seen) {
-    final kind = declared(type);
-    if (kind == null) return null;
-    final bound = (type as InterfaceType).element;
-    if (_unnumbered.any(
-      (other) => other.allSupertypes.any((s) => s.element == bound),
-    )) {
-      return null;
-    }
-    if (!seen.add(bound)) return kind;
-    try {
-      for (final c in kind.classes) {
-        for (final field in c.fields.keys) {
-          if (!_int(field.type) && _closed(field.type, seen) == null) {
-            return null;
-          }
-        }
-      }
-    } on _OutsideSlice {
-      return null;
-    }
-    return kind;
-  }
-
-  /// Enums and class type aliases, which this front end does not number.
-  late final _unnumbered = [
-    for (final node in units.expand((u) => u.declarations))
-      if (switch (node) {
-            EnumDeclaration(:final declaredFragment) =>
-              declaredFragment?.element,
-            ClassTypeAlias(:final declaredFragment) =>
-              declaredFragment?.element,
-            _ => null,
-          }
-          case final InterfaceElement element)
-        element,
-  ];
-
-  _Class of(InterfaceElement element) =>
-      classes[element] ?? (throw const _OutsideSlice());
-
-  int slot(FieldElement f) =>
-      of(f.enclosingElement as InterfaceElement).fields[f.baseElement] ??
-      (throw const _OutsideSlice());
-}
-
 extension on _Builder {
-  _Instances _instanceKind(InstanceCreationExpression node) {
+  _Kind _instanceKind(InstanceCreationExpression node) {
     final c = node.constructorName.element;
     if (c == null ||
-        !c.isGenerative ||
         node.isConst ||
         !_directConstructor(node.constructorName)) {
       throw const _OutsideSlice();
     }
+    if (executable && _valueType(node.staticType) == _Value.weakHandle) {
+      return _weakKind(node.staticType);
+    }
+    if (!c.isGenerative) throw const _OutsideSlice();
     return objects.of(c.enclosingElement).type;
   }
 
@@ -200,7 +23,9 @@ extension on _Builder {
 
   ValueId _construct(InstanceCreationExpression node) {
     final c = node.constructorName.element!.baseElement;
-    final kind = _instanceKind(node), cls = kind.classes.single;
+    final kind = _instanceKind(node);
+    if (kind is _WeakHandle) return _createHandle(kind, node.argumentList);
+    final cls = (kind as _Instances).classes.single;
     final args = _arguments(node.argumentList);
     final receiver = _newObject(cls);
     _callMember(c, kind, receiver, args);
@@ -209,7 +34,7 @@ extension on _Builder {
 
   /// An object that holds references is traced, so it lives on the heap.
   ValueId _newObject(_Class cls) {
-    sources.layouts[cls.tag] = cls.references;
+    sources.layouts[cls.tag] = (strong: cls.references, weak: null);
     return _define(
       NewInstance(
         cls.tag,
@@ -217,6 +42,13 @@ extension on _Builder {
         storage: cls.references.isEmpty ? .unlessEscaping : .heap,
       ),
     );
+  }
+
+  void _write(ValueId receiver, FieldElement field, ValueId value) {
+    final slot = objects.slot(field);
+    final reference = !_int(field.type);
+    if (reference) (sources.stores[element] ??= {}).add(field.baseElement);
+    _define(WriteField(receiver, slot, value, reference: reference));
   }
 
   MirFunction constructor(
@@ -234,14 +66,8 @@ extension on _Builder {
       throw const _OutsideSlice();
     }
     _parameters(types);
-    void write(FieldElement field, ValueId value) => _define(
-      WriteField(
-        _this,
-        objects.slot(field),
-        value,
-        reference: !_int(field.type),
-      ),
-    );
+    void write(FieldElement field, ValueId value) =>
+        _write(_this, field, value);
     for (final group in members.whereType<FieldDeclaration>().where(
       (g) => !g.isStatic,
     )) {
@@ -338,19 +164,19 @@ extension on _Builder {
     );
   }
 
-  /// A singleton implementation is a direct call. Otherwise a class-tag test
-  /// partitions the possible receivers without re-evaluating the call operands.
+  /// Class-tag tests partition receivers without repeating argument effects.
   ValueId _dispatch(
     _Instances kind,
     ValueId receiver,
     ExecutableElement Function(_Class) lookup,
     ValueId Function(ExecutableElement, _Instances) emit,
   ) {
-    final targets = [for (final c in kind.classes) lookup(c).baseElement];
+    final classes = kind.classes;
+    final targets = [for (final c in classes) lookup(c).baseElement];
     return _selectByTag(
       targets.length,
       () => _define(ClassTag(receiver)),
-      (i) => kind.classes[i].tag,
+      (i) => classes[i].tag,
       (lo, hi) {
         final first = targets[lo];
         if (!targets.getRange(lo + 1, hi).every((t) => t == first)) return null;
@@ -412,12 +238,30 @@ extension on _Builder {
 
   ValueId _method(MethodInvocation call) {
     final resolved = call.methodName.element;
+    if (executable &&
+        resolved is MethodElement &&
+        resolved.library.uri.toString() == 'dart:ffi' &&
+        !call.isNullAware &&
+        !call.isCascaded &&
+        call.target != null) {
+      if (resolved.enclosingElement?.name == 'NativeFinalizer') {
+        return _eventCall(call, call.target!);
+      }
+      return _processSymbol(call);
+    }
     if (call.isNullAware ||
         call.isCascaded ||
         call.typeArguments != null ||
         resolved != null &&
             (resolved is! MethodElement || !_hasReceiver(resolved))) {
       throw const _OutsideSlice();
+    }
+    if (call.target case final target?) {
+      if (resolved is MethodElement &&
+          resolved.library.isDartCore &&
+          resolved.enclosingElement?.name == 'Finalizer') {
+        return _eventCall(call, target);
+      }
     }
     final (kind, receiver) = _receiver(call.target);
     final args = _arguments(call.argumentList);
@@ -458,15 +302,13 @@ extension on _Builder {
         final accessor = target as PropertyAccessorElement;
         if (accessor.variable case final FieldElement field
             when accessor.isOriginVariable) {
-          final slot = objects.slot(field);
           if (value == null) {
+            final slot = objects.slot(field);
             return _define(
               ReadField(receiver, slot, reference: !_int(field.type)),
             );
           }
-          _define(
-            WriteField(receiver, slot, value, reference: !_int(field.type)),
-          );
+          _write(receiver, field, value);
         } else {
           final result = _callMember(target, types, receiver, [
             if (value != null) (name: null, kind: _Value.integer, value: value),
@@ -547,6 +389,9 @@ extension on _Builder {
         );
       case MethodInvocation():
         return _method(node);
+      case AssignmentExpression(leftHandSide: final IndexExpression lhs)
+          when node.operator.lexeme == '=':
+        return _propertyAt(lhs, node.rightHandSide);
       case AssignmentExpression(:final leftHandSide, :final rightHandSide)
           when node.writeElement is SetterElement &&
               _hasReceiver(node.writeElement as SetterElement):
@@ -561,6 +406,9 @@ extension on _Builder {
           when node is CompoundAssignmentExpression:
         return _fieldUpdate(node, operand, operator.lexeme);
       case IndexExpression():
+        if (node.target case final target? when _kind(target) is _WeakHandle) {
+          return _propertyAt(node);
+        }
         return _invocationIndex(node);
       case BinaryExpression(:final leftOperand, :final rightOperand)
           when node.operator.lexeme == '==' &&
@@ -572,6 +420,10 @@ extension on _Builder {
       case SimpleIdentifier() || PrefixedIdentifier() || PropertyAccess():
         final (source, member) = _property(node);
         if (source != null) {
+          if (_kind(source) case _WeakHandle(expando: false)
+              when member.name == 'target') {
+            return _define(ReadField(_expression(source), 0, reference: true));
+          }
           final observation = _invocationProperty(source, member.name);
           if (observation != null) return observation;
         }

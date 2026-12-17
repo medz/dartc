@@ -12,40 +12,32 @@ Map<Declaration, ScalarWork> scalarWork(
   required Set<Declaration> scalars,
   required int Function(MirFunction) frameBytes,
 }) {
-  final waiting = <Declaration, List<MirFunction>>{};
-  final missing = <Declaration, int>{};
-  final ready = <MirFunction>[];
-  for (final body in functions) {
-    final id = body.declaration;
-    if (!scalars.contains(id) || !_local(body)) continue;
-    final calls = body.callees.toSet()..remove(id);
-    if (calls.isEmpty) ready.add(body);
-    missing[id] = calls.length;
-    for (final target in calls) {
-      (waiting[target] ??= []).add(body);
-    }
-  }
+  final bodies = {
+    for (final f in functions)
+      if (scalars.contains(f.declaration) && _local(f)) f.declaration: f,
+  };
+  final order = calleeOrder(
+    bodies.keys,
+    (id) => bodies[id]!.callees..remove(id),
+  );
   final work = <Declaration, ScalarWork>{};
-  while (ready.isNotEmpty) {
-    final body = ready.removeLast(), id = body.declaration;
-    final counts = _iterations(body, work);
-    if (counts == null) continue;
+  next:
+  for (final id in order) {
+    final body = bodies[id]!;
     var peak = 0;
     for (final target in body.callees) {
       if (target == id) continue;
-      final bytes = work[target]!.stackBytes;
-      if (bytes > peak) peak = bytes;
+      final child = work[target];
+      if (child == null) continue next;
+      if (child.stackBytes > peak) peak = child.stackBytes;
     }
+    final counts = _iterations(body, work);
+    if (counts == null) continue;
     work[id] = (
       stackBytes: frameBytes(body) + peak,
       counter: counts.counter,
       iterations: counts.iterations,
     );
-    for (final caller in waiting[id] ?? const <MirFunction>[]) {
-      final left = missing[caller.declaration]! - 1;
-      missing[caller.declaration] = left;
-      if (left == 0) ready.add(caller);
-    }
   }
   return work;
 }
@@ -60,6 +52,8 @@ bool _arithmetic(MirOp op) => switch (op) {
   IntAdd() ||
   IntSubtract() ||
   IntMultiply() ||
+  IntAnd() ||
+  IntShiftLeft() ||
   IntLess() ||
   WordEquals() ||
   IsNull() => true,
@@ -107,8 +101,7 @@ _Count? _iterations(MirFunction body, Map<Declaration, ScalarWork> work) {
     seen.add(block.id);
     if (block.end.edges.any((edge) => seen.contains(edge.block)) ||
         block.definitions.any((d) => _self(d.$2, body))) {
-      final counter = _countdown(body);
-      return counter == null ? null : (counter: counter, iterations: 0);
+      return _countedWork(body, allowIncreasing: true);
     }
   }
   final constants = <ValueId, int>{};
@@ -135,7 +128,7 @@ bool _self(MirOp op, MirFunction body) =>
 
 /// A sum loop has an entry supplying the initial accumulator. A direct
 /// tail call instead re-enters the function with no additional stack.
-int? _countdown(MirFunction body) {
+_Count? _countedWork(MirFunction body, {required bool allowIncreasing}) {
   final first = body.blocks.first;
   final entry = first.end;
   final loop = entry is Jump;
@@ -146,19 +139,39 @@ int? _countdown(MirFunction body) {
   final header = loop ? body.blocks[1] : first;
   final end = header.end;
   if (end is! Branch) return null;
-  final ops = {
-    for (final block in body.blocks)
-      for (final (id, op) in block.definitions) id: op,
-  };
+  final ops = body.indexDefinitions();
   if (ops.values.any((op) => _self(op, body)) &&
       (loop || _makesFrameStorage(body))) {
     return null;
   }
   if (header.definitions.any((d) => _self(d.$2, body))) return null;
-  bool literal(ValueId id, int value) => switch (ops[id]) {
-    IntLiteral(value: final v) => v == value,
-    _ => false,
-  };
+  if (allowIncreasing && loop && body.blocks.length == 4) {
+    final step = body.blocks[2], exit = body.blocks[3];
+    final up = _induction(first, header, step, ops);
+    if (up != null &&
+        up.stride == 1 &&
+        end.no.block == exit.id &&
+        exit.end is Return &&
+        _literalIs(ops[up.start], 0)) {
+      final index = body.parameters.indexOf(up.stop);
+      if (index >= 0) return (counter: index, iterations: 0);
+      if (ops[up.stop] case IntLiteral(:final value)) {
+        return (counter: null, iterations: value < 0 ? 0 : value);
+      }
+    }
+  }
+  final counter = _countdown(body, header, end, ops, loop ? entry.edge : null);
+  return counter == null ? null : (counter: counter, iterations: 0);
+}
+
+int? _countdown(
+  MirFunction body,
+  BasicBlock<MirOp> header,
+  Branch end,
+  Map<ValueId, MirOp> ops,
+  Edge? entry,
+) {
+  bool literal(ValueId id, int value) => _literalIs(ops[id], value);
   final test = ops[end.condition];
   final (ValueId n, bool runsIfTrue) = switch (test) {
     IntLess(:final left, :final right) when literal(right, 1) => (left, false),
@@ -175,7 +188,7 @@ int? _countdown(MirFunction body) {
   };
   final index = header.parameters.indexOf(n);
   if (index < 0) return null;
-  final source = loop ? entry.edge.arguments[index] : n;
+  final source = entry?.arguments[index] ?? n;
   final counter = body.parameters.indexOf(source);
   if (counter < 0) return null;
   bool decreases(List<ValueId> args) => switch (ops[args[index]]) {
@@ -187,7 +200,13 @@ int? _countdown(MirFunction body) {
   final steps = <BlockId, bool>{};
   for (final block in body.blocks.reversed) {
     if (block == header) break;
-    final step = _step(body, block, loop ? header.id : null, steps, decreases);
+    final step = _step(
+      body,
+      block,
+      entry == null ? null : header.id,
+      steps,
+      decreases,
+    );
     if (step == null) return null;
     steps[block.id] = step;
   }
@@ -196,6 +215,42 @@ int? _countdown(MirFunction body) {
       ? counter
       : null;
 }
+
+/// The counter starts with the entry argument. Each trip through the true
+/// arm adds a positive literal. Its signed bound must be invariant at the caller.
+({int index, ValueId start, ValueId stop, int stride})? _induction(
+  BasicBlock<MirOp> entry,
+  BasicBlock<MirOp> header,
+  BasicBlock<MirOp> step,
+  Map<ValueId, MirOp> ops,
+) {
+  final start = entry.end, test = header.end, back = step.end;
+  if (start is! Jump ||
+      start.edge.block != header.id ||
+      test is! Branch ||
+      test.yes.block != step.id ||
+      test.no.block == step.id ||
+      back is! Jump ||
+      back.edge.block != header.id) {
+    return null;
+  }
+  final less = ops[test.condition];
+  if (less is! IntLess) return null;
+  final index = header.parameters.indexOf(less.left);
+  if (index < 0) return null;
+  final next = ops[back.edge.arguments[index]];
+  if (next is! IntAdd || next.left != less.left) return null;
+  final stride = ops[next.right];
+  if (stride is! IntLiteral || stride.value <= 0) return null;
+  return (
+    index: index,
+    start: start.edge.arguments[index],
+    stop: less.right,
+    stride: stride.value,
+  );
+}
+
+bool _literalIs(MirOp? op, int n) => op is IntLiteral && op.value == n;
 
 /// Every path below the test either returns or repeats, never both.
 /// A missing destination in the reverse walk is another cycle.
@@ -228,4 +283,58 @@ bool? _step(
       steps[yes.block],
     _ => null,
   };
+}
+
+/// A closed count and invariant arguments. The call can still have effects
+/// and must execute once per iteration in the original order.
+typedef FixedCall = ({StaticCall call, int count, Map<ValueId, int> literals});
+
+FixedCall? repeatedCall(MirFunction owner) {
+  if (owner.blocks.length != 4) return null;
+  final [entry, head, step, exit] = owner.blocks;
+  if (head.parameters.length != 1 ||
+      step.parameters.isNotEmpty ||
+      exit.parameters.isNotEmpty ||
+      exit.end is! Return) {
+    return null;
+  }
+
+  final defs = <ValueId, MirOp>{};
+  StaticCall? call;
+  for (final b in owner.blocks) {
+    for (final (id, op) in b.definitions) {
+      switch (op) {
+        case IntLiteral() || NullLiteral() || IntLess() || IntAdd():
+          break;
+        case StaticCall() when b == step && call == null:
+          call = op;
+        default:
+          return null;
+      }
+      defs[id] = op;
+    }
+  }
+  if (call == null || defs[(exit.end as Return).value] is! NullLiteral) {
+    return null;
+  }
+  final counter = _induction(entry, head, step, defs);
+  if (counter == null || (head.end as Branch).no.block != exit.id) return null;
+  final from = defs[counter.start], to = defs[counter.stop];
+  if (from is! IntLiteral ||
+      to is! IntLiteral ||
+      from.value < 0 ||
+      from.value >= to.value ||
+      to.value - 1 > 0x7fffffffffffffff - counter.stride) {
+    return null;
+  }
+  final count = (to.value - 1 - from.value) ~/ counter.stride + 1;
+  if (count < 2) return null;
+  final literals = <ValueId, int>{};
+  for (final id in call.arguments) {
+    if (owner.parameters.contains(id)) continue;
+    final op = defs[id];
+    if (op is! IntLiteral) return null;
+    literals[id] = op.value;
+  }
+  return (call: call, count: count, literals: literals);
 }

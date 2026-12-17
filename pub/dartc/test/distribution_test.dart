@@ -67,7 +67,6 @@ void main() {
       );
     },
     skip: built ? false : 'Build the release libraries with tool/build.dart.',
-    timeout: const Timeout(Duration(minutes: 3)),
   );
 }
 

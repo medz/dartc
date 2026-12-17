@@ -166,7 +166,7 @@ const _takeStackSymbol = '.takeStack';
 /// which enters it.
 LirFunction _takeStack(SystemCalls system) {
   final block = LirBlock([.ptr]);
-  setStackLimit(block, system);
+  setStackLimit(block, system.stackStart(block));
   block.end(Return());
   return LirFunction(
     _takeStackSymbol,

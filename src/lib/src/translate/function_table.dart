@@ -81,6 +81,7 @@ final class FunctionTable(
         !RuntimeLinks.isRuntime(element.library),
         level?.isMixin == true ? _mixinMembers[element] ??= Object() : null,
         _declarations.pragmaOf(element, 'vm:never-inline') != null,
+        _scope.linked?.imports[element],
       );
       _scope.schedule(function, () => _translate(element, level, by));
       _all.add(function);
@@ -110,10 +111,19 @@ final class FunctionTable(
     final owner = element.enclosingElement;
     final (unit, node) = declared ?? _declarations[owner as InterfaceElement]!;
     final function = _functions[(element, level)]!;
-    final leaf = element is TopLevelFunctionElement
-        ? _scope.bridge.symbols[ssa.declarationOf(element)]
-        : null;
-    if (leaf != null) return _forward(function, leaf);
+    if (_scope.linked case final linked?
+        when element is TopLevelFunctionElement) {
+      final id = switch (ssa.declarationOf(element)) {
+        (library: 'dart:_internal', name: 'moveMemory') => (
+          library: 'dartc:runtime',
+          name: 'moveMemory',
+        ),
+        final id => id,
+      };
+      if (linked.entries[id] case final target?) {
+        return _forward(function, target);
+      }
+    }
     final builder = FunctionBuilder(
       unit,
       function,
@@ -176,9 +186,14 @@ final class FunctionTable(
     builder.finish();
   }
 
-  /// Makes [function] call the function compiled elsewhere as [symbol].
-  void _forward(HirFunction function, String symbol) {
-    final leaf = HirLeafFunction(symbol, function.parameters, function.result);
+  void _forward(HirFunction function, ssa.DartEntry target) {
+    final leaf = HirLeafFunction(
+      target.symbol,
+      function.parameters,
+      function.result,
+      [for (final c in target.creates) _scope.createdClass(c)],
+      [for (final f in target.calls) _scope.functionOf(f)!],
+    );
     final entry = HirBlock(function.parameters);
     entry.end(HirReturn(entry.add(HirCall(leaf, entry.parameters))));
     function.define([entry]);

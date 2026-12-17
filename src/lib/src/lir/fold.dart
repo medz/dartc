@@ -8,8 +8,8 @@ import 'module.dart';
 import 'rewrite.dart';
 import 'value.dart';
 
-/// Simplifies the freshly lowered [function]. [stable] contains the symbols
-/// that are read-only or private to the current isolate.
+/// All static objects are immutable or isolate-local. [stable] names data
+/// symbols with the same guarantee during one pass through a block.
 LirFunction foldFunction(LirFunction function, Set<String> stable) {
   final order = reversePostorder(function.entry, _successors);
   final before = <LirBlock, List<LirBlock>>{};
@@ -46,11 +46,7 @@ LirFunction foldFunction(LirFunction function, Set<String> stable) {
         :final offset,
         :final index,
       )) {
-        final symbol = switch (base) {
-          StaticObject(:final symbol) || SymbolAddress(:final symbol) => symbol,
-          _ => null,
-        };
-        if (symbol != null && stable.contains(symbol)) {
+        if (_stableSymbol(base, stable) case final symbol?) {
           final key = (symbol, width, offset, index);
           final previous = available[key];
           if (previous != null) {
@@ -99,6 +95,12 @@ LirFunction foldFunction(LirFunction function, Set<String> stable) {
     takesIsolate: function.takesIsolate,
   );
 }
+
+String? _stableSymbol(LirValue base, Set<String> stable) => switch (base) {
+  StaticObject(:final symbol) => symbol,
+  SymbolAddress(:final symbol) when stable.contains(symbol) => symbol,
+  _ => null,
+};
 
 /// The values that only one instruction or edge of [blocks] uses.
 Set<LirValue> _usedOnce(List<LirBlock> blocks) {

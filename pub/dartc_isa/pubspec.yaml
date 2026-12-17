@@ -10,3 +10,6 @@ dependencies:
     path: ../dartc_ir
   dartc_object:
     path: ../dartc_object
+
+dev_dependencies:
+  test: 1.33.0

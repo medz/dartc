@@ -19,6 +19,24 @@ const sp = 31, zero = 31, frame = 29, link = 30;
 /// Floating-point registers follow the 32 general-purpose register numbers.
 const d0 = 32;
 
+int rotateRight(int d, int n, int bits) =>
+    0x93c00000 | n << 16 | bits << 10 | n << 5 | d;
+
+int reverseBits(int d, int n) => 0xdac00000 | n << 5 | d;
+
+int leadingZeros(int d, int n) => 0xdac01000 | n << 5 | d;
+
+/// Count the eight bytes in parallel and add them in the low lane.
+List<int> population(int d, int n, int scratch) {
+  final v = scratch - d0;
+  return [
+    move(scratch, n),
+    0x0e205800 | v << 5 | v, // CNT V.8B, V.8B
+    0x0e31b800 | v << 5 | v, // ADDV B, V.8B
+    0x0e013c00 | v << 5 | d, // UMOV W, V.B[0]
+  ];
+}
+
 int sqrtDouble(int d, int n) => 0x1e61c000 | (n - d0) << 5 | (d - d0);
 int signedToDouble(int d, int n) => 0x9e620000 | n << 5 | (d - d0);
 
@@ -41,9 +59,28 @@ enum Condition(final int bits) {
   Condition get inverse => values[index ^ 1];
 }
 
-int addRegisters(int d, int n, int m) => 0x8b000000 | m << 16 | n << 5 | d;
+int addRegisters(int d, int n, int m, [int shift = 0]) =>
+    0x8b000000 | m << 16 | shift << 10 | n << 5 | d;
 
-int subRegisters(int d, int n, int m) => 0xcb000000 | m << 16 | n << 5 | d;
+enum Logic(final int code) {
+  and(0),
+  orr(1),
+  eor(2);
+
+  int registers(int d, int n, int m) =>
+      0x8a000000 | code << 29 | m << 16 | n << 5 | d;
+
+  int immediate(int d, int n, int mask) =>
+      0x92000000 | code << 29 | mask << 10 | n << 5 | d;
+}
+
+int clearBits(int d, int n, int m) => 0x8a200000 | m << 16 | n << 5 | d;
+int moveMask(int d, int mask) => Logic.orr.immediate(d, 31, mask);
+
+int shiftLeftRegister(int d, int n, int m) => 0x9ac02000 | m << 16 | n << 5 | d;
+
+int subRegisters(int d, int n, int m, [int shift = 0]) =>
+    0xcb000000 | m << 16 | shift << 10 | n << 5 | d;
 int multiply(int d, int n, int m) => 0x9b007c00 | m << 16 | n << 5 | d;
 int divideUnsigned(int d, int n, int m) => 0x9ac00800 | m << 16 | n << 5 | d;
 int subtractProduct(int d, int n, int m, int a) =>
@@ -169,6 +206,18 @@ int pair(
     (t2 & 31) << 10 |
     n << 5 |
     (t1 & 31);
+
+/// `ldr Xt, [Xn, Xm, lsl #3]` for a word index, or no shift for bytes.
+int wordAtIndex(int t, int n, int m, {required bool words, bool load = true}) =>
+    0xf8206800 |
+    (load ? 1 << 22 : 0) |
+    m << 16 |
+    (words ? 1 << 12 : 0) |
+    n << 5 |
+    t;
+
+int byteAtIndex(int t, int n, int m, {required bool load}) =>
+    0x38206800 | (load ? 1 << 22 : 0) | m << 16 | n << 5 | t;
 
 /// `str` or `ldr` of one register that moves [n] by [bytes] before or after.
 int indexed(

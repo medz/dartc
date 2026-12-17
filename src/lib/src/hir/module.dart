@@ -4,11 +4,13 @@ import 'global.dart';
 import 'value.dart';
 
 /// A function compiled elsewhere, called by its symbol with the platform's C
-/// convention. It neither collects, throws nor calls back into this module.
+/// convention. It uses the same heap and frame maps.
 final class HirLeafFunction(
   @override final String name,
   Iterable<HirType> parameters,
   @override final HirType? result,
+  final List<HirClass> creates,
+  final List<HirFunction> calls,
 ) extends HirCallable {
   @override
   final List<HirType> parameters = .unmodifiable(parameters);
@@ -29,6 +31,9 @@ final class HirFunction(
   /// Whether calls stay calls, as `@pragma('vm:never-inline')` asks: for paths
   /// that are rarely taken.
   final bool staysCalled = false,
+
+  /// The name used by SSA callers.
+  final String? linkedAs,
 ]) extends HirCallable {
   @override
   final List<HirType> parameters = .unmodifiable(parameters);
@@ -50,6 +55,9 @@ final class HirFunction(
     _canInterrupt = canInterrupt;
   }
 
+  /// Discard the body while preserving its signature and identity.
+  void releaseBody() => _blocks = null;
+
   /// Replaces the body by one that does the same.
   void redefine(Iterable<HirBlock> blocks) {
     if (_blocks == null) throw StateError('$name has no body.');
@@ -68,14 +76,8 @@ final class HirFunction(
 /// given the addresses of the block of the call and of what is passed on the
 /// stack, and [eventLoop], which does what those left to be done later.
 ///
-/// Objects that receive calls of a selector are often of the classes that
-/// [likely] gives for it.
-///
 /// Integers are boxed in objects of [integers], or in references themselves.
 ///
-/// The remaining functions do the work of the runtime. [allocate] gives the
-/// address of memory for an object, of the size it takes, and throws where
-/// none is left. [remember] records an old object after a reference store.
 /// [raise] throws an exception with its trace. [stackOverflow]
 /// throws its error.
 /// [uncaught] reports an exception that ends the program. [callback] does what
@@ -97,10 +99,7 @@ final class HirModule(
   Map<HirSelector, Map<HirClass, HirFunction>> dispatch = const {},
   Iterable<HirGlobal> globals = const [],
   Map<HirTypeTest, Set<HirClass>> tests = const {},
-  final Map<HirSelector, List<HirClass>> likely = const {},
   final HirClass? integers,
-  final HirFunction? allocate,
-  final HirFunction? remember,
   final HirFunction? raise,
   final HirFunction? stackOverflow,
   final HirFunction? uncaught,
@@ -134,32 +133,47 @@ final class HirModule(
   final Map<HirTypeTest, Set<HirClass>> tests = .unmodifiable(tests);
   final List<HirGlobal> globals = .unmodifiable(globals);
   final List<HirClass> classes = .unmodifiable(classes);
+
+  /// For each field, the classes of which it is the only one: those whose
+  /// boxes have it.
+  late final boxes = () {
+    final boxes = <HirField, Set<HirClass>>{};
+    for (final class_ in classes) {
+      if (class_.fields case [final field]) {
+        (boxes[field] ??= {}).add(class_);
+      }
+    }
+    return boxes;
+  }();
   final Map<HirSelector, Map<HirClass, HirFunction>> dispatch = .unmodifiable({
     for (final MapEntry(:key, :value) in dispatch.entries)
       key: Map<HirClass, HirFunction>.unmodifiable(value),
   });
   final List<HirFunction> functions = .unmodifiable(functions);
 
-  /// Keeps these functions and virtual rows, with optional new class numbers.
-  HirModule withReachability(
-    Iterable<HirFunction> functions,
+  Iterable<HirFunction> _retain(bool Function(HirFunction) live) sync* {
+    for (final function in functions) {
+      if (live(function)) {
+        yield function;
+      } else {
+        function.releaseBody();
+      }
+    }
+  }
+
+  /// Discards unreachable bodies and keeps the surviving virtual rows.
+  HirModule retainReachable(
+    bool Function(HirFunction) live,
     Map<HirSelector, Map<HirClass, HirFunction>> dispatch, {
     Iterable<HirClass>? classes,
   }) => HirModule(
     main,
-    functions,
+    _retain(live),
     classes: classes ?? this.classes,
     dispatch: dispatch,
     globals: globals,
     tests: tests,
-    likely: {
-      for (final MapEntry(:key, :value) in likely.entries)
-        if (dispatch[key] case final row?)
-          key: value.where(row.containsKey).toList(),
-    },
     integers: integers,
-    allocate: allocate,
-    remember: remember,
     raise: raise,
     stackOverflow: stackOverflow,
     uncaught: uncaught,

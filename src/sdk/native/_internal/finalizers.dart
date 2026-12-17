@@ -1,6 +1,6 @@
 // Finalizers, which the collector tells what is gone.
-import 'dart:_heap/collector.dart' show countOutside, keepNative;
-import 'dart:_heap/machine.dart' show addressOf;
+import 'dart:_heap/machine.dart'
+    show addressOf, chargeExternal, watchNative, takeCollected;
 import 'dart:_heap/objects.dart' show registerEvents;
 
 @patch
@@ -36,17 +36,22 @@ class FinalizerBase {
 @patch
 @pragma('dartc:weak', 'entries')
 class FinalizerEntry {
-  // The collector knows the order of these.
-  @pragma('dartc:weak')
-  Object? _value, _detach;
+  @pragma('dartc:weak', 'target')
+  Object? _value;
+  @pragma('dartc:weak', 'detach')
+  Object? _detach;
 
   /// Whose entry this is.
-  @pragma('dartc:weak')
+  @pragma('dartc:weak', 'owner')
   FinalizerBase? finalizer;
 
   /// The function of C to call, or 0, and what it takes.
-  int function = 0, argument = 0;
-  int _externalSize = 0, _link = 0;
+  @pragma('dartc:weak', 'callback')
+  int function = 0;
+  @pragma('dartc:weak', 'token')
+  int argument = 0;
+  @pragma('dartc:weak', 'charge')
+  int _externalSize = 0;
   Object? _token;
   FinalizerEntry? _next;
 
@@ -63,7 +68,7 @@ class FinalizerEntry {
     final entry = FinalizerEntry._(value, null, detach, null)
       ..function = function
       ..argument = argument;
-    keepNative(addressOf(entry));
+    watchNative(addressOf(entry));
     return entry;
   }
 
@@ -95,30 +100,26 @@ class FinalizerEntry {
 
   @patch
   void setExternalSize(int size) {
-    countOutside(size - _externalSize);
+    chargeExternal(size - _externalSize);
     _externalSize = size;
   }
 }
 
-/// Has the entries whose values are gone, the first of which the collector sets.
-@pragma('dartc:weak', 'queues')
 final class _Finalization implements EventSource {
-  FinalizerEntry? _first;
   final List<FinalizerBase> _ready = [];
 
   bool get keepsAlive => false;
 
   int get happened {
-    var entry = _first;
-    _first = null;
+    var entry = takeCollected() as FinalizerEntry?;
     while (entry != null) {
-      final next = entry._next, finalizer = entry.finalizer;
+      final finalizer = entry.finalizer;
       if (finalizer != null) {
         entry._next = finalizer._collected;
         finalizer._collected = entry;
         if (!_ready.contains(finalizer)) _ready.add(finalizer);
       }
-      entry = next;
+      entry = takeCollected() as FinalizerEntry?;
     }
     return _ready.length;
   }

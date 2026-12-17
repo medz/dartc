@@ -196,9 +196,11 @@ final class OperationTranslator(
     .waitPosted,
   };
 
-  ClassElement _coreClass(Argument name) {
-    final text = (name.argumentExpression as StringLiteral).stringValue!;
-    return _builder.library.typeProvider.objectElement.library.getClass(text)!;
+  ClassElement _coreClass(Argument role) {
+    final text = (role.argumentExpression as StringLiteral).stringValue!;
+    return _builder.library.typeProvider.objectElement.library.classForRole(
+      text,
+    );
   }
 
   /// An array of [element] with the type arguments that [node] gives.

@@ -22,18 +22,21 @@ Fragment compileFunction(
   String symbol,
   String Function(Declaration) symbolOf, {
   Set<String> pageStarts = const {},
+  Map<String, int> isolated = const {},
 }) =>
     FunctionEmitter(
       function,
       symbol,
       symbolOf,
       pageStarts: pageStarts,
+      isolated: isolated,
     ).emit() ??
     FunctionEmitter(
       function,
       symbol,
       symbolOf,
       pageStarts: pageStarts,
+      isolated: isolated,
       far: true,
     ).emit()!;
 

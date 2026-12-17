@@ -48,7 +48,7 @@ final class ProgramTranslator(
   final SourceProgram program,
   @override final Target target, {
   @override required final bool checksAssertions,
-  @override final ssa.Bridge bridge = ssa.noBridge,
+  @override final ssa.DartLibrary? linked,
 
   /// Where to record why functions are part of the program, if anywhere.
   final Reasons? reasons,
@@ -64,7 +64,11 @@ final class ProgramTranslator(
     ...program.libraries,
     ...program.sdk,
   ]);
-  late final _classes = ClassTable(_declarations, bridge.classTags);
+  late final _classes = ClassTable(
+    _declarations,
+    linked?.classTags ?? const {},
+    linked?.stores ?? const {},
+  );
   late final _dispatch = DispatchBuilder(this, _declarations, _unit);
   @override
   late final ConstantTable constants = ConstantTable(
@@ -121,15 +125,11 @@ final class ProgramTranslator(
       'endsWith' => HirStringOperation.endsWith,
       _ => null,
     };
+    final owner = member.enclosingElement;
     final stringOperation =
         operation != null &&
-            member.library.isDartCore &&
-            const {
-              'String',
-              '_StringBase',
-              '_OneByteString',
-              '_TwoByteString',
-            }.contains(member.enclosingElement?.displayName)
+            owner is InterfaceElement &&
+            valueInterface(owner).isDartCoreString
         ? operation
         : null;
     if (stringOperation != null) _hasStringOperations = true;
@@ -152,7 +152,7 @@ final class ProgramTranslator(
       () => EntryTranslator(this, _unit, entry, _functions.of(entry))..begin(),
     );
     _translateAll();
-    start.finish(_needs.eventLoop, _typeFunctions.finalizeAll, _needs.exitCode);
+    start.finish(_needs.eventLoop, _nativeFinalizers, _needs.exitCode);
     if (assets case final to?) {
       to.ids.addAll(natives.assets);
       to.anyId |= _functions.contains(natives.codeAsset(program));
@@ -227,10 +227,7 @@ final class ProgramTranslator(
         _closures.closures,
         _functionClass,
       ),
-      likely: _dispatch.likely(_classes.classOf),
       integers: _dispatch.created(boxElement(.integer), _classes.classOf),
-      allocate: _needs.allocate,
-      remember: _needs.remember,
       raise: _needs.raise,
       stackOverflow: _needs.stackOverflow,
       uncaught: _needs.uncaught,
@@ -289,7 +286,6 @@ final class ProgramTranslator(
 
   @override
   HirClass cellClass(HirType type) {
-    _needs.addAllocation();
     return _cells[type] ??= HirClass('cell of ${type.dartName}', null, [
       HirField('value', type),
     ]);
@@ -298,7 +294,6 @@ final class ProgramTranslator(
   @override
   void addClosure(Closure closure) {
     _closures.add(closure);
-    _needs.addAllocation();
   }
 
   @override
@@ -310,7 +305,6 @@ final class ProgramTranslator(
   @override
   void addLocalClass(HirClass class_) {
     _localClasses.add(class_);
-    _needs.addAllocation();
   }
 
   @override
@@ -338,7 +332,6 @@ final class ProgramTranslator(
     ExecutableElement element,
     List<DartType> types,
   ) {
-    _needs.addAllocation();
     return _objects.instantiate(builder, element, types);
   }
 
@@ -349,7 +342,7 @@ final class ProgramTranslator(
   ClassElement get functionClass => core.getClass('Function')!;
 
   /// The class of objects that are functions.
-  ClassElement get _functionClass => core.getClass('_Closure')!;
+  ClassElement get _functionClass => core.classForRole('closure');
 
   @override
   void addCallbacks() => _needs.addCallbacks();
@@ -363,8 +356,9 @@ final class ProgramTranslator(
   @override
   void addNativeMessageEntry() => _hasNativeMessageEntry = true;
 
+  var _nativeFinalizers = false;
   @override
-  void addNativeFinalizers() => _typeFunctions.addNativeFinalizers(runtime);
+  void addNativeFinalizers() => _nativeFinalizers = true;
 
   @override
   late final NativeTable natives = NativeTable(this, _unit);
@@ -379,7 +373,7 @@ final class ProgramTranslator(
   FunctionType runtimeFunctionType(String name) => _links.functionType(name);
 
   @override
-  ClassElement get recordClass => core.getClass('_Record')!;
+  ClassElement get recordClass => core.classForRole('record');
 
   @override
   HirField? argumentsOf(Level level) => _classes.argumentsOf(level);
@@ -398,7 +392,6 @@ final class ProgramTranslator(
     bool isForwarder = false,
     InterfaceElement? class_,
   }) {
-    _needs.addAllocation();
     return _closures.tearOff(
       builder,
       found,
@@ -415,7 +408,6 @@ final class ProgramTranslator(
     HirValue receiver,
     HirValue? types,
   ) {
-    _needs.addAllocation();
     return _closures.extensionTearOff(builder, element, receiver, types);
   }
 
@@ -428,7 +420,6 @@ final class ProgramTranslator(
     HirValue function,
     (HirValue, int) types,
   ) {
-    _needs.addAllocation();
     return _closures.partial(builder, function, types);
   }
 
@@ -469,7 +460,12 @@ final class ProgramTranslator(
   HirClass boxClass(HirType type) => createdClass(boxElement(type));
 
   @override
-  ClassElement boxElement(HirType type) => core.getClass(boxName(type))!;
+  ClassElement boxElement(HirType type) => switch (type) {
+    .integer => core.classForRole('integer'),
+    .float => core.classForRole('floating'),
+    .boolean => core.typeProvider.boolElement,
+    .reference => throw ArgumentError.value(type),
+  };
 
   @override
   HirConstObject boxOf(Object value) => constants.box(value);
@@ -488,7 +484,6 @@ final class ProgramTranslator(
     final library = element.library;
     if ('${library.uri}' == 'dart:_heap/program.dart') {
       final name = element.displayName;
-      if (name == 'outOfMemory') return _links.exhaustion('OutOfMemoryError');
       return _typeFunctions.named(name);
     }
     return _declarations[element] == null ? null : _functions.of(element);
@@ -553,7 +548,6 @@ final class ProgramTranslator(
   HirClass createdClass(InterfaceElement element) {
     final class_ = _classes.classOf(element);
     _dispatch.instantiate(_work.creates(element));
-    _needs.addAllocation();
     return class_;
   }
 

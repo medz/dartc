@@ -8,8 +8,6 @@ final class RuntimeNeeds(
   final RuntimeLinks _links,
   final HirFunction Function(String name) _runtime,
 ) {
-  HirFunction? get allocate => _allocate;
-  HirFunction? get remember => _remember;
   HirFunction? get raise => _raise;
   HirFunction? get stackOverflow => _stackOverflow;
   HirFunction? get uncaught => _uncaught;
@@ -17,7 +15,7 @@ final class RuntimeNeeds(
   HirFunction? get callback => _callback;
   HirFunction? get spawned => _spawned;
   HirFunction? get api => _api;
-  HirFunction? _allocate, _remember, _raise, _stackOverflow, _uncaught;
+  HirFunction? _raise, _stackOverflow, _uncaught;
   HirFunction? get exitCode => _exitCode;
   HirFunction? get handleImmediateKill => _handleKill;
   HirFunction? _handleKill;
@@ -47,12 +45,6 @@ final class RuntimeNeeds(
     _isInstance = _runtime('isInstance');
     _sealedTypes = sealed();
     _topTypes = top();
-  }
-
-  /// Says that it creates objects.
-  void addAllocation() {
-    _allocate ??= _runtime('allocate');
-    _remember ??= _runtime('remember');
   }
 
   /// Says that C calls it.

@@ -4,6 +4,77 @@ import 'ssa.dart';
 /// as on every native target.
 typedef MirFunction = FunctionBody<MirOp>;
 
+/// An instance's trace uses field indices. Lowering assigns byte offsets.
+typedef InstanceEdges = ({List<int> strong, WeakFields? weak});
+
+/// The key and value of a property are both omitted from strong tracing.
+/// Only the key can make the value reachable. A finalization token in Dart
+/// remains an ordinary strong field of its registration.
+final class WeakFields {
+  new reference(int target) : slots = [target], native = null;
+  new property(int key, int value) : slots = [key, value], native = null;
+  new event(int target, int detach, int owner)
+    : slots = [target, detach, owner],
+      native = null;
+  new attachment({
+    required int target,
+    required int detach,
+    required int owner,
+    required int callback,
+    required int token,
+    required int charge,
+  }) : slots = [target, detach, owner],
+       native = (callback: callback, token: token, charge: charge);
+
+  final List<int> slots;
+  final ({int callback, int token, int charge})? native;
+
+  bool get dartEvent => slots.length == 3 && native == null;
+}
+
+/// An Expando and its successors each hold one conditional property.
+const propertyEntry = (key: 0, value: 1, next: 2);
+const readProperty = (library: 'dartc:runtime', name: 'readProperty');
+const updateProperty = (library: 'dartc:runtime', name: 'updateProperty');
+const propertyRead = CallSignature(references: {0, 1}, returnsReference: true);
+const propertyUpdate = CallSignature(references: {0, 1, 2});
+
+/// Write one UTF-8 string followed by a line feed in the root zone.
+const consoleLine = (library: 'dartc:runtime', name: 'consoleLine');
+
+/// A command borrows its zero-terminated argument bytes until it exits.
+const parseArgument = (library: 'dartc:runtime', name: 'parseArgument');
+const commandError = (library: 'dartc:runtime', name: 'commandError');
+
+/// The first field of either the owner or a registration is its successor.
+const eventOwner = (next: 0, callback: 1);
+const eventEntry = (next: 0, token: 1, target: 2, detach: 3, owner: 4);
+const detachEvents = (library: 'dartc:runtime', name: 'detachEvents');
+
+/// A native registration owns an untraced address and a charge. Neither
+/// the owner nor the key keeps the watched object alive.
+const resourceEntry = (
+  target: 0,
+  detach: 1,
+  owner: 2,
+  callback: 3,
+  token: 4,
+  charge: 5,
+);
+final resourceFields = WeakFields.attachment(
+  target: resourceEntry.target,
+  detach: resourceEntry.detach,
+  owner: resourceEntry.owner,
+  callback: resourceEntry.callback,
+  token: resourceEntry.token,
+  charge: resourceEntry.charge,
+);
+const registerResource = (library: 'dartc:runtime', name: 'retainRegistration');
+const settleResources = (library: 'dartc:runtime', name: 'settleResources');
+const accountExternal = (library: 'dartc:runtime', name: 'externalBytes');
+const nativeAllocate = (library: 'libc', name: 'malloc');
+const nativeFree = (library: 'libc', name: 'free');
+
 sealed class MirOp();
 
 final class IntLiteral(final int value) extends MirOp;
@@ -15,12 +86,23 @@ final class StringLiteral(final String text) extends MirOp;
 /// Converts a native Dart integer to its decimal string.
 final class IntToString(final ValueId value) extends MirOp;
 
+/// Literal text before, between and after decimal integers.
+/// Like IntToString the result is borrowed from the caller's frame.
+final class IntegerText(Iterable<String> literals, Iterable<ValueId> values)
+    extends MirOp {
+  final List<String> literals = .unmodifiable(literals);
+  final List<ValueId> values = .unmodifiable(values);
+}
+
 final class IntToDouble(final ValueId value) extends MirOp;
 
 /// The square root of a double under the dart:math contract.
 final class DoubleSqrt(final ValueId value) extends MirOp;
 
 final class IsNull(final ValueId value) extends MirOp;
+
+/// A lexical use after the last expression in a Finalizable scope.
+final class KeepAlive(final ValueId value) extends MirOp;
 
 final class FunctionReference(final Declaration target) extends MirOp;
 
@@ -30,17 +112,24 @@ final class Invoke(final ValueId function, Iterable<ValueId> arguments)
   final List<ValueId> arguments = .unmodifiable(arguments);
 }
 
+sealed class BinaryWord(final ValueId left, final ValueId right) extends MirOp;
+
 /// The sum, wrapped to 64 bits.
-final class IntAdd(final ValueId left, final ValueId right) extends MirOp;
+final class IntAdd(super.left, super.right) extends BinaryWord;
 
-final class IntSubtract(final ValueId left, final ValueId right) extends MirOp;
+final class IntSubtract(super.left, super.right) extends BinaryWord;
 
-final class IntMultiply(final ValueId left, final ValueId right) extends MirOp;
+final class IntMultiply(super.left, super.right) extends BinaryWord;
 
-final class IntLess(final ValueId left, final ValueId right) extends MirOp;
+final class IntAnd(super.left, super.right) extends BinaryWord;
+
+/// A checked, nonnegative count. Shifting out all bits yields zero.
+final class IntShiftLeft(super.left, super.right) extends BinaryWord;
+
+final class IntLess(super.left, super.right) extends BinaryWord;
 
 /// Identity of two references, or equality of two unboxed scalar words.
-final class WordEquals(final ValueId left, final ValueId right) extends MirOp;
+final class WordEquals(super.left, super.right) extends BinaryWord;
 
 /// Where a fresh instance lives.
 enum InstanceStorage() {
@@ -60,6 +149,106 @@ final class NewInstance(
   final int fields, {
   final InstanceStorage storage = .frame,
 }) extends MirOp;
+
+/// A null-terminated sequence of fresh instances. The first instance built
+/// has index one, and its link is null. Each later link points back to the
+/// previous instance. The result is the last instance or null at zero.
+final class NewChain(
+  final ValueId length,
+  final int classTag,
+  final int link,
+  List<int?> values,
+) extends MirOp {
+  /// Other fields hold their constant word, or the index for a null entry.
+  final List<int?> values = .unmodifiable(values);
+}
+
+sealed class ByteListOp() extends MirOp;
+
+/// A fixed count of zeroed bytes with no outgoing edges. A successful
+/// allocation fits the address space, including the header and padding.
+final class NewByteList(final int classTag, final ValueId length)
+    extends ByteListOp;
+
+/// First zero at or after start. Stop at length, leaving a start
+/// already beyond the end unchanged.
+final class ScanBytes(
+  final ValueId list,
+  final ValueId start,
+  final ValueId length,
+  final bool binary,
+) extends ByteListOp;
+
+/// Count zeros from an in-bounds index through the last binary byte.
+final class CountZeroBytes(
+  final ValueId list,
+  final ValueId start,
+  final ValueId length,
+) extends ByteListOp;
+
+/// Write a constant bit at each index of an in-bounds progression in
+/// a private binary list. A zero stride repeats the same store forever.
+final class FillBits(
+  final ValueId list,
+  final ValueId start,
+  final ValueId last,
+  final ValueId step,
+  final int bit,
+) extends ByteListOp;
+
+/// Index checks precede access. Stores truncate to the low byte.
+final class ReadByte(final ValueId list, final ValueId index)
+    extends ByteListOp;
+
+final class WriteByte(
+  final ValueId list,
+  final ValueId index,
+  final ValueId value,
+) extends ByteListOp;
+
+ByteListOp _mapByteList(
+  ByteListOp op,
+  ValueId Function(ValueId) value,
+) => switch (op) {
+  FillBits(:final list, :final start, :final last, :final step, :final bit) =>
+    FillBits(value(list), value(start), value(last), value(step), bit),
+  NewByteList(:final classTag, :final length) => NewByteList(
+    classTag,
+    value(length),
+  ),
+  ScanBytes(:final list, :final start, :final length) => ScanBytes(
+    value(list),
+    value(start),
+    value(length),
+    op.binary,
+  ),
+  CountZeroBytes(:final list, :final start, :final length) => CountZeroBytes(
+    value(list),
+    value(start),
+    value(length),
+  ),
+  ReadByte(:final list, :final index) => ReadByte(value(list), value(index)),
+  WriteByte(:final list, :final index, value: final id) => WriteByte(
+    value(list),
+    value(index),
+    value(id),
+  ),
+};
+
+extension AllocationSite on MirOp {
+  ({int tag, int fields})? get heapAllocation => switch (this) {
+    NewInstance(storage: .heap, :final classTag?, :final fields) => (
+      tag: classTag,
+      fields: fields,
+    ),
+    NewByteList(:final classTag) => (tag: classTag, fields: 0),
+    NewChain(:final classTag, :final values) => (
+      tag: classTag,
+      fields: values.length,
+    ),
+    _ => null,
+  };
+}
 
 /// Scalar cells owned by this activation. The address may be lent to a callee.
 final class NewCells(final int count) extends MirOp;
@@ -106,6 +295,9 @@ final class WriteBinding(final BindingWord word, final ValueId value)
 
 final class ListLength(final ValueId list) extends MirOp;
 
+/// Borrowed string after the caller's count and index checks.
+final class ArgumentAt(final ValueId list, final ValueId index) extends MirOp;
+
 /// Calls a top-level function with positional arguments.
 final class StaticCall(
   final Declaration target,
@@ -144,8 +336,8 @@ extension MirCalls on MirFunction {
     }
   }
 
-  /// The functions that this one calls.
-  Iterable<Declaration> get callees => {
+  /// A fresh set of the declarations this function calls or references.
+  Set<Declaration> get callees => {
     for (final block in blocks)
       for (final (_, operation) in block.definitions)
         if (operation
@@ -163,10 +355,15 @@ bool isNonthrowingScalarOp(MirOp op) => switch (op) {
   IntAdd() ||
   IntSubtract() ||
   IntMultiply() ||
+  IntAnd() ||
+  IntShiftLeft() ||
   WordEquals() ||
   IntLess() ||
   IsNull() ||
+  KeepAlive() ||
   NewInstance() ||
+  NewChain() ||
+  ByteListOp() ||
   NewCells() ||
   ReadCell() ||
   WriteCell() ||
@@ -190,24 +387,38 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
   NewInstance() ||
   NewCells() ||
   ReadBinding() => const [],
+  NewChain(:final length) || NewByteList(:final length) => [length],
+  ReadByte(:final list, :final index) => [list, index],
+  ScanBytes(:final list, :final start, :final length) ||
+  CountZeroBytes(
+    :final list,
+    :final start,
+    :final length,
+  ) => [list, start, length],
+  FillBits(:final list, :final start, :final last, :final step) => [
+    list,
+    start,
+    last,
+    step,
+  ],
+  WriteByte(:final list, :final index, :final value) => [list, index, value],
   ClassTag(:final receiver) || ReadField(:final receiver) => [receiver],
   WriteField(:final receiver, :final value) => [receiver, value],
   ReadCell(:final area) => [area],
   WriteCell(:final area, :final value) => [area, value],
+  IntegerText(:final values) => values,
   WriteBinding(:final value) ||
+  KeepAlive(:final value) ||
   IntToString(:final value) ||
   IntToDouble(:final value) ||
   DoubleSqrt(:final value) ||
   IsNull(:final value) => [value],
   Invoke(:final function, :final arguments) => [function, ...arguments],
-  IntAdd(:final left, :final right) ||
-  IntSubtract(:final left, :final right) ||
-  IntMultiply(:final left, :final right) ||
-  WordEquals(:final left, :final right) ||
-  IntLess(:final left, :final right) => [left, right],
+  BinaryWord(:final left, :final right) => [left, right],
   ConstructRecord(:final fields) => fields,
   ProjectRecord(:final record) => [record],
   ListLength(:final list) => [list],
+  ArgumentAt(:final list, :final index) => [list, index],
   StaticCall(:final arguments) => arguments,
 };
 
@@ -220,6 +431,10 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
   NewInstance() ||
   NewCells() ||
   ReadBinding() => op,
+  KeepAlive(value: final id) => KeepAlive(value(id)),
+  NewChain(:final length, :final classTag, :final link, :final values) =>
+    NewChain(value(length), classTag, link, values),
+  ByteListOp() => _mapByteList(op, value),
   ReadCell(:final area, :final slot) => ReadCell(value(area), slot),
   WriteCell(:final area, :final slot, value: final id) => WriteCell(
     value(area),
@@ -241,6 +456,10 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
     WriteField(value(receiver), field, value(id), reference: reference),
   WriteBinding(:final word, value: final id) => WriteBinding(word, value(id)),
   IntToString(value: final arg) => IntToString(value(arg)),
+  IntegerText(:final literals, :final values) => IntegerText(
+    literals,
+    values.map(value),
+  ),
   IntToDouble(value: final arg) => IntToDouble(value(arg)),
   DoubleSqrt(value: final arg) => DoubleSqrt(value(arg)),
   IsNull(value: final arg) => IsNull(value(arg)),
@@ -248,17 +467,8 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
     value(function),
     arguments.map(value),
   ),
-  IntAdd(:final left, :final right) => IntAdd(value(left), value(right)),
-  IntSubtract(:final left, :final right) => IntSubtract(
-    value(left),
-    value(right),
-  ),
-  IntLess(:final left, :final right) => IntLess(value(left), value(right)),
-  IntMultiply(:final left, :final right) => IntMultiply(
-    value(left),
-    value(right),
-  ),
-  WordEquals(:final left, :final right) => WordEquals(
+  BinaryWord(:final left, :final right) => _binary(
+    op,
     value(left),
     value(right),
   ),
@@ -268,9 +478,54 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
     index,
   ),
   ListLength(:final list) => ListLength(value(list)),
+  ArgumentAt(:final list, :final index) => ArgumentAt(
+    value(list),
+    value(index),
+  ),
   StaticCall(:final target, :final arguments, :final signature) => StaticCall(
     target,
     arguments.map(value),
     signature: signature,
   ),
 };
+
+BinaryWord _binary(BinaryWord op, ValueId left, ValueId right) => switch (op) {
+  IntAdd() => IntAdd(left, right),
+  IntSubtract() => IntSubtract(left, right),
+  IntLess() => IntLess(left, right),
+  IntAnd() => IntAnd(left, right),
+  IntShiftLeft() => IntShiftLeft(left, right),
+  IntMultiply() => IntMultiply(left, right),
+  WordEquals() => WordEquals(left, right),
+};
+
+/// The candidates whose dependencies are all available, callees first.
+/// Each ready declaration removes its edges once. Unknown callees and
+/// cycles keep their dependents out of the order.
+Set<Declaration> calleeOrder(
+  Iterable<Declaration> candidates,
+  Iterable<Declaration> Function(Declaration) dependencies,
+) {
+  final counts = <Declaration, int>{},
+      users = <Declaration, List<Declaration>>{};
+  final ready = <Declaration>[], acyclic = <Declaration>{};
+  for (final id in candidates) {
+    var count = 0;
+    for (final callee in dependencies(id)) {
+      (users[callee] ??= []).add(id);
+      count++;
+    }
+    counts[id] = count;
+    if (count == 0) ready.add(id);
+  }
+  while (ready.isNotEmpty) {
+    final id = ready.removeLast();
+    acyclic.add(id);
+    for (final user in users[id] ?? const <Declaration>[]) {
+      final left = counts[user]! - 1;
+      counts[user] = left;
+      if (left == 0) ready.add(user);
+    }
+  }
+  return acyclic;
+}

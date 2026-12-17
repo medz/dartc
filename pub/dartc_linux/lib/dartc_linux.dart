@@ -20,7 +20,7 @@ part 'src/elf_machine.dart';
 /// [entry] is where the system starts it. External functions are bound to the
 /// system libraries then. With [namesFunctions], tools like profilers find the
 /// name of every function.
-Uint8List linkElf(
+ByteImage linkElf(
   NativeObject code,
   ElfMachine machine, {
   required String entry,
@@ -43,7 +43,7 @@ Uint8List linkElfLibrary(
   machine,
   name: name,
   namesFunctions: namesFunctions,
-).build();
+).build().bytes;
 
 final class _ElfImage(
   final NativeObject code,
@@ -69,7 +69,44 @@ final class _ElfImage(
     return bytes - extent >= overhead ? extent : bytes;
   }();
 
-  static const _libraries = ['libc.so.6', 'libm.so.6'];
+  // The executable can omit libm when libc supplies every service.
+  // Keep both for dynamic lookup, foreign imports and shared libraries.
+  static const _libc = {
+    _libcStart,
+    '__errno_location',
+    '__sched_cpucount',
+    'abort',
+    'calloc',
+    'clock_gettime',
+    'close',
+    'exit',
+    'free',
+    'getrlimit',
+    'ioctl',
+    'isatty',
+    'malloc',
+    'memcpy',
+    'memmove',
+    'memset',
+    'mmap',
+    'munmap',
+    'open',
+    'perror',
+    'poll',
+    'sched_getaffinity',
+    'signal',
+    'sysconf',
+    'sysinfo',
+    'write',
+    'writev',
+  };
+  static bool _fromLibc(String symbol) =>
+      _libc.contains(symbol) || symbol.startsWith('pthread_');
+
+  late final _libraries = [
+    'libc.so.6',
+    if (entry == null || !_imported.every(_fromLibc)) 'libm.so.6',
+  ];
   late final _imported = code.externals;
   late final _exported = code.exports.keys.toList();
   late final _fixups = [
@@ -114,6 +151,7 @@ final class _ElfImage(
   late final file = ElfFile(
     machine,
     segments: _segmentCount,
+    loadedEnd: layout.data.end,
     entry: switch (entry) {
       null => 0,
       final symbol =>
@@ -312,46 +350,44 @@ final class _ElfImage(
     return Uint8List(0);
   }
 
-  Uint8List _constants() {
-    final bytes = code.linkedConstants(addresses);
+  Iterable<ByteSection> _segments() sync* {
+    final out = ByteWriter(.little);
+    _writeSegments(out);
+    yield (ElfHeaders.fileBytes, [out.finish()]);
+    ByteSection section(String name, Uint8List bytes) =>
+        (layout[name].offset, [bytes]);
+    if (entry != null) yield section('interp', _interpreter);
+    yield section('note', _note);
+    yield section('hash', hash);
+    yield section('dynsym', encodeElfSymbols(_symbols, names));
+    yield section('dynstr', _nameBytes);
+    yield section('rela', _relocations());
+    yield (layout['constants'].offset, code.constantChunks(addresses));
     if (_packed case final packed?) {
-      return (BytesBuilder(copy: false)
-            ..add(bytes)
-            ..add(packed.tape(_fixupAddress, _fixupValue)))
-          .takeBytes();
+      yield (
+        layout['constants'].offset + constants.bytes.length,
+        [packed.tape(_fixupAddress, _fixupValue)],
+      );
     }
-    return bytes;
-  }
-
-  Uint8List build() {
-    _loadedSections();
-    final contents = {
-      if (entry != null) 'interp': _interpreter,
-      'note': _note,
-      'hash': hash,
-      'dynsym': encodeElfSymbols(_symbols, names),
-      'dynstr': _nameBytes,
-      'rela': _relocations(),
-      'constants': _constants(),
-      'text': code.linkedText(layout['text'].address, addresses),
-      'stubs': machine.stubs(
+    final text = layout['text'];
+    yield (text.offset, code.textChunks(addresses, text.address));
+    yield section(
+      'stubs',
+      machine.stubs(
         _imported,
         layout['stubs'].address,
         layout['slots'].address,
       ),
-      'fixupCode': _fixupCode(),
-      'dynamic': _dynamic(),
-      'slots': Uint8List(_imported.length * 8),
-      'constObjects': constObjects.bytes,
-      'data': Uint8List.sublistView(data.bytes, 0, backedBytes),
-    };
-    final out = file.out;
-    _writeSegments(out);
-    contents.forEach((name, bytes) {
-      out
-        ..zeros(layout[name].offset - out.length)
-        ..bytes(bytes);
-    });
+    );
+    yield section('fixupCode', _fixupCode());
+    yield section('dynamic', _dynamic());
+    yield section('slots', Uint8List(_imported.length * 8));
+    yield section('constObjects', constObjects.bytes);
+    yield section('data', Uint8List.sublistView(data.bytes, 0, backedBytes));
+  }
+
+  ByteImage build() {
+    _loadedSections();
     if (namesFunctions) {
       file.append(
         '.symtab',
@@ -364,7 +400,7 @@ final class _ElfImage(
       );
       file.append('.strtab', 3, _toolSymbols.names);
     }
-    return file.finish();
+    return file.finish(_segments());
   }
 
   void _writeSegments(ByteWriter out) {

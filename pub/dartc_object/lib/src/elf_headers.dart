@@ -86,12 +86,14 @@ final class ElfPart(final int offset, final int address, final int bytes) {
 final class ElfFile(
   final ElfMachine machine, {
   final int segments = 0,
+  int loadedEnd = ElfHeaders.fileBytes,
   final int entry = 0,
 }) {
-  final out = ByteWriter(.little)..zeros(ElfHeaders.fileBytes);
+  int _end = loadedEnd;
+  final _extra = <ByteSection>[];
   final _names = ElfNames();
   final _indices = <String, int>{};
-  final _headers = <void Function()>[];
+  final _headers = <void Function(ByteWriter)>[];
 
   int index(String name) => _indices[name]!;
 
@@ -108,7 +110,7 @@ final class ElfFile(
     final at = _names[name];
     _indices[name] = _indices.length + 1;
     _headers.add(
-      () => _writeElfSection(
+      (out) => _writeElfSection(
         out,
         name: at,
         type: type,
@@ -135,24 +137,25 @@ final class ElfFile(
     int entryBytes = 0,
     int alignment = 1,
   }) {
-    out.align(alignment);
+    _end += -_end % alignment;
     section(
       name,
       type,
       flags,
-      ElfPart(out.length, 0, bytes.length),
+      ElfPart(_end, 0, bytes.length),
       link: link,
       info: info,
       entryBytes: entryBytes,
       alignment: alignment,
     );
-    out.bytes(bytes);
+    _extra.add((_end, [bytes]));
+    _end += bytes.length;
   }
 
-  Uint8List finish() {
+  ByteImage finish([Iterable<ByteSection> loaded = const []]) {
     _names['.shstrtab'];
     append('.shstrtab', 3, _names.finish());
-    out.align(8);
+    _end += -_end % 8;
     final header = ByteWriter(.little);
     _writeElfHeader(
       header,
@@ -160,13 +163,21 @@ final class ElfFile(
       machine: machine.number,
       entry: entry,
       segments: segments,
-      sectionsAt: out.length,
+      sectionsAt: _end,
       sections: _indices.length + 1,
     );
-    out.zeros(ElfHeaders.sectionBytes);
+    final directory = ByteWriter(.little)..zeros(ElfHeaders.sectionBytes);
     for (final write in _headers) {
-      write();
+      write(directory);
     }
-    return out.finish()..setAll(0, header.finish());
+    return ByteImage.layout(
+      _end + directory.length,
+      <ByteSection>[
+        (0, [header.finish()]),
+      ].followedBy(loaded).followedBy([
+        ..._extra,
+        (_end, [directory.finish()]),
+      ]),
+    );
   }
 }

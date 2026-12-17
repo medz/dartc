@@ -7,6 +7,6 @@ int pair(int n) {
 
 void main() {
   for (var i = 0; i < 1; i++) {
-    print(pair(24000000 + i));
+    print(pair(24000000 + i).toRadixString(10));
   }
 }

@@ -28,35 +28,20 @@ _Functions _functions(Iterable<_Target> targets) => _Functions(
   targets.toSet().toList()..sort((a, b) => a.tag.compareTo(b.tag)),
 );
 
-final class _Closures(final _FunctionSources sources) {
+final class _Closures(final LibraryMir sources) {
   final literals = <LocalFunctionElement, FunctionExpression>{};
   final _targets = <(ExecutableElement, _Class?), _Target>{};
   final _plans = <ExecutableElement, _CapturePlan>{};
 
   _Target target(ExecutableElement element, [_Class? receiver]) =>
-      _targets.putIfAbsent((
-        element,
-        receiver,
-      ), () => _Target(element, receiver, _tag(receiver != null)));
-
-  /// Tags given to targets. A target with a receiver is packed on the heap,
-  /// so its tag follows the classes' and has a layout of its own. Other
-  /// targets are packed in the frame and count from zero, which is free to
-  /// store.
-  final _tags = <int>{};
-  late final _next = [0, sources.objects.classes.length];
-
-  int _tag(bool heap) {
-    final i = heap ? 1 : 0;
-    while (!_tags.add(_next[i])) {
-      _next[i]++;
-    }
-    return _next[i]++;
-  }
+      _targets.putIfAbsent(
+        (element, receiver),
+        () => _Target(element, receiver, sources._tag(heap: receiver != null)),
+      );
 
   _CapturePlan plan(ExecutableElement owner) => _plans.putIfAbsent(owner, () {
     final result = _CapturePlan(owner, literals);
-    final body = sources.bodyOf(owner);
+    final body = sources._bodyOf(owner);
     if (body != null && !owner.library.isInSdk) {
       if (body is ExpressionFunctionBody) result.returned(body.expression);
       body.accept(result);
@@ -112,6 +97,31 @@ final class _CapturePlan(
   final Map<LocalFunctionElement, FunctionExpression> literals,
 ) extends _ReachableVisitor {
   final slots = <VariableElement, int>{};
+  final writes = <VariableElement, List<int>>{};
+
+  void _write(CompoundAssignmentExpression e) {
+    if (e.writeElement case final VariableElement v when v is LocalElement) {
+      (writes[v] ??= []).add(e.offset);
+    }
+  }
+
+  @override
+  void visitAssignmentExpression(AssignmentExpression node) {
+    _write(node);
+    super.visitAssignmentExpression(node);
+  }
+
+  @override
+  void visitPrefixExpression(PrefixExpression node) {
+    _write(node);
+    super.visitPrefixExpression(node);
+  }
+
+  @override
+  void visitPostfixExpression(PostfixExpression node) {
+    _write(node);
+    super.visitPostfixExpression(node);
+  }
 
   /// The first use of each captured variable in a closure.
   final uses = <VariableElement, AstNode>{};
@@ -204,7 +214,7 @@ final class _FreeVariables(
 }
 
 extension on _Builder {
-  _Closures get closures => sources.closures;
+  _Closures get closures => sources._closures;
 
   void _contexts() {
     final count = element.formalParameters.length;
@@ -213,7 +223,7 @@ extension on _Builder {
       _bindContext(closures.plan(parent), _current.parameters.first);
     }
     final plan = closures.plan(element);
-    if (_valueType(element.returnType) == _Value.function) {
+    if (!_managed && _valueType(element.returnType) == _Value.function) {
       closures.factory(element);
       _context =
           _current.parameters[count +
@@ -301,7 +311,8 @@ extension on _Builder {
   ValueId _functionValue(Expression node, _Functions kind) {
     if (node is ConstructorReference) return _define(IntLiteral(0));
     if (node is FunctionExpression) {
-      return _context ?? _define(NewCells(0));
+      // The target alone identifies a literal with no captured cells.
+      return _context ?? _define(IntLiteral(0));
     }
     final (source, member) = _property(node);
     if (member.element is TopLevelFunctionElement) {
@@ -323,7 +334,7 @@ extension on _Builder {
   /// in the frame.
   ValueId _pack(_Target target, ValueId context) {
     final receiver = target.receiver != null;
-    if (receiver) sources.layouts[target.tag] = const [0];
+    if (receiver) sources.layouts[target.tag] = const (strong: [0], weak: null);
     final object = _define(
       NewInstance(target.tag, 1, storage: receiver ? .heap : .frame),
     );
@@ -332,7 +343,7 @@ extension on _Builder {
   }
 
   ValueId _joined(Expression branch, _Kind? result) {
-    final value = _expression(branch);
+    final value = _expression(branch, passing: result == _Value.managed);
     if (result is _Shapes) return _represented(branch, value, result);
     if (_neverCompletes(branch)) throw const _OutsideSlice();
     if (result is _Functions && result.targets.length > 1) {

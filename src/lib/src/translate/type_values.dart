@@ -7,6 +7,7 @@ import 'builder.dart';
 import 'constant_table.dart';
 import 'scope.dart';
 import 'type_table.dart';
+import 'types.dart';
 
 /// Types, lists and records as values, with the classes of the runtime that
 /// they need.
@@ -69,7 +70,7 @@ mixin TypeValues implements ProgramScope {
     _prepare();
     final own = typeTable.constant(type);
     if (own == null) return null;
-    final class_ = core.getClass('_Type')!;
+    final class_ = core.classForRole('type');
     final target = createdClass(class_);
     return constants.canonical(
       class_,
@@ -104,7 +105,7 @@ mixin TypeValues implements ProgramScope {
   @override
   HirValue list(FunctionBuilder builder, DartType type, List<HirValue> values) {
     final types = typeList(builder, [type])!;
-    final class_ = createdClass(core.getClass('_List')!);
+    final class_ = createdClass(core.classForRole('list'));
     return newArray(builder, class_, types, values);
   }
 

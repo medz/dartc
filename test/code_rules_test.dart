@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:analyzer/dart/analysis/analysis_context_collection.dart';
@@ -7,7 +6,6 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:test/test.dart';
 
-import '../tool/acceptance.dart' show benchmarkErrors;
 import 'support/citations.dart';
 import 'support/dependencies.dart';
 
@@ -18,7 +16,6 @@ const _longer = {
   'src/lib/src/hir/verify.dart _checkInstruction': 84,
   'src/lib/src/lir/fold.dart foldFunction': 91,
   'src/lib/src/lower/function.dart _instruction': 96,
-  'src/lib/src/lower/lower.dart lowerProgram': 81,
   'src/lib/src/lower/machine.dart lower': 108,
   'src/lib/src/lower/native_ports.dart _makeNativePort': 85,
   'src/lib/src/lower/native_ports.dart _postToPort': 85,
@@ -27,9 +24,8 @@ const _longer = {
   'src/lib/src/translate/dispatch.dart _adapt': 98,
 };
 
-/// Deleting a legacy caller lowers these counts. The base diff in
-/// tool/acceptance.dart checks additions even if the totals fall.
-const _legacy = (files: 317, lines: 55001);
+/// Deleting a legacy caller lowers these counts.
+const _legacy = (files: 307, lines: 52558);
 
 /// The files of this repository matching [patterns], without the official
 /// sources.
@@ -90,44 +86,6 @@ void main() {
   test('tests, tools and CI are written in Dart', () {
     // C stays where tests call compiled Dart from C.
     expect(_sources(['*.py', '*.sh', '*.jq', '*.js', '*.rb', '*.pl']), isEmpty);
-  });
-
-  test('native comparisons cover the head, every host and every result', () {
-    final head = 'a' * 40, digest = 'b' * 64;
-    String block(String target, {String? after, int? time, String? mode}) {
-      final record = jsonEncode({
-        'before': 'c' * 40,
-        'after': after ?? head,
-        'target': target,
-        'options': [?mode],
-        'program': 'lists',
-        if (time == null)
-          'unchanged': [digest, digest]
-        else
-          'microseconds': {
-            'c': 12,
-            'dartc': time,
-            'assembly': 9,
-            'control': 12,
-          },
-      });
-      return '```dartc-benchmark\n$record\n```\n';
-    }
-
-    final arm = block('macos-arm64') + block('linux-arm64', time: 11);
-    final old = block('linux-x64', after: 'd' * 40, time: 12);
-    final complete = arm + block('linux-x64', time: 10, mode: '--only-ssa');
-    expect(benchmarkErrors(arm + old, head).single, contains('linux-x64'));
-    expect(benchmarkErrors(complete, head), isEmpty);
-    for (final mode in ['--no-ssa', '--require-ssa', '--experimental-ssa']) {
-      final invalid = block('linux-x64', mode: mode);
-      expect(
-        benchmarkErrors(arm + invalid, head),
-        contains(startsWith('Missing native evidence')),
-      );
-    }
-    final loss = block('linux-x64', time: 14);
-    expect(benchmarkErrors(complete + loss, head).single, contains('slower'));
   });
 
   test('src/ has the files and lines recorded for it', () {

@@ -13,13 +13,39 @@ final class SignedI64ToF64(final ValueId value) extends WordOp;
 
 final class SqrtF64(final ValueId value) extends WordOp;
 
+/// Rotate the bits of a word by a constant distance in [0, 63].
+final class RotateRightI64(final ValueId value, final int bits) extends WordOp {
+  this : assert(bits >= 0 && bits < 64);
+}
+
+/// The number of set bits in the word.
+final class PopulationI64(final ValueId value) extends WordOp;
+
+/// Count consecutive zeros from either end of the word, 64 for zero.
+final class CountZerosI64(final ValueId value, {final bool trailing = false})
+    extends WordOp;
+
 /// The low 32 bits of [value], extended with zeroes to a word.
 final class ZeroExtendI32(final ValueId value) extends WordOp;
 
 /// The low 32 bits interpreted as a signed integer.
 final class SignExtendI32(final ValueId value) extends WordOp;
 
+final class OrI64(final ValueId left, final ValueId right) extends WordOp;
+
+final class XorI64(final ValueId left, final ValueId right) extends WordOp;
+
+final class AndI64(final ValueId left, final ValueId right) extends WordOp;
+
+/// Shift by the low six bits of the count, discarding overflow.
+final class ShiftLeftI64(final ValueId left, final ValueId right)
+    extends WordOp;
+
 final class AddI64(final ValueId left, final ValueId right) extends WordOp;
+
+/// A complete object's start within an allocation grant. Unlike an
+/// arbitrary byte offset this sum can be a live root at a later call.
+final class ObjectAddress(super.left, super.right) extends AddI64;
 
 final class SubI64(final ValueId left, final ValueId right) extends WordOp;
 
@@ -35,8 +61,14 @@ final class SubProductI64(
   final ValueId right,
 ) extends WordOp;
 
-/// One where [left] equals [right], and otherwise zero.
-final class EqualI64(final ValueId left, final ValueId right) extends WordOp;
+/// One when the comparison holds, otherwise zero.
+sealed class CompareI64(final ValueId left, final ValueId right) extends WordOp;
+
+final class EqualI64(super.left, super.right) extends CompareI64;
+
+final class SignedLessI64(super.left, super.right) extends CompareI64;
+
+final class UnsignedLessI64(super.left, super.right) extends CompareI64;
 
 /// The address of [bytes] bytes in this invocation's frame.
 final class StackSpace(final int bytes) extends WordOp;
@@ -64,12 +96,22 @@ final class LoadWord(
 final class LoadReference(final ValueId address, [final int offset = 0])
     extends WordOp;
 
+/// A use for live ranges and stack maps. It issues no instruction.
+final class RetainReference(final ValueId value) extends WordOp;
+
 final class StoreWord(
   final ValueId address,
   final ValueId value,
   final AccessWidth width, [
   final int offset = 0,
 ]) extends WordOp;
+
+/// One word of an unpublished allocation. Its owner has exclusive
+/// access until initialization finishes, so adjacent stores can join.
+final class InitializeWord(ValueId address, ValueId value, [int offset = 0])
+    extends StoreWord {
+  this : super(address, value, .word, offset);
+}
 
 /// Calls the function at [address]. A call that [collects] can run the
 /// collector before it returns.
@@ -80,9 +122,6 @@ final class CallAddress(
 }) extends WordOp {
   final List<ValueId> arguments = .unmodifiable(arguments);
 }
-
-final class SignedLessI64(final ValueId left, final ValueId right)
-    extends WordOp;
 
 /// [ifTrue] where [condition] is not zero, and otherwise [ifFalse].
 final class SelectI64(
@@ -98,6 +137,11 @@ final class CallDirect(
   Iterable<ValueId> arguments, {
   final CallSignature signature = const CallSignature(),
   final bool collects = false,
+  // A System V variadic call also passes the number of vector registers.
+  final bool variadic = false,
+  // Preserved word registers a stack walk needs in memory, by ABI
+  // index. Null requests the complete bank.
+  final Set<int>? capture = const {},
 }) extends WordOp {
   final List<ValueId> arguments = .unmodifiable(arguments);
 }
@@ -105,17 +149,24 @@ final class CallDirect(
 /// The operands of [operation], in order.
 List<ValueId> operandsOf(WordOp operation) => switch (operation) {
   ConstI64() || StackSpace() || DataAddress() || FrameAddress() => const [],
+  RetainReference(:final value) ||
   CopyI64(:final value) ||
   SignedI64ToF64(:final value) ||
   SqrtF64(:final value) ||
+  RotateRightI64(:final value) ||
+  PopulationI64(:final value) ||
+  CountZerosI64(:final value) ||
   ZeroExtendI32(:final value) ||
   SignExtendI32(:final value) => [value],
   AddI64(:final left, :final right) ||
-  EqualI64(:final left, :final right) ||
+  ShiftLeftI64(:final left, :final right) ||
+  OrI64(:final left, :final right) ||
+  XorI64(:final left, :final right) ||
+  AndI64(:final left, :final right) ||
   SubI64(:final left, :final right) ||
   MulI64(:final left, :final right) ||
   UnsignedDivideI64(:final left, :final right) ||
-  SignedLessI64(:final left, :final right) => [left, right],
+  CompareI64(:final left, :final right) => [left, right],
   SubProductI64(:final from, :final left, :final right) => [from, left, right],
   LoadWord(:final address) || LoadReference(:final address) => [address],
   StoreWord(:final address, :final value) => [address, value],

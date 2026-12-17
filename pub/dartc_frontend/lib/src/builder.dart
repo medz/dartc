@@ -3,6 +3,8 @@ part of '../dartc_frontend.dart';
 bool _recordType(DartType? type) =>
     type is RecordType && type.nullabilitySuffix == .none;
 
+typedef _Decision = void Function(_Block yes, _Block no);
+
 final class _Block(final BlockId id, final List<ValueId> parameters) {
   final definitions = <(ValueId, MirOp)>[];
   late Transfer end;
@@ -12,9 +14,9 @@ final class _Builder(
   final ExecutableElement element,
   final bool executable,
   final _Request request,
-  final _FunctionSources sources,
+  final LibraryMir sources,
 ) {
-  _Objects get objects => sources.objects;
+  _Objects get objects => sources._objects;
   final _cells = <Element, (ValueId, int)>{};
   ValueId? _context, _exceptionOut;
   int _inherited = 0;
@@ -26,11 +28,15 @@ final class _Builder(
   bool get _void =>
       element is ConstructorElement ||
       element.returnType is VoidType ||
-      sources.discardsResult(element);
+      sources._discardsResult(element);
+  _Iteration? _iteration;
   final _locals = <Element, ValueId>{};
+  final _byteLists = <Element, _ByteList>{};
   final _kinds = <Element, _Kind>{};
+  List<ValueId>? _retained;
   late final _Instances _receiverKind;
   var _types = const <_Kind>[];
+  bool _managed = false;
   late final ValueId _this;
   final _blocks = <_Block>[];
   late _Block _current;
@@ -75,6 +81,7 @@ final class _Builder(
 
   void _parameters(List<_Kind> types) {
     _types = types;
+    _managed = types.contains(_Value.managed);
     _current = _block(types.length);
     final offset = _hasReceiver(element) || element is LocalFunctionElement
         ? 1
@@ -82,10 +89,12 @@ final class _Builder(
     if (_hasReceiver(element)) {
       _receiverKind = types.first as _Instances;
       _this = _current.parameters.first;
+      if (_receiverKind.classes.any((c) => objects.finalizable(c.element))) {
+        (_retained ??= []).add(_this);
+      }
     }
     for (final (i, p) in element.formalParameters.indexed) {
-      _locals[p] = _current.parameters[i + offset];
-      _kinds[p] = types[i + offset];
+      _bind(p, types[i + offset], _current.parameters[i + offset]);
     }
     if (types.lastOrNull case final _CatchMode mode) {
       _inherited = mode.bits;
@@ -105,23 +114,55 @@ final class _Builder(
       throw const _OutsideSlice();
     }
     final kind = _kind(expression);
-    if (_resultKind(element) == _Value.function) {
+    if (_managed) {
+      if (kind != _Value.managed ||
+          !element.library.typeSystem.isSubtypeOf(
+            expression.staticType!,
+            element.returnType,
+          )) {
+        throw const _OutsideSlice();
+      }
+    } else if (_resultKind(element) == _Value.function) {
       if (kind is! _Functions ||
           kind.targets.singleOrNull != closures.factory(element)) {
         throw const _OutsideSlice();
       }
-    } else if (_resultKind(element) == _Value.instance) {
+    } else if (const {
+      _Value.instance,
+      _Value.weakHandle,
+    }.contains(_resultKind(element))) {
       if (kind == null || !_assignable(element.returnType, kind)) {
         throw const _OutsideSlice();
       }
     } else if (kind != _resultKind(element)) {
       throw const _OutsideSlice();
     }
-    final value = _expression(expression);
-    _current.end = Return(value);
+    _exit(_expression(expression, passing: true));
   }
 
-  void _finishVoid() => _current.end = Return(_define(NullLiteral()));
+  void _finishVoid() => _exit(_define(NullLiteral()));
+
+  void _bind(VariableElement variable, _Kind kind, ValueId value) {
+    _locals[variable] = value;
+    _kinds[variable] = kind;
+    if ((kind is _Instances || kind == _Value.managed) &&
+        objects.includesFinalizable(variable.type)) {
+      (_retained ??= []).add(value);
+    }
+  }
+
+  void _lastUses([int from = 0]) {
+    final values = _retained;
+    if (values == null) return;
+    for (var i = from; i < values.length; i++) {
+      _define(KeepAlive(values[i]));
+    }
+  }
+
+  void _exit(ValueId result) {
+    _lastUses();
+    _current.end = Return(result);
+  }
 
   /// Whether every path through [statement] returned.
   bool _statement(Statement statement) => _building(statement, () {
@@ -149,30 +190,17 @@ final class _Builder(
   bool _statementBody(Statement statement) {
     switch (statement) {
       case TryStatement():
+        if (_modified(statement).isNotEmpty) throw const _OutsideSlice();
         return _tryBody(statement);
       case Block(:final statements):
-        return statements.any(_statement);
+        final start = _retained?.length ?? 0;
+        final exits = statements.any(_statement);
+        if (!exits) _lastUses(start);
+        _retained?.length = start;
+        return exits;
       case VariableDeclarationStatement(:final variables)
           when !variables.isLate:
-        for (final variable in variables.variables) {
-          final element = variable.declaredFragment!.element;
-          final init = variable.initializer;
-          if (init == null) throw const _OutsideSlice();
-          final original = _kind(init);
-          final kind =
-              original == _Value.record && element.type.isDartCoreObject
-              ? _shapes(init, original)
-              : original;
-          if (kind == null || !_assignable(element.type, kind)) {
-            throw const _OutsideSlice();
-          }
-          final value = _represented(init, _expression(init), kind);
-          if (_cells[element] case final cell?) {
-            _define(WriteCell(cell.$1, cell.$2, value));
-          }
-          _locals[element] = value;
-          _kinds[element] = kind;
-        }
+        _declare(variables);
         return false;
       case ReturnStatement(expression: final value?):
         if (_void) throw const _OutsideSlice();
@@ -181,39 +209,61 @@ final class _Builder(
       case ReturnStatement() when _void:
         _finishVoid();
         return true;
-      case ExpressionStatement(:final expression):
-        _expression(expression);
+      case ForStatement(:final forLoopParts)
+          when forLoopParts is ForPartsWithDeclarations:
+        _for(statement, forLoopParts);
         return false;
-      case IfStatement(
-        caseClause: null,
-        :final expression,
-        :final thenStatement,
-        :final elseStatement,
-      ):
-        return _if(expression, thenStatement, elseStatement);
+      case ContinueStatement(label: null):
+        final loop = _iteration;
+        if (loop == null) throw const _OutsideSlice();
+        _lastUses(loop.retained);
+        loop.steps.add((_current, _values(loop.variables)));
+        return true;
+      case ExpressionStatement(:final expression):
+        _effect(expression);
+        return false;
+      case IfStatement(caseClause: null):
+        return _if(statement);
       default:
         throw const _OutsideSlice();
     }
   }
 
-  bool _if(Expression condition, Statement then, Statement? otherwise) {
-    final test = _condition(condition);
-    final yes = _block(), no = _block();
-    _current.end = Branch(test, Edge(yes.id), Edge(no.id));
-    _current = yes;
-    final yesReturns = _statement(then), yesExit = _current;
-    _current = no;
-    final noReturns = otherwise != null && _statement(otherwise);
-    if (yesReturns) return noReturns;
-    if (noReturns) {
-      _current = yesExit;
-    } else {
-      final join = _block();
-      yesExit.end = Jump(Edge(join.id));
-      _current.end = Jump(Edge(join.id));
-      _current = join;
+  void _declare(VariableDeclarationList variables) {
+    for (final variable in variables.variables) {
+      final element = variable.declaredFragment!.element;
+      final init = variable.initializer;
+      if (init == null) throw const _OutsideSlice();
+      if (executable &&
+          init is InstanceCreationExpression &&
+          _localBytes(element, init)) {
+        continue;
+      }
+      final original = _kind(init);
+      final kind = original == _Value.record && element.type.isDartCoreObject
+          ? _shapes(init, original)
+          : original;
+      final shared = kind == _Value.managed;
+      if (kind == null ||
+          (shared
+              ? !this.element.library.typeSystem.isSubtypeOf(
+                  init.staticType!,
+                  element.type,
+                )
+              : !_assignable(element.type, kind))) {
+        throw const _OutsideSlice();
+      }
+      final value = _represented(
+        init,
+        _expression(init, passing: shared),
+        kind,
+      );
+      if (_cells[element] case final cell?) {
+        if (_iteration != null) throw const _OutsideSlice();
+        _define(WriteCell(cell.$1, cell.$2, value));
+      }
+      _bind(element, kind, value);
     }
-    return false;
   }
 
   ValueId _define(MirOp operation) {
@@ -221,67 +271,6 @@ final class _Builder(
     _current.definitions.add((id, operation));
     return id;
   }
-
-  ValueId _condition(Expression node) {
-    if (_valueType(node.staticType) != .boolean) throw const _OutsideSlice();
-    return _expression(node);
-  }
-
-  _Kind? _kind(Expression node) => switch (node) {
-    ListLiteral() => _listShape(node),
-    AssignmentExpression(:final rightHandSide, :final operator)
-        when operator.lexeme == '=' =>
-      _kind(rightHandSide),
-    PrefixedIdentifier(:final prefix)
-        when _recordType(prefix.staticType) && _kind(prefix) is _Shapes =>
-      _Value.integer,
-    PropertyAccess(target: final target?)
-        when _recordType(target.staticType) && _kind(target) is _Shapes =>
-      _Value.integer,
-    AsExpression(:final expression, :final type) => switch (_shapes(
-      expression,
-      _kind(expression),
-    )) {
-      final shapes? => _narrow(shapes, type.type!),
-      null => _valueType(node.staticType),
-    },
-    SimpleIdentifier(:final element) when _kinds.containsKey(element) =>
-      switch (_kinds[element]) {
-        final _Shapes shapes => _narrow(shapes, node.staticType!),
-        // Promotion past a null test leaves the same reference.
-        final _Instances instances
-            when this.element.library.typeSystem.isNonNullable(
-              node.staticType!,
-            ) =>
-          instances.nonNull,
-        final kind => kind,
-      },
-    ParenthesizedExpression(:final expression) => _kind(expression),
-    ThisExpression() ||
-    SuperExpression() when _hasReceiver(element) => _receiverKind,
-    InstanceCreationExpression() => _instanceKind(node),
-    FunctionExpressionInvocation(:final function) => switch (_kind(function)) {
-      final _Functions f => _invokedKind(f),
-      _ => _valueType(node.staticType),
-    },
-    MethodInvocation(
-      target: final target?,
-      methodName: SimpleIdentifier(name: 'call'),
-    )
-        when _valueType(node.staticType) == _Value.instance =>
-      switch (_kind(target)) {
-        final _Functions f => _invokedKind(f),
-        _ => null,
-      },
-    ConditionalExpression(:final thenExpression, :final elseExpression) =>
-      _conditionalKind(thenExpression, elseExpression),
-    _ => switch (_valueType(node.staticType)) {
-      _Value.dynamicValue => _dynamicKind(node),
-      _Value.function => _functionKind(node),
-      _Value.instance => objects.declared(node.staticType!),
-      final value => value,
-    },
-  };
 
   ValueId _constructRecord(RecordLiteral literal) {
     final type = literal.staticType as RecordType;
@@ -302,10 +291,31 @@ final class _Builder(
     );
   }
 
-  ValueId _expression(Expression node) =>
-      _building(node, () => _expressionBody(node));
+  /// A managed word can flow through edges and returns. Operations that
+  /// inspect a value must first know its representation.
+  ValueId _expression(Expression node, {bool passing = false}) {
+    if (_managed && _kind(node) == _Value.managed) {
+      if (!passing) throw const _OutsideSlice();
+      if (node is ParenthesizedExpression) {
+        return _expression(node.expression, passing: true);
+      }
+    }
+    return _building(node, () {
+      if (_argumentAccess(node) case final access?) {
+        return _readArgument(access);
+      }
+      if (_parsedArgument(node) case final text?) return _parseArgument(text);
+      if (_byteLists.isNotEmpty && node is! SimpleIdentifier) {
+        if (_byteExpression(node) case final value?) return value;
+      }
+      return _expressionBody(node);
+    });
+  }
 
   ValueId _expressionBody(Expression node) => switch (node) {
+    BinaryExpression(:final operator)
+        when operator.lexeme == '||' || operator.lexeme == '&&' =>
+      _booleanValue(node),
     BinaryExpression(
       :final leftOperand,
       rightOperand: ast.NullLiteral(),
@@ -444,6 +454,10 @@ final class _Builder(
   ValueId _binary(BinaryExpression node) {
     final left = _expression(node.leftOperand);
     final right = _expression(node.rightOperand);
+    if (node.operator.lexeme == '<<') {
+      _nonnegative(right);
+      return _define(IntShiftLeft(left, right));
+    }
     return _integerOp(node.operator.lexeme, left, right);
   }
 
@@ -452,10 +466,18 @@ final class _Builder(
         '+' => IntAdd(left, right),
         '-' => IntSubtract(left, right),
         '*' => IntMultiply(left, right),
+        '&' => IntAnd(left, right),
         '==' => WordEquals(left, right),
         '<' => IntLess(left, right),
+        '>' => IntLess(right, left),
+        '<=' => _not(IntLess(right, left)),
+        '>=' => _not(IntLess(left, right)),
+        '!=' => _not(WordEquals(left, right)),
         _ => throw const _OutsideSlice(),
       });
+
+  WordEquals _not(MirOp condition) =>
+      WordEquals(_define(condition), _define(IntLiteral(0)));
 
   ValueId _conditional(ConditionalExpression node) {
     final kind = _kind(node);
@@ -463,6 +485,7 @@ final class _Builder(
         _neverCompletes(node.thenExpression) ||
         _neverCompletes(node.elseExpression);
     if (kind != _Value.integer &&
+        kind != _Value.managed &&
         kind is! _Shapes &&
         kind is! _Instances &&
         kind is! _Functions &&
@@ -470,7 +493,7 @@ final class _Builder(
         !_neverCompletes(node)) {
       throw const _OutsideSlice();
     }
-    return _choose(
+    return _arms(
       _condition(node.condition),
       () => _joined(node.thenExpression, kind),
       () => _joined(node.elseExpression, kind),
@@ -481,9 +504,15 @@ final class _Builder(
     ValueId test,
     ValueId Function() whenTrue,
     ValueId Function() whenFalse,
+  ) => _arms(_decision(test), whenTrue, whenFalse);
+
+  ValueId _arms(
+    _Decision test,
+    ValueId Function() whenTrue,
+    ValueId Function() whenFalse,
   ) {
     final yes = _block(), no = _block();
-    _current.end = Branch(test, Edge(yes.id), Edge(no.id));
+    test(yes, no);
     _current = yes;
     ValueId? arm(ValueId Function() emit) {
       try {
@@ -504,37 +533,6 @@ final class _Builder(
     final join = _block(1);
     yesExit.end = Jump(Edge(join.id, [a]));
     _current.end = Jump(Edge(join.id, [b]));
-    _current = join;
-    return join.parameters.single;
-  }
-
-  ValueId _interpolation(List<InterpolationElement> parts) {
-    final expressions = <Expression>[];
-    for (final p in parts) {
-      if (p is InterpolationExpression) expressions.add(p.expression);
-      if (p is InterpolationString && p.value.isNotEmpty) {
-        throw const _OutsideSlice();
-      }
-    }
-    if (expressions.length != 1) throw const _OutsideSlice();
-    final e = expressions.single;
-    final value = _expression(e);
-    return switch (_kind(e)) {
-      _Value.string => value,
-      _Value.integer => _define(IntToString(value)),
-      _Value.nullValue => _define(StringLiteral('null')),
-      _Value.boolean => _boolText(value),
-      _ => throw const _OutsideSlice(),
-    };
-  }
-
-  ValueId _boolText(ValueId value) {
-    final yes = _block(), no = _block(), join = _block(1);
-    _current.end = Branch(value, Edge(yes.id), Edge(no.id));
-    _current = yes;
-    yes.end = Jump(Edge(join.id, [_define(StringLiteral('true'))]));
-    _current = no;
-    no.end = Jump(Edge(join.id, [_define(StringLiteral('false'))]));
     _current = join;
     return join.parameters.single;
   }
