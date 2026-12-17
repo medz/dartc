@@ -4,6 +4,8 @@ import 'package:dartc_object/dartc_object.dart';
 
 import 'allocation.dart' show ManagedFrame;
 
+part 'call_layout.dart';
+
 /// A position in one instruction stream, bound once, in bytes.
 final class CodeLabel() {
   late final int _offset;
@@ -19,7 +21,7 @@ final class Assembly(
 
 /// A stream of selected instructions with physical register operands.
 /// Targets expose their own arithmetic, conditions and addressing modes.
-abstract base class Assembler() {
+abstract base class Assembler([final LeafCalls? leaves]) {
   int get offset;
   List<int> get preserved;
   final safepoints = <Safepoint>[];
@@ -117,6 +119,18 @@ final class CodePages() {
   }
 
   void setByte(int i, int v) => _chunks[i >>> _shift].$1[i & _mask] = v;
+  int readByte(int i) => _chunks[i >>> _shift].$1[i & _mask];
+
+  void append(CodePages source, int from, int end) {
+    while (from < end) {
+      final at = _next & _mask;
+      if (at == 0) _grow();
+      final n = end - from < _size - at ? end - from : _size - at;
+      source.copy(_tail, at, at + n, from);
+      _next += n;
+      from += n;
+    }
+  }
 
   int readWord(int i) => _chunks[i >>> _shift].$2.getUint32(i & _mask, .little);
   void setWord(int i, int v) =>

@@ -5,6 +5,31 @@ import 'package:dartc_isa/dartc_isa.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('a single leaf moves a branch, a retained call and its root map', () {
+    final leaf = (Arm64Assembler()..constant(0, 0x12345678)).finish().text;
+    final calls = LeafCalls({'outer'}, (_) => leaf.bytes);
+    final a = Arm64Assembler(calls), end = CodeLabel();
+    final frame = a.managedFrame({}, (i) => i);
+    a
+      ..jumpIf(.eq, end)
+      ..call('only');
+    frame.safepoint(a.offset);
+    a
+      ..bind(end)
+      ..call('shared');
+    frame.safepoint(a.offset);
+    a.call('shared');
+    final image = a.finish({'outer': 0, 'done': a.offset});
+    final text = image.text;
+    expect(text.inlined[('outer', 'only')]!.pc, 4);
+    expect(text.bytes.skip(4).take(8), leaf.bytes);
+    expect(ByteData.sublistView(text.bytes).getUint32(0, .little), 0x54000060);
+    expect(text.relocations.map((r) => r.offset), [12, 16]);
+    expect(text.safepoints.single.offset, 16);
+    expect(text.symbols['done'], 20);
+    expect(image.finalOffset!(end.offset), 12);
+  });
+
   test('another entry or an aliased result keeps SDIV', () {
     final a = Arm64Assembler()
       ..constant(14, 3)

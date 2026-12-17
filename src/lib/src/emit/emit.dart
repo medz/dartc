@@ -27,8 +27,8 @@ Future<EmittedCode> emitCode(
   final support = Support();
   final armStubs = <String, int>{};
   final machine = switch (target.architecture) {
-    .arm64 => Arm64Machine(Arm64Assembler(), armStubs),
-    .x64 => X64Machine(X64Assembler()),
+    .arm64 => Arm64Machine(Arm64Assembler(compiler?.leaves), armStubs),
+    .x64 => X64Machine(X64Assembler(compiler?.leaves)),
   };
   final isolate = module.isolate;
   machine.isolated = isolate.offsets;

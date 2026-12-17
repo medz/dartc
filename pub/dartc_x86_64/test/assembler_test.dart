@@ -3,6 +3,29 @@ import 'package:dartc_x86_64/dartc_x86_64.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('leaf growth widens a jump and preserves a tail relocation', () {
+    final body = (X64Assembler()..constant(0, 1 << 40)).finish().text;
+    final calls = LeafCalls({'outer'}, (_) => body.bytes);
+    final a = X64Assembler(calls), end = CodeLabel();
+    a
+      ..jump(end)
+      ..call('leaf');
+    while (a.offset < 129) {
+      a.nop();
+    }
+    a
+      ..bind(end)
+      ..tailCall('later');
+    final image = a.finish({'outer': 0});
+    final text = image.text;
+    expect(text.bytes.take(5), [0xe9, 132, 0, 0, 0]);
+    expect(text.inlined[('outer', 'leaf')]!.pc, 5);
+    expect(text.bytes.skip(5).take(10), body.bytes);
+    expect(image.finalOffset!(end.offset), 137);
+    expect(text.bytes[137], 0xe9);
+    expect(text.relocations.single.offset, 138);
+  });
+
   test('IDIV needs both original operands and a signed high half', () {
     for (final overwritten in [11, 12, 2]) {
       final a = X64Assembler()

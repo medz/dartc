@@ -82,10 +82,19 @@ void main() {
           collectsAlways: true,
         ),
       ]) {
+        const leaves = {'stamp', 'digit'};
+        final separate = {
+          ...bodies,
+          if (options.optimizations.isEmpty) ...leaves,
+        };
         final program = await buildMixed(
           caller,
-          bodies,
-          calledFromLegacy: bodies,
+          separate,
+          calledFromLegacy: separate,
+          inlinedFromLegacy: {
+            if (options.optimizations.isNotEmpty)
+              for (final name in leaves) ('relay', name),
+          },
           options: options,
           callsToLegacy: const {
             ('work', 'relay'),
@@ -258,12 +267,13 @@ Future<void> _check(String program) async {
     if (result == null) return;
     expect(result.exitCode, 0, reason: result.stderr);
     // Argument effects append 2 then 1 in source order, the callee appends
-    // 6. Binding by name puts the 1 in the tens place of the arguments.
+    // 6 for null or 7 from the object. Matching by name puts 1 in the tens.
+    final last = n == 0 ? 6 : 7;
     final expected = [
-      1000 * n + 3341,
-      3216,
-      1000 * n + 7341,
-      7216,
+      1000 * n + 3335 + last,
+      3210 + last,
+      1000 * n + 7335 + last,
+      7210 + last,
       101 * n + 41,
       n + 3,
       2 * n + 4,
@@ -313,9 +323,11 @@ String _source({required bool mixed}) {
 ${mixed ? "import 'dart:async';" : ''}
 int state = 3;
 int note(int x) { state = state * 10 + x; return x; }
+int stamp(int value, int last) => value * 10 + last;
+int digit(Add? item) => item == null ? 6 : item.k;
 int join(int n, {int high = 4, required int low}) => 100*n + high*10 + low;
 int relay(int n, [int extra = 5]) {
-  ${once('state = state * 10 + 6;')}
+  ${once('state = stamp(state, digit(n < 100 ? null : Add(7)));')}
   return n * 10 + extra;
 }
 int work(int n) => relay(join(n, low: note(2), high: note(1))) + state;

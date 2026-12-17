@@ -275,6 +275,16 @@ declaration. The receiver precedes the parameters in declaration order.
 An entry requiring a hidden type argument, a covariant check or a
 specialized calling convention stays with the compiler that supplies it.
 
+An imported function can call straight back to a register-only SSA
+expression. For example, `relay` calls `digit` and `stamp`. The
+[assembler](pub/dartc_isa/lib/call_layout.dart) can place a single-use
+body directly at that call after the caller has prepared its arguments.
+The same instruction selector leaves the result in its ABI register and
+falls through. A call, allocation, write, second return, spill or saved
+register precludes this substitution. Branches, symbols, handlers and
+surviving stack maps follow the final instruction positions. Tests check
+the placed bytes separately from actual call relocations in both directions.
+
 Non-nullable `int`, `bool` and `double` use scalar words or floating-point
 registers. A general Dart value occupies a traced reference slot. An
 opaque argument can be returned or forwarded without inspecting its

@@ -1,5 +1,27 @@
 part of 'allocation.dart';
 
+extension LeafLayout on RegisterAllocation {
+  /// A call site supplies no frame or return address. Require a unique
+  /// fall-through exit, registers only and no transfer out of the body.
+  bool get canFallThrough =>
+      !calls &&
+      tailCalls.isEmpty &&
+      saved.isEmpty &&
+      slots == 0 &&
+      bufferBytes == 0 &&
+      function.blocks.where((b) => b.end is Return).length == 1;
+
+  List<BasicBlock<WordOp>> fallThroughOrder() {
+    final blocks = layout();
+    if (blocks.last.end is Return) return blocks;
+    return [
+      for (final b in blocks)
+        if (b.end is! Return) b,
+      blocks.singleWhere((b) => b.end is Return),
+    ];
+  }
+}
+
 // Keep a back edge and the following test together. Each selected group
 // replaces its members at a single position. Groups never overlap.
 List<BasicBlock<WordOp>> _loopOrder(List<BasicBlock<WordOp>> blocks) {

@@ -1,5 +1,23 @@
 part of '../dartc_optimize.dart';
 
+/// A straight-line computation or one guarded field access can end at
+/// its caller's continuation. No callback, allocation, binding or write
+/// can observe an intermediate result. The target also checks the frame.
+bool isLeafExpression(MirFunction f) {
+  var guarded = false;
+  for (final b in f.blocks) {
+    if (b.end is Branch) {
+      if (guarded) return false;
+      guarded = true;
+    }
+    if (b.end.edges.any((e) => e.block.index <= b.id.index)) return false;
+    for (final (_, op) in b.definitions) {
+      if (!_arithmetic(op) && op is! ReadField && op is! ClassTag) return false;
+    }
+  }
+  return !f.signature.carriesRecords;
+}
+
 extension MemberCalls on LeafInliner {
   /// Expose field and binding accesses before placement. A single caller
   /// can retain an argument returned to it, or carry state around a loop.

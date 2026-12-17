@@ -33,7 +33,9 @@ final class DartBinding._(
   void flagAt(int offset) => _offsets[(getter: _getter, bound: true)] = offset;
 }
 
-typedef EmitDart = Future<CompiledCode> Function(
+final class EmitDart._(final LeafCalls? leaves, final _CompileDart call);
+
+typedef _CompileDart = Future<CompiledCode> Function(
   TextSection callers, {
   required Map<String, int> isolated,
   required ManagedHeap? heap,
@@ -225,6 +227,31 @@ extension DartLinkage on ObjectPlan {
 }
 
 extension on _Codegen {
+  /// An imported body may call straight back into an SSA leaf. Only an
+  /// entry with no user in SSA can disappear with its single external call.
+  LeafCalls? _leaves(
+    Map<Declaration, MirFunction> bodies,
+    Map<String, Declaration> entries,
+    Iterable<String> callers,
+  ) {
+    if (!simplifies || callers.isEmpty) return null;
+    final called = {for (final f in bodies.values) ...f.callees};
+    return LeafCalls(callers.toSet(), (symbol) {
+      final id = entries[symbol];
+      if (id == null || called.contains(id)) return null;
+      final f = bodies[id]!;
+      if (!isLeafExpression(f)) return null;
+      _verifyMir(f, .functionOptimization, closed: true);
+      final lir = f.lower();
+      if (_signatures case final arities?) verifyLir(lir, arities);
+      final bytes = switch (target.architecture) {
+        .arm64 => leafInstructions(lir),
+        .x64 => x64.leafInstructions(lir),
+      };
+      return bytes == null || bytes.isEmpty ? null : bytes;
+    });
+  }
+
   /// This closure captures native symbols and prepared MIR only.
   EmitDart _emitDart(
     Map<Declaration, MirFunction> bodies,
@@ -234,40 +261,55 @@ extension on _Codegen {
     Map<BindingWord, int> offsets,
     int integerTag, {
     required bool persistent,
-  }) => (callers, {required isolated, required heap, contract}) async {
-    final roots = <Declaration>{};
-    final move = _serviceSymbol(moveMemory);
-    var transfers = false;
-    for (final r in callers.relocations) {
-      if (entries[r.symbol] case final id?) roots.add(id);
-      if (r.symbol == move) transfers = true;
-    }
-    final live = _references(bodies, roots);
-    bodies.removeWhere((id, _) => !live.contains(id));
-    bodies.updateAll(
-      (_, body) => _placeIntegerTag(body, integerTag, heap?.integerTag),
-    );
-    final (code, _, _) = await _compile(
-      roots,
-      bodies,
-      isolated: isolated,
-      bindings: offsets,
-      usesHeap: true,
-      persistent: persistent,
-      everyAllocation: heap?.everyAllocation ?? false,
-      contract: contract,
-      open: true,
-      transfers: transfers,
-    );
-    contract?._checkBodies(
-      aliases,
-      code.fragments,
-      symbols,
-      imported: imported,
-      callers: callers.relocations,
-    );
-    return code;
-  };
+  }) {
+    final leaves = _leaves(bodies, entries, imported.values);
+    return EmitDart._(leaves, (
+      callers, {
+      required isolated,
+      required heap,
+      contract,
+    }) async {
+      final roots = <Declaration>{};
+      final move = _serviceSymbol(moveMemory);
+      var transfers = false;
+      for (final r in callers.relocations) {
+        if (entries[r.symbol] case final id?) roots.add(id);
+        if (r.symbol == move) transfers = true;
+      }
+      final live = _references(bodies, roots);
+      bodies.removeWhere((id, _) => !live.contains(id));
+      bodies.updateAll(
+        (_, body) => _placeIntegerTag(body, integerTag, heap?.integerTag),
+      );
+      final (code, _, _) = await _compile(
+        roots,
+        bodies,
+        isolated: isolated,
+        bindings: offsets,
+        usesHeap: true,
+        persistent: persistent,
+        everyAllocation: heap?.everyAllocation ?? false,
+        contract: contract,
+        open: true,
+        transfers: transfers,
+      );
+      contract?._checkBodies(
+        aliases,
+        code.fragments,
+        symbols,
+        imported: imported,
+        callers: callers,
+      );
+      return code;
+    });
+  }
+}
+
+bool _matches(Uint8List text, int pc, Uint8List bytes) {
+  for (final (i, byte) in bytes.indexed) {
+    if (text[pc + i] != byte) return false;
+  }
+  return true;
 }
 
 /// Class IDs for library-owned values are assigned by the final layout.

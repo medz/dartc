@@ -132,6 +132,7 @@ Future<String> buildMixed(
   Set<String> bodies, {
   Set<({String library, String name})> services = const {},
   Set<(String, String)> callsToLegacy = const {},
+  Set<(String, String)> inlinedFromLegacy = const {},
   Set<String> calledFromLegacy = const {},
   CompileOptions? options,
 }) async {
@@ -151,6 +152,10 @@ Future<String> buildMixed(
       },
       callsToLegacy: {
         for (final (from, to) in callsToLegacy)
+          ((library: library, name: from), (library: library, name: to)),
+      },
+      inlinedFromLegacy: {
+        for (final (from, to) in inlinedFromLegacy)
           ((library: library, name: from), (library: library, name: to)),
       },
       allowsLegacy: true,

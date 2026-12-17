@@ -26,11 +26,25 @@ Fragment compileFunction(
   Map<String, int> isolated = const {},
 }) => _Emitter(function, symbolOf, isolated).emit(symbol);
 
+/// Supply the ordinary System V result without establishing a call frame.
+Uint8List? leafInstructions(LirFunction function) {
+  final emitter = _Emitter(
+    function,
+    (d) => d.name,
+    const {},
+    fallThrough: true,
+  );
+  if (!emitter.alloc.canFallThrough) return null;
+  final code = emitter.emit('');
+  return code.relocations.isEmpty ? code.code : null;
+}
+
 final class _Emitter(
   final LirFunction function,
   final String Function(Declaration) symbolOf,
-  final Map<String, int> isolated,
-) {
+  final Map<String, int> isolated, {
+  final bool fallThrough = false,
+}) {
   final a = X64Assembler();
   late final alloc = RegisterAllocation(
     function,
@@ -49,7 +63,7 @@ final class _Emitter(
 
   Fragment emit(String symbol) {
     _enter();
-    final blocks = alloc.layout();
+    final blocks = fallThrough ? alloc.fallThroughOrder() : alloc.layout();
     for (final (i, block) in blocks.indexed) {
       a.bind(labels[block.id]!);
       final ops = block.definitions;
@@ -546,6 +560,7 @@ final class _Emitter(
       case Return(:final value):
         if (alloc.tailCalls.contains(value)) return;
         _move(alloc.moveOf(value, .inRegister(_result(function.signature))));
+        if (fallThrough) return;
         if (_epilogue case final label?) {
           a.jump(label);
         } else {

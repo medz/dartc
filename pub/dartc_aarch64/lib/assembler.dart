@@ -39,7 +39,7 @@ enum Neon(final int opcode) {
 
 /// A64 instructions on physical registers. X and SIMD registers are each
 /// numbered from zero. Memory displacements and code positions are in bytes.
-final class Arm64Assembler() extends Assembler {
+final class Arm64Assembler([super.leaves]) extends Assembler {
   static const frame = a64.frame, stack = a64.sp;
   final _words = CodePages();
   final _branches = <(int, CodeLabel, int)>[];
@@ -53,15 +53,31 @@ final class Arm64Assembler() extends Assembler {
 
   @override
   Assembly finish([Map<String, int> symbols = const {}]) {
+    var layout = CallLayout.expand(leaves, _words, symbols, _refs, x64: false);
+    if (layout != null) {
+      final at = layout.offset;
+      for (final (pc, label, bits) in _branches) {
+        if (((at(label.offset) - at(pc)) >> 2).bitLength >= bits) {
+          layout = null;
+          break;
+        }
+      }
+    }
+    final words = layout?.code ?? _words;
+    int position(int pc) => layout?.offset(pc) ?? pc;
     for (final (at, label, bits) in _branches) {
-      final distance = (label.offset - at) >> 2;
+      final pc = position(at);
+      final distance = (position(label.offset) - pc) >> 2;
       if (distance.bitLength >= bits) {
         throw RangeError('Branch at $at cannot reach ${label.offset}.');
       }
-      _words.setWord(
-        at,
-        _words.readWord(at) | distance.toUnsigned(bits) << (bits == 19 ? 5 : 0),
+      words.setWord(
+        pc,
+        words.readWord(pc) | distance.toUnsigned(bits) << (bits == 19 ? 5 : 0),
       );
+    }
+    if (layout != null) {
+      return layout.finish(words.bytes(), symbols, safepoints);
     }
     return Assembly(
       TextSection.take(_words.bytes(), symbols, _refs, safepoints),

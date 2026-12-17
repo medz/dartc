@@ -134,6 +134,11 @@ assembleProgram(
   SsaCodeContract? contract,
 }) {
   final (:fragments, :imports) = code;
+  // A single-use leaf placed in its caller has no remaining definition or
+  // call relocation. Its name must not become a dynamic library import.
+  if (prefix != null && prefix.inlined.isNotEmpty) {
+    imports.removeAll(prefix.inlined.keys.map((site) => site.$2));
+  }
   final used = _requests.intersection(imports);
   for (final r in (prefix?.relocations ?? const <Relocation>[]).followedBy(
     fragments.expand((f) => f.relocations),

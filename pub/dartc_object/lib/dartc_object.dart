@@ -110,6 +110,9 @@ typedef FrameOutput = ({
   add,
 });
 
+/// A complete substitution at a call site, in the final instruction layout.
+typedef InlineSite = ({int pc, Uint8List bytes});
+
 /// Symbol and relocation offsets are in bytes from the start of [bytes].
 /// Each ADRP relocation precedes the relocations that use its page.
 /// [TextSection.take] transfers ownership of the completed machine code.
@@ -118,6 +121,7 @@ final class TextSection.take(
   Map<String, int> symbols,
   Iterable<Relocation> relocations, [
   Iterable<Safepoint> safepoints = const [],
+  Map<(String, String), InlineSite> inlined = const {},
 ]) {
   new(
     Uint8List bytes,
@@ -130,6 +134,7 @@ final class TextSection.take(
   final Map<String, int> symbols = .unmodifiable(symbols);
   final List<Relocation> relocations = .unmodifiable(relocations);
   final List<Safepoint> safepoints = .unmodifiable(safepoints);
+  final Map<(String, String), InlineSite> inlined = .unmodifiable(inlined);
 
   /// The ADRP feeding a low relocation can have its own addend. Fragments
   /// always name the symbol's page, even for loads beyond that page.

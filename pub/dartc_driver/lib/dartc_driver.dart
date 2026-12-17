@@ -19,6 +19,7 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/word_builder.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/verify.dart';
+import 'package:dartc_isa/dartc_isa.dart' show LeafCalls;
 import 'package:dartc_isa/allocation.dart'
     show
         calleeFrameBound,
@@ -295,6 +296,7 @@ final class SsaCodeContract({
   final bool allowsLegacy = false,
   final Set<(Declaration, Declaration)> callsToLegacy = const {},
   final Set<Declaration> calledFromLegacy = const {},
+  final Set<(Declaration, Declaration)> inlinedFromLegacy = const {},
   final void Function(int state, int layouts, int stackMaps)? onHeap,
 }) {
   /// Exact input bytes to the linker, without section padding.
@@ -319,7 +321,7 @@ final class SsaCodeContract({
     Iterable<Fragment> fragments,
     Map<Declaration, String> aliases, {
     Map<Declaration, String> imported = const {},
-    Iterable<Relocation> callers = const [],
+    TextSection? callers,
   }) {
     final emitted = {
       for (final fragment in fragments) fragment.symbol: fragment,
@@ -335,10 +337,20 @@ final class SsaCodeContract({
         'Missing SSA call from ${caller.name} to the existing compiler’s ${callee.name}.',
       );
     }
+    for (final (from, to) in inlinedFromLegacy) {
+      final site =
+          callers?.inlined[(imported[from], symbols[to] ?? aliases[to])];
+      if (site == null || !_matches(callers!.bytes, site.pc, site.bytes)) {
+        throw StateError('Missing inline body of ${to.name} in ${from.name}.');
+      }
+    }
     for (final body in calledFromLegacy) {
       final symbol = symbols[body] ?? aliases[body];
       if (!emitted.containsKey(symbol) ||
-          !callers.any((r) => r.kind.isCall && r.symbol == symbol)) {
+          callers == null ||
+          !callers.relocations.any(
+            (r) => r.kind.isCall && r.symbol == symbol,
+          )) {
         throw StateError(
           'Missing call from the existing compiler to SSA ${body.name}.',
         );
