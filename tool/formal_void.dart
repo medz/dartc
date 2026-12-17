@@ -1,14 +1,39 @@
 part of 'formal.dart';
 
-/// Observe the real display function through a private decimal sink,
-/// both with a local exit and with a separate completion block.
-void _checkVoidExits(
-  StringBuffer out,
-  MirFunction display,
-  MirFunction writer,
-) {
+/// Check the direct writer and the same call through a function that
+/// may return a different result.
+void _checkVoidExits(StringBuffer out, MirFunction direct) {
   const v = ValueId.new;
-  final name = writer.declaration;
+  const name = (library: 'test', name: 'write');
+  final writer = MirFunction(name, [
+    BasicBlock(
+      BlockId(0),
+      [v(0)],
+      [
+        (v(1), StaticCall(decimalLine, [v(0)])),
+        (v(2), NullLiteral()),
+      ],
+      Return(v(2)),
+    ),
+  ]);
+  final display = direct.withBlocks([
+    for (final b in direct.blocks)
+      BasicBlock(
+        b.id,
+        b.parameters,
+        [
+          for (final (id, op) in b.definitions)
+            (
+              id,
+              op is StaticCall && op.target == decimalLine
+                  ? StaticCall(name, op.arguments)
+                  : op,
+            ),
+        ],
+        b.end,
+        cold: b.cold,
+      ),
+  ]);
   final atoms = <MirOp, int>{};
   String encode(MirOp op) {
     if (op is NullLiteral) return '(.lit 0)';
@@ -23,6 +48,14 @@ void _checkVoidExits(
   }
 
   String dump(MirFunction f) => _leanBlocks(f, encode);
+  final result = forwardVoidExits(
+    [direct],
+    returnsNull: const {decimalLine, consoleLine},
+    terminates: commandError,
+  ).values.single;
+  out.writeln(
+    'example : voidExits.accepts ${dump(direct)} ${dump(result)} [] = true := by decide +kernel',
+  );
   final first = writer.blocks.single;
   final call = first.definitions.first;
   final split = writer.withBlocks([

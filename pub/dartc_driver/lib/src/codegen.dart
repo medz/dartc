@@ -173,8 +173,7 @@ final class _Codegen(
   /// Keep declaration order when inlining removes unreachable callees.
   Map<Declaration, MirFunction> _prepare(
     Iterable<Declaration> roots,
-    Map<Declaration, MirFunction> bodies,
-    Map<Declaration, MirOp> constantResults, {
+    Map<Declaration, MirFunction> bodies, {
     bool closed = true,
   }) {
     final pending = roots.toList();
@@ -184,8 +183,7 @@ final class _Codegen(
       final declaration = pending.removeLast();
       if (reached.containsKey(declaration)) continue;
       final body = bodies[declaration]!;
-      final next = (leaves?.inline(body, maxValues: _maxMirValues) ?? body)
-          .foldCalls(constantResults);
+      final next = leaves?.inline(body, maxValues: _maxMirValues) ?? body;
       if (!identical(next, body)) {
         _verifyMir(next, .libraryOptimization, closed: closed);
       }

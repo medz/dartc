@@ -16,7 +16,10 @@ extension on _Builder {
         IntegerText(literals, expressions.map((e) => _expression(e))),
       );
     }
-    final e = expressions.single;
+    return _asText(expressions.single);
+  }
+
+  ValueId _asText(Expression e) {
     final value = _expression(e);
     return switch (_kind(e)) {
       _Value.string => value,

@@ -1,8 +1,8 @@
 part of '../dartc_runtime.dart';
 
-/// An internal SDK operation after bounds and representation checks. Both
-/// byte arrays stay live in the owning isolate until the call returns.
-const moveMemory = (library: 'dart:_internal', name: 'moveMemory');
+/// Move a checked byte range. The caller keeps both buffers live until
+/// all workers have joined, including when the ranges overlap.
+const moveMemory = (library: 'dartc:runtime', name: 'moveMemory');
 const _copyRange = (library: 'dartc:runtime', name: 'copyRange');
 const moveBytes = (library: 'libc', name: 'memmove');
 

@@ -39,6 +39,9 @@ const updateProperty = (library: 'dartc:runtime', name: 'updateProperty');
 const propertyRead = CallSignature(references: {0, 1}, returnsReference: true);
 const propertyUpdate = CallSignature(references: {0, 1, 2});
 
+/// Write one UTF-8 string followed by a line feed in the root zone.
+const consoleLine = (library: 'dartc:runtime', name: 'consoleLine');
+
 /// A command borrows its zero-terminated argument bytes until it exits.
 const parseArgument = (library: 'dartc:runtime', name: 'parseArgument');
 const commandError = (library: 'dartc:runtime', name: 'commandError');

@@ -33,12 +33,6 @@ List<LirFunction> _helpers(
   if (called.contains(_serviceSymbol(detachEvents))) eventRemoval(local: local),
   if (called.contains(_serviceSymbol(consoleLine)))
     writeConsoleLine(lineBytes, linux: target.system == .linux),
-  for (final accessor in [getConsoleHook, setConsoleHook])
-    if (called.contains(_serviceSymbol(accessor)))
-      consoleHook(
-        accessor,
-        writable: called.contains(_serviceSymbol(setConsoleHook)),
-      ),
 ];
 
 enum _Arguments() {
@@ -178,7 +172,6 @@ CommandImage _linkCommand(
       ...image.constants,
     },
     zeroFill: {
-      if (called.contains(_serviceSymbol(setConsoleHook))) consoleHookSlot: 8,
       if (bindingBytes != 0) bindingData: bindingBytes,
       ...image.zeroFill,
     },

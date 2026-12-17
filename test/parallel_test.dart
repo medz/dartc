@@ -4,6 +4,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dartc_driver/dartc_driver.dart' show moveMemory;
 import 'package:test/test.dart';
 
 import 'support/compile.dart';
@@ -344,7 +345,7 @@ void main() {
     Future<String> compile(String name) => buildMixed(
       'test/parallel/$name.dart',
       {},
-      sdkBodies: {(library: 'dart:_internal', name: 'moveMemory')},
+      services: {moveMemory},
       options: parallel,
     );
     final program = await compile('transfer');

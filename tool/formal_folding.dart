@@ -5,9 +5,9 @@ part of 'formal.dart';
 Future<int> _foldedBodies(List<String> lines) async {
   final lib = await _userMir('bench/programs/sieve.dart');
   final main = lib.keys.singleWhere((d) => d.name == 'main');
-  final print = lib[main]!.callees.singleWhere(
-    (d) => d.name == 'print<integer>',
-  );
+  if (!lib[main]!.callees.contains(consoleLine)) {
+    throw StateError('Missing console output.');
+  }
   final tags = <int>{};
   for (final body in lib.values) {
     for (final block in body.blocks) {
@@ -34,7 +34,8 @@ Future<int> _foldedBodies(List<String> lines) async {
       for (final body in bodies) body.declaration: body.parameters.length,
       allocateBytes: 2,
       commandError: 1,
-      print: 1,
+      consoleLine: 1,
+      decimalText: 2,
     });
   }
   var checked = 0;

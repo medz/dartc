@@ -111,10 +111,16 @@ final class FunctionTable(
     final owner = element.enclosingElement;
     final (unit, node) = declared ?? _declarations[owner as InterfaceElement]!;
     final function = _functions[(element, level)]!;
-    final leaf = element is TopLevelFunctionElement
-        ? _scope.linked?.entries[ssa.declarationOf(element)]
-        : null;
-    if (leaf != null) return _forward(function, leaf);
+    if (_scope.linked case final linked?
+        when element is TopLevelFunctionElement) {
+      final id = switch (ssa.declarationOf(element)) {
+        (library: 'dart:_internal', name: 'moveMemory') => ssa.moveMemory,
+        final id => id,
+      };
+      if (linked.entries[id] case final target?) {
+        return _forward(function, target);
+      }
+    }
     final builder = FunctionBuilder(
       unit,
       function,

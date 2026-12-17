@@ -33,12 +33,7 @@ extension DartLinkage on ObjectPlan {
       for (final e in _functions.entries)
         if (e.value.bindingWords.isEmpty) e.key: e.value,
     });
-    final prepared = _code._prepare(
-      candidates.keys,
-      candidates,
-      const {},
-      closed: false,
-    );
+    final prepared = _code._prepare(candidates.keys, candidates, closed: false);
     final names = <TopLevelFunctionElement, String>{};
     for (final MapEntry(key: id, value: target) in _mir.managedCalls.entries) {
       if (!_functions.containsKey(id) &&

@@ -27,10 +27,7 @@ _Frame _nativeFrame(MirFunction body, HeapCalls calls) {
   );
 }
 
-final class _IntegerFrames(
-  final Map<Declaration, MirFunction> bodies, {
-  final Map<Declaration, MirOp> constants = const {},
-}) {
+final class _IntegerFrames(final Map<Declaration, MirFunction> bodies) {
   final _frames = <Declaration, _Frame>{};
   late final _inliner = LeafInliner(bodies);
   late final _calls = _heapCalls(bodies);
@@ -44,10 +41,7 @@ final class _IntegerFrames(
     final body = bodies[id]!;
     final plain = _nativeFrame(body, _calls);
     final optimized = _nativeFrame(
-      _inliner
-          .inline(body, maxValues: _maxMirValues)
-          .foldCalls(constants)
-          .optimize(),
+      _inliner.inline(body, maxValues: _maxMirValues).optimize(),
       _calls,
     );
     return (
@@ -65,12 +59,6 @@ final _commandServiceFrames = {
       _heapFrames[allocateObject]!,
   detachEvents: wordServiceFrameBound(eventRemoval()),
   consoleLine: consoleFrameBound(),
-  getConsoleHook: integerFrameBound(
-    consoleHook(getConsoleHook, writable: true),
-  ),
-  setConsoleHook: integerFrameBound(
-    consoleHook(setConsoleHook, writable: true),
-  ),
   decimalText: integerFrameBound(formatDecimal()),
 };
 

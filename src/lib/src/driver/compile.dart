@@ -218,9 +218,6 @@ ObjectPlan _plan(
   refuseInitializer: (init, message) => throw CompileFailure([
     SourceProblem(init.path, init.line, init.column, message),
   ]),
-  sdkUnits: (e) => program.sdk
-      .where((l) => l.element.uri == e.uri)
-      .expand((l) => l.units.map((u) => u.ast)),
 );
 
 typedef _LibraryBuild = ({Uint8List bytes, String header});

@@ -1,28 +1,13 @@
 part of 'formal.dart';
 
-/// Only the two user bodies are read. Supply a private, one-argument
-/// decimal sink to exercise the last projection without a library body.
+/// Use the command's real decimal conversion and writer.
 Future<void> _checkBatches(StringBuffer out) async {
   final user = await _userMir('test/parallel/output.dart');
   MirFunction body(String name) =>
       user.values.singleWhere((f) => f.declaration.name == name).optimize();
-  final original = body('main'), display = body('display');
-  final sink = display.callees.singleWhere(
-    (d) => d != parseArgument && d != commandError,
-  );
-  const v = ValueId.new;
-  final writer = MirFunction(sink, [
-    BasicBlock(
-      BlockId(0),
-      [v(0)],
-      [
-        (v(1), StaticCall(decimalLine, [v(0)])),
-        (v(2), NullLiteral()),
-      ],
-      Return(v(2)),
-    ),
-  ]);
-  _checkVoidExits(out, display, writer);
+  final original = body('main');
+  final display = decimalOutputs([body('display')]).values.single;
+  _checkVoidExits(out, display);
   var checked = 0;
   final rand = Random(364);
   for (final (start, stop, stride) in [
@@ -34,14 +19,14 @@ Future<void> _checkBatches(StringBuffer out) async {
     final caller = _progression(original, start, stop, stride);
     final loop = repeatedCall(caller)!;
     _checkSchedule(out, caller, loop, display.declaration, start, stop, stride);
-    final inputs = CallInputs(_byDeclaration([caller, display, writer]), [
+    final inputs = CallInputs(_byDeclaration([caller, display]), [
       caller.declaration,
     ]);
     for (final target in Target.values) {
       final linux = target != Target.macosArm64;
       final plan = lineCommand(inputs, linux: linux, vector: true)!;
       final producer = plan.producers.values.single;
-      if (checked == 0) _projectedLine(out, display, producer, sink);
+      if (checked == 0) _projectedLine(out, display, producer, decimalLine);
       final arities = {
         ...plan.arities,
         display.declaration: 1,
@@ -70,7 +55,7 @@ Future<void> _checkBatches(StringBuffer out) async {
       }
     }
   }
-  _refuseBatches(original, display, writer);
+  _refuseBatches(original, display);
   _rewrote(checked, 'batches of decimal lines');
 }
 
@@ -180,7 +165,7 @@ void _projectedLine(
   );
 }
 
-void _refuseBatches(MirFunction f, MirFunction display, MirFunction writer) {
+void _refuseBatches(MirFunction f, MirFunction display) {
   for (final g in [
     _progression(f, 3, 9, 2, changing: true),
     _progression(f, 0, 3, 0),
@@ -197,9 +182,7 @@ void _refuseBatches(MirFunction f, MirFunction display, MirFunction writer) {
           (id, o is IntAnd ? IntAdd(o.left, o.right) : o),
       ], b.end),
   ]);
-  final inputs = CallInputs(_byDeclaration([f, unsafe, writer]), [
-    f.declaration,
-  ]);
+  final inputs = CallInputs(_byDeclaration([f, unsafe]), [f.declaration]);
   if (lineCommand(inputs, linux: false, vector: true) != null) {
     throw StateError('Unbounded result aliases a command error.');
   }

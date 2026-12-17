@@ -3,11 +3,7 @@ import 'dart:typed_data';
 
 import 'package:analyzer/dart/ast/ast.dart' show CompilationUnit;
 import 'package:analyzer/dart/element/element.dart'
-    show
-        FieldElement,
-        InterfaceElement,
-        LibraryElement,
-        TopLevelFunctionElement;
+    show FieldElement, InterfaceElement, TopLevelFunctionElement;
 import 'package:dartc/compiler_api.dart' show Target;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_ffi/dartc_ffi.dart'
@@ -53,6 +49,7 @@ export 'package:dartc_ffi/dartc_ffi.dart';
 export 'package:dartc_frontend/dartc_frontend.dart'
     show LibraryResolver, declarationOf;
 export 'package:dartc_ir/ssa.dart' show Declaration;
+export 'package:dartc_runtime/dartc_runtime.dart' show moveMemory;
 export 'package:dartc_ir/verify.dart' show SsaVerificationError;
 export 'package:dartc_object/bytes.dart' show ByteImage;
 export 'package:dartc_object/dartc_object.dart' show DataFragment, NativeObject;
@@ -104,7 +101,6 @@ final class ObjectPlan(
   final ({int resident, int? maximum}) parallel = (resident: 0, maximum: 0),
   final TopLevelFunctionElement? entry,
   required List<CExport<Object?>> cExports,
-  Iterable<CompilationUnit> Function(LibraryElement)? sdkUnits,
   final Never Function(BindingInitializer, String)? refuseInitializer,
   bool? verifiesSsa,
 }) {
@@ -132,8 +128,6 @@ final class ObjectPlan(
     _mir = LibraryMir(
       units,
       entry: entry,
-      sdkUnits: sdkUnits,
-      services: entry == null ? const {} : libraryServices,
       signatures: _code._signatures,
       scalarFunctions: _code._scalars,
     );
@@ -219,11 +213,7 @@ final class ObjectPlan(
     if (missing != null) {
       return _fallback('SSA cannot emit ${missing.name}', missing);
     }
-    final prepared = _code._prepare(
-      [root],
-      selected,
-      simplifies ? constantServiceResults(reached) : const {},
-    );
+    final prepared = _code._prepare([root], selected);
     return _code._command(
       root,
       prepared,
@@ -307,7 +297,7 @@ final class ObjectPlan(
     final layout = _bindingLayout(bodies.values);
     final ((:fragments, :imports), _, _) = _code._compile(
       roots,
-      _code._prepare(roots, bodies, const {}),
+      _code._prepare(roots, bodies),
       bindings: layout,
       contract: contract,
     );

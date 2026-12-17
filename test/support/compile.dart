@@ -35,6 +35,22 @@ export 'package:dartc_compiler/driver.dart'
 final target = hostTarget!;
 final _sdk = packagedSdk(target);
 
+SourceSnapshot? _analysis;
+
+/// The checkout's programs share one analysis of the libraries. Files that
+/// a test writes can change, so the build reads those itself.
+Future<SourceProgram?> _checkout(String path) async {
+  final file = File(path).resolveSymbolicLinksSync();
+  final root = Directory.current.resolveSymbolicLinksSync();
+  if (!file.startsWith('$root/')) return null;
+  final analysis = _analysis ??= SourceSnapshot(
+    file,
+    await _sdk,
+    File.fromUri((await Isolate.packageConfig)!).path,
+  );
+  return analysis.load(file);
+}
+
 /// Builds the program at [path] into a temporary directory.
 ///
 /// Throws [CompileFailure] if the program has an error or `pub/` does not
@@ -48,6 +64,7 @@ Future<String> build(
     path,
     await _sdk,
     options ?? CompileOptions(target: target),
+    program: await _checkout(path),
     onlySsa: true,
     contract: contract,
   );
@@ -117,7 +134,7 @@ String _written(Uint8List bytes) {
 Future<String> buildMixed(
   String path,
   Set<String> bodies, {
-  Set<({String library, String name})> sdkBodies = const {},
+  Set<({String library, String name})> services = const {},
   Set<(String, String)> callsToLegacy = const {},
   Set<String> calledFromLegacy = const {},
   CompileOptions? options,
@@ -127,10 +144,11 @@ Future<String> buildMixed(
     path,
     await _sdk,
     options ?? CompileOptions(target: target),
+    program: await _checkout(path),
     contract: SsaExecutableContract(
       requiredBodies: {
         for (final name in bodies) (library: library, name: name),
-        ...sdkBodies,
+        ...services,
       },
       calledFromLegacy: {
         for (final name in calledFromLegacy) (library: library, name: name),

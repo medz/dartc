@@ -73,17 +73,11 @@ extension _BindingPlan on ObjectPlan {
       );
     }
     if (_mir.typedGuards.any(bodies.containsKey)) {
-      // A closed command's console hook cannot be called when it remains null.
-      // Analyze the live call edges, but count frames in both emission modes.
-      final constants = entry == null
-          ? const <Declaration, MirOp>{}
-          : constantServiceResults(_references(bodies, roots));
       // A runtime allocation and a child call use the same caller frame,
       // but their own frames are never present at the same time.
-      final guarded = _IntegerFrames(bodies, constants: constants);
       final bounded = _integerReturns(
-        bodies.values.map((body) => body.foldCalls(constants)),
-        frame: guarded.at,
+        bodies.values,
+        frame: frames.at,
         knownStackFrames: entry == null ? const {} : _commandServiceFrames,
       ).boundedStack;
       final unchecked = _references(

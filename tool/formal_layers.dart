@@ -35,8 +35,7 @@ Future<int> _layers(List<String> lines) async {
     final inputs = CallInputs(_byDeclaration(bodies), [owner], closed: calls);
     final counts = {
       for (final f in library.values) f.declaration: f.parameters.length,
-      for (final f in main.callees)
-        if (f.name.startsWith('print<')) f: 1,
+      consoleLine: 1,
       allocateObject: 2,
       decimalText: 2,
       commandError: 1,

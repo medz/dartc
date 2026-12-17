@@ -461,11 +461,12 @@ is either a pointer or a signed distance between two symbols. Writers
 need no knowledge of the Dart objects, dispatch tables or runtime
 services that produced these references.
 
-The native linkers place each unmodified section in the final byte buffer.
-The [relocator](pub/dartc_linker/lib/dartc_linker.dart) patches bounded
-views at the assigned file offsets, using the virtual address for each
-instruction. ELF can append its fixup tape after the constants. Mach-O
-signs the image after relocation. The original object stays immutable.
+The native linkers assign file offsets and virtual addresses before writing.
+The [relocator](pub/dartc_linker/lib/dartc_linker.dart) copies only sections
+that need patching. The command streams the sections to a temporary file.
+Mach-O hashes pages in file order and appends the signature. Once the last
+write succeeds, the command publishes the executable with a rename. In-memory
+clients can collect the same sections into one buffer.
 
 Mach-O objects, libraries and executables use the same
 [build version](pub/dartc_object/lib/src/macho.dart). The minimum system is
@@ -518,18 +519,13 @@ On Linux, `dartc_linux` supplies the entry that passes the initial stack's
 arguments and the dynamic loader's finalizer to `__libc_start_main`.
 On macOS, LC_MAIN names the C entry directly.
 
-In `print(step(args.length, -1))`, an ordinary resolved call reaches the pinned
-Dart body of `dart:core.print(Object?)`. The front end builds a body for the
-argument representation supplied by the caller, including when a user function
-forwards an `Object?`. Its interpolation converts an integer into a counted UTF-8
-view in the caller's frame. This representation is available to calls that
-borrow the view for their duration. The native slice accepts integer and
-synchronous void returns; escaping string results need a different lifetime.
+For `print(step(args.length, -1))`, the front end identifies the public
+`dart:core.print` declaration and uses the same text conversion as string
+interpolation. A closed command running in the root zone writes the result
+and a line feed to stdout. Code that can install a zone handler requires
+zone dispatch. An open caller cannot assume the root zone.
 
-The standard-library body selects a callback or the default console sink.
-`dartc_runtime` supplies integer conversion and the nullable callback slot.
-When no reachable setter can change that slot, the optimizer can substitute its
-initial null value and eliminate the unused branch. The console sink sends short
+The console sink sends short
 lines with one `write` and borrows long strings for `writev`. If stdout would
 block, the sink waits for it to become writable and resumes at the first
 unwritten byte. When the callers

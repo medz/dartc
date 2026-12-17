@@ -41,6 +41,7 @@ final class _LocalEffects(final StringBuffer out) {
       IntLiteral(:final value) => (IntLiteral, value),
       IntAdd() ||
       IntSubtract() ||
+      IntToString() ||
       NullLiteral() ||
       ListLength() => op.runtimeType,
       _ => throw StateError('Unmodelled scalar operation $op'),

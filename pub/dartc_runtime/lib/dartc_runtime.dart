@@ -24,18 +24,11 @@ part 'src/transfers.dart';
 /// A closed program owns one zero-filled block for its root isolate.
 const bindingData = 'dartc.bindings';
 
-/// Library implementation boundaries named by the pinned SDK declarations.
-const consoleLine = (library: 'dart:_internal', name: 'printToConsole');
-const getConsoleHook = (library: 'dart:_internal', name: 'get:printToZone');
-const setConsoleHook = (library: 'dart:_internal', name: 'set:printToZone');
-
 /// Word counts of calls implemented by the runtime at the library boundary.
 const libraryServices = {
   parseArgument: 2,
   commandError: 1,
   consoleLine: 1,
-  getConsoleHook: 0,
-  setConsoleHook: 1,
   readProperty: 2,
   updateProperty: 3,
   detachEvents: 2,
@@ -47,15 +40,6 @@ const libraryServices = {
 };
 const decimalLine = (library: 'dartc:runtime', name: 'decimalLine');
 const decimalText = (library: 'dartc:runtime', name: 'decimalText');
-const consoleHookSlot = 'dartc.consoleHook';
-
-/// The slot starts null and only its setter changes it. External services in
-/// this command have no callback registration entry outside the closed graph.
-Map<Declaration, MirOp> constantServiceResults(Set<Declaration> references) => {
-  if (references.contains(getConsoleHook) &&
-      !references.contains(setConsoleHook))
-    getConsoleHook: NullLiteral(),
-};
 
 /// An unsigned byte length followed by UTF-8. The supported string operations
 /// borrow this view for the duration of a call, including embedded zero bytes.
@@ -126,24 +110,4 @@ WordBlock decimalDigits(
   negative.add(StoreWord(minus, negative.number(45), .byte));
   negative.end = Jump(finish.edge([minus]));
   return finish;
-}
-
-/// A zero-initialized callback slot. A closed program with no reachable setter
-/// can read the initial value directly. The setter and getter share storage.
-LirFunction consoleHook(Declaration target, {required bool writable}) {
-  final f = WordBuilder(target);
-  final writes = target == setConsoleHook;
-  final b = f.block(writes ? 1 : 0);
-  final zero = b.number(0);
-  var result = zero;
-  if (writable) {
-    final address = b.add(DataAddress(consoleHookSlot));
-    if (writes) {
-      b.add(StoreWord(address, b.parameters.single, .word));
-    } else {
-      result = b.add(LoadWord(address, .word));
-    }
-  }
-  b.end = Return(result);
-  return f.finish();
 }

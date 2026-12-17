@@ -112,8 +112,6 @@ Declaration _instance(ExecutableElement e, List<_Kind> types) {
 final class LibraryMir(
   final Iterable<CompilationUnit> units, {
   final TopLevelFunctionElement? entry,
-  final Iterable<CompilationUnit> Function(LibraryElement)? sdkUnits,
-  final Map<Declaration, int> services = const {},
   final Map<Declaration, int>? signatures,
   final Set<Declaration>? scalarFunctions,
 }) {
@@ -125,9 +123,8 @@ final class LibraryMir(
 
   Declaration _request(ExecutableElement e, List<_Kind> args) {
     final id = _instance(e, args);
-    final external = services[id];
-    signatures?[id] = external ?? args.length;
-    if (external == null && !declarations.containsKey(id)) {
+    signatures?[id] = args.length;
+    if (!declarations.containsKey(id)) {
       declarations[id] = e;
       _pending.add((id, args));
     }
@@ -257,7 +254,6 @@ final class LibraryMir(
   late final _nodes = {
     for (final n in _userFunctions) n.declaredFragment!.element: n,
   };
-  final _read = <LibraryElement>{};
 
   MirFunction? _build(
     ExecutableElement element,
@@ -267,11 +263,6 @@ final class LibraryMir(
     _Request request,
   ) {
     final builder = _Builder(element, executable, request, this);
-    if (element.library.isInSdk && _read.add(element.library)) {
-      for (final n in _functions(sdkUnits?.call(element.library) ?? [])) {
-        _nodes[n.declaredFragment!.element] = n;
-      }
-    }
     MirFunction function;
     try {
       if (element

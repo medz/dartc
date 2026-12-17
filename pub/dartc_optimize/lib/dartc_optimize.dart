@@ -18,37 +18,6 @@ part 'src/scalars.dart';
 part 'src/scopes.dart';
 
 extension MirOptimization on MirFunction {
-  /// Substitutes effect-free constant results known for this closed program.
-  /// Argument definitions stay in order. A known test visits only its live arm.
-  MirFunction foldCalls(Map<Declaration, MirOp> results) {
-    if (results.isEmpty || !callees.any(results.containsKey)) return this;
-    final constants = <ValueId, MirOp>{};
-    final folded = <BasicBlock<MirOp>>[];
-    for (final b in blocks) {
-      final defs = <(ValueId, MirOp)>[];
-      for (final (v, op) in b.definitions) {
-        final replacement = switch (op) {
-          StaticCall(:final target) => results[target] ?? op,
-          IsNull(:final value) when constants[value] is NullLiteral =>
-            IntLiteral(1),
-          _ => op,
-        };
-        if (replacement is NullLiteral || replacement is IntLiteral) {
-          constants[v] = replacement;
-        }
-        defs.add((v, replacement));
-      }
-      var end = b.end;
-      if (end case Branch(:final condition, :final yes, :final no)) {
-        if (constants[condition] case IntLiteral(:final value)) {
-          end = Jump(value == 0 ? no : yes);
-        }
-      }
-      folded.add(BasicBlock(b.id, b.parameters, defs, end));
-    }
-    return withBlocks(_reachable(folded));
-  }
-
   /// Folds local projections, turns sums of returned self calls and objects
   /// made around them into loops, and bypasses empty arms of conditionals.
   MirFunction optimize() {
