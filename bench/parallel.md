@@ -561,4 +561,3 @@ processors, [Linux affinity](https://man7.org/linux/man-pages/man2/sched_getaffi
 the host load average and creation latency at batch boundaries. A shared
 cursor lets a faster participant take more slices. The papers' theoretical
 bounds require a different scheduler and do not apply to this estimate.
-[Formal scope](../formal/README.md#native-call-groups-and-ranges)

@@ -5,7 +5,7 @@
 
 ## Verification
 
-<!-- List checks run. For algorithms link the proof and checker on actual output. -->
+<!-- List checks run. -->
 
 ## Native acceptance
 

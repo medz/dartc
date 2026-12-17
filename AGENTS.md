@@ -10,7 +10,6 @@ dart test -P conformance                      # co19 through pub/ alone
 dart test -P conformance-mixed                # co19 in the default mixed build; tool/co19_report.dart totals the JSON reports
 dart test -P conformance-both                 # both builds per entry; CO19_SHARD=0/16 selects the first of 16 workers
 cd fuzz && dart run dartc_fuzz --seconds 600  # compares generated programs with the official dart
-dart run tool/formal.dart                     # Lean proofs, checked against the code, with the Lean tool/setup.dart pins
 seed=/absolute/path/to/verified/dartc
 mkdir -p build
 "$seed" tool/build.dart -o build/dartc-build
@@ -50,8 +49,4 @@ The `native` tests cover guarantees on each supported host. A refusal or skip ca
 - The other tests in `test/` are for what users see besides the language: the command, and libraries called from C.
 - A package's contract is tested in `pub/<package>/test/` through its documented entry points.
 - An object test names the functions `pub/` must build.
-- SSA is verified whenever asserts are on, as in every test. Algorithms are proved in `formal/lean`. A proof binds code through `dart run tool/formal.dart`, which has Lean check what the code produces with a checker it proves sound; `tool/setup.dart` pins Lean.
-
-## Style
-
-Dart 3.14 throughout: primary constructors, dot shorthands, null-aware elements, records and patterns. Comments are short plain sentences that say what something is for. Commits follow Conventional Commits.
+- SSA is verified whenever asserts are on, as in every test.

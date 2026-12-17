@@ -59,7 +59,6 @@ members, and each package declares its own dependencies. In this layout,
 | `third_party/` | Third-party checkouts. The `language/` submodule pins the Dart language specification and adopted feature specifications; `co19/` pins the official conformance suite. |
 | `tool/` | Workspace commands: building dartc with itself, packaging releases and generating library data. |
 | `fuzz/` | A workspace package that compares generated programs built by dartc with the official `dart`. |
-| `formal/` | Lean proofs of algorithms. `tool/formal.dart` has Lean check what the code produces. |
 | `patches/` | Patches to Pub dependencies in Patchwork's format, including the analyzer patch. |
 | `bench/` | A workspace package that compares executable size, peak RSS and run time for fixed applications and small programs built by dartc and the Dart SDK. |
 | `test/` | co19 through `pub/`, programs that record decisions and regressions, and tests of the command and C callers. |
@@ -165,8 +164,7 @@ exercise the distinct contracts.
 
 Deliver [native parallelism](https://github.com/medz/dartc/issues/392) with
 each capability. Demonstrate actual overlap on eligible work, a required
-serial case and the cost including startup and join. Bind new algorithms to
-their [proofs](formal/README.md) through the implementation that runs.
+serial case and the cost including startup and join.
 
 ## From a Dart function to machine code
 
@@ -621,8 +619,7 @@ have explicit edge kinds. A reachable key can make its associated value
 reachable, so marking continues until no new keys are found. Unreachable
 weak targets can then be cleared. Detach cancels matching registrations.
 Dart callbacks are discretionary. Native resource ownership must account
-for both collection and shutdown. [Formal checks](formal/README.md)
-cover the layout, generated calls, root locations and lifetime transitions.
+for both collection and shutdown.
 
 ### Main stack on Linux
 
@@ -726,7 +723,7 @@ imports from the caller still select the bridge bodies to emit.
 The public Dart binding can separately isolate a blocking call into the compiler
 library. That boundary has no role in scheduling a batch.
 
-[Measurements and coverage](bench/parallel.md) · [Formal checks](formal/README.md#native-call-groups-and-ranges)
+[Measurements and coverage](bench/parallel.md)
 
 ## Integration with the existing compiler
 

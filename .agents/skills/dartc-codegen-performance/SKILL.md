@@ -97,10 +97,7 @@ indirect results where used. Check the platform ABI for macOS ARM64,
 Linux ARM64 and System V AMD64 on Linux x64. Never reuse one target's
 register list as the specification of another.
 
-Prove the rule in `formal/lean`. Model the required instructions in
-`formal/lean/dartc/aarch64` or `formal/lean/dartc/x86_64`. A shared MIR
-proof can cover multiple consumers. Check each concrete encoding that
-the result depends on. Drop a candidate whose equivalence cannot be shown.
+Check each concrete encoding that the result depends on. Drop a candidate whose equivalence cannot be shown.
 
 ## 5. Rule
 
@@ -111,14 +108,9 @@ Find the fact that made the candidate valid, and the stage of `pub/` that alread
 
 The rule's conditions use only facts that stage has. It may use no fact about the whole program's heap, and it may not ask an earlier stage to run again. A rule whose effect comes from a tuned constant, threshold or budget is not a rule.
 
-## 6. Proof bound to code
+## 6. Check generated code
 
-Use one of two forms, both run by `dart run tool/formal.dart`:
-
-- **Rule.** A Lean theorem shows that every match that meets the conditions satisfies the statement of step 4. `tool/formal.dart` runs the `pub/` code on generated inputs, and Lean checks that each output is an instance of that rule.
-- **Translation validation.** A Lean theorem shows that a checker accepts only outputs that satisfy the statement. `tool/formal.dart` runs the `pub/` code on generated inputs, and Lean's kernel decides the checker on each output. `formal/lean/dartc/aarch64/parallel_moves.lean` and `sequenceMoves` work this way.
-
-A comment that names a proof does not bind it. Implement the rule in its `pub/` package, with a test of the package's public entry point. Conformance and fuzzing check whole programs.
+Implement the rule in its `pub/` package, with a test of the package's public entry point. Conformance and fuzzing check whole programs.
 
 ## 7. Measure again
 
@@ -152,7 +144,6 @@ for an example of reporting a correct result that missed C speed on all hosts.
 
 Review has found these in generated programs; check them first.
 
-- An algorithm without a proof bound through `tool/formal.dart`. Use the formal binding skill.
 - A stress option that misses a case: `collectsAlways` must collect before the first allocation too, and after any state a region or a collection restores.
 - An immediate at the edge of its field: a signed offset that equals the field's bound, a frame offset folded past it.
 - A relocation that loses a carry: a page offset that one ADRP shares between accesses must stay within its page.

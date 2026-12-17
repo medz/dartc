@@ -125,7 +125,6 @@ extension on _Lowering {
 /// functions with what they may store into for the parameters those store
 /// into. A function that stores into none retains nothing it allocates: once
 /// a call to it returns, what it allocated is reachable only from its result.
-/// `formal/lean/dartc/optimize/regions.lean` proves what that means.
 Map<Declaration, Set<int>> storedParameters(
   Map<Declaration, MirFunction> bodies,
 ) {
