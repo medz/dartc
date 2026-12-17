@@ -162,6 +162,7 @@ assembleProgram(
     leaves: leaves,
     privateFunctions: privateFunctions,
   );
+  fragments.clear();
   final constants = {
     ...?stack?.data,
     if (heap != null) ...heap._constants(text, frames),

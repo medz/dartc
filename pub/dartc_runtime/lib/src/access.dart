@@ -53,28 +53,8 @@ extension _Memory on WordBlock {
   ValueId wordIndex(ValueId start, ValueId address) =>
       add(RotateRightI64(distance(start, address), 3));
 
-  ValueId contains(
-    ValueId heap,
-    ValueId base,
-    ValueId end,
-    ValueId address,
-    bool reuse,
-  ) {
-    final index = wordIndex(base, address);
-    final low = wordIndex(base, end);
-    if (!reuse) return add(UnsignedLessI64(index, low));
-    final high = wordIndex(base, add(LoadWord(heap, .word, _back)));
-    final cap = add(SelectI64(end, number(_reserve ~/ 8), number(0)));
-    return inParts(index, low, high, cap);
-  }
-
-  // The two frontiers never cross. The interval containing an index
-  // determines which exclusive upper bound it must satisfy.
-  ValueId inParts(ValueId index, ValueId low, ValueId high, ValueId cap) {
-    final first = add(UnsignedLessI64(index, high));
-    final bound = add(SelectI64(first, low, cap));
-    return add(UnsignedLessI64(index, bound));
-  }
+  ValueId contains(ValueId base, ValueId end, ValueId address) =>
+      add(UnsignedLessI64(wordIndex(base, address), wordIndex(base, end)));
 
   ValueId word32(ValueId base, ValueId index) =>
       add(LoadWord(add(AddI64(base, add(MulI64(index, number(4))))), .word32));
@@ -108,7 +88,7 @@ LirFunction _contains(HeapPlan plan) {
   final h = b.add(DataAddress(heapState));
   final base = b.add(LoadWord(h, .word, _start));
   final end = b.add(LoadWord(h, .word, plan._rootless ? _limit : _end));
-  b.end = Return(b.contains(h, base, end, b.parameters.single, plan.indexed));
+  b.end = Return(b.contains(base, end, b.parameters.single));
   return f.finish();
 }
 

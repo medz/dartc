@@ -24,7 +24,7 @@ final class _Collector(
   final f = WordBuilder(collectGarbage);
   late final ValueId heap, start, end, bottom;
   late final ValueId lines, layouts, low;
-  late final ValueId far, color, markedHeader;
+  late final ValueId color, markedHeader;
 
   bool get reuse => features.plan.indexed;
 
@@ -43,9 +43,6 @@ final class _Collector(
     end = young.add(LoadWord(heap, .word, _end));
     final full = f.block(), walk = f.block();
     low = young.wordIndex(start, end);
-    if (reuse) {
-      far = young.wordIndex(start, young.add(LoadWord(heap, .word, _back)));
-    }
     bottom = young.offset(start, _work);
     final old = young.add(LoadWord(heap, .word, _old));
     var threshold = young.add(LoadWord(heap, .word, _threshold));
@@ -75,8 +72,7 @@ final class _Collector(
     full.add(
       StoreWord(heap, full.add(SubI64(full.number(3), prior)), .word, _epoch),
     );
-    final upper = reuse ? _clearUpper(walk) : walk;
-    _clear(full, lowStart, bottom, upper);
+    _clear(full, lowStart, bottom, walk);
     full.add(StoreWord(heap, full.number(0), .word, _old));
     // Marking everything from the roots needs no remembered objects.
     full.add(StoreWord(heap, bottom, .word, _workTop));
@@ -96,24 +92,6 @@ final class _Collector(
     return f.finish();
   }
 
-  /// Clear only the part reached by the upper allocation frontier.
-  WordBlock _clearUpper(WordBlock walk) {
-    final upper = f.block(), clear = f.block();
-    upper.end = Branch(
-      upper.add(SignedLessI64(far, upper.number(_reserve ~/ 8))),
-      clear.edge(),
-      walk.edge(),
-    );
-    final bytes = clear.add(UnsignedDivideI64(far, clear.number(_granule)));
-    _clear(
-      clear,
-      clear.offset(bottom, -_reserve ~/ (8 * _granule)),
-      clear.add(SubI64(bottom, bytes)),
-      walk,
-    );
-    return upper;
-  }
-
   void _open(WordBlock mapped, ValueId block) {
     final last = mapped.offset(block, _chunk);
     mapped.grant(heap, block);
@@ -122,11 +100,7 @@ final class _Collector(
     mapped.add(StoreWord(heap, last, .word, _end));
     mapped.add(StoreWord(heap, mapped.number(1), .word, _epoch));
     if (reuse) {
-      final back = mapped.offset(block, _reserve);
-      mapped.add(StoreWord(heap, back, .word, _back));
-      mapped.add(StoreWord(heap, back, .word, _bscan));
       mapped.add(StoreWord(heap, last, .word, _scan));
-      mapped.add(StoreWord(heap, last, .word, _edge));
       mapped.add(StoreWord(heap, mapped.number(_chunk), .word, _spent));
     }
     mapped.add(StoreWord(heap, mapped.offset(block, _work), .word, _workTop));
@@ -171,18 +145,12 @@ final class _Collector(
     final budget = _allowance(budgeted, marked, before);
     budgeted.add(StoreWord(heap, budget, .word, _budget));
     budgeted.end = Jump(sized.edge());
-    final back = reuse
-        ? sized.add(LoadWord(heap, .word, _back))
-        : sized.offset(start, _reserve);
-    final other = sized.distance(back, sized.offset(start, _reserve));
     final wanted = sized.chunks(sized.add(AddI64(marked, budget)));
-    final needed = reuse ? sized.add(SubI64(wanted, other)) : wanted;
     final current = sized.distance(start, end);
-    final larger = sized.larger(current, needed);
-    final reserve = reuse
-        ? sized.distance(start, back)
-        : sized.number(_reserve);
-    final bytes = sized.smaller(reserve, larger);
+    final bytes = sized.smaller(
+      sized.number(_reserve),
+      sized.larger(current, wanted),
+    );
     final finish = reuse ? f.block() : sized;
     if (reuse) {
       _clear(
@@ -197,13 +165,11 @@ final class _Collector(
     if (reuse) {
       finish.add(StoreWord(heap, finish.number(0), .word, _top));
       finish.add(StoreWord(heap, finish.number(0), .word, _spent));
-      finish.add(StoreWord(heap, back, .word, _bscan));
       finish.add(StoreWord(heap, start, .word, _scan));
-      finish.add(StoreWord(heap, stop, .word, _edge));
-      finish.add(StoreWord(heap, start, .word, _ahead));
-      finish.add(CallDirect(_reuse, [finish.number(0)]));
-    }
-    if (!reuse) {
+      // Let the pending allocation choose a run of the required width.
+      finish.add(StoreWord(heap, stop, .word, _cursor));
+      finish.add(StoreWord(heap, stop, .word, _limit));
+    } else {
       final cursor = finish.add(CallDirect(_nextHole, [start]));
       if (everyAllocation) {
         finish.add(StoreWord(heap, cursor, .word, _limit));
@@ -401,9 +367,7 @@ final class _Collector(
     final check = f.block(), push = f.block();
     final reference = at.add(LoadWord(address, .word));
     final index = at.wordIndex(start, reference);
-    final inside = reuse
-        ? at.inParts(index, low, far, at.number(_reserve ~/ 8))
-        : at.add(UnsignedLessI64(index, low));
+    final inside = at.add(UnsignedLessI64(index, low));
     at.end = Branch(inside, check.edge(), next);
     final prior = check.add(LoadWord(reference, .byte, _color));
     check.end = Branch(check.add(EqualI64(prior, color)), next, push.edge());

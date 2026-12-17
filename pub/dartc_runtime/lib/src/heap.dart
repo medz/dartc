@@ -48,14 +48,12 @@ const _workTop = 48, _epoch = 56, _old = 64, _threshold = 72;
 const _budget = 80;
 // Charge grants, independent of a region restoring an earlier cursor.
 const _top = 128, _spent = 136;
-const _back = 144, _bscan = 152;
-const _ahead = _bscan + 8, _edge = _ahead + 8;
 
 // The largest power-of-two cutoff whose classes fit in one word.
 // Short runs have one class per word. Wider runs share an exponent.
 const _bucketShift = 8, _cutoff = 1 << _bucketShift;
 const _buckets = _cutoff ~/ 8 + 34 - _bucketShift;
-const _free = _edge + 8;
+const _free = _spent + 8;
 const heapStateBytes = _free + _buckets * 8;
 const _reuse = (library: 'dartc:runtime', name: 'refill');
 
@@ -65,13 +63,10 @@ const _reuse = (library: 'dartc:runtime', name: 'refill');
 /// Between collections it holds remembered owners. During tracing an
 /// object is either waiting for its strong scan or has had that scan
 /// and may be waiting for its weak decision at the opposite end.
-// The compiler alone exceeds a GiB. Keep virtual space for a full live
-// set and growth without committing the reservation up front.
 const _reserve = 1 << 33;
-// A mark belongs to the object. Occupancy coalesces adjacent bytes
-// only when finding space for subsequent grants.
-const _minimum = 16, _granule = _minimum;
-const _wide = 2 * 64 * _granule;
+// Occupancy follows the allocation alignment. An isolated free word
+// cannot hold even the smallest object, but may join its neighbours.
+const _minimum = 16, _granule = 8;
 // One guard word below the last possible line. Keep offsets page aligned.
 const _work = _reserve + _reserve ~/ (8 * _granule) + _chunk;
 const _workEnd = _work + _reserve ~/ _minimum * 8;
@@ -140,10 +135,7 @@ final class HeapPlan(
             entries.contains(allocateObject),
       ),
       if (entries.contains(rememberStore)) _remember(),
-      if (indexed)
-        _Refill().build()
-      else if (!_rootless)
-        _hole(everyAllocation: everyAllocation),
+      if (indexed) _Refill().build() else if (!_rootless) _hole(),
       frameLookup(instructionBytes),
       _Collector(pages, anchor, features).build(),
       ..._lifetimeServices(features),
@@ -349,7 +341,7 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     end = short.add(LoadWord(heap, .word, _end));
     retry = attempt.edge([collected]);
     if (reuse) {
-      _tryRefill(short, later, exhausted);
+      _tryRefill(short, later, exhausted, tag);
     } else {
       final more = short.add(SignedLessI64(limit, end));
       short.end = Branch(more, later.edge(), exhausted.edge());
@@ -360,8 +352,7 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     // Zero until collection, one after a full walk, two after a young one.
     final young = again.add(collect());
     again.end = Jump(attempt.edge([again.offset(young, 1)]));
-    final to = reuse ? grow.add(AddI64(end, bytes)) : after;
-    _growArena(to, reuse ? end : null);
+    _growArena();
     return f.finish(signature: _returnsReference);
   }
 
@@ -370,10 +361,17 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     fits.end = Return(cursor);
   }
 
-  void _tryRefill(WordBlock short, WordBlock later, WordBlock exhausted) {
+  void _tryRefill(
+    WordBlock short,
+    WordBlock later,
+    WordBlock exhausted,
+    ValueId tag,
+  ) {
     short.end = Branch(start, later.edge(), again.edge());
     final found = later.add(CallDirect(_reuse, [bytes]));
-    later.end = Branch(found, retry, exhausted.edge());
+    final ready = f.block();
+    later.end = Branch(found, ready.edge(), exhausted.edge());
+    _tag(ready, found, tag);
     final enough = exhausted.add(
       SignedLessI64(
         exhausted.add(
@@ -412,11 +410,11 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     pressure.end = Jump(again.edge());
   }
 
-  void _growArena(ValueId after, ValueId? base) {
+  void _growArena() {
+    final base = grow.add(LoadWord(heap, .word, _cursor));
+    final after = grow.add(AddI64(base, bytes));
     final failed = f.block(), grown = f.block(), stop = f.block();
-    final back = base == null
-        ? grow.offset(start, _reserve)
-        : grow.add(LoadWord(heap, .word, _back));
+    final back = grow.offset(start, _reserve);
     grow.end = Branch(
       grow.add(SignedLessI64(back, after)),
       failed.edge(),
@@ -434,31 +432,13 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     final rounded = grown.add(
       AddI64(start, grown.chunks(grown.distance(start, after))),
     );
-    if (base != null) {
-      // Available space need only cover the request. Growth can stop
-      // before the next chunk at any whole occupancy-word boundary.
-      final last = grown.smaller(back, rounded);
-      final width = grown.distance(base, after);
-      final k = grown.number(_granule * 64);
-      final extent = grown.scaled(
-        grown.add(UnsignedDivideI64(grown.offset(width, _granule * 64 - 1), k)),
-        _granule * 64,
-      );
-      final upper = grown.add(SubI64(back, extent));
-      final small = grown.add(SignedLessI64(width, grown.number(_wide)));
-      ValueId select(ValueId a, ValueId b) => grown.add(SelectI64(small, a, b));
-      final lo = select(base, upper), hi = select(last, back);
-      final next = select(last, base);
-      grown.grant(heap, lo);
-      grown.charge(heap, lo, hi);
-      grown.add(StoreWord(heap, next, .word, _end));
-      grown.add(StoreWord(heap, select(back, upper), .word, _back));
-
-      grown.add(StoreWord(heap, hi, .word, _limit));
-    } else {
-      grown.add(StoreWord(heap, rounded, .word, _end));
-      grown.add(StoreWord(heap, rounded, .word, _limit));
+    if (plan.indexed) {
+      grown.grant(heap, base);
+      grown.charge(heap, base, rounded);
+      grown.add(StoreWord(heap, rounded, .word, _scan));
     }
+    grown.add(StoreWord(heap, rounded, .word, _end));
+    grown.add(StoreWord(heap, rounded, .word, _limit));
     grown.end = Jump(retry);
   }
 }
