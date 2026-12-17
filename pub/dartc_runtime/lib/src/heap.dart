@@ -209,7 +209,9 @@ final class _Features(final HeapPlan plan, final Set<Declaration> entries) {
   int _queueBytes({required bool resource}) {
     var bytes = 0;
     for (final row in plan.layouts) {
-      if (row.deferred.length != 3 || (row.weak!.native != null) != resource) {
+      // Any attachment can deliver. Only a registration with a native
+      // action can enter the resource queue.
+      if (resource ? row.weak?.native == null : row.deferred.length != 3) {
         continue;
       }
       final size = _reserve ~/ row.bytes * 8;
