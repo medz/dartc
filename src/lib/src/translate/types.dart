@@ -23,12 +23,50 @@ HirType? valueType(DartType declared) {
       : null;
 }
 
-/// What the class of boxes for [type] is called.
-String boxName(HirType type) => switch (type) {
-  .integer => '_Mint',
-  .float => '_Double',
-  _ => 'bool',
-};
+String? _role(Element element) {
+  if (element.library?.isInSdk != true) return null;
+  for (final annotation in element.metadata.annotations) {
+    final value = annotation.computeConstantValue();
+    if (value?.type?.element
+        case ClassElement(
+          name: 'pragma',
+          library: LibraryElement(isDartCore: true),
+        )
+        when value!.getField('name')?.toStringValue() == 'dartc:role') {
+      return value.getField('options')?.toStringValue();
+    }
+  }
+  return null;
+}
+
+final _classes = Expando<Map<String, ClassElement>>();
+
+/// Compiler bindings belong to declarations in the selected runtime library.
+extension RuntimeRoles on LibraryElement {
+  ClassElement classForRole(String role) =>
+      (_classes[this] ??= _classRoles())[role] ??
+      (throw StateError('No $role declaration in $uri.'));
+
+  MixinElement mixinForRole(String role) =>
+      mixins.singleWhere((mixin) => _role(mixin) == role);
+
+  MethodElement methodForRole(String role) => classes
+      .expand((type) => type.methods)
+      .singleWhere((method) => method.isStatic && _role(method) == role);
+
+  Map<String, ClassElement> _classRoles() {
+    final bindings = <String, ClassElement>{};
+    for (final element in classes) {
+      final role = _role(element);
+      if (role == null) continue;
+      if (bindings.containsKey(role)) {
+        throw StateError('Duplicate $role in $uri.');
+      }
+      bindings[role] = element;
+    }
+    return bindings;
+  }
+}
 
 /// The public value interface also applies to its implementations in core.
 InterfaceType valueInterface(InterfaceElement element) {
@@ -303,22 +341,17 @@ List<DartType> defaultTypesOf(
 bool isSubclass(InterfaceElement sub, InterfaceElement superclass) =>
     superclassesOf(sub).contains(superclass);
 
-/// The classes that objects of [sub] are of, with itself.
-///
-/// Every integer is one of those that the official runtime calls small. The
-/// class of functions does not tell that it implements another, and enums do
-/// not tell what they extend.
+/// Declared supertypes plus the implicit interfaces of enums and closures.
 Set<InterfaceElement> superclassesOf(InterfaceElement sub) =>
     _superclasses[sub] ??= {
       sub,
       for (final type in sub.allSupertypes) type.element,
-      if (plainType(sub) == .integer) ?_coreClass(sub, '_Smi'),
-      if (sub is EnumElement) ?_coreClass(sub, '_Enum'),
-      if (sub.library.isDartCore && sub.name == '_Closure')
-        ?_coreClass(sub, 'Function'),
+      if (sub is EnumElement)
+        sub.library.typeProvider.objectElement.library.classForRole(
+          'enumeration',
+        ),
+      if (sub.library.isDartCore && sub == sub.library.classForRole('closure'))
+        sub.library.getClass('Function')!,
     };
 
 final _superclasses = Expando<Set<InterfaceElement>>();
-
-ClassElement? _coreClass(InterfaceElement from, String name) =>
-    from.library.typeProvider.objectElement.library.getClass(name);

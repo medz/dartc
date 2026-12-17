@@ -227,7 +227,8 @@ final class TypeFunctions(
         case 'functionNumber' || 'recordNumber' || 'futureNumber':
           _define(function, (builder) {
             final number = _types.numberOf(switch (name) {
-              'recordNumber' => _scope.recordClass.interfaces.single.element,
+              'recordNumber' =>
+                _scope.recordClass.library.typeProvider.recordElement,
               'futureNumber' => _scope.futureClass,
               _ => _scope.functionClass,
             });

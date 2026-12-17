@@ -112,7 +112,7 @@ final class ConstantTable(
       for (final name in fieldNames) of(.reference, record.named[name]),
     ];
     if (elements.contains(null)) return null;
-    final class_ = _core.getClass('_Record')!;
+    final class_ = _core.classForRole('record');
     final target = _classes.classOf(class_);
     _instantiate(class_);
     return canonical(
@@ -127,7 +127,7 @@ final class ConstantTable(
 
   /// A canonical list of [values].
   HirConstObject strings(List<String> values) {
-    final class_ = _core.getClass('_List')!;
+    final class_ = _core.classForRole('list');
     final target = _classes.classOf(class_);
     _instantiate(class_);
     final types = _listOf([_core.typeProvider.stringType])!;
@@ -145,9 +145,7 @@ final class ConstantTable(
   HirConstObject text(String value) => _texts.putIfAbsent(value, () {
     final units = value.codeUnits;
     final isNarrow = units.every((unit) => unit < 256);
-    final class_ = _core.getClass(
-      isNarrow ? '_OneByteString' : '_TwoByteString',
-    )!;
+    final class_ = _core.classForRole(isNarrow ? 'latin1' : 'utf16');
     final target = _classes.classOf(class_);
     _instantiate(class_);
     return HirConstObject(
@@ -164,7 +162,11 @@ final class ConstantTable(
   HirConstObject? _symbol(DartObject object) {
     final name = object.toSymbolValue();
     if (name == null) return null;
-    final class_ = _library('dart:_internal').getClass('Symbol')!;
+    final class_ = _core
+        .getClass('Symbol')!
+        .unnamedConstructor!
+        .redirectedConstructor!
+        .enclosingElement;
     final target = _classes.classOf(class_);
     _instantiate(class_);
     return canonical(
@@ -181,7 +183,7 @@ final class ConstantTable(
   HirConstObject? _list(DartObject object) {
     final values = object.toListValue();
     if (values == null) return null;
-    final class_ = _core.getClass('_ImmutableList')!;
+    final class_ = _core.classForRole('constantList');
     final target = _classes.classOf(class_);
     final types = _listOf((object.type as InterfaceType).typeArguments);
     final elements = [for (final value in values) of(.reference, value)];
@@ -201,7 +203,7 @@ final class ConstantTable(
     final values = object.toMapValue();
     return values == null
         ? null
-        : _hashed(object, '_ConstMap', [
+        : _hashed(object, 'constantMap', [
             for (final MapEntry(:key, :value) in values.entries) ...[
               key,
               value,
@@ -213,7 +215,7 @@ final class ConstantTable(
     final values = object.toSetValue();
     return values == null
         ? null
-        : _hashed(object, '_ConstSet', values.toList());
+        : _hashed(object, 'constantSet', values.toList());
   }
 
   /// A map or set of `dart:_compact_hash` that holds [values].
@@ -222,14 +224,14 @@ final class ConstantTable(
     String name,
     List<DartObject?> values,
   ) {
-    final class_ = _library('dart:_compact_hash').getClass(name)!;
+    final class_ = _library('dart:_compact_hash').classForRole(name);
     final type = object.type as InterfaceType;
     final types = _listOf(type.typeArguments);
     final elements = [for (final value in values) of(.reference, value)];
     if (types == null || elements.contains(null)) return null;
     final target = _classes.classOf(class_);
     _instantiate(class_);
-    final dataClass = _core.getClass('_List')!;
+    final dataClass = _core.classForRole('list');
     final dataTarget = _classes.classOf(dataClass);
     _instantiate(dataClass);
     final dataTypes = _listOf([class_.library.typeProvider.dynamicType])!;
@@ -299,8 +301,8 @@ final class ConstantTable(
     var own = type as InterfaceType;
     for (final level in _classes.levels.of(class_).chain) {
       final element = level.element;
-      if (class_ is EnumElement && element.name == '_Enum') {
-        // The runtime uses _Enum for the superclass fields of an enum.
+      if (class_ is EnumElement &&
+          element == _core.classForRole('enumeration')) {
         for (final field in ClassTable.instanceFields(element)) {
           final place = _classes.fieldOf(level, field).value;
           fields[place] = of(place.type, part!.getField(field.name!))!.value;

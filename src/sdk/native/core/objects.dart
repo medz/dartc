@@ -28,7 +28,7 @@ class Object {
   @patch
   static String _toString(obj) {
     if (obj is _GrowableList) {
-      return "Instance(length:${obj.length}) of '_GrowableList'";
+      return "Instance(length:${obj.length}) of 'List'";
     }
     if (obj is _List) return '_List len:${obj.length}';
     if (obj is _ImmutableList) return '_ImmutableList len:${obj.length}';
@@ -46,6 +46,7 @@ class Object {
 }
 
 @patch
+@pragma('dartc:role', 'closure')
 class _Closure {
   @patch
   bool operator ==(Object other) {
@@ -72,6 +73,7 @@ class _Closure {
 }
 
 @patch
+@pragma('dartc:role', 'enumeration')
 abstract class _Enum {
   @patch
   String _enumToString() => '${objectClassName(this)}.$_name';

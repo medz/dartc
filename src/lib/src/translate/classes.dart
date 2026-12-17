@@ -189,6 +189,7 @@ final class ClassTable(
   final _classes = <Level, HirClass>{};
   final _fields = <(Level, FieldElement), FieldPlace>{};
   final _argumentFields = <Level, HirField>{};
+  MixinElement? _externalStorage;
 
   HirClass classOf(InterfaceElement element) => atLevel(levels.of(element));
 
@@ -225,26 +226,26 @@ final class ClassTable(
       ],
       level.isMixin ? null : _declarations.elementsOf(class_),
       level.isMixin ? null : _declarations.weaknessOf(class_),
-      switch (element) {
-        ClassElement(
-          library: LibraryElement(isDartCore: true),
-          name: '_OneByteString',
-        ) =>
-          .latin1,
-        ClassElement(
-          library: LibraryElement(isDartCore: true),
-          name: '_TwoByteString',
-        ) =>
-          .utf16,
-        _ => null,
-      },
-      class_.allSupertypes.any(
-        (type) =>
-            type.element.name == '_ExternalStorage' &&
-            type.element.library.uri.toString() == 'dart:typed_data',
-      ),
+      _encoding(element),
+      class_.allSupertypes.any((type) => _isExternalStorage(type.element)),
       level.isMixin ? null : _numbers[element],
     );
+  }
+
+  bool _isExternalStorage(InterfaceElement element) {
+    if (element is! MixinElement) return false;
+    final library = element.library;
+    if (library.uri.toString() != 'dart:typed_data') return false;
+    _externalStorage ??= library.mixinForRole('externalStorage');
+    return element == _externalStorage;
+  }
+
+  static HirStringEncoding? _encoding(InterfaceElement element) {
+    final core = element.library;
+    if (!core.isDartCore) return null;
+    if (element == core.classForRole('latin1')) return .latin1;
+    if (element == core.classForRole('utf16')) return .utf16;
+    return null;
   }
 
   /// Where objects keep the type arguments of [level], if it has any.

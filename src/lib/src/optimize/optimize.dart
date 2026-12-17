@@ -2,7 +2,6 @@ import 'package:dartc/compiler_api.dart' show Optimization;
 import 'package:dartc_compiler/hir.dart';
 
 import 'calls.dart';
-import 'class_flow.dart';
 import 'facts.dart' show classesOfMade;
 import 'literals.dart';
 import 'rewriter.dart';
@@ -54,8 +53,7 @@ HirModule optimizeProgram(
     }
     calls.changed(function);
   }
-  final reachable = _withoutUnused(module);
-  return calls.devirtualizes ? flowClasses(reachable) : reachable;
+  return _withoutUnused(module);
 }
 
 /// [module] with only the functions that can be called.

@@ -44,7 +44,7 @@ const _madeCount = 512;
 
 /// The type of class [number] with [arguments].
 InterfaceType interfaceType(int number, TypeArguments arguments) {
-  final made = _madeTypes ??= newCoreArray<Object>('_List', _madeCount);
+  final made = _madeTypes ??= newCoreArray<Object>('list', _madeCount);
   final index = (number * 31 + (addressOf(arguments) >> 3)) & (_madeCount - 1);
   if (loadReference(made, index) case final InterfaceType found
       when found.number == number && isSame(found.arguments, arguments)) {

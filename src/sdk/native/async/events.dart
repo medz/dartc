@@ -18,6 +18,7 @@ void Function()? _immediate;
 @patch
 class _AsyncRun {
   @patch
+  @pragma('dartc:role', 'scheduleImmediate')
   static void _scheduleImmediate(void callback()) {
     _immediate = callback;
   }

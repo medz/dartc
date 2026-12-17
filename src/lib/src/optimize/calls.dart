@@ -126,7 +126,7 @@ final class Calls(
 }) implements CallPolicy {
   /// The largest functions whose bodies replace calls, and the most functions
   /// one in the other.
-  static const _small = 12, _simpler = 40, _depth = 6;
+  static const _small = 10, _simpler = 32, _depth = 4;
 
   late final _onlyTargets = {
     for (final MapEntry(key: selector, value: functions)

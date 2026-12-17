@@ -62,21 +62,3 @@ HirModule translateExports(
   checksAssertions: checksAssertions,
   linked: linked,
 ).translateExports(entries);
-
-/// Compiles the library and writes the full C header.
-({HirModule module, String header}) translateLibrary(
-  SourceProgram program, {
-  Target target = .macosArm64,
-  bool checksAssertions = false,
-}) {
-  final api = libraryInterface(program, target);
-  return (
-    module: translateExports(
-      program,
-      api.entries,
-      target: target,
-      checksAssertions: checksAssertions,
-    ),
-    header: api.header,
-  );
-}

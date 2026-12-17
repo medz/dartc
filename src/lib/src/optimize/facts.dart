@@ -34,28 +34,35 @@ final class Scope([final Scope? _outer]) {
 /// What fields of objects and global variables hold, until something changes
 /// them.
 final class Memory([Memory? source]) {
-  final Map<(HirField, HirValue), HirValue> _fields = {...?source?._fields};
-  final Map<HirGlobal, HirValue> _globals = {...?source?._globals};
+  Map<(HirField, HirValue), HirValue>? _fields = switch (source?._fields) {
+    final fields? => Map.of(fields),
+    null => null,
+  };
+  Map<HirGlobal, HirValue>? _globals = switch (source?._globals) {
+    final globals? => Map.of(globals),
+    null => null,
+  };
 
   HirValue? field(HirField field, HirValue object) =>
-      _fields[(field, unrefined(object))];
-  HirValue? global(HirGlobal global) => _globals[global];
+      _fields?[(field, unrefined(object))];
+  HirValue? global(HirGlobal global) => _globals?[global];
 
   void setField(HirField field, HirValue object, HirValue value) {
     // Other values may be the same object.
-    _fields.removeWhere((key, _) => key.$1 == field);
-    _fields[(field, unrefined(object))] = value;
+    _fields?.removeWhere((key, _) => key.$1 == field);
+    readField(field, object, value);
   }
 
   void readField(HirField field, HirValue object, HirValue value) =>
-      _fields[(field, unrefined(object))] = value;
+      (_fields ??= {})[(field, unrefined(object))] = value;
 
-  void setGlobal(HirGlobal global, HirValue value) => _globals[global] = value;
+  void setGlobal(HirGlobal global, HirValue value) =>
+      (_globals ??= {})[global] = value;
 
   /// Forgets what other functions may change.
   void clear() {
-    _fields.clear();
-    _globals.clear();
+    _fields = null;
+    _globals = null;
   }
 }
 

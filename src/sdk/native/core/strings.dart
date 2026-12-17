@@ -389,6 +389,7 @@ class _StringBase {
 
 @patch
 @pragma('dartc:elements', 'bytes')
+@pragma('dartc:role', 'latin1')
 class _OneByteString {
   int _hash = 0;
 
@@ -441,6 +442,7 @@ class _OneByteString {
 
 @patch
 @pragma('dartc:elements', 'bytes')
+@pragma('dartc:role', 'utf16')
 class _TwoByteString {
   int _hash = 0;
 

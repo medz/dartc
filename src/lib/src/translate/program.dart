@@ -342,7 +342,7 @@ final class ProgramTranslator(
   ClassElement get functionClass => core.getClass('Function')!;
 
   /// The class of objects that are functions.
-  ClassElement get _functionClass => core.getClass('_Closure')!;
+  ClassElement get _functionClass => core.classForRole('closure');
 
   @override
   void addCallbacks() => _needs.addCallbacks();
@@ -373,7 +373,7 @@ final class ProgramTranslator(
   FunctionType runtimeFunctionType(String name) => _links.functionType(name);
 
   @override
-  ClassElement get recordClass => core.getClass('_Record')!;
+  ClassElement get recordClass => core.classForRole('record');
 
   @override
   HirField? argumentsOf(Level level) => _classes.argumentsOf(level);
@@ -460,7 +460,12 @@ final class ProgramTranslator(
   HirClass boxClass(HirType type) => createdClass(boxElement(type));
 
   @override
-  ClassElement boxElement(HirType type) => core.getClass(boxName(type))!;
+  ClassElement boxElement(HirType type) => switch (type) {
+    .integer => core.classForRole('integer'),
+    .float => core.classForRole('floating'),
+    .boolean => core.typeProvider.boolElement,
+    .reference => throw ArgumentError.value(type),
+  };
 
   @override
   HirConstObject boxOf(Object value) => constants.box(value);

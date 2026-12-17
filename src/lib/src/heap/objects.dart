@@ -34,9 +34,9 @@ external T simd<T>(String operation, Object left, Object right);
 /// [value], which is a [T].
 T unsafeCast<T>(Object? value) => value as T;
 
-/// The number of a class of `dart:core`, and an array of one.
-external int coreClassNumber(String name);
-external T newCoreArray<T>(String name, int length);
+/// The class number and storage of a declared core role.
+external int coreClassNumber(String role);
+external T newCoreArray<T>(String role, int length);
 
 external double intToFloat(int value);
 
