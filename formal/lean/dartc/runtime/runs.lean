@@ -3,39 +3,38 @@ import dartc.runtime.spans
 namespace runs
 open collection spans
 
--- One word covers 2048 bytes. In the compact layout covering one
--- eight-line group at a time may retain neighbours, never a live hole.
+-- A bit covers exactly one minimum-sized object when aligned.
 def meets (live : List Span) (lo hi : Nat) : Bool :=
   live.any fun s => decide (s.1 < hi ∧ lo < s.2)
 
-def line (compact : Bool) (word i : Nat) : Span :=
-  let n := if compact then i / 8 * 8 else i
-  let origin := word * 2048 + n * 32
-  (origin, origin + if compact then 256 else 32)
+def line (word i : Nat) : Span :=
+  let origin := word * 1024 + i * 16
+  (origin, origin + 16)
 
-def stamp (compact : Bool) (live : List Span) (word data : Nat) : Bool :=
+def stamp (live : List Span) (word data : Nat) : Bool :=
   (List.range 64).all fun i =>
-    let s := line compact word i
+    let s := line word i
     data.testBit (63 - i) == meets live s.1 s.2
 
-theorem stamp_sound (h : stamp compact live word data = true)
-    {i x : Nat} (bit : i < 64) (addr : x / 32 = word * 64 + i)
+theorem stamp_sound (h : stamp live word data = true)
+    {i x : Nat} (bit : i < 64) (addr : x / 16 = word * 64 + i)
     (inUse : Covers live x) : data.testBit (63 - i) = true := by
   have eq := List.all_eq_true.mp h i (List.mem_range.mpr bit)
   simp only [beq_iff_eq] at eq
   rw [eq]
   obtain ⟨s, mem, lo, hi⟩ := inUse
   refine List.any_eq_true.mpr ⟨s, mem, decide_eq_true ?_⟩
-  cases compact <;> simp only [line, Bool.false_eq_true, ↓reduceIte] <;> omega
+  simp only [line]
+  omega
 
 -- The first occupied granule ends the reusable prefix at the largest
 -- aligned boundary that does not include bytes of the live header.
 def beforeHeader (header start limit : Nat) : Bool :=
-  decide (start = 0 ∧ limit = header / 32 * 32)
+  decide (start = 0 ∧ limit = header / 16 * 16)
 
 theorem beforeHeader_sound {header start limit : Nat} (h : beforeHeader header start limit = true) :
-    limit ≤ header ∧ header < limit + 32 ∧
-    ∀ n, n % 32 = 0 → n ≤ header → n ≤ limit := by
+    limit ≤ header ∧ header < limit + 16 ∧
+    ∀ n, n % 16 = 0 → n ≤ header → n ≤ limit := by
   obtain ⟨_, rfl⟩ := of_decide_eq_true h
   refine ⟨by omega, by omega, ?_⟩
   intro n aligned fits
@@ -76,12 +75,12 @@ theorem pressure_sound (h : pressure prior old spent live young next = true) :
 -- first free run. Its endpoint is the first occupied bit after the gap.
 def scanned (low stop : Nat) (grant : Span) (reads : List Nat) : Bool :=
   decide (low < stop ∧ grant = (low, stop) ∧
-    reads = List.range (stop / 2048 + 1))
+    reads = List.range (stop / 1024 + 1))
 
 theorem scanned_sound (h : scanned low stop grant reads = true) :
     grant = (low, stop) ∧ reads.Nodup ∧
-    (∀ i, i ∈ reads ↔ 2048 * i ≤ stop) ∧
-    (∀ k, grant.1 ≤ k → k < grant.2 → k / 2048 ∈ reads) := by
+    (∀ i, i ∈ reads ↔ 1024 * i ≤ stop) ∧
+    (∀ k, grant.1 ≤ k → k < grant.2 → k / 1024 ∈ reads) := by
   obtain ⟨_, rfl, rfl⟩ := of_decide_eq_true h
   refine ⟨rfl, List.nodup_range, ?_, ?_⟩
   · intro i
@@ -111,28 +110,28 @@ theorem continuation (w : BitVec 64) (skip : Nat)
 
 -- Rounding up the left endpoint and down the right endpoint identifies
 -- exactly those runs containing a whole empty word.
-def wide (s : Span) : Bool := decide ((s.1 + 2047) / 2048 < s.2 / 2048)
+def wide (s : Span) : Bool := decide ((s.1 + 1023) / 1024 < s.2 / 1024)
 
-theorem no_omission (s : Span) (fits : 4096 ≤ s.2 - s.1) : wide s = true := by
+theorem no_omission (s : Span) (fits : 2048 ≤ s.2 - s.1) : wide s = true := by
   simp only [wide, decide_eq_true_eq]
   omega
 
 -- The longest line-aligned gap without a whole word spans two
 -- partial words. A request larger than it can leave it for later.
-theorem partial_bound (s : Span) (lo : s.1 % 32 = 0) (hi : s.2 % 32 = 0)
-    (short : wide s = false) : s.2 - s.1 ≤ 4032 := by
+theorem partial_bound (s : Span) (lo : s.1 % 16 = 0) (hi : s.2 % 16 = 0)
+    (short : wide s = false) : s.2 - s.1 ≤ 2016 := by
   simp only [wide, decide_eq_false_iff_not] at short
   omega
 
 def straddle (cap left right headGrant tail stop upper first fine high later : Nat) (same : Bool) : Bool :=
-  same && decide (left = 64 ∧ right = 6112 ∧ headGrant = 0 ∧
-    tail = cap ∧ right ≤ cap ∧ cap + 4032 < stop ∧ upper + 2^20 = 2^33 ∧
-    stop ≤ upper ∧ first = upper ∧ fine ≤ left ∧ high = first + 4096 ∧
-    later = 2080 ∧ later + 4032 = right)
+  same && decide (left = 64 ∧ right = 3056 ∧ headGrant = 0 ∧
+    tail = cap ∧ right ≤ cap ∧ cap + 2016 < stop ∧ upper + 2^20 = 2^33 ∧
+    stop ≤ upper ∧ first = upper ∧ fine ≤ left ∧ high = first + 2048 ∧
+    later = 1040 ∧ later + 2016 = right)
 
 theorem straddle_sound
     (h : straddle cap left right headGrant tail stop upper first fine high later same = true) :
-    same = true ∧ wide (later, right) = false ∧ later + 4032 ≤ first ∧
+    same = true ∧ wide (later, right) = false ∧ later + 2016 ≤ first ∧
     fine < later ∧ stop ≤ first := by
   simp only [straddle, Bool.and_eq_true, decide_eq_true_eq] at h
   simp only [wide, decide_eq_false_iff_not]
@@ -216,21 +215,21 @@ theorem metadata_sound (ok : storage always empty lower first count limit state 
 -- the work stack, leaving the unreached middle of the bitmap alone.
 def clears (state length base origin low high : Nat) (writes : List (Nat × Nat × Nat)) : Bool :=
   decide (length = indexedBytes ∧
-    state + length ≤ base ∧ origin = base + 2^33 + 2^16 + 2^25 ∧
-    low ≤ high ∧ high ≤ 2^33 ∧ low % 2048 = 0 ∧ high % 2048 = 0 ∧
-    writes = [(origin - low / 256, 0, low / 256),
-              (origin - 2^25, 0, (2^33 - high) / 256),
+    state + length ≤ base ∧ origin = base + 2^33 + 2^16 + 2^26 ∧
+    low ≤ high ∧ high ≤ 2^33 ∧ low % 1024 = 0 ∧ high % 1024 = 0 ∧
+    writes = [(origin - low / 128, 0, low / 128),
+              (origin - 2^26, 0, (2^33 - high) / 128),
               (state + 176, 0, length - 176)])
 
 theorem clears_sound {state length base origin low high writes}
     (h : clears state length base origin low high writes = true) :
     writes.map (fun w => (w.1, w.1 + w.2.2)) =
-      [(origin - low / 256, origin),
-       (origin - 2^25, origin - high / 256),
+      [(origin - low / 128, origin),
+       (origin - 2^26, origin - high / 128),
        (state + 176, state + length)] ∧
     ∀ w ∈ writes, w.2.1 = 0 ∧ (w.1 + w.2.2 ≤ base ∨ base + 2^33 ≤ w.1) ∧
-      (w.1 + w.2.2 ≤ origin - high / 256 ∨
-      (origin - low / 256 ≤ w.1 ∧ w.1 + w.2.2 ≤ origin)) := by
+      (w.1 + w.2.2 ≤ origin - high / 128 ∨
+      (origin - low / 128 ≤ w.1 ∧ w.1 + w.2.2 ≤ origin)) := by
   obtain ⟨size, separate, mark, ordered, bound, lo, hi, rfl⟩ := of_decide_eq_true h
   rw [show indexedBytes = 640 by decide] at size
   constructor
@@ -242,11 +241,11 @@ theorem clears_sound {state length base origin low high writes}
 -- The single reservation grows from both ends. No address in the
 -- intervening unused interval is a root, even on a word boundary.
 def member (low high address : Nat) : Bool :=
-  let i := address / 32
-  let bound := if i < high / 32 then low / 32 else 2^28
+  let i := address / 16
+  let bound := if i < high / 16 then low / 16 else 2^29
   decide (i < bound ∧ address % 8 = 0)
 
-theorem member_sound (lo : low % 32 = 0) (hi : high % 32 = 0)
+theorem member_sound (lo : low % 16 = 0) (hi : high % 16 = 0)
     (bound : low ≤ 2^33) :
     member low high a = true ↔
       (a < low ∨ high ≤ a) ∧ a < 2^33 ∧ a % 8 = 0 := by
@@ -254,8 +253,8 @@ theorem member_sound (lo : low % 32 = 0) (hi : high % 32 = 0)
   split <;> omega
 
 def arena (low high bytes base : Nat) (observed : List (Nat × Bool)) : Bool :=
-  decide (low ≤ high ∧ base = high ∧ low % 2048 = 0 ∧ high % 2048 = 0 ∧
-    base + bytes ≤ 2^33 ∧ 2^33 < base + bytes + 2048) &&
+  decide (low ≤ high ∧ base = high ∧ low % 1024 = 0 ∧ high % 1024 = 0 ∧
+    base + bytes ≤ 2^33 ∧ 2^33 < base + bytes + 1024) &&
     observed.all fun (a,inside) => inside == member low high a
 
 theorem arena_sound (h : arena low high bytes base observed = true) :
@@ -277,18 +276,18 @@ theorem arena_sound (h : arena low high bytes base observed = true) :
 -- whenever the request still fits. Both ends stay word aligned.
 def extendTo (after high : Nat) := min high ((after + 65535) / 65536 * 65536)
 
-theorem saturation (h : after ≤ high) (aligned : high % 2048 = 0) :
+theorem saturation (h : after ≤ high) (aligned : high % 1024 = 0) :
     after ≤ extendTo after high ∧ extendTo after high ≤ high ∧
-    extendTo after high % 2048 = 0 := by
+    extendTo after high % 1024 = 0 := by
   unfold extendTo
   omega
 
 def growth (low high n result stop back : Nat) (same : Bool) : Bool :=
-  same && decide (low+n ≤ high ∧ high % 2048 = 0 ∧ low = result ∧
+  same && decide (low+n ≤ high ∧ high % 1024 = 0 ∧ low = result ∧
     high = back ∧ stop = extendTo (low+n) high)
 
 theorem growth_sound (h : growth low high n result stop back same = true) :
-    same = true ∧ result+n ≤ stop ∧ stop ≤ back ∧ stop % 2048 = 0 := by
+    same = true ∧ result+n ≤ stop ∧ stop ≤ back ∧ stop % 1024 = 0 := by
   simp only [growth, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨eq, room, aligned, rfl, rfl, rfl⟩ := h
   exact ⟨eq, saturation room aligned⟩

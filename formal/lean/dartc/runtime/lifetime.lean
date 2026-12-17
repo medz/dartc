@@ -2,6 +2,16 @@ import Std
 
 namespace lifetime
 
+-- The smallest object eligible for a queue bounds the number of entries.
+def vector (width first last : Nat) : Bool :=
+  decide (0 < width ∧ last = first + (2^33 / width) * 8)
+
+theorem vector_sound (h : vector width first last = true)
+    (fits : count * width ≤ 2^33) : first + count * 8 ≤ last := by
+  obtain ⟨pos, rfl⟩ := of_decide_eq_true h
+  have bound := (Nat.le_div_iff_mul_le pos).mpr fits
+  omega
+
 -- Each link stores an identity key, a conditional value and its
 -- successor. Growth preserves the address of the first link.
 -- Lookup consumes one link per step, including cleared properties.

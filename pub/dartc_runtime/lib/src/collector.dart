@@ -332,20 +332,6 @@ final class _Collector(
     final lastByte = features.width != null
         ? plain.offset(object, features.width! - 1)
         : plain.offset(plain.add(AddI64(object, bytes)), -1);
-    if (features.compact) {
-      for (final address in [object, lastByte]) {
-        final group = plain.add(
-          UnsignedDivideI64(
-            plain.distance(start, address),
-            plain.number(_granule * 8),
-          ),
-        );
-        final p = plain.add(SubI64(lines, group));
-        plain.add(StoreWord(p, plain.number(-1), .byte, 7));
-      }
-      plain.end = Jump(begin.edge());
-      return;
-    }
     final first = plain.lineIndex(start, object);
     final last = plain.lineIndex(start, lastByte);
     final byte = plain.scaled(

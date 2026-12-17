@@ -162,11 +162,10 @@ extension on _Features {
     return b.add(CallDirect(_releaseDue, [mode]));
   }
 
-  /// Each entry represents a distinct object with at least two words.
   /// The vectors need no growth or allocation during a collection.
   List<(int, int)> get vectors => [
     if (dartEvents) (_deliveries, _workEnd),
-    if (native) (_registered, mapped - _vectorBytes),
+    if (native) (_registered, registrations),
   ];
 }
 
@@ -485,7 +484,7 @@ LirFunction _settle(_Features features) {
   final owner = canDetach ? b.parameters[0] : null;
   final last = b.add(LoadWord(h, .word, _registered));
   final start = b.add(LoadWord(h, .word, _start));
-  final first = b.offset(start, features.mapped - _vectorBytes);
+  final first = b.offset(start, features.registrations);
   var begin = first;
   if (owner != null) {
     final count = b.add(LoadWord(h, .word32, _unkeyed));

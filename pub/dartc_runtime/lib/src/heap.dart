@@ -70,12 +70,11 @@ const _reuse = (library: 'dartc:runtime', name: 'refill');
 const _reserve = 1 << 33;
 // A mark belongs to the object. Occupancy coalesces adjacent bytes
 // only when finding space for subsequent grants.
-const _minimum = 16, _granule = 32;
+const _minimum = 16, _granule = _minimum;
 const _wide = 2 * 64 * _granule;
 // One guard word below the last possible line. Keep offsets page aligned.
 const _work = _reserve + _reserve ~/ (8 * _granule) + _chunk;
-const _vectorBytes = _reserve ~/ _minimum * 8;
-const _workEnd = _work + _vectorBytes;
+const _workEnd = _work + _reserve ~/ _minimum * 8;
 
 /// The heap's first size.
 const _chunk = 1 << 16;
@@ -144,7 +143,7 @@ final class HeapPlan(
       if (indexed)
         _Refill().build()
       else if (!_rootless)
-        _hole(everyAllocation: everyAllocation, compact: features.compact),
+        _hole(everyAllocation: everyAllocation),
       frameLookup(instructionBytes),
       _Collector(pages, anchor, features).build(),
       ..._lifetimeServices(features),
@@ -174,9 +173,6 @@ final class _Features(final HeapPlan plan, final Set<Declaration> entries) {
           )
       ? plan.layouts.first.bytes
       : null;
-  final bool compact =
-      plan.layouts.isNotEmpty &&
-      plan.layouts.every((c) => c.stride == 0 && c.bytes <= 32);
   final bool suffix =
       plan.layouts.isNotEmpty &&
       plan.layouts.every(
@@ -207,11 +203,26 @@ final class _Features(final HeapPlan plan, final Set<Declaration> entries) {
       .firstOrNull;
   bool get native => entries.contains(registerResource);
   bool get dartEvents => entries.contains(nextAttachment);
-  int get mapped => plan._rootless
+
+  // Every queued address owns a different attachment in the arena.
+  // Its smallest possible layout bounds the queue before code generation.
+  int _queueBytes({required bool resource}) {
+    var bytes = 0;
+    for (final row in plan.layouts) {
+      if (row.deferred.length != 3 || (row.weak!.native != null) != resource) {
+        continue;
+      }
+      final size = _reserve ~/ row.bytes * 8;
+      if (size > bytes) bytes = size;
+    }
+    return bytes;
+  }
+
+  late final int registrations =
+      _workEnd + (dartEvents ? _queueBytes(resource: false) : 0);
+  late final int mapped = plan._rootless
       ? _reserve
-      : _workEnd +
-            (dartEvents ? _vectorBytes : 0) +
-            (native ? _vectorBytes : 0);
+      : registrations + (native ? _queueBytes(resource: true) : 0);
 }
 
 const _returnsReference = CallSignature(returnsReference: true);

@@ -139,7 +139,7 @@ void _insert(
   );
 }
 
-/// A whole empty word provides 2 KiB. A run of 4 KiB or more
+/// A whole empty word provides 1 KiB. A run of 2 KiB or more
 /// necessarily includes one. Sweep those runs first, then smaller ones.
 /// Both cursors stop at the low frontier frozen by the last collection.
 /// The upper cursor advances independently towards the reservation end.
@@ -369,23 +369,15 @@ final class _Refill() {
 /// there is none. Its argument is a line boundary, except that collecting
 /// before every allocation passes a limit inside a line, which this rounds
 /// up to the next.
-LirFunction _hole({required bool everyAllocation, required bool compact}) {
+LirFunction _hole({required bool everyAllocation}) {
   final f = WordBuilder(_nextHole);
   final entry = f.block(1);
   final heap = entry.add(DataAddress(heapState));
   final start = entry.add(LoadWord(heap, .word, _start));
   final end = entry.add(LoadWord(heap, .word, _end));
   final from = entry.parameters.single;
-  final line = compact ? 8 * _granule : _granule;
-  final at = everyAllocation ? entry.offset(from, line - 1) : from;
-  final (b, cursor, limit) = _emptyRun(
-    f,
-    entry,
-    start,
-    end,
-    at,
-    packed: !compact,
-  );
+  final at = everyAllocation ? entry.offset(from, _granule - 1) : from;
+  final (b, cursor, limit) = _emptyRun(f, entry, start, end, at);
   b.grant(heap, cursor);
   b.add(StoreWord(heap, limit, .word, _limit));
   b.end = Return(cursor);
@@ -397,9 +389,8 @@ LirFunction _hole({required bool everyAllocation, required bool compact}) {
   WordBlock entry,
   ValueId start,
   ValueId end,
-  ValueId at, {
-  bool packed = true,
-}) {
+  ValueId at,
+) {
   final lines = entry.offset(start, _work - 8);
   final stop = entry.add(
     SubI64(
@@ -412,34 +403,28 @@ LirFunction _hole({required bool everyAllocation, required bool compact}) {
       ),
     ),
   );
-  final width = packed ? _granule : 8 * _granule;
   final i = entry.add(
-    UnsignedDivideI64(entry.distance(start, at), entry.number(width)),
+    UnsignedDivideI64(entry.distance(start, at), entry.number(_granule)),
   );
-  final keep = packed ? entry.add(LoadWord(stop, .byte, 7)) : entry.number(0);
+  final keep = entry.add(LoadWord(stop, .byte, 7));
   // A free bit followed by a busy bit ends both scans, even at capacity.
   entry.add(StoreWord(stop, entry.number(127), .byte, 7));
-  final index = packed
-      ? entry.scaled(entry.add(UnsignedDivideI64(i, entry.number(64))), 8)
-      : i;
+  final index = entry.scaled(
+    entry.add(UnsignedDivideI64(i, entry.number(64))),
+    8,
+  );
   final base = entry.add(SubI64(lines, index));
-  final offset = packed
-      ? entry.add(SubProductI64(i, index, entry.number(8)))
-      : null;
-  final scan = f.block(packed ? 2 : 1), next = f.block(), free = f.block();
-  entry.end = Jump(scan.edge([base, ?offset]));
+  final offset = entry.add(SubProductI64(i, index, entry.number(8)));
+  final scan = f.block(2), next = f.block(), free = f.block();
+  entry.end = Jump(scan.edge([base, offset]));
   final ptr = scan.parameters.first;
   final word = scan.add(LoadWord(ptr, .word));
   final holes = scan.add(SubI64(scan.number(-1), word));
-  final bits = packed
-      ? scan.add(ShiftLeftI64(holes, scan.parameters.last))
-      : holes;
+  final bits = scan.add(ShiftLeftI64(holes, scan.parameters.last));
   scan.end = Branch(bits, free.edge(), next.edge());
-  next.end = Jump(
-    scan.edge([next.offset(ptr, -8), if (packed) next.number(0)]),
-  );
+  next.end = Jump(scan.edge([next.offset(ptr, -8), next.number(0)]));
   final count = free.add(CountZerosI64(bits));
-  final bit = packed ? free.add(AddI64(scan.parameters.last, count)) : count;
+  final bit = free.add(AddI64(scan.parameters.last, count));
   final first = free.advance(bit, free.distance(ptr, lines), 8);
   // The first free bit belongs to this word. Only an empty suffix
   // needs a later word to find the end of the run.

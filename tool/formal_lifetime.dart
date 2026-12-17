@@ -539,7 +539,27 @@ void _cancelTrace(List<String> lines, _HeapTrace m) {
 int _lifetimes(List<String> lines) {
   final start = lines.length;
   for (final (unit, linux) in [(4, false), (4, true), (1, true)]) {
-    _conditionalTrace(lines, _HeapTrace(unit, linux, observers: true));
+    final m = _HeapTrace(unit, linux, observers: true, open: false);
+    late int mapped;
+    m.system = (_, args) {
+      mapped = args[1];
+      return _HeapTrace.arena;
+    };
+    m.call(collectGarbage, []);
+    m.system = null;
+    final work = m._relative(48),
+        pending = m._relative(96),
+        resources = m._relative(104);
+    for (final (size, start, end) in [
+      (16, work, pending),
+      (48, pending, resources),
+      (64, resources, mapped),
+    ]) {
+      final check = 'lifetime.vector $size $start';
+      lines.add('example : $check $end = true := by decide +kernel');
+      lines.add('example : $check ${end - 8} = false := by decide +kernel');
+    }
+    _conditionalTrace(lines, m);
     _attachmentTrace(lines, _HeapTrace(unit, linux, observers: true));
     _cancelTrace(
       lines,

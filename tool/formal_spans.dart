@@ -426,7 +426,7 @@ int _checkRefills(List<String> lines) {
 
     m.call(collectGarbage, []);
     final lo = state(youngCursor), hi = state(youngLimit);
-    if (hi != right - right % 32) throw StateError('Unused prefix at $hi.');
+    if (hi != right - right % 16) throw StateError('Unused prefix at $hi.');
     check(lo, hi, true);
     check(lo, right + 1, false);
     array(hi - lo);

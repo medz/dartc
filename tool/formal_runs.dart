@@ -3,6 +3,8 @@ part of 'formal.dart';
 extension on _HeapTrace {
   int _state(int offset) => load(_HeapTrace._symbols[heapState]! + offset);
   int _relative(int offset) => _state(offset) - _HeapTrace.arena;
+  int _fill(int bytes) =>
+      bytes == 16 ? allocate(2) - _HeapTrace.arena : _array(bytes);
   int _array(int bytes) =>
       allocate(3, (bytes - heapFormat.payload) ~/ 8) - _HeapTrace.arena;
   (int, int, int) get _sweep => (_relative(0), _relative(160), _relative(152));
@@ -24,7 +26,7 @@ extension on _HeapTrace {
       final delta = bottom - at;
       if (owner.name == service &&
           delta > 0 &&
-          delta <= (1 << 25) + 8 &&
+          delta <= (1 << 26) + 8 &&
           delta % 8 == 0) {
         words.add(delta ~/ 8 - 1);
       }
@@ -44,7 +46,7 @@ extension on _HeapTrace {
   void _stamp(List<String> lines, List<(int, int)> live, int word) {
     final bottom = _state(48);
     final bits = load(bottom - 8 * (word + 1));
-    final check = 'runs.stamp $fixed $live $word';
+    final check = 'runs.stamp $live $word';
     lines.add('example : $check ${_nat64(bits)} = true := by decide +kernel');
     lines.add(
       'example : $check ${_nat64(bits ^ 1)} = false := by decide +kernel',
@@ -84,7 +86,7 @@ int _checkRuns(List<String> lines) {
     _upperBound(lines, _HeapTrace(unit, linux), 1 << 20, 1);
     _upperBound(lines, _HeapTrace(unit, linux), 5 << 20, 2);
     _lastPage(lines, _HeapTrace(unit, linux));
-    _compactLines(lines, _HeapTrace(unit, linux, fixed: true));
+    _fixedLines(lines, _HeapTrace(unit, linux, fixed: true));
   }
   return lines.length - start;
 }
@@ -95,23 +97,23 @@ void _straddle(List<String> lines, _HeapTrace m) {
   const base = _HeapTrace.arena;
   final cap = m._relative(youngLimit);
   m._array(64);
-  final left = m._array(2016);
-  m._array(4032);
-  final right = m._array(cap - 6112);
+  final left = m._array(976);
+  m._array(2016);
+  final right = m._array(cap - 3056);
   final roots = [base + left, base + right];
   m.objects.addAll({roots.first: 0, roots.last: 1});
   m.stack(1, roots);
   final upper = m.call(allocateObject, [7, 1 << 20]);
   m.store(upper + heapFormat.count, (1 << 20) - heapFormat.payload);
-  m._collectLive(lines, cap - 4096);
+  m._collectLive(lines, cap - 2080);
   final epoch = m.collections;
   final prefix = m._array(64);
   final stop = m._relative(40);
-  final first = m._array(4096);
+  final first = m._array(2048);
   final (fine, _, high) = m._sweep;
-  final tail = m._array(4032);
-  m._array(stop - cap - 4032);
-  final later = m._array(4032);
+  final tail = m._array(2016);
+  m._array(stop - cap - 2016);
+  final later = m._array(2016);
   final claim =
       'runs.straddle $cap $left $right $prefix $tail $stop '
       '${upper - base} $first $fine $high';
@@ -139,7 +141,7 @@ const _isolatedHoles = [
 
 void _isolatedLines(List<String> lines, _HeapTrace m) {
   const base = _HeapTrace.arena;
-  final fill = m._array;
+  final fill = m._fill;
   final roots = <int>[], live = <(int, int)>[], free = <(int, int)>[];
   var offset = 0, total = 0;
   void retain(int stop) {
@@ -152,19 +154,19 @@ void _isolatedLines(List<String> lines, _HeapTrace m) {
   }
 
   for (final (i, count) in _isolatedHoles) {
-    retain(i * 32);
-    final p = fill(count * 32);
-    offset = p + count * 32;
+    retain(i * 16);
+    final p = fill(count * 16);
+    offset = p + count * 16;
     free.add((p, offset));
   }
-  retain(266 * 32);
+  retain(266 * 16);
   m.stack(roots.length - 1, roots);
   m._collectLive(lines, total);
   for (var i = 0; i < 5; i++) {
     m._stamp(lines, live, i);
   }
   free.add((live.last.$2, m._relative(40)));
-  _drain(lines, m, live, free, 32);
+  _drain(lines, m, live, free, 16);
 }
 
 // An unchanged old set first leaves a short grant, then a long one.
@@ -244,7 +246,7 @@ void _drain(
   final grants = <(int, int)>[];
   for (var i = 0; i < free.length; i++) {
     final before = m._sweep;
-    final lo = m._array(bytes);
+    final lo = m._fill(bytes);
     final hi = m._relative(youngLimit);
     if (i > 0) {
       final step = 'runs.advances ${1 << 33} $before';
@@ -254,7 +256,7 @@ void _drain(
       }
     }
     grants.add((lo, hi));
-    if (hi > lo + bytes) m._array(hi - lo - bytes);
+    if (hi > lo + bytes) m._fill(hi - lo - bytes);
   }
   final check = 'runs.partition $live $free';
   final same = epoch == m.collections;
@@ -280,7 +282,7 @@ void _firstRun(List<String> lines, _HeapTrace m, int prefix, int stop) {
   m._checkScan(lines, prefix, stop, reads);
 }
 
-void _compactLines(List<String> lines, _HeapTrace m) {
+void _fixedLines(List<String> lines, _HeapTrace m) {
   const base = _HeapTrace.arena;
   for (var i = 0; i < 7; i++) {
     m.allocate(2);
@@ -290,7 +292,7 @@ void _compactLines(List<String> lines, _HeapTrace m) {
   m.stack(1, [root, root]);
   final reads = m._watchLines();
   m.call(collectGarbage, []);
-  m._checkScan(lines, 256, m._relative(40), reads);
+  m._checkScan(lines, 0, root - base, reads);
   final lo = root - base;
   final live = [(lo, lo + 32)];
   m._stamp(lines, live, 0);
@@ -328,8 +330,8 @@ void _upperBound(List<String> lines, _HeapTrace m, int extent, int passes) {
     'example : runs.arena $low $high $bytes $offset $probes = true := by decide +kernel',
   );
   final live = [(small - base, small - base + 16), (offset, offset + bytes)];
-  m._stamp(lines, live, offset ~/ 2048);
-  m._stamp(lines, live, ((1 << 33) ~/ 2048) - 1);
+  m._stamp(lines, live, offset ~/ 1024);
+  m._stamp(lines, live, ((1 << 33) ~/ 1024) - 1);
 
   // A request for the whole arena cannot fit around these two live roots.
   // Only the smaller live set leaves more than twice its size free below.
@@ -378,7 +380,7 @@ void _lastPage(List<String> lines, _HeapTrace m) {
   const state = _HeapTrace._symbols;
   const base = _HeapTrace.arena;
   final end = m._relative(40);
-  final high = end + 2048;
+  final high = end + 1024;
   m._array(end);
   m.store(state[heapState]! + 144, base + high);
   m.store(state[heapState]! + 80, 2 * end);
