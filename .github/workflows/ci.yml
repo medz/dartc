@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-latest, ubuntu-24.04-arm, ubuntu-24.04]
+        suite: [collection, crossing, parallel, iteration, library, command, hooks]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: '3.14.0'
+      - run: |
+          uname -m
+          if ! command -v timeout; then
+            echo "$(brew --prefix coreutils)/libexec/gnubin" >> "$GITHUB_PATH"
+          fi
+      - run: timeout -k 1 28 dart pub get
+      - run: timeout -k 1 28 dart run patchwork apply analyzer
+      - run: timeout -k 1 28 dart test --tags native -r expanded test/${{ matrix.suite }}_test.dart
