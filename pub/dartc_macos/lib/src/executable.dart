@@ -3,7 +3,6 @@ import 'dart:typed_data';
 
 import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_linker/dartc_linker.dart';
-import 'package:dartc_object/bytes.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_object/macho_symbols.dart';
 
@@ -78,18 +77,14 @@ final class _Contents(final NativeObject code, final MachoKind kind) {
       },
   };
 
-  /// The segments with fixups, linked.
+  /// The segments with fixups.
   late final fixed = [
     if (layout.hasDataConst)
       FixedSegment(
         number: layout.firstData,
         offset: layout.dataConstOffset,
-        bytes:
-            (ByteWriter(.little)
-                  ..zeros(layout.constObjectsOffset - layout.dataConstOffset)
-                  ..bytes(constObjects.bytes)
-                  ..align(pageBytes))
-                .finish(),
+        prefix: layout.constObjectsOffset - layout.dataConstOffset,
+        bytes: constObjects.bytes,
         fixups: {
           for (var i = 0; i < layout.importCount; i++) i * 8: Bind(i),
           ...references(
@@ -97,18 +92,14 @@ final class _Contents(final NativeObject code, final MachoKind kind) {
             layout.constObjectsOffset - layout.dataConstOffset,
           ),
         },
-      )..link(pageBytes),
+      ),
     if (backedBytes != 0)
       FixedSegment(
         number: layout.firstData + (layout.hasDataConst ? 1 : 0),
         offset: layout.dataOffset,
-        bytes:
-            (ByteWriter(.little)
-                  ..bytes(Uint8List.sublistView(data.bytes, 0, backedBytes))
-                  ..align(pageBytes))
-                .finish(),
+        bytes: Uint8List.sublistView(data.bytes, 0, backedBytes),
         fixups: references(data, 0),
-      )..link(pageBytes),
+      ),
   ];
 
   /// The loader's table of fixups.

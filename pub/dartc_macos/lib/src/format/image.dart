@@ -24,7 +24,7 @@ ByteImage writeMachoImage({
   required Uint8List stubs,
   required Iterable<FixedSegment> segments,
 }) {
-  final signatureOffset = layout.linkOffset + align16(links.bytes.length);
+  final signatureOffset = layout.linkOffset + align16(links.length);
   final signatureBytes = codeSignatureSize(signatureOffset, identifier);
   final header = ByteWriter(.little);
   writeCommands(
@@ -38,23 +38,20 @@ ByteImage writeMachoImage({
     signatureBytes: signatureBytes,
     uuid: code.buildId,
   );
-  void place(int offset, Uint8List bytes) {
-    header
-      ..zeros(offset - header.length)
-      ..view(bytes);
+  Iterable<ByteSection> sections() sync* {
+    yield (0, [header.finish()]);
+    yield (layout.textOffset, code.textChunks(symbols, layout.textOffset));
+    yield (layout.stubsOffset, [stubs]);
+    yield (layout.constantsOffset, code.constantChunks(symbols));
+    for (final segment in segments) {
+      yield (segment.offset, segment.pages(pageBytes));
+    }
+    yield (layout.linkOffset, links.parts);
   }
 
-  place(layout.textOffset, code.linkedText(symbols, layout.textOffset));
-  place(layout.stubsOffset, stubs);
-  place(layout.constantsOffset, code.linkedConstants(symbols));
-  for (final segment in segments) {
-    place(segment.offset, segment.bytes);
-  }
-  place(layout.linkOffset, links.bytes);
-  header.zeros(signatureOffset - header.length);
   return ByteImage(
     signedSections(
-      header.image(),
+      ByteImage.layout(signatureOffset, sections()),
       identifier: identifier,
       textBytes: layout.dataConstOffset,
       isMain: kind is MachoExecutable,

@@ -5,10 +5,7 @@ import 'dart:typed_data';
 final class ByteWriter(final Endian endian) {
   final _bytes = BytesBuilder(copy: false);
 
-  final _parts = <Uint8List>[];
-  int _sent = 0;
-
-  int get length => _sent + _bytes.length;
+  int get length => _bytes.length;
 
   void _word(int size, void Function(ByteData data) write) {
     final data = ByteData(size);
@@ -23,14 +20,6 @@ final class ByteWriter(final Endian endian) {
 
   void bytes(List<int> values) => _bytes.add(Uint8List.fromList(values));
 
-  /// Keep a section separate so a stream can write it without copying.
-  void view(Uint8List section) {
-    if (section.isEmpty) return;
-    _sent = length + section.length;
-    if (_bytes.isNotEmpty) _parts.add(_bytes.takeBytes());
-    _parts.add(section);
-  }
-
   /// Writes [value] followed by zeros, filling exactly [size] bytes.
   void text(String value, int size) {
     final encoded = utf8.encode(value);
@@ -44,15 +33,33 @@ final class ByteWriter(final Endian endian) {
   /// Adds zeros up to the next multiple of [alignment].
   void align(int alignment) => zeros(-length % alignment);
 
-  Uint8List finish() => _sent == 0 ? _bytes.toBytes() : image().bytes;
-
-  /// A snapshot in file order. Only small runs between sections are joined.
-  ByteImage image() =>
-      ByteImage([..._parts, if (_bytes.isNotEmpty) _bytes.toBytes()], length);
+  Uint8List finish() => _bytes.toBytes();
 }
 
-/// File and in-memory callers consume the same complete sections.
+/// The file offset and the chunks of a section, in order.
+typedef ByteSection = (int, Iterable<Uint8List>);
+
+/// The layout fixes the file size before any section needs to be emitted.
 final class ByteImage(final Iterable<Uint8List> parts, final int length) {
+  new layout(int length, Iterable<ByteSection> sections)
+    : this(_place(length, sections), length);
+
+  static Iterable<Uint8List> _place(
+    int length,
+    Iterable<ByteSection> sections,
+  ) sync* {
+    var cursor = 0;
+    for (final (offset, chunks) in sections) {
+      if (offset != cursor) yield Uint8List(offset - cursor);
+      cursor = offset;
+      for (final chunk in chunks) {
+        if (chunk.isNotEmpty) yield chunk;
+        cursor += chunk.length;
+      }
+    }
+    if (cursor != length) yield Uint8List(length - cursor);
+  }
+
   Stream<Uint8List> get stream => Stream.fromIterable(parts);
 
   Uint8List get bytes {

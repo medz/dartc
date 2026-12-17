@@ -151,6 +151,7 @@ final class _ElfImage(
   late final file = ElfFile(
     machine,
     segments: _segmentCount,
+    loadedEnd: layout.data.end,
     entry: switch (entry) {
       null => 0,
       final symbol =>
@@ -349,28 +350,28 @@ final class _ElfImage(
     return Uint8List(0);
   }
 
-  ByteImage build() {
-    _loadedSections();
-    final out = file.out;
+  Iterable<ByteSection> _segments() sync* {
+    final out = ByteWriter(.little);
     _writeSegments(out);
-    void section(String name, Uint8List bytes) {
-      out
-        ..zeros(layout[name].offset - out.length)
-        ..view(bytes);
-    }
-
-    if (entry != null) section('interp', _interpreter);
-    section('note', _note);
-    section('hash', hash);
-    section('dynsym', encodeElfSymbols(_symbols, names));
-    section('dynstr', _nameBytes);
-    section('rela', _relocations());
-    section('constants', code.linkedConstants(addresses));
+    yield (ElfHeaders.fileBytes, [out.finish()]);
+    ByteSection section(String name, Uint8List bytes) =>
+        (layout[name].offset, [bytes]);
+    if (entry != null) yield section('interp', _interpreter);
+    yield section('note', _note);
+    yield section('hash', hash);
+    yield section('dynsym', encodeElfSymbols(_symbols, names));
+    yield section('dynstr', _nameBytes);
+    yield section('rela', _relocations());
+    yield (layout['constants'].offset, code.constantChunks(addresses));
     if (_packed case final packed?) {
-      out.view(packed.tape(_fixupAddress, _fixupValue));
+      yield (
+        layout['constants'].offset + constants.bytes.length,
+        [packed.tape(_fixupAddress, _fixupValue)],
+      );
     }
-    section('text', code.linkedText(addresses, layout['text'].address));
-    section(
+    final text = layout['text'];
+    yield (text.offset, code.textChunks(addresses, text.address));
+    yield section(
       'stubs',
       machine.stubs(
         _imported,
@@ -378,11 +379,15 @@ final class _ElfImage(
         layout['slots'].address,
       ),
     );
-    section('fixupCode', _fixupCode());
-    section('dynamic', _dynamic());
-    section('slots', Uint8List(_imported.length * 8));
-    section('constObjects', constObjects.bytes);
-    section('data', Uint8List.sublistView(data.bytes, 0, backedBytes));
+    yield section('fixupCode', _fixupCode());
+    yield section('dynamic', _dynamic());
+    yield section('slots', Uint8List(_imported.length * 8));
+    yield section('constObjects', constObjects.bytes);
+    yield section('data', Uint8List.sublistView(data.bytes, 0, backedBytes));
+  }
+
+  ByteImage build() {
+    _loadedSections();
     if (namesFunctions) {
       file.append(
         '.symtab',
@@ -395,7 +400,7 @@ final class _ElfImage(
       );
       file.append('.strtab', 3, _toolSymbols.names);
     }
-    return file.finish();
+    return file.finish(_segments());
   }
 
   void _writeSegments(ByteWriter out) {
