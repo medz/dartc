@@ -5,7 +5,7 @@ the checkout root. The two executable paths refer to compilers built by
 the same seed. See [the measurement protocol](../README.md#native-references).
 Use `apps` for both applications and all six programs from `bench/run.dart`,
 `check` for selection, output and independent thread observations,
-`small` for zero and eleven iterations, `revisions` for paired measurements,
+`small` for short inputs, `revisions` for paired measurements,
 `whole` for process time, `hot` for the interval between a flushed marker
 at entry and the first result, and `sdk` for the two SDK comparisons.
 Set `DARTC_BENCH_LOG` to retain each individual reading. A single-trip
@@ -17,6 +17,14 @@ The latter uses two million trips in the full runs and [heap controls](heap_call
 For the other inputs the [caller](mixed_calls/caller.c) links against
 [optimized C](mixed_calls/kernel.c) or the corresponding assembly kernel
 ([ARM64](mixed_calls/arm64.S), [x64](mixed_calls/x64.S)).
+
+Use `crossover` to vary both trip counts from zero to 24 million, then
+give the second call one eighth as many iterations as the first. Compare
+the serial executable with `--parallel=auto` and `--parallel=1,none`,
+including start, scheduling and join. The serial build must be byte
+identical with or without `--parallel=0`. Thread observations run separately
+from timings. Each `joined` line gives caller CPU, worker CPU and wall time
+in nanoseconds.
 
 ```dart state.dart
 int balance = 17;

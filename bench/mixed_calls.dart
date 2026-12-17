@@ -42,10 +42,7 @@ String _answer(String name, int n) {
         total += len * (2 * i + 1 - len) - i;
       }
     case 'workers':
-      // Twice the value plus one triples at each iteration modulo 512.
-      int result(int h, int k) =>
-          ((2 * h + 1) * 3.modPow(k, 512) % 512 - 1) ~/ 2;
-      total = result(37, n) + result(53, n + 1) + n + 7;
+      return _workers(n, n + 1);
     case 'state' || 'local':
       var value = 17;
       for (var i = 0; i < n; i++) {
@@ -59,6 +56,15 @@ String _answer(String name, int n) {
   }
   return '$total\n';
 }
+
+String _workers(int n, int m) {
+  // Twice the value plus one triples at each iteration modulo 512.
+  int result(int h, int k) => ((2 * h + 1) * 3.modPow(k, 512) % 512 - 1) ~/ 2;
+  return '${result(37, n) + result(53, m) + n + 7}\n';
+}
+
+String _strict(String source) =>
+    source.replaceFirst('do {', '').replaceFirst('} while (false);', '');
 
 String _run(String exe, List<String> args) {
   final result = Process.runSync(exe, args);
@@ -118,12 +124,16 @@ final class _Measurements(
   void run(List<String> names) {
     print('${_run('clang', ['--version']).split('\n').first}, $target');
     build('clock', ['$_heap/clock.c']);
-    if (mode == 'check') {
+    if (mode == 'check' || mode == 'crossover') {
       build('observe', [
         if (Platform.isMacOS) '-dynamiclib' else ...['-shared', '-fPIC'],
         'test/parallel/observe.c',
         if (Platform.isLinux) '-ldl',
       ]);
+      if (mode == 'crossover') {
+        _crossover();
+        return;
+      }
     }
     if (mode == 'apps') {
       _apps();
@@ -187,11 +197,7 @@ final class _Measurements(
         '--report-backend',
         if (parallel) '--parallel=$policy',
       ];
-      final code = strict
-          ? program
-                .replaceFirst('do {', '')
-                .replaceFirst('} while (false);', '')
-          : program;
+      final code = strict ? _strict(program) : program;
       final source = File(path('program.dart'))..writeAsStringSync(code);
       final id = [
         name,
@@ -240,21 +246,7 @@ final class _Measurements(
         if (name != 'many' && _run(app, []) != _answer(name, length)) {
           throw StateError('Unexpected zero-argument answer for $id.');
         }
-        if (name == 'workers' && !small) {
-          final probe = Process.runSync(
-            app,
-            args,
-            environment: {
-              (Platform.isMacOS ? 'DYLD_INSERT_LIBRARIES' : 'LD_PRELOAD'): path(
-                'observe',
-              ),
-            },
-          );
-          if (probe.exitCode != 0 || probe.stdout != answer) {
-            throw StateError('Thread probe failed for $id.');
-          }
-          print('Thread observations $id ${probe.stderr}');
-        }
+        if (name == 'workers' && !small) _observe(id, args, answer);
       case 'revisions':
         _comparePrevious(build, args, ExpectedOutput(answer), work);
       case 'whole' || 'hot':
@@ -286,6 +278,78 @@ final class _Measurements(
         }
       default:
         throw ArgumentError.value(mode);
+    }
+  }
+
+  void _observe(String id, List<String> args, String answer) {
+    final key = Platform.isMacOS ? 'DYLD_INSERT_LIBRARIES' : 'LD_PRELOAD';
+    final probe = Process.runSync(
+      path(id),
+      args,
+      environment: {key: path('observe')},
+    );
+    if (probe.exitCode != 0 || probe.stdout != answer) {
+      throw StateError('Thread probe failed for $id.');
+    }
+    print('Thread observations $id ${probe.stderr}');
+  }
+
+  void _crossover() {
+    final original = File(extract('workers.dart')).readAsStringSync();
+    final source = File(path('workers.dart'));
+    const counts = [0, 4096, 32768, 131072, 524288, 2097152, 8388608, 24000000];
+    for (final n in counts) {
+      for (final m in [n + 1, if (n == counts.last) n ~/ 8]) {
+        final answer = _workers(n, m);
+        final program = original
+            .replaceFirst('24000000 + args.length', '$n + args.length')
+            .replaceFirst('n + 1, 53', 'n + ${m - n}, 53');
+        for (final strict in [false, true]) {
+          source.writeAsStringSync(strict ? _strict(program) : program);
+          final label = "${strict ? 'strict' : 'mixed'}-$n-$m";
+          final serial = path('serial');
+          final options = [if (strict) '--only-ssa', '--report-backend'];
+          _compile(current, (
+            id: label,
+            source: source,
+            options: options,
+          ), serial);
+          final omitted = sha256.convert(File(serial).readAsBytesSync());
+          for (final policy in ['0', 'auto', '1,none']) {
+            final id = policy == '0' ? 'serial' : '$label-$policy';
+            final build = (
+              id: id,
+              source: source,
+              options: [...options, '--parallel=$policy'],
+            );
+            final report = _compile(current, build, path(id));
+            if (report == null ||
+                !report.startsWith('backend=${strict ? 'ssa' : 'mixed'} ')) {
+              throw StateError('Unexpected selection for $label $policy');
+            }
+            _observe(id, [], answer);
+            if (policy == '0') {
+              if (omitted != sha256.convert(File(serial).readAsBytesSync())) {
+                throw StateError(
+                  'The default and zero builds differ for $label',
+                );
+              }
+              continue;
+            }
+            compareExecutables(
+              id,
+              serial,
+              path(id),
+              [],
+              ExpectedOutput(answer),
+              scratch,
+              runs: 16,
+              work: n + m,
+              nativeTimer: path('clock'),
+            );
+          }
+        }
+      }
     }
   }
 
