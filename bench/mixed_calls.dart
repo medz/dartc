@@ -139,15 +139,19 @@ final class _Measurements(
       _apps();
       return;
     }
-    for (final name in names.isEmpty ? _lengths.keys : names) {
-      _program(name);
+    for (final input in names.isEmpty ? _lengths.keys : names) {
+      final [name, ...counts] = input.split('=');
+      _program(
+        name,
+        counts.isEmpty ? _lengths[name]! : int.parse(counts.single),
+      );
     }
   }
 
-  void _program(String name) {
+  void _program(String name, int trips) {
     final many = name == 'many';
     final parallel = name == 'workers';
-    final length = small ? (many ? 11 : 0) : _lengths[name]!;
+    final length = small ? (many ? 11 : 0) : trips;
     final args = many ? <String>[] : List.filled(11, 'x');
     final n = length + args.length;
     final work = parallel ? 2 * n + 1 : n;
@@ -201,6 +205,7 @@ final class _Measurements(
       final source = File(path('program.dart'))..writeAsStringSync(code);
       final id = [
         name,
+        if (!small && input.length != _lengths[name]) '${input.length}',
         if (parallel) policy,
         strict ? 'strict' : 'default',
         mode,

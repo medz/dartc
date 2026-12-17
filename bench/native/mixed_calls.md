@@ -8,7 +8,10 @@ Use `apps` for both applications and all six programs from `bench/run.dart`,
 `small` for short inputs, `revisions` for paired measurements,
 `whole` for process time, `hot` for the interval between a flushed marker
 at entry and the first result, and `sdk` for the two SDK comparisons.
-Set `DARTC_BENCH_LOG` to retain each individual reading. A single-trip
+Set `DARTC_BENCH_LOG` to retain each individual reading. To repeat a noisy
+comparison with longer inputs, pass e.g. `hot state=64000000 collect=16000000`.
+This changes the loop bound in all three sources and the independent answer.
+A single-trip
 loop around one body forces a mixed crossing. Only remove those two
 lines to produce its strict control. Neither native reference sees an
 extra iteration. The ordinary and strict commands both exercise the
