@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 export 'src/executable.dart' show linkMacho, linkMachoLibrary;
+export 'src/format/layout.dart' show pageBytes;
 
 /// Darwin arm64 PTHREAD_RECURSIVE_MUTEX_INITIALIZER in `<pthread.h>`.
 Uint8List macosRecursiveMutex() =>

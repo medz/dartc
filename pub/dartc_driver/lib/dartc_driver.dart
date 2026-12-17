@@ -28,6 +28,7 @@ import 'package:dartc_isa/allocation.dart'
         ownerCallBound,
         wordServiceFrameBound;
 import 'package:dartc_lowering/dartc_lowering.dart';
+import 'package:dartc_macos/dartc_macos.dart' as macho show pageBytes;
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';

@@ -225,7 +225,20 @@ final class _Bindings(
   final Map<BindingWord, int> offsets,
   final Uint8List bytes,
 ) {
-  bool get isZero => bytes.every((b) => b == 0);
+  // A single initialized word would back a whole writable Mach-O page.
+  // A closed command can instead write its constants once, before Dart
+  // runs. Allow two instructions for the address and at most four moves
+  // and one store per word. All offsets then fit an unsigned STR offset.
+  (DataFragment?, ByteData?) commandData(Target target, _Arguments mode) {
+    if (bytes.every((b) => b == 0)) return (null, null);
+    if (mode != .direct &&
+        target.system == .macos &&
+        4 * (2 + 5 * offsets.length) < macho.pageBytes) {
+      return (null, ByteData.sublistView(bytes));
+    }
+    return (storage, null);
+  }
+
   DataFragment get storage =>
       DataFragment(bytes, const {}, alignment: 8, writable: true);
 }
