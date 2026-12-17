@@ -20,9 +20,6 @@ jobs:
       matrix:
         runner: [macos-latest, ubuntu-24.04-arm, ubuntu-24.04]
     runs-on: ${{ matrix.runner }}
-    defaults:
-      run:
-        shell: python3 -c "import subprocess, sys; subprocess.run(['bash', '-e', sys.argv[1]], timeout=28, check=True)" {0}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -30,17 +27,6 @@ jobs:
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: '3.14.0'
-      - run: uname -sm
       - run: dart pub get
       - run: dart run patchwork apply analyzer
-      - run: dart compile kernel test/native.dart -o native.dill
-      - run: dart compile jit-snapshot --enable-asserts --packages=.dart_tool/package_config.json -o native.jit native.dill iteration
-      - run: dart --enable-asserts --packages=.dart_tool/package_config.json native.jit libraries
-      - run: dart --enable-asserts --packages=.dart_tool/package_config.json native.jit collection
-      - run: dart --enable-asserts --packages=.dart_tool/package_config.json native.jit crossing
-      - run: dart --enable-asserts --packages=.dart_tool/package_config.json native.jit ownership
-      - run: dart --enable-asserts --packages=.dart_tool/package_config.json native.jit parallel
-      - run: dart --enable-asserts --packages=.dart_tool/package_config.json native.jit calls
-      - run: dart --enable-asserts --packages=.dart_tool/package_config.json native.jit command
-      - run: dart --enable-asserts --packages=.dart_tool/package_config.json native.jit assets
-      - run: dart --enable-asserts --packages=.dart_tool/package_config.json native.jit hooks
+      - run: dart test --tags native
