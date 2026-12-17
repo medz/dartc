@@ -63,6 +63,9 @@ final class RegisterFile({
   required final Iterable<(ValueId, int)> Function(List<ValueId>, CallSignature)
   arguments,
   required final int Function(CallSignature) result,
+
+  /// Input and clobber registers of an integer division.
+  final ({int quotient, int remainder})? division,
 });
 
 /// Where each value of [function] is kept. Constants are made where they are
@@ -73,6 +76,7 @@ base class RegisterAllocation(
   final RegisterFile registers, {
   Map<String, int> isolated = const {},
   int? isolate,
+  bool Function(int, AccessWidth)? direct,
   bool immediateCopies = false,
 }) {
   late final blockParameters = {
@@ -80,104 +84,11 @@ base class RegisterAllocation(
   };
   final constants = <ValueId, int>{};
   final comparisons = <ValueId, CompareI64>{};
+  late final Map<ValueId, int> displacements;
   final locations = <ValueId, Location>{};
   late final doubles = {
     for (final i in function.signature.doubles) function.parameters[i],
   };
-
-  /// Let a reference walk fall through to its test. A jump back to the
-  /// test followed by a taken branch otherwise costs two transfers per link.
-  /// Keep the entry and any exit served before its prologue in place.
-  List<BasicBlock<WordOp>> layout({BlockId? earlyExit}) {
-    final blocks = function.blocks;
-    final walks = <BlockId, BasicBlock<WordOp>>{};
-    final defaults = <BlockId>{};
-    if (references.isNotEmpty) {
-      // Let a non-null reference continue to its field read. A constant
-      // default has no other work to do before its jump to the join.
-      for (var i = 0; i + 2 < blocks.length; i++) {
-        final next = blocks[i + 1], other = blocks[i + 2];
-        if ((blocks[i].end, next.end, other.end)
-            case (
-              Branch(:final condition, :final yes, :final no),
-              Jump(edge: final a),
-              Jump(edge: final b),
-            )
-            when yes.block == next.id &&
-                no.block == other.id &&
-                a.block == b.block &&
-                a.block != other.id &&
-                !other.cold &&
-                next.definitions.every((d) => d.$2 is ConstI64)) {
-          if (comparisons[condition] case EqualI64(:final left, :final right)
-              when references.contains(left) && constants[right] == 0) {
-            defaults.add(next.id);
-          }
-        }
-      }
-      for (final b in blocks.skip(1)) {
-        if (b.end case Jump(:final edge) || Branch(yes: final edge)
-            when edge.block != b.id &&
-                !b.cold &&
-                b.id != earlyExit &&
-                b.definitions.any((d) => d.$2 is LoadReference)) {
-          walks[edge.block] = b;
-        }
-      }
-    }
-    final before = <BlockId, BasicBlock<WordOp>>{};
-    final moved = <BasicBlock<WordOp>>{};
-    for (final header in blocks.skip(1)) {
-      final step = walks[header.id];
-      if (step != null &&
-          !before.containsKey(step.id) &&
-          !moved.contains(header) &&
-          !header.cold &&
-          header.id != earlyExit &&
-          header.end is Branch &&
-          header.end.edges.any((e) => e.block == step.id)) {
-        before[header.id] = step;
-        moved.add(step);
-      }
-    }
-    bool after(BasicBlock<WordOp> b) => b.cold || defaults.contains(b.id);
-    return _loopOrder([
-      for (final b in blocks)
-        if (!after(b) && b.id != earlyExit && !moved.contains(b)) ...[
-          ?before[b.id],
-          b,
-        ],
-      for (final b in blocks)
-        if (after(b) && b.id != earlyExit) b,
-      if (earlyExit != null) blocks.firstWhere((b) => b.id == earlyExit),
-    ]);
-  }
-
-  /// A single use immediately consumes an address. Use the two input
-  /// registers directly. Neither scratch register is then needed for
-  /// the address, even if the stored value comes from a spill slot.
-  (int, int)? byteAddress((ValueId, WordOp) def, (ValueId, WordOp) next) {
-    final (id, op) = def;
-    if (op is! AddI64 || uses(id) != 1) return null;
-    final address = switch (next.$2) {
-      LoadWord(width: .byte, offset: 0, :final address)
-          when uses(next.$1) != 0 =>
-        address,
-      StoreWord(width: .byte, offset: 0, :final address) => address,
-      _ => null,
-    };
-    if (address != id) return null;
-    final base = locations[op.left], index = locations[op.right];
-    if (base == null ||
-        !base.isRegister ||
-        index == null ||
-        !index.isRegister ||
-        doubles.contains(op.left) ||
-        doubles.contains(op.right)) {
-      return null;
-    }
-    return (base.register, index.register);
-  }
 
   /// Calls that can return directly in the caller's result register.
   final tailCalls = <ValueId>{};
@@ -201,19 +112,25 @@ base class RegisterAllocation(
   final _intervals = <ValueId, (int, int)>{};
   final _calls = <ValueId>{};
   final _preserve = <ValueId>{};
+  final _lastRead = <BlockId, Map<ValueId, int>>{};
   late final _liveIn = <BlockId, Set<ValueId>>{
     for (final block in function.blocks) block.id: {},
   };
   final _hints = <ValueId, int>{};
+  final _divides = <int>[];
 
   /// The values passed to or from each value along edges.
   final _partners = <ValueId, List<ValueId>>{};
 
   this {
     _count(immediateCopies);
+    displacements = direct == null || isolated.isEmpty
+        ? const {}
+        : directBases(function, (symbol) => isolated[symbol], direct);
     for (final block in function.blocks) {
       for (final (id, op) in block.definitions) {
-        if (op is DataAddress && isolated[op.symbol] == 0) {
+        if (op is DataAddress &&
+            (isolated[op.symbol] == 0 || displacements.containsKey(id))) {
           locations[id] = .inRegister(isolate!);
         }
         if (op is StackSpace && uses(id) != 0) {
@@ -311,7 +228,8 @@ base class RegisterAllocation(
       op is RetainReference ||
       uses(id) != 0 &&
           !constants.containsKey(id) &&
-          !comparisons.containsKey(id);
+          !comparisons.containsKey(id) &&
+          (op is! DataAddress || !displacements.containsKey(id));
 
   /// The values that using [value] reads from places.
   Iterable<ValueId> _read(ValueId value) {
@@ -324,6 +242,8 @@ base class RegisterAllocation(
 
   void _count(bool immediateCopies) {
     void use(ValueId value) => _uses[value] = uses(value) + 1;
+    final tests = <ValueId, int>{};
+    void test(ValueId v) => tests[v] = (tests[v] ?? 0) + 1;
     for (final block in function.blocks) {
       if ((block.definitions.lastOrNull, block.end)
           case ((final id, CallDirect(:final signature)), Return(:final value))
@@ -334,12 +254,14 @@ base class RegisterAllocation(
       }
       for (final (id, operation) in block.definitions) {
         if (_producesDouble(operation)) doubles.add(id);
+        if (operation is SelectI64) test(operation.condition);
         operandsOf(operation).forEach(use);
       }
       switch (block.end) {
         case Return(:final value):
           use(value);
         case Branch(:final condition):
+          test(condition);
           use(condition);
         case Jump():
           break;
@@ -348,8 +270,8 @@ base class RegisterAllocation(
         edge.arguments.forEach(use);
       }
     }
-    // A comparison used once, by a select or the branch of its block, is
-    // made where it is used, with its operands live until then.
+    // A sign test needs only the original word. Keep that word live in
+    // place of a boolean when every observer can test its sign directly.
     for (final block in function.blocks) {
       final tested = {
         for (final (_, operation) in block.definitions)
@@ -363,7 +285,11 @@ base class RegisterAllocation(
         if (immediateCopies && operation is CopyI64) {
           if (constants[operation.value] case final bits?) constants[id] = bits;
         }
-        if (operation is CompareI64 && uses(id) == 1 && tested.contains(id)) {
+        if (operation is CompareI64 &&
+            (uses(id) == 1 && tested.contains(id) ||
+                operation is SignedLessI64 &&
+                    constants[operation.right] == 0 &&
+                    tests[id] == uses(id))) {
           comparisons[id] = operation;
         }
       }
@@ -378,20 +304,30 @@ base class RegisterAllocation(
     );
   }
 
+  void _divide(List<(ValueId, WordOp)> defs, int i, int position) {
+    final bank = registers.division;
+    if (bank == null) return;
+    final (id, op) = defs[i];
+    final divisor = constants[(op as UnsignedDivideI64).right];
+    if (divisor != null && divisor > 0 && divisor & (divisor - 1) == 0) return;
+    _divides.add(position);
+    _hints[id] = bank.quotient;
+    if (remainder(defs, i) case final result?) {
+      _hints[result] = bank.remainder;
+    }
+  }
+
   /// Numbers each point of the function and finds where each value is live.
   void _live() {
     var position = 0;
-    final used = <BlockId, Set<ValueId>>{}, defined = <BlockId, Set<ValueId>>{};
     for (final block in function.blocks) {
-      final reads = used[block.id] = {}, writes = defined[block.id] = {};
+      final reads = _lastRead[block.id] = {};
       _start[block.id] = position++;
       for (final parameter in block.parameters) {
-        writes.add(parameter);
         _origin[parameter] = block.id;
         if (uses(parameter) > 0) _extend(parameter, _start[block.id]!);
       }
-      for (final (id, operation) in block.definitions) {
-        writes.add(id);
+      for (final (i, (id, operation)) in block.definitions.indexed) {
         _origin[id] = block.id;
         if ((operation is CallDirect || operation is CallAddress) &&
             !tailCalls.contains(id)) {
@@ -408,8 +344,11 @@ base class RegisterAllocation(
           }
         }
         if (needed(id, operation)) {
+          if (operation is UnsignedDivideI64) {
+            _divide(block.definitions, i, position);
+          }
           for (final value in operandsOf(operation).expand(_read)) {
-            reads.add(value);
+            reads[value] = position;
             _extend(value, position);
           }
           if (uses(id) != 0) _extend(id, position + 1);
@@ -417,28 +356,30 @@ base class RegisterAllocation(
         position += 2;
       }
       for (final value in _transferReads(block.end)) {
-        reads.add(value);
+        reads[value] = position;
         _extend(value, position);
       }
       _end[block.id] = position++;
     }
     final liveIn = _liveIn;
+    for (final block in function.blocks) {
+      final id = block.id;
+      liveIn[id]!.addAll(_lastRead[id]!.keys.where((v) => _origin[v] != id));
+    }
+    // Each pair (block, value) can enter a live set only once.
     for (var changed = true; changed;) {
       changed = false;
       for (final block in function.blocks.reversed) {
-        final out = {
-          for (final edge in block.end.edges) ...liveIn[edge.block]!,
-        };
-        final live = {
-          ...used[block.id]!.difference(defined[block.id]!),
-          ...out.difference(defined[block.id]!),
-        };
-        for (final value in out) {
-          _extend(value, _end[block.id]!);
-        }
-        if (live.length != liveIn[block.id]!.length) {
-          liveIn[block.id] = live;
-          changed = true;
+        final id = block.id, end = _end[block.id]!;
+        for (final edge in block.end.edges) {
+          for (final value in liveIn[edge.block]!) {
+            if (_lastRead[id]![value] == end) continue;
+            _lastRead[id]![value] = end;
+            _extend(value, end);
+            if (_origin[value] != id && liveIn[id]!.add(value)) {
+              changed = true;
+            }
+          }
         }
       }
     }
@@ -469,6 +410,9 @@ base class RegisterAllocation(
     }
     for (final block in function.blocks) {
       for (final (id, operation) in block.definitions) {
+        if (operation is CopyI64) {
+          (_partners[id] ??= []).add(operation.value);
+        }
         if (operation case CallDirect(:final arguments, :final signature)) {
           _hints[id] = registers.result(signature);
           for (final (argument, register) in registers.arguments(
@@ -489,7 +433,8 @@ base class RegisterAllocation(
           final parameter = blockParameters[edge.block]![i];
           (_partners[argument] ??= []).add(parameter);
           (_partners[parameter] ??= []).add(argument);
-          if (_hints[parameter] case final hint?) {
+          if (_hints[parameter] case final hint?
+              when !_preserve.contains(parameter)) {
             _hints.putIfAbsent(argument, () => hint);
           } else if (_start[edge.block]! <= _start[block.id]!) {
             if (_hints[argument] case final hint?) _hints[parameter] = hint;
@@ -525,23 +470,40 @@ base class RegisterAllocation(
     final order = _intervals.keys.toList()
       ..sort((a, b) {
         final byStart = _intervals[a]!.$1.compareTo(_intervals[b]!.$1);
-        return byStart != 0 ? byStart : a.index.compareTo(b.index);
+        if (byStart != 0) return byStart;
+        // Give a block parameter with an incoming register the first
+        // chance to keep it. A literal can be written anywhere.
+        bool incoming(ValueId v) =>
+            _partners[v]?.any(_hints.containsKey) ?? false;
+        final x = incoming(a), y = incoming(b);
+        if (x != y) return x ? -1 : 1;
+        return a.index.compareTo(b.index);
       });
     final active = <ValueId>[];
+    var division = 0;
     for (final value in order) {
       if (locations.containsKey(value)) continue;
       final (start, end) = _intervals[value]!;
       active.removeWhere((other) => _intervals[other]!.$2 < start);
-      // An interval confined to a block can reuse the register of a value
-      // that bypasses the block. That value can neither be defined here
-      // nor be live on entry, even if its interval spans the whole block.
+      // Other arms can keep an incoming value live past this block.
+      // A local definition may reuse it after the last read on this path.
+      // Values flowing to a successor are live through the transfer.
       final block = _origin[value]!;
       final local = _start[block]! <= start && end <= _end[block]!;
+      // Starts are sorted. A value can use the ABI return register
+      // after a division even when earlier values needed other places.
+      while (division < _divides.length && _divides[division] < start) {
+        division++;
+      }
       final busy = {
+        if (division < _divides.length && _divides[division] <= end) ...[
+          registers.division!.quotient,
+          registers.division!.remainder,
+        ],
         for (final other in active)
           if (!local ||
               _origin[other] == block ||
-              _liveIn[block]!.contains(other))
+              (_lastRead[block]![other] ?? -1) >= start)
             if (locations[other]! case final at when at.isRegister) at.register,
       };
       final crosses = _preserve.contains(value);
@@ -575,6 +537,14 @@ base class RegisterAllocation(
       if (locations[partner] case final at?
           when at.isRegister && available(at.register)) {
         return at.register;
+      }
+    }
+    // A single-use input can start in the preserved bank needed by its
+    // successor. This is a preference, never a reason to spill.
+    if (uses(value) == 1 &&
+        (_partners[value]?.any(_preserve.contains) ?? false)) {
+      for (final r in registers.preserved) {
+        if (available(r)) return r;
       }
     }
     return pool.where((r) => !busy.contains(r)).firstOrNull;

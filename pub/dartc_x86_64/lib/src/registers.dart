@@ -42,15 +42,11 @@ int _result(CallSignature signature) => signature.returnsDouble ? _xmm : _ax;
 
 const preservedWords = [X64Assembler.rbx, 12, 13, 14, 15];
 
-RegisterFile _registers({required bool divides, bool isolated = false}) {
+RegisterFile _registers({bool isolated = false}) {
   final kept = isolated ? preservedWords.sublist(0, 4) : preservedWords;
   return RegisterFile(
-    words: [
-      if (!divides) _ax,
-      for (final r in _words)
-        if (!divides || r != _dx) r,
-      ...kept,
-    ],
+    words: [_ax, ..._words, ...kept],
+    division: (quotient: _ax, remainder: _dx),
     doubles: [for (var r = _xmm; r < _floatTemp; r++) r],
     preserved: kept,
     preservedDoubles: const [],
@@ -59,7 +55,4 @@ RegisterFile _registers({required bool divides, bool isolated = false}) {
   );
 }
 
-final _ordinary = _registers(divides: false),
-    _division = _registers(divides: true),
-    _local = _registers(divides: false, isolated: true),
-    _localDivision = _registers(divides: true, isolated: true);
+final _ordinary = _registers(), _local = _registers(isolated: true);

@@ -111,18 +111,13 @@ final class FunctionTable(
     final owner = element.enclosingElement;
     final (unit, node) = declared ?? _declarations[owner as InterfaceElement]!;
     final function = _functions[(element, level)]!;
-    if (_scope.linked case final linked?
-        when element is TopLevelFunctionElement) {
-      final id = switch (ssa.declarationOf(element)) {
-        (library: 'dart:_internal', name: 'moveMemory') => (
-          library: 'dartc:runtime',
-          name: 'moveMemory',
-        ),
-        final id => id,
-      };
-      if (linked.entries[id] case final target?) {
-        return _forward(function, target);
-      }
+    if (_scope.linked case final linked?) {
+      final transfer =
+          element is TopLevelFunctionElement &&
+          element.name == 'moveMemory' &&
+          element.library.uri.toString() == 'dart:_internal';
+      final target = transfer ? linked.transfer : linked.entries[element];
+      if (target != null) return _forward(function, target);
     }
     final builder = FunctionBuilder(
       unit,
@@ -187,11 +182,15 @@ final class FunctionTable(
   }
 
   void _forward(HirFunction function, ssa.DartEntry target) {
+    target.bindings.forEach(_scope.globalOf);
     final leaf = HirLeafFunction(
       target.symbol,
       function.parameters,
       function.result,
-      [for (final c in target.creates) _scope.createdClass(c)],
+      [
+        if (target.boxesIntegers) _scope.boxClass(.integer),
+        for (final c in target.creates) _scope.createdClass(c),
+      ],
       [for (final f in target.calls) _scope.functionOf(f)!],
     );
     final entry = HirBlock(function.parameters);

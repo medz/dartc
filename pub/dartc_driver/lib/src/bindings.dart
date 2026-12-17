@@ -1,18 +1,53 @@
 part of '../dartc_driver.dart';
 
 extension _BindingPlan on ObjectPlan {
+  int _initial(BindingWord word) =>
+      word.bound ? 0 : _mir.initializers[word.getter]!.constant ?? 0;
+
+  /// Freeze only scalar data. No source unit is retained by the emitter.
+  _Bindings _bindingLayout(Iterable<MirFunction> bodies) {
+    final offsets = <BindingWord, int>{};
+    for (final word in bodies.expand((body) => body.bindingWords)) {
+      offsets.putIfAbsent(word, () => 8 * offsets.length);
+    }
+    final data = ByteData(8 * offsets.length);
+    offsets.forEach((word, at) => data.setInt64(at, _initial(word), .little));
+    return _Bindings(offsets, data.buffer.asUint8List());
+  }
+
   Map<Declaration, MirFunction> _localBodies(
     Declaration root,
     Map<Declaration, MirFunction> reached,
   ) {
     final scopes = scopeRegistrations(reached);
-    final locals = LeafInliner(scopes)
+    final products = LeafInliner(scopes)
         .inlineProducts(root, maxValues: _maxMirValues);
-    for (final f in locals.values) {
-      if (!identical(f, reached[f.declaration])) {
-        _code._verifyMir(f, .libraryOptimization, structured: true);
+    for (final MapEntry(:key, :value) in products.entries) {
+      if (!identical(value, reached[key])) {
+        _code._verifyMir(value, .libraryOptimization, structured: true);
       }
     }
+    return _exposeMembers(products);
+  }
+
+  Map<Declaration, MirFunction> _exposeMembers(
+    Map<Declaration, MirFunction> bodies,
+  ) {
+    final locals = LeafInliner(bodies).inlineMembers(
+      maxValues: _maxMirValues,
+      initialized: {
+        for (final e in _mir.initializers.entries)
+          if (e.value.constant != null) e.key,
+      },
+    );
+    final private = _mir.classTags.values.toSet();
+    locals.updateAll((id, body) {
+      final f = promotePrivateFields(body, private);
+      if (!identical(f, bodies[id])) {
+        _code._verifyMir(f, .libraryOptimization, structured: true);
+      }
+      return f;
+    });
     return locals;
   }
 
@@ -29,7 +64,7 @@ extension _BindingPlan on ObjectPlan {
       return selected;
     }
     final lazy = _mir.initializers.keys
-        .where((d) => !_mir.initializers[d]!.startsAtZero)
+        .where((d) => _mir.initializers[d]!.constant == null)
         .toSet();
     final bodies = _bindReads(selected, roots, lazy);
     for (final body in bodies.values) {
@@ -127,7 +162,8 @@ extension _BindingPlan on ObjectPlan {
       }
     }
     final words = <BindingWord, int?>{
-      for (final word in observed) word: writes.contains(word) ? null : 0,
+      for (final word in observed)
+        word: writes.contains(word) ? null : _initial(word),
       (getter: getter, bound: true): 0,
     };
     final (:reason, :finalGetter) = _checkInitializer(
@@ -190,12 +226,24 @@ Map<Declaration, MirFunction> _reachable(
   };
 }
 
-Map<BindingWord, int> _bindingLayout(Iterable<MirFunction> bodies) {
-  final offsets = <BindingWord, int>{};
-  for (final body in bodies) {
-    for (final word in body.bindingWords) {
-      offsets.putIfAbsent(word, () => 8 * offsets.length);
+final class _Bindings(
+  final Map<BindingWord, int> offsets,
+  final Uint8List bytes,
+) {
+  // A single initialized word would back a whole writable Mach-O page.
+  // A closed command can instead write its constants once, before Dart
+  // runs. Allow two instructions for the address and at most four moves
+  // and one store per word. All offsets then fit an unsigned STR offset.
+  (DataFragment?, ByteData?) commandData(Target target, _Arguments mode) {
+    if (bytes.every((b) => b == 0)) return (null, null);
+    if (mode != .direct &&
+        target.system == .macos &&
+        4 * (2 + 5 * offsets.length) < macho.pageBytes) {
+      return (null, ByteData.sublistView(bytes));
     }
+    return (storage, null);
   }
-  return offsets;
+
+  DataFragment get storage =>
+      DataFragment(bytes, const {}, alignment: 8, writable: true);
 }

@@ -6,6 +6,8 @@ import 'package:dartc_x86_64/dartc_x86_64.dart';
 import 'package:test/test.dart';
 
 void main() {
+  _integerTests();
+
   test('a zero store outside initialization stays separate', () {
     const id = (library: 'test', name: 'publish');
     final f = WordBuilder(id), b = f.block(1);
@@ -84,6 +86,8 @@ void main() {
 }
 
 void _referenceTests() {
+  test('a base folded into CMP must not escape on an outgoing edge', _bounds);
+  test('a guarded result is ready before its two field reads', _guardedSum);
   test('a reference walk can branch back to its own load', () {
     const fn = (library: 'test', name: 'walk');
     final f = WordBuilder(fn);
@@ -161,6 +165,58 @@ void _referenceTests() {
   );
 }
 
+void _bounds() {
+  for (final escape in [false, true]) {
+    final f = WordBuilder((library: 'test', name: 'bounds'));
+    final b = f.block(1), yes = f.block(), no = f.block(), done = f.block(1);
+    final p = b.add(DataAddress('storage')), n = b.parameters.single;
+    final limit = b.add(LoadWord(p, .word, 24));
+    b.end = Branch(b.add(SignedLessI64(limit, n)), yes.edge(), no.edge());
+    yes.end = Jump(done.edge([escape ? p : yes.number(0)]));
+    no.end = Jump(done.edge([n]));
+    done.end = Return(done.parameters.single);
+    final code = inlineFragment(f.finish(), {'storage': 256})!.code;
+    // LEA RAX, [R15+256] and CMP RDI, [RAX+24] if the address escapes.
+    // Otherwise compare RDI directly with [R15+280]. JLE selects no.
+    final prefix = escape
+        ? [0x49, 0x8d, 0x87, 0, 1, 0, 0, 0x48, 0x3b, 0x78, 24, 0x7e]
+        : [0x49, 0x3b, 0xbf, 24, 1, 0, 0, 0x7e];
+    expect(code.take(prefix.length), prefix);
+  }
+}
+
+void _guardedSum() {
+  final f = WordBuilder((library: 'test', name: 'sum'));
+  final b = f.block(1), none = f.block(), read = f.block(), join = f.block(1);
+  final p = b.parameters.single;
+  b.end = Branch(b.add(EqualI64(p, b.number(0))), none.edge(), read.edge());
+  none.end = Jump(join.edge([none.number(0)]));
+  final x = read.add(LoadWord(p, .word, 8));
+  final y = read.add(LoadWord(p, .word, 16));
+  read.end = Jump(join.edge([read.add(AddI64(x, y))]));
+  join.end = Return(join.parameters.single);
+  final body = f.finish(signature: const CallSignature(references: {0}));
+  final code = inlineFragment(body, {})!.code;
+  // XOR EAX, EAX / TEST RDI, RDI / JE end / MOV and ADD through RDI.
+  expect(code, [
+    0x31,
+    0xc0,
+    0x48,
+    0x85,
+    0xff,
+    0x74,
+    8,
+    0x48,
+    0x8b,
+    0x47,
+    8,
+    0x48,
+    0x03,
+    0x47,
+    16,
+  ]);
+}
+
 void _liveProduct() {
   const fn = (library: 'test', name: 'product');
   final f = WordBuilder(fn), b = f.block(1);
@@ -174,7 +230,7 @@ void _liveProduct() {
     ..load(result, const Memory(base, offset: 8))
     ..load(base, const Memory(base, offset: 16))
     ..imul(result, base)
-    ..lea(result, const Memory(result, index: base))
+    ..binary(.add, result, base)
     ..ret();
   final code = compileFunction(f.finish(), fn.name, (d) => d.name);
   expect(code.code, expected.finish().text.bytes);
@@ -196,7 +252,7 @@ void _liveIndex() {
       result,
       const Memory(X64Assembler.rdi, index: index, shift: 3, offset: 24),
     )
-    ..lea(result, const Memory(result, index: X64Assembler.rsi))
+    ..binary(.add, result, X64Assembler.rsi)
     ..ret();
   final code = compileFunction(f.finish(), fn.name, (d) => d.name);
   expect(code.code, expected.finish().text.bytes);
@@ -236,4 +292,99 @@ void _branchRoots() {
   expect(point.registers, [0]);
   expect(point.saved, {0: 8});
   expect(point.slots, isEmpty);
+}
+
+void _scaled() {
+  const id = (library: 'test', name: 'scale');
+  final f = WordBuilder(id), b = f.block(2);
+  final [x, y] = b.parameters;
+  final product = b.add(MulI64(x, b.number(3)));
+  b.end = Return(b.add(AddI64(product, y)));
+  final code = compileFunction(f.finish(), id.name, (d) => d.name).code;
+  // LEA RAX, [RDI + 2*RDI]
+  expect(code.take(4), [0x48, 0x8d, 0x04, 0x7f]);
+}
+
+void _integerTests() {
+  test('one division supplies a quotient and its own remainder', () {
+    const id = (library: 'test', name: 'digits');
+    final f = WordBuilder(id), b = f.block(1);
+    final x = b.parameters.single, base = b.number(10);
+    final q = b.add(UnsignedDivideI64(x, base));
+    final r = b.add(SubProductI64(x, q, base));
+    b.end = Return(b.add(AddI64(q, r)));
+    final bytes = compileFunction(f.finish(), id.name, (d) => d.name).code;
+    // DIV R11 leaves both RAX and RDX ready for ADD.
+    expect(bytes.skip(bytes.length - 7), [
+      0x49,
+      0xf7,
+      0xf3,
+      0x48,
+      1,
+      0xd0,
+      0xc3,
+    ]);
+  });
+
+  test('the base and scaled index can name the same factor', _scaled);
+
+  test('an unobserved product and offset share a single address', () {
+    const id = (library: 'test', name: 'update');
+    final f = WordBuilder(id), b = f.block(1);
+    final x = b.parameters.single;
+    final product = b.add(MulI64(x, b.number(5)));
+    final value = b.add(AddI64(product, b.number(-3)));
+    b.end = Return(b.add(AndI64(value, b.number(255))));
+    // LEA RAX, [RDI + 4*RDI - 3], MOVZX EAX, AL, RET.
+    expect(compileFunction(f.finish(), id.name, (d) => d.name).code, [
+      0x48,
+      0x8d,
+      0x44,
+      0xbf,
+      0xfd,
+      0x0f,
+      0xb6,
+      0xc0,
+      0xc3,
+    ]);
+  });
+
+  test('only a low byte mask can test the low argument byte', _byteMask);
+}
+
+void _byteMask() {
+  for (final mask in [63, 256, -1]) {
+    const id = (library: 'test', name: 'pick');
+    final f = WordBuilder(id), b = f.block(2);
+    final [x, y] = b.parameters;
+    final zero = b.number(0);
+    final bits = b.add(AndI64(x, b.number(mask)));
+    final check = b.add(EqualI64(bits, zero));
+    b.end = Return(b.add(SelectI64(check, zero, y)));
+    final code = compileFunction(f.finish(), id.name, (d) => d.name).code;
+    // A REX prefix makes the byte register DIL instead of BH.
+    if (mask == 63) {
+      // XOR EAX, EAX before TEST DIL and CMOVNE RAX, RSI.
+      expect(code, [
+        0x31,
+        0xc0,
+        0x40,
+        0xf6,
+        0xc7,
+        0x3f,
+        0x48,
+        0x0f,
+        0x45,
+        0xc6,
+        0xc3,
+      ]);
+    } else {
+      // MOV RAX, RDI, then AND EAX, 256 or AND RAX, -1 and TEST RAX.
+      final and = mask == 256
+          ? [0x81, 0xe0, 0, 1, 0, 0]
+          : [0x48, 0x83, 0xe0, 0xff];
+      final prefix = [0x48, 0x89, 0xf8, ...and, 0x48, 0x85, 0xc0];
+      expect(code.take(prefix.length), prefix);
+    }
+  }
 }

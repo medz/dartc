@@ -112,7 +112,7 @@ final class const Memory._(
 
 /// x86-64 instructions with register numbers 0 to 15 in each bank.
 /// Local branch widths are chosen when all labels are bound.
-final class X64Assembler() extends Assembler {
+final class X64Assembler([super.calls]) extends Assembler {
   static const rax = 0, rcx = 1, rdx = 2, rbx = 3, rsp = 4, rbp = 5;
   static const rsi = 6, rdi = 7, r8 = 8, r9 = 9, r10 = 10, r11 = 11;
 
@@ -128,8 +128,18 @@ final class X64Assembler() extends Assembler {
 
   @override
   Assembly finish([Map<String, int> symbols = const {}]) {
-    final layout = _Layout(_branches);
-    final code = layout.encode(_bytes, _branches);
+    final calls = CallLayout.expand(this, _bytes, symbols, _refs, x64: true);
+    final branches = calls == null
+        ? _branches
+        : [
+            for (final b in _branches)
+              _Branch(calls.offset(b.start), b.opcode, calls.label(b.label)),
+          ];
+    final layout = _Layout(branches);
+    final code = layout.encode(calls?.code ?? _bytes, branches);
+    if (calls != null) {
+      return calls.finish(code, symbols, safepoints, relax: layout.offset);
+    }
     if (layout.growth == 0) {
       return Assembly(TextSection.take(code, symbols, _refs, safepoints));
     }
@@ -252,6 +262,7 @@ final class X64Assembler() extends Assembler {
   void mov(int d, int m) {
     final before = offset;
     _reg(0x89, m, d);
+    noteResultMove(before, d, m);
     if (keepLiteral(before, d)) {
       if (d == _dividend) _dividend = -1;
       if (d == rax) _dividend = m;
@@ -262,13 +273,26 @@ final class X64Assembler() extends Assembler {
       signed ? _reg(0x63, d, m) : _reg(0x8b, d, m, wide: false);
   void moveIf(X64Condition condition, int d, int m) =>
       _reg(0x0f40 | condition.bits, d, m);
-  void binary(Alu op, int d, int m) => _reg(op.bits << 3 | 1, m, d);
+  void binary(Alu op, int d, int m) {
+    final before = offset;
+    _reg(op.bits << 3 | 1, m, d);
+    _keepScratch(before, d);
+  }
+
+  // A scratch immediate can survive unrelated ALU operations. The
+  // dividend pattern, on the other hand, needs adjacent instructions.
+  void _keepScratch(int before, int d) {
+    if (keepLiteral(before, d)) _dividend = -1;
+  }
+
   void binaryAt(Alu op, Memory at, int m) => _memory(op.bits << 3 | 1, m, at);
   void binaryImmediate(Alu op, int d, int value) {
     if (!isImmediate(value)) throw RangeError.value(value);
     final at = offset;
     final short = value.bitLength < 8;
-    _reg(short ? 0x83 : 0x81, op.bits, d);
+    // A nonnegative sign-extended mask already clears the high word.
+    // A 32-bit AND has the same result and sign and zero flags.
+    _reg(short ? 0x83 : 0x81, op.bits, d, wide: op != .and || value < 0);
     short ? _byte(value) : _int32(value);
     if (op == .cmp && keepLiteral(at) && value == -1 && literalOf(d) != null) {
       _overflowTest = offset;
@@ -365,9 +389,11 @@ final class X64Assembler() extends Assembler {
   void multiplyAt(int d, Memory m) => _memory(0x0faf, d, m);
   void imulImmediate(int d, int m, int value) {
     if (!isImmediate(value)) throw RangeError.value(value);
+    final before = offset;
     final short = value.bitLength < 8;
     _reg(short ? 0x6b : 0x69, d, m);
     short ? _byte(value) : _int32(value);
+    _keepScratch(before, d);
   }
 
   // Both scans set ZF on zero with an undefined destination. After BSR
@@ -391,7 +417,12 @@ final class X64Assembler() extends Assembler {
   void extendByte(int d, int m) =>
       _reg(0x0fb6, d, m, wide: false, byte: m >= 4);
 
-  void lea(int d, Memory at) => _memory(0x8d, d, at);
+  void lea(int d, Memory at) {
+    final before = offset;
+    _memory(0x8d, d, at);
+    _keepScratch(before, d);
+  }
+
   void compare(int n, Memory at) => _memory(0x3b, n, at);
 
   void _compareByteToZero(Memory at) {
@@ -402,7 +433,11 @@ final class X64Assembler() extends Assembler {
   void load(int d, Memory at, {bool float = false}) =>
       _memory(float ? 0xf20f10 : 0x8b, d, at, wide: !float);
   void store(int s, Memory at, {bool float = false}) {
+    final before = offset;
     _memory(float ? 0xf20f11 : 0x89, s, at, wide: !float);
+    if (at.index == null && at._symbol == null) {
+      noteResultStore(before, at.base, at.offset);
+    }
   }
 
   void loadWidth(Access width, int d, Memory at) {
@@ -478,6 +513,7 @@ final class X64Assembler() extends Assembler {
 
   @override
   void call(String symbol) {
+    noteRequest(symbol, rsi, rax, 5);
     _byte(0xe8);
     _symbol(.call32, symbol);
   }

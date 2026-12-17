@@ -66,8 +66,46 @@ extension on _Builder {
   }
 
   ValueId _sourceThrow(Expression e) {
-    if (_kind(e) != _Value.integer) throw const _OutsideSlice();
-    _raise(_ExceptionKind.integer, _expression(e));
+    final kind = _kind(e);
+    if (kind == _Value.integer &&
+        _catchBits & _ExceptionKind.integer.bit != 0) {
+      _raise(_ExceptionKind.integer, _expression(e));
+    }
+    if (_catchBits != 0 || !executable) throw const _OutsideSlice();
+    if (kind != _Value.integer &&
+        (kind is! _Instances || kind.nullable) &&
+        !(kind == _Value.managed &&
+            element.library.typeSystem.isNonNullable(e.staticType!))) {
+      throw const _OutsideSlice();
+    }
+    final value = _expression(e, passing: true);
+    final error = kind == _Value.integer ? _asObject(value) : value;
+    // The distinct exceptional edge never returns. Keep the payload live
+    // while capturing the trace, even if either library operation collects.
+    final core = element.library.typeProvider.objectElement.library;
+    final current = core.getClass('StackTrace')!.getGetter('current')!;
+    final raise = core.getClass('Error')!.getMethod('throwWithStackTrace')!;
+    final trace = _define(
+      StaticCall(
+        sources._libraryCall(current, e),
+        [],
+        signature: const CallSignature(returnsReference: true),
+      ),
+    );
+    final thrown = _define(
+      StaticCall(sources._libraryCall(raise, e), [
+        error,
+        trace,
+      ], signature: const CallSignature(references: {0, 1})),
+    );
+    _exit(thrown);
+    throw const _Abrupt();
+  }
+
+  ValueId _asObject(ValueId word) {
+    final value = _define(NewInstance(sources.integerTag, 1, storage: .heap));
+    _define(WriteField(value, 0, word));
+    return value;
   }
 
   bool _tryBody(TryStatement node) {
@@ -133,18 +171,12 @@ extension on _Builder {
     }
     final bits = target.library.isInSdk || _binding(target) ? 0 : _catchBits;
     if (bits == 0 || sources._nonthrowingLeaf(target)) {
-      final id = request(target, types);
-      // A closed object has the same ABI in both directions. A callee
-      // may own a native callback even when its caller needs only fields.
-      if (target is TopLevelFunctionElement &&
-          !target.library.isInSdk &&
-          _catchBits == 0 &&
-          types.any((t) => t is _Instances) &&
-          _sharedWords(target, types)) {
-        sources.managedCalls[id] = target;
-      }
       return _define(
-        StaticCall(id, args, signature: _callSignature(target, types)),
+        StaticCall(
+          request(target, types),
+          args,
+          signature: _callSignature(target, types),
+        ),
       );
     }
     if (target.returnType.isDartCoreDouble ||

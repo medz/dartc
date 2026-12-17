@@ -33,7 +33,9 @@ final class _Builder(
   final _locals = <Element, ValueId>{};
   final _byteLists = <Element, _ByteList>{};
   final _kinds = <Element, _Kind>{};
-  List<ValueId>? _retained;
+  // A scope retains bindings, not their initial values. The receiver has
+  // no variable element and never changes.
+  List<VariableElement?>? _retained;
   late final _Instances _receiverKind;
   var _types = const <_Kind>[];
   bool _managed = false;
@@ -60,11 +62,13 @@ final class _Builder(
     _parameters(types);
     switch (body) {
       case ExpressionFunctionBody(:final expression):
-        if (_void) {
+        if (!_void) {
+          _return(expression);
+        } else if (element == sources.entry) {
           _expression(expression);
           _finishVoid();
         } else {
-          _return(expression);
+          _voidReturn(expression);
         }
       case BlockFunctionBody(:final block):
         if (!_statement(block)) {
@@ -90,7 +94,7 @@ final class _Builder(
       _receiverKind = types.first as _Instances;
       _this = _current.parameters.first;
       if (_receiverKind.classes.any((c) => objects.finalizable(c.element))) {
-        (_retained ??= []).add(_this);
+        (_retained ??= []).add(null);
       }
     }
     for (final (i, p) in element.formalParameters.indexed) {
@@ -114,8 +118,10 @@ final class _Builder(
       throw const _OutsideSlice();
     }
     final kind = _kind(expression);
-    if (_managed) {
-      if (kind != _Value.managed ||
+    if (_managed && _representation(element.returnType) == .managed) {
+      if (kind != _Value.managed &&
+              kind is! _Instances &&
+              kind != _Value.nullValue ||
           !element.library.typeSystem.isSubtypeOf(
             expression.staticType!,
             element.returnType,
@@ -147,15 +153,16 @@ final class _Builder(
     _kinds[variable] = kind;
     if ((kind is _Instances || kind == _Value.managed) &&
         objects.includesFinalizable(variable.type)) {
-      (_retained ??= []).add(value);
+      (_retained ??= []).add(variable);
     }
   }
 
   void _lastUses([int from = 0]) {
-    final values = _retained;
-    if (values == null) return;
-    for (var i = from; i < values.length; i++) {
-      _define(KeepAlive(values[i]));
+    final bindings = _retained;
+    if (bindings == null) return;
+    for (var i = from; i < bindings.length; i++) {
+      final variable = bindings[i];
+      _define(KeepAlive(variable == null ? _this : _locals[variable]!));
     }
   }
 
@@ -203,8 +210,11 @@ final class _Builder(
         _declare(variables);
         return false;
       case ReturnStatement(expression: final value?):
-        if (_void) throw const _OutsideSlice();
-        _return(value);
+        if (_void) {
+          _voidReturn(value);
+        } else {
+          _return(value);
+        }
         return true;
       case ReturnStatement() when _void:
         _finishVoid();
@@ -233,7 +243,17 @@ final class _Builder(
     for (final variable in variables.variables) {
       final element = variable.declaredFragment!.element;
       final init = variable.initializer;
-      if (init == null) throw const _OutsideSlice();
+      if (init == null) {
+        final kind = objects.closed(element.type);
+        if (kind == null ||
+            !kind.nullable ||
+            element.isLate ||
+            _cells.containsKey(element)) {
+          throw const _OutsideSlice();
+        }
+        _bind(element, kind, _define(NullLiteral()));
+        continue;
+      }
       if (executable &&
           init is InstanceCreationExpression &&
           _localBytes(element, init)) {
@@ -454,6 +474,10 @@ final class _Builder(
   ValueId _binary(BinaryExpression node) {
     final left = _expression(node.leftOperand);
     final right = _expression(node.rightOperand);
+    if (node.rightOperand.unParenthesized case IntegerLiteral(value: final d?)
+        when node.operator.lexeme == '%' && d > 0) {
+      return _define(IntModulo(left, right));
+    }
     if (node.operator.lexeme == '<<') {
       _nonnegative(right);
       return _define(IntShiftLeft(left, right));

@@ -71,7 +71,7 @@ _Value? _valueType(DartType? type) {
     }
   }
   if (type is InterfaceType &&
-      type.element is ClassElement &&
+      (type.element is ClassElement || type.element is EnumElement) &&
       !type.element.library.isInSdk &&
       type.typeArguments.isEmpty) {
     return .instance;
@@ -132,6 +132,20 @@ bool _neverCompletes(Expression expression) =>
     expression.staticType!.nullabilitySuffix == .none;
 
 extension on _Builder {
+  /// A source promotion can narrow dispatch, never change a word.
+  _Instances _promoted(_Instances original, DartType type) {
+    final system = element.library.typeSystem;
+    final nullable = original.nullable && !system.isNonNullable(type);
+    if (type is! InterfaceType || !objects.classes.containsKey(type.element)) {
+      return nullable ? original : original.nonNull;
+    }
+    final choices = original.classes
+        .where((c) => system.isSubtypeOf(c.element.thisType, type))
+        .toList();
+    if (choices.isEmpty) throw const _OutsideSlice();
+    return _Instances(choices, nullable: nullable);
+  }
+
   _Kind? _kind(Expression node) => switch (node) {
     PrefixedIdentifier() ||
     PropertyAccess() ||
@@ -156,12 +170,7 @@ extension on _Builder {
     SimpleIdentifier(:final element) when _kinds.containsKey(element) =>
       switch (_kinds[element]) {
         final _Shapes shapes => _narrow(shapes, node.staticType!),
-        // Promotion past a null test leaves the same reference.
-        final _Instances instances
-            when this.element.library.typeSystem.isNonNullable(
-              node.staticType!,
-            ) =>
-          instances.nonNull,
+        final _Instances instances => _promoted(instances, node.staticType!),
         final kind => kind,
       },
     ParenthesizedExpression(:final expression) => _kind(expression),
@@ -178,7 +187,7 @@ extension on _Builder {
       ),
     )
         when _managed && _referenceEntry(callee, null) != null =>
-      _Value.managed,
+      _representation(callee.returnType),
     MethodInvocation(
       target: final target?,
       methodName: SimpleIdentifier(name: 'call'),

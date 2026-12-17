@@ -6,6 +6,7 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 
 part 'src/areas.dart';
+part 'src/integers.dart';
 part 'src/layers.dart';
 part 'src/layer_sums.dart';
 part 'src/chains.dart';
@@ -105,7 +106,7 @@ final class _Lowering(
   /// block that branches to it.
   final _blocks = <BasicBlock<WordOp>>[];
   final _cold = <(int, BlockId, List<(ValueId, WordOp)>, Transfer)>[];
-  late BlockId _segment;
+  late BlockId _segment, _sourceBlock;
   late List<ValueId> _segmentParameters;
   late var _nextBlock = function.blockLimit;
 
@@ -159,6 +160,7 @@ final class _Lowering(
   }
 
   void _block(BasicBlock<MirOp> block) {
+    _sourceBlock = block.id;
     _begin(
       block.id,
       _result != null && block.id == function.blocks.first.id
@@ -325,6 +327,7 @@ final class _Lowering(
     IntSubtract() => SubI64(left, right),
     IntMultiply() => MulI64(left, right),
     IntAnd() => AndI64(left, right),
+    IntModulo() => _modulo(left, right, _sourceBlock),
     IntShiftLeft() => SelectI64(
       _add(SignedLessI64(right, _number(64))),
       _add(ShiftLeftI64(left, right)),
@@ -351,6 +354,7 @@ final class _Lowering(
       .word,
       8 * slot,
     ),
+    IdentityHash(:final receiver) => identityHash(receiver, _add),
     ClassTag(:final receiver) => LoadWord(receiver, heapFormat.tagWidth),
     ReadField(:final receiver, :final field, reference: true) => LoadReference(
       receiver,
@@ -366,6 +370,7 @@ final class _Lowering(
     IntLiteral(:final value) => ConstI64(value),
     IntToDouble(:final value) => SignedI64ToF64(value),
     DoubleSqrt(:final value) => SqrtF64(value),
+    EnumLiteral(:final symbol) => DataAddress(symbol),
     StringLiteral(:final text) => DataAddress(literal!(text)),
     final IntegerText text => _integerText(text),
     IntToString(:final value) => CallDirect(decimalText, [
@@ -521,6 +526,15 @@ Map<Declaration, MirFunction> placeInstances(
   for (final f in bodies.values) {
     for (final block in f.blocks) {
       if (block.end case Return(:final value)) add((f.declaration, value));
+      // A value live into the next iteration may alias a fresh allocation
+      // made by the very same instruction. A single frame slot cannot hold both.
+      for (final edge in block.end.edges) {
+        if (edge.block.index <= block.id.index) {
+          for (final v in edge.arguments) {
+            add((f.declaration, v));
+          }
+        }
+      }
     }
   }
   while (pending.isNotEmpty) {

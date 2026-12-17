@@ -108,19 +108,39 @@ extension on FunctionEmitter {
     final yesMoves = _allocation.edgeMoves(yes),
         noMoves = _allocation.edgeMoves(no);
     final zero = _zeroTested(condition);
-    final holds = zero == null && _allocation.comparisons.containsKey(condition)
-        ? _condition(condition)
+    final compare = _allocation.comparisons[condition];
+    final sign =
+        compare is SignedLessI64 && _allocation.constants[compare.right] == 0
+        ? compare.left
         : null;
-    final tested = holds == null ? _read(zero ?? condition, _left) : 0;
-    int branchOn(bool expected, int distance) => holds == null
-        ? branchIfZero(tested, distance, ifNonzero: expected != (zero != null))
-        : branchIf(expected ? holds : holds.inverse, distance);
+    final holds = zero == null && sign == null && compare != null
+        ? _compare(compare)
+        : null;
+    final tested = holds == null ? _read(sign ?? zero ?? condition, _left) : 0;
+    int branchOn(bool expected, int distance) {
+      if (holds != null) {
+        return branchIf(expected ? holds : holds.inverse, distance);
+      }
+      if (sign != null) {
+        return branchOnSign(tested, distance, negative: expected);
+      }
+      return branchIfZero(
+        tested,
+        distance,
+        ifNonzero: expected != (zero != null),
+      );
+    }
+
     void jumpIf(bool expected, Object label) {
       if (far) {
         _words.add(branchOn(!expected, 2));
         _jump(label);
       } else {
-        _fixup(label, 19, (distance) => branchOn(expected, distance));
+        _fixup(
+          label,
+          sign == null ? 19 : 14,
+          (distance) => branchOn(expected, distance),
+        );
       }
     }
 
@@ -162,10 +182,22 @@ extension on FunctionEmitter {
     return holds;
   }
 
+  /// Only the sign and zero bits describe the wrapped output independently
+  /// of carry or signed overflow. Never cross another instruction.
+  bool _resultFlags(ValueId id) {
+    if (_flagSource case (final value, final word, final setFlags)
+        when value == id && word == _words.length - 1) {
+      _words[word] = setFlags(_words[word]);
+      return true;
+    }
+    return false;
+  }
+
   Condition _compareEqual(ValueId left, ValueId right) {
     final (value, constant) = _allocation.constants.containsKey(right)
         ? (left, _allocation.constants[right])
         : (right, _allocation.constants[left]);
+    if (constant == 0 && _resultFlags(value)) return .eq;
     switch (constant) {
       case final bits? when bits >= 0 && bits < 4096:
         _words.add(compareImmediate(_read(value, _left), bits));
@@ -179,15 +211,7 @@ extension on FunctionEmitter {
 
   Condition _compareLess(ValueId left, ValueId right, Condition kind) {
     if (_small(right) case final bits?) {
-      if (_lastAdd case (final value, final word)
-          when kind == .lt &&
-              bits == 0 &&
-              value == left &&
-              word == _words.length - 1) {
-        _words[word] = settingAddFlags(_words[word]);
-        // N is the sign of the wrapped sum, including on signed overflow.
-        return .mi;
-      }
+      if (kind == .lt && bits == 0 && _resultFlags(left)) return .mi;
       _words.add(compareImmediate(_read(left, _left), bits));
       return kind;
     }

@@ -204,8 +204,15 @@ the step need no more definitions than it removes. The rewritten exit
 can leave an unused comparison. Follow the inputs of retained operations
 and transfers back through tests and literals. Each visited definition
 leaves the candidate table once. Drop only those still in it.
-A dynamic trip count
-still allows independent scalar calls to run on separate native threads.
+With a dynamic upper bound and a zero start, a pure loop can process
+whole groups and leave the remaining iterations to the original loop.
+If an addition observes each masked value, take the first difference
+`d = x' - x`. Then `d' = a*d + b` modulo the mask plus one. The
+[optimizer](pub/dartc_optimize/lib/src/affine.dart) derives each prefix
+from the same `x` and `d` and masks it before the addition. When a shifted
+add can compute the scalar update directly, it can instead keep the mask
+off the recurrence. Both forms retain the original empty range and
+permit independent scalar calls to run on separate native threads.
 
 ```text
 entry(x: DartInt, y: DartInt):
@@ -263,12 +270,59 @@ functions it supports and the existing compiler handles the remainder.
 When SSA refuses the whole program, the default build uses the existing
 compiler. Callers cannot force that choice.
 
-A mixed executable can call a supported top-level SSA body and that body
-can call back. The shared signature distinguishes scalar words from live
-references. Both callers use the [same heap](#heap-and-collection) even
-when the other side allocates, mutates the argument or collects before
-returning. The [mixed tests](test/crossing_test.dart) name emitted bodies
-and require relocations for calls back into the other compiler.
+A mixed executable can enter an SSA top-level function or a concrete
+method and call back in the same activation. For example, the
+[generated caller](test/crossing_test.dart) calls `work`, which evaluates
+`low` before `high`, calls `relay` and then reads a binding that `relay`
+just changed. [Evaluate arguments in source order](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13052-L13057)
+before [binding names and filling defaults](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13330-L13368).
+Dispatch selects the method on the actual receiver. The
+[entry](pub/dartc_frontend/lib/src/entries.dart) is keyed by the resolved
+declaration. The receiver precedes the parameters in declaration order.
+An entry requiring a hidden type argument, a covariant check or a
+specialized calling convention stays with the compiler that supplies it.
+
+An imported function can call straight back to a register-only SSA
+expression. For example, `relay` calls `digit` and `stamp`. The
+[assembler](pub/dartc_isa/lib/call_layout.dart) can place a single-use
+body directly at that call after the caller has prepared its arguments.
+The same instruction selector leaves the result in its ABI register and
+falls through. A call, allocation, write, second return, spill or saved
+register precludes this substitution. Branches, symbols, handlers and
+surviving stack maps follow the final instruction positions. Tests check
+the placed bytes separately from actual call relocations in both directions.
+
+Non-nullable `int`, `bool` and `double` use scalar words or floating-point
+registers. A general Dart value occupies a traced reference slot. An
+opaque argument can be returned or forwarded without inspecting its
+representation. A local specialization can still use more precise types.
+A [return expression](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12713-L12727) is observable
+[even through a void result](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22873-L22880) when a caller casts it.
+For example, an integer returned through such an entry uses a shared
+heap object. Both callers use the [same heap](#heap-and-collection) when
+the callee allocates, mutates an argument or collects before returning.
+
+An allocation with a fixed one- or two-word payload can use the
+[shared cursor](pub/dartc_runtime/lib/src/heap.dart) at the call site.
+The header and any unwritten payload are initialized before the result
+escapes. A word needs no clearing only if a consecutive full-word store
+through the result or its copy initializes it before any other operation.
+When the run is full, the original call still has both arguments, its
+live roots and its return address in the final frame table. Forced
+collection always takes that call, including the first allocation.
+
+An imported Dart call can throw, collect or change observable state. It
+ends a parallel group and executes on the caller thread. An open integer
+[print](src/sdk/std/lib/core/print.dart#L7-L19) calls the public function
+so that the caller's zone can intercept it. For an escaping
+[throw](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L11764-L11783) the error remains live across
+[trace capture](src/sdk/std/lib/core/stacktrace.dart#L35-L42).
+[Error.throwWithStackTrace](src/sdk/std/lib/core/errors.dart#L101-L117)
+preserves the object and trace contents. Trace identity is unspecified.
+A [handler](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19230-L19286) depending on unknown imported effects
+stays with its existing owner. The open library checks that proof before
+inlining. The mixed tests require the named native bodies and relocations
+in both directions and execute a separately compiled strict control.
 
 | Output on macOS ARM64, Linux ARM64 and Linux x64 | Backend |
 | --- | --- |
@@ -331,13 +385,17 @@ or distinguish an invalid argument list from an invalid argument type.
 
 ### Top-level integer bindings
 
-A constant integer getter becomes its resolved value. Nonconstant library
-integers have one value word per isolate. An initializer runs only on a read
-while its binding is absent. A separate word records whether it has been bound;
-assignment binds it immediately. A constant zero needs no bound word. A fully
-owned integer artifact has one root isolate and one zero-filled storage block.
-The driver lays out only the words reached by its selected roots. A mixed
-artifact keeps all binding storage with its owning compiler, not on the bridge.
+A constant integer getter becomes its resolved value. Each writable
+integer has one value word per isolate. A constant initializer supplies
+its initial bits directly. For a computed initializer, a separate word
+records whether the binding exists. A read triggers initialization only
+while the binding is absent. An assignment binds it immediately.
+A closed command lays out just the words reached from its roots. In a
+mixed artifact the owner assigns the final value and flag offsets to the
+same [binding](pub/dartc_driver/lib/src/bridge.dart) used by both callers.
+An opaque call invalidates a cached read. Only an uninterrupted sequence
+of local arithmetic and binding accesses can carry a stored value around
+a loop.
 [Late-initialized getters](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L1784-L1807)
 
 The frontend emits calls to accessors in the order the source executes. The
@@ -755,9 +813,13 @@ leave the existing implementation in charge.
    and forced collection in both directions. Delete the old collector.
    Type tests, unwinding and other unrelated services under `src/lib/src/heap/`
    retire with their callers in step 4.
-4. Functions move one by one: `pub/` builds every function it supports. Once it
-   covers a construct for all types, the matching part of
-   `src/lib/src/translate/` goes.
+4. [Mixed calls](https://github.com/medz/dartc/issues/365) select each
+   supported function independently. `FunctionTable._translateDeclared`
+   asks the driver for an entry. `_forward` registers the referenced
+   bindings, created classes and imports. `GlobalTable` still builds
+   accessors for other owners, including late bindings. Unsupported
+   bodies still need the existing translator. Retire each remaining
+   construct when all its callers are covered.
 5. `hir/`, `lir/`, `lower/` and `optimize/` go when `translate/` no longer feeds
    them.
 

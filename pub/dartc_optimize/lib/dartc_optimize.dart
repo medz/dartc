@@ -12,6 +12,7 @@ part 'src/counts.dart';
 part 'src/multiples.dart';
 part 'src/strides.dart';
 part 'src/leaf_calls.dart';
+part 'src/members.dart';
 part 'src/parallel.dart';
 part 'src/reductions.dart';
 part 'src/scalars.dart';
@@ -20,11 +21,12 @@ part 'src/scopes.dart';
 extension MirOptimization on MirFunction {
   /// Folds local projections, turns sums of returned self calls and objects
   /// made around them into loops, and bypasses empty arms of conditionals.
-  MirFunction optimize() {
+  /// [addShift] is the largest left shift a register add can absorb.
+  MirFunction optimize({int addShift = 0}) {
     final locals = _foldLocalValues(this);
     final branches = _foldBooleanReturns(_byteLoops(locals));
     final loops = constructInLoops(accumulateSums(branches));
-    final folded = foldIntegerLoops(loops);
+    final folded = foldIntegerLoops(loops, addShift);
     final live = identical(folded, loops)
         ? loops
         : folded.withBlocks(pruneUnusedTests(folded.blocks));
@@ -32,13 +34,24 @@ extension MirOptimization on MirFunction {
   }
 
   /// Bypass empty arms and expose tail returns behind identity joins.
+  /// A literal in a private arm can move before the branch when both
+  /// alternatives pass arguments to the same join. Lowering can then
+  /// select the appropriate word without an extra control transfer.
   MirFunction shortcutTransfers() {
     final forwards = <BlockId, Edge>{}, tails = <BlockId, Return>{};
     late final returning = _Returns(this, throughJoins: true);
+    late final incoming = _LoopGraph(this).incoming;
+    final literals = <BlockId, BasicBlock<MirOp>>{};
     for (final block in blocks) {
       if (block.end case Jump(:final edge)) {
         if (block.parameters.isEmpty && block.definitions.isEmpty) {
           forwards[block.id] = edge;
+        } else if (block.parameters.isEmpty &&
+            block.definitions.length == 1 &&
+            (block.definitions.single.$2 is IntLiteral ||
+                block.definitions.single.$2 is NullLiteral) &&
+            incoming[block.id]?.length == 1) {
+          literals[block.id] = block;
         } else if (block.definitions.lastOrNull
             case (final id, StaticCall(:final target))
             when target == declaration && returning.value(block.end) == id) {
@@ -49,26 +62,41 @@ extension MirOptimization on MirFunction {
       }
     }
     // A loop can leave the recursive arms' old return block unreachable.
-    if (forwards.isEmpty && tails.isEmpty) {
+    if (forwards.isEmpty && tails.isEmpty && literals.isEmpty) {
       return withBlocks(_reachable(blocks));
     }
     Edge forward(Edge edge) => forwards[edge.block] ?? edge;
+    Edge arm(Edge edge) => switch (literals[edge.block]?.end) {
+      Jump(:final edge) => edge,
+      _ => forward(edge),
+    };
     final forwarded = <BasicBlock<MirOp>>[];
     for (final block in blocks) {
-      final end = switch (block.end) {
-        Branch(:final condition, :final yes, :final no) => Branch(
-          condition,
-          forward(yes),
-          forward(no),
-        ),
-        Jump(:final edge) => tails[block.id] ?? Jump(forward(edge)),
-        final Return end => end,
-      };
+      var definitions = block.definitions;
+      Transfer end = block.end;
+      switch (end) {
+        case Branch(:final condition, :final yes, :final no):
+          final a = literals[yes.block], b = literals[no.block];
+          if ((a != null || b != null) && arm(yes).block == arm(no).block) {
+            definitions = [
+              ...definitions,
+              ...?a?.definitions,
+              ...?b?.definitions,
+            ];
+            end = Branch(condition, arm(yes), arm(no));
+          } else {
+            end = Branch(condition, forward(yes), forward(no));
+          }
+        case Jump(:final edge):
+          end = tails[block.id] ?? Jump(forward(edge));
+        case Return():
+          break;
+      }
       forwarded.add(
         BasicBlock(
           block.id,
           block.parameters,
-          block.definitions,
+          definitions,
           end,
           cold: block.cold,
         ),
@@ -172,10 +200,18 @@ MirFunction _foldLocalValues(MirFunction body) {
   final cells = <ValueId, BlockId>{};
   final native = <ValueId, Declaration>{};
   final records = <ValueId, List<ValueId>>{};
+  final projections = <ValueId, ProjectRecord>{};
   final aliases = <ValueId, ValueId>{};
   for (final block in body.blocks) {
+    final stores = <BindingWord, ValueId>{};
     for (final (id, op) in block.definitions) {
       switch (op) {
+        case WriteBinding(:final word, :final value):
+          stores[word] = value;
+        case ReadBinding(:final word):
+          if (stores[word] case final value?) aliases[id] = value;
+        case StaticCall() || Invoke():
+          stores.clear();
         case FunctionReference(:final target)
             when target == nativeFree || target == nativeAllocate:
           native[id] = target;
@@ -183,19 +219,22 @@ MirFunction _foldLocalValues(MirFunction body) {
           cells[id] = block.id;
         case ConstructRecord(:final fields):
           records[id] = fields;
-        case ProjectRecord(:final record, :final index):
-          if (records[record] case final fields?) {
-            final field = fields[index];
-            aliases[id] = aliases[field] ?? field;
-          }
+        case ProjectRecord():
+          projections[id] = op;
         default:
           break;
       }
     }
   }
-  if (records.isEmpty && native.isEmpty) {
+  if (records.isEmpty && native.isEmpty && aliases.isEmpty) {
     return cells.isEmpty ? body : _promoteCells(body, cells);
   }
+  for (final MapEntry(:key, :value) in projections.entries) {
+    if (records[value.record] case final fields?) {
+      aliases[key] = fields[value.index];
+    }
+  }
+
   MirOp direct(MirOp op) {
     if (op case Invoke(:final function, :final arguments)
         when native.containsKey(function)) {
@@ -210,7 +249,17 @@ MirFunction _foldLocalValues(MirFunction body) {
       for (final block in body.blocks)
         if (block.end case Return(:final value)) value,
   };
-  ValueId use(ValueId id) => aliases[id] ?? id;
+  // Each alias points to a strict dominator, which can occur later in
+  // the block list. Resolve after discovery and shorten shared paths.
+  ValueId use(ValueId id) {
+    var value = id;
+    for (var next = aliases[value]; next != null; next = aliases[value]) {
+      value = next;
+    }
+    if (value != id) aliases[id] = value;
+    return value;
+  }
+
   final projected = body.withBlocks([
     for (final block in body.blocks)
       BasicBlock(block.id, block.parameters, [
@@ -251,8 +300,9 @@ void forwardVoidExits(
   bodies.updateAll((_, f) => _forwardVoid(f, known));
 }
 
-bool _wordResult(CallSignature s) =>
-    !s.returnsReference && !s.returnsDouble && s.recordResult == 0;
+// A proven null uses the same word and return register for both a
+// reference and a scalar. A void declaration alone says nothing about it.
+bool _wordResult(CallSignature s) => !s.returnsDouble && s.recordResult == 0;
 
 bool _voidExit(BasicBlock<MirOp> b, [Declaration? terminates]) =>
     switch ((b.definitions.lastOrNull, b.end)) {

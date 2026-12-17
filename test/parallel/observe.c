@@ -15,6 +15,16 @@
 #include <sys/sysinfo.h>
 #endif
 
+static pthread_t owner;
+
+__attribute__((constructor)) static void record_owner(void) {
+  owner = pthread_self();
+}
+
+int64_t dartc_test_owner(void) {
+  return pthread_equal(owner, pthread_self());
+}
+
 struct sample {
   void *(*entry)(void *);
   void *argument;

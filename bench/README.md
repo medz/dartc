@@ -9,6 +9,10 @@ A program names its arguments on a first line `// Arguments: …`. `lists` and `
 [Native parallelism](parallel.md) records earlier measurements of the
 generated serial and threaded programs.
 
+[Mixed and strict calls](native/mixed_calls.md) covers state, collection,
+the many-object loop, local arithmetic and independent calls. It includes
+the inputs, C and assembly controls, and commands for each comparison.
+
 ## Native references
 
 [Native acceptance](../ARCHITECTURE.md#native-acceptance) applies to each

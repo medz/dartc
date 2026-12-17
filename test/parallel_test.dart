@@ -280,6 +280,27 @@ void main() {
     await observe(program, '16809984\n', cpus: 8, serial: true);
   });
 
+  test(
+    'unknown callees run on the owner and separate independent calls',
+    () async {
+      for (final policy in [
+        Parallelism.off,
+        Parallelism.auto,
+        Parallelism(1, maximum: 1),
+      ]) {
+        final exe = await buildMixed(
+          'test/parallel/owner.dart',
+          {'mix', 'ordered', 'together'},
+          calledFromLegacy: {'ordered', 'together'},
+          callsToLegacy: {('ordered', 'foreign'), ('together', 'foreign')},
+          options: CompileOptions(target: target, parallel: policy),
+        );
+        await observe(exe, '204\n7\n', serial: policy == Parallelism.off);
+        await observe(exe, '222\n23\n', args: ['ordered'], serial: true);
+      }
+    },
+  );
+
   test('a mixed caller holds references across a scalar join', () async {
     final program = await buildMixed('test/crossing/values.dart', {
       'choose',

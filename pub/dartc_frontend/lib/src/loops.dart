@@ -73,6 +73,23 @@ extension on _Builder {
       _expression(expression);
       return;
     }
+    if (_kinds[v] case final _Instances domain
+        when v is VariableElement &&
+            expression is AssignmentExpression &&
+            expression.operator.lexeme == '=') {
+      final source = expression.rightHandSide;
+      final actual = _kind(source);
+      if (actual == null ||
+          !_assignable(v.type, actual) ||
+          _joinKinds(domain, actual) != domain) {
+        throw const _OutsideSlice();
+      }
+      final replacement = _expression(source);
+      // The old reference remains bound throughout the right-hand side.
+      if (_retained?.contains(v) ?? false) _define(KeepAlive(_locals[v]!));
+      _locals[v] = replacement;
+      return;
+    }
     if (v is! VariableElement || !_int(v.type) || _kinds[v] != _Value.integer) {
       throw const _OutsideSlice();
     }

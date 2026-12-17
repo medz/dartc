@@ -118,7 +118,8 @@ final class LibraryMir(
   final _pending = Queue<(Declaration, List<_Kind>)>();
   final declarations = <Declaration, ExecutableElement>{};
   final listParameters = <Declaration, Set<int>>{};
-  final _declared = <Declaration, bool>{};
+  final _declared = <Declaration>{};
+  final _external = <Declaration, ExecutableElement>{};
   Map<InterfaceElement, int> get classTags => _objects.tags;
 
   Declaration _request(ExecutableElement e, List<_Kind> args) {
@@ -126,6 +127,7 @@ final class LibraryMir(
     signatures?[id] = args.length;
     if (!declarations.containsKey(id)) {
       declarations[id] = e;
+      if (_shared(e, args)) _external[id] = e;
       _representations(id, args, e, listParameters, scalarFunctions);
       _pending.add((id, args));
     }
@@ -151,23 +153,25 @@ final class LibraryMir(
         _request(getter, []);
       }
     }
-    for (final node in _userFunctions) {
-      final e = node.declaredFragment!.element;
-      if (e is! TopLevelFunctionElement) continue;
+    for (final e in [
+      for (final node in _userFunctions) node.declaredFragment!.element,
+      ..._objects.methods.keys,
+    ]) {
       for (final types in _entries(e, entry != null)) {
-        _declared[_request(e, types)] = types.contains(_Value.managed);
+        _declared.add(_request(e, types));
       }
     }
     return _buildPending();
   }
 
-  /// Only an entry using the declared representations can be called by name.
-  bool callable(MirFunction body) {
-    final id = body.declaration;
-    final managed = _declared[id];
-    return managed != null &&
-        _hasDeclaredAbi(declarations[id]!, body, _objects, managed);
-  }
+  /// Only the entry built for the full declared domain can accept a call
+  /// from outside. A specialization may still call out with those same words.
+  ExecutableElement? entryOf(Declaration id) =>
+      _declared.contains(id) ? _external[id] : null;
+
+  /// The source declaration of a call with externally usable arguments
+  /// and result. Hidden parameters and local representations have no entry.
+  ExecutableElement? targetOf(Declaration id) => _external[id];
 
   Stream<MirFunction> _buildPending() async* {
     while (_pending.isNotEmpty) {
@@ -205,6 +209,22 @@ final class LibraryMir(
     return id;
   }
 
+  Declaration? _print;
+
+  /// A native integer that must reach a public Object parameter. The client
+  /// supplies the class identity. Its only payload is the full signed word.
+  late final integerTag = _traced((strong: const [], weak: null));
+
+  /// A call on a public library declaration is resolved by its owner. A
+  /// closed command still has to supply every service it actually uses.
+  Declaration _libraryCall(ExecutableElement target, AstNode at) {
+    final id = declarationOf(target);
+    signatures?[id] = target.formalParameters.length;
+    _external[id] = target;
+    refusals.putIfAbsent(id, () => at);
+    return id;
+  }
+
   late final _byteList = _tag(heap: true);
   late final _weakReference = _traced((
     strong: const [],
@@ -227,7 +247,6 @@ final class LibraryMir(
   ));
 
   final stores = <ExecutableElement, Set<FieldElement>>{};
-  final managedCalls = <Declaration, TopLevelFunctionElement>{};
   late final _objects = _Objects(units);
   late final _closures = _Closures(this);
   late final _userFunctions = _functions(units).toList();
@@ -277,7 +296,7 @@ final class LibraryMir(
         if (variable.setter case final setter?) {
           request(setter, [_Value.integer]);
         }
-        return builder.accessor(id, getter, init, binding.startsAtZero);
+        return builder.accessor(id, getter, init, binding.constant == null);
       }
       if (element is ConstructorElement) {
         function = builder.constructor(id, types, element);
@@ -387,13 +406,14 @@ CallSignature _callSignature(
     return CallSignature(
       references: {
         for (final (i, kind) in parameters.indexed)
-          if (kind == _Value.managed) i,
+          if (kind == _Value.managed || kind is _Instances) i,
       },
       doubles: {
         for (final (i, kind) in parameters.indexed)
           if (kind == _Value.floating) i,
       },
-      returnsReference: true,
+      returnsDouble: _representation(element.returnType) == .floating,
+      returnsReference: _representation(element.returnType) == .managed,
     );
   }
   final returnsDouble = element.returnType.isDartCoreDouble;
@@ -404,10 +424,11 @@ CallSignature _callSignature(
   };
   final returnsReference =
       element is! ConstructorElement &&
-      const {
-        _Value.instance,
-        _Value.weakHandle,
-      }.contains(_valueType(element.returnType));
+      (element.returnType is VoidType ||
+          const {
+            _Value.instance,
+            _Value.weakHandle,
+          }.contains(_valueType(element.returnType)));
   if (!returnsDouble &&
       recordResult == 0 &&
       references.isEmpty &&
@@ -469,7 +490,7 @@ bool _signature(
         element.returnType is VoidType) &&
     element.formalParameters.every(
       (p) =>
-          (p.isRequiredPositional || _int(p.type)) &&
+          (p.isRequired || _int(p.type) || _valueType(p.type) == .boolean) &&
           (switch (_valueType(p.type)) {
             .integer ||
             .floating ||

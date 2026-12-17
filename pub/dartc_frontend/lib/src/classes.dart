@@ -42,12 +42,13 @@ _Kind? _joinKinds(_Kind? a, _Kind? b) {
 }
 
 final class _Class(
-  final ClassDeclaration node,
+  final InterfaceElement element,
+  final List<ClassMember> members,
   final int tag,
-  final _Objects objects,
-) {
+  final _Objects objects, [
+  final ClassNamePart? namePart,
+]) {
   late final type = _Instances([this]);
-  late final element = node.declaredFragment!.element;
   late final fields = _fields();
 
   /// The slots of fields that hold references.
@@ -56,9 +57,9 @@ final class _Class(
       if (!_int(field.type)) slot,
   ];
   late final constructors = {
-    for (final c in node.body.members.whereType<ConstructorDeclaration>())
+    for (final c in members.whereType<ConstructorDeclaration>())
       c.declaredFragment!.element: (body: c.body, initializers: c.initializers),
-    if (node.namePart case final PrimaryConstructorDeclaration c)
+    if (namePart case final PrimaryConstructorDeclaration c)
       c.declaredFragment!.element: (
         body: c.body?.body,
         initializers: c.body?.initializers ?? const <ConstructorInitializer>[],
@@ -71,6 +72,10 @@ final class _Class(
         element.mixins.isNotEmpty ||
         parent == null) {
       throw const _OutsideSlice();
+    }
+    if (element is EnumElement) {
+      if (_instanceFields(element).isNotEmpty) throw const _OutsideSlice();
+      return {};
     }
     final slots = {
       if (!parent.isDartCoreObject) ...objects.of(parent.element).fields,
@@ -107,20 +112,37 @@ final class _Objects(final Iterable<CompilationUnit> units) {
         marker(type) || type.allSupertypes.any((t) => marker(t.element));
   }
 
-  late final classes = {
-    for (final (tag, node)
-        in units
-            .expand((u) => u.declarations.whereType<ClassDeclaration>())
-            .indexed)
-      node.declaredFragment!.element: _Class(node, tag, this),
-  };
+  late final classes = _classes();
 
-  /// The tag of each class.
-  late final tags = {for (final c in classes.values) c.element: c.tag};
+  Map<InterfaceElement, _Class> _classes() {
+    final declarations = units.expand((u) => u.declarations);
+    final types = <InterfaceElement, _Class>{};
+    for (final node in declarations.whereType<ClassDeclaration>()) {
+      final element = node.declaredFragment!.element;
+      types[element] = _Class(
+        element,
+        node.body.members,
+        types.length,
+        this,
+        node.namePart,
+      );
+    }
+    for (final node in declarations.whereType<EnumDeclaration>()) {
+      final element = node.declaredFragment!.element;
+      types[element] = _Class(element, node.body.members, types.length, this);
+    }
+    return types;
+  }
+
+  /// Only source classes have public tags in a mixed build.
+  late final tags = {
+    for (final c in classes.values)
+      if (c.element is ClassElement) c.element: c.tag,
+  };
 
   late final methods = {
     for (final c in classes.values)
-      for (final m in c.node.body.members.whereType<MethodDeclaration>())
+      for (final m in c.members.whereType<MethodDeclaration>())
         m.declaredFragment!.element: m,
   };
   final _symbols = <(String, String), int>{};
@@ -129,38 +151,47 @@ final class _Objects(final Iterable<CompilationUnit> units) {
     name,
   ), () => _symbols.length);
 
+  /// Index each concrete class under its implementing types once. Entries
+  /// and specializations use the same tag order even across libraries.
+  late final _implementations = _index();
+
+  Map<InterfaceElement, List<_Class>> _index() {
+    final byType = <InterfaceElement, List<_Class>>{};
+    for (final c in classes.values) {
+      if (c.element case ClassElement(isAbstract: true)) continue;
+      for (final e in {
+        c.element,
+        for (final type in c.element.allSupertypes) type.element,
+      }) {
+        if (classes.containsKey(e)) (byType[e] ??= []).add(c);
+      }
+    }
+    return byType;
+  }
+
   /// What a reference of [type] can denote, if it is a closed user class
   /// that some concrete class implements.
   _Instances? declared(DartType type) {
     if (type is! InterfaceType || type.typeArguments.isNotEmpty) return null;
-    final bound = type.element;
-    if (!classes.containsKey(bound)) return null;
-    final concrete = [
-      for (final c in classes.values)
-        if (!c.element.isAbstract &&
-            (c.element == bound ||
-                c.element.allSupertypes.any((s) => s.element == bound)))
-          c,
-    ];
-    if (concrete.isEmpty) return null;
+    final concrete = _implementations[type.element];
+    if (concrete == null) return null;
     return _Instances(concrete, nullable: type.nullabilitySuffix != .none);
   }
 
   /// What a reference of [type] can denote when code compiled elsewhere
-  /// passes it: [declared], unless a class this front end does not number,
+  /// passes it: [declared], unless a class without a shared tag,
   /// such as an enum, implements the type or a type that its objects reach
   /// through fields.
-  _Instances? closed(DartType type) => _closed(type, {});
+  _Instances? closed(DartType type) =>
+      _domains.putIfAbsent(type, () => _closed(type, {}));
+
+  final _domains = <DartType, _Instances?>{};
 
   _Instances? _closed(DartType type, Set<InterfaceElement> seen) {
     final kind = declared(type);
     if (kind == null) return null;
     final bound = (type as InterfaceType).element;
-    if (_unnumbered.any(
-      (other) => other.allSupertypes.any((s) => s.element == bound),
-    )) {
-      return null;
-    }
+    if (_open.contains(bound)) return null;
     if (!seen.add(bound)) return kind;
     try {
       for (final c in kind.classes) {
@@ -176,8 +207,15 @@ final class _Objects(final Iterable<CompilationUnit> units) {
     return kind;
   }
 
-  /// Enums and class type aliases, which this front end does not number.
-  late final _unnumbered = [
+  late final _open = {
+    for (final other in _unshared) ...[
+      other,
+      for (final type in other.allSupertypes) type.element,
+    ],
+  };
+
+  /// Classes without shared tags and layouts.
+  late final _unshared = [
     for (final node in units.expand((u) => u.declarations))
       if (switch (node) {
             EnumDeclaration(:final declaredFragment) =>

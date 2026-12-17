@@ -10,6 +10,7 @@ final class _Codegen(
 }) {
   final symbols = <Declaration, String>{};
   final imports = <Declaration, String>{};
+  final _enums = <String, EnumLiteral>{};
   final _literals = <String, String>{};
   final _scalars = <Declaration>{};
   late final Map<Declaration, int>? _signatures;
@@ -192,7 +193,9 @@ final class _Codegen(
       if (!identical(next, body)) {
         _verifyMir(next, .libraryOptimization, closed: closed);
       }
-      final optimized = simplifies ? next.optimize() : next;
+      final optimized = simplifies
+          ? next.optimize(addShift: target.architecture == .arm64 ? 63 : 3)
+          : next;
       if (!identical(next, optimized)) {
         _verifyMir(optimized, .functionOptimization, closed: closed);
       }

@@ -25,12 +25,12 @@ Future<EmittedCode> emitCode(
 }) async {
   late final verifier = LirVerifier();
   final support = Support();
-  final armStubs = <String, int>{};
+  final armStubs = <String, int>{}, isolate = module.isolate;
+  final calls = compiler?.sites(() => module.heap, isolate.offsets);
   final machine = switch (target.architecture) {
-    .arm64 => Arm64Machine(Arm64Assembler(), armStubs),
-    .x64 => X64Machine(X64Assembler()),
+    .arm64 => Arm64Machine(Arm64Assembler(calls), armStubs),
+    .x64 => X64Machine(X64Assembler(calls)),
   };
-  final isolate = module.isolate;
   machine.isolated = isolate.offsets;
   final functions = <String, int>{textSymbol: 0};
   final targets = <ThrowTarget>[];
@@ -60,10 +60,9 @@ Future<EmittedCode> emitCode(
   final selected = await compiler?.call(
     code.text,
     isolated: isolate.offsets,
-    everyAllocation: module.heap?.everyAllocation ?? false,
+    heap: module.heap,
     contract: contract,
   );
-  final owned = selected?.fragments.length ?? 0;
   if (selected != null) externals.addAll(selected.imports);
   final image = assembleProgram(
     target,
@@ -88,7 +87,7 @@ Future<EmittedCode> emitCode(
     textSymbol: textSymbol,
     exports: {for (final name in module.exports.keys) name: _exported(name)},
   );
-  return (object: object, entry: image.entry, owned: owned);
+  return (object: object, entry: image.entry, owned: image.owned);
 }
 
 /// Updates code addresses after the assembler has chosen branch widths.

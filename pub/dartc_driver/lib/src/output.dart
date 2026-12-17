@@ -47,7 +47,10 @@ CommandImage linkNativeExecutable(
       namesFunctions: namesFunctions,
     ),
   };
-  return CommandImage._(file, code.functionNames.length);
+  return CommandImage._(
+    file,
+    code.functionNames.length + code.text.inlineOnly.length,
+  );
 }
 
 /// Relocatable objects keep references for the host linker. A shared

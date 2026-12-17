@@ -130,25 +130,29 @@ extension on _Builder {
         : tag;
   }
 
-  ValueId _matches(_Shapes shapes, ValueId value, Set<int> accepted) {
-    final choices = shapes.choices;
-    if (accepted.isEmpty || accepted.length == choices.length) {
+  ValueId _matches(_Shapes shapes, ValueId value, Set<int> accepted) =>
+      _matchTags(
+        [for (final choice in shapes.choices) choice.tag],
+        () => shapes.boxed ? _define(ReadCell(value, 0)) : value,
+        accepted,
+      );
+
+  ValueId _matchTags(
+    List<int> tags,
+    ValueId Function() readTag,
+    Set<int> accepted,
+  ) {
+    if (accepted.isEmpty || accepted.length == tags.length) {
       return _define(IntLiteral(accepted.isEmpty ? 0 : 1));
     }
-    ValueId readTag() => shapes.boxed ? _define(ReadCell(value, 0)) : value;
     if (accepted.length == 1) {
       return _define(
         WordEquals(readTag(), _define(IntLiteral(accepted.single))),
       );
     }
-    return _selectByTag(choices.length, readTag, (i) => choices[i].tag, (
-      lo,
-      hi,
-    ) {
-      final yes = accepted.contains(choices[lo].tag);
-      if (!choices
-          .getRange(lo + 1, hi)
-          .every((c) => accepted.contains(c.tag) == yes)) {
+    return _selectByTag(tags.length, readTag, (i) => tags[i], (lo, hi) {
+      final yes = accepted.contains(tags[lo]);
+      if (tags.getRange(lo + 1, hi).any((t) => accepted.contains(t) != yes)) {
         return null;
       }
       return _define(IntLiteral(yes ? 1 : 0));
@@ -161,6 +165,29 @@ extension on _Builder {
     bool inverted = false,
     bool cast = false,
   }) {
+    if (_kind(operand) case final _Instances instances when !cast) {
+      final value = _expression(operand);
+      final test = element.library.typeSystem.isSubtypeOf;
+      final types = instances.classes;
+      ValueId matches() => _matchTags(
+        [for (final c in types) c.tag],
+        () => _define(ClassTag(value)),
+        {
+          for (final c in types)
+            if (test(c.element.thisType, target.extensionTypeErasure) !=
+                inverted)
+              c.tag,
+        },
+      );
+      if (!instances.nullable) return matches();
+      final nullable =
+          test(element.library.typeProvider.nullType, target) != inverted;
+      return _choose(
+        _define(IsNull(value)),
+        () => _define(IntLiteral(nullable ? 1 : 0)),
+        matches,
+      );
+    }
     final shapes =
         _shapes(operand, _kind(operand)) ?? (throw const _OutsideSlice());
     final value = _represented(operand, _expression(operand), shapes);

@@ -3,7 +3,12 @@ import 'dart:typed_data';
 
 import 'package:analyzer/dart/ast/ast.dart' show CompilationUnit;
 import 'package:analyzer/dart/element/element.dart'
-    show FieldElement, InterfaceElement, TopLevelFunctionElement;
+    show
+        ExecutableElement,
+        FieldElement,
+        InterfaceElement,
+        TopLevelFunctionElement,
+        TopLevelVariableElement;
 import 'package:dartc/compiler_api.dart' show Target;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_ffi/dartc_ffi.dart'
@@ -14,6 +19,7 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/word_builder.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/verify.dart';
+import 'package:dartc_isa/dartc_isa.dart' show NativeCalls;
 import 'package:dartc_isa/allocation.dart'
     show
         calleeFrameBound,
@@ -22,6 +28,7 @@ import 'package:dartc_isa/allocation.dart'
         ownerCallBound,
         wordServiceFrameBound;
 import 'package:dartc_lowering/dartc_lowering.dart';
+import 'package:dartc_macos/dartc_macos.dart' as macho show pageBytes;
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
@@ -111,6 +118,12 @@ final class ObjectPlan(
     );
   }
 
+  bool _fits(int count, CallSignature signature) =>
+      switch (_code.target.architecture) {
+        .arm64 => count <= maxParameters,
+        .x64 => x64.fitsRegisters(count, signature),
+      };
+
   Future<bool> _accept(
     Stream<MirFunction> functions, [
     Declaration? root,
@@ -122,12 +135,8 @@ final class ObjectPlan(
       if (!identical(body, candidate)) {
         _code._verifyMir(body, .bindingPruning, structured: true);
       }
-      final count = body.parameters.length;
-      final fits = switch (_code.target.architecture) {
-        .arm64 => count <= maxParameters,
-        .x64 => x64.fitsRegisters(count, body.signature),
-      };
-      if (!fits || body.valueLimit > _maxMirValues) {
+      if (!_fits(body.parameters.length, body.signature) ||
+          body.valueLimit > _maxMirValues) {
         continue;
       }
       if (_mir.entry != null) {
@@ -140,6 +149,7 @@ final class ObjectPlan(
       _code.symbols[id] = 'ssa.${_code.symbols.length}.${id.name}';
       for (final block in body.blocks) {
         for (final (_, op) in block.definitions) {
+          if (op is EnumLiteral) _code._enums[op.symbol] = op;
           if (op is StringLiteral) {
             _code._literals.putIfAbsent(
               op.text,
@@ -192,6 +202,7 @@ final class ObjectPlan(
       root,
       selected,
       _heapLayouts(selected.values, _mir.layouts),
+      bindings: _bindingLayout(selected.values),
       needsCount: needsCount,
       identifier: identifier,
       namesFunctions: namesFunctions,
@@ -266,14 +277,14 @@ final class ObjectPlan(
     final ((:fragments, :imports), _, _) = await _code._compile(
       roots,
       bodies,
-      bindings: layout,
+      bindings: layout.offsets,
       contract: contract,
     );
     contract?._checkBodies(_code.symbols, fragments, aliases);
     return _libraryObject(
       fragments,
       _ScalarEntries(_code.target, exports, _code.symbols, abis, pure),
-      bindingBytes: 8 * layout.length,
+      bindings: layout,
       imports: imports,
       allReturn: roots.every(total.contains),
     );
@@ -286,6 +297,8 @@ final class SsaCodeContract({
   final bool allowsLegacy = false,
   final Set<(Declaration, Declaration)> callsToLegacy = const {},
   final Set<Declaration> calledFromLegacy = const {},
+  final Set<(Declaration, Declaration)> inlinedFromLegacy = const {},
+  final Map<Declaration, bool> guardedReservations = const {},
   final void Function(int state, int layouts, int stackMaps)? onHeap,
 }) {
   /// Exact input bytes to the linker, without section padding.
@@ -310,7 +323,7 @@ final class SsaCodeContract({
     Iterable<Fragment> fragments,
     Map<Declaration, String> aliases, {
     Map<Declaration, String> imported = const {},
-    Iterable<Relocation> callers = const [],
+    TextSection? callers,
   }) {
     final emitted = {
       for (final fragment in fragments) fragment.symbol: fragment,
@@ -326,10 +339,39 @@ final class SsaCodeContract({
         'Missing SSA call from ${caller.name} to the existing compiler’s ${callee.name}.',
       );
     }
+    for (final (from, to) in inlinedFromLegacy) {
+      final site =
+          callers?.inlined[(imported[from], symbols[to] ?? aliases[to])];
+      if (site == null || !_matches(callers!.bytes, site.pc, site.bytes)) {
+        throw StateError('Missing inline body of ${to.name} in ${from.name}.');
+      }
+    }
+    for (final MapEntry(key: from, value: guarded)
+        in guardedReservations.entries) {
+      final service = HeapEntry.reserve.symbol;
+      final site = callers?.inlined[(imported[from], service)];
+      if (site == null && !guarded) continue;
+      if (site != null &&
+          guarded &&
+          _matches(callers!.bytes, site.pc, site.bytes) &&
+          callers.relocations.any(
+            (r) =>
+                r.symbol == service &&
+                r.kind.isCall &&
+                r.offset ==
+                    site.pc + site.bytes.length + (r.kind == .call32 ? 1 : 0),
+          )) {
+        continue;
+      }
+      throw StateError('Unexpected allocation site in ${from.name}.');
+    }
     for (final body in calledFromLegacy) {
       final symbol = symbols[body] ?? aliases[body];
       if (!emitted.containsKey(symbol) ||
-          !callers.any((r) => r.kind.isCall && r.symbol == symbol)) {
+          callers == null ||
+          !callers.relocations.any(
+            (r) => r.kind.isCall && r.symbol == symbol,
+          )) {
         throw StateError(
           'Missing call from the existing compiler to SSA ${body.name}.',
         );

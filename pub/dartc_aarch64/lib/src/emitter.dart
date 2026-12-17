@@ -24,6 +24,7 @@ final class FunctionEmitter(
   final String symbol,
   final String Function(Declaration) symbolOf, {
   final bool far = false,
+  final bool fallThrough = false,
   final Set<String> pageStarts = const {},
   final Map<String, int> isolated = const {},
 }) {
@@ -44,7 +45,7 @@ final class FunctionEmitter(
   late final _blocks = {for (final block in function.blocks) block.id: block};
   Map<Object, Object>? _passedCache;
   final _words = <int>[];
-  (ValueId value, int word)? _lastAdd;
+  (ValueId value, int word, int Function(int) setFlags)? _flagSource;
   final _labels = <Object, int>{};
   final _fixups = <(int, Object, int, int Function(int))>[];
   final _calls = <CallSite>[];
@@ -88,11 +89,14 @@ final class FunctionEmitter(
   /// The code, or null where a conditional branch does not reach its target
   /// and the function needs to be [far].
   Fragment? emit() {
+    if (fallThrough && !_allocation.canFallThrough) return null;
     final early = _earlyReturn();
     _earlyExit = early?.exit;
-    final blocks = _allocation.layout(earlyExit: early?.exit);
+    final blocks = fallThrough
+        ? _allocation.fallThroughOrder()
+        : _allocation.layout(earlyExit: early?.exit);
     for (final (i, block) in blocks.indexed) {
-      _lastAdd = null;
+      _flagSource = null;
       _flags = null;
       _labels[block.id.index] = _words.length;
       if (i == 0) {
@@ -249,9 +253,8 @@ final class FunctionEmitter(
       for (final group in _savedGroups) {
         _words.add(_access(group, load: true));
       }
-      _words
-        ..add(addImmediate(sp, frame, 0))
-        ..add(popFrame);
+      if (_extra != 0) _words.add(addImmediate(sp, frame, 0));
+      _words.add(popFrame);
     }
   }
 
@@ -387,7 +390,7 @@ final class FunctionEmitter(
         } else {
           _words.add(addRegisters(d, _read(left, _left), _read(right, _right)));
         }
-        _lastAdd = (id, _words.length - 1);
+        _flagSource = (id, _words.length - 1, settingAddFlags);
         _write(id, d);
       case CompareI64():
         final d = _target(id);
@@ -397,14 +400,19 @@ final class FunctionEmitter(
         final holds = _condition(condition);
         final d = _target(id);
         _words.add(
-          select(d, _read(ifTrue, _left), _read(ifFalse, _right), holds),
+          select(
+            d,
+            _wordRegister(ifTrue, _left),
+            _wordRegister(ifFalse),
+            holds,
+          ),
         );
         _write(id, d);
       case StoreWord(:final address, :final value, :final width, :final offset):
         final (base, scaled) = _memory(address, offset, width);
         _emitAccess(
           address,
-          storeSized(_stored(value), base, width.bytes, scaled),
+          storeSized(_wordRegister(value), base, width.bytes, scaled),
         );
       case CallAddress():
         _indirectCall(id, operation);
@@ -477,21 +485,13 @@ final class FunctionEmitter(
         _logic(.eor, d, left, right);
       case AndI64(:final left, :final right):
         _logic(.and, d, left, right);
+        _flagSource = (id, _words.length - 1, settingAndFlags);
       case ShiftLeftI64(:final left, :final right):
-        _words.add(
-          shiftLeftRegister(d, _read(left, _left), _read(right, _right)),
-        );
+        _shift(d, left, right);
       case SubI64(:final left, :final right):
-        _words.add(switch (_immediate(right, negated: true)) {
-          final immediate? => addConstant(d, _read(left, _left), immediate),
-          null => subRegisters(d, _read(left, _left), _read(right, _right)),
-        });
-      case MulI64(:final left, :final right):
-        _words.add(switch ((_power(left), _power(right))) {
-          (_, final shift?) => shiftLeft(d, _read(left, _left), shift),
-          (final shift?, _) => shiftLeft(d, _read(right, _left), shift),
-          _ => multiply(d, _read(left, _left), _read(right, _right)),
-        });
+        _subtract(d, left, right);
+      case MulI64():
+        _multiply(d, op);
       case UnsignedDivideI64(:final left, :final right):
         _words.add(switch (_power(right)) {
           final shift? => shiftRight(d, _read(left, _left), shift),
@@ -520,9 +520,10 @@ final class FunctionEmitter(
 
   /// A base register and an unsigned 12-bit scaled displacement.
   (int, int) _memory(ValueId address, int offset, AccessWidth width) {
-    final base = _read(address, _left), scaled = offset ~/ width.bytes;
-    if (offset >= 0 && scaled < 4096 && offset % width.bytes == 0) {
-      return (base, scaled);
+    final base = _read(address, _left);
+    offset = _allocation.offsetOf(address, offset);
+    if (Allocation.fitsOffset(offset, width)) {
+      return (base, offset ~/ width.bytes);
     }
     _words
       ..addAll(materialize(8, offset))
@@ -545,6 +546,7 @@ final class FunctionEmitter(
             .inRegister(resultRegister(function.signature)),
           ),
         ]);
+        if (fallThrough) return;
         if (_frameless) {
           _words.add(returnToLink);
         } else if (_epilogue case final shared?) {

@@ -72,8 +72,7 @@ Future<Uint8List> buildProgram(
   CompileOptions options,
 ) async => (await buildExecutable(path, sdk, options)).bytes;
 
-/// Builds and identifies the backend that supplied the executable's code.
-///
+/// Builds the executable and identifies its backend.
 /// Records the code assets that the executable references in [assets], and
 /// the program's files outside the SDK in [sources]. Resolves packages with
 /// the package configuration file [packages], unless [program] already holds
@@ -207,8 +206,7 @@ ObjectPlan _plan(
   verifiesSsa: verifiesSsa,
 );
 
-/// Compiles the library at [path], which uses [sdk]. Also gives a header of C
-/// for the functions that it exports.
+/// Compiles [path] with [sdk] and emits its library and C header.
 ///
 /// [name] is what the file will be called. On macOS, programs load a shared
 /// library from where that is, unless [installName] specifies its install name.

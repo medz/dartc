@@ -54,6 +54,7 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
   Target target,
   _Arguments mode,
   int? lineBytes,
+  ByteData? initial,
   Fragment Function(LirFunction) compile,
 ) {
   final events = layouts?.values.any((c) => c.weak?.dartEvent == true) ?? false;
@@ -74,8 +75,13 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
     called,
     mode: mode,
     events: events,
+    initial: initial,
   );
-  final entry = command == null ? null : compile(command);
+  // The command is public and the first private body has no predecessor
+  // with which it could share an address.
+  final entry = command == null
+      ? null
+      : compile(command).before(code.fragments.first.symbol);
   if (entry != null) code.fragments.insert(0, entry);
   // Runtime helpers can also allocate. Include their calls and maps
   // before selecting the collector and its frame reader.
@@ -105,6 +111,13 @@ Fragment _compileService(
   return symbolOf(id);
 }, isolated: isolated);
 
+Uint8List _enumData(EnumLiteral value) {
+  final data = ByteData(heapFormat.offsetOf(1))
+    ..setUint32(0, value.classTag, .little)
+    ..setUint64(heapFormat.offsetOf(0), value.index, .little);
+  return data.buffer.asUint8List();
+}
+
 /// Link a closed command with borrowed arguments.
 CommandImage _linkCommand(
   Target target,
@@ -117,7 +130,8 @@ CommandImage _linkCommand(
   required int? lineBytes,
   required InitialGrant? grant,
   required Map<String, String> literals,
-  int bindingBytes = 0,
+  required Map<String, EnumLiteral> enums,
+  required _Bindings bindings,
   SsaCodeContract? contract,
   Map<int, HeapLayout>? layouts,
   bool collectsAlways = false,
@@ -127,6 +141,7 @@ CommandImage _linkCommand(
   final private = {for (final f in fragments) f.symbol};
   Fragment compile(LirFunction fn) =>
       _compileService(target, fn, imports, symbolOf);
+  final (backed, initial) = bindings.commandData(target, mode);
   final (entry, called) = _commandServices(
     code,
     layouts,
@@ -134,6 +149,7 @@ CommandImage _linkCommand(
     target,
     mode,
     lineBytes,
+    initial,
     compile,
   );
   final mapsEntry = entry != null && entry.safepoints.isNotEmpty;
@@ -163,10 +179,14 @@ CommandImage _linkCommand(
     constants: {
       for (final e in literals.entries)
         if (called.contains(e.value)) e.value: textConstant(e.key),
+      for (final value in enums.values)
+        if (called.contains(value.symbol)) value.symbol: _enumData(value),
       ...image.constants,
     },
+    objects: {bindingData: ?backed},
     zeroFill: {
-      if (bindingBytes != 0) bindingData: bindingBytes,
+      if (backed == null && bindings.bytes.isNotEmpty)
+        bindingData: bindings.bytes.length,
       ...image.zeroFill,
     },
   );
@@ -187,6 +207,7 @@ LirFunction? _commandEntry(
   Set<String> called, {
   required _Arguments mode,
   required bool events,
+  required ByteData? initial,
 }) {
   if (mode == .direct) return null;
   final ignoreBrokenPipes =
@@ -194,11 +215,24 @@ LirFunction? _commandEntry(
       (called.contains(_serviceSymbol(consoleLine)) ||
           called.contains(_serviceSymbol(decimalLine)));
   final resources = called.contains(_serviceSymbol(closeResourcesAtExit));
-  if (mode == .unused && !ignoreBrokenPipes && !events && !resources) {
+  if (mode == .unused &&
+      !ignoreBrokenPipes &&
+      !events &&
+      !resources &&
+      initial == null) {
     return null;
   }
   final builder = WordBuilder(_start);
   final block = builder.block(2);
+  if (initial != null) {
+    final data = block.add(DataAddress(bindingData));
+    for (var at = 0; at < initial.lengthInBytes; at += 8) {
+      final value = initial.getInt64(at, .little);
+      if (value != 0) {
+        block.add(StoreWord(data, block.number(value), .word, at));
+      }
+    }
+  }
   final arguments = _commandArguments(block, mode, ignoreBrokenPipes);
   final result = block.add(CallDirect(main, arguments));
   final end = events ? deliverEvents(builder, block) : block;

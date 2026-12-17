@@ -5,19 +5,6 @@ int? _shift(int? bits) => bits != null && bits > 0 && bits & (bits - 1) == 0
     ? bits.bitLength - 1
     : null;
 
-RegisterFile _file(LirFunction function, bool isolated) {
-  final numbers = <ValueId, int>{};
-  for (final block in function.blocks) {
-    for (final (id, op) in block.definitions) {
-      if (op is ConstI64) numbers[id] = op.bits;
-      if (op is UnsignedDivideI64 && _shift(numbers[op.right]) == null) {
-        return isolated ? _localDivision : _division;
-      }
-    }
-  }
-  return isolated ? _local : _ordinary;
-}
-
 /// Compiles one LIR function using the System V AMD64 calling convention.
 Fragment compileFunction(
   LirFunction function,
@@ -26,17 +13,33 @@ Fragment compileFunction(
   Map<String, int> isolated = const {},
 }) => _Emitter(function, symbolOf, isolated).emit(symbol);
 
+/// Supply the ordinary System V result without establishing a call frame.
+Fragment? inlineFragment(LirFunction function, Map<String, int> isolated) {
+  final emitter = _Emitter(
+    function,
+    (d) => d.name,
+    isolated,
+    fallThrough: true,
+  );
+  if (!emitter.alloc.canFallThrough) return null;
+  return emitter.emit('');
+}
+
 final class _Emitter(
   final LirFunction function,
   final String Function(Declaration) symbolOf,
-  final Map<String, int> isolated,
-) {
+  final Map<String, int> isolated, {
+  final bool fallThrough = false,
+}) {
   final a = X64Assembler();
   late final alloc = RegisterAllocation(
     function,
-    _file(function, isolated.isNotEmpty),
+    isolated.isNotEmpty ? _local : _ordinary,
     isolated: isolated,
     isolate: 15,
+    direct: fallThrough
+        ? (offset, _) => X64Assembler.isImmediate(offset)
+        : null,
     immediateCopies: true,
   );
   late final labels = {
@@ -49,14 +52,14 @@ final class _Emitter(
 
   Fragment emit(String symbol) {
     _enter();
-    final blocks = alloc.layout();
+    final blocks = fallThrough ? _fallThrough() : alloc.layout();
     for (final (i, block) in blocks.indexed) {
       a.bind(labels[block.id]!);
       final ops = block.definitions;
       X64Condition? comparison;
       for (var j = 0; j < ops.length; j++) {
         var (id, op) = ops[j];
-        final after = _memoryRun(ops, j);
+        final after = _combine(ops, j);
         if (after != j) {
           j = after - 1;
           continue;
@@ -70,12 +73,27 @@ final class _Emitter(
           }
         }
         if (!alloc.needed(id, op)) continue;
+        if (block.end case Branch(:final condition)
+            when j + 1 == ops.length &&
+                alloc.uses(id) == 1 &&
+                condition == id) {
+          comparison = _branchOnArithmetic(op);
+          if (comparison != null) break;
+        }
         if (op is! LoadWord) {
           _operation(id, op);
+          // SUB sets ZF from the same word the branch would test.
+          // Moving the result to its allocated place leaves ZF intact.
+          if (block.end case Branch(:final condition)
+              when j + 1 == ops.length &&
+                  condition == id &&
+                  op is SubI64 &&
+                  _immediate(op.right) == null) {
+            comparison = .notEqual;
+          }
           continue;
         }
-        final source =
-            indexed ?? Memory(_read(op.address, _tmp), offset: op.offset);
+        final source = indexed ?? _access(op.address, op.offset);
         if (alloc.wordUpdate(ops, j) case final update? when indexed == null) {
           a.binaryAt(
             update.set ? .or : .and,
@@ -85,20 +103,13 @@ final class _Emitter(
           j += 2;
           continue;
         }
-        // A barrier's last read only decides its outgoing edge. Compare
-        // the byte at the source without copying it into a register.
-        if (block.end case Branch(:final condition)
-            when op.width == .byte &&
-                j + 1 == ops.length &&
-                condition == id &&
-                alloc.uses(id) == 1) {
-          a._compareByteToZero(source);
-          comparison = .notEqual;
-          break;
+        if (block.end case Branch(:final condition) when alloc.uses(id) == 1) {
+          comparison = _branchAt(id, op.width, source, condition, ops, j);
+          if (comparison != null) break;
         }
         if (op.width == .word &&
             j + 1 < ops.length &&
-            _multiplyAt(id, source, ops[j + 1])) {
+            _arithmeticAt(id, source, ops[j + 1])) {
           j++;
           continue;
         }
@@ -148,7 +159,7 @@ final class _Emitter(
     final saved = alloc.saved;
     // A single load and leave are shorter than resetting SP to pop
     // one word. Two or more pops recover the cost of the adjustment.
-    if (saved.length < 2) {
+    if (saved.isEmpty || saved.length == 1 && localBytes != 8) {
       if (saved.isNotEmpty) a.load(saved.single, _place(0));
       a.leave();
       return;
@@ -216,6 +227,8 @@ final class _Emitter(
     final d = _register(to);
     if (from == null && bits == 0 && d < _xmm) {
       a._reg(0x31, d, d, wide: false);
+    } else if (from == null && bits == -1 && d < _xmm) {
+      a.binaryImmediate(.or, d, -1);
     } else if (from == null) {
       _constant(d, bits!);
     } else if (from.isRegister) {
@@ -289,15 +302,25 @@ final class _Emitter(
     return null;
   }
 
-  /// IMUL reads the field once and overwrites the other factor in place.
-  bool _multiplyAt(ValueId field, Memory source, (ValueId, WordOp) next) {
-    if (next case (final out, MulI64(:final left, :final right))
+  /// A single use in the next instruction can read the field directly
+  /// when the other operand already occupies the result register.
+  bool _arithmeticAt(ValueId field, Memory source, (ValueId, WordOp) next) {
+    if (next
+        case (
+          final out,
+          MulI64(:final left, :final right) ||
+              AddI64(:final left, :final right),
+        )
         when (left == field || right == field) && alloc.uses(field) == 1) {
       final dst = alloc.locations[out];
       if (dst != null &&
           dst.isRegister &&
           dst == alloc.locations[left == field ? right : left]) {
-        a.multiplyAt(dst.register, source);
+        if (next.$2 is AddI64) {
+          a._memory(0x03, dst.register, source);
+        } else {
+          a.multiplyAt(dst.register, source);
+        }
         return true;
       }
     }
@@ -317,8 +340,7 @@ final class _Emitter(
       case RetainReference():
         return;
       case StoreWord(:final address, :final value, :final width, :final offset):
-        final at = Memory(_read(address, _tmp), offset: offset);
-        _storeAt(value, width, at);
+        _storeAt(value, width, _access(address, offset));
         return;
       case CallDirect(
         :final target,
@@ -396,12 +418,7 @@ final class _Emitter(
       case ZeroExtendI32(:final value) || SignExtendI32(:final value):
         a.extend32(d, _read(value, _tmp), signed: op is SignExtendI32);
       case AddI64(:final left, :final right):
-        final base = _read(left, _tmp);
-        if (_immediate(right) case final n?) {
-          a.lea(d, Memory(base, offset: n));
-        } else {
-          a.lea(d, Memory(base, index: _read(right, _other)));
-        }
+        _add(d, left, right);
       case XorI64(:final left, :final right):
         _logic(d, left, right, .xor);
       case OrI64(:final left, :final right):
@@ -424,13 +441,7 @@ final class _Emitter(
           ..setByte(d, condition)
           ..extendByte(d, d);
       case SelectI64(:final condition, :final ifTrue, :final ifFalse):
-        final holds = _condition(condition);
-        if (alloc.locations[ifTrue] == Location.inRegister(d)) {
-          a.moveIf(holds.inverse, d, _read(ifFalse, _other));
-        } else {
-          _into(d, ifFalse);
-          a.moveIf(holds, d, _read(ifTrue, _other));
-        }
+        _choose(d, condition, ifTrue, ifFalse);
       case StackSpace():
         a.lea(d, Memory(_sp, offset: alloc.buffers[id]!));
       case DataAddress(:final symbol):
@@ -444,7 +455,7 @@ final class _Emitter(
       case FrameAddress():
         a.mov(d, _fp);
       case LoadReference(:final address, :final offset):
-        a.load(d, Memory(_read(address, _tmp), offset: offset));
+        a.load(d, _access(address, offset));
       case LoadWord() ||
           CallAddress() ||
           CallDirect() ||
@@ -452,16 +463,6 @@ final class _Emitter(
           ConstI64() ||
           RetainReference():
         throw StateError('Not a computed value: $op');
-    }
-  }
-
-  void _subtract(int d, ValueId left, ValueId right) {
-    if (_immediate(right) case final n? when X64Assembler.isImmediate(-n)) {
-      a.lea(d, Memory(_read(left, _tmp), offset: -n));
-    } else {
-      _into(_tmp, left);
-      a.binary(.sub, _tmp, _read(right, _other));
-      _copy(d, _tmp);
     }
   }
 
@@ -489,7 +490,7 @@ final class _Emitter(
     } else {
       _into(_ax, left);
       a
-        ..binary(.xor, _dx, _dx)
+        .._reg(0x31, _dx, _dx, wide: false)
         ..divideUnsigned(_read(right, _other));
       _copy(d, _ax);
     }
@@ -497,7 +498,12 @@ final class _Emitter(
 
   void _multiply(int d, ValueId left, ValueId right) {
     if (_immediate(right) case final n?) {
-      a.imulImmediate(d, _read(left, _tmp), n);
+      final value = _read(left, _tmp);
+      if (_shift(n - 1) case final shift? when shift <= 3) {
+        a.lea(d, Memory(value, index: value, shift: shift));
+      } else {
+        a.imulImmediate(d, value, n);
+      }
       return;
     }
     final r = _read(right, _tmp);
@@ -547,6 +553,7 @@ final class _Emitter(
       case Return(:final value):
         if (alloc.tailCalls.contains(value)) return;
         _move(alloc.moveOf(value, .inRegister(_result(function.signature))));
+        if (fallThrough) return;
         if (_epilogue case final label?) {
           a.jump(label);
         } else {

@@ -1,29 +1,62 @@
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
-static int64_t now(void) {
-  struct timespec t;
-  clock_gettime(CLOCK_MONOTONIC, &t);
+static int64_t nanos(struct timespec t) {
   return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
 }
+
+#ifndef HOT
+static int64_t now(void) {
+  struct timespec t;
+  if (clock_gettime(CLOCK_MONOTONIC, &t)) exit(1);
+  return nanos(t);
+}
+#endif
 
 static int measure(char **argv) {
   int status;
   struct rusage use;
+#ifdef HOT
+  int fd[2];
+  if (pipe(fd)) return 1;
+#else
   int64_t start = now();
+#endif
   pid_t child = fork();
   if (child == -1) return 1;
   if (!child) {
+#ifdef HOT
+    close(fd[0]);
+    // Descriptor 3 carries only the two stamps. Stdout goes directly
+    // to the answer checker, just as in the whole-process measurement.
+    if (dup2(fd[1], 3) < 0) _exit(1);
+    if (fd[1] != 3) close(fd[1]);
+#ifdef __APPLE__
+    if (setenv("DYLD_INSERT_LIBRARIES", HOT_PROBE, 1)) _exit(1);
+#else
+    if (setenv("LD_PRELOAD", HOT_PROBE, 1)) _exit(1);
+#endif
+#endif
     execv(argv[0], argv);
     _exit(127);
   }
   if (wait4(child, &status, 0, &use) != child) return 1;
+#ifdef HOT
+  close(fd[1]);
+  struct timespec stamps[2];
+  if (read(fd[0], stamps, sizeof stamps) != sizeof stamps) return 1;
+  close(fd[0]);
+  int64_t elapsed = nanos(stamps[1]) - nanos(stamps[0]);
+  if (elapsed <= 0) return 1;
+#else
   int64_t elapsed = now() - start;
+#endif
   if (!WIFEXITED(status)) return 1;
   long bytes = use.ru_maxrss;
 #ifdef __linux__

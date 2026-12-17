@@ -108,6 +108,45 @@ final class HeapPlan(
     return layouts.any((c) => c.weak != null) ? _waiting + 8 : _budget + 8;
   }
 
+  /// Emit the same claim as the allocator for a fixed-size instance
+  /// whose whole payload fits one pair of stores. At the edge of the
+  /// run the caller still supplies both original arguments and roots.
+  /// [written] is the end of the prefix the caller writes immediately,
+  /// before it can read, publish or collect the new object.
+  LirFunction? claim(int bytes, int written) {
+    if (everyAllocation ||
+        _rootless ||
+        bytes != heapFormat.allocationSize(1) &&
+            bytes != heapFormat.allocationSize(2)) {
+      return null;
+    }
+    final f = WordBuilder(allocateInitialized);
+    final entry = f.block(2), fits = f.block(), slow = f.block()..cold = true;
+    final done = f.block(1);
+    final heap = entry.add(DataAddress(heapState));
+    final (cursor, _, _) = _claim(entry, fits, slow, heap, entry.number(bytes));
+    fits.add(StoreWord(cursor, entry.parameters.first, .word));
+    if (written < bytes) {
+      final zero = fits.number(0);
+      for (var at = written; at < bytes; at += 8) {
+        fits.add(InitializeWord(cursor, zero, at));
+      }
+    }
+    fits.end = Jump(done.edge([cursor]));
+    slow.end = Return(
+      slow.add(
+        CallDirect(
+          allocateInitialized,
+          entry.parameters,
+          collects: true,
+          signature: _returnsReference,
+        ),
+      ),
+    );
+    done.end = Return(done.parameters.single);
+    return f.finish(signature: _returnsReference);
+  }
+
   /// Native bodies use one cursor, mark set, work area and frame map. Callers
   /// with partially initialized instances require a zeroed payload.
   List<LirFunction> services(
@@ -232,8 +271,10 @@ LirFunction _array(PageServices pages, Declaration id, int stride, bool alone) {
     fits.edge(),
   );
   _abort(exhausted, pages);
-  final payload = stride == 1 ? length : fits.scaled(length, stride);
-  final bytes = fits.alignedBytes(fits.offset(payload, heapFormat.payload));
+  // A whole-word array already ends on a word boundary.
+  final bytes = stride == 1
+      ? fits.alignedBytes(length, header: heapFormat.payload)
+      : fits.offset(fits.scaled(length, stride), heapFormat.payload);
   final WordBlock b;
   final ValueId result;
   if (alone) {
@@ -252,17 +293,30 @@ LirFunction _array(PageServices pages, Declaration id, int stride, bool alone) {
       ),
     );
   }
-  // Clear the type, elements and final padding even on a recycled grant.
-  final start = heapFormat.offsetOf(0);
-  b.add(
-    CallDirect(
-      (library: 'libc', name: 'memset'),
-      [b.offset(result, start), b.number(0), b.offset(bytes, -start)],
-    ),
-  );
+  _clearPayload(b, result, bytes);
   b.add(StoreWord(result, length, .word, heapFormat.count));
   b.end = Return(result);
   return f.finish(signature: _returnsReference);
+}
+
+/// All paths borrow space from the same run. Only a refill may collect.
+(ValueId, ValueId, ValueId) _claim(
+  WordBlock attempt,
+  WordBlock fits,
+  WordBlock short,
+  ValueId heap,
+  ValueId bytes,
+) {
+  final cursor = attempt.add(LoadWord(heap, .word, _cursor));
+  final after = attempt.add(AddI64(cursor, bytes));
+  final limit = attempt.add(LoadWord(heap, .word, _limit));
+  attempt.end = Branch(
+    attempt.add(SignedLessI64(limit, after)),
+    short.edge(),
+    fits.edge(),
+  );
+  fits.add(StoreWord(heap, after, .word, _cursor));
+  return (cursor, after, limit);
 }
 
 /// A caller may publish the object before initializing every field.
@@ -279,8 +333,20 @@ LirFunction _reserveInstance() {
       signature: _returnsReference,
     ),
   );
-  _initialize(f, entry, result, entry.add(AddI64(result, bytes)));
+  _clearPayload(entry, result, bytes);
+  entry.end = Return(result);
   return f.finish(signature: _returnsReference);
+}
+
+/// Include the type, elements and final padding even on a recycled grant.
+void _clearPayload(WordBlock b, ValueId result, ValueId bytes) {
+  final start = heapFormat.offsetOf(0);
+  b.add(
+    CallDirect(
+      (library: 'libc', name: 'memset'),
+      [b.offset(result, start), b.number(0), b.offset(bytes, -start)],
+    ),
+  );
 }
 
 /// A refill can consume a free run, trigger collection or extend the
@@ -318,15 +384,7 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     if (everyAllocation) entry.add(collect());
     heap = entry.add(DataAddress(heapState));
     entry.end = Jump(attempt.edge([entry.number(everyAllocation ? 1 : 0)]));
-    final cursor = attempt.add(LoadWord(heap, .word, _cursor));
-    final limit = attempt.add(LoadWord(heap, .word, _limit));
-    final after = attempt.add(AddI64(cursor, bytes));
-    attempt.end = Branch(
-      attempt.add(SignedLessI64(limit, after)),
-      short.edge(),
-      fits.edge(),
-    );
-    fits.add(StoreWord(heap, after, .word, _cursor));
+    final (cursor, after, limit) = _claim(attempt, fits, short, heap, bytes);
     if (everyAllocation) fits.add(StoreWord(heap, after, .word, _limit));
     _tag(fits, cursor, tag);
 
@@ -438,22 +496,6 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     grown.add(StoreWord(heap, rounded, .word, _limit));
     grown.end = Jump(retry);
   }
-}
-
-void _initialize(WordBuilder f, WordBlock fits, ValueId cursor, ValueId after) {
-  fits.add(StoreWord(cursor, fits.number(0), .word, 8));
-  // Every object holds at least one payload word. Clear backwards in pairs
-  // so an odd final pair covers that word again, never the tag.
-  final end = fits.offset(cursor, 16);
-  final test = f.block(1), pair = f.block(), done = f.block();
-  fits.end = Jump(test.edge([after]));
-  final at = test.parameters.single;
-  test.end = Branch(test.add(SignedLessI64(end, at)), pair.edge(), done.edge());
-  final zero = pair.number(0);
-  pair.add(InitializeWord(at, zero, -16));
-  pair.add(InitializeWord(at, zero, -8));
-  pair.end = Jump(test.edge([pair.offset(at, -16)]));
-  done.end = Return(cursor);
 }
 
 ValueId _mapPages(WordBlock block, PageServices pages, ValueId bytes) =>

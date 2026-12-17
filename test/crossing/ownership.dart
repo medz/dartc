@@ -69,7 +69,8 @@ Number nativeCall(Number n) {
 
 Number across(Number sole, Number argument) {
   // Only the scope of this SSA local protects the lease during the callback.
-  final hold = Lease();
+  var hold = Lease();
+  if (argument.value > 0) hold = Lease();
   final result = nativeCall(register(hold, argument));
   return next(sole, result.value);
 }

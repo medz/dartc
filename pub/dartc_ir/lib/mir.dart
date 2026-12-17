@@ -83,6 +83,11 @@ final class NullLiteral() extends MirOp;
 
 final class StringLiteral(final String text) extends MirOp;
 
+/// A fieldless enum value. Each declared index names a distinct constant.
+final class EnumLiteral(final int classTag, final int index) extends MirOp {
+  String get symbol => 'dartc.enum.$classTag.$index';
+}
+
 /// Converts a native Dart integer to its decimal string.
 final class IntToString(final ValueId value) extends MirOp;
 
@@ -122,6 +127,9 @@ final class IntSubtract(super.left, super.right) extends BinaryWord;
 final class IntMultiply(super.left, super.right) extends BinaryWord;
 
 final class IntAnd(super.left, super.right) extends BinaryWord;
+
+/// Euclidean remainder. The divisor has been proved strictly positive.
+final class IntModulo(super.left, super.right) extends BinaryWord;
 
 /// A checked, nonnegative count. Shifting out all bits yields zero.
 final class IntShiftLeft(super.left, super.right) extends BinaryWord;
@@ -260,6 +268,9 @@ final class WriteCell(final ValueId area, final int slot, final ValueId value)
 
 final class ClassTag(final ValueId receiver) extends MirOp;
 
+/// The identity hash of a non-null object with a stable address.
+final class IdentityHash(final ValueId receiver) extends MirOp;
+
 /// Reads a field, which holds a heap [reference] or a scalar.
 final class ReadField(
   final ValueId receiver,
@@ -357,6 +368,7 @@ bool isNonthrowingScalarOp(MirOp op) => switch (op) {
   IntMultiply() ||
   IntAnd() ||
   IntShiftLeft() ||
+  IntModulo() ||
   WordEquals() ||
   IntLess() ||
   IsNull() ||
@@ -368,6 +380,7 @@ bool isNonthrowingScalarOp(MirOp op) => switch (op) {
   ReadCell() ||
   WriteCell() ||
   ClassTag() ||
+  IdentityHash() ||
   ReadField() ||
   WriteField() ||
   ConstructRecord() ||
@@ -383,6 +396,7 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
   IntLiteral() ||
   NullLiteral() ||
   StringLiteral() ||
+  EnumLiteral() ||
   FunctionReference() ||
   NewInstance() ||
   NewCells() ||
@@ -402,7 +416,9 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
     step,
   ],
   WriteByte(:final list, :final index, :final value) => [list, index, value],
-  ClassTag(:final receiver) || ReadField(:final receiver) => [receiver],
+  IdentityHash(:final receiver) ||
+  ClassTag(:final receiver) ||
+  ReadField(:final receiver) => [receiver],
   WriteField(:final receiver, :final value) => [receiver, value],
   ReadCell(:final area) => [area],
   WriteCell(:final area, :final value) => [area, value],
@@ -427,6 +443,7 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
   IntLiteral() ||
   NullLiteral() ||
   StringLiteral() ||
+  EnumLiteral() ||
   FunctionReference() ||
   NewInstance() ||
   NewCells() ||
@@ -441,6 +458,7 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
     slot,
     value(id),
   ),
+  IdentityHash(:final receiver) => IdentityHash(value(receiver)),
   ClassTag(:final receiver) => ClassTag(value(receiver)),
   ReadField(:final receiver, :final field, :final reference) => ReadField(
     value(receiver),
@@ -495,6 +513,7 @@ BinaryWord _binary(BinaryWord op, ValueId left, ValueId right) => switch (op) {
   IntLess() => IntLess(left, right),
   IntAnd() => IntAnd(left, right),
   IntShiftLeft() => IntShiftLeft(left, right),
+  IntModulo() => IntModulo(left, right),
   IntMultiply() => IntMultiply(left, right),
   WordEquals() => WordEquals(left, right),
 };

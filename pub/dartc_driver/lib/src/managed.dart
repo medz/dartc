@@ -45,12 +45,14 @@ enum HeapEntry(
 /// the frame reader to the roots in their machine code.
 final class ManagedHeap(
   final Map<int, HeapLayout> classes, {
+  final int? integerTag,
   final bool everyAllocation = false,
   HeapRoots roots = const HeapRoots(),
   FrameUses? frames,
 }) {
   static const format = heapFormat;
   static const storage = heapState;
+  static const bindings = bindingData;
   final HeapPlan _plan = HeapPlan(
     classes.values,
     everyAllocation: everyAllocation,
@@ -115,6 +117,7 @@ final _requests = {
 /// helpers. Place all code once, then encode return PCs in the final layout.
 ({
   TextSection text,
+  int owned,
   String? entry,
   Map<String, Uint8List> constants,
   Map<String, int> zeroFill,
@@ -132,6 +135,10 @@ assembleProgram(
   SsaCodeContract? contract,
 }) {
   final (:fragments, :imports) = code;
+  // A single-use leaf placed in its caller has no remaining definition or
+  // call relocation. Its name must not become a dynamic library import.
+  final bodies = fragments.length;
+  if (prefix != null) imports.removeAll(prefix.inlineOnly);
   final used = _requests.intersection(imports);
   for (final r in (prefix?.relocations ?? const <Relocation>[]).followedBy(
     fragments.expand((f) => f.relocations),
@@ -174,6 +181,7 @@ assembleProgram(
   contract?._recordHeap(constants, state);
   return (
     text: text,
+    owned: bodies + text.inlineOnly.length,
     entry: wrapper?.symbol ?? entry,
     constants: constants,
     zeroFill: {

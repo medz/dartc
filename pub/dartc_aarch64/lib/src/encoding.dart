@@ -78,6 +78,12 @@ int clearBits(int d, int n, int m) => 0x8a200000 | m << 16 | n << 5 | d;
 int moveMask(int d, int mask) => Logic.orr.immediate(d, 31, mask);
 
 int shiftLeftRegister(int d, int n, int m) => 0x9ac02000 | m << 16 | n << 5 | d;
+int shiftRightRegister(int d, int n, int m) =>
+    0x9ac02400 | m << 16 | n << 5 | d;
+int complement(int d, int n) => 0xaa2003e0 | n << 16 | d;
+
+/// An ADD or SUB shifted register with LSR instead of LSL.
+int logicalRight(int word) => word | 1 << 22;
 
 int subRegisters(int d, int n, int m, [int shift = 0]) =>
     0xcb000000 | m << 16 | shift << 10 | n << 5 | d;
@@ -96,6 +102,9 @@ int storeSized(int t, int n, int bytes, int scaled) =>
 
 /// Sets the S bit of a register or immediate ADD, recording NZCV.
 int settingAddFlags(int add) => add | 1 << 29;
+
+/// AND and ANDS differ only in opc, for both immediate and register forms.
+int settingAndFlags(int and) => and | 3 << 29;
 
 /// `add` of an unsigned 12-bit [value], which may be shifted by 12.
 int addImmediate(int d, int n, int value, {bool shifted = false}) =>
@@ -149,6 +158,10 @@ int shiftRight(int d, int n, int shift) =>
 
 int select(int d, int n, int m, Condition condition) =>
     0x9a800000 | m << 16 | condition.bits << 12 | n << 5 | d;
+
+/// CSNEG chooses n or its word-width negation.
+int negateIf(int d, int n, Condition condition) =>
+    0xda800400 | n << 16 | condition.inverse.bits << 12 | n << 5 | d;
 
 /// One where [condition] holds, and otherwise zero.
 int setIf(int d, Condition condition) =>
@@ -253,6 +266,10 @@ int branchIf(Condition condition, int distance) =>
 /// `cbnz`, or `cbz` where not [ifNonzero].
 int branchIfZero(int t, int distance, {required bool ifNonzero}) =>
     (ifNonzero ? 0xb5000000 : 0xb4000000) | (distance & 0x7ffff) << 5 | t;
+
+/// TBNZ or TBZ on bit 63 with a signed 14-bit instruction offset.
+int branchOnSign(int t, int distance, {required bool negative}) =>
+    (negative ? 0xb7f80000 : 0xb6f80000) | (distance & 0x3fff) << 5 | t;
 
 /// The instructions that make [value] in register [d].
 List<int> materialize(int d, int value) {

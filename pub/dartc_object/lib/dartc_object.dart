@@ -62,6 +62,29 @@ final class Fragment._(
 
   final List<Safepoint> safepoints = .unmodifiable(safepoints);
 
+  /// Place this fragment immediately before [next] in a final image. A
+  /// tail branch then has no work to do. Calls that set a return address
+  /// must stay, even when their displacement would also be zero.
+  Fragment before(String next) {
+    final end = code.length - 4;
+    for (final r in relocations) {
+      if (r.offset != end || r.symbol != next || r.addend != 0) continue;
+      final size = switch (r.kind) {
+        .call32 when end > 0 && code[end - 1] == 0xe9 => end - 1,
+        .call26 when code[end + 3] & 0xfc == 0x14 => end,
+        _ => 0,
+      };
+      if (size == 0) break;
+      return Fragment._(
+        symbol,
+        Uint8List.sublistView(code, 0, size).asUnmodifiableView(),
+        .unmodifiable(relocations.where((other) => other != r)),
+        safepoints,
+      );
+    }
+    return this;
+  }
+
   static Iterable<Relocation> _arm64(
     Uint8List code,
     Iterable<CallSite> calls,
@@ -110,6 +133,9 @@ typedef FrameOutput = ({
   add,
 });
 
+/// Instructions placed at a call site, in the final instruction layout.
+typedef InlineSite = ({int pc, Uint8List bytes, bool replacesCall});
+
 /// Symbol and relocation offsets are in bytes from the start of [bytes].
 /// Each ADRP relocation precedes the relocations that use its page.
 /// [TextSection.take] transfers ownership of the completed machine code.
@@ -118,6 +144,7 @@ final class TextSection.take(
   Map<String, int> symbols,
   Iterable<Relocation> relocations, [
   Iterable<Safepoint> safepoints = const [],
+  Map<(String, String), InlineSite> inlined = const {},
 ]) {
   new(
     Uint8List bytes,
@@ -130,6 +157,16 @@ final class TextSection.take(
   final Map<String, int> symbols = .unmodifiable(symbols);
   final List<Relocation> relocations = .unmodifiable(relocations);
   final List<Safepoint> safepoints = .unmodifiable(safepoints);
+  final Map<(String, String), InlineSite> inlined = .unmodifiable(inlined);
+
+  /// Bodies present only inside callers. A guard preceding a call does
+  /// not supply its callee, and a separate definition already counts once.
+  Set<String> get inlineOnly => inlined.isEmpty
+      ? const {}
+      : {
+          for (final MapEntry(key: (_, name), :value) in inlined.entries)
+            if (value.replacesCall && !symbols.containsKey(name)) name,
+        };
 
   /// The ADRP feeding a low relocation can have its own addend. Fragments
   /// always name the symbol's page, even for loads beyond that page.
@@ -244,7 +281,8 @@ final class TextSection.take(
       final word = words.getUint32(r.offset, .little);
       words.setUint32(r.offset, word & ~(0xfff << 10), .little);
     }
-    return TextSection.take(bytes, definitions, refs, maps);
+    final sites = prefix?.inlined ?? const <(String, String), InlineSite>{};
+    return TextSection.take(bytes, definitions, refs, maps, sites);
   }
 }
 
