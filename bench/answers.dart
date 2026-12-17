@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 
 /// A literal answer, or the digest of a large, independently rendered
-/// document. See heap.md for the two pinned application inputs.
+/// document. See README.md for the two pinned application inputs.
 final class ExpectedOutput(final String value, {final bool digest = false}) {
   static String _hash(String text) =>
       sha256.convert(utf8.encode(text)).toString();
