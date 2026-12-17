@@ -6,6 +6,11 @@ import 'package:test/test.dart';
 
 void main() {
   test(
+    'a back edge can reclaim the sum after its last use on this path',
+    _lastUse,
+  );
+
+  test(
     'a frame orders physical spill distances and preserved bank indices',
     () {
       final points = <Safepoint>[];
@@ -53,4 +58,38 @@ void main() {
     expect(depths[invoke], nested);
     expect(depths[run], integerFrameBound(a) + nested);
   });
+}
+
+void _lastUse() {
+  const v = ValueId.new, b = BlockId.new;
+  const read = (library: 'example', name: 'read');
+  final bank = RegisterFile(
+    words: [0, 1, 2, 3, 4],
+    doubles: [],
+    preserved: [2, 3, 4],
+    preservedDoubles: [],
+    arguments: (args, _) => args.indexed.map((e) => (e.$2, e.$1)),
+    result: (_) => 0,
+  );
+  RegisterAllocation plan(bool reuse) {
+    final run = LirFunction(
+      (library: 'example', name: 'run'),
+      [
+        BasicBlock(b(0), [v(0)], [], Jump(Edge(b(1), [v(0)]))),
+        BasicBlock(b(1), [v(1)], [], Branch(v(1), Edge(b(2)), Edge(b(3)))),
+        BasicBlock(b(2), [], [
+          (v(2), CallDirect(read, [v(1)])),
+          (v(3), AddI64(v(1), v(2))),
+          if (reuse) (v(4), AddI64(v(3), v(1))),
+        ], Jump(Edge(b(1), [reuse ? v(4) : v(3)]))),
+        BasicBlock(b(3), [], [], Return(v(1))),
+      ],
+    );
+    return RegisterAllocation(run, bank);
+  }
+
+  final alone = plan(false), shared = plan(true);
+  expect(alone.locations[v(1)], alone.locations[v(3)]);
+  expect(shared.locations[v(1)], isNot(shared.locations[v(3)]));
+  expect(shared.locations[v(1)], shared.locations[v(4)]);
 }

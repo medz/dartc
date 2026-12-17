@@ -287,7 +287,20 @@ void _integerTests() {
       final code = compileFunction(f.finish(), id.name, (d) => d.name).code;
       // A REX prefix makes the byte register DIL instead of BH.
       if (mask == 63) {
-        expect(code.take(4), [0x40, 0xf6, 0xc7, 0x3f]);
+        // XOR EAX, EAX before TEST DIL and CMOVNE RAX, RSI.
+        expect(code, [
+          0x31,
+          0xc0,
+          0x40,
+          0xf6,
+          0xc7,
+          0x3f,
+          0x48,
+          0x0f,
+          0x45,
+          0xc6,
+          0xc3,
+        ]);
       } else {
         expect(code.take(3), isNot(equals([0x40, 0xf6, 0xc7])));
       }

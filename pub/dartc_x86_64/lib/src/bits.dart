@@ -48,8 +48,19 @@ extension on _Emitter {
           mask > 255) {
         return false;
       }
-      a.testByteImmediate(_read(op.left, _tmp), mask);
-      _select(d, use.ifTrue, use.ifFalse, .equal);
+      final input = _read(op.left, _tmp);
+      // Zeroing the result before TEST preserves its flags for CMOV.
+      // Both the tested byte and the alternative must still be readable.
+      if (_immediate(use.ifTrue) == 0 &&
+          d != input &&
+          alloc.locations[use.ifFalse] != Location.inRegister(d)) {
+        a._reg(0x31, d, d, wide: false);
+        a.testByteImmediate(input, mask);
+        a.moveIf(.notEqual, d, _read(use.ifFalse, _other));
+      } else {
+        a.testByteImmediate(input, mask);
+        _select(d, use.ifTrue, use.ifFalse, .equal);
+      }
     } else {
       return false;
     }

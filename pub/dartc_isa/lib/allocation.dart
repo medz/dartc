@@ -201,6 +201,7 @@ base class RegisterAllocation(
   final _intervals = <ValueId, (int, int)>{};
   final _calls = <ValueId>{};
   final _preserve = <ValueId>{};
+  final _lastRead = <BlockId, Map<ValueId, int>>{};
   late final _liveIn = <BlockId, Set<ValueId>>{
     for (final block in function.blocks) block.id: {},
   };
@@ -381,17 +382,14 @@ base class RegisterAllocation(
   /// Numbers each point of the function and finds where each value is live.
   void _live() {
     var position = 0;
-    final used = <BlockId, Set<ValueId>>{}, defined = <BlockId, Set<ValueId>>{};
     for (final block in function.blocks) {
-      final reads = used[block.id] = {}, writes = defined[block.id] = {};
+      final reads = _lastRead[block.id] = {};
       _start[block.id] = position++;
       for (final parameter in block.parameters) {
-        writes.add(parameter);
         _origin[parameter] = block.id;
         if (uses(parameter) > 0) _extend(parameter, _start[block.id]!);
       }
       for (final (id, operation) in block.definitions) {
-        writes.add(id);
         _origin[id] = block.id;
         if ((operation is CallDirect || operation is CallAddress) &&
             !tailCalls.contains(id)) {
@@ -409,7 +407,7 @@ base class RegisterAllocation(
         }
         if (needed(id, operation)) {
           for (final value in operandsOf(operation).expand(_read)) {
-            reads.add(value);
+            reads[value] = position;
             _extend(value, position);
           }
           if (uses(id) != 0) _extend(id, position + 1);
@@ -417,28 +415,30 @@ base class RegisterAllocation(
         position += 2;
       }
       for (final value in _transferReads(block.end)) {
-        reads.add(value);
+        reads[value] = position;
         _extend(value, position);
       }
       _end[block.id] = position++;
     }
     final liveIn = _liveIn;
+    for (final block in function.blocks) {
+      final id = block.id;
+      liveIn[id]!.addAll(_lastRead[id]!.keys.where((v) => _origin[v] != id));
+    }
+    // Each pair (block, value) can enter a live set only once.
     for (var changed = true; changed;) {
       changed = false;
       for (final block in function.blocks.reversed) {
-        final out = {
-          for (final edge in block.end.edges) ...liveIn[edge.block]!,
-        };
-        final live = {
-          ...used[block.id]!.difference(defined[block.id]!),
-          ...out.difference(defined[block.id]!),
-        };
-        for (final value in out) {
-          _extend(value, _end[block.id]!);
-        }
-        if (live.length != liveIn[block.id]!.length) {
-          liveIn[block.id] = live;
-          changed = true;
+        final id = block.id, end = _end[block.id]!;
+        for (final edge in block.end.edges) {
+          for (final value in liveIn[edge.block]!) {
+            if (_lastRead[id]![value] == end) continue;
+            _lastRead[id]![value] = end;
+            _extend(value, end);
+            if (_origin[value] != id && liveIn[id]!.add(value)) {
+              changed = true;
+            }
+          }
         }
       }
     }
@@ -489,7 +489,8 @@ base class RegisterAllocation(
           final parameter = blockParameters[edge.block]![i];
           (_partners[argument] ??= []).add(parameter);
           (_partners[parameter] ??= []).add(argument);
-          if (_hints[parameter] case final hint?) {
+          if (_hints[parameter] case final hint?
+              when !_preserve.contains(parameter)) {
             _hints.putIfAbsent(argument, () => hint);
           } else if (_start[edge.block]! <= _start[block.id]!) {
             if (_hints[argument] case final hint?) _hints[parameter] = hint;
@@ -532,16 +533,16 @@ base class RegisterAllocation(
       if (locations.containsKey(value)) continue;
       final (start, end) = _intervals[value]!;
       active.removeWhere((other) => _intervals[other]!.$2 < start);
-      // An interval confined to a block can reuse the register of a value
-      // that bypasses the block. That value can neither be defined here
-      // nor be live on entry, even if its interval spans the whole block.
+      // Other arms can keep an incoming value live past this block.
+      // A local definition may reuse it after the last read on this path.
+      // Values flowing to a successor are live through the transfer.
       final block = _origin[value]!;
       final local = _start[block]! <= start && end <= _end[block]!;
       final busy = {
         for (final other in active)
           if (!local ||
               _origin[other] == block ||
-              _liveIn[block]!.contains(other))
+              (_lastRead[block]![other] ?? -1) >= start)
             if (locations[other]! case final at when at.isRegister) at.register,
       };
       final crosses = _preserve.contains(value);
@@ -575,6 +576,14 @@ base class RegisterAllocation(
       if (locations[partner] case final at?
           when at.isRegister && available(at.register)) {
         return at.register;
+      }
+    }
+    // A single-use input can start in the preserved bank needed by its
+    // successor. This is a preference, never a reason to spill.
+    if (uses(value) == 1 &&
+        (_partners[value]?.any(_preserve.contains) ?? false)) {
+      for (final r in registers.preserved) {
+        if (available(r)) return r;
       }
     }
     return pool.where((r) => !busy.contains(r)).firstOrNull;
