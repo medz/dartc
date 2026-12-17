@@ -200,13 +200,14 @@ MirFunction _foldLocalValues(MirFunction body) {
   final cells = <ValueId, BlockId>{};
   final native = <ValueId, Declaration>{};
   final records = <ValueId, List<ValueId>>{};
+  final projections = <ValueId, ProjectRecord>{};
   final aliases = <ValueId, ValueId>{};
   for (final block in body.blocks) {
     final stores = <BindingWord, ValueId>{};
     for (final (id, op) in block.definitions) {
       switch (op) {
         case WriteBinding(:final word, :final value):
-          stores[word] = aliases[value] ?? value;
+          stores[word] = value;
         case ReadBinding(:final word):
           if (stores[word] case final value?) aliases[id] = value;
         case StaticCall() || Invoke():
@@ -218,11 +219,8 @@ MirFunction _foldLocalValues(MirFunction body) {
           cells[id] = block.id;
         case ConstructRecord(:final fields):
           records[id] = fields;
-        case ProjectRecord(:final record, :final index):
-          if (records[record] case final fields?) {
-            final field = fields[index];
-            aliases[id] = aliases[field] ?? field;
-          }
+        case ProjectRecord():
+          projections[id] = op;
         default:
           break;
       }
@@ -231,6 +229,12 @@ MirFunction _foldLocalValues(MirFunction body) {
   if (records.isEmpty && native.isEmpty && aliases.isEmpty) {
     return cells.isEmpty ? body : _promoteCells(body, cells);
   }
+  for (final MapEntry(:key, :value) in projections.entries) {
+    if (records[value.record] case final fields?) {
+      aliases[key] = fields[value.index];
+    }
+  }
+
   MirOp direct(MirOp op) {
     if (op case Invoke(:final function, :final arguments)
         when native.containsKey(function)) {
@@ -245,7 +249,17 @@ MirFunction _foldLocalValues(MirFunction body) {
       for (final block in body.blocks)
         if (block.end case Return(:final value)) value,
   };
-  ValueId use(ValueId id) => aliases[id] ?? id;
+  // Each alias points to a strict dominator, which can occur later in
+  // the block list. Resolve after discovery and shorten shared paths.
+  ValueId use(ValueId id) {
+    var value = id;
+    for (var next = aliases[value]; next != null; next = aliases[value]) {
+      value = next;
+    }
+    if (value != id) aliases[id] = value;
+    return value;
+  }
+
   final projected = body.withBlocks([
     for (final block in body.blocks)
       BasicBlock(block.id, block.parameters, [

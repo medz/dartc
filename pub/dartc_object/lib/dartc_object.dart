@@ -134,7 +134,7 @@ typedef FrameOutput = ({
 });
 
 /// Instructions placed at a call site, in the final instruction layout.
-typedef InlineSite = ({int pc, Uint8List bytes});
+typedef InlineSite = ({int pc, Uint8List bytes, bool replacesCall});
 
 /// Symbol and relocation offsets are in bytes from the start of [bytes].
 /// Each ADRP relocation precedes the relocations that use its page.
@@ -158,6 +158,15 @@ final class TextSection.take(
   final List<Relocation> relocations = .unmodifiable(relocations);
   final List<Safepoint> safepoints = .unmodifiable(safepoints);
   final Map<(String, String), InlineSite> inlined = .unmodifiable(inlined);
+
+  /// Bodies present only inside callers. A guard preceding a call does
+  /// not supply its callee, and a separate definition already counts once.
+  Set<String> get inlineOnly => inlined.isEmpty
+      ? const {}
+      : {
+          for (final MapEntry(key: (_, name), :value) in inlined.entries)
+            if (value.replacesCall && !symbols.containsKey(name)) name,
+        };
 
   /// The ADRP feeding a low relocation can have its own addend. Fragments
   /// always name the symbol's page, even for loads beyond that page.
@@ -272,7 +281,8 @@ final class TextSection.take(
       final word = words.getUint32(r.offset, .little);
       words.setUint32(r.offset, word & ~(0xfff << 10), .little);
     }
-    return TextSection.take(bytes, definitions, refs, maps);
+    final sites = prefix?.inlined ?? const <(String, String), InlineSite>{};
+    return TextSection.take(bytes, definitions, refs, maps, sites);
   }
 }
 

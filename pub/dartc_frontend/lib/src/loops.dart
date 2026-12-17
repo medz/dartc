@@ -84,7 +84,10 @@ extension on _Builder {
           _joinKinds(domain, actual) != domain) {
         throw const _OutsideSlice();
       }
-      _locals[v] = _expression(source);
+      final replacement = _expression(source);
+      // The old reference remains bound throughout the right-hand side.
+      if (_retained?.contains(v) ?? false) _define(KeepAlive(_locals[v]!));
+      _locals[v] = replacement;
       return;
     }
     if (v is! VariableElement || !_int(v.type) || _kinds[v] != _Value.integer) {

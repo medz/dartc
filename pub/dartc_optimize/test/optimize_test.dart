@@ -73,6 +73,10 @@ void main() {
   test('a new receiver is non-null after forwarding its field', _assertion);
   test('a dispatched read survives only independent stores', _dispatch);
   test('an opaque call invalidates the binding at the back edge', _binding);
+  test(
+    'binding aliases follow dominance even in reverse block order',
+    _reverseAliases,
+  );
   test('a second writer can erase the products of an earlier row', _overlap);
 }
 
@@ -291,6 +295,8 @@ void _prefixes() {
     ], Jump(Edge(b(1), [v(8), v(13), v(14)]))),
     BasicBlock(b(3), [], [(v(15), IntAdd(v(4), v(5)))], Return(v(15))),
   ]);
+  // The native runningSum fixture in test/crossing_test.dart compares both
+  // target forms to a scalar result, including the last partial group.
   final grouped = loop.optimize(addShift: 3);
   expect(grouped.blocks, hasLength(6));
   expect(grouped.blocks[1].parameters, hasLength(4));
@@ -331,4 +337,25 @@ void _bits() {
   for (final counterexample in [loop(5), loop(7, expose: true)]) {
     expect(counterexample.optimize().blocks[1].parameters, [v(3), v(4), v(5)]);
   }
+}
+
+void _reverseAliases() {
+  const v = ValueId.new, b = BlockId.new;
+  const word = (getter: (library: 'test', name: 'get'), bound: false);
+  final body = MirFunction(_sum, [
+    BasicBlock(b(0), [v(7)], [(v(0), IntLiteral(7))], Jump(Edge(b(1)))),
+    BasicBlock(b(2), [], [
+      (v(4), ProjectRecord(v(3), 1)),
+      (v(5), WriteBinding(word, v(4))),
+      (v(6), ReadBinding(word)),
+    ], Return(v(6))),
+    BasicBlock(b(1), [], [
+      (v(1), WriteBinding(word, v(0))),
+      (v(2), ReadBinding(word)),
+      (v(3), ConstructRecord([v(7), v(2)])),
+    ], Jump(Edge(b(2)))),
+  ]);
+  final optimized = body.optimize();
+  expect(optimized.indexDefinitions().values.whereType<ReadBinding>(), isEmpty);
+  expect((optimized.blocks[1].end as Return).value, v(0));
 }

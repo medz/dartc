@@ -76,7 +76,11 @@ final class CallLayout._(final CodePages code, final List<Relocation> refs) {
     for (final MapEntry(key: r, value: (pc, owner, bytes, keep))
         in sites.entries) {
       result.code.append(source, from, pc);
-      result._sites[(owner, r.symbol)] = (pc: result.code.length, bytes: bytes);
+      result._sites[(owner, r.symbol)] = (
+        pc: result.code.length,
+        bytes: bytes,
+        replacesCall: !keep,
+      );
       if (!keep) result._removed.add(r.offset + 4);
       for (final byte in bytes) {
         result.code.byte(byte);
@@ -125,7 +129,11 @@ final class CallLayout._(final CodePages code, final List<Relocation> refs) {
         ],
         {
           for (final MapEntry(:key, :value) in _sites.entries)
-            key: (pc: relax?.call(value.pc) ?? value.pc, bytes: value.bytes),
+            key: (
+              pc: relax?.call(value.pc) ?? value.pc,
+              bytes: value.bytes,
+              replacesCall: value.replacesCall,
+            ),
         },
       ),
       finalOffset: at,

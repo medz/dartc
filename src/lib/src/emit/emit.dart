@@ -63,7 +63,6 @@ Future<EmittedCode> emitCode(
     heap: module.heap,
     contract: contract,
   );
-  final owned = selected?.fragments.length ?? 0;
   if (selected != null) externals.addAll(selected.imports);
   final image = assembleProgram(
     target,
@@ -88,7 +87,7 @@ Future<EmittedCode> emitCode(
     textSymbol: textSymbol,
     exports: {for (final name in module.exports.keys) name: _exported(name)},
   );
-  return (object: object, entry: image.entry, owned: owned);
+  return (object: object, entry: image.entry, owned: image.owned);
 }
 
 /// Updates code addresses after the assembler has chosen branch widths.

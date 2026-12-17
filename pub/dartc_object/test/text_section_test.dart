@@ -4,6 +4,11 @@ import 'package:dartc_object/dartc_object.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test(
+    'distinct placed bodies survive assembly without counting guards',
+    _placed,
+  );
+
   test('only adjacent direct tail transfers can fall through', () {
     for (final arm in [true, false]) {
       Fragment body(bool link, [int delta = 0]) {
@@ -67,4 +72,27 @@ void main() {
     expect(text.relocations.map((r) => r.offset), [0, 4, 8, 16, 24]);
     expect(text.safepoints.map((p) => p.offset), [12, 20, 28]);
   });
+}
+
+void _placed() {
+  final code = Uint8List.fromList([0x90, 0x90, 0x90, 0x90]);
+  InlineSite site(int pc, {bool guard = false}) =>
+      (pc: pc, bytes: code.sublist(pc, pc + 1), replacesCall: !guard);
+  final prefix = TextSection.take(
+    code,
+    const {'a': 0, 'b': 2},
+    [],
+    [],
+    {
+      ('a', 'leaf'): site(0),
+      ('a', 'reserve'): site(1, guard: true),
+      ('b', 'leaf'): site(2),
+      ('b', 'shared'): site(3),
+    },
+  );
+  expect(prefix.inlineOnly, {'leaf', 'shared'});
+  final text = TextSection.assemble([
+    Fragment('shared', code, []),
+  ], prefix: prefix);
+  expect(text.inlineOnly, {'leaf'});
 }

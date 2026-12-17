@@ -33,7 +33,9 @@ final class _Builder(
   final _locals = <Element, ValueId>{};
   final _byteLists = <Element, _ByteList>{};
   final _kinds = <Element, _Kind>{};
-  List<ValueId>? _retained;
+  // A scope retains bindings, not their initial values. The receiver has
+  // no variable element and never changes.
+  List<VariableElement?>? _retained;
   late final _Instances _receiverKind;
   var _types = const <_Kind>[];
   bool _managed = false;
@@ -92,7 +94,7 @@ final class _Builder(
       _receiverKind = types.first as _Instances;
       _this = _current.parameters.first;
       if (_receiverKind.classes.any((c) => objects.finalizable(c.element))) {
-        (_retained ??= []).add(_this);
+        (_retained ??= []).add(null);
       }
     }
     for (final (i, p) in element.formalParameters.indexed) {
@@ -151,15 +153,16 @@ final class _Builder(
     _kinds[variable] = kind;
     if ((kind is _Instances || kind == _Value.managed) &&
         objects.includesFinalizable(variable.type)) {
-      (_retained ??= []).add(value);
+      (_retained ??= []).add(variable);
     }
   }
 
   void _lastUses([int from = 0]) {
-    final values = _retained;
-    if (values == null) return;
-    for (var i = from; i < values.length; i++) {
-      _define(KeepAlive(values[i]));
+    final bindings = _retained;
+    if (bindings == null) return;
+    for (var i = from; i < bindings.length; i++) {
+      final variable = bindings[i];
+      _define(KeepAlive(variable == null ? _this : _locals[variable]!));
     }
   }
 

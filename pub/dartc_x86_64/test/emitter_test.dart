@@ -315,7 +315,8 @@ void _integerTests() {
     b.end = Return(b.add(AddI64(q, r)));
     final bytes = compileFunction(f.finish(), id.name, (d) => d.name).code;
     // DIV R11 leaves both RAX and RDX ready for ADD.
-    expect(bytes.skipWhile((v) => v != 0xf7), [
+    expect(bytes.skip(bytes.length - 7), [
+      0x49,
       0xf7,
       0xf3,
       0x48,
@@ -348,35 +349,42 @@ void _integerTests() {
     ]);
   });
 
-  test('only a low byte mask can test the low argument byte', () {
-    for (final mask in [63, 256, -1]) {
-      const id = (library: 'test', name: 'pick');
-      final f = WordBuilder(id), b = f.block(2);
-      final [x, y] = b.parameters;
-      final zero = b.number(0);
-      final bits = b.add(AndI64(x, b.number(mask)));
-      final check = b.add(EqualI64(bits, zero));
-      b.end = Return(b.add(SelectI64(check, zero, y)));
-      final code = compileFunction(f.finish(), id.name, (d) => d.name).code;
-      // A REX prefix makes the byte register DIL instead of BH.
-      if (mask == 63) {
-        // XOR EAX, EAX before TEST DIL and CMOVNE RAX, RSI.
-        expect(code, [
-          0x31,
-          0xc0,
-          0x40,
-          0xf6,
-          0xc7,
-          0x3f,
-          0x48,
-          0x0f,
-          0x45,
-          0xc6,
-          0xc3,
-        ]);
-      } else {
-        expect(code.take(3), isNot(equals([0x40, 0xf6, 0xc7])));
-      }
+  test('only a low byte mask can test the low argument byte', _byteMask);
+}
+
+void _byteMask() {
+  for (final mask in [63, 256, -1]) {
+    const id = (library: 'test', name: 'pick');
+    final f = WordBuilder(id), b = f.block(2);
+    final [x, y] = b.parameters;
+    final zero = b.number(0);
+    final bits = b.add(AndI64(x, b.number(mask)));
+    final check = b.add(EqualI64(bits, zero));
+    b.end = Return(b.add(SelectI64(check, zero, y)));
+    final code = compileFunction(f.finish(), id.name, (d) => d.name).code;
+    // A REX prefix makes the byte register DIL instead of BH.
+    if (mask == 63) {
+      // XOR EAX, EAX before TEST DIL and CMOVNE RAX, RSI.
+      expect(code, [
+        0x31,
+        0xc0,
+        0x40,
+        0xf6,
+        0xc7,
+        0x3f,
+        0x48,
+        0x0f,
+        0x45,
+        0xc6,
+        0xc3,
+      ]);
+    } else {
+      // MOV RAX, RDI, then AND EAX, 256 or AND RAX, -1 and TEST RAX.
+      final and = mask == 256
+          ? [0x81, 0xe0, 0, 1, 0, 0]
+          : [0x48, 0x83, 0xe0, 0xff];
+      final prefix = [0x48, 0x89, 0xf8, ...and, 0x48, 0x85, 0xc0];
+      expect(code.take(prefix.length), prefix);
     }
-  });
+  }
 }

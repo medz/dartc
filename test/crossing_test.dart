@@ -56,6 +56,7 @@ void main() {
         'trail',
         'remainder',
         'prefixes',
+        'runningSum',
         'observedValue',
       };
       for (final strict in [false, true]) {
@@ -261,7 +262,7 @@ void main() {
 }
 
 Future<void> _check(String program) async {
-  for (final n in [0, 1, 5, 17]) {
+  for (final n in [0, 1, 4, 5, 17]) {
     final result = await runTestProgram(
       program,
       arguments: List.filled(n, 'x'),
@@ -293,6 +294,7 @@ Future<void> _check(String program) async {
       n * (n + 1) ~/ 2,
       (n - (1 << 62) - (1 << 62)) % 1000000007,
       _prefixes(n),
+      _runningSum(n),
       n == 0 ? 1 : 0,
     ];
     expect(result.stdout, '${expected.join('\n')}\n');
@@ -309,6 +311,17 @@ int _prefixes(int n) {
     sum += h.toInt();
   }
   return sum + h.toInt();
+}
+
+// The first difference depends on the loop counter. Compute the
+// residues directly for both the scalar and grouped native bodies.
+int _runningSum(int n) {
+  var x = 17, total = 0;
+  for (var i = 0; i < n; i++) {
+    x = (31 * x + i) % 256;
+    total += x;
+  }
+  return x + total;
 }
 
 /// The caller observes each print through its own zone. Both variants
@@ -383,6 +396,14 @@ void main(List<String> args) {
 
 const _loops = '''
 int remainder(int n) => (-9223372036854775808 + n) % 1000000007;
+int runningSum(int n, int h) {
+  var total = 0;
+  for (var i = 0; i < n; i++) {
+    h = (h * 31 + i) & 255;
+    total += h;
+  }
+  return total + h;
+}
 int prefixes(int n) {
   var h = -9223372036854775807;
   var sum = 0;
@@ -430,6 +451,7 @@ const _calls = '''
   print(trail(n));
   print(remainder(n));
   print(prefixes(n));
+  print(runningSum(n, 17));
   final mark = n == 0 ? Mark.first : Mark.last;
   print(identical(mark, Mark.first) ? 1 : 0);
 ''';
@@ -443,5 +465,5 @@ const _mixedCaller =
     observed++;
     parent.print(zone, line);
   }));
-  if (observed != 22) throw observed;
+  if (observed != 23) throw observed;
 ''';

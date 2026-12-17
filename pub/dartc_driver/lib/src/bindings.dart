@@ -22,6 +22,11 @@ extension _BindingPlan on ObjectPlan {
     final scopes = scopeRegistrations(reached);
     final products = LeafInliner(scopes)
         .inlineProducts(root, maxValues: _maxMirValues);
+    for (final MapEntry(:key, :value) in products.entries) {
+      if (!identical(value, reached[key])) {
+        _code._verifyMir(value, .libraryOptimization, structured: true);
+      }
+    }
     return _exposeMembers(products);
   }
 

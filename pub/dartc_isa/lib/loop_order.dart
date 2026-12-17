@@ -56,7 +56,8 @@ extension LeafLayout on RegisterAllocation {
         moved.add(step);
       }
     }
-    bool after(BasicBlock<WordOp> b) => b.cold || defaults.contains(b.id);
+    bool after(BasicBlock<WordOp> b) =>
+        b.id != blocks.first.id && (b.cold || defaults.contains(b.id));
     return _loopOrder([
       for (final b in blocks)
         if (!after(b) && b.id != earlyExit && !moved.contains(b)) ...[
