@@ -83,16 +83,6 @@ final _maxMirValues = maxValues ~/ 2;
 /// Code and the native imports it introduces.
 typedef CompiledCode = ({List<Fragment> fragments, Set<String> imports});
 
-/// The native bodies and the storage and entries selected for this compilation.
-typedef CompiledFunctions = ({
-  List<Fragment> fragments,
-  Set<String> imports,
-  int bindingBytes,
-  Map<Declaration, String> exports,
-  Set<Declaration> total,
-  Set<Declaration> pure,
-});
-
 /// Selects closed commands, C exports and separately callable Dart functions
 /// from a single set of resolved libraries.
 final class ObjectPlan(
@@ -101,7 +91,6 @@ final class ObjectPlan(
   final bool simplifies = true,
   final ({int resident, int? maximum}) parallel = (resident: 0, maximum: 0),
   final TopLevelFunctionElement? entry,
-  required List<CExport<Object?>> cExports,
   final Never Function(BindingInitializer, String)? refuseInitializer,
   bool? verifiesSsa,
 }) {
@@ -109,15 +98,7 @@ final class ObjectPlan(
   late final _Codegen _code;
   late final LibraryMir _mir;
 
-  final _abis = <Declaration, NativeSignature>{};
-  late final bool _ownsCEntries;
   ({Declaration root, bool needsCount})? _command;
-
-  /// The native symbol of each candidate, before choosing the artifact roots.
-  Map<Declaration, String> get symbols => _code.symbols;
-
-  /// The C name of each exported function.
-  final exports = <Declaration, String>{};
 
   this {
     _code = _Codegen(
@@ -132,21 +113,11 @@ final class ObjectPlan(
       signatures: _code._signatures,
       scalarFunctions: _code._scalars,
     );
-    _accept(entry == null ? _mir.library() : _mir.command());
-    for (final export in cExports) {
-      final id = declarationOf(export.element);
-      if (!symbols.containsKey(id)) continue;
-      final abi = export.signature;
-      if (!_ScalarEntries.supports(abi)) continue;
-      exports[id] = export.name;
-      _abis[id] = abi;
-    }
-    _ownsCEntries = exports.isNotEmpty && exports.length == cExports.length;
   }
 
-  void _accept(Iterable<MirFunction> functions) {
+  Future<void> _accept(Stream<MirFunction> functions) async {
     final root = entry == null ? null : declarationOf(entry!);
-    for (final candidate in functions) {
+    await for (final candidate in functions) {
       _code._verifyMir(candidate, .frontend, structured: true);
       final body = _pruneIntegerBranches(candidate);
       if (!identical(body, candidate)) {
@@ -169,7 +140,7 @@ final class ObjectPlan(
       }
       final id = body.declaration;
       _functions[id] = body;
-      symbols[id] = 'ssa.${symbols.length}.${id.name}';
+      _code.symbols[id] = 'ssa.${_code.symbols.length}.${id.name}';
       for (final block in body.blocks) {
         for (final (_, op) in block.definitions) {
           if (op is StringLiteral) {
@@ -184,17 +155,19 @@ final class ObjectPlan(
   }
 
   Map<Declaration, String> _aliases(Iterable<Declaration> ids) => {
-    for (final id in ids) declarationOf(_mir.declarations[id]!): symbols[id]!,
+    for (final id in ids)
+      declarationOf(_mir.declarations[id]!): _code.symbols[id]!,
   };
 
   /// An executable whose reachable bodies can all be compiled here, or why it
   /// needs the existing compiler.
-  SsaCommandResult command({
+  Future<SsaCommandResult> command({
     required String identifier,
     required bool namesFunctions,
     bool collectsAlways = false,
     SsaCodeContract? contract,
-  }) {
+  }) async {
+    if (entry != null) await _accept(_mir.command());
     final command = _command;
     if (command == null) {
       final element = entry;
@@ -214,6 +187,7 @@ final class ObjectPlan(
     if (missing != null) {
       return _fallback('SSA cannot emit ${missing.name}', missing);
     }
+    _functions.clear();
     final prepared = _code._prepare([root], selected);
     return _code._command(
       root,
@@ -260,73 +234,48 @@ final class ObjectPlan(
   }
 
   /// Builds a native object only when this compiler owns all of its C entries.
-  NativeObject? library({SsaObjectContract? contract}) {
-    if (!_ownsCEntries) return null;
-    final entries = exports.keys;
-    final bodies = _select(entries);
-    if (!_closed(bodies, entries) || bodies.values.any(_allocates)) {
-      return null;
+  Future<NativeObject?> library(
+    List<CExport<Object?>> entries, {
+    SsaObjectContract? contract,
+  }) async {
+    await _accept(_mir.library());
+    final exports = <Declaration, String>{};
+    final abis = <Declaration, NativeSignature>{};
+    for (final export in entries) {
+      final id = declarationOf(export.element);
+      if (!_functions.containsKey(id) ||
+          !_ScalarEntries.supports(export.signature)) {
+        return null;
+      }
+      exports[id] = export.name;
+      abis[id] = export.signature;
     }
-    final out = _compileSelection(entries, bodies, contract: contract);
-    contract?._checkBodies(symbols, out.fragments, _aliases(bodies.keys));
-    return _object(out);
-  }
-
-  /// Compiles explicitly selected bodies with their own immutable layout.
-  CompiledFunctions compile({
-    Iterable<Declaration> roots = const [],
-    bool includeExports = true,
-  }) {
-    final selected = {if (includeExports) ...exports.keys, ...roots};
-    final bodies = _select(selected);
-    if (!_closed(bodies, selected)) {
-      throw UnsupportedError(
-        'Not supported yet: the selected native bodies are not closed.',
-      );
-    }
-    if (bodies.values.any(_allocates)) {
-      throw UnsupportedError('Not supported yet: heap objects in a library.');
-    }
-    return _compileSelection(selected, bodies);
-  }
-
-  CompiledFunctions _compileSelection(
-    Iterable<Declaration> roots,
-    Map<Declaration, MirFunction> bodies, {
-    SsaCodeContract? contract,
-  }) {
+    if (exports.isEmpty || exports.length != entries.length) return null;
+    final roots = exports.keys;
+    final bodies = _select(roots);
+    if (!_closed(bodies, roots) || bodies.values.any(_allocates)) return null;
+    _functions.clear();
     final layout = _bindingLayout(bodies.values);
-    final ((:fragments, :imports), _, _) = _code._compile(
+    final (:total, :pure, boundedStack: _) = _integerReturns(bodies.values);
+    final aliases = contract == null
+        ? const <Declaration, String>{}
+        : _aliases(bodies.keys);
+    final prepared = _code._prepare(roots, bodies);
+    final ((:fragments, :imports), _, _) = await _code._compile(
       roots,
-      _code._prepare(roots, bodies),
+      prepared,
       bindings: layout,
       contract: contract,
     );
-    final (:total, :pure, boundedStack: _) = _integerReturns(bodies.values);
-    return (
-      fragments: fragments,
-      imports: imports,
+    contract?._checkBodies(_code.symbols, fragments, aliases);
+    return _libraryObject(
+      fragments,
+      _ScalarEntries(target, exports, _code.symbols, abis, pure),
       bindingBytes: 8 * layout.length,
-      exports: {for (final id in roots) id: ?exports[id]},
-      total: total,
-      pure: pure,
+      imports: imports,
+      allReturn: roots.every(total.contains),
     );
   }
-
-  /// The object with the same binding offsets used during instruction selection.
-  NativeObject _object(CompiledFunctions compilation) => _libraryObject(
-    compilation.fragments,
-    _ScalarEntries(
-      target,
-      compilation.exports,
-      symbols,
-      _abis,
-      compilation.pure,
-    ),
-    bindingBytes: compilation.bindingBytes,
-    imports: compilation.imports,
-    allReturn: compilation.exports.keys.every(compilation.total.contains),
-  );
 }
 
 bool _closed(

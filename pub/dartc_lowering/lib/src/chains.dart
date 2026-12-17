@@ -47,7 +47,7 @@ extension on _Lowering {
     // Without a refill, no partial chain is live at an allocation.
     final bounds = everyAllocation
         ? null
-        : inputs?.length(function.declaration, n);
+        : inputs?._lengths[(function.declaration, n)];
     final single =
         bounds != null &&
         bounds.maximum > 0 &&

@@ -17,7 +17,7 @@ typedef DartLibrary = ({
   EmitDart emit,
 });
 
-typedef EmitDart = CompiledCode Function(
+typedef EmitDart = Future<CompiledCode> Function(
   TextSection callers, {
   required Map<String, int> isolated,
   required bool everyAllocation,
@@ -27,8 +27,8 @@ typedef EmitDart = CompiledCode Function(
 extension DartLinkage on ObjectPlan {
   /// Prepare functions whose callers own binding storage and check the
   /// stack. Only bounded call trees may be entered without another check.
-  DartLibrary open() {
-    if (entry != null) _accept(_mir.library());
+  Future<DartLibrary> open() async {
+    if (entry != null) await _accept(_mir.library());
     final candidates = placeInstances({
       for (final e in _functions.entries)
         if (e.value.bindingWords.isEmpty) e.key: e.value,
@@ -50,7 +50,9 @@ extension DartLinkage on ObjectPlan {
       _code.imports.keys,
     );
     prepared.removeWhere((id, _) => !bounded.contains(id));
-    return _exports(prepared);
+    final library = _exports(prepared);
+    _functions.clear();
+    return library;
   }
 
   DartLibrary _exports(Map<Declaration, MirFunction> prepared) {
@@ -84,7 +86,7 @@ extension DartLinkage on ObjectPlan {
           calls.add(target);
         }
       }
-      final symbol = symbols[id]!;
+      final symbol = _code.symbols[id]!;
       roots[symbol] = id;
       entries[declarationOf(_mir.declarations[id]!)] = (
         symbol: symbol,
@@ -121,34 +123,37 @@ extension on _Codegen {
     Map<Declaration, String> aliases,
     Map<Declaration, String> imported, {
     required bool persistent,
-  }) => (callers, {required isolated, required everyAllocation, contract}) {
-    final roots = <Declaration>{};
-    final move = _serviceSymbol(moveMemory);
-    var transfers = false;
-    for (final r in callers.relocations) {
-      if (entries[r.symbol] case final id?) roots.add(id);
-      if (r.symbol == move) transfers = true;
-    }
-    final (code, _, _) = _compile(
-      roots,
-      _reachable(bodies, roots),
-      isolated: isolated,
-      usesHeap: true,
-      persistent: persistent,
-      everyAllocation: everyAllocation,
-      contract: contract,
-      open: true,
-      transfers: transfers,
-    );
-    contract?._checkBodies(
-      aliases,
-      code.fragments,
-      symbols,
-      imported: imported,
-      callers: callers.relocations,
-    );
-    return code;
-  };
+  }) =>
+      (callers, {required isolated, required everyAllocation, contract}) async {
+        final roots = <Declaration>{};
+        final move = _serviceSymbol(moveMemory);
+        var transfers = false;
+        for (final r in callers.relocations) {
+          if (entries[r.symbol] case final id?) roots.add(id);
+          if (r.symbol == move) transfers = true;
+        }
+        final live = _references(bodies, roots);
+        bodies.removeWhere((id, _) => !live.contains(id));
+        final (code, _, _) = await _compile(
+          roots,
+          bodies,
+          isolated: isolated,
+          usesHeap: true,
+          persistent: persistent,
+          everyAllocation: everyAllocation,
+          contract: contract,
+          open: true,
+          transfers: transfers,
+        );
+        contract?._checkBodies(
+          aliases,
+          code.fragments,
+          symbols,
+          imported: imported,
+          callers: callers.relocations,
+        );
+        return code;
+      };
 }
 
 /// A managed caller can have a bounded stack without being a worker. Use

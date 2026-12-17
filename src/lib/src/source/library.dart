@@ -74,12 +74,14 @@ final class SourceProgram(
 /// Resolves the program at [path] against the libraries of [sdk], and its
 /// packages with the package configuration file [packages], if given.
 ///
+/// Only translation of the runtime needs the SDK library bodies.
 /// Throws [CompileFailure] if it, or any library it reaches outside the SDK,
 /// has a static error.
 Future<SourceProgram> loadProgram(
   String path, {
   required SdkSources sdk,
   String? packages,
+  bool runtime = true,
 }) async {
   final file = File(path);
   if (!file.existsSync()) {
@@ -89,11 +91,11 @@ Future<SourceProgram> loadProgram(
   var analysis = Analysis.of(resolved, sdk, packages);
   var isRight = false;
   try {
-    var libraries = await analysis.resolve(resolved);
+    var libraries = await analysis.resolve(resolved, runtime: runtime);
     if (libraries == null) {
       await analysis.close();
       analysis = Analysis(resolved, sdk, packages);
-      libraries = (await analysis.resolve(resolved))!;
+      libraries = (await analysis.resolve(resolved, runtime: runtime))!;
     }
     final program = _checked(libraries);
     isRight = true;

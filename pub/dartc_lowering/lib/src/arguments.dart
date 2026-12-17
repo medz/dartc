@@ -129,23 +129,24 @@ final class CallInputs(
   final HeapCalls closed = noHeapCalls,
   final int frameBytes = 0,
 }) {
-  late final _destinations = frameBytes == 0 || closed.collecting.isEmpty
-      ? null
-      : _frameDestinations(this, frameBytes);
-
-  /// All storage for this closed command dies with its owning calls.
-  bool get frameOnly => _destinations != null;
-
-  late final _grants = frameOnly || closed.collecting.isEmpty
-      ? null
-      : _ConstructionGrants(this, closed);
-
-  /// The LIR of a private constructor may receive a destination.
-  Map<Declaration, int>? arities(Map<Declaration, int>? source) {
-    if (source == null) return null;
-    final extra = _destinations?.keys ?? _grants?.builders.keys;
-    if (extra == null || extra.isEmpty) return source;
-    return {...source, for (final id in extra) id: source[id]! + 1};
+  /// Keep only the facts lowering needs after the call graph is released.
+  LoweringPlan finish() {
+    final destinations = frameBytes == 0 || closed.collecting.isEmpty
+        ? null
+        : _frameDestinations(this, frameBytes);
+    return LoweringPlan._(
+      destinations,
+      destinations != null || closed.collecting.isEmpty
+          ? null
+          : _ConstructionGrants(this, closed),
+      {
+        for (final body in bodies)
+          for (final block in body.blocks)
+            for (final (_, op) in block.definitions)
+              if (op case NewChain(:final length))
+                (body.declaration, length): ?_length(body.declaration, length),
+      },
+    );
   }
 
   Iterable<MirFunction> get bodies => _functions.values;
@@ -170,10 +171,7 @@ final class CallInputs(
 
   /// The largest of the nonnegative lengths reaching this value, and
   /// whether all agree. Visit each source list at most once.
-  ({int maximum, bool fixed, Set<(Declaration, ValueId)> sources})? length(
-    Declaration owner,
-    ValueId id,
-  ) {
+  ({int maximum, bool fixed})? _length(Declaration owner, ValueId id) {
     final sources = _incoming;
     final pending = [(owner, id)], seen = <_Input>{};
     int? maximum;
@@ -190,9 +188,24 @@ final class CallInputs(
         return null;
       }
     }
-    return maximum == null
-        ? null
-        : (maximum: maximum, fixed: fixed, sources: seen);
+    return maximum == null ? null : (maximum: maximum, fixed: fixed);
+  }
+}
+
+final class LoweringPlan._(
+  final Map<Declaration, int>? _destinations,
+  final _ConstructionGrants? _grants,
+  final Map<_Input, ({int maximum, bool fixed})> _lengths,
+) {
+  /// All storage for this closed command dies with its owning calls.
+  bool get frameOnly => _destinations != null;
+
+  /// The LIR of a private constructor may receive a destination.
+  Map<Declaration, int>? arities(Map<Declaration, int>? source) {
+    if (source == null) return null;
+    final extra = _destinations?.keys ?? _grants?.builders.keys;
+    if (extra == null || extra.isEmpty) return source;
+    return {...source, for (final id in extra) id: source[id]! + 1};
   }
 }
 

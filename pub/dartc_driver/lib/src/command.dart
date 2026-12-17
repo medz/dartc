@@ -4,7 +4,7 @@ part of '../dartc_driver.dart';
 sealed class SsaCommandResult();
 
 /// Emission no longer retains the resolver, its elements or source nodes.
-final class SsaCommand(final CommandImage Function() emit)
+final class SsaCommand(final Future<CommandImage> Function() emit)
     extends SsaCommandResult;
 
 final class SsaCommandFallback(
@@ -23,7 +23,7 @@ extension on _Codegen {
     required bool collectsAlways,
     required SsaCodeContract? contract,
     required Map<Declaration, String> aliases,
-  }) => SsaCommand(() {
+  }) => SsaCommand(() async {
     final lineBytes =
         simplifies && bodies.values.any((f) => f.callees.contains(consoleLine))
         ? maxUtf8Argument(bodies.values, consoleLine, 0)
@@ -32,7 +32,7 @@ extension on _Codegen {
     final grant = simplifies && !collectsAlways && heap.isNotEmpty
         ? InitialGrant(root, symbols[root]!)
         : null;
-    final (code, mode, frames) = _compile(
+    final (code, mode, frames) = await _compile(
       [root],
       bodies,
       persistent: true,

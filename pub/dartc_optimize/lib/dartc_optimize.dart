@@ -236,19 +236,19 @@ Iterable<BasicBlock<MirOp>> _reachable(Iterable<BasicBlock<MirOp>> blocks) {
 /// Reuse a known null word at a void exit. The call and all preceding
 /// effects stay in place. Frame ownership and the ABI still decide
 /// whether allocation can turn this into a tail transfer.
-Map<Declaration, MirFunction> forwardVoidExits(
-  Iterable<MirFunction> bodies, {
+void forwardVoidExits(
+  Map<Declaration, MirFunction> bodies, {
   required Set<Declaration> returnsNull,
   required Declaration terminates,
 }) {
   final known = {
     ...returnsNull,
-    for (final f in bodies)
+    for (final f in bodies.values)
       if (_wordResult(f.signature) &&
           f.blocks.every((b) => b.end is! Return || _voidExit(b, terminates)))
         f.declaration,
   };
-  return {for (final f in bodies) f.declaration: _forwardVoid(f, known)};
+  bodies.updateAll((_, f) => _forwardVoid(f, known));
 }
 
 bool _wordResult(CallSignature s) =>

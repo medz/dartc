@@ -11,9 +11,10 @@ import 'package:dartc_compiler/translate.dart';
 import 'package:dartc_driver/dartc_driver.dart'
     show
         CommandImage,
+        DartLibrary,
         DartLinkage,
+        SsaCommandResult,
         EmitDart,
-        CExport,
         linkNativeExecutable,
         writeNativeLibrary,
         ObjectPlan,
@@ -90,111 +91,101 @@ Future<ExecutableBuild> buildExecutable(
   Set<String>? sources,
   SourceProgram? program,
 }) async {
-  program ??= await loadProgram(path, sdk: sdk, packages: packages);
-  sources?.addAll([
-    for (final library in program.libraries)
-      for (final unit in library.units) unit.path,
-  ]);
-  ExecutableBuild Function() emit;
+  program ??= await loadProgram(
+    path,
+    sdk: sdk,
+    packages: packages,
+    runtime: !onlySsa && (contract?.allowsLegacy ?? true),
+  );
+  sources?.addAll(program.libraries.expand((l) => l.units.map((u) => u.path)));
+  final identifier = Uri.file(path).pathSegments.last;
+  SourceProblem? problem;
+  EmitDart? compiler;
+  late final HirModule module;
+  SsaCommandResult? command;
+  HirModule translate([DartLibrary? linked]) => translateProgram(
+    program!,
+    target: options.target,
+    checksAssertions: options.checksAssertions,
+    linked: linked,
+    assets: assets,
+  );
   try {
-    emit = _prepareExecutable(
+    final plan = _plan(
       program,
-      path,
       options,
-      onlySsa: onlySsa,
-      contract: contract,
+      executable: true,
       verifiesSsa: verifiesSsa,
-      assets: assets,
     );
+    command = await plan.command(
+      identifier: identifier,
+      namesFunctions: options.namesFunctions,
+      collectsAlways: options.collectsAlways,
+      contract: contract,
+    );
+    if (command case SsaCommandFallback refusal) {
+      problem = SourceProblem(
+        refusal.position?.path ?? program.main.units.first.path,
+        refusal.position?.line ?? 1,
+        refusal.position?.column ?? 1,
+        'Not supported yet: ${refusal.reason}.',
+      );
+      if (onlySsa || (contract != null && !contract.allowsLegacy)) {
+        throw CompileFailure([problem.because('this executable requires SSA')]);
+      }
+      final linked = await plan.open();
+      module = translate(linked);
+      compiler = linked.emit;
+    }
   } on CompileFailure catch (failure) {
-    // By default, the existing compiler alone builds what SSA refuses.
     if (onlySsa ||
         contract != null ||
         !failure.problems.every(_isUnsupported)) {
       rethrow;
     }
-    emit = _prepareExecutable(
-      program,
-      path,
-      options,
-      assets: assets,
-      problem: failure.problems.first,
-    );
+    problem = failure.problems.first;
+    module = translate();
   }
-  // Let the resolver's callbacks return before allocating the machine program.
-  return Future.microtask(emit);
+  if (command case SsaCommand(:final emit)) {
+    return Future.microtask(emit).then(ExecutableBuild.new);
+  }
+  return Future.microtask(
+    () => _link(module, options, identifier, compiler, contract, problem),
+  );
+}
+
+Future<ExecutableBuild> _link(
+  HirModule module,
+  CompileOptions options,
+  String identifier,
+  EmitDart? compiler,
+  SsaExecutableContract? contract,
+  SourceProblem? problem,
+) async {
+  final (object: code, :entry, :owned) = await _emit(
+    module,
+    options,
+    compiler: compiler,
+    contract: contract,
+    entry: entrySymbol,
+  );
+  final image = linkNativeExecutable(
+    code,
+    options.target,
+    entry: entry!,
+    identifier: identifier,
+    namesFunctions: options.namesFunctions,
+  );
+  return ExecutableBuild(image, linked: owned, fallback: problem);
 }
 
 bool _isUnsupported(SourceProblem problem) =>
     problem.message.startsWith('Not supported yet: ');
 
-ExecutableBuild Function() _prepareExecutable(
-  SourceProgram program,
-  String path,
-  CompileOptions options, {
-  SourceProblem? problem,
-  bool onlySsa = false,
-  SsaExecutableContract? contract,
-  bool? verifiesSsa,
-  AssetDemands? assets,
-}) {
-  final target = options.target;
-  final plan = problem == null
-      ? _plan(program, options, executable: true, verifiesSsa: verifiesSsa)
-      : null;
-  final command = plan?.command(
-    identifier: Uri.file(path).pathSegments.last,
-    namesFunctions: options.namesFunctions,
-    collectsAlways: options.collectsAlways,
-    contract: contract,
-  );
-  if (command case SsaCommand(:final emit)) {
-    return () => ExecutableBuild(emit());
-  }
-  if (command case SsaCommandFallback refusal) {
-    problem = SourceProblem(
-      refusal.position?.path ?? program.main.units.first.path,
-      refusal.position?.line ?? 1,
-      refusal.position?.column ?? 1,
-      'Not supported yet: ${refusal.reason}.',
-    );
-    if (onlySsa || (contract != null && !contract.allowsLegacy)) {
-      throw CompileFailure([problem.because('this executable requires SSA')]);
-    }
-  }
-  final linked = plan?.open();
-  final module = translateProgram(
-    program,
-    target: target,
-    checksAssertions: options.checksAssertions,
-    linked: linked,
-    assets: assets,
-  );
-  final compiler = linked?.emit;
-  return () {
-    final (object: code, :entry, :owned) = _emit(
-      module,
-      options,
-      compiler: compiler,
-      contract: contract,
-      entry: entrySymbol,
-    );
-    final image = linkNativeExecutable(
-      code,
-      target,
-      entry: entry!,
-      identifier: Uri.file(path).pathSegments.last,
-      namesFunctions: options.namesFunctions,
-    );
-    return ExecutableBuild(image, linked: owned, fallback: problem);
-  };
-}
-
 ObjectPlan _plan(
   SourceProgram program,
   CompileOptions options, {
   bool executable = false,
-  List<CExport<SourceUnit>> exports = const [],
   bool? verifiesSsa,
 }) => ObjectPlan(
   [
@@ -209,14 +200,11 @@ ObjectPlan _plan(
     maximum: options.parallel.maximum,
   ),
   entry: executable ? program.main.element.entryPoint : null,
-  cExports: exports,
   verifiesSsa: verifiesSsa,
   refuseInitializer: (init, message) => throw CompileFailure([
     SourceProblem(init.path, init.line, init.column, message),
   ]),
 );
-
-typedef _LibraryBuild = ({Uint8List bytes, String header});
 
 /// Compiles the library at [path], which uses [sdk]. Also gives a header of C
 /// for the functions that it exports.
@@ -235,19 +223,39 @@ Future<({Uint8List bytes, String header})> buildLibrary(
   SsaObjectContract? ssaContract,
 }) async {
   final program = await loadProgram(path, sdk: sdk);
+  Uint8List write(NativeObject object) => writeNativeLibrary(
+    object,
+    options.target,
+    kind,
+    name: name,
+    installName: installName,
+    namesFunctions: options.namesFunctions,
+  );
+  ({HirModule module, String header})? mixed;
+  EmitDart? compiler;
   if (kind == .object || kind == .static) {
-    _LibraryBuild Function()? emit;
     try {
-      emit = _prepareObject(program, options, ssaContract, kind, name);
+      final api = libraryInterface(program, options.target);
+      final plan = _plan(program, options);
+      final object = await plan.library(api.entries, contract: ssaContract);
+      if (object != null) return (header: api.header, bytes: write(object));
+      ssaContract?.beforeLegacyCode();
+      final linked = await plan.open();
+      final module = translateExports(
+        program,
+        api.entries,
+        target: options.target,
+        checksAssertions: options.checksAssertions,
+        linked: linked,
+      );
+      compiler = linked.emit;
+      mixed = (module: module, header: api.header);
     } on CompileFailure catch (failure) {
-      // By default, the existing compiler alone builds what SSA refuses.
       if (ssaContract != null || !failure.problems.every(_isUnsupported)) {
         rethrow;
       }
     }
-    if (emit != null) return Future.microtask(emit);
-  }
-  if (ssaContract != null) {
+  } else if (ssaContract != null) {
     throw CompileFailure([
       SourceProblem(
         program.main.units.first.path,
@@ -257,66 +265,25 @@ Future<({Uint8List bytes, String header})> buildLibrary(
       ),
     ]);
   }
-  final (:module, :header) = translateLibrary(
-    program,
-    target: options.target,
-    checksAssertions: options.checksAssertions,
-  );
-  return Future.microtask(
-    () => (
-      bytes: writeNativeLibrary(
-        _emit(module, options).object,
-        options.target,
-        kind,
-        name: name,
-        installName: installName,
-        namesFunctions: options.namesFunctions,
-      ),
-      header: header,
-    ),
-  );
+  final (:module, :header) =
+      mixed ??
+      translateLibrary(
+        program,
+        target: options.target,
+        checksAssertions: options.checksAssertions,
+      );
+  return Future.microtask(() async {
+    final code = await _emit(
+      module,
+      options,
+      compiler: compiler,
+      contract: ssaContract,
+    );
+    return (bytes: write(code.object), header: header);
+  });
 }
 
-/// An object of [program], in which the SSA compiler builds the
-/// functions it supports and this compiler the rest, which may call them.
-_LibraryBuild Function() _prepareObject(
-  SourceProgram program,
-  CompileOptions options,
-  SsaObjectContract? contract,
-  LibraryKind kind,
-  String name,
-) {
-  final api = libraryInterface(program, options.target);
-  final plan = _plan(program, options, exports: api.entries);
-  final header = api.header;
-  _LibraryBuild write(NativeObject object) => (
-    header: header,
-    bytes: writeNativeLibrary(
-      object,
-      options.target,
-      kind,
-      name: name,
-      namesFunctions: options.namesFunctions,
-    ),
-  );
-  final object = plan.library(contract: contract);
-  if (object != null) return () => write(object);
-  contract?.beforeLegacyCode();
-  final linked = plan.open();
-  final module = translateExports(
-    program,
-    api.entries,
-    target: options.target,
-    checksAssertions: options.checksAssertions,
-    linked: linked,
-  );
-  final compiler = linked.emit;
-  return () => write(
-    _emit(module, options, compiler: compiler, contract: contract).object,
-  );
-}
-
-EmittedCode _emit(
+Future<EmittedCode> _emit(
   HirModule module,
   CompileOptions options, {
   EmitDart? compiler,

@@ -135,13 +135,20 @@ final class Analysis(
   }
 
   /// Returns null if a previously read file could have changed.
-  Future<ResolvedLibraries?> resolve(String path) async {
+  Future<ResolvedLibraries?> resolve(
+    String path, {
+    required bool runtime,
+  }) async {
     final round = _files.startRound();
     if (_files.wasRead(path, before: round)) return null;
-    return _resolve(path, round);
+    return _resolve(path, round, runtime: runtime);
   }
 
-  Future<ResolvedLibraries?> _resolve(String path, int? round) async {
+  Future<ResolvedLibraries?> _resolve(
+    String path,
+    int? round, {
+    bool runtime = true,
+  }) async {
     final own = await _libraries.resolve(path);
     if (own == null) {
       throw CompileFailure([
@@ -157,6 +164,7 @@ final class Analysis(
         }
       }
     }
+    if (!runtime) return (own: own, sdk: const <SdkLibrary>[]);
     final needed = LibraryResolver.neededOfSdk(own);
     return (
       own: own,

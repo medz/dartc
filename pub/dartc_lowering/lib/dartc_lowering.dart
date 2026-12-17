@@ -35,7 +35,7 @@ extension MirLowering on MirFunction {
     bool argumentVector = false,
     bool everyAllocation = false,
     HeapCalls heapCalls = noHeapCalls,
-    CallInputs? inputs,
+    LoweringPlan? inputs,
   }) => _Lowering(
     this,
     literal,
@@ -60,7 +60,7 @@ final class _Lowering(
   final bool argumentVector,
   final bool everyAllocation,
   final HeapCalls heapCalls,
-  final CallInputs? inputs,
+  final LoweringPlan? inputs,
 ) {
   late final _area = _grants?.owners[function.declaration];
   late final _grants = everyAllocation ? null : inputs?._grants;

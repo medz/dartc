@@ -26,7 +26,7 @@ const _longer = {
 };
 
 /// Deleting a legacy caller lowers these counts.
-const _legacy = (files: 310, lines: 53629);
+const _legacy = (files: 310, lines: 53604);
 
 /// The files of this repository matching [patterns], without the official
 /// sources.

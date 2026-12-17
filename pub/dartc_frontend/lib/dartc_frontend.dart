@@ -126,23 +126,24 @@ final class LibraryMir(
     signatures?[id] = args.length;
     if (!declarations.containsKey(id)) {
       declarations[id] = e;
+      _representations(id, args, e, listParameters, scalarFunctions);
       _pending.add((id, args));
     }
     return id;
   }
 
   /// A closed command requests no other public entries.
-  List<MirFunction> command() {
+  Stream<MirFunction> command() {
     final main = entry!;
-    if (!_commandSignature(main)) return const [];
+    if (!_commandSignature(main)) return const Stream.empty();
     final kinds = _declaredKinds(main, _objects);
-    if (kinds == null) return const [];
+    if (kinds == null) return const Stream.empty();
     _request(main, kinds);
     return _buildPending();
   }
 
   /// Add public entries without rebuilding a command's dependencies.
-  List<MirFunction> library() {
+  Stream<MirFunction> library() {
     for (final variable
         in _variables.keys.whereType<TopLevelVariableElement>()) {
       final getter = variable.getter;
@@ -168,17 +169,13 @@ final class LibraryMir(
         _hasDeclaredAbi(declarations[id]!, body, _objects, managed);
   }
 
-  List<MirFunction> _buildPending() {
-    final functions = <MirFunction>[];
+  Stream<MirFunction> _buildPending() async* {
     while (_pending.isNotEmpty) {
       final (id, types) = _pending.removeFirst();
       final element = declarations[id]!;
       final body = _build(element, entry != null, id, types, _request);
-      if (body == null) continue;
-      functions.add(body);
-      _representations(id, types, element, listParameters, scalarFunctions);
+      if (body != null) yield body;
     }
-    return functions;
   }
 
   /// Where the building of each function that was left out stopped.

@@ -17,13 +17,13 @@ import 'x64/machine.dart';
 typedef EmittedCode = ({NativeObject object, String? entry, int owned});
 
 /// Emit the caller first so its relocations select the Dart functions.
-EmittedCode emitCode(
+Future<EmittedCode> emitCode(
   LirModule module, {
   Target target = .macosArm64,
   EmitDart? compiler,
   String? entry,
   SsaCodeContract? contract,
-}) {
+}) async {
   assert(verifyModule(module));
   checkSupported(module);
   final externals = {for (final external in module.externals) external.name};
@@ -60,7 +60,7 @@ EmittedCode emitCode(
   if (code.finalOffset case final offset?) {
     _relocate(offset, targets, places);
   }
-  final selected = compiler?.call(
+  final selected = await compiler?.call(
     code.text,
     isolated: isolate.offsets,
     everyAllocation: module.heap?.everyAllocation ?? false,

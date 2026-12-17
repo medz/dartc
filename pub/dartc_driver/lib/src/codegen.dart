@@ -52,7 +52,7 @@ final class _Codegen(
     }
   }
 
-  (CompiledCode, _Arguments, bool) _compile(
+  Future<(CompiledCode, _Arguments, bool)> _compile(
     Iterable<Declaration> roots,
     Map<Declaration, MirFunction> prepared, {
     Map<BindingWord, int> bindings = const {},
@@ -65,7 +65,7 @@ final class _Codegen(
     bool everyAllocation = false,
     bool transfers = false,
     Map<String, int> isolated = const {},
-  }) {
+  }) async {
     final needsClassTags = !simplifies || prepared.values.any(_readsTags);
     final heapCalls = usesHeap
         ? _heapCalls(prepared, imports: imports.keys)
@@ -78,6 +78,7 @@ final class _Codegen(
       open: open,
       persistent: persistent,
     );
+    if (!identical(scheduled, prepared)) prepared.clear();
     final (functions, inputs, entry, arities) = _outputs(
       scheduled,
       roots,
@@ -102,30 +103,33 @@ final class _Codegen(
       return _compileFunction(target, lir, name, symbol, isolated: isolated);
     }
 
-    final code = (
-      fragments: [
-        if (entry != null) emit(entry),
-        for (final body in functions)
-          emit(
-            body.lower(
-              literal: (s) => _literals[s]!,
-              symbol: symbol,
-              bindings: bindings,
-              needsClassTags: needsClassTags,
-              argumentVector: mode == .vector,
-              everyAllocation: everyAllocation,
-              heapCalls: heapCalls,
-              inputs: inputs,
-            ),
-          ),
-        ...helpers,
-      ],
-      imports: libraries,
+    LirFunction lower(MirFunction body) => body.lower(
+      literal: (s) => _literals[s]!,
+      symbol: symbol,
+      bindings: bindings,
+      needsClassTags: needsClassTags,
+      argumentVector: mode == .vector,
+      everyAllocation: everyAllocation,
+      heapCalls: heapCalls,
+      inputs: inputs,
     );
-    return (code, entry == null ? mode : .direct, inputs?.frameOnly ?? false);
+
+    final fragments = <Fragment>[if (entry != null) emit(entry)];
+    await _drain(functions).map(lower).map(emit).forEach(fragments.add);
+    fragments.addAll(helpers);
+    return (
+      (fragments: fragments, imports: libraries),
+      entry == null ? mode : _Arguments.direct,
+      inputs?.frameOnly ?? false,
+    );
   }
 
-  (Iterable<MirFunction>, CallInputs?, LirFunction?, Map<Declaration, int>?)
+  (
+    Map<Declaration, MirFunction>,
+    LoweringPlan?,
+    LirFunction?,
+    Map<Declaration, int>?,
+  )
   _outputs(
     Map<Declaration, MirFunction> bodies,
     Iterable<Declaration> roots,
@@ -135,13 +139,12 @@ final class _Codegen(
     required bool batch,
     required _Arguments mode,
   }) {
-    if (!simplifies) return (bodies.values, null, null, _signatures);
+    if (!simplifies) return (bodies, null, null, _signatures);
     if (command) {
-      final render = decimalOutputs(bodies.values);
-      if (render.isNotEmpty) bodies = {...bodies, ...render};
+      bodies.addAll(decimalOutputs(bodies.values));
       if (analyze) {
-        bodies = forwardVoidExits(
-          bodies.values,
+        forwardVoidExits(
+          bodies,
           returnsNull: const {consoleLine, decimalLine},
           terminates: commandError,
         );
@@ -156,7 +159,6 @@ final class _Codegen(
             frameBytes: command ? _uncheckedStackBytes : 0,
           )
         : null;
-    final base = inputs?.arities(_signatures) ?? _signatures;
     final run = command && inputs != null && batch
         ? lineCommand(
             inputs,
@@ -164,10 +166,13 @@ final class _Codegen(
             vector: mode == .vector,
           )
         : null;
-    if (run == null) return (bodies.values, inputs, null, base);
+    final plan = inputs?.finish();
+    final base = plan?.arities(_signatures) ?? _signatures;
+    if (run == null) return (bodies, plan, null, base);
+    bodies.clear();
     _verifyPrepared(run.producers.values);
     final arities = base == null ? null : {...base, ...run.arities};
-    return (run.producers.values, inputs, run.entry, arities);
+    return (run.producers, plan, run.entry, arities);
   }
 
   /// Keep declaration order when inlining removes unreachable callees.
@@ -194,14 +199,25 @@ final class _Codegen(
       reached[declaration] = optimized;
       pending.addAll(next.callees.where(bodies.containsKey));
     }
-    final prepared = {for (final d in bodies.keys) d: ?reached[d]};
-    if (!closed || !simplifies) return prepared;
-    final folded = LeafInliner(prepared)
+    bodies.removeWhere((id, _) => !reached.containsKey(id));
+    bodies.addAll(reached);
+    if (!closed || !simplifies) return bodies;
+    final folded = LeafInliner(bodies)
         .inlineDifferences(maxValues: _maxMirValues);
-    if (folded.isEmpty) return prepared;
+    if (folded.isEmpty) return bodies;
     _verifyPrepared(folded.values);
-    prepared.addAll(folded);
-    return _reachable(prepared, roots);
+    bodies.addAll(folded);
+    final live = _references(bodies, roots);
+    bodies.removeWhere((id, _) => !live.contains(id));
+    return bodies;
+  }
+}
+
+/// Cross-function analysis is complete. Keep the emission order, releasing
+/// each body before the next one enters lowering.
+Stream<MirFunction> _drain(Map<Declaration, MirFunction> bodies) async* {
+  for (final id in bodies.keys.toList(growable: false)) {
+    yield bodies.remove(id)!;
   }
 }
 

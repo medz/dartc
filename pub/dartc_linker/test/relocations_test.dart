@@ -9,27 +9,7 @@ ByteData _link(NativeObject code, Map<String, int> symbols, {int address = 0}) {
 }
 
 void main() {
-  test('a split x64 displacement stays in one chunk and later sites wait', () {
-    const boundary = 64 * 1024;
-    final code = NativeObject(
-      TextSection(Uint8List(boundary + 8), const {}, [
-        Relocation(boundary + 3, .call32, 'later'),
-        Relocation(boundary - 2, .relative32, 'here'),
-      ]),
-    );
-    final symbols = {'here': boundary + 8};
-    final chunks = code.textChunks(symbols, 0).iterator;
-    expect(chunks.moveNext(), isTrue);
-    expect(
-      ByteData.sublistView(chunks.current).getInt32(boundary - 2, .little),
-      6,
-    );
-    symbols['later'] = boundary;
-    expect(chunks.moveNext(), isTrue);
-    expect(ByteData.sublistView(chunks.current).getInt32(1, .little), -7);
-    expect(chunks.moveNext(), isFalse);
-    expect(code.text.bytes[boundary - 2], 0);
-  });
+  test('x64 displacement crossing a chunk boundary', _splitDisplacement);
 
   test('each low uses the page of the ADRP feeding its register', () {
     final text = ByteData(16)
@@ -92,4 +72,26 @@ void main() {
       ),
     );
   });
+}
+
+void _splitDisplacement() {
+  const boundary = 64 * 1024;
+  final code = NativeObject(
+    TextSection(Uint8List(boundary + 8), const {}, [
+      Relocation(boundary + 3, .call32, 'later'),
+      Relocation(boundary - 2, .relative32, 'here'),
+    ]),
+  );
+  final symbols = {'here': boundary + 8};
+  final chunks = code.textChunks(symbols, 0).iterator;
+  expect(chunks.moveNext(), isTrue);
+  expect(
+    ByteData.sublistView(chunks.current).getInt32(boundary - 2, .little),
+    6,
+  );
+  symbols['later'] = boundary;
+  expect(chunks.moveNext(), isTrue);
+  expect(ByteData.sublistView(chunks.current).getInt32(1, .little), -7);
+  expect(chunks.moveNext(), isFalse);
+  expect(code.text.bytes[boundary - 2], 0);
 }
