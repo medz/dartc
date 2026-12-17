@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:analyzer/dart/analysis/analysis_context_collection.dart';
 import 'package:analyzer/dart/analysis/results.dart';
 import 'package:analyzer/dart/element/element.dart';
-import 'package:dartc/compiler_api.dart' show Target;
 import 'package:dartc_ffi/dartc_ffi.dart';
 import 'package:test/test.dart';
 
@@ -43,12 +42,12 @@ const alias = Abi.macosArm64;
 final class Tag extends AbiSpecificInteger { const Tag(); }
 ''');
     final type = (await _resolve(file.path)).getClass('Tag')!.thisType;
-    for (final (target, size, signed) in [
-      (Target.macosArm64, 1, true),
-      (Target.linuxArm64, 2, true),
-      (Target.linuxX64, 4, false),
+    for (final (types, size, signed) in [
+      (NativeTypes(.macosArm64), 1, true),
+      (NativeTypes(.linuxArm64), 2, true),
+      (NativeTypes(.linuxX64), 4, false),
     ]) {
-      final integer = NativeTypes(target).of(type) as NativeInteger;
+      final integer = types.of(type) as NativeInteger;
       expect((integer.size, integer.isSigned), (size, signed));
     }
   });
