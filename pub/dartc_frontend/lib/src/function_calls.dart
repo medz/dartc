@@ -163,16 +163,28 @@ extension on _Builder {
         bound.add(arg);
       } else {
         if (p.isRequired) mismatch(_ExceptionKind.missingMethod);
-        final value = p.computeConstantValue()?.toIntValue();
-        if (value == null || !_int(p.type)) throw const _OutsideSlice();
-        bound.add((
-          name: null,
-          kind: _Value.integer,
-          value: _define(IntLiteral(value)),
-        ));
+        final value = p.computeConstantValue();
+        final kind = _valueType(p.type);
+        final word = switch (kind) {
+          _Value.integer => value?.toIntValue(),
+          _Value.boolean => switch (value?.toBoolValue()) {
+            true => 1,
+            false => 0,
+            null => null,
+          },
+          _ => null,
+        };
+        if (word == null || kind == null) throw const _OutsideSlice();
+        bound.add((name: null, kind: kind, value: _define(IntLiteral(word))));
       }
     }
     for (final (index, p) in params.indexed) {
+      // A managed argument already passed its source type check before
+      // its static type was erased to a reference word.
+      if (bound[index].kind == _Value.managed &&
+          _representation(p.type) == .managed) {
+        continue;
+      }
       if (bound[index].kind is _Shapes && !_specialized(_valueType(p.type))) {
         throw const _OutsideSlice();
       }

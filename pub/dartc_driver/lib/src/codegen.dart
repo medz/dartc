@@ -10,6 +10,7 @@ final class _Codegen(
 }) {
   final symbols = <Declaration, String>{};
   final imports = <Declaration, String>{};
+  final _enums = <String, EnumLiteral>{};
   final _literals = <String, String>{};
   final _scalars = <Declaration>{};
   late final Map<Declaration, int>? _signatures;

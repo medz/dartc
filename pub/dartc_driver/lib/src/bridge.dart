@@ -58,7 +58,10 @@ extension DartLinkage on ObjectPlan {
   /// stack. Only bounded call trees may be entered without another check.
   Future<DartLibrary> open() async {
     if (_mir.entry != null) await _accept(_mir.library());
-    final prepared = placeInstances(_openBodies());
+    final available = _openBodies();
+    final prepared = placeInstances(
+      _code.simplifies ? _exposeMembers(available) : available,
+    );
     _code._prepare(prepared.keys, prepared, closed: false);
     final calls = _imports(prepared);
     final bounded = _boundedEntries(
@@ -75,7 +78,12 @@ extension DartLinkage on ObjectPlan {
   /// Outward calls end our knowledge of the heap, the stack and exceptions.
   /// Establish these edges before placing objects or inlining any bodies.
   Map<Declaration, MirFunction> _openBodies() {
-    final bodies = _openBindings();
+    final bodies = {..._functions};
+    bodies.removeWhere(
+      (_, body) => body.bindingWords.any(
+        (word) => _mir.initializers[word.getter]!.variable.isLate,
+      ),
+    );
     bodies.updateAll((_, body) => _mir.openEffects(body));
     if (_mir.guarded.isNotEmpty || _mir.typedGuards.isNotEmpty) {
       // A catch may have no explicit handler in MIR because its protected

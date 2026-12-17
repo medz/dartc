@@ -1,0 +1,209 @@
+part of '../dartc_optimize.dart';
+
+extension MemberCalls on LeafInliner {
+  /// Expose field and binding accesses before placement. A single caller
+  /// can retain an argument returned to it, or carry state around a loop.
+  /// No call into unanalyzed code or lazy initializer is eligible.
+  Map<Declaration, MirFunction> inlineMembers({
+    required int maxValues,
+    Set<Declaration> initialized = const {},
+  }) {
+    final accessors = {
+      if (initialized.isNotEmpty)
+        for (final f in _bodies.values)
+          if (f.bindingWords.any((w) => initialized.contains(w.getter)))
+            f.declaration,
+    };
+    final candidates = [
+      for (final f in _bodies.values)
+        if (!f.signature.carriesRecords &&
+            (f.signature.references.isNotEmpty ||
+                accessors.isNotEmpty && f.blocks.length == 1) &&
+            f.blocks.every((b) => _accesses(b, initialized)))
+          f.declaration,
+    ];
+    if (candidates.isEmpty) return _bodies;
+    final order = calleeOrder(candidates, (id) => _bodies[id]!.callees);
+    if (order.isEmpty) return _bodies;
+    final ready = <Declaration, _Leaf>{};
+    final result = <Declaration, MirFunction>{};
+    for (final id in order.followedBy(
+      _bodies.keys.where((id) => !order.contains(id)),
+    )) {
+      final body = _bodies[id]!;
+      final accesses = body.callees.any(accessors.contains);
+      if (accesses) accessors.add(id);
+      final exposed = _inline(body, maxValues, (op) {
+        final callee = ready[op.target];
+        if (callee == null || callee.body.blocks.length != 1) return null;
+        return accesses || callee.body.signature.references.isNotEmpty
+            ? callee
+            : null;
+      }, expose: true);
+      final calls = <ValueId, MirFunction>{};
+      var next = exposed.valueLimit;
+      for (final b in exposed.blocks) {
+        for (final (value, op) in b.definitions) {
+          if (op is! StaticCall || _uses[op.target] != 1) continue;
+          final f = ready[op.target]?.body;
+          if (f == null ||
+              f.blocks.length == 1 ||
+              next + f.valueLimit > maxValues) {
+            continue;
+          }
+          calls[value] = f;
+          next += f.valueLimit;
+        }
+      }
+      final expanded = calls.isEmpty ? exposed : _splice(exposed, calls);
+      result[id] = accesses ? _carryBindings(expanded, maxValues) : expanded;
+      if (order.contains(id)) ready[id] = _Leaf(expanded);
+    }
+    return {for (final id in _bodies.keys) id: result[id]!};
+  }
+}
+
+bool _accesses(BasicBlock<MirOp> b, Set<Declaration> initialized) =>
+    b.end.edges.every((e) => e.block.index > b.id.index) &&
+    b.definitions.every(
+      (d) => switch (d.$2) {
+        ReadField() || WriteField() || ClassTag() || StaticCall() => true,
+        ReadBinding(:final word) || WriteBinding(:final word) =>
+          !word.bound && initialized.contains(word.getter),
+        final op => _arithmetic(op),
+      },
+    );
+
+/// Each call splits its block at the original sequence point. Evaluated
+/// arguments name the callee inputs and every return supplies the single
+/// parameter of the continuation. Preserve source block order for loop proofs.
+MirFunction _splice(MirFunction body, Map<ValueId, MirFunction> calls) {
+  var block = 0, offset = body.valueLimit;
+  final starts = <BlockId, BlockId>{};
+  for (final b in body.blocks) {
+    starts[b.id] = BlockId(block++);
+    for (final (id, _) in b.definitions) {
+      block += calls[id]?.blocks.length ?? 0;
+    }
+  }
+  final blocks = <BasicBlock<MirOp>>[];
+  for (final b in body.blocks) {
+    var parameters = b.parameters;
+    var defs = <(ValueId, MirOp)>[];
+    void emit(Transfer end) {
+      blocks.add(
+        BasicBlock(BlockId(blocks.length), parameters, defs, end, cold: b.cold),
+      );
+      defs = [];
+    }
+
+    for (final (id, op) in b.definitions) {
+      final callee = calls[id];
+      if (callee == null) {
+        defs.add((id, op));
+        continue;
+      }
+      final args = (op as StaticCall).arguments;
+      final input = {
+        for (final (i, p) in callee.parameters.indexed) p: args[i],
+      };
+      final names = {
+        for (final (i, inner) in callee.blocks.indexed)
+          inner.id: BlockId(blocks.length + i),
+      };
+      final join = BlockId(blocks.length + callee.blocks.length);
+      ValueId use(ValueId v) => input[v] ?? ValueId(offset + v.index);
+      for (final inner in callee.blocks) {
+        if (inner != callee.blocks.first) {
+          parameters = inner.parameters.map(use).toList();
+        }
+        for (final (v, instruction) in inner.definitions) {
+          defs.add((use(v), mapMirInputs(instruction, use)));
+        }
+        emit(switch (inner.end) {
+          Return(:final value) => Jump(Edge(join, [use(value)])),
+          final end => mapTransfer(end, use, (target) => names[target]!),
+        });
+      }
+      parameters = [id];
+      offset += callee.valueLimit;
+    }
+    emit(mapTransfer(b.end, (v) => v, (target) => starts[target]!));
+  }
+  return body.withBlocks(blocks);
+}
+
+/// Carry the last store across a loop with no call or other observer.
+/// Move only the first raw load. The initial word is always readable, and
+/// stores still happen on exactly the original paths, even at zero trips.
+MirFunction _carryBindings(MirFunction body, int maxValues) {
+  if (body.bindingWords.isEmpty) return body;
+  final graph = _LoopGraph(body);
+  final changed = <BlockId, BasicBlock<MirOp>>{};
+  var next = body.valueLimit;
+  for (final step in body.blocks) {
+    if (step.end case Jump(edge: final back)
+        when back.block.index < step.id.index &&
+            graph.incoming[step.id]?.length == 1) {
+      final head = graph.blocks[back.block]!;
+      if (head.end is! Branch ||
+          graph.incoming[step.id]!.single != head ||
+          !head.definitions.every((d) => _arithmetic(d.$2))) {
+        continue;
+      }
+      final entries = graph.incoming[head.id]!;
+      if (entries.length != 2) continue;
+      final before = entries.firstWhere((b) => b != step);
+      if (before.end is! Jump || before.id.index >= head.id.index) continue;
+      final entry = (before.end as Jump).edge;
+      final loads = <BindingWord, ValueId>{}, stores = <BindingWord, ValueId>{};
+      for (final (id, op) in step.definitions) {
+        if (op is WriteBinding) {
+          stores[op.word] = op.value;
+        } else if (op is ReadBinding) {
+          if (!stores.containsKey(op.word)) {
+            loads.putIfAbsent(op.word, () => id);
+          }
+        } else if (!_arithmetic(op)) {
+          loads.clear();
+          break;
+        }
+      }
+      loads.removeWhere((word, _) => !stores.containsKey(word));
+      if (loads.isEmpty || next + loads.length > maxValues) continue;
+      final start = [
+        for (final word in loads.keys) (ValueId(next++), ReadBinding(word)),
+      ];
+      final moved = loads.values.toSet();
+      changed[before.id] = BasicBlock(
+        before.id,
+        before.parameters,
+        [...before.definitions, ...start],
+        Jump(Edge(head.id, [...entry.arguments, for (final d in start) d.$1])),
+        cold: before.cold,
+      );
+      changed[head.id] = BasicBlock(
+        head.id,
+        [...head.parameters, ...moved],
+        head.definitions,
+        head.end,
+        cold: head.cold,
+      );
+      changed[step.id] = BasicBlock(
+        step.id,
+        step.parameters,
+        step.definitions.where((d) => !moved.contains(d.$1)),
+        Jump(
+          Edge(head.id, [
+            ...back.arguments,
+            for (final w in loads.keys) stores[w]!,
+          ]),
+        ),
+        cold: step.cold,
+      );
+    }
+  }
+  return changed.isEmpty
+      ? body
+      : body.withBlocks([for (final b in body.blocks) changed[b.id] ?? b]);
+}

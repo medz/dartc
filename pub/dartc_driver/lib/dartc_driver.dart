@@ -147,6 +147,7 @@ final class ObjectPlan(
       _code.symbols[id] = 'ssa.${_code.symbols.length}.${id.name}';
       for (final block in body.blocks) {
         for (final (_, op) in block.definitions) {
+          if (op is EnumLiteral) _code._enums[op.symbol] = op;
           if (op is StringLiteral) {
             _code._literals.putIfAbsent(
               op.text,
@@ -199,6 +200,7 @@ final class ObjectPlan(
       root,
       selected,
       _heapLayouts(selected.values, _mir.layouts),
+      bindings: _bindingLayout(selected.values),
       needsCount: needsCount,
       identifier: identifier,
       namesFunctions: namesFunctions,
@@ -273,14 +275,14 @@ final class ObjectPlan(
     final ((:fragments, :imports), _, _) = await _code._compile(
       roots,
       bodies,
-      bindings: layout,
+      bindings: layout.offsets,
       contract: contract,
     );
     contract?._checkBodies(_code.symbols, fragments, aliases);
     return _libraryObject(
       fragments,
       _ScalarEntries(_code.target, exports, _code.symbols, abis, pure),
-      bindingBytes: 8 * layout.length,
+      bindings: layout,
       imports: imports,
       allReturn: roots.every(total.contains),
     );

@@ -60,7 +60,7 @@ extension on _Builder {
       throw const _OutsideSlice();
     }
     final cls = objects.of(c.enclosingElement);
-    final members = cls.node.body.members;
+    final members = cls.members;
     final source = cls.constructors[c];
     if (source == null && !c.isOriginImplicitDefault) {
       throw const _OutsideSlice();
@@ -149,6 +149,7 @@ extension on _Builder {
         target.returnType is! VoidType &&
         result != _Value.integer &&
         result != _Value.boolean &&
+        result != _Value.floating &&
         result != _Value.instance) {
       throw const _OutsideSlice();
     }
@@ -300,6 +301,12 @@ extension on _Builder {
       },
       (target, types) {
         final accessor = target as PropertyAccessorElement;
+        if (accessor case GetterElement(
+          name: 'hashCode',
+          enclosingElement: ClassElement(isDartCoreObject: true),
+        )) {
+          return _define(IdentityHash(receiver));
+        }
         if (accessor.variable case final FieldElement field
             when accessor.isOriginVariable) {
           if (value == null) {
@@ -401,6 +408,13 @@ extension on _Builder {
           node.operator.lexeme,
           rightHandSide,
         );
+      case PostfixExpression(:final operand, :final operator)
+          when executable &&
+              operator.lexeme == '!' &&
+              _kind(operand) is _Instances:
+        final value = _expression(operand);
+        _require(_define(_not(IsNull(value))), .typeError, 'TypeError');
+        return value;
       case PrefixExpression(:final operand, :final operator) ||
               PostfixExpression(:final operand, :final operator)
           when node is CompoundAssignmentExpression:
@@ -418,22 +432,46 @@ extension on _Builder {
           WordEquals(_expression(leftOperand), _expression(rightOperand)),
         );
       case SimpleIdentifier() || PrefixedIdentifier() || PropertyAccess():
-        final (source, member) = _property(node);
-        if (source != null) {
-          if (_kind(source) case _WeakHandle(expando: false)
-              when member.name == 'target') {
-            return _define(ReadField(_expression(source), 0, reference: true));
-          }
-          final observation = _invocationProperty(source, member.name);
-          if (observation != null) return observation;
-        }
-        if (member.element case final GetterElement get
-            when _hasReceiver(get)) {
-          final (kind, receiver) = _receiver(source);
-          return _field(kind, receiver, source, get);
-        }
+        return _objectProperty(node);
     }
     return executable ? _libraryExpression(node) : throw const _OutsideSlice();
+  }
+
+  ValueId _objectProperty(Expression node) {
+    final (source, member) = _property(node);
+    if (member.element case GetterElement(variable: final FieldElement field)
+        when executable && field.isEnumConstant) {
+      if (source is PrefixedIdentifier && !_directReceiver(source.prefix)) {
+        throw const _OutsideSlice();
+      }
+      final owner = field.enclosingElement as EnumElement;
+      final cls = objects.of(owner);
+      if (cls.fields.isNotEmpty) throw const _OutsideSlice();
+      return _define(EnumLiteral(cls.tag, owner.constants.indexOf(field)));
+    }
+    if (source != null) {
+      if (_int(source.staticType) &&
+          member.element?.library?.isDartCore == true &&
+          (member.name == 'isEven' || member.name == 'isOdd')) {
+        final bit = _define(
+          IntAnd(_expression(source), _define(IntLiteral(1))),
+        );
+        return member.name == 'isOdd'
+            ? bit
+            : _define(WordEquals(bit, _define(IntLiteral(0))));
+      }
+      if (_kind(source) case _WeakHandle(expando: false)
+          when member.name == 'target') {
+        return _define(ReadField(_expression(source), 0, reference: true));
+      }
+      final observation = _invocationProperty(source, member.name);
+      if (observation != null) return observation;
+    }
+    if (member.element case final GetterElement get when _hasReceiver(get)) {
+      final (kind, receiver) = _receiver(source);
+      return _field(kind, receiver, source, get);
+    }
+    throw const _OutsideSlice();
   }
 }
 

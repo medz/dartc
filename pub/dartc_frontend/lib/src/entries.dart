@@ -4,18 +4,13 @@ extension on LibraryMir {
   Iterable<List<_Kind>> _entries(ExecutableElement e, bool executable) sync* {
     if (!_declaration(e)) return;
     final kinds = _canBuild(e, executable) ? _declaredKinds(e, _objects) : null;
-    if (kinds != null) {
-      if (!_hasReceiver(e)) {
-        yield kinds;
-      } else if (_objects.closed(
-            (e.enclosingElement as InterfaceElement).thisType,
-          )
-          case final receiver?) {
-        yield [receiver, ...kinds];
-      }
-    }
-    if (e is TopLevelFunctionElement) {
-      if (_referenceEntry(e, kinds) case final shared?) yield shared;
+    final receiver = _hasReceiver(e)
+        ? _objects.closed((e.enclosingElement as InterfaceElement).thisType)
+        : null;
+    if (_hasReceiver(e) && receiver == null) return;
+    if (kinds != null) yield [?receiver, ...kinds];
+    if (_referenceEntry(e, kinds) case final shared?) {
+      yield [?receiver, ...shared];
     }
   }
 
@@ -90,10 +85,8 @@ _Value _representation(DartType type) {
 
 /// Closed classes already have a shared representation. For other references
 /// build a distinct entry so a local caller can still use its specialization.
-List<_Kind>? _referenceEntry(TopLevelFunctionElement e, List<_Kind>? local) {
-  if (e.typeParameters.isNotEmpty ||
-      e.returnType is NeverType ||
-      e.formalParameters.any((p) => !p.isRequiredPositional)) {
+List<_Kind>? _referenceEntry(ExecutableElement e, List<_Kind>? local) {
+  if (e.typeParameters.isNotEmpty || e.returnType is NeverType) {
     return null;
   }
   final types = [for (final p in e.formalParameters) _representation(p.type)];
@@ -112,6 +105,24 @@ List<_Kind>? _referenceEntry(TopLevelFunctionElement e, List<_Kind>? local) {
 }
 
 extension on _Builder {
+  /// A cast may observe the object returned even through a void result.
+  /// [Function execution](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12713-L12714)
+  /// [Void](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22873-L22880)
+  void _voidReturn(Expression expression) {
+    final kind = _kind(expression);
+    final result = _expression(expression, passing: true);
+    if (kind == _Value.integer) {
+      _exit(_asObject(result));
+    } else if (kind is _Instances ||
+        kind == _Value.managed ||
+        kind == _Value.nullValue ||
+        expression.staticType is VoidType) {
+      _exit(result);
+    } else {
+      throw const _OutsideSlice();
+    }
+  }
+
   /// Use a normal direct call when both signatures describe the same
   /// machine words. No implicit conversion or hidden type argument may be
   /// needed at this boundary.
@@ -120,29 +131,29 @@ extension on _Builder {
     ArgumentList list,
     List<_Kind> kinds,
   ) {
-    if (list.arguments.length != kinds.length ||
-        _catchBits != 0 ||
-        target.library.isInSdk) {
-      throw const _OutsideSlice();
-    }
-    final args = <ValueId>[];
-    for (final (i, argument) in list.arguments.indexed) {
-      if (argument is! Expression) throw const _OutsideSlice();
-      final kind = _kind(argument);
-      final type = target.formalParameters[i].type;
-      if (kind != kinds[i] &&
-              !(kinds[i] == _Value.managed && kind is _Instances) ||
-          !element.library.typeSystem.isSubtypeOf(argument.staticType!, type)) {
+    if (_catchBits != 0 || target.library.isInSdk) throw const _OutsideSlice();
+    final args = <_Argument>[];
+    for (final argument in list.arguments) {
+      final value = argument.argumentExpression;
+      final type = argument.correspondingParameter!.type;
+      final offered = _kind(value), required = _representation(type);
+      if (offered != required &&
+              !(required == _Value.managed &&
+                  (offered is _Instances || offered == _Value.nullValue)) ||
+          !element.library.typeSystem.isSubtypeOf(value.staticType!, type)) {
         throw const _OutsideSlice();
       }
-      args.add(_expression(argument, passing: true));
+      args.add((
+        name: argument is NamedArgument ? argument.name.lexeme : null,
+        kind: required,
+        value: _expression(value, passing: true),
+      ));
     }
+    final bound = _bindArguments(target, args);
     return _define(
-      StaticCall(
-        request(target, kinds),
-        args,
-        signature: _callSignature(target, kinds),
-      ),
+      StaticCall(request(target, kinds), [
+        for (final a in bound) a.value,
+      ], signature: _callSignature(target, kinds)),
     );
   }
 }

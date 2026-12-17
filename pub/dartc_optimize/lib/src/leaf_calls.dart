@@ -123,8 +123,9 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
   MirFunction _inline(
     MirFunction function,
     int maxValues,
-    _Leaf? Function(StaticCall) select,
-  ) {
+    _Leaf? Function(StaticCall) select, {
+    bool expose = false,
+  }) {
     final aliases = <ValueId, ValueId>{};
     final expansions = <ValueId, List<(ValueId, MirOp)>>{};
     final tails = <ValueId, MirFunction>{};
@@ -155,10 +156,12 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
           continue;
         } else if (callee.body.blocks
             case [BasicBlock(definitions: final inner, end: Return())]
-            when (id != tail ||
+            when (expose ||
+                    id != tail ||
                     op.signature.carriesRecords ||
                     op.arguments.any(localCells.contains)) &&
-                (inner.length <= 2 + op.arguments.length ||
+                (expose && _uses[op.target] == 1 ||
+                    inner.length <= 2 + op.arguments.length ||
                     fresh != null &&
                         op.arguments.firstOrNull == fresh &&
                         callee.initializes &&
@@ -167,7 +170,8 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
           expansions[id] = definitions;
           aliases[id] = result;
           nextValue += callee.body.valueLimit;
-        } else if (id == tail &&
+        } else if (!expose &&
+            id == tail &&
             callee.cost <= saved + _tailCost(op, function.parameters)) {
           tails[id] = callee.body;
           tailValues += callee.body.valueLimit;

@@ -1,36 +1,18 @@
 part of '../dartc_driver.dart';
 
 extension _BindingPlan on ObjectPlan {
-  /// In an open image a constant integer initializer is part of the
-  /// isolate template. A computed initializer still needs its bound flag.
-  Map<Declaration, MirFunction> _openBindings() {
-    final prepared = <Declaration, MirFunction>{};
-    for (final e in _functions.entries) {
-      var body = e.value;
-      final word = body.bindingWords.firstOrNull;
-      if (word != null) {
-        final init = _mir.initializers[word.getter]!;
-        if (init.variable.isLate) continue;
-        if (init.constant != null && !init.startsAtZero) {
-          body = _pruneIntegerBranches(
-            _bindingFlow(
-              body,
-              const {},
-              const {},
-              const {},
-              (op, _) => switch (op) {
-                ReadBinding(word: (bound: true, getter: _)) ||
-                WriteBinding(word: (bound: true, getter: _)) => IntLiteral(1),
-                _ => op,
-              },
-            ).body,
-          );
-          _code._verifyMir(body, .bindingAnalysis, structured: true);
-        }
-      }
-      prepared[e.key] = body;
+  int _initial(BindingWord word) =>
+      word.bound ? 0 : _mir.initializers[word.getter]!.constant ?? 0;
+
+  /// Freeze only scalar data. No source unit is retained by the emitter.
+  _Bindings _bindingLayout(Iterable<MirFunction> bodies) {
+    final offsets = <BindingWord, int>{};
+    for (final word in bodies.expand((body) => body.bindingWords)) {
+      offsets.putIfAbsent(word, () => 8 * offsets.length);
     }
-    return prepared;
+    final data = ByteData(8 * offsets.length);
+    offsets.forEach((word, at) => data.setInt64(at, _initial(word), .little));
+    return _Bindings(offsets, data.buffer.asUint8List());
   }
 
   Map<Declaration, MirFunction> _localBodies(
@@ -38,13 +20,29 @@ extension _BindingPlan on ObjectPlan {
     Map<Declaration, MirFunction> reached,
   ) {
     final scopes = scopeRegistrations(reached);
-    final locals = LeafInliner(scopes)
+    final products = LeafInliner(scopes)
         .inlineProducts(root, maxValues: _maxMirValues);
-    for (final f in locals.values) {
-      if (!identical(f, reached[f.declaration])) {
+    return _exposeMembers(products);
+  }
+
+  Map<Declaration, MirFunction> _exposeMembers(
+    Map<Declaration, MirFunction> bodies,
+  ) {
+    final locals = LeafInliner(bodies).inlineMembers(
+      maxValues: _maxMirValues,
+      initialized: {
+        for (final e in _mir.initializers.entries)
+          if (e.value.constant != null) e.key,
+      },
+    );
+    final private = _mir.classTags.values.toSet();
+    locals.updateAll((id, body) {
+      final f = promotePrivateFields(body, private);
+      if (!identical(f, bodies[id])) {
         _code._verifyMir(f, .libraryOptimization, structured: true);
       }
-    }
+      return f;
+    });
     return locals;
   }
 
@@ -61,7 +59,7 @@ extension _BindingPlan on ObjectPlan {
       return selected;
     }
     final lazy = _mir.initializers.keys
-        .where((d) => !_mir.initializers[d]!.startsAtZero)
+        .where((d) => _mir.initializers[d]!.constant == null)
         .toSet();
     final bodies = _bindReads(selected, roots, lazy);
     for (final body in bodies.values) {
@@ -159,7 +157,8 @@ extension _BindingPlan on ObjectPlan {
       }
     }
     final words = <BindingWord, int?>{
-      for (final word in observed) word: writes.contains(word) ? null : 0,
+      for (final word in observed)
+        word: writes.contains(word) ? null : _initial(word),
       (getter: getter, bound: true): 0,
     };
     final (:reason, :finalGetter) = _checkInitializer(
@@ -222,12 +221,11 @@ Map<Declaration, MirFunction> _reachable(
   };
 }
 
-Map<BindingWord, int> _bindingLayout(Iterable<MirFunction> bodies) {
-  final offsets = <BindingWord, int>{};
-  for (final body in bodies) {
-    for (final word in body.bindingWords) {
-      offsets.putIfAbsent(word, () => 8 * offsets.length);
-    }
-  }
-  return offsets;
+final class _Bindings(
+  final Map<BindingWord, int> offsets,
+  final Uint8List bytes,
+) {
+  bool get isZero => bytes.every((b) => b == 0);
+  DataFragment get storage =>
+      DataFragment(bytes, const {}, alignment: 8, writable: true);
 }

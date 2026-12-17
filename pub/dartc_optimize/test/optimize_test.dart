@@ -67,6 +67,8 @@ void main() {
     expect(optimized.blocks.map((b) => b.id), isNot(contains(BlockId(3))));
   });
 
+  test('a reference stays live once the container escapes', _references);
+  test('an opaque call invalidates the binding at the back edge', _binding);
   test('a second writer can erase the products of an earlier row', _overlap);
 }
 
@@ -122,4 +124,61 @@ void _overlap() {
   final single = table(false), shared = table(true);
   expect(optimizeByteLoops(single), isNot(same(single)));
   expect(optimizeByteLoops(shared), same(shared));
+}
+
+void _binding() {
+  const v = ValueId.new, b = BlockId.new;
+  const get = (library: 'test', name: 'get');
+  const unknown = (library: 'test', name: 'effect');
+  const word = (getter: get, bound: false);
+  final read = MirFunction(get, [
+    BasicBlock(b(0), [], [(v(0), ReadBinding(word))], Return(v(0))),
+  ]);
+  MirFunction loop(bool effect) {
+    final body = MirFunction(_sum, [
+      BasicBlock(b(0), [v(0)], [], Jump(Edge(b(1), [v(0)]))),
+      BasicBlock(b(1), [v(1)], [], Branch(v(1), Edge(b(2)), Edge(b(3)))),
+      BasicBlock(b(2), [], [
+        (v(2), StaticCall(get, [])),
+        (v(3), IntLiteral(1)),
+        (v(4), IntAdd(v(2), v(3))),
+        (v(5), WriteBinding(word, v(4))),
+        if (effect) (v(6), StaticCall(unknown, [])),
+        (v(7), IntSubtract(v(1), v(3))),
+      ], Jump(Edge(b(1), [v(7)]))),
+      BasicBlock(b(3), [], [], Return(v(1))),
+    ]);
+    return LeafInliner({get: read, _sum: body})
+        .inlineMembers(maxValues: 100, initialized: {get})[_sum]!;
+  }
+
+  final carried = loop(false).blocks;
+  expect(carried.first.definitions.single.$2, isA<ReadBinding>());
+  expect(carried[1].parameters, hasLength(2));
+  expect((carried[2].end as Jump).edge.arguments, [v(7), v(4)]);
+  final interrupted = loop(true).blocks;
+  expect(interrupted.first.definitions, isEmpty);
+  expect(interrupted[2].definitions.first.$2, isA<ReadBinding>());
+}
+
+void _references() {
+  const v = ValueId.new;
+  MirFunction chain(bool escape) => MirFunction(_sum, [
+    BasicBlock(
+      const BlockId(0),
+      [v(0)],
+      [
+        (v(1), NewInstance(4, 1)),
+        (v(2), WriteField(v(1), 0, v(0), reference: true)),
+        (v(3), ReadField(v(1), 0, reference: true)),
+        if (escape) (v(4), StaticCall(_sum, [v(1)])),
+      ],
+      Return(v(3)),
+    ),
+  ]);
+  final local = promotePrivateFields(chain(false), {4}).blocks.single;
+  expect(local.definitions, isEmpty);
+  expect((local.end as Return).value, v(0));
+  final escaped = chain(true);
+  expect(promotePrivateFields(escaped, {4}), same(escaped));
 }

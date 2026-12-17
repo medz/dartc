@@ -12,6 +12,7 @@ part 'src/counts.dart';
 part 'src/multiples.dart';
 part 'src/strides.dart';
 part 'src/leaf_calls.dart';
+part 'src/members.dart';
 part 'src/parallel.dart';
 part 'src/reductions.dart';
 part 'src/scalars.dart';
@@ -174,8 +175,15 @@ MirFunction _foldLocalValues(MirFunction body) {
   final records = <ValueId, List<ValueId>>{};
   final aliases = <ValueId, ValueId>{};
   for (final block in body.blocks) {
+    final stores = <BindingWord, ValueId>{};
     for (final (id, op) in block.definitions) {
       switch (op) {
+        case WriteBinding(:final word, :final value):
+          stores[word] = aliases[value] ?? value;
+        case ReadBinding(:final word):
+          if (stores[word] case final value?) aliases[id] = value;
+        case StaticCall() || Invoke():
+          stores.clear();
         case FunctionReference(:final target)
             when target == nativeFree || target == nativeAllocate:
           native[id] = target;
@@ -193,7 +201,7 @@ MirFunction _foldLocalValues(MirFunction body) {
       }
     }
   }
-  if (records.isEmpty && native.isEmpty) {
+  if (records.isEmpty && native.isEmpty && aliases.isEmpty) {
     return cells.isEmpty ? body : _promoteCells(body, cells);
   }
   MirOp direct(MirOp op) {

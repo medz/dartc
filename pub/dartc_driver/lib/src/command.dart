@@ -13,6 +13,7 @@ extension on _Codegen {
     Declaration root,
     Map<Declaration, MirFunction> bodies,
     Map<int, HeapLayout> heap, {
+    required _Bindings bindings,
     required bool needsCount,
     required String identifier,
     required bool namesFunctions,
@@ -24,7 +25,6 @@ extension on _Codegen {
         simplifies && bodies.values.any((f) => f.callees.contains(consoleLine))
         ? maxUtf8Argument(bodies.values, consoleLine, 0)
         : null;
-    final bindings = _bindingLayout(bodies.values);
     final grant = simplifies && !collectsAlways && heap.isNotEmpty
         ? InitialGrant(root, symbols[root]!)
         : null;
@@ -35,7 +35,7 @@ extension on _Codegen {
       mode: _argumentsOf(bodies.values, needsCount),
       everyAllocation: collectsAlways,
       contract: contract,
-      bindings: bindings,
+      bindings: bindings.offsets,
       usesHeap: heap.isNotEmpty,
       grant: grant,
     );
@@ -51,7 +51,8 @@ extension on _Codegen {
       identifier: identifier,
       namesFunctions: namesFunctions,
       literals: _literals,
-      bindingBytes: bindings.length * 8,
+      enums: _enums,
+      bindings: bindings,
       contract: contract,
       layouts: heap.isEmpty || frames ? null : heap,
       collectsAlways: collectsAlways,

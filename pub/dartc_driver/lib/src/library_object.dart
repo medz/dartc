@@ -82,26 +82,20 @@ NativeObject _libraryObject(
   List<Fragment> bodies,
   _ScalarEntries entries, {
   required Set<String> imports,
-  required int bindingBytes,
+  required _Bindings bindings,
   required bool allReturn,
 }) {
   // A call that never returns can keep subsequent host calls from returning,
   // even in a library with no mutable bindings.
   final serialized =
-      entries.exports.isNotEmpty && (bindingBytes != 0 || !allReturn);
+      entries.exports.isNotEmpty && (bindings.bytes.isNotEmpty || !allReturn);
   entries.standalone(serialized: serialized, allReturn: allReturn);
   final names = entries.names.keys.toList()..sort();
   return NativeObject(
     TextSection.assemble([...bodies, ...entries.wrappers]),
     exports: {for (final name in names) name: entries.names[name]!},
     objects: {
-      if (bindingBytes != 0)
-        bindingData: DataFragment(
-          Uint8List(bindingBytes),
-          const {},
-          alignment: 8,
-          writable: true,
-        ),
+      if (bindings.bytes.isNotEmpty) bindingData: bindings.storage,
       if (serialized)
         _exportMutex: DataFragment(
           recursiveMutexFor(entries.platform),

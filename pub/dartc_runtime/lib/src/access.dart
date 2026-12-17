@@ -14,13 +14,15 @@ const _unmap = (library: 'libc', name: 'munmap');
 
 /// A non-moving address gives stable identity without writing the header,
 /// including for constants in a read-only mapping.
+WordOp identityHash(ValueId object, ValueId Function(WordOp) add) {
+  final product = add(MulI64(object, add(ConstI64(0x9e3779b97f4a7c15))));
+  return UnsignedDivideI64(product, add(ConstI64(1 << 34)));
+}
+
 LirFunction _identity() {
   final f = WordBuilder(hashAddress);
   final b = f.block(1);
-  final product = b.add(
-    MulI64(b.parameters.single, b.number(0x9e3779b97f4a7c15)),
-  );
-  b.end = Return(b.add(UnsignedDivideI64(product, b.number(1 << 34))));
+  b.end = Return(b.add(identityHash(b.parameters.single, b.add)));
   return f.finish();
 }
 
@@ -43,7 +45,7 @@ extension _Memory on WordBlock {
   );
 
   ValueId alignedBytes(ValueId size) =>
-      scaled(add(UnsignedDivideI64(offset(size, 7), number(8))), 8);
+      add(AndI64(offset(size, 7), number(-8)));
 
   ValueId lineIndex(ValueId start, ValueId address) =>
       add(UnsignedDivideI64(distance(start, address), number(_granule)));

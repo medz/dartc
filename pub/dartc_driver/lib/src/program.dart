@@ -105,6 +105,13 @@ Fragment _compileService(
   return symbolOf(id);
 }, isolated: isolated);
 
+Uint8List _enumData(EnumLiteral value) {
+  final data = ByteData(heapFormat.offsetOf(1))
+    ..setUint32(0, value.classTag, .little)
+    ..setUint64(heapFormat.offsetOf(0), value.index, .little);
+  return data.buffer.asUint8List();
+}
+
 /// Link a closed command with borrowed arguments.
 CommandImage _linkCommand(
   Target target,
@@ -117,7 +124,8 @@ CommandImage _linkCommand(
   required int? lineBytes,
   required InitialGrant? grant,
   required Map<String, String> literals,
-  int bindingBytes = 0,
+  required Map<String, EnumLiteral> enums,
+  required _Bindings bindings,
   SsaCodeContract? contract,
   Map<int, HeapLayout>? layouts,
   bool collectsAlways = false,
@@ -163,10 +171,14 @@ CommandImage _linkCommand(
     constants: {
       for (final e in literals.entries)
         if (called.contains(e.value)) e.value: textConstant(e.key),
+      for (final value in enums.values)
+        if (called.contains(value.symbol)) value.symbol: _enumData(value),
       ...image.constants,
     },
+    objects: {if (!bindings.isZero) bindingData: bindings.storage},
     zeroFill: {
-      if (bindingBytes != 0) bindingData: bindingBytes,
+      if (bindings.isZero && bindings.bytes.isNotEmpty)
+        bindingData: bindings.bytes.length,
       ...image.zeroFill,
     },
   );

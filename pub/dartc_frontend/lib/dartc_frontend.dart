@@ -296,7 +296,7 @@ final class LibraryMir(
         if (variable.setter case final setter?) {
           request(setter, [_Value.integer]);
         }
-        return builder.accessor(id, getter, init, binding.startsAtZero);
+        return builder.accessor(id, getter, init, binding.constant == null);
       }
       if (element is ConstructorElement) {
         function = builder.constructor(id, types, element);
@@ -406,16 +406,14 @@ CallSignature _callSignature(
     return CallSignature(
       references: {
         for (final (i, kind) in parameters.indexed)
-          if (kind == _Value.managed) i,
+          if (kind == _Value.managed || kind is _Instances) i,
       },
       doubles: {
         for (final (i, kind) in parameters.indexed)
           if (kind == _Value.floating) i,
       },
       returnsDouble: _representation(element.returnType) == .floating,
-      returnsReference:
-          element.returnType is! VoidType &&
-          _representation(element.returnType) == .managed,
+      returnsReference: _representation(element.returnType) == .managed,
     );
   }
   final returnsDouble = element.returnType.isDartCoreDouble;
@@ -426,10 +424,11 @@ CallSignature _callSignature(
   };
   final returnsReference =
       element is! ConstructorElement &&
-      const {
-        _Value.instance,
-        _Value.weakHandle,
-      }.contains(_valueType(element.returnType));
+      (element.returnType is VoidType ||
+          const {
+            _Value.instance,
+            _Value.weakHandle,
+          }.contains(_valueType(element.returnType)));
   if (!returnsDouble &&
       recordResult == 0 &&
       references.isEmpty &&
@@ -491,7 +490,7 @@ bool _signature(
         element.returnType is VoidType) &&
     element.formalParameters.every(
       (p) =>
-          (p.isRequiredPositional || _int(p.type)) &&
+          (p.isRequired || _int(p.type) || _valueType(p.type) == .boolean) &&
           (switch (_valueType(p.type)) {
             .integer ||
             .floating ||

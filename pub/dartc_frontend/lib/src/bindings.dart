@@ -7,7 +7,6 @@ final class BindingInitializer(
 ) {
   final String name = variable.displayName;
   final int? constant = e.computeConstantValue()?.value?.toIntValue();
-  bool get startsAtZero => constant == 0;
   final bool isFinal = variable.isFinal;
   final String path = variable.firstFragment.libraryFragment.source.fullName;
   final _location = (e.root as CompilationUnit).lineInfo.getLocation(e.offset);
@@ -63,14 +62,13 @@ extension on _Builder {
     Declaration id,
     Declaration getter,
     Expression init,
-    bool startsAtZero,
+    bool lazy,
   ) {
     final writes = element is SetterElement;
     if (!writes && !_int(init.staticType)) return null;
     final value = (getter: getter, bound: false);
     final bound = (getter: getter, bound: true);
-    // A proven zero already has its value in a fresh zero-filled isolate.
-    final lazy = !startsAtZero;
+    // Side-effect-free integer constants are already in the isolate image.
     _current = _block(writes ? 1 : 0);
     if (!writes && lazy) {
       final test = _define(ReadBinding(bound));

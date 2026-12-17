@@ -31,6 +31,13 @@ void main() {
         'checked',
         'transit',
         'report',
+        'relayObject',
+        'Holder.choose',
+        'twice',
+        'key',
+        'trail',
+        'remainder',
+        'observedValue',
       };
       for (final strict in [false, true]) {
         final exe = '${dir.path}/control';
@@ -65,6 +72,8 @@ void main() {
             ('work', 'relay'),
             ('route', 'Scale.apply'),
             ('transit', 'below'),
+            ('relayObject', 'pick'),
+            ('twice', 'trap'),
           },
         );
         await _check(program);
@@ -154,14 +163,30 @@ void main() {
       await expectRuns(exe, output: '11\n22\n');
     });
     test('dispatch and aliases across mixed calls$mode', () async {
+      const path = 'test/crossing/objects.dart';
+      const output = '616686296\n';
+      final control = await build(path, options: options);
+      await expectRuns(control, output: output);
+      final dir = Directory.systemTemp.createTempSync('dartc-objects-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      // Only the outer caller uses a do loop. All dispatched methods, the
+      // loop body and the objects it passes are shared with the SSA control.
+      final source = File(path).readAsStringSync();
+      final mixed = File('${dir.path}/caller.dart')
+        ..writeAsStringSync(
+          source.replaceFirst(
+            'print(sum);',
+            'do { print(sum); } while (false);',
+          ),
+        );
       const bodies = {'area', 'side', 'larger', 'second', 'link'};
       final exe = await buildMixed(
-        'test/crossing/objects.dart',
+        mixed.resolveSymbolicLinksSync(),
         bodies,
         calledFromLegacy: bodies,
         options: options,
       );
-      await expectRuns(exe, output: '616686296\n');
+      await expectRuns(exe, output: output);
     });
   }
 }
@@ -189,6 +214,15 @@ Future<void> _check(String program) async {
       n == 0 ? 190 : n + 50,
       n + 400,
       n + 401,
+      1,
+      n == 0 ? 1 : 0,
+      n == 0 ? 112 : 2 * n + 1,
+      1,
+      13 * (n + 1),
+      n + 42,
+      n * (n + 1) ~/ 2,
+      (n - (1 << 62) - (1 << 62)) % 1000000007,
+      n == 0 ? 1 : 0,
     ];
     expect(result.stdout, '${expected.join('\n')}\n');
   }
@@ -199,34 +233,11 @@ Future<void> _check(String program) async {
 String _source({required bool mixed}) {
   String once(String effect) =>
       mixed ? 'do { $effect } while (false);' : effect;
-  const calls = '''
-  final n = args.length;
-  print(work(n));
-  print(state);
-  state = 7;
-  print(work(n));
-  print(state);
-  print(join(n, low: n + 1));
-  final a = Add(3);
-  print(a.apply(n));
-  print(route(a, n));
-  print(route(Scale(4), n));
-  try { print(checked(n)); } on int catch (e) { print(e + 100); }
-  try { print(transit(n)); } on int catch (e) { print(e + 200); }
-  print(report(n + 400));
-''';
-  final caller = mixed
-      ? '''
-  var observed = 0;
-  runZoned(() {
-    $calls
-  }, zoneSpecification: ZoneSpecification(print: (self, parent, zone, line) {
-    observed++;
-    parent.print(zone, line);
-  }));
-  if (observed != 12) throw observed;
-'''
-      : calls;
+  final reference = mixed ? 'Object?' : 'Op';
+  final caller = (mixed ? _mixedCaller : _calls).replaceFirst(
+    'observedValue(n)',
+    mixed ? 'observedValue(n) as int' : 'observedValue(n)',
+  );
   return '''
 ${mixed ? "import 'dart:async';" : ''}
 int state = 3;
@@ -246,9 +257,35 @@ final class Add(final int k) implements Op {
 final class Scale(final int k) implements Op {
   @override
   int apply(int n) { ${once('n++;')} return k * n; }
+  @override
+  int get hashCode => k * 13;
+}
+int key(Op op) => op.hashCode;
+${mixed ? 'void' : 'int'} observedValue(int n) => n + 42;
+int remainder(int n) => (-9223372036854775808 + n) % 1000000007;
+enum Mark { first, last }
+int trail(int n) {
+  Add? previous;
+  var sum = 0;
+  for (var i = 0; i < n + 2; i++) {
+    final item = Add(i);
+    if (previous != null) sum += previous.k;
+    previous = item;
+  }
+  return sum;
 }
 int route(Op op, int n) => op.apply(n + 1) + n;
 
+$reference pick({required $reference z, bool swap = true, required $reference a}) {
+  ${once('if (swap) return a;')}
+  return z;
+}
+$reference relayObject($reference first, {required $reference second}) =>
+    pick(a: second, z: first);
+final class Holder(final int n) {
+  $reference choose($reference first, {required $reference other}) =>
+      n == 0 ? other : first;
+}
 int checked(int n) {
   if (n < 2) throw n;
   return n + 3;
@@ -258,9 +295,53 @@ int below(int n) {
   return n;
 }
 int transit(int n) => below(n) + 50;
+int trap(int n) {
+  try { return below(n); } ${mixed ? '' : 'on int'} catch (_) { return 111; }
+}
+int twice(int n) => trap(n) + trap(n + 1);
 int report(int n) { print(n); return n + 1; }
 void main(List<String> args) {
   $caller
 }
 ''';
 }
+
+const _calls = '''
+  final n = args.length;
+  print(work(n));
+  print(state);
+  state = 7;
+  print(work(n));
+  print(state);
+  print(join(n, low: n + 1));
+  final a = Add(3);
+  print(a.apply(n));
+  print(route(a, n));
+  print(route(Scale(4), n));
+  try { print(checked(n)); } on int catch (e) { print(e + 100); }
+  try { print(transit(n)); } on int catch (e) { print(e + 200); }
+  print(report(n + 400));
+  final b = Scale(9);
+  print(identical(relayObject(a, second: b), b) ? 1 : 0);
+  print(identical(Holder(n).choose(a, other: b), b) ? 1 : 0);
+  print(twice(n));
+  print(key(a) == a.hashCode ? 1 : 0);
+  print(key(Scale(n + 1)));
+  print(observedValue(n));
+  print(trail(n));
+  print(remainder(n));
+  final mark = n == 0 ? Mark.first : Mark.last;
+  print(identical(mark, Mark.first) ? 1 : 0);
+''';
+
+const _mixedCaller =
+    '''
+  var observed = 0;
+  runZoned(() {
+    $_calls
+  }, zoneSpecification: ZoneSpecification(print: (self, parent, zone, line) {
+    observed++;
+    parent.print(zone, line);
+  }));
+  if (observed != 21) throw observed;
+''';

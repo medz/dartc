@@ -60,11 +60,13 @@ final class _Builder(
     _parameters(types);
     switch (body) {
       case ExpressionFunctionBody(:final expression):
-        if (_void) {
+        if (!_void) {
+          _return(expression);
+        } else if (element == sources.entry) {
           _expression(expression);
           _finishVoid();
         } else {
-          _return(expression);
+          _voidReturn(expression);
         }
       case BlockFunctionBody(:final block):
         if (!_statement(block)) {
@@ -205,8 +207,11 @@ final class _Builder(
         _declare(variables);
         return false;
       case ReturnStatement(expression: final value?):
-        if (_void) throw const _OutsideSlice();
-        _return(value);
+        if (_void) {
+          _voidReturn(value);
+        } else {
+          _return(value);
+        }
         return true;
       case ReturnStatement() when _void:
         _finishVoid();
@@ -235,7 +240,17 @@ final class _Builder(
     for (final variable in variables.variables) {
       final element = variable.declaredFragment!.element;
       final init = variable.initializer;
-      if (init == null) throw const _OutsideSlice();
+      if (init == null) {
+        final kind = objects.closed(element.type);
+        if (kind == null ||
+            !kind.nullable ||
+            element.isLate ||
+            _cells.containsKey(element)) {
+          throw const _OutsideSlice();
+        }
+        _bind(element, kind, _define(NullLiteral()));
+        continue;
+      }
       if (executable &&
           init is InstanceCreationExpression &&
           _localBytes(element, init)) {
@@ -456,6 +471,10 @@ final class _Builder(
   ValueId _binary(BinaryExpression node) {
     final left = _expression(node.leftOperand);
     final right = _expression(node.rightOperand);
+    if (node.rightOperand.unParenthesized case IntegerLiteral(value: final d?)
+        when node.operator.lexeme == '%' && d > 0) {
+      return _define(IntModulo(left, right));
+    }
     if (node.operator.lexeme == '<<') {
       _nonnegative(right);
       return _define(IntShiftLeft(left, right));
