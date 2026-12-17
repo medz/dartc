@@ -13,6 +13,7 @@ final class RuntimeLinks(
   final ConstantTable _constants,
 ) {
   final _exhaustions = <String, HirFunction>{};
+  final _heapClasses = <String, ClassElement>{};
   HirConstObject? _emptyTrace;
 
   /// Functions made here.
@@ -33,13 +34,14 @@ final class RuntimeLinks(
   LibraryElement library(String uri) => _libraryIfReached(uri)!;
 
   /// The library at [uri], if the program reaches it.
-  LibraryElement? _libraryIfReached(String uri) => _program.sdk
-      .map((library) => library.element)
-      .where((library) => '${library.uri}' == uri)
-      .firstOrNull;
+  LibraryElement? _libraryIfReached(String uri) => _libraries[uri];
 
-  Iterable<LibraryElement> get _heap =>
-      _program.sdk.map((library) => library.element).where(isRuntime);
+  late final _libraries = {
+    for (final SourceLibrary(:element) in _program.sdk)
+      '${element.uri}': element,
+  };
+
+  late final _heap = _libraries.values.where(isRuntime).toList();
 
   LibraryElement get async => library('dart:async');
 
@@ -92,8 +94,10 @@ final class RuntimeLinks(
       !function.isExternal ||
       '${function.library.uri}' == 'dart:_heap/program.dart';
 
-  ClassElement heapClass(String name) =>
-      _heap.map((library) => library.getClass(name)).nonNulls.first;
+  ClassElement heapClass(String name) => _heapClasses[name] ??= _heap
+      .map((library) => library.getClass(name))
+      .nonNulls
+      .first;
 
   /// A function that throws a constant of the class called [name], as nothing
   /// more can be created then.

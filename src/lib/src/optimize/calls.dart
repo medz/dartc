@@ -154,10 +154,23 @@ final class Calls(
   bool mayBeInteger(HirSelector selector) =>
       _module.dispatch[selector]!.containsKey(_module.integers);
 
+  /// What calls on objects of classes that are not known call.
+  final _targets = <(HirSelector, HirTypeTest?), Targets>{};
+
   @override
   Targets targetsOf(HirVirtualCall call, Set<HirClass>? classes) {
     if (!devirtualizes) return _unknown;
     final HirVirtualCall(:selector, :bound) = call;
+    return classes == null
+        ? _targets[(selector, bound)] ??= _targetsOf(selector, bound, null)
+        : _targetsOf(selector, bound, classes);
+  }
+
+  Targets _targetsOf(
+    HirSelector selector,
+    HirTypeTest? bound,
+    Set<HirClass>? classes,
+  ) {
     if (_onlyTargets[selector] case final only?) {
       return (first: const [], rest: only, isAll: true, guarded: false);
     }

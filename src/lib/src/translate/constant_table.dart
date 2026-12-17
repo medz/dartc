@@ -41,6 +41,7 @@ final class ConstantTable(
   /// Tells that there are objects of a class.
   final void Function(InterfaceElement class_) _instantiate,
 ) {
+  final _texts = <String, HirConstObject>{};
   final _objects = <String, HirConstObject>{};
   final _numbers = <HirConstObject, int>{};
 
@@ -141,7 +142,7 @@ final class ConstantTable(
   }
 
   /// The string [value].
-  HirConstObject text(String value) {
+  HirConstObject text(String value) => _texts.putIfAbsent(value, () {
     final units = value.codeUnits;
     final isNarrow = units.every((unit) => unit < 256);
     final class_ = _core.getClass(
@@ -149,19 +150,16 @@ final class ConstantTable(
     )!;
     final target = _classes.classOf(class_);
     _instantiate(class_);
-    return canonical(
-      class_,
-      HirConstObject(
-        target,
-        {target.fields.single: hashOfText(units)},
-        isNarrow
-            ? units
-            : [
-                for (final unit in units) ...[unit & 255, unit >> 8],
-              ],
-      ),
+    return HirConstObject(
+      target,
+      {target.fields.single: hashOfText(units)},
+      isNarrow
+          ? units
+          : [
+              for (final unit in units) ...[unit & 255, unit >> 8],
+            ],
     );
-  }
+  });
 
   HirConstObject? _symbol(DartObject object) {
     final name = object.toSymbolValue();

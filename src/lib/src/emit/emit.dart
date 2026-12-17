@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:dartc_compiler/graph.dart';
 import 'package:dartc_compiler/lir.dart';
 import 'package:dartc_compiler/native.dart';
 
@@ -23,7 +24,7 @@ EmittedCode emitCode(
   String? entry,
   SsaCodeContract? contract,
 }) {
-  verifyModule(module);
+  assert(verifyModule(module));
   checkSupported(module);
   final externals = {for (final external in module.externals) external.name};
   final armStubs = <String, int>{};
@@ -35,7 +36,7 @@ EmittedCode emitCode(
   machine.isolated = isolate.offsets;
   final functions = <String, int>{textSymbol: 0};
   final targets = <ThrowTarget>[];
-  final places = <(int, LirPlace)>[];
+  final places = <(int, CallPlace)>[];
   final fixed = fixedRoots(module);
 
   if (machine is Arm64Machine) {
@@ -108,7 +109,7 @@ void _emitArm64DispatchStubs(
 void _relocate(
   int Function(int) offset,
   List<ThrowTarget> targets,
-  List<(int, LirPlace)> places,
+  List<(int, CallPlace)> places,
 ) {
   for (var i = 0; i < targets.length; i++) {
     final handler = targets[i];
@@ -127,7 +128,7 @@ void _relocate(
 Map<String, Uint8List> _constants(
   LirModule module,
   List<ThrowTarget> targets,
-  List<(int, LirPlace)> places,
+  List<(int, CallPlace)> places,
 ) => {
   for (final data in module.data)
     if (!data.writable) data.name: data.bytes,

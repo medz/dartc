@@ -51,7 +51,7 @@ final class HirJump(final HirEdge edge) extends HirTerminator {
   @override
   List<HirValue> get inputs => const [];
   @override
-  List<HirEdge> get edges => [edge];
+  final List<HirEdge> edges = [edge];
 }
 
 final class HirBranch(
@@ -62,7 +62,7 @@ final class HirBranch(
   @override
   List<HirValue> get inputs => [condition];
   @override
-  List<HirEdge> get edges => [ifTrue, ifFalse];
+  final List<HirEdge> edges = [ifTrue, ifFalse];
 }
 
 final class HirReturn([final HirValue? value]) extends HirTerminator {
@@ -89,7 +89,7 @@ final class HirInvoke(
   @override
   List<HirValue> get inputs => call.inputs;
   @override
-  List<HirEdge> get edges => [onReturn, onThrow];
+  final List<HirEdge> edges = [onReturn, onThrow];
   @override
   List<HirType> implicit(HirEdge edge) =>
       identical(edge, onThrow) ? const [.reference, .reference] : [?call.type];

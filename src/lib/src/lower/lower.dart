@@ -61,7 +61,7 @@ LirModule lowerProgram(
   required Target target,
   void Function(Map<HirFunction, String>)? onSymbols,
 }) {
-  verifyHir(module);
+  assert(verifyHir(module));
   final layout = ObjectLayout(module);
   final shared = sharedMixinBodies(module, layout);
   final symbols = _symbols(module, shared);

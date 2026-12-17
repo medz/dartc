@@ -1,6 +1,7 @@
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
+import 'package:dartc_compiler/graph.dart';
 import 'package:dartc_compiler/hir.dart';
 
 import 'builder.dart';
@@ -151,7 +152,7 @@ final class ClosureTranslator(
     final unit = _builder.unit;
     final here = _builder.call(
       HirCall(_scope.runtime('placeHere'), [])
-        ..place = HirPlace(frameName, unit.uri, unit.lineAt(node.offset)),
+        ..place = CallPlace(frameName, unit.uri, unit.lineAt(node.offset)),
     )!;
     _builder.add(HirStore(place, closure, here));
     final value = _conversions.coerce(_builder.read(link), .reference);

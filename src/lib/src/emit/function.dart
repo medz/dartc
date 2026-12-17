@@ -1,3 +1,4 @@
+import 'package:dartc_compiler/graph.dart';
 import 'package:dartc_compiler/lir.dart';
 
 import 'allocate.dart';
@@ -22,7 +23,7 @@ final class FunctionEmitter(
   late final _registers = _machine.registers;
 
   /// Where calls return to, and where they are in the source.
-  final List<(int, LirPlace)> places = [];
+  final List<(int, CallPlace)> places = [];
   final List<ThrowTarget> throwTargets = [];
   late final _selection = Selection(function, _machine);
   late final _liveness = Liveness(function, _selection);

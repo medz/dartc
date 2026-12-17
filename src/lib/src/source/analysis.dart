@@ -111,7 +111,8 @@ final class Analysis(
       nativeTarget: true,
       loadLibraryCycle: LibraryContext.sourceCycles,
       configureAnalysisOptionsBuilder: ({required analysisOptionsBuilder}) {
-        analysisOptionsBuilder.sdkWarnings = false;
+        // Only errors refuse a program.
+        analysisOptionsBuilder.warning = false;
       },
     );
   }

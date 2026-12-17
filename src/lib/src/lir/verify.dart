@@ -12,7 +12,7 @@ final class LirError(final String message) implements Exception {
 }
 
 /// Throws [LirError] unless [module] satisfies every LIR rule.
-void verifyModule(LirModule module) {
+bool verifyModule(LirModule module) {
   final names = {
     textSymbol,
     handlerSymbol,
@@ -73,6 +73,7 @@ void verifyModule(LirModule module) {
   for (final function in module.functions) {
     _FunctionVerifier(module, names, objects, hasStackLimit, function).run();
   }
+  return true;
 }
 
 final class _FunctionVerifier(

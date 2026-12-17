@@ -134,6 +134,18 @@ final class HirModule(
   final Map<HirTypeTest, Set<HirClass>> tests = .unmodifiable(tests);
   final List<HirGlobal> globals = .unmodifiable(globals);
   final List<HirClass> classes = .unmodifiable(classes);
+
+  /// For each field, the classes of which it is the only one: those whose
+  /// boxes have it.
+  late final boxes = () {
+    final boxes = <HirField, Set<HirClass>>{};
+    for (final class_ in classes) {
+      if (class_.fields case [final field]) {
+        (boxes[field] ??= {}).add(class_);
+      }
+    }
+    return boxes;
+  }();
   final Map<HirSelector, Map<HirClass, HirFunction>> dispatch = .unmodifiable({
     for (final MapEntry(:key, :value) in dispatch.entries)
       key: Map<HirClass, HirFunction>.unmodifiable(value),

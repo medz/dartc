@@ -51,7 +51,7 @@ final class Jump(final LirEdge edge) extends LirTerminator {
   @override
   List<LirValue> get inputs => const [];
   @override
-  List<LirEdge> get edges => [edge];
+  final List<LirEdge> edges = [edge];
 }
 
 /// Takes [ifTrue] unless [condition] is 0.
@@ -63,7 +63,7 @@ final class Branch(
   @override
   List<LirValue> get inputs => [condition];
   @override
-  List<LirEdge> get edges => [ifTrue, ifFalse];
+  final List<LirEdge> edges = [ifTrue, ifFalse];
 }
 
 final class Return([final LirValue? value]) extends LirTerminator {
@@ -94,7 +94,7 @@ final class Invoke(
   @override
   List<LirValue> get inputs => const [];
   @override
-  List<LirEdge> get edges => [onReturn, onThrow];
+  final List<LirEdge> edges = [onReturn, onThrow];
   @override
   List<LirType> implicit(LirEdge edge) =>
       identical(edge, onThrow) ? const [.ref, .ref] : [?call.type];

@@ -100,7 +100,7 @@ final class _BodyCopy(
   required final List<HirFunction> around,
 
   /// Where the call is that this body replaces, if it does.
-  final HirPlace? site,
+  final CallPlace? site,
   required final Handler? handler,
 
   /// Goes on with what the function returns.
@@ -245,7 +245,7 @@ final class _BodyCopy(
   }
 
   /// [place] in this body, where it replaces a call.
-  HirPlace? _within(HirPlace? place) =>
+  CallPlace? _within(CallPlace? place) =>
       site == null ? place : place?.within(site!) ?? site;
 
   /// Makes [call] and goes on after it, if code comes there.
@@ -292,7 +292,7 @@ final class _BodyCopy(
     HirFunction target,
     List<HirValue> arguments,
     Handler? ending,
-    HirPlace? place, {
+    CallPlace? place, {
     bool onlyLeaves = false,
   }) {
     if (_policy.inlines(
@@ -415,7 +415,7 @@ final class _BodyCopy(
     HirFunction callee,
     List<HirValue> arguments,
     Handler? handler,
-    HirPlace? place,
+    CallPlace? place,
   ) {
     final scope = _emitter.place!.scope;
     final returns = <(Place, HirValue?)>[];

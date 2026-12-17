@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:dartc_compiler/graph.dart';
 import 'package:dartc_compiler/lir.dart';
 
 import 'unsupported.dart';
@@ -12,10 +13,10 @@ import 'unsupported.dart';
 /// function and file names. A directory gives the byte offset of each
 /// 16-frame block and the end. Names follow in groups of eight. Each record
 /// ends in the prefix length and the tagged total length, readable backwards.
-Uint8List encodePlaces(List<(int, LirPlace)> calls) {
-  final records = _Frames(), numbers = Map<LirPlace, int>.identity();
+Uint8List encodePlaces(List<(int, CallPlace)> calls) {
+  final records = _Frames(), numbers = Map<CallPlace, int>.identity();
   final known = <(int, int, int), int>{}, pairs = <(String, String), int>{};
-  int number(LirPlace place) {
+  int number(CallPlace place) {
     if (numbers[place] case final found?) return found;
     final outer = place.outer == null ? 0 : number(place.outer!) + 1;
     if (place.line >= 1 << 20) {
@@ -109,8 +110,8 @@ int _backwards(Uint8List into, int end, int value) {
 }
 
 BytesBuilder _indexCalls(
-  List<(int, LirPlace)> calls,
-  int Function(LirPlace) number,
+  List<(int, CallPlace)> calls,
+  int Function(CallPlace) number,
 ) {
   final starts = <int>[], runs = <int>[], bytes = <int>[];
   var count = 0, lastPc = 0, lastFrame = 0;

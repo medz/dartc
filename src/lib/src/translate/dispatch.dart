@@ -31,7 +31,7 @@ final class DispatchBuilder(
   final SourceUnit _unit,
 ) {
   final _tearOffs = <HirSelector>{};
-  final _world = World<InterfaceElement, HirSelector>(isSubclass);
+  final _world = World<InterfaceElement, HirSelector>(superclassesOf);
   final _selectors = <Object, HirSelector>{};
   final _shapes = <HirSelector, _Shape>{};
   final _entries = <HirSelector, Map<InterfaceElement, HirFunction>>{};
@@ -445,10 +445,11 @@ final class DispatchBuilder(
     final owner = element.enclosingElement;
     if (owner is! InterfaceElement) return null;
     final type = class_.thisType.asInstanceOf(owner);
-    return <ExecutableElement>[
-      ...?type?.methods,
-      ...?type?.setters,
-    ].where((own) => own.baseElement == element.baseElement).firstOrNull;
+    return switch (element) {
+      MethodElement() => type?.getMethod(element.lookupName!),
+      SetterElement() => type?.getSetter(element.name!),
+      _ => null,
+    };
   }
 
   /// A function called as [selector] says that does the work of

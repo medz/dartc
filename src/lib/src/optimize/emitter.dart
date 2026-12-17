@@ -133,25 +133,13 @@ final class Emitter(
     return null;
   }
 
-  /// For each field, the classes of which it is the only one: those whose
-  /// boxes have it.
-  late final _boxes = () {
-    final boxes = <HirField, Set<HirClass>>{};
-    for (final class_ in _module.classes) {
-      if (class_.fields case [final field]) {
-        (boxes[field] ??= {}).add(class_);
-      }
-    }
-    return boxes;
-  }();
-
   /// The classes of boxes that [object] is one of, if it is unboxed where code
   /// is: elsewhere code never comes. It is then not null either.
   Set<HirClass>? _unboxedAs(HirValue object, [Scope? scope]) {
     if ((scope ?? place!.scope)[unboxingOf(object)] case HirUnbox(
       :final field,
     )) {
-      return _boxes[field];
+      return _module.boxes[field];
     }
     return null;
   }

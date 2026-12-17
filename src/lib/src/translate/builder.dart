@@ -238,7 +238,7 @@ final class FunctionBuilder(
   /// Adds [calling], returning its result, if any.
   HirValue? call(HirCalling calling) {
     if (position case final at?) {
-      calling.place ??= HirPlace(frameName, unit.uri, unit.lineAt(at));
+      calling.place ??= CallPlace(frameName, unit.uri, unit.lineAt(at));
     }
     if (_handlers.isEmpty) {
       _block.add(calling);

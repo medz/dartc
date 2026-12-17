@@ -289,17 +289,24 @@ List<DartType> defaultTypesOf(
 
 /// Whether objects of [sub] are objects of [superclass] too.
 bool isSubclass(InterfaceElement sub, InterfaceElement superclass) =>
-    sub == superclass ||
-    sub.allSupertypes.any((type) => type.element == superclass) ||
-    _isHiddenSubclass(sub, superclass);
+    superclassesOf(sub).contains(superclass);
 
+/// The classes that objects of [sub] are of, with itself.
+///
 /// Every integer is one of those that the official runtime calls small. The
 /// class of functions does not tell that it implements another, and enums do
 /// not tell what they extend.
-bool _isHiddenSubclass(InterfaceElement sub, InterfaceElement superclass) =>
-    superclass.library.isDartCore &&
-    (superclass.name == '_Smi' && plainType(sub) == .integer ||
-        superclass.name == '_Enum' && sub is EnumElement ||
-        superclass.name == 'Function' &&
-            sub.library.isDartCore &&
-            sub.name == '_Closure');
+Set<InterfaceElement> superclassesOf(InterfaceElement sub) =>
+    _superclasses[sub] ??= {
+      sub,
+      for (final type in sub.allSupertypes) type.element,
+      if (plainType(sub) == .integer) ?_coreClass(sub, '_Smi'),
+      if (sub is EnumElement) ?_coreClass(sub, '_Enum'),
+      if (sub.library.isDartCore && sub.name == '_Closure')
+        ?_coreClass(sub, 'Function'),
+    };
+
+final _superclasses = Expando<Set<InterfaceElement>>();
+
+ClassElement? _coreClass(InterfaceElement from, String name) =>
+    from.library.typeProvider.objectElement.library.getClass(name);

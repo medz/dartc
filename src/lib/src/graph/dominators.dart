@@ -22,52 +22,60 @@ final class Dominators<B extends Object>(
 ) {
   /// The reachable blocks in reverse postorder.
   final List<B> order = reversePostorder(entry, successors);
-  final _parent = <B, B>{};
+  late final _rank = Map<B, int>.identity()
+    ..addEntries(order.indexed.map((e) => MapEntry(e.$2, e.$1)));
+
+  /// The rank of the parent of each block by rank, which is less than its own.
+  late final List<int> _parent;
 
   this {
-    final rank = {for (final (i, block) in order.indexed) block: i};
-    final predecessors = <B, List<B>>{};
-    for (final block in order) {
+    final parent = _parent = List.filled(order.length, -1);
+    final predecessors = [for (final _ in order) <int>[]];
+    var repeats = false;
+    for (final (rank, block) in order.indexed) {
       for (final next in successors(block)) {
-        (predecessors[next] ??= []).add(block);
+        final to = _rank[next]!;
+        predecessors[to].add(rank);
+        repeats |= to <= rank;
       }
     }
-    B meet(B a, B b) {
-      while (a != b) {
-        if (rank[a]! > rank[b]!) {
-          a = _parent[a]!;
-        } else {
-          b = _parent[b]!;
-        }
-      }
-      return a;
-    }
-
-    _parent[entry] = entry;
+    parent[0] = 0;
     bool changed;
     do {
       changed = false;
-      for (final block in order.skip(1)) {
-        final known = predecessors[block]!.where(_parent.containsKey);
-        final found = known.reduce(meet);
-        if (_parent[block] == found) continue;
-        _parent[block] = found;
+      for (var rank = 1; rank < parent.length; rank++) {
+        var found = -1;
+        for (var other in predecessors[rank]) {
+          if (parent[other] < 0) continue;
+          if (found < 0) found = other;
+          while (found != other) {
+            if (found > other) {
+              found = parent[found];
+            } else {
+              other = parent[other];
+            }
+          }
+        }
+        if (parent[rank] == found) continue;
+        parent[rank] = found;
         changed = true;
       }
-    } while (changed);
+      // One pass settles what has no edge that goes back.
+    } while (repeats && changed);
   }
 
   /// The last block that every path from the entry to [block] passes through
   /// before it, or itself if it is the entry.
-  B parentOf(B block) => _parent[block]!;
+  B parentOf(B block) => order[_parent[_rank[block]!]];
 
   /// Whether every path from the entry to [below] passes through [above].
   bool dominates(B above, B below) {
-    var block = below;
-    while (block != above) {
-      if (block == entry) return false;
-      block = _parent[block]!;
+    final top = _rank[above];
+    if (top == null) return false;
+    var rank = _rank[below]!;
+    while (rank > top) {
+      rank = _parent[rank];
     }
-    return true;
+    return rank == top;
   }
 }
