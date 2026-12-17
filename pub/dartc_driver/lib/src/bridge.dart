@@ -265,20 +265,25 @@ extension on _Codegen {
       return emit(lir);
     }
 
-    final claims = <int, Uint8List?>{};
-    Uint8List? guard(int bytes) => claims.putIfAbsent(bytes, () {
-      // The owner finishes laying out the isolate while emitting bodies.
-      // Resolve both the cursor and its collection policy at final layout.
-      if (!isolated.containsKey(heapState)) return null;
-      final claim = heap()?._plan.claim(bytes);
-      if (claim == null) return null;
-      if (_signatures != null) verifyLir(claim, {allocateInitialized: 2});
-      return emit(claim, fallback: allocateInitialized);
-    });
+    final claims = <(int, int), Uint8List?>{};
+    Uint8List? guard(int bytes, int written) =>
+        claims.putIfAbsent((bytes, written), () {
+          // The owner finishes laying out the isolate while emitting bodies.
+          // Resolve both the cursor and its collection policy at final layout.
+          if (!isolated.containsKey(heapState)) return null;
+          final claim = heap()?._plan.claim(bytes, written);
+          if (claim == null) return null;
+          if (_signatures != null) verifyLir(claim, {allocateInitialized: 2});
+          return emit(claim, fallback: allocateInitialized);
+        });
     return NativeCalls(
       callers.toSet(),
       body,
-      reservation: (symbol: HeapEntry.reserve.symbol, guard: guard),
+      reservation: (
+        symbol: HeapEntry.reserve.symbol,
+        payload: heapFormat.offsetOf(0),
+        guard: guard,
+      ),
     );
   }
 

@@ -99,7 +99,10 @@ final class Arm64Assembler([super.calls]) extends Assembler {
   }
 
   @override
-  void mov(int d, int m) => _emit(a64.move(d, m));
+  void mov(int d, int m) {
+    _emit(a64.move(d, m));
+    if (d != 31) noteResultMove(offset - 4, d, m);
+  }
 
   void add(int d, int n, int m) => _emit(a64.addRegisters(d, n, m));
   void sub(int d, int n, int m) => _emit(a64.subRegisters(d, n, m));
@@ -263,6 +266,7 @@ final class Arm64Assembler([super.calls]) extends Assembler {
       _emit(a64.loadWord(float ? t + a64.d0 : t, n, _scaled(.i64, offset)));
   void store(int t, int n, int offset, {bool float = false}) {
     _emit(a64.store(float ? t + a64.d0 : t, n, _scaled(.i64, offset)));
+    noteResultStore(this.offset - 4, n, offset);
   }
 
   static bool pairReaches(int offset) =>
@@ -328,6 +332,7 @@ final class Arm64Assembler([super.calls]) extends Assembler {
       t = scratch;
     }
     _emit(a64.storeSized(t, n, width.bytes, scaled) | _bank(width));
+    if (width.bytes == 8) noteResultStore(this.offset - 4, n, offset);
   }
 
   void neon(Neon op, int d, int n, [int m = 0]) =>
@@ -355,7 +360,7 @@ final class Arm64Assembler([super.calls]) extends Assembler {
 
   @override
   void call(String symbol) {
-    noteRequest(symbol, 1);
+    noteRequest(symbol, 1, 0, 4);
     _refs.add(Relocation(offset, .call26, symbol));
     _emit(a64.call(0));
   }

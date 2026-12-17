@@ -22,14 +22,45 @@ final class Assembly(
 /// A stream of selected instructions with physical register operands.
 /// Targets expose their own arithmetic, conditions and addressing modes.
 abstract base class Assembler([final NativeCalls? calls]) {
-  final _requests = <int, int>{};
+  final _requests = <int, _Request>{};
+  _Request? _pending;
 
   /// A bound label invalidates the literal. Never infer a byte count
   /// from an instruction elsewhere in the stream or from another edge.
-  void noteRequest(String symbol, int sizeRegister) {
-    if (calls?.reservation?.symbol == symbol) {
-      if (literalOf(sizeRegister) case final bytes?) _requests[offset] = bytes;
+  void noteRequest(String symbol, int sizeRegister, int result, int length) {
+    final service = calls?.reservation;
+    if (service != null && service.symbol == symbol) {
+      if (literalOf(sizeRegister) case final bytes?) {
+        _pending = _requests[offset] = _Request(
+          bytes,
+          offset + length,
+          result,
+          service.payload,
+        );
+      }
     }
+  }
+
+  /// A gap means some intervening instruction may have accessed or
+  /// published the object. No proof crosses a call, branch or bound label.
+  void noteResultMove(int before, int destination, int source) {
+    final r = _pending;
+    if (r == null || before != r.next || source != r.base) return;
+    r.base = destination;
+    r.next = offset;
+  }
+
+  void noteResultStore(int before, int base, int displacement) {
+    final r = _pending;
+    if (r == null ||
+        before != r.next ||
+        base != r.base ||
+        displacement != r.written ||
+        r.written + 8 > r.bytes) {
+      return;
+    }
+    r.written += 8;
+    r.next = offset;
   }
 
   int get offset;
@@ -64,6 +95,7 @@ abstract base class Assembler([final NativeCalls? calls]) {
 
   void bind(CodeLabel label) {
     _at = -1;
+    _pending = null;
     label._offset = offset;
   }
 

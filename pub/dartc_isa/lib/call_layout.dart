@@ -7,8 +7,22 @@ part of 'dartc_isa.dart';
 final class NativeCalls(
   final Set<String> callers,
   final Uint8List? Function(String) body, {
-  final ({String symbol, Uint8List? Function(int bytes) guard})? reservation,
+  final ({
+    String symbol,
+    int payload,
+    Uint8List? Function(int bytes, int written) guard,
+  })?
+  reservation,
 });
+
+/// Follow the returned pointer only while the continuation consists of
+/// moves from it and consecutive full-word stores into the payload.
+final class _Request(
+  final int bytes,
+  var int next,
+  var int base,
+  var int written,
+);
 
 /// Drop a final tail jump to leave the original call at exactly the same
 /// relative position. A successful claim jumps past the call. No other
@@ -75,7 +89,7 @@ final class CallLayout._(final CodePages code, final List<Relocation> refs) {
       final request = assembler._requests[pc];
       if (request == null && shared.contains(r.symbol)) continue;
       final bytes = request != null
-          ? calls.reservation!.guard(request)
+          ? calls.reservation!.guard(request.bytes, request.written)
           : calls.body(r.symbol);
       if (bytes != null) {
         sites[r] = (pc, starts[i - 1].key, bytes, request != null);

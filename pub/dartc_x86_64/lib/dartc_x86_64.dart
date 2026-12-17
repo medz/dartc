@@ -262,6 +262,7 @@ final class X64Assembler([super.calls]) extends Assembler {
   void mov(int d, int m) {
     final before = offset;
     _reg(0x89, m, d);
+    noteResultMove(before, d, m);
     if (keepLiteral(before, d)) {
       if (d == _dividend) _dividend = -1;
       if (d == rax) _dividend = m;
@@ -414,7 +415,11 @@ final class X64Assembler([super.calls]) extends Assembler {
   void load(int d, Memory at, {bool float = false}) =>
       _memory(float ? 0xf20f10 : 0x8b, d, at, wide: !float);
   void store(int s, Memory at, {bool float = false}) {
+    final before = offset;
     _memory(float ? 0xf20f11 : 0x89, s, at, wide: !float);
+    if (at.index == null && at._symbol == null) {
+      noteResultStore(before, at.base, at.offset);
+    }
   }
 
   void loadWidth(Access width, int d, Memory at) {
@@ -490,7 +495,7 @@ final class X64Assembler([super.calls]) extends Assembler {
 
   @override
   void call(String symbol) {
-    noteRequest(symbol, rsi);
+    noteRequest(symbol, rsi, rax, 5);
     _byte(0xe8);
     _symbol(.call32, symbol);
   }

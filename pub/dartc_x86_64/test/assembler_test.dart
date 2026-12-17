@@ -3,6 +3,8 @@ import 'package:dartc_x86_64/dartc_x86_64.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('only adjacent stores to the result cover its fields', _reservation);
+
   test('leaf growth widens a jump and preserves a tail relocation', () {
     final body = (X64Assembler()..constant(0, 1 << 40)).finish().text;
     final calls = NativeCalls({'outer'}, (_) => body.bytes);
@@ -109,4 +111,33 @@ void _encodingTests() {
     expect(code.text.symbols['end'], bytes.length);
     expect(code.finalOffset!(126), 129);
   });
+}
+
+void _reservation() {
+  final ends = <int>[];
+  Null guard(int bytes, int end) {
+    expect(bytes, 24);
+    ends.add(end);
+    return null;
+  }
+
+  final reserve = (symbol: 'reserve', payload: 8, guard: guard);
+  final a = X64Assembler(
+    NativeCalls({'outer'}, (_) => null, reservation: reserve),
+  );
+  for (final index in [null, 3]) {
+    a
+      ..constant(X64Assembler.rsi, 24)
+      ..call('reserve')
+      ..mov(1, X64Assembler.rax)
+      ..store(3, const Memory(1, offset: 8))
+      ..store(2, Memory(1, offset: 16, index: index));
+  }
+  a
+    ..constant(X64Assembler.rsi, 24)
+    ..call('reserve')
+    ..load(3, const Memory(0, offset: 8))
+    ..store(3, const Memory(0, offset: 8))
+    ..finish({'outer': 0});
+  expect(ends, [24, 16, 8]);
 }

@@ -111,7 +111,9 @@ final class HeapPlan(
   /// Emit the same claim as the allocator for a fixed-size instance
   /// whose whole payload fits one pair of stores. At the edge of the
   /// run the caller still supplies both original arguments and roots.
-  LirFunction? claim(int bytes) {
+  /// [written] is the end of the prefix the caller writes immediately,
+  /// before it can read, publish or collect the new object.
+  LirFunction? claim(int bytes, int written) {
     if (everyAllocation ||
         _rootless ||
         bytes != heapFormat.allocationSize(1) &&
@@ -123,10 +125,12 @@ final class HeapPlan(
     final done = f.block(1);
     final heap = entry.add(DataAddress(heapState));
     final (cursor, _, _) = _claim(entry, fits, slow, heap, entry.number(bytes));
-    final zero = fits.number(0);
     fits.add(StoreWord(cursor, entry.parameters.first, .word));
-    for (var at = heapFormat.offsetOf(0); at < bytes; at += 8) {
-      fits.add(InitializeWord(cursor, zero, at));
+    if (written < bytes) {
+      final zero = fits.number(0);
+      for (var at = written; at < bytes; at += 8) {
+        fits.add(InitializeWord(cursor, zero, at));
+      }
     }
     fits.end = Jump(done.edge([cursor]));
     slow.end = Return(
