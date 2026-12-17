@@ -77,7 +77,11 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
     events: events,
     initial: initial,
   );
-  final entry = command == null ? null : compile(command);
+  // The command is public and the first private body has no predecessor
+  // with which it could share an address.
+  final entry = command == null
+      ? null
+      : compile(command).before(code.fragments.first.symbol);
   if (entry != null) code.fragments.insert(0, entry);
   // Runtime helpers can also allocate. Include their calls and maps
   // before selecting the collector and its frame reader.

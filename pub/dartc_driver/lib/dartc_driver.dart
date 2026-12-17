@@ -19,7 +19,7 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/word_builder.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/verify.dart';
-import 'package:dartc_isa/dartc_isa.dart' show NativeCalls, callInstructions;
+import 'package:dartc_isa/dartc_isa.dart' show NativeCalls;
 import 'package:dartc_isa/allocation.dart'
     show
         calleeFrameBound,

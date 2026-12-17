@@ -62,6 +62,29 @@ final class Fragment._(
 
   final List<Safepoint> safepoints = .unmodifiable(safepoints);
 
+  /// Place this fragment immediately before [next] in a final image. A
+  /// tail branch then has no work to do. Calls that set a return address
+  /// must stay, even when their displacement would also be zero.
+  Fragment before(String next) {
+    final end = code.length - 4;
+    for (final r in relocations) {
+      if (r.offset != end || r.symbol != next || r.addend != 0) continue;
+      final size = switch (r.kind) {
+        .call32 when end > 0 && code[end - 1] == 0xe9 => end - 1,
+        .call26 when code[end + 3] & 0xfc == 0x14 => end,
+        _ => 0,
+      };
+      if (size == 0) break;
+      return Fragment._(
+        symbol,
+        Uint8List.sublistView(code, 0, size).asUnmodifiableView(),
+        .unmodifiable(relocations.where((other) => other != r)),
+        safepoints,
+      );
+    }
+    return this;
+  }
+
   static Iterable<Relocation> _arm64(
     Uint8List code,
     Iterable<CallSite> calls,

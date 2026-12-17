@@ -247,11 +247,11 @@ extension on _Codegen {
         .x64 => x64.inlineFragment(lir, isolated),
       };
       if (code == null || code.code.isEmpty) return null;
-      return callInstructions(
-        code,
-        fallback?.name,
-        x64: target.architecture == .x64,
-      );
+      // A failed reservation must fall through to the original call.
+      // The continuation and its stack map stay with that call.
+      if (fallback != null && code.relocations.length != 1) return null;
+      final placed = fallback == null ? code : code.before(fallback.name);
+      return placed.relocations.isEmpty ? placed.code : null;
     }
 
     Uint8List? body(String symbol) {

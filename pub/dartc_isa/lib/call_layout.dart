@@ -24,34 +24,6 @@ final class _Request(
   var int written,
 );
 
-/// Drop a final tail jump to leave the original call at exactly the same
-/// relative position. A successful claim jumps past the call. No other
-/// relocation, spill, saved register or register move can survive the join.
-Uint8List? callInstructions(
-  Fragment code,
-  String? fallback, {
-  required bool x64,
-}) {
-  final refs = code.relocations;
-  final bytes = code.code;
-  if (fallback == null) return refs.isEmpty ? bytes : null;
-  if (refs.length != 1) return null;
-  final ref = refs.single;
-  if (!ref.kind.isCall ||
-      ref.symbol != fallback ||
-      ref.addend != 0 ||
-      ref.offset != bytes.length - 4) {
-    return null;
-  }
-  final pc = ref.offset - (x64 ? 1 : 0);
-  if (x64
-      ? bytes[pc] != 0xe9
-      : ByteData.sublistView(bytes).getUint32(pc, .little) != 0x14000000) {
-    return null;
-  }
-  return Uint8List.sublistView(bytes, 0, pc);
-}
-
 /// An inline leaf consumes its target’s sole reference. A reservation
 /// leaves its collecting call in place. Local edges, calls and metadata
 /// use the same offset map.

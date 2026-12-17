@@ -204,8 +204,15 @@ the step need no more definitions than it removes. The rewritten exit
 can leave an unused comparison. Follow the inputs of retained operations
 and transfers back through tests and literals. Each visited definition
 leaves the candidate table once. Drop only those still in it.
-A dynamic trip count
-still allows independent scalar calls to run on separate native threads.
+With a dynamic upper bound and a zero start, a pure loop can process
+whole groups and leave the remaining iterations to the original loop.
+If an addition observes each masked value, take the first difference
+`d = x' - x`. Then `d' = a*d + b` modulo the mask plus one. The
+[optimizer](pub/dartc_optimize/lib/src/affine.dart) derives each prefix
+from the same `x` and `d` and masks it before the addition. When a shifted
+add can compute the scalar update directly, it can instead keep the mask
+off the recurrence. Both forms retain the original empty range and
+permit independent scalar calls to run on separate native threads.
 
 ```text
 entry(x: DartInt, y: DartInt):
@@ -294,6 +301,15 @@ A [return expression](https://github.com/dart-lang/language/blob/6a254a68b6ef355
 For example, an integer returned through such an entry uses a shared
 heap object. Both callers use the [same heap](#heap-and-collection) when
 the callee allocates, mutates an argument or collects before returning.
+
+An allocation with a fixed one- or two-word payload can use the
+[shared cursor](pub/dartc_runtime/lib/src/heap.dart) at the call site.
+The header and any unwritten payload are initialized before the result
+escapes. A word needs no clearing only if a consecutive full-word store
+through the result or its copy initializes it before any other operation.
+When the run is full, the original call still has both arguments, its
+live roots and its return address in the final frame table. Forced
+collection always takes that call, including the first allocation.
 
 An imported Dart call can throw, collect or change observable state. It
 ends a parallel group and executes on the caller thread. An open integer
