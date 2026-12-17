@@ -58,10 +58,8 @@ final class GlobalTable(
     final name = element.displayName;
     final slot = _scope.linked?.bindings[element];
     final initial = switch (slot) {
-      null =>
-        element.isLate && initializer == null
-            ? null
-            : _initial(type, initializer),
+      null when element.isLate && initializer == null => null,
+      null => _initial(type, initializer),
       _ => slot.initial == null ? null : Constant(slot.initial),
     };
     if (initial != null) {

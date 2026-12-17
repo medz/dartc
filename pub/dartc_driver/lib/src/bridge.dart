@@ -40,19 +40,6 @@ typedef EmitDart = Future<CompiledCode> Function(
   SsaCodeContract? contract,
 });
 
-/// A runtime service and a source body have the same lookup at a call site.
-extension DartEntries on DartLibrary {
-  DartEntry? entryFor(ExecutableElement element) {
-    if (transfer != null &&
-        element is TopLevelFunctionElement &&
-        element.name == moveMemory.name &&
-        element.library.uri.toString() == 'dart:_internal') {
-      return transfer;
-    }
-    return entries[element];
-  }
-}
-
 extension DartLinkage on ObjectPlan {
   /// Prepare functions whose callers own binding storage and check the
   /// stack. Only bounded call trees may be entered without another check.
