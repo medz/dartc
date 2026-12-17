@@ -1,0 +1,9 @@
+name: c_add
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  code_assets: ^2.2.0
+  hooks: ^2.2.0
