@@ -253,9 +253,8 @@ final class FunctionEmitter(
       for (final group in _savedGroups) {
         _words.add(_access(group, load: true));
       }
-      _words
-        ..add(addImmediate(sp, frame, 0))
-        ..add(popFrame);
+      if (_extra != 0) _words.add(addImmediate(sp, frame, 0));
+      _words.add(popFrame);
     }
   }
 
@@ -494,7 +493,11 @@ final class FunctionEmitter(
       case SubI64(:final left, :final right):
         _words.add(switch (_immediate(right, negated: true)) {
           final immediate? => addConstant(d, _read(left, _left), immediate),
-          null => subRegisters(d, _read(left, _left), _read(right, _right)),
+          null => subRegisters(
+            d,
+            _wordRegister(left, _left),
+            _read(right, _right),
+          ),
         });
       case MulI64():
         _multiply(d, op);

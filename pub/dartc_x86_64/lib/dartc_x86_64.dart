@@ -273,7 +273,18 @@ final class X64Assembler([super.calls]) extends Assembler {
       signed ? _reg(0x63, d, m) : _reg(0x8b, d, m, wide: false);
   void moveIf(X64Condition condition, int d, int m) =>
       _reg(0x0f40 | condition.bits, d, m);
-  void binary(Alu op, int d, int m) => _reg(op.bits << 3 | 1, m, d);
+  void binary(Alu op, int d, int m) {
+    final before = offset;
+    _reg(op.bits << 3 | 1, m, d);
+    _keepScratch(before, d);
+  }
+
+  // A scratch immediate can survive unrelated ALU operations. The
+  // dividend pattern, on the other hand, needs adjacent instructions.
+  void _keepScratch(int before, int d) {
+    if (keepLiteral(before, d)) _dividend = -1;
+  }
+
   void binaryAt(Alu op, Memory at, int m) => _memory(op.bits << 3 | 1, m, at);
   void binaryImmediate(Alu op, int d, int value) {
     if (!isImmediate(value)) throw RangeError.value(value);
@@ -378,9 +389,11 @@ final class X64Assembler([super.calls]) extends Assembler {
   void multiplyAt(int d, Memory m) => _memory(0x0faf, d, m);
   void imulImmediate(int d, int m, int value) {
     if (!isImmediate(value)) throw RangeError.value(value);
+    final before = offset;
     final short = value.bitLength < 8;
     _reg(short ? 0x6b : 0x69, d, m);
     short ? _byte(value) : _int32(value);
+    _keepScratch(before, d);
   }
 
   // Both scans set ZF on zero with an undefined destination. After BSR
@@ -404,7 +417,12 @@ final class X64Assembler([super.calls]) extends Assembler {
   void extendByte(int d, int m) =>
       _reg(0x0fb6, d, m, wide: false, byte: m >= 4);
 
-  void lea(int d, Memory at) => _memory(0x8d, d, at);
+  void lea(int d, Memory at) {
+    final before = offset;
+    _memory(0x8d, d, at);
+    _keepScratch(before, d);
+  }
+
   void compare(int n, Memory at) => _memory(0x3b, n, at);
 
   void _compareByteToZero(Memory at) {

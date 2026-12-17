@@ -285,6 +285,25 @@ void _scaled() {
 }
 
 void _integerTests() {
+  test('one division supplies a quotient and its own remainder', () {
+    const id = (library: 'test', name: 'digits');
+    final f = WordBuilder(id), b = f.block(1);
+    final x = b.parameters.single, base = b.number(10);
+    final q = b.add(UnsignedDivideI64(x, base));
+    final r = b.add(SubProductI64(x, q, base));
+    b.end = Return(b.add(AddI64(q, r)));
+    final bytes = compileFunction(f.finish(), id.name, (d) => d.name).code;
+    // DIV R11 leaves both RAX and RDX ready for ADD.
+    expect(bytes.skipWhile((v) => v != 0xf7), [
+      0xf7,
+      0xf3,
+      0x48,
+      1,
+      0xd0,
+      0xc3,
+    ]);
+  });
+
   test('the base and scaled index can name the same factor', _scaled);
 
   test('an unobserved product and offset share a single address', () {

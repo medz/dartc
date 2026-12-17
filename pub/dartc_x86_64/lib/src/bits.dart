@@ -39,10 +39,13 @@ extension on _Emitter {
   // Flags have no live range between LIR operations. Use destructive
   // arithmetic for an expiring operand and LEA for three distinct places.
   void _add(int d, ValueId left, ValueId right) {
+    if (_immediate(left) != null && _immediate(right) == null) {
+      (left, right) = (right, left);
+    }
     final base = _read(left, _tmp);
     if (_immediate(right) case final n?) {
-      if (d == base && n == 1) {
-        a._reg(0xff, 0, d);
+      if (d == base && (n == 1 || n == -1)) {
+        a._reg(0xff, n > 0 ? 0 : 1, d);
       } else {
         a.lea(d, Memory(base, offset: n));
       }
@@ -75,7 +78,19 @@ extension on _Emitter {
   // Return the first unconsumed definition.
   int _combine(List<(ValueId, WordOp)> ops, int i) {
     final (id, op) = ops[i];
-    if ((op is MulI64 || op is AndI64) && alloc.uses(id) == 1) {
+    // DIV writes both words. Its register file reserves RDX even
+    // while the quotient is moved into its allocated location.
+    if (op is UnsignedDivideI64 &&
+        _shift(alloc.constants[op.right]) == null &&
+        alloc.locations[id] != const Location.inRegister(_dx)) {
+      if (alloc.remainder(ops, i) case final result?) {
+        _operation(id, op);
+        _write(result, _dx);
+        return i + 2;
+      }
+    }
+    if ((op is MulI64 || op is AndI64 || op is AddI64 || op is StackSpace) &&
+        alloc.uses(id) == 1) {
       var j = i + 1;
       while (j < ops.length && !alloc.needed(ops[j].$1, ops[j].$2)) {
         j++;
@@ -108,6 +123,17 @@ extension on _Emitter {
       if (shift == null || shift > 3 || offset == null) return false;
       final n = _read(op.left, _tmp);
       a.lea(d, Memory(n, index: n, shift: shift, offset: offset));
+    } else if (op is AddI64 && use is AddI64 && use.left == id) {
+      final offset = _immediate(use.right);
+      if (offset == null || _immediate(op.right) != null) return false;
+      final base = _read(op.left, _tmp), index = _read(op.right, _other);
+      a.lea(d, Memory(base, index: index, offset: offset));
+    } else if (op is StackSpace && use is AddI64 && use.left == id) {
+      final offset = _immediate(use.right);
+      if (offset == null) return false;
+      final total = alloc.buffers[id]! + offset;
+      if (!X64Assembler.isImmediate(total)) return false;
+      a.lea(d, Memory(_sp, offset: total));
     } else if (op is AndI64 && use is SelectI64) {
       final test = alloc.comparisons[use.condition];
       final mask = _immediate(op.right);
@@ -137,6 +163,41 @@ extension on _Emitter {
     }
     if (!place.isRegister) _store(d, place.slot);
     return true;
+  }
+
+  // The zero test of a difference can branch directly on CMP.
+  X64Condition? _branchOnArithmetic(WordOp op) {
+    if (op is SubI64) return _compare(EqualI64(op.left, op.right)).inverse;
+    if (op is AddI64) {
+      final offset = _immediate(op.right);
+      if (offset != null && X64Assembler.isImmediate(-offset)) {
+        a.binaryImmediate(.cmp, _read(op.left, _tmp), -offset);
+        return .notEqual;
+      }
+    }
+    return null;
+  }
+
+  // XOR must precede the test. No input of the condition or the
+  // surviving alternative may be in the register that it clears.
+  void _choose(int d, ValueId condition, ValueId yes, ValueId no) {
+    final clear = _immediate(yes) == 0;
+    final alternative = clear ? no : yes;
+    bool occupies(ValueId value) =>
+        alloc.locations[value] == Location.inRegister(d);
+    if (d != _tmp &&
+        (clear || _immediate(no) == 0) &&
+        !occupies(alternative) &&
+        !occupies(condition)) {
+      final op = alloc.comparisons[condition];
+      if (op == null || !occupies(op.left) && !occupies(op.right)) {
+        a._reg(0x31, d, d, wide: false);
+        final test = _condition(condition);
+        a.moveIf(clear ? test.inverse : test, d, _read(alternative, _other));
+        return;
+      }
+    }
+    _select(d, yes, no, _condition(condition));
   }
 
   void _select(int d, ValueId ifTrue, ValueId ifFalse, X64Condition holds) {
@@ -214,7 +275,14 @@ extension on _Emitter {
         a.extendByte(d, _read(left, _tmp));
       } else {
         _into(d, left);
-        a.binaryImmediate(kind, d, n);
+        // A register AND saves at least three bytes per imm32. Two
+        // such uses pay for loading the six-byte scratch constant.
+        if (n > 127 && alloc.uses(right) > 2) {
+          if (a.literalOf(_other) != n) a.constant(_other, n);
+          a.binary(kind, d, _other);
+        } else {
+          a.binaryImmediate(kind, d, n);
+        }
       }
     } else if (alloc.locations[right] == Location.inRegister(d)) {
       a.binary(kind, d, _read(left, _other));

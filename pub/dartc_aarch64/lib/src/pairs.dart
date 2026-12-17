@@ -18,7 +18,56 @@ extension on FunctionEmitter {
       _update(update);
       return 4;
     }
-    return i + 1 < defs.length && _paired(defs[i], defs[i + 1]) ? 2 : 0;
+    if (i + 1 == defs.length) return 0;
+    final (id, first) = defs[i];
+    var j = i + 1;
+    if (first is StackSpace) {
+      while (j < defs.length && defs[j].$2 is ConstI64) {
+        j++;
+      }
+      if (j == defs.length) return 0;
+    }
+    final (out, next) = defs[j];
+    if (_allocation.uses(id) == 1 && _allocation.uses(out) != 0) {
+      if (first is StackSpace && next is AddI64 && next.left == id) {
+        final offset = _allocation.constants[next.right];
+        if (offset != null && offset >= 0 && offset <= first.bytes) {
+          final d = _target(out);
+          _relative(d, sp, _bufferBase + _allocation.buffers[id]! + offset);
+          _write(out, d);
+          return j - i + 1;
+        }
+      }
+      if (first is SubI64 &&
+          _allocation.constants[first.left] == 0 &&
+          next is SelectI64 &&
+          next.ifTrue == id &&
+          next.ifFalse == first.right) {
+        final d = _target(out);
+        final holds = _condition(next.condition);
+        _words.add(negateIf(d, _read(first.right, _left), holds));
+        _write(out, d);
+        return 2;
+      }
+    }
+    if (first is UnsignedDivideI64 &&
+        _allocation.remainder(defs, i) != null &&
+        _allocation.uses(out) != 0 &&
+        _allocation.locations[id]!.isRegister) {
+      final divisor = _allocation.constants[first.right];
+      if (divisor != null && exponentOf(divisor) == null) {
+        // The dividend remains live until MSUB. Neither the quotient
+        // nor the dividend occupies the reserved constant register.
+        final n = _read(first.left, _left), m = _read(first.right, _right);
+        final q = _target(id), d = _target(out);
+        _words
+          ..add(divideUnsigned(q, n, m))
+          ..add(subtractProduct(d, q, m, n));
+        _write(out, d);
+        return 2;
+      }
+    }
+    return _paired(defs[i], defs[i + 1]) ? 2 : 0;
   }
 
   (ValueId, int)? _factor(MulI64 op) {

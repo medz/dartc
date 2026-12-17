@@ -5,19 +5,6 @@ int? _shift(int? bits) => bits != null && bits > 0 && bits & (bits - 1) == 0
     ? bits.bitLength - 1
     : null;
 
-RegisterFile _file(LirFunction function, bool isolated) {
-  final numbers = <ValueId, int>{};
-  for (final block in function.blocks) {
-    for (final (id, op) in block.definitions) {
-      if (op is ConstI64) numbers[id] = op.bits;
-      if (op is UnsignedDivideI64 && _shift(numbers[op.right]) == null) {
-        return isolated ? _localDivision : _division;
-      }
-    }
-  }
-  return isolated ? _local : _ordinary;
-}
-
 /// Compiles one LIR function using the System V AMD64 calling convention.
 Fragment compileFunction(
   LirFunction function,
@@ -47,7 +34,7 @@ final class _Emitter(
   final a = X64Assembler();
   late final alloc = RegisterAllocation(
     function,
-    _file(function, isolated.isNotEmpty),
+    isolated.isNotEmpty ? _local : _ordinary,
     isolated: isolated,
     isolate: 15,
     immediateCopies: true,
@@ -83,8 +70,24 @@ final class _Emitter(
           }
         }
         if (!alloc.needed(id, op)) continue;
+        if (block.end case Branch(:final condition)
+            when j + 1 == ops.length &&
+                alloc.uses(id) == 1 &&
+                condition == id) {
+          comparison = _branchOnArithmetic(op);
+          if (comparison != null) break;
+        }
         if (op is! LoadWord) {
           _operation(id, op);
+          // SUB sets ZF from the same word the branch would test.
+          // Moving the result to its allocated place leaves ZF intact.
+          if (block.end case Branch(:final condition)
+              when j + 1 == ops.length &&
+                  condition == id &&
+                  op is SubI64 &&
+                  _immediate(op.right) == null) {
+            comparison = .notEqual;
+          }
           continue;
         }
         final source =
@@ -161,7 +164,7 @@ final class _Emitter(
     final saved = alloc.saved;
     // A single load and leave are shorter than resetting SP to pop
     // one word. Two or more pops recover the cost of the adjustment.
-    if (saved.length < 2) {
+    if (saved.isEmpty || saved.length == 1 && localBytes != 8) {
       if (saved.isNotEmpty) a.load(saved.single, _place(0));
       a.leave();
       return;
@@ -229,6 +232,8 @@ final class _Emitter(
     final d = _register(to);
     if (from == null && bits == 0 && d < _xmm) {
       a._reg(0x31, d, d, wide: false);
+    } else if (from == null && bits == -1 && d < _xmm) {
+      a.binaryImmediate(.or, d, -1);
     } else if (from == null) {
       _constant(d, bits!);
     } else if (from.isRegister) {
@@ -442,7 +447,7 @@ final class _Emitter(
           ..setByte(d, condition)
           ..extendByte(d, d);
       case SelectI64(:final condition, :final ifTrue, :final ifFalse):
-        _select(d, ifTrue, ifFalse, _condition(condition));
+        _choose(d, condition, ifTrue, ifFalse);
       case StackSpace():
         a.lea(d, Memory(_sp, offset: alloc.buffers[id]!));
       case DataAddress(:final symbol):
@@ -491,7 +496,7 @@ final class _Emitter(
     } else {
       _into(_ax, left);
       a
-        ..binary(.xor, _dx, _dx)
+        .._reg(0x31, _dx, _dx, wide: false)
         ..divideUnsigned(_read(right, _other));
       _copy(d, _ax);
     }

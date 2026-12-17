@@ -108,19 +108,39 @@ extension on FunctionEmitter {
     final yesMoves = _allocation.edgeMoves(yes),
         noMoves = _allocation.edgeMoves(no);
     final zero = _zeroTested(condition);
-    final holds = zero == null && _allocation.comparisons.containsKey(condition)
-        ? _condition(condition)
+    final compare = _allocation.comparisons[condition];
+    final sign =
+        compare is SignedLessI64 && _allocation.constants[compare.right] == 0
+        ? compare.left
         : null;
-    final tested = holds == null ? _read(zero ?? condition, _left) : 0;
-    int branchOn(bool expected, int distance) => holds == null
-        ? branchIfZero(tested, distance, ifNonzero: expected != (zero != null))
-        : branchIf(expected ? holds : holds.inverse, distance);
+    final holds = zero == null && sign == null && compare != null
+        ? _compare(compare)
+        : null;
+    final tested = holds == null ? _read(sign ?? zero ?? condition, _left) : 0;
+    int branchOn(bool expected, int distance) {
+      if (holds != null) {
+        return branchIf(expected ? holds : holds.inverse, distance);
+      }
+      if (sign != null) {
+        return branchOnSign(tested, distance, negative: expected);
+      }
+      return branchIfZero(
+        tested,
+        distance,
+        ifNonzero: expected != (zero != null),
+      );
+    }
+
     void jumpIf(bool expected, Object label) {
       if (far) {
         _words.add(branchOn(!expected, 2));
         _jump(label);
       } else {
-        _fixup(label, 19, (distance) => branchOn(expected, distance));
+        _fixup(
+          label,
+          sign == null ? 19 : 14,
+          (distance) => branchOn(expected, distance),
+        );
       }
     }
 

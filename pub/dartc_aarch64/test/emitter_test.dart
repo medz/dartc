@@ -12,6 +12,8 @@ List<int> _words(LirFunction fn) {
 }
 
 void main() {
+  test('a live sign can choose the magnitude and decide the exit', _sign);
+
   test('a select uses the zero register and the flags of an adjacent AND', () {
     const v = ValueId.new;
     for (final mask in [63, null]) {
@@ -66,4 +68,32 @@ void main() {
     expect(instructions(33).first, 0x8b001400); // ADD X0, X0, X0, LSL #5
     expect(instructions(31, keep: true), isNot(contains(0xcb000031)));
   });
+}
+
+void _sign() {
+  const v = ValueId.new, b = BlockId.new;
+  final fn = LirFunction(
+    (library: 'test', name: 'magnitude'),
+    [
+      BasicBlock(
+        b(0),
+        [v(0)],
+        [
+          (v(1), ConstI64(0)),
+          (v(2), SignedLessI64(v(0), v(1))),
+          (v(3), SubI64(v(1), v(0))),
+          (v(4), SelectI64(v(2), v(3), v(0))),
+        ],
+        Branch(v(2), Edge(b(1)), Edge(b(2))),
+      ),
+      BasicBlock(b(1), [], [], Return(v(4))),
+      BasicBlock(b(2), [], [], Return(v(1))),
+    ],
+  );
+  final words = _words(fn);
+  // CSNEG with GE as the non-negated condition. The following test
+  // branches on bit 63 of the original input, not on the magnitude.
+  expect(words[1] & ~31, 0xda80a400);
+  expect(words[1] & 31, isNot(0));
+  expect(words[2] & 0xff00001f, 0xb6000000);
 }

@@ -153,6 +153,10 @@ int shiftRight(int d, int n, int shift) =>
 int select(int d, int n, int m, Condition condition) =>
     0x9a800000 | m << 16 | condition.bits << 12 | n << 5 | d;
 
+/// CSNEG chooses n or its word-width negation.
+int negateIf(int d, int n, Condition condition) =>
+    0xda800400 | n << 16 | condition.inverse.bits << 12 | n << 5 | d;
+
 /// One where [condition] holds, and otherwise zero.
 int setIf(int d, Condition condition) =>
     0x9a800400 | zero << 16 | condition.inverse.bits << 12 | zero << 5 | d;
@@ -256,6 +260,10 @@ int branchIf(Condition condition, int distance) =>
 /// `cbnz`, or `cbz` where not [ifNonzero].
 int branchIfZero(int t, int distance, {required bool ifNonzero}) =>
     (ifNonzero ? 0xb5000000 : 0xb4000000) | (distance & 0x7ffff) << 5 | t;
+
+/// TBNZ or TBZ on bit 63 with a signed 14-bit instruction offset.
+int branchOnSign(int t, int distance, {required bool negative}) =>
+    (negative ? 0xb7f80000 : 0xb6f80000) | (distance & 0x3fff) << 5 | t;
 
 /// The instructions that make [value] in register [d].
 List<int> materialize(int d, int value) {
