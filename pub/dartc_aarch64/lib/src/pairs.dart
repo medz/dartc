@@ -21,6 +21,54 @@ extension on FunctionEmitter {
     return i + 1 < defs.length && _paired(defs[i], defs[i + 1]) ? 2 : 0;
   }
 
+  (ValueId, int)? _factor(MulI64 op) {
+    final constants = _allocation.constants;
+    if (constants[op.right] case final n?) return (op.left, n);
+    if (constants[op.left] case final n?) return (op.right, n);
+    return null;
+  }
+
+  void _multiply(int d, MulI64 op) {
+    if (_factor(op) case (final value, final n)) {
+      if (exponentOf(n) case final shift?) {
+        _words.add(shiftLeft(d, _read(value, _left), shift));
+        return;
+      }
+      if (exponentOf(n - 1) case final shift?) {
+        final x = _read(value, _left);
+        _words.add(addRegisters(d, x, x, shift));
+        return;
+      }
+    }
+    _words.add(multiply(d, _read(op.left, _left), _read(op.right, _right)));
+  }
+
+  /// The product has no other observer. In word arithmetic
+  /// (2^k - 1)x + y = (y - x) + (x << k).
+  bool _scaledSum((ValueId, WordOp) current, (ValueId, WordOp) next) {
+    final (product, mul) = current;
+    final (sum, add) = next;
+    if (mul is! MulI64 ||
+        add is! AddI64 ||
+        _allocation.uses(product) != 1 ||
+        _allocation.uses(sum) == 0 ||
+        (add.left != product && add.right != product)) {
+      return false;
+    }
+    final factor = _factor(mul);
+    if (factor == null || factor.$2 <= 1) return false;
+    final shift = exponentOf(factor.$2 + 1);
+    if (shift == null) return false;
+    final y = add.left == product ? add.right : add.left;
+    final a = _read(factor.$1, _left), b = _read(y, _right);
+    final d = _target(sum);
+    _words
+      ..add(subRegisters(_right, b, a))
+      ..add(addRegisters(d, _right, a, shift));
+    _write(sum, d);
+    return true;
+  }
+
   bool _clearBits((ValueId, WordOp) current, (ValueId, WordOp) next) {
     final (firstId, first) = current;
     final (second, op) = next;
@@ -48,7 +96,7 @@ extension on FunctionEmitter {
   bool _paired((ValueId, WordOp) current, (ValueId, WordOp) next) {
     final (firstId, first) = current;
     final (second, op) = next;
-    if (_clearBits(current, next)) return true;
+    if (_clearBits(current, next) || _scaledSum(current, next)) return true;
     if (_allocation.byteAddress(current, next) case (final base, final index)) {
       if (op is StoreWord) {
         _words.add(byteAtIndex(_stored(op.value), base, index, load: false));

@@ -497,7 +497,12 @@ final class _Emitter(
 
   void _multiply(int d, ValueId left, ValueId right) {
     if (_immediate(right) case final n?) {
-      a.imulImmediate(d, _read(left, _tmp), n);
+      final value = _read(left, _tmp);
+      if (_shift(n - 1) case final shift? when shift <= 3) {
+        a.lea(d, Memory(value, index: value, shift: shift));
+      } else {
+        a.imulImmediate(d, value, n);
+      }
       return;
     }
     final r = _read(right, _tmp);

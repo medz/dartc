@@ -486,12 +486,8 @@ final class FunctionEmitter(
           final immediate? => addConstant(d, _read(left, _left), immediate),
           null => subRegisters(d, _read(left, _left), _read(right, _right)),
         });
-      case MulI64(:final left, :final right):
-        _words.add(switch ((_power(left), _power(right))) {
-          (_, final shift?) => shiftLeft(d, _read(left, _left), shift),
-          (final shift?, _) => shiftLeft(d, _read(right, _left), shift),
-          _ => multiply(d, _read(left, _left), _read(right, _right)),
-        });
+      case MulI64():
+        _multiply(d, op);
       case UnsignedDivideI64(:final left, :final right):
         _words.add(switch (_power(right)) {
           final shift? => shiftRight(d, _read(left, _left), shift),

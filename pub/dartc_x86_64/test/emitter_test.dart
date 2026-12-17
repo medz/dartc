@@ -6,6 +6,8 @@ import 'package:dartc_x86_64/dartc_x86_64.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('the base and scaled index can name the same factor', _scaled);
+
   test('a zero store outside initialization stays separate', () {
     const id = (library: 'test', name: 'publish');
     final f = WordBuilder(id), b = f.block(1);
@@ -236,4 +238,15 @@ void _branchRoots() {
   expect(point.registers, [0]);
   expect(point.saved, {0: 8});
   expect(point.slots, isEmpty);
+}
+
+void _scaled() {
+  const id = (library: 'test', name: 'scale');
+  final f = WordBuilder(id), b = f.block(2);
+  final [x, y] = b.parameters;
+  final product = b.add(MulI64(x, b.number(3)));
+  b.end = Return(b.add(AddI64(product, y)));
+  final code = compileFunction(f.finish(), id.name, (d) => d.name).code;
+  // LEA RAX, [RDI + 2*RDI]
+  expect(code.take(4), [0x48, 0x8d, 0x04, 0x7f]);
 }
