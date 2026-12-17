@@ -28,11 +28,20 @@ jobs:
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: '3.14.0'
-      - run: |
-          uname -m
-          if ! command -v timeout; then
-            echo "$(brew --prefix coreutils)/libexec/gnubin" >> "$GITHUB_PATH"
-          fi
-      - run: timeout -k 1 28 dart pub get
-      - run: timeout -k 1 28 dart run patchwork apply analyzer
-      - run: timeout -k 1 28 dart test --tags native -r expanded test/${{ matrix.suite }}_test.dart
+      - name: Prepare and compile tests
+        shell: python3 {0}
+        run: |
+          import platform, subprocess
+          print(platform.system(), platform.machine(), flush=True)
+          for args in [
+              ['pub', 'get'],
+              ['run', 'patchwork', 'apply', 'analyzer'],
+              ['compile', 'kernel', 'test/${{ matrix.suite }}_test.dart', '-o', 'suite.dill'],
+          ]:
+              subprocess.run(['dart', *args], check=True, timeout=28)
+      - name: Run native tests
+        shell: python3 {0}
+        run: |
+          import subprocess
+          subprocess.run(['dart', '--enable-asserts', '--packages=.dart_tool/package_config.json',
+                          'suite.dill'], check=True, timeout=28)
