@@ -146,9 +146,13 @@ _Count? _countedWork(MirFunction body, {required bool allowIncreasing}) {
     return null;
   }
   if (header.definitions.any((d) => _self(d.$2, body))) return null;
+  if (allowIncreasing && loop && body.blocks.length == 6) {
+    final parameter = _groupedCounter(body, ops);
+    if (parameter != null) return (counter: parameter, iterations: 0);
+  }
   if (allowIncreasing && loop && body.blocks.length == 4) {
     final step = body.blocks[2], exit = body.blocks[3];
-    final up = _induction(first, header, step, ops);
+    final up = _induction(first.end, header, step, ops);
     if (up != null &&
         up.stride == 1 &&
         end.no.block == exit.id &&
@@ -163,6 +167,35 @@ _Count? _countedWork(MirFunction body, {required bool allowIncreasing}) {
   }
   final counter = _countdown(body, header, end, ops, loop ? entry.edge : null);
   return counter == null ? null : (counter: counter, iterations: 0);
+}
+
+/// A counted loop split into whole groups and a scalar tail. Re-establish
+/// both bounds on the emitted graph. A positive multiple of the stride
+/// is reachable from zero without overflow. The tail advances by one.
+int? _groupedCounter(MirFunction body, Map<ValueId, MirOp> ops) {
+  final [entry, top, group, tail, step, exit] = body.blocks;
+  final first = _induction(entry.end, top, group, ops);
+  if (first == null ||
+      first.stride & (first.stride - 1) != 0 ||
+      !_literalIs(ops[first.start], 0) ||
+      (top.end as Branch).no.block != tail.id ||
+      exit.end is! Return) {
+    return null;
+  }
+  final bound = ops[first.stop];
+  if (bound is! IntAnd || !_literalIs(ops[bound.right], -first.stride)) {
+    return null;
+  }
+  final last = _induction(Jump((top.end as Branch).no), tail, step, ops);
+  if (last == null ||
+      last.start != top.parameters[first.index] ||
+      last.stride != 1 ||
+      last.stop != bound.left ||
+      (tail.end as Branch).no.block != exit.id) {
+    return null;
+  }
+  final index = body.parameters.indexOf(last.stop);
+  return index < 0 ? null : index;
 }
 
 int? _countdown(
@@ -220,12 +253,12 @@ int? _countdown(
 /// The counter starts with the entry argument. Each trip through the true
 /// arm adds a positive literal. Its signed bound must be invariant at the caller.
 ({int index, ValueId start, ValueId stop, int stride})? _induction(
-  BasicBlock<MirOp> entry,
+  Transfer start,
   BasicBlock<MirOp> header,
   BasicBlock<MirOp> step,
   Map<ValueId, MirOp> ops,
 ) {
-  final start = entry.end, test = header.end, back = step.end;
+  final test = header.end, back = step.end;
   if (start is! Jump ||
       start.edge.block != header.id ||
       test is! Branch ||
@@ -318,7 +351,7 @@ FixedCall? repeatedCall(MirFunction owner) {
   if (call == null || defs[(exit.end as Return).value] is! NullLiteral) {
     return null;
   }
-  final counter = _induction(entry, head, step, defs);
+  final counter = _induction(entry.end, head, step, defs);
   if (counter == null || (head.end as Branch).no.block != exit.id) return null;
   final from = defs[counter.start], to = defs[counter.stop];
   if (from is! IntLiteral ||

@@ -37,6 +37,7 @@ void main() {
         'key',
         'trail',
         'remainder',
+        'prefixes',
         'observedValue',
       };
       for (final strict in [false, true]) {
@@ -192,7 +193,7 @@ void main() {
 }
 
 Future<void> _check(String program) async {
-  for (final n in [0, 1, 5]) {
+  for (final n in [0, 1, 5, 17]) {
     final result = await runTestProgram(
       program,
       arguments: List.filled(n, 'x'),
@@ -222,10 +223,23 @@ Future<void> _check(String program) async {
       n + 42,
       n * (n + 1) ~/ 2,
       (n - (1 << 62) - (1 << 62)) % 1000000007,
+      _prefixes(n),
       n == 0 ? 1 : 0,
     ];
     expect(result.stdout, '${expected.join('\n')}\n');
   }
+}
+
+// A group and its tail must expose every low word to the sum. Start
+// outside the mask and compute each residue in unbounded arithmetic.
+int _prefixes(int n) {
+  var h = BigInt.from(-9223372036854775807);
+  var sum = 0;
+  for (var i = 0; i < n; i++) {
+    h = (h * BigInt.from(37) + BigInt.from(1 - 13 * i)) % BigInt.from(4096);
+    sum += h.toInt();
+  }
+  return sum + h.toInt();
 }
 
 /// The caller observes each print through its own zone. Both variants
@@ -262,18 +276,7 @@ final class Scale(final int k) implements Op {
 }
 int key(Op op) => op.hashCode;
 ${mixed ? 'void' : 'int'} observedValue(int n) => n + 42;
-int remainder(int n) => (-9223372036854775808 + n) % 1000000007;
-enum Mark { first, last }
-int trail(int n) {
-  Add? previous;
-  var sum = 0;
-  for (var i = 0; i < n + 2; i++) {
-    final item = Add(i);
-    if (previous != null) sum += previous.k;
-    previous = item;
-  }
-  return sum;
-}
+$_loops
 int route(Op op, int n) => op.apply(n + 1) + n;
 
 $reference pick({required $reference z, bool swap = true, required $reference a}) {
@@ -306,6 +309,30 @@ void main(List<String> args) {
 ''';
 }
 
+const _loops = '''
+int remainder(int n) => (-9223372036854775808 + n) % 1000000007;
+int prefixes(int n) {
+  var h = -9223372036854775807;
+  var sum = 0;
+  for (var i = 0; i < n; i++) {
+    h = (h * 37 - i * 13 + 1) & 4095;
+    sum += h;
+  }
+  return sum + h;
+}
+enum Mark { first, last }
+int trail(int n) {
+  Add? previous;
+  var sum = 0;
+  for (var i = 0; i < n + 2; i++) {
+    final item = Add(i);
+    if (previous != null) sum += previous.k;
+    previous = item;
+  }
+  return sum;
+}
+''';
+
 const _calls = '''
   final n = args.length;
   print(work(n));
@@ -330,6 +357,7 @@ const _calls = '''
   print(observedValue(n));
   print(trail(n));
   print(remainder(n));
+  print(prefixes(n));
   final mark = n == 0 ? Mark.first : Mark.last;
   print(identical(mark, Mark.first) ? 1 : 0);
 ''';
@@ -343,5 +371,5 @@ const _mixedCaller =
     observed++;
     parent.print(zone, line);
   }));
-  if (observed != 21) throw observed;
+  if (observed != 22) throw observed;
 ''';

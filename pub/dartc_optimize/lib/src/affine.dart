@@ -42,8 +42,9 @@ _Affine? _formula(
   ValueId x,
   ValueId i,
   ValueId result,
-  int mask,
-) {
+  int mask, [
+  ValueId? observation,
+]) {
   final values = {x: const _Affine(1, 0, 0), i: const _Affine(0, 1, 0)};
   _Affine? get(ValueId v) =>
       values[v] ??
@@ -52,7 +53,7 @@ _Affine? _formula(
         _ => null,
       };
   for (final (id, op) in step.definitions) {
-    if (op is IntLiteral) continue;
+    if (op is IntLiteral || id == observation) continue;
     final pair = switch (op) {
       IntAdd(:final left, :final right) ||
       IntSubtract(:final left, :final right) ||
@@ -179,12 +180,22 @@ MirFunction foldIntegerLoops(MirFunction f) {
     }
     final entry = graph.incoming[header.id]!.firstWhere((b) => b != step);
     final ops = graph.ops;
-    final loop = _induction(entry, header, step, ops);
+    final loop = _induction(entry.end, header, step, ops);
     if (loop == null || loop.stride != 1) continue;
     final lo = ops[loop.start], hi = ops[loop.stop];
     if (lo is! IntLiteral || hi is! IntLiteral) {
       final update = _maskedUpdate(header, step, back.edge, ops);
       if (update == null) continue;
+      if (f.blocks.length == 4 &&
+          f.blocks.first == entry &&
+          f.blocks[1] == header &&
+          f.blocks[2] == step &&
+          test.no.block == f.blocks.last.id &&
+          _literalIs(lo, 0) &&
+          f.parameters.contains(loop.stop)) {
+        final grouped = _groupUpdates(f, ops, loop.index, loop.stop, update.$1);
+        if (grouped != null) return grouped;
+      }
       _carryRaw(
         changes,
         entry,
@@ -298,4 +309,139 @@ BasicBlock<MirOp>? _enterLast(
     Jump(Edge(edge.block, args)),
     cold: entry.cold,
   );
+}
+
+/// Keep the last state, and optionally the sum of the masked states.
+/// A prefix has the same affine form as an individual step. Derive
+/// each observed prefix independently from the group input.
+MirFunction? _groupUpdates(
+  MirFunction body,
+  Map<ValueId, MirOp> ops,
+  int counter,
+  ValueId stop,
+  int state,
+) {
+  final [entry, header, step, exit] = body.blocks;
+  final params = header.parameters;
+  if (params.length > 3 ||
+      counter == state ||
+      header.definitions.any((d) => d.$2 is! IntLess && d.$2 is! IntLiteral)) {
+    return null;
+  }
+  final args = (step.end as Jump).edge.arguments;
+  final next = args[state];
+  final mask = (ops[(ops[next] as IntAnd).right] as IntLiteral).value;
+  int? sum;
+  if (params.length == 3) {
+    sum = 3 - state - counter;
+    final add = ops[args[sum]];
+    if (add is! IntAdd ||
+        !(add.left == params[sum] && add.right == next ||
+            add.right == params[sum] && add.left == next)) {
+      return null;
+    }
+  }
+  final formula = _formula(
+    step,
+    ops,
+    params[state],
+    params[counter],
+    next,
+    mask,
+    sum == null ? null : args[sum],
+  );
+  if (formula == null || formula.a == 0) return null;
+  final group = _GroupUpdates(body, mask, counter, state, sum);
+  return group.build(stop, formula);
+}
+
+final class _GroupUpdates(
+  final MirFunction body,
+  final int mask,
+  final int counter,
+  final int state,
+  final int? sum,
+) {
+  // An unobserved intermediate takes no code. Four live prefixes also
+  // leave room for their independent offsets in the scalar register file.
+  int get width => sum == null ? 16 : 4;
+  late int fresh = body.valueLimit;
+  ValueId value() => ValueId(fresh++);
+  final before = <(ValueId, MirOp)>[], updates = <(ValueId, MirOp)>[];
+  final advances = <(ValueId, MirOp)>[];
+  final params = <ValueId>[], start = <ValueId>[], back = <ValueId>[];
+
+  ValueId define(List<(ValueId, MirOp)> defs, MirOp op) {
+    final id = value();
+    defs.add((id, op));
+    return id;
+  }
+
+  ValueId emit(MirOp op) => define(updates, op);
+  ValueId literal(int n) => define(before, IntLiteral(n));
+
+  /// For a given prefix j, the term b_j * i + c_j advances by
+  /// b_j * width each time. This saves multiplying the index in the loop.
+  ValueId _offset(int b, int c) {
+    if (b == 0) return literal(c);
+    if (b == 1 && c == 0) return params[counter];
+    final term = value();
+    params.add(term);
+    start.add(literal(c));
+    back.add(define(advances, IntAdd(term, literal(b * width & mask))));
+    return term;
+  }
+
+  ValueId _prefix(_Affine update, ValueId raw) {
+    final a = update.a & mask, b = update.b & mask, c = update.c & mask;
+    final offset = _offset(b, c);
+    if (a == 0) return offset;
+    final product = a == 1 ? raw : emit(IntMultiply(raw, literal(a)));
+    return b == 0 && c == 0 ? product : emit(IntAdd(product, offset));
+  }
+
+  MirFunction build(ValueId stop, _Affine formula) {
+    final [entry, header, step, exit] = body.blocks;
+    final top = BlockId(body.blockLimit), work = BlockId(top.index + 1);
+    before.addAll(entry.definitions);
+    start.addAll((entry.end as Jump).edge.arguments);
+    params.addAll(start.map((_) => value()));
+    back.addAll(params);
+    // Masking rounds a positive bound down. A nonpositive bound remains
+    // nonpositive. No group can step past the largest signed integer.
+    final limit = define(before, IntAnd(stop, literal(-width)));
+    final test = value();
+    final more = IntLess(params[counter], limit);
+    final tail = params.toList();
+    // The original state still reaches the tail when there are no groups.
+    // Inside a group the next multiply only needs its low bits.
+    final raw = value();
+    params.add(raw);
+    start.add(start[state]);
+    back.add(raw);
+    final bits = literal(mask);
+    for (var j = sum == null ? width : 1; j <= width; j++) {
+      final prefix = _prefix(_repeatUpdate(formula, j), raw);
+      final observed = emit(IntAnd(prefix, bits));
+      if (j == width) {
+        back[state] = observed;
+        back[tail.length] = prefix;
+      }
+      if (sum case final index?) {
+        back[index] = emit(IntAdd(back[index], observed));
+      }
+    }
+    updates.addAll(advances);
+    back[counter] = emit(IntAdd(params[counter], literal(width)));
+    return body.withBlocks([
+      BasicBlock(entry.id, entry.parameters, before, Jump(Edge(top, start))),
+      BasicBlock(top, params, [
+        (test, more),
+      ], Branch(test, Edge(work), Edge(header.id, tail))),
+      BasicBlock(work, [], updates, Jump(Edge(top, back))),
+      header,
+      step,
+      exit,
+    ]);
+  }
 }
