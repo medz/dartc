@@ -45,12 +45,14 @@ enum HeapEntry(
 /// the frame reader to the roots in their machine code.
 final class ManagedHeap(
   final Map<int, HeapLayout> classes, {
+  final int? integerTag,
   final bool everyAllocation = false,
   HeapRoots roots = const HeapRoots(),
   FrameUses? frames,
 }) {
   static const format = heapFormat;
   static const storage = heapState;
+  static const bindings = bindingData;
   final HeapPlan _plan = HeapPlan(
     classes.values,
     everyAllocation: everyAllocation,

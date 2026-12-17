@@ -60,7 +60,7 @@ Future<EmittedCode> emitCode(
   final selected = await compiler?.call(
     code.text,
     isolated: isolate.offsets,
-    everyAllocation: module.heap?.everyAllocation ?? false,
+    heap: module.heap,
     contract: contract,
   );
   final owned = selected?.fragments.length ?? 0;

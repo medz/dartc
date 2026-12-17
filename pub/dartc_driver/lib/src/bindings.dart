@@ -1,6 +1,38 @@
 part of '../dartc_driver.dart';
 
 extension _BindingPlan on ObjectPlan {
+  /// In an open image a constant integer initializer is part of the
+  /// isolate template. A computed initializer still needs its bound flag.
+  Map<Declaration, MirFunction> _openBindings() {
+    final prepared = <Declaration, MirFunction>{};
+    for (final e in _functions.entries) {
+      var body = e.value;
+      final word = body.bindingWords.firstOrNull;
+      if (word != null) {
+        final init = _mir.initializers[word.getter]!;
+        if (init.variable.isLate) continue;
+        if (init.constant != null && !init.startsAtZero) {
+          body = _pruneIntegerBranches(
+            _bindingFlow(
+              body,
+              const {},
+              const {},
+              const {},
+              (op, _) => switch (op) {
+                ReadBinding(word: (bound: true, getter: _)) ||
+                WriteBinding(word: (bound: true, getter: _)) => IntLiteral(1),
+                _ => op,
+              },
+            ).body,
+          );
+          _code._verifyMir(body, .bindingAnalysis, structured: true);
+        }
+      }
+      prepared[e.key] = body;
+    }
+    return prepared;
+  }
+
   Map<Declaration, MirFunction> _localBodies(
     Declaration root,
     Map<Declaration, MirFunction> reached,

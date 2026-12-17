@@ -1,9 +1,13 @@
 part of '../dartc_frontend.dart';
 
 /// Where to report a library initializer that cannot complete on the new path.
-final class BindingInitializer(TopLevelVariableElement variable, Expression e) {
+final class BindingInitializer(
+  final TopLevelVariableElement variable,
+  Expression e,
+) {
   final String name = variable.displayName;
-  final bool startsAtZero = e.computeConstantValue()?.value?.toIntValue() == 0;
+  final int? constant = e.computeConstantValue()?.value?.toIntValue();
+  bool get startsAtZero => constant == 0;
   final bool isFinal = variable.isFinal;
   final String path = variable.firstFragment.libraryFragment.source.fullName;
   final _location = (e.root as CompilationUnit).lineInfo.getLocation(e.offset);

@@ -8,7 +8,7 @@ import 'boxes.dart';
 import 'dispatch.dart';
 
 /// The object holding the program's global variables.
-const globalsSymbol = '.globals';
+const globalsSymbol = ManagedHeap.bindings;
 
 /// For each class, the type that decides by class that its objects are of.
 const _sealedSymbol = '.sealed';
@@ -39,6 +39,7 @@ final class StaticData(
   this {
     for (final (i, global) in _globals.indexed) {
       _offsets[global] = firstGlobal + i * 8;
+      global.place?.call(_offsets[global]!);
     }
     if (_globals.isNotEmpty) {
       final words = _Words(firstGlobal + _globals.length * 8);
@@ -196,6 +197,9 @@ final class StaticData(
         count: rootCount,
         suspended: suspended,
       ),
+      integerTag: module.integers == null
+          ? null
+          : _layout.numberOf(module.integers!),
       everyAllocation: everyAllocation,
     );
   }

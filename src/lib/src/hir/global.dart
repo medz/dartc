@@ -25,8 +25,9 @@ final class HirConstObject(
 final class HirGlobal(
   final String name,
   final HirType type,
-  final Object? initial,
-);
+  final Object? initial, [
+  final void Function(int)? place,
+]);
 
 /// Whether a constant's field or a global of [type] can be [value].
 bool isConstant(HirType type, Object? value) => switch (type) {

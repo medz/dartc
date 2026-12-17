@@ -178,7 +178,7 @@ extension on _Builder {
       ),
     )
         when _managed && _referenceEntry(callee, null) != null =>
-      _Value.managed,
+      _representation(callee.returnType),
     MethodInvocation(
       target: final target?,
       methodName: SimpleIdentifier(name: 'call'),

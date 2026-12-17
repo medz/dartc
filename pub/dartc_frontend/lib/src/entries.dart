@@ -1,14 +1,64 @@
 part of '../dartc_frontend.dart';
 
 extension on LibraryMir {
-  Iterable<List<_Kind>> _entries(
-    TopLevelFunctionElement e,
-    bool executable,
-  ) sync* {
+  Iterable<List<_Kind>> _entries(ExecutableElement e, bool executable) sync* {
+    if (!_declaration(e)) return;
     final kinds = _canBuild(e, executable) ? _declaredKinds(e, _objects) : null;
-    if (kinds != null) yield kinds;
-    if (_referenceEntry(e, kinds) case final shared?) yield shared;
+    if (kinds != null) {
+      if (!_hasReceiver(e)) {
+        yield kinds;
+      } else if (_objects.closed(
+            (e.enclosingElement as InterfaceElement).thisType,
+          )
+          case final receiver?) {
+        yield [receiver, ...kinds];
+      }
+    }
+    if (e is TopLevelFunctionElement) {
+      if (_referenceEntry(e, kinds) case final shared?) yield shared;
+    }
   }
+
+  /// Only a physical argument with its declared representation may cross.
+  /// In particular a frame closure, a native address and an exception result
+  /// area are not general Dart references.
+  bool _shared(ExecutableElement e, List<_Kind> actual) {
+    if (!_declaration(e)) return false;
+    final offset = _hasReceiver(e) ? 1 : 0;
+    if (actual.length != offset + e.formalParameters.length ||
+        offset != 0 && actual.first is! _Instances) {
+      return false;
+    }
+    for (final (i, p) in e.formalParameters.indexed) {
+      final kind = actual[i + offset];
+      if ((kind is _Instances ? _Value.managed : kind) !=
+          _representation(p.type)) {
+        return false;
+      }
+    }
+    final result = e.returnType;
+    return result is VoidType ||
+        _representation(result) != .managed ||
+        actual.contains(_Value.managed) ||
+        _objects.closed(result) != null;
+  }
+}
+
+/// A concrete method takes one receiver, after the caller has dispatched.
+/// Runtime type arguments and covariant entry checks need a different entry.
+bool _declaration(ExecutableElement e) {
+  if (e.library.isInSdk || e.isExternal || e.typeParameters.isNotEmpty) {
+    return false;
+  }
+  if (e is TopLevelFunctionElement) return true;
+  if (e.enclosingElement case final ClassElement owner) {
+    return e is! ConstructorElement &&
+        !e.isAbstract &&
+        owner.typeParameters.isEmpty &&
+        !e.formalParameters.any((p) => p.isCovariant) &&
+        !(e is PropertyAccessorElement && e.isOriginVariable);
+  }
+  return false;
 }
 
 /// The representations that [e] is built for with no caller here: those of
@@ -42,9 +92,7 @@ _Value _representation(DartType type) {
 /// build a distinct entry so a local caller can still use its specialization.
 List<_Kind>? _referenceEntry(TopLevelFunctionElement e, List<_Kind>? local) {
   if (e.typeParameters.isNotEmpty ||
-      e.returnType is VoidType ||
       e.returnType is NeverType ||
-      _representation(e.returnType) != .managed ||
       e.formalParameters.any((p) => !p.isRequiredPositional)) {
     return null;
   }
@@ -63,39 +111,7 @@ List<_Kind>? _referenceEntry(TopLevelFunctionElement e, List<_Kind>? local) {
   return types;
 }
 
-bool _hasDeclaredAbi(
-  ExecutableElement e,
-  MirFunction body,
-  _Objects objects,
-  bool managed,
-) {
-  bool passes(DartType type) =>
-      _representation(type) != .managed || objects.closed(type) != null;
-  return e.enclosingElement is LibraryElement &&
-      !e.library.isInSdk &&
-      body.parameters.length == e.formalParameters.length &&
-      e.formalParameters.every((p) => p.isRequiredPositional) &&
-      (managed ||
-          passes(e.returnType) &&
-              e.formalParameters.every((p) => passes(p.type))) &&
-      body.blocks.every(
-        (b) => b.definitions.every((d) => isNonthrowingScalarOp(d.$2)),
-      );
-}
-
 extension on _Builder {
-  bool _sharedWords(TopLevelFunctionElement e, List<_Kind> types) {
-    final words = _referenceEntry(e, null);
-    return words != null &&
-        types.length == words.length &&
-        sources._objects.closed(e.returnType) != null &&
-        types.indexed.every(
-          (p) => words[p.$1] == _Value.managed
-              ? p.$2 is _Instances
-              : p.$2 == words[p.$1],
-        );
-  }
-
   /// Use a normal direct call when both signatures describe the same
   /// machine words. No implicit conversion or hidden type argument may be
   /// needed at this boundary.
@@ -121,10 +137,12 @@ extension on _Builder {
       }
       args.add(_expression(argument, passing: true));
     }
-    final id = request(target, kinds);
-    sources.managedCalls[id] = target;
     return _define(
-      StaticCall(id, args, signature: _callSignature(target, kinds)),
+      StaticCall(
+        request(target, kinds),
+        args,
+        signature: _callSignature(target, kinds),
+      ),
     );
   }
 }

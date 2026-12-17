@@ -321,11 +321,8 @@ extension on _Builder {
   }
 
   ValueId _call(TopLevelFunctionElement target, ArgumentList list) {
-    // Only a closed command in the root zone owns its console. Open
-    // callers can install Zone.print and must dispatch through that zone.
     if (executable && target.name == 'print' && target.library.isDartCore) {
-      final text = _asText(list.arguments.single.argumentExpression);
-      return _define(StaticCall(consoleLine, [text]));
+      return _printArgument(target, list.arguments.single.argumentExpression);
     }
     if (target.name == 'identical' && target.library.isDartCore) {
       final a = list.arguments[0].argumentExpression,

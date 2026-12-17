@@ -114,8 +114,10 @@ final class _Builder(
       throw const _OutsideSlice();
     }
     final kind = _kind(expression);
-    if (_managed) {
-      if (kind != _Value.managed ||
+    if (_managed && _representation(element.returnType) == .managed) {
+      if (kind != _Value.managed &&
+              kind is! _Instances &&
+              kind != _Value.nullValue ||
           !element.library.typeSystem.isSubtypeOf(
             expression.staticType!,
             element.returnType,

@@ -129,20 +129,30 @@ final class _Objects(final Iterable<CompilationUnit> units) {
     name,
   ), () => _symbols.length);
 
+  /// Index each concrete class under its implementing types once. Entries
+  /// and specializations use the same tag order even across libraries.
+  late final _implementations = _index();
+
+  Map<InterfaceElement, List<_Class>> _index() {
+    final byType = <InterfaceElement, List<_Class>>{};
+    for (final c in classes.values) {
+      if (c.element.isAbstract) continue;
+      for (final e in {
+        c.element,
+        for (final type in c.element.allSupertypes) type.element,
+      }) {
+        if (classes.containsKey(e)) (byType[e] ??= []).add(c);
+      }
+    }
+    return byType;
+  }
+
   /// What a reference of [type] can denote, if it is a closed user class
   /// that some concrete class implements.
   _Instances? declared(DartType type) {
     if (type is! InterfaceType || type.typeArguments.isNotEmpty) return null;
-    final bound = type.element;
-    if (!classes.containsKey(bound)) return null;
-    final concrete = [
-      for (final c in classes.values)
-        if (!c.element.isAbstract &&
-            (c.element == bound ||
-                c.element.allSupertypes.any((s) => s.element == bound)))
-          c,
-    ];
-    if (concrete.isEmpty) return null;
+    final concrete = _implementations[type.element];
+    if (concrete == null) return null;
     return _Instances(concrete, nullable: type.nullabilitySuffix != .none);
   }
 
@@ -150,17 +160,16 @@ final class _Objects(final Iterable<CompilationUnit> units) {
   /// passes it: [declared], unless a class this front end does not number,
   /// such as an enum, implements the type or a type that its objects reach
   /// through fields.
-  _Instances? closed(DartType type) => _closed(type, {});
+  _Instances? closed(DartType type) =>
+      _domains.putIfAbsent(type, () => _closed(type, {}));
+
+  final _domains = <DartType, _Instances?>{};
 
   _Instances? _closed(DartType type, Set<InterfaceElement> seen) {
     final kind = declared(type);
     if (kind == null) return null;
     final bound = (type as InterfaceType).element;
-    if (_unnumbered.any(
-      (other) => other.allSupertypes.any((s) => s.element == bound),
-    )) {
-      return null;
-    }
+    if (_open.contains(bound)) return null;
     if (!seen.add(bound)) return kind;
     try {
       for (final c in kind.classes) {
@@ -175,6 +184,11 @@ final class _Objects(final Iterable<CompilationUnit> units) {
     }
     return kind;
   }
+
+  late final _open = {
+    for (final other in _unnumbered)
+      for (final type in other.allSupertypes) type.element,
+  };
 
   /// Enums and class type aliases, which this front end does not number.
   late final _unnumbered = [

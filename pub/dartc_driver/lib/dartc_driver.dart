@@ -3,7 +3,12 @@ import 'dart:typed_data';
 
 import 'package:analyzer/dart/ast/ast.dart' show CompilationUnit;
 import 'package:analyzer/dart/element/element.dart'
-    show FieldElement, InterfaceElement, TopLevelFunctionElement;
+    show
+        ExecutableElement,
+        FieldElement,
+        InterfaceElement,
+        TopLevelFunctionElement,
+        TopLevelVariableElement;
 import 'package:dartc/compiler_api.dart' show Target;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_ffi/dartc_ffi.dart'
@@ -111,6 +116,12 @@ final class ObjectPlan(
     );
   }
 
+  bool _fits(int count, CallSignature signature) =>
+      switch (_code.target.architecture) {
+        .arm64 => count <= maxParameters,
+        .x64 => x64.fitsRegisters(count, signature),
+      };
+
   Future<bool> _accept(
     Stream<MirFunction> functions, [
     Declaration? root,
@@ -122,12 +133,8 @@ final class ObjectPlan(
       if (!identical(body, candidate)) {
         _code._verifyMir(body, .bindingPruning, structured: true);
       }
-      final count = body.parameters.length;
-      final fits = switch (_code.target.architecture) {
-        .arm64 => count <= maxParameters,
-        .x64 => x64.fitsRegisters(count, body.signature),
-      };
-      if (!fits || body.valueLimit > _maxMirValues) {
+      if (!_fits(body.parameters.length, body.signature) ||
+          body.valueLimit > _maxMirValues) {
         continue;
       }
       if (_mir.entry != null) {
