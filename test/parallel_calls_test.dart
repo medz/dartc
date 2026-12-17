@@ -3,7 +3,7 @@ library;
 
 import 'dart:io';
 
-import 'package:dartc_driver/dartc_driver.dart' show moveMemory;
+import 'package:dartc_runtime/dartc_runtime.dart' show moveMemory;
 import 'package:test/test.dart';
 
 import 'support/compile.dart';

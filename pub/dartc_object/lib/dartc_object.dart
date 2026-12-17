@@ -7,6 +7,8 @@ import 'package:crypto/crypto.dart';
 import 'bytes.dart';
 import 'macho_symbols.dart';
 
+export 'bytes.dart' show ByteImage;
+
 part 'src/macho.dart';
 part 'src/native.dart';
 part 'src/pack.dart';

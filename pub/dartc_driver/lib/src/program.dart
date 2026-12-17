@@ -3,11 +3,6 @@ part of '../dartc_driver.dart';
 String _serviceSymbol(Declaration d) =>
     d.library == 'libc' ? d.name : '${d.library}.${d.name}';
 
-/// A linked executable in file order and its function count.
-final class CommandImage(final ByteImage image, final int functions) {
-  Uint8List get bytes => image.bytes;
-}
-
 const _start = (library: 'dartc', name: 'start');
 
 List<LirFunction> _helpers(
@@ -176,14 +171,13 @@ CommandImage _linkCommand(
       ...image.zeroFill,
     },
   );
-  final file = linkNativeExecutable(
+  return linkNativeExecutable(
     object,
     target,
     identifier: identifier,
     namesFunctions: namesFunctions,
     entry: image.entry!,
   );
-  return CommandImage(file, text.symbols.length);
 }
 
 /// The C entry receives int argc and char **argv. Exclude the executable

@@ -5,35 +5,8 @@ part of 'formal.dart';
 void _checkVoidExits(StringBuffer out, MirFunction direct) {
   const v = ValueId.new;
   const name = (library: 'test', name: 'write');
-  final writer = MirFunction(name, [
-    BasicBlock(
-      BlockId(0),
-      [v(0)],
-      [
-        (v(1), StaticCall(decimalLine, [v(0)])),
-        (v(2), NullLiteral()),
-      ],
-      Return(v(2)),
-    ),
-  ]);
-  final display = direct.withBlocks([
-    for (final b in direct.blocks)
-      BasicBlock(
-        b.id,
-        b.parameters,
-        [
-          for (final (id, op) in b.definitions)
-            (
-              id,
-              op is StaticCall && op.target == decimalLine
-                  ? StaticCall(name, op.arguments)
-                  : op,
-            ),
-        ],
-        b.end,
-        cold: b.cold,
-      ),
-  ]);
+  final writer = _lineWriter(name);
+  final display = _redirectLine(direct, name);
   final atoms = <MirOp, int>{};
   String encode(MirOp op) {
     if (op is NullLiteral) return '(.lit 0)';
@@ -100,6 +73,32 @@ void _checkVoidExits(StringBuffer out, MirFunction direct) {
     _voidTransfer(out, sink);
   }
   _invalidExits(out, writer, split, dump);
+}
+
+MirFunction _redirectLine(MirFunction direct, Declaration name) =>
+    _edit(direct, (def) {
+      final (id, op) = def;
+      return [
+        if (op case StaticCall(target: decimalLine, :final arguments))
+          (id, StaticCall(name, arguments))
+        else
+          def,
+      ];
+    });
+
+MirFunction _lineWriter(Declaration name) {
+  const v = ValueId.new;
+  return MirFunction(name, [
+    BasicBlock(
+      BlockId(0),
+      [v(0)],
+      [
+        (v(1), StaticCall(decimalLine, [v(0)])),
+        (v(2), NullLiteral()),
+      ],
+      Return(v(2)),
+    ),
+  ]);
 }
 
 void _invalidExits(

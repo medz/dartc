@@ -114,7 +114,10 @@ final class FunctionTable(
     if (_scope.linked case final linked?
         when element is TopLevelFunctionElement) {
       final id = switch (ssa.declarationOf(element)) {
-        (library: 'dart:_internal', name: 'moveMemory') => ssa.moveMemory,
+        (library: 'dart:_internal', name: 'moveMemory') => (
+          library: 'dartc:runtime',
+          name: 'moveMemory',
+        ),
         final id => id,
       };
       if (linked.entries[id] case final target?) {

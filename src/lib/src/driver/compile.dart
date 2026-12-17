@@ -10,7 +10,6 @@ import 'package:dartc_compiler/source.dart';
 import 'package:dartc_compiler/translate.dart';
 import 'package:dartc_driver/dartc_driver.dart'
     show
-        ByteImage,
         CommandImage,
         DartLinkage,
         EmitDart,
@@ -47,11 +46,19 @@ typedef SsaExecutableContract = SsaCodeContract;
 typedef Ownership = ({int pub, int all});
 
 final class ExecutableBuild(
-  final ByteImage image, {
-  required final ExecutableBackend backend,
-  required final Ownership functions,
+  final CommandImage image, {
+  int? linked,
   final SourceProblem? fallback,
 }) {
+  final ExecutableBackend backend = switch (linked) {
+    null => .ssa,
+    0 => .legacy,
+    _ => .mixed,
+  };
+  final Ownership functions = (
+    pub: linked ?? image.functions,
+    all: image.functions,
+  );
   Uint8List get bytes => image.bytes;
 }
 
@@ -142,14 +149,7 @@ ExecutableBuild Function() _prepareExecutable(
     contract: contract,
   );
   if (command case SsaCommand(:final emit)) {
-    return () {
-      final CommandImage(:image, :functions) = emit();
-      return ExecutableBuild(
-        image,
-        backend: .ssa,
-        functions: (pub: functions, all: functions),
-      );
-    };
+    return () => ExecutableBuild(emit());
   }
   if (command case SsaCommandFallback refusal) {
     problem = SourceProblem(
@@ -179,18 +179,14 @@ ExecutableBuild Function() _prepareExecutable(
       contract: contract,
       entry: entrySymbol,
     );
-    return ExecutableBuild(
-      linkNativeExecutable(
-        code,
-        target,
-        entry: entry!,
-        identifier: Uri.file(path).pathSegments.last,
-        namesFunctions: options.namesFunctions,
-      ),
-      backend: owned == 0 ? ExecutableBackend.legacy : ExecutableBackend.mixed,
-      functions: (pub: owned, all: code.functionNames.length),
-      fallback: problem,
+    final image = linkNativeExecutable(
+      code,
+      target,
+      entry: entry!,
+      identifier: Uri.file(path).pathSegments.last,
+      namesFunctions: options.namesFunctions,
     );
+    return ExecutableBuild(image, linked: owned, fallback: problem);
   };
 }
 

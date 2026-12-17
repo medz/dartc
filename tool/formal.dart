@@ -506,7 +506,13 @@ String _values(Iterable<ValueId> vs) =>
 MirFunction _edit(MirFunction f, Iterable<_MirDef> Function(_MirDef) change) =>
     f.withBlocks([
       for (final b in f.blocks)
-        BasicBlock(b.id, b.parameters, b.definitions.expand(change), b.end),
+        BasicBlock(
+          b.id,
+          b.parameters,
+          b.definitions.expand(change),
+          b.end,
+          cold: b.cold,
+        ),
     ]);
 
 MirFunction _change(MirFunction f, MirOp from, MirOp? to) =>
