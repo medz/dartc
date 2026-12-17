@@ -25,10 +25,7 @@ final class GlobalTable(
   final _variables = <PropertyInducingElement, GlobalVariable>{};
 
   Iterable<HirGlobal> get globals => [
-    for (final GlobalVariable(:global, :isSet) in _variables.values) ...[
-      global,
-      ?isSet,
-    ],
+    for (final v in _variables.values) ...[v.global, ?v.isSet],
   ];
 
   /// The functions that read variables that may not be set yet.
@@ -36,10 +33,8 @@ final class GlobalTable(
       _variables.values.map((variable) => variable.getter).nonNulls;
 
   /// The functions that read variables, with the variable of each.
-  Iterable<(Element, HirFunction?)> get declared => [
-    for (final MapEntry(:key, :value) in _variables.entries)
-      (key, value.getter),
-  ];
+  Iterable<(Element, HirFunction?)> get declared =>
+      _variables.entries.map((e) => (e.key, e.value.getter));
 
   /// The variable [element], or null if the program does not declare it.
   GlobalVariable? of(PropertyInducingElement element) =>

@@ -72,9 +72,11 @@ Future<Uint8List> buildProgram(
   CompileOptions options,
 ) async => (await buildExecutable(path, sdk, options)).bytes;
 
-/// Builds [path] and reports which compiler supplied the executable code.
-/// Records referenced [assets] and non-SDK [sources]. Pass [program] to
-/// reuse an entry already resolved against [sdk] and [packages].
+/// Builds the executable and identifies its backend.
+/// Records the code assets that the executable references in [assets], and
+/// the program's files outside the SDK in [sources]. Resolves packages with
+/// the package configuration file [packages], unless [program] already holds
+/// this entry resolved against the same SDK and packages.
 Future<ExecutableBuild> buildExecutable(
   String path,
   SdkSources sdk,
@@ -204,9 +206,12 @@ ObjectPlan _plan(
   verifiesSsa: verifiesSsa,
 );
 
-/// Compiles [path] with [sdk] and returns the image and its C header.
-/// A macOS shared library uses [installName] or defaults to [name].
-/// Throws [CompileFailure] for errors and unsupported libraries.
+/// Compiles [path] with [sdk] and emits its library and C header.
+///
+/// [name] is what the file will be called. On macOS, programs load a shared
+/// library from where that is, unless [installName] specifies its install name.
+///
+/// Throws [CompileFailure] if the library has an error or is not supported yet.
 Future<({Uint8List bytes, String header})> buildLibrary(
   String path,
   LibraryKind kind,

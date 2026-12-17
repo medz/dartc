@@ -20,8 +20,9 @@ final class HirConstObject(
   }
 }
 
-/// A variable of the whole program, starting with [initial], which is like
-/// the fields of a constant.
+/// A program variable starting with the constant [initial] value.
+/// For a shared variable [place] records its byte offset when the
+/// program assigns storage to its value or initialization flag.
 final class HirGlobal(
   final String name,
   final HirType type,
