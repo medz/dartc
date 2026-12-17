@@ -109,7 +109,6 @@ Map<HirFunction, HirClass?> receiverClasses(HirModule module) {
 typedef _Shape = ({
   int size,
   bool hasCalls,
-  bool callsWhenHot,
   List<int> tested,
   List<int> fields,
   List<int> lengths,
@@ -136,97 +135,32 @@ final class Calls(
         selector: all.single,
   };
 
-  /// How many classes are told apart before calls, and how many of many.
-  static const _mostClasses = 3, _mostLikely = 2;
-
   late final _special = entryPoints(_module);
-
-  static const Targets _unknown = (
-    first: [],
-    rest: null,
-    isAll: false,
-    guarded: false,
-  );
+  final _targets = <(HirSelector, HirTypeTest?), HirFunction?>{};
 
   @override
-  bool mayBeInteger(HirSelector selector) =>
-      _module.dispatch[selector]!.containsKey(_module.integers);
-
-  /// What calls on objects of classes that are not known call.
-  final _targets = <(HirSelector, HirTypeTest?), Targets>{};
-
-  @override
-  Targets targetsOf(HirVirtualCall call, Set<HirClass>? classes) {
-    if (!devirtualizes) return _unknown;
+  HirFunction? targetOf(HirVirtualCall call, Set<HirClass>? classes) {
+    if (!devirtualizes) return null;
     final HirVirtualCall(:selector, :bound) = call;
-    return classes == null
-        ? _targets[(selector, bound)] ??= _targetsOf(selector, bound, null)
-        : _targetsOf(selector, bound, classes);
+    if (_onlyTargets[selector] case final only?) return only;
+    if (classes != null) return _unique(selector, classes);
+    if (bound == null) return null;
+    return _targets.putIfAbsent((
+      selector,
+      bound,
+    ), () => _unique(selector, _module.tests[bound]!));
   }
 
-  Targets _targetsOf(
-    HirSelector selector,
-    HirTypeTest? bound,
-    Set<HirClass>? classes,
-  ) {
-    if (_onlyTargets[selector] case final only?) {
-      return (first: const [], rest: only, isAll: true, guarded: false);
+  HirFunction? _unique(HirSelector selector, Set<HirClass> classes) {
+    final row = _module.dispatch[selector]!;
+    HirFunction? target;
+    for (final type in classes) {
+      final implementation = row[type];
+      if (implementation == null) continue;
+      if (target != null && target != implementation) return null;
+      target = implementation;
     }
-    final functions = _module.dispatch[selector]!;
-    final possible = classes ?? (bound == null ? null : _module.tests[bound]!);
-    if (possible != null) {
-      final found = {for (final class_ in possible) class_: ?functions[class_]};
-      if (found.values.toSet().length <= 1) {
-        return (
-          first: const [],
-          rest: found.values.firstOrNull,
-          isAll: true,
-          guarded: false,
-        );
-      }
-      // Classes that only implement the bound come and go with the rest of the
-      // program: each is told apart only where that removes the call.
-      if (classes == null && found.length <= _mostClasses) {
-        return (
-          first: [
-            for (final MapEntry(:key, :value) in found.entries) (key, value),
-          ],
-          rest: null,
-          isAll: true,
-          guarded: true,
-        );
-      }
-      if (found.length <= _mostClasses) {
-        // The function of the most classes needs no test of them.
-        final counts = <HirFunction, int>{};
-        for (final function in found.values) {
-          counts[function] = (counts[function] ?? 0) + 1;
-        }
-        final rest = counts.keys.reduce(
-          (a, b) => counts[b]! >= counts[a]! ? b : a,
-        );
-        return (
-          first: [
-            for (final MapEntry(key: class_, value: function) in found.entries)
-              if (function != rest) (class_, function),
-          ],
-          rest: rest,
-          isAll: true,
-          guarded: false,
-        );
-      }
-    }
-    final likely = _module.likely[selector] ?? const [];
-    return (
-      first: [
-        for (final class_ in likely.take(_mostLikely))
-          if (possible == null || possible.contains(class_))
-            (class_, functions[class_]!),
-      ],
-      rest: null,
-      isAll: false,
-      guarded: false,
-    );
+    return target;
   }
 
   @override
@@ -236,7 +170,6 @@ final class Calls(
     bool Function(int parameter) isKnown,
     List<HirValue> arguments, {
     required bool cold,
-    bool onlyLeaves = false,
   }) {
     if (!inlinesSmall || around.length > _depth || cold && !exposesFields) {
       return false;
@@ -248,7 +181,6 @@ final class Calls(
     }
     final shape = _shapeOf(callee);
     final size = shape.size, hasCalls = shape.hasCalls;
-    if (onlyLeaves && shape.callsWhenHot) return false;
     bool isFresh(int i) => arguments[i] is HirNew;
     bool hasLength(int i) {
       final value = arguments[i];
@@ -291,7 +223,6 @@ final class Calls(
     _shapes[function] = const (
       size: 1 << 20,
       hasCalls: true,
-      callsWhenHot: true,
       tested: [],
       fields: [],
       lengths: [],
@@ -339,7 +270,7 @@ final class Calls(
   _Shape _measure(HirFunction function) {
     const tooMuch = 1 << 20;
     final cold = coldBlocks(function.blocks, _callsNonReturning);
-    var size = 0, hasCalls = false, callsWhenHot = false;
+    var size = 0, hasCalls = false;
     final tested = <HirValue>{};
     // Drop an argument as soon as it escapes beyond a field access.
     final fields = <HirValue, int>{
@@ -369,15 +300,10 @@ final class Calls(
       var own = end is HirJump ? 0 : 1;
       if (end is HirInvoke) {
         hasCalls = true;
-        callsWhenHot |= hot;
         own += _costOf(end.call);
       }
       for (final instruction in block.instructions) {
-        if (instruction is HirCalling) {
-          hasCalls = true;
-          // A box is an allocation, which the caller may unbox again.
-          callsWhenHot |= hot && instruction is! HirBox;
-        }
+        if (instruction is HirCalling) hasCalls = true;
         _testedBy(instruction, tested);
         if (hot && exposesFields) {
           switch (instruction) {
@@ -405,7 +331,6 @@ final class Calls(
     return (
       size: size,
       hasCalls: hasCalls,
-      callsWhenHot: callsWhenHot,
       tested: [
         for (final (i, p) in parameters)
           if (tested.contains(p)) i,

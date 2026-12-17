@@ -231,7 +231,6 @@ final class ProgramTranslator(
         _closures.closures,
         _functionClass,
       ),
-      likely: _dispatch.likely(_classes.classOf),
       integers: _dispatch.created(boxElement(.integer), _classes.classOf),
       raise: _needs.raise,
       stackOverflow: _needs.stackOverflow,

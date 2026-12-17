@@ -195,37 +195,6 @@ final class DispatchBuilder(
     HirClass Function(InterfaceElement element) classOf,
   ) => classes.contains(element) ? classOf(element) : null;
 
-  /// The classes that most objects are of, where they may be of many.
-  static const _common = [
-    '_GrowableList', '_List', '_OneByteString', '_Mint', '_Double', //
-    '_Map', '_Set', 'ListIterator', '_ArrayIterator',
-  ];
-  static const _commonObjects = ['_OneByteString', '_Mint'];
-
-  /// The classes that objects receiving calls of each selector often are of.
-  Map<HirSelector, List<HirClass>> likely(
-    HirClass Function(InterfaceElement element) classOf,
-  ) {
-    final common = {
-      for (final class_ in classes)
-        if (class_.library.isInSdk && _common.contains(class_.name))
-          class_.name!: class_,
-    };
-    return {
-      for (final MapEntry(key: selector, value: entries) in _entries.entries)
-        if (_shapes[selector]!.member.enclosingElement case final owner?)
-          selector: [
-            for (final name
-                in owner is ClassElement && owner.isDartCoreObject
-                    ? _commonObjects
-                    : _common)
-              if (common[name] case final class_?
-                  when entries.containsKey(class_))
-                classOf(class_),
-          ],
-    };
-  }
-
   Map<HirSelector, Map<HirClass, HirFunction>> result(
     HirClass Function(InterfaceElement element) classOf,
     ClosureTable closures,

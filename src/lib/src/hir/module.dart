@@ -76,9 +76,6 @@ final class HirFunction(
 /// given the addresses of the block of the call and of what is passed on the
 /// stack, and [eventLoop], which does what those left to be done later.
 ///
-/// Objects that receive calls of a selector are often of the classes that
-/// [likely] gives for it.
-///
 /// Integers are boxed in objects of [integers], or in references themselves.
 ///
 /// [raise] throws an exception with its trace. [stackOverflow]
@@ -102,7 +99,6 @@ final class HirModule(
   Map<HirSelector, Map<HirClass, HirFunction>> dispatch = const {},
   Iterable<HirGlobal> globals = const [],
   Map<HirTypeTest, Set<HirClass>> tests = const {},
-  final Map<HirSelector, List<HirClass>> likely = const {},
   final HirClass? integers,
   final HirFunction? raise,
   final HirFunction? stackOverflow,
@@ -177,11 +173,6 @@ final class HirModule(
     dispatch: dispatch,
     globals: globals,
     tests: tests,
-    likely: {
-      for (final MapEntry(:key, :value) in likely.entries)
-        if (dispatch[key] case final row?)
-          key: value.where(row.containsKey).toList(),
-    },
     integers: integers,
     raise: raise,
     stackOverflow: stackOverflow,

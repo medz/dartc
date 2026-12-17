@@ -10,22 +10,6 @@ typedef _Classes = Set<HirClass>?;
 HirModule flowClasses(HirModule module) =>
     (_ClassFlow(module).._solve())._resolved();
 
-/// Limit the next rewrite to live callers. Other bodies remain available
-/// until dispatch has been resolved, including for speculative inlining.
-({List<HirFunction> functions, Map<HirField, Set<HirClass>> fields}) classFacts(
-  HirModule module,
-) {
-  final flow = _ClassFlow(module).._solve();
-  return (
-    functions: module.functions.where(flow._live.containsKey).toList(),
-    fields: {
-      for (final MapEntry(:key, :value) in flow._fields.entries)
-        if (value._classes case final classes? when classes.isNotEmpty)
-          key: classes,
-    },
-  );
-}
-
 /// Virtual call receivers are non-null. The facts track their possible classes.
 final class _ClassFlow(final HirModule input) {
   final _live = <HirFunction, _Body>{};
@@ -34,13 +18,20 @@ final class _ClassFlow(final HirModule input) {
   final _fields = <HirField, _Value>{};
   final _globals = <HirGlobal, _Value>{};
   final _constants = <HirConstObject>{};
+  final _singletons = <HirClass, Set<HirClass>>{};
   final _sites = <HirVirtualCall, List<_Site>>{};
   final _unknownCalls = <(HirSelector, HirTypeTest?), _UnknownCalls>{};
 
+  Set<HirClass> _only(HirClass type) => _singletons[type] ??= {type};
+
+  // Local names are needed only while connecting the current body. The
+  // propagation graph uses values directly, even for deferred virtual calls.
+  final _values = <HirValue, _Value>{};
+  _Value _value(HirValue value) => _values[value] ??= _Value(_queue);
+
   void _root(HirFunction root) {
-    final body = _body(root);
-    for (final parameter in root.entry.parameters) {
-      if (parameter.type == .reference) body.value(parameter).add(null);
+    for (final parameter in _body(root).parameters) {
+      parameter?.add(null);
     }
   }
 
@@ -100,7 +91,7 @@ final class _ClassFlow(final HirModule input) {
   _Value _global(HirGlobal global) => _globals.putIfAbsent(global, () {
     final value = _Value(_queue);
     if (global.initial case final HirConstObject object) {
-      value.addClass(object.target);
+      value.add(_only(object.target));
     }
     return value;
   });
@@ -116,7 +107,7 @@ final class _ClassFlow(final HirModule input) {
       for (final MapEntry(:key, :value) in object.fields.entries) {
         if (value is! HirConstObject) continue;
         pending.add(value);
-        if (_tracks(key)) _field(key).addClass(value.target);
+        if (_tracks(key)) _field(key).add(_only(value.target));
       }
       if (object.target.elements == .references) {
         pending.addAll(
@@ -127,26 +118,31 @@ final class _ClassFlow(final HirModule input) {
   }
 
   void _visit(_Body body) {
+    final parameters = body.function.entry.parameters;
+    for (var i = 0; i < parameters.length; i++) {
+      if (body.parameters[i] case final value?) _values[parameters[i]] = value;
+    }
     for (final block in body.function.blocks) {
       for (final instruction in block.instructions) {
-        _instruction(body, instruction);
+        _instruction(body.function, instruction);
       }
       final end = block.terminator!;
-      if (end case HirInvoke(:final call)) _instruction(body, call);
+      if (end case HirInvoke(:final call)) _instruction(body.function, call);
       if (end case HirReturn(:final value?) when value.type == .reference) {
-        body.value(value).copyInto(body.result);
+        _value(value).copyInto(body.result);
       }
       for (final edge in end.edges) {
-        _edge(body, end, edge);
+        _edge(end, edge);
       }
     }
+    _values.clear();
   }
 
-  void _edge(_Body body, HirTerminator end, HirEdge edge) {
+  void _edge(HirTerminator end, HirEdge edge) {
     final implicit = end.implicit(edge).length;
     for (final (i, parameter) in edge.target.parameters.indexed) {
       if (parameter.type != .reference) continue;
-      final output = body.value(parameter);
+      final output = _value(parameter);
       final origin = i >= implicit
           ? edge.arguments[i - implicit]
           : end is HirInvoke && edge == end.onReturn
@@ -155,35 +151,43 @@ final class _ClassFlow(final HirModule input) {
       if (origin == null) {
         output.add(null);
       } else {
-        body.value(origin).copyInto(output);
+        _value(origin).copyInto(output);
       }
     }
   }
 
-  void _instruction(_Body body, HirInstruction instruction) {
+  void _instruction(HirFunction function, HirInstruction instruction) {
     switch (instruction) {
       case HirVirtualCall():
-        _virtual(body, instruction);
-      case HirCall(target: final HirFunction target):
-        _call(body, instruction, target, virtual: false);
+        _virtual(function, instruction);
+      case HirCall(target: final HirFunction target, :final arguments):
+        final callee = _body(target);
+        for (var i = 0; i < arguments.length; i++) {
+          if (callee.parameters[i] case final input?) {
+            _value(arguments[i]).copyInto(input);
+          }
+        }
+        if (instruction.type == .reference) {
+          callee.result.copyInto(_value(instruction));
+        }
       case HirCall(target: HirLeafFunction(:final calls)):
         calls.forEach(_root);
-        if (instruction.type == .reference) body.value(instruction).add(null);
+        if (instruction.type == .reference) _value(instruction).add(null);
       case HirNew(:final target) ||
           HirNewArray(:final target) ||
           HirBox(:final target):
-        body.value(instruction).addClass(target);
+        _value(instruction).add(_only(target));
       case HirStatic(:final object):
         _constant(object);
-        body.value(instruction).addClass(object.target);
+        _value(instruction).add(_only(object.target));
       case HirRefine(:final value, :final classes):
-        final output = body.value(instruction);
-        body.value(value).watch((facts) {
+        final output = _value(instruction);
+        _value(value).watch((facts) {
           output.add(facts?.intersection(classes) ?? classes);
         });
       case HirStore(:final field, :final value) when _tracks(field):
         final slot = _field(field);
-        body.value(value).watch((classes) {
+        _value(value).watch((classes) {
           // Isolate serialization may replace external typed storage with
           // an ordinary typed list, then place it in this field on decoding.
           slot.add(
@@ -193,68 +197,52 @@ final class _ClassFlow(final HirModule input) {
           );
         });
       case HirLoad(:final field) when _tracks(field):
-        _field(field).copyInto(body.value(instruction));
+        _field(field).copyInto(_value(instruction));
       case HirStoreGlobal(:final global, :final value)
           when global.type == .reference:
-        body.value(value).copyInto(_global(global));
+        _value(value).copyInto(_global(global));
       case HirLoadGlobal(:final global) when global.type == .reference:
-        _global(global).copyInto(body.value(instruction));
+        _global(global).copyInto(_value(instruction));
       case HirNull():
         break;
       case _ when instruction.type == .reference:
-        body.value(instruction).add(null);
+        _value(instruction).add(null);
       default:
         break;
     }
   }
 
-  _Body _call(
-    _Body caller,
-    HirCalling call,
-    HirFunction target, {
-    required bool virtual,
-  }) {
-    final callee = _body(target);
-    for (final (i, argument) in call.inputs.indexed.skip(virtual ? 1 : 0)) {
-      if (argument.type != .reference) continue;
-      final parameter = target.entry.parameters[i];
-      caller.value(argument).copyInto(callee.value(parameter));
-    }
-    if (call.type == .reference) {
-      callee.result.copyInto(caller.value(call));
-    }
-    return callee;
-  }
-
-  void _virtual(_Body body, HirVirtualCall call) {
+  void _virtual(HirFunction function, HirVirtualCall call) {
+    final arguments = [
+      for (final argument in call.arguments)
+        argument.type == .reference ? _value(argument) : null,
+    ];
+    final result = call.type == .reference ? _value(call) : null;
     final HirVirtualCall(:selector, :receiver, :bound) = call;
     final row = input.dispatch[selector]!;
-    final site = _Site(body.function);
+    final site = _Site(function);
     (_sites[call] ??= []).add(site);
     final bounds = bound == null ? null : input.tests[bound]!;
-    body.value(receiver).watch((facts) {
+    _value(receiver).watch((facts) {
       if (facts == null) {
         final unknown = _unknownCalls.putIfAbsent((
           selector,
           bound,
         ), () => _connectUnknown(selector, row, bounds));
         site.unknown = unknown;
-        for (final (i, argument) in call.arguments.indexed) {
-          if (unknown.arguments[i] case final node?) {
-            body.value(argument).copyInto(node);
-          }
+        for (var i = 0; i < arguments.length; i++) {
+          arguments[i]?.copyInto(unknown.arguments[i]!);
         }
-        unknown.result?.copyInto(body.value(call));
+        unknown.result?.copyInto(result!);
         return;
       }
       for (final class_ in facts) {
         if (bounds != null && !bounds.contains(class_)) continue;
         final target = row[class_];
         if (target == null || !site.knownClasses.add(class_)) continue;
-        final callee = site.knownTargets.add(target)
-            ? _call(body, call, target, virtual: true)
-            : _live[target]!;
-        callee.value(target.entry.parameters.first).addClass(class_);
+        final callee = _body(target);
+        if (site.knownTargets.add(target)) callee.receive(arguments, result);
+        callee.parameters.first!.add(_only(class_));
       }
     });
   }
@@ -277,12 +265,8 @@ final class _ClassFlow(final HirModule input) {
       if (bounds != null && !bounds.contains(class_)) continue;
       classes.add(class_);
       final callee = _body(target);
-      callee.value(target.entry.parameters.first).addClass(class_);
-      if (!targets.add(target)) continue;
-      for (final (i, arg) in arguments.indexed) {
-        arg?.copyInto(callee.value(target.entry.parameters[i + 1]));
-      }
-      if (result != null) callee.result.copyInto(result);
+      callee.parameters.first!.add(_only(class_));
+      if (targets.add(target)) callee.receive(arguments, result);
     }
     return _UnknownCalls(arguments, result, classes, targets);
   }
@@ -296,11 +280,19 @@ final class _UnknownCalls(
 );
 
 final class _Body(final HirFunction function, final List<_Value> _queue) {
-  final _values = <HirValue, _Value>{};
+  final parameters = [
+    for (final type in function.parameters)
+      type == .reference ? _Value(_queue) : null,
+  ];
   late final result = _Value(_queue);
 
-  _Value value(HirValue value) =>
-      _values.putIfAbsent(value, () => _Value(_queue));
+  /// The receiver has its own, class-specific source.
+  void receive(List<_Value?> arguments, _Value? output) {
+    for (var i = 0; i < arguments.length; i++) {
+      arguments[i]?.copyInto(parameters[i + 1]!);
+    }
+    if (output != null) result.copyInto(output);
+  }
 }
 
 final class _Site(final HirFunction function) {
@@ -317,35 +309,33 @@ final class _Value(final List<_Value> _queue) {
   List<_Value>? _copies;
   List<void Function(_Classes)>? _uses;
 
-  void addClass(HirClass class_) {
-    final classes = _classes;
-    if (classes == null) return;
-    if (classes.isEmpty) {
-      _classes = {class_};
-    } else if (!classes.add(class_)) {
-      return;
-    }
-    _schedule();
+  // Copies and observers borrow a stable set. A later union only needs
+  // private storage if it actually adds a class.
+  bool _shared = false;
+  _Classes get _snapshot {
+    _shared = true;
+    return _classes;
   }
 
   void add(_Classes incoming) {
     final classes = _classes;
-    if (classes == null) return;
+    if (classes == null || identical(classes, incoming)) return;
     if (incoming == null) {
       _classes = null;
     } else if (incoming.isEmpty) {
       return;
     } else if (classes.isEmpty) {
-      _classes = Set.of(incoming);
+      _classes = incoming;
+      _shared = true;
+    } else if (_shared) {
+      if (classes.containsAll(incoming)) return;
+      _classes = {...classes, ...incoming};
+      _shared = false;
     } else {
       final previous = classes.length;
       classes.addAll(incoming);
       if (previous == classes.length) return;
     }
-    _schedule();
-  }
-
-  void _schedule() {
     if (!_waiting) {
       _waiting = true;
       _queue.add(this);
@@ -355,17 +345,17 @@ final class _Value(final List<_Value> _queue) {
   void copyInto(_Value other) {
     if (this == other) return;
     if (_classes != null) (_copies ??= []).add(other);
-    if (!_waiting || _classes == null) other.add(_classes);
+    if (!_waiting || _classes == null) other.add(_snapshot);
   }
 
   void watch(void Function(_Classes) use) {
     if (_classes != null) (_uses ??= []).add(use);
-    if (!_waiting || _classes == null) use(_classes);
+    if (!_waiting || _classes == null) use(_snapshot);
   }
 
   void publish() {
     _waiting = false;
-    final classes = _classes;
+    final classes = _snapshot;
     for (final copy in _copies ?? const <_Value>[]) {
       copy.add(classes);
     }
@@ -376,10 +366,9 @@ final class _Value(final List<_Value> _queue) {
     }
     if (uses == null) return;
     // Adding an argument edge may add another observation on this value.
-    final snapshot = classes == null ? null : Set<HirClass>.of(classes);
     final count = uses.length;
     for (var i = 0; i < count; i++) {
-      uses[i](snapshot);
+      uses[i](classes);
     }
   }
 }

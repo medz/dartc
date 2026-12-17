@@ -49,12 +49,7 @@ const _budget = 80;
 // Charge grants, independent of a region restoring an earlier cursor.
 const _top = 128, _spent = 136;
 
-// The largest power-of-two cutoff whose classes fit in one word.
-// Short runs have one class per word. Wider runs share an exponent.
-const _bucketShift = 8, _cutoff = 1 << _bucketShift;
-const _buckets = _cutoff ~/ 8 + 34 - _bucketShift;
-const _free = _spent + 8;
-const heapStateBytes = _free + _buckets * 8;
+const heapStateBytes = _spent + 8;
 const _reuse = (library: 'dartc:runtime', name: 'refill');
 
 /// The address space the heap may grow into, reserved once, so objects
@@ -67,7 +62,9 @@ const _reserve = 1 << 33;
 // Occupancy follows the allocation alignment. An isolated free word
 // cannot hold even the smallest object, but may join its neighbours.
 const _minimum = 16, _granule = 8;
-// One guard word below the last possible line. Keep offsets page aligned.
+// The gap below the bitmap holds one mask and 64 heads per row.
+const _rows = 26; // Exact words followed by exponents 9 through 33.
+const _indexBytes = _rows * 65 * 8;
 const _work = _reserve + _reserve ~/ (8 * _granule) + _chunk;
 const _workEnd = _work + _reserve ~/ _minimum * 8;
 

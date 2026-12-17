@@ -9,11 +9,8 @@ typedef Place = ({HirBlock block, Scope scope, Memory memory});
 /// Adds the code of a function, without what is not needed.
 final class Emitter(
   final HirModule _module,
-  final Map<HirVirtualCall, Object> _literalCalls, [
-
-  /// The classes of what fields hold, where the whole program tells them.
-  final Map<HirField, Set<HirClass>> _fieldClasses = const {},
-]) {
+  final Map<HirVirtualCall, Object> _literalCalls,
+) {
   late final _emit = add;
 
   /// Where code is added, or null where it never comes.
@@ -157,21 +154,10 @@ final class Emitter(
   /// in [scope], or where code is.
   Set<HirClass>? classesOf(HirValue value, [Scope? scope]) {
     scope ??= place!.scope;
-    final known =
-            scope.classesOf(value) ??
-            (value is HirLoad ? _fieldClasses[value.field] : null),
-        boxes = _unboxedAs(value, scope);
+    final known = scope.classesOf(value), boxes = _unboxedAs(value, scope);
     if (boxes == null || known == null) return known ?? boxes;
     return known.every(boxes.contains) ? known : known.intersection(boxes);
   }
-
-  /// Whether only what fields hold in the whole program tells the classes of
-  /// [value].
-  bool knowsOnlyFromFields(HirValue value) =>
-      value is HirLoad &&
-      place!.scope.classesOf(value) == null &&
-      _unboxedAs(value, place!.scope) == null &&
-      _fieldClasses.containsKey(value.field);
 
   /// What is known in [block], which is after [scope], if it is because
   /// [condition] [holds] or not.

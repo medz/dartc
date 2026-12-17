@@ -6,89 +6,127 @@ extension on WordBlock {
     add(StoreWord(heap, add(AddI64(spent, distance(lo, hi))), .word, _spent));
   }
 
+  // Row zero contains exact word sizes. Each subsequent row divides
+  // one power-of-two interval into 64 equal bins.
   ValueId bucket(ValueId bytes) {
-    final row = add(
-      SubI64(
-        number(_cutoff ~/ 8 + 63 - _bucketShift),
-        add(CountZerosI64(bytes)),
-      ),
-    );
-    final small = add(UnsignedDivideI64(bytes, number(8)));
-    return add(
-      SelectI64(add(SignedLessI64(bytes, number(_cutoff))), small, row),
-    );
+    final zeros = add(CountZerosI64(bytes));
+    final high = add(ShiftLeftI64(bytes, zeros));
+    final leading = add(UnsignedDivideI64(high, number(1 << 57)));
+    final row = add(SubI64(number(63 - 9), zeros));
+    final wide = advance(leading, row, 64);
+    final words = add(UnsignedDivideI64(bytes, number(8)));
+    return add(SelectI64(add(SignedLessI64(bytes, number(512))), words, wide));
   }
 
-  ValueId head(ValueId heap, ValueId ordinal) =>
-      advance(offset(heap, _free), ordinal, 8);
+  ValueId rowOf(ValueId bin) => add(UnsignedDivideI64(bin, number(64)));
+  ValueId head(ValueId index, ValueId bin) =>
+      advance(offset(index, _rows * 8), bin, 8);
   ValueId bit(ValueId ordinal) =>
       add(ShiftLeftI64(number(1), add(SubI64(number(63), ordinal))));
 }
 
-/// Pushes are constant time. Only the request's own size class can
-/// contain a shorter run. Follow its links before looking at a larger
-/// class, leaving the skipped runs available for smaller requests.
+/// The largest span heads each bin. At most the first bin can be too short.
 void _takeSpan(
   WordBuilder f,
   WordBlock entry,
   ValueId heap,
+  ValueId index,
   ValueId n,
   Edge miss,
   WordBlock found,
 ) {
   final bucket = f.block(), seek = f.block(1), select = f.block();
-  final scan = f.block(1), check = f.block(), pop = f.block();
+  final first = f.block(), pop = f.block();
   final top = entry.add(LoadWord(heap, .word, _top));
   entry.end = Branch(top, bucket.edge(), miss);
   bucket.end = Jump(seek.edge([bucket.bucket(n)]));
   final from = seek.parameters.single;
-  final bits = seek.add(ShiftLeftI64(top, from));
-  seek.end = Branch(bits, select.edge(), miss);
-  final idx = select.add(AddI64(from, select.add(CountZerosI64(bits))));
-  final slot = select.head(heap, idx);
-  select.end = Jump(scan.edge([slot]));
-  final link = scan.parameters.single;
-  final run = scan.add(LoadWord(link, .word));
-  scan.end = Branch(run, check.edge(), seek.edge([scan.offset(idx, 1)]));
-  final end = check.add(LoadWord(run, .word, 8));
-  check.end = Branch(
-    check.add(SignedLessI64(check.distance(run, end), n)),
-    scan.edge([run]),
+  final initial = seek.rowOf(from);
+  final rows = seek.add(ShiftLeftI64(top, initial));
+  seek.end = Branch(rows, select.edge(), miss);
+  final row = select.add(AddI64(initial, select.add(CountZerosI64(rows))));
+  final mask = select.advance(index, row, 8);
+  final bits = select.add(LoadWord(mask, .word));
+  final base = select.scaled(row, 64);
+  final lower = select.larger(base, from);
+  final available = select.add(ShiftLeftI64(bits, lower));
+  select.end = Branch(
+    available,
+    first.edge(),
+    seek.edge([select.offset(base, 64)]),
+  );
+  final bin = first.add(AddI64(lower, first.add(CountZerosI64(available))));
+  final slot = first.head(index, bin);
+  final run = first.add(LoadWord(slot, .word));
+  final end = first.add(LoadWord(run, .word, 8));
+  first.end = Branch(
+    first.add(SignedLessI64(first.distance(run, end), n)),
+    seek.edge([first.offset(bin, 1)]),
     pop.edge(),
   );
-  pop.add(StoreWord(link, pop.add(LoadWord(run, .word)), .word));
-  final occupied = pop.add(LoadWord(slot, .word));
-  final clear = f.block();
+  final next = pop.add(LoadWord(run, .word));
+  pop.add(StoreWord(slot, next, .word));
+  final clear = f.block(), last = f.block();
   final take = found.edge([run, end]);
-  pop.end = Branch(occupied, take, clear.edge());
-  final empty = clear.add(SubI64(top, clear.bit(idx)));
-  clear.add(StoreWord(heap, empty, .word, _top));
-  clear.end = Jump(take);
+  pop.end = Branch(next, take, clear.edge());
+  final rest = clear.add(SubI64(bits, clear.bit(bin)));
+  clear.add(StoreWord(mask, rest, .word));
+  clear.end = Branch(rest, take, last.edge());
+  last.add(StoreWord(heap, last.add(SubI64(top, last.bit(row))), .word, _top));
+  last.end = Jump(take);
 }
 
+/// Below 1024 each bin has one exact size. In a wider bin skip each
+/// group of equal sizes through the third word of its first span.
 void _insert(
   WordBuilder f,
   WordBlock save,
   ValueId heap,
+  ValueId index,
   WordBlock search,
   WordBlock sweep,
 ) {
   final [begin, stop, resume] = save.parameters;
   final length = save.distance(begin, stop);
-  final ordinal = save.bucket(length);
-  final slot = save.head(heap, ordinal);
+  final bin = save.bucket(length);
+  final slot = save.head(index, bin);
   final mark = f.block(), insert = f.block();
   final old = save.add(LoadWord(slot, .word));
   save.end = Branch(old, insert.edge(), mark.edge());
+  final row = mark.rowOf(bin);
+  final mask = mark.advance(index, row, 8);
+  final bits = mark.add(LoadWord(mask, .word));
+  mark.add(StoreWord(mask, mark.add(OrI64(bits, mark.bit(bin))), .word));
   final top = mark.add(LoadWord(heap, .word, _top));
-  mark.add(
-    StoreWord(heap, mark.add(OrI64(top, mark.bit(ordinal))), .word, _top),
-  );
+  mark.add(StoreWord(heap, mark.add(OrI64(top, mark.bit(row))), .word, _top));
   mark.end = Jump(insert.edge());
   insert.add(StoreWord(begin, stop, .word, 8));
-  insert.add(StoreWord(begin, old, .word));
-  insert.add(StoreWord(slot, begin, .word));
-  insert.end = Branch(resume, search.edge(), sweep.edge());
+  final group = f.block(2), compare = f.block(), skip = f.block();
+  final place = f.block(1), push = f.block(2);
+  insert.end = Branch(
+    insert.add(SignedLessI64(length, insert.number(1024))),
+    push.edge([slot, old]),
+    group.edge([slot, old]),
+  );
+  final [link, run] = group.parameters;
+  group.end = Branch(run, compare.edge(), place.edge([begin]));
+  final size = compare.distance(run, compare.add(LoadWord(run, .word, 8)));
+  final tail = compare.add(LoadWord(run, .word, 16));
+  final last = compare.add(
+    SelectI64(compare.add(EqualI64(size, length)), tail, begin),
+  );
+  compare.end = Branch(
+    compare.add(SignedLessI64(length, size)),
+    skip.edge(),
+    place.edge([last]),
+  );
+  skip.end = Jump(group.edge([tail, skip.add(LoadWord(tail, .word))]));
+  place.add(StoreWord(begin, place.parameters.single, .word, 16));
+  place.end = Jump(push.edge([link, run]));
+  final [where, next] = push.parameters;
+  push.add(StoreWord(begin, next, .word));
+  push.add(StoreWord(where, begin, .word));
+  push.end = Branch(resume, search.edge(), sweep.edge());
 }
 
 /// Sweep each run once. The index retains short runs. The unallocated
@@ -109,6 +147,7 @@ final class _Refill() {
     heap = entry.add(DataAddress(heapState));
     start = entry.add(LoadWord(heap, .word, _start));
     end = entry.add(LoadWord(heap, .word, _end));
+    final index = entry.offset(start, _reserve);
     final cursor = entry.add(LoadWord(heap, .word, _cursor));
     final limit = entry.add(LoadWord(heap, .word, _limit));
     final unused = entry.distance(cursor, limit);
@@ -125,10 +164,10 @@ final class _Refill() {
     );
     suffix.add(StoreWord(heap, cursor, .word, _scan));
     suffix.end = Jump(search.edge());
-    _takeSpan(f, search, heap, n, sweep.edge(), found);
+    _takeSpan(f, search, heap, index, n, sweep.edge(), found);
 
     _scanRuns();
-    _insert(f, save, heap, search, sweep);
+    _insert(f, save, heap, index, search, sweep);
 
     final [lo, hi] = found.parameters;
     found.grant(heap, found.add(AddI64(lo, n)));

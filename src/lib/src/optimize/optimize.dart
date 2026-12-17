@@ -8,9 +8,6 @@ import 'literals.dart';
 import 'rewriter.dart';
 import 'scalar.dart';
 
-/// How often each function is made anew.
-const _rounds = 2;
-
 /// What is done before or after this stage.
 const _otherStages = {Optimization.foldLir, Optimization.simplifyMir};
 
@@ -36,44 +33,26 @@ HirModule optimizeProgram(
     exposesFields: false,
     decidesTypes: calls.decidesTypes,
   );
-  for (var round = 0; round < _rounds; round++) {
-    final literals = round == 0 && calls.devirtualizes
-        ? proveLiterals(module)
-        : null;
-    final facts = round > 0 && calls.devirtualizes ? classFacts(module) : null;
-    final receivers = facts == null ? null : receiverClasses(module);
-    final fields = facts?.fields ?? const <HirField, Set<HirClass>>{};
-    for (final function in calleesFirst(facts?.functions ?? module.functions)) {
-      final blocks = rewrite(
-        function,
-        module,
-        calls,
-        receivers?[function],
-        literals?.calls ?? const {},
-        literals?.booleans[function] ?? const {},
-        fields,
-      );
-      final replaced = enabled.contains(Optimization.scalarReplace)
-          ? replaceLocalObjects(blocks)
-          : blocks;
-      function.redefine(replaced);
-      // What fields of objects that are gone held is known now, and nothing
-      // after the last round would use it.
-      if (round == _rounds - 1 && !identical(replaced, blocks)) {
-        function.redefine(
-          rewrite(
-            function,
-            module,
-            local,
-            receivers?[function],
-            const {},
-            const {},
-            fields,
-          ),
-        );
-      }
-      calls.changed(function);
+  final literals = calls.devirtualizes ? proveLiterals(module) : null;
+  final receivers = calls.devirtualizes ? receiverClasses(module) : null;
+  for (final function in calleesFirst(module.functions)) {
+    final blocks = rewrite(
+      function,
+      module,
+      calls,
+      receivers?[function],
+      literals?.calls ?? const {},
+      literals?.booleans[function] ?? const {},
+    );
+    final replaced = enabled.contains(Optimization.scalarReplace)
+        ? replaceLocalObjects(blocks)
+        : blocks;
+    function.redefine(replaced);
+    // Fold the reads exposed by scalar replacement in the changed body.
+    if (!identical(replaced, blocks)) {
+      function.redefine(rewrite(function, module, local, receivers?[function]));
     }
+    calls.changed(function);
   }
   final reachable = _withoutUnused(module);
   return calls.devirtualizes ? flowClasses(reachable) : reachable;
