@@ -9,7 +9,7 @@ final class ThreadProbe() {
   late Directory work;
   late String probe;
   Future<void> start() async {
-    work = Directory.systemTemp.createTempSync('dartc-parallel-');
+    work = Directory('.dart_tool').absolute.createTempSync('dartc-parallel-');
     addTearDown(() => work.deleteSync(recursive: true));
     probe = '${work.path}/observe.${Platform.isMacOS ? 'dylib' : 'so'}';
     final cc = await Process.run('cc', [

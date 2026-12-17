@@ -65,9 +65,10 @@ void main() {
         '6026643383569069600\n',
         joins: 2,
       );
-      await input.writeAsString(source('.toRadixString(10)'));
+      final mixed = File('${probe.work.path}/mixed.dart');
+      await mixed.writeAsString(source('.toRadixString(10)'));
       final program = await buildMixed(
-        input.resolveSymbolicLinksSync(),
+        mixed.resolveSymbolicLinksSync(),
         {'wide', 'mix'},
         calledFromLegacy: {'wide'},
         options: parallel,

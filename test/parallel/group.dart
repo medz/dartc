@@ -17,9 +17,9 @@ int combine(int n) =>
     hash(n + 13, 37);
 
 void main(List<String> args) {
-  if (args.length == 0) {
-    print(combine(30000000));
-  } else {
+  if (args.length == 1) {
     print(combine(int.parse(args.first)));
+  } else {
+    print(combine(30000000 + args.length));
   }
 }
