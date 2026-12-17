@@ -1,4 +1,7 @@
 #include "arena.h"
+#ifdef HOT
+#include "hot.h"
+#endif
 #ifndef LENGTH
 #define LENGTH 2000000
 #endif
@@ -10,8 +13,7 @@ static uintptr_t identity(Obj *o) { return (uintptr_t)o; }
 int main(void) {
   setup();
 #ifdef HOT
-  puts("1");
-  fflush(stdout);
+  write_integer(1);
 #endif
   kept = make(RECT, NULL);
   kept->value = 5;
@@ -49,6 +51,10 @@ int main(void) {
     if (!from->tail->next) return 1;
     total += from->tail->next->value;
   }
+#ifdef HOT
+  write_integer(total);
+#else
   printf("%lld\n", (long long)total);
+#endif
   return 0;
 }

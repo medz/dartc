@@ -6,8 +6,11 @@ the same seed. See [the measurement protocol](../README.md#native-references).
 Use `apps` for both applications and all six programs from `bench/run.dart`,
 `check` for selection, output and independent thread observations,
 `small` for short inputs, `revisions` for paired measurements,
-`whole` for process time, `hot` for the interval between a flushed marker
-at entry and the first result, and `sdk` for the two SDK comparisons.
+`whole` for process time, `hot` for the interval from the completed marker
+write to the first result write, and `sdk` for the two SDK comparisons.
+In hot mode the same [probe](heap_calls/hot.c) reads the monotonic clock
+inside each child. The child sends both timestamps over a separate pipe.
+The runner checks the full output independently and rejects missing stamps.
 Set `DARTC_BENCH_LOG` to retain each individual reading. To repeat a noisy
 comparison with longer inputs, pass e.g. `hot state=64000000 collect=16000000`.
 This changes the loop bound in all three sources and the independent answer.
@@ -16,6 +19,9 @@ loop around one body forces a mixed crossing. Only remove those two
 lines to produce its strict control. Neither native reference sees an
 extra iteration. The ordinary and strict commands both exercise the
 no-crossing control and the [many](../../test/crossing/objects.dart) source.
+For each mixed executable the runner requires the SSA caller and its
+imported callee by name in a second build with `--symbols`, then checks
+that its text section matches the measured executable byte for byte.
 The latter uses two million trips in the full runs and [heap controls](heap_calls/).
 For the other inputs the [caller](mixed_calls/caller.c) links against
 [optimized C](mixed_calls/kernel.c) or the corresponding assembly kernel
@@ -26,8 +32,11 @@ give the second call one eighth as many iterations as the first. Compare
 the serial executable with `--parallel=auto` and `--parallel=1,none`,
 including start, scheduling and join. The serial build must be byte
 identical with or without `--parallel=0`. Thread observations run separately
-from timings. Each `joined` line gives caller CPU, worker CPU and wall time
-in nanoseconds.
+from timings. A serial control must have no joins. The full-size fixed
+worker control must join a helper. Shorter pairs can stay on the caller
+even with a fixed worker budget. The probe reports the actual choice for
+each input. Each `joined` line gives caller CPU, worker CPU and wall time
+in nanoseconds. A CPU sum exceeding elapsed time demonstrates overlap.
 
 ```dart state.dart
 int balance = 17;

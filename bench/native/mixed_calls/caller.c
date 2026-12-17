@@ -1,6 +1,9 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
+#ifdef HOT
+#include "hot.h"
+#endif
 #ifdef COLLECT
 #include "arena.h"
 #endif
@@ -18,10 +21,10 @@ __attribute__((noinline)) int64_t observe(int64_t i) { return i + 7; }
 static int64_t run(int64_t n) {
   Job job = {n, 0};
   pthread_t thread;
-  int started = HELPERS && !pthread_create(&thread, NULL, worker, &job);
+  if (HELPERS && pthread_create(&thread, NULL, worker, &job)) exit(1);
   int64_t result = mix(n, 37);
-  if (started) {
-    if (pthread_join(thread, NULL)) abort();
+  if (HELPERS) {
+    if (pthread_join(thread, NULL)) exit(1);
   } else {
     worker(&job);
   }
@@ -53,13 +56,13 @@ int main(int argc, char **argv) {
   setup();
 #endif
 #ifdef HOT
-  puts("1");
-  fflush(stdout);
+  write_integer(1);
 #endif
   int64_t result = run(LENGTH + argc - 1);
-  printf("%" PRId64 "\n", result);
 #ifdef HOT
-  fflush(stdout);
+  write_integer(result);
+#else
+  printf("%" PRId64 "\n", result);
 #endif
 #ifdef STATE
   printf("%" PRId64 "\n", balance);

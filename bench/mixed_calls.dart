@@ -123,13 +123,18 @@ final class _Measurements(
 
   void run(List<String> names) {
     print('${_run('clang', ['--version']).split('\n').first}, $target');
-    build('clock', ['$_heap/clock.c']);
-    if (mode == 'check' || mode == 'crossover') {
-      build('observe', [
+    void probe(String name, String source) {
+      build(name, [
         if (Platform.isMacOS) '-dynamiclib' else ...['-shared', '-fPIC'],
-        'test/parallel/observe.c',
+        source,
         if (Platform.isLinux) '-ldl',
       ]);
+    }
+
+    if (hot) probe('hot', '$_heap/hot.c');
+    build('clock', [if (hot) '-DHOT_PROBE="${path('hot')}"', '$_heap/clock.c']);
+    if (mode == 'check' || mode == 'crossover' || hot || mode == 'whole') {
+      probe('observe', 'test/parallel/observe.c');
       if (mode == 'crossover') {
         _crossover();
         return;
@@ -231,6 +236,11 @@ final class _Measurements(
           _run(app, input.args) != input.answer) {
         throw StateError('$id did not run the requested program.');
       }
+      final build = (id: id, source: source, options: options);
+      if (backend == 'mixed') _requireBodies(name, build);
+      if (parallel && (mode == 'check' || hot || mode == 'whole')) {
+        _observe(id, input.args, input.answer, policy, threaded: true);
+      }
       final hash = sha256.convert(File(app).readAsBytesSync()).toString();
       print('$format, sha256=$hash');
       if (hash == measured && (mode == 'hot' || mode == 'whole')) {
@@ -238,8 +248,56 @@ final class _Measurements(
         continue;
       }
       measured = hash;
-      _measure(input, (id: id, source: source, options: options));
+      _measure(input, build);
     }
+  }
+
+  // Name the actual crossing, without timing a different binary. Symbols
+  // may change file layout but must leave every instruction identical.
+  void _requireBodies(String name, _Build build) {
+    final (:id, :source, :options) = build;
+    final named = path('named');
+    final report = _run(current, [
+      source.path,
+      ...options,
+      '--symbols',
+      '-o',
+      named,
+    ]);
+    final (bodies, callee) = switch (name) {
+      'state' => (['run'], 'step'),
+      'collect' => (['run'], 'push'),
+      'workers' => (['together', 'mix'], 'observe'),
+      _ => throw ArgumentError.value(name),
+    };
+    final names = _run('nm', [named]).split('\n').map((s) => s.split(' ').last);
+    bool present(String prefix, String body) =>
+        names.any(RegExp('^$prefix\\.\\d+\\.$body\$').hasMatch);
+    final digest = _textHash(named);
+    if (!report.startsWith('backend=mixed target=$target\n') ||
+        !bodies.every((body) => present('ssa', body)) ||
+        !present(r'dart\.import', callee) ||
+        digest != _textHash(path(id))) {
+      throw StateError('Missing mixed bodies in $id: $bodies -> $callee');
+    }
+    print('Verified $id SSA $bodies, imported $callee, text sha256=$digest');
+  }
+
+  String _textHash(String app) {
+    final mac = Platform.isMacOS;
+    final headers = mac
+        ? _run('otool', ['-l', app])
+        : _run('objdump', ['-h', app]);
+    final section = RegExp(
+      mac
+          ? r'sectname __text\s+segname __TEXT\s+addr \S+\s+size (\S+)\s+offset (\d+)'
+          : r'^\s*\d+\s+\.text\s+(\S+)\s+\S+\s+\S+\s+(\S+)',
+      multiLine: true,
+    ).firstMatch(headers)!;
+    final size = int.parse(section[1]!, radix: mac ? null : 16);
+    final offset = int.parse(section[2]!, radix: mac ? 10 : 16);
+    final bytes = File(app).readAsBytesSync();
+    return sha256.convert(bytes.sublist(offset, offset + size)).toString();
   }
 
   void _measure(_Input input, _Build build) {
@@ -251,7 +309,6 @@ final class _Measurements(
         if (name != 'many' && _run(app, []) != _answer(name, length)) {
           throw StateError('Unexpected zero-argument answer for $id.');
         }
-        if (name == 'workers' && !small) _observe(id, args, answer);
       case 'revisions':
         _comparePrevious(build, args, ExpectedOutput(answer), work);
       case 'whole' || 'hot':
@@ -286,23 +343,45 @@ final class _Measurements(
     }
   }
 
-  void _observe(String id, List<String> args, String answer) {
+  void _observe(
+    String id,
+    List<String> args,
+    String answer,
+    String policy, {
+    required bool threaded,
+  }) {
     final key = Platform.isMacOS ? 'DYLD_INSERT_LIBRARIES' : 'LD_PRELOAD';
     final probe = Process.runSync(
       path(id),
       args,
       environment: {key: path('observe')},
     );
-    if (probe.exitCode != 0 || probe.stdout != answer) {
-      throw StateError('Thread probe failed for $id.');
+    final lines = (probe.stderr as String).trim();
+    final joined = lines.isNotEmpty;
+    final row = RegExp(r'^joined ([1-9]\d*) ([1-9]\d*) ([1-9]\d*)$');
+    if (probe.exitCode != 0 ||
+        probe.stdout != answer ||
+        joined && !lines.split('\n').every(row.hasMatch) ||
+        policy == '0' && joined ||
+        policy == '1,none' && threaded && !joined) {
+      throw StateError('Thread probe failed for $id ($policy): $lines');
     }
-    print('Thread observations $id ${probe.stderr}');
+    print('Thread observations $id $policy ${joined ? 'joined' : 'serial'}');
+    for (final line in joined ? lines.split('\n') : const <String>[]) {
+      final [caller, worker, wall] = line
+          .split(' ')
+          .skip(1)
+          .map(int.parse)
+          .toList();
+      print('$line overlap=${caller + worker > wall}');
+    }
   }
 
   void _crossover() {
     final original = File(extract('workers.dart')).readAsStringSync();
     final source = File(path('workers.dart'));
-    const counts = [0, 4096, 32768, 131072, 524288, 2097152, 8388608, 24000000];
+    const sustained = [524288, 2097152, 8388608, 24000000];
+    const counts = [0, 4096, 32768, 131072, ...sustained];
     for (final n in counts) {
       for (final m in [n + 1, if (n == counts.last) n ~/ 8]) {
         final answer = _workers(n, m);
@@ -332,7 +411,10 @@ final class _Measurements(
                 !report.startsWith('backend=${strict ? 'ssa' : 'mixed'} ')) {
               throw StateError('Unexpected selection for $label $policy');
             }
-            _observe(id, [], answer);
+            if (!strict) _requireBodies('workers', build);
+            // Small pairs can choose the caller even with a fixed worker
+            // budget. The full-sized controls must exercise the worker.
+            _observe(id, [], answer, policy, threaded: sustained.contains(n));
             if (policy == '0') {
               if (omitted != sha256.convert(File(serial).readAsBytesSync())) {
                 throw StateError(
