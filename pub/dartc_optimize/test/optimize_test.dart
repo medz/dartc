@@ -67,6 +67,7 @@ void main() {
     expect(optimized.blocks.map((b) => b.id), isNot(contains(BlockId(3))));
   });
 
+  test('a recurrence can keep high bits only until its first observer', _bits);
   test('a reference stays live once the container escapes', _references);
   test('an opaque call invalidates the binding at the back edge', _binding);
   test('a second writer can erase the products of an earlier row', _overlap);
@@ -181,4 +182,39 @@ void _references() {
   expect((local.end as Return).value, v(0));
   final escaped = chain(true);
   expect(promotePrivateFields(escaped, {4}), same(escaped));
+}
+
+void _bits() {
+  const v = ValueId.new, b = BlockId.new;
+  MirFunction loop(int mask, {bool expose = false}) => MirFunction(_sum, [
+    BasicBlock(
+      b(0),
+      [v(0), v(1)],
+      [(v(2), IntLiteral(0))],
+      Jump(Edge(b(1), [v(2), v(1), v(2)])),
+    ),
+    BasicBlock(
+      b(1),
+      [v(3), v(4), v(5)],
+      [(v(6), IntLess(v(3), v(0)))],
+      Branch(v(6), Edge(b(2)), Edge(b(3))),
+    ),
+    BasicBlock(b(2), [], [
+      (v(7), IntLiteral(1)),
+      (v(8), IntAdd(v(3), v(7))),
+      (v(9), IntMultiply(v(4), v(8))),
+      (v(10), IntLiteral(mask)),
+      (v(11), IntAnd(v(9), v(10))),
+      (v(12), IntAdd(v(5), expose ? v(9) : v(11))),
+    ], Jump(Edge(b(1), [v(8), v(11), v(12)]))),
+    BasicBlock(b(3), [], [(v(13), IntAdd(v(4), v(5)))], Return(v(13))),
+  ]);
+  final result = loop(7).optimize();
+  final carry = result.blocks[1].parameters.last;
+  expect((result.blocks.first.end as Jump).edge.arguments.last, v(1));
+  expect((result.blocks[2].end as Jump).edge.arguments.last, v(9));
+  expect((result.indexDefinitions()[v(9)] as IntMultiply).left, carry);
+  for (final counterexample in [loop(5), loop(7, expose: true)]) {
+    expect(counterexample.optimize().blocks[1].parameters, [v(3), v(4), v(5)]);
+  }
 }

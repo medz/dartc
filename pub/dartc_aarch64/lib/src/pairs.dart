@@ -1,9 +1,9 @@
 part of 'emitter.dart';
 
 extension on FunctionEmitter {
-  /// The register holding a stored value; zero is the zero register.
-  int _stored(ValueId value) =>
-      _allocation.constants[value] == 0 ? zero : _read(value, _right);
+  /// Stores and selects accept XZR without materializing zero.
+  int _wordRegister(ValueId value, [int scratch = _right]) =>
+      _allocation.constants[value] == 0 ? zero : _read(value, scratch);
 
   void _update(({int base, int index, bool words, int mask, bool set}) u) {
     final change = u.set ? Logic.orr : Logic.and;
@@ -99,7 +99,9 @@ extension on FunctionEmitter {
     if (_clearBits(current, next) || _scaledSum(current, next)) return true;
     if (_allocation.byteAddress(current, next) case (final base, final index)) {
       if (op is StoreWord) {
-        _words.add(byteAtIndex(_stored(op.value), base, index, load: false));
+        _words.add(
+          byteAtIndex(_wordRegister(op.value), base, index, load: false),
+        );
       } else {
         final d = _target(second);
         _words.add(byteAtIndex(d, base, index, load: true));
@@ -146,7 +148,7 @@ extension on FunctionEmitter {
     if (first case StoreWord(value: final a)) {
       final StoreWord(value: b) = op as StoreWord;
       final base = _read(address, _left);
-      final left = _stored(a);
+      final left = _wordRegister(a);
       final right = _allocation.constants[b] == 0 ? zero : _read(b, 8);
       _words.add(pair(left, right, base, offset ~/ 8, load: false));
       return true;

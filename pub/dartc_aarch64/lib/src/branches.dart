@@ -162,10 +162,22 @@ extension on FunctionEmitter {
     return holds;
   }
 
+  /// Only the sign and zero bits describe the wrapped output independently
+  /// of carry or signed overflow. Never cross another instruction.
+  bool _resultFlags(ValueId id) {
+    if (_flagSource case (final value, final word, final setFlags)
+        when value == id && word == _words.length - 1) {
+      _words[word] = setFlags(_words[word]);
+      return true;
+    }
+    return false;
+  }
+
   Condition _compareEqual(ValueId left, ValueId right) {
     final (value, constant) = _allocation.constants.containsKey(right)
         ? (left, _allocation.constants[right])
         : (right, _allocation.constants[left]);
+    if (constant == 0 && _resultFlags(value)) return .eq;
     switch (constant) {
       case final bits? when bits >= 0 && bits < 4096:
         _words.add(compareImmediate(_read(value, _left), bits));
@@ -179,15 +191,7 @@ extension on FunctionEmitter {
 
   Condition _compareLess(ValueId left, ValueId right, Condition kind) {
     if (_small(right) case final bits?) {
-      if (_lastAdd case (final value, final word)
-          when kind == .lt &&
-              bits == 0 &&
-              value == left &&
-              word == _words.length - 1) {
-        _words[word] = settingAddFlags(_words[word]);
-        // N is the sign of the wrapped sum, including on signed overflow.
-        return .mi;
-      }
+      if (kind == .lt && bits == 0 && _resultFlags(left)) return .mi;
       _words.add(compareImmediate(_read(left, _left), bits));
       return kind;
     }

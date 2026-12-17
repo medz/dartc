@@ -44,7 +44,7 @@ final class FunctionEmitter(
   late final _blocks = {for (final block in function.blocks) block.id: block};
   Map<Object, Object>? _passedCache;
   final _words = <int>[];
-  (ValueId value, int word)? _lastAdd;
+  (ValueId value, int word, int Function(int) setFlags)? _flagSource;
   final _labels = <Object, int>{};
   final _fixups = <(int, Object, int, int Function(int))>[];
   final _calls = <CallSite>[];
@@ -92,7 +92,7 @@ final class FunctionEmitter(
     _earlyExit = early?.exit;
     final blocks = _allocation.layout(earlyExit: early?.exit);
     for (final (i, block) in blocks.indexed) {
-      _lastAdd = null;
+      _flagSource = null;
       _flags = null;
       _labels[block.id.index] = _words.length;
       if (i == 0) {
@@ -387,7 +387,7 @@ final class FunctionEmitter(
         } else {
           _words.add(addRegisters(d, _read(left, _left), _read(right, _right)));
         }
-        _lastAdd = (id, _words.length - 1);
+        _flagSource = (id, _words.length - 1, settingAddFlags);
         _write(id, d);
       case CompareI64():
         final d = _target(id);
@@ -397,14 +397,19 @@ final class FunctionEmitter(
         final holds = _condition(condition);
         final d = _target(id);
         _words.add(
-          select(d, _read(ifTrue, _left), _read(ifFalse, _right), holds),
+          select(
+            d,
+            _wordRegister(ifTrue, _left),
+            _wordRegister(ifFalse),
+            holds,
+          ),
         );
         _write(id, d);
       case StoreWord(:final address, :final value, :final width, :final offset):
         final (base, scaled) = _memory(address, offset, width);
         _emitAccess(
           address,
-          storeSized(_stored(value), base, width.bytes, scaled),
+          storeSized(_wordRegister(value), base, width.bytes, scaled),
         );
       case CallAddress():
         _indirectCall(id, operation);
@@ -477,6 +482,7 @@ final class FunctionEmitter(
         _logic(.eor, d, left, right);
       case AndI64(:final left, :final right):
         _logic(.and, d, left, right);
+        _flagSource = (id, _words.length - 1, settingAndFlags);
       case ShiftLeftI64(:final left, :final right):
         _words.add(
           shiftLeftRegister(d, _read(left, _left), _read(right, _right)),

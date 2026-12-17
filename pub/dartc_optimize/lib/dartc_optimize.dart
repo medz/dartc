@@ -33,13 +33,24 @@ extension MirOptimization on MirFunction {
   }
 
   /// Bypass empty arms and expose tail returns behind identity joins.
+  /// A literal in a private arm can move before the branch when both
+  /// alternatives pass arguments to the same join. Lowering can then
+  /// select the appropriate word without an extra control transfer.
   MirFunction shortcutTransfers() {
     final forwards = <BlockId, Edge>{}, tails = <BlockId, Return>{};
     late final returning = _Returns(this, throughJoins: true);
+    late final incoming = _LoopGraph(this).incoming;
+    final literals = <BlockId, BasicBlock<MirOp>>{};
     for (final block in blocks) {
       if (block.end case Jump(:final edge)) {
         if (block.parameters.isEmpty && block.definitions.isEmpty) {
           forwards[block.id] = edge;
+        } else if (block.parameters.isEmpty &&
+            block.definitions.length == 1 &&
+            (block.definitions.single.$2 is IntLiteral ||
+                block.definitions.single.$2 is NullLiteral) &&
+            incoming[block.id]?.length == 1) {
+          literals[block.id] = block;
         } else if (block.definitions.lastOrNull
             case (final id, StaticCall(:final target))
             when target == declaration && returning.value(block.end) == id) {
@@ -50,26 +61,41 @@ extension MirOptimization on MirFunction {
       }
     }
     // A loop can leave the recursive arms' old return block unreachable.
-    if (forwards.isEmpty && tails.isEmpty) {
+    if (forwards.isEmpty && tails.isEmpty && literals.isEmpty) {
       return withBlocks(_reachable(blocks));
     }
     Edge forward(Edge edge) => forwards[edge.block] ?? edge;
+    Edge arm(Edge edge) => switch (literals[edge.block]?.end) {
+      Jump(:final edge) => edge,
+      _ => forward(edge),
+    };
     final forwarded = <BasicBlock<MirOp>>[];
     for (final block in blocks) {
-      final end = switch (block.end) {
-        Branch(:final condition, :final yes, :final no) => Branch(
-          condition,
-          forward(yes),
-          forward(no),
-        ),
-        Jump(:final edge) => tails[block.id] ?? Jump(forward(edge)),
-        final Return end => end,
-      };
+      var definitions = block.definitions;
+      Transfer end = block.end;
+      switch (end) {
+        case Branch(:final condition, :final yes, :final no):
+          final a = literals[yes.block], b = literals[no.block];
+          if ((a != null || b != null) && arm(yes).block == arm(no).block) {
+            definitions = [
+              ...definitions,
+              ...?a?.definitions,
+              ...?b?.definitions,
+            ];
+            end = Branch(condition, arm(yes), arm(no));
+          } else {
+            end = Branch(condition, forward(yes), forward(no));
+          }
+        case Jump(:final edge):
+          end = tails[block.id] ?? Jump(forward(edge));
+        case Return():
+          break;
+      }
       forwarded.add(
         BasicBlock(
           block.id,
           block.parameters,
-          block.definitions,
+          definitions,
           end,
           cold: block.cold,
         ),

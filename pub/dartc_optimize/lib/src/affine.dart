@@ -76,25 +76,105 @@ _Affine? _formula(
   return get(result);
 }
 
+/// A loop can feed unmasked arithmetic back to itself and still observe
+/// the masked word on every trip. Addition, subtraction, multiplication
+/// and AND respect congruence modulo 2^k, including after word overflow.
+/// No other operation or outgoing edge may see a modified intermediate.
+(int, ValueId)? _maskedUpdate(
+  BasicBlock<MirOp> header,
+  BasicBlock<MirOp> step,
+  Edge back,
+  Map<ValueId, MirOp> ops,
+) {
+  for (final (index, result) in back.arguments.indexed) {
+    if (ops[result] case IntAnd(:final left, :final right)
+        when ops[right] is IntLiteral) {
+      final mask = (ops[right] as IntLiteral).value;
+      if (mask <= 0 || mask & (mask + 1) != 0) continue;
+      final partial = {header.parameters[index]};
+      var feeds = false;
+      for (final (id, op) in step.definitions) {
+        if (!mirInputs(op).any(partial.contains)) continue;
+        if (id == result) {
+          feeds = true;
+        } else if (op is IntAdd ||
+            op is IntSubtract ||
+            op is IntMultiply ||
+            op is IntAnd) {
+          partial.add(id);
+        } else {
+          return null;
+        }
+      }
+      if (feeds &&
+          left != header.parameters[index] &&
+          !back.arguments.any(partial.contains)) {
+        return (index, left);
+      }
+    }
+  }
+  return null;
+}
+
+// Preserve the original parameter for observers (including the zero-trip
+// exit). The extra parameter feeds only the proven low-bit computation.
+void _carryRaw(
+  Map<BlockId, BasicBlock<MirOp>> changes,
+  BasicBlock<MirOp> entry,
+  BasicBlock<MirOp> header,
+  BasicBlock<MirOp> step,
+  Edge back,
+  (int, ValueId) update,
+  ValueId carry,
+) {
+  final (index, raw) = update;
+
+  final start = (entry.end as Jump).edge;
+  changes[entry.id] = BasicBlock(
+    entry.id,
+    entry.parameters,
+    entry.definitions,
+    Jump(Edge(header.id, [...start.arguments, start.arguments[index]])),
+    cold: entry.cold,
+  );
+  changes[header.id] = BasicBlock(
+    header.id,
+    [...header.parameters, carry],
+    header.definitions,
+    header.end,
+    cold: header.cold,
+  );
+  final x = header.parameters[index];
+  changes[step.id] = BasicBlock(
+    step.id,
+    step.parameters,
+    [
+      for (final (id, op) in step.definitions)
+        (id, mapMirInputs(op, (v) => v == x ? carry : v)),
+    ],
+    Jump(Edge(header.id, [...back.arguments, raw])),
+    cold: step.cold,
+  );
+}
+
+/// Keep a separate unmasked recurrence for a dynamic trip count.
 /// Evaluate a constant number of affine updates by squaring. Reuse value
 /// numbers from the removed step. The entry and final test still execute.
 MirFunction foldIntegerLoops(MirFunction f) {
   if (f.blocks.length < 4) return f;
   final graph = _LoopGraph(f);
   final changes = <BlockId, BasicBlock<MirOp>>{};
+  var fresh = f.valueLimit;
   for (final header in f.blocks) {
     final test = header.end;
-    if (test is! Branch || header.parameters.length != 2) continue;
+    if (test is! Branch) continue;
     final step = graph.blocks[test.yes.block]!;
     final back = step.end;
     if (back is! Jump ||
         back.edge.block != header.id ||
         graph.incoming[header.id]!.length != 2 ||
         graph.incoming[step.id]!.length != 1 ||
-        step.parameters.isNotEmpty ||
-        header.definitions.any(
-          (d) => d.$2 is! IntLess && d.$2 is! IntLiteral,
-        )) {
+        step.parameters.isNotEmpty) {
       continue;
     }
     final entry = graph.incoming[header.id]!.firstWhere((b) => b != step);
@@ -102,37 +182,28 @@ MirFunction foldIntegerLoops(MirFunction f) {
     final loop = _induction(entry, header, step, ops);
     if (loop == null || loop.stride != 1) continue;
     final lo = ops[loop.start], hi = ops[loop.stop];
-    if (lo is! IntLiteral || hi is! IntLiteral || lo.value >= hi.value) {
+    if (lo is! IntLiteral || hi is! IntLiteral) {
+      final update = _maskedUpdate(header, step, back.edge, ops);
+      if (update == null) continue;
+      _carryRaw(
+        changes,
+        entry,
+        header,
+        step,
+        back.edge,
+        update,
+        ValueId(fresh++),
+      );
       continue;
     }
-    final trips = hi.value - lo.value;
-    if (trips <= 0) continue;
-    final x = header.parameters[1 - loop.index];
-    final next = back.edge.arguments[1 - loop.index];
-    final mask = switch (ops[next]) {
-      IntAnd(:final right) when ops[right] is IntLiteral =>
-        (ops[right] as IntLiteral).value,
-      _ => -1,
-    };
-    if (mask & (mask + 1) != 0) continue;
-    final update = _formula(
+    final replacement = _foldTrips(
+      entry,
+      header,
       step,
       ops,
-      x,
-      header.parameters[loop.index],
-      next,
-      mask,
-    );
-    if (update == null) continue;
-    final total = _repeatUpdate(update, trips);
-    final replacement = _enterLast(
-      entry,
-      step,
       loop.index,
+      lo.value,
       hi.value,
-      mask,
-      total.a & mask,
-      (total.b * lo.value + total.c) & mask,
     );
     if (replacement == null) continue;
     changes[entry.id] = replacement;
@@ -146,6 +217,44 @@ MirFunction foldIntegerLoops(MirFunction f) {
   }
   if (changes.isEmpty) return f;
   return f.withBlocks(_reachable(f.blocks.map((b) => changes[b.id] ?? b)));
+}
+
+BasicBlock<MirOp>? _foldTrips(
+  BasicBlock<MirOp> entry,
+  BasicBlock<MirOp> header,
+  BasicBlock<MirOp> step,
+  Map<ValueId, MirOp> ops,
+  int index,
+  int start,
+  int stop,
+) {
+  if (start >= stop ||
+      header.parameters.length != 2 ||
+      header.definitions.any((d) => d.$2 is! IntLess && d.$2 is! IntLiteral)) {
+    return null;
+  }
+  final trips = stop - start;
+  if (trips <= 0) return null;
+  final x = header.parameters[1 - index];
+  final next = (step.end as Jump).edge.arguments[1 - index];
+  final mask = switch (ops[next]) {
+    IntAnd(:final right) when ops[right] is IntLiteral =>
+      (ops[right] as IntLiteral).value,
+    _ => -1,
+  };
+  if (mask & (mask + 1) != 0) return null;
+  final update = _formula(step, ops, x, header.parameters[index], next, mask);
+  if (update == null) return null;
+  final total = _repeatUpdate(update, trips);
+  return _enterLast(
+    entry,
+    step,
+    index,
+    stop,
+    mask,
+    total.a & mask,
+    (total.b * start + total.c) & mask,
+  );
 }
 
 BasicBlock<MirOp>? _enterLast(
