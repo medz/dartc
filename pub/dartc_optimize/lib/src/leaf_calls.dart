@@ -71,9 +71,15 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
       };
       if (calls.isEmpty) continue;
       // A forwarded address must remain visible to the thread planner.
+      // Placement keeps a loop-carried product on the heap even after
+      // its producer has been expanded into the step.
       for (final block in f.blocks) {
         for (final (_, op) in block.definitions) {
           if (op is! ReadField) mirInputs(op).forEach(calls.remove);
+        }
+        if (block.end case Jump(:final edge)
+            when edge.block.index <= block.id.index) {
+          continue;
         }
         block.end.inputs.forEach(calls.remove);
       }

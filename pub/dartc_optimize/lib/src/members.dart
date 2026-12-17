@@ -44,10 +44,11 @@ extension MemberCalls on LeafInliner {
       var next = exposed.valueLimit;
       for (final b in exposed.blocks) {
         for (final (value, op) in b.definitions) {
-          if (op is! StaticCall || _uses[op.target] != 1) continue;
+          if (op is! StaticCall) continue;
           final f = ready[op.target]?.body;
           if (f == null ||
               f.blocks.length == 1 ||
+              _uses[op.target] != 1 && !_smallRead(f) ||
               next + f.valueLimit > maxValues) {
             continue;
           }
@@ -61,6 +62,25 @@ extension MemberCalls on LeafInliner {
     }
     return {for (final id in _bodies.keys) id: result[id]!};
   }
+}
+
+// A guarded field load can cost less than passing the arguments, calling
+// and returning. Literal operands and jumps to the continuation are free.
+bool _smallRead(MirFunction f) {
+  var cost = 0, reads = 0;
+  for (final b in f.blocks) {
+    if (b.end is Branch) cost++;
+    for (final (_, op) in b.definitions) {
+      if (op is IntLiteral || op is NullLiteral) continue;
+      if (op is ReadField) {
+        reads++;
+      } else if (!_arithmetic(op)) {
+        return false;
+      }
+      cost++;
+    }
+  }
+  return reads > 0 && cost <= f.parameters.length + 2;
 }
 
 bool _accesses(BasicBlock<MirOp> b, Set<Declaration> initialized) =>
