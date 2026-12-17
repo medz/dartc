@@ -4,25 +4,97 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dartc_runtime/dartc_runtime.dart' show moveMemory;
 import 'package:test/test.dart';
 
 import 'support/compile.dart';
-import 'support/threads.dart';
 
 void main() {
-  final probe = ThreadProbe();
-  setUpAll(probe.start);
-  final observe = probe.observe;
+  setUpAll(setUpFixtures);
+  late Directory work;
+  late String probe;
+
+  setUpAll(() async {
+    work = Directory.systemTemp.createTempSync('dartc-parallel-');
+    addTearDown(() => work.deleteSync(recursive: true));
+    probe = '${work.path}/observe.${Platform.isMacOS ? 'dylib' : 'so'}';
+    final cc = await Process.run('cc', [
+      '-Wall',
+      '-Werror',
+      if (Platform.isMacOS) '-dynamiclib' else ...['-shared', '-fPIC'],
+      'test/parallel/observe.c',
+      if (Platform.isLinux) ...['-ldl', '-pthread'],
+      '-o',
+      probe,
+    ]);
+    expect(cc.exitCode, 0, reason: '${cc.stderr}');
+  });
+
+  Future<void> observe(
+    String program,
+    String output, {
+    List<String> args = const [],
+    bool fail = false,
+    bool serial = false,
+    int cpus = 2,
+    int? joins,
+    bool partial = false,
+    Object? load,
+    bool lag = false,
+  }) async {
+    final result = await runTestProgram(
+      program,
+      arguments: args,
+      environment: {
+        Platform.isMacOS ? 'DYLD_INSERT_LIBRARIES' : 'LD_PRELOAD': probe,
+        'TEST_CPUS': '$cpus',
+        if (load != null) 'TEST_LOAD': '$load',
+        if (lag) 'TEST_LAG': '1',
+        if (fail) 'FAIL_CREATE': '1',
+        if (partial) 'FAIL_CREATE': '3',
+      },
+    );
+    if (result == null) return;
+    expect(
+      (result.exitCode, result.stdout),
+      (0, output),
+      reason: result.stderr,
+    );
+    if (serial || fail) {
+      expect(result.stderr, fail ? 'create failed\n' : '');
+    } else {
+      // Distinct OS threads each did work. Timing the overlap belongs in bench.
+      final lines = LineSplitter.split(result.stderr).toList();
+      if (partial) expect(lines.remove('create failed'), isTrue);
+      expect(lines, hasLength(joins ?? 1));
+      expect(
+        lines,
+        everyElement(matches(r'^joined [1-9]\d* [1-9]\d* [1-9]\d*$')),
+      );
+    }
+  }
+
+  Future<String> compileWithFlag(String source, String flag) async {
+    final path = '${work.path}/$flag';
+    final result = await command([source, flag, '--only-ssa', '-o', path]);
+    expect(result.code, 0, reason: result.errors);
+    return path;
+  }
+
+  final policies = [
+    for (final policy in ['0', 'auto', '1,none'])
+      (
+        CompileOptions(target: target, parallel: Parallelism.tryParse(policy)!),
+        policy == '0',
+      ),
+  ];
   final parallel = CompileOptions(target: target, parallel: .auto);
 
   test('the owner sends repeated lines and reports the first error', () async {
-    for (final policy in ['0', 'auto', '1,none']) {
+    for (final (options, _) in policies) {
       final program = await build(
         'test/parallel/output.dart',
-        options: CompileOptions(
-          target: target,
-          parallel: Parallelism.tryParse(policy)!,
-        ),
+        options: options,
       );
       // 3, 7, ..., 1611. A ten-digit line fills the first buffer.
       for (final (seed, value) in [('0', 5), ('-1', 4294967294)]) {
@@ -42,19 +114,13 @@ void main() {
   });
 
   test('only independent counted loops run on separate workers', () async {
-    for (final policy in ['0', 'auto', '1,none']) {
-      final program = await build(
-        'test/parallel/loops.dart',
-        options: CompileOptions(
-          target: target,
-          parallel: Parallelism.tryParse(policy)!,
-        ),
-      );
+    for (final (options, serial) in policies) {
+      final program = await build('test/parallel/loops.dart', options: options);
       await observe(
         program,
         '1954913424\n',
         args: ['24000000', '24000001'],
-        serial: policy == '0',
+        serial: serial,
       );
       await observe(
         program,
@@ -76,23 +142,9 @@ void main() {
     );
     await observe(serial, output, serial: true);
 
-    final program = '${probe.work.path}/pair', errors = StringBuffer();
-    final status = await runCommand(
-      [source, '--parallel', '--only-ssa', '-o', program],
-      output: StringBuffer(),
-      errors: errors,
-      sdk: packagedSdkFor,
-    );
-    expect(status, 0, reason: '$errors');
+    final program = await compileWithFlag(source, '--parallel');
     for (final (flag, expected) in [('0', serial), ('auto', program)]) {
-      final path = '${probe.work.path}/pair-$flag';
-      final result = await runCommand(
-        [source, '--parallel=$flag', '--only-ssa', '-o', path],
-        output: StringBuffer(),
-        errors: errors,
-        sdk: packagedSdkFor,
-      );
-      expect(result, 0, reason: '$errors');
+      final path = await compileWithFlag(source, '--parallel=$flag');
       expect(File(path).readAsBytesSync(), File(expected).readAsBytesSync());
     }
     await observe(program, output, cpus: 6, joins: 6);
@@ -115,67 +167,32 @@ void main() {
   test('work follows the available CPUs and survives a failed split', () async {
     const source = 'test/parallel/group.dart';
     const output = '-5212853922793383641\n';
+    const args = ['250000'];
     final program = await build(source, options: parallel);
-    await observe(program, output, args: ['250000'], cpus: 1);
+    await observe(program, output, args: args, cpus: 1);
+    await observe(program, output, args: args, cpus: 1, load: 1, serial: true);
+    await observe(program, output, args: args, cpus: 3, joins: 3);
+    await observe(program, output, args: args, cpus: 8, load: 15, joins: 4);
+    await observe(program, output, args: args, cpus: 8, lag: true);
     await observe(
       program,
       output,
-      args: ['250000'],
-      cpus: 1,
-      load: 1,
-      serial: true,
-    );
-    await observe(program, output, args: ['250000'], cpus: 3, joins: 3);
-    await observe(
-      program,
-      output,
-      args: ['250000'],
-      cpus: 8,
-      load: 15,
-      joins: 4,
-    );
-    await observe(program, output, args: ['250000'], cpus: 8, lag: true);
-    await observe(
-      program,
-      output,
-      args: ['250000'],
+      args: args,
       cpus: 3,
       partial: true,
       joins: 2,
     );
-    await observe(program, output, args: ['250000'], cpus: 20, joins: 13);
+    await observe(program, output, args: args, cpus: 20, joins: 13);
 
     for (final (policy, busy, idle) in [
       ('2,none', 2, 2),
       ('2,auto', 2, 8),
       ('2,4', 2, 4),
     ]) {
-      final path = '${probe.work.path}/$policy';
-      final errors = StringBuffer();
-      final status = await runCommand(
-        [source, '--parallel=$policy', '--only-ssa', '-o', path],
-        output: StringBuffer(),
-        errors: errors,
-        sdk: packagedSdkFor,
-      );
-      expect(status, 0, reason: '$errors');
-      await observe(
-        path,
-        output,
-        args: ['250000'],
-        cpus: 1,
-        load: 9,
-        joins: busy,
-      );
-      await observe(path, output, args: ['250000'], cpus: 8, joins: idle);
-      await observe(
-        path,
-        output,
-        args: ['250000'],
-        cpus: 8,
-        lag: true,
-        joins: 2,
-      );
+      final path = await compileWithFlag(source, '--parallel=$policy');
+      await observe(path, output, args: args, cpus: 1, load: 9, joins: busy);
+      await observe(path, output, args: args, cpus: 8, joins: idle);
+      await observe(path, output, args: args, cpus: 8, lag: true, joins: 2);
     }
   });
 
@@ -226,15 +243,12 @@ void main() {
   });
 
   test('a private scalar result can travel through its caller', () async {
-    for (final policy in ['0', 'auto', '1,none']) {
+    for (final (options, serial) in policies) {
       final program = await build(
         'test/parallel/products.dart',
-        options: CompileOptions(
-          target: target,
-          parallel: Parallelism.tryParse(policy)!,
-        ),
+        options: options,
       );
-      await observe(program, '2000002\n', serial: policy == '0');
+      await observe(program, '2000002\n', serial: serial);
     }
   });
 
@@ -256,4 +270,138 @@ void main() {
       },
     );
   }
+
+  test('allocation and reference stores stay with the owner', () async {
+    final program = await buildMixed('test/crossing/heap.dart', {
+      'combine',
+      'update',
+      'first',
+    }, options: parallel);
+    await observe(program, '16809984\n', cpus: 8, serial: true);
+  });
+
+  test(
+    'unknown callees run on the owner and separate independent calls',
+    () async {
+      for (final policy in [
+        Parallelism.off,
+        Parallelism.auto,
+        Parallelism(1, maximum: 1),
+      ]) {
+        final exe = await buildMixed(
+          'test/parallel/owner.dart',
+          {'mix', 'ordered', 'together'},
+          calledFromLegacy: {'ordered', 'together'},
+          callsToLegacy: {('ordered', 'foreign'), ('together', 'foreign')},
+          options: CompileOptions(target: target, parallel: policy),
+        );
+        await observe(exe, '204\n7\n', serial: policy == Parallelism.off);
+        await observe(exe, '222\n23\n', args: ['ordered'], serial: true);
+      }
+    },
+  );
+
+  test('a mixed caller holds references across a scalar join', () async {
+    final program = await buildMixed('test/crossing/values.dart', {
+      'choose',
+    }, options: parallel);
+    await observe(program, 'ok\n', args: ['parallel']);
+  });
+
+  test('a mixed caller reaches two independent multi-argument calls', () async {
+    for (final options in [null, parallel]) {
+      final program = await buildMixed(
+        'test/parallel/mixed.dart',
+        {'mix', 'pair'},
+        calledFromLegacy: {'pair'},
+        options: options,
+      );
+      await observe(program, '3360142687732073475\n', serial: options == null);
+    }
+  });
+
+  test(
+    'a mixed call keeps the unchecked stack bound after scheduling',
+    () async {
+      final input = File('${work.path}/wide.dart');
+      final terms = [for (var i = 1; i <= 64; i++) 'mix(n, $i)'];
+      String source(String conversion) =>
+          '''
+int mix(int n, int h) {
+  if (n < 1) return h;
+  return mix(n - 1, h * 31 + n);
+}
+int wide(int n) => ${terms.join(' + ')};
+void main() {
+  for (var i = 0; i < 1; i++) print(wide(250000 + i)$conversion);
+}
+''';
+      await input.writeAsString(source(''));
+      await observe(
+        await build(input.resolveSymbolicLinksSync(), options: parallel),
+        '6026643383569069600\n',
+        joins: 2,
+      );
+      final mixed = File('${work.path}/mixed.dart');
+      await mixed.writeAsString(source('.toRadixString(10)'));
+      final program = await buildMixed(
+        mixed.resolveSymbolicLinksSync(),
+        {'wide', 'mix'},
+        calledFromLegacy: {'wide'},
+        options: parallel,
+      );
+      await observe(program, '6026643383569069600\n', serial: true);
+    },
+  );
+
+  test('only disjoint internal byte ranges can be split', () async {
+    Future<String> compile(String name) => buildMixed(
+      'test/parallel/$name.dart',
+      {},
+      services: {moveMemory},
+      options: parallel,
+    );
+    final program = await compile('transfer');
+    await observe(program, '4\n', cpus: 8, joins: 3);
+    await observe(program, '4\n', args: ['overlap'], serial: true);
+    await observe(await compile('outside'), '130\n', serial: true);
+  });
+
+  test(
+    'only the independent double calls start a worker in a C export',
+    () async {
+      final source = File('test/parallel/roots.dart').absolute;
+      final library = '${work.path}/roots.o';
+      final (:bytes, :header) = await buildLibrary(
+        source.path,
+        .object,
+        await packagedSdk(target),
+        name: library,
+        options: parallel,
+        ssaContract: SsaObjectContract(
+          requiredBodies: {
+            for (final name in ['walk', 'root', 'dependent', 'independent'])
+              (library: source.uri.toString(), name: name),
+          },
+        ),
+      );
+      File(library).writeAsBytesSync(bytes);
+      File('${work.path}/roots.h').writeAsStringSync(header);
+      final caller = '${work.path}/caller';
+      final cc = await Process.run('cc', [
+        '-Wall',
+        '-Werror',
+        '-iquote',
+        work.path,
+        'test/parallel/roots.c',
+        library,
+        '-pthread',
+        '-o',
+        caller,
+      ]);
+      expect(cc.exitCode, 0, reason: '${cc.stderr}');
+      await observe(caller, '16 9\n');
+      await observe(caller, '16 9\n', fail: true);
+    },
+  );
 }

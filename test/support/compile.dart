@@ -29,28 +29,22 @@ export 'package:dartc_compiler/driver.dart'
         SsaExecutableContract,
         SsaObjectContract,
         buildLibrary,
-        packagedSdk,
-        packagedSdkFor,
-        runCommand;
+        packagedSdk;
 
 /// What tests build for, so that they can run what they build.
 final target = hostTarget!;
 final _sdk = packagedSdk(target);
+SourceSnapshot? _fixtures;
 
-SourceSnapshot? _analysis;
-
-/// The checkout's programs share one analysis of the libraries. Files that
-/// a test writes can change, so the build reads those itself.
-Future<SourceProgram?> _checkout(String path) async {
-  final file = File(path).resolveSymbolicLinksSync();
-  final root = Directory.current.resolveSymbolicLinksSync();
-  if (!file.startsWith('$root/')) return null;
-  final analysis = _analysis ??= SourceSnapshot(
-    file,
+/// Share library analysis for the lifetime of a suite of immutable programs.
+Future<void> setUpFixtures() async {
+  final sources = SourceSnapshot(
+    Directory.current.resolveSymbolicLinksSync(),
     await _sdk,
     File.fromUri((await Isolate.packageConfig)!).path,
   );
-  return analysis.load(file);
+  _fixtures = sources;
+  addTearDown(sources.close);
 }
 
 /// Builds the program at [path] into a temporary directory.
@@ -66,7 +60,7 @@ Future<String> build(
     path,
     await _sdk,
     options ?? CompileOptions(target: target),
-    program: await _checkout(path),
+    program: await _fixtures?.load(File(path).resolveSymbolicLinksSync()),
     onlySsa: true,
     contract: contract,
   );
@@ -146,7 +140,7 @@ Future<String> buildMixed(
     path,
     await _sdk,
     options ?? CompileOptions(target: target),
-    program: await _checkout(path),
+    program: await _fixtures?.load(File(path).resolveSymbolicLinksSync()),
     contract: SsaExecutableContract(
       requiredBodies: {
         for (final name in bodies) (library: library, name: name),

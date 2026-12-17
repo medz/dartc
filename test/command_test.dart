@@ -1,7 +1,9 @@
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:dartc_driver/dartc_driver.dart' show runBuildHooks;
 import 'package:test/test.dart';
 
 import 'support/compile.dart';
@@ -153,6 +155,136 @@ void main(List<String> args) => print(odds(args));
       expect(File(program).existsSync(), isTrue);
     },
   );
+
+  group('code assets', () {
+    test('a bundled library is found beside the moved executable', () async {
+      final name = target.system == .macos ? 'libadd.dylib' : 'libadd.so';
+      final library = '${work.path}/$name';
+      final compiled = await command([
+        File('test/assets/add.dart').absolute.path,
+        '--kind',
+        'shared',
+        '-o',
+        library,
+      ]);
+      expect(compiled.code, 0, reason: compiled.errors);
+      final out = Directory('${work.path}/out')..createSync();
+      final built = await command([
+        File('test/assets/program.dart').absolute.path,
+        '--asset',
+        'package:example/add=$library',
+        '--asset',
+        'package:example/unused=$library',
+        '--report-assets',
+        '-o',
+        '${out.path}/program',
+      ]);
+      expect(built.code, 0, reason: built.errors);
+      expect(built.output.split('\n'), [
+        'package:example/add: lib/$name, from $library',
+        'package:example/unused: not referenced, left out',
+        '',
+      ]);
+      final moved = out.renameSync('${work.path}/a path with spaces');
+      final program = '${moved.path}/program';
+      final run = await Process.run(program, const []);
+      expect(
+        (run.exitCode, run.stdout),
+        (0, '5\ntrue\n'),
+        reason: '${run.stderr}',
+      );
+      File('${moved.path}/lib/$name').deleteSync();
+      // The executable's path with links resolved, as on macOS for /var.
+      final real = moved.resolveSymbolicLinksSync();
+      final missing = await Process.run(program, const []);
+      expect(missing.exitCode, isNot(0));
+      expect(
+        missing.stderr,
+        contains(
+          "Couldn't load asset package:example/add, placed at lib/$name "
+          '($real/lib/$name): ',
+        ),
+      );
+    }, tags: 'native');
+
+    test('a missing library file is refused, and nothing written', () async {
+      final program = '${work.path}/program';
+      final built = await command([
+        File('test/assets/program.dart').absolute.path,
+        '--asset',
+        'package:example/add=${work.path}/none.so',
+        '-o',
+        program,
+      ]);
+      expect(built.code, 1);
+      expect(
+        built.errors,
+        'Asset package:example/add: ${work.path}/none.so does not exist.\n',
+      );
+      expect(File(program).existsSync(), isFalse);
+    });
+  });
+
+  test('DynamicLibrary.codeAsset finds the process', () async {
+    final program = '${work.path}/program';
+    final built = await command([
+      File('test/assets/code_asset.dart').absolute.path,
+      '--asset',
+      'c=process',
+      '-o',
+      program,
+    ]);
+    expect(built.code, 0, reason: built.errors);
+    expect(Directory('${work.path}/lib').existsSync(), isFalse);
+    final run = await Process.run(program, const []);
+    expect(
+      (run.exitCode, run.stdout),
+      (0, 'true\ntrue\n'),
+      reason: '${run.stderr}',
+    );
+  }, tags: 'native');
+
+  test("a dependency's build hook supplies its library, and is kept", () async {
+    final dependency = Directory('test/hooks/c_add').absolute;
+    File('${work.path}/pubspec.yaml').writeAsStringSync('''
+name: app
+environment:
+  sdk: ^3.14.0
+dependencies:
+  c_add:
+    path: ${jsonEncode(dependency.path)}
+''');
+    final pub = await Process.run(Platform.resolvedExecutable, [
+      'pub',
+      'get',
+      '--offline',
+    ], workingDirectory: work.path);
+    expect(pub.exitCode, 0, reason: '${pub.stderr}');
+    final main = source('''
+import 'package:c_add/c_add.dart';
+
+void main() => print(add(2, 3));
+''');
+    final program = '${work.path}/out/program';
+    final built = await command([
+      main,
+      '--parallel',
+      '--report-assets',
+      '-o',
+      program,
+    ], checkOptions: (options) => expect(options.parallel, Parallelism.auto));
+    expect(built.code, 0, reason: built.errors);
+    expect(built.output, startsWith('build hook of c_add: ran\n'));
+    final cached = await runBuildHooks(
+      main,
+      target.label,
+      const {},
+      (_, _, _) => fail('The unchanged hook was recompiled'),
+      parallel: Parallelism.auto.toString(),
+    );
+    expect(cached.report, ['build hook of c_add: reused its last output']);
+    await expectRuns(program, output: '5\n');
+  }, tags: 'native');
 
   for (final (arguments, told) in [
     (['--only-ssa', '--kind', 'object'], 'are for executables.'),

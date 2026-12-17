@@ -9,6 +9,7 @@ import 'support/compile.dart';
 /// the collections a program makes, including when it collects before every
 /// allocation.
 void main() {
+  setUpAll(setUpFixtures);
   for (final (program, objects, output) in [
     ('anchors', 'a keyed resource across nested detaches', '202\n'),
     (
