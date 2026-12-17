@@ -51,7 +51,6 @@ export 'package:dartc_ir/ssa.dart' show Declaration;
 export 'package:dartc_ir/verify.dart' show SsaVerificationError;
 export 'package:dartc_object/dartc_object.dart' show DataFragment, NativeObject;
 
-export 'src/console.dart' show writeDecimalLine;
 export 'src/output.dart'
     show
         CommandImage,
@@ -87,18 +86,15 @@ typedef CompiledCode = ({List<Fragment> fragments, Set<String> imports});
 /// from a single set of resolved libraries.
 final class ObjectPlan(
   Iterable<CompilationUnit> units, {
-  required final Target target,
-  final bool simplifies = true,
-  final ({int resident, int? maximum}) parallel = (resident: 0, maximum: 0),
-  final TopLevelFunctionElement? entry,
-  final Never Function(BindingInitializer, String)? refuseInitializer,
+  required Target target,
+  bool simplifies = true,
+  ({int resident, int? maximum}) parallel = (resident: 0, maximum: 0),
+  TopLevelFunctionElement? entry,
   bool? verifiesSsa,
 }) {
   final _functions = <Declaration, MirFunction>{};
   late final _Codegen _code;
   late final LibraryMir _mir;
-
-  ({Declaration root, bool needsCount})? _command;
 
   this {
     _code = _Codegen(
@@ -115,8 +111,11 @@ final class ObjectPlan(
     );
   }
 
-  Future<void> _accept(Stream<MirFunction> functions) async {
-    final root = entry == null ? null : declarationOf(entry!);
+  Future<bool> _accept(
+    Stream<MirFunction> functions, [
+    Declaration? root,
+  ]) async {
+    var needsCount = false;
     await for (final candidate in functions) {
       _code._verifyMir(candidate, .frontend, structured: true);
       final body = _pruneIntegerBranches(candidate);
@@ -124,19 +123,17 @@ final class ObjectPlan(
         _code._verifyMir(body, .bindingPruning, structured: true);
       }
       final count = body.parameters.length;
-      final fits = switch (target.architecture) {
+      final fits = switch (_code.target.architecture) {
         .arm64 => count <= maxParameters,
         .x64 => x64.fitsRegisters(count, body.signature),
       };
       if (!fits || body.valueLimit > _maxMirValues) {
         continue;
       }
-      if (entry != null) {
+      if (_mir.entry != null) {
         final use = listUse(body, _mir.listParameters);
         if (use == .other) continue;
-        if (body.declaration == root) {
-          _command = (root: root!, needsCount: use == .length);
-        }
+        if (body.declaration == root) needsCount = use == .length;
       }
       final id = body.declaration;
       _functions[id] = body;
@@ -152,6 +149,7 @@ final class ObjectPlan(
         }
       }
     }
+    return needsCount;
   }
 
   Map<Declaration, String> _aliases(Iterable<Declaration> ids) => {
@@ -159,25 +157,26 @@ final class ObjectPlan(
       declarationOf(_mir.declarations[id]!): _code.symbols[id]!,
   };
 
-  /// An executable whose reachable bodies can all be compiled here, or why it
-  /// needs the existing compiler.
-  Future<SsaCommandResult> command({
+  /// Selects the reachable command or throws [SsaRefusal] at its first unsupported declaration.
+  Future<EmitCommand> command({
     required String identifier,
     required bool namesFunctions,
     bool collectsAlways = false,
     SsaCodeContract? contract,
   }) async {
-    if (entry != null) await _accept(_mir.command());
-    final command = _command;
-    if (command == null) {
-      final element = entry;
-      return _fallback(
+    final entry = _mir.entry;
+    if (entry == null) throw SsaRefusal('no entry point');
+    final root = declarationOf(entry);
+    final needsCount = await _accept(_mir.command(), root);
+    if (!_functions.containsKey(root)) {
+      throw _reason(
         'the entry point falls outside the SSA executable subset',
-        element == null ? null : declarationOf(element),
+        root,
       );
     }
-    final (:root, :needsCount) = command;
-    final selected = _select([root], scope: simplifies && !collectsAlways);
+    final selected = _select([
+      root,
+    ], scope: _code.simplifies && !collectsAlways);
     final reached = _references(selected, [root]);
     final missing = reached
         .where(
@@ -185,31 +184,30 @@ final class ObjectPlan(
         )
         .firstOrNull;
     if (missing != null) {
-      return _fallback('SSA cannot emit ${missing.name}', missing);
+      throw _reason('SSA cannot emit ${missing.name}', missing);
     }
     _functions.clear();
-    final prepared = _code._prepare([root], selected);
+    _code._prepare([root], selected);
     return _code._command(
       root,
-      prepared,
-      _heapLayouts(prepared.values, _mir.layouts),
+      selected,
+      _heapLayouts(selected.values, _mir.layouts),
       needsCount: needsCount,
       identifier: identifier,
       namesFunctions: namesFunctions,
       collectsAlways: collectsAlways,
       contract: contract,
-      aliases: contract == null ? const {} : _aliases(prepared.keys),
+      aliases: contract == null ? const {} : _aliases(selected.keys),
     );
   }
 
   /// Where and why [declaration] was left out, or [reason] at its name.
-  SsaCommandFallback _fallback(String reason, Declaration? declaration) {
-    if (declaration == null) return SsaCommandFallback(reason);
+  SsaRefusal _reason(String reason, Declaration declaration) {
     if (_mir.refusals[declaration] case final node?) {
       final unit = node.root as CompilationUnit;
       final at = unit.lineInfo.getLocation(node.offset);
       final text = node.toSource().split('\n').first;
-      return SsaCommandFallback(
+      return SsaRefusal(
         '`${text.length > 60 ? '${text.substring(0, 60)}…' : text}`',
         (
           path: unit.declaredFragment!.source.fullName,
@@ -218,15 +216,16 @@ final class ObjectPlan(
         ),
       );
     }
-    final fragment = (_mir.declarations[declaration] ?? entry)?.firstFragment;
+    final fragment =
+        (_mir.declarations[declaration] ?? _mir.entry)?.firstFragment;
     if (fragment == null) {
-      return SsaCommandFallback('$reason in ${declaration.library}');
+      return SsaRefusal('$reason in ${declaration.library}');
     }
     final unit = fragment.libraryFragment;
     final at = unit.lineInfo.getLocation(
       fragment.nameOffset ?? fragment.offset,
     );
-    return SsaCommandFallback(reason, (
+    return SsaRefusal(reason, (
       path: unit.source.fullName,
       line: at.lineNumber,
       column: at.columnNumber,
@@ -253,35 +252,33 @@ final class ObjectPlan(
     if (exports.isEmpty || exports.length != entries.length) return null;
     final roots = exports.keys;
     final bodies = _select(roots);
-    if (!_closed(bodies, roots) || bodies.values.any(_allocates)) return null;
+    if (!_references(bodies, roots).every(bodies.containsKey) ||
+        bodies.values.any(_allocates)) {
+      return null;
+    }
     _functions.clear();
     final layout = _bindingLayout(bodies.values);
     final (:total, :pure, boundedStack: _) = _integerReturns(bodies.values);
     final aliases = contract == null
         ? const <Declaration, String>{}
         : _aliases(bodies.keys);
-    final prepared = _code._prepare(roots, bodies);
+    _code._prepare(roots, bodies);
     final ((:fragments, :imports), _, _) = await _code._compile(
       roots,
-      prepared,
+      bodies,
       bindings: layout,
       contract: contract,
     );
     contract?._checkBodies(_code.symbols, fragments, aliases);
     return _libraryObject(
       fragments,
-      _ScalarEntries(target, exports, _code.symbols, abis, pure),
+      _ScalarEntries(_code.target, exports, _code.symbols, abis, pure),
       bindingBytes: 8 * layout.length,
       imports: imports,
       allReturn: roots.every(total.contains),
     );
   }
 }
-
-bool _closed(
-  Map<Declaration, MirFunction> bodies,
-  Iterable<Declaration> roots,
-) => _references(bodies, roots).every(bodies.containsKey);
 
 /// What a native code fixture requires this compiler to produce.
 final class SsaCodeContract({

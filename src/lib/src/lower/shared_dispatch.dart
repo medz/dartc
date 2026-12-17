@@ -39,6 +39,8 @@ final class SharedDispatch(
     }
   }
 
+  void release(HirFunction function) => _excluded.removeAll(function.blocks);
+
   Iterable<LirFunction> get functions => _stubs.values;
 
   Call? call(

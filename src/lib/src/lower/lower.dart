@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:dartc_compiler/heap.dart' show CallBlock, outputBufferBytes;
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/lir.dart';
@@ -25,10 +27,6 @@ import 'system_calls.dart';
 /// It may take the number of arguments and their address.
 const entrySymbol = '.start';
 
-/// The symbol of each function of [module], including shared mixin bodies.
-Map<HirFunction, String> functionSymbols(HirModule module) =>
-    _symbols(module, sharedMixinBodies(module, ObjectLayout(module)));
-
 Map<HirFunction, String> _symbols(
   HirModule module,
   Map<HirFunction, HirFunction> shared,
@@ -52,14 +50,13 @@ const _uncaughtCode = 255;
 ///
 /// If [collectsAlways], its collector runs before every allocation.
 /// [sharesDispatch] shares repeated virtual calls for native emission.
-/// [onSymbols] receives the names used by calls and dispatch tables.
+/// Each function gives up its body once its instructions have been lowered.
 LirModule lowerProgram(
   HirModule module, {
   bool collectsAlways = false,
   bool foldsLir = false,
   bool sharesDispatch = false,
   required Target target,
-  void Function(Map<HirFunction, String>)? onSymbols,
 }) {
   assert(verifyHir(module));
   final layout = ObjectLayout(module);
@@ -77,17 +74,23 @@ LirModule lowerProgram(
   final dispatch = sharesDispatch
       ? SharedDispatch(layout, physical, shared)
       : null;
-  final functions = [
-    for (final function in physical)
-      FunctionLowering(
-        function,
-        symbols,
-        layout,
-        statics,
-        machine,
-        dispatch,
-      ).lower(),
-  ];
+  for (final alias in shared.keys) {
+    alias.releaseBody();
+  }
+  final functions = Queue<LirFunction>();
+  for (final f in physical) {
+    final body = FunctionLowering(
+      f,
+      symbols,
+      layout,
+      statics,
+      machine,
+      dispatch,
+    );
+    functions.add(body.lower());
+    dispatch?.release(f);
+    f.releaseBody();
+  }
   final usesThread = machine.usesApi || module.callback != null;
   final exports = module.exports.isEmpty
       ? null
@@ -110,14 +113,9 @@ LirModule lowerProgram(
     ...statics.objects,
   ];
   _finishIsolates(module, symbols, machine, calls, functions, data, objects);
-  final stable = _stableSymbols(objects, data);
-  onSymbols?.call(symbols);
+  if (foldsLir) _fold(functions, _stableSymbols(objects, data));
   return LirModule(
-    functions: foldsLir
-        ? functions.map(
-            (f) => f.dispatchStub == null ? foldFunction(f, stable) : f,
-          )
-        : functions,
+    functions: functions,
     heap: heap,
     externals: _externals(machine, called, functions.skip(count)),
     data: data,
@@ -126,6 +124,13 @@ LirModule lowerProgram(
     exports: exports?.names ?? const {},
     entries: _entries(machine),
   );
+}
+
+void _fold(Queue<LirFunction> functions, Set<String> stable) {
+  for (var left = functions.length; left > 0; left--) {
+    final f = functions.removeFirst();
+    functions.add(f.dispatchStub == null ? foldFunction(f, stable) : f);
+  }
 }
 
 /// Symbols with stable loads during one pass through a block.
@@ -168,7 +173,7 @@ void _finishIsolates(
   Map<HirFunction, String> symbols,
   MachineLowering machine,
   SystemCalls calls,
-  List<LirFunction> functions,
+  Queue<LirFunction> functions,
   List<LirData> data,
   List<LirStatic> objects,
 ) {

@@ -176,7 +176,7 @@ final class _Codegen(
   }
 
   /// Keep declaration order when inlining removes unreachable callees.
-  Map<Declaration, MirFunction> _prepare(
+  void _prepare(
     Iterable<Declaration> roots,
     Map<Declaration, MirFunction> bodies, {
     bool closed = true,
@@ -201,15 +201,14 @@ final class _Codegen(
     }
     bodies.removeWhere((id, _) => !reached.containsKey(id));
     bodies.addAll(reached);
-    if (!closed || !simplifies) return bodies;
+    if (!closed || !simplifies) return;
     final folded = LeafInliner(bodies)
         .inlineDifferences(maxValues: _maxMirValues);
-    if (folded.isEmpty) return bodies;
+    if (folded.isEmpty) return;
     _verifyPrepared(folded.values);
     bodies.addAll(folded);
     final live = _references(bodies, roots);
     bodies.removeWhere((id, _) => !live.contains(id));
-    return bodies;
   }
 }
 

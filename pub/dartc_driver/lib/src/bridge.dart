@@ -28,12 +28,12 @@ extension DartLinkage on ObjectPlan {
   /// Prepare functions whose callers own binding storage and check the
   /// stack. Only bounded call trees may be entered without another check.
   Future<DartLibrary> open() async {
-    if (entry != null) await _accept(_mir.library());
-    final candidates = placeInstances({
+    if (_mir.entry != null) await _accept(_mir.library());
+    final prepared = placeInstances({
       for (final e in _functions.entries)
         if (e.value.bindingWords.isEmpty) e.key: e.value,
     });
-    final prepared = _code._prepare(candidates.keys, candidates, closed: false);
+    _code._prepare(prepared.keys, prepared, closed: false);
     final names = <TopLevelFunctionElement, String>{};
     for (final MapEntry(key: id, value: target) in _mir.managedCalls.entries) {
       if (!_functions.containsKey(id) &&
@@ -61,7 +61,7 @@ extension DartLinkage on ObjectPlan {
     final entries = <Declaration, DartEntry>{};
     final imports = <TopLevelFunctionElement, String>{};
     final roots = <String, Declaration>{};
-    if (parallel.maximum != 0) {
+    if (_code.parallel.maximum != 0) {
       entries[moveMemory] = (
         symbol: _serviceSymbol(moveMemory),
         creates: const [],
@@ -109,7 +109,7 @@ extension DartLinkage on ObjectPlan {
         roots,
         {for (final e in entries.entries) e.key: e.value.symbol},
         {for (final e in imports.entries) declarationOf(e.key): e.value},
-        persistent: entry != null,
+        persistent: _mir.entry != null,
       ),
     );
   }

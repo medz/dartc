@@ -13,14 +13,13 @@ import 'package:dartc_driver/dartc_driver.dart'
         CommandImage,
         DartLibrary,
         DartLinkage,
-        SsaCommandResult,
         EmitDart,
         linkNativeExecutable,
         writeNativeLibrary,
         ObjectPlan,
         SsaCodeContract,
-        SsaCommandFallback,
-        SsaCommand,
+        SsaRefusal,
+        EmitCommand,
         AssetDemands,
         SsaObjectContract;
 
@@ -99,60 +98,57 @@ Future<ExecutableBuild> buildExecutable(
   );
   sources?.addAll(program.libraries.expand((l) => l.units.map((u) => u.path)));
   final identifier = Uri.file(path).pathSegments.last;
-  SourceProblem? problem;
-  EmitDart? compiler;
-  late final HirModule module;
-  SsaCommandResult? command;
-  HirModule translate([DartLibrary? linked]) => translateProgram(
-    program!,
-    target: options.target,
-    checksAssertions: options.checksAssertions,
-    linked: linked,
-    assets: assets,
+  final plan = _plan(
+    program,
+    options,
+    executable: true,
+    verifiesSsa: verifiesSsa,
   );
+  final EmitCommand emit;
   try {
-    final plan = _plan(
-      program,
-      options,
-      executable: true,
-      verifiesSsa: verifiesSsa,
-    );
-    command = await plan.command(
+    emit = await plan.command(
       identifier: identifier,
       namesFunctions: options.namesFunctions,
       collectsAlways: options.collectsAlways,
       contract: contract,
     );
-    if (command case SsaCommandFallback refusal) {
-      problem = SourceProblem(
-        refusal.position?.path ?? program.main.units.first.path,
-        refusal.position?.line ?? 1,
-        refusal.position?.column ?? 1,
-        'Not supported yet: ${refusal.reason}.',
-      );
-      if (onlySsa || (contract != null && !contract.allowsLegacy)) {
-        throw CompileFailure([problem.because('this executable requires SSA')]);
-      }
+  } on SsaRefusal catch (refusal) {
+    var problem = _problem(refusal, program.main.units.first.path);
+    if (onlySsa || (contract != null && !contract.allowsLegacy)) {
+      throw CompileFailure([problem.because('this executable requires SSA')]);
+    }
+    HirModule translate([DartLibrary? linked]) => translateProgram(
+      program!,
+      target: options.target,
+      checksAssertions: options.checksAssertions,
+      linked: linked,
+      assets: assets,
+    );
+    HirModule module;
+    EmitDart? compiler;
+    try {
       final linked = await plan.open();
       module = translate(linked);
       compiler = linked.emit;
+    } on CompileFailure catch (failure) {
+      if (contract != null || !failure.problems.every(_isUnsupported)) rethrow;
+      problem = failure.problems.first;
+      module = translate();
     }
-  } on CompileFailure catch (failure) {
-    if (onlySsa ||
-        contract != null ||
-        !failure.problems.every(_isUnsupported)) {
-      rethrow;
-    }
-    problem = failure.problems.first;
-    module = translate();
+    program = null;
+    return Future.microtask(
+      () => _link(module, options, identifier, compiler, contract, problem),
+    );
   }
-  if (command case SsaCommand(:final emit)) {
-    return Future.microtask(emit).then(ExecutableBuild.new);
-  }
-  return Future.microtask(
-    () => _link(module, options, identifier, compiler, contract, problem),
-  );
+  return Future.microtask(emit).then(ExecutableBuild.new);
 }
+
+SourceProblem _problem(SsaRefusal refusal, String path) => SourceProblem(
+  refusal.position?.path ?? path,
+  refusal.position?.line ?? 1,
+  refusal.position?.column ?? 1,
+  'Not supported yet: ${refusal.reason}.',
+);
 
 Future<ExecutableBuild> _link(
   HirModule module,
@@ -188,11 +184,7 @@ ObjectPlan _plan(
   bool executable = false,
   bool? verifiesSsa,
 }) => ObjectPlan(
-  [
-    for (final library in program.libraries)
-      if (!library.element.isInSdk)
-        for (final unit in library.units) unit.ast,
-  ],
+  program.libraries.expand((library) => library.units.map((unit) => unit.ast)),
   target: options.target,
   simplifies: options.optimizations.contains(Optimization.simplifyMir),
   parallel: (
@@ -201,9 +193,6 @@ ObjectPlan _plan(
   ),
   entry: executable ? program.main.element.entryPoint : null,
   verifiesSsa: verifiesSsa,
-  refuseInitializer: (init, message) => throw CompileFailure([
-    SourceProblem(init.path, init.line, init.column, message),
-  ]),
 );
 
 /// Compiles the library at [path], which uses [sdk]. Also gives a header of C
@@ -250,6 +239,8 @@ Future<({Uint8List bytes, String header})> buildLibrary(
       );
       compiler = linked.emit;
       mixed = (module: module, header: api.header);
+    } on SsaRefusal catch (refusal) {
+      if (ssaContract != null) throw CompileFailure([_problem(refusal, path)]);
     } on CompileFailure catch (failure) {
       if (ssaContract != null || !failure.problems.every(_isUnsupported)) {
         rethrow;

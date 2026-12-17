@@ -119,7 +119,7 @@ final class LirTable(final String name, Iterable<String> functions) {
 /// A closed set of functions, external functions and data.
 final class LirModule({
   final ManagedHeap? heap,
-  Iterable<LirFunction> functions = const [],
+  required final Queue<LirFunction> functions,
   Iterable<LirExternal> externals = const [],
   Iterable<LirData> data = const [],
   Iterable<LirTable> tables = const [],
@@ -136,8 +136,6 @@ final class LirModule({
   final List<LirStatic> statics = .unmodifiable(statics);
   final List<LirTable> tables = .unmodifiable(tables);
 
-  /// The emitter consumes bodies in symbol order after module verification.
-  final Queue<LirFunction> functions = .of(functions);
   final List<LirExternal> externals = .unmodifiable(externals);
   final List<LirData> data = .unmodifiable(data);
 

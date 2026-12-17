@@ -55,6 +55,9 @@ final class HirFunction(
     _canInterrupt = canInterrupt;
   }
 
+  /// Calls and dispatch tables still need the signature after lowering.
+  void releaseBody() => _blocks = null;
+
   /// Replaces the body by one that does the same.
   void redefine(Iterable<HirBlock> blocks) {
     if (_blocks == null) throw StateError('$name has no body.');

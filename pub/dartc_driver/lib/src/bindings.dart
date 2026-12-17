@@ -78,7 +78,7 @@ extension _BindingPlan on ObjectPlan {
       final bounded = _integerReturns(
         bodies.values,
         frame: frames.at,
-        knownStackFrames: entry == null ? const {} : _commandServiceFrames,
+        knownStackFrames: _mir.entry == null ? const {} : _commandServiceFrames,
       ).boundedStack;
       final unchecked = _references(
         bodies,
@@ -158,13 +158,10 @@ extension _BindingPlan on ObjectPlan {
     }
   }
 
-  Never _refuse(BindingInitializer init, String reason) {
-    final message = 'Not supported yet: $reason.';
-    if (refuseInitializer case final refuse?) refuse(init, message);
-    throw UnsupportedError(
-      '${init.path}:${init.line}:${init.column}: $message',
-    );
-  }
+  Never _refuse(BindingInitializer init, String reason) => throw SsaRefusal(
+    reason,
+    (path: init.path, line: init.line, column: init.column),
+  );
 }
 
 Set<Declaration> _references(

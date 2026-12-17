@@ -47,7 +47,7 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
   return .count;
 }
 
-(Fragment?, Set<String>, List<Fragment>) _commandServices(
+(Fragment?, Set<String>) _commandServices(
   CompiledCode code,
   Map<int, HeapLayout>? layouts,
   Declaration main,
@@ -76,7 +76,7 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
     events: events,
   );
   final entry = command == null ? null : compile(command);
-  final bodies = [?entry, ...code.fragments];
+  if (entry != null) code.fragments.insert(0, entry);
   // Runtime helpers can also allocate. Include their calls and maps
   // before selecting the collector and its frame reader.
   final helpers = _helpers(
@@ -89,9 +89,9 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
   for (final helper in helpers) {
     final f = compile(helper);
     called.addAll(f.relocations.map((r) => r.symbol));
-    bodies.add(f);
+    code.fragments.add(f);
   }
-  return (entry, called, bodies);
+  return (entry, called);
 }
 
 Fragment _compileService(
@@ -122,10 +122,12 @@ CommandImage _linkCommand(
   Map<int, HeapLayout>? layouts,
   bool collectsAlways = false,
 }) {
-  final (fragments: functions, :imports) = code;
+  final (:fragments, :imports) = code;
+  final first = fragments.first;
+  final private = {for (final f in fragments) f.symbol};
   Fragment compile(LirFunction fn) =>
       _compileService(target, fn, imports, symbolOf);
-  final (entry, called, bodies) = _commandServices(
+  final (entry, called) = _commandServices(
     code,
     layouts,
     main,
@@ -135,11 +137,11 @@ CommandImage _linkCommand(
     compile,
   );
   final mapsEntry = entry != null && entry.safepoints.isNotEmpty;
-  final anchor = (mapsEntry ? entry : functions.first).symbol;
+  final anchor = (mapsEntry ? entry : first).symbol;
   final start = entry?.symbol ?? symbolOf(main);
   final image = assembleProgram(
     target,
-    (fragments: bodies, imports: imports),
+    code,
     anchor: anchor,
     entry: start,
     heap: layouts == null
@@ -147,14 +149,11 @@ CommandImage _linkCommand(
         : ManagedHeap(
             layouts,
             everyAllocation: collectsAlways,
-            frames: _frameUses(bodies),
+            frames: _frameUses(fragments),
           ),
     grant: grant,
     contract: contract,
-    privateFunctions: {
-      for (final f in functions)
-        if (f.symbol != start) f.symbol,
-    },
+    privateFunctions: private..remove(start),
   );
   final text = image.text;
   final object = NativeObject(

@@ -1,19 +1,15 @@
 part of '../dartc_driver.dart';
 
-/// The result of trying to build an executable entirely with SSA.
-sealed class SsaCommandResult();
+/// Consumes the selected bodies once, without retaining source units.
+typedef EmitCommand = Future<CommandImage> Function();
 
-/// Emission no longer retains the resolver, its elements or source nodes.
-final class SsaCommand(final Future<CommandImage> Function() emit)
-    extends SsaCommandResult;
-
-final class SsaCommandFallback(
+final class SsaRefusal(
   final String reason, [
   final ({String path, int line, int column})? position,
-]) extends SsaCommandResult;
+]) implements Exception;
 
 extension on _Codegen {
-  SsaCommand _command(
+  EmitCommand _command(
     Declaration root,
     Map<Declaration, MirFunction> bodies,
     Map<int, HeapLayout> heap, {
@@ -23,7 +19,7 @@ extension on _Codegen {
     required bool collectsAlways,
     required SsaCodeContract? contract,
     required Map<Declaration, String> aliases,
-  }) => SsaCommand(() async {
+  }) => () async {
     final lineBytes =
         simplifies && bodies.values.any((f) => f.callees.contains(consoleLine))
         ? maxUtf8Argument(bodies.values, consoleLine, 0)
@@ -60,5 +56,5 @@ extension on _Codegen {
       layouts: heap.isEmpty || frames ? null : heap,
       collectsAlways: collectsAlways,
     );
-  });
+  };
 }
