@@ -6,6 +6,7 @@ import 'package:test/test.dart';
 import 'support/compile.dart';
 
 void main() {
+  setUpAll(setUpFixtures);
   for (final program in ['sum', 'record_sum']) {
     test('$program preserves a parsed seed through a callback loop', () async {
       for (final optimizations in [
