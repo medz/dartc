@@ -268,7 +268,9 @@ final class X64Assembler() extends Assembler {
     if (!isImmediate(value)) throw RangeError.value(value);
     final at = offset;
     final short = value.bitLength < 8;
-    _reg(short ? 0x83 : 0x81, op.bits, d);
+    // A nonnegative sign-extended mask already clears the high word.
+    // A 32-bit AND has the same result and sign and zero flags.
+    _reg(short ? 0x83 : 0x81, op.bits, d, wide: op != .and || value < 0);
     short ? _byte(value) : _int32(value);
     if (op == .cmp && keepLiteral(at) && value == -1 && literalOf(d) != null) {
       _overflowTest = offset;

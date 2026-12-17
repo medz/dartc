@@ -2,7 +2,15 @@ part of '../dartc_x86_64.dart';
 
 extension on _Emitter {
   // Return the first unconsumed definition.
-  int _memoryRun(List<(ValueId, WordOp)> ops, int i) {
+  int _combine(List<(ValueId, WordOp)> ops, int i) {
+    final (id, op) = ops[i];
+    if ((op is MulI64 || op is AndI64) && alloc.uses(id) == 1) {
+      var j = i + 1;
+      while (j < ops.length && !alloc.needed(ops[j].$1, ops[j].$2)) {
+        j++;
+      }
+      if (j < ops.length && _pair(id, op, ops[j])) return j + 1;
+    }
     if (alloc.indexedUpdate(ops, i) case final update?) {
       final at = Memory(
         update.base,
@@ -12,8 +20,50 @@ extension on _Emitter {
       a.binaryAt(update.set ? .or : .and, at, update.mask);
       return i + 4;
     }
-    final op = ops[i].$2;
     return op is InitializeWord ? _clear(ops, i, op) : i;
+  }
+
+  // Only non-emitting definitions separate these uses. The single
+  // consumer reads the original operands before overwriting its result.
+  bool _pair(ValueId id, WordOp op, (ValueId, WordOp) next) {
+    final (result, use) = next;
+    final place = alloc.locations[result];
+    if (place == null) return false;
+    final d = place.isRegister ? place.register : _tmp;
+    if (op is MulI64 && use is AddI64 && use.left == id) {
+      final factor = _immediate(op.right);
+      final shift = factor == null ? null : _shift(factor - 1);
+      final offset = _immediate(use.right);
+      if (shift == null || shift > 3 || offset == null) return false;
+      final n = _read(op.left, _tmp);
+      a.lea(d, Memory(n, index: n, shift: shift, offset: offset));
+    } else if (op is AndI64 && use is SelectI64) {
+      final test = alloc.comparisons[use.condition];
+      final mask = _immediate(op.right);
+      if (test is! EqualI64 ||
+          test.left != id ||
+          _immediate(test.right) != 0 ||
+          mask == null ||
+          mask < 0 ||
+          mask > 255) {
+        return false;
+      }
+      a.testByteImmediate(_read(op.left, _tmp), mask);
+      _select(d, use.ifTrue, use.ifFalse, .equal);
+    } else {
+      return false;
+    }
+    if (!place.isRegister) _store(d, place.slot);
+    return true;
+  }
+
+  void _select(int d, ValueId ifTrue, ValueId ifFalse, X64Condition holds) {
+    if (alloc.locations[ifTrue] == Location.inRegister(d)) {
+      a.moveIf(holds.inverse, d, _read(ifFalse, _other));
+    } else {
+      _into(d, ifFalse);
+      a.moveIf(holds, d, _read(ifTrue, _other));
+    }
   }
 
   // XMM15 is reserved for the emitter. MOVUPS permits an unaligned
@@ -78,8 +128,12 @@ extension on _Emitter {
 
   void _logic(int d, ValueId left, ValueId right, Alu kind) {
     if (_immediate(right) case final n? when kind == Alu.and) {
-      _into(d, left);
-      a.binaryImmediate(kind, d, n);
+      if (n == 255) {
+        a.extendByte(d, _read(left, _tmp));
+      } else {
+        _into(d, left);
+        a.binaryImmediate(kind, d, n);
+      }
     } else if (alloc.locations[right] == Location.inRegister(d)) {
       a.binary(kind, d, _read(left, _other));
     } else {

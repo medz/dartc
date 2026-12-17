@@ -6,7 +6,7 @@ import 'package:dartc_x86_64/dartc_x86_64.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('the base and scaled index can name the same factor', _scaled);
+  _integerTests();
 
   test('a zero store outside initialization stays separate', () {
     const id = (library: 'test', name: 'publish');
@@ -249,4 +249,48 @@ void _scaled() {
   final code = compileFunction(f.finish(), id.name, (d) => d.name).code;
   // LEA RAX, [RDI + 2*RDI]
   expect(code.take(4), [0x48, 0x8d, 0x04, 0x7f]);
+}
+
+void _integerTests() {
+  test('the base and scaled index can name the same factor', _scaled);
+
+  test('an unobserved product and offset share a single address', () {
+    const id = (library: 'test', name: 'update');
+    final f = WordBuilder(id), b = f.block(1);
+    final x = b.parameters.single;
+    final product = b.add(MulI64(x, b.number(5)));
+    final value = b.add(AddI64(product, b.number(-3)));
+    b.end = Return(b.add(AndI64(value, b.number(255))));
+    // LEA RAX, [RDI + 4*RDI - 3], MOVZX EAX, AL, RET.
+    expect(compileFunction(f.finish(), id.name, (d) => d.name).code, [
+      0x48,
+      0x8d,
+      0x44,
+      0xbf,
+      0xfd,
+      0x0f,
+      0xb6,
+      0xc0,
+      0xc3,
+    ]);
+  });
+
+  test('only a low byte mask can test the low argument byte', () {
+    for (final mask in [63, 256, -1]) {
+      const id = (library: 'test', name: 'pick');
+      final f = WordBuilder(id), b = f.block(2);
+      final [x, y] = b.parameters;
+      final zero = b.number(0);
+      final bits = b.add(AndI64(x, b.number(mask)));
+      final check = b.add(EqualI64(bits, zero));
+      b.end = Return(b.add(SelectI64(check, zero, y)));
+      final code = compileFunction(f.finish(), id.name, (d) => d.name).code;
+      // A REX prefix makes the byte register DIL instead of BH.
+      if (mask == 63) {
+        expect(code.take(4), [0x40, 0xf6, 0xc7, 0x3f]);
+      } else {
+        expect(code.take(3), isNot(equals([0x40, 0xf6, 0xc7])));
+      }
+    }
+  });
 }

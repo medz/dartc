@@ -56,7 +56,7 @@ final class _Emitter(
       X64Condition? comparison;
       for (var j = 0; j < ops.length; j++) {
         var (id, op) = ops[j];
-        final after = _memoryRun(ops, j);
+        final after = _combine(ops, j);
         if (after != j) {
           j = after - 1;
           continue;
@@ -424,13 +424,7 @@ final class _Emitter(
           ..setByte(d, condition)
           ..extendByte(d, d);
       case SelectI64(:final condition, :final ifTrue, :final ifFalse):
-        final holds = _condition(condition);
-        if (alloc.locations[ifTrue] == Location.inRegister(d)) {
-          a.moveIf(holds.inverse, d, _read(ifFalse, _other));
-        } else {
-          _into(d, ifFalse);
-          a.moveIf(holds, d, _read(ifTrue, _other));
-        }
+        _select(d, ifTrue, ifFalse, _condition(condition));
       case StackSpace():
         a.lea(d, Memory(_sp, offset: alloc.buffers[id]!));
       case DataAddress(:final symbol):

@@ -285,8 +285,9 @@ void forwardVoidExits(
   bodies.updateAll((_, f) => _forwardVoid(f, known));
 }
 
-bool _wordResult(CallSignature s) =>
-    !s.returnsReference && !s.returnsDouble && s.recordResult == 0;
+// A proven null uses the same word and return register for both a
+// reference and a scalar. A void declaration alone says nothing about it.
+bool _wordResult(CallSignature s) => !s.returnsDouble && s.recordResult == 0;
 
 bool _voidExit(BasicBlock<MirOp> b, [Declaration? terminates]) =>
     switch ((b.definitions.lastOrNull, b.end)) {
