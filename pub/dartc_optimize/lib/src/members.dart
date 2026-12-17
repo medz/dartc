@@ -25,6 +25,7 @@ extension MemberCalls on LeafInliner {
     if (candidates.isEmpty) return _bodies;
     final order = calleeOrder(candidates, (id) => _bodies[id]!.callees);
     if (order.isEmpty) return _bodies;
+    final reads = <Declaration>{};
     final ready = <Declaration, _Leaf>{};
     final result = <Declaration, MirFunction>{};
     for (final id in order.followedBy(
@@ -57,8 +58,14 @@ extension MemberCalls on LeafInliner {
         }
       }
       final expanded = calls.isEmpty ? exposed : _splice(exposed, calls);
-      result[id] = accesses ? _carryBindings(expanded, maxValues) : expanded;
-      if (order.contains(id)) ready[id] = _Leaf(expanded);
+      final shared = expanded.callees.any(reads.contains)
+          ? _reuseReads(expanded, reads)
+          : expanded;
+      result[id] = accesses ? _carryBindings(shared, maxValues) : shared;
+      if (order.contains(id)) {
+        ready[id] = _Leaf(shared);
+        if (_projection(shared)) reads.add(id);
+      }
     }
     return {for (final id in _bodies.keys) id: result[id]!};
   }
@@ -226,4 +233,75 @@ MirFunction _carryBindings(MirFunction body, int maxValues) {
   return changed.isEmpty
       ? body
       : body.withBlocks([for (final b in body.blocks) changed[b.id] ?? b]);
+}
+
+/// Only a receiver's tag and scalar fields are stable across collection.
+/// A reference field could be weak. Candidate edges already point forward.
+bool _projection(MirFunction body) =>
+    body.parameters.length == 1 &&
+    body.signature.references.contains(0) &&
+    !body.signature.returnsReference &&
+    body.blocks.every(
+      (b) => b.definitions.every(
+        (d) => switch (d.$2) {
+          ReadField(:final receiver, reference: false) ||
+          ClassTag(:final receiver) => receiver == body.parameters.single,
+          final op => _arithmetic(op),
+        },
+      ),
+    );
+
+typedef _ReadKey = (Declaration, ValueId);
+
+/// Only an identical reaching result on every predecessor is reusable.
+/// Forget everything at a back edge and on unknown effects. Stores into
+/// a fresh object created since the last read cannot alias its receiver.
+MirFunction _reuseReads(MirFunction body, Set<Declaration> reads) {
+  final incoming = _LoopGraph(body).incoming;
+  final out = <BlockId, Map<_ReadKey, ValueId>>{};
+  final aliases = <ValueId, ValueId>{};
+  ValueId use(ValueId id) => aliases[id] ?? id;
+  for (final block in body.blocks) {
+    final preds = incoming[block.id] ?? const [];
+    final facts = <_ReadKey, ValueId>{};
+    if (preds.isNotEmpty) {
+      facts.addAll(out[preds.first.id] ?? const {});
+      for (final b in preds.skip(1)) {
+        facts.removeWhere((k, value) => out[b.id]?[k] != value);
+      }
+    }
+    final fresh = <ValueId>{};
+    for (final (id, op) in block.definitions) {
+      switch (op) {
+        case StaticCall(:final target, :final arguments)
+            when reads.contains(target):
+          final key = (target, use(arguments.single));
+          final earlier = facts.putIfAbsent(key, () => id);
+          if (earlier != id) aliases[id] = earlier;
+          fresh.clear();
+        case NewInstance():
+          fresh.add(id);
+        case WriteField(:final receiver) when fresh.contains(receiver):
+        case ReadField() || ClassTag() || IdentityHash():
+          break;
+        default:
+          if (!_arithmetic(op)) facts.clear();
+      }
+    }
+    out[block.id] = facts;
+  }
+  if (aliases.isEmpty) return body;
+  return body.withBlocks([
+    for (final b in body.blocks)
+      BasicBlock(
+        b.id,
+        b.parameters,
+        [
+          for (final (id, op) in b.definitions)
+            if (!aliases.containsKey(id)) (id, mapMirInputs(op, use)),
+        ],
+        mapTransfer(b.end, use, (id) => id),
+        cold: b.cold,
+      ),
+  ]);
 }

@@ -69,6 +69,8 @@ void main() {
 
   test('a recurrence can keep high bits only until its first observer', _bits);
   test('a reference stays live once the container escapes', _references);
+  test('a new receiver is non-null after forwarding its field', _assertion);
+  test('a dispatched read survives only independent stores', _dispatch);
   test('an opaque call invalidates the binding at the back edge', _binding);
   test('a second writer can erase the products of an earlier row', _overlap);
 }
@@ -182,6 +184,83 @@ void _references() {
   expect((local.end as Return).value, v(0));
   final escaped = chain(true);
   expect(promotePrivateFields(escaped, {4}), same(escaped));
+}
+
+void _assertion() {
+  const v = ValueId.new, b = BlockId.new;
+  MirFunction read(bool fresh) => MirFunction(_sum, [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [
+        (v(1), NewInstance(4, 1)),
+        if (fresh) (v(2), NewInstance(4, 1)),
+        if (fresh) (v(3), WriteField(v(2), 0, v(0))),
+        (v(4), WriteField(v(1), 0, fresh ? v(2) : v(0), reference: true)),
+        (v(5), ReadField(v(1), 0, reference: true)),
+        (v(6), IsNull(v(5))),
+        (v(7), IntLiteral(0)),
+        (v(8), WordEquals(v(6), v(7))),
+      ],
+      Branch(v(8), Edge(b(1)), Edge(b(2))),
+    ),
+    BasicBlock(b(1), [], [(v(9), ReadField(v(5), 0))], Return(v(9))),
+    BasicBlock(b(2), [], [(v(10), IntLiteral(-1))], Return(v(10))),
+  ]);
+  final local = promotePrivateFields(read(true), {4}).blocks.single;
+  expect(local.definitions, isEmpty);
+  expect((local.end as Return).value, v(0));
+  expect(promotePrivateFields(read(false), {4}).blocks, hasLength(3));
+}
+
+void _dispatch() {
+  const v = ValueId.new, b = BlockId.new;
+  const method = (library: 'test', name: 'read');
+  const effect = (library: 'test', name: 'opaque');
+  const signature = CallSignature(references: {0});
+  final read = MirFunction(method, [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [
+        (v(1), ClassTag(v(0))),
+        (v(2), IntLiteral(1)),
+        (v(3), WordEquals(v(1), v(2))),
+      ],
+      Branch(v(3), Edge(b(1)), Edge(b(2))),
+    ),
+    BasicBlock(b(1), [], [(v(4), ReadField(v(0), 0))], Return(v(4))),
+    BasicBlock(b(2), [], [(v(5), ReadField(v(0), 1))], Return(v(5))),
+  ], signature: signature);
+  final call = StaticCall(method, [v(0)], signature: signature);
+  int reads(MirOp write) {
+    final caller = MirFunction(_sum, [
+      BasicBlock(
+        b(0),
+        [v(0), v(1)],
+        [
+          (v(2), call),
+          (v(3), NewInstance(1, 1)),
+          (v(4), write),
+          (v(5), call),
+          (v(6), IntAdd(v(2), v(5))),
+        ],
+        Return(v(6)),
+      ),
+    ], signature: const CallSignature(references: {0, 1}));
+    final body = LeafInliner({method: read, _sum: caller})
+        .inlineMembers(maxValues: 100)[_sum]!;
+    return body
+        .indexDefinitions()
+        .values
+        .whereType<StaticCall>()
+        .where((op) => op.target == method)
+        .length;
+  }
+
+  expect(reads(WriteField(v(3), 0, v(2))), 1);
+  expect(reads(WriteField(v(1), 0, v(2))), 2);
+  expect(reads(StaticCall(effect, [v(0)], signature: signature)), 2);
 }
 
 void _bits() {
