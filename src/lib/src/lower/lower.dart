@@ -77,7 +77,7 @@ LirModule lowerProgram(
   final dispatch = sharesDispatch
       ? SharedDispatch(layout, physical, shared)
       : null;
-  final bodies = [
+  final functions = [
     for (final function in physical)
       FunctionLowering(
         function,
@@ -92,8 +92,7 @@ LirModule lowerProgram(
   final exports = module.exports.isEmpty
       ? null
       : _exports(module, symbols, calls, startsThread: usesThread);
-  final functions = [
-    ...bodies,
+  functions.addAll([
     ...layout.functions,
     ...?dispatch?.functions,
     ...runtimeFunctions(module, symbols),
@@ -102,7 +101,7 @@ LirModule lowerProgram(
       _startFunction(module, symbols, machine, calls)
     else
       ...exports.functions,
-  ];
+  ]);
   final called = _called(functions), count = functions.length;
   final (data, heap) = _data(statics, machine, calls, called);
   final objects = [

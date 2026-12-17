@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:typed_data';
 
 import 'package:dartc_compiler/native.dart' show ManagedHeap;
@@ -134,7 +135,9 @@ final class LirModule({
 }) {
   final List<LirStatic> statics = .unmodifiable(statics);
   final List<LirTable> tables = .unmodifiable(tables);
-  final List<LirFunction> functions = .unmodifiable(functions);
+
+  /// The emitter consumes bodies in symbol order after module verification.
+  final Queue<LirFunction> functions = .of(functions);
   final List<LirExternal> externals = .unmodifiable(externals);
   final List<LirData> data = .unmodifiable(data);
 

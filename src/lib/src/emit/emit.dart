@@ -43,7 +43,8 @@ EmittedCode emitCode(
     _emitArm64DispatchStubs(module, machine, armStubs);
     functions.addAll(armStubs);
   }
-  for (final function in module.functions) {
+  while (module.functions.isNotEmpty) {
+    final function = module.functions.removeFirst();
     if (armStubs.containsKey(function.name)) continue;
     functions[function.name] = machine.offset;
     if (function.dispatchStub case final dispatch?) {
@@ -77,14 +78,16 @@ EmittedCode emitCode(
     isolated: isolate.offsets,
     anchor: textSymbol,
   );
+  final referenced = code.text.relocations.map((r) => r.symbol);
   final object = NativeObject(
     image.text,
     externals: externals,
-    constants: _constants(module, targets, places)..addAll(image.constants),
+    constants: _constants(module, referenced, targets, places)
+      ..addAll(image.constants),
     zeroFill: image.zeroFill,
     tables: {for (final t in module.tables) t.name: t.functions},
     objects: _objects(module, isolate.object, target.system),
-    buildIdSymbol: _uses(module, buildIdSymbol) ? buildIdSymbol : null,
+    buildIdSymbol: referenced.contains(buildIdSymbol) ? buildIdSymbol : null,
     textSymbol: textSymbol,
     exports: {for (final name in module.exports.keys) name: _exported(name)},
   );
@@ -127,13 +130,15 @@ void _relocate(
 /// The bytes of [module] that never change.
 Map<String, Uint8List> _constants(
   LirModule module,
+  Iterable<String> referenced,
   List<ThrowTarget> targets,
   List<(int, CallPlace)> places,
 ) => {
   for (final data in module.data)
     if (!data.writable) data.name: data.bytes,
-  if (_uses(module, handlerSymbol)) handlerSymbol: encodeThrowTargets(targets),
-  if (_uses(module, placesSymbol)) placesSymbol: encodePlaces(places),
+  if (referenced.contains(handlerSymbol))
+    handlerSymbol: encodeThrowTargets(targets),
+  if (referenced.contains(placesSymbol)) placesSymbol: encodePlaces(places),
 };
 
 /// The objects of [module] that exist from the start, with [isolate], the data
@@ -160,15 +165,6 @@ Map<String, DataFragment> _objects(
 
 /// The function that C calls for what is called [name].
 String _exported(String name) => '.exported.$name';
-
-bool _uses(LirModule module, String symbol) => module.functions.any(
-  (function) => function.blocks.any(
-    (block) => block.instructions.any(
-      (instruction) =>
-          instruction is SymbolAddress && instruction.symbol == symbol,
-    ),
-  ),
-);
 
 /// The data that each isolate has a copy of, in one object, and where each
 /// symbol of it is there.
