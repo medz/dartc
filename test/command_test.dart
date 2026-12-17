@@ -3,6 +3,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dartc_driver/dartc_driver.dart' show runBuildHooks;
 import 'package:test/test.dart';
 
 import 'support/compile.dart';
@@ -265,17 +266,23 @@ import 'package:c_add/c_add.dart';
 void main() => print(add(2, 3));
 ''');
     final program = '${work.path}/out/program';
-    for (final report in ['ran', 'reused its last output']) {
-      final built = await command([
-        main,
-        '--parallel',
-        '--report-assets',
-        '-o',
-        program,
-      ], checkOptions: (options) => expect(options.parallel, Parallelism.auto));
-      expect(built.code, 0, reason: built.errors);
-      expect(built.output, startsWith('build hook of c_add: $report\n'));
-    }
+    final built = await command([
+      main,
+      '--parallel',
+      '--report-assets',
+      '-o',
+      program,
+    ], checkOptions: (options) => expect(options.parallel, Parallelism.auto));
+    expect(built.code, 0, reason: built.errors);
+    expect(built.output, startsWith('build hook of c_add: ran\n'));
+    final cached = await runBuildHooks(
+      main,
+      target.label,
+      const {},
+      (_, _, _) => fail('The unchanged hook was recompiled'),
+      parallel: Parallelism.auto.toString(),
+    );
+    expect(cached.report, ['build hook of c_add: reused its last output']);
     await expectRuns(program, output: '5\n');
   }, tags: 'native');
 
