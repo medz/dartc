@@ -1,6 +1,77 @@
 part of '../dartc_x86_64.dart';
 
 extension on _Emitter {
+  /// A constant arm of a diamond can set the result before the test.
+  /// At entry only parameters are live. The test emits no other values,
+  /// so it cannot overwrite the default, nor can the default kill an input.
+  List<BasicBlock<WordOp>> _fallThrough() {
+    final blocks = alloc.fallThroughOrder();
+    if (blocks.length != 4) return blocks;
+    final [entry, work, fallback, join] = blocks;
+    if ((entry.end, work.end, fallback.end)
+        case (
+          Branch(:final yes, :final no),
+          Jump(edge: final done),
+          Jump(edge: final other),
+        )
+        when yes.block == fallback.id &&
+            no.block == work.id &&
+            yes.arguments.isEmpty &&
+            no.arguments.isEmpty &&
+            done.block == join.id &&
+            other.block == join.id &&
+            join.end is Return &&
+            entry.definitions.every((d) => !alloc.needed(d.$1, d.$2)) &&
+            fallback.definitions.every((d) => d.$2 is ConstI64)) {
+      final moves = alloc.edgeMoves(other);
+      if (moves.length == 1 &&
+          moves.single.bits != null &&
+          moves.single.to == const Location.inRegister(_ax) &&
+          !entry.parameters.any((p) => alloc.locations[p] == moves.single.to)) {
+        _move(moves.single);
+        labels[fallback.id] = labels[join.id]!;
+        return [entry, work, join];
+      }
+    }
+    return blocks;
+  }
+
+  // Flags have no live range between LIR operations. Use destructive
+  // arithmetic for an expiring operand and LEA for three distinct places.
+  void _add(int d, ValueId left, ValueId right) {
+    final base = _read(left, _tmp);
+    if (_immediate(right) case final n?) {
+      if (d == base && n == 1) {
+        a._reg(0xff, 0, d);
+      } else {
+        a.lea(d, Memory(base, offset: n));
+      }
+    } else {
+      final index = _read(right, _other);
+      if (base == d || index == d) {
+        a.binary(.add, d, base == d ? index : base);
+      } else {
+        a.lea(d, Memory(base, index: index));
+      }
+    }
+  }
+
+  void _subtract(int d, ValueId left, ValueId right) {
+    if (_immediate(right) case final n? when X64Assembler.isImmediate(-n)) {
+      a.lea(d, Memory(_read(left, _tmp), offset: -n));
+    } else if (_immediate(left) == 0) {
+      _into(d, right);
+      a.neg(d);
+    } else {
+      final result = alloc.locations[right] == Location.inRegister(d)
+          ? _tmp
+          : d;
+      _into(result, left);
+      a.binary(.sub, result, _read(right, _other));
+      _copy(d, result);
+    }
+  }
+
   // Return the first unconsumed definition.
   int _combine(List<(ValueId, WordOp)> ops, int i) {
     final (id, op) = ops[i];

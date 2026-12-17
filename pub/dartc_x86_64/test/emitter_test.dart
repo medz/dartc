@@ -86,6 +86,7 @@ void main() {
 }
 
 void _referenceTests() {
+  test('a guarded result is ready before its two field reads', _guardedSum);
   test('a reference walk can branch back to its own load', () {
     const fn = (library: 'test', name: 'walk');
     final f = WordBuilder(fn);
@@ -163,6 +164,38 @@ void _referenceTests() {
   );
 }
 
+void _guardedSum() {
+  final f = WordBuilder((library: 'test', name: 'sum'));
+  final b = f.block(1), none = f.block(), read = f.block(), join = f.block(1);
+  final p = b.parameters.single;
+  b.end = Branch(b.add(EqualI64(p, b.number(0))), none.edge(), read.edge());
+  none.end = Jump(join.edge([none.number(0)]));
+  final x = read.add(LoadWord(p, .word, 8));
+  final y = read.add(LoadWord(p, .word, 16));
+  read.end = Jump(join.edge([read.add(AddI64(x, y))]));
+  join.end = Return(join.parameters.single);
+  final body = f.finish(signature: const CallSignature(references: {0}));
+  final code = inlineFragment(body, {})!.code;
+  // XOR EAX, EAX / TEST RDI, RDI / JE end / MOV and ADD through RDI.
+  expect(code, [
+    0x31,
+    0xc0,
+    0x48,
+    0x85,
+    0xff,
+    0x74,
+    8,
+    0x48,
+    0x8b,
+    0x47,
+    8,
+    0x48,
+    0x03,
+    0x47,
+    16,
+  ]);
+}
+
 void _liveProduct() {
   const fn = (library: 'test', name: 'product');
   final f = WordBuilder(fn), b = f.block(1);
@@ -176,7 +209,7 @@ void _liveProduct() {
     ..load(result, const Memory(base, offset: 8))
     ..load(base, const Memory(base, offset: 16))
     ..imul(result, base)
-    ..lea(result, const Memory(result, index: base))
+    ..binary(.add, result, base)
     ..ret();
   final code = compileFunction(f.finish(), fn.name, (d) => d.name);
   expect(code.code, expected.finish().text.bytes);
@@ -198,7 +231,7 @@ void _liveIndex() {
       result,
       const Memory(X64Assembler.rdi, index: index, shift: 3, offset: 24),
     )
-    ..lea(result, const Memory(result, index: X64Assembler.rsi))
+    ..binary(.add, result, X64Assembler.rsi)
     ..ret();
   final code = compileFunction(f.finish(), fn.name, (d) => d.name);
   expect(code.code, expected.finish().text.bytes);

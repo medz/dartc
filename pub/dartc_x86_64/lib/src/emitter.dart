@@ -62,7 +62,7 @@ final class _Emitter(
 
   Fragment emit(String symbol) {
     _enter();
-    final blocks = fallThrough ? alloc.fallThroughOrder() : alloc.layout();
+    final blocks = fallThrough ? _fallThrough() : alloc.layout();
     for (final (i, block) in blocks.indexed) {
       a.bind(labels[block.id]!);
       final ops = block.definitions;
@@ -111,7 +111,7 @@ final class _Emitter(
         }
         if (op.width == .word &&
             j + 1 < ops.length &&
-            _multiplyAt(id, source, ops[j + 1])) {
+            _arithmeticAt(id, source, ops[j + 1])) {
           j++;
           continue;
         }
@@ -302,15 +302,25 @@ final class _Emitter(
     return null;
   }
 
-  /// IMUL reads the field once and overwrites the other factor in place.
-  bool _multiplyAt(ValueId field, Memory source, (ValueId, WordOp) next) {
-    if (next case (final out, MulI64(:final left, :final right))
+  /// A single use in the next instruction can read the field directly
+  /// when the other operand already occupies the result register.
+  bool _arithmeticAt(ValueId field, Memory source, (ValueId, WordOp) next) {
+    if (next
+        case (
+          final out,
+          MulI64(:final left, :final right) ||
+              AddI64(:final left, :final right),
+        )
         when (left == field || right == field) && alloc.uses(field) == 1) {
       final dst = alloc.locations[out];
       if (dst != null &&
           dst.isRegister &&
           dst == alloc.locations[left == field ? right : left]) {
-        a.multiplyAt(dst.register, source);
+        if (next.$2 is AddI64) {
+          a._memory(0x03, dst.register, source);
+        } else {
+          a.multiplyAt(dst.register, source);
+        }
         return true;
       }
     }
@@ -409,12 +419,7 @@ final class _Emitter(
       case ZeroExtendI32(:final value) || SignExtendI32(:final value):
         a.extend32(d, _read(value, _tmp), signed: op is SignExtendI32);
       case AddI64(:final left, :final right):
-        final base = _read(left, _tmp);
-        if (_immediate(right) case final n?) {
-          a.lea(d, Memory(base, offset: n));
-        } else {
-          a.lea(d, Memory(base, index: _read(right, _other)));
-        }
+        _add(d, left, right);
       case XorI64(:final left, :final right):
         _logic(d, left, right, .xor);
       case OrI64(:final left, :final right):
@@ -459,16 +464,6 @@ final class _Emitter(
           ConstI64() ||
           RetainReference():
         throw StateError('Not a computed value: $op');
-    }
-  }
-
-  void _subtract(int d, ValueId left, ValueId right) {
-    if (_immediate(right) case final n? when X64Assembler.isImmediate(-n)) {
-      a.lea(d, Memory(_read(left, _tmp), offset: -n));
-    } else {
-      _into(_tmp, left);
-      a.binary(.sub, _tmp, _read(right, _other));
-      _copy(d, _tmp);
     }
   }
 
