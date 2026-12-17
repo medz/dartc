@@ -9,6 +9,7 @@ import 'support/compile.dart';
 /// Programs where dartc decides differently from the official `dart`, and
 /// regressions found by fuzzing. Each prints what its `.out` file holds.
 void main() {
+  setUpAll(setUpFixtures);
   final programs = [
     for (final file in Directory('test/programs').listSync())
       if (file.path.endsWith('.dart')) file.path,
