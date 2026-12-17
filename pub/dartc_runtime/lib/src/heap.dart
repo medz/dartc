@@ -120,12 +120,15 @@ final class HeapPlan(
   }) {
     final features = _Features(this, entries);
     final alone = ownsCursor && _rootless && entries.length == 1;
+    final bump = !_rootless && !everyAllocation;
+    final refill = bump ? _refillInstance : allocateInitialized;
     return [
-      _reserveInstance(),
+      if (bump) _reserveInstance(),
+      _reserveAfterRefill(refill),
       if (entries.contains(allocateBytes))
-        _array(pages, allocateBytes, 1, alone),
+        _array(pages, allocateBytes, 1, alone ? null : refill),
       if (entries.contains(allocateReferences))
-        _array(pages, allocateReferences, 8, alone),
+        _array(pages, allocateReferences, 8, alone ? null : refill),
       _Allocator(pages, this).build(
         grant?.bytes != null &&
             entries.length == 1 &&
@@ -220,7 +223,12 @@ const _returnsReference = CallSignature(returnsReference: true);
 
 /// An inline object is ready to scan as soon as its caller receives it.
 /// Only the tag and element count cross the call.
-LirFunction _array(PageServices pages, Declaration id, int stride, bool alone) {
+LirFunction _array(
+  PageServices pages,
+  Declaration id,
+  int stride,
+  Declaration? refill,
+) {
   final f = WordBuilder(id);
   final entry = f.block(2), fits = f.block(), exhausted = f.block();
   final [tag, length] = entry.parameters;
@@ -236,42 +244,97 @@ LirFunction _array(PageServices pages, Declaration id, int stride, bool alone) {
   final bytes = fits.alignedBytes(fits.offset(payload, heapFormat.payload));
   final WordBlock b;
   final ValueId result;
-  if (alone) {
+  if (refill == null) {
     // Every older allocation is dead. No caller can observe a cursor,
     // a grant number or a high water mark between these requests.
     (b, result) = _Arena(f, fits, pages, _reserve).base();
     b.add(StoreWord(result, tag, .word));
+    _clearPayload(b, result, bytes);
   } else {
     b = fits;
     result = b.add(
       CallDirect(
-        allocateObject,
+        refill,
         [tag, bytes],
         collects: true,
         signature: _returnsReference,
       ),
     );
   }
-  // Clear the type, elements and final padding even on a recycled grant.
-  final start = heapFormat.offsetOf(0);
-  b.add(
-    CallDirect(
-      (library: 'libc', name: 'memset'),
-      [b.offset(result, start), b.number(0), b.offset(bytes, -start)],
-    ),
-  );
   b.add(StoreWord(result, length, .word, heapFormat.count));
   b.end = Return(result);
   return f.finish(signature: _returnsReference);
 }
 
+/// All paths borrow space from the same run. Only a refill may collect.
+(ValueId, ValueId, ValueId) _claim(
+  WordBlock attempt,
+  WordBlock fits,
+  WordBlock short,
+  ValueId heap,
+  ValueId bytes,
+) {
+  final cursor = attempt.add(LoadWord(heap, .word, _cursor));
+  final limit = attempt.add(LoadWord(heap, .word, _limit));
+  final after = attempt.add(AddI64(cursor, bytes));
+  attempt.end = Branch(
+    attempt.add(SignedLessI64(limit, after)),
+    short.edge(),
+    fits.edge(),
+  );
+  fits.add(StoreWord(heap, after, .word, _cursor));
+  return (cursor, after, limit);
+}
+
+const _refillInstance = (library: 'dartc:runtime', name: 'refillInstance');
+
 /// A caller may publish the object before initializing every field.
+/// Refill by tail call so a successful claim needs no frame or stack map.
 LirFunction _reserveInstance() {
   final f = WordBuilder(allocateInitialized);
-  final entry = f.block(2);
+  final entry = f.block(2), clear = f.block(), slow = f.block()..cold = true;
   final [tag, request] = entry.parameters;
   final bytes = entry.alignedBytes(request);
-  final result = entry.add(
+  final heap = entry.add(DataAddress(heapState));
+  final (cursor, after, _) = _claim(entry, clear, slow, heap, bytes);
+  slow.end = Return(
+    slow.add(
+      CallDirect(
+        _refillInstance,
+        [tag, bytes],
+        collects: true,
+        signature: _returnsReference,
+      ),
+    ),
+  );
+  // Space is exclusive until return. Clear from the end, one pair at a
+  // time. For an even number of words the final pair covers the tag.
+  final pair = f.block(1), done = f.block();
+  final low = clear.offset(cursor, 8);
+  clear.end = Jump(pair.edge([after]));
+  final at = pair.parameters.single;
+  final zero = pair.number(0);
+  pair.add(InitializeWord(at, zero, -16));
+  pair.add(InitializeWord(at, zero, -8));
+  final next = pair.offset(at, -16);
+  pair.end = Branch(
+    pair.add(SignedLessI64(low, next)),
+    pair.edge([next]),
+    done.edge(),
+  );
+  done.add(StoreWord(cursor, tag, .word));
+  done.end = Return(cursor);
+  return f.finish(signature: _returnsReference);
+}
+
+LirFunction _reserveAfterRefill(Declaration entry) {
+  final f = WordBuilder(entry);
+  final b = f.block(2);
+  final [tag, request] = b.parameters;
+  final bytes = entry == allocateInitialized
+      ? b.alignedBytes(request)
+      : request;
+  final result = b.add(
     CallDirect(
       allocateObject,
       [tag, bytes],
@@ -279,8 +342,20 @@ LirFunction _reserveInstance() {
       signature: _returnsReference,
     ),
   );
-  _initialize(f, entry, result, entry.add(AddI64(result, bytes)));
+  _clearPayload(b, result, bytes);
+  b.end = Return(result);
   return f.finish(signature: _returnsReference);
+}
+
+/// Include the type, elements and final padding even on a recycled grant.
+void _clearPayload(WordBlock b, ValueId result, ValueId bytes) {
+  final start = heapFormat.offsetOf(0);
+  b.add(
+    CallDirect(
+      (library: 'libc', name: 'memset'),
+      [b.offset(result, start), b.number(0), b.offset(bytes, -start)],
+    ),
+  );
 }
 
 /// A refill can consume a free run, trigger collection or extend the
@@ -318,15 +393,7 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     if (everyAllocation) entry.add(collect());
     heap = entry.add(DataAddress(heapState));
     entry.end = Jump(attempt.edge([entry.number(everyAllocation ? 1 : 0)]));
-    final cursor = attempt.add(LoadWord(heap, .word, _cursor));
-    final limit = attempt.add(LoadWord(heap, .word, _limit));
-    final after = attempt.add(AddI64(cursor, bytes));
-    attempt.end = Branch(
-      attempt.add(SignedLessI64(limit, after)),
-      short.edge(),
-      fits.edge(),
-    );
-    fits.add(StoreWord(heap, after, .word, _cursor));
+    final (cursor, after, limit) = _claim(attempt, fits, short, heap, bytes);
     if (everyAllocation) fits.add(StoreWord(heap, after, .word, _limit));
     _tag(fits, cursor, tag);
 
@@ -438,22 +505,6 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     grown.add(StoreWord(heap, rounded, .word, _limit));
     grown.end = Jump(retry);
   }
-}
-
-void _initialize(WordBuilder f, WordBlock fits, ValueId cursor, ValueId after) {
-  fits.add(StoreWord(cursor, fits.number(0), .word, 8));
-  // Every object holds at least one payload word. Clear backwards in pairs
-  // so an odd final pair covers that word again, never the tag.
-  final end = fits.offset(cursor, 16);
-  final test = f.block(1), pair = f.block(), done = f.block();
-  fits.end = Jump(test.edge([after]));
-  final at = test.parameters.single;
-  test.end = Branch(test.add(SignedLessI64(end, at)), pair.edge(), done.edge());
-  final zero = pair.number(0);
-  pair.add(InitializeWord(at, zero, -16));
-  pair.add(InitializeWord(at, zero, -8));
-  pair.end = Jump(test.edge([pair.offset(at, -16)]));
-  done.end = Return(cursor);
 }
 
 ValueId _mapPages(WordBlock block, PageServices pages, ValueId bytes) =>
