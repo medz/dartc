@@ -9,6 +9,7 @@ import 'package:crypto/crypto.dart';
 
 import 'answers.dart';
 import 'compare.dart' hide main;
+import 'run.dart' show benchmarkPrograms;
 
 const _heap = 'bench/native/heap_calls';
 const _lengths = {
@@ -72,25 +73,49 @@ void main(List<String> args) {
   requireCommittedSources(Directory.current.path);
   final scratch = Directory.systemTemp.createTempSync('mixed-');
   try {
-    final extract = referenceSources('bench/native/mixed_calls.md', scratch);
-    final target = Abi.current().toString().replaceAll('_', '-');
-    final arch = target.split('-').last;
-    final hot = mode == 'hot';
-    final small = mode == 'small';
-    String path(String name) => '${scratch.path}/$name';
-    void build(String output, List<String> sources) {
-      _run('clang', [
-        '-O2',
-        '-g0',
-        '-fwrapv',
-        '-pthread',
-        if (hot) '-DHOT',
-        ...sources,
-        '-o',
-        path(output),
-      ]);
-    }
+    _Measurements(base, previous, current, mode, scratch).run(names);
+  } finally {
+    scratch.deleteSync(recursive: true);
+  }
+}
 
+final class _Input(
+  final String name,
+  final int length,
+  final List<String> args,
+  final String answer,
+  final int work,
+);
+
+typedef _Build = ({String id, File source, List<String> options});
+
+final class _Measurements(
+  final String base,
+  final String previous,
+  final String current,
+  final String mode,
+  final Directory scratch,
+) {
+  late final extract = referenceSources('bench/native/mixed_calls.md', scratch);
+  final target = Abi.current().toString().replaceAll('_', '-');
+  late final arch = target.split('-').last;
+  bool get hot => mode == 'hot';
+  bool get small => mode == 'small';
+  String path(String name) => '${scratch.path}/$name';
+  void build(String output, List<String> sources) {
+    _run('clang', [
+      '-O2',
+      '-g0',
+      '-fwrapv',
+      '-pthread',
+      if (hot) '-DHOT',
+      ...sources,
+      '-o',
+      path(output),
+    ]);
+  }
+
+  void run(List<String> names) {
     print('${_run('clang', ['--version']).split('\n').first}, $target');
     build('clock', ['$_heap/clock.c']);
     if (mode == 'check') {
@@ -100,172 +125,251 @@ void main(List<String> args) {
         if (Platform.isLinux) '-ldl',
       ]);
     }
+    if (mode == 'apps') {
+      _apps();
+      return;
+    }
     for (final name in names.isEmpty ? _lengths.keys : names) {
-      final many = name == 'many';
-      final parallel = name == 'workers';
-      final length = small && !many ? 0 : _lengths[name]!;
-      final args = many ? <String>[] : List.filled(11, 'x');
-      final n = length + args.length;
-      final work = parallel ? 2 * n + 1 : n;
-      final answer = '${hot ? '1\n' : ''}${_answer(name, n)}';
-      final oracle = File(path('stdout'))..writeAsStringSync(answer);
-      var program = many
-          ? File('test/crossing/objects.dart')
-                .readAsStringSync()
-                .replaceFirst('i < 20000;', 'i < $length;')
-          : File(extract('$name.dart')).readAsStringSync().replaceFirst(
-              '${_lengths[name]} + args.length',
-              '$length + args.length',
-            );
-      if (hot) {
-        final entry = RegExp(r'void main\(.*\) \{').allMatches(program).single;
-        program = program.replaceRange(entry.end, entry.end, '\n  print(1);');
-      }
-      for (final policy in parallel ? ['0', 'auto', '1,none'] : ['']) {
-        final root = many ? _heap : 'bench/native/mixed_calls';
-        for (final (label, kernel) in [('c', 'kernel.c'), ('asm', '$arch.S')]) {
-          build(label, [
-            if (!many) ...[
-              '-I$_heap',
-              '-D${name.toUpperCase()}',
-              '-DLENGTH=$length',
-              if (parallel) '-DHELPERS=${policy == '0' ? 0 : 1}',
-            ],
-            '$root/caller.c',
-            '$root/$kernel',
-          ]);
-          if (_run(path(label), args) != answer) {
-            throw StateError('$label $name');
-          }
+      _program(name);
+    }
+  }
+
+  void _program(String name) {
+    final many = name == 'many';
+    final parallel = name == 'workers';
+    final length = small ? (many ? 11 : 0) : _lengths[name]!;
+    final args = many ? <String>[] : List.filled(11, 'x');
+    final n = length + args.length;
+    final work = parallel ? 2 * n + 1 : n;
+    final answer = '${hot ? '1\n' : ''}${_answer(name, n)}';
+    final input = _Input(name, length, args, answer, work);
+    File(path('stdout')).writeAsStringSync(answer);
+    var program = many
+        ? File('test/crossing/objects.dart')
+              .readAsStringSync()
+              .replaceFirst('i < 20000;', 'i < $length;')
+        : File(extract('$name.dart')).readAsStringSync().replaceFirst(
+            '${_lengths[name]} + args.length',
+            '$length + args.length',
+          );
+    if (hot) {
+      final entry = RegExp(r'void main\(.*\) \{').allMatches(program).single;
+      program = program.replaceRange(entry.end, entry.end, '\n  print(1);');
+    }
+    for (final policy in parallel ? ['0', 'auto', '1,none'] : ['']) {
+      final root = many ? _heap : 'bench/native/mixed_calls';
+      for (final (label, kernel) in [('c', 'kernel.c'), ('asm', '$arch.S')]) {
+        build(label, [
+          '-DLENGTH=$length',
+          if (!many) ...[
+            '-I$_heap',
+            '-D${name.toUpperCase()}',
+            if (parallel) '-DHELPERS=${policy == '0' ? 0 : 1}',
+          ],
+          '$root/caller.c',
+          '$root/$kernel',
+        ]);
+        if (_run(path(label), args) != answer) {
+          throw StateError('$label $name');
         }
-        String? measured;
-        for (final strict in [false, true]) {
-          final options = [
-            if (strict) '--only-ssa',
-            '--report-backend',
-            if (parallel) '--parallel=$policy',
-          ];
-          final code = strict
-              ? program
-                    .replaceFirst('do {', '')
-                    .replaceFirst('} while (false);', '')
-              : program;
-          final source = File(path('program.dart'))..writeAsStringSync(code);
-          final id = [
-            name,
-            if (parallel) policy,
-            strict ? 'strict' : 'default',
-            mode,
-          ].join('-');
-          final app = path(id);
-          final report = _run(current, [source.path, ...options, '-o', app]);
-          final backend = strict || many || name == 'local' ? 'ssa' : 'mixed';
-          print('\n$id ${report.trim()}');
-          final format = _run('file', ['-b', app]).trim();
-          final machine = switch (target) {
-            'linux-x64' => 'x86-64',
-            'linux-arm64' => 'ARM aarch64',
-            'macos-arm64' => 'arm64',
-            _ => throw UnsupportedError(target),
-          };
-          if (!format.startsWith(
-                Platform.isMacOS ? 'Mach-O 64-bit' : 'ELF 64-bit',
-              ) ||
-              !format.contains(machine) ||
-              !report.startsWith('backend=$backend target=$target\n') ||
-              _run(app, args) != answer) {
-            throw StateError('$id did not run the requested program.');
+      }
+      _commands(input, policy, program);
+    }
+  }
+
+  void _commands(_Input input, String policy, String program) {
+    final name = input.name;
+    final parallel = name == 'workers';
+    String? measured;
+    for (final strict in [false, true]) {
+      final options = [
+        if (strict) '--only-ssa',
+        '--report-backend',
+        if (parallel) '--parallel=$policy',
+      ];
+      final code = strict
+          ? program
+                .replaceFirst('do {', '')
+                .replaceFirst('} while (false);', '')
+          : program;
+      final source = File(path('program.dart'))..writeAsStringSync(code);
+      final id = [
+        name,
+        if (parallel) policy,
+        strict ? 'strict' : 'default',
+        mode,
+      ].join('-');
+      final app = path(id);
+      final report = _run(current, [source.path, ...options, '-o', app]);
+      final backend = strict || name == 'many' || name == 'local'
+          ? 'ssa'
+          : 'mixed';
+      print('\n$id ${report.trim()}');
+      final format = _run('file', ['-b', app]).trim();
+      final machine = switch (target) {
+        'linux-x64' => 'x86-64',
+        'linux-arm64' => 'ARM aarch64',
+        'macos-arm64' => 'arm64',
+        _ => throw UnsupportedError(target),
+      };
+      if (!format.startsWith(
+            Platform.isMacOS ? 'Mach-O 64-bit' : 'ELF 64-bit',
+          ) ||
+          !format.contains(machine) ||
+          !report.startsWith('backend=$backend target=$target\n') ||
+          _run(app, input.args) != input.answer) {
+        throw StateError('$id did not run the requested program.');
+      }
+      final hash = sha256.convert(File(app).readAsBytesSync()).toString();
+      print('$format, sha256=$hash');
+      if (hash == measured && (mode == 'hot' || mode == 'whole')) {
+        print('Same source and executable as the ordinary command.');
+        continue;
+      }
+      measured = hash;
+      _measure(input, (id: id, source: source, options: options));
+    }
+  }
+
+  void _measure(_Input input, _Build build) {
+    final _Input(:name, :length, :args, :answer, :work) = input;
+    final (:id, :options, :source) = build;
+    final app = path(id);
+    switch (mode) {
+      case 'check' || 'small':
+        if (name != 'many' && _run(app, []) != _answer(name, length)) {
+          throw StateError('Unexpected zero-argument answer for $id.');
+        }
+        if (name == 'workers' && !small) {
+          final probe = Process.runSync(
+            app,
+            args,
+            environment: {
+              (Platform.isMacOS ? 'DYLD_INSERT_LIBRARIES' : 'LD_PRELOAD'): path(
+                'observe',
+              ),
+            },
+          );
+          if (probe.exitCode != 0 || probe.stdout != answer) {
+            throw StateError('Thread probe failed for $id.');
           }
-          final hash = sha256.convert(File(app).readAsBytesSync()).toString();
-          print('$format, sha256=$hash');
-          if (hash == measured && (mode == 'hot' || mode == 'whole')) {
-            print('Same source and executable as the ordinary command.');
+          print('Thread observations $id ${probe.stderr}');
+        }
+      case 'revisions':
+        _comparePrevious(build, args, ExpectedOutput(answer), work);
+      case 'whole' || 'hot':
+        compareReferences(
+          base,
+          app,
+          path('c'),
+          path('asm'),
+          path('stdout'),
+          arguments: args,
+          options: options,
+          nativeTimer: path('clock'),
+          work: work,
+        );
+      case 'sdk':
+        if (!compareSdk(
+          (current: current, previous: previous),
+          source.path,
+          path('clock'),
+          scratch,
+          ExpectedOutput(answer),
+          name: id,
+          sourceSha256: sha256.convert(source.readAsBytesSync()).toString(),
+          rounds: work,
+          options: options,
+          arguments: args,
+        )) {
+          exitCode = 1;
+        }
+      default:
+        throw ArgumentError.value(mode);
+    }
+  }
+
+  // The two CLI applications need to resolve the workspace's pinned
+  // packages. Keep only their source copies under the checkout.
+  void _apps() {
+    final bench = File.fromUri(Platform.script).parent.uri;
+    final cache = Directory.fromUri(bench.resolve('.dart_tool/'))..createSync();
+    final copies = cache.createTempSync('mixed-');
+    try {
+      for (final p in benchmarkPrograms(bench, copies)) {
+        final answer = benchAnswer(p.name, p.args);
+        for (final strict in [false, true]) {
+          final id = "${p.name}-${strict ? 'strict' : 'default'}";
+          final options = [if (strict) '--only-ssa', '--report-backend'];
+          final build = (id: id, source: p.entry, options: options);
+          final app = path(id);
+          final report = _compile(current, build, app);
+          if (report == null) {
+            if (_compile(previous, build, path('old')) != null) {
+              throw StateError('Lost support for $id');
+            }
             continue;
           }
-          measured = hash;
-          switch (mode) {
-            case 'check' || 'small':
-              if (!many && _run(app, []) != _answer(name, length)) {
-                throw StateError('Unexpected zero-argument answer for $id.');
-              }
-              if (parallel && !small) {
-                final probe = Process.runSync(
-                  app,
-                  args,
-                  environment: {
-                    (Platform.isMacOS ? 'DYLD_INSERT_LIBRARIES' : 'LD_PRELOAD'):
-                        path('observe'),
-                  },
-                );
-                if (probe.exitCode != 0 || probe.stdout != answer) {
-                  throw StateError('Thread probe failed for $id.');
-                }
-                print('Thread observations $id ${probe.stderr}');
-              }
-            case 'revisions':
-              final old = path('old');
-              final build = Process.runSync(previous, [
-                source.path,
-                ...options,
-                '-o',
-                old,
-              ]);
-              if (build.exitCode != 0) {
-                if (!strict ||
-                    !build.stderr.toString().contains('Not supported yet:')) {
-                  throw StateError('${build.stderr}');
-                }
-                print('Before refused ${build.stderr}');
-                continue;
-              }
-              print('Before ${build.stdout}');
-              compareExecutables(
-                id,
-                old,
-                app,
-                args,
-                ExpectedOutput(answer),
-                scratch,
-                runs: 11,
-                work: work,
-                nativeTimer: path('clock'),
-              );
-            case 'whole' || 'hot':
-              compareReferences(
-                base,
-                app,
-                path('c'),
-                path('asm'),
-                oracle.path,
-                arguments: args,
-                options: options,
-                nativeTimer: path('clock'),
-                work: work,
-              );
-            case 'sdk':
-              if (!compareSdk(
-                (current: current, previous: previous),
-                source.path,
-                path('clock'),
-                scratch,
-                ExpectedOutput(answer),
-                name: id,
-                sourceSha256: sha256
-                    .convert(source.readAsBytesSync())
-                    .toString(),
-                rounds: work,
-                options: options,
-                arguments: args,
-              )) {
-                exitCode = 1;
-              }
-            default:
-              throw ArgumentError.value(mode);
-          }
+          final file = File(app);
+          print(
+            '$id ${file.lengthSync()} B, text ${textBytes(app)} B, '
+            '${sha256.convert(file.readAsBytesSync())}',
+          );
+          if (!answer.accepts(_run(app, p.args))) throw StateError(id);
+          _comparePrevious(build, p.args, answer, 1);
         }
       }
+    } finally {
+      copies.deleteSync(recursive: true);
     }
-  } finally {
-    scratch.deleteSync(recursive: true);
+  }
+
+  String? _compile(String compiler, _Build build, String out) {
+    final (:id, :options, :source) = build;
+    final result = Process.runSync(compiler, [
+      source.path,
+      ...options,
+      '-o',
+      out,
+    ]);
+    if (result.exitCode != 0) {
+      final diagnostic = result.stderr.toString();
+      if (!options.contains('--only-ssa') ||
+          !diagnostic.contains('Not supported yet:')) {
+        throw StateError(diagnostic);
+      }
+      print('$id $compiler refused $diagnostic');
+      return null;
+    }
+    final report = result.stdout.toString().split('\n').first;
+    print('$id $compiler $report');
+    if (!report.endsWith(' target=$target') ||
+        options.contains('--only-ssa') && !report.startsWith('backend=ssa ')) {
+      throw StateError(report);
+    }
+    return report;
+  }
+
+  void _comparePrevious(
+    _Build build,
+    List<String> args,
+    ExpectedOutput answer,
+    int work,
+  ) {
+    final id = build.id, app = path(id);
+    final old = path('old');
+    if (_compile(previous, build, old) == null) return;
+    print('Before ${sha256.convert(File(old).readAsBytesSync())}');
+    compareExecutables(
+      id,
+      old,
+      app,
+      args,
+      answer,
+      scratch,
+      runs: 11,
+      work: work,
+      nativeTimer: path('clock'),
+    );
   }
 }

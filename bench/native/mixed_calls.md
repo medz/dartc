@@ -3,7 +3,8 @@
 Run `dart run bench/mixed_calls.dart <base-ref> <base-dartc> <dartc> <mode> [names...]` from
 the checkout root. The two executable paths refer to compilers built by
 the same seed. See [the measurement protocol](../README.md#native-references).
-Use `check` for selection, output and independent thread observations,
+Use `apps` for both applications and all six programs from `bench/run.dart`,
+`check` for selection, output and independent thread observations,
 `small` for zero and eleven iterations, `revisions` for paired measurements,
 `whole` for process time, `hot` for the interval between a flushed marker
 at entry and the first result, and `sdk` for the two SDK comparisons.
@@ -12,7 +13,7 @@ loop around one body forces a mixed crossing. Only remove those two
 lines to produce its strict control. Neither native reference sees an
 extra iteration. The ordinary and strict commands both exercise the
 no-crossing control and the [many](../../test/crossing/objects.dart) source.
-The latter uses the original two million trips and [heap controls](heap_calls/).
+The latter uses two million trips in the full runs and [heap controls](heap_calls/).
 For the other inputs the [caller](mixed_calls/caller.c) links against
 [optimized C](mixed_calls/kernel.c) or the corresponding assembly kernel
 ([ARM64](mixed_calls/arm64.S), [x64](mixed_calls/x64.S)).

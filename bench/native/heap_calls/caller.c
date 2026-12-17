@@ -1,4 +1,7 @@
 #include "arena.h"
+#ifndef LENGTH
+#define LENGTH 2000000
+#endif
 
 static Obj quiet = { QUIET, 0 };
 typedef struct { Obj *tone; } Box;
@@ -14,7 +17,7 @@ int main(void) {
   kept->value = 5;
   kept->tail->h = 7;
   int64_t total = identity(kept) == identity(kept) ? 0 : 1;
-  for (int64_t i = 0; i < 2000000; ++i) {
+  for (int64_t i = 0; i < LENGTH; ++i) {
     Obj *shape;
     if (!(i & 1)) {
       shape = make(RECT, NULL);
