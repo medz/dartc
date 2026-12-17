@@ -125,15 +125,11 @@ final class ProgramTranslator(
       'endsWith' => HirStringOperation.endsWith,
       _ => null,
     };
+    final owner = member.enclosingElement;
     final stringOperation =
         operation != null &&
-            member.library.isDartCore &&
-            const {
-              'String',
-              '_StringBase',
-              '_OneByteString',
-              '_TwoByteString',
-            }.contains(member.enclosingElement?.displayName)
+            owner is InterfaceElement &&
+            valueInterface(owner).isDartCoreString
         ? operation
         : null;
     if (stringOperation != null) _hasStringOperations = true;

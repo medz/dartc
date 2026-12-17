@@ -30,15 +30,27 @@ String boxName(HirType type) => switch (type) {
   _ => 'bool',
 };
 
-/// How objects of [class_] are represented without boxes, if they are.
-HirType? plainType(InterfaceElement class_) => class_.library.isDartCore
-    ? switch (class_.name) {
-        'int' || '_IntegerImplementation' || '_Smi' || '_Mint' => .integer,
-        'double' || '_Double' => .float,
-        'bool' => .boolean,
-        _ => null,
+/// The public value interface also applies to its implementations in core.
+InterfaceType valueInterface(InterfaceElement element) {
+  if (element.library.isDartCore && element.isPrivate) {
+    for (final type in element.allSupertypes) {
+      if (type.isDartCoreInt ||
+          type.isDartCoreDouble ||
+          type.isDartCoreString) {
+        return type;
       }
-    : null;
+    }
+  }
+  return element.thisType;
+}
+
+HirType? plainType(InterfaceElement class_) {
+  if (!class_.library.isDartCore) return null;
+  final type = valueInterface(class_);
+  if (type.isDartCoreInt) return .integer;
+  if (type.isDartCoreDouble) return .float;
+  return type.isDartCoreBool ? .boolean : null;
+}
 
 /// Whether objects of [class_] are numbers.
 bool _isNumeric(InterfaceElement class_) =>
