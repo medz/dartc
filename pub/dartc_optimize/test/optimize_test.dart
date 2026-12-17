@@ -68,6 +68,7 @@ void main() {
   });
 
   test('a recurrence can keep high bits only until its first observer', _bits);
+  test('observed affine steps can share one running difference', _prefixes);
   test('a reference stays live once the container escapes', _references);
   test('a new receiver is non-null after forwarding its field', _assertion);
   test('a dispatched read survives only independent stores', _dispatch);
@@ -261,6 +262,40 @@ void _dispatch() {
   expect(reads(WriteField(v(3), 0, v(2))), 1);
   expect(reads(WriteField(v(1), 0, v(2))), 2);
   expect(reads(StaticCall(effect, [v(0)], signature: signature)), 2);
+}
+
+void _prefixes() {
+  const v = ValueId.new, b = BlockId.new;
+  final loop = MirFunction(_sum, [
+    BasicBlock(
+      b(0),
+      [v(0), v(1)],
+      [(v(2), IntLiteral(0))],
+      Jump(Edge(b(1), [v(2), v(1), v(2)])),
+    ),
+    BasicBlock(
+      b(1),
+      [v(3), v(4), v(5)],
+      [(v(6), IntLess(v(3), v(0)))],
+      Branch(v(6), Edge(b(2)), Edge(b(3))),
+    ),
+    BasicBlock(b(2), [], [
+      (v(7), IntLiteral(1)),
+      (v(8), IntAdd(v(3), v(7))),
+      (v(9), IntLiteral(31)),
+      (v(10), IntMultiply(v(4), v(9))),
+      (v(11), IntAdd(v(10), v(3))),
+      (v(12), IntLiteral(255)),
+      (v(13), IntAnd(v(11), v(12))),
+      (v(14), IntAdd(v(5), v(13))),
+    ], Jump(Edge(b(1), [v(8), v(13), v(14)]))),
+    BasicBlock(b(3), [], [(v(15), IntAdd(v(4), v(5)))], Return(v(15))),
+  ]);
+  final grouped = loop.optimize(addShift: 3);
+  expect(grouped.blocks, hasLength(6));
+  expect(grouped.blocks[1].parameters, hasLength(4));
+  // A shifted add can perform the scalar step with a shift of five.
+  expect(loop.optimize(addShift: 5).blocks, hasLength(4));
 }
 
 void _bits() {

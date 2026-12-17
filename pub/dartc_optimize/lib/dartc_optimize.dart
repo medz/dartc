@@ -21,11 +21,12 @@ part 'src/scopes.dart';
 extension MirOptimization on MirFunction {
   /// Folds local projections, turns sums of returned self calls and objects
   /// made around them into loops, and bypasses empty arms of conditionals.
-  MirFunction optimize() {
+  /// [addShift] is the largest left shift a register add can absorb.
+  MirFunction optimize({int addShift = 0}) {
     final locals = _foldLocalValues(this);
     final branches = _foldBooleanReturns(_byteLoops(locals));
     final loops = constructInLoops(accumulateSums(branches));
-    final folded = foldIntegerLoops(loops);
+    final folded = foldIntegerLoops(loops, addShift);
     final live = identical(folded, loops)
         ? loops
         : folded.withBlocks(pruneUnusedTests(folded.blocks));

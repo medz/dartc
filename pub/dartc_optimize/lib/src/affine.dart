@@ -161,7 +161,7 @@ void _carryRaw(
 /// Keep a separate unmasked recurrence for a dynamic trip count.
 /// Evaluate a constant number of affine updates by squaring. Reuse value
 /// numbers from the removed step. The entry and final test still execute.
-MirFunction foldIntegerLoops(MirFunction f) {
+MirFunction foldIntegerLoops(MirFunction f, int addShift) {
   if (f.blocks.length < 4) return f;
   final graph = _LoopGraph(f);
   final changes = <BlockId, BasicBlock<MirOp>>{};
@@ -193,7 +193,14 @@ MirFunction foldIntegerLoops(MirFunction f) {
           test.no.block == f.blocks.last.id &&
           _literalIs(lo, 0) &&
           f.parameters.contains(loop.stop)) {
-        final grouped = _groupUpdates(f, ops, loop.index, loop.stop, update.$1);
+        final grouped = _groupUpdates(
+          f,
+          ops,
+          loop.index,
+          loop.stop,
+          update.$1,
+          addShift,
+        );
         if (grouped != null) return grouped;
       }
       _carryRaw(
@@ -320,6 +327,7 @@ MirFunction? _groupUpdates(
   int counter,
   ValueId stop,
   int state,
+  int addShift,
 ) {
   final [entry, header, step, exit] = body.blocks;
   final params = header.parameters;
@@ -351,8 +359,15 @@ MirFunction? _groupUpdates(
     sum == null ? null : args[sum],
   );
   if (formula == null || formula.a == 0) return null;
+  // (2^k - 1)*x + i is just i - x followed by a shifted add.
+  // Carrying the unmasked value then leaves the observation off the
+  // recurrence without materializing several larger multipliers.
+  final a = formula.a;
+  if (sum != null && a > 1 && a & (a + 1) == 0 && a.bitLength <= addShift) {
+    return null;
+  }
   final group = _GroupUpdates(body, mask, counter, state, sum);
-  return group.build(stop, formula);
+  return group.build(stop, formula, ops);
 }
 
 final class _GroupUpdates(
@@ -362,13 +377,12 @@ final class _GroupUpdates(
   final int state,
   final int? sum,
 ) {
-  // An unobserved intermediate takes no code. Four live prefixes also
-  // leave room for their independent offsets in the scalar register file.
+  // Every observed prefix needs one independent multiply and add. A
+  // final state alone only needs the composed affine update.
   int get width => sum == null ? 16 : 4;
   late int fresh = body.valueLimit;
   ValueId value() => ValueId(fresh++);
   final before = <(ValueId, MirOp)>[], updates = <(ValueId, MirOp)>[];
-  final advances = <(ValueId, MirOp)>[];
   final params = <ValueId>[], start = <ValueId>[], back = <ValueId>[];
 
   ValueId define(List<(ValueId, MirOp)> defs, MirOp op) {
@@ -380,27 +394,67 @@ final class _GroupUpdates(
   ValueId emit(MirOp op) => define(updates, op);
   ValueId literal(int n) => define(before, IntLiteral(n));
 
-  /// For a given prefix j, the term b_j * i + c_j advances by
-  /// b_j * width each time. This saves multiplying the index in the loop.
-  ValueId _offset(int b, int c) {
-    if (b == 0) return literal(c);
-    if (b == 1 && c == 0) return params[counter];
-    final term = value();
-    params.add(term);
-    start.add(literal(c));
-    back.add(define(advances, IntAdd(term, literal(b * width & mask))));
-    return term;
+  // Keep the smaller signed representative of the same residue.
+  int _low(int n) {
+    final half = (mask >> 1) + 1;
+    return ((n + half) & mask) - half;
   }
 
-  ValueId _prefix(_Affine update, ValueId raw) {
-    final a = update.a & mask, b = update.b & mask, c = update.c & mask;
-    final offset = _offset(b, c);
-    if (a == 0) return offset;
-    final product = a == 1 ? raw : emit(IntMultiply(raw, literal(a)));
-    return b == 0 && c == 0 ? product : emit(IntAdd(product, offset));
+  ValueId _scale(ValueId x, int a) => switch (_low(a)) {
+    0 => literal(0),
+    1 => x,
+    final k => emit(IntMultiply(x, literal(k))),
+  };
+
+  ValueId _offset(ValueId x, int c) =>
+      c & mask == 0 ? x : emit(IntAdd(x, literal(_low(c))));
+
+  /// For x' = a*x + b*i + c, the first difference d = x' - x
+  /// satisfies d' = a*d + b. Its j-step sum is B_j*d + C_j*b
+  /// where (A_j, B_j, C_j) composes x' = a*x + i from i = 0.
+  /// All identities need only hold modulo mask + 1.
+  void _prefixes(_Affine formula, int index, ValueId bits, MirOp? seed) {
+    final _Affine(:a, :b, :c) = formula;
+    final initial = start[state];
+    final d = value();
+    params.add(d);
+    if (seed case IntLiteral(:final value)) {
+      start.add(literal(_low((a - 1) * value + c)));
+    } else {
+      var delta = define(before, IntMultiply(initial, literal(_low(a - 1))));
+      if (c & mask != 0) {
+        delta = define(before, IntAdd(delta, literal(_low(c))));
+      }
+      start.add(delta);
+    }
+    final step = _Affine(a, 1, 0);
+    for (var j = 1; j <= width; j++) {
+      final p = _repeatUpdate(step, j);
+      final raw = emit(IntAdd(params[state], _scale(d, p.b)));
+      final observed = emit(IntAnd(_offset(raw, p.c * b), bits));
+      back[index] = emit(IntAdd(back[index], observed));
+      if (j == width) {
+        back[state] = observed;
+        back.add(_offset(_scale(d, p.a), p.b * b));
+      }
+    }
   }
 
-  MirFunction build(ValueId stop, _Affine formula) {
+  void _last(_Affine group, ValueId bits) {
+    var result = _scale(params[state], group.a);
+    if (group.b & mask != 0) {
+      final term = value();
+      params.add(term);
+      start.add(literal(_low(group.c)));
+      result = emit(IntAdd(result, term));
+      back.add(_offset(term, group.b * width));
+    } else {
+      result = _offset(result, group.c);
+    }
+    back[state] = emit(IntAnd(result, bits));
+  }
+
+  MirFunction build(ValueId stop, _Affine formula, Map<ValueId, MirOp> ops) {
     final [entry, header, step, exit] = body.blocks;
     final top = BlockId(body.blockLimit), work = BlockId(top.index + 1);
     before.addAll(entry.definitions);
@@ -413,25 +467,12 @@ final class _GroupUpdates(
     final test = value();
     final more = IntLess(params[counter], limit);
     final tail = params.toList();
-    // The original state still reaches the tail when there are no groups.
-    // Inside a group the next multiply only needs its low bits.
-    final raw = value();
-    params.add(raw);
-    start.add(start[state]);
-    back.add(raw);
     final bits = literal(mask);
-    for (var j = sum == null ? width : 1; j <= width; j++) {
-      final prefix = _prefix(_repeatUpdate(formula, j), raw);
-      final observed = emit(IntAnd(prefix, bits));
-      if (j == width) {
-        back[state] = observed;
-        back[tail.length] = prefix;
-      }
-      if (sum case final index?) {
-        back[index] = emit(IntAdd(back[index], observed));
-      }
+    if (sum case final index?) {
+      _prefixes(formula, index, bits, ops[start[state]]);
+    } else {
+      _last(_repeatUpdate(formula, width), bits);
     }
-    updates.addAll(advances);
     back[counter] = emit(IntAdd(params[counter], literal(width)));
     return body.withBlocks([
       BasicBlock(entry.id, entry.parameters, before, Jump(Edge(top, start))),
