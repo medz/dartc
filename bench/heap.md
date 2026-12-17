@@ -67,39 +67,7 @@ and unrelated machine operations stay with their callers.
 
 ## Native comparisons
 
-Run the [native reference procedure](README.md#native-references) separately
-on macOS ARM64, Linux ARM64 and Linux x64. Build both compilers from the
-named commits using the same released seed. From the candidate checkout run
-
-```sh
-dart test --tags native -r expanded
-dart run tool/heap_bench.dart "$base" build/dartc-before build/dartc
-```
-
-The manual [CI job](../.github/workflows/ci.yml) runs these checks with
-`parallel` and `heap` selected and `parallel_base` set to the base commit.
-It also exercises parallel, serial and fixed worker counts and reports
-compiler builds. Choose 12 self-build rounds. Each compiler recompiles
-its own checkout with the same `tool/build.dart` driver. Each output must
-match its input compiler. A separate run builds the same source with both
-compilers and checks that the parallel and serial compilers agree.
-Choose two revisions supporting `--only-ssa`. The tool checks the strict
-build separately for each revision, including the refusals for applications
-that need code from the existing compiler.
-
-Select `ssa_programs` or pass `--ssa-programs` to compare only complete SSA
-executables. The runner requires the historical programs, object workloads,
-short and retained lists and independent scalar work to use SSA. It compares
-the default and strict SHA-256 digests before timing. Mixed executables
-still run against their independent answers and call contracts. They do not
-contribute SSA performance records.
-
-For native references, select only `heap` or append `--references` to
-the command above. This runs all eight shared heap comparisons per host,
-plus the [historical controls](history.md), the 2,000-list input and
-[three object programs](structures.md) at one and 64 repetitions. Every
-comparison emits its own receipt. The full run also covers the application
-suite, SDK measurements, parallel ownership and compiler self-builds.
+These are recorded measurements. The runner that made them is gone.
 
 * [Short-lived lists](lists.md) repeats 1,000 nodes 40,000 times, with the
   same two native controls as the original three comparisons. Each new
@@ -177,7 +145,7 @@ frequency and resident bytes.
 ### Expected outputs
 
 [answers.dart](answers.dart) counts nodes and primes and composes the
-integer recurrence by squaring modulo 2³¹. [heap_bench.dart](../tool/heap_bench.dart)
+integer recurrence by squaring modulo 2³¹. The recorded runner
 sums slot contents, changes of identity and the area at each coordinate. Check each image against the answer before timing it. Agreement
 between revisions alone cannot establish correctness.
 

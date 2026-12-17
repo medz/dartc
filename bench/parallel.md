@@ -15,51 +15,9 @@ show why the workload matters.
 [Scaling by helper count](#helper-count-and-cpu-cost) ·
 [Package coverage](#selection-and-coverage) · [Research](#design-references)
 
-## Reproduction
+## Method
 
-```sh
-dart test --tags native
-dart run tool/formal.dart
-dart run bench/parallel.dart build/dartc
-```
-
-The [manual CI run](../.github/workflows/ci.yml) with the `parallel` input
-also supplies the embedded compiler entry written by [the build](../tool/build.dart)
-and the previous compiler. Each host builds both revisions with the same
-verified seed. The older compiler uses its two-worker dispatcher on that
-entry. The current compiler builds a serial compiler, which builds one
-with native scheduling. Both then compile the same entry with the same
-options. The harness compares the latter outputs byte for byte and repeats
-the build under a probe restricted to the generated worker entry. Timing
-runs use no probe. The baseline compiler can emit different code.
-Set `parallel_base` to a revision with `--parallel` to compare its
-automatic scheduler against the current one on each pair size and run
-both native compilers on the same entry with `--parallel`. Verify each
-compiler's repeated output against its own first build.
-
-For a repeated comparison with the old dispatcher, set the manual
-workflow's `parallel_rounds` to `6`, or supply the round count locally.
-Use the entry reported by this build. The checkout can retain entries
-from other SDKs and different packers.
-
-```sh
-build/dartc-build --checkout="$PWD" --with="$seed" | tee build/compiler.log
-entry="$(sed -n 's/^Compiler entry //p' build/compiler.log)"
-test -f "$entry"
-dart run bench/parallel.dart build/dartc "$entry" build/dartc-before 6
-```
-
-The default is one round. Alternating runs change which compiler goes
-first. Outside the timed interval, every output is compared with its
-own revision's reference. Ordinary pushes and pull requests do not run
-these timing jobs.
-
-[The program comparison](parallel.dart) alternates 11 launches of each
-binary with a second copy of the serial binary as a control after warmup.
-It checks every result. Time includes process startup, scheduling, teardown
-and output. Peak RSS includes the whole process. See [the comparison
-rule](compare.dart) for the spread and verdict. The first repeat size
-that demonstrates a gain bounds the crossover for that workload and host.
+These are recorded measurements. The runner that made them is gone.
 
 [The probe](../test/parallel/observe.c) measures CPU on the caller and each
 created thread separately. For one batch, the first creation through the

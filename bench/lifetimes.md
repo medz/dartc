@@ -8,8 +8,8 @@ Both run a single exercise with id 19, two scalar sums whose difference
 is 6 and a further loop over ids from n − 1 through 0. The value printed
 is 19 + 6 + 6 + n(n − 1)/2. The inputs are 19, 8192 and 32768.
 
-[The runner](../tool/heap_lifetimes.dart) compiles the same caller
-against either kernel for each target and measures whole processes.
+The recorded runs compiled the same caller
+against either kernel for each target and measured whole processes.
 All kernels make three distinct malloc calls per exercise, each with
 the original size. No exercise receives a previous token. The owner invokes
 the matching free function once for each token. WITNESS adds the long

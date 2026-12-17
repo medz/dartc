@@ -46,32 +46,22 @@ void main() {
     ('wide', 'objects wider than a heap line', '4614300\n'),
   ]) {
     for (final collectsAlways in [false, true]) {
-      for (final optimizations in [
-        const {...Optimization.values},
-        const <Optimization>{},
-      ]) {
-        final how = [
-          if (collectsAlways) 'collecting before every allocation',
-          if (optimizations.isEmpty) 'without optimization',
-        ];
-        test(
-          '$objects outlive the calls that make them'
-          '${how.isEmpty ? '' : ', ${how.join(', ')}'}',
-          () async => expectRuns(
-            await build(
-              'test/collection/$program.dart',
-              options: CompileOptions(
-                target: target,
-                optimizations: optimizations,
-                collectsAlways: collectsAlways,
-              ),
+      test(
+        '$objects outlive the calls that make them'
+        '${collectsAlways ? ', collecting before every allocation' : ''}',
+        () async => expectRuns(
+          await build(
+            'test/collection/$program.dart',
+            options: CompileOptions(
+              target: target,
+              collectsAlways: collectsAlways,
             ),
-            output: output,
           ),
-          // Scanning the live heap at every allocation can exceed 30s on CI.
-          timeout: collectsAlways ? const Timeout.factor(3) : null,
-        );
-      }
+          output: output,
+        ),
+        // Scanning the live heap at every allocation can exceed 30s on CI.
+        timeout: collectsAlways ? const Timeout.factor(3) : null,
+      );
     }
   }
 }

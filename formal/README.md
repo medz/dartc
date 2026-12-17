@@ -399,9 +399,8 @@ TLC explores alternative claim and completion orders for small batches of
 the observed sizes. A failed join ends in abort and gives no credit for
 a successful join. The model treats mutex sections as atomic and assumes POSIX
 notification and join semantics. Neither model proves OS progress, the
-accuracy of a load estimate or a speedup. The [native tests](../test/parallel_test.dart)
-and [measurements](../bench/parallel.dart) exercise the target ABIs, real
-threads and whole-program costs.
+accuracy of a load estimate or a speedup. The [native tests](../test/parallel_test.dart) exercise the target ABIs, real
+threads.
 
 ## Signed division in mixed calls
 

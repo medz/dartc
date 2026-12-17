@@ -163,23 +163,6 @@ Keep these cases separate in the report. The [command](test/command_test.dart),
 [mixed](test/crossing_test.dart) and [library](test/library_test.dart) tests
 exercise the distinct contracts.
 
-For **each implementation** that affects native programs, build an equivalent
-hand-written C program and a hand-written assembly version of the hot work
-inside the same caller. Use AArch64 on each ARM64 host and x86-64 on Linux x64.
-Match the observable work, inputs, lifetime, allocation, safety checks and
-thread budget. Measure the complete path and the hot part separately. A C
-caller that invokes the Dart code only checks interoperation. Disassembly of
-compiler output only shows what the compiler emitted.
-
-Require at least the speed of optimized C on each workload and target. Account
-for generated text against C and assembly, the final linked bytes, peak RSS
-and compiler costs. Include small and large inputs and controls that need the
-general path. A regression on one host or workload remains visible even when
-others improve. Missing measurements and inconclusive comparisons remain open.
-Publish the sources, inputs, commands and per-host results with the change.
-[Measurement procedure](.agents/skills/dartc-codegen-performance/SKILL.md)
-· [Reference runs](bench/README.md#native-references)
-
 Deliver [native parallelism](https://github.com/medz/dartc/issues/392) with
 each capability. Demonstrate actual overlap on eligible work, a required
 serial case and the cost including startup and join. Bind new algorithms to
@@ -1321,9 +1304,7 @@ names in the fixture, not in the driver's ownership plan.
 Delete the legacy implementation. A cutover may require an existing
 caller to invoke the new API directly through `dartc_driver`, as in #364.
 Identify and agree on those calls before editing. Never introduce an
-adapter or a second implementation. The [base comparison](tool/acceptance.dart)
-rejects new files under `src/`, growth and detectable transfers into
-`pub/`. It lists changed callers for review. The
+adapter or a second implementation. The
 [code rules](test/code_rules_test.dart) record the files and lines left.
 Retire `src/` when the compiler refactor is complete and the
 upstream standard-library copy has moved to `std/`. [Migration roadmap](https://github.com/medz/dartc/issues/244)

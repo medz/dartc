@@ -36,9 +36,8 @@ macOS ARM64, Linux ARM64 and Linux x64 all select SSA by default for supported e
 - What is not supported is refused with its position (`Not supported yet: …`). Never generate code that may be wrong.
 - No code for features that are not there yet.
 - Every refactor, new SSA capability or performance change includes its native parallel support on all supported targets (#392). Exercise eligible work and required serial behavior in the same change, including when adding a target.
-- Use the [codegen performance skill](.agents/skills/dartc-codegen-performance/SKILL.md) for every change to generated programs, including frontend, standard libraries, runtime and linking. Establish a complete program baseline before editing. Measure against equivalent hand-written C and hand-written assembly on each target. Require at least C performance. A faster result than the old compiler alone leaves this open.
+- CI checks correctness only. Measure performance locally for the change at hand, never in CI.
 - A change for speed, size or compiling shows what `tool/build.dart` tells before and after: the time dartc takes to build itself and the bytes it makes.
-- For changes to production Dart in `pub/`, run `dart tool/acceptance.dart <base> <pr.md>`. Include the [per-host benchmark blocks](bench/README.md#native-references) for the PR head. Report unchanged artifacts only where generated output is unaffected. Every speed or size claim still needs a before/after comparison. CI checks the migration boundary and reported evidence. Review the actual sources, workloads and results.
 
 ## Tests
 

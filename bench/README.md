@@ -2,12 +2,12 @@
 
 We compare executable size, peak memory use and elapsed time for the same programs compiled by dartc and the Dart SDK. With `build/dartc` built, run `dart run bench/run.dart` from the repository root. On Linux, measuring peak memory requires GNU `time` at `/usr/bin/time`.
 
-`dart run bench/compare.dart --with=/path/to/dartc <before> [after] [-- <dartc options>]` compares two commits instead. Use the same verified native seed for both revisions and commit any build-driver source changes first. The comparison builds one native driver from this checkout and uses it to build each compiler from its own worktree under `.dart_tool/compare`. Both revisions must use the current workspace and standalone entry layout. The Dart SDK prepares dependencies. [Independent answers](heap.md#expected-outputs) check program output. It reports what the build tool tells, then builds every program here with both. It times them alternately with the earlier commit against itself as a control, and prints the `dartc-benchmark` block a pull request carries. A gain counts only when it exceeds the control's by twice the spread. `--runs=<n>` sets the rounds, 11 by default, and `--conformance` adds co19 for both commits with every test whose result changed. Remove a commit's worktree with `git worktree remove` when it is no longer needed.
+`dart run bench/compare.dart --with=/path/to/dartc <before> [after] [-- <dartc options>]` compares two commits instead. Use the same verified native seed for both revisions and commit any build-driver source changes first. The comparison builds one native driver from this checkout and uses it to build each compiler from its own worktree under `.dart_tool/compare`. Both revisions must use the current workspace and standalone entry layout. The Dart SDK prepares dependencies. [Independent answers](heap.md#expected-outputs) check program output. It reports what the build tool tells, then builds every program here with both. It times them alternately with the earlier commit against itself as a control. A gain counts only when it exceeds the control's by twice the spread. `--runs=<n>` sets the rounds, 11 by default, and `--conformance` adds co19 for both commits with every test whose result changed. Remove a commit's worktree with `git worktree remove` when it is no longer needed.
 
 A program names its arguments on a first line `// Arguments: …`. `lists` and `kept` exercise the heap: lists given back when the calls that build them end, and old objects that come to name young ones.
 
-[Native parallelism](parallel.md) compares the generated serial and threaded
-programs, checks thread overlap and measures a compiler rebuilding itself.
+[Native parallelism](parallel.md) records earlier measurements of the
+generated serial and threaded programs.
 
 ## Native references
 
@@ -30,12 +30,6 @@ notes, build `build/dartc` from the current commit and run
 stdout, common caller, C function and two assembly variants. Only run
 trusted notes. The tool builds the sources in a temporary directory, checks
 both SSA executables and measures the strict one.
-
-On the [manual CI workflow](../.github/workflows/ci.yml), set `references`
-to the path of reviewed notes in the checkout, such as `bench/lists.md`,
-and `parallel_base` to the full base commit. This builds the current
-compiler on each native runner, then records one comparison per host in
-the job summaries. This mode collects evidence, including regressions.
 
 The [shared heap measurements](heap.md) also rebuild mixed callers with
 a body contract and compare their exact CLI output against that build.
@@ -63,34 +57,6 @@ bytes, median elapsed time including process launch, spread and peak RSS.
 Lengthen short workloads and measure the hot work separately. Report the
 CPU, OS, tools, flags, input and repetitions. Show each loss and inconclusive
 case. A speedup needs the control and spread test above.
-The [heap runner](heap.md#raw-observations) repeats inconclusive native
-comparisons in fresh batches after the first 16 launches.
-
-### Pull requests
-
-For changes to production Dart under `pub/`, paste the printed
-`dartc-benchmark` blocks in the PR body. Use the full `before` hash, the
-current PR head as `after`, `target`, `options` (an array, empty for
-defaults), `program` and positive `microseconds` medians for `dartc`,
-`c`, `assembly` and `control`. Compare each affected workload on each host.
-The median must be at least as fast as C. Rerun noisy or inconclusive cases
-before claiming parity. Include the measurements and commands alongside.
-
-Only for **unaffected output**, replace `microseconds` with
-`"unchanged": ["<before SHA-256>", "<after SHA-256>"]` in a control's
-block. Hash the two actual artifacts and explain why their identical bytes
-cover that host. This cannot qualify a new capability. A compiler-only change
-also needs its own build measurements.
-
-Run `dart tool/acceptance.dart "$base" pr.md` locally after committing.
-CI reports changes to old callers, rejects new files or growth in `src/`,
-and flags [copies detected by
-Git](https://git-scm.com/docs/git-diff).
-On ready PRs it checks the reported numbers and host coverage again when the
-description or head changes. Review still checks independent design, the
-actual artifacts and SSA ownership, equivalent work and reproducibility.
-Keep timing out of unit tests.
-
 ## Results
 
 On macOS ARM64, `dart_style` formatted its 82 library files and `markdown` rendered the formatter’s changelog. The small programs cover building and dropping lists, old objects refilled with young ones, prime sieving, tree allocation and the same integer sum with and without a record. Memory and time are medians of six runs.

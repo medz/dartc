@@ -2,7 +2,7 @@ part of '../dartc_driver.dart';
 
 // A pair can save at most the time spent on its shorter side. Allow 50 µs
 // for create through join at up to five loop iterations per ns. See
-// bench/parallel.dart for the native crossover measurements.
+// bench/parallel.md for the native crossover measurements.
 const _launchNanos = 50 * 1000;
 const _threadCost = _launchNanos * 5;
 const _transferBytes = 2 * 1024 * 1024;

@@ -7,36 +7,9 @@ on:
   schedule:
     - cron: '37 3 * * *'
   workflow_dispatch:
-    inputs:
-      references:
-        description: Run a native reference from bench/ instead of the full suite (e.g. bench/lists.md)
-        type: string
-        default: ''
-      parallel:
-        description: Only measure native SSA parallelism and compiler self-builds
-        type: boolean
-        default: false
-      heap:
-        description: Run heap references. Select parallel too for the complete suite
-        type: boolean
-        default: false
-      ssa_programs:
-        description: Time only fully SSA-compiled heap programs and keep mixed correctness checks
-        type: boolean
-        default: false
-      parallel_base:
-        description: Compiler revision to compare on the same hosts
-        type: string
-        default: fcc45c4cd1f641095023b3b18f56bfc54e7e652c
-      parallel_rounds:
-        description: Self-build rounds for the native comparison
-        type: choice
-        options: ['1', '6', '12']
-        default: '1'
 
-# Keep paired measurements running when a different revision is dispatched.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}${{ inputs.heap && format('-heap-{0}-{1}', github.sha, inputs.parallel) || '' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -44,7 +17,6 @@ permissions:
 
 jobs:
   check:
-    if: ${{ !inputs.parallel && !inputs.references && !inputs.heap }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -60,7 +32,6 @@ jobs:
 
   # Linux x64 runs the common suite and its own native integration tests.
   test:
-    if: ${{ !inputs.parallel && !inputs.references && !inputs.heap }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -82,7 +53,6 @@ jobs:
 
   # Only the tests that exercise the host ABI, loader or system tools.
   native:
-    if: ${{ !inputs.parallel && !inputs.references && !inputs.heap }}
     strategy:
       fail-fast: false
       matrix:
@@ -101,118 +71,10 @@ jobs:
       # open for writing until exec. Each program keeps its own workers.
       - run: dart test --tags native --concurrency=1
 
-  # Measure on the target CPU. Leave the timed runs out of the test suite.
-  parallel:
-    if: inputs.parallel || inputs.references || inputs.heap
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-latest
-            target: linux_x64
-            sha256: 689ce50bee1bce09fa2e3ff7b575dd1c68ed97fb63913bd03d8f71551a0e3205
-          - runner: ubuntu-24.04-arm
-            target: linux_arm64
-            sha256: 8a337cbb65ef355209b6d7044b8cece5b185da8aa62e018a7c819e131dc21673
-          - runner: ${{ inputs.heap && 'macos-15' || 'macos-latest' }}
-            target: macos_arm64
-            sha256: bf41fc639220bcfe68962527370f217e227e0add03bea62391cd743e3674172c
-    runs-on: ${{ matrix.runner }}
-    env:
-      DARTC_BENCH_LOG: ${{ github.workspace }}/build/observations.jsonl
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-          fetch-depth: ${{ (inputs.references || inputs.heap) && '0' || '1' }}
-      - uses: dart-lang/setup-dart@v1
-        with:
-          sdk: '3.14.0'
-      - run: dart pub get
-      - run: dart run patchwork apply analyzer
-      - if: inputs.parallel && !inputs.heap
-        run: dart test test/parallel_test.dart -r expanded
-      - if: inputs.parallel && inputs.heap
-        run: dart test --tags native --concurrency=1 -r expanded
-      - uses: actions/checkout@v6
-        if: inputs.parallel || inputs.heap
-        with:
-          ref: ${{ inputs.parallel_base }}
-          path: build/parallel-before
-          persist-credentials: false
-      - name: Prepare the comparison compiler
-        if: inputs.parallel || inputs.heap
-        working-directory: build/parallel-before
-        run: |
-          dart pub get
-          dart run patchwork apply analyzer
-      - name: Build this revision with the published native compiler
-        shell: bash
-        run: |
-          seed="$(mktemp -d "$RUNNER_TEMP/dartc-seed.XXXXXX")"
-          curl -fsSL --retry 3 -o "$seed/archive.tar.xz" \
-            "https://github.com/medz/dartc/releases/download/v0.6.2/dartc-${{ matrix.target }}.tar.xz"
-          echo "${{ matrix.sha256 }}  $seed/archive.tar.xz" | shasum -a 256 -c -
-          tar -xf "$seed/archive.tar.xz" -C "$seed"
-          mkdir -p build
-          "$seed/dartc" tool/build.dart -o build/dartc-build
-          if [ -d build/parallel-before ]; then
-            build/dartc-build --checkout="$PWD/build/parallel-before" --with="$seed/dartc" "$PWD/build/dartc-before"
-            wc -c build/dartc-before
-          fi
-          build/dartc-build --checkout="$PWD" --with="$seed/dartc" | tee build/compiler.log
-          wc -c build/dartc
-      - name: Compare SSA, C and assembly
-        if: inputs.references
-        shell: bash
-        env:
-          BASE: ${{ inputs.parallel_base }}
-          NOTES: ${{ inputs.references }}
-        run: dart run bench/compare.dart --references "$BASE" "$NOTES" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Verify shared heap ownership and compare native programs
-        if: inputs.heap
-        shell: bash
-        env:
-          BASE: ${{ inputs.parallel_base }}
-          PARALLEL: ${{ inputs.parallel }}
-          SSA_PROGRAMS: ${{ inputs.ssa_programs }}
-        run: |
-          extra=()
-          if [ "$PARALLEL" != true ]; then
-            extra=(--references)
-          fi
-          if [ "$SSA_PROGRAMS" = true ]; then
-            extra+=(--ssa-programs)
-          fi
-          dart run tool/heap_bench.dart "$BASE" build/dartc-before build/dartc "${extra[@]}" | tee -a "$GITHUB_STEP_SUMMARY" build/heap.log
-      - name: Measure native execution and self-hosting
-        if: inputs.parallel
-        shell: bash
-        env:
-          ROUNDS: ${{ inputs.parallel_rounds }}
-          HEAP: ${{ inputs.heap }}
-        run: |
-          entry="$(sed -n 's/^Compiler entry //p' build/compiler.log)"
-          test -f "$entry"
-          extra=()
-          if [ "$HEAP" = true ]; then
-            extra=(build/dartc-build build/parallel-before)
-          fi
-          dart run bench/parallel.dart build/dartc "$entry" build/dartc-before "$ROUNDS" "${extra[@]}" | tee -a "$GITHUB_STEP_SUMMARY" build/parallel.log
-      - uses: actions/upload-artifact@v7
-        if: always() && inputs.heap
-        with:
-          name: heap-${{ matrix.target }}-${{ github.sha }}
-          path: |
-            build/observations.jsonl
-            build/compiler.log
-            build/heap.log
-            build/parallel.log
-
   # co19 through pub/ alone and in the default mixed build, and differential
   # fuzzing, each night or on demand.
   conformance:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && !inputs.parallel && !inputs.references && !inputs.heap
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -259,7 +121,7 @@ jobs:
       - run: dart tool/co19_report.dart --check-both co19/co19-*/co19.json >> "$GITHUB_STEP_SUMMARY"
 
   fuzz:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && !inputs.parallel && !inputs.references && !inputs.heap
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
