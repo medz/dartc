@@ -12,21 +12,17 @@ void main() {
   tearDown(() => work.deleteSync(recursive: true));
 
   group('code assets', () {
-    late String library;
-    setUp(() async {
+    test('a bundled library is found beside the moved executable', () async {
       final name = target.system == .macos ? 'libadd.dylib' : 'libadd.so';
-      library = '${work.path}/$name';
-      final built = await command([
+      final library = '${work.path}/$name';
+      final compiled = await command([
         File('test/assets/add.dart').absolute.path,
         '--kind',
         'shared',
         '-o',
         library,
       ]);
-      expect(built.code, 0, reason: built.errors);
-    });
-
-    test('a bundled library is found beside the moved executable', () async {
+      expect(compiled.code, 0, reason: compiled.errors);
       final out = Directory('${work.path}/out')..createSync();
       final built = await command([
         File('test/assets/program.dart').absolute.path,
@@ -39,7 +35,6 @@ void main() {
         '${out.path}/program',
       ]);
       expect(built.code, 0, reason: built.errors);
-      final name = library.split('/').last;
       expect(built.output.split('\n'), [
         'package:example/add: lib/$name, from $library',
         'package:example/unused: not referenced, left out',

@@ -19,8 +19,10 @@ jobs:
       fail-fast: false
       matrix:
         runner: [macos-latest, ubuntu-24.04-arm, ubuntu-24.04]
-        suite: [collection, crossing, ownership, parallel, parallel_calls, iteration, library, command, assets, hooks]
     runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: python3 -c "import subprocess, sys; subprocess.run(['bash', '-e', sys.argv[1]], timeout=28, check=True)" {0}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -28,20 +30,13 @@ jobs:
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: '3.14.0'
-      - name: Prepare and compile tests
-        shell: python3 {0}
-        run: |
-          import platform, subprocess
-          print(platform.system(), platform.machine(), flush=True)
-          for args in [
-              ['pub', 'get'],
-              ['run', 'patchwork', 'apply', 'analyzer'],
-              ['compile', 'kernel', 'test/${{ matrix.suite }}_test.dart', '-o', 'suite.dill'],
-          ]:
-              subprocess.run(['dart', *args], check=True, timeout=28)
-      - name: Run native tests
-        shell: python3 {0}
-        run: |
-          import subprocess
-          subprocess.run(['dart', '--enable-asserts', '--packages=.dart_tool/package_config.json',
-                          'suite.dill'], check=True, timeout=28)
+      - run: uname -sm
+      - run: dart pub get
+      - run: dart run patchwork apply analyzer
+      - run: dart compile kernel test/native.dart -o native.dill
+      - run: dart compile aot-snapshot --enable-asserts native.dill -o native.aot
+      - run: dartaotruntime --packages=.dart_tool/package_config.json native.aot collection iteration
+      - run: dartaotruntime --packages=.dart_tool/package_config.json native.aot crossing ownership
+      - run: dartaotruntime --packages=.dart_tool/package_config.json native.aot parallel calls
+      - run: dartaotruntime --packages=.dart_tool/package_config.json native.aot libraries command assets
+      - run: dartaotruntime --packages=.dart_tool/package_config.json native.aot hooks
