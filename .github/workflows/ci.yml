@@ -19,7 +19,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [macos-latest, ubuntu-24.04-arm, ubuntu-24.04]
-        suite: [collection, crossing, parallel, iteration, library, command, hooks]
+        suite: [collection, crossing, ownership, parallel, parallel_calls, iteration, library, command, assets, hooks]
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6

@@ -26,7 +26,7 @@ void main() {
     }
     await _resolve(work, {
       'app': ('../', ['c_add']),
-      'c_add': ('../c_add/', ['hooks', 'native_toolchain_c']),
+      'c_add': ('../c_add/', ['hooks', 'code_assets']),
     });
     final main = '${work.path}/main.dart';
     File(main).writeAsStringSync('''
