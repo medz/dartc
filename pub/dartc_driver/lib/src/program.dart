@@ -3,8 +3,10 @@ part of '../dartc_driver.dart';
 String _serviceSymbol(Declaration d) =>
     d.library == 'libc' ? d.name : '${d.library}.${d.name}';
 
-/// An executable's bytes and how many functions it holds.
-typedef CommandImage = ({Uint8List bytes, int functions});
+/// A linked executable in file order and its function count.
+final class CommandImage(final ByteImage image, final int functions) {
+  Uint8List get bytes => image.bytes;
+}
 
 const _start = (library: 'dartc', name: 'start');
 
@@ -181,14 +183,14 @@ CommandImage _linkCommand(
       ...image.zeroFill,
     },
   );
-  final bytes = linkNativeExecutable(
+  final file = linkNativeExecutable(
     object,
     target,
     identifier: identifier,
     namesFunctions: namesFunctions,
     entry: image.entry!,
   );
-  return (bytes: bytes, functions: text.symbols.length);
+  return CommandImage(file, text.symbols.length);
 }
 
 /// The C entry receives int argc and char **argv. Exclude the executable

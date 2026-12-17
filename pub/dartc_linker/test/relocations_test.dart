@@ -5,18 +5,7 @@ import 'package:dartc_object/dartc_object.dart';
 import 'package:test/test.dart';
 
 ByteData _link(NativeObject code, Map<String, int> symbols, {int address = 0}) {
-  final offset = code.constants.bytes.length + 8;
-  final image = Uint8List(offset + code.text.bytes.length)
-    ..setAll(0, code.constants.bytes)
-    ..setAll(offset, code.text.bytes);
-  code.relocate(
-    image,
-    symbols,
-    textOffset: offset,
-    textAddress: address,
-    constantsOffset: 0,
-  );
-  return ByteData.sublistView(image, offset);
+  return ByteData.sublistView(code.linkedText(symbols, address));
 }
 
 void main() {
@@ -71,7 +60,7 @@ void main() {
       },
     );
     expect(
-      () => _link(code, {'f': 8}),
+      () => code.linkedConstants({'f': 8}),
       throwsA(
         isA<ImageError>().having(
           (e) => e.message,

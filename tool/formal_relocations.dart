@@ -4,11 +4,7 @@ var _relocated = 0;
 var _images = 0;
 
 Uint8List _relocatedText(TextSection text, Map<String, int> symbols) {
-  final bytes = Uint8List.fromList(text.bytes);
-  NativeObject(
-    text,
-  ).relocate(bytes, symbols, textOffset: 0, textAddress: 0, constantsOffset: 0);
-  return bytes;
+  return NativeObject(text).linkedText(symbols, 0);
 }
 
 /// Two uses share one ADRP. Check the actual sites after a prefix, the
@@ -102,7 +98,7 @@ void _dependencies(StringBuffer out) {
         identifier: 'imports',
         namesFunctions: false,
       );
-      final names = _needed(image).map((n) => '"$n"').toList();
+      final names = _needed(image.bytes).map((n) => '"$n"').toList();
       out.writeln(
         'example : dependencies ${imports.values.toList()} $names = true := by decide +kernel',
       );

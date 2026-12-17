@@ -88,7 +88,8 @@ final class ElfFile(
   final int segments = 0,
   final int entry = 0,
 }) {
-  final out = ByteWriter(.little)..zeros(ElfHeaders.fileBytes);
+  final _header = Uint8List(ElfHeaders.fileBytes);
+  late final out = ByteWriter(.little)..view(_header);
   final _names = ElfNames();
   final _indices = <String, int>{};
   final _headers = <void Function()>[];
@@ -146,10 +147,10 @@ final class ElfFile(
       entryBytes: entryBytes,
       alignment: alignment,
     );
-    out.bytes(bytes);
+    out.view(bytes);
   }
 
-  Uint8List finish() {
+  ByteImage finish() {
     _names['.shstrtab'];
     append('.shstrtab', 3, _names.finish());
     out.align(8);
@@ -167,6 +168,7 @@ final class ElfFile(
     for (final write in _headers) {
       write();
     }
-    return out.finish()..setAll(0, header.finish());
+    _header.setAll(0, header.finish());
+    return out.image();
   }
 }

@@ -132,7 +132,7 @@ final class _Contents(final NativeObject code, final MachoKind kind) {
 /// the program in its signature. External functions are bound to the system
 /// library when it starts. With [namesFunctions], tools like profilers find the
 /// name of every function.
-Uint8List linkMacho(
+ByteImage linkMacho(
   NativeObject code, {
   required String entry,
   required String identifier,
@@ -150,9 +150,9 @@ Uint8List linkMachoLibrary(
   required String name,
   required String identifier,
   bool namesFunctions = false,
-}) => _link(code, MachoLibrary(name), identifier, namesFunctions);
+}) => _link(code, MachoLibrary(name), identifier, namesFunctions).bytes;
 
-Uint8List _link(
+ByteImage _link(
   NativeObject code,
   MachoKind kind,
   String identifier,

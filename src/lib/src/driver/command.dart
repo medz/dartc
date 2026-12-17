@@ -8,6 +8,7 @@ import 'package:dartc/compiler_api.dart'
         Optimization,
         Parallelism,
         hostTarget,
+        writeExecutable,
         writeOutput;
 import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/source.dart';
@@ -241,7 +242,7 @@ final class _Command(
         assets: demands,
       );
       final assets = assembleAssets(demands, supplies, target.label);
-      writeOutput(build.bytes, _output, isExecutable: true);
+      await writeExecutable(build.image.stream, _output);
       assets.placeBeside(_output);
       if (_reportsAssets) {
         [...?hooks?.report, ...assets.report].forEach(output.writeln);
@@ -287,7 +288,7 @@ final class _Command(
       packages: packages,
       sources: sources,
     );
-    writeOutput(build.bytes, executable, isExecutable: true);
+    await writeExecutable(build.image.stream, executable);
     return sources;
   }
 }

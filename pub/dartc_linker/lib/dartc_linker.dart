@@ -26,20 +26,12 @@ extension ImageSections on NativeObject {
       for (final MapEntry(:key, :value) in offsets.entries) key: start + value,
   };
 
-  /// Resolve the copies of text and constants in their final file slots.
-  /// The symbolic object remains available for another link.
-  void relocate(
-    Uint8List file,
-    Map<String, int> symbols, {
-    required int textOffset,
-    required int textAddress,
-    required int constantsOffset,
-  }) {
-    final data = ByteData.sublistView(
-      file,
-      constantsOffset,
-      constantsOffset + constants.bytes.length,
-    );
+  /// A link borrows sections that need no patching. The symbolic input
+  /// remains available to another link.
+  Uint8List linkedConstants(Map<String, int> symbols) {
+    if (constants.differences.isEmpty) return constants.bytes;
+    final bytes = Uint8List.fromList(constants.bytes);
+    final data = ByteData.sublistView(bytes);
     for (final (:offset, :base, :target) in constants.differences) {
       final address = symbolAddress(symbols, target);
       data.setUint32(
@@ -48,11 +40,13 @@ extension ImageSections on NativeObject {
         .little,
       );
     }
-    final words = ByteData.sublistView(
-      file,
-      textOffset,
-      textOffset + text.bytes.length,
-    );
+    return bytes;
+  }
+
+  Uint8List linkedText(Map<String, int> symbols, int textAddress) {
+    if (text.relocations.isEmpty) return text.bytes;
+    final bytes = Uint8List.fromList(text.bytes);
+    final words = ByteData.sublistView(bytes);
     for (final Relocation(:offset, :kind, :symbol, :addend)
         in text.relocations) {
       final base = symbolAddress(symbols, symbol);
@@ -89,6 +83,7 @@ extension ImageSections on NativeObject {
           );
       }
     }
+    return bytes;
   }
 
   /// One past the last initialized byte. An in-place fixup needs a

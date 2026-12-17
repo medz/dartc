@@ -20,7 +20,7 @@ part 'src/elf_machine.dart';
 /// [entry] is where the system starts it. External functions are bound to the
 /// system libraries then. With [namesFunctions], tools like profilers find the
 /// name of every function.
-Uint8List linkElf(
+ByteImage linkElf(
   NativeObject code,
   ElfMachine machine, {
   required String entry,
@@ -43,7 +43,7 @@ Uint8List linkElfLibrary(
   machine,
   name: name,
   namesFunctions: namesFunctions,
-).build();
+).build().bytes;
 
 final class _ElfImage(
   final NativeObject code,
@@ -349,7 +349,7 @@ final class _ElfImage(
     return Uint8List(0);
   }
 
-  Uint8List build() {
+  ByteImage build() {
     _loadedSections();
     final out = file.out;
     _writeSegments(out);
@@ -365,11 +365,11 @@ final class _ElfImage(
     section('dynsym', encodeElfSymbols(_symbols, names));
     section('dynstr', _nameBytes);
     section('rela', _relocations());
-    section('constants', constants.bytes);
+    section('constants', code.linkedConstants(addresses));
     if (_packed case final packed?) {
       out.view(packed.tape(_fixupAddress, _fixupValue));
     }
-    section('text', code.text.bytes);
+    section('text', code.linkedText(addresses, layout['text'].address));
     section(
       'stubs',
       machine.stubs(
@@ -395,15 +395,7 @@ final class _ElfImage(
       );
       file.append('.strtab', 3, _toolSymbols.names);
     }
-    final bytes = file.finish();
-    code.relocate(
-      bytes,
-      addresses,
-      textOffset: layout['text'].offset,
-      textAddress: layout['text'].address,
-      constantsOffset: layout['constants'].offset,
-    );
-    return bytes;
+    return file.finish();
   }
 
   void _writeSegments(ByteWriter out) {

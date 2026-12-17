@@ -12,7 +12,7 @@ import 'macho_commands.dart';
 
 /// Places sections and resolves their references, writes the loader's
 /// commands and signs the bytes through the end of the link-edit tables.
-Uint8List writeMachoImage({
+ByteImage writeMachoImage({
   required MachoKind kind,
   required MachoLayout layout,
   required LinkTables links,
@@ -38,30 +38,27 @@ Uint8List writeMachoImage({
     signatureBytes: signatureBytes,
     uuid: code.buildId,
   );
-  final file = Uint8List(signatureOffset + signatureBytes)
-    ..setAll(0, header.finish())
-    ..setAll(layout.textOffset, code.text.bytes)
-    ..setAll(layout.stubsOffset, stubs)
-    ..setAll(layout.constantsOffset, code.constants.bytes)
-    ..setAll(layout.linkOffset, links.bytes);
-  code.relocate(
-    file,
-    symbols,
-    textOffset: layout.textOffset,
-    textAddress: layout.textOffset,
-    constantsOffset: layout.constantsOffset,
-  );
-  for (final segment in segments) {
-    file.setAll(segment.offset, segment.bytes);
+  void place(int offset, Uint8List bytes) {
+    header
+      ..zeros(offset - header.length)
+      ..view(bytes);
   }
-  file.setAll(
-    signatureOffset,
-    codeSignature(
-      Uint8List.sublistView(file, 0, signatureOffset),
+
+  place(layout.textOffset, code.linkedText(symbols, layout.textOffset));
+  place(layout.stubsOffset, stubs);
+  place(layout.constantsOffset, code.linkedConstants(symbols));
+  for (final segment in segments) {
+    place(segment.offset, segment.bytes);
+  }
+  place(layout.linkOffset, links.bytes);
+  header.zeros(signatureOffset - header.length);
+  return ByteImage(
+    signedSections(
+      header.image(),
       identifier: identifier,
       textBytes: layout.dataConstOffset,
       isMain: kind is MachoExecutable,
     ),
+    signatureOffset + signatureBytes,
   );
-  return file;
 }

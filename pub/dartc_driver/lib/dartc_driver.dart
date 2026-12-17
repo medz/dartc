@@ -26,6 +26,7 @@ import 'package:dartc_isa/allocation.dart'
         ownerCallBound,
         wordServiceFrameBound;
 import 'package:dartc_lowering/dartc_lowering.dart';
+import 'package:dartc_object/bytes.dart' show ByteImage;
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
@@ -53,6 +54,7 @@ export 'package:dartc_frontend/dartc_frontend.dart'
     show LibraryResolver, declarationOf;
 export 'package:dartc_ir/ssa.dart' show Declaration;
 export 'package:dartc_ir/verify.dart' show SsaVerificationError;
+export 'package:dartc_object/bytes.dart' show ByteImage;
 export 'package:dartc_object/dartc_object.dart' show DataFragment, NativeObject;
 
 export 'src/console.dart' show writeDecimalLine;

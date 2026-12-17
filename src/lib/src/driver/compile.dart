@@ -10,6 +10,8 @@ import 'package:dartc_compiler/source.dart';
 import 'package:dartc_compiler/translate.dart';
 import 'package:dartc_driver/dartc_driver.dart'
     show
+        ByteImage,
+        CommandImage,
         DartLinkage,
         EmitDart,
         CExport,
@@ -44,12 +46,14 @@ typedef SsaExecutableContract = SsaCodeContract;
 /// How many of an executable's functions `pub/` built, of all of them.
 typedef Ownership = ({int pub, int all});
 
-typedef ExecutableBuild = ({
-  Uint8List bytes,
-  ExecutableBackend backend,
-  Ownership functions,
-  SourceProblem? fallback,
-});
+final class ExecutableBuild(
+  final ByteImage image, {
+  required final ExecutableBackend backend,
+  required final Ownership functions,
+  final SourceProblem? fallback,
+}) {
+  Uint8List get bytes => image.bytes;
+}
 
 /// Compiles the program at [path], which uses [sdk], to an executable.
 ///
@@ -139,12 +143,11 @@ ExecutableBuild Function() _prepareExecutable(
   );
   if (command case SsaCommand(:final emit)) {
     return () {
-      final (:bytes, :functions) = emit();
-      return (
-        bytes: bytes,
-        backend: ExecutableBackend.ssa,
+      final CommandImage(:image, :functions) = emit();
+      return ExecutableBuild(
+        image,
+        backend: .ssa,
         functions: (pub: functions, all: functions),
-        fallback: null,
       );
     };
   }
@@ -176,8 +179,8 @@ ExecutableBuild Function() _prepareExecutable(
       contract: contract,
       entry: entrySymbol,
     );
-    return (
-      bytes: linkNativeExecutable(
+    return ExecutableBuild(
+      linkNativeExecutable(
         code,
         target,
         entry: entry!,

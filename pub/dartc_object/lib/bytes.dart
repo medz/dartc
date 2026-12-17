@@ -5,7 +5,10 @@ import 'dart:typed_data';
 final class ByteWriter(final Endian endian) {
   final _bytes = BytesBuilder(copy: false);
 
-  int get length => _bytes.length;
+  final _parts = <Uint8List>[];
+  int _sent = 0;
+
+  int get length => _sent + _bytes.length;
 
   void _word(int size, void Function(ByteData data) write) {
     final data = ByteData(size);
@@ -18,10 +21,15 @@ final class ByteWriter(final Endian endian) {
   void u32(int value) => _word(4, (data) => data.setUint32(0, value, endian));
   void u64(int value) => _word(8, (data) => data.setUint64(0, value, endian));
 
-  void bytes(List<int> values) => view(Uint8List.fromList(values));
+  void bytes(List<int> values) => _bytes.add(Uint8List.fromList(values));
 
-  /// Borrow an immutable section until [finish] assembles the file.
-  void view(Uint8List section) => _bytes.add(section);
+  /// Keep a section separate so a stream can write it without copying.
+  void view(Uint8List section) {
+    if (section.isEmpty) return;
+    _sent = length + section.length;
+    if (_bytes.isNotEmpty) _parts.add(_bytes.takeBytes());
+    _parts.add(section);
+  }
 
   /// Writes [value] followed by zeros, filling exactly [size] bytes.
   void text(String value, int size) {
@@ -31,10 +39,30 @@ final class ByteWriter(final Endian endian) {
     zeros(size - encoded.length);
   }
 
-  void zeros(int count) => view(Uint8List(count));
+  void zeros(int count) => _bytes.add(Uint8List(count));
 
   /// Adds zeros up to the next multiple of [alignment].
   void align(int alignment) => zeros(-length % alignment);
 
-  Uint8List finish() => _bytes.toBytes();
+  Uint8List finish() => _sent == 0 ? _bytes.toBytes() : image().bytes;
+
+  /// A snapshot in file order. Only small runs between sections are joined.
+  ByteImage image() =>
+      ByteImage([..._parts, if (_bytes.isNotEmpty) _bytes.toBytes()], length);
+}
+
+/// File and in-memory callers consume the same complete sections.
+final class ByteImage(final Iterable<Uint8List> parts, final int length) {
+  Stream<Uint8List> get stream => Stream.fromIterable(parts);
+
+  Uint8List get bytes {
+    final output = Uint8List(length);
+    var offset = 0;
+    for (final part in parts) {
+      output.setAll(offset, part);
+      offset += part.length;
+    }
+    assert(offset == length);
+    return output;
+  }
 }

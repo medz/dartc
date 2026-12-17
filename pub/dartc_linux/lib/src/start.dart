@@ -7,7 +7,7 @@ Uint8List linuxRecursiveMutex(ElfMachine machine) =>
 
 /// Runs [main] as a C main. The dynamic loader supplies its finalizer and
 /// the initial stack holds argc followed by argv.
-Uint8List linkLinuxCommand(
+ByteImage linkLinuxCommand(
   NativeObject code,
   ElfMachine machine, {
   required String main,
