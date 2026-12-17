@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:analyzer/dart/analysis/analysis_context_collection.dart';
 import 'package:analyzer/dart/analysis/results.dart';
 import 'package:analyzer/dart/element/element.dart';
+import 'package:dartc/compiler_api.dart' show Target;
 import 'package:dartc_ffi/dartc_ffi.dart';
 import 'package:test/test.dart';
 
@@ -30,6 +31,27 @@ void main() {
         function.name!: nativeAnnotation(function),
     };
   }
+
+  test('a mapping uses the public Abi constant, including an alias', () async {
+    final file = File('${work.path}/mapping.dart')
+      ..writeAsStringSync('''
+import 'dart:ffi';
+const alias = Abi.macosArm64;
+@AbiSpecificIntegerMapping({
+  Abi.linuxArm64: Int16(), Abi.linuxX64: Uint32(), alias: Int8(),
+})
+final class Tag extends AbiSpecificInteger { const Tag(); }
+''');
+    final type = (await _resolve(file.path)).getClass('Tag')!.thisType;
+    for (final (target, size, signed) in [
+      (Target.macosArm64, 1, true),
+      (Target.linuxArm64, 2, true),
+      (Target.linuxX64, 4, false),
+    ]) {
+      final integer = NativeTypes(target).of(type) as NativeInteger;
+      expect((integer.size, integer.isSigned), (size, signed));
+    }
+  });
 
   const natives = '''
 import 'dart:ffi';

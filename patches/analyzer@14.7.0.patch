@@ -475,23 +475,10 @@ index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..a5536a7ebe32686c223c3b309b2cf30c
              typeSystem,
              typeProvider.boolType,
 diff --git a/lib/src/dart/constant/value.dart b/lib/src/dart/constant/value.dart
-index 8761b8429b9baf34820dc74add17c10c121c53f2..19f243cb97d5ac1fcd2b49be6e163ae46b40351e 100644
+index 8761b8429b9baf34820dc74add17c10c121c53f2..b675a2e6f23f808ec2674fd18691ebb19300e86f 100644
 --- a/lib/src/dart/constant/value.dart
 +++ b/lib/src/dart/constant/value.dart
-@@ -551,7 +551,11 @@ class DartObjectImpl implements DartObject, Constant {
-   DartObject? getField(String name) {
-     var state = this.state;
-     if (state is GenericState) {
--      return state.fields[name];
-+      var value = state.fields[name];
-+      if (value == null && type.element is EnumElementImpl) {
-+        return state.fields[GenericState.SUPERCLASS_FIELD]?.getField(name);
-+      }
-+      return value;
-     } else if (state is RecordState) {
-       return state.getField(name);
-     }
-@@ -1037,8 +1041,15 @@ class DartObjectImpl implements DartObject, Constant {
+@@ -1037,8 +1037,15 @@ class DartObjectImpl implements DartObject, Constant {
        type,
        FunctionState(
          functionState.element,
@@ -508,7 +495,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..19f243cb97d5ac1fcd2b49be6e163ae4
        ),
      );
    }
-@@ -1048,16 +1059,18 @@ class DartObjectImpl implements DartObject, Constant {
+@@ -1048,16 +1055,18 @@ class DartObjectImpl implements DartObject, Constant {
      var state = this.state as GenericState;
      state._hashCode = null;
  
@@ -536,7 +523,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..19f243cb97d5ac1fcd2b49be6e163ae4
      );
    }
  
-@@ -1076,6 +1089,7 @@ class DoubleState extends NumState {
+@@ -1076,6 +1085,7 @@ class DoubleState extends NumState {
    static DoubleState UNKNOWN_VALUE = DoubleState(null);
  
    /// The value of this instance.
@@ -544,7 +531,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..19f243cb97d5ac1fcd2b49be6e163ae4
    final double? value;
  
    /// Initialize a newly created state to represent a double with the given
-@@ -1147,50 +1161,6 @@ class DoubleState extends NumState {
+@@ -1147,50 +1157,6 @@ class DoubleState extends NumState {
      throw EvaluationException(diag.constEvalThrowsException);
    }
  
@@ -595,7 +582,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..19f243cb97d5ac1fcd2b49be6e163ae4
    @override
    IntState integerDivide(InstanceState rightOperand) {
      assertNumOrNull(rightOperand);
-@@ -1247,50 +1217,6 @@ class DoubleState extends NumState {
+@@ -1247,50 +1213,6 @@ class DoubleState extends NumState {
      return BoolState.FALSE_STATE;
    }
  
@@ -646,7 +633,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..19f243cb97d5ac1fcd2b49be6e163ae4
    @override
    NumState minus(InstanceState rightOperand) {
      assertNumOrNull(rightOperand);
-@@ -1401,7 +1327,15 @@ class FunctionState extends InstanceState {
+@@ -1401,7 +1323,15 @@ class FunctionState extends InstanceState {
  
    /// Initialize a newly created state to represent the function with the given
    /// [element].
@@ -663,7 +650,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..19f243cb97d5ac1fcd2b49be6e163ae4
  
    @override
    int get hashCode => element.hashCode;
-@@ -2012,6 +1946,7 @@ class IntState extends NumState {
+@@ -2012,6 +1942,7 @@ class IntState extends NumState {
    static IntState UNKNOWN_VALUE = IntState(null);
  
    /// The value of this instance.
@@ -671,7 +658,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..19f243cb97d5ac1fcd2b49be6e163ae4
    final int? value;
  
    /// Initialize a newly created state to represent an int with the given
-@@ -2145,50 +2080,6 @@ class IntState extends NumState {
+@@ -2145,50 +2076,6 @@ class IntState extends NumState {
      throw EvaluationException(diag.constEvalThrowsException);
    }
  
@@ -722,7 +709,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..19f243cb97d5ac1fcd2b49be6e163ae4
    @override
    bool hasPrimitiveEquality(FeatureSet featureSet) => true;
  
-@@ -2243,50 +2134,6 @@ class IntState extends NumState {
+@@ -2243,50 +2130,6 @@ class IntState extends NumState {
      return BoolState.FALSE_STATE;
    }
  
@@ -773,7 +760,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..19f243cb97d5ac1fcd2b49be6e163ae4
    @override
    IntState logicalShiftRight(InstanceState rightOperand) {
      assertIntOrNull(rightOperand);
-@@ -2838,9 +2685,63 @@ abstract class NumState extends InstanceState {
+@@ -2838,9 +2681,63 @@ abstract class NumState extends InstanceState {
    @override
    bool get isBoolNumStringOrNull => true;
  
