@@ -34,8 +34,9 @@ jobs:
       - run: dart pub get
       - run: dart run patchwork apply analyzer
       - run: dart compile kernel test/native.dart -o native.dill
-      - run: dart compile jit-snapshot --enable-asserts --packages=.dart_tool/package_config.json -o native.jit native.dill libraries
-      - run: dart --enable-asserts --packages=.dart_tool/package_config.json native.jit collection iteration
+      - run: dart compile jit-snapshot --enable-asserts --packages=.dart_tool/package_config.json -o native.jit native.dill iteration
+      - run: dart --enable-asserts --packages=.dart_tool/package_config.json native.jit libraries
+      - run: dart --enable-asserts --packages=.dart_tool/package_config.json native.jit collection
       - run: dart --enable-asserts --packages=.dart_tool/package_config.json native.jit crossing
       - run: dart --enable-asserts --packages=.dart_tool/package_config.json native.jit ownership
       - run: dart --enable-asserts --packages=.dart_tool/package_config.json native.jit parallel
