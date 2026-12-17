@@ -239,7 +239,8 @@ final class _Measurements(
       final build = (id: id, source: source, options: options);
       if (backend == 'mixed') _requireBodies(name, build);
       if (parallel && (mode == 'check' || hot || mode == 'whole')) {
-        _observe(id, input.args, input.answer, policy, threaded: true);
+        final trips = input.length + input.args.length;
+        _observe(id, input.args, input.answer, policy, trips);
       }
       final hash = sha256.convert(File(app).readAsBytesSync()).toString();
       print('$format, sha256=$hash');
@@ -343,13 +344,17 @@ final class _Measurements(
     }
   }
 
+  // The first sustained crossover pair also sets the minimum for custom
+  // worker controls. Short calls may stay on the caller with a fixed budget.
+  static const _sustained = [524288, 2097152, 8388608, 24000000];
+
   void _observe(
     String id,
     List<String> args,
     String answer,
-    String policy, {
-    required bool threaded,
-  }) {
+    String policy,
+    int trips,
+  ) {
     final key = Platform.isMacOS ? 'DYLD_INSERT_LIBRARIES' : 'LD_PRELOAD';
     final probe = Process.runSync(
       path(id),
@@ -363,7 +368,7 @@ final class _Measurements(
         probe.stdout != answer ||
         joined && !lines.split('\n').every(row.hasMatch) ||
         policy == '0' && joined ||
-        policy == '1,none' && threaded && !joined) {
+        policy == '1,none' && trips >= _sustained.first && !joined) {
       throw StateError('Thread probe failed for $id ($policy): $lines');
     }
     print('Thread observations $id $policy ${joined ? 'joined' : 'serial'}');
@@ -380,8 +385,7 @@ final class _Measurements(
   void _crossover() {
     final original = File(extract('workers.dart')).readAsStringSync();
     final source = File(path('workers.dart'));
-    const sustained = [524288, 2097152, 8388608, 24000000];
-    const counts = [0, 4096, 32768, 131072, ...sustained];
+    const counts = [0, 4096, 32768, 131072, ..._sustained];
     for (final n in counts) {
       for (final m in [n + 1, if (n == counts.last) n ~/ 8]) {
         final answer = _workers(n, m);
@@ -412,9 +416,7 @@ final class _Measurements(
               throw StateError('Unexpected selection for $label $policy');
             }
             if (!strict) _requireBodies('workers', build);
-            // Small pairs can choose the caller even with a fixed worker
-            // budget. The full-sized controls must exercise the worker.
-            _observe(id, [], answer, policy, threaded: sustained.contains(n));
+            _observe(id, [], answer, policy, n);
             if (policy == '0') {
               if (omitted != sha256.convert(File(serial).readAsBytesSync())) {
                 throw StateError(

@@ -19,10 +19,10 @@ loop around one body forces a mixed crossing. Only remove those two
 lines to produce its strict control. Neither native reference sees an
 extra iteration. The ordinary and strict commands both exercise the
 no-crossing control and the [many](../../test/crossing/objects.dart) source.
+The latter uses two million trips in the full runs and [heap controls](heap_calls/).
 For each mixed executable the runner requires the SSA caller and its
 imported callee by name in a second build with `--symbols`, then checks
 that its text section matches the measured executable byte for byte.
-The latter uses two million trips in the full runs and [heap controls](heap_calls/).
 For the other inputs the [caller](mixed_calls/caller.c) links against
 [optimized C](mixed_calls/kernel.c) or the corresponding assembly kernel
 ([ARM64](mixed_calls/arm64.S), [x64](mixed_calls/x64.S)).
@@ -32,10 +32,11 @@ give the second call one eighth as many iterations as the first. Compare
 the serial executable with `--parallel=auto` and `--parallel=1,none`,
 including start, scheduling and join. The serial build must be byte
 identical with or without `--parallel=0`. Thread observations run separately
-from timings. A serial control must have no joins. The full-size fixed
-worker control must join a helper. Shorter pairs can stay on the caller
-even with a fixed worker budget. The probe reports the actual choice for
-each input. Each `joined` line gives caller CPU, worker CPU and wall time
+from timings. A serial control must have no joins. For `1,none`, the probe
+requires a join when the first call has at least 524,288 trips, including
+on custom inputs. For example, `check workers=0` runs 11 and 12 trips
+and allows both calls to stay on the caller. The probe reports the actual
+choice for each input. Each `joined` line gives caller CPU, worker CPU and wall time
 in nanoseconds. A CPU sum exceeding elapsed time demonstrates overlap.
 
 ```dart state.dart
