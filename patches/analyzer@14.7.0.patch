@@ -25,62 +25,6 @@ index d371388d5a2c95857a86217af1c98ece481d6f48..b9e23778f5a787ccf3815845fd38a99f
      _declaredVariables.addAll(variableMap);
    }
  
-diff --git a/lib/src/analysis_options/analysis_options.dart b/lib/src/analysis_options/analysis_options.dart
-index 71e4f461191d31d14214e44200a4010cd956c599..273d6b5f8c8513196a1c70011e4217cf6f113380 100644
---- a/lib/src/analysis_options/analysis_options.dart
-+++ b/lib/src/analysis_options/analysis_options.dart
-@@ -38,6 +38,9 @@
-   bool lint = false;
-
-   bool warning = true;
-+
-+  /// Whether to run warning verifiers on `dart:` libraries.
-+  bool sdkWarnings = true;
-
-   List<AbstractAnalysisRule> lintRules = [];
-
-@@ -81,6 +84,7 @@
-     excludePatterns = options.excludePatterns2.toSet();
-     lint = options.lint;
-     warning = options.warning;
-+    sdkWarnings = options.sdkWarnings;
-     lintRules = options.lintRules.toList();
-     propagateLinterExceptions = options.propagateLinterExceptions;
-     strictCasts = options.strictCasts;
-@@ -119,6 +123,7 @@
-       excludePatterns2: excludePatterns.toList(),
-       lint: lint,
-       warning: warning,
-+      sdkWarnings: sdkWarnings,
-       lintRules: lintRules.toList(),
-       propagateLinterExceptions: propagateLinterExceptions,
-       strictCasts: strictCasts,
-@@ -199,6 +204,9 @@
-   @override
-   final bool warning;
-
-+  /// Whether to run warning verifiers on `dart:` libraries.
-+  final bool sdkWarnings;
-+
-   @override
-   final List<AbstractAnalysisRule> lintRules;
-
-@@ -247,6 +255,7 @@
-     required this.errorProcessors,
-     required this.lint,
-     required this.warning,
-+    required this.sdkWarnings,
-     required this.lintRules,
-     required this.propagateLinterExceptions,
-     required this.strictCasts,
-@@ -280,6 +289,7 @@
-       // Append boolean flags.
-       buffer.addBool(propagateLinterExceptions);
-       buffer.addBool(strictCasts);
-+      buffer.addBool(sdkWarnings);
-       buffer.addBool(strictInference);
-       buffer.addBool(strictRawTypes);
-
 diff --git a/lib/src/dart/analysis/analysis_context_collection.dart b/lib/src/dart/analysis/analysis_context_collection.dart
 index 392783e9649ed242643b3d329e8a153d91f01be4..7db800181120fd0fa0cf507347fe452273ce61b3 100644
 --- a/lib/src/dart/analysis/analysis_context_collection.dart
@@ -363,20 +307,6 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..bb40a734929cea1fa6300184cfdd0696
      required this.prefetchFiles,
      required this.isGenerated,
      required this.onNewFile,
-diff --git a/lib/src/dart/analysis/library_analyzer.dart b/lib/src/dart/analysis/library_analyzer.dart
-index f2e446fd9660303038722f5a01d4c8d08fccb0f1..0a37227ec54dae16d2059b5b3b5315c9d8da73eb 100644
---- a/lib/src/dart/analysis/library_analyzer.dart
-+++ b/lib/src/dart/analysis/library_analyzer.dart
-@@ -298,7 +298,8 @@
-
-     _libraryVerificationContext.constructorFieldsVerifier.report();
-
--    if (_analysisOptions.warning) {
-+    if (_analysisOptions.warning &&
-+        (_analysisOptions.sdkWarnings || !_libraryElement.isInSdk)) {
-       var usedLocalElements = <UsedLocalElements>[];
-       for (var fileAnalysis in _libraryFiles.values) {
-         {
 diff --git a/lib/src/dart/analysis/library_context.dart b/lib/src/dart/analysis/library_context.dart
 index 54cf4b489cb03ecb265ea8dcef70b76195d52303..3d41065ced623f7cf4efb766beab90f0614d1aca 100644
 --- a/lib/src/dart/analysis/library_context.dart
