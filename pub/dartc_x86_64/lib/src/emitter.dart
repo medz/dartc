@@ -37,6 +37,9 @@ final class _Emitter(
     isolated.isNotEmpty ? _local : _ordinary,
     isolated: isolated,
     isolate: 15,
+    direct: fallThrough
+        ? (offset, _) => X64Assembler.isImmediate(offset)
+        : null,
     immediateCopies: true,
   );
   late final labels = {
@@ -90,8 +93,7 @@ final class _Emitter(
           }
           continue;
         }
-        final source =
-            indexed ?? Memory(_read(op.address, _tmp), offset: op.offset);
+        final source = indexed ?? _access(op.address, op.offset);
         if (alloc.wordUpdate(ops, j) case final update? when indexed == null) {
           a.binaryAt(
             update.set ? .or : .and,
@@ -101,16 +103,9 @@ final class _Emitter(
           j += 2;
           continue;
         }
-        // A barrier's last read only decides its outgoing edge. Compare
-        // the byte at the source without copying it into a register.
-        if (block.end case Branch(:final condition)
-            when op.width == .byte &&
-                j + 1 == ops.length &&
-                condition == id &&
-                alloc.uses(id) == 1) {
-          a._compareByteToZero(source);
-          comparison = .notEqual;
-          break;
+        if (block.end case Branch(:final condition) when alloc.uses(id) == 1) {
+          comparison = _branchAt(id, op.width, source, condition, ops, j);
+          if (comparison != null) break;
         }
         if (op.width == .word &&
             j + 1 < ops.length &&
@@ -345,8 +340,7 @@ final class _Emitter(
       case RetainReference():
         return;
       case StoreWord(:final address, :final value, :final width, :final offset):
-        final at = Memory(_read(address, _tmp), offset: offset);
-        _storeAt(value, width, at);
+        _storeAt(value, width, _access(address, offset));
         return;
       case CallDirect(
         :final target,
@@ -461,7 +455,7 @@ final class _Emitter(
       case FrameAddress():
         a.mov(d, _fp);
       case LoadReference(:final address, :final offset):
-        a.load(d, Memory(_read(address, _tmp), offset: offset));
+        a.load(d, _access(address, offset));
       case LoadWord() ||
           CallAddress() ||
           CallDirect() ||

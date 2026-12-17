@@ -86,6 +86,7 @@ void main() {
 }
 
 void _referenceTests() {
+  test('a base folded into CMP must not escape on an outgoing edge', _bounds);
   test('a guarded result is ready before its two field reads', _guardedSum);
   test('a reference walk can branch back to its own load', () {
     const fn = (library: 'test', name: 'walk');
@@ -162,6 +163,26 @@ void _referenceTests() {
     'a widened jump moves the collecting call and its root map together',
     _branchRoots,
   );
+}
+
+void _bounds() {
+  for (final escape in [false, true]) {
+    final f = WordBuilder((library: 'test', name: 'bounds'));
+    final b = f.block(1), yes = f.block(), no = f.block(), done = f.block(1);
+    final p = b.add(DataAddress('storage')), n = b.parameters.single;
+    final limit = b.add(LoadWord(p, .word, 24));
+    b.end = Branch(b.add(SignedLessI64(limit, n)), yes.edge(), no.edge());
+    yes.end = Jump(done.edge([escape ? p : yes.number(0)]));
+    no.end = Jump(done.edge([n]));
+    done.end = Return(done.parameters.single);
+    final code = inlineFragment(f.finish(), {'storage': 256})!.code;
+    // LEA RAX, [R15+256] and CMP RDI, [RAX+24] if the address escapes.
+    // Otherwise compare RDI directly with [R15+280]. JLE selects no.
+    final prefix = escape
+        ? [0x49, 0x8d, 0x87, 0, 1, 0, 0, 0x48, 0x3b, 0x78, 24, 0x7e]
+        : [0x49, 0x3b, 0xbf, 24, 1, 0, 0, 0x7e];
+    expect(code.take(prefix.length), prefix);
+  }
 }
 
 void _guardedSum() {

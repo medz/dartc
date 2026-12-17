@@ -13,6 +13,7 @@ List<int> _words(LirFunction fn) {
 
 void main() {
   test('a live sign can choose the magnitude and decide the exit', _sign);
+  test('shifted operands preserve bit order and subtraction order', _shifts);
 
   test('a select uses the zero register and the flags of an adjacent AND', () {
     const v = ValueId.new;
@@ -65,9 +66,45 @@ void main() {
 
     // SUB X17, X1, X0 and ADD X0, X17, X0, LSL #5.
     expect(instructions(31), [0xcb000031, 0x8b001620, 0xd65f03c0]);
+    expect(instructions(128), [0x8b001c20, 0xd65f03c0]); // ADD X0,X1,X0,LSL #7
     expect(instructions(33).first, 0x8b001400); // ADD X0, X0, X0, LSL #5
     expect(instructions(31, keep: true), isNot(contains(0xcb000031)));
   });
+}
+
+void _shifts() {
+  const v = ValueId.new;
+  List<int> code(List<(ValueId, WordOp)> defs) => _words(
+    LirFunction(
+      (library: 'test', name: 'shift'),
+      [
+        BasicBlock(const BlockId(0), [v(0), v(1)], defs, Return(defs.last.$1)),
+      ],
+    ),
+  );
+
+  // Bit 63 shifted right by the low six bits of X0.
+  expect(
+    code([
+      (v(2), ConstI64(1)),
+      (v(3), ConstI64(63)),
+      (v(4), SubI64(v(3), v(0))),
+      (v(5), ShiftLeftI64(v(2), v(4))),
+    ]),
+    [0xb24103f0, 0x9ac02600, 0xd65f03c0],
+  );
+  for (final reverse in [false, true]) {
+    final words = code([
+      (v(2), ConstI64(64)),
+      (v(3), UnsignedDivideI64(v(0), v(2))),
+      (v(4), reverse ? SubI64(v(3), v(1)) : SubI64(v(1), v(3))),
+    ]);
+    // Only the second operand of SUB can take LSR #6.
+    expect(words, [
+      if (reverse) ...[0xd346fc00, 0xcb010000] else 0xcb401820,
+      0xd65f03c0,
+    ]);
+  }
 }
 
 void _sign() {

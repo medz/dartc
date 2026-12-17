@@ -78,6 +78,12 @@ int clearBits(int d, int n, int m) => 0x8a200000 | m << 16 | n << 5 | d;
 int moveMask(int d, int mask) => Logic.orr.immediate(d, 31, mask);
 
 int shiftLeftRegister(int d, int n, int m) => 0x9ac02000 | m << 16 | n << 5 | d;
+int shiftRightRegister(int d, int n, int m) =>
+    0x9ac02400 | m << 16 | n << 5 | d;
+int complement(int d, int n) => 0xaa2003e0 | n << 16 | d;
+
+/// An ADD or SUB shifted register with LSR instead of LSL.
+int logicalRight(int word) => word | 1 << 22;
 
 int subRegisters(int d, int n, int m, [int shift = 0]) =>
     0xcb000000 | m << 16 | shift << 10 | n << 5 | d;

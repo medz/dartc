@@ -44,8 +44,8 @@ extension _Memory on WordBlock {
     _chunk,
   );
 
-  ValueId alignedBytes(ValueId size) =>
-      add(AndI64(offset(size, 7), number(-8)));
+  ValueId alignedBytes(ValueId size, {int header = 0}) =>
+      add(AndI64(offset(size, header + 7), number(-8)));
 
   ValueId lineIndex(ValueId start, ValueId address) =>
       add(UnsignedDivideI64(distance(start, address), number(_granule)));

@@ -1,6 +1,42 @@
 part of '../dartc_x86_64.dart';
 
 extension on _Emitter {
+  Memory _access(ValueId base, int offset) =>
+      Memory(_read(base, _tmp), offset: alloc.offsetOf(base, offset));
+
+  /// The last read is the only observer's memory operand. Compare
+  /// in place before any outgoing edge copies can change the flags.
+  X64Condition? _branchAt(
+    ValueId id,
+    AccessWidth width,
+    Memory source,
+    ValueId condition,
+    List<(ValueId, WordOp)> ops,
+    int i,
+  ) {
+    if (width == .byte && i + 1 == ops.length && condition == id) {
+      a._compareByteToZero(source);
+      return .notEqual;
+    }
+    if (width != .word ||
+        i + 2 != ops.length ||
+        ops.last.$1 != condition ||
+        source.index != null) {
+      return null;
+    }
+    final op = alloc.comparisons[condition];
+    if (op == null || op.left != id && op.right != id) return null;
+    final reverse = op.left == id;
+    final other = reverse ? op.right : op.left;
+    if (alloc.constants.containsKey(other)) return null;
+    a.compare(_read(other, _other), source);
+    return switch (op) {
+      EqualI64() => .equal,
+      SignedLessI64() => reverse ? .greater : .less,
+      UnsignedLessI64() => reverse ? .above : .below,
+    };
+  }
+
   /// A constant arm of a diamond can set the result before the test.
   /// At entry only parameters are live. The test emits no other values,
   /// so it cannot overwrite the default, nor can the default kill an input.
@@ -226,7 +262,8 @@ extension on _Emitter {
     if (j - i < 2) return i;
     const zero = _floatTemp - _xmm;
     final base = _read(first.address, _tmp);
-    Memory at(int k) => Memory(base, offset: first.offset + 8 * (k - i));
+    final offset = alloc.offsetOf(first.address, first.offset);
+    Memory at(int k) => Memory(base, offset: offset + 8 * (k - i));
     a.sse(.pxor, zero, zero);
     for (var k = i; k + 1 < j; k += 2) {
       a.storeVector(zero, at(k));

@@ -271,8 +271,10 @@ LirFunction _array(PageServices pages, Declaration id, int stride, bool alone) {
     fits.edge(),
   );
   _abort(exhausted, pages);
-  final payload = stride == 1 ? length : fits.scaled(length, stride);
-  final bytes = fits.alignedBytes(fits.offset(payload, heapFormat.payload));
+  // A whole-word array already ends on a word boundary.
+  final bytes = stride == 1
+      ? fits.alignedBytes(length, header: heapFormat.payload)
+      : fits.offset(fits.scaled(length, stride), heapFormat.payload);
   final WordBlock b;
   final ValueId result;
   if (alone) {
@@ -306,8 +308,8 @@ LirFunction _array(PageServices pages, Declaration id, int stride, bool alone) {
   ValueId bytes,
 ) {
   final cursor = attempt.add(LoadWord(heap, .word, _cursor));
-  final limit = attempt.add(LoadWord(heap, .word, _limit));
   final after = attempt.add(AddI64(cursor, bytes));
+  final limit = attempt.add(LoadWord(heap, .word, _limit));
   attempt.end = Branch(
     attempt.add(SignedLessI64(limit, after)),
     short.edge(),

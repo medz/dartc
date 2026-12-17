@@ -487,18 +487,9 @@ final class FunctionEmitter(
         _logic(.and, d, left, right);
         _flagSource = (id, _words.length - 1, settingAndFlags);
       case ShiftLeftI64(:final left, :final right):
-        _words.add(
-          shiftLeftRegister(d, _read(left, _left), _read(right, _right)),
-        );
+        _shift(d, left, right);
       case SubI64(:final left, :final right):
-        _words.add(switch (_immediate(right, negated: true)) {
-          final immediate? => addConstant(d, _read(left, _left), immediate),
-          null => subRegisters(
-            d,
-            _wordRegister(left, _left),
-            _read(right, _right),
-          ),
-        });
+        _subtract(d, left, right);
       case MulI64():
         _multiply(d, op);
       case UnsignedDivideI64(:final left, :final right):
@@ -529,9 +520,10 @@ final class FunctionEmitter(
 
   /// A base register and an unsigned 12-bit scaled displacement.
   (int, int) _memory(ValueId address, int offset, AccessWidth width) {
-    final base = _read(address, _left), scaled = offset ~/ width.bytes;
-    if (offset >= 0 && scaled < 4096 && offset % width.bytes == 0) {
-      return (base, scaled);
+    final base = _read(address, _left);
+    offset = _allocation.offsetOf(address, offset);
+    if (Allocation.fitsOffset(offset, width)) {
+      return (base, offset ~/ width.bytes);
     }
     _words
       ..addAll(materialize(8, offset))

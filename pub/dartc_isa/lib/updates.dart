@@ -1,6 +1,57 @@
 part of 'allocation.dart';
 
+/// A data symbol can share a base register only if every use absorbs
+/// its displacement. Passing even one address as a value needs the
+/// actual pointer, including when the store uses it twice.
+Map<ValueId, int> directBases(
+  LirFunction function,
+  int? Function(String) resolve,
+  bool Function(int, AccessWidth) fits,
+) {
+  final bases = {
+    for (final block in function.blocks)
+      for (final (id, op) in block.definitions)
+        if (op is DataAddress) id: ?resolve(op.symbol),
+  };
+  for (final block in function.blocks) {
+    if (bases.isEmpty) break;
+    for (final (_, op) in block.definitions) {
+      final access = switch (op) {
+        LoadWord(:final address, :final offset, :final width) => (
+          address,
+          offset,
+          width,
+        ),
+        LoadReference(:final address, :final offset) => (
+          address,
+          offset,
+          AccessWidth.word,
+        ),
+        StoreWord(:final address, :final value, :final offset, :final width)
+            when value != address =>
+          (address, offset, width),
+        _ => null,
+      };
+      for (final input in operandsOf(op)) {
+        final delta = bases[input];
+        if (delta == null) continue;
+        if (access == null ||
+            input != access.$1 ||
+            !fits(delta + access.$2, access.$3)) {
+          bases.remove(input);
+        }
+      }
+    }
+    for (final value in block.end.inputs) {
+      bases.remove(value);
+    }
+  }
+  return bases;
+}
+
 extension WordUpdates on RegisterAllocation {
+  int offsetOf(ValueId base, int offset) => (displacements[base] ?? 0) + offset;
+
   /// The subtraction immediately after a quotient is the remainder
   /// only for the original dividend and divisor in that order.
   ValueId? remainder(List<(ValueId, WordOp)> defs, int i) {

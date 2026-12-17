@@ -76,6 +76,7 @@ base class RegisterAllocation(
   final RegisterFile registers, {
   Map<String, int> isolated = const {},
   int? isolate,
+  bool Function(int, AccessWidth)? direct,
   bool immediateCopies = false,
 }) {
   late final blockParameters = {
@@ -83,6 +84,7 @@ base class RegisterAllocation(
   };
   final constants = <ValueId, int>{};
   final comparisons = <ValueId, CompareI64>{};
+  late final Map<ValueId, int> displacements;
   final locations = <ValueId, Location>{};
   late final doubles = {
     for (final i in function.signature.doubles) function.parameters[i],
@@ -122,9 +124,13 @@ base class RegisterAllocation(
 
   this {
     _count(immediateCopies);
+    displacements = direct == null || isolated.isEmpty
+        ? const {}
+        : directBases(function, (symbol) => isolated[symbol], direct);
     for (final block in function.blocks) {
       for (final (id, op) in block.definitions) {
-        if (op is DataAddress && isolated[op.symbol] == 0) {
+        if (op is DataAddress &&
+            (isolated[op.symbol] == 0 || displacements.containsKey(id))) {
           locations[id] = .inRegister(isolate!);
         }
         if (op is StackSpace && uses(id) != 0) {
@@ -222,7 +228,8 @@ base class RegisterAllocation(
       op is RetainReference ||
       uses(id) != 0 &&
           !constants.containsKey(id) &&
-          !comparisons.containsKey(id);
+          !comparisons.containsKey(id) &&
+          (op is! DataAddress || !displacements.containsKey(id));
 
   /// The values that using [value] reads from places.
   Iterable<ValueId> _read(ValueId value) {

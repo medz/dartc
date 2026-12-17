@@ -5,6 +5,26 @@ extension on FunctionEmitter {
   int _wordRegister(ValueId value, [int scratch = _right]) =>
       _allocation.constants[value] == 0 ? zero : _read(value, scratch);
 
+  void _shift(int d, ValueId left, ValueId right) {
+    final n = _read(left, _left), bits = _allocation.constants[right];
+    _words.add(
+      bits == null
+          ? shiftLeftRegister(d, n, _read(right, _right))
+          : shiftLeft(d, n, bits & 63),
+    );
+  }
+
+  void _subtract(int d, ValueId left, ValueId right) {
+    if (_allocation.constants[left] == -1) {
+      _words.add(complement(d, _read(right, _right)));
+      return;
+    }
+    _words.add(switch (_immediate(right, negated: true)) {
+      final immediate? => addConstant(d, _read(left, _left), immediate),
+      null => subRegisters(d, _wordRegister(left, _left), _read(right, _right)),
+    });
+  }
+
   void _update(({int base, int index, bool words, int mask, bool set}) u) {
     final change = u.set ? Logic.orr : Logic.and;
     _words
@@ -29,6 +49,19 @@ extension on FunctionEmitter {
     }
     final (out, next) = defs[j];
     if (_allocation.uses(id) == 1 && _allocation.uses(out) != 0) {
+      if (first is SubI64 &&
+          next is ShiftLeftI64 &&
+          next.right == id &&
+          _allocation.constants[next.left] == 1 &&
+          _allocation.constants[first.left] == 63) {
+        // Both shifts use the low six count bits. Select bit 63 - i
+        // directly by shifting the high bit right by i.
+        final d = _target(out);
+        _constant(_left, 1 << 63);
+        _words.add(shiftRightRegister(d, _left, _read(first.right, _right)));
+        _write(out, d);
+        return 2;
+      }
       if (first is StackSpace && next is AddI64 && next.left == id) {
         final offset = _allocation.constants[next.right];
         if (offset != null && offset >= 0 && offset <= first.bytes) {
@@ -92,29 +125,47 @@ extension on FunctionEmitter {
     _words.add(multiply(d, _read(op.left, _left), _read(op.right, _right)));
   }
 
-  /// The product has no other observer. In word arithmetic
-  /// (2^k - 1)x + y = (y - x) + (x << k).
+  /// A shift serving one addition or subtraction can be an operand.
+  /// In word arithmetic (2^k - 1)x + y = (y - x) + (x << k).
   bool _scaledSum((ValueId, WordOp) current, (ValueId, WordOp) next) {
-    final (product, mul) = current;
-    final (sum, add) = next;
-    if (mul is! MulI64 ||
-        add is! AddI64 ||
-        _allocation.uses(product) != 1 ||
-        _allocation.uses(sum) == 0 ||
-        (add.left != product && add.right != product)) {
+    final (id, scale) = current;
+    final (out, op) = next;
+    final other = switch (op) {
+      AddI64(:final left, :final right) ||
+      SubI64(:final left, :final right) when right == id => left,
+      AddI64(:final left, :final right) when left == id => right,
+      _ => null,
+    };
+    if (other == null ||
+        _allocation.uses(id) != 1 ||
+        _allocation.uses(out) == 0) {
       return false;
     }
-    final factor = _factor(mul);
+    final factor = switch (scale) {
+      MulI64() => _factor(scale),
+      UnsignedDivideI64(:final left, :final right) => (
+        left,
+        _allocation.constants[right] ?? 0,
+      ),
+      _ => null,
+    };
     if (factor == null || factor.$2 <= 1) return false;
-    final shift = exponentOf(factor.$2 + 1);
-    if (shift == null) return false;
-    final y = add.left == product ? add.right : add.left;
-    final a = _read(factor.$1, _left), b = _read(y, _right);
-    final d = _target(sum);
-    _words
-      ..add(subRegisters(_right, b, a))
-      ..add(addRegisters(d, _right, a, shift));
-    _write(sum, d);
+    final shift = exponentOf(factor.$2);
+    final d = _target(out);
+    if (shift == null) {
+      final bits = exponentOf(factor.$2 + 1);
+      if (bits == null || op is! AddI64 || scale is! MulI64) return false;
+      final a = _read(factor.$1, _left), b = _read(other, _right);
+      _words
+        ..add(subRegisters(_right, b, a))
+        ..add(addRegisters(d, _right, a, bits));
+    } else {
+      final combine = op is SubI64 ? subRegisters : addRegisters;
+      final a = _wordRegister(other, _left), b = _read(factor.$1, _right);
+      final word = combine(d, a, b, shift);
+      _words.add(scale is UnsignedDivideI64 ? logicalRight(word) : word);
+    }
+    _write(out, d);
     return true;
   }
 
@@ -174,7 +225,13 @@ extension on FunctionEmitter {
       _write(second, d);
       return true;
     }
-    final (address, offset, other, reverse) = switch ((first, op)) {
+    return _pairAt(current, next);
+  }
+
+  bool _pairAt((ValueId, WordOp) current, (ValueId, WordOp) next) {
+    final (firstId, first) = current;
+    final (second, op) = next;
+    final (address, delta, other, reverse) = switch ((first, op)) {
       (
         StoreWord(:final address, width: .word, :final offset),
         StoreWord(address: final other, width: .word, offset: final after),
@@ -191,9 +248,10 @@ extension on FunctionEmitter {
         (address, after < offset ? after : offset, other, after < offset),
       _ => (null, 0, null, false),
     };
-    if (address == null || address != other || offset % 8 != 0) return false;
+    if (address == null || address != other) return false;
     if (_allocation.pageBases.contains(address)) return false;
-    if (offset < -512 || offset > 496) return false;
+    final offset = _allocation.offsetOf(address, delta);
+    if (offset % 8 != 0 || offset < -512 || offset > 496) return false;
     if (first case StoreWord(value: final a)) {
       final StoreWord(value: b) = op as StoreWord;
       final base = _read(address, _left);

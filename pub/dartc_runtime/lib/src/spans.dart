@@ -66,14 +66,17 @@ void _takeSpan(
   );
   final next = pop.add(LoadWord(run, .word));
   pop.add(StoreWord(slot, next, .word));
-  final clear = f.block(), last = f.block();
-  final take = found.edge([run, end]);
+  // The same run leaves the bin whether it still has a successor,
+  // empties its bin or empties the whole row. Transfer its two bounds once.
+  final clear = f.block(), last = f.block(), claim = f.block();
+  final take = claim.edge();
   pop.end = Branch(next, take, clear.edge());
   final rest = clear.add(SubI64(bits, clear.bit(bin)));
   clear.add(StoreWord(mask, rest, .word));
   clear.end = Branch(rest, take, last.edge());
   last.add(StoreWord(heap, last.add(SubI64(top, last.bit(row))), .word, _top));
   last.end = Jump(take);
+  claim.end = Jump(found.edge([run, end]));
 }
 
 /// Below 1024 each bin has one exact size. In a wider bin skip each
