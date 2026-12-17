@@ -103,80 +103,76 @@ part 'formal_series.dart';
 part 'formal_word_isa.dart';
 part 'formal_x64.dart';
 
-Future<void> main() async {
-  final lean = Directory('formal/lean').absolute.path;
-  final bin = await setup.lean();
-  await _run(['$bin/lake', 'build'], lean);
-  await _checkHeap(lean, bin);
-  await _checkLinuxStack(lean, bin);
-  await _checkThreads(lean, bin);
-  await _checkParallel(lean, bin);
-  await _checkIsa(lean, bin);
-  await _checkX64(lean, bin);
-  await _checkLeaves(lean, bin);
-  await _checkIteration(lean, bin);
-  final relocations = File('$lean/.lake/Relocations.lean')
-    ..writeAsStringSync(_relocations());
-  _rewrote(_relocated, 'TextSection.assemble');
-  await _run(['$bin/lake', 'env', '$bin/lean', relocations.path], lean);
-  stdout.writeln(
-    'Lean accepts $_relocated ARM64 relocations and $_images ELF dependency lists.',
-  );
-  final io = File('$lean/.lake/IoQueue.lean')..writeAsStringSync(_ioQueues());
-  await _run(['$bin/lake', 'env', '$bin/lean', io.path], lean);
-  stdout.writeln('Lean accepts the four traces from the I/O queue.');
-  final moves = File('$lean/.lake/Moves.lean')..writeAsStringSync(_moves());
-  await _run(['$bin/lake', 'env', '$bin/lean', moves.path], lean);
-  stdout.writeln('Lean accepts every sequence dartc writes for $_plans plans.');
-  final placed = File('$lean/.lake/Placement.lean')
-    ..writeAsStringSync(_placements());
-  await _run(['$bin/lake', 'env', '$bin/lean', placed.path], lean);
-  stdout.writeln(
-    'Lean accepts what dartc places for $_programs programs, '
-    'which keep $_frames instances in their frames.',
-  );
-  final arithmetic = File('$lean/.lake/Arithmetic.lean')
-    ..writeAsStringSync(_arithmetic());
-  await _run(['$bin/lake', 'env', '$bin/lean', arithmetic.path], lean);
-  stdout.writeln(
-    'Lean accepts the instructions dartc writes for $_constants constants.',
-  );
-  final sums = File('$lean/.lake/Accumulators.lean')
-    ..writeAsStringSync(_accumulators());
-  _rewrote(_summed, 'accumulateSums');
-  await _run(['$bin/lake', 'env', '$bin/lean', sums.path], lean);
-  stdout.writeln('Lean accepts the loops dartc writes for $_summed functions.');
-  final made = File('$lean/.lake/Constructions.lean')
-    ..writeAsStringSync(_constructions());
-  _rewrote(_constructed, 'constructInLoops');
-  await _run(['$bin/lake', 'env', '$bin/lean', made.path], lean);
-  stdout.writeln(
-    'Lean accepts the loops dartc writes for $_constructed functions that '
-    'construct.',
-  );
-  final control = File('$lean/.lake/Control.lean')
-    ..writeAsStringSync(_control());
-  _rewrote(_controlled, 'FunctionEmitter');
-  for (final MapEntry(:key, :value) in _ruleCounts.entries) {
-    _rewrote(value, 'Breaking $key');
+final _leanRoot = Directory('formal/lean').absolute.path;
+final _modules = <String>[];
+
+/// Each example is a separate kernel decision. Keep its declarations in
+/// scope and let Lake schedule and cache independent modules.
+void _bind(String name, String source, {int moduleSize = 65536}) {
+  final lines = const LineSplitter().convert(source);
+  final examples = lines.where((line) => line.startsWith('example '));
+  _rewrote(examples.length, name);
+  final parts = examples.every((line) => line.contains(':= by decide +kernel'))
+      ? (source.length / moduleSize).ceil()
+      : 1;
+  final files = List.generate(parts, (_) => StringBuffer());
+  var next = 0;
+  for (final line in lines) {
+    if (line.startsWith('example ')) {
+      files[next++ % parts].writeln(line);
+    } else {
+      for (final file in files) {
+        file.writeln(line);
+      }
+    }
   }
-  await _run(['$bin/lake', 'env', '$bin/lean', control.path], lean);
-  stdout.writeln(
-    'Lean accepts the code dartc emits for $_controlled functions, and '
-    'rejects it with each rule broken: ${_ruleCounts.entries.map((e) => '${e.value} ${e.key}').join(', ')}.',
-  );
-  final regions = File('$lean/.lake/Regions.lean')
-    ..writeAsStringSync(await _regions());
-  _rewrote(_retaining, 'storedParameters');
-  _rewrote(_stretches, 'regions');
-  await _run(['$bin/lake', 'env', '$bin/lean', regions.path], lean);
-  stdout.writeln(
-    'Lean accepts the $_stretches regions dartc finds in $_regionPrograms '
-    'programs, in which $_retaining functions retain nothing.',
-  );
+  for (final (index, file) in files.indexed) {
+    final part = '$name$index';
+    File('$_leanRoot/.lake/Bindings/$part.lean').writeAsStringSync('$file');
+    _modules.add('+Bindings.$part');
+  }
 }
 
-var _constants = 0;
+Future<void> main() async {
+  final bin = await setup.lean();
+  Directory('$_leanRoot/.lake/Bindings').createSync(recursive: true);
+  final traces = _checkThreads();
+  await Future.wait([
+    _checkInterleavings(_leanRoot, traces),
+    _checkBindings(bin),
+  ]);
+  stdout.writeln('Lean and TLC passed.');
+}
+
+Future<void> _checkBindings(String bin) async {
+  try {
+    await _checkHeap();
+    _checkLinuxStack();
+    await _checkParallel();
+    await _checkIsa();
+    _checkX64();
+    await _checkLeaves();
+    await _checkIteration();
+    _bind('Relocations', _relocations());
+    _rewrote(_relocated, 'TextSection.assemble');
+    _bind('IoQueue', _ioQueues());
+    _bind('Moves', _moves());
+    _bind('Placement', _placements());
+    _rewrote(_frames, 'frame placement');
+    _bind('Arithmetic', _arithmetic());
+    _bind('Accumulators', _accumulators());
+    _rewrote(_summed, 'accumulateSums');
+    _bind('Constructions', _constructions());
+    _rewrote(_constructed, 'constructInLoops');
+    _bind('Control', _control(), moduleSize: 16384);
+    _bind('Regions', await _regions());
+    _rewrote(_retaining, 'storedParameters');
+    _rewrote(_stretches, 'regions');
+  } finally {
+    await _analysis.dispose();
+  }
+  await _run(['$bin/lake', 'build', 'dartc', ..._modules], _leanRoot);
+}
 
 /// A pass that found nothing in the generated functions leaves its checker
 /// with nothing to decide.
@@ -213,7 +209,6 @@ String _arithmetic() {
       },
   };
   for (final constant in constants) {
-    _constants++;
     final d = random.nextInt(31), n = random.nextInt(31);
     final bits = '${BigInt.from(constant).toUnsigned(64)}';
     void check(String checker, int word) => lines.add(
@@ -230,15 +225,12 @@ String _arithmetic() {
   return '${lines.join('\n')}\n';
 }
 
-var _plans = 0;
-
 /// A Lean file in which the proved checker must accept the sequence that
 /// [sequenceMoves] writes for each plan: every plan over three places, and
 /// larger plans that a fixed seed chooses.
 String _moves() {
   final lines = ['import dartc.aarch64.parallel_moves', 'open parallel_moves'];
   void check(List<Move> plan) {
-    _plans++;
     lines.add(
       'example : accepts ${_lean(plan)} ${_lean(sequenceMoves(plan))} = true '
       ':= by decide +kernel',

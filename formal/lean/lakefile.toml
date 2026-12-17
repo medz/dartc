@@ -5,3 +5,7 @@ moreLeanArgs = ["-DwarningAsError=true"]
 [[lean_lib]]
 name = "dartc"
 globs = ["dartc.+"]
+
+[[lean_lib]]
+name = "Bindings"
+srcDir = ".lake"

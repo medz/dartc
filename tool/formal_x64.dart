@@ -1,7 +1,7 @@
 part of 'formal.dart';
 
 /// Check whole leaves, including the argument and result registers.
-Future<void> _checkX64(String lean, String bin) async {
+void _checkX64() {
   final out = StringBuffer('import dartc.x86_64.selection\nopen amd64\n');
   final selections = _testSelections(out);
   _checkZeroTransfers(out);
@@ -41,12 +41,7 @@ Future<void> _checkX64(String lean, String bin) async {
   }
   _rewrote(selections, 'x64 word selection');
   _rewrote(divisions, 'x64 power-of-two division');
-  final file = File('$lean/.lake/Selection.lean')..writeAsStringSync('$out');
-  await _run(['$bin/lake', 'env', '$bin/lean', file.path], lean);
-  stdout.writeln(
-    'Lean accepts $selections x64 selections, $divisions divisions and '
-    '${offsets.length} byte tests.',
-  );
+  _bind('Selection', '$out');
 }
 
 const _x64Leaf = (library: 'formal', name: 'leaf');

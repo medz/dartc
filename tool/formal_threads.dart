@@ -493,7 +493,7 @@ final class _ThreadTrace({
 
 final class const _JoinFailure();
 
-Future<void> _checkThreads(String lean, String bin) async {
+List<String> _checkThreads() {
   final out = StringBuffer(
     'import dartc.runtime.ranges\nimport dartc.optimize.scalars\nopen ranges\n',
   );
@@ -556,12 +556,8 @@ Future<void> _checkThreads(String lean, String bin) async {
   }
   _rewrote(waited, 'waiting for native results');
   _rewrote(traces.length, 'native batches');
-  final file = File('$lean/.lake/Ranges.lean')..writeAsStringSync('$out');
-  await _run(['$bin/lake', 'env', '$bin/lean', file.path], lean);
-  stdout.writeln(
-    'Lean accepts the native frames, scheduling, reduction and transfer slices.',
-  );
-  await _checkInterleavings(lean, traces);
+  _bind('Ranges', '$out');
+  return traces;
 }
 
 Future<void> _checkInterleavings(String lean, List<String> traces) async {
@@ -582,7 +578,4 @@ Future<void> _checkInterleavings(String lean, List<String> traces) async {
     '-cleanup',
     'Threads',
   ], work.path);
-  stdout.writeln(
-    'TLC accepts the interleavings of ${traces.length} native batches.',
-  );
 }

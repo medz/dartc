@@ -2,7 +2,7 @@ part of 'formal.dart';
 
 const _outsideCall = (library: 'formal', name: 'outside');
 
-var _regionPrograms = 0, _retaining = 0, _stretches = 0;
+var _retaining = 0, _stretches = 0;
 
 /// A Lean file in which the proved checker must accept what
 /// [storedParameters] and [MirRegions.regions] find. Treat every call as
@@ -27,7 +27,6 @@ Future<String> _regions() async {
           for (final MapEntry(key: start, value: end) in stretches.entries)
             (number[id]!, block.index, start, end),
     ];
-    _regionPrograms++;
     _retaining += retaining.length;
     _stretches += regions.length;
     final program = [

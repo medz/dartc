@@ -2,7 +2,7 @@ part of 'formal.dart';
 
 /// Decode the words the runtime will read, including gaps between class tags.
 /// The checker also sees the exact sizes and offsets consumed by lowering.
-Future<void> _checkHeap(String lean, String bin) async {
+Future<void> _checkHeap() async {
   final lines = [
     'import dartc.isa.allocation',
     'import dartc.object.folding',
@@ -71,14 +71,7 @@ Future<void> _checkHeap(String lean, String bin) async {
   _rewrote(traces, 'heapServices and FrameTable');
   final lifetimes = _lifetimes(lines) + await _registrationTrace(lines);
   _rewrote(lifetimes, 'heapServices weak and native lifetimes');
-  final file = File('$lean/.lake/Heap.lean')
-    ..writeAsStringSync(lines.join('\n'));
-  await _run(['$bin/lake', 'env', '$bin/lean', file.path], lean);
-  stdout.writeln(
-    'Lean checks $checked layouts, $grants grants, $sites calls, $services native frames, $batches chains, '
-    '$walks guarded walks, $refills refills, $spans searches, $rewinds region exits, $runs sweep checks, '
-    '$arguments field arguments, $projections frame descriptors, $lookups frame lookups, $traces stack and collection traces, $lifetimes lifetime checks.',
-  );
+  _bind('Heap', lines.join('\n'));
 }
 
 /// Force a refill by using the whole grant for a dead array. Only the

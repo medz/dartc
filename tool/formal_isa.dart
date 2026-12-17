@@ -1,6 +1,6 @@
 part of 'formal.dart';
 
-Future<void> _checkIsa(String lean, String bin) async {
+Future<void> _checkIsa() async {
   final out = StringBuffer(
     'import dartc.isa.encoding\nimport dartc.isa.heap\nimport dartc.isa.bytes\n'
     'import dartc.isa.quotient\nimport dartc.isa.updates\n'
@@ -29,13 +29,7 @@ Future<void> _checkIsa(String lean, String bin) async {
   _rewrote(arm, 'Arm64Assembler.finish');
   _rewrote(x86, 'X64Assembler.finish');
   _rewrote(addresses, 'X64Assembler.lea');
-  final file = File('$lean/.lake/Encoding.lean')..writeAsStringSync('$out');
-  await _run(['$bin/lake', 'env', '$bin/lean', file.path], lean);
-  stdout.writeln(
-    'Lean accepts $logical masks, $arm A64 and $x86 x86-64 branches, '
-    '$addresses effective addresses, $quotients pairs of signed divisions '
-    'and $heap heap instructions.',
-  );
+  _bind('Encoding', '$out');
 }
 
 int _quotients(StringBuffer out) {

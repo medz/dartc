@@ -1,8 +1,7 @@
 part of 'formal.dart';
 
-Future<void> _checkLinuxStack(String lean, String bin) async {
+void _checkLinuxStack() {
   final (:body, :data) = linuxMainStackQuery();
-  final file = File('$lean/.lake/LinuxStack.lean');
   final out = <String>['import dartc.runtime.linux_stack', 'open linuxStack'];
   _verifyStackCalls(body, out);
   const top = 1 << 45, frame = top - 8192, soft = 8 << 20;
@@ -48,9 +47,7 @@ Future<void> _checkLinuxStack(String lean, String bin) async {
     run(fault: fault, size: -1);
   }
   _rewrote(checks, 'linuxMainStackQuery');
-  file.writeAsStringSync('${out.join('\n')}\n');
-  await _run(['$bin/lake', 'env', '$bin/lean', file.path], lean);
-  stdout.writeln('Lean accepts $checks Linux initial stack traces.');
+  _bind('LinuxStack', out.join('\n'));
 }
 
 void _verifyStackCalls(LirFunction body, List<String> out) {

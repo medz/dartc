@@ -55,9 +55,7 @@ Future<void> _differences(StringBuffer out) async {
   }
   final _DifferenceChecks(:accepted, :rejected) = cases;
   _rewrote(accepted, 'LeafInliner.inlineDifferences');
-  stdout.writeln(
-    'Checking $accepted first differences and $rejected counterexamples.',
-  );
+  _rewrote(rejected, 'invalid first differences');
 }
 
 final class _DifferenceChecks(final StringBuffer out) {

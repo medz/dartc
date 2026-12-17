@@ -6,12 +6,13 @@ final _callees = [
     (library: 'formal', name: 'callee$arity'),
 ];
 
-var _controlled = 0;
-
-/// How often the generated functions use each rule of the emitter's control
-/// flow, as their code shows it.
-final _ruleCounts = {
-  for (final rule in [
+/// A Lean file in which the proved checker must accept the code dartc emits
+/// for functions a fixed seed generates, and reject that code where each rule
+/// is broken.
+String _control() {
+  final lines = ['import dartc.aarch64.control', 'open control'];
+  final random = Random(11);
+  final untested = {
     'fused comparisons',
     'reused flags',
     'inverted branches',
@@ -19,16 +20,7 @@ final _ruleCounts = {
     'threaded jumps',
     'tests against zero',
     'guards',
-  ])
-    rule: 0,
-};
-
-/// A Lean file in which the proved checker must accept the code dartc emits
-/// for functions a fixed seed generates, and reject that code where each rule
-/// is broken.
-String _control() {
-  final lines = ['import dartc.aarch64.control', 'open control'];
-  final random = Random(11);
+  };
   final signatures = {
     _callee: 0,
     for (final (arity, callee) in _callees.indexed) callee: arity,
@@ -40,7 +32,6 @@ String _control() {
     final emitter = FunctionEmitter(function, 'f', (d) => d.name);
     final fragment = emitter.emit();
     if (fragment == null) continue;
-    _controlled++;
     final words = [
       for (var at = 0; at < fragment.code.length; at += 4)
         ByteData.sublistView(fragment.code).getUint32(at, .little),
@@ -52,11 +43,14 @@ String _control() {
     String fn(List<int> code) => _leanFn(function, emitter, code, calls);
     lines.add('example : ${fn(words)}.accepts = true := by decide +kernel');
     for (final (rule, wrong) in _breaks(function, emitter, words, calls)) {
-      _ruleCounts[rule] = _ruleCounts[rule]! + 1;
+      if (!untested.remove(rule)) continue;
       lines.add(
         'example : ${fn(wrong)}.accepts = false := by decide +kernel -- $rule',
       );
     }
+  }
+  if (untested.isNotEmpty) {
+    throw StateError('Missing counterexamples for $untested');
   }
   return '${lines.join('\n')}\n';
 }

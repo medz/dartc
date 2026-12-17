@@ -2,7 +2,7 @@ part of 'formal.dart';
 
 /// A scalar method whose two field reads and product replace one ordinary
 /// call. The caller still needs a word that was live across that call.
-Future<void> _checkLeaves(String lean, String bin) async {
+Future<void> _checkLeaves() async {
   final out = StringBuffer(
     'import dartc.optimize.leaf\nimport dartc.optimize.reader\nimport dartc.optimize.initialization\nopen leaf mir\n',
   );
@@ -69,12 +69,7 @@ Future<void> _checkLeaves(String lean, String bin) async {
   _rewrote(indexed, 'indexed loads');
   final products = _fieldCode(out, multiply: true);
   _rewrote(products, 'memory operands of IMUL');
-  final file = File('$lean/.lake/Leaves.lean')..writeAsStringSync('$out');
-  await _run(['$bin/lake', 'env', '$bin/lean', file.path], lean);
-  stdout.writeln(
-    'Lean accepts $checked inlined field readers, '
-    '$scaled scaled addresses, $indexed indexed loads and $products field products.',
-  );
+  _bind('Leaves', '$out');
 }
 
 String _leafMir(MirFunction f, {Declaration call = _outside}) => _leanBlocks(

@@ -3,7 +3,7 @@ part of 'formal.dart';
 /// Resolve just the user libraries. No library body from the SDK is loaded
 /// into MIR. Observe the binding of ordinary callbacks and record projections
 /// at the actual call, including the context argument.
-Future<void> _checkIteration(String lean, String bin) async {
+Future<void> _checkIteration() async {
   final out = StringBuffer(
     'import dartc.optimize.multiples\n'
     'import dartc.optimize.scopes\n'
@@ -27,17 +27,24 @@ Future<void> _checkIteration(String lean, String bin) async {
     out,
     loops.values.singleWhere((f) => f.declaration.name == 'fold'),
   );
-  final file = File('$lean/.lake/Iteration.lean')..writeAsStringSync('$out');
-  await _run(['$bin/lake', 'env', '$bin/lean', file.path], lean);
-  stdout.writeln('Lean accepts source loop and callback bindings.');
+  _bind('Iteration', '$out');
 }
+
+final _analysis = AnalysisContextCollection(
+  includedPaths: [
+    for (final path in ['test', 'bench']) Directory(path).absolute.path,
+  ],
+);
 
 Future<T> _withEntry<T>(
   String source,
   T Function(List<CompilationUnit>, TopLevelFunctionElement) use,
 ) async {
   final path = File(source).absolute.path;
-  final analysis = AnalysisContextCollection(includedPaths: [path]);
+  final temporary = source.startsWith('test/') || source.startsWith('bench/')
+      ? null
+      : AnalysisContextCollection(includedPaths: [path]);
+  final analysis = temporary ?? _analysis;
   try {
     final resolver = LibraryResolver(analysis.contextFor(path).currentSession);
     final libraries = (await resolver.resolve(path))!;
@@ -50,7 +57,7 @@ Future<T> _withEntry<T>(
     ];
     return use(units, entry);
   } finally {
-    await analysis.dispose();
+    await temporary?.dispose();
   }
 }
 

@@ -553,7 +553,7 @@ void _checkSeeded(StringBuffer out, String guard, bool swapped, int captures) {
   );
 }
 
-Future<void> _checkParallel(String lean, String bin) async {
+Future<void> _checkParallel() async {
   final out = StringBuffer(
     'import dartc.optimize.parallel\nimport dartc.optimize.tails\nimport dartc.optimize.differences\nopen parallel mir\n',
   );
@@ -579,7 +579,5 @@ Future<void> _checkParallel(String lean, String bin) async {
     }
   }
   await _differences(out);
-  final file = File('$lean/.lake/Parallel.lean')..writeAsStringSync('$out');
-  await _run(['$bin/lake', 'env', '$bin/lean', file.path], lean);
-  stdout.writeln('Lean accepts $groups native call groups and 33 reductions.');
+  _bind('Parallel', '$out');
 }
