@@ -5,7 +5,7 @@ import 'package:test/test.dart';
 void main() {
   test('leaf growth widens a jump and preserves a tail relocation', () {
     final body = (X64Assembler()..constant(0, 1 << 40)).finish().text;
-    final calls = LeafCalls({'outer'}, (_) => body.bytes);
+    final calls = NativeCalls({'outer'}, (_) => body.bytes);
     final a = X64Assembler(calls), end = CodeLabel();
     a
       ..jump(end)

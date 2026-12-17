@@ -19,7 +19,7 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/word_builder.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/verify.dart';
-import 'package:dartc_isa/dartc_isa.dart' show LeafCalls;
+import 'package:dartc_isa/dartc_isa.dart' show NativeCalls, callInstructions;
 import 'package:dartc_isa/allocation.dart'
     show
         calleeFrameBound,
@@ -298,6 +298,7 @@ final class SsaCodeContract({
   final Set<(Declaration, Declaration)> callsToLegacy = const {},
   final Set<Declaration> calledFromLegacy = const {},
   final Set<(Declaration, Declaration)> inlinedFromLegacy = const {},
+  final Map<Declaration, bool> guardedReservations = const {},
   final void Function(int state, int layouts, int stackMaps)? onHeap,
 }) {
   /// Exact input bytes to the linker, without section padding.
@@ -344,6 +345,25 @@ final class SsaCodeContract({
       if (site == null || !_matches(callers!.bytes, site.pc, site.bytes)) {
         throw StateError('Missing inline body of ${to.name} in ${from.name}.');
       }
+    }
+    for (final MapEntry(key: from, value: guarded)
+        in guardedReservations.entries) {
+      final service = HeapEntry.reserve.symbol;
+      final site = callers?.inlined[(imported[from], service)];
+      if (site == null && !guarded) continue;
+      if (site != null &&
+          guarded &&
+          _matches(callers!.bytes, site.pc, site.bytes) &&
+          callers.relocations.any(
+            (r) =>
+                r.symbol == service &&
+                r.kind.isCall &&
+                r.offset ==
+                    site.pc + site.bytes.length + (r.kind == .call32 ? 1 : 0),
+          )) {
+        continue;
+      }
+      throw StateError('Unexpected allocation site in ${from.name}.');
     }
     for (final body in calledFromLegacy) {
       final symbol = symbols[body] ?? aliases[body];

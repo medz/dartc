@@ -33,7 +33,10 @@ final class DartBinding._(
   void flagAt(int offset) => _offsets[(getter: _getter, bound: true)] = offset;
 }
 
-final class EmitDart._(final LeafCalls? leaves, final _CompileDart call);
+final class EmitDart._(
+  final NativeCalls? Function(ManagedHeap? Function(), Map<String, int>) sites,
+  final _CompileDart call,
+);
 
 typedef _CompileDart = Future<CompiledCode> Function(
   TextSection callers, {
@@ -229,14 +232,29 @@ extension DartLinkage on ObjectPlan {
 extension on _Codegen {
   /// An imported body may call straight back into an SSA leaf. Only an
   /// entry with no user in SSA can disappear with its single external call.
-  LeafCalls? _leaves(
+  NativeCalls? _sites(
     Map<Declaration, MirFunction> bodies,
     Map<String, Declaration> entries,
     Iterable<String> callers,
+    ManagedHeap? Function() heap,
+    Map<String, int> isolated,
   ) {
     if (!simplifies || callers.isEmpty) return null;
     final called = {for (final f in bodies.values) ...f.callees};
-    return LeafCalls(callers.toSet(), (symbol) {
+    Uint8List? emit(LirFunction lir, {Declaration? fallback}) {
+      final code = switch (target.architecture) {
+        .arm64 => inlineFragment(lir, isolated),
+        .x64 => x64.inlineFragment(lir, isolated),
+      };
+      if (code == null || code.code.isEmpty) return null;
+      return callInstructions(
+        code,
+        fallback?.name,
+        x64: target.architecture == .x64,
+      );
+    }
+
+    Uint8List? body(String symbol) {
       final id = entries[symbol];
       if (id == null || called.contains(id)) return null;
       final f = bodies[id]!;
@@ -244,12 +262,24 @@ extension on _Codegen {
       _verifyMir(f, .functionOptimization, closed: true);
       final lir = f.lower();
       if (_signatures case final arities?) verifyLir(lir, arities);
-      final bytes = switch (target.architecture) {
-        .arm64 => leafInstructions(lir),
-        .x64 => x64.leafInstructions(lir),
-      };
-      return bytes == null || bytes.isEmpty ? null : bytes;
+      return emit(lir);
+    }
+
+    final claims = <int, Uint8List?>{};
+    Uint8List? guard(int bytes) => claims.putIfAbsent(bytes, () {
+      // The owner finishes laying out the isolate while emitting bodies.
+      // Resolve both the cursor and its collection policy at final layout.
+      if (!isolated.containsKey(heapState)) return null;
+      final claim = heap()?._plan.claim(bytes);
+      if (claim == null) return null;
+      if (_signatures != null) verifyLir(claim, {allocateInitialized: 2});
+      return emit(claim, fallback: allocateInitialized);
     });
+    return NativeCalls(
+      callers.toSet(),
+      body,
+      reservation: (symbol: HeapEntry.reserve.symbol, guard: guard),
+    );
   }
 
   /// This closure captures native symbols and prepared MIR only.
@@ -262,46 +292,44 @@ extension on _Codegen {
     int integerTag, {
     required bool persistent,
   }) {
-    final leaves = _leaves(bodies, entries, imported.values);
-    return EmitDart._(leaves, (
-      callers, {
-      required isolated,
-      required heap,
-      contract,
-    }) async {
-      final roots = <Declaration>{};
-      final move = _serviceSymbol(moveMemory);
-      var transfers = false;
-      for (final r in callers.relocations) {
-        if (entries[r.symbol] case final id?) roots.add(id);
-        if (r.symbol == move) transfers = true;
-      }
-      final live = _references(bodies, roots);
-      bodies.removeWhere((id, _) => !live.contains(id));
-      bodies.updateAll(
-        (_, body) => _placeIntegerTag(body, integerTag, heap?.integerTag),
-      );
-      final (code, _, _) = await _compile(
-        roots,
-        bodies,
-        isolated: isolated,
-        bindings: offsets,
-        usesHeap: true,
-        persistent: persistent,
-        everyAllocation: heap?.everyAllocation ?? false,
-        contract: contract,
-        open: true,
-        transfers: transfers,
-      );
-      contract?._checkBodies(
-        aliases,
-        code.fragments,
-        symbols,
-        imported: imported,
-        callers: callers,
-      );
-      return code;
-    });
+    return EmitDart._(
+      (heap, isolated) =>
+          _sites(bodies, entries, imported.values, heap, isolated),
+      (callers, {required isolated, required heap, contract}) async {
+        final roots = <Declaration>{};
+        final move = _serviceSymbol(moveMemory);
+        var transfers = false;
+        for (final r in callers.relocations) {
+          if (entries[r.symbol] case final id?) roots.add(id);
+          if (r.symbol == move) transfers = true;
+        }
+        final live = _references(bodies, roots);
+        bodies.removeWhere((id, _) => !live.contains(id));
+        bodies.updateAll(
+          (_, body) => _placeIntegerTag(body, integerTag, heap?.integerTag),
+        );
+        final (code, _, _) = await _compile(
+          roots,
+          bodies,
+          isolated: isolated,
+          bindings: offsets,
+          usesHeap: true,
+          persistent: persistent,
+          everyAllocation: heap?.everyAllocation ?? false,
+          contract: contract,
+          open: true,
+          transfers: transfers,
+        );
+        contract?._checkBodies(
+          aliases,
+          code.fragments,
+          symbols,
+          imported: imported,
+          callers: callers,
+        );
+        return code;
+      },
+    );
   }
 }
 

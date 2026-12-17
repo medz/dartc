@@ -110,7 +110,7 @@ typedef FrameOutput = ({
   add,
 });
 
-/// A complete substitution at a call site, in the final instruction layout.
+/// Instructions placed at a call site, in the final instruction layout.
 typedef InlineSite = ({int pc, Uint8List bytes});
 
 /// Symbol and relocation offsets are in bytes from the start of [bytes].

@@ -25,12 +25,12 @@ Future<EmittedCode> emitCode(
 }) async {
   late final verifier = LirVerifier();
   final support = Support();
-  final armStubs = <String, int>{};
+  final armStubs = <String, int>{}, isolate = module.isolate;
+  final calls = compiler?.sites(() => module.heap, isolate.offsets);
   final machine = switch (target.architecture) {
-    .arm64 => Arm64Machine(Arm64Assembler(compiler?.leaves), armStubs),
-    .x64 => X64Machine(X64Assembler(compiler?.leaves)),
+    .arm64 => Arm64Machine(Arm64Assembler(calls), armStubs),
+    .x64 => X64Machine(X64Assembler(calls)),
   };
-  final isolate = module.isolate;
   machine.isolated = isolate.offsets;
   final functions = <String, int>{textSymbol: 0};
   final targets = <ThrowTarget>[];

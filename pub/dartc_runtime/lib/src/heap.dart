@@ -108,6 +108,41 @@ final class HeapPlan(
     return layouts.any((c) => c.weak != null) ? _waiting + 8 : _budget + 8;
   }
 
+  /// Emit the same claim as the allocator for a fixed-size instance
+  /// whose whole payload fits one pair of stores. At the edge of the
+  /// run the caller still supplies both original arguments and roots.
+  LirFunction? claim(int bytes) {
+    if (everyAllocation ||
+        _rootless ||
+        bytes != heapFormat.allocationSize(1) &&
+            bytes != heapFormat.allocationSize(2)) {
+      return null;
+    }
+    final f = WordBuilder(allocateInitialized);
+    final entry = f.block(2), fits = f.block(), slow = f.block()..cold = true;
+    final done = f.block(1);
+    final heap = entry.add(DataAddress(heapState));
+    final (cursor, _, _) = _claim(entry, fits, slow, heap, entry.number(bytes));
+    final zero = fits.number(0);
+    fits.add(StoreWord(cursor, entry.parameters.first, .word));
+    for (var at = heapFormat.offsetOf(0); at < bytes; at += 8) {
+      fits.add(InitializeWord(cursor, zero, at));
+    }
+    fits.end = Jump(done.edge([cursor]));
+    slow.end = Return(
+      slow.add(
+        CallDirect(
+          allocateInitialized,
+          entry.parameters,
+          collects: true,
+          signature: _returnsReference,
+        ),
+      ),
+    );
+    done.end = Return(done.parameters.single);
+    return f.finish(signature: _returnsReference);
+  }
+
   /// Native bodies use one cursor, mark set, work area and frame map. Callers
   /// with partially initialized instances require a zeroed payload.
   List<LirFunction> services(
@@ -120,15 +155,12 @@ final class HeapPlan(
   }) {
     final features = _Features(this, entries);
     final alone = ownsCursor && _rootless && entries.length == 1;
-    final bump = !_rootless && !everyAllocation;
-    final refill = bump ? _refillInstance : allocateInitialized;
     return [
-      if (bump) _reserveInstance(),
-      _reserveAfterRefill(refill),
+      _reserveInstance(),
       if (entries.contains(allocateBytes))
-        _array(pages, allocateBytes, 1, alone ? null : refill),
+        _array(pages, allocateBytes, 1, alone),
       if (entries.contains(allocateReferences))
-        _array(pages, allocateReferences, 8, alone ? null : refill),
+        _array(pages, allocateReferences, 8, alone),
       _Allocator(pages, this).build(
         grant?.bytes != null &&
             entries.length == 1 &&
@@ -223,12 +255,7 @@ const _returnsReference = CallSignature(returnsReference: true);
 
 /// An inline object is ready to scan as soon as its caller receives it.
 /// Only the tag and element count cross the call.
-LirFunction _array(
-  PageServices pages,
-  Declaration id,
-  int stride,
-  Declaration? refill,
-) {
+LirFunction _array(PageServices pages, Declaration id, int stride, bool alone) {
   final f = WordBuilder(id);
   final entry = f.block(2), fits = f.block(), exhausted = f.block();
   final [tag, length] = entry.parameters;
@@ -244,23 +271,23 @@ LirFunction _array(
   final bytes = fits.alignedBytes(fits.offset(payload, heapFormat.payload));
   final WordBlock b;
   final ValueId result;
-  if (refill == null) {
+  if (alone) {
     // Every older allocation is dead. No caller can observe a cursor,
     // a grant number or a high water mark between these requests.
     (b, result) = _Arena(f, fits, pages, _reserve).base();
     b.add(StoreWord(result, tag, .word));
-    _clearPayload(b, result, bytes);
   } else {
     b = fits;
     result = b.add(
       CallDirect(
-        refill,
+        allocateObject,
         [tag, bytes],
         collects: true,
         signature: _returnsReference,
       ),
     );
   }
+  _clearPayload(b, result, bytes);
   b.add(StoreWord(result, length, .word, heapFormat.count));
   b.end = Return(result);
   return f.finish(signature: _returnsReference);
@@ -286,55 +313,13 @@ LirFunction _array(
   return (cursor, after, limit);
 }
 
-const _refillInstance = (library: 'dartc:runtime', name: 'refillInstance');
-
 /// A caller may publish the object before initializing every field.
-/// Refill by tail call so a successful claim needs no frame or stack map.
 LirFunction _reserveInstance() {
   final f = WordBuilder(allocateInitialized);
-  final entry = f.block(2), clear = f.block(), slow = f.block()..cold = true;
+  final entry = f.block(2);
   final [tag, request] = entry.parameters;
   final bytes = entry.alignedBytes(request);
-  final heap = entry.add(DataAddress(heapState));
-  final (cursor, after, _) = _claim(entry, clear, slow, heap, bytes);
-  slow.end = Return(
-    slow.add(
-      CallDirect(
-        _refillInstance,
-        [tag, bytes],
-        collects: true,
-        signature: _returnsReference,
-      ),
-    ),
-  );
-  // Space is exclusive until return. Clear from the end, one pair at a
-  // time. For an even number of words the final pair covers the tag.
-  final pair = f.block(1), done = f.block();
-  final low = clear.offset(cursor, 8);
-  clear.end = Jump(pair.edge([after]));
-  final at = pair.parameters.single;
-  final zero = pair.number(0);
-  pair.add(InitializeWord(at, zero, -16));
-  pair.add(InitializeWord(at, zero, -8));
-  final next = pair.offset(at, -16);
-  pair.end = Branch(
-    pair.add(SignedLessI64(low, next)),
-    pair.edge([next]),
-    done.edge(),
-  );
-  done.add(StoreWord(cursor, tag, .word));
-  done.end = Return(cursor);
-  return f.finish(signature: _returnsReference);
-}
-
-LirFunction _reserveAfterRefill(Declaration entry) {
-  final f = WordBuilder(entry);
-  final b = f.block(2);
-  final [tag, request] = b.parameters;
-  final bytes = entry == allocateInitialized
-      ? b.alignedBytes(request)
-      : request;
-  final result = b.add(
+  final result = entry.add(
     CallDirect(
       allocateObject,
       [tag, bytes],
@@ -342,8 +327,8 @@ LirFunction _reserveAfterRefill(Declaration entry) {
       signature: _returnsReference,
     ),
   );
-  _clearPayload(b, result, bytes);
-  b.end = Return(result);
+  _clearPayload(entry, result, bytes);
+  entry.end = Return(result);
   return f.finish(signature: _returnsReference);
 }
 

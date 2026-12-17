@@ -27,16 +27,15 @@ Fragment compileFunction(
 }) => _Emitter(function, symbolOf, isolated).emit(symbol);
 
 /// Supply the ordinary System V result without establishing a call frame.
-Uint8List? leafInstructions(LirFunction function) {
+Fragment? inlineFragment(LirFunction function, Map<String, int> isolated) {
   final emitter = _Emitter(
     function,
     (d) => d.name,
-    const {},
+    isolated,
     fallThrough: true,
   );
   if (!emitter.alloc.canFallThrough) return null;
-  final code = emitter.emit('');
-  return code.relocations.isEmpty ? code.code : null;
+  return emitter.emit('');
 }
 
 final class _Emitter(

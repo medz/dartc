@@ -137,7 +137,9 @@ assembleProgram(
   // A single-use leaf placed in its caller has no remaining definition or
   // call relocation. Its name must not become a dynamic library import.
   if (prefix != null && prefix.inlined.isNotEmpty) {
-    imports.removeAll(prefix.inlined.keys.map((site) => site.$2));
+    for (final (_, name) in prefix.inlined.keys) {
+      if (name != HeapEntry.reserve.symbol) imports.remove(name);
+    }
   }
   final used = _requests.intersection(imports);
   for (final r in (prefix?.relocations ?? const <Relocation>[]).followedBy(

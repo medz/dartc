@@ -91,6 +91,7 @@ void main() {
           caller,
           separate,
           calledFromLegacy: separate,
+          guardedReservations: {'freshAdd': options.optimizations.isNotEmpty},
           inlinedFromLegacy: {
             if (options.optimizations.isNotEmpty)
               for (final name in leaves) ('relay', name),
@@ -98,6 +99,7 @@ void main() {
           options: options,
           callsToLegacy: const {
             ('work', 'relay'),
+            ('trail', 'freshAdd'),
             ('route', 'Scale.apply'),
             ('transit', 'below'),
             ('relayObject', 'pick'),
@@ -345,6 +347,7 @@ final class Scale(final int k) implements Op {
 }
 int key(Op op) => op.hashCode;
 ${mixed ? 'void' : 'int'} observedValue(int n) => n + 42;
+Add freshAdd(int i) { ${once('return Add(i);')} }
 $_loops
 int route(Op op, int n) => op.apply(n + 1) + n;
 
@@ -394,7 +397,7 @@ int trail(int n) {
   Add? previous;
   var sum = 0;
   for (var i = 0; i < n + 2; i++) {
-    final item = Add(i);
+    final item = freshAdd(i);
     if (previous != null) sum += previous.k;
     previous = item;
   }

@@ -14,17 +14,15 @@ const maxParameters = 8;
 /// takes one slot and each distinct saved register needs at least one value.
 const maxValues = 4096;
 
-/// Emit the same ABI result directly in the caller, with no return.
-Uint8List? leafInstructions(LirFunction function) {
-  final code = FunctionEmitter(
-    function,
-    '',
-    (d) => d.name,
-    fallThrough: true,
-  ).emit();
-  if (code == null || code.relocations.isNotEmpty) return null;
-  return code.code;
-}
+/// Emit a frame-free fragment with a single fall-through exit.
+Fragment? inlineFragment(LirFunction function, Map<String, int> isolated) =>
+    FunctionEmitter(
+      function,
+      '',
+      (d) => d.name,
+      isolated: isolated,
+      fallThrough: true,
+    ).emit();
 
 /// Compiles [function] to the code of [symbol], following the AArch64
 /// procedure call standard. It calls each function by the symbol [symbolOf]

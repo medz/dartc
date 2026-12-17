@@ -7,7 +7,7 @@ import 'package:test/test.dart';
 void main() {
   test('a single leaf moves a branch, a retained call and its root map', () {
     final leaf = (Arm64Assembler()..constant(0, 0x12345678)).finish().text;
-    final calls = LeafCalls({'outer'}, (_) => leaf.bytes);
+    final calls = NativeCalls({'outer'}, (_) => leaf.bytes);
     final a = Arm64Assembler(calls), end = CodeLabel();
     final frame = a.managedFrame({}, (i) => i);
     a

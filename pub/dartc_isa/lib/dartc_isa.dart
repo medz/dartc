@@ -21,7 +21,17 @@ final class Assembly(
 
 /// A stream of selected instructions with physical register operands.
 /// Targets expose their own arithmetic, conditions and addressing modes.
-abstract base class Assembler([final LeafCalls? leaves]) {
+abstract base class Assembler([final NativeCalls? calls]) {
+  final _requests = <int, int>{};
+
+  /// A bound label invalidates the literal. Never infer a byte count
+  /// from an instruction elsewhere in the stream or from another edge.
+  void noteRequest(String symbol, int sizeRegister) {
+    if (calls?.reservation?.symbol == symbol) {
+      if (literalOf(sizeRegister) case final bytes?) _requests[offset] = bytes;
+    }
+  }
+
   int get offset;
   List<int> get preserved;
   final safepoints = <Safepoint>[];

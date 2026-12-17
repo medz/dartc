@@ -112,7 +112,7 @@ final class const Memory._(
 
 /// x86-64 instructions with register numbers 0 to 15 in each bank.
 /// Local branch widths are chosen when all labels are bound.
-final class X64Assembler([super.leaves]) extends Assembler {
+final class X64Assembler([super.calls]) extends Assembler {
   static const rax = 0, rcx = 1, rdx = 2, rbx = 3, rsp = 4, rbp = 5;
   static const rsi = 6, rdi = 7, r8 = 8, r9 = 9, r10 = 10, r11 = 11;
 
@@ -128,7 +128,7 @@ final class X64Assembler([super.leaves]) extends Assembler {
 
   @override
   Assembly finish([Map<String, int> symbols = const {}]) {
-    final calls = CallLayout.expand(leaves, _bytes, symbols, _refs, x64: true);
+    final calls = CallLayout.expand(this, _bytes, symbols, _refs, x64: true);
     final branches = calls == null
         ? _branches
         : [
@@ -490,6 +490,7 @@ final class X64Assembler([super.leaves]) extends Assembler {
 
   @override
   void call(String symbol) {
+    noteRequest(symbol, rsi);
     _byte(0xe8);
     _symbol(.call32, symbol);
   }

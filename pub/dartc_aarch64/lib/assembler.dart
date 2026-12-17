@@ -39,7 +39,7 @@ enum Neon(final int opcode) {
 
 /// A64 instructions on physical registers. X and SIMD registers are each
 /// numbered from zero. Memory displacements and code positions are in bytes.
-final class Arm64Assembler([super.leaves]) extends Assembler {
+final class Arm64Assembler([super.calls]) extends Assembler {
   static const frame = a64.frame, stack = a64.sp;
   final _words = CodePages();
   final _branches = <(int, CodeLabel, int)>[];
@@ -53,7 +53,7 @@ final class Arm64Assembler([super.leaves]) extends Assembler {
 
   @override
   Assembly finish([Map<String, int> symbols = const {}]) {
-    var layout = CallLayout.expand(leaves, _words, symbols, _refs, x64: false);
+    var layout = CallLayout.expand(this, _words, symbols, _refs, x64: false);
     if (layout != null) {
       final at = layout.offset;
       for (final (pc, label, bits) in _branches) {
@@ -355,6 +355,7 @@ final class Arm64Assembler([super.leaves]) extends Assembler {
 
   @override
   void call(String symbol) {
+    noteRequest(symbol, 1);
     _refs.add(Relocation(offset, .call26, symbol));
     _emit(a64.call(0));
   }

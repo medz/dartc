@@ -1,23 +1,27 @@
 part of 'allocation.dart';
 
 extension LeafLayout on RegisterAllocation {
-  /// A call site supplies no frame or return address. Require a unique
-  /// fall-through exit, registers only and no transfer out of the body.
+  // The one fall-through exit provides the ABI result. A tail edge
+  // may lead back to the site's original call. It needs no frame here.
+  bool _exit(BasicBlock<WordOp> block) => switch (block.end) {
+    Return(:final value) => !tailCalls.contains(value),
+    _ => false,
+  };
+
   bool get canFallThrough =>
       !calls &&
-      tailCalls.isEmpty &&
       saved.isEmpty &&
       slots == 0 &&
       bufferBytes == 0 &&
-      function.blocks.where((b) => b.end is Return).length == 1;
+      function.blocks.where(_exit).length == 1;
 
   List<BasicBlock<WordOp>> fallThroughOrder() {
     final blocks = layout();
-    if (blocks.last.end is Return) return blocks;
+    if (_exit(blocks.last)) return blocks;
     return [
       for (final b in blocks)
-        if (b.end is! Return) b,
-      blocks.singleWhere((b) => b.end is Return),
+        if (!_exit(b)) b,
+      blocks.singleWhere(_exit),
     ];
   }
 }

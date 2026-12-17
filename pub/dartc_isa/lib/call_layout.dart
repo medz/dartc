@@ -4,34 +4,66 @@ part of 'dartc_isa.dart';
 /// The caller has already placed arguments in the platform ABI registers.
 /// [body] supplies only self-contained, frame-free instructions, without
 /// the final return. The site records their actual location after relaxation.
-final class LeafCalls(
+final class NativeCalls(
   final Set<String> callers,
-  final Uint8List? Function(String) body,
-);
+  final Uint8List? Function(String) body, {
+  final ({String symbol, Uint8List? Function(int bytes) guard})? reservation,
+});
 
-/// Expand a single direct call only when it consumes the sole reference
-/// to its target. Local edges and all metadata use the same offset map.
+/// Drop a final tail jump to leave the original call at exactly the same
+/// relative position. A successful claim jumps past the call. No other
+/// relocation, spill, saved register or register move can survive the join.
+Uint8List? callInstructions(
+  Fragment code,
+  String? fallback, {
+  required bool x64,
+}) {
+  final refs = code.relocations;
+  final bytes = code.code;
+  if (fallback == null) return refs.isEmpty ? bytes : null;
+  if (refs.length != 1) return null;
+  final ref = refs.single;
+  if (!ref.kind.isCall ||
+      ref.symbol != fallback ||
+      ref.addend != 0 ||
+      ref.offset != bytes.length - 4) {
+    return null;
+  }
+  final pc = ref.offset - (x64 ? 1 : 0);
+  if (x64
+      ? bytes[pc] != 0xe9
+      : ByteData.sublistView(bytes).getUint32(pc, .little) != 0x14000000) {
+    return null;
+  }
+  return Uint8List.sublistView(bytes, 0, pc);
+}
+
+/// An inline leaf consumes its target’s sole reference. A reservation
+/// leaves its collecting call in place. Local edges, calls and metadata
+/// use the same offset map.
 final class CallLayout._(final CodePages code, final List<Relocation> refs) {
+  final _removed = <int>{};
   final _edits = <(int, int)>[];
   final _sites = <(String, String), InlineSite>{};
 
   static CallLayout? expand(
-    LeafCalls? calls,
+    Assembler assembler,
     CodePages source,
     Map<String, int> symbols,
     List<Relocation> refs, {
     required bool x64,
   }) {
+    final calls = assembler.calls;
     if (calls == null) return null;
-    final once = <String, Relocation?>{};
+    final seen = <String>{}, shared = <String>{};
     for (final r in refs) {
-      once[r.symbol] = once.containsKey(r.symbol) ? null : r;
+      if (!seen.add(r.symbol)) shared.add(r.symbol);
     }
     final starts = symbols.entries.toList()
       ..sort((a, b) => a.value.compareTo(b.value));
-    final sites = <Relocation, (int, String, Uint8List)>{};
+    final sites = <Relocation, (int, String, Uint8List, bool)>{};
     var i = 0;
-    for (final r in once.values.nonNulls) {
+    for (final r in refs) {
       if (!r.kind.isCall || r.addend != 0) continue;
       // A tail jump shares the x64 relocation but has no continuation.
       final pc = r.offset - (x64 ? 1 : 0);
@@ -40,22 +72,30 @@ final class CallLayout._(final CodePages code, final List<Relocation> refs) {
         i++;
       }
       if (i == 0 || !calls.callers.contains(starts[i - 1].key)) continue;
-      final bytes = calls.body(r.symbol);
-      if (bytes != null) sites[r] = (pc, starts[i - 1].key, bytes);
+      final request = assembler._requests[pc];
+      if (request == null && shared.contains(r.symbol)) continue;
+      final bytes = request != null
+          ? calls.reservation!.guard(request)
+          : calls.body(r.symbol);
+      if (bytes != null) {
+        sites[r] = (pc, starts[i - 1].key, bytes, request != null);
+      }
     }
     if (sites.isEmpty) return null;
     final result = CallLayout._(
       CodePages(),
-      refs.where((r) => !sites.containsKey(r)).toList(),
+      refs.where((r) => sites[r]?.$4 ?? true).toList(),
     );
     var from = 0;
-    for (final MapEntry(key: r, value: (pc, owner, bytes)) in sites.entries) {
+    for (final MapEntry(key: r, value: (pc, owner, bytes, keep))
+        in sites.entries) {
       result.code.append(source, from, pc);
       result._sites[(owner, r.symbol)] = (pc: result.code.length, bytes: bytes);
+      if (!keep) result._removed.add(r.offset + 4);
       for (final byte in bytes) {
         result.code.byte(byte);
       }
-      from = r.offset + 4;
+      from = keep ? pc : r.offset + 4;
       result._edits.add((from, result.code.length - from));
     }
     result.code.append(source, from, source.length);
@@ -85,7 +125,6 @@ final class CallLayout._(final CodePages code, final List<Relocation> refs) {
     int Function(int)? relax,
   }) {
     int at(int pc) => relax?.call(offset(pc)) ?? offset(pc);
-    final removed = {for (final (end, _) in _edits) end};
     return Assembly(
       TextSection.take(
         text,
@@ -96,7 +135,7 @@ final class CallLayout._(final CodePages code, final List<Relocation> refs) {
         ],
         [
           for (final p in safepoints)
-            if (!removed.contains(p.offset)) p.at(at(p.offset)),
+            if (!_removed.contains(p.offset)) p.at(at(p.offset)),
         ],
         {
           for (final MapEntry(:key, :value) in _sites.entries)
