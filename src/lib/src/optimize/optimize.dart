@@ -3,12 +3,10 @@ import 'package:dartc_compiler/hir.dart';
 
 import 'calls.dart';
 import 'class_flow.dart';
-import 'dead.dart';
 import 'facts.dart' show classesOfMade;
 import 'literals.dart';
 import 'rewriter.dart';
 import 'scalar.dart';
-import 'threading.dart';
 
 /// How often each function is made anew.
 const _rounds = 2;
@@ -38,27 +36,22 @@ HirModule optimizeProgram(
     exposesFields: false,
     decidesTypes: calls.decidesTypes,
   );
-  final literals = calls.devirtualizes ? proveLiterals(module) : null;
   for (var round = 0; round < _rounds; round++) {
-    final receivers = round > 0 && calls.devirtualizes
-        ? receiverClasses(module)
-        : const <HirFunction, HirClass?>{};
-    // What fields hold in the whole program stays true as functions change.
-    final fields = round > 0 && calls.devirtualizes
-        ? classesOfFields(module)
-        : const <HirField, Set<HirClass>>{};
-    for (final function in calleesFirst(module)) {
-      threadJumps(function.blocks);
-      final blocks = removeDead(
-        rewrite(
-          function,
-          module,
-          calls,
-          receivers[function],
-          round == 0 ? literals?.calls ?? const {} : const {},
-          round == 0 ? literals?.booleans[function] ?? const {} : const {},
-          fields,
-        ).first,
+    final literals = round == 0 && calls.devirtualizes
+        ? proveLiterals(module)
+        : null;
+    final facts = round > 0 && calls.devirtualizes ? classFacts(module) : null;
+    final receivers = facts == null ? null : receiverClasses(module);
+    final fields = facts?.fields ?? const <HirField, Set<HirClass>>{};
+    for (final function in calleesFirst(facts?.functions ?? module.functions)) {
+      final blocks = rewrite(
+        function,
+        module,
+        calls,
+        receivers?[function],
+        literals?.calls ?? const {},
+        literals?.booleans[function] ?? const {},
+        fields,
       );
       final replaced = enabled.contains(Optimization.scalarReplace)
           ? replaceLocalObjects(blocks)
@@ -67,18 +60,15 @@ HirModule optimizeProgram(
       // What fields of objects that are gone held is known now, and nothing
       // after the last round would use it.
       if (round == _rounds - 1 && !identical(replaced, blocks)) {
-        threadJumps(function.blocks);
         function.redefine(
-          removeDead(
-            rewrite(
-              function,
-              module,
-              local,
-              receivers[function],
-              const {},
-              const {},
-              fields,
-            ).first,
+          rewrite(
+            function,
+            module,
+            local,
+            receivers?[function],
+            const {},
+            const {},
+            fields,
           ),
         );
       }
@@ -120,8 +110,8 @@ HirModule _withoutUnused(HirModule module) {
               entry.key: entry.value,
         },
   };
-  return module.withReachability(
-    module.functions.where(found.contains),
+  return module.retainReachable(
+    found.contains,
     dispatch,
     classes: _orderClasses(module.classes, dispatch.values),
   );

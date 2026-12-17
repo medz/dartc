@@ -1,4 +1,4 @@
-import 'package:dartc_compiler/heap.dart' show outputBufferBytes;
+import 'package:dartc_compiler/heap.dart' show CallBlock, outputBufferBytes;
 import 'package:dartc_compiler/native.dart' show ManagedHeap;
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/lir.dart';
@@ -31,10 +31,12 @@ final class MachineLowering(
   bool usesProcess = false;
 
   /// Whether it uses the word at [nativeFrameSymbol].
-  bool keepsNativeFrame = false;
+  bool get keepsNativeFrame =>
+      _calls.output.isolate.offsets.containsKey(nativeFrameSymbol);
 
   /// Whether it calls functions of C, and which ones it names.
-  bool callsNative = false;
+  bool get callsNative =>
+      _calls.output.isolate.offsets.containsKey(callBlockSymbol);
   final nativeFunctions = <String>{};
   final dartFunctions = <String, HirLeafFunction>{};
 
@@ -52,9 +54,6 @@ final class MachineLowering(
 
   /// Whether C can call the functions of the Dart API.
   bool usesApi = false;
-
-  /// Whether it uses the buffer at [bufferSymbol].
-  bool usesBuffer = false;
 
   /// What some give the addresses of.
   static const _symbols = <HirMachineOp, String>{
@@ -75,7 +74,12 @@ final class MachineLowering(
 
   /// Remembers what [op] needs.
   void _note(HirMachineOp op) {
-    if (op == .nativeFrame || op == .callNative) keepsNativeFrame = true;
+    if (op == .nativeFrame || op == .callNative) {
+      _calls.output.reserve(nativeFrameSymbol, 8);
+    }
+    if (op == .callBlock || op == .callNative) {
+      _calls.output.reserve(callBlockSymbol, CallBlock.size);
+    }
     if (op.providesNativeApi) usesApi = true;
     if (op.providesNativeMessageEntry ||
         op == .newNativePort ||
@@ -162,7 +166,7 @@ final class MachineLowering(
         block.add(callSystem('bzero', arguments));
         return null;
       case .outputBuffer:
-        usesBuffer = true;
+        _calls.output.reserve(bufferSymbol, outputBufferBytes);
         return symbol(bufferSymbol);
       case .write:
         writesOutput = true;
@@ -240,12 +244,10 @@ final class MachineLowering(
         block.add(Call(waitPostedSymbol, LirSignature([.i64]), arguments));
         return null;
       case .callBlock:
-        callsNative = true;
         return block.add(
           Convert(.ptrToInt, block.add(SymbolAddress(callBlockSymbol))),
         );
       default:
-        callsNative = true;
         final address = block.add(Convert(.intToPtr, arguments.single));
         block.add(Call(callNativeSymbol, callNativeSignature, [address]));
         return null;

@@ -3,22 +3,6 @@ import 'instruction.dart';
 import 'module.dart';
 import 'value.dart';
 
-/// Readable text for a whole module.
-String printModule(LirModule module) => [
-  for (final object in module.statics)
-    'object ${object.name}: ${object.bytes.length} bytes'
-        '${object.references.entries.map((e) => ', ${e.key}: ${e.value}').join()}'
-        '${object.writable ? ', writable' : ''}',
-  for (final table in module.tables)
-    'table ${table.name}: ${table.functions.join(', ')}',
-  for (final data in module.data)
-    'data ${data.name}: ${data.bytes.length} bytes'
-        '${data.writable ? ', writable' : ''}',
-  for (final external in module.externals)
-    'external ${external.name}${external.signature}',
-  ...module.functions.map(printFunction),
-].join('\n');
-
 /// Readable text for one function, stable across runs.
 String printFunction(LirFunction function) => _Printer(function).run();
 

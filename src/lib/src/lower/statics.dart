@@ -20,9 +20,12 @@ const typeTestsPrefix = '.is.';
 const firstGlobal = 8;
 
 /// Objects that exist from the start of the program.
-final class StaticData(final HirModule module, final ObjectLayout _layout) {
+final class StaticData(
+  final HirModule module,
+  final ObjectLayout _layout,
+  final LirModule output,
+) {
   final _constants = <HirConstObject, String>{};
-  final _objects = <LirStatic>[];
   final _tests = <HirTypeTest, ClassTest>{};
   int _sparseTests = 0;
   final _testBytes = <Uint8List>[];
@@ -42,7 +45,7 @@ final class StaticData(final HirModule module, final ObjectLayout _layout) {
       for (final global in _globals) {
         _set(words, _offsets[global]!, global.initial);
       }
-      _objects.add(words.build(globalsSymbol, isolated: true));
+      output.addObject(words.build(globalsSymbol, isolated: true));
     }
   }
 
@@ -60,7 +63,10 @@ final class StaticData(final HirModule module, final ObjectLayout _layout) {
       return ClassRange(first, passing.length);
     }
     final index = _sparseTests++, bit = index % 8;
-    if (bit == 0) _testBytes.add(Uint8List(_layout.classes.length));
+    if (bit == 0) {
+      output.stable.add(_testSymbol(_testBytes.length));
+      _testBytes.add(Uint8List(_layout.classes.length));
+    }
     final bytes = _testBytes.last, mask = 1 << bit;
     for (final class_ in passing) {
       bytes[_layout.numberOf(class_)!] |= mask;
@@ -74,9 +80,6 @@ final class StaticData(final HirModule module, final ObjectLayout _layout) {
   List<LirData> get tables => [
     for (final (i, bytes) in _testBytes.indexed) LirData(_testSymbol(i), bytes),
   ];
-
-  /// Every object, once the program's functions are lowered.
-  List<LirStatic> get objects => _objects;
 
   /// The number of globals that hold references.
   int get rootCount =>
@@ -94,7 +97,7 @@ final class StaticData(final HirModule module, final ObjectLayout _layout) {
         words.references[8 + _layout.numberOf(class_)! * 8] = symbol;
       }
     });
-    _objects.add(words.build(_sealedSymbol));
+    output.addObject(words.build(_sealedSymbol));
     return _sealedSymbol;
   }();
 
@@ -131,7 +134,7 @@ final class StaticData(final HirModule module, final ObjectLayout _layout) {
     }
     final symbol = '.const.${_constants.length}';
     // Those it refers to took their numbers already.
-    _objects.add(words.build(symbol, isDartConstant: true));
+    output.addObject(words.build(symbol, isDartConstant: true));
     return symbol;
   });
 

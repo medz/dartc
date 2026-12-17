@@ -10,15 +10,20 @@ typedef _Classes = Set<HirClass>?;
 HirModule flowClasses(HirModule module) =>
     (_ClassFlow(module).._solve())._resolved();
 
-/// The classes of the objects that fields of [module] can hold, where they
-/// are known and not only null.
-Map<HirField, Set<HirClass>> classesOfFields(HirModule module) {
+/// Limit the next rewrite to live callers. Other bodies remain available
+/// until dispatch has been resolved, including for speculative inlining.
+({List<HirFunction> functions, Map<HirField, Set<HirClass>> fields}) classFacts(
+  HirModule module,
+) {
   final flow = _ClassFlow(module).._solve();
-  return {
-    for (final MapEntry(:key, :value) in flow._fields.entries)
-      if (value._classes case final classes? when classes.isNotEmpty)
-        key: classes,
-  };
+  return (
+    functions: module.functions.where(flow._live.containsKey).toList(),
+    fields: {
+      for (final MapEntry(:key, :value) in flow._fields.entries)
+        if (value._classes case final classes? when classes.isNotEmpty)
+          key: classes,
+    },
+  );
 }
 
 /// Virtual call receivers are non-null. The facts track their possible classes.
@@ -32,13 +37,15 @@ final class _ClassFlow(final HirModule input) {
   final _sites = <HirVirtualCall, List<_Site>>{};
   final _unknownCalls = <(HirSelector, HirTypeTest?), _UnknownCalls>{};
 
-  void _solve() {
-    for (final root in entryPoints(input)) {
-      final body = _body(root);
-      for (final parameter in root.entry.parameters) {
-        if (parameter.type == .reference) body.value(parameter).add(null);
-      }
+  void _root(HirFunction root) {
+    final body = _body(root);
+    for (final parameter in root.entry.parameters) {
+      if (parameter.type == .reference) body.value(parameter).add(null);
     }
+  }
+
+  void _solve() {
+    entryPoints(input).forEach(_root);
     for (final global in input.globals) {
       if (global.initial case final HirConstObject object) _constant(object);
     }
@@ -75,7 +82,7 @@ final class _ClassFlow(final HirModule input) {
     for (final function in rewritten) {
       useDirectCalls(function, direct);
     }
-    return input.withReachability(input.functions.where(_live.containsKey), {
+    return input.retainReachable(_live.containsKey, {
       for (final key in input.dispatch.keys) key: ?rows[key],
     });
   }
@@ -159,6 +166,9 @@ final class _ClassFlow(final HirModule input) {
         _virtual(body, instruction);
       case HirCall(target: final HirFunction target):
         _call(body, instruction, target, virtual: false);
+      case HirCall(target: HirLeafFunction(:final calls)):
+        calls.forEach(_root);
+        if (instruction.type == .reference) body.value(instruction).add(null);
       case HirNew(:final target) ||
           HirNewArray(:final target) ||
           HirBox(:final target):

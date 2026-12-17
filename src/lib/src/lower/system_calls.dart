@@ -11,24 +11,13 @@ const systemBufferSymbol = '.system', systemBufferBytes = 96;
 const _formatSymbol = '.format', _format = '%.*g\x00';
 
 /// What systems do in different ways.
-sealed class SystemCalls(final Target target) {
-  factory of(Target target) => switch (target.system) {
-    .macos => MacosCalls(target),
-    .linux => LinuxCalls(target),
+sealed class SystemCalls(final Target target, final LirModule output) {
+  factory of(Target target, LirModule output) => switch (target.system) {
+    .macos => MacosCalls(target, output),
+    .linux => LinuxCalls(target, output),
   };
 
-  bool _usesBuffer = false, _usesFormat = false;
-
-  /// What is used.
-  List<LirData> get data => [
-    if (_usesBuffer)
-      LirData(
-        systemBufferSymbol,
-        List.filled(systemBufferBytes, 0),
-        isolated: true,
-      ),
-    if (_usesFormat) LirData(_formatSymbol, _format.codeUnits),
-  ];
+  bool _usesFormat = false;
 
   /// Nanoseconds since 1970, or since some time that never changes.
   LirValue realTime(LirBlock block);
@@ -74,7 +63,7 @@ sealed class SystemCalls(final Target target) {
   );
 
   LirValue _buffer(LirBlock block, int offset) {
-    _usesBuffer = true;
+    output.reserve(systemBufferSymbol, systemBufferBytes);
     final start = block.add(SymbolAddress(systemBufferSymbol));
     return block.add(PtrAdd(start, block.add(ConstInt(offset))));
   }
@@ -93,7 +82,7 @@ sealed class SystemCalls(final Target target) {
   }
 }
 
-final class MacosCalls(super.target) extends SystemCalls {
+final class MacosCalls(super.target, super.output) extends SystemCalls {
   @override
   LirValue realTime(LirBlock block) => _time(block, 0);
 
@@ -156,7 +145,7 @@ final class MacosCalls(super.target) extends SystemCalls {
   }
 }
 
-final class LinuxCalls(super.target) extends SystemCalls {
+final class LinuxCalls(super.target, super.output) extends SystemCalls {
   static const _realClock = 0, _steadyClock = 1;
 
   @override
@@ -197,7 +186,10 @@ final class LinuxCalls(super.target) extends SystemCalls {
     LirValue address,
     int size,
   ) {
-    _usesFormat = true;
+    if (!_usesFormat) {
+      output.addData(LirData(_formatSymbol, _format.codeUnits));
+      _usesFormat = true;
+    }
     block.add(
       callSystem('snprintf', [
         address,

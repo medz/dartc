@@ -17,7 +17,6 @@ import 'support.dart';
 final class FunctionEmitter(
   final LirFunction function,
   final Machine _machine,
-  final Set<String> _fixedRoots,
 ) {
   final _labels = <LirBlock, CodeLabel>{};
   late final _registers = _machine.registers;
@@ -30,7 +29,7 @@ final class FunctionEmitter(
   late final _nonHeap = nonHeapRoots(
     function,
     _liveness.referencesAcrossCalls,
-    _fixedRoots,
+    _machine.isolated,
   );
   late final _allocation = Allocation(
     _liveness,

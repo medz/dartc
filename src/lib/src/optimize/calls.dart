@@ -5,19 +5,20 @@ import 'facts.dart';
 import 'return_classes.dart';
 import 'rewriter.dart';
 
-/// What a function calls, and others use.
-Iterable<HirCalling> callsOf(HirFunction function) => [
+/// Direct calls, including those that can throw to a local handler.
+Iterable<HirCall> _directCalls(HirFunction function) => [
   for (final block in function.blocks) ...[
-    ...block.instructions.whereType<HirCalling>(),
-    if (block.terminator case HirInvoke(:final call)) call,
+    for (final instruction in block.instructions)
+      if (instruction is HirCall) instruction,
+    if (block.terminator case HirInvoke(call: final HirCall call)) call,
   ],
 ];
 
-/// The functions of [module] such that those that a function calls come before
+/// The functions of [roots] such that those that a function calls come before
 /// it, apart from calls around.
-List<HirFunction> calleesFirst(HirModule module) {
+List<HirFunction> calleesFirst(Iterable<HirFunction> roots) {
   final order = <HirFunction>[], visited = <HirFunction>{};
-  for (final root in module.functions) {
+  for (final root in roots) {
     if (!visited.add(root)) continue;
     final stack = [(root, _targets(root).iterator)];
     while (stack.isNotEmpty) {
@@ -34,10 +35,7 @@ List<HirFunction> calleesFirst(HirModule module) {
 }
 
 Iterable<HirFunction> _targets(HirFunction function) =>
-    callsOf(function)
-        .whereType<HirCall>()
-        .map((call) => call.target)
-        .whereType<HirFunction>();
+    _directCalls(function).map((call) => call.target).whereType<HirFunction>();
 
 /// The entry points that can be called from outside the program's HIR.
 Set<HirFunction> entryPoints(HirModule module, {bool includeImports = true}) =>
@@ -82,7 +80,7 @@ Map<HirFunction, HirClass?> receiverClasses(HirModule module) {
     row.forEach((receiver, target) => add(target, receiver));
   }
   for (final caller in module.functions) {
-    for (final call in callsOf(caller).whereType<HirCall>()) {
+    for (final call in _directCalls(caller)) {
       final target = call.target;
       if (target is! HirFunction ||
           target.parameters.firstOrNull != HirType.reference) {
@@ -290,13 +288,13 @@ final class Calls(
     final known = _shapes[function];
     if (known != null) return known;
     // Calls around of it tell nothing.
-    _shapes[function] = (
+    _shapes[function] = const (
       size: 1 << 20,
       hasCalls: true,
       callsWhenHot: true,
-      tested: const [],
-      fields: const [],
-      lengths: const [],
+      tested: [],
+      fields: [],
+      lengths: [],
       made: null,
       returns: true,
     );
@@ -309,26 +307,46 @@ final class Calls(
     _returns.changed(function);
   }
 
+  bool _callsNonReturning(HirBlock block) {
+    for (final op in block.instructions) {
+      if (op case HirCall(target: final HirFunction target)
+          when !_shapeOf(target).returns) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Values whose class or value can simplify a call or test.
+  void _testedBy(HirInstruction instruction, Set<HirValue> tested) {
+    switch (instruction) {
+      case HirIsInstance(:final object) || HirHasClass(:final object):
+        tested.add(object);
+      case HirVirtualCall(:final selector, :final receiver)
+          when !_onlyTargets.containsKey(selector):
+        tested.add(receiver);
+      case HirCall(:final HirFunction target, :final arguments):
+        final shape = _shapeOf(target);
+        if (shape.size > _simpler) return;
+        for (final i in shape.tested) {
+          tested.add(arguments[i]);
+        }
+      default:
+        break;
+    }
+  }
+
   _Shape _measure(HirFunction function) {
     const tooMuch = 1 << 20;
-    final cold = coldBlocks(
-      function.blocks,
-      (block) => block.instructions.any(
-        (i) => switch (i) {
-          HirCall(target: final HirFunction target) => !_shapeOf(
-            target,
-          ).returns,
-          _ => false,
-        },
-      ),
-    );
-    var size = 0, callsWhenHot = false;
+    final cold = coldBlocks(function.blocks, _callsNonReturning);
+    var size = 0, hasCalls = false, callsWhenHot = false;
+    final tested = <HirValue>{};
+    // Drop an argument as soon as it escapes beyond a field access.
     final fields = <HirValue, int>{
-      for (final p in function.entry.parameters) p: 0,
+      if (exposesFields)
+        for (final p in function.entry.parameters) p: 0,
     };
-    Map<HirValue, int>? lengths;
-    // An object that hot code only reads and writes gains from being local.
-    final escaping = <HirValue>{};
+    Map<HirParameter, int>? lengths;
     final results = <HirClass?>{};
     for (final block in function.blocks) {
       if (block.terminator case HirReturn(:final value)
@@ -341,32 +359,37 @@ final class Calls(
       }
       final hot = !cold.contains(block);
       final end = block.terminator!;
-      if (hot) {
-        // A box is an allocation, which the caller may unbox again.
-        callsWhenHot |=
-            end is HirInvoke ||
-            block.instructions.any((i) => i is HirCalling && i is! HirBox);
-        escaping
-          ..addAll(end.inputs)
-          ..addAll([for (final edge in end.edges) ...edge.arguments]);
+      if (end is HirBranch) tested.add(end.condition);
+      if (hot && exposesFields) {
+        end.inputs.forEach(fields.remove);
+        for (final edge in end.edges) {
+          edge.arguments.forEach(fields.remove);
+        }
       }
-      var own = block.terminator is HirJump ? 0 : 1;
-      if (block.terminator case HirInvoke(:final call)) own += _costOf(call);
+      var own = end is HirJump ? 0 : 1;
+      if (end is HirInvoke) {
+        hasCalls = true;
+        callsWhenHot |= hot;
+        own += _costOf(end.call);
+      }
       for (final instruction in block.instructions) {
-        if (instruction case HirLoad(:final object) || HirStore(:final object)
-            when exposesFields && hot && fields.containsKey(object)) {
-          fields[object] = fields[object]! + 1;
+        if (instruction is HirCalling) {
+          hasCalls = true;
+          // A box is an allocation, which the caller may unbox again.
+          callsWhenHot |= hot && instruction is! HirBox;
         }
-        if (instruction case HirLength(:final array)
-            when exposesFields && hot && fields.containsKey(array)) {
-          (lengths ??= {})[array] = (lengths[array] ?? 0) + 1;
-        }
-        if (hot) {
-          escaping.addAll(switch (instruction) {
-            HirLoad() => const [],
-            HirStore(:final value) => [value],
-            _ => instruction.inputs,
-          });
+        _testedBy(instruction, tested);
+        if (hot && exposesFields) {
+          switch (instruction) {
+            case HirLoad(:final object) || HirStore(:final object):
+              if (fields[object] case final count?) fields[object] = count + 1;
+              if (instruction is HirStore) fields.remove(instruction.value);
+            case HirLength(array: final HirParameter array):
+              (lengths ??= {})[array] = (lengths[array] ?? 0) + 1;
+              fields.remove(array);
+            default:
+              instruction.inputs.forEach(fields.remove);
+          }
         }
         own += _needsFrame(instruction) ? tooMuch : _costOf(instruction);
       }
@@ -375,14 +398,13 @@ final class Calls(
     }
     final made = results.length == 1 ? results.single : null;
     late final constructs = made != null && _hasOnlyForwardEdges(function);
-    final tested = _testedValues(function);
     final testedFields = {
       for (final op in tested.whereType<HirLoad>()) op.object,
     };
     final parameters = function.entry.parameters.indexed;
     return (
       size: size,
-      hasCalls: callsOf(function).isNotEmpty,
+      hasCalls: hasCalls,
       callsWhenHot: callsWhenHot,
       tested: [
         for (final (i, p) in parameters)
@@ -402,10 +424,12 @@ final class Calls(
       // its field also has the same budget as a test of a direct argument.
       fields: [
         for (final (i, p) in parameters)
-          if (fields[p]! > 0 &&
-              !escaping.contains(p) &&
-              size - fields[p]! - _allocationCost <=
-                  (constructs || testedFields.contains(p) ? _simpler : _small))
+          if (fields[p] case final count?
+              when count > 0 &&
+                  size - count - _allocationCost <=
+                      (constructs || testedFields.contains(p)
+                          ? _simpler
+                          : _small))
             i,
       ],
     );
@@ -421,33 +445,6 @@ final class Calls(
       }
     }
     return true;
-  }
-
-  /// The values of [function] whose values or classes it branches on.
-  Set<HirValue> _testedValues(HirFunction function) {
-    final tested = <HirValue>{};
-    for (final block in function.blocks) {
-      for (final instruction in block.instructions) {
-        switch (instruction) {
-          case HirIsInstance() || HirHasClass():
-            tested.add(instruction.inputs.first);
-          // Knowing the class gains nothing where only one function is called.
-          case HirVirtualCall(:final selector, :final inputs)
-              when !_onlyTargets.containsKey(selector):
-            tested.add(inputs.first);
-          case HirCall(:final HirFunction target, :final arguments):
-            final shape = _shapeOf(target);
-            if (shape.size > _simpler) continue;
-            tested.addAll(shape.tested.map((i) => arguments[i]));
-          default:
-            break;
-        }
-      }
-      if (block.terminator case HirBranch(:final condition)) {
-        tested.add(condition);
-      }
-    }
-    return tested;
   }
 
   static const _allocationCost = 2;

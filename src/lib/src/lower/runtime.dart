@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/lir.dart';
 
@@ -18,7 +20,7 @@ List<LirFunction> runtimeFunctions(
 
 /// What checks of the stack read.
 LirStatic stackLimit() =>
-    LirStatic(stackLimitSymbol, List.filled(8, 0), isolated: true);
+    LirStatic(stackLimitSymbol, Uint8List(8), isolated: true);
 
 /// Finds out how far the stack may reach.
 void setStackLimit(LirBlock block, LirValue start) {

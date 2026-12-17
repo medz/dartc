@@ -72,10 +72,13 @@ abstract class Arm64Operations(@override final Arm64Assembler assembler)
 
   void address(int d, String symbol) {
     if (isolated[symbol] case final at?) {
-      if (!Arm64Assembler.isAddable(at)) {
-        throw StateError('The data of isolates is too large.');
+      if (Arm64Assembler.isAddable(at)) {
+        assembler.addSigned(d, registers.isolate, at);
+      } else {
+        assembler
+          ..constant(d, at)
+          ..add(d, registers.isolate, d);
       }
-      assembler.addSigned(d, registers.isolate, at);
     } else {
       assembler.address(d, symbol);
     }

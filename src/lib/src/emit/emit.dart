@@ -9,7 +9,6 @@ import 'code.dart';
 import 'function.dart';
 import 'machine.dart';
 import 'places.dart';
-import 'roots.dart';
 import 'stack_maps.dart';
 import 'support.dart';
 import 'x64/machine.dart';
@@ -24,37 +23,35 @@ Future<EmittedCode> emitCode(
   String? entry,
   SsaCodeContract? contract,
 }) async {
-  assert(verifyModule(module));
-  checkSupported(module);
-  final externals = {for (final external in module.externals) external.name};
+  late final verifier = LirVerifier();
+  final support = Support();
   final armStubs = <String, int>{};
   final machine = switch (target.architecture) {
     .arm64 => Arm64Machine(Arm64Assembler(), armStubs),
     .x64 => X64Machine(X64Assembler()),
   };
-  final isolate = _isolateData(module);
+  final isolate = module.isolate;
   machine.isolated = isolate.offsets;
   final functions = <String, int>{textSymbol: 0};
   final targets = <ThrowTarget>[];
   final places = <(int, CallPlace)>[];
-  final fixed = fixedRoots(module);
 
-  if (machine is Arm64Machine) {
-    _emitArm64DispatchStubs(module, machine, armStubs);
-    functions.addAll(armStubs);
-  }
-  while (module.functions.isNotEmpty) {
-    final function = module.functions.removeFirst();
-    if (armStubs.containsKey(function.name)) continue;
+  await for (final function in module.functions) {
+    assert(verifier.check(function));
+    support.check(function);
     functions[function.name] = machine.offset;
     if (function.dispatchStub case final dispatch?) {
+      armStubs[function.name] = machine.offset;
       machine.emitDispatchStub(dispatch);
       continue;
     }
-    final emitter = FunctionEmitter(function, machine, fixed)..emit();
+    final emitter = FunctionEmitter(function, machine)..emit();
     places.addAll(emitter.places);
     targets.addAll(emitter.throwTargets);
   }
+  assert(verifier.finish(module));
+  support.finish(module.externals);
+  final externals = {for (final external in module.externals) external.name};
   _nativeEntries(module, functions, machine, externals);
   final code = machine.assembler.finish(functions);
   if (code.finalOffset case final offset?) {
@@ -86,26 +83,12 @@ Future<EmittedCode> emitCode(
       ..addAll(image.constants),
     zeroFill: image.zeroFill,
     tables: {for (final t in module.tables) t.name: t.functions},
-    objects: _objects(module, isolate.object, target.system),
+    objects: _objects(module, target.system),
     buildIdSymbol: referenced.contains(buildIdSymbol) ? buildIdSymbol : null,
     textSymbol: textSymbol,
     exports: {for (final name in module.exports.keys) name: _exported(name)},
   );
   return (object: object, entry: image.entry, owned: owned);
-}
-
-/// Gives ARM64 calls their dispatch targets before choosing a call form.
-void _emitArm64DispatchStubs(
-  LirModule module,
-  Arm64Machine machine,
-  Map<String, int> stubs,
-) {
-  for (final function in module.functions) {
-    if (function.dispatchStub case final stub?) {
-      stubs[function.name] = machine.offset;
-      machine.emitDispatchStub(stub);
-    }
-  }
 }
 
 /// Updates code addresses after the assembler has chosen branch widths.
@@ -141,47 +124,32 @@ Map<String, Uint8List> _constants(
   if (referenced.contains(placesSymbol)) placesSymbol: encodePlaces(places),
 };
 
-/// The objects of [module] that exist from the start, with [isolate], the data
+/// The objects of [module] that exist from the start, with the data
 /// of the first isolate, if there is any.
-Map<String, DataFragment> _objects(
-  LirModule module,
-  DataFragment? isolate,
-  OperatingSystem system,
-) => {
-  for (final data in module.data)
-    if (data.writable && !data.isolated)
-      data.name: DataFragment(data.bytes, const {}, writable: true),
-  isolateSymbol: ?isolate,
-  for (final object in module.statics)
-    if (!object.isolated)
-      object.name: DataFragment(
-        object.bytes,
-        object.references,
-        writable: object.writable,
-        alignment: system == .macos && object.isDartConstant ? 8 : 16,
-        spacing: 16,
-      ),
-};
+Map<String, DataFragment> _objects(LirModule module, OperatingSystem system) =>
+    {
+      for (final data in module.data)
+        if (data.writable && !data.isolated)
+          data.name: DataFragment(data.bytes, const {}, writable: true),
+      if (module.isolate.offsets.isNotEmpty)
+        isolateSymbol: DataFragment(
+          module.isolate.bytes,
+          module.isolate.references,
+          writable: true,
+        ),
+      for (final object in module.statics)
+        if (!object.isolated)
+          object.name: DataFragment(
+            object.bytes,
+            object.references,
+            writable: false,
+            alignment: system == .macos && object.isDartConstant ? 8 : 16,
+            spacing: 16,
+          ),
+    };
 
 /// The function that C calls for what is called [name].
 String _exported(String name) => '.exported.$name';
-
-/// The data that each isolate has a copy of, in one object, and where each
-/// symbol of it is there.
-({Map<String, int> offsets, DataFragment? object}) _isolateData(
-  LirModule module,
-) {
-  final (:bytes, :references, :offsets) = isolateData(
-    module.data,
-    module.statics,
-  );
-  return (
-    offsets: offsets,
-    object: offsets.isEmpty
-        ? null
-        : DataFragment(bytes, references, writable: true),
-  );
-}
 
 void _nativeEntries(
   LirModule module,

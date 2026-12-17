@@ -1,9 +1,9 @@
-import 'dart:collection';
 import 'dart:typed_data';
 
 import 'package:dartc_compiler/native.dart' show ManagedHeap;
 
 import 'block.dart';
+import 'isolate_data.dart';
 import 'value.dart';
 
 /// A native transfer that looks up the target of a virtual call.
@@ -51,7 +51,9 @@ final class LirData(
   bool writable = false,
   final bool isolated = false,
 }) {
-  final Uint8List bytes = Uint8List.fromList(bytes).asUnmodifiableView();
+  final Uint8List bytes =
+      (bytes is Uint8List ? bytes : Uint8List.fromList(bytes))
+          .asUnmodifiableView();
   final bool writable = writable || isolated;
 }
 
@@ -95,9 +97,8 @@ const nativeFrameSymbol = '.nativeFrame';
 /// [references] gives the objects that [bytes], which are zero there, refer to.
 final class LirStatic(
   final String name,
-  List<int> bytes, {
+  Uint8List bytes, {
   Map<int, String> references = const {},
-  bool writable = false,
 
   /// Whether this is an immutable instance of a Dart class.
   final bool isDartConstant = false,
@@ -105,8 +106,7 @@ final class LirStatic(
   /// Whether each isolate has a copy of its own, which is writable.
   final bool isolated = false,
 }) {
-  final Uint8List bytes = Uint8List.fromList(bytes).asUnmodifiableView();
-  final bool writable = writable || isolated;
+  final Uint8List bytes = bytes.asUnmodifiableView();
   final Map<int, String> references = .unmodifiable(references);
 }
 
@@ -116,32 +116,36 @@ final class LirTable(final String name, Iterable<String> functions) {
   final List<String> functions = .unmodifiable(functions);
 }
 
-/// A closed set of functions, external functions and data.
-final class LirModule({
-  final ManagedHeap? heap,
-  required final Queue<LirFunction> functions,
-  Iterable<LirExternal> externals = const [],
-  Iterable<LirData> data = const [],
-  Iterable<LirTable> tables = const [],
-  Iterable<LirStatic> statics = const [],
+/// Functions are consumed once. Only declarations needed by later functions
+/// or the linker live beyond the handoff to the emitter.
+final class LirModule() {
+  late final Stream<LirFunction> functions;
+  final isolate = IsolateData();
+  final statics = <LirStatic>[];
+  final data = <LirData>[];
+  final stable = <String>{};
+  ManagedHeap? heap;
+  late final List<LirTable> tables;
+  late final List<LirExternal> externals;
+  late final Map<String, String> exports;
+  late final Map<String, String> entries;
 
-  /// Functions of C by their names, and what does their work, which takes the
-  /// addresses of the block of the call and of what is passed on the stack.
-  final Map<String, String> exports = const {},
+  void addObject(LirStatic object) {
+    statics.add(object);
+    if (object.isolated) {
+      isolate.add(object.name, object.bytes, object.references);
+    }
+  }
 
-  /// Functions of C that only the program gives out, by their symbols, and
-  /// what does their work, as for [exports].
-  final Map<String, String> entries = const {},
-}) {
-  final List<LirStatic> statics = .unmodifiable(statics);
-  final List<LirTable> tables = .unmodifiable(tables);
+  void addData(LirData part) {
+    data.add(part);
+    if (!part.writable || part.isolated) stable.add(part.name);
+    if (part.isolated) isolate.add(part.name, part.bytes);
+  }
 
-  final List<LirExternal> externals = .unmodifiable(externals);
-  final List<LirData> data = .unmodifiable(data);
-
-  /// Signatures of everything callable by name.
-  late final Map<String, LirSignature> signatures = .unmodifiable({
-    for (final external in externals) external.name: external.signature,
-    for (final function in functions) function.name: function.signature,
-  });
+  /// Claim an isolate-local slot before the first function that uses it.
+  void reserve(String name, int size) {
+    if (isolate.offsets.containsKey(name)) return;
+    addData(LirData(name, Uint8List(size), isolated: true));
+  }
 }

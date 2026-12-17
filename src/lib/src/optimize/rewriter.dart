@@ -2,6 +2,7 @@ import 'package:dartc_compiler/graph.dart';
 import 'package:dartc_compiler/hir.dart';
 
 import 'cold.dart';
+import 'dead.dart';
 import 'emitter.dart';
 import 'facts.dart';
 import 'threading.dart';
@@ -65,8 +66,9 @@ List<HirBlock> rewrite(
   Map<HirParameter, bool> entryBooleans = const {},
   Map<HirField, Set<HirClass>> fieldClasses = const {},
 ]) {
+  threadJumps(function.blocks);
   final emitter = Emitter(module, literalCalls, fieldClasses);
-  final entry = emitter.newBlock(function.parameters);
+  final entry = HirBlock(function.parameters);
   final scope = Scope();
   if (receiver != null) scope.setClasses(entry.parameters.first, {receiver});
   emitter.place = (block: entry, scope: scope, memory: Memory());
@@ -87,7 +89,7 @@ List<HirBlock> rewrite(
     handler: null,
     onReturn: (value) => emitter.end(HirReturn(value)),
   ).copy(arguments);
-  return emitter.blocks;
+  return removeDead(entry);
 }
 
 /// Adds the body of a function at a place.
@@ -138,8 +140,9 @@ final class _BodyCopy(
   /// that block's parameters first.
   HirEdge _past(HirEdge edge) {
     final passed = edge.target;
-    final (:branch, :using) = _decided[passed] ?? (branch: null, using: null);
-    if (branch == null) return edge;
+    final decision = _decided[passed];
+    if (decision == null) return edge;
+    final (:branch, :using) = decision;
     final index = passed.parameters.indexOf(branch.condition as HirParameter);
     final way = (edge.arguments[index] as HirConst).value == true
         ? branch.ifTrue
@@ -159,47 +162,50 @@ final class _BodyCopy(
 
   /// The parameters of [block], after those of a block that edges go past to
   /// it.
-  List<HirParameter> _parametersOf(HirBlock block) => [
-    ...?_passed[block]?.parameters,
-    ...block.parameters,
-  ];
+  List<HirParameter> _parametersOf(HirBlock block) {
+    final before = _passed[block];
+    return before == null
+        ? block.parameters
+        : [...before.parameters, ...block.parameters];
+  }
 
   /// The new blocks of those that several edges enter.
-  final _merges = <HirBlock, HirBlock>{};
+  late final _merges = <HirBlock, HirBlock>{};
 
   /// Where blocks go on that one edge enters.
-  final _places = <HirBlock, Place>{};
+  late final _places = <HirBlock, Place>{};
 
   /// What is known at the end of blocks.
-  final _ends = <HirBlock, Scope>{};
+  late final _ends = <HirBlock, Scope>{};
 
   void copy(List<HirValue> arguments) {
     for (final (i, parameter) in _function.entry.parameters.indexed) {
       _values[parameter] = arguments[i];
     }
-    for (final block in _dominators.order) {
+    final blocks = _function.blocks;
+    final order = blocks.length == 1 ? blocks : _dominators.order;
+    final cold = coldBlocks(order);
+    for (final block in order) {
       if (!_enter(block)) continue;
-      _isCold = _cold.contains(block);
+      _isCold = cold.contains(block);
       for (final instruction in block.instructions) {
         final value = _add(instruction);
         if (!_emitter.isReachable) break;
         if (value != null) _values[instruction] = value;
       }
       if (!_emitter.isReachable) continue;
-      _ends[block] = _emitter.place!.scope;
-      _terminate(block.terminator!);
+      final end = block.terminator!;
+      if (end.edges.isNotEmpty) _ends[block] = _emitter.place!.scope;
+      _terminate(end);
     }
   }
-
-  /// The blocks after which only throws come, which are not worth much code.
-  late final _cold = coldBlocks(_dominators.order);
 
   bool _isCold = false;
 
   /// Goes to where [block] is, if it can be reached.
   bool _enter(HirBlock block) {
     if (block == _function.entry) return true;
-    if (_places[block] case final place?) {
+    if (_places.remove(block) case final place?) {
       _emitter.place = place;
       return true;
     }
@@ -348,16 +354,14 @@ final class _BodyCopy(
       Place placeOf(HirBlock block, {required bool holds}) => (
         block: block,
         scope: _emitter.scopeAfter(before.scope, block, test, holds: holds),
-        memory: before.memory.copy(),
+        memory: Memory(before.memory),
       );
-      final first = _emitter.blocks.length;
-      final here = _emitter.newBlock(), elsewhere = _emitter.newBlock();
+      final here = HirBlock(), elsewhere = HirBlock();
       _emitter.place = placeOf(here, holds: true);
       final result = _callFor(call, target, ending);
       // The fallback still needs the virtual call. Pay for a speculative
       // branch only when its specialized body removes the call outright.
       if (speculates && !_straightLine(here)) {
-        _emitter.discardFrom(first);
         _emitter.place = before;
         dropped = true;
         continue;
@@ -396,16 +400,10 @@ final class _BodyCopy(
   HirValue? _make(HirCalling made, Handler? ending) {
     if (ending == null) return _emitter.add(made);
     final Place(:scope, :memory, block: _) = _emitter.place!;
-    final next = _emitter.newBlock([?made.type]);
-    _emitter
-      ..addOutside(made)
-      ..end(
-        HirInvoke(
-          made,
-          HirEdge(next),
-          HirEdge(ending.target, ending.arguments),
-        ),
-      );
+    final next = HirBlock([?made.type]);
+    _emitter.end(
+      HirInvoke(made, HirEdge(next), HirEdge(ending.target, ending.arguments)),
+    );
     memory.clear();
     _emitter.place = (block: next, scope: Scope(scope), memory: memory);
     return next.parameters.firstOrNull;
@@ -446,7 +444,7 @@ final class _BodyCopy(
       _emitter.place = place;
       return value;
     }
-    final after = _emitter.newBlock([?type]);
+    final after = HirBlock([?type]);
     for (final (place, value) in ways) {
       place.block.end(HirJump(HirEdge(after, [?value])));
     }
@@ -455,7 +453,7 @@ final class _BodyCopy(
   }
 
   /// The new block of [target], which several edges enter.
-  HirBlock _mergeOf(HirBlock target) => _merges[target] ??= _emitter.newBlock([
+  HirBlock _mergeOf(HirBlock target) => _merges[target] ??= HirBlock([
     for (final parameter in _parametersOf(target))
       if (!_aliases.containsKey(parameter)) parameter.type,
   ]);
@@ -501,10 +499,10 @@ final class _BodyCopy(
       return HirEdge(_mergeOf(target), _mergeArguments(target, arguments));
     }
     final Place(:scope, :memory, block: _) = _emitter.place!;
-    final next = _emitter.newBlock();
+    final next = HirBlock();
     _bind(target, arguments);
     final inner = _emitter.scopeAfter(scope, next, condition, holds: holds);
-    _places[target] = (block: next, scope: inner, memory: memory.copy());
+    _places[target] = (block: next, scope: inner, memory: Memory(memory));
     return HirEdge(next);
   }
 
@@ -579,7 +577,7 @@ final class _BodyCopy(
     }
     // Several calls may be made there, so only what dominates all is known.
     final scope = _emitter.place!.scope;
-    final next = _emitter.newBlock(const [.reference, .reference]);
+    final next = HirBlock(const [.reference, .reference]);
     _bind(target, [...next.parameters, ...arguments]);
     _places[target] = (block: next, scope: Scope(scope), memory: Memory());
     return (target: next, arguments: const []);

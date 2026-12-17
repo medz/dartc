@@ -55,7 +55,7 @@ final class HirFunction(
     _canInterrupt = canInterrupt;
   }
 
-  /// Calls and dispatch tables still need the signature after lowering.
+  /// Discard the body while preserving its signature and identity.
   void releaseBody() => _blocks = null;
 
   /// Replaces the body by one that does the same.
@@ -155,14 +155,24 @@ final class HirModule(
   });
   final List<HirFunction> functions = .unmodifiable(functions);
 
-  /// Keeps these functions and virtual rows, with optional new class numbers.
-  HirModule withReachability(
-    Iterable<HirFunction> functions,
+  Iterable<HirFunction> _retain(bool Function(HirFunction) live) sync* {
+    for (final function in functions) {
+      if (live(function)) {
+        yield function;
+      } else {
+        function.releaseBody();
+      }
+    }
+  }
+
+  /// Discards unreachable bodies and keeps the surviving virtual rows.
+  HirModule retainReachable(
+    bool Function(HirFunction) live,
     Map<HirSelector, Map<HirClass, HirFunction>> dispatch, {
     Iterable<HirClass>? classes,
   }) => HirModule(
     main,
-    functions,
+    _retain(live),
     classes: classes ?? this.classes,
     dispatch: dispatch,
     globals: globals,

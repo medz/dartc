@@ -16,7 +16,6 @@ const _longer = {
   'src/lib/src/hir/verify.dart _checkInstruction': 84,
   'src/lib/src/lir/fold.dart foldFunction': 91,
   'src/lib/src/lower/function.dart _instruction': 96,
-  'src/lib/src/lower/lower.dart lowerProgram': 81,
   'src/lib/src/lower/machine.dart lower': 108,
   'src/lib/src/lower/native_ports.dart _makeNativePort': 85,
   'src/lib/src/lower/native_ports.dart _postToPort': 85,
@@ -26,7 +25,7 @@ const _longer = {
 };
 
 /// Deleting a legacy caller lowers these counts.
-const _legacy = (files: 310, lines: 53603);
+const _legacy = (files: 310, lines: 53549);
 
 /// The files of this repository matching [patterns], without the official
 /// sources.

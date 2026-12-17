@@ -4,33 +4,44 @@ import 'package:dartc_compiler/hir.dart';
 /// Lets jumps in [blocks] go past blocks that only branch, where it is known
 /// which way.
 void threadJumps(List<HirBlock> blocks) {
-  final outside = _usedOutside(blocks);
+  if (!blocks.any(_onlyBranches)) return;
+  final outside = _usersOutside(blocks);
   bool canPass(HirBlock block) =>
-      block.instructions.isEmpty &&
-      block.terminator is HirBranch &&
-      !block.parameters.any(outside.contains);
+      _onlyBranches(block) && !outside.containsKey(block);
   for (final block in blocks) {
     final end = block.terminator!;
-    if (end is! HirJump && end is! HirBranch) continue;
-    final edges = [for (final edge in end.edges) _thread(edge, canPass)];
-    if (edges.indexed.every((e) => identical(e.$2, end.edges[e.$1]))) continue;
-    block.terminator = switch (end) {
-      HirBranch(:final condition) => HirBranch(condition, edges[0], edges[1]),
-      _ => HirJump(edges.single),
-    };
+    if (end is HirJump) {
+      final edge = _thread(end.edge, canPass);
+      if (edge != end.edge) block.terminator = HirJump(edge);
+    } else if (end is HirBranch) {
+      final yes = _thread(end.ifTrue, canPass);
+      final no = _thread(end.ifFalse, canPass);
+      if (yes != end.ifTrue || no != end.ifFalse) {
+        block.terminator = HirBranch(end.condition, yes, no);
+      }
+    }
   }
 }
 
-/// The parameters of [blocks] that other blocks use.
-Set<HirParameter> _usedOutside(List<HirBlock> blocks) {
+bool _onlyBranches(HirBlock block) =>
+    block.instructions.isEmpty && block.terminator is HirBranch;
+
+/// Other blocks that need a parameter of a branch we might bypass.
+Map<HirBlock, Set<HirBlock>> _usersOutside(List<HirBlock> blocks) {
   final owners = {
     for (final block in blocks)
-      for (final parameter in block.parameters) parameter: block,
+      if (_onlyBranches(block))
+        for (final parameter in block.parameters) parameter: block,
   };
-  final result = <HirParameter>{};
+  if (owners.isEmpty) return const {};
+  final result = <HirBlock, Set<HirBlock>>{};
   for (final block in blocks) {
     void use(HirValue value) {
-      if (value is HirParameter && owners[value] != block) result.add(value);
+      if (value is HirParameter) {
+        if (owners[value] case final owner? when owner != block) {
+          (result[owner] ??= {}).add(block);
+        }
+      }
     }
 
     for (final instruction in block.instructions) {
@@ -77,20 +88,18 @@ typedef Decided = ({HirBranch branch, HirBlock? using});
 /// those use the parameters, so that the parameters can be given to it alone.
 Map<HirBlock, Decided> decidedBranches(Dominators<HirBlock> dominators) {
   final order = dominators.order;
+  if (!order.any(
+    (block) => _onlyBranches(block) && block.parameters.isNotEmpty,
+  )) {
+    return const {};
+  }
   final rank = {for (final (i, block) in order.indexed) block: i};
   final entering = <HirBlock, List<(HirBlock, HirEdge)>>{};
-  final users = <HirParameter, Set<HirBlock>>{};
+  late final users = _usersOutside(order);
   for (final block in order) {
     final end = block.terminator!;
     for (final edge in end.edges) {
       (entering[edge.target] ??= []).add((block, edge));
-    }
-    for (final value in [
-      for (final instruction in block.instructions) ...instruction.inputs,
-      ...end.inputs,
-      for (final edge in end.edges) ...edge.arguments,
-    ]) {
-      if (value is HirParameter) (users[value] ??= {}).add(block);
     }
   }
   final decided = <HirBlock, Decided>{};
@@ -115,16 +124,16 @@ Map<HirBlock, Decided> decidedBranches(Dominators<HirBlock> dominators) {
           !entering[block]!.every(isConstant)) {
         continue;
       }
-      final outside = {
-        for (final parameter in block.parameters) ...?users[parameter],
-      }..remove(block);
-      final using = ways.where(
-        (way) => outside.every((user) => dominators.dominates(way, user)),
-      );
-      if (outside.isEmpty) {
+      final outside = users[block];
+      if (outside == null) {
         decided[block] = (branch: branch, using: null);
-      } else if (using.isNotEmpty) {
-        decided[block] = (branch: branch, using: using.first);
+      } else {
+        for (final way in ways) {
+          if (outside.every((user) => dominators.dominates(way, user))) {
+            decided[block] = (branch: branch, using: way);
+            break;
+          }
+        }
       }
     }
   }

@@ -14,7 +14,7 @@ final class Emitter(
   /// The classes of what fields hold, where the whole program tells them.
   final Map<HirField, Set<HirClass>> _fieldClasses = const {},
 ]) {
-  final List<HirBlock> blocks = [];
+  late final _emit = add;
 
   /// Where code is added, or null where it never comes.
   Place? place;
@@ -28,72 +28,81 @@ final class Emitter(
     _ => null,
   };
 
-  HirBlock newBlock([Iterable<HirType> parameters = const []]) {
-    final block = HirBlock(parameters);
-    blocks.add(block);
-    return block;
-  }
-
-  /// Removes a path that has not been connected to its caller.
-  void discardFrom(int first) {
-    for (var i = first; i < blocks.length; i++) {
-      final block = blocks[i];
-      _placed.removeAll(block.instructions);
-      if (block.terminator case HirInvoke(:final call)) _placed.remove(call);
-    }
-    blocks.removeRange(first, blocks.length);
-  }
-
   /// Adds [instruction], unless its value is known.
   HirValue add(HirInstruction instruction) {
-    final known = _known(instruction);
+    final Place(:block, :scope, :memory) = place!;
+    final key = keyOf(instruction);
+    final known = key != null
+        ? scope[key]
+        : switch (instruction) {
+            HirLoad(:final field, :final object) => memory.field(field, object),
+            HirLoadGlobal(:final global) => memory.global(global),
+            _ => null,
+          };
     if (known != null) return known;
-    final reduced = _answer(instruction) ?? reduce(instruction);
-    if (reduced is! HirInstruction || _isPlaced(reduced)) return reduced;
-    if (!identical(reduced, instruction)) return add(reduced);
-    return _place(instruction);
+    if (instruction case HirRefine(:final value, :final classes)
+        when _isKnownAs(value, classes)) {
+      return value;
+    }
+    if (_answer(instruction) case final answer?) {
+      return block.add(HirConst(answer));
+    }
+    final reduced = reduce(instruction, _emit);
+    if (!identical(reduced, instruction)) return reduced;
+    block.add(instruction);
+    if (key != null) scope[key] = instruction;
+    switch (instruction) {
+      case HirLoad(:final field, :final object):
+        memory.readField(field, object, instruction);
+      case HirStore(:final field, :final object, :final value):
+        if (field.isFinal) {
+          scope[keyOf(HirLoad(field, object))!] = value;
+        } else {
+          memory.setField(field, object, value);
+        }
+      case HirLoadGlobal(:final global):
+        memory.setGlobal(global, instruction);
+      case HirStoreGlobal(:final global, :final value):
+        memory.setGlobal(global, value);
+      case HirCall() || HirVirtualCall():
+        memory.clear();
+      case HirMachine(:final op) when op != .classNumber:
+        memory.clear();
+      case HirUnbox(:final object):
+        scope[unboxingOf(object)] = instruction;
+      default:
+        break;
+    }
+    return instruction;
   }
-
-  final _placed = Set<HirValue>.identity();
-  bool _isPlaced(HirValue value) => _placed.contains(value);
 
   /// Whether [test] already has an answer, without emitting a guard.
-  bool? holds(HirHasClass test) => switch (_answer(test) ?? _known(test)) {
-    HirConst(value: final bool value) => value,
-    _ => null,
-  };
-
-  HirValue? _known(HirInstruction instruction) {
-    final Place(:scope, :memory) = place!;
-    if (keyOf(instruction) case final key?) return scope[key];
-    return switch (instruction) {
-      HirLoad(:final field, :final object) => memory.field(field, object),
-      HirLoadGlobal(:final global) => memory.global(global),
-      _ => null,
-    };
-  }
+  bool? holds(HirHasClass test) =>
+      _answer(test) ??
+      switch (place!.scope[keyOf(test)!]) {
+        HirConst(value: final bool value) => value,
+        _ => null,
+      };
 
   /// What [instruction] asks about the program or the class of an object.
-  HirValue? _answer(HirInstruction instruction) {
+  bool? _answer(HirInstruction instruction) {
     final Set<HirClass> passing;
     switch (instruction) {
       case HirMachine(op: .canReceiveNativeMessages):
-        return HirConst(_module.hasNativeMessageEntry);
+        return _module.hasNativeMessageEntry;
       case HirMachine(op: .pollsImmediateKill):
-        return HirConst(_module.handleImmediateKill != null);
+        return _module.handleImmediateKill != null;
       case HirIsInstance(:final test):
         passing = _module.tests[test]!;
       case HirHasClass(:final target):
         passing = {target};
-      case HirRefine(:final value, :final classes):
-        return _isKnownAs(value, classes) ? value : null;
       default:
         return null;
     }
     final classes = classesOf(instruction.inputs.single);
     if (classes == null) return null;
-    if (classes.every(passing.contains)) return HirConst(true);
-    return classes.any(passing.contains) ? null : HirConst(false);
+    if (classes.every(passing.contains)) return true;
+    return classes.any(passing.contains) ? null : false;
   }
 
   /// Whether how [value] is made tells that it is of [classes], and not null.
@@ -175,19 +184,15 @@ final class Emitter(
     final inner = Scope(scope);
     if (condition is! HirInstruction) return inner;
     _assume(inner, condition, holds: holds);
-    if (keyOf(condition) case final key?) inner[key] = _constant(block, holds);
+    if (keyOf(condition) case final key?) {
+      inner[key] = block.add(HirConst(holds));
+    }
     if (condition is HirCompare) {
       for (final (implied, value) in impliedBy(condition, holds: holds)) {
-        inner[keyOf(implied)!] = _constant(block, value);
+        inner[keyOf(implied)!] = block.add(HirConst(value));
       }
     }
     return inner;
-  }
-
-  HirConst _constant(HirBlock block, bool value) {
-    final constant = block.add(HirConst(value));
-    addOutside(constant);
-    return constant;
   }
 
   /// Says in [scope] what it means that [condition], on which code depends,
@@ -211,42 +216,9 @@ final class Emitter(
     }
   }
 
-  HirInstruction _place(HirInstruction instruction) {
-    final Place(:block, :scope, :memory) = place!;
-    block.add(instruction);
-    _placed.add(instruction);
-    if (keyOf(instruction) case final key?) scope[key] = instruction;
-    switch (instruction) {
-      case HirLoad(:final field, :final object):
-        memory.readField(field, object, instruction);
-      case HirStore(:final field, :final object, :final value):
-        if (field.isFinal) {
-          scope[keyOf(HirLoad(field, object))!] = value;
-        } else {
-          memory.setField(field, object, value);
-        }
-      case HirLoadGlobal(:final global):
-        memory.setGlobal(global, instruction);
-      case HirStoreGlobal(:final global, :final value):
-        memory.setGlobal(global, value);
-      case HirCall() || HirVirtualCall():
-        memory.clear();
-      case HirMachine(:final op) when op != .classNumber:
-        memory.clear();
-      case HirUnbox(:final object):
-        scope[unboxingOf(object)] = instruction;
-      default:
-        break;
-    }
-    return instruction;
-  }
-
   /// Ends the block here.
   void end(HirTerminator terminator) {
     place!.block.end(terminator);
     place = null;
   }
-
-  /// Says that [value] is made in another way.
-  void addOutside(HirValue value) => _placed.add(value);
 }

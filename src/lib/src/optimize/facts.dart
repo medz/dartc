@@ -5,41 +5,37 @@ import 'reduce.dart';
 /// What is known where code is, beyond what is known at a place that every path
 /// to it passes through.
 final class Scope([final Scope? _outer]) {
-  final _known = <Object, HirValue>{};
+  Map<Object, HirValue>? _known;
 
   /// The value known for [key].
   HirValue? operator [](Object key) {
     for (Scope? scope = this; scope != null; scope = scope._outer) {
-      if (scope._known[key] case final value?) return value;
+      if (scope._known?[key] case final value?) return value;
     }
     return null;
   }
 
-  void operator []=(Object key, HirValue value) => _known[key] = value;
+  void operator []=(Object key, HirValue value) => (_known ??= {})[key] = value;
 
-  final _classes = <HirValue, Set<HirClass>>{};
+  Map<HirValue, Set<HirClass>>? _classes;
 
   /// The classes that [value] can be of unless it is null, if they are known.
   Set<HirClass>? classesOf(HirValue value) {
     for (Scope? scope = this; scope != null; scope = scope._outer) {
-      if (scope._classes[value] case final classes?) return classes;
+      if (scope._classes?[value] case final classes?) return classes;
     }
     return classesOfMade(value);
   }
 
   void setClasses(HirValue value, Set<HirClass> classes) =>
-      _classes[value] = classes;
+      (_classes ??= {})[value] = classes;
 }
 
 /// What fields of objects and global variables hold, until something changes
 /// them.
-final class Memory() {
-  Map<(HirField, HirValue), HirValue> _fields = {};
-  Map<HirGlobal, HirValue> _globals = {};
-
-  Memory copy() => Memory()
-    .._fields = Map.of(_fields)
-    .._globals = Map.of(_globals);
+final class Memory([Memory? source]) {
+  final Map<(HirField, HirValue), HirValue> _fields = {...?source?._fields};
+  final Map<HirGlobal, HirValue> _globals = {...?source?._globals};
 
   HirValue? field(HirField field, HirValue object) =>
       _fields[(field, unrefined(object))];
