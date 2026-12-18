@@ -1,0 +1,362 @@
+part of '../dartc_x86_64.dart';
+
+extension on _Emitter {
+  Memory _access(ValueId base, int offset) =>
+      Memory(_read(base, _tmp), offset: alloc.offsetOf(base, offset));
+
+  /// The last read is the only observer's memory operand. Compare
+  /// in place before any outgoing edge copies can change the flags.
+  X64Condition? _branchAt(
+    ValueId id,
+    AccessWidth width,
+    Memory source,
+    ValueId condition,
+    List<(ValueId, WordOp)> ops,
+    int i,
+  ) {
+    if (width == .byte && i + 1 == ops.length && condition == id) {
+      a._compareByteToZero(source);
+      return .notEqual;
+    }
+    if (width != .word ||
+        i + 2 != ops.length ||
+        ops.last.$1 != condition ||
+        source.index != null) {
+      return null;
+    }
+    final op = alloc.comparisons[condition];
+    if (op == null || op.left != id && op.right != id) return null;
+    final reverse = op.left == id;
+    final other = reverse ? op.right : op.left;
+    if (alloc.constants.containsKey(other)) return null;
+    a.compare(_read(other, _other), source);
+    return switch (op) {
+      EqualI64() => .equal,
+      SignedLessI64() => reverse ? .greater : .less,
+      UnsignedLessI64() => reverse ? .above : .below,
+    };
+  }
+
+  /// A constant arm of a diamond can set the result before the test.
+  /// At entry only parameters are live. The test emits no other values,
+  /// so it cannot overwrite the default, nor can the default kill an input.
+  List<BasicBlock<WordOp>> _fallThrough() {
+    final blocks = alloc.fallThroughOrder();
+    if (blocks.length != 4) return blocks;
+    final [entry, work, fallback, join] = blocks;
+    if ((entry.end, work.end, fallback.end)
+        case (
+          Branch(:final yes, :final no),
+          Jump(edge: final done),
+          Jump(edge: final other),
+        )
+        when yes.block == fallback.id &&
+            no.block == work.id &&
+            yes.arguments.isEmpty &&
+            no.arguments.isEmpty &&
+            done.block == join.id &&
+            other.block == join.id &&
+            join.end is Return &&
+            entry.definitions.every((d) => !alloc.needed(d.$1, d.$2)) &&
+            fallback.definitions.every((d) => d.$2 is ConstI64)) {
+      final moves = alloc.edgeMoves(other);
+      if (moves.length == 1 &&
+          moves.single.bits != null &&
+          moves.single.to == const Location.inRegister(_ax) &&
+          !entry.parameters.any((p) => alloc.locations[p] == moves.single.to)) {
+        _move(moves.single);
+        labels[fallback.id] = labels[join.id]!;
+        return [entry, work, join];
+      }
+    }
+    return blocks;
+  }
+
+  // Flags have no live range between LIR operations. Use destructive
+  // arithmetic for an expiring operand and LEA for three distinct places.
+  void _add(int d, ValueId left, ValueId right) {
+    if (_immediate(left) != null && _immediate(right) == null) {
+      (left, right) = (right, left);
+    }
+    final base = _read(left, _tmp);
+    if (_immediate(right) case final n?) {
+      if (d == base && (n == 1 || n == -1)) {
+        a._reg(0xff, n > 0 ? 0 : 1, d);
+      } else {
+        a.lea(d, Memory(base, offset: n));
+      }
+    } else {
+      final index = _read(right, _other);
+      if (base == d || index == d) {
+        a.binary(.add, d, base == d ? index : base);
+      } else {
+        a.lea(d, Memory(base, index: index));
+      }
+    }
+  }
+
+  void _subtract(int d, ValueId left, ValueId right) {
+    if (_immediate(right) case final n? when X64Assembler.isImmediate(-n)) {
+      a.lea(d, Memory(_read(left, _tmp), offset: -n));
+    } else if (_immediate(left) == 0) {
+      _into(d, right);
+      a.neg(d);
+    } else {
+      final result = alloc.locations[right] == Location.inRegister(d)
+          ? _tmp
+          : d;
+      _into(result, left);
+      a.binary(.sub, result, _read(right, _other));
+      _copy(d, result);
+    }
+  }
+
+  // Return the first unconsumed definition.
+  int _combine(List<(ValueId, WordOp)> ops, int i) {
+    final (id, op) = ops[i];
+    // DIV writes both words. Its register file reserves RDX even
+    // while the quotient is moved into its allocated location.
+    if (op is UnsignedDivideI64 &&
+        _shift(alloc.constants[op.right]) == null &&
+        alloc.locations[id] != const Location.inRegister(_dx)) {
+      if (alloc.remainder(ops, i) case final result?) {
+        _operation(id, op);
+        _write(result, _dx);
+        return i + 2;
+      }
+    }
+    if ((op is MulI64 || op is AndI64 || op is AddI64 || op is StackSpace) &&
+        alloc.uses(id) == 1) {
+      var j = i + 1;
+      while (j < ops.length && !alloc.needed(ops[j].$1, ops[j].$2)) {
+        j++;
+      }
+      if (j < ops.length && _pair(id, op, ops[j])) return j + 1;
+    }
+    if (alloc.indexedUpdate(ops, i) case final update?) {
+      final at = Memory(
+        update.base,
+        index: update.index,
+        shift: update.words ? 3 : 0,
+      );
+      a.binaryAt(update.set ? .or : .and, at, update.mask);
+      return i + 4;
+    }
+    return op is InitializeWord ? _clear(ops, i, op) : i;
+  }
+
+  // Only non-emitting definitions separate these uses. The single
+  // consumer reads the original operands before overwriting its result.
+  bool _pair(ValueId id, WordOp op, (ValueId, WordOp) next) {
+    final (result, use) = next;
+    final place = alloc.locations[result];
+    if (place == null) return false;
+    final d = place.isRegister ? place.register : _tmp;
+    if (op is MulI64 && use is AddI64 && use.left == id) {
+      final factor = _immediate(op.right);
+      final shift = factor == null ? null : _shift(factor - 1);
+      final offset = _immediate(use.right);
+      if (shift == null || shift > 3 || offset == null) return false;
+      final n = _read(op.left, _tmp);
+      a.lea(d, Memory(n, index: n, shift: shift, offset: offset));
+    } else if (op is AddI64 && use is AddI64 && use.left == id) {
+      final offset = _immediate(use.right);
+      if (offset == null || _immediate(op.right) != null) return false;
+      final base = _read(op.left, _tmp), index = _read(op.right, _other);
+      a.lea(d, Memory(base, index: index, offset: offset));
+    } else if (op is StackSpace && use is AddI64 && use.left == id) {
+      final offset = _immediate(use.right);
+      if (offset == null) return false;
+      final total = alloc.buffers[id]! + offset;
+      if (!X64Assembler.isImmediate(total)) return false;
+      a.lea(d, Memory(_sp, offset: total));
+    } else if (op is AndI64 && use is SelectI64) {
+      final test = alloc.comparisons[use.condition];
+      final mask = _immediate(op.right);
+      if (test is! EqualI64 ||
+          test.left != id ||
+          _immediate(test.right) != 0 ||
+          mask == null ||
+          mask < 0 ||
+          mask > 255) {
+        return false;
+      }
+      final input = _read(op.left, _tmp);
+      // Zeroing the result before TEST preserves its flags for CMOV.
+      // Both the tested byte and the alternative must still be readable.
+      if (_immediate(use.ifTrue) == 0 &&
+          d != input &&
+          alloc.locations[use.ifFalse] != Location.inRegister(d)) {
+        a._reg(0x31, d, d, wide: false);
+        a.testByteImmediate(input, mask);
+        a.moveIf(.notEqual, d, _read(use.ifFalse, _other));
+      } else {
+        a.testByteImmediate(input, mask);
+        _select(d, use.ifTrue, use.ifFalse, .equal);
+      }
+    } else {
+      return false;
+    }
+    if (!place.isRegister) _store(d, place.slot);
+    return true;
+  }
+
+  // The zero test of a difference can branch directly on CMP.
+  X64Condition? _branchOnArithmetic(WordOp op) {
+    if (op is SubI64) return _compare(EqualI64(op.left, op.right)).inverse;
+    if (op is AddI64) {
+      final offset = _immediate(op.right);
+      if (offset != null && X64Assembler.isImmediate(-offset)) {
+        a.binaryImmediate(.cmp, _read(op.left, _tmp), -offset);
+        return .notEqual;
+      }
+    }
+    return null;
+  }
+
+  // XOR must precede the test. No input of the condition or the
+  // surviving alternative may be in the register that it clears.
+  void _choose(int d, ValueId condition, ValueId yes, ValueId no) {
+    final clear = _immediate(yes) == 0;
+    final alternative = clear ? no : yes;
+    bool occupies(ValueId value) =>
+        alloc.locations[value] == Location.inRegister(d);
+    if (d != _tmp &&
+        (clear || _immediate(no) == 0) &&
+        !occupies(alternative) &&
+        !occupies(condition)) {
+      final op = alloc.comparisons[condition];
+      if (op == null || !occupies(op.left) && !occupies(op.right)) {
+        a._reg(0x31, d, d, wide: false);
+        final test = _condition(condition);
+        a.moveIf(clear ? test.inverse : test, d, _read(alternative, _other));
+        return;
+      }
+    }
+    _select(d, yes, no, _condition(condition));
+  }
+
+  void _select(int d, ValueId ifTrue, ValueId ifFalse, X64Condition holds) {
+    if (alloc.locations[ifTrue] == Location.inRegister(d)) {
+      a.moveIf(holds.inverse, d, _read(ifFalse, _other));
+    } else {
+      _into(d, ifFalse);
+      a.moveIf(holds, d, _read(ifTrue, _other));
+    }
+  }
+
+  // XMM15 is reserved for the emitter. MOVUPS permits an unaligned
+  // address and MOVSD writes exactly the last word of an odd run.
+  int _clear(List<(ValueId, WordOp)> ops, int i, InitializeWord first) {
+    var j = i;
+    while (j < ops.length) {
+      final op = ops[j].$2;
+      if (op is! InitializeWord ||
+          op.address != first.address ||
+          op.offset != first.offset + 8 * (j - i) ||
+          _immediate(op.value) != 0) {
+        break;
+      }
+      j++;
+    }
+    if (j - i < 2) return i;
+    const zero = _floatTemp - _xmm;
+    final base = _read(first.address, _tmp);
+    final offset = alloc.offsetOf(first.address, first.offset);
+    Memory at(int k) => Memory(base, offset: offset + 8 * (k - i));
+    a.sse(.pxor, zero, zero);
+    for (var k = i; k + 1 < j; k += 2) {
+      a.storeVector(zero, at(k));
+    }
+    if ((j - i).isOdd) a.store(zero, at(j - 1), float: true);
+    return j;
+  }
+
+  // POPCNT is optional on the baseline target. Sum pairs, nibbles,
+  // then bytes. Multiplication puts the total in the high byte.
+  void _population(int d, ValueId value) {
+    _into(d, value);
+    final shifted = d == _tmp ? _ax : _tmp;
+    if (d == _tmp) _copy(_floatTemp, _ax);
+    void part(int bits) {
+      a
+        ..mov(shifted, d)
+        ..shiftImmediate(.shr, shifted, bits);
+    }
+
+    part(1);
+    a
+      ..constant(_other, 0x5555555555555555)
+      ..binary(.and, shifted, _other)
+      ..binary(.sub, d, shifted);
+    part(2);
+    a
+      ..constant(_other, 0x3333333333333333)
+      ..binary(.and, shifted, _other)
+      ..binary(.and, d, _other)
+      ..binary(.add, d, shifted);
+    part(4);
+    a
+      ..binary(.add, d, shifted)
+      ..constant(_other, 0x0f0f0f0f0f0f0f0f)
+      ..binary(.and, d, _other)
+      ..constant(_other, 0x0101010101010101)
+      ..imul(d, _other)
+      ..shiftImmediate(.shr, d, 56);
+    if (d == _tmp) _copy(_ax, _floatTemp);
+  }
+
+  void _logic(int d, ValueId left, ValueId right, Alu kind) {
+    if (_immediate(right) case final n? when kind == Alu.and) {
+      if (n == 255) {
+        a.extendByte(d, _read(left, _tmp));
+      } else {
+        _into(d, left);
+        // A register AND saves at least three bytes per imm32. Two
+        // such uses pay for loading the six-byte scratch constant.
+        if (n > 127 && alloc.uses(right) > 2) {
+          if (a.literalOf(_other) != n) a.constant(_other, n);
+          a.binary(kind, d, _other);
+        } else {
+          a.binaryImmediate(kind, d, n);
+        }
+      }
+    } else if (alloc.locations[right] == Location.inRegister(d)) {
+      a.binary(kind, d, _read(left, _other));
+    } else {
+      _into(d, left);
+      a.binary(kind, d, _read(right, _other));
+    }
+  }
+
+  void _shiftLeft(int d, ValueId left, ValueId right) {
+    // A single bit needs no fixed count register. Negating it gives
+    // a high mask with the same number of low zeros.
+    final bits = alloc.constants[left];
+    if (bits == 1 || bits == -1) {
+      final index = _read(right, _other);
+      final target = index == d ? _tmp : d;
+      a.binary(.xor, target, target);
+      a.setBit(target, index);
+      if (bits == -1) a.neg(target);
+      _copy(d, target);
+      return;
+    }
+    const cx = X64Assembler.rcx;
+    final count = alloc.locations[right];
+    final save = d != cx && count != const Location.inRegister(cx);
+    // A dying count can share the result. Read it before writing the
+    // destination, unless moving it to RCX would overwrite the input.
+    final aliases = count == Location.inRegister(d);
+    final early =
+        aliases && alloc.locations[left] != const Location.inRegister(cx);
+    final result = d == cx || (aliases && !early) ? _tmp : d;
+    if (!early) _into(result, left);
+    if (save) _copy(_other, cx);
+    _into(cx, right);
+    if (early) _into(result, left);
+    a.shiftByCl(.shl, result);
+    if (save) _copy(cx, _other);
+    _copy(d, result);
+  }
+}

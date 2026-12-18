@@ -1,44 +1,16 @@
 import 'package:dartc_compiler/lir.dart';
 
-/// Static objects whose reachable storage never points into the heap.
-Set<String> fixedRoots(LirModule module) {
-  final mutable = {
-    for (final object in module.statics)
-      if (object.writable && !object.isolated) object.name,
-  };
-  if (mutable.isNotEmpty) {
-    final owners = <String, List<String>>{};
-    for (final object in module.statics) {
-      if (object.writable) continue;
-      for (final target in object.references.values) {
-        (owners[target] ??= []).add(object.name);
-      }
-    }
-    final pending = mutable.toList();
-    while (pending.isNotEmpty) {
-      final roots = owners[pending.removeLast()];
-      if (roots == null) continue;
-      for (final root in roots) {
-        if (mutable.add(root)) pending.add(root);
-      }
-    }
-  }
-  return {
-    for (final object in module.statics)
-      if (!object.writable && !mutable.contains(object.name)) object.name,
-  };
-}
-
 /// References that need no heap tracing, even when passed along an edge.
 Set<LirValue> nonHeapRoots(
   LirFunction function,
   Iterable<LirValue> roots,
-  Set<String> fixed,
+  Map<String, int> isolated,
 ) {
   bool odd(LirValue value) => value is ConstInt && value.value.isOdd;
   bool permanent(LirValue value) => switch (value) {
     ConstNull() => true,
-    StaticObject(:final symbol) => fixed.contains(symbol),
+    // Shared static objects are immutable and refer only to each other.
+    StaticObject(:final symbol) => !isolated.containsKey(symbol),
     Convert(op: .intToRef, operand: ConstInt(:final value)) =>
       value == 0 || value.isOdd,
     Convert(

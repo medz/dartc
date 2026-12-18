@@ -1,4 +1,4 @@
-import 'package:dartc_compiler/heap.dart' show Objects;
+import 'package:dartc_compiler/native.dart' show HeapEntry, ManagedHeap;
 import 'package:dartc_compiler/graph.dart';
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/lir.dart';
@@ -127,15 +127,9 @@ final class FunctionLowering(
       case HirCompare(:final relation, :final left, :final right):
         return operators.compare(relation, _value(left), _value(right));
       case HirNew(:final target):
-        final made = block.add(layout.allocation(block, target));
-        return layout.setClass(block, made, target);
+        return block.add(layout.allocation(block, target));
       case HirNewArray(:final target, :final length):
-        return layout.setClass(
-          block,
-          block.add(layout.allocation(block, target, _value(length))),
-          target,
-          _value(length),
-        );
+        return block.add(layout.allocation(block, target, _value(length)));
       case HirLength() || HirLoadElement() || HirStoreElement():
         return _element(block, instruction);
       case HirNativeFunction(:final name):
@@ -167,7 +161,7 @@ final class FunctionLowering(
             _value(output),
             _value(left),
             _value(right),
-            Objects.headerBytes,
+            ManagedHeap.format.offsetOf(0),
           ),
         );
         return null;
@@ -293,28 +287,14 @@ final class FunctionLowering(
 
   /// A changed old object is scanned once at the next young collection.
   void _remember(LirValue owner, LirValue stored) {
-    final remember = layout.module.remember;
-    if (remember == null ||
-        owner == _covered ||
-        stored is ConstNull ||
-        stored is StaticObject) {
+    if (owner == _covered || stored is ConstNull || stored is StaticObject) {
       return;
     }
-    // The old and dirty bits match the collector's object flags.
-    const old = 8, dirty = 16;
-    final save = LirBlock(), done = LirBlock();
-    final flags = _block.add(Load(.u8, owner, offset: 4));
-    final bits = _block.add(
-      IntBinary(.and, flags, _block.add(ConstInt(old | dirty))),
+    _block.add(
+      callSystem(HeapEntry.rememberOwner.symbol, [
+        _block.add(Convert(.refToInt, owner)),
+      ]),
     );
-    final cleanOld = _block.add(Compare(.eq, bits, _block.add(ConstInt(old))));
-    _block.end(Branch(cleanOld, LirEdge(save), LirEdge(done)));
-    final address = save.add(Convert(.refToInt, owner));
-    save
-      ..add(Call(symbols[remember]!, LirSignature([.i64]), [address]))
-      ..end(Jump(LirEdge(done)));
-    _added.addAll([save, done]);
-    _block = done;
     _covered = owner;
   }
 
@@ -337,7 +317,7 @@ final class FunctionLowering(
 
   /// The call that [calling] makes, not yet part of a block.
   LirCall _call(HirCalling calling) =>
-      _callOnly(calling)..place = _placeOf(calling.place);
+      _callOnly(calling)..place = calling.place;
 
   LirCall _callOnly(HirCalling calling) {
     final block = _block;
@@ -366,6 +346,9 @@ final class FunctionLowering(
           values,
         );
       case HirCall(:final target, :final arguments):
+        if (target is HirLeafFunction) {
+          machine.dartFunctions[target.name] = target;
+        }
         return Call(
           target is HirLeafFunction ? target.name : symbols[target]!,
           signatureOf(target),
@@ -385,15 +368,8 @@ final class FunctionLowering(
 
     LirValue? result;
     switch (call) {
-      case HirNew(:final target) || HirNewArray(:final target):
-        // Objects get their class before they are used.
-        final object = _continue(allocate(_block, _call(call)));
-        result = layout.setClass(
-          _block,
-          object,
-          target,
-          call is HirNewArray ? _value(call.length) : null,
-        );
+      case HirNew() || HirNewArray():
+        result = _continue(allocate(_block, _call(call)));
       case HirBox(:final target, :final value):
         result = _continue(
           _boxes.box(
@@ -438,15 +414,3 @@ final class FunctionLowering(
     }
   }
 }
-
-final _places = Expando<LirPlace>();
-
-/// [place] as LIR tells it.
-LirPlace? _placeOf(HirPlace? place) => place == null
-    ? null
-    : _places[place] ??= LirPlace(
-        place.function,
-        place.uri,
-        place.line,
-        _placeOf(place.outer),
-      );

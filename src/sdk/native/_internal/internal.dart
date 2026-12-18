@@ -1,6 +1,6 @@
-import 'dart:_heap/layout.dart' show Objects, outputBufferBytes;
+import 'dart:_heap/layout.dart' show outputBufferBytes;
 import 'dart:_heap/machine.dart'
-    show addressOf, classNumber, outputBuffer, store8, write;
+    show addressOf, inlineStart, classNumber, outputBuffer, store8, write;
 import 'dart:_heap/objects.dart' as objects;
 
 @patch
@@ -17,7 +17,7 @@ bool get has63BitSmis => true;
 
 @patch
 String allocateOneByteString(int length) =>
-    objects.newCoreArray('_OneByteString', length);
+    objects.newCoreArray('latin1', length);
 
 @patch
 void writeIntoOneByteString(String string, int index, int codePoint) =>
@@ -43,7 +43,7 @@ void copyRangeFromUint8ListToOneByteString(
 ) {
   if (length <= 0) return;
   _moveBytes(
-    addressOf(to) + Objects.elementsOffset + toStart,
+    addressOf(to) + inlineStart() + toStart,
     objects.dataAddress(from) + fromStart,
     length,
   );
@@ -53,7 +53,7 @@ void copyRangeFromUint8ListToOneByteString(
 
 @patch
 String allocateTwoByteString(int length) =>
-    objects.newCoreArray('_TwoByteString', length * 2);
+    objects.newCoreArray('utf16', length * 2);
 
 @patch
 void writeIntoTwoByteString(String string, int index, int codePoint) =>
@@ -66,7 +66,7 @@ List<T> makeListFixedLength<T>(List<T> growableList) =>
 @patch
 List<T> makeFixedListUnmodifiable<T>(List<T> fixedLengthList) {
   final length = fixedLengthList.length;
-  final result = objects.newCoreArray<List<T>>('_ImmutableList', length);
+  final result = objects.newCoreArray<List<T>>('constantList', length);
   for (var i = 0; i < length; i++) {
     objects.storeReference(result, i, fixedLengthList[i]);
   }
@@ -78,16 +78,16 @@ class ClassID {
   @patch
   static int getID(Object? value) => value == null ? -2 : classNumber(value);
   @patch
-  static int get cidArray => objects.coreClassNumber('_List');
+  static int get cidArray => objects.coreClassNumber('list');
   @patch
   static int get cidGrowableObjectArray =>
-      objects.coreClassNumber('_GrowableList');
+      objects.coreClassNumber('growableList');
   @patch
-  static int get cidImmutableArray => objects.coreClassNumber('_ImmutableList');
+  static int get cidImmutableArray => objects.coreClassNumber('constantList');
   @patch
-  static int get cidOneByteString => objects.coreClassNumber('_OneByteString');
+  static int get cidOneByteString => objects.coreClassNumber('latin1');
   @patch
-  static int get cidTwoByteString => objects.coreClassNumber('_TwoByteString');
+  static int get cidTwoByteString => objects.coreClassNumber('utf16');
 }
 
 /// Writes [text] to [file] as UTF-8, with a newline if [isLine].

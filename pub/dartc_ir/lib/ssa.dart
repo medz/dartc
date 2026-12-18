@@ -38,13 +38,41 @@ final class FunctionBody<O>(
   /// The parameters of the function, which are those of its first block.
   List<ValueId> get parameters => blocks.first.parameters;
 
-  /// One more than the largest value number.
-  late final int valueLimit = [
-    for (final block in blocks) ...[
-      for (final value in block.parameters) value.index,
-      for (final (value, _) in block.definitions) value.index,
-    ],
-  ].fold(0, (limit, index) => index < limit ? limit : index + 1);
+  /// Fresh indices in definition order. A rewrite can replace entries
+  /// without affecting the body or a concurrent analysis.
+  Map<BlockId, BasicBlock<O>> indexBlocks() => {
+    for (final b in blocks) b.id: b,
+  };
+
+  Map<ValueId, O> indexDefinitions() => {
+    for (final b in blocks)
+      for (final (id, op) in b.definitions) id: op,
+  };
+
+  /// First block number available to a transformation.
+  int get blockLimit {
+    var limit = 0;
+    for (final b in blocks) {
+      if (b.id.index >= limit) limit = b.id.index + 1;
+    }
+    return limit;
+  }
+
+  /// One more than the largest value number. Avoid a list of all IDs.
+  late final int valueLimit = _valueLimit();
+
+  int _valueLimit() {
+    var limit = 0;
+    for (final b in blocks) {
+      for (final v in b.parameters) {
+        if (v.index >= limit) limit = v.index + 1;
+      }
+      for (final (v, _) in b.definitions) {
+        if (v.index >= limit) limit = v.index + 1;
+      }
+    }
+    return limit;
+  }
 }
 
 /// A [cold] block is rarely run: it keeps its place for analyses, and code
@@ -68,6 +96,17 @@ final class Edge(
 }
 
 sealed class Transfer() {
+  /// Every value read by the terminator, including outgoing arguments.
+  List<ValueId> get inputs => switch (this) {
+    Return(:final value) => [value],
+    Jump(:final edge) => edge.arguments,
+    Branch(:final condition, :final yes, :final no) => [
+      condition,
+      ...yes.arguments,
+      ...no.arguments,
+    ],
+  };
+
   /// The edges that leave the block.
   List<Edge> get edges => const [];
 }

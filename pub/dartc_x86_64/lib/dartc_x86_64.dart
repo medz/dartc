@@ -8,8 +8,10 @@ import 'package:dartc_isa/moves.dart' hide left, right;
 import 'package:dartc_isa/moves.dart' as moves show left, right;
 import 'package:dartc_object/dartc_object.dart';
 
+part 'src/bits.dart';
 part 'src/branches.dart';
 part 'src/emitter.dart';
+part 'src/registers.dart';
 
 enum X64Condition(final int bits) {
   below(2),
@@ -39,6 +41,7 @@ enum Alu(final int bits) {
 }
 
 enum Shift(final int bits) {
+  ror(1),
   shl(4),
   shr(5),
   sar(7),
@@ -109,37 +112,53 @@ final class const Memory._(
 
 /// x86-64 instructions with register numbers 0 to 15 in each bank.
 /// Local branch widths are chosen when all labels are bound.
-final class X64Assembler() extends Assembler {
+final class X64Assembler([super.calls]) extends Assembler {
   static const rax = 0, rcx = 1, rdx = 2, rbx = 3, rsp = 4, rbp = 5;
   static const rsi = 6, rdi = 7, r8 = 8, r9 = 9, r10 = 10, r11 = 11;
 
-  final _bytes = <int>[];
+  final _bytes = CodePages();
   final _refs = <Relocation>[];
   final _branches = <_Branch>[];
+
+  @override
+  List<int> get preserved => preservedWords;
 
   @override
   int get offset => _bytes.length;
 
   @override
   Assembly finish([Map<String, int> symbols = const {}]) {
-    final layout = _Layout(_branches);
-    final code = layout.encode(_bytes, _branches);
-    if (layout.growth == 0) return Assembly(TextSection(code, symbols, _refs));
+    final calls = CallLayout.expand(this, _bytes, symbols, _refs, x64: true);
+    final branches = calls == null
+        ? _branches
+        : [
+            for (final b in _branches)
+              _Branch(calls.offset(b.start), b.opcode, calls.label(b.label)),
+          ];
+    final layout = _Layout(branches);
+    final code = layout.encode(calls?.code ?? _bytes, branches);
+    if (calls != null) {
+      return calls.finish(code, symbols, safepoints, relax: layout.offset);
+    }
+    if (layout.growth == 0) {
+      return Assembly(TextSection.take(code, symbols, _refs, safepoints));
+    }
     final at = layout.offset;
     return Assembly(
-      TextSection(
+      TextSection.take(
         code,
         {for (final entry in symbols.entries) entry.key: at(entry.value)},
         [
           for (final r in _refs)
             Relocation(at(r.offset), r.kind, r.symbol, r.addend),
         ],
+        [for (final p in safepoints) p.at(at(p.offset))],
       ),
       finalOffset: at,
     );
   }
 
-  void _byte(int value) => _bytes.add(value & 255);
+  void _byte(int value) => _bytes.byte(value);
 
   void _int32(int value) {
     _byte(value);
@@ -235,20 +254,49 @@ final class X64Assembler() extends Assembler {
     _opcode(0xb8 | d & 7, 0, d, wide: !zeroExtend);
     _int32(value);
     if (!zeroExtend) _int32(value >> 32);
+    noteLiteral(d, value);
+    _dividend = -1;
   }
 
   @override
-  void mov(int d, int m) => _reg(0x89, m, d);
+  void mov(int d, int m) {
+    final before = offset;
+    _reg(0x89, m, d);
+    noteResultMove(before, d, m);
+    if (keepLiteral(before, d)) {
+      if (d == _dividend) _dividend = -1;
+      if (d == rax) _dividend = m;
+    }
+  }
+
   void extend32(int d, int m, {required bool signed}) =>
       signed ? _reg(0x63, d, m) : _reg(0x8b, d, m, wide: false);
   void moveIf(X64Condition condition, int d, int m) =>
       _reg(0x0f40 | condition.bits, d, m);
-  void binary(Alu op, int d, int m) => _reg(op.bits << 3 | 1, m, d);
+  void binary(Alu op, int d, int m) {
+    final before = offset;
+    _reg(op.bits << 3 | 1, m, d);
+    _keepScratch(before, d);
+  }
+
+  // A scratch immediate can survive unrelated ALU operations. The
+  // dividend pattern, on the other hand, needs adjacent instructions.
+  void _keepScratch(int before, int d) {
+    if (keepLiteral(before, d)) _dividend = -1;
+  }
+
+  void binaryAt(Alu op, Memory at, int m) => _memory(op.bits << 3 | 1, m, at);
   void binaryImmediate(Alu op, int d, int value) {
     if (!isImmediate(value)) throw RangeError.value(value);
+    final at = offset;
     final short = value.bitLength < 8;
-    _reg(short ? 0x83 : 0x81, op.bits, d);
+    // A nonnegative sign-extended mask already clears the high word.
+    // A 32-bit AND has the same result and sign and zero flags.
+    _reg(short ? 0x83 : 0x81, op.bits, d, wide: op != .and || value < 0);
     short ? _byte(value) : _int32(value);
+    if (op == .cmp && keepLiteral(at) && value == -1 && literalOf(d) != null) {
+      _overflowTest = offset;
+    }
   }
 
   void shiftByCl(Shift op, int d) => _reg(0xd3, op.bits, d);
@@ -257,15 +305,104 @@ final class X64Assembler() extends Assembler {
     _byte(count);
   }
 
+  void setBit(int d, int index) => _reg(0x0fab, index, d);
   void neg(int d) => _reg(0xf7, 3, d);
   void divideUnsigned(int m) => _reg(0xf7, 6, m);
-  void idiv(int m) => _reg(0xf7, 7, m);
-  void cqo() => _opcode(0x99, 0, 0);
+  int _dividend = -1, _extended = -1, _overflowTest = -1;
+
+  void _multiplier(int at, int factor) {
+    _bytes.setByte(at, 0x48);
+    _bytes.setByte(at + 1, 0xba);
+    for (var i = 0; i < 8; i++) {
+      final p = at + 2 + i;
+      final byte = factor >> (8 * i);
+      if (p < offset) {
+        _bytes.setByte(p, byte);
+      } else {
+        _byte(byte);
+      }
+    }
+  }
+
+  int _divisionEnd = -1;
+
+  // TEST RAX,-2^30 and JNZ occupy exactly the positive divisor's dead
+  // overflow check and CQO. Let the low product fall through on a hit.
+  void _boundedDivision(int m, int n, int divisor) {
+    final wide = CodeLabel(), done = CodeLabel();
+    const test = [0x48, 0xa9, 0, 0, 0, 0xc0, 0x75];
+    for (var i = 0; i < test.length; i++) {
+      _bytes.setByte(offset - 8 + i, test[i]);
+    }
+    _branches.add(_Branch(offset - 2, 0x75, wide));
+    final shift = 30 + divisor.bitLength;
+    final factor = (1 << shift) ~/ divisor + 1;
+    imulImmediate(rax, n, factor);
+    shiftImmediate(.shr, rax, shift);
+    imulImmediate(rdx, rax, -divisor);
+    binary(.add, rdx, n);
+    _branch(0xeb, done);
+    bind(wide);
+    _opcode(0x99, 0, 0);
+    _reg(0xf7, 7, m);
+    bind(done);
+    _divisionEnd = offset;
+  }
+
+  void idiv(int m) {
+    final n = _dividend;
+    final divisor = literalOf(m);
+    if (divisor != null &&
+        offset == _extended &&
+        m != rax &&
+        n > 0 &&
+        n != rdx) {
+      if (reciprocal(divisor) case (final factor, final bits)) {
+        final at = offset - 2;
+        if (_branches.lastOrNull case _Branch(:final start, opcode: 0x74)
+            when start == _overflowTest && start + 2 == at) {
+          _branches.removeLast();
+          return _boundedDivision(m, n, divisor);
+        }
+        _multiplier(at, factor);
+        _reg(0xf7, 5, rdx);
+        if (factor < 0) binary(.add, rdx, n);
+        mov(rax, n);
+        shiftImmediate(.shr, rax, 63);
+        if (bits > 0) shiftImmediate(.sar, rdx, bits);
+        binary(.add, rax, rdx);
+        imulImmediate(rdx, rax, -divisor);
+        binary(.add, rdx, n);
+        return;
+      }
+    }
+    _reg(0xf7, 7, m);
+  }
+
+  void cqo() {
+    final at = offset;
+    _opcode(0x99, 0, 0);
+    if (keepLiteral(at, rdx)) _extended = offset;
+  }
+
   void imul(int d, int m) => _reg(0x0faf, d, m);
+  void multiplyAt(int d, Memory m) => _memory(0x0faf, d, m);
   void imulImmediate(int d, int m, int value) {
     if (!isImmediate(value)) throw RangeError.value(value);
-    _reg(0x69, d, m);
-    _int32(value);
+    final before = offset;
+    final short = value.bitLength < 8;
+    _reg(short ? 0x6b : 0x69, d, m);
+    short ? _byte(value) : _int32(value);
+    _keepScratch(before, d);
+  }
+
+  // Both scans set ZF on zero with an undefined destination. After BSR
+  // inverting the low six bits maps bit indices to counts and 127 to 64.
+  void _countZeros(int d, int m, int scratch, {required bool trailing}) {
+    constant(scratch, trailing ? 64 : 127);
+    _reg(trailing ? 0x0fbc : 0x0fbd, d, m);
+    moveIf(.equal, d, scratch);
+    if (!trailing) binaryImmediate(.xor, d, 63);
   }
 
   void tzcnt(int d, int m) => _reg(0xf30fbc, d, m);
@@ -280,13 +417,28 @@ final class X64Assembler() extends Assembler {
   void extendByte(int d, int m) =>
       _reg(0x0fb6, d, m, wide: false, byte: m >= 4);
 
-  void lea(int d, Memory at) => _memory(0x8d, d, at);
+  void lea(int d, Memory at) {
+    final before = offset;
+    _memory(0x8d, d, at);
+    _keepScratch(before, d);
+  }
+
   void compare(int n, Memory at) => _memory(0x3b, n, at);
+
+  void _compareByteToZero(Memory at) {
+    _memory(0x80, 7, at, wide: false);
+    _byte(0);
+  }
 
   void load(int d, Memory at, {bool float = false}) =>
       _memory(float ? 0xf20f10 : 0x8b, d, at, wide: !float);
-  void store(int s, Memory at, {bool float = false}) =>
-      _memory(float ? 0xf20f11 : 0x89, s, at, wide: !float);
+  void store(int s, Memory at, {bool float = false}) {
+    final before = offset;
+    _memory(float ? 0xf20f11 : 0x89, s, at, wide: !float);
+    if (at.index == null && at._symbol == null) {
+      noteResultStore(before, at.base, at.offset);
+    }
+  }
 
   void loadWidth(Access width, int d, Memory at) {
     switch (width) {
@@ -307,6 +459,17 @@ final class X64Assembler() extends Assembler {
       case .f32:
         _memory(0xf30f10, d, at, wide: false);
         sse(.cvtss2sd, d, d);
+    }
+  }
+
+  // LIR addresses are register based. A 64-bit store sign extends imm32.
+  void _storeImmediate(AccessWidth width, int value, Memory at) {
+    if (width == .byte) {
+      _memory(0xc6, 0, at, wide: false);
+      _byte(value);
+    } else {
+      _memory(0xc7, 0, at, wide: width == .word);
+      _int32(value);
     }
   }
 
@@ -343,12 +506,14 @@ final class X64Assembler() extends Assembler {
   void leave() => _byte(0xc9);
   @override
   void ret() => _byte(0xc3);
+
   @override
   void breakpoint() => _byte(0xcc);
   void nop() => _byte(0x90);
 
   @override
   void call(String symbol) {
+    noteRequest(symbol, rsi, rax, 5);
     _byte(0xe8);
     _symbol(.call32, symbol);
   }
@@ -362,9 +527,20 @@ final class X64Assembler() extends Assembler {
   void jumpRegister(int n) => _reg(0xff, 4, n, wide: false);
   void callLabel(CodeLabel label) => _branch(0xe8, label);
   @override
-  void jump(CodeLabel label) => _branch(0xeb, label);
-  void jumpIf(X64Condition condition, CodeLabel label, {bool holds = true}) =>
-      _branch(0x70 | condition.bits ^ (holds ? 0 : 1), label);
+  void jump(CodeLabel label) {
+    // The narrow path can jump straight to the shared continuation.
+    // Keep the jump here for IDIV and any incoming edge at this PC.
+    if (offset == _divisionEnd) {
+      _branches.last = _Branch(_branches.last.start, 0xeb, label);
+    }
+    _branch(0xeb, label);
+  }
+
+  void jumpIf(X64Condition condition, CodeLabel label, {bool holds = true}) {
+    final at = offset;
+    _branch(0x70 | condition.bits ^ (holds ? 0 : 1), label);
+    keepLiteral(at);
+  }
 
   void _branch(int opcode, CodeLabel label) {
     _branches.add(_Branch(offset, opcode, label));

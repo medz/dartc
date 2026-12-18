@@ -31,6 +31,27 @@ void main() {
     };
   }
 
+  test('a mapping uses the public Abi constant, including an alias', () async {
+    final file = File('${work.path}/mapping.dart')
+      ..writeAsStringSync('''
+import 'dart:ffi';
+const alias = Abi.macosArm64;
+@AbiSpecificIntegerMapping({
+  Abi.linuxArm64: Int16(), Abi.linuxX64: Uint32(), alias: Int8(),
+})
+final class Tag extends AbiSpecificInteger { const Tag(); }
+''');
+    final type = (await _resolve(file.path)).getClass('Tag')!.thisType;
+    for (final (types, size, signed) in [
+      (NativeTypes(.macosArm64), 1, true),
+      (NativeTypes(.linuxArm64), 2, true),
+      (NativeTypes(.linuxX64), 4, false),
+    ]) {
+      final integer = types.of(type) as NativeInteger;
+      expect((integer.size, integer.isSigned), (size, signed));
+    }
+  });
+
   const natives = '''
 import 'dart:ffi';
 

@@ -35,6 +35,18 @@ bool _certainlyNotInt(_Kind kind) => switch (kind) {
 extension on _Builder {
   ValueId _callExpression(Expression node) {
     switch (node) {
+      case FunctionExpressionInvocation(
+            :final function,
+            argumentList: ArgumentList(arguments: [final Expression argument]),
+          )
+          when executable &&
+              (_kind(function) == _Value.allocate ||
+                  _kind(function) == _Value.free):
+        final expected = _kind(function) == _Value.allocate
+            ? _Value.integer
+            : _Value.nativeAddress;
+        if (_kind(argument) != expected) throw const _OutsideSlice();
+        return _define(Invoke(_expression(function), [_expression(argument)]));
       case SimpleIdentifier(element: final TopLevelFunctionElement target)
           when _signature(target, executable) &&
               (_valueType(node.staticType) == .recordCallback ||
@@ -151,16 +163,28 @@ extension on _Builder {
         bound.add(arg);
       } else {
         if (p.isRequired) mismatch(_ExceptionKind.missingMethod);
-        final value = p.computeConstantValue()?.toIntValue();
-        if (value == null || !_int(p.type)) throw const _OutsideSlice();
-        bound.add((
-          name: null,
-          kind: _Value.integer,
-          value: _define(IntLiteral(value)),
-        ));
+        final value = p.computeConstantValue();
+        final kind = _valueType(p.type);
+        final word = switch (kind) {
+          _Value.integer => value?.toIntValue(),
+          _Value.boolean => switch (value?.toBoolValue()) {
+            true => 1,
+            false => 0,
+            null => null,
+          },
+          _ => null,
+        };
+        if (word == null || kind == null) throw const _OutsideSlice();
+        bound.add((name: null, kind: kind, value: _define(IntLiteral(word))));
       }
     }
     for (final (index, p) in params.indexed) {
+      // A managed argument already passed its source type check before
+      // its static type was erased to a reference word.
+      if (bound[index].kind == _Value.managed &&
+          _representation(p.type) == .managed) {
+        continue;
+      }
       if (bound[index].kind is _Shapes && !_specialized(_valueType(p.type))) {
         throw const _OutsideSlice();
       }
@@ -210,9 +234,6 @@ extension on _Builder {
       if (!_signature(target, executable) || !_int(target.returnType)) {
         throw const _OutsideSlice();
       }
-      final context = kind.targets.length == 1
-          ? value
-          : _define(ReadField(value, 0));
       return _staticCall(
         target,
         [
@@ -223,7 +244,10 @@ extension on _Builder {
           for (final a in bound) a.kind,
         ],
         [
-          if (t.receiver != null || target is LocalFunctionElement) context,
+          if (t.receiver != null || target is LocalFunctionElement)
+            kind.targets.length == 1
+                ? value
+                : _define(ReadField(value, 0, reference: t.receiver != null)),
           for (final a in bound) a.value,
         ],
       );
@@ -309,6 +333,9 @@ extension on _Builder {
   }
 
   ValueId _call(TopLevelFunctionElement target, ArgumentList list) {
+    if (executable && target.name == 'print' && target.library.isDartCore) {
+      return _printArgument(target, list.arguments.single.argumentExpression);
+    }
     if (target.name == 'identical' && target.library.isDartCore) {
       final a = list.arguments[0].argumentExpression,
           b = list.arguments[1].argumentExpression;
@@ -349,6 +376,9 @@ extension on _Builder {
           _ => throw const _OutsideSlice(),
         }),
       );
+    }
+    if ((_managed ? _referenceEntry(target, null) : null) case final kinds?) {
+      return _managedCall(target, list, kinds);
     }
     if (!_signature(target, executable)) throw const _OutsideSlice();
     if (target.formalParameters.any((p) => !p.isRequiredPositional)) {

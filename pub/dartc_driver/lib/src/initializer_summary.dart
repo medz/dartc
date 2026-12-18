@@ -25,7 +25,7 @@ enum _InitializerProof() {
       frameBytes,
       lazy,
       finals,
-      _acyclic(bodies, reached),
+      calleeOrder(reached, (id) => bodies[id]!.callees),
       words.keys.toSet(),
     );
     proof.call(getter, [], proof.state({...words}), stackBytes);
@@ -185,34 +185,6 @@ void _checkStack(int peak, int available) {
   if (peak > available) throw const _Unproven(.exceedsStack);
 }
 
-/// A body is summarized only if its call chain cannot reach a cycle.
-Set<Declaration> _acyclic(
-  Map<Declaration, MirFunction> bodies,
-  Set<Declaration> reached,
-) {
-  final counts = <Declaration, int>{},
-      users = <Declaration, List<Declaration>>{};
-  final ready = <Declaration>[], acyclic = <Declaration>{};
-  for (final id in reached) {
-    final calls = bodies[id]!.callees;
-    for (final callee in calls) {
-      (users[callee] ??= []).add(id);
-    }
-    counts[id] = calls.length;
-    if (calls.isEmpty) ready.add(id);
-  }
-  while (ready.isNotEmpty) {
-    final id = ready.removeLast();
-    acyclic.add(id);
-    for (final user in users[id] ?? const []) {
-      final left = counts[user]! - 1;
-      counts[user] = left;
-      if (left == 0) ready.add(user);
-    }
-  }
-  return acyclic;
-}
-
 Object? _apply(_Summary summary, List<Object?> args, _Words words) {
   Object? value(Object? part) => switch (part) {
     _Argument(:final argument) => args[argument],
@@ -261,6 +233,10 @@ Object? _apply(_Summary summary, List<Object?> args, _Words words) {
   for (final block in body.blocks) {
     final at = inputs[block.id];
     if (at == null) continue;
+    // An initializer summary must also establish termination.
+    if (block.end.edges.any((e) => e.block.index <= block.id.index)) {
+      throw const _Unproven();
+    }
     for (final (i, p) in block.parameters.indexed) {
       values[p] = at.arguments[i];
     }
@@ -301,6 +277,7 @@ Object? _step(
   IntAdd() ||
   IntSubtract() ||
   IntMultiply() ||
+  IntAnd() ||
   WordEquals() ||
   IntLess() => _integerValue(
     op,

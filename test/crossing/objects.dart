@@ -1,9 +1,5 @@
-// Objects that the existing compiler makes cross into functions that pub/
-// builds, and come back. The two read fields at the same offsets and tell
-// classes apart by the same tags, also in objects that are old and hashed,
-// whose headers hold more than their class. Functions that would read an
-// enum as one of pub/'s classes, or store a reference that the existing
-// collector must remember, stay with the existing compiler.
+// Both compilers share tags and field offsets. An enum can implement a
+// user interface without being one of the numbered source classes.
 
 abstract class Shape() {
   int area();

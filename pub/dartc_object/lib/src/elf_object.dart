@@ -176,6 +176,6 @@ final class _ElfObject(final NativeObject code, final ElfMachine machine) {
       alignment: 8,
     );
     file.append('.strtab', strings, names.finish());
-    return file.finish();
+    return file.finish().bytes;
   }
 }

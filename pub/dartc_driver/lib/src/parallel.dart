@@ -2,7 +2,7 @@ part of '../dartc_driver.dart';
 
 // A pair can save at most the time spent on its shorter side. Allow 50 µs
 // for create through join at up to five loop iterations per ns. See
-// bench/parallel.dart for the native crossover measurements.
+// bench/parallel.md for the native crossover measurements.
 const _launchNanos = 50 * 1000;
 const _threadCost = _launchNanos * 5;
 const _transferBytes = 2 * 1024 * 1024;
@@ -14,16 +14,16 @@ extension _NativeThreads on _Codegen {
   );
 
   /// Analyze the exact bodies being emitted, including any loop formation.
-  (List<MirFunction>, List<Fragment>) _parallelize(
-    List<MirFunction> bodies,
+  (Map<Declaration, MirFunction>, List<Fragment>) _parallelize(
+    Map<Declaration, MirFunction> bodies,
     Iterable<Declaration> roots, {
     required bool transfers,
-    required bool checkBridgeStack,
+    required bool open,
     required bool persistent,
   }) {
-    final byId = {for (final body in bodies) body.declaration: body};
+    if (parallel.maximum == 0) return (bodies, const []);
     final work = scalarWork(
-      bodies,
+      bodies.values,
       scalars: _scalars,
       frameBytes: (body) => integerFrameBound(body.lower()),
     );
@@ -31,8 +31,8 @@ extension _NativeThreads on _Codegen {
       for (final MapEntry(key: id, value: bounds) in work.entries)
         if (bounds.counter != null &&
             bounds.stackBytes + sumRangeValues * 8 <= _uncheckedStackBytes &&
-            byId[id]!.valueLimit + sumRangeValues <= _maxMirValues)
-          id: ?sumRange(byId[id]!, (
+            bodies[id]!.valueLimit + sumRangeValues <= _maxMirValues)
+          id: ?sumRange(bodies[id]!, (
             library: 'dartc:sum',
             name: symbols[id]!,
           ), work: work),
@@ -41,7 +41,7 @@ extension _NativeThreads on _Codegen {
     Declaration worker(Declaration id) => entries.putIfAbsent(id, () {
       final entry = (library: 'dartc:worker', name: symbols[id]!);
       final range = ranges[id]?.body;
-      return workerEntry(entry, range ?? byId[id]!, reduction: range != null);
+      return workerEntry(entry, range ?? bodies[id]!, reduction: range != null);
     }).declaration;
 
     final scheduled = ParallelCalls(
@@ -63,15 +63,15 @@ extension _NativeThreads on _Codegen {
       // A slow start stops further expansion for this batch.
       launchNanos: 5 * _launchNanos,
     );
-    if (checkBridgeStack && entries.isNotEmpty) {
-      _fitBridge(byId, scheduled, entries, runtime);
+    if (open && entries.isNotEmpty) {
+      _fitEntries(bodies, scheduled, entries, runtime);
     }
     // An adapter for a range bypasses the original function. Keep that
     // function only if another caller or an external entry still needs it.
     if (entries.keys.any(ranges.containsKey)) {
       final live = _references(
         {
-          for (final body in scheduled) body.declaration: body,
+          ...scheduled,
           for (final range in ranges.values) range.body.declaration: range.body,
         },
         [
@@ -79,21 +79,25 @@ extension _NativeThreads on _Codegen {
           for (final id in entries.keys) ranges[id]?.body.declaration ?? id,
         ],
       );
-      scheduled.removeWhere((body) => !live.contains(body.declaration));
+      scheduled.removeWhere((id, _) => !live.contains(id));
     }
     final helpers = _threadCode(entries, ranges, transfers, runtime);
-    for (final body in scheduled) {
-      _verifyMir(body, .functionOptimization, closed: true);
-    }
+    _verifyPrepared(scheduled.values);
     return (scheduled, helpers);
   }
 
-  /// A mixed entry was admitted on the original call tree. Charge the
+  Set<String> _workerImports(bool transfers, bool persistent) => {
+    for (final id in _threadImports.keys) id.name,
+    if (transfers) moveBytes.name,
+    if (persistent) onProcessExit.name,
+  };
+
+  /// A public entry was admitted on the original call tree. Charge the
   /// same tree for its new frames, including the caller's dispatch path.
   /// Keep the original bodies below any entry outside the allowance.
-  void _fitBridge(
+  void _fitEntries(
     Map<Declaration, MirFunction> original,
-    List<MirFunction> scheduled,
+    Map<Declaration, MirFunction> scheduled,
     Map<Declaration, LirFunction> entries,
     List<LirFunction> runtime,
   ) {
@@ -105,27 +109,22 @@ extension _NativeThreads on _Codegen {
           entries.values.map(integerFrameBound).reduce(max) +
           sumRangeValues * 8,
     )[runRanges]!;
-    final plan = {for (final body in scheduled) body.declaration: body};
-    final work = scalarWork(
-      original.values,
-      scalars: _scalars,
-      frameBytes: (before) {
-        final after = plan[before.declaration]!;
-        final frame = integerFrameBound(after.lower(symbol: _serviceSymbol));
-        return identical(before, after) ? frame : frame + extra;
-      },
+    final bounded = _boundedEntries(
+      original,
+      _scalars,
+      imports.keys,
+      plan: scheduled,
+      dispatch: extra,
     );
     final serial = _references(original, [
       for (final id in original.keys)
-        if (work[id] == null || work[id]!.stackBytes > _uncheckedStackBytes) id,
+        if (!bounded.contains(id)) id,
     ]);
     if (serial.isEmpty) return;
-    for (final (i, body) in scheduled.indexed) {
-      if (serial.contains(body.declaration)) {
-        scheduled[i] = original[body.declaration]!;
-      }
-    }
-    final used = {for (final body in scheduled) ...body.callees};
+    scheduled.updateAll(
+      (id, body) => serial.contains(id) ? original[id]! : body,
+    );
+    final used = {for (final body in scheduled.values) ...body.callees};
     entries.removeWhere((_, f) => !used.contains(f.declaration));
   }
 
@@ -171,48 +170,15 @@ extension _NativeThreads on _Codegen {
 
 /// Include process startup in the same assembly as the generated functions.
 /// A mixed build can have megabytes of text and relocations in its prefix.
-({Fragment? wrapper, Map<String, int> storage}) _startup(
-  Target target,
-  String entry,
-  List<Fragment> functions,
-) {
+Fragment? _startup(Target target, String entry, List<Fragment> functions) {
   final dispatch = _serviceSymbol(runRanges);
   if (!functions.any((f) => f.symbol == dispatch)) {
-    return (wrapper: null, storage: const {});
+    return null;
   }
-  final wrapper = _compileFunction(
+  return _compileFunction(
     target,
     threadEntry(_serviceSymbol),
     _serviceSymbol(threadMain),
     (id) => id == threadBody ? entry : _serviceSymbol(id),
-  );
-  return (wrapper: wrapper, storage: {threadPool: threadPoolBytes});
-}
-
-/// Add the selected SSA bodies to an executable owned by a mixed caller.
-Uint8List linkExecutable(
-  NativeObject code,
-  Target target, {
-  CompiledCode? bridge,
-  required String entry,
-  required String identifier,
-  required bool namesFunctions,
-}) {
-  if (bridge case (:final fragments, :final imports)
-      when fragments.isNotEmpty) {
-    final (:wrapper, :storage) = _startup(target, entry, fragments);
-    code = code.including(
-      [...fragments, ?wrapper],
-      imports: imports,
-      zeroFill: storage,
-    );
-    entry = wrapper?.symbol ?? entry;
-  }
-  return linkNativeExecutable(
-    code,
-    target,
-    entry: entry,
-    identifier: identifier,
-    namesFunctions: namesFunctions,
   );
 }

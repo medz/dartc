@@ -506,15 +506,20 @@ bool accepts(
   int positional,
   List<String> named,
 ) {
-  final places = parameters.where((p) => p.isPositional);
-  final names = {
-    for (final parameter in parameters)
-      if (parameter.isNamed) parameter.name,
-  };
-  return positional <= places.length &&
-      positional >= places.where((p) => p.isRequired).length &&
-      names.containsAll(named) &&
-      parameters.every((p) => !p.isRequiredNamed || named.contains(p.name));
+  var places = 0, required = 0, found = 0;
+  for (final parameter in parameters) {
+    if (parameter.isPositional) {
+      places++;
+      if (parameter.isRequired) required++;
+    } else if (named.contains(parameter.name)) {
+      found++;
+    } else if (parameter.isRequiredNamed) {
+      return false;
+    }
+  }
+  return required <= positional &&
+      positional <= places &&
+      found == named.length;
 }
 
 /// Uses a member of [object], which can be anything.

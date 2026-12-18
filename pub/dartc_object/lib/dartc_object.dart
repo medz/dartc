@@ -7,6 +7,8 @@ import 'package:crypto/crypto.dart';
 import 'bytes.dart';
 import 'macho_symbols.dart';
 
+export 'bytes.dart' show ByteImage;
+
 part 'src/macho.dart';
 part 'src/native.dart';
 part 'src/pack.dart';
@@ -55,10 +57,33 @@ final class Fragment._(
        );
 
   /// A single function with its references already expressed as relocations.
-  new assembled(String symbol, TextSection text, [Iterable<Safepoint>? maps])
-    : this._(symbol, text.bytes, text.relocations, maps ?? text.safepoints);
+  new assembled(String symbol, TextSection text)
+    : this._(symbol, text.bytes, text.relocations, text.safepoints);
 
   final List<Safepoint> safepoints = .unmodifiable(safepoints);
+
+  /// Place this fragment immediately before [next] in a final image. A
+  /// tail branch then has no work to do. Calls that set a return address
+  /// must stay, even when their displacement would also be zero.
+  Fragment before(String next) {
+    final end = code.length - 4;
+    for (final r in relocations) {
+      if (r.offset != end || r.symbol != next || r.addend != 0) continue;
+      final size = switch (r.kind) {
+        .call32 when end > 0 && code[end - 1] == 0xe9 => end - 1,
+        .call26 when code[end + 3] & 0xfc == 0x14 => end,
+        _ => 0,
+      };
+      if (size == 0) break;
+      return Fragment._(
+        symbol,
+        Uint8List.sublistView(code, 0, size).asUnmodifiableView(),
+        .unmodifiable(relocations.where((other) => other != r)),
+        safepoints,
+      );
+    }
+    return this;
+  }
 
   static Iterable<Relocation> _arm64(
     Uint8List code,
@@ -81,29 +106,67 @@ final class Fragment._(
   }
 }
 
-/// The return address of a call that can collect, and the distances in bytes
-/// below the caller's frame record of the slots that hold references.
-typedef Safepoint = ({int offset, List<int> slots});
+/// At [offset] a caller keeps its live references in [slots] below its
+/// frame record and in [registers]. Both [slots] and values of [saved] are
+/// byte distances. Register indices follow the ABI's preserved word bank.
+/// The caller's own saves restore the bank for the next frame out.
+final class const Safepoint(
+  final int offset,
+  final List<int> slots, {
+  final List<int> registers = const [],
+  final Map<int, int> saved = const {},
+}) {
+  Safepoint at(int pc) =>
+      Safepoint(pc, slots, registers: registers, saved: saved);
+}
+
+/// A final link can consume the roots as soon as their PCs are known.
+/// The anchor precedes the first caller and need not start the section.
+typedef FrameOutput = ({
+  String anchor,
+  void Function(
+    int pc,
+    List<int> slots,
+    List<int> registers,
+    Map<int, int> saved,
+  )
+  add,
+});
+
+/// Instructions placed at a call site, in the final instruction layout.
+typedef InlineSite = ({int pc, Uint8List bytes, bool replacesCall});
 
 /// Symbol and relocation offsets are in bytes from the start of [bytes].
 /// Each ADRP relocation precedes the relocations that use its page.
-final class TextSection._(
+/// [TextSection.take] transfers ownership of the completed machine code.
+final class TextSection.take(
   Uint8List bytes,
   Map<String, int> symbols,
   Iterable<Relocation> relocations, [
   Iterable<Safepoint> safepoints = const [],
+  Map<(String, String), InlineSite> inlined = const {},
 ]) {
   new(
     Uint8List bytes,
     Map<String, int> symbols,
     Iterable<Relocation> relocations, [
     Iterable<Safepoint> safepoints = const [],
-  ]) : this._(Uint8List.fromList(bytes), symbols, relocations, safepoints);
+  ]) : this.take(Uint8List.fromList(bytes), symbols, relocations, safepoints);
 
   final Uint8List bytes = bytes.asUnmodifiableView();
   final Map<String, int> symbols = .unmodifiable(symbols);
   final List<Relocation> relocations = .unmodifiable(relocations);
   final List<Safepoint> safepoints = .unmodifiable(safepoints);
+  final Map<(String, String), InlineSite> inlined = .unmodifiable(inlined);
+
+  /// Bodies present only inside callers. A guard preceding a call does
+  /// not supply its callee, and a separate definition already counts once.
+  Set<String> get inlineOnly => inlined.isEmpty
+      ? const {}
+      : {
+          for (final MapEntry(key: (_, name), :value) in inlined.entries)
+            if (value.replacesCall && !symbols.containsKey(name)) name,
+        };
 
   /// The ADRP feeding a low relocation can have its own addend. Fragments
   /// always name the symbol's page, even for loads beyond that page.
@@ -144,24 +207,70 @@ final class TextSection._(
   }();
 
   /// Places functions after [prefix], keeping their references symbolic.
-  factory assemble(Iterable<Fragment> fragments, {TextSection? prefix}) {
+  /// Functions in [privateFunctions] are local to this image and have
+  /// no users outside the supplied text. Only direct calls can share code.
+  factory assemble(
+    Iterable<Fragment> fragments, {
+    TextSection? prefix,
+    FrameOutput? frames,
+    Set<String> leaves = const {},
+    Set<String> privateFunctions = const {},
+  }) {
     final text = BytesBuilder(copy: false);
     if (prefix != null) text.add(prefix.bytes);
     final definitions = {...?prefix?.symbols};
     final refs = [...?prefix?.relocations];
-    final maps = [...?prefix?.safepoints];
-    for (final fragment in fragments) {
+    // The A64 call and the x64 displacement both end four bytes after
+    // the relocation. A direct leaf cannot collect above the caller.
+    final skip = {
+      if (leaves.isNotEmpty)
+        for (final r in refs)
+          if (r.kind.isCall && r.addend == 0 && leaves.contains(r.symbol))
+            r.offset + 4,
+    };
+    final maps = <Safepoint>[];
+    late final origin = definitions[frames!.anchor]!;
+    void record(int pc, Safepoint p) {
+      if (frames == null) {
+        maps.add(pc == p.offset ? p : p.at(pc));
+      } else {
+        frames.add(pc - origin, p.slots, p.registers, p.saved);
+      }
+    }
+
+    for (final p in prefix?.safepoints ?? const <Safepoint>[]) {
+      if (!skip.contains(p.offset)) record(p.offset, p);
+    }
+    final bodies = privateFunctions.isEmpty || fragments is List<Fragment>
+        ? fragments
+        : fragments.toList();
+    late final distinct = {
+      for (final r in prefix?.relocations ?? const <Relocation>[])
+        if (!r.kind.isCall || r.addend != 0) r.symbol,
+      for (final f in bodies)
+        for (final r in f.relocations)
+          if (!r.kind.isCall || r.addend != 0) r.symbol,
+    };
+    late final offsets = <_PrivateBody, int>{};
+    for (final fragment in bodies) {
       if (definitions.containsKey(fragment.symbol)) {
         throw StateError('Duplicate text symbol ${fragment.symbol}.');
       }
-      final at = text.length;
+      final share =
+          privateFunctions.contains(fragment.symbol) &&
+          fragment.code.isNotEmpty &&
+          !distinct.contains(fragment.symbol);
+      final at = share
+          ? offsets.putIfAbsent(_PrivateBody(fragment), () => text.length)
+          : text.length;
       definitions[fragment.symbol] = at;
+      if (at < text.length) continue;
       text.add(fragment.code);
       for (final r in fragment.relocations) {
         refs.add(Relocation(at + r.offset, r.kind, r.symbol, r.addend));
       }
-      for (final (:offset, :slots) in fragment.safepoints) {
-        maps.add((offset: at + offset, slots: slots));
+      for (final point in fragment.safepoints) {
+        record(at + point.offset, point);
       }
     }
     // A symbolic address carries its full byte addend in the relocation.
@@ -172,7 +281,8 @@ final class TextSection._(
       final word = words.getUint32(r.offset, .little);
       words.setUint32(r.offset, word & ~(0xfff << 10), .little);
     }
-    return TextSection._(bytes, definitions, refs, maps);
+    final sites = prefix?.inlined ?? const <(String, String), InlineSite>{};
+    return TextSection.take(bytes, definitions, refs, maps, sites);
   }
 }
 
@@ -209,4 +319,52 @@ int? arm64LoadScale(int instruction) {
 final class ImageError(final String message) implements Exception {
   @override
   String toString() => 'ImageError: $message';
+}
+
+/// Ignore the name of a private function, never its outgoing references
+/// or the roots at any call. The hash only selects candidates.
+final class _PrivateBody(final Fragment f) {
+  @override
+  int get hashCode => Object.hashAll(f.code);
+
+  static bool _words(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! _PrivateBody) return false;
+    final g = other.f;
+    if (f.relocations.length != g.relocations.length ||
+        f.safepoints.length != g.safepoints.length ||
+        !_words(f.code, g.code)) {
+      return false;
+    }
+    for (var i = 0; i < f.relocations.length; i++) {
+      final a = f.relocations[i], b = g.relocations[i];
+      if (a.kind != b.kind ||
+          a.symbol != b.symbol ||
+          a.offset != b.offset ||
+          a.addend != b.addend) {
+        return false;
+      }
+    }
+    for (var i = 0; i < f.safepoints.length; i++) {
+      final a = f.safepoints[i], b = g.safepoints[i];
+      if (a.offset != b.offset ||
+          !_words(a.slots, b.slots) ||
+          !_words(a.registers, b.registers) ||
+          a.saved.length != b.saved.length) {
+        return false;
+      }
+      for (final key in a.saved.keys) {
+        if (a.saved[key] != b.saved[key]) return false;
+      }
+    }
+    return true;
+  }
 }

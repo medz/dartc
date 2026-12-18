@@ -1,6 +1,5 @@
 import 'dart:_compact_hash' show createMapFromValueRange;
-import 'dart:_heap/layout.dart' show Objects;
-import 'dart:_heap/machine.dart' show addressOf, classNumber;
+import 'dart:_heap/machine.dart' show addressOf, classNumber, inlineStart;
 import 'dart:_heap/machine.dart'
     as machine
     show load64, load8, outputBuffer, parseDouble, store8;
@@ -28,7 +27,7 @@ import 'dart:_internal'
 const _longestNumber = 4000;
 
 /// The address of the code units of the one-byte string [s].
-int _unitsOf(String s) => addressOf(s) + Objects.elementsOffset;
+int _unitsOf(String s) => addressOf(s) + inlineStart();
 
 /// The number in the [length] ASCII bytes at [address], which the JSON parser
 /// checked, from the C parser that `double.parse` also ends in.
@@ -142,7 +141,7 @@ class _JsonUtf8Parser {
 /// Strings that decoding made, by [_keySlot]: object keys up to
 /// [_longestCachedKey] bytes and all strings up to eight. Objects of the same
 /// shape repeat their keys, which are then made, copied and hashed once.
-final Object _keyCache = newCoreArray<Object>('_List', 512);
+final Object _keyCache = newCoreArray<Object>('list', 512);
 
 /// The first eight bytes of each string in [_keyCache], zero after its end,
 /// so that one comparison tells a short one.
@@ -320,7 +319,7 @@ class _JsonListener {
   /// The values of the open containers in order: the keys and values of
   /// objects and the elements of arrays. A raw array, written without the
   /// element checks of `List.add`.
-  Object _values = newCoreArray<Object>('_List', 64);
+  Object _values = newCoreArray<Object>('list', 64);
   int _top = 0;
 
   /// The innermost open container: where its values start, shifted left by
@@ -346,7 +345,7 @@ class _JsonListener {
 
   /// A raw array of [length] with the values from [start] to [end].
   Object _copy(int start, int end, int length) {
-    final values = _values, result = newCoreArray<Object>('_List', length);
+    final values = _values, result = newCoreArray<Object>('list', length);
     for (var i = start; i < end; i++) {
       storeReference(result, i - start, loadReference(values, i));
     }

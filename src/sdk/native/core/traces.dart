@@ -1,10 +1,9 @@
 // Traces of the stack: where the calls of the frames return to, which are
 // told as places in the source only when the text is asked for.
 import 'dart:_heap/machine.dart'
-    show codeStart, frameAddress, load64, load8, sourcePlaces, stackMaps;
+    show codeStart, frameAddress, load64, load8, sourcePlaces, frameInfo;
 import 'dart:_heap/objects.dart' show storeInt64, storeUint8;
 import 'dart:_heap/places.dart' show SourceName, SourcePlaces;
-import 'dart:_heap/returns.dart' show findStackMap;
 import 'dart:_internal' show tellAwaiters;
 
 /// The frames when it was made, each as where its call returns to, and where
@@ -27,10 +26,9 @@ StackTrace _traceHere() {
     final returns = <int>[];
     // A frame starts with the caller's, then where it returns to. Frames of C
     // need not tell their callers' frames, so they end the trace.
-    final maps = stackMaps();
     for (var frame = frameAddress(); frame != 0; frame = load64(frame)) {
       final at = load64(frame + 8) - start;
-      if (findStackMap(maps, at) == 0) break;
+      if (frameInfo(at) == 0) break;
       returns.add(at);
     }
     return _Trace(returns, tellAwaiters?.call() ?? const []);

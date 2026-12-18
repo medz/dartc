@@ -315,7 +315,6 @@ The exit code is 0 if the output was written, 1 if the program cannot be compile
 
 - [Compiler architecture](https://github.com/medz/dartc/blob/main/ARCHITECTURE.md).
 - [Compiler API](https://github.com/medz/dartc/blob/main/pub/dartc/lib/compiler.dart): compile from Dart.
-- [Formal models](https://github.com/medz/dartc/blob/main/formal/README.md).
 - [SDK sources](https://github.com/medz/dartc/blob/main/src/sdk/README.md).
 
 ## Contributing

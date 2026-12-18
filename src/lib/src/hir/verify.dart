@@ -20,7 +20,7 @@ void _verifyFixedNumbers(Iterable<int> numbers) {
 }
 
 /// Throws [HirError] unless [module] satisfies every HIR rule.
-void verifyHir(HirModule module) {
+bool verifyHir(HirModule module) {
   final functions = module.functions.toSet();
   if (functions.length != module.functions.length) {
     throw HirError('a function is listed twice');
@@ -95,6 +95,7 @@ void verifyHir(HirModule module) {
       function,
     ).run();
   }
+  return true;
 }
 
 void _checkRuntime(HirModule module, Set<HirFunction> functions) {
@@ -113,8 +114,6 @@ void _checkRuntime(HirModule module, Set<HirFunction> functions) {
     }
   }
 
-  check('allocate', module.allocate, [.integer], .integer);
-  check('remember', module.remember, [.integer]);
   check('raise', module.raise, [.reference, .reference]);
   check('stackOverflow', module.stackOverflow, []);
   check('handleImmediateKill', module.handleImmediateKill, [], .reference);

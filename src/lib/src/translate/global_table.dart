@@ -25,10 +25,7 @@ final class GlobalTable(
   final _variables = <PropertyInducingElement, GlobalVariable>{};
 
   Iterable<HirGlobal> get globals => [
-    for (final GlobalVariable(:global, :isSet) in _variables.values) ...[
-      global,
-      ?isSet,
-    ],
+    for (final v in _variables.values) ...[v.global, ?v.isSet],
   ];
 
   /// The functions that read variables that may not be set yet.
@@ -36,10 +33,8 @@ final class GlobalTable(
       _variables.values.map((variable) => variable.getter).nonNulls;
 
   /// The functions that read variables, with the variable of each.
-  Iterable<(Element, HirFunction?)> get declared => [
-    for (final MapEntry(:key, :value) in _variables.entries)
-      (key, value.getter),
-  ];
+  Iterable<(Element, HirFunction?)> get declared =>
+      _variables.entries.map((e) => (e.key, e.value.getter));
 
   /// The variable [element], or null if the program does not declare it.
   GlobalVariable? of(PropertyInducingElement element) =>
@@ -56,11 +51,14 @@ final class GlobalTable(
     final (unit, node) = declared;
     final initializer = (node as VariableDeclaration).initializer;
     final name = element.displayName;
-    final initial = element.isLate && initializer == null
-        ? null
-        : _initial(type, initializer);
+    final slot = _scope.linked?.bindings[element];
+    final initial = switch (slot) {
+      null when element.isLate && initializer == null => null,
+      null => _initial(type, initializer),
+      _ => slot.initial == null ? null : Constant(slot.initial),
+    };
     if (initial != null) {
-      final global = HirGlobal(name, type, initial.value);
+      final global = HirGlobal(name, type, initial.value, slot?.valueAt);
       return _variables[element] = GlobalVariable(global);
     }
     final variable = GlobalVariable(
@@ -69,8 +67,8 @@ final class GlobalTable(
         .float => 0.0,
         .boolean => false,
         .reference => null,
-      }),
-      HirGlobal('$name is set', .boolean, false),
+      }, slot?.valueAt),
+      HirGlobal('$name is set', .boolean, false, slot?.flagAt),
       HirFunction(name, const [], type),
     );
     _variables[element] = variable;

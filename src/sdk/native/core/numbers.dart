@@ -52,6 +52,7 @@ class _IntegerImplementation {
 }
 
 @patch
+@pragma('dartc:role', 'integer')
 class _Mint {
   /// The middle of the product with a constant, as the official runtime does.
   @patch
@@ -87,6 +88,7 @@ class _Mint {
 }
 
 @patch
+@pragma('dartc:role', 'floating')
 class _Double {
   @patch
   factory _Double.fromInteger(int value) =>

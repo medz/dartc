@@ -17,7 +17,7 @@ final class WordBuilder(final Declaration declaration) {
   LirFunction finish({CallSignature signature = const CallSignature()}) =>
       LirFunction(declaration, [
         for (final b in _blocks)
-          BasicBlock(b.id, b.parameters, b._definitions, b.end),
+          BasicBlock(b.id, b.parameters, b._definitions, b.end, cold: b.cold),
       ], signature: signature);
 }
 
@@ -27,6 +27,7 @@ final class WordBlock._(
   final List<ValueId> parameters,
 ) {
   final _definitions = <(ValueId, WordOp)>[];
+  var cold = false;
   late Transfer end;
 
   ValueId add(WordOp op) {

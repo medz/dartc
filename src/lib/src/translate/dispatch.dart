@@ -31,7 +31,7 @@ final class DispatchBuilder(
   final SourceUnit _unit,
 ) {
   final _tearOffs = <HirSelector>{};
-  final _world = World<InterfaceElement, HirSelector>(isSubclass);
+  final _world = World<InterfaceElement, HirSelector>(superclassesOf);
   final _selectors = <Object, HirSelector>{};
   final _shapes = <HirSelector, _Shape>{};
   final _entries = <HirSelector, Map<InterfaceElement, HirFunction>>{};
@@ -194,37 +194,6 @@ final class DispatchBuilder(
     InterfaceElement element,
     HirClass Function(InterfaceElement element) classOf,
   ) => classes.contains(element) ? classOf(element) : null;
-
-  /// The classes that most objects are of, where they may be of many.
-  static const _common = [
-    '_GrowableList', '_List', '_OneByteString', '_Mint', '_Double', //
-    '_Map', '_Set', 'ListIterator', '_ArrayIterator',
-  ];
-  static const _commonObjects = ['_OneByteString', '_Mint'];
-
-  /// The classes that objects receiving calls of each selector often are of.
-  Map<HirSelector, List<HirClass>> likely(
-    HirClass Function(InterfaceElement element) classOf,
-  ) {
-    final common = {
-      for (final class_ in classes)
-        if (class_.library.isInSdk && _common.contains(class_.name))
-          class_.name!: class_,
-    };
-    return {
-      for (final MapEntry(key: selector, value: entries) in _entries.entries)
-        if (_shapes[selector]!.member.enclosingElement case final owner?)
-          selector: [
-            for (final name
-                in owner is ClassElement && owner.isDartCoreObject
-                    ? _commonObjects
-                    : _common)
-              if (common[name] case final class_?
-                  when entries.containsKey(class_))
-                classOf(class_),
-          ],
-    };
-  }
 
   Map<HirSelector, Map<HirClass, HirFunction>> result(
     HirClass Function(InterfaceElement element) classOf,
@@ -445,10 +414,11 @@ final class DispatchBuilder(
     final owner = element.enclosingElement;
     if (owner is! InterfaceElement) return null;
     final type = class_.thisType.asInstanceOf(owner);
-    return <ExecutableElement>[
-      ...?type?.methods,
-      ...?type?.setters,
-    ].where((own) => own.baseElement == element.baseElement).firstOrNull;
+    return switch (element) {
+      MethodElement() => type?.getMethod(element.lookupName!),
+      SetterElement() => type?.getSetter(element.name!),
+      _ => null,
+    };
   }
 
   /// A function called as [selector] says that does the work of

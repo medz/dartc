@@ -53,11 +53,7 @@ final class EntryTranslator(
   /// Does what `main` left to be done later with [eventLoop], then calls the
   /// functions of C that [finalize] calls at the end, if there is anything.
   /// Ends with what [exitCode] gives, if the program says so.
-  void finish(
-    HirFunction? eventLoop,
-    HirFunction? finalize,
-    HirFunction? exitCode,
-  ) {
+  void finish(HirFunction? eventLoop, bool finalize, HirFunction? exitCode) {
     if (eventLoop == null) {
       _builder.call(_callMain);
     } else {
@@ -72,7 +68,7 @@ final class EntryTranslator(
       _builder.enter(next);
       _builder.call(HirCall(eventLoop, const []));
     }
-    if (finalize != null) _builder.call(HirCall(finalize, const []));
+    if (finalize) _builder.add(HirMachine(.closeResources, const []));
     if (exitCode != null) {
       _builder.end(HirExit(_builder.call(HirCall(exitCode, const []))!));
     }

@@ -1,6 +1,8 @@
 import 'dart:typed_data';
 
+import 'package:dartc_linker/dartc_linker.dart';
 import 'package:dartc_object/bytes.dart';
+import 'package:dartc_object/dartc_object.dart' show NativeObject;
 
 import 'code_signature.dart';
 import 'fixups.dart';
@@ -8,22 +10,21 @@ import 'layout.dart';
 import 'link_tables.dart';
 import 'macho_commands.dart';
 
-/// Places resolved sections at their layout addresses, writes the loader's
+/// Places sections and resolves their references, writes the loader's
 /// commands and signs the bytes through the end of the link-edit tables.
-Uint8List writeMachoImage({
+ByteImage writeMachoImage({
   required MachoKind kind,
   required MachoLayout layout,
   required LinkTables links,
   required int base,
   required int entryOffset,
-  required Uint8List uuid,
+  required NativeObject code,
+  required Map<String, int> symbols,
   required String identifier,
-  required Uint8List text,
   required Uint8List stubs,
-  required Uint8List constants,
   required Iterable<FixedSegment> segments,
 }) {
-  final signatureOffset = layout.linkOffset + align16(links.bytes.length);
+  final signatureOffset = layout.linkOffset + align16(links.length);
   final signatureBytes = codeSignatureSize(signatureOffset, identifier);
   final header = ByteWriter(.little);
   writeCommands(
@@ -35,25 +36,26 @@ Uint8List writeMachoImage({
     entryOffset: entryOffset,
     signatureOffset: signatureOffset,
     signatureBytes: signatureBytes,
-    uuid: uuid,
+    uuid: code.buildId,
   );
-  final file = Uint8List(signatureOffset + signatureBytes)
-    ..setAll(0, header.finish())
-    ..setAll(layout.textOffset, text)
-    ..setAll(layout.stubsOffset, stubs)
-    ..setAll(layout.constantsOffset, constants)
-    ..setAll(layout.linkOffset, links.bytes);
-  for (final segment in segments) {
-    file.setAll(segment.offset, segment.bytes);
+  Iterable<ByteSection> sections() sync* {
+    yield (0, [header.finish()]);
+    yield (layout.textOffset, code.textChunks(symbols, layout.textOffset));
+    yield (layout.stubsOffset, [stubs]);
+    yield (layout.constantsOffset, code.constantChunks(symbols));
+    for (final segment in segments) {
+      yield (segment.offset, segment.pages(pageBytes));
+    }
+    yield (layout.linkOffset, links.parts);
   }
-  file.setAll(
-    signatureOffset,
-    codeSignature(
-      Uint8List.sublistView(file, 0, signatureOffset),
+
+  return ByteImage(
+    signedSections(
+      ByteImage.layout(signatureOffset, sections()),
       identifier: identifier,
       textBytes: layout.dataConstOffset,
       isMain: kind is MachoExecutable,
     ),
+    signatureOffset + signatureBytes,
   );
-  return file;
 }

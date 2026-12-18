@@ -1,8 +1,18 @@
 part of '../dartc_runtime.dart';
 
-/// Allocates an object from its class tag and size in bytes when the hole
-/// at the cursor cannot hold it.
+/// A tag and an aligned byte count. The caller fills the payload before
+/// any read, publication or subsequent collection.
 const allocateObject = (library: 'dartc:runtime', name: 'allocate');
+
+/// A tag and a byte count. Return an aligned object with zeroed fields.
+const allocateInitialized = (library: 'dartc:runtime', name: 'initialize');
+const allocateBytes = (library: 'dartc:runtime', name: 'allocateBytes');
+const allocateReferences = (
+  library: 'dartc:runtime',
+  name: 'allocateReferences',
+);
+
+/// Returns one for a young collection and zero for a full trace or mapping.
 const collectGarbage = (library: 'dartc:runtime', name: 'collect');
 
 /// Called after a reference is stored into an object that may be old.
@@ -10,12 +20,7 @@ const rememberStore = (library: 'dartc:runtime', name: 'remember');
 
 const _nextHole = (library: 'dartc:runtime', name: 'hole');
 
-/// The isolate's heap: the stack base, where the heap starts, the cursor,
-/// the limit, the count of collections, the cursor and limit the last
-/// collection left, where the heap ends, the top of the work stack, the
-/// bytes the running collection marked, the bytes marked until the last
-/// collection, the bytes that start the next full collection and the bytes
-/// a collection leaves free.
+/// The active grant, arena bounds and collection state of one isolate.
 const heapState = 'dartc.heap';
 
 /// Per class tag, the object's words and the fields that hold references.
@@ -24,248 +29,473 @@ const heapLayouts = 'dartc.layouts';
 /// Per return address of a call that can collect, the reference slots.
 const heapSafepoints = 'dartc.safepoints';
 
-const _start = 8, _cursor = 16, _limit = 24, _epoch = 32, _fresh = 40;
-const _end = 56;
+const _scan = 0, _start = 8, _cursor = 16, _limit = 24;
+const _grant = 32, _end = 40;
 
-/// Where the cursor, the limit it allocates below, the count of collections
-/// and the cursor and limit the last collection left are kept in
-/// [heapState]. Objects allocated since the last collection are young.
-const youngCursor = _cursor, youngLimit = _limit, youngEpoch = _epoch;
-const youngFresh = _fresh;
+/// A refill may change a grant even when no collection takes place.
+const youngCursor = _cursor, youngLimit = _limit;
+const youngGrant = _grant;
 
-const _workTop = 64, _traced = 72, _old = 80, _threshold = 88;
-const _budget = 96;
-const heapStateBytes = 104;
+extension on WordBlock {
+  void grant(ValueId heap, ValueId cursor) {
+    final sequence = add(LoadWord(heap, .word, _grant));
+    add(StoreWord(heap, cursor, .word, _cursor));
+    add(StoreWord(heap, offset(sequence, 1), .word, _grant));
+  }
+}
+
+const _workTop = 48, _epoch = 56, _old = 64, _threshold = 72;
+const _budget = 80;
+// Charge grants, independent of a region restoring an earlier cursor.
+const _top = 128, _spent = 136;
+
+const heapStateBytes = _spent + 8;
+const _reuse = (library: 'dartc:runtime', name: 'refill');
 
 /// The address space the heap may grow into, reserved once, so objects
-/// never move. A byte per line after it, in reverse order, tells whether a
-/// marked object lies in the line; a byte per granule after those tells
-/// whether the object starting there is marked. The work stack follows.
-/// Between collections it holds the remembered objects, which are old; a
-/// collection pushes each object it marks once, so it never holds more
-/// entries than the heap holds objects twice, each at least two words.
-const _reserve = 1 << 30;
-const _lineBytes = 128, _granule = 16;
-const _marks = _reserve + _reserve ~/ _lineBytes;
-const _work = _marks + _reserve ~/ _granule;
-const _mapped = _work + _reserve;
+/// never move. Occupancy bits run backwards from the work stack.
+/// A marked object covers every granule it touches.
+/// Between collections it holds remembered owners. During tracing an
+/// object is either waiting for its strong scan or has had that scan
+/// and may be waiting for its weak decision at the opposite end.
+const _reserve = 1 << 33;
+// Occupancy follows the allocation alignment. An isolated free word
+// cannot hold even the smallest object, but may join its neighbours.
+const _minimum = 16, _granule = 8;
+// The gap below the bitmap holds one mask and 64 heads per row.
+const _rows = 26; // Exact words followed by exponents 9 through 33.
+const _indexBytes = _rows * 65 * 8;
+const _work = _reserve + _reserve ~/ (8 * _granule) + _chunk;
+const _workEnd = _work + _reserve ~/ _minimum * 8;
 
 /// The heap's first size.
 const _chunk = 1 << 16;
+const _minimumWindow = 8 * _chunk;
 
-/// The mark byte of an old object that is remembered.
-const _remembered = 2;
-
-/// The bytes of a header that hold the class tag, which dispatch reads. The
-/// rest of the header word is the runtime's.
-const classTagWidth = AccessWidth.word32;
-
-/// An object's size in words and the fields that hold references.
-typedef HeapLayout = ({int words, List<int> references});
-
-/// A header word and the fields. Objects start at least a granule apart, so
-/// each has its own mark. The header's low 32 bits hold the class tag.
-int objectWords(int fields) => fields < 1 ? 2 : fields + 1;
+// Marking arms the barrier. The first store clears it without changing
+// the color. A fresh allocation starts with both bytes clear.
+const _armed = 4, _color = 5;
 
 /// The system calls that map pages and that end the process.
 typedef PageServices = ({Declaration map, Declaration abort, int anonymous});
 
-/// The functions behind [allocateObject], [collectGarbage] and, when the
-/// program [remembers], [rememberStore], and those they call. With
-/// [everyAllocation] each allocation collects the whole heap first.
-List<LirFunction> heapServices(
-  PageServices pages, {
-  required String anchor,
-  required bool everyAllocation,
-  required bool remembers,
-}) => [
-  _allocate(pages, everyAllocation: everyAllocation),
-  if (remembers) _remember(),
-  _hole(everyAllocation: everyAllocation),
-  collect(pages, anchor: anchor, everyAllocation: everyAllocation),
-];
+/// The complete set of layouts and root sources determines both the
+/// reserved bytes and the code that may access them.
+final class HeapPlan(
+  final Iterable<HeapLayout> layouts, {
+  required final bool everyAllocation,
+  final FrameUses? frames,
+  final HeapRoots roots = const HeapRoots(),
+}) {
+  // No root can survive a call. A full trace would yield one free run.
+  final bool _rootless =
+      !everyAllocation &&
+      frames != null &&
+      !frames._saves &&
+      !frames._slots &&
+      roots.globals == null &&
+      roots.suspended == null &&
+      !layouts.any((c) => c.weak != null);
 
-/// Records the frame of the outermost Dart call, where stack walks stop, and
-/// maps the heap.
-void startHeap(WordBlock block) {
-  block.add(
-    StoreWord(
-      block.add(DataAddress(heapState)),
-      block.add(FrameAddress()),
-      .word,
-    ),
-  );
-  block.add(CallDirect(collectGarbage, []));
+  late final bool indexed =
+      !_rootless && !everyAllocation && layouts.any((c) => c.stride != 0);
+
+  int get bytes {
+    if (_rootless) return youngGrant + 8;
+    if (indexed) return heapStateBytes;
+    if (layouts.any((c) => c.weak?.native != null)) return _releasing + 8;
+    if (layouts.any((c) => c.weak?.dartEvent == true)) return _deliveries + 8;
+    return layouts.any((c) => c.weak != null) ? _waiting + 8 : _budget + 8;
+  }
+
+  /// Emit the same claim as the allocator for a fixed-size instance
+  /// whose whole payload fits one pair of stores. At the edge of the
+  /// run the caller still supplies both original arguments and roots.
+  /// [written] is the end of the prefix the caller writes immediately,
+  /// before it can read, publish or collect the new object.
+  LirFunction? claim(int bytes, int written) {
+    if (everyAllocation ||
+        _rootless ||
+        bytes != heapFormat.allocationSize(1) &&
+            bytes != heapFormat.allocationSize(2)) {
+      return null;
+    }
+    final f = WordBuilder(allocateInitialized);
+    final entry = f.block(2), fits = f.block(), slow = f.block()..cold = true;
+    final done = f.block(1);
+    final heap = entry.add(DataAddress(heapState));
+    final (cursor, _, _) = _claim(entry, fits, slow, heap, entry.number(bytes));
+    fits.add(StoreWord(cursor, entry.parameters.first, .word));
+    if (written < bytes) {
+      final zero = fits.number(0);
+      for (var at = written; at < bytes; at += 8) {
+        fits.add(InitializeWord(cursor, zero, at));
+      }
+    }
+    fits.end = Jump(done.edge([cursor]));
+    slow.end = Return(
+      slow.add(
+        CallDirect(
+          allocateInitialized,
+          entry.parameters,
+          collects: true,
+          signature: _returnsReference,
+        ),
+      ),
+    );
+    done.end = Return(done.parameters.single);
+    return f.finish(signature: _returnsReference);
+  }
+
+  /// Native bodies use one cursor, mark set, work area and frame map. Callers
+  /// with partially initialized instances require a zeroed payload.
+  List<LirFunction> services(
+    PageServices pages, {
+    required String anchor,
+    int instructionBytes = 4,
+    required Set<Declaration> entries,
+    InitialGrant? grant,
+    bool ownsCursor = false,
+  }) {
+    final features = _Features(this, entries);
+    final alone = ownsCursor && _rootless && entries.length == 1;
+    return [
+      _reserveInstance(),
+      if (entries.contains(allocateBytes))
+        _array(pages, allocateBytes, 1, alone),
+      if (entries.contains(allocateReferences))
+        _array(pages, allocateReferences, 8, alone),
+      _Allocator(pages, this).build(
+        grant?.bytes != null &&
+            entries.length == 1 &&
+            entries.contains(allocateObject),
+      ),
+      if (entries.contains(rememberStore)) _remember(),
+      if (indexed) _Refill().build() else if (!_rootless) _hole(),
+      frameLookup(instructionBytes),
+      _Collector(pages, anchor, features).build(),
+      ..._lifetimeServices(features),
+      if (entries.contains(hashAddress)) _identity(),
+      if (entries.contains(inArena)) _contains(this),
+      if (entries.contains(disposeHeap)) _dispose(features.mapped),
+      if (entries.contains(copyPayload)) _clonePayload(features),
+      for (final service in [
+        sizeOfInstance,
+        numberOfPointers,
+        pointerOffset,
+        deferredOffset,
+        selfContained,
+        hasAttachment,
+      ])
+        if (entries.contains(service)) _query(service, features),
+    ];
+  }
+}
+
+final class _Features(final HeapPlan plan, final Set<Declaration> entries) {
+  // A row property identical in every emitted descriptor is an immediate.
+  final int? width =
+      plan.layouts.isNotEmpty &&
+          plan.layouts.every(
+            (c) => c.stride == 0 && c.bytes == plan.layouts.first.bytes,
+          )
+      ? plan.layouts.first.bytes
+      : null;
+  final bool suffix =
+      plan.layouts.isNotEmpty &&
+      plan.layouts.every(
+        (c) =>
+            c.stride == 0 &&
+            c.references.indexed.every(
+              (e) => e.$2 == c.fields - c.references.length + e.$1,
+            ),
+      );
+  final int? arity =
+      plan.layouts.isNotEmpty &&
+          plan.layouts.every(
+            (c) =>
+                c.stride == 0 &&
+                c.weak == null &&
+                c.references.length == plan.layouts.first.references.length,
+          )
+      ? plan.layouts.first.references.length
+      : null;
+  bool get constantPlan => suffix && width != null && arity != null;
+  final bool inline = plan.layouts.any((c) => c.stride != 0);
+  final bool weak = plan.layouts.any((c) => c.weak != null);
+  final bool conditional = plan.layouts.any((c) => c.deferred.length == 2);
+  final WeakFields? attachment = plan.layouts
+      .map((c) => c.weak)
+      .whereType<WeakFields>()
+      .where((w) => w.native != null)
+      .firstOrNull;
+  bool get native => entries.contains(registerResource);
+  bool get dartEvents => entries.contains(nextAttachment);
+
+  // Every queued address owns a different attachment in the arena.
+  // Its smallest possible layout bounds the queue before code generation.
+  int _queueBytes({required bool resource}) {
+    var bytes = 0;
+    for (final row in plan.layouts) {
+      // Any attachment can deliver. Only a registration with a native
+      // action can enter the resource queue.
+      if (resource ? row.weak?.native == null : row.deferred.length != 3) {
+        continue;
+      }
+      final size = _reserve ~/ row.bytes * 8;
+      if (size > bytes) bytes = size;
+    }
+    return bytes;
+  }
+
+  late final int registrations =
+      _workEnd + (dartEvents ? _queueBytes(resource: false) : 0);
+  late final int mapped = plan._rootless
+      ? _reserve
+      : registrations + (native ? _queueBytes(resource: true) : 0);
 }
 
 const _returnsReference = CallSignature(returnsReference: true);
 
-/// The line of [address], counted from the heap's [start].
-ValueId _line(WordBlock block, ValueId start, ValueId address) => block.add(
-  UnsignedDivideI64(
-    block.add(SubI64(address, start)),
-    block.number(_lineBytes),
-  ),
-);
+/// An inline object is ready to scan as soon as its caller receives it.
+/// Only the tag and element count cross the call.
+LirFunction _array(PageServices pages, Declaration id, int stride, bool alone) {
+  final f = WordBuilder(id);
+  final entry = f.block(2), fits = f.block(), exhausted = f.block();
+  final [tag, length] = entry.parameters;
+  // Test the element count before scaling it or adding the header.
+  final limit = (_reserve - heapFormat.payload) ~/ stride;
+  entry.end = Branch(
+    entry.add(SignedLessI64(entry.number(limit), length)),
+    exhausted.edge(),
+    fits.edge(),
+  );
+  _abort(exhausted, pages);
+  // A whole-word array already ends on a word boundary.
+  final bytes = stride == 1
+      ? fits.alignedBytes(length, header: heapFormat.payload)
+      : fits.offset(fits.scaled(length, stride), heapFormat.payload);
+  final WordBlock b;
+  final ValueId result;
+  if (alone) {
+    // Every older allocation is dead. No caller can observe a cursor,
+    // a grant number or a high water mark between these requests.
+    (b, result) = _Arena(f, fits, pages, _reserve).base();
+    b.add(StoreWord(result, tag, .word));
+  } else {
+    b = fits;
+    result = b.add(
+      CallDirect(
+        allocateObject,
+        [tag, bytes],
+        collects: true,
+        signature: _returnsReference,
+      ),
+    );
+  }
+  _clearPayload(b, result, bytes);
+  b.add(StoreWord(result, length, .word, heapFormat.count));
+  b.end = Return(result);
+  return f.finish(signature: _returnsReference);
+}
 
-/// Takes the object at the cursor, moving to later holes while the current
-/// one does not hold it. Code allocates inline from [youngCursor] while it
-/// stays below [youngLimit], and calls this when it would not. When no hole
-/// is left, this collects, which takes the first hole again, and when none
-/// holds the object after collecting, the heap doubles. The code that
-/// allocates writes every field. With [everyAllocation] it collects first
-/// and the limit stays at the cursor.
-LirFunction _allocate(PageServices pages, {required bool everyAllocation}) {
-  final f = WordBuilder(allocateObject);
-  final entry = f.block(2), attempt = f.block(1), short = f.block();
-  final fits = f.block(), later = f.block(), exhausted = f.block();
-  final again = f.block(), grow = f.block(), failed = f.block();
-  final grown = f.block();
-  final [tag, bytes] = entry.parameters;
-  if (everyAllocation) entry.add(CallDirect(collectGarbage, []));
-  final heap = entry.add(DataAddress(heapState));
-  entry.end = Jump(attempt.edge([entry.number(everyAllocation ? 1 : 0)]));
-
-  final collected = attempt.parameters.single;
+/// All paths borrow space from the same run. Only a refill may collect.
+(ValueId, ValueId, ValueId) _claim(
+  WordBlock attempt,
+  WordBlock fits,
+  WordBlock short,
+  ValueId heap,
+  ValueId bytes,
+) {
   final cursor = attempt.add(LoadWord(heap, .word, _cursor));
-  final limit = attempt.add(LoadWord(heap, .word, _limit));
   final after = attempt.add(AddI64(cursor, bytes));
+  final limit = attempt.add(LoadWord(heap, .word, _limit));
   attempt.end = Branch(
     attempt.add(SignedLessI64(limit, after)),
     short.edge(),
     fits.edge(),
   );
   fits.add(StoreWord(heap, after, .word, _cursor));
-  if (everyAllocation) fits.add(StoreWord(heap, after, .word, _limit));
-  fits.add(StoreWord(cursor, tag, .word));
-  fits.end = Return(cursor);
+  return (cursor, after, limit);
+}
 
-  final start = short.add(LoadWord(heap, .word, _start));
-  final end = short.add(LoadWord(heap, .word, _end));
-  short.end = Branch(
-    short.add(SignedLessI64(limit, end)),
-    later.edge(),
-    exhausted.edge(),
+/// A caller may publish the object before initializing every field.
+LirFunction _reserveInstance() {
+  final f = WordBuilder(allocateInitialized);
+  final entry = f.block(2);
+  final [tag, request] = entry.parameters;
+  final bytes = entry.alignedBytes(request);
+  final result = entry.add(
+    CallDirect(
+      allocateObject,
+      [tag, bytes],
+      collects: true,
+      signature: _returnsReference,
+    ),
   );
-  later.add(CallDirect(_nextHole, [limit]));
-  later.end = Jump(attempt.edge([collected]));
-  exhausted.end = Branch(collected, grow.edge(), again.edge());
-  again.add(CallDirect(collectGarbage, []));
-  again.end = Jump(attempt.edge([again.number(1)]));
-  final doubled = grow.add(AddI64(end, grow.add(SubI64(end, start))));
-  grow.end = Branch(
-    grow.add(SignedLessI64(grow.offset(start, _reserve), doubled)),
-    failed.edge(),
-    grown.edge(),
-  );
-  _abort(failed, pages);
-  grown.add(StoreWord(heap, doubled, .word, _end));
-  grown.add(CallDirect(_nextHole, [end]));
-  grown.end = Jump(attempt.edge([collected]));
+  _clearPayload(entry, result, bytes);
+  entry.end = Return(result);
   return f.finish(signature: _returnsReference);
 }
 
-/// Moves the cursor and limit to the first run of lines without marked
-/// objects that starts at or after its argument, or to the heap's end when
-/// there is none. Its argument is a line boundary, except that collecting
-/// before every allocation passes a limit inside a line, which this rounds
-/// up to the next.
-LirFunction _hole({required bool everyAllocation}) {
-  final f = WordBuilder(_nextHole);
-  final entry = f.block(1), scan = f.block(1), line = f.block();
-  final run = f.block(1), open = f.block(), found = f.block(1);
-  final heap = entry.add(DataAddress(heapState));
-  final start = entry.add(LoadWord(heap, .word, _start));
-  final end = entry.add(LoadWord(heap, .word, _end));
-  final lines = entry.offset(start, _marks - 1);
-  final from = entry.parameters.single;
-  entry.end = Jump(
-    scan.edge([
-      if (everyAllocation)
-        entry.add(
-          AddI64(
-            start,
-            entry.add(
-              MulI64(
-                _line(entry, start, entry.offset(from, _lineBytes - 1)),
-                entry.number(_lineBytes),
-              ),
-            ),
-          ),
-        )
-      else
-        from,
-    ]),
-  );
-
-  final at = scan.parameters.single;
-  scan.end = Branch(
-    scan.add(SignedLessI64(at, end)),
-    line.edge(),
-    found.edge([end]),
-  );
-  final next = line.offset(at, _lineBytes);
-  line.end = Branch(
-    line.add(LoadWord(line.add(SubI64(lines, _line(line, start, at))), .byte)),
-    scan.edge([next]),
-    run.edge([next]),
-  );
-  final past = run.parameters.single;
-  run.end = Branch(
-    run.add(SignedLessI64(past, end)),
-    open.edge(),
-    found.edge([past]),
-  );
-  open.end = Branch(
-    open.add(
-      LoadWord(open.add(SubI64(lines, _line(open, start, past))), .byte),
-    ),
-    found.edge([past]),
-    run.edge([open.offset(past, _lineBytes)]),
-  );
-  final stop = found.parameters.single;
-  found.add(
-    StoreWord(
-      heap,
-      found.add(SelectI64(found.add(SignedLessI64(at, end)), at, end)),
-      .word,
-      _cursor,
+/// Include the type, elements and final padding even on a recycled grant.
+void _clearPayload(WordBlock b, ValueId result, ValueId bytes) {
+  final start = heapFormat.offsetOf(0);
+  b.add(
+    CallDirect(
+      (library: 'libc', name: 'memset'),
+      [b.offset(result, start), b.number(0), b.offset(bytes, -start)],
     ),
   );
-  found.add(StoreWord(heap, stop, .word, _limit));
-  found.end = Return(found.number(0));
-  return f.finish();
 }
 
-/// Adds a marked object, which a young collection does not visit, to the
-/// remembered list once after a reference is stored into it.
-LirFunction _remember() {
-  final f = WordBuilder(rememberStore);
-  final start = f.block(2), add = f.block(), done = f.block();
-  final [object, _] = start.parameters;
-  final heap = start.add(DataAddress(heapState));
-  final base = start.add(LoadWord(heap, .word, _start));
-  final granule = start.add(
-    UnsignedDivideI64(start.add(SubI64(object, base)), start.number(_granule)),
-  );
-  final address = start.add(AddI64(start.offset(base, _marks), granule));
-  start.end = Branch(
-    start.add(EqualI64(start.add(LoadWord(address, .byte)), start.number(1))),
-    add.edge(),
-    done.edge(),
-  );
-  add.add(StoreWord(address, add.number(_remembered), .byte));
-  _push(add, heap, object);
-  add.end = Jump(done.edge());
-  done.end = Return(done.number(0));
-  return f.finish();
-}
+/// A refill can consume a free run, trigger collection or extend the
+/// arena. Exhausting the reservation requires a full trace first.
+/// A stress allocation collects first and consumes its whole grant.
+final class _Allocator(final PageServices pages, final HeapPlan plan) {
+  bool get everyAllocation => plan.everyAllocation;
+  Set<int>? get capture => plan.frames?._registers;
+  final f = WordBuilder(allocateObject);
+  late final WordBlock again, grow;
+  late final ValueId heap, bytes, collected, start, end;
+  late final Edge retry;
 
-/// Pushes [object] on the work stack.
-void _push(WordBlock block, ValueId heap, ValueId object) {
-  final top = block.add(LoadWord(heap, .word, _workTop));
-  block.add(StoreWord(top, object, .word));
-  block.add(StoreWord(heap, block.offset(top, 8), .word, _workTop));
+  LirFunction build(bool initial) {
+    final reuse = plan.indexed;
+    final entry = f.block(2);
+    final [tag, request] = entry.parameters;
+    bytes = request;
+    if (plan._rootless && initial) {
+      final opened = f.block();
+      final address = _openArena(entry, pages, bytes, f.block(), opened);
+      _tag(opened, address, tag);
+      return f.finish(signature: _returnsReference);
+    }
+    if (plan._rootless) {
+      final arena = _Arena(f, entry, pages, _reserve);
+      final (b, base) = arena.reissue(bytes);
+      _tag(b, base, tag);
+      return f.finish(signature: _returnsReference);
+    }
+
+    final attempt = f.block(1), short = f.block(), fits = f.block();
+    CallDirect collect() =>
+        CallDirect(collectGarbage, [], collects: true, capture: capture);
+    if (everyAllocation) entry.add(collect());
+    heap = entry.add(DataAddress(heapState));
+    entry.end = Jump(attempt.edge([entry.number(everyAllocation ? 1 : 0)]));
+    final (cursor, after, limit) = _claim(attempt, fits, short, heap, bytes);
+    if (everyAllocation) fits.add(StoreWord(heap, after, .word, _limit));
+    _tag(fits, cursor, tag);
+
+    final later = f.block(), exhausted = f.block();
+    again = f.block();
+    grow = f.block();
+    collected = attempt.parameters.single;
+    start = short.add(LoadWord(heap, .word, _start));
+    end = short.add(LoadWord(heap, .word, _end));
+    retry = attempt.edge([collected]);
+    if (reuse) {
+      _tryRefill(short, later, exhausted, tag);
+    } else {
+      final more = short.add(SignedLessI64(limit, end));
+      short.end = Branch(more, later.edge(), exhausted.edge());
+      later.add(CallDirect(_nextHole, [limit]));
+      later.end = Jump(retry);
+      exhausted.end = Branch(collected, grow.edge(), again.edge());
+    }
+    // Zero until collection, one after a full walk, two after a young one.
+    final young = again.add(collect());
+    again.end = Jump(attempt.edge([again.offset(young, 1)]));
+    _growArena();
+    return f.finish(signature: _returnsReference);
+  }
+
+  void _tag(WordBlock fits, ValueId cursor, ValueId tag) {
+    fits.add(StoreWord(cursor, tag, .word));
+    fits.end = Return(cursor);
+  }
+
+  void _tryRefill(
+    WordBlock short,
+    WordBlock later,
+    WordBlock exhausted,
+    ValueId tag,
+  ) {
+    short.end = Branch(start, later.edge(), again.edge());
+    final found = later.add(CallDirect(_reuse, [bytes]));
+    final ready = f.block();
+    later.end = Branch(found, ready.edge(), exhausted.edge());
+    _tag(ready, found, tag);
+    final enough = exhausted.add(
+      SignedLessI64(
+        exhausted.add(
+          AddI64(bytes, exhausted.add(LoadWord(heap, .word, _spent))),
+        ),
+        exhausted.add(LoadWord(heap, .word, _budget)),
+      ),
+    );
+    final pressure = f.block();
+    exhausted.end = Branch(
+      exhausted.add(SelectI64(collected, collected, enough)),
+      grow.edge(),
+      pressure.edge(),
+    );
+    final threshold = pressure.add(LoadWord(heap, .word, _threshold));
+    final budget = pressure.add(LoadWord(heap, .word, _budget));
+    final large = pressure.add(
+      SignedLessI64(budget, pressure.scaled(bytes, 2)),
+    );
+    final occupied = pressure.add(LoadWord(heap, .word, _old));
+    final roomy = pressure.add(
+      SignedLessI64(
+        pressure.scaled(occupied, 2),
+        pressure.distance(start, end),
+      ),
+    );
+    final trace = pressure.add(SelectI64(large, roomy, large));
+    pressure.add(
+      StoreWord(
+        heap,
+        pressure.add(SelectI64(trace, pressure.number(0), threshold)),
+        .word,
+        _threshold,
+      ),
+    );
+    pressure.end = Jump(again.edge());
+  }
+
+  void _growArena() {
+    final base = grow.add(LoadWord(heap, .word, _cursor));
+    final after = grow.add(AddI64(base, bytes));
+    final failed = f.block(), grown = f.block(), stop = f.block();
+    final back = grow.offset(start, _reserve);
+    grow.end = Branch(
+      grow.add(SignedLessI64(back, after)),
+      failed.edge(),
+      grown.edge(),
+    );
+    // Retry a partial trace once with the remembered generation included.
+    failed.add(StoreWord(heap, failed.number(0), .word, _threshold));
+    failed.end = Branch(
+      failed.add(EqualI64(collected, failed.number(1))),
+      stop.edge(),
+      again.edge(),
+    );
+    _abort(stop, pages);
+
+    final rounded = grown.add(
+      AddI64(start, grown.chunks(grown.distance(start, after))),
+    );
+    if (plan.indexed) {
+      grown.grant(heap, base);
+      grown.charge(heap, base, rounded);
+      grown.add(StoreWord(heap, rounded, .word, _scan));
+    }
+    grown.add(StoreWord(heap, rounded, .word, _end));
+    grown.add(StoreWord(heap, rounded, .word, _limit));
+    grown.end = Jump(retry);
+  }
 }
 
 ValueId _mapPages(WordBlock block, PageServices pages, ValueId bytes) =>
@@ -285,10 +515,3 @@ void _abort(WordBlock block, PageServices pages) {
   block.add(CallDirect(pages.abort, []));
   block.end = Return(block.number(0));
 }
-
-ValueId _word32(WordBlock block, ValueId base, ValueId index) => block.add(
-  LoadWord(
-    block.add(AddI64(base, block.add(MulI64(index, block.number(4))))),
-    .word32,
-  ),
-);

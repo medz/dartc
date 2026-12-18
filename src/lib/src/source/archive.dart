@@ -1,95 +1,81 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
+import 'dart:typed_data';
 
-import 'inflate.dart';
+import 'package:analyzer/dart/analysis/utilities.dart';
+import 'package:analyzer/dart/ast/token.dart';
+
 import 'sdk.dart';
 
-/// Decodes a JSON asset held as DEFLATE bytes in a one-byte string.
-Object? unpackSdkData(String text) =>
-    jsonDecode(utf8.decode(inflate(latin1.encode(text))));
-
-/// The installed SDKs of the targets in a standalone compiler.
+/// A compressed payload followed by its directory. Equal files share one
+/// range across targets. The reader decodes only the selected target's files.
 final class SdkArchive(final String _bytes) {
-  /// Packs the SDKs in selection order. A one-byte string holds DEFLATE's bytes.
   static String pack(List<SdkSources> targets) {
-    final paths = {for (final sdk in targets) ...sdk.files.keys};
-    final data = [
-      [for (final sdk in targets) sdk.names],
-      {
-        for (final path in paths)
-          path: _file([for (final sdk in targets) sdk.files[path]]),
-      },
+    final data = BytesBuilder(copy: false);
+    final ranges = <String, List<int>>{};
+    List<int> add(String path, String source) => ranges.putIfAbsent(source, () {
+      final start = data.length;
+      data.add(utf8.encode(path.endsWith('.dart') ? _source(source) : source));
+      return [start, data.length];
+    });
+
+    final directory = [
+      for (final sdk in targets)
+        [
+          sdk.names,
+          {
+            for (final file in sdk.files.entries)
+              file.key: add(file.key, file.value),
+          },
+        ],
     ];
-    return String.fromCharCodes(
-      ZLibCodec(raw: true, level: 9).encode(utf8.encode(jsonEncode(data))),
-    );
+    final offset = data.length;
+    data.add(utf8.encode(jsonEncode(directory)));
+    data.add((ByteData(4)..setUint32(0, offset)).buffer.asUint8List());
+    return String.fromCharCodes(ZLibCodec(level: 9).encode(data.takeBytes()));
   }
 
-  /// A shared text, or each version as a change to an earlier one. The common
-  /// ends never overlap, so replacing their middle preserves all UTF-16 units.
-  static Object _file(List<String?> versions) {
-    final first = versions.first;
-    if (first != null && versions.every((text) => text == first)) return first;
-    Object? encode(int index) {
-      final text = versions[index];
-      if (text == null) return null;
-      Object entry = text;
-      var shared = 0;
-      for (var i = 0; i < index; i++) {
-        final base = versions[i];
-        if (base == null) continue;
-        if (base == text) return i;
-        final shortest = min(text.length, base.length);
-        var head = 0, tail = 0;
-        while (head < shortest &&
-            text.codeUnitAt(head) == base.codeUnitAt(head)) {
-          head++;
-        }
-        while (head + tail < shortest &&
-            text.codeUnitAt(text.length - 1 - tail) ==
-                base.codeUnitAt(base.length - 1 - tail)) {
-          tail++;
-        }
-        if (head + tail > shared) {
-          shared = head + tail;
-          entry = [
-            i,
-            head,
-            base.length - tail,
-            text.substring(head, text.length - tail),
-          ];
-        }
-      }
-      return entry;
-    }
-
-    return [for (var i = 0; i < versions.length; i++) encode(i)];
-  }
-
-  static String? _content(List<Object?> versions, int index) =>
-      switch (versions[index]) {
-        int earlier => _content(versions, earlier),
-        [int earlier, int start, int end, String replacement] => _content(
-          versions,
-          earlier,
-        )!.replaceRange(start, end, replacement),
-        final text => text as String?,
-      };
-
-  late final _data = unpackSdkData(_bytes) as List<Object?>;
   final _views = <int, SdkSources>{};
 
-  /// The SDK at the same position in the list given to [pack].
   SdkSources view(int index) => _views[index] ??= _unpack(index);
 
   SdkSources _unpack(int index) {
-    final [names as List<Object?>, files as Map<String, Object?>] = _data;
+    final decoded = ZLibCodec().decode(latin1.encode(_bytes));
+    final data = decoded is Uint8List ? decoded : Uint8List.fromList(decoded);
+    String text(int start, int end) =>
+        utf8.decode(Uint8List.sublistView(data, start, end));
+    final end = data.length - 4;
+    final offset = ByteData.sublistView(data, end).getUint32(0);
+    final directory = jsonDecode(text(offset, end)) as List<Object?>;
+    final [names as List<Object?>, files as Map<String, Object?>] =
+        directory[index] as List<Object?>;
     return SdkSources({
       for (final MapEntry(:key, :value) in files.entries)
-        key: ?(value is String
-            ? value
-            : _content(value as List<Object?>, index)),
-    }, (names[index] as List<Object?>).cast());
+        key: switch (value) {
+          [int start, int stop] => text(start, stop),
+          _ => throw const FormatException('Invalid file range.'),
+        },
+    }, names.cast());
   }
+}
+
+/// The executable needs code and line numbers, not documentation. Use the
+/// scanner's comment tokens so that strings and language directives survive.
+String _source(String source) {
+  final unit = parseString(content: source, throwIfDiagnostics: false).unit;
+  final out = StringBuffer();
+  var start = 0;
+  for (var token = unit.beginToken; ; token = token.next!) {
+    for (
+      Token? comment = token.precedingComments;
+      comment != null;
+      comment = comment.next
+    ) {
+      if (!comment.lexeme.startsWith('///')) continue;
+      out.write(source.substring(start, comment.offset));
+      start = comment.end;
+    }
+    if (token.isEof) break;
+  }
+  return (out..write(source.substring(start))).toString();
 }

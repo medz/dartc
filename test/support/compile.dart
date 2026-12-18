@@ -15,6 +15,8 @@ import 'package:dartc_compiler/driver.dart'
         SsaExecutableContract,
         buildExecutable,
         packagedSdk,
+        packagedSdkFor,
+        runCommand,
         writeProgram;
 import 'package:dartc_compiler/source.dart' show SourceProgram, SourceSnapshot;
 import 'package:test/test.dart';
@@ -27,13 +29,23 @@ export 'package:dartc_compiler/driver.dart'
         SsaExecutableContract,
         SsaObjectContract,
         buildLibrary,
-        packagedSdk,
-        packagedSdkFor,
-        runCommand;
+        packagedSdk;
 
 /// What tests build for, so that they can run what they build.
 final target = hostTarget!;
 final _sdk = packagedSdk(target);
+SourceSnapshot? _fixtures;
+
+/// Share library analysis for the lifetime of a suite of immutable programs.
+Future<void> setUpFixtures() async {
+  final sources = SourceSnapshot(
+    Directory.current.resolveSymbolicLinksSync(),
+    await _sdk,
+    File.fromUri((await Isolate.packageConfig)!).path,
+  );
+  _fixtures = sources;
+  addTearDown(sources.close);
+}
 
 /// Builds the program at [path] into a temporary directory.
 ///
@@ -48,6 +60,7 @@ Future<String> build(
     path,
     await _sdk,
     options ?? CompileOptions(target: target),
+    program: await _fixtures?.load(File(path).resolveSymbolicLinksSync()),
     onlySsa: true,
     contract: contract,
   );
@@ -117,7 +130,11 @@ String _written(Uint8List bytes) {
 Future<String> buildMixed(
   String path,
   Set<String> bodies, {
-  Set<({String library, String name})> sdkBodies = const {},
+  Set<({String library, String name})> services = const {},
+  Set<(String, String)> callsToLegacy = const {},
+  Set<(String, String)> inlinedFromLegacy = const {},
+  Map<String, bool> guardedReservations = const {},
+  Set<String> calledFromLegacy = const {},
   CompileOptions? options,
 }) async {
   final library = Uri.file(File(path).absolute.path).toString();
@@ -125,10 +142,26 @@ Future<String> buildMixed(
     path,
     await _sdk,
     options ?? CompileOptions(target: target),
+    program: await _fixtures?.load(File(path).resolveSymbolicLinksSync()),
     contract: SsaExecutableContract(
       requiredBodies: {
         for (final name in bodies) (library: library, name: name),
-        ...sdkBodies,
+        ...services,
+      },
+      calledFromLegacy: {
+        for (final name in calledFromLegacy) (library: library, name: name),
+      },
+      callsToLegacy: {
+        for (final (from, to) in callsToLegacy)
+          ((library: library, name: from), (library: library, name: to)),
+      },
+      guardedReservations: {
+        for (final e in guardedReservations.entries)
+          (library: library, name: e.key): e.value,
+      },
+      inlinedFromLegacy: {
+        for (final (from, to) in inlinedFromLegacy)
+          ((library: library, name: from), (library: library, name: to)),
       },
       allowsLegacy: true,
     ),
@@ -200,3 +233,23 @@ Future<T?> unlessUnsupported<T>(Future<T> build) async {
 /// Whether [problem] says what `pub/` does not support yet.
 bool isUnsupported(SourceProblem problem) =>
     problem.message.startsWith('Not supported yet: ');
+
+typedef CommandResult = ({int code, String output, String errors});
+
+/// Runs the `dartc` command with [arguments].
+Future<CommandResult> command(
+  List<String> arguments, {
+  void Function(CompileOptions)? checkOptions,
+}) async {
+  final output = StringBuffer(), errors = StringBuffer();
+  final code = await runCommand(
+    arguments,
+    output: output,
+    errors: errors,
+    sdk: (options) {
+      checkOptions?.call(options);
+      return packagedSdkFor(options);
+    },
+  );
+  return (code: code, output: '$output', errors: '$errors');
+}

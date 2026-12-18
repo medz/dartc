@@ -1,139 +1,251 @@
 part of '../dartc_driver.dart';
 
-/// Bounds the frames an allocation or a remembered store adds: every heap
-/// service at once. The system calls they make cannot reenter Dart.
-int _heapFrameBound() => heapServices(
-  _pages(linux: false),
-  anchor: '',
-  everyAllocation: false,
-  remembers: true,
-).map(integerFrameBound).fold(0, (a, b) => a + b);
-
 String _serviceSymbol(Declaration d) =>
     d.library == 'libc' ? d.name : '${d.library}.${d.name}';
 
-/// An executable's bytes and how many functions it holds.
-typedef CommandImage = ({Uint8List bytes, int functions});
-
 const _start = (library: 'dartc', name: 'start');
-final _entry = _serviceSymbol(_start);
 
 List<LirFunction> _helpers(
   Target target,
   Set<String> called,
-  int? lineBytes,
-  bool heap,
-  bool collectsAlways,
-) => [
+  int? lineBytes, {
+  required bool direct,
+  required bool local,
+}) => [
   if (called.contains(_serviceSymbol(decimalText))) formatDecimal(),
+  if (called.contains(_serviceSymbol(decimalLine)))
+    writeDecimalLine(linux: target.system == .linux),
+  if (called.contains(_serviceSymbol(parseArgument))) parseCommandInteger(),
+  if (called.contains(_serviceSymbol(commandError)))
+    failCommand(
+      returnToOwner: direct,
+      resources: called.contains(_serviceSymbol(closeResourcesAtExit)),
+    ),
+  if (called.contains(_serviceSymbol(readProperty)))
+    propertyAccess(write: false),
+  if (called.contains(_serviceSymbol(updateProperty)))
+    propertyAccess(write: true, local: local),
+  if (called.contains(_serviceSymbol(detachEvents))) eventRemoval(local: local),
   if (called.contains(_serviceSymbol(consoleLine)))
     writeConsoleLine(lineBytes, linux: target.system == .linux),
-  for (final accessor in [getConsoleHook, setConsoleHook])
-    if (called.contains(_serviceSymbol(accessor)))
-      consoleHook(
-        accessor,
-        writable: called.contains(_serviceSymbol(setConsoleHook)),
-      ),
-  if (heap)
-    ...heapServices(
-      _pages(linux: target.system == .linux),
-      anchor: _entry,
-      everyAllocation: collectsAlways,
-      remembers: called.contains(_serviceSymbol(rememberStore)),
-    ),
 ];
 
-/// A closed program whose only observable argument-list property is length.
-/// The C entry receives a C int argc and char **argv. The executable name, when
-/// present, is the first argument.
+enum _Arguments() {
+  direct,
+  unused,
+  count,
+  vector,
+}
+
+_Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
+  if (!needsCount) return .unused;
+  for (final f in bodies) {
+    for (final b in f.blocks) {
+      if (b.definitions.any((d) => d.$2 is ArgumentAt)) return .vector;
+    }
+  }
+  return .count;
+}
+
+(Fragment?, Set<String>) _commandServices(
+  CompiledCode code,
+  Map<int, HeapLayout>? layouts,
+  Declaration main,
+  Target target,
+  _Arguments mode,
+  int? lineBytes,
+  ByteData? initial,
+  Fragment Function(LirFunction) compile,
+) {
+  final events = layouts?.values.any((c) => c.weak?.dartEvent == true) ?? false;
+  final called = {
+    if (events) _serviceSymbol(nextAttachment),
+    for (final f in code.fragments)
+      for (final r in f.relocations) r.symbol,
+  };
+  for (final symbol in [nativeAllocate.name, nativeFree.name]) {
+    if (called.contains(symbol)) code.imports.add(symbol);
+  }
+  if (called.contains(_serviceSymbol(registerResource))) {
+    called.add(_serviceSymbol(closeResourcesAtExit));
+  }
+  final command = _commandEntry(
+    main,
+    target,
+    called,
+    mode: mode,
+    events: events,
+    initial: initial,
+  );
+  // The command is public and the first private body has no predecessor
+  // with which it could share an address.
+  final entry = command == null
+      ? null
+      : compile(command).before(code.fragments.first.symbol);
+  if (entry != null) code.fragments.insert(0, entry);
+  // Runtime helpers can also allocate. Include their calls and maps
+  // before selecting the collector and its frame reader.
+  final helpers = _helpers(
+    target,
+    called,
+    lineBytes,
+    direct: mode == .direct,
+    local: layouts == null,
+  );
+  for (final helper in helpers) {
+    final f = compile(helper);
+    called.addAll(f.relocations.map((r) => r.symbol));
+    code.fragments.add(f);
+  }
+  return (entry, called);
+}
+
+Fragment _compileService(
+  Target target,
+  LirFunction fn,
+  Set<String> imports,
+  String Function(Declaration) symbolOf, {
+  Map<String, int> isolated = const {},
+}) => _compileFunction(target, fn, _serviceSymbol(fn.declaration), (id) {
+  if (id.library == 'libc') imports.add(id.name);
+  return symbolOf(id);
+}, isolated: isolated);
+
+Uint8List _enumData(EnumLiteral value) {
+  final data = ByteData(heapFormat.offsetOf(1))
+    ..setUint32(0, value.classTag, .little)
+    ..setUint64(heapFormat.offsetOf(0), value.index, .little);
+  return data.buffer.asUint8List();
+}
+
+/// Link a closed command with borrowed arguments.
 CommandImage _linkCommand(
   Target target,
-  List<Fragment> functions,
+  CompiledCode code,
   Declaration main,
   String Function(Declaration) symbolOf, {
-  required Set<String> imports,
   required String identifier,
   required bool namesFunctions,
-  required bool needsCount,
+  required _Arguments mode,
   required int? lineBytes,
+  required InitialGrant? grant,
   required Map<String, String> literals,
-  int bindingBytes = 0,
+  required Map<String, EnumLiteral> enums,
+  required _Bindings bindings,
+  SsaCodeContract? contract,
   Map<int, HeapLayout>? layouts,
   bool collectsAlways = false,
 }) {
-  final heap = layouts != null;
-  final called = {
-    for (final f in functions)
-      for (final r in f.relocations) r.symbol,
-  };
-  final hookWritable = called.contains(_serviceSymbol(setConsoleHook));
-  final helpers = _helpers(target, called, lineBytes, heap, collectsAlways);
+  final (:fragments, :imports) = code;
+  final first = fragments.first;
+  final private = {for (final f in fragments) f.symbol};
   Fragment compile(LirFunction fn) =>
-      _compileFunction(target, fn, _serviceSymbol(fn.declaration), (id) {
-        if (id.library == 'libc') imports.add(id.name);
-        return symbolOf(id);
-      });
-
-  final ignoreBrokenPipes =
-      target.system == .linux && called.contains(_serviceSymbol(consoleLine));
-  final wrapped = needsCount || heap || ignoreBrokenPipes;
-  final start = wrapped ? _entry : symbolOf(main);
-  final textFragments = [
-    if (wrapped)
-      compile(
-        _commandEntry(
-          main,
-          needsCount: needsCount,
-          heap: heap,
-          ignoreBrokenPipes: ignoreBrokenPipes,
-        ),
-      ),
-    ...functions,
-    ...helpers.map(compile),
-  ];
-  final (:wrapper, :storage) = _startup(target, start, functions);
-  if (wrapper != null) textFragments.add(wrapper);
-  final text = TextSection.assemble(textFragments);
-  final refs = {for (final r in text.relocations) r.symbol};
-  final bytes = linkNativeExecutable(
-    NativeObject(
-      text,
-      alignment: 8,
-      externals: imports,
-      constants: {
-        for (final e in literals.entries)
-          if (refs.contains(e.value)) e.value: textConstant(e.key),
-        if (layouts != null) ...{
-          heapLayouts: _layoutTable(layouts),
-          heapSafepoints: _safepointTable(text, text.symbols[_entry]!),
-        },
-      },
-      zeroFill: {
-        if (heap) heapState: heapStateBytes,
-        if (hookWritable) consoleHookSlot: 8,
-        if (bindingBytes != 0) bindingData: bindingBytes,
-        ...storage,
-      },
-    ),
+      _compileService(target, fn, imports, symbolOf);
+  final (backed, initial) = bindings.commandData(target, mode);
+  final (entry, called) = _commandServices(
+    code,
+    layouts,
+    main,
+    target,
+    mode,
+    lineBytes,
+    initial,
+    compile,
+  );
+  final mapsEntry = entry != null && entry.safepoints.isNotEmpty;
+  final anchor = (mapsEntry ? entry : first).symbol;
+  final start = entry?.symbol ?? symbolOf(main);
+  final image = assembleProgram(
+    target,
+    code,
+    anchor: anchor,
+    entry: start,
+    heap: layouts == null
+        ? null
+        : ManagedHeap(
+            layouts,
+            everyAllocation: collectsAlways,
+            frames: _frameUses(fragments),
+          ),
+    grant: grant,
+    contract: contract,
+    privateFunctions: private..remove(start),
+  );
+  final text = image.text;
+  final object = NativeObject(
+    text,
+    alignment: 8,
+    externals: imports,
+    constants: {
+      for (final e in literals.entries)
+        if (called.contains(e.value)) e.value: textConstant(e.key),
+      for (final value in enums.values)
+        if (called.contains(value.symbol)) value.symbol: _enumData(value),
+      ...image.constants,
+    },
+    objects: {bindingData: ?backed},
+    zeroFill: {
+      if (backed == null && bindings.bytes.isNotEmpty)
+        bindingData: bindings.bytes.length,
+      ...image.zeroFill,
+    },
+  );
+  return linkNativeExecutable(
+    object,
     target,
     identifier: identifier,
     namesFunctions: namesFunctions,
-    entry: wrapper?.symbol ?? start,
+    entry: image.entry!,
   );
-  return (bytes: bytes, functions: text.symbols.length);
 }
 
-/// Passes the argument count when main needs it. With a heap, the entry
-/// records where stack walks stop, and does not tail call so that its frame
-/// stays below main's.
-LirFunction _commandEntry(
-  Declaration main, {
-  required bool needsCount,
-  required bool heap,
-  required bool ignoreBrokenPipes,
+/// The C entry receives int argc and char **argv. Exclude the executable
+/// name when passing the count or the borrowed vector to the Dart entry.
+LirFunction? _commandEntry(
+  Declaration main,
+  Target target,
+  Set<String> called, {
+  required _Arguments mode,
+  required bool events,
+  required ByteData? initial,
 }) {
+  if (mode == .direct) return null;
+  final ignoreBrokenPipes =
+      target.system == .linux &&
+      (called.contains(_serviceSymbol(consoleLine)) ||
+          called.contains(_serviceSymbol(decimalLine)));
+  final resources = called.contains(_serviceSymbol(closeResourcesAtExit));
+  if (mode == .unused &&
+      !ignoreBrokenPipes &&
+      !events &&
+      !resources &&
+      initial == null) {
+    return null;
+  }
   final builder = WordBuilder(_start);
   final block = builder.block(2);
+  if (initial != null) {
+    final data = block.add(DataAddress(bindingData));
+    for (var at = 0; at < initial.lengthInBytes; at += 8) {
+      final value = initial.getInt64(at, .little);
+      if (value != 0) {
+        block.add(StoreWord(data, block.number(value), .word, at));
+      }
+    }
+  }
+  final arguments = _commandArguments(block, mode, ignoreBrokenPipes);
+  final result = block.add(CallDirect(main, arguments));
+  final end = events ? deliverEvents(builder, block) : block;
+  if (resources) end.add(CallDirect(closeResourcesAtExit, []));
+  end.end = Return(result);
+  return builder.finish();
+}
+
+List<ValueId> _commandArguments(
+  WordBlock block,
+  _Arguments mode,
+  bool ignoreBrokenPipes,
+) {
   if (ignoreBrokenPipes) {
     const signal = (library: 'libc', name: 'signal');
     const sigpipe = 13, ignore = 1;
@@ -141,18 +253,63 @@ LirFunction _commandEntry(
       CallDirect(signal, [block.number(sigpipe), block.number(ignore)]),
     );
   }
-  if (heap) startHeap(block);
   final zero = block.number(0);
   final arguments = <ValueId>[];
-  if (needsCount) {
+  if (mode != .unused) {
     final argc = block.add(ZeroExtendI32(block.parameters.first));
     final count = block.add(AddI64(argc, block.number(-1)));
     final negative = block.add(SignedLessI64(count, zero));
-    arguments.add(block.add(SelectI64(negative, zero, count)));
+    final length = block.add(SelectI64(negative, zero, count));
+    if (mode == .vector) {
+      final list = block.add(StackSpace(16));
+      block.add(StoreWord(list, length, .word));
+      block.add(
+        StoreWord(list, block.offset(block.parameters.last, 8), .word, 8),
+      );
+      arguments.add(list);
+    } else {
+      arguments.add(length);
+    }
   }
-  final result = block.add(CallDirect(main, arguments));
-  block.end = Return(heap ? zero : result);
-  return builder.finish();
+  return arguments;
+}
+
+/// Fuse the only command loop with its sink. The owner retains all calls
+/// and argv checks. No other work or callbacks can observe pending bytes.
+({
+  LirFunction entry,
+  Map<Declaration, MirFunction> producers,
+  Map<Declaration, int> arities,
+})?
+lineCommand(CallInputs inputs, {required bool linux, required bool vector}) {
+  final root = inputs.roots.singleOrNull;
+  if (root == null) return null;
+  final owner = inputs[root]!;
+  final loop = repeatedCall(owner);
+  if (loop == null) return null;
+  final producers = decimalProducers(inputs, owner, loop.call.target);
+  if (producers == null) return null;
+  final mode = owner.parameters.isEmpty
+      ? _Arguments.unused
+      : vector
+      ? _Arguments.vector
+      : _Arguments.count;
+  final f = WordBuilder(owner.declaration);
+  final first = f.block(2);
+  final args = _commandArguments(first, mode, linux);
+  final actual = [
+    for (final v in loop.call.arguments)
+      if (loop.literals[v] case final value?)
+        first.number(value)
+      else
+        args[owner.parameters.indexOf(v)],
+  ];
+  emitLineRun(f, first, loop.count, loop.call.target, actual, linux: linux);
+  return (
+    entry: f.finish(),
+    producers: producers,
+    arities: {root: 2, ...lineArities(linux)},
+  );
 }
 
 PageServices _pages({required bool linux}) => (
@@ -161,43 +318,12 @@ PageServices _pages({required bool linux}) => (
   anonymous: linux ? 0x20 : 0x1000, // MAP_ANONYMOUS
 );
 
-/// A 32-bit offset per class tag to the object's words and its count of
-/// reference fields, followed by their slots.
-Uint8List _layoutTable(Map<int, HeapLayout> layouts) {
-  final tags = layouts.keys.fold(0, (a, b) => a > b ? a : b) + 1;
-  final words = <int>[for (var i = 0; i < tags; i++) 0];
-  for (final MapEntry(key: tag, value: layout) in layouts.entries) {
-    words[tag] = 4 * words.length;
-    words.addAll([
-      layout.words,
-      layout.references.length,
-      ...layout.references,
-    ]);
+FrameUses _frameUses(Iterable<Fragment> functions) {
+  final uses = FrameUses();
+  for (final f in functions) {
+    for (final p in f.safepoints) {
+      uses.include(p.slots, p.registers, p.saved);
+    }
   }
-  return _words32(words);
-}
-
-/// A count, the sorted return addresses relative to [anchor], where each
-/// address's slots start and end, then the slot distances.
-Uint8List _safepointTable(TextSection text, int anchor) {
-  final points = [...text.safepoints]
-    ..sort((a, b) => a.offset.compareTo(b.offset));
-  final starts = <int>[0];
-  for (final point in points) {
-    starts.add(starts.last + point.slots.length);
-  }
-  return _words32([
-    points.length,
-    for (final point in points) point.offset - anchor,
-    ...starts,
-    for (final point in points) ...point.slots,
-  ]);
-}
-
-Uint8List _words32(List<int> words) {
-  final data = ByteData(4 * words.length);
-  for (final (i, word) in words.indexed) {
-    data.setUint32(4 * i, word, .little);
-  }
-  return data.buffer.asUint8List();
+  return uses;
 }

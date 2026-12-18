@@ -11,13 +11,18 @@ Map<HirParameter, HirValue> findAliases(Iterable<HirBlock> blocks) {
     final end = block.terminator!;
     for (final edge in end.edges) {
       final parameters = edge.target.parameters;
+      if (parameters.isEmpty) continue;
       final implicit = end.implicit(edge).length;
-      mixed.addAll(parameters.take(implicit));
-      for (final (i, argument) in edge.arguments.indexed) {
-        (given[parameters[implicit + i]] ??= []).add(argument);
+      for (var i = 0; i < implicit; i++) {
+        mixed.add(parameters[i]);
+      }
+      final arguments = edge.arguments;
+      for (var i = 0; i < arguments.length; i++) {
+        (given[parameters[implicit + i]] ??= []).add(arguments[i]);
       }
     }
   }
+  if (given.isEmpty) return const {};
   final aliases = <HirParameter, HirValue>{};
   HirValue resolve(HirValue value) {
     final next = aliases[value];

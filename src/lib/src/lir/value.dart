@@ -17,13 +17,18 @@ enum LirType() {
 final class LirSignature(
   Iterable<LirType> parameters, [
   final LirType? result,
+  final bool variadic = false,
 ]) {
   final List<LirType> parameters = .unmodifiable(parameters);
 
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
-    if (other is! LirSignature || other.result != result) return false;
+    if (other is! LirSignature ||
+        other.result != result ||
+        other.variadic != variadic) {
+      return false;
+    }
     if (other.parameters.length != parameters.length) return false;
     for (var i = 0; i < parameters.length; i++) {
       if (other.parameters[i] != parameters[i]) return false;
@@ -32,7 +37,7 @@ final class LirSignature(
   }
 
   @override
-  int get hashCode => Object.hash(result, Object.hashAll(parameters));
+  int get hashCode => Object.hash(result, variadic, Object.hashAll(parameters));
 
   @override
   String toString() =>

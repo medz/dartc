@@ -23,9 +23,7 @@ const _resultWords = [_rax, _rdx], _resultFloats = [0, 1];
 Memory _inBlock(int base, int place, int index) =>
     Memory(base, offset: place + index * 8);
 
-/// What x64 processors do for functions, some of which are [_externals].
-final class X64Machine(super.assembler, final Set<String> _externals)
-    extends X64Operations {
+final class X64Machine(super.assembler) extends X64Operations {
   @override
   MachineRegisters get registers => x64Registers;
 
@@ -152,7 +150,7 @@ final class X64Machine(super.assembler, final Set<String> _externals)
   @override
   void call(String symbol, LirSignature signature) {
     // Functions with variable arguments are told how many are doubles.
-    if (_externals.contains(symbol)) {
+    if (signature.variadic) {
       final floats = signature.parameters.where((type) => type == .f64).length;
       assembler.constant(_rax, floats);
     }

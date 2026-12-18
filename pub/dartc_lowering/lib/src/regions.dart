@@ -1,86 +1,59 @@
 part of '../dartc_lowering.dart';
 
 /// Objects that are garbage as soon as a stretch of calls ends are given
-/// back then, by moving the cursor and limit back to where they were. No
-/// object moves. When a collection runs during the stretch, what was
-/// allocated after it was allocated in the stretch and is unmarked, so they
-/// go back to the hole that collection left instead.
+/// back by rewinding within the current grant. A refill may have put
+/// the unused part of an earlier grant back on a free list.
 extension MirRegions on MirFunction {
-  /// For each block, the stretches of its definitions, by first and last
-  /// index, after which nothing allocated since the first is reachable.
-  /// Each starts at a call that can allocate, holds only calls that retain
-  /// nothing they allocate and operations on scalars, and ends once no
-  /// reference made in it is used again. A stretch whose calls all give back
-  /// what they allocate needs nothing given back.
+  /// First and last instruction of each stretch, by block. Only calls
+  /// that retain nothing and scalar operations may intervene.
   Map<BlockId, Map<int, int>> regions(HeapCalls calls) {
-    final outliving = _outliving();
+    if (calls.collecting.isEmpty || calls.retainingNothing.isEmpty) {
+      return const {};
+    }
+    final last = _localResults();
     return {
-      for (final block in blocks)
-        block.id: _blockRegions(block, calls, outliving),
+      for (final b in blocks)
+        if (_blockRegions(b, calls, last) case final spans
+            when spans.isNotEmpty)
+          b.id: spans,
     };
   }
 
-  /// Whether every allocation lies in a stretch or is a call to a function
-  /// in [givingBack], so that a call to this function leaves the cursor and
-  /// limit where it found them, or where a collection during it left them.
-  bool givesBack(HeapCalls calls, Set<Declaration> givingBack) {
-    if (signature.returnsReference || signature.carriesRecords) return false;
-    final regions = this.regions(calls);
-    return blocks.every((block) {
-      final stretches = regions[block.id]!;
-      bool within(int i) =>
-          stretches.entries.any((s) => s.key <= i && i <= s.value);
-      return block.definitions.indexed.every(
-        (d) => switch (d.$2.$2) {
-          NewInstance(storage: .heap) || Invoke() => within(d.$1),
-          StaticCall(:final target) =>
-            !calls.collecting.contains(target) ||
-                givingBack.contains(target) ||
-                within(d.$1),
-          _ => true,
-        },
-      );
-    });
-  }
-
-  /// Values used outside the block that defines them, or by its transfer.
-  Set<ValueId> _outliving() {
-    final outliving = <ValueId>{};
-    for (final block in blocks) {
-      final local = {
-        ...block.parameters,
-        for (final (id, _) in block.definitions) id,
-      };
-      for (final (_, op) in block.definitions) {
-        outliving.addAll(mirInputs(op).where((v) => !local.contains(v)));
+  /// The last use of each reference result confined to its defining block.
+  /// A use on an edge or in another block permanently removes the result.
+  Map<ValueId, (BlockId, int)> _localResults() {
+    final last = {
+      for (final b in blocks)
+        for (final (i, (id, op)) in b.definitions.indexed)
+          if (op is StaticCall && op.signature.returnsReference) id: (b.id, i),
+    };
+    for (final b in blocks) {
+      if (last.isEmpty) break;
+      for (final (i, (_, op)) in b.definitions.indexed) {
+        for (final v in mirInputs(op)) {
+          if (last[v] case (final owner, _)) {
+            if (owner == b.id) {
+              last[v] = (owner, i);
+            } else {
+              last.remove(v);
+            }
+          }
+        }
       }
-      outliving.addAll([
-        ...switch (block.end) {
-          Return(:final value) => [value],
-          Branch(:final condition) => [condition],
-          Jump() => const <ValueId>[],
-        },
-        for (final edge in block.end.edges) ...edge.arguments,
-      ]);
+      b.end.inputs.forEach(last.remove);
     }
-    return outliving;
+    return last;
   }
 }
 
 Map<int, int> _blockRegions(
   BasicBlock<MirOp> block,
   HeapCalls calls,
-  Set<ValueId> outliving,
+  Map<ValueId, (BlockId, int)> last,
 ) {
-  final last = <ValueId, int>{};
-  for (final (i, (_, op)) in block.definitions.indexed) {
-    for (final input in mirInputs(op)) {
-      last[input] = i;
-    }
-  }
-  final regions = <int, int>{}, made = <ValueId>{};
+  final regions = <int, int>{};
   int? start;
-  var needed = false;
+  var end = 0;
   for (final (i, (id, op)) in block.definitions.indexed) {
     final call = switch (op) {
       StaticCall(:final target, :final signature)
@@ -96,55 +69,53 @@ Map<int, int> _blockRegions(
     };
     if (call == null && !scalar) {
       start = null;
-      made.clear();
       continue;
     }
-    final allocates = call != null && calls.collecting.contains(call.target);
     if (start == null) {
-      if (!allocates) continue;
-      (start, needed) = (i, false);
+      if (call == null || !calls.collecting.contains(call.target)) continue;
+      start = end = i;
     }
-    needed |= allocates && !calls.givingBack.contains(call.target);
-    if (call != null && call.signature.returnsReference) made.add(id);
-    if (made.every((v) => !outliving.contains(v) && (last[v] ?? i) <= i)) {
-      if (needed) regions[start] = i;
+    // The latest use bounds every result made so far. An escaping
+    // result keeps the stretch open past the last instruction.
+    if (call != null && call.signature.returnsReference) {
+      final use = last[id]?.$2 ?? block.definitions.length;
+      if (use > end) end = use;
+    }
+    if (i == end) {
+      regions[start] = i;
       start = null;
-      made.clear();
     }
   }
   return regions;
 }
 
-/// The cursor and limit where a region starts, and the count of collections
-/// then.
-typedef _Mark = ({ValueId cursor, ValueId limit, ValueId epoch});
+typedef _Mark = ({ValueId cursor, ValueId grant});
+
+bool _movesCursor(MirOp op, HeapCalls calls) => switch (op) {
+  Invoke() => true,
+  StaticCall(:final target) => calls.collecting.contains(target),
+  _ => op.heapAllocation != null,
+};
 
 extension on _Lowering {
   _Mark _mark() {
-    final heap = _add(DataAddress(heapState));
+    final heap = _heapBase ?? _add(DataAddress(heapState));
     return (
       cursor: _add(LoadWord(heap, .word, youngCursor)),
-      limit: _add(LoadWord(heap, .word, youngLimit)),
-      epoch: _add(LoadWord(heap, .word, youngEpoch)),
+      grant: _add(LoadWord(heap, .word, youngGrant)),
     );
   }
 
-  /// Moves the cursor and limit back to [mark], or to where the last
-  /// collection left them if one has run since: everything allocated after
-  /// that was allocated in the region and is dead and unmarked.
-  void _release(_Mark mark) {
-    final heap = _add(DataAddress(heapState));
-    final epoch = _add(LoadWord(heap, .word, youngEpoch));
-    final fresh = [
-      for (final word in [0, 8]) _add(LoadWord(heap, .word, youngFresh + word)),
-    ];
-    final kept = [
-      for (final (i, value) in [mark.cursor, mark.limit].indexed)
-        _add(SelectI64(_add(EqualI64(mark.epoch, epoch)), value, fresh[i])),
-    ];
-    for (final (i, value) in kept.indexed) {
-      _add(StoreWord(heap, value, .word, youngCursor + 8 * i));
-    }
+  /// After a collection a remembered owner may still point into the
+  /// new grant. A refill can also put the old suffix on the free list.
+  _Mark _release(_Mark mark) {
+    final heap = _heapBase ?? _add(DataAddress(heapState));
+    final grant = _add(LoadWord(heap, .word, youngGrant));
+    final current = _add(LoadWord(heap, .word, youngCursor));
+    final same = _add(EqualI64(mark.grant, grant));
+    final cursor = _add(SelectI64(same, mark.cursor, current));
+    _add(StoreWord(heap, cursor, .word, youngCursor));
+    return (cursor: cursor, grant: grant);
   }
 }
 
@@ -154,7 +125,6 @@ extension on _Lowering {
 /// functions with what they may store into for the parameters those store
 /// into. A function that stores into none retains nothing it allocates: once
 /// a call to it returns, what it allocated is reachable only from its result.
-/// `formal/lean/dartc/optimize/regions.lean` proves what that means.
 Map<Declaration, Set<int>> storedParameters(
   Map<Declaration, MirFunction> bodies,
 ) {
@@ -189,7 +159,7 @@ Set<int>? _storedParameters(
   final fresh = {
     for (final block in body.blocks)
       for (final (id, op) in block.definitions)
-        if (op is NewInstance) id,
+        if (op is NewInstance || op is NewByteList) id,
   };
   final stored = <int>{};
   bool into(ValueId object) {

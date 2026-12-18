@@ -3,6 +3,64 @@ import 'package:dartc_x86_64/dartc_x86_64.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('only adjacent stores to the result cover its fields', _reservation);
+
+  test('leaf growth widens a jump and preserves a tail relocation', () {
+    final body = (X64Assembler()..constant(0, 1 << 40)).finish().text;
+    final calls = NativeCalls({'outer'}, (_) => body.bytes);
+    final a = X64Assembler(calls), end = CodeLabel();
+    a
+      ..jump(end)
+      ..call('leaf');
+    while (a.offset < 129) {
+      a.nop();
+    }
+    a
+      ..bind(end)
+      ..tailCall('later');
+    final image = a.finish({'outer': 0});
+    final text = image.text;
+    expect(text.bytes.take(5), [0xe9, 132, 0, 0, 0]);
+    expect(text.inlined[('outer', 'leaf')]!.pc, 5);
+    expect(text.bytes.skip(5).take(10), body.bytes);
+    expect(image.finalOffset!(end.offset), 137);
+    expect(text.bytes[137], 0xe9);
+    expect(text.relocations.single.offset, 138);
+  });
+
+  test('IDIV needs both original operands and a signed high half', () {
+    for (final overwritten in [11, 12, 2]) {
+      final a = X64Assembler()
+        ..constant(11, 3)
+        ..mov(0, 12)
+        ..mov(overwritten, 10);
+      if (overwritten != 2) a.cqo();
+      final start = a.offset;
+      a.idiv(11);
+      expect(a.finish().text.bytes.skip(start), [0x49, 0xf7, 0xfb]);
+    }
+  });
+
+  test('a second entry at CQO invalidates the dividend and divisor', () {
+    final overflow = CodeLabel(), entry = CodeLabel();
+    final a = X64Assembler()
+      ..jumpIf(.equal, entry)
+      ..constant(11, 50)
+      ..mov(0, 12)
+      ..binaryImmediate(.cmp, 11, -1)
+      ..jumpIf(.equal, overflow)
+      ..bind(entry)
+      ..cqo()
+      ..idiv(11)
+      ..bind(overflow);
+    final bytes = a.finish().text.bytes;
+    expect(bytes.skip(bytes.length - 5), [0x48, 0x99, 0x49, 0xf7, 0xfb]);
+  });
+
+  _encodingTests();
+}
+
+void _encodingTests() {
   test('mandatory prefixes precede REX and extended register fields', () {
     final a = X64Assembler()
       ..storeWidth(.u8, 6, const Memory(0), scratch: 0)
@@ -53,4 +111,33 @@ void main() {
     expect(code.text.symbols['end'], bytes.length);
     expect(code.finalOffset!(126), 129);
   });
+}
+
+void _reservation() {
+  final ends = <int>[];
+  Null guard(int bytes, int end) {
+    expect(bytes, 24);
+    ends.add(end);
+    return null;
+  }
+
+  final reserve = (symbol: 'reserve', payload: 8, guard: guard);
+  final a = X64Assembler(
+    NativeCalls({'outer'}, (_) => null, reservation: reserve),
+  );
+  for (final index in [null, 3]) {
+    a
+      ..constant(X64Assembler.rsi, 24)
+      ..call('reserve')
+      ..mov(1, X64Assembler.rax)
+      ..store(3, const Memory(1, offset: 8))
+      ..store(2, Memory(1, offset: 16, index: index));
+  }
+  a
+    ..constant(X64Assembler.rsi, 24)
+    ..call('reserve')
+    ..load(3, const Memory(0, offset: 8))
+    ..store(3, const Memory(0, offset: 8))
+    ..finish({'outer': 0});
+  expect(ends, [24, 16, 8]);
 }

@@ -1,62 +1,85 @@
 part of '../dartc_driver.dart';
 
-// The target's allowance for a chain of unchecked integer frames.
-const _uncheckedStackBytes = 4096;
-
-int _nativeFrame(MirFunction body) => integerFrameBound(
-  body.lower(
-    literal: (_) => '',
-    symbol: (_) => '',
-    bindings: {for (final word in body.bindingWords) word: 0},
-  ),
-);
-
-final class _IntegerFrames(
-  final Map<Declaration, MirFunction> bodies, {
-  final Map<Declaration, MirOp> constants = const {},
-}) {
-  final _frames = <Declaration, int>{};
-  late final _inliner = LeafInliner(bodies);
-
-  int of(Declaration id) => _frames.putIfAbsent(id, () {
-    final body = bodies[id]!;
-    final plain = _nativeFrame(body);
-    final optimized = _nativeFrame(
-      _inliner
-          .inline(body, maxValues: _maxMirValues)
-          .foldCalls(constants)
-          .optimize(),
-    );
-    return (plain > optimized ? plain : optimized) +
-        (_usesHeap(body) ? _heapFrames : 0);
-  });
-}
-
-final _heapFrames = _heapFrameBound();
-
 extension _BindingPlan on ObjectPlan {
-  Map<Declaration, MirFunction> _select(Iterable<Declaration> roots) {
-    final selected = placeInstances(_reachable(_functions, roots));
-    if (_initializers.isEmpty && _guards.isEmpty && _typedGuards.isEmpty) {
+  int _initial(BindingWord word) =>
+      word.bound ? 0 : _mir.initializers[word.getter]!.constant ?? 0;
+
+  /// Freeze only scalar data. No source unit is retained by the emitter.
+  _Bindings _bindingLayout(Iterable<MirFunction> bodies) {
+    final offsets = <BindingWord, int>{};
+    for (final word in bodies.expand((body) => body.bindingWords)) {
+      offsets.putIfAbsent(word, () => 8 * offsets.length);
+    }
+    final data = ByteData(8 * offsets.length);
+    offsets.forEach((word, at) => data.setInt64(at, _initial(word), .little));
+    return _Bindings(offsets, data.buffer.asUint8List());
+  }
+
+  Map<Declaration, MirFunction> _localBodies(
+    Declaration root,
+    Map<Declaration, MirFunction> reached,
+  ) {
+    final scopes = scopeRegistrations(reached);
+    final products = LeafInliner(scopes)
+        .inlineProducts(root, maxValues: _maxMirValues);
+    for (final MapEntry(:key, :value) in products.entries) {
+      if (!identical(value, reached[key])) {
+        _code._verifyMir(value, .libraryOptimization, structured: true);
+      }
+    }
+    return _exposeMembers(products);
+  }
+
+  Map<Declaration, MirFunction> _exposeMembers(
+    Map<Declaration, MirFunction> bodies,
+  ) {
+    final locals = LeafInliner(bodies).inlineMembers(
+      maxValues: _maxMirValues,
+      initialized: {
+        for (final e in _mir.initializers.entries)
+          if (e.value.constant != null) e.key,
+      },
+    );
+    final private = _mir.classTags.values.toSet();
+    locals.updateAll((id, body) {
+      final f = promotePrivateFields(body, private);
+      if (!identical(f, bodies[id])) {
+        _code._verifyMir(f, .libraryOptimization, structured: true);
+      }
+      return f;
+    });
+    return locals;
+  }
+
+  Map<Declaration, MirFunction> _select(
+    Iterable<Declaration> roots, {
+    bool scope = false,
+  }) {
+    var candidates = _reachable(_functions, roots);
+    if (scope) candidates = _localBodies(roots.single, candidates);
+    final selected = placeInstances(candidates);
+    if (_mir.initializers.isEmpty &&
+        _mir.guarded.isEmpty &&
+        _mir.typedGuards.isEmpty) {
       return selected;
     }
-    final lazy = _initializers.keys
-        .where((d) => !_initializers[d]!.startsAtZero)
+    final lazy = _mir.initializers.keys
+        .where((d) => _mir.initializers[d]!.constant == null)
         .toSet();
     final bodies = _bindReads(selected, roots, lazy);
     for (final body in bodies.values) {
       if (!identical(body, selected[body.declaration])) {
-        _code._verifyMir(body, .bindingAnalysis, forwardOnly: true);
+        _code._verifyMir(body, .bindingAnalysis, structured: true);
       }
     }
     final frames = _IntegerFrames(bodies);
-    final hasGuards = _guards.any(bodies.containsKey);
+    final hasGuards = _mir.guarded.any(bodies.containsKey);
     final (:total, :boundedStack, pure: _) = _integerReturns(
       bodies.values,
-      frameBytes: hasGuards ? frames.of : null,
+      frame: hasGuards ? frames.at : null,
     );
     for (final id in _references(bodies, roots)) {
-      final init = _initializers[id];
+      final init = _mir.initializers[id];
       if (init == null || total.contains(id)) continue;
       final reached = _references(bodies, [id]);
       if (reached.any(
@@ -81,26 +104,23 @@ extension _BindingPlan on ObjectPlan {
         roots.where((root) => !boundedStack.contains(root)),
       );
       bodies.removeWhere(
-        (id, _) => _guards.contains(id) && unchecked.contains(id),
+        (id, _) => _mir.guarded.contains(id) && unchecked.contains(id),
       );
     }
-    if (_typedGuards.any(bodies.containsKey)) {
-      // A closed command's console hook cannot be called when it remains null.
-      // Analyze the live call edges, but count frames in both emission modes.
-      final constants = entry == null
-          ? const <Declaration, MirOp>{}
-          : constantServiceResults(_references(bodies, roots));
+    if (_mir.typedGuards.any(bodies.containsKey)) {
+      // A runtime allocation and a child call use the same caller frame,
+      // but their own frames are never present at the same time.
       final bounded = _integerReturns(
-        bodies.values.map((body) => body.foldCalls(constants)),
-        frameBytes: _IntegerFrames(bodies, constants: constants).of,
-        knownStackFrames: entry == null ? const {} : _commandServiceFrames,
+        bodies.values,
+        frame: frames.at,
+        knownStackFrames: _mir.entry == null ? const {} : _commandServiceFrames,
       ).boundedStack;
       final unchecked = _references(
         bodies,
         roots.where((root) => !bounded.contains(root)),
       );
       bodies.removeWhere(
-        (id, _) => _typedGuards.contains(id) && unchecked.contains(id),
+        (id, _) => _mir.typedGuards.contains(id) && unchecked.contains(id),
       );
     }
     return bodies;
@@ -142,7 +162,8 @@ extension _BindingPlan on ObjectPlan {
       }
     }
     final words = <BindingWord, int?>{
-      for (final word in observed) word: writes.contains(word) ? null : 0,
+      for (final word in observed)
+        word: writes.contains(word) ? null : _initial(word),
       (getter: getter, bound: true): 0,
     };
     final (:reason, :finalGetter) = _checkInitializer(
@@ -153,13 +174,13 @@ extension _BindingPlan on ObjectPlan {
       lazy: lazy,
       finals: {
         for (final id in reached)
-          if (_initializers[id]?.isFinal ?? false) id,
+          if (_mir.initializers[id]?.isFinal ?? false) id,
       },
       stackBytes: _uncheckedStackBytes,
       frameBytes: frames.of,
     );
     if (finalGetter != null) {
-      final reentered = _initializers[finalGetter]!;
+      final reentered = _mir.initializers[finalGetter]!;
       _refuse(
         reentered,
         'reentrant initialization of final variable ${reentered.name}',
@@ -173,13 +194,10 @@ extension _BindingPlan on ObjectPlan {
     }
   }
 
-  Never _refuse(BindingInitializer init, String reason) {
-    final message = 'Not supported yet: $reason.';
-    if (refuseInitializer case final refuse?) refuse(init, message);
-    throw UnsupportedError(
-      '${init.path}:${init.line}:${init.column}: $message',
-    );
-  }
+  Never _refuse(BindingInitializer init, String reason) => throw SsaRefusal(
+    reason,
+    (path: init.path, line: init.line, column: init.column),
+  );
 }
 
 Set<Declaration> _references(
@@ -208,12 +226,24 @@ Map<Declaration, MirFunction> _reachable(
   };
 }
 
-Map<BindingWord, int> _bindingLayout(Iterable<MirFunction> bodies) {
-  final offsets = <BindingWord, int>{};
-  for (final body in bodies) {
-    for (final word in body.bindingWords) {
-      offsets.putIfAbsent(word, () => 8 * offsets.length);
+final class _Bindings(
+  final Map<BindingWord, int> offsets,
+  final Uint8List bytes,
+) {
+  // A single initialized word would back a whole writable Mach-O page.
+  // A closed command can instead write its constants once, before Dart
+  // runs. Allow two instructions for the address and at most four moves
+  // and one store per word. All offsets then fit an unsigned STR offset.
+  (DataFragment?, ByteData?) commandData(Target target, _Arguments mode) {
+    if (bytes.every((b) => b == 0)) return (null, null);
+    if (mode != .direct &&
+        target.system == .macos &&
+        4 * (2 + 5 * offsets.length) < macho.pageBytes) {
+      return (null, ByteData.sublistView(bytes));
     }
+    return (storage, null);
   }
-  return offsets;
+
+  DataFragment get storage =>
+      DataFragment(bytes, const {}, alignment: 8, writable: true);
 }

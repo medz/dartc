@@ -1,6 +1,7 @@
 import 'package:dartc_isa/dartc_isa.dart';
 import 'package:dartc_object/dartc_object.dart';
 
+import 'src/allocation.dart' show preservedWords;
 import 'src/encoding.dart' as a64;
 
 export 'src/encoding.dart' show Condition;
@@ -38,53 +39,128 @@ enum Neon(final int opcode) {
 
 /// A64 instructions on physical registers. X and SIMD registers are each
 /// numbered from zero. Memory displacements and code positions are in bytes.
-final class Arm64Assembler() extends Assembler {
+final class Arm64Assembler([super.calls]) extends Assembler {
   static const frame = a64.frame, stack = a64.sp;
-  final _words = <int>[];
+  final _words = CodePages();
   final _branches = <(int, CodeLabel, int)>[];
   final _refs = <Relocation>[];
 
   @override
-  int get offset => _words.length * 4;
+  List<int> get preserved => preservedWords;
+
+  @override
+  int get offset => _words.length;
 
   @override
   Assembly finish([Map<String, int> symbols = const {}]) {
-    for (final (at, label, bits) in _branches) {
-      final distance = (label.offset >> 2) - at;
-      if (distance.bitLength >= bits) {
-        throw RangeError('Branch at ${at * 4} cannot reach ${label.offset}.');
+    var layout = CallLayout.expand(this, _words, symbols, _refs, x64: false);
+    if (layout != null) {
+      final at = layout.offset;
+      for (final (pc, label, bits) in _branches) {
+        if (((at(label.offset) - at(pc)) >> 2).bitLength >= bits) {
+          layout = null;
+          break;
+        }
       }
-      _words[at] |= distance.toUnsigned(bits) << (bits == 19 ? 5 : 0);
     }
-    return Assembly(TextSection(a64.instructionBytes(_words), symbols, _refs));
+    final words = layout?.code ?? _words;
+    int position(int pc) => layout?.offset(pc) ?? pc;
+    for (final (at, label, bits) in _branches) {
+      final pc = position(at);
+      final distance = (position(label.offset) - pc) >> 2;
+      if (distance.bitLength >= bits) {
+        throw RangeError('Branch at $at cannot reach ${label.offset}.');
+      }
+      words.setWord(
+        pc,
+        words.readWord(pc) | distance.toUnsigned(bits) << (bits == 19 ? 5 : 0),
+      );
+    }
+    if (layout != null) {
+      return layout.finish(words.bytes(), symbols, safepoints);
+    }
+    return Assembly(
+      TextSection.take(_words.bytes(), symbols, _refs, safepoints),
+    );
   }
 
-  void _emit(int word) => _words.add(word);
+  void _emit(int word) => _words.word(word);
 
   void _registers(int opcode, int d, int n, [int m = 0]) =>
       _emit(opcode | m << 16 | n << 5 | d);
 
   @override
-  void constant(int d, int value) => _words.addAll(a64.materialize(d, value));
+  void constant(int d, int value) {
+    if (d != 31 && literalOf(d) == value) return;
+    for (final word in a64.materialize(d, value)) {
+      _emit(word);
+    }
+    noteLiteral(d, value);
+  }
 
   @override
-  void mov(int d, int m) => _emit(a64.move(d, m));
+  void mov(int d, int m) {
+    _emit(a64.move(d, m));
+    if (d != 31) noteResultMove(offset - 4, d, m);
+  }
+
   void add(int d, int n, int m) => _emit(a64.addRegisters(d, n, m));
   void sub(int d, int n, int m) => _emit(a64.subRegisters(d, n, m));
   void mul(int d, int n, int m) => _emit(a64.multiply(d, n, m));
-  void msub(int d, int n, int m, int a) =>
-      _emit(a64.subtractProduct(d, n, m, a));
-  void sdiv(int d, int n, int m) => _registers(0x9ac00c00, d, n, m);
+  void msub(int d, int n, int m, int a) {
+    final before = offset;
+    _emit(a64.subtractProduct(d, n, m, a));
+    keepLiteral(before, d);
+  }
+
+  void sdiv(int d, int n, int m) {
+    if (d != 31 && n != 31 && m != 31 && n != d && m != d) {
+      final divisor = literalOf(m);
+      if (reciprocal(divisor) case (final factor, final bits)) {
+        if (maskOf(factor - 1) case final mask?) {
+          _registers(0xb2000000 | mask << 10, d, 31);
+          addSigned(d, d, 1);
+        } else {
+          constant(d, factor);
+        }
+        _registers(0x9b407c00, d, n, d);
+        if (factor < 0) add(d, d, n);
+        if (bits > 0) asrImmediate(d, d, bits);
+        _registers(0xcb80fc00, d, d, n);
+        noteLiteral(m, divisor!);
+        return;
+      }
+    }
+    _registers(0x9ac00c00, d, n, m);
+  }
+
   void subExtended(int d, int n, int m) => _registers(0xcb206000, d, n, m);
-  void and(int d, int n, int m) => _registers(0x8a000000, d, n, m);
-  void orr(int d, int n, int m) => _registers(0xaa000000, d, n, m);
-  void eor(int d, int n, int m) => _registers(0xca000000, d, n, m);
-  void lsl(int d, int n, int m) => _registers(0x9ac02000, d, n, m);
+  void and(int d, int n, int m) {
+    if (d == n && _shiftedAnd(d, m) || d == m && _shiftedAnd(d, n)) return;
+    _emit(a64.Logic.and.registers(d, n, m));
+  }
+
+  // The mask is still in a register and no label splits ASR from its
+  // only consumer. Read the original source and replace the shift in place.
+  bool _shiftedAnd(int d, int m) {
+    if (d == 31 || m == 31 || d == m || literalOf(m) == null) return false;
+    final at = offset - 4;
+    final word = _words.readWord(at);
+    if ((word & 0xffc0fc1f) != (0x9340fc00 | d)) return false;
+    final source = (word >> 5) & 31;
+    final shift = (word >> 16) & 63;
+    _words.setWord(at, 0x8a800000 | source << 16 | shift << 10 | m << 5 | d);
+    return true;
+  }
+
+  void orr(int d, int n, int m) => _emit(a64.Logic.orr.registers(d, n, m));
+  void eor(int d, int n, int m) => _emit(a64.Logic.eor.registers(d, n, m));
+  void lsl(int d, int n, int m) => _emit(a64.shiftLeftRegister(d, n, m));
   void lsr(int d, int n, int m) => _registers(0x9ac02400, d, n, m);
   void asr(int d, int n, int m) => _registers(0x9ac02800, d, n, m);
   void trailingZeros(int d, int n) {
-    _registers(0xdac00000, d, n); // RBIT
-    _registers(0xdac01000, d, d); // CLZ
+    _emit(a64.reverseBits(d, n));
+    _emit(a64.leadingZeros(d, d));
   }
 
   void cmp(int n, int m) => _emit(a64.compareRegisters(n, m));
@@ -125,8 +201,11 @@ final class Arm64Assembler() extends Assembler {
       _emit(a64.shiftLeft(d, n, _shift(count)));
   void lsrImmediate(int d, int n, int count) =>
       _emit(a64.shiftRight(d, n, _shift(count)));
-  void asrImmediate(int d, int n, int count) =>
-      _registers(0x9340fc00 | _shift(count) << 16, d, n);
+  void asrImmediate(int d, int n, int count) {
+    final before = offset;
+    _registers(0x9340fc00 | _shift(count) << 16, d, n);
+    keepLiteral(before, d);
+  }
 
   /// The N, immr and imms fields of a logical immediate. Rotate the first
   /// circular run of ones to bit zero. The next run gives the period.
@@ -147,18 +226,20 @@ final class Arm64Assembler() extends Assembler {
         (ones - 1);
   }
 
-  void _logical(int opcode, int d, int n, int value) {
+  void _logical(a64.Logic op, int d, int n, int value) {
     final mask = maskOf(value);
     if (mask == null) throw ArgumentError.value(value, 'value');
-    _registers(opcode | mask << 10, d, n);
+    if (op == .and && d == n) {
+      if (registerForLiteral(value) case final m? when _shiftedAnd(d, m)) {
+        return;
+      }
+    }
+    _emit(op.immediate(d, n, mask));
   }
 
-  void andImmediate(int d, int n, int value) =>
-      _logical(0x92000000, d, n, value);
-  void orrImmediate(int d, int n, int value) =>
-      _logical(0xb2000000, d, n, value);
-  void eorImmediate(int d, int n, int value) =>
-      _logical(0xd2000000, d, n, value);
+  void andImmediate(int d, int n, int value) => _logical(.and, d, n, value);
+  void orrImmediate(int d, int n, int value) => _logical(.orr, d, n, value);
+  void eorImmediate(int d, int n, int value) => _logical(.eor, d, n, value);
 
   void fadd(int d, int n, int m) => _registers(0x1e602800, d, n, m);
   void fsub(int d, int n, int m) => _registers(0x1e603800, d, n, m);
@@ -183,8 +264,10 @@ final class Arm64Assembler() extends Assembler {
 
   void load(int t, int n, int offset, {bool float = false}) =>
       _emit(a64.loadWord(float ? t + a64.d0 : t, n, _scaled(.i64, offset)));
-  void store(int t, int n, int offset, {bool float = false}) =>
-      _emit(a64.store(float ? t + a64.d0 : t, n, _scaled(.i64, offset)));
+  void store(int t, int n, int offset, {bool float = false}) {
+    _emit(a64.store(float ? t + a64.d0 : t, n, _scaled(.i64, offset)));
+    noteResultStore(this.offset - 4, n, offset);
+  }
 
   static bool pairReaches(int offset) =>
       offset % 8 == 0 && offset >= -512 && offset < 512;
@@ -249,6 +332,7 @@ final class Arm64Assembler() extends Assembler {
       t = scratch;
     }
     _emit(a64.storeSized(t, n, width.bytes, scaled) | _bank(width));
+    if (width.bytes == 8) noteResultStore(this.offset - 4, n, offset);
   }
 
   void neon(Neon op, int d, int n, [int m = 0]) =>
@@ -270,11 +354,13 @@ final class Arm64Assembler() extends Assembler {
   void jumpRegister(int n) => _registers(0xd61f0000, 0, n);
   @override
   void ret() => _emit(a64.returnToLink);
+
   @override
   void breakpoint() => _emit(0xd4200020);
 
   @override
   void call(String symbol) {
+    noteRequest(symbol, 1, 0, 4);
     _refs.add(Relocation(offset, .call26, symbol));
     _emit(a64.call(0));
   }
@@ -288,17 +374,17 @@ final class Arm64Assembler() extends Assembler {
 
   @override
   void jump(CodeLabel label) {
-    _branches.add((_words.length, label, 26));
+    _branches.add((offset, label, 26));
     _emit(a64.branch(0));
   }
 
   void jumpIfZero(int t, CodeLabel label, {bool isZero = true}) {
-    _branches.add((_words.length, label, 19));
+    _branches.add((offset, label, 19));
     _emit(a64.branchIfZero(t, 0, ifNonzero: !isZero));
   }
 
   void jumpIf(a64.Condition condition, CodeLabel label, {bool holds = true}) {
-    _branches.add((_words.length, label, 19));
+    _branches.add((offset, label, 19));
     _emit(a64.branchIf(holds ? condition : condition.inverse, 0));
   }
 }

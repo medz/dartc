@@ -1,5 +1,4 @@
 import 'package:analyzer/dart/element/element.dart';
-import 'package:analyzer/dart/element/type.dart';
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/source.dart';
 
@@ -9,6 +8,7 @@ import 'closure.dart';
 import 'conversions.dart';
 import 'scope.dart';
 import 'type_table.dart';
+import 'types.dart';
 
 /// The functions for closures of each class that the runtime calls [name].
 final class _ClosureTable(
@@ -80,16 +80,6 @@ final class TypeFunctions(
   final _constants = <HirConstObject?, HirFunction>{};
   HirFunction? _identity;
 
-  /// What calls functions of C after collections, and as the isolate ends, if
-  /// anything does.
-  HirFunction? _finalizeNative, finalizeAll;
-
-  /// Has functions of C called after collections and as the isolate ends.
-  void addNativeFinalizers(HirFunction Function(String) runtime) {
-    _finalizeNative ??= runtime('finalizeNative');
-    finalizeAll ??= runtime('finalizeAll');
-  }
-
   /// The function that the runtime calls [name].
   HirFunction named(String name) => _named.putIfAbsent(name, () {
     final table = _ofFunctions.where((table) => table.name == name);
@@ -106,8 +96,6 @@ final class TypeFunctions(
         .integer,
         false,
       ),
-      'afterCollection' ||
-      'beforeEnd' => HirFunction(name, const [], null, false),
       'functionNumber' ||
       'recordNumber' ||
       'futureNumber' => HirFunction(name, const [], .integer, false),
@@ -145,7 +133,7 @@ final class TypeFunctions(
             return builder.call(type)!;
           }
           if (class_.typeParameters.isEmpty) {
-            return _types.value(builder, _toldType(class_))!;
+            return _types.value(builder, valueInterface(class_))!;
           }
           // Tests of generic objects ask often, so the type is made once.
           builder.setReceiver(builder.inputs.single, _scope.levelOf(class_));
@@ -201,19 +189,6 @@ final class TypeFunctions(
         : HirLoad(closure.types!, builder.inputs.single),
   );
 
-  /// The type of objects of [class_], which can be the only class of those of
-  /// another one that programs know.
-  static InterfaceType _toldType(InterfaceElement class_) {
-    final provider = class_.library.typeProvider;
-    if (!class_.library.isDartCore) return class_.thisType;
-    return switch (class_.name) {
-      '_Mint' => provider.intType,
-      '_Double' => provider.doubleType,
-      '_OneByteString' || '_TwoByteString' => provider.stringType,
-      _ => class_.thisType,
-    };
-  }
-
   HirFunction _entry(
     String name,
     HirValue Function(FunctionBuilder builder) build,
@@ -252,19 +227,12 @@ final class TypeFunctions(
         case 'functionNumber' || 'recordNumber' || 'futureNumber':
           _define(function, (builder) {
             final number = _types.numberOf(switch (name) {
-              'recordNumber' => _scope.recordClass.interfaces.single.element,
+              'recordNumber' =>
+                _scope.recordClass.library.typeProvider.recordElement,
               'futureNumber' => _scope.futureClass,
               _ => _scope.functionClass,
             });
             builder.end(HirReturn(builder.add(HirConst(number))));
-          });
-        case 'afterCollection' || 'beforeEnd':
-          _define(function, (builder) {
-            final finalize = name == 'beforeEnd'
-                ? finalizeAll
-                : _finalizeNative;
-            if (finalize != null) builder.call(HirCall(finalize, const []));
-            builder.end(HirReturn());
           });
       }
     }
@@ -406,30 +374,19 @@ final class TypeFunctions(
         builder.end(HirReturn(value));
       });
 
-  /// What [class_] is called, as those that implement a class of the SDK are
-  /// not seen.
   static String _nameOf(InterfaceElement class_) {
-    final name = class_.displayName;
-    return switch ('${class_.library.uri}') {
-      'dart:core' => switch (name) {
-        '_Mint' => 'int',
-        '_Double' => 'double',
-        '_OneByteString' || '_TwoByteString' => 'String',
-        '_GrowableList' || '_List' || '_ImmutableList' => 'List',
-        _ => name,
-      },
-      'dart:async' => name == '_Future' ? 'Future' : name,
-      'dart:typed_data' => switch (_typedData.firstMatch(name)) {
-        null => name,
-        final match => '${match[1] ?? match[2]}List',
-      },
-      _ => name,
-    };
+    final library = class_.library;
+    if (!library.isInSdk || !class_.isPrivate) return class_.displayName;
+    for (final type in class_.allSupertypes) {
+      final element = type.element;
+      if (element.library != library || element.isPrivate) continue;
+      if (type.isDartCoreList ||
+          type.isDartAsyncFuture ||
+          library.uri.toString() == 'dart:typed_data' &&
+              element.allSupertypes.any((t) => t.isDartCoreList)) {
+        return element.displayName;
+      }
+    }
+    return valueInterface(class_).element.displayName;
   }
-
-  /// The names of the classes of typed data that is not part of other.
-  static final _typedData = RegExp(
-    r'^_(?:((?:Int|Uint|Float)[0-9x]+(?:Clamped)?)List'
-    r'|External((?:Int|Uint|Float)[0-9x]+(?:Clamped)?)Array)$',
-  );
 }

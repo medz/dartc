@@ -8,31 +8,38 @@ Iterable<LirCall> callsOf(LirBlock block) => [
   if (block.terminator case Invoke(:final call)) call,
 ];
 
-/// Throws [EmitUnsupported] for anything code generation cannot translate.
-void checkSupported(LirModule module) {
-  for (final external in module.externals) {
-    if (external.readsObjects) continue;
-    final LirSignature(:parameters, :result) = external.signature;
-    for (final type in [...parameters, ?result]) {
-      if (type == .ref) {
-        throw EmitUnsupported(external.name, '$type');
+/// Check each body in place, postponing only the possible forward throw.
+final class Support() {
+  String? _throwing;
+  bool _canThrow = false;
+
+  void check(LirFunction function) {
+    if (function.name == throwSymbol) {
+      _canThrow = function.signature == LirSignature([.ref, .ref]);
+    }
+    if (!_canThrow && _throwing == null) {
+      for (final block in function.blocks) {
+        if (block.terminator is Throw) {
+          _throwing = function.name;
+          break;
+        }
       }
     }
   }
 
-  final allocate = module.signatures[allocateSymbol];
-  final canAllocate = allocate == LirSignature([.i64], .i64);
-  final thrower = module.signatures[throwSymbol];
-  final canThrow = thrower == LirSignature([.ref, .ref]);
-  for (final function in module.functions) {
-    Never reject(Object what) => throw EmitUnsupported(function.name, '$what');
-    for (final block in function.blocks) {
-      if (!canAllocate && callsOf(block).any((call) => call is Alloc)) {
-        reject('no function $allocateSymbol');
+  void finish(List<LirExternal> externals) {
+    for (final external in externals) {
+      if (external.name == throwSymbol) {
+        _canThrow = external.signature == LirSignature([.ref, .ref]);
       }
-      if (!canThrow && block.terminator is Throw) {
-        reject('no function $throwSymbol');
+      if (external.readsObjects) continue;
+      final LirSignature(:parameters, :result) = external.signature;
+      if (result == .ref || parameters.contains(LirType.ref)) {
+        throw EmitUnsupported(external.name, '${LirType.ref}');
       }
+    }
+    if (!_canThrow && _throwing != null) {
+      throw EmitUnsupported(_throwing!, 'no function $throwSymbol');
     }
   }
 }

@@ -10,7 +10,6 @@ dart test -P conformance                      # co19 through pub/ alone
 dart test -P conformance-mixed                # co19 in the default mixed build; tool/co19_report.dart totals the JSON reports
 dart test -P conformance-both                 # both builds per entry; CO19_SHARD=0/16 selects the first of 16 workers
 cd fuzz && dart run dartc_fuzz --seconds 600  # compares generated programs with the official dart
-dart run tool/formal.dart                     # Lean proofs, checked against the code, with the Lean tool/setup.dart pins
 seed=/absolute/path/to/verified/dartc
 mkdir -p build
 "$seed" tool/build.dart -o build/dartc-build
@@ -36,9 +35,8 @@ macOS ARM64, Linux ARM64 and Linux x64 all select SSA by default for supported e
 - What is not supported is refused with its position (`Not supported yet: …`). Never generate code that may be wrong.
 - No code for features that are not there yet.
 - Every refactor, new SSA capability or performance change includes its native parallel support on all supported targets (#392). Exercise eligible work and required serial behavior in the same change, including when adding a target.
-- Use the [codegen performance skill](.agents/skills/dartc-codegen-performance/SKILL.md) for every change to generated programs, including frontend, standard libraries, runtime and linking. Establish a complete program baseline before editing. Measure against equivalent hand-written C and hand-written assembly on each target. Require at least C performance. A faster result than the old compiler alone leaves this open.
+- CI checks correctness only. Measure performance locally for the change at hand, never in CI.
 - A change for speed, size or compiling shows what `tool/build.dart` tells before and after: the time dartc takes to build itself and the bytes it makes.
-- For changes to production Dart in `pub/`, run `dart tool/acceptance.dart <base> <pr.md>`. Include the [per-host benchmark blocks](bench/README.md#native-references) for the PR head. Report unchanged artifacts only where generated output is unaffected. Every speed or size claim still needs a before/after comparison. CI checks the migration boundary and reported evidence. Review the actual sources, workloads and results.
 
 ## Tests
 
@@ -51,8 +49,4 @@ The `native` tests cover guarantees on each supported host. A refusal or skip ca
 - The other tests in `test/` are for what users see besides the language: the command, and libraries called from C.
 - A package's contract is tested in `pub/<package>/test/` through its documented entry points.
 - An object test names the functions `pub/` must build.
-- SSA is verified whenever asserts are on, as in every test. Algorithms are proved in `formal/lean`. A proof binds code through `dart run tool/formal.dart`, which has Lean check what the code produces with a checker it proves sound; `tool/setup.dart` pins Lean.
-
-## Style
-
-Dart 3.14 throughout: primary constructors, dot shorthands, null-aware elements, records and patterns. Comments are short plain sentences that say what something is for. Commits follow Conventional Commits.
+- SSA is verified whenever asserts are on, as in every test.

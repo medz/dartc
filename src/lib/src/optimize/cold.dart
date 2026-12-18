@@ -6,17 +6,20 @@ Set<HirBlock> coldBlocks(
   List<HirBlock> order, [
   bool Function(HirBlock block)? throws,
 ]) {
-  final cold = <HirBlock>{};
-  for (final block in order.reversed) {
+  Set<HirBlock>? cold;
+  for (var i = order.length - 1; i >= 0; i--) {
+    final block = order[i];
     final end = block.terminator!, edges = end.edges;
     final isEnd =
         end is HirThrow ||
         end is HirUnreachable ||
         (throws?.call(block) ?? false);
     if (isEnd ||
-        edges.isNotEmpty && edges.every((e) => cold.contains(e.target))) {
-      cold.add(block);
+        cold != null &&
+            edges.isNotEmpty &&
+            edges.every((e) => cold!.contains(e.target))) {
+      (cold ??= {}).add(block);
     }
   }
-  return cold;
+  return cold ?? const {};
 }

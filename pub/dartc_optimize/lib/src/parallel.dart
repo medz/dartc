@@ -12,15 +12,15 @@ final class ParallelCalls({
 }) {
   /// [work] is the callee-first result of [scalarWork] on [bodies]. Once
   /// a function starts workers, neither it nor its callers can be workers.
-  List<MirFunction> schedule(
-    List<MirFunction> bodies,
+  Map<Declaration, MirFunction> schedule(
+    Map<Declaration, MirFunction> bodies,
     Map<Declaration, ScalarWork> work,
   ) {
-    final byId = {for (final body in bodies) body.declaration: body};
+    if (work.isEmpty) return bodies;
     final ready = <Declaration, ScalarWork>{};
-    final scheduled = <Declaration, MirFunction>{};
+    final scheduled = Map.of(bodies);
     for (final MapEntry(key: id, value: bounds) in work.entries) {
-      final body = byId[id]!;
+      final body = bodies[id]!;
       final next = _schedule(body, ready);
       scheduled[id] = next;
       if (identical(next, body) &&
@@ -29,10 +29,10 @@ final class ParallelCalls({
         ready[id] = bounds;
       }
     }
-    return [
-      for (final body in bodies)
-        scheduled[body.declaration] ?? _schedule(body, ready),
-    ];
+    for (final id in bodies.keys) {
+      if (!work.containsKey(id)) scheduled[id] = _schedule(bodies[id]!, ready);
+    }
+    return scheduled;
   }
 
   MirFunction _schedule(MirFunction body, Map<Declaration, ScalarWork> work) {

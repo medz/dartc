@@ -1,3 +1,4 @@
+import 'package:dartc_compiler/graph.dart';
 import 'package:dartc_compiler/lir.dart';
 
 import 'allocate.dart';
@@ -16,23 +17,19 @@ import 'support.dart';
 final class FunctionEmitter(
   final LirFunction function,
   final Machine _machine,
-  final Set<String> _fixedRoots,
 ) {
   final _labels = <LirBlock, CodeLabel>{};
   late final _registers = _machine.registers;
 
-  /// What the calls keep alive, and where they continue if they throw.
-  final List<StackMap> stackMaps = [];
-
   /// Where calls return to, and where they are in the source.
-  final List<(int, LirPlace)> places = [];
+  final List<(int, CallPlace)> places = [];
   final List<ThrowTarget> throwTargets = [];
   late final _selection = Selection(function, _machine);
   late final _liveness = Liveness(function, _selection);
   late final _nonHeap = nonHeapRoots(
     function,
     _liveness.referencesAcrossCalls,
-    _fixedRoots,
+    _machine.isolated,
   );
   late final _allocation = Allocation(
     _liveness,
@@ -180,7 +177,8 @@ final class FunctionEmitter(
       _frameBytes,
       checksStack: _checksStack,
       // Nothing is saved yet when the frame is checked.
-      onCheck: () => stackMaps.add(StackMap(_machine.offset, const [])),
+      onCheck: () =>
+          _machine.assembler.safepoints.add(.new(_machine.offset, const [])),
     );
     _accessSaved(store: true);
   }
@@ -353,12 +351,11 @@ final class FunctionEmitter(
 
   /// Makes [call], leaving its result where calls leave it, and records what
   /// it keeps alive.
-  void _transfer(LirCall call) {
+  int _transfer(LirCall call) {
     final outgoing = _registers.argumentLocations(call.signature, .outgoing);
     final (arguments, address) = switch (call) {
       Call(:final arguments) => (arguments, null),
       CallIndirect(:final arguments, :final address) => (arguments, address),
-      Alloc(:final size) => ([size], null),
     };
     _move([
       for (final (i, argument) in arguments.indexed)
@@ -370,54 +367,26 @@ final class FunctionEmitter(
         _machine.call(symbol, call.signature);
       case CallIndirect():
         _machine.callRegister(_registers.callee);
-      case Alloc():
-        _machine.call(allocateSymbol, call.signature);
     }
-    stackMaps.add(
-      StackMap(
-        _machine.offset,
-        _references(call),
-        registers: _registerReferences(call),
-        saved: _savedMask,
-      ),
-    );
-    if (call.place case final place?) places.add((_machine.offset, place));
+    final pc = _machine.offset;
+    _frame.safepoint(pc, [
+      for (final value in _liveness.liveAfter(call))
+        if (value.type == .ref && !_nonHeap.contains(value))
+          ?switch (_place(value)) {
+            OnStack(:final index) => .inSlot(index),
+            InRegister(:final number) => .inRegister(number),
+            IsConstant() => null,
+          },
+    ]);
+    if (call.place case final place?) places.add((pc, place));
+    return pc;
   }
 
-  /// The references alive across [call] that the collector follows.
-  Iterable<Location> _managedAfter(LirCall call) => [
-    for (final value in _liveness.liveAfter(call))
-      if (value.type == .ref && !_nonHeap.contains(value)) _place(value),
-  ];
-
-  /// Where references alive across [call] are on the stack, from the frame
-  /// address.
-  List<int> _references(LirCall call) => [
-    for (final place in _managedAfter(call))
-      if (place case OnStack(:final index))
-        (_outgoing + index) * 8 - _frameBytes,
-  ]..sort();
-
-  /// The preserved word registers that hold references alive across [call],
-  /// as bits in the order of [RegisterSet.preserved].
-  int _registerReferences(LirCall call) => _maskOf([
-    for (final place in _managedAfter(call))
-      if (place case InRegister register) register,
-  ]);
-
-  int _maskOf(Iterable<InRegister> registers) {
-    final preserved = _registers.values[RegisterBank.word]!.preserved;
-    var mask = 0;
-    for (final InRegister(:bank, :number) in registers) {
-      if (bank == .word && preserved.contains(number)) {
-        mask |= 1 << preserved.indexOf(number);
-      }
-    }
-    return mask;
-  }
-
-  /// The preserved word registers that this function saves.
-  late final int _savedMask = _maskOf(_saved);
+  late final _frame = _machine.assembler.managedFrame({
+    for (final (i, register) in _saved.indexed)
+      if (register.bank == RegisterBank.word)
+        register.number: _frameBytes - _savedOffset(i),
+  }, (slot) => _frameBytes - 8 * (_outgoing + slot));
 
   /// Whether [block] ends in a call that never returns, and another block of
   /// this function follows: the address it would return to is then in this
@@ -448,7 +417,7 @@ final class FunctionEmitter(
           _between(_place(trace), second, .ref),
         ]);
         _machine.call(throwSymbol, LirSignature([.ref, .ref]));
-        stackMaps.add(StackMap(_machine.offset, const [], saved: _savedMask));
+        _frame.safepoint(_machine.offset);
         if (_next == null) _machine.breakpoint();
       case final Invoke invoke:
         _invoke(invoke);
@@ -458,8 +427,7 @@ final class FunctionEmitter(
   /// Makes a call and continues on one of its edges.
   void _invoke(Invoke invoke) {
     final Invoke(:call, :onReturn, :onThrow) = invoke;
-    _transfer(call);
-    final returnOffset = _machine.offset;
+    final returnOffset = _transfer(call);
     _follow(
       onReturn,
       supplied: [

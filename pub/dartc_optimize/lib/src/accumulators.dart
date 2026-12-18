@@ -1,11 +1,8 @@
 part of '../dartc_optimize.dart';
 
-/// Turns a function whose calls to itself are only returned after adding a
-/// value computed before the call into a loop. Every block carries the sum
-/// of those values so far, a recursive return jumps back to the body's first
-/// block with the sum grown, and any other return adds the sum. Effects keep
-/// their order, and a wrapped sum is associative and commutative, so the
-/// result is the same; the loop only takes less stack.
+/// Accumulate the addend of a returned recursive call before its back
+/// edge. Only eliminate recursion when every self call has this form.
+/// Addition wraps and is associative, so the order of effects is unchanged.
 MirFunction accumulateSums(MirFunction body) {
   final recursive = _recursiveSums(body);
   if (recursive == null) return body;
@@ -14,9 +11,7 @@ MirFunction accumulateSums(MirFunction body) {
   final first = body.blocks.first.id;
   Edge carry(Edge edge, ValueId sum) =>
       Edge(edge.block, [...edge.arguments, sum]);
-  final entry = BlockId(
-    body.blocks.map((b) => b.id.index).reduce((a, b) => a > b ? a : b) + 1,
-  );
+  final entry = BlockId(body.blockLimit);
   final parameters = [for (final _ in body.parameters) fresh()];
   final zero = fresh();
   return body.withBlocks([
@@ -65,15 +60,15 @@ bool _makesFrameStorage(MirFunction body) => body.blocks.any(
   (block) => block.definitions.any(
     (d) => switch (d.$2) {
       NewInstance(:final storage) => storage != .heap,
-      NewCells() || ConstructRecord() => true,
+      StaticCall(:final signature) => signature.recordResult != 0,
+      NewCells() || ConstructRecord() || IntToString() || IntegerText() => true,
       _ => false,
     },
   ),
 );
 
 /// The blocks that return the sum of a value and a call to the function
-/// itself, with that value and the call's arguments, or null unless every
-/// call to itself is one of them. A block returns a value directly or by
+/// itself, with that value and the call's arguments. A block returns directly or by
 /// passing it to a block that only returns its parameter.
 Map<BlockId, (ValueId, List<ValueId>)>? _recursiveSums(MirFunction body) {
   if (body.signature.carriesRecords || _makesFrameStorage(body)) return null;
@@ -95,9 +90,9 @@ Map<BlockId, (ValueId, List<ValueId>)>? _recursiveSums(MirFunction body) {
   var calls = 0;
   for (final block in body.blocks) {
     final definitions = block.definitions;
-    calls += definitions
-        .where((d) => d.$2 is StaticCall && (d.$2 as StaticCall).target == self)
-        .length;
+    for (final (_, op) in definitions) {
+      if (op is StaticCall && op.target == self) calls++;
+    }
     if (definitions.length < 2) continue;
     final (call, callOp) = definitions[definitions.length - 2];
     final (sum, sumOp) = definitions.last;
@@ -108,10 +103,44 @@ Map<BlockId, (ValueId, List<ValueId>)>? _recursiveSums(MirFunction body) {
           IntAdd(:final left, :final right),
         )
         when target == self && returned == sum && uses[call] == 1) {
-      if (left != right) {
+      if (left != right && (left == call || right == call)) {
         recursive[block.id] = (left == call ? right : left, arguments);
       }
     }
   }
   return recursive.isEmpty || calls != recursive.length ? null : recursive;
+}
+
+/// Carry references on the back edge, including an unchanged owner.
+/// No address borrowed from this frame may survive its reuse.
+MirFunction _walkTails(MirFunction body) {
+  final first = body.blocks.first;
+  if (body.signature.references.isEmpty ||
+      body.signature.carriesRecords ||
+      first.end is! Branch) {
+    return body;
+  }
+  final ends = <BlockId, BasicBlock<MirOp>>{};
+  for (final b in body.blocks) {
+    final defs = b.definitions;
+    for (final (id, op) in defs) {
+      if (op is! StaticCall || op.target != body.declaration) continue;
+      final end = b.end;
+      if (defs.last.$1 != id || end is! Return || end.value != id) return body;
+      ends[b.id] = BasicBlock(
+        b.id,
+        b.parameters,
+        defs.take(defs.length - 1),
+        Jump(Edge(first.id, op.arguments)),
+        cold: b.cold,
+      );
+    }
+  }
+  if (ends.isEmpty || _makesFrameStorage(body)) return body;
+  var next = body.valueLimit;
+  final args = [for (final _ in first.parameters) ValueId(next++)];
+  return body.withBlocks([
+    BasicBlock(BlockId(body.blockLimit), args, [], Jump(Edge(first.id, args))),
+    for (final b in body.blocks) ends[b.id] ?? b,
+  ]);
 }

@@ -65,15 +65,12 @@ final class NativeTypes(final Target target) {
   NativeType? _specific(InterfaceElement element) {
     for (final annotation in element.metadata.annotations) {
       final value = annotation.computeConstantValue();
-      final mapping = value?.getField('mapping')?.toMapValue();
-      if (mapping == null) continue;
-      for (final MapEntry(:key, value: integer) in mapping.entries) {
-        String? part(String name) =>
-            key?.getField(name)?.getField('_name')?.toStringValue();
-        if (part('_os') == target.system.name &&
-            part('_architecture') == target.architecture.name) {
-          return integer?.type == null ? null : of(integer!.type!);
-        }
+      if (value?.type case InterfaceType(:final element)
+          when isFfi(element) && element.name == 'AbiSpecificIntegerMapping') {
+        final abi = element.library.getClass('Abi')!;
+        final key = abi.getField(target.name)!.computeConstantValue();
+        final type = value!.getField('mapping')?.toMapValue()?[key]?.type;
+        return type == null ? null : of(type);
       }
     }
     return null;

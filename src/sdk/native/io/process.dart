@@ -20,6 +20,7 @@ class _ProcessUtils {
   static Never _exit(int status) => heap.exit(status);
 
   @patch
+  @pragma('dartc:role', 'setExitCode')
   static void _setExitCode(int status) {
     store64(_codeAtEnd, status);
   }

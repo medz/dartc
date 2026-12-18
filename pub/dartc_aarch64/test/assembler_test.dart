@@ -5,6 +5,64 @@ import 'package:dartc_isa/dartc_isa.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('a label or narrow store ends the initialized prefix', _reservation);
+
+  test('a single leaf moves a branch, a retained call and its root map', () {
+    final leaf = (Arm64Assembler()..constant(0, 0x12345678)).finish().text;
+    final calls = NativeCalls({'outer'}, (_) => leaf.bytes);
+    final a = Arm64Assembler(calls), end = CodeLabel();
+    final frame = a.managedFrame({}, (i) => i);
+    a
+      ..jumpIf(.eq, end)
+      ..call('only');
+    frame.safepoint(a.offset);
+    a
+      ..bind(end)
+      ..call('shared');
+    frame.safepoint(a.offset);
+    a.call('shared');
+    final image = a.finish({'outer': 0, 'done': a.offset});
+    final text = image.text;
+    expect(text.inlined[('outer', 'only')]!.pc, 4);
+    expect(text.bytes.skip(4).take(8), leaf.bytes);
+    expect(ByteData.sublistView(text.bytes).getUint32(0, .little), 0x54000060);
+    expect(text.relocations.map((r) => r.offset), [12, 16]);
+    expect(text.safepoints.single.offset, 16);
+    expect(text.symbols['done'], 20);
+    expect(image.finalOffset!(end.offset), 12);
+  });
+
+  test('another entry or an aliased result keeps SDIV', () {
+    final a = Arm64Assembler()
+      ..constant(14, 3)
+      ..bind(CodeLabel())
+      ..sdiv(7, 19, 14)
+      ..constant(14, 3)
+      ..sdiv(19, 19, 14);
+    final code = ByteData.sublistView(a.finish().text.bytes);
+    expect(code.getUint32(4, .little), 0x9ace0e67);
+    expect(code.getUint32(12, .little), 0x9ace0e73);
+  });
+
+  test('a shift stays visible at a label or when its result survives', () {
+    final a = Arm64Assembler()
+      ..constant(14, 40)
+      ..asrImmediate(1, 0, 63)
+      ..bind(CodeLabel())
+      ..and(1, 1, 14)
+      ..constant(14, 40)
+      ..asrImmediate(1, 0, 63)
+      ..and(0, 1, 14);
+    final code = ByteData.sublistView(a.finish().text.bytes);
+    expect(code.getUint32(4, .little), 0x937ffc01);
+    expect(code.getUint32(16, .little), 0x937ffc01);
+    expect(code.getUint32(20, .little), 0x8a0e0020);
+  });
+
+  _encodingTests();
+}
+
+void _encodingTests() {
   test('every canonical logical immediate round-trips', () {
     var count = 0;
     for (var size = 2; size <= 64; size *= 2) {
@@ -70,4 +128,33 @@ void main() {
     a.bind(end);
     expect(a.finish, throwsRangeError);
   });
+}
+
+void _reservation() {
+  final ends = <int>[];
+  Null guard(int bytes, int end) {
+    expect(bytes, 24);
+    ends.add(end);
+    return null;
+  }
+
+  final reserve = (symbol: 'reserve', payload: 8, guard: guard);
+  final a = Arm64Assembler(
+    NativeCalls({'outer'}, (_) => null, reservation: reserve),
+  );
+  for (final width in [Access.i64, Access.i32]) {
+    a
+      ..constant(1, 24)
+      ..call('reserve')
+      ..storeWidth(width, 2, 0, 8, scratch: 3)
+      ..store(4, 0, 16);
+  }
+  a
+    ..constant(1, 24)
+    ..call('reserve')
+    ..store(2, 0, 8)
+    ..bind(CodeLabel())
+    ..store(4, 0, 16)
+    ..finish({'outer': 0});
+  expect(ends, [24, 8, 16]);
 }

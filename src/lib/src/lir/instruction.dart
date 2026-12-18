@@ -1,3 +1,4 @@
+import 'package:dartc_compiler/graph.dart';
 import 'package:dartc_compiler/simd.dart';
 
 import 'value.dart';
@@ -278,17 +279,8 @@ sealed class LirCall() extends LirInstruction {
   LirSignature get signature;
 
   /// Where in the source it is made, for traces of the stack.
-  LirPlace? place;
+  CallPlace? place;
 }
-
-/// A place in the source: the function that is there, its file and its line,
-/// and the call that [outer] is at if its body replaced that call.
-final class LirPlace(
-  final String function,
-  final String uri,
-  final int line, [
-  final LirPlace? outer,
-]);
 
 /// Calls a function or external function of this module.
 final class Call(
@@ -314,14 +306,4 @@ final class CallIndirect(
   LirType? get type => signature.result;
   @override
   List<LirValue> get inputs => [address, ...arguments];
-}
-
-/// Allocates a zero-filled object of [size] bytes.
-final class Alloc(final LirValue size) extends LirCall {
-  @override
-  LirSignature get signature => LirSignature([.i64], .ref);
-  @override
-  LirType get type => .ref;
-  @override
-  List<LirValue> get inputs => [size];
 }

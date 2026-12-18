@@ -25,62 +25,6 @@ index d371388d5a2c95857a86217af1c98ece481d6f48..b9e23778f5a787ccf3815845fd38a99f
      _declaredVariables.addAll(variableMap);
    }
  
-diff --git a/lib/src/analysis_options/analysis_options.dart b/lib/src/analysis_options/analysis_options.dart
-index 71e4f461191d31d14214e44200a4010cd956c599..273d6b5f8c8513196a1c70011e4217cf6f113380 100644
---- a/lib/src/analysis_options/analysis_options.dart
-+++ b/lib/src/analysis_options/analysis_options.dart
-@@ -38,6 +38,9 @@
-   bool lint = false;
-
-   bool warning = true;
-+
-+  /// Whether to run warning verifiers on `dart:` libraries.
-+  bool sdkWarnings = true;
-
-   List<AbstractAnalysisRule> lintRules = [];
-
-@@ -81,6 +84,7 @@
-     excludePatterns = options.excludePatterns2.toSet();
-     lint = options.lint;
-     warning = options.warning;
-+    sdkWarnings = options.sdkWarnings;
-     lintRules = options.lintRules.toList();
-     propagateLinterExceptions = options.propagateLinterExceptions;
-     strictCasts = options.strictCasts;
-@@ -119,6 +123,7 @@
-       excludePatterns2: excludePatterns.toList(),
-       lint: lint,
-       warning: warning,
-+      sdkWarnings: sdkWarnings,
-       lintRules: lintRules.toList(),
-       propagateLinterExceptions: propagateLinterExceptions,
-       strictCasts: strictCasts,
-@@ -199,6 +204,9 @@
-   @override
-   final bool warning;
-
-+  /// Whether to run warning verifiers on `dart:` libraries.
-+  final bool sdkWarnings;
-+
-   @override
-   final List<AbstractAnalysisRule> lintRules;
-
-@@ -247,6 +255,7 @@
-     required this.errorProcessors,
-     required this.lint,
-     required this.warning,
-+    required this.sdkWarnings,
-     required this.lintRules,
-     required this.propagateLinterExceptions,
-     required this.strictCasts,
-@@ -280,6 +289,7 @@
-       // Append boolean flags.
-       buffer.addBool(propagateLinterExceptions);
-       buffer.addBool(strictCasts);
-+      buffer.addBool(sdkWarnings);
-       buffer.addBool(strictInference);
-       buffer.addBool(strictRawTypes);
-
 diff --git a/lib/src/dart/analysis/analysis_context_collection.dart b/lib/src/dart/analysis/analysis_context_collection.dart
 index 392783e9649ed242643b3d329e8a153d91f01be4..7db800181120fd0fa0cf507347fe452273ce61b3 100644
 --- a/lib/src/dart/analysis/analysis_context_collection.dart
@@ -363,20 +307,6 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..bb40a734929cea1fa6300184cfdd0696
      required this.prefetchFiles,
      required this.isGenerated,
      required this.onNewFile,
-diff --git a/lib/src/dart/analysis/library_analyzer.dart b/lib/src/dart/analysis/library_analyzer.dart
-index f2e446fd9660303038722f5a01d4c8d08fccb0f1..0a37227ec54dae16d2059b5b3b5315c9d8da73eb 100644
---- a/lib/src/dart/analysis/library_analyzer.dart
-+++ b/lib/src/dart/analysis/library_analyzer.dart
-@@ -298,7 +298,8 @@
-
-     _libraryVerificationContext.constructorFieldsVerifier.report();
-
--    if (_analysisOptions.warning) {
-+    if (_analysisOptions.warning &&
-+        (_analysisOptions.sdkWarnings || !_libraryElement.isInSdk)) {
-       var usedLocalElements = <UsedLocalElements>[];
-       for (var fileAnalysis in _libraryFiles.values) {
-         {
 diff --git a/lib/src/dart/analysis/library_context.dart b/lib/src/dart/analysis/library_context.dart
 index 54cf4b489cb03ecb265ea8dcef70b76195d52303..3d41065ced623f7cf4efb766beab90f0614d1aca 100644
 --- a/lib/src/dart/analysis/library_context.dart
@@ -545,23 +475,10 @@ index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..a5536a7ebe32686c223c3b309b2cf30c
              typeSystem,
              typeProvider.boolType,
 diff --git a/lib/src/dart/constant/value.dart b/lib/src/dart/constant/value.dart
-index 8761b8429b9baf34820dc74add17c10c121c53f2..19f243cb97d5ac1fcd2b49be6e163ae46b40351e 100644
+index 8761b8429b9baf34820dc74add17c10c121c53f2..b675a2e6f23f808ec2674fd18691ebb19300e86f 100644
 --- a/lib/src/dart/constant/value.dart
 +++ b/lib/src/dart/constant/value.dart
-@@ -551,7 +551,11 @@ class DartObjectImpl implements DartObject, Constant {
-   DartObject? getField(String name) {
-     var state = this.state;
-     if (state is GenericState) {
--      return state.fields[name];
-+      var value = state.fields[name];
-+      if (value == null && type.element is EnumElementImpl) {
-+        return state.fields[GenericState.SUPERCLASS_FIELD]?.getField(name);
-+      }
-+      return value;
-     } else if (state is RecordState) {
-       return state.getField(name);
-     }
-@@ -1037,8 +1041,15 @@ class DartObjectImpl implements DartObject, Constant {
+@@ -1037,8 +1037,15 @@ class DartObjectImpl implements DartObject, Constant {
        type,
        FunctionState(
          functionState.element,
@@ -578,7 +495,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..19f243cb97d5ac1fcd2b49be6e163ae4
        ),
      );
    }
-@@ -1048,16 +1059,18 @@ class DartObjectImpl implements DartObject, Constant {
+@@ -1048,16 +1055,18 @@ class DartObjectImpl implements DartObject, Constant {
      var state = this.state as GenericState;
      state._hashCode = null;
  
@@ -606,7 +523,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..19f243cb97d5ac1fcd2b49be6e163ae4
      );
    }
  
-@@ -1076,6 +1089,7 @@ class DoubleState extends NumState {
+@@ -1076,6 +1085,7 @@ class DoubleState extends NumState {
    static DoubleState UNKNOWN_VALUE = DoubleState(null);
  
    /// The value of this instance.
@@ -614,7 +531,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..19f243cb97d5ac1fcd2b49be6e163ae4
    final double? value;
  
    /// Initialize a newly created state to represent a double with the given
-@@ -1147,50 +1161,6 @@ class DoubleState extends NumState {
+@@ -1147,50 +1157,6 @@ class DoubleState extends NumState {
      throw EvaluationException(diag.constEvalThrowsException);
    }
  
@@ -665,7 +582,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..19f243cb97d5ac1fcd2b49be6e163ae4
    @override
    IntState integerDivide(InstanceState rightOperand) {
      assertNumOrNull(rightOperand);
-@@ -1247,50 +1217,6 @@ class DoubleState extends NumState {
+@@ -1247,50 +1213,6 @@ class DoubleState extends NumState {
      return BoolState.FALSE_STATE;
    }
  
@@ -716,7 +633,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..19f243cb97d5ac1fcd2b49be6e163ae4
    @override
    NumState minus(InstanceState rightOperand) {
      assertNumOrNull(rightOperand);
-@@ -1401,7 +1327,15 @@ class FunctionState extends InstanceState {
+@@ -1401,7 +1323,15 @@ class FunctionState extends InstanceState {
  
    /// Initialize a newly created state to represent the function with the given
    /// [element].
@@ -733,7 +650,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..19f243cb97d5ac1fcd2b49be6e163ae4
  
    @override
    int get hashCode => element.hashCode;
-@@ -2012,6 +1946,7 @@ class IntState extends NumState {
+@@ -2012,6 +1942,7 @@ class IntState extends NumState {
    static IntState UNKNOWN_VALUE = IntState(null);
  
    /// The value of this instance.
@@ -741,7 +658,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..19f243cb97d5ac1fcd2b49be6e163ae4
    final int? value;
  
    /// Initialize a newly created state to represent an int with the given
-@@ -2145,50 +2080,6 @@ class IntState extends NumState {
+@@ -2145,50 +2076,6 @@ class IntState extends NumState {
      throw EvaluationException(diag.constEvalThrowsException);
    }
  
@@ -792,7 +709,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..19f243cb97d5ac1fcd2b49be6e163ae4
    @override
    bool hasPrimitiveEquality(FeatureSet featureSet) => true;
  
-@@ -2243,50 +2134,6 @@ class IntState extends NumState {
+@@ -2243,50 +2130,6 @@ class IntState extends NumState {
      return BoolState.FALSE_STATE;
    }
  
@@ -843,7 +760,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..19f243cb97d5ac1fcd2b49be6e163ae4
    @override
    IntState logicalShiftRight(InstanceState rightOperand) {
      assertIntOrNull(rightOperand);
-@@ -2838,9 +2685,63 @@ abstract class NumState extends InstanceState {
+@@ -2838,9 +2681,63 @@ abstract class NumState extends InstanceState {
    @override
    bool get isBoolNumStringOrNull => true;
  
@@ -945,6 +862,19 @@ index 6bc249928a00ee4a0ef15d985176fc1d429e0fad..b8d1f22910281d5812e72983b79bbdb6
          return false;
        }
      }
+diff --git a/lib/src/dart/resolver/ast_resolver.dart b/lib/src/dart/resolver/ast_resolver.dart
+--- a/lib/src/dart/resolver/ast_resolver.dart
++++ b/lib/src/dart/resolver/ast_resolver.dart
+@@ -59,7 +59,8 @@
+       libraryResolutionContext: libraryResolutionContext,
+       typeSystemOperations: typeSystemOperations,
+       testingData: testingData,
+-      enableFlowAnalysisLog: true,
++      // Nothing asks for types at offsets, and the log keeps every state.
++      enableFlowAnalysisLog: false,
+       enclosingClassElement: null,
+       enclosingExecutableElement: null,
+     );
 diff --git a/lib/src/dart/resolver/binary_expression_resolver.dart b/lib/src/dart/resolver/binary_expression_resolver.dart
 index d55f3b77c41e9fcedebd3306d71b1d9ca48ed772..e3c46e4762c7f96bf87e874b7f8afccddb093c88 100644
 --- a/lib/src/dart/resolver/binary_expression_resolver.dart

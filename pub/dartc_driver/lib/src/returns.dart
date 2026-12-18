@@ -1,21 +1,13 @@
 part of '../dartc_driver.dart';
 
-final _commandServiceFrames = {
-  consoleLine: consoleFrameBound(),
-  getConsoleHook: integerFrameBound(
-    consoleHook(getConsoleHook, writable: true),
-  ),
-  setConsoleHook: integerFrameBound(
-    consoleHook(setConsoleHook, writable: true),
-  ),
-  decimalText: integerFrameBound(formatDecimal()),
-};
-
 bool _knownStackOp(MirOp op) =>
     isNonthrowingScalarOp(op) ||
     op is StringLiteral ||
+    op is EnumLiteral ||
     op is IntToString ||
+    op is IntegerText ||
     op is ListLength ||
+    op is ArgumentAt ||
     op is FunctionReference;
 
 /// Propagates termination, storage effects and maximum native stack use
@@ -23,29 +15,33 @@ bool _knownStackOp(MirOp op) =>
 ({Set<Declaration> total, Set<Declaration> pure, Set<Declaration> boundedStack})
 _integerReturns(
   Iterable<MirFunction> functions, {
-  int Function(Declaration)? frameBytes,
+  _Frame Function(Declaration)? frame,
   Map<Declaration, int>? knownStackFrames,
 }) {
   // Typed catches keep their exception behavior. They need a stack proof
   // without claiming the console and string operations are pure or total.
   final stackOnly = knownStackFrames != null;
   final allows = stackOnly ? _knownStackOp : isNonthrowingScalarOp;
-  final uses = <Declaration, List<Declaration>>{};
-  final missing = <Declaration, int>{}, ready = <Declaration>[];
+  final dependencies = <Declaration, Set<Declaration>>{};
   final stateful = <Declaration>{}, selfCalls = <Declaration>{};
   final calleePeaks = <Declaration, int>{};
   for (final body in functions) {
+    final calls = body.callees, id = body.declaration;
+    // A loop reuses the same native frame. Termination and the ordering
+    // argument for recursive calls still require a forward graph.
+    final forward = !stackOnly || calls.contains(id);
     if (body.blocks.any(
       (b) =>
-          b.end.edges.any((e) => e.block.index <= b.id.index) ||
+          forward && b.end.edges.any((e) => e.block.index <= b.id.index) ||
           b.definitions.any((d) => !allows(d.$2)),
     )) {
       continue;
     }
-    final calls = body.callees.toSet(), id = body.declaration;
     if (knownStackFrames != null) {
       if (body.blocks.any(
-        (b) => b.definitions.any((d) => d.$2 is IntToString),
+        (b) => b.definitions.any(
+          (d) => d.$2 is IntToString || d.$2 is IntegerText,
+        ),
       )) {
         calls.add(decimalText);
       }
@@ -62,28 +58,24 @@ _integerReturns(
       selfCalls.add(id);
     }
     if (body.bindingWords.isNotEmpty) stateful.add(id);
-    if (calls.isEmpty) ready.add(id);
-    missing[id] = calls.length;
-    for (final target in calls) {
-      (uses[target] ??= []).add(id);
-    }
+    dependencies[id] = calls;
   }
-  final total = <Declaration>{}, boundedStack = <Declaration>{};
-  while (ready.isNotEmpty) {
-    final next = ready.removeLast();
-    total.add(next);
-    var peak = calleePeaks.remove(next) ?? 0;
-    if (frameBytes != null && peak <= _uncheckedStackBytes) {
-      peak += (selfCalls.contains(next) ? 3 : 1) * frameBytes(next);
+  final total = calleeOrder(dependencies.keys, (id) => dependencies[id]!);
+  final boundedStack = <Declaration>{};
+  for (final next in total) {
+    final calls = dependencies.remove(next)!;
+    if (calls.any(stateful.contains)) stateful.add(next);
+    if (frame == null) continue;
+    var peak = calleePeaks[next] ?? 0;
+    for (final callee in calls) {
+      peak = max(peak, calleePeaks[callee]!);
+    }
+    if (peak <= _uncheckedStackBytes) {
+      final (:own, :service) = frame(next);
+      peak = max(peak, service) + (selfCalls.contains(next) ? 3 : 1) * own;
       if (peak <= _uncheckedStackBytes) boundedStack.add(next);
     }
-    for (final caller in uses[next] ?? const <Declaration>[]) {
-      if (stateful.contains(next)) stateful.add(caller);
-      if (peak > (calleePeaks[caller] ?? 0)) calleePeaks[caller] = peak;
-      final left = missing[caller]! - 1;
-      missing[caller] = left;
-      if (left == 0) ready.add(caller);
-    }
+    calleePeaks[next] = peak;
   }
   return (
     total: stackOnly ? const {} : total,
@@ -119,7 +111,7 @@ bool _orderedCalls(
 ) {
   final firstIndex = body.parameters.indexOf(first);
   final secondIndex = body.parameters.indexOf(second);
-  final blocks = {for (final block in body.blocks) block.id: block};
+  final blocks = body.indexBlocks();
   var rises = true, falls = true;
   for (final order in const [-1, 0, 1]) {
     int? compare(ValueId left, ValueId right) {

@@ -38,6 +38,14 @@ final class ClosureTable(
   final _entries = <HirSelector, Map<HirClass, HirFunction>>{};
   final _tearOffs = <(Implementation, InterfaceElement?), Closure>{};
 
+  /// How many of [closures] each selector has been tried with. Only those
+  /// with type arguments can take a call later that they did not before.
+  final _tried = <HirSelector, int>{};
+
+  /// How many of [closures] were asked about each shape, and whether one
+  /// takes it.
+  final _taken = <String, ({int asked, bool found})>{};
+
   /// Functions made here.
   final List<HirFunction> made = [];
 
@@ -45,8 +53,7 @@ final class ClosureTable(
 
   /// The selector of calls with arguments of a shape; names are sorted.
   HirSelector selectorOf(int types, int positional, List<String> named) {
-    final generic = types == 0 ? '' : '<$types> ';
-    final name = 'call $generic$positional ${named.join(' ')}'.trimRight();
+    final name = _callName(types, positional, named);
     return _selectors[name] ??= () {
       final made = HirSelector(name, [
         if (types > 0) HirType.reference,
@@ -58,6 +65,11 @@ final class ClosureTable(
     }();
   }
 
+  static String _callName(int types, int positional, List<String> named) {
+    final generic = types == 0 ? '' : '<$types> ';
+    return 'call $generic$positional ${named.join(' ')}'.trimRight();
+  }
+
   Map<HirSelector, Map<HirClass, HirFunction>> get dispatch => _entries;
 
   /// Adds the entries found since the last time. Returns whether there were any.
@@ -65,10 +77,17 @@ final class ClosureTable(
     var found = false;
     for (final MapEntry(key: selector, value: shape)
         in _shapes.entries.toList()) {
-      for (final closure in closures.toList()) {
-        if (_entries[selector]!.containsKey(closure.class_)) continue;
+      final entries = _entries[selector]!;
+      final before = _tried[selector] ?? 0;
+      _tried[selector] = closures.length;
+      for (final closure in [
+        for (final closure in closures.take(before))
+          if (closure.part != null) closure,
+        ...closures.skip(before),
+      ]) {
+        if (entries.containsKey(closure.class_)) continue;
         if (!_takes(closure, shape)) continue;
-        _entries[selector]![closure.class_] = _entry(closure, selector, shape);
+        entries[closure.class_] = _entry(closure, selector, shape);
         found = true;
       }
     }
@@ -82,9 +101,16 @@ final class ClosureTable(
   bool _takes(Closure closure, _Shape shape) {
     final (:types, :positional, :named) = shape;
     if (closure.part case (:final count, function: _, types: _)) {
+      if (types != 0) return false;
       final inner = (types: count, positional: positional, named: named);
-      return types == 0 &&
-          closures.any((other) => other.part == null && _takes(other, inner));
+      final name = _callName(count, positional, named);
+      final (:asked, :found) = _taken[name] ?? (asked: 0, found: false);
+      if (found || asked == closures.length) return found;
+      final takes = closures
+          .skip(asked)
+          .any((other) => other.part == null && _takes(other, inner));
+      _taken[name] = (asked: closures.length, found: takes);
+      return takes;
     }
     return closure.typeParameters.length == types &&
         accepts(closure.parameters, positional, named);

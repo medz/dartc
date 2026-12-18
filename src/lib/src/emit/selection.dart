@@ -78,6 +78,7 @@ final class Selection(final LirFunction _function, final Abilities _abilities) {
     switch (instruction) {
       case IntBinary(:final op, right: final ConstInt right)
           when _abilities.takesImmediate(op, right.value):
+        _inputs[instruction] = [instruction.left];
         _immediates[instruction] = right.value;
         _uses[right] = _uses[right]! - 1;
       case Compare(left: LirValue(type: .i64 || .ref), :final right):
@@ -87,6 +88,7 @@ final class Selection(final LirFunction _function, final Abilities _abilities) {
           _ => null,
         };
         if (value != null && _abilities.comparesImmediate(value)) {
+          _inputs[instruction] = [instruction.left];
           _immediates[instruction] = value;
           _uses[right] = _uses[right]! - 1;
         }
@@ -99,6 +101,7 @@ final class Selection(final LirFunction _function, final Abilities _abilities) {
       ):
         final at = _abilities.isolateDisplacement(symbol, width, offset);
         if (at != null) {
+          _inputs[instruction] = const [];
           _isolated[instruction] = at;
           _uses[base] = _uses[base]! - 1;
         }
@@ -118,20 +121,22 @@ final class Selection(final LirFunction _function, final Abilities _abilities) {
     LirValue? index,
     Width width,
   ) {
-    final inputs = [...access.inputs];
+    final originalBase = base, originalIndex = index;
     if (base case Convert(op: .intToPtr, :final operand)) {
-      inputs[0] = operand;
       _use(operand);
       _uses[base] = _uses[base]! - 1;
+      base = operand;
     }
     if (index
         case IntBinary(op: .shl, :final left, right: ConstInt(:final value))
         when value == width.shift && value > 0 && _uses[index] == 1) {
-      inputs[1] = left;
       _scaled.add(access);
       _folded.add(index);
+      index = left;
     }
-    if (inputs[0] != base || _scaled.contains(access)) _inputs[access] = inputs;
+    if (base != originalBase || index != originalIndex) {
+      _inputs[access] = [base, ?index, if (access is Store) access.value];
+    }
   }
 
   /// What [value] is if it is made anew for each use, as that takes little.
@@ -160,13 +165,8 @@ final class Selection(final LirFunction _function, final Abilities _abilities) {
   Compare? comparisonOf(Branch branch) => _branches[branch];
 
   /// The values that [instruction] needs.
-  List<LirValue> inputsOf(LirInstruction instruction) {
-    if (_immediates.containsKey(instruction)) {
-      return [instruction.inputs.first];
-    }
-    if (_isolated.containsKey(instruction)) return const [];
-    return _inputs[instruction] ?? instruction.inputs;
-  }
+  List<LirValue> inputsOf(LirInstruction instruction) =>
+      _inputs[instruction] ?? instruction.inputs;
 
   /// The values that [terminator] needs, apart from edges and calls.
   List<LirValue> endInputsOf(LirTerminator terminator) {

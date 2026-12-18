@@ -19,27 +19,37 @@ Uint8List recursiveMutexFor(Target target) => switch (_elf(target)) {
   null => macosRecursiveMutex(),
 };
 
+/// A linked command can be streamed to a file or read as a single buffer.
+final class CommandImage._(final ByteImage _file, final int functions) {
+  Stream<Uint8List> get stream => _file.stream;
+  Uint8List get bytes => _file.bytes;
+}
+
 /// Links the executable for [target] from the program's native object.
-Uint8List linkNativeExecutable(
+CommandImage linkNativeExecutable(
   NativeObject code,
   Target target, {
   required String entry,
   required String identifier,
   required bool namesFunctions,
 }) {
-  if (_elf(target) case final machine?) {
-    return linkLinuxCommand(
+  final file = switch (_elf(target)) {
+    final machine? => linkLinuxCommand(
       code,
       machine,
       main: entry,
       namesFunctions: namesFunctions,
-    );
-  }
-  return linkMacho(
-    code,
-    entry: entry,
-    identifier: identifier,
-    namesFunctions: namesFunctions,
+    ),
+    null => linkMacho(
+      code,
+      entry: entry,
+      identifier: identifier,
+      namesFunctions: namesFunctions,
+    ),
+  };
+  return CommandImage._(
+    file,
+    code.functionNames.length + code.text.inlineOnly.length,
   );
 }
 

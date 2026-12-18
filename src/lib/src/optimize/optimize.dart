@@ -2,16 +2,10 @@ import 'package:dartc/compiler_api.dart' show Optimization;
 import 'package:dartc_compiler/hir.dart';
 
 import 'calls.dart';
-import 'class_flow.dart';
-import 'dead.dart';
 import 'facts.dart' show classesOfMade;
 import 'literals.dart';
 import 'rewriter.dart';
 import 'scalar.dart';
-import 'threading.dart';
-
-/// How often each function is made anew.
-const _rounds = 2;
 
 /// What is done before or after this stage.
 const _otherStages = {Optimization.foldLir, Optimization.simplifyMir};
@@ -39,54 +33,27 @@ HirModule optimizeProgram(
     decidesTypes: calls.decidesTypes,
   );
   final literals = calls.devirtualizes ? proveLiterals(module) : null;
-  for (var round = 0; round < _rounds; round++) {
-    final receivers = round > 0 && calls.devirtualizes
-        ? receiverClasses(module)
-        : const <HirFunction, HirClass?>{};
-    // What fields hold in the whole program stays true as functions change.
-    final fields = round > 0 && calls.devirtualizes
-        ? classesOfFields(module)
-        : const <HirField, Set<HirClass>>{};
-    for (final function in calleesFirst(module)) {
-      threadJumps(function.blocks);
-      final blocks = removeDead(
-        rewrite(
-          function,
-          module,
-          calls,
-          receivers[function],
-          round == 0 ? literals?.calls ?? const {} : const {},
-          round == 0 ? literals?.booleans[function] ?? const {} : const {},
-          fields,
-        ).first,
-      );
-      final replaced = enabled.contains(Optimization.scalarReplace)
-          ? replaceLocalObjects(blocks)
-          : blocks;
-      function.redefine(replaced);
-      // What fields of objects that are gone held is known now, and nothing
-      // after the last round would use it.
-      if (round == _rounds - 1 && !identical(replaced, blocks)) {
-        threadJumps(function.blocks);
-        function.redefine(
-          removeDead(
-            rewrite(
-              function,
-              module,
-              local,
-              receivers[function],
-              const {},
-              const {},
-              fields,
-            ).first,
-          ),
-        );
-      }
-      calls.changed(function);
+  final receivers = calls.devirtualizes ? receiverClasses(module) : null;
+  for (final function in calleesFirst(module.functions)) {
+    final blocks = rewrite(
+      function,
+      module,
+      calls,
+      receivers?[function],
+      literals?.calls ?? const {},
+      literals?.booleans[function] ?? const {},
+    );
+    final replaced = enabled.contains(Optimization.scalarReplace)
+        ? replaceLocalObjects(blocks)
+        : blocks;
+    function.redefine(replaced);
+    // Fold the reads exposed by scalar replacement in the changed body.
+    if (!identical(replaced, blocks)) {
+      function.redefine(rewrite(function, module, local, receivers?[function]));
     }
+    calls.changed(function);
   }
-  final reachable = _withoutUnused(module);
-  return calls.devirtualizes ? flowClasses(reachable) : reachable;
+  return _withoutUnused(module);
 }
 
 /// [module] with only the functions that can be called.
@@ -97,7 +64,7 @@ HirModule _withoutUnused(HirModule module) {
     if (function != null && found.add(function)) pending.add(function);
   }
 
-  entryPoints(module).forEach(need);
+  entryPoints(module, includeImports: false).forEach(need);
   final live = _Dispatch(module, need);
   if (module.integers case final integers?) live.instantiate(integers);
   module.sealedTypes.keys.forEach(live.constant);
@@ -120,8 +87,8 @@ HirModule _withoutUnused(HirModule module) {
               entry.key: entry.value,
         },
   };
-  return module.withReachability(
-    module.functions.where(found.contains),
+  return module.retainReachable(
+    found.contains,
     dispatch,
     classes: _orderClasses(module.classes, dispatch.values),
   );
@@ -230,6 +197,9 @@ final class _Dispatch(
         constant(object);
       case HirCall(target: final HirFunction target):
         need(target);
+      case HirCall(target: HirLeafFunction(:final creates, :final calls)):
+        creates.forEach(instantiate);
+        calls.forEach(need);
       case HirVirtualCall():
         _call(instruction);
       default:

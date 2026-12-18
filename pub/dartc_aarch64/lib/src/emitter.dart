@@ -4,6 +4,7 @@ import 'package:dartc_isa/allocation.dart';
 import 'package:dartc_isa/moves.dart';
 import 'package:dartc_object/dartc_object.dart';
 
+import '../assembler.dart' show Arm64Assembler;
 import 'allocation.dart';
 import 'encoding.dart';
 
@@ -23,9 +24,17 @@ final class FunctionEmitter(
   final String symbol,
   final String Function(Declaration) symbolOf, {
   final bool far = false,
+  final bool fallThrough = false,
   final Set<String> pageStarts = const {},
+  final Map<String, int> isolated = const {},
 }) {
-  late final _allocation = Allocation(function, pageStarts: pageStarts);
+  late final _allocation = Allocation(
+    function,
+    isolated: isolated,
+    pageStarts: isolated.isEmpty
+        ? pageStarts
+        : {...pageStarts, ...isolated.keys},
+  );
   late final _framed =
       _allocation.calls ||
       _allocation.saved.isNotEmpty ||
@@ -36,7 +45,7 @@ final class FunctionEmitter(
   late final _blocks = {for (final block in function.blocks) block.id: block};
   Map<Object, Object>? _passedCache;
   final _words = <int>[];
-  (ValueId value, int word)? _lastAdd;
+  (ValueId value, int word, int Function(int) setFlags)? _flagSource;
   final _labels = <Object, int>{};
   final _fixups = <(int, Object, int, int Function(int))>[];
   final _calls = <CallSite>[];
@@ -55,7 +64,7 @@ final class FunctionEmitter(
 
   /// The comparison the flags hold, and the condition that tests it. A call
   /// or a block start, which other code may reach, forgets it.
-  ((bool, ValueId, ValueId), Condition)? _flags;
+  ((Condition, ValueId, ValueId), Condition)? _flags;
 
   /// Where each page base's loads and stores are, to add the low bits to.
   late final _lows = {for (final base in _allocation.pageBases) base: <int>[]};
@@ -80,18 +89,14 @@ final class FunctionEmitter(
   /// The code, or null where a conditional branch does not reach its target
   /// and the function needs to be [far].
   Fragment? emit() {
+    if (fallThrough && !_allocation.canFallThrough) return null;
     final early = _earlyReturn();
     _earlyExit = early?.exit;
-    final blocks = [
-      for (final block in function.blocks)
-        if (!block.cold && block.id != early?.exit) block,
-      for (final block in function.blocks)
-        if (block.cold) block,
-      if (early != null)
-        function.blocks.firstWhere((block) => block.id == early.exit),
-    ];
+    final blocks = fallThrough
+        ? _allocation.fallThroughOrder()
+        : _allocation.layout(earlyExit: early?.exit);
     for (final (i, block) in blocks.indexed) {
-      _lastAdd = null;
+      _flagSource = null;
       _flags = null;
       _labels[block.id.index] = _words.length;
       if (i == 0) {
@@ -101,14 +106,14 @@ final class FunctionEmitter(
       final definitions = block.definitions;
       for (var d = 0; d < definitions.length; d++) {
         final (id, operation) = definitions[d];
-        if (d + 1 < definitions.length &&
-            _paired(definitions[d], definitions[d + 1])) {
-          d++;
-        } else {
+        final consumed = _combine(definitions, d);
+        if (consumed == 0) {
           _operation(id, operation);
+        } else {
+          d += consumed - 1;
         }
       }
-      _frameless = block.id == early?.exit;
+      _frameless = !_framed || block.id == early?.exit;
       _transfer(switch (early) {
         (:final rest, exit: _, value: _) when i == 0 => Jump(Edge(rest)),
         (:final exit, :final value, rest: _) when exit == block.id => Return(
@@ -214,8 +219,8 @@ final class FunctionEmitter(
         );
         if (_extra > 4096) _words.add(store(zero, sp, 0));
       }
-      for (final (i, register) in _allocation.saved.indexed) {
-        _words.add(store(register, sp, i));
+      for (final group in _savedGroups) {
+        _words.add(_access(group, load: false));
       }
     }
     _moveAll([
@@ -245,30 +250,40 @@ final class FunctionEmitter(
             : addImmediate(sp, sp, _extra + 16),
       );
     } else if (_framed) {
-      for (final (i, register) in _allocation.saved.indexed) {
-        _words.add(loadWord(register, sp, i));
+      for (final group in _savedGroups) {
+        _words.add(_access(group, load: true));
       }
-      _words
-        ..add(addImmediate(sp, frame, 0))
-        ..add(popFrame);
+      if (_extra != 0) _words.add(addImmediate(sp, frame, 0));
+      _words.add(popFrame);
     }
   }
 
   int _slot(Location at) => _allocation.saved.length + at.slot;
 
-  /// Records where the call that just ended keeps its references.
+  late final _frame = ManagedFrame(
+    _safepoints,
+    _allocation.registers.preserved,
+    {
+      for (final (i, reg) in _allocation.saved.indexed)
+        if (reg < d0) reg: _extra - 8 * i,
+    },
+    (slot) => _extra - 8 * _slot(.inSlot(slot)),
+  );
+
   void _safepoint(ValueId call) {
-    if (_allocation.safepoints[call] case final slots?) {
-      _safepoints.add((
-        offset: _words.length * 4,
-        slots: [for (final slot in slots) _extra - 8 * _slot(.inSlot(slot))],
-      ));
+    if (_allocation.safepoints[call] case final live?) {
+      _frame.safepoint(_words.length * 4, live);
     }
   }
 
   void _constant(int register, int bits) {
     final word = register < d0 ? register : _left;
-    _words.addAll(materialize(word, bits));
+    final mask = bits.bitLength > 16 ? Arm64Assembler.maskOf(bits) : null;
+    if (mask != null) {
+      _words.add(moveMask(word, mask));
+    } else {
+      _words.addAll(materialize(word, bits));
+    }
     if (word != register) _words.add(move(register, word));
   }
 
@@ -318,17 +333,46 @@ final class FunctionEmitter(
         null => null,
       };
 
+  void _directCall(ValueId id, CallDirect site) {
+    final CallDirect(:target, :arguments, :signature) = site;
+    final tail = _allocation.tailCalls.contains(id);
+    _moveAll([
+      for (final (argument, register) in argumentRegisters(
+        arguments,
+        signature,
+      ))
+        _allocation.moveOf(argument, .inRegister(register)),
+    ]);
+    if (tail) _restoreFrame();
+    _calls.add(CallSite(_words.length * 4, symbolOf(target)));
+    _words.add(tail ? branch(0) : call(0));
+    _flags = null;
+    _safepoint(id);
+    if (!tail) _write(id, resultRegister(signature));
+  }
+
+  void _indirectCall(ValueId id, CallAddress site) {
+    final CallAddress(:address, :arguments) = site;
+    // x8 holds the target through parallel argument moves.
+    final target = _read(address, 8);
+    if (target != 8) _words.add(move(8, target));
+    _moveAll([
+      for (final (i, a) in arguments.indexed)
+        _allocation.moveOf(a, .inRegister(i)),
+    ]);
+    _words.add(callRegister(8));
+    _flags = null;
+    _safepoint(id);
+    _write(id, 0);
+  }
+
   void _operation(ValueId id, WordOp operation) {
-    final isDead =
-        _allocation.uses(id) == 0 &&
-        operation is! CallDirect &&
-        operation is! CallAddress &&
-        operation is! StoreWord;
-    if (isDead || operation is ConstI64) return;
-    if (_allocation.comparisons.containsKey(id)) return;
+    if (!_allocation.needed(id, operation)) return;
     switch (operation) {
+      case RetainReference():
+        return;
       case CopyI64(:final value):
-        _write(id, _read(value, _left));
+        _write(id, _read(value, _target(id)));
       case SignedI64ToF64(:final value):
         final d = _target(id);
         _words.add(signedToDouble(d, _read(value, _left)));
@@ -336,14 +380,6 @@ final class FunctionEmitter(
       case SqrtF64(:final value):
         final d = _target(id);
         _words.add(sqrtDouble(d, _read(value, _doubleScratch)));
-        _write(id, d);
-      case SignExtendI32(:final value):
-        final d = _target(id);
-        _words.add(signExtendWord32(d, _read(value, _left)));
-        _write(id, d);
-      case ZeroExtendI32(:final value):
-        final d = _target(id);
-        _words.add(moveWord32(d, _read(value, _left)));
         _write(id, d);
       case AddI64(:final left, :final right):
         final d = _target(id);
@@ -354,9 +390,9 @@ final class FunctionEmitter(
         } else {
           _words.add(addRegisters(d, _read(left, _left), _read(right, _right)));
         }
-        _lastAdd = (id, _words.length - 1);
+        _flagSource = (id, _words.length - 1, settingAddFlags);
         _write(id, d);
-      case SignedLessI64() || EqualI64():
+      case CompareI64():
         final d = _target(id);
         _words.add(setIf(d, _compare(operation)));
         _write(id, d);
@@ -364,24 +400,24 @@ final class FunctionEmitter(
         final holds = _condition(condition);
         final d = _target(id);
         _words.add(
-          select(d, _read(ifTrue, _left), _read(ifFalse, _right), holds),
+          select(
+            d,
+            _wordRegister(ifTrue, _left),
+            _wordRegister(ifFalse),
+            holds,
+          ),
         );
         _write(id, d);
-      case CallDirect(:final target, :final arguments, :final signature):
-        final tail = _allocation.tailCalls.contains(id);
-        _moveAll([
-          for (final (argument, register) in argumentRegisters(
-            arguments,
-            signature,
-          ))
-            _allocation.moveOf(argument, .inRegister(register)),
-        ]);
-        if (tail) _restoreFrame();
-        _calls.add(CallSite(_words.length * 4, symbolOf(target)));
-        _words.add(tail ? branch(0) : call(0));
-        _flags = null;
-        _safepoint(id);
-        if (!tail) _write(id, resultRegister(signature));
+      case StoreWord(:final address, :final value, :final width, :final offset):
+        final (base, scaled) = _memory(address, offset, width);
+        _emitAccess(
+          address,
+          storeSized(_wordRegister(value), base, width.bytes, scaled),
+        );
+      case CallAddress():
+        _indirectCall(id, operation);
+      case CallDirect():
+        _directCall(id, operation);
       case ConstI64():
         break;
       default:
@@ -389,41 +425,47 @@ final class FunctionEmitter(
     }
   }
 
-  void _nativeOperation(ValueId id, WordOp op) {
-    switch (op) {
-      case StoreWord(:final address, :final value, :final width, :final offset):
-        final (base, scaled) = _memory(address, offset, width);
-        _emitAccess(
-          address,
-          storeSized(_stored(value), base, width.bytes, scaled),
-        );
-        return;
-      case CallAddress(:final address, :final arguments):
-        // x8 holds the target through parallel argument moves.
-        final target = _read(address, 8);
-        if (target != 8) _words.add(move(8, target));
-        _moveAll([
-          for (final (i, a) in arguments.indexed)
-            _allocation.moveOf(a, .inRegister(i)),
-        ]);
-        _words.add(callRegister(8));
-        _flags = null;
-        _safepoint(id);
-        _write(id, 0);
-        return;
-      default:
-        break;
+  void _relative(int d, int base, int offset) {
+    if (offset >= 4096) {
+      _words.add(addImmediate(d, base, offset >> 12, shifted: true));
     }
+    if (offset < 4096 || offset & 4095 != 0) {
+      _words.add(addImmediate(d, offset < 4096 ? base : d, offset & 4095));
+    }
+  }
+
+  void _logic(Logic logic, int d, ValueId left, ValueId right) {
+    final constants = _allocation.constants;
+    final swap = constants.containsKey(left);
+    final n = _read(swap ? right : left, _left);
+    final other = swap ? left : right, c = constants[other];
+    final mask = c == null ? null : Arm64Assembler.maskOf(c);
+    _words.add(
+      mask == null
+          ? logic.registers(d, n, _read(other, _right))
+          : logic.immediate(d, n, mask),
+    );
+  }
+
+  void _nativeOperation(ValueId id, WordOp op) {
     final d = _target(id);
     switch (op) {
+      case RotateRightI64(:final value, :final bits):
+        _words.add(rotateRight(d, _read(value, _left), bits));
+      case CountZerosI64(:final value, :final trailing):
+        final src = _read(value, _left);
+        if (trailing) _words.add(reverseBits(d, src));
+        _words.add(leadingZeros(d, trailing ? d : src));
+      case SignExtendI32(:final value):
+        _words.add(signExtendWord32(d, _read(value, _left)));
+      case ZeroExtendI32(:final value):
+        _words.add(moveWord32(d, _read(value, _left)));
+      case PopulationI64(:final value):
+        _words.addAll(population(d, _read(value, _left), _doubleScratch));
       case StackSpace():
-        final at = _bufferBase + _allocation.buffers[id]!;
-        if (at >= 4096) {
-          _words.add(addImmediate(d, sp, at >> 12, shifted: true));
-        }
-        if (at < 4096 || at & 4095 != 0) {
-          _words.add(addImmediate(d, at < 4096 ? sp : d, at & 4095));
-        }
+        _relative(d, sp, _bufferBase + _allocation.buffers[id]!);
+      case DataAddress(:final symbol) when isolated.containsKey(symbol):
+        if (isolated[symbol] != 0) _relative(d, 28, isolated[symbol]!);
       case DataAddress(:final symbol):
         final page = pageStarts.contains(symbol) ? const <int>[] : _lows[id];
         _addresses.add(AddressSite(_words.length * 4, symbol, page));
@@ -437,31 +479,33 @@ final class FunctionEmitter(
         _emitAccess(address, loadSized(d, base, 8, scaled));
       case FrameAddress():
         _words.add(addImmediate(d, frame, 0));
+      case OrI64(:final left, :final right):
+        _logic(.orr, d, left, right);
+      case XorI64(:final left, :final right):
+        _logic(.eor, d, left, right);
+      case AndI64(:final left, :final right):
+        _logic(.and, d, left, right);
+        _flagSource = (id, _words.length - 1, settingAndFlags);
+      case ShiftLeftI64(:final left, :final right):
+        _shift(d, left, right);
       case SubI64(:final left, :final right):
-        _words.add(switch (_immediate(right, negated: true)) {
-          final immediate? => addConstant(d, _read(left, _left), immediate),
-          null => subRegisters(d, _read(left, _left), _read(right, _right)),
-        });
-      case MulI64(:final left, :final right):
-        _words.add(switch ((_power(left), _power(right))) {
-          (_, final shift?) => shiftLeft(d, _read(left, _left), shift),
-          (final shift?, _) => shiftLeft(d, _read(right, _left), shift),
-          _ => multiply(d, _read(left, _left), _read(right, _right)),
-        });
+        _subtract(d, left, right);
+      case MulI64():
+        _multiply(d, op);
       case UnsignedDivideI64(:final left, :final right):
         _words.add(switch (_power(right)) {
           final shift? => shiftRight(d, _read(left, _left), shift),
           null => divideUnsigned(d, _read(left, _left), _read(right, _right)),
         });
       case SubProductI64(:final from, :final left, :final right):
-        _words.add(
-          subtractProduct(
-            d,
-            _read(left, _left),
-            _read(right, _right),
-            _read(from, 8),
-          ),
-        );
+        final x = _read(left, _left);
+        final base = _read(from, 8);
+        final factor = _allocation.constants[right] ?? 0;
+        _words.add(switch (exponentOf(factor.abs())) {
+          final shift? when factor < 0 => addRegisters(d, base, x, shift),
+          final shift? => subRegisters(d, base, x, shift),
+          null => subtractProduct(d, x, _read(right, _right), base),
+        });
       default:
         throw StateError('Unexpected native operation $op');
     }
@@ -476,9 +520,10 @@ final class FunctionEmitter(
 
   /// A base register and an unsigned 12-bit scaled displacement.
   (int, int) _memory(ValueId address, int offset, AccessWidth width) {
-    final base = _read(address, _left), scaled = offset ~/ width.bytes;
-    if (offset >= 0 && scaled < 4096 && offset % width.bytes == 0) {
-      return (base, scaled);
+    final base = _read(address, _left);
+    offset = _allocation.offsetOf(address, offset);
+    if (Allocation.fitsOffset(offset, width)) {
+      return (base, offset ~/ width.bytes);
     }
     _words
       ..addAll(materialize(8, offset))
@@ -501,6 +546,7 @@ final class FunctionEmitter(
             .inRegister(resultRegister(function.signature)),
           ),
         ]);
+        if (fallThrough) return;
         if (_frameless) {
           _words.add(returnToLink);
         } else if (_epilogue case final shared?) {

@@ -1,4 +1,5 @@
-import 'package:dartc_compiler/heap.dart' show Objects, outputBufferBytes;
+import 'package:dartc_compiler/heap.dart' show CallBlock, outputBufferBytes;
+import 'package:dartc_compiler/native.dart' show ManagedHeap;
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/lir.dart';
 
@@ -8,7 +9,6 @@ import 'lookup.dart';
 import 'native_api.dart';
 import 'native_ports.dart';
 import 'output.dart';
-import 'statics.dart';
 import 'system.dart';
 import 'system_calls.dart';
 
@@ -17,7 +17,6 @@ const immediateKillSymbol = '.immediateKill';
 
 /// Lowers the operations of the runtime.
 final class MachineLowering(
-  final StaticData _statics,
   final SystemCalls _calls, {
   required final bool collectsAlways,
   required final bool hasNativeMessageEntry,
@@ -32,11 +31,14 @@ final class MachineLowering(
   bool usesProcess = false;
 
   /// Whether it uses the word at [nativeFrameSymbol].
-  bool keepsNativeFrame = false;
+  bool get keepsNativeFrame =>
+      _calls.output.isolate.offsets.containsKey(nativeFrameSymbol);
 
   /// Whether it calls functions of C, and which ones it names.
-  bool callsNative = false;
+  bool get callsNative =>
+      _calls.output.isolate.offsets.containsKey(callBlockSymbol);
   final nativeFunctions = <String>{};
+  final dartFunctions = <String, HirLeafFunction>{};
 
   /// The address of the function of C called [name].
   LirValue nativeFunction(LirBlock block, String name) {
@@ -53,17 +55,12 @@ final class MachineLowering(
   /// Whether C can call the functions of the Dart API.
   bool usesApi = false;
 
-  /// Whether it uses the buffer at [bufferSymbol].
-  bool usesBuffer = false;
-
   /// What some give the addresses of.
   static const _symbols = <HirMachineOp, String>{
     .handlers: handlerSymbol,
     .codeStart: textSymbol,
-    .stackMaps: stackMapSymbol,
     .sourcePlaces: placesSymbol,
     .buildIdentity: buildIdSymbol,
-    .classTable: classTableSymbol,
     .nativeFrame: nativeFrameSymbol,
     .callbacks: callbacksSymbol,
     .nativePorts: nativePortsSymbol,
@@ -77,7 +74,12 @@ final class MachineLowering(
 
   /// Remembers what [op] needs.
   void _note(HirMachineOp op) {
-    if (op == .nativeFrame || op == .callNative) keepsNativeFrame = true;
+    if (op == .nativeFrame || op == .callNative) {
+      _calls.output.reserve(nativeFrameSymbol, 8);
+    }
+    if (op == .callBlock || op == .callNative) {
+      _calls.output.reserve(callBlockSymbol, CallBlock.size);
+    }
     if (op.providesNativeApi) usesApi = true;
     if (op.providesNativeMessageEntry ||
         op == .newNativePort ||
@@ -128,6 +130,9 @@ final class MachineLowering(
     LirValue symbol(String name) =>
         block.add(Convert(.ptrToInt, block.add(SymbolAddress(name))));
     _note(op);
+    if (op.service case final service?) {
+      return block.add(callSystem(service.symbol, arguments));
+    }
     if (_symbols[op] case final name?) return symbol(name);
     if (_functions[op] case final name?) {
       return block.add(callSystem(name, arguments));
@@ -161,7 +166,7 @@ final class MachineLowering(
         block.add(callSystem('bzero', arguments));
         return null;
       case .outputBuffer:
-        usesBuffer = true;
+        _calls.output.reserve(bufferSymbol, outputBufferBytes);
         return symbol(bufferSymbol);
       case .write:
         writesOutput = true;
@@ -184,7 +189,7 @@ final class MachineLowering(
         return _system(block, op, arguments);
       case .classNumber:
         return block.add(
-          Load(.u32, arguments.single, offset: Objects.classOffset),
+          Load(.u32, arguments.single, offset: ManagedHeap.format.tag),
         );
       case .addressOf:
         return block.add(Convert(.refToInt, arguments.single));
@@ -205,14 +210,8 @@ final class MachineLowering(
         return null;
       case .frameAddress:
         return block.add(FrameAddress());
-      case .globalRoots:
-        return block.add(
-          IntBinary(.add, symbol(globalsSymbol), number(firstGlobal)),
-        );
-      case .globalRootCount:
-        return number(_statics.rootCount);
-      case .collectsAlways:
-        return number(collectsAlways ? 1 : 0);
+      case .inlineStart:
+        return number(ManagedHeap.format.payload);
       case .canReceiveNativeMessages:
         return number(hasNativeMessageEntry ? 1 : 0);
       case .pollsImmediateKill:
@@ -245,12 +244,10 @@ final class MachineLowering(
         block.add(Call(waitPostedSymbol, LirSignature([.i64]), arguments));
         return null;
       case .callBlock:
-        callsNative = true;
         return block.add(
           Convert(.ptrToInt, block.add(SymbolAddress(callBlockSymbol))),
         );
       default:
-        callsNative = true;
         final address = block.add(Convert(.intToPtr, arguments.single));
         block.add(Call(callNativeSymbol, callNativeSignature, [address]));
         return null;

@@ -5,61 +5,64 @@ import 'reduce.dart';
 /// What is known where code is, beyond what is known at a place that every path
 /// to it passes through.
 final class Scope([final Scope? _outer]) {
-  final _known = <Object, HirValue>{};
+  Map<Object, HirValue>? _known;
 
   /// The value known for [key].
   HirValue? operator [](Object key) {
     for (Scope? scope = this; scope != null; scope = scope._outer) {
-      if (scope._known[key] case final value?) return value;
+      if (scope._known?[key] case final value?) return value;
     }
     return null;
   }
 
-  void operator []=(Object key, HirValue value) => _known[key] = value;
+  void operator []=(Object key, HirValue value) => (_known ??= {})[key] = value;
 
-  final _classes = <HirValue, Set<HirClass>>{};
+  Map<HirValue, Set<HirClass>>? _classes;
 
   /// The classes that [value] can be of unless it is null, if they are known.
   Set<HirClass>? classesOf(HirValue value) {
     for (Scope? scope = this; scope != null; scope = scope._outer) {
-      if (scope._classes[value] case final classes?) return classes;
+      if (scope._classes?[value] case final classes?) return classes;
     }
     return classesOfMade(value);
   }
 
   void setClasses(HirValue value, Set<HirClass> classes) =>
-      _classes[value] = classes;
+      (_classes ??= {})[value] = classes;
 }
 
 /// What fields of objects and global variables hold, until something changes
 /// them.
-final class Memory() {
-  Map<(HirField, HirValue), HirValue> _fields = {};
-  Map<HirGlobal, HirValue> _globals = {};
-
-  Memory copy() => Memory()
-    .._fields = Map.of(_fields)
-    .._globals = Map.of(_globals);
+final class Memory([Memory? source]) {
+  Map<(HirField, HirValue), HirValue>? _fields = switch (source?._fields) {
+    final fields? => Map.of(fields),
+    null => null,
+  };
+  Map<HirGlobal, HirValue>? _globals = switch (source?._globals) {
+    final globals? => Map.of(globals),
+    null => null,
+  };
 
   HirValue? field(HirField field, HirValue object) =>
-      _fields[(field, unrefined(object))];
-  HirValue? global(HirGlobal global) => _globals[global];
+      _fields?[(field, unrefined(object))];
+  HirValue? global(HirGlobal global) => _globals?[global];
 
   void setField(HirField field, HirValue object, HirValue value) {
     // Other values may be the same object.
-    _fields.removeWhere((key, _) => key.$1 == field);
-    _fields[(field, unrefined(object))] = value;
+    _fields?.removeWhere((key, _) => key.$1 == field);
+    readField(field, object, value);
   }
 
   void readField(HirField field, HirValue object, HirValue value) =>
-      _fields[(field, unrefined(object))] = value;
+      (_fields ??= {})[(field, unrefined(object))] = value;
 
-  void setGlobal(HirGlobal global, HirValue value) => _globals[global] = value;
+  void setGlobal(HirGlobal global, HirValue value) =>
+      (_globals ??= {})[global] = value;
 
   /// Forgets what other functions may change.
   void clear() {
-    _fields.clear();
-    _globals.clear();
+    _fields = null;
+    _globals = null;
   }
 }
 

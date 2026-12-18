@@ -6,6 +6,7 @@ import 'dart:_heap/type_objects.dart';
 
 @patch
 @pragma('dartc:elements', 'references')
+@pragma('dartc:role', 'record')
 final class _Record {
   List<String>? _names;
 

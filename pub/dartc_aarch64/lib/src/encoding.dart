@@ -19,6 +19,24 @@ const sp = 31, zero = 31, frame = 29, link = 30;
 /// Floating-point registers follow the 32 general-purpose register numbers.
 const d0 = 32;
 
+int rotateRight(int d, int n, int bits) =>
+    0x93c00000 | n << 16 | bits << 10 | n << 5 | d;
+
+int reverseBits(int d, int n) => 0xdac00000 | n << 5 | d;
+
+int leadingZeros(int d, int n) => 0xdac01000 | n << 5 | d;
+
+/// Count the eight bytes in parallel and add them in the low lane.
+List<int> population(int d, int n, int scratch) {
+  final v = scratch - d0;
+  return [
+    move(scratch, n),
+    0x0e205800 | v << 5 | v, // CNT V.8B, V.8B
+    0x0e31b800 | v << 5 | v, // ADDV B, V.8B
+    0x0e013c00 | v << 5 | d, // UMOV W, V.B[0]
+  ];
+}
+
 int sqrtDouble(int d, int n) => 0x1e61c000 | (n - d0) << 5 | (d - d0);
 int signedToDouble(int d, int n) => 0x9e620000 | n << 5 | (d - d0);
 
@@ -41,9 +59,34 @@ enum Condition(final int bits) {
   Condition get inverse => values[index ^ 1];
 }
 
-int addRegisters(int d, int n, int m) => 0x8b000000 | m << 16 | n << 5 | d;
+int addRegisters(int d, int n, int m, [int shift = 0]) =>
+    0x8b000000 | m << 16 | shift << 10 | n << 5 | d;
 
-int subRegisters(int d, int n, int m) => 0xcb000000 | m << 16 | n << 5 | d;
+enum Logic(final int code) {
+  and(0),
+  orr(1),
+  eor(2);
+
+  int registers(int d, int n, int m) =>
+      0x8a000000 | code << 29 | m << 16 | n << 5 | d;
+
+  int immediate(int d, int n, int mask) =>
+      0x92000000 | code << 29 | mask << 10 | n << 5 | d;
+}
+
+int clearBits(int d, int n, int m) => 0x8a200000 | m << 16 | n << 5 | d;
+int moveMask(int d, int mask) => Logic.orr.immediate(d, 31, mask);
+
+int shiftLeftRegister(int d, int n, int m) => 0x9ac02000 | m << 16 | n << 5 | d;
+int shiftRightRegister(int d, int n, int m) =>
+    0x9ac02400 | m << 16 | n << 5 | d;
+int complement(int d, int n) => 0xaa2003e0 | n << 16 | d;
+
+/// An ADD or SUB shifted register with LSR instead of LSL.
+int logicalRight(int word) => word | 1 << 22;
+
+int subRegisters(int d, int n, int m, [int shift = 0]) =>
+    0xcb000000 | m << 16 | shift << 10 | n << 5 | d;
 int multiply(int d, int n, int m) => 0x9b007c00 | m << 16 | n << 5 | d;
 int divideUnsigned(int d, int n, int m) => 0x9ac00800 | m << 16 | n << 5 | d;
 int subtractProduct(int d, int n, int m, int a) =>
@@ -59,6 +102,9 @@ int storeSized(int t, int n, int bytes, int scaled) =>
 
 /// Sets the S bit of a register or immediate ADD, recording NZCV.
 int settingAddFlags(int add) => add | 1 << 29;
+
+/// AND and ANDS differ only in opc, for both immediate and register forms.
+int settingAndFlags(int and) => and | 3 << 29;
 
 /// `add` of an unsigned 12-bit [value], which may be shifted by 12.
 int addImmediate(int d, int n, int value, {bool shifted = false}) =>
@@ -112,6 +158,10 @@ int shiftRight(int d, int n, int shift) =>
 
 int select(int d, int n, int m, Condition condition) =>
     0x9a800000 | m << 16 | condition.bits << 12 | n << 5 | d;
+
+/// CSNEG chooses n or its word-width negation.
+int negateIf(int d, int n, Condition condition) =>
+    0xda800400 | n << 16 | condition.inverse.bits << 12 | n << 5 | d;
 
 /// One where [condition] holds, and otherwise zero.
 int setIf(int d, Condition condition) =>
@@ -170,6 +220,18 @@ int pair(
     n << 5 |
     (t1 & 31);
 
+/// `ldr Xt, [Xn, Xm, lsl #3]` for a word index, or no shift for bytes.
+int wordAtIndex(int t, int n, int m, {required bool words, bool load = true}) =>
+    0xf8206800 |
+    (load ? 1 << 22 : 0) |
+    m << 16 |
+    (words ? 1 << 12 : 0) |
+    n << 5 |
+    t;
+
+int byteAtIndex(int t, int n, int m, {required bool load}) =>
+    0x38206800 | (load ? 1 << 22 : 0) | m << 16 | n << 5 | t;
+
 /// `str` or `ldr` of one register that moves [n] by [bytes] before or after.
 int indexed(
   int t,
@@ -204,6 +266,10 @@ int branchIf(Condition condition, int distance) =>
 /// `cbnz`, or `cbz` where not [ifNonzero].
 int branchIfZero(int t, int distance, {required bool ifNonzero}) =>
     (ifNonzero ? 0xb5000000 : 0xb4000000) | (distance & 0x7ffff) << 5 | t;
+
+/// TBNZ or TBZ on bit 63 with a signed 14-bit instruction offset.
+int branchOnSign(int t, int distance, {required bool negative}) =>
+    (negative ? 0xb7f80000 : 0xb6f80000) | (distance & 0x3fff) << 5 | t;
 
 /// The instructions that make [value] in register [d].
 List<int> materialize(int d, int value) {

@@ -12,7 +12,8 @@ final class SharedDispatch(
   Map<HirFunction, HirFunction> aliases,
 ) {
   final _counts = <HirSelector, int>{};
-  final _stubs = <HirSelector, LirFunction>{};
+  final _stubs = <HirSelector, String>{};
+  final pending = <LirFunction>[];
   final _excluded = <HirBlock>{};
 
   this {
@@ -39,7 +40,7 @@ final class SharedDispatch(
     }
   }
 
-  Iterable<LirFunction> get functions => _stubs.values;
+  void release(HirFunction function) => _excluded.removeAll(function.blocks);
 
   Call? call(
     HirBlock block,
@@ -50,8 +51,12 @@ final class SharedDispatch(
     // A site repeats at least four instructions. Four sites pay for the stub
     // even when the row displacement and tagged receiver require extra work.
     if (_excluded.contains(block) || _counts[selector]! < 4) return null;
-    final stub = _stubs.putIfAbsent(selector, () => _make(selector, signature));
-    return Call(stub.name, signature, values);
+    final name = _stubs.putIfAbsent(selector, () {
+      final stub = _make(selector, signature);
+      pending.add(stub);
+      return stub.name;
+    });
+    return Call(name, signature, values);
   }
 
   LirFunction _make(HirSelector selector, LirSignature signature) {

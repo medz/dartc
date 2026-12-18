@@ -1,9 +1,11 @@
 import 'package:dartc_ir/lir.dart';
+import 'package:dartc_ir/mir.dart' show consoleLine;
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/word_builder.dart';
 import 'package:dartc_isa/allocation.dart' show integerFrameBound;
 import 'package:dartc_runtime/dartc_runtime.dart';
 
+const _terminal = (library: 'libc', name: 'isatty');
 const _write = (library: 'libc', name: 'write');
 const _writev = (library: 'libc', name: 'writev');
 const _copy = (library: 'libc', name: 'memcpy');
@@ -130,14 +132,11 @@ const _pipeBuffer = 512;
 LirFunction _boundedLine(int maximum, {required bool linux}) {
   final f = WordBuilder(consoleLine);
   final start = f.block(1), copy = f.block(2), append = f.block();
-  final send = f.block(2), incomplete = f.block(), stalled = f.block();
-  final done = f.block();
   final text = start.parameters.single,
       length = start.add(LoadWord(text, .word));
   final first = start.offset(text, 8),
       buffer = start.add(StackSpace(maximum + 1));
   final end = start.add(AddI64(buffer, length));
-  final zero = start.number(0), one = start.number(1);
   start.end = Branch(length, copy.edge([first, buffer]), append.edge());
   final [src, dst] = copy.parameters;
   copy.add(StoreWord(dst, copy.add(LoadWord(src, .byte)), .byte));
@@ -148,7 +147,119 @@ LirFunction _boundedLine(int maximum, {required bool linux}) {
     append.edge(),
   );
   append.add(StoreWord(end, append.number(10), .byte));
-  append.end = Jump(send.edge([buffer, append.add(AddI64(length, one))]));
+  return _sendLine(f, append, buffer, length, linux);
+}
+
+LirFunction writeDecimalLine({required bool linux}) {
+  final f = WordBuilder(decimalLine);
+  final start = f.block(1);
+  final buffer = start.add(StackSpace(maxDecimalBytes + 1));
+  final end = start.offset(buffer, maxDecimalBytes);
+  start.add(StoreWord(end, start.number(10), .byte));
+  final ready = decimalDigits(f, start, start.parameters.single, end);
+  final first = ready.parameters.single;
+  return _sendLine(f, ready, first, ready.add(SubI64(end, first)), linux);
+}
+
+Map<Declaration, int> lineArities(bool linux) => {
+  _terminal: 1,
+  (library: 'libc', name: 'signal'): 2,
+  _write: 3,
+  _poll: 3,
+  _errc: 3,
+  (library: 'libc', name: linux ? '__errno_location' : '__error'): 0,
+  (library: 'libc', name: 'perror'): 1,
+  (library: 'libc', name: 'exit'): 1,
+};
+
+/// Builds identical lines backwards, without a second copy. Terminal
+/// output still reaches the descriptor after each individual line.
+void emitLineRun(
+  WordBuilder f,
+  WordBlock first,
+  int count,
+  Declaration producer,
+  List<ValueId> arguments, {
+  required bool linux,
+}) {
+  final line = f.block(3), append = f.block();
+  final ready = f.block(1), more = f.block();
+  final fresh = f.block(), flush = f.block(), exit = f.block();
+  // Leave space in a 4 KiB frame for saved registers, arguments and pollfd.
+  const limit = 4096 - 128;
+  const size = 11;
+  final capacity = count <= limit ~/ size ? count * size : limit;
+  final buffer = first.add(StackSpace(capacity));
+  final end = first.offset(buffer, capacity);
+  final terminal = first.add(
+    ZeroExtendI32(first.add(CallDirect(_terminal, [first.number(1)]))),
+  );
+  final fence = first.add(SelectI64(terminal, end, first.offset(buffer, size)));
+  first.end = Jump(line.edge([first.number(count), end, first.number(0)]));
+
+  final [remaining, at, width] = line.parameters;
+  final value = line.add(CallDirect(producer, arguments));
+  final error = f.block()..cold = true;
+  line.end = Branch(
+    line.add(SignedLessI64(value, line.number(0))),
+    error.edge(),
+    append.edge(),
+  );
+  error.end = Return(error.number(1));
+  append.end = Branch(
+    width,
+    ready.edge([append.add(SubI64(at, width))]),
+    fresh.edge(),
+  );
+  final next = fresh.offset(at, -1);
+  fresh.add(StoreWord(next, fresh.number(10), .byte));
+  final rendered = decimalDigits(f, fresh, value, next, narrow: true);
+  rendered.end = Jump(ready.edge(rendered.parameters));
+  final begin = ready.parameters.single;
+  final left = ready.offset(remaining, -1);
+  ready.end = Branch(left, more.edge(), flush.edge());
+  more.end = Branch(
+    more.add(UnsignedLessI64(begin, fence)),
+    flush.edge(),
+    line.edge([left, begin, width]),
+  );
+  final pitch = flush.add(SubI64(at, begin));
+  final done = _sendBytes(
+    f,
+    flush,
+    begin,
+    flush.add(SubI64(end, begin)),
+    linux,
+    owner: true,
+  );
+  done.end = Branch(left, line.edge([left, end, pitch]), exit.edge());
+  exit.end = Return(exit.number(0));
+}
+
+LirFunction _sendLine(
+  WordBuilder f,
+  WordBlock ready,
+  ValueId buffer,
+  ValueId length,
+  bool linux,
+) {
+  final done = _sendBytes(f, ready, buffer, ready.offset(length, 1), linux);
+  done.end = Return(done.number(0));
+  return f.finish();
+}
+
+WordBlock _sendBytes(
+  WordBuilder f,
+  WordBlock ready,
+  ValueId buffer,
+  ValueId length,
+  bool linux, {
+  bool owner = false,
+}) {
+  final send = f.block(2), incomplete = f.block(), stalled = f.block();
+  final done = f.block();
+  final one = ready.number(1);
+  ready.end = Jump(send.edge([buffer, length]));
   final [at, left] = send.parameters;
   final wrote = send.add(CallDirect(_write, [one, at, left]));
   final remainder = send.add(SubI64(left, wrote));
@@ -158,9 +269,16 @@ LirFunction _boundedLine(int maximum, {required bool linux}) {
     stalled.edge(),
     send.edge([incomplete.add(AddI64(at, wrote)), remainder]),
   );
-  _resumeWrite(f, stalled, wrote, send.edge([at, left]), done, linux: linux);
-  done.end = Return(zero);
-  return f.finish();
+  _resumeWrite(
+    f,
+    stalled,
+    wrote,
+    send.edge([at, left]),
+    done,
+    linux: linux,
+    owner: owner,
+  );
+  return done;
 }
 
 /// Resumes the same remaining bytes after an interruption or when stdout
@@ -172,6 +290,7 @@ void _resumeWrite(
   Edge retry,
   WordBlock done, {
   required bool linux,
+  bool owner = false,
 }) {
   const eintr = 4, eio = 5, pollout = 4;
   final eagain = linux ? 11 : 35;
@@ -213,11 +332,13 @@ void _resumeWrite(
     report.add(
       CallDirect((library: 'libc', name: 'perror'), [report.number(0)]),
     );
-    report.end = Return(
-      report.add(
-        CallDirect((library: 'libc', name: 'exit'), [report.number(1)]),
-      ),
-    );
+    report.end = owner
+        ? Return(report.number(1))
+        : Return(
+            report.add(
+              CallDirect((library: 'libc', name: 'exit'), [report.number(1)]),
+            ),
+          );
     return;
   }
   fail.end = Return(

@@ -45,12 +45,12 @@ void verifyMir(
   MirFunction body,
   SsaPhase phase,
   Map<Declaration, int> signatures, {
-  bool forwardOnly = false,
+  bool structured = false,
   bool closed = false,
 }) {
   final verifier = _Verifier(body, phase);
   final records = _recordWidths(body);
-  verifier.verify(mirInputs, forwardOnly, signatures[body.declaration], (
+  verifier.verify(mirInputs, structured, signatures[body.declaration], (
     block,
     value,
     operation,
@@ -149,7 +149,7 @@ void verifyLir(LirFunction body, Map<Declaration, int> signatures) {
 }
 
 final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
-  final _definitions = <ValueId, (BlockId, int)>{};
+  final _definitions = <ValueId, (BlockId, int?)>{};
   final _parents = <BlockId, BlockId>{};
 
   Never fail(String reason, [BlockId? block, ValueId? value]) =>
@@ -163,7 +163,7 @@ final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
 
   void verify(
     Iterable<ValueId> Function(O) inputs,
-    bool forwardOnly,
+    bool structured,
     int? entryArity,
     void Function(BlockId, ValueId, O) checkOperation,
   ) {
@@ -180,14 +180,19 @@ final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
     for (final (index, block) in body.blocks.indexed) {
       final id = block.id;
       if (id.index < 0) fail('negative block identifier', id);
+      if (structured &&
+          index > 0 &&
+          body.blocks[index - 1].id.index >= id.index) {
+        fail('block identifiers must increase in frontend order', id);
+      }
       if (blocks.containsKey(id)) fail('duplicate block', id);
       blocks[id] = block;
       order[id] = index;
       for (final parameter in block.parameters) {
         _define(parameter, id, -1);
       }
-      for (final (position, (value, _)) in block.definitions.indexed) {
-        _define(value, id, position);
+      for (final (position, (value, op)) in block.definitions.indexed) {
+        _define(value, id, _hasResult(op) ? position : null);
       }
     }
     final predecessors = {for (final id in blocks.keys) id: <BlockId>[]};
@@ -198,12 +203,6 @@ final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
           fail('edge targets absent block ${edge.block.index}', block.id);
         }
         if (edge.block == entry) fail('edge enters the entry block', block.id);
-        if (forwardOnly && order[edge.block]! <= order[block.id]!) {
-          fail(
-            'edge to ${edge.block.index} violates forward block order',
-            block.id,
-          );
-        }
         _checkEdge(block.id, edge, target);
         predecessors[edge.block]!.add(block.id);
       }
@@ -227,6 +226,11 @@ final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
           break;
       }
       for (final edge in block.end.edges) {
+        if (structured &&
+            order[edge.block]! <= order[id]! &&
+            !_dominates(edge.block, id)) {
+          fail('back edge skips loop header ${edge.block.index}', id);
+        }
         for (final argument in edge.arguments) {
           _use(argument, id, end);
         }
@@ -244,7 +248,19 @@ final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
     );
   }
 
-  void _define(ValueId value, BlockId block, int position) {
+  // These operations have identities for scheduling but no result.
+  bool _hasResult(O op) => switch (op) {
+    WriteField() ||
+    WriteCell() ||
+    WriteByte() ||
+    FillBits() ||
+    KeepAlive() ||
+    StoreWord() ||
+    RetainReference() => false,
+    _ => true,
+  };
+
+  void _define(ValueId value, BlockId block, int? position) {
     if (value.index < 0) fail('negative value identifier', block, value);
     if (_definitions.containsKey(value)) {
       fail('value is defined more than once', block, value);
@@ -256,15 +272,20 @@ final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
     final definition = _definitions[value];
     if (definition == null) fail('value is not defined', block, value);
     final (definedIn, definedAt) = definition;
+    if (definedAt == null) fail('operation has no result', block, value);
     if (definedIn == block) {
       if (definedAt < position) return;
-    } else {
-      for (var current = block; _parents[current] != current;) {
-        current = _parents[current]!;
-        if (current == definedIn) return;
-      }
+    } else if (_dominates(definedIn, block)) {
+      return;
     }
     fail('definition does not dominate the use', block, value);
+  }
+
+  bool _dominates(BlockId ancestor, BlockId block) {
+    while (block != ancestor && _parents[block] != block) {
+      block = _parents[block]!;
+    }
+    return block == ancestor;
   }
 
   void call(

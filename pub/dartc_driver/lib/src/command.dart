@@ -1,11 +1,61 @@
 part of '../dartc_driver.dart';
 
-/// The result of trying to build an executable entirely with SSA.
-sealed class SsaCommandResult();
+/// Consumes the selected bodies once, without retaining source units.
+typedef EmitCommand = Future<CommandImage> Function();
 
-final class SsaCommandImage(final CommandImage image) extends SsaCommandResult;
-
-final class SsaCommandFallback(
+final class SsaRefusal(
   final String reason, [
   final ({String path, int line, int column})? position,
-]) extends SsaCommandResult;
+]) implements Exception;
+
+extension on _Codegen {
+  EmitCommand _command(
+    Declaration root,
+    Map<Declaration, MirFunction> bodies,
+    Map<int, HeapLayout> heap, {
+    required _Bindings bindings,
+    required bool needsCount,
+    required String identifier,
+    required bool namesFunctions,
+    required bool collectsAlways,
+    required SsaCodeContract? contract,
+    required Map<Declaration, String> aliases,
+  }) => () async {
+    final lineBytes =
+        simplifies && bodies.values.any((f) => f.callees.contains(consoleLine))
+        ? maxUtf8Argument(bodies.values, consoleLine, 0)
+        : null;
+    final grant = simplifies && !collectsAlways && heap.isNotEmpty
+        ? InitialGrant(root, symbols[root]!)
+        : null;
+    final (code, mode, frames) = await _compile(
+      [root],
+      bodies,
+      persistent: true,
+      mode: _argumentsOf(bodies.values, needsCount),
+      everyAllocation: collectsAlways,
+      contract: contract,
+      bindings: bindings.offsets,
+      usesHeap: heap.isNotEmpty,
+      grant: grant,
+    );
+    contract?._checkBodies(symbols, code.fragments, aliases);
+    return _linkCommand(
+      target,
+      code,
+      root,
+      (id) => symbols[id] ?? _serviceSymbol(id),
+      mode: mode,
+      grant: grant,
+      lineBytes: lineBytes,
+      identifier: identifier,
+      namesFunctions: namesFunctions,
+      literals: _literals,
+      enums: _enums,
+      bindings: bindings,
+      contract: contract,
+      layouts: heap.isEmpty || frames ? null : heap,
+      collectsAlways: collectsAlways,
+    );
+  };
+}

@@ -1,10 +1,55 @@
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/word_builder.dart';
+import 'package:dartc_isa/dartc_isa.dart';
 import 'package:dartc_x86_64/dartc_x86_64.dart';
 import 'package:test/test.dart';
 
 void main() {
+  _integerTests();
+
+  test('a zero store outside initialization stays separate', () {
+    const id = (library: 'test', name: 'publish');
+    final f = WordBuilder(id), b = f.block(1);
+    final p = b.parameters.single, zero = b.number(0);
+    b.add(InitializeWord(p, zero));
+    b.add(StoreWord(p, zero, .word, 8));
+    b.end = Return(p);
+    final bytes = compileFunction(f.finish(), id.name, (d) => d.name).code;
+    // The two scalar writes use the returned address in RAX.
+    expect(bytes.skip(3), [
+      0x48,
+      0xc7,
+      0x00,
+      0,
+      0,
+      0,
+      0,
+      0x48,
+      0xc7,
+      0x40,
+      8,
+      0,
+      0,
+      0,
+      0,
+      0xc3,
+    ]);
+  });
+
+  test('a branch that returns the loaded byte must retain its value', () {
+    const id = (library: 'test', name: 'flag');
+    final f = WordBuilder(id);
+    final b = f.block(1), yes = f.block(), no = f.block();
+    final byte = b.add(LoadWord(b.parameters.single, .byte, 4));
+    b.end = Branch(byte, yes.edge(), no.edge());
+    yes.end = Return(byte);
+    no.end = Return(no.number(0));
+    final fn = compileFunction(f.finish(), id.name, (d) => d.name);
+    // MOVZX EAX, byte [RDI+4] before the test of RAX.
+    expect(fn.code.take(4), [0x0f, 0xb6, 0x47, 4]);
+  });
+
   test('a double stored as a word can feed a square root', () {
     const fn = (library: 'test', name: 'root');
     final builder = WordBuilder(fn), block = builder.block(2);
@@ -31,6 +76,74 @@ void main() {
     expect(code.code, expected.finish().text.bytes);
   });
 
+  test(
+    'a field address can subtract a tag still live after the load',
+    _liveIndex,
+  );
+
+  test('a field used after a product still has its own register', _liveProduct);
+  _referenceTests();
+}
+
+void _referenceTests() {
+  test('a base folded into CMP must not escape on an outgoing edge', _bounds);
+  test('a guarded result is ready before its two field reads', _guardedSum);
+  test('a reference walk can branch back to its own load', () {
+    const fn = (library: 'test', name: 'walk');
+    final f = WordBuilder(fn);
+    final start = f.block(1), loop = f.block(1), done = f.block();
+    start.end = Jump(loop.edge(start.parameters));
+    final next = loop.add(LoadReference(loop.parameters.single, 8));
+    loop.end = Branch(next, loop.edge([next]), done.edge());
+    done.end = Return(next);
+    final code = compileFunction(
+      f.finish(
+        signature: const CallSignature(references: {0}, returnsReference: true),
+      ),
+      fn.name,
+      (d) => d.name,
+    );
+    final read = CodeLabel();
+    const result = X64Assembler.rax;
+    final expected = X64Assembler()
+      ..mov(result, X64Assembler.rdi)
+      ..bind(read)
+      ..load(result, const Memory(result, offset: 8))
+      ..test(result, result)
+      ..jumpIf(.notEqual, read)
+      ..ret();
+    expect(code.code, expected.finish().text.bytes);
+  });
+
+  test('a nullable field falls through to its non-null value', () {
+    const fn = (library: 'test', name: 'payload');
+    final f = WordBuilder(fn);
+    final b = f.block(1), none = f.block(), read = f.block(), join = f.block(1);
+    final p = b.add(LoadReference(b.parameters.single, 24));
+    b.end = Branch(b.add(EqualI64(p, b.number(0))), none.edge(), read.edge());
+    none.end = Jump(join.edge([none.number(42)]));
+    read.end = Jump(join.edge([read.add(LoadWord(p, .word, 16))]));
+    join.end = Return(join.parameters.single);
+    final code = compileFunction(
+      f.finish(signature: const CallSignature(references: {0})),
+      fn.name,
+      (d) => d.name,
+    );
+    final miss = CodeLabel(), done = CodeLabel();
+    const r = X64Assembler.rax;
+    final expected = X64Assembler()
+      ..load(r, const Memory(X64Assembler.rdi, offset: 24))
+      ..test(r, r)
+      ..jumpIf(.equal, miss)
+      ..load(r, const Memory(r, offset: 16))
+      ..bind(done)
+      ..ret()
+      ..bind(miss)
+      ..constant(r, 42)
+      ..jump(done);
+    expect(code.code, expected.finish().text.bytes);
+  });
+
   test('only a matching result register permits a tail jump', () {
     const fn = (library: 'test', name: 'forward');
     const callee = (library: 'test', name: 'callee');
@@ -48,37 +161,230 @@ void main() {
 
   test(
     'a widened jump moves the collecting call and its root map together',
-    () {
-      const fn = (library: 'test', name: 'f');
-      const collect = (library: 'test', name: 'collect');
-      final builder = WordBuilder(fn);
-      final start = builder.block(2),
-          work = builder.block(),
-          done = builder.block();
-      final [root, condition] = start.parameters;
-      start.end = Branch(condition, done.edge(), work.edge());
-      for (var i = 0; i < 32; i++) {
-        work.add(StoreWord(root, condition, .word, 8 * i));
-      }
-      work.add(CallDirect(collect, const [], collects: true));
-      work.end = Jump(done.edge());
-      done.end = Return(root);
-
-      final code = compileFunction(
-        builder.finish(
-          signature: const CallSignature(
-            references: {0},
-            returnsReference: true,
-          ),
-        ),
-        fn.name,
-        (d) => d.name,
-      );
-      final call = code.relocations.single, point = code.safepoints.single;
-      expect(call.symbol, collect.name);
-      expect(point.offset, call.offset + 4);
-      expect(code.code[call.offset - 1], 0xe8);
-      expect(point.slots, [8]);
-    },
+    _branchRoots,
   );
+}
+
+void _bounds() {
+  for (final escape in [false, true]) {
+    final f = WordBuilder((library: 'test', name: 'bounds'));
+    final b = f.block(1), yes = f.block(), no = f.block(), done = f.block(1);
+    final p = b.add(DataAddress('storage')), n = b.parameters.single;
+    final limit = b.add(LoadWord(p, .word, 24));
+    b.end = Branch(b.add(SignedLessI64(limit, n)), yes.edge(), no.edge());
+    yes.end = Jump(done.edge([escape ? p : yes.number(0)]));
+    no.end = Jump(done.edge([n]));
+    done.end = Return(done.parameters.single);
+    final code = inlineFragment(f.finish(), {'storage': 256})!.code;
+    // LEA RAX, [R15+256] and CMP RDI, [RAX+24] if the address escapes.
+    // Otherwise compare RDI directly with [R15+280]. JLE selects no.
+    final prefix = escape
+        ? [0x49, 0x8d, 0x87, 0, 1, 0, 0, 0x48, 0x3b, 0x78, 24, 0x7e]
+        : [0x49, 0x3b, 0xbf, 24, 1, 0, 0, 0x7e];
+    expect(code.take(prefix.length), prefix);
+  }
+}
+
+void _guardedSum() {
+  final f = WordBuilder((library: 'test', name: 'sum'));
+  final b = f.block(1), none = f.block(), read = f.block(), join = f.block(1);
+  final p = b.parameters.single;
+  b.end = Branch(b.add(EqualI64(p, b.number(0))), none.edge(), read.edge());
+  none.end = Jump(join.edge([none.number(0)]));
+  final x = read.add(LoadWord(p, .word, 8));
+  final y = read.add(LoadWord(p, .word, 16));
+  read.end = Jump(join.edge([read.add(AddI64(x, y))]));
+  join.end = Return(join.parameters.single);
+  final body = f.finish(signature: const CallSignature(references: {0}));
+  final code = inlineFragment(body, {})!.code;
+  // XOR EAX, EAX / TEST RDI, RDI / JE end / MOV and ADD through RDI.
+  expect(code, [
+    0x31,
+    0xc0,
+    0x48,
+    0x85,
+    0xff,
+    0x74,
+    8,
+    0x48,
+    0x8b,
+    0x47,
+    8,
+    0x48,
+    0x03,
+    0x47,
+    16,
+  ]);
+}
+
+void _liveProduct() {
+  const fn = (library: 'test', name: 'product');
+  final f = WordBuilder(fn), b = f.block(1);
+  final p = b.parameters.single;
+  final x = b.add(LoadWord(p, .word, 8));
+  final y = b.add(LoadWord(p, .word, 16));
+  b.end = Return(b.add(AddI64(b.add(MulI64(x, y)), y)));
+
+  const result = X64Assembler.rax, base = X64Assembler.rdi;
+  final expected = X64Assembler()
+    ..load(result, const Memory(base, offset: 8))
+    ..load(base, const Memory(base, offset: 16))
+    ..imul(result, base)
+    ..binary(.add, result, base)
+    ..ret();
+  final code = compileFunction(f.finish(), fn.name, (d) => d.name);
+  expect(code.code, expected.finish().text.bytes);
+}
+
+void _liveIndex() {
+  const fn = (library: 'test', name: 'field');
+  final f = WordBuilder(fn), b = f.block(2);
+  final [base, tag] = b.parameters;
+  final at = b.add(SubProductI64(base, tag, b.number(8)));
+  final field = b.add(LoadWord(at, .word, 24));
+  b.end = Return(b.add(AddI64(field, tag)));
+
+  const index = X64Assembler.r11, result = X64Assembler.rax;
+  final expected = X64Assembler()
+    ..mov(index, X64Assembler.rsi)
+    ..neg(index)
+    ..load(
+      result,
+      const Memory(X64Assembler.rdi, index: index, shift: 3, offset: 24),
+    )
+    ..binary(.add, result, X64Assembler.rsi)
+    ..ret();
+  final code = compileFunction(f.finish(), fn.name, (d) => d.name);
+  expect(code.code, expected.finish().text.bytes);
+}
+
+void _branchRoots() {
+  const fn = (library: 'test', name: 'f');
+  const collect = (library: 'test', name: 'collect');
+  final builder = WordBuilder(fn);
+  final start = builder.block(3),
+      work = builder.block(),
+      skipped = builder.block();
+  final [root, condition, other] = start.parameters;
+  start.end = Branch(condition, skipped.edge(), work.edge());
+  for (var i = 0; i < 32; i++) {
+    work.add(StoreWord(root, condition, .word, 8 * i));
+  }
+  work.add(CallDirect(collect, const [], collects: true));
+  work.end = Return(root);
+  // This word's interval spans the call but the two paths are disjoint.
+  skipped.end = Return(other);
+
+  final code = compileFunction(
+    builder.finish(
+      signature: const CallSignature(
+        references: {0, 2},
+        returnsReference: true,
+      ),
+    ),
+    fn.name,
+    (d) => d.name,
+  );
+  final call = code.relocations.single, point = code.safepoints.single;
+  expect(call.symbol, collect.name);
+  expect(point.offset, call.offset + 4);
+  expect(code.code[call.offset - 1], 0xe8);
+  expect(point.registers, [0]);
+  expect(point.saved, {0: 8});
+  expect(point.slots, isEmpty);
+}
+
+void _scaled() {
+  const id = (library: 'test', name: 'scale');
+  final f = WordBuilder(id), b = f.block(2);
+  final [x, y] = b.parameters;
+  final product = b.add(MulI64(x, b.number(3)));
+  b.end = Return(b.add(AddI64(product, y)));
+  final code = compileFunction(f.finish(), id.name, (d) => d.name).code;
+  // LEA RAX, [RDI + 2*RDI]
+  expect(code.take(4), [0x48, 0x8d, 0x04, 0x7f]);
+}
+
+void _integerTests() {
+  test('one division supplies a quotient and its own remainder', () {
+    const id = (library: 'test', name: 'digits');
+    final f = WordBuilder(id), b = f.block(1);
+    final x = b.parameters.single, base = b.number(10);
+    final q = b.add(UnsignedDivideI64(x, base));
+    final r = b.add(SubProductI64(x, q, base));
+    b.end = Return(b.add(AddI64(q, r)));
+    final bytes = compileFunction(f.finish(), id.name, (d) => d.name).code;
+    // DIV R11 leaves both RAX and RDX ready for ADD.
+    expect(bytes.skip(bytes.length - 7), [
+      0x49,
+      0xf7,
+      0xf3,
+      0x48,
+      1,
+      0xd0,
+      0xc3,
+    ]);
+  });
+
+  test('the base and scaled index can name the same factor', _scaled);
+
+  test('an unobserved product and offset share a single address', () {
+    const id = (library: 'test', name: 'update');
+    final f = WordBuilder(id), b = f.block(1);
+    final x = b.parameters.single;
+    final product = b.add(MulI64(x, b.number(5)));
+    final value = b.add(AddI64(product, b.number(-3)));
+    b.end = Return(b.add(AndI64(value, b.number(255))));
+    // LEA RAX, [RDI + 4*RDI - 3], MOVZX EAX, AL, RET.
+    expect(compileFunction(f.finish(), id.name, (d) => d.name).code, [
+      0x48,
+      0x8d,
+      0x44,
+      0xbf,
+      0xfd,
+      0x0f,
+      0xb6,
+      0xc0,
+      0xc3,
+    ]);
+  });
+
+  test('only a low byte mask can test the low argument byte', _byteMask);
+}
+
+void _byteMask() {
+  for (final mask in [63, 256, -1]) {
+    const id = (library: 'test', name: 'pick');
+    final f = WordBuilder(id), b = f.block(2);
+    final [x, y] = b.parameters;
+    final zero = b.number(0);
+    final bits = b.add(AndI64(x, b.number(mask)));
+    final check = b.add(EqualI64(bits, zero));
+    b.end = Return(b.add(SelectI64(check, zero, y)));
+    final code = compileFunction(f.finish(), id.name, (d) => d.name).code;
+    // A REX prefix makes the byte register DIL instead of BH.
+    if (mask == 63) {
+      // XOR EAX, EAX before TEST DIL and CMOVNE RAX, RSI.
+      expect(code, [
+        0x31,
+        0xc0,
+        0x40,
+        0xf6,
+        0xc7,
+        0x3f,
+        0x48,
+        0x0f,
+        0x45,
+        0xc6,
+        0xc3,
+      ]);
+    } else {
+      // MOV RAX, RDI, then AND EAX, 256 or AND RAX, -1 and TEST RAX.
+      final and = mask == 256
+          ? [0x81, 0xe0, 0, 1, 0, 0]
+          : [0x48, 0x83, 0xe0, 0xff];
+      final prefix = [0x48, 0x89, 0xf8, ...and, 0x48, 0x85, 0xc0];
+      expect(code.take(prefix.length), prefix);
+    }
+  }
 }

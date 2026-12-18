@@ -21,16 +21,16 @@ int codeSignatureSize(int length, String identifier) =>
     _identifierBytes(identifier) +
     _pages(length) * _hashBytes;
 
-/// An ad-hoc signature, which macOS requires of every ARM64 program.
+/// Hash pages as they pass through, then emit the ad-hoc signature.
 ///
 /// [file] is everything before the signature; its first [textBytes] bytes are
 /// the executable segment.
-Uint8List codeSignature(
-  Uint8List file, {
+Iterable<Uint8List> signedSections(
+  ByteImage file, {
   required String identifier,
   required int textBytes,
   required bool isMain,
-}) {
+}) sync* {
   final size = codeSignatureSize(file.length, identifier);
   final hashes = _directoryBytes + _identifierBytes(identifier);
   final out = ByteWriter(.big)
@@ -60,14 +60,34 @@ Uint8List codeSignature(
     ..u64(textBytes)
     ..u64(isMain ? 1 : 0)
     ..text(identifier, _identifierBytes(identifier));
-  for (var at = 0; at < file.length; at += pageBytes) {
-    final end = at + pageBytes;
-    final page = Uint8List.sublistView(
-      file,
-      at,
-      end < file.length ? end : file.length,
-    );
-    out.bytes(sha256.convert(page).bytes);
+  // Sections need not end on a signature page.
+  final page = Uint8List(pageBytes);
+  var used = 0;
+  for (final section in file.parts) {
+    var start = 0;
+    while (start < section.length) {
+      final left = section.length - start;
+      if (used == 0 && left >= pageBytes) {
+        final next = start + pageBytes;
+        out.bytes(
+          sha256.convert(Uint8List.sublistView(section, start, next)).bytes,
+        );
+        start = next;
+        continue;
+      }
+      final count = left < pageBytes - used ? left : pageBytes - used;
+      page.setRange(used, used + count, section, start);
+      used += count;
+      start += count;
+      if (used == pageBytes) {
+        out.bytes(sha256.convert(page).bytes);
+        used = 0;
+      }
+    }
+    yield section;
   }
-  return out.finish();
+  if (used != 0) {
+    out.bytes(sha256.convert(Uint8List.sublistView(page, 0, used)).bytes);
+  }
+  yield out.finish();
 }

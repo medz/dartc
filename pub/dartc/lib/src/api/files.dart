@@ -14,17 +14,49 @@ external void _release(Pointer<Uint8> bytes);
 @Native<Int32 Function(Pointer<Uint8>, Uint32)>(symbol: 'chmod')
 external int _changeMode(Pointer<Uint8> path, int mode);
 
-/// Writes a file, replacing [output] only once it is complete, and makes its
-/// directory as `dart compile exe` does.
+/// Publish a complete file only after the last write and chmod succeed.
+final class _Output(final String path) {
+  final file = File('$path.tmp-$pid');
+
+  void publish(bool executable) {
+    if (executable) _makeExecutable(file);
+    file.renameSync(path);
+  }
+
+  void discard() {
+    if (file.existsSync()) file.deleteSync();
+  }
+}
+
+/// Writes a file, replacing [output] only once it is complete.
 void writeOutput(Uint8List bytes, String output, {required bool isExecutable}) {
-  final staged = File('$output.tmp-$pid');
-  staged.parent.createSync(recursive: true);
+  final staged = _Output(output);
+  staged.file.parent.createSync(recursive: true);
   try {
-    staged.writeAsBytesSync(bytes, flush: true);
-    if (isExecutable) _makeExecutable(staged);
-    staged.renameSync(output);
+    staged.file.writeAsBytesSync(bytes, flush: true);
+    staged.publish(isExecutable);
   } finally {
-    if (staged.existsSync()) staged.deleteSync();
+    staged.discard();
+  }
+}
+
+/// Write the linked sections in order without collecting the file in memory.
+Future<void> writeExecutable(Stream<Uint8List> sections, String output) async {
+  final staged = _Output(output);
+  staged.file.parent.createSync(recursive: true);
+  try {
+    final handle = staged.file.openSync(mode: .write);
+    try {
+      await for (final section in sections) {
+        handle.writeFromSync(section);
+      }
+      handle.flushSync();
+    } finally {
+      handle.closeSync();
+    }
+    staged.publish(true);
+  } finally {
+    staged.discard();
   }
 }
 

@@ -1,7 +1,18 @@
 import 'package:dartc_compiler/lir.dart';
+import 'package:dartc_compiler/native.dart' show HeapEntry, linuxMainStack;
 
 /// The system functions that lowered code may call.
 final systemFunctions = {
+  linuxMainStack: LirSignature([], .i64),
+  for (final service in HeapEntry.values)
+    service.symbol: LirSignature(
+      List.filled(service.words, .i64),
+      switch (service.result) {
+        .none => null,
+        .word => .i64,
+        .reference => .ref,
+      },
+    ),
   'exit': LirSignature([.i64]),
   'fmod': LirSignature([.f64, .f64], .f64),
 
@@ -16,7 +27,7 @@ final systemFunctions = {
   'gcvt': LirSignature([.f64, .i64, .ptr], .ptr),
 
   /// snprintf(address, size, format, digits, value), the number of bytes.
-  'snprintf': LirSignature([.ptr, .i64, .ptr, .i64, .f64], .i64),
+  'snprintf': LirSignature([.ptr, .i64, .ptr, .i64, .f64], .i64, true),
 
   /// strtod(address, end).
   'strtod': LirSignature([.ptr, .ptr], .f64),

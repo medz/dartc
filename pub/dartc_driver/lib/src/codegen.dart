@@ -9,8 +9,9 @@ final class _Codegen(
   required bool? verifiesSsa,
 }) {
   final symbols = <Declaration, String>{};
+  final imports = <Declaration, String>{};
+  final _enums = <String, EnumLiteral>{};
   final _literals = <String, String>{};
-  final _tagReaders = <Declaration>{};
   final _scalars = <Declaration>{};
   late final Map<Declaration, int>? _signatures;
 
@@ -21,12 +22,10 @@ final class _Codegen(
     final verifies = verifiesSsa ?? asserts;
     _signatures = verifies
         ? {
-            consoleLine: 1,
-            getConsoleHook: 0,
-            setConsoleHook: 1,
+            ...libraryServices,
+            decimalLine: 1,
             decimalText: 2,
-            allocateObject: 2,
-            rememberStore: 2,
+            for (final e in HeapEntry.values) e.declaration: e.words,
           }
         : null;
   }
@@ -34,7 +33,7 @@ final class _Codegen(
   void _verifyMir(
     MirFunction body,
     SsaPhase phase, {
-    bool forwardOnly = false,
+    bool structured = false,
     bool closed = false,
   }) {
     if (_signatures case final signatures?) {
@@ -42,94 +41,185 @@ final class _Codegen(
         body,
         phase,
         signatures,
-        forwardOnly: forwardOnly,
+        structured: structured,
         closed: closed,
       );
     }
   }
 
-  CompiledCode _compile(
+  void _verifyPrepared(Iterable<MirFunction> bodies) {
+    for (final body in bodies) {
+      _verifyMir(body, .functionOptimization, closed: true);
+    }
+  }
+
+  Future<(CompiledCode, _Arguments, bool)> _compile(
     Iterable<Declaration> roots,
-    Map<Declaration, MirFunction> bodies, {
+    Map<Declaration, MirFunction> prepared, {
     Map<BindingWord, int> bindings = const {},
-    Map<Declaration, MirOp> constantResults = const {},
-    HeapCalls heapCalls = noHeapCalls,
+    bool usesHeap = false,
+    InitialGrant? grant,
     SsaCodeContract? contract,
     bool persistent = false,
-    bool checkBridgeStack = false,
+    _Arguments mode = .unused,
+    bool open = false,
+    bool everyAllocation = false,
     bool transfers = false,
-  }) {
-    final needsClassTags = !simplifies || _tagReaders.any(bodies.containsKey);
-    final ordered = checkBridgeStack
-        ? bodies.values.toList()
-        : _prepare(roots.toList(), bodies, constantResults);
-    if (checkBridgeStack) {
-      for (final body in ordered) {
-        _verifyMir(body, .functionOptimization, closed: true);
-      }
-    }
-    final (scheduled, helpers) = parallel.maximum == 0
-        ? (ordered, const <Fragment>[])
-        : _parallelize(
-            ordered,
-            contract == null
-                ? roots
-                : roots.followedBy(contract.requiredBodies),
-            transfers: transfers,
-            checkBridgeStack: checkBridgeStack,
-            persistent: persistent,
-          );
-    String symbol(Declaration id) => symbols[id] ?? _serviceSymbol(id);
-    Fragment emit(MirFunction body) {
-      final lir = body.lower(
-        literal: (s) => _literals[s]!,
-        symbol: symbol,
-        bindings: bindings,
-        needsClassTags: needsClassTags,
-        heapCalls: heapCalls,
-      );
-      if (_signatures case final checked?) verifyLir(lir, checked);
-      return _compileFunction(target, lir, symbols[body.declaration]!, symbol);
+    Map<String, int> isolated = const {},
+  }) async {
+    final needsClassTags = !simplifies || prepared.values.any(_readsTags);
+    final heapCalls = usesHeap
+        ? _heapCalls(prepared, imports: imports.keys)
+        : noHeapCalls;
+    if (open) _verifyPrepared(prepared.values);
+    final (scheduled, helpers) = _parallelize(
+      prepared,
+      roots.followedBy(contract?.requiredBodies ?? const []),
+      transfers: transfers,
+      open: open,
+      persistent: persistent,
+    );
+    if (!identical(scheduled, prepared)) prepared.clear();
+    final (functions, inputs, entry, arities) = _outputs(
+      scheduled,
+      roots,
+      persistent ? heapCalls : noHeapCalls,
+      command: persistent && !open,
+      analyze: !open && !everyAllocation,
+      batch: !usesHeap && helpers.isEmpty,
+      mode: mode,
+    );
+    final libraries = helpers.isEmpty
+        ? <String>{}
+        : _workerImports(transfers, persistent);
+    String symbol(Declaration id) {
+      if (id.library == 'libc') libraries.add(id.name);
+      return symbols[id] ?? imports[id] ?? _serviceSymbol(id);
     }
 
+    Fragment emit(LirFunction lir) {
+      if (arities != null) verifyLir(lir, arities);
+      grant?.inspect(lir);
+      final name = symbols[lir.declaration]!;
+      return _compileFunction(target, lir, name, symbol, isolated: isolated);
+    }
+
+    LirFunction lower(MirFunction body) => body.lower(
+      literal: (s) => _literals[s]!,
+      symbol: symbol,
+      bindings: bindings,
+      needsClassTags: needsClassTags,
+      argumentVector: mode == .vector,
+      everyAllocation: everyAllocation,
+      heapCalls: heapCalls,
+      inputs: inputs,
+    );
+
+    final fragments = <Fragment>[if (entry != null) emit(entry)];
+    await _drain(functions).map(lower).map(emit).forEach(fragments.add);
+    fragments.addAll(helpers);
     return (
-      fragments: [...scheduled.map(emit), ...helpers],
-      imports: {
-        if (helpers.isNotEmpty) ...[
-          for (final d in _threadImports.keys) d.name,
-          if (transfers) moveBytes.name,
-          if (persistent) onProcessExit.name,
-        ],
-      },
+      (fragments: fragments, imports: libraries),
+      entry == null ? mode : _Arguments.direct,
+      inputs?.frameOnly ?? false,
     );
   }
 
-  /// Keep declaration order when inlining removes unreachable callees.
-  List<MirFunction> _prepare(
-    List<Declaration> pending,
+  (
+    Map<Declaration, MirFunction>,
+    LoweringPlan?,
+    LirFunction?,
+    Map<Declaration, int>?,
+  )
+  _outputs(
     Map<Declaration, MirFunction> bodies,
-    Map<Declaration, MirOp> constantResults, {
+    Iterable<Declaration> roots,
+    HeapCalls closed, {
+    required bool command,
+    required bool analyze,
+    required bool batch,
+    required _Arguments mode,
+  }) {
+    if (!simplifies) return (bodies, null, null, _signatures);
+    if (command) {
+      bodies.addAll(decimalOutputs(bodies.values));
+      if (analyze) {
+        forwardVoidExits(
+          bodies,
+          returnsNull: const {consoleLine, decimalLine},
+          terminates: commandError,
+        );
+      }
+      if (_signatures != null) _verifyPrepared(bodies.values);
+    }
+    final inputs = analyze
+        ? CallInputs(
+            bodies,
+            roots,
+            closed: closed,
+            frameBytes: command ? _uncheckedStackBytes : 0,
+          )
+        : null;
+    final run = command && inputs != null && batch
+        ? lineCommand(
+            inputs,
+            linux: target.system == .linux,
+            vector: mode == .vector,
+          )
+        : null;
+    final plan = inputs?.finish();
+    final base = plan?.arities(_signatures) ?? _signatures;
+    if (run == null) return (bodies, plan, null, base);
+    bodies.clear();
+    _verifyPrepared(run.producers.values);
+    final arities = base == null ? null : {...base, ...run.arities};
+    return (run.producers, plan, run.entry, arities);
+  }
+
+  /// Keep declaration order when inlining removes unreachable callees.
+  void _prepare(
+    Iterable<Declaration> roots,
+    Map<Declaration, MirFunction> bodies, {
     bool closed = true,
   }) {
+    final pending = roots.toList();
     final leaves = simplifies ? LeafInliner(bodies) : null;
     final reached = <Declaration, MirFunction>{};
     while (pending.isNotEmpty) {
       final declaration = pending.removeLast();
       if (reached.containsKey(declaration)) continue;
       final body = bodies[declaration]!;
-      final next = (leaves?.inline(body, maxValues: _maxMirValues) ?? body)
-          .foldCalls(constantResults);
+      final next = leaves?.inline(body, maxValues: _maxMirValues) ?? body;
       if (!identical(next, body)) {
         _verifyMir(next, .libraryOptimization, closed: closed);
       }
-      final optimized = simplifies ? next.optimize() : next;
+      final optimized = simplifies
+          ? next.optimize(addShift: target.architecture == .arm64 ? 63 : 3)
+          : next;
       if (!identical(next, optimized)) {
         _verifyMir(optimized, .functionOptimization, closed: closed);
       }
       reached[declaration] = optimized;
       pending.addAll(next.callees.where(bodies.containsKey));
     }
-    return [for (final declaration in bodies.keys) ?reached[declaration]];
+    bodies.removeWhere((id, _) => !reached.containsKey(id));
+    bodies.addAll(reached);
+    if (!closed || !simplifies) return;
+    final folded = LeafInliner(bodies)
+        .inlineDifferences(maxValues: _maxMirValues);
+    if (folded.isEmpty) return;
+    _verifyPrepared(folded.values);
+    bodies.addAll(folded);
+    final live = _references(bodies, roots);
+    bodies.removeWhere((id, _) => !live.contains(id));
+  }
+}
+
+/// Cross-function analysis is complete. Keep the emission order, releasing
+/// each body before the next one enters lowering.
+Stream<MirFunction> _drain(Map<Declaration, MirFunction> bodies) async* {
+  for (final id in bodies.keys.toList(growable: false)) {
+    yield bodies.remove(id)!;
   }
 }
 
@@ -137,13 +227,19 @@ Fragment _compileFunction(
   Target target,
   LirFunction function,
   String symbol,
-  String Function(Declaration) symbolOf,
-) => switch (target.architecture) {
-  .x64 => x64.compileFunction(function, symbol, symbolOf),
+  String Function(Declaration) symbolOf, {
+  Map<String, int> isolated = const {},
+}) => switch (target.architecture) {
+  .x64 => x64.compileFunction(function, symbol, symbolOf, isolated: isolated),
   .arm64 => compileFunction(
     function,
     symbol,
     symbolOf,
+    isolated: isolated,
     pageStarts: target == .macosArm64 ? const {heapState} : const {},
   ),
 };
+
+/// Inlining can leave the caller as the only reachable user of a tag.
+bool _readsTags(MirFunction body) =>
+    body.blocks.any((b) => b.definitions.any((d) => d.$2 is ClassTag));
