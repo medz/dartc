@@ -51,8 +51,9 @@ final class _IntegerFrames(final Map<Declaration, MirFunction> bodies) {
   });
 }
 
-final _commandServiceFrames = {
+final _commandServiceFrames = <Declaration, int>{
   parseArgument: wordServiceFrameBound(parseCommandInteger()),
+  commandError: wordServiceFrameBound(failCommand(resources: false)),
   readProperty: wordServiceFrameBound(propertyAccess(write: false)),
   updateProperty:
       wordServiceFrameBound(propertyAccess(write: true)) +
@@ -60,7 +61,31 @@ final _commandServiceFrames = {
   detachEvents: wordServiceFrameBound(eventRemoval()),
   consoleLine: consoleFrameBound(),
   decimalText: integerFrameBound(formatDecimal()),
+  stringEquals: wordServiceFrameBound(stringEqualsService()),
+  copyString: wordServiceFrameBound(copyStringService(_anyTags)),
+  integerString:
+      wordServiceFrameBound(integerStringService(_anyTags)) +
+      _heapFrames[allocateBytes]!,
+  floatingString:
+      wordServiceFrameBound(floatingStringService(_anyTags)) +
+      max(
+        wordServiceFrameBound(floatingDigitsService()),
+        _heapFrames[allocateBytes]!,
+      ),
+  stringUtf8:
+      wordServiceFrameBound(stringUtf8Service(_anyTags)) +
+      _heapFrames[allocateBytes]!,
 };
+
+// Frame sizes do not depend on tag values.
+const GeneralTags _anyTags = (
+  none: 0,
+  integer: 1,
+  boolean: 2,
+  floating: 3,
+  narrow: 4,
+  wide: 5,
+);
 
 final _heapFrames = _heapFrameBounds();
 

@@ -83,10 +83,8 @@ final class NullLiteral() extends MirOp;
 
 final class StringLiteral(final String text) extends MirOp;
 
-/// A fieldless enum value. Each declared index names a distinct constant.
-final class EnumLiteral(final int classTag, final int index) extends MirOp {
-  String get symbol => 'dartc.enum.$classTag.$index';
-}
+/// The canonical address of an immutable object outside the heap.
+final class ConstantReference(final String symbol) extends MirOp;
 
 /// Converts a native Dart integer to its decimal string.
 final class IntToString(final ValueId value) extends MirOp;
@@ -127,6 +125,10 @@ final class IntSubtract(super.left, super.right) extends BinaryWord;
 final class IntMultiply(super.left, super.right) extends BinaryWord;
 
 final class IntAnd(super.left, super.right) extends BinaryWord;
+
+final class DoubleEquals(super.left, super.right) extends BinaryWord;
+
+final class IntDoubleEquals(super.left, super.right) extends BinaryWord;
 
 /// Euclidean remainder. The divisor has been proved strictly positive.
 final class IntModulo(super.left, super.right) extends BinaryWord;
@@ -250,6 +252,7 @@ extension AllocationSite on MirOp {
       fields: fields,
     ),
     NewByteList(:final classTag) => (tag: classTag, fields: 0),
+    ToGeneral(:final boxTag?) => (tag: boxTag, fields: 1),
     NewChain(:final classTag, :final values) => (
       tag: classTag,
       fields: values.length,
@@ -369,6 +372,8 @@ bool isNonthrowingScalarOp(MirOp op) => switch (op) {
   IntAnd() ||
   IntShiftLeft() ||
   IntModulo() ||
+  DoubleEquals() ||
+  IntDoubleEquals() ||
   WordEquals() ||
   IntLess() ||
   IsNull() ||
@@ -396,11 +401,15 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
   IntLiteral() ||
   NullLiteral() ||
   StringLiteral() ||
-  EnumLiteral() ||
+  ConstantReference() ||
   FunctionReference() ||
   NewInstance() ||
   NewCells() ||
   ReadBinding() => const [],
+  ToGeneral(:final value) ||
+  FromGeneral(:final value) ||
+  ValueTag(:final value) ||
+  Utf8View(:final value) => [value],
   NewChain(:final length) || NewByteList(:final length) => [length],
   ReadByte(:final list, :final index) => [list, index],
   ScanBytes(:final list, :final start, :final length) ||
@@ -443,7 +452,7 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
   IntLiteral() ||
   NullLiteral() ||
   StringLiteral() ||
-  EnumLiteral() ||
+  ConstantReference() ||
   FunctionReference() ||
   NewInstance() ||
   NewCells() ||
@@ -452,6 +461,7 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
   NewChain(:final length, :final classTag, :final link, :final values) =>
     NewChain(value(length), classTag, link, values),
   ByteListOp() => _mapByteList(op, value),
+  GeneralOp() => _mapGeneral(op, value),
   ReadCell(:final area, :final slot) => ReadCell(value(area), slot),
   WriteCell(:final area, :final slot, value: final id) => WriteCell(
     value(area),
@@ -512,39 +522,64 @@ BinaryWord _binary(BinaryWord op, ValueId left, ValueId right) => switch (op) {
   IntSubtract() => IntSubtract(left, right),
   IntLess() => IntLess(left, right),
   IntAnd() => IntAnd(left, right),
+  DoubleEquals() => DoubleEquals(left, right),
+  IntDoubleEquals() => IntDoubleEquals(left, right),
   IntShiftLeft() => IntShiftLeft(left, right),
   IntModulo() => IntModulo(left, right),
   IntMultiply() => IntMultiply(left, right),
   WordEquals() => WordEquals(left, right),
 };
 
-/// The candidates whose dependencies are all available, callees first.
-/// Each ready declaration removes its edges once. Unknown callees and
-/// cycles keep their dependents out of the order.
-Set<Declaration> calleeOrder(
-  Iterable<Declaration> candidates,
-  Iterable<Declaration> Function(Declaration) dependencies,
-) {
-  final counts = <Declaration, int>{},
-      users = <Declaration, List<Declaration>>{};
-  final ready = <Declaration>[], acyclic = <Declaration>{};
-  for (final id in candidates) {
-    var count = 0;
-    for (final callee in dependencies(id)) {
-      (users[callee] ??= []).add(id);
-      count++;
-    }
-    counts[id] = count;
-    if (count == 0) ready.add(id);
-  }
-  while (ready.isNotEmpty) {
-    final id = ready.removeLast();
-    acyclic.add(id);
-    for (final user in users[id] ?? const <Declaration>[]) {
-      final left = counts[user]! - 1;
-      counts[user] = left;
-      if (left == 0) ready.add(user);
-    }
-  }
-  return acyclic;
+sealed class GeneralOp() extends MirOp;
+
+/// A scalar as a general value. A large int or a double is boxed.
+final class ToGeneral(
+  final ValueId value,
+  final Scalar from, {
+  final int? boxTag,
+}) extends GeneralOp {
+  this : assert((boxTag == null) == (from == .boolean));
 }
+
+/// The scalar in a general value already known to hold one.
+final class FromGeneral(final ValueId value, final Scalar to) extends GeneralOp;
+
+/// The class tag of any general value, including null, ints and bools.
+final class ValueTag(final ValueId value, final GeneralTags tags)
+    extends GeneralOp;
+
+/// The UTF-8 bytes after the count word of a result of [stringUtf8]. The
+/// String must stay alive while they are borrowed.
+final class Utf8View(final ValueId value) extends GeneralOp;
+
+/// Each String service is a runtime function. Allocating ones can collect.
+const stringEquals = (library: 'dartc:runtime', name: 'stringEquals');
+const floatingString = (library: 'dartc:runtime', name: 'floatingString');
+const integerString = (library: 'dartc:runtime', name: 'integerString');
+const copyString = (library: 'dartc:runtime', name: 'copyString');
+const stringUtf8 = (library: 'dartc:runtime', name: 'stringUtf8');
+
+/// [stringUtf8] returns its argument when it is narrow ASCII, and otherwise a new UTF-8 copy with
+/// the same layout, so either has a UTF-8 view after its count word.
+const stringSignatures = {
+  stringEquals: CallSignature(references: {0, 1}),
+  integerString: CallSignature(returnsReference: true),
+  floatingString: CallSignature(returnsReference: true),
+  copyString: CallSignature(references: {0, 2}),
+  stringUtf8: CallSignature(references: {0}, returnsReference: true),
+};
+
+/// The services that allocate a String.
+const allocatingStringServices = {integerString, floatingString, stringUtf8};
+
+GeneralOp _mapGeneral(GeneralOp op, ValueId Function(ValueId) value) =>
+    switch (op) {
+      ToGeneral(value: final v, :final from, :final boxTag) => ToGeneral(
+        value(v),
+        from,
+        boxTag: boxTag,
+      ),
+      FromGeneral(value: final v, :final to) => FromGeneral(value(v), to),
+      ValueTag(value: final v, :final tags) => ValueTag(value(v), tags),
+      Utf8View(value: final v) => Utf8View(value(v)),
+    };

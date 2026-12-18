@@ -10,7 +10,10 @@ Node? build(int n) => n == 0 ? null : Node(n, build(n - 1));
 int sum(Node? head) => head == null ? 0 : head.value + sum(head.next);
 
 Object? publish(Slot retained, Node? head, Object? proof) {
-  retained.writes++;
+  // pub/ does not build `do` yet, so this stays with the existing compiler.
+  do {
+    retained.writes++;
+  } while (false);
   retained.first = head;
   return head == null ? null : proof;
 }

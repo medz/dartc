@@ -16,6 +16,8 @@ part 'src/bytes.dart';
 part 'src/bits.dart';
 part 'src/arguments.dart';
 part 'src/text.dart';
+part 'src/general.dart';
+part 'src/choices.dart';
 
 /// Calls that may collect and calls that cannot publish their allocations.
 typedef HeapCalls = ({
@@ -126,7 +128,7 @@ final class _Lowering(
     }
     return LirFunction(
       function.declaration,
-      _blocks,
+      _carriedChoices(),
       signature: function.signature,
     );
   }
@@ -191,6 +193,7 @@ final class _Lowering(
       final reads = writing ? [op.value] : mirInputs(op);
       if (op is NewInstance ||
           op is NewChain ||
+          op is ToGeneral && op.boxTag != null ||
           reads.any(_unwritten.containsKey)) {
         _definitions.addAll(_clearing());
       }
@@ -334,6 +337,8 @@ final class _Lowering(
       _number(0),
     ),
     WordEquals() => EqualI64(left, right),
+    DoubleEquals() => _equalDoubles(left, right),
+    IntDoubleEquals() => _equalIntDouble(left, right),
     IntLess() => SignedLessI64(left, right),
   };
 
@@ -370,7 +375,7 @@ final class _Lowering(
     IntLiteral(:final value) => ConstI64(value),
     IntToDouble(:final value) => SignedI64ToF64(value),
     DoubleSqrt(:final value) => SqrtF64(value),
-    EnumLiteral(:final symbol) => DataAddress(symbol),
+    ConstantReference(:final symbol) => DataAddress(symbol),
     StringLiteral(:final text) => DataAddress(literal!(text)),
     final IntegerText text => _integerText(text),
     IntToString(:final value) => CallDirect(decimalText, [
@@ -402,6 +407,7 @@ final class _Lowering(
       null => LoadWord(record, .word, index * 8),
     },
     ByteListOp() => _byteOperation(id, operation),
+    GeneralOp() => _general(id, operation),
     ListLength(:final list) =>
       argumentVector ? LoadWord(list, .word) : CopyI64(list),
     ArgumentAt(:final list, :final index) => _argument(list, index),

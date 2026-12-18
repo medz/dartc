@@ -1,0 +1,125 @@
+class Mark(final int n) {
+  int calls = 0;
+
+  @override
+  bool operator ==(Object other) {
+    calls++;
+    return other is Mark && n == other.n;
+  }
+
+  @override
+  int get hashCode => n;
+
+  @override
+  String toString() => 'mark($n)';
+}
+
+class const Item(final Object? value) {
+  static const Object zero = Item(Item(-0.0));
+}
+
+abstract class Reader() {
+  Object read(int n);
+}
+
+class A() implements Reader {
+  Object? value;
+  @override
+  int read(int n) => n + 1;
+}
+
+class B() implements Reader {
+  Object? value;
+  @override
+  String read(int n) => '水𝄞$n';
+}
+
+Object? pass(Object? x) => x;
+dynamic relay(dynamic x) => x;
+Object requiredValue(Object x) => x;
+
+Object read(Reader r, int n) => r.read(n);
+
+void visit(dynamic obj, dynamic x) {
+  obj.value = obj.read(x);
+  print(obj.value);
+  obj.value = null;
+  print(obj.value);
+}
+
+void check(bool holds, int item) {
+  if (!holds) throw item;
+}
+
+void identity() {
+  const a = Item.zero;
+  const other = Item(Item(0.0));
+  check(identical(pass(a), const Item(Item(-0.0))), 1);
+  check(!identical(pass(a), pass(other)), 2);
+  check(
+    identical(
+      pass('é水'),
+      'é'
+      '水',
+    ),
+    3,
+  );
+  check(!identical(pass(0.0), pass(-0.0)), 4);
+  check(pass(0.0) == pass(-0.0), 5);
+  check(pass(double.nan) != pass(double.nan), 6);
+  check(identical(pass(double.nan), pass(double.nan)), 7);
+  check(!identical(pass(double.nan), pass(-double.nan)), 8);
+  check(identical(pass(-9223372036854775808), pass(-9223372036854775808)), 9);
+  check(pass(9223372036854775807) == 9223372036854775807, 10);
+  print(pass(1.25));
+}
+
+void effects(int n) {
+  int order = 0;
+  final m = Mark(n);
+  Object? step(int i, Object? x) {
+    order = order * 10 + i;
+    return x;
+  }
+
+  check(step(1, m) == step(2, m), 11);
+  check(step(3, m) != step(4, null), 12);
+  check(step(5, null) != step(6, m), 13);
+  check(order == 123456 && m.calls == 1, 14);
+
+  Object? saved;
+  void set(Object? x) {
+    saved = x;
+  }
+
+  Object? get() => saved;
+  set(m);
+  print(get());
+  set('ø');
+  print(get());
+  set(true);
+  print(get());
+  set(null);
+  print(get());
+}
+
+void checked(Object? value) {
+  try {
+    print(requiredValue(relay(value)));
+  } on TypeError {
+    print('type');
+  }
+}
+
+void main(List<String> args) {
+  final n = args.length;
+  Reader first = A();
+  if (n != 0) first = B();
+  final second = n == 0 ? B() : A();
+  print(read(first, n));
+  visit(second, n);
+  checked(false);
+  checked(null);
+  effects(n);
+  identity();
+}

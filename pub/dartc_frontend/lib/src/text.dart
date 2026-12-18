@@ -1,11 +1,14 @@
 part of '../dartc_frontend.dart';
 
 extension on _Builder {
-  ValueId _printArgument(
-    TopLevelFunctionElement target,
-    Expression expression,
-  ) {
+  ValueId _printArgument(ExecutableElement target, Expression expression) {
     final kind = _kind(expression);
+    if (_inspects && !_borrowsText(expression, kind)) {
+      return _withUtf8(
+        _textOf(expression),
+        (view) => _define(StaticCall(consoleLine, [view])),
+      );
+    }
     if (kind == _Value.managed || kind is _Instances) {
       return _define(
         StaticCall(sources._libraryCall(target, expression), [
@@ -36,6 +39,12 @@ extension on _Builder {
   }
 
   ValueId _asText(Expression e) {
+    switch (e.unParenthesized) {
+      case SimpleStringLiteral(:final value):
+        return _define(StringLiteral(value));
+      case StringInterpolation(:final elements):
+        return _interpolation(elements);
+    }
     final value = _expression(e);
     return switch (_kind(e)) {
       _Value.string => value,
@@ -98,4 +107,21 @@ extension LibraryEffects on LibraryMir {
 
     return body.withBlocks(body.blocks.map(open));
   }
+}
+
+extension on _Builder {
+  /// The console borrows a view of a literal, an int or a bool directly.
+  bool _borrowsText(Expression e, _Kind? kind) =>
+      switch (e.unParenthesized) {
+        SimpleStringLiteral() => true,
+        StringInterpolation(:final elements) => elements.every(
+          (p) => switch (p) {
+            InterpolationString() => true,
+            InterpolationExpression(:final expression) =>
+              _kind(expression) == _Value.integer,
+          },
+        ),
+        _ => false,
+      } ||
+      const {_Value.integer, _Value.nullValue, _Value.boolean}.contains(kind);
 }

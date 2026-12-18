@@ -7,8 +7,13 @@ bool _allocates(MirFunction body) => body.blocks.any(
 /// Only classes with surviving heap allocations need a trace description.
 Map<int, HeapLayout> _heapLayouts(
   Iterable<MirFunction> functions,
-  Map<int, InstanceEdges> references,
-) => {
+  Map<int, InstanceEdges> references, [
+  GeneralTags? general,
+]) => {
+  // Services build narrow Strings, which have the layout of a byte list.
+  if (general != null &&
+      functions.any((f) => f.callees.any(allocatingStringServices.contains)))
+    general.narrow: HeapLayout(0, [], stride: 1),
   for (final body in functions)
     for (final block in body.blocks)
       for (final (_, op) in block.definitions)
@@ -55,6 +60,7 @@ Set<Declaration> _collecting(
     // The call itself needs a map as well as the callers of this body.
     ...imports.where(callers.containsKey),
     if (callers.containsKey(updateProperty)) updateProperty,
+    ...allocatingStringServices.where(callers.containsKey),
     for (final MapEntry(key: id, value: body) in bodies.entries)
       if (_allocates(body) ||
           body.blocks.any((b) => b.definitions.any((d) => d.$2 is Invoke)))

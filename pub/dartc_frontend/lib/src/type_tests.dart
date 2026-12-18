@@ -61,7 +61,10 @@ extension on _Builder {
       final left = _shapes(yes, a), right = _shapes(no, b);
       if (left != null && right != null) return left.union(right);
     }
-    return _joinKinds(a, b);
+    return _joinKinds(a, b) ??
+        (_inspects && _representable(a) && _representable(b)
+            ? _Value.managed
+            : null);
   }
 
   _Shapes _narrow(_Shapes shapes, DartType target) => _Shapes([
@@ -242,11 +245,26 @@ extension on _Builder {
     if (formal == actual) {
       return formal != _Value.function && formal != _Value.instance;
     }
+    if (formal == _Value.managed) {
+      if (actual == _Value.nullValue) return type.nullabilitySuffix != .none;
+      return type.isDartCoreNum &&
+              (actual == _Value.integer || actual == _Value.floating) ||
+          type.isDartCoreInt && actual == _Value.integer ||
+          type.isDartCoreDouble && actual == _Value.floating ||
+          type.isDartCoreString && actual == _Value.string ||
+          type.isDartCoreBool && actual == _Value.boolean;
+    }
+    if (executable &&
+        (formal == _Value.dynamicValue || formal == _Value.object) &&
+        (actual == _Value.managed || actual == _Value.string)) {
+      return true;
+    }
     if (formal == _Value.dynamicValue) {
       return actual is _Instances ||
           actual is _Invocation ||
           const {
             _Value.integer,
+            _Value.floating,
             _Value.boolean,
             _Value.symbol,
             _Value.nullValue,
@@ -270,10 +288,12 @@ extension on _Builder {
     return switch (formal) {
       _Value.invocation => actual is _Invocation,
       _Value.object =>
-        actual is _Instances ||
+        actual is _Instances &&
+                (!actual.nullable || type.nullabilitySuffix != .none) ||
             actual is _Invocation ||
             const {
               _Value.integer,
+              _Value.floating,
               _Value.string,
               _Value.boolean,
               _Value.nullValue,
@@ -285,6 +305,9 @@ extension on _Builder {
 
   ValueId _projectRecord(Expression target, String name) {
     final type = target.staticType as RecordType;
+    if (_recordWidth(type) == 0 && _kind(target) is! _Shapes) {
+      throw const _OutsideSlice();
+    }
     final count = type.positionalFields.length;
     ValueId field(int i) {
       final value = _expression(target);

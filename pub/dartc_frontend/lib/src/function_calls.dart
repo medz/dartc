@@ -102,7 +102,10 @@ extension on _Builder {
               _cells.containsKey(node.writeElement):
         return _cellUpdate(node, operator.lexeme);
     }
-    if (_valueType(node.staticType) == _Value.function) {
+    if (_valueType(node.staticType) == _Value.function ||
+        _inspects &&
+            node is FunctionExpression &&
+            _valueType(node.staticType) == null) {
       final kind = _functionKind(node);
       if (kind != null) return _functionValue(node, kind);
     }
@@ -163,40 +166,45 @@ extension on _Builder {
         bound.add(arg);
       } else {
         if (p.isRequired) mismatch(_ExceptionKind.missingMethod);
-        final value = p.computeConstantValue();
-        final kind = _valueType(p.type);
-        final word = switch (kind) {
-          _Value.integer => value?.toIntValue(),
-          _Value.boolean => switch (value?.toBoolValue()) {
-            true => 1,
-            false => 0,
-            null => null,
-          },
-          _ => null,
-        };
-        if (word == null || kind == null) throw const _OutsideSlice();
-        bound.add((name: null, kind: kind, value: _define(IntLiteral(word))));
+        bound.add(_default(p));
       }
     }
-    for (final (index, p) in params.indexed) {
-      // A managed argument already passed its source type check before
-      // its static type was erased to a reference word.
-      if (bound[index].kind == _Value.managed &&
-          _representation(p.type) == .managed) {
-        continue;
-      }
-      if (bound[index].kind is _Shapes && !_specialized(_valueType(p.type))) {
-        throw const _OutsideSlice();
-      }
-      if (!_assignable(p.type, bound[index].kind)) {
-        if (!_int(p.type) || !_certainlyNotInt(bound[index].kind)) {
-          throw const _OutsideSlice();
-        }
-        mismatch(_ExceptionKind.typeError);
-      }
-    }
-    return bound;
+    return [
+      for (final (i, p) in params.indexed)
+        _parameter(p.type, bound[i], dynamicCall: dynamicCall),
+    ];
   }
+
+  _Argument _parameter(
+    DartType type,
+    _Argument arg, {
+    bool dynamicCall = false,
+  }) {
+    final formal = _valueType(type);
+    if (!_inspects &&
+        arg.kind == _Value.managed &&
+        _representation(type) == .managed) {
+      // _managedCall already checked the source types of these opaque words.
+      return arg;
+    }
+    if (formal == null || arg.kind is _Shapes && !_specialized(formal)) {
+      throw const _OutsideSlice();
+    }
+    if (dynamicCall && _int(type) && _certainlyNotInt(arg.kind)) {
+      _raise(_ExceptionKind.typeError, _define(IntLiteral(0)));
+    }
+    final checked = _checked(type, arg);
+    if (_specialized(formal)) return checked;
+    return (
+      name: arg.name,
+      kind: formal,
+      value: _convert(checked.value, checked.kind, formal),
+    );
+  }
+
+  // Even an invocation through a void signature may return an object.
+  _Value? _functionResult(ExecutableElement e) =>
+      _inspects && e.returnType is VoidType ? _Value.managed : _returned(e);
 
   _Kind? _invokedKind(_Functions f) {
     _Kind? result;
@@ -204,7 +212,7 @@ extension on _Builder {
       final e = t.element;
       final next = e is ConstructorElement
           ? objects.of(e.enclosingElement).type
-          : _resultKind(e);
+          : _functionResult(e);
       if (next == null) return null;
       result = result == null ? next : _joinKinds(result, next);
       if (result == null) return null;
@@ -218,6 +226,7 @@ extension on _Builder {
     List<_Argument> args, {
     bool dynamicCall = false,
   }) {
+    final result = _inspects ? _invokedKind(kind) : _Value.integer;
     return _selectTarget(kind.targets, value, (t) => t.tag, (t) {
       final target = t.element;
       final bound = _bindArguments(target, args, dynamicCall: dynamicCall);
@@ -231,26 +240,37 @@ extension on _Builder {
         );
         return receiver;
       }
-      if (!_signature(target, executable) || !_int(target.returnType)) {
+      final own = _functionResult(target);
+      if (!_signature(target, executable) ||
+          result == null ||
+          own == null ||
+          own != _Value.integer && !_inspects) {
         throw const _OutsideSlice();
       }
-      return _staticCall(
+      final call = _staticCall(
         target,
         [
           if (t.receiver case final receiver?)
             receiver.type
           else if (target is LocalFunctionElement)
-            _Value.context,
+            closures.traced(target) ? _Value.heapContext : _Value.context,
           for (final a in bound) a.kind,
         ],
         [
           if (t.receiver != null || target is LocalFunctionElement)
             kind.targets.length == 1
                 ? value
-                : _define(ReadField(value, 0, reference: t.receiver != null)),
+                : _define(
+                    ReadField(
+                      value,
+                      0,
+                      reference: t.receiver != null || closures.traced(target),
+                    ),
+                  ),
           for (final a in bound) a.value,
         ],
       );
+      return _convert(call, own, result);
     });
   }
 
@@ -332,39 +352,60 @@ extension on _Builder {
     return (name: name, kind: kind, value: _expression(e));
   }
 
-  ValueId _call(TopLevelFunctionElement target, ArgumentList list) {
+  /// [Identity](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L8567-L8598)
+  ValueId _identical(ArgumentList list) {
+    final a = list.arguments[0].argumentExpression,
+        b = list.arguments[1].argumentExpression;
+    final left = _kind(a), right = _kind(b);
+    // Unboxed records have no stable object identity. Even on matching
+    // fields, identity is optional. Preserve both operand evaluations.
+    // [Records](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L773-L782)
+    bool record(_Kind? kind) =>
+        kind == _Value.record ||
+        kind is _Shapes && kind.choices.every((c) => c.type is RecordType);
+    if (record(left) || record(right)) {
+      _expression(a, passing: true);
+      _expression(b, passing: true);
+      return _define(IntLiteral(0));
+    }
+    if (left is _Functions &&
+        right is _Functions &&
+        [...left.targets, ...right.targets].every(
+          (t) =>
+              t.element is TopLevelFunctionElement ||
+              t.element is ConstructorElement,
+        )) {
+      return _functionEquals(left, _expression(a), right, _expression(b));
+    }
+    if (left is _Shapes &&
+        right is _Shapes &&
+        left.choices.every((c) => c.freshList) &&
+        right.choices.every((c) => c.freshList)) {
+      return _define(WordEquals(_expression(a), _expression(b)));
+    }
+    if (left is _Instances && right is _Instances ||
+        left == right &&
+            const {
+              _Value.integer,
+              _Value.floating,
+              _Value.boolean,
+              _Value.symbol,
+            }.contains(left)) {
+      return _define(WordEquals(_expression(a), _expression(b)));
+    }
+    if (_inspects && _representable(left) && _representable(right)) {
+      final x = _general(a);
+      return _generalCall(_identicalGeneral, [x, _general(b)]);
+    }
+    throw const _OutsideSlice();
+  }
+
+  ValueId _call(ExecutableElement target, ArgumentList list) {
     if (executable && target.name == 'print' && target.library.isDartCore) {
       return _printArgument(target, list.arguments.single.argumentExpression);
     }
     if (target.name == 'identical' && target.library.isDartCore) {
-      final a = list.arguments[0].argumentExpression,
-          b = list.arguments[1].argumentExpression;
-      final left = _kind(a), right = _kind(b);
-      if (left is _Functions &&
-          right is _Functions &&
-          [...left.targets, ...right.targets].every(
-            (t) =>
-                t.element is TopLevelFunctionElement ||
-                t.element is ConstructorElement,
-          )) {
-        return _functionEquals(left, _expression(a), right, _expression(b));
-      }
-      if (left is _Shapes &&
-          right is _Shapes &&
-          left.choices.every((c) => c.freshList) &&
-          right.choices.every((c) => c.freshList)) {
-        return _define(WordEquals(_expression(a), _expression(b)));
-      }
-      if (left is _Instances && right is _Instances ||
-          left == right &&
-              const {
-                _Value.integer,
-                _Value.boolean,
-                _Value.symbol,
-              }.contains(left)) {
-        return _define(WordEquals(_expression(a), _expression(b)));
-      }
-      throw const _OutsideSlice();
+      return _identical(list);
     }
     if (target.name == 'sqrt' && target.library.uri.toString() == 'dart:math') {
       final arg = list.arguments.single as Expression;
@@ -381,24 +422,41 @@ extension on _Builder {
       return _managedCall(target, list, kinds);
     }
     if (!_signature(target, executable)) throw const _OutsideSlice();
-    if (target.formalParameters.any((p) => !p.isRequiredPositional)) {
-      final args = _bindArguments(target, _arguments(list));
-      return _staticCall(
-        target,
-        [for (final a in args) a.kind],
-        [for (final a in args) a.value],
+    final args = _bindArguments(target, _arguments(list));
+    return _staticCall(
+      target,
+      [for (final a in args) a.kind],
+      [for (final a in args) a.value],
+    );
+  }
+}
+
+extension on _Builder {
+  /// The constant a missing optional parameter takes.
+  _Argument _default(FormalParameterElement p) {
+    final value = p.computeConstantValue();
+    final kind = _valueType(p.type);
+    if (value == null || kind == null) throw const _OutsideSlice();
+    if (value.isNull && _inspects) {
+      return (
+        name: null,
+        kind: _Value.nullValue,
+        value: _define(NullLiteral()),
       );
     }
-    if (list.arguments.length != target.formalParameters.length) {
-      throw const _OutsideSlice();
+    if (value.toStringValue() case final text? when _inspects) {
+      return (name: null, kind: _Value.string, value: _stringConstant(text));
     }
-    final arguments = <ValueId>[], types = <_Kind>[];
-    for (final (i, argument) in list.arguments.indexed) {
-      if (argument is! Expression) throw const _OutsideSlice();
-      types.add(_argumentKind(target.formalParameters[i], argument));
-      final kind = types.last;
-      arguments.add(_represented(argument, _expression(argument), kind));
-    }
-    return _staticCall(target, types, arguments);
+    final word = switch (kind) {
+      _Value.integer => value.toIntValue(),
+      _Value.boolean => switch (value.toBoolValue()) {
+        true => 1,
+        false => 0,
+        null => null,
+      },
+      _ => null,
+    };
+    if (word == null) throw const _OutsideSlice();
+    return (name: null, kind: kind, value: _define(IntLiteral(word)));
   }
 }

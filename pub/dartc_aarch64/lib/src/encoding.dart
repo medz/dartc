@@ -156,6 +156,10 @@ int shiftLeft(int d, int n, int shift) =>
 int shiftRight(int d, int n, int shift) =>
     0xd340fc00 | shift << 16 | n << 5 | d;
 
+/// `asr`: [n] shifted right by [shift] bits, copying the sign bit.
+int shiftRightSigned(int d, int n, int shift) =>
+    0x9340fc00 | shift << 16 | n << 5 | d;
+
 int select(int d, int n, int m, Condition condition) =>
     0x9a800000 | m << 16 | condition.bits << 12 | n << 5 | d;
 

@@ -54,7 +54,7 @@ final class _Class(
   /// The slots of fields that hold references.
   late final references = [
     for (final MapEntry(key: field, value: slot) in fields.entries)
-      if (!_int(field.type)) slot,
+      if (objects.traced(field)) slot,
   ];
   late final constructors = {
     for (final c in members.whereType<ConstructorDeclaration>())
@@ -81,9 +81,7 @@ final class _Class(
       if (!parent.isDartCoreObject) ...objects.of(parent.element).fields,
     };
     for (final f in _instanceFields(element)) {
-      if (f.isLate ||
-          f.isExternal ||
-          !_int(f.type) && objects.declared(f.type) == null) {
+      if (f.isLate || f.isExternal || objects.fieldKind(f) == null) {
         throw const _OutsideSlice();
       }
       slots[f] = slots.length;
@@ -92,7 +90,10 @@ final class _Class(
   }
 }
 
-final class _Objects(final Iterable<CompilationUnit> units) {
+final class _Objects(
+  final Iterable<CompilationUnit> units,
+  final bool _command,
+) {
   late final _finalizable = <InterfaceElement, bool>{};
 
   // dart:ffi Finalizable includes nullable types and FutureOr recursively.
@@ -230,6 +231,26 @@ final class _Objects(final Iterable<CompilationUnit> units) {
 
   _Class of(InterfaceElement element) =>
       classes[element] ?? (throw const _OutsideSlice());
+
+  /// The word a field holds: a raw int or bool, or a traced reference that
+  /// is general in a closed program unless its type is a source class.
+  _Kind? fieldKind(FieldElement f) {
+    if (_int(f.type)) return _Value.integer;
+    if (declared(f.type) case final instances?) return instances;
+    if (!_command) return null;
+    return switch (_valueType(f.type)) {
+      _Value.boolean => _Value.boolean,
+      _Value.floating => _Value.floating,
+      _Value.string => _Value.string,
+      _Value.managed || _Value.object || _Value.dynamicValue => _Value.managed,
+      _ => null,
+    };
+  }
+
+  bool traced(FieldElement f) => switch (fieldKind(f)) {
+    _Value.integer || _Value.boolean || _Value.floating => false,
+    _ => true,
+  };
 
   int slot(FieldElement f) =>
       of(f.enclosingElement as InterfaceElement).fields[f.baseElement] ??

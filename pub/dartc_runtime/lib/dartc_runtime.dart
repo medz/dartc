@@ -11,6 +11,7 @@ part 'src/arguments.dart';
 part 'src/barrier.dart';
 part 'src/capacity.dart';
 part 'src/collector.dart';
+part 'src/floating.dart';
 part 'src/frames.dart';
 part 'src/heap.dart';
 part 'src/initial.dart';
@@ -18,6 +19,7 @@ part 'src/layout.dart';
 part 'src/lifetime.dart';
 part 'src/pool.dart';
 part 'src/spans.dart';
+part 'src/strings.dart';
 part 'src/threads.dart';
 part 'src/transfers.dart';
 
@@ -26,6 +28,12 @@ const bindingData = 'dartc.bindings';
 
 /// Word counts of calls implemented by the runtime at the library boundary.
 const libraryServices = {
+  stringEquals: 2,
+  integerString: 1,
+  floatingString: 1,
+  copyString: 3,
+  stringUtf8: 1,
+
   parseArgument: 2,
   commandError: 1,
   consoleLine: 1,

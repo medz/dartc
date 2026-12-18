@@ -14,6 +14,7 @@ part 'src/strides.dart';
 part 'src/leaf_calls.dart';
 part 'src/members.dart';
 part 'src/parallel.dart';
+part 'src/projections.dart';
 part 'src/reductions.dart';
 part 'src/scalars.dart';
 part 'src/scopes.dart';
@@ -23,7 +24,7 @@ extension MirOptimization on MirFunction {
   /// made around them into loops, and bypasses empty arms of conditionals.
   /// [addShift] is the largest left shift a register add can absorb.
   MirFunction optimize({int addShift = 0}) {
-    final locals = _foldLocalValues(this);
+    final locals = _nonNullPaths(_foldLocalValues(this));
     final branches = _foldBooleanReturns(_byteLoops(locals));
     final loops = constructInLoops(accumulateSums(branches));
     final folded = foldIntegerLoops(loops, addShift);
@@ -141,6 +142,20 @@ final class _LoopGraph(final MirFunction body) {
   late final blocks = body.indexBlocks();
   late final ops = body.indexDefinitions();
   late final incoming = _predecessors();
+  late final arguments = _arguments();
+
+  Map<ValueId, List<ValueId>> _arguments() {
+    final sources = <ValueId, List<ValueId>>{};
+    for (final b in body.blocks) {
+      for (final e in b.end.edges) {
+        final parameters = blocks[e.block]!.parameters;
+        for (final (i, arg) in e.arguments.indexed) {
+          (sources[parameters[i]] ??= []).add(arg);
+        }
+      }
+    }
+    return sources;
+  }
 
   Map<BlockId, List<BasicBlock<MirOp>>> _predecessors() {
     final entries = <BlockId, List<BasicBlock<MirOp>>>{};
@@ -201,7 +216,7 @@ MirFunction _foldLocalValues(MirFunction body) {
   final native = <ValueId, Declaration>{};
   final records = <ValueId, List<ValueId>>{};
   final projections = <ValueId, ProjectRecord>{};
-  final aliases = <ValueId, ValueId>{};
+  final aliases = _freshReads(body);
   for (final block in body.blocks) {
     final stores = <BindingWord, ValueId>{};
     for (final (id, op) in block.definitions) {

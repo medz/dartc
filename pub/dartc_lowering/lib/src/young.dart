@@ -42,6 +42,7 @@ extension on _Lowering {
     for (final (id, op) in block.definitions) {
       through = switch (op) {
         NewInstance(storage: .heap) || NewChain() || NewByteList() => {id},
+        ToGeneral(boxTag: _?) => {},
         StaticCall(:final target) when heapCalls.collecting.contains(target) =>
           {},
         Invoke() when heapCalls.collecting.isNotEmpty => {},

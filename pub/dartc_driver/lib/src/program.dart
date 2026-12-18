@@ -11,7 +11,9 @@ List<LirFunction> _helpers(
   int? lineBytes, {
   required bool direct,
   required bool local,
+  GeneralTags? general,
 }) => [
+  if (general != null) ..._stringServices(called, general),
   if (called.contains(_serviceSymbol(decimalText))) formatDecimal(),
   if (called.contains(_serviceSymbol(decimalLine)))
     writeDecimalLine(linux: target.system == .linux),
@@ -29,6 +31,21 @@ List<LirFunction> _helpers(
   if (called.contains(_serviceSymbol(consoleLine)))
     writeConsoleLine(lineBytes, linux: target.system == .linux),
 ];
+
+Iterable<LirFunction> _stringServices(
+  Set<String> called,
+  GeneralTags tags,
+) sync* {
+  bool uses(Declaration id) => called.contains(_serviceSymbol(id));
+  if (uses(stringEquals)) yield stringEqualsService();
+  if (uses(integerString)) yield integerStringService(tags);
+  if (uses(floatingString)) {
+    yield floatingStringService(tags);
+    yield floatingDigitsService();
+  }
+  if (uses(copyString)) yield copyStringService(tags);
+  if (uses(stringUtf8)) yield stringUtf8Service(tags);
+}
 
 enum _Arguments() {
   direct,
@@ -56,6 +73,7 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
   int? lineBytes,
   ByteData? initial,
   Fragment Function(LirFunction) compile,
+  GeneralTags? general,
 ) {
   final events = layouts?.values.any((c) => c.weak?.dartEvent == true) ?? false;
   final called = {
@@ -91,6 +109,7 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
     lineBytes,
     direct: mode == .direct,
     local: layouts == null,
+    general: general,
   );
   for (final helper in helpers) {
     final f = compile(helper);
@@ -111,11 +130,44 @@ Fragment _compileService(
   return symbolOf(id);
 }, isolated: isolated);
 
-Uint8List _enumData(EnumLiteral value) {
-  final data = ByteData(heapFormat.offsetOf(1))
-    ..setUint32(0, value.classTag, .little)
-    ..setUint64(heapFormat.offsetOf(0), value.index, .little);
-  return data.buffer.asUint8List();
+/// Follow references from the actual code, omitting constants removed
+/// by optimization. Shared children have one read-only symbol.
+(Map<String, Uint8List>, Map<String, DataFragment>) _objects(
+  Set<String> called,
+  Map<String, ConstantData> pool,
+) {
+  final plain = <String, Uint8List>{};
+  final data = <String, DataFragment>{};
+  final pending = called.where(pool.containsKey).toList();
+  while (pending.isNotEmpty) {
+    final name = pending.removeLast();
+    if (data.containsKey(name) || plain.containsKey(name)) continue;
+    final (:tag, :fields, :text) = pool[name]!;
+    final pointers = <int, String>{};
+    final Uint8List bytes;
+    if (text != null) {
+      bytes = stringConstant(text, tag);
+    } else {
+      final object = ByteData(heapFormat.offsetOf(fields.length))
+        ..setUint32(0, tag, .little);
+      for (final (i, word) in fields.indexed) {
+        final at = heapFormat.offsetOf(i);
+        if (word.reference case final symbol?) {
+          pointers[at] = symbol;
+          pending.add(symbol);
+        } else {
+          object.setInt64(at, word.bits, .little);
+        }
+      }
+      bytes = object.buffer.asUint8List();
+    }
+    if (pointers.isEmpty) {
+      plain[name] = bytes;
+    } else {
+      data[name] = DataFragment(bytes, pointers, writable: false, alignment: 8);
+    }
+  }
+  return (plain, data);
 }
 
 /// Link a closed command with borrowed arguments.
@@ -130,7 +182,8 @@ CommandImage _linkCommand(
   required int? lineBytes,
   required InitialGrant? grant,
   required Map<String, String> literals,
-  required Map<String, EnumLiteral> enums,
+  required Map<String, ConstantData> constants,
+  required GeneralTags? general,
   required _Bindings bindings,
   SsaCodeContract? contract,
   Map<int, HeapLayout>? layouts,
@@ -139,8 +192,6 @@ CommandImage _linkCommand(
   final (:fragments, :imports) = code;
   final first = fragments.first;
   final private = {for (final f in fragments) f.symbol};
-  Fragment compile(LirFunction fn) =>
-      _compileService(target, fn, imports, symbolOf);
   final (backed, initial) = bindings.commandData(target, mode);
   final (entry, called) = _commandServices(
     code,
@@ -150,7 +201,8 @@ CommandImage _linkCommand(
     mode,
     lineBytes,
     initial,
-    compile,
+    (fn) => _compileService(target, fn, imports, symbolOf),
+    general,
   );
   final mapsEntry = entry != null && entry.safepoints.isNotEmpty;
   final anchor = (mapsEntry ? entry : first).symbol;
@@ -171,19 +223,18 @@ CommandImage _linkCommand(
     contract: contract,
     privateFunctions: private..remove(start),
   );
-  final text = image.text;
+  final (plain, pointers) = _objects(called, constants);
   final object = NativeObject(
-    text,
+    image.text,
     alignment: 8,
     externals: imports,
     constants: {
       for (final e in literals.entries)
         if (called.contains(e.value)) e.value: textConstant(e.key),
-      for (final value in enums.values)
-        if (called.contains(value.symbol)) value.symbol: _enumData(value),
       ...image.constants,
+      ...plain,
     },
-    objects: {bindingData: ?backed},
+    objects: {bindingData: ?backed, ...pointers},
     zeroFill: {
       if (backed == null && bindings.bytes.isNotEmpty)
         bindingData: bindings.bytes.length,

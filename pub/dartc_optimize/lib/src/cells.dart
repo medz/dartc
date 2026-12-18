@@ -23,15 +23,14 @@ MirFunction promotePrivateFields(MirFunction body, Set<int> classes) {
 /// its impossible failure edge. The sole straight-line continuation can
 /// now see the allocation and its stores, even through the old assertion.
 MirFunction _nonNullPaths(MirFunction body) {
-  if (!body.blocks.any((b) => b.definitions.any((d) => d.$2 is IsNull))) {
+  bool test(MirOp op) => op is IsNull || op is ValueTag;
+  if (!body.blocks.any((b) => b.definitions.any((d) => test(d.$2)))) {
     return body;
   }
-  final ops = body.indexDefinitions();
-  if (!ops.values.whereType<IsNull>().any(
-    (op) => ops[op.value] is NewInstance,
-  )) {
-    return body;
-  }
+  final graph = _LoopGraph(body);
+  final ops = graph.ops;
+  if (!ops.values.any((op) => op is NewInstance)) return body;
+  final parents = graph.incoming;
   final values = <ValueId, int>{};
   final blocks = <BasicBlock<MirOp>>[];
   for (final b in body.blocks) {
@@ -40,6 +39,7 @@ MirFunction _nonNullPaths(MirFunction body) {
       final value = switch (op) {
         IntLiteral(:final value) => value,
         IsNull(:final value) when ops[value] is NewInstance => 0,
+        ValueTag(:final value) => _presentTag(graph, b.id, value),
         WordEquals(:final left, :final right)
             when values.containsKey(left) && values.containsKey(right) =>
           values[left] == values[right] ? 1 : 0,
@@ -56,7 +56,6 @@ MirFunction _nonNullPaths(MirFunction body) {
     blocks.add(BasicBlock(b.id, b.parameters, defs, end, cold: b.cold));
   }
   final live = pruneUnusedTests(_reachable(blocks).toList());
-  final parents = _LoopGraph(body).incoming;
   final result = <BasicBlock<MirOp>>[];
   for (final block in live) {
     if (result.lastOrNull?.end case Jump(:final edge)
@@ -152,4 +151,209 @@ MirFunction _promoteCells(
             (id, mapMirInputs(op, use)),
       ], mapTransfer(b.end, use, (id) => id)),
   ]);
+}
+
+/// A captured variable whose environment address never escapes can stay
+/// in SSA. Each read needs the last local store or the incoming value. Each
+/// (block, slot) enters the backwards worklist at most once, including loops.
+MirFunction promoteCaptures(
+  MirFunction body,
+  Set<int> environments, {
+  required int maxValues,
+}) {
+  if (environments.isEmpty) return body;
+  final entry = body.blocks.first;
+  final locals = {
+    for (final (id, op) in entry.definitions)
+      if (op is NewInstance &&
+          op.storage == .heap &&
+          environments.contains(op.classTag))
+        id,
+  };
+  if (locals.isEmpty) return body;
+  // Passing the address, keeping it alive or even storing it in another
+  // field disqualifies the whole environment.
+  for (final b in body.blocks) {
+    for (final (_, op) in b.definitions) {
+      switch (op) {
+        case ReadField():
+          break;
+        case WriteField(:final value):
+          locals.remove(value);
+        default:
+          mirInputs(op).forEach(locals.remove);
+      }
+    }
+    b.end.inputs.forEach(locals.remove);
+  }
+  if (locals.isEmpty) return body;
+
+  return _CaptureFlow(body, locals).promote(maxValues);
+}
+
+typedef _Slot = (ValueId, int);
+
+final class _CaptureFlow(final MirFunction body, final Set<ValueId> locals) {
+  final stores = <BlockId, Map<_Slot, ValueId>>{};
+  final incoming = <BlockId, Map<_Slot, ValueId>>{};
+  final pending = <(BlockId, _Slot)>[];
+  final aliases = <ValueId, ValueId>{};
+  late final erase = <ValueId>{...locals};
+  late var next = body.valueLimit;
+
+  late final predecessors = _LoopGraph(body).incoming;
+
+  ValueId input(BlockId b, _Slot field) =>
+      (incoming[b] ??= {}).putIfAbsent(field, () {
+        pending.add((b, field));
+        return ValueId(next++);
+      });
+
+  MirFunction promote(int maxValues) {
+    for (final b in body.blocks) {
+      final latest = stores[b.id] = {};
+      for (final (id, op) in b.definitions) {
+        if (op is WriteField && locals.contains(op.receiver)) {
+          latest[(op.receiver, op.field)] = op.value;
+          erase.add(id);
+        } else if (op is ReadField && locals.contains(op.receiver)) {
+          final field = (op.receiver, op.field);
+          aliases[id] = latest[field] ?? input(b.id, field);
+        }
+      }
+    }
+    while (pending.isNotEmpty) {
+      final (b, field) = pending.removeLast();
+      if (b == body.blocks.first.id || next > maxValues) return body;
+      for (final p in predecessors[b]!) {
+        if (!stores[p.id]!.containsKey(field)) input(p.id, field);
+      }
+    }
+    merge();
+    return _substitute(
+      body.withBlocks(body.blocks.map(forward)),
+      const {},
+      next,
+      aliases: aliases,
+    );
+  }
+
+  void merge() {
+    // A branch with no store forwards the same name along both arms.
+    // Keep a parameter only where paths merge different values.
+    for (final b in body.blocks) {
+      final inputs = incoming[b.id];
+      if (inputs == null) continue;
+      final parents = predecessors[b.id]!;
+      if (parents.any((p) => p.id.index >= b.id.index)) continue;
+      for (final MapEntry(key: field, :value) in inputs.entries) {
+        final names = <ValueId>{};
+        for (final p in parents) {
+          final name = stores[p.id]![field] ?? incoming[p.id]![field]!;
+          names.add(aliases[name] ?? name);
+        }
+        if (names.length == 1) aliases[value] = names.single;
+      }
+    }
+  }
+
+  BasicBlock<MirOp> forward(BasicBlock<MirOp> b) {
+    Edge pass(Edge edge) => Edge(edge.block, [
+      ...edge.arguments,
+      if (incoming[edge.block] case final slots?)
+        for (final MapEntry(key: slot, :value) in slots.entries)
+          if (!aliases.containsKey(value))
+            stores[b.id]![slot] ?? incoming[b.id]![slot]!,
+    ]);
+    return BasicBlock(
+      b.id,
+      [
+        ...b.parameters,
+        if (incoming[b.id] case final slots?)
+          for (final value in slots.values)
+            if (!aliases.containsKey(value)) value,
+      ],
+      b.definitions.where((d) => !erase.contains(d.$1)),
+      switch (b.end) {
+        Jump(:final edge) => Jump(pass(edge)),
+        Branch(:final condition, :final yes, :final no) => Branch(
+          condition,
+          pass(yes),
+          pass(no),
+        ),
+        final end => end,
+      },
+      cold: b.cold,
+    );
+  }
+}
+
+/// The non-null arm of a test can use a single class common to all
+/// incoming non-null definitions. A parameter without a source in this
+/// graph, a different class or any unknown producer ends the proof.
+int? _presentTag(_LoopGraph graph, BlockId block, ValueId value) {
+  if (graph.ops[value] case NewInstance(:final classTag)) return classTag;
+  if (graph.incoming[block] case [final parent]) {
+    if (parent.end case Branch(:final condition, :final no)
+        when no.block == block && no.arguments.isEmpty) {
+      if (graph.ops[condition] case IsNull(value: final tested)
+          when tested == value) {
+        int? found;
+        final seen = <ValueId>{};
+        final pending = [value];
+        while (pending.isNotEmpty) {
+          final v = pending.removeLast();
+          if (!seen.add(v)) continue;
+          switch (graph.ops[v]) {
+            case NewInstance(:final classTag?):
+              if (found != null && found != classTag) return null;
+              found = classTag;
+            case NullLiteral():
+              break;
+            case null:
+              final sources = graph.arguments[v];
+              if (sources == null) return null;
+              pending.addAll(sources);
+            default:
+              return null;
+          }
+        }
+        return found;
+      }
+    }
+  }
+  return null;
+}
+
+/// A fresh allocation's own stores supply its first reads. Carry them
+/// through a branch only into a private successor. Stop at the first
+/// instruction that could expose the object, mutate it or collect.
+Map<ValueId, ValueId> _freshReads(MirFunction body) {
+  final result = <ValueId, ValueId>{};
+  final entry = <BlockId, (ValueId, Map<int, ValueId>)>{};
+  late final parents = _LoopGraph(body).incoming;
+  for (final b in body.blocks) {
+    var fresh = entry[b.id];
+    for (final (id, op) in b.definitions) {
+      if (op is NewInstance) {
+        fresh = (id, <int, ValueId>{});
+      } else if (fresh != null) {
+        final (receiver, fields) = fresh;
+        if (op is WriteField && op.receiver == receiver) {
+          fields[op.field] = op.value;
+        } else if (op is ReadField && op.receiver == receiver) {
+          if (fields[op.field] case final old?) result[id] = old;
+        } else if (!_arithmetic(op) && op is! ValueTag && op is! ClassTag) {
+          fresh = null;
+        }
+      }
+    }
+    if (fresh == null || fresh.$2.isEmpty) continue;
+    for (final edge in b.end.edges) {
+      if (parents[edge.block]!.length == 1 && edge.block.index > b.id.index) {
+        entry[edge.block] = (fresh.$1, {...fresh.$2});
+      }
+    }
+  }
+  return result;
 }

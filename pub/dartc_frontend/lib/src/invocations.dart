@@ -80,12 +80,21 @@ extension on _Builder {
       final kind = _kind(target);
       if (kind is _Instances) {
         final results = {
-          for (final c in kind.classes) _resultKind(_lookupMethod(c, node)),
+          for (final c in kind.classes) _returned(_lookupMethod(c, node)),
         };
-        if (results.length == 1 && results.single != _Value.dynamicValue) {
+        if (results.length == 1 &&
+            results.single != _Value.dynamicValue &&
+            results.single != _Value.instance) {
           return results.single;
         }
       }
+    }
+    if (_inspects &&
+        (node is MethodInvocation ||
+            node is PropertyAccess ||
+            node is PrefixedIdentifier ||
+            node is SimpleIdentifier && node.element is GetterElement)) {
+      return _Value.managed;
     }
     return null;
   }
@@ -158,6 +167,104 @@ extension on _Builder {
         'isNotEmpty' => count == 0 ? 0 : 1,
         _ => throw const _OutsideSlice(),
       }),
+    );
+  }
+}
+
+/// Dynamic selection can only use source implementations when a public
+/// core member with the same name cannot intercept the call.
+extension on _Builder {
+  _Instances _dynamicTargets(
+    _Kind? kind,
+    ValueId receiver,
+    ExecutableElement? Function(InterfaceElement) member,
+  ) {
+    if (kind is! _Instances && kind != _Value.managed) {
+      throw const _OutsideSlice();
+    }
+    final provider = element.library.typeProvider;
+    if (kind is! _Instances) {
+      for (final type in [
+        provider.intType,
+        provider.doubleType,
+        provider.stringType,
+        provider.boolType,
+        provider.nullType,
+      ]) {
+        if (member(type.element) != null) {
+          throw const _OutsideSlice();
+        }
+      }
+    }
+    final selected = <_Class>[];
+    for (final c
+        in kind is _Instances ? kind.classes : objects.classes.values) {
+      if (c.element case ClassElement(isAbstract: true)) continue;
+      if (member(c.element) != null) {
+        selected.add(c);
+      } else if (_sourceMember(c, 'noSuchMethod') != null) {
+        throw const _OutsideSlice();
+      }
+    }
+    if (selected.isEmpty) throw const _OutsideSlice();
+    if (kind is! _Instances ||
+        kind.nullable ||
+        kind.classes.length != selected.length) {
+      final tag = _define(ValueTag(receiver, _tags));
+      var found = _define(IntLiteral(0));
+      for (final c in selected) {
+        final match = _define(WordEquals(tag, _define(IntLiteral(c.tag))));
+        found = _define(IntAdd(found, match));
+      }
+      _require(found, .missingMethod, 'NoSuchMethodError');
+    }
+    return _Instances(selected);
+  }
+
+  /// Evaluate the receiver and arguments before looking up the method.
+  ValueId _dynamicMethod(MethodInvocation node) {
+    final target = node.target!;
+    final receiver = _expression(target, passing: true);
+    final args = _arguments(node.argumentList);
+    final name = node.methodName.name;
+    MethodElement? method(InterfaceElement e) {
+      final m = e.lookUpConcreteMethod(name, element.library);
+      if (m == null &&
+          e.lookUpGetter(name: name, library: element.library) != null) {
+        throw const _OutsideSlice();
+      }
+      return m;
+    }
+
+    final domain = _dynamicTargets(_kind(target), receiver, method);
+    return _dispatch(domain, receiver, (c) => method(c.element)!, (m, types) {
+      final value = _callMember(m, types, receiver, args, dynamicCall: true);
+      return _adjustResult(m, value, _Value.managed);
+    });
+  }
+
+  ValueId _dynamicField(Expression source, String name, [Expression? rhs]) {
+    if (source.staticType is! DynamicType) throw const _OutsideSlice();
+    final receiver = _expression(source, passing: true);
+    final kind = rhs == null ? _Value.integer : _kind(rhs);
+    if (kind == null) throw const _OutsideSlice();
+    final value = rhs == null ? null : _expression(rhs, passing: true);
+    PropertyAccessorElement? field(InterfaceElement e) => rhs == null
+        ? e.lookUpGetter(name: name, library: element.library)
+        : e.lookUpSetter(name: name, library: element.library);
+    final domain = _dynamicTargets(_kind(source), receiver, field);
+    return _dispatch(
+      domain,
+      receiver,
+      (c) => field(c.element)!,
+      (accessor, types) => _accessor(
+        accessor as PropertyAccessorElement,
+        types,
+        receiver,
+        _Value.managed,
+        value,
+        kind,
+      ),
     );
   }
 }

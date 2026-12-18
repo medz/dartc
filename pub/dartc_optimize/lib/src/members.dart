@@ -25,6 +25,7 @@ extension MemberCalls on LeafInliner {
   Map<Declaration, MirFunction> inlineMembers({
     required int maxValues,
     Set<Declaration> initialized = const {},
+    bool closed = false,
   }) {
     final accessors = {
       if (initialized.isNotEmpty)
@@ -34,15 +35,20 @@ extension MemberCalls on LeafInliner {
     };
     final candidates = [
       for (final f in _bodies.values)
-        if (!f.signature.carriesRecords &&
-            (f.signature.references.isNotEmpty ||
-                accessors.isNotEmpty && f.blocks.length == 1) &&
-            f.blocks.every((b) => _accesses(b, initialized)))
-          f.declaration,
+        if (_member(f, initialized, accessors.isNotEmpty)) f.declaration,
     ];
-    if (candidates.isEmpty) return _bodies;
+    final guards = {
+      if (closed)
+        for (final f in _bodies.values)
+          if (!f.signature.carriesRecords &&
+              f.signature.references.isNotEmpty &&
+              _uses[f.declaration] == 1 &&
+              !f.callees.contains(f.declaration) &&
+              _guardedReturn(f))
+            f.declaration: f,
+    };
     final order = calleeOrder(candidates, (id) => _bodies[id]!.callees);
-    if (order.isEmpty) return _bodies;
+    if (order.isEmpty && guards.isEmpty) return _bodies;
     final reads = <Declaration>{};
     final ready = <Declaration, _Leaf>{};
     final result = <Declaration, MirFunction>{};
@@ -64,7 +70,7 @@ extension MemberCalls on LeafInliner {
       for (final b in exposed.blocks) {
         for (final (value, op) in b.definitions) {
           if (op is! StaticCall) continue;
-          final f = ready[op.target]?.body;
+          final f = ready[op.target]?.body ?? guards[op.target];
           if (f == null ||
               f.blocks.length == 1 ||
               _uses[op.target] != 1 && !_smallRead(f) ||
@@ -108,11 +114,51 @@ bool _smallRead(MirFunction f) {
   return reads > 0 && cost <= f.parameters.length + 2;
 }
 
+bool _member(MirFunction f, Set<Declaration> initialized, bool bindings) {
+  if (f.signature.carriesRecords) return false;
+  final wraps =
+      f.signature.returnsReference &&
+      f.blocks.any((b) => b.definitions.any((d) => d.$2 is ToGeneral));
+  return (f.signature.references.isNotEmpty ||
+          wraps ||
+          bindings && f.blocks.length == 1) &&
+      f.blocks.every((b) => _accesses(b, initialized));
+}
+
+/// A single-use check whose passing path just returns. Inline both
+/// arms at the original call, so the fallback retains all its effects.
+/// Only the original body is copied. Its callees need not be candidates.
+bool _guardedReturn(MirFunction f) {
+  final first = f.blocks.first;
+  if (first.end is! Branch ||
+      !first.definitions.every((d) => _arithmetic(d.$2)) ||
+      f.blocks.any(
+        (b) => b.end.edges.any((e) => e.block.index <= b.id.index),
+      )) {
+    return false;
+  }
+  final targets = {
+    for (final e in f.shortcutTransfers().blocks.first.end.edges) e.block,
+  };
+  final returns = _Returns(f, throughJoins: true);
+  return f.blocks.any(
+    (b) =>
+        targets.contains(b.id) &&
+        returns.value(b.end) != null &&
+        b.definitions.every((d) => d.$2 is NullLiteral || d.$2 is IntLiteral),
+  );
+}
+
 bool _accesses(BasicBlock<MirOp> b, Set<Declaration> initialized) =>
     b.end.edges.every((e) => e.block.index > b.id.index) &&
     b.definitions.every(
       (d) => switch (d.$2) {
-        ReadField() || WriteField() || ClassTag() || StaticCall() => true,
+        ReadField() ||
+        WriteField() ||
+        ClassTag() ||
+        StaticCall() ||
+        ToGeneral() ||
+        ConstantReference() => true,
         ReadBinding(:final word) || WriteBinding(:final word) =>
           !word.bound && initialized.contains(word.getter),
         final op => _arithmetic(op),

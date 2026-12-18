@@ -141,3 +141,62 @@ Transfer mapTransfer(
     ),
   };
 }
+
+/// A general value is one word that can hold any value a program passes
+/// where its representation is not known statically:
+/// - 0 is null.
+/// - An odd word 2n+1 is an int n in [-2^62, 2^62).
+/// - [falseWord] and [trueWord] are the two bool instances.
+/// - Any other word is an object whose header starts with its class tag.
+///   An int outside the small range is an object with one raw field, so
+///   every int has exactly one representation.
+const falseWord = 2, trueWord = 6;
+
+/// The scalars a general value can hold without a reference of their own.
+enum Scalar() {
+  integer,
+  boolean,
+  floating,
+}
+
+/// The tags that classify a general value. `none` and `boolean` are never
+/// allocated. A String has one tag for each code unit width.
+typedef GeneralTags = ({
+  int none,
+  int integer,
+  int boolean,
+  int floating,
+  int narrow,
+  int wide,
+});
+
+/// The candidates whose dependencies are all available, callees first.
+/// Each ready declaration removes its edges once. Unknown callees and
+/// cycles keep their dependents out of the order.
+Set<Declaration> calleeOrder(
+  Iterable<Declaration> candidates,
+  Iterable<Declaration> Function(Declaration) dependencies,
+) {
+  final counts = <Declaration, int>{},
+      users = <Declaration, List<Declaration>>{};
+  final ready = <Declaration>[], acyclic = <Declaration>{};
+  for (final id in candidates) {
+    var count = 0;
+    for (final callee in dependencies(id)) {
+      (users[callee] ??= []).add(id);
+      count++;
+    }
+    counts[id] = count;
+    if (count == 0) ready.add(id);
+  }
+  while (ready.isNotEmpty) {
+    final id = ready.removeLast();
+    acyclic.add(id);
+    for (final user in users[id] ?? const <Declaration>[]) {
+      final left = counts[user]! - 1;
+      counts[user] = left;
+      if (left == 0) ready.add(user);
+    }
+  }
+  return acyclic;
+}

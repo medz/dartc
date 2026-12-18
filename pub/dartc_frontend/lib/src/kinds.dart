@@ -28,7 +28,8 @@ enum _Value() implements _Kind {
   dynamicValue,
   symbol,
   function,
-  context;
+  context,
+  heapContext;
 
   @override
   String get key => name;
@@ -49,8 +50,62 @@ _Value? _valueType(DartType? type) {
   if (type is DynamicType) return .dynamicValue;
   if (type.isDartCoreNull) return .nullValue;
   if (type.isDartCoreObject) return .object;
-  if (type is FunctionType &&
-      type.typeParameters.isEmpty &&
+  if (type is FunctionType) return _functionType(type);
+  if (type is InterfaceType &&
+      (type.element is ClassElement || type.element is EnumElement) &&
+      !type.element.library.isInSdk &&
+      type.typeArguments.isEmpty) {
+    return .instance;
+  }
+  if (type.isDartCoreNum) return .managed;
+  if (type.nullabilitySuffix != .none) {
+    return type.isDartCoreInt ||
+            type.isDartCoreDouble ||
+            type.isDartCoreBool ||
+            type.isDartCoreString
+        ? .managed
+        : null;
+  }
+  if (_ffi(type, 'NativeFinalizer')) return .weakHandle;
+  if (_voidPointer(type)) return .nativeAddress;
+  if (type is InterfaceType &&
+      _ffi(type, 'Pointer') &&
+      _nativeCallback(type.typeArguments.single)) {
+    return .nativeCallback;
+  }
+  if (type is InterfaceType &&
+      type.element.library.isDartCore &&
+      const {
+        'WeakReference',
+        'Expando',
+        'Finalizer',
+      }.contains(type.element.name)) {
+    return .weakHandle;
+  }
+  if (type.isDartCoreFunction) return .function;
+  if (type.isDartCoreString) return .string;
+  if (type.isDartCoreInt) return .integer;
+  if (type.isDartCoreDouble) return .floating;
+  if (type.isDartCoreBool) return .boolean;
+  if (type.isDartCoreSymbol) return .symbol;
+  if (type is InterfaceType &&
+      type.element is ClassElement &&
+      type.element.library.isDartCore &&
+      type.element.name == 'Invocation') {
+    return .invocation;
+  }
+  if (_recordWidth(type) != 0) return .record;
+  if (type is InterfaceType &&
+      type.isDartCoreList &&
+      type.typeArguments.single.isDartCoreString &&
+      type.typeArguments.single.nullabilitySuffix == .none) {
+    return .stringList;
+  }
+  return null;
+}
+
+_Value? _functionType(FunctionType type) {
+  if (type.typeParameters.isEmpty &&
       type.formalParameters.length == 1 &&
       type.formalParameters.single.isRequiredPositional) {
     final arg = type.formalParameters.single.type;
@@ -70,56 +125,14 @@ _Value? _valueType(DartType? type) {
       return .recordCallback;
     }
   }
-  if (type is InterfaceType &&
-      (type.element is ClassElement || type.element is EnumElement) &&
-      !type.element.library.isInSdk &&
-      type.typeArguments.isEmpty) {
-    return .instance;
-  }
   if (type.nullabilitySuffix != .none) return null;
-  if (_ffi(type, 'NativeFinalizer')) return .weakHandle;
-  if (_voidPointer(type)) return .nativeAddress;
-  if (type is InterfaceType &&
-      _ffi(type, 'Pointer') &&
-      _nativeCallback(type.typeArguments.single)) {
-    return .nativeCallback;
-  }
-  if (type is InterfaceType &&
-      type.element.library.isDartCore &&
-      const {
-        'WeakReference',
-        'Expando',
-        'Finalizer',
-      }.contains(type.element.name)) {
-    return .weakHandle;
-  }
-  if (type.isDartCoreFunction ||
-      type is FunctionType &&
-          type.typeParameters.isEmpty &&
-          (_int(type.returnType) ||
-              type.returnType is InterfaceType &&
-                  type.returnType.nullabilitySuffix == .none &&
-                  _valueType(type.returnType) == _Value.instance) &&
-          type.formalParameters.every((p) => _int(p.type))) {
+  if (type.typeParameters.isEmpty &&
+      type.returnType is! FunctionType &&
+      (type.returnType is VoidType || _valueType(type.returnType) != null) &&
+      type.formalParameters.every(
+        (p) => p.type is! FunctionType && _valueType(p.type) != null,
+      )) {
     return .function;
-  }
-  if (type.isDartCoreString) return .string;
-  if (type.isDartCoreInt) return .integer;
-  if (type.isDartCoreDouble) return .floating;
-  if (type.isDartCoreBool) return .boolean;
-  if (type.isDartCoreSymbol) return .symbol;
-  if (type is InterfaceType &&
-      type.element is ClassElement &&
-      type.element.library.isDartCore &&
-      type.element.name == 'Invocation') {
-    return .invocation;
-  }
-  if (_recordWidth(type) != 0) return .record;
-  if (type is InterfaceType &&
-      type.isDartCoreList &&
-      type.typeArguments.single.isDartCoreString &&
-      type.typeArguments.single.nullabilitySuffix == .none) {
-    return .stringList;
   }
   return null;
 }
@@ -147,10 +160,20 @@ extension on _Builder {
   }
 
   _Kind? _kind(Expression node) => switch (node) {
+    MethodInvocation(
+      target: final source?,
+      methodName: SimpleIdentifier(name: 'toString'),
+      argumentList: ArgumentList(arguments: []),
+    )
+        when _inspects && _representable(_kind(source)) =>
+      _Value.string,
     PrefixedIdentifier() ||
     PropertyAccess() ||
     IndexExpression() when _argumentAccess(node) != null => _Value.argument,
     ListLiteral() => _listShape(node),
+    FunctionExpression()
+        when _inspects && _valueType(node.staticType) == null =>
+      _functionKind(node),
     AssignmentExpression(:final rightHandSide, :final operator)
         when operator.lexeme == '=' =>
       _kind(rightHandSide),
@@ -160,6 +183,11 @@ extension on _Builder {
     PropertyAccess(target: final target?)
         when _recordType(target.staticType) && _kind(target) is _Shapes =>
       _Value.integer,
+    AsExpression(:final expression, :final type)
+        when _inspects &&
+            _representable(_kind(expression)) &&
+            _kind(expression) != _Value.nullValue =>
+      _precise(type.type!),
     AsExpression(:final expression, :final type) => switch (_shapes(
       expression,
       _kind(expression),
@@ -171,6 +199,7 @@ extension on _Builder {
       switch (_kinds[element]) {
         final _Shapes shapes => _narrow(shapes, node.staticType!),
         final _Instances instances => _promoted(instances, node.staticType!),
+        _Value.managed when _inspects => _precise(node.staticType!),
         final kind => kind,
       },
     ParenthesizedExpression(:final expression) => _kind(expression),
@@ -181,12 +210,11 @@ extension on _Builder {
       final _Functions f => _invokedKind(f),
       _ => _valueType(node.staticType),
     },
-    MethodInvocation(
-      methodName: SimpleIdentifier(
-        element: final TopLevelFunctionElement callee,
-      ),
-    )
-        when _managed && _referenceEntry(callee, null) != null =>
+    MethodInvocation(methodName: SimpleIdentifier(element: final callee))
+        when (callee is TopLevelFunctionElement ||
+                callee is MethodElement && callee.isStatic) &&
+            _managed &&
+            _referenceEntry(callee as ExecutableElement, null) != null =>
       _representation(callee.returnType),
     MethodInvocation(
       target: final target?,
@@ -204,6 +232,7 @@ extension on _Builder {
       _Value.function => _functionKind(node),
       _Value.instance => objects.declared(node.staticType!),
       _Value.weakHandle => _weakKind(node.staticType),
+      _Value.object when _inspects => _Value.managed,
       final value => value,
     },
   };

@@ -467,6 +467,10 @@ final class X64Assembler([super.calls]) extends Assembler {
     if (width == .byte) {
       _memory(0xc6, 0, at, wide: false);
       _byte(value);
+    } else if (width == .half) {
+      _memory(0x6600c7, 0, at, wide: false);
+      _byte(value & 0xff);
+      _byte(value >> 8 & 0xff);
     } else {
       _memory(0xc7, 0, at, wide: width == .word);
       _int32(value);
