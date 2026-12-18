@@ -29,6 +29,20 @@ void main() {
           false,
           '5 1 -2147483648 1333333000\n',
         ),
+    // A straight-line entry that allocates still takes turns with the heap.
+    for (final options in [
+      plain,
+      CompileOptions(target: target, optimizations: {}),
+    ])
+      (
+        'pairs',
+        LibraryKind.object,
+        options,
+        'threads',
+        ['pairSum'],
+        false,
+        '40000000000\n',
+      ),
     (
       'bindings',
       LibraryKind.object,
@@ -77,6 +91,7 @@ void main() {
         File('test/library/$callerSource.c').absolute.path,
         library,
         if (mixed) '-lm',
+        '-pthread',
         '-o',
         caller,
       ]);
