@@ -106,7 +106,8 @@ final class _Codegen(
     }
 
     LirFunction lower(MirFunction body) => body.lower(
-      literal: (s) => _literals[s]!,
+      literal: (s) =>
+          _literals.putIfAbsent(s, () => 'dartc.string.${_literals.length}'),
       symbol: symbol,
       bindings: bindings,
       needsClassTags: needsClassTags,

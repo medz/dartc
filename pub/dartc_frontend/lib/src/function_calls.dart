@@ -128,6 +128,39 @@ extension on _Builder {
     );
   }
 
+  /// Actual indices in formal parameter order. A missing optional
+  /// argument uses its default. Reject an incompatible shape before
+  /// binding any of the values.
+  /// [Method lookup](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L3361-L3386)
+  List<int?>? _argumentSlots(
+    ExecutableElement target,
+    Iterable<String?> names,
+  ) {
+    final positional = <int>[], named = <String, int>{};
+    for (final (i, name) in names.indexed) {
+      if (name == null) {
+        positional.add(i);
+      } else {
+        named[name] = i;
+      }
+    }
+    var i = 0;
+    final slots = <int?>[];
+    for (final p in target.formalParameters) {
+      if (p.isNamed &&
+          p.name!.startsWith('_') &&
+          target.library != element.library) {
+        throw const _OutsideSlice();
+      }
+      final slot = p.isNamed
+          ? named.remove(p.name)
+          : positional.elementAtOrNull(i++);
+      if (slot == null && p.isRequired) return null;
+      slots.add(slot);
+    }
+    return i < positional.length || named.isNotEmpty ? null : slots;
+  }
+
   /// Bind only after evaluating every argument in source order. Defaults and
   /// requiredness belong to the selected function, including its override.
   /// [Binding actuals](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13330-L13369)
@@ -136,43 +169,18 @@ extension on _Builder {
     List<_Argument> args, {
     bool dynamicCall = false,
   }) {
-    Never mismatch() {
+    final slots = _argumentSlots(target, args.map((a) => a.name));
+    if (slots == null) {
       if (dynamicCall) _absentMember();
       throw const _OutsideSlice();
     }
-
-    final params = target.formalParameters;
-    final pos = [
-      for (final a in args)
-        if (a.name == null) a,
-    ];
-    final named = {
-      for (final a in args)
-        if (a.name != null) a.name!: a,
-    };
-    if (pos.length > params.where((p) => p.isPositional).length ||
-        named.keys.any((n) => !params.any((p) => p.isNamed && p.name == n))) {
-      mismatch();
-    }
-    var i = 0;
-    final bound = <_Argument>[];
-    for (final p in params) {
-      if (p.isNamed &&
-          p.name!.startsWith('_') &&
-          target.library != element.library) {
-        throw const _OutsideSlice();
-      }
-      final arg = p.isNamed ? named[p.name] : pos.elementAtOrNull(i++);
-      if (arg != null) {
-        bound.add(arg);
-      } else {
-        if (p.isRequired) mismatch();
-        bound.add(_default(p));
-      }
-    }
     return [
-      for (final (i, p) in params.indexed)
-        _parameter(p.type, bound[i], dynamicCall: dynamicCall),
+      for (final (i, p) in target.formalParameters.indexed)
+        _parameter(
+          p.type,
+          slots[i] == null ? _default(p) : args[slots[i]!],
+          dynamicCall: dynamicCall,
+        ),
     ];
   }
 

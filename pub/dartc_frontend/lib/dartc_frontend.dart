@@ -463,6 +463,7 @@ CallSignature _callSignature(
   final references = {
     for (final (i, kind) in parameters.indexed)
       if (_referenceKind(kind) ||
+          kind is _Invocation && kind.references.isNotEmpty ||
           kind == _Value.heapContext ||
           kind is _Functions ||
           kind is _WeakHandle ||

@@ -83,6 +83,7 @@ extension on _Builder {
 
   /// The precise kind a general word has when its static type is [type].
   _Kind _precise(DartType type) {
+    if (_onlyNull(type)) return _Value.nullValue;
     if (type.nullabilitySuffix != .none) return _Value.managed;
     if (type.isDartCoreInt) return _Value.integer;
     if (type.isDartCoreDouble) return _Value.floating;

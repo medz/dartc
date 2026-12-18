@@ -93,6 +93,19 @@ int caught(int n) {
   return 0;
 }
 
+class Forward() {
+  int take(int i) => i;
+
+  @override
+  Object? noSuchMethod(Invocation call) {
+    churn(3);
+    if (call.isMethod && call.memberName == #take) {
+      return call.positionalArguments[1];
+    }
+    throw 1;
+  }
+}
+
 void main(List<String> args) {
   final n = args.length + 9;
   print(field(n));
@@ -100,4 +113,8 @@ void main(List<String> args) {
   print(frame(n));
   print(many(n));
   print(caught(n));
+  // The shape mismatch reaches the override with the only reference
+  // to the second argument in the Invocation while the handler allocates.
+  final dynamic receiver = Forward();
+  if (decode(receiver.take(n, make(n))) != n) throw 2;
 }

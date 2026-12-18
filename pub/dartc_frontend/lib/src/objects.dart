@@ -246,8 +246,14 @@ extension on _Builder {
       return m;
     }
     final target = c.element.lookUpConcreteMethod(name, library);
-    if (target != null) return target;
-    if (c.element.lookUpGetter(name: name, library: library) != null) {
+    if (target != null &&
+        (!_inspects ||
+            call.methodName.element != null ||
+            _applies(target, call))) {
+      return target;
+    }
+    if (target == null &&
+        c.element.lookUpGetter(name: name, library: library) != null) {
       throw const _OutsideSlice();
     }
     return c.element.lookUpConcreteMethod('noSuchMethod', library) ??
@@ -290,8 +296,7 @@ extension on _Builder {
       return _textOf(call.target!);
     }
     if (_inspects && resolved == null && call.target != null) {
-      final domain = _kind(call.target!);
-      if (domain is! _Instances || domain.nullable) return _dynamicMethod(call);
+      return _dynamicMethod(call);
     }
     final (kind, receiver) = _receiver(call.target);
     final args = _arguments(call.argumentList);
@@ -308,13 +313,7 @@ extension on _Builder {
         if (resolved != null) throw const _OutsideSlice();
         return _missing(target, types, receiver, call.methodName.name, args);
       }
-      final result = _callMember(
-        target,
-        types,
-        receiver,
-        args,
-        dynamicCall: _inspects && resolved == null,
-      );
+      final result = _callMember(target, types, receiver, args);
       final to = _inspects ? _kind(call) : null;
       return _adjustResult(target, result, to);
     });

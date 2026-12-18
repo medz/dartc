@@ -45,10 +45,14 @@ int _recordWidth(DartType? type) {
   return type.positionalFields.length + type.namedFields.length;
 }
 
+bool _onlyNull(DartType type) =>
+    type.isDartCoreNull ||
+    type is NeverType && type.nullabilitySuffix == .question;
+
 _Value? _valueType(DartType? type) {
   if (type == null) return null;
   if (type is DynamicType) return .dynamicValue;
-  if (type.isDartCoreNull) return .nullValue;
+  if (_onlyNull(type)) return .nullValue;
   if (type.isDartCoreObject) return .object;
   if (type is FunctionType) return _functionType(type);
   if (type is InterfaceType &&
@@ -185,6 +189,19 @@ extension on _Builder {
     return _ordinaryKind(node);
   }
 
+  /// A known null stays known at conditional accesses. Inside a promoted
+  /// non-null arm the expression still has to agree with its static type,
+  /// even when this particular specialization cannot reach the arm.
+  _Kind? _readKind(_Kind stored, DartType type) => switch (stored) {
+    _Shapes() => _narrow(stored, type),
+    _Instances() => _promoted(stored, type),
+    _Value.nullValue
+        when _inspects && element.library.typeSystem.isNonNullable(type) =>
+      _precise(type),
+    _Value.managed when _inspects => _precise(type),
+    _ => stored,
+  };
+
   _Kind? _ordinaryKind(Expression node) => switch (node) {
     MethodInvocation(
       target: final source?,
@@ -223,12 +240,7 @@ extension on _Builder {
       null => _valueType(node.staticType),
     },
     SimpleIdentifier(:final element) when _kinds.containsKey(element) =>
-      switch (_kinds[element]) {
-        final _Shapes shapes => _narrow(shapes, node.staticType!),
-        final _Instances instances => _promoted(instances, node.staticType!),
-        _Value.managed when _inspects => _precise(node.staticType!),
-        final kind => kind,
-      },
+      _readKind(_kinds[element]!, node.staticType!),
     ParenthesizedExpression(:final expression) => _kind(expression),
     ThisExpression() ||
     SuperExpression() when _hasReceiver(element) => _receiverKind,

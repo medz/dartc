@@ -25,12 +25,7 @@ extension on _Builder {
   _Kind _storage(VariableElement v, _Kind initial) {
     if (!_inspects || !_representable(initial)) return initial;
     if (_cells.containsKey(v)) return _rawCell(v) ?? _Value.managed;
-    // A nullable receiver passed as null can still be promoted inside
-    // the body. Build both arms with the receiver's declared domain.
-    if (initial != _Value.nullValue &&
-        !closures.plan(element).writes.containsKey(v)) {
-      return initial;
-    }
+    if (!closures.plan(element).writes.containsKey(v)) return initial;
     return objects.declared(v.type) ?? _precise(v.type);
   }
 

@@ -150,16 +150,6 @@ final class ObjectPlan(
         id,
         () => 'ssa.${_code.symbols.length}.${id.name}',
       );
-      for (final block in body.blocks) {
-        for (final (_, op) in block.definitions) {
-          if (op is StringLiteral) {
-            _code._literals.putIfAbsent(
-              op.text,
-              () => 'dartc.string.${_code._literals.length}',
-            );
-          }
-        }
-      }
     }
     return needsCount;
   }
