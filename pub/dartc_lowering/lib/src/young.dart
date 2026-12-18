@@ -101,10 +101,10 @@ extension on _Lowering {
 typedef _LoopCursor = ({BlockId header, ValueId cursor, ValueId next});
 
 extension on _Lowering {
-  /// One reservation on every path round the loop. The cursor is still
-  /// published at the bump, but its next load can use the stored value.
-  /// Ignore the one back edge. All other edges must be forward and can
-  /// only intersect facts about the reservation at a join.
+  /// A single bump on every trip, with no other user of the grant.
+  /// Only the refill and exits observe the cursor. Removing the back
+  /// edge leaves a forward scan. All paths agree on whether a bump
+  /// has occurred, and all returns leave before the bump.
   _LoopCursor? _loopCursor() {
     final entry = function.blocks.first;
     final start = entry.end;
@@ -129,18 +129,33 @@ extension on _Lowering {
         object = id;
         after = true;
       }
+      if (after && b.end is Return) return null;
       for (final e in b.end.edges) {
         if (e.block == header && b != entry) {
           if (back || !after || b.end is! Jump) return null;
           back = true;
         } else {
-          if (seen.contains(e.block)) return null;
-          passed[e.block] = after && (passed[e.block] ?? true);
+          if (seen.contains(e.block) || (passed[e.block] ?? after) != after) {
+            return null;
+          }
+          passed[e.block] = after;
         }
       }
     }
     if (!back) return null;
     return (header: header, cursor: _fresh(), next: _fresh());
+  }
+
+  Transfer _carryCursor(_LoopCursor loop, Transfer end) {
+    if (end is Return) {
+      final heap = _add(DataAddress(heapState));
+      _add(StoreWord(heap, loop.cursor, .word, youngCursor));
+    }
+    if (end is! Jump || end.edge.block != loop.header) return end;
+    final cursor = _sourceBlock == function.blocks.first.id
+        ? _add(LoadWord(_add(DataAddress(heapState)), .word, youngCursor))
+        : loop.next;
+    return Jump(Edge(loop.header, [...end.edge.arguments, cursor]));
   }
 
   /// Both the bump and the refill paths yield the first byte of a grant.
@@ -155,7 +170,7 @@ extension on _Lowering {
     final fast = _label(), slow = _label();
     final join = _label();
     _split(Branch(full, Edge(slow), Edge(fast)), fast, const []);
-    _add(StoreWord(heap, after, .word, youngCursor));
+    if (loop == null) _add(StoreWord(heap, after, .word, youngCursor));
     if (!batch) _add(StoreWord(cursor, _number(tag), .word));
     _split(Jump(Edge(join, [cursor, if (loop != null) after])), join, [
       id,
@@ -163,6 +178,7 @@ extension on _Lowering {
     ]);
     final tagged = _fresh(), made = _fresh();
     final collecting = <(ValueId, WordOp)>[
+      if (loop != null) (_fresh(), StoreWord(heap, cursor, .word, youngCursor)),
       (tagged, ConstI64(tag)),
       (
         made,

@@ -37,6 +37,13 @@ void main() {
               .map((d) => d.$2)
               .whereType<CallDirect>();
           expect(calls.single.target, allocateObject);
+          final stores = [
+            for (final block in body.blocks)
+              for (final (_, op) in block.definitions)
+                if (op is StoreWord && op.offset == youngCursor) block.id,
+          ];
+          expect(stores, [cold.id, b(5)]);
+          expect(cold.definitions.first.$2, isA<StoreWord>());
           expect(cold.definitions.last.$2, isA<LoadWord>());
         }
         return [

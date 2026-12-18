@@ -222,15 +222,8 @@ final class _Lowering(
     }
     _definitions.addAll(_clearing());
     var end = _lowerTransfer(block.end, _add);
-    if (end is Jump) {
-      if (_bump case final loop? when end.edge.block == loop.header) {
-        final cursor = block == function.blocks.first
-            ? _add(LoadWord(_add(DataAddress(heapState)), .word, youngCursor))
-            : loop.next;
-        end = Jump(Edge(loop.header, [...end.edge.arguments, cursor]));
-      }
-      end = _walk(end);
-    }
+    if (_bump case final loop?) end = _carryCursor(loop, end);
+    if (end is Jump) end = _walk(end);
     if (_result case final result?
         when end is Return && function.signature.recordResult != 0) {
       final source = end.value, fields = _records[source];
