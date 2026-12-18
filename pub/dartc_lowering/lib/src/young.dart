@@ -98,24 +98,58 @@ extension on _Lowering {
   }
 }
 
-typedef _LoopCursor = ({BlockId header, ValueId cursor, ValueId next});
+typedef _LoopCursor = ({
+  BlockId header,
+  ValueId cursor,
+  ValueId next,
+  Set<BlockId> exits,
+});
 
 extension on _Lowering {
-  /// A single bump on every trip, with no other user of the grant.
-  /// Only the refill and exits observe the cursor. Removing the back
-  /// edge leaves a forward scan. All paths agree on whether a bump
-  /// has occurred, and all returns leave before the bump.
-  _LoopCursor? _loopCursor() {
-    final entry = function.blocks.first;
-    final start = entry.end;
-    if (start is! Jump) return null;
-    final header = start.edge.block;
+  /// The loops with one reservation on every path round them, by each of
+  /// their blocks. A loop is the blocks from its header to its one back
+  /// edge. It is entered only at its header, by jumps, and its other edges
+  /// are forward. Its cursor stays private: only the refill, its returns
+  /// and the blocks it exits to publish it, and all of them leave before
+  /// the bump, so the header's cursor is the one to publish.
+  Map<BlockId, _LoopCursor> _loopCursors() {
+    final blocks = function.blocks;
+    final at = {for (final (i, b) in blocks.indexed) b.id: i};
+    final loops = <BlockId, _LoopCursor>{};
+    for (final (last, latch) in blocks.indexed) {
+      if (latch.end case Jump(:final edge) when at[edge.block]! <= last) {
+        final exits = _oneReservation(blocks, at, at[edge.block]!, last);
+        if (exits == null) continue;
+        final loop = (
+          header: edge.block,
+          cursor: _fresh(),
+          next: _fresh(),
+          exits: exits,
+        );
+        for (var i = at[edge.block]!; i <= last; i++) {
+          loops[blocks[i].id] = loop;
+        }
+      }
+    }
+    return loops;
+  }
+
+  /// The blocks the loop exits to, each entered only from the loop, or
+  /// null when one reservation does not cover every trip. All paths agree
+  /// on whether a bump has occurred.
+  Set<BlockId>? _oneReservation(
+    List<BasicBlock<MirOp>> blocks,
+    Map<BlockId, int> at,
+    int first,
+    int last,
+  ) {
+    final header = blocks[first].id;
+    final inside = {for (var i = first; i <= last; i++) blocks[i].id};
     ValueId? object;
-    final passed = {entry.id: false};
-    final seen = <BlockId>{};
-    var back = false;
-    for (final b in function.blocks) {
-      seen.add(b.id);
+    final passed = {header: false};
+    final exits = <BlockId>{};
+    for (var i = first; i <= last; i++) {
+      final b = blocks[i];
       final before = passed[b.id];
       if (before == null) return null;
       var after = before;
@@ -125,44 +159,71 @@ extension on _Lowering {
           return null;
         }
         if (!op.allocates) continue;
-        if (op is! NewInstance || object != null || b == entry) return null;
+        if (op is! NewInstance || object != null) return null;
         object = id;
         after = true;
       }
       if (after && b.end is Return) return null;
       for (final e in b.end.edges) {
-        if (e.block == header && b != entry) {
-          if (back || !after || b.end is! Jump) return null;
-          back = true;
+        if (e.block == header) {
+          if (i != last || !after) return null;
+        } else if (!inside.contains(e.block)) {
+          if (after) return null;
+          exits.add(e.block);
+        } else if (at[e.block]! <= i || (passed[e.block] ?? after) != after) {
+          return null;
         } else {
-          if (seen.contains(e.block) || (passed[e.block] ?? after) != after) {
-            return null;
-          }
           passed[e.block] = after;
         }
       }
     }
-    if (!back) return null;
-    return (header: header, cursor: _fresh(), next: _fresh());
+    for (final (i, b) in blocks.indexed) {
+      if (inside.contains(b.id)) continue;
+      for (final e in b.end.edges) {
+        if (e.block == header && b.end is! Jump && i < first ||
+            e.block != header && inside.contains(e.block) ||
+            exits.contains(e.block)) {
+          return null;
+        }
+      }
+    }
+    return exits;
   }
 
-  Transfer _carryCursor(_LoopCursor loop, Transfer end) {
-    if (end is Return) {
+  /// A loop's header receives its cursor, and a block a loop exits to
+  /// publishes it.
+  void _carryCursorInto(BlockId block) {
+    if (_bumps[block] case final loop? when loop.header == block) {
+      _segmentParameters = [..._segmentParameters, loop.cursor];
+    }
+    if (_exits[block] case final loop?) {
+      final heap = _heapBase = _add(DataAddress(heapState));
+      _add(StoreWord(heap, loop.cursor, .word, youngCursor));
+    }
+  }
+
+  /// The cursor a jump to a loop's header carries: its own after a trip,
+  /// the published one on entry. A return inside a loop publishes it.
+  Transfer _carryCursor(Transfer end) {
+    final loop = _bumps[_sourceBlock];
+    if (loop != null && end is Return) {
       final heap = _add(DataAddress(heapState));
       _add(StoreWord(heap, loop.cursor, .word, youngCursor));
     }
-    if (end is! Jump || end.edge.block != loop.header) return end;
-    final cursor = _sourceBlock == function.blocks.first.id
-        ? _add(LoadWord(_add(DataAddress(heapState)), .word, youngCursor))
-        : loop.next;
-    return Jump(Edge(loop.header, [...end.edge.arguments, cursor]));
+    if (end is! Jump) return end;
+    final target = _bumps[end.edge.block];
+    if (target == null || end.edge.block != target.header) return end;
+    final cursor = loop == target
+        ? target.next
+        : _add(LoadWord(_add(DataAddress(heapState)), .word, youngCursor));
+    return Jump(Edge(target.header, [...end.edge.arguments, cursor]));
   }
 
   /// Both the bump and the refill paths yield the first byte of a grant.
   /// The batch loop writes a tag at the start of every object itself.
   ValueId _reserve(ValueId id, int tag, ValueId bytes, {bool batch = false}) {
     final heap = _heapBase ??= _add(DataAddress(heapState));
-    final loop = _bump;
+    final loop = _bumps[_sourceBlock];
     final cursor = loop?.cursor ?? _add(LoadWord(heap, .word, youngCursor));
     final after = _add(AddI64(cursor, bytes));
     final limit = _add(LoadWord(heap, .word, youngLimit));
@@ -202,5 +263,24 @@ extension on _Lowering {
     _allocation = (object: id, before: _covered, slow: collecting);
     _covered = {id};
     return id;
+  }
+}
+
+extension on _Lowering {
+  /// Writes zero to every field of a new object not yet written.
+  List<(ValueId, WordOp)> _clearing() {
+    if (_unwritten.values.every((fields) => fields.isEmpty)) {
+      _unwritten.clear();
+      return const [];
+    }
+    final zero = _fresh();
+    final stores = [
+      (zero, ConstI64(0)),
+      for (final MapEntry(key: object, value: fields) in _unwritten.entries)
+        for (final field in fields)
+          (_fresh(), InitializeWord(object, zero, heapFormat.offsetOf(field))),
+    ];
+    _unwritten.clear();
+    return stores;
   }
 }

@@ -8,6 +8,9 @@ import 'package:dartc_runtime/dartc_runtime.dart';
 part 'src/areas.dart';
 part 'src/integers.dart';
 part 'src/layers.dart';
+part 'src/negations.dart';
+part 'src/loads.dart';
+part 'src/count_down.dart';
 part 'src/layer_sums.dart';
 part 'src/chains.dart';
 part 'src/regions.dart';
@@ -18,6 +21,7 @@ part 'src/arguments.dart';
 part 'src/text.dart';
 part 'src/general.dart';
 part 'src/choices.dart';
+part 'src/entries.dart';
 
 /// Calls that may collect and calls that cannot publish their allocations.
 typedef HeapCalls = ({
@@ -39,8 +43,9 @@ extension MirLowering on MirFunction {
     bool everyAllocation = false,
     HeapCalls heapCalls = noHeapCalls,
     LoweringPlan? inputs,
+    CEntry? entry,
   }) => _Lowering(
-    this,
+    _countDownLoops(this),
     literal,
     symbol,
     bindings,
@@ -49,6 +54,7 @@ extension MirLowering on MirFunction {
     everyAllocation,
     !everyAllocation && inputs?.frameOnly == true ? noHeapCalls : heapCalls,
     inputs,
+    entry,
   ).build();
 }
 
@@ -64,6 +70,7 @@ final class _Lowering(
   final bool everyAllocation,
   final HeapCalls heapCalls,
   final LoweringPlan? inputs,
+  final CEntry? entry,
 ) {
   late final _area = _grants?.owners[function.declaration];
   late final _grants = everyAllocation ? null : inputs?._grants;
@@ -82,12 +89,19 @@ final class _Lowering(
 
   late final _regions = function.regions(heapCalls);
   late final _youngIn = _youngAtEntry();
-  late final _bump = everyAllocation || _frames != null ? null : _loopCursor();
+  late final _bumps = everyAllocation || _frames != null
+      ? const <BlockId, _LoopCursor>{}
+      : _loopCursors();
+  late final _exits = {
+    for (final loop in _bumps.values.toSet())
+      for (final exit in loop.exits) exit: loop,
+  };
   late final _strings = _stringParts(function);
   late final _packed = _bitArrays(function);
   late final _lastFields = _lastReads(function);
   late List<(ValueId, WordOp)> _definitions;
   ValueId? _bindingBase, _heapBase;
+  _Entered? _entered;
 
   /// A young receiver or one already recorded needs no further barrier
   /// until the next operation that can collect.
@@ -143,7 +157,7 @@ final class _Lowering(
     }
     return LirFunction(
       function.declaration,
-      _carriedChoices(),
+      _adjacentLoads(_branchesOnComparisons(_carriedChoices())),
       signature: function.signature,
     );
   }
@@ -187,9 +201,10 @@ final class _Lowering(
     );
     _bindingBase = null;
     _heapBase = null;
-    if (_bump case final loop? when loop.header == block.id) {
-      _segmentParameters = [..._segmentParameters, loop.cursor];
+    if (entry case final entry? when block.id == function.blocks.first.id) {
+      _enter(entry);
     }
+    _carryCursorInto(block.id);
     _covered = _frames == null ? {..._youngIn[block.id]!} : {};
     _allocation = null;
     final regions = everyAllocation || _area != null
@@ -234,8 +249,11 @@ final class _Lowering(
     }
     _definitions.addAll(_clearing());
     var end = _lowerTransfer(block.end, _add);
-    if (_bump case final loop?) end = _carryCursor(loop, end);
+    end = _carryCursor(end);
     if (end is Jump) end = _walk(end);
+    if ((_entered, end) case (final entered?, final Return exit)) {
+      end = _leave(entered, exit);
+    }
     if (_result case final result?
         when end is Return && function.signature.recordResult != 0) {
       final source = end.value, fields = _records[source];
@@ -247,23 +265,6 @@ final class _Lowering(
       end = Return(result);
     }
     _end(end);
-  }
-
-  /// Writes zero to every field of a new object not yet written.
-  List<(ValueId, WordOp)> _clearing() {
-    if (_unwritten.values.every((fields) => fields.isEmpty)) {
-      _unwritten.clear();
-      return const [];
-    }
-    final zero = _fresh();
-    final stores = [
-      (zero, ConstI64(0)),
-      for (final MapEntry(key: object, value: fields) in _unwritten.entries)
-        for (final field in fields)
-          (_fresh(), InitializeWord(object, zero, heapFormat.offsetOf(field))),
-    ];
-    _unwritten.clear();
-    return stores;
   }
 
   /// Ends the current block with [end] and starts [next].

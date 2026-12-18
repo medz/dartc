@@ -100,7 +100,8 @@ extension on _Emitter {
 
   // Flags have no live range between LIR operations. Use destructive
   // arithmetic for an expiring operand and LEA for three distinct places.
-  void _add(int d, ValueId left, ValueId right) {
+  /// Whether ZF tells whether the sum is zero. LEA leaves the flags.
+  bool _add(int d, ValueId left, ValueId right) {
     if (_immediate(left) != null && _immediate(right) == null) {
       (left, right) = (right, left);
     }
@@ -108,22 +109,34 @@ extension on _Emitter {
     if (_immediate(right) case final n?) {
       if (d == base && (n == 1 || n == -1)) {
         a._reg(0xff, n > 0 ? 0 : 1, d);
-      } else {
-        a.lea(d, Memory(base, offset: n));
+        return true;
       }
-    } else {
-      final index = _read(right, _other);
-      if (base == d || index == d) {
-        a.binary(.add, d, base == d ? index : base);
-      } else {
-        a.lea(d, Memory(base, index: index));
-      }
+      a.lea(d, Memory(base, offset: n));
+      return false;
     }
+    final index = _read(right, _other);
+    if (base == d || index == d) {
+      a.binary(.add, d, base == d ? index : base);
+      return true;
+    }
+    a.lea(d, Memory(base, index: index));
+    return false;
   }
 
-  void _subtract(int d, ValueId left, ValueId right) {
+  /// Whether ZF tells whether the difference is zero.
+  bool _subtract(int d, ValueId left, ValueId right) {
     if (_immediate(right) case final n? when X64Assembler.isImmediate(-n)) {
-      a.lea(d, Memory(_read(left, _tmp), offset: -n));
+      final from = _read(left, _tmp);
+      if (from != d) {
+        a.lea(d, Memory(from, offset: -n));
+        return false;
+      }
+      if (n == 1) {
+        a._reg(0xff, 1, d);
+      } else {
+        a.binaryImmediate(.sub, d, n);
+      }
+      return true;
     } else if (_immediate(left) == 0) {
       _into(d, right);
       a.neg(d);
@@ -135,6 +148,7 @@ extension on _Emitter {
       a.binary(.sub, result, _read(right, _other));
       _copy(d, result);
     }
+    return true;
   }
 
   // Return the first unconsumed definition.
@@ -431,5 +445,22 @@ extension on _Emitter {
     a.shiftByCl(.shl, result);
     if (save) _copy(cx, _other);
     _copy(d, result);
+  }
+
+  void _subProduct(int d, ValueId from, ValueId left, ValueId right) {
+    if (alloc.constants[right] case final n?
+        when X64Assembler.isImmediate(-n)) {
+      final base = _read(from, _tmp), index = _read(left, _other);
+      if (_shift(-n) case final shift? when shift <= 3) {
+        a.lea(d, Memory(base, index: index, shift: shift));
+      } else {
+        a.imulImmediate(_other, index, -n);
+        a.lea(d, Memory(base, index: _other));
+      }
+    } else {
+      _multiply(_other, left, right);
+      _into(d, from);
+      a.binary(.sub, d, _other);
+    }
   }
 }

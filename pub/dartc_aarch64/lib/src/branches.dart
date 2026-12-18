@@ -113,7 +113,10 @@ extension on FunctionEmitter {
         compare is SignedLessI64 && _allocation.constants[compare.right] == 0
         ? compare.left
         : null;
-    final holds = zero == null && sign == null && compare != null
+    // A step that ends at zero sets the flags it is tested on.
+    final holds = zero != null && _resultFlags(zero)
+        ? Condition.eq
+        : zero == null && sign == null && compare != null
         ? _compare(compare)
         : null;
     final tested = holds == null ? _read(sign ?? zero ?? condition, _left) : 0;
@@ -188,6 +191,7 @@ extension on FunctionEmitter {
     if (_flagSource case (final value, final word, final setFlags)
         when value == id && word == _words.length - 1) {
       _words[word] = setFlags(_words[word]);
+      _flags = null;
       return true;
     }
     return false;

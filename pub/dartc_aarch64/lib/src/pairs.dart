@@ -14,15 +14,17 @@ extension on FunctionEmitter {
     );
   }
 
-  void _subtract(int d, ValueId left, ValueId right) {
+  /// Whether the last word subtracts, so that it can set the flags.
+  bool _subtract(int d, ValueId left, ValueId right) {
     if (_allocation.constants[left] == -1) {
       _words.add(complement(d, _read(right, _right)));
-      return;
+      return false;
     }
     _words.add(switch (_immediate(right, negated: true)) {
       final immediate? => addConstant(d, _read(left, _left), immediate),
       null => subRegisters(d, _wordRegister(left, _left), _read(right, _right)),
     });
+    return true;
   }
 
   void _update(({int base, int index, bool words, int mask, bool set}) u) {
