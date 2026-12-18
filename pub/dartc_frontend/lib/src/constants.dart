@@ -21,6 +21,11 @@ final class _Constants() {
   final data = <String, ConstantData>{};
   final _keys = <(int, String), String>{};
 
+  // A constant can reach the same evaluated child by many paths.
+  // Visit that child once. Distinct expressions still use the structural
+  // key in add, including the exact bits of each numeric field.
+  final objects = Map<DartObject, _Word>.identity();
+
   String add(int tag, List<_Word> fields, {String? text}) {
     final key = text ?? fields.map((v) => v.reference ?? v.bits).join(',');
     return _keys.putIfAbsent((tag, key), () {
@@ -86,6 +91,10 @@ extension on LibraryMir {
       }
       throw const _OutsideSlice();
     }
+    return _constants.objects.putIfAbsent(value, () => _instanceData(c, value));
+  }
+
+  _Word _instanceData(_Class c, DartObject value) {
     final fields = <_Word>[];
     final names = <String>{};
     for (final field in c.fields.keys) {
