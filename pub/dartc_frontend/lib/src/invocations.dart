@@ -95,12 +95,6 @@ extension on _Builder {
         if (_kind(fn) case final _Functions f) return _invokedKind(f);
       }
     }
-    if (node case MethodInvocation(
-      target: final target?,
-      methodName: SimpleIdentifier(name: 'call'),
-    )) {
-      if (_kind(target) case final _Functions f) return _invokedKind(f);
-    }
     if (node is IndexExpression) {
       final view = _view(node.target);
       if (view == null) return null;
@@ -113,9 +107,7 @@ extension on _Builder {
         final results = {
           for (final c in kind.classes) _functionResult(_lookupMethod(c, node)),
         };
-        if (results.length == 1 &&
-            results.single != _Value.dynamicValue &&
-            results.single != _Value.instance) {
+        if (results.length == 1 && results.single != _Value.dynamicValue) {
           return results.single;
         }
       }

@@ -175,6 +175,12 @@ void main(List<String> args) {
   Reader first = A();
   if (n != 0) first = B();
   final second = n == 0 ? B() : A();
+  // A wider function type leaves the actual target's return ABI intact.
+  // A choice of targets can also require a joint representation.
+  final Object Function(int) one = A().read;
+  final selected = first.read;
+  check(one.call(n) == n + 1, 31);
+  check(selected(n) == read(first, n), 32);
   print(read(first, n));
   visit(second, n);
   checked(false);

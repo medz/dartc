@@ -395,7 +395,12 @@ representations meet, [MIR](pub/dartc_ir/lib/mir.dart) makes the conversion
 explicit. A parameter, result, block argument, field or captured variable
 then holds one [general word](pub/dartc_ir/lib/ssa.dart). `Object` excludes
 null. `Object?` and `dynamic` admit it. The static type still determines
-which member checks are required. Evaluate the receiver and arguments in
+which member checks are required. A function and its
+[`call` method](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22484-L22488)
+return the word of the actual target, even through a wider function type.
+When targets disagree, convert each result at the join.
+
+Evaluate the receiver and arguments in
 source order, then check the selected entry, including covariant parameters.
 An assignment evaluates its right operand once and returns that value even
 when storage requires a conversion. A missing selector or an argument shape

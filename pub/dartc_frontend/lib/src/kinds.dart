@@ -186,6 +186,14 @@ extension on _Builder {
         return _precise(get.returnType);
       }
     }
+    if (node
+        case FunctionExpressionInvocation(:final function) ||
+            MethodInvocation(
+              target: final function?,
+              methodName: SimpleIdentifier(name: 'call'),
+            )) {
+      if (_kind(function) case final _Functions f) return _invokedKind(f);
+    }
     return _ordinaryKind(node);
   }
 
@@ -245,25 +253,13 @@ extension on _Builder {
     ThisExpression() ||
     SuperExpression() when _hasReceiver(element) => _receiverKind,
     InstanceCreationExpression() => _instanceKind(node),
-    FunctionExpressionInvocation(:final function) => switch (_kind(function)) {
-      final _Functions f => _invokedKind(f),
-      _ => _valueType(node.staticType),
-    },
+    FunctionExpressionInvocation() => _valueType(node.staticType),
     MethodInvocation(methodName: SimpleIdentifier(element: final callee))
         when (callee is TopLevelFunctionElement ||
                 callee is MethodElement && callee.isStatic) &&
             _managed &&
             _referenceEntry(callee as ExecutableElement, null) != null =>
       _representation(callee.returnType),
-    MethodInvocation(
-      target: final target?,
-      methodName: SimpleIdentifier(name: 'call'),
-    )
-        when _valueType(node.staticType) == _Value.instance =>
-      switch (_kind(target)) {
-        final _Functions f => _invokedKind(f),
-        _ => null,
-      },
     ConditionalExpression(:final thenExpression, :final elseExpression) =>
       _conditionalKind(thenExpression, elseExpression),
     _ => switch (_valueType(node.staticType)) {

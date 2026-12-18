@@ -211,19 +211,22 @@ extension on _Builder {
     );
   }
 
-  // Even an invocation through a void signature may return an object.
-  _Value? _functionResult(ExecutableElement e) =>
-      _inspects && e.returnType is VoidType ? _Value.managed : _returned(e);
+  /// A [function object](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22484-L22488)
+  /// and its `call` method share a signature. The actual declaration
+  /// determines the result word, even when viewed through a wider type.
+  _Kind? _functionResult(ExecutableElement e) {
+    if (e is ConstructorElement) return objects.of(e.enclosingElement).type;
+    if (_inspects && e.returnType is VoidType) return _Value.managed;
+    final result = _returned(e);
+    return result == _Value.instance ? objects.declared(e.returnType) : result;
+  }
 
   _Kind? _invokedKind(_Functions f) {
     _Kind? result;
     for (final t in f.targets) {
-      final e = t.element;
-      final next = e is ConstructorElement
-          ? objects.of(e.enclosingElement).type
-          : _functionResult(e);
+      final next = _functionResult(t.element);
       if (next == null) return null;
-      result = result == null ? next : _joinKinds(result, next);
+      result = result == null ? next : _joinValues(result, next);
       if (result == null) return null;
     }
     return result;
@@ -236,6 +239,7 @@ extension on _Builder {
     bool dynamicCall = false,
   }) {
     final result = _inspects ? _invokedKind(kind) : _Value.integer;
+    if (result == null) throw const _OutsideSlice();
     return _selectTarget(kind.targets, value, (t) => t.tag, (t) {
       final target = t.element;
       final bound = _bindArguments(target, args, dynamicCall: dynamicCall);
@@ -247,11 +251,10 @@ extension on _Builder {
           [cls.type, for (final a in bound) a.kind],
           [receiver, for (final a in bound) a.value],
         );
-        return receiver;
+        return _inspects ? _convert(receiver, cls.type, result) : receiver;
       }
       final own = _functionResult(target);
       if (!_signature(target, executable) ||
-          result == null ||
           own == null ||
           own != _Value.integer && !_inspects) {
         throw const _OutsideSlice();

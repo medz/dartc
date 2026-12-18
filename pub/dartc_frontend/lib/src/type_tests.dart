@@ -61,11 +61,16 @@ extension on _Builder {
       final left = _shapes(yes, a), right = _shapes(no, b);
       if (left != null && right != null) return left.union(right);
     }
-    return _joinKinds(a, b) ??
-        (_inspects && _representable(a) && _representable(b)
-            ? _Value.managed
-            : null);
+    return _joinValues(a, b);
   }
+
+  /// Conditional branches and the possible targets of a call agree on
+  /// one result representation before either arm is emitted.
+  _Kind? _joinValues(_Kind? a, _Kind? b) =>
+      _joinKinds(a, b) ??
+      (_inspects && _representable(a) && _representable(b)
+          ? _Value.managed
+          : null);
 
   _Shapes _narrow(_Shapes shapes, DartType target) => _Shapes([
     for (final c in shapes.choices)

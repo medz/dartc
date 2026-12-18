@@ -323,11 +323,7 @@ extension on _Builder {
   /// representation differs from that advertised by the interface.
   ValueId _adjustResult(ExecutableElement target, ValueId value, _Kind? to) {
     if (!_inspects || to == null || target.returnType is VoidType) return value;
-    final actual = _returned(target);
-    final from = actual == _Value.instance
-        ? objects.declared(target.returnType)
-        : actual;
-    return _convert(value, from, to);
+    return _convert(value, _functionResult(target), to);
   }
 
   ValueId _field(
