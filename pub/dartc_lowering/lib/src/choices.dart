@@ -1,5 +1,7 @@
 part of '../dartc_lowering.dart';
 
+typedef _Fold = ({Edge to, (ValueId, WordOp) select});
+
 extension on _Lowering {
   // A dense chain of equality tests enumerates all but one combination
   // of the masked bits. Test one bit per level instead. Siblings then
@@ -95,6 +97,8 @@ extension on _Lowering {
       }
     }
     final blocks = <BlockId, BasicBlock<WordOp>>{};
+    final folded = <BlockId, _Fold>{};
+    final absorbed = <BlockId>{};
     Edge? arm(Edge edge) {
       if (joins.contains(edge.block)) return edge;
       final b = blocks[edge.block];
@@ -111,7 +115,7 @@ extension on _Lowering {
       }
       return switch (b.end) {
         Jump(edge: final target) when joins.contains(target.block) => target,
-        _ => null,
+        _ => folded[b.id]?.to,
       };
     }
 
@@ -122,23 +126,58 @@ extension on _Lowering {
         final a = arm(yes), c = arm(no);
         if (a == null || c == null || a.block != c.block) continue;
         final value = _fresh();
-        blocks[b.id] = BasicBlock(
-          b.id,
-          b.parameters,
-          [
-            ...b.definitions,
-            if (a != yes) ...blocks.remove(yes.block)!.definitions,
-            if (c != no) ...blocks.remove(no.block)!.definitions,
-            (
-              value,
-              SelectI64(condition, a.arguments.single, c.arguments.single),
-            ),
-          ],
-          Jump(Edge(a.block, [value])),
-          cold: b.cold,
+        if (a != yes) absorbed.add(yes.block);
+        if (c != no) absorbed.add(no.block);
+        folded[b.id] = (
+          to: Edge(a.block, [value]),
+          select: (
+            value,
+            SelectI64(condition, a.arguments.single, c.arguments.single),
+          ),
         );
       }
     }
-    return _blocks.map((b) => blocks[b.id]).nonNulls.map(_balance);
+    return [
+      for (final b in _blocks)
+        if (!absorbed.contains(b.id))
+          _balance(_flattenChoice(b, blocks, folded, absorbed)),
+    ];
+  }
+
+  // Emit each private subtree once, with both inputs before their select.
+  // An explicit stack also handles long, one-sided chains of comparisons.
+  BasicBlock<WordOp> _flattenChoice(
+    BasicBlock<WordOp> root,
+    Map<BlockId, BasicBlock<WordOp>> blocks,
+    Map<BlockId, _Fold> folded,
+    Set<BlockId> absorbed,
+  ) {
+    final fold = folded[root.id];
+    if (fold == null) return root;
+    final defs = <(ValueId, WordOp)>[];
+    final stack = [(root, false)];
+    while (stack.isNotEmpty) {
+      final (b, done) = stack.removeLast();
+      if (done) {
+        defs.add(folded[b.id]!.select);
+        continue;
+      }
+      defs.addAll(b.definitions);
+      if (!folded.containsKey(b.id)) continue;
+      final branch = b.end as Branch;
+      stack.add((b, true));
+      for (final edge in [branch.no, branch.yes]) {
+        if (absorbed.contains(edge.block)) {
+          stack.add((blocks[edge.block]!, false));
+        }
+      }
+    }
+    return BasicBlock(
+      root.id,
+      root.parameters,
+      defs,
+      Jump(fold.to),
+      cold: root.cold,
+    );
   }
 }

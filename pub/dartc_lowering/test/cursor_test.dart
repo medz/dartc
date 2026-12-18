@@ -11,7 +11,12 @@ void main() {
     () {
       const make = (library: 'test', name: 'make');
       const b = BlockId.new, v = ValueId.new;
-      List<BlockId> loads({bool skip = false, bool force = false}) {
+      const global = (getter: (library: 'test', name: 'saved'), bound: false);
+      List<BlockId> loads({
+        bool skip = false,
+        bool force = false,
+        bool publish = false,
+      }) {
         final body = MirFunction(make, [
           BasicBlock(b(0), [v(0), v(1)], [], Jump(Edge(b(1), [v(0)]))),
           BasicBlock(b(1), [v(2)], [], Branch(v(2), Edge(b(2)), Edge(b(5)))),
@@ -24,14 +29,15 @@ void main() {
           BasicBlock(b(3), [], [
             (v(3), NewInstance(4, 1, storage: .heap)),
             (v(4), WriteField(v(3), 0, v(2))),
+            if (publish) (v(7), WriteBinding(global, v(3))),
           ], Jump(Edge(b(4)))),
           BasicBlock(b(4), [], [
             (v(5), IntLiteral(1)),
             (v(6), IntSubtract(v(2), v(5))),
           ], Jump(Edge(b(1), [v(6)]))),
           BasicBlock(b(5), [], [], Return(v(2))),
-        ]).lower(everyAllocation: force);
-        if (!skip && !force) {
+        ]).lower(everyAllocation: force, bindings: {if (publish) global: 0});
+        if (!skip && !force && !publish) {
           final cold = body.blocks.singleWhere((b) => b.cold);
           final calls = cold.definitions
               .map((d) => d.$2)
@@ -59,6 +65,7 @@ void main() {
       expect(reads.last.index, greaterThan(5));
       expect(loads(skip: true), [b(3)]);
       expect(loads(force: true), [b(3)]);
+      expect(loads(publish: true), [b(3)]);
     },
   );
 }

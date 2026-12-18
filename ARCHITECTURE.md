@@ -182,9 +182,14 @@ an SSA value. Branches pass values to successor blocks as arguments. Here the
 parameter of `done` carries the selected value. A loop header can declare its
 parameters before the front end fills in the arguments on the back edge.
 
-For a declaration-style `for` loop, the parameters are the integer locals
-written in the statement. Fallthrough and an unlabelled `continue` pass
-their current values to the update. The next test uses fresh values
+Short-circuit expressions pass the old binding on the skipped edge.
+Each throw passes the bindings at that point to its handler. If checking
+the right operand of an assignment throws, the previous binding survives.
+Only a closure that shares a variable needs a capture slot.
+
+For a declaration-style `for` loop, the parameters carry the uncaptured
+locals written in the statement. Fallthrough and an unlabelled `continue`
+pass their current values to the update. The next test uses fresh values
 ([For loop, lines 18471–18530](third_party/language/specification/dartLangSpec.tex#L18471)).
 The builder refuses a captured counter that would need a new cell per
 iteration. Each back edge returns to a dominating header. An argument
@@ -787,7 +792,8 @@ through just a field, a capture, a preserved register or stack slots.
 
 A [loop](pub/dartc_lowering/lib/src/young.dart) with one reservation on
 every trip and no intervening calls or external reference stores can
-keep the cursor in a block parameter. Every exit must precede the bump.
+keep the cursor in a block parameter. A library store with no layout
+evidence ends that optimization. Every exit must precede the bump.
 Only the refill and the exit need the current cursor published. A refill
 may return an older hole, so its continuation reloads the actual cursor
 from the allocator. Forced collection disables reuse. A possible heap
