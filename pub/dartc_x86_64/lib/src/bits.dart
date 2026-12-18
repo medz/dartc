@@ -28,7 +28,8 @@ extension on _Emitter {
   /// Folds the field read at [j] into its only use, an addition or a
   /// multiplication that updates the other operand in place, and returns
   /// the index of that use. A paired reference load may come between them
-  /// if it writes neither the address nor the result.
+  /// if it writes neither the address nor the result, and the address is in
+  /// no scratch register, which emitting that load may overwrite.
   int _arithmeticAt(
     ValueId field,
     Memory source,
@@ -37,14 +38,17 @@ extension on _Emitter {
   ) {
     if (alloc.uses(field) != 1) return j;
     var use = j + 1;
+    const scratch = {_tmp, _other};
     if (ops.elementAtOrNull(use) case (final between, LoadReference())
-        when switch (alloc.locations[between]) {
-          final at? =>
-            at.isRegister &&
-                at.register != source.base &&
-                at.register != source.index,
-          null => false,
-        }) {
+        when !scratch.contains(source.base) &&
+            !scratch.contains(source.index) &&
+            switch (alloc.locations[between]) {
+              final at? =>
+                at.isRegister &&
+                    at.register != source.base &&
+                    at.register != source.index,
+              null => false,
+            }) {
       use++;
     }
     if (ops.elementAtOrNull(use)
