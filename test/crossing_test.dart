@@ -52,7 +52,7 @@ void main() {
         'relayObject',
         'omitObject',
         'assign',
-        'isMissing',
+        'isPresent',
         'Holder.choose',
         'twice',
         'key',
@@ -398,14 +398,14 @@ Object? relayObject(Object? first, {required Object? second}) =>
 Object? omitObject(Object? first) => pick(a: first, swap: false);
 
 String? forward(String? text) => text;
-bool isMissing(String? text, bool replace) {
+bool isPresent(String? text, bool replace) {
   String? value;
   try {
     if (replace) value = forward(text);
   } catch (_) {
     return false;
   }
-  return value == null;
+  return value != null;
 }
 
 int assign(Add? value, Add? next, bool replace) {
@@ -483,9 +483,9 @@ const _calls = '''
   if (assign(a, null, false) != 3 ||
       assign(a, null, true) != 7 ||
       assign(null, a, true) != 3) throw 7;
-  if (isMissing('水', true) ||
-      !isMissing('水', false) ||
-      !isMissing(null, true)) throw 8;
+  if (!isPresent('水', true) ||
+      isPresent('水', false) ||
+      isPresent(null, true)) throw 8;
   print(identical(Holder(n).choose(a, other: b), b) ? 1 : 0);
   print(twice(n));
   print(key(a) == a.hashCode ? 1 : 0);

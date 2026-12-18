@@ -41,7 +41,7 @@ extension on FunctionEmitter {
     if (i + 1 == defs.length) return 0;
     final (id, first) = defs[i];
     var j = i + 1;
-    if (first is StackSpace) {
+    if (first is StackSpace || first is CompareI64) {
       while (j < defs.length && defs[j].$2 is ConstI64) {
         j++;
       }
@@ -49,6 +49,14 @@ extension on FunctionEmitter {
     }
     final (out, next) = defs[j];
     if (_allocation.uses(id) == 1 && _allocation.uses(out) != 0) {
+      if (first is CompareI64 &&
+          _allocation.negates(id, next) &&
+          _allocation.needed(out, next)) {
+        final d = _target(out);
+        _words.add(setIf(d, _compare(first).inverse));
+        _write(out, d);
+        return j - i + 1;
+      }
       if (first is SubI64 &&
           next is ShiftLeftI64 &&
           next.right == id &&

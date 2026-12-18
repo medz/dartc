@@ -440,6 +440,11 @@ compared with null. Both ABIs encode null as zero and use the
 [same heap](#heap-and-collection). Only the closed program interprets
 the tags of its general words.
 
+For a result such as `value != null`, the zero test of the comparison bit
+is its logical inverse. If this is its only use and the result must be a
+word, both targets can emit the inverse condition directly. A shared bit
+still has to preserve its original meaning.
+
 The [#360](https://github.com/medz/dartc/issues/360) layout comparison on
 macOS ARM64 used 4,194,304 conversions through mutable cells. The table
 gives median milliseconds across eleven runs before scanning the cells.
