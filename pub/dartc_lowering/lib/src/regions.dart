@@ -94,7 +94,7 @@ typedef _Mark = ({ValueId cursor, ValueId grant});
 bool _movesCursor(MirOp op, HeapCalls calls) => switch (op) {
   Invoke() => true,
   StaticCall(:final target) => calls.collecting.contains(target),
-  _ => op.heapAllocation != null,
+  _ => op.allocates,
 };
 
 extension on _Lowering {

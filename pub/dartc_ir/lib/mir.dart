@@ -84,7 +84,8 @@ final class NullLiteral() extends MirOp;
 final class StringLiteral(final String text) extends MirOp;
 
 /// The canonical address of an immutable object outside the heap.
-final class ConstantReference(final String symbol) extends MirOp;
+final class ConstantReference(final String symbol, {final String? text})
+    extends MirOp;
 
 /// Converts a native Dart integer to its decimal string.
 final class IntToString(final ValueId value) extends MirOp;
@@ -246,6 +247,8 @@ ByteListOp _mapByteList(
 };
 
 extension AllocationSite on MirOp {
+  bool get allocates => this is JoinStrings || heapAllocation != null;
+
   ({int tag, int fields})? get heapAllocation => switch (this) {
     NewInstance(storage: .heap, :final classTag?, :final fields) => (
       tag: classTag,
@@ -431,7 +434,7 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
   WriteField(:final receiver, :final value) => [receiver, value],
   ReadCell(:final area) => [area],
   WriteCell(:final area, :final value) => [area, value],
-  IntegerText(:final values) => values,
+  IntegerText(:final values) || JoinStrings(:final values) => values,
   WriteBinding(:final value) ||
   KeepAlive(:final value) ||
   IntToString(:final value) ||
@@ -548,6 +551,13 @@ final class FromGeneral(final ValueId value, final Scalar to) extends GeneralOp;
 final class ValueTag(final ValueId value, final GeneralTags tags)
     extends GeneralOp;
 
+/// A new immutable String containing the UTF-16 units of each input.
+/// Keep the parts separate until their last observer is known.
+final class JoinStrings(Iterable<ValueId> values, final GeneralTags tags)
+    extends GeneralOp {
+  final List<ValueId> values = .unmodifiable(values);
+}
+
 /// The UTF-8 bytes after the count word of a result of [stringUtf8]. The
 /// String must stay alive while they are borrowed.
 final class Utf8View(final ValueId value) extends GeneralOp;
@@ -581,5 +591,9 @@ GeneralOp _mapGeneral(GeneralOp op, ValueId Function(ValueId) value) =>
       ),
       FromGeneral(value: final v, :final to) => FromGeneral(value(v), to),
       ValueTag(value: final v, :final tags) => ValueTag(value(v), tags),
+      JoinStrings(:final values, :final tags) => JoinStrings(
+        values.map(value),
+        tags,
+      ),
       Utf8View(value: final v) => Utf8View(value(v)),
     };

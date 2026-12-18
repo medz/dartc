@@ -1,8 +1,7 @@
 part of '../dartc_driver.dart';
 
-bool _allocates(MirFunction body) => body.blocks.any(
-  (b) => b.definitions.any((d) => d.$2.heapAllocation != null),
-);
+bool _allocates(MirFunction body) =>
+    body.blocks.any((b) => b.definitions.any((d) => d.$2.allocates));
 
 /// Only classes with surviving heap allocations need a trace description.
 Map<int, HeapLayout> _heapLayouts(
@@ -17,7 +16,10 @@ Map<int, HeapLayout> _heapLayouts(
   for (final body in functions)
     for (final block in body.blocks)
       for (final (_, op) in block.definitions)
-        if (op.heapAllocation case (:final tag, :final fields))
+        if (op case JoinStrings(:final tags)) ...{
+          tags.narrow: HeapLayout(0, [], stride: 1),
+          tags.wide: HeapLayout(0, [], stride: 1),
+        } else if (op.heapAllocation case (:final tag, :final fields))
           tag: op is NewByteList
               ? HeapLayout(0, [], stride: 1)
               : HeapLayout(

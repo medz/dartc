@@ -230,7 +230,7 @@ bool _privateCalls(CallInputs inputs) {
         switch (op) {
           // Boxing can allocate on a path inside a single MIR operation.
           // These sites have no caller-provided frame destination.
-          case ToGeneral(boxTag: _?):
+          case ToGeneral(boxTag: _?) || JoinStrings():
           case NewInstance(storage: .heap) when !tracked:
           case StaticCall(:final target)
               when (!tracked && collecting.contains(target)) ||

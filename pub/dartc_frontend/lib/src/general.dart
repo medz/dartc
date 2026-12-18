@@ -170,12 +170,10 @@ extension on _Builder {
     _Value.string => value,
     _Value.floating => _decimal(floatingString, value),
     _Value.integer => _decimal(integerString, value),
-    _Value.boolean => _narrowString(
-      _choose(
-        value,
-        () => _stringConstant('true'),
-        () => _stringConstant('false'),
-      ),
+    _Value.boolean => _choose(
+      value,
+      () => _stringConstant('true'),
+      () => _stringConstant('false'),
     ),
     _Value.nullValue => _stringConstant('null'),
     _Instances(classes: [final c], nullable: false) when _inspects =>
@@ -187,85 +185,14 @@ extension on _Builder {
     _ => throw const _OutsideSlice(),
   };
 
-  ValueId _decimal(Declaration service, ValueId value) => _narrowString(
-    _define(
-      StaticCall(service, [value], signature: stringSignatures[service]!),
-    ),
+  ValueId _decimal(Declaration service, ValueId value) => _define(
+    StaticCall(service, [value], signature: stringSignatures[service]!),
   );
 
-  ValueId _narrowString(ValueId value) {
-    _strings[value] = (wide: false, bytes: null);
-    return value;
-  }
+  ValueId _stringConstant(String text) => _define(sources._string(text));
 
-  ValueId _stringConstant(String text) {
-    final ref = sources._string(text);
-    final id = _define(ref);
-    final wide = sources._constants.data[ref.symbol]!.tag == _tags.wide;
-    _strings[id] = (wide: wide, bytes: text.length << (wide ? 1 : 0));
-    return id;
-  }
-
-  /// Literal text has a known width and byte count. Decimal output is
-  /// always narrow. Only other parts need to inspect a class tag.
-  ValueId _concatenate(List<ValueId> parts) {
-    if (parts.length == 1) return parts.single;
-    final wide = parts.any((p) => _strings[p]?.wide == true);
-    late final tag = _define(IntLiteral(_tags.narrow));
-    final narrow = {
-      for (final part in parts)
-        if (!_strings.containsKey(part))
-          part: _define(WordEquals(_define(ClassTag(part)), tag)),
-    };
-    final widen = wide || narrow.isEmpty
-        ? null
-        : _define(
-            WordEquals(
-              narrow.values.reduce((a, b) => _define(IntAnd(a, b))),
-              _define(IntLiteral(0)),
-            ),
-          );
-    final starts = <ValueId>[];
-    final zero = _define(IntLiteral(0));
-    var total = zero;
-    for (final part in parts) {
-      starts.add(total);
-      final known = _strings[part];
-      var size = switch (known?.bytes) {
-        final n? => _define(IntLiteral(n)),
-        null => _define(ReadField(part, 1)),
-      };
-      if (known?.wide != true && (wide || widen != null)) {
-        // A narrow part takes two bytes a unit in a wide result.
-        final grows = switch ((narrow[part], widen)) {
-          (final n?, final w?) => _define(IntAnd(n, w)),
-          (final n, final w) => n ?? w,
-        };
-        size = _define(
-          IntAdd(
-            size,
-            grows == null ? size : _define(IntMultiply(grows, size)),
-          ),
-        );
-      }
-      total = total == zero ? size : _define(IntAdd(total, size));
-    }
-    ValueId make(int tag) => _define(NewByteList(tag, total));
-    final result = widen == null
-        ? make(wide ? _tags.wide : _tags.narrow)
-        : _choose(widen, () => make(_tags.wide), () => make(_tags.narrow));
-    if (widen == null) _strings[result] = (wide: wide, bytes: null);
-    for (final (i, part) in parts.indexed) {
-      _define(
-        StaticCall(copyString, [
-          result,
-          starts[i],
-          part,
-        ], signature: stringSignatures[copyString]!),
-      );
-    }
-    return result;
-  }
+  ValueId _concatenate(List<ValueId> parts) =>
+      parts.length == 1 ? parts.single : _define(JoinStrings(parts, _tags));
 
   /// Borrowed UTF-8 bytes of a String, for the duration of [use].
   ValueId _withUtf8(ValueId text, ValueId Function(ValueId) use) {

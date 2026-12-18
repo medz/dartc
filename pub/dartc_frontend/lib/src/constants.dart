@@ -37,6 +37,7 @@ extension on LibraryMir {
     final wide = text.codeUnits.any((u) => u > 0xff);
     return ConstantReference(
       _constants.add(wide ? tags.wide : tags.narrow, const [], text: text),
+      text: text,
     );
   }
 

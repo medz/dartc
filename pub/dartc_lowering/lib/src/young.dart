@@ -41,7 +41,10 @@ extension on _Lowering {
     var through = young;
     for (final (id, op) in block.definitions) {
       through = switch (op) {
-        NewInstance(storage: .heap) || NewChain() || NewByteList() => {id},
+        NewInstance(storage: .heap) ||
+        NewChain() ||
+        NewByteList() ||
+        JoinStrings() => {id},
         ToGeneral(boxTag: _?) => {},
         StaticCall(:final target) when heapCalls.collecting.contains(target) =>
           {},
@@ -80,6 +83,7 @@ extension on _Lowering {
           case StaticCall() ||
               Invoke() ||
               NewInstance(storage: .heap) ||
+              JoinStrings() ||
               NewChain():
             return false;
           case WriteField(reference: true):
@@ -119,7 +123,7 @@ extension on _Lowering {
         if (op is WriteField && op.reference && op.receiver != object) {
           return null;
         }
-        if (op.heapAllocation == null) continue;
+        if (!op.allocates) continue;
         if (op is! NewInstance || object != null || b == entry) return null;
         object = id;
         after = true;

@@ -21,6 +21,7 @@ _Frame _nativeFrame(MirFunction body, HeapCalls calls) {
       indirectBytes: 0,
       direct: (id) => switch (id) {
         allocateObject || allocateBytes || rememberStore => _heapFrames[id]!,
+        copyString => _commandServiceFrames[id]!,
         _ => 0,
       },
     ),

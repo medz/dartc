@@ -14,6 +14,7 @@ extension on _Lowering {
     FromGeneral(:final value, to: .integer) => _unboxInteger(id, value),
     FromGeneral(:final value, to: .boolean) => ShiftRightI64(value, 2),
     ValueTag(:final value, :final tags) => _valueTag(id, value, tags),
+    JoinStrings() => _join(id, op),
     Utf8View(:final value) => AddI64(value, _number(heapFormat.count)),
     ToGeneral(:final value, from: .floating, :final boxTag?) => CopyI64(
       _box(value, boxTag),
@@ -120,5 +121,74 @@ extension on _Lowering {
       ),
     );
     _split(Jump(Edge(join, [kind])), join, [id]);
+  }
+}
+
+/// Widths known without reading a header. The UTF-16 length of a literal
+/// is known too, including either half of a split surrogate pair.
+Map<ValueId, ({bool wide, int? units})> _stringParts(MirFunction body) => {
+  for (final b in body.blocks)
+    for (final (id, op) in b.definitions)
+      if (op case ConstantReference(text: final s?))
+        id: (wide: s.codeUnits.any((u) => u > 0xff), units: s.length)
+      else if (op case StaticCall(target: integerString || floatingString))
+        id: (wide: false, units: null),
+};
+
+extension on _Lowering {
+  /// Sum UTF-16 lengths, then convert offsets to bytes at the selected
+  /// width. Each part is still an owning reference across the allocation.
+  Null _join(ValueId id, JoinStrings op) {
+    final pieces = op.values;
+    final wide = pieces.any((v) => _strings[v]?.wide == true);
+    final tags = op.tags;
+    late final narrow = _number(tags.narrow);
+    final zero = _number(0);
+    ValueId? allNarrow;
+    ValueId units(ValueId part) {
+      final known = _strings[part];
+      if (known?.units case final n?) return _number(n);
+      final size = _add(LoadWord(part, .word, heapFormat.count));
+      if (known != null) return known.wide ? _down(size, 1) : size;
+      final small = _add(EqualI64(_add(LoadWord(part, .word32)), narrow));
+      if (!wide) {
+        final before = allNarrow;
+        allNarrow = before == null ? small : _add(AndI64(before, small));
+      }
+      return _add(SelectI64(small, size, _down(size, 1)));
+    }
+
+    final starts = <ValueId>[];
+    var total = zero;
+    for (final part in pieces) {
+      starts.add(total);
+      final count = units(part);
+      total = total == zero ? count : _add(AddI64(total, count));
+    }
+    final test = allNarrow;
+    ValueId select(ValueId a, ValueId b) => _add(SelectI64(test!, a, b));
+    ValueId bytes(ValueId n) {
+      if (n == zero || !wide && test == null) return n;
+      final twice = _add(AddI64(n, n));
+      return wide ? twice : select(n, twice);
+    }
+
+    final tag = wide
+        ? _number(tags.wide)
+        : test == null
+        ? narrow
+        : select(narrow, _number(tags.wide));
+    _definitions.add((id, _byteStorage(tag, bytes(total))));
+    _covered = {id};
+    _allocation = null;
+    for (final (i, part) in pieces.indexed) {
+      _add(
+        CallDirect(copyString, [
+          id,
+          bytes(starts[i]),
+          part,
+        ], signature: stringSignatures[copyString]!),
+      );
+    }
   }
 }
