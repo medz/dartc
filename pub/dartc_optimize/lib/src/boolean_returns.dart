@@ -54,7 +54,6 @@ MirFunction _foldBooleanReturns(MirFunction body) {
     }
   }
   final blocks = {for (final b in body.blocks) b.id: b};
-  late final ops = body.indexDefinitions();
   final changes = <BlockId, BasicBlock<MirOp>>{};
   for (final block in body.blocks) {
     if (block.end case Branch(:final condition, :final yes, :final no)
@@ -66,17 +65,6 @@ MirFunction _foldBooleanReturns(MirFunction body) {
           block.parameters,
           block.definitions,
           Return(condition),
-          cold: block.cold,
-        );
-      } else if (ops[condition] case WordEquals(:final left, :final right)
-          when bits.contains(left) && literals[right] == 0) {
-        // A negated comparison can branch directly on its flags.
-        changes[block.id] = BasicBlock(
-          block.id,
-          block.parameters,
-          block.definitions,
-          Branch(left, no, yes),
-          cold: block.cold,
         );
       }
     }
@@ -84,9 +72,6 @@ MirFunction _foldBooleanReturns(MirFunction body) {
   return changes.isEmpty
       ? body
       : body.withBlocks(
-          pruneUnusedTests(
-            _reachable([for (final b in body.blocks) changes[b.id] ?? b])
-                .toList(),
-          ),
+          _reachable([for (final b in body.blocks) changes[b.id] ?? b]),
         );
 }

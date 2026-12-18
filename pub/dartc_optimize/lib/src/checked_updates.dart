@@ -71,8 +71,13 @@ final class _EqualPath(
   ValueId read(ValueId id) => names[id] ?? id;
 
   Edge? _branch(Branch branch) {
-    final condition = graph.ops[read(branch.condition)];
+    var condition = graph.ops[read(branch.condition)];
     if (condition is! WordEquals) return null;
+    if (graph.ops[read(condition.left)] case final WordEquals inner
+        when _literalIs(graph.ops[read(condition.right)], 0)) {
+      condition = inner;
+      branch = Branch(branch.condition, branch.no, branch.yes);
+    }
     final a = read(condition.left), b = read(condition.right);
     if (a == b) {
       checked = true;
