@@ -95,6 +95,10 @@ IntAnd? _lowMask(Map<ValueId, MirOp> ops, ValueId value) {
 /// it. Other observers of the header parameter keep its masked copy.
 final class _MaskedUpdates(final MirFunction body) {
   final delayed = <ValueId>{};
+  late final forwarded = {
+    for (final b in body.blocks)
+      for (final edge in b.end.edges) ...edge.arguments,
+  };
   final jumps = <BlockId, List<ValueId>>{};
   final parameters = <BlockId, List<ValueId>>{};
   final rename = <ValueId, Map<ValueId, ValueId>>{};
@@ -149,7 +153,9 @@ final class _MaskedUpdates(final MirFunction body) {
       if (_lowMask(graph.ops, result) case IntAnd(:final left)) {
         final input = header.parameters[index];
         final first = _first(input, left, graph.ops);
-        if (first == null) continue;
+        // Another path through a join still carries the masked word.
+        // Splitting it off would keep two states on the recurrence.
+        if (first == null || forwarded.contains(input)) continue;
         delayed.add(result);
         final args = jumps[step.id] ??= [...back];
         if (uses[input] == 1) {

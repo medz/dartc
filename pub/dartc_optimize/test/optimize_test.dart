@@ -73,6 +73,7 @@ void main() {
   test('a new receiver is non-null after forwarding its field', _assertion);
   test('a dispatched read survives only independent stores', _dispatch);
   test('all paths must agree on a fresh field', _freshJoin);
+  test('only a shared tag survives a constant join', _constantTags);
   test('only a process exit can cut the error continuation', _exits);
   test('an opaque call invalidates the binding at the back edge', _binding);
   test(
@@ -397,14 +398,10 @@ void _exits() {
       ),
     ]),
     _sum: MirFunction(_sum, [
-      BasicBlock(
-        b(0),
-        [v(0)],
-        [
-          (v(1), StaticCall(fail, [v(0)])),
-        ],
-        Jump(Edge(b(1))),
-      ),
+      BasicBlock(b(0), [v(0)], [], Branch(v(0), Edge(b(2)), Edge(b(1)))),
+      BasicBlock(b(2), [], [
+        (v(1), StaticCall(fail, [v(0)])),
+      ], Jump(Edge(b(1)))),
       BasicBlock(b(1), [], [(v(2), IntLiteral(42))], Return(v(2))),
     ]),
   };
@@ -415,7 +412,31 @@ void _exits() {
       terminates: stop,
       exitsProcess: exits,
     );
-    expect(bodies[_sum]!.blocks, hasLength(exits ? 1 : 2));
+    final blocks = bodies[_sum]!.indexBlocks();
+    expect(blocks[b(2)]!.end, exits ? isA<Return>() : isA<Jump>());
+    expect(blocks[b(2)]!.cold, exits);
+    expect(blocks[b(1)]!.cold, isFalse);
     expect(bodies[fail]!.blocks.single.definitions.last.$2, isA<KeepAlive>());
   }
+}
+
+void _constantTags() {
+  const v = ValueId.new, b = BlockId.new;
+  final f = MirFunction(_sum, [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [(v(1), ConstantReference('a')), (v(2), ConstantReference('b'))],
+      Branch(v(0), Edge(b(1), [v(1)]), Edge(b(1), [v(2)])),
+    ),
+    BasicBlock(b(1), [v(3)], [(v(4), ClassTag(v(3)))], Return(v(4))),
+  ]);
+  MirOp joined(int? other) => projectGeneralWords(
+    f,
+    {},
+    (s) => s == 'a' ? 3 : other,
+  ).indexDefinitions()[v(4)]!;
+  expect((joined(3) as IntLiteral).value, 3);
+  expect(joined(7), isA<ClassTag>());
+  expect(joined(null), isA<ClassTag>());
 }

@@ -110,6 +110,7 @@ final class _Lowering(
   final _blocks = <BasicBlock<WordOp>>[];
   final _cold = <(int, BlockId, List<(ValueId, WordOp)>, Transfer)>[];
   late BlockId _segment, _sourceBlock;
+  var _coldSource = false;
   late List<ValueId> _segmentParameters;
   late var _nextBlock = function.blockLimit;
 
@@ -164,6 +165,7 @@ final class _Lowering(
 
   void _block(BasicBlock<MirOp> block) {
     _sourceBlock = block.id;
+    _coldSource = block.cold;
     _begin(
       block.id,
       _result != null && block.id == function.blocks.first.id
@@ -271,7 +273,13 @@ final class _Lowering(
 
   void _end(Transfer end, {bool cold = false}) {
     _blocks.add(
-      BasicBlock(_segment, _segmentParameters, _definitions, end, cold: cold),
+      BasicBlock(
+        _segment,
+        _segmentParameters,
+        _definitions,
+        end,
+        cold: cold || _coldSource,
+      ),
     );
   }
 

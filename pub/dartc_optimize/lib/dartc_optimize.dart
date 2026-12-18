@@ -35,24 +35,22 @@ extension MirOptimization on MirFunction {
   }
 
   /// Bypass empty arms and expose tail returns behind identity joins.
-  /// A literal in a private arm can move before the branch when both
-  /// alternatives pass arguments to the same join. Lowering can then
+  /// A literal or offset in a private arm can be computed before both
+  /// arms pass arguments to the same join. Lowering can then
   /// select the appropriate word without an extra control transfer.
   MirFunction shortcutTransfers() {
     final forwards = <BlockId, Edge>{}, tails = <BlockId, Return>{};
     late final returning = _Returns(this, throughJoins: true);
     late final incoming = _LoopGraph(this).incoming;
-    final literals = <BlockId, BasicBlock<MirOp>>{};
+    final movable = <BlockId, BasicBlock<MirOp>>{};
     for (final block in blocks) {
       if (block.end case Jump(:final edge)) {
         if (block.parameters.isEmpty && block.definitions.isEmpty) {
           forwards[block.id] = edge;
         } else if (block.parameters.isEmpty &&
-            block.definitions.length == 1 &&
-            (block.definitions.single.$2 is IntLiteral ||
-                block.definitions.single.$2 is NullLiteral) &&
+            _selectable(block) &&
             incoming[block.id]?.length == 1) {
-          literals[block.id] = block;
+          movable[block.id] = block;
         } else if (block.definitions.lastOrNull
             case (final id, StaticCall(:final target))
             when target == declaration && returning.value(block.end) == id) {
@@ -63,11 +61,11 @@ extension MirOptimization on MirFunction {
       }
     }
     // A loop can leave the recursive arms' old return block unreachable.
-    if (forwards.isEmpty && tails.isEmpty && literals.isEmpty) {
+    if (forwards.isEmpty && tails.isEmpty && movable.isEmpty) {
       return withBlocks(_reachable(blocks));
     }
     Edge forward(Edge edge) => forwards[edge.block] ?? edge;
-    Edge arm(Edge edge) => switch (literals[edge.block]?.end) {
+    Edge arm(Edge edge) => switch (movable[edge.block]?.end) {
       Jump(:final edge) => edge,
       _ => forward(edge),
     };
@@ -77,7 +75,7 @@ extension MirOptimization on MirFunction {
       Transfer end = block.end;
       switch (end) {
         case Branch(:final condition, :final yes, :final no):
-          final a = literals[yes.block], b = literals[no.block];
+          final a = movable[yes.block], b = movable[no.block];
           if ((a != null || b != null) && arm(yes).block == arm(no).block) {
             definitions = [
               ...definitions,
@@ -106,6 +104,18 @@ extension MirOptimization on MirFunction {
     return withBlocks(_reachable(forwarded));
   }
 }
+
+// A register plus a literal cannot trap or read memory. Like a literal,
+// its evaluation is unobservable on the path that discards the result.
+bool _selectable(BasicBlock<MirOp> block) => switch (block.definitions) {
+  [(_, IntLiteral() || NullLiteral())] => true,
+  [
+    (final id, IntLiteral()),
+    (_, IntAdd(:final right) || IntSubtract(:final right)),
+  ] =>
+    id == right,
+  _ => false,
+};
 
 MirFunction _byteLoops(MirFunction body) {
   for (final b in body.blocks) {
@@ -395,6 +405,7 @@ MirFunction _forwardVoid(
     for (final b in f.blocks)
       if (b.definitions.length == 1 && _voidExit(b)) b.id,
   };
+  final failures = <BlockId>{};
   List<BasicBlock<MirOp>>? changed;
   for (final (i, b) in f.blocks.indexed) {
     final defs = b.definitions;
@@ -412,6 +423,7 @@ MirFunction _forwardVoid(
               end is Jump && !voidBlocks.contains(end.edge.block))) {
         continue;
       }
+      if (exits.contains(target)) failures.add(b.id);
       changed ??= [...f.blocks];
       changed[i] = BasicBlock(
         b.id,
@@ -422,5 +434,26 @@ MirFunction _forwardVoid(
       );
     }
   }
-  return changed == null ? f : f.withBlocks(_reachable(changed));
+  if (changed == null) return f;
+  // Keep the success path contiguous. A preceding block belongs to
+  // the diagnostic only if all its continuations do. One reverse
+  // walk suffices, leaving any back edge at its original temperature.
+  if (failures.isNotEmpty) {
+    for (var i = changed.length - 1; i > 0; i--) {
+      final b = changed[i];
+      if (failures.contains(b.id) ||
+          b.end is! Return &&
+              b.end.edges.every((e) => failures.contains(e.block))) {
+        failures.add(b.id);
+        changed[i] = BasicBlock(
+          b.id,
+          b.parameters,
+          b.definitions,
+          b.end,
+          cold: true,
+        );
+      }
+    }
+  }
+  return f.withBlocks(_reachable(changed));
 }

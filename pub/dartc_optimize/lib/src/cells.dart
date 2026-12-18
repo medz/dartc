@@ -22,30 +22,49 @@ MirFunction promotePrivateFields(MirFunction body, Set<int> classes) {
 /// Projection can expose a fresh object behind a nullable field. Remove
 /// its impossible failure edge. The sole straight-line continuation can
 /// now see the allocation and its stores, even through the old assertion.
-MirFunction _nonNullPaths(MirFunction body) {
-  bool test(MirOp op) => op is IsNull || op is ValueTag;
+MirFunction _nonNullPaths(
+  MirFunction body, {
+  int? Function(String)? constantTag,
+}) {
+  bool test(MirOp op) => op is IsNull || op is ValueTag || op is ClassTag;
   if (!body.blocks.any((b) => b.definitions.any((d) => test(d.$2)))) {
     return body;
   }
   final graph = _LoopGraph(body);
   final ops = graph.ops;
-  if (!ops.values.any((op) => op is NewInstance)) return body;
+  if (constantTag == null &&
+      !ops.values.any((op) => op is NewInstance || op is NewByteList)) {
+    return body;
+  }
   final parents = graph.incoming;
   final values = <ValueId, int>{};
+  final aliases = <ValueId, ValueId>{};
   final blocks = <BasicBlock<MirOp>>[];
   for (final b in body.blocks) {
     final defs = <(ValueId, MirOp)>[];
     for (final (id, op) in b.definitions) {
       final value = switch (op) {
         IntLiteral(:final value) => value,
+        ClassTag(:final receiver) => _knownTag(graph, receiver, constantTag),
+        IntMultiply(:final left, :final right) ||
+        IntAnd(
+          :final left,
+          :final right,
+        ) when values[left] == 0 || values[right] == 0 => 0,
         IsNull(:final value) when ops[value] is NewInstance => 0,
-        ValueTag(:final value) => _presentTag(graph, b.id, value),
+        ValueTag(:final value) => _knownTag(
+          graph,
+          value,
+          constantTag,
+          block: b.id,
+        ),
         WordEquals(:final left, :final right)
             when values.containsKey(left) && values.containsKey(right) =>
           values[left] == values[right] ? 1 : 0,
         _ => null,
       };
       if (value != null) values[id] = value;
+      if (op is IntAdd && values[op.right] == 0) aliases[id] = op.left;
       defs.add((id, value == null ? op : IntLiteral(value)));
     }
     var end = b.end;
@@ -56,6 +75,17 @@ MirFunction _nonNullPaths(MirFunction body) {
     blocks.add(BasicBlock(b.id, b.parameters, defs, end, cold: b.cold));
   }
   final live = pruneUnusedTests(_reachable(blocks).toList());
+  final joined = body.withBlocks(_joinAdjacent(live, parents));
+  aliases.addAll(_freshReads(joined));
+  return aliases.isEmpty
+      ? joined
+      : _substitute(joined, const {}, joined.valueLimit, aliases: aliases);
+}
+
+List<BasicBlock<MirOp>> _joinAdjacent(
+  List<BasicBlock<MirOp>> live,
+  Map<BlockId, List<BasicBlock<MirOp>>> parents,
+) {
   final result = <BasicBlock<MirOp>>[];
   for (final block in live) {
     if (result.lastOrNull?.end case Jump(:final edge)
@@ -76,11 +106,7 @@ MirFunction _nonNullPaths(MirFunction body) {
       result.add(block);
     }
   }
-  final joined = body.withBlocks(result);
-  final reads = _freshReads(joined);
-  return reads.isEmpty
-      ? joined
-      : _substitute(joined, const {}, joined.valueLimit, aliases: reads);
+  return result;
 }
 
 /// Replace reads with the last store when every access is in the allocating
@@ -292,41 +318,47 @@ final class _CaptureFlow(final MirFunction body, final Set<ValueId> locals) {
   }
 }
 
-/// The non-null arm of a test can use a single class common to all
-/// incoming non-null definitions. A parameter without a source in this
-/// graph, a different class or any unknown producer ends the proof.
-int? _presentTag(_LoopGraph graph, BlockId block, ValueId value) {
-  if (graph.ops[value] case NewInstance(:final classTag)) return classTag;
-  if (graph.incoming[block] case [final parent]) {
+/// Follow all sources of a tag, visiting each definition once. A join
+/// can describe a single class even around a loop. Only the false arm
+/// of an explicit null test may discard incoming null values.
+int? _knownTag(
+  _LoopGraph graph,
+  ValueId value,
+  int? Function(String)? constantTag, {
+  BlockId? block,
+}) {
+  var nonNull = false;
+  if (graph.incoming[block] case [final parent] when block != null) {
     if (parent.end case Branch(:final condition, :final no)
         when no.block == block && no.arguments.isEmpty) {
-      if (graph.ops[condition] case IsNull(value: final tested)
-          when tested == value) {
-        int? found;
-        final seen = <ValueId>{};
-        final pending = [value];
-        while (pending.isNotEmpty) {
-          final v = pending.removeLast();
-          if (!seen.add(v)) continue;
-          switch (graph.ops[v]) {
-            case NewInstance(:final classTag?):
-              if (found != null && found != classTag) return null;
-              found = classTag;
-            case NullLiteral():
-              break;
-            case null:
-              final sources = graph.arguments[v];
-              if (sources == null) return null;
-              pending.addAll(sources);
-            default:
-              return null;
-          }
-        }
-        return found;
-      }
+      final test = graph.ops[condition];
+      nonNull = test is IsNull && test.value == value;
     }
   }
-  return null;
+  int? found;
+  final seen = <ValueId>{};
+  final pending = [value];
+  while (pending.isNotEmpty) {
+    final v = pending.removeLast();
+    if (!seen.add(v)) continue;
+    final op = graph.ops[v];
+    if (op == null) {
+      final sources = graph.arguments[v];
+      if (sources == null) return null;
+      pending.addAll(sources);
+      continue;
+    }
+    if (nonNull && op is NullLiteral) continue;
+    final tag = switch (op) {
+      NewInstance(:final classTag) => classTag,
+      NewByteList(:final classTag) => classTag,
+      ConstantReference(:final symbol) => constantTag?.call(symbol),
+      _ => null,
+    };
+    if (tag == null || found != null && tag != found) return null;
+    found = tag;
+  }
+  return found;
 }
 
 /// A fresh allocation's own stores supply its first reads. At a join

@@ -8,6 +8,9 @@ MirFunction projectGeneralWords(
   Map<Declaration, MirFunction> functions,
   int? Function(String) constantTag,
 ) {
+  if (body.blocks.any((b) => b.definitions.any((d) => d.$2 is ClassTag))) {
+    body = _nonNullPaths(body, constantTag: constantTag);
+  }
   final observers = <ValueId, List<(ValueId, MirFunction)>>{};
   final seen = <ValueId>{...body.parameters};
   for (final b in body.blocks) {
@@ -30,14 +33,10 @@ MirFunction projectGeneralWords(
   if (observers.isEmpty) return body;
   final graph = _LoopGraph(body);
   final links = <ValueId, List<ValueId>>{};
-  for (final b in body.blocks) {
-    for (final e in b.end.edges) {
-      final parameters = graph.blocks[e.block]!.parameters;
-      for (final (i, src) in e.arguments.indexed) {
-        final dst = parameters[i];
-        (links[src] ??= []).add(dst);
-        (links[dst] ??= []).add(src);
-      }
+  for (final MapEntry(key: dst, value: sources) in graph.arguments.entries) {
+    for (final src in sources) {
+      (links[src] ??= []).add(dst);
+      (links[dst] ??= []).add(src);
     }
   }
   final replacements = <ValueId, List<(ValueId, MirOp)>>{};
