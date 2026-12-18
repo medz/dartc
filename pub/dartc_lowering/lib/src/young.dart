@@ -177,10 +177,10 @@ extension on _Lowering {
         }
       }
     }
-    for (final (i, b) in blocks.indexed) {
+    for (final b in blocks) {
       if (inside.contains(b.id)) continue;
       for (final e in b.end.edges) {
-        if (e.block == header && b.end is! Jump && i < first ||
+        if (e.block == header && b.end is! Jump ||
             e.block != header && inside.contains(e.block) ||
             exits.contains(e.block)) {
           return null;
