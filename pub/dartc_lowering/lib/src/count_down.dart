@@ -36,6 +36,7 @@ MirFunction? _countDown(MirFunction f, BlockId id) {
           uses[condition] != 1 ||
           uses[step.id] != 1 ||
           yes.block == no.block ||
+          no.block == id ||
           _reachedBefore(blocks, no.block, id).contains(step.block)) {
         return null;
       }
