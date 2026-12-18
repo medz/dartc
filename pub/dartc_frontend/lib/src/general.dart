@@ -247,9 +247,11 @@ extension on _Builder {
 
 extension on _Builder {
   bool _comparesGeneral(Expression left, Expression right) {
-    if (!_inspects) return false;
+    if (!_inspects && !_managed) return false;
     final a = _kind(left), b = _kind(right);
-    return _representable(a) && _representable(b);
+    return _inspects
+        ? _representable(a) && _representable(b)
+        : _managedAndNull(a, b);
   }
 
   /// [If-null expressions](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16337-L16344)

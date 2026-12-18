@@ -22,8 +22,14 @@ final class _Instances(
   int get hashCode => key.hashCode;
 }
 
+/// Null is the same zero word in the closed and shared ABIs.
+bool _managedAndNull(_Kind? a, _Kind? b) =>
+    a == _Value.managed && b == _Value.nullValue ||
+    b == _Value.managed && a == _Value.nullValue;
+
 _Kind? _joinKinds(_Kind? a, _Kind? b) {
   if (a == b) return a;
+  if (_managedAndNull(a, b)) return _Value.managed;
   if (a is _Functions && b is _Functions) {
     return _functions([...a.targets, ...b.targets]);
   }

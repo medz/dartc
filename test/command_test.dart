@@ -72,6 +72,24 @@ void main() {
     );
   }, tags: 'native');
 
+  test('inlining preserves a catch that uses the error', () async {
+    final main = source('''
+int read(Object? value) {
+  try {
+    if (value == null) return 0;
+    return value as int;
+  } catch (error) {
+    return error is TypeError ? 17 : -1;
+  }
+}
+void main() { print(read('x')); }
+''');
+    final program = '${work.path}/caught';
+    final built = await command([main, '-o', program]);
+    expect(built.code, 0, reason: built.errors);
+    await expectRuns(program, output: '17\n');
+  }, tags: 'native');
+
   test('a checked argument bounds a loop with a continue edge', () async {
     final main = source('''
 int odds(List<String> args) {

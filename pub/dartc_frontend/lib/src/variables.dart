@@ -43,7 +43,7 @@ extension on _Builder {
         }
         final kind =
             objects.closed(element.type) ??
-            (_inspects && _valueType(element.type) != null
+            ((_inspects || _managed) && _valueType(element.type) != null
                 ? _Value.managed
                 : null);
         if (kind == null) throw const _OutsideSlice();

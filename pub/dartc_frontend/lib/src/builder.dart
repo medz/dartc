@@ -264,7 +264,8 @@ final class _Builder(
         loop.steps.add((_current, _values(loop.variables)));
         return true;
       case ExpressionStatement(:final expression):
-        _expression(expression);
+        // Discarding an expression never inspects its result word.
+        _expression(expression, passing: true);
         return false;
       case IfStatement(caseClause: null):
         return _if(statement);

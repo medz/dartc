@@ -82,13 +82,23 @@ extension _BindingPlan on ObjectPlan {
     bool scope = false,
   }) {
     var candidates = _reachable(_functions, roots);
-    if (scope) candidates = _localBodies(roots.single, candidates);
-    final selected = placeInstances(candidates);
-    if (_mir.initializers.isEmpty &&
-        _mir.guarded.isEmpty &&
-        _mir.typedGuards.isEmpty) {
-      return selected;
+    // A handler omitted from MIR needs a proof on its original callee
+    // graph. Inlining can erase the only call naming that obligation.
+    if (_mir.guarded.any(candidates.containsKey)) {
+      final total = _integerReturns(candidates.values).total;
+      candidates.removeWhere(
+        (id, _) => _mir.guarded.contains(id) && !total.contains(id),
+      );
     }
+    final guards = {..._mir.guarded, ..._mir.typedGuards};
+    if (scope) {
+      // An inlined handler still needs a stack bound from the command
+      // entry. Measure the selected frames, including the copied code.
+      if (guards.any(candidates.containsKey)) guards.add(roots.single);
+      candidates = _localBodies(roots.single, candidates);
+    }
+    final selected = placeInstances(candidates);
+    if (_mir.initializers.isEmpty && guards.isEmpty) return selected;
     final lazy = _mir.initializers.keys
         .where((d) => _mir.initializers[d]!.constant == null)
         .toSet();
@@ -99,11 +109,7 @@ extension _BindingPlan on ObjectPlan {
       }
     }
     final frames = _IntegerFrames(bodies);
-    final hasGuards = _mir.guarded.any(bodies.containsKey);
-    final (:total, :boundedStack, pure: _) = _integerReturns(
-      bodies.values,
-      frame: hasGuards ? frames.at : null,
-    );
+    late final total = _integerReturns(bodies.values).total;
     for (final id in _references(bodies, roots)) {
       final init = _mir.initializers[id];
       if (init == null || total.contains(id)) continue;
@@ -124,16 +130,7 @@ extension _BindingPlan on ObjectPlan {
       }
       _checkReentry(id, init, bodies, roots, reached, lazy, frames);
     }
-    if (hasGuards) {
-      final unchecked = _references(
-        bodies,
-        roots.where((root) => !boundedStack.contains(root)),
-      );
-      bodies.removeWhere(
-        (id, _) => _mir.guarded.contains(id) && unchecked.contains(id),
-      );
-    }
-    if (_mir.typedGuards.any(bodies.containsKey)) {
+    if (guards.any(bodies.containsKey)) {
       // A runtime allocation and a child call use the same caller frame,
       // but their own frames are never present at the same time.
       final bounded = _integerReturns(
@@ -146,7 +143,7 @@ extension _BindingPlan on ObjectPlan {
         roots.where((root) => !bounded.contains(root)),
       );
       bodies.removeWhere(
-        (id, _) => _mir.typedGuards.contains(id) && unchecked.contains(id),
+        (id, _) => guards.contains(id) && unchecked.contains(id),
       );
     }
     return bodies;

@@ -52,6 +52,7 @@ void main() {
         'relayObject',
         'omitObject',
         'assign',
+        'isMissing',
         'Holder.choose',
         'twice',
         'key',
@@ -370,21 +371,7 @@ Object? pick({Object? z, bool swap = true, required Object? a}) {
   ${once('if (swap) return a;')}
   return z;
 }
-Object? relayObject(Object? first, {required Object? second}) =>
-    pick(a: second, z: first);
-Object? omitObject(Object? first) => pick(a: first, swap: false);
-int assign(Add? value, Add? next, bool replace) {
-  try {
-    if (replace && (value = next) == null) throw 7;
-  } on int catch (e) {
-    return value == null ? e : 0;
-  }
-  return value == null ? 0 : value.k;
-}
-final class Holder(final int n) {
-  Object? choose(Object? first, {required Object? other}) =>
-      n == 0 ? other : first;
-}
+$_referenceCalls
 int checked(int n) {
   if (n < 2) throw n;
   return n + 3;
@@ -404,6 +391,37 @@ void main(List<String> args) {
 }
 ''';
 }
+
+const _referenceCalls = '''
+Object? relayObject(Object? first, {required Object? second}) =>
+    pick(a: second, z: first);
+Object? omitObject(Object? first) => pick(a: first, swap: false);
+
+String? forward(String? text) => text;
+bool isMissing(String? text, bool replace) {
+  String? value;
+  try {
+    if (replace) value = forward(text);
+  } catch (_) {
+    return false;
+  }
+  return value == null;
+}
+
+int assign(Add? value, Add? next, bool replace) {
+  try {
+    if (replace && (value = next) == null) throw 7;
+  } on int catch (e) {
+    return value == null ? e : 0;
+  }
+  return value == null ? 0 : value.k;
+}
+
+final class Holder(final int n) {
+  Object? choose(Object? first, {required Object? other}) =>
+      n == 0 ? other : first;
+}
+''';
 
 const _loops = '''
 int remainder(int n) => (-9223372036854775808 + n) % 1000000007;
@@ -465,6 +483,9 @@ const _calls = '''
   if (assign(a, null, false) != 3 ||
       assign(a, null, true) != 7 ||
       assign(null, a, true) != 3) throw 7;
+  if (isMissing('水', true) ||
+      !isMissing('水', false) ||
+      !isMissing(null, true)) throw 8;
   print(identical(Holder(n).choose(a, other: b), b) ? 1 : 0);
   print(twice(n));
   print(key(a) == a.hashCode ? 1 : 0);

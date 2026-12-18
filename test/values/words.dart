@@ -176,6 +176,18 @@ void checked(Object? value) {
   }
 }
 
+int recover(Object? value) {
+  if (value == null) return -1;
+  try {
+    if (value is int) throw 3;
+    return value as int;
+  } on int catch (e) {
+    return e;
+  } catch (_) {
+    return 17;
+  }
+}
+
 void main(List<String> args) {
   final n = args.length;
   Reader first = A();
@@ -191,6 +203,7 @@ void main(List<String> args) {
   visit(second, n);
   checked(false);
   checked(null);
+  check(recover(n == 0 ? n : 'x') == (n == 0 ? 3 : 17), 37);
   effects(n);
   shorted(null, null);
   shorted(Mark(n), A());
