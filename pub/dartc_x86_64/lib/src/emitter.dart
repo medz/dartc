@@ -42,6 +42,7 @@ final class _Emitter(
         : null,
     immediateCopies: true,
   );
+  late final relative = _relativeBases();
   late final labels = {
     for (final block in function.blocks) block.id: CodeLabel(),
   };
@@ -450,7 +451,7 @@ final class _Emitter(
         a.lea(d, Memory(_sp, offset: alloc.buffers[id]!));
       case DataAddress(:final symbol):
         final at = isolated[symbol];
-        if (at != 0) {
+        if (at != 0 && !relative.containsKey(id)) {
           a.lea(
             d,
             at == null ? Memory.relative(symbol) : Memory(15, offset: at),

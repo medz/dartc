@@ -86,6 +86,7 @@ void main() {
 }
 
 void _referenceTests() {
+  test('RIP uses the end of the instruction', _relativeState);
   test('a base folded into CMP must not escape on an outgoing edge', _bounds);
   test('a guarded result is ready before its two field reads', _guardedSum);
   test('a reference walk can branch back to its own load', () {
@@ -163,6 +164,23 @@ void _referenceTests() {
     'a widened jump moves the collecting call and its root map together',
     _branchRoots,
   );
+}
+
+void _relativeState() {
+  const id = (library: 'test', name: 'state');
+  final f = WordBuilder(id);
+  final b = f.block(), yes = f.block(), no = f.block();
+  b.add(StoreWord(b.add(DataAddress('state')), b.number(1), .word, 16));
+  final flag = b.add(LoadWord(b.add(DataAddress('state')), .byte, 24));
+  b.end = Branch(flag, yes.edge(), no.edge());
+  yes.end = Return(yes.number(1));
+  no.end = Return(no.number(0));
+  final code = compileFunction(f.finish(), id.name, (d) => d.name);
+  // MOV [RIP+disp32], imm32 and CMP byte [RIP+disp32], imm8.
+  expect(code.relocations.map((r) => (r.symbol, r.addend)), [
+    ('state', 16 - 4),
+    ('state', 24 - 1),
+  ]);
 }
 
 void _bounds() {

@@ -1,8 +1,34 @@
 part of '../dartc_x86_64.dart';
 
 extension on _Emitter {
-  Memory _access(ValueId base, int offset) =>
-      Memory(_read(base, _tmp), offset: alloc.offsetOf(base, offset));
+  // Keep a shared base for repeated accesses on the hot path. A single
+  // access can use RIP directly even if a cold arm also uses the base.
+  Map<ValueId, String> _relativeBases() {
+    final bases = directBases(
+      function,
+      (s) => isolated.containsKey(s) ? null : 0,
+      (offset, width) => X64Assembler.isImmediate(offset),
+    );
+    if (bases.isEmpty) return const {};
+    final cold = {
+      for (final b in function.blocks)
+        if (b.cold)
+          for (final (_, op) in b.definitions) ...operandsOf(op),
+    };
+    return {
+      for (final b in function.blocks)
+        for (final (id, op) in b.definitions)
+          if (op is DataAddress &&
+              bases.containsKey(id) &&
+              (alloc.uses(id) == 1 || alloc.uses(id) == 2 && cold.contains(id)))
+            id: op.symbol,
+    };
+  }
+
+  Memory _access(ValueId base, int offset) => switch (relative[base]) {
+    final symbol? => Memory.relative(symbol, offset),
+    _ => Memory(_read(base, _tmp), offset: alloc.offsetOf(base, offset)),
+  };
 
   /// The last read is the only observer's memory operand. Compare
   /// in place before any outgoing edge copies can change the flags.
@@ -142,7 +168,9 @@ extension on _Emitter {
       a.binaryAt(update.set ? .or : .and, at, update.mask);
       return i + 4;
     }
-    return op is InitializeWord ? _clear(ops, i, op) : i;
+    return op is InitializeWord && !relative.containsKey(op.address)
+        ? _clear(ops, i, op)
+        : i;
   }
 
   // Only non-emitting definitions separate these uses. The single
