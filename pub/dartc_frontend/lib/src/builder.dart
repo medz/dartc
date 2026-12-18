@@ -229,7 +229,6 @@ final class _Builder(
   bool _statementBody(Statement statement) {
     switch (statement) {
       case TryStatement():
-        if (_modified(statement).isNotEmpty) throw const _OutsideSlice();
         return _tryBody(statement);
       case Block(:final statements):
         final start = _retained?.length ?? 0;
@@ -265,7 +264,7 @@ final class _Builder(
         loop.steps.add((_current, _values(loop.variables)));
         return true;
       case ExpressionStatement(:final expression):
-        _effect(expression);
+        _expression(expression);
         return false;
       case IfStatement(caseClause: null):
         return _if(statement);
@@ -518,22 +517,26 @@ final class _Builder(
       _condition(node.condition),
       () => _joined(node.thenExpression, kind),
       () => _joined(node.elseExpression, kind),
+      _modified(node),
     );
   }
 
   ValueId _choose(
     ValueId test,
     ValueId Function() whenTrue,
-    ValueId Function() whenFalse,
-  ) => _arms(_decision(test), whenTrue, whenFalse);
+    ValueId Function() whenFalse, [
+    List<Element> variables = const [],
+  ]) => _arms(_decision(test), whenTrue, whenFalse, variables);
 
   ValueId _arms(
     _Decision test,
     ValueId Function() whenTrue,
-    ValueId Function() whenFalse,
-  ) {
+    ValueId Function() whenFalse, [
+    List<Element> variables = const [],
+  ]) {
     final yes = _block(), no = _block();
     test(yes, no);
+    final before = _values(variables);
     _current = yes;
     ValueId? arm(ValueId Function() emit) {
       try {
@@ -544,18 +547,14 @@ final class _Builder(
     }
 
     final a = arm(whenTrue), yesExit = _current;
-    _current = no;
+    final after = _values(variables);
+    _enter(no, variables, before);
     final b = arm(whenFalse);
-    if (a == null) return b ?? (throw const _Abrupt());
-    if (b == null) {
-      _current = yesExit;
-      return a;
-    }
-    final join = _block(1);
-    yesExit.end = Jump(Edge(join.id, [a]));
-    _current.end = Jump(Edge(join.id, [b]));
-    _current = join;
-    return join.parameters.single;
+    if (a == null && b == null) throw const _Abrupt();
+    return _joinPaths(variables, [
+      if (a != null) (yesExit, [...after, a]),
+      if (b != null) (_current, [..._values(variables), b]),
+    ]).last;
   }
 
   ValueId _assign(SetterElement setter, Expression expression) {

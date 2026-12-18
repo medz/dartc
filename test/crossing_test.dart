@@ -50,6 +50,8 @@ void main() {
         'transit',
         'report',
         'relayObject',
+        'omitObject',
+        'assign',
         'Holder.choose',
         'twice',
         'key',
@@ -104,6 +106,7 @@ void main() {
             ('route', 'Scale.apply'),
             ('transit', 'below'),
             ('relayObject', 'pick'),
+            ('omitObject', 'pick'),
             ('twice', 'trap'),
           },
         );
@@ -363,12 +366,21 @@ Add freshAdd(int i) { ${once('return Add(i);')} }
 $_loops
 int route(Op op, int n) => op.apply(n + 1) + n;
 
-Object? pick({required Object? z, bool swap = true, required Object? a}) {
+Object? pick({Object? z, bool swap = true, required Object? a}) {
   ${once('if (swap) return a;')}
   return z;
 }
 Object? relayObject(Object? first, {required Object? second}) =>
     pick(a: second, z: first);
+Object? omitObject(Object? first) => pick(a: first, swap: false);
+int assign(Add? value, Add? next, bool replace) {
+  try {
+    if (replace && (value = next) == null) throw 7;
+  } on int catch (e) {
+    return value == null ? e : 0;
+  }
+  return value == null ? 0 : value.k;
+}
 final class Holder(final int n) {
   Object? choose(Object? first, {required Object? other}) =>
       n == 0 ? other : first;
@@ -449,6 +461,10 @@ const _calls = '''
   if (!identical(relayObject(n, second: -0.0), -0.0)) throw 3;
   if (!identical(relayObject(-0.0, second: true), true)) throw 4;
   if (relayObject(true, second: null) != null) throw 5;
+  if (omitObject(b) != null) throw 6;
+  if (assign(a, null, false) != 3 ||
+      assign(a, null, true) != 7 ||
+      assign(null, a, true) != 3) throw 7;
   print(identical(Holder(n).choose(a, other: b), b) ? 1 : 0);
   print(twice(n));
   print(key(a) == a.hashCode ? 1 : 0);

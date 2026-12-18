@@ -28,11 +28,25 @@ extension on _Builder {
       return _constant(node.computeConstantValue()?.value, kind);
     }
     if (kind is _WeakHandle) return _createHandle(kind, node.argumentList);
-    final cls = (kind as _Instances).classes.single;
-    final args = _arguments(node.argumentList);
+    final args = _bindArguments(c, _arguments(node.argumentList));
+    return _instantiate(c, (kind as _Instances).classes.single, args);
+  }
+
+  /// Direct calls and constructor tear-offs initialize the same object.
+  /// Object itself needs only the allocation.
+  ValueId _instantiate(
+    ConstructorElement target,
+    _Class cls,
+    List<_Argument> args,
+  ) {
+    if (target.typeParameters.isNotEmpty) throw const _OutsideSlice();
     final receiver = _newObject(cls);
     if (!cls.element.thisType.isDartCoreObject) {
-      _callMember(c, kind, receiver, args);
+      _staticCall(
+        target,
+        [cls.type, for (final a in args) a.kind],
+        [receiver, for (final a in args) a.value],
+      );
     }
     return receiver;
   }

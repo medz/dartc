@@ -265,7 +265,12 @@ extension on _Builder {
     if (first == _Value.nullValue) return fallback();
     ValueId present() => _convert(left, first, kind);
     if (first == _Value.managed || first is _Instances && first.nullable) {
-      return _choose(_define(IsNull(left)), fallback, present);
+      return _choose(
+        _define(IsNull(left)),
+        fallback,
+        present,
+        _modified(node.rightOperand),
+      );
     }
     return present();
   }

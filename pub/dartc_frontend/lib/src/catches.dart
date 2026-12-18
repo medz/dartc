@@ -17,8 +17,8 @@ final class _CatchMode(final int bits) implements _Kind {
   String get key => 'catch$bits';
 }
 
-final class _Handler(final CatchClause clause) {
-  final throws = <(_Block, ValueId)>[];
+final class _Handler(final CatchClause clause, final List<Element> variables) {
+  final throws = <(_Block, List<ValueId>)>[];
 }
 
 /// Ends the current expression when control has transferred to a handler.
@@ -50,7 +50,9 @@ extension on _Builder {
   void _exceptionExit(_ExceptionKind kind, ValueId value) {
     _lastUses();
     if (_handlers[kind] case final h?) {
-      h.throws.add((_current, value));
+      // A failing assignment has not installed its result. Pass the last
+      // successful bindings at this particular throw site to the catch.
+      h.throws.add((_current, [..._values(h.variables), value]));
     } else if (_inherited & kind.bit != 0) {
       _define(WriteCell(_exceptionOut!, 0, _define(IntLiteral(kind.tag))));
       _define(WriteCell(_exceptionOut!, 1, value));
@@ -120,40 +122,37 @@ extension on _Builder {
       return _protected(node.body);
     }
     typedGuard = true;
+    final variables = _modified(node);
     final own = <_ExceptionKind, _Handler>{};
     for (final c in clauses) {
-      own.putIfAbsent(_catchKind(c)!, () => _Handler(c));
+      own.putIfAbsent(_catchKind(c)!, () => _Handler(c, variables));
     }
     final outer = Map.of(_handlers);
     _handlers.addAll(own);
-    final normal = <_Block>[if (!_protected(node.body)) _current];
+    final normal = <(_Block, List<ValueId>)>[
+      if (!_protected(node.body)) (_current, _values(variables)),
+    ];
     _handlers
       ..clear()
       ..addAll(outer);
     for (final entry in own.entries) {
       final h = entry.value;
       if (h.throws.isEmpty) continue;
-      final block = _block(1);
-      for (final (from, payload) in h.throws) {
-        from.end = Jump(Edge(block.id, [payload]));
+      final block = _block(variables.length + 1);
+      for (final (from, args) in h.throws) {
+        from.end = Jump(Edge(block.id, args));
       }
-      _current = block;
+      _enter(block, variables, block.parameters);
       final p = h.clause.exceptionParameter?.declaredFragment?.element;
       if (p != null && entry.key == _ExceptionKind.integer) {
-        _initialize(p, _Value.integer, block.parameters.single);
+        _initialize(p, _Value.integer, block.parameters.last);
       }
-      if (!_statement(h.clause.body)) normal.add(_current);
+      if (!_statement(h.clause.body)) {
+        normal.add((_current, _values(variables)));
+      }
     }
     if (normal.isEmpty) return true;
-    if (normal.length == 1) {
-      _current = normal.single;
-    } else {
-      final join = _block();
-      for (final b in normal) {
-        b.end = Jump(Edge(join.id));
-      }
-      _current = join;
-    }
+    _joinPaths(variables, normal);
     return false;
   }
 

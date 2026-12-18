@@ -75,8 +75,14 @@ void identity() {
   check(pass(9223372036854775807) == 9223372036854775807, 10);
   check(identical(pass(choose()), const Object()), 17);
   check(choose(null) == 'absent' && choose(0) == 0, 23);
-  check(!identical(pass(Object()), Object()), 18);
+  final construct = Object.new;
+  check(!identical(pass(construct()), Object()), 18);
   print(pass(1.25));
+  print(pass('𝄞\udc00|\ud800'));
+  check(pass(1e-7).toString() == '1e-7', 33);
+  check(pass(1e-6).toString() == '0.000001', 34);
+  check(pass(1e20).toString() == '100000000000000000000.0', 35);
+  check(pass(1e21).toString() == '1e+21', 36);
 }
 
 int observed = 0;
@@ -117,10 +123,10 @@ void effects(int n) {
 
   int? last = n;
   try {
-    last = relay(9);
+    last = relay(n == 0 ? 9 : 'bad');
     last = relay('bad');
   } on TypeError {
-    check(last == 9, 24);
+    check(last == (n == 0 ? 9 : n), 24);
     last = n + 11;
   }
   check(last == n + 11, 25);

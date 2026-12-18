@@ -170,7 +170,9 @@ extension on _Builder {
         value: _expression(value, passing: true),
       ));
     }
-    final bound = _bindArguments(target, args);
+    // The declared entry takes exactly the words checked above. An opaque
+    // reference cannot establish assignability at any other call site.
+    final bound = _orderedArguments(target, args);
     return _define(
       StaticCall(request(target, kinds), [
         for (final a in bound) a.value,

@@ -68,7 +68,7 @@ extension on _Builder {
     }
 
     return kind == _Value.managed || kind is _Instances && kind.nullable
-        ? _choose(_define(IsNull(value)), absent, present)
+        ? _choose(_define(IsNull(value)), absent, present, _modified(node))
         : present();
   }
 }
