@@ -11,7 +11,9 @@ part of '../dartc_optimize.dart';
 MirFunction chainLoops(MirFunction body) {
   final graph = _LoopGraph(body);
   for (final header in body.blocks) {
-    if (_chainStepOf(graph, header) case final step?) {
+    // The header's last test is not run, so nothing later may read it.
+    if (_chainStepOf(graph, header) case final step?
+        when !_later(body, header, step).any(step.tested.contains)) {
       return chainLoops(_joined(body, header, step));
     }
   }
@@ -24,24 +26,28 @@ typedef _ChainStep = ({
   ValueId bump,
   ValueId one,
   NewChain chain,
+  List<ValueId> tested,
 });
+
+/// The values that code after the loop reads.
+Set<ValueId> _later(MirFunction f, BasicBlock<MirOp> header, _ChainStep step) =>
+    {
+      for (final b in f.blocks)
+        if (b.id != header.id && b.id != step.body.id) ...[
+          for (final (_, op) in b.definitions) ...mirInputs(op),
+          for (final e in b.end.edges) ...e.arguments,
+          if (b.end case Branch(:final condition)) condition,
+          if (b.end case Return(:final value)) value,
+        ],
+      ...(header.end as Branch).no.arguments,
+    };
 
 MirFunction _joined(MirFunction f, BasicBlock<MirOp> header, _ChainStep step) {
   final [i, head] = header.parameters;
   final Branch(:condition, :yes, no: exit) = header.end as Branch;
   final join = BlockId(f.blockLimit);
   // The count is carried only where something after the loop reads it.
-  final later = {
-    for (final b in f.blocks)
-      if (b.id != header.id && b.id != step.body.id) ...[
-        for (final (_, op) in b.definitions) ...mirInputs(op),
-        for (final e in b.end.edges) ...e.arguments,
-        if (b.end case Branch(:final condition)) condition,
-        if (b.end case Return(:final value)) value,
-      ],
-    ...exit.arguments,
-  };
-  final counted = later.contains(i);
+  final counted = _later(f, header, step).contains(i);
   final i2 = ValueId(f.valueLimit), head2 = ValueId(f.valueLimit + 1);
   final renamed = {i: i2, head: head2};
   ValueId use(ValueId v) => renamed[v] ?? v;
@@ -128,7 +134,14 @@ _ChainStep? _chainStepOf(_LoopGraph graph, BasicBlock<MirOp> header) {
               ].any((d) => d.$1 == n)) {
         final chain = _linkedChain(body, made, i, head, one, n);
         if (chain == null) return null;
-        return (body: body, made: made, bump: bump, one: one, chain: chain);
+        return (
+          body: body,
+          made: made,
+          bump: bump,
+          one: one,
+          chain: chain,
+          tested: [less, condition],
+        );
       }
     }
   }

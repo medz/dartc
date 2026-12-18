@@ -183,10 +183,8 @@ MirFunction _exitIdle(
           : Branch(condition, yes, idle.exit),
     _ => Jump(idle.exit),
   };
-  final remaining = [
-    for (final p in graph.incoming[latch.id]!)
-      if (p.id != idle.from.id) p,
-  ];
+  // Only the idle edge leaves; another edge from the same block stays.
+  final remaining = [...graph.incoming[latch.id]!]..remove(idle.from);
   final joined = remaining.length == 1 && remaining.single.end is Jump
       ? remaining.single
       : null;
