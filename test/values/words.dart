@@ -143,6 +143,18 @@ void effects(int n) {
   print(get());
 }
 
+void shorted(Mark? mark, dynamic reader) {
+  int next = 0;
+  final old = mark?.calls++;
+  final text = reader?.read(next++).toString();
+  if (mark == null) {
+    check(old == null && text == null && next == 0, 26);
+  } else {
+    check(old == 0 && mark.calls == 1, 27);
+    check(text == '1' && next == 1, 28);
+  }
+}
+
 void checked(Object? value) {
   try {
     print(requiredValue(relay(value)));
@@ -161,5 +173,7 @@ void main(List<String> args) {
   checked(false);
   checked(null);
   effects(n);
+  shorted(null, null);
+  shorted(Mark(n), A());
   identity();
 }

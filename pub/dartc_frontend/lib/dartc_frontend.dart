@@ -30,6 +30,7 @@ part 'src/invocations.dart';
 part 'src/closures.dart';
 part 'src/function_calls.dart';
 part 'src/general.dart';
+part 'src/selectors.dart';
 part 'src/variables.dart';
 part 'src/dispatch.dart';
 part 'src/constants.dart';

@@ -267,7 +267,7 @@ extension on _Builder {
       }
       return _processSymbol(call);
     }
-    if (call.isNullAware ||
+    if (call.isNullAware && call.target != _tested?.source ||
         call.isCascaded ||
         call.typeArguments != null ||
         resolved != null &&
@@ -520,9 +520,9 @@ extension on _Builder {
       }
     }
     if (source != null) {
-      if (_int(source.staticType) &&
+      if ((member.name == 'isEven' || member.name == 'isOdd') &&
           member.element?.library?.isDartCore == true &&
-          (member.name == 'isEven' || member.name == 'isOdd')) {
+          _kind(source) == _Value.integer) {
         final bit = _define(
           IntAnd(_expression(source), _define(IntLiteral(1))),
         );
@@ -552,19 +552,23 @@ extension on _Builder {
 
 typedef _Argument = ({String? name, _Kind kind, ValueId value});
 
-(Expression?, SimpleIdentifier) _property(Expression node) => switch (node) {
-  SimpleIdentifier() => (null, node),
-  PrefixedIdentifier(:final prefix, :final identifier) => (prefix, identifier),
-  PropertyAccess(
-    target: final target?,
-    :final propertyName,
-    isNullAware: false,
-  ) =>
-    (target, propertyName),
-  _ => throw const _OutsideSlice(),
-};
-
 extension on _Builder {
+  (Expression?, SimpleIdentifier) _property(Expression node) => switch (node) {
+    SimpleIdentifier() => (null, node),
+    PrefixedIdentifier(:final prefix, :final identifier) => (
+      prefix,
+      identifier,
+    ),
+    PropertyAccess(
+      target: final target?,
+      :final propertyName,
+      :final isNullAware,
+    )
+        when !isNullAware || target == _tested?.source =>
+      (target, propertyName),
+    _ => throw const _OutsideSlice(),
+  };
+
   /// [value] in the word of [field].
   ValueId _fieldValue(FieldElement field, Expression value) {
     final stored = objects.fieldKind(field);

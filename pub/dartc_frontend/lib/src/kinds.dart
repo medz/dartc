@@ -165,7 +165,21 @@ extension on _Builder {
     _ => kind,
   };
 
-  _Kind? _kind(Expression node) => switch (node) {
+  _Kind? _kind(Expression node) {
+    if (_inspects) {
+      if (node == _tested?.source) return _tested!.kind;
+      if (_firstGuard(node) != null) return _Value.managed;
+    }
+    return _ordinaryKind(node);
+  }
+
+  _Kind? _ordinaryKind(Expression node) => switch (node) {
+    PropertyAccess(
+      propertyName: SimpleIdentifier(element: final GetterElement get),
+    ) ||
+    CompoundAssignmentExpression(readElement: final GetterElement get)
+        when node == _tested?.terminal && _hasReceiver(get) =>
+      _precise(get.returnType),
     MethodInvocation(
       target: final source?,
       methodName: SimpleIdentifier(name: 'toString'),

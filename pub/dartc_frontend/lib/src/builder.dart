@@ -30,6 +30,7 @@ final class _Builder(
       element.returnType is VoidType ||
       sources._discardsResult(element);
   _Iteration? _iteration;
+  _TestedReceiver? _tested;
   final _locals = <Element, ValueId>{};
   final _byteLists = <Element, _ByteList>{};
   late final _strings = <ValueId, ({bool wide, int? bytes})>{};
@@ -309,6 +310,12 @@ final class _Builder(
       }
     }
     return _building(node, () {
+      if (_inspects) {
+        if (node == _tested?.source) return _tested!.value;
+        if (_firstGuard(node) case final source?) {
+          return _shorted(node, source);
+        }
+      }
       if (_argumentAccess(node) case final access?) {
         return _readArgument(access);
       }

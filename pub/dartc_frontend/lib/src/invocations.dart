@@ -103,7 +103,10 @@ extension on _Builder {
 
   _ArgumentView? _view(Expression? node) {
     if (node is ParenthesizedExpression) return _view(node.expression);
-    if (node is! PrefixedIdentifier && node is! PropertyAccess) return null;
+    if (node is! PrefixedIdentifier &&
+        (node is! PropertyAccess || node.isNullAware)) {
+      return null;
+    }
     final (target, member) = _property(node!);
     if (target == null) return null;
     final shape = _kind(target);
