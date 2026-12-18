@@ -170,6 +170,26 @@ typedef GeneralTags = ({
   int wide,
 });
 
+/// Each String service is a runtime function. Allocating ones can collect.
+const stringEquals = (library: 'dartc:runtime', name: 'stringEquals');
+const floatingString = (library: 'dartc:runtime', name: 'floatingString');
+const integerString = (library: 'dartc:runtime', name: 'integerString');
+const copyString = (library: 'dartc:runtime', name: 'copyString');
+const stringUtf8 = (library: 'dartc:runtime', name: 'stringUtf8');
+
+/// [stringUtf8] returns its argument when it is narrow ASCII, and otherwise a new UTF-8 copy with
+/// the same layout, so either has a UTF-8 view after its count word.
+const stringSignatures = {
+  stringEquals: CallSignature(references: {0, 1}),
+  integerString: CallSignature(returnsReference: true),
+  floatingString: CallSignature(returnsReference: true),
+  copyString: CallSignature(references: {0, 2}),
+  stringUtf8: CallSignature(references: {0}, returnsReference: true),
+};
+
+/// The services that allocate a String.
+const allocatingStringServices = {integerString, floatingString, stringUtf8};
+
 /// The candidates whose dependencies are all available, callees first.
 /// Each ready declaration removes its edges once. Unknown callees and
 /// cycles keep their dependents out of the order.

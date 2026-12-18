@@ -12,6 +12,7 @@ part 'src/scans.dart';
 part 'src/counts.dart';
 part 'src/multiples.dart';
 part 'src/strides.dart';
+part 'src/string_outputs.dart';
 part 'src/leaf_calls.dart';
 part 'src/members.dart';
 part 'src/parallel.dart';
@@ -145,6 +146,18 @@ MirFunction optimizeByteLoops(
   body = _countZeroSuffixes(graph);
   onIntermediate?.call(body);
   return _reduceProductWrites(graph, body);
+}
+
+Map<ValueId, int> _useCounts(MirFunction body) {
+  final counts = <ValueId, int>{};
+  void read(ValueId id) => counts[id] = (counts[id] ?? 0) + 1;
+  for (final b in body.blocks) {
+    for (final (_, op) in b.definitions) {
+      mirInputs(op).forEach(read);
+    }
+    b.end.inputs.forEach(read);
+  }
+  return counts;
 }
 
 /// Index one immutable function. A rewrite starts with a new graph.

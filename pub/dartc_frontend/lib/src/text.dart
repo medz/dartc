@@ -4,10 +4,7 @@ extension on _Builder {
   ValueId _printArgument(ExecutableElement target, Expression expression) {
     final kind = _kind(expression);
     if (_inspects && !_borrowsText(expression, kind)) {
-      return _withUtf8(
-        _textOf(expression),
-        (view) => _define(StaticCall(consoleLine, [view])),
-      );
+      return _define(WriteString(_textOf(expression)));
     }
     if (kind == _Value.managed || kind is _Instances) {
       return _define(

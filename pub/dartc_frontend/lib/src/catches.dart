@@ -260,9 +260,7 @@ extension on _Builder {
       _stringOf(value, kind),
       _stringConstant('\n'),
     ]);
-    _exit(
-      _withUtf8(message, (text) => _define(StaticCall(commandError, [text]))),
-    );
+    _exit(_define(WriteString(message, error: true)));
     throw const _Abrupt();
   }
 }

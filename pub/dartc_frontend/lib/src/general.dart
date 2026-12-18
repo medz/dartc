@@ -194,16 +194,6 @@ extension on _Builder {
   ValueId _concatenate(List<ValueId> parts) =>
       parts.length == 1 ? parts.single : _define(JoinStrings(parts, _tags));
 
-  /// Borrowed UTF-8 bytes of a String, for the duration of [use].
-  ValueId _withUtf8(ValueId text, ValueId Function(ValueId) use) {
-    final bytes = _define(
-      StaticCall(stringUtf8, [text], signature: stringSignatures[stringUtf8]!),
-    );
-    final result = use(_define(Utf8View(bytes)));
-    _define(KeepAlive(bytes));
-    return result;
-  }
-
   /// `==` with the null rule, then the left operand's operator.
   ValueId _equality(
     Expression left,

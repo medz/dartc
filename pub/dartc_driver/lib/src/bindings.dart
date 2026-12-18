@@ -55,6 +55,25 @@ extension _BindingPlan on ObjectPlan {
       }
       return f;
     });
+    if (closed && _mir.generalTags != null) {
+      locals.updateAll((_, body) {
+        var available = _uncheckedStackBytes;
+        final output = projectStringOutputs(
+          body,
+          locals,
+          reserve: (text) {
+            final size = textFrameBytes(text);
+            if (size > available) return false;
+            available -= size;
+            return true;
+          },
+        );
+        if (!identical(output, body)) {
+          _code._verifyMir(output, .libraryOptimization, structured: true);
+        }
+        return output;
+      });
+    }
     return locals;
   }
 

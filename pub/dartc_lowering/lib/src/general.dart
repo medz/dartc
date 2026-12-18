@@ -15,7 +15,7 @@ extension on _Lowering {
     FromGeneral(:final value, to: .boolean) => ShiftRightI64(value, 2),
     ValueTag(:final value, :final tags) => _valueTag(id, value, tags),
     JoinStrings() => _join(id, op),
-    Utf8View(:final value) => AddI64(value, _number(heapFormat.count)),
+    WriteString() => _writeString(id, op),
     ToGeneral(:final value, from: .floating, :final boxTag?) => CopyI64(
       _box(value, boxTag),
     ),
@@ -27,6 +27,22 @@ extension on _Lowering {
     ToGeneral(from: .floating) ||
     ToGeneral(from: .integer) => throw StateError('Unexpected $op'),
   };
+
+  Null _writeString(ValueId id, WriteString op) {
+    final bytes = _add(
+      CallDirect(
+        stringUtf8,
+        [op.value],
+        signature: stringSignatures[stringUtf8]!,
+        collects: true,
+      ),
+    );
+    _covered = {};
+    _allocation = null;
+    final view = _offset(bytes, heapFormat.count);
+    _definitions.add((id, CallDirect(op.target, [view])));
+    _add(RetainReference(bytes));
+  }
 
   // num.== accepts both signs of zero and rejects every NaN, even
   // when its complete word equals that of the other operand.

@@ -103,19 +103,7 @@ final class _MaskedUpdates(final MirFunction body) {
   final parameters = <BlockId, List<ValueId>>{};
   final rename = <ValueId, Map<ValueId, ValueId>>{};
   late var next = body.valueLimit;
-  late final uses = _useCounts();
-
-  Map<ValueId, int> _useCounts() {
-    final counts = <ValueId, int>{};
-    void read(ValueId id) => counts[id] = (counts[id] ?? 0) + 1;
-    for (final b in body.blocks) {
-      for (final (_, op) in b.definitions) {
-        mirInputs(op).forEach(read);
-      }
-      b.end.inputs.forEach(read);
-    }
-    return counts;
-  }
+  late final uses = _useCounts(body);
 
   // Walk backwards from the masked operand. Single-use definitions
   // form a tree, since every cycle passes through a block parameter.

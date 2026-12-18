@@ -247,7 +247,8 @@ ByteListOp _mapByteList(
 };
 
 extension AllocationSite on MirOp {
-  bool get allocates => this is JoinStrings || heapAllocation != null;
+  bool get allocates =>
+      this is JoinStrings || this is WriteString || heapAllocation != null;
 
   ({int tag, int fields})? get heapAllocation => switch (this) {
     NewInstance(storage: .heap, :final classTag?, :final fields) => (
@@ -359,7 +360,11 @@ extension MirCalls on MirFunction {
       for (final (_, operation) in block.definitions)
         if (operation
             case StaticCall(:final target) || FunctionReference(:final target))
+          target
+        else if (operation case WriteString(:final target)) ...[
+          stringUtf8,
           target,
+        ],
   };
 }
 
@@ -412,7 +417,7 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
   ToGeneral(:final value) ||
   FromGeneral(:final value) ||
   ValueTag(:final value) ||
-  Utf8View(:final value) => [value],
+  WriteString(:final value) => [value],
   NewChain(:final length) || NewByteList(:final length) => [length],
   ReadByte(:final list, :final index) => [list, index],
   ScanBytes(:final list, :final start, :final length) ||
@@ -558,29 +563,11 @@ final class JoinStrings(Iterable<ValueId> values, final GeneralTags tags)
   final List<ValueId> values = .unmodifiable(values);
 }
 
-/// The UTF-8 bytes after the count word of a result of [stringUtf8]. The
-/// String must stay alive while they are borrowed.
-final class Utf8View(final ValueId value) extends GeneralOp;
-
-/// Each String service is a runtime function. Allocating ones can collect.
-const stringEquals = (library: 'dartc:runtime', name: 'stringEquals');
-const floatingString = (library: 'dartc:runtime', name: 'floatingString');
-const integerString = (library: 'dartc:runtime', name: 'integerString');
-const copyString = (library: 'dartc:runtime', name: 'copyString');
-const stringUtf8 = (library: 'dartc:runtime', name: 'stringUtf8');
-
-/// [stringUtf8] returns its argument when it is narrow ASCII, and otherwise a new UTF-8 copy with
-/// the same layout, so either has a UTF-8 view after its count word.
-const stringSignatures = {
-  stringEquals: CallSignature(references: {0, 1}),
-  integerString: CallSignature(returnsReference: true),
-  floatingString: CallSignature(returnsReference: true),
-  copyString: CallSignature(references: {0, 2}),
-  stringUtf8: CallSignature(references: {0}, returnsReference: true),
-};
-
-/// The services that allocate a String.
-const allocatingStringServices = {integerString, floatingString, stringUtf8};
+/// Write a managed String. The borrowed UTF-8 view cannot leave this operation.
+final class WriteString(final ValueId value, {final bool error = false})
+    extends GeneralOp {
+  Declaration get target => error ? commandError : consoleLine;
+}
 
 GeneralOp _mapGeneral(GeneralOp op, ValueId Function(ValueId) value) =>
     switch (op) {
@@ -595,5 +582,8 @@ GeneralOp _mapGeneral(GeneralOp op, ValueId Function(ValueId) value) =>
         values.map(value),
         tags,
       ),
-      Utf8View(value: final v) => Utf8View(value(v)),
+      WriteString(value: final v, :final error) => WriteString(
+        value(v),
+        error: error,
+      ),
     };

@@ -26,7 +26,8 @@ int? maxUtf8Argument(
             sizes[id] = maxDecimalBytes;
           case StringLiteral(:final text):
             sizes[id] = utf8.encode(text).length;
-          case FunctionReference(:final target) when target == callee:
+          case FunctionReference(:final target) || WriteString(:final target)
+              when target == callee:
             return null;
           case StaticCall(:final target, :final arguments)
               when target == callee:
@@ -230,7 +231,7 @@ bool _privateCalls(CallInputs inputs) {
         switch (op) {
           // Boxing can allocate on a path inside a single MIR operation.
           // These sites have no caller-provided frame destination.
-          case ToGeneral(boxTag: _?) || JoinStrings():
+          case ToGeneral(boxTag: _?) || JoinStrings() || WriteString():
           case NewInstance(storage: .heap) when !tracked:
           case StaticCall(:final target)
               when (!tracked && collecting.contains(target)) ||

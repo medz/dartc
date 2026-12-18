@@ -171,7 +171,7 @@ Set<int>? _storedParameters(
   for (final block in body.blocks) {
     for (final (_, op) in block.definitions) {
       final kept = switch (op) {
-        Invoke() || WriteBinding() => false,
+        Invoke() || WriteBinding() || WriteString() => false,
         WriteField(:final receiver, reference: true) => into(receiver),
         StaticCall(:final target, :final arguments) =>
           writes[target]?.every((j) => into(arguments[j])) ?? false,

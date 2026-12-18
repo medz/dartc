@@ -45,7 +45,7 @@ extension on _Lowering {
         NewChain() ||
         NewByteList() ||
         JoinStrings() => {id},
-        ToGeneral(boxTag: _?) => {},
+        ToGeneral(boxTag: _?) || WriteString() => {},
         StaticCall(:final target) when heapCalls.collecting.contains(target) =>
           {},
         Invoke() when heapCalls.collecting.isNotEmpty => {},
@@ -84,6 +84,7 @@ extension on _Lowering {
               Invoke() ||
               NewInstance(storage: .heap) ||
               JoinStrings() ||
+              WriteString() ||
               NewChain():
             return false;
           case WriteField(reference: true):
