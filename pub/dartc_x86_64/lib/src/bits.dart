@@ -25,6 +25,51 @@ extension on _Emitter {
     };
   }
 
+  /// Folds the field read at [j] into its only use, an addition or a
+  /// multiplication that updates the other operand in place, and returns
+  /// the index of that use. A paired reference load may come between them
+  /// if it writes neither the address nor the result.
+  int _arithmeticAt(
+    ValueId field,
+    Memory source,
+    List<(ValueId, WordOp)> ops,
+    int j,
+  ) {
+    if (alloc.uses(field) != 1) return j;
+    var use = j + 1;
+    if (ops.elementAtOrNull(use) case (final between, LoadReference())
+        when switch (alloc.locations[between]) {
+          final at? =>
+            at.isRegister &&
+                at.register != source.base &&
+                at.register != source.index,
+          null => false,
+        }) {
+      use++;
+    }
+    if (ops.elementAtOrNull(use)
+        case (
+          final out,
+          MulI64(:final left, :final right) ||
+              AddI64(:final left, :final right),
+        )
+        when left == field || right == field) {
+      final dst = alloc.locations[out];
+      if (dst != null &&
+          dst.isRegister &&
+          dst == alloc.locations[left == field ? right : left]) {
+        if (use != j + 1) _operation(ops[j + 1].$1, ops[j + 1].$2);
+        if (ops[use].$2 is AddI64) {
+          a._memory(0x03, dst.register, source);
+        } else {
+          a.multiplyAt(dst.register, source);
+        }
+        return use;
+      }
+    }
+    return j;
+  }
+
   Memory _access(ValueId base, int offset) => switch (relative[base]) {
     final symbol? => Memory.relative(symbol, offset),
     _ => Memory(_read(base, _tmp), offset: alloc.offsetOf(base, offset)),

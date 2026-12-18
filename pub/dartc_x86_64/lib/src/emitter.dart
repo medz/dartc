@@ -109,11 +109,12 @@ final class _Emitter(
           comparison = _branchAt(id, op.width, source, condition, ops, j);
           if (comparison != null) break;
         }
-        if (op.width == .word &&
-            j + 1 < ops.length &&
-            _arithmeticAt(id, source, ops[j + 1])) {
-          j++;
-          continue;
+        if (op.width == .word) {
+          final folded = _arithmeticAt(id, source, ops, j);
+          if (folded != j) {
+            j = folded;
+            continue;
+          }
         }
         final at = alloc.locations[id]!;
         final dst = at.isRegister ? at.register : _tmp;
@@ -306,29 +307,6 @@ final class _Emitter(
 
   /// A single use in the next instruction can read the field directly
   /// when the other operand already occupies the result register.
-  bool _arithmeticAt(ValueId field, Memory source, (ValueId, WordOp) next) {
-    if (next
-        case (
-          final out,
-          MulI64(:final left, :final right) ||
-              AddI64(:final left, :final right),
-        )
-        when (left == field || right == field) && alloc.uses(field) == 1) {
-      final dst = alloc.locations[out];
-      if (dst != null &&
-          dst.isRegister &&
-          dst == alloc.locations[left == field ? right : left]) {
-        if (next.$2 is AddI64) {
-          a._memory(0x03, dst.register, source);
-        } else {
-          a.multiplyAt(dst.register, source);
-        }
-        return true;
-      }
-    }
-    return false;
-  }
-
   void _storeAt(ValueId value, AccessWidth width, Memory at) {
     if (_immediate(value) case final bits?) {
       a._storeImmediate(width, bits, at);
