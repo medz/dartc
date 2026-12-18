@@ -68,6 +68,7 @@ void main() {
   });
 
   test('a recurrence can keep high bits only until its first observer', _bits);
+  test('a checked recurrence needs equal pure updates', _checked);
   test('observed affine steps can share one running difference', _prefixes);
   test('a reference stays live once the container escapes', _references);
   test('a new receiver is non-null after forwarding its field', _assertion);
@@ -439,4 +440,44 @@ void _constantTags() {
   expect((joined(3) as IntLiteral).value, 3);
   expect(joined(7), isA<ClassTag>());
   expect(joined(null), isA<ClassTag>());
+}
+
+void _checked() {
+  const v = ValueId.new, b = BlockId.new;
+  const effect = (library: 'test', name: 'effect');
+  MirFunction loop({bool call = false, bool differ = false}) =>
+      MirFunction(_sum, [
+        BasicBlock(
+          b(0),
+          [v(0), v(1), v(2)],
+          [(v(3), IntLiteral(0))],
+          Jump(Edge(b(1), [v(3), v(1), v(2)])),
+        ),
+        BasicBlock(
+          b(1),
+          [v(4), v(5), v(6)],
+          [(v(7), IntLess(v(4), v(0)))],
+          Branch(v(7), Edge(b(2)), Edge(b(4))),
+        ),
+        BasicBlock(b(2), [], [
+          (v(8), IntAdd(v(5), v(4))),
+          (v(9), differ ? IntSubtract(v(6), v(4)) : IntAdd(v(6), v(4))),
+          if (call) (v(10), StaticCall(effect, [v(4)])),
+          (v(11), WordEquals(v(8), v(9))),
+        ], Branch(v(11), Edge(b(3)), Edge(b(4)))),
+        BasicBlock(b(3), [], [
+          (v(12), IntLiteral(1)),
+          (v(13), IntAdd(v(4), v(12))),
+        ], Jump(Edge(b(1), [v(13), v(8), v(9)]))),
+        BasicBlock(b(4), [], [], Return(v(4))),
+      ]).optimize();
+
+  final entry = loop().blocks.first;
+  final guard = entry.end as Branch;
+  final equal = entry.definitions.last.$2 as WordEquals;
+  expect([equal.left, equal.right], [v(1), v(2)]);
+  expect(guard.no.block, b(1));
+  expect(guard.no.arguments, [v(3), v(1), v(2)]);
+  expect(loop(call: true).blocks.first.end, isA<Jump>());
+  expect(loop(differ: true).blocks.first.end, isA<Jump>());
 }

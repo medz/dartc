@@ -3,6 +3,7 @@ import 'package:dartc_ir/ssa.dart';
 
 part 'src/accumulators.dart';
 part 'src/affine.dart';
+part 'src/checked_updates.dart';
 part 'src/cells.dart';
 part 'src/constructions.dart';
 part 'src/boolean_returns.dart';

@@ -207,6 +207,8 @@ final class _MaskedUpdates(final MirFunction body) {
 MirFunction foldIntegerLoops(MirFunction f, int addShift) {
   if (f.blocks.length < 4) return f;
   final graph = _LoopGraph(f);
+  final checked = _checkedUpdates(f, graph);
+  if (checked != null) return checked;
   final changes = <BlockId, BasicBlock<MirOp>>{};
   _MaskedUpdates? updates;
   for (final header in f.blocks) {
@@ -500,8 +502,20 @@ final class _GroupUpdates(
     back[state] = emit(IntAnd(result, bits));
   }
 
-  MirFunction build(ValueId stop, _Affine formula, Map<ValueId, MirOp> ops) {
-    final [entry, header, step, exit] = body.blocks;
+  MirFunction build(
+    ValueId stop,
+    _Affine formula,
+    Map<ValueId, MirOp> ops, {
+    int? twin,
+    ValueId? until,
+  }) {
+    var entry = body.blocks.first;
+    final header = body.blocks[1];
+    final guards = <BasicBlock<MirOp>>[];
+    final bound = until == null ? stop : value();
+    if (twin != null) {
+      entry = _guard(guards, entry, twin, stop, until, bound);
+    }
     final top = BlockId(body.blockLimit), work = BlockId(top.index + 1);
     before.addAll(entry.definitions);
     start.addAll((entry.end as Jump).edge.arguments);
@@ -509,7 +523,7 @@ final class _GroupUpdates(
     back.addAll(params);
     // Masking rounds a positive bound down. A nonpositive bound remains
     // nonpositive. No group can step past the largest signed integer.
-    final limit = define(before, IntAnd(stop, literal(-width)));
+    final limit = define(before, IntAnd(bound, literal(-width)));
     final test = value();
     final more = IntLess(params[counter], limit);
     final tail = params.toList();
@@ -520,15 +534,20 @@ final class _GroupUpdates(
       _last(_repeatUpdate(formula, width), bits);
     }
     back[counter] = emit(IntAdd(params[counter], literal(width)));
+    if (twin != null) {
+      tail[twin] = params[state];
+      params.removeAt(twin);
+      start.removeAt(twin);
+      back.removeAt(twin);
+    }
     return body.withBlocks([
+      ...guards,
       BasicBlock(entry.id, entry.parameters, before, Jump(Edge(top, start))),
       BasicBlock(top, params, [
         (test, more),
       ], Branch(test, Edge(work), Edge(header.id, tail))),
       BasicBlock(work, [], updates, Jump(Edge(top, back))),
-      header,
-      step,
-      exit,
+      ...body.blocks.skip(1),
     ]);
   }
 }
