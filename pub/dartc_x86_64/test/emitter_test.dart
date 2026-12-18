@@ -267,6 +267,22 @@ void _pairedSum() {
   // ADD r64, [base+8] reads the field in place only while the base lasts.
   expect(adds(walk(keep: true)), isTrue);
   expect(adds(walk(keep: false)), isFalse);
+
+  // Constant addresses pass through R10, which the link load reuses.
+  final f = WordBuilder((library: 'test', name: 'sums')), b = f.block();
+  final [c, a, n] = [
+    for (final k in [1, 2, 3]) b.number(k << 16),
+  ];
+  final total = b.add(LoadWord(c, .word, 0));
+  final field = b.add(LoadWord(a, .word, 8));
+  final link = b.add(LoadReference(n, 16));
+  final sum = b.add(AddI64(total, field));
+  b.end = Return(b.add(AddI64(sum, link)));
+  final code = compileFunction(f.finish(), 'sums', (d) => d.name).code;
+  expect([
+    for (var i = 0; i + 3 < code.length; i++)
+      if (code[i] == 0x49 && code[i + 1] == 0x03 && code[i + 3] == 8) i,
+  ], isEmpty);
 }
 
 void _liveProduct() {
