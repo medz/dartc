@@ -5,6 +5,16 @@ bool _recordType(DartType? type) =>
 
 typedef _Decision = void Function(_Block yes, _Block no);
 
+/// An abrupt path already has an exceptional exit. Only the normal paths
+/// supply values to their common continuation.
+T? _normal<T>(T Function() emit) {
+  try {
+    return emit();
+  } on _Abrupt {
+    return null;
+  }
+}
+
 final class _Block(final BlockId id, final List<ValueId> parameters) {
   final definitions = <(ValueId, MirOp)>[];
   late Transfer end;
@@ -539,18 +549,10 @@ final class _Builder(
     test(yes, no);
     final before = _values(variables);
     _current = yes;
-    ValueId? arm(ValueId Function() emit) {
-      try {
-        return emit();
-      } on _Abrupt {
-        return null;
-      }
-    }
-
-    final a = arm(whenTrue), yesExit = _current;
+    final a = _normal(whenTrue), yesExit = _current;
     final after = _values(variables);
     _enter(no, variables, before);
-    final b = arm(whenFalse);
+    final b = _normal(whenFalse);
     if (a == null && b == null) throw const _Abrupt();
     return _joinPaths(variables, [
       if (a != null) (yesExit, [...after, a]),

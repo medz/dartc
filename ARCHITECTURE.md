@@ -182,7 +182,9 @@ an SSA value. Branches pass values to successor blocks as arguments. Here the
 parameter of `done` carries the selected value. A loop header can declare its
 parameters before the front end fills in the arguments on the back edge.
 
-Short-circuit expressions pass the old binding on the skipped edge.
+The skipped edge of a [logical expression](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16372-L16391)
+passes the old binding. If the right operand always throws, that edge
+alone supplies the result, false for `&&` and true for `||`.
 Each throw passes the bindings at that point to its handler. If checking
 the right operand of an assignment throws, the previous binding survives.
 Only a closure that shares a variable needs a capture slot.
@@ -196,7 +198,8 @@ representation.
 
 For a declaration-style `for` loop, the parameters carry the uncaptured
 locals written in the statement. Fallthrough and an unlabelled `continue`
-pass their current values to the update. The next test uses fresh values
+pass their current values to the update. An update that throws has no
+back edge. The loop can still exit at its test. The next test uses fresh values
 ([For loop, lines 18471–18530](third_party/language/specification/dartLangSpec.tex#L18471)).
 The builder refuses a captured counter that would need a new cell per
 iteration. Each back edge returns to a dominating header. An argument

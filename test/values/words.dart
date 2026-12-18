@@ -188,6 +188,17 @@ int recover(Object? value) {
   }
 }
 
+int abrupt(int n) {
+  try {
+    for (var i = 0; i < n; throw i) {
+      if (n == 1 || (throw 7)) i += 5;
+    }
+    return 3;
+  } on int catch (e) {
+    return e;
+  }
+}
+
 void main(List<String> args) {
   final n = args.length;
   Reader first = A();
@@ -204,6 +215,8 @@ void main(List<String> args) {
   checked(false);
   checked(null);
   check(recover(n == 0 ? n : 'x') == (n == 0 ? 3 : 17), 37);
+  check(abrupt(n) == (n == 0 ? 3 : 5), 38);
+  check(abrupt(n + 1) == (n == 0 ? 5 : 7), 39);
   effects(n);
   shorted(null, null);
   shorted(Mark(n), A());

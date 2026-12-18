@@ -74,19 +74,25 @@ void main() {
 
   test('inlining preserves a catch that uses the error', () async {
     final main = source('''
+int classify(bool typeError) => typeError ? 17 : -1;
+
 int read(Object? value) {
   try {
     if (value == null) return 0;
     return value as int;
   } catch (error) {
-    return error is TypeError ? 17 : -1;
+    return classify(error is TypeError);
   }
 }
 void main() { print(read('x')); }
 ''');
-    final program = '${work.path}/caught';
-    final built = await command([main, '-o', program]);
-    expect(built.code, 0, reason: built.errors);
+    // The bound error needs the existing compiler. Only a catch that
+    // actually runs can enter the SSA body with the result of the test.
+    final program = await buildMixed(
+      File(main).resolveSymbolicLinksSync(),
+      const {'classify'},
+      calledFromLegacy: const {'classify'},
+    );
     await expectRuns(program, output: '17\n');
   }, tags: 'native');
 

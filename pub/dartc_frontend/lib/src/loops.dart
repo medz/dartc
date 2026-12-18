@@ -11,10 +11,13 @@ extension on _Builder {
     () => _define(IntLiteral(0)),
   );
 
-  // Defer only the destinations. A logical expression evaluates its
-  // right side along exactly one edge of the left test.
+  /// [Logical boolean expressions](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16372-L16391)
+  /// evaluate the right operand along exactly one edge of the left test.
   _Decision _condition(Expression node) {
-    if (_valueType(node.staticType) != .boolean) throw const _OutsideSlice();
+    if (_valueType(node.staticType) != .boolean) {
+      if (_neverCompletes(node)) _expression(node);
+      throw const _OutsideSlice();
+    }
     if (node is ParenthesizedExpression) return _condition(node.expression);
     if (node
         case BinaryExpression(
@@ -25,16 +28,22 @@ extension on _Builder {
         when operator.lexeme == '||' || operator.lexeme == '&&') {
       final left = _condition(leftOperand);
       final or = operator.lexeme == '||';
+      ValueId skip() => _define(IntLiteral(or ? 1 : 0));
       final writes = _modified(rightOperand);
       if (writes.isNotEmpty) {
         // Materialize the test only when the evaluated and skipped paths
         // carry different local bindings into the continuation.
-        ValueId skip() => _define(IntLiteral(or ? 1 : 0));
         ValueId run() => _booleanValue(rightOperand);
         return _decision(_arms(left, or ? skip : run, or ? run : skip, writes));
       }
       final next = _current = _block();
-      final right = _condition(rightOperand);
+      final right = _normal(() => _condition(rightOperand));
+      if (right == null) {
+        // Only the short-circuit edge reaches the rest of the expression.
+        final skipped = _current = _block();
+        left(or ? skipped : next, or ? next : skipped);
+        return _decision(skip());
+      }
       return (yes, no) {
         left(or ? yes : next, or ? next : no);
         right(yes, no);
@@ -134,10 +143,13 @@ extension on _Builder {
     _iteration = outer;
     if (loop.steps.isNotEmpty) {
       _joinPaths(variables, loop.steps);
-      for (final update in parts.updaters) {
-        _expression(update);
-      }
-      _current.end = Jump(Edge(header.id, _values(variables)));
+      final next = _normal(() {
+        for (final update in parts.updaters) {
+          _expression(update);
+        }
+        return _values(variables);
+      });
+      if (next != null) _current.end = Jump(Edge(header.id, next));
     }
     final exit = _block();
     test(body, exit);
