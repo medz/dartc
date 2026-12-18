@@ -108,6 +108,7 @@ MirFunction _countingDown(
 ) {
   var next = f.valueLimit;
   ValueId fresh() => ValueId(next++);
+  final ops = f.indexDefinitions();
   final remaining = fresh(), left = fresh();
   // The count left before each entry from outside the loop.
   Edge enter(Edge edge, List<(ValueId, MirOp)> definitions) {
@@ -116,11 +117,16 @@ MirFunction _countingDown(
     if (start == step) {
       return Edge(edge.block, [...edge.arguments]..[at] = left);
     }
-    final below = fresh(), span = fresh(), passes = fresh();
+    // From zero, the span is the bound itself.
+    final fromZero = switch (ops[start]) {
+      IntLiteral(value: 0) => true,
+      _ => false,
+    };
+    final below = fresh(), span = fromZero ? n : fresh(), passes = fresh();
     final one = fresh(), count = fresh();
     definitions.addAll([
       (below, IntLess(start, n)),
-      (span, IntSubtract(n, start)),
+      if (!fromZero) (span, IntSubtract(n, start)),
       (passes, IntMultiply(span, below)),
       (one, IntLiteral(1)),
       (count, IntAdd(passes, one)),

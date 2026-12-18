@@ -17,7 +17,8 @@ Map<ValueId, int> _lastReads(MirFunction f) {
 extension on _Lowering {
   /// A run of adjacent instances can be walked without waiting for the
   /// previous load to produce the next address. Always check the link first.
-  /// The cold edge carries the actual reference, including null at the end.
+  /// The cold edge carries the actual reference, including null at the end,
+  /// so no value of this trip stays live past its own block.
   Transfer _walk(Jump back) {
     final edge = back.edge;
     for (final (value, op) in _definitions) {
@@ -30,9 +31,16 @@ extension on _Lowering {
       final earlier = _offset(op.address, -last - 8);
       final expected = [...edge.arguments]..[i] = earlier;
       final miss = _label();
-      _cold.add((_blocks.length + 1, miss, [], back));
+      final carried = [for (final _ in edge.arguments) _fresh()];
+      _cold.add((
+        _blocks.length + 1,
+        miss,
+        carried,
+        const [],
+        Jump(Edge(test.id, carried)),
+      ));
       final equal = _add(EqualI64(value, earlier));
-      return Branch(equal, Edge(test.id, expected), Edge(miss));
+      return Branch(equal, Edge(test.id, expected), Edge(miss, edge.arguments));
     }
     return back;
   }

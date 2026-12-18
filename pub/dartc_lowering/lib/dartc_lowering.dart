@@ -135,7 +135,8 @@ final class _Lowering(
     return counts;
   }();
 
-  final _cold = <(int, BlockId, List<(ValueId, WordOp)>, Transfer)>[];
+  final _cold =
+      <(int, BlockId, List<ValueId>, List<(ValueId, WordOp)>, Transfer)>[];
   late BlockId _segment, _sourceBlock;
   var _coldSource = false;
   late List<ValueId> _segmentParameters;
@@ -149,10 +150,10 @@ final class _Lowering(
     } else {
       function.blocks.forEach(_block);
     }
-    for (final (at, id, definitions, end) in _cold.reversed) {
+    for (final (at, id, parameters, definitions, end) in _cold.reversed) {
       _blocks.insert(
         at,
-        BasicBlock(id, const [], definitions, end, cold: true),
+        BasicBlock(id, parameters, definitions, end, cold: true),
       );
     }
     return LirFunction(

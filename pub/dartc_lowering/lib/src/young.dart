@@ -259,7 +259,13 @@ extension on _Lowering {
       collecting.add((current, LoadWord(state, .word, youngCursor)));
       args.add(current);
     }
-    _cold.add((_blocks.length, slow, collecting, Jump(Edge(join, args))));
+    _cold.add((
+      _blocks.length,
+      slow,
+      const [],
+      collecting,
+      Jump(Edge(join, args)),
+    ));
     _allocation = (object: id, before: _covered, slow: collecting);
     _covered = {id};
     return id;
