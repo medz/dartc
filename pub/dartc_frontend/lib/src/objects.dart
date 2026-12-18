@@ -31,7 +31,9 @@ extension on _Builder {
     final cls = (kind as _Instances).classes.single;
     final args = _arguments(node.argumentList);
     final receiver = _newObject(cls);
-    _callMember(c, kind, receiver, args);
+    if (!cls.element.thisType.isDartCoreObject) {
+      _callMember(c, kind, receiver, args);
+    }
     return receiver;
   }
 
@@ -287,11 +289,9 @@ extension on _Builder {
         _representable(_kind(call.target!))) {
       return _textOf(call.target!);
     }
-    if (_inspects &&
-        resolved == null &&
-        call.target != null &&
-        _kind(call.target!) == _Value.managed) {
-      return _dynamicMethod(call);
+    if (_inspects && resolved == null && call.target != null) {
+      final domain = _kind(call.target!);
+      if (domain is! _Instances || domain.nullable) return _dynamicMethod(call);
     }
     final (kind, receiver) = _receiver(call.target);
     final args = _arguments(call.argumentList);

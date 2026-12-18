@@ -104,6 +104,8 @@ extension on _Builder {
     if (value == null || kind == null || !_representable(kind)) {
       throw const _OutsideSlice();
     }
+    if (value.isNull) return _define(NullLiteral());
+    if (value.toStringValue() case final text?) return _stringConstant(text);
     final word = sources._constantField(value, kind);
     if (word.reference case final symbol?) {
       return _define(ConstantReference(symbol));

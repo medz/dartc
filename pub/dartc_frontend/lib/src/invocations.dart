@@ -36,6 +36,7 @@ extension on _Builder {
     String name,
     List<_Argument> args,
   ) {
+    if (_inspects && handler.library.isDartCore) _absentMember();
     if (handler.library.isInSdk ||
         handler.formalParameters.length != 1 ||
         _valueType(handler.formalParameters.single.type) != _Value.invocation ||
@@ -80,7 +81,7 @@ extension on _Builder {
       final kind = _kind(target);
       if (kind is _Instances) {
         final results = {
-          for (final c in kind.classes) _returned(_lookupMethod(c, node)),
+          for (final c in kind.classes) _functionResult(_lookupMethod(c, node)),
         };
         if (results.length == 1 &&
             results.single != _Value.dynamicValue &&
@@ -91,6 +92,7 @@ extension on _Builder {
     }
     if (_inspects &&
         (node is MethodInvocation ||
+            node is BinaryExpression && node.operator.lexeme == '??' ||
             node is PropertyAccess ||
             node is PrefixedIdentifier ||
             node is SimpleIdentifier && node.element is GetterElement)) {
@@ -174,27 +176,34 @@ extension on _Builder {
 /// Dynamic selection can only use source implementations when a public
 /// core member with the same name cannot intercept the call.
 extension on _Builder {
+  Never _absentMember() {
+    _failedCheck(.missingMethod, 'NoSuchMethodError');
+    throw const _Abrupt();
+  }
+
   _Instances _dynamicTargets(
     _Kind? kind,
     ValueId receiver,
     ExecutableElement? Function(InterfaceElement) member,
   ) {
-    if (kind is! _Instances && kind != _Value.managed) {
-      throw const _OutsideSlice();
-    }
     final provider = element.library.typeProvider;
-    if (kind is! _Instances) {
-      for (final type in [
+    if (kind is! _Instances && kind != _Value.managed) {
+      final core = _coreType(kind);
+      if (core == null || member(core.element) != null) {
+        throw const _OutsideSlice();
+      }
+      _absentMember();
+    }
+    for (final type in [
+      if (kind is! _Instances || kind.nullable) provider.nullType,
+      if (kind is! _Instances) ...[
         provider.intType,
         provider.doubleType,
         provider.stringType,
         provider.boolType,
-        provider.nullType,
-      ]) {
-        if (member(type.element) != null) {
-          throw const _OutsideSlice();
-        }
-      }
+      ],
+    ]) {
+      if (member(type.element) != null) throw const _OutsideSlice();
     }
     final selected = <_Class>[];
     for (final c
@@ -206,7 +215,7 @@ extension on _Builder {
         throw const _OutsideSlice();
       }
     }
-    if (selected.isEmpty) throw const _OutsideSlice();
+    if (selected.isEmpty) _absentMember();
     if (kind is! _Instances ||
         kind.nullable ||
         kind.classes.length != selected.length) {
@@ -229,8 +238,11 @@ extension on _Builder {
     final name = node.methodName.name;
     MethodElement? method(InterfaceElement e) {
       final m = e.lookUpConcreteMethod(name, element.library);
+      // A getter can be callable and a core interface can declare an
+      // abstract method supplied by its runtime class. Neither is missing.
       if (m == null &&
-          e.lookUpGetter(name: name, library: element.library) != null) {
+          (e.lookUpGetter(name: name, library: element.library) != null ||
+              e.lookUpMethod(name: name, library: element.library) != null)) {
         throw const _OutsideSlice();
       }
       return m;
@@ -239,7 +251,7 @@ extension on _Builder {
     final domain = _dynamicTargets(_kind(target), receiver, method);
     return _dispatch(domain, receiver, (c) => method(c.element)!, (m, types) {
       final value = _callMember(m, types, receiver, args, dynamicCall: true);
-      return _adjustResult(m, value, _Value.managed);
+      return _adjustResult(m, value, _kind(node));
     });
   }
 
@@ -249,9 +261,19 @@ extension on _Builder {
     final kind = rhs == null ? _Value.integer : _kind(rhs);
     if (kind == null) throw const _OutsideSlice();
     final value = rhs == null ? null : _expression(rhs, passing: true);
-    PropertyAccessorElement? field(InterfaceElement e) => rhs == null
-        ? e.lookUpGetter(name: name, library: element.library)
-        : e.lookUpSetter(name: name, library: element.library);
+    PropertyAccessorElement? field(InterfaceElement e) {
+      if (rhs != null) {
+        return e.lookUpSetter(name: name, library: element.library);
+      }
+      final get = e.lookUpGetter(name: name, library: element.library);
+      // Reading a method would produce a tear-off.
+      if (get == null &&
+          e.lookUpMethod(name: name, library: element.library) != null) {
+        throw const _OutsideSlice();
+      }
+      return get;
+    }
+
     final domain = _dynamicTargets(_kind(source), receiver, field);
     return _dispatch(
       domain,

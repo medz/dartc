@@ -67,6 +67,7 @@ final class _Class(
   };
 
   Map<FieldElement, int> _fields() {
+    if (element.thisType.isDartCoreObject) return {};
     final parent = element.supertype;
     if (element.typeParameters.isNotEmpty ||
         element.mixins.isNotEmpty ||
@@ -91,9 +92,9 @@ final class _Class(
 }
 
 final class _Objects(
-  final Iterable<CompilationUnit> units,
-  final bool _command,
-) {
+  final Iterable<CompilationUnit> units, {
+  final int Function()? newTag,
+}) {
   late final _finalizable = <InterfaceElement, bool>{};
 
   // dart:ffi Finalizable includes nullable types and FutureOr recursively.
@@ -229,15 +230,24 @@ final class _Objects(
         element,
   ];
 
-  _Class of(InterfaceElement element) =>
-      classes[element] ?? (throw const _OutsideSlice());
+  // The public Object() constructor creates a stateless object whose
+  // only property is identity. Its exact class is distinct from the
+  // declared Object domain, which includes all non-null values.
+  _Class? _root;
+
+  _Class of(InterfaceElement element) {
+    if (newTag != null && element.thisType.isDartCoreObject) {
+      return _root ??= _Class(element, const [], newTag!(), this);
+    }
+    return classes[element] ?? (throw const _OutsideSlice());
+  }
 
   /// The word a field holds: a raw int or bool, or a traced reference that
   /// is general in a closed program unless its type is a source class.
   _Kind? fieldKind(FieldElement f) {
     if (_int(f.type)) return _Value.integer;
     if (declared(f.type) case final instances?) return instances;
-    if (!_command) return null;
+    if (newTag == null) return null;
     return switch (_valueType(f.type)) {
       _Value.boolean => _Value.boolean,
       _Value.floating => _Value.floating,

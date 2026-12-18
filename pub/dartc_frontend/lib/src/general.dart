@@ -335,19 +335,31 @@ extension on _Builder {
   /// [If-null expressions](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16337-L16344)
   ValueId _ifNull(BinaryExpression node) {
     final kind = _kind(node), first = _kind(node.leftOperand);
-    if (kind == null || first is! _Instances && first != _Value.managed) {
-      throw const _OutsideSlice();
-    }
+    if (kind == null || !_representable(first)) throw const _OutsideSlice();
     final left = _expression(node.leftOperand, passing: true);
-    return _choose(
-      _define(IsNull(left)),
-      () => _convert(
-        _expression(node.rightOperand, passing: true),
-        _kind(node.rightOperand),
-        kind,
-      ),
-      () => _convert(left, first, kind),
+    ValueId fallback() => _convert(
+      _expression(node.rightOperand, passing: true),
+      _kind(node.rightOperand),
+      kind,
     );
+    if (first == _Value.nullValue) return fallback();
+    ValueId present() => _convert(left, first, kind);
+    if (first == _Value.managed || first is _Instances && first.nullable) {
+      return _choose(_define(IsNull(left)), fallback, present);
+    }
+    return present();
+  }
+
+  InterfaceType? _coreType(_Kind? kind) {
+    final provider = element.library.typeProvider;
+    return switch (kind) {
+      _Value.nullValue => provider.nullType,
+      _Value.integer => provider.intType,
+      _Value.boolean => provider.boolType,
+      _Value.string => provider.stringType,
+      _Value.floating => provider.doubleType,
+      _ => null,
+    };
   }
 
   ValueId _testGeneral(
@@ -355,15 +367,7 @@ extension on _Builder {
     DartType type, {
     required bool inverted,
   }) {
-    final provider = element.library.typeProvider;
-    final scalar = switch (_kind(operand)) {
-      _Value.integer => provider.intType,
-      _Value.boolean => provider.boolType,
-      _Value.string => provider.stringType,
-      _Value.floating => provider.doubleType,
-      _ => null,
-    };
-    if (scalar != null) {
+    if (_coreType(_kind(operand)) case final scalar?) {
       _expression(operand);
       // [Extension type tests](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.3/extension-types/feature-specification.md#L1446-L1449)
       final matches = element.library.typeSystem.isSubtypeOf(

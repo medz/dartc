@@ -299,8 +299,8 @@ final class LibraryMir(
   ));
 
   final stores = <ExecutableElement, Set<FieldElement>>{};
-  late final _privateObjects = _Objects(units, true);
-  late final _publicObjects = _Objects(units, false);
+  late final _privateObjects = _Objects(units, newTag: () => _tag(heap: true));
+  late final _publicObjects = _Objects(units);
   _Objects get _objects => _closed ? _privateObjects : _publicObjects;
   late final _closures = _Closures(this);
   late final _userFunctions = _functions(units).toList();

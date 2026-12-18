@@ -437,15 +437,9 @@ extension on _Builder {
     final value = p.computeConstantValue();
     final kind = _valueType(p.type);
     if (value == null || kind == null) throw const _OutsideSlice();
-    if (value.isNull && _inspects) {
-      return (
-        name: null,
-        kind: _Value.nullValue,
-        value: _define(NullLiteral()),
-      );
-    }
-    if (value.toStringValue() case final text? when _inspects) {
-      return (name: null, kind: _Value.string, value: _stringConstant(text));
+    if (value.type case final type? when _inspects) {
+      final actual = value.isNull ? _Value.nullValue : _precise(type);
+      return (name: null, kind: actual, value: _constant(value, actual));
     }
     final word = switch (kind) {
       _Value.integer => value.toIntValue(),

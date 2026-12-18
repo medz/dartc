@@ -51,6 +51,8 @@ void check(bool holds, int item) {
   if (!holds) throw item;
 }
 
+Object choose([dynamic x = const Object()]) => x ?? 'absent';
+
 void identity() {
   const a = Item.zero;
   const other = Item(Item(0.0));
@@ -71,6 +73,9 @@ void identity() {
   check(!identical(pass(double.nan), pass(-double.nan)), 8);
   check(identical(pass(-9223372036854775808), pass(-9223372036854775808)), 9);
   check(pass(9223372036854775807) == 9223372036854775807, 10);
+  check(identical(pass(choose()), const Object()), 17);
+  check(choose(null) == 'absent' && choose(0) == 0, 23);
+  check(!identical(pass(Object()), Object()), 18);
   print(pass(1.25));
 }
 
@@ -92,6 +97,24 @@ void effects(int n) {
   // The setter accepts an unboxed int, but the assignment still yields
   // the original dynamic value. Heap activity must not change a binding.
   check((m.calls = relay(n + 43)) == n + 43, 15);
+  // Distinct record shapes cannot be identical. Matching shapes
+  // and identical fields would leave the result unspecified.
+  int digit(int n) {
+    order = order * 10 + n;
+    return n;
+  }
+
+  order = 0;
+  check(!identical((digit(1),), (digit(2), digit(3))), 19);
+  check(order == 123, 20);
+  final dynamic scalar = n;
+  try {
+    scalar.calls = digit(4);
+    throw 21;
+  } on NoSuchMethodError {
+    check(order == 1234, 22);
+  }
+
   observed = m.calls;
   Object? saved;
   Object? get() => saved;
