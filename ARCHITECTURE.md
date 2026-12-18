@@ -572,6 +572,24 @@ flat records of non-nullable Dart integers, with positional fields followed by
 named fields in name order. Field expressions still run in source order.
 [C caller, generated code and compiler cost](https://github.com/medz/dartc/pull/330)
 
+### Loops
+
+A counted loop that links each new instance to the previous one becomes a
+single [chain](pub/dartc_optimize/lib/src/chain_loops.dart). Code after the
+loop reads the chain and the counter through a join, never the header's
+entry values. A counted loop exits at a trip that
+[changes nothing](pub/dartc_optimize/lib/src/idle_trips.dart) but the
+counter: every later trip would do the same, so a list walk stops at null.
+
+Lowering [counts](pub/dartc_lowering/lib/src/count_down.dart) a counter
+that only steps by one below an invariant bound down to zero. On AArch64
+and x64 the decrement's own flags decide the branch. A
+[walk](pub/dartc_lowering/lib/src/chains.dart) of adjacent instances
+compares the loaded link with the address before the current one and
+continues without waiting for the load. The cold edge passes the trip's
+values on, so none of them stays live past its block and the sum keeps one
+register.
+
 ### Native auto-vectorization
 
 The proposed native vectorizer in #281 would work on SSA LIR after
