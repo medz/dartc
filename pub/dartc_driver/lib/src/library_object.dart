@@ -1,16 +1,72 @@
 part of '../dartc_driver.dart';
 
-const _exportMutex = 'dartc.export.mutex';
-const _lock = (library: 'libc', name: 'pthread_mutex_lock');
-const _unlock = (library: 'libc', name: 'pthread_mutex_unlock');
+const exportMutex = 'dartc.export.mutex';
 
-/// C entries for scalar Dart functions. Internal calls name the unadapted body.
+/// How C enters each export of a closed scalar library.
+final class _ExportPlan(
+  Map<Declaration, MirFunction> bodies,
+  Map<Declaration, NativeSignature> abis, {
+  required bool heap,
+  required bool bindings,
+  required bool allReturn,
+  required Set<Declaration> pure,
+}) {
+  /// A call that never returns can keep subsequent host calls from
+  /// returning, even in a library with no mutable bindings.
+  late final bool serialized;
+
+  /// Exports that allocate, and so take the lock, and whose call retains
+  /// nothing reuse its young memory.
+  late final Set<Declaration> rewinds;
+
+  /// Allocation reads and writes the shared heap state, so an entry that
+  /// can reach it is never ordered without the export lock. A bounded,
+  /// state-independent result can be ordered at entry when every host call
+  /// is known to return.
+  late final Set<Declaration> locks;
+
+  /// C enters a body no Dart code calls directly, in one frame.
+  late final Map<Declaration, CEntry> entered;
+
+  this {
+    final roots = abis.keys;
+    serialized = bindings || !allReturn || heap;
+    final shared = heap ? _collecting(bodies, const []) : const <Declaration>{};
+    rewinds = {
+      if (heap)
+        for (final MapEntry(key: id, value: stored) in storedParameters(
+          bodies,
+        ).entries)
+          if (stored.isEmpty && abis.containsKey(id) && shared.contains(id)) id,
+    };
+    locks = {
+      for (final id in roots)
+        if (serialized && !(allReturn && pure.difference(shared).contains(id)))
+          id,
+    };
+    final called = {for (final body in bodies.values) ...body.callees};
+    entered = {
+      for (final id in roots)
+        if (!called.contains(id) &&
+            abis[id]!.parameters.every((p) => p.size == 8) &&
+            abis[id]!.result.size == 8 &&
+            (locks.contains(id) || rewinds.contains(id)))
+          id: (
+            mutex: locks.contains(id) ? exportMutex : null,
+            rewinds: rewinds.contains(id),
+          ),
+    };
+  }
+}
+
+/// C entries for scalar Dart functions. Internal calls name the unadapted
+/// body. An entered body takes its own lock and rewinds on its own.
 final class _ScalarEntries(
   final Target platform,
   final Map<Declaration, String> exports,
   final Map<Declaration, String> symbols,
   final Map<Declaration, NativeSignature> abis,
-  final Set<Declaration> pure,
+  final _ExportPlan plan,
 ) {
   final names = <String, String>{};
   final wrappers = <Fragment>[];
@@ -25,18 +81,19 @@ final class _ScalarEntries(
   }
 
   /// A closed scalar library has no host callbacks or event sources.
-  /// A bounded, state-independent result can be ordered at
-  /// entry when every host call is known to return.
-  void standalone({required bool serialized, required bool allReturn}) {
+  void standalone() {
     for (final MapEntry(key: target, value: name) in exports.entries) {
-      final lock = serialized && !(allReturn && pure.contains(target));
-      names[name] = _adapter(target, name, lock: lock);
+      names[name] = plan.entered.containsKey(target)
+          ? symbols[target]!
+          : _adapter(target, name, lock: plan.locks.contains(target));
     }
   }
 
   String _adapter(Declaration target, String name, {bool lock = false}) {
     final abi = abis[target]!;
+    final rewind = plan.rewinds.contains(target);
     if (!lock &&
+        !rewind &&
         abi.result.size == 8 &&
         abi.parameters.every((p) => p.size == 8)) {
       return symbols[target]!;
@@ -51,8 +108,18 @@ final class _ScalarEntries(
     );
     final builder = WordBuilder(target),
         block = builder.block(abi.parameters.length);
-    final mutex = lock ? block.add(DataAddress(_exportMutex)) : null;
-    if (mutex != null) block.add(CallDirect(_lock, [mutex]));
+    final mutex = lock ? block.add(DataAddress(exportMutex)) : null;
+    if (mutex != null) block.add(CallDirect(exportLock, [mutex]));
+    // What a call that retains nothing allocates is garbage once it returns
+    // a scalar. Unless a refill or collection replaced the grant meanwhile,
+    // the next call reuses the same young memory.
+    final heap = rewind ? block.add(DataAddress(heapState)) : null;
+    final cursor = heap == null
+        ? null
+        : block.add(LoadWord(heap, .word, youngCursor));
+    final grant = heap == null
+        ? null
+        : block.add(LoadWord(heap, .word, youngGrant));
     final args = [
       for (final (i, p) in abi.parameters.indexed)
         if (p.size == 4)
@@ -61,10 +128,27 @@ final class _ScalarEntries(
           block.parameters[i],
     ];
     final result = block.add(CallDirect(target, args, signature: signature));
-    if (mutex != null) block.add(CallDirect(_unlock, [mutex]));
+    var exit = block;
+    if (heap != null) {
+      // Store only the cursor read on entry, so the next call does not
+      // wait for what this one allocated.
+      final reuse = builder.block();
+      exit = builder.block();
+      block.end = Branch(
+        block.add(
+          EqualI64(grant!, block.add(LoadWord(heap, .word, youngGrant))),
+        ),
+        Edge(reuse.id),
+        Edge(exit.id),
+      );
+      reuse
+        ..add(StoreWord(heap, cursor!, .word, youngCursor))
+        ..end = Jump(Edge(exit.id));
+    }
+    if (mutex != null) exit.add(CallDirect(exportUnlock, [mutex]));
     // A C int32_t result consumes only the low word.
-    block.end = Return(
-      abi.result.size == 4 ? block.add(ZeroExtendI32(result)) : result,
+    exit.end = Return(
+      abi.result.size == 4 ? exit.add(ZeroExtendI32(result)) : result,
     );
     wrappers.add(
       _compileFunction(
@@ -72,6 +156,7 @@ final class _ScalarEntries(
         builder.finish(signature: signature),
         symbol,
         (d) => symbols[d] ?? d.name,
+        hostLinked: true,
       ),
     );
     return symbol;
@@ -82,16 +167,10 @@ NativeObject _libraryObject(
   CompiledCode code,
   _ScalarEntries entries, {
   required _Bindings bindings,
-  required bool allReturn,
   ManagedHeap? heap,
   SsaObjectContract? contract,
 }) {
-  // A call that never returns can keep subsequent host calls from returning,
-  // even in a library with no mutable bindings. Heap state is shared too.
-  final serialized =
-      entries.exports.isNotEmpty &&
-      (bindings.bytes.isNotEmpty || !allReturn || heap != null);
-  entries.standalone(serialized: serialized, allReturn: allReturn);
+  entries.standalone();
   final names = entries.names.keys.toList()..sort();
   final imports = code.imports;
   code.fragments.addAll(entries.wrappers);
@@ -110,18 +189,19 @@ NativeObject _libraryObject(
     zeroFill: image.zeroFill,
     objects: {
       if (bindings.bytes.isNotEmpty) bindingData: bindings.storage(),
-      if (serialized)
-        _exportMutex: DataFragment(
-          recursiveMutexFor(entries.platform),
+      if (entries.plan.serialized)
+        exportMutex: DataFragment(
+          mutexFor(entries.platform),
           const {},
           alignment: 8,
           writable: true,
         ),
     },
-    externals: [
+    // An entered body calls the lock functions itself.
+    externals: {
       ...imports,
-      if (serialized) ...[_lock.name, _unlock.name],
-    ],
+      if (entries.plan.serialized) ...[exportLock.name, exportUnlock.name],
+    }.toList(),
     alignment: heap == null ? 4 : 8,
   );
 }

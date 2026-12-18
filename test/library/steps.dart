@@ -35,3 +35,7 @@ int listSum(int count) {
   }
   return sum;
 }
+
+/// Dart calls [listSum] too, so C enters it through its own adapter.
+@Export<Int64 Function(Int64)>(symbol: 'list_sums')
+int listSums(int count) => listSum(count) + listSum(count + 1);

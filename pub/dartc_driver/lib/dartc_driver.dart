@@ -276,11 +276,14 @@ final class ObjectPlan(
         : _aliases(bodies.keys);
     _code._prepare(roots, bodies);
     final heap = _heapLayouts(bodies.values, _mir.layouts);
-    // Allocation reads and writes the shared heap state, so an entry
-    // that can reach it is never ordered without the export lock.
-    final shared = heap.isEmpty
-        ? const <Declaration>{}
-        : _collecting(bodies, const []);
+    final plan = _ExportPlan(
+      bodies,
+      abis,
+      heap: heap.isNotEmpty,
+      bindings: layout.bytes.isNotEmpty,
+      allReturn: roots.every(total.contains),
+      pure: pure,
+    );
     final (code, _, _) = await _code._compile(
       roots,
       bodies,
@@ -289,19 +292,13 @@ final class ObjectPlan(
       usesHeap: heap.isNotEmpty,
       everyAllocation: collectsAlways,
       hostLinked: true,
+      entries: plan.entered,
     );
     contract?._checkBodies(_code.symbols, code.fragments, aliases);
     return _libraryObject(
       code,
-      _ScalarEntries(
-        _code.target,
-        exports,
-        _code.symbols,
-        abis,
-        pure.difference(shared),
-      ),
+      _ScalarEntries(_code.target, exports, _code.symbols, abis, plan),
       bindings: layout,
-      allReturn: roots.every(total.contains),
       heap: heap.isEmpty
           ? null
           : ManagedHeap(

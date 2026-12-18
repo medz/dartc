@@ -25,9 +25,9 @@ void main() {
           kind,
           options,
           'caller',
-          ['step', 'narrowStep', 'listSum'],
+          ['step', 'narrowStep', 'listSum', 'listSums'],
           false,
-          '5 1 -2147483648 1333333000\n',
+          '5 1 -2147483648 1333333000 10201\n',
         ),
     // A straight-line entry that allocates still takes turns with the heap.
     for (final options in [

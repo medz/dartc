@@ -24,6 +24,8 @@ final class _Codegen(
     _signatures = verifies
         ? {
             ...libraryServices,
+            exportLock: 1,
+            exportUnlock: 1,
             decimalLine: 1,
             decimalText: 2,
             for (final e in HeapEntry.values) e.declaration: e.words,
@@ -54,6 +56,9 @@ final class _Codegen(
     }
   }
 
+  String _literal(String s) =>
+      _literals.putIfAbsent(s, () => 'dartc.string.${_literals.length}');
+
   Future<(CompiledCode, _Arguments, bool)> _compile(
     Iterable<Declaration> roots,
     Map<Declaration, MirFunction> prepared, {
@@ -68,6 +73,7 @@ final class _Codegen(
     bool transfers = false,
     Map<String, int> isolated = const {},
     bool hostLinked = false,
+    Map<Declaration, CEntry> entries = const {},
   }) async {
     final needsClassTags = !simplifies || prepared.values.any(_readsTags);
     final heapCalls = usesHeap
@@ -102,11 +108,10 @@ final class _Codegen(
     Fragment emit(LirFunction lir) {
       if (arities != null) verifyLir(lir, arities);
       grant?.inspect(lir);
-      final name = symbols[lir.declaration]!;
       return _compileFunction(
         target,
         lir,
-        name,
+        symbols[lir.declaration]!,
         symbol,
         isolated: isolated,
         hostLinked: hostLinked,
@@ -114,8 +119,7 @@ final class _Codegen(
     }
 
     LirFunction lower(MirFunction body) => body.lower(
-      literal: (s) =>
-          _literals.putIfAbsent(s, () => 'dartc.string.${_literals.length}'),
+      literal: _literal,
       symbol: symbol,
       bindings: bindings,
       needsClassTags: needsClassTags,
@@ -123,6 +127,7 @@ final class _Codegen(
       everyAllocation: everyAllocation,
       heapCalls: heapCalls,
       inputs: inputs,
+      entry: entries[body.declaration],
     );
 
     final fragments = <Fragment>[if (entry != null) emit(entry)];

@@ -14,6 +14,11 @@ ElfMachine? _elf(Target target) => switch (target) {
   .linuxX64 => .x64,
 };
 
+Uint8List mutexFor(Target target) => switch (_elf(target)) {
+  final machine? => linuxMutex(machine),
+  null => macosMutex(),
+};
+
 Uint8List recursiveMutexFor(Target target) => switch (_elf(target)) {
   final machine? => linuxRecursiveMutex(machine),
   null => macosRecursiveMutex(),

@@ -543,13 +543,16 @@ It checks the proposed schedule against that allowance too, including
 borrowed records and the longest chain of generated native services. A
 call tree that would exceed the allowance keeps its original bodies.
 
-C entries share a recursive mutex when binding state, a managed heap or
-unproven termination makes concurrent entry observable. In a closed integer library whose exports
+C entries share a mutex when binding state, a managed heap or
+unproven termination makes concurrent entry observable. A library built by
+`pub/` calls only its own bodies and the C library, which never calls an
+export back, so a thread never enters it twice and the mutex is not
+recursive. In a closed integer library whose exports
 are all known to return, an entry that depends only on its arguments can be
 ordered without that lock. Internal Dart calls do not enter it. Mixed C exports
 keep the existing host admission and event handling. The platform supplies
-the recursive mutex initializer for both paths.
-[Host contract](https://github.com/medz/dartc/issues/223) · [Darwin recursive mutex initializer](https://github.com/apple-oss-distributions/libpthread/blob/main/include/pthread/pthread.h)
+the recursive mutex initializer for those.
+[Host contract](https://github.com/medz/dartc/issues/223) · [Darwin mutex initializers](https://github.com/apple-oss-distributions/libpthread/blob/main/include/pthread/pthread.h)
 
 ### Whole-library MIR optimization
 
@@ -817,6 +820,13 @@ time owns the heap, and a worker started inside an export receives only
 scalar work. A C frame between Dart frames needs native callbacks
 ([#270](https://github.com/medz/dartc/issues/270)). Native handles that keep
 objects alive across calls belong to [#271](https://github.com/medz/dartc/issues/271).
+
+An export that allocates keeps nothing it made once it returns a scalar,
+unless it stores an argument. On return it puts the young cursor back where
+the call found it, unless a refill replaced the grant meanwhile, so the next
+call reuses the same memory. A body that no Dart code calls takes the lock
+and rewinds itself, and C enters it in one frame. Any other export keeps an
+adapter that does the same around a call to its body.
 
 dartc's Mach-O layout starts the heap state on a page, so its executables
 address it with a single ADRP. A host linker places library data anywhere.
