@@ -121,6 +121,7 @@ base class RegisterAllocation(
 
   /// The values passed to or from each value along edges.
   final _partners = <ValueId, List<ValueId>>{};
+  final _loopUpdates = <ValueId>{};
 
   this {
     _count(immediateCopies);
@@ -438,6 +439,7 @@ base class RegisterAllocation(
             _hints.putIfAbsent(argument, () => hint);
           } else if (_start[edge.block]! <= _start[block.id]!) {
             if (_hints[argument] case final hint?) _hints[parameter] = hint;
+            if (_preserve.contains(argument)) _loopUpdates.add(parameter);
           }
         }
       }
@@ -533,20 +535,20 @@ base class RegisterAllocation(
   int? _registerFor(ValueId value, List<int> pool, Set<int> busy) {
     bool available(int r) => pool.contains(r) && !busy.contains(r);
     if (_hints[value] case final hint? when available(hint)) return hint;
-    for (final partner in _partners[value] ?? const <ValueId>[]) {
+    // Prefer the bank of a single-use input's successor. If that successor
+    // feeds a back edge, avoiding a move on every trip beats saving one on
+    // entry. Never spill to satisfy this preference.
+    final partners = _partners[value] ?? const <ValueId>[];
+    final saved = uses(value) == 1 && partners.any(_preserve.contains)
+        ? registers.preserved.where(available).firstOrNull
+        : null;
+    if (saved != null && _loopUpdates.contains(value)) return saved;
+    for (final partner in partners) {
       if (locations[partner] case final at?
           when at.isRegister && available(at.register)) {
         return at.register;
       }
     }
-    // A single-use input can start in the preserved bank needed by its
-    // successor. This is a preference, never a reason to spill.
-    if (uses(value) == 1 &&
-        (_partners[value]?.any(_preserve.contains) ?? false)) {
-      for (final r in registers.preserved) {
-        if (available(r)) return r;
-      }
-    }
-    return pool.where((r) => !busy.contains(r)).firstOrNull;
+    return saved ?? pool.where((r) => !busy.contains(r)).firstOrNull;
   }
 }
