@@ -99,14 +99,44 @@ extension on FunctionEmitter {
   BlockId _onward(BasicBlock<WordOp> block, [int depth = 0]) => switch (block) {
     BasicBlock(definitions: [], end: Jump(:final edge))
         when depth < function.blocks.length &&
+            _arrivals(block.id).isEmpty &&
             _allocation.edgeMoves(edge).isEmpty =>
       _onward(_blocks[edge.block]!, depth + 1),
     _ => block.id,
   };
 
+  /// The branch edges into blocks that nothing else enters, including the
+  /// call, which enters the first block.
+  Map<BlockId, Edge> _branchEntries() {
+    final entries = <BlockId, Edge?>{function.blocks.first.id: null};
+    for (final block in function.blocks) {
+      final end = block.end;
+      for (final edge in end.edges) {
+        entries[edge.block] =
+            entries.containsKey(edge.block) ||
+                end is! Branch ||
+                end.yes.block == end.no.block
+            ? null
+            : edge;
+      }
+    }
+    return {for (final MapEntry(:key, :value) in entries.entries) key: ?value};
+  }
+
+  /// The moves of such an edge run where its block starts, so the branch
+  /// needs none and its other edge can fall through.
+  List<Move> _arrivals(BlockId block) => switch (_entries[block]) {
+    final edge? => _allocation.edgeMoves(edge),
+    null => const [],
+  };
+
   void _branch(ValueId condition, Edge yes, Edge no, BlockId? next) {
-    final yesMoves = _allocation.edgeMoves(yes),
-        noMoves = _allocation.edgeMoves(no);
+    final yesMoves = _entries.containsKey(yes.block)
+            ? const <Move>[]
+            : _allocation.edgeMoves(yes),
+        noMoves = _entries.containsKey(no.block)
+            ? const <Move>[]
+            : _allocation.edgeMoves(no);
     final zero = _zeroTested(condition);
     final compare = _allocation.comparisons[condition];
     final sign =

@@ -44,6 +44,7 @@ final class FunctionEmitter(
   late final _extra = (_bufferBase + _allocation.bufferBytes + 15) & -16;
   late final _blocks = {for (final block in function.blocks) block.id: block};
   Map<Object, Object>? _passedCache;
+  late final _entries = _branchEntries();
   final _words = <int>[];
   (ValueId value, int word, int Function(int) setFlags)? _flagSource;
   final _labels = <Object, int>{};
@@ -99,6 +100,7 @@ final class FunctionEmitter(
       _flagSource = null;
       _flags = null;
       _labels[block.id.index] = _words.length;
+      _moveAll(_arrivals(block.id));
       if (i == 0) {
         if (early != null) _guard(block.end as Branch, early.rest);
         _enter();
