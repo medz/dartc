@@ -115,14 +115,7 @@ extension on _Builder {
   /// An assignment expression yields the right operand. Only the binding
   /// itself uses the representation common to all the variable's writes.
   ValueId _assignLocal(VariableElement v, Expression rhs) {
-    final kind = _kind(rhs);
-    if (!_representable(kind)) throw const _OutsideSlice();
-    final value = _expression(rhs, passing: true);
-    final arg = _checked(v.type, (
-      name: null,
-      kind: kind!,
-      value: value,
-    ), source: rhs.staticType);
+    final (result: value, checked: arg) = _incoming(rhs, v.type);
     final word = _convert(arg.value, arg.kind, _kinds[v]!);
     if (_cells.containsKey(v)) {
       _writeCaptured(v, word);

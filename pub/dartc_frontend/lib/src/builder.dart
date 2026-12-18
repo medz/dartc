@@ -552,9 +552,10 @@ final class _Builder(
   }
 
   ValueId _assign(SetterElement setter, Expression expression) {
-    final arg = _evaluated(expression, setter.formalParameters.single.type);
-    final word = _parameter(setter.formalParameters.single.type, arg);
+    final type = setter.formalParameters.single.type;
+    final (result: value, checked: arg) = _incoming(expression, type);
+    final word = _parameter(type, arg);
     _staticCall(setter, [word.kind], [word.value]);
-    return arg.value;
+    return value;
   }
 }

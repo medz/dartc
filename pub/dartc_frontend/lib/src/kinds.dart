@@ -159,6 +159,12 @@ extension on _Builder {
     return _Instances(choices, nullable: nullable);
   }
 
+  _Kind? _nonNullKind(_Kind? kind, DartType type) => switch (kind) {
+    final _Instances v => v.nonNull,
+    _Value.managed || _Value.nullValue => _precise(type),
+    _ => kind,
+  };
+
   _Kind? _kind(Expression node) => switch (node) {
     MethodInvocation(
       target: final source?,
@@ -174,6 +180,9 @@ extension on _Builder {
     FunctionExpression()
         when _inspects && _valueType(node.staticType) == null =>
       _functionKind(node),
+    PostfixExpression(:final operand, :final operator)
+        when _inspects && operator.lexeme == '!' =>
+      _nonNullKind(_kind(operand), node.staticType!),
     AssignmentExpression(:final rightHandSide, :final operator)
         when operator.lexeme == '=' =>
       _kind(rightHandSide),
@@ -184,9 +193,7 @@ extension on _Builder {
         when _recordType(target.staticType) && _kind(target) is _Shapes =>
       _Value.integer,
     AsExpression(:final expression, :final type)
-        when _inspects &&
-            _representable(_kind(expression)) &&
-            _kind(expression) != _Value.nullValue =>
+        when _inspects && _representable(_kind(expression)) =>
       _precise(type.type!),
     AsExpression(:final expression, :final type) => switch (_shapes(
       expression,

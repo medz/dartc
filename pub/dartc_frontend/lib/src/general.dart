@@ -99,7 +99,7 @@ extension on _Builder {
     final system = element.library.typeSystem;
     final provider = element.library.typeProvider;
     bool fits(DartType source) => system.isSubtypeOf(source, type);
-    if (type is DynamicType || type.isDartCoreObject) {
+    if (type is DynamicType || type is VoidType || type.isDartCoreObject) {
       return fits(provider.nullType)
           ? _define(IntLiteral(1))
           : _define(_not(IsNull(value)));
@@ -141,19 +141,28 @@ extension on _Builder {
     return (name: arg.name, kind: to, value: _fromGeneral(word, to));
   }
 
-  _Argument _evaluated(Expression expression, DartType type) {
-    final kind = _kind(expression);
+  _Argument _evaluated(Expression expression, DartType type) =>
+      _incoming(expression, type).checked;
+
+  /// [Assignment](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L15920-L15965)
+  /// The expression keeps the right operand's representation, even when
+  /// a dynamic check unboxes the value for a setter or variable.
+  ({ValueId result, _Argument checked}) _incoming(
+    Expression rhs,
+    DartType type,
+  ) {
+    final kind = _kind(rhs);
     if (kind == null) throw const _OutsideSlice();
-    final value = _expression(expression, passing: true);
+    final value = _expression(rhs, passing: true);
+    final _Argument arg = (name: null, kind: kind, value: value);
     if (_inspects && _representable(kind)) {
-      return _checked(type, (
-        name: null,
-        kind: kind,
-        value: value,
-      ), source: expression.staticType);
+      return (
+        result: value,
+        checked: _checked(type, arg, source: rhs.staticType),
+      );
     }
     if (!_assignable(type, kind)) throw const _OutsideSlice();
-    return (name: null, kind: kind, value: value);
+    return (result: value, checked: arg);
   }
 
   /// A String for [value] of [kind], from its own `toString` when it has one.
@@ -325,7 +334,11 @@ extension on _Builder {
     };
     if (scalar != null) {
       _expression(operand);
-      final matches = element.library.typeSystem.isSubtypeOf(scalar, type);
+      // [Extension type tests](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.3/extension-types/feature-specification.md#L1446-L1449)
+      final matches = element.library.typeSystem.isSubtypeOf(
+        scalar,
+        type.extensionTypeErasure,
+      );
       return _define(IntLiteral(matches != inverted ? 1 : 0));
     }
     final test = _isGeneral(_general(operand), type);
@@ -336,6 +349,24 @@ extension on _Builder {
   ValueId _castGeneral(Expression operand, DartType type) {
     final arg = _evaluated(operand, type);
     return _convert(arg.value, arg.kind, _precise(type));
+  }
+
+  /// [Null check](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L1408-L1413)
+  /// An unboxed scalar is already non-null, even if its bits are zero.
+  ValueId _nonNull(Expression operand, DartType result) {
+    final kind = _kind(operand);
+    if (kind is! _Instances && !(_inspects && _representable(kind))) {
+      throw const _OutsideSlice();
+    }
+    final value = _expression(operand, passing: true);
+    if (kind is _Instances ||
+        kind == _Value.managed ||
+        kind == _Value.nullValue) {
+      _require(_define(_not(IsNull(value))), .typeError, 'TypeError');
+    }
+    return kind == _Value.managed
+        ? _fromGeneral(value, _precise(result))
+        : value;
   }
 
   ValueId _textOf(Expression node) =>
@@ -418,6 +449,9 @@ extension on _Builder {
     BinaryExpression(:final operator) when operator.lexeme == '??' => _ifNull(
       node,
     ),
+    PostfixExpression(:final operand, :final operator)
+        when executable && operator.lexeme == '!' =>
+      _nonNull(operand, node.staticType!),
     PrefixExpression(:final operator, :final operand)
         when operator.lexeme == '!' && _kind(operand) == _Value.boolean =>
       _define(WordEquals(_expression(operand), _define(IntLiteral(0)))),
@@ -432,9 +466,7 @@ extension on _Builder {
                 }.contains(_kind(expression)) =>
       _testGeneral(expression, type.type!, inverted: notOperator != null),
     AsExpression(:final expression, :final type)
-        when _inspects &&
-            _representable(_kind(expression)) &&
-            _kind(expression) != _Value.nullValue =>
+        when _inspects && _representable(_kind(expression)) =>
       _castGeneral(expression, type.type!),
     IsExpression(:final expression, :final type, :final notOperator) =>
       _typeOperation(expression, type.type!, inverted: notOperator != null),

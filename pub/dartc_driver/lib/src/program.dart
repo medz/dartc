@@ -235,10 +235,11 @@ CommandImage _linkCommand(
       ...plain,
     },
     objects: {bindingData: ?backed, ...pointers},
+    // Keep the Mach-O heap first for _compileFunction's single ADRP.
     zeroFill: {
+      ...image.zeroFill,
       if (backed == null && bindings.bytes.isNotEmpty)
         bindingData: bindings.bytes.length,
-      ...image.zeroFill,
     },
   );
   return linkNativeExecutable(

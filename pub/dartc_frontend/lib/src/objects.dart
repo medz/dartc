@@ -418,9 +418,9 @@ extension on _Builder {
     final type = setter.formalParameters.single.type;
     if (op == '=') {
       final (receivers, receiver) = _receiver(source);
-      final arg = _evaluated(rhs!, type);
+      final (result: value, checked: arg) = _incoming(rhs!, type);
       _field(receivers, receiver, source, setter, arg.value, arg.kind);
-      return arg.value;
+      return value;
     }
     if (!_int(type)) throw const _OutsideSlice();
     final (kind, receiver) = _receiver(source);
@@ -483,16 +483,6 @@ extension on _Builder {
           node.operator.lexeme,
           rightHandSide,
         );
-      case PostfixExpression(:final operand, :final operator)
-          when executable &&
-              operator.lexeme == '!' &&
-              (_kind(operand) is _Instances ||
-                  _inspects && _kind(operand) == _Value.managed):
-        final value = _expression(operand, passing: true);
-        _require(_define(_not(IsNull(value))), .typeError, 'TypeError');
-        return _kind(operand) == _Value.managed
-            ? _fromGeneral(value, _precise(node.staticType!))
-            : value;
       case PrefixExpression(:final operand, :final operator) ||
               PostfixExpression(:final operand, :final operator)
           when node is CompoundAssignmentExpression:

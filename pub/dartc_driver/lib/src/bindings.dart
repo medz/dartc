@@ -248,9 +248,17 @@ final class _Bindings(
         4 * (2 + 5 * offsets.length) < macho.pageBytes) {
       return (null, ByteData.sublistView(bytes));
     }
-    return (storage, null);
+    // Backed words precede zero-fill. The next symbol may be the heap,
+    // addressed by a single ADRP on Mach-O. Its page unit is 4 KiB.
+    final spacing = target == .macosArm64 ? aligned(bytes.length, 4096) : 0;
+    return (storage(spacing: spacing), null);
   }
 
-  DataFragment get storage =>
-      DataFragment(bytes, const {}, alignment: 8, writable: true);
+  DataFragment storage({int spacing = 0}) => DataFragment(
+    bytes,
+    const {},
+    alignment: 8,
+    spacing: spacing,
+    writable: true,
+  );
 }

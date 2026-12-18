@@ -128,6 +128,16 @@ final class _CapturePlan(
   void _write(CompoundAssignmentExpression e) {
     if (e.writeElement case final VariableElement v when v is LocalElement) {
       (writes[v] ??= []).add(e.offset);
+      // A nested assignment can run on just one edge of an expression.
+      // Its binding needs the same join semantics as a captured variable.
+      if (v.enclosingElement == owner &&
+          e is AssignmentExpression &&
+          e.operator.lexeme == '=' &&
+          e.parent is! ExpressionStatement &&
+          e.parent is! ForParts) {
+        slots.putIfAbsent(v, () => slots.length);
+        uses.putIfAbsent(v, () => e);
+      }
     }
   }
 
@@ -319,7 +329,7 @@ extension on _Builder {
     final (source, member) = _property(node);
     if (member.element case final LocalFunctionElement e
         when _inspects &&
-            _localOwner(e) == element &&
+            (_localOwner(e) == element || _sibling(e)) &&
             closures.literals.containsKey(e)) {
       return _Functions([closures.target(e)]);
     }
@@ -347,7 +357,17 @@ extension on _Builder {
     return closures.target(e.baseElement, c);
   }
 
+  bool _sibling(LocalFunctionElement target) =>
+      element is LocalFunctionElement &&
+      _localOwner(target) == _localOwner(element as LocalFunctionElement);
+
   ValueId _functionValue(Expression node, _Functions kind) {
+    if (node case SimpleIdentifier(element: final LocalFunctionElement target)
+        when _sibling(target)) {
+      // Siblings and recursive references share the incoming context,
+      // not the one created for the callee's own local declarations.
+      return _blocks.first.parameters.first;
+    }
     if (node is ConstructorReference) return _define(IntLiteral(0));
     if (node is FunctionExpression ||
         node is SimpleIdentifier && node.element is LocalFunctionElement) {

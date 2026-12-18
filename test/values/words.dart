@@ -74,6 +74,8 @@ void identity() {
   print(pass(1.25));
 }
 
+int observed = 0;
+
 void effects(int n) {
   int order = 0;
   final m = Mark(n);
@@ -87,14 +89,19 @@ void effects(int n) {
   check(step(5, null) != step(6, m), 13);
   check(order == 123456 && m.calls == 1, 14);
 
+  // The setter accepts an unboxed int, but the assignment still yields
+  // the original dynamic value. Heap activity must not change a binding.
+  check((m.calls = relay(n + 43)) == n + 43, 15);
+  observed = m.calls;
   Object? saved;
-  void set(Object? x) {
+  Object? get() => saved;
+  Object? set(Object? x) {
     saved = x;
+    return get();
   }
 
-  Object? get() => saved;
-  set(m);
-  print(get());
+  print(set(m)!);
+  check(observed == n + 43, 16);
   set('ø');
   print(get());
   set(true);

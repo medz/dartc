@@ -184,7 +184,11 @@ extension on _Builder {
       );
       if (!instances.nullable) return matches();
       final nullable =
-          test(element.library.typeProvider.nullType, target) != inverted;
+          test(
+            element.library.typeProvider.nullType,
+            target.extensionTypeErasure,
+          ) !=
+          inverted;
       return _choose(
         _define(IsNull(value)),
         () => _define(IntLiteral(nullable ? 1 : 0)),

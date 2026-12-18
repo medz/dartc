@@ -95,7 +95,7 @@ NativeObject _libraryObject(
     TextSection.assemble([...bodies, ...entries.wrappers]),
     exports: {for (final name in names) name: entries.names[name]!},
     objects: {
-      if (bindings.bytes.isNotEmpty) bindingData: bindings.storage,
+      if (bindings.bytes.isNotEmpty) bindingData: bindings.storage(),
       if (serialized)
         _exportMutex: DataFragment(
           recursiveMutexFor(entries.platform),
