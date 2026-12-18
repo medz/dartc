@@ -383,6 +383,104 @@ collections. Typed handlers can receive an integer thrown across these calls
 or distinguish an invalid argument list from an invalid argument type.
 [Capture lifetimes, dispatch and native measurements](https://github.com/medz/dartc/pull/333)
 
+### General Dart values
+
+The caller in [#360](https://github.com/medz/dartc/issues/360) passes an
+integer, a String, null or an instance to the same assertion. A successful
+check may need only a comparison. A failure can call the receiver's Dart
+code, build a message and throw. Both paths must work before optimization.
+
+At a closed call, preserve the known scalar signatures above. When different
+representations meet, [MIR](pub/dartc_ir/lib/mir.dart) makes the conversion
+explicit. A parameter, result, block argument, field or captured variable
+then holds one [general word](pub/dartc_ir/lib/ssa.dart). `Object` excludes
+null. `Object?` and `dynamic` admit it. The static type still determines
+which member checks are required. Evaluate the receiver and arguments in
+source order, then check the selected entry, including covariant parameters.
+An assignment evaluates its right operand once and returns that value even
+when storage requires a conversion. A missing selector or an argument shape
+mismatch can reach [noSuchMethod](pub/dartc_frontend/lib/src/invocations.dart).
+The call site fixes the selector and argument names. The invocation holds
+the evaluated arguments in order, with a traced layout if any can be a
+reference. A failed type check on a matched entry raises a type error.
+
+| Word in a closed SSA program | Interpretation |
+| --- | --- |
+| 0 | null |
+| 2 or 6 | false or true |
+| Odd | Signed integer `n` encoded as `2*n + 1` for `-2^62 <= n < 2^62` |
+| Nonzero, eight-byte aligned | Object with a class tag, including immutable data and numeric boxes |
+
+[Lowering](pub/dartc_lowering/lib/src/general.dart) checks an integer by
+decoding the tentative word. A larger integer or a double gets one raw
+payload word. A known double keeps all its binary64 bits in either form.
+Open calls retain the [mixed entry contract](pub/dartc_frontend/lib/src/entries.dart).
+They can forward an opaque reference without interpreting it as a closed
+word. Both use the [same heap](#heap-and-collection).
+
+The [#360](https://github.com/medz/dartc/issues/360) layout comparison on
+macOS ARM64 used 4,194,304 conversions through mutable cells. The table
+gives median milliseconds across eleven runs before scanning the cells.
+
+| Inputs | Specialized | Tagged | Discriminant and payload | Boxed |
+| --- | ---: | ---: | ---: | ---: |
+| Integers | 7.29 | 10.39 | 8.34 | 11.44 |
+| Mixed immediates and constants | — | 16.91 | 12.28 | 17.14 |
+| Including large integers and doubles | — | 17.70 | 12.85 | 16.87 |
+
+The pair trades faster decoding for twice the slot width and a second
+argument or result word. Specialization avoids conversions on known paths.
+Tagging keeps the existing one-word tracing and call contract. It needs
+no box in the first two rows, and boxes three of every eight inputs in the
+last row. These measurements compare storage choices in isolation. The
+native programs also exercise dispatch, capture and collection.
+
+[Dispatch](pub/dartc_frontend/lib/src/dispatch.dart) grows with the classes
+and scalars converted at reachable boundaries. A method reached this way
+can introduce further values. Drain the pending declarations and rebuild
+dispatchers only as the finite set of needed operations or represented
+kinds grows. [Projection](pub/dartc_optimize/lib/src/projections.dart)
+visits a connected group of block arguments once. It can replace a general
+word with a scalar only when every origin and observer agrees and the
+selected path is pure. A [checked recurrence](pub/dartc_optimize/lib/src/checked_updates.dart)
+can group equal integer updates until a possible deviation. The proof
+stops at the first repeated block, unknown test or effect. Unequal inputs,
+the exceptional iteration and any tail still execute the original checks.
+
+[Equality](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16456-L16471)
+evaluates both operands, handles null, then uses the left operand's operator.
+Even a reference compared with itself can run an override. NaN compares
+unequal to itself and the two zero signs compare equal.
+[Identity](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L8567-L8598)
+uses integer values and double bits, including zero signs and NaN payloads.
+[Constants](pub/dartc_frontend/lib/src/constants.dart) intern children before
+parents and address them by relocation. A shared child needs one visit
+even when many paths through the constant graph lead to it. [Record identity](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L773-L782)
+allows a negative answer even with matching fields. Both operands still run.
+
+[String](src/sdk/std/lib/core/string.dart#L7-L35) contains immutable UTF-16
+code units. A [String object](pub/dartc_runtime/lib/src/strings.dart)
+holds a byte count and one byte per unit if every unit fits, otherwise two.
+Concatenation widens narrow parts as needed and preserves zero padding.
+This invariant lets equality compare tag, size and payload. A UTF-8 view
+borrowed by a writer must keep its owner alive for the entire call.
+MIR retains the parts until lowering. A [single-use join](pub/dartc_optimize/lib/src/string_outputs.dart)
+of constants and integer conversions consumed only by a write can use
+frame space included in the stack bound. Adjacent literals combine before
+encoding so a surrogate pair can span two parts. The operands and any
+user conversions retain their evaluation order.
+
+- [#251](https://github.com/medz/dartc/issues/251) can use a traced slot
+  and the store barrier for heterogeneous elements.
+- [#254](https://github.com/medz/dartc/issues/254) can recover the code-unit
+  length from the byte count and width, including unpaired surrogates.
+- [#255](https://github.com/medz/dartc/issues/255) can reuse String objects
+  and the conversion and join operations for interpolation and buffering.
+- [#257](https://github.com/medz/dartc/issues/257) can use ordinary fields,
+  dispatch and propagation for error values.
+
+Each issue owns its remaining public operations.
+
 ### Top-level integer bindings
 
 A constant integer getter becomes its resolved value. Each writable
@@ -664,6 +762,24 @@ locations by the return address after branch relaxation. The collector
 walks the frames and visits globals and registered native roots too.
 An older object that acquires a young reference enters the remembered set
 through the [store barrier](pub/dartc_runtime/lib/src/barrier.dart).
+
+A [captured](pub/dartc_frontend/lib/src/closures.dart) general variable
+shares one field with all readers and writers of the binding. Its context
+has a descriptor for the traced slots. A raw integer, boolean or double in
+a scalar slot is never a root. A general slot is a candidate even when its
+current contents are immediate. The [arena test](pub/dartc_runtime/lib/src/access.dart)
+rotates the unsigned byte distance by three before comparing word indices.
+This excludes immediates, null and immutable data outside the arena before
+any header read. [Root fixtures](test/values/roots.dart) retain an object
+through just a field, a capture, a preserved register or stack slots.
+
+A [loop](pub/dartc_lowering/lib/src/young.dart) with one reservation on
+every trip and no intervening calls or external reference stores can
+keep the cursor in a block parameter. Every exit must precede the bump.
+Only the refill and the exit need the current cursor published. A refill
+may return an older hole, so its continuation reloads the actual cursor
+from the allocator. Forced collection disables reuse. A possible heap
+access, exception or unclassified value keeps the call on its owner.
 
 The [collector](pub/dartc_runtime/lib/src/collector.dart) traces without
 moving live objects. The [allocator](pub/dartc_runtime/lib/src/spans.dart)
