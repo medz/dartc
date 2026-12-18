@@ -320,7 +320,46 @@ void forwardVoidExits(
       for (final f in bodies.values)
         if (_exitsThrough(f, terminates)) f.declaration,
   };
-  bodies.updateAll((_, f) => _forwardVoid(f, known, exits));
+  bodies.updateAll(
+    (_, f) => _forwardVoid(_shareFailures(f, terminates), known, exits),
+  );
+}
+
+/// Identical terminal checks can share one diagnostic and call. A live
+/// binding, a different signature or any extra effect keeps its own exit.
+MirFunction _shareFailures(MirFunction body, Declaration service) {
+  final seen = <(String, CallSignature), BlockId>{};
+  final shared = <BlockId, BlockId>{};
+  for (final b in body.blocks.reversed) {
+    if (b.parameters.isNotEmpty ||
+        b.definitions.length != 2 ||
+        !_voidExit(b, service)) {
+      continue;
+    }
+    final (message, text) = b.definitions.first;
+    final call = b.definitions.last.$2;
+    if (text is! StringLiteral ||
+        call is! StaticCall ||
+        call.arguments.length != 1 ||
+        call.arguments.single != message) {
+      continue;
+    }
+    final key = (text.text, call.signature);
+    final block = seen.putIfAbsent(key, () => b.id);
+    if (block != b.id) shared[b.id] = block;
+  }
+  if (shared.isEmpty) return body;
+  return body.withBlocks([
+    for (final b in body.blocks)
+      if (!shared.containsKey(b.id))
+        BasicBlock(
+          b.id,
+          b.parameters,
+          b.definitions,
+          mapTransfer(b.end, (v) => v, (id) => shared[id] ?? id),
+          cold: b.cold,
+        ),
+  ]);
 }
 
 bool _exitsThrough(MirFunction f, Declaration terminates) {

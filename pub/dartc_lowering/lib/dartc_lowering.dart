@@ -82,6 +82,7 @@ final class _Lowering(
 
   late final _regions = function.regions(heapCalls);
   late final _youngIn = _youngAtEntry();
+  late final _bump = everyAllocation || _frames != null ? null : _loopCursor();
   late final _packed = _bitArrays(function);
   late final _lastFields = _lastReads(function);
   late List<(ValueId, WordOp)> _definitions;
@@ -171,6 +172,9 @@ final class _Lowering(
     );
     _bindingBase = null;
     _heapBase = null;
+    if (_bump case final loop? when loop.header == block.id) {
+      _segmentParameters = [..._segmentParameters, loop.cursor];
+    }
     _covered = _frames == null ? {..._youngIn[block.id]!} : {};
     _allocation = null;
     final regions = everyAllocation || _area != null
@@ -215,7 +219,15 @@ final class _Lowering(
     }
     _definitions.addAll(_clearing());
     var end = _lowerTransfer(block.end, _add);
-    if (end is Jump) end = _walk(end);
+    if (end is Jump) {
+      if (_bump case final loop? when end.edge.block == loop.header) {
+        final cursor = block == function.blocks.first
+            ? _add(LoadWord(_add(DataAddress(heapState)), .word, youngCursor))
+            : loop.next;
+        end = Jump(Edge(loop.header, [...end.edge.arguments, cursor]));
+      }
+      end = _walk(end);
+    }
     if (_result case final result?
         when end is Return && function.signature.recordResult != 0) {
       final source = end.value, fields = _records[source];
@@ -275,39 +287,6 @@ final class _Lowering(
       _add(StoreWord(id, _number(tag), .word));
       _covered.add(id);
     }
-  }
-
-  /// Both the bump and the refill paths yield the first byte of a grant.
-  /// The batch loop writes a tag at the start of every object itself.
-  ValueId _reserve(ValueId id, int tag, ValueId bytes, {bool batch = false}) {
-    final heap = _heapBase ??= _add(DataAddress(heapState));
-    final cursor = _add(LoadWord(heap, .word, youngCursor));
-    final after = _add(AddI64(cursor, bytes));
-    final limit = _add(LoadWord(heap, .word, youngLimit));
-    final full = _add(SignedLessI64(limit, after));
-    final fast = _label(), slow = _label();
-    final join = _label();
-    _split(Branch(full, Edge(slow), Edge(fast)), fast, const []);
-    _add(StoreWord(heap, after, .word, youngCursor));
-    if (!batch) _add(StoreWord(cursor, _number(tag), .word));
-    _split(Jump(Edge(join, [cursor])), join, [id]);
-    final tagged = _fresh(), made = _fresh();
-    final collecting = <(ValueId, WordOp)>[
-      (tagged, ConstI64(tag)),
-      (
-        made,
-        CallDirect(
-          allocateObject,
-          [tagged, bytes],
-          signature: const CallSignature(returnsReference: true),
-          collects: true,
-        ),
-      ),
-    ];
-    _cold.add((_blocks.length, slow, collecting, Jump(Edge(join, [made]))));
-    _allocation = (object: id, before: _covered, slow: collecting);
-    _covered = {id};
-    return id;
   }
 
   void _writeFields(ValueId area, int width, ValueId Function(int) field) {

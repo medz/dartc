@@ -32,6 +32,7 @@ final class _Builder(
   _Iteration? _iteration;
   final _locals = <Element, ValueId>{};
   final _byteLists = <Element, _ByteList>{};
+  late final _strings = <ValueId, ({bool wide, int? bytes})>{};
   final _kinds = <Element, _Kind>{};
   // A scope retains bindings, not their initial values. The receiver has
   // no variable element and never changes.

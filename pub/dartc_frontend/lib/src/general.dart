@@ -168,20 +168,14 @@ extension on _Builder {
   /// A String for [value] of [kind], from its own `toString` when it has one.
   ValueId _stringOf(ValueId value, _Kind? kind) => switch (kind) {
     _Value.string => value,
-    _Value.floating => _define(
-      StaticCall(floatingString, [
+    _Value.floating => _decimal(floatingString, value),
+    _Value.integer => _decimal(integerString, value),
+    _Value.boolean => _narrowString(
+      _choose(
         value,
-      ], signature: stringSignatures[floatingString]!),
-    ),
-    _Value.integer => _define(
-      StaticCall(integerString, [
-        value,
-      ], signature: stringSignatures[integerString]!),
-    ),
-    _Value.boolean => _choose(
-      value,
-      () => _stringConstant('true'),
-      () => _stringConstant('false'),
+        () => _stringConstant('true'),
+        () => _stringConstant('false'),
+      ),
     ),
     _Value.nullValue => _stringConstant('null'),
     _Value.managed || _Instances() when _inspects => _generalCall(
@@ -191,37 +185,74 @@ extension on _Builder {
     _ => throw const _OutsideSlice(),
   };
 
-  ValueId _stringConstant(String text) => _define(sources._string(text));
+  ValueId _decimal(Declaration service, ValueId value) => _narrowString(
+    _define(
+      StaticCall(service, [value], signature: stringSignatures[service]!),
+    ),
+  );
 
-  /// One fresh String with the units of [parts] in order. A part narrows
-  /// the result only when every part is narrow.
+  ValueId _narrowString(ValueId value) {
+    _strings[value] = (wide: false, bytes: null);
+    return value;
+  }
+
+  ValueId _stringConstant(String text) {
+    final ref = sources._string(text);
+    final id = _define(ref);
+    final wide = sources._constants.data[ref.symbol]!.tag == _tags.wide;
+    _strings[id] = (wide: wide, bytes: text.length << (wide ? 1 : 0));
+    return id;
+  }
+
+  /// Literal text has a known width and byte count. Decimal output is
+  /// always narrow. Only other parts need to inspect a class tag.
   ValueId _concatenate(List<ValueId> parts) {
     if (parts.length == 1) return parts.single;
-    final zero = _define(IntLiteral(0)),
-        wideTag = _define(IntLiteral(_tags.wide));
-    final sizes = <ValueId>[], wide = <ValueId>[];
-    var anyWide = zero;
-    for (final part in parts) {
-      sizes.add(_define(ReadField(part, 1)));
-      wide.add(_define(WordEquals(_define(ClassTag(part)), wideTag)));
-      anyWide = _define(IntAdd(anyWide, wide.last));
-    }
-    final widened = _define(_not(WordEquals(anyWide, zero)));
+    final wide = parts.any((p) => _strings[p]?.wide == true);
+    late final tag = _define(IntLiteral(_tags.narrow));
+    final narrow = {
+      for (final part in parts)
+        if (!_strings.containsKey(part))
+          part: _define(WordEquals(_define(ClassTag(part)), tag)),
+    };
+    final widen = wide || narrow.isEmpty
+        ? null
+        : _define(
+            WordEquals(
+              narrow.values.reduce((a, b) => _define(IntAnd(a, b))),
+              _define(IntLiteral(0)),
+            ),
+          );
     final starts = <ValueId>[];
+    final zero = _define(IntLiteral(0));
     var total = zero;
-    for (final (i, size) in sizes.indexed) {
+    for (final part in parts) {
       starts.add(total);
-      // A narrow part takes two bytes a unit in a wide result.
-      final narrow = _define(WordEquals(wide[i], zero));
-      final grows = _define(IntAnd(widened, narrow));
-      final doubled = _define(IntAdd(size, _define(IntMultiply(grows, size))));
-      total = _define(IntAdd(total, doubled));
+      final known = _strings[part];
+      var size = switch (known?.bytes) {
+        final n? => _define(IntLiteral(n)),
+        null => _define(ReadField(part, 1)),
+      };
+      if (known?.wide != true && (wide || widen != null)) {
+        // A narrow part takes two bytes a unit in a wide result.
+        final grows = switch ((narrow[part], widen)) {
+          (final n?, final w?) => _define(IntAnd(n, w)),
+          (final n, final w) => n ?? w,
+        };
+        size = _define(
+          IntAdd(
+            size,
+            grows == null ? size : _define(IntMultiply(grows, size)),
+          ),
+        );
+      }
+      total = total == zero ? size : _define(IntAdd(total, size));
     }
-    final result = _choose(
-      widened,
-      () => _define(NewByteList(_tags.wide, total)),
-      () => _define(NewByteList(_tags.narrow, total)),
-    );
+    ValueId make(int tag) => _define(NewByteList(tag, total));
+    final result = widen == null
+        ? make(wide ? _tags.wide : _tags.narrow)
+        : _choose(widen, () => make(_tags.wide), () => make(_tags.narrow));
+    if (widen == null) _strings[result] = (wide: wide, bytes: null);
     for (final (i, part) in parts.indexed) {
       _define(
         StaticCall(copyString, [

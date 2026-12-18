@@ -329,7 +329,6 @@ int _runningSum(int n) {
 String _source({required bool mixed}) {
   String once(String effect) =>
       mixed ? 'do { $effect } while (false);' : effect;
-  final reference = mixed ? 'Object?' : 'Op';
   final caller = (mixed ? _mixedCaller : _calls).replaceFirst(
     'observedValue(n)',
     mixed ? 'observedValue(n) as int' : 'observedValue(n)',
@@ -364,14 +363,14 @@ Add freshAdd(int i) { ${once('return Add(i);')} }
 $_loops
 int route(Op op, int n) => op.apply(n + 1) + n;
 
-$reference pick({required $reference z, bool swap = true, required $reference a}) {
+Object? pick({required Object? z, bool swap = true, required Object? a}) {
   ${once('if (swap) return a;')}
   return z;
 }
-$reference relayObject($reference first, {required $reference second}) =>
+Object? relayObject(Object? first, {required Object? second}) =>
     pick(a: second, z: first);
 final class Holder(final int n) {
-  $reference choose($reference first, {required $reference other}) =>
+  Object? choose(Object? first, {required Object? other}) =>
       n == 0 ? other : first;
 }
 int checked(int n) {
@@ -443,6 +442,13 @@ const _calls = '''
   print(report(n + 400));
   final b = Scale(9);
   print(identical(relayObject(a, second: b), b) ? 1 : 0);
+  // Exercise the same declared Object? entry both ways with several
+  // representations. The caller owns the words throughout a mixed call.
+  if (!identical(relayObject(b, second: '水'), '水')) throw 1;
+  if (!identical(relayObject(false, second: n), n)) throw 2;
+  if (!identical(relayObject(n, second: -0.0), -0.0)) throw 3;
+  if (!identical(relayObject(-0.0, second: true), true)) throw 4;
+  if (relayObject(true, second: null) != null) throw 5;
   print(identical(Holder(n).choose(a, other: b), b) ? 1 : 0);
   print(twice(n));
   print(key(a) == a.hashCode ? 1 : 0);
