@@ -7,39 +7,14 @@ const _sum = (library: 'test', name: 'sum');
 
 void main() {
   test('code after a chained loop reads the chain', _chainExit);
+  test('a header with an effect keeps its loop', _effectfulHeader);
   test('a counted trip that changes nothing exits the loop', _idleTrip);
 }
 
 /// `for (var i = 1; i <= n; i++) head = Node(i, head); return head;`
 /// The return reads the header's value directly, not through the exit.
 void _chainExit() {
-  const v = ValueId.new, b = BlockId.new;
-  final optimized = MirFunction(_sum, [
-    BasicBlock(
-      b(0),
-      [v(0)],
-      [(v(1), IntLiteral(1)), (v(2), NullLiteral())],
-      Jump(Edge(b(1), [v(1), v(2)])),
-    ),
-    BasicBlock(
-      b(1),
-      [v(3), v(4)],
-      [
-        (v(5), IntLess(v(0), v(3))),
-        (v(6), IntLiteral(0)),
-        (v(7), WordEquals(v(5), v(6))),
-      ],
-      Branch(v(7), Edge(b(2)), Edge(b(3))),
-    ),
-    BasicBlock(b(2), [], [
-      (v(8), NewInstance(5, 2, storage: .heap)),
-      (v(9), WriteField(v(8), 0, v(3))),
-      (v(10), WriteField(v(8), 1, v(4), reference: true)),
-      (v(11), IntLiteral(1)),
-      (v(12), IntAdd(v(3), v(11))),
-    ], Jump(Edge(b(1), [v(12), v(8)]))),
-    BasicBlock(b(3), [], [], Return(v(4))),
-  ], signature: const CallSignature(returnsReference: true)).optimize();
+  final optimized = _chainLoop().optimize();
   final blocks = {for (final b in optimized.blocks) b.id: b};
   final chained = optimized.blocks.singleWhere(
     (b) => b.definitions.any((d) => d.$2 is NewChain),
@@ -102,4 +77,49 @@ void _idleTrip() {
     (counted.blocks.firstWhere((x) => x.id == b(2)).end as Branch).yes.block,
     b(4),
   );
+}
+
+/// The loop of [_chainExit], with [effect] at the start of its header.
+MirFunction _chainLoop([(ValueId, MirOp)? effect]) {
+  const v = ValueId.new, b = BlockId.new;
+  return MirFunction(_sum, [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [(v(1), IntLiteral(1)), (v(2), NullLiteral())],
+      Jump(Edge(b(1), [v(1), v(2)])),
+    ),
+    BasicBlock(
+      b(1),
+      [v(3), v(4)],
+      [
+        ?effect,
+        (v(5), IntLess(v(0), v(3))),
+        (v(6), IntLiteral(0)),
+        (v(7), WordEquals(v(5), v(6))),
+      ],
+      Branch(v(7), Edge(b(2)), Edge(b(3))),
+    ),
+    BasicBlock(b(2), [], [
+      (v(8), NewInstance(5, 2, storage: .heap)),
+      (v(9), WriteField(v(8), 0, v(3))),
+      (v(10), WriteField(v(8), 1, v(4), reference: true)),
+      (v(11), IntLiteral(1)),
+      (v(12), IntAdd(v(3), v(11))),
+    ], Jump(Edge(b(1), [v(12), v(8)]))),
+    BasicBlock(b(3), [], [], Return(v(4))),
+  ], signature: const CallSignature(returnsReference: true));
+}
+
+/// The header runs once per condition test, so its effect cannot collapse
+/// into one chain.
+void _effectfulHeader() {
+  const v = ValueId.new;
+  final word = (getter: (library: 'test', name: 'count'), bound: false);
+  final optimized = _chainLoop((v(13), WriteBinding(word, v(3)))).optimize();
+  final ops = [
+    for (final b in optimized.blocks) ...b.definitions.map((d) => d.$2),
+  ];
+  expect(ops.whereType<NewChain>(), isEmpty);
+  expect(ops.whereType<WriteBinding>(), hasLength(1));
 }

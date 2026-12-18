@@ -118,6 +118,9 @@ _ChainStep? _chainStepOf(_LoopGraph graph, BasicBlock<MirOp> header) {
           )
           when right == i &&
               from == i &&
+              header.definitions.every(
+                (d) => d.$1 == less || d.$1 == condition || d.$1 == zero,
+              ) &&
               !header.parameters.contains(n) &&
               ![
                 ...header.definitions,
