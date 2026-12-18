@@ -169,17 +169,23 @@ extension on _Builder {
     if (_inspects) {
       if (node == _tested?.source) return _tested!.kind;
       if (_firstGuard(node) != null) return _Value.managed;
+      // A shortened access has a nullable result, but on this edge
+      // the field still supplies its own unboxed word.
+      if (node
+          case PropertyAccess(
+                propertyName: SimpleIdentifier(
+                  element: final GetterElement get,
+                ),
+              ) ||
+              CompoundAssignmentExpression(readElement: final GetterElement get)
+          when node == _tested?.terminal && _hasReceiver(get)) {
+        return _precise(get.returnType);
+      }
     }
     return _ordinaryKind(node);
   }
 
   _Kind? _ordinaryKind(Expression node) => switch (node) {
-    PropertyAccess(
-      propertyName: SimpleIdentifier(element: final GetterElement get),
-    ) ||
-    CompoundAssignmentExpression(readElement: final GetterElement get)
-        when node == _tested?.terminal && _hasReceiver(get) =>
-      _precise(get.returnType),
     MethodInvocation(
       target: final source?,
       methodName: SimpleIdentifier(name: 'toString'),
