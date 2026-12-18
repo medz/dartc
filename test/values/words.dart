@@ -152,6 +152,13 @@ void shorted(Mark? mark, dynamic reader) {
   } else {
     check(old == 0 && mark.calls == 1, 27);
     check(text == '1' && next == 1, 28);
+    try {
+      reader.read(next++, next++);
+    } on NoSuchMethodError {
+      check(next == 3, 29);
+      return;
+    }
+    throw 30;
   }
 }
 

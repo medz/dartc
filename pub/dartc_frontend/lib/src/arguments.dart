@@ -52,6 +52,12 @@ extension on _Builder {
     _current = pass;
   }
 
+  Never _callError(_ExceptionKind kind, String name) {
+    if (!_inspects) _raise(kind, _define(IntLiteral(0)));
+    _failedCheck(kind, name);
+    throw const _Abrupt();
+  }
+
   void _failedCheck(_ExceptionKind kind, String name) {
     if (_catchBits & kind.bit != 0) {
       _exceptionExit(kind, _define(IntLiteral(0)));

@@ -130,13 +130,14 @@ extension on _Builder {
 
   /// Bind only after evaluating every argument in source order. Defaults and
   /// requiredness belong to the selected function, including its override.
+  /// [Binding actuals](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13330-L13369)
   List<_Argument> _bindArguments(
     ExecutableElement target,
     List<_Argument> args, {
     bool dynamicCall = false,
   }) {
-    Never mismatch(_ExceptionKind error) {
-      if (dynamicCall) _raise(error, _define(IntLiteral(0)));
+    Never mismatch() {
+      if (dynamicCall) _absentMember();
       throw const _OutsideSlice();
     }
 
@@ -151,7 +152,7 @@ extension on _Builder {
     };
     if (pos.length > params.where((p) => p.isPositional).length ||
         named.keys.any((n) => !params.any((p) => p.isNamed && p.name == n))) {
-      mismatch(_ExceptionKind.missingMethod);
+      mismatch();
     }
     var i = 0;
     final bound = <_Argument>[];
@@ -165,7 +166,7 @@ extension on _Builder {
       if (arg != null) {
         bound.add(arg);
       } else {
-        if (p.isRequired) mismatch(_ExceptionKind.missingMethod);
+        if (p.isRequired) mismatch();
         bound.add(_default(p));
       }
     }
@@ -191,7 +192,7 @@ extension on _Builder {
       throw const _OutsideSlice();
     }
     if (dynamicCall && _int(type) && _certainlyNotInt(arg.kind)) {
-      _raise(_ExceptionKind.typeError, _define(IntLiteral(0)));
+      _callError(.typeError, 'TypeError');
     }
     final checked = _checked(type, arg);
     if (_specialized(formal)) return checked;

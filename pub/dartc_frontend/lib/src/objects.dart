@@ -308,7 +308,13 @@ extension on _Builder {
         if (resolved != null) throw const _OutsideSlice();
         return _missing(target, types, receiver, call.methodName.name, args);
       }
-      final result = _callMember(target, types, receiver, args);
+      final result = _callMember(
+        target,
+        types,
+        receiver,
+        args,
+        dynamicCall: _inspects && resolved == null,
+      );
       final to = _inspects ? _kind(call) : null;
       return _adjustResult(target, result, to);
     });

@@ -179,10 +179,7 @@ extension on _Builder {
 /// Dynamic selection can only use source implementations when a public
 /// core member with the same name cannot intercept the call.
 extension on _Builder {
-  Never _absentMember() {
-    _failedCheck(.missingMethod, 'NoSuchMethodError');
-    throw const _Abrupt();
-  }
+  Never _absentMember() => _callError(.missingMethod, 'NoSuchMethodError');
 
   _Instances _dynamicTargets(
     _Kind? kind,
