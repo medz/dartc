@@ -178,6 +178,8 @@ extension on _Builder {
       ),
     ),
     _Value.nullValue => _stringConstant('null'),
+    _Instances(classes: [final c], nullable: false) when _inspects =>
+      _instanceText(c, value),
     _Value.managed || _Instances() when _inspects => _generalCall(
       _toStringGeneral,
       [_toGeneral(value, kind)],

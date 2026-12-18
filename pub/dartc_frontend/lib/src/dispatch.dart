@@ -78,6 +78,22 @@ extension on _Builder {
       (_tags.floating, Scalar.floating),
   ];
 
+  ValueId _instanceText(_Class c, ValueId receiver) {
+    final method = _sourceMember(c, 'toString');
+    if (method != null) return _invoke(c, method, receiver);
+    if (c.element case final EnumElement e) {
+      return _selectByTag(
+        e.constants.length,
+        () => _define(ReadField(receiver, 0)),
+        (i) => i,
+        (lo, hi) => hi == lo + 1
+            ? _stringConstant('${e.name}.${e.constants[lo].name}')
+            : null,
+      );
+    }
+    return _stringConstant("Instance of '${c.element.name}'");
+  }
+
   void _toStringBody() {
     final tags = _tags;
 
@@ -118,22 +134,7 @@ extension on _Builder {
       });
     }
     for (final c in _covered) {
-      _test(tag, [c.tag], () {
-        final m = _sourceMember(c, 'toString');
-        if (m != null) {
-          _exit(_invoke(c, m, value));
-        } else if (c.element case final EnumElement e) {
-          final index = _define(ReadField(value, 0));
-          ValueId label(int i) => text('${e.name}.${e.constants[i].name}');
-          final last = e.constants.length - 1;
-          for (var i = 0; i < last; i++) {
-            _test(index, [i], () => _exit(label(i)));
-          }
-          _exit(label(last));
-        } else {
-          _exit(text("Instance of '${c.element.name}'"));
-        }
-      });
+      _test(tag, [c.tag], () => _exit(_instanceText(c, value)));
     }
     // The only remaining inhabitant is null.
     _exit(text('null'));
