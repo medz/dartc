@@ -125,16 +125,25 @@ final class _CapturePlan(
 
   final writes = <VariableElement, List<int>>{};
 
+  int _tryStart = -1;
+
+  @override
+  void visitTryStatement(TryStatement node) {
+    final outer = _tryStart;
+    _tryStart = node.offset;
+    super.visitTryStatement(node);
+    _tryStart = outer;
+  }
+
   void _write(CompoundAssignmentExpression e) {
     if (e.writeElement case final VariableElement v when v is LocalElement) {
       (writes[v] ??= []).add(e.offset);
-      // A nested assignment can run on just one edge of an expression.
-      // Its binding needs the same join semantics as a captured variable.
+      // An expression or handler can join paths with different writes.
+      // Keep the last successful assignment in a shared slot so an
+      // exception during a later check still observes the old value.
+      final nested = e.parent is! ExpressionStatement && e.parent is! ForParts;
       if (v.enclosingElement == owner &&
-          e is AssignmentExpression &&
-          e.operator.lexeme == '=' &&
-          e.parent is! ExpressionStatement &&
-          e.parent is! ForParts) {
+          (nested || v.firstFragment.offset < _tryStart)) {
         slots.putIfAbsent(v, () => slots.length);
         uses.putIfAbsent(v, () => e);
       }

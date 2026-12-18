@@ -115,6 +115,16 @@ void effects(int n) {
     check(order == 1234, 22);
   }
 
+  int? last = n;
+  try {
+    last = relay(9);
+    last = relay('bad');
+  } on TypeError {
+    check(last == 9, 24);
+    last = n + 11;
+  }
+  check(last == n + 11, 25);
+
   observed = m.calls;
   Object? saved;
   Object? get() => saved;
