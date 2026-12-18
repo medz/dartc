@@ -109,6 +109,18 @@ final class _Lowering(
   /// cold block that calls the allocator when the hole is full follows the
   /// block that branches to it.
   final _blocks = <BasicBlock<WordOp>>[];
+  late final _wordUses = () {
+    final counts = <ValueId, int>{};
+    void use(ValueId v) => counts[v] = (counts[v] ?? 0) + 1;
+    for (final block in _blocks) {
+      for (final (_, op) in block.definitions) {
+        operandsOf(op).forEach(use);
+      }
+      block.end.inputs.forEach(use);
+    }
+    return counts;
+  }();
+
   final _cold = <(int, BlockId, List<(ValueId, WordOp)>, Transfer)>[];
   late BlockId _segment, _sourceBlock;
   var _coldSource = false;

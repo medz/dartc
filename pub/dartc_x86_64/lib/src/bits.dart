@@ -208,22 +208,30 @@ extension on _Emitter {
       if (test is! EqualI64 ||
           test.left != id ||
           _immediate(test.right) != 0 ||
-          mask == null ||
-          mask < 0 ||
-          mask > 255) {
+          mask == null) {
         return false;
       }
       final input = _read(op.left, _tmp);
+      void testMask() {
+        if (mask >= 0 && mask <= 255) {
+          a.testByteImmediate(input, mask);
+        } else {
+          // The 64-bit form sign extends its 32-bit immediate.
+          a._reg(0xf7, 0, input, wide: mask < 0);
+          a._int32(mask);
+        }
+      }
+
       // Zeroing the result before TEST preserves its flags for CMOV.
-      // Both the tested byte and the alternative must still be readable.
+      // Both the tested word and the alternative must still be readable.
       if (_immediate(use.ifTrue) == 0 &&
           d != input &&
           alloc.locations[use.ifFalse] != Location.inRegister(d)) {
         a._reg(0x31, d, d, wide: false);
-        a.testByteImmediate(input, mask);
+        testMask();
         a.moveIf(.notEqual, d, _read(use.ifFalse, _other));
       } else {
-        a.testByteImmediate(input, mask);
+        testMask();
         _select(d, use.ifTrue, use.ifFalse, .equal);
       }
     } else {

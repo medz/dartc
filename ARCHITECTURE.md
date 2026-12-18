@@ -447,7 +447,14 @@ dispatchers only as the finite set of needed operations or represented
 kinds grows. [Projection](pub/dartc_optimize/lib/src/projections.dart)
 visits a connected group of block arguments once. It can replace a general
 word with a scalar only when every origin and observer agrees and the
-selected path is pure. A [checked recurrence](pub/dartc_optimize/lib/src/checked_updates.dart)
+selected path is pure. When the next iteration consumes that scalar,
+[lowering](pub/dartc_lowering/lib/src/choices.dart) can select between
+private, effect-free arms. If equality tests and a default cover the
+combinations of a bit mask one for one, each level of a balanced decision
+tests one bit. This shortens the chain without adding selects or a table.
+Shared conditions and sparse choices keep their original tests.
+
+A [checked recurrence](pub/dartc_optimize/lib/src/checked_updates.dart)
 can group equal integer updates until a possible deviation. The proof
 stops at the first repeated block, unknown test or effect. Unequal inputs,
 the exceptional iteration and any tail still execute the original checks.
