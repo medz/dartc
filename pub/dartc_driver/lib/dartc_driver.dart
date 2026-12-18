@@ -247,7 +247,7 @@ final class ObjectPlan(
   /// C receives and passes only scalars, so no Dart object outlives an
   /// export call. The collector walks Dart frames up to the first return
   /// address outside this object's frame table, which is the C caller.
-  /// The heap is one per process and the export lock orders every entry.
+  /// The library owns one heap, and its export lock orders every entry.
   Future<NativeObject?> library(
     List<CExport<Object?>> entries, {
     SsaObjectContract? contract,

@@ -832,10 +832,12 @@ An object or static library can allocate in its exported Dart bodies.
 C passes and receives only scalars, so no Dart object outlives an export
 call and C holds no reference the collector must find. The collector walks
 Dart frames from the allocation outwards and stops at the first return
-address outside the library's frame table, which is the C caller. The heap
-is one per process. The export mutex orders every entry, so one thread at a
-time owns the heap, and a worker started inside an export receives only
-scalar work. A C frame between Dart frames needs native callbacks
+address outside the library's frame table, which is the C caller. Each
+library has one heap and one export mutex, however many threads call it.
+Two libraries linked into one host keep separate heaps that share no
+objects, and their memory adds up. The export mutex orders every entry, so
+one thread at a time owns the heap, and a worker started inside an export
+receives only scalar work. A C frame between Dart frames needs native callbacks
 ([#270](https://github.com/medz/dartc/issues/270)). Native handles that keep
 objects alive across calls belong to [#271](https://github.com/medz/dartc/issues/271).
 
