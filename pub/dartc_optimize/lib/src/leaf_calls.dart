@@ -145,6 +145,13 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
       // An ordinary call saves its argument bindings, call and return.
       // Expansion copies only the callee's definitions.
       var saved = 0;
+      // Expose a loop recurrence when its arithmetic has one caller.
+      // Inlining replaces the sole copy of the update.
+      final carried = switch (block.end) {
+        Jump(:final edge) when edge.block.index <= block.id.index =>
+          edge.arguments,
+        _ => const <ValueId>[],
+      };
       final localCells = <ValueId>{};
       ValueId? latest;
       for (final (id, op) in block.definitions) {
@@ -168,6 +175,9 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
                     op.arguments.any(localCells.contains)) &&
                 (expose && _uses[op.target] == 1 ||
                     inner.length <= 2 + op.arguments.length ||
+                    _uses[op.target] == 1 &&
+                        carried.contains(id) &&
+                        inner.every((d) => _arithmetic(d.$2)) ||
                     fresh != null &&
                         op.arguments.firstOrNull == fresh &&
                         callee.initializes &&

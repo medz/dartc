@@ -304,6 +304,7 @@ void forwardVoidExits(
   Map<Declaration, MirFunction> bodies, {
   required Set<Declaration> returnsNull,
   required Declaration terminates,
+  bool exitsProcess = false,
 }) {
   final known = {
     ...returnsNull,
@@ -312,7 +313,25 @@ void forwardVoidExits(
           f.blocks.every((b) => b.end is! Return || _voidExit(b, terminates)))
         f.declaration,
   };
-  bodies.updateAll((_, f) => _forwardVoid(f, known));
+  // A batched command returns an error to its owner. Only the standalone
+  // service exits the process, so only it can end a caller's continuation.
+  final exits = <Declaration>{
+    if (exitsProcess)
+      for (final f in bodies.values)
+        if (_exitsThrough(f, terminates)) f.declaration,
+  };
+  bodies.updateAll((_, f) => _forwardVoid(f, known, exits));
+}
+
+bool _exitsThrough(MirFunction f, Declaration terminates) {
+  bool exits(MirOp op) => op is StaticCall && op.target == terminates;
+  var found = false;
+  for (final b in f.blocks) {
+    if (b.end is! Return) continue;
+    if (!b.definitions.any((d) => exits(d.$2))) return false;
+    found = true;
+  }
+  return found;
 }
 
 // A proven null uses the same word and return register for both a
@@ -327,9 +346,13 @@ bool _voidExit(BasicBlock<MirOp> b, [Declaration? terminates]) =>
       _ => false,
     };
 
-MirFunction _forwardVoid(MirFunction f, Set<Declaration> known) {
+MirFunction _forwardVoid(
+  MirFunction f,
+  Set<Declaration> known,
+  Set<Declaration> exits,
+) {
   if (!_wordResult(f.signature)) return f;
-  late final exits = {
+  late final voidBlocks = {
     for (final b in f.blocks)
       if (b.definitions.length == 1 && _voidExit(b)) b.id,
   };
@@ -338,12 +361,18 @@ MirFunction _forwardVoid(MirFunction f, Set<Declaration> known) {
     final defs = b.definitions;
     final last = switch (b.end) {
       Return() when _voidExit(b) => defs.length - 2,
-      Jump(:final edge) when exits.contains(edge.block) => defs.length - 1,
+      Jump() => defs.length - 1,
       _ => -1,
     };
     if (last < 0) continue;
     if (defs[last] case (final id, StaticCall(:final target, :final signature))
-        when known.contains(target) && _wordResult(signature)) {
+        when _wordResult(signature)) {
+      final end = b.end;
+      if (!exits.contains(target) &&
+          (!known.contains(target) ||
+              end is Jump && !voidBlocks.contains(end.edge.block))) {
+        continue;
+      }
       changed ??= [...f.blocks];
       changed[i] = BasicBlock(
         b.id,

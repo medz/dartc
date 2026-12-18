@@ -149,6 +149,7 @@ final class _Codegen(
           bodies,
           returnsNull: const {consoleLine, decimalLine},
           terminates: commandError,
+          exitsProcess: !batch && mode != .direct,
         );
       }
       if (_signatures != null) _verifyPrepared(bodies.values);

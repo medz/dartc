@@ -72,6 +72,8 @@ void main() {
   test('a reference stays live once the container escapes', _references);
   test('a new receiver is non-null after forwarding its field', _assertion);
   test('a dispatched read survives only independent stores', _dispatch);
+  test('all paths must agree on a fresh field', _freshJoin);
+  test('only a process exit can cut the error continuation', _exits);
   test('an opaque call invalidates the binding at the back edge', _binding);
   test(
     'binding aliases follow dominance even in reverse block order',
@@ -358,4 +360,62 @@ void _reverseAliases() {
   final optimized = body.optimize();
   expect(optimized.indexDefinitions().values.whereType<ReadBinding>(), isEmpty);
   expect((optimized.blocks[1].end as Return).value, v(0));
+}
+
+void _freshJoin() {
+  const v = ValueId.new, b = BlockId.new;
+  MirFunction read(bool replace) => MirFunction(_sum, [
+    BasicBlock(
+      b(0),
+      [v(0), v(1)],
+      [(v(2), NewInstance(4, 1)), (v(3), WriteField(v(2), 0, v(0)))],
+      Branch(v(1), Edge(b(1)), Edge(b(2))),
+    ),
+    BasicBlock(b(1), [], [
+      if (replace) (v(4), WriteField(v(2), 0, v(1))),
+    ], Jump(Edge(b(2)))),
+    BasicBlock(b(2), [], [(v(5), ReadField(v(2), 0))], Return(v(5))),
+  ]).optimize();
+  expect((read(false).blocks.last.end as Return).value, v(0));
+  expect((read(true).blocks.last.end as Return).value, v(5));
+}
+
+void _exits() {
+  const v = ValueId.new, b = BlockId.new;
+  const fail = (library: 'test', name: 'fail');
+  const stop = (library: 'test', name: 'stop');
+  final bodies = {
+    fail: MirFunction(fail, [
+      BasicBlock(
+        b(0),
+        [v(0)],
+        [
+          (v(1), StaticCall(stop, [v(0)])),
+          (v(2), KeepAlive(v(0))),
+        ],
+        Return(v(1)),
+      ),
+    ]),
+    _sum: MirFunction(_sum, [
+      BasicBlock(
+        b(0),
+        [v(0)],
+        [
+          (v(1), StaticCall(fail, [v(0)])),
+        ],
+        Jump(Edge(b(1))),
+      ),
+      BasicBlock(b(1), [], [(v(2), IntLiteral(42))], Return(v(2))),
+    ]),
+  };
+  for (final exits in [false, true]) {
+    forwardVoidExits(
+      bodies,
+      returnsNull: {},
+      terminates: stop,
+      exitsProcess: exits,
+    );
+    expect(bodies[_sum]!.blocks, hasLength(exits ? 1 : 2));
+    expect(bodies[fail]!.blocks.single.definitions.last.$2, isA<KeepAlive>());
+  }
 }
