@@ -328,6 +328,20 @@ void _integerTests() {
 
   test('the base and scaled index can name the same factor', _scaled);
 
+  test('a shared multiplicand and addend need only the shift', () {
+    const id = (library: 'test', name: 'scaled');
+    final f = WordBuilder(id), b = f.block(1);
+    final x = b.parameters.single;
+    final product = b.add(MulI64(x, b.number(15)));
+    b.end = Return(b.add(AddI64(product, x)));
+    final code = compileFunction(f.finish(), id.name, (d) => d.name);
+    final expected = X64Assembler()
+      ..mov(X64Assembler.rax, X64Assembler.rdi)
+      ..shiftImmediate(.shl, X64Assembler.rax, 4)
+      ..ret();
+    expect(code.code, expected.finish().text.bytes);
+  });
+
   test('an unobserved product and offset share a single address', () {
     const id = (library: 'test', name: 'update');
     final f = WordBuilder(id), b = f.block(1);

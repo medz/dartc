@@ -154,11 +154,15 @@ extension on _Emitter {
     final d = place.isRegister ? place.register : _tmp;
     if (op is MulI64 && use is AddI64 && use.left == id) {
       final factor = _immediate(op.right);
-      final shift = factor == null ? null : _shift(factor - 1);
+      if (factor == null) return false;
+      final shift = _shift(factor - 1);
       final offset = _immediate(use.right);
-      if (shift == null || shift > 3 || offset == null) return false;
-      final n = _read(op.left, _tmp);
-      a.lea(d, Memory(n, index: n, shift: shift, offset: offset));
+      if (shift != null && shift <= 3 && offset != null) {
+        final n = _read(op.left, _tmp);
+        a.lea(d, Memory(n, index: n, shift: shift, offset: offset));
+      } else if (!_shiftSum(d, id, op.left, factor, use.right)) {
+        return false;
+      }
     } else if (op is AddI64 && use is AddI64 && use.left == id) {
       final offset = _immediate(use.right);
       if (offset == null || _immediate(op.right) != null) return false;
@@ -198,6 +202,39 @@ extension on _Emitter {
       return false;
     }
     if (!place.isRegister) _store(d, place.slot);
+    return true;
+  }
+
+  // (2^k - 1)*x + y = (x << k) + (y - x). Shift and subtract
+  // are independent, shortening loop-carried dependencies. Keep LEA
+  // for small factors and IMUL when either operand needs a reload.
+  bool _shiftSum(int d, ValueId product, ValueId x, int factor, ValueId y) {
+    final bits = _shift(factor + 1);
+    if (bits == null || bits < 3) return false;
+    final left = alloc.locations[x], right = alloc.locations[y];
+    if (left == null ||
+        !left.isRegister ||
+        left.register >= _xmm ||
+        right == null ||
+        !right.isRegister ||
+        right.register >= _xmm) {
+      return false;
+    }
+    final n = left.register, m = right.register;
+    if (n == m) {
+      _copy(d, n);
+      a.shiftImmediate(.shl, d, bits);
+      return true;
+    }
+    // Destructively shift x only when its location is being replaced.
+    final shift = d == n || alloc.locations[product] == left ? n : _other;
+    final difference = d == n ? _other : d;
+    _copy(shift, n);
+    _copy(difference, m);
+    a
+      ..binary(.sub, difference, n)
+      ..shiftImmediate(.shl, shift, bits)
+      ..binary(.add, d, d == shift ? difference : shift);
     return true;
   }
 
