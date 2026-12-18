@@ -33,39 +33,52 @@ bool _producesDouble(WordOp op) =>
     op is SignedI64ToF64 ||
     (op is CallDirect && op.signature.returnsDouble);
 
-/// A tighter bound for word-only functions with many blocks.
-/// Only values read outside their defining block can span a block
-/// boundary. The scan reuses a spill slot unless all slots are live at
-/// once. Count those values, every value of the largest block and the
-/// entire preserved bank, including any words captured for a stack walk.
+/// A slot can be reused when its interval ends. Bound simultaneous
+/// word intervals by all words used outside their block, plus the peak
+/// local demand of one block. Count even unused operands and both ways
+/// of making a comparison (materialized, or folded into the consumer).
+/// Literal words are made at their uses. Include the entire preserved bank.
 int wordServiceFrameBound(LirFunction body) {
   if (body.signature.doubles.isNotEmpty || body.signature.returnsDouble) {
     return integerFrameBound(body);
   }
-  final across = <ValueId>{};
-  var largest = 0, buffers = 0;
+  final literals = <ValueId>{};
+  final comparisons = <ValueId, CompareI64>{};
+  var buffers = 0;
   for (final block in body.blocks) {
-    final local = {
-      ...block.parameters,
-      for (final d in block.definitions) d.$1,
-    };
-    if (local.length > largest) largest = local.length;
+    for (final (id, op) in block.definitions) {
+      if (_producesDouble(op)) return integerFrameBound(body);
+      if (op is ConstI64) literals.add(id);
+      if (op is CompareI64) comparisons[id] = op;
+      if (op is StackSpace) buffers += (op.bytes + 7) & -8;
+    }
+  }
+  var peak = 0;
+  final across = <ValueId>{};
+  for (final block in body.blocks) {
+    final live = <ValueId>{};
     void read(ValueId id) {
-      if (!local.contains(id)) across.add(id);
+      if (literals.contains(id) || !live.add(id)) return;
+      if (comparisons[id] case final comparison?) {
+        read(comparison.left);
+        read(comparison.right);
+      }
+      if (live.length > peak) peak = live.length;
     }
 
-    for (final (_, op) in block.definitions) {
-      if (_producesDouble(op)) return integerFrameBound(body);
-      if (op is StackSpace) buffers += (op.bytes + 7) & -8;
-      operandsOf(op).forEach(read);
-    }
     if (block.end case Branch(:final condition)) read(condition);
     if (block.end case Return(:final value)) read(value);
     for (final edge in block.end.edges) {
       edge.arguments.forEach(read);
     }
+    for (final (id, op) in block.definitions.reversed) {
+      live.remove(id);
+      operandsOf(op).forEach(read);
+    }
+    live.removeAll(block.parameters);
+    across.addAll(live);
   }
-  final bytes = (largest + across.length + 16) * 8 + buffers;
+  final bytes = (peak + across.length + 16) * 8 + buffers;
   final bound = 16 + ((bytes + 15) & -16);
   final all = integerFrameBound(body);
   return bound < all ? bound : all;

@@ -4,7 +4,7 @@ extension on _Builder {
   _Kind _instanceKind(InstanceCreationExpression node) {
     final c = node.constructorName.element;
     if (c == null ||
-        node.isConst ||
+        node.isConst && !_inspects ||
         !_directConstructor(node.constructorName)) {
       throw const _OutsideSlice();
     }
@@ -24,11 +24,16 @@ extension on _Builder {
   ValueId _construct(InstanceCreationExpression node) {
     final c = node.constructorName.element!.baseElement;
     final kind = _instanceKind(node);
+    if (node.isConst) {
+      return _constant(node.computeConstantValue()?.value, kind);
+    }
     if (kind is _WeakHandle) return _createHandle(kind, node.argumentList);
     final cls = (kind as _Instances).classes.single;
     final args = _arguments(node.argumentList);
     final receiver = _newObject(cls);
-    _callMember(c, kind, receiver, args);
+    if (!cls.element.thisType.isDartCoreObject) {
+      _callMember(c, kind, receiver, args);
+    }
     return receiver;
   }
 
@@ -46,8 +51,10 @@ extension on _Builder {
 
   void _write(ValueId receiver, FieldElement field, ValueId value) {
     final slot = objects.slot(field);
-    final reference = !_int(field.type);
-    if (reference) (sources.stores[element] ??= {}).add(field.baseElement);
+    final reference = objects.traced(field);
+    if (reference && !_inspects) {
+      (sources.stores[element] ??= {}).add(field.baseElement);
+    }
     _define(WriteField(receiver, slot, value, reference: reference));
   }
 
@@ -73,14 +80,15 @@ extension on _Builder {
     )) {
       for (final v in group.fields.variables) {
         if (v.initializer case final init?) {
-          if (_kind(init) != _Value.integer) throw const _OutsideSlice();
-          write(v.declaredFragment!.element as FieldElement, _expression(init));
+          final field = v.declaredFragment!.element as FieldElement;
+          write(field, _fieldValue(field, init));
         }
       }
     }
     for (final p
         in c.formalParameters.whereType<FieldFormalParameterElement>()) {
-      write(p.field!, _locals[p]!);
+      final field = p.field!;
+      write(field, _convert(_locals[p]!, _kinds[p], objects.fieldKind(field)!));
     }
     final superArgs = <FormalParameterElement, _Argument>{};
     for (final p
@@ -95,9 +103,9 @@ extension on _Builder {
     for (final init
         in source?.initializers ?? const <ConstructorInitializer>[]) {
       switch (init) {
-        case ConstructorFieldInitializer(:final fieldName, :final expression)
-            when _kind(expression) == _Value.integer:
-          write(cls.element.getField(fieldName.name)!, _expression(expression));
+        case ConstructorFieldInitializer(:final fieldName, :final expression):
+          final field = cls.element.getField(fieldName.name)!;
+          write(field, _fieldValue(field, expression));
         case SuperConstructorInvocation(:final argumentList):
           for (final a in argumentList.arguments) {
             superArgs[a.correspondingParameter!.baseElement] = _argument(a);
@@ -125,12 +133,19 @@ extension on _Builder {
   }
 
   _Argument _argument(Argument a) {
-    final e = a.argumentExpression, kind = _kind(e);
+    final e = a.argumentExpression;
+    final kind = _kind(e);
     if (kind == null) throw const _OutsideSlice();
+    final shape =
+        kind == _Value.record &&
+            a.correspondingParameter?.type.isDartCoreObject == true
+        ? _shapes(e, kind)
+        : null;
+    final word = _expression(e, passing: true);
     return (
       name: a is NamedArgument ? a.name.lexeme : null,
-      kind: kind,
-      value: _expression(e),
+      kind: shape ?? kind,
+      value: shape == null ? word : _represented(e, word, shape),
     );
   }
 
@@ -142,11 +157,13 @@ extension on _Builder {
     ExecutableElement target,
     _Instances kind,
     ValueId receiver,
-    List<_Argument> args,
-  ) {
-    final result = _resultKind(target);
+    List<_Argument> args, {
+    bool dynamicCall = false,
+  }) {
+    final result = _returned(target);
     if (target is! ConstructorElement &&
         target.returnType is! VoidType &&
+        !(_inspects && _referenceResult(result)) &&
         result != _Value.integer &&
         result != _Value.boolean &&
         result != _Value.floating &&
@@ -157,7 +174,7 @@ extension on _Builder {
         target is! ConstructorElement && !_signature(target, executable)) {
       throw const _OutsideSlice();
     }
-    final bound = _bindArguments(target, args);
+    final bound = _bindArguments(target, args, dynamicCall: dynamicCall);
     return _staticCall(
       target,
       [kind, for (final a in bound) a.kind],
@@ -229,8 +246,14 @@ extension on _Builder {
       return m;
     }
     final target = c.element.lookUpConcreteMethod(name, library);
-    if (target != null) return target;
-    if (c.element.lookUpGetter(name: name, library: library) != null) {
+    if (target != null &&
+        (!_inspects ||
+            call.methodName.element != null ||
+            _applies(target, call))) {
+      return target;
+    }
+    if (target == null &&
+        c.element.lookUpGetter(name: name, library: library) != null) {
       throw const _OutsideSlice();
     }
     return c.element.lookUpConcreteMethod('noSuchMethod', library) ??
@@ -250,7 +273,7 @@ extension on _Builder {
       }
       return _processSymbol(call);
     }
-    if (call.isNullAware ||
+    if (call.isNullAware && call.target != _tested?.source ||
         call.isCascaded ||
         call.typeArguments != null ||
         resolved != null &&
@@ -264,9 +287,22 @@ extension on _Builder {
         return _eventCall(call, target);
       }
     }
+    if (_inspects &&
+        call.methodName.name == 'toString' &&
+        call.argumentList.arguments.isEmpty &&
+        call.target != null &&
+        call.target is! SuperExpression &&
+        _representable(_kind(call.target!))) {
+      return _textOf(call.target!);
+    }
+    if (_inspects && resolved == null && call.target != null) {
+      return _dynamicMethod(call);
+    }
     final (kind, receiver) = _receiver(call.target);
     final args = _arguments(call.argumentList);
-    if (resolved == null && args.any((a) => a.kind != _Value.integer)) {
+    if (!_inspects &&
+        resolved == null &&
+        args.any((a) => a.kind != _Value.integer)) {
       throw const _OutsideSlice();
     }
     return _dispatch(kind, receiver, (c) => _lookupMethod(c, call), (
@@ -277,8 +313,17 @@ extension on _Builder {
         if (resolved != null) throw const _OutsideSlice();
         return _missing(target, types, receiver, call.methodName.name, args);
       }
-      return _callMember(target, types, receiver, args);
+      final result = _callMember(target, types, receiver, args);
+      final to = _inspects ? _kind(call) : null;
+      return _adjustResult(target, result, to);
     });
+  }
+
+  /// The selected implementation can return a subtype whose native
+  /// representation differs from that advertised by the interface.
+  ValueId _adjustResult(ExecutableElement target, ValueId value, _Kind? to) {
+    if (!_inspects || to == null || target.returnType is VoidType) return value;
+    return _convert(value, _functionResult(target), to);
   }
 
   ValueId _field(
@@ -287,6 +332,7 @@ extension on _Builder {
     Expression? source,
     PropertyAccessorElement resolved, [
     ValueId? value,
+    _Kind written = _Value.integer,
   ]) {
     final name = resolved.name!, library = element.library;
     return _dispatch(
@@ -300,31 +346,63 @@ extension on _Builder {
         return member ?? (throw const _OutsideSlice());
       },
       (target, types) {
-        final accessor = target as PropertyAccessorElement;
-        if (accessor case GetterElement(
-          name: 'hashCode',
-          enclosingElement: ClassElement(isDartCoreObject: true),
-        )) {
-          return _define(IdentityHash(receiver));
-        }
-        if (accessor.variable case final FieldElement field
-            when accessor.isOriginVariable) {
-          if (value == null) {
-            final slot = objects.slot(field);
-            return _define(
-              ReadField(receiver, slot, reference: !_int(field.type)),
-            );
-          }
-          _write(receiver, field, value);
-        } else {
-          final result = _callMember(target, types, receiver, [
-            if (value != null) (name: null, kind: _Value.integer, value: value),
-          ]);
-          if (value == null) return result;
-        }
-        return value;
+        return _accessor(
+          target as PropertyAccessorElement,
+          types,
+          receiver,
+          resolved is GetterElement ? _precise(resolved.returnType) : null,
+          value,
+          written,
+        );
       },
     );
+  }
+
+  ValueId _accessor(
+    PropertyAccessorElement accessor,
+    _Instances types,
+    ValueId receiver,
+    _Kind? resultKind,
+    ValueId? value,
+    _Kind written,
+  ) {
+    if (accessor case GetterElement(
+      name: 'hashCode',
+      enclosingElement: ClassElement(isDartCoreObject: true),
+    )) {
+      return _adjustResult(
+        accessor,
+        _define(IdentityHash(receiver)),
+        resultKind,
+      );
+    }
+    if (accessor.variable case final FieldElement field
+        when accessor.isOriginVariable) {
+      final stored = objects.fieldKind(field);
+      if (stored == null) throw const _OutsideSlice();
+      if (value == null) {
+        final word = _define(
+          ReadField(
+            receiver,
+            objects.slot(field),
+            reference: objects.traced(field),
+          ),
+        );
+        return _adjustResult(accessor, word, resultKind);
+      }
+      final arg = _checked(field.type, (
+        name: null,
+        kind: written,
+        value: value,
+      ));
+      _write(receiver, field, _convert(arg.value, arg.kind, stored));
+    } else {
+      final result = _callMember(accessor, types, receiver, [
+        if (value != null) (name: null, kind: written, value: value),
+      ]);
+      if (value == null) return _adjustResult(accessor, result, resultKind);
+    }
+    return value;
   }
 
   ValueId _fieldUpdate(
@@ -339,46 +417,35 @@ extension on _Builder {
     }
     final (source, _) = _property(lhs);
     final type = setter.formalParameters.single.type;
-    if (!_int(type)) {
-      final kind = rhs == null ? null : _kind(rhs);
-      if (op != '=' ||
-          objects.declared(type) == null ||
-          kind == null ||
-          !_assignable(type, kind)) {
-        throw const _OutsideSlice();
-      }
+    if (op == '=') {
       final (receivers, receiver) = _receiver(source);
-      final value = _expression(rhs!);
-      _field(receivers, receiver, source, setter, value);
+      final (result: value, checked: arg) = _incoming(rhs!, type);
+      _field(receivers, receiver, source, setter, arg.value, arg.kind);
       return value;
     }
+    if (!_int(type)) throw const _OutsideSlice();
     final (kind, receiver) = _receiver(source);
-    ValueId? old;
-    if (op != '=') {
-      final getter = node.readElement;
-      if (getter is! GetterElement || !_int(getter.returnType)) {
-        throw const _OutsideSlice();
-      }
-      old = _field(kind, receiver, source, getter);
-      if (op == '??=') return old;
+    final getter = node.readElement;
+    if (getter is! GetterElement || !_int(getter.returnType)) {
+      throw const _OutsideSlice();
     }
+    final old = _field(kind, receiver, source, getter);
+    if (op == '??=') return old;
     if (rhs != null && _kind(rhs) != _Value.integer) {
       throw const _OutsideSlice();
     }
     final right = rhs == null ? _define(IntLiteral(1)) : _expression(rhs);
-    final value = old == null
-        ? right
-        : _integerOp(
-            op == '++'
-                ? '+'
-                : op == '--'
-                ? '-'
-                : op.substring(0, op.length - 1),
-            old,
-            right,
-          );
+    final value = _integerOp(
+      op == '++'
+          ? '+'
+          : op == '--'
+          ? '-'
+          : op.substring(0, op.length - 1),
+      old,
+      right,
+    );
     _field(kind, receiver, source, setter, value);
-    return node is PostfixExpression ? old! : value;
+    return node is PostfixExpression ? old : value;
   }
 
   ValueId _objectExpression(Expression node) {
@@ -396,6 +463,15 @@ extension on _Builder {
         );
       case MethodInvocation():
         return _method(node);
+      case AssignmentExpression(:final leftHandSide, :final rightHandSide)
+          when _inspects &&
+              node.writeElement == null &&
+              node.operator.lexeme == '=' &&
+              (leftHandSide is PropertyAccess ||
+                  leftHandSide is PrefixedIdentifier):
+        final (source, member) = _property(leftHandSide);
+        if (source == null) throw const _OutsideSlice();
+        return _dynamicField(source, member.name, rightHandSide);
       case AssignmentExpression(leftHandSide: final IndexExpression lhs)
           when node.operator.lexeme == '=':
         return _propertyAt(lhs, node.rightHandSide);
@@ -408,13 +484,6 @@ extension on _Builder {
           node.operator.lexeme,
           rightHandSide,
         );
-      case PostfixExpression(:final operand, :final operator)
-          when executable &&
-              operator.lexeme == '!' &&
-              _kind(operand) is _Instances:
-        final value = _expression(operand);
-        _require(_define(_not(IsNull(value))), .typeError, 'TypeError');
-        return value;
       case PrefixExpression(:final operand, :final operator) ||
               PostfixExpression(:final operand, :final operator)
           when node is CompoundAssignmentExpression:
@@ -440,19 +509,21 @@ extension on _Builder {
   ValueId _objectProperty(Expression node) {
     final (source, member) = _property(node);
     if (member.element case GetterElement(variable: final FieldElement field)
-        when executable && field.isEnumConstant) {
+        when field.isStatic && field.isConst && !field.library.isInSdk) {
       if (source is PrefixedIdentifier && !_directReceiver(source.prefix)) {
         throw const _OutsideSlice();
       }
-      final owner = field.enclosingElement as EnumElement;
-      final cls = objects.of(owner);
-      if (cls.fields.isNotEmpty) throw const _OutsideSlice();
-      return _define(EnumLiteral(cls.tag, owner.constants.indexOf(field)));
+      if (executable && field.isEnumConstant) {
+        return _define(ConstantReference(sources._enumConstant(field)));
+      }
+      if (_inspects) {
+        return _constant(field.computeConstantValue(), _kind(node));
+      }
     }
     if (source != null) {
-      if (_int(source.staticType) &&
+      if ((member.name == 'isEven' || member.name == 'isOdd') &&
           member.element?.library?.isDartCore == true &&
-          (member.name == 'isEven' || member.name == 'isOdd')) {
+          _kind(source) == _Value.integer) {
         final bit = _define(
           IntAnd(_expression(source), _define(IntLiteral(1))),
         );
@@ -463,6 +534,11 @@ extension on _Builder {
       if (_kind(source) case _WeakHandle(expando: false)
           when member.name == 'target') {
         return _define(ReadField(_expression(source), 0, reference: true));
+      }
+      if (_inspects &&
+          member.element == null &&
+          source.staticType is DynamicType) {
+        return _dynamicField(source, member.name);
       }
       final observation = _invocationProperty(source, member.name);
       if (observation != null) return observation;
@@ -477,14 +553,28 @@ extension on _Builder {
 
 typedef _Argument = ({String? name, _Kind kind, ValueId value});
 
-(Expression?, SimpleIdentifier) _property(Expression node) => switch (node) {
-  SimpleIdentifier() => (null, node),
-  PrefixedIdentifier(:final prefix, :final identifier) => (prefix, identifier),
-  PropertyAccess(
-    target: final target?,
-    :final propertyName,
-    isNullAware: false,
-  ) =>
-    (target, propertyName),
-  _ => throw const _OutsideSlice(),
-};
+extension on _Builder {
+  (Expression?, SimpleIdentifier) _property(Expression node) => switch (node) {
+    SimpleIdentifier() => (null, node),
+    PrefixedIdentifier(:final prefix, :final identifier) => (
+      prefix,
+      identifier,
+    ),
+    PropertyAccess(
+      target: final target?,
+      :final propertyName,
+      :final isNullAware,
+    )
+        when !isNullAware || target == _tested?.source =>
+      (target, propertyName),
+    _ => throw const _OutsideSlice(),
+  };
+
+  /// [value] in the word of [field].
+  ValueId _fieldValue(FieldElement field, Expression value) {
+    final stored = objects.fieldKind(field);
+    if (stored == null) throw const _OutsideSlice();
+    final arg = _evaluated(value, field.type);
+    return _convert(arg.value, arg.kind, stored);
+  }
+}

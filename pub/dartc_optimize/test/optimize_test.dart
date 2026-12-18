@@ -6,6 +6,7 @@ import 'package:test/test.dart';
 const _sum = (library: 'test', name: 'sum');
 
 void main() {
+  test('borrow only the final use of a private String', _stringOutput);
   test('a test used only on the back edge keeps its operands', () {
     const v = ValueId.new, b = BlockId.new;
     final blocks = pruneUnusedTests([
@@ -68,10 +69,14 @@ void main() {
   });
 
   test('a recurrence can keep high bits only until its first observer', _bits);
+  test('a checked recurrence needs equal pure updates', _checked);
   test('observed affine steps can share one running difference', _prefixes);
   test('a reference stays live once the container escapes', _references);
   test('a new receiver is non-null after forwarding its field', _assertion);
   test('a dispatched read survives only independent stores', _dispatch);
+  test('all paths must agree on a fresh field', _freshJoin);
+  test('only a shared tag survives a constant join', _constantTags);
+  test('only a process exit can cut the error continuation', _exits);
   test('an opaque call invalidates the binding at the back edge', _binding);
   test(
     'binding aliases follow dominance even in reverse block order',
@@ -358,4 +363,183 @@ void _reverseAliases() {
   final optimized = body.optimize();
   expect(optimized.indexDefinitions().values.whereType<ReadBinding>(), isEmpty);
   expect((optimized.blocks[1].end as Return).value, v(0));
+}
+
+void _freshJoin() {
+  const v = ValueId.new, b = BlockId.new;
+  MirFunction read(bool replace) => MirFunction(_sum, [
+    BasicBlock(
+      b(0),
+      [v(0), v(1)],
+      [(v(2), NewInstance(4, 1)), (v(3), WriteField(v(2), 0, v(0)))],
+      Branch(v(1), Edge(b(1)), Edge(b(2))),
+    ),
+    BasicBlock(b(1), [], [
+      if (replace) (v(4), WriteField(v(2), 0, v(1))),
+    ], Jump(Edge(b(2)))),
+    BasicBlock(b(2), [], [(v(5), ReadField(v(2), 0))], Return(v(5))),
+  ]).optimize();
+  expect((read(false).blocks.last.end as Return).value, v(0));
+  expect((read(true).blocks.last.end as Return).value, v(5));
+}
+
+void _exits() {
+  const v = ValueId.new, b = BlockId.new;
+  const fail = (library: 'test', name: 'fail');
+  const stop = (library: 'test', name: 'stop');
+  final bodies = {
+    fail: MirFunction(fail, [
+      BasicBlock(
+        b(0),
+        [v(0)],
+        [
+          (v(1), StaticCall(stop, [v(0)])),
+          (v(2), KeepAlive(v(0))),
+        ],
+        Return(v(1)),
+      ),
+    ]),
+    _sum: MirFunction(_sum, [
+      BasicBlock(b(0), [v(0)], [], Branch(v(0), Edge(b(2)), Edge(b(1)))),
+      BasicBlock(b(2), [], [
+        (v(1), StaticCall(fail, [v(0)])),
+      ], Jump(Edge(b(1)))),
+      BasicBlock(b(1), [], [(v(2), IntLiteral(42))], Return(v(2))),
+    ]),
+  };
+  for (final exits in [false, true]) {
+    forwardVoidExits(
+      bodies,
+      returnsNull: {},
+      terminates: stop,
+      exitsProcess: exits,
+    );
+    final blocks = bodies[_sum]!.indexBlocks();
+    expect(blocks[b(2)]!.end, exits ? isA<Return>() : isA<Jump>());
+    expect(blocks[b(2)]!.cold, exits);
+    expect(blocks[b(1)]!.cold, isFalse);
+    expect(bodies[fail]!.blocks.single.definitions.last.$2, isA<KeepAlive>());
+  }
+}
+
+void _constantTags() {
+  const v = ValueId.new, b = BlockId.new;
+  final f = MirFunction(_sum, [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [(v(1), ConstantReference('a')), (v(2), ConstantReference('b'))],
+      Branch(v(0), Edge(b(1), [v(1)]), Edge(b(1), [v(2)])),
+    ),
+    BasicBlock(b(1), [v(3)], [(v(4), ClassTag(v(3)))], Return(v(4))),
+  ]);
+  MirOp joined(int? other) => projectGeneralWords(
+    f,
+    {},
+    (s) => s == 'a' ? 3 : other,
+  ).indexDefinitions()[v(4)]!;
+  expect((joined(3) as IntLiteral).value, 3);
+  expect(joined(7), isA<ClassTag>());
+  expect(joined(null), isA<ClassTag>());
+}
+
+void _checked() {
+  const v = ValueId.new, b = BlockId.new;
+  const effect = (library: 'test', name: 'effect');
+  MirFunction loop({bool call = false, bool differ = false}) =>
+      MirFunction(_sum, [
+        BasicBlock(
+          b(0),
+          [v(0), v(1), v(2)],
+          [(v(3), IntLiteral(0))],
+          Jump(Edge(b(1), [v(3), v(1), v(2)])),
+        ),
+        BasicBlock(
+          b(1),
+          [v(4), v(5), v(6)],
+          [(v(7), IntLess(v(4), v(0)))],
+          Branch(v(7), Edge(b(2)), Edge(b(4))),
+        ),
+        BasicBlock(b(2), [], [
+          (v(8), IntAdd(v(5), v(4))),
+          (v(9), differ ? IntSubtract(v(6), v(4)) : IntAdd(v(6), v(4))),
+          if (call) (v(10), StaticCall(effect, [v(4)])),
+          (v(11), WordEquals(v(8), v(9))),
+        ], Branch(v(11), Edge(b(3)), Edge(b(4)))),
+        BasicBlock(b(3), [], [
+          (v(12), IntLiteral(1)),
+          (v(13), IntAdd(v(4), v(12))),
+        ], Jump(Edge(b(1), [v(13), v(8), v(9)]))),
+        BasicBlock(b(4), [], [], Return(v(4))),
+      ]).optimize();
+
+  final entry = loop().blocks.first;
+  final guard = entry.end as Branch;
+  final equal = entry.definitions.last.$2 as WordEquals;
+  expect([equal.left, equal.right], [v(1), v(2)]);
+  expect(guard.no.block, b(1));
+  expect(guard.no.arguments, [v(3), v(1), v(2)]);
+  expect(loop(call: true).blocks.first.end, isA<Jump>());
+  expect(loop(differ: true).blocks.first.end, isA<Jump>());
+}
+
+void _stringOutput() {
+  const v = ValueId.new, b = BlockId.new;
+  const tags = (
+    none: 0,
+    boolean: 1,
+    integer: 2,
+    floating: 3,
+    narrow: 4,
+    wide: 5,
+  );
+  const send = (library: 'test', name: 'send');
+  const ref = CallSignature(references: {0});
+  final writer = MirFunction(send, [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [
+        (v(1), ConstantReference('prefix', text: '\ud834')),
+        (v(2), JoinStrings([v(1), v(0)], tags)),
+        (v(3), WriteString(v(2), error: true)),
+      ],
+      Return(v(3)),
+    ),
+  ], signature: ref);
+
+  List<MirOp> output({bool shared = false, bool fits = true}) {
+    final caller = MirFunction(
+      (library: 'test', name: 'show'),
+      [
+        BasicBlock(
+          b(0),
+          [v(0)],
+          [
+            (v(1), ConstantReference('low', text: '\udd1e')),
+            (
+              v(2),
+              StaticCall(integerString, [
+                v(0),
+              ], signature: stringSignatures[integerString]!),
+            ),
+            (v(3), JoinStrings([v(1), v(2)], tags)),
+            if (shared) (v(4), WriteString(v(3))),
+            (v(5), StaticCall(send, [v(3)], signature: ref)),
+          ],
+          Return(v(5)),
+        ),
+      ],
+    );
+    return projectStringOutputs(caller, {
+      send: writer,
+    }, reserve: (_) => fits).indexDefinitions().values.toList();
+  }
+
+  final [text, write] = output();
+  expect((text as IntegerText).literals, ['𝄞', '']);
+  expect(text.values, [v(0)]);
+  expect((write as StaticCall).target, commandError);
+  expect((output(shared: true).last as StaticCall).target, send);
+  expect((output(fits: false).last as StaticCall).target, send);
 }

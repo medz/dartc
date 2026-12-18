@@ -452,6 +452,11 @@ final class FunctionEmitter(
     switch (op) {
       case RotateRightI64(:final value, :final bits):
         _words.add(rotateRight(d, _read(value, _left), bits));
+      case ShiftRightI64(:final value, :final bits, :final signed):
+        final n = _read(value, _left);
+        _words.add(
+          signed ? shiftRightSigned(d, n, bits) : shiftRight(d, n, bits),
+        );
       case CountZerosI64(:final value, :final trailing):
         final src = _read(value, _left);
         if (trailing) _words.add(reverseBits(d, src));

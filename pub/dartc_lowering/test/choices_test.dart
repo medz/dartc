@@ -1,0 +1,63 @@
+import 'package:dartc_ir/lir.dart';
+import 'package:dartc_ir/mir.dart';
+import 'package:dartc_ir/ssa.dart';
+import 'package:dartc_lowering/dartc_lowering.dart';
+import 'package:test/test.dart';
+
+void main() {
+  test('a carried choice can split a complete set of cases by bit', () {
+    const b = BlockId.new, v = ValueId.new;
+    List<int> masks(int mask, {bool shared = false}) {
+      final f = MirFunction(
+        (library: 'test', name: 'pick'),
+        [
+          BasicBlock(b(0), [v(0), v(1)], [], Jump(Edge(b(1), [v(0), v(1)]))),
+          BasicBlock(
+            b(1),
+            [v(2), v(3)],
+            [],
+            Branch(v(2), Edge(b(2)), Edge(b(6))),
+          ),
+          BasicBlock(b(2), [], [
+            (v(4), IntLiteral(mask)),
+            (v(5), IntAnd(v(1), v(4))),
+            (v(6), IntLiteral(4)),
+            (v(7), WordEquals(v(5), v(6))),
+          ], Branch(v(7), Edge(b(5), [v(1)]), Edge(b(3)))),
+          BasicBlock(b(3), [], [
+            (v(8), IntLiteral(0)),
+            (v(9), WordEquals(v(5), v(8))),
+          ], Branch(v(9), Edge(b(5), [shared ? v(5) : v(2)]), Edge(b(4)))),
+          BasicBlock(b(4), [], [
+            (v(10), IntLiteral(5)),
+            (v(11), WordEquals(v(5), v(10))),
+          ], Branch(v(11), Edge(b(5), [v(3)]), Edge(b(5), [v(6)]))),
+          BasicBlock(
+            b(5),
+            [v(12)],
+            [(v(13), IntLiteral(1)), (v(14), IntSubtract(v(2), v(13)))],
+            Jump(Edge(b(1), [v(14), v(12)])),
+          ),
+          BasicBlock(b(6), [], [], Return(v(3))),
+        ],
+      ).lower();
+      final ops = f.indexDefinitions();
+      if (mask == 5 && !shared) {
+        // Low bit clear gives 0 or 4. Low bit set gives 1 (default) or 5.
+        final choices = ops.values.whereType<SelectI64>();
+        expect(choices.take(2).map((op) => (op.ifTrue, op.ifFalse)), [
+          (v(2), v(1)),
+          (v(6), v(3)),
+        ]);
+      }
+      return [
+        for (final and in ops.values.whereType<AndI64>())
+          (ops[and.right] as ConstI64).bits,
+      ];
+    }
+
+    expect(masks(5), [4, 4, 1]);
+    expect(masks(7), [7]);
+    expect(masks(5, shared: true), [5]);
+  });
+}

@@ -27,13 +27,15 @@ extension _BindingPlan on ObjectPlan {
         _code._verifyMir(value, .libraryOptimization, structured: true);
       }
     }
-    return _exposeMembers(products);
+    return _exposeMembers(products, closed: true);
   }
 
   Map<Declaration, MirFunction> _exposeMembers(
-    Map<Declaration, MirFunction> bodies,
-  ) {
+    Map<Declaration, MirFunction> bodies, {
+    required bool closed,
+  }) {
     final locals = LeafInliner(bodies).inlineMembers(
+      closed: closed,
       maxValues: _maxMirValues,
       initialized: {
         for (final e in _mir.initializers.entries)
@@ -41,13 +43,37 @@ extension _BindingPlan on ObjectPlan {
       },
     );
     final private = _mir.classTags.values.toSet();
+    final captures = closed ? _mir.captureTags.toSet() : const <int>{};
     locals.updateAll((id, body) {
-      final f = promotePrivateFields(body, private);
+      final local = promoteCaptures(body, captures, maxValues: _maxMirValues);
+      final projected = !closed || _mir.generalTags == null
+          ? local
+          : projectGeneralWords(local, locals, (s) => _mir.constants[s]?.tag);
+      final f = promotePrivateFields(projected, private);
       if (!identical(f, bodies[id])) {
         _code._verifyMir(f, .libraryOptimization, structured: true);
       }
       return f;
     });
+    if (closed && _mir.generalTags != null) {
+      locals.updateAll((_, body) {
+        var available = _uncheckedStackBytes;
+        final output = projectStringOutputs(
+          body,
+          locals,
+          reserve: (text) {
+            final size = textFrameBytes(text);
+            if (size > available) return false;
+            available -= size;
+            return true;
+          },
+        );
+        if (!identical(output, body)) {
+          _code._verifyMir(output, .libraryOptimization, structured: true);
+        }
+        return output;
+      });
+    }
     return locals;
   }
 
@@ -241,9 +267,17 @@ final class _Bindings(
         4 * (2 + 5 * offsets.length) < macho.pageBytes) {
       return (null, ByteData.sublistView(bytes));
     }
-    return (storage, null);
+    // Backed words precede zero-fill. The next symbol may be the heap,
+    // addressed by a single ADRP on Mach-O. Its page unit is 4 KiB.
+    final spacing = target == .macosArm64 ? aligned(bytes.length, 4096) : 0;
+    return (storage(spacing: spacing), null);
   }
 
-  DataFragment get storage =>
-      DataFragment(bytes, const {}, alignment: 8, writable: true);
+  DataFragment storage({int spacing = 0}) => DataFragment(
+    bytes,
+    const {},
+    alignment: 8,
+    spacing: spacing,
+    writable: true,
+  );
 }

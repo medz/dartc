@@ -3,6 +3,7 @@ import 'package:dartc_ir/ssa.dart';
 
 part 'src/accumulators.dart';
 part 'src/affine.dart';
+part 'src/checked_updates.dart';
 part 'src/cells.dart';
 part 'src/constructions.dart';
 part 'src/boolean_returns.dart';
@@ -11,9 +12,11 @@ part 'src/scans.dart';
 part 'src/counts.dart';
 part 'src/multiples.dart';
 part 'src/strides.dart';
+part 'src/string_outputs.dart';
 part 'src/leaf_calls.dart';
 part 'src/members.dart';
 part 'src/parallel.dart';
+part 'src/projections.dart';
 part 'src/reductions.dart';
 part 'src/scalars.dart';
 part 'src/scopes.dart';
@@ -23,7 +26,7 @@ extension MirOptimization on MirFunction {
   /// made around them into loops, and bypasses empty arms of conditionals.
   /// [addShift] is the largest left shift a register add can absorb.
   MirFunction optimize({int addShift = 0}) {
-    final locals = _foldLocalValues(this);
+    final locals = _nonNullPaths(_foldLocalValues(this));
     final branches = _foldBooleanReturns(_byteLoops(locals));
     final loops = constructInLoops(accumulateSums(branches));
     final folded = foldIntegerLoops(loops, addShift);
@@ -34,24 +37,22 @@ extension MirOptimization on MirFunction {
   }
 
   /// Bypass empty arms and expose tail returns behind identity joins.
-  /// A literal in a private arm can move before the branch when both
-  /// alternatives pass arguments to the same join. Lowering can then
+  /// A literal or offset in a private arm can be computed before both
+  /// arms pass arguments to the same join. Lowering can then
   /// select the appropriate word without an extra control transfer.
   MirFunction shortcutTransfers() {
     final forwards = <BlockId, Edge>{}, tails = <BlockId, Return>{};
     late final returning = _Returns(this, throughJoins: true);
     late final incoming = _LoopGraph(this).incoming;
-    final literals = <BlockId, BasicBlock<MirOp>>{};
+    final movable = <BlockId, BasicBlock<MirOp>>{};
     for (final block in blocks) {
       if (block.end case Jump(:final edge)) {
         if (block.parameters.isEmpty && block.definitions.isEmpty) {
           forwards[block.id] = edge;
         } else if (block.parameters.isEmpty &&
-            block.definitions.length == 1 &&
-            (block.definitions.single.$2 is IntLiteral ||
-                block.definitions.single.$2 is NullLiteral) &&
+            _selectable(block) &&
             incoming[block.id]?.length == 1) {
-          literals[block.id] = block;
+          movable[block.id] = block;
         } else if (block.definitions.lastOrNull
             case (final id, StaticCall(:final target))
             when target == declaration && returning.value(block.end) == id) {
@@ -62,11 +63,11 @@ extension MirOptimization on MirFunction {
       }
     }
     // A loop can leave the recursive arms' old return block unreachable.
-    if (forwards.isEmpty && tails.isEmpty && literals.isEmpty) {
+    if (forwards.isEmpty && tails.isEmpty && movable.isEmpty) {
       return withBlocks(_reachable(blocks));
     }
     Edge forward(Edge edge) => forwards[edge.block] ?? edge;
-    Edge arm(Edge edge) => switch (literals[edge.block]?.end) {
+    Edge arm(Edge edge) => switch (movable[edge.block]?.end) {
       Jump(:final edge) => edge,
       _ => forward(edge),
     };
@@ -76,7 +77,7 @@ extension MirOptimization on MirFunction {
       Transfer end = block.end;
       switch (end) {
         case Branch(:final condition, :final yes, :final no):
-          final a = literals[yes.block], b = literals[no.block];
+          final a = movable[yes.block], b = movable[no.block];
           if ((a != null || b != null) && arm(yes).block == arm(no).block) {
             definitions = [
               ...definitions,
@@ -105,6 +106,18 @@ extension MirOptimization on MirFunction {
     return withBlocks(_reachable(forwarded));
   }
 }
+
+// A register plus a literal cannot trap or read memory. Like a literal,
+// its evaluation is unobservable on the path that discards the result.
+bool _selectable(BasicBlock<MirOp> block) => switch (block.definitions) {
+  [(_, IntLiteral() || NullLiteral())] => true,
+  [
+    (final id, IntLiteral()),
+    (_, IntAdd(:final right) || IntSubtract(:final right)),
+  ] =>
+    id == right,
+  _ => false,
+};
 
 MirFunction _byteLoops(MirFunction body) {
   for (final b in body.blocks) {
@@ -135,12 +148,38 @@ MirFunction optimizeByteLoops(
   return _reduceProductWrites(graph, body);
 }
 
+Map<ValueId, int> _useCounts(MirFunction body) {
+  final counts = <ValueId, int>{};
+  void read(ValueId id) => counts[id] = (counts[id] ?? 0) + 1;
+  for (final b in body.blocks) {
+    for (final (_, op) in b.definitions) {
+      mirInputs(op).forEach(read);
+    }
+    b.end.inputs.forEach(read);
+  }
+  return counts;
+}
+
 /// Index one immutable function. A rewrite starts with a new graph.
 /// Keep parallel edges distinct when checking for a single predecessor.
 final class _LoopGraph(final MirFunction body) {
   late final blocks = body.indexBlocks();
   late final ops = body.indexDefinitions();
   late final incoming = _predecessors();
+  late final arguments = _arguments();
+
+  Map<ValueId, List<ValueId>> _arguments() {
+    final sources = <ValueId, List<ValueId>>{};
+    for (final b in body.blocks) {
+      for (final e in b.end.edges) {
+        final parameters = blocks[e.block]!.parameters;
+        for (final (i, arg) in e.arguments.indexed) {
+          (sources[parameters[i]] ??= []).add(arg);
+        }
+      }
+    }
+    return sources;
+  }
 
   Map<BlockId, List<BasicBlock<MirOp>>> _predecessors() {
     final entries = <BlockId, List<BasicBlock<MirOp>>>{};
@@ -201,7 +240,7 @@ MirFunction _foldLocalValues(MirFunction body) {
   final native = <ValueId, Declaration>{};
   final records = <ValueId, List<ValueId>>{};
   final projections = <ValueId, ProjectRecord>{};
-  final aliases = <ValueId, ValueId>{};
+  final aliases = _freshReads(body);
   for (final block in body.blocks) {
     final stores = <BindingWord, ValueId>{};
     for (final (id, op) in block.definitions) {
@@ -289,6 +328,7 @@ void forwardVoidExits(
   Map<Declaration, MirFunction> bodies, {
   required Set<Declaration> returnsNull,
   required Declaration terminates,
+  bool exitsProcess = false,
 }) {
   final known = {
     ...returnsNull,
@@ -297,7 +337,64 @@ void forwardVoidExits(
           f.blocks.every((b) => b.end is! Return || _voidExit(b, terminates)))
         f.declaration,
   };
-  bodies.updateAll((_, f) => _forwardVoid(f, known));
+  // A batched command returns an error to its owner. Only the standalone
+  // service exits the process, so only it can end a caller's continuation.
+  final exits = <Declaration>{
+    if (exitsProcess)
+      for (final f in bodies.values)
+        if (_exitsThrough(f, terminates)) f.declaration,
+  };
+  bodies.updateAll(
+    (_, f) => _forwardVoid(_shareFailures(f, terminates), known, exits),
+  );
+}
+
+/// Identical terminal checks can share one diagnostic and call. A live
+/// binding, a different signature or any extra effect keeps its own exit.
+MirFunction _shareFailures(MirFunction body, Declaration service) {
+  final seen = <(String, CallSignature), BlockId>{};
+  final shared = <BlockId, BlockId>{};
+  for (final b in body.blocks.reversed) {
+    if (b.parameters.isNotEmpty ||
+        b.definitions.length != 2 ||
+        !_voidExit(b, service)) {
+      continue;
+    }
+    final (message, text) = b.definitions.first;
+    final call = b.definitions.last.$2;
+    if (text is! StringLiteral ||
+        call is! StaticCall ||
+        call.arguments.length != 1 ||
+        call.arguments.single != message) {
+      continue;
+    }
+    final key = (text.text, call.signature);
+    final block = seen.putIfAbsent(key, () => b.id);
+    if (block != b.id) shared[b.id] = block;
+  }
+  if (shared.isEmpty) return body;
+  return body.withBlocks([
+    for (final b in body.blocks)
+      if (!shared.containsKey(b.id))
+        BasicBlock(
+          b.id,
+          b.parameters,
+          b.definitions,
+          mapTransfer(b.end, (v) => v, (id) => shared[id] ?? id),
+          cold: b.cold,
+        ),
+  ]);
+}
+
+bool _exitsThrough(MirFunction f, Declaration terminates) {
+  bool exits(MirOp op) => op is StaticCall && op.target == terminates;
+  var found = false;
+  for (final b in f.blocks) {
+    if (b.end is! Return) continue;
+    if (!b.definitions.any((d) => exits(d.$2))) return false;
+    found = true;
+  }
+  return found;
 }
 
 // A proven null uses the same word and return register for both a
@@ -312,23 +409,35 @@ bool _voidExit(BasicBlock<MirOp> b, [Declaration? terminates]) =>
       _ => false,
     };
 
-MirFunction _forwardVoid(MirFunction f, Set<Declaration> known) {
+MirFunction _forwardVoid(
+  MirFunction f,
+  Set<Declaration> known,
+  Set<Declaration> exits,
+) {
   if (!_wordResult(f.signature)) return f;
-  late final exits = {
+  late final voidBlocks = {
     for (final b in f.blocks)
       if (b.definitions.length == 1 && _voidExit(b)) b.id,
   };
+  final failures = <BlockId>{};
   List<BasicBlock<MirOp>>? changed;
   for (final (i, b) in f.blocks.indexed) {
     final defs = b.definitions;
     final last = switch (b.end) {
       Return() when _voidExit(b) => defs.length - 2,
-      Jump(:final edge) when exits.contains(edge.block) => defs.length - 1,
+      Jump() => defs.length - 1,
       _ => -1,
     };
     if (last < 0) continue;
     if (defs[last] case (final id, StaticCall(:final target, :final signature))
-        when known.contains(target) && _wordResult(signature)) {
+        when _wordResult(signature)) {
+      final end = b.end;
+      if (!exits.contains(target) &&
+          (!known.contains(target) ||
+              end is Jump && !voidBlocks.contains(end.edge.block))) {
+        continue;
+      }
+      if (exits.contains(target)) failures.add(b.id);
       changed ??= [...f.blocks];
       changed[i] = BasicBlock(
         b.id,
@@ -339,5 +448,26 @@ MirFunction _forwardVoid(MirFunction f, Set<Declaration> known) {
       );
     }
   }
-  return changed == null ? f : f.withBlocks(_reachable(changed));
+  if (changed == null) return f;
+  // Keep the success path contiguous. A preceding block belongs to
+  // the diagnostic only if all its continuations do. One reverse
+  // walk suffices, leaving any back edge at its original temperature.
+  if (failures.isNotEmpty) {
+    for (var i = changed.length - 1; i > 0; i--) {
+      final b = changed[i];
+      if (failures.contains(b.id) ||
+          b.end is! Return &&
+              b.end.edges.every((e) => failures.contains(e.block))) {
+        failures.add(b.id);
+        changed[i] = BasicBlock(
+          b.id,
+          b.parameters,
+          b.definitions,
+          b.end,
+          cold: true,
+        );
+      }
+    }
+  }
+  return f.withBlocks(_reachable(changed));
 }

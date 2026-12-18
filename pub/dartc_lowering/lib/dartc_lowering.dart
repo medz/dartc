@@ -16,6 +16,8 @@ part 'src/bytes.dart';
 part 'src/bits.dart';
 part 'src/arguments.dart';
 part 'src/text.dart';
+part 'src/general.dart';
+part 'src/choices.dart';
 
 /// Calls that may collect and calls that cannot publish their allocations.
 typedef HeapCalls = ({
@@ -80,6 +82,8 @@ final class _Lowering(
 
   late final _regions = function.regions(heapCalls);
   late final _youngIn = _youngAtEntry();
+  late final _bump = everyAllocation || _frames != null ? null : _loopCursor();
+  late final _strings = _stringParts(function);
   late final _packed = _bitArrays(function);
   late final _lastFields = _lastReads(function);
   late List<(ValueId, WordOp)> _definitions;
@@ -105,8 +109,21 @@ final class _Lowering(
   /// cold block that calls the allocator when the hole is full follows the
   /// block that branches to it.
   final _blocks = <BasicBlock<WordOp>>[];
+  late final _wordUses = () {
+    final counts = <ValueId, int>{};
+    void use(ValueId v) => counts[v] = (counts[v] ?? 0) + 1;
+    for (final block in _blocks) {
+      for (final (_, op) in block.definitions) {
+        operandsOf(op).forEach(use);
+      }
+      block.end.inputs.forEach(use);
+    }
+    return counts;
+  }();
+
   final _cold = <(int, BlockId, List<(ValueId, WordOp)>, Transfer)>[];
   late BlockId _segment, _sourceBlock;
+  var _coldSource = false;
   late List<ValueId> _segmentParameters;
   late var _nextBlock = function.blockLimit;
 
@@ -126,7 +143,7 @@ final class _Lowering(
     }
     return LirFunction(
       function.declaration,
-      _blocks,
+      _carriedChoices(),
       signature: function.signature,
     );
   }
@@ -161,6 +178,7 @@ final class _Lowering(
 
   void _block(BasicBlock<MirOp> block) {
     _sourceBlock = block.id;
+    _coldSource = block.cold;
     _begin(
       block.id,
       _result != null && block.id == function.blocks.first.id
@@ -169,6 +187,9 @@ final class _Lowering(
     );
     _bindingBase = null;
     _heapBase = null;
+    if (_bump case final loop? when loop.header == block.id) {
+      _segmentParameters = [..._segmentParameters, loop.cursor];
+    }
     _covered = _frames == null ? {..._youngIn[block.id]!} : {};
     _allocation = null;
     final regions = everyAllocation || _area != null
@@ -191,6 +212,7 @@ final class _Lowering(
       final reads = writing ? [op.value] : mirInputs(op);
       if (op is NewInstance ||
           op is NewChain ||
+          op is ToGeneral && op.boxTag != null ||
           reads.any(_unwritten.containsKey)) {
         _definitions.addAll(_clearing());
       }
@@ -212,6 +234,7 @@ final class _Lowering(
     }
     _definitions.addAll(_clearing());
     var end = _lowerTransfer(block.end, _add);
+    if (_bump case final loop?) end = _carryCursor(loop, end);
     if (end is Jump) end = _walk(end);
     if (_result case final result?
         when end is Return && function.signature.recordResult != 0) {
@@ -256,7 +279,13 @@ final class _Lowering(
 
   void _end(Transfer end, {bool cold = false}) {
     _blocks.add(
-      BasicBlock(_segment, _segmentParameters, _definitions, end, cold: cold),
+      BasicBlock(
+        _segment,
+        _segmentParameters,
+        _definitions,
+        end,
+        cold: cold || _coldSource,
+      ),
     );
   }
 
@@ -272,39 +301,6 @@ final class _Lowering(
       _add(StoreWord(id, _number(tag), .word));
       _covered.add(id);
     }
-  }
-
-  /// Both the bump and the refill paths yield the first byte of a grant.
-  /// The batch loop writes a tag at the start of every object itself.
-  ValueId _reserve(ValueId id, int tag, ValueId bytes, {bool batch = false}) {
-    final heap = _heapBase ??= _add(DataAddress(heapState));
-    final cursor = _add(LoadWord(heap, .word, youngCursor));
-    final after = _add(AddI64(cursor, bytes));
-    final limit = _add(LoadWord(heap, .word, youngLimit));
-    final full = _add(SignedLessI64(limit, after));
-    final fast = _label(), slow = _label();
-    final join = _label();
-    _split(Branch(full, Edge(slow), Edge(fast)), fast, const []);
-    _add(StoreWord(heap, after, .word, youngCursor));
-    if (!batch) _add(StoreWord(cursor, _number(tag), .word));
-    _split(Jump(Edge(join, [cursor])), join, [id]);
-    final tagged = _fresh(), made = _fresh();
-    final collecting = <(ValueId, WordOp)>[
-      (tagged, ConstI64(tag)),
-      (
-        made,
-        CallDirect(
-          allocateObject,
-          [tagged, bytes],
-          signature: const CallSignature(returnsReference: true),
-          collects: true,
-        ),
-      ),
-    ];
-    _cold.add((_blocks.length, slow, collecting, Jump(Edge(join, [made]))));
-    _allocation = (object: id, before: _covered, slow: collecting);
-    _covered = {id};
-    return id;
   }
 
   void _writeFields(ValueId area, int width, ValueId Function(int) field) {
@@ -334,6 +330,8 @@ final class _Lowering(
       _number(0),
     ),
     WordEquals() => EqualI64(left, right),
+    DoubleEquals() => _equalDoubles(left, right),
+    IntDoubleEquals() => _equalIntDouble(left, right),
     IntLess() => SignedLessI64(left, right),
   };
 
@@ -370,7 +368,7 @@ final class _Lowering(
     IntLiteral(:final value) => ConstI64(value),
     IntToDouble(:final value) => SignedI64ToF64(value),
     DoubleSqrt(:final value) => SqrtF64(value),
-    EnumLiteral(:final symbol) => DataAddress(symbol),
+    ConstantReference(:final symbol) => DataAddress(symbol),
     StringLiteral(:final text) => DataAddress(literal!(text)),
     final IntegerText text => _integerText(text),
     IntToString(:final value) => CallDirect(decimalText, [
@@ -402,6 +400,7 @@ final class _Lowering(
       null => LoadWord(record, .word, index * 8),
     },
     ByteListOp() => _byteOperation(id, operation),
+    GeneralOp() => _general(id, operation),
     ListLength(:final list) =>
       argumentVector ? LoadWord(list, .word) : CopyI64(list),
     ArgumentAt(:final list, :final index) => _argument(list, index),

@@ -73,6 +73,14 @@ extension on _Builder {
       _expression(expression);
       return;
     }
+    if (_inspects &&
+        _representable(_kinds[v]) &&
+        v is VariableElement &&
+        expression is AssignmentExpression &&
+        expression.operator.lexeme == '=') {
+      _assignLocal(v, expression.rightHandSide);
+      return;
+    }
     if (_kinds[v] case final _Instances domain
         when v is VariableElement &&
             expression is AssignmentExpression &&

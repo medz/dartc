@@ -1,0 +1,144 @@
+part of '../dartc_lowering.dart';
+
+extension on _Lowering {
+  // A dense chain of equality tests enumerates all but one combination
+  // of the masked bits. Test one bit per level instead. Siblings then
+  // run independently, with the same number of selects and no table.
+  BasicBlock<WordOp> _balance(BasicBlock<WordOp> b) {
+    final last = b.definitions.lastOrNull;
+    if (last == null || last.$2 is! SelectI64) return b;
+    final ops = {for (final (v, op) in b.definitions) v: op};
+    final first = ops[(last.$2 as SelectI64).condition];
+    if (first is! EqualI64) return b;
+    final key = first.left;
+    final masked = ops[key];
+    if (masked is! AndI64) return b;
+    final mask = ops[masked.right];
+    if (mask is! ConstI64 || mask.bits <= 0) return b;
+    final values = <int, ValueId>{};
+    final replaced = <ValueId>{};
+    var other = last.$1;
+    while (true) {
+      final select = ops[other];
+      if (select is! SelectI64) break;
+      final SelectI64(:condition, :ifTrue, :ifFalse) = select;
+      final test = ops[condition];
+      if (test is! EqualI64 || test.left != key) break;
+      final k = ops[test.right];
+      if (k is! ConstI64 ||
+          k.bits & mask.bits != k.bits ||
+          values.containsKey(k.bits)) {
+        return b;
+      }
+      replaced.addAll([other, condition]);
+      values[k.bits] = ifTrue;
+      other = ifFalse;
+    }
+    if (values.length < 3) return b;
+    var size = 1;
+    for (var bits = mask.bits; bits != 0; bits &= bits - 1) {
+      size *= 2;
+      if (size > values.length + 1) return b;
+    }
+    if (size != values.length + 1) return b;
+    // Keep shared temporaries. Each select created by the fold has
+    // a single consumer and no place in the original use counts.
+    if (_wordUses[key] != values.length ||
+        replaced.any((v) => (_wordUses[v] ?? 1) != 1)) {
+      return b;
+    }
+    replaced.add(key);
+    final defs = [
+      for (final d in b.definitions)
+        if (!replaced.contains(d.$1)) d,
+    ];
+    ValueId emit(WordOp op) {
+      final id = _fresh();
+      defs.add((id, op));
+      return id;
+    }
+
+    final zero = emit(ConstI64(0));
+    ValueId choose(int bits, int base) {
+      if (bits == 0) return values[base] ?? other;
+      final bit = bits & -bits;
+      final left = choose(bits ^ bit, base);
+      final right = choose(bits ^ bit, base | bit);
+      final test = emit(AndI64(masked.left, emit(ConstI64(bit))));
+      final id = bits == mask.bits ? last.$1 : _fresh();
+      defs.add((id, SelectI64(emit(EqualI64(test, zero)), left, right)));
+      return id;
+    }
+
+    choose(mask.bits, 0);
+    return BasicBlock(b.id, b.parameters, defs, b.end, cold: b.cold);
+  }
+
+  /// A decision whose result is carried to the next iteration can run in
+  /// parallel with the arithmetic of this one. Fold only private arms with
+  /// total word operations. A load, call, store or second entry ends the fold.
+  Iterable<BasicBlock<WordOp>> _carriedChoices() {
+    final joins = {
+      for (final b in _blocks)
+        if (b.parameters case [final p])
+          if (b.end case Jump(:final edge)
+              when edge.block.index < b.id.index &&
+                  edge.arguments.contains(p) &&
+                  !b.definitions.any((d) => operandsOf(d.$2).contains(p)))
+            b.id,
+    };
+    if (joins.isEmpty) return _blocks;
+    final parents = <BlockId, int>{};
+    for (final b in _blocks) {
+      for (final edge in b.end.edges) {
+        parents[edge.block] = (parents[edge.block] ?? 0) + 1;
+      }
+    }
+    final blocks = <BlockId, BasicBlock<WordOp>>{};
+    Edge? arm(Edge edge) {
+      if (joins.contains(edge.block)) return edge;
+      final b = blocks[edge.block];
+      if (b == null ||
+          b.parameters.isNotEmpty ||
+          parents[b.id] != 1 ||
+          b.definitions.any(
+            (d) => switch (d.$2) {
+              ConstI64() || CompareI64() || SelectI64() => false,
+              _ => true,
+            },
+          )) {
+        return null;
+      }
+      return switch (b.end) {
+        Jump(edge: final target) when joins.contains(target.block) => target,
+        _ => null,
+      };
+    }
+
+    // Visit inner arms before their unique predecessor.
+    for (final b in _blocks.reversed) {
+      blocks[b.id] = b;
+      if (b.end case Branch(:final condition, :final yes, :final no)) {
+        final a = arm(yes), c = arm(no);
+        if (a == null || c == null || a.block != c.block) continue;
+        final value = _fresh();
+        blocks[b.id] = BasicBlock(
+          b.id,
+          b.parameters,
+          [
+            ...b.definitions,
+            if (a != yes) ...blocks.remove(yes.block)!.definitions,
+            if (c != no) ...blocks.remove(no.block)!.definitions,
+            (
+              value,
+              SelectI64(condition, a.arguments.single, c.arguments.single),
+            ),
+          ],
+          Jump(Edge(a.block, [value])),
+          cold: b.cold,
+        );
+      }
+    }
+    return _blocks.map((b) => blocks[b.id]).nonNulls.map(_balance);
+  }
+}

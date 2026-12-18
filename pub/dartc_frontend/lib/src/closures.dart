@@ -32,11 +32,35 @@ final class _Closures(final LibraryMir sources) {
   final literals = <LocalFunctionElement, FunctionExpression>{};
   final _targets = <(ExecutableElement, _Class?), _Target>{};
   final _plans = <ExecutableElement, _CapturePlan>{};
+  final _environments = <_CapturePlan, int>{};
+
+  /// An all-scalar context stays in its caller's frame. Other contexts
+  /// have one traced slot per general word, shared by all closures in the
+  /// activation. The closure itself keeps the environment alive.
+  int environment(_CapturePlan plan) => _environments.putIfAbsent(
+    plan,
+    () => sources._traced((
+      strong: [
+        for (final e in plan.slots.entries)
+          if (_rawCell(e.key) == null) e.value,
+      ],
+      weak: null,
+    )),
+  );
+
+  bool traced(ExecutableElement e) =>
+      sources._closed &&
+      e is LocalFunctionElement &&
+      plan(_localOwner(e)).traced;
 
   _Target target(ExecutableElement element, [_Class? receiver]) =>
       _targets.putIfAbsent(
         (element, receiver),
-        () => _Target(element, receiver, sources._tag(heap: receiver != null)),
+        () => _Target(
+          element,
+          receiver,
+          sources._tag(heap: receiver != null || traced(element)),
+        ),
       );
 
   _CapturePlan plan(ExecutableElement owner) => _plans.putIfAbsent(owner, () {
@@ -97,11 +121,32 @@ final class _CapturePlan(
   final Map<LocalFunctionElement, FunctionExpression> literals,
 ) extends _ReachableVisitor {
   final slots = <VariableElement, int>{};
+  late final traced = slots.keys.any((v) => _rawCell(v) == null);
+
   final writes = <VariableElement, List<int>>{};
+
+  int _tryStart = -1;
+
+  @override
+  void visitTryStatement(TryStatement node) {
+    final outer = _tryStart;
+    _tryStart = node.offset;
+    super.visitTryStatement(node);
+    _tryStart = outer;
+  }
 
   void _write(CompoundAssignmentExpression e) {
     if (e.writeElement case final VariableElement v when v is LocalElement) {
       (writes[v] ??= []).add(e.offset);
+      // An expression or handler can join paths with different writes.
+      // Keep the last successful assignment in a shared slot so an
+      // exception during a later check still observes the old value.
+      final nested = e.parent is! ExpressionStatement && e.parent is! ForParts;
+      if (v.enclosingElement == owner &&
+          (nested || v.firstFragment.offset < _tryStart)) {
+        slots.putIfAbsent(v, () => slots.length);
+        uses.putIfAbsent(v, () => e);
+      }
     }
   }
 
@@ -216,6 +261,16 @@ final class _FreeVariables(
 extension on _Builder {
   _Closures get closures => sources._closures;
 
+  ValueId _newContext(_CapturePlan plan) => _define(
+    _inspects && plan.traced
+        ? NewInstance(
+            closures.environment(plan),
+            plan.slots.length,
+            storage: .heap,
+          )
+        : NewCells(plan.slots.length),
+  );
+
   void _contexts() {
     final count = element.formalParameters.length;
     if (element case final LocalFunctionElement local) {
@@ -231,26 +286,23 @@ extension on _Builder {
                   ? 1
                   : 0)];
     } else if (plan.slots.isNotEmpty) {
-      _context = _define(NewCells(plan.slots.length));
+      _context = _newContext(plan);
     }
     if (_context case final area?) {
       _bindContext(plan, area);
-      for (final p in element.formalParameters) {
-        if (_cells[p] case final cell?) {
-          _define(WriteCell(cell.$1, cell.$2, _locals[p]!));
-        }
-      }
     }
   }
 
   void _bindContext(_CapturePlan plan, ValueId area) {
     for (final e in plan.slots.entries) {
-      if (!_int(e.key.type) || e.key.isLate) {
+      if (!_int(e.key.type) &&
+              (!_inspects || _rawCell(e.key) == null && !_heapCell(e.key)) ||
+          e.key.isLate) {
         at = plan.uses[e.key];
         throw const _OutsideSlice();
       }
-      _cells[e.key] = (area, e.value);
-      _kinds[e.key] = _Value.integer;
+      _cells[e.key] = (area: area, slot: e.value, heap: plan.traced);
+      _kinds.putIfAbsent(e.key, () => _rawCell(e.key) ?? _Value.managed);
     }
   }
 
@@ -284,6 +336,12 @@ extension on _Builder {
       return null;
     }
     final (source, member) = _property(node);
+    if (member.element case final LocalFunctionElement e
+        when _inspects &&
+            (_localOwner(e) == element || _sibling(e)) &&
+            closures.literals.containsKey(e)) {
+      return _Functions([closures.target(e)]);
+    }
     if (member.element case final TopLevelFunctionElement e) {
       if (!_directReceiver(source)) return null;
       return _Functions([closures.target(e)]);
@@ -308,9 +366,20 @@ extension on _Builder {
     return closures.target(e.baseElement, c);
   }
 
+  bool _sibling(LocalFunctionElement target) =>
+      element is LocalFunctionElement &&
+      _localOwner(target) == _localOwner(element as LocalFunctionElement);
+
   ValueId _functionValue(Expression node, _Functions kind) {
+    if (node case SimpleIdentifier(element: final LocalFunctionElement target)
+        when _sibling(target)) {
+      // Siblings and recursive references share the incoming context,
+      // not the one created for the callee's own local declarations.
+      return _blocks.first.parameters.first;
+    }
     if (node is ConstructorReference) return _define(IntLiteral(0));
-    if (node is FunctionExpression) {
+    if (node is FunctionExpression ||
+        node is SimpleIdentifier && node.element is LocalFunctionElement) {
       // The target alone identifies a literal with no captured cells.
       return _context ?? _define(IntLiteral(0));
     }
@@ -329,21 +398,21 @@ extension on _Builder {
     );
   }
 
-  /// Keeps the context of one of several targets. A receiver is traced
-  /// through it, so it then lives on the heap; a captured activation stays
-  /// in the frame.
+  /// A packed closure traces its receiver or heap environment. Only raw
+  /// frame addresses can stay in an untraced, frame-local wrapper.
   ValueId _pack(_Target target, ValueId context) {
-    final receiver = target.receiver != null;
-    if (receiver) sources.layouts[target.tag] = const (strong: [0], weak: null);
+    final traced = target.receiver != null || closures.traced(target.element);
+    if (traced) sources.layouts[target.tag] = const (strong: [0], weak: null);
     final object = _define(
-      NewInstance(target.tag, 1, storage: receiver ? .heap : .frame),
+      NewInstance(target.tag, 1, storage: traced ? .heap : .frame),
     );
-    _define(WriteField(object, 0, context, reference: receiver));
+    _define(WriteField(object, 0, context, reference: traced));
     return object;
   }
 
   ValueId _joined(Expression branch, _Kind? result) {
     final value = _expression(branch, passing: result == _Value.managed);
+    if (result == _Value.managed) return _toGeneral(value, _kind(branch));
     if (result is _Shapes) return _represented(branch, value, result);
     if (_neverCompletes(branch)) throw const _OutsideSlice();
     if (result is _Functions && result.targets.length > 1) {
@@ -390,11 +459,13 @@ extension on _Builder {
     String op, [
     Expression? rhs,
   ]) {
-    final cell = _cells[node.writeElement]!;
+    final v = node.writeElement as VariableElement;
+    if (_inspects && op == '=') return _assignLocal(v, rhs!);
+    if (!_int(v.type)) throw const _OutsideSlice();
     if (rhs != null && _kind(rhs) != _Value.integer) {
       throw const _OutsideSlice();
     }
-    final old = op == '=' ? null : _define(ReadCell(cell.$1, cell.$2));
+    final old = op == '=' ? null : _readCaptured(v);
     if (op == '??=') return old!;
     final right = rhs == null ? _define(IntLiteral(1)) : _expression(rhs);
     final value = old == null
@@ -408,7 +479,7 @@ extension on _Builder {
             old,
             right,
           );
-    _define(WriteCell(cell.$1, cell.$2, value));
+    _writeCaptured(v, value);
     return node is PostfixExpression ? old! : value;
   }
 }

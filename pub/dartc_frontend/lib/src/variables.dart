@@ -1,0 +1,137 @@
+part of '../dartc_frontend.dart';
+
+/// A scalar capture needs neither a tag nor an edge in a traced layout.
+_Value? _rawCell(VariableElement v) => switch (_valueType(v.type)) {
+  _Value.integer => _Value.integer,
+  _Value.boolean => _Value.boolean,
+  _Value.floating => _Value.floating,
+  _ => null,
+};
+
+extension on _Builder {
+  /// References and unions share a traced environment.
+  bool _heapCell(VariableElement v) =>
+      _inspects &&
+      (objects.declared(v.type) != null ||
+          const {
+            _Value.managed,
+            _Value.object,
+            _Value.dynamicValue,
+            _Value.string,
+          }.contains(_valueType(v.type)));
+
+  /// A variable written after its declaration must admit every value of
+  /// its declared type, even if the initializer has a narrower domain.
+  _Kind _storage(VariableElement v, _Kind initial) {
+    if (!_inspects || !_representable(initial)) return initial;
+    if (_cells.containsKey(v)) return _rawCell(v) ?? _Value.managed;
+    if (!closures.plan(element).writes.containsKey(v)) return initial;
+    return objects.declared(v.type) ?? _precise(v.type);
+  }
+
+  void _declare(VariableDeclarationList variables) {
+    for (final variable in variables.variables) {
+      final element = variable.declaredFragment!.element;
+      final init = variable.initializer;
+      if (init == null) {
+        if (element.isLate ||
+            !this.element.library.typeSystem.isSubtypeOf(
+              this.element.library.typeProvider.nullType,
+              element.type,
+            )) {
+          throw const _OutsideSlice();
+        }
+        final kind =
+            objects.closed(element.type) ??
+            (_inspects && _valueType(element.type) != null
+                ? _Value.managed
+                : null);
+        if (kind == null) throw const _OutsideSlice();
+        _initialize(element, kind, _define(NullLiteral()));
+        continue;
+      }
+      if (executable &&
+          init is InstanceCreationExpression &&
+          _localBytes(element, init)) {
+        continue;
+      }
+      final original = _kind(init);
+      if (_inspects && _representable(original)) {
+        final arg = _evaluated(init, element.type);
+        _initialize(element, arg.kind, arg.value);
+        continue;
+      }
+      final kind = original == _Value.record && element.type.isDartCoreObject
+          ? _shapes(init, original)
+          : original;
+      final shared = kind == _Value.managed;
+      if (kind == null ||
+          (shared
+              ? !this.element.library.typeSystem.isSubtypeOf(
+                  init.staticType!,
+                  element.type,
+                )
+              : !_assignable(element.type, kind))) {
+        throw const _OutsideSlice();
+      }
+      final value = _represented(
+        init,
+        _expression(init, passing: shared),
+        kind,
+      );
+      _initialize(element, kind, value);
+    }
+  }
+
+  /// Binds [v] to its first [value], in the word it keeps.
+  void _initialize(VariableElement v, _Kind kind, ValueId value) {
+    final stored = _storage(v, kind);
+    final word = _convert(value, kind, stored);
+    if (_cells.containsKey(v)) {
+      if (_iteration != null) throw const _OutsideSlice();
+      _writeCaptured(v, word);
+    }
+    _bind(v, stored, word);
+  }
+
+  ValueId _readCaptured(Element v) {
+    final (:area, :slot, :heap) = _cells[v]!;
+    return _define(
+      heap
+          ? ReadField(area, slot, reference: _heapCell(v as VariableElement))
+          : ReadCell(area, slot),
+    );
+  }
+
+  void _writeCaptured(VariableElement v, ValueId word) {
+    final (:area, :slot, :heap) = _cells[v]!;
+    _define(
+      heap
+          ? WriteField(area, slot, word, reference: _heapCell(v))
+          : WriteCell(area, slot, word),
+    );
+  }
+
+  /// An assignment expression yields the right operand. Only the binding
+  /// itself uses the representation common to all the variable's writes.
+  ValueId _assignLocal(VariableElement v, Expression rhs) {
+    final (result: value, checked: arg) = _incoming(rhs, v.type);
+    final word = _convert(arg.value, arg.kind, _kinds[v]!);
+    if (_cells.containsKey(v)) {
+      _writeCaptured(v, word);
+    } else {
+      if (_retained?.contains(v) ?? false) _define(KeepAlive(_locals[v]!));
+      _locals[v] = word;
+    }
+    return value;
+  }
+
+  ValueId _local(Expression node, Element v) {
+    final word = _cells.containsKey(v) ? _readCaptured(v) : _locals[v]!;
+    return _kinds[v] == _Value.managed
+        ? _convert(word, _Value.managed, _kind(node)!)
+        : word;
+  }
+
+  _Value? _returned(ExecutableElement e) => _resultKind(e, closed: _inspects);
+}

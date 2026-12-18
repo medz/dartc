@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:typed_data';
 
 import 'package:analyzer/dart/analysis/results.dart' show ResolvedLibraryResult;
 import 'package:analyzer/dart/analysis/session.dart' show AnalysisSession;
@@ -6,6 +7,7 @@ import 'package:analyzer/dart/ast/ast.dart'
     hide Declaration, NullLiteral, StringLiteral, FunctionReference;
 import 'package:analyzer/dart/ast/ast.dart' as ast show NullLiteral;
 import 'package:analyzer/dart/ast/visitor.dart';
+import 'package:analyzer/dart/constant/value.dart' show DartObject;
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:dartc_ir/mir.dart';
@@ -27,6 +29,11 @@ part 'src/native.dart';
 part 'src/invocations.dart';
 part 'src/closures.dart';
 part 'src/function_calls.dart';
+part 'src/general.dart';
+part 'src/selectors.dart';
+part 'src/variables.dart';
+part 'src/dispatch.dart';
+part 'src/constants.dart';
 part 'src/catches.dart';
 part 'src/type_tests.dart';
 
@@ -41,6 +48,8 @@ Declaration declarationOf(ExecutableElement element) {
     );
   }
   final member = switch (element) {
+    ConstructorElement() when element.name != 'new' =>
+      'new:${element.displayName}',
     GetterElement() => 'get:${element.displayName}',
     SetterElement() => 'set:${element.displayName}',
     _ => element.displayName,
@@ -93,8 +102,11 @@ bool _hasReceiver(ExecutableElement e) =>
 Declaration _instance(ExecutableElement e, List<_Kind> types) {
   final id = declarationOf(e);
   final offset = _hasReceiver(e) || e is LocalFunctionElement ? 1 : 0;
+  // A general word in any position names every word, which cannot agree
+  // with a name of the specialized positions alone.
   if (types.contains(_Value.managed)) {
-    return (library: id.library, name: '${id.name}<managed>');
+    final keys = types.map((t) => t.key).join(',');
+    return (library: id.library, name: '${id.name}<$keys>');
   }
   final representations = [
     if (offset != 0) types.first.key,
@@ -116,23 +128,21 @@ final class LibraryMir(
   final Set<Declaration>? scalarFunctions,
 }) {
   final _pending = Queue<(Declaration, List<_Kind>)>();
+  final _constants = _Constants();
+  Map<String, ConstantData> get constants => _constants.data;
   final declarations = <Declaration, ExecutableElement>{};
   final listParameters = <Declaration, Set<int>>{};
   final _declared = <Declaration>{};
   final _external = <Declaration, ExecutableElement>{};
+
+  /// Traced closure environments. Their slots have no user-visible accessors.
+  Iterable<int> get captureTags => _closures._environments.values;
   Map<InterfaceElement, int> get classTags => _objects.tags;
 
-  Declaration _request(ExecutableElement e, List<_Kind> args) {
-    final id = _instance(e, args);
-    signatures?[id] = args.length;
-    if (!declarations.containsKey(id)) {
-      declarations[id] = e;
-      if (_shared(e, args)) _external[id] = e;
-      _representations(id, args, e, listParameters, scalarFunctions);
-      _pending.add((id, args));
-    }
-    return id;
-  }
+  final _requested = <(Declaration, bool)>{};
+
+  /// Has this specialization already been requested with the shared ABI?
+  bool sharedBody(Declaration id) => _requested.contains((id, false));
 
   /// A closed command requests no other public entries.
   Stream<MirFunction> command() {
@@ -140,12 +150,14 @@ final class LibraryMir(
     if (!_commandSignature(main)) return const Stream.empty();
     final kinds = _declaredKinds(main, _objects);
     if (kinds == null) return const Stream.empty();
+    _closed = true;
     _request(main, kinds);
     return _buildPending();
   }
 
-  /// Add public entries without rebuilding a command's dependencies.
+  /// Every public entry, for a program that the other compiler joins.
   Stream<MirFunction> library() {
+    _closed = false;
     for (final variable
         in _variables.keys.whereType<TopLevelVariableElement>()) {
       final getter = variable.getter;
@@ -173,12 +185,41 @@ final class LibraryMir(
   /// and result. Hidden parameters and local representations have no entry.
   ExecutableElement? targetOf(Declaration id) => _external[id];
 
+  /// Whether this is a closed command, whose general words all have layouts
+  /// that the front end chose.
+  var _closed = false;
+
+  /// The classes whose instances can be general words in a closed program.
+  final _generalClasses = <_Class>{};
+  final _generalScalars = <Scalar>{};
+  final _generalCalls = <Declaration, (Declaration, int)>{};
+  int get _domainSize => _generalClasses.length + _generalScalars.length;
+
+  /// Dispatchers cover the general classes once the queue is empty. A
+  /// dispatcher can request bodies that make more classes general, which
+  /// only happens finitely often, so building them again ends.
   Stream<MirFunction> _buildPending() async* {
-    while (_pending.isNotEmpty) {
-      final (id, types) = _pending.removeFirst();
-      final element = declarations[id]!;
-      final body = _build(element, entry != null, id, types, _request);
-      if (body != null) yield body;
+    final dispatchers = <Declaration>{};
+    while (true) {
+      while (_pending.isNotEmpty) {
+        final (id, types) = _pending.removeFirst();
+        final element = declarations[id]!;
+        final body = _build(element, entry != null, id, types, _request);
+        if (body == null) continue;
+        dispatchers.addAll(body.callees.where(_generalCalls.containsKey));
+        yield body;
+      }
+      final domain = _domainSize, needed = dispatchers.length;
+      final built = [for (final id in dispatchers) ?_dispatcher(id)];
+      for (final body in built) {
+        dispatchers.addAll(body.callees.where(_generalCalls.containsKey));
+      }
+      if (_pending.isEmpty &&
+          domain == _domainSize &&
+          needed == dispatchers.length) {
+        yield* Stream.fromIterable(built);
+        return;
+      }
     }
   }
 
@@ -215,6 +256,18 @@ final class LibraryMir(
   /// supplies the class identity. Its only payload is the full signed word.
   late final integerTag = _traced((strong: const [], weak: null));
 
+  /// The tags of general values, assigned when a body first needs one.
+  GeneralTags? get generalTags => _general;
+  GeneralTags? _general;
+  GeneralTags get _generalTags => _general ??= (
+    none: _tag(heap: true),
+    integer: integerTag,
+    boolean: _tag(heap: true),
+    floating: _traced((strong: const [], weak: null)),
+    narrow: _tag(heap: true),
+    wide: _tag(heap: true),
+  );
+
   /// A call on a public library declaration is resolved by its owner. A
   /// closed command still has to supply every service it actually uses.
   Declaration _libraryCall(ExecutableElement target, AstNode at) {
@@ -247,7 +300,9 @@ final class LibraryMir(
   ));
 
   final stores = <ExecutableElement, Set<FieldElement>>{};
-  late final _objects = _Objects(units);
+  late final _privateObjects = _Objects(units, newTag: () => _tag(heap: true));
+  late final _publicObjects = _Objects(units);
+  _Objects get _objects => _closed ? _privateObjects : _publicObjects;
   late final _closures = _Closures(this);
   late final _userFunctions = _functions(units).toList();
   final guarded = <Declaration>{};
@@ -400,42 +455,52 @@ typedef _Request = Declaration Function(ExecutableElement, List<_Kind>);
 /// the collector passes over.
 CallSignature _callSignature(
   ExecutableElement element,
-  List<_Kind> parameters,
-) {
-  if (parameters.contains(_Value.managed)) {
+  List<_Kind> parameters, {
+  required bool closed,
+}) {
+  // An open entry for general words returns its declared representation.
+  final open = !closed && parameters.contains(_Value.managed);
+  final references = {
+    for (final (i, kind) in parameters.indexed)
+      if (_referenceKind(kind) ||
+          kind is _Invocation && kind.references.isNotEmpty ||
+          kind == _Value.heapContext ||
+          kind is _Functions ||
+          kind is _WeakHandle ||
+          kind == _Value.string)
+        i,
+  };
+  final doubles = {
+    for (final (i, kind) in parameters.indexed)
+      if (kind == _Value.floating) i,
+  };
+  if (open) {
     return CallSignature(
-      references: {
-        for (final (i, kind) in parameters.indexed)
-          if (kind == _Value.managed || kind is _Instances) i,
-      },
-      doubles: {
-        for (final (i, kind) in parameters.indexed)
-          if (kind == _Value.floating) i,
-      },
+      references: references,
+      doubles: doubles,
       returnsDouble: _representation(element.returnType) == .floating,
       returnsReference: _representation(element.returnType) == .managed,
     );
   }
-  final returnsDouble = element.returnType.isDartCoreDouble;
+  final returnsDouble = _valueType(element.returnType) == _Value.floating;
   final recordResult = _recordWidth(element.returnType);
-  final references = {
-    for (final (i, kind) in parameters.indexed)
-      if (kind is _Instances || kind is _Functions || kind is _WeakHandle) i,
-  };
   final returnsReference =
       element is! ConstructorElement &&
       (element.returnType is VoidType ||
-          const {
-            _Value.instance,
-            _Value.weakHandle,
-          }.contains(_valueType(element.returnType)));
+          _referenceResult(_resultKind(element, closed: closed)) ||
+          _valueType(element.returnType) == _Value.function &&
+              parameters.contains(_Value.heapContext));
+  final recordParameters = {
+    for (final (i, p) in element.formalParameters.indexed)
+      if (_recordWidth(p.type) case final width when width != 0)
+        i + (_hasReceiver(element) ? 1 : 0): width,
+  };
   if (!returnsDouble &&
       recordResult == 0 &&
       references.isEmpty &&
       !returnsReference &&
-      !element.formalParameters.any(
-        (p) => p.type.isDartCoreDouble || p.type is RecordType,
-      )) {
+      doubles.isEmpty &&
+      recordParameters.isEmpty) {
     return const CallSignature();
   }
   return CallSignature(
@@ -443,17 +508,25 @@ CallSignature _callSignature(
     returnsReference: returnsReference,
     returnsDouble: returnsDouble,
     recordResult: recordResult,
-    recordParameters: {
-      for (final (i, p) in element.formalParameters.indexed)
-        if (_recordWidth(p.type) case final width when width != 0)
-          i + (_hasReceiver(element) ? 1 : 0): width,
-    },
-    doubles: {
-      for (final (i, p) in element.formalParameters.indexed)
-        if (p.type.isDartCoreDouble) i + (_hasReceiver(element) ? 1 : 0),
-    },
+    recordParameters: recordParameters,
+    doubles: doubles,
   );
 }
+
+/// A kind whose word is a reference or a general value.
+bool _referenceKind(_Kind kind) => kind is _Instances || kind == _Value.managed;
+
+/// Results returned as one traced word.
+bool _referenceResult(_Value? kind) => switch (kind) {
+  _Value.instance ||
+  _Value.weakHandle ||
+  _Value.string ||
+  _Value.nullValue ||
+  _Value.managed ||
+  _Value.object ||
+  _Value.dynamicValue => true,
+  _ => false,
+};
 
 /// The native entry supplies either no argument or the process argument list.
 bool _commandSignature(TopLevelFunctionElement element) {
@@ -485,12 +558,16 @@ bool _signature(
           _Value.instance,
           _Value.weakHandle,
         }.contains(_resultKind(element)) ||
+        executable && _referenceResult(_resultKind(element)) ||
         _recordWidth(element.returnType) > 0 ||
         _valueType(element.returnType) == _Value.function ||
         element.returnType is VoidType) &&
     element.formalParameters.every(
       (p) =>
-          (p.isRequired || _int(p.type) || _valueType(p.type) == .boolean) &&
+          (p.isRequired ||
+              executable ||
+              _int(p.type) ||
+              _valueType(p.type) == .boolean) &&
           (switch (_valueType(p.type)) {
             .integer ||
             .floating ||
@@ -505,10 +582,13 @@ bool _signature(
           }),
     );
 
-/// A method with a broad result can use an integer result register when
-/// every return in its body proves that representation, in both MIR modes.
-_Value? _resultKind(ExecutableElement e) {
+/// The word [e] returns. A closed program returns a general word for a
+/// type with no single representation.
+_Value? _resultKind(ExecutableElement e, {bool closed = false}) {
   final value = _valueType(e.returnType);
+  if (closed && (value == _Value.object || value == _Value.dynamicValue)) {
+    return _Value.managed;
+  }
   if (e is MethodElement &&
       (value == _Value.object || value == _Value.dynamicValue)) {
     return _Value.integer;

@@ -94,7 +94,7 @@ typedef _Mark = ({ValueId cursor, ValueId grant});
 bool _movesCursor(MirOp op, HeapCalls calls) => switch (op) {
   Invoke() => true,
   StaticCall(:final target) => calls.collecting.contains(target),
-  _ => op.heapAllocation != null,
+  _ => op.allocates,
 };
 
 extension on _Lowering {
@@ -171,7 +171,7 @@ Set<int>? _storedParameters(
   for (final block in body.blocks) {
     for (final (_, op) in block.definitions) {
       final kept = switch (op) {
-        Invoke() || WriteBinding() => false,
+        Invoke() || WriteBinding() || WriteString() => false,
         WriteField(:final receiver, reference: true) => into(receiver),
         StaticCall(:final target, :final arguments) =>
           writes[target]?.every((j) => into(arguments[j])) ?? false,

@@ -149,25 +149,20 @@ final class ObjectPlan(
       }
       final id = body.declaration;
       _functions[id] = body;
-      _code.symbols[id] = 'ssa.${_code.symbols.length}.${id.name}';
-      for (final block in body.blocks) {
-        for (final (_, op) in block.definitions) {
-          if (op is EnumLiteral) _code._enums[op.symbol] = op;
-          if (op is StringLiteral) {
-            _code._literals.putIfAbsent(
-              op.text,
-              () => 'dartc.string.${_code._literals.length}',
-            );
-          }
-        }
-      }
+      _code.symbols.putIfAbsent(
+        id,
+        () => 'ssa.${_code.symbols.length}.${id.name}',
+      );
     }
     return needsCount;
   }
 
+  /// Bodies with a source declaration. A dispatcher of general words has
+  /// none, so no caller outside can name it.
   Map<Declaration, String> _aliases(Iterable<Declaration> ids) => {
     for (final id in ids)
-      declarationOf(_mir.declarations[id]!): _code.symbols[id]!,
+      if (_mir.declarations[id] case final e?)
+        declarationOf(e): _code.symbols[id]!,
   };
 
   /// Selects the reachable command or throws [SsaRefusal] at its first unsupported declaration.
@@ -200,10 +195,12 @@ final class ObjectPlan(
     }
     _functions.clear();
     _code._prepare([root], selected);
+    _code.general = _mir.generalTags;
+    _code.constants = _mir.constants;
     return _code._command(
       root,
       selected,
-      _heapLayouts(selected.values, _mir.layouts),
+      _heapLayouts(selected.values, _mir.layouts, _mir.generalTags),
       bindings: _bindingLayout(selected.values),
       needsCount: needsCount,
       identifier: identifier,

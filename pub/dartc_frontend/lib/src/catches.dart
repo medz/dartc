@@ -71,7 +71,10 @@ extension on _Builder {
         _catchBits & _ExceptionKind.integer.bit != 0) {
       _raise(_ExceptionKind.integer, _expression(e));
     }
-    if (_catchBits != 0 || !executable) throw const _OutsideSlice();
+    if (!executable || _catchBits != 0 && kind != _Value.integer) {
+      throw const _OutsideSlice();
+    }
+    if (_inspects) _uncaught(e);
     if (kind != _Value.integer &&
         (kind is! _Instances || kind.nullable) &&
         !(kind == _Value.managed &&
@@ -114,7 +117,7 @@ extension on _Builder {
     if (clauses.isEmpty || clauses.any((c) => _catchKind(c) == null)) {
       if (_catchBits != 0) throw const _OutsideSlice();
       guarded = true;
-      return _statement(node.body);
+      return _protected(node.body);
     }
     typedGuard = true;
     final own = <_ExceptionKind, _Handler>{};
@@ -123,7 +126,7 @@ extension on _Builder {
     }
     final outer = Map.of(_handlers);
     _handlers.addAll(own);
-    final normal = <_Block>[if (!_statement(node.body)) _current];
+    final normal = <_Block>[if (!_protected(node.body)) _current];
     _handlers
       ..clear()
       ..addAll(outer);
@@ -137,10 +140,7 @@ extension on _Builder {
       _current = block;
       final p = h.clause.exceptionParameter?.declaredFragment?.element;
       if (p != null && entry.key == _ExceptionKind.integer) {
-        if (_cells[p] case final cell?) {
-          _define(WriteCell(cell.$1, cell.$2, block.parameters.single));
-        }
-        _bind(p, _Value.integer, block.parameters.single);
+        _initialize(p, _Value.integer, block.parameters.single);
       }
       if (!_statement(h.clause.body)) normal.add(_current);
     }
@@ -165,8 +165,12 @@ extension on _Builder {
     final factory = _valueType(target.returnType) == _Value.function;
     if (factory) {
       closures.factory(target);
-      final area = _define(NewCells(closures.plan(target).slots.length));
-      types = [...types, _Value.context];
+      final plan = closures.plan(target);
+      final area = _newContext(plan);
+      types = [
+        ...types,
+        _inspects && plan.traced ? _Value.heapContext : _Value.context,
+      ];
       args = [...args, area];
     }
     final bits = target.library.isInSdk || _binding(target) ? 0 : _catchBits;
@@ -175,7 +179,7 @@ extension on _Builder {
         StaticCall(
           request(target, types),
           args,
-          signature: _callSignature(target, types),
+          signature: _callSignature(target, types, closed: sources._closed),
         ),
       );
     }
@@ -183,15 +187,26 @@ extension on _Builder {
         _recordWidth(target.returnType) != 0) {
       throw const _OutsideSlice();
     }
+    return _catching(
+      request(target, [...types, _CatchMode(bits)]),
+      args,
+      _callSignature(target, types, closed: sources._closed),
+      bits,
+    );
+  }
+
+  ValueId _catching(
+    Declaration id,
+    List<ValueId> args,
+    CallSignature signature,
+    int bits,
+  ) {
     // The payload comes back in the status cells, so the result register
     // holds only what the call returns.
     final status = _define(NewCells(2));
     _define(WriteCell(status, 0, _define(IntLiteral(0))));
     final value = _define(
-      StaticCall(request(target, [...types, _CatchMode(bits)]), [
-        ...args,
-        status,
-      ], signature: _callSignature(target, types)),
+      StaticCall(id, [...args, status], signature: signature),
     );
     final tag = _define(ReadCell(status, 0));
     final failures = [
@@ -207,5 +222,45 @@ extension on _Builder {
       _current = no;
     }
     return value;
+  }
+}
+
+extension on _Builder {
+  bool _protected(Statement body) {
+    _tries++;
+    try {
+      return _statement(body);
+    } finally {
+      _tries--;
+    }
+  }
+
+  /// No handler can catch [e] outside every try statement of a closed
+  /// program, so the isolate ends with the text of the thrown object.
+  /// [Throw](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L11747-L11790)
+  Never _uncaught(Expression e) {
+    if (_tries != 0) throw const _OutsideSlice();
+    final kind = _kind(e);
+    final value = _expression(e, passing: true);
+    if (kind == _Value.managed || kind is _Instances && kind.nullable) {
+      final present = _define(
+        WordEquals(_define(IsNull(value)), _define(IntLiteral(0))),
+      );
+      _require(present, .typeError, 'TypeError');
+    }
+    if (kind == _Value.integer) {
+      final text = _define(
+        IntegerText(['Unhandled exception:\n', '\n'], [value]),
+      );
+      _exit(_define(StaticCall(commandError, [text])));
+      throw const _Abrupt();
+    }
+    final message = _concatenate([
+      _stringConstant('Unhandled exception:\n'),
+      _stringOf(value, kind),
+      _stringConstant('\n'),
+    ]);
+    _exit(_define(WriteString(message, error: true)));
+    throw const _Abrupt();
   }
 }

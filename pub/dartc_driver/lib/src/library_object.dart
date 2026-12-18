@@ -109,7 +109,7 @@ NativeObject _libraryObject(
     constants: image.constants,
     zeroFill: image.zeroFill,
     objects: {
-      if (bindings.bytes.isNotEmpty) bindingData: bindings.storage,
+      if (bindings.bytes.isNotEmpty) bindingData: bindings.storage(),
       if (serialized)
         _exportMutex: DataFragment(
           recursiveMutexFor(entries.platform),

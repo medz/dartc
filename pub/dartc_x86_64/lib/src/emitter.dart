@@ -42,6 +42,7 @@ final class _Emitter(
         : null,
     immediateCopies: true,
   );
+  late final relative = _relativeBases();
   late final labels = {
     for (final block in function.blocks) block.id: CodeLabel(),
   };
@@ -396,6 +397,7 @@ final class _Emitter(
 
   Access _width(AccessWidth width) => switch (width) {
     .byte => .u8,
+    .half => .u16,
     .word32 => .u32,
     .word => .i64,
   };
@@ -411,6 +413,9 @@ final class _Emitter(
       case RotateRightI64(:final value, :final bits):
         _into(d, value);
         a.shiftImmediate(.ror, d, bits);
+      case ShiftRightI64(:final value, :final bits, :final signed):
+        _into(d, value);
+        a.shiftImmediate(signed ? .sar : .shr, d, bits);
       case PopulationI64(:final value):
         _population(d, value);
       case CountZerosI64(:final value, :final trailing):
@@ -446,7 +451,7 @@ final class _Emitter(
         a.lea(d, Memory(_sp, offset: alloc.buffers[id]!));
       case DataAddress(:final symbol):
         final at = isolated[symbol];
-        if (at != 0) {
+        if (at != 0 && !relative.containsKey(id)) {
           a.lea(
             d,
             at == null ? Memory.relative(symbol) : Memory(15, offset: at),
