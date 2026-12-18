@@ -433,8 +433,8 @@ It checks the proposed schedule against that allowance too, including
 borrowed records and the longest chain of generated native services. A
 call tree that would exceed the allowance keeps its original bodies.
 
-C entries share a recursive mutex when binding state or unproven termination
-makes concurrent entry observable. In a closed integer library whose exports
+C entries share a recursive mutex when binding state, a managed heap or
+unproven termination makes concurrent entry observable. In a closed integer library whose exports
 are all known to return, an entry that depends only on its arguments can be
 ordered without that lock. Internal Dart calls do not enter it. Mixed C exports
 keep the existing host admission and event handling. The platform supplies
@@ -678,6 +678,22 @@ reachable, so marking continues until no new keys are found. Unreachable
 weak targets can then be cleared. Detach cancels matching registrations.
 Dart callbacks are discretionary. Native resource ownership must account
 for both collection and shutdown.
+
+An object or static library can allocate in its exported Dart bodies.
+C passes and receives only scalars, so no Dart object outlives an export
+call and C holds no reference the collector must find. The collector walks
+Dart frames from the allocation outwards and stops at the first return
+address outside the library's frame table, which is the C caller. The heap
+is one per process. The export mutex orders every entry, so one thread at a
+time owns the heap, and a worker started inside an export receives only
+scalar work. A C frame between Dart frames needs native callbacks
+([#270](https://github.com/medz/dartc/issues/270)). Native handles that keep
+objects alive across calls belong to [#271](https://github.com/medz/dartc/issues/271).
+
+dartc's Mach-O layout starts the heap state on a page, so its executables
+address it with a single ADRP. A host linker places library data anywhere.
+Library code names the low twelve bits of each access in its relocation,
+which costs no instruction.
 
 ### Main stack on Linux
 

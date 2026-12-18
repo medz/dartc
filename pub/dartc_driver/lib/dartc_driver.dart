@@ -91,6 +91,8 @@ typedef CompiledCode = ({List<Fragment> fragments, Set<String> imports});
 
 /// Selects closed commands, C exports and separately callable Dart functions
 /// from a single set of resolved libraries.
+///
+/// If [collectsAlways], the collector runs before every allocation.
 final class ObjectPlan(
   Iterable<CompilationUnit> units, {
   required Target target,
@@ -98,6 +100,7 @@ final class ObjectPlan(
   ({int resident, int? maximum}) parallel = (resident: 0, maximum: 0),
   TopLevelFunctionElement? entry,
   bool? verifiesSsa,
+  final bool collectsAlways = false,
 }) {
   final _functions = <Declaration, MirFunction>{};
   late final _Codegen _code;
@@ -171,7 +174,6 @@ final class ObjectPlan(
   Future<EmitCommand> command({
     required String identifier,
     required bool namesFunctions,
-    bool collectsAlways = false,
     SsaCodeContract? contract,
   }) async {
     final entry = _mir.entry;
@@ -244,6 +246,11 @@ final class ObjectPlan(
   }
 
   /// Builds a native object only when this compiler owns all of its C entries.
+  ///
+  /// C receives and passes only scalars, so no Dart object outlives an
+  /// export call. The collector walks Dart frames up to the first return
+  /// address outside this object's frame table, which is the C caller.
+  /// The heap is one per process and the export lock orders every entry.
   Future<NativeObject?> library(
     List<CExport<Object?>> entries, {
     SsaObjectContract? contract,
@@ -263,10 +270,7 @@ final class ObjectPlan(
     if (exports.isEmpty || exports.length != entries.length) return null;
     final roots = exports.keys;
     final bodies = _select(roots);
-    if (!_references(bodies, roots).every(bodies.containsKey) ||
-        bodies.values.any(_allocates)) {
-      return null;
-    }
+    if (!_references(bodies, roots).every(bodies.containsKey)) return null;
     _functions.clear();
     final layout = _bindingLayout(bodies.values);
     final (:total, :pure, boundedStack: _) = _integerReturns(bodies.values);
@@ -274,19 +278,30 @@ final class ObjectPlan(
         ? const <Declaration, String>{}
         : _aliases(bodies.keys);
     _code._prepare(roots, bodies);
-    final ((:fragments, :imports), _, _) = await _code._compile(
+    final heap = _heapLayouts(bodies.values, _mir.layouts);
+    final (code, _, _) = await _code._compile(
       roots,
       bodies,
       bindings: layout.offsets,
       contract: contract,
+      usesHeap: heap.isNotEmpty,
+      everyAllocation: collectsAlways,
+      hostLinked: true,
     );
-    contract?._checkBodies(_code.symbols, fragments, aliases);
+    contract?._checkBodies(_code.symbols, code.fragments, aliases);
     return _libraryObject(
-      fragments,
+      code,
       _ScalarEntries(_code.target, exports, _code.symbols, abis, pure),
       bindings: layout,
-      imports: imports,
       allReturn: roots.every(total.contains),
+      heap: heap.isEmpty
+          ? null
+          : ManagedHeap(
+              heap,
+              everyAllocation: collectsAlways,
+              frames: _frameUses(code.fragments),
+            ),
+      contract: contract,
     );
   }
 }

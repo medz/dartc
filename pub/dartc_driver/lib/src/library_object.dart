@@ -79,21 +79,35 @@ final class _ScalarEntries(
 }
 
 NativeObject _libraryObject(
-  List<Fragment> bodies,
+  CompiledCode code,
   _ScalarEntries entries, {
-  required Set<String> imports,
   required _Bindings bindings,
   required bool allReturn,
+  ManagedHeap? heap,
+  SsaObjectContract? contract,
 }) {
   // A call that never returns can keep subsequent host calls from returning,
-  // even in a library with no mutable bindings.
+  // even in a library with no mutable bindings. Heap state is shared too.
   final serialized =
-      entries.exports.isNotEmpty && (bindings.bytes.isNotEmpty || !allReturn);
+      entries.exports.isNotEmpty &&
+      (bindings.bytes.isNotEmpty || !allReturn || heap != null);
   entries.standalone(serialized: serialized, allReturn: allReturn);
   final names = entries.names.keys.toList()..sort();
+  final imports = code.imports;
+  code.fragments.addAll(entries.wrappers);
+  final image = assembleProgram(
+    entries.platform,
+    code,
+    anchor: code.fragments.first.symbol,
+    heap: heap,
+    contract: contract,
+    hostLinked: true,
+  );
   return NativeObject(
-    TextSection.assemble([...bodies, ...entries.wrappers]),
+    image.text,
     exports: {for (final name in names) name: entries.names[name]!},
+    constants: image.constants,
+    zeroFill: image.zeroFill,
     objects: {
       if (bindings.bytes.isNotEmpty) bindingData: bindings.storage,
       if (serialized)
@@ -108,6 +122,6 @@ NativeObject _libraryObject(
       ...imports,
       if (serialized) ...[_lock.name, _unlock.name],
     ],
-    alignment: 4,
+    alignment: heap == null ? 4 : 8,
   );
 }

@@ -10,22 +10,43 @@ import 'support/compile.dart';
 /// C programs call Dart functions that `pub/` compiles into an object or a
 /// static library, through the header it writes.
 void main() {
-  for (final (program, kind, callerSource, bodies, mixed, output) in [
-    // Dart's addition wraps where C's would overflow.
+  final plain = CompileOptions(target: target);
+  for (final (program, kind, options, callerSource, bodies, mixed, output) in [
+    // Dart's addition wraps where C's would overflow. Each list_sum call
+    // allocates its own list, in both MIR modes and collecting always.
     for (final kind in [LibraryKind.object, LibraryKind.static])
-      (
-        'steps',
-        kind,
-        'caller',
-        ['step', 'narrowStep'],
-        false,
-        '5 1 -2147483648\n',
-      ),
-    ('bindings', LibraryKind.object, 'bindings', ['deposit'], false, '11 15\n'),
+      for (final options in [
+        plain,
+        CompileOptions(target: target, optimizations: {}),
+        CompileOptions(target: target, collectsAlways: true),
+      ])
+        (
+          'steps',
+          kind,
+          options,
+          'caller',
+          ['step', 'narrowStep', 'listSum'],
+          false,
+          '5 1 -2147483648 1333333000\n',
+        ),
+    (
+      'bindings',
+      LibraryKind.object,
+      plain,
+      'bindings',
+      ['deposit'],
+      false,
+      '11 15\n',
+    ),
     // The native entry resumes a generic callback and catches its throw.
-    ('features', LibraryKind.static, 'features', ['step'], true, '13\n'),
+    ('features', LibraryKind.static, plain, 'features', ['step'], true, '13\n'),
   ]) {
-    test('C calls $program from ${kind.name} output', () async {
+    final mode = options.optimizations.isEmpty
+        ? ' without MIR optimization'
+        : options.collectsAlways
+        ? ' collecting always'
+        : '';
+    test('C calls $program from ${kind.name} output$mode', () async {
       final work = Directory.systemTemp.createTempSync('dartc-library-');
       addTearDown(() => work.deleteSync(recursive: true));
       final source = File('test/library/$program.dart').absolute.path;
@@ -35,7 +56,7 @@ void main() {
         kind,
         await packagedSdk(target),
         name: library,
-        options: CompileOptions(target: target),
+        options: options,
         ssaContract: SsaObjectContract(
           allowsLegacy: mixed,
           requiredBodies: {
@@ -64,4 +85,26 @@ void main() {
       expect((run.exitCode, run.stdout), (0, output), reason: '${run.stderr}');
     });
   }
+
+  test('a command does the same list work as the C caller', () async {
+    final work = Directory.systemTemp.createTempSync('dartc-library-');
+    addTearDown(() => work.deleteSync(recursive: true));
+    final executable = '${work.path}/sums';
+    for (final strict in [false, true]) {
+      final result = await command([
+        'test/library/sums.dart',
+        if (strict) '--only-ssa',
+        '--report-backend',
+        '-o',
+        executable,
+      ]);
+      expect(result, (
+        code: 0,
+        output: 'backend=ssa target=${target.label.replaceAll('_', '-')}\n',
+        errors: '',
+      ));
+      final run = await Process.run(executable, const []);
+      expect((run.exitCode, run.stdout), (0, '1333333000\n'));
+    }
+  });
 }

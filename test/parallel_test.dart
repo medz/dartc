@@ -38,7 +38,7 @@ void main() {
     bool serial = false,
     int cpus = 2,
     int? joins,
-    bool partial = false,
+    int? failsAt,
     Object? load,
     bool lag = false,
   }) async {
@@ -51,7 +51,7 @@ void main() {
         if (load != null) 'TEST_LOAD': '$load',
         if (lag) 'TEST_LAG': '1',
         if (fail) 'FAIL_CREATE': '1',
-        if (partial) 'FAIL_CREATE': '3',
+        if (failsAt != null) 'FAIL_CREATE': '$failsAt',
       },
     );
     if (result == null) return;
@@ -65,7 +65,7 @@ void main() {
     } else {
       // Distinct OS threads each did work. Timing the overlap belongs in bench.
       final lines = LineSplitter.split(result.stderr).toList();
-      if (partial) expect(lines.remove('create failed'), isTrue);
+      if (failsAt != null) expect(lines.remove('create failed'), isTrue);
       expect(lines, hasLength(joins ?? 1));
       expect(
         lines,
@@ -174,14 +174,7 @@ void main() {
     await observe(program, output, args: args, cpus: 3, joins: 3);
     await observe(program, output, args: args, cpus: 8, load: 15, joins: 4);
     await observe(program, output, args: args, cpus: 8, lag: true);
-    await observe(
-      program,
-      output,
-      args: args,
-      cpus: 3,
-      partial: true,
-      joins: 2,
-    );
+    await observe(program, output, args: args, cpus: 3, failsAt: 3, joins: 2);
     await observe(program, output, args: args, cpus: 20, joins: 13);
 
     for (final (policy, busy, idle) in [
@@ -367,41 +360,48 @@ void main() {
     await observe(await compile('outside'), '130\n', serial: true);
   });
 
-  test(
-    'only the independent double calls start a worker in a C export',
-    () async {
-      final source = File('test/parallel/roots.dart').absolute;
-      final library = '${work.path}/roots.o';
-      final (:bytes, :header) = await buildLibrary(
-        source.path,
-        .object,
-        await packagedSdk(target),
-        name: library,
-        options: parallel,
-        ssaContract: SsaObjectContract(
-          requiredBodies: {
-            for (final name in ['walk', 'root', 'dependent', 'independent'])
-              (library: source.uri.toString(), name: name),
-          },
-        ),
-      );
-      File(library).writeAsBytesSync(bytes);
-      File('${work.path}/roots.h').writeAsStringSync(header);
-      final caller = '${work.path}/caller';
-      final cc = await Process.run('cc', [
-        '-Wall',
-        '-Werror',
-        '-iquote',
-        work.path,
-        'test/parallel/roots.c',
-        library,
-        '-pthread',
-        '-o',
-        caller,
-      ]);
-      expect(cc.exitCode, 0, reason: '${cc.stderr}');
-      await observe(caller, '16 9\n');
-      await observe(caller, '16 9\n', fail: true);
-    },
-  );
+  test('only independent scalar calls start a worker in a C export', () async {
+    final source = File('test/parallel/roots.dart').absolute;
+    final library = '${work.path}/roots.o';
+    final (:bytes, :header) = await buildLibrary(
+      source.path,
+      .object,
+      await packagedSdk(target),
+      name: library,
+      options: parallel,
+      ssaContract: SsaObjectContract(
+        requiredBodies: {
+          for (final name in [
+            'walk',
+            'root',
+            'dependent',
+            'independent',
+            'chain',
+            'alongside',
+          ])
+            (library: source.uri.toString(), name: name),
+        },
+      ),
+    );
+    File(library).writeAsBytesSync(bytes);
+    File('${work.path}/roots.h').writeAsStringSync(header);
+    final caller = '${work.path}/caller';
+    final cc = await Process.run('cc', [
+      '-Wall',
+      '-Werror',
+      '-iquote',
+      work.path,
+      'test/parallel/roots.c',
+      library,
+      '-pthread',
+      '-o',
+      caller,
+    ]);
+    expect(cc.exitCode, 0, reason: '${cc.stderr}');
+    const output = '16 9 5850080104682465642\n';
+    await observe(caller, output, joins: 2);
+    // Either export runs serially when its worker cannot start.
+    await observe(caller, output, failsAt: 1);
+    await observe(caller, output, failsAt: 2);
+  });
 }

@@ -66,6 +66,7 @@ final class _Codegen(
     bool everyAllocation = false,
     bool transfers = false,
     Map<String, int> isolated = const {},
+    bool hostLinked = false,
   }) async {
     final needsClassTags = !simplifies || prepared.values.any(_readsTags);
     final heapCalls = usesHeap
@@ -101,7 +102,14 @@ final class _Codegen(
       if (arities != null) verifyLir(lir, arities);
       grant?.inspect(lir);
       final name = symbols[lir.declaration]!;
-      return _compileFunction(target, lir, name, symbol, isolated: isolated);
+      return _compileFunction(
+        target,
+        lir,
+        name,
+        symbol,
+        isolated: isolated,
+        hostLinked: hostLinked,
+      );
     }
 
     LirFunction lower(MirFunction body) => body.lower(
@@ -229,6 +237,7 @@ Fragment _compileFunction(
   String symbol,
   String Function(Declaration) symbolOf, {
   Map<String, int> isolated = const {},
+  bool hostLinked = false,
 }) => switch (target.architecture) {
   .x64 => x64.compileFunction(function, symbol, symbolOf, isolated: isolated),
   .arm64 => compileFunction(
@@ -236,7 +245,11 @@ Fragment _compileFunction(
     symbol,
     symbolOf,
     isolated: isolated,
-    pageStarts: target == .macosArm64 ? const {heapState} : const {},
+    // Only dartc's Mach-O layout starts the heap state on a page. A host
+    // linker places it anywhere, so each access names its low bits.
+    pageStarts: target == .macosArm64 && !hostLinked
+        ? const {heapState}
+        : const {},
   ),
 };
 
