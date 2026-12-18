@@ -25,16 +25,12 @@ _IdleTrip? _idleTrip(_LoopGraph graph, BasicBlock<MirOp> latch) {
   final ops = graph.ops;
   if (latch.end case Jump(edge: Edge(block: final h, arguments: final back))) {
     final header = graph.blocks[h]!;
-    final loop = _naturalLoop(graph, header.id, latch.id);
+    // The header and the step decide first; only then is the loop walked.
     if (header.end case Branch(:final condition, :final no)
-        when ops[condition] is IntLess && !loop.contains(no.block)) {
+        when ops[condition] is IntLess) {
       final IntLess(left: i, right: n) = ops[condition] as IntLess;
       final at = header.parameters.indexOf(i);
-      if (at < 0 ||
-          _definedIn(graph, loop, n) ||
-          header.parameters.contains(n)) {
-        return null;
-      }
+      if (at < 0 || header.parameters.contains(n)) return null;
       final step = back[at];
       if (!latch.definitions.any(
         (d) =>
@@ -45,6 +41,8 @@ _IdleTrip? _idleTrip(_LoopGraph graph, BasicBlock<MirOp> latch) {
       )) {
         return null;
       }
+      final loop = _naturalLoop(graph, header.id, latch.id);
+      if (loop.contains(no.block) || _definedIn(graph, loop, n)) return null;
       final counted = _dependents(graph, loop, i);
       if (_readOutside(graph, loop, counted) ||
           no.arguments.any(counted.contains) ||

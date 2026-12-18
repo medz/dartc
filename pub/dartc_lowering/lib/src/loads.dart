@@ -16,28 +16,37 @@ List<BasicBlock<WordOp>> _adjacentLoads(List<BasicBlock<WordOp>> blocks) => [
     ),
 ];
 
+/// One pass: each load joins the earliest unpaired load before it from a
+/// neighbouring word of the same address, and a store or call ends the
+/// stretch in which loads may pair.
 List<(ValueId, WordOp)> _pairLoads(List<(ValueId, WordOp)> definitions) {
-  final ops = [...definitions];
-  for (var i = 0; i + 2 < ops.length; i++) {
-    final (address, offset) = _wordAccess(ops[i].$2) ?? (null, 0);
-    if (address == null) continue;
-    for (var j = i + 1; j < ops.length; j++) {
-      final op = ops[j].$2;
-      if (_wordAccess(op) case (final other, final at)
-          when other == address && (at - offset).abs() == 8) {
-        if (j > i + 1) ops.insert(i + 1, ops.removeAt(j));
-        i++;
-        break;
-      }
-      if (op is StoreWord ||
-          op is InitializeWord ||
-          op is CallAddress ||
-          op is CallDirect) {
-        break;
-      }
+  final groups = <List<(ValueId, WordOp)>>[];
+  final open = <(ValueId, int), List<int>>{};
+  for (final d in definitions) {
+    final op = d.$2;
+    if (op is StoreWord ||
+        op is InitializeWord ||
+        op is CallAddress ||
+        op is CallDirect) {
+      open.clear();
     }
+    if (_wordAccess(op) case (final address, final offset)) {
+      final below = open[(address, offset - 8)],
+          above = open[(address, offset + 8)];
+      final from =
+          (below?.isEmpty ?? true) ||
+              (above?.isNotEmpty ?? false) && above!.first < below!.first
+          ? above
+          : below;
+      if (from != null && from.isNotEmpty) {
+        groups[from.removeAt(0)].add(d);
+        continue;
+      }
+      (open[(address, offset)] ??= []).add(groups.length);
+    }
+    groups.add([d]);
   }
-  return ops;
+  return [for (final group in groups) ...group];
 }
 
 (ValueId, int)? _wordAccess(WordOp op) => switch (op) {

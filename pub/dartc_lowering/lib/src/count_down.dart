@@ -12,23 +12,35 @@ part of '../dartc_lowering.dart';
 /// count plus one, wrapped, leaves after as many passes. A step from `i`
 /// below `n` cannot wrap, and `n - (i + 1) + 1` is the `n - i` the header
 /// computes.
+/// The indexes are built again only after a rewrite.
 MirFunction _countDownLoops(MirFunction body) {
   var f = body;
+  var index = _CountIndex(f);
   for (final header in body.blocks) {
-    f = _countDown(f, header.id) ?? f;
+    if (header.end is! Branch) continue;
+    if (_countDown(f, index, header.id) case final rewritten?) {
+      f = rewritten;
+      index = _CountIndex(f);
+    }
   }
   return f;
 }
 
-MirFunction? _countDown(MirFunction f, BlockId id) {
-  final blocks = f.indexBlocks(), ops = f.indexDefinitions();
+final class _CountIndex(final MirFunction f) {
+  late final blocks = f.indexBlocks();
+  late final ops = f.indexDefinitions();
+  late final uses = _useCounts(f);
+}
+
+MirFunction? _countDown(MirFunction f, _CountIndex index, BlockId id) {
+  final _CountIndex(:blocks, :ops) = index;
   final header = blocks[id]!;
   if (header.end case Branch(:final condition, :final yes, :final no)) {
     if (ops[condition] case IntLess(left: final i, right: final n)
         when header.parameters.contains(i) &&
             !header.parameters.contains(n) &&
             !header.definitions.any((d) => d.$1 == n)) {
-      final uses = _useCounts(f);
+      final uses = index.uses;
       final at = header.parameters.indexOf(i);
       final step = _stepOf(f, ops, i);
       if (step == null ||
