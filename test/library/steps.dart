@@ -12,11 +12,7 @@ int step(int x, int y) {
 @Export<Int32 Function(Int32, Int32)>(symbol: 'narrow_step')
 int narrowStep(int x, int y) => x + y;
 
-final class _Node {
-  final int value;
-  final _Node? next;
-  _Node(this.value, this.next);
-}
+final class _Node(final int value, final _Node? next);
 
 /// Builds a list of [count] objects, newest first, and sums it.
 @Export<Int64 Function(Int64)>(symbol: 'list_sum')
