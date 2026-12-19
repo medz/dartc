@@ -94,33 +94,3 @@ final class _Layout(List<_Branch> branches) {
     return result;
   }
 }
-
-extension on _Emitter {
-  /// The branch edges into blocks that nothing else enters, including the
-  /// call, which enters the first block.
-  Map<BlockId, Edge> _branchEntries() {
-    final entries = <BlockId, Edge?>{function.blocks.first.id: null};
-    for (final block in function.blocks) {
-      final end = block.end;
-      for (final edge in end.edges) {
-        entries[edge.block] =
-            entries.containsKey(edge.block) ||
-                end is! Branch ||
-                end.yes.block == end.no.block
-            ? null
-            : edge;
-      }
-    }
-    return {for (final MapEntry(:key, :value) in entries.entries) key: ?value};
-  }
-
-  /// The moves of such an edge run where its block starts, so the branch
-  /// needs none and its other edge can fall through.
-  List<Move> _arrivals(BlockId block) => switch (_entries[block]) {
-    final edge? => alloc.edgeMoves(edge),
-    null => const [],
-  };
-
-  List<Move> _departures(Edge edge) =>
-      _entries.containsKey(edge.block) ? const [] : alloc.edgeMoves(edge);
-}

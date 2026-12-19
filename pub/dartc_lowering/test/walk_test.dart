@@ -43,7 +43,7 @@ void main() {
     expect((miss.end as Jump).edge.arguments, miss.parameters);
   });
 
-  test('a predicted trip of a counted walk skips its null test', _countedWalk);
+  test('a counted walk leaves by its count before it predicts', _countedWalk);
   test(
     'a null test that passes its own value on stays after the count',
     _forwardingTest,
@@ -167,18 +167,28 @@ void _countedWalk() {
       BasicBlock(b(4), [], [], Return(v(4))),
     ],
   ).lower();
-  final miss = f.blocks.singleWhere((block) => block.cold);
+  final blocks = {for (final block in f.blocks) block.id: block};
+  bool tests(Edge e) => switch (blocks[e.block]!.end) {
+    Jump(:final edge) => edge.block == b(2),
+    _ => false,
+  };
+  // A predicted trip enters the body, and only a miss tests for null.
   final step = f.blocks.singleWhere(
-    (block) => block.end.edges.any((e) => e.block == miss.id),
+    (block) =>
+        block.end.edges.any((e) => e.block == b(3)) &&
+        block.end.edges.any(tests),
   );
-  final hit = step.end.edges.singleWhere((e) => e.block != miss.id);
-  // The loop is entered at its null test, and only a miss returns there.
+  final miss = blocks[step.end.edges.singleWhere(tests).block]!;
+  expect(miss.definitions, isEmpty);
+  // The trip leaves by its count before it predicts.
+  final decides = f.blocks.singleWhere(
+    (block) => block.end.edges.any((e) => e.block == step.id),
+  );
+  expect(decides.end.edges.map((e) => e.block), contains(b(4)));
+  // Only code before the loop enters the header.
   final entries = [
     for (final block in f.blocks)
       if (block.end.edges.any((e) => e.block == b(1))) block.id,
   ];
-  expect(hit.block, b(2));
-  expect(entries, unorderedEquals([b(0), miss.id]));
-  final header = f.blocks.singleWhere((x) => x.id == b(1));
-  expect(header.definitions.map((d) => d.$2), contains(isA<EqualI64>()));
+  expect(entries, [b(0)]);
 }

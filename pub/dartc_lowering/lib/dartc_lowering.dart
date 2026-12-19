@@ -11,7 +11,7 @@ part 'src/layers.dart';
 part 'src/negations.dart';
 part 'src/loads.dart';
 part 'src/count_down.dart';
-part 'src/null_first.dart';
+part 'src/repeated_headers.dart';
 part 'src/layer_sums.dart';
 part 'src/chains.dart';
 part 'src/regions.dart';
@@ -46,7 +46,7 @@ extension MirLowering on MirFunction {
     LoweringPlan? inputs,
     CEntry? entry,
   }) => _Lowering(
-    _testReferencesFirst(_countDownLoops(this)),
+    _repeatHeaders(_countDownLoops(this)),
     literal,
     symbol,
     bindings,
@@ -252,7 +252,7 @@ final class _Lowering(
     _definitions.addAll(_clearing());
     var end = _lowerTransfer(block.end, _add);
     end = _carryCursor(end);
-    if (end is Jump) end = _walk(end);
+    end = _walk(end);
     if ((_entered, end) case (final entered?, final Return exit)) {
       end = _leave(entered, exit);
     }

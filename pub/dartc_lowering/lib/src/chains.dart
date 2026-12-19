@@ -20,10 +20,52 @@ Map<ValueId, int> _lastReads(MirFunction f) {
 extension on _Lowering {
   /// A run of adjacent instances can be walked without waiting for the
   /// previous load to produce the next address. Always check the link first.
-  /// The cold edge carries the actual reference, including null at the end,
-  /// so no value of this trip stays live past its own block.
-  Transfer _walk(Jump back) {
-    final edge = back.edge;
+  /// The miss edge carries the actual reference, including null at the end,
+  /// so no value of this trip stays live past its own block. A trip that
+  /// first decides whether to leave predicts only after it decides to
+  /// continue, and its miss, which a short walk takes at its last link,
+  /// follows the prediction.
+  Transfer _walk(Transfer end) {
+    switch (end) {
+      case Jump(:final edge):
+        final guess = _walked(edge);
+        if (guess == null) return end;
+        final miss = _label();
+        final carried = [for (final _ in edge.arguments) _fresh()];
+        _cold.add((
+          _blocks.length + 1,
+          miss,
+          carried,
+          const [],
+          Jump(Edge(edge.block, carried)),
+        ));
+        return guess(miss);
+      case Branch(:final condition, :final yes, :final no):
+        for (final (edge, other) in [(yes, no), (no, yes)]) {
+          final guess = _walked(edge);
+          if (guess == null) continue;
+          final predicting = _label(), miss = _label();
+          final carried = [for (final _ in edge.arguments) _fresh()];
+          _split(
+            edge == yes
+                ? Branch(condition, Edge(predicting), other)
+                : Branch(condition, other, Edge(predicting)),
+            predicting,
+            [],
+          );
+          _split(guess(miss), miss, carried);
+          return Jump(Edge(edge.block, carried));
+        }
+        return end;
+      case Return():
+        return end;
+    }
+  }
+
+  /// Checks the edge's trip against the instance below the current one,
+  /// when the edge carries the next reference this block loaded. The miss
+  /// receives the edge's own arguments.
+  Branch Function(BlockId miss)? _walked(Edge edge) {
     for (final (value, op) in _definitions) {
       if (op is! LoadReference) continue;
       final i = edge.arguments.indexOf(value);
@@ -35,25 +77,17 @@ extension on _Lowering {
           ? test.parameters[i]
           : function.blocks.firstWhere((b) => b.id == past).parameters[i];
       if (test.end is! Branch || current != op.address) continue;
-      final earlier = _offset(op.address, -last - 8);
-      final expected = [...edge.arguments]..[i] = earlier;
-      final miss = _label();
-      final carried = [for (final _ in edge.arguments) _fresh()];
-      _cold.add((
-        _blocks.length + 1,
-        miss,
-        carried,
-        const [],
-        Jump(Edge(test.id, carried)),
-      ));
-      final equal = _add(EqualI64(value, earlier));
-      return Branch(
-        equal,
-        Edge(past ?? test.id, expected),
-        Edge(miss, edge.arguments),
-      );
+      return (miss) {
+        final earlier = _offset(op.address, -last - 8);
+        final expected = [...edge.arguments]..[i] = earlier;
+        return Branch(
+          _add(EqualI64(value, earlier)),
+          Edge(past ?? test.id, expected),
+          Edge(miss, edge.arguments),
+        );
+      };
     }
-    return back;
+    return null;
   }
 
   /// No supported target maps the first page, where null points, so the
@@ -62,14 +96,11 @@ extension on _Lowering {
   /// header that only tests it for null and forwards its parameters.
   BlockId? _pastNullTest(BasicBlock<MirOp> test, int i, int distance) {
     if (distance >= _unmappedBytes) return null;
-    if (test.definitions case [(final isNull, IsNull(:final value))]
-        when value == test.parameters[i]) {
-      if (test.end case Branch(:final condition, :final no)
-          when condition == isNull &&
-              _sameEdge(no, Edge(no.block, test.parameters)) &&
-              !_readOutside(test)) {
-        return no.block;
-      }
+    if (_nullTest(test) case (final value, _, final no)
+        when value == test.parameters[i] &&
+            _sameEdge(no, Edge(no.block, test.parameters)) &&
+            !_readOutside(test)) {
+      return no.block;
     }
     return null;
   }

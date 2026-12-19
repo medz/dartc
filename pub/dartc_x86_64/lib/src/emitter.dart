@@ -46,7 +46,6 @@ final class _Emitter(
   late final labels = {
     for (final block in function.blocks) block.id: CodeLabel(),
   };
-  late final _entries = _branchEntries();
   late final bytes =
       (8 * (alloc.saved.length + alloc.slots) + alloc.bufferBytes + 15) & -16;
   late final localBytes = bytes - 8 * alloc.saved.length;
@@ -58,7 +57,6 @@ final class _Emitter(
     for (final (i, block) in blocks.indexed) {
       a.bind(labels[block.id]!);
       _zero = null;
-      _moveAll(_arrivals(block.id));
       final ops = block.definitions;
       X64Condition? comparison;
       for (var j = 0; j < ops.length; j++) {
@@ -550,7 +548,7 @@ final class _Emitter(
         final (taken, rest, test) = yes.block == next
             ? (no, yes, holds.inverse)
             : (yes, no, holds);
-        final moves = _departures(taken);
+        final moves = alloc.edgeMoves(taken);
         if (moves.isEmpty) {
           a.jumpIf(test, labels[taken.block]!);
         } else {
@@ -560,7 +558,7 @@ final class _Emitter(
           a.jump(labels[taken.block]!);
           a.bind(skip);
         }
-        _moveAll(_departures(rest));
+        _moveAll(alloc.edgeMoves(rest));
         if (rest.block != next) a.jump(labels[rest.block]!);
     }
   }
