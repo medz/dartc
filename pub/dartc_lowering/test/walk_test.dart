@@ -48,6 +48,48 @@ void main() {
     'a null test that passes its own value on stays after the count',
     _forwardingTest,
   );
+  test(
+    'a predicted trip keeps the null test whose values the body reads',
+    _liveThrough,
+  );
+}
+
+void _liveThrough() {
+  const b = BlockId.new, v = ValueId.new;
+  final f = MirFunction(
+    (library: 'test', name: 'sum'),
+    [
+      BasicBlock(
+        b(0),
+        [v(0)],
+        [(v(1), IntLiteral(0))],
+        Jump(Edge(b(1), [v(0), v(1)])),
+      ),
+      BasicBlock(
+        b(1),
+        [v(2), v(3)],
+        [(v(4), IsNull(v(2)))],
+        Branch(v(4), Edge(b(3)), Edge(b(2), [v(2), v(3)])),
+      ),
+      // The body reads the header's accumulator, not its own copy.
+      BasicBlock(
+        b(2),
+        [v(5), v(6)],
+        [
+          (v(7), ReadField(v(5), 0)),
+          (v(8), IntAdd(v(3), v(7))),
+          (v(9), ReadField(v(5), 1, reference: true)),
+        ],
+        Jump(Edge(b(1), [v(9), v(8)])),
+      ),
+      BasicBlock(b(3), [], [], Return(v(3))),
+    ],
+  ).lower();
+  final entries = [
+    for (final block in f.blocks)
+      if (block.end.edges.any((e) => e.block == b(2))) block.id,
+  ];
+  expect(entries, [b(1)]);
 }
 
 void _forwardingTest() {

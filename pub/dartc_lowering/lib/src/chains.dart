@@ -66,11 +66,26 @@ extension on _Lowering {
         when value == test.parameters[i]) {
       if (test.end case Branch(:final condition, :final no)
           when condition == isNull &&
-              _sameEdge(no, Edge(no.block, test.parameters))) {
+              _sameEdge(no, Edge(no.block, test.parameters)) &&
+              !_readOutside(test)) {
         return no.block;
       }
     }
     return null;
+  }
+
+  /// Whether a block other than [test] reads what [test] receives or
+  /// defines, which a trip past [test] would leave behind.
+  bool _readOutside(BasicBlock<MirOp> test) {
+    final own = {...test.parameters, for (final (v, _) in test.definitions) v};
+    return function.blocks.any(
+      (b) =>
+          b.id != test.id &&
+          [
+            for (final (_, op) in b.definitions) ...mirInputs(op),
+            ...b.end.inputs,
+          ].any(own.contains),
+    );
   }
 
   /// A batch contains only complete objects. Its fields cannot be observed
