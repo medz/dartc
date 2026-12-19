@@ -133,18 +133,11 @@ assembleProgram(
   Map<String, int> isolated = const {},
   Set<String> privateFunctions = const {},
   SsaCodeContract? contract,
+  bool hostLinked = false,
 }) {
   final (:fragments, :imports) = code;
-  // A single-use leaf placed in its caller has no remaining definition or
-  // call relocation. Its name must not become a dynamic library import.
   final bodies = fragments.length;
-  if (prefix != null) imports.removeAll(prefix.inlineOnly);
-  final used = _requests.intersection(imports);
-  for (final r in (prefix?.relocations ?? const <Relocation>[]).followedBy(
-    fragments.expand((f) => f.relocations),
-  )) {
-    if (_requests.contains(r.symbol)) used.add(r.symbol);
-  }
+  final used = _requested(code, prefix);
   final stack = used.contains(linuxMainStack) ? linuxMainStackQuery() : null;
   final leaves = <String>{};
   for (final fn in [
@@ -153,7 +146,14 @@ assembleProgram(
   ]) {
     if (prefix != null && _leaf(fn)) leaves.add(_serviceSymbol(fn.declaration));
     fragments.add(
-      _compileService(target, fn, imports, _serviceSymbol, isolated: isolated),
+      _compileService(
+        target,
+        fn,
+        imports,
+        _serviceSymbol,
+        isolated: isolated,
+        hostLinked: hostLinked,
+      ),
     );
   }
   final wrapper = entry == null ? null : _startup(target, entry, fragments);
@@ -189,6 +189,21 @@ assembleProgram(
       if (wrapper != null) threadPool: threadPoolBytes,
     },
   );
+}
+
+/// The runtime services that [code] and [prefix] name.
+Set<String> _requested(CompiledCode code, TextSection? prefix) {
+  final (:fragments, :imports) = code;
+  // A single-use leaf placed in its caller has no remaining definition or
+  // call relocation. Its name must not become a dynamic library import.
+  if (prefix != null) imports.removeAll(prefix.inlineOnly);
+  final used = _requests.intersection(imports);
+  for (final r in (prefix?.relocations ?? const <Relocation>[]).followedBy(
+    fragments.expand((f) => f.relocations),
+  )) {
+    if (_requests.contains(r.symbol)) used.add(r.symbol);
+  }
+  return used;
 }
 
 bool _leaf(LirFunction fn) => fn.blocks.every(

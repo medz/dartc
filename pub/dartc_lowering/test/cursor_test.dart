@@ -16,6 +16,7 @@ void main() {
         bool skip = false,
         bool force = false,
         bool publish = false,
+        bool reenter = false,
       }) {
         final body = MirFunction(make, [
           BasicBlock(b(0), [v(0), v(1)], [], Jump(Edge(b(1), [v(0)]))),
@@ -35,9 +36,17 @@ void main() {
             (v(5), IntLiteral(1)),
             (v(6), IntSubtract(v(2), v(5))),
           ], Jump(Edge(b(1), [v(6)]))),
-          BasicBlock(b(5), [], [], Return(v(2))),
+          BasicBlock(
+            b(5),
+            [],
+            [],
+            reenter
+                ? Branch(v(1), Edge(b(1), [v(2)]), Edge(b(6)))
+                : Return(v(2)),
+          ),
+          if (reenter) BasicBlock(b(6), [], [], Return(v(2))),
         ]).lower(everyAllocation: force, bindings: {if (publish) global: 0});
-        if (!skip && !force && !publish) {
+        if (!skip && !force && !publish && !reenter) {
           final cold = body.blocks.singleWhere((b) => b.cold);
           final calls = cold.definitions
               .map((d) => d.$2)
@@ -66,6 +75,8 @@ void main() {
       expect(loads(skip: true), [b(3)]);
       expect(loads(force: true), [b(3)]);
       expect(loads(publish: true), [b(3)]);
+      // A branch from after the loop cannot pass a cursor to its header.
+      expect(loads(reenter: true), [b(3)]);
     },
   );
 }

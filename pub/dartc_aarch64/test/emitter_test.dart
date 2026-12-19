@@ -44,6 +44,8 @@ void main() {
     }
   });
 
+  test('a predicted hit falls through to the walk test', _walk);
+
   test('a shifted sum may replace only a private product', () {
     List<int> instructions(int factor, {bool keep = false}) {
       const id = (library: 'test', name: 'scale');
@@ -133,4 +135,43 @@ void _sign() {
   expect(words[1] & ~31, 0xda80a400);
   expect(words[1] & 31, isNot(0));
   expect(words[2] & 0xff00001f, 0xb6000000);
+}
+
+/// The cold edge moves the loaded link where the cold block starts. Inline,
+/// those moves would turn every predicted hit into a taken branch.
+void _walk() {
+  const b = BlockId.new, v = ValueId.new;
+  final walk = LirFunction(
+    (library: 'test', name: 'sum'),
+    [
+      BasicBlock(
+        b(0),
+        [v(0)],
+        [(v(1), ConstI64(0))],
+        Jump(Edge(b(1), [v(0), v(1)])),
+      ),
+      BasicBlock(b(2), [], [
+        (v(4), LoadWord(v(2), .word, 8)),
+        (v(5), LoadReference(v(2), 16)),
+        (v(6), AddI64(v(3), v(4))),
+        (v(7), ConstI64(-24)),
+        (v(8), AddI64(v(2), v(7))),
+        (v(9), EqualI64(v(5), v(8))),
+      ], Branch(v(9), Edge(b(1), [v(8), v(6)]), Edge(b(4), [v(5), v(6)]))),
+      BasicBlock(b(1), [v(2), v(3)], [], Branch(v(2), Edge(b(2)), Edge(b(3)))),
+      BasicBlock(b(3), [], [], Return(v(3))),
+      BasicBlock(
+        b(4),
+        [v(10), v(11)],
+        [],
+        Jump(Edge(b(1), [v(10), v(11)])),
+        cold: true,
+      ),
+    ],
+    signature: const CallSignature(references: {0}),
+  );
+  final words = _words(walk);
+  final test = words.indexWhere((w) => w & 0xff000000 == 0xb5000000);
+  // B.NE to the cold block, then CBNZ back to the step.
+  expect(words[test - 1] & 0xff00001f, 0x54000001);
 }

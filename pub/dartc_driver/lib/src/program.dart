@@ -125,10 +125,18 @@ Fragment _compileService(
   Set<String> imports,
   String Function(Declaration) symbolOf, {
   Map<String, int> isolated = const {},
-}) => _compileFunction(target, fn, _serviceSymbol(fn.declaration), (id) {
-  if (id.library == 'libc') imports.add(id.name);
-  return symbolOf(id);
-}, isolated: isolated);
+  bool hostLinked = false,
+}) => _compileFunction(
+  target,
+  fn,
+  _serviceSymbol(fn.declaration),
+  (id) {
+    if (id.library == 'libc') imports.add(id.name);
+    return symbolOf(id);
+  },
+  isolated: isolated,
+  hostLinked: hostLinked,
+);
 
 /// Follow references from the actual code, omitting constants removed
 /// by optimization. Shared children have one read-only symbol.

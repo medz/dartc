@@ -56,6 +56,7 @@ final class _Emitter(
     final blocks = fallThrough ? _fallThrough() : alloc.layout();
     for (final (i, block) in blocks.indexed) {
       a.bind(labels[block.id]!);
+      _zero = null;
       final ops = block.definitions;
       X64Condition? comparison;
       for (var j = 0; j < ops.length; j++) {
@@ -108,11 +109,12 @@ final class _Emitter(
           comparison = _branchAt(id, op.width, source, condition, ops, j);
           if (comparison != null) break;
         }
-        if (op.width == .word &&
-            j + 1 < ops.length &&
-            _arithmeticAt(id, source, ops[j + 1])) {
-          j++;
-          continue;
+        if (op.width == .word) {
+          final folded = _arithmeticAt(id, source, ops, j);
+          if (folded != j) {
+            j = folded;
+            continue;
+          }
         }
         final at = alloc.locations[id]!;
         final dst = at.isRegister ? at.register : _tmp;
@@ -305,29 +307,6 @@ final class _Emitter(
 
   /// A single use in the next instruction can read the field directly
   /// when the other operand already occupies the result register.
-  bool _arithmeticAt(ValueId field, Memory source, (ValueId, WordOp) next) {
-    if (next
-        case (
-          final out,
-          MulI64(:final left, :final right) ||
-              AddI64(:final left, :final right),
-        )
-        when (left == field || right == field) && alloc.uses(field) == 1) {
-      final dst = alloc.locations[out];
-      if (dst != null &&
-          dst.isRegister &&
-          dst == alloc.locations[left == field ? right : left]) {
-        if (next.$2 is AddI64) {
-          a._memory(0x03, dst.register, source);
-        } else {
-          a.multiplyAt(dst.register, source);
-        }
-        return true;
-      }
-    }
-    return false;
-  }
-
   void _storeAt(ValueId value, AccessWidth width, Memory at) {
     if (_immediate(value) case final bits?) {
       a._storeImmediate(width, bits, at);
@@ -380,8 +359,9 @@ final class _Emitter(
         : alloc.doubles.contains(id)
         ? _floatTemp
         : _tmp;
-    _compute(d, id, op);
+    final flags = _compute(d, id, op);
     if (!at.isRegister) _store(d, at.slot);
+    _zero = flags ? (id, a.offset) : null;
   }
 
   late final _frame = a.managedFrame({
@@ -402,7 +382,8 @@ final class _Emitter(
     .word => .i64,
   };
 
-  void _compute(int d, ValueId id, WordOp op) {
+  /// Whether ZF now tells whether the result is zero.
+  bool _compute(int d, ValueId id, WordOp op) {
     switch (op) {
       case CopyI64(:final value):
         _into(d, value);
@@ -423,7 +404,7 @@ final class _Emitter(
       case ZeroExtendI32(:final value) || SignExtendI32(:final value):
         a.extend32(d, _read(value, _tmp), signed: op is SignExtendI32);
       case AddI64(:final left, :final right):
-        _add(d, left, right);
+        return _add(d, left, right);
       case XorI64(:final left, :final right):
         _logic(d, left, right, .xor);
       case OrI64(:final left, :final right):
@@ -433,7 +414,7 @@ final class _Emitter(
       case ShiftLeftI64(:final left, :final right):
         _shiftLeft(d, left, right);
       case SubI64(:final left, :final right):
-        _subtract(d, left, right);
+        return _subtract(d, left, right);
       case MulI64(:final left, :final right):
         _multiply(d, left, right);
       case UnsignedDivideI64(:final left, :final right):
@@ -466,23 +447,7 @@ final class _Emitter(
           RetainReference():
         throw StateError('Not a computed value: $op');
     }
-  }
-
-  void _subProduct(int d, ValueId from, ValueId left, ValueId right) {
-    if (alloc.constants[right] case final n?
-        when X64Assembler.isImmediate(-n)) {
-      final base = _read(from, _tmp), index = _read(left, _other);
-      if (_shift(-n) case final shift? when shift <= 3) {
-        a.lea(d, Memory(base, index: index, shift: shift));
-      } else {
-        a.imulImmediate(_other, index, -n);
-        a.lea(d, Memory(base, index: _other));
-      }
-    } else {
-      _multiply(_other, left, right);
-      _into(d, from);
-      a.binary(.sub, d, _other);
-    }
+    return false;
   }
 
   void _divide(int d, ValueId left, ValueId right) {
@@ -530,10 +495,11 @@ final class _Emitter(
 
   X64Condition _compare(CompareI64 op) {
     final l = op.left, r = op.right;
+    final flagged = op is EqualI64 && _zero == (l, a.offset);
     final n = _read(l, _tmp);
     if (_immediate(r) case final bits?) {
       if (bits == 0) {
-        a.test(n, n);
+        if (!flagged) a.test(n, n);
       } else {
         a.binaryImmediate(.cmp, n, bits);
       }
@@ -555,6 +521,9 @@ final class _Emitter(
   }
 
   CodeLabel? _epilogue;
+
+  /// The value whose zero test ZF holds. A store after it keeps the flags.
+  (ValueId, int)? _zero;
 
   void _transfer(Transfer end, BlockId? next, X64Condition? comparison) {
     switch (end) {

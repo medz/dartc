@@ -82,6 +82,7 @@ void main() {
   );
 
   test('a field used after a product still has its own register', _liveProduct);
+  test('a paired link load can separate a field from its sum', _pairedSum);
   _referenceTests();
 }
 
@@ -233,6 +234,55 @@ void _guardedSum() {
     0x47,
     16,
   ]);
+}
+
+void _pairedSum() {
+  // The walk keeps its node past the link load, which leaves the address
+  // intact; overwriting the node instead would keep a separate field load.
+  List<int> walk({required bool keep}) {
+    final f = WordBuilder((library: 'test', name: 'walk'));
+    final entry = f.block(1), test = f.block(3), step = f.block();
+    final done = f.block(1);
+    final first = entry.parameters.single;
+    entry.end = Jump(test.edge([first, entry.number(0), first]));
+    final [node, sum, last] = test.parameters;
+    test.end = Branch(
+      test.add(EqualI64(node, test.number(0))),
+      done.edge([test.add(AddI64(sum, last))]),
+      step.edge(),
+    );
+    final value = step.add(LoadWord(node, .word, 8));
+    final next = step.add(LoadReference(node, 16));
+    final sum2 = step.add(AddI64(sum, value));
+    step.end = Jump(test.edge([next, sum2, if (keep) node else next]));
+    done.end = Return(done.parameters.single);
+    final body = f.finish(signature: const CallSignature(references: {0}));
+    return inlineFragment(body, {})!.code;
+  }
+
+  bool adds(List<int> code) => [
+    for (var i = 0; i + 3 < code.length; i++)
+      if (code[i] == 0x48 && code[i + 1] == 0x03 && code[i + 3] == 8) i,
+  ].isNotEmpty;
+  // ADD r64, [base+8] reads the field in place only while the base lasts.
+  expect(adds(walk(keep: true)), isTrue);
+  expect(adds(walk(keep: false)), isFalse);
+
+  // Constant addresses pass through R10, which the link load reuses.
+  final f = WordBuilder((library: 'test', name: 'sums')), b = f.block();
+  final [c, a, n] = [
+    for (final k in [1, 2, 3]) b.number(k << 16),
+  ];
+  final total = b.add(LoadWord(c, .word, 0));
+  final field = b.add(LoadWord(a, .word, 8));
+  final link = b.add(LoadReference(n, 16));
+  final sum = b.add(AddI64(total, field));
+  b.end = Return(b.add(AddI64(sum, link)));
+  final code = compileFunction(f.finish(), 'sums', (d) => d.name).code;
+  expect([
+    for (var i = 0; i + 3 < code.length; i++)
+      if (code[i] == 0x49 && code[i + 1] == 0x03 && code[i + 3] == 8) i,
+  ], isEmpty);
 }
 
 void _liveProduct() {

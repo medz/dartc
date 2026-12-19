@@ -101,7 +101,6 @@ Future<ExecutableBuild> buildExecutable(
       emit = await plan!.command(
         identifier: identifier,
         namesFunctions: options.namesFunctions,
-        collectsAlways: options.collectsAlways,
         contract: contract,
       );
       return false;
@@ -204,6 +203,7 @@ ObjectPlan _plan(
   ),
   entry: executable ? program.main.element.entryPoint : null,
   verifiesSsa: verifiesSsa,
+  collectsAlways: options.collectsAlways,
 );
 
 /// Compiles [path] with [sdk] and emits its library and C header.

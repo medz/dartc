@@ -1,0 +1,54 @@
+import 'package:dartc_ir/lir.dart';
+import 'package:dartc_ir/mir.dart';
+import 'package:dartc_ir/ssa.dart';
+import 'package:dartc_lowering/dartc_lowering.dart';
+import 'package:dartc_runtime/dartc_runtime.dart';
+import 'package:test/test.dart';
+
+void main() {
+  test('a C entry locks first and unlocks and rewinds at every return', () {
+    const b = BlockId.new, v = ValueId.new;
+    LirFunction lowered(CEntry entry) => MirFunction(
+      (library: 'test', name: 'pick'),
+      [
+        BasicBlock(b(0), [v(0)], [], Branch(v(0), Edge(b(1)), Edge(b(2)))),
+        BasicBlock(b(1), [], [], Return(v(0))),
+        BasicBlock(b(2), [], [(v(1), IntLiteral(7))], Return(v(1))),
+      ],
+    ).lower(entry: entry);
+
+    final f = lowered((mutex: 'mutex', rewinds: true));
+    final [(mutex, address), (_, lock), ...] = f.blocks.first.definitions;
+    expect(
+      address,
+      isA<DataAddress>().having((d) => d.symbol, 'symbol', 'mutex'),
+    );
+    expect(
+      lock,
+      isA<CallDirect>().having((c) => c.target, 'target', exportLock),
+    );
+    final exits = f.blocks.where((block) => block.end is Return).toList();
+    expect(exits, hasLength(2));
+    for (final exit in exits) {
+      final last = exit.definitions.last.$2;
+      expect(
+        last,
+        isA<CallDirect>().having((c) => c.target, 'target', exportUnlock),
+      );
+      expect((last as CallDirect).arguments, [mutex]);
+    }
+    final rewinds = [
+      for (final block in f.blocks)
+        for (final (_, op) in block.definitions)
+          if (op is StoreWord && op.offset == youngCursor) block.id,
+    ];
+    expect(rewinds, hasLength(2));
+
+    // An entry that only locks reads no heap state.
+    final locked = lowered((mutex: 'mutex', rewinds: false));
+    expect(
+      locked.blocks.expand((block) => block.definitions).map((d) => d.$2),
+      everyElement(isNot(isA<LoadWord>())),
+    );
+  });
+}

@@ -33,4 +33,58 @@ void main() {
       }
     });
   }
+
+  test('a counted loop passes as often at the ends of the range', () async {
+    for (final optimizations in [
+      const <Optimization>{},
+      const {...Optimization.values},
+    ]) {
+      final exe = await build(
+        'test/iteration/bounds.dart',
+        options: CompileOptions(target: target, optimizations: optimizations),
+      );
+      for (final (start, end, result) in [
+        ('5', '3', 1),
+        ('-3', '2', 3906),
+        ('9223372036854775804', '9223372036854775807', 156),
+        ('-9223372036854775808', '-9223372036854775806', 31),
+        ('0', '0', 1),
+        ('-9223372036854775808', '-9223372036854775808', 1),
+        ('9223372036854775807', '-9223372036854775808', 1),
+        ('0', '100000', 174210),
+      ]) {
+        expect(await runTestProgram(exe, arguments: [start, end]), (
+          exitCode: 0,
+          stdout: '$result\n',
+          stderr: '',
+        ), reason: '$start $end, $optimizations');
+      }
+    }
+  });
+
+  test('a walk stops changing at the end of its list', () async {
+    for (final optimizations in [
+      const <Optimization>{},
+      const {...Optimization.values},
+    ]) {
+      final exe = await build(
+        'test/iteration/walk.dart',
+        options: CompileOptions(target: target, optimizations: optimizations),
+      );
+      for (final (length, trips, result) in [
+        ('5', '3', 12),
+        ('5', '5', 15),
+        ('5', '100', 15),
+        ('0', '10', 0),
+        ('3', '0', 0),
+        ('1000', '1000', 500500),
+      ]) {
+        expect(await runTestProgram(exe, arguments: [length, trips]), (
+          exitCode: 0,
+          stdout: '$result\n',
+          stderr: '',
+        ), reason: '$length $trips, $optimizations');
+      }
+    }
+  });
 }

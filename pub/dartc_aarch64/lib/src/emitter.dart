@@ -44,6 +44,7 @@ final class FunctionEmitter(
   late final _extra = (_bufferBase + _allocation.bufferBytes + 15) & -16;
   late final _blocks = {for (final block in function.blocks) block.id: block};
   Map<Object, Object>? _passedCache;
+  late final _entries = _branchEntries();
   final _words = <int>[];
   (ValueId value, int word, int Function(int) setFlags)? _flagSource;
   final _labels = <Object, int>{};
@@ -99,6 +100,7 @@ final class FunctionEmitter(
       _flagSource = null;
       _flags = null;
       _labels[block.id.index] = _words.length;
+      _moveAll(_arrivals(block.id));
       if (i == 0) {
         if (early != null) _guard(block.end as Branch, early.rest);
         _enter();
@@ -494,7 +496,9 @@ final class FunctionEmitter(
       case ShiftLeftI64(:final left, :final right):
         _shift(d, left, right);
       case SubI64(:final left, :final right):
-        _subtract(d, left, right);
+        if (_subtract(d, left, right)) {
+          _flagSource = (id, _words.length - 1, settingAddFlags);
+        }
       case MulI64():
         _multiply(d, op);
       case UnsignedDivideI64(:final left, :final right):

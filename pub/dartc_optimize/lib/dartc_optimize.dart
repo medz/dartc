@@ -5,6 +5,7 @@ part 'src/accumulators.dart';
 part 'src/affine.dart';
 part 'src/checked_updates.dart';
 part 'src/cells.dart';
+part 'src/chain_loops.dart';
 part 'src/constructions.dart';
 part 'src/boolean_returns.dart';
 part 'src/bounds.dart';
@@ -16,6 +17,7 @@ part 'src/string_outputs.dart';
 part 'src/leaf_calls.dart';
 part 'src/members.dart';
 part 'src/parallel.dart';
+part 'src/idle_trips.dart';
 part 'src/projections.dart';
 part 'src/reductions.dart';
 part 'src/scalars.dart';
@@ -28,12 +30,12 @@ extension MirOptimization on MirFunction {
   MirFunction optimize({int addShift = 0}) {
     final locals = _nonNullPaths(_foldLocalValues(this));
     final branches = _foldBooleanReturns(_byteLoops(locals));
-    final loops = constructInLoops(accumulateSums(branches));
+    final loops = constructInLoops(chainLoops(accumulateSums(branches)));
     final folded = foldIntegerLoops(loops, addShift);
     final live = identical(folded, loops)
         ? loops
         : folded.withBlocks(pruneUnusedTests(folded.blocks));
-    return _walkTails(live.shortcutTransfers());
+    return _walkTails(exitIdleTrips(live).shortcutTransfers());
   }
 
   /// Bypass empty arms and expose tail returns behind identity joins.

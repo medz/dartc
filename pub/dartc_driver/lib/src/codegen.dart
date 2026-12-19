@@ -24,6 +24,8 @@ final class _Codegen(
     _signatures = verifies
         ? {
             ...libraryServices,
+            exportLock: 1,
+            exportUnlock: 1,
             decimalLine: 1,
             decimalText: 2,
             for (final e in HeapEntry.values) e.declaration: e.words,
@@ -54,6 +56,9 @@ final class _Codegen(
     }
   }
 
+  String _literal(String s) =>
+      _literals.putIfAbsent(s, () => 'dartc.string.${_literals.length}');
+
   Future<(CompiledCode, _Arguments, bool)> _compile(
     Iterable<Declaration> roots,
     Map<Declaration, MirFunction> prepared, {
@@ -67,6 +72,8 @@ final class _Codegen(
     bool everyAllocation = false,
     bool transfers = false,
     Map<String, int> isolated = const {},
+    bool hostLinked = false,
+    Map<Declaration, CEntry> entries = const {},
   }) async {
     final needsClassTags = !simplifies || prepared.values.any(_readsTags);
     final heapCalls = usesHeap
@@ -101,13 +108,18 @@ final class _Codegen(
     Fragment emit(LirFunction lir) {
       if (arities != null) verifyLir(lir, arities);
       grant?.inspect(lir);
-      final name = symbols[lir.declaration]!;
-      return _compileFunction(target, lir, name, symbol, isolated: isolated);
+      return _compileFunction(
+        target,
+        lir,
+        symbols[lir.declaration]!,
+        symbol,
+        isolated: isolated,
+        hostLinked: hostLinked,
+      );
     }
 
     LirFunction lower(MirFunction body) => body.lower(
-      literal: (s) =>
-          _literals.putIfAbsent(s, () => 'dartc.string.${_literals.length}'),
+      literal: _literal,
       symbol: symbol,
       bindings: bindings,
       needsClassTags: needsClassTags,
@@ -115,6 +127,7 @@ final class _Codegen(
       everyAllocation: everyAllocation,
       heapCalls: heapCalls,
       inputs: inputs,
+      entry: entries[body.declaration],
     );
 
     final fragments = <Fragment>[if (entry != null) emit(entry)];
@@ -232,6 +245,7 @@ Fragment _compileFunction(
   String symbol,
   String Function(Declaration) symbolOf, {
   Map<String, int> isolated = const {},
+  bool hostLinked = false,
 }) => switch (target.architecture) {
   .x64 => x64.compileFunction(function, symbol, symbolOf, isolated: isolated),
   .arm64 => compileFunction(
@@ -239,7 +253,11 @@ Fragment _compileFunction(
     symbol,
     symbolOf,
     isolated: isolated,
-    pageStarts: target == .macosArm64 ? const {heapState} : const {},
+    // Only dartc's Mach-O layout starts the heap state on a page. A host
+    // linker places it anywhere, so each access names its low bits.
+    pageStarts: target == .macosArm64 && !hostLinked
+        ? const {heapState}
+        : const {},
   ),
 };
 

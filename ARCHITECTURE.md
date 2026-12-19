@@ -567,13 +567,16 @@ It checks the proposed schedule against that allowance too, including
 borrowed records and the longest chain of generated native services. A
 call tree that would exceed the allowance keeps its original bodies.
 
-C entries share a recursive mutex when binding state or unproven termination
-makes concurrent entry observable. In a closed integer library whose exports
+C entries share a mutex when binding state, a managed heap or
+unproven termination makes concurrent entry observable. A library built by
+`pub/` calls only its own bodies and the C library, which never calls an
+export back, so a thread never enters it twice and the mutex is not
+recursive. In a closed integer library whose exports
 are all known to return, an entry that depends only on its arguments can be
 ordered without that lock. Internal Dart calls do not enter it. Mixed C exports
 keep the existing host admission and event handling. The platform supplies
-the recursive mutex initializer for both paths.
-[Host contract](https://github.com/medz/dartc/issues/223) · [Darwin recursive mutex initializer](https://github.com/apple-oss-distributions/libpthread/blob/main/include/pthread/pthread.h)
+the recursive mutex initializer for those.
+[Host contract](https://github.com/medz/dartc/issues/223) · [Darwin mutex initializers](https://github.com/apple-oss-distributions/libpthread/blob/main/include/pthread/pthread.h)
 
 ### Whole-library MIR optimization
 
@@ -592,6 +595,24 @@ fields for the duration of its call. The native backends handle
 flat records of non-nullable Dart integers, with positional fields followed by
 named fields in name order. Field expressions still run in source order.
 [C caller, generated code and compiler cost](https://github.com/medz/dartc/pull/330)
+
+### Loops
+
+A counted loop that links each new instance to the previous one becomes a
+single [chain](pub/dartc_optimize/lib/src/chain_loops.dart). Code after the
+loop reads the chain and the counter through a join, never the header's
+entry values. A counted loop exits at a trip that
+[changes nothing](pub/dartc_optimize/lib/src/idle_trips.dart) but the
+counter: every later trip would do the same, so a list walk stops at null.
+
+Lowering [counts](pub/dartc_lowering/lib/src/count_down.dart) a counter
+that only steps by one below an invariant bound down to zero. On AArch64
+and x64 the decrement's own flags decide the branch. A
+[walk](pub/dartc_lowering/lib/src/chains.dart) of adjacent instances
+compares the loaded link with the address before the current one and
+continues without waiting for the load. The cold edge passes the trip's
+values on, so none of them stays live past its block and the sum keeps one
+register.
 
 ### Native auto-vectorization
 
@@ -831,6 +852,31 @@ reachable, so marking continues until no new keys are found. Unreachable
 weak targets can then be cleared. Detach cancels matching registrations.
 Dart callbacks are discretionary. Native resource ownership must account
 for both collection and shutdown.
+
+An object or static library can allocate in its exported Dart bodies.
+C passes and receives only scalars, so no Dart object outlives an export
+call and C holds no reference the collector must find. The collector walks
+Dart frames from the allocation outwards and stops at the first return
+address outside the library's frame table, which is the C caller. Each
+library has one heap and one export mutex, however many threads call it.
+Two libraries linked into one host keep separate heaps that share no
+objects, and their memory adds up. The export mutex orders every entry, so
+one thread at a time owns the heap, and a worker started inside an export
+receives only scalar work. A C frame between Dart frames needs native callbacks
+([#270](https://github.com/medz/dartc/issues/270)). Native handles that keep
+objects alive across calls belong to [#271](https://github.com/medz/dartc/issues/271).
+
+An export that allocates keeps nothing it made once it returns a scalar,
+unless it stores an argument. On return it puts the young cursor back where
+the call found it, unless a refill replaced the grant meanwhile, so the next
+call reuses the same memory. A body that no Dart code calls takes the lock
+and rewinds itself, and C enters it in one frame. Any other export keeps an
+adapter that does the same around a call to its body.
+
+dartc's Mach-O layout starts the heap state on a page, so its executables
+address it with a single ADRP. A host linker places library data anywhere.
+Library code names the low twelve bits of each access in its relocation,
+which costs no instruction.
 
 ### Main stack on Linux
 
