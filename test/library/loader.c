@@ -2,6 +2,7 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 #ifdef __APPLE__
 #include <mach/mach.h>
 #endif
@@ -21,7 +22,7 @@ static uint64_t reserved(void) {
   if (statm != NULL) {
     int read = fscanf(statm, "%" SCNu64, &pages);
     fclose(statm);
-    if (read == 1) return pages * 4096;
+    if (read == 1) return pages * (uint64_t)sysconf(_SC_PAGESIZE);
   }
 #endif
   fprintf(stderr, "cannot read the reserved address space\n");

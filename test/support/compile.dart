@@ -221,15 +221,22 @@ Future<({int exitCode, String stdout, String stderr})?> runTestProgram(
   List<String> arguments = const [],
   Map<String, String>? environment,
 }) async {
-  final process = await _start(executable, arguments, environment);
-  // A test timeout must not leave a running program for the next entry.
-  var stopped = false;
+  // A test timeout must not leave a running program for the next entry,
+  // even one that starts after the test ended.
+  Process? process;
+  var ended = false, stopped = false;
   addTearDown(() async {
-    if (process.kill(ProcessSignal.sigkill)) {
+    ended = true;
+    if (process?.kill(ProcessSignal.sigkill) ?? false) {
       stopped = true;
-      await process.exitCode;
+      await process!.exitCode;
     }
   });
+  process = await _start(executable, arguments, environment);
+  if (ended) {
+    process.kill(ProcessSignal.sigkill);
+    return null;
+  }
   await process.stdin.close();
   final (code, out, err) = await (
     process.exitCode,
