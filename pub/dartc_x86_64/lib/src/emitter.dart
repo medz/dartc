@@ -495,6 +495,18 @@ final class _Emitter(
 
   X64Condition _compare(CompareI64 op) {
     final l = op.left, r = op.right;
+    // An immediate is compared as the right operand, in reversed order.
+    if (_immediate(l) != null && _immediate(r) == null) {
+      return switch (_compare(switch (op) {
+        EqualI64() => EqualI64(r, l),
+        SignedLessI64() => SignedLessI64(r, l),
+        UnsignedLessI64() => UnsignedLessI64(r, l),
+      })) {
+        .less => .greater,
+        .below => .above,
+        final equal => equal,
+      };
+    }
     final flagged = op is EqualI64 && _zero == (l, a.offset);
     final n = _read(l, _tmp);
     if (_immediate(r) case final bits?) {
