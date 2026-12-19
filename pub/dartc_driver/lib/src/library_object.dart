@@ -7,7 +7,9 @@ final _releaseSymbol = _serviceSymbol(_release);
 
 /// Unmaps the heap when the image is unloaded or its process exits. A call
 /// still running holds the lock, and with it the heap. A release that takes
-/// the lock keeps it, so no later entry reaches the unmapped heap.
+/// the lock keeps it, so no later entry reaches the unmapped heap. On
+/// Darwin a host exit handler that runs after it and calls a locking export
+/// never returns.
 Fragment _releaseHeap(Target target) {
   final builder = WordBuilder(_release);
   final entry = builder.block(), release = builder.block();

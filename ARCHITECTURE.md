@@ -878,7 +878,12 @@ shared library. Mach-O has no entry that runs at unload, so the first
 mapping registers the release with `atexit`, which Darwin runs when the
 image holding the function is unloaded. The release takes the export lock only if it is
 free: an export still running keeps the heap, and a release that takes the
-lock keeps it, so no later entry reaches unmapped memory.
+lock keeps it, so no later entry reaches unmapped memory. At exit, glibc
+runs a library's finalizers after every handler the host registered with
+`atexit`. Darwin runs all of them in reverse order of registration, so a host
+handler registered before the library's first allocation runs after the
+release. An export that it calls and that takes the lock never returns, as
+calling into a C++ library after its static destructors is undefined.
 [ELF finalization](https://refspecs.linuxbase.org/elf/gabi4+/ch5.dynamic.html#init_fini) · [Darwin `atexit` on unload](https://github.com/apple-oss-distributions/Libc/blob/main/stdlib/FreeBSD/atexit.c)
 
 dartc's Mach-O layout starts the heap state on a page, so its executables
