@@ -125,7 +125,11 @@ bool _swappable(
       for (final (_, op) in b.definitions) ...mirInputs(op),
       ...b.end.inputs,
     ];
-    if (b.id != test.id && reads.any(tested.contains)) return false;
+    // The test's definitions decide its branch and are dropped by the swap.
+    final reached = b.id == test.id
+        ? [for (final e in b.end.edges) ...e.arguments]
+        : reads;
+    if (reached.any(tested.contains)) return false;
     // The header and test enter the body; anything else enters only the header.
     if (b.end.edges.any(
       (e) =>

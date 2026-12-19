@@ -44,6 +44,52 @@ void main() {
   });
 
   test('a predicted trip of a counted walk skips its null test', _countedWalk);
+  test(
+    'a null test that passes its own value on stays after the count',
+    _forwardingTest,
+  );
+}
+
+void _forwardingTest() {
+  const b = BlockId.new, v = ValueId.new;
+  final f = MirFunction(
+    (library: 'test', name: 'sum'),
+    [
+      BasicBlock(
+        b(0),
+        [v(0), v(1)],
+        [(v(2), IntLiteral(0))],
+        Jump(Edge(b(1), [v(2), v(2), v(1)])),
+      ),
+      BasicBlock(
+        b(1),
+        [v(3), v(4), v(5)],
+        [(v(6), IntLess(v(3), v(0)))],
+        Branch(v(6), Edge(b(2)), Edge(b(4))),
+      ),
+      BasicBlock(b(2), [], [
+        (v(7), IsNull(v(5))),
+        (v(8), IntLiteral(1)),
+      ], Branch(v(7), Edge(b(4)), Edge(b(3), [v(8)]))),
+      BasicBlock(
+        b(3),
+        [v(9)],
+        [
+          (v(10), ReadField(v(5), 0)),
+          (v(11), IntAdd(v(4), v(10))),
+          (v(12), ReadField(v(5), 1, reference: true)),
+          (v(13), IntAdd(v(3), v(9))),
+        ],
+        Jump(Edge(b(1), [v(13), v(11), v(12)])),
+      ),
+      BasicBlock(b(4), [], [], Return(v(4))),
+    ],
+  ).lower();
+  final header = f.blocks.first.end.edges.single.block;
+  expect(
+    f.blocks.singleWhere((x) => x.id == header).definitions.map((d) => d.$2),
+    isNot(contains(isA<EqualI64>())),
+  );
 }
 
 void _countedWalk() {
