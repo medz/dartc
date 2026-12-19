@@ -549,6 +549,13 @@ base class RegisterAllocation(
         return at.register;
       }
     }
+    // A register the function already preserves costs nothing more, and
+    // leaves an edge to a value that lives across a call nothing to move.
+    if (partners.any(_preserve.contains)) {
+      if (this.saved.where(available).firstOrNull case final kept?) {
+        return kept;
+      }
+    }
     return saved ?? pool.where((r) => !busy.contains(r)).firstOrNull;
   }
 }

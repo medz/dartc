@@ -11,6 +11,7 @@ part 'src/layers.dart';
 part 'src/negations.dart';
 part 'src/loads.dart';
 part 'src/count_down.dart';
+part 'src/null_first.dart';
 part 'src/layer_sums.dart';
 part 'src/chains.dart';
 part 'src/regions.dart';
@@ -45,7 +46,7 @@ extension MirLowering on MirFunction {
     LoweringPlan? inputs,
     CEntry? entry,
   }) => _Lowering(
-    _countDownLoops(this),
+    _testReferencesFirst(_countDownLoops(this)),
     literal,
     symbol,
     bindings,

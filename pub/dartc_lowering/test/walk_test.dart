@@ -1,3 +1,4 @@
+import 'package:dartc_ir/lir.dart' show EqualI64;
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_lowering/dartc_lowering.dart';
@@ -41,4 +42,55 @@ void main() {
     expect(cold.arguments, [v(6), v(7)]);
     expect((miss.end as Jump).edge.arguments, miss.parameters);
   });
+
+  test('a predicted trip of a counted walk skips its null test', _countedWalk);
+}
+
+void _countedWalk() {
+  const b = BlockId.new, v = ValueId.new;
+  final f = MirFunction(
+    (library: 'test', name: 'sum'),
+    [
+      BasicBlock(
+        b(0),
+        [v(0), v(1)],
+        [(v(2), IntLiteral(0))],
+        Jump(Edge(b(1), [v(2), v(2), v(1)])),
+      ),
+      BasicBlock(
+        b(1),
+        [v(3), v(4), v(5)],
+        [(v(6), IntLess(v(3), v(0)))],
+        Branch(v(6), Edge(b(2)), Edge(b(4))),
+      ),
+      // The count and the null test leave through the same edge.
+      BasicBlock(b(2), [], [
+        (v(7), IsNull(v(5))),
+        (v(8), IntLiteral(0)),
+        (v(9), WordEquals(v(7), v(8))),
+      ], Branch(v(9), Edge(b(3)), Edge(b(4)))),
+      BasicBlock(b(3), [], [
+        (v(10), ReadField(v(5), 0)),
+        (v(11), IntAdd(v(4), v(10))),
+        (v(12), ReadField(v(5), 1, reference: true)),
+        (v(13), IntLiteral(1)),
+        (v(14), IntAdd(v(3), v(13))),
+      ], Jump(Edge(b(1), [v(14), v(11), v(12)]))),
+      BasicBlock(b(4), [], [], Return(v(4))),
+    ],
+  ).lower();
+  final miss = f.blocks.singleWhere((block) => block.cold);
+  final step = f.blocks.singleWhere(
+    (block) => block.end.edges.any((e) => e.block == miss.id),
+  );
+  final hit = step.end.edges.singleWhere((e) => e.block != miss.id);
+  // The loop is entered at its null test, and only a miss returns there.
+  final entries = [
+    for (final block in f.blocks)
+      if (block.end.edges.any((e) => e.block == b(1))) block.id,
+  ];
+  expect(hit.block, b(2));
+  expect(entries, unorderedEquals([b(0), miss.id]));
+  final header = f.blocks.singleWhere((x) => x.id == b(1));
+  expect(header.definitions.map((d) => d.$2), contains(isA<EqualI64>()));
 }

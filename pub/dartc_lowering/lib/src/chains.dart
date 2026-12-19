@@ -1,5 +1,8 @@
 part of '../dartc_lowering.dart';
 
+/// The smallest page on a supported target, which none maps at address zero.
+const _unmappedBytes = 4096;
+
 /// A value check can precede the link read in a different block.
 /// The largest offset supplies only a guess, never a layout guarantee.
 Map<ValueId, int> _lastReads(MirFunction f) {
@@ -26,8 +29,12 @@ extension on _Lowering {
       final i = edge.arguments.indexOf(value);
       if (i < 0) continue;
       final test = function.blocks.firstWhere((b) => b.id == edge.block);
-      if (test.end is! Branch || test.parameters[i] != op.address) continue;
       final last = _lastFields[op.address] ?? op.offset;
+      final past = _pastNullTest(test, i, last + 8);
+      final current = past == null
+          ? test.parameters[i]
+          : function.blocks.firstWhere((b) => b.id == past).parameters[i];
+      if (test.end is! Branch || current != op.address) continue;
       final earlier = _offset(op.address, -last - 8);
       final expected = [...edge.arguments]..[i] = earlier;
       final miss = _label();
@@ -40,9 +47,30 @@ extension on _Lowering {
         Jump(Edge(test.id, carried)),
       ));
       final equal = _add(EqualI64(value, earlier));
-      return Branch(equal, Edge(test.id, expected), Edge(miss, edge.arguments));
+      return Branch(
+        equal,
+        Edge(past ?? test.id, expected),
+        Edge(miss, edge.arguments),
+      );
     }
     return back;
+  }
+
+  /// No supported target maps the first page, where null points, so the
+  /// word [distance] below a live instance is not null when that distance
+  /// is below a page. A hit names such an instance and can enter past a
+  /// header that only tests it for null and forwards its parameters.
+  BlockId? _pastNullTest(BasicBlock<MirOp> test, int i, int distance) {
+    if (distance >= _unmappedBytes) return null;
+    if (test.definitions case [(final isNull, IsNull(:final value))]
+        when value == test.parameters[i]) {
+      if (test.end case Branch(:final condition, :final no)
+          when condition == isNull &&
+              _sameEdge(no, Edge(no.block, test.parameters))) {
+        return no.block;
+      }
+    }
+    return null;
   }
 
   /// A batch contains only complete objects. Its fields cannot be observed
