@@ -77,7 +77,18 @@ const _minimumWindow = 8 * _chunk;
 const _armed = 4, _color = 5;
 
 /// The system calls that map pages and that end the process.
-typedef PageServices = ({Declaration map, Declaration abort, int anonymous});
+///
+/// A Mach-O image has no entry that runs when it is unloaded, so the first
+/// mapping registers `release`, if any, with `atexit`. Darwin runs such a
+/// handler when its process exits or the image that holds it is unloaded.
+typedef PageServices = ({
+  Declaration map,
+  Declaration abort,
+  int anonymous,
+  String? release,
+});
+
+const releaseAtUnload = (library: 'libc', name: 'atexit');
 
 /// The complete set of layouts and root sources determines both the
 /// reserved bytes and the code that may access them.

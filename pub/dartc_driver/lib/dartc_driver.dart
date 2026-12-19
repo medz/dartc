@@ -317,13 +317,8 @@ final class ObjectPlan(
       code,
       _ScalarEntries(_code.target, exports, _code.symbols, abis, plan),
       bindings: layout,
-      heap: heap.isEmpty
-          ? null
-          : ManagedHeap(
-              heap,
-              everyAllocation: collectsAlways,
-              frames: _frameUses(code.fragments),
-            ),
+      layouts: heap,
+      collectsAlways: collectsAlways,
       contract: contract,
     );
   }

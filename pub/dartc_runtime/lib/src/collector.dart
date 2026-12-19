@@ -409,6 +409,11 @@ final class _Arena(
     entry.end = Branch(start, prior.edge(), first.edge());
     address = _openArena(first, pages, first.number(mapped), failed, opened);
     opened.add(StoreWord(heap, address, .word, _start));
+    if (pages.release case final release?) {
+      opened.add(
+        CallDirect(releaseAtUnload, [opened.add(DataAddress(release))]),
+      );
+    }
   }
 
   (WordBlock, ValueId) base() {

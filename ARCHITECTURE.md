@@ -851,7 +851,7 @@ weak targets can then be cleared. Detach cancels matching registrations.
 Dart callbacks are discretionary. Native resource ownership must account
 for both collection and shutdown.
 
-An object or static library can allocate in its exported Dart bodies.
+An object, static or shared library can allocate in its exported Dart bodies.
 C passes and receives only scalars, so no Dart object outlives an export
 call and C holds no reference the collector must find. The collector walks
 Dart frames from the allocation outwards and stops at the first return
@@ -870,6 +870,16 @@ the call found it, unless a refill replaced the grant meanwhile, so the next
 call reuses the same memory. A body that no Dart code calls takes the lock
 and rewinds itself, and C enters it in one frame. Any other export keeps an
 adapter that does the same around a call to its body.
+
+The first allocation maps the heap, so nothing runs when the image is
+loaded. Unloading the image, or ending the process, unmaps it. An ELF image
+runs the release from `.fini_array` in an object and from `DT_FINI` in a
+shared library. Mach-O has no entry that runs at unload, so the first
+mapping registers the release with `atexit`, which Darwin runs when the
+image holding the function is unloaded. The release takes the export lock only if it is
+free: an export still running keeps the heap, and a release that takes the
+lock keeps it, so no later entry reaches unmapped memory.
+[ELF finalization](https://refspecs.linuxbase.org/elf/gabi4+/ch5.dynamic.html#init_fini) · [Darwin `atexit` on unload](https://github.com/apple-oss-distributions/Libc/blob/main/stdlib/FreeBSD/atexit.c)
 
 dartc's Mach-O layout starts the heap state on a page, so its executables
 address it with a single ADRP. A host linker places library data anywhere.

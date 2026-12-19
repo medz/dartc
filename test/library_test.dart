@@ -167,6 +167,28 @@ void main() {
         reason: '${run.stderr}',
       );
     }
+    // A host's own library that links the object returns the heap too.
+    final object = '${work.path}/steps.o',
+        host = '${work.path}/host.${target == .macosArm64 ? 'dylib' : 'so'}';
+    expect(
+      (await command([
+        'test/library/steps.dart',
+        '--kind',
+        'object',
+        '--only-ssa',
+        '-o',
+        object,
+      ])).code,
+      0,
+    );
+    final linked = await Process.run('cc', ['-shared', object, '-o', host]);
+    expect(linked.exitCode, 0, reason: '${linked.stderr}');
+    final run = await Process.run(loader, [host]);
+    expect(
+      (run.exitCode, run.stdout),
+      (0, '5 1333333000\n'),
+      reason: '${run.stderr}',
+    );
   });
 
   test('a mixed library names what SSA left out', () async {
