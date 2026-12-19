@@ -1,13 +1,10 @@
 import 'dart:io';
 import 'dart:isolate';
-import 'dart:typed_data';
 
-import 'package:dartc/compiler_api.dart' show CompileOptions, LibraryKind;
+import 'package:dartc/compiler_api.dart' show CompileOptions;
 import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/source.dart';
-import 'package:dartc_driver/dartc_driver.dart' show SsaObjectContract;
 
-import 'compile.dart';
 import 'sdk.dart';
 
 // What finds the standard libraries in this package. The standalone compiler
@@ -27,9 +24,6 @@ Future<SdkFiles> _readFiles() async {
   );
 }
 
-/// The sources of the SDK that come with this package.
-Future<SdkFiles> packagedSdkFiles() => _files;
-
 /// The standard libraries that come with the compiler, for [target].
 Future<SdkSources> packagedSdk([Target target = .macosArm64]) =>
     _sources[target] ??= _files.then((files) => sdkFor(target, files));
@@ -37,34 +31,3 @@ Future<SdkSources> packagedSdk([Target target = .macosArm64]) =>
 /// The SDK from this checkout with the program's declarations.
 Future<SdkSources> packagedSdkFor(CompileOptions options) async =>
     (await packagedSdk(options.target)).withEnvironment(options.environment);
-
-/// Compiles the program at [path] to an executable.
-///
-/// Throws [CompileFailure] if the program has an error or is not supported
-/// yet.
-Future<Uint8List> compileProgram(
-  String path, [
-  CompileOptions options = const CompileOptions(),
-]) async => buildProgram(path, await packagedSdkFor(options), options);
-
-/// Compiles the library at [path]. Also gives a header of C for the functions
-/// that it exports.
-///
-/// [name] is what the file will be called. On macOS, programs load a shared
-/// library from where that is.
-///
-/// Throws [CompileFailure] if the library has an error or is not supported yet.
-Future<({Uint8List bytes, String header})> compileLibrary(
-  String path,
-  LibraryKind kind, {
-  required String name,
-  CompileOptions options = const CompileOptions(),
-  SsaObjectContract? ssaContract,
-}) async => buildLibrary(
-  path,
-  kind,
-  await packagedSdkFor(options),
-  name: name,
-  options: options,
-  ssaContract: ssaContract,
-);

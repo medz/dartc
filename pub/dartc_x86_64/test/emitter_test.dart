@@ -374,6 +374,10 @@ void _scaled() {
 }
 
 void _integerTests() {
+  test(
+    'an immediate left operand compares in reversed order',
+    _reversedImmediate,
+  );
   test('one division supplies a quotient and its own remainder', () {
     const id = (library: 'test', name: 'digits');
     final f = WordBuilder(id), b = f.block(1);
@@ -453,4 +457,20 @@ void _byteMask() {
     // XOR EAX, EAX must precede TEST. CMOVNE RAX, RSI consumes ZF.
     expect(code, [0x31, 0xc0, ...instruction, 0x48, 0x0f, 0x45, 0xc6, 0xc3]);
   }
+}
+
+void _reversedImmediate() {
+  const fn = (library: 'test', name: 'positive');
+  final f = WordBuilder(fn), b = f.block(1);
+  final n = b.parameters.single;
+  final above = b.add(SignedLessI64(b.number(0), n));
+  b.end = Return(b.add(SelectI64(above, n, b.number(0))));
+  final code = compileFunction(f.finish(), fn.name, (d) => d.name);
+  const rax = X64Assembler.rax, rdi = X64Assembler.rdi;
+  final expected = X64Assembler()
+    ..test(rdi, rdi)
+    ..moveIf(.greater, rax, rdi)
+    ..ret();
+  // XOR EAX, EAX clears the result before the flags are set.
+  expect(code.code, [0x31, 0xc0, ...expected.finish().text.bytes]);
 }

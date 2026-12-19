@@ -5,6 +5,29 @@ import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('a product with a comparison chooses between a word and zero', () {
+    const b = BlockId.new, v = ValueId.new;
+    final f = MirFunction(
+      (library: 'test', name: 'clamp'),
+      [
+        BasicBlock(
+          b(0),
+          [v(0), v(1)],
+          [(v(2), IntLess(v(0), v(1))), (v(3), IntMultiply(v(1), v(2)))],
+          Return(v(3)),
+        ),
+      ],
+    ).lower();
+    final ops = f.blocks.single.definitions.map((d) => d.$2);
+    expect(ops, isNot(contains(isA<MulI64>())));
+    expect(
+      ops.whereType<SelectI64>().single,
+      isA<SelectI64>()
+          .having((s) => s.condition, 'condition', v(2))
+          .having((s) => s.ifTrue, 'ifTrue', v(1)),
+    );
+  });
+
   test('a carried choice can split a complete set of cases by bit', () {
     const b = BlockId.new, v = ValueId.new;
     List<int> masks(int mask, {bool shared = false}) {

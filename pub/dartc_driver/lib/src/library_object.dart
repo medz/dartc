@@ -1,6 +1,35 @@
 part of '../dartc_driver.dart';
 
 const exportMutex = 'dartc.export.mutex';
+const _release = (library: 'dartc', name: 'release');
+const _tryLock = (library: 'libc', name: 'pthread_mutex_trylock');
+final _releaseSymbol = _serviceSymbol(_release);
+
+/// Unmaps the heap when the image is unloaded or its process exits. A call
+/// still running holds the lock, and with it the heap. A release that takes
+/// the lock keeps it, so no later entry reaches the unmapped heap. On
+/// Darwin a host exit handler that runs after it and calls a locking export
+/// never returns.
+Fragment _releaseHeap(Target target) {
+  final builder = WordBuilder(_release);
+  final entry = builder.block(), release = builder.block();
+  final done = builder.block();
+  final busy = entry.add(
+    CallDirect(_tryLock, [entry.add(DataAddress(exportMutex))]),
+  );
+  entry.end = Branch(busy, Edge(done.id), Edge(release.id));
+  release
+    ..add(CallDirect(disposeHeap, []))
+    ..end = Jump(Edge(done.id));
+  done.end = Return(done.add(ConstI64(0)));
+  return _compileFunction(
+    target,
+    builder.finish(),
+    _releaseSymbol,
+    _serviceSymbol,
+    hostLinked: true,
+  );
+}
 
 /// How C enters each export of a closed scalar library.
 final class _ExportPlan(
@@ -167,13 +196,23 @@ NativeObject _libraryObject(
   CompiledCode code,
   _ScalarEntries entries, {
   required _Bindings bindings,
-  ManagedHeap? heap,
+  required Map<int, HeapLayout> layouts,
+  required bool collectsAlways,
   SsaObjectContract? contract,
 }) {
+  final heap = layouts.isEmpty
+      ? null
+      : ManagedHeap(
+          layouts,
+          everyAllocation: collectsAlways,
+          frames: _frameUses(code.fragments),
+          release: _releaseSymbol,
+        );
   entries.standalone();
   final names = entries.names.keys.toList()..sort();
   final imports = code.imports;
   code.fragments.addAll(entries.wrappers);
+  if (heap != null) code.fragments.add(_releaseHeap(entries.platform));
   final image = assembleProgram(
     entries.platform,
     code,
@@ -185,6 +224,9 @@ NativeObject _libraryObject(
   return NativeObject(
     image.text,
     exports: {for (final name in names) name: entries.names[name]!},
+    finalizer: heap != null && entries.platform.system == .linux
+        ? _releaseSymbol
+        : null,
     constants: image.constants,
     zeroFill: image.zeroFill,
     objects: {
@@ -201,6 +243,7 @@ NativeObject _libraryObject(
     externals: {
       ...imports,
       if (entries.plan.serialized) ...[exportLock.name, exportUnlock.name],
+      if (heap != null) _tryLock.name,
     }.toList(),
     alignment: heap == null ? 4 : 8,
   );

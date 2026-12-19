@@ -42,11 +42,13 @@ enum HeapEntry(
 
 /// The tag table is shared by all code in an image. Each instance of the
 /// program needs its own writable storage. Closed commands can specialize
-/// the frame reader to the roots in their machine code.
+/// the frame reader to the roots in their machine code. A library's
+/// [release] unmaps the heap when its image is unloaded.
 final class ManagedHeap(
   final Map<int, HeapLayout> classes, {
   final int? integerTag,
   final bool everyAllocation = false,
+  final String? release,
   HeapRoots roots = const HeapRoots(),
   FrameUses? frames,
 }) {
@@ -73,7 +75,8 @@ final class ManagedHeap(
         if (used.contains(e.symbol)) e.declaration,
     };
     if (calls.isEmpty) return const [];
-    final pages = _pages(linux: target.system == .linux);
+    final linux = target.system == .linux;
+    final pages = _pages(linux: linux, release: linux ? null : release);
     final functions = _plan.services(
       pages,
       anchor: anchor,
@@ -218,6 +221,7 @@ bool _verifiedHeap(List<LirFunction> functions, PageServices pages) {
     pages.abort: 0,
     (library: 'libc', name: 'memset'): 3,
     (library: 'libc', name: 'munmap'): 2,
+    releaseAtUnload: 1,
   };
   for (final fn in functions) {
     for (final entry in HeapEntry.values) {

@@ -37,11 +37,6 @@ final class Reasons() {
     return chain;
   }
 
-  /// The library that declares [function], or null if the compiler made it.
-  ///
-  /// Local functions belong to what they are in.
-  Uri? libraryOf(HirFunction function) => _ownerOf(function)?.library?.uri;
-
   /// The class, mixin or extension that declares [function], if there is one.
   String? classOf(HirFunction function) =>
       switch (_ownerOf(function)?.enclosingElement) {

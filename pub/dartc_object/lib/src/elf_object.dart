@@ -56,6 +56,9 @@ final class _ElfObject(final NativeObject code, final ElfMachine machine) {
           data.offsets,
           data: data,
         ),
+    // The host linker gathers these into its image's DT_FINI_ARRAY.
+    if (code.finalizer != null)
+      _Section('.fini_array', Uint8List(8), _allocate | _write, 8, const {}),
   ];
 
   late final _places = {
@@ -121,7 +124,12 @@ final class _ElfObject(final NativeObject code, final ElfMachine machine) {
     }
 
     for (final section in _sections.skip(1)) {
-      final data = section.data!;
+      final data = section.data;
+      if (data == null) {
+        final (number, addend) = _target(code.finalizer!);
+        section.relocate(0, machine.absoluteRelocation, number, addend);
+        continue;
+      }
       for (final (:offset, :base, :target) in data.differences) {
         final (number, addend) = _target(target);
         // ELF subtracts the site. Adjust the addend to subtract the table base.
@@ -143,10 +151,11 @@ final class _ElfObject(final NativeObject code, final ElfMachine machine) {
     _relocate();
     final file = ElfFile(machine), names = ElfNames();
     const program = 1, table = 2, strings = 3, relocations = 4, linked = 0x40;
+    const finalizers = 15;
     for (final s in _sections) {
       file.append(
         s.name,
-        program,
+        s.name == '.fini_array' ? finalizers : program,
         s.bytes,
         flags: s.flags,
         alignment: s.alignment,

@@ -11,6 +11,7 @@ part 'src/layers.dart';
 part 'src/negations.dart';
 part 'src/loads.dart';
 part 'src/count_down.dart';
+part 'src/repeated_headers.dart';
 part 'src/layer_sums.dart';
 part 'src/chains.dart';
 part 'src/regions.dart';
@@ -45,7 +46,7 @@ extension MirLowering on MirFunction {
     LoweringPlan? inputs,
     CEntry? entry,
   }) => _Lowering(
-    _countDownLoops(this),
+    _repeatHeaders(_countDownLoops(this)),
     literal,
     symbol,
     bindings,
@@ -86,6 +87,7 @@ final class _Lowering(
   final _records = <ValueId, List<ValueId>>{};
   final _payloads = <ValueId, ValueId>{};
   late final _borrowed = function.borrowedArguments.toSet();
+  late final _sources = function.indexDefinitions();
 
   late final _regions = function.regions(heapCalls);
   late final _youngIn = _youngAtEntry();
@@ -251,7 +253,7 @@ final class _Lowering(
     _definitions.addAll(_clearing());
     var end = _lowerTransfer(block.end, _add);
     end = _carryCursor(end);
-    if (end is Jump) end = _walk(end);
+    end = _walk(end);
     if ((_entered, end) case (final entered?, final Return exit)) {
       end = _leave(entered, exit);
     }
@@ -323,7 +325,12 @@ final class _Lowering(
   WordOp _binary(BinaryWord op, ValueId left, ValueId right) => switch (op) {
     IntAdd() => AddI64(left, right),
     IntSubtract() => SubI64(left, right),
-    IntMultiply() => MulI64(left, right),
+    // A comparison is one or zero, so its product chooses.
+    IntMultiply() => switch ((_sources[left], _sources[right])) {
+      (IntLess() || WordEquals(), _) => SelectI64(left, right, _number(0)),
+      (_, IntLess() || WordEquals()) => SelectI64(right, left, _number(0)),
+      _ => MulI64(left, right),
+    },
     IntAnd() => AndI64(left, right),
     IntModulo() => _modulo(left, right, _sourceBlock),
     IntShiftLeft() => SelectI64(

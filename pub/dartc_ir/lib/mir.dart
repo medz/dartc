@@ -164,12 +164,14 @@ final class NewInstance(
 /// A null-terminated sequence of fresh instances. The first instance built
 /// has index one, and its link is null. Each later link points back to the
 /// previous instance. The result is the last instance or null at zero.
+/// A [nonEmpty] chain's length has been tested to be at least one.
 final class NewChain(
   final ValueId length,
   final int classTag,
   final int link,
-  List<int?> values,
-) extends MirOp {
+  List<int?> values, {
+  final bool nonEmpty = false,
+}) extends MirOp {
   /// Other fields hold their constant word, or the index for a null entry.
   final List<int?> values = .unmodifiable(values);
 }
@@ -467,7 +469,7 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
   ReadBinding() => op,
   KeepAlive(value: final id) => KeepAlive(value(id)),
   NewChain(:final length, :final classTag, :final link, :final values) =>
-    NewChain(value(length), classTag, link, values),
+    NewChain(value(length), classTag, link, values, nonEmpty: op.nonEmpty),
   ByteListOp() => _mapByteList(op, value),
   GeneralOp() => _mapGeneral(op, value),
   ReadCell(:final area, :final slot) => ReadCell(value(area), slot),

@@ -47,9 +47,6 @@ extension RuntimeRoles on LibraryElement {
       (_classes[this] ??= _classRoles())[role] ??
       (throw StateError('No $role declaration in $uri.'));
 
-  MixinElement mixinForRole(String role) =>
-      mixins.singleWhere((mixin) => _role(mixin) == role);
-
   MethodElement methodForRole(String role) => classes
       .expand((type) => type.methods)
       .singleWhere((method) => method.isStatic && _role(method) == role);

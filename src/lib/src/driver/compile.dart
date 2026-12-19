@@ -34,7 +34,7 @@ export 'package:dartc_driver/dartc_driver.dart'
         placements,
         runBuildHooks;
 
-enum ExecutableBackend() {
+enum Backend() {
   ssa,
   mixed,
   legacy,
@@ -50,11 +50,7 @@ final class ExecutableBuild(
   int? linked,
   final SourceProblem? fallback,
 }) {
-  final ExecutableBackend backend = switch (linked) {
-    null => .ssa,
-    0 => .legacy,
-    _ => .mixed,
-  };
+  final Backend backend = _backend(linked);
   final Ownership functions = (
     pub: linked ?? image.functions,
     all: image.functions,
@@ -105,11 +101,12 @@ Future<ExecutableBuild> buildExecutable(
       );
       return false;
     } on SsaRefusal catch (refusal) {
-      final reason = _problem(refusal, source.main.units.first.path);
-      if (onlySsa || (contract != null && !contract.allowsLegacy)) {
-        throw CompileFailure([reason.because('this executable requires SSA')]);
-      }
-      problem = reason;
+      problem = _refused(
+        refusal,
+        source.main.units.first.path,
+        'executable',
+        strict: onlySsa || contract?.allowsLegacy == false,
+      );
       return true;
     }
   }
@@ -127,29 +124,59 @@ Future<ExecutableBuild> buildExecutable(
   if (emit case final command?) {
     return Future.microtask(command).then(ExecutableBuild.new);
   }
-  HirModule translate([DartLibrary? linked]) => translateProgram(
-    program!,
-    target: options.target,
-    checksAssertions: options.checksAssertions,
-    linked: linked,
-    assets: assets,
+  final (module, compiler, fallback) = await _translate(
+    plan!,
+    contract,
+    problem,
+    ([linked]) => translateProgram(
+      program!,
+      target: options.target,
+      checksAssertions: options.checksAssertions,
+      linked: linked,
+      assets: assets,
+    ),
   );
-  HirModule module;
-  EmitDart? compiler;
-  try {
-    final linked = await plan!.open();
-    module = translate(linked);
-    compiler = linked.emit;
-  } on CompileFailure catch (failure) {
-    if (!_canFallBack(failure, contract)) rethrow;
-    problem = failure.problems.first;
-    module = translate();
-  }
   program = null;
   plan = null;
   return Future.microtask(
-    () => _link(module, options, identifier, compiler, contract, problem),
+    () => _link(module, options, identifier, compiler, contract, fallback),
   );
+}
+
+Backend _backend(int? linked) => switch (linked) {
+  null => .ssa,
+  0 => .legacy,
+  _ => .mixed,
+};
+
+/// Why `pub/` refused, unless [strict] requires it to build everything.
+SourceProblem _refused(
+  SsaRefusal refusal,
+  String path,
+  String output, {
+  required bool strict,
+}) {
+  final reason = _problem(refusal, path);
+  if (strict) {
+    throw CompileFailure([reason.because('this $output requires SSA')]);
+  }
+  return reason;
+}
+
+/// Mixed translation, or the existing compiler alone when `pub/` cannot link.
+Future<(HirModule, EmitDart?, SourceProblem?)> _translate(
+  ObjectPlan plan,
+  SsaCodeContract? contract,
+  SourceProblem? problem,
+  HirModule Function([DartLibrary?]) translate,
+) async {
+  try {
+    final linked = await plan.open();
+    return (translate(linked), linked.emit, problem);
+  } on CompileFailure catch (failure) {
+    if (!_canFallBack(failure, contract)) rethrow;
+    return (translate(), null, failure.problems.first);
+  }
 }
 
 SourceProblem _problem(SsaRefusal refusal, String path) => SourceProblem(
@@ -206,84 +233,89 @@ ObjectPlan _plan(
   collectsAlways: options.collectsAlways,
 );
 
+/// A library, its C header and which compiler built its code.
+typedef LibraryBuild = ({
+  Uint8List bytes,
+  String header,
+  Backend backend,
+  SourceProblem? fallback,
+});
+
 /// Compiles [path] with [sdk] and emits its library and C header.
 ///
 /// [name] is what the file will be called. On macOS, programs load a shared
 /// library from where that is, unless [installName] specifies its install name.
 ///
-/// Throws [CompileFailure] if the library has an error or is not supported yet.
-Future<({Uint8List bytes, String header})> buildLibrary(
+/// Throws [CompileFailure] if the library has an error or is not supported yet,
+/// or [onlySsa] and `pub/` does not build all of it.
+Future<LibraryBuild> buildLibrary(
   String path,
   LibraryKind kind,
   SdkSources sdk, {
   required String name,
   String? installName,
   required CompileOptions options,
+  bool onlySsa = false,
   SsaObjectContract? ssaContract,
 }) async {
-  Uint8List write(NativeObject object) => writeNativeLibrary(
-    object,
-    options.target,
-    kind,
-    name: name,
-    installName: installName,
-    namesFunctions: options.namesFunctions,
-  );
   NativeObject? object;
-  DartLibrary? linked;
+  ObjectPlan? plan;
+  SourceProblem? problem;
   late final LibraryInterface api;
-  Future<bool> needsRuntime(SourceProgram source) async {
-    if (kind == .shared && ssaContract != null) {
-      throw CompileFailure([
-        source.main.units.first.problemAt(
-          0,
-          'Not supported yet: SSA builds objects and static libraries.',
+  LibraryBuild write(NativeObject code, int? linked, SourceProblem? fallback) =>
+      (
+        bytes: writeNativeLibrary(
+          code,
+          options.target,
+          kind,
+          name: name,
+          installName: installName,
+          namesFunctions: options.namesFunctions,
         ),
-      ]);
-    }
+        header: api.header,
+        backend: _backend(linked),
+        fallback: fallback,
+      );
+  Future<bool> needsRuntime(SourceProgram source) async {
     api = libraryInterface(source, options.target);
-    if (kind == .shared) return true;
-    final plan = _plan(source, options);
+    plan = _plan(source, options);
     try {
-      object = await plan.library(api.entries, contract: ssaContract);
-      if (object != null) return false;
-      ssaContract?.beforeLegacyCode();
-      linked = await plan.open();
+      object = await plan!.library(api.entries, contract: ssaContract);
+      return false;
     } on SsaRefusal catch (refusal) {
-      if (ssaContract != null) throw CompileFailure([_problem(refusal, path)]);
-    } on CompileFailure catch (failure) {
-      if (!_canFallBack(failure, ssaContract)) rethrow;
+      problem = _refused(
+        refusal,
+        path,
+        'library',
+        strict: onlySsa || ssaContract?.allowsLegacy == false,
+      );
+      return true;
     }
-    return true;
   }
 
   final program = await loadProgram(path, sdk: sdk, needsRuntime: needsRuntime);
-  final header = api.header;
-  if (object case final code?) return (header: header, bytes: write(code));
-  HirModule module;
-  EmitDart? compiler;
-  HirModule translate(DartLibrary? library) => translateExports(
-    program,
-    api.entries,
-    target: options.target,
-    checksAssertions: options.checksAssertions,
-    linked: library,
+  if (object case final code?) return write(code, null, null);
+  final (module, compiler, fallback) = await _translate(
+    plan!,
+    ssaContract,
+    problem,
+    ([linked]) => translateExports(
+      program,
+      api.entries,
+      target: options.target,
+      checksAssertions: options.checksAssertions,
+      linked: linked,
+    ),
   );
-  try {
-    module = translate(linked);
-    compiler = linked?.emit;
-  } on CompileFailure catch (failure) {
-    if (linked == null || !_canFallBack(failure, ssaContract)) rethrow;
-    module = translate(null);
-  }
+  plan = null;
   return Future.microtask(() async {
-    final code = await _emit(
+    final (object: code, :owned, entry: _) = await _emit(
       module,
       options,
       compiler: compiler,
       contract: ssaContract,
     );
-    return (bytes: write(code.object), header: header);
+    return write(code, owned, fallback);
   });
 }
 

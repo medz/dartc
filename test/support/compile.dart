@@ -10,7 +10,7 @@ import 'dart:typed_data';
 import 'package:dartc/compiler_api.dart';
 import 'package:dartc_compiler/driver.dart'
     show
-        ExecutableBackend,
+        Backend,
         Ownership,
         SsaExecutableContract,
         buildExecutable,
@@ -24,7 +24,7 @@ import 'package:test/test.dart';
 export 'package:dartc/compiler_api.dart';
 export 'package:dartc_compiler/driver.dart'
     show
-        ExecutableBackend,
+        Backend,
         Ownership,
         SsaExecutableContract,
         SsaObjectContract,
@@ -98,8 +98,10 @@ final class Co19Compiler() {
     }
   }
 
-  Future<({String executable, ExecutableBackend backend, Ownership functions})>
-  build(String path, {required bool mixed}) async {
+  Future<({String executable, Backend backend, Ownership functions})> build(
+    String path, {
+    required bool mixed,
+  }) async {
     if (_entry?.path != path) _entry = (path: path, read: await _read(path));
     final built = await buildExecutable(
       path,
@@ -190,25 +192,51 @@ Future<void> expectRuns(String executable, {String? output}) async {
   if (output != null) expect(result.stdout, output);
 }
 
+/// Linux refuses to run a file that any process holds open for writing
+/// (ETXTBSY). Tests in this process write programs while others start
+/// theirs, so a child forked during a write holds that descriptor until it
+/// executes its own program. That exec ends the refusal, so this loop ends.
+Future<Process> _start(
+  String executable,
+  List<String> arguments,
+  Map<String, String>? environment,
+) async {
+  while (true) {
+    try {
+      return await Process.start(
+        executable,
+        arguments,
+        environment: environment,
+      );
+    } on ProcessException catch (e) {
+      if (e.errorCode != 26) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+  }
+}
+
 /// Collect both streams and stop the child if the test times out.
 Future<({int exitCode, String stdout, String stderr})?> runTestProgram(
   String executable, {
   List<String> arguments = const [],
   Map<String, String>? environment,
 }) async {
-  final process = await Process.start(
-    executable,
-    arguments,
-    environment: environment,
-  );
-  // A test timeout must not leave a running program for the next entry.
-  var stopped = false;
+  // A test timeout must not leave a running program for the next entry,
+  // even one that starts after the test ended.
+  Process? process;
+  var ended = false, stopped = false;
   addTearDown(() async {
-    if (process.kill(ProcessSignal.sigkill)) {
+    ended = true;
+    if (process?.kill(ProcessSignal.sigkill) ?? false) {
       stopped = true;
-      await process.exitCode;
+      await process!.exitCode;
     }
   });
+  process = await _start(executable, arguments, environment);
+  if (ended) {
+    process.kill(ProcessSignal.sigkill);
+    return null;
+  }
   await process.stdin.close();
   final (code, out, err) = await (
     process.exitCode,

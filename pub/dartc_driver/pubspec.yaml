@@ -37,3 +37,6 @@ dependencies:
     path: ../dartc_runtime
   dartc_x86_64:
     path: ../dartc_x86_64
+
+dev_dependencies:
+  test: 1.33.0

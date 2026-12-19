@@ -18,7 +18,7 @@ void main() {
     ).lower(entry: entry);
 
     final f = lowered((mutex: 'mutex', rewinds: true));
-    final [(mutex, address), (_, lock), ...] = f.blocks.first.definitions;
+    final [(_, address), (_, lock), ...] = f.blocks.first.definitions;
     expect(
       address,
       isA<DataAddress>().having((d) => d.symbol, 'symbol', 'mutex'),
@@ -27,6 +27,11 @@ void main() {
       lock,
       isA<CallDirect>().having((c) => c.target, 'target', exportLock),
     );
+    final symbols = {
+      for (final block in f.blocks)
+        for (final (id, op) in block.definitions)
+          if (op is DataAddress) id: op.symbol,
+    };
     final exits = f.blocks.where((block) => block.end is Return).toList();
     expect(exits, hasLength(2));
     for (final exit in exits) {
@@ -35,7 +40,7 @@ void main() {
         last,
         isA<CallDirect>().having((c) => c.target, 'target', exportUnlock),
       );
-      expect((last as CallDirect).arguments, [mutex]);
+      expect(symbols[(last as CallDirect).arguments.single], 'mutex');
     }
     final rewinds = [
       for (final block in f.blocks)

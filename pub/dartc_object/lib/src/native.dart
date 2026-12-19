@@ -26,6 +26,10 @@ final class Relocation(
 
 /// An in-memory object shared by file writers and final linkers. Only the
 /// section assembler needs to know which fragments supplied its bytes.
+///
+/// An ELF image runs [finalizer], a function in [text], when it is unloaded
+/// or its process exits. Mach-O has no such entry, so its code registers
+/// the function itself.
 final class NativeObject._(
   final TextSection text,
   final DataSection _constants,
@@ -33,6 +37,7 @@ final class NativeObject._(
   final DataSection data,
   Iterable<String> imports,
   final Map<String, String> exports,
+  final String? finalizer,
   final String? _buildIdSymbol,
   final String? _textSymbol,
   final int alignment, [
@@ -46,6 +51,7 @@ final class NativeObject._(
     Map<String, DataFragment> objects = const {},
     Map<String, int> zeroFill = const {},
     Map<String, String> exports = const {},
+    String? finalizer,
     String? buildIdSymbol,
     String? textSymbol,
     int alignment = 16,
@@ -67,6 +73,7 @@ final class NativeObject._(
          ),
          externals,
          .unmodifiable(exports),
+         finalizer,
          buildIdSymbol,
          textSymbol,
          alignment,
@@ -160,6 +167,7 @@ final class NativeObject._(
     storage ?? data,
     imports ?? externals,
     exports,
+    finalizer,
     _buildIdSymbol,
     _textSymbol,
     alignment,
@@ -242,6 +250,7 @@ final class NativeObject._(
       name(symbol);
       name(target);
     });
+    if (finalizer != null) name(finalizer!);
     if (_entry != null) number(_entry);
     out.close();
     return Uint8List.fromList(id.bytes.sublist(0, 16));

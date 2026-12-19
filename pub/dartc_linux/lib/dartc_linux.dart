@@ -272,13 +272,15 @@ final class _ElfImage(
   List<(int, int)> _dynamicEntries(ElfLayout? layout) {
     const needed = 1, hash = 4, strings = 5, symbols = 6, relocations = 7;
     const relocationsSize = 8, relocationSize = 9, stringsSize = 10;
-    const symbolSize = 11, soname = 14, debug = 21, flags = 30;
+    const symbolSize = 11, fini = 13, soname = 14, debug = 21, flags = 30;
     const moreFlags = 0x6ffffffb, bindNow = 8, now = 1, isProgram = 0x8000000;
     int at(String part) => layout?[part].address ?? 0;
     int size(String part) => layout?[part].bytes ?? 0;
     return [
       for (final library in _libraries) (needed, names[library]),
       if (name case final name?) (soname, names[name]),
+      if (code.finalizer case final symbol?)
+        (fini, layout == null ? 0 : addresses[symbol]!),
       (hash, at('hash')),
       (strings, at('dynstr')),
       (symbols, at('dynsym')),

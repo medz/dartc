@@ -153,8 +153,7 @@ new target to the same checks when introducing it.
 | --- | --- |
 | Executable | Run the ordinary build with `--report-backend` and the strict build with `--only-ssa --report-backend`. Check `backend=ssa`, the target, output and exit status. |
 | Mixed boundary | Name the bodies in `SsaExecutableContract`. Exercise both call directions and make the caller observe the result. Report the remaining owner and reason. Use a separate strict control for the SSA capability. |
-| Object or static archive | Require the exported Dart bodies in `SsaObjectContract`. Link and run an independent caller with the generated header. Name any remaining adapter. |
-| Shared library | Load it and call its exports. The existing compiler still supplies its bodies. A shared image writer proves no SSA body ownership. |
+| Object, static archive or shared library | Require the exported Dart bodies in `SsaObjectContract`. Link or load an independent caller with the generated header and call every export. Run the ordinary and strict commands with `--report-backend`. Name any remaining adapter. |
 
 Cross-generation checks bytes. Emulation checks behavior. A successful fallback,
 a skipped fixture or an uncalled symbol cannot establish native SSA execution.
@@ -342,10 +341,9 @@ in both directions and execute a separately compiled strict control.
 | Output on macOS ARM64, Linux ARM64 and Linux x64 | Backend |
 | --- | --- |
 | Executable | SSA when it owns all reachable code. Otherwise mixed, or existing when no SSA fragment is linked. |
-| Object or static library | SSA for a closed artifact. Otherwise mixed, with the existing compiler for the other exports. |
-| Shared library | Existing compiler. |
+| Object, static or shared library | SSA for a closed artifact. Otherwise mixed, with the existing compiler for the other exports. |
 
-For an executable, `--only-ssa` refuses fallback before legacy translation. `--report-backend` reports `ssa`, `mixed`, or `legacy`
+For every output, `--only-ssa` refuses fallback before legacy translation. `--report-backend` reports `ssa`, `mixed`, or `legacy`
 after writing the image, with the fallback reason when applicable.
 [Linux validation](bench/linux.md)
 
@@ -853,7 +851,7 @@ weak targets can then be cleared. Detach cancels matching registrations.
 Dart callbacks are discretionary. Native resource ownership must account
 for both collection and shutdown.
 
-An object or static library can allocate in its exported Dart bodies.
+An object, static or shared library can allocate in its exported Dart bodies.
 C passes and receives only scalars, so no Dart object outlives an export
 call and C holds no reference the collector must find. The collector walks
 Dart frames from the allocation outwards and stops at the first return
@@ -872,6 +870,21 @@ the call found it, unless a refill replaced the grant meanwhile, so the next
 call reuses the same memory. A body that no Dart code calls takes the lock
 and rewinds itself, and C enters it in one frame. Any other export keeps an
 adapter that does the same around a call to its body.
+
+The first allocation maps the heap, so nothing runs when the image is
+loaded. Unloading the image, or ending the process, unmaps it. An ELF image
+runs the release from `.fini_array` in an object and from `DT_FINI` in a
+shared library. Mach-O has no entry that runs at unload, so the first
+mapping registers the release with `atexit`, which Darwin runs when the
+image holding the function is unloaded. The release takes the export lock only if it is
+free: an export still running keeps the heap, and a release that takes the
+lock keeps it, so no later entry reaches unmapped memory. At exit, glibc
+runs a library's finalizers after every handler the host registered with
+`atexit`. Darwin runs all of them in reverse order of registration, so a host
+handler registered before the library's first allocation runs after the
+release. An export that it calls and that takes the lock never returns, as
+calling into a C++ library after its static destructors is undefined.
+[ELF finalization](https://refspecs.linuxbase.org/elf/gabi4+/ch5.dynamic.html#init_fini) · [Darwin `atexit` on unload](https://github.com/apple-oss-distributions/Libc/blob/main/stdlib/FreeBSD/atexit.c)
 
 dartc's Mach-O layout starts the heap state on a page, so its executables
 address it with a single ADRP. A host linker places library data anywhere.
