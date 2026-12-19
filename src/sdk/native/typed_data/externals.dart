@@ -14,7 +14,6 @@ int _dataAddress(Object data) {
 }
 
 /// Reads and writes elements in memory owned outside the Dart heap.
-@pragma('dartc:role', 'externalStorage')
 mixin _ExternalStorage on _TypedList {
   int get _start;
   bool get _isOutside => true;

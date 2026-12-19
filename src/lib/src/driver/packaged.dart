@@ -24,9 +24,6 @@ Future<SdkFiles> _readFiles() async {
   );
 }
 
-/// The sources of the SDK that come with this package.
-Future<SdkFiles> packagedSdkFiles() => _files;
-
 /// The standard libraries that come with the compiler, for [target].
 Future<SdkSources> packagedSdk([Target target = .macosArm64]) =>
     _sources[target] ??= _files.then((files) => sdkFor(target, files));
