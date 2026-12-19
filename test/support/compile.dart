@@ -192,17 +192,36 @@ Future<void> expectRuns(String executable, {String? output}) async {
   if (output != null) expect(result.stdout, output);
 }
 
+/// Linux refuses to run a file that any process holds open for writing
+/// (ETXTBSY). Tests in this process write programs while others start
+/// theirs, so a child forked during a write holds that descriptor until it
+/// executes its own program. That exec ends the refusal, so this loop ends.
+Future<Process> _start(
+  String executable,
+  List<String> arguments,
+  Map<String, String>? environment,
+) async {
+  while (true) {
+    try {
+      return await Process.start(
+        executable,
+        arguments,
+        environment: environment,
+      );
+    } on ProcessException catch (e) {
+      if (e.errorCode != 26) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+  }
+}
+
 /// Collect both streams and stop the child if the test times out.
 Future<({int exitCode, String stdout, String stderr})?> runTestProgram(
   String executable, {
   List<String> arguments = const [],
   Map<String, String>? environment,
 }) async {
-  final process = await Process.start(
-    executable,
-    arguments,
-    environment: environment,
-  );
+  final process = await _start(executable, arguments, environment);
   // A test timeout must not leave a running program for the next entry.
   var stopped = false;
   addTearDown(() async {
