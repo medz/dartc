@@ -45,6 +45,40 @@ void main() {
       expect(plan.saved, hasLength(1));
     },
   );
+
+  test('a value read again sooner takes the register of one read once', () {
+    const v = ValueId.new, b = BlockId.new;
+    const read = (library: 'example', name: 'read');
+    final plan = RegisterAllocation(
+      LirFunction(
+        (library: 'example', name: 'run'),
+        [
+          // Four words live across calls, three preserved registers. The
+          // word read once at the end gives its register to the one read
+          // twice after the next call.
+          BasicBlock(
+            b(0),
+            [v(0)],
+            [
+              (v(1), LoadWord(v(0), .word)),
+              (v(2), CallDirect(read, [])),
+              (v(3), CallDirect(read, [])),
+              (v(4), CallDirect(read, [])),
+              (v(5), CallDirect(read, [])),
+              (v(6), AddI64(v(2), v(3))),
+              (v(7), AddI64(v(6), v(4))),
+              (v(8), AddI64(v(7), v(4))),
+              (v(9), StoreWord(v(1), v(8), .word)),
+            ],
+            Return(v(5)),
+          ),
+        ],
+      ),
+      _bank,
+    );
+    expect(plan.locations[v(1)]!.isRegister, isFalse);
+    expect(plan.locations[v(4)]!.isRegister, isTrue);
+  });
 }
 
 final _bank = RegisterFile(
