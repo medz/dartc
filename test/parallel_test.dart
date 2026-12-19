@@ -368,48 +368,55 @@ void main() {
     await observe(await compile('outside'), '130\n', serial: true);
   });
 
-  test('only independent scalar calls start a worker in a C export', () async {
-    final source = File('test/parallel/roots.dart').absolute;
-    final library = '${work.path}/roots.o';
-    final (:bytes, :header) = await buildLibrary(
-      source.path,
-      .object,
-      await packagedSdk(target),
-      name: library,
-      options: parallel,
-      ssaContract: SsaObjectContract(
-        requiredBodies: {
-          for (final name in [
-            'walk',
-            'root',
-            'dependent',
-            'independent',
-            'chain',
-            'alongside',
-          ])
-            (library: source.uri.toString(), name: name),
-        },
-      ),
-    );
-    File(library).writeAsBytesSync(bytes);
-    File('${work.path}/roots.h').writeAsStringSync(header);
-    final caller = '${work.path}/caller';
-    final cc = await Process.run('cc', [
-      '-Wall',
-      '-Werror',
-      '-iquote',
-      work.path,
-      'test/parallel/roots.c',
-      library,
-      '-pthread',
-      '-o',
-      caller,
-    ]);
-    expect(cc.exitCode, 0, reason: '${cc.stderr}');
-    const output = '16 9 5850080104682465642\n';
-    await observe(caller, output, joins: 2);
-    // Either export runs serially when its worker cannot start.
-    await observe(caller, output, failsAt: 1);
-    await observe(caller, output, failsAt: 2);
-  });
+  for (final (kind, extension) in [
+    (LibraryKind.object, 'o'),
+    (LibraryKind.shared, target == .macosArm64 ? 'dylib' : 'so'),
+  ]) {
+    test('only independent scalar calls start a worker in a C export '
+        'from ${kind.name} output', () async {
+      final source = File('test/parallel/roots.dart').absolute;
+      final library = '${work.path}/roots.$extension';
+      final (:bytes, :header, backend: _, fallback: _) = await buildLibrary(
+        source.path,
+        kind,
+        await packagedSdk(target),
+        name: library,
+        options: parallel,
+        ssaContract: SsaObjectContract(
+          requiredBodies: {
+            for (final name in [
+              'walk',
+              'root',
+              'dependent',
+              'independent',
+              'chain',
+              'alongside',
+            ])
+              (library: source.uri.toString(), name: name),
+          },
+        ),
+      );
+      File(library).writeAsBytesSync(bytes);
+      File('${work.path}/roots.h').writeAsStringSync(header);
+      final caller = '${work.path}/caller';
+      final cc = await Process.run('cc', [
+        '-Wall',
+        '-Werror',
+        '-iquote',
+        work.path,
+        'test/parallel/roots.c',
+        library,
+        if (kind == .shared) '-Wl,-rpath,${work.path}',
+        '-pthread',
+        '-o',
+        caller,
+      ]);
+      expect(cc.exitCode, 0, reason: '${cc.stderr}');
+      const output = '16 9 5850080104682465642\n';
+      await observe(caller, output, joins: 2);
+      // Either export runs serially when its worker cannot start.
+      await observe(caller, output, failsAt: 1);
+      await observe(caller, output, failsAt: 2);
+    });
+  }
 }

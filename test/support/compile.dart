@@ -10,7 +10,7 @@ import 'dart:typed_data';
 import 'package:dartc/compiler_api.dart';
 import 'package:dartc_compiler/driver.dart'
     show
-        ExecutableBackend,
+        Backend,
         Ownership,
         SsaExecutableContract,
         buildExecutable,
@@ -24,7 +24,7 @@ import 'package:test/test.dart';
 export 'package:dartc/compiler_api.dart';
 export 'package:dartc_compiler/driver.dart'
     show
-        ExecutableBackend,
+        Backend,
         Ownership,
         SsaExecutableContract,
         SsaObjectContract,
@@ -98,8 +98,10 @@ final class Co19Compiler() {
     }
   }
 
-  Future<({String executable, ExecutableBackend backend, Ownership functions})>
-  build(String path, {required bool mixed}) async {
+  Future<({String executable, Backend backend, Ownership functions})> build(
+    String path, {
+    required bool mixed,
+  }) async {
     if (_entry?.path != path) _entry = (path: path, read: await _read(path));
     final built = await buildExecutable(
       path,

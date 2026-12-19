@@ -311,7 +311,6 @@ void main() => print(add(2, 3));
   }, tags: 'native');
 
   for (final (arguments, told) in [
-    (['--only-ssa', '--kind', 'object'], 'are for executables.'),
     (['--asset', 'x'], 'Expected --asset <id>=<supply>: x'),
     (['--asset', 'x=process', '--kind', 'shared'], 'are for executables.'),
     (['--no-hooks', '--kind', 'shared'], 'are for executables.'),

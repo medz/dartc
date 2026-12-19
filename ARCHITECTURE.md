@@ -153,8 +153,7 @@ new target to the same checks when introducing it.
 | --- | --- |
 | Executable | Run the ordinary build with `--report-backend` and the strict build with `--only-ssa --report-backend`. Check `backend=ssa`, the target, output and exit status. |
 | Mixed boundary | Name the bodies in `SsaExecutableContract`. Exercise both call directions and make the caller observe the result. Report the remaining owner and reason. Use a separate strict control for the SSA capability. |
-| Object or static archive | Require the exported Dart bodies in `SsaObjectContract`. Link and run an independent caller with the generated header. Name any remaining adapter. |
-| Shared library | Load it and call its exports. The existing compiler still supplies its bodies. A shared image writer proves no SSA body ownership. |
+| Object, static archive or shared library | Require the exported Dart bodies in `SsaObjectContract`. Link or load an independent caller with the generated header and call every export. Run the ordinary and strict commands with `--report-backend`. Name any remaining adapter. |
 
 Cross-generation checks bytes. Emulation checks behavior. A successful fallback,
 a skipped fixture or an uncalled symbol cannot establish native SSA execution.
@@ -342,10 +341,9 @@ in both directions and execute a separately compiled strict control.
 | Output on macOS ARM64, Linux ARM64 and Linux x64 | Backend |
 | --- | --- |
 | Executable | SSA when it owns all reachable code. Otherwise mixed, or existing when no SSA fragment is linked. |
-| Object or static library | SSA for a closed artifact. Otherwise mixed, with the existing compiler for the other exports. |
-| Shared library | Existing compiler. |
+| Object, static or shared library | SSA for a closed artifact. Otherwise mixed, with the existing compiler for the other exports. |
 
-For an executable, `--only-ssa` refuses fallback before legacy translation. `--report-backend` reports `ssa`, `mixed`, or `legacy`
+For every output, `--only-ssa` refuses fallback before legacy translation. `--report-backend` reports `ssa`, `mixed`, or `legacy`
 after writing the image, with the fallback reason when applicable.
 [Linux validation](bench/linux.md)
 

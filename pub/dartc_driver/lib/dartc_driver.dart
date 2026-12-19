@@ -211,8 +211,13 @@ final class ObjectPlan(
     );
   }
 
-  /// Where and why [declaration] was left out, or [reason] at its name.
-  SsaRefusal _reason(String reason, Declaration declaration) {
+  /// Where and why [declaration] was left out, or [reason] at its name,
+  /// which [element] gives when the front end recorded none.
+  SsaRefusal _reason(
+    String reason,
+    Declaration declaration, [
+    ExecutableElement? element,
+  ]) {
     if (_mir.refusals[declaration] case final node?) {
       final unit = node.root as CompilationUnit;
       final at = unit.lineInfo.getLocation(node.offset);
@@ -226,8 +231,8 @@ final class ObjectPlan(
         ),
       );
     }
-    final fragment =
-        (_mir.declarations[declaration] ?? _mir.entry)?.firstFragment;
+    final fragment = (element ?? _mir.declarations[declaration] ?? _mir.entry)
+        ?.firstFragment;
     if (fragment == null) {
       return SsaRefusal('$reason in ${declaration.library}');
     }
@@ -242,32 +247,45 @@ final class ObjectPlan(
     ));
   }
 
-  /// Builds a native object only when this compiler owns all of its C entries.
+  /// Builds a native object when this compiler owns all of its C entries,
+  /// or throws [SsaRefusal] at the first one it does not.
   ///
   /// C receives and passes only scalars, so no Dart object outlives an
   /// export call. The collector walks Dart frames up to the first return
   /// address outside this object's frame table, which is the C caller.
   /// The library owns one heap, and its export lock orders every entry.
-  Future<NativeObject?> library(
+  Future<NativeObject> library(
     List<CExport<Object?>> entries, {
     SsaObjectContract? contract,
   }) async {
     await _accept(_mir.library());
+    if (entries.isEmpty) throw SsaRefusal('a library without C entries');
     final exports = <Declaration, String>{};
     final abis = <Declaration, NativeSignature>{};
     for (final export in entries) {
       final id = declarationOf(export.element);
-      if (!_functions.containsKey(id) ||
-          !_ScalarEntries.supports(export.signature)) {
-        return null;
+      if (!_functions.containsKey(id)) {
+        throw _reason('a C entry outside the SSA subset', id, export.element);
+      }
+      if (!_ScalarEntries.supports(export.signature)) {
+        throw _reason(
+          'a C entry with non-scalar parameters or result',
+          id,
+          export.element,
+        );
       }
       exports[id] = export.name;
       abis[id] = export.signature;
     }
-    if (exports.isEmpty || exports.length != entries.length) return null;
     final roots = exports.keys;
     final bodies = _select(roots);
-    if (!_references(bodies, roots).every(bodies.containsKey)) return null;
+    final missing = _references(
+      bodies,
+      roots,
+    ).where((id) => !bodies.containsKey(id)).firstOrNull;
+    if (missing != null) {
+      throw _reason('SSA cannot emit ${missing.name}', missing);
+    }
     _functions.clear();
     final layout = _bindingLayout(bodies.values);
     final (:total, :pure, boundedStack: _) = _integerReturns(bodies.values);
@@ -328,13 +346,6 @@ final class SsaCodeContract({
       constants[heapLayouts]?.length ?? 0,
       constants[heapSafepoints]?.length ?? 0,
     );
-  }
-
-  /// Refuses machine code from the existing compiler unless it is allowed.
-  void beforeLegacyCode() {
-    if (!allowsLegacy) {
-      throw StateError('This object must not generate legacy machine code.');
-    }
   }
 
   /// Refuses [fragments] that leave out a required body.
