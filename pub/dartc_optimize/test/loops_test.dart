@@ -31,6 +31,13 @@ void _chainExit() {
       .value;
   expect(edge.arguments, [made]);
   expect(join.parameters, [returned]);
+  // Only the entry reaches the header, which tests the entry's values.
+  final chain = chained.definitions.single.$2 as NewChain;
+  expect(chain.nonEmpty, isTrue);
+  final header = optimized.blocks.singleWhere(
+    (b) => b.end.edges.any((e) => e.block == chained.id),
+  );
+  expect(header.parameters, isEmpty);
 }
 
 /// `for (var i = 0; i < n; i++) if (node != null) { sum += node.value;
