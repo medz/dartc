@@ -18,6 +18,16 @@ final class RotateRightI64(final ValueId value, final int bits) extends WordOp {
   this : assert(bits >= 0 && bits < 64);
 }
 
+/// Shift right by a constant distance in [1, 63], copying the sign bit when
+/// [signed] and otherwise filling with zeroes.
+final class ShiftRightI64(
+  final ValueId value,
+  final int bits, {
+  final bool signed = false,
+}) extends WordOp {
+  this : assert(bits > 0 && bits < 64);
+}
+
 /// The number of set bits in the word.
 final class PopulationI64(final ValueId value) extends WordOp;
 
@@ -82,6 +92,7 @@ final class FrameAddress() extends WordOp;
 
 enum AccessWidth(final int bytes) {
   byte(1),
+  half(2),
   word32(4),
   word(8),
 }
@@ -154,6 +165,7 @@ List<ValueId> operandsOf(WordOp operation) => switch (operation) {
   SignedI64ToF64(:final value) ||
   SqrtF64(:final value) ||
   RotateRightI64(:final value) ||
+  ShiftRightI64(:final value) ||
   PopulationI64(:final value) ||
   CountZerosI64(:final value) ||
   ZeroExtendI32(:final value) ||

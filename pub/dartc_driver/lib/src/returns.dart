@@ -2,8 +2,9 @@ part of '../dartc_driver.dart';
 
 bool _knownStackOp(MirOp op) =>
     isNonthrowingScalarOp(op) ||
+    op is GeneralOp ||
     op is StringLiteral ||
-    op is EnumLiteral ||
+    op is ConstantReference ||
     op is IntToString ||
     op is IntegerText ||
     op is ListLength ||

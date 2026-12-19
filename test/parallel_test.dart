@@ -271,6 +271,14 @@ void main() {
     );
   }
 
+  test('only scalar comparisons can join independent worker calls', () async {
+    for (final (options, serial) in policies) {
+      final program = await build('test/parallel/words.dart', options: options);
+      await observe(program, '75\n0\n', serial: serial);
+      await observe(program, '76\n12\n', args: ['effects'], serial: true);
+    }
+  });
+
   test('allocation and reference stores stay with the owner', () async {
     final program = await buildMixed('test/crossing/heap.dart', {
       'combine',

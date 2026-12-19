@@ -50,6 +50,9 @@ void main() {
         'transit',
         'report',
         'relayObject',
+        'omitObject',
+        'assign',
+        'isPresent',
         'Holder.choose',
         'twice',
         'key',
@@ -104,6 +107,7 @@ void main() {
             ('route', 'Scale.apply'),
             ('transit', 'below'),
             ('relayObject', 'pick'),
+            ('omitObject', 'pick'),
             ('twice', 'trap'),
           },
         );
@@ -329,7 +333,6 @@ int _runningSum(int n) {
 String _source({required bool mixed}) {
   String once(String effect) =>
       mixed ? 'do { $effect } while (false);' : effect;
-  final reference = mixed ? 'Object?' : 'Op';
   final caller = (mixed ? _mixedCaller : _calls).replaceFirst(
     'observedValue(n)',
     mixed ? 'observedValue(n) as int' : 'observedValue(n)',
@@ -364,16 +367,11 @@ Add freshAdd(int i) { ${once('return Add(i);')} }
 $_loops
 int route(Op op, int n) => op.apply(n + 1) + n;
 
-$reference pick({required $reference z, bool swap = true, required $reference a}) {
+Object? pick({Object? z, bool swap = true, required Object? a}) {
   ${once('if (swap) return a;')}
   return z;
 }
-$reference relayObject($reference first, {required $reference second}) =>
-    pick(a: second, z: first);
-final class Holder(final int n) {
-  $reference choose($reference first, {required $reference other}) =>
-      n == 0 ? other : first;
-}
+$_referenceCalls
 int checked(int n) {
   if (n < 2) throw n;
   return n + 3;
@@ -393,6 +391,37 @@ void main(List<String> args) {
 }
 ''';
 }
+
+const _referenceCalls = '''
+Object? relayObject(Object? first, {required Object? second}) =>
+    pick(a: second, z: first);
+Object? omitObject(Object? first) => pick(a: first, swap: false);
+
+String? forward(String? text) => text;
+bool isPresent(String? text, bool replace) {
+  String? value;
+  try {
+    if (replace) value = forward(text);
+  } catch (_) {
+    return false;
+  }
+  return value != null;
+}
+
+int assign(Add? value, Add? next, bool replace) {
+  try {
+    if (replace && (value = next) == null) throw 7;
+  } on int catch (e) {
+    return value == null ? e : 0;
+  }
+  return value == null ? 0 : value.k;
+}
+
+final class Holder(final int n) {
+  Object? choose(Object? first, {required Object? other}) =>
+      n == 0 ? other : first;
+}
+''';
 
 const _loops = '''
 int remainder(int n) => (-9223372036854775808 + n) % 1000000007;
@@ -443,6 +472,20 @@ const _calls = '''
   print(report(n + 400));
   final b = Scale(9);
   print(identical(relayObject(a, second: b), b) ? 1 : 0);
+  // Exercise the same declared Object? entry both ways with several
+  // representations. The caller owns the words throughout a mixed call.
+  if (!identical(relayObject(b, second: '水'), '水')) throw 1;
+  if (!identical(relayObject(false, second: n), n)) throw 2;
+  if (!identical(relayObject(n, second: -0.0), -0.0)) throw 3;
+  if (!identical(relayObject(-0.0, second: true), true)) throw 4;
+  if (relayObject(true, second: null) != null) throw 5;
+  if (omitObject(b) != null) throw 6;
+  if (assign(a, null, false) != 3 ||
+      assign(a, null, true) != 7 ||
+      assign(null, a, true) != 3) throw 7;
+  if (!isPresent('水', true) ||
+      isPresent('水', false) ||
+      isPresent(null, true)) throw 8;
   print(identical(Holder(n).choose(a, other: b), b) ? 1 : 0);
   print(twice(n));
   print(key(a) == a.hashCode ? 1 : 0);

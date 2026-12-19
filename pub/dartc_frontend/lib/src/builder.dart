@@ -5,6 +5,16 @@ bool _recordType(DartType? type) =>
 
 typedef _Decision = void Function(_Block yes, _Block no);
 
+/// An abrupt path already has an exceptional exit. Only the normal paths
+/// supply values to their common continuation.
+T? _normal<T>(T Function() emit) {
+  try {
+    return emit();
+  } on _Abrupt {
+    return null;
+  }
+}
+
 final class _Block(final BlockId id, final List<ValueId> parameters) {
   final definitions = <(ValueId, MirOp)>[];
   late Transfer end;
@@ -17,7 +27,7 @@ final class _Builder(
   final LibraryMir sources,
 ) {
   _Objects get objects => sources._objects;
-  final _cells = <Element, (ValueId, int)>{};
+  final _cells = <Element, ({ValueId area, int slot, bool heap})>{};
   ValueId? _context, _exceptionOut;
   int _inherited = 0;
   final _handlers = <_ExceptionKind, _Handler>{};
@@ -30,6 +40,7 @@ final class _Builder(
       element.returnType is VoidType ||
       sources._discardsResult(element);
   _Iteration? _iteration;
+  _TestedReceiver? _tested;
   final _locals = <Element, ValueId>{};
   final _byteLists = <Element, _ByteList>{};
   final _kinds = <Element, _Kind>{};
@@ -44,6 +55,9 @@ final class _Builder(
   late _Block _current;
   var _nextValue = 0;
   bool guarded = false;
+
+  /// The number of try statements around the statement being built.
+  var _tries = 0;
   bool typedGuard = false;
 
   _Block _block([int parameters = 0]) {
@@ -73,7 +87,11 @@ final class _Builder(
       case BlockFunctionBody(:final block):
         if (!_statement(block)) {
           at = body;
-          if (!_void) throw const _OutsideSlice();
+          if (!_void &&
+              !(_inspects &&
+                  element.library.typeSystem.isNullable(element.returnType))) {
+            throw const _OutsideSlice();
+          }
           _finishVoid();
         }
       default:
@@ -85,7 +103,7 @@ final class _Builder(
 
   void _parameters(List<_Kind> types) {
     _types = types;
-    _managed = types.contains(_Value.managed);
+    _managed = !sources._closed && types.contains(_Value.managed);
     _current = _block(types.length);
     final offset = _hasReceiver(element) || element is LocalFunctionElement
         ? 1
@@ -97,20 +115,28 @@ final class _Builder(
         (_retained ??= []).add(null);
       }
     }
-    for (final (i, p) in element.formalParameters.indexed) {
-      _bind(p, types[i + offset], _current.parameters[i + offset]);
-    }
     if (types.lastOrNull case final _CatchMode mode) {
       _inherited = mode.bits;
       _exceptionOut = _current.parameters.last;
     }
     _contexts();
+    for (final (i, p) in element.formalParameters.indexed) {
+      _initialize(p, types[i + offset], _current.parameters[i + offset]);
+    }
   }
 
-  MirFunction _finish(Declaration declaration) => MirFunction(declaration, [
-    for (final block in _blocks)
-      BasicBlock(block.id, block.parameters, block.definitions, block.end),
-  ], signature: _callSignature(element, _types));
+  MirFunction _finish(
+    Declaration declaration, {
+    CallSignature? signature,
+  }) => MirFunction(
+    declaration,
+    [
+      for (final block in _blocks)
+        BasicBlock(block.id, block.parameters, block.definitions, block.end),
+    ],
+    signature:
+        signature ?? _callSignature(element, _types, closed: sources._closed),
+  );
 
   void _return(Expression expression) {
     if (_neverCompletes(expression)) {
@@ -128,19 +154,29 @@ final class _Builder(
           )) {
         throw const _OutsideSlice();
       }
-    } else if (_resultKind(element) == _Value.function) {
+    } else if (_returned(element) == _Value.function) {
       if (kind is! _Functions ||
           kind.targets.singleOrNull != closures.factory(element)) {
         throw const _OutsideSlice();
       }
+    } else if (_inspects &&
+        (_returned(element) == _Value.managed ||
+            expression.staticType is DynamicType && _representable(kind))) {
+      final arg = _evaluated(expression, element.returnType);
+      final to = _returned(element) == _Value.instance
+          ? objects.declared(element.returnType)
+          : _returned(element);
+      if (to == null) throw const _OutsideSlice();
+      _exit(_convert(arg.value, arg.kind, to));
+      return;
     } else if (const {
       _Value.instance,
       _Value.weakHandle,
-    }.contains(_resultKind(element))) {
+    }.contains(_returned(element))) {
       if (kind == null || !_assignable(element.returnType, kind)) {
         throw const _OutsideSlice();
       }
-    } else if (kind != _resultKind(element)) {
+    } else if (kind != _returned(element)) {
       throw const _OutsideSlice();
     }
     _exit(_expression(expression, passing: true));
@@ -162,7 +198,13 @@ final class _Builder(
     if (bindings == null) return;
     for (var i = from; i < bindings.length; i++) {
       final variable = bindings[i];
-      _define(KeepAlive(variable == null ? _this : _locals[variable]!));
+      _define(
+        KeepAlive(
+          variable == null
+              ? _this
+              : _cells[variable]?.area ?? _locals[variable]!,
+        ),
+      );
     }
   }
 
@@ -197,7 +239,6 @@ final class _Builder(
   bool _statementBody(Statement statement) {
     switch (statement) {
       case TryStatement():
-        if (_modified(statement).isNotEmpty) throw const _OutsideSlice();
         return _tryBody(statement);
       case Block(:final statements):
         final start = _retained?.length ?? 0;
@@ -205,6 +246,9 @@ final class _Builder(
         if (!exits) _lastUses(start);
         _retained?.length = start;
         return exits;
+      case FunctionDeclarationStatement() when _inspects:
+        // A local function uses this activation's context at each reference.
+        return false;
       case VariableDeclarationStatement(:final variables)
           when !variables.isLate:
         _declare(variables);
@@ -230,59 +274,13 @@ final class _Builder(
         loop.steps.add((_current, _values(loop.variables)));
         return true;
       case ExpressionStatement(:final expression):
-        _effect(expression);
+        // Discarding an expression never inspects its result word.
+        _expression(expression, passing: true);
         return false;
       case IfStatement(caseClause: null):
         return _if(statement);
       default:
         throw const _OutsideSlice();
-    }
-  }
-
-  void _declare(VariableDeclarationList variables) {
-    for (final variable in variables.variables) {
-      final element = variable.declaredFragment!.element;
-      final init = variable.initializer;
-      if (init == null) {
-        final kind = objects.closed(element.type);
-        if (kind == null ||
-            !kind.nullable ||
-            element.isLate ||
-            _cells.containsKey(element)) {
-          throw const _OutsideSlice();
-        }
-        _bind(element, kind, _define(NullLiteral()));
-        continue;
-      }
-      if (executable &&
-          init is InstanceCreationExpression &&
-          _localBytes(element, init)) {
-        continue;
-      }
-      final original = _kind(init);
-      final kind = original == _Value.record && element.type.isDartCoreObject
-          ? _shapes(init, original)
-          : original;
-      final shared = kind == _Value.managed;
-      if (kind == null ||
-          (shared
-              ? !this.element.library.typeSystem.isSubtypeOf(
-                  init.staticType!,
-                  element.type,
-                )
-              : !_assignable(element.type, kind))) {
-        throw const _OutsideSlice();
-      }
-      final value = _represented(
-        init,
-        _expression(init, passing: shared),
-        kind,
-      );
-      if (_cells[element] case final cell?) {
-        if (_iteration != null) throw const _OutsideSlice();
-        _define(WriteCell(cell.$1, cell.$2, value));
-      }
-      _bind(element, kind, value);
     }
   }
 
@@ -321,6 +319,12 @@ final class _Builder(
       }
     }
     return _building(node, () {
+      if (_inspects) {
+        if (node == _tested?.source) return _tested!.value;
+        if (_firstGuard(node) case final source?) {
+          return _shorted(node, source);
+        }
+      }
       if (_argumentAccess(node) case final access?) {
         return _readArgument(access);
       }
@@ -332,24 +336,7 @@ final class _Builder(
     });
   }
 
-  ValueId _expressionBody(Expression node) => switch (node) {
-    BinaryExpression(:final operator)
-        when operator.lexeme == '||' || operator.lexeme == '&&' =>
-      _booleanValue(node),
-    BinaryExpression(
-      :final leftOperand,
-      rightOperand: ast.NullLiteral(),
-      :final operator,
-    )
-        when (operator.lexeme == '==' || operator.lexeme == '!=') &&
-            (_kind(leftOperand) is _Instances ||
-                _shapes(leftOperand, _kind(leftOperand)) != null) =>
-      _nullTest(leftOperand, inverted: operator.lexeme == '!='),
-    IsExpression(:final expression, :final type, :final notOperator) =>
-      _typeOperation(expression, type.type!, inverted: notOperator != null),
-    AsExpression(:final expression, :final type)
-        when _shapes(expression, _kind(expression)) != null =>
-      _typeOperation(expression, type.type!, cast: true),
+  ValueId _primary(Expression node) => switch (node) {
     ListLiteral() => _listLiteral(node),
     RecordLiteral() when _recordWidth(node.staticType) != 0 => _constructRecord(
       node,
@@ -370,15 +357,16 @@ final class _Builder(
     PropertyAccess(target: final target?, :final propertyName)
         when _listLength(target, propertyName) =>
       _lengthOf(target),
-    SimpleIdentifier(:final element) when _cells.containsKey(element) =>
-      _define(ReadCell(_cells[element]!.$1, _cells[element]!.$2)),
-    SimpleIdentifier(:final element) when _locals.containsKey(element) =>
-      _locals[element]!,
+    SimpleIdentifier(:final element)
+        when _cells.containsKey(element) || _locals.containsKey(element) =>
+      _local(node, element!),
     SimpleIdentifier(element: final GetterElement get) ||
     PrefixedIdentifier(
       identifier: SimpleIdentifier(element: final GetterElement get),
     ) when get.enclosingElement is LibraryElement && _directBinding(node) =>
-      _read(get),
+      _inspects && get.variable.isConst
+          ? _constant(get.variable.computeConstantValue(), _kind(node))
+          : _read(get),
     AssignmentExpression(:final leftHandSide, :final rightHandSide)
         when _directBinding(leftHandSide) && _binding(node.writeElement) =>
       _update(node, node.operator.lexeme, rhs: rightHandSide),
@@ -402,6 +390,14 @@ final class _Builder(
       _binary(node),
     ConditionalExpression() => _conditional(node),
     MethodInvocation(
+      target: null,
+      methodName: final name,
+      :final argumentList,
+      typeArguments: null,
+    )
+        when _inspects && name.element is LocalFunctionElement =>
+      _invokeFunction(name, argumentList),
+    MethodInvocation(
       :final realTarget,
       typeArguments: null,
       methodName: SimpleIdentifier(
@@ -409,6 +405,13 @@ final class _Builder(
       ),
     )
         when _directReceiver(realTarget) =>
+      _call(target, node.argumentList),
+    MethodInvocation(
+      realTarget: SimpleIdentifier(element: InterfaceElement()),
+      typeArguments: null,
+      methodName: SimpleIdentifier(element: final MethodElement target),
+    )
+        when target.isStatic =>
       _call(target, node.argumentList),
     _ => _callExpression(node),
   };
@@ -448,7 +451,10 @@ final class _Builder(
   }
 
   ValueId _libraryExpression(Expression node) => switch (node) {
-    SimpleStringLiteral(:final value) => _define(StringLiteral(value)),
+    SimpleStringLiteral(:final value) =>
+      _inspects ? _stringConstant(value) : _define(StringLiteral(value)),
+    AdjacentStrings() ||
+    StringInterpolation() when _inspects => _composedString(node),
     ast.NullLiteral() => _define(NullLiteral()),
     BooleanLiteral(:final value) => _define(IntLiteral(value ? 1 : 0)),
     StringInterpolation(:final elements) => _interpolation(elements),
@@ -510,6 +516,7 @@ final class _Builder(
         _neverCompletes(node.elseExpression);
     if (kind != _Value.integer &&
         kind != _Value.managed &&
+        !(_inspects && _representable(kind)) &&
         kind is! _Shapes &&
         kind is! _Instances &&
         kind is! _Functions &&
@@ -521,64 +528,43 @@ final class _Builder(
       _condition(node.condition),
       () => _joined(node.thenExpression, kind),
       () => _joined(node.elseExpression, kind),
+      _modified(node),
     );
   }
 
   ValueId _choose(
     ValueId test,
     ValueId Function() whenTrue,
-    ValueId Function() whenFalse,
-  ) => _arms(_decision(test), whenTrue, whenFalse);
+    ValueId Function() whenFalse, [
+    List<Element> variables = const [],
+  ]) => _arms(_decision(test), whenTrue, whenFalse, variables);
 
   ValueId _arms(
     _Decision test,
     ValueId Function() whenTrue,
-    ValueId Function() whenFalse,
-  ) {
+    ValueId Function() whenFalse, [
+    List<Element> variables = const [],
+  ]) {
     final yes = _block(), no = _block();
     test(yes, no);
+    final before = _values(variables);
     _current = yes;
-    ValueId? arm(ValueId Function() emit) {
-      try {
-        return emit();
-      } on _Abrupt {
-        return null;
-      }
-    }
-
-    final a = arm(whenTrue), yesExit = _current;
-    _current = no;
-    final b = arm(whenFalse);
-    if (a == null) return b ?? (throw const _Abrupt());
-    if (b == null) {
-      _current = yesExit;
-      return a;
-    }
-    final join = _block(1);
-    yesExit.end = Jump(Edge(join.id, [a]));
-    _current.end = Jump(Edge(join.id, [b]));
-    _current = join;
-    return join.parameters.single;
-  }
-
-  _Kind _argumentKind(FormalParameterElement parameter, Expression argument) {
-    final formal = _valueType(parameter.type), kind = _kind(argument);
-    final actual = kind == _Value.record && formal == _Value.object
-        ? _shapes(argument, kind)
-        : kind;
-    if (actual is _Shapes && !_specialized(formal)) throw const _OutsideSlice();
-    if (formal == null ||
-        actual == null ||
-        !_assignable(parameter.type, actual)) {
-      throw const _OutsideSlice();
-    }
-    return _specialized(formal) ? actual : formal;
+    final a = _normal(whenTrue), yesExit = _current;
+    final after = _values(variables);
+    _enter(no, variables, before);
+    final b = _normal(whenFalse);
+    if (a == null && b == null) throw const _Abrupt();
+    return _joinPaths(variables, [
+      if (a != null) (yesExit, [...after, a]),
+      if (b != null) (_current, [..._values(variables), b]),
+    ]).last;
   }
 
   ValueId _assign(SetterElement setter, Expression expression) {
-    final kind = _argumentKind(setter.formalParameters.single, expression);
-    final val = _expression(expression);
-    _staticCall(setter, [kind], [_represented(expression, val, kind)]);
-    return val;
+    final type = setter.formalParameters.single.type;
+    final (result: value, checked: arg) = _incoming(expression, type);
+    final word = _parameter(type, arg);
+    _staticCall(setter, [word.kind], [word.value]);
+    return value;
   }
 }

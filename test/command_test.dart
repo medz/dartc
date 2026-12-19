@@ -72,6 +72,30 @@ void main() {
     );
   }, tags: 'native');
 
+  test('inlining preserves a catch that uses the error', () async {
+    final main = source('''
+int classify(bool typeError) => typeError ? 17 : -1;
+
+int read(Object? value) {
+  try {
+    if (value == null) return 0;
+    return value as int;
+  } catch (error) {
+    return classify(error is TypeError);
+  }
+}
+void main() { print(read('x')); }
+''');
+    // The bound error needs the existing compiler. Only a catch that
+    // actually runs can enter the SSA body with the result of the test.
+    final program = await buildMixed(
+      File(main).resolveSymbolicLinksSync(),
+      const {'classify'},
+      calledFromLegacy: const {'classify'},
+    );
+    await expectRuns(program, output: '17\n');
+  }, tags: 'native');
+
   test('a checked argument bounds a loop with a continue edge', () async {
     final main = source('''
 int odds(List<String> args) {

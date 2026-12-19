@@ -48,13 +48,23 @@ extension on _Builder {
     final pass = _block(), fail = _block();
     _current.end = Branch(condition, Edge(pass.id), Edge(fail.id));
     _current = fail;
+    _failedCheck(kind, name);
+    _current = pass;
+  }
+
+  Never _callError(_ExceptionKind kind, String name) {
+    if (!_inspects) _raise(kind, _define(IntLiteral(0)));
+    _failedCheck(kind, name);
+    throw const _Abrupt();
+  }
+
+  void _failedCheck(_ExceptionKind kind, String name) {
     if (_catchBits & kind.bit != 0) {
       _exceptionExit(kind, _define(IntLiteral(0)));
     } else {
       final message = _define(StringLiteral('Unhandled exception: $name\n'));
       _exit(_define(StaticCall(commandError, [message])));
     }
-    _current = pass;
   }
 
   ValueId _readArgument(_ArgumentAccess access) {

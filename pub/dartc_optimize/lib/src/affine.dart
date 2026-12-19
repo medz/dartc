@@ -77,85 +77,116 @@ _Affine? _formula(
   return get(result);
 }
 
-/// A loop can feed unmasked arithmetic back to itself and still observe
-/// the masked word on every trip. Addition, subtraction, multiplication
-/// and AND respect congruence modulo 2^k, including after word overflow.
-/// No other operation or outgoing edge may see a modified intermediate.
-(int, ValueId)? _maskedUpdate(
-  BasicBlock<MirOp> header,
-  BasicBlock<MirOp> step,
-  Edge back,
-  Map<ValueId, MirOp> ops,
-) {
-  for (final (index, result) in back.arguments.indexed) {
-    if (ops[result] case IntAnd(:final left, :final right)
-        when ops[right] is IntLiteral) {
-      final mask = (ops[right] as IntLiteral).value;
-      if (mask <= 0 || mask & (mask + 1) != 0) continue;
-      final partial = {header.parameters[index]};
-      var feeds = false;
-      for (final (id, op) in step.definitions) {
-        if (!mirInputs(op).any(partial.contains)) continue;
-        if (id == result) {
-          feeds = true;
-        } else if (op is IntAdd ||
-            op is IntSubtract ||
-            op is IntMultiply ||
-            op is IntAnd) {
-          partial.add(id);
-        } else {
-          return null;
+IntAnd? _lowMask(Map<ValueId, MirOp> ops, ValueId value) {
+  final op = ops[value];
+  if (op is! IntAnd) return null;
+  final bits = ops[op.right];
+  return bits is IntLiteral &&
+          bits.value > 0 &&
+          bits.value & (bits.value + 1) == 0
+      ? op
+      : null;
+}
+
+/// A masked recurrence can pass the unmasked result around the loop.
+/// Addition, subtraction, multiplication and AND preserve congruence
+/// modulo 2^k, including through word overflow. Prove the whole use chain
+/// ends at the mask. Calls, branches and escaping intermediates disqualify
+/// it. Other observers of the header parameter keep its masked copy.
+final class _MaskedUpdates(final MirFunction body) {
+  final delayed = <ValueId>{};
+  late final forwarded = {
+    for (final b in body.blocks)
+      for (final edge in b.end.edges) ...edge.arguments,
+  };
+  final jumps = <BlockId, List<ValueId>>{};
+  final parameters = <BlockId, List<ValueId>>{};
+  final rename = <ValueId, Map<ValueId, ValueId>>{};
+  late var next = body.valueLimit;
+  late final uses = _useCounts(body);
+
+  // Walk backwards from the masked operand. Single-use definitions
+  // form a tree, since every cycle passes through a block parameter.
+  ValueId? _first(ValueId input, ValueId raw, Map<ValueId, MirOp> ops) {
+    final pending = [raw];
+    while (pending.isNotEmpty) {
+      final id = pending.removeLast();
+      if (uses[id] != 1) continue;
+      final op = ops[id];
+      if (op is IntAdd ||
+          op is IntSubtract ||
+          op is IntMultiply ||
+          op is IntAnd) {
+        for (final v in mirInputs(op!)) {
+          if (v == input) return id;
+          pending.add(v);
         }
       }
-      if (feeds &&
-          left != header.parameters[index] &&
-          !back.arguments.any(partial.contains)) {
-        return (index, left);
+    }
+    return null;
+  }
+
+  void carry(BasicBlock<MirOp> header, _LoopGraph graph) {
+    final parents = graph.incoming[header.id];
+    if (parents == null || parents.length != 2) return;
+    final [a, b] = parents;
+    final (entry, step) = a.id.index < b.id.index ? (a, b) : (b, a);
+    if (entry.id.index >= header.id.index || step.id.index <= header.id.index) {
+      return;
+    }
+    if (entry.end is! Jump || step.end is! Jump) return;
+    final start = (entry.end as Jump).edge.arguments;
+    final back = (step.end as Jump).edge.arguments;
+    for (final (index, result) in back.indexed) {
+      if (_lowMask(graph.ops, result) case IntAnd(:final left)) {
+        final input = header.parameters[index];
+        final first = _first(input, left, graph.ops);
+        // Another path through a join still carries the masked word.
+        // Splitting it off would keep two states on the recurrence.
+        if (first == null || forwarded.contains(input)) continue;
+        delayed.add(result);
+        final args = jumps[step.id] ??= [...back];
+        if (uses[input] == 1) {
+          args[index] = left;
+          continue;
+        }
+        // A return after zero trips still needs the original input.
+        final raw = ValueId(next++);
+        (rename[first] ??= {})[input] = raw;
+        (parameters[header.id] ??= [...header.parameters]).add(raw);
+        (jumps[entry.id] ??= [...start]).add(start[index]);
+        args.add(left);
       }
     }
   }
-  return null;
-}
 
-// Preserve the original parameter for observers (including the zero-trip
-// exit). The extra parameter feeds only the proven low-bit computation.
-void _carryRaw(
-  Map<BlockId, BasicBlock<MirOp>> changes,
-  BasicBlock<MirOp> entry,
-  BasicBlock<MirOp> header,
-  BasicBlock<MirOp> step,
-  Edge back,
-  (int, ValueId) update,
-  ValueId carry,
-) {
-  final (index, raw) = update;
-
-  final start = (entry.end as Jump).edge;
-  changes[entry.id] = BasicBlock(
-    entry.id,
-    entry.parameters,
-    entry.definitions,
-    Jump(Edge(header.id, [...start.arguments, start.arguments[index]])),
-    cold: entry.cold,
-  );
-  changes[header.id] = BasicBlock(
-    header.id,
-    [...header.parameters, carry],
-    header.definitions,
-    header.end,
-    cold: header.cold,
-  );
-  final x = header.parameters[index];
-  changes[step.id] = BasicBlock(
-    step.id,
-    step.parameters,
-    [
-      for (final (id, op) in step.definitions)
-        (id, mapMirInputs(op, (v) => v == x ? carry : v)),
-    ],
-    Jump(Edge(header.id, [...back.arguments, raw])),
-    cold: step.cold,
-  );
+  BasicBlock<MirOp> apply(BasicBlock<MirOp> b) {
+    final args = jumps[b.id];
+    final defs = <(ValueId, MirOp)>[];
+    for (final (id, op) in b.definitions) {
+      // The raw value crosses the allocation already. Compute its masked
+      // copy after it so only one of the two needs to survive a refill.
+      if (op is NewInstance && delayed.contains(defs.lastOrNull?.$1)) {
+        final mask = defs.removeLast();
+        defs
+          ..add((id, op))
+          ..add(mask);
+      } else {
+        final move = rename[id];
+        defs.add((
+          id,
+          move == null ? op : mapMirInputs(op, (v) => move[v] ?? v),
+        ));
+      }
+    }
+    return BasicBlock(
+      b.id,
+      parameters[b.id] ?? b.parameters,
+      defs,
+      args == null ? b.end : Jump(Edge((b.end as Jump).edge.block, args)),
+      cold: b.cold,
+    );
+  }
 }
 
 /// Keep a separate unmasked recurrence for a dynamic trip count.
@@ -164,18 +195,23 @@ void _carryRaw(
 MirFunction foldIntegerLoops(MirFunction f, int addShift) {
   if (f.blocks.length < 4) return f;
   final graph = _LoopGraph(f);
+  final checked = _checkedUpdates(f, graph);
+  if (checked != null) return checked;
   final changes = <BlockId, BasicBlock<MirOp>>{};
-  var fresh = f.valueLimit;
+  _MaskedUpdates? updates;
   for (final header in f.blocks) {
     final test = header.end;
     if (test is! Branch) continue;
     final step = graph.blocks[test.yes.block]!;
     final back = step.end;
+    if (graph.incoming[header.id]?.length != 2) continue;
     if (back is! Jump ||
         back.edge.block != header.id ||
-        graph.incoming[header.id]!.length != 2 ||
         graph.incoming[step.id]!.length != 1 ||
         step.parameters.isNotEmpty) {
+      if (header.parameters.isNotEmpty) {
+        (updates ??= _MaskedUpdates(f)).carry(header, graph);
+      }
       continue;
     }
     final entry = graph.incoming[header.id]!.firstWhere((b) => b != step);
@@ -184,8 +220,6 @@ MirFunction foldIntegerLoops(MirFunction f, int addShift) {
     if (loop == null || loop.stride != 1) continue;
     final lo = ops[loop.start], hi = ops[loop.stop];
     if (lo is! IntLiteral || hi is! IntLiteral) {
-      final update = _maskedUpdate(header, step, back.edge, ops);
-      if (update == null) continue;
       if (f.blocks.length == 4 &&
           f.blocks.first == entry &&
           f.blocks[1] == header &&
@@ -193,25 +227,20 @@ MirFunction foldIntegerLoops(MirFunction f, int addShift) {
           test.no.block == f.blocks.last.id &&
           _literalIs(lo, 0) &&
           f.parameters.contains(loop.stop)) {
-        final grouped = _groupUpdates(
-          f,
-          ops,
-          loop.index,
-          loop.stop,
-          update.$1,
-          addShift,
-        );
-        if (grouped != null) return grouped;
+        for (final (i, value) in back.edge.arguments.indexed) {
+          if (_lowMask(ops, value) == null) continue;
+          final grouped = _groupUpdates(
+            f,
+            ops,
+            loop.index,
+            loop.stop,
+            i,
+            addShift,
+          );
+          if (grouped != null) return grouped;
+        }
       }
-      _carryRaw(
-        changes,
-        entry,
-        header,
-        step,
-        back.edge,
-        update,
-        ValueId(fresh++),
-      );
+      (updates ??= _MaskedUpdates(f)).carry(header, graph);
       continue;
     }
     final replacement = _foldTrips(
@@ -233,7 +262,11 @@ MirFunction foldIntegerLoops(MirFunction f, int addShift) {
       cold: header.cold,
     );
   }
-  if (changes.isEmpty) return f;
+  if (changes.isEmpty) {
+    return updates == null || updates.jumps.isEmpty
+        ? f
+        : f.withBlocks(f.blocks.map(updates.apply));
+  }
   return f.withBlocks(_reachable(f.blocks.map((b) => changes[b.id] ?? b)));
 }
 
@@ -363,7 +396,10 @@ MirFunction? _groupUpdates(
   // Carrying the unmasked value then leaves the observation off the
   // recurrence without materializing several larger multipliers.
   final a = formula.a;
-  if (sum != null && a > 1 && a & (a + 1) == 0 && a.bitLength <= addShift) {
+  if ((sum != null || formula.b != 0) &&
+      a > 1 &&
+      a & (a + 1) == 0 &&
+      a.bitLength <= addShift) {
     return null;
   }
   final group = _GroupUpdates(body, mask, counter, state, sum);
@@ -454,8 +490,20 @@ final class _GroupUpdates(
     back[state] = emit(IntAnd(result, bits));
   }
 
-  MirFunction build(ValueId stop, _Affine formula, Map<ValueId, MirOp> ops) {
-    final [entry, header, step, exit] = body.blocks;
+  MirFunction build(
+    ValueId stop,
+    _Affine formula,
+    Map<ValueId, MirOp> ops, {
+    int? twin,
+    ValueId? until,
+  }) {
+    var entry = body.blocks.first;
+    final header = body.blocks[1];
+    final guards = <BasicBlock<MirOp>>[];
+    final bound = until == null ? stop : value();
+    if (twin != null) {
+      entry = _guard(guards, entry, twin, stop, until, bound);
+    }
     final top = BlockId(body.blockLimit), work = BlockId(top.index + 1);
     before.addAll(entry.definitions);
     start.addAll((entry.end as Jump).edge.arguments);
@@ -463,7 +511,7 @@ final class _GroupUpdates(
     back.addAll(params);
     // Masking rounds a positive bound down. A nonpositive bound remains
     // nonpositive. No group can step past the largest signed integer.
-    final limit = define(before, IntAnd(stop, literal(-width)));
+    final limit = define(before, IntAnd(bound, literal(-width)));
     final test = value();
     final more = IntLess(params[counter], limit);
     final tail = params.toList();
@@ -474,15 +522,20 @@ final class _GroupUpdates(
       _last(_repeatUpdate(formula, width), bits);
     }
     back[counter] = emit(IntAdd(params[counter], literal(width)));
+    if (twin != null) {
+      tail[twin] = params[state];
+      params.removeAt(twin);
+      start.removeAt(twin);
+      back.removeAt(twin);
+    }
     return body.withBlocks([
+      ...guards,
       BasicBlock(entry.id, entry.parameters, before, Jump(Edge(top, start))),
       BasicBlock(top, params, [
         (test, more),
       ], Branch(test, Edge(work), Edge(header.id, tail))),
       BasicBlock(work, [], updates, Jump(Edge(top, back))),
-      header,
-      step,
-      exit,
+      ...body.blocks.skip(1),
     ]);
   }
 }

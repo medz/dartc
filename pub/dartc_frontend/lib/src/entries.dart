@@ -1,6 +1,25 @@
 part of '../dartc_frontend.dart';
 
 extension on LibraryMir {
+  Declaration _request(ExecutableElement e, List<_Kind> args) {
+    final id = _instance(e, args);
+    signatures?[id] = args.length;
+    // An integer leaf has the same body in both ABIs. Other functions
+    // can select different calls or inspect a private heap layout.
+    final private =
+        _closed &&
+        !(args.every((k) => k == _Value.integer) &&
+            _int(e.returnType) &&
+            _nonthrowingLeaf(e));
+    if (_requested.add((id, private))) {
+      declarations[id] = e;
+      _representations(id, args, e, listParameters, scalarFunctions);
+      _pending.add((id, args));
+    }
+    if (!_closed && _shared(e, args)) _external[id] = e;
+    return id;
+  }
+
   Iterable<List<_Kind>> _entries(ExecutableElement e, bool executable) sync* {
     if (!_declaration(e)) return;
     final kinds = _canBuild(e, executable) ? _declaredKinds(e, _objects) : null;
@@ -111,7 +130,9 @@ extension on _Builder {
   void _voidReturn(Expression expression) {
     final kind = _kind(expression);
     final result = _expression(expression, passing: true);
-    if (kind == _Value.integer) {
+    if (_inspects && _representable(kind)) {
+      _exit(_toGeneral(result, kind));
+    } else if (kind == _Value.integer) {
       _exit(_asObject(result));
     } else if (kind is _Instances ||
         kind == _Value.managed ||
@@ -127,7 +148,7 @@ extension on _Builder {
   /// machine words. No implicit conversion or hidden type argument may be
   /// needed at this boundary.
   ValueId _managedCall(
-    TopLevelFunctionElement target,
+    ExecutableElement target,
     ArgumentList list,
     List<_Kind> kinds,
   ) {
@@ -149,11 +170,13 @@ extension on _Builder {
         value: _expression(value, passing: true),
       ));
     }
-    final bound = _bindArguments(target, args);
+    // The declared entry takes exactly the words checked above. An opaque
+    // reference cannot establish assignability at any other call site.
+    final bound = _orderedArguments(target, args);
     return _define(
       StaticCall(request(target, kinds), [
         for (final a in bound) a.value,
-      ], signature: _callSignature(target, kinds)),
+      ], signature: _callSignature(target, kinds, closed: sources._closed)),
     );
   }
 }

@@ -1,5 +1,8 @@
 part of '../dartc_lowering.dart';
 
+/// Bytes needed by this UTF-8 view, including its length word.
+int textFrameBytes(IntegerText text) => 8 + text.maximum;
+
 extension on IntegerText {
   int get maximum => literals.fold(
     maxDecimalBytes * values.length,
@@ -11,7 +14,7 @@ extension on _Lowering {
   // Inputs have already been evaluated from left to right. Place the
   // results backwards so each conversion can end at the previous start.
   WordOp _integerText(IntegerText op) {
-    final size = 8 + op.maximum;
+    final size = textFrameBytes(op);
     final end = _offset(_add(StackSpace(size)), size);
     var start = end;
     for (var i = op.values.length; i >= 0; i--) {
@@ -60,7 +63,6 @@ Map<Declaration, MirFunction> decimalOutputs(Iterable<MirFunction> bodies) {
     var writes = false;
     for (final b in body.blocks) {
       for (final (id, op) in b.definitions) {
-        if (op is IntegerText) return const {};
         if (op is IntToString) digits[id] = op.value;
         if (op case StaticCall(target: consoleLine)) writes = true;
         if (op case FunctionReference(target: consoleLine)) return const {};

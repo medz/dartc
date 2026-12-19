@@ -17,8 +17,8 @@ final class _CatchMode(final int bits) implements _Kind {
   String get key => 'catch$bits';
 }
 
-final class _Handler(final CatchClause clause) {
-  final throws = <(_Block, ValueId)>[];
+final class _Handler(final CatchClause clause, final List<Element> variables) {
+  final throws = <(_Block, List<ValueId>)>[];
 }
 
 /// Ends the current expression when control has transferred to a handler.
@@ -50,7 +50,9 @@ extension on _Builder {
   void _exceptionExit(_ExceptionKind kind, ValueId value) {
     _lastUses();
     if (_handlers[kind] case final h?) {
-      h.throws.add((_current, value));
+      // A failing assignment has not installed its result. Pass the last
+      // successful bindings at this particular throw site to the catch.
+      h.throws.add((_current, [..._values(h.variables), value]));
     } else if (_inherited & kind.bit != 0) {
       _define(WriteCell(_exceptionOut!, 0, _define(IntLiteral(kind.tag))));
       _define(WriteCell(_exceptionOut!, 1, value));
@@ -71,7 +73,10 @@ extension on _Builder {
         _catchBits & _ExceptionKind.integer.bit != 0) {
       _raise(_ExceptionKind.integer, _expression(e));
     }
-    if (_catchBits != 0 || !executable) throw const _OutsideSlice();
+    if (!executable || _catchBits != 0 && kind != _Value.integer) {
+      throw const _OutsideSlice();
+    }
+    if (_inspects) _uncaught(e);
     if (kind != _Value.integer &&
         (kind is! _Instances || kind.nullable) &&
         !(kind == _Value.managed &&
@@ -108,52 +113,64 @@ extension on _Builder {
     return value;
   }
 
+  /// A [wildcard](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.7/wildcard-variables/feature-specification.md#L116-L138)
+  /// needs no exception object. Only a closed call can route every
+  /// exceptional exit to a local block.
+  bool _wildcardHandler(CatchClause c) =>
+      _inspects &&
+      c.exceptionType == null &&
+      c.stackTraceParameter == null &&
+      c.exceptionParameter?.name.lexeme == '_' &&
+      element.library.featureSet.isEnabled(Feature.wildcard_variables);
+
   bool _tryBody(TryStatement node) {
     if (node.finallyBlock != null) throw const _OutsideSlice();
-    final clauses = node.catchClauses;
-    if (clauses.isEmpty || clauses.any((c) => _catchKind(c) == null)) {
-      if (_catchBits != 0) throw const _OutsideSlice();
-      guarded = true;
-      return _statement(node.body);
+    final variables = _modified(node);
+    final own = <_ExceptionKind, _Handler>{};
+    for (final c in node.catchClauses) {
+      final handler = _Handler(c, variables);
+      if (_catchKind(c) case final kind?) {
+        own.putIfAbsent(kind, () => handler);
+      } else if (_wildcardHandler(c)) {
+        // Earlier clauses keep their edges. The rest share one block.
+        for (final kind in _ExceptionKind.values) {
+          own.putIfAbsent(kind, () => handler);
+        }
+        break;
+      } else {
+        if (_catchBits != 0) throw const _OutsideSlice();
+        guarded = true;
+        return _protected(node.body);
+      }
     }
     typedGuard = true;
-    final own = <_ExceptionKind, _Handler>{};
-    for (final c in clauses) {
-      own.putIfAbsent(_catchKind(c)!, () => _Handler(c));
-    }
     final outer = Map.of(_handlers);
     _handlers.addAll(own);
-    final normal = <_Block>[if (!_statement(node.body)) _current];
+    final normal = <(_Block, List<ValueId>)>[
+      if (!_protected(node.body)) (_current, _values(variables)),
+    ];
     _handlers
       ..clear()
       ..addAll(outer);
-    for (final entry in own.entries) {
-      final h = entry.value;
+    for (final h in own.values.toSet()) {
       if (h.throws.isEmpty) continue;
-      final block = _block(1);
-      for (final (from, payload) in h.throws) {
-        from.end = Jump(Edge(block.id, [payload]));
+      final block = _block(variables.length + 1);
+      for (final (from, args) in h.throws) {
+        from.end = Jump(Edge(block.id, args));
       }
-      _current = block;
+      _enter(block, variables, block.parameters);
       final p = h.clause.exceptionParameter?.declaredFragment?.element;
-      if (p != null && entry.key == _ExceptionKind.integer) {
-        if (_cells[p] case final cell?) {
-          _define(WriteCell(cell.$1, cell.$2, block.parameters.single));
-        }
-        _bind(p, _Value.integer, block.parameters.single);
+      if (p != null && _int(p.type)) {
+        _initialize(p, _Value.integer, block.parameters.last);
+      } else if (_cells.containsKey(p)) {
+        throw const _OutsideSlice();
       }
-      if (!_statement(h.clause.body)) normal.add(_current);
+      if (!_statement(h.clause.body)) {
+        normal.add((_current, _values(variables)));
+      }
     }
     if (normal.isEmpty) return true;
-    if (normal.length == 1) {
-      _current = normal.single;
-    } else {
-      final join = _block();
-      for (final b in normal) {
-        b.end = Jump(Edge(join.id));
-      }
-      _current = join;
-    }
+    _joinPaths(variables, normal);
     return false;
   }
 
@@ -165,8 +182,12 @@ extension on _Builder {
     final factory = _valueType(target.returnType) == _Value.function;
     if (factory) {
       closures.factory(target);
-      final area = _define(NewCells(closures.plan(target).slots.length));
-      types = [...types, _Value.context];
+      final plan = closures.plan(target);
+      final area = _newContext(plan);
+      types = [
+        ...types,
+        _inspects && plan.traced ? _Value.heapContext : _Value.context,
+      ];
       args = [...args, area];
     }
     final bits = target.library.isInSdk || _binding(target) ? 0 : _catchBits;
@@ -175,7 +196,7 @@ extension on _Builder {
         StaticCall(
           request(target, types),
           args,
-          signature: _callSignature(target, types),
+          signature: _callSignature(target, types, closed: sources._closed),
         ),
       );
     }
@@ -183,15 +204,26 @@ extension on _Builder {
         _recordWidth(target.returnType) != 0) {
       throw const _OutsideSlice();
     }
+    return _catching(
+      request(target, [...types, _CatchMode(bits)]),
+      args,
+      _callSignature(target, types, closed: sources._closed),
+      bits,
+    );
+  }
+
+  ValueId _catching(
+    Declaration id,
+    List<ValueId> args,
+    CallSignature signature,
+    int bits,
+  ) {
     // The payload comes back in the status cells, so the result register
     // holds only what the call returns.
     final status = _define(NewCells(2));
     _define(WriteCell(status, 0, _define(IntLiteral(0))));
     final value = _define(
-      StaticCall(request(target, [...types, _CatchMode(bits)]), [
-        ...args,
-        status,
-      ], signature: _callSignature(target, types)),
+      StaticCall(id, [...args, status], signature: signature),
     );
     final tag = _define(ReadCell(status, 0));
     final failures = [
@@ -207,5 +239,45 @@ extension on _Builder {
       _current = no;
     }
     return value;
+  }
+}
+
+extension on _Builder {
+  bool _protected(Statement body) {
+    _tries++;
+    try {
+      return _statement(body);
+    } finally {
+      _tries--;
+    }
+  }
+
+  /// No handler can catch [e] outside every try statement of a closed
+  /// program, so the isolate ends with the text of the thrown object.
+  /// [Throw](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L11747-L11790)
+  Never _uncaught(Expression e) {
+    if (_tries != 0) throw const _OutsideSlice();
+    final kind = _kind(e);
+    final value = _expression(e, passing: true);
+    if (kind == _Value.managed || kind is _Instances && kind.nullable) {
+      final present = _define(
+        WordEquals(_define(IsNull(value)), _define(IntLiteral(0))),
+      );
+      _require(present, .typeError, 'TypeError');
+    }
+    if (kind == _Value.integer) {
+      final text = _define(
+        IntegerText(['Unhandled exception:\n', '\n'], [value]),
+      );
+      _exit(_define(StaticCall(commandError, [text])));
+      throw const _Abrupt();
+    }
+    final message = _concatenate([
+      _stringConstant('Unhandled exception:\n'),
+      _stringOf(value, kind),
+      _stringConstant('\n'),
+    ]);
+    _exit(_define(WriteString(message, error: true)));
+    throw const _Abrupt();
   }
 }

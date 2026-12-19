@@ -56,6 +56,8 @@ bool _arithmetic(MirOp op) => switch (op) {
   IntShiftLeft() ||
   IntModulo() ||
   IntLess() ||
+  DoubleEquals() ||
+  IntDoubleEquals() ||
   WordEquals() ||
   IsNull() => true,
   _ => false,

@@ -107,7 +107,8 @@ final class const Memory._(
   const new displaced(int base, int offset)
     : this._(base, offset, null, 0, true, null);
 
-  const new relative(String symbol) : this._(0, 0, null, 0, true, symbol);
+  const new relative(String symbol, [int offset = 0])
+    : this._(0, offset, null, 0, true, symbol);
 }
 
 /// x86-64 instructions with register numbers 0 to 15 in each bank.
@@ -167,8 +168,8 @@ final class X64Assembler([super.calls]) extends Assembler {
     _byte(value >> 24);
   }
 
-  void _symbol(RelocationKind kind, String symbol) {
-    _refs.add(Relocation(offset, kind, symbol));
+  void _symbol(RelocationKind kind, String symbol, [int addend = 0]) {
+    _refs.add(Relocation(offset, kind, symbol, addend));
     _int32(0);
   }
 
@@ -208,6 +209,7 @@ final class X64Assembler([super.calls]) extends Assembler {
     Memory address, {
     bool wide = true,
     bool byte = false,
+    int trailing = 0,
   }) {
     final Memory(:base, :index, :shift, :offset) = address;
     _opcode(
@@ -221,7 +223,8 @@ final class X64Assembler([super.calls]) extends Assembler {
     final field = (reg & 7) << 3;
     if (address._symbol case final symbol?) {
       _byte(field | 5);
-      _symbol(.relative32, symbol);
+      // RIP names the end of the instruction, including any immediate.
+      _symbol(.relative32, symbol, offset - trailing);
       return;
     }
     if (!isImmediate(offset)) throw RangeError.value(offset, 'offset');
@@ -426,7 +429,7 @@ final class X64Assembler([super.calls]) extends Assembler {
   void compare(int n, Memory at) => _memory(0x3b, n, at);
 
   void _compareByteToZero(Memory at) {
-    _memory(0x80, 7, at, wide: false);
+    _memory(0x80, 7, at, wide: false, trailing: 1);
     _byte(0);
   }
 
@@ -462,13 +465,17 @@ final class X64Assembler([super.calls]) extends Assembler {
     }
   }
 
-  // LIR addresses are register based. A 64-bit store sign extends imm32.
+  // A 64-bit store sign extends imm32.
   void _storeImmediate(AccessWidth width, int value, Memory at) {
     if (width == .byte) {
-      _memory(0xc6, 0, at, wide: false);
+      _memory(0xc6, 0, at, wide: false, trailing: 1);
       _byte(value);
+    } else if (width == .half) {
+      _memory(0x6600c7, 0, at, wide: false, trailing: 2);
+      _byte(value & 0xff);
+      _byte(value >> 8 & 0xff);
     } else {
-      _memory(0xc7, 0, at, wide: width == .word);
+      _memory(0xc7, 0, at, wide: width == .word, trailing: 4);
       _int32(value);
     }
   }

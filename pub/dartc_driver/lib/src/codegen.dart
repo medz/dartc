@@ -10,8 +10,9 @@ final class _Codegen(
 }) {
   final symbols = <Declaration, String>{};
   final imports = <Declaration, String>{};
-  final _enums = <String, EnumLiteral>{};
   final _literals = <String, String>{};
+  Map<String, ConstantData> constants = const {};
+  GeneralTags? general;
   final _scalars = <Declaration>{};
   late final Map<Declaration, int>? _signatures;
 
@@ -105,7 +106,8 @@ final class _Codegen(
     }
 
     LirFunction lower(MirFunction body) => body.lower(
-      literal: (s) => _literals[s]!,
+      literal: (s) =>
+          _literals.putIfAbsent(s, () => 'dartc.string.${_literals.length}'),
       symbol: symbol,
       bindings: bindings,
       needsClassTags: needsClassTags,
@@ -148,6 +150,7 @@ final class _Codegen(
           bodies,
           returnsNull: const {consoleLine, decimalLine},
           terminates: commandError,
+          exitsProcess: !batch && mode != .direct,
         );
       }
       if (_signatures != null) _verifyPrepared(bodies.values);
@@ -241,5 +244,8 @@ Fragment _compileFunction(
 };
 
 /// Inlining can leave the caller as the only reachable user of a tag.
-bool _readsTags(MirFunction body) =>
-    body.blocks.any((b) => b.definitions.any((d) => d.$2 is ClassTag));
+bool _readsTags(MirFunction body) => body.blocks.any(
+  (b) => b.definitions.any(
+    (d) => d.$2 is ClassTag || d.$2 is ValueTag || d.$2 is JoinStrings,
+  ),
+);

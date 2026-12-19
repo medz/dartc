@@ -23,9 +23,11 @@ extension on _Lowering {
     ),
   };
 
-  WordOp _bytes(int tag, ValueId length) => CallDirect(
+  WordOp _bytes(int tag, ValueId length) => _byteStorage(_number(tag), length);
+
+  WordOp _byteStorage(ValueId tag, ValueId length) => CallDirect(
     allocateBytes,
-    [_number(tag), length],
+    [tag, length],
     signature: const CallSignature(returnsReference: true),
     collects: true,
   );

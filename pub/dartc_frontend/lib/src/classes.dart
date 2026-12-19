@@ -22,8 +22,14 @@ final class _Instances(
   int get hashCode => key.hashCode;
 }
 
+/// Null is the same zero word in the closed and shared ABIs.
+bool _managedAndNull(_Kind? a, _Kind? b) =>
+    a == _Value.managed && b == _Value.nullValue ||
+    b == _Value.managed && a == _Value.nullValue;
+
 _Kind? _joinKinds(_Kind? a, _Kind? b) {
   if (a == b) return a;
+  if (_managedAndNull(a, b)) return _Value.managed;
   if (a is _Functions && b is _Functions) {
     return _functions([...a.targets, ...b.targets]);
   }
@@ -54,7 +60,7 @@ final class _Class(
   /// The slots of fields that hold references.
   late final references = [
     for (final MapEntry(key: field, value: slot) in fields.entries)
-      if (!_int(field.type)) slot,
+      if (objects.traced(field)) slot,
   ];
   late final constructors = {
     for (final c in members.whereType<ConstructorDeclaration>())
@@ -67,6 +73,7 @@ final class _Class(
   };
 
   Map<FieldElement, int> _fields() {
+    if (element.thisType.isDartCoreObject) return {};
     final parent = element.supertype;
     if (element.typeParameters.isNotEmpty ||
         element.mixins.isNotEmpty ||
@@ -81,9 +88,7 @@ final class _Class(
       if (!parent.isDartCoreObject) ...objects.of(parent.element).fields,
     };
     for (final f in _instanceFields(element)) {
-      if (f.isLate ||
-          f.isExternal ||
-          !_int(f.type) && objects.declared(f.type) == null) {
+      if (f.isLate || f.isExternal || objects.fieldKind(f) == null) {
         throw const _OutsideSlice();
       }
       slots[f] = slots.length;
@@ -92,7 +97,10 @@ final class _Class(
   }
 }
 
-final class _Objects(final Iterable<CompilationUnit> units) {
+final class _Objects(
+  final Iterable<CompilationUnit> units, {
+  final int Function()? newTag,
+}) {
   late final _finalizable = <InterfaceElement, bool>{};
 
   // dart:ffi Finalizable includes nullable types and FutureOr recursively.
@@ -228,8 +236,37 @@ final class _Objects(final Iterable<CompilationUnit> units) {
         element,
   ];
 
-  _Class of(InterfaceElement element) =>
-      classes[element] ?? (throw const _OutsideSlice());
+  // The public Object() constructor creates a stateless object whose
+  // only property is identity. Its exact class is distinct from the
+  // declared Object domain, which includes all non-null values.
+  _Class? _root;
+
+  _Class of(InterfaceElement element) {
+    if (newTag != null && element.thisType.isDartCoreObject) {
+      return _root ??= _Class(element, const [], newTag!(), this);
+    }
+    return classes[element] ?? (throw const _OutsideSlice());
+  }
+
+  /// The word a field holds: a raw int or bool, or a traced reference that
+  /// is general in a closed program unless its type is a source class.
+  _Kind? fieldKind(FieldElement f) {
+    if (_int(f.type)) return _Value.integer;
+    if (declared(f.type) case final instances?) return instances;
+    if (newTag == null) return null;
+    return switch (_valueType(f.type)) {
+      _Value.boolean => _Value.boolean,
+      _Value.floating => _Value.floating,
+      _Value.string => _Value.string,
+      _Value.managed || _Value.object || _Value.dynamicValue => _Value.managed,
+      _ => null,
+    };
+  }
+
+  bool traced(FieldElement f) => switch (fieldKind(f)) {
+    _Value.integer || _Value.boolean || _Value.floating => false,
+    _ => true,
+  };
 
   int slot(FieldElement f) =>
       of(f.enclosingElement as InterfaceElement).fields[f.baseElement] ??

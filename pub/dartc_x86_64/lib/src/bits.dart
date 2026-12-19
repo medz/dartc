@@ -1,8 +1,34 @@
 part of '../dartc_x86_64.dart';
 
 extension on _Emitter {
-  Memory _access(ValueId base, int offset) =>
-      Memory(_read(base, _tmp), offset: alloc.offsetOf(base, offset));
+  // Keep a shared base for repeated accesses on the hot path. A single
+  // access can use RIP directly even if a cold arm also uses the base.
+  Map<ValueId, String> _relativeBases() {
+    final bases = directBases(
+      function,
+      (s) => isolated.containsKey(s) ? null : 0,
+      (offset, width) => X64Assembler.isImmediate(offset),
+    );
+    if (bases.isEmpty) return const {};
+    final cold = {
+      for (final b in function.blocks)
+        if (b.cold)
+          for (final (_, op) in b.definitions) ...operandsOf(op),
+    };
+    return {
+      for (final b in function.blocks)
+        for (final (id, op) in b.definitions)
+          if (op is DataAddress &&
+              bases.containsKey(id) &&
+              (alloc.uses(id) == 1 || alloc.uses(id) == 2 && cold.contains(id)))
+            id: op.symbol,
+    };
+  }
+
+  Memory _access(ValueId base, int offset) => switch (relative[base]) {
+    final symbol? => Memory.relative(symbol, offset),
+    _ => Memory(_read(base, _tmp), offset: alloc.offsetOf(base, offset)),
+  };
 
   /// The last read is the only observer's memory operand. Compare
   /// in place before any outgoing edge copies can change the flags.
@@ -125,7 +151,11 @@ extension on _Emitter {
         return i + 2;
       }
     }
-    if ((op is MulI64 || op is AndI64 || op is AddI64 || op is StackSpace) &&
+    if ((op is MulI64 ||
+            op is AndI64 ||
+            op is AddI64 ||
+            op is StackSpace ||
+            op is CompareI64 && alloc.needed(id, op)) &&
         alloc.uses(id) == 1) {
       var j = i + 1;
       while (j < ops.length && !alloc.needed(ops[j].$1, ops[j].$2)) {
@@ -142,7 +172,9 @@ extension on _Emitter {
       a.binaryAt(update.set ? .or : .and, at, update.mask);
       return i + 4;
     }
-    return op is InitializeWord ? _clear(ops, i, op) : i;
+    return op is InitializeWord && !relative.containsKey(op.address)
+        ? _clear(ops, i, op)
+        : i;
   }
 
   // Only non-emitting definitions separate these uses. The single
@@ -152,13 +184,19 @@ extension on _Emitter {
     final place = alloc.locations[result];
     if (place == null) return false;
     final d = place.isRegister ? place.register : _tmp;
-    if (op is MulI64 && use is AddI64 && use.left == id) {
+    if (op is CompareI64 && alloc.negates(id, use)) {
+      _boolean(d, _compare(op).inverse);
+    } else if (op is MulI64 && use is AddI64 && use.left == id) {
       final factor = _immediate(op.right);
-      final shift = factor == null ? null : _shift(factor - 1);
+      if (factor == null) return false;
+      final shift = _shift(factor - 1);
       final offset = _immediate(use.right);
-      if (shift == null || shift > 3 || offset == null) return false;
-      final n = _read(op.left, _tmp);
-      a.lea(d, Memory(n, index: n, shift: shift, offset: offset));
+      if (shift != null && shift <= 3 && offset != null) {
+        final n = _read(op.left, _tmp);
+        a.lea(d, Memory(n, index: n, shift: shift, offset: offset));
+      } else if (!_shiftSum(d, id, op.left, factor, use.right)) {
+        return false;
+      }
     } else if (op is AddI64 && use is AddI64 && use.left == id) {
       final offset = _immediate(use.right);
       if (offset == null || _immediate(op.right) != null) return false;
@@ -176,28 +214,69 @@ extension on _Emitter {
       if (test is! EqualI64 ||
           test.left != id ||
           _immediate(test.right) != 0 ||
-          mask == null ||
-          mask < 0 ||
-          mask > 255) {
+          mask == null) {
         return false;
       }
       final input = _read(op.left, _tmp);
+      void testMask() {
+        if (mask >= 0 && mask <= 255) {
+          a.testByteImmediate(input, mask);
+        } else {
+          // The 64-bit form sign extends its 32-bit immediate.
+          a._reg(0xf7, 0, input, wide: mask < 0);
+          a._int32(mask);
+        }
+      }
+
       // Zeroing the result before TEST preserves its flags for CMOV.
-      // Both the tested byte and the alternative must still be readable.
+      // Both the tested word and the alternative must still be readable.
       if (_immediate(use.ifTrue) == 0 &&
           d != input &&
           alloc.locations[use.ifFalse] != Location.inRegister(d)) {
         a._reg(0x31, d, d, wide: false);
-        a.testByteImmediate(input, mask);
+        testMask();
         a.moveIf(.notEqual, d, _read(use.ifFalse, _other));
       } else {
-        a.testByteImmediate(input, mask);
+        testMask();
         _select(d, use.ifTrue, use.ifFalse, .equal);
       }
     } else {
       return false;
     }
     if (!place.isRegister) _store(d, place.slot);
+    return true;
+  }
+
+  // (2^k - 1)*x + y = (x << k) + (y - x). Shift and subtract
+  // are independent, shortening loop-carried dependencies. Keep LEA
+  // for small factors and IMUL when either operand needs a reload.
+  bool _shiftSum(int d, ValueId product, ValueId x, int factor, ValueId y) {
+    final bits = _shift(factor + 1);
+    if (bits == null || bits < 3) return false;
+    final left = alloc.locations[x], right = alloc.locations[y];
+    if (left == null ||
+        !left.isRegister ||
+        left.register >= _xmm ||
+        right == null ||
+        !right.isRegister ||
+        right.register >= _xmm) {
+      return false;
+    }
+    final n = left.register, m = right.register;
+    if (n == m) {
+      _copy(d, n);
+      a.shiftImmediate(.shl, d, bits);
+      return true;
+    }
+    // Destructively shift x only when its location is being replaced.
+    final shift = d == n || alloc.locations[product] == left ? n : _other;
+    final difference = d == n ? _other : d;
+    _copy(shift, n);
+    _copy(difference, m);
+    a
+      ..binary(.sub, difference, n)
+      ..shiftImmediate(.shl, shift, bits)
+      ..binary(.add, d, d == shift ? difference : shift);
     return true;
   }
 

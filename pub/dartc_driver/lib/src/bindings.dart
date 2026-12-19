@@ -27,13 +27,15 @@ extension _BindingPlan on ObjectPlan {
         _code._verifyMir(value, .libraryOptimization, structured: true);
       }
     }
-    return _exposeMembers(products);
+    return _exposeMembers(products, closed: true);
   }
 
   Map<Declaration, MirFunction> _exposeMembers(
-    Map<Declaration, MirFunction> bodies,
-  ) {
+    Map<Declaration, MirFunction> bodies, {
+    required bool closed,
+  }) {
     final locals = LeafInliner(bodies).inlineMembers(
+      closed: closed,
       maxValues: _maxMirValues,
       initialized: {
         for (final e in _mir.initializers.entries)
@@ -41,13 +43,37 @@ extension _BindingPlan on ObjectPlan {
       },
     );
     final private = _mir.classTags.values.toSet();
+    final captures = closed ? _mir.captureTags.toSet() : const <int>{};
     locals.updateAll((id, body) {
-      final f = promotePrivateFields(body, private);
+      final local = promoteCaptures(body, captures, maxValues: _maxMirValues);
+      final projected = !closed || _mir.generalTags == null
+          ? local
+          : projectGeneralWords(local, locals, (s) => _mir.constants[s]?.tag);
+      final f = promotePrivateFields(projected, private);
       if (!identical(f, bodies[id])) {
         _code._verifyMir(f, .libraryOptimization, structured: true);
       }
       return f;
     });
+    if (closed && _mir.generalTags != null) {
+      locals.updateAll((_, body) {
+        var available = _uncheckedStackBytes;
+        final output = projectStringOutputs(
+          body,
+          locals,
+          reserve: (text) {
+            final size = textFrameBytes(text);
+            if (size > available) return false;
+            available -= size;
+            return true;
+          },
+        );
+        if (!identical(output, body)) {
+          _code._verifyMir(output, .libraryOptimization, structured: true);
+        }
+        return output;
+      });
+    }
     return locals;
   }
 
@@ -56,13 +82,23 @@ extension _BindingPlan on ObjectPlan {
     bool scope = false,
   }) {
     var candidates = _reachable(_functions, roots);
-    if (scope) candidates = _localBodies(roots.single, candidates);
-    final selected = placeInstances(candidates);
-    if (_mir.initializers.isEmpty &&
-        _mir.guarded.isEmpty &&
-        _mir.typedGuards.isEmpty) {
-      return selected;
+    // A handler omitted from MIR needs a proof on its original callee
+    // graph. Inlining can erase the only call naming that obligation.
+    if (_mir.guarded.any(candidates.containsKey)) {
+      final total = _integerReturns(candidates.values).total;
+      candidates.removeWhere(
+        (id, _) => _mir.guarded.contains(id) && !total.contains(id),
+      );
     }
+    final guards = {..._mir.guarded, ..._mir.typedGuards};
+    if (scope) {
+      // An inlined handler still needs a stack bound from the command
+      // entry. Measure the selected frames, including the copied code.
+      if (guards.any(candidates.containsKey)) guards.add(roots.single);
+      candidates = _localBodies(roots.single, candidates);
+    }
+    final selected = placeInstances(candidates);
+    if (_mir.initializers.isEmpty && guards.isEmpty) return selected;
     final lazy = _mir.initializers.keys
         .where((d) => _mir.initializers[d]!.constant == null)
         .toSet();
@@ -73,11 +109,7 @@ extension _BindingPlan on ObjectPlan {
       }
     }
     final frames = _IntegerFrames(bodies);
-    final hasGuards = _mir.guarded.any(bodies.containsKey);
-    final (:total, :boundedStack, pure: _) = _integerReturns(
-      bodies.values,
-      frame: hasGuards ? frames.at : null,
-    );
+    late final total = _integerReturns(bodies.values).total;
     for (final id in _references(bodies, roots)) {
       final init = _mir.initializers[id];
       if (init == null || total.contains(id)) continue;
@@ -98,16 +130,7 @@ extension _BindingPlan on ObjectPlan {
       }
       _checkReentry(id, init, bodies, roots, reached, lazy, frames);
     }
-    if (hasGuards) {
-      final unchecked = _references(
-        bodies,
-        roots.where((root) => !boundedStack.contains(root)),
-      );
-      bodies.removeWhere(
-        (id, _) => _mir.guarded.contains(id) && unchecked.contains(id),
-      );
-    }
-    if (_mir.typedGuards.any(bodies.containsKey)) {
+    if (guards.any(bodies.containsKey)) {
       // A runtime allocation and a child call use the same caller frame,
       // but their own frames are never present at the same time.
       final bounded = _integerReturns(
@@ -120,7 +143,7 @@ extension _BindingPlan on ObjectPlan {
         roots.where((root) => !bounded.contains(root)),
       );
       bodies.removeWhere(
-        (id, _) => _mir.typedGuards.contains(id) && unchecked.contains(id),
+        (id, _) => guards.contains(id) && unchecked.contains(id),
       );
     }
     return bodies;
@@ -241,9 +264,17 @@ final class _Bindings(
         4 * (2 + 5 * offsets.length) < macho.pageBytes) {
       return (null, ByteData.sublistView(bytes));
     }
-    return (storage, null);
+    // Backed words precede zero-fill. The next symbol may be the heap,
+    // addressed by a single ADRP on Mach-O. Its page unit is 4 KiB.
+    final spacing = target == .macosArm64 ? aligned(bytes.length, 4096) : 0;
+    return (storage(spacing: spacing), null);
   }
 
-  DataFragment get storage =>
-      DataFragment(bytes, const {}, alignment: 8, writable: true);
+  DataFragment storage({int spacing = 0}) => DataFragment(
+    bytes,
+    const {},
+    alignment: 8,
+    spacing: spacing,
+    writable: true,
+  );
 }

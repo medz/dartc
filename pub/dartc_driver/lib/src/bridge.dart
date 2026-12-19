@@ -49,10 +49,15 @@ extension DartLinkage on ObjectPlan {
   /// Prepare functions whose callers own binding storage and check the
   /// stack. Only bounded call trees may be entered without another check.
   Future<DartLibrary> open() async {
-    if (_mir.entry != null) await _accept(_mir.library());
+    if (_mir.entry != null) {
+      // The shared entry ABI cannot inspect closed-program tags. Retain
+      // the representation-independent specializations in this queue.
+      _functions.removeWhere((id, _) => !_mir.sharedBody(id));
+      await _accept(_mir.library());
+    }
     final available = _openBodies();
     final prepared = placeInstances(
-      _code.simplifies ? _exposeMembers(available) : available,
+      _code.simplifies ? _exposeMembers(available, closed: false) : available,
     );
     _code._prepare(prepared.keys, prepared, closed: false);
     final calls = _imports(prepared);
