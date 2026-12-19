@@ -190,9 +190,38 @@ class _Double {
     if (isNaN) return 'NaN';
     if (isInfinite) return this < 0.0 ? '-Infinity' : 'Infinity';
     final text = _Decimal._shortest(this);
-    final sign = isNegative ? '-' : '';
-    if (this == 0.0) return '${sign}0.0';
-    return '$sign${text._plain()}';
+    if (this == 0.0) return isNegative ? '-0.0' : '0.0';
+    final point = text._point, digits = text._digits, length = digits.length;
+    if (point > 21 || point < -5) return '$_sign${text._plain()}';
+    // The plain forms, written into one string: 0.00ddd, dd.ddd and ddd00.0.
+    final sign = isNegative ? 1 : 0;
+    final size = point <= 0
+        ? 2 - point + length
+        : point >= length
+        ? point + 2
+        : length + 1;
+    final result = _OneByteString._allocate(sign + size);
+    var j = 0;
+    if (sign != 0) storeUint8(result, j++, 45);
+    if (point <= 0) {
+      storeUint8(result, j++, 48);
+      storeUint8(result, j++, 46);
+      while (j < sign + 2 - point) {
+        storeUint8(result, j++, 48);
+      }
+    }
+    for (var k = 0; k < length; k++) {
+      if (k == point && k > 0) storeUint8(result, j++, 46);
+      storeUint8(result, j++, digits.codeUnitAt(k));
+    }
+    if (point >= length) {
+      while (j < sign + point) {
+        storeUint8(result, j++, 48);
+      }
+      storeUint8(result, j++, 46);
+      storeUint8(result, j++, 48);
+    }
+    return result;
   }
 
   String get _sign => isNegative ? '-' : '';

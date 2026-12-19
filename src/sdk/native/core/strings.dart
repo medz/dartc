@@ -10,6 +10,7 @@ import 'dart:_heap/objects.dart'
         storeInt64,
         storeReference,
         storeUint16,
+        storeUint32,
         storeUint8;
 
 /// What string interpolations with several parts do. Their parts are in an
@@ -455,6 +456,35 @@ class _TwoByteString {
   int codeUnitAt(int index) =>
       loadUint16(this, _checkIndex(index, length, 'length') * 2);
   int _unitAt(int index) => loadUint16(this, index * 2);
+
+  /// The code units from [startIndex] to [endIndex], one byte each if they
+  /// all fit. Reads and narrows four code units at a time.
+  String _substringUncheckedNative(int startIndex, int endIndex) {
+    final length = endIndex - startIndex, from = startIndex * 2;
+    var bits = 0, i = 0;
+    for (; i + 4 <= length; i += 4) {
+      bits |= loadInt64(this, from + i * 2);
+    }
+    for (; i < length; i++) {
+      bits |= loadUint16(this, from + i * 2);
+    }
+    if (bits & 0xFF00FF00FF00FF00 != 0) {
+      final result = _TwoByteString._allocate(length);
+      _copyBytes(result, 0, from, length * 2);
+      return result;
+    }
+    final result = _OneByteString._allocate(length);
+    for (i = 0; i + 4 <= length; i += 4) {
+      final units = loadInt64(this, from + i * 2);
+      final low = units & 0xFF | units >>> 8 & 0xFF00;
+      final high = units >>> 16 & 0xFF0000 | units >>> 24 & 0xFF000000;
+      storeUint32(result, i, low | high);
+    }
+    for (; i < length; i++) {
+      storeUint8(result, i, loadUint16(this, from + i * 2));
+    }
+    return result;
+  }
 
   @patch
   static String _allocateFromTwoByteList(List<int> list, int start, int end) {
