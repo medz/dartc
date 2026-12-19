@@ -1,24 +1,31 @@
 #include <dlfcn.h>
 #include <inttypes.h>
 #include <stdio.h>
+#include <stdlib.h>
 #ifdef __APPLE__
 #include <mach/mach.h>
 #endif
 
-// The bytes of address space this process has reserved.
+// The bytes of address space this process has reserved. A failed reading
+// stops the test, so it can never pass as no growth.
 static uint64_t reserved(void) {
 #ifdef __APPLE__
   task_vm_info_data_t info;
   mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
-  task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count);
-  return info.virtual_size;
+  if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count) ==
+      KERN_SUCCESS)
+    return info.virtual_size;
 #else
-  uint64_t pages = 0;
+  uint64_t pages;
   FILE *statm = fopen("/proc/self/statm", "r");
-  if (statm == NULL || fscanf(statm, "%" SCNu64, &pages) != 1) return 0;
-  fclose(statm);
-  return pages * 4096;
+  if (statm != NULL) {
+    int read = fscanf(statm, "%" SCNu64, &pages);
+    fclose(statm);
+    if (read == 1) return pages * 4096;
+  }
 #endif
+  fprintf(stderr, "cannot read the reserved address space\n");
+  exit(1);
 }
 
 // Loads the library named on the command line, as a plugin host would, and
