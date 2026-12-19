@@ -17,8 +17,8 @@ final class _CatchMode(final int bits) implements _Kind {
   String get key => 'catch$bits';
 }
 
-final class _Handler(final CatchClause clause) {
-  final throws = <(_Block, ValueId)>[];
+final class _Handler(final CatchClause clause, final List<Element> variables) {
+  final throws = <(_Block, List<ValueId>)>[];
 }
 
 /// Ends the current expression when control has transferred to a handler.
@@ -50,7 +50,9 @@ extension on _Builder {
   void _exceptionExit(_ExceptionKind kind, ValueId value) {
     _lastUses();
     if (_handlers[kind] case final h?) {
-      h.throws.add((_current, value));
+      // A failing assignment has not installed its result. Pass the last
+      // successful bindings at this particular throw site to the catch.
+      h.throws.add((_current, [..._values(h.variables), value]));
     } else if (_inherited & kind.bit != 0) {
       _define(WriteCell(_exceptionOut!, 0, _define(IntLiteral(kind.tag))));
       _define(WriteCell(_exceptionOut!, 1, value));
@@ -111,49 +113,64 @@ extension on _Builder {
     return value;
   }
 
+  /// A [wildcard](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.7/wildcard-variables/feature-specification.md#L116-L138)
+  /// needs no exception object. Only a closed call can route every
+  /// exceptional exit to a local block.
+  bool _wildcardHandler(CatchClause c) =>
+      _inspects &&
+      c.exceptionType == null &&
+      c.stackTraceParameter == null &&
+      c.exceptionParameter?.name.lexeme == '_' &&
+      element.library.featureSet.isEnabled(Feature.wildcard_variables);
+
   bool _tryBody(TryStatement node) {
     if (node.finallyBlock != null) throw const _OutsideSlice();
-    final clauses = node.catchClauses;
-    if (clauses.isEmpty || clauses.any((c) => _catchKind(c) == null)) {
-      if (_catchBits != 0) throw const _OutsideSlice();
-      guarded = true;
-      return _protected(node.body);
+    final variables = _modified(node);
+    final own = <_ExceptionKind, _Handler>{};
+    for (final c in node.catchClauses) {
+      final handler = _Handler(c, variables);
+      if (_catchKind(c) case final kind?) {
+        own.putIfAbsent(kind, () => handler);
+      } else if (_wildcardHandler(c)) {
+        // Earlier clauses keep their edges. The rest share one block.
+        for (final kind in _ExceptionKind.values) {
+          own.putIfAbsent(kind, () => handler);
+        }
+        break;
+      } else {
+        if (_catchBits != 0) throw const _OutsideSlice();
+        guarded = true;
+        return _protected(node.body);
+      }
     }
     typedGuard = true;
-    final own = <_ExceptionKind, _Handler>{};
-    for (final c in clauses) {
-      own.putIfAbsent(_catchKind(c)!, () => _Handler(c));
-    }
     final outer = Map.of(_handlers);
     _handlers.addAll(own);
-    final normal = <_Block>[if (!_protected(node.body)) _current];
+    final normal = <(_Block, List<ValueId>)>[
+      if (!_protected(node.body)) (_current, _values(variables)),
+    ];
     _handlers
       ..clear()
       ..addAll(outer);
-    for (final entry in own.entries) {
-      final h = entry.value;
+    for (final h in own.values.toSet()) {
       if (h.throws.isEmpty) continue;
-      final block = _block(1);
-      for (final (from, payload) in h.throws) {
-        from.end = Jump(Edge(block.id, [payload]));
+      final block = _block(variables.length + 1);
+      for (final (from, args) in h.throws) {
+        from.end = Jump(Edge(block.id, args));
       }
-      _current = block;
+      _enter(block, variables, block.parameters);
       final p = h.clause.exceptionParameter?.declaredFragment?.element;
-      if (p != null && entry.key == _ExceptionKind.integer) {
-        _initialize(p, _Value.integer, block.parameters.single);
+      if (p != null && _int(p.type)) {
+        _initialize(p, _Value.integer, block.parameters.last);
+      } else if (_cells.containsKey(p)) {
+        throw const _OutsideSlice();
       }
-      if (!_statement(h.clause.body)) normal.add(_current);
+      if (!_statement(h.clause.body)) {
+        normal.add((_current, _values(variables)));
+      }
     }
     if (normal.isEmpty) return true;
-    if (normal.length == 1) {
-      _current = normal.single;
-    } else {
-      final join = _block();
-      for (final b in normal) {
-        b.end = Jump(Edge(join.id));
-      }
-      _current = join;
-    }
+    _joinPaths(variables, normal);
     return false;
   }
 

@@ -125,28 +125,9 @@ final class _CapturePlan(
 
   final writes = <VariableElement, List<int>>{};
 
-  int _tryStart = -1;
-
-  @override
-  void visitTryStatement(TryStatement node) {
-    final outer = _tryStart;
-    _tryStart = node.offset;
-    super.visitTryStatement(node);
-    _tryStart = outer;
-  }
-
   void _write(CompoundAssignmentExpression e) {
     if (e.writeElement case final VariableElement v when v is LocalElement) {
       (writes[v] ??= []).add(e.offset);
-      // An expression or handler can join paths with different writes.
-      // Keep the last successful assignment in a shared slot so an
-      // exception during a later check still observes the old value.
-      final nested = e.parent is! ExpressionStatement && e.parent is! ForParts;
-      if (v.enclosingElement == owner &&
-          (nested || v.firstFragment.offset < _tryStart)) {
-        slots.putIfAbsent(v, () => slots.length);
-        uses.putIfAbsent(v, () => e);
-      }
     }
   }
 
@@ -295,14 +276,13 @@ extension on _Builder {
 
   void _bindContext(_CapturePlan plan, ValueId area) {
     for (final e in plan.slots.entries) {
-      if (!_int(e.key.type) &&
-              (!_inspects || _rawCell(e.key) == null && !_heapCell(e.key)) ||
-          e.key.isLate) {
+      final raw = _rawCell(e.key);
+      if (raw == null && !_heapCell(e.key) || e.key.isLate) {
         at = plan.uses[e.key];
         throw const _OutsideSlice();
       }
       _cells[e.key] = (area: area, slot: e.value, heap: plan.traced);
-      _kinds.putIfAbsent(e.key, () => _rawCell(e.key) ?? _Value.managed);
+      _kinds.putIfAbsent(e.key, () => raw ?? _Value.managed);
     }
   }
 
@@ -452,34 +432,5 @@ extension on _Builder {
     return _define(
       IntMultiply(same, _define(WordEquals(tag(a, left), tag(b, right)))),
     );
-  }
-
-  ValueId _cellUpdate(
-    CompoundAssignmentExpression node,
-    String op, [
-    Expression? rhs,
-  ]) {
-    final v = node.writeElement as VariableElement;
-    if (_inspects && op == '=') return _assignLocal(v, rhs!);
-    if (!_int(v.type)) throw const _OutsideSlice();
-    if (rhs != null && _kind(rhs) != _Value.integer) {
-      throw const _OutsideSlice();
-    }
-    final old = op == '=' ? null : _readCaptured(v);
-    if (op == '??=') return old!;
-    final right = rhs == null ? _define(IntLiteral(1)) : _expression(rhs);
-    final value = old == null
-        ? right
-        : _integerOp(
-            switch (op) {
-              '++' => '+',
-              '--' => '-',
-              _ => op.substring(0, op.length - 1),
-            },
-            old,
-            right,
-          );
-    _writeCaptured(v, value);
-    return node is PostfixExpression ? old! : value;
   }
 }

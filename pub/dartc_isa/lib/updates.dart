@@ -52,6 +52,13 @@ Map<ValueId, int> directBases(
 extension WordUpdates on RegisterAllocation {
   int offsetOf(ValueId base, int offset) => (displacements[base] ?? 0) + offset;
 
+  /// Comparing a canonical boolean with zero negates it. With a single
+  /// consumer the emitter can invert the condition before producing the bit.
+  bool negates(ValueId bit, WordOp op) =>
+      op is EqualI64 &&
+      (op.left == bit && constants[op.right] == 0 ||
+          op.right == bit && constants[op.left] == 0);
+
   /// The subtraction immediately after a quotient is the remainder
   /// only for the original dividend and divisor in that order.
   ValueId? remainder(List<(ValueId, WordOp)> defs, int i) {

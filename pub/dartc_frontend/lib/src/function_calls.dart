@@ -94,13 +94,13 @@ extension on _Builder {
           _expression(rightOperand),
         );
       case AssignmentExpression(:final rightHandSide)
-          when _cells.containsKey(node.writeElement):
-        return _cellUpdate(node, node.operator.lexeme, rightHandSide);
+          when _kinds.containsKey(node.writeElement):
+        return _localUpdate(node, node.operator.lexeme, rightHandSide);
       case PrefixExpression(:final operator) ||
               PostfixExpression(:final operator)
           when node is CompoundAssignmentExpression &&
-              _cells.containsKey(node.writeElement):
-        return _cellUpdate(node, operator.lexeme);
+              _kinds.containsKey(node.writeElement):
+        return _localUpdate(node, operator.lexeme);
     }
     if (_valueType(node.staticType) == _Value.function ||
         _inspects &&
@@ -164,7 +164,7 @@ extension on _Builder {
   /// Bind only after evaluating every argument in source order. Defaults and
   /// requiredness belong to the selected function, including its override.
   /// [Binding actuals](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13330-L13369)
-  List<_Argument> _bindArguments(
+  List<_Argument> _orderedArguments(
     ExecutableElement target,
     List<_Argument> args, {
     bool dynamicCall = false,
@@ -176,12 +176,20 @@ extension on _Builder {
     }
     return [
       for (final (i, p) in target.formalParameters.indexed)
-        _parameter(
-          p.type,
-          slots[i] == null ? _default(p) : args[slots[i]!],
-          dynamicCall: dynamicCall,
-        ),
+        slots[i] == null ? _default(p) : args[slots[i]!],
     ];
+  }
+
+  List<_Argument> _bindArguments(
+    ExecutableElement target,
+    List<_Argument> args, {
+    bool dynamicCall = false,
+  }) {
+    final bound = _orderedArguments(target, args, dynamicCall: dynamicCall);
+    for (final (i, p) in target.formalParameters.indexed) {
+      bound[i] = _parameter(p.type, bound[i], dynamicCall: dynamicCall);
+    }
+    return bound;
   }
 
   _Argument _parameter(
@@ -190,12 +198,6 @@ extension on _Builder {
     bool dynamicCall = false,
   }) {
     final formal = _valueType(type);
-    if (!_inspects &&
-        arg.kind == _Value.managed &&
-        _representation(type) == .managed) {
-      // _managedCall already checked the source types of these opaque words.
-      return arg;
-    }
     if (formal == null || arg.kind is _Shapes && !_specialized(formal)) {
       throw const _OutsideSlice();
     }
@@ -245,12 +247,7 @@ extension on _Builder {
       final bound = _bindArguments(target, args, dynamicCall: dynamicCall);
       if (target is ConstructorElement) {
         final cls = objects.of(target.enclosingElement);
-        final receiver = _newObject(cls);
-        _staticCall(
-          target,
-          [cls.type, for (final a in bound) a.kind],
-          [receiver, for (final a in bound) a.value],
-        );
+        final receiver = _instantiate(target, cls, bound);
         return _inspects ? _convert(receiver, cls.type, result) : receiver;
       }
       final own = _functionResult(target);
@@ -447,10 +444,17 @@ extension on _Builder {
   /// The constant a missing optional parameter takes.
   _Argument _default(FormalParameterElement p) {
     final value = p.computeConstantValue();
+    if (value?.isNull ?? !p.hasDefaultValue) {
+      return (
+        name: null,
+        kind: _Value.nullValue,
+        value: _define(NullLiteral()),
+      );
+    }
     final kind = _valueType(p.type);
     if (value == null || kind == null) throw const _OutsideSlice();
     if (value.type case final type? when _inspects) {
-      final actual = value.isNull ? _Value.nullValue : _precise(type);
+      final actual = _precise(type);
       return (name: null, kind: actual, value: _constant(value, actual));
     }
     final word = switch (kind) {

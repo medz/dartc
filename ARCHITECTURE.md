@@ -182,9 +182,24 @@ an SSA value. Branches pass values to successor blocks as arguments. Here the
 parameter of `done` carries the selected value. A loop header can declare its
 parameters before the front end fills in the arguments on the back edge.
 
-For a declaration-style `for` loop, the parameters are the integer locals
-written in the statement. Fallthrough and an unlabelled `continue` pass
-their current values to the update. The next test uses fresh values
+The skipped edge of a [logical expression](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16372-L16391)
+passes the old binding. If the right operand always throws, that edge
+alone supplies the result, false for `&&` and true for `||`.
+Each throw passes the bindings at that point to its handler. If checking
+the right operand of an assignment throws, the previous binding survives.
+Only a closure that shares a variable needs a capture slot.
+
+In a closed call, a [wildcard](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.7/wildcard-variables/feature-specification.md#L116-L138)
+in `catch (_)` binds no exception object. The first
+[matching clause](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19195-L19286)
+receives each supported exceptional exit. All exits reaching that wildcard
+share one block. Observing an error object or trace still requires its
+representation.
+
+For a declaration-style `for` loop, the parameters carry the uncaptured
+locals written in the statement. Fallthrough and an unlabelled `continue`
+pass their current values to the update. An update that throws has no
+back edge. The loop can still exit at its test. The next test uses fresh values
 ([For loop, lines 18471–18530](third_party/language/specification/dartLangSpec.tex#L18471)).
 The builder refuses a captured counter that would need a new cell per
 iteration. Each back edge returns to a dominating header. An argument
@@ -420,8 +435,15 @@ reference. A failed type check on a matched entry raises a type error.
 decoding the tentative word. A larger integer or a double gets one raw
 payload word. A known double keeps all its binary64 bits in either form.
 Open calls retain the [mixed entry contract](pub/dartc_frontend/lib/src/entries.dart).
-They can forward an opaque reference without interpreting it as a closed
-word. Both use the [same heap](#heap-and-collection).
+An opaque reference can be forwarded, assigned to a compatible local or
+compared with null. Both ABIs encode null as zero and use the
+[same heap](#heap-and-collection). Only the closed program interprets
+the tags of its general words.
+
+For a result such as `value != null`, the zero test of the comparison bit
+is its logical inverse. If this is its only use and the result must be a
+word, both targets can emit the inverse condition directly. A shared bit
+still has to preserve its original meaning.
 
 The [#360](https://github.com/medz/dartc/issues/360) layout comparison on
 macOS ARM64 used 4,194,304 conversions through mutable cells. The table
@@ -530,10 +552,12 @@ reentry that can bind a final variable twice are refused with source locations.
 [Dart stack exhaustion](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12673-L12679)
 
 A C boundary widens signed Int32 arguments and returns the low 32 bits for an
-Int32 result. Dart calls use the original word ABI. A try with catches and no
-finally can use its normal body if reachable integer calls prove both
-termination and at most 4 KiB of native frames from the artifact root in either
-MIR mode. A self-call can contribute up to three frames when the signed
+Int32 result. Dart calls use the original word ABI. Before inlining, the
+driver checks that a function with an omitted handler and its callees
+return without throwing. Inlining can erase the call that names the
+handler. The driver checks the selected bodies separately for a bound
+of 4 KiB of native frames from the artifact root in either MIR mode,
+including copied code. A self-call can contribute up to three frames when the signed
 ordering of two parameters moves strictly in one direction at every call.
 A deeper chain uses the compiler that emits stack checks and can handle their
 errors. An open library uses the same frame allowance below its entry.
@@ -808,7 +832,8 @@ through just a field, a capture, a preserved register or stack slots.
 
 A [loop](pub/dartc_lowering/lib/src/young.dart) with one reservation on
 every trip and no intervening calls or external reference stores can
-keep the cursor in a block parameter. Every exit must precede the bump.
+keep the cursor in a block parameter. A library store with no layout
+evidence ends that optimization. Every exit must precede the bump.
 Only the refill and the exit need the current cursor published. A refill
 may return an older hole, so its continuation reloads the actual cursor
 from the allocator. Forced collection disables reuse. A possible heap

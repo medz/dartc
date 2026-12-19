@@ -75,8 +75,14 @@ void identity() {
   check(pass(9223372036854775807) == 9223372036854775807, 10);
   check(identical(pass(choose()), const Object()), 17);
   check(choose(null) == 'absent' && choose(0) == 0, 23);
-  check(!identical(pass(Object()), Object()), 18);
+  final construct = Object.new;
+  check(!identical(pass(construct()), Object()), 18);
   print(pass(1.25));
+  print(pass('𝄞\udc00|\ud800'));
+  check(pass(1e-7).toString() == '1e-7', 33);
+  check(pass(1e-6).toString() == '0.000001', 34);
+  check(pass(1e20).toString() == '100000000000000000000.0', 35);
+  check(pass(1e21).toString() == '1e+21', 36);
 }
 
 int observed = 0;
@@ -117,10 +123,10 @@ void effects(int n) {
 
   int? last = n;
   try {
-    last = relay(9);
+    last = relay(n == 0 ? 9 : 'bad');
     last = relay('bad');
   } on TypeError {
-    check(last == 9, 24);
+    check(last == (n == 0 ? 9 : n), 24);
     last = n + 11;
   }
   check(last == n + 11, 25);
@@ -170,6 +176,29 @@ void checked(Object? value) {
   }
 }
 
+int recover(Object? value) {
+  if (value == null) return -1;
+  try {
+    if (value is int) throw 3;
+    return value as int;
+  } on int catch (e) {
+    return e;
+  } catch (_) {
+    return 17;
+  }
+}
+
+int abrupt(int n) {
+  try {
+    for (var i = 0; i < n; throw i) {
+      if (n == 1 || (throw 7)) i += 5;
+    }
+    return 3;
+  } on int catch (e) {
+    return e;
+  }
+}
+
 void main(List<String> args) {
   final n = args.length;
   Reader first = A();
@@ -185,6 +214,9 @@ void main(List<String> args) {
   visit(second, n);
   checked(false);
   checked(null);
+  check(recover(n == 0 ? n : 'x') == (n == 0 ? 3 : 17), 37);
+  check(abrupt(n) == (n == 0 ? 3 : 5), 38);
+  check(abrupt(n + 1) == (n == 0 ? 5 : 7), 39);
   effects(n);
   shorted(null, null);
   shorted(Mark(n), A());

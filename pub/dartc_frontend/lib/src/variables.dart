@@ -43,7 +43,7 @@ extension on _Builder {
         }
         final kind =
             objects.closed(element.type) ??
-            (_inspects && _valueType(element.type) != null
+            ((_inspects || _managed) && _valueType(element.type) != null
                 ? _Value.managed
                 : null);
         if (kind == null) throw const _OutsideSlice();
@@ -115,8 +115,16 @@ extension on _Builder {
   /// An assignment expression yields the right operand. Only the binding
   /// itself uses the representation common to all the variable's writes.
   ValueId _assignLocal(VariableElement v, Expression rhs) {
+    final stored = _kinds[v]!;
+    if (!_representable(stored)) throw const _OutsideSlice();
     final (result: value, checked: arg) = _incoming(rhs, v.type);
-    final word = _convert(arg.value, arg.kind, _kinds[v]!);
+    // Open code has only the initial representation and cannot widen it.
+    if (!_inspects &&
+        (_joinKinds(stored, arg.kind) != stored ||
+            !element.library.typeSystem.isSubtypeOf(rhs.staticType!, v.type))) {
+      throw const _OutsideSlice();
+    }
+    final word = _convert(arg.value, arg.kind, stored);
     if (_cells.containsKey(v)) {
       _writeCaptured(v, word);
     } else {
@@ -124,6 +132,39 @@ extension on _Builder {
       _locals[v] = word;
     }
     return value;
+  }
+
+  ValueId _localUpdate(
+    CompoundAssignmentExpression node,
+    String op, [
+    Expression? rhs,
+  ]) {
+    final v = node.writeElement as VariableElement;
+    if (op == '=') return _assignLocal(v, rhs!);
+    if (!_int(v.type) ||
+        _kinds[v] != _Value.integer ||
+        rhs != null && _kind(rhs) != _Value.integer) {
+      throw const _OutsideSlice();
+    }
+    final captured = _cells.containsKey(v);
+    final old = captured ? _readCaptured(v) : _locals[v]!;
+    if (op == '??=') return old;
+    final right = rhs == null ? _define(IntLiteral(1)) : _expression(rhs);
+    final value = _integerOp(
+      switch (op) {
+        '++' => '+',
+        '--' => '-',
+        _ => op.substring(0, op.length - 1),
+      },
+      old,
+      right,
+    );
+    if (captured) {
+      _writeCaptured(v, value);
+    } else {
+      _locals[v] = value;
+    }
+    return node is PostfixExpression ? old : value;
   }
 
   ValueId _local(Expression node, Element v) {

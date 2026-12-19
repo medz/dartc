@@ -214,7 +214,11 @@ extension on _Emitter {
         return i + 2;
       }
     }
-    if ((op is MulI64 || op is AndI64 || op is AddI64 || op is StackSpace) &&
+    if ((op is MulI64 ||
+            op is AndI64 ||
+            op is AddI64 ||
+            op is StackSpace ||
+            op is CompareI64 && alloc.needed(id, op)) &&
         alloc.uses(id) == 1) {
       var j = i + 1;
       while (j < ops.length && !alloc.needed(ops[j].$1, ops[j].$2)) {
@@ -243,7 +247,9 @@ extension on _Emitter {
     final place = alloc.locations[result];
     if (place == null) return false;
     final d = place.isRegister ? place.register : _tmp;
-    if (op is MulI64 && use is AddI64 && use.left == id) {
+    if (op is CompareI64 && alloc.negates(id, use)) {
+      _boolean(d, _compare(op).inverse);
+    } else if (op is MulI64 && use is AddI64 && use.left == id) {
       final factor = _immediate(op.right);
       if (factor == null) return false;
       final shift = _shift(factor - 1);

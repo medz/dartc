@@ -11,10 +11,13 @@ extension on _Builder {
     () => _define(IntLiteral(0)),
   );
 
-  // Defer only the destinations. A logical expression evaluates its
-  // right side along exactly one edge of the left test.
+  /// [Logical boolean expressions](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16372-L16391)
+  /// evaluate the right operand along exactly one edge of the left test.
   _Decision _condition(Expression node) {
-    if (_valueType(node.staticType) != .boolean) throw const _OutsideSlice();
+    if (_valueType(node.staticType) != .boolean) {
+      if (_neverCompletes(node)) _expression(node);
+      throw const _OutsideSlice();
+    }
     if (node is ParenthesizedExpression) return _condition(node.expression);
     if (node
         case BinaryExpression(
@@ -24,9 +27,23 @@ extension on _Builder {
         )
         when operator.lexeme == '||' || operator.lexeme == '&&') {
       final left = _condition(leftOperand);
-      final next = _current = _block();
-      final right = _condition(rightOperand);
       final or = operator.lexeme == '||';
+      ValueId skip() => _define(IntLiteral(or ? 1 : 0));
+      final writes = _modified(rightOperand);
+      if (writes.isNotEmpty) {
+        // Materialize the test only when the evaluated and skipped paths
+        // carry different local bindings into the continuation.
+        ValueId run() => _booleanValue(rightOperand);
+        return _decision(_arms(left, or ? skip : run, or ? run : skip, writes));
+      }
+      final next = _current = _block();
+      final right = _normal(() => _condition(rightOperand));
+      if (right == null) {
+        // Only the short-circuit edge reaches the rest of the expression.
+        final skipped = _current = _block();
+        left(or ? skipped : next, or ? next : skipped);
+        return _decision(skip());
+      }
       return (yes, no) {
         left(or ? yes : next, or ? next : no);
         right(yes, no);
@@ -42,11 +59,11 @@ extension on _Builder {
 
   // Only locals already in scope can reach a join. Captured writes use
   // the enclosing activation's cells and never become block parameters.
-  List<Element> _modified(Statement statement) => [
+  List<Element> _modified(AstNode node) => [
     for (final MapEntry(:key, :value) in closures.plan(element).writes.entries)
       if (_locals.containsKey(key) &&
           !_cells.containsKey(key) &&
-          value.any((i) => statement.offset <= i && i < statement.end))
+          value.any((i) => node.offset <= i && i < node.end))
         key,
   ];
 
@@ -61,61 +78,21 @@ extension on _Builder {
     }
   }
 
-  // Assignment in statement position needs only the new binding.
-  void _effect(Expression expression) {
-    if (expression is! CompoundAssignmentExpression ||
-        expression.writeElement is! LocalElement) {
-      _expression(expression);
-      return;
+  List<ValueId> _joinPaths(
+    List<Element> variables,
+    List<(_Block, List<ValueId>)> paths,
+  ) {
+    if (paths.length == 1) {
+      final (block, values) = paths.single;
+      _enter(block, variables, values);
+      return values;
     }
-    final v = expression.writeElement!;
-    if (_cells.containsKey(v)) {
-      _expression(expression);
-      return;
+    final join = _block(paths.first.$2.length);
+    for (final (block, args) in paths) {
+      block.end = Jump(Edge(join.id, args));
     }
-    if (_inspects &&
-        _representable(_kinds[v]) &&
-        v is VariableElement &&
-        expression is AssignmentExpression &&
-        expression.operator.lexeme == '=') {
-      _assignLocal(v, expression.rightHandSide);
-      return;
-    }
-    if (_kinds[v] case final _Instances domain
-        when v is VariableElement &&
-            expression is AssignmentExpression &&
-            expression.operator.lexeme == '=') {
-      final source = expression.rightHandSide;
-      final actual = _kind(source);
-      if (actual == null ||
-          !_assignable(v.type, actual) ||
-          _joinKinds(domain, actual) != domain) {
-        throw const _OutsideSlice();
-      }
-      final replacement = _expression(source);
-      // The old reference remains bound throughout the right-hand side.
-      if (_retained?.contains(v) ?? false) _define(KeepAlive(_locals[v]!));
-      _locals[v] = replacement;
-      return;
-    }
-    if (v is! VariableElement || !_int(v.type) || _kinds[v] != _Value.integer) {
-      throw const _OutsideSlice();
-    }
-    final (op, rhs) = switch (expression) {
-      AssignmentExpression(:final operator, :final rightHandSide)
-          when _int(rightHandSide.staticType) =>
-        (operator.lexeme, _expression(rightHandSide)),
-      PrefixExpression(:final operator) || PostfixExpression(:final operator) =>
-        (operator.lexeme, _define(IntLiteral(1))),
-      _ => throw const _OutsideSlice(),
-    };
-    _locals[v] = switch (op) {
-      '=' => rhs,
-      '++' || '+=' => _define(IntAdd(_locals[v]!, rhs)),
-      '--' || '-=' => _define(IntSubtract(_locals[v]!, rhs)),
-      '*=' || '&=' => _integerOp(op[0], _locals[v]!, rhs),
-      _ => throw const _OutsideSlice(),
-    };
+    _enter(join, variables, join.parameters);
+    return join.parameters;
   }
 
   bool _if(IfStatement statement) {
@@ -131,14 +108,10 @@ extension on _Builder {
     final otherwise = statement.elseStatement;
     final noReturns = otherwise != null && _statement(otherwise);
     if (yesReturns) return noReturns;
-    if (noReturns) {
-      _enter(yesExit, variables, after);
-    } else {
-      final join = _block(variables.length);
-      yesExit.end = Jump(Edge(join.id, after));
-      _current.end = Jump(Edge(join.id, _values(variables)));
-      _enter(join, variables, join.parameters);
-    }
+    _joinPaths(variables, [
+      (yesExit, after),
+      if (!noReturns) (_current, _values(variables)),
+    ]);
     return false;
   }
 
@@ -159,6 +132,7 @@ extension on _Builder {
     _current.end = Jump(Edge(header.id, _values(variables)));
     _enter(header, variables, header.parameters);
     final test = _condition(condition);
+    final tested = _values(variables);
     final body = _block();
     _current = body;
     final outer = _iteration;
@@ -168,23 +142,17 @@ extension on _Builder {
     }
     _iteration = outer;
     if (loop.steps.isNotEmpty) {
-      if (loop.steps.length == 1) {
-        final (block, values) = loop.steps.single;
-        _enter(block, variables, values);
-      } else {
-        final update = _block(variables.length);
-        for (final (block, args) in loop.steps) {
-          block.end = Jump(Edge(update.id, args));
+      _joinPaths(variables, loop.steps);
+      final next = _normal(() {
+        for (final update in parts.updaters) {
+          _expression(update);
         }
-        _enter(update, variables, update.parameters);
-      }
-      for (final update in parts.updaters) {
-        _effect(update);
-      }
-      _current.end = Jump(Edge(header.id, _values(variables)));
+        return _values(variables);
+      });
+      if (next != null) _current.end = Jump(Edge(header.id, next));
     }
     final exit = _block();
     test(body, exit);
-    _enter(exit, variables, header.parameters);
+    _enter(exit, variables, tested);
   }
 }

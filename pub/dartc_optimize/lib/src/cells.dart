@@ -37,27 +37,28 @@ MirFunction _nonNullPaths(
     return body;
   }
   final parents = graph.incoming;
+  final tags = <(ValueId, bool), int?>{};
+  int? tag(ValueId value, {bool nonNull = false}) => tags.putIfAbsent((
+    value,
+    nonNull,
+  ), () => _knownTag(graph, value, constantTag, nonNull));
   final values = <ValueId, int>{};
   final aliases = <ValueId, ValueId>{};
   final blocks = <BasicBlock<MirOp>>[];
   for (final b in body.blocks) {
     final defs = <(ValueId, MirOp)>[];
+    final checked = _nonNullReceiver(graph, b.id);
     for (final (id, op) in b.definitions) {
       final value = switch (op) {
         IntLiteral(:final value) => value,
-        ClassTag(:final receiver) => _knownTag(graph, receiver, constantTag),
+        ClassTag(:final receiver) => tag(receiver),
         IntMultiply(:final left, :final right) ||
         IntAnd(
           :final left,
           :final right,
         ) when values[left] == 0 || values[right] == 0 => 0,
         IsNull(:final value) when ops[value] is NewInstance => 0,
-        ValueTag(:final value) => _knownTag(
-          graph,
-          value,
-          constantTag,
-          block: b.id,
-        ),
+        ValueTag(:final value) => tag(value, nonNull: value == checked),
         WordEquals(:final left, :final right)
             when values.containsKey(left) && values.containsKey(right) =>
           values[left] == values[right] ? 1 : 0,
@@ -88,25 +89,26 @@ List<BasicBlock<MirOp>> _joinAdjacent(
   Map<ValueId, ValueId> aliases,
 ) {
   final result = <BasicBlock<MirOp>>[];
-  for (final block in live) {
-    if (result.lastOrNull?.end case Jump(:final edge)
-        when edge.block == block.id && parents[block.id]?.length == 1) {
+  for (var i = 0; i < live.length;) {
+    final first = live[i++];
+    var end = first.end;
+    List<(ValueId, MirOp)>? defs;
+    while (i < live.length &&
+        end is Jump &&
+        end.edge.block == live[i].id &&
+        parents[live[i].id]?.length == 1) {
+      final block = live[i++];
       for (final (i, parameter) in block.parameters.indexed) {
-        aliases[parameter] = edge.arguments[i];
+        aliases[parameter] = end.edge.arguments[i];
       }
-      final prior = result.removeLast();
-      result.add(
-        BasicBlock(
-          prior.id,
-          prior.parameters,
-          [...prior.definitions, ...block.definitions],
-          block.end,
-          cold: prior.cold,
-        ),
-      );
-    } else {
-      result.add(block);
+      (defs ??= [...first.definitions]).addAll(block.definitions);
+      end = block.end;
     }
+    result.add(
+      defs == null
+          ? first
+          : BasicBlock(first.id, first.parameters, defs, end, cold: first.cold),
+    );
   }
   return result;
 }
@@ -320,23 +322,26 @@ final class _CaptureFlow(final MirFunction body, final Set<ValueId> locals) {
   }
 }
 
-/// Follow all sources of a tag, visiting each definition once. A join
-/// can describe a single class even around a loop. Only the false arm
-/// of an explicit null test may discard incoming null values.
-int? _knownTag(
-  _LoopGraph graph,
-  ValueId value,
-  int? Function(String)? constantTag, {
-  BlockId? block,
-}) {
-  var nonNull = false;
-  if (graph.incoming[block] case [final parent] when block != null) {
+/// Only the false arm of an explicit null test may discard incoming nulls.
+ValueId? _nonNullReceiver(_LoopGraph graph, BlockId block) {
+  if (graph.incoming[block] case [final parent]) {
     if (parent.end case Branch(:final condition, :final no)
         when no.block == block && no.arguments.isEmpty) {
       final test = graph.ops[condition];
-      nonNull = test is IsNull && test.value == value;
+      if (test is IsNull) return test.value;
     }
   }
+  return null;
+}
+
+/// Follow all sources of a tag, visiting each definition once. A join
+/// can describe a single class even around a loop.
+int? _knownTag(
+  _LoopGraph graph,
+  ValueId value,
+  int? Function(String)? constantTag,
+  bool nonNull,
+) {
   int? found;
   final seen = <ValueId>{};
   final pending = [value];

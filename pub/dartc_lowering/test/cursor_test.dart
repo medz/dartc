@@ -11,9 +11,11 @@ void main() {
     () {
       const make = (library: 'test', name: 'make');
       const b = BlockId.new, v = ValueId.new;
+      const global = (getter: (library: 'test', name: 'saved'), bound: false);
       List<BlockId> loads({
         bool skip = false,
         bool force = false,
+        bool publish = false,
         bool reenter = false,
       }) {
         final body = MirFunction(make, [
@@ -28,6 +30,7 @@ void main() {
           BasicBlock(b(3), [], [
             (v(3), NewInstance(4, 1, storage: .heap)),
             (v(4), WriteField(v(3), 0, v(2))),
+            if (publish) (v(7), WriteBinding(global, v(3))),
           ], Jump(Edge(b(4)))),
           BasicBlock(b(4), [], [
             (v(5), IntLiteral(1)),
@@ -42,8 +45,8 @@ void main() {
                 : Return(v(2)),
           ),
           if (reenter) BasicBlock(b(6), [], [], Return(v(2))),
-        ]).lower(everyAllocation: force);
-        if (!skip && !force && !reenter) {
+        ]).lower(everyAllocation: force, bindings: {if (publish) global: 0});
+        if (!skip && !force && !publish && !reenter) {
           final cold = body.blocks.singleWhere((b) => b.cold);
           final calls = cold.definitions
               .map((d) => d.$2)
@@ -71,6 +74,7 @@ void main() {
       expect(reads.last.index, greaterThan(5));
       expect(loads(skip: true), [b(3)]);
       expect(loads(force: true), [b(3)]);
+      expect(loads(publish: true), [b(3)]);
       // A branch from after the loop cannot pass a cursor to its header.
       expect(loads(reenter: true), [b(3)]);
     },

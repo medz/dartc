@@ -422,10 +422,7 @@ final class _Emitter(
       case SubProductI64(:final from, :final left, :final right):
         _subProduct(d, from, left, right);
       case CompareI64():
-        final condition = _compare(op);
-        a
-          ..setByte(d, condition)
-          ..extendByte(d, d);
+        _boolean(d, _compare(op));
       case SelectI64(:final condition, :final ifTrue, :final ifFalse):
         _choose(d, condition, ifTrue, ifFalse);
       case StackSpace():
@@ -489,6 +486,12 @@ final class _Emitter(
     final n? when X64Assembler.isImmediate(n) => n,
     _ => null,
   };
+
+  void _boolean(int d, X64Condition condition) {
+    a
+      ..setByte(d, condition)
+      ..extendByte(d, d);
+  }
 
   X64Condition _compare(CompareI64 op) {
     final l = op.left, r = op.right;

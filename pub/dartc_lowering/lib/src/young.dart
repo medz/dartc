@@ -154,7 +154,8 @@ extension on _Lowering {
       if (before == null) return null;
       var after = before;
       for (final (id, op) in b.definitions) {
-        if (op is Invoke || op is StaticCall) return null;
+        // A library store has no local proof of the stored word's layout.
+        if (op is Invoke || op is StaticCall || op is WriteBinding) return null;
         if (op is WriteField && op.reference && op.receiver != object) {
           return null;
         }

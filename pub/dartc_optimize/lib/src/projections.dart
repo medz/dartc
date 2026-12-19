@@ -42,6 +42,7 @@ MirFunction projectGeneralWords(
   final replacements = <ValueId, List<(ValueId, MirOp)>>{};
   final aliases = <ValueId, ValueId>{};
   final visited = <ValueId>{};
+  final indices = <MirFunction, Map<BlockId, BasicBlock<MirOp>>>{};
   group:
   for (final word in observers.keys) {
     if (!visited.add(word)) continue;
@@ -62,7 +63,7 @@ MirFunction projectGeneralWords(
       }
       final origin = graph.ops[id];
       if (origin == null) continue; // A join, checked on every incoming edge.
-      final folded = _project(consumer, origin, constantTag);
+      final folded = _project(consumer, origin, constantTag, indices);
       if (folded == null) continue group;
       if (folded.literal case final n?) {
         values[id] = n;
@@ -85,6 +86,7 @@ MirFunction projectGeneralWords(
   MirFunction consumer,
   MirOp origin,
   int? Function(String) constantTag,
+  Map<MirFunction, Map<BlockId, BasicBlock<MirOp>>> indices,
 ) {
   int? tag(GeneralTags t) => switch (origin) {
     ToGeneral(:final from) => switch (from) {
@@ -102,7 +104,7 @@ MirFunction projectGeneralWords(
     return null;
   }
   final input = consumer.parameters.single;
-  final blocks = consumer.indexBlocks();
+  late final blocks = indices.putIfAbsent(consumer, consumer.indexBlocks);
   final numbers = <ValueId, int>{};
   final payloads = <ValueId, ValueId>{};
   var b = consumer.blocks.first;
