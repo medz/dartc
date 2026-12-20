@@ -68,17 +68,18 @@ Uint8List _reciprocalTable() {
 }
 
 // The lattice frequency, integer rounding bias and the negative
-// step in three terms. The first 33 bits leave room for a 20-bit
-// integer multiplier. The remaining two pieces round the residuals.
+// step in four terms. Each of the first three pieces keeps 33
+// significant bits so multiplying by the 20-bit index is exact.
 const _lattice = _Table('dartc:math.lattice', [
   5.092958178940651,
   6755399441055744.0,
   -0.1963495408417657,
-  -7.59637563313274e-12,
-  -4.401949831479e-28,
+  -7.596375632879957e-12,
+  -2.527832810888958e-22,
+  -1.0598034575461124e-32,
 ]);
 
-// The nine sines of k*pi/16 in the first quadrant and their residuals.
+// The nine sines of k*pi/16 split at 26 significant bits.
 // Compute with repeated half-angle square roots to 135 decimal places.
 // Store half a turn and one more quadrant for the cosine.
 // The high phase bit flips both signs and cancels in their ratio.
@@ -86,13 +87,13 @@ const _circle = 'dartc:math.circle';
 Uint8List _circleTable() {
   const quadrant = [
     (0.0, 0.0),
-    (0.19509032201612828, -7.991079068461731e-18),
-    (0.3826834323650898, -1.0050772696461588e-17),
-    (0.5555702330196022, 4.709410940561677e-17),
-    (0.7071067811865476, -4.833646656726457e-17),
-    (0.8314696123025452, 1.4073856984728024e-18),
-    (0.9238795325112867, 1.7645047084336677e-17),
-    (0.9807852804032304, 1.8546939997825006e-17),
+    (0.19509031996130943, 2.0548188348648863e-9),
+    (0.3826834261417389, 6.223350880126897e-9),
+    (0.5555702298879623, 3.1316398834342372e-9),
+    (0.7071067690849304, 1.210161710447897e-8),
+    (0.8314696103334427, 1.969102549090507e-9),
+    (0.9238795191049576, 1.3406329175561778e-8),
+    (0.9807852655649185, 1.4838311931059775e-8),
     (1.0, 0.0),
   ];
   final data = ByteData(24 * 16);
@@ -147,19 +148,11 @@ LirFunction _circularService() =>
 extension on _Numbers {
   LirFunction _circularBody() {
     final [input, mode] = entry.parameters;
-    final x = real(input), a = x.absolute;
-    returnIf(
-      not(earlier(a.bits, literal(double.infinity).bits)),
-      () => literal(double.nan),
-    );
-    // Below 2^-27, 1-cos(x) < 2^-55. The sine and tangent change
-    // x by less than 2^-55 of its magnitude. This also preserves -0.
-    returnIf(
-      earlier(a.bits, word(996 << 52)),
-      () => select(equal(mode, word(1)), literal(1.0), x),
-    );
-    final (k, h, l) = _angle(a);
-    final cosine = equal(mode, word(1));
+    final (k, high, l) = _angle(real(input), mode);
+    final h = real(add(CopyI64(high.bits)));
+    // Only cosine (mode 1) needs a quarter turn. Sine (0) and
+    // tangent (2) both use the unshifted phase.
+    final cosine = both(mode, word(1));
     final phase = add(AddI64(k, add(ShiftLeftI64(cosine, word(3)))));
     final index = add(ShiftLeftI64(both(phase, word(15)), word(4)));
     final row = add(AddI64(add(DataAddress(_circle)), index));
@@ -167,30 +160,47 @@ extension on _Numbers {
     final u = read(0), du = read(8), v = read(128), dv = read(136);
 
     final t = h * h;
-    final ds = l.plusProduct(h * t, t.balanced(_sines));
-    final dc = t * t.balanced(_cosines);
-    (_Real, _Real) rotate(_Real a, _Real al, _Real b, _Real bl) {
-      final p = b * h;
-      final error = b.productError(h, p).plusProduct(bl, h);
-      final correction = (al + error).plusProduct(b, ds).plusProduct(a, dc);
-      final (main, low) = a.leadingSum(p);
-      return main.leadingSum(low + correction);
-    }
-
-    final (n, nl) = rotate(u, du, v, dv);
+    final square = t * t;
+    // Split the sine at a 27-bit leading term. Every product of that
+    // term with a 26-bit table entry is exact on both targets.
+    final head = real(add(CopyI64(both(high.bits, word(-1 << 26)))));
+    final ds = (h - head + l).plusProduct(
+      h * t,
+      t.balanced(_sines, square: square),
+    );
+    final dc = t * t.balanced(_cosines, square: square);
+    // Rotate (v + dv, u + du) by (1 + dc, head + ds). Away from an
+    // axis, |u| and |v| exceed .19 while |head| is below .1. At an axis
+    // the missing term is zero. Both leading sums are therefore exact.
+    final sineBase = u + du, cosineBase = v + dv;
+    final (numerator, remainder) = u.leadingSum(v * head);
+    final update = du
+        .plusProduct(dv, head)
+        .plusProduct(cosineBase, ds)
+        .plusProduct(sineBase, dc);
+    final correction = remainder + update;
+    final n = numerator + correction;
     _Real signed(_Real y) {
       final sign = both(input, word(0x8000000000000000));
       return real(add(XorI64(y.bits, sign)));
     }
 
-    returnIf(not(equal(mode, word(2))), () {
+    returnIf(earlier(mode, word(2)), () {
       final y = select(cosine, n, signed(n));
       final flip = add(ShiftLeftI64(both(phase, word(16)), word(59)));
       return real(add(XorI64(y.bits, flip)));
     });
 
     // The tangent uses both rotated coordinates and their residuals.
-    final (d, dl) = rotate(v, dv, -u, -du);
+    final nl = correction - (n - numerator);
+    final p = u * head;
+    final denominator = v - p;
+    final low = (v - denominator) - p;
+    final change = (dv - (du * head).plusProduct(sineBase, ds)).plusProduct(
+      cosineBase,
+      dc,
+    );
+    final (d, dl) = denominator.leadingSum(low + change);
     final inverse = literal(1.0) / d;
     final quotient = n * inverse;
     final error = n.minusProduct(quotient, d) + (nl - quotient * dl);
@@ -200,14 +210,15 @@ extension on _Numbers {
   /// Return a grid index modulo 32 and the two terms of the distance
   /// from it. For x < 2^17, round(16*x/pi) fits in 20 bits. Either
   /// neighbour of a rounded tie leaves |r| < 0.1.
-  (ValueId, _Real, _Real) _angle(_Real x) {
-    final medium = program.block(),
-        large = program.block(),
-        done = program.block(3);
+  (ValueId, _Real, _Real) _angle(_Real input, ValueId mode) {
+    final x = input.absolute;
+    final power = exponent(x.bits);
+    final medium = program.block(), done = program.block(3);
+    final outside = program.block()..cold = true;
     block.end = Branch(
-      earlier(x.bits, word(1040 << 52)),
+      earlier(block.offset(power, -996), word(1040 - 996)),
       medium.edge(),
-      large.edge(),
+      outside.edge(),
     );
     block = medium;
     final table = add(DataAddress(_lattice.symbol));
@@ -216,22 +227,33 @@ extension on _Numbers {
         bias = read(8),
         step = read(16),
         mid = read(24),
-        low = read(32);
+        low = read(32),
+        tail = read(40);
     // The biased value already contains the five phase bits.
-    final biased = x * frequency + bias;
+    final biased = bias.plusProduct(x, frequency);
     final q = biased - bias;
     final p = x.plusProduct(q, step);
     final product = q * mid;
-    // Even if |p| < |product|, p is a multiple of ulp(product):
-    // x and q*step are both many binades above the correction.
+    // Even if |p| < |product|, p is a multiple of ulp(product).
+    // For q != 0, x and q*step are both well above the correction.
     // Cancellation is then exact and addition can lose only a low bit.
     final (h, l) = p.leadingSum(product);
-    final error = q.productError(mid, product).plusProduct(q, low);
-    final (r, s) = h.leadingSum(l + error);
-    block.end = Jump(done.edge([biased.bits, r.bits, s.bits]));
+    // h lies on a 2^-69 lattice for nonzero q. The third product
+    // is below 2^-52, so cancellation with it preserves all bits.
+    // Accumulate both residuals off the path to the next square.
+    final (r, s) = h.leadingSum(q * low);
+    final residual = l + s.plusProduct(q, tail);
+    block.end = Jump(done.edge([biased.bits, r.bits, residual.bits]));
 
-    block = large;
-    _wideAngle(x, done);
+    block = outside;
+    // Below 2^-27, 1-cos(x) < 2^-55. The sine and tangent change
+    // x by less than 2^-55 of its magnitude. This also preserves -0.
+    returnIf(
+      earlier(power, word(996)),
+      () => select(equal(mode, word(1)), literal(1.0), input),
+    );
+    returnIf(equal(power, word(2047)), () => literal(double.nan));
+    _wideAngle(x, power, done);
     block = done;
     final [phase, hi, lo] = done.parameters;
     return (phase, real(hi), real(lo));
@@ -242,9 +264,9 @@ extension on _Numbers {
   /// shift for 16*x/pi is e + 3 - 52 - 27*k in [5,31]. Earlier digits
   /// contribute multiples of 32. Eleven digits leave at least
   /// 11*27 - 54 - 31 = 212 places beyond the binary point.
-  void _wideAngle(_Real x, WordBlock done) {
+  void _wideAngle(_Real x, ValueId power, WordBlock done) {
     const mask = (1 << 27) - 1;
-    final e = block.offset(exponent(x.bits), -1023);
+    final e = block.offset(power, -1023);
     final index = add(UnsignedDivideI64(e, word(27)));
     final shift = add(SubProductI64(block.offset(e, 5), index, word(27)));
     final m = either(fraction(x.bits), word(1 << 52));
