@@ -71,10 +71,18 @@ void main() {
 
 void _exceptionalReturn() {
   const b = BlockId.new, v = ValueId.new;
-  LirFunction choose(MirOp other) => MirFunction(
+  LirFunction choose(MirOp other, {bool leaf = false}) => MirFunction(
     (library: 'test', name: 'choose'),
     [
-      BasicBlock(b(0), [v(0), v(1)], [], Branch(v(0), Edge(b(1)), Edge(b(2)))),
+      BasicBlock(
+        b(0),
+        [v(0), v(1)],
+        [
+          if (!leaf)
+            (v(4), StaticCall((library: 'test', name: 'observe'), [v(0)])),
+        ],
+        Branch(v(0), Edge(b(1)), Edge(b(2))),
+      ),
       BasicBlock(b(1), [], [(v(2), IntLiteral(-1))], Return(v(2)), cold: true),
       BasicBlock(b(2), [], [(v(3), other)], Return(v(3))),
     ],
@@ -84,6 +92,7 @@ void _exceptionalReturn() {
     isA<SelectI64>(),
   );
   expect(choose(ReadCell(v(1), 0)).blocks, hasLength(3));
+  expect(choose(IntAdd(v(1), v(1)), leaf: true).blocks, hasLength(3));
 }
 
 void _product() {

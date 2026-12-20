@@ -1,81 +1,8 @@
 part of '../dartc_lowering.dart';
 
-typedef _Fold = ({Edge to, (ValueId, WordOp) select});
+typedef _Fold = ({Transfer end, (ValueId, WordOp) select});
 
 extension on _Lowering {
-  /// An exceptional constant and a total integer expression can share a
-  /// single return. Never speculate an operation that observes memory, can
-  /// fail, or changes the order of calls.
-  Iterable<BasicBlock<WordOp>> _selectReturns(
-    Iterable<BasicBlock<WordOp>> blocks,
-  ) {
-    bool constant(BasicBlock<WordOp> b) =>
-        b.cold && b.end is Return && b.definitions.singleOrNull?.$2 is ConstI64;
-    if (function.signature.returnsDouble ||
-        function.signature.returnsReference ||
-        !_blocks.any(constant)) {
-      return blocks;
-    }
-    final parents = <BlockId, int>{};
-    final arms = <BlockId, BasicBlock<WordOp>>{};
-    for (final b in blocks) {
-      for (final e in b.end.edges) {
-        parents[e.block] = (parents[e.block] ?? 0) + 1;
-      }
-      if (b.parameters.isEmpty &&
-          b.end is Return &&
-          (b.end as Return).rest.isEmpty &&
-          b.definitions.every(
-            (d) => switch (d.$2) {
-              ConstI64() ||
-              AddI64() ||
-              SubI64() ||
-              MulI64() ||
-              AndI64() => true,
-              _ => false,
-            },
-          )) {
-        arms[b.id] = b;
-      }
-    }
-    final skip = <BlockId>{};
-    final result = <BasicBlock<WordOp>>[];
-    for (final b in blocks) {
-      if (b.end case Branch(:final condition, :final yes, :final no)
-          when parents[yes.block] == 1 && parents[no.block] == 1) {
-        final a = arms[yes.block], c = arms[no.block];
-        if (a != null && c != null && (constant(a) || constant(c))) {
-          skip.addAll([a.id, c.id]);
-          final id = _fresh();
-          result.add(
-            BasicBlock(
-              b.id,
-              b.parameters,
-              [
-                ...b.definitions,
-                ...a.definitions,
-                ...c.definitions,
-                (
-                  id,
-                  SelectI64(
-                    condition,
-                    (a.end as Return).value,
-                    (c.end as Return).value,
-                  ),
-                ),
-              ],
-              Return(id),
-              cold: b.cold,
-            ),
-          );
-          continue;
-        }
-      }
-      result.add(b);
-    }
-    return result.where((b) => !skip.contains(b.id));
-  }
-
   // A dense chain of equality tests enumerates all but one combination
   // of the masked bits. Test one bit per level instead. Siblings then
   // run independently, with the same number of selects and no table.
@@ -149,20 +76,74 @@ extension on _Lowering {
     return BasicBlock(b.id, b.parameters, defs, b.end, cold: b.cold);
   }
 
-  /// A decision whose result is carried to the next iteration can run in
-  /// parallel with the arithmetic of this one. Fold only private arms with
-  /// total word operations. A load, call, store or second entry ends the fold.
+  // When a hot call requires a frame, a second return also needs a
+  // restore or a branch to the shared epilogue. A leaf can return its
+  // exceptional constant directly without evaluating the normal arm.
+  bool get _shareEpilogue =>
+      !function.signature.returnsDouble &&
+      !function.signature.returnsReference &&
+      _blocks.any((b) => b.cold && b.end is Return) &&
+      _blocks.any(
+        (b) =>
+            !b.cold &&
+            b.definitions.any((d) => d.$2 is CallDirect || d.$2 is CallAddress),
+      );
+
+  _Fold? _returnChoice(
+    ValueId condition,
+    BasicBlock<WordOp>? a,
+    BasicBlock<WordOp>? b,
+    Map<BlockId, int> parents,
+  ) {
+    bool constant(BasicBlock<WordOp> arm) =>
+        arm.cold && arm.definitions.singleOrNull?.$2 is ConstI64;
+    bool private(BasicBlock<WordOp> arm) =>
+        arm.parameters.isEmpty &&
+        parents[arm.id] == 1 &&
+        arm.definitions.every(
+          (d) => switch (d.$2) {
+            ConstI64() || AddI64() || SubI64() || MulI64() || AndI64() => true,
+            _ => false,
+          },
+        );
+    if (a == null ||
+        b == null ||
+        !constant(a) && !constant(b) ||
+        !private(a) ||
+        !private(b)) {
+      return null;
+    }
+    if ((a.end, b.end) case (
+      Return(value: final yes, rest: []),
+      Return(value: final no, rest: []),
+    )) {
+      final result = _fresh();
+      return (
+        end: Return(result),
+        select: (result, SelectI64(condition, yes, no)),
+      );
+    }
+    return null;
+  }
+
+  // A decision whose result is carried to the next iteration can run in
+  // parallel with the arithmetic of this one.
+  Set<BlockId> get _carriedJoins => {
+    for (final b in _blocks)
+      if (b.parameters case [final p])
+        if (b.end case Jump(:final edge)
+            when edge.block.index < b.id.index &&
+                edge.arguments.contains(p) &&
+                !b.definitions.any((d) => operandsOf(d.$2).contains(p)))
+          b.id,
+  };
+
+  /// Fold only private arms with total word operations. A load, call,
+  /// store or second entry ends the fold.
   Iterable<BasicBlock<WordOp>> _carriedChoices() {
-    final joins = {
-      for (final b in _blocks)
-        if (b.parameters case [final p])
-          if (b.end case Jump(:final edge)
-              when edge.block.index < b.id.index &&
-                  edge.arguments.contains(p) &&
-                  !b.definitions.any((d) => operandsOf(d.$2).contains(p)))
-            b.id,
-    };
-    if (joins.isEmpty) return _blocks;
+    final joins = _carriedJoins;
+    final returns = _shareEpilogue;
+    if (joins.isEmpty && !returns) return _blocks;
     final parents = <BlockId, int>{};
     for (final b in _blocks) {
       for (final edge in b.end.edges) {
@@ -188,7 +169,10 @@ extension on _Lowering {
       }
       return switch (b.end) {
         Jump(edge: final target) when joins.contains(target.block) => target,
-        _ => folded[b.id]?.to,
+        _ => switch (folded[b.id]?.end) {
+          Jump(:final edge) => edge,
+          _ => null,
+        },
       };
     }
 
@@ -196,13 +180,26 @@ extension on _Lowering {
     for (final b in _blocks.reversed) {
       blocks[b.id] = b;
       if (b.end case Branch(:final condition, :final yes, :final no)) {
+        if (returns) {
+          final choice = _returnChoice(
+            condition,
+            blocks[yes.block],
+            blocks[no.block],
+            parents,
+          );
+          if (choice != null) {
+            absorbed.addAll([yes.block, no.block]);
+            folded[b.id] = choice;
+            continue;
+          }
+        }
         final a = arm(yes), c = arm(no);
         if (a == null || c == null || a.block != c.block) continue;
         final value = _fresh();
         if (a != yes) absorbed.add(yes.block);
         if (c != no) absorbed.add(no.block);
         folded[b.id] = (
-          to: Edge(a.block, [value]),
+          end: Jump(Edge(a.block, [value])),
           select: (
             value,
             SelectI64(condition, a.arguments.single, c.arguments.single),
@@ -249,7 +246,7 @@ extension on _Lowering {
       root.id,
       root.parameters,
       defs,
-      Jump(fold.to),
+      fold.end,
       cold: root.cold,
     );
   }

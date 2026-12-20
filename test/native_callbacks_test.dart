@@ -26,9 +26,14 @@ void main() {
     expect(cc.exitCode, 0, reason: cc.stderr);
   });
   for (final (name, expected, bodies) in [
-    ('local', '4193\n256\n', {'respond', 'main.captured.native1'}),
+    ('local', '4193\n256\n', {'respond.native0', 'main.captured.native1'}),
     ('listener', '0\n1\n13\n42\n', {'onOwner', 'main.listener.native0'}),
     ('batch', '0\n8192\n8193\n', {'main.listener.native0'}),
+    (
+      'sequence',
+      '1\n63\n',
+      {'main.start.native0', 'main.first.native1', 'main.second.native2'},
+    ),
     ('resources', '1\nreleased 2048\n', {'exercise'}),
   ]) {
     test('native $name through SSA', () async {

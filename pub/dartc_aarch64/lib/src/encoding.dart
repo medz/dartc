@@ -90,7 +90,9 @@ int logicalRight(int word) => word | 1 << 22;
 
 int subRegisters(int d, int n, int m, [int shift = 0]) =>
     0xcb000000 | m << 16 | shift << 10 | n << 5 | d;
-int multiply(int d, int n, int m) => 0x9b007c00 | m << 16 | n << 5 | d;
+int multiply(int d, int n, int m) => addProduct(d, n, m, zero);
+int addProduct(int d, int n, int m, int a) =>
+    0x9b000000 | m << 16 | a << 10 | n << 5 | d;
 int divideUnsigned(int d, int n, int m) => 0x9ac00800 | m << 16 | n << 5 | d;
 int subtractProduct(int d, int n, int m, int a) =>
     0x9b008000 | m << 16 | a << 10 | n << 5 | d;

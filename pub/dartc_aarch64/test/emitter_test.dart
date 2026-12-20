@@ -143,12 +143,17 @@ void _shifts() {
     ]),
     [0xb24103f0, 0x9ac02600, 0xd65f03c0],
   );
-  // (2^6 - 1)x. X0 is both the input and the result.
-  expect(code([(v(2), ConstI64(63)), (v(3), MulI64(v(0), v(2)))]), [
-    0xd37ae411,
-    0xcb000220,
-    0xd65f03c0,
-  ]);
+  // The addend is rematerialized alongside the scale. X0 holds both
+  // the input and the result of MADD.
+  expect(
+    code([
+      (v(2), ConstI64(13)),
+      (v(3), MulI64(v(0), v(2))),
+      (v(4), ConstI64(9)),
+      (v(5), AddI64(v(4), v(3))),
+    ]),
+    [0xd28001b0, 0xd2800131, 0x9b104400, 0xd65f03c0],
+  );
   for (final reverse in [false, true]) {
     final words = code([
       (v(2), ConstI64(64)),

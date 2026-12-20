@@ -166,7 +166,7 @@ final class _Lowering(
     }
     return LirFunction(
       function.declaration,
-      _adjacentLoads(_branchesOnComparisons(_selectReturns(_carriedChoices()))),
+      _adjacentLoads(_branchesOnComparisons(_carriedChoices())),
       signature: entry?.prototype?.registers ?? function.signature,
     );
   }

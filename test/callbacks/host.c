@@ -40,6 +40,14 @@ void post(Listener listener) {
 typedef void (*Notice)(int64_t);
 struct series { Notice send; int step; };
 
+void sequence(Notice start, Notice first, Notice second) {
+  start(1);
+  for (int i = 1; i <= 31; ++i) {
+    first(i);
+    second(i);
+  }
+}
+
 static void *publish(void *input) {
   struct series *s = input;
   for (int i = 1; i <= 4096; ++i) s->send(s->step * i);
