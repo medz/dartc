@@ -867,9 +867,11 @@ evaluate the receiver and index once, before the right operand.
 and native memory operations stay in source order on the caller thread.
 Local lookups with literal names are supported in closed executables.
 On Linux [glibc 2.34](https://sourceware.org/pipermail/libc-alpha/2021-July/129356.html)
-supplies the loader functions in libc. The ELF writer chooses dependencies
-from unresolved C references. A direct [`fmod`](https://man7.org/linux/man-pages/man3/fmod.3.html)
-import needs libm. Names passed to `dlsym` add no dependency.
+supplies the loader functions in libc. The ELF writer matches unresolved
+C function references against [the target's ABI lists](pub/dartc_linux/lib/src/providers.dart).
+A direct [`fmod`](https://man7.org/linux/man-pages/man3/fmod.3.html) import
+needs libm. A function available from libc alone needs no second provider.
+Names passed to `dlsym` add no dependency.
 A [process handle](https://man7.org/linux/man-pages/man3/dlopen.3.html)
 searches the symbols already visible to the process.
 
@@ -1015,10 +1017,13 @@ An object, static or shared library can allocate in its exported Dart bodies.
 C passes scalars, native addresses and by-value aggregates. It holds no
 Dart reference the collector must find. The collector walks
 Dart frames from the allocation outwards. A return address outside the
-frame table ends this segment. Before a potentially reentrant call, the
-caller saves the preserved register bank and links a frame record for the
-next segment. The collector resumes at that record without interpreting
-any C frame. Returning from C restores the preceding link. Each
+frame table ends this segment. A caller that can re-enter saves the
+preserved register bank and keeps its live roots in frame slots. Just
+before calling C it [publishes](pub/dartc_runtime/lib/src/callbacks.dart)
+its frame pointer and the return PC of that publication. This identifies
+the map of the suspended frame without changing the native call's
+argument or result convention. The collector resumes there without
+interpreting any C frame. Returning from C restores the preceding link. Each
 library has one heap and one export mutex, however many threads call it.
 Two libraries linked into one host keep separate heaps that share no
 objects, and their memory adds up. The export mutex orders every entry, so

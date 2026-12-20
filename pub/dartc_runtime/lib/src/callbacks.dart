@@ -3,42 +3,27 @@ part of '../dartc_runtime.dart';
 const suspendedFrames = 'dartc.suspended';
 // The link is zero or a word-aligned frame until the image releases its heap.
 const releasedFrames = -1;
-const nativeExitScope = 'dartc:exit';
+const suspendNative = (library: 'dartc:runtime', name: 'suspendNative');
+const resumeNative = (library: 'dartc:runtime', name: 'resumeNative');
 
-/// A collecting native call splits the Dart stack into segments. The first
-/// frame saves the complete preserved register bank. The next one publishes
-/// its caller's FP and return PC, so the collector resumes at that save map
-/// without ever following a C frame. Neither service holds managed arguments.
-List<LirFunction> nativeExit(Declaration exit, int arity) {
-  final invoke = (library: 'dartc:invoke', name: exit.name);
-  final save = WordBuilder(exit), call = WordBuilder(invoke);
-  final caller = save.block(arity), transfer = call.block(arity);
-  final link = caller.add(DataAddress(suspendedFrames));
-  final previous = caller.read(link, 0);
-  final result = caller.add(
-    CallDirect(invoke, caller.parameters, collects: true, capture: null),
-  );
-  caller.write(link, 0, previous);
-  caller.end = Return(result);
-
-  final top = transfer.add(DataAddress(suspendedFrames));
-  final record = transfer.add(StackSpace(24));
-  final frame = transfer.add(FrameAddress());
-  transfer
-    ..write(record, 0, transfer.read(top, 0))
-    ..write(record, 8, transfer.read(frame, 0))
-    ..write(record, 16, transfer.read(frame, 8))
-    ..write(top, 0, transfer.offset(record, 8))
-    ..end = Return(
-      transfer.add(
-        CallAddress(
-          transfer.parameters.first,
-          transfer.parameters.skip(1),
-          abi: const CallSignature(),
-        ),
-      ),
-    );
-  return [save.finish(), call.finish()];
+/// The return PC selects the map of the calling Dart frame. Copy that pair
+/// into the caller's record while both frames are live. Local roots are in
+/// slots and the complete preserved bank describes the older frames, so
+/// the collector never needs to follow a native frame or a native register.
+LirFunction nativeExit() {
+  final f = WordBuilder(suspendNative);
+  final b = f.block(1);
+  final record = b.parameters.single;
+  final top = b.add(DataAddress(suspendedFrames));
+  final previous = b.read(top, 0);
+  final frame = b.add(FrameAddress());
+  b
+    ..write(record, 0, previous)
+    ..write(record, 8, b.read(frame, 0))
+    ..write(record, 16, b.read(frame, 8))
+    ..write(top, 0, b.offset(record, 8))
+    ..end = Return(previous);
+  return f.finish();
 }
 
 const callbackState = 'dartc.callbacks';

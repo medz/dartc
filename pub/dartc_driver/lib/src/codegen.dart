@@ -10,7 +10,6 @@ final class _Codegen(
 }) {
   final symbols = <Declaration, String>{};
   final imports = <Declaration, String>{};
-  final _exits = <Declaration, int>{};
   final _literals = <String, String>{};
   Map<String, ConstantData> constants = const {};
   GeneralTags? general;
@@ -27,6 +26,8 @@ final class _Codegen(
             ...libraryServices,
             ...threadImports(linux: target.system == .linux, adaptive: false),
             claimWord: 1,
+            suspendNative: 1,
+            resumeNative: 1,
             currentThread: 0,
             sameThread: 2,
             decimalLine: 1,
@@ -162,7 +163,19 @@ final class _Codegen(
 
     final fragments = <Fragment>[if (entry != null) emit(entry)];
     await _drain(functions).map(lower).map(emit).forEach(fragments.add);
-    fragments.addAll(_exitCode(libraries, hostLinked));
+    if (heapCalls.collecting.contains(suspendNative)) {
+      final exit = nativeExit();
+      if (legal != null) verifyLir(exit, legal);
+      fragments.add(
+        _compileService(
+          target,
+          exit,
+          libraries,
+          symbol,
+          hostLinked: hostLinked,
+        ),
+      );
+    }
     return (
       (fragments: fragments..addAll(helpers), imports: libraries),
       entry == null ? mode : _Arguments.direct,

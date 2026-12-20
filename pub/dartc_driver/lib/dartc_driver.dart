@@ -340,13 +340,10 @@ final class ObjectPlan(
       abis,
       heap: heap.isNotEmpty,
       bindings: layout.bytes.isNotEmpty,
-      reentrant:
-          _code._exits.isNotEmpty ||
-          bodies.values.any(
-            (f) => f.blocks.any(
-              (b) => b.definitions.any((d) => d.$2 is ForeignCall),
-            ),
-          ),
+      reentrant: bodies.values.any(
+        (f) =>
+            f.blocks.any((b) => b.definitions.any((d) => d.$2 is ForeignCall)),
+      ),
       allReturn: roots.every(total.contains),
       pure: pure,
     );

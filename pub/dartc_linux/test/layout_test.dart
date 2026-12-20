@@ -9,15 +9,16 @@ void main() {
   test('shared images depend on libm only for direct imports', () {
     final text = TextSection(Uint8List(4), const {'entry': 0}, const []);
     for (final target in ElfMachine.values) {
-      for (final direct in [false, true]) {
-        final code = NativeObject(
-          text,
-          externals: ['dlopen', 'dlsym', 'readlink', if (direct) 'fmod'],
-        );
+      for (final (symbols, libc, libm) in [
+        (['dlopen', 'dlsym', 'readlink', 'frexp'], true, false),
+        (['dlsym', 'fmod'], true, true),
+        (['sqrt', 'ceil', 'hypotf'], false, true),
+      ]) {
+        final code = NativeObject(text, externals: symbols);
         final bytes = linkElfLibrary(code, target, name: 'lookup.so');
         final image = String.fromCharCodes(bytes);
-        expect(image, contains('libc.so.6\x00'));
-        expect(image.contains('libm.so.6\x00'), direct);
+        expect(image.contains('libc.so.6\x00'), libc);
+        expect(image.contains('libm.so.6\x00'), libm);
       }
     }
   });

@@ -426,6 +426,17 @@ final class _Lowering(
     ArgumentAt(:final list, :final index) => _argument(list, index),
     StaticCall(target: checkCallbackThread) => _checkOwner(),
     StaticCall(target: callbackStorage) => DataAddress(callbackScalars),
+    StaticCall(target: suspendNative, :final arguments) => CallDirect(
+      suspendNative,
+      arguments,
+      collects: true,
+      capture: null,
+    ),
+    StaticCall(target: resumeNative, :final arguments) => StoreWord(
+      _add(DataAddress(suspendedFrames)),
+      arguments.single,
+      .word,
+    ),
     StaticCall() => _call(id, operation),
     ConstructRecord(:final fields) => _construct(id, fields),
   };

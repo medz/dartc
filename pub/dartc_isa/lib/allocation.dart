@@ -55,6 +55,13 @@ base class RegisterAllocation(
   final buffers = <ValueId, int>{};
   var bufferBytes = 0, outgoingBytes = 0;
   bool get calls => _calls.isNotEmpty;
+  bool _addressesFrame = false;
+  bool get needsFrame =>
+      calls ||
+      _addressesFrame ||
+      saved.isNotEmpty ||
+      slots != 0 ||
+      bufferBytes != 0;
 
   final _uses = <ValueId, int>{};
   final _start = <BlockId, int>{}, _end = <BlockId, int>{};
@@ -62,6 +69,7 @@ base class RegisterAllocation(
   final _intervals = <ValueId, (int, int)>{};
   final _calls = <ValueId>{};
   final _preserve = <ValueId>{};
+  Set<ValueId>? _slotRoots;
   final _lastRead = <BlockId, Map<ValueId, int>>{};
   late final _liveIn = <BlockId, Set<ValueId>>{
     for (final block in function.blocks) block.id: {},
@@ -151,6 +159,11 @@ base class RegisterAllocation(
           if (operation
               case CallDirect(collects: true) || CallAddress(collects: true)) {
             roots[id] = live.where(references.contains).toList();
+            // A suspended call can resume the stack walk after this
+            // callee has returned. Its registers are no longer available.
+            if (operation is CallDirect && operation.capture == null) {
+              (_slotRoots ??= {}).addAll(roots[id]!);
+            }
           }
         }
         if (needed(id, operation)) {
@@ -211,6 +224,7 @@ base class RegisterAllocation(
       }
       for (final (id, operation) in block.definitions) {
         if (_producesDouble(operation)) doubles.add(id);
+        if (operation is FrameAddress) _addressesFrame = true;
         if (operation is StackArguments && operation.outgoing > outgoingBytes) {
           outgoingBytes = operation.outgoing;
         }
@@ -538,7 +552,9 @@ base class RegisterAllocation(
       final preserved = floating
           ? registers.preservedDoubles
           : registers.preserved;
-      final pool = crosses
+      final pool = _slotRoots?.contains(value) == true
+          ? const <int>[]
+          : crosses
           ? preserved
           : (floating ? registers.doubles : registers.words);
       final register =

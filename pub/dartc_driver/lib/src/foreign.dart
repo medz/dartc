@@ -1,69 +1,40 @@
 part of '../dartc_driver.dart';
 
 extension on ObjectPlan {
-  /// A native function can call back through any pointer it already holds.
-  /// Classify the whole closed image before identifying collecting callers.
+  /// A native call can re-enter through a pointer C already holds. Publish a
+  /// stack map before each such call and restore the link on return. The
+  /// foreign operation keeps its own ABI, including any stack arguments.
   void _nativeExits(Map<Declaration, MirFunction> bodies) {
-    MirOp suspend(Declaration owner, ForeignCall call) {
-      bool word(ForeignValue p) =>
-          p.storage.bytes == 8 &&
-          !p.indirect &&
-          p.stack == null &&
-          p.storage.format != .floating &&
-          p.storage.format != .aggregate;
-      final abi = call.prototype;
-      final count = call.arguments.length + 1;
-      if (!abi.arguments.every(word) ||
-          abi.result.storage.format != .none && !word(abi.result) ||
-          !_fits(count, const CallSignature())) {
-        throw _reason('reentrant native call outside the word ABI', owner);
-      }
-      final target = (library: nativeExitScope, name: 'call$count');
-      _code._exits[target] = count;
-      _code._signatures?[target] = count;
-      return StaticCall(target, [call.address, ...call.arguments]);
-    }
-
     bodies.updateAll((id, body) {
       bool calls(BasicBlock<MirOp> b) =>
           b.definitions.any((d) => d.$2 is ForeignCall);
       if (!body.blocks.any(calls)) return body;
-      return body.withBlocks([
-        for (final b in body.blocks)
-          if (calls(b))
-            BasicBlock(
-              b.id,
-              b.parameters,
-              [
-                for (final (v, op) in b.definitions)
-                  (v, op is ForeignCall ? suspend(id, op) : op),
-              ],
-              b.end,
-              cold: b.cold,
-            )
-          else
-            b,
-      ]);
-    });
-  }
-}
-
-extension on _Codegen {
-  Iterable<Fragment> _exitCode(Set<String> libraries, bool hostLinked) sync* {
-    for (final MapEntry(key: exit, value: count) in _exits.entries) {
-      final pair = nativeExit(exit, count);
-      final arities = {for (final fn in pair) fn.declaration: count};
-      for (final fn in pair) {
-        if (_signatures != null) verifyLir(fn, arities);
-        yield _compileService(
-          target,
-          fn,
-          libraries,
-          _serviceSymbol,
-          hostLinked: hostLinked,
-        );
+      var next = body.valueLimit;
+      // Successive exits from one activation never overlap. A nested entry
+      // gets its own frame and record.
+      final record = ValueId(next++);
+      BasicBlock<MirOp> wrap(BasicBlock<MirOp> b) {
+        final first = b == body.blocks.first;
+        if (!first && !calls(b)) return b;
+        final defs = <(ValueId, MirOp)>[if (first) (record, NewCells(3))];
+        for (final d in b.definitions) {
+          if (d.$2 is ForeignCall) {
+            final previous = ValueId(next++);
+            defs
+              ..add((previous, StaticCall(suspendNative, [record])))
+              ..add(d)
+              ..add((ValueId(next++), StaticCall(resumeNative, [previous])));
+          } else {
+            defs.add(d);
+          }
+        }
+        return BasicBlock(b.id, b.parameters, defs, b.end, cold: b.cold);
       }
-    }
+
+      final wrapped = body.withBlocks(body.blocks.map(wrap));
+      _code._verifyMir(wrapped, .libraryOptimization, closed: true);
+      return wrapped;
+    });
   }
 }
 

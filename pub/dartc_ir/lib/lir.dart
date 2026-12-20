@@ -95,7 +95,7 @@ final class StackArguments({final int outgoing = 0}) extends WordOp;
 final class DataAddress(final String symbol) extends WordOp;
 
 /// The frame record of this invocation: the caller's frame record and the
-/// return address. Valid only in a function that makes calls.
+/// return address. Using it requires a frame even in a leaf.
 final class FrameAddress() extends WordOp;
 
 /// The System V thread pointer. Distinct for concurrently live threads.
@@ -170,7 +170,7 @@ final class CallDirect(
   // A System V variadic call also passes the number of vector registers.
   final bool variadic = false,
   // Preserved word registers a stack walk needs in memory, by ABI
-  // index. Null requests the complete bank.
+  // index. Null requests the complete bank and local roots in frame slots.
   final Set<int>? capture = const {},
 }) extends WordOp {
   final List<ValueId> arguments = .unmodifiable(arguments);

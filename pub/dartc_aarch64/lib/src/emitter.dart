@@ -37,11 +37,7 @@ final class FunctionEmitter(
         ? pageStarts
         : {...pageStarts, ...isolated.keys},
   );
-  late final _framed =
-      _allocation.calls ||
-      _allocation.saved.isNotEmpty ||
-      _allocation.slots > 0 ||
-      _allocation.bufferBytes > 0;
+  late final _framed = _allocation.needsFrame;
   late final _bufferBase = 8 * (_allocation.saved.length + _allocation.slots);
   late final _outgoing = _allocation.outgoingBytes;
   late final _extra =

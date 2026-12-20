@@ -11,6 +11,7 @@ import 'package:dartc_object/elf.dart';
 import 'package:dartc_x86_64/dartc_x86_64.dart' show X64Assembler, Memory;
 
 part 'src/start.dart';
+part 'src/providers.dart';
 part 'src/elf_base_fixups.dart';
 part 'src/elf_layout.dart';
 part 'src/elf_machine.dart';
@@ -69,27 +70,16 @@ final class _ElfImage(
     return bytes - extent >= overhead ? extent : bytes;
   }();
 
-  // Only unresolved C references can require the math library. A name
-  // passed to dlsym is data. Neither its value nor the choice of handle
-  // can add anything to the process symbol table.
-  static const _mathImports = {
-    'acos',
-    'asin',
-    'atan',
-    'atan2',
-    'cos',
-    'exp',
-    'fmod',
-    'log',
-    'pow',
-    'sin',
-    'tan',
-  };
-
+  // The object has already removed local definitions. A name passed to
+  // dlsym is data, regardless of which handle the caller uses.
   late final _libraries = [
-    if (_imported.any((name) => !_mathImports.contains(name))) 'libc.so.6',
-    if (_imported.any(_mathImports.contains)) 'libm.so.6',
+    if (_imported.any((symbol) => !_needsLibm(symbol))) 'libc.so.6',
+    if (_imported.any(_needsLibm)) 'libm.so.6',
   ];
+  bool _needsLibm(String symbol) =>
+      _libm.contains(symbol) ||
+      machine == ElfMachine.x64 && _libmX64.contains(symbol);
+
   late final _imported = code.externals;
   late final _exported = code.exports.keys.toList();
   late final _fixups = [

@@ -4,9 +4,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-static int64_t enter(int64_t n) { return inner(n); }
-static int64_t again(int64_t n) { return outer(enter, n + 1); }
-static int64_t leave(int64_t n) { exit(0); }
+static int32_t enter(int32_t n) { return -inner(n); }
+static int32_t again(int32_t n) { return -outer(enter, n + 1); }
+static int32_t leave(int32_t n) { exit(0); }
 
 // On Darwin the image's release handler runs first. The C call which
 // started exit still has a live outer frame and owns the recursive lock.

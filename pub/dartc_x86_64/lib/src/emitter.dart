@@ -49,7 +49,7 @@ final class _Emitter(
   late final bytes =
       (8 * (alloc.saved.length + alloc.slots) + alloc.bufferBytes + 15) & -16;
   late final localBytes = bytes - 8 * alloc.saved.length;
-  late final framed = alloc.calls || bytes != 0;
+  late final framed = alloc.needsFrame;
 
   Fragment emit(String symbol) {
     _enter();

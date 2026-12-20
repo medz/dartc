@@ -2,12 +2,12 @@ import 'dart:ffi';
 
 import 'package:dartc/interop.dart';
 
-typedef Visit = Int64 Function(Int64);
+typedef Visit = Int32 Function(Int32);
 typedef Callback = Pointer<NativeFunction<Visit>>;
 
 final class Node(final int value, final Node? next);
 
-@Export<Visit>()
+@Export<Int64 Function(Int64)>()
 int inner(int n) {
   Node? head;
   for (var i = 0; i < n; i++) {
@@ -35,5 +35,5 @@ int outer(Callback callback, int n) {
     live = Node(i + 1, live);
   }
   final result = visit(n);
-  return sum(live, n) - result;
+  return sum(live, n) + result;
 }

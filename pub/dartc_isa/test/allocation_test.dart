@@ -4,6 +4,31 @@ import 'package:dartc_isa/allocation.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('a suspended frame owns both its roots and the older register bank', () {
+    const v = ValueId.new;
+    const suspend = (library: 'example', name: 'suspend');
+    final plan = RegisterAllocation(
+      LirFunction(
+        (library: 'example', name: 'outer'),
+        [
+          BasicBlock(
+            const BlockId(0),
+            [v(0)],
+            [
+              (v(1), CallDirect(suspend, [], collects: true, capture: null)),
+              (v(2), CallAddress(v(1), [])),
+            ],
+            Return(v(0)),
+          ),
+        ],
+        signature: const CallSignature(references: {0}, returnsReference: true),
+      ),
+      _bank,
+    );
+    expect(plan.saved, _bank.preserved);
+    expect(plan.safepoints[v(1)]!.single.isRegister, isFalse);
+  });
+
   test('a counted native call falls through to its next test', _nativeLoop);
   test('the updated arm reuses a loop value kept across a call', _loopJoin);
 

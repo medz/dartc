@@ -61,8 +61,7 @@ Set<Declaration> _collecting(
   final pending = [
     // The call itself needs a map as well as the callers of this body.
     ...imports.where(callers.containsKey),
-    for (final id in callers.keys)
-      if (id.library == nativeExitScope) id,
+    if (callers.containsKey(suspendNative)) suspendNative,
     if (callers.containsKey(updateProperty)) updateProperty,
     ...allocatingStringServices.where(callers.containsKey),
     for (final MapEntry(key: id, value: body) in bodies.entries)
