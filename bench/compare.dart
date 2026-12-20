@@ -155,11 +155,17 @@ Map<String, double> compareReferences(
   final expected = ExpectedOutput(File(oracle).readAsStringSync());
   final scratch = Directory.systemTemp.createTempSync('dartc-references-');
   try {
+    // Both launches of C must find the same executable-relative libraries.
+    final original = File(c).absolute;
+    final libraries = Directory('${original.parent.path}/lib');
+    if (libraries.existsSync()) {
+      Link('${scratch.path}/lib').createSync(libraries.path);
+    }
     final paths = [
-      File(c).absolute.path,
+      original.path,
       File(program).absolute.path,
       File(assembly).absolute.path,
-      File(c).copySync('${scratch.path}/control').path,
+      original.copySync('${scratch.path}/control').path,
     ];
     const names = ['c', 'dartc', 'assembly', 'control'];
     final name = File(program).uri.pathSegments.last;

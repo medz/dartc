@@ -5,26 +5,43 @@ import 'package:dartc_assets/dartc_assets.dart';
 import 'package:test/test.dart';
 
 /// The start of an ELF shared library for [machine].
-Uint8List _elf(int machine, {int type = 3}) {
+Uint8List _elf(int machine, {int type = 3, int osAbi = 0}) {
   final data = ByteData(64)
     ..setUint32(0, 0x7f454c46)
     ..setUint8(4, 2)
     ..setUint8(5, 1)
+    ..setUint8(7, osAbi)
     ..setUint16(16, type, .little)
     ..setUint16(18, machine, .little);
   return data.buffer.asUint8List();
 }
 
 /// The start of a Mach-O arm64 dynamic library, signed if [isSigned].
-Uint8List _machO({bool isSigned = true, int cpu = 0x0100000c}) {
-  final data = ByteData(48)
+Uint8List _machO({
+  bool isSigned = true,
+  int cpu = 0x0100000c,
+  List<int> platforms = const [1],
+}) {
+  final size = 24 * platforms.length + (isSigned ? 16 : 0);
+  final data = ByteData(32 + size)
     ..setUint32(0, 0xfeedfacf, .little)
     ..setUint32(4, cpu, .little)
     ..setUint32(12, 6, .little)
-    ..setUint32(16, 1, .little)
-    ..setUint32(20, 16, .little)
-    ..setUint32(32, isSigned ? 0x1d : 0x19, .little)
-    ..setUint32(36, 16, .little);
+    ..setUint32(16, platforms.length + (isSigned ? 1 : 0), .little)
+    ..setUint32(20, size, .little);
+  var offset = 32;
+  for (final platform in platforms) {
+    data
+      ..setUint32(offset, 0x32, .little)
+      ..setUint32(offset + 4, 24, .little)
+      ..setUint32(offset + 8, platform, .little);
+    offset += 24;
+  }
+  if (isSigned) {
+    data
+      ..setUint32(offset, 0x1d, .little)
+      ..setUint32(offset + 4, 16, .little);
+  }
   return data.buffer.asUint8List();
 }
 
@@ -43,7 +60,7 @@ void main() {
   tearDown(() => _work.deleteSync(recursive: true));
   group('--asset', _options);
   group('assembly', _assembly);
-  group('assembly', _refusals);
+  group('assembly', _headers);
   group('placement', _placement);
 }
 
@@ -128,7 +145,7 @@ void _assembly() {
   });
 
   test('lets two IDs place the same library', () {
-    final library = _file('libx.so', _elf(62));
+    final library = _file('libx.so', _elf(62, osAbi: 3));
     final assembly = assembleAssets(
       _demands(['a', 'b']),
       parseAssets(['a=$library', 'b=$library']),
@@ -136,11 +153,37 @@ void _assembly() {
     );
     expect(assembly.files.keys, ['lib/libx.so']);
   });
+
+  test('refuses two libraries placed under one name', () {
+    Directory('${_work.path}/other').createSync();
+    final first = _file('libx.so', _elf(62));
+    final second = _file('other/libx.so', _elf(62)..[63] = 1);
+    expect(
+      () => assembleAssets(
+        _demands(['a', 'b']),
+        parseAssets(['a=$first', 'b=$second']),
+        'linux_x64',
+      ),
+      throwsA(
+        isA<AssetFailure>().having(
+          (e) => e.message,
+          'message',
+          'Assets a and b both place lib/libx.so with different contents.',
+        ),
+      ),
+    );
+  });
 }
 
-void _refusals() {
+void _headers() {
   for (final (name, target, bytes, told) in [
     ('a missing file', 'linux_x64', null, 'does not exist.'),
+    (
+      'a FreeBSD library for the right CPU',
+      'linux_x64',
+      _elf(62, osAbi: 9),
+      'ELF x86-64 for OS ABI 9',
+    ),
     (
       'another architecture',
       'linux_x64',
@@ -167,6 +210,12 @@ void _refusals() {
       'libx is Mach-O x86-64',
     ),
     (
+      'a signed iOS library for the right CPU',
+      'macos_arm64',
+      _machO(platforms: [2]),
+      'Mach-O arm64 for platform 2',
+    ),
+    (
       'an unsigned Mach-O library',
       'macos_arm64',
       _machO(isSigned: false),
@@ -181,40 +230,21 @@ void _refusals() {
           isA<AssetFailure>().having(
             (e) => e.message,
             'message',
-            allOf(startsWith('Asset a: '), contains(told)),
+            allOf(startsWith('Asset a: '), contains(path), contains(told)),
           ),
         ),
       );
     });
   }
 
-  test('accepts a signed Mach-O arm64 library', () {
+  test('a library for both Catalyst and macOS can load on macOS', () {
+    final bytes = _machO(platforms: [6, 1]);
     final assembly = assembleAssets(
       _demands(['a']),
-      parseAssets(['a=${_file('libx.dylib', _machO())}']),
+      parseAssets(['a=${_file('libx.dylib', bytes)}']),
       'macos_arm64',
     );
     expect(assembly.files.keys, ['lib/libx.dylib']);
-  });
-
-  test('refuses two libraries placed under one name', () {
-    Directory('${_work.path}/other').createSync();
-    final first = _file('libx.so', _elf(62));
-    final second = _file('other/libx.so', _elf(62)..[63] = 1);
-    expect(
-      () => assembleAssets(
-        _demands(['a', 'b']),
-        parseAssets(['a=$first', 'b=$second']),
-        'linux_x64',
-      ),
-      throwsA(
-        isA<AssetFailure>().having(
-          (e) => e.message,
-          'message',
-          'Assets a and b both place lib/libx.so with different contents.',
-        ),
-      ),
-    );
   });
 }
 
@@ -242,5 +272,48 @@ void _placement() {
       ..writeAsStringSync('old');
     assembly.placeBeside(executable);
     expect(File('${_work.path}/out/lib/libx.so').readAsBytesSync(), _elf(62));
+  });
+
+  test('distinct names must also be distinct on the output volume', () {
+    Directory('${_work.path}/other').createSync();
+    final upper = _file('other/LIBX.so', _elf(62)..[63] = 1);
+    final both = assembleAssets(
+      _demands(['a', 'b']),
+      parseAssets(['a=${_work.path}/libx.so', 'b=$upper']),
+      'linux_x64',
+    );
+    final directory = Directory('${_work.path}/out/lib');
+    if (File('${_work.path}/LIBX.so').existsSync()) {
+      expect(() => both.placeBeside(executable), throwsA(isA<AssetFailure>()));
+      expect(directory.listSync(), isEmpty);
+    } else {
+      both.placeBeside(executable);
+      expect(File('${directory.path}/libx.so').readAsBytesSync().last, 0);
+      expect(File('${directory.path}/LIBX.so').readAsBytesSync().last, 1);
+    }
+  });
+
+  test('a failed rename identifies the asset and leaves no staging file', () {
+    final destination = Directory('${_work.path}/out/lib/libx.so')
+      ..createSync(recursive: true);
+    expect(
+      () => assembly.placeBeside(executable),
+      throwsA(
+        isA<AssetFailure>().having(
+          (e) => e.message,
+          'message',
+          allOf(
+            startsWith('Asset a: '),
+            contains('lib/libx.so'),
+            contains(destination.path),
+            contains('OS Error'),
+          ),
+        ),
+      ),
+    );
+    expect(destination.parent.listSync().map((f) => f.path), [
+      destination.path,
+    ]);
+    expect(destination.existsSync(), isTrue);
   });
 }

@@ -35,7 +35,7 @@ const _elfX64 = 62, _elfAarch64 = 183;
 
 /// What is wrong with the ELF shared library in [data] for [machine].
 _Mismatch? _elf(ByteData data, int machine) {
-  if (data.lengthInBytes < 20 || data.getUint32(0) != 0x7f454c46) {
+  if (data.lengthInBytes < 64 || data.getUint32(0) != 0x7f454c46) {
     return _Other('not an ELF file');
   }
   if (data.getUint8(4) != 2 || data.getUint8(5) != 1) {
@@ -50,11 +50,17 @@ _Mismatch? _elf(ByteData data, int machine) {
   };
   if (found != machine) return _Other('ELF $architecture');
   if (type != 3) return _Other('an ELF $architecture file of type $type');
+  // EI_OSABI can be generic (System V) or name the GNU extensions on Linux.
+  final osAbi = data.getUint8(7);
+  if (osAbi != 0 && osAbi != 3) {
+    return _Other('ELF $architecture for OS ABI $osAbi');
+  }
   return null;
 }
 
 const _machOMagic = 0xfeedfacf, _universalMagic = 0xcafebabe;
 const _arm64 = 0x0100000c, _dylib = 6, _codeSignature = 0x1d;
+const _buildVersion = 0x32, _macos = 1;
 
 /// What is wrong with the Mach-O arm64 dynamic library in [data], which may
 /// be universal.
@@ -87,12 +93,41 @@ _Mismatch? _thinMachO(ByteData data) {
   final type = data.getUint32(12, .little);
   if (type != _dylib) return _Other('a Mach-O arm64 file of type $type');
   final count = data.getUint32(16, .little);
+  final end = 32 + data.getUint32(20, .little);
+  if (end > data.lengthInBytes) return _Other('a truncated Mach-O file');
+  var signed = false;
+  int? platform;
   var at = 32;
-  for (var i = 0; i < count && at + 8 <= data.lengthInBytes; i++) {
-    if (data.getUint32(at, .little) == _codeSignature) return null;
+  for (var i = 0; i < count; i++) {
+    if (at + 8 > end) return _Other('a truncated Mach-O load command');
+    final command = data.getUint32(at, .little);
     final size = data.getUint32(at + 4, .little);
-    if (size < 8) break;
+    final minimum = switch (command) {
+      _buildVersion => 24,
+      _codeSignature => 16,
+      _ => 8,
+    };
+    if (size < minimum || at + size > end) {
+      return _Other('a malformed Mach-O load command');
+    }
+    if (command == _codeSignature) signed = true;
+    // An image can target more than one platform. A macOS declaration
+    // suffices, regardless of its position relative to the signature.
+    if (platform != _macos) {
+      platform = switch (command) {
+        _buildVersion => data.getUint32(at + 8, .little),
+        // LC_VERSION_MIN_* precedes LC_BUILD_VERSION.
+        0x24 => _macos,
+        0x25 => 2, // iOS
+        0x2f => 3, // tvOS
+        0x30 => 4, // watchOS
+        _ => platform,
+      };
+    }
     at += size;
   }
-  return _MissingSignature();
+  if (platform != null && platform != _macos) {
+    return _Other('Mach-O arm64 for platform $platform');
+  }
+  return signed ? null : _MissingSignature();
 }

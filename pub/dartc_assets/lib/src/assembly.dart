@@ -21,23 +21,47 @@ final class AssetFailure(final String message) implements Exception {
 }
 
 /// The files that an executable loads, and what was done for each asset ID.
-final class AssetAssembly(
+final class AssetAssembly._(
   /// The files, by their paths relative to the executable's directory.
   final Map<String, Uint8List> files,
 
   /// A line for each asset ID, sorted by ID.
   final List<String> report,
+
+  /// The first ID that required each bundled file.
+  final Map<String, String> _owners,
 ) {
   /// Writes the files beside [executable], replacing any of the same names.
   void placeBeside(String executable) {
+    if (files.isEmpty) return;
     final directory = File(executable).absolute.parent.path;
-    for (final MapEntry(key: name, value: bytes) in files.entries) {
-      final file = File('$directory/$name');
-      file.parent.createSync(recursive: true);
-      // Replaces the file only once it is complete.
-      final staged = File('${file.path}.tmp-$pid')
-        ..writeAsBytesSync(bytes, flush: true);
-      staged.renameSync(file.path);
+    var name = files.keys.first;
+    try {
+      final lib = Directory('$directory/lib')..createSync(recursive: true);
+      // Let the destination volume decide which names alias one another.
+      // Claim all names in a private directory before replacing any library.
+      final stage = lib.createTempSync('.dartc-');
+      try {
+        final staged = <String, File>{};
+        for (final entry in files.entries) {
+          name = entry.key;
+          final leaf = name.substring(name.lastIndexOf('/') + 1);
+          staged[name] = File('${stage.path}/$leaf')
+            ..createSync(exclusive: true)
+            ..writeAsBytesSync(entry.value, flush: true);
+        }
+        for (final entry in staged.entries) {
+          name = entry.key;
+          entry.value.renameSync('$directory/$name');
+        }
+      } finally {
+        stage.deleteSync(recursive: true);
+      }
+    } on FileSystemException catch (error) {
+      throw AssetFailure(
+        'Asset ${_owners[name]}: cannot place $name ($directory/$name): '
+        '${error.osError ?? error.message}',
+      );
     }
   }
 }
@@ -80,7 +104,7 @@ AssetAssembly assembleAssets(
     if (supply is! LibraryFile) continue;
     final bytes = _read(id, supply.path);
     if (libraryMismatch(bytes, supply.name, target) case final reason?) {
-      throw AssetFailure('Asset $id: $reason');
+      throw AssetFailure('Asset $id: $reason (${supply.path})');
     }
     final name = 'lib/${supply.name}';
     if (files[name] case final other? when !_same(other, bytes)) {
@@ -92,15 +116,17 @@ AssetAssembly assembleAssets(
     files[name] = bytes;
     owners[name] ??= id;
   }
-  return AssetAssembly(files, report);
+  return AssetAssembly._(files, report, owners);
 }
 
 Uint8List _read(String id, String path) {
-  final file = File(path);
-  if (!file.existsSync()) {
+  try {
+    return File(path).readAsBytesSync();
+  } on PathNotFoundException {
     throw AssetFailure('Asset $id: $path does not exist.');
+  } on FileSystemException catch (error) {
+    throw AssetFailure('Asset $id: $path: ${error.osError ?? error.message}');
   }
-  return file.readAsBytesSync();
 }
 
 bool _same(Uint8List a, Uint8List b) {

@@ -70,6 +70,26 @@ void main() {
       File('$program-strict').readAsBytesSync(),
       File(program).readAsBytesSync(),
     );
+
+    // An unused supply neither reads the missing file nor adds a lookup.
+    final unused = await command([
+      main,
+      '--asset',
+      'extra=${work.path}/missing',
+      '--report-assets',
+      '-o',
+      '$program-unused',
+    ]);
+    expect(unused, (
+      code: 0,
+      output: 'extra: not referenced, left out\n',
+      errors: '',
+    ));
+    expect(
+      File('$program-unused').readAsBytesSync(),
+      File(program).readAsBytesSync(),
+    );
+    expect(Directory('${work.path}/lib').existsSync(), isFalse);
   }, tags: 'native');
 
   test('inlining preserves a catch that uses the error', () async {
@@ -181,54 +201,127 @@ void main(List<String> args) => print(odds(args));
   );
 
   group('code assets', () {
-    test('a bundled library is found beside the moved executable', () async {
-      final name = target.system == .macos ? 'libadd.dylib' : 'libadd.so';
+    final name = target.system == .macos ? 'lib add.dylib' : 'lib add.so';
+    final system = target.system == .macos
+        ? '/usr/lib/libSystem.B.dylib'
+        : 'libc.so.6';
+
+    Future<String> buildAsset({required bool strict}) async {
       final library = '${work.path}/$name';
       final compiled = await command([
         File('test/assets/add.dart').absolute.path,
         '--kind',
         'shared',
+        if (strict) '--only-ssa',
+        '--report-backend',
         '-o',
         library,
       ]);
       expect(compiled.code, 0, reason: compiled.errors);
+      expect(
+        compiled.output,
+        'backend=ssa target=${target.label.replaceAll('_', '-')}\n',
+      );
+      return library;
+    }
+
+    test('a bundled library is found beside the moved executable', () async {
+      final library = await buildAsset(strict: false);
       final out = Directory('${work.path}/out')..createSync();
       final built = await command([
         File('test/assets/program.dart').absolute.path,
+        '--no-hooks',
+        '--asset',
+        'explicit=process',
         '--asset',
         'package:example/add=$library',
         '--asset',
-        'package:example/unused=$library',
+        'package:example/unused=${work.path}/missing',
         '--report-assets',
         '-o',
         '${out.path}/program',
       ]);
       expect(built.code, 0, reason: built.errors);
       expect(built.output.split('\n'), [
+        'explicit: the process',
         'package:example/add: lib/$name, from $library',
         'package:example/unused: not referenced, left out',
+        'unsupplied: no supply, looked up in the process',
         '',
       ]);
+      File(library).deleteSync();
       final moved = out.renameSync('${work.path}/a path with spaces');
       final program = '${moved.path}/program';
       final run = await Process.run(program, const []);
       expect(
         (run.exitCode, run.stdout),
-        (0, '5\ntrue\n'),
+        (0, '142\n42\n42\n5\ntrue\n'),
         reason: '${run.stderr}',
       );
       File('${moved.path}/lib/$name').deleteSync();
       // The executable's path with links resolved, as on macOS for /var.
       final real = moved.resolveSymbolicLinksSync();
       final missing = await Process.run(program, const []);
+      final message =
+          "Couldn't load asset package:example/add, "
+          'placed at lib/$name ($real/lib/$name): ';
       expect(missing.exitCode, isNot(0));
+      expect(missing.stdout, isEmpty);
+      expect(missing.stderr, matches('${RegExp.escape(message)}\\S'));
+    }, tags: 'native');
+
+    test('codeAsset uses its ID and shares the loaded image', () async {
+      final library = await buildAsset(strict: true);
+      final output = '${work.path}/out/program';
+      const missing = 'dartc_missing_library';
+      final built = await command([
+        File('test/assets/code_asset.dart').absolute.path,
+        '--no-hooks',
+        '--asset',
+        'bundle=$library',
+        '--asset',
+        'c=process',
+        '--asset',
+        'libc=system:$system',
+        '--asset',
+        'broken=system:$missing',
+        '--report-assets',
+        '-o',
+        output,
+      ]);
+      expect(built.code, 0, reason: built.errors);
       expect(
-        missing.stderr,
-        contains(
-          "Couldn't load asset package:example/add, placed at lib/$name "
-          '($real/lib/$name): ',
-        ),
+        built.output.split('\n'),
+        containsAllInOrder([
+          'broken: the system library $missing',
+          'bundle: lib/$name, from $library',
+          'c: the process',
+          'libc: the system library $system',
+        ]),
       );
+      expect(Directory('${work.path}/out/lib').listSync().map((f) => f.path), [
+        '${work.path}/out/lib/$name',
+      ]);
+      for (final id in ['bundle', 'libc', 'c']) {
+        final result = await runTestProgram(output, arguments: [id]);
+        expect(result, (
+          exitCode: 0,
+          stdout: id == 'bundle' ? '142\ntrue\n242\n' : '42\ntrue\n42\n',
+          stderr: '',
+        ), reason: id);
+      }
+      final failure =
+          "Couldn't load asset broken, "
+          'from the system library $missing ($missing): ';
+      for (final (id, reason) in [
+        ('absent', contains("No asset with id 'absent' found.")),
+        ('broken', matches('${RegExp.escape(failure)}\\S')),
+      ]) {
+        final result = await runTestProgram(output, arguments: [id]);
+        expect(result!.exitCode, isNot(0));
+        expect(result.stdout, isEmpty);
+        expect(result.stderr, reason);
+      }
     }, tags: 'native');
 
     test('a missing library file is refused, and nothing written', () async {
@@ -248,25 +341,6 @@ void main(List<String> args) => print(odds(args));
       expect(File(program).existsSync(), isFalse);
     });
   });
-
-  test('DynamicLibrary.codeAsset finds the process', () async {
-    final program = '${work.path}/program';
-    final built = await command([
-      File('test/assets/code_asset.dart').absolute.path,
-      '--asset',
-      'c=process',
-      '-o',
-      program,
-    ]);
-    expect(built.code, 0, reason: built.errors);
-    expect(Directory('${work.path}/lib').existsSync(), isFalse);
-    final run = await Process.run(program, const []);
-    expect(
-      (run.exitCode, run.stdout),
-      (0, 'true\ntrue\n'),
-      reason: '${run.stderr}',
-    );
-  }, tags: 'native');
 
   test("a dependency's build hook supplies its library, and is kept", () async {
     final dependency = Directory('test/hooks/c_add').absolute;
@@ -312,6 +386,10 @@ void main() => print(add(2, 3));
 
   for (final (arguments, told) in [
     (['--asset', 'x'], 'Expected --asset <id>=<supply>: x'),
+    (
+      ['--asset', 'x=process', '--asset', 'x=system:z'],
+      '--asset x is given twice.',
+    ),
     (['--asset', 'x=process', '--kind', 'shared'], 'are for executables.'),
     (['--no-hooks', '--kind', 'shared'], 'are for executables.'),
   ]) {

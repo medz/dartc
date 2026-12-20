@@ -267,10 +267,31 @@ dartc <source.dart> -o <output> [options]
 | `--only-ssa` | Require the entire output to use SSA. Report unsupported code at its source position and write nothing. |
 | `--parallel` | Experimental. Let generated SSA code run independent work on native threads. The work and the CPUs available at run time determine the thread count. Off by default. |
 | `--report-backend` | Report the output's target, actual backend (`ssa`, `mixed` or `legacy`) and any fallback reason. |
-| `--asset <id>=<supply>` | Supply the code asset that `@Native` functions or `DynamicLibrary.codeAsset` name by `<id>`: a dynamic library file, which is copied to `lib/` beside the executable, `system:<name>` for a library the system loads by name, or `process`. Repeatable. An ID with no supply is looked up in the process. |
+| `--asset <id>=<supply>` | Supply a dynamic library file, `system:<name>` for a library the system loads by name, or `process` for symbols in the running process. Repeat once per ID. A duplicate ID is an error. |
 | `--no-hooks` | Run no build hooks. By default dartc compiles and runs the `hook/build.dart` of every package the program depends on, as `dart run` does, with no Dart SDK, and places the code assets they supply; `--asset` wins for the same ID. |
 | `--report-assets` | Report the build hooks that ran or were reused, and each code asset ID the executable references and where it is found. |
 | `--target <target>` | Select an output platform. Defaults to the host. |
+
+### Code assets
+
+```sh
+dartc bin/server.dart -o out/server --no-hooks --report-assets \
+  --asset package:dox_http_server/src/tls.dart=build/libdox_tls.dylib
+```
+
+Move `out/server` together with `out/lib/`. Files are checked against the
+target and copied there under their original names. The program locates them
+relative to the executable. A failed load of a supplied library reports the
+asset ID, location and system error.
+
+[`@Native`](src/sdk/std/lib/ffi/ffi.dart#L2726-L2763) uses its explicit
+`assetId`, then the library's `@DefaultAsset`, then its URI. Without a supply
+the symbol is looked up in the process. A symbol absent from a successfully
+loaded library can also [resolve there](src/sdk/std/lib/ffi/ffi.dart#L2683-L2691).
+[`DynamicLibrary.codeAsset(id)`](src/sdk/std/lib/ffi/dynamic_library.dart#L37-L51)
+requires a supplied ID. The current compiler keeps every supply when it
+reaches this call, even for a literal ID. [SSA asset tracking](https://github.com/medz/dartc/issues/369)
+remains open.
 
 ### Native parallelism
 
