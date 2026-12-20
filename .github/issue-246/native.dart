@@ -85,10 +85,11 @@ void shortRun(
   String expected,
   bool hot, {
   int work = 1,
+  int rounds = 11,
 }) {
   final control = File(arms.c).copySync('${arms.c}-control').path;
   final paths = [arms.c, arms.dartc, arms.assembly, control];
-  for (var i = -1; i < 11; i++) {
+  for (var i = -1; i < rounds; i++) {
     for (final j in benchOrder(i < 0 ? 0 : i, 4)) {
       final r = observe([paths[j], ...args], timer: timerFor(hot));
       check(r.code == 0 && r.out == expected, [paths[j], r]);
