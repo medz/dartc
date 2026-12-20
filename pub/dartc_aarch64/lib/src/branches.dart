@@ -72,7 +72,7 @@ extension on FunctionEmitter {
         function.parameters,
         function.signature,
       ))
-        parameter: register,
+        parameter: .inRegister(register),
     };
     _branch(end.condition, end.yes, end.no, rest);
     _incoming = null;

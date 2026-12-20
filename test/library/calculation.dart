@@ -1,5 +1,12 @@
 import 'dart:math';
 
+// The early return tests the incoming floating-point argument before
+// the other path constructs a frame for pow.
+double guarded(double x) {
+  if (x == 2.0) return 9.0;
+  return sqrt(pow(x, 2.0));
+}
+
 void main(List<String> args) {
   final n = args.length;
   final x = sqrt(n);
@@ -13,4 +20,5 @@ void main(List<String> args) {
   print(pow(x, 3).remainder(1.5));
   print(pow(x, 3) % 3);
   print(cos(sin(0)));
+  print(guarded(x));
 }

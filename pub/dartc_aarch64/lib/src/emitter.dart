@@ -58,7 +58,7 @@ final class FunctionEmitter(
 
   /// The registers parameters arrive in, read while the guard of an early
   /// return runs before the frame is built.
-  Map<ValueId, int>? _incoming;
+  Map<ValueId, Location>? _incoming;
 
   /// Whether the block being emitted returns without a frame to restore.
   var _frameless = false;
@@ -300,12 +300,11 @@ final class FunctionEmitter(
 
   /// The register that has [value], using [scratch] if it is not in one.
   int _read(ValueId value, int scratch) {
-    if (_incoming?[value] case final register?) return register;
     if (_allocation.constants[value] case final bits?) {
       _constant(scratch, bits);
       return scratch;
     }
-    final at = _allocation.locations[value]!;
+    final at = _incoming?[value] ?? _allocation.locations[value]!;
     if (at.isRegister) {
       if ((at.register < d0) == (scratch < d0)) return at.register;
       _words.add(move(scratch, at.register));

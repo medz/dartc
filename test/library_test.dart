@@ -182,8 +182,8 @@ void main() {
         errors: '',
       ));
       for (final (count, output) in [
-        (0, 'Infinity\n0\n1.0\n0.0\n0.0\n-0.0\n0.0\n0.0\n0.0\n1.0\n'),
-        (4, '16\n64\n16.0\n1.0\n0.5\n-8.0\n8.0\n0.5\n2.0\n1.0\n'),
+        (0, 'Infinity\n0\n1.0\n0.0\n0.0\n-0.0\n0.0\n0.0\n0.0\n1.0\n0.0\n'),
+        (4, '16\n64\n16.0\n1.0\n0.5\n-8.0\n8.0\n0.5\n2.0\n1.0\n9.0\n'),
       ]) {
         final run = await Process.run(executable, List.filled(count, 'x'));
         expect(
