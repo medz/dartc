@@ -143,10 +143,14 @@ Fragment _compileService(
 );
 
 /// Follow references from the actual code, omitting constants removed
-/// by optimization. Shared children have one read-only symbol.
-(Map<String, Uint8List>, Map<String, DataFragment>) _objects(
+/// by optimization. Shared children have one read-only symbol. The asset
+/// index, if any, already contains only reachable placements.
+(Map<String, Uint8List>, Map<String, DataFragment>) _commandConstants(
   Set<String> called,
   Map<String, ConstantData> pool,
+  Map<String, String> literals,
+  Map<String, Uint8List> services,
+  Uint8List? index,
 ) {
   final plain = <String, Uint8List>{};
   final data = <String, DataFragment>{};
@@ -179,27 +183,25 @@ Fragment _compileService(
       data[name] = DataFragment(bytes, pointers, writable: false, alignment: 8);
     }
   }
-  return (plain, data);
+  return (
+    {
+      for (final e in literals.entries)
+        if (called.contains(e.value)) e.value: textConstant(e.key),
+      ...services,
+      ...plain,
+      _assetIndex: ?index,
+    },
+    data,
+  );
 }
 
-Map<String, Uint8List> _texts(
-  Map<String, String> literals,
-  Set<String> called,
-) => {
-  for (final e in literals.entries)
-    if (called.contains(e.value)) e.value: textConstant(e.key),
-};
-
-/// Link a closed command with borrowed arguments.
-CommandImage _linkCommand(
+/// Assemble a closed command with borrowed arguments and its entry symbol.
+(NativeObject, String) _commandObject(
   Target target,
   CompiledCode code,
   Declaration main,
   String Function(Declaration) symbolOf, {
-  required Map<String, int> assetStorage,
-  required bool opensProcess,
-  required String identifier,
-  required bool namesFunctions,
+  required _AssetImage assets,
   required _Arguments mode,
   required int? lineBytes,
   required InitialGrant? grant,
@@ -245,29 +247,28 @@ CommandImage _linkCommand(
     contract: contract,
     privateFunctions: private..remove(start),
   );
-  final (plain, pointers) = _objects(called, constants);
+  final (plain, pointers) = _commandConstants(
+    called,
+    constants,
+    literals,
+    image.constants,
+    assets.index,
+  );
   final object = NativeObject(
     image.text,
     alignment: 8,
     externals: imports,
-    constants: {..._texts(literals, called), ...image.constants, ...plain},
+    constants: plain,
     objects: {bindingData: ?backed, ...pointers},
     // Keep the Mach-O heap first for _compileFunction's single ADRP.
     zeroFill: {
       ...image.zeroFill,
       if (backed == null && bindings.bytes.isNotEmpty)
         bindingData: bindings.bytes.length,
-      ...assetStorage,
+      ...assets.storage,
     },
   );
-  return linkNativeExecutable(
-    object,
-    target,
-    opensProcess: opensProcess,
-    identifier: identifier,
-    namesFunctions: namesFunctions,
-    entry: image.entry!,
-  );
+  return (object, image.entry!);
 }
 
 /// The C entry receives int argc and char **argv. Exclude the executable

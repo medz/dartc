@@ -42,27 +42,22 @@ extension on _Codegen {
     );
     contract?._checkBodies(symbols, code.fragments, aliases);
     String symbol(Declaration id) => symbols[id] ?? _serviceSymbol(id);
-    final (:storage, :namedOnly) = _assets.emit(
+    final assets = _assets.emit(
       code,
       demands,
       target,
       _literal,
       (fn) => _compileService(target, fn, code.imports, symbol),
     );
-    return _linkCommand(
+    final (object, entry) = _commandObject(
       target,
       code,
       root,
       symbol,
-      assetStorage: storage,
-      opensProcess:
-          !namedOnly ||
-          bodies.values.any((f) => f.callees.contains(openLibrary)),
+      assets: assets,
       mode: mode,
       grant: grant,
       lineBytes: lineBytes,
-      identifier: identifier,
-      namesFunctions: namesFunctions,
       literals: _literals,
       constants: constants,
       general: general,
@@ -70,6 +65,16 @@ extension on _Codegen {
       contract: contract,
       layouts: heap.isEmpty || frames ? null : heap,
       collectsAlways: collectsAlways,
+    );
+    return linkNativeExecutable(
+      object,
+      target,
+      entry: entry,
+      identifier: identifier,
+      namesFunctions: namesFunctions,
+      opensProcess:
+          !assets.namedOnly ||
+          bodies.values.any((f) => f.callees.contains(openLibrary)),
     );
   };
 }

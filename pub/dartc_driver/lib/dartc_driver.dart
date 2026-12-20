@@ -65,6 +65,7 @@ export 'src/runtime_sources.dart' show readRuntimePatches;
 
 part 'src/binding_flow.dart';
 part 'src/assets.dart';
+part 'src/asset_index.dart';
 part 'src/asset_loader.dart';
 part 'src/bridge.dart';
 part 'src/linux_stack.dart';

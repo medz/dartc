@@ -15,6 +15,17 @@ const _darwinErrno = (library: 'libc', name: '__error');
 const _linuxErrno = (library: 'libc', name: '__errno_location');
 const _systemError = (library: 'libc', name: 'strerror');
 
+typedef _Description = void Function(WordBlock, String);
+
+String _loadMessage(String id, CodeSupply supply) {
+  final where = switch (supply) {
+    LibraryFile(:final name) => 'placed at lib/$name',
+    SystemLibrary(:final name) => 'from the system library $name',
+    InProcess() => 'from the process',
+  };
+  return "Couldn't load asset $id, $where";
+}
+
 const _loaderCalls = {
   _assetPath: 3,
   _executablePath: 2,
@@ -40,6 +51,7 @@ final class _AssetLoader(
 ) {
   final storage = <String, int>{};
   final paths = <String, String>{};
+  Uint8List? index;
   bool opensProcess = false;
 
   ValueId _name(WordBlock b, String text) =>
@@ -85,32 +97,10 @@ final class _AssetLoader(
       missing,
       failed,
       report,
-      "Couldn't resolve $symbol for asset $id",
+      (b, end) => _text(b, "Couldn't resolve $symbol for asset $id$end"),
     );
     failed.end = Return(zero);
     done.end = Return(done.parameters.single);
-    return f.finish();
-  }
-
-  /// Only a runtime ID has to search. All comparisons use the exact UTF-8
-  /// spelling. Each miss drops one candidate.
-  LirFunction select(Declaration d, Map<String, Declaration> choices) {
-    final f = WordBuilder(d);
-    var test = f.block(2);
-    final [id, report] = test.parameters;
-    for (final entry in choices.entries) {
-      final next = f.block(), match = f.block();
-      final key = _name(test, entry.key);
-      final cmp = test.add(CallDirect(_compareId, [id, key]));
-      test.end = Branch(
-        test.add(ZeroExtendI32(cmp)),
-        next.edge(),
-        match.edge(),
-      );
-      match.end = Return(match.add(CallDirect(entry.value, [report])));
-      test = next;
-    }
-    _missing(f, test, report, id);
     return f.finish();
   }
 
@@ -121,47 +111,76 @@ final class _AssetLoader(
       _missing(f, start, report, _name(start, id));
       return f.finish();
     }
-    final zero = start.number(0);
     final failed = f.block()..cold = true;
-    failed.end = Return(zero);
+    failed.end = Return(start.number(0));
     var load = start;
-    final ValueId path;
-    var message = "Couldn't load asset $id, ";
+    final ValueId? path;
+    final message = _loadMessage(id, supply);
+    void describe(WordBlock b, String end) => _text(b, '$message$end');
     switch (supply) {
       case LibraryFile(:final name):
         final file = 'lib/$name';
-        message += 'placed at $file';
         final slot = paths.putIfAbsent(
           file,
           () => 'dartc.path.${paths.length}',
         );
         storage[slot] = 8;
         final location = start.add(DataAddress(slot));
-        final cached = start.add(LoadWord(location, .word));
-        final locate = f.block(), error = f.block()..cold = true;
-        load = f.block(1);
-        start.end = Branch(cached, load.edge([cached]), locate.edge());
-        final full = locate.add(
-          CallDirect(_assetPath, [
-            location,
-            _name(locate, file),
-            locate.number(utf8.encode(file).length + 1),
-          ]),
+        load = _bundled(
+          f,
+          start,
+          failed,
+          report,
+          location,
+          describe,
+          (b) => (_name(b, file), b.number(utf8.encode(file).length + 1)),
         );
-        locate.end = Branch(full, load.edge([full]), error.edge());
-        _failure(f, error, failed, report, message, directory: true);
         path = load.parameters.single;
       case SystemLibrary(:final name):
-        message += 'from the system library $name';
         path = _name(start, name);
       case InProcess():
         opensProcess = true;
-        message += 'from the process';
-        path = zero;
+        path = null;
     }
+    return _load(f, load, failed, report, path, describe);
+  }
+
+  WordBlock _bundled(
+    WordBuilder f,
+    WordBlock start,
+    WordBlock failed,
+    ValueId report,
+    ValueId location,
+    _Description describe,
+    (ValueId, ValueId) Function(WordBlock) suffix,
+  ) {
+    final cached = start.add(LoadWord(location, .word));
+    final locate = f.block();
+    final error = f.block()..cold = true;
+    final load = f.block(1);
+    start.end = Branch(cached, load.edge([cached]), locate.edge());
+    final (name, size) = suffix(locate);
+    final full = locate.add(CallDirect(_assetPath, [location, name, size]));
+    locate.end = Branch(full, load.edge([full]), error.edge());
+    _failure(f, error, failed, report, describe, directory: true);
+    return load;
+  }
+
+  LirFunction _load(
+    WordBuilder f,
+    WordBlock load,
+    WordBlock failed,
+    ValueId report,
+    ValueId? path,
+    _Description describe, {
+    bool mayBeProcess = false,
+  }) {
     // RTLD_LAZY | RTLD_LOCAL. The native loader owns reference counts.
     final handle = load.add(
-      CallDirect(openLibrary, [path, load.number(macos ? 5 : 1)]),
+      CallDirect(openLibrary, [
+        path ?? load.number(0),
+        load.number(macos ? 5 : 1),
+      ]),
     );
     final done = f.block(), error = f.block()..cold = true;
     load.end = Branch(handle, done.edge(), error.edge());
@@ -171,8 +190,10 @@ final class _AssetLoader(
       error,
       failed,
       report,
-      message,
-      path: supply is InProcess ? null : path,
+      describe,
+      path: mayBeProcess && path != null
+          ? error.add(SelectI64(path, path, _name(error, 'process')))
+          : path,
     );
     return f.finish();
   }
@@ -193,7 +214,7 @@ final class _AssetLoader(
     WordBlock start,
     WordBlock failed,
     ValueId report,
-    String message, {
+    _Description describe, {
     ValueId? path,
     bool directory = false,
   }) {
@@ -208,7 +229,7 @@ final class _AssetLoader(
     } else {
       cause = b.add(CallDirect(_loadError, []));
     }
-    _text(b, path == null ? '$message: ' : '$message (');
+    describe(b, path == null ? ': ' : ' (');
     if (path != null) {
       _write(b, path);
       _text(b, '): ');

@@ -1,6 +1,11 @@
 part of '../dartc_driver.dart';
 
 typedef _Request = ({String? id, String? symbol});
+typedef _AssetImage = ({
+  Map<String, int> storage,
+  Uint8List? index,
+  bool namedOnly,
+});
 
 String _slot(Declaration resolver) => '${_serviceSymbol(resolver)}.address';
 
@@ -33,14 +38,14 @@ final class _Assets(final Map<Declaration, int>? signatures) {
     );
   }
 
-  ({Map<String, int> storage, bool namedOnly}) emit(
+  _AssetImage emit(
     CompiledCode code,
     AssetDemands? demands,
     Target target,
     String Function(String) literal,
     Fragment Function(LirFunction) compile,
   ) {
-    const none = (storage: <String, int>{}, namedOnly: true);
+    const none = (storage: <String, int>{}, index: null, namedOnly: true);
     if (_resolvers.isEmpty) return none;
     final called = {
       for (final f in code.fragments)
@@ -62,7 +67,11 @@ final class _Assets(final Map<Declaration, int>? signatures) {
       if (arities != null) verifyLir(body, arities);
       code.fragments.add(compile(body));
     }
-    return (storage: loader.storage, namedOnly: !loader.opensProcess);
+    return (
+      storage: loader.storage,
+      index: loader.index,
+      namedOnly: !loader.opensProcess,
+    );
   }
 
   List<LirFunction> _helpers(
@@ -85,17 +94,15 @@ final class _Assets(final Map<Declaration, int>? signatures) {
         open(id);
       } else {
         uses.anyId = true;
-        helpers.add(
-          loader.select(value, {
-            for (final key in uses.supplies.keys) key: open(key),
-          }),
-        );
+        helpers.add(loader.select(value, uses.supplies, open));
       }
     }
     for (final MapEntry(:key, :value) in opens.entries) {
       helpers.add(loader.open(value, key, uses.supplies[key]));
     }
-    if (loader.paths.isNotEmpty) helpers.add(loader.locate());
+    if (loader.paths.isNotEmpty || loader.storage.containsKey(_assetPaths)) {
+      helpers.add(loader.locate());
+    }
     return helpers;
   }
 }

@@ -299,11 +299,15 @@ void main(List<String> args) => print(odds(args));
           final library = await buildAsset(strict: true);
           final output = '${work.path}/out/program';
           const missing = 'dartc_missing_library';
+          // These sort in opposite orders as UTF-16 and UTF-8.
+          const bmp = 'key-\uE000', supplementary = 'key-\u{10000}';
           final report = await buildProgram('code_asset', output, [
             'bundle=$library',
             'c=process',
             'libc=system:$system',
             'broken=system:$missing',
+            '$supplementary=$library',
+            '$bmp=process',
           ], strict: strict);
           expect(
             report,
@@ -318,20 +322,31 @@ void main(List<String> args) => print(odds(args));
             Directory('${work.path}/out/lib').listSync().map((f) => f.path),
             ['${work.path}/out/lib/$name'],
           );
-          for (final id in ['bundle', 'libc', 'c']) {
+          for (final id in ['bundle', 'libc', 'c', bmp, supplementary]) {
             final result = await runTestProgram(output, arguments: [id]);
             expect(result, (
               exitCode: 0,
-              stdout: id == 'bundle' ? '142\ntrue\n242\n' : '42\ntrue\n42\n',
+              stdout: id == 'bundle' || id == supplementary
+                  ? '142\ntrue\n242\n'
+                  : '42\ntrue\n42\n',
               stderr: '',
             ), reason: id);
           }
+          final placed = File('${work.path}/out/lib/$name');
+          final real = placed.resolveSymbolicLinksSync();
+          placed.deleteSync();
           final failure =
               "Couldn't load asset broken, "
               'from the system library $missing ($missing): ';
           for (final (id, reason) in [
             ('absent', contains("No asset with id 'absent' found.")),
             ('broken', matches('${RegExp.escape(failure)}\\S')),
+            (
+              'bundle',
+              contains(
+                "Couldn't load asset bundle, placed at lib/$name ($real): ",
+              ),
+            ),
           ]) {
             final result = await runTestProgram(output, arguments: [id]);
             expect(result!.exitCode, isNot(0));
