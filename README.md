@@ -276,7 +276,7 @@ dartc <source.dart> -o <output> [options]
 
 ```sh
 dartc bin/server.dart -o out/server --no-hooks --report-assets \
-  --asset package:dox_http_server/src/tls.dart=build/libdox_tls.dylib
+  --asset package:dox_http_native/src/bindings.dart=build/dox_http_native-macos-arm64.dylib
 ```
 
 Move `out/server` together with `out/lib/`. Files are checked against the
@@ -290,8 +290,12 @@ the symbol is looked up in the process. A symbol absent from a successfully
 loaded library can also [resolve there](src/sdk/std/lib/ffi/ffi.dart#L2683-L2691).
 [`DynamicLibrary.codeAsset(id)`](src/sdk/std/lib/ffi/dynamic_library.dart#L37-L51)
 requires a supplied ID. The current compiler keeps every supply when it
-reaches this call, even for a literal ID. [SSA asset tracking](https://github.com/medz/dartc/issues/369)
-remains open.
+reaches this call, even for a literal ID.
+
+`--report-assets` describes placement. When a library is left out, its ID
+can still occur in the lookup table for other `@Native` calls. If neither API
+is reachable, unused supplies leave the executable bytes unchanged.
+[SSA asset tracking](https://github.com/medz/dartc/issues/369) remains open.
 
 ### Native parallelism
 

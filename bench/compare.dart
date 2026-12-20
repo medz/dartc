@@ -156,7 +156,7 @@ Map<String, double> compareReferences(
   final scratch = Directory.systemTemp.createTempSync('dartc-references-');
   try {
     // Both launches of C must find the same executable-relative libraries.
-    final original = File(c).absolute;
+    final original = File(File(c).resolveSymbolicLinksSync());
     final libraries = Directory('${original.parent.path}/lib');
     if (libraries.existsSync()) {
       Link('${scratch.path}/lib').createSync(libraries.path);

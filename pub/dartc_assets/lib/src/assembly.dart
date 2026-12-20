@@ -66,12 +66,12 @@ final class AssetAssembly._(
   }
 }
 
-/// Places the supplies that [demands] reference, for programs for [target],
-/// which is named as `Target.label` names it.
+/// Selects files for [demands] on [target], given as a `Target.label`.
 ///
-/// A referenced ID without a supply is looked up in the process. Throws
-/// [AssetFailure] if a library file is missing, cannot be loaded on
-/// [target], or is placed under the name of another.
+/// An unsupplied `@Native` ID permits process lookup. A call to
+/// `DynamicLibrary.codeAsset` needs a supplied ID and may name any supply.
+/// Throws [AssetFailure] for unreadable files, incompatible image headers
+/// and conflicting contents under the same name.
 AssetAssembly assembleAssets(
   AssetDemands demands,
   Map<String, CodeSupply> supplies,
