@@ -1,0 +1,204 @@
+name: Linux standalone parent measurements
+
+on:
+  push:
+    branches: [refactor/linux-standalone-ssa]
+    paths: [.github/workflows/linux-standalone.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  parent:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-latest, ubuntu-24.04-arm, ubuntu-24.04]
+        suite: [matrix, applications, parallel, programs, abi, seven, sums, mixed, crossover]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197
+          path: fixed
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 8c95079106d8f133f20548ef1490724972584d97
+          path: controls
+          persist-credentials: false
+          sparse-checkout: .github/issue-246
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: '3.14.0'
+      - name: Bootstrap the pinned compiler on this runner
+        working-directory: fixed
+        shell: bash
+        run: |
+          mkdir -p build/results
+          cp -R ../controls/.github/issue-246 build/control
+          {
+            set -euxo pipefail
+            test "$(git rev-parse HEAD)" = 1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197
+            git rev-parse HEAD 'HEAD^{tree}' HEAD:src/sdk/std HEAD:pub HEAD:third_party/language HEAD:third_party/co19
+            date -u
+            uname -smr
+            ulimit -s
+            uptime
+            case "$(uname -sm)" in
+              'Darwin arm64')
+                asset=macos_arm64
+                sha=bf41fc639220bcfe68962527370f217e227e0add03bea62391cd743e3674172c
+                sysctl machdep.cpu.brand_string hw.logicalcpu hw.memsize
+                sw_vers
+                ;;
+              'Linux aarch64')
+                asset=linux_arm64
+                sha=8a337cbb65ef355209b6d7044b8cece5b185da8aa62e018a7c819e131dc21673
+                ;;
+              'Linux x86_64')
+                asset=linux_x64
+                sha=689ce50bee1bce09fa2e3ff7b575dd1c68ed97fb63913bd03d8f71551a0e3205
+                ;;
+              *) exit 1 ;;
+            esac
+            if [[ $(uname) == Linux ]]; then
+              lscpu
+              nproc
+              grep Cpus_allowed_list /proc/self/status
+              if [[ -f /sys/fs/cgroup/cpu.max ]]; then cat /sys/fs/cgroup/cpu.max; fi
+            fi
+            cc --version
+            clang --version
+            dart --version
+            dart pub get
+            dart run patchwork apply analyzer
+            echo 'ec97898b138a28d85a282379e31178b0731d6d3d20b3c3746aa30237e50248b7  pubspec.lock' | shasum -a 256 -c -
+            shasum -a 256 patches/analyzer@14.7.0.patch pubspec.lock
+            cp pubspec.lock build/results/
+            clang -O2 -g0 bench/native/heap_calls/clock.c -o build/clock
+            if [[ $(uname) == Darwin ]]; then
+              clang -O2 -dynamiclib test/parallel/observe.c -o build/observe
+            else
+              clang -O2 -fPIC -shared test/parallel/observe.c -ldl -pthread -o build/observe
+            fi
+            mkdir -p build/seed
+            curl -fLSs --retry 3 "https://github.com/medz/dartc/releases/download/v0.6.2/dartc-$asset.tar.xz" -o build/seed/package.tar.xz
+            echo "$sha  build/seed/package.tar.xz" | shasum -a 256 -c -
+            tar -xf build/seed/package.tar.xz -C build/seed dartc
+            file build/seed/dartc
+            build/seed/dartc --help
+            build/clock build/seed/dartc tool/build.dart -o build/dartc-build
+            build/clock build/dartc-build --checkout="$PWD" --with="$PWD/build/seed/dartc" | tee build/results/build.txt
+            file build/dartc
+            build/dartc --help
+            entry=$(sed -n 's/^Compiler entry //p' build/results/build.txt)
+            shasum -a 256 build/seed/dartc build/dartc-build build/dartc "$entry"
+            wc -c build/seed/dartc build/dartc-build build/dartc "$entry"
+            if [[ $(uname) == Linux ]]; then
+              readelf -hlWd build/dartc > build/results/compiler.elf
+              nm -D --undefined-only build/dartc > build/results/compiler.undefined
+            else
+              otool -L build/dartc > build/results/compiler.macho
+            fi
+            git diff --exit-code --stat
+          } 2>&1 | tee build/results/prepare.log
+      - name: Measure the fixed parent
+        working-directory: fixed
+        shell: bash
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD | tee build/results/revision
+          case "$SUITE" in
+            matrix)
+              loader=()
+              if [[ $(uname) == Linux ]]; then loader=(-ldl); fi
+              cc -Wall -Werror test/library/loader.c ${loader[@]+"${loader[@]}"} -o build/loader
+              dart run build/control/matrix.dart | tee build/results/matrix.log
+              dart run build/control/owners.dart | tee build/results/owners.log
+              file build/results/default-target.o
+              dart test build/control/identity_test.dart -r expanded | tee build/results/app-owners.log
+              build/clock build/dartc-build --checkout="$PWD" --with="$PWD/build/dartc" build/current 2>&1 | tee build/results/current.log
+              cmp build/dartc build/current
+              entry=$(sed -n 's/^Compiler entry //p' build/results/build.txt)
+              build/clock build/dartc "$entry" --report-backend --parallel -o build/next 2>&1 | tee build/results/next.log
+              cmp build/dartc build/next
+              if build/dartc "$entry" --only-ssa --report-backend --parallel -o build/strict > build/results/strict.log 2>&1; then
+                build/strict --help
+              else
+                test "$?" -eq 1
+                grep -F 'Not supported yet:' build/results/strict.log
+                test ! -e build/strict
+              fi
+              if [[ $(uname) == Linux ]]; then
+                for path in build/results/matrix/mir-{default,strict}/steps/{object,static,shared}/steps.{o,a,so} build/results/matrix/mir-{default,strict}/sums/exe/sums; do
+                  if [[ -f $path ]]; then
+                    echo "$path"
+                    readelf -hlWds "$path"
+                  fi
+                done > build/results/libraries.elf
+              fi
+              dart test --tags native -r expanded | tee build/results/native.log
+              dart test test/code_rules_test.dart -r expanded | tee build/results/rules.log
+              ;;
+            applications)
+              export DARTC_BENCH_LOG="$PWD/build/results/warm.jsonl"
+              dart run build/control/applications.dart 2>&1 | tee build/results/applications.log
+              ;;
+            parallel)
+              export DARTC_BENCH_LOG="$PWD/build/results/parallel.jsonl"
+              dart run build/control/parallel.dart | tee build/results/parallel.log
+              ;;
+            programs)
+              export DARTC_BENCH_LOG="$PWD/build/results/programs.jsonl"
+              dart run build/control/programs.dart 2>&1 | tee build/results/programs.log
+              ;;
+            abi)
+              export DARTC_BENCH_LOG="$PWD/build/results/abi.jsonl"
+              dart run build/control/abi.dart | tee build/results/abi.log
+              ;;
+            seven)
+              loader=()
+              if [[ $(uname) == Linux ]]; then loader=(-ldl); fi
+              cc -Wall -Werror test/library/loader.c ${loader[@]+"${loader[@]}"} -o build/loader
+              shasum -a 256 test/library/{caller.c,steps.dart} build/control/{seven.dart,seven.c,seven_caller.c,gate.c,seven.arm64.S,seven.x64.S}
+              export DARTC_BENCH_LOG="$PWD/build/results/seven.jsonl"
+              dart run build/control/seven.dart | tee build/results/seven.log
+              ;;
+            sums)
+              loader=()
+              if [[ $(uname) == Linux ]]; then loader=(-ldl); fi
+              cc -Wall -Werror test/library/loader.c ${loader[@]+"${loader[@]}"} -o build/loader
+              shasum -a 256 test/library/{sums.dart,steps.dart,loader.c} bench/programs/lists.dart build/control/{sums.dart,open.c,nodes.h,nodes.c,nodes_caller.c,nodes.arm64.S,nodes.x64.S}
+              export DARTC_BENCH_LOG="$PWD/build/results/sums.jsonl"
+              dart run build/control/sums.dart | tee build/results/sums.log
+              export DARTC_BENCH_LOG="$PWD/build/results/warm.jsonl"
+              dart run build/control/sums.dart sdk | tee build/results/warm.log
+              ;;
+            mixed)
+              base=$(git rev-parse HEAD)
+              dart test build/control/mixed_test.dart -r expanded 2>&1 | tee build/results/mixed-bodies.log
+              export DARTC_BENCH_LOG="$PWD/build/results/startup.jsonl"
+              dart run build/control/startup.dart 2>&1 | tee build/results/startup.log
+              export DARTC_BENCH_LOG="$PWD/build/results/recheck.jsonl"
+              dart run build/control/recheck.dart 2>&1 | tee build/results/recheck.log
+              for mode in check small whole hot; do
+                export DARTC_BENCH_LOG="$PWD/build/results/$mode.jsonl"
+                dart run bench/mixed_calls.dart "$base" "$PWD/build/dartc" "$PWD/build/dartc" "$mode" 2>&1 | tee "build/results/$mode.log"
+              done
+              ;;
+            crossover)
+              export DARTC_BENCH_LOG="$PWD/build/results/crossover.jsonl"
+              dart run build/control/crossover.dart 2>&1 | tee build/results/crossover.log
+              ;;
+          esac
+          git diff --exit-code --stat
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: before-${{ matrix.suite }}-${{ matrix.runner }}-${{ github.run_attempt }}
+          path: fixed/build/results/
+          if-no-files-found: error
