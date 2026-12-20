@@ -13,6 +13,8 @@ List<LirFunction> _helpers(
   required bool local,
   GeneralTags? general,
 }) => [
+  if (called.contains(_serviceSymbol(openCallback)))
+    ...callbackServices((id) => called.contains(_serviceSymbol(id))),
   if (general != null) ..._stringServices(called, general),
   if (called.contains(_serviceSymbol(decimalText))) formatDecimal(),
   if (called.contains(_serviceSymbol(decimalLine)))
@@ -191,6 +193,7 @@ CommandImage _linkCommand(
   required InitialGrant? grant,
   required Map<String, String> literals,
   required Map<String, ConstantData> constants,
+  required int callbacks,
   required GeneralTags? general,
   required _Bindings bindings,
   SsaCodeContract? contract,
@@ -213,6 +216,8 @@ CommandImage _linkCommand(
     general,
   );
   final mapsEntry = entry != null && entry.safepoints.isNotEmpty;
+  final suspended = called.contains(suspendedFrames);
+  final captures = called.contains(callbackRoots);
   final anchor = (mapsEntry ? entry : first).symbol;
   final start = entry?.symbol ?? symbolOf(main);
   final image = assembleProgram(
@@ -226,6 +231,11 @@ CommandImage _linkCommand(
             layouts,
             everyAllocation: collectsAlways,
             frames: _frameUses(fragments),
+            roots: HeapRoots(
+              suspended: suspended ? suspendedFrames : null,
+              globals: captures ? callbackRoots : null,
+              count: captures ? callbacks : 0,
+            ),
           ),
     grant: grant,
     contract: contract,
@@ -246,6 +256,14 @@ CommandImage _linkCommand(
     // Keep the Mach-O heap first for _compileFunction's single ADRP.
     zeroFill: {
       ...image.zeroFill,
+      if (suspended) suspendedFrames: 8,
+      if (captures) callbackRoots: callbacks * 8,
+      if (called.contains(_serviceSymbol(openCallback)))
+        callbackState: callbackBytes(callbacks)
+      else if (called.contains(callbackState))
+        callbackState: 8,
+      if (called.contains(_serviceSymbol(postCallback)))
+        callbackInbox: callbackInboxBytes(captures ? callbacks : 0),
       if (backed == null && bindings.bytes.isNotEmpty)
         bindingData: bindings.bytes.length,
     },
@@ -275,9 +293,14 @@ LirFunction? _commandEntry(
       (called.contains(_serviceSymbol(consoleLine)) ||
           called.contains(_serviceSymbol(decimalLine)));
   final resources = called.contains(_serviceSymbol(closeResourcesAtExit));
+  final callbacks = called.contains(_serviceSymbol(openCallback));
+  final local = called.contains(currentThread.name);
+  final listeners = called.contains(_serviceSymbol(postCallback));
   if (mode == .unused &&
       !ignoreBrokenPipes &&
       !events &&
+      !callbacks &&
+      !local &&
       !resources &&
       initial == null) {
     return null;
@@ -294,8 +317,19 @@ LirFunction? _commandEntry(
     }
   }
   final arguments = _commandArguments(block, mode, ignoreBrokenPipes);
-  final result = block.add(CallDirect(main, arguments));
-  final end = events ? deliverEvents(builder, block) : block;
+  final invoke = callbacks || local
+      ? startCallbacks(builder, block, local: local, listeners: listeners)
+      : block;
+  final result = invoke.add(CallDirect(main, arguments));
+  final owner = callbacks
+      ? receiveCallbacks(
+          builder,
+          invoke,
+          listeners: listeners,
+          captures: called.contains(_serviceSymbol(callbackContext)),
+        )
+      : invoke;
+  final end = events ? deliverEvents(builder, owner) : owner;
   if (resources) end.add(CallDirect(closeResourcesAtExit, []));
   end.end = Return(result);
   return builder.finish();

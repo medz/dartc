@@ -421,6 +421,7 @@ final class _Lowering(
     ListLength(:final list) =>
       argumentVector ? LoadWord(list, .word) : CopyI64(list),
     ArgumentAt(:final list, :final index) => _argument(list, index),
+    StaticCall(target: checkCallbackThread) => _checkOwner(),
     StaticCall() => _call(id, operation),
     ConstructRecord(:final fields) => _construct(id, fields),
   };

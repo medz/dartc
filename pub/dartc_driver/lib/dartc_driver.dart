@@ -203,10 +203,18 @@ final class ObjectPlan(
     _code._prepare([root], selected);
     _code.general = _mir.generalTags;
     _code.constants = _mir.constants;
+    final heap = _heapLayouts(selected.values, _mir.layouts, _mir.generalTags);
+    if (_mir.callbackCount != 0) {
+      if (selected.values.any((body) => body.callees.contains(root))) {
+        throw _reason('recursive registration of a native callback', root);
+      }
+      if (heap.isNotEmpty) _nativeExits(selected);
+    }
     return _code._command(
       root,
       selected,
-      _heapLayouts(selected.values, _mir.layouts, _mir.generalTags),
+      heap,
+      callbacks: _mir.callbackCount,
       bindings: _bindingLayout(selected.values),
       needsCount: needsCount,
       identifier: identifier,
@@ -278,8 +286,8 @@ final class ObjectPlan(
   /// or throws [SsaRefusal] at the first one it does not.
   ///
   /// C passes native values and borrows no Dart objects across an
-  /// export call. The collector walks Dart frames up to the first return
-  /// address outside this object's frame table, which is the C caller.
+  /// export call. The collector stops at the C caller or resumes at the
+  /// suspended Dart caller when C has entered the same library again.
   /// The library owns one heap, and its export lock orders every entry.
   Future<NativeObject> library(
     List<CExport<Object?>> entries, {
@@ -315,11 +323,19 @@ final class ObjectPlan(
         : _aliases(bodies.keys);
     _code._prepare(roots, bodies);
     final heap = _heapLayouts(bodies.values, _mir.layouts);
+    if (heap.isNotEmpty) _nativeExits(bodies);
     final plan = _ExportPlan(
       bodies,
       abis,
       heap: heap.isNotEmpty,
       bindings: layout.bytes.isNotEmpty,
+      reentrant:
+          _code._exits.isNotEmpty ||
+          bodies.values.any(
+            (f) => f.blocks.any(
+              (b) => b.definitions.any((d) => d.$2 is ForeignCall),
+            ),
+          ),
       allReturn: roots.every(total.contains),
       pure: pure,
     );

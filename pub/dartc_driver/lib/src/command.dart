@@ -13,6 +13,7 @@ extension on _Codegen {
     Declaration root,
     Map<Declaration, MirFunction> bodies,
     Map<int, HeapLayout> heap, {
+    required int callbacks,
     required _Bindings bindings,
     required bool needsCount,
     required String identifier,
@@ -52,6 +53,7 @@ extension on _Codegen {
       namesFunctions: namesFunctions,
       literals: _literals,
       constants: constants,
+      callbacks: callbacks,
       general: general,
       bindings: bindings,
       contract: contract,

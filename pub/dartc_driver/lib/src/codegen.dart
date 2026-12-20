@@ -10,6 +10,7 @@ final class _Codegen(
 }) {
   final symbols = <Declaration, String>{};
   final imports = <Declaration, String>{};
+  final _exits = <Declaration, int>{};
   final _literals = <String, String>{};
   Map<String, ConstantData> constants = const {};
   GeneralTags? general;
@@ -26,6 +27,9 @@ final class _Codegen(
             ...libraryServices,
             exportLock: 1,
             exportUnlock: 1,
+            currentThread: 0,
+            sameThread: 2,
+            abortProcess: 0,
             decimalLine: 1,
             decimalText: 2,
             for (final e in HeapEntry.values) e.declaration: e.words,
@@ -144,6 +148,22 @@ final class _Codegen(
 
     final fragments = <Fragment>[if (entry != null) emit(entry)];
     await _drain(functions).map(lower).map(emit).forEach(fragments.add);
+    for (final MapEntry(key: exit, value: count) in _exits.entries) {
+      final pair = nativeExit(exit, count);
+      final arities = {for (final fn in pair) fn.declaration: count};
+      for (final fn in pair) {
+        if (legal != null) verifyLir(fn, arities);
+        fragments.add(
+          _compileService(
+            target,
+            fn,
+            libraries,
+            symbol,
+            hostLinked: hostLinked,
+          ),
+        );
+      }
+    }
     return (
       (fragments: fragments..addAll(helpers), imports: libraries),
       entry == null ? mode : _Arguments.direct,

@@ -10,6 +10,7 @@ part 'src/access.dart';
 part 'src/arguments.dart';
 part 'src/barrier.dart';
 part 'src/capacity.dart';
+part 'src/callbacks.dart';
 part 'src/collector.dart';
 part 'src/floating.dart';
 part 'src/frames.dart';
@@ -48,6 +49,13 @@ const libraryServices = {
   openLibrary: 2,
   findSymbol: 2,
   closeLibrary: 1,
+  openCallback: 2,
+  closeCallback: 1,
+  callbackKeepsAlive: 1,
+  keepCallbackAlive: 2,
+  callbackContext: 1,
+  checkCallbackThread: 0,
+  postCallback: 3,
 };
 const decimalLine = (library: 'dartc:runtime', name: 'decimalLine');
 const decimalText = (library: 'dartc:runtime', name: 'decimalText');

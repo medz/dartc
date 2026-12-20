@@ -121,7 +121,8 @@ final class _CapturePlan(
   final Map<LocalFunctionElement, FunctionExpression> literals,
 ) extends _ReachableVisitor {
   final slots = <VariableElement, int>{};
-  late final traced = slots.keys.any((v) => _rawCell(v) == null);
+  bool native = false;
+  late final traced = native || slots.keys.any((v) => _rawCell(v) == null);
 
   final writes = <VariableElement, List<int>>{};
 
@@ -153,6 +154,12 @@ final class _CapturePlan(
   final uses = <VariableElement, AstNode>{};
   final returns = <Expression?>[];
   final _aliases = <Element, Expression>{};
+
+  @override
+  void visitInstanceCreationExpression(InstanceCreationExpression node) {
+    if (_ffi(node.staticType, 'NativeCallable')) native = true;
+    super.visitInstanceCreationExpression(node);
+  }
 
   @override
   void visitFunctionExpression(FunctionExpression node) {
@@ -224,6 +231,7 @@ final class _FreeVariables(
     if (e is VariableElement &&
         e is LocalElement &&
         e.enclosingElement == owner) {
+      if (_ffi(e.type, 'NativeCallable')) return;
       slots.putIfAbsent(e, () => slots.length);
       uses.putIfAbsent(e, () => node);
     }
@@ -256,7 +264,17 @@ extension on _Builder {
     final count = element.formalParameters.length;
     if (element case final LocalFunctionElement local) {
       final parent = _localOwner(local);
-      _bindContext(closures.plan(parent), _current.parameters.first);
+      final plan = closures.plan(parent);
+      if (plan.slots.isNotEmpty) {
+        final area = _callback == null
+            ? _current.parameters.first
+            : _define(
+                StaticCall(callbackContext, [
+                  _define(IntLiteral(_callback!.slot)),
+                ], signature: const CallSignature(returnsReference: true)),
+              );
+        _bindContext(plan, area);
+      }
     }
     final plan = closures.plan(element);
     if (!_managed && _valueType(element.returnType) == _Value.function) {

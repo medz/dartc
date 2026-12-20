@@ -306,6 +306,22 @@ const openLibrary = (library: 'libc', name: 'dlopen');
 const findSymbol = (library: 'libc', name: 'dlsym');
 const closeLibrary = (library: 'libc', name: 'dlclose');
 
+/// The C entry has no hidden Dart arguments. Its registration owns the
+/// environment until the last call can return.
+const openCallback = (library: 'dartc:runtime', name: 'openCallback');
+const closeCallback = (library: 'dartc:runtime', name: 'closeCallback');
+const callbackKeepsAlive = (
+  library: 'dartc:runtime',
+  name: 'callbackKeepsAlive',
+);
+const keepCallbackAlive = (library: 'dartc:runtime', name: 'keepCallbackAlive');
+const callbackContext = (library: 'dartc:runtime', name: 'callbackContext');
+const checkCallbackThread = (
+  library: 'dartc:runtime',
+  name: 'checkCallbackThread',
+);
+const postCallback = (library: 'dartc:runtime', name: 'postCallback');
+
 /// A C object at a byte offset. Its address is never a managed root.
 enum ForeignFormat() {
   signed,

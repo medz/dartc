@@ -47,7 +47,10 @@ _ExceptionKind? _catchKind(CatchClause clause) {
 
 extension on _Builder {
   int get _catchBits =>
-      _inherited | _handlers.keys.fold(0, (bits, k) => bits | k.bit);
+      (_callback?.exceptional == null
+          ? _inherited
+          : (1 << _ExceptionKind.values.length) - 1) |
+      _handlers.keys.fold(0, (bits, k) => bits | k.bit);
 
   void _exceptionExit(_ExceptionKind kind, ValueId value) {
     _lastUses();
@@ -55,6 +58,8 @@ extension on _Builder {
       // A failing assignment has not installed its result. Pass the last
       // successful bindings at this particular throw site to the catch.
       h.throws.add((_current, [..._values(h.variables), value]));
+    } else if (_callback?.exceptional case final result?) {
+      _current.end = Return(_define(IntLiteral(result)));
     } else if (_inherited & kind.bit != 0) {
       _define(WriteCell(_exceptionOut!, 0, _define(IntLiteral(kind.tag))));
       _define(WriteCell(_exceptionOut!, 1, value));

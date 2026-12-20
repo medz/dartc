@@ -1,5 +1,53 @@
 part of '../dartc_driver.dart';
 
+extension on ObjectPlan {
+  /// A native function can call back through any pointer it already holds.
+  /// Classify the whole closed image before identifying collecting callers.
+  void _nativeExits(Map<Declaration, MirFunction> bodies) {
+    MirOp suspend(Declaration owner, ForeignCall call) {
+      bool word(ForeignValue p) =>
+          p.storage.bytes == 8 &&
+          !p.indirect &&
+          p.stack == null &&
+          p.storage.format != .floating &&
+          p.storage.format != .aggregate;
+      final abi = call.prototype;
+      final count = call.arguments.length + 1;
+      if (!abi.arguments.every(word) ||
+          abi.result.storage.format != .none && !word(abi.result) ||
+          !_fits(count, const CallSignature())) {
+        throw _reason('reentrant native call outside the word ABI', owner);
+      }
+      final target = (library: nativeExitScope, name: 'call$count');
+      _code._exits[target] = count;
+      _code._signatures?[target] = count;
+      return StaticCall(target, [call.address, ...call.arguments]);
+    }
+
+    bodies.updateAll((id, body) {
+      bool calls(BasicBlock<MirOp> b) =>
+          b.definitions.any((d) => d.$2 is ForeignCall);
+      if (!body.blocks.any(calls)) return body;
+      return body.withBlocks([
+        for (final b in body.blocks)
+          if (calls(b))
+            BasicBlock(
+              b.id,
+              b.parameters,
+              [
+                for (final (v, op) in b.definitions)
+                  (v, op is ForeignCall ? suspend(id, op) : op),
+              ],
+              b.end,
+              cold: b.cold,
+            )
+          else
+            b,
+      ]);
+    });
+  }
+}
+
 /// Resolve target-dependent facts while the analyzer session is alive.
 /// MIR keeps only offsets, widths and the value convention at each call.
 final class _ForeignTypes(Target target) implements ForeignTypes {
@@ -39,8 +87,12 @@ final class _ForeignTypes(Target target) implements ForeignTypes {
   }
 
   @override
-  ForeignPrototype? lookup(FunctionType native, FunctionType dart) {
-    final signature = lookupSignature(types, native, dart);
+  ForeignPrototype? lookup(
+    FunctionType native,
+    FunctionType dart, {
+    bool callback = false,
+  }) {
+    final signature = lookupSignature(types, native, dart, callback: callback);
     return signature == null ? null : classify(signature);
   }
 

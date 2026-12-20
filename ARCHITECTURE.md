@@ -863,6 +863,38 @@ A scalar signature alone gives no ownership or thread-affinity guarantee.
 [Independent Dart work](test/parallel/foreign.dart) can still run on
 workers and join before the native call.
 
+### Native callbacks
+
+The [C caller](test/callbacks/host.c) borrows the address of a
+[`NativeCallable`](src/sdk/std/lib/ffi/ffi.dart#L370-L396). A local callback
+must run on the creating thread. Its entry checks that thread before it
+loads a Dart reference. A [throw](third_party/language/specification/dartLangSpec.tex#L11747-L11790)
+first goes to any matching Dart handler. An exception reaching the native
+boundary returns the registered exceptional value.
+
+A [listener](src/sdk/std/lib/ffi/ffi.dart#L431-L450) has two entries.
+The native thread copies one word and a code address to a FIFO under a
+mutex. The owning thread takes the message, unlocks and runs the Dart
+body. A pointer in that word still belongs to the caller until delivery
+completes. The [example](test/callbacks/listener.dart) arranges to free its
+payload in the receiving callback. The sender never reads the Dart heap.
+
+The [registration](pub/dartc_runtime/lib/src/callbacks.dart) owns a traced
+closure context while open or while a delivery is outstanding.
+[`close`](src/sdk/std/lib/ffi/ffi.dart#L502-L530) removes the keep-alive
+contribution once, including inside the callback. A queued message keeps
+its context through delivery. Commands use one static entry per site in
+`main` with a single live registration. A synchronous site in a loop
+must close before the next iteration. The admitted signatures take a
+word-sized integer or pointer and return a word-sized integer or void.
+Listeners return void. No writable executable storage is needed.
+
+The [resource caller](test/callbacks/resources.dart) borrows a C release
+function for the lifetime of its [native finalizer](src/sdk/std/lib/ffi/native_finalizer.dart#L345-L410).
+It detaches one token before explicit release. A second attachment survives
+until collection or orderly shutdown. This runtime runs cleanup on the
+owner. The public interface permits an arbitrary thread.
+
 ### Runtime support
 
 The closure returned by `counter(10)` yields 10 and then 11. A second counter
@@ -923,14 +955,17 @@ for both collection and shutdown.
 An object, static or shared library can allocate in its exported Dart bodies.
 C passes scalars, native addresses and by-value aggregates. It holds no
 Dart reference the collector must find. The collector walks
-Dart frames from the allocation outwards and stops at the first return
-address outside the library's frame table, which is the C caller. Each
+Dart frames from the allocation outwards. A return address outside the
+frame table ends this segment. Before a potentially reentrant call, the
+caller saves the preserved register bank and links a frame record for the
+next segment. The collector resumes at that record without interpreting
+any C frame. Returning from C restores the preceding link. Each
 library has one heap and one export mutex, however many threads call it.
 Two libraries linked into one host keep separate heaps that share no
 objects, and their memory adds up. The export mutex orders every entry, so
 one thread at a time owns the heap, and a worker started inside an export
-receives only scalar work. A C frame between Dart frames needs native callbacks
-([#270](https://github.com/medz/dartc/issues/270)). Native handles that keep
+receives only scalar work. For [nested entries](test/library/reentry.c)
+the lock is recursive on the owning thread. Native handles that keep
 objects alive across calls belong to [#271](https://github.com/medz/dartc/issues/271).
 
 An export that allocates keeps nothing it made once it returns to C,

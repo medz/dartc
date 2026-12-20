@@ -43,6 +43,7 @@ final class _ExportPlan(
   Map<Declaration, ForeignPrototype> abis, {
   required bool heap,
   required bool bindings,
+  required final bool reentrant,
   required bool allReturn,
   required Set<Declaration> pure,
 }) {
@@ -159,6 +160,9 @@ NativeObject _libraryObject(
           layouts,
           everyAllocation: collectsAlways,
           frames: _frameUses(code.fragments),
+          roots: HeapRoots(
+            suspended: entries.plan.reentrant ? suspendedFrames : null,
+          ),
           release: _releaseSymbol,
         );
   entries.standalone();
@@ -182,12 +186,17 @@ NativeObject _libraryObject(
         ? _releaseSymbol
         : null,
     constants: image.constants,
-    zeroFill: image.zeroFill,
+    zeroFill: {
+      ...image.zeroFill,
+      if (heap != null && entries.plan.reentrant) suspendedFrames: 8,
+    },
     objects: {
       if (bindings.bytes.isNotEmpty) bindingData: bindings.storage(),
       if (entries.plan.serialized)
         exportMutex: DataFragment(
-          mutexFor(entries.platform),
+          entries.plan.reentrant
+              ? recursiveMutexFor(entries.platform)
+              : mutexFor(entries.platform),
           const {},
           alignment: 8,
           writable: true,
