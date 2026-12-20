@@ -1,0 +1,49 @@
+// Inspect only the fixture launched here, at exec, writes and process exit.
+#define _GNU_SOURCE
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/ptrace.h>
+#include <linux/ptrace.h>
+#include <sys/syscall.h>
+#include <sys/wait.h>
+#include <unistd.h>
+static void fail(const char *why) {perror(why);_exit(125);}
+static void snapshot(pid_t pid,const char *why) {
+  char path[64],line[4096];
+  snprintf(path,sizeof path,"/proc/%d/maps",pid);
+  FILE *f=fopen(path,"r"); if (!f) fail("maps");
+  fprintf(stderr,"# %s\n",why);
+  while(fgets(line,sizeof line,f)) fputs(line,stderr);
+  if(ferror(f)||fclose(f)) fail("read");
+}
+int main(int argc,char **argv) {
+  if (argc<2) return 64;
+  pid_t pid=fork();if (pid<0) fail("fork");
+  if (!pid) {
+    const char *lib=getenv("TEST_LIBRARY");
+    if (lib && setenv("LD_PRELOAD",lib,1)) fail("preload");
+    if (ptrace(PTRACE_TRACEME,0,0,0)||raise(SIGSTOP)) fail("stop");
+    execv(argv[1],argv+1); fail("exec");
+  }
+  int status;
+  if (waitpid(pid,&status,0)!=pid || !WIFSTOPPED(status)) fail("start");
+  if(ptrace(PTRACE_SETOPTIONS,pid,0,PTRACE_O_TRACESYSGOOD|PTRACE_O_TRACEEXEC|PTRACE_O_EXITKILL)) fail("options");
+  int signal=0;
+  for(;;) {
+    if(ptrace(PTRACE_SYSCALL,pid,0,signal)||waitpid(pid,&status,0)!=pid) fail("run");
+    if(WIFEXITED(status)) return WEXITSTATUS(status);
+    if(WIFSIGNALED(status)) return 128+WTERMSIG(status);
+    signal=WSTOPSIG(status);
+    if((status>>16)==PTRACE_EVENT_EXEC) {snapshot(pid,"exec");signal=0;}
+    if(signal==(SIGTRAP|0x80)) {
+      struct ptrace_syscall_info info;
+      if(ptrace(PTRACE_GET_SYSCALL_INFO,pid,sizeof info,&info)<0) fail("syscall");
+      if(info.op==PTRACE_SYSCALL_INFO_ENTRY) {
+        if(info.entry.nr==SYS_exit_group) snapshot(pid,"exit");
+        if(info.entry.nr==SYS_write||info.entry.nr==SYS_writev) snapshot(pid,"write");
+      }
+      signal=0;
+    }
+  }
+}

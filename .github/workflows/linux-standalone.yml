@@ -1,4 +1,4 @@
-name: Linux standalone teardown and CPU budget
+name: Linux standalone native service evidence
 
 on:
   push:
@@ -88,43 +88,230 @@ jobs:
             fi
             git diff --exit-code --stat
           } 2>&1 | tee build/results/prepare.log
-      - name: Exercise the ordinary and strict commands without a userland
+      - name: Check dependencies, worker teardown and actual mappings
         shell: bash
         run: |
-          set -euxo pipefail
+          set -euo pipefail
+          tools="$PWD/.github/standalone-witness"
+          ulimit -c 0
+          if ! command -v strace; then sudo apt-get update; sudo apt-get install --no-install-recommends -y strace; fi
+          strace --version
+          set -euo pipefail
+          mkdir -p build/maps
+          cc -std=c17 -Wall -Werror -O2 $tools/maps.c -o build/maps/show
+          cc -std=c17 -O2 -fPIC -shared -pthread test/library/abi/fixture.c -o build/maps/fixture
+          cc -std=c17 -O2 -fPIC -shared $tools/preload.c -o build/maps/with-libc.so
+          cc -std=c17 -O2 -fPIC -shared -nostdlib $tools/leaf.c -o build/maps/bare.so
+          cd build/maps
+          for file in fixture with-libc.so bare.so; do readelf -Wlds "$file" > "$file.elf"; done
           for mode in default strict; do
             flags=()
-            if [[ "$mode" = strict ]]; then flags+=(--only-ssa); fi
-            for input in bench/programs/record_sum test/parallel/loops test/parallel/shutdown test/collection/anchors; do
-              name=$(basename "$input")
-              out=build/results/$mode/$name
-              mkdir -p "$out"
-              build/dartc "$input.dart" --report-backend --parallel=auto "${flags[@]}" -o "$out/app" 2>&1 | tee "$out/build.log"
-              grep 'backend=ssa ' "$out/build.log"
-              readelf -Wlhds "$out/app" > "$out/elf.log"
-              if grep -E 'INTERP|NEEDED| UND [^ ]' "$out/elf.log"; then exit 1; fi
+            if test "$mode" = strict; then flags+=(--only-ssa); fi
+            for name in constants process named imports missing shutdown;do
               case "$name" in
-                record_sum) expected=1504830629; args=(37);;
-                anchors) expected=202; args=();;
-                shutdown) expected=$'1954913424\n7'; args=(24000000 24000001 7);;
-                loops) expected=$(dart "$input.dart" 24000000 24000001); args=(24000000 24000001);;
+                imports|missing) source="../../test/library/abi/$name.dart";;
+                shutdown) source=../../test/parallel/shutdown.dart;;
+                *) cp "$tools/$name.dart" "$name.dart"; source="$name.dart";;
               esac
-              mkdir "$out/empty"
-              cp "$out/app" "$out/empty/app"
-              sudo chroot --userspec="$(id -u):$(id -g)" "$out/empty" /app "${args[@]}" | tee "$out/result"
-              test "$(cat "$out/result")" = "$expected"
+              out=$name-$mode
+              ../dartc "$source" -o "$out" --symbols --report-backend --parallel=1,none "${flags[@]}" > "$out.build" 2>&1 || { cat "$out.build"; exit 1; }
+              grep 'backend=ssa ' "$out.build"
+              readelf -Wlds "$out" > "$out.elf"
+              if test "$mode" = strict; then cmp "$out" "$name-default"; fi
+            done
+            ./show ./constants-$mode >"$mode.constants" 2>"$mode.constants.maps"
+            (ulimit -s 128; ./show ./shutdown-$mode 24000000 24000001 7 >"$mode.shutdown" 2>"$mode.shutdown.maps")
+            grep -q '^105$' "$mode.constants"
+            test "$(cat "$mode.shutdown")" = $'1954913424\n7'
+            for name in shutdown constants; do
+              file="$mode.$name.maps"
+              grep -q '# exit' "$file"
+              if grep -E ' libc|\.so|ld-linux|rwx[p-]' "$file"; then exit 1;fi
+              if awk 'NF>=6&&$6~/^\//{print $6}' "$file" |grep -v "/$name-$mode$"; then exit 1;fi
+            done
+            ./show "./imports-$mode" >"$mode.imports" 2>"$mode.imports.maps"
+            ./show "./missing-$mode" >"$mode.missing" 2>"$mode.missing.maps"
+            test "$(cat "$mode.missing")" = $'1\n2\n3\n4\n5'
+            test "$(cat "$mode.imports")" = $'41\n44\n-89\n-769\n14'
+            for provider in none bare with-libc; do
+              id="$mode.$provider"
+              if test "$provider" = none; then
+                ./show "./named-$mode" >"$id.named" 2>"$id.named.maps"
+                ./show "./process-$mode" >"$id.process" 2>"$id.process.maps"
+                test "$(cat "$id.named")" = 8
+                test "$(head -1 "$id.process")" = 1
+              else
+                ln -s "$provider.so" choice.so
+                ./show "./named-$mode" >"$id.named" 2>"$id.named.maps"
+                unlink choice.so
+                TEST_LIBRARY="$PWD/$provider.so" ./show "./process-$mode" >"$id.process" 2>"$id.process.maps"
+                test "$(cat "$id.named")" = $'6\n42\n7'
+                test "$(head -1 "$id.process")" = 42
+              fi
+              test "$(tail -1 "$id.process")" = 5
+              echo "$id process $(paste -sd, "$id.process") named $(paste -sd, "$id.named")"
+              if test "$provider" = with-libc;then
+                for api in process named;do
+                  test "$(grep -c '^preload$' "$id.$api.maps")" = 1
+                  test "$(grep -c '^fini$' "$id.$api.maps")" = 1
+                  test "$(grep -c '^exit$' "$id.$api.maps")" = 1
+                done
+              fi
             done
           done
-      - name: Check repository and native contracts
-        if: always()
+          code=0
+          strace -o denied.log -e inject=mprotect:error=EPERM:when=1 ./constants-strict >denied.stdout 2>denied.stderr || code=$?
+          test "$code" -ne 0 && test ! -s denied.stdout && grep -q 'EPERM' denied.log || exit 1
+          code=0
+          strace -o oom.log -e inject=mmap:error=ENOMEM:when=1 ./shutdown-strict 24000000 24000001 7 > oom.out || code=$?
+          test "$code" = 134 && test ! -s oom.out && grep -q SIGABRT oom.log || exit 1
+          strace -f -o success.trace ./shutdown-strict 24000000 24000001 7 > success.out
+          cmp success.out strict.shutdown
+          worker=$(awk '/ mmap\(/{++i}/ mmap\(NULL, 131072, PROT_NONE/{print i;exit}' success.trace)
+          test -n "$worker"
+          for denied in 'clone:error=EAGAIN:when=1' "mmap:error=ENOMEM:when=$worker" 'mprotect:error=EPERM:when=1' 'rt_sigprocmask:error=EPERM:when=1';do
+            log="${denied%%:*}.trace"
+            strace -f -o "$log" -e inject="$denied" ./shutdown-strict 24000000 24000001 7 > recovered
+            grep -q INJECTED "$log"
+            cmp recovered strict.shutdown
+          done
+          for stop in bad full;do
+            code=0
+            out=bad.out
+            if test "$stop" = full;then out=/dev/full;fi
+            strace -f -o "$stop.trace" ./shutdown-strict 24000000 24000001 bad >"$out" 2>"$stop.err" || code=$?
+            test "$code" = 1
+            grep -q 'munmap(.*, 64).* = 0' "$stop.trace"
+            grep -q 'munmap(.*, 131072).* = 0' "$stop.trace"
+            grep -q 'exit_group(1)' "$stop.trace"
+          done
+          grep -q FormatException bad.err && grep -q 'errno = 28' full.err
+          echo 'startup, worker failures and teardown verified'
+      - name: Check emitted instructions against protected native buffers
         shell: bash
         run: |
-          set -eo pipefail
-          dart test test/code_rules_test.dart -r expanded 2>&1 | tee build/results/rules.log
-          dart test --tags native -r expanded 2>&1 | tee build/results/native.log
+          set -euo pipefail
+          tools="$PWD/.github/standalone-witness"
+          ulimit -c 0
+          mkdir -p build/abi
+          cp $tools/emit.dart build/abi/emit.dart
+          dart --enable-asserts build/abi/emit.dart build/abi/leaf.o
+          cd build/abi
+          readelf -Wrs leaf.o > leaf.elf
+          objdump -dr leaf.o > leaf.S
+          cc -std=gnu17 -O2 -Wall -Wextra -Werror -pthread $tools/abi_linux.c leaf.o -o abi-test
+          sha256sum emit.dart leaf.o leaf.S abi-test $tools/abi_linux.c | tee inputs.sha256
+          ./abi-test | tee result.log
+      - name: Check partial nonblocking output and interruptions
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$PWD/.github/standalone-witness"
+          ulimit -c 0
+          set -euo pipefail
+          mkdir -p build/io
+          cd build/io
+          cp $tools/input.dart make.dart
+          dart make.dart
+          cc -Wall -Werror -O2 $tools/pipe.c -o nonblocking
+          for mode in default strict; do
+            args=()
+            if test "$mode" = strict; then args+=(--only-ssa); fi
+            ../dartc input.dart --symbols --report-backend "${args[@]}" -o "$mode" |tee "$mode.build"
+            grep backend=ssa "$mode.build"
+            readelf -Wlds "$mode" > "$mode.elf"
+            if grep -E 'INTERP|NEEDED| UND [^ ]' "$mode.elf"; then exit 1;fi
+            strace -o "$mode.io" -s32 -e trace=write,writev,ppoll,rt_sigaction -e inject=writev:error=EAGAIN:when=2 -e inject=ppoll:error=EINTR:when=1 ./nonblocking "./$mode" x | cat > "$mode.long"
+            cmp "$mode.long" long.out
+            grep -q 'ppoll(.*EINTR' "$mode.io"
+            strace -o "$mode.interrupted" -s16 -e trace=writev -e inject=writev:error=EINTR:when=1 "./$mode" x > "$mode.retried"
+            cmp "$mode.retried" long.out
+            grep -q 'writev(.*EINTR' "$mode.interrupted"
+            grep -q 'writev(.* = 4096' "$mode.io"
+            strace -o "$mode.short.io" -e trace=write,writev,ppoll,rt_sigaction -e inject=write:error=EINTR:when=1 "./$mode" > "$mode.short"
+            cmp "$mode.short" short.out
+            code=0
+            "./$mode" x >/dev/full 2>"$mode.full" || code=$?
+            test "$code" = 1
+            test "$(cat "$mode.full")" = 'errno = 28'
+            echo "$mode bytes=$(wc -c < "$mode.long") fragments=$(grep -c '^writev' "$mode.io")"
+          done
+          cmp default strict
+      - name: Record the system loader boundary
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$PWD/.github/standalone-witness"
+          ulimit -c 0
+          cd build
+          (
+          set -eu
+          mkdir -p loader
+          cd loader
+          case $(uname -m) in
+            aarch64) interp=/lib/ld-linux-aarch64.so.1;;
+            x86_64) interp=/lib64/ld-linux-x86-64.so.2;;
+          esac
+          cc -O2 -shared -fPIC $tools/preload.c -o preload.so
+          cc -O2 -shared -fPIC -nostdlib $tools/leaf.c -o leaf.so
+          readelf -Wds "$interp" > interpreter.elf
+          readelf -Wds preload.so > preload.elf
+          readelf -Wds leaf.so > leaf.elf
+          cc -O2 -pie -nostdlib -Wl,--export-dynamic $tools/entry.S -o interpreted
+          cc -O2 -pie -nostdlib -Wl,--no-dynamic-linker $tools/entry.S -o standalone
+          cc -O2 -pie -nostdlib -Wl,--no-as-needed $tools/entry.S -lc -o hosted
+          for cmd in standalone interpreted hosted; do
+           readelf -Wlds "$cmd" > "$cmd.elf"
+           grep -E 'INTERP|NEEDED| UND [^ ]' "$cmd.elf" |head -5
+           for lib in none leaf.so preload.so; do
+             preload=''
+             if test "$lib" != none; then preload="$PWD/$lib"; fi
+             code=0
+             LD_PRELOAD="$preload" "./$cmd" > "$cmd.$lib.log" 2>&1 || code=$?
+             echo "$cmd $lib flags=$code $(paste -sd, "$cmd.$lib.log")"
+           done
+          done
+          ) > dynamic-start.log 2>&1
+          cat dynamic-start.log
+          (
+          set -eu
+          mkdir -p loader
+          cd loader
+          case $(uname -m) in
+            aarch64) interp=/lib/ld-linux-aarch64.so.1;;
+            x86_64) interp=/lib64/ld-linux-x86-64.so.2;;
+          esac
+          cc -O2 -shared -fPIC $tools/preload.c -o preload.so
+          cc -O2 -shared -fPIC -nostdlib $tools/leaf.c -o leaf.so
+          readelf -Wds "$interp" > interpreter.elf
+          readelf -Wds preload.so > preload.elf
+          readelf -Wds leaf.so > leaf.elf
+          cc -O2 -pie -nostdlib -Wl,--export-dynamic $tools/optional.S -o interpreted
+          cc -O2 -pie -nostdlib -Wl,--no-dynamic-linker $tools/optional.S -o standalone
+          cc -O2 -pie -nostdlib -Wl,--no-as-needed $tools/optional.S -lc -o hosted
+          cc -O2 -pie -nostdlib -Wl,--no-as-needed $tools/entry.S "$interp" -o with_interpreter
+          for cmd in standalone interpreted hosted with_interpreter; do
+           readelf -Wlds "$cmd" > "$cmd.elf"
+           grep -E 'NEEDED' "$cmd.elf" |head -5
+           for lib in none leaf.so preload.so; do
+             preload=''
+             if test "$lib" != none; then preload="$PWD/$lib"; fi
+             code=0
+             LD_PRELOAD="$preload" "./$cmd" > "$cmd.$lib.log" 2>&1 || code=$?
+             echo "$cmd $lib flags=$code $(paste -sd, "$cmd.$lib.log")"
+           done
+          done
+          ) > optional-start.log 2>&1
+          cat optional-start.log
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: lifecycle-${{ matrix.runner }}-${{ github.run_attempt }}
-          path: build/results/
+          name: witness-${{ matrix.runner }}-${{ github.run_attempt }}
+          path: |
+            build/results/
+            build/abi/
+            build/io/
+            build/maps/
+            build/loader/
+            build/*-start.log
           if-no-files-found: error
