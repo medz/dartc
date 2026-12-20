@@ -22,6 +22,7 @@ extension on _Callbacks {
     else if (called.contains(callbackState))
       callbackState: 8,
     if (called.contains(callbackInbox)) callbackInbox: callbackInboxBytes,
+    if (called.contains(_hwcap)) _hwcap: 8,
   };
 }
 

@@ -278,7 +278,6 @@ CommandImage _linkCommand(
     zeroFill: {
       ...image.zeroFill,
       ...callbacks.storage(called),
-      if (called.contains(_hwcap)) _hwcap: 8,
       if (backed == null && bindings.bytes.isNotEmpty)
         bindingData: bindings.bytes.length,
     },
