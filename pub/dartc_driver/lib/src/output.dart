@@ -104,6 +104,12 @@ final class CommandImage._(final ByteImage _file, final int functions) {
 }
 
 /// Links the executable for [target] from the program's native object.
+///
+/// A call relocation to `dartc:math.<name>` requests a local definition
+/// from [NumericFunction]. The caller uses the target ABI for that
+/// function's arguments and result. The driver includes its transitive
+/// callees and tables. An ordinary external name such as `sin` remains
+/// a separate symbol.
 CommandImage linkNativeExecutable(
   NativeObject code,
   Target target, {
@@ -134,6 +140,8 @@ CommandImage linkNativeExecutable(
 
 /// Relocatable objects keep references for the host linker. A shared
 /// library resolves them here, using the same layout as an executable.
+/// All three library formats include the local arithmetic definitions
+/// requested by call relocations as in [linkNativeExecutable].
 Uint8List writeNativeLibrary(
   NativeObject code,
   Target target,

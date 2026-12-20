@@ -357,12 +357,14 @@ an FP register and preserve a live double across another call. The AArch64
 The other [elementary functions](src/sdk/std/lib/math/math.dart#L136)
 and floating [remainders](src/sdk/std/lib/core/num.dart#L126) have
 [Dart definitions](pub/dartc_runtime/lib/src/numbers.dart) that build scalar
-IR. The driver follows calls to these private functions, appending each
-reachable body and its read-only data once before writing the image. Both
-entry paths use the same definitions. No math library is linked or looked
-up. An integer power with a nonnegative integer exponent keeps its integer
-result. The runtime decides the sign of a variable integer exponent before
-boxing the result.
+IR. Both emitters submit their existing `NativeObject` to
+[linkNativeExecutable or writeNativeLibrary](pub/dartc_driver/lib/src/output.dart).
+Each `dartc:math.<name>` call requests the target ABI of the corresponding
+[NumericFunction](pub/dartc_ir/lib/ssa.dart). The driver includes each
+reachable body and its read-only data once. Arithmetic has no system
+math library dependency or lookup. An integer power with a nonnegative
+integer exponent keeps its integer result. The runtime decides the sign of
+a variable integer exponent before boxing the result.
 
 Truncating division reduces the significands as integers. The Euclidean
 operation applies its sign and zero rules to that residue. Large angles
