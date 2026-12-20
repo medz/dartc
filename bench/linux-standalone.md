@@ -437,3 +437,34 @@ and the original caller. Its [measurements](https://github.com/medz/dartc/action
 comparison of both compilers on one runner. The stronger controls are
 necessary to distinguish the cost of changing the protocol from the
 cost of generating code for it.
+
+### Local calls in objects and archives
+
+A private call can be bound when both the caller and destination are
+fixed offsets in this input text section. If its final base is B, then
+(B + S) + A − (B + P) = S + A − P. The displacement uses the branch
+instruction address on [AArch64](https://github.com/ARM-software/abi-aa/blob/main/aaelf64/aaelf64.rst).
+On [x64](https://docs.oracle.com/cd/E19253-01/817-1984/chapter6-54839/index.html),
+the addend accounts for the bytes from the relocation to the end of the
+instruction, including a possible immediate after the displacement.
+A reference from text to data is a counterexample. Changing their
+relative placement changes the displacement. Page addresses, out-of-range
+branches and imported targets also retain their linker relocations.
+
+The [placement check](https://github.com/medz/dartc/blob/004e75ffd412b636fd8a2dc7b717c2cb93b6aead/.github/workflows/linux-standalone.yml) compares `b16951ba` with `004e75ff`.
+The latter includes the binding change from `ce666876`. Each row sums
+the five strict outputs for roots, steps, pairs, bindings and exports.
+The object relocation counts include all sections. Each omitted ELF64
+RELA entry saves 24 bytes.
+
+| Host | Relocations | Object bytes | Archive bytes | Shared bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Linux ARM64 | 370 → 233 | 24112 → 20824 | 25104 → 21816 | 25224 → 25224 |
+| Linux x64 | 198 → 54 | 19320 → 15864 | 20312 → 16856 | 24824 → 24824 |
+
+Both [native jobs](https://github.com/medz/dartc/actions/runs/50693250208) ran all five callers with both compiler
+modes and all three kinds. With identical input names and runtime
+search paths, all 30 linked executables on each host are byte-identical
+across revisions. Compare `reloc-parent` and `reloc-bound` under
+`libraries/<mode>/<kind>` using the `-fixed` executables. The size
+saving is in the link inputs.
