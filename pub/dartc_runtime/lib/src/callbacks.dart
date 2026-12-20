@@ -116,56 +116,111 @@ LirFunction _environment() {
   return f.finish(signature: _returnsReference);
 }
 
-const _pending = 112;
-const callbackInboxBytes = _pending + 8;
+// The inbox holds a mutex and condition, an atomic ownership word and
+// the first and last message blocks. Each block has a link and an end
+// pointer. Payloads use one word, plus a destination for shared inboxes.
+const _gate = 112, _front = 120, _back = 128;
+const callbackInboxBytes = _back + 8;
+const _batchBytes = 256, _messages = 16;
 
-/// Publish a private node or detach the whole chain. The first aligned
-/// load is only a guess. The CAS acquires the actual head, so a sender
-/// never follows a pointer which the owner might already have freed.
-(WordBlock, ValueId) _exchange(
-  WordBuilder f,
-  WordBlock start,
-  ValueId inbox, [
-  ValueId? node,
-]) {
-  final at = start.offset(inbox, _pending);
-  final value = node ?? start.number(0);
-  final attempt = f.block(1), done = f.block();
-  start.end = Jump(attempt.edge([start.read(at, 0)]));
-  final previous = attempt.parameters.single;
-  if (node != null) attempt.write(node, 0, previous);
-  final seen = attempt.call(compareExchangeWord, [at, previous, value]);
-  attempt.end = Branch(
-    attempt.add(EqualI64(seen, previous)),
-    done.edge(),
-    attempt.edge([seen]),
-  );
-  return (done, previous);
+extension on WordBlock {
+  ValueId change(ValueId gate, int old, int next) =>
+      call(compareExchangeWord, [gate, number(old), number(next)]);
 }
 
-/// A sender dedicated to a single destination needs only the payload.
+/// Acquire with the mutex held. A contender marks the holder before
+/// sleeping. If release won the race, retry without going to sleep.
+/// Both the last publisher and all waiters use this same mutex. No
+/// thread needs to spin while another allocates or is descheduled.
+void _claimInbox(
+  WordBuilder f,
+  WordBlock retry,
+  ValueId gate,
+  ValueId inbox,
+  WordBlock held,
+) {
+  final mark = f.block(), wait = f.block();
+  retry.end = Branch(retry.change(gate, 0, 1), mark.edge(), held.edge());
+  mark.end = Branch(mark.change(gate, 1, 2), wait.edge(), retry.edge());
+  wait
+    ..wait(inbox, _ready)
+    ..end = Jump(retry.edge());
+}
+
+/// Only the owner of the gate follows message pointers. Allocation is
+/// amortized across a block. No writer retains a pointer after release.
 LirFunction postMessage({Declaration? sender}) {
   final single = sender != null;
   final f = WordBuilder(sender ?? postCallback);
-  final b = f.block(single ? 1 : 2), add = f.block(), failed = f.block();
-  final node = b.call(nativeAllocate, [b.number(single ? 16 : 24)]);
-  b.end = Branch(node, add.edge(), failed.edge());
+  final b = f.block(single ? 1 : 2);
+  final inbox = b.add(DataAddress(callbackInbox));
+  final gate = b.offset(inbox, _gate);
+  final acquire = f.block(), retry = f.block(), held = f.block();
+  final begin = f.block(), check = f.block(), grow = f.block();
+  final link = f.block(), failed = f.block(), write = f.block(2);
+  b.end = Branch(b.change(gate, 0, 1), acquire.edge(), begin.edge());
+  acquire
+    ..cold = true
+    ..lock(inbox)
+    ..end = Jump(retry.edge());
+  _claimInbox(f, retry, gate, inbox, held);
+  held
+    ..unlock(inbox)
+    ..end = Jump(begin.edge());
+  final last = begin.read(inbox, _back);
+  begin.end = Branch(last, check.edge(), grow.edge());
+  final cursor = check.read(last, 8);
+  final full = check.add(EqualI64(cursor, check.offset(last, _batchBytes)));
+  check.end = Branch(full, grow.edge(), write.edge([last, cursor]));
+  final fresh = grow.call(nativeAllocate, [grow.number(_batchBytes)]);
+  grow.end = Branch(fresh, link.edge(), failed.edge());
   failed
     ..cold = true
     ..end = Return(failed.call(abortProcess, []));
-  add.write(node, 8, b.parameters.first);
-  if (!single) add.write(node, 16, b.parameters.last);
-  final inbox = add.add(DataAddress(callbackInbox));
-  final (sent, previous) = _exchange(f, add, inbox, node);
-  final done = f.block(), first = f.block();
-  sent.end = Branch(previous, done.edge(), first.edge());
+  final target = link.add(SelectI64(last, last, link.offset(inbox, _front)));
+  link
+    ..write(fresh, 0, link.number(0))
+    ..write(target, 0, fresh)
+    ..write(inbox, _back, fresh)
+    ..end = Jump(write.edge([fresh, link.offset(fresh, _messages)]));
+  final [block, at] = write.parameters;
+  write.write(at, 0, b.parameters.first);
+  if (!single) write.write(at, 8, b.parameters.last);
+  write.write(block, 8, write.offset(at, single ? 8 : 16));
+  _publish(f, write, inbox, gate, last);
+  return f.finish();
+}
+
+void _publish(
+  WordBuilder f,
+  WordBlock write,
+  ValueId inbox,
+  ValueId gate,
+  ValueId last,
+) {
+  // State 1 has no waiters. On state 2 the handoff must take the
+  // mutex. The first item also wakes an owner waiting on an empty inbox.
+  final clear = f.block(), released = f.block();
+  final first = f.block(), signal = f.block(), done = f.block();
+  final previous = write.change(gate, 1, 0);
+  write.end = Branch(
+    write.add(EqualI64(previous, write.number(1))),
+    released.edge(),
+    clear.edge(),
+  );
+  released.end = Branch(last, done.edge(), first.edge());
   done.end = Return(done.number(0));
-  // Only the first sender can race the owner's transition to waiting.
+  clear
+    ..cold = true
+    ..lock(inbox)
+    ..change(gate, 2, 0)
+    ..end = Jump(signal.edge());
   first
     ..lock(inbox)
-    ..call(_signal, [first.offset(inbox, _ready)])
-    ..end = Return(first.call(_mutexUnlock, [inbox]));
-  return f.finish();
+    ..end = Jump(signal.edge());
+  signal
+    ..wake(inbox, _ready)
+    ..end = Return(signal.call(_mutexUnlock, [inbox]));
 }
 
 List<LirFunction> callbackServices(bool Function(Declaration) used) {
@@ -218,25 +273,36 @@ WordBlock startCallbacks(
   return ready;
 }
 
-/// Only the owner calls this private listener entry. A detached FIFO is
-/// nonempty and every node has the same destination. Consume a node before
-/// entering the original body and continue from each normal void return.
+/// Only the owner calls this private entry with a nonempty block. Each
+/// normal return advances to the next payload, even after self-close.
 LirFunction deliverBatch(LirFunction action) {
   var id = action.valueLimit;
-  final head = ValueId(id++), node = ValueId(id++), next = ValueId(id++);
-  final arg = ValueId(id++), freed = ValueId(id++), zero = ValueId(id++);
+  ValueId fresh() => ValueId(id++);
+  final base = fresh(), start = fresh(), end = fresh(), step = fresh();
+  final cursor = fresh(), arg = fresh(), next = fresh(), more = fresh();
+  final zero = fresh(), baseItem = fresh();
   final entry = BlockId(action.blockLimit);
   final item = BlockId(entry.index + 1), done = BlockId(entry.index + 2);
-  final advance = Branch(next, Edge(item, [next]), Edge(done));
+  final advance = Branch(more, Edge(item, [next]), Edge(done));
   return action.withBlocks([
-    BasicBlock(entry, [head], [], Jump(Edge(item, [head]))),
+    BasicBlock(
+      entry,
+      [base],
+      [
+        (end, LoadWord(base, .word, 8)),
+        (start, ConstI64(_messages)),
+        (step, ConstI64(8)),
+        (cursor, AddI64(base, start)),
+      ],
+      Jump(Edge(item, [cursor])),
+    ),
     BasicBlock(
       item,
-      [node],
+      [baseItem],
       [
-        (next, LoadWord(node, .word)),
-        (arg, LoadWord(node, .word, 8)),
-        (freed, CallDirect(nativeFree, [node])),
+        (arg, LoadWord(baseItem, .word)),
+        (next, AddI64(baseItem, step)),
+        (more, UnsignedLessI64(next, end)),
       ],
       Jump(Edge(action.blocks.first.id, [arg])),
     ),
@@ -268,47 +334,61 @@ WordBlock receiveCallbacks(
     return done;
   }
   final inbox = b.add(DataAddress(callbackInbox));
-  // Detach the complete FIFO. Other senders can fill a new queue during
-  // delivery. The owner finishes the detached batch before polling again.
+  final gate = b.offset(inbox, _gate);
   final lock = f.block(), empty = f.block(), detach = f.block();
+  final zero = b.number(0);
   b.end = Jump(lock.edge());
   lock
     ..lock(inbox)
     ..end = Jump(poll.edge());
-  final (ready, latest) = _exchange(f, poll, inbox);
-  ready.end = Branch(latest, detach.edge(), empty.edge());
+  _claimInbox(f, poll, gate, inbox, detach);
+  final head = detach.read(inbox, _front);
+  // Only a thread under this mutex can mark the gate contended. Release
+  // it before going to sleep or invoking any Dart code.
+  final batch = f.block(1);
+  detach
+    ..write(inbox, _front, zero)
+    ..write(inbox, _back, zero)
+    ..change(gate, 1, 0)
+    ..end = Branch(head, batch.edge([head]), empty.edge());
   empty.end = Branch(empty.read(data, _active), wait.edge(), done.edge());
   wait
     ..wait(inbox, _ready)
     ..end = Jump(poll.edge());
-  // Reverse only detached nodes, restoring publication order. The next
-  // sender can already start a new batch.
-  final reverse = f.block(2), take = f.block();
-  final zero = detach.number(0);
-  detach
-    ..unlock(inbox)
-    ..end = Jump(reverse.edge([latest, zero]));
-  final [head, earlier] = reverse.parameters;
-  final rest = reverse.read(head, 0);
-  reverse
-    ..write(head, 0, earlier)
-    ..end = Branch(rest, reverse.edge([rest, head]), take.edge());
-  // A non-keeping listener can outlive main. Its static synchronization
-  // objects remain valid until process exit.
   done.unlock(inbox);
+  final take = f.block(1);
+  batch
+    ..unlock(inbox)
+    ..end = Jump(take.edge(batch.parameters));
+  final block = take.parameters.single;
+  final next = take.read(block, 0);
+  final finish = f.block();
   if (single != null) {
     take
-      ..add(CallDirect(single, [head], collects: true))
-      ..end = Jump(lock.edge());
-    return done;
+      ..add(CallDirect(single, [block], collects: true))
+      ..end = Jump(finish.edge());
+  } else {
+    _deliver(f, take, block, captures, finish);
   }
+  finish
+    ..call(nativeFree, [block])
+    ..end = Branch(next, take.edge([next]), lock.edge());
+  return done;
+}
+
+void _deliver(
+  WordBuilder f,
+  WordBlock take,
+  ValueId block,
+  bool captures,
+  WordBlock finish,
+) {
   final item = f.block(1);
-  take.end = Jump(item.edge([head]));
-  final node = item.parameters.single;
-  final next = item.read(node, 0);
-  final argument = item.read(node, 8);
-  final action = item.read(node, 16);
-  item.call(nativeFree, [node]);
+  final end = take.read(block, 8);
+  take.end = Jump(item.edge([take.offset(block, _messages)]));
+  final cursor = item.parameters.single;
+  final argument = item.read(cursor, 0);
+  final action = item.read(cursor, 8);
   var run = item, advance = item;
   if (captures) {
     run = f.block();
@@ -317,10 +397,14 @@ WordBlock receiveCallbacks(
     item.end = Branch(action, run.edge(), release.edge());
     run.end = Jump(advance.edge());
     release
-      ..write(_root(release, argument), 0, zero)
+      ..write(_root(release, argument), 0, release.number(0))
       ..end = Jump(advance.edge());
   }
   run.add(CallAddress(action, [argument], collects: true));
-  advance.end = Branch(next, item.edge([next]), lock.edge());
-  return done;
+  final next = advance.offset(cursor, 16);
+  advance.end = Branch(
+    advance.add(UnsignedLessI64(next, end)),
+    item.edge([next]),
+    finish.edge(),
+  );
 }

@@ -131,6 +131,14 @@ extension on FunctionEmitter {
         _words.add(addRegisters(d, x, x, shift));
         return;
       }
+      if (exponentOf(n + 1) case final shift?) {
+        // (2^k - 1)x modulo 2^64. Keep x intact when d aliases it.
+        final x = _read(value, _left);
+        _words
+          ..add(shiftLeft(_right, x, shift))
+          ..add(subRegisters(d, _right, x));
+        return;
+      }
     }
     _words.add(multiply(d, _read(op.left, _left), _read(op.right, _right)));
   }

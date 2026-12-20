@@ -878,13 +878,15 @@ first goes to any matching Dart handler. An exception reaching the native
 boundary returns the registered exceptional value.
 
 A [listener](src/sdk/std/lib/ffi/ffi.dart#L431-L450) has two entries.
-The native sender publishes one word and a destination with a release
-compare-and-exchange. Only the first sender in a batch takes the mutex to
-wake the owner. The owner checks for work under the same mutex before it
-waits. It acquires the chain, unlocks and reverses the detached messages
-into publication order. A [single destination](test/callbacks/batch.dart)
-without a traced context consumes a whole batch without storing a code
-address in every message. A pointer in the payload still belongs to the
+The native sender appends a word and its destination to a FIFO in
+256-byte blocks. An acquire and release compare-and-exchange protect the
+two ends. On contention a waiter marks the holder under a mutex before
+sleeping. A marked holder or the first writer into an empty FIFO takes
+that mutex to wake waiters. The owner checks for work under the mutex
+before sleeping and releases both locks before delivery. A
+[single destination](test/callbacks/batch.dart) without a traced context
+consumes a block of 30 payloads without storing a code address in every
+message. A pointer in the payload still belongs to the
 caller until delivery completes. The [example](test/callbacks/listener.dart)
 arranges to free it in the receiving callback. The sender never reads the
 Dart heap.
