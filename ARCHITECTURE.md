@@ -686,9 +686,22 @@ target so a Linux host writes the same command as a macOS host.
 The [driver](pub/dartc_driver/lib/src/output.dart) selects the format using
 the requested target. Object writers emit data sections only for definitions
 they contain. Final linkers assign addresses to the same sections, including
-zero-filled storage. The platform determines which pointer slots must have
-bytes in the file. Mach-O chains fixups through those words. ELF can store
-the values separately in its relocation table.
+zero-filled storage. A command that only loads C functions and starts with
+empty callback state needs writable addresses but no initial pointer bytes.
+
+On Mach-O, when the only initial words between the code and the link tables
+are consecutive imports, [bind instructions](pub/dartc_macos/lib/src/format/fixups.dart)
+give the loader each name and advance one slot. The slots occupy zero-fill
+space in `__DATA_CONST`, read-only after binding. The link tables follow
+the code in the file. Images with initialized objects retain in-place
+chains for pointer fixups. Both layouts keep the same signature pages.
+[Mach-O segments and binding opcodes](https://github.com/apple-oss-distributions/xnu/blob/main/EXTERNAL_HEADERS/mach-o/loader.h)
+
+ELF records the values in its relocation table. When all writable storage
+starts at zero, the last [load segment](pub/dartc_linux/lib/dartc_linux.dart)
+extends beyond its file bytes. RELRO ends at a page boundary and the first
+writable word starts there. Initialized writable bytes keep a separate
+mapping. [ELF program headers](https://gabi.xinuos.com/elf/07-pheader.html)
 
 When `dartc_aarch64` emits a `bl` to an external function, it supplies the
 instruction bytes and a call relocation with the section offset and target

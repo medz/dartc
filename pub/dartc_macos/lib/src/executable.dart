@@ -11,7 +11,6 @@ import 'format/fixups.dart';
 import 'format/image.dart';
 import 'format/layout.dart';
 import 'format/link_tables.dart';
-import 'format/macho_commands.dart';
 
 const _base = 0x100000000;
 
@@ -24,40 +23,20 @@ final class _Contents(final NativeObject code, final MachoKind kind) {
     final rounded = pageAlign(code.initializedBytes(inPlace: true));
     return rounded < data.bytes.length ? rounded : data.bytes.length;
   }();
-  late final layout = () {
-    final hasImports = code.externals.isNotEmpty;
-    final hasFixups =
-        hasImports ||
-        constObjects.pointers.isNotEmpty ||
-        data.pointers.isNotEmpty;
-    final end = commandsEnd(
-      kind,
-      hasConstants: constants.bytes.isNotEmpty,
-      hasImports: hasImports,
-      hasConstObjects: constObjects.bytes.isNotEmpty,
-      hasInitializedData: backedBytes != 0,
-      hasBss: backedBytes < data.memoryBytes,
-      hasFixups: hasFixups,
-    );
-    return MachoLayout(
-      // Bundlers rewrite LC_ID_DYLIB with an install path up to MAXPATHLEN.
-      textOffset: aligned(
-        end + (kind is MachoLibrary ? 1024 : 0),
-        max(16, code.alignment),
-      ),
-      constantAlignment: max(16, constants.alignment),
-      objectAlignment: constObjects.alignment,
-      dataAlignment: max(16, data.alignment),
-      codeBytes: code.text.bytes.length,
-      importCount: code.externals.length,
-      constantBytes: constants.bytes.length,
-      constObjectBytes: constObjects.bytes.length,
-      dataBytes: data.memoryBytes,
-      dataFileBytes: backedBytes,
-      hasFixups: hasFixups,
-      hasZeroPage: kind is MachoExecutable,
-    );
-  }();
+  late final layout = MachoLayout(
+    kind: kind,
+    textAlignment: max(16, code.alignment),
+    constantAlignment: max(16, constants.alignment),
+    objectAlignment: constObjects.alignment,
+    dataAlignment: max(16, data.alignment),
+    codeBytes: code.text.bytes.length,
+    importCount: code.externals.length,
+    constantBytes: constants.bytes.length,
+    constObjectBytes: constObjects.bytes.length,
+    dataBytes: data.memoryBytes,
+    dataFileBytes: backedBytes,
+    hasPointers: constObjects.pointers.isNotEmpty || data.pointers.isNotEmpty,
+  );
 
   /// Where each symbol is, from the base address.
   late final symbols = code.addresses(
@@ -79,7 +58,7 @@ final class _Contents(final NativeObject code, final MachoKind kind) {
 
   /// The segments with fixups.
   late final fixed = [
-    if (layout.hasDataConst)
+    if (layout.hasDataConst && layout.fixups != .bindings)
       FixedSegment(
         number: layout.firstData,
         offset: layout.dataConstOffset,
@@ -103,17 +82,19 @@ final class _Contents(final NativeObject code, final MachoKind kind) {
   ];
 
   /// The loader's table of fixups.
-  late final table = layout.hasFixups
-      ? fixupTable(
-          code.externals,
-          [
-            for (final segment in fixed)
-              if (segment.fixups.isNotEmpty) segment,
-          ],
-          segments: layout.segments,
-          pageBytes: pageBytes,
-        )
-      : Uint8List(0);
+  late final table = switch (layout.fixups) {
+    .bindings => bindImports(code.externals, layout.firstData),
+    .chains => fixupTable(
+      code.externals,
+      [
+        for (final segment in fixed)
+          if (segment.fixups.isNotEmpty) segment,
+      ],
+      segments: layout.segments,
+      pageBytes: pageBytes,
+    ),
+    .none => Uint8List(0),
+  };
 }
 
 /// Builds a signed macOS ARM64 executable.
@@ -164,7 +145,6 @@ ByteImage _link(
   final base = kind is MachoExecutable ? _base : 0;
   final links = _linkTables(contents, code, base, namesFunctions);
   return writeMachoImage(
-    kind: kind,
     layout: layout,
     links: links,
     base: base,

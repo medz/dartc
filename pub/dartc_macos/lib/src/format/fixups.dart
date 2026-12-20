@@ -155,3 +155,24 @@ Uint8List _segmentInfo(FixedSegment segment, int pageBytes, int header) {
   out.align(8);
   return out.finish();
 }
+
+/// The only words the loader must fill are consecutive import slots.
+/// The ordinal and type stay fixed. Each bind advances by one pointer.
+Uint8List bindImports(List<String> imports, int segment) {
+  final out = ByteWriter(.little)
+    ..u8(0x11) // SET_DYLIB_ORDINAL_IMM, libSystem.
+    ..u8(0x51) // SET_TYPE_IMM, pointer.
+    ..u8(0x70 | segment) // SET_SEGMENT_AND_OFFSET_ULEB.
+    ..u8(0);
+  for (final name in imports) {
+    out
+      ..u8(0x40) // SET_SYMBOL_TRAILING_FLAGS_IMM.
+      ..bytes(utf8.encode('_$name'))
+      ..u8(0)
+      ..u8(0x90); // DO_BIND.
+  }
+  out
+    ..u8(0) // DONE.
+    ..align(8);
+  return out.finish();
+}
