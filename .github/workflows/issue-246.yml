@@ -1,0 +1,50 @@
+name: Native baseline self for issue 246
+
+on:
+  push:
+    branches: [test/native-baseline-246]
+    paths: [.github/workflows/issue-246.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  self:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-latest, ubuntu-24.04-arm, ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197
+          path: fixed
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          path: controls
+          persist-credentials: false
+          sparse-checkout: .github/issue-246
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: '3.14.0'
+      - name: Bootstrap the pinned compiler on this runner
+        working-directory: fixed
+        shell: bash
+        run: |
+          mkdir -p build/results
+          cp -R ../controls/.github/issue-246/. build/
+          bash build/prepare.sh 2>&1 | tee build/results/prepare.log
+      - name: Measure self at the pinned revision
+        working-directory: fixed
+        shell: bash
+        run: |
+          bash build/self.sh 2>&1 | tee build/results/self.log
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: self-${{ matrix.runner }}
+          path: fixed/build/results/
+          if-no-files-found: error
