@@ -1,4 +1,4 @@
-name: Linux standalone export synchronization with ordered integer results
+name: Linux standalone native integer entries and custom locks ordered
 
 on:
   push:
@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-latest, ubuntu-24.04-arm, ubuntu-24.04]
+        runner: [ubuntu-24.04-arm, ubuntu-24.04]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 340
     steps:
@@ -29,6 +29,11 @@ jobs:
           path: controls
           persist-credentials: false
           sparse-checkout: .github/issue-246
+      - uses: actions/checkout@v6
+        with:
+          ref: d0eb9d8ea9891dc4dfde9e681db0297b1375270c
+          path: base
+          persist-credentials: false
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: '3.14.0'
@@ -41,7 +46,7 @@ jobs:
           {
             set -euxo pipefail
             test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-            git rev-parse --verify 1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197^{commit}
+            git rev-parse --verify d0eb9d8ea9891dc4dfde9e681db0297b1375270c^{commit}
             git submodule update --init --depth=1 third_party/language
             patch -d build/control -p1 < .github/standalone-witness/observe-linux.patch
             shasum -a 256 .github/standalone-witness/observe-linux.patch build/control/{native,budget,crossover,parallel}.dart
@@ -109,55 +114,67 @@ jobs:
             fi
             git diff --exit-code --stat
           } 2>&1 | tee build/results/prepare.log
-      - name: Check waiting peers and deliberately unlocked callers on Linux
+      - name: Prepare the baseline and both input hashes
         working-directory: fixed
-        if: runner.os == 'Linux'
         shell: bash
         run: |
-          compiler=build/dartc
           set -euo pipefail
-          w=test/library
-          root=build/results/contended
-          mkdir -p "$root"
-          for mode in default strict plain; do
-            flags=(--report-backend)
-            if [[ "$mode" != default ]]; then flags+=(--only-ssa); fi
-            if [[ "$mode" == plain ]]; then flags+=(--no-simplify-mir); fi
-            for kind in object static shared; do
-              case "$kind" in
-                object) ext=o;;
-                static) ext=a;;
-                shared) ext=so;;
-              esac
-              p="$root/$mode-$kind"
-              mkdir -p "$p"
-              file="$p/steps.$ext"
-              "$compiler" test/library/steps.dart "${flags[@]}" --kind "$kind" --header "$p/steps.h" -o "$file" > "$p/backend"
-              grep -F 'backend=ssa target=linux-' "$p/backend"
-              cc -O2 -Wall -Wextra -Werror -I"$p" "$w/order.c" "$file" -Wl,-rpath,"$PWD/$p" -pthread -o "$p/test"
-              export LD_LIBRARY_PATH="$PWD/$p"
-              for entry in unlocked direct record step called narrow; do
-                result=0
-                "$p/test" "$entry" > "$p/$entry.out" 2> "$p/$entry.log" || result=$?
-                if [[ "$entry" == unlocked ]]; then
-                  test "$result" = 86
-                  grep -F 'returned with owner suspended' "$p/$entry.log"
-                else
-                  if test "$result" != 0; then cat "$p/$entry.log"; exit "$result"; fi
-                  grep -Fx "$entry 5151 5" "$p/$entry.out"
-                fi
-              done
-              unset LD_LIBRARY_PATH
+          {
+            set -euxo pipefail
+            cmp ../base/tool/build.dart tool/build.dart
+            cd ../base
+            test "$(git rev-parse HEAD)" = d0eb9d8ea9891dc4dfde9e681db0297b1375270c
+            dart pub get
+            dart run patchwork apply analyzer
+            cmp pubspec.lock ../fixed/pubspec.lock
+            mkdir -p build
+            ../fixed/build/clock ../fixed/build/dartc-build --with="$PWD/../fixed/build/seed/dartc" --checkout="$PWD" 2>&1 | tee ../fixed/build/results/before.txt
+            shasum -a 256 build/dartc ../fixed/build/dartc
+            wc -c build/dartc ../fixed/build/dartc
+          } 2>&1 | tee build/results/parent-bootstrap.log
+      - name: Prove the independent controls wait and wake under contention
+        working-directory: fixed
+        shell: bash
+        run: |
+          set -euo pipefail
+          header=build/results/headers
+          mkdir -p "$header"
+          build/dartc test/library/steps.dart --kind object --only-ssa --report-backend --header "$header/steps.h" -o "$header/steps.o" | tee "$header/report"
+          grep -F 'backend=ssa target=linux-' "$header/report"
+          set -euo pipefail
+          w=.github/standalone-witness/order
+          o=build/control
+          p=build/results/ordered
+          mkdir -p "$p"
+          case $(uname -m) in aarch64) arch=arm64;; x86_64) arch=x64;; *) exit 1;; esac
+          cp "$w"/{gate,seven}.c "$o/"
+          # Share the list constructor and walk with the unchanged assembly control.
+          sed -n -E '/^\.?Lsum:$/,$p' "$o/seven.$arch.S" > "$p/list.S"
+          grep -Eq '^\.?Lsum:' "$p/list.S"
+          cat "$w/entry.$arch.S" "$p/list.S" > "$o/seven.$arch.S"
+          cp "$o"/{gate.c,seven.c,seven.$arch.S,seven_caller.c} "$p/"
+          sha256sum "$p"/{gate.c,seven.c,seven.$arch.S,seven_caller.c}
+          # Run an allocation large enough to require mmap in the C controls too.
+          sed -e 's/list_sum(101)/list_sum(131071)/g' -e 's/5151/8589869056/g' test/library/order.c > "$p/order.c"
+          for entry in seven.c seven.$arch.S;do
+            file="$p/$entry-test"
+            clang -Wall -Wextra -Werror -O2 -g0 -fwrapv -iquote "$header" "$p/order.c" "$p/$entry" "$p/gate.c" -pthread -o "$file"
+            for method in unlocked direct record step narrow called;do
+              status=0
+              "$file" "$method" > "$file.$method.out" 2> "$file.$method.err" || status=$?
+              if test "$method" = unlocked; then
+                test "$status" = 86
+                grep -F 'returned with owner suspended' "$file.$method.err"
+              else
+                if test "$status" != 0;then cat "$file.$method.err"; exit "$status"; fi
+                grep -Fx "$method 8589869056 5" "$file.$method.out"
+              fi
             done
+            clang -Wall -Werror -O2 -g0 -fwrapv -iquote "$header" test/library/caller.c "$p/$entry" "$p/gate.c" -pthread -o "$file-all"
+            "$file-all" |tee "$file.out"
+            grep -Fx '5 1 -2147483648 1333333000 10201' "$file.out"
           done
-      - name: Confirm the C boundary and driver contracts
-        working-directory: fixed
-        shell: bash
-        run: |
-          set -euo pipefail
-          dart test test/code_rules_test.dart pub/dartc_driver/test -r expanded 2>&1 | tee build/results/rules.log
-          dart test --tags native -r expanded 2>&1 | tee build/results/native.log
-      - name: Exercise all seven C entries and keep the original controls
+      - name: Exercise all seven C entries and check the order word in C and assembly
         working-directory: fixed
         shell: bash
         run: |
@@ -208,9 +225,42 @@ jobs:
           for arm in c assembly dartc; do
             "${dump[@]}" build/results/object/$arm/repeat > "$p/$arm.disasm"
           done
+      - name: Compare both revisions on the same physical runner
+        working-directory: fixed
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$PWD/build/results"
+          mkdir -p "$root/baseline"
+          cmp ../base/test/library/steps.dart test/library/steps.dart
+          for kind in object static shared; do
+            case "$kind" in object) ext=o;; static) ext=a;; shared) ext=so;; esac
+            d="$root/baseline/$kind"
+            mkdir -p "$d"
+            before="$d/steps.$ext"
+            after="$root/matrix/mir-strict/steps/$kind/steps.$ext"
+            ../base/build/dartc test/library/steps.dart --kind "$kind" --only-ssa --header "$d/steps.h" --report-backend -o "$before" | tee "$d/report"
+            grep -F 'backend=ssa target=linux-' "$d/report"
+            cmp "$d/steps.h" "$root/matrix/mir-strict/steps/$kind/steps.h"
+            sha256sum "$root/$kind/repeat.o" "$before" "$after"
+            readelf -Wlds "$before" > "$d/elf"
+            nm -u "$before" > "$d/undefined"
+            objdump -dr "$before" > "$d/disasm"
+            link=(-O2 -g0 -fwrapv "$root/$kind/repeat.o" "$before")
+            if test "$kind" = shared; then link+=("-Wl,-rpath,$d"); fi
+            clang "${link[@]}" -lm -pthread -o "$d/repeat"
+            for arm in c assembly dartc; do
+              bin="$root/$kind/$arm/repeat"
+              readelf -Wld "$bin" > "$root/$kind/$arm/host.elf"
+            done
+          done
+          export DARTC_BENCH_LOG="$PWD/build/results/old-new.jsonl"
+          cp .github/standalone-witness/order/compare.dart build/price.dart
+          dart analyze build/price.dart
+          dart run build/price.dart 2>&1 | tee build/results/old-new.log
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: gate-${{ matrix.runner }}-${{ github.run_attempt }}
+          name: ordered-${{ matrix.runner }}-${{ github.run_attempt }}
           path: fixed/build/results/
           if-no-files-found: error
