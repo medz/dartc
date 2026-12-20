@@ -31,7 +31,7 @@ final class _Builder(
   final _cells = <Element, ({ValueId area, int slot, bool heap})>{};
   _Callback? _callback;
   late final _handles = <Element, _Callback>{};
-  ValueId? _context, _exceptionOut;
+  ValueId? _enclosingContext, _context, _exceptionOut;
   int _inherited = 0;
   final _handlers = <_ExceptionKind, _Handler>{};
 

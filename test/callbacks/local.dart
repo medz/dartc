@@ -37,9 +37,10 @@ void main(List<String> args) {
   local.close();
   local.close();
   var state = Cell(0);
+  int next(int n) => state.value + checked(n);
   for (var i = 0; i < 128; i++) {
     final captured = NativeCallable<Local>.isolateLocal((int n) {
-      state = Cell(state.value + checked(n));
+      state = Cell(next(n));
       return state.value;
     }, exceptionalReturn: -13);
     final result = invoke(captured.nativeFunction, 2);

@@ -273,18 +273,19 @@ extension on _Builder {
     if (element case final LocalFunctionElement local) {
       final parent = _localOwner(local);
       final plan = closures.plan(parent);
-      if (plan.slots.isNotEmpty) {
-        final area = _callback == null
-            ? _current.parameters.first
-            : !plan.traced
-            ? _define(StaticCall(callbackStorage, []))
-            : _define(
+      final callback = _callback;
+      if (callback == null) {
+        _enclosingContext = _current.parameters.first;
+      } else if (plan.slots.isNotEmpty) {
+        _enclosingContext = plan.traced
+            ? _define(
                 StaticCall(callbackContext, [
-                  _define(IntLiteral(_callback!.slot)),
+                  _define(IntLiteral(callback.slot)),
                 ], signature: const CallSignature(returnsReference: true)),
-              );
-        _bindContext(plan, area);
+              )
+            : _define(StaticCall(callbackStorage, []));
       }
+      if (_enclosingContext case final area?) _bindContext(plan, area);
     }
     final plan = closures.plan(element);
     if (!_managed && _valueType(element.returnType) == _Value.function) {
@@ -381,9 +382,9 @@ extension on _Builder {
   ValueId _functionValue(Expression node, _Functions kind) {
     if (node case SimpleIdentifier(element: final LocalFunctionElement target)
         when _sibling(target)) {
-      // Siblings and recursive references share the incoming context,
-      // not the one created for the callee's own local declarations.
-      return _blocks.first.parameters.first;
+      // Siblings and recursive calls share the enclosing activation.
+      // A native entry recovers it from registration instead of an argument.
+      return _enclosingContext ?? _define(IntLiteral(0));
     }
     if (node is ConstructorReference) return _define(IntLiteral(0));
     if (node is FunctionExpression ||
