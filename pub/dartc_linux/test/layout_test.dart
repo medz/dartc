@@ -6,19 +6,32 @@ import 'package:dartc_object/elf.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('shared images depend on libm only for direct imports', () {
+  test('ELF images select providers for function and data pointers', () {
     final text = TextSection(Uint8List(4), const {'entry': 0}, const []);
     for (final target in ElfMachine.values) {
       for (final (symbols, libc, libm) in [
         (['dlopen', 'dlsym', 'readlink', 'frexp'], true, false),
         (['dlsym', 'fmod'], true, true),
         (['sqrt', 'ceil', 'hypotf'], false, true),
+        (['signgam'], false, true),
       ]) {
-        final code = NativeObject(text, externals: symbols);
-        final bytes = linkElfLibrary(code, target, name: 'lookup.so');
-        final image = String.fromCharCodes(bytes);
-        expect(image.contains('libc.so.6\x00'), libc);
-        expect(image.contains('libm.so.6\x00'), libm);
+        final code = NativeObject(
+          text,
+          externals: symbols,
+          objects: {
+            'table': DataFragment(Uint8List(8 * symbols.length), {
+              for (final (i, symbol) in symbols.indexed) i * 8: symbol,
+            }, writable: false),
+          },
+        );
+        for (final bytes in [
+          linkElfLibrary(code, target, name: 'lookup.so'),
+          linkElf(code, target, entry: 'entry').bytes,
+        ]) {
+          final image = String.fromCharCodes(bytes);
+          expect(image.contains('libc.so.6\x00'), libc);
+          expect(image.contains('libm.so.6\x00'), libm);
+        }
       }
     }
   });

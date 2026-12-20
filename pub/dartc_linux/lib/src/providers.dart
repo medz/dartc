@@ -1,6 +1,6 @@
 part of '../dartc_linux.dart';
 
-// Function names in libm.abilist absent from libc.abilist at the supported
+// Exported names in libm.abilist absent from libc.abilist at the supported
 // glibc baseline. Symbols shared by the two libraries need only libc.
 // https://sourceware.org/git/?p=glibc.git;a=tree;f=sysdeps/unix/sysv/linux/aarch64;hb=glibc-2.34
 // https://sourceware.org/git/?p=glibc.git;a=tree;f=sysdeps/unix/sysv/linux/x86_64/64;hb=glibc-2.34
@@ -28,6 +28,9 @@ final _libm = <String>{
   },
   ..._environment,
   'matherr',
+  '_LIB_VERSION',
+  'signgam',
+  '__signgam',
 };
 
 final _libmX64 = <String>{

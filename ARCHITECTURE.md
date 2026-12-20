@@ -868,9 +868,10 @@ and native memory operations stay in source order on the caller thread.
 Local lookups with literal names are supported in closed executables.
 On Linux [glibc 2.34](https://sourceware.org/pipermail/libc-alpha/2021-July/129356.html)
 supplies the loader functions in libc. The ELF writer matches unresolved
-C function references against [the target's ABI lists](pub/dartc_linux/lib/src/providers.dart).
-A direct [`fmod`](https://man7.org/linux/man-pages/man3/fmod.3.html) import
-needs libm. A function available from libc alone needs no second provider.
+C function and data references against [the target's ABI lists](pub/dartc_linux/lib/src/providers.dart).
+A call to [`fmod`](https://man7.org/linux/man-pages/man3/fmod.3.html) or a
+direct pointer to `signgam` needs libm. A symbol available from libc
+alone needs no second provider.
 Names passed to `dlsym` add no dependency.
 A [process handle](https://man7.org/linux/man-pages/man3/dlopen.3.html)
 searches the symbols already visible to the process.

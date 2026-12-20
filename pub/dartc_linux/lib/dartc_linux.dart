@@ -18,7 +18,7 @@ part 'src/elf_machine.dart';
 
 /// Builds a Linux executable.
 ///
-/// [entry] is where the system starts it. External functions are bound to the
+/// [entry] is where the system starts it. External symbols are bound to the
 /// system libraries then. With [namesFunctions], tools like profilers find the
 /// name of every function.
 ByteImage linkElf(
