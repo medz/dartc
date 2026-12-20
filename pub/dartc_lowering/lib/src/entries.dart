@@ -3,7 +3,12 @@ part of '../dartc_lowering.dart';
 /// How C enters a function directly: under the export mutex at `mutex`,
 /// and with `rewinds`, reusing the young memory a call allocated once it
 /// returns, unless a refill replaced the grant meanwhile.
-typedef CEntry = ({String? mutex, bool rewinds, ForeignPrototype? prototype});
+typedef CEntry = ({
+  String? mutex,
+  bool reentrantHeap,
+  bool rewinds,
+  ForeignPrototype? prototype,
+});
 
 const exportLock = (library: 'libc', name: 'pthread_mutex_lock');
 const exportUnlock = (library: 'libc', name: 'pthread_mutex_unlock');
@@ -16,6 +21,21 @@ extension on _Lowering {
   void _enter(CEntry entry) {
     if (entry.mutex case final mutex?) {
       _add(CallDirect(exportLock, [_add(DataAddress(mutex))]));
+      if (entry.reentrantHeap) {
+        // A recursive lock alone cannot keep its owner out after unloading.
+        final frames = _add(
+          LoadWord(_add(DataAddress(suspendedFrames)), .word),
+        );
+        final closed = _add(EqualI64(frames, _number(releasedFrames)));
+        final stop = _label(), live = _label();
+        _split(Branch(closed, Edge(stop), Edge(live)), stop, const []);
+        _split(
+          Return(_add(CallDirect(abortProcess, []))),
+          live,
+          const [],
+          cold: true,
+        );
+      }
     }
     final heap = entry.rewinds ? _add(DataAddress(heapState)) : null;
     _entered = (

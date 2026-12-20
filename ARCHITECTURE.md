@@ -1001,8 +1001,11 @@ lock keeps it, so no later entry reaches unmapped memory. At exit, glibc
 runs a library's finalizers after every handler the host registered with
 `atexit`. Darwin runs all of them in reverse order of registration, so a host
 handler registered before the library's first allocation runs after the
-release. An export that it calls and that takes the lock never returns, as
-calling into a C++ library after its static destructors is undefined.
+release. If C calls `exit` from an export, the chain of suspended frames
+keeps the heap alive even when the exit handler takes the recursive lock
+on the owning thread. Once released, the heap stays inaccessible. A later
+call that needs the lock blocks on an ordinary mutex or aborts on finding
+the released state under the recursive mutex.
 [ELF finalization](https://refspecs.linuxbase.org/elf/gabi4+/ch5.dynamic.html#init_fini) · [Darwin `atexit` on unload](https://github.com/apple-oss-distributions/Libc/blob/main/stdlib/FreeBSD/atexit.c)
 
 dartc's Mach-O layout starts the heap state on a page, so its executables

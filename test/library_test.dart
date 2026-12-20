@@ -56,7 +56,7 @@ void main() {
           'reentry',
           ['outer', 'inner', 'sum'],
           false,
-          '33\n',
+          '33\n4950\n',
         ),
     (
       'bindings',

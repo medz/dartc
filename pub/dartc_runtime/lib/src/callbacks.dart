@@ -1,6 +1,8 @@
 part of '../dartc_runtime.dart';
 
 const suspendedFrames = 'dartc.suspended';
+// The link is zero or a word-aligned frame until the image releases its heap.
+const releasedFrames = -1;
 const nativeExitScope = 'dartc:exit';
 
 /// A collecting native call splits the Dart stack into segments. The first
