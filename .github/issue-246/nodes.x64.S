@@ -5,11 +5,22 @@ build_and_sum:
   xor %eax, %eax
   test %rdx, %rdx
   jle .Lend
+#ifdef PREFLIGHT
+  sub %rdi, %rsi
+  shr $3, %rsi
+  cmp %rsi, %rdx
+  ja .Lfull
+  lea (%rdx,%rdx,2), %r9
+  cmp %rsi, %r9
+  ja .Lfull
+#endif
   xor %ecx, %ecx
   xor %r8d, %r8d
 .Lmake:
+#ifndef PREFLIGHT
   cmp %rdi, %rsi
   je .Lfull
+#endif
   inc %rcx
   movq $1, (%rdi)
   mov %rcx, 8(%rdi)

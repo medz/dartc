@@ -73,7 +73,7 @@ void time(
   if (timed) compare(id, arms, [], expected, options, work, hot);
 }
 
-void executable(bool grow, int count, bool hot, bool timed) {
+void executable(bool grow, int count, bool hot, bool timed, bool range) {
   final id =
       '${grow ? "sums" : "lists"}-${count == 1 ? "input" : "long"}-${hot ? "hot" : "whole"}';
   final dir = (Directory('$root/$id')..createSync(recursive: true)).path;
@@ -118,6 +118,7 @@ void executable(bool grow, int count, bool hot, bool timed) {
       ...optimization,
       '-Wall',
       '-Werror',
+      if (range) '-DPREFLIGHT',
       caller,
       '$controls/$src',
       '-o',
@@ -221,17 +222,18 @@ Future<void> main(List<String> args) async {
     return;
   }
   final timed = !args.contains('check');
+  final range = args.contains('range');
   prepare();
   try {
     for (final grow in [true, false]) {
       for (final count in [1, grow ? 16 : 20]) {
         for (final hot in [false, true]) {
-          executable(grow, count, hot, timed);
+          executable(grow, count, hot, timed, range);
         }
       }
     }
-    loader(timed);
+    if (!range) loader(timed);
   } finally {
-    await matrix.raw.close();
+    if (!range) await matrix.raw.close();
   }
 }

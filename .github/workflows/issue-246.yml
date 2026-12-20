@@ -1,4 +1,4 @@
-name: Native baseline dynamic for issue 246
+name: Native baseline range for issue 246
 
 on:
   push:
@@ -9,13 +9,11 @@ permissions:
   contents: read
 
 jobs:
-  dynamic:
-    name: ${{ matrix.suite }} (${{ matrix.runner }})
+  range:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04-arm, ubuntu-24.04]
-        suite: [seven, sums]
+        runner: [macos-latest, ubuntu-24.04-arm, ubuntu-24.04]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 340
     steps:
@@ -98,28 +96,17 @@ jobs:
             wc -c build/seed/dartc build/dartc-build build/dartc "$entry"
             git diff --exit-code --stat
           } 2>&1 | tee build/results/prepare.log
-      - name: Measure with the ELF dynamic symbol table
+      - name: Measure range at the pinned revision
         working-directory: fixed
         shell: bash
         run: |
           set -euo pipefail
-          build/dartc test/library/steps.dart --only-ssa --report-backend --kind shared -o build/exports.so
-          nm -D -g --defined-only build/exports.so | tee build/results/exports.txt
-          for symbol in step call_step direct_sum record_sum narrow_step list_sum list_sums; do
-            grep -E " T ${symbol}$" build/results/exports.txt
-          done
-          cc -Wall -Werror test/library/loader.c -ldl -o build/loader
-          shasum -a 256 test/library/{caller.c,sums.dart,steps.dart,loader.c} bench/programs/lists.dart build/control/{seven.dart,seven.c,seven_caller.c,gate.c,seven.arm64.S,seven.x64.S,sums.dart,open.c,nodes.h,nodes.c,nodes_caller.c,nodes.arm64.S,nodes.x64.S}
-          suite=${{ matrix.suite }}
-          export DARTC_BENCH_LOG="$PWD/build/results/$suite.jsonl"
-          dart run "build/control/$suite.dart" | tee "build/results/$suite.log"
-          if [[ $suite == sums ]]; then
-            export DARTC_BENCH_LOG="$PWD/build/results/warm.jsonl"
-            dart run build/control/sums.dart sdk | tee build/results/warm.log
-          fi
+          shasum -a 256 test/library/{sums.dart,steps.dart} bench/programs/lists.dart build/control/{sums.dart,nodes.h,nodes.c,nodes_caller.c,nodes.arm64.S,nodes.x64.S}
+          export DARTC_BENCH_LOG="$PWD/build/results/range.jsonl"
+          dart run build/control/sums.dart range | tee build/results/range.log
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: ${{ matrix.suite }}-${{ matrix.runner }}
+          name: range-${{ matrix.runner }}
           path: fixed/build/results/
           if-no-files-found: error
