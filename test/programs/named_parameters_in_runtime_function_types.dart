@@ -12,12 +12,12 @@ class C {
 
 void main() {
   final first = ba.runtimeType, second = ab.runtimeType;
+  // dartc's display choice for this declaration (#33). Type.toString has
+  // no language-wide format. Compare Type objects for #60 below.
   print(first);
-  print(second);
   print(first == second);
   print(C().ba.runtimeType == first);
   print({first: 1, second: 2}[C().ba.runtimeType]);
-  print(BA);
   print(AB == BA);
   print(first == BA);
   print(second == BA);
@@ -26,7 +26,6 @@ void main() {
   print(f is void Function({int? b}));
   print(f is void Function({int? c}));
   f = mixed;
-  print(f.runtimeType);
   print(f is void Function(int, {bool? a, required String z}));
   print(f is void Function(int, {bool? a}));
   f = requiredB;

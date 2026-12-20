@@ -6,6 +6,7 @@ class C {
       () => this;
 }
 
+typedef Identity = int Function(int);
 C? make(bool some) => some ? C() : null;
 
 void main() {
@@ -16,7 +17,7 @@ void main() {
   print(f?.call(7));
   final g = some?.m<int>;
   print(g!(7));
-  print(g.runtimeType);
+  print(g.runtimeType == Identity);
   int Function(int)? h = none?.m<int>;
   print(h);
   print(none?.child.m<String>);
